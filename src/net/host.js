@@ -1,0 +1,406 @@
+import { playerHearMul } from '../sim/noise.js';
+import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput } from '../sim/world.js';
+import { sanitizeInput } from '../sim/player.js';
+import { timeLeft, raidTime } from '../sim/raid.js';
+import { GAME_VERSION, SIM_HZ } from '../config.js';
+import { WEAPONS } from '../data/items.js';
+import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, cleanName, cleanCode, mergeInputs, holdInput, r3 } from './protocol.js';
+import { mapDef, cleanMapId } from '../data/maps.js';
+import { ITEMS, RARITY } from '../data/items.js';
+import { OPAQUE, OPAQUE_NO_BUSH } from '../sim/tiles.js';
+import { lineClear, coverHides } from '../sim/visibility.js';
+import { smokeBlocks } from '../sim/throwables.js';
+import { VISION } from '../config.js';
+
+// 有位置的事件送給多遠的人（聽得到、看得到的範圍；送太遠，改過的遊戲就能知道牆後面的人在哪）
+const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, charge: 30, stun: 30, swing: 20, slash: 20 };
+
+// 開房的那一邊（純邏輯，不碰網路）：跑這一局的遊戲邏輯，收每個人的輸入，每一步把畫面狀態送給每個人。
+// 網路的部分在 tools/lanhost.mjs：它把每個連線包成 { send, close }，收到的文字交給 message()。
+//
+// 安全：別人送來的東西一律當成不可信任。
+//   - 訊息解析失敗、格式不對、太頻繁：記一次違規，太多次就斷線
+//   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
+//   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
+
+const ID_EVENTS = new Set(['notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded']);
+const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave']);
+const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun']);
+
+export class GameHost {
+  // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
+  constructor({ seed, code, name = '霧嵐林場', map = 'forest' }) {
+    this.code = code;
+    this.name = cleanName(name);
+    this.mapMode = map === 'rotate' ? 'rotate' : cleanMapId(map);
+    this.raidNo = 0; // 第幾局（換局時加一）
+    this.sessions = new Set();
+    this.ended = false;
+    this.newRaid(seed);
+  }
+
+  newRaid(seed) {
+    this.raidNo++;
+    this.seed = seed >>> 0;
+    // 輪流：第 1 局霧嵐林場、第 2 局黑石礦場…
+    this.mapId = this.mapMode === 'rotate' ? (this.raidNo % 2 === 1 ? 'forest' : 'mine') : this.mapMode;
+    this.world = createWorld(this.seed, null, { players: 0, map: this.mapId });
+    this.world.map.changes.length = 0;
+    this.pristine = Uint8Array.from(this.world.map.block); // 開局時的地圖，用來算「改過哪些格子」
+    this.world.events.length = 0;
+  }
+
+  // 新連線：send(text) 送訊息、close() 斷線
+  connect(send, close) {
+    // wait：等 hello 等了幾步（用自己的計數，不看 world.time：開新的一局時 world.time 會歸零）
+    // idle：幾步沒收到輸入　player：自己的角色（撤離後會從這一局拿掉，但還是要把結果送給他）
+    const sess = { send, close, stage: 'hello', id: null, player: null, wait: 0, idle: 0, silent: 0, tokens: MSG_BURST, flood: 0, queue: [], last: emptyInput(), strikes: 0, msgs: 0, invSig: '', lootSig: '', badCode: false };
+    this.sessions.add(sess);
+    return sess;
+  }
+
+  strike(sess) {
+    if (++sess.strikes >= 5) this.kick(sess);
+  }
+
+  kick(sess, text) {
+    if (text) this.sendTo(sess, { t: 'x', text });
+    this.disconnect(sess);
+    sess.close();
+  }
+
+  sendTo(sess, msg) {
+    try {
+      sess.send(JSON.stringify(msg));
+    } catch {
+      // 送不出去就算了，斷線會另外處理
+    }
+  }
+
+  message(sess, text) {
+    if (!this.sessions.has(sess)) return;
+    // 沒有令牌了：這則丟掉（不處理、不解析）；一秒內丟太多就是洗版
+    if (sess.tokens < 1) {
+      if (++sess.flood > FLOOD_KICK) this.kick(sess, '訊息太多，已經斷線');
+      return;
+    }
+    sess.tokens -= 1;
+    let msg;
+    try {
+      msg = JSON.parse(text);
+    } catch {
+      return sess.stage === 'hello' ? this.kick(sess) : this.strike(sess);
+    }
+    if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return sess.stage === 'hello' ? this.kick(sess) : this.strike(sess);
+    sess.silent = 0; // 有收到東西：連線還在
+    if (sess.stage === 'hello') {
+      if (msg.t === 'info') return this.info(sess, msg);
+      if (msg.t !== 'hello') return this.kick(sess);
+      return this.hello(sess, msg);
+    }
+    if (sess.stage !== 'play') return;
+    if (msg.t === 'in') {
+      const inp = sanitizeInput(msg.i);
+      if (sess.queue.length >= 8) sess.queue[sess.queue.length - 1] = mergeInputs(sess.queue[sess.queue.length - 1], inp);
+      else sess.queue.push(inp);
+    } else if (msg.t === 'p') {
+      // 「我還在」：視窗縮小時畫面不更新、不送輸入，但連線還在
+    } else if (msg.t === 'bye') {
+      this.disconnect(sess);
+      sess.close();
+    } else {
+      this.strike(sess);
+    }
+  }
+
+  // 查詢：這一局還剩多久、幾個人（要知道房號才能查），回答完就斷線
+  info(sess, msg) {
+    if (msg.v !== GAME_VERSION) return this.kick(sess, `版本不同：房主是 ${GAME_VERSION}`);
+    if (cleanCode(msg.code) !== this.code) {
+      sess.badCode = true;
+      return this.kick(sess, '房號不對');
+    }
+    const players = [...this.sessions].filter((s) => s.stage === 'play').length;
+    this.sendTo(sess, { t: 'i', name: this.name, left: r3(timeLeft(this.world)), total: raidTime(this.world), players, max: MAX_PLAYERS, raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name });
+    this.disconnect(sess);
+    sess.close();
+  }
+
+  hello(sess, msg) {
+    if (this.ended) return this.kick(sess, '這一局已經結束了');
+    // 別人送來的東西不能直接 String()：{"toString":1} 這種物件會讓轉換丟例外
+    const theirs = typeof msg.v === 'string' ? msg.v.slice(0, 16) : '不明';
+    if (msg.v !== GAME_VERSION) return this.kick(sess, `版本不同：房主是 ${GAME_VERSION}，你是 ${theirs}。請更新到同一個版本。`);
+    if (cleanCode(msg.code) !== this.code) {
+      sess.badCode = true; // 讓 lanhost 記下猜錯一次（它會限制猜錯的次數）
+      return this.kick(sess, '房號不對');
+    }
+    // 這一局快結束了：不讓人加入（等下一局）
+    const left = timeLeft(this.world);
+    if (left < JOIN_MIN_LEFT) return this.kick(sess, `這一局只剩 ${Math.ceil(left)} 秒，${Math.ceil(left + NEXT_RAID_DELAY)} 秒後開始新的一局`);
+    const playing = [...this.sessions].filter((s) => s.stage === 'play').length;
+    if (playing >= MAX_PLAYERS) return this.kick(sess, `房間滿了（最多 ${MAX_PLAYERS} 人）`);
+    // 帶進來的裝備由 addPlayer 檢查（沒帶就用起始裝備）
+    const p = addPlayer(this.world, { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined });
+    sess.stage = 'play';
+    sess.id = p.id;
+    sess.player = p;
+    const map = this.world.map;
+    const diff = [];
+    for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
+    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff });
+  }
+
+  // 連線層的回應（pong）：連線還在
+  alive(sess) {
+    sess.silent = 0;
+  }
+
+  // 斷線或離開：角色從這一局消失（已經死掉的屍體留著）
+  disconnect(sess) {
+    if (!this.sessions.has(sess)) return;
+    this.sessions.delete(sess);
+    if (sess.id !== null) removePlayer(this.world, sess.id);
+    sess.stage = 'gone';
+  }
+
+  // 開房的人結束：大家都算撤離成功（東西保留）
+  end(reason = 'host') {
+    this.ended = true;
+    for (const sess of [...this.sessions]) {
+      this.sendTo(sess, { t: 'end', reason });
+      this.disconnect(sess);
+      sess.close();
+    }
+  }
+
+  tick() {
+    const world = this.world;
+    const inputs = new Map();
+    for (const sess of this.sessions) {
+      // 令牌慢慢補回來；洗版的計數每秒重算
+      sess.tokens = Math.min(MSG_BURST, sess.tokens + MAX_MSGS_PER_SEC / SIM_HZ);
+      if (world.tick % SIM_HZ === 0) sess.flood = 0;
+      if (sess.stage === 'hello' && ++sess.wait > HELLO_TIMEOUT * SIM_HZ) {
+        this.kick(sess);
+        continue;
+      }
+      if (sess.stage !== 'play') continue;
+      if (++sess.silent > SILENT_KICK * SIM_HZ) {
+        this.kick(sess, '太久沒有回應，已經斷線');
+        continue;
+      }
+      let inp;
+      // 一陣子沒收到輸入（視窗縮小、網路卡住）：放開所有按鍵，不要一直跑、一直開槍
+      if (!sess.queue.length) inp = ++sess.idle > INPUT_IDLE * SIM_HZ ? emptyInput() : holdInput(sess.last);
+      else {
+        sess.idle = 0;
+        inp = sess.queue.shift();
+        // 累積太多（網路卡了一下）：合併掉，不要越來越延遲
+        while (sess.queue.length > 2) inp = mergeInputs(inp, sess.queue.shift());
+      }
+      sess.last = inp;
+      inputs.set(sess.id, inp);
+    }
+    stepWorldMulti(world, inputs);
+    // 換局：時間到之後幾秒，還連著的人（死掉、失蹤、撤離後停在結算畫面）都請他離開，開新的一局。
+    // 要先斷線再換世界，不然編號會和新一局的人重複
+    if (world.time >= raidTime(world) + NEXT_RAID_DELAY) {
+      for (const s of [...this.sessions]) {
+        if (s.stage !== 'play') continue;
+        this.sendTo(s, { t: 'end', reason: 'raid' });
+        this.disconnect(s);
+        s.close();
+      }
+      this.newRaid((this.seed * 1103515245 + 12345) >>> 0);
+      return;
+    }
+    const events = world.events.splice(0);
+    const map = world.map;
+    const mapChanges = map.changes.splice(0).map((i) => [i, map.block[i]]);
+    for (const sess of this.sessions) {
+      if (sess.stage !== 'play') continue;
+      this.sendTo(sess, this.snapshot(sess, events, mapChanges));
+    }
+  }
+
+  // 這個角色要不要送給他：看得到才送（和畫面同一套規則：貼身的灌木、煙也擋不住；遠的會被牆、樹、灌木、煙擋住）
+  canShow(p, e) {
+    const map = this.world.map;
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d <= VISION.nearRadius + 0.5) return lineClear(map, OPAQUE_NO_BUSH, p.x, p.y, e.x, e.y);
+    if (smokeBlocks(this.world, p.x, p.y, e.x, e.y)) return false;
+    if (coverHides(map, p.x, p.y, e)) return false; // 蹲在沙包後面
+    if (lineClear(map, OPAQUE, p.x, p.y, e.x, e.y)) return true;
+    // 身體的兩側：躲在牆角、樹幹後面只露出一半也看得到
+    const r = (e.radius ?? 0.34) * 0.9;
+    const nx = (-(e.y - p.y) / d) * r;
+    const ny = ((e.x - p.x) / d) * r;
+    return lineClear(map, OPAQUE, p.x, p.y, e.x + nx, e.y + ny) || lineClear(map, OPAQUE, p.x, p.y, e.x - nx, e.y - ny);
+  }
+
+  // 這一步要不要把這個角色送給他：看得到，或是 0.2 秒內看得到過
+  shownTo(sess, p, e) {
+    const t = this.world.time;
+    sess.seen ??= new Map();
+    if (this.canShow(p, e)) {
+      sess.seen.set(e.id, t);
+      return true;
+    }
+    const last = sess.seen.get(e.id);
+    if (last === undefined) return false;
+    if (t - last <= 0.2) return true;
+    sess.seen.delete(e.id);
+    return false;
+  }
+
+  // 事件裡的位置：看不到的人發出的聲音只給大概的位置、不說是誰；別人中彈不送從哪裡打來的
+  redact(ev, p, shown) {
+    if (!p) return ev;
+    if (ev.type === 'hit' && ev.id !== p.id) {
+      const { fromX, fromY, ...rest } = ev;
+      return rest;
+    }
+    if (ev.type === 'noise' && ev.noise.sourceId !== p.id && !shown.has(ev.noise.sourceId)) {
+      const n = ev.noise;
+      const f = 0.5 + Math.hypot(n.x - p.x, n.y - p.y) * 0.08;
+      return { type: 'noise', noise: { ...n, x: n.x + (Math.random() * 2 - 1) * f, y: n.y + (Math.random() * 2 - 1) * f, sourceId: -1 } };
+    }
+    if (ev.type === 'muzzle' && ev.id !== p.id && !shown.has(ev.id)) {
+      const f = 0.5 + Math.hypot(ev.sx - p.x, ev.sy - p.y) * 0.08;
+      const dx = (Math.random() * 2 - 1) * f;
+      const dy = (Math.random() * 2 - 1) * f;
+      return { ...ev, id: -1, sx: ev.sx + dx, sy: ev.sy + dy, x: ev.x + dx, y: ev.y + dy };
+    }
+    return ev;
+  }
+
+  // 給一個人的畫面狀態：他附近的角色、子彈、容器、和他有關的事件，加上他自己的完整狀態
+  snapshot(sess, events, mapChanges) {
+    const world = this.world;
+    // 撤離成功的人已經從這一局拿掉了，但還是要把「撤離成功」送給他
+    const p = world.byId.get(sess.id) ?? sess.player ?? null;
+    const cx = p ? p.x : 0;
+    const cy = p ? p.y : 0;
+    const near = (x, y, r) => Math.hypot(x - cx, y - cy) <= r;
+    const ents = [];
+    const shown = new Set(); // 這一步送給他的角色（看得到的）
+    for (const e of world.entities) {
+      if (e === p || !near(e.x, e.y, VIEW_RANGE)) continue;
+      if (p && !this.shownTo(sess, p, e)) continue;
+      shown.add(e.id);
+      ents.push(encodeEntity(e));
+    }
+    if (sess.seen && sess.seen.size > 4096) sess.seen.clear();
+    const bullets = [];
+    for (const b of world.bullets) {
+      if (near(b.x, b.y, VIEW_RANGE)) bullets.push([r3(b.x), r3(b.y), r3(b.px), r3(b.py), r3(b.dx), r3(b.dy), r3(b.traveled), WEAPONS[b.weapon]?.type === 'bow' ? 1 : 0]);
+    }
+    // 投擲物、煙霧（煙霧大，範圍放寬一點）
+    const th = world.throwables.filter((g) => near(g.x, g.y, VIEW_RANGE)).map((g) => [r3(g.x), r3(g.y), g.kind === 'frag' ? 1 : 0]);
+    const sm = world.smokes.filter((s) => near(s.x, s.y, VIEW_RANGE + 8)).map((s) => [r3(s.x), r3(s.y), r3(s.t), s.dur, s.radius]);
+    const cons = [];
+    for (const c of world.containers) {
+      if ((c.kind !== 'pile' && c.kind !== 'corpse') || !near(c.x, c.y, VIEW_RANGE)) continue;
+      const owner = c.entityId !== undefined ? world.byId.get(c.entityId) : null;
+      const inst = owner ? (owner.slot === 2 ? owner.melee : owner.weapons[owner.slot]) : null;
+      cons.push([c.id, c.kind, r3(c.x), r3(c.y), c.items.length, c.name ?? '', c.entityId ?? -1, inst && c.items.includes(inst) ? 1 : 0]);
+    }
+    const ev = [];
+    for (const e of events) {
+      if (!relevant(e, p, near)) continue;
+      // 看不到的人中彈（不是自己打的、也不是自己被打）：不送（不然看得出牆後面有人）
+      if (p && e.type === 'hit' && e.id !== p.id && e.by !== p.id && !shown.has(e.id)) continue;
+      ev.push(this.redact(e, p, shown));
+    }
+    const snap = {
+      t: 's',
+      k: world.tick,
+      tm: r3(world.time),
+      e: ents,
+      b: bullets,
+      c: cons,
+      ev,
+      rd: world.raid.extracts.map((s) => (s.enabled ? 1 : 0) | (s.open ? 2 : 0)),
+      ga: r3(world.raid.generatorAt),
+    };
+    if (th.length) snap.th = th;
+    if (sm.length) snap.sm = sm;
+    if (mapChanges.length) snap.mp = mapChanges;
+    if (p) snap.me = this.encodeMe(sess, p);
+    return snap;
+  }
+
+  encodeMe(sess, p) {
+    const me = {
+      ...encodeEntity(p),
+      hp: r3(p.hp), mh: p.maxHp, st: r3(p.stamina), sx: p.staminaMax, pk: p.pocketBonus, sb: p.secureBonus, ex: p.exhausted, cr: p.crouching, sp: p.sprinting, am: p.aiming,
+      sl: p.slot, rl: r3(p.reloadT), bl: p.bleeding, bm: r3(p.bloom), mv: Boolean(p.moving), fc: r3(p.fireCd),
+      us: p.using ? { uid: p.using.uid, id: p.using.id, t: r3(p.using.t), total: p.using.total } : null,
+      rg: p.regen ? 1 : 0, lt: p.looting, et: r3(p.extractT), ei: p.extractId, res: p.result,
+      nz: r3(p.noise), vx: r3(p.vx), vy: r3(p.vy), bo: p.boost ? { t: r3(p.boost.t), f: p.boost.free ? 1 : 0 } : null,
+    };
+    if (p.dead) me.dt = r3(p.deathTime);
+    // 背包、裝備：有變動才送
+    const inv = { weapons: p.weapons, melee: p.melee, armor: p.armor, helmet: p.helmet, backpack: p.backpack, inv: p.inv, secure: p.secure ?? [] };
+    const sig = JSON.stringify(inv);
+    if (sig !== sess.invSig) {
+      sess.invSig = sig;
+      me.inv = inv;
+    }
+    // 正在搜的容器：內容有變動才送完整的東西，搜刮進度每一步都送
+    const c = p.looting !== null ? this.world.containerById.get(p.looting) : null;
+    if (c) {
+      const lsig = JSON.stringify([c.id, c.items, c.revealed]);
+      me.lk = { id: c.id, kind: c.kind, name: c.name ?? '', x: r3(c.x), y: r3(c.y), revealed: c.revealed, searchT: r3(c.searchT) };
+      me.lk.count = c.items.length;
+      const next = c.items[c.revealed];
+      if (next) me.lk.need = RARITY[ITEMS[next.id].rarity].reveal;
+      if (lsig !== sess.lootSig) {
+        sess.lootSig = lsig;
+        me.lk.items = c.items.slice(0, c.revealed); // 還沒搜到的不送（改過的遊戲也看不到）
+      }
+    } else {
+      sess.lootSig = '';
+    }
+    return me;
+  }
+}
+
+// 角色：位置、面向、手上的武器（決定外觀）、揮砍動作、死亡、頭上的！／？
+export function encodeEntity(e) {
+  const inst = e.slot === 2 ? e.melee : e.weapons[e.slot];
+  const o = { i: e.id, k: e.kind === 'npc' ? 'n' : 'p', x: r3(e.x), y: r3(e.y), a: r3(e.angle) };
+  if (inst) o.w = inst.id;
+  if (e.slot === 2) o.m = 1;
+  if (e.swing) o.sw = [e.swing.weapon, r3(e.swing.t)];
+  if (e.dead) {
+    o.d = 1;
+    o.da = r3(e.deathAngle);
+    if (e.gibbed) o.g = 1;
+    if (e.corpse) o.c = e.corpse;
+  }
+  if (e.kind === 'npc') {
+    if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt') o.s = 'c';
+    else if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) o.s = 'q';
+    if (e.type && e.type !== 'scav') o.t = e.type;
+    if (e.bite) o.bt = r3(e.bite.t);
+    if (e.charge) o.cs = { windup: 1, run: 2, stun: 3 }[e.charge.phase] ?? 4; // 巨熊衝撞的階段（畫面用）
+  } else {
+    o.nm = e.name;
+    if (e.crouching) o.cr = 1; // 蹲著（外觀）
+  }
+  return o;
+}
+
+// 這個事件要不要送給這個人
+function relevant(ev, p, near) {
+  if (GLOBAL_EVENTS.has(ev.type)) return true;
+  if (!p) return false;
+  if (ID_EVENTS.has(ev.type)) return ev.id === p.id;
+  if (ev.type === 'noise') return ev.noise.sourceId !== p.id ? near(ev.noise.x, ev.noise.y, ev.noise.radius * playerHearMul(ev.noise.kind)) : true;
+  if (ev.type === 'muzzle') return near(ev.sx, ev.sy, 90);
+  if (ev.type === 'explode') return near(ev.x, ev.y, 110); // 爆炸聲很遠都聽得到
+  if (POS_EVENTS.has(ev.type)) return ev.id === p.id || ev.by === p.id || near(ev.x, ev.y, EVENT_RADIUS[ev.type] ?? EVENT_RANGE);
+  return false;
+}

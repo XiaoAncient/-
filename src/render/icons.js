@@ -1,0 +1,451 @@
+import { Pix, hex, WEAPON_ART } from './sprites.js';
+import { ITEMS, AMMO, GEAR } from '../data/items.js';
+
+// 物品圖示：每件 16×16，全部用程式畫。回傳 { 物品 id: 圖片網址 }，介面直接放進 <img>。
+
+const OUT = hex('#0c0c0e');
+
+function draw(fn) {
+  const p = new Pix(16, 16);
+  fn(p);
+  p.outline(OUT);
+  return p;
+}
+
+// 小工具：用顏色字串畫
+const R = (p, x, y, w, h, c) => p.rect(x, y, w, h, hex(c));
+const E = (p, cx, cy, rx, ry, c) => p.ellipse(cx, cy, rx, ry, hex(c));
+const P = (p, x, y, c) => p.set(x, y, hex(c));
+const clear = (p, x, y, w, h) => p.rect(x, y, w, h, 0);
+
+function weaponIcon(id) {
+  const art = WEAPON_ART[ITEMS[id].art ?? ITEMS[id].type];
+  const minX = Math.min(...art.px.map(([x]) => x));
+  const maxX = Math.max(...art.px.map(([x]) => x));
+  const dx = Math.round((16 - (maxX - minX + 1)) / 2) - minX;
+  return draw((p) => {
+    for (const [x, y, c] of art.px) p.set(x + dx, y - 2, hex(c));
+  });
+}
+
+// 近戰武器：斜著畫，比握在手上的樣子大
+function meleeIcon(id) {
+  // 從 (x, y) 往右上畫一條斜線
+  const diag = (p, x, y, len, c) => {
+    for (let i = 0; i < len; i++) P(p, x + i, y - i, c);
+  };
+  return draw((p) => {
+    switch (ITEMS[id].type) {
+      case 'knife':
+        diag(p, 3, 13, 3, '#3a2a1e');
+        diag(p, 4, 13, 2, '#4a3626');
+        diag(p, 6, 10, 5, '#8e9296');
+        diag(p, 6, 9, 4, '#b4b8bc');
+        break;
+      case 'machete':
+        diag(p, 2, 14, 3, '#3a2a1e');
+        diag(p, 3, 14, 2, '#4a3626');
+        diag(p, 5, 11, 8, '#83878b');
+        diag(p, 5, 10, 8, '#adb1b5');
+        diag(p, 6, 11, 6, '#6f7377');
+        break;
+      case 'axe':
+        diag(p, 2, 14, 9, '#6a4a2e');
+        diag(p, 3, 14, 8, '#7d5a3a');
+        R(p, 9, 3, 4, 4, '#a8322a');
+        diag(p, 10, 6, 1, '#6e211b');
+        R(p, 12, 2, 2, 5, '#c8cacc');
+        break;
+      default:
+        diag(p, 2, 14, 3, '#2a1a14');
+        P(p, 4, 10, '#c8a24a');
+        P(p, 5, 11, '#c8a24a');
+        P(p, 6, 12, '#c8a24a');
+        P(p, 5, 10, '#c8a24a');
+        diag(p, 6, 10, 8, '#aebcc6');
+        diag(p, 6, 9, 7, '#e2ecf0');
+        break;
+    }
+  });
+}
+
+// 修理工具：防彈衣用補片（布），頭盔用小罐樹脂；軍用的是綠色工具盒
+function repairIcon(id) {
+  const r = ITEMS[id];
+  const mil = r.rarity !== 'uncommon';
+  return draw((p) => {
+    if (mil) {
+      R(p, 2, 5, 12, 8, '#4b5a34');
+      R(p, 2, 5, 12, 2, '#5d6e42');
+      R(p, 6, 3, 4, 2, '#2e302e');
+      R(p, 7, 8, 2, 3, '#c8c070');
+    } else if (r.target === 'armor') {
+      R(p, 3, 3, 10, 10, '#5a6a8a');
+      for (let i = 3; i < 13; i += 2) P(p, i, 3, '#e8dcb4');
+      for (let i = 3; i < 13; i += 2) P(p, i, 12, '#e8dcb4');
+      R(p, 6, 6, 4, 4, '#7a8aaa');
+    } else {
+      R(p, 5, 5, 6, 8, '#b09050');
+      R(p, 5, 3, 6, 2, '#6a6a6a');
+      R(p, 6, 8, 4, 2, '#e8dcb4');
+    }
+    if (r.target === 'helmet') {
+      // 右上角一個小頭盔，分得出是修哪一種
+      E(p, 12, 3, 2.2, 1.6, '#8a8a8a');
+    } else {
+      R(p, 11, 1, 4, 4, '#8a8a8a');
+    }
+  });
+}
+
+// 子彈顏色分階：普通銅色彈頭、穿甲黑色、高穿甲紅色；霰彈用殼的顏色分（紅、綠、藍）
+const TIP = { 1: '#c07a4a', 2: '#2a2a2a', 3: '#c8363a' };
+const SHELL = { 1: '#a83a2e', 2: '#4a7a3a', 3: '#3a5a8a' };
+
+function ammoIcon(id) {
+  const a = AMMO[id];
+  return draw((p) => {
+    // 弩箭：兩支斜放的箭
+    if (a.caliber === 'bolt') {
+      for (let i = 0; i < 2; i++) {
+        for (let k = 0; k < 9; k++) P(p, 3 + k + i * 3, 12 - k, '#8a6a3e');
+        P(p, 12 + i * 3, 3, a.tier === 1 ? '#9a9ca0' : '#3a3a40');
+        P(p, 3 + i * 3, 12, '#c8c0a0');
+      }
+      return;
+    }
+    for (let i = 0; i < 3; i++) {
+      const x = 2 + i * 4;
+      if (a.caliber === '12g') {
+        R(p, x, 4, 3, 7, SHELL[a.tier]);
+        R(p, x, 11, 3, 2, '#c8a24a');
+        continue;
+      }
+      const tall = a.caliber === '308' ? 9 : a.caliber === '762' || a.caliber === '556' ? 7 : a.caliber === '45' ? 6 : 5;
+      const top = 13 - tall;
+      R(p, x, top + 3, 3, tall - 3, '#b89a4a');
+      R(p, x, top, 3, 3, TIP[a.tier]);
+      P(p, x, top + 3, '#d8bc6a');
+    }
+  });
+}
+
+const VEST = { armor_cloth: '#6a6a60', armor_police: '#2e3a52', armor_military: '#4b5a34', armor_heavy: '#2e302e', armor_assault: '#5a5040', armor_juggernaut: '#1e2024' };
+const HELMET = { helmet_hard: '#c9a23a', helmet_police: '#2e3a52', helmet_military: '#4b5a34', helmet_visor: '#2a2c30' };
+const BAG = { bag_small: '#6a4a2e', bag_hiking: '#a8452e', bag_military: '#4b5a34' };
+
+function gearIcon(id) {
+  const g = GEAR[id];
+  return draw((p) => {
+    if (g.cat === 'armor') {
+      R(p, 3, 3, 10, 11, VEST[id]);
+      clear(p, 6, 3, 4, 2);
+      R(p, 4, 9, 8, 1, id === 'armor_police' ? '#c8c8c8' : '#1f231c');
+      if (g.cls >= 3) {
+        R(p, 4, 11, 3, 2, '#1f231c');
+        R(p, 9, 11, 3, 2, '#1f231c');
+      }
+    } else if (g.cat === 'helmet') {
+      const c = HELMET[id];
+      E(p, 8, 10, 6, 6, c);
+      clear(p, 0, 10, 16, 6);
+      R(p, 1, 10, 14, 2, c);
+      P(p, 6, 6, '#8a8a7a');
+      if (id === 'helmet_visor') R(p, 4, 9, 8, 2, '#6a8a9a');
+    } else {
+      R(p, 4, 4, 8, 10, BAG[id]);
+      R(p, 4, 4, 8, 3, '#2a2016');
+      R(p, 7, 7, 2, 1, '#b8b8b8');
+      R(p, 3, 8, 1, 5, BAG[id]);
+      R(p, 12, 8, 1, 5, BAG[id]);
+    }
+  });
+}
+
+function medIcon(id) {
+  return draw((p) => {
+    const cross = (cx, cy, c) => {
+      R(p, cx - 1, cy - 3, 2, 6, c);
+      R(p, cx - 3, cy - 1, 6, 2, c);
+    };
+    switch (id) {
+      case 'med_bandage':
+        E(p, 8, 8, 5, 5, '#e8e4d8');
+        E(p, 8, 8, 2, 2, '#b8b4a8');
+        R(p, 10, 11, 4, 2, '#e8e4d8');
+        break;
+      case 'med_painkiller':
+        R(p, 5, 5, 6, 9, '#d88a3a');
+        R(p, 5, 3, 6, 2, '#e8e4d8');
+        R(p, 6, 8, 4, 3, '#f0ece0');
+        break;
+      case 'med_firstaid':
+        R(p, 2, 4, 12, 9, '#c8453a');
+        cross(8, 8, '#f0ece0');
+        break;
+      case 'med_military':
+        R(p, 2, 4, 12, 9, '#4b5a34');
+        R(p, 5, 5, 6, 6, '#f0ece0');
+        cross(8, 8, '#c8453a');
+        break;
+      case 'med_energy':
+        // 能量飲料：黃綠色的鋁罐
+        R(p, 5, 3, 6, 11, '#8ab83a');
+        R(p, 5, 3, 6, 1, '#c8c8c8');
+        R(p, 5, 7, 6, 3, '#1a1a1c');
+        P(p, 7, 8, '#e8d040');
+        P(p, 8, 8, '#e8d040');
+        break;
+      case 'med_adrenaline':
+        // 腎上腺素：針筒
+        for (let i = 0; i < 9; i++) R(p, 3 + i, 11 - i, 2, 2, '#e8e4d8');
+        for (let i = 2; i < 7; i++) R(p, 3 + i, 11 - i, 2, 2, '#d84a3a');
+        P(p, 13, 2, '#c8c8c8');
+        P(p, 14, 1, '#c8c8c8');
+        R(p, 2, 12, 2, 2, '#6a6a6a');
+        break;
+      default:
+        R(p, 1, 5, 14, 9, '#d8d4c8');
+        R(p, 6, 3, 4, 2, '#8a8a8a');
+        cross(8, 9, '#c8453a');
+    }
+  });
+}
+
+function lootIcon(id) {
+  return draw((p) => {
+    switch (ITEMS[id].icon) {
+      case 'can':
+        R(p, 4, 3, 8, 11, '#8a8a8a');
+        R(p, 4, 6, 8, 4, '#b8453a');
+        R(p, 4, 3, 8, 1, '#b8b8b8');
+        break;
+      case 'battery':
+        R(p, 5, 3, 6, 11, '#2a2a2a');
+        R(p, 7, 2, 2, 1, '#b8b8b8');
+        R(p, 5, 3, 6, 3, '#c8a23a');
+        break;
+      case 'screws':
+        for (const [x, y] of [[3, 4], [9, 3], [5, 10], [11, 9], [7, 7]]) {
+          R(p, x, y, 3, 1, '#9a9a9a');
+          R(p, x + 1, y + 1, 1, 3, '#7a7a7a');
+        }
+        break;
+      case 'tape':
+        E(p, 8, 8, 6, 6, '#8a8a8a');
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (Math.hypot(x + 0.5 - 8, y + 0.5 - 8) < 3) p.set(x, y, 0);
+        P(p, 5, 4, '#b8b8b8');
+        break;
+      case 'lighter':
+        R(p, 6, 5, 4, 9, '#b8453a');
+        R(p, 6, 3, 4, 2, '#b8b8b8');
+        P(p, 9, 2, '#e8a040');
+        break;
+      case 'bottle':
+        R(p, 7, 1, 2, 5, '#6a8a7a');
+        R(p, 5, 6, 6, 8, '#7a9a8a');
+        R(p, 5, 8, 6, 3, '#d8c89a');
+        break;
+      case 'radio':
+        R(p, 2, 6, 12, 8, '#5a4a3a');
+        for (let x = 4; x < 9; x += 2) for (let y = 8; y < 13; y += 2) P(p, x, y, '#2a2016');
+        E(p, 11.5, 10, 1.5, 1.5, '#c8a23a');
+        R(p, 12, 1, 1, 5, '#8a8a8a');
+        break;
+      case 'watch':
+        R(p, 7, 1, 2, 3, '#c9a23a');
+        E(p, 8, 9, 5, 5, '#c9a23a');
+        E(p, 8, 9, 3.5, 3.5, '#e8e4d8');
+        P(p, 8, 7, '#2a2a2a');
+        P(p, 9, 9, '#2a2a2a');
+        break;
+      case 'camera':
+        R(p, 2, 5, 12, 8, '#2a2a2a');
+        R(p, 3, 4, 3, 1, '#2a2a2a');
+        E(p, 8, 9, 3, 3, '#5a6a7a');
+        E(p, 8, 9, 1.5, 1.5, '#8aa0b0');
+        R(p, 11, 6, 2, 1, '#c8c8c8');
+        break;
+      case 'ring':
+        E(p, 8, 9, 4.5, 4.5, '#e0b040');
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (Math.hypot(x + 0.5 - 8, y + 0.5 - 9) < 2.6) p.set(x, y, 0);
+        E(p, 8, 4, 1.8, 1.8, '#c83a4a');
+        break;
+      case 'drive':
+        R(p, 3, 4, 10, 9, '#3a3a44');
+        R(p, 5, 6, 6, 3, '#c8c8c8');
+        P(p, 11, 11, '#3ac85a');
+        break;
+      case 'goldbar':
+        for (let y = 6; y <= 11; y++) R(p, 5 - (y - 6), y, 6 + (y - 6) * 2, 1, '#e0b040');
+        R(p, 5, 6, 6, 1, '#f8d870');
+        break;
+      case 'jade':
+        R(p, 8, 1, 1, 4, '#a8453a');
+        E(p, 8, 9, 5, 5, '#4a9a6a');
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (Math.hypot(x + 0.5 - 8, y + 0.5 - 9) < 1.5) p.set(x, y, 0);
+        P(p, 6, 7, '#8ad0a0');
+        break;
+      case 'coins':
+        for (const [x, y] of [[4, 9], [8, 10], [6, 6], [10, 6]]) {
+          E(p, x + 1.5, y + 1.5, 2.5, 2, '#b8a060');
+          P(p, x + 1, y + 1, '#e0c880');
+        }
+        break;
+      case 'cigs':
+        R(p, 4, 3, 8, 11, '#e8e4d8');
+        R(p, 4, 3, 8, 4, '#b8453a');
+        R(p, 6, 1, 1, 2, '#e8e4d8');
+        R(p, 8, 1, 1, 2, '#d8a060');
+        break;
+      case 'spoon':
+        E(p, 10, 5, 2.5, 3, '#c8c8d0');
+        for (let i = 0; i < 7; i++) P(p, 8 - i, 8 + i, '#b8b8c0');
+        P(p, 10, 4, '#e8e8f0');
+        break;
+      case 'record':
+        E(p, 8, 8, 6, 6, '#1a1a1c');
+        E(p, 8, 8, 2.2, 2.2, '#c8453a');
+        P(p, 8, 8, '#0c0c0e');
+        P(p, 5, 5, '#3a3a40');
+        break;
+      case 'stamps':
+        R(p, 3, 3, 10, 11, '#5a3a2a');
+        R(p, 5, 5, 3, 3, '#c8453a');
+        R(p, 9, 5, 3, 3, '#4a7aa8');
+        R(p, 5, 9, 3, 3, '#5fae4f');
+        R(p, 9, 9, 3, 3, '#e0b040');
+        break;
+      case 'medal':
+        R(p, 6, 1, 2, 6, '#c8453a');
+        R(p, 8, 1, 2, 6, '#4a6aa8');
+        E(p, 8, 10, 3.5, 3.5, '#c8c8d0');
+        P(p, 8, 10, '#8a8a90');
+        break;
+      case 'bracelet':
+        E(p, 8, 8, 5.5, 4.5, '#3a9a6a');
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (((x + 0.5 - 8) / 3.5) ** 2 + ((y + 0.5 - 8) / 2.5) ** 2 < 1) p.set(x, y, 0);
+        P(p, 5, 5, '#8ad0a0');
+        break;
+      case 'diamond':
+        E(p, 8, 10, 4, 4, '#c9a23a');
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (Math.hypot(x + 0.5 - 8, y + 0.5 - 10) < 2.2) p.set(x, y, 0);
+        R(p, 6, 3, 4, 3, '#dff4ff');
+        P(p, 7, 3, '#ffffff');
+        break;
+      case 'vase':
+        R(p, 7, 1, 2, 2, '#e8e8f0');
+        R(p, 6, 3, 4, 2, '#e8e8f0');
+        E(p, 8, 9.5, 4.5, 4.5, '#e8e8f0');
+        R(p, 5, 8, 6, 1, '#3a5aa8');
+        P(p, 7, 11, '#3a5aa8');
+        P(p, 9, 10, '#3a5aa8');
+        break;
+      case 'lamp':
+        // 礦工頭燈：帶子 + 燈
+        R(p, 2, 8, 12, 2, '#3a3a3a');
+        E(p, 8, 8, 3.5, 3, '#c8a23a');
+        E(p, 8, 8, 2, 1.6, '#fff4c0');
+        break;
+      case 'ore':
+        // 金礦石：灰色石頭裡有金色的線
+        E(p, 8, 9, 5.5, 4.5, '#5a5a5e');
+        for (const [x, y] of [[5, 8], [6, 9], [7, 9], [9, 7], [10, 8], [8, 11], [11, 10]]) P(p, x, y, '#e0b040');
+        P(p, 6, 6, '#7a7a7e');
+        break;
+      case 'bile':
+        // 熊膽：深綠色的囊
+        E(p, 8, 9, 4, 5, '#2e4a2a');
+        R(p, 7, 2, 2, 3, '#5a3a2a');
+        P(p, 6, 7, '#4e7a44');
+        break;
+      case 'ingot':
+        E(p, 8, 10, 6, 3, '#e0b040');
+        E(p, 8, 7, 3, 2.5, '#f0c850');
+        P(p, 7, 6, '#fff0a0');
+        break;
+      case 'hide':
+        // 攤開的毛皮
+        E(p, 8, 8, 5.5, 4.5, '#6a5238');
+        R(p, 2, 4, 2, 2, '#6a5238');
+        R(p, 12, 4, 2, 2, '#6a5238');
+        R(p, 2, 11, 2, 2, '#6a5238');
+        R(p, 12, 11, 2, 2, '#6a5238');
+        for (const [x, y] of [[6, 6], [9, 8], [7, 10], [10, 5]]) P(p, x, y, '#8a6c4a');
+        break;
+      case 'key':
+        // 鑰匙：圓環 + 齒
+        E(p, 5, 6, 3.5, 3.5, '#c8a24a');
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (Math.hypot(x + 0.5 - 5, y + 0.5 - 6) < 1.6) p.set(x, y, 0);
+        R(p, 8, 5, 7, 2, '#c8a24a');
+        R(p, 12, 7, 1, 2, '#c8a24a');
+        R(p, 14, 7, 1, 3, '#c8a24a');
+        P(p, 4, 4, '#f0d880');
+        break;
+      case 'powder':
+        // 火藥：橄欖綠鐵罐、灰色蓋子、黃色標籤
+        R(p, 4, 4, 8, 10, '#4a5a34');
+        R(p, 4, 3, 8, 2, '#8a8a8a');
+        R(p, 4, 8, 8, 3, '#c8a23a');
+        P(p, 7, 9, '#2a2a2a');
+        P(p, 8, 9, '#2a2a2a');
+        break;
+      case 'core':
+        // 碳化鎢彈芯：三支深灰色尖頭彈芯插在棕色小盒上
+        for (let i = 0; i < 3; i++) {
+          const x = 4 + i * 3;
+          R(p, x, 5, 2, 8, '#4a4c54');
+          P(p, x, 4, '#9a9ca4');
+          P(p, x + 1, 4, '#6a6c74');
+        }
+        R(p, 3, 12, 10, 2, '#6a5238');
+        break;
+      case 'mistheart':
+        // 半透明、發著冷光的心臟
+        E(p, 6, 7, 3, 3, '#9ab8c0');
+        E(p, 10, 7, 3, 3, '#9ab8c0');
+        for (let y = 8; y <= 13; y++) R(p, 3 + (y - 8), y, 10 - (y - 8) * 2, 1, '#9ab8c0');
+        E(p, 8, 8, 2, 2, '#d8f0f8');
+        P(p, 5, 6, '#f0ffff');
+        break;
+      default:
+        R(p, 4, 4, 8, 8, '#8a8a8a');
+    }
+  });
+}
+
+// 投擲物：手榴彈（深綠色、有拉環）、煙霧彈（灰色罐子）
+function throwIcon(id) {
+  return draw((p) => {
+    if (id === 'throw_frag') {
+      E(p, 8, 9.5, 4.5, 5, '#3e4a2e');
+      R(p, 6, 3, 4, 3, '#5a5e58');
+      E(p, 11, 3, 1.8, 1.8, '#9a9ca0');
+      for (const [x, y] of [[6, 8], [9, 10], [7, 12], [10, 7]]) P(p, x, y, '#2e3822');
+      P(p, 6, 7, '#5a6a44');
+    } else {
+      R(p, 5, 4, 6, 10, '#8a8c88');
+      R(p, 5, 4, 6, 2, '#5a5c58');
+      R(p, 7, 2, 2, 2, '#5a5c58');
+      R(p, 5, 8, 6, 2, '#c8c8c0');
+      P(p, 6, 11, '#a8aaa6');
+    }
+  });
+}
+
+export function buildIcons() {
+  const out = {};
+  for (const d of Object.values(ITEMS)) {
+    let p;
+    if (d.cat === 'weapon') p = weaponIcon(d.id);
+    else if (d.cat === 'melee') p = meleeIcon(d.id);
+    else if (d.cat === 'ammo') p = ammoIcon(d.id);
+    else if (d.cat === 'med') p = medIcon(d.id);
+    else if (d.cat === 'repair') p = repairIcon(d.id);
+    else if (d.cat === 'throw') p = throwIcon(d.id);
+    else if (d.cat === 'valuable' || d.cat === 'material' || d.cat === 'key') p = lootIcon(d.id);
+    else p = gearIcon(d.id);
+    out[d.id] = p.toCanvas().toDataURL();
+  }
+  return out;
+}

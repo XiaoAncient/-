@@ -1,0 +1,410 @@
+// 產生物品清單 docs/items.md（直接讀遊戲資料，數字永遠和遊戲一致）。
+// 用法：npm run items
+// 物品資料改了之後要重新產生；tests/docs.test.mjs 會檢查清單是不是最新的。
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  ITEMS, RARITY, RARITY_ORDER, WEAPONS, WEAPON_TYPES, CALIBERS, MELEE, AMMO, GEAR, MEDS, REPAIR, REPAIR_MAX_LOSS,
+  VALUABLES, MATERIALS, KEYS, THROWABLES, CATEGORY_NAME, headshotChance,
+} from '../src/data/items.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS } from '../src/data/loot.js';
+import { ENEMIES } from '../src/data/enemies.js';
+import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COST, REFINE_COST } from '../src/data/affixes.js';
+import { UPGRADES, UPGRADE_KEYS } from '../src/data/upgrades.js';
+import { BENCH_COST_PER_POINT, BENCH_MATERIALS, BENCH_POINTS_PER_SET, AMMO_RECIPES } from '../src/data/workbench.js';
+import { armorResult } from '../src/sim/combat.js';
+import { generateMap } from '../src/sim/mapgen.js';
+import { generateMine } from '../src/sim/mapgen_mine.js';
+import { MAPS } from '../src/data/maps.js';
+import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
+import { CONTAINER_KIND } from '../src/sim/tiles.js';
+import { STOCK_TABLE, SELL_RATE, buyPack } from '../src/sim/trader.js';
+import { START_MONEY, STASH_SLOTS } from '../src/sim/profile.js';
+import { GAME_VERSION, DEFAULT_SEED, PLAYER, NPC_SKILL } from '../src/config.js';
+
+const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'items.md');
+
+const rar = (r) => RARITY[r].name;
+const pct = (v) => `${Math.round(v * 100)}%`;
+const fmt = (v) => (v === 0 ? '0' : v < 0.1 ? '<0.1' : v < 10 ? v.toFixed(1) : String(Math.round(v)));
+const cell = (s) => String(s).replace(/\|/g, '｜');
+const table = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`)].join('\n');
+
+// 同一類別裡依稀有度、價值排序
+const byRarity = (list) => [...list].sort((a, b) => RARITY_ORDER.indexOf(a[1].rarity) - RARITY_ORDER.indexOf(b[1].rarity) || a[1].value - b[1].value);
+
+// ---------- 地圖上大約有幾個（預設地圖、預設種子） ----------
+// 和 src/sim/containers.js 的 rollItem 同一套規則：先抽類別，再抽這個類別有的稀有度，最後在同稀有度裡平均抽
+// special 的物品只有特定敵人身上有，不會從箱子裡抽到
+const POOLS = {};
+for (const d of Object.values(ITEMS)) if (!d.special && !d.noPool) (POOLS[d.cat] ??= []).push(d);
+
+function rollChance(d, cats, rarityTable) {
+  if (d.special || d.noPool) return 0;
+  const total = Object.values(cats).reduce((s, w) => s + (w > 0 ? w : 0), 0);
+  const pCat = (cats[d.cat] ?? 0) / total;
+  if (!pCat) return 0;
+  const pool = POOLS[d.cat];
+  const table = {};
+  for (const [r, w] of Object.entries(rarityTable)) if (w > 0 && pool.some((x) => x.rarity === r)) table[r] = w;
+  const sum = Object.values(table).reduce((s, w) => s + w, 0);
+  if (!sum) return pCat / pool.length;
+  const same = pool.filter((x) => x.rarity === d.rarity).length;
+  return pCat * ((table[d.rarity] ?? 0) / sum) / same;
+}
+
+// 一次抽到時平均有幾個（子彈是發數）
+function avgAmount(d) {
+  if (d.cat === 'ammo') {
+    const [lo, hi] = AMMO_ROLL[d.caliber] ?? AMMO_ROLL.default;
+    return (lo + hi) / 2;
+  }
+  if (d.cat === 'valuable' || d.cat === 'material') return (1 + Math.max(1, Math.ceil(d.stack / 3))) / 2;
+  return 1;
+}
+
+function mapCounts(gen = generateMap) {
+  const { map } = gen(DEFAULT_SEED);
+  const counts = {};
+  for (const b of map.block) {
+    const k = CONTAINER_KIND[b];
+    if (k) counts[k] = (counts[k] ?? 0) + 1;
+  }
+  return counts;
+}
+
+const SITE_NAME = { bunker: '炸藥庫', magazine: '火藥庫' };
+function siteCounts(gen = generateMap) {
+  const g = gen(DEFAULT_SEED);
+  const out = {};
+  for (const b of g.buildings) {
+    if (!Object.hasOwn(SITE_LOOT, b.name)) continue;
+    for (let y = b.y; y < b.y + b.h; y++) {
+      for (let x = b.x; x < b.x + b.w; x++) {
+        const k = CONTAINER_KIND[g.map.getBlock(x, y)];
+        if (k) (out[b.name] ??= {})[k] = (out[b.name][k] ?? 0) + 1;
+      }
+    }
+  }
+  return out;
+}
+// 另外擲的掉落表（火藥、彈芯）：平均每次擲到幾個
+const extraAvg = (list, id) => (list ?? []).filter((r) => r.id === id).reduce((v, r) => v + r.chance * ((r.n[0] + r.n[1]) / 2), 0);
+
+function expectedOnMap(containerCounts, npcCounts, sites = {}) {
+  const out = {};
+  for (const d of Object.values(ITEMS)) {
+    let n = 0;
+    for (const [kind, t] of Object.entries(CONTAINERS)) {
+      const per = (1 - t.empty) * ((t.count[0] + t.count[1]) / 2) * rollChance(d, t.cats, t.rarity) * avgAmount(d);
+      n += per * (containerCounts[kind] ?? 0);
+    }
+    for (const [kind, list] of Object.entries(EXTRA_LOOT)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
+    for (const [site, kinds] of Object.entries(sites)) for (const [kind, c] of Object.entries(kinds)) n += extraAvg(SITE_LOOT[site][kind], d.id) * c;
+    out[d.id] = n + (npcCounts[d.id] ?? 0);
+  }
+  return out;
+}
+
+// 敵人身上的東西（預設種子實際產生的結果）
+function npcGear(mapId = 'forest') {
+  const w = createWorld(DEFAULT_SEED, null, { players: 0, map: mapId });
+  const counts = {};
+  const byType = {};
+  const add = (it) => {
+    if (it) counts[it.id] = (counts[it.id] ?? 0) + (it.n || 1);
+  };
+  let npcs = 0;
+  for (const e of w.entities) {
+    if (e.kind !== 'npc') continue;
+    npcs++;
+    byType[e.type] = (byType[e.type] ?? 0) + 1;
+    e.weapons.forEach(add);
+    add(e.melee);
+    add(e.armor);
+    add(e.helmet);
+    (e.carry ?? []).forEach(add);
+  }
+  return { counts, npcs, byType };
+}
+
+// 用最普通的子彈打倒生命 100 的人要幾發（每發都中身體；彈開就是打不倒）
+function shotsToDown(w, cls) {
+  const ammo = Object.values(AMMO).find((a) => a.caliber === w.caliber && a.tier === 1);
+  const pellets = ammo.pellets ?? w.pellets;
+  const dmg = w.damage * ammo.dmgMul;
+  const r = cls ? armorResult(ammo.pen, cls) : { factor: 1 };
+  const per = r.bounce ? 0 : (r.flat !== undefined ? Math.min(r.flat, dmg) : dmg * r.factor) * pellets;
+  return per > 0 ? String(Math.ceil(PLAYER.hp / per)) : '彈開';
+}
+
+// 地圖上特定位置的敵人才有的東西（例如守在雷達站的傭兵帶著機房鑰匙）
+const SPAWN_DROPS = [[generateMap(DEFAULT_SEED), MAPS.forest.name], [generateMine(DEFAULT_SEED), MAPS.mine.name]].flatMap(([g, mapName]) => g.npcSpawns.flatMap((s) => (s.drops ?? []).map((d) => ({ ...d, type: s.type ?? 'scav', mapName }))));
+// 黑石礦場上各種敵人有幾個（預設種子）
+const MINE_COUNT = {};
+for (const e of createWorld(DEFAULT_SEED, null, { players: 0, map: 'mine' }).entities) if (e.kind === 'npc') MINE_COUNT[e.type] = (MINE_COUNT[e.type] ?? 0) + 1;
+
+// 哪些容器、哪些敵人身上會出現這件
+function whereFound(d) {
+  const out = [];
+  const seenDrop = new Set();
+  for (const sd of SPAWN_DROPS) {
+    if (sd.id !== d.id) continue;
+    const text = `${sd.mapName}${sd.type === 'zombie' ? '坑道裡' : `守在${KEYS[d.id]?.area ?? '附近'}`}的${ENEMIES[sd.type].name}身上（${pct(sd.chance)}）`;
+    if (!seenDrop.has(text)) out.push(text);
+    seenDrop.add(text);
+  }
+  const scavMaps = Object.values(MAPS).filter((m) => (m.scavKeys ?? SCAV_KEYS).includes(d.id)).map((m) => m.name);
+  if (d.cat === 'key' && scavMaps.length) out.push(`${scavMaps.join('、')}的少數拾荒者身上`);
+  if (d.cat === 'key' && STOCK_TABLE.some((t) => t.id === d.id)) out.push('商人（不一定有貨）');
+  for (const t of Object.values(CONTAINERS)) if (rollChance(d, t.cats, t.rarity) > 0) out.push(t.name);
+  for (const [kind, list] of Object.entries(EXTRA_LOOT)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
+  const siteText = {};
+  for (const [site, kinds] of Object.entries(SITE_LOOT)) {
+    for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) (siteText[`${CONTAINERS[kind].name}（${pct(r.chance)}）`] ??= []).push(SITE_NAME[site] ?? site);
+  }
+  for (const [what, sites] of Object.entries(siteText)) out.push(`${[...new Set(sites)].join('、')}的${what}`);
+  for (const [type, list] of Object.entries(EXTRA_DROPS)) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
+  for (const [type, e] of Object.entries(ENEMIES)) {
+    const gear = [e.weapons, e.armor, e.helmet].some((t) => t && t[d.id] > 0);
+    const drop = (e.drops ?? []).find((x) => x.id === d.id);
+    const carry = e.carry && rollChance(d, CARRY[e.carry].cats, CARRY[e.carry].rarity) > 0;
+    if (drop) out.push(`${e.name}身上（${drop.chance >= 1 ? '一定有' : pct(drop.chance)}）`);
+    else if (gear || carry || (type === 'scav' && ['pistol_old', 'smg_worn', 'shotgun_pump', 'shotgun_double', 'armor_cloth', 'armor_police', 'helmet_hard'].includes(d.id))) out.push(`${e.name}身上`);
+  }
+  return out.join('、') || '—';
+}
+
+export function buildItemList() {
+  const cc = mapCounts();
+  const npc = npcGear();
+  const onMap = expectedOnMap(cc, npc.counts, siteCounts());
+  const ccMine = mapCounts(generateMine);
+  const npcMine = npcGear('mine');
+  const onMine = expectedOnMap(ccMine, npcMine.counts, siteCounts(generateMine));
+  // 地圖上約：霧嵐林場／黑石礦場
+  const map = (id) => `${fmt(onMap[id])}／${fmt(onMine[id])}`;
+  const L = [];
+  const h2 = (t) => L.push('', `## ${t}`, '');
+
+  L.push('# 霧嵐林場 物品清單');
+  L.push('');
+  L.push(`> 這份清單是從遊戲資料自動產生的（\`npm run items\`），請不要手動修改。遊戲版本 ${GAME_VERSION}。`);
+  L.push('> 資料來源：`src/data/items.js`（物品數值）、`src/data/loot.js`（掉落表）、`src/data/workbench.js`（工作檯修理）。');
+  L.push(`> 「地圖上約」是兩張地圖（種子 ${DEFAULT_SEED}）上平均會有幾個，寫成「霧嵐林場／黑石礦場」：箱子裡的期望值，加上敵人身上實際帶的（林場 ${npc.npcs} 個、礦場 ${npcMine.npcs} 個敵人）。子彈是發數。`);
+
+  h2('總覽');
+  const cats = {};
+  for (const d of Object.values(ITEMS)) cats[d.cat] = (cats[d.cat] ?? 0) + 1;
+  L.push(table(['類別', '件數'], [...Object.entries(cats).map(([k, n]) => [CATEGORY_NAME[k] ?? k, n]), ['**合計**', `**${Object.keys(ITEMS).length}**`]]));
+
+  h2('稀有度');
+  L.push(table(['稀有度', '顏色', '槍的基礎爆頭率', '搜刮揭露時間'], RARITY_ORDER.map((r) => [RARITY[r].name, RARITY[r].color, pct(RARITY[r].headshot), `${RARITY[r].reveal} 秒`])));
+
+  h2(`槍械（${Object.keys(WEAPONS).length}）`);
+  L.push('爆頭率：腰射／按住右鍵瞄準。霰彈槍的爆頭率是每顆彈丸。');
+  L.push('「打倒一個人」：用最普通的子彈、每發都打中身體（霰彈是全部彈丸都中）、不算爆頭和護甲磨損，打倒生命 100 的人要幾發：沒穿甲／2 級甲／4 級甲。');
+  L.push('');
+  L.push(table(
+    ['名稱', '類型', '稀有度', '口徑', '傷害', '射速（發/分）', '彈匣', '換彈', '散佈（腰射/瞄準）', '射程', '子彈速度', '槍聲', '爆頭率', '打倒一個人', '價值', '地圖上約', '說明'],
+    byRarity(Object.entries(WEAPONS)).map(([id, w]) => [
+      w.name + (w.moveMul ? `（移動 ×${w.moveMul}）` : ''), WEAPON_TYPES[w.type].name, rar(w.rarity), CALIBERS[w.caliber], w.pellets > 1 ? `${w.damage} × ${w.pellets}` : w.damage,
+      `${w.rpm}${w.auto ? '（全自動）' : ''}`, w.mag, `${w.reload} 秒`, `${w.spread}° / ${w.aimSpread}°`, `${w.range} 格`, w.speed, `${w.noise} 格`,
+      `${pct(headshotChance(w, false))} / ${pct(headshotChance(w, true))}`, [0, 2, 4].map((c) => shotsToDown(w, c)).join('／'), w.value, map(id), w.desc,
+    ]),
+  ));
+
+  h2(`近戰武器（${Object.keys(MELEE).length}）`);
+  L.push('無視護甲（頭盔也不算）、不會爆頭、揮砍聲很小。開局就帶著生鏽小刀。');
+  L.push('');
+  L.push(table(
+    ['名稱', '稀有度', '傷害', `砍死一個人（生命 ${PLAYER.hp}）`, '每下間隔', '攻擊距離', '流血機率', '揮砍聲', '價值', '地圖上約', '說明'],
+    byRarity(Object.entries(MELEE)).map(([id, m]) => [
+      m.name, rar(m.rarity), m.damage, `${Math.ceil(PLAYER.hp / m.damage)} 下`, `${(m.windup + m.recover).toFixed(2)} 秒`, `${m.reach} 格`, pct(m.bleed), `${m.noise} 格`, m.value, map(id), m.desc,
+    ]),
+  ));
+
+  h2(`彈藥（${Object.keys(AMMO).length}）`);
+  L.push('每個口徑三階：普通 → 穿甲 → 高穿甲，越好的越稀有。價值是每發。');
+  L.push('');
+  L.push(table(
+    ['名稱', '口徑', '階', '穿甲', '傷害倍率', '稀有度', '一疊', '價值', '地圖上約', '說明'],
+    Object.entries(AMMO).map(([id, a]) => [
+      a.name, CALIBERS[a.caliber], a.tier, a.pen, a.dmgMul === 1 ? '—' : `×${a.dmgMul}${a.pellets ? `（${a.pellets} 顆）` : ''}`, rar(a.rarity), ITEMS[id].stack, a.value, `${map(id)} 發`, a.desc,
+    ]),
+  ));
+
+  h2('穿甲對照表');
+  L.push('子彈打在護甲上剩下的傷害（固定規則，不擲骰）。護甲沒被打穿也會慢慢磨損。');
+  L.push('');
+  const res = (pen, cls) => {
+    const r = armorResult(pen, cls);
+    return r.bounce ? '彈開' : r.flat !== undefined ? `${r.flat} 點` : `×${r.factor}`;
+  };
+  L.push(table(['子彈', '穿甲', ...[1, 2, 3, 4, 5, 6].map((c) => `${c} 級`)], Object.values(AMMO).map((a) => [a.name, a.pen, ...[1, 2, 3, 4, 5, 6].map((c) => res(a.pen, c))])));
+
+  const gear = (cat) => byRarity(Object.entries(GEAR).filter(([, g]) => g.cat === cat));
+  h2(`防彈衣（${gear('armor').length}）`);
+  L.push(table(['名稱', '稀有度', '等級', '耐久', '移動速度', '價值', '地圖上約', '說明'], gear('armor').map(([id, g]) => [g.name, rar(g.rarity), g.cls, g.dur, g.speedMul ? `×${g.speedMul}` : '—', g.value, map(id), g.desc])));
+  h2(`頭盔（${gear('helmet').length}）`);
+  L.push(table(['名稱', '稀有度', '等級', '耐久', '價值', '地圖上約', '說明'], gear('helmet').map(([id, g]) => [g.name, rar(g.rarity), g.cls, g.dur, g.value, map(id), g.desc])));
+  h2(`背包（${gear('backpack').length}）`);
+  L.push('口袋固定 8 格，背包再往上加。');
+  L.push('');
+  L.push(table(['名稱', '稀有度', '格數', '價值', '地圖上約', '說明'], gear('backpack').map(([id, g]) => [g.name, rar(g.rarity), `+${g.slots}`, g.value, map(id), g.desc])));
+
+  h2(`醫療（${Object.keys(MEDS).length}）`);
+  L.push(table(['名稱', '稀有度', '使用時間', '效果', '一疊', '價值', '地圖上約', '說明'], byRarity(Object.entries(MEDS)).map(([id, m]) => {
+    const boost = m.boost ? (m.boost.free ? `${m.boost.time} 秒內奔跑不耗體力` : `${m.boost.time} 秒內體力回復 ×${m.boost.regen}`) : '';
+    const fx = [m.heal ? `回復 ${m.heal}` : '', m.regen ? `${m.regenTime} 秒內回復 ${m.regen}` : '', m.stopBleed ? '止血' : '', m.stamina ? '體力回滿' : '', boost].filter(Boolean).join('、');
+    return [m.name, rar(m.rarity), `${m.use} 秒`, fx, m.stack, m.value, map(id), m.desc];
+  })));
+
+  h2(`投擲物（${Object.keys(THROWABLES).length}）`);
+  L.push('G 丟破片手榴彈、F 丟煙霧彈：丟向滑鼠的位置（最遠 14 格），碰到牆、樹、關著的門會停下來，圍籬、沙包、木箱、灌木丟得過去。引信從丟出去開始算。');
+  L.push('破片會被防彈衣擋（算穿甲等級），牆、樹、沙包、木箱後面的炸不到，自己也會被炸到。敵人看到腳邊的手榴彈會跑開。');
+  L.push('');
+  L.push(table(['名稱', '稀有度', '引信', '範圍', '效果', '一疊', '價值', '地圖上約', '說明'], byRarity(Object.entries(THROWABLES)).map(([id, t]) => [
+    t.name, rar(t.rarity), `${t.fuse} 秒`, `${t.radius} 格`, t.kind === 'frag' ? `中心傷害 ${t.damage}（1.2 格內全額，越遠越小）、穿甲 ${t.pen}、爆炸聲 ${t.noise} 格` : `擋住所有人的視線 ${t.duration} 秒`,
+    t.stack, t.value, map(id), t.desc,
+  ])));
+
+  h2(`修理工具（${Object.keys(REPAIR).length}）`);
+  L.push(`野外修補每次會讓最大耐久少掉修補量的 ${pct(REPAIR_MAX_LOSS)}（安全屋的工作檯修理不會）。`);
+  L.push('');
+  L.push(table(['名稱', '稀有度', '修什麼', '回復耐久', '使用時間', '一疊', '價值', '地圖上約', '說明'], byRarity(Object.entries(REPAIR)).map(([id, r]) => [r.name, rar(r.rarity), r.target === 'armor' ? '防彈衣' : '頭盔', r.amount, `${r.use} 秒`, r.stack, r.value, map(id), r.desc])));
+
+  h2(`貴重品（${Object.keys(VALUABLES).length}）`);
+  L.push('專門帶出去賣錢。之後刷詞條、升級安全屋都要花錢，這是主要收入。價值是每個。');
+  L.push('');
+  L.push(table(['名稱', '稀有度', '價值', '一疊', '地圖上約', '說明'], byRarity(Object.entries(VALUABLES)).map(([id, v]) => [v.name, rar(v.rarity), v.value, v.stack, map(id), v.desc])));
+
+  h2(`素材（${Object.keys(MATERIALS).length}）`);
+  L.push('可以賣錢，也是工作檯修理、改造詞條、升級安全屋的材料。');
+  L.push('');
+  const benchUse = (id) => [
+    BENCH_MATERIALS.some((m) => m.items[id]) ? '工作檯修理' : '',
+    Object.values(REROLL_COST).some((c) => c.mats[id]) ? '改造詞條' : '',
+    REFINE_COST.mats[id] ? '精煉詞條' : '',
+    Object.values(AMMO_RECIPES).some((r) => r.mats[id]) ? '做子彈' : '',
+    UPGRADE_KEYS.some((k) => UPGRADES[k].levels.some((l) => l.mats[id])) ? '升級安全屋' : '',
+  ].filter(Boolean).join('、');
+  L.push(table(['名稱', '稀有度', '價值', '一疊', '用途', '地圖上約', '說明'], byRarity(Object.entries(MATERIALS)).map(([id, m]) => [m.name, rar(m.rarity), m.value, m.stack, benchUse(id) || '（之後）', map(id), m.desc])));
+
+  h2(`鑰匙（${Object.keys(KEYS).length}）`);
+  L.push('打開地圖上上鎖的房間，裡面有保險箱、武器箱。鑰匙不會壞、可以一直用，但要帶在身上（背包、口袋、安全包）才打得開。放在安全包裡死了也不會掉。箱子裡搜不到。');
+  L.push('');
+  L.push(table(['名稱', '稀有度', '開哪裡', '哪裡拿得到', '價值', '說明'], byRarity(Object.entries(KEYS)).map(([id, k]) => [k.name, rar(k.rarity), k.where, whereFound(ITEMS[id]), k.value, k.desc])));
+
+  h2('哪裡找得到');
+  L.push(`每個容器開局時抽幾件：先依「類別」權重抽類別，再依「稀有度」權重抽稀有度，最後在同稀有度的物品裡平均抽一件。預設地圖上的容器數量（藏匿點每局位置、數量都不同）：`);
+  L.push('');
+  const catNames = [...new Set(Object.values(CONTAINERS).flatMap((t) => Object.keys(t.cats)))];
+  const share = (t, k) => {
+    const total = Object.values(t.cats).reduce((s, w) => s + w, 0);
+    return t.cats[k] ? pct(t.cats[k] / total) : '—';
+  };
+  const rshare = (t, r) => {
+    const total = Object.values(t.rarity).reduce((s, w) => s + w, 0);
+    return t.rarity[r] ? pct(t.rarity[r] / total) : '—';
+  };
+  const rows = [
+    ...Object.entries(CONTAINERS).map(([kind, t]) => [t.name, `${cc[kind] ?? 0}／${ccMine[kind] ?? 0}`, `${t.count[0]}～${t.count[1]}`, pct(t.empty), ...catNames.map((k) => share(t, k)), ...RARITY_ORDER.map((r) => rshare(t, r))]),
+    ...Object.entries(CARRY).map(([key, t]) => {
+      const types = Object.keys(ENEMIES).filter((k) => ENEMIES[k].carry === key);
+      const n = `${types.reduce((s, k) => s + (npc.byType[k] ?? 0), 0)}／${types.reduce((s, k) => s + (npcMine.byType[k] ?? 0), 0)}`;
+      return [`${types.map((k) => ENEMIES[k].name).join('、')}身上的雜物`, n, `${t.count[0]}～${t.count[1]}`, '—', ...catNames.map((k) => share(t, k)), ...RARITY_ORDER.map((r) => rshare(t, r))];
+    }),
+  ];
+  L.push(table(['容器', '地圖上幾個（林場／礦場）', '每個幾件', '空的機率', ...catNames.map((k) => CATEGORY_NAME[k] ?? k), ...RARITY_ORDER.map((r) => RARITY[r].name)], rows));
+  L.push('');
+  // 拾荒者身上的裝備（預設種子實際產生的），死後全部可以從屍體搜到
+  const worn = Object.entries(npc.counts).filter(([id]) => ['weapon', 'melee', 'armor', 'helmet'].includes(ITEMS[id].cat)).sort((a, b) => b[1] - a[1]);
+  L.push(`${npc.npcs} 個敵人身上的裝備（死後全部可以從屍體搜到）：${worn.map(([id, n]) => `${ITEMS[id].name} ×${n}`).join('、')}。`);
+  L.push('');
+  L.push(table(['物品', '會出現在'], Object.values(ITEMS).map((d) => [d.name, whereFound(d)])));
+
+  h2(`敵人（${Object.keys(ENEMIES).length} 種）`);
+  L.push('敵人的數值在 `src/data/enemies.js`。打倒之後都可以搜屍體：身上的裝備、雜物，加上「一定有」的東西。');
+  L.push('');
+  const w = (t) => (t ? Object.keys(t).filter((k) => k !== 'none').map((k) => ITEMS[k].name).join('、') : '—');
+  const drops = (e) => (e.drops ?? []).map((x) => `${ITEMS[x.id].name}（${x.chance >= 1 ? '一定有' : pct(x.chance)}）`).join('、') || '—';
+  L.push('**用槍的**（和拾荒者同一套 AI：交火時會橫移、大喊叫同伴過來，你躲起來會追過去找）');
+  L.push('');
+  const count = (type) => `${npc.byType[type] ?? 0}／${MINE_COUNT[type] ?? 0}`;
+  L.push(`「地圖上幾個」：霧嵐林場／黑石礦場（預設種子 ${DEFAULT_SEED}）。`);
+  L.push('');
+  L.push(table(['名稱', '地圖上幾個', '生命', '準度', '武器', '防彈衣', '頭盔', '一定有', '說明'], Object.entries(ENEMIES).filter(([, e]) => e.human).map(([type, e]) => [
+    e.name, count(type), e.hp, e.skill ? NPC_SKILL[e.skill].name : '依裝備（弱～強）',
+    type === 'scav' ? '老舊手槍、磨損衝鋒槍、泵動霰彈槍、雙管獵槍' : w(e.weapons), type === 'scav' ? '布質防刺背心、警用防彈衣（一半的人沒有）' : w(e.armor),
+    type === 'scav' ? '工地安全帽（四分之一）' : w(e.helmet) + (e.helmet && e.helmet.none ? '（有的沒有）' : ''), drops(e), e.desc,
+  ])));
+  L.push('');
+  L.push('**野獸**（近身撲咬：撲過來之前有一小段準備動作，看得到、躲得掉；咬人無視護甲）');
+  L.push('');
+  L.push(table(['名稱', '地圖上幾個', '生命', '速度（追／走）', '視野', '攻擊', '流血機率', '天生硬皮', '一定有', '說明'], Object.entries(ENEMIES).filter(([, e]) => e.beast).map(([type, e]) => [
+    e.name, count(type), e.hp, `${e.speed}／${e.walk} 格/秒`, `${e.vision} 格${e.cone >= 360 ? '（四面八方）' : `（${e.cone}°）`}`,
+    `${e.attack.damage}（每 ${(e.attack.windup + e.attack.recover).toFixed(2)} 秒）`, pct(e.attack.bleed), e.hide ? `${e.hide} 級` : '—', drops(e), e.desc,
+  ])));
+  L.push('');
+  L.push(`玩家走路 ${PLAYER.speedWalk}、奔跑 ${PLAYER.speedSprint} 格/秒。`);
+
+  h2('安全屋的商人');
+  L.push(`開始的錢：${START_MONEY.toLocaleString()} 元　倉庫：${STASH_SLOTS} 格。每打完一局（撤離或死掉）回到安全屋，商人的貨架就換一批。`);
+  L.push('');
+  L.push(`收購：貴重品、素材照原價（×${SELL_RATE.valuable}）；其他東西 ×${SELL_RATE.default}；防彈衣、頭盔再乘上剩下的耐久比例；槍裡的子彈另外算錢。`);
+  L.push('');
+  L.push(table(['東西', '有貨的機率', '一次進貨', '單價', '一次買', '一次花'], STOCK_TABLE.map((t) => {
+    const d = ITEMS[t.id];
+    const price = Math.ceil(d.value * t.markup);
+    const pack = buyPack(t.id);
+    const unit = d.cat === 'ammo' ? '發' : '個';
+    return [d.name, pct(t.chance), `${t.n[0]}～${t.n[1]} ${unit}`, `${price} 元（原價 ×${t.markup}）`, `${pack} ${unit}`, `${price * pack} 元`];
+  })));
+
+  h2('詞條');
+  L.push(`槍、近戰武器、防彈衣、頭盔可以有詞條（普通、優良 ${AFFIX_SLOTS.common} 條；稀有以上 ${AFFIX_SLOTS.rare} 條）。每條三階，數值見下表。`);
+  L.push(`安全屋的工作檯「改造詞條」：花錢和電子零件整個重抽（1 階 ${AFFIX_TIER_WEIGHT[1]}%、2 階 ${AFFIX_TIER_WEIGHT[2]}%、3 階 ${AFFIX_TIER_WEIGHT[3]}%）；「精煉」：花 ${REFINE_COST.money.toLocaleString()} 元和霧之心 ${REFINE_COST.mats.loot_mistheart} 個，所有詞條升到 3 階。`);
+  L.push(`箱子裡搜到的武器、護甲有 ${pct(FOUND_AFFIX_CHANCE)} 機率自帶一條 1～2 階的詞條。有詞條的東西賣給商人比較貴（每一階 +12%）。`);
+  L.push('');
+  const catName = { weapon: '槍', melee: '近戰', armor: '防彈衣', helmet: '頭盔' };
+  L.push(table(['詞條', '誰可以有', '1 階', '2 階', '3 階'], Object.values(AFFIXES).map((a) => [a.name, a.cats.map((c) => catName[c]).join('、'), ...a.values.map((v) => a.text(v))])));
+  L.push('');
+  L.push(table(['稀有度', '改造一次'], Object.entries(REROLL_COST).map(([r, c]) => [RARITY[r].name, `${c.money.toLocaleString()} 元、${Object.entries(c.mats).map(([id, n]) => `${ITEMS[id].name} ${n}`).join('、')}`])));
+
+  h2('安全屋升級');
+  L.push('在工作檯的「升級安全屋」分頁花錢和素材，永久提升。死掉也不會不見。');
+  L.push('');
+  L.push(table(['升級', '效果', '等級', '累計效果', '價格', '素材'], UPGRADE_KEYS.flatMap((k) => UPGRADES[k].levels.map((l, i) => [
+    i === 0 ? UPGRADES[k].name : '', i === 0 ? UPGRADES[k].what : '', i + 1, UPGRADES[k].labels ? UPGRADES[k].labels[i + 1] : UPGRADES[k].base ? `${UPGRADES[k].base + l.bonus} ${UPGRADES[k].unit}（一開始 ${UPGRADES[k].base}）` : `+${l.bonus} ${UPGRADES[k].unit}`, `${l.money.toLocaleString()} 元`,
+    Object.entries(l.mats).map(([id, n]) => `${ITEMS[id].name} ${n}`).join('、'),
+  ]))));
+
+  h2('做子彈（裝彈台）');
+  L.push('工作檯的「做子彈」分頁。要先在「升級安全屋」蓋裝彈台：裝彈台幾級，就做得出幾階的子彈。幾階的子彈就要幾個火藥，高穿甲彈還要 1 個碳化鎢彈芯；配方不吃子彈。');
+  L.push('做起來大約是商人價的 75%（高穿甲彈 85%），但光是錢就比做出來的子彈賣回去的多，不能拿來賺錢。.308 高穿甲彈不能做。火藥、碳化鎢彈芯商人不賣。');
+  L.push('');
+  const storePrice = (id) => {
+    const st = STOCK_TABLE.find((x) => x.id === id);
+    return st ? Math.ceil(ITEMS[id].value * st.markup) : null;
+  };
+  L.push(table(['做出來的子彈', '發數', '要幾級', '錢', '素材', '每發（錢＋素材）', '商人每發'], Object.entries(AMMO_RECIPES).map(([id, r]) => {
+    const matV = Object.entries(r.mats).reduce((v, [m, n]) => v + ITEMS[m].value * n, 0);
+    return [ITEMS[id].name, r.n, `${AMMO[id].tier} 級`, `${r.money.toLocaleString()} 元`, Object.entries(r.mats).map(([m, n]) => `${ITEMS[m].name} ${n}`).join('、'), ((r.money + matV) / r.n).toFixed(1), storePrice(id) ?? '—'];
+  })));
+
+  h2('安全屋工作檯修理');
+  L.push(`修到滿、不會降低最大耐久。每修 ${BENCH_POINTS_PER_SET} 點（不滿也算一份）要一份素材。`);
+  L.push('');
+  const matName = (items) => Object.entries(items).map(([id, n]) => `${ITEMS[id].name} ${n}`).join('、');
+  L.push(table(['護甲等級', '每點耐久', '每份素材'], [1, 2, 3, 4, 5, 6].map((c) => [`${c} 級`, `${BENCH_COST_PER_POINT[c]} 元`, matName((BENCH_MATERIALS.find((m) => c <= m.maxCls) ?? BENCH_MATERIALS.at(-1)).items)])));
+  L.push('');
+  return L.join('\n');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  fs.mkdirSync(path.dirname(OUT), { recursive: true });
+  fs.writeFileSync(OUT, buildItemList());
+  console.log(`已產生 ${path.relative(process.cwd(), OUT)}`);
+}

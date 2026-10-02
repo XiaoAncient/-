@@ -1,0 +1,343 @@
+// 物品資料。所有數值都在這裡，調平衡只改這個檔案。
+// 共 111 件：武器 23、近戰 4、彈藥 20、護甲 6、頭盔 4、背包 3、醫療 7、修理工具 4、投擲物 2、貴重品 22、素材 9、鑰匙 7。
+// value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
+
+// 稀有度：顏色、武器的基礎爆頭率、搜刮時揭露要花的秒數
+export const RARITY = {
+  common: { name: '普通', color: '#9d9d9d', headshot: 0.05, reveal: 0.5 },
+  uncommon: { name: '優良', color: '#5fae4f', headshot: 0.08, reveal: 0.8 },
+  rare: { name: '稀有', color: '#4a8fd6', headshot: 0.12, reveal: 1.2 },
+  epic: { name: '史詩', color: '#a45bd6', headshot: 0.16, reveal: 1.6 },
+  legendary: { name: '傳說', color: '#e0a53a', headshot: 0.22, reveal: 2.2 },
+};
+export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+
+// 武器類型：爆頭率加成與爆頭傷害倍率
+export const WEAPON_TYPES = {
+  pistol: { name: '手槍', headshotBonus: 0, headshotMult: 2 },
+  smg: { name: '衝鋒槍', headshotBonus: 0, headshotMult: 2 },
+  shotgun: { name: '霰彈槍', headshotBonus: 0, headshotMult: 2 },
+  rifle: { name: '步槍', headshotBonus: 0.03, headshotMult: 2 },
+  sniper: { name: '狙擊槍', headshotBonus: 0.08, headshotMult: 2.5 },
+  lmg: { name: '輕機槍', headshotBonus: 0, headshotMult: 2 },
+  bow: { name: '弩', headshotBonus: 0.06, headshotMult: 2.5 },
+};
+
+export const CALIBERS = { '9mm': '9mm', '45': '.45', '12g': '12 號', '556': '5.56mm', '762': '7.62mm', '308': '.308', bolt: '弩箭' };
+
+// 彈藥：每個口徑三階（普通 → 穿甲 → 高穿甲），越好的越稀有。
+// pen：穿甲等級，和護甲等級比較（見 combat.js 的穿甲表）　dmgMul：傷害倍率（穿甲彈對肉體傷害稍低）
+// pellets：改變霰彈的彈丸數（獨頭彈 1 顆）　spreadMul：散佈倍率（獨頭彈比鹿彈準很多）
+export const AMMO = {
+  ammo_9mm: { name: '9mm 軟頭彈', caliber: '9mm', tier: 1, pen: 1, dmgMul: 1, rarity: 'common', value: 4, desc: '最便宜的手槍彈。打 3 級以上的護甲幾乎沒用。' },
+  ammo_9mm_ap: { name: '9mm 穿甲彈', caliber: '9mm', tier: 2, pen: 2, dmgMul: 0.95, rarity: 'uncommon', value: 12, desc: '能打穿輕型護甲。' },
+  ammo_9mm_hap: { name: '9mm 鎢芯彈', caliber: '9mm', tier: 3, pen: 3, dmgMul: 0.9, rarity: 'rare', value: 35, desc: '手槍彈裡最硬的。' },
+  ammo_45: { name: '.45 圓頭彈', caliber: '45', tier: 1, pen: 1, dmgMul: 1, rarity: 'common', value: 6, desc: '大口徑手槍彈，打沒穿甲的人很痛。' },
+  ammo_45_ap: { name: '.45 穿甲彈', caliber: '45', tier: 2, pen: 2, dmgMul: 0.95, rarity: 'uncommon', value: 16, desc: '能打穿輕型護甲。' },
+  ammo_45_hap: { name: '.45 鋼芯彈', caliber: '45', tier: 3, pen: 3, dmgMul: 0.9, rarity: 'rare', value: 40, desc: '很重的鋼芯，打 3 級甲也有用。' },
+  ammo_12g: { name: '12 號鹿彈', caliber: '12g', tier: 1, pen: 1, dmgMul: 1, rarity: 'common', value: 8, desc: '一發 8 顆彈丸，打沒穿甲的人非常致命。' },
+  ammo_12g_ap: { name: '12 號獨頭彈', caliber: '12g', tier: 2, pen: 2, dmgMul: 5.5, pellets: 1, spreadMul: 0.35, rarity: 'uncommon', value: 25, desc: '一整顆大彈頭，準而且重。' },
+  ammo_12g_hap: { name: '12 號箭形穿甲彈', caliber: '12g', tier: 3, pen: 4, dmgMul: 0.8, rarity: 'epic', value: 90, desc: '8 支鋼箭，連軍用護甲都擋不住。' },
+  ammo_556: { name: '5.56mm 普通彈', caliber: '556', tier: 1, pen: 2, dmgMul: 1, rarity: 'uncommon', value: 10, desc: '小口徑步槍彈，後座力小。' },
+  ammo_556_ap: { name: '5.56mm 穿甲彈', caliber: '556', tier: 2, pen: 3, dmgMul: 0.95, rarity: 'rare', value: 30, desc: '鋼芯彈頭，能打穿軍用護甲。' },
+  ammo_556_hap: { name: '5.56mm 高穿甲彈', caliber: '556', tier: 3, pen: 5, dmgMul: 0.9, rarity: 'epic', value: 100, desc: '碳化鎢彈芯，重甲也擋不住。' },
+  ammo_762: { name: '7.62mm 普通彈', caliber: '762', tier: 1, pen: 2, dmgMul: 1, rarity: 'uncommon', value: 12, desc: '突擊步槍用的一般彈。' },
+  ammo_762_ap: { name: '7.62mm 穿甲彈', caliber: '762', tier: 2, pen: 3, dmgMul: 0.95, rarity: 'rare', value: 35, desc: '鋼芯彈頭，能打穿軍用護甲。' },
+  ammo_762_hap: { name: '7.62mm 高穿甲彈', caliber: '762', tier: 3, pen: 5, dmgMul: 0.9, rarity: 'epic', value: 110, desc: '碳化鎢彈芯。很貴，但值得。' },
+  ammo_308: { name: '.308 普通彈', caliber: '308', tier: 1, pen: 3, dmgMul: 1, rarity: 'rare', value: 30, desc: '大口徑，射程遠。' },
+  ammo_308_ap: { name: '.308 穿甲彈', caliber: '308', tier: 2, pen: 4, dmgMul: 0.95, rarity: 'epic', value: 90, desc: '能打穿重型護甲。' },
+  ammo_bolt: { name: '弩箭', caliber: 'bolt', tier: 1, pen: 2, dmgMul: 1, rarity: 'uncommon', stack: 20, value: 20, desc: '獵弩用的箭，射出去幾乎沒有聲音。' },
+  ammo_bolt_ap: { name: '穿甲弩箭', caliber: 'bolt', tier: 2, pen: 4, dmgMul: 0.95, rarity: 'rare', stack: 20, value: 60, desc: '淬火的鋼製箭頭，連重甲都射得穿。' },
+  ammo_308_hap: { name: '.308 高穿甲彈', caliber: '308', tier: 3, pen: 6, dmgMul: 0.9, rarity: 'legendary', value: 260, desc: '沒有任何護甲擋得住。' },
+};
+
+// damage：每發（霰彈是每顆彈丸）傷害　rpm：每分鐘發數　spread / aimSpread：腰射／瞄準散佈（度）
+// recoil：每發增加的散佈　range：射程（格）　noise：槍聲可聽半徑（格）
+// speed：子彈飛行速度（格/秒）。是「遊戲速度」不是真實速度：夠慢才有閃避和提前量的操作空間
+// art：外觀（沒寫就用 type）　moveMul：拿著這把槍時的移動速度倍率
+export const WEAPONS = {
+  pistol_old: {
+    name: '老舊手槍', type: 'pistol', rarity: 'common', caliber: '9mm', value: 300, desc: '保養得很差，但還能用。',
+    damage: 24, pellets: 1, rpm: 300, auto: false, mag: 8, reload: 1.4,
+    spread: 5, aimSpread: 2, recoil: 2.5, range: 30, noise: 35, speed: 45,
+  },
+  pistol_service: {
+    name: '制式手槍', type: 'pistol', rarity: 'uncommon', caliber: '9mm', value: 700, desc: '警察的配槍，彈匣比較大。',
+    damage: 27, pellets: 1, rpm: 340, auto: false, mag: 12, reload: 1.3,
+    spread: 4, aimSpread: 1.6, recoil: 2.2, range: 32, noise: 35, speed: 48,
+  },
+  smg_worn: {
+    name: '磨損衝鋒槍', type: 'smg', rarity: 'uncommon', caliber: '9mm', value: 900, desc: '射速快，但散佈大。',
+    damage: 17, pellets: 1, rpm: 700, auto: true, mag: 25, reload: 2.0,
+    spread: 7, aimSpread: 3.5, recoil: 1.6, range: 28, noise: 35, speed: 50,
+  },
+  smg_compact: {
+    name: '緊湊衝鋒槍', type: 'smg', rarity: 'rare', caliber: '9mm', value: 1800, desc: '短小精悍，近距離壓制力很強。',
+    damage: 18, pellets: 1, rpm: 850, auto: true, mag: 30, reload: 1.9,
+    spread: 6, aimSpread: 3, recoil: 1.3, range: 30, noise: 35, speed: 52,
+  },
+  shotgun_pump: {
+    name: '泵動霰彈槍', type: 'shotgun', rarity: 'common', caliber: '12g', value: 600, desc: '每打一發要拉一次，很慢但很痛。',
+    damage: 11, pellets: 8, rpm: 70, auto: false, mag: 5, reload: 2.6,
+    spread: 11, aimSpread: 7, recoil: 6, range: 14, noise: 45, speed: 38,
+  },
+  shotgun_auto: {
+    name: '半自動霰彈槍', type: 'shotgun', rarity: 'epic', caliber: '12g', value: 3500, desc: '可以連續射擊的霰彈槍，室內的惡夢。',
+    damage: 11, pellets: 8, rpm: 180, auto: false, mag: 7, reload: 3.0,
+    spread: 10, aimSpread: 6, recoil: 5, range: 15, noise: 45, speed: 40,
+  },
+  rifle_ar: {
+    name: '突擊步槍', type: 'rifle', rarity: 'rare', caliber: '762', value: 2500, desc: '可靠的全自動步槍。',
+    damage: 28, pellets: 1, rpm: 450, auto: true, mag: 30, reload: 2.4,
+    spread: 5, aimSpread: 1.4, recoil: 1.8, range: 45, noise: 60, speed: 75,
+  },
+  rifle_battle: {
+    name: '戰鬥步槍', type: 'rifle', rarity: 'epic', caliber: '308', value: 4800, desc: '大口徑全自動，後座力很大。',
+    damage: 42, pellets: 1, rpm: 380, auto: true, mag: 20, reload: 2.6,
+    spread: 5, aimSpread: 1.1, recoil: 2.8, range: 50, noise: 65, speed: 85,
+  },
+  sniper_bolt: {
+    name: '栓動狙擊槍', type: 'sniper', rarity: 'epic', caliber: '308', value: 4200, desc: '一槍一槍來，但每一槍都算數。',
+    damage: 80, pellets: 1, rpm: 45, auto: false, mag: 5, reload: 3.0,
+    spread: 6, aimSpread: 0.3, recoil: 8, range: 60, noise: 80, speed: 120,
+  },
+  // ---------- 第二批 ----------
+  pistol_revolver: {
+    name: '左輪手槍', type: 'pistol', art: 'revolver', rarity: 'uncommon', caliber: '45', value: 900, desc: '六發，每一發都很有份量。換彈要一顆一顆塞。',
+    damage: 38, pellets: 1, rpm: 150, auto: false, mag: 6, reload: 2.6,
+    spread: 4.5, aimSpread: 1.4, recoil: 5, range: 32, noise: 40, speed: 46,
+  },
+  pistol_auto: {
+    name: '全自動手槍', type: 'pistol', art: 'machinepistol', rarity: 'rare', caliber: '9mm', value: 1600, desc: '手槍大小，扣著不放就會把彈匣打光。',
+    damage: 20, pellets: 1, rpm: 900, auto: true, mag: 18, reload: 1.6,
+    spread: 7.5, aimSpread: 4, recoil: 2.2, range: 24, noise: 35, speed: 44,
+  },
+  smg_45: {
+    name: '.45 衝鋒槍', type: 'smg', art: 'smg45', rarity: 'uncommon', caliber: '45', value: 1300, desc: '射速不快，但一發很痛。',
+    damage: 26, pellets: 1, rpm: 540, auto: true, mag: 25, reload: 2.2,
+    spread: 6.5, aimSpread: 3, recoil: 2.4, range: 28, noise: 38, speed: 46,
+  },
+  smg_silenced: {
+    name: '消音衝鋒槍', type: 'smg', art: 'smgsil', rarity: 'epic', caliber: '9mm', value: 5200, desc: '槍聲小到隔一棟房子就聽不到。',
+    damage: 19, pellets: 1, rpm: 800, auto: true, mag: 30, reload: 2.0,
+    spread: 5.5, aimSpread: 2.6, recoil: 1.8, range: 30, noise: 12, speed: 48,
+  },
+  shotgun_double: {
+    name: '雙管獵槍', type: 'shotgun', art: 'doublebarrel', rarity: 'common', caliber: '12g', value: 450, desc: '山上最常見的槍。兩發打完就得找掩護。',
+    damage: 12, pellets: 8, rpm: 240, auto: false, mag: 2, reload: 2.2,
+    spread: 12, aimSpread: 8, recoil: 7, range: 13, noise: 50, speed: 36,
+  },
+  shotgun_short: {
+    name: '短管霰彈槍', type: 'shotgun', art: 'sawnoff', rarity: 'uncommon', caliber: '12g', value: 1100, desc: '槍管被鋸短了，散得很開，打室內剛好。',
+    damage: 11, pellets: 8, rpm: 100, auto: false, mag: 4, reload: 2.0,
+    spread: 16, aimSpread: 11, recoil: 7, range: 9, noise: 45, speed: 34,
+  },
+  rifle_556: {
+    name: '5.56 突擊步槍', type: 'rifle', art: 'rifle556', rarity: 'rare', caliber: '556', value: 2800, desc: '後座力小，好控制，連射也打得準。',
+    damage: 23, pellets: 1, rpm: 650, auto: true, mag: 30, reload: 2.3,
+    spread: 4.5, aimSpread: 1.2, recoil: 1.6, range: 48, noise: 58, speed: 80,
+  },
+  rifle_carbine: {
+    name: '半自動卡賓槍', type: 'rifle', art: 'carbine', rarity: 'uncommon', caliber: '762', value: 1400, desc: '老式的半自動步槍，前期最準的槍。',
+    damage: 32, pellets: 1, rpm: 300, auto: false, mag: 10, reload: 2.2,
+    spread: 4, aimSpread: 1, recoil: 3, range: 45, noise: 60, speed: 78,
+  },
+  rifle_dmr: {
+    name: '精準射手步槍', type: 'rifle', art: 'dmr', rarity: 'epic', caliber: '308', value: 6500, desc: '介於步槍和狙擊槍之間，可以連續精準射擊。',
+    damage: 55, pellets: 1, rpm: 200, auto: false, mag: 10, reload: 2.8,
+    spread: 5, aimSpread: 0.6, recoil: 5, range: 58, noise: 70, speed: 110,
+  },
+  sniper_single: {
+    name: '單發獵槍', type: 'sniper', art: 'singleshot', rarity: 'uncommon', caliber: '308', value: 1500, desc: '一次只能裝一發。打不中就要趕快跑。',
+    damage: 70, pellets: 1, rpm: 40, auto: false, mag: 1, reload: 2.2,
+    spread: 7, aimSpread: 0.5, recoil: 8, range: 55, noise: 75, speed: 110,
+  },
+  lmg_556: {
+    name: '輕機槍', type: 'lmg', art: 'lmg', rarity: 'epic', caliber: '556', value: 7500, desc: '彈匣 60 發，換一次彈要很久。拿著走得比較慢。',
+    damage: 24, pellets: 1, rpm: 700, auto: true, mag: 60, reload: 5.5,
+    spread: 7, aimSpread: 2.4, recoil: 1.8, range: 50, noise: 70, speed: 80, moveMul: 0.9,
+  },
+  crossbow: {
+    name: '獵弩', type: 'bow', art: 'crossbow', rarity: 'rare', caliber: 'bolt', value: 2600, desc: '幾乎沒有聲音。箭飛得慢，要算好提前量。',
+    damage: 75, pellets: 1, rpm: 40, auto: false, mag: 1, reload: 1.8,
+    spread: 3, aimSpread: 0.4, recoil: 3, range: 40, noise: 4, speed: 32,
+  },
+  // 黑石礦場的 Boss「工頭」的槍（箱子裡搜不到）
+  shotgun_foreman: {
+    name: '工頭的鎮暴霰彈槍', type: 'shotgun', rarity: 'legendary', caliber: '12g', value: 14000, special: true, desc: '彈匣很大的半自動霰彈槍，工頭靠它管住整座礦場。',
+    damage: 12, pellets: 8, rpm: 220, auto: false, mag: 8, reload: 3.2,
+    spread: 9, aimSpread: 5.5, recoil: 4.5, range: 16, noise: 45, speed: 42,
+  },
+  sniper_mist: {
+    name: '霧中獵槍', type: 'sniper', rarity: 'legendary', caliber: '308', value: 12000, desc: '槍聲出奇地小。不知道是誰做的。',
+    damage: 95, pellets: 1, rpm: 55, auto: false, mag: 5, reload: 2.8,
+    spread: 5, aimSpread: 0.2, recoil: 7, range: 65, noise: 40, speed: 130,
+  },
+};
+
+// 近戰武器：無視護甲（頭盔也不算），不會爆頭，揮砍聲很小。最爛的小刀 3 下砍死一個人（生命 100）。
+// damage：每下傷害　windup：揮下去之前的準備時間（秒，看得到、躲得掉）　recover：揮完到能再揮的時間
+// reach：攻擊距離（格，從身體邊緣往外算）　arc：揮砍的角度範圍（度）　bleed：砍中時造成流血的機率
+// noise：揮砍聲可聽半徑（格）　type：外觀　special：箱子裡搜不到，只有特定敵人身上有（祭刀是霧神祠 Boss 的掉落）
+export const MELEE = {
+  melee_knife: {
+    name: '生鏽小刀', type: 'knife', rarity: 'common', value: 120, desc: '刀刃缺了好幾個口，起碼很安靜。',
+    damage: 34, windup: 0.12, recover: 0.33, reach: 0.7, arc: 80, bleed: 0.45, noise: 3,
+  },
+  melee_machete: {
+    name: '柴刀', type: 'machete', rarity: 'uncommon', value: 650, desc: '山上的人拿來開路用的。',
+    damage: 40, windup: 0.16, recover: 0.42, reach: 0.9, arc: 95, bleed: 0.55, noise: 4,
+  },
+  melee_axe: {
+    name: '消防斧', type: 'axe', rarity: 'rare', value: 1900, desc: '很重，揮得慢，但兩下就夠了。',
+    damage: 50, windup: 0.3, recover: 0.6, reach: 1.1, arc: 100, bleed: 0.35, noise: 6,
+  },
+  melee_ritual: {
+    name: '霧神祠的祭刀', type: 'ritual', rarity: 'legendary', value: 9500, special: true, desc: '刀身上有擦不掉的水氣。又快又利。',
+    damage: 50, windup: 0.13, recover: 0.36, reach: 1.1, arc: 100, bleed: 0.7, noise: 3,
+  },
+};
+
+// 護甲、頭盔、背包。cls：護甲等級　dur：耐久　slots：背包增加的格數
+export const GEAR = {
+  armor_cloth: { name: '布質防刺背心', cat: 'armor', rarity: 'common', cls: 1, dur: 30, pouch: 1, value: 250, desc: '擋得住刀，擋不太住子彈。前面有 1 個小口袋。' },
+  armor_police: { name: '警用防彈衣', cat: 'armor', rarity: 'uncommon', cls: 2, dur: 50, pouch: 2, value: 900, desc: '擋得住手槍彈。有 2 個插袋。' },
+  armor_military: { name: '軍用防彈衣', cat: 'armor', rarity: 'rare', cls: 3, dur: 60, pouch: 2, value: 2600, desc: '插板式，擋得住步槍彈。有 2 個插袋。' },
+  armor_heavy: { name: '重型防彈衣', cat: 'armor', rarity: 'epic', cls: 4, dur: 80, pouch: 3, value: 5200, desc: '很重，移動速度降低 8%。有 3 個插袋。', speedMul: 0.92 },
+  armor_assault: { name: '突擊插板背心', cat: 'armor', rarity: 'epic', cls: 5, dur: 90, pouch: 3, value: 8800, desc: '陶瓷插板，擋得住大部分穿甲彈。移動速度降低 10%。有 3 個插袋。', speedMul: 0.9 },
+  armor_juggernaut: { name: '重裝護甲', cat: 'armor', rarity: 'legendary', cls: 6, dur: 110, pouch: 4, value: 16000, desc: '幾乎刀槍不入，但走起來像在拖一台冰箱。移動速度降低 18%。有 4 個插袋。', speedMul: 0.82 },
+  helmet_hard: { name: '工地安全帽', cat: 'helmet', rarity: 'common', cls: 1, dur: 20, value: 150, desc: '聊勝於無。' },
+  helmet_police: { name: '警用頭盔', cat: 'helmet', rarity: 'uncommon', cls: 2, dur: 30, value: 700, desc: '擋得住手槍彈。' },
+  helmet_military: { name: '軍用頭盔', cat: 'helmet', rarity: 'rare', cls: 3, dur: 40, value: 2200, desc: '能擋下不少爆頭。' },
+  helmet_visor: { name: '防彈面罩頭盔', cat: 'helmet', rarity: 'epic', cls: 4, dur: 55, value: 5600, desc: '連臉都包住了。' },
+  bag_small: { name: '小背包', cat: 'backpack', rarity: 'common', slots: 6, value: 300, desc: '背包格數 +6。' },
+  bag_hiking: { name: '登山背包', cat: 'backpack', rarity: 'uncommon', slots: 10, value: 900, desc: '背包格數 +10。' },
+  bag_military: { name: '軍用背包', cat: 'backpack', rarity: 'rare', slots: 14, value: 2400, desc: '背包格數 +14。' },
+};
+
+// 醫療品。use：使用秒數　heal：立即回血　regen/regenTime：在幾秒內慢慢回多少血　stopBleed：止血
+// boost：提神（time 秒內 free 奔跑不耗體力、regen 體力回復倍率）　stamina：立刻回滿體力。H 鍵快速治療不會挑提神的東西
+export const MEDS = {
+  med_bandage: { name: '繃帶', rarity: 'common', stack: 5, use: 2, heal: 5, stopBleed: true, value: 60, desc: '止血，回復一點生命。' },
+  med_painkiller: { name: '止痛藥', rarity: 'uncommon', stack: 4, use: 1, regen: 25, regenTime: 12, value: 250, desc: '12 秒內慢慢回復 25 生命。不能止血。' },
+  med_firstaid: { name: '急救包', rarity: 'uncommon', stack: 2, use: 3, heal: 35, stopBleed: true, value: 450, desc: '止血並回復 35 生命。' },
+  med_military: { name: '軍用醫療包', rarity: 'rare', stack: 2, use: 4, heal: 70, stopBleed: true, value: 1400, desc: '止血並回復 70 生命。' },
+  med_surgery: { name: '手術包', rarity: 'epic', stack: 1, use: 7, heal: 100, stopBleed: true, value: 3200, desc: '完全回復，但要花很久。' },
+  // ---------- 提神 ----------
+  med_energy: { name: '能量飲料', rarity: 'uncommon', stack: 3, use: 2.5, stamina: true, boost: { time: 60, regen: 1.6 }, value: 220, desc: '體力馬上回滿，60 秒內體力回復快 60%。' },
+  med_adrenaline: { name: '腎上腺素', rarity: 'rare', stack: 2, use: 1, heal: 10, stamina: true, boost: { time: 20, free: true }, value: 950, desc: '回復 10 生命，20 秒內怎麼跑都不會累。' },
+};
+
+// 投擲物：G 丟破片手榴彈、F 丟煙霧彈（丟向滑鼠的位置，最遠 14 格，碰到牆、樹會停下來）。
+// fuse：丟出去幾秒後爆炸／冒煙　radius：範圍（格）　damage：爆炸中心的傷害（越遠越小）　pen：破片的穿甲等級
+// noise：爆炸聲可聽半徑　duration：煙霧持續幾秒
+export const THROWABLES = {
+  throw_smoke: { name: '煙霧彈', kind: 'smoke', rarity: 'uncommon', stack: 3, fuse: 1.5, radius: 4.5, duration: 25, value: 350, desc: '冒出一大團煙，誰都看不穿（子彈打得過去）。用來掩護撤離、衝過空地。' },
+  throw_frag: { name: '破片手榴彈', kind: 'frag', rarity: 'rare', stack: 3, fuse: 3, radius: 6, damage: 110, pen: 3, noise: 75, value: 800, desc: '丟出去 3 秒後爆炸。躲在牆後面、沙包後面的炸不到。很大聲。' },
+};
+
+// 修理工具：修防彈衣或頭盔的耐久。跟醫療品一樣要花時間使用，會被開槍、揮砍打斷。
+// 野外修補不完美：每修一次，最大耐久會少掉修補量的 10%（安全屋的工作檯修理不會，但要花錢和素材）
+// target：修哪一種　amount：回復多少耐久　use：使用秒數
+export const REPAIR = {
+  repair_armor: { name: '防彈衣修補片', target: 'armor', rarity: 'uncommon', stack: 3, amount: 20, use: 6, value: 700, desc: '把防彈衣上的破洞補起來。' },
+  repair_helmet: { name: '頭盔修補組', target: 'helmet', rarity: 'uncommon', stack: 3, amount: 12, use: 5, value: 550, desc: '用樹脂填補頭盔的裂痕。' },
+  repair_armor_mil: { name: '軍用護甲維修組', target: 'armor', rarity: 'rare', stack: 2, amount: 50, use: 9, value: 2200, desc: '連碎掉的插板都換得了。' },
+  repair_helmet_mil: { name: '軍用頭盔維修組', target: 'helmet', rarity: 'epic', stack: 1, amount: 35, use: 8, value: 2600, desc: '軍方的整套頭盔維修工具。' },
+};
+export const REPAIR_MAX_LOSS = 0.1; // 野外修補：最大耐久減少修補量的幾成
+
+// 貴重品：專門帶出去賣錢。icon 是圖示的形狀
+export const VALUABLES = {
+  loot_coins: { name: '舊硬幣', rarity: 'common', stack: 10, value: 25, icon: 'coins', desc: '已經不能用的舊版硬幣，有人收藏。' },
+  loot_can: { name: '罐頭', rarity: 'common', stack: 5, value: 40, icon: 'can', desc: '過期了，但商人還是會收。' },
+  loot_cigs: { name: '香菸', rarity: 'common', stack: 5, value: 45, icon: 'cigs', desc: '在這裡比錢還好用。' },
+  loot_lighter: { name: '打火機', rarity: 'common', stack: 5, value: 70, icon: 'lighter', desc: '還打得著。' },
+  loot_liquor: { name: '高粱酒', rarity: 'uncommon', stack: 3, value: 220, icon: 'bottle', desc: '五十八度。' },
+  loot_spoon: { name: '銀湯匙', rarity: 'uncommon', stack: 3, value: 260, icon: 'spoon', desc: '背面刻著某戶人家的姓。' },
+  loot_record: { name: '黑膠唱片', rarity: 'uncommon', stack: 2, value: 320, icon: 'record', desc: '老歌。封套上的歌手早就不在了。' },
+  loot_stamps: { name: '郵票冊', rarity: 'uncommon', stack: 1, value: 380, icon: 'stamps', desc: '有幾張看起來很值錢。' },
+  loot_pocketwatch: { name: '懷錶', rarity: 'uncommon', stack: 2, value: 450, icon: 'watch', desc: '指針停在三點十七分。' },
+  loot_camera: { name: '舊相機', rarity: 'rare', stack: 1, value: 900, icon: 'camera', desc: '底片還在裡面。' },
+  loot_medal: { name: '銀製獎章', rarity: 'rare', stack: 2, value: 950, icon: 'medal', desc: '某場比賽的冠軍。' },
+  loot_ring: { name: '金戒指', rarity: 'rare', stack: 3, value: 1200, icon: 'ring', desc: '內側刻著看不懂的字。' },
+  loot_bracelet: { name: '翡翠手鐲', rarity: 'rare', stack: 1, value: 1500, icon: 'bracelet', desc: '水頭很好。' },
+  loot_drive: { name: '加密硬碟', rarity: 'epic', stack: 1, value: 2800, icon: 'drive', desc: '有人願意花大錢買裡面的資料。' },
+  loot_diamond: { name: '鑽石戒指', rarity: 'epic', stack: 1, value: 3600, icon: 'diamond', desc: '是真的鑽石。' },
+  loot_goldbar: { name: '金條', rarity: 'epic', stack: 2, value: 4000, icon: 'goldbar', desc: '沉甸甸的。' },
+  loot_vase: { name: '古董瓷瓶', rarity: 'epic', stack: 1, value: 5200, icon: 'vase', desc: '居然沒有破。' },
+  loot_jade: { name: '奇怪的玉珮', rarity: 'legendary', stack: 1, value: 9000, icon: 'jade', desc: '摸起來冰冰的。拿著它的時候，霧好像變濃了。' },
+  loot_lamp: { name: '礦工頭燈', rarity: 'uncommon', stack: 2, value: 280, icon: 'lamp', desc: '燈泡還是好的。' },
+  loot_goldore: { name: '金礦石', rarity: 'rare', stack: 3, value: 1100, icon: 'ore', desc: '石頭裡有一條一條亮亮的金色。' },
+  loot_bearbile: { name: '熊膽', rarity: 'legendary', stack: 1, value: 11000, icon: 'bile', special: true, desc: '從巨熊身上取下來的。黑市裡有人出高價。' },
+  loot_ingot: { name: '金元寶', rarity: 'legendary', stack: 1, value: 12000, icon: 'ingot', desc: '不知道是誰埋在這裡的。' },
+};
+
+// 素材：可以賣錢，也是工作檯修理、改造詞條、升級安全屋的材料
+// special：箱子裡搜不到，只有特定敵人身上有（敵人的掉落在 data/enemies.js）
+// noPool：不參加箱子的類別抽籤（其他素材的掉落率不變），只從 loot.js 的 EXTRA_LOOT／SITE_LOOT／EXTRA_DROPS 拿得到
+export const MATERIALS = {
+  loot_screws: { name: '螺絲零件', rarity: 'common', stack: 10, value: 30, icon: 'screws', desc: '一把生鏽的螺絲。工作檯修理、升級安全屋會用到。' },
+  loot_tape: { name: '膠帶', rarity: 'common', stack: 5, value: 50, icon: 'tape', desc: '什麼都能修。工作檯修理、升級安全屋會用到。' },
+  loot_battery: { name: '電池', rarity: 'common', stack: 5, value: 60, icon: 'battery', desc: '不知道還有沒有電。升級安全屋會用到。' },
+  loot_radio: { name: '電子零件', rarity: 'uncommon', stack: 3, value: 300, icon: 'radio', desc: '從舊收音機拆下來的。改造詞條、升級安全屋會用到。' },
+  loot_hide: { name: '野狗的毛皮', rarity: 'uncommon', stack: 4, value: 180, icon: 'hide', special: true, desc: '打倒野狗剝下來的。升級安全屋會用到。' },
+  loot_bearpelt: { name: '巨熊的毛皮', rarity: 'epic', stack: 1, value: 6000, icon: 'hide', special: true, desc: '又厚又重的熊皮。很值錢。' },
+  loot_powder: { name: '火藥', rarity: 'common', stack: 10, value: 40, icon: 'powder', noPool: true, desc: '一罐無煙火藥。安全屋工作檯的「做子彈」要用（要先蓋裝彈台）。木箱、武器箱偶爾有，炸藥庫、火藥庫裡最多。' },
+  loot_core: { name: '碳化鎢彈芯', rarity: 'rare', stack: 5, value: 400, icon: 'core', noPool: true, desc: '一小盒碳化鎢彈芯，做高穿甲彈一定要用（裝彈台 3 級）。傭兵身上偶爾有，祠主、工頭一定有，炸藥庫、火藥庫內室的武器箱也可能有。' },
+  loot_mistheart: { name: '霧之心', rarity: 'legendary', stack: 1, value: 15000, icon: 'mistheart', special: true, desc: '霧中人身體裡的東西，還在微微跳動。在工作檯用來「精煉」詞條（全部升到最高階）。' },
+};
+// 鑰匙：打開地圖上上鎖的房間（裡面有保險箱、武器箱）。不會壞、可以一直用，但死掉就跟著掉了。
+// 箱子裡搜不到：從守在那裡的敵人身上找（機率不高），或是花大錢跟商人買（不一定有貨）
+// lock：開哪一扇門（templates.js 的 lock）　area／where：在哪個據點、門在哪裡（說明用）
+export const KEYS = {
+  key_radar: { name: '雷達站機房鑰匙', lock: 'radar', area: '雷達站', where: '氣象雷達站主建築的機房', rarity: 'rare', value: 2400, icon: 'key', desc: '鑰匙圈上掛著「機房」的牌子。' },
+  key_bunker: { name: '炸藥庫內室鑰匙', lock: 'bunker', area: '炸藥庫', where: '林務局炸藥庫的內室', rarity: 'rare', value: 2800, icon: 'key', desc: '很重的鐵鑰匙，上面有林務局的編號。' },
+  key_sanatorium: { name: '院長室鑰匙', lock: 'sanatorium', area: '療養院', where: '療養院東北角的院長室', rarity: 'rare', value: 2200, icon: 'key', desc: '黃銅鑰匙，已經有點發黑。' },
+  key_office: { name: '工頭辦公室鑰匙', lock: 'office', area: '選礦廠', where: '黑石礦場選礦廠東北角的工頭辦公室', rarity: 'epic', value: 5000, icon: 'key', desc: '工頭一直掛在腰上的鑰匙。' },
+  key_magazine: { name: '火藥庫內室鑰匙', lock: 'magazine', area: '選礦廠、調車場', where: '黑石礦場火藥庫的內室', rarity: 'rare', value: 2600, icon: 'key', desc: '上面貼著「危險・閒人勿入」。' },
+  key_tunnel: { name: '坑道閘門鑰匙', lock: 'tunnel', area: '坑道', where: '黑石礦場坑道西邊盡頭的閘門（撤離點）', rarity: 'rare', value: 1800, icon: 'key', desc: '打開坑道盡頭的閘門，可以從那裡撤離。' },
+  key_shrine: { name: '霧神祠偏殿鑰匙', lock: 'shrine', area: '霧神祠', where: '霧神祠東邊的偏殿', rarity: 'epic', value: 5000, icon: 'key', desc: '祠主一直帶在身上的鑰匙。' },
+};
+
+// 舊名稱：同時包含貴重品和素材（圖示用）
+export const LOOT = { ...VALUABLES, ...MATERIALS };
+
+// 已經刪掉的物品：id → 每個值多少錢。讀到舊存檔裡的這些物品時，換成錢還給玩家（物品編號永遠不能重複使用）
+export const REMOVED_ITEMS = {};
+
+// 所有物品的總表：id → { id, cat, name, rarity, stack, value, desc, ... }
+export const ITEMS = {};
+for (const [id, w] of Object.entries(WEAPONS)) ITEMS[id] = { id, cat: 'weapon', stack: 1, ...w };
+for (const [id, m] of Object.entries(MELEE)) ITEMS[id] = { id, cat: 'melee', stack: 1, ...m };
+for (const [id, a] of Object.entries(AMMO)) ITEMS[id] = { id, cat: 'ammo', stack: 60, ...a };
+for (const [id, g] of Object.entries(GEAR)) ITEMS[id] = { id, stack: 1, ...g };
+for (const [id, m] of Object.entries(MEDS)) ITEMS[id] = { id, cat: 'med', ...m };
+for (const [id, r] of Object.entries(REPAIR)) ITEMS[id] = { id, cat: 'repair', ...r };
+for (const [id, t] of Object.entries(THROWABLES)) ITEMS[id] = { id, cat: 'throw', ...t };
+for (const [id, l] of Object.entries(VALUABLES)) ITEMS[id] = { id, cat: 'valuable', ...l };
+for (const [id, l] of Object.entries(MATERIALS)) ITEMS[id] = { id, cat: 'material', ...l };
+for (const [id, k] of Object.entries(KEYS)) ITEMS[id] = { id, cat: 'key', stack: 1, special: true, ...k };
+
+export const CATEGORY_NAME = { weapon: '武器', melee: '近戰武器', ammo: '彈藥', armor: '防彈衣', helmet: '頭盔', backpack: '背包', med: '醫療', throw: '投擲物', repair: '修理工具', valuable: '貴重品（賣錢用）', material: '素材', key: '鑰匙' };
+
+export function itemDef(id) {
+  const d = ITEMS[id];
+  if (!d) throw new Error(`沒有這個物品：${id}`);
+  return d;
+}
+
+// 爆頭率 = 稀有度基礎 + 武器類型加成 + 神射詞條 + 瞄準 3%；多顆彈丸時每顆減半（pellets 可由子彈改變）
+export function headshotChance(w, aiming, pellets = w.pellets) {
+  const base = RARITY[w.rarity].headshot + WEAPON_TYPES[w.type].headshotBonus + (w.hsBonus || 0) + (aiming ? 0.03 : 0);
+  return pellets > 1 ? base * 0.5 : base;
+}
+
+export function headshotMult(w) {
+  return WEAPON_TYPES[w.type].headshotMult;
+}
+
+// 某個口徑的某一階子彈（預設第一階：最普通的）
+export function defaultAmmo(caliber, tier = 1) {
+  return Object.keys(AMMO).find((id) => AMMO[id].caliber === caliber && AMMO[id].tier === tier);
+}

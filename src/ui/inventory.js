@@ -1,0 +1,531 @@
+import { ITEMS, RARITY, CATEGORY_NAME, CALIBERS, REPAIR_MAX_LOSS, headshotChance } from '../data/items.js';
+import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
+import { containerName } from '../sim/containers.js';
+import { weaponStats, meleeStats, armorSpeedMul } from '../sim/stats.js';
+import { affixText } from '../data/affixes.js';
+import { sellPrice } from '../sim/trader.js';
+
+// 背包與搜刮介面。介面不直接改遊戲資料：點擊只會產生「指令」，下一個遊戲步交給遊戲邏輯處理。
+
+const SLOTS = [
+  ['w0', '主武器'],
+  ['w1', '副武器'],
+  ['melee', '近戰'],
+  ['armor', '防彈衣'],
+  ['helmet', '頭盔'],
+  ['backpack', '背包'],
+];
+const USABLE = new Set(['weapon', 'melee', 'armor', 'helmet', 'backpack', 'med', 'repair']);
+const DRAG_PX = 5; // 按著移動超過這麼多像素才算拖曳
+const GUN_SLOTS = new Set(['w0', 'w1']);
+
+// 這個類別的東西能不能裝在這一格
+function slotFits(cat, slot) {
+  if (cat === 'weapon') return GUN_SLOTS.has(slot);
+  return (cat === 'melee' || cat === 'armor' || cat === 'helmet' || cat === 'backpack') && cat === slot;
+}
+
+function slotItem(p, slot) {
+  if (slot === 'w0') return p.weapons[0];
+  if (slot === 'w1') return p.weapons[1];
+  return p[slot];
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// 物品的說明文字（滑鼠移上去時顯示；商人、工作檯的面板也用）
+export function describe(it) {
+  const d = ITEMS[it.id];
+  const lines = [];
+  // 詞條放最前面
+  for (const a of it.aff ?? []) lines.push(`✦ ${affixText(a)}`);
+  if (d.cat === 'weapon') {
+    const w = weaponStats(it);
+    const dmg = Math.round(w.damage * 10) / 10;
+    lines.push(`傷害 ${dmg}${d.pellets > 1 ? ` × ${d.pellets} 顆` : ''}　射速 ${d.rpm} 發/分${d.auto ? '（全自動）' : ''}`);
+    lines.push(`彈匣 ${it.mag ?? w.mag}/${w.mag}　口徑 ${CALIBERS[d.caliber]}　換彈 ${w.reload.toFixed(1)} 秒　子彈速度 ${d.speed}`);
+    lines.push(`爆頭率 ${Math.round(headshotChance(w, false) * 100)}%（瞄準時 ${Math.round(headshotChance(w, true) * 100)}%）　槍聲 ${Math.round(w.noise)} 格`);
+    if (it.ammoId) lines.push(`裝填：${ITEMS[it.ammoId].name}`);
+  } else if (d.cat === 'melee') {
+    const m = meleeStats(it);
+    const dmg = Math.round(m.damage * 10) / 10;
+    lines.push(`傷害 ${dmg}（無視護甲）　${Math.ceil(100 / m.damage)} 下砍死一個人`);
+    lines.push(`攻擊距離 ${d.reach} 格　每 ${(m.windup + m.recover).toFixed(2)} 秒一下　流血機率 ${Math.round(m.bleed * 100)}%`);
+  } else if (d.cat === 'ammo') {
+    lines.push(`口徑 ${CALIBERS[d.caliber]}　穿甲 ${d.pen} 級${d.dmgMul !== 1 ? `　傷害 ×${d.dmgMul}` : ''}`);
+  } else if (d.cat === 'armor' || d.cat === 'helmet') {
+    lines.push(`護甲 ${d.cls} 級　耐久 ${Math.ceil(it.dur ?? d.dur)}/${it.max ?? d.dur}`);
+    if (d.speedMul) lines.push(`移動速度 ×${Math.round(armorSpeedMul(it) * 100) / 100}`);
+  } else if (d.cat === 'backpack') {
+    lines.push(`背包格數 +${d.slots}`);
+  } else if (d.cat === 'repair') {
+    lines.push(`修${d.target === 'armor' ? '防彈衣' : '頭盔'}　回復 ${d.amount} 點耐久　使用 ${d.use} 秒`);
+    lines.push(`每次修補最大耐久會少一點（修補量的 ${Math.round(REPAIR_MAX_LOSS * 100)}%）`);
+  } else if (d.cat === 'med') {
+    const parts = [`使用 ${d.use} 秒`];
+    if (d.heal) parts.push(`回復 ${d.heal}`);
+    if (d.regen) parts.push(`${d.regenTime} 秒內回復 ${d.regen}`);
+    if (d.stopBleed) parts.push('可以止血');
+    if (d.stamina) parts.push('體力回滿');
+    if (d.boost) parts.push(d.boost.free ? `${d.boost.time} 秒內奔跑不耗體力` : `${d.boost.time} 秒內體力回復 ×${d.boost.regen}`);
+    lines.push(parts.join('　'));
+  } else if (d.cat === 'throw') {
+    lines.push(d.kind === 'frag' ? `G 丟出去，${d.fuse} 秒後爆炸　範圍 ${d.radius} 格　穿甲 ${d.pen} 級` : `F 丟出去，${d.fuse} 秒後冒煙　持續 ${d.duration} 秒`);
+  } else if (d.cat === 'key') {
+    lines.push(`打開：${d.where}（帶在身上，面向門按 E）`);
+  }
+  lines.push(`價值 ${d.value * it.n}${it.n > 1 ? `（${it.n} × ${d.value}）` : ''}${it.aff ? `　賣給商人 ${sellPrice(it)} 元` : ''}`);
+  return lines;
+}
+
+export class InventoryUI {
+  constructor(root, icons) {
+    this.root = root;
+    this.icons = icons;
+    this.showInv = false;
+    this.queue = [];
+    this.sig = '';
+    this.world = null;
+    root.innerHTML = `
+      <div class="inv-panel">
+        <section class="inv-self">
+          <h3>裝備</h3>
+          <div class="equip"></div>
+          <h3>背包 <span class="cap"></span></h3>
+          <div class="grid inv-grid"></div>
+          <h3>安全包 <span class="sec-cap"></span> <span class="sec-note">死了也帶得出去</span></h3>
+          <div class="grid sec-grid"></div>
+        </section>
+        <section class="inv-other" hidden>
+          <h3 class="other-title"></h3>
+          <div class="grid loot-grid"></div>
+          <button class="take-all">全部拿走</button>
+        </section>
+      </div>
+      <div class="inv-help"></div>
+      <div class="tooltip" hidden></div>`;
+    const $ = (s) => root.querySelector(s);
+    this.el = {
+      equip: $('.equip'),
+      cap: $('.cap'),
+      invGrid: $('.inv-grid'),
+      secCap: $('.sec-cap'),
+      secGrid: $('.sec-grid'),
+      other: $('.inv-other'),
+      otherTitle: $('.other-title'),
+      lootGrid: $('.loot-grid'),
+      takeAll: $('.take-all'),
+      help: $('.inv-help'),
+      tip: $('.tooltip'),
+    };
+    this.press = null; // 左鍵按下去還沒放開：放開時沒拖動就當成點一下
+    this.drag = null; // 正在拖曳：{ src, it, ghost }
+    root.addEventListener('mousedown', (e) => this.onDown(e));
+    root.addEventListener('mousemove', (e) => this.onHover(e));
+    root.addEventListener('mouseleave', () => this.hideTip());
+    window.addEventListener('mousemove', (e) => this.onDragMove(e));
+    window.addEventListener('mouseup', (e) => this.onUp(e));
+    window.addEventListener('blur', () => this.cancelDrag());
+  }
+
+  get open() {
+    return !this.root.hidden;
+  }
+
+  toggle() {
+    if (this.open) this.closeAll();
+    else this.showInv = true;
+  }
+
+  // 關掉背包；如果正在搜刮，也一起停止
+  closeAll() {
+    this.showInv = false;
+    if (this.world && this.world.player.looting !== null) this.queue.push({ op: 'closeLoot' });
+  }
+
+  // 取出累積的指令（每個遊戲步只取一次）
+  drain() {
+    const q = this.queue;
+    this.queue = [];
+    return q;
+  }
+
+  looting() {
+    const p = this.world.player;
+    return p.looting !== null ? this.world.containerById.get(p.looting) ?? null : null;
+  }
+
+  update(world) {
+    this.world = world;
+    const p = world.player;
+    const c = this.looting();
+    const visible = !p.dead && (this.showInv || Boolean(c));
+    this.root.hidden = !visible;
+    if (!visible) {
+      this.hideTip();
+      this.cancelDrag();
+      this.sig = '';
+      return;
+    }
+    // 內容有變才重畫，不然每一幀都重建畫面太浪費
+    const sig = JSON.stringify([
+      p.inv.map((s) => [s.uid, s.n]),
+      (p.secure ?? []).map((s) => [s.uid, s.n]),
+      secureSlots(p),
+      SLOTS.map(([k]) => {
+        const it = slotItem(p, k);
+        return it ? [it.uid, it.mag, it.ammoId, Math.ceil(it.dur ?? 0)] : null;
+      }),
+      c ? [c.id, c.revealed, c.items.map((s) => (s ? [s.uid, s.n] : null))] : null,
+      p.using?.uid ?? null,
+    ]);
+    if (sig !== this.sig) {
+      this.sig = sig;
+      this.render(p, c);
+    }
+    this.updateProgress(c);
+  }
+
+  cell(it, attrs) {
+    const d = el('div', `cell r-${ITEMS[it.id].rarity}`);
+    Object.assign(d.dataset, attrs);
+    const img = el('img');
+    img.src = this.icons[it.id];
+    img.alt = ITEMS[it.id].name;
+    img.draggable = false;
+    d.append(img);
+    const def = ITEMS[it.id];
+    if (it.n > 1) d.append(el('span', 'n', String(it.n)));
+    if (def.cat === 'weapon') d.append(el('span', 'n', String(it.mag)));
+    if (it.aff && it.aff.length) d.append(el('span', 'aff', '✦'.repeat(it.aff.length)));
+    if (it.max) {
+      const bar = el('span', 'dur');
+      const fill = el('i');
+      fill.style.width = `${Math.round((it.dur / it.max) * 100)}%`;
+      bar.append(fill);
+      d.append(bar);
+    }
+    if (this.world.player.using?.uid === it.uid) d.classList.add('using');
+    return d;
+  }
+
+  render(p, c) {
+    const E = this.el;
+    this.hideTip(); // 內容變了，舊的說明可能已經不對
+    E.equip.replaceChildren(
+      ...SLOTS.map(([k, label]) => {
+        const box = el('div', 'slot');
+        box.dataset.slot = k; // 拖曳時用來找放到哪一格
+        const it = slotItem(p, k);
+        box.append(it ? this.cell(it, { kind: 'slot', slot: k }) : el('div', 'cell empty'));
+        box.append(el('span', 'slot-label', label));
+        return box;
+      }),
+    );
+    const cap = capacity(p);
+    E.cap.textContent = `${p.inv.length}/${cap}`;
+    const cells = [];
+    for (let i = 0; i < cap; i++) cells.push(p.inv[i] ? this.cell(p.inv[i], { kind: 'inv', uid: String(p.inv[i].uid) }) : el('div', 'cell empty'));
+    E.invGrid.replaceChildren(...cells);
+    // 安全包：死了也帶得出去的格子
+    const secure = p.secure ?? [];
+    const scap = secureSlots(p);
+    E.secCap.textContent = `${secure.length}/${scap}`;
+    const scells = [];
+    for (let i = 0; i < scap; i++) scells.push(secure[i] ? this.cell(secure[i], { kind: 'sec', uid: String(secure[i].uid) }) : el('div', 'cell empty sec-empty'));
+    E.secGrid.replaceChildren(...scells);
+
+    E.other.hidden = !c;
+    if (c) {
+      const searching = c.revealed < c.items.length;
+      E.otherTitle.textContent = containerName(c) + (searching ? '（搜索中…）' : c.items.length ? '' : '（空的）');
+      const loot = c.items.map((it, i) => {
+        if (i < c.revealed && it && Object.hasOwn(ITEMS, it.id)) return this.cell(it, { kind: 'loot', c: String(c.id), uid: String(it.uid) });
+        const h = el('div', 'cell hidden-item');
+        h.dataset.kind = 'hidden';
+        h.append(el('span', 'q', '？'));
+        if (i === c.revealed) h.append(el('span', 'prog'));
+        return h;
+      });
+      // 至少顯示 6 格，看起來才像一個箱子
+      while (loot.length < 6) loot.push(el('div', 'cell empty'));
+      E.lootGrid.replaceChildren(...loot);
+      E.takeAll.disabled = c.revealed === 0;
+    }
+    const out = this.world.safehouse ? '放進倉庫' : '丟在地上';
+    E.help.textContent = c
+      ? '點箱子的東西拿走（Shift：放進安全包、Ctrl：拿一半）　背包：左鍵 使用／裝備、右鍵 放進箱子　可以拖曳　E、Tab 或 ESC 關閉'
+      : `左鍵：使用／裝備　右鍵：${out}　Shift＋點：放進／拿出安全包　Ctrl＋點：切一半　拖曳：移動（拖到外面：${out}）　E、Tab 或 ESC 關閉`;
+    if (this.drag) this.markZones(); // 拖曳中畫面重畫了：重新標出可以放的地方
+  }
+
+  // 正在搜的那一格的進度條
+  updateProgress(c) {
+    if (!c || c.revealed >= c.items.length) return;
+    const bar = this.el.lootGrid.querySelector('.prog');
+    if (!bar) return;
+    const next = c.items[c.revealed];
+    const need = next && ITEMS[next.id] ? RARITY[ITEMS[next.id].rarity].reveal : c.need ?? 1;
+    bar.style.width = `${Math.min(100, (c.searchT / need) * 100)}%`;
+  }
+
+  itemAt(target) {
+    const p = this.world.player;
+    const cell = target.closest('[data-kind]');
+    if (!cell) return null;
+    const k = cell.dataset.kind;
+    const uid = Number(cell.dataset.uid);
+    if (k === 'inv') return p.inv.find((s) => s.uid === uid) ?? null;
+    if (k === 'sec') return (p.secure ?? []).find((s) => s.uid === uid) ?? null;
+    if (k === 'slot') return slotItem(p, cell.dataset.slot);
+    if (k === 'loot') return this.looting()?.items.find((s) => s.uid === uid) ?? null;
+    return null;
+  }
+
+  // 格子 → 這是哪裡的哪一件（背包 inv、安全包 sec、箱子 loot、裝備欄 slot）
+  sourceAt(target) {
+    const cell = target.closest('[data-kind]');
+    if (!cell) return null;
+    const kind = cell.dataset.kind;
+    if (kind === 'slot') {
+      const it = slotItem(this.world.player, cell.dataset.slot);
+      return it ? { kind, slot: cell.dataset.slot, uid: it.uid } : null;
+    }
+    if (kind !== 'inv' && kind !== 'sec' && kind !== 'loot') return null;
+    return { kind, uid: Number(cell.dataset.uid), c: Number(cell.dataset.c) };
+  }
+
+  itemOf(src) {
+    const p = this.world.player;
+    if (src.kind === 'inv') return p.inv.find((s) => s.uid === src.uid) ?? null;
+    if (src.kind === 'sec') return (p.secure ?? []).find((s) => s.uid === src.uid) ?? null;
+    if (src.kind === 'slot') return slotItem(p, src.slot);
+    if (src.kind === 'loot') return this.looting()?.items.find((s) => s && s.uid === src.uid) ?? null;
+    return null;
+  }
+
+  onDown(e) {
+    if (!this.world || (e.button !== 0 && e.button !== 2)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.target.closest('.take-all')) {
+      const c = this.looting();
+      if (e.button === 0 && c) this.queue.push({ op: 'takeAll', c: c.id });
+      return;
+    }
+    const src = this.sourceAt(e.target);
+    if (!src) return;
+    // 左鍵：先記下來，放開時沒拖動才算點一下（拖動了就是拖曳）。右鍵馬上執行
+    if (e.button === 0) this.press = { src, x: e.clientX, y: e.clientY, shift: e.shiftKey, ctrl: e.ctrlKey };
+    else this.act(src, { right: true, shift: e.shiftKey, ctrl: e.ctrlKey });
+  }
+
+  // 點一下（或右鍵）的動作
+  act(src, { right, shift, ctrl }) {
+    const c = this.looting();
+    const uid = src.uid;
+    if (src.kind === 'loot') {
+      if (right || !c || src.c !== c.id) return;
+      const it = c.items.find((s) => s && s.uid === uid);
+      // Shift：直接放進安全包　Ctrl：只拿一半
+      if (shift) this.queue.push({ op: 'take', c: c.id, uid, to: 'secure' });
+      else if (ctrl && it && it.n > 1) this.queue.push({ op: 'take', c: c.id, uid, n: Math.ceil(it.n / 2) });
+      else this.queue.push({ op: 'take', c: c.id, uid });
+    } else if (src.kind === 'sec') {
+      // 安全包：點一下拿回背包；Ctrl 切一半；右鍵放進箱子（倉庫）或丟在地上
+      if (ctrl) this.queue.push({ op: 'split', from: 'secure', uid });
+      else if (right) this.queue.push(c ? { op: 'store', from: 'secure', c: c.id, uid } : { op: 'drop', from: 'secure', uid });
+      else this.queue.push({ op: 'unsecure', from: 'secure', uid });
+    } else if (src.kind === 'slot') {
+      this.queue.push({ op: 'unequip', slot: src.slot });
+    } else if (src.kind === 'inv') {
+      const it = this.world.player.inv.find((s) => s.uid === uid);
+      if (!it) return;
+      const cat = ITEMS[it.id].cat;
+      if (ctrl && !right) this.queue.push({ op: 'split', uid });
+      else if (shift && !right) this.queue.push({ op: 'secure', uid });
+      else if (right) this.queue.push(c ? { op: 'store', c: c.id, uid } : { op: 'drop', uid });
+      else if (USABLE.has(cat)) this.queue.push(cat === 'med' ? { op: 'use', uid } : { op: 'equip', uid });
+      else if (c) this.queue.push({ op: 'store', c: c.id, uid });
+    }
+    this.hideTip();
+  }
+
+  // ---------- 拖曳 ----------
+
+  onDragMove(e) {
+    if (!this.world) return;
+    if (this.press && !this.drag) {
+      if (Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) < DRAG_PX) return;
+      this.startDrag(this.press.src);
+    }
+    const d = this.drag;
+    if (!d) return;
+    d.ghost.style.left = `${e.clientX}px`;
+    d.ghost.style.top = `${e.clientY}px`;
+    const zone = this.zoneEl(this.zoneAt(e.clientX, e.clientY));
+    if (zone !== d.hover) {
+      d.hover?.classList.remove('drop-hover');
+      d.hover = zone && zone.classList.contains('drop-ok') ? zone : null;
+      d.hover?.classList.add('drop-hover');
+    }
+  }
+
+  onUp(e) {
+    if (e.button !== 0) return;
+    const press = this.press;
+    this.press = null;
+    if (this.drag) {
+      const { src, it } = this.drag;
+      const dst = this.zoneAt(e.clientX, e.clientY);
+      this.cancelDrag();
+      // 拖的那件還在（連線時物品資料會被房主送來的換掉，所以比 uid 和種類，不比物件本身）
+      const now = this.itemOf(src);
+      if (now && now.uid === it.uid && now.id === it.id) this.queue.push(...this.dropActions(src, dst, now));
+      return;
+    }
+    if (press && this.world && this.open) this.act(press.src, { right: false, shift: press.shift, ctrl: press.ctrl });
+  }
+
+  startDrag(src) {
+    const it = this.itemOf(src);
+    if (!it) {
+      this.press = null;
+      return;
+    }
+    const ghost = el('div', `cell drag-ghost r-${ITEMS[it.id].rarity}`);
+    const img = el('img');
+    img.src = this.icons[it.id];
+    img.alt = '';
+    ghost.append(img);
+    if (it.n > 1) ghost.append(el('span', 'n', String(it.n)));
+    this.root.append(ghost);
+    this.drag = { src, it, ghost, hover: null };
+    this.root.classList.add('dragging');
+    this.hideTip();
+    this.markZones();
+  }
+
+  cancelDrag() {
+    this.press = null;
+    const d = this.drag;
+    if (!d) return;
+    d.ghost.remove();
+    this.drag = null;
+    this.root.classList.remove('dragging');
+    for (const z of this.root.querySelectorAll('.drop-ok, .drop-hover, .drag-src')) z.classList.remove('drop-ok', 'drop-hover', 'drag-src');
+  }
+
+  // 滑鼠底下是哪個地方：背包、安全包、箱子、裝備欄的某一格；面板外面 out；面板裡的其他地方 none
+  zoneAt(x, y) {
+    const t = document.elementFromPoint(x, y);
+    if (!t || !t.closest('.inv-panel')) return { zone: 'out' };
+    const cell = t.closest('[data-kind]');
+    const box = t.closest('.slot');
+    if (box) return { zone: 'slot', slot: box.dataset.slot };
+    if (t.closest('.sec-grid')) return { zone: 'sec', onto: cell?.dataset.kind === 'sec' ? Number(cell.dataset.uid) : null };
+    if (t.closest('.inv-grid')) return { zone: 'inv', onto: cell?.dataset.kind === 'inv' ? Number(cell.dataset.uid) : null };
+    if (t.closest('.inv-other')) return { zone: 'loot' };
+    return { zone: 'none' };
+  }
+
+  zoneEl(z) {
+    if (z.zone === 'slot') return this.el.equip.querySelector(`.slot[data-slot="${z.slot}"]`);
+    if (z.zone === 'sec') return this.el.secGrid;
+    if (z.zone === 'inv') return this.el.invGrid;
+    if (z.zone === 'loot') return this.el.other.hidden ? null : this.el.other;
+    return null;
+  }
+
+  // 標出可以放的地方
+  markZones() {
+    const d = this.drag;
+    if (!d) return;
+    const zones = [
+      [this.el.invGrid, { zone: 'inv', onto: null }],
+      [this.el.secGrid, { zone: 'sec', onto: null }],
+      [this.el.other, { zone: 'loot' }],
+      ...SLOTS.map(([k]) => [this.el.equip.querySelector(`.slot[data-slot="${k}"]`), { zone: 'slot', slot: k }]),
+    ];
+    for (const [node, z] of zones) {
+      if (!node) continue;
+      const ok = !(z.zone === 'loot' && node.hidden) && this.dropActions(d.src, z, d.it).length > 0;
+      node.classList.toggle('drop-ok', ok);
+    }
+    // 自己那一格變淡
+    const sel = d.src.kind === 'slot' ? `.slot[data-slot="${d.src.slot}"] .cell` : `[data-kind="${d.src.kind}"][data-uid="${d.src.uid}"]`;
+    this.root.querySelector(sel)?.classList.add('drag-src');
+  }
+
+  // 從 src 拖到 dst 要送出的指令（遊戲邏輯會再檢查一次，連線時房主也會檢查）
+  dropActions(src, dst, it) {
+    const c = this.looting();
+    const uid = src.uid;
+    const cat = ITEMS[it.id].cat;
+    const fits = dst.zone === 'slot' && slotFits(cat, dst.slot);
+    if (src.kind === 'inv') {
+      if (dst.zone === 'inv') return dst.onto === uid ? [] : [{ op: 'move', uid, onto: dst.onto ?? -1 }];
+      if (dst.zone === 'sec') return canSecure(it.id) ? [{ op: 'secure', uid }] : [];
+      if (dst.zone === 'loot') return c ? [{ op: 'store', c: c.id, uid }] : [];
+      if (fits) return [{ op: 'equip', uid, slot: dst.slot }];
+      if (dst.zone === 'out') return [{ op: 'drop', uid }];
+    } else if (src.kind === 'sec') {
+      if (dst.zone === 'sec') return dst.onto === uid ? [] : [{ op: 'move', from: 'secure', uid, onto: dst.onto ?? -1 }];
+      if (dst.zone === 'inv') return [{ op: 'unsecure', from: 'secure', uid }];
+      if (dst.zone === 'loot') return c ? [{ op: 'store', from: 'secure', c: c.id, uid }] : [];
+      if (dst.zone === 'out') return [{ op: 'drop', from: 'secure', uid }];
+    } else if (src.kind === 'loot') {
+      if (!c || src.c !== c.id) return [];
+      if (dst.zone === 'inv') return [{ op: 'take', c: c.id, uid }];
+      if (dst.zone === 'sec') return canSecure(it.id) ? [{ op: 'take', c: c.id, uid, to: 'secure' }] : [];
+      // 拖到裝備欄：先拿進背包，再裝到那一格
+      if (fits) return [{ op: 'take', c: c.id, uid, to: 'bag' }, { op: 'equip', uid, slot: dst.slot }];
+    } else if (src.kind === 'slot') {
+      if (dst.zone === 'inv') return [{ op: 'unequip', slot: src.slot }];
+      if (dst.zone === 'slot' && dst.slot !== src.slot && GUN_SLOTS.has(src.slot) && GUN_SLOTS.has(dst.slot)) return [{ op: 'swapWeapons' }];
+      // 直接放進箱子／丟掉（背包滿了也可以）
+      if (dst.zone === 'loot') return c ? [{ op: 'slotTo', slot: src.slot, to: 'store', c: c.id }] : [];
+      if (dst.zone === 'out') return [{ op: 'slotTo', slot: src.slot, to: 'drop' }];
+    }
+    return [];
+  }
+
+  onHover(e) {
+    if (!this.world) return;
+    if (this.drag) return this.hideTip();
+    const tip = this.el.tip;
+    const cell = e.target.closest('[data-kind]');
+    if (cell && cell.dataset.kind === 'hidden') {
+      tip.replaceChildren(el('div', 't-sub', '還沒搜到'));
+    } else {
+      const it = this.itemAt(e.target);
+      if (!it) return this.hideTip();
+      const d = ITEMS[it.id];
+      const name = el('div', 't-name', d.name);
+      name.style.color = RARITY[d.rarity].color;
+      tip.replaceChildren(
+        name,
+        el('div', 't-sub', `${RARITY[d.rarity].name}・${CATEGORY_NAME[d.cat]}`),
+        ...describe(it).map((line) => el('div', '', line)),
+        ...(cell && cell.dataset.kind === 'inv' && canSecure(it.id) ? [el('div', 't-sub', 'Shift＋點：放進安全包')] : []),
+        ...(cell && cell.dataset.kind === 'sec' ? [el('div', 't-sub', '在安全包裡：死了也帶得出去。點一下拿回背包')] : []),
+        el('div', 't-desc', d.desc),
+      );
+    }
+    tip.hidden = false;
+    const r = this.root.getBoundingClientRect();
+    const x = e.clientX - r.left + 14;
+    const y = e.clientY - r.top + 14;
+    tip.style.left = `${Math.min(x, r.width - tip.offsetWidth - 4)}px`;
+    tip.style.top = `${Math.min(y, r.height - tip.offsetHeight - 4)}px`;
+  }
+
+  hideTip() {
+    this.el.tip.hidden = true;
+  }
+}

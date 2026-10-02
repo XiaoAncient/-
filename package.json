@@ -1,0 +1,14 @@
+{
+  "name": "mist-forest-extraction",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "2D 像素風搜打撤原型（網頁版）",
+  "scripts": {
+    "start": "node tools/serve.mjs --open",
+    "test": "node --test",
+    "items": "node tools/itemlist.mjs",
+    "server": "node tools/server.mjs",
+    "pack": "node tools/pack.mjs"
+  }
+}

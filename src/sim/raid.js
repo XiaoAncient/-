@@ -1,0 +1,164 @@
+import { EXTRACTS, RAID_TIME, EXTRACT_HOLD, GENERATOR_WARMUP } from '../data/raid.js';
+import { carries } from './inventory.js';
+import { ITEMS } from '../data/items.js';
+import { B, BLOCK_INFO } from './tiles.js';
+import { lineClear } from './visibility.js';
+
+// 撤離範圍會被什麼隔開：牆、岩壁、門（樹、石頭不算：撤離點本來就在樹林邊）
+const EXTRACT_WALL = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.CAVE || i === B.LOCKED || i === B.DOOR ? 1 : 0));
+import { Rng } from './rng.js';
+import { emitNoise } from './noise.js';
+
+// 一局的時間與撤離點（純邏輯）。
+// 撤離點有五種：always 常駐、random 每局隨機開放、train 火車到站的時段才開、generator 要先啟動發電機、key 要帶著鑰匙。
+// 撤離點、一局多久看這張地圖（world.mapDef，資料在 data/maps.js）；測試用的小地圖沒有就用霧嵐林場的。
+// 走進開著的撤離點範圍、站滿 EXTRACT_HOLD 秒就撤離成功；時間到還沒撤離就算失蹤。
+
+// 這張地圖的撤離點、一局多久
+export function extractDefs(world) {
+  return world.mapDef ? world.mapDef.extracts : EXTRACTS;
+}
+
+export function raidTime(world) {
+  return world.mapDef ? world.mapDef.raidTime : RAID_TIME;
+}
+
+export function setupRaid(world) {
+  const rng = new Rng((world.seed + 555) >>> 0);
+  world.raid = {
+    // 每個撤離點的狀態，順序和 EXTRACTS 一樣。enabled：這一局有沒有開（隨機的撤離點開局就決定）
+    extracts: extractDefs(world).map((e) => ({ id: e.id, enabled: e.type !== 'random' || rng.chance(e.chance), open: false })),
+    generatorAt: -1, // 發電機啟動的時間（-1 是還沒啟動）
+    humT: 0,
+  };
+}
+
+export function timeLeft(world) {
+  return Math.max(0, raidTime(world) - world.time);
+}
+
+export function generatorPos(world) {
+  const e = extractDefs(world).find((x) => x.generator);
+  return e ? e.generator : null;
+}
+
+function isOpen(world, def, st) {
+  switch (def.type) {
+    case 'always':
+    case 'key':
+      return true;
+    case 'random':
+      return st.enabled;
+    case 'train':
+      return def.windows.some(([a, b]) => world.time >= a && world.time < b);
+    case 'generator':
+      return world.raid.generatorAt >= 0 && world.time - world.raid.generatorAt >= GENERATOR_WARMUP;
+    default:
+      return false;
+  }
+}
+
+// 撤離點現在的狀態（給介面、小地圖用）：open 開著、soon 快開了、wait 等條件、closed 這局不開
+export function extractStatus(world, i) {
+  const def = extractDefs(world)[i];
+  const st = world.raid.extracts[i];
+  // 要鑰匙的撤離點：自己身上沒有鑰匙就當成還不能用（畫面用）
+  if (st.open && def.type === 'key' && world.player && !carries(world.player, def.key)) return { state: 'wait', needKey: true };
+  if (st.open) {
+    const w = def.type === 'train' ? def.windows.find(([a, b]) => world.time >= a && world.time < b) : null;
+    return { state: 'open', left: w ? w[1] - world.time : null };
+  }
+  if (!st.enabled) return { state: 'closed' };
+  if (def.type === 'train') {
+    const next = def.windows.find(([a]) => a > world.time);
+    if (!next) return { state: 'closed' };
+    return { state: next[0] - world.time <= 60 ? 'soon' : 'wait', at: next[0] };
+  }
+  if (def.type === 'generator') {
+    if (world.raid.generatorAt < 0) return { state: 'wait' };
+    return { state: 'soon', left: GENERATOR_WARMUP - (world.time - world.raid.generatorAt) };
+  }
+  return { state: 'closed' };
+}
+
+// 按 E 啟動發電機：很吵，暖機完流籠才能用
+export function startGenerator(world, p) {
+  if (world.raid.generatorAt >= 0) {
+    world.events.push({ type: 'notice', id: p.id, text: '發電機已經在運轉了' });
+    return;
+  }
+  world.raid.generatorAt = world.time;
+  world.raid.humT = 0;
+  world.events.push({ type: 'generatorStart', id: p.id });
+  world.events.push({ type: 'notice', id: p.id, text: `發電機啟動了，${GENERATOR_WARMUP} 秒後流籠可以用` });
+}
+
+export function updateRaid(world, dt) {
+  const raid = world.raid;
+  if (!raid) return;
+  extractDefs(world).forEach((def, i) => {
+    const st = raid.extracts[i];
+    const open = isOpen(world, def, st);
+    if (open === st.open) return;
+    st.open = open;
+    world.events.push({ type: open ? 'extractOpen' : 'extractClose', extract: def.id, kind: def.type, x: def.x, y: def.y });
+    // 火車進站：汽笛聲很大，附近的拾荒者也會被引過去
+    if (open && def.type === 'train') emitNoise(world, def.x, def.y, 60, 'whistle', -1);
+  });
+  // 發電機運轉中：一直發出聲音（暖機時最吵）
+  const g = generatorPos(world);
+  if (g && raid.generatorAt >= 0) {
+    raid.humT -= dt;
+    if (raid.humT <= 0) {
+      raid.humT = 2;
+      emitNoise(world, g.x + 0.5, g.y + 0.5, world.time - raid.generatorAt < GENERATOR_WARMUP ? 32 : 18, 'generator', -1);
+    }
+  }
+
+  for (const p of world.players) updatePlayerRaid(world, raid, p, dt);
+}
+
+function updatePlayerRaid(world, raid, p, dt) {
+  if (p.dead || p.result) return;
+  // 撤離：站在開著的撤離點裡，離開範圍就重來
+  let inside = null;
+  extractDefs(world).forEach((def, i) => {
+    if (!raid.extracts[i].open || Math.hypot(p.x - def.x, p.y - def.y) > def.radius) return;
+    if (!lineClear(world.map, EXTRACT_WALL, def.x, def.y, p.x, p.y)) return;
+    // 要鑰匙的撤離點：身上沒有就不能用（提醒一次）
+    if (def.type === 'key' && !carries(p, def.key)) {
+      if (p.keyNotice !== def.id) {
+        p.keyNotice = def.id;
+        world.events.push({ type: 'notice', id: p.id, text: `鎖住了，要「${ITEMS[def.key]?.name ?? '鑰匙'}」才能從這裡撤離` });
+      }
+      return;
+    }
+    inside = def;
+  });
+  if (!inside && p.keyNotice && !extractDefs(world).some((d) => d.id === p.keyNotice && Math.hypot(p.x - d.x, p.y - d.y) <= d.radius)) p.keyNotice = null;
+  if (inside) {
+    if (p.extractId !== inside.id) {
+      p.extractId = inside.id;
+      p.extractT = 0;
+    }
+    p.extractT += dt;
+    if (p.extractT >= EXTRACT_HOLD) {
+      p.result = { extracted: true, extract: inside.name, extractId: inside.id, time: world.time };
+      world.events.push({ type: 'extracted', id: p.id, extract: inside.id });
+    }
+  } else {
+    p.extractT = 0;
+    p.extractId = null;
+  }
+  // 時間到還沒撤離：迷失在霧裡（身上的東西全部失去）
+  if (world.time >= raidTime(world) && !p.result) {
+    p.hp = 0;
+    p.dead = true;
+    p.bleeding = false;
+    p.using = null;
+    p.deathTime = world.time;
+    p.deathAngle = p.angle + Math.PI;
+    p.result = { killer: '', weapon: '', rarity: 'common', title: '你失蹤了', reason: '時間到了，你迷失在霧裡。身上的東西都沒了。' };
+    world.events.push({ type: 'death', id: p.id, by: -1, x: p.x, y: p.y, angle: p.deathAngle, gibbed: false });
+  }
+}

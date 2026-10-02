@@ -1,0 +1,87 @@
+// 安全屋升級：在工作檯花錢和素材，永久提升能力。數值集中在這裡，調平衡只改這個檔案。
+// levels：每一級的價格（money）、素材（mats：物品 id → 數量）、升到這一級之後總共加多少（bonus）
+// 素材先從背包拿，不夠再從倉庫拿（和工作檯修理一樣）
+
+export const UPGRADES = {
+  pockets: {
+    name: '縫紉桌', what: '口袋格數', unit: '格',
+    desc: '把衣服改出更多口袋。背包以外的基本格數增加。',
+    levels: [
+      { money: 3000, mats: { loot_tape: 2, loot_screws: 3 }, bonus: 2 },
+      { money: 9000, mats: { loot_tape: 3, loot_hide: 2 }, bonus: 4 },
+      { money: 20000, mats: { loot_tape: 4, loot_hide: 4, loot_radio: 1 }, bonus: 6 },
+    ],
+  },
+  stamina: {
+    name: '健身角', what: '體力（能跑多久）', unit: '秒',
+    desc: '每天在安全屋裡練一下。能連續奔跑的時間變長。',
+    levels: [
+      { money: 2500, mats: { loot_screws: 4 }, bonus: 1 },
+      { money: 8000, mats: { loot_screws: 6, loot_battery: 2 }, bonus: 2 },
+      { money: 18000, mats: { loot_screws: 8, loot_battery: 3, loot_hide: 2 }, bonus: 3 },
+    ],
+  },
+  health: {
+    name: '藥櫃', what: '最大生命', unit: '點',
+    desc: '存一些補品、維他命，身體變得比較耐打。',
+    levels: [
+      { money: 7000, mats: { loot_tape: 2, loot_battery: 2 }, bonus: 10 },
+      { money: 22000, mats: { loot_radio: 2, loot_hide: 3 }, bonus: 20 },
+    ],
+  },
+  stash: {
+    name: '倉庫擴建', what: '倉庫格數', unit: '格',
+    desc: '在臥室加幾個櫃子。倉庫放得下更多東西。',
+    levels: [
+      { money: 2000, mats: { loot_screws: 3, loot_tape: 1 }, bonus: 20 },
+      { money: 6000, mats: { loot_screws: 6, loot_tape: 2 }, bonus: 40 },
+      { money: 14000, mats: { loot_screws: 10, loot_tape: 3, loot_battery: 2 }, bonus: 60 },
+    ],
+  },
+};
+
+// 安全包：一開始就有 1 格（base），升級加到最多 5 格
+UPGRADES.secure = {
+  name: '安全包', what: '安全包格數', unit: '格', base: 1,
+  desc: '貼身的小袋子：裡面的東西死了、失蹤也帶得出去。只放得下小東西（貴重品、素材、鑰匙、醫療、彈藥、投擲物、修理工具）。',
+  levels: [
+    { money: 4000, mats: { loot_tape: 2, loot_screws: 3 }, bonus: 1 },
+    { money: 12000, mats: { loot_tape: 3, loot_hide: 2 }, bonus: 2 },
+    { money: 26000, mats: { loot_tape: 4, loot_hide: 3, loot_radio: 1 }, bonus: 3 },
+    { money: 48000, mats: { loot_hide: 4, loot_radio: 2, loot_battery: 3 }, bonus: 4 },
+  ],
+};
+
+// 裝彈台：幾級就做得出幾階的子彈（工作檯的「做子彈」分頁）。labels：升級畫面用文字顯示，不顯示「+N 階」
+UPGRADES.reloader = {
+  name: '裝彈台', what: '做得出的子彈', unit: '階',
+  desc: '在工作間架一台裝彈機，自己壓子彈。裝彈台幾級，就做得出幾階的子彈（工作檯的「做子彈」分頁）。',
+  labels: ['還不能做', '一階（普通彈）', '一～二階（加穿甲彈）', '一～三階（加高穿甲彈）'],
+  levels: [
+    { money: 2500, mats: { loot_screws: 3, loot_battery: 1 }, bonus: 1 },
+    { money: 9000, mats: { loot_screws: 6, loot_battery: 2 }, bonus: 2 },
+    { money: 20000, mats: { loot_screws: 8, loot_battery: 3, loot_radio: 2 }, bonus: 3 },
+  ],
+};
+
+export const UPGRADE_KEYS = Object.keys(UPGRADES);
+
+// 升級等級（存檔裡的 { pockets: 0, ... }）→ 各項加多少。不認得的、超出範圍的一律當成 0 級／最高級
+export function cleanUpgrades(raw) {
+  const out = {};
+  for (const k of UPGRADE_KEYS) {
+    const v = raw && typeof raw === 'object' ? raw[k] : 0;
+    out[k] = Number.isInteger(v) ? Math.max(0, Math.min(UPGRADES[k].levels.length, v)) : 0;
+  }
+  return out;
+}
+
+export function upgradeBonus(levels, key) {
+  const n = cleanUpgrades(levels)[key];
+  return n > 0 ? UPGRADES[key].levels[n - 1].bonus : 0;
+}
+
+// 帶進一局的能力（口袋、體力、生命）。倉庫只在安全屋有用，不用帶
+export function perksOf(levels) {
+  return { pockets: upgradeBonus(levels, 'pockets'), stamina: upgradeBonus(levels, 'stamina'), health: upgradeBonus(levels, 'health'), secure: upgradeBonus(levels, 'secure') };
+}

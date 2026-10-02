@@ -1,0 +1,8 @@
+# 打包出來的 zip 和複製的資料夾（npm run pack 產生，很大）
+dist/
+node_modules/
+*.log
+# 系統產生的檔案
+Thumbs.db
+desktop.ini
+.DS_Store

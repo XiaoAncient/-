@@ -1,0 +1,716 @@
+import { VIEW_W, VIEW_H } from '../config.js';
+import { hash2 } from '../sim/rng.js';
+
+// 所有像素圖都在這裡用程式畫出來，不需要外部圖檔。
+// 之後要換成手繪或素材包，只要替換這個檔案回傳的圖。
+
+export function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+// '#rrggbb' → ImageData 用的 32 位元顏色（小端序：AABBGGRR）
+export function hex(c, a = 255) {
+  const n = parseInt(c.slice(1), 16);
+  return (((a & 255) << 24) | ((n & 255) << 16) | (n & 0xff00) | ((n >> 16) & 255)) >>> 0;
+}
+
+export class Pix {
+  constructor(w, h) {
+    this.w = w;
+    this.h = h;
+    this.d = new Uint32Array(w * h);
+  }
+  set(x, y, c) {
+    x |= 0;
+    y |= 0;
+    if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.d[y * this.w + x] = c;
+  }
+  get(x, y) {
+    return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.d[y * this.w + x] : 0;
+  }
+  rect(x, y, w, h, c) {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.set(i, j, c);
+  }
+  ellipse(cx, cy, rx, ry, c) {
+    for (let j = 0; j < this.h; j++) {
+      for (let i = 0; i < this.w; i++) {
+        const dx = (i + 0.5 - cx) / rx;
+        const dy = (j + 0.5 - cy) / ry;
+        if (dx * dx + dy * dy <= 1) this.set(i, j, c);
+      }
+    }
+  }
+  // 自動描邊：透明像素只要貼著有顏色的像素就塗上外框色
+  outline(c) {
+    const src = this.d.slice();
+    const at = (x, y) => (x >= 0 && y >= 0 && x < this.w && y < this.h ? src[y * this.w + x] : 0);
+    for (let y = 0; y < this.h; y++) {
+      for (let x = 0; x < this.w; x++) {
+        if (src[y * this.w + x] !== 0) continue;
+        if (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) this.d[y * this.w + x] = c;
+      }
+    }
+  }
+  toCanvas() {
+    const cv = makeCanvas(this.w, this.h);
+    const g = cv.getContext('2d');
+    const img = g.createImageData(this.w, this.h);
+    new Uint32Array(img.data.buffer).set(this.d);
+    g.putImageData(img, 0, 0);
+    return cv;
+  }
+}
+
+// 依機率撒雜點：specks = [[顏色, 機率], ...]
+function speckle(p, specks, seed) {
+  const cols = specks.map(([c, prob]) => [hex(c), prob]);
+  for (let y = 0; y < p.h; y++) {
+    for (let x = 0; x < p.w; x++) {
+      let h = hash2(x, y, seed);
+      for (const [c, prob] of cols) {
+        if (h < prob) {
+          p.set(x, y, c);
+          break;
+        }
+        h -= prob;
+      }
+    }
+  }
+}
+
+function floorTile(base, specks, seed, extra) {
+  const p = new Pix(16, 16);
+  p.rect(0, 0, 16, 16, hex(base));
+  speckle(p, specks, seed);
+  if (extra) extra(p, seed);
+  return p.toCanvas();
+}
+
+function woodPlanks(p, seed) {
+  const seam = hex('#3a2c1f');
+  for (let row = 0; row < 4; row++) {
+    const y0 = row * 4;
+    for (let x = 0; x < 16; x++) p.set(x, y0 + 3, seam);
+    const jx = Math.floor(hash2(row, seed, 555) * 16);
+    for (let y = y0; y < y0 + 3; y++) p.set(jx, y, seam);
+  }
+}
+
+function concreteCrack(p, seed) {
+  if (hash2(seed, 3, 77) > 0.5) return;
+  const c = hex('#393b3b');
+  let x = Math.floor(hash2(seed, 1, 77) * 12) + 2;
+  let y = Math.floor(hash2(seed, 2, 77) * 12) + 2;
+  for (let i = 0; i < 6; i++) {
+    p.set(x, y, c);
+    x += hash2(i, seed, 78) < 0.5 ? 1 : 0;
+    y += hash2(i, seed, 79) < 0.6 ? 1 : -1;
+  }
+}
+
+function waterRipples(p, seed) {
+  const c = hex('#2f454c');
+  for (let i = 0; i < 3; i++) {
+    const x = Math.floor(hash2(i, seed, 91) * 12);
+    const y = Math.floor(hash2(i, seed, 92) * 15);
+    for (let k = 0; k < 3; k++) p.set(x + k, y, c);
+  }
+}
+
+// 鐵軌：碎石道床 + 橫的枕木 + 一條鋼軌（兩格寬的軌道剛好是一對鋼軌）
+function railTrack(p, seed) {
+  const tie = hex('#3b2e22');
+  const tieHi = hex('#4a3a2b');
+  const off = Math.floor(hash2(seed, 5, 31) * 2);
+  for (let x = off; x < 16; x += 5) {
+    for (let y = 0; y < 16; y++) p.set(x, y, tie);
+    for (let y = 0; y < 16; y++) p.set(x + 1, y, y % 5 === 0 ? tie : tieHi);
+  }
+  const rail = hex('#6b6d70');
+  const railLo = hex('#2c2d30');
+  for (let x = 0; x < 16; x++) {
+    p.set(x, 7, rail);
+    p.set(x, 8, railLo);
+  }
+}
+
+// 木板橋：橫過橋面的木板，縫隙透出下面的水
+function bridgePlanks(p, seed) {
+  const gap = hex('#10191d');
+  const dark = hex('#4a3826');
+  for (let x = 0; x < 16; x += 4) {
+    for (let y = 0; y < 16; y++) p.set(x, y, gap);
+    if (hash2(x, seed, 44) < 0.35) for (let y = 0; y < 16; y++) p.set(x + 1, y, dark);
+  }
+}
+
+// 藏匿點：半埋在落葉裡的舊背包
+function stashSprite() {
+  const p = new Pix(16, 16);
+  p.ellipse(8, 9.5, 4.2, 3.4, hex('#4a4a2e'));
+  p.rect(5, 6, 6, 2, hex('#5a5a36'));
+  p.rect(7, 9, 2, 3, hex('#3a3a24'));
+  p.set(4, 11, hex('#3b2e22'));
+  p.set(12, 8, hex('#3b2e22'));
+  p.set(11, 12, hex('#5a4a2a'));
+  p.outline(hex('#0c0c0e'));
+  return p.toCanvas();
+}
+
+function variants(n, fn) {
+  return Array.from({ length: n }, (_, v) => fn(v));
+}
+
+// 各種武器的像素（面向右，槍管沿著 y=10）。hands：左右手握的位置；short：單手短槍的姿勢
+const GUN = '#1d1d20';
+const GUN_HI = '#34343a';
+const WOOD = '#6a4a2e';
+export const WEAPON_ART = {
+  unarmed: { short: true, hands: [[14, 9], [14, 11]], px: [] },
+  pistol: {
+    short: true,
+    hands: [[14, 10], [14, 11]],
+    px: [[15, 10, GUN], [16, 10, GUN], [17, 10, GUN], [16, 9, GUN_HI], [15, 11, GUN]],
+  },
+  smg: {
+    hands: [[14, 11], [17, 11]],
+    px: [[12, 10, GUN_HI], ...row(13, 19, 10, GUN), [15, 11, GUN], [15, 12, GUN], [18, 9, GUN_HI]],
+  },
+  shotgun: {
+    hands: [[14, 11], [17, 11]],
+    px: [...row(11, 13, 10, WOOD), ...row(11, 12, 11, WOOD), ...row(14, 21, 10, GUN), ...row(14, 21, 9, GUN_HI), ...row(16, 18, 11, WOOD)],
+  },
+  rifle: {
+    hands: [[14, 11], [18, 11]],
+    px: [...row(11, 12, 10, GUN_HI), [11, 11, GUN_HI], ...row(13, 21, 10, GUN), [16, 11, GUN], [16, 12, GUN], [17, 11, GUN], ...row(18, 19, 9, GUN_HI)],
+  },
+  // ---------- 第二批的槍 ----------
+  revolver: {
+    short: true,
+    hands: [[14, 10], [14, 11]],
+    px: [[15, 10, GUN], [16, 10, '#4a4a52'], [17, 10, GUN], [18, 10, GUN], [16, 9, '#4a4a52'], [16, 11, '#4a4a52'], [15, 11, WOOD]],
+  },
+  machinepistol: {
+    short: true,
+    hands: [[14, 10], [14, 11]],
+    px: [[15, 10, GUN], [16, 10, GUN], [17, 10, GUN], [18, 10, GUN_HI], [16, 9, GUN_HI], [15, 11, GUN], [15, 12, GUN], [15, 13, GUN]],
+  },
+  smg45: {
+    hands: [[14, 11], [17, 11]],
+    px: [[12, 10, WOOD], [12, 11, WOOD], ...row(13, 19, 10, GUN), [16, 11, GUN], [16, 12, GUN], [16, 13, GUN], [19, 9, GUN_HI]],
+  },
+  smgsil: {
+    hands: [[14, 11], [17, 11]],
+    px: [[12, 10, GUN_HI], ...row(13, 18, 10, GUN), ...row(19, 22, 10, '#3a3a40'), ...row(19, 22, 9, '#2a2a30'), [15, 11, GUN], [15, 12, GUN]],
+  },
+  doublebarrel: {
+    hands: [[14, 11], [18, 11]],
+    px: [...row(11, 14, 10, WOOD), ...row(11, 13, 11, WOOD), ...row(15, 21, 10, GUN), ...row(15, 21, 9, '#2a2a30')],
+  },
+  sawnoff: {
+    short: true,
+    hands: [[14, 10], [14, 11]],
+    px: [[15, 10, WOOD], [15, 11, WOOD], ...row(16, 19, 10, GUN), ...row(16, 19, 9, '#2a2a30')],
+  },
+  rifle556: {
+    hands: [[14, 11], [18, 11]],
+    px: [...row(11, 12, 10, GUN), [11, 11, GUN], ...row(13, 22, 10, GUN), [16, 11, GUN], [16, 12, GUN], [17, 12, GUN], ...row(17, 18, 9, '#4a4a52')],
+  },
+  carbine: {
+    hands: [[14, 11], [18, 11]],
+    px: [...row(10, 13, 10, WOOD), ...row(10, 12, 11, WOOD), ...row(14, 21, 10, GUN), ...row(14, 18, 9, WOOD), [15, 11, GUN]],
+  },
+  dmr: {
+    hands: [[13, 12], [19, 11]],
+    px: [...row(10, 12, 11, GUN), ...row(11, 13, 10, GUN), ...row(14, 22, 10, GUN), ...row(15, 18, 9, '#2d2d34'), [16, 8, '#7fb0c0'], [16, 11, GUN], [16, 12, GUN]],
+  },
+  singleshot: {
+    hands: [[13, 12], [18, 11]],
+    px: [...row(10, 13, 11, WOOD), ...row(11, 14, 10, WOOD), ...row(15, 22, 10, GUN), [15, 9, GUN_HI]],
+  },
+  lmg: {
+    hands: [[14, 11], [18, 11]],
+    px: [...row(11, 12, 10, GUN), [11, 11, GUN], ...row(13, 23, 10, GUN), ...row(14, 17, 11, '#3b3b2e'), ...row(14, 17, 12, '#3b3b2e'), [21, 11, GUN], [22, 12, GUN], ...row(18, 20, 9, GUN_HI)],
+  },
+  crossbow: {
+    hands: [[14, 11], [17, 11]],
+    px: [
+      ...row(12, 19, 10, WOOD), [20, 10, '#9a9ca0'],
+      [19, 7, GUN], [19, 8, GUN], [19, 9, GUN], [19, 11, GUN], [19, 12, GUN], [19, 13, GUN],
+      [18, 8, '#cfc8b0'], [17, 9, '#cfc8b0'], [17, 11, '#cfc8b0'], [18, 12, '#cfc8b0'],
+    ],
+  },
+  // 近戰武器：單手握在身體右前方，刀刃往前
+  knife: {
+    short: true,
+    hands: [[14, 10], [14, 11]],
+    px: [[15, 10, '#3a2a1e'], [16, 10, '#8e9296'], [17, 10, '#a6aaae'], [18, 10, '#8e9296']],
+  },
+  machete: {
+    short: true,
+    hands: [[14, 10], [14, 11]],
+    px: [[15, 10, '#3a2a1e'], ...row(16, 20, 10, '#83878b'), ...row(17, 20, 9, '#adb1b5')],
+  },
+  axe: {
+    short: true,
+    hands: [[14, 10], [14, 11]],
+    px: [...row(15, 20, 10, WOOD), ...row(19, 21, 9, '#a8322a'), ...row(19, 21, 8, '#a8322a'), ...row(19, 21, 7, '#c8cacc'), [20, 11, '#6e211b']],
+  },
+  ritual: {
+    short: true,
+    hands: [[14, 10], [14, 11]],
+    px: [[15, 10, '#2a1a14'], [16, 9, '#c8a24a'], [16, 10, '#c8a24a'], [16, 11, '#c8a24a'], ...row(17, 22, 10, '#aebcc6'), ...row(17, 21, 9, '#e2ecf0')],
+  },
+  sniper: {
+    hands: [[13, 12], [19, 11]],
+    px: [...row(10, 13, 11, WOOD), ...row(11, 13, 10, WOOD), ...row(14, 23, 10, GUN), ...row(14, 17, 9, '#2d2d34'), [18, 9, '#7fb0c0'], [15, 11, GUN]],
+  },
+};
+
+function row(x0, x1, y, c) {
+  const out = [];
+  for (let x = x0; x <= x1; x++) out.push([x, y, c]);
+  return out;
+}
+
+// 俯視角色拿著某種武器，面向右（+x），中心在 (10,10)
+// crouch：蹲下的樣子（從上面看：肩膀縮起來、背包露得比較多、頭往前低）
+function soldier(pal, weaponType, crouch = false) {
+  const art = WEAPON_ART[weaponType];
+  const p = new Pix(25, 20);
+  const body = hex(pal.body);
+  const dark = hex(pal.bodyDark);
+  if (crouch) {
+    p.rect(5, 7, 4, 6, hex(pal.pack)); // 背包
+    p.ellipse(9.6, 10, 3.6, 4.3, body); // 縮起來的肩膀
+  } else {
+    p.rect(5, 7, 3, 6, hex(pal.pack)); // 背包
+    p.ellipse(10, 10, 3.2, 5.4, body); // 肩膀
+  }
+  for (let y = 0; y < 20; y++) {
+    for (let x = 0; x < 25; x++) {
+      if (p.get(x, y) === body && x - 10 + (y - 10) > 2.5) p.set(x, y, dark);
+    }
+  }
+  // 手臂：短槍兩手往前伸到一起；長槍一手在後面握把、一手在前面托著
+  const arms = art.short
+    ? [[12, 7], [13, 8], [14, 9], [12, 13], [13, 12], [14, 11]]
+    : [[12, 7], [13, 7], [14, 8], [15, 9], [16, 10], [12, 13], [13, 12]];
+  for (const [x, y] of arms) p.set(x, y, body);
+  for (const [x, y, c] of art.px) p.set(x, y, hex(c));
+  for (const [x, y] of art.hands) p.set(x, y, hex(pal.skin));
+  if (crouch) {
+    p.ellipse(11.2, 10, 2.2, 2.2, hex(pal.hair)); // 低頭往前
+    p.set(10, 9, hex(pal.hairHi));
+  } else {
+    p.ellipse(10.5, 10, 2.4, 2.4, hex(pal.hair)); // 頭
+    p.set(9, 9, hex(pal.hairHi));
+    p.set(10, 8, hex(pal.hairHi));
+  }
+  p.outline(hex('#0c0c0e'));
+  return p.toCanvas();
+}
+
+// ---------- 野獸（面向右，中心在 (10,10)，和角色一樣大） ----------
+// 野狗：frame 0/1 是跑步時腳前後擺動
+function dog(frame) {
+  const p = new Pix(25, 20);
+  const fur = hex('#5e4a34');
+  const dark = hex('#433427');
+  const light = hex('#7a6246');
+  const off = frame ? 1 : -1;
+  for (const [x, y] of [[6 + off, 7], [6 + off, 6], [6 - off, 13], [6 - off, 14], [12 - off, 7], [12 - off, 6], [12 + off, 13], [12 + off, 14]]) p.set(x, y, dark);
+  p.ellipse(9, 10, 5.4, 2.6, fur);
+  for (let x = 5; x <= 12; x++) p.set(x, 10, dark); // 背上的深色毛
+  p.set(3, 10, fur);
+  p.set(2, frame ? 9 : 11, fur);
+  p.set(1, frame ? 9 : 11, dark);
+  p.ellipse(15, 10, 2.4, 2.2, fur);
+  p.rect(17, 9, 2, 2, light);
+  p.set(19, 10, hex('#16110e')); // 鼻子
+  p.set(14, 7, dark);
+  p.set(14, 13, dark);
+  p.set(16, 9, hex('#c8a040')); // 眼睛反光
+  p.set(16, 11, hex('#c8a040'));
+  p.outline(hex('#0c0c0e'));
+  return p.toCanvas();
+}
+
+// 霧屍：灰綠色的皮膚、破爛的衣服，兩手往前伸。frame 0/1：搖搖晃晃
+function zombie(pal, frame) {
+  const p = new Pix(25, 20);
+  const body = hex(pal.body);
+  const dark = hex(pal.bodyDark);
+  const skin = hex(pal.skin);
+  p.ellipse(10, 10, 3.2, 5.4, body);
+  for (let y = 0; y < 20; y++) {
+    for (let x = 0; x < 25; x++) if (p.get(x, y) === body && x - 10 + (y - 10) > 2.5) p.set(x, y, dark);
+  }
+  p.set(8, 6, skin); // 衣服破洞
+  p.set(9, 14, skin);
+  p.set(7, 11, skin);
+  const a = frame ? 1 : 0;
+  for (let x = 11; x <= 16; x++) {
+    p.set(x, 6 + (x > 14 ? a : 0), body);
+    p.set(x, 14 - (x > 14 ? 1 - a : 0), body);
+  }
+  p.set(17, 6 + a, skin);
+  p.set(18, 6 + a, skin);
+  p.set(17, 13 + a, skin);
+  p.set(18, 13 + a, skin);
+  p.ellipse(10.5, 10, 2.4, 2.4, skin); // 光禿禿的頭
+  p.set(9, 9, hex(pal.hair));
+  p.set(10, 11, hex(pal.hair));
+  p.set(12, 9, hex('#2a0e0c'));
+  p.outline(hex('#0c0c0e'));
+  return p.toCanvas();
+}
+
+// 霧中人：又瘦又長、蒼白的身體，很長的手和爪子，身邊飄著一圈霧
+function mistman(frame) {
+  const p = new Pix(25, 20);
+  const skin = hex('#a9aea8');
+  const shade = hex('#878c86');
+  const claw = hex('#e4e4dc');
+  p.ellipse(9.5, 10, 2.8, 5.8, skin);
+  for (let y = 0; y < 20; y++) {
+    for (let x = 0; x < 25; x++) if (p.get(x, y) === skin && x - 9.5 + (y - 10) > 2) p.set(x, y, shade);
+  }
+  const a = frame ? 1 : 0;
+  for (let x = 11; x <= 19; x++) {
+    p.set(x, 5 - (x > 15 ? a : 0), skin);
+    p.set(x, 15 + (x > 15 ? 1 - a : 0), skin);
+  }
+  for (const [x, y] of [[20, 4 - a], [21, 4 - a], [20, 3 - a], [20, 16 + 1 - a], [21, 16 + 1 - a], [20, 17 + 1 - a]]) p.set(x, y, claw);
+  p.ellipse(11, 10, 2.2, 2.0, hex('#bfc4be'));
+  p.set(12, 9, hex('#0a0a0e')); // 眼窩
+  p.set(12, 11, hex('#0a0a0e'));
+  p.outline(hex('#1a1c1e'));
+  // 身邊的霧
+  for (let y = 0; y < 20; y++) {
+    for (let x = 0; x < 25; x++) {
+      if (p.get(x, y) !== 0) continue;
+      const d = Math.hypot(x + 0.5 - 10, y + 0.5 - 10);
+      if (d < 9.5 && hash2(x, y, 71 + frame) < 0.3 * (1 - d / 9.5) + 0.05) p.set(x, y, hex('#c8ccd0', 45));
+    }
+  }
+  return p.toCanvas();
+}
+
+// 巨熊：比人大一號（32×24，中心在 (13,12)），frame 0/1 是走路時腳前後擺動
+function bear(frame) {
+  const p = new Pix(32, 24);
+  const fur = hex('#3a2a1e');
+  const dark = hex('#271b12');
+  const light = hex('#56402c');
+  const off = frame ? 1 : -1;
+  for (const [x, y] of [[7 + off, 5], [8 + off, 5], [7 - off, 18], [8 - off, 18], [17 - off, 5], [18 - off, 5], [17 + off, 18], [18 + off, 18]]) {
+    p.set(x, y, dark);
+    p.set(x, y + (y < 12 ? 1 : -1), dark);
+  }
+  p.ellipse(12, 12, 9, 6.2, fur);
+  p.ellipse(10, 12, 5, 3.5, light); // 背上比較亮的毛
+  p.ellipse(22, 12, 4.2, 3.8, fur); // 頭
+  p.ellipse(25.5, 12, 2, 1.8, light); // 嘴
+  p.set(27, 12, hex('#0e0a08'));
+  p.set(20, 8, dark); // 耳朵
+  p.set(20, 16, dark);
+  p.set(23, 10, hex('#c8a040'));
+  p.set(23, 14, hex('#c8a040'));
+  p.outline(hex('#0a0806'));
+  const c = p.toCanvas();
+  c.cx = 13;
+  c.cy = 12;
+  return c;
+}
+
+function bearCorpse() {
+  const p = new Pix(34, 34);
+  const fur = hex('#3a2a1e');
+  const dark = hex('#271b12');
+  for (const [x, y] of [[11, 23], [11, 24], [11, 25], [20, 23], [21, 24], [21, 25]]) p.set(x, y, dark);
+  p.ellipse(16, 17, 9, 6, fur);
+  p.ellipse(26, 16, 4, 3.6, fur);
+  p.set(29, 16, hex('#56402c'));
+  p.outline(hex('#0a0806'));
+  const c = darken(p.toCanvas(), 0.25);
+  c.cx = 17;
+  c.cy = 17;
+  return c;
+}
+
+// 野狗的屍體：側躺，腳伸直
+function dogCorpse() {
+  const p = new Pix(26, 26);
+  const fur = hex('#5e4a34');
+  const dark = hex('#433427');
+  for (const [x, y] of [[9, 16], [9, 17], [9, 18], [15, 16], [15, 17], [16, 18]]) p.set(x, y, dark);
+  p.ellipse(12, 13, 5.5, 3, fur);
+  p.ellipse(18.5, 12, 2.4, 2.2, fur);
+  p.rect(20, 11, 2, 2, hex('#7a6246'));
+  p.set(6, 12, fur);
+  p.set(5, 11, fur);
+  p.outline(hex('#0c0c0e'));
+  return darken(p.toCanvas(), 0.25);
+}
+
+// 霧中人的屍體：長長的手腳攤開
+function mistmanCorpse() {
+  const p = new Pix(26, 26);
+  const skin = hex('#a9aea8');
+  const claw = hex('#e4e4dc');
+  for (let i = 0; i < 6; i++) {
+    p.set(7 - i, 11 - Math.floor(i / 2), skin);
+    p.set(7 - i, 15 + Math.floor(i / 2), skin);
+    p.set(15 + i, 9 - i, skin);
+    p.set(14 + Math.floor(i / 2), 17 + i, skin);
+  }
+  p.set(21, 3, claw);
+  p.set(17, 23, claw);
+  p.ellipse(12, 13, 4.5, 2.8, skin);
+  p.ellipse(18.5, 13, 2.2, 2, hex('#bfc4be'));
+  p.set(19, 12, hex('#0a0a0e'));
+  p.outline(hex('#1a1c1e'));
+  return darken(p.toCanvas(), 0.2);
+}
+
+// 掉在地上的武器（中心在 (10,10)）
+function droppedWeapon(weaponType) {
+  const p = new Pix(25, 20);
+  for (const [x, y, c] of WEAPON_ART[weaponType].px) p.set(x - 4, y, hex(c));
+  p.outline(hex('#0c0c0e'));
+  return p.toCanvas();
+}
+
+// 倒在地上的屍體：身體沿著 +x 躺，頭在 +x 那一端（往中彈方向倒），中心在 (13,13)
+function corpse(pal) {
+  const p = new Pix(26, 26);
+  const body = hex(pal.body);
+  const pants = hex('#2a2a26');
+  const skin = hex(pal.skin);
+  // 腿張開
+  for (const [x, y] of [[9, 11], [8, 11], [7, 10], [6, 10], [5, 9], [9, 12], [8, 12], [7, 11]]) p.set(x, y, pants);
+  for (const [x, y] of [[9, 15], [8, 15], [7, 16], [6, 16], [5, 17], [9, 14], [8, 14], [7, 15]]) p.set(x, y, pants);
+  p.rect(9, 11, 2, 5, pants);
+  // 身體
+  p.ellipse(13.5, 13, 3.6, 3.4, body);
+  // 手臂攤開
+  for (const [x, y] of [[15, 10], [16, 9], [17, 8], [17, 7], [15, 16], [14, 17], [13, 18], [12, 19]]) p.set(x, y, body);
+  p.set(18, 6, skin);
+  p.set(11, 20, skin);
+  // 頭（仰躺，看得到一點臉）
+  p.ellipse(19.2, 13, 2.3, 2.3, hex(pal.hair));
+  p.set(20, 13, skin);
+  p.set(20, 12, skin);
+  p.outline(hex('#0c0c0e'));
+  return darken(p.toCanvas(), 0.25);
+}
+
+// 肉塊：幾種大小不同的碎塊
+function gib(v) {
+  const size = 5 + (v % 3);
+  const p = new Pix(size + 2, size + 2);
+  const c = (size + 2) / 2;
+  const meat = [hex('#8a2a24'), hex('#b0443a'), hex('#6a1a16')];
+  for (let y = 0; y < p.h; y++) {
+    for (let x = 0; x < p.w; x++) {
+      const d = Math.hypot(x + 0.5 - c, y + 0.5 - c);
+      const r = size / 2 - 0.2 + (hash2(x, y, v * 7 + 3) - 0.5) * 1.2;
+      if (d <= r) p.set(x, y, meat[Math.floor(hash2(x, y, v * 13) * 3)]);
+    }
+  }
+  if (v % 2 === 0) p.set(Math.floor(c), Math.floor(c) - 1, hex('#d8cfc0')); // 骨頭
+  p.outline(hex('#2a0a08'));
+  return p.toCanvas();
+}
+
+function blob(size, r0, wobble, colors, seed, outlineColor) {
+  const p = new Pix(size, size);
+  const c = size / 2;
+  const s1 = hash2(seed, 1, 99) * 6.28;
+  const s2 = hash2(seed, 2, 99) * 6.28;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x + 0.5 - c;
+      const dy = y + 0.5 - c;
+      const a = Math.atan2(dy, dx);
+      const r = r0 + Math.sin(a * 3 + s1) * wobble + Math.sin(a * 5 + s2) * wobble * 0.6;
+      const d = Math.hypot(dx, dy);
+      if (d > r) continue;
+      const n = hash2(x, y, seed * 31 + 7);
+      let col = colors.base;
+      if (dx + dy < -r * 0.45 && n < 0.6) col = colors.hi;
+      else if (dx + dy > r * 0.55) col = colors.low;
+      else if (n < 0.22) col = colors.mid;
+      else if (d < r - 1 && n > 0.94) col = colors.low;
+      p.set(x, y, col);
+    }
+  }
+  p.outline(hex(outlineColor));
+  return p.toCanvas();
+}
+
+function shadow(w, h, rx, ry, alpha) {
+  const p = new Pix(w, h);
+  p.ellipse(w / 2, h / 2, rx, ry, hex('#000000', alpha));
+  return p.toCanvas();
+}
+
+// 其他可以搜刮的家具（16×16）
+function furniture(kind) {
+  const p = new Pix(16, 16);
+  if (kind === 'cabinet') {
+    p.rect(1, 3, 14, 11, hex('#5a4230'));
+    p.rect(1, 8, 14, 1, hex('#3a2a1c'));
+    p.rect(7, 5, 2, 1, hex('#b89a5a'));
+    p.rect(7, 10, 2, 1, hex('#b89a5a'));
+    p.rect(1, 3, 14, 1, hex('#6e533c'));
+  } else if (kind === 'medbox') {
+    p.rect(2, 3, 12, 11, hex('#c8c4b8'));
+    p.rect(7, 5, 2, 7, hex('#c8453a'));
+    p.rect(5, 7, 6, 2, hex('#c8453a'));
+    p.rect(2, 3, 12, 1, hex('#e0dcd0'));
+  } else if (kind === 'gunbox') {
+    p.rect(1, 4, 14, 9, hex('#4b5a34'));
+    p.rect(1, 8, 14, 1, hex('#343f24'));
+    p.rect(3, 7, 2, 3, hex('#8a8a7a'));
+    p.rect(11, 7, 2, 3, hex('#8a8a7a'));
+    p.rect(1, 4, 14, 1, hex('#5d6c44'));
+  } else {
+    p.rect(2, 2, 12, 12, hex('#3a3c40'));
+    p.ellipse(8, 8, 3, 3, hex('#8a8c90'));
+    p.set(8, 6, hex('#2a2c30'));
+    p.rect(12, 6, 1, 4, hex('#6a6c70'));
+    p.rect(2, 2, 12, 1, hex('#4e5054'));
+  }
+  p.outline(hex('#1a140e'));
+  return p.toCanvas();
+}
+
+// 地上的物品堆：一個小布袋
+function sack() {
+  const p = new Pix(12, 12);
+  p.ellipse(6, 7, 4.5, 3.8, hex('#6a5a3e'));
+  p.rect(5, 2, 2, 2, hex('#5a4a30'));
+  p.set(4, 6, hex('#7e6c4a'));
+  p.outline(hex('#1a140e'));
+  return p.toCanvas();
+}
+
+function crate() {
+  const p = new Pix(16, 16);
+  p.rect(2, 2, 12, 12, hex('#6b5236'));
+  p.rect(2, 5, 12, 1, hex('#57412a'));
+  p.rect(2, 9, 12, 1, hex('#57412a'));
+  p.rect(2, 2, 12, 1, hex('#806443'));
+  for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]]) p.set(x, y, hex('#9a8058'));
+  p.outline(hex('#2e2217'));
+  return p.toCanvas();
+}
+
+// 屍體：同一張圖再壓暗
+function darken(src, alpha) {
+  const c = makeCanvas(src.width, src.height);
+  const g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = `rgba(20,8,8,${alpha})`;
+  g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+
+function vignette() {
+  const c = makeCanvas(VIEW_W, VIEW_H);
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.3, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.62);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.5)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, VIEW_W, VIEW_H);
+  return c;
+}
+
+// 底片顆粒：畫面上的細微雜訊，讓黑暗不會是死板的純色
+function grain() {
+  const c = makeCanvas(VIEW_W, VIEW_H);
+  const g = c.getContext('2d');
+  const img = g.createImageData(VIEW_W, VIEW_H);
+  const d = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < d.length; i++) {
+    const r = Math.random();
+    if (r < 0.25) d[i] = ((Math.floor(Math.random() * 16) << 24) | 0xffffff) >>> 0;
+    else if (r < 0.5) d[i] = (Math.floor(Math.random() * 28) << 24) >>> 0;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+export function buildSprites() {
+  const floor = [
+    variants(4, (v) => floorTile('#2d3826', [['#26301f', 0.16], ['#35422c', 0.1], ['#3d4a30', 0.02]], 100 + v)),
+    variants(4, (v) => floorTile('#433829', [['#3a3024', 0.18], ['#4d4131', 0.1], ['#57493a', 0.02]], 200 + v)),
+    variants(4, (v) => floorTile('#47453f', [['#55534c', 0.18], ['#3a3834', 0.16], ['#63605a', 0.03]], 300 + v)),
+    variants(4, (v) => floorTile('#4d3b2a', [['#57432f', 0.08], ['#463526', 0.08]], 400 + v, woodPlanks)),
+    variants(4, (v) => floorTile('#474a4a', [['#505353', 0.14], ['#3f4242', 0.12]], 500 + v, concreteCrack)),
+    variants(4, (v) => floorTile('#1c2a30', [['#233439', 0.2], ['#2c4047', 0.05]], 600 + v, waterRipples)),
+    variants(4, (v) => floorTile('#403e39', [['#4d4b45', 0.2], ['#33312d', 0.16]], 700 + v, railTrack)),
+    variants(4, (v) => floorTile('#665036', [['#6f5a3e', 0.1], ['#5a4630', 0.1]], 800 + v, bridgePlanks)),
+  ];
+  // 樹：深、偏藍綠，比較大；灌木：偏黃綠，比較小——一眼分得出來
+  const leaf = { base: hex('#1e2b1f'), mid: hex('#253526'), hi: hex('#32472f'), low: hex('#151f16') };
+  const bushCol = { base: hex('#3a4526'), mid: hex('#424e2b'), hi: hex('#4f5c32'), low: hex('#2b341d') };
+  const stone = { base: hex('#55565a'), mid: hex('#4c4d51'), hi: hex('#6c6d71'), low: hex('#3d3e42') };
+  const PAL = {
+    player: { body: '#5d6541', bodyDark: '#474d31', pack: '#3b3427', hair: '#2a2119', hairHi: '#3e3226', skin: '#a8836a' },
+    npc: { body: '#6b4c36', bodyDark: '#533a29', pack: '#2d2b28', hair: '#48423d', hairHi: '#5a534c', skin: '#9a7760' },
+    rival: { body: '#3f5670', bodyDark: '#2f4155', pack: '#2a2a2a', hair: '#1e1e1e', hairHi: '#333333', skin: '#b08a70' }, // 別的玩家
+    trader: { body: '#8a6a3a', bodyDark: '#6a5028', pack: '#5a4630', hair: '#b8b0a0', hairHi: '#d8d0c0', skin: '#b08a70' }, // 安全屋的商人（白頭髮、圍裙）
+    foreman: { body: '#b8862a', bodyDark: '#8a6420', pack: '#3a2a1a', hair: '#e0c040', hairHi: '#f0d860', skin: '#9a7760' }, // 工頭（橘黃色的工作服、黃色安全帽）
+    merc: { body: '#3a4034', bodyDark: '#2a2f26', pack: '#1d1f1a', hair: '#161616', hairHi: '#2c2c2c', skin: '#8a6a55' }, // 傭兵（深色戰術服、頭套）
+    boss: { body: '#5a2226', bodyDark: '#421a1d', pack: '#2a1612', hair: '#d6ceb8', hairHi: '#f0e8d4', skin: '#9a7760' }, // 祠主（暗紅色的袍子、白色面具）
+    zombie: { body: '#4a4f44', bodyDark: '#373b32', pack: '#2e2a24', hair: '#26261e', hairHi: '#3a3a30', skin: '#7f8f6c' }, // 霧屍
+  };
+  const types = Object.keys(WEAPON_ART);
+  const byType = (fn) => Object.fromEntries(types.map((t) => [t, fn(t)]));
+  return {
+    floor,
+    // soldier.player.rifle、soldier.npc.pistol…：角色拿著不同武器的樣子
+    soldier: {
+      player: byType((t) => soldier(PAL.player, t)),
+      npc: byType((t) => soldier(PAL.npc, t)),
+      rival: byType((t) => soldier(PAL.rival, t)),
+      merc: byType((t) => soldier(PAL.merc, t)),
+      boss: byType((t) => soldier(PAL.boss, t)),
+      foreman: byType((t) => soldier(PAL.foreman, t)),
+      trader: { unarmed: soldier(PAL.trader, 'unarmed') },
+    },
+    // 蹲下的玩家（自己、別的玩家）
+    soldierCrouch: {
+      player: byType((t) => soldier(PAL.player, t, true)),
+      rival: byType((t) => soldier(PAL.rival, t, true)),
+    },
+    // 野獸：每種兩格（走路、跑步時輪流）
+    beast: { dog: [dog(0), dog(1)], zombie: [zombie(PAL.zombie, 0), zombie(PAL.zombie, 1)], mistman: [mistman(0), mistman(1)], bear: [bear(0), bear(1)] },
+    dropped: Object.fromEntries(types.filter((t) => t !== 'unarmed').map((t) => [t, droppedWeapon(t)])),
+    corpse: {
+      player: corpse(PAL.player), npc: corpse(PAL.npc), rival: corpse(PAL.rival), merc: corpse(PAL.merc), boss: corpse(PAL.boss),
+      zombie: corpse(PAL.zombie), dog: dogCorpse(), mistman: mistmanCorpse(), bear: bearCorpse(), foreman: corpse(PAL.foreman),
+    },
+    gib: variants(6, gib),
+    bodyColor: { player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a' },
+    charShadow: shadow(14, 10, 5.5, 3.5, 80),
+    tree: variants(4, (v) => blob(24, 9.4, 1.0, leaf, v + 1, '#0b100b')),
+    treeShadow: shadow(24, 20, 10, 8, 90),
+    bush: variants(4, (v) => blob(18, 6.3, 0.8, bushCol, v + 11, '#141c11')),
+    rock: variants(3, (v) => blob(16, 6.3, 0.5, stone, v + 21, '#1c1c1f')),
+    crate: crate(),
+    furniture: { cabinet: furniture('cabinet'), medbox: furniture('medbox'), gunbox: furniture('gunbox'), safe: furniture('safe') },
+    stash: stashSprite(),
+    sack: sack(),
+    vignette: vignette(),
+    grain: variants(3, () => grain()),
+  };
+}

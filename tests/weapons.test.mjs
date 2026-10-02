@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createWorld, stepWorld, emptyInput } from '../src/sim/world.js';
+import { GameMap } from '../src/sim/map.js';
+import { makeItem } from '../src/sim/inventory.js';
+import { WEAPONS, AMMO, ITEMS, defaultAmmo } from '../src/data/items.js';
+import { WEAPON_ART } from '../src/render/sprites.js';
+import { NPC } from '../src/config.js';
+
+function arena(weapon) {
+  const world = createWorld(1, { map: new GameMap(60, 40), spawn: { x: 10.5, y: 20.5 }, npcSpawns: [] });
+  const p = world.player;
+  p.weapons = [makeItem(world, weapon), null];
+  p.slot = 0;
+  p.inv = [makeItem(world, defaultAmmo(WEAPONS[weapon].caliber), 60)];
+  p.angle = 0;
+  return world;
+}
+
+test('23 把槍（含工頭的鎮暴霰彈槍）：每把都有子彈可用、有外觀', () => {
+  assert.equal(Object.keys(WEAPONS).length, 23);
+  for (const [id, w] of Object.entries(WEAPONS)) {
+    assert.ok(defaultAmmo(w.caliber), `${id} 沒有子彈`);
+    assert.ok(WEAPON_ART[w.art ?? w.type], `${id} 沒有外觀`);
+  }
+  // 每個口徑都有三階（弩箭只有兩種）
+  const tiers = {};
+  for (const a of Object.values(AMMO)) (tiers[a.caliber] ??= []).push(a.tier);
+  for (const [cal, t] of Object.entries(tiers)) assert.deepEqual(t.sort(), cal === 'bolt' ? [1, 2] : [1, 2, 3], `${cal} 的子彈階數`);
+});
+
+test('每把槍都射得出去，彈匣會少一發', () => {
+  for (const id of Object.keys(WEAPONS)) {
+    const world = arena(id);
+    const gun = world.player.weapons[0];
+    const before = gun.mag;
+    stepWorld(world, { ...emptyInput(), firePressed: true, aimX: 30, aimY: 20.5 });
+    assert.equal(gun.mag, before - 1, `${id} 沒有射出去`);
+    assert.ok(world.bullets.length >= 1);
+  }
+});
+
+test('獵弩幾乎無聲：拾荒者要貼很近才聽得到；箭飛得比子彈慢', () => {
+  assert.ok(WEAPONS.crossbow.noise * NPC.hearing < 3);
+  assert.ok(WEAPONS.crossbow.speed < Math.min(...Object.values(WEAPONS).filter((w) => w.type !== 'bow').map((w) => w.speed)));
+  assert.equal(ITEMS.ammo_bolt.stack, 20);
+});
+
+test('拿輕機槍走得比較慢', () => {
+  const run = (id) => {
+    const world = arena(id);
+    const x0 = world.player.x;
+    for (let i = 0; i < 60; i++) stepWorld(world, { ...emptyInput(), moveX: 1 });
+    return world.player.x - x0;
+  };
+  assert.ok(run('lmg_556') < run('rifle_556') * 0.95);
+});
+
+test('雙管獵槍：兩發就要換彈', () => {
+  const world = arena('shotgun_double');
+  for (let i = 0; i < 60; i++) stepWorld(world, { ...emptyInput(), firePressed: i % 20 === 0, aimX: 30, aimY: 20.5 });
+  assert.ok(world.player.reloadT > 0 || world.player.weapons[0].mag === 2, '打完兩發會開始換彈');
+});

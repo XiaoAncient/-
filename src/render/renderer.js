@@ -1,0 +1,1045 @@
+import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
+import { carries } from '../sim/inventory.js';
+import { B, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure } from '../sim/tiles.js';
+import { computeVisibility, inViewShape, pointInPolygon, lineClear } from '../sim/visibility.js';
+import { currentWeapon, currentMelee, currentSpread } from '../sim/combat.js';
+import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
+import { ENEMIES } from '../data/enemies.js';
+import { smokeRadius, smokeBlocks } from '../sim/throwables.js';
+import { extractDefs, extractStatus } from '../sim/raid.js';
+
+// 飛行中的是弩箭還是子彈（連線時房主只送 bolt 旗標）
+const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
+import { hash2 } from '../sim/rng.js';
+import { buildSprites, makeCanvas } from './sprites.js';
+import { Effects, drawDigits } from './effects.js';
+
+const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
+const TAU = Math.PI * 2;
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function lerpAngle(a, b, t) {
+  let d = (b - a) % TAU;
+  if (d > Math.PI) d -= TAU;
+  if (d < -Math.PI) d += TAU;
+  return a + d * t;
+}
+
+// 煙霧的霧團：幾張不同深淺的柔邊圓（畫一次，之後一直重複用）
+function makePuffs() {
+  return [86, 96, 104].map((shade) => {
+    const c = makeCanvas(64, 64);
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, `rgba(${shade},${shade},${shade - 3},0.62)`);
+    grad.addColorStop(0.7, `rgba(${shade},${shade},${shade - 3},0.4)`);
+    grad.addColorStop(1, `rgba(${shade},${shade},${shade - 3},0)`);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    return c;
+  });
+}
+
+// 角色用哪一套圖：拾荒者 npc、別的玩家 rival、商人 trader，其他敵人用種類（merc、dog…）
+function lookOf(e) {
+  if (e.kind === 'merchant') return 'trader';
+  if (e.kind !== 'npc') return 'rival';
+  return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
+}
+
+export class Renderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.ctx.imageSmoothingEnabled = false;
+    this.dark = makeCanvas(VIEW_W, VIEW_H);
+    this.dctx = this.dark.getContext('2d');
+    this.sprites = buildSprites();
+    this.chunks = new Map();
+    this.look = { x: 0, y: 0 };
+    this.ox = 0;
+    this.oy = 0;
+    this.frame = 0;
+    this.stats = { visMs: 0, rays: 0 };
+    this.world = null;
+    this.fx = new Effects();
+    this.view = null; // 上一幀的視野，給「這個位置看不看得到」用
+    this.settings = { gore: true, shake: true, ripples: true };
+    this.target = null; // 面前可以互動的東西（由 main 每幀設定）
+  }
+
+  applySettings(s) {
+    Object.assign(this.settings, s);
+    this.fx.settings = this.settings;
+  }
+
+  setWorld(world) {
+    this.world = world;
+    this.chunks.clear();
+    this.look = { x: 0, y: 0 };
+    this.fx.reset();
+    this.view = null;
+  }
+
+  screenToWorld(sx, sy) {
+    return { x: (sx + this.ox) / TILE, y: (sy + this.oy) / TILE };
+  }
+
+  handleEvents(events) {
+    this.fx.handle(events, this.world, (x, y) => this.isVisible(x, y));
+  }
+
+  isVisible(x, y) {
+    const v = this.view;
+    if (!v) return false;
+    if (!inViewShape(v.px, v.py, v.pa, v.half, v.range, VISION.nearRadius, x, y) || !pointInPolygon(v.vis.points, v.vis.count, x, y)) return false;
+    // 煙後面、煙裡面：看不到（貼身的除外）
+    const sm = this.world.smokes;
+    return !(sm && sm.length && Math.hypot(x - v.px, y - v.py) > VISION.nearRadius && smokeBlocks(this.world, v.px, v.py, x, y));
+  }
+
+  // 貼身範圍內，躲在灌木裡的人也看得到（和 NPC 的規則一樣）
+  isNearRevealed(e, px, py) {
+    return Math.hypot(e.x - px, e.y - py) <= VISION.nearRadius && lineClear(this.world.map, OPAQUE_NO_BUSH, px, py, e.x, e.y);
+  }
+
+  render(alpha, frameDt, mouse, debug) {
+    const world = this.world;
+    const map = world.map;
+    const p = world.player;
+    const ctx = this.ctx;
+    const fx = this.fx;
+    this.frame++;
+
+    for (const i of map.changes) this.invalidateTile(i % map.w, Math.floor(i / map.w));
+    map.changes.length = 0;
+
+    const px = lerp(p.px, p.x, alpha);
+    const py = lerp(p.py, p.y, alpha);
+    const pa = lerpAngle(p.pangle, p.angle, alpha);
+
+    // 鏡頭：以玩家為中心，往滑鼠方向偏移（瞄準時偏更多）
+    let tx = 0;
+    let ty = 0;
+    if (mouse.inside) {
+      // 滑鼠座標已經限制在畫面範圍內（見 input.js）
+      const k = p.aiming ? CAMERA.aimLookAhead : CAMERA.lookAhead;
+      const max = p.aiming ? CAMERA.aimMaxOffset : CAMERA.maxOffset;
+      tx = ((mouse.x - VIEW_W / 2) / TILE) * k;
+      ty = ((mouse.y - VIEW_H / 2) / TILE) * k;
+      const len = Math.hypot(tx, ty);
+      if (len > max) {
+        tx *= max / len;
+        ty *= max / len;
+      }
+    }
+    const s = 1 - Math.exp(-CAMERA.smooth * frameDt);
+    this.look.x += (tx - this.look.x) * s;
+    this.look.y += (ty - this.look.y) * s;
+    // 玩家位置和鏡頭偏移分開取整數，玩家在畫面上才不會抖動 1 像素；開槍時鏡頭輕微後座
+    const ox = Math.round(px * TILE) + Math.round(this.look.x * TILE + fx.kick.x) - VIEW_W / 2;
+    const oy = Math.round(py * TILE) + Math.round(this.look.y * TILE + fx.kick.y) - VIEW_H / 2;
+    this.ox = ox;
+    this.oy = oy;
+
+    // 1) 地面與牆
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const cs = CHUNK * TILE;
+    for (let cy = Math.floor(oy / cs); cy <= Math.floor((oy + VIEW_H) / cs); cy++) {
+      for (let cx = Math.floor(ox / cs); cx <= Math.floor((ox + VIEW_W) / cs); cx++) {
+        if (cx < 0 || cy < 0 || cx * CHUNK >= map.w || cy * CHUNK >= map.h) continue;
+        ctx.drawImage(this.getChunk(cx, cy), cx * cs - ox, cy * cs - oy);
+      }
+    }
+    fx.drawDecals(ctx, ox, oy);
+    this.drawExtracts(ox, oy);
+
+    // 2) 視線
+    // 安全屋：自己家裡整間都看得到（沒有視野錐）
+    const range = world.safehouse ? 30 : p.aiming ? VISION.aimRange : VISION.range;
+    const half = world.safehouse ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg) * Math.PI) / 360;
+    const t0 = performance.now();
+    const vis = computeVisibility(map, px, py, range);
+    this.stats.visMs = this.stats.visMs * 0.9 + (performance.now() - t0) * 0.1;
+    this.stats.rays = vis.count;
+    const sx = px * TILE - ox;
+    const sy = py * TILE - oy;
+    this.view = { px, py, pa, half, range, vis };
+
+    // 3) 其他角色與彈道：只畫在「看得到」的範圍內，視野外的人直接消失
+    // 敵人和別的玩家（區網連線時）
+    // 煙霧後面（或裡面）的人看不到（貼身的除外）
+    const veiled = (e) => world.smokes && world.smokes.length > 0 && Math.hypot(e.x - px, e.y - py) > VISION.nearRadius && smokeBlocks(world, px, py, e.x, e.y);
+    const npcs = world.entities.filter((e) => e !== p && (e.kind === 'npc' || e.kind === 'player' || e.kind === 'merchant') && !veiled(e));
+    const pos = (e) => {
+      const a = lerpAngle(e.pangle, e.angle, alpha);
+      const lunge = this.biteOffset(e);
+      return [lerp(e.px, e.x, alpha) * TILE - ox + Math.cos(a) * lunge, lerp(e.py, e.y, alpha) * TILE - oy + Math.sin(a) * lunge, a + this.swingAngle(e)];
+    };
+    ctx.save();
+    // 中間出錯（例如收到壞掉的資料）也一定要還原裁切，不然之後每一幀都畫壞
+    try {
+      this.polygonPath(ctx, vis, ox, oy);
+      ctx.clip();
+      this.viewShapePath(ctx, sx, sy, pa, half, range, VISION.nearRadius);
+      ctx.clip();
+      for (const e of npcs) if (e.dead) this.drawDead(e, lookOf(e), ox, oy);
+      for (const c of world.containers) {
+        if (c.kind === 'pile') ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
+      }
+      for (const e of world.entities) if (e.kind === 'target') this.drawRangeTarget(e, ox, oy);
+      for (const e of npcs) if (!e.dead) this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e));
+      this.drawBullets(alpha, ox, oy);
+      this.drawThrowables(alpha, ox, oy);
+      fx.drawInView(ctx, ox, oy);
+    } finally {
+      ctx.restore();
+    }
+    // 貼身的人就算躲在灌木裡也看得到
+    const shown = [];
+    for (const e of npcs) {
+      if (e.dead) continue;
+      if (this.isVisible(e.x, e.y)) shown.push(e);
+      else if (this.isNearRevealed(e, px, py)) {
+        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e));
+        shown.push(e);
+      }
+    }
+
+    // 4) 自己
+    if (p.dead) this.drawDead(p, 'player', ox, oy);
+    else {
+      this.drawCharacter(this.soldierSprite(p, 'player'), sx, sy, pa + this.swingAngle(p));
+      this.drawMeleeReach(p, sx, sy, pa);
+    }
+
+    // 5) 樹與灌木（會蓋住角色邊緣，所以後畫），然後是煙霧（蓋住煙裡面、後面的人）
+    this.drawFoliage(ox, oy, px, py);
+    this.drawSmoke(ox, oy);
+
+    // 6) 黑暗
+    this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
+    ctx.drawImage(this.dark, 0, 0);
+
+    // 7) 氛圍：暗角與底片顆粒
+    ctx.drawImage(this.sprites.vignette, 0, 0);
+    ctx.drawImage(this.sprites.grain[Math.floor(this.frame / 3) % this.sprites.grain.length], 0, 0);
+
+    // 8) 提示：看得到的 NPC 頭上的 ！／？、聲音漣漪、受擊方向
+    for (const e of shown) {
+      const icon = this.npcIcon(e);
+      if (icon) {
+        const [x, y] = pos(e);
+        this.drawIcon(Math.round(x), Math.round(y) - 13, icon);
+      }
+    }
+    fx.drawOverlay(ctx, ox, oy, sx, sy);
+
+    if (this.target) this.drawTargetMarker(this.target, ox, oy);
+    if (debug) this.drawDebug(vis, sx, sy, p, ox, oy);
+    if (mouse.inside && !p.dead) {
+      this.drawCrosshair(mouse.x, mouse.y, this.crosshairGap(p));
+      fx.drawMarker(ctx, mouse.x, mouse.y);
+    }
+    // 特效最後才計時：這一幀剛產生的火光、火花至少會被畫到一次（低幀率也看得到）
+    fx.update(frameDt);
+  }
+
+  // 除錯用：把角色、武器、屍體、肉塊的圖放大排出來（網址加 ?autotest&sheet=1）
+  drawSpriteSheet() {
+    const ctx = this.ctx;
+    const S = this.sprites;
+    ctx.fillStyle = '#3a3d34';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const z = 2;
+    const put = (img, x, y) => ctx.drawImage(img, x, y, img.width * z, img.height * z);
+    // 每種武器：拿在手上的樣子（玩家、別的玩家）和掉在地上的樣子，一排 12 種
+    const types = Object.keys(S.soldier.player).filter((k) => k !== 'unarmed');
+    types.forEach((t, i) => {
+      const x = 4 + (i % 12) * 52;
+      const y = 4 + Math.floor(i / 12) * 118;
+      put(S.soldier.player[t], x, y);
+      put(S.soldier.rival[t], x, y + 40);
+      if (S.dropped[t]) put(S.dropped[t], x, y + 80);
+    });
+    put(S.corpse.player, 8, 300);
+    put(S.corpse.rival, 70, 300);
+    put(S.corpse.npc, 132, 300);
+    S.gib.forEach((g, i) => put(g, 220 + i * 30, 312));
+    // 各種敵人：傭兵、祠主拿步槍的樣子，野獸的兩格動作，和屍體
+    const row2 = [S.soldier.merc.rifle, S.soldier.boss.rifle, S.soldier.foreman.shotgun, ...S.beast.dog, ...S.beast.zombie, ...S.beast.mistman, ...S.beast.bear];
+    row2.forEach((img, i) => ctx.drawImage(img, 400 + (i % 6) * 38, 250 + Math.floor(i / 6) * 30));
+    ['merc', 'boss', 'foreman', 'dog', 'zombie', 'mistman', 'bear'].forEach((k, i) => ctx.drawImage(S.corpse[k], 400 + i * 34, 326));
+  }
+
+  // 面前可以互動的東西（門、容器）四個角加上小框線
+  drawTargetMarker(t, ox, oy) {
+    const ctx = this.ctx;
+    const cx = Math.round((t.c ? t.c.x : t.x + 0.5) * TILE - ox);
+    const cy = Math.round((t.c ? t.c.y : t.y + 0.5) * TILE - oy);
+    const h = 9;
+    ctx.fillStyle = 'rgba(232,220,180,0.8)';
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const x = cx + sx * h;
+      const y = cy + sy * h;
+      ctx.fillRect(sx < 0 ? x : x - 2, y, 3, 1);
+      ctx.fillRect(x, sy < 0 ? y : y - 2, 1, 3);
+    }
+  }
+
+  // 角色手上拿什麼武器，就用那種武器的圖；野獸用牠自己的圖（移動中兩格輪流）
+  soldierSprite(e, kind) {
+    const frames = this.sprites.beast[kind];
+    if (frames) {
+      const moving = Math.hypot(e.x - e.px, e.y - e.py) > 0.004;
+      const n = frames.length;
+      return frames[moving ? (((Math.floor(this.frame / 7) + e.id) % n) + n) % n : 0];
+    }
+    const inst = e.slot === 2 ? e.melee : e.weapons[e.slot];
+    const d = inst ? ITEMS[inst.id] : null;
+    const crouchSet = e.crouching ? this.sprites.soldierCrouch?.[kind] : null;
+    const set = crouchSet ?? this.sprites.soldier[kind] ?? this.sprites.soldier.npc;
+    return set[d ? d.art ?? d.type : 'unarmed'] ?? set.unarmed ?? this.sprites.soldier.npc.unarmed;
+  }
+
+  // 野獸撲咬（往前的位移，像素）：準備時往後縮，撲下去時往前衝，再慢慢收回
+  biteOffset(e) {
+    // 巨熊準備衝撞：往後縮、一直抖
+    if (e.charge && e.charge.phase === 'windup') return -2 + Math.sin(this.frame * 1.7) * 1.2;
+    const b = e.bite;
+    const def = b && ENEMIES[e.type]?.attack;
+    if (!def) return 0;
+    if (b.t < def.windup) return -2 * (b.t / def.windup);
+    const k = (b.t - def.windup) / 0.08;
+    if (k < 1) return -2 + 7 * k;
+    return 5 * Math.max(0, 1 - (b.t - def.windup - 0.08) / Math.max(0.01, def.recover * 0.6));
+  }
+
+  // 揮砍動作（角色轉動的角度）：準備時往後拉，砍下去時快速揮到另一邊，再慢慢收回
+  swingAngle(e) {
+    const s = e.swing;
+    if (!s) return 0;
+    const def = s.def ?? MELEE[s.weapon];
+    if (s.t < def.windup) return -0.9 * (s.t / def.windup);
+    const k = (s.t - def.windup) / 0.07;
+    if (k < 1) return -0.9 + 1.7 * k;
+    const back = Math.min(1, (s.t - def.windup - 0.07) / Math.max(0.01, def.recover - 0.07));
+    return 0.8 * (1 - back);
+  }
+
+  // 拿著近戰武器時，面前畫一道淡淡的弧線：這個距離內才砍得到
+  drawMeleeReach(p, sx, sy, angle) {
+    const cm = currentMelee(p);
+    if (!cm) return;
+    const ctx = this.ctx;
+    const r = (p.radius + cm.def.reach) * TILE;
+    const half = ((cm.def.arc / 2) * Math.PI) / 180;
+    ctx.strokeStyle = p.swing ? 'rgba(235,228,200,0.28)' : 'rgba(235,228,200,0.13)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, angle - half, angle + half);
+    ctx.stroke();
+  }
+
+  // 撤離點：地上畫一個圈（開著的綠色、快開的黃色；要鑰匙但身上沒有的不畫成綠色）
+  drawExtracts(ox, oy) {
+    const world = this.world;
+    if (!world.raid) return;
+    const ctx = this.ctx;
+    const p = world.player;
+    extractDefs(world).forEach((e, i) => {
+      const s = extractStatus(world, i);
+      const needKey = e.type === 'key' && !carries(p, e.key);
+      const color = s.state === 'open' && !needKey ? '90,220,120' : s.state === 'soon' || (s.state === 'open' && needKey) ? '232,200,74' : null;
+      if (!color) return;
+      const x = e.x * TILE - ox;
+      const y = e.y * TILE - oy;
+      const r = e.radius * TILE;
+      if (x < -r || y < -r || x > VIEW_W + r || y > VIEW_H + r) return;
+      ctx.save();
+      ctx.fillStyle = `rgba(${color},0.08)`;
+      ctx.strokeStyle = `rgba(${color},0.55)`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.lineDashOffset = -this.frame * 0.2;
+      ctx.beginPath();
+      ctx.arc(Math.round(x), Math.round(y), r, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  // 飛行中、掉在地上的投擲物：手榴彈是深綠色（地上的會閃紅燈），煙霧彈是灰色
+  drawThrowables(alpha, ox, oy) {
+    const ctx = this.ctx;
+    for (const g of this.world.throwables ?? []) {
+      const x = Math.round(lerp(g.px ?? g.x, g.x, alpha) * TILE - ox);
+      const y = Math.round(lerp(g.py ?? g.y, g.y, alpha) * TILE - oy);
+      ctx.fillStyle = '#0c0c0e';
+      ctx.fillRect(x - 2, y - 2, 5, 5);
+      ctx.fillStyle = g.kind === 'frag' ? '#3e4a2e' : '#8a8c88';
+      ctx.fillRect(x - 1, y - 1, 3, 3);
+      if (g.kind === 'frag' && this.frame % 20 < 10) {
+        ctx.fillStyle = '#ff4030';
+        ctx.fillRect(x, y - 1, 1, 1);
+      }
+    }
+  }
+
+  // 煙霧：一團一團的灰色，慢慢飄動（霧團的圖開局時先畫好，每一幀只是縮放貼上）
+  drawSmoke(ox, oy) {
+    const ctx = this.ctx;
+    const puffs = (this.puffs ??= makePuffs());
+    for (const s of this.world.smokes ?? []) {
+      const r = smokeRadius(s) * TILE;
+      const fade = Math.max(0, Math.min(1, (s.dur - s.t) / 4, s.t / 0.6));
+      if (!(r > 0) || !(fade > 0)) continue;
+      const cx = s.x * TILE - ox;
+      const cy = s.y * TILE - oy;
+      if (cx < -r * 2 || cy < -r * 2 || cx > VIEW_W + r * 2 || cy > VIEW_H + r * 2) continue;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      for (let i = 0; i < 12; i++) {
+        const a = hash2(i, Math.floor(s.x * 7), 91) * TAU + s.t * 0.08 * (i % 2 ? 1 : -1);
+        const d = hash2(i, Math.floor(s.y * 7), 92) * r * 0.55;
+        const pr = r * (0.45 + hash2(i, 3, 93) * 0.3);
+        ctx.drawImage(puffs[i % puffs.length], cx + Math.cos(a) * d - pr, cy + Math.sin(a) * d - pr, pr * 2, pr * 2);
+      }
+      ctx.restore();
+    }
+  }
+
+  // 飛行中的子彈：一小段拖尾的曳光
+  drawBullets(alpha, ox, oy) {
+    const ctx = this.ctx;
+    const bullets = this.world.bullets;
+    if (!bullets.length) return;
+    ctx.strokeStyle = 'rgba(200,170,120,0.95)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const b of bullets) {
+      if (!isBolt(b)) continue;
+      const x = lerp(b.px, b.x, alpha) * TILE - ox;
+      const y = lerp(b.py, b.y, alpha) * TILE - oy;
+      ctx.moveTo(x - b.dx * 9, y - b.dy * 9);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,228,150,0.85)';
+    ctx.beginPath();
+    for (const b of bullets) {
+      if (isBolt(b)) continue;
+      const x = lerp(b.px, b.x, alpha) * TILE - ox;
+      const y = lerp(b.py, b.y, alpha) * TILE - oy;
+      const tail = Math.min(b.traveled, 0.9) * TILE;
+      ctx.moveTo(x - b.dx * tail, y - b.dy * tail);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#fff6d8';
+    for (const b of bullets) {
+      ctx.fillRect(Math.round(lerp(b.px, b.x, alpha) * TILE - ox), Math.round(lerp(b.py, b.y, alpha) * TILE - oy), 1, 1);
+    }
+  }
+
+  // 死掉的人：一般是倒地的屍體；一瞬間受到重擊就是散落的肉塊（設定裡可以關掉）
+  drawDead(e, kind, ox, oy) {
+    const ctx = this.ctx;
+    const S = this.sprites;
+    const cx = e.x * TILE - ox;
+    const cy = e.y * TILE - oy;
+    const a = e.deathAngle;
+    // 武器掉在旁邊（被撿走就沒有了）
+    const corpse = this.world.containerById.get(e.corpse);
+    const inst = e.slot === 2 ? e.melee : e.weapons[e.slot];
+    const dropped = inst && ITEMS[inst.id] ? S.dropped[ITEMS[inst.id].art ?? ITEMS[inst.id].type] : null;
+    if (dropped && (!corpse || corpse.items.includes(inst))) {
+      const side = hash2(e.id, 1, 5) < 0.5 ? 1 : -1;
+      const wx = cx + Math.cos(a + side * 1.6) * 9;
+      const wy = cy + Math.sin(a + side * 1.6) * 9;
+      ctx.save();
+      ctx.translate(Math.round(wx), Math.round(wy));
+      ctx.rotate(a + hash2(e.id, 2, 5) * 6.28);
+      ctx.drawImage(dropped, -10, -10);
+      ctx.restore();
+    }
+    if (e.gibbed && this.settings.gore) {
+      for (let i = 0; i < 8; i++) {
+        const ga = a + (hash2(e.id, i, 11) - 0.5) * 2.4;
+        const gd = (0.2 + hash2(e.id, i, 12) * 1.4) * TILE;
+        const g = S.gib[Math.floor(hash2(e.id, i, 13) * S.gib.length)];
+        ctx.drawImage(g, Math.round(cx + Math.cos(ga) * gd - g.width / 2), Math.round(cy + Math.sin(ga) * gd - g.height / 2));
+      }
+      // 一塊破布（衣服的顏色）
+      ctx.fillStyle = S.bodyColor[kind];
+      ctx.fillRect(Math.round(cx + Math.cos(a) * 5) - 2, Math.round(cy + Math.sin(a) * 5) - 1, 4, 3);
+      return;
+    }
+    ctx.save();
+    ctx.translate(Math.round(cx), Math.round(cy));
+    ctx.rotate(a);
+    const body = S.corpse[kind] ?? S.corpse.npc;
+    ctx.drawImage(body, -(body.cx ?? 13), -(body.cy ?? 13));
+    ctx.restore();
+  }
+
+  npcIcon(e) {
+    if (e.charge && e.charge.phase === 'stun') return '?';
+    if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt') return '!';
+    if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) return '?';
+    return null;
+  }
+
+  // 靶場的靶：木架上的圓靶，後面的板子顏色是護甲等級（沒有、3 級綠、5 級灰），下面寫等級
+  drawRangeTarget(e, ox, oy) {
+    const ctx = this.ctx;
+    const x = Math.round(e.x * TILE - ox);
+    const y = Math.round(e.y * TILE - oy);
+    const cls = e.armor ? e.armor.cls : 0;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(x - 6, y + 5, 12, 3);
+    ctx.fillStyle = '#5a4630';
+    ctx.fillRect(x - 1, y + 2, 2, 6);
+    // 護甲板：3 級綠、5 級灰（比靶大一圈，看得出來）
+    if (cls) {
+      ctx.fillStyle = '#1c1c1a';
+      ctx.fillRect(x - 8, y - 9, 16, 15);
+      ctx.fillStyle = cls >= 5 ? '#6a6e74' : '#5f7040';
+      ctx.fillRect(x - 7, y - 8, 14, 13);
+    }
+    const hit = this.world && this.world.time - (e.lastHitTime ?? -99) < 0.08;
+    const rings = hit ? ['#ffffff', '#ffffff', '#ffffff'] : ['#e8e0cc', '#c0392b', '#e8e0cc'];
+    [5, 3.5, 1.5].forEach((r, i) => {
+      ctx.fillStyle = rings[i];
+      ctx.beginPath();
+      ctx.arc(x, y - 2, r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    // 護甲等級寫在靶的左邊（朝向射擊位置）
+    drawDigits(ctx, cls, x - 14, y - 2, cls ? '#f0e6c8' : '#9a9a9a');
+  }
+
+  drawIcon(x, y, icon) {
+    const ctx = this.ctx;
+    const rows = icon === '!' ? ['.#.', '.#.', '.#.', '...', '.#.'] : ['##.', '..#', '.#.', '...', '.#.'];
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(x - 2, y - 1, 5, 7);
+    ctx.fillStyle = icon === '!' ? '#e8483a' : '#e8c84a';
+    rows.forEach((row, j) => {
+      for (let i = 0; i < 3; i++) if (row[i] === '#') ctx.fillRect(x - 1 + i, y + j, 1, 1);
+    });
+  }
+
+  // 準星大小反映目前的散佈：瞄準、站穩時縮小，移動、連射時放大
+  crosshairGap(p) {
+    const cw = currentWeapon(p);
+    if (!cw) return 4;
+    const spread = currentSpread(p, cw.def, p.aiming, !!p.moving);
+    return Math.max(2, Math.min(16, Math.round(spread * 0.9) + 1));
+  }
+
+  polygonPath(g, vis, ox, oy) {
+    const pts = vis.points;
+    g.beginPath();
+    g.moveTo(pts[0] * TILE - ox, pts[1] * TILE - oy);
+    for (let i = 1; i < vis.count; i++) g.lineTo(pts[i * 2] * TILE - ox, pts[i * 2 + 1] * TILE - oy);
+    g.closePath();
+  }
+
+  // 視野錐 + 近身感知圈（同方向繞行，裁切時是聯集）
+  viewShapePath(g, sx, sy, angle, half, range, near) {
+    g.beginPath();
+    g.moveTo(sx, sy);
+    g.arc(sx, sy, range * TILE, angle - half, angle + half);
+    g.closePath();
+    g.moveTo(sx + near * TILE, sy);
+    g.arc(sx, sy, near * TILE, 0, TAU);
+    g.closePath();
+  }
+
+  drawCharacter(spr, x, y, angle, shadow = true) {
+    const ctx = this.ctx;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    if (shadow) ctx.drawImage(this.sprites.charShadow, rx - 6, ry - 3);
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(angle);
+    ctx.drawImage(spr, -(spr.cx ?? 10), -(spr.cy ?? 10));
+    ctx.restore();
+  }
+
+  drawFoliage(ox, oy, px, py) {
+    const ctx = this.ctx;
+    const map = this.world.map;
+    const S = this.sprites;
+    const seed = this.world.seed;
+    const x0 = Math.floor(ox / TILE) - 1;
+    const x1 = Math.floor((ox + VIEW_W) / TILE) + 1;
+    const y0 = Math.floor(oy / TILE) - 1;
+    const y1 = Math.floor((oy + VIEW_H) / TILE) + 1;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (map.getBlock(x, y) === B.TREE) ctx.drawImage(S.treeShadow, x * TILE - ox - 1, y * TILE - oy);
+      }
+    }
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (!map.inBounds(x, y)) continue;
+        const b = map.getBlock(x, y);
+        if (b !== B.BUSH) continue;
+        // 玩家自己躲在灌木裡時，把附近的灌木畫淡一點，才看得到自己
+        const near = Math.hypot(x + 0.5 - px, y + 0.5 - py) < 1.3;
+        if (near) ctx.globalAlpha = 0.45;
+        ctx.drawImage(S.bush[Math.floor(hash2(x, y, seed + 8) * 4)], x * TILE - ox - 1, y * TILE - oy - 1);
+        if (near) ctx.globalAlpha = 1;
+      }
+    }
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (map.inBounds(x, y) && map.getBlock(x, y) === B.TREE) {
+          ctx.drawImage(S.tree[Math.floor(hash2(x, y, seed + 9) * 4)], x * TILE - ox - 4, y * TILE - oy - 4);
+        }
+      }
+    }
+  }
+
+  drawDarkness(vis, px, py, pa, half, range, ox, oy) {
+    const d = this.dctx;
+    const sx = px * TILE - ox;
+    const sy = py * TILE - oy;
+    d.globalCompositeOperation = 'source-over';
+    d.clearRect(0, 0, VIEW_W, VIEW_H);
+    d.fillStyle = this.world.safehouse ? 'rgba(24, 14, 6, 0.42)' : LIGHT.outside;
+    d.fillRect(0, 0, VIEW_W, VIEW_H);
+
+    // 在視野範圍內「挖掉」黑暗，越遠越暗
+    d.globalCompositeOperation = 'destination-out';
+    d.save();
+    this.polygonPath(d, vis, ox, oy);
+    d.clip();
+    const g = d.createRadialGradient(sx, sy, 0, sx, sy, range * TILE);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(0.6, 'rgba(0,0,0,0.92)');
+    g.addColorStop(1, `rgba(0,0,0,${LIGHT.edgeKeep})`);
+    d.fillStyle = g;
+    this.viewShapePath(d, sx, sy, pa, half, range, VISION.nearRadius);
+    d.fill();
+    d.restore();
+
+    // 看得到的牆面、樹、灌木也要亮起來（它們本身在多邊形外面）。
+    // 樹和灌木照亮成圓形，貼合圖案，才不會露出一塊方形的亮地板。
+    const map = this.world.map;
+    const hits = vis.hits;
+    for (let i = 0; i < hits.length; i += 2) {
+      const tx = hits[i];
+      const ty = hits[i + 1];
+      if (!inViewShape(px, py, pa, half + 0.1, range + 1, VISION.nearRadius + 0.8, tx + 0.5, ty + 0.5)) continue;
+      const dist = Math.hypot(tx + 0.5 - px, ty + 0.5 - py);
+      d.fillStyle = `rgba(0,0,0,${(LIGHT.wallLit * (1 - (0.45 * dist) / range)).toFixed(3)})`;
+      const b = map.getBlock(tx, ty);
+      if (b === B.TREE || b === B.BUSH || b === B.ROCK) {
+        d.beginPath();
+        d.arc((tx + 0.5) * TILE - ox, (ty + 0.5) * TILE - oy, b === B.TREE ? 10 : b === B.ROCK ? 8 : 7.5, 0, TAU);
+        d.fill();
+      } else {
+        d.fillRect(tx * TILE - ox, ty * TILE - oy, TILE, TILE);
+      }
+    }
+    d.globalCompositeOperation = 'source-over';
+  }
+
+  drawCrosshair(mx, my, gap) {
+    const ctx = this.ctx;
+    const x = Math.round(mx);
+    const y = Math.round(my);
+    const len = 3;
+    const bars = [
+      [x - gap - len, y, len, 1],
+      [x + gap + 1, y, len, 1],
+      [x, y - gap - len, 1, len],
+      [x, y + gap + 1, 1, len],
+    ];
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    for (const [bx, by, bw, bh] of bars) ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+    ctx.fillStyle = '#d9d2c3';
+    for (const [bx, by, bw, bh] of bars) ctx.fillRect(bx, by, bw, bh);
+  }
+
+  drawDebug(vis, sx, sy, p, ox, oy) {
+    const ctx = this.ctx;
+    ctx.save();
+    this.polygonPath(ctx, vis, ox, oy);
+    ctx.strokeStyle = 'rgba(120,220,140,0.5)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (p.noise > 0) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.noise * TILE, 0, TAU);
+      ctx.strokeStyle = 'rgba(240,200,90,0.6)';
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ---------- 地面與牆的區塊快取 ----------
+
+  getChunk(cx, cy) {
+    const key = cy * 4096 + cx;
+    let c = this.chunks.get(key);
+    if (!c) {
+      c = { canvas: makeCanvas(CHUNK * TILE, CHUNK * TILE), dirty: true };
+      this.chunks.set(key, c);
+    }
+    if (c.dirty) {
+      this.renderChunk(c.canvas, cx, cy);
+      c.dirty = false;
+    }
+    return c.canvas;
+  }
+
+  invalidateTile(x, y) {
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const c = this.chunks.get(Math.floor((y + dy) / CHUNK) * 4096 + Math.floor((x + dx) / CHUNK));
+      if (c) c.dirty = true;
+    }
+  }
+
+  renderChunk(canvas, cx, cy) {
+    const g = canvas.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    const map = this.world.map;
+    const S = this.sprites;
+    const seed = this.world.seed;
+    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE;
+    for (let ty = 0; ty < CHUNK; ty++) {
+      for (let tx = 0; tx < CHUNK; tx++) {
+        const x = cx * CHUNK + tx;
+        const y = cy * CHUNK + ty;
+        if (!map.inBounds(x, y)) continue;
+        const X = tx * TILE;
+        const Y = ty * TILE;
+        g.drawImage(S.floor[map.getFloor(x, y)][Math.floor(hash2(x, y, seed + 5) * 4)], X, Y);
+        const b = map.getBlock(x, y);
+
+        // 光從左上來：牆的影子落在右邊和下面的地板
+        if (!solidStructure(b)) {
+          if (solidStructure(map.getBlock(x, y - 1))) {
+            g.fillStyle = 'rgba(0,0,0,0.38)';
+            g.fillRect(X, Y, TILE, 4);
+          }
+          if (solidStructure(map.getBlock(x - 1, y))) {
+            g.fillStyle = 'rgba(0,0,0,0.22)';
+            g.fillRect(X, Y, 3, TILE);
+          }
+        }
+
+        switch (b) {
+          case B.WALL:
+            this.drawWall(g, X, Y, x, y);
+            break;
+          case B.WINDOW:
+            this.drawWindow(g, X, Y, x, y);
+            break;
+          case B.DOOR:
+            this.drawDoor(g, X, Y, x, y, false);
+            break;
+          case B.DOOR_OPEN:
+            this.drawDoor(g, X, Y, x, y, true);
+            break;
+          case B.LOCKED:
+            this.drawLockedDoor(g, X, Y, x, y);
+            break;
+          case B.CAVE:
+            this.drawCave(g, X, Y, x, y);
+            break;
+          case B.ROCK:
+            g.drawImage(S.charShadow, X + 2, Y + 7);
+            g.drawImage(S.rock[Math.floor(hash2(x, y, seed + 6) * 3)], X, Y);
+            break;
+          case B.CRATE:
+            g.fillStyle = 'rgba(0,0,0,0.35)';
+            g.fillRect(X + 3, Y + 4, 13, 12);
+            g.drawImage(S.crate, X, Y);
+            break;
+          case B.CABINET:
+          case B.MEDBOX:
+          case B.GUNBOX:
+          case B.SAFE:
+            g.fillStyle = 'rgba(0,0,0,0.35)';
+            g.fillRect(X + 3, Y + 4, 13, 12);
+            g.drawImage(S.furniture[CONTAINER_KIND[b]], X, Y);
+            break;
+          case B.FENCE:
+            this.drawFence(g, X, Y, x, y);
+            break;
+          case B.BARRIER:
+            this.drawSandbags(g, X, Y, x, y);
+            break;
+          case B.WRECK:
+            this.drawWreck(g, X, Y, x, y);
+            break;
+          case B.STASHBOX:
+            // 倉庫箱：大木箱、鐵框
+            g.fillStyle = 'rgba(0,0,0,0.35)';
+            g.fillRect(X + 2, Y + 4, 14, 12);
+            g.fillStyle = '#6a4a2e';
+            g.fillRect(X + 1, Y + 2, 14, 12);
+            g.fillStyle = '#7d5a3a';
+            g.fillRect(X + 2, Y + 3, 12, 4);
+            g.fillStyle = '#3a3a40';
+            g.fillRect(X + 1, Y + 7, 14, 1);
+            g.fillRect(X + 4, Y + 2, 1, 12);
+            g.fillRect(X + 11, Y + 2, 1, 12);
+            g.fillStyle = '#c8a24a';
+            g.fillRect(X + 7, Y + 7, 2, 2);
+            break;
+          case B.BENCH:
+            // 工作檯：鐵桌面、虎鉗、工具
+            g.fillStyle = 'rgba(0,0,0,0.35)';
+            g.fillRect(X + 2, Y + 4, 14, 12);
+            g.fillStyle = '#4a4d4a';
+            g.fillRect(X, Y + 2, 16, 12);
+            g.fillStyle = '#5c605c';
+            g.fillRect(X + 1, Y + 3, 14, 3);
+            g.fillStyle = '#2a2c2a';
+            g.fillRect(X + 2, Y + 8, 4, 3);
+            g.fillStyle = '#b04a2e';
+            g.fillRect(X + 9, Y + 9, 5, 1);
+            g.fillStyle = '#9a9ca0';
+            g.fillRect(X + 9, Y + 7, 1, 3);
+            break;
+          case B.COUNTER:
+            // 櫃台：淺色木頭
+            g.fillStyle = 'rgba(0,0,0,0.3)';
+            g.fillRect(X, Y + 12, 16, 4);
+            g.fillStyle = '#7a5a36';
+            g.fillRect(X, Y + 2, 16, 11);
+            g.fillStyle = '#9a7646';
+            g.fillRect(X, Y + 2, 16, 3);
+            break;
+          case B.EXIT:
+            // 出發的門：門上有綠色的標示
+            this.drawDoor(g, X, Y, x, y, false);
+            g.fillStyle = '#3a8a4a';
+            g.fillRect(X + 5, Y + 1, 6, 3);
+            g.fillStyle = '#9af0a8';
+            g.fillRect(X + 6, Y + 2, 4, 1);
+            break;
+          case B.STASH:
+            g.drawImage(S.stash, X, Y);
+            break;
+          case B.GENERATOR:
+            // 發電機：灰色機身、黃黑警示條
+            g.fillStyle = 'rgba(0,0,0,0.35)';
+            g.fillRect(X + 3, Y + 4, 13, 12);
+            g.fillStyle = '#3d403a';
+            g.fillRect(X + 1, Y + 2, 14, 12);
+            g.fillStyle = '#555950';
+            g.fillRect(X + 2, Y + 3, 12, 4);
+            g.fillStyle = '#c8a23a';
+            for (let i = 0; i < 4; i++) g.fillRect(X + 2 + i * 3, Y + 11, 2, 2);
+            g.fillStyle = '#1b1c1a';
+            g.fillRect(X + 10, Y + 7, 3, 3);
+            break;
+          case B.DEEP:
+            // 深水：比淺水暗，靠岸的那一邊有一條淺色的水線
+            g.fillStyle = 'rgba(4,10,16,0.5)';
+            g.fillRect(X, Y, TILE, TILE);
+            g.fillStyle = 'rgba(120,150,160,0.12)';
+            if (map.getBlock(x, y - 1) !== B.DEEP) g.fillRect(X, Y, TILE, 1);
+            if (map.getBlock(x, y + 1) !== B.DEEP) g.fillRect(X, Y + 15, TILE, 1);
+            if (map.getBlock(x - 1, y) !== B.DEEP) g.fillRect(X, Y, 1, TILE);
+            if (map.getBlock(x + 1, y) !== B.DEEP) g.fillRect(X + 15, Y, 1, TILE);
+            break;
+          default:
+            break;
+        }
+      }
+    }
+  }
+
+  drawWall(g, X, Y, x, y) {
+    const map = this.world.map;
+    const seed = this.world.seed;
+    g.fillStyle = '#2d2622';
+    g.fillRect(X, Y, TILE, TILE);
+    for (let i = 0; i < 7; i++) {
+      const h = hash2(x * 16 + i, y, seed + 13);
+      g.fillStyle = h < 0.5 ? '#342c27' : '#26201c';
+      g.fillRect(X + Math.floor(hash2(i, x, y) * 16), Y + Math.floor(hash2(y, i, x) * 16), 1, 1);
+    }
+    const st = (dx, dy) => isStructure(map.getBlock(x + dx, y + dy));
+    g.fillStyle = '#4a3e35';
+    if (!st(0, -1)) g.fillRect(X, Y, TILE, 1);
+    if (!st(-1, 0)) g.fillRect(X, Y, 1, TILE);
+    g.fillStyle = '#171311';
+    if (!st(0, 1)) g.fillRect(X, Y + 14, TILE, 2);
+    if (!st(1, 0)) g.fillRect(X + 15, Y, 1, TILE);
+  }
+
+  // 沙包：兩排交錯的布袋
+  drawSandbags(g, X, Y, x, y) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 1, Y + 5, 15, 11);
+    g.save();
+    g.beginPath();
+    g.rect(X, Y, TILE, TILE);
+    g.clip();
+    for (let r = 0; r < 3; r++) {
+      const yy = Y + 2 + r * 4;
+      const off = (r + x + y) % 2 ? 0 : -3;
+      for (let c = 0; c < 4; c++) {
+        const xx = X + off + c * 6;
+        g.fillStyle = '#2a241a';
+        g.fillRect(xx, yy, 6, 4);
+        g.fillStyle = hash2(x * 7 + c, y * 3 + r, 21) < 0.5 ? '#8a7a58' : '#7d6e4f';
+        g.fillRect(xx + 1, yy + 1, 4, 2);
+        g.fillStyle = '#9e8d68';
+        g.fillRect(xx + 1, yy + 1, 4, 1);
+      }
+    }
+    g.restore();
+  }
+
+  // 廢棄車輛：生鏽的車身，邊緣描黑，偶爾有破掉的車窗
+  drawWreck(g, X, Y, x, y) {
+    const map = this.world.map;
+    const same = (dx, dy) => map.getBlock(x + dx, y + dy) === B.WRECK;
+    g.fillStyle = '#5b3b2c';
+    g.fillRect(X, Y, TILE, TILE);
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = hash2(x * 11 + i, y, 31) < 0.5 ? '#6e4b37' : '#4a2f23';
+      g.fillRect(X + Math.floor(hash2(i, x, y + 5) * 15), Y + Math.floor(hash2(y, i, x + 5) * 15), 2, 1);
+    }
+    if (same(-1, 0) && same(1, 0) && hash2(x, y, 33) < 0.6) {
+      g.fillStyle = '#34444a';
+      g.fillRect(X + 2, Y + 3, 12, 10);
+      g.fillStyle = '#56686e';
+      g.fillRect(X + 3, Y + 4, 4, 1);
+    }
+    g.fillStyle = '#1e1612';
+    if (!same(0, -1)) g.fillRect(X, Y, TILE, 2);
+    if (!same(0, 1)) g.fillRect(X, Y + 14, TILE, 2);
+    if (!same(-1, 0)) g.fillRect(X, Y, 2, TILE);
+    if (!same(1, 0)) g.fillRect(X + 14, Y, 2, TILE);
+  }
+
+  // 門窗方向：左右有牆就是橫向
+  isHorizontal(x, y) {
+    const map = this.world.map;
+    return isStructure(map.getBlock(x - 1, y)) || isStructure(map.getBlock(x + 1, y));
+  }
+
+  drawWindow(g, X, Y, x, y) {
+    this.drawWall(g, X, Y, x, y);
+    if (this.isHorizontal(x, y)) {
+      g.fillStyle = '#1b2327';
+      g.fillRect(X, Y + 6, TILE, 4);
+      g.fillStyle = '#5f7d86';
+      g.fillRect(X + 1, Y + 7, 14, 2);
+      g.fillStyle = '#9fbcc3';
+      g.fillRect(X + 3, Y + 7, 3, 1);
+    } else {
+      g.fillStyle = '#1b2327';
+      g.fillRect(X + 6, Y, 4, TILE);
+      g.fillStyle = '#5f7d86';
+      g.fillRect(X + 7, Y + 1, 2, 14);
+      g.fillStyle = '#9fbcc3';
+      g.fillRect(X + 7, Y + 3, 1, 3);
+    }
+  }
+
+  // 岩壁（坑道、山壁）：粗糙的深灰色石頭，邊緣亮一點
+  drawCave(g, X, Y, x, y) {
+    const map = this.world.map;
+    const seed = this.world.seed;
+    g.fillStyle = '#2a2b2e';
+    g.fillRect(X, Y, TILE, TILE);
+    for (let i = 0; i < 12; i++) {
+      const h = hash2(x * 16 + i, y, seed + 31);
+      g.fillStyle = h < 0.4 ? '#36373b' : h < 0.75 ? '#222326' : '#3e3f44';
+      const s = h < 0.2 ? 2 : 1;
+      g.fillRect(X + Math.floor(hash2(i, x, y + 7) * 15), Y + Math.floor(hash2(y, i, x + 7) * 15), s, s);
+    }
+    const open = (dx, dy) => map.getBlock(x + dx, y + dy) !== B.CAVE;
+    g.fillStyle = '#4c4d52';
+    if (open(0, -1)) g.fillRect(X, Y, TILE, 2);
+    if (open(-1, 0)) g.fillRect(X, Y, 2, TILE);
+    g.fillStyle = '#121214';
+    if (open(0, 1)) g.fillRect(X, Y + 14, TILE, 2);
+    if (open(1, 0)) g.fillRect(X + 14, Y, 2, TILE);
+  }
+
+  // 上鎖的鐵門：灰色的鐵板、一個黃色的鎖頭
+  drawLockedDoor(g, X, Y, x, y) {
+    const horiz = this.isHorizontal(x, y);
+    g.fillStyle = '#1e2024';
+    if (horiz) g.fillRect(X, Y + 4, TILE, 8);
+    else g.fillRect(X + 4, Y, 8, TILE);
+    g.fillStyle = '#5a5e64';
+    if (horiz) g.fillRect(X, Y + 5, TILE, 6);
+    else g.fillRect(X + 5, Y, 6, TILE);
+    g.fillStyle = '#6e737a';
+    if (horiz) g.fillRect(X, Y + 5, TILE, 1);
+    else g.fillRect(X + 5, Y, 1, TILE);
+    g.fillStyle = '#d8b040';
+    if (horiz) g.fillRect(X + 7, Y + 6, 2, 3);
+    else g.fillRect(X + 6, Y + 7, 3, 2);
+  }
+
+  drawDoor(g, X, Y, x, y, open) {
+    const horiz = this.isHorizontal(x, y);
+    const wood = '#6b4f33';
+    const line = '#2e2217';
+    if (open) {
+      // 打開的門：門板轉到一側，變成一條細木板
+      g.fillStyle = line;
+      if (horiz) g.fillRect(X, Y, 3, TILE);
+      else g.fillRect(X, Y, TILE, 3);
+      g.fillStyle = wood;
+      if (horiz) g.fillRect(X, Y + 1, 2, TILE - 2);
+      else g.fillRect(X + 1, Y, TILE - 2, 2);
+      return;
+    }
+    g.fillStyle = line;
+    if (horiz) g.fillRect(X, Y + 4, TILE, 8);
+    else g.fillRect(X + 4, Y, 8, TILE);
+    g.fillStyle = wood;
+    if (horiz) g.fillRect(X, Y + 5, TILE, 6);
+    else g.fillRect(X + 5, Y, 6, TILE);
+    g.fillStyle = '#5a412a';
+    if (horiz) {
+      g.fillRect(X + 5, Y + 5, 1, 6);
+      g.fillRect(X + 10, Y + 5, 1, 6);
+    } else {
+      g.fillRect(X + 5, Y + 5, 6, 1);
+      g.fillRect(X + 5, Y + 10, 6, 1);
+    }
+    g.fillStyle = '#b89a5a';
+    if (horiz) g.fillRect(X + 12, Y + 8, 1, 1);
+    else g.fillRect(X + 8, Y + 12, 1, 1);
+  }
+
+  drawFence(g, X, Y, x, y) {
+    const map = this.world.map;
+    const f = (dx, dy) => map.getBlock(x + dx, y + dy) === B.FENCE;
+    const horiz = f(-1, 0) || f(1, 0);
+    const vert = f(0, -1) || f(0, 1);
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    if (horiz || !vert) g.fillRect(X + 1, Y + 8, TILE, 2);
+    if (vert) g.fillRect(X + 8, Y + 1, 2, TILE);
+    g.fillStyle = '#5c4630';
+    if (horiz || !vert) g.fillRect(X, Y + 7, TILE, 2);
+    if (vert) g.fillRect(X + 7, Y, 2, TILE);
+    g.fillStyle = '#3e2e1f';
+    g.fillRect(X + 6, Y + 6, 4, 4);
+  }
+}

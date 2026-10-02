@@ -1,0 +1,521 @@
+import { PLAYER, NOISE } from '../config.js';
+import { ITEMS, GEAR, MEDS } from '../data/items.js';
+import { B, BLOCK_INFO, FLOOR_INFO } from './tiles.js';
+import { moveCircle } from './collision.js';
+import { stepNoise } from './noise.js';
+import { openDoor, closeDoor, unlockDoor } from './doors.js';
+import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick } from './combat.js';
+import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots } from './inventory.js';
+import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
+import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
+import { startGenerator } from './raid.js';
+import { throwItem } from './throwables.js';
+import { armorSpeedMul } from './stats.js';
+
+const LOOT_RANGE = 2.0; // 離容器超過這麼遠就自動關掉搜刮
+const MAX_ACTIONS = 16; // 每個遊戲步最多處理幾個介面指令
+
+const num = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
+
+// 把輸入整理成安全的值（之後區網連線時，別人送來的輸入不能直接相信）
+export function sanitizeInput(input) {
+  const i = input && typeof input === 'object' ? input : {};
+  return {
+    moveX: num(i.moveX, -1, 1),
+    moveY: num(i.moveY, -1, 1),
+    aimX: Number.isFinite(i.aimX) ? i.aimX : NaN,
+    aimY: Number.isFinite(i.aimY) ? i.aimY : NaN,
+    sprint: i.sprint === true,
+    aiming: i.aiming === true,
+    crouchPressed: i.crouchPressed === true,
+    interactPressed: i.interactPressed === true,
+    fireHeld: i.fireHeld === true,
+    firePressed: i.firePressed === true,
+    reloadPressed: i.reloadPressed === true,
+    ammoPressed: i.ammoPressed === true,
+    healPressed: i.healPressed === true,
+    throw: i.throw === 'frag' || i.throw === 'smoke' ? i.throw : null, // G 丟手榴彈、F 丟煙霧彈
+    slot: i.slot === 0 || i.slot === 1 || i.slot === 2 ? i.slot : -1,
+    actions: Array.isArray(i.actions) ? i.actions.slice(0, MAX_ACTIONS) : [],
+  };
+}
+
+// 安全屋的靶場：只有站在這裡面可以開槍
+export function inRange(world, p) {
+  const r = world.range;
+  return Boolean(r) && p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
+}
+
+export function updatePlayer(world, p, rawInput, dt) {
+  if (p.dead || p.result) return;
+  const map = world.map;
+  const input = sanitizeInput(rawInput);
+
+  // 背包、搜刮的操作（由介面送來的指令）。先處理，才會作用在玩家剛剛看到的狀態上
+  for (const a of input.actions) applyAction(world, p, a);
+  updateWeaponTimers(world, p, dt);
+
+  if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
+    const dx = input.aimX - p.x;
+    const dy = input.aimY - p.y;
+    if (dx * dx + dy * dy > 0.01) p.angle = Math.atan2(dy, dx);
+  }
+  p.aiming = input.aiming && !p.using;
+  if (input.crouchPressed) p.crouching = !p.crouching;
+  if (input.slot >= 0 && switchWeapon(p, input.slot)) cancelUse(p);
+  if (input.reloadPressed) startReload(world, p);
+  if (input.ammoPressed) cycleAmmo(world, p);
+  if (p.throwCd > 0) p.throwCd -= dt;
+  if (input.throw) throwItem(world, p, input.throw, input.aimX, input.aimY);
+  if (input.healPressed) {
+    const uid = quickHealChoice(p);
+    if (uid !== null) startUse(world, p, uid);
+    else world.events.push({ type: 'notice', id: p.id, text: p.inv.some((s) => MEDS[s.id] && !MEDS[s.id].boost) ? '不需要治療' : '沒有醫療品' });
+  }
+
+  let mx = input.moveX;
+  let my = input.moveY;
+  const len = Math.hypot(mx, my);
+  if (len > 1) {
+    mx /= len;
+    my /= len;
+  }
+  const moving = len > 0.01;
+
+  // 奔跑與體力。瞄準、開槍、使用醫療品時不能跑
+  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && !p.using;
+  p.sprinting = wantSprint && !p.exhausted && p.stamina > 0;
+  if (p.sprinting && p.crouching) p.crouching = false; // 真的跑得動才站起來
+  const regenMul = p.boost ? p.boost.regen : 1;
+  if (p.sprinting) {
+    // 腎上腺素：跑再久都不會累
+    if (!(p.boost && p.boost.free)) p.stamina = Math.max(0, p.stamina - dt);
+    p.staminaDelay = PLAYER.staminaRegenDelay;
+    if (p.stamina <= 0) p.exhausted = true;
+  } else if (p.staminaDelay > 0) {
+    p.staminaDelay -= dt;
+  } else {
+    p.stamina = Math.min(p.staminaMax ?? PLAYER.staminaMax, p.stamina + PLAYER.staminaRegen * regenMul * dt);
+    if (p.stamina >= PLAYER.staminaMinToSprint) p.exhausted = false;
+  }
+
+  const tx = Math.floor(p.x);
+  const ty = Math.floor(p.y);
+  const floor = map.getFloor(tx, ty);
+  const block = map.getBlock(tx, ty);
+  let speed = p.sprinting ? PLAYER.speedSprint : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk;
+  if (p.aiming) speed *= PLAYER.aimSpeedMul;
+  if (p.using) speed *= 0.5;
+  if (p.armor) speed *= armorSpeedMul(p.armor);
+  if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
+  const held = currentWeapon(p);
+  if (held && held.def.moveMul) speed *= held.def.moveMul;
+  speed *= FLOOR_INFO[floor].speedMul * BLOCK_INFO[block].speedMul;
+
+  const k = Math.min(1, PLAYER.accel * dt);
+  p.vx += (mx * speed - p.vx) * k;
+  p.vy += (my * speed - p.vy) * k;
+  const bx = p.x;
+  const by = p.y;
+  moveCircle(map, p, p.vx * dt, p.vy * dt, p.radius);
+
+  // 腳步聲：依實際移動速度、姿勢、地面材質
+  const moved = Math.hypot(p.x - bx, p.y - by);
+  p.moving = moved / dt > 0.5; // 實際有在移動（推著牆走不算），散佈和準星都看這個
+  if (moved / dt < 0.3) {
+    p.noise = 0;
+  } else {
+    const base = p.sprinting ? NOISE.sprint : p.crouching ? NOISE.crouch : NOISE.walk;
+    p.noise = base * FLOOR_INFO[floor].noiseMul + (block === B.BUSH ? NOISE.bushRustle : 0);
+  }
+  stepNoise(world, p, moved, p.noise);
+
+  // 開火：全自動按住連射；每按一下至少射一發（稍微提早按也會算，快速點擊不會漏掉）
+  // 近戰：按住就一直揮；奔跑中也可以砍
+  if (input.firePressed) p.fireBuffer = 0.15;
+  else if (p.fireBuffer > 0) p.fireBuffer -= dt;
+  const cw = currentWeapon(p);
+  const cm = currentMelee(p);
+  if ((!world.safehouse || inRange(world, p)) && (cm || (cw && !p.sprinting))) {
+    const want = p.fireBuffer > 0 || (input.fireHeld && (cm !== null || cw.def.auto));
+    if (want) {
+      if (p.using) cancelUse(p); // 開槍、揮砍會中斷治療
+      if (cm ? startSwing(world, p) : fire(world, p, p.angle, p.aiming, p.moving)) p.fireBuffer = 0;
+    }
+  }
+
+  // 互動：E 開關門、開始／停止搜刮
+  if (input.interactPressed) {
+    if (p.looting !== null) p.looting = null;
+    else {
+      const t = findInteractable(world, p);
+      if (t && t.kind === 'door') {
+        if (t.open) closeDoor(world, t.x, t.y, p);
+        else openDoor(world, t.x, t.y, p);
+      } else if (t && t.kind === 'locked') {
+        unlockDoor(world, t.x, t.y, p);
+      } else if (t && t.kind === 'container') {
+        p.looting = t.c.id;
+      } else if (t && t.kind === 'generator') {
+        startGenerator(world, p);
+      } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
+        world.events.push({ type: 'ui', ui: t.kind, id: p.id });
+      }
+    }
+  }
+  if (p.looting !== null) {
+    const c = world.containerById.get(p.looting);
+    if (!c || Math.hypot(c.x - p.x, c.y - p.y) > LOOT_RANGE || !canReach(world, p, c)) p.looting = null;
+    else searchTick(world, p, c, dt);
+  }
+
+  updateMedical(world, p, dt);
+  bleedTick(world, p, dt);
+}
+
+// 切換子彈種類（T）：換成背包裡同口徑的下一種
+function cycleAmmo(world, p) {
+  const cw = currentWeapon(p);
+  if (!cw) return;
+  const types = ammoTypes(p, cw.def.caliber).filter((t) => t !== cw.inst.ammoId);
+  if (!types.length) {
+    world.events.push({ type: 'notice', id: p.id, text: '沒有其他種類的子彈' });
+    return;
+  }
+  startReload(world, p, types[0]);
+}
+
+function fail(world, p, text) {
+  world.events.push({ type: 'notice', id: p.id, text });
+}
+
+// 背包、搜刮的操作。每個指令都先檢查合不合法（之後區網連線時，不能相信對方送來的指令）。
+// 物品一律用 uid 指定，不用格子編號：同一個遊戲步裡格子可能移動（例如換彈用完一疊子彈）
+export function applyAction(world, p, a) {
+  if (!a || typeof a !== 'object' || typeof a.op !== 'string') return;
+  const looting = p.looting !== null ? world.containerById.get(p.looting) : null;
+  // from: 'secure' 表示指的是安全包裡的東西（不然是背包）
+  const fromSecure = a.from === 'secure';
+  const list = fromSecure ? (p.secure ??= []) : p.inv;
+  const invIndex = Number.isInteger(a.uid) ? list.findIndex((s) => s.uid === a.uid) : -1;
+  const it = invIndex >= 0 ? list[invIndex] : null;
+  switch (a.op) {
+    case 'take': {
+      if (!looting || a.c !== looting.id || !Number.isInteger(a.uid)) return;
+      const i = looting.items.findIndex((s) => s.uid === a.uid);
+      // n：只拿這麼多（Ctrl＋點：拿一半）；to: 'secure'：直接放進安全包
+      const n = Number.isInteger(a.n) && a.n >= 1 ? a.n : 0;
+      if (a.to === 'secure') takeToSecure(world, p, looting, i, n);
+      else if (n) takePart(world, p, looting, i, n);
+      else takeFrom(world, p, looting, i, a.to === 'bag');
+      return;
+    }
+    case 'secure': {
+      // 背包 → 安全包
+      if (!it || fromSecure) return;
+      if (!canSecure(it.id)) return fail(world, p, '安全包只放得下小東西（貴重品、素材、鑰匙、醫療、彈藥、投擲物、修理工具）');
+      if (p.using && p.using.uid === it.uid) cancelUse(p);
+      const before = it.n;
+      const left = addToList(world, p.secure ??= [], secureSlots(p), it);
+      if (left === before) return fail(world, p, '安全包滿了');
+      if (left === 0) p.inv.splice(p.inv.indexOf(it), 1);
+      world.events.push({ type: 'moved', id: p.id });
+      return;
+    }
+    case 'unsecure': {
+      // 安全包 → 背包
+      if (!it || !fromSecure) return;
+      const before = it.n;
+      const left = addItem(world, p, it);
+      if (left === before) return fail(world, p, '背包滿了');
+      if (left === 0) p.secure.splice(p.secure.indexOf(it), 1);
+      world.events.push({ type: 'moved', id: p.id });
+      return;
+    }
+    case 'split': {
+      // 切開一疊：分一半出來放在旁邊的空格
+      if (!it || it.n < 2) return;
+      const cap = fromSecure ? secureSlots(p) : capacity(p);
+      if (list.length >= cap) return fail(world, p, fromSecure ? '安全包沒有空格了' : '背包沒有空格了');
+      if (p.using && p.using.uid === it.uid) cancelUse(p);
+      const k = Math.floor(it.n / 2);
+      it.n -= k;
+      list.splice(invIndex + 1, 0, { ...it, uid: world.nextUid++, n: k });
+      world.events.push({ type: 'moved', id: p.id });
+      return;
+    }
+    case 'takeAll': {
+      if (!looting || a.c !== looting.id) return;
+      // 背包滿了就停（不要每件都再試一次、每件都跳提示）
+      for (let i = looting.revealed - 1; i >= 0; i--) if (!takeFrom(world, p, looting, i)) break;
+      return;
+    }
+    case 'store': {
+      if (!looting || !it || a.c !== looting.id) return;
+      if (p.using && p.using.uid === it.uid) cancelUse(p);
+      // 倉庫：同種東西疊在一起（疊滿了才另外佔一格）
+      if (looting.merge) {
+        const max = ITEMS[it.id].stack ?? 1;
+        for (const s of looting.items) {
+          if (it.n <= 0) break;
+          if (!sameStack(s, it) || s.n >= max || max <= 1) continue;
+          const k = Math.min(max - s.n, it.n);
+          s.n += k;
+          it.n -= k;
+        }
+        if (it.n <= 0) {
+          list.splice(invIndex, 1);
+          world.events.push({ type: 'moved', id: p.id });
+          return;
+        }
+      }
+      if (looting.items.length >= (looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : '放不下了');
+      list.splice(invIndex, 1);
+      looting.items.splice(looting.revealed, 0, it); // 放進去的東西不用再搜
+      looting.revealed++;
+      world.events.push({ type: 'moved', id: p.id });
+      return;
+    }
+    case 'equip':
+      // slot：拖到哪一個槍位（'w0' 主武器、'w1' 副武器）；沒給就自動選
+      if (it && !fromSecure) equipFromInventory(world, p, invIndex, a.slot);
+      return;
+    case 'move': {
+      // 拖曳：背包（或安全包）裡換位置；拖到同種東西上就疊起來（疊滿了就互換位置）
+      if (!it) return;
+      const j = Number.isInteger(a.onto) ? list.findIndex((s) => s.uid === a.onto) : -1;
+      if (j === invIndex) return;
+      if (j < 0) {
+        list.splice(invIndex, 1); // 拖到空格：放到最後面
+        list.push(it);
+      } else {
+        const t = list[j];
+        const max = ITEMS[it.id].stack ?? 1;
+        if (max > 1 && sameStack(t, it) && t.n < max) {
+          const k = Math.min(max - t.n, it.n);
+          t.n += k;
+          it.n -= k;
+          if (it.n <= 0) {
+            if (p.using && p.using.uid === it.uid) cancelUse(p);
+            list.splice(invIndex, 1);
+          }
+        } else {
+          list[invIndex] = t;
+          list[j] = it;
+        }
+      }
+      world.events.push({ type: 'moved', id: p.id });
+      return;
+    }
+    case 'swapWeapons': {
+      // 拖曳：主武器 ↔ 副武器。手上拿的那把還是拿在手上
+      if (!p.weapons[0] && !p.weapons[1]) return;
+      p.weapons.reverse();
+      if (p.slot === 0 || p.slot === 1) p.slot = 1 - p.slot;
+      p.reloadT = 0;
+      world.events.push({ type: 'moved', id: p.id });
+      return;
+    }
+    case 'unequip':
+      unequip(world, p, a.slot);
+      return;
+    case 'slotTo':
+      slotTo(world, p, a, looting);
+      return;
+    case 'use':
+      if (it && !fromSecure && (ITEMS[it.id].cat === 'med' || ITEMS[it.id].cat === 'repair')) startUse(world, p, it.uid);
+      return;
+    case 'closeLoot':
+      p.looting = null;
+      return;
+    case 'drop': {
+      if (!it) return;
+      // 安全屋：地上的東西不會存檔，丟東西改成放進倉庫
+      if (world.safehouse) {
+        if (!world.stash || !putInStash(world.stash, it)) return fail(world, p, '倉庫滿了');
+      } else if (!dropToGround(world, p.x, p.y, it)) return fail(world, p, '地上放不下了');
+      if (p.using && p.using.uid === it.uid) cancelUse(p);
+      list.splice(invIndex, 1);
+      world.events.push({ type: 'moved', id: p.id });
+      return;
+    }
+    default:
+  }
+}
+
+// 回傳 true：拿到了（或這一格本來就拿不了，不用停）；false：背包滿了
+// bagOnly：只放進背包，不自動裝上武器欄
+function takeFrom(world, p, c, i, bagOnly = false) {
+  if (!Number.isInteger(i) || i < 0 || i >= c.revealed || i >= c.items.length) return true; // 還沒搜到的拿不到
+  const it = c.items[i];
+  const d = ITEMS[it.id];
+  // 撿到武器時，武器欄有空位就直接裝上
+  if (d.cat === 'melee' && !p.melee && !bagOnly) {
+    p.melee = it;
+    removeFromContainer(world, c, i);
+    world.events.push({ type: 'pickup', id: p.id, item: it.id });
+    return true;
+  }
+  if (d.cat === 'weapon' && !bagOnly) {
+    const slot = p.weapons[0] ? (p.weapons[1] ? -1 : 1) : 0;
+    if (slot >= 0) {
+      p.weapons[slot] = it;
+      removeFromContainer(world, c, i);
+      world.events.push({ type: 'pickup', id: p.id, item: it.id });
+      return true;
+    }
+  }
+  const before = it.n;
+  const left = addItem(world, p, it);
+  if (left === 0) removeFromContainer(world, c, i);
+  if (left < before) {
+    world.events.push({ type: 'pickup', id: p.id, item: it.id });
+    return true;
+  }
+  fail(world, p, '背包滿了');
+  return false;
+}
+
+// 從容器拿一部分（n 件）：剩下的留在原地
+function takePart(world, p, c, i, n) {
+  if (!Number.isInteger(i) || i < 0 || i >= c.revealed || i >= c.items.length) return;
+  const it = c.items[i];
+  if (n >= it.n) {
+    takeFrom(world, p, c, i);
+    return;
+  }
+  const part = { ...it, uid: world.nextUid++, n };
+  const left = addItem(world, p, part);
+  if (left === n) return fail(world, p, '背包滿了');
+  it.n -= n - left;
+  world.events.push({ type: 'pickup', id: p.id, item: it.id });
+}
+
+// 從容器直接放進安全包（n：只拿這麼多）
+function takeToSecure(world, p, c, i, n) {
+  if (!Number.isInteger(i) || i < 0 || i >= c.revealed || i >= c.items.length) return;
+  const it = c.items[i];
+  if (!canSecure(it.id)) return fail(world, p, '安全包只放得下小東西（貴重品、素材、鑰匙、醫療、彈藥、投擲物、修理工具）');
+  const want = n && n < it.n ? n : it.n;
+  const part = want === it.n ? it : { ...it, uid: world.nextUid++, n: want };
+  const left = addToList(world, p.secure ??= [], secureSlots(p), part);
+  if (left === want) return fail(world, p, '安全包滿了');
+  if (part === it) {
+    if (left === 0) removeFromContainer(world, c, i);
+  } else it.n -= want - left;
+  world.events.push({ type: 'pickup', id: p.id, item: it.id });
+}
+
+function removeFromContainer(world, c, i) {
+  c.items.splice(i, 1);
+  if (i < c.revealed) c.revealed--;
+  // 地上的東西拿光了就消失
+  if (c.kind === 'pile' && !c.items.length) {
+    world.containers.splice(world.containers.indexOf(c), 1);
+    world.containerById.delete(c.id);
+  }
+}
+
+// want：指定的槍位（'w0' / 'w1'），沒給就自動選
+function equipFromInventory(world, p, i, want) {
+  const it = Number.isInteger(i) && i >= 0 && i < p.inv.length ? p.inv[i] : null;
+  if (!it) return;
+  const d = ITEMS[it.id];
+  if (d.cat === 'weapon') {
+    // 兩個槍位都滿：換掉手上那把；手上拿的是近戰武器就換掉主武器
+    const slot = want === 'w0' ? 0 : want === 'w1' ? 1 : !p.weapons[0] ? 0 : !p.weapons[1] ? 1 : p.slot === 2 ? 0 : p.slot;
+    const old = p.weapons[slot];
+    p.weapons[slot] = it;
+    if (old) p.inv[i] = old;
+    else p.inv.splice(i, 1);
+    if (slot === p.slot) {
+      p.reloadT = 0;
+      p.fireCd = Math.max(p.fireCd, 0.35);
+    }
+  } else if (d.cat === 'melee') {
+    const old = p.melee;
+    p.melee = it;
+    if (old) p.inv[i] = old;
+    else p.inv.splice(i, 1);
+    if (p.slot === 2) {
+      p.swing = null;
+      p.fireCd = Math.max(p.fireCd, 0.2);
+    }
+  } else if (d.cat === 'armor' || d.cat === 'helmet' || d.cat === 'backpack') {
+    const old = p[d.cat];
+    // 換成格子比較少的背包、插袋比較少的防彈衣時，東西要放得下
+    const cap = capacity(p) - extraSlots(old) + extraSlots(it);
+    if (p.inv.length - 1 + (old ? 1 : 0) > cap) return fail(world, p, d.cat === 'armor' ? '換了之後插袋放不下這麼多東西' : '新背包放不下這麼多東西');
+    p[d.cat] = it;
+    if (old) p.inv[i] = old;
+    else p.inv.splice(i, 1);
+  } else if (d.cat === 'med' || d.cat === 'repair') {
+    startUse(world, p, it.uid);
+    return;
+  } else {
+    return;
+  }
+  world.events.push({ type: 'equip', id: p.id, item: it.id });
+}
+
+// 裝備欄某一格的東西（'w0' 主武器、'w1' 副武器、'melee'、'armor'、'helmet'、'backpack'）
+function slotGet(p, slot) {
+  if (slot === 'w0' || slot === 'w1') return p.weapons[slot === 'w0' ? 0 : 1];
+  if (slot === 'melee' || slot === 'armor' || slot === 'helmet' || slot === 'backpack') return p[slot];
+  return null;
+}
+
+function unequip(world, p, slot) {
+  if (typeof slot !== 'string') return;
+  const it = slotGet(p, slot);
+  if (!it) return;
+  // 卸下背包、防彈衣後，剩下的格子要放得下原本的東西加上卸下來的那件
+  const cap = capacity(p) - extraSlots(it);
+  if (p.inv.length + 1 > cap) return fail(world, p, '背包滿了');
+  detachSlot(p, slot);
+  p.inv.push(it);
+  world.events.push({ type: 'equip', id: p.id, item: it.id });
+}
+
+// 拖曳：裝備欄的東西直接放進箱子（to: 'store'）或丟掉（to: 'drop'），不用先卸進背包（背包滿了也可以）
+function slotTo(world, p, a, looting) {
+  const it = typeof a.slot === 'string' ? slotGet(p, a.slot) : null;
+  if (!it) return;
+  if (p.inv.length > capacity(p) - extraSlots(it)) return fail(world, p, '拿掉之後背包放不下這麼多東西');
+  if (a.to === 'store') {
+    if (!looting || a.c !== looting.id) return;
+    if (looting.items.length >= (looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : '放不下了');
+    detachSlot(p, a.slot);
+    looting.items.splice(looting.revealed, 0, it);
+    looting.revealed++;
+  } else if (a.to === 'drop') {
+    // 安全屋：地上的東西不會存檔，改成放進倉庫
+    if (world.safehouse) {
+      if (!world.stash || !putInStash(world.stash, it)) return fail(world, p, '倉庫滿了');
+    } else if (!dropToGround(world, p.x, p.y, it)) return fail(world, p, '地上放不下了');
+    detachSlot(p, a.slot);
+  } else return;
+  world.events.push({ type: 'equip', id: p.id, item: it.id });
+}
+
+// 從裝備欄拿下來（放去哪裡由呼叫的人決定）；手上拿的那把沒了就換一把
+function detachSlot(p, slot) {
+  if (slot === 'w0' || slot === 'w1') {
+    const idx = slot === 'w0' ? 0 : 1;
+    p.weapons[idx] = null;
+    if (p.slot === idx) {
+      p.reloadT = 0;
+      if (p.weapons[1 - idx]) p.slot = 1 - idx;
+      else if (p.melee) p.slot = 2;
+    }
+  } else if (slot === 'melee') {
+    p.melee = null;
+    if (p.slot === 2) {
+      p.swing = null;
+      p.slot = p.weapons[0] ? 0 : p.weapons[1] ? 1 : 0;
+    }
+  } else {
+    p[slot] = null;
+  }
+}
+

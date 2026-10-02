@@ -1,0 +1,191 @@
+import { VIEW_W, VIEW_H } from './config.js';
+import { emptyInput } from './sim/world.js';
+
+// 會被遊戲使用的按鍵，按下時不讓瀏覽器做預設動作（例如捲動頁面）
+const GAME_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyE', 'KeyR', 'KeyQ', 'KeyH', 'KeyT',
+  'Digit1', 'Digit2', 'Digit3', 'Space', 'Tab', 'F3', 'Backquote', 'KeyG', 'KeyF', 'KeyI',
+]);
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+export class Input {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.active = false; // 開始遊戲後才攔截滑鼠按鍵，標題畫面的點擊照常運作
+    this.uiOpen = false; // 背包開著時，滑鼠用來操作介面，不會開槍
+    this.uiBlocksInteract = false; // 只開背包（沒在搜刮）時，E 不去開門、搜箱子
+    this.holdFire = false; // 剛關掉面板：要先放開滑鼠才能開槍（避免點介面那一下變成開槍）
+    // 滑鼠鎖定：遊戲中把系統游標鎖住，改用遊戲自己的準星，這樣才能調靈敏度
+    this.sensitivity = 1;
+    this.locked = false;
+    this.onLockChange = null;
+    // 放開鎖定時準星的位置：開背包、暫停時系統游標會到處跑，重新鎖定後準星回到原位
+    this.keep = null;
+    this.lockFails = 0; // 連續被拒絕幾次（太多次就當作不能鎖，改用一般游標）
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.locked;
+      this.locked = document.pointerLockElement === this.canvas;
+      if (was && !this.locked) this.keep = { x: this.mouse.x, y: this.mouse.y };
+      if (!was && this.locked) {
+        this.lockFails = 0;
+        if (this.keep) {
+          this.mouse.x = this.keep.x;
+          this.mouse.y = this.keep.y;
+          this.mouse.inside = true;
+          this.keep = null;
+        }
+      }
+      if (this.onLockChange) this.onLockChange(this.locked);
+    });
+    // 鎖定被拒絕：改用一般游標，準星跟著系統游標走
+    document.addEventListener('pointerlockerror', () => {
+      this.lockFails++;
+      this.keep = null;
+    });
+    this.down = new Set();
+    this.pressed = new Set();
+    this.buttons = 0;
+    this.mouse = { x: VIEW_W / 2, y: VIEW_H / 2, inside: false };
+
+    window.addEventListener('keydown', (e) => {
+      // 選單開著時不攔截，Tab、空白鍵才能操作按鈕
+      if (this.active && GAME_KEYS.has(e.code)) e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      this.down.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => this.down.delete(e.code));
+    window.addEventListener('blur', () => {
+      this.down.clear();
+      this.buttons = 0;
+    });
+    window.addEventListener('mousemove', (e) => {
+      this.buttons = e.buttons;
+      if (this.locked) this.moveLocked(e);
+      else if (!this.active || !this.keep) this.updateMouse(e); // 背包開著、等待重新鎖定時，準星停在原位
+    });
+    // 畫面外的黑邊也算遊戲範圍：在那裡按鍵、放開右鍵都不會跳出瀏覽器選單
+    // 捕獲階段：比介面的 stopPropagation 先執行，點在背包上時也記得按鍵狀態（放開前不會誤開槍）
+    window.addEventListener(
+      'mousedown',
+      (e) => {
+        this.buttons = e.buttons;
+        if (!this.active || this.uiOpen) return;
+        e.preventDefault();
+        // 鎖定中 clientX/Y 會停在剛鎖定時的位置，不能拿來更新準星（不然每按一下準星就跳回那裡）
+        if (!this.locked && !this.keep) this.updateMouse(e);
+        if (e.button === 0) this.pressed.add('Mouse0');
+      },
+      true,
+    );
+    window.addEventListener('mouseup', (e) => {
+      this.buttons = e.buttons;
+    });
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+    // 只有滑鼠真的離開瀏覽器視窗，才停止鏡頭偏移
+    document.documentElement.addEventListener('mouseleave', () => {
+      this.mouse.inside = false;
+    });
+  }
+
+  // 鎖定中：用滑鼠移動量乘上靈敏度，移動遊戲裡的準星
+  moveLocked(e) {
+    const r = this.canvas.getBoundingClientRect();
+    // Windows 版 Chromium 偶爾送出一筆超大的假移動量（游標被拉回視窗中央時），一筆超過半個畫面就丟掉
+    if (Math.abs(e.movementX) > r.width / 2 || Math.abs(e.movementY) > r.height / 2) return;
+    const k = (this.sensitivity * VIEW_W) / r.width;
+    this.mouse.x = clamp(this.mouse.x + e.movementX * k, 0, VIEW_W - 1);
+    this.mouse.y = clamp(this.mouse.y + e.movementY * k, 0, VIEW_H - 1);
+    this.mouse.inside = true;
+  }
+
+  // 還值得用點擊去要求鎖定嗎（不支援或一直被拒絕，就讓點擊直接開槍）
+  get lockUsable() {
+    return Boolean(this.canvas.requestPointerLock) && this.lockFails < 2;
+  }
+
+  // restore = false：新的一局，不沿用上一局的準星位置
+  requestLock(restore = true) {
+    if (!restore) this.keep = null;
+    if (this.locked || !this.canvas.requestPointerLock) return;
+    try {
+      const r = this.canvas.requestPointerLock();
+      if (r && r.catch) r.catch(() => {}); // 瀏覽器拒絕（例如太快重鎖）就算了，下次點畫面再鎖
+    } catch {
+      // 不支援就用一般游標
+    }
+  }
+
+  releaseLock() {
+    if (this.locked) document.exitPointerLock();
+  }
+
+  // 這一下按鍵已經被介面用掉了（例如按 E 關閉面板）：遊戲不要再處理它
+  consume(code) {
+    this.pressed.delete(code);
+  }
+
+  // 滑鼠座標換算成內部解析度，並限制在畫面範圍內（在黑邊時準星停在畫面邊緣）
+  updateMouse(e) {
+    const r = this.canvas.getBoundingClientRect();
+    this.mouse.x = clamp(((e.clientX - r.left) * VIEW_W) / r.width, 0, VIEW_W - 1);
+    this.mouse.y = clamp(((e.clientY - r.top) * VIEW_H) / r.height, 0, VIEW_H - 1);
+    this.mouse.inside = true;
+  }
+
+  // 打開選單時放開所有按鍵，回到遊戲才不會卡著一直走或一直開槍
+  releaseAll() {
+    this.down.clear();
+    this.pressed.clear();
+    this.buttons = 0;
+  }
+
+  // 取出這段時間內「剛按下」的鍵，每個遊戲步只取一次
+  takePressed() {
+    const p = this.pressed;
+    this.pressed = new Set();
+    return p;
+  }
+
+  // 面板剛關掉時呼叫
+  suppressFireUntilRelease() {
+    this.holdFire = true;
+    this.pressed.delete('Mouse0'); // 按下、放開在同一幀內（觸控板輕點）時，這一下也不能變成開槍
+  }
+
+  command(renderer, pressed, currentSlot) {
+    const d = this.down;
+    const cmd = emptyInput();
+    if (this.holdFire && (this.buttons & 3) === 0) this.holdFire = false;
+    const mouseOk = !this.uiOpen && !this.holdFire;
+    cmd.moveX = (d.has('KeyD') ? 1 : 0) - (d.has('KeyA') ? 1 : 0);
+    cmd.moveY = (d.has('KeyS') ? 1 : 0) - (d.has('KeyW') ? 1 : 0);
+    cmd.sprint = d.has('ShiftLeft') || d.has('ShiftRight');
+    cmd.aiming = mouseOk && (this.buttons & 2) !== 0;
+    cmd.fireHeld = mouseOk && (this.buttons & 1) !== 0;
+    cmd.firePressed = mouseOk && pressed.has('Mouse0');
+    cmd.crouchPressed = pressed.has('KeyC');
+    cmd.interactPressed = !this.uiBlocksInteract && pressed.has('KeyE');
+    cmd.reloadPressed = pressed.has('KeyR');
+    cmd.ammoPressed = pressed.has('KeyT');
+    cmd.healPressed = pressed.has('KeyH');
+    if (pressed.has('Digit1')) cmd.slot = 0;
+    else if (pressed.has('Digit2')) cmd.slot = 1;
+    else if (pressed.has('Digit3')) cmd.slot = 2;
+    else if (pressed.has('KeyQ')) cmd.slot = currentSlot === 0 ? 1 : 0;
+    // G 丟手榴彈、F 丟煙霧彈（背包開著時不行：要用滑鼠瞄準丟的位置）
+    if (!this.uiOpen) {
+      if (pressed.has('KeyG')) cmd.throw = 'frag';
+      else if (pressed.has('KeyF')) cmd.throw = 'smoke';
+    }
+    // 背包開著時維持原本的面向，不跟著滑鼠轉
+    if (!this.uiOpen) {
+      const m = renderer.screenToWorld(this.mouse.x, this.mouse.y);
+      cmd.aimX = m.x;
+      cmd.aimY = m.y;
+    }
+    return cmd;
+  }
+}

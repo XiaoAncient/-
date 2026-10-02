@@ -1,0 +1,251 @@
+import { MAPS } from '../data/maps.js';
+
+const MAP_NAME = Object.fromEntries(Object.values(MAPS).map((d) => [d.id, d.name]));
+// 選單：標題、暫停、設定、操作說明、死亡畫面。
+// 畫面是 index.html 裡的 .screen，用堆疊記錄「從哪裡進來」，返回時回到上一層。
+
+export class Menu {
+  constructor(root, { settings, onAction, onSettingsChange }) {
+    this.root = root;
+    this.screens = new Map([...root.querySelectorAll('.screen')].map((el) => [el.dataset.screen, el]));
+    this.stack = [];
+    this.settings = settings;
+
+    root.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn || btn.disabled) return;
+      const action = btn.dataset.action;
+      if (action === 'back') this.back();
+      else if (action === 'settings' || action === 'help' || action === 'saves') this.push(action);
+      else onAction(action, btn.dataset);
+    });
+
+    for (const input of root.querySelectorAll('[data-setting]')) {
+      const key = input.dataset.setting;
+      if (input.type === 'checkbox') input.checked = Boolean(settings[key]);
+      else input.value = String(settings[key]);
+      input.addEventListener('input', () => {
+        settings[key] = input.type === 'checkbox' ? input.checked : input.type === 'text' ? input.value : Number(input.value);
+        // 同一個設定出現在好幾個畫面（例如名字）：一起更新
+        for (const other of root.querySelectorAll(`[data-setting="${key}"]`)) if (other !== input && other.type === 'text') other.value = input.value;
+        this.updateValues();
+        onSettingsChange(settings);
+      });
+    }
+    this.updateValues();
+  }
+
+  get current() {
+    return this.stack[this.stack.length - 1] ?? null;
+  }
+
+  open(name) {
+    this.stack = [name];
+    this.render();
+  }
+
+  push(name) {
+    this.stack.push(name);
+    this.render();
+  }
+
+  // 回上一層；已經在最上層就回傳 false
+  back() {
+    if (this.stack.length <= 1) return false;
+    this.stack.pop();
+    this.render();
+    return true;
+  }
+
+  close() {
+    this.stack = [];
+    this.render();
+  }
+
+  render() {
+    const cur = this.current;
+    this.root.hidden = !cur;
+    for (const [name, el] of this.screens) el.hidden = name !== cur;
+    // 讓第一個按鈕取得焦點：按 Enter 就能直接選
+    if (cur) this.screens.get(cur).querySelector('button:not([disabled])')?.focus({ preventScroll: true });
+  }
+
+  updateValues() {
+    for (const el of this.root.querySelectorAll('[data-value]')) {
+      el.textContent = `${this.settings[el.dataset.value]}%`;
+    }
+  }
+
+  // 死亡畫面：被誰、用什麼武器（武器名稱用稀有度顏色）。title、reason：時間到失蹤之類的特殊情況
+  setDeath(killer, weapon, color, title, reason) {
+    const screen = this.screens.get('death');
+    screen.querySelector('h2').textContent = title || '你死了';
+    const box = screen.querySelector('.killer');
+    box.textContent = '';
+    if (reason) {
+      box.append(reason);
+      return;
+    }
+    if (!weapon) {
+      box.append(`${killer}而死`);
+      return;
+    }
+    const w = document.createElement('span');
+    w.textContent = weapon;
+    w.style.color = color;
+    box.append(`被 ${killer} 用 `, w, ' 擊殺');
+  }
+
+  // 暫停選單依現在在哪裡顯示不同的按鈕：safe 安全屋、solo 單人的一局、net 連線的一局
+  setMode(mode, roomText = '') {
+    for (const el of this.root.querySelectorAll('[data-show]')) {
+      const show = el.dataset.show;
+      el.hidden = !(show === mode || (show === 'raid' && (mode === 'solo' || mode === 'net')));
+    }
+    this.root.querySelector('.room-info').textContent = roomText;
+  }
+
+  // 存檔放在哪裡（標題畫面、存檔管理畫面）
+  setSaveWhere(text) {
+    for (const el of this.root.querySelectorAll('.save-where')) el.textContent = text;
+  }
+
+  setSaveStatus(text, error = false) {
+    const box = this.root.querySelector('.save-status');
+    box.textContent = text;
+    box.classList.toggle('error', error);
+  }
+
+  get importInput() {
+    return this.root.querySelector('.import-file');
+  }
+
+  // 出發畫面：身上帶了什麼、伺服器清單（剩餘時間、人數）
+  setDeploy({ gear, servers, statuses }) {
+    const s = this.screens.get('deploy');
+    s.querySelector('.deploy-gear').textContent = gear;
+    const list = s.querySelector('.server-list');
+    list.textContent = '';
+    if (!servers.length) {
+      list.append(Object.assign(document.createElement('div'), { className: 'sub', textContent: '還沒有伺服器：輸入朋友的 IP 和房號加入清單，或是在這台電腦開房' }));
+    }
+    servers.forEach((sv, i) => {
+      const row = document.createElement('div');
+      row.className = 'server-row';
+      const st = statuses[i];
+      const name = document.createElement('span');
+      name.className = 'sv-name';
+      name.textContent = `${st && st.name ? st.name : sv.own ? '我的房間' : '伺服器'}　${sv.host}`;
+      const info = document.createElement('span');
+      info.className = 'sv-info';
+      const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+      if (!st) info.textContent = '查詢中…';
+      else if (st.error) info.textContent = st.error;
+      else info.textContent = `${MAP_NAME[st.map] ?? ''}　這一局剩 ${clock(st.left)}　${st.players}/${st.max} 人`;
+      info.classList.toggle('bad', Boolean(st && st.error));
+      const go = document.createElement('button');
+      go.dataset.action = 'netGo';
+      go.dataset.i = String(i);
+      go.textContent = '進入';
+      go.disabled = !st || Boolean(st.error) || st.left < 60 || st.players >= st.max;
+      const del = document.createElement('button');
+      del.dataset.action = 'serverDel';
+      del.dataset.i = String(i);
+      del.textContent = '刪除';
+      del.className = 'small';
+      row.append(name, info, go);
+      if (!sv.own) row.append(del); // 自己開的房間不能刪
+      list.append(row);
+    });
+  }
+
+  get addServerFields() {
+    const s = this.screens.get('deploy');
+    return { host: s.querySelector('.add-host'), code: s.querySelector('.add-code') };
+  }
+
+  // 設定畫面：按了「重新顯示新手指引」之後的提示（寫在按鈕下面，不改按鈕的字）
+  setGuideNote(text) {
+    const n = this.screens.get('settings').querySelector('.guide-note');
+    if (n) n.textContent = text;
+  }
+
+  // 設定被程式改了：畫面上的勾選框跟著改
+  syncSetting(key) {
+    for (const input of this.root.querySelectorAll(`[data-setting="${key}"]`)) {
+      if (input.type === 'checkbox') input.checked = Boolean(this.settings[key]);
+      else input.value = String(this.settings[key]);
+    }
+  }
+
+  setDeployStatus(text, error = false) {
+    const box = this.screens.get('deploy').querySelector('.deploy-status');
+    box.textContent = text;
+    box.classList.toggle('error', error);
+  }
+
+  // 開房畫面：房號、這台電腦的 IP（給朋友輸入）
+  setHostInfo(info) {
+    const box = this.screens.get('deploy').querySelector('.host-info');
+    box.textContent = '';
+    if (info === undefined) return;
+    const line = (text, cls) => {
+      const d = document.createElement('div');
+      d.textContent = text;
+      if (cls) d.className = cls;
+      box.append(d);
+    };
+    const deploy = this.screens.get('deploy');
+    const stopBtn = deploy.querySelector('[data-action="hostStop"]');
+    const sel = deploy.querySelector('.host-map');
+    const running = Boolean(info && info.running);
+    if (stopBtn) stopBtn.hidden = !running;
+    if (sel) {
+      sel.disabled = running; // 房間開著時不能換地圖（要先結束房間）
+      if (running && info.map) sel.value = info.map;
+    }
+    if (!info) return line('開房中…');
+    if (info.error) return line(info.error, 'note');
+    if (!running) return;
+    if (info.note) line(info.note, 'note');
+    line(`你的房間開著（地圖：${{ forest: '霧嵐林場', mine: '黑石礦場', rotate: '輪流' }[info.map] ?? '霧嵐林場'}）。請朋友在安全屋的出發門 →「連線伺服器」輸入：`);
+    line(`房號　${info.code}`, 'big');
+    line(`IP　${info.ips.length ? info.ips.join(' 或 ') : '找不到這台電腦的區網 IP'}`, 'big');
+    line('朋友要在同一個區網（同一個 Wi-Fi 或路由器）。第一次開房時 Windows 可能會問要不要允許連線，請選「私人網路」允許。', 'note');
+    line('地圖每 25 分鐘換一局，隨時可以加入。關掉遊戲視窗時房間也會關掉（在裡面的人算撤離成功）。', 'note');
+  }
+
+  // 加入房間：房號欄、連線狀態（房主送來的文字一律當純文字顯示）
+
+
+  setJoinStatus(text, error = false) {
+    this.setDeployStatus(text, error);
+  }
+
+
+
+  // 撤離成功：從哪裡撤離、花了多久、帶出多少東西（最值錢的幾件用稀有度顏色列出來）
+  setExtract(info) {
+    const box = this.screens.get('extract').querySelector('.summary');
+    box.textContent = '';
+    const line = (text) => {
+      const d = document.createElement('div');
+      d.textContent = text;
+      box.append(d);
+      return d;
+    };
+    line(info.note ?? `從 ${info.extract} 撤離　用時 ${info.clock}`);
+    line(`帶出 ${info.count} 件物品，總價值 ${info.value.toLocaleString()}`);
+    const loot = document.createElement('div');
+    loot.className = 'loot';
+    info.top.forEach((t, i) => {
+      if (i) loot.append('、');
+      const s = document.createElement('span');
+      s.textContent = t.n > 1 ? `${t.name} ×${t.n}` : t.name;
+      s.style.color = t.color;
+      loot.append(s);
+    });
+    box.append(loot);
+    line('東西都帶回安全屋了：身上的裝備照舊，要放進倉庫就到臥室的倉庫箱').className = 'loot';
+  }
+}

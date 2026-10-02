@@ -1,0 +1,441 @@
+import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../data/items.js';
+import { NOISE } from '../config.js';
+import { BULLETPROOF, REACH_BLOCK } from './tiles.js';
+import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
+import { emitNoise } from './noise.js';
+import { makeItem, addItem, pickAmmoType, takeAmmo, capacity, roomCount } from './inventory.js';
+import { dropToGround, makeCorpseContainer, putInStash } from './containers.js';
+import { BLEED_RATE } from './medical.js';
+import { weaponStats, meleeStats, wearMul, bleedMul } from './stats.js';
+import { ENEMIES } from '../data/enemies.js';
+
+// 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
+// 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
+
+const DEG = Math.PI / 180;
+const wallRay = { dist: 0, tx: 0, ty: 0, hit: false };
+
+// 手上的槍（拿著近戰武器時是 null）。def 是套上詞條之後的數值
+export function currentWeapon(e) {
+  const inst = e.slot === 0 || e.slot === 1 ? e.weapons[e.slot] : null;
+  return inst ? { inst, def: weaponStats(inst) } : null;
+}
+
+// 手上的近戰武器（slot 2）
+export function currentMelee(e) {
+  return e.slot === 2 && e.melee ? { inst: e.melee, def: meleeStats(e.melee) } : null;
+}
+
+export function updateWeaponTimers(world, e, dt) {
+  if (e.fireCd > 0) e.fireCd -= dt;
+  if (e.swing) updateSwing(world, e, dt);
+  e.bloom = Math.max(0, e.bloom - dt * 14);
+  if (e.reloadT > 0) {
+    e.reloadT -= dt;
+    if (e.reloadT <= 0) finishReload(world, e);
+  }
+}
+
+// 換彈：用背包裡的子彈（NPC 子彈無限）。forceType：指定換成哪種子彈（切換子彈用）
+export function startReload(world, e, forceType) {
+  const cw = currentWeapon(e);
+  if (!cw || e.reloadT > 0 || e.using) return false;
+  const { inst, def } = cw;
+  let type = forceType;
+  if (!type) {
+    type = pickAmmoType(e, def.caliber, inst.ammoId);
+    // 同種子彈用完了、彈匣裡還有子彈：不要自動換種類（按 T 才換），不然補彈反而變少
+    if (type && type !== inst.ammoId && inst.mag > 0) {
+      world.events.push({ type: 'notice', id: e.id, text: '沒有同種子彈了，按 T 換子彈' });
+      return false;
+    }
+  }
+  if (!type || !AMMO[type] || AMMO[type].caliber !== def.caliber) return false;
+  // 安全屋：換下來的子彈要有地方放（地上的東西不會存檔）
+  if (world.safehouse && !e.infiniteAmmo && type !== inst.ammoId && inst.mag > 0 && magRoom(world, e, inst) < inst.mag) {
+    world.events.push({ type: 'notice', id: e.id, text: '背包和倉庫都滿了，換不了子彈' });
+    return false;
+  }
+  if (!e.infiniteAmmo && !e.inv.some((s) => s.id === type)) return false;
+  if (inst.mag >= def.mag && type === inst.ammoId) return false;
+  e.reloadT = def.reload;
+  e.reloadSlot = e.slot;
+  e.reloadAmmo = type;
+  emitNoise(world, e.x, e.y, NOISE.reload, 'reload', e.id);
+  return true;
+}
+
+function finishReload(world, e) {
+  e.reloadT = 0;
+  const inst = e.weapons[e.reloadSlot];
+  if (!inst) return;
+  if (e.kind === 'player') world.events.push({ type: 'reloaded', id: e.id });
+  const def = weaponStats(inst);
+  const type = e.reloadAmmo;
+  if (e.infiniteAmmo) {
+    inst.mag = def.mag;
+    inst.ammoId = type;
+    return;
+  }
+  if (type !== inst.ammoId) {
+    // 換成不同的子彈：先裝新的，再把舊的退回背包（放不下才掉在地上）
+    const oldType = inst.ammoId;
+    const oldCount = inst.mag;
+    inst.ammoId = type;
+    inst.mag = takeAmmo(e, type, def.mag);
+    if (oldCount > 0) {
+      const back = makeItem(world, oldType, oldCount);
+      back.n = oldCount;
+      if (addItem(world, e, back) > 0) {
+        if (world.safehouse && world.stash && putInStash(world.stash, back)) return;
+        if (world.safehouse) world.events.push({ type: 'notice', id: e.id, text: '背包和倉庫都滿了，退下來的子彈放在地上' });
+        dropToGround(world, e.x, e.y, back);
+      }
+    }
+    return;
+  }
+  inst.mag += takeAmmo(e, type, def.mag - inst.mag);
+}
+
+// 背包＋倉庫（安全屋）還放得下幾發這把槍彈匣裡的子彈
+function magRoom(world, e, inst) {
+  let room = roomCount(e.inv, capacity(e), inst.ammoId);
+  if (world.stash) room += roomCount(world.stash.items, world.stash.capacity, inst.ammoId);
+  return room;
+}
+
+// slot：0 主武器、1 副武器、2 近戰武器
+export function switchWeapon(e, slot) {
+  const has = slot === 2 ? e.melee : e.weapons[slot];
+  if (slot === e.slot || !has) return false;
+  e.reloadT = 0; // 切槍會中斷換彈
+  e.swing = null; // 也會中斷還沒砍下去的揮砍
+  e.slot = slot;
+  e.fireCd = Math.max(e.fireCd, slot === 2 ? 0.2 : 0.35);
+  return true;
+}
+
+// 近戰：按下去先有一小段準備動作（看得到、躲得掉），準備完才判定砍中誰
+export function startSwing(world, e) {
+  const cm = currentMelee(e);
+  if (!cm || e.swing || e.fireCd > 0) return false;
+  e.swing = { weapon: cm.inst.id, t: 0, struck: false, def: cm.def };
+  e.fireCd = cm.def.windup + cm.def.recover;
+  const n = emitNoise(world, e.x, e.y, cm.def.noise, 'swing', e.id);
+  if (e.crouching) n.crouch = true; // 蹲著揮刀：跟蹲著走一樣，NPC 不理會（不然還沒砍下去他就轉頭了）
+  world.events.push({ type: 'swing', id: e.id, weapon: cm.inst.id, x: e.x, y: e.y, angle: e.angle });
+  return true;
+}
+
+function updateSwing(world, e, dt) {
+  const s = e.swing;
+  const def = s.def ?? MELEE[s.weapon];
+  s.t += dt;
+  if (!s.struck && s.t >= def.windup) {
+    s.struck = true;
+    strike(world, e, def);
+  }
+  if (s.t >= def.windup + def.recover) e.swing = null;
+}
+
+// 砍下去的那一刻：面前揮砍範圍內最近的一個人。牆、窗、關著的門、樹、石頭後面的砍不到
+function strike(world, e, def) {
+  const reach = e.radius + def.reach;
+  const half = ((def.arc / 2) * Math.PI) / 180;
+  let target = null;
+  let best = Infinity;
+  for (const o of world.entities) {
+    if (o === e || o.dead || o.hp === undefined) continue;
+    const dx = o.x - e.x;
+    const dy = o.y - e.y;
+    const d = Math.hypot(dx, dy);
+    if (d - o.radius > reach) continue;
+    // 貼在身上的人，揮砍角度放寬一點（但背後的還是砍不到）
+    const limit = d < e.radius + o.radius + 0.3 ? Math.max(half, (75 * Math.PI) / 180) : half;
+    if (Math.abs(angleDiff(Math.atan2(dy, dx), e.angle)) > limit) continue;
+    if (!lineClear(world.map, REACH_BLOCK, e.x, e.y, o.x, o.y)) continue;
+    if (d < best) {
+      best = d;
+      target = o;
+    }
+  }
+  world.events.push({ type: 'slash', id: e.id, weapon: e.swing.weapon, x: e.x, y: e.y, angle: e.angle, reach, hit: Boolean(target) });
+  if (!target) return;
+  emitNoise(world, target.x, target.y, NOISE.meleeHit, 'meleeHit', e.id);
+  // 背刺：從背後砍沒發現你的敵人，爆擊（Boss 少一點）。只有近戰有，槍沒有
+  const crit = isBackstab(world, e, target);
+  const mult = crit ? (ENEMIES[target.type]?.boss ? BACKSTAB.boss : BACKSTAB.mult) : 1;
+  dealDamage(world, target, def.damage * mult, e, def, { melee: true, bleed: def.bleed, crit });
+}
+
+// 背刺：敵人（NPC）還沒發現你（不在交戰、追擊中，最近 12 秒也沒發現過人、沒被打），而且你在他背後（面向的後半邊）
+export const BACKSTAB = { mult: 3, boss: 2, calm: 12 };
+const AWARE_STATES = new Set(['combat', 'chase', 'hunt', 'lurk']);
+export function isBackstab(world, e, t) {
+  if (!t || t.kind !== 'npc' || t.dead || e.kind !== 'player') return false;
+  if (AWARE_STATES.has(t.state) || (t.awareness ?? 0) >= 1) return false;
+  if ((t.lastHitTime ?? -1) >= 0 && world.time - t.lastHitTime < 2) return false; // 剛被打（還沒被打過是 -1）
+  if (t.alertAt !== undefined && world.time - t.alertAt < BACKSTAB.calm) return false; // 剛交過手，還在找你
+  return Math.abs(angleDiff(Math.atan2(e.y - t.y, e.x - t.x), t.angle)) > Math.PI / 2;
+}
+
+// 近似常態分布（平均 0、標準差 1）
+function gauss(rng) {
+  return (rng.float() + rng.float() + rng.float() - 1.5) / 0.5;
+}
+
+// 蹲下：散佈小 25%、後座力小 20%、蹲著移動時散佈懲罰減半（不疊太多，免得蹲著狙擊變成唯一解）
+export const CROUCH = { spread: 0.75, recoil: 0.8, move: 0.5 };
+
+// 目前的散佈（度），畫面上的準星大小也用這個
+export function currentSpread(e, def, aiming, moving) {
+  const c = e.crouching ? CROUCH : null;
+  const move = moving ? (aiming ? 1 : 2.5) * (c ? c.move : 1) : 0;
+  return (aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0);
+}
+
+// 開火，回傳是否真的射出
+export function fire(world, e, angle, aiming, moving) {
+  const cw = currentWeapon(e);
+  if (!cw || e.fireCd > 0 || e.reloadT > 0) return false;
+  const { inst, def } = cw;
+  if (inst.mag <= 0) {
+    e.fireCd = 0.25;
+    world.events.push({ type: 'dryfire', id: e.id });
+    startReload(world, e);
+    return false;
+  }
+  if (!world.safehouse) inst.mag--; // 安全屋的靶場：不耗子彈
+  e.fireCd = 60 / def.rpm;
+  const spread = currentSpread(e, def, aiming, moving) * (AMMO[inst.ammoId].spreadMul ?? 1);
+  e.bloom = Math.min(12, e.bloom + def.recoil * (e.crouching ? CROUCH.recoil : 1));
+  const ammo = AMMO[inst.ammoId];
+  const pellets = ammo.pellets ?? def.pellets;
+  const hs = headshotChance(def, aiming, pellets);
+  const shot = pellets > 1 ? (world.shotSeq = (world.shotSeq ?? 0) + 1) : 0; // 霰彈：同一槍的彈丸流血只算一次
+  for (let i = 0; i < pellets; i++) {
+    const a = angle + gauss(world.rng) * spread * 0.5 * DEG;
+    world.bullets.push({
+      x: e.x, y: e.y, px: e.x, py: e.y,
+      dx: Math.cos(a), dy: Math.sin(a),
+      speed: def.speed, left: def.range, traveled: 0,
+      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen, dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot,
+    });
+  }
+  emitNoise(world, e.x, e.y, def.noise, 'gun', e.id);
+  // sx/sy：開槍的人的位置（音效從這裡算，才和 NPC 聽到的槍聲一致）；x/y：槍口火光的位置
+  world.events.push({
+    type: 'muzzle', id: e.id, weapon: inst.id, angle, sx: e.x, sy: e.y, bow: def.type === 'bow', noise: def.noise,
+    x: e.x + Math.cos(angle) * 0.6, y: e.y + Math.sin(angle) * 0.6,
+  });
+  return true;
+}
+
+// 追蹤一發子彈會打到哪裡（NPC 開槍前也用它確認不會打到自己人）
+export function traceShot(world, shooter, angle, maxDist) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const wall = castRayMask(world.map, BULLETPROOF, shooter.x, shooter.y, dx, dy, maxDist, wallRay);
+  let dist = wall.dist;
+  let target = null;
+  for (const o of world.entities) {
+    if (o === shooter || o.dead || o.hp === undefined) continue;
+    const t = rayCircle(shooter.x, shooter.y, dx, dy, o.x, o.y, o.radius);
+    if (t >= 0 && t < dist) {
+      dist = t;
+      target = o;
+    }
+  }
+  return { dx, dy, dist, target, hitWall: !target && wall.hit };
+}
+
+// 每個遊戲步移動所有子彈：這一步要飛的距離內，先碰到牆就停、先碰到人就命中
+export function updateBullets(world, dt) {
+  let k = 0;
+  for (const b of world.bullets) {
+    b.px = b.x;
+    b.py = b.y;
+    if (stepBullet(world, b, dt)) world.bullets[k++] = b;
+  }
+  world.bullets.length = k;
+}
+
+function stepBullet(world, b, dt) {
+  const step = Math.min(b.speed * dt, b.left);
+  const wall = castRayMask(world.map, BULLETPROOF, b.x, b.y, b.dx, b.dy, step, wallRay);
+  let dist = wall.dist;
+  let target = null;
+  for (const o of world.entities) {
+    if (o.id === b.shooter || o.dead || o.hp === undefined) continue;
+    // 目標剛好走進子彈所在位置也算命中
+    const t = Math.hypot(o.x - b.x, o.y - b.y) < o.radius ? 0 : rayCircle(b.x, b.y, b.dx, b.dy, o.x, o.y, o.radius);
+    if (t >= 0 && t < dist) {
+      dist = t;
+      target = o;
+    }
+  }
+  b.x += b.dx * dist;
+  b.y += b.dy * dist;
+  b.traveled += dist;
+  if (target) {
+    hitWithBullet(world, b, target);
+    world.events.push({ type: 'bulletEnd', x: b.x, y: b.y, hit: 'body' });
+    return false;
+  }
+  if (wall.hit) {
+    emitNoise(world, b.x, b.y, NOISE.impact, 'impact', b.shooter);
+    world.events.push({ type: 'bulletEnd', x: b.x, y: b.y, hit: 'wall' });
+    return false;
+  }
+  b.left -= step;
+  return b.left > 1e-6;
+}
+
+function hitWithBullet(world, b, target) {
+  const def = WEAPONS[b.weapon];
+  let dmg = (b.dmg ?? def.damage) * b.dmgMul; // b.dmg：開槍那一刻的傷害（有重擊詞條會比較高）
+  // 霰彈超過一半射程後傷害遞減，射程盡頭剩一半
+  if (b.pellets > 1 && b.traveled > def.range * 0.5) dmg *= 1 - 0.5 * ((b.traveled - def.range * 0.5) / (def.range * 0.5));
+  // 霧屍的頭是弱點：比較容易爆頭（headWeak）
+  const headshot = !target.noHead && world.rng.float() < b.hs + (target.headWeak || 0); // 靶場的靶只算身體
+  // 開槍的人可能已經死了、甚至已經離開這一局（撤離、斷線），但子彈還在飛
+  const source = world.byId.get(b.shooter) ?? { id: b.shooter, kind: b.shooterKind ?? 'player', name: b.shooterName || '玩家', x: b.x - b.dx, y: b.y - b.dy };
+  // 霰彈的每顆彈丸只分攤一份基本磨損，不然一發鹿彈會比其他子彈多磨好幾倍
+  applyDamage(world, target, dmg, b.pen, headshot, headshot ? headshotMult(def) : 1, source, def, 1 / (b.pellets || 1), b.shot || 0);
+}
+
+// 穿甲等級 − 護甲等級 → 傷害（固定規則，不擲骰）
+//   +1 以上 ×0.9　0 ×0.6　−1 ×0.25　−2 只剩 1 點（擦傷）　−3 以下彈開（0 傷害）
+// 護甲磨損 = 被擋掉的傷害 × wear + base。沒打穿也會磨損，只是很少：
+// 用普通子彈一直掃射，最後還是磨得穿高級甲，但要花很多發（實際發數見 README）
+const ARMOR_TABLE = [
+  { min: 1, factor: 0.9, wear: 0.6, base: 0.3 },
+  { min: 0, factor: 0.6, wear: 0.6, base: 0.3 },
+  { min: -1, factor: 0.25, wear: 0.4, base: 0.3 },
+  { min: -2, factor: 0, flat: 1, wear: 0.06, base: 0.25 },
+  { min: -Infinity, factor: 0, bounce: true, wear: 0.03, base: 0.25 },
+];
+
+// 玩家身上的護甲磨得比較慢（大約撐得過 2～3 場戰鬥）；敵人的照表
+export const PLAYER_WEAR = 0.4;
+
+export function armorResult(pen, cls) {
+  if (!cls || cls <= 0) return { factor: 1, wear: 0, base: 0 };
+  const d = pen - cls;
+  return ARMOR_TABLE.find((r) => d >= r.min);
+}
+
+// 給介面、測試用：只看傷害倍率
+export function armorFactor(pen, cls) {
+  return armorResult(pen, cls).factor;
+}
+
+// 爆頭由頭盔減傷，一般命中由防彈衣減傷；護甲被打會磨損，磨光就沒效果
+// 天生的硬皮（hide，霧中人、巨熊）：和防彈衣一樣算穿甲，但不會磨損；頭部沒有保護（巨熊的頭也有：headHide）
+// share：基本磨損要算幾份（霰彈每顆彈丸 1/彈丸數）；shot：霰彈那一槍的編號（流血用）
+export function applyDamage(world, target, dmg, pen, headshot, mult, source, def, share = 1, shot = 0) {
+  let d = dmg * mult;
+  let bounced = false;
+  const gear = headshot ? target.helmet : target.armor;
+  if (gear && gear.dur > 0) {
+    const r = armorResult(pen, gear.cls);
+    const after = r.flat !== undefined ? Math.min(d, r.flat) : d * r.factor;
+    const who = target.kind === 'player' ? PLAYER_WEAR : 1;
+    gear.dur = Math.max(0, gear.dur - ((d - after) * r.wear + r.base * share) * wearMul(gear) * who);
+    bounced = Boolean(r.bounce);
+    d = after;
+  } else if (headshot ? target.headHide : target.hide) {
+    const r = armorResult(pen, headshot ? target.headHide : target.hide);
+    bounced = Boolean(r.bounce);
+    d = r.flat !== undefined ? Math.min(d, r.flat) : d * r.factor;
+  }
+  dealDamage(world, target, d, source, def, { headshot, bounced, shot });
+}
+
+// 槍、手榴彈的流血機率：護甲擋完還有 3 點以上才會流血，機率「傷害 ÷ 65」，最高 40%
+export const BLEED = { min: 3, div: 65, max: 0.4 };
+export function bleedChance(d) {
+  return d >= BLEED.min ? Math.min(BLEED.max, d / BLEED.div) : 0;
+}
+
+// 扣血、流血、受擊事件、死亡。近戰直接呼叫這個（無視護甲，也不會磨損護甲；砍在天生的硬皮上只有一半傷害）
+// info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號） }
+export function dealDamage(world, target, d, source, def, info = {}) {
+  const headshot = Boolean(info.headshot);
+  const bounced = Boolean(info.bounced);
+  if (info.melee && target.hide) d *= 0.5;
+  target.hp -= d;
+  // 短時間內累積的傷害：近距離霰彈、狙擊爆頭這種一瞬間的重擊會把人打成肉塊。
+  // 從第一發開始算 0.15 秒（recentT 是這段時間的起點），全自動連射不會一直累積下去
+  if (world.time - target.recentT > 0.15) {
+    target.recentDmg = 0;
+    target.recentT = world.time;
+  }
+  target.recentDmg += d;
+  // 會流血的角色（玩家）：傷害越重越容易流血；刀砍的流血機率看武器
+  const pad = target.canBleed ? bleedMul(headshot ? target.helmet : target.armor) : 1; // 緩衝詞條：比較不會流血
+  if (target.canBleed && !target.bleeding && d >= BLEED.min && world.rng.float() < bleedRoll(target, d, info) * pad) {
+    target.bleeding = true;
+    world.events.push({ type: 'bleedStart', id: target.id });
+  }
+  target.lastHitBy = source.id;
+  target.lastHitTime = world.time;
+  target.lastHitFrom = { x: source.x, y: source.y };
+  world.events.push({
+    type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true,
+    x: target.x, y: target.y, fromX: source.x, fromY: source.y,
+  });
+  // 靶場的靶：打不死、護甲打不壞
+  if (target.kind === 'target') {
+    target.hp = target.maxHp;
+    if (target.armor) target.armor.dur = target.armor.max;
+    return;
+  }
+  if (target.hp <= 0) kill(world, target, source, def);
+}
+
+// 這一下要擲的流血機率。霰彈同一槍的彈丸：用合計傷害算一次機率（前面幾顆擲過的部分扣掉），
+// 所以一槍全中的機率和「一發合計傷害的子彈」一樣，不會因為彈丸多就幾乎一定流血
+function bleedRoll(target, d, info) {
+  if (info.bleed !== undefined) return info.bleed;
+  if (!info.shot) return bleedChance(d);
+  if (target.bleedShot?.id !== info.shot) target.bleedShot = { id: info.shot, d: 0 };
+  const acc = target.bleedShot;
+  const before = bleedChance(acc.d);
+  acc.d += d;
+  return before >= 1 ? 0 : (bleedChance(acc.d) - before) / (1 - before);
+}
+
+// 流血：每秒掉血，血流光就死
+export function bleedTick(world, e, dt) {
+  if (!e.bleeding || e.dead) return;
+  e.hp -= BLEED_RATE * dt;
+  if (e.hp <= 0) kill(world, e, null, null);
+}
+
+// source、def 是 null 表示失血而死
+function kill(world, target, source, def) {
+  target.hp = 0;
+  target.dead = true;
+  target.bleeding = false;
+  target.using = null;
+  target.swing = null;
+  target.deathTime = world.time;
+  // 往中彈的方向倒下（失血而死就往面向的反方向倒）
+  target.deathAngle = source ? Math.atan2(target.y - source.y, target.x - source.x) : target.angle + Math.PI;
+  // 0.15 秒內吃到超過最大血量 1.1 倍才變肉塊：近距離霰彈全中、狙擊爆頭；一般步槍爆頭只會倒地
+  target.gibbed = Boolean(source) && target.recentDmg >= target.maxHp * 1.1;
+  world.events.push({
+    type: 'death', id: target.id, by: source ? source.id : -1, x: target.x, y: target.y,
+    angle: target.deathAngle, gibbed: target.gibbed,
+  });
+  // 倒下的人（拾荒者、玩家、野獸）都變成可以搜的屍體：身上的東西誰都能拿
+  target.corpse = makeCorpseContainer(world, target).id;
+  if (target.kind === 'player' && source && source.id === target.id) {
+    target.result = { killer: '', weapon: '', rarity: 'common', title: '你被自己炸死了', reason: `被自己的${def ? def.name : '東西'}炸死，身上的東西都沒了。` };
+  } else if (target.kind === 'player') {
+    target.result = source
+      ? { killer: source.name || (source.kind === 'npc' ? '拾荒者' : '玩家'), weapon: def.name, rarity: def.rarity ?? 'common' }
+      : { killer: '失血過多', weapon: '', rarity: 'common' };
+  }
+}

@@ -1,0 +1,164 @@
+import { F, B } from '../sim/tiles.js';
+import { extractStatus, extractDefs } from '../sim/raid.js';
+
+// 右上角的小地圖：只畫地形（路、水、建築、樹林），不畫敵人和箱子。
+// 北方朝上，以玩家為中心放大顯示附近一小塊；撤離點在範圍外時，在邊緣畫箭頭指過去。
+
+const PX = 2; // 每格幾個像素（放大）
+const FLOOR_COLOR = {
+  [F.GRASS]: [38, 52, 34],
+  [F.DIRT]: [74, 62, 44],
+  [F.GRAVEL]: [96, 92, 84],
+  [F.WOOD]: [96, 78, 58],
+  [F.CONCRETE]: [88, 91, 90],
+  [F.WATER]: [40, 70, 84],
+  [F.RAIL]: [84, 80, 74],
+  [F.PLANK]: [112, 90, 62],
+};
+const BLOCK_COLOR = {
+  [B.WALL]: [196, 184, 150],
+  [B.WINDOW]: [150, 180, 190],
+  [B.DOOR]: [150, 120, 80],
+  [B.DOOR_OPEN]: [150, 120, 80],
+  [B.LOCKED]: [120, 124, 130],
+  [B.CAVE]: [70, 70, 74],
+  [B.TREE]: [24, 34, 22],
+  [B.ROCK]: [100, 100, 104],
+  [B.FENCE]: [120, 110, 90],
+  [B.DEEP]: [22, 44, 58],
+  [B.BARRIER]: [160, 140, 96],
+  [B.WRECK]: [130, 82, 60],
+};
+const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
+
+export class Minimap {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.base = null;
+  }
+
+  // 整張地圖先畫成一張 1 格 = 1 像素的圖
+  setWorld(world) {
+    const map = world.map;
+    const c = document.createElement('canvas');
+    c.width = map.w;
+    c.height = map.h;
+    const g = c.getContext('2d');
+    const img = g.createImageData(map.w, map.h);
+    for (let i = 0; i < map.w * map.h; i++) {
+      const col = BLOCK_COLOR[map.block[i]] ?? FLOOR_COLOR[map.floor[i]] ?? [30, 30, 30];
+      img.data[i * 4] = col[0];
+      img.data[i * 4 + 1] = col[1];
+      img.data[i * 4 + 2] = col[2];
+      img.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    this.base = c;
+    this.baseCtx = g;
+    map.miniChanges.length = 0;
+  }
+
+  // 改過的格子重畫（門打開、開鎖）
+  repaint(map) {
+    if (!this.baseCtx || !map.miniChanges.length) return;
+    for (const i of map.miniChanges) {
+      const col = BLOCK_COLOR[map.block[i]] ?? FLOOR_COLOR[map.floor[i]] ?? [30, 30, 30];
+      this.baseCtx.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`;
+      this.baseCtx.fillRect(i % map.w, Math.floor(i / map.w), 1, 1);
+    }
+    map.miniChanges.length = 0;
+  }
+
+  draw(world) {
+    if (!this.base) return;
+    this.repaint(world.map);
+    const ctx = this.ctx;
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const p = world.player;
+    const vw = W / PX;
+    const vh = H / PX;
+    const sx = p.x - vw / 2;
+    const sy = p.y - vh / 2;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#0b0d0c';
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(this.base, sx, sy, vw, vh, 0, 0, W, H);
+    ctx.fillStyle = 'rgba(8,10,12,0.25)';
+    ctx.fillRect(0, 0, W, H);
+
+    // 撤離點：開著的綠色、快開的黃色；範圍外就在邊緣畫箭頭
+    extractDefs(world).forEach((e, i) => {
+      const s = extractStatus(world, i);
+      const color = STATE_COLOR[s.state];
+      if (!color) return;
+      const x = (e.x - sx) * PX;
+      const y = (e.y - sy) * PX;
+      const m = 7;
+      if (x >= m && y >= m && x <= W - m && y <= H - m) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(Math.round(x), Math.round(y), Math.max(3, e.radius * PX), 0, Math.PI * 2);
+        ctx.stroke();
+        this.label(e.id, Math.round(x), Math.round(y) - 8, color);
+        return;
+      }
+      // 從中心往撤離點的方向，停在邊框內側
+      const cx = W / 2;
+      const cy = H / 2;
+      const dx = x - cx;
+      const dy = y - cy;
+      const k = Math.min(dx !== 0 ? (W / 2 - m) / Math.abs(dx) : Infinity, dy !== 0 ? (H / 2 - m) / Math.abs(dy) : Infinity);
+      const ax = cx + dx * k;
+      const ay = cy + dy * k;
+      const a = Math.atan2(dy, dx);
+      ctx.save();
+      ctx.translate(Math.round(ax), Math.round(ay));
+      ctx.rotate(a);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(5, 0);
+      ctx.lineTo(-4, -4);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-4, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      // 編號寫在箭頭內側
+      this.label(e.id, Math.round(ax - Math.cos(a) * 11), Math.round(ay - Math.sin(a) * 9) + 3, color);
+    });
+
+    // 自己：中間的三角形，指向面對的方向
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(p.angle);
+    ctx.fillStyle = '#f4efe0';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(5, 0);
+    ctx.lineTo(-3.5, -3.5);
+    ctx.lineTo(-3.5, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  label(text, x, y, color) {
+    const ctx = this.ctx;
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
+}

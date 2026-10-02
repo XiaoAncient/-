@@ -1,0 +1,395 @@
+import { PLAYER } from '../config.js';
+import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
+import { RARITY, ITEMS } from '../data/items.js';
+import { currentWeapon, currentMelee } from '../sim/combat.js';
+import { ammoCount } from '../sim/inventory.js';
+import { containerName } from '../sim/containers.js';
+import { EXTRACT_HOLD } from '../data/raid.js';
+import { timeLeft, extractStatus, extractDefs } from '../sim/raid.js';
+import { Minimap } from '../render/minimap.js';
+import { carries } from '../sim/inventory.js';
+import { ENEMIES } from '../data/enemies.js';
+
+// 撤離點的名字（這張地圖的）
+const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
+
+// 開這個鎖的鑰匙叫什麼
+const lockKeyName = (lock) => Object.values(ITEMS).find((d) => d.cat === 'key' && d.lock === lock)?.name ?? '鑰匙';
+
+// 秒數 → 分:秒
+function clock(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// 介面用一般網頁元素做，中文字才會清楚
+const GEAR_SLOTS = [
+  ['helmet', '頭盔'],
+  ['armor', '防彈衣'],
+];
+
+export class Hud {
+  constructor(root, icons) {
+    this.icons = icons;
+    root.innerHTML = `
+      <div class="hud-tl">
+        <div class="bar"><div class="bar-fill stamina"></div></div>
+        <span class="stance"></span>
+      </div>
+      <div class="hud-hp">
+        <div class="gear">${GEAR_SLOTS.map(([k, name]) => `
+          <div class="gear-slot empty" data-slot="${k}">
+            <img alt=""><span class="gear-cls"></span><span class="gear-empty">${name}</span>
+            <div class="gear-bar"><div class="gear-fill"></div></div><span class="gear-num"></span>
+          </div>`).join('')}
+        </div>
+        <div class="hp-row"><span class="label">生命</span><div class="bar hp"><div class="bar-fill hp-fill"></div></div><span class="hp-num"></span></div>
+        <div class="bleed" hidden>流血中　按 H 治療</div>
+      </div>
+      <div class="hud-money" hidden></div>
+      <div class="hud-map">
+        <div class="raid-time"></div>
+        <canvas class="minimap" width="110" height="110"></canvas>
+        <div class="extracts"></div>
+      </div>
+      <div class="hud-extract" hidden><span class="ex-now"></span><div class="bar"><div class="bar-fill ex-fill"></div></div></div>
+      <div class="hud-prompt" hidden></div>
+      <div class="hud-use" hidden><span class="use-name"></span><div class="bar"><div class="bar-fill use-fill"></div></div></div>
+      <div class="hud-weapon">
+        <div class="wname"></div>
+        <div class="ammo"><span class="mag"></span><span class="reserve"></span></div>
+        <div class="reloading" hidden>換彈中…</div>
+        <div class="throws"></div>
+      </div>
+      <div class="hud-alert"></div>
+      <div class="hud-lowhp"></div>
+      <div class="hud-toast" hidden></div>
+      <div class="hud-hint">WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　R 換彈　T 換子彈　1/2/3/Q 換武器　E 互動　G 手榴彈　F 煙霧彈　Tab 背包　H 治療　ESC 暫停</div>
+      <pre class="hud-debug" hidden></pre>`;
+    const $ = (s) => root.querySelector(s);
+    this.el = {
+      stamina: $('.stamina'),
+      stance: $('.stance'),
+      hpFill: $('.hp-fill'),
+      hpNum: $('.hp-num'),
+      hpRow: $('.hp-row'),
+      gear: Object.fromEntries(GEAR_SLOTS.map(([k]) => {
+        const box = $(`.gear-slot[data-slot="${k}"]`);
+        return [k, { box, img: box.querySelector('img'), cls: box.querySelector('.gear-cls'), fill: box.querySelector('.gear-fill'), num: box.querySelector('.gear-num') }];
+      })),
+      wname: $('.wname'),
+      throws: $('.throws'),
+      mag: $('.mag'),
+      reserve: $('.reserve'),
+      reloading: $('.reloading'),
+      toast: $('.hud-toast'),
+      alertVignette: $('.hud-alert'),
+      hint: $('.hud-hint'),
+      bleed: $('.bleed'),
+      prompt: $('.hud-prompt'),
+      use: $('.hud-use'),
+      useName: $('.use-name'),
+      useFill: $('.use-fill'),
+      debug: $('.hud-debug'),
+      time: $('.raid-time'),
+      money: $('.hud-money'),
+      map: $('.hud-map'),
+      exList: $('.extracts'),
+      extracts: [],
+      extract: $('.hud-extract'),
+      exNow: $('.ex-now'),
+      exFill: $('.ex-fill'),
+    };
+    this.minimap = new Minimap($('.minimap'));
+    this.root = root;
+    this.last = {};
+    this.toastT = 0;
+    this.alertT = 0;
+  }
+
+  // 換新的一局：小地圖重新畫底圖
+  // 換了一張地圖（或安全屋）：撤離點清單照這張地圖重做
+  setWorld(world) {
+    this.minimap.setWorld(world);
+    this.extractDefs = extractDefs(world);
+    this.el.extracts = this.extractDefs.map((e) => {
+      const row = document.createElement('div');
+      row.className = 'ex';
+      const title = document.createElement('span');
+      title.className = 'ex-title';
+      title.textContent = `${e.id} ${e.name}`;
+      const info = document.createElement('span');
+      info.className = 'ex-info';
+      row.append(title, info);
+      return { row, info };
+    });
+    this.el.exList.replaceChildren(...this.el.extracts.map((x) => x.row));
+    this.last.exTick = undefined;
+    // 換世界（例如撤離後回到安全屋）：撤離中的進度條收起來
+    this.el.extract.hidden = true;
+    this.el.exFill.style.width = '0%';
+    delete this.last.extracting;
+  }
+
+  setVisible(on) {
+    this.root.hidden = !on;
+  }
+
+  setHints(on) {
+    this.el.hint.hidden = !on;
+  }
+
+  reset() {
+    this.last = {};
+    this.toastT = 0;
+    this.alertT = 0;
+    this.el.toast.hidden = true;
+    this.el.alertVignette.classList.remove('on');
+  }
+
+  // 護甲圖示：耐久條依剩餘比例變色（綠 → 黃 → 紅），磨光了變灰；被打到耐久下降時閃一下
+  drawGear(slot, it) {
+    const g = this.el.gear[slot];
+    const prev = g.box.dataset.dur === undefined ? null : Number(g.box.dataset.dur);
+    g.box.classList.toggle('empty', !it);
+    if (!it) {
+      g.img.removeAttribute('src');
+      g.cls.textContent = '';
+      g.num.textContent = '';
+      g.fill.style.width = '0';
+      delete g.box.dataset.dur;
+      delete g.box.dataset.uid;
+      return;
+    }
+    const pct = it.max > 0 ? Math.max(0, it.dur) / it.max : 0;
+    g.img.src = this.icons[it.id];
+    g.cls.textContent = String(it.cls);
+    g.num.textContent = `${Math.ceil(it.dur)}/${it.max}`;
+    g.fill.style.width = `${Math.round(pct * 100)}%`;
+    g.fill.style.background = pct > 0.6 ? '#7fb069' : pct > 0.3 ? '#d8b43a' : '#d05a3a';
+    g.box.classList.toggle('broken', it.dur <= 0);
+    if (prev !== null && g.box.dataset.uid === String(it.uid) && it.dur < prev) {
+      g.box.classList.remove('hit');
+      void g.box.offsetWidth; // 重新播放動畫
+      g.box.classList.add('hit');
+    }
+    g.box.dataset.dur = String(it.dur);
+    g.box.dataset.uid = String(it.uid);
+  }
+
+  set(key, value, apply) {
+    if (this.last[key] === value) return;
+    this.last[key] = value;
+    apply(value);
+  }
+
+  handleEvents(events, world) {
+    const p = world.player;
+    const crits = new Set(); // 這一批裡被你背刺的人
+    for (const ev of events) {
+      if (ev.type === 'hit' && ev.by === p.id && ev.crit) crits.add(ev.id);
+      if (ev.type === 'death' && ev.by === p.id && ev.id !== p.id) {
+        if (crits.has(ev.id)) this.toast('背刺擊殺！', '#ff8a3a', 1.4);
+        else this.toast('擊殺', '#e0443a');
+      }
+      else if (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id && ev.crit) this.toast('背刺！', '#ff8a3a', 1.2);
+      else if (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id && ev.headshot) this.toast('爆頭！', '#e0a53a');
+      else if (ev.type === 'hit' && ev.id === p.id && ev.headshot) this.toast('頭部中彈', '#c04a3a');
+      else if (ev.type === 'bleedStart' && ev.id === p.id) this.toast('開始流血', '#c04a3a');
+      else if (ev.type === 'notice' && ev.id === p.id) this.toast(ev.text, '#d6cfbf', 1.6);
+      else if (ev.type === 'join' && ev.id !== p.id && world.mirror) this.toast(`${String(ev.name).slice(0, 12)} 加入了這一局`, '#8ad4f8', 2);
+      else if (ev.type === 'extractOpen' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}進站了！停 60 秒`, '#7af098', 3);
+      else if (ev.type === 'extractClose' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}開走了`, '#d6cfbf', 2);
+      else if (ev.type === 'extractOpen' && ev.kind === 'generator') this.toast('流籠可以用了', '#7af098', 2.5);
+      else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
+    }
+  }
+
+  // 被野獸 Boss 盯上：畫面中間的紅字，邊緣閃一下紅色
+  alert(name) {
+    this.toast(`你已被${name}察覺！`, '#ff4a3a', 3);
+    this.el.toast.classList.add('alert');
+    this.alertT = 3;
+    const v = this.el.alertVignette;
+    if (v) {
+      v.classList.remove('on');
+      void v.offsetWidth; // 重新播放動畫
+      v.classList.add('on');
+    }
+  }
+
+  toast(text, color, dur = 0.9) {
+    if (this.alertT > 0 && dur < 3) return; // 警告還在顯示：別的小提示不要蓋掉它
+    this.el.toast.classList.remove('alert');
+    this.el.toast.textContent = text;
+    this.el.toast.style.color = color;
+    this.el.toast.hidden = false;
+    this.toastT = dur;
+  }
+
+  // 右上角：剩餘時間、小地圖、撤離點清單
+  updateRaid(world) {
+    const el = this.el;
+    const p = world.player;
+    const left = Math.ceil(timeLeft(world));
+    this.set('time', left, (v) => {
+      el.time.textContent = `剩餘 ${clock(v)}`;
+      el.time.classList.toggle('low', v <= 180);
+    });
+    this.set('warn5', left <= 300, (v) => v && left > 0 && this.toast('剩下 5 分鐘', '#e8c84a', 2.5));
+    this.set('warn1', left <= 60, (v) => v && left > 0 && this.toast('剩下 1 分鐘！', '#e0443a', 2.5));
+    this.minimap.draw(world);
+    if (world.tick % 15 === 0 || this.last.exTick === undefined) {
+      this.last.exTick = world.tick;
+      extractDefs(world).forEach((e, i) => {
+        const s = extractStatus(world, i);
+        const dist = Math.round(Math.hypot(e.x - p.x, e.y - p.y));
+        let info = '';
+        if (s.state === 'open') info = s.left !== null ? `${dist} m　剩 ${Math.ceil(s.left)} 秒` : e.type === 'key' ? `${dist} m（有鑰匙）` : `${dist} m`;
+        else if (s.state === 'closed') info = e.type === 'random' ? '這一局沒開' : '今天沒有了';
+        else if (e.type === 'train') info = `${clock(s.at - world.time)} 後進站`;
+        else if (e.type === 'generator') info = s.state === 'soon' ? `暖機中 ${Math.ceil(s.left)} 秒` : '要先啟動發電機';
+        else if (e.type === 'key') info = carries(p, e.key) ? `${dist} m（有鑰匙）` : `要「${ITEMS[e.key]?.name ?? '鑰匙'}」`;
+        const row = el.extracts[i];
+        if (!row) return;
+        row.info.textContent = info;
+        row.row.className = `ex ${s.state}`;
+      });
+    }
+    // 站在撤離點裡：畫面中間顯示進度
+    const inside = p.extractT > 0 && !p.dead ? extractDefs(world).find((e) => e.id === p.extractId) : null;
+    this.set('extracting', inside ? inside.id : '', (v) => {
+      el.extract.hidden = !v;
+      el.exNow.textContent = v ? `撤離中　${inside.name}` : '';
+    });
+    if (inside) el.exFill.style.width = `${Math.min(100, (p.extractT / EXTRACT_HOLD) * 100)}%`;
+  }
+
+  // 面前可以互動的東西：「E 開門」「E 搜索 木箱」
+  setPrompt(target) {
+    let text = '';
+    if (target && target.kind === 'door') text = target.open ? 'E　關門' : 'E　開門';
+    else if (target && target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
+    else if (target && target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
+    else if (target && target.kind === 'trader') text = 'E　和商人交易';
+    else if (target && target.kind === 'bench') text = 'E　工作檯（修理・改造詞條・升級安全屋）';
+    else if (target && target.kind === 'exit') text = 'E　出發';
+    else if (target && target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;
+    this.set('prompt', text, (v) => {
+      this.el.prompt.textContent = v;
+      this.el.prompt.hidden = !v;
+    });
+  }
+
+  update(world, info) {
+    const p = world.player;
+    const el = this.el;
+    const r = world.range;
+    this.set('inRange', Boolean(r) && p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1, (v) => v && this.toast('靶場：可以開槍試槍，不耗子彈', '#d6cfbf', 2.5));
+    // 右上角：一局裡是小地圖和剩餘時間；安全屋裡是錢
+    this.set('hasRaid', Boolean(world.raid), (v) => {
+      el.map.hidden = !v;
+    });
+    if (world.raid) this.updateRaid(world);
+    this.set('money', info.money ?? null, (v) => {
+      el.money.hidden = v === null;
+      if (v !== null) el.money.textContent = `錢　${v.toLocaleString()} 元`;
+    });
+    if (this.alertT > 0) this.alertT -= info.dt;
+    if (this.toastT > 0) {
+      this.toastT -= info.dt;
+      if (this.toastT <= 0) el.toast.hidden = true;
+    }
+
+    this.set('stamina', Math.round((p.stamina / (p.staminaMax ?? PLAYER.staminaMax)) * 100), (v) => {
+      el.stamina.style.width = `${v}%`;
+    });
+    this.set('exhausted', p.exhausted, (v) => el.stamina.classList.toggle('low', v));
+    // 提神中（腎上腺素、能量飲料）：體力條變成金色
+    this.set('boost', Boolean(p.boost), (v) => el.stamina.classList.toggle('boost', v));
+    const moving = Math.hypot(p.vx, p.vy) > 0.3;
+    const stance = p.dead ? '' : (p.sprinting ? '奔跑' : p.crouching ? '蹲下' : moving ? '行走' : '站立') + (p.aiming ? '・瞄準' : '');
+    this.set('stance', stance, (v) => {
+      el.stance.textContent = v;
+    });
+
+    const hp = Math.max(0, Math.ceil(p.hp));
+    this.set('hp', hp, (v) => {
+      el.hpFill.style.width = `${(v / p.maxHp) * 100}%`;
+      el.hpNum.textContent = String(v);
+      el.hpFill.classList.toggle('low', v <= p.maxHp * 0.3);
+    });
+    // 血量警告：低於一半、低於 1/4 各跳一次（補回來之後再掉下去會再跳）；低於 1/4 畫面邊緣一直閃紅
+    const ratio = p.dead ? 1 : p.hp / (p.maxHp || 100);
+    const warn = ratio < 0.25 ? 2 : ratio < 0.5 ? 1 : 0;
+    const prevWarn = this.last.hpWarn ?? 0;
+    this.set('hpWarn', warn, (v) => {
+      this.root.classList.toggle('hp-crit', v === 2);
+      el.hpRow.classList.toggle('warn', v >= 1);
+      if (v > prevWarn && world.raid) this.toast(v === 2 ? '生命危險！快治療（H）' : '生命低於一半！', '#ff4a3a', 2.2);
+    });
+    for (const [slot] of GEAR_SLOTS) {
+      const it = p[slot];
+      this.set(`gear-${slot}`, it ? `${it.uid}|${Math.ceil(it.dur)}|${it.max}` : '', () => this.drawGear(slot, it));
+    }
+
+    const cw = currentWeapon(p);
+    const cm = currentMelee(p);
+    this.set('wname', cw ? `${cw.inst.id}|${cw.inst.ammoId}` : cm ? cm.inst.id : '', () => {
+      el.wname.textContent = cw ? `${cw.def.name}　${ITEMS[cw.inst.ammoId].name}` : cm ? `${cm.def.name}　近戰` : '沒有武器';
+      el.wname.style.color = cw ? RARITY[cw.def.rarity].color : cm ? RARITY[cm.def.rarity].color : '#9d9d9d';
+    });
+    this.set('mag', cw ? cw.inst.mag : -1, (v) => {
+      el.mag.textContent = v < 0 ? '' : String(v);
+      el.mag.classList.toggle('empty', v === 0);
+    });
+    this.set('reserve', cw ? ammoCount(p, cw.def.caliber) : -1, (v) => {
+      el.reserve.textContent = v < 0 ? '' : ` / ${v}`;
+    });
+    this.set('reloading', p.reloadT > 0, (v) => {
+      el.reloading.hidden = !v;
+    });
+    // 身上的投擲物：G 手榴彈 ×2　F 煙霧彈 ×1
+    let frag = 0;
+    let smoke = 0;
+    for (const it of p.inv ?? []) {
+      const d = ITEMS[it.id];
+      if (d && d.cat === 'throw') {
+        if (d.kind === 'frag') frag += it.n || 1;
+        else smoke += it.n || 1;
+      }
+    }
+    this.set('throws', `${frag}|${smoke}`, () => {
+      el.throws.textContent = [frag ? `G 手榴彈 ×${frag}` : '', smoke ? `F 煙霧彈 ×${smoke}` : ''].filter(Boolean).join('　');
+    });
+    this.set('bleed', Boolean(p.bleeding), (v) => {
+      el.bleed.hidden = !v;
+    });
+    this.set('using', p.using ? p.using.id : '', (v) => {
+      el.use.hidden = !v;
+      el.useName.textContent = v ? `使用 ${ITEMS[v].name}` : '';
+    });
+    if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
+
+    this.set('debugOn', info.debug, (v) => {
+      el.debug.hidden = !v;
+    });
+    if (info.debug && world.tick % 10 === 0) {
+      const tx = Math.floor(p.x);
+      const ty = Math.floor(p.y);
+      const floor = FLOOR_INFO[world.map.getFloor(tx, ty)].name;
+      const block = BLOCK_INFO[world.map.getBlock(tx, ty)].name;
+      const states = {};
+      for (const e of world.entities) if (e.kind === 'npc') states[e.dead ? '死亡' : e.state] = (states[e.dead ? '死亡' : e.state] ?? 0) + 1;
+      el.debug.textContent = [
+        `FPS ${Math.round(info.fps)}`,
+        `視線計算 ${info.stats.visMs.toFixed(2)} ms（${info.stats.rays} 條射線）`,
+        `位置 ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`,
+        `腳下 ${floor}${block ? '・' + block : ''}`,
+        `腳步聲半徑 ${p.noise.toFixed(1)} 格`,
+        `拾荒者 ${Object.entries(states).map(([k, v]) => `${k}×${v}`).join(' ')}`,
+        `地圖種子 ${world.seed}`,
+      ].join('\n');
+    }
+  }
+}

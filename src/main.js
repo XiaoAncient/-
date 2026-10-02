@@ -1,0 +1,1016 @@
+import { createWorld, stepWorld, emptyInput } from './sim/world.js';
+import { Renderer } from './render/renderer.js';
+import { Input } from './input.js';
+import { Hud } from './ui/hud.js';
+import { Menu } from './ui/menu.js';
+import { InventoryUI } from './ui/inventory.js';
+import { buildIcons } from './render/icons.js';
+import { renderOverview } from './render/mapview.js';
+import { findInteractable, addContainer } from './sim/containers.js';
+import { Sound } from './audio.js';
+import { loadSettings, saveSettings } from './settings.js';
+import { RARITY, WEAPONS, MELEE, ITEMS, defaultAmmo } from './data/items.js';
+import { makeItem } from './sim/inventory.js';
+import { SIM_DT, VIEW_W, VIEW_H, DEFAULT_SEED, GAME_VERSION } from './config.js';
+import { NetClient, queryServer } from './net/client.js';
+import { NET_PORT, cleanCode } from './net/protocol.js';
+import { createSafehouse, syncProfile } from './sim/safehouse.js';
+import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, loadoutValue, dumpLoadout, dumpItems } from './sim/profile.js';
+import { refreshTrader, aidReady, aidAfterRaid, AID_TEXT } from './sim/trader.js';
+import { ShopUI } from './ui/shop.js';
+import { Guide } from './ui/guide.js';
+
+const params = new URLSearchParams(location.search);
+const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
+
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('screen');
+const statusEl = document.getElementById('status');
+
+const errors = [];
+window.addEventListener('error', (e) => errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+
+// 畫面以「螢幕實體像素」整數倍放大，Windows 125%/150% 縮放時像素一樣方正；
+// 視窗太小時才用非整數縮小。位置也對齊實體像素，避免半像素模糊。
+function fit() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = window.innerWidth * dpr;
+  const h = window.innerHeight * dpr;
+  const s = Math.min(w / VIEW_W, h / VIEW_H);
+  const scale = s >= 1 ? Math.floor(s) : s;
+  const css = scale / dpr;
+  stage.style.width = `${VIEW_W * css}px`;
+  stage.style.height = `${VIEW_H * css}px`;
+  stage.style.left = `${Math.floor((w - VIEW_W * scale) / 2) / dpr}px`;
+  stage.style.top = `${Math.floor((h - VIEW_H * scale) / 2) / dpr}px`;
+  stage.style.setProperty('--s', String(css));
+}
+// 視窗移到另一個縮放比例不同的螢幕、或瀏覽器縮放時，重新計算
+function watchDpr() {
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener(
+    'change',
+    () => {
+      fit();
+      watchDpr();
+    },
+    { once: true },
+  );
+}
+window.addEventListener('resize', fit);
+fit();
+watchDpr();
+
+let world = createWorld(seed, null, { map: params.get('map') }); // 網址加 ?map=mine 看第二張地圖
+const renderer = new Renderer(canvas);
+renderer.setWorld(world);
+const input = new Input(canvas);
+const icons = buildIcons();
+const hud = new Hud(document.getElementById('hud'), icons);
+const sound = new Sound();
+const inv = new InventoryUI(document.getElementById('inv'), icons);
+hud.setWorld(world);
+const settings = loadSettings();
+// 標題畫面顯示目前的版本（連線時大家要同一個版本）
+for (const e of document.querySelectorAll('.game-version')) e.textContent = `版本 ${GAME_VERSION}`;
+let debug = params.has('debug');
+
+function applySettings() {
+  sound.setVolume(settings.volume / 100);
+  input.sensitivity = settings.sensitivity / 100;
+  renderer.applySettings({ gore: settings.gore, shake: settings.shake, ripples: settings.ripples, damageNumbers: settings.damageNumbers });
+  hud.setHints(settings.hints);
+}
+
+// 遊戲狀態：title 標題、playing 遊戲中（安全屋或一局裡）、paused 暫停（或開著出發畫面）、dead 死亡畫面、extracted 撤離結算
+let state = 'title';
+// 模式：safe 安全屋、solo 單人的一局、net 區網連線的一局
+let mode = 'safe';
+let net = null;
+let hosting = null; // 這台電腦開的房間 { code, ips, port }
+let rangeShot = false; // 在靶場開過槍了（新手指引用）
+let joinSeq = 0; // 第幾次按加入（舊的連線回應晚到時，不要改到新的那一次）
+let profile = null; // 存檔（錢、倉庫、身上的裝備）
+let saveSig = ''; // 上次存檔的內容（沒變就不用再存）
+let syncT = 0;
+let raidKills = 0;
+let raidStartMs = 0; // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
+let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
+const shop = new ShopUI(document.getElementById('shop'), icons);
+// 新手指引：畫面左邊列出現在可以做的事（設定裡可以關掉）
+const guide = new Guide(document.getElementById('hud'), settings, () => saveSettings(settings));
+let deployOpened = false; // 這次在安全屋有沒有走到出發的門（指引用）
+const menu = new Menu(document.getElementById('menu'), {
+  settings,
+  onAction,
+  onSettingsChange: () => {
+    applySettings();
+    saveSettings(settings);
+  },
+});
+applySettings();
+
+function onAction(action, data = {}) {
+  if (action === 'start') enterGame();
+  else if (action === 'resume') resume();
+  else if (action === 'title') toTitle();
+  else if (action === 'toSafehouse') toSafehouse();
+  else if (action === 'giveUp') giveUp();
+  else if (action === 'soloGo') startSoloRaid(data.map);
+  else if (action === 'netGo') joinServer(Number(data.i));
+  else if (action === 'serverAdd') addServer();
+  else if (action === 'serverDel') removeServer(Number(data.i));
+  else if (action === 'serverRefresh') refreshServers();
+  else if (action === 'hostHere') openHost();
+  else if (action === 'hostStop') stopHost();
+  else if (action === 'deployBack') resume();
+  else if (action === 'exportSave') exportSave();
+  else if (action === 'importSave') menu.importInput.click();
+  else if (action === 'resetSave') resetSave();
+  else if (action === 'resetGuide') {
+    guide.reset();
+    menu.syncSetting('guide');
+    menu.setGuideNote('好了：新手指引會重新出現');
+  } else if (action === 'guideDeployOk') {
+    settings.guideDeploy = true;
+    saveSettings(settings);
+    document.querySelector('.deploy-guide').hidden = true;
+  }
+}
+
+// ---------- 存檔（存在「文件\霧嵐林場\存檔」，由本機伺服器讀寫） ----------
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return res.json();
+}
+
+// 讀存檔。讀不到（黑色視窗關掉了、檔案被鎖住）回傳 null：不能當成新存檔，不然之後會把真的存檔蓋掉
+async function loadProfile() {
+  try {
+    const r = await api('/api/save');
+    if (r.dir) menu.setSaveWhere(`存檔位置：${r.dir}`);
+    if (r.error) return null;
+    return r.save ? sanitizeProfile(r.save) : newProfile();
+  } catch {
+    return null;
+  }
+}
+
+// 存檔：內容有變才寫（安全屋裡每秒檢查一次）
+// 存檔一次只送一個、照順序送：後來的存檔一定比較晚寫進去（局中存的安全包不會蓋掉結束時的存檔）
+let saveChain = Promise.resolve();
+function saveProfile(force = false) {
+  if (!profile) return saveChain;
+  const text = JSON.stringify(profile);
+  if (!force && text === saveSig) return saveChain;
+  saveSig = text;
+  const data = JSON.parse(text); // 送出去的是這一刻的內容
+  saveChain = saveChain.then(async () => {
+    try {
+      const r = await api('/api/save', { save: data });
+      if (!r.ok) throw new Error(r.error);
+    } catch {
+      hud.toast('存檔失敗：請確認遊戲的黑色視窗還開著', '#e0443a', 3);
+      saveSig = '';
+    }
+  });
+  return saveChain;
+}
+
+function backupProfile() {
+  api('/api/save/backup', {}).catch(() => {});
+}
+
+function exportSave() {
+  const p = profile ?? newProfile();
+  const blob = new Blob([JSON.stringify(p, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `霧嵐林場存檔-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  menu.setSaveStatus('存檔已經下載');
+}
+
+let resetArmed = 0;
+async function resetSave() {
+  // 按兩次才會清除，避免手滑
+  if (performance.now() > resetArmed) {
+    resetArmed = performance.now() + 3000;
+    menu.setSaveStatus('確定要清除存檔？倉庫、錢、裝備全部重來。3 秒內再按一次確定', true);
+    return;
+  }
+  resetArmed = 0;
+  backupProfile();
+  profile = newProfile();
+  refreshTrader(profile);
+  await saveProfile(true);
+  menu.setSaveStatus('已經重新開始（舊的存檔有備份在 backups 資料夾）');
+}
+
+menu.importInput.addEventListener('change', async () => {
+  const f = menu.importInput.files[0];
+  menu.importInput.value = '';
+  if (!f || f.size > 1 << 20) return menu.setSaveStatus('檔案太大或沒有選檔案', true);
+  try {
+    const p = sanitizeProfile(JSON.parse(await f.text()));
+    backupProfile();
+    p.inRaid = false;
+    profile = ensureBasics(p);
+    refreshTrader(profile);
+    await saveProfile(true);
+    menu.setSaveStatus(`已經匯入存檔（錢 ${profile.money.toLocaleString()} 元、倉庫 ${profile.stash.length} 件）`);
+  } catch {
+    menu.setSaveStatus('這個檔案不是霧嵐林場的存檔', true);
+  }
+});
+
+// ---------- 安全屋 ----------
+
+async function enterGame() {
+  const loaded = await loadProfile();
+  if (!loaded) {
+    menu.setSaveWhere('讀不到存檔：請確認遊戲的黑色視窗（start.bat）還開著，再按一次「開始」');
+    return;
+  }
+  profile = loaded;
+  let notice = '';
+  // 上一局沒有正常結束（關掉遊戲、當機）：當成沒撤離，身上的東西遺失（不然關掉遊戲就能保住裝備）
+  if (profile.inRaid) {
+    profile.inRaid = false;
+    profile.loadout = emptyLoadout(profile.loadout.secure); // 安全包：局中有變動就存檔，這裡是最後存到的內容
+    profile.stats.deaths++;
+    notice = profile.loadout.secure.length ? '上一局沒有正常結束，身上的東西遺失了（安全包裡的還在）' : '上一局沒有正常結束，身上的東西遺失了';
+  }
+  ensureBasics(profile);
+  refreshTrader(profile);
+  await saveProfile(true);
+  toSafehouse(notice);
+}
+
+function toSafehouse(notice = '') {
+  if (!profile) return enterGame();
+  // 這一局的免費補給還沒領：提醒一下
+  if (!notice && aidReady(profile)) notice = `商人那邊可以領免費補給：${AID_TEXT}`;
+  if (net) {
+    net.leave();
+    net = null;
+  }
+  ensureBasics(profile);
+  refreshTrader(profile);
+  saveProfile();
+  // 每次用不同的種子：工作檯改造詞條的結果才不會每次進來都一樣
+  world = createSafehouse(profile, crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff);
+  mode = 'safe';
+  deployOpened = false;
+  renderer.setWorld(world);
+  hud.setWorld(world);
+  hud.reset();
+  menu.setMode('safe');
+  shop.close();
+  state = 'playing';
+  menu.close();
+  hud.setVisible(true);
+  sound.start();
+  setPlaying(true);
+  input.requestLock(false);
+  if (notice) hud.toast(notice, '#e8c84a', 4);
+}
+
+// 安全屋裡的東西存回存檔（每秒一次；有變才真的寫檔）
+// 一局裡安全包有變動：馬上存檔（當機、關掉遊戲時，安全包裡的東西照最後存到的算）
+let secureSig = '';
+function syncRaidSecure() {
+  if ((mode !== 'solo' && mode !== 'net') || !profile || !profile.inRaid || world.over || world.safehouse) return;
+  if (mode === 'net' && !world.invReceived) return; // 還沒收到自己的裝備：安全包還是空的，不能存
+  const secure = dumpItems(world.player.secure ?? []);
+  const sig = JSON.stringify(secure);
+  if (sig === secureSig) return;
+  secureSig = sig;
+  profile.loadout.secure = secure;
+  saveProfile();
+}
+
+function syncSafehouse(dt) {
+  if (mode !== 'safe' || !world.safehouse || !profile) return;
+  syncT -= dt;
+  if (syncT > 0) return;
+  syncT = 1;
+  syncProfile(world, profile);
+  saveProfile();
+}
+
+// 安全屋裡按 E：商人、工作檯、出發的門
+function handleUi(ev) {
+  if (mode !== 'safe' || ev.id !== world.player.id || state !== 'playing') return;
+  if (ev.ui === 'trader') shop.show('trade');
+  else if (ev.ui === 'bench') shop.show('bench');
+  else if (ev.ui === 'exit') openDeploy();
+}
+
+// ---------- 出發 ----------
+
+function gearText() {
+  syncProfile(world, profile);
+  return `身上的東西（價值 ${loadoutValue(profile.loadout).toLocaleString()} 元）會一起帶進去：撤離就帶回來，死了就沒了。倉庫裡的東西很安全。`;
+}
+
+function openDeploy() {
+  if (state !== 'playing') return;
+  state = 'paused';
+  deployOpened = true;
+  document.querySelector('.deploy-guide').hidden = !settings.guide || settings.guideDeploy;
+  menu.open('deploy');
+  menu.setHostInfo(hosting ?? { running: false });
+  // 重新整理過網頁：這台電腦可能還有房間開著，問一下
+  if (!hosting) {
+    api('/api/host').then((info) => {
+      if (info && info.running && !hosting) {
+        hosting = info;
+        menu.setHostInfo(info);
+        refreshServers();
+      }
+    }).catch(() => {});
+  }
+  menu.setDeployStatus('');
+  setPlaying(false);
+  input.releaseLock();
+  renderDeploy();
+  refreshServers();
+}
+
+function renderDeploy() {
+  menu.setDeploy({ gear: gearText(), servers: serverList(), statuses: serverStatus });
+}
+
+// 伺服器清單：自己開的房間排第一個
+function serverList() {
+  const list = settings.servers.map((s) => ({ ...s }));
+  if (hosting) list.unshift({ host: '127.0.0.1', code: hosting.code, own: true });
+  return list;
+}
+
+async function refreshServers() {
+  const list = serverList();
+  serverStatus = list.map(() => null);
+  renderDeploy();
+  const results = await Promise.all(list.map((s) => queryServer(s.host, NET_PORT, s.code)));
+  if (menu.current !== 'deploy') return;
+  serverStatus = results;
+  renderDeploy();
+}
+
+function addServer() {
+  const f = menu.addServerFields;
+  const host = f.host.value.trim();
+  const code = cleanCode(f.code.value);
+  if (!/^[A-Za-z0-9.-]{1,253}$/.test(host)) return menu.setDeployStatus('請輸入伺服器的 IP（例如 192.168.1.23）', true);
+  if (!code) return menu.setDeployStatus('房號是 6 位數字', true);
+  if (!settings.servers.some((s) => s.host === host && s.code === code)) settings.servers.push({ host, code });
+  saveSettings(settings);
+  f.host.value = '';
+  f.code.value = '';
+  menu.setDeployStatus('');
+  refreshServers();
+}
+
+function removeServer(i) {
+  const list = serverList();
+  const s = list[i];
+  if (!s || s.own) return;
+  settings.servers = settings.servers.filter((x) => !(x.host === s.host && x.code === s.code));
+  saveSettings(settings);
+  refreshServers();
+}
+
+// 在這台電腦開房（地圖定時換局，朋友隨時可以加入）
+async function openHost() {
+  if (hosting) return refreshServers();
+  menu.setHostInfo(null);
+  try {
+    const sel = document.querySelector('.host-map');
+    const info = await api('/api/host', { map: sel ? sel.value : 'forest' });
+    if (info.error || !info.running) throw new Error(info.error || '開房失敗');
+    // 已經有房間了（例如重新整理過網頁）：照實顯示那個房間
+    hosting = info;
+    menu.setHostInfo(info);
+    refreshServers();
+  } catch (err) {
+    hosting = null;
+    menu.setHostInfo({ error: `開房失敗：${String(err.message || err).slice(0, 40)}` });
+  }
+}
+
+// 結束這台電腦開的房間（裡面的人算撤離成功）
+async function stopHost() {
+  try {
+    await api('/api/host/stop', {});
+  } catch {
+    // 已經關了
+  }
+  hosting = null;
+  menu.setHostInfo({ running: false });
+  refreshServers();
+}
+
+// 出發前：存檔標記「在一局裡」並備份（當機、關掉遊戲都算沒撤離）
+async function beginRaid() {
+  syncProfile(world, profile);
+  profile.inRaid = true;
+  profile.stats.raids++;
+  secureSig = JSON.stringify(profile.loadout.secure ?? []);
+  raidKills = 0;
+  raidStartMs = performance.now();
+  await saveProfile(true);
+  backupProfile();
+}
+
+async function startSoloRaid(mapId) {
+  cancelPendingJoin();
+  await beginRaid();
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff;
+  world = createWorld(seed, null, { loadout: profile.loadout, upgrades: profile.upgrades, map: mapId });
+  // 看地圖用：網址加 ?spawn=S3 指定出生點（見 src/data/raid.js、raid_mine.js）
+  const pick = world.mapDef.spawns.find((sp) => sp.id === params.get('spawn'));
+  if (pick) {
+    world.player.x = world.player.px = pick.x + 0.5;
+    world.player.y = world.player.py = pick.y + 0.5;
+  }
+  enterRaid('solo');
+}
+
+function enterRaid(m, roomText = '') {
+  mode = m;
+  renderer.setWorld(world);
+  hud.setWorld(world);
+  hud.reset();
+  menu.setMode(m, roomText);
+  shop.close();
+  state = 'playing';
+  menu.close();
+  hud.setVisible(true);
+  sound.start();
+  setPlaying(true);
+  input.requestLock(false); // 新的一局不沿用上一局的準星
+}
+
+// ---------- 區網連線的一局 ----------
+
+// 還在「連線中…」的加入：取消（回安全屋、改玩單人時）
+function cancelPendingJoin() {
+  if (net && !net.world) {
+    net.leave();
+    net = null;
+    joinSeq++;
+    menu.setDeployStatus('');
+  }
+}
+
+function joinServer(i) {
+  const s = serverList()[i];
+  if (!s || mode !== 'safe') return;
+  syncProfile(world, profile);
+  if (net) net.leave();
+  const token = ++joinSeq;
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades });
+  net = c;
+  menu.setDeployStatus('連線中…');
+  c.onReject = (text) => menu.setDeployStatus(text, true);
+  c.onWelcome = async (w) => {
+    // 已經不在出發畫面了（回安全屋、改玩單人）：不進去
+    if (net !== c || mode !== 'safe') {
+      c.leave();
+      return;
+    }
+    await beginRaid();
+    // 存檔的時候連線已經斷了（或又按了一次加入）：當作沒出發
+    if (net !== c) {
+      if (joinSeq === token) {
+        profile.inRaid = false;
+        await saveProfile(true);
+      }
+      return;
+    }
+    world = w;
+    enterRaid('net', hosting ? `你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}　連線中遊戲不會暫停` : '連線中：遊戲不會暫停');
+  };
+  c.onEnd = ({ reason, rejected }) => {
+    if (net === c) onNetEnd(reason, rejected);
+  };
+  c.connect();
+}
+
+// 連線結束：還沒進遊戲就顯示原因；遊戲中被房主結束或斷線，算撤離成功（身上的東西保留）
+function onNetEnd(reason, rejected) {
+  net = null;
+  if (mode !== 'net') {
+    menu.setDeployStatus(rejected || (reason === 'failed' ? '連不上：請確認 IP、房號、對方有沒有開房，以及防火牆' : '連線中斷'), true);
+    return;
+  }
+  const inGame = state === 'playing' || state === 'paused';
+  // 還沒收到自己的裝備就結束了（根本還沒開始）：不管什麼原因都當作沒出發，存檔裡的裝備照舊
+  if (inGame && !world.over && !world.invReceived) {
+    profile.inRaid = false;
+    profile.stats.raids = Math.max(0, profile.stats.raids - 1);
+    saveProfile(true);
+    toSafehouse('連線中斷了，這一局沒有開始');
+    return;
+  }
+  if (inGame && world.over && !world.over.extracted) showDeath(); // 倒地動畫還沒播完就斷線：直接顯示死亡畫面
+  else if (inGame && world.over && world.over.extracted) showExtract();
+  else if (inGame && !world.over && reason === 'lost') {
+    // 連線斷了：算失蹤（和單人時關掉遊戲一樣，不能用斷線保住裝備）
+    world.player.result = { killer: '', weapon: '', rarity: 'common', title: '連線中斷了', reason: '和房主的連線斷了，這一局算失蹤：身上的東西都沒了。' };
+    showDeath();
+  } else if (inGame && !world.over) {
+    const note = reason === 'raid' ? '這一局結束了' : '房主結束了這一局，你帶著身上的東西撤離了';
+    world.player.result = { extracted: true, extract: '', time: world.time, note };
+    showExtract();
+  }
+}
+
+function setPlaying(on) {
+  input.active = on;
+  input.releaseAll();
+  document.body.classList.toggle('playing', on);
+  if (!on) inv.showInv = false;
+}
+
+function resume() {
+  cancelPendingJoin();
+  state = 'playing';
+  menu.close();
+  sound.start();
+  setPlaying(true);
+  if (!inv.open && !shop.open) input.requestLock(); // 搜刮面板還開著（例如搜刮中切到別的視窗）：等關掉面板再鎖
+}
+
+function pause() {
+  if (state !== 'playing' || world.player.dead) return;
+  state = 'paused';
+  shop.close();
+  menu.open('pause');
+  setPlaying(false);
+  if (mode === 'solo') sound.suspend(); // 連線中、安全屋不暫停聲音
+  else if (net) net.sendInput(emptyInput()); // 連線中：馬上放開所有按鍵
+  input.releaseLock();
+}
+
+// 放棄這一局：算失蹤，身上的東西沒了
+function giveUp() {
+  if (mode !== 'solo' && mode !== 'net') return;
+  if (world.over && world.over.extracted) return showExtract();
+  if (net) {
+    net.leave();
+    net = null;
+  }
+  const p = world.player;
+  if (!p.result) p.result = { killer: '', weapon: '', rarity: 'common', title: '你放棄了這一局', reason: '身上的東西都沒了。' };
+  showDeath();
+}
+
+// 滑鼠鎖定被放開（按 ESC）：遊戲中又不是因為開面板，就暫停
+input.onLockChange = (locked) => {
+  // 鎖定晚到（這時已經又開了背包、暫停或死亡）：馬上放開，不然游標不見、點不到介面
+  if (locked && (state !== 'playing' || inv.open || shop.open || world.player.dead)) {
+    input.releaseLock();
+    return;
+  }
+  if (!locked && state === 'playing' && !inv.open && !shop.open && !world.player.dead) pause();
+};
+// 遊戲中滑鼠沒鎖住（例如剛關背包時瀏覽器拒絕重鎖）：點一下畫面就重新鎖定，這一下不會開槍
+canvas.addEventListener('mousedown', () => {
+  if (state === 'playing' && !inv.open && !shop.open && !input.locked && !world.player.dead) {
+    const usable = input.lockUsable;
+    input.requestLock();
+    if (usable) input.suppressFireUntilRelease(); // 鎖不起來（不支援或一直被拒絕）時，點擊就直接開槍
+  }
+});
+
+async function toTitle() {
+  if (net) {
+    net.leave();
+    net = null;
+  }
+  // 在安全屋回標題：先存檔
+  if (mode === 'safe' && world.safehouse && profile) {
+    syncProfile(world, profile);
+    await saveProfile();
+  }
+  mode = 'safe';
+  menu.setMode('safe');
+  shop.close();
+  world = createWorld(seed);
+  renderer.setWorld(world);
+  hud.setWorld(world);
+  hud.reset();
+  state = 'title';
+  menu.open('title');
+  hud.setVisible(false);
+  setPlaying(false);
+}
+
+// 這一局待了幾秒（看真實時間：連線時中途加入，房主那邊的時間早就在跑了）
+function raidSeconds() {
+  return raidStartMs > 0 ? (performance.now() - raidStartMs) / 1000 : 0;
+}
+
+// 撤離成功：身上帶出來的東西存進存檔
+function showExtract() {
+  const o = world.over;
+  const p = world.player;
+  state = 'extracted';
+  const items = [...p.weapons, p.melee, p.armor, p.helmet, p.backpack, ...p.inv].filter(Boolean);
+  const worth = (it) => ITEMS[it.id].value * (it.n || 1);
+  const top = [...items].sort((a, b) => worth(b) - worth(a)).slice(0, 6)
+    .map((it) => ({ name: ITEMS[it.id].name, n: it.n || 1, color: RARITY[ITEMS[it.id].rarity].color }));
+  const sec = Math.floor(o.time);
+  menu.setExtract({
+    extract: o.extract,
+    clock: `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`,
+    count: items.length, // 一疊子彈算一件
+    note: o.note,
+    value: items.reduce((s, it) => s + worth(it), 0),
+    top,
+  });
+  if (profile && profile.inRaid) {
+    profile.loadout = dumpLoadout(p);
+    profile.inRaid = false;
+    profile.stats.extracts++;
+    profile.stats.kills += raidKills;
+    aidAfterRaid(profile, { extracted: Boolean(o.extract), seconds: raidSeconds() });
+    ensureBasics(profile);
+    saveProfile(true);
+  }
+  if (net) {
+    net.leave();
+    net = null;
+  }
+  menu.open('extract');
+  hud.setVisible(false);
+  setPlaying(false);
+  input.releaseLock();
+}
+
+// 死掉、失蹤、放棄：身上的東西沒了（只留下最爛的近戰武器）
+function showDeath() {
+  const o = world.over;
+  if (o && o.extracted) return showExtract(); // 撤離成功的不能被當成死掉（不然裝備會被清掉）
+  state = 'dead';
+  if (profile && profile.inRaid) {
+    profile.loadout = emptyLoadout(dumpItems(world.player.secure ?? []));
+    profile.inRaid = false;
+    profile.stats.deaths++;
+    profile.stats.kills += raidKills;
+    aidAfterRaid(profile, { died: world.player.dead === true, seconds: raidSeconds() });
+    saveProfile(true);
+  }
+  if (net) {
+    net.leave();
+    net = null;
+  }
+  menu.setDeath(o.killer, o.weapon, (RARITY[o.rarity] ?? RARITY.common).color, o.title, o.reason);
+  menu.open('death');
+  setPlaying(false);
+  input.releaseLock();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return; // 長按不要一直切換
+  // 商人、工作檯的面板：ESC、E、Tab 關閉
+  if (shop.open && state === 'playing' && (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Tab')) {
+    shop.close();
+    input.consume(e.code);
+    if (state === 'playing') input.requestLock();
+    return;
+  }
+  // 背包（沒在搜刮時）：E 也可以關（在搜刮時按 E 是停止搜刮，背包跟著關）
+  if (e.code === 'KeyE' && state === 'playing' && inv.open && world.player.looting === null) {
+    inv.closeAll();
+    input.consume(e.code);
+    return;
+  }
+  if (e.code === 'Tab' && state === 'playing' && !world.player.dead) {
+    inv.toggle();
+    return;
+  }
+  // 出發畫面是在門口按 E 打開的：E 也可以關掉（在名字、IP 欄位打字時不算）
+  if (e.code === 'KeyE' && state === 'paused' && menu.current === 'deploy') {
+    const tag = document.activeElement ? document.activeElement.tagName : '';
+    if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA') {
+      e.preventDefault();
+      resume();
+      return;
+    }
+  }
+  // I：新手指引藏起來／顯示
+  if (e.code === 'KeyI' && state === 'playing') {
+    guide.toggle();
+    input.consume(e.code);
+    return;
+  }
+  if (e.code !== 'Escape') return;
+  if (state === 'playing' && inv.open) inv.closeAll(); // ESC 先關背包
+  else if (state === 'playing') pause();
+  else if (!menu.back() && state === 'paused') resume();
+});
+// 切到別的視窗就自動暫停
+window.addEventListener('blur', pause);
+
+// 新手指引：看玩家現在做了什麼，做到的就打勾
+function updateGuide(dt, uiOpen) {
+  const p = world.player;
+  const inRaid = (mode === 'solo' || mode === 'net') && (state === 'playing' || state === 'paused');
+  guide.update(dt, {
+    context: mode === 'safe' && state !== 'title' ? 'safe' : inRaid ? 'raid' : null,
+    visible: state === 'playing' && !uiOpen && !p.dead,
+    lootingStash: Boolean(world.safehouse && world.stash && p.looting === world.stash.id),
+    lootingAny: !world.safehouse && p.looting !== null,
+    invOpen: inv.open && p.looting === null,
+    shop: shop.open ? shop.mode : null,
+    deploy: deployOpened,
+    rangeShot,
+    extracting: p.extractT > 0 || Boolean(p.result && p.result.extracted),
+  });
+}
+
+// 畫面、音效、介面各自取用這一幀的遊戲事件
+function dispatchEvents() {
+  const events = world.events.splice(0);
+  for (const ev of events) {
+    if (ev.type === 'ui') handleUi(ev);
+    else if (ev.type === 'muzzle' && world.safehouse && ev.id === world.player.id) rangeShot = true;
+    // 這一局打倒了幾個（戰績）
+    else if (ev.type === 'death' && ev.by === world.player.id && ev.id !== world.player.id) raidKills++;
+  }
+  for (const handle of [() => renderer.handleEvents(events), () => sound.handle(events, world), () => hud.handleEvents(events, world)]) {
+    try {
+      handle();
+    } catch (err) {
+      if (errors.length < 50) errors.push(String(err && err.stack ? err.stack : err));
+    }
+  }
+}
+
+if (params.has('autotest')) runAutotest();
+else startLoop();
+
+function startLoop() {
+  menu.open('title');
+  api('/api/save').then((r) => r.dir && menu.setSaveWhere(`存檔位置：${r.dir}`)).catch(() => {});
+
+  // 固定 60Hz 更新遊戲邏輯，畫面依螢幕更新率內插，高刷新率螢幕也順
+  let acc = 0;
+  let last = performance.now();
+  let fps = 60;
+  const frame = (now) => {
+    requestAnimationFrame(frame);
+    try {
+      step(now);
+    } catch (err) {
+      // 壞掉的資料只影響這一幀（例如連線時收到奇怪的東西），下一幀照常
+      if (errors.length < 50) errors.push(String(err && err.stack ? err.stack : err));
+      console.error(err);
+    }
+  };
+  const step = (now) => {
+    // 這一幀開始時面板有沒有開（按 E 打開商人、工作檯是在下面處理遊戲事件時才打開的，要從這裡開始比）
+    const wasOpen = inv.open || shop.open;
+    const dt = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    if (dt > 0) fps += (1 / dt - fps) * 0.05;
+    // 連線中：暫停選單開著時遊戲照樣進行（只是站著不動）
+    const running = state === 'playing' || state === 'dead' || (mode === 'net' && state === 'paused');
+    if (running) {
+      input.uiOpen = inv.open || shop.open;
+      input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open;
+      acc += dt;
+      while (acc >= SIM_DT) {
+        const pressed = input.takePressed();
+        if (pressed.has('F3') || pressed.has('Backquote')) debug = !debug;
+        const cmd = state === 'playing' ? input.command(renderer, pressed, world.player.slot) : emptyInput();
+        cmd.actions = inv.drain();
+        if (mode === 'net') {
+          if (net) net.sendInput(cmd);
+          // 自己的面向馬上跟著滑鼠轉（房主那邊也照這個方向開槍）
+          const p = world.player;
+          if (Number.isFinite(cmd.aimX) && !p.dead) p.angle = p.pangle = Math.atan2(cmd.aimY - p.y, cmd.aimX - p.x);
+        } else if (!world.mirror) {
+          stepWorld(world, cmd); // 連線結束後留下的鏡像世界不能自己跑（角色、子彈只有畫面用的欄位）
+        }
+        acc -= SIM_DT;
+      }
+      dispatchEvents();
+      syncSafehouse(dt);
+      syncRaidSecure();
+      if (state === 'playing' && world.over && world.over.extracted) showExtract();
+      else if (state === 'playing' && world.over && world.time - world.player.deathTime > 1.2) showDeath();
+    }
+    inv.update(world);
+    if (profile) shop.update(world, profile);
+    const uiOpen = inv.open || shop.open;
+    // 開背包、面板時放開滑鼠讓你點物品；關掉時再鎖回去
+    if (!wasOpen && uiOpen) input.releaseLock();
+    if (wasOpen && !uiOpen) {
+      input.suppressFireUntilRelease();
+      if (state === 'playing' && !world.player.dead) input.requestLock();
+    }
+    document.body.classList.toggle('ui-open', uiOpen);
+    // 面前可以互動的東西：畫框線、顯示「E 搜索」提示
+    const p = world.player;
+    const target = state === 'playing' && !p.dead && p.looting === null && !uiOpen ? findInteractable(world, p) : null;
+    renderer.target = target;
+    hud.setPrompt(target);
+    // 選單或背包開著時不畫準星、鏡頭也不跟滑鼠偏移
+    const mouse = state === 'playing' && !uiOpen ? input.mouse : { x: input.mouse.x, y: input.mouse.y, inside: false };
+    // 內插：單人用遊戲邏輯的進度；連線用「離上次收到畫面狀態過了多久」
+    const alpha = mode === 'net' ? Math.min(1, (performance.now() - world.snapAt) / (SIM_DT * 1000)) : acc / SIM_DT;
+    renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
+    if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null });
+    updateGuide(dt, uiOpen);
+  };
+  requestAnimationFrame(frame);
+}
+
+// 自動測試：網址加上 ?autotest，照固定腳本操作並把結果寫到頁面上（給無頭瀏覽器檢查用）
+// 可選參數：x、y 起始位置（格），ax、ay 滑鼠在畫面上的位置（像素），aim=1 按住右鍵，fire=1 最後一段按住左鍵，
+//           hold=最後一段的步數，menu=畫面名稱（截選單的圖），weapon=玩家主武器 id（近戰武器 id 就拿出近戰武器），
+//           lineup=1 把 5 個拾荒者排在玩家北邊、各拿一種武器（檢查外觀用）；lineup=enemies 排各種敵人
+function runAutotest() {
+  // 地圖總覽（企劃用）：整張地圖畫成一張圖，圖片資料寫到頁面上
+  if (params.get('mapview') === '1') {
+    menu.close();
+    statusEl.textContent = JSON.stringify({ ok: true, png: renderOverview(renderer, world).toDataURL('image/png') });
+    return;
+  }
+  if (params.has('menu')) menu.open(params.get('menu'));
+  else menu.close();
+  hud.setVisible(!params.has('menu'));
+  let result;
+  try {
+    const num = (k, d) => (params.has(k) ? Number(params.get(k)) : d);
+    // 安全屋：safehouse=1（shop=trade 或 bench 打開商人、工作檯的面板；tab=upgrade 工作檯的升級分頁；rich=1 有 5 萬元）
+    if (params.get('safehouse') === '1') {
+      profile = newProfile();
+      refreshTrader(profile);
+      world = createSafehouse(profile, 1);
+      mode = 'safe';
+      renderer.setWorld(world);
+      hud.setWorld(world);
+      if (params.get('shop')) shop.show(params.get('shop'));
+      if (['upgrade', 'affix', 'ammo'].includes(params.get('tab'))) shop.tab = params.get('tab');
+      // 做子彈的畫面：裝彈台 2 級、身上有一些火藥和彈芯
+      if (params.get('tab') === 'ammo') {
+        profile.upgrades.reloader = 2;
+        world.player.inv.push(makeItem(world, 'loot_powder', 5), makeItem(world, 'loot_core', 1));
+      }
+      if (params.get('rich') === '1') profile.money = 50000;
+    }
+    const p = world.player;
+    p.x = p.px = num('x', world.safehouse ? p.x : 60.5);
+    p.y = p.py = num('y', world.safehouse ? p.y : 62.5);
+    const wid = params.get('weapon');
+    if (wid && WEAPONS[wid]) {
+      p.weapons[0] = makeItem(world, wid);
+      p.inv.push(makeItem(world, defaultAmmo(WEAPONS[wid].caliber), 60));
+    } else if (wid && MELEE[wid]) {
+      p.melee = makeItem(world, wid);
+      p.slot = 2;
+    }
+    if (params.get('lineup') === '1') {
+      const ids = ['pistol_old', 'smg_worn', 'shotgun_pump', 'rifle_ar', 'sniper_bolt'];
+      world.entities.filter((e) => e.kind === 'npc').slice(0, 5).forEach((e, i) => {
+        e.x = e.px = p.x - 4.4 + i * 2.2;
+        e.y = e.py = p.y - num('dist', 6);
+        e.home = { x: e.x, y: e.y };
+        e.weapons = [makeItem(world, ids[i])];
+        e.armor = null;
+        e.angle = e.pangle = -Math.PI / 2; // 背對玩家，才不會一開始就被發現
+        e.look = e.angle;
+      });
+    }
+    // lineup=enemies：這張地圖上的各種敵人排成一排（檢查外觀用；加 map=mine 看黑石礦場的）
+    if (params.get('lineup') === 'enemies') {
+      ['merc', 'boss', 'foreman', 'dog', 'zombie', 'mistman', 'bear'].filter((t) => world.entities.some((x) => x.type === t)).forEach((type, i) => {
+        const e = world.entities.find((x) => x.kind === 'npc' && x.type === type && !x.lined);
+        if (!e) return;
+        e.lined = true;
+        e.x = e.px = p.x - 4.4 + i * 2.2;
+        e.y = e.py = p.y - num('dist', 5);
+        e.home = { x: e.x, y: e.y };
+        e.angle = e.pangle = -Math.PI / 2;
+        e.look = e.angle;
+        e.state = 'idle';
+        e.stateT = 99;
+      });
+    }
+    // walk=0：站在原地不走（靶場試槍用）；tx、ty：瞄準地圖上的這一格；secure=1：安全包裡放一件東西
+    const lineup = params.get('lineup') === '1' || params.get('lineup') === 'enemies' || params.get('walk') === '0';
+    if (params.get('secure') === '1') (p.secure ??= []).push(makeItem(world, 'loot_goldbar', 2));
+    // crouch=1：蹲下；hp=數字：設定生命（看血量警告）
+    if (params.get('crouch') === '1') p.crouching = true;
+    if (params.has('hp')) p.hp = num('hp', p.hp);
+    const mouse = { x: num('ax', VIEW_W / 2 - 150), y: num('ay', VIEW_H / 2 - 95), inside: true };
+    const aiming = params.get('aim') === '1';
+    const firing = params.get('fire') === '1';
+    renderer.render(1, 0, mouse, debug); // 先畫一幀，鏡頭位置才正確（第一步就開槍時瞄準點才不會算錯）
+    const plan = [
+      { n: lineup ? 0 : 40, moveY: -1 },
+      { n: lineup ? 0 : 30, moveX: -1, sprint: true },
+      { n: num('hold', 60), aiming, fireHeld: firing },
+    ];
+    let steps = 0;
+    let total = 0;
+    for (const { n, ...cmd } of plan) {
+      for (let i = 0; i < n; i++) {
+        const m = params.has('tx') ? { x: num('tx', 0), y: num('ty', 0) } : renderer.screenToWorld(mouse.x, mouse.y);
+        // 開火時每 15 步點一下，半自動武器也會射
+        const tap = cmd.fireHeld && i % 15 === 0;
+        stepWorld(world, { ...emptyInput(), ...cmd, firePressed: tap, aimX: m.x, aimY: m.y });
+        dispatchEvents();
+        const t0 = performance.now();
+        renderer.render(1, SIM_DT, mouse, debug);
+        total += performance.now() - t0;
+        steps++;
+      }
+    }
+    hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile ? profile.money : null });
+    // 介面檢查：inv=1 打開背包；loot=N 搜最近的箱子並先揭露 N 件；allitems=1 把所有物品擺出來看圖示
+    if (params.get('allitems') === '1') {
+      const items = Object.keys(ITEMS).map((id) => makeItem(world, id, ITEMS[id].stack > 1 ? 2 : 1));
+      const c = addContainer(world, { kind: 'pile', x: p.x, y: p.y, items, revealed: items.length });
+      p.looting = c.id;
+    } else if (params.has('loot')) {
+      let best = null;
+      for (const c of world.containers) if (!best || Math.hypot(c.x - p.x, c.y - p.y) < Math.hypot(best.x - p.x, best.y - p.y)) best = c;
+      p.looting = best.id;
+      // live=1 遊戲會繼續跑：站到箱子旁邊，不然離太遠會自動關掉
+      if (params.get('live') === '1') {
+        p.x = p.px = best.x;
+        p.y = p.py = best.y + 0.9;
+      }
+      best.revealed = Math.min(best.items.length, num('loot', 1));
+      best.searchT = 0.3;
+    }
+    if (params.get('inv') === '1') inv.showInv = true;
+    inv.update(world);
+    if (profile) shop.update(world, profile);
+    renderer.target = p.looting === null && !inv.open ? findInteractable(world, p) : null;
+    hud.setPrompt(renderer.target);
+    renderer.render(1, 0, mouse, debug);
+    if (params.get('sheet') === '1') {
+      hud.setVisible(false);
+      renderer.drawSpriteSheet();
+    }
+    const inWall = world.map.isSolid(Math.floor(p.x), Math.floor(p.y));
+    const states = {};
+    for (const e of world.entities) {
+      if (e.kind !== 'npc') continue;
+      const k = e.dead ? (e.gibbed ? 'gibbed' : 'dead') : e.state;
+      states[k] = (states[k] ?? 0) + 1;
+    }
+    result = {
+      ok: errors.length === 0 && !inWall,
+      errors,
+      steps,
+      avgFrameMs: Number((total / steps).toFixed(2)),
+      visMs: Number(renderer.stats.visMs.toFixed(2)),
+      rays: renderer.stats.rays,
+      bullets: world.bullets.length,
+      player: { x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)), hp: Math.ceil(p.hp), mag: p.weapons[p.slot]?.mag ?? -1 },
+      npcs: states,
+    };
+  } catch (err) {
+    result = { ok: false, errors: [...errors, String(err && err.stack ? err.stack : err)] };
+  }
+  statusEl.textContent = JSON.stringify(result);
+  // live=1：做完以後遊戲繼續跑（測試滑鼠拖曳這類介面操作用），身上的東西寫在 #status 的 data-live
+  if (params.get('live') === '1') {
+    const ids = (list) => list.map((s) => (s ? `${s.id}:${s.n}` : null));
+    const loop = () => {
+      requestAnimationFrame(loop);
+      try {
+        stepWorld(world, { ...emptyInput(), actions: inv.drain() });
+        dispatchEvents();
+        inv.update(world);
+        renderer.render(1, SIM_DT, { x: VIEW_W / 2, y: VIEW_H / 2, inside: false }, debug);
+        const p = world.player;
+        const c = p.looting !== null ? world.containerById.get(p.looting) : null;
+        statusEl.dataset.live = JSON.stringify({
+          inv: ids(p.inv),
+          secure: ids(p.secure ?? []),
+          loot: c ? ids(c.items) : null,
+          stash: world.stash ? ids(world.stash.items) : null,
+          w: p.weapons.map((w) => w?.id ?? null),
+          slot: p.slot,
+          melee: p.melee?.id ?? null,
+          errors,
+        });
+      } catch (err) {
+        if (errors.length < 50) errors.push(String(err && err.stack ? err.stack : err));
+      }
+    };
+    requestAnimationFrame(loop);
+  }
+}

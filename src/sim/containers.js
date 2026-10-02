@@ -1,0 +1,251 @@
+import { PLAYER } from '../config.js';
+import { ITEMS, RARITY, AMMO } from '../data/items.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS } from '../data/loot.js';
+import { B, CONTAINER_KIND, REACH_BLOCK } from './tiles.js';
+import { castRayMask, angleDiff } from './visibility.js';
+import { makeItem, sameStack } from './inventory.js';
+import { emitNoise } from './noise.js';
+import { lockAt, keyFor } from './doors.js';
+import { AFFIX_CATS, FOUND_AFFIX_CHANCE, rollAffixes } from '../data/affixes.js';
+import { weaponStats } from './stats.js';
+
+// 容器（純邏輯）：地圖上的木箱、櫃子…、倒下的人、丟在地上的東西。
+// 容器：{ id, kind, x, y, tile?, items: [...], revealed: 已揭露幾件, searchT: 目前這件搜了多久 }
+
+const reachRay = { dist: 0, tx: 0, ty: 0, hit: false };
+
+// 依類別分好的物品清單（掉落用）。special 的物品只有特定敵人身上有，箱子裡不會出現
+const POOLS = {};
+for (const d of Object.values(ITEMS)) if (!d.special && !d.noPool) (POOLS[d.cat] ??= []).push(d);
+
+export function pickWeighted(rng, table) {
+  const entries = Object.entries(table).filter(([, w]) => w > 0);
+  let r = rng.float() * entries.reduce((s, [, w]) => s + w, 0);
+  for (const [k, w] of entries) {
+    r -= w;
+    if (r < 0) return k;
+  }
+  return entries[entries.length - 1][0];
+}
+
+// 抽一件物品：先抽類別，再抽稀有度（只從這個類別有的稀有度裡抽），最後隨機一件
+export function rollItem(world, rng, cats, rarityTable) {
+  const pool = POOLS[pickWeighted(rng, cats)];
+  const byRarity = {};
+  for (const d of pool) (byRarity[d.rarity] ??= []).push(d);
+  const table = {};
+  for (const [r, w] of Object.entries(rarityTable)) if (byRarity[r] && w > 0) table[r] = w;
+  const list = Object.keys(table).length ? byRarity[pickWeighted(rng, table)] : pool;
+  const d = list[Math.floor(rng.float() * list.length)];
+  const it = makeItem(world, d.id, 1);
+  if (d.cat === 'ammo') {
+    const [lo, hi] = AMMO_ROLL[d.caliber] ?? AMMO_ROLL.default;
+    it.n = rng.int(lo, hi);
+  }
+  else if (d.cat === 'valuable' || d.cat === 'material') it.n = rng.int(1, Math.max(1, Math.ceil(d.stack / 3)));
+  // 武器、護甲偶爾自帶一條詞條（只會是 1～2 階）
+  if (AFFIX_CATS.includes(d.cat) && rng.chance(FOUND_AFFIX_CHANCE)) it.aff = rollAffixes(rng, d.cat, d.rarity, 1, { 1: 70, 2: 30 }, d.id);
+  if (d.cat === 'weapon') it.mag = rng.int(0, weaponStats(it).mag);
+  else if (it.max) it.dur = Math.round(it.max * rng.range(0.4, 1));
+  return it;
+}
+
+function rollContents(world, rng, kind) {
+  const t = CONTAINERS[kind];
+  if (rng.chance(t.empty)) return [];
+  const n = rng.int(t.count[0], t.count[1]);
+  const items = [];
+  for (let i = 0; i < n; i++) items.push(rollItem(world, rng, t.cats, t.rarity));
+  return items;
+}
+
+export function addContainer(world, c) {
+  c.id = world.nextContainerId++;
+  c.revealed = c.revealed ?? 0;
+  c.searchT = 0;
+  world.containers.push(c);
+  world.containerById.set(c.id, c);
+  if (c.tile !== undefined) world.containerAt.set(c.tile, c);
+  return c;
+}
+
+// 做子彈的素材：箱子、炸藥庫和火藥庫、敵人身上另外擲（用自己的亂數，原本的內容不受影響）
+export function rollCraftLoot(world, rng) {
+  const roll = (list, out) => {
+    for (const r of list ?? []) {
+      if (!rng.chance(r.chance)) continue;
+      out.push(makeItem(world, r.id, rng.int(r.n[0], r.n[1])));
+    }
+  };
+  const sites = (world.buildings ?? []).filter((b) => Object.hasOwn(SITE_LOOT, b.name));
+  for (const c of world.containers) {
+    if (c.tile === undefined) continue;
+    roll(EXTRA_LOOT[c.kind], c.items);
+    const b = sites.find((s) => c.x > s.x && c.x < s.x + s.w && c.y > s.y && c.y < s.y + s.h);
+    if (b) roll(SITE_LOOT[b.name][c.kind], c.items);
+  }
+  for (const e of world.entities) {
+    if (e.kind === 'npc' && EXTRA_DROPS[e.type]) roll(EXTRA_DROPS[e.type], (e.carry ??= []));
+  }
+}
+
+// 開場時替地圖上每個可搜刮的地物產生內容（依種子，每次都一樣）
+export function setupContainers(world, rng) {
+  const map = world.map;
+  for (let y = 0; y < map.h; y++) {
+    for (let x = 0; x < map.w; x++) {
+      const kind = CONTAINER_KIND[map.getBlock(x, y)];
+      if (!kind) continue;
+      addContainer(world, { kind, x: x + 0.5, y: y + 0.5, tile: y * map.w + x, items: rollContents(world, rng, kind) });
+    }
+  }
+}
+
+// 敵人身上帶的東西（生成時就決定好）：子彈和雜物；武器、護甲是身上裝備的那些
+// ammoId：沒有槍的（野獸）是 null　table：雜物的掉落表（loot.js 的 CARRY）
+export function rollNpcCarry(world, rng, ammoId, table = NPC_CARRY) {
+  const items = ammoId ? [makeItem(world, ammoId, rng.int(6, 20))] : [];
+  const n = rng.int(table.count[0], table.count[1]);
+  for (let i = 0; i < n; i++) items.push(rollItem(world, rng, table.cats, table.rarity));
+  return items;
+}
+
+// 倒下的人變成可以搜的容器：武器、護甲、頭盔、身上的東西
+export function makeCorpseContainer(world, e) {
+  const items = [];
+  for (const w of e.weapons) if (w) items.push(w);
+  if (e.melee) items.push(e.melee);
+  if (e.armor) items.push(e.armor);
+  if (e.helmet) items.push(e.helmet);
+  if (e.backpack) items.push(e.backpack);
+  items.push(...(e.inv ?? []), ...(e.carry ?? []));
+  return addContainer(world, { kind: 'corpse', entityId: e.id, x: e.x, y: e.y, items, name: e.name });
+}
+
+// 放進安全屋的倉庫：同種的先疊上去，剩下的開新格子。放不下回傳 false（什麼都不動）
+export function putInStash(stash, it) {
+  const d = ITEMS[it.id];
+  let free = 0;
+  for (const s of stash.items) if (sameStack(s, it) && d.stack > 1) free += d.stack - s.n;
+  const slots = (stash.capacity ?? MAX_CONTAINER_ITEMS) - stash.items.length;
+  if (free < it.n && slots <= 0) return false;
+  let left = it.n;
+  for (const s of stash.items) {
+    if (left <= 0 || !sameStack(s, it) || d.stack <= 1) continue;
+    const k = Math.min(left, d.stack - s.n);
+    s.n += k;
+    left -= k;
+  }
+  if (left > 0) {
+    it.n = left;
+    stash.items.push(it);
+  }
+  stash.revealed = stash.items.length;
+  return true;
+}
+
+// 一個容器（地上一堆）最多幾件、地上最多幾堆：防止有人一直加入丟東西，把開房的電腦拖慢
+export const MAX_CONTAINER_ITEMS = 48;
+export const MAX_PILES = 300;
+
+// 丟在地上：附近已經有一堆（還放得下）就疊在那堆，不用搜就看得到。地上放不下了就回傳 null
+export function dropToGround(world, x, y, item) {
+  let pile = null;
+  let piles = 0;
+  for (const c of world.containers) {
+    if (c.kind !== 'pile') continue;
+    piles++;
+    if (!pile && c.items.length < MAX_CONTAINER_ITEMS && Math.hypot(c.x - x, c.y - y) < 0.8) pile = c;
+  }
+  if (!pile && piles >= MAX_PILES) return null;
+  if (!pile) pile = addContainer(world, { kind: 'pile', x, y, items: [] });
+  pile.items.push(item);
+  pile.revealed = pile.items.length;
+  return pile;
+}
+
+export function containerName(c) {
+  if (c.kind === 'corpse') return `${c.name}的屍體`;
+  if (c.kind === 'pile') return '地上的東西';
+  if (c.kind === 'stashbox') return '倉庫';
+  return CONTAINERS[c.kind].name;
+}
+
+// 手伸不伸得到：中間不能隔著牆、窗、樹（目標格子本身不算）
+function reachable(world, p, x, y, tx, ty) {
+  const dx = x - p.x;
+  const dy = y - p.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-6) return true;
+  const r = castRayMask(world.map, REACH_BLOCK, p.x, p.y, dx / d, dy / d, d, reachRay);
+  return !r.hit || (r.tx === tx && r.ty === ty);
+}
+
+// 容器伸不伸手拿得到（搜刮中每一步都會檢查）
+export function canReach(world, p, c) {
+  const tx = c.tile !== undefined ? c.tile % world.map.w : -9999;
+  const ty = c.tile !== undefined ? Math.floor(c.tile / world.map.w) : -9999;
+  return reachable(world, p, c.x, c.y, tx, ty);
+}
+
+// 面前最近、可以互動的東西（門或容器）。畫面上的「E 搜索」提示也用這個
+export function findInteractable(world, p) {
+  const map = world.map;
+  const cx = Math.floor(p.x);
+  const cy = Math.floor(p.y);
+  let best = null;
+  let bestScore = Infinity;
+  const consider = (target, x, y, tx, ty, range) => {
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d > range || !reachable(world, p, x, y, tx, ty)) return;
+    const facing = Math.cos(angleDiff(Math.atan2(y - p.y, x - p.x), p.angle));
+    const score = d - facing * 0.5;
+    if (score < bestScore) {
+      bestScore = score;
+      best = target;
+    }
+  };
+  for (let y = cy - 2; y <= cy + 2; y++) {
+    for (let x = cx - 2; x <= cx + 2; x++) {
+      const b = map.getBlock(x, y);
+      if (b === B.DOOR || b === B.DOOR_OPEN) consider({ kind: 'door', x, y, open: b === B.DOOR_OPEN }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
+      if (b === B.LOCKED) {
+        const lock = lockAt(world, x, y);
+        consider({ kind: 'locked', x, y, lock, key: keyFor(p, lock)?.id ?? null }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
+      }
+      if (b === B.GENERATOR) consider({ kind: 'generator', x, y, started: world.raid ? world.raid.generatorAt >= 0 : false }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
+      // 安全屋：工作檯、出發的門
+      if (b === B.BENCH) consider({ kind: 'bench', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+      if (b === B.EXIT) consider({ kind: 'exit', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+      const c = map.inBounds(x, y) ? world.containerAt.get(y * map.w + x) : null;
+      if (c) consider({ kind: 'container', c }, c.x, c.y, x, y, PLAYER.interactRange);
+    }
+  }
+  for (const c of world.containers) {
+    if (c.tile !== undefined || !c.items.length) continue;
+    consider({ kind: 'container', c }, c.x, c.y, -9999, -9999, 1.3);
+  }
+  // 商人：隔著櫃台也能交易
+  for (const e of world.entities) {
+    if (e.kind === 'merchant') consider({ kind: 'trader', x: e.x - 0.5, y: e.y - 0.5, id: e.id }, e.x, e.y, -9999, -9999, 2.8);
+  }
+  return best;
+}
+
+// 搜刮：一件一件揭露，稀有度越高越久。每揭露一件會發出一點聲音
+export function searchTick(world, p, c, dt) {
+  if (c.revealed >= c.items.length) return;
+  if (c.searchTick === world.tick) return; // 這一步已經有人搜過了（進度大家共用，先拿先贏）
+  c.searchTick = world.tick;
+  c.searchT += dt;
+  const it = c.items[c.revealed];
+  if (c.searchT < RARITY[ITEMS[it.id].rarity].reveal) return;
+  c.searchT = 0;
+  c.revealed++;
+  emitNoise(world, c.x, c.y, 5, 'search', p.id);
+  world.events.push({ type: 'reveal', id: p.id, rarity: ITEMS[it.id].rarity });
+}
+
+export function isAmmo(id) {
+  return Boolean(AMMO[id]);
+}

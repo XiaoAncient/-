@@ -1,0 +1,392 @@
+import { VIEW_W, VIEW_H, TILE } from '../config.js';
+import { canHear, playerHearMul } from '../sim/noise.js';
+
+// 畫面特效：槍口火光、火花與血、血跡、聲音漣漪、受擊方向、命中提示。（飛行中的子彈由 renderer 直接畫）
+// 只用來「看」，不影響遊戲邏輯，所以這裡可以用 Math.random。
+
+const TAU = Math.PI * 2;
+const RIPPLE_RGB = {
+  step: [207, 200, 184],
+  gun: [240, 160, 64],
+  shout: [224, 90, 74],
+  door: [201, 168, 112],
+  impact: [240, 208, 128],
+  reload: [170, 170, 170],
+  search: [190, 170, 130],
+  swing: [200, 200, 200],
+  whistle: [240, 240, 200],
+  generator: [240, 200, 80],
+  meleeHit: [224, 110, 90],
+  explosion: [255, 150, 60],
+  smoke: [200, 200, 200],
+  // 野獸的叫聲：狗叫、霧屍低吼、霧中人尖嘯
+  bark: [224, 120, 70],
+  groan: [150, 190, 120],
+  shriek: [200, 220, 235],
+  roar: [230, 130, 60],
+};
+
+// 傷害數字用的 3×5 像素數字
+const DIGITS = {
+  0: ['###', '#.#', '#.#', '#.#', '###'],
+  1: ['.#.', '##.', '.#.', '.#.', '###'],
+  2: ['###', '..#', '###', '#..', '###'],
+  3: ['###', '..#', '.##', '..#', '###'],
+  4: ['#.#', '#.#', '###', '..#', '..#'],
+  5: ['###', '#..', '###', '..#', '###'],
+  6: ['###', '#..', '###', '#.#', '###'],
+  7: ['###', '..#', '.#.', '.#.', '.#.'],
+  8: ['###', '#.#', '###', '#.#', '###'],
+  9: ['###', '#.#', '###', '..#', '###'],
+};
+
+// 畫一串像素數字（置中），s：放大倍數
+export function drawDigits(ctx, text, cx, cy, color, s = 1) {
+  const str = String(text);
+  const w = str.length * 4 * s - s;
+  let x = Math.round(cx - w / 2);
+  const y = Math.round(cy - 2.5 * s);
+  for (const pass of [0, 1]) {
+    ctx.fillStyle = pass ? color : 'rgba(0,0,0,0.85)';
+    let xx = x;
+    for (const ch of str) {
+      const rows = DIGITS[ch];
+      if (rows) {
+        rows.forEach((row, j) => {
+          for (let i = 0; i < 3; i++) {
+            if (row[i] !== '#') continue;
+            if (pass) ctx.fillRect(xx + i * s, y + j * s, s, s);
+            else ctx.fillRect(xx + i * s - 1, y + j * s - 1, s + 2, s + 2); // 黑框
+          }
+        });
+      }
+      xx += 4 * s;
+    }
+  }
+}
+
+function rand(a, b) {
+  return a + Math.random() * (b - a);
+}
+
+export class Effects {
+  constructor() {
+    this.settings = { gore: true, shake: true, ripples: true, damageNumbers: true };
+    this.reset();
+  }
+
+  reset() {
+    this.flashes = [];
+    this.slashes = [];
+    this.particles = [];
+    this.decals = [];
+    this.ripples = [];
+    this.hurtArcs = [];
+    this.hurtFlash = 0;
+    this.marker = null;
+    this.kick = { x: 0, y: 0 };
+    this.blasts = []; // 爆炸的火光（蓋在黑暗上面，遠處也看得到）
+    this.numbers = []; // 跳出來的傷害數字
+  }
+
+  // isVisible(x, y)：那個位置現在在不在玩家視野內
+  handle(events, world, isVisible) {
+    const p = world.player;
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'bulletEnd':
+          if (ev.hit === 'wall') this.burst(ev.x, ev.y, 5, [230, 200, 120], 3, 0.25);
+          break;
+        case 'muzzle':
+          if (ev.bow) break; // 弩沒有火光，也不晃鏡頭
+          this.flashes.push({ x: ev.x, y: ev.y, angle: ev.angle, age: 0, own: ev.id === p.id });
+          if (ev.id === p.id && this.settings.shake) {
+            this.kick.x -= Math.cos(ev.angle) * 2;
+            this.kick.y -= Math.sin(ev.angle) * 2;
+          }
+          break;
+        case 'slash':
+          // 揮砍的刀光
+          this.slashes.push({ x: ev.x, y: ev.y, angle: ev.angle, reach: ev.reach, age: 0 });
+          if (ev.id === p.id && this.settings.shake) {
+            this.kick.x += Math.cos(ev.angle) * 1.5;
+            this.kick.y += Math.sin(ev.angle) * 1.5;
+          }
+          break;
+        case 'hit':
+          if (ev.bounced || ev.damage < 1.5) {
+            // 彈開、擦傷：只有火花，沒有血
+            this.burst(ev.x, ev.y, 5, [220, 220, 200], 3.5, 0.2);
+          } else {
+            this.burst(ev.x, ev.y, ev.headshot || ev.melee ? 12 : 6, [140, 18, 18], 2.5, 0.45);
+            this.decals.push({ x: ev.x + rand(-0.3, 0.3), y: ev.y + rand(-0.3, 0.3), r: rand(1.5, 3), a: 0.5 });
+          }
+          if (ev.id === p.id) {
+            this.hurtArcs.push({ angle: Math.atan2(ev.fromY - p.y, ev.fromX - p.x), age: 0 });
+            this.hurtFlash = 1;
+          }
+          if (ev.by === p.id && ev.id !== p.id) {
+            this.marker = { age: 0, head: ev.headshot && !ev.bounced, kill: false, bounced: ev.bounced };
+            if (this.settings.damageNumbers) this.addNumber(ev);
+          }
+          break;
+        case 'death':
+          if (ev.gibbed && this.settings.gore) {
+            // 肉塊：往中彈方向濺出一大片血
+            this.burst(ev.x, ev.y, 28, [150, 20, 18], 5, 0.6);
+            for (let i = 0; i < 7; i++) {
+              const a = ev.angle + rand(-0.9, 0.9);
+              const d = rand(0.3, 2.2);
+              this.decals.push({ x: ev.x + Math.cos(a) * d, y: ev.y + Math.sin(a) * d, r: rand(1.5, 4), a: 0.6 });
+            }
+            this.decals.push({ x: ev.x, y: ev.y, r: 3, a: 0.7, grow: 6 });
+          } else {
+            // 倒地：血從身體下面慢慢擴散（屍體往中彈方向倒，血在身體中段）
+            this.decals.push({ x: ev.x + Math.cos(ev.angle) * 0.3, y: ev.y + Math.sin(ev.angle) * 0.3, r: 2, a: 0.65, grow: 7 });
+          }
+          if (ev.by === p.id && ev.id !== p.id && this.marker) this.marker.kill = true;
+          break;
+        case 'explode': {
+          // 手榴彈爆炸：火光、火花、煙、地上燒焦的痕跡；離得近鏡頭會晃
+          this.blasts.push({ x: ev.x, y: ev.y, r: ev.radius || 6, age: 0 });
+          this.burst(ev.x, ev.y, 40, [255, 190, 90], 9, 0.45);
+          this.burst(ev.x, ev.y, 24, [120, 115, 105], 4, 1.1);
+          this.decals.push({ x: ev.x, y: ev.y, r: 7, a: 0.6, scorch: true });
+          const d = Math.hypot(ev.x - p.x, ev.y - p.y);
+          if (d < 18 && this.settings.shake) {
+            const k = (1 - d / 18) * 6;
+            const a = rand(0, TAU);
+            this.kick.x += Math.cos(a) * k;
+            this.kick.y += Math.sin(a) * k;
+          }
+          break;
+        }
+        case 'stun':
+          // 巨熊撞上牆：一圈碎石
+          this.burst(ev.x, ev.y, 16, [150, 140, 120], 4, 0.5);
+          break;
+        case 'smoke':
+          this.burst(ev.x, ev.y, 14, [190, 190, 185], 3, 0.8);
+          break;
+        case 'noise': {
+          // 聽得到、但看不到的聲音，畫成漣漪提示（位置有誤差，越遠越不準）
+          const n = ev.noise;
+          if (!this.settings.ripples) break;
+          if (n.sourceId === p.id || p.dead || !canHear(world, n, p.x, p.y, playerHearMul(n.kind)) || isVisible(n.x, n.y)) break;
+          const fuzz = Math.hypot(n.x - p.x, n.y - p.y) * 0.1;
+          this.ripples.push({
+            x: n.x + rand(-fuzz, fuzz),
+            y: n.y + rand(-fuzz, fuzz),
+            kind: n.kind,
+            age: 0,
+            life: n.kind === 'step' ? 0.7 : 1.2,
+          });
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    if (this.decals.length > 300) this.decals.splice(0, this.decals.length - 300);
+  }
+
+  // 傷害數字：同一個人一瞬間被打好幾下（霰彈）就加在一起
+  addNumber(ev) {
+    const dmg = Number.isFinite(ev.damage) ? ev.damage : 0;
+    const same = this.numbers.find((n) => n.id === ev.id && n.age < 0.12);
+    if (same) {
+      same.dmg += dmg;
+      same.head = same.head || (ev.headshot && !ev.bounced);
+      same.crit = same.crit || ev.crit;
+      same.bounced = same.bounced && ev.bounced;
+      same.age = 0;
+      return;
+    }
+    this.numbers.push({ id: ev.id, x: ev.x + rand(-0.25, 0.25), y: ev.y - 0.5, dmg, head: ev.headshot && !ev.bounced, crit: Boolean(ev.crit), bounced: ev.bounced, age: 0, life: ev.crit ? 1.3 : 0.9 });
+  }
+
+  burst(x, y, n, rgb, speed, life) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, TAU);
+      const s = speed * rand(0.3, 1.3);
+      this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: life * rand(0.6, 1.2), rgb });
+    }
+  }
+
+  update(dt) {
+    // 數量上限：一下子來太多（例如一連串爆炸）只留最新的，畫面不會卡住
+    const cap = (list, n) => {
+      if (list.length > n) list.splice(0, list.length - n);
+    };
+    cap(this.particles, 3000);
+    cap(this.blasts, 8);
+    cap(this.flashes, 64);
+    cap(this.slashes, 32);
+    cap(this.ripples, 48);
+    cap(this.hurtArcs, 8);
+    cap(this.numbers, 24);
+    const age = (list, life) => {
+      let k = 0;
+      for (const it of list) {
+        it.age += dt;
+        if (it.age < (it.life ?? life)) list[k++] = it;
+      }
+      list.length = k;
+    };
+    age(this.flashes, 0.05);
+    age(this.slashes, 0.14);
+    age(this.particles);
+    age(this.ripples);
+    age(this.hurtArcs, 1.2);
+    age(this.blasts, 0.35);
+    age(this.numbers);
+    for (const q of this.particles) {
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      q.vx *= 0.9;
+      q.vy *= 0.9;
+    }
+    for (const d of this.decals) {
+      if (d.grow > 0) {
+        const g = Math.min(d.grow, dt * 6);
+        d.r += g;
+        d.grow -= g;
+      }
+    }
+    const k = Math.exp(-18 * dt);
+    this.kick.x *= k;
+    this.kick.y *= k;
+    this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.5);
+    if (this.marker) {
+      this.marker.age += dt;
+      if (this.marker.age > 0.3) this.marker = null;
+    }
+  }
+
+  // 地上的血跡（畫在黑暗之前，所以視野外會變暗）
+  drawDecals(ctx, ox, oy) {
+    for (const d of this.decals) {
+      ctx.fillStyle = d.scorch ? `rgba(18,16,14,${d.a})` : `rgba(62,6,6,${d.a})`;
+      ctx.beginPath();
+      ctx.ellipse(d.x * TILE - ox, d.y * TILE - oy, d.r, d.r * 0.75, 0, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  // 只在視野範圍內畫的東西（呼叫前已經裁切好）
+  drawInView(ctx, ox, oy) {
+    for (const q of this.particles) {
+      const [r, g, b] = q.rgb;
+      ctx.fillStyle = `rgba(${r},${g},${b},${1 - q.age / q.life})`;
+      ctx.fillRect(Math.round(q.x * TILE - ox), Math.round(q.y * TILE - oy), 1, 1);
+    }
+    for (const f of this.flashes) if (!f.own) this.drawFlash(ctx, f, ox, oy);
+    for (const s of this.slashes) {
+      const t = s.age / 0.14;
+      ctx.strokeStyle = `rgba(235,235,225,${(0.6 * (1 - t)).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(s.x * TILE - ox, s.y * TILE - oy, s.reach * TILE * 0.85, s.angle - 0.8 + t * 0.4, s.angle + 0.6 + t * 0.4);
+      ctx.stroke();
+    }
+  }
+
+  drawFlash(ctx, f, ox, oy) {
+    const x = Math.round(f.x * TILE - ox);
+    const y = Math.round(f.y * TILE - oy);
+    ctx.fillStyle = 'rgba(255,220,140,0.55)';
+    ctx.fillRect(x - 2, y - 2, 5, 5);
+    ctx.fillStyle = '#fff4cc';
+    ctx.fillRect(x - 1, y, 3, 1);
+    ctx.fillRect(x, y - 1, 1, 3);
+  }
+
+  // 蓋在黑暗上面的提示：自己的槍口火光、聲音漣漪、受擊方向
+  drawOverlay(ctx, ox, oy, sx, sy) {
+    for (const f of this.flashes) if (f.own) this.drawFlash(ctx, f, ox, oy);
+    for (const b of this.blasts) {
+      const t = b.age / 0.35;
+      const x = b.x * TILE - ox;
+      const y = b.y * TILE - oy;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, b.r * TILE * (0.6 + 0.6 * t));
+      g.addColorStop(0, `rgba(255,240,200,${(0.95 * (1 - t)).toFixed(3)})`);
+      g.addColorStop(0.4, `rgba(255,170,70,${(0.6 * (1 - t)).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - b.r * TILE * 1.3, y - b.r * TILE * 1.3, b.r * TILE * 2.6, b.r * TILE * 2.6);
+    }
+
+    for (const r of this.ripples) {
+      const t = r.age / r.life;
+      const [R, G, B] = Object.hasOwn(RIPPLE_RGB, r.kind) ? RIPPLE_RGB[r.kind] : RIPPLE_RGB.step;
+      const color = `rgba(${R},${G},${B},${((1 - t) * 0.85).toFixed(3)})`;
+      let x = r.x * TILE - ox;
+      let y = r.y * TILE - oy;
+      const m = 10;
+      if (x < m || y < m || x > VIEW_W - m || y > VIEW_H - m) {
+        // 畫面外：在螢幕邊緣畫一個指向聲音的小三角形
+        const dx = x - sx;
+        const dy = y - sy;
+        const kx = dx > 0 ? (VIEW_W - m - sx) / dx : dx < 0 ? (m - sx) / dx : Infinity;
+        const ky = dy > 0 ? (VIEW_H - m - sy) / dy : dy < 0 ? (m - sy) / dy : Infinity;
+        const k = Math.min(kx, ky);
+        x = sx + dx * k;
+        y = sy + dy * k;
+        const a = Math.atan2(dy, dx);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * 5, y + Math.sin(a) * 5);
+        ctx.lineTo(x + Math.cos(a + 2.4) * 4, y + Math.sin(a + 2.4) * 4);
+        ctx.lineTo(x + Math.cos(a - 2.4) * 4, y + Math.sin(a - 2.4) * 4);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, 2 + t * (r.kind === 'gun' || r.kind === 'shout' || r.kind === 'shriek' || r.kind === 'bark' || r.kind === 'explosion' || r.kind === 'roar' ? 12 : 6), 0, TAU);
+        ctx.stroke();
+      }
+    }
+
+    // 傷害數字：往上飄、慢慢淡掉。黃色＝爆頭、灰色＝彈開（沒打穿）
+    for (const n of this.numbers) {
+      const t = n.age / n.life;
+      ctx.globalAlpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+      const color = n.bounced ? '#9a9a9a' : n.crit ? '#ff8a3a' : n.head ? '#f0c040' : '#f4f0e6';
+      drawDigits(ctx, Math.round(n.dmg), n.x * TILE - ox, n.y * TILE - oy - t * 12, color, n.head || n.crit ? 2 : 1);
+    }
+    ctx.globalAlpha = 1;
+
+    // 從哪個方向被打：玩家周圍的紅色弧線
+    ctx.lineWidth = 3;
+    for (const h of this.hurtArcs) {
+      ctx.strokeStyle = `rgba(200,30,30,${(1 - h.age / 1.2) * 0.85})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 28, h.angle - 0.35, h.angle + 0.35);
+      ctx.stroke();
+    }
+    if (this.hurtFlash > 0) {
+      ctx.fillStyle = `rgba(110,0,0,${(0.28 * this.hurtFlash).toFixed(3)})`;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+  }
+
+  // 準星上的命中提示：打中白色，爆頭或擊殺紅色
+  drawMarker(ctx, mx, my) {
+    if (!this.marker) return;
+    const x = Math.round(mx);
+    const y = Math.round(my);
+    const big = this.marker.head || this.marker.kill;
+    // 彈開是灰色：告訴你「這子彈打不穿」
+    ctx.fillStyle = this.marker.bounced ? '#7a7a7a' : big ? '#e0443a' : '#f0ece0';
+    const r0 = 4;
+    const r1 = big ? 8 : 7;
+    for (let i = r0; i <= r1; i++) {
+      ctx.fillRect(x - i, y - i, 1, 1);
+      ctx.fillRect(x + i, y - i, 1, 1);
+      ctx.fillRect(x - i, y + i, 1, 1);
+      ctx.fillRect(x + i, y + i, 1, 1);
+    }
+  }
+}

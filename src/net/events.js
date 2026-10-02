@@ -1,0 +1,158 @@
+import { ITEMS, WEAPONS, MELEE, RARITY } from '../data/items.js';
+import { ENEMIES } from '../data/enemies.js';
+import { cleanName, cleanText } from './protocol.js';
+
+// 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
+// 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
+// 所以每一種事件都照表檢查：認得的種類、該有的欄位、合理的範圍；不認得的事件、壞掉的必要欄位一律丟掉。
+// 回傳的是新的物件（只有表上的欄位），原本的物件不會被用到。
+
+const NOISE_KINDS = new Set([
+  'step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 'swing', 'whistle', 'generator', 'meleeHit',
+  'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke',
+]);
+const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key']);
+const THROW_KINDS = new Set(['frag', 'smoke']);
+
+// 欄位種類：
+//   id 整數（不是就 -1）　pos 座標（必要：壞掉就丟掉整個事件）　pos? 座標（可以沒有）　ang 角度
+//   bool　gun／melee 武器 id（必要）　item 物品 id（不認得就 null）　rarity　beast（必要）
+//   text、name、sid 字串　reach、blast、dmg、n 有範圍的數字
+const S = {
+  muzzle: { id: 'id', weapon: 'gun', angle: 'ang', sx: 'pos', sy: 'pos', x: 'pos', y: 'pos', bow: 'bool', noise: 'noiseR' },
+  slash: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang', reach: 'reach', hit: 'bool' },
+  swing: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang' },
+  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?' },
+  death: { id: 'id', by: 'id', x: 'pos', y: 'pos', angle: 'ang', gibbed: 'bool' },
+  bulletEnd: { x: 'pos', y: 'pos', hit: 'hitKind' },
+  extractOpen: { extract: 'sid', kind: 'exKind', x: 'pos', y: 'pos' },
+  extractClose: { extract: 'sid', kind: 'exKind', x: 'pos', y: 'pos' },
+  extracted: { id: 'id', extract: 'sid' },
+  join: { id: 'id', name: 'name' },
+  leave: { id: 'id', x: 'pos?', y: 'pos?' },
+  notice: { id: 'id', text: 'text' },
+  reveal: { id: 'id', rarity: 'rarity' },
+  pickup: { id: 'id' },
+  equip: { id: 'id' },
+  moved: { id: 'id' },
+  bleedStart: { id: 'id' },
+  bleedStop: { id: 'id' },
+  dryfire: { id: 'id' },
+  generatorStart: { id: 'id' },
+  useStart: { id: 'id', item: 'item' },
+  healed: { id: 'id', item: 'item' },
+  repaired: { id: 'id', item: 'item', dur: 'n', max: 'n' },
+  lunge: { id: 'id', beast: 'beast', x: 'pos', y: 'pos', angle: 'ang' },
+  bite: { id: 'id', beast: 'beast', x: 'pos', y: 'pos', angle: 'ang', hit: 'bool' },
+  throw: { id: 'id', x: 'pos', y: 'pos', kind: 'throwKind' },
+  land: { x: 'pos', y: 'pos', kind: 'throwKind' },
+  smoke: { x: 'pos', y: 'pos' },
+  explode: { x: 'pos', y: 'pos', radius: 'blast' },
+  charge: { id: 'id', x: 'pos', y: 'pos', angle: 'ang' },
+  stun: { id: 'id', x: 'pos', y: 'pos' },
+  unlock: { id: 'id', x: 'pos', y: 'pos', key: 'item' },
+  alerted: { id: 'id', by: 'id', beast: 'beast' },
+  reloaded: { id: 'id' },
+};
+
+// 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
+const CAP = { explode: 4, smoke: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const DEFAULT_CAP = 24;
+
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// 檢查一個欄位。回傳 undefined 表示整個事件要丟掉
+function field(kind, v, size) {
+  switch (kind) {
+    case 'id':
+      return Number.isInteger(v) ? v : -1;
+    case 'pos':
+    case 'pos?':
+      if (!isNum(v)) return kind === 'pos' ? undefined : null;
+      return clamp(v, -8, size + 8);
+    case 'ang':
+      return isNum(v) ? v : 0;
+    case 'bool':
+      return v === true;
+    case 'gun':
+      return typeof v === 'string' && Object.hasOwn(WEAPONS, v) ? v : undefined;
+    case 'melee':
+      return typeof v === 'string' && Object.hasOwn(MELEE, v) ? v : undefined;
+    case 'item':
+      return typeof v === 'string' && Object.hasOwn(ITEMS, v) ? v : null;
+    case 'rarity':
+      return typeof v === 'string' && Object.hasOwn(RARITY, v) ? v : 'common';
+    case 'beast':
+      return typeof v === 'string' && Object.hasOwn(ENEMIES, v) ? v : undefined;
+    case 'text':
+      return cleanText(v);
+    case 'name':
+      return cleanName(v);
+    case 'sid':
+      return typeof v === 'string' ? v.slice(0, 8) : '';
+    case 'exKind':
+      return typeof v === 'string' && EXTRACT_KINDS.has(v) ? v : 'always';
+    case 'throwKind':
+      return typeof v === 'string' && THROW_KINDS.has(v) ? v : 'frag';
+    case 'hitKind':
+      return v === 'wall' ? 'wall' : 'body';
+    case 'reach':
+      return isNum(v) ? clamp(v, 0.1, 3) : 1;
+    case 'blast':
+      return isNum(v) ? clamp(v, 0.5, 12) : 6;
+    case 'dmg':
+      return isNum(v) ? clamp(v, 0, 1000) : 0;
+    case 'noiseR':
+      return isNum(v) ? clamp(v, 0, 200) : null;
+    case 'n':
+      return isNum(v) ? clamp(v, 0, 1000) : 0;
+    default:
+      return undefined;
+  }
+}
+
+function cleanNoise(n, w, h) {
+  if (!n || typeof n !== 'object' || typeof n.kind !== 'string' || !NOISE_KINDS.has(n.kind)) return null;
+  if (!isNum(n.x) || !isNum(n.y) || !isNum(n.radius)) return null;
+  return {
+    id: Number.isInteger(n.id) ? n.id : 0,
+    x: clamp(n.x, -8, w + 8),
+    y: clamp(n.y, -8, h + 8),
+    radius: clamp(n.radius, 0, 200),
+    kind: n.kind,
+    sourceId: Number.isInteger(n.sourceId) ? n.sourceId : -1,
+    time: isNum(n.time) ? n.time : 0,
+  };
+}
+
+// 檢查一則畫面狀態裡的事件列表，回傳檢查過的新事件
+export function cleanEvents(list, w, h) {
+  const out = [];
+  const count = {};
+  for (const ev of list.slice(0, 256)) {
+    if (!ev || typeof ev !== 'object' || typeof ev.type !== 'string') continue;
+    const type = ev.type;
+    if (type !== 'noise' && !Object.hasOwn(S, type)) continue;
+    count[type] = (count[type] ?? 0) + 1;
+    if (count[type] > (CAP[type] ?? DEFAULT_CAP)) continue;
+    if (type === 'noise') {
+      const noise = cleanNoise(ev.noise, w, h);
+      if (noise) out.push({ type, noise });
+      continue;
+    }
+    const clean = { type };
+    let ok = true;
+    for (const [k, kind] of Object.entries(S[type])) {
+      const size = k === 'y' || k === 'sy' || k === 'fromY' ? h : w;
+      const v = field(kind, ev[k], size);
+      if (v === undefined) {
+        ok = false;
+        break;
+      }
+      if (v !== null) clean[k] = v;
+    }
+    if (ok) out.push(clean);
+  }
+  return out;
+}

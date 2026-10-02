@@ -1,0 +1,140 @@
+import { ITEMS, REMOVED_ITEMS } from '../data/items.js';
+import { STARTER_LOADOUT, sanitizeLoadout, cleanItem, buildLoadout, dumpLoadout } from './loadout.js';
+import { makeItem } from './inventory.js';
+import { cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
+
+// 玩家的存檔（純資料，存在每個人自己電腦的「文件\霧嵐林場\存檔」）：
+//   money 錢、stash 倉庫、loadout 身上的裝備、stats 戰績、trader 商人的貨、inRaid 是不是在一局裡、upgrades 安全屋升級的等級
+//
+// 規則（之後更新也要遵守，存檔才不會壞）：
+//   - 存檔只記物品編號、數量、耐久、錢，不記傷害、價格這些數值（調平衡不影響舊存檔）
+//   - 物品編號永遠不改、不重複使用；真的刪掉的物品寫在 REMOVED_ITEMS，讀檔時換成等值的錢
+//   - 格式有變動：SAVE_VERSION 加一，在 MIGRATIONS 寫一段轉換（每個舊版本都要轉得過來，測試會檢查）
+//   - 讀檔一律經過 sanitizeProfile：存檔被改壞、亂改也不會讓遊戲出錯
+
+export const SAVE_VERSION = 1;
+export const START_MONEY = 1500;
+export const STASH_SLOTS = 60; // 倉庫格數（安全屋升級「倉庫擴建」會再加）
+const MAX_STASH = 200;
+
+// 這個存檔的倉庫有幾格
+export function stashSlots(profile) {
+  return STASH_SLOTS + upgradeBonus(profile.upgrades, 'stash');
+}
+const MAX_MONEY = 1e9;
+
+// 舊版本 → 新版本的轉換：MIGRATIONS[n] 把第 n 版轉成第 n+1 版
+export const MIGRATIONS = {
+  // 第 0 版：還沒有存檔系統的時候（只會出現在測試裡），直接當成新存檔
+  0: () => newProfile(),
+};
+
+export function newProfile() {
+  return {
+    version: SAVE_VERSION,
+    money: START_MONEY,
+    stash: [{ id: 'ammo_9mm', n: 60 }, { id: 'med_bandage', n: 3 }, { id: 'loot_tape', n: 1 }],
+    loadout: JSON.parse(JSON.stringify(STARTER_LOADOUT)),
+    stats: { raids: 0, extracts: 0, deaths: 0, kills: 0 },
+    trader: null,
+    inRaid: false,
+    upgrades: cleanUpgrades(null),
+    aidOk: true, // 免費補給：現在可以領（領了就變 false，打完一局「有算」的才又變 true）
+  };
+}
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const int = (v, lo, hi, d) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d);
+
+// 刪掉的物品：換成等值的錢
+function refund(raw) {
+  if (!isObj(raw) || typeof raw.id !== 'string' || Object.hasOwn(ITEMS, raw.id) || !Object.hasOwn(REMOVED_ITEMS, raw.id)) return 0;
+  return REMOVED_ITEMS[raw.id] * int(raw.n, 1, 9999, 1);
+}
+
+export function sanitizeProfile(raw) {
+  let r = isObj(raw) ? raw : null;
+  if (!r) return newProfile();
+  // 版本轉換：比現在新的存檔（用舊版遊戲打開新存檔）不轉換，盡量照讀
+  let v = int(r.version, 0, SAVE_VERSION, 0);
+  while (v < SAVE_VERSION) {
+    r = MIGRATIONS[v](r);
+    v++;
+  }
+  let money = int(r.money, 0, MAX_MONEY, START_MONEY);
+  const upgrades = cleanUpgrades(r.upgrades);
+  const slots = Math.min(MAX_STASH, stashSlots({ upgrades }));
+  const stashRaw = Array.isArray(r.stash) ? r.stash.slice(0, MAX_STASH * 2) : [];
+  const stash = [];
+  for (const it of stashRaw) {
+    money += refund(it);
+    const c = cleanItem(it);
+    if (c && stash.length < slots) stash.push(c);
+  }
+  const lr = isObj(r.loadout) ? r.loadout : {};
+  for (const k of ['melee', 'armor', 'helmet', 'backpack']) money += refund(lr[k]);
+  for (const it of [...(Array.isArray(lr.weapons) ? lr.weapons : []), ...(Array.isArray(lr.inv) ? lr.inv : []), ...(Array.isArray(lr.secure) ? lr.secure : [])]) money += refund(it);
+  const st = isObj(r.stats) ? r.stats : {};
+  const stats = {};
+  for (const k of ['raids', 'extracts', 'deaths', 'kills']) stats[k] = int(st[k], 0, 1e7, 0);
+  return {
+    version: SAVE_VERSION,
+    money: Math.min(MAX_MONEY, money),
+    stash,
+    loadout: sanitizeLoadout(r.loadout, upgradeBonus(upgrades, 'pockets'), upgradeBonus(upgrades, 'secure')),
+    stats,
+    trader: sanitizeTrader(r.trader),
+    inRaid: r.inRaid === true,
+    upgrades,
+    aidOk: typeof r.aidOk === 'boolean' ? r.aidOk : int(r.aidRaid, -1, 1e7, -1) !== stats.raids,
+  };
+}
+
+// 商人的貨：[{ id, n, price }]
+function sanitizeTrader(t) {
+  if (!isObj(t) || !Array.isArray(t.stock)) return null;
+  const stock = [];
+  for (const s of t.stock.slice(0, 64)) {
+    if (!isObj(s) || typeof s.id !== 'string' || !Object.hasOwn(ITEMS, s.id)) continue;
+    stock.push({ id: s.id, n: int(s.n, 0, 9999, 0), price: int(s.price, 1, MAX_MONEY, 1) });
+  }
+  return { stock, raids: int(t.raids, 0, 1e7, 0) };
+}
+
+// 身上什麼都沒有也不會卡關：最爛的近戰武器一定有
+export function ensureBasics(profile) {
+  if (!profile.loadout.melee) profile.loadout.melee = { id: 'melee_knife', n: 1 };
+  return profile;
+}
+
+// ---------- 存檔資料 ↔ 遊戲裡的物品 ----------
+
+// 倉庫：資料 → 物品（每件都有新的 uid）
+export function buildStash(world, stash) {
+  return stash.map((d) => {
+    const it = makeItem(world, d.id, d.n);
+    if (d.mag !== undefined) it.mag = d.mag;
+    if (d.ammoId) it.ammoId = d.ammoId;
+    if (d.max !== undefined) it.max = d.max;
+    if (d.dur !== undefined) it.dur = d.dur;
+    if (d.aff) it.aff = d.aff.map((a) => ({ ...a }));
+    return it;
+  });
+}
+
+export function dumpItems(items) {
+  return dumpLoadout({ weapons: [], inv: items }).inv;
+}
+
+export { buildLoadout, dumpLoadout };
+
+// 身上會冒險的東西的總價值（出發前用；安全包裡的不算，死了也帶得出去）
+export function loadoutValue(data) {
+  const all = [...data.weapons, data.melee, data.armor, data.helmet, data.backpack, ...data.inv].filter(Boolean);
+  return all.reduce((s, it) => s + ITEMS[it.id].value * (it.n || 1), 0);
+}
+
+// 空手（死了、失蹤）：只留下最爛的近戰武器，和安全包裡的東西
+export function emptyLoadout(secure = []) {
+  return { weapons: [null, null], melee: { id: 'melee_knife', n: 1 }, armor: null, helmet: null, backpack: null, inv: [], secure: Array.isArray(secure) ? secure : [] };
+}

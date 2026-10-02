@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>霧嵐林場（暫名）</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="screen" width="640" height="360"></canvas>
+    <div id="hud" hidden></div>
+    <div id="inv" hidden></div>
+    <div id="shop" hidden></div>
+    <div id="menu">
+      <div class="screen title" data-screen="title">
+        <h1>霧嵐林場</h1>
+        <div class="sub">暫名・原型版本</div>
+        <div class="sub game-version"></div>
+        <nav>
+          <button data-action="start">開始</button>
+          <button data-action="settings">設定</button>
+          <button data-action="help">操作說明</button>
+          <button data-action="saves">存檔管理</button>
+        </nav>
+        <div class="sub save-where"></div>
+      </div>
+
+      <div class="screen" data-screen="saves" hidden>
+        <h2>存檔管理</h2>
+        <div class="sub save-where"></div>
+        <nav>
+          <button data-action="exportSave">匯出存檔（下載一個檔案）</button>
+          <button data-action="importSave">匯入存檔</button>
+          <button data-action="resetSave" class="danger">重新開始（清除存檔）</button>
+          <button data-action="back">返回</button>
+        </nav>
+        <div class="save-status join-status"></div>
+        <input type="file" accept=".json,application/json" class="import-file" hidden>
+      </div>
+
+      <div class="screen" data-screen="pause" hidden>
+        <h2>暫停</h2>
+        <nav>
+          <button data-action="resume">繼續</button>
+          <button data-action="settings">設定</button>
+          <button data-action="help">操作說明</button>
+          <button data-action="title" data-show="safe">回到標題畫面</button>
+          <button data-action="giveUp" data-show="raid" hidden>放棄這一局（身上的東西會失去）</button>
+        </nav>
+        <div class="sub room-info" data-show="net" hidden></div>
+      </div>
+
+      <div class="screen deploy" data-screen="deploy" hidden>
+        <h2>出發</h2>
+        <div class="guide-box deploy-guide" hidden>
+          <div class="guide-title">新手指引：出發</div>
+          <ul>
+            <li><b>單人</b>：只有你和電腦控制的敵人。第一次建議先去「霧嵐林場」熟悉。</li>
+            <li><b>連線伺服器</b>：輸入朋友的 IP 和房號按「加入清單」，清單上看得到這一局是哪張地圖、還剩多久、幾個人，按「進入」加入。大家共用同一套撤離點，打倒別人可以搜他的屍體。</li>
+            <li><b>開房</b>：選好地圖按「在這台電腦開房」，把房號和 IP 告訴朋友。</li>
+            <li>身上的東西會一起帶進去：<b>撤離就帶回來，死了就沒了</b>。不想冒險的東西先放回倉庫（返回安全屋）。</li>
+            <li>一局 25 分鐘，時間到還沒撤離算失蹤，東西也會沒了。</li>
+          </ul>
+          <nav><button data-action="guideDeployOk">知道了</button></nav>
+        </div>
+        <div class="deploy-gear sub"></div>
+        <nav class="row-nav">
+          <button data-action="soloGo" data-map="forest">單人：霧嵐林場</button>
+          <button data-action="soloGo" data-map="mine">單人：黑石礦場</button>
+        </nav>
+        <div class="sub">霧嵐林場：溪流把地圖切成兩半，Boss 祠主、霧中人。黑石礦場：廢棄礦場的山谷，Boss 工頭、巨熊，滿是霧屍的坑道。一局都是 25 分鐘。</div>
+        <h3>連線伺服器</h3>
+        <div class="server-list"></div>
+        <div class="form">
+          <label class="row"><span class="name">你的名字</span><input type="text" maxlength="12" data-setting="name" placeholder="玩家"></label>
+          <label class="row"><span class="name">伺服器 IP</span><input type="text" maxlength="64" class="add-host" placeholder="例如 192.168.1.23"></label>
+          <label class="row"><span class="name">房號</span><input type="text" inputmode="numeric" maxlength="6" class="add-code" placeholder="6 位數字"></label>
+        </div>
+        <nav class="row-nav">
+          <button data-action="serverAdd">加入清單</button>
+          <button data-action="serverRefresh">重新整理</button>
+          <button data-action="hostHere">在這台電腦開房</button>
+          <button data-action="hostStop" hidden>結束房間</button>
+        </nav>
+        <label class="row"><span class="name">開房的地圖</span><select class="host-map"><option value="forest">霧嵐林場</option><option value="mine">黑石礦場</option><option value="rotate">輪流（每一局換一張）</option></select></label>
+        <div class="host-info"></div>
+        <div class="join-status deploy-status"></div>
+        <nav><button data-action="deployBack">返回安全屋</button></nav>
+      </div>
+
+      <div class="screen" data-screen="settings" hidden>
+        <h2>設定</h2>
+        <div class="form">
+          <label class="row"><span class="name">主音量</span><input type="range" min="0" max="100" step="5" data-setting="volume"><span class="val" data-value="volume"></span></label>
+          <label class="row"><span class="name">滑鼠靈敏度</span><input type="range" min="20" max="300" step="10" data-setting="sensitivity"><span class="val" data-value="sensitivity"></span></label>
+          <label class="row"><input type="checkbox" data-setting="shake"><span>開槍時鏡頭晃動</span></label>
+          <label class="row"><input type="checkbox" data-setting="ripples"><span>聲音提示（聽得到但看不到的聲音顯示成漣漪）</span></label>
+          <label class="row"><input type="checkbox" data-setting="damageNumbers"><span>打中時跳出傷害數字（黃色＝爆頭、灰色＝彈開）</span></label>
+          <label class="row"><input type="checkbox" data-setting="gore"><span>血腥效果（一瞬間的重擊會把人打成肉塊）</span></label>
+          <label class="row"><input type="checkbox" data-setting="hints"><span>畫面下方顯示操作提示</span></label>
+          <label class="row"><input type="checkbox" data-setting="guide"><span>新手指引（第一次進安全屋、地圖時，左邊列出可以做的事）</span></label>
+        </div>
+        <nav class="row-nav"><button data-action="resetGuide">重新顯示新手指引</button><button data-action="back">返回</button></nav>
+        <div class="sub guide-note"></div>
+      </div>
+
+      <div class="screen" data-screen="help" hidden>
+        <h2>操作說明</h2>
+        <table class="keys">
+          <tr><td>WASD</td><td>移動</td><td>左鍵</td><td>射擊、揮砍（按住連續）</td></tr>
+          <tr><td>Shift</td><td>奔跑（不能開槍）</td><td>右鍵</td><td>精準瞄準：視野變窄、看更遠</td></tr>
+          <tr><td>C</td><td>蹲下（安靜、不容易被發現）</td><td>R</td><td>換彈</td></tr>
+          <tr><td>E</td><td>開門、搜索箱子和屍體</td><td>1 / 2 / 3 / Q</td><td>切換武器（3 是近戰）</td></tr>
+          <tr><td>Tab</td><td>背包</td><td>T</td><td>切換子彈種類</td></tr>
+          <tr><td>H</td><td>快速治療（自動挑醫療品）</td><td>ESC</td><td>暫停</td></tr>
+          <tr><td>G</td><td>丟破片手榴彈（丟向滑鼠）</td><td>F</td><td>丟煙霧彈（誰都看不穿）</td></tr>
+          <tr><td>I</td><td>新手指引藏起來／顯示</td><td>E</td><td>也可以關掉背包、商人、工作檯</td></tr>
+        </table>
+        <ul class="tips">
+          <li>安全屋：倉庫箱放東西、商人買賣、工作檯修理護甲／改造詞條／升級安全屋，從東邊的門出發。帶進地圖的東西死了就沒了，倉庫裡的東西很安全</li>
+          <li>子彈會飛：打遠處移動中的目標要提前量；被打時橫著跑可以閃掉一部分子彈</li>
+          <li>敵人頭上的 <b class="q">？</b> 是起疑、<b class="ex">！</b> 是發現你了</li>
+          <li>野狗成群、跑得和你一樣快，看不到你也聞得到：走進淺水甩掉牠們，或躲進屋裡關門（牠們不會開門）</li>
+          <li>霧屍會被槍聲引過去；聽到低吼就知道附近有。打頭最有效</li>
+          <li>黑沼裡的霧中人幾乎看不見，靠聽的：蹲著慢慢走。牠皮很硬，要帶穿甲彈</li>
+          <li>上鎖的門要帶對的鑰匙（放在背包裡），裡面有保險箱和武器箱</li>
+          <li>黑石礦場的巨熊低頭蓄力之後會直線衝過來：往旁邊閃，牠撞到牆、樹會暈一下，那時候最好打</li>
+          <li>黑石礦場的坑道閘門要帶「坑道閘門鑰匙」才能撤離</li>
+          <li>聽到換彈的聲音，就是反擊的機會</li>
+          <li>關著的門和灌木擋不住子彈，但擋得住視線</li>
+          <li>搜箱子要花時間，稀有度越高越久；搜的時候會發出聲音</li>
+          <li>流血會一直掉血，記得用繃帶或醫療包止血</li>
+        </ul>
+        <nav><button data-action="back">返回</button></nav>
+      </div>
+
+      <div class="screen extract" data-screen="extract" hidden>
+        <h2>撤離成功</h2>
+        <div class="summary"></div>
+        <nav>
+          <button data-action="toSafehouse">回到安全屋</button>
+        </nav>
+      </div>
+
+      <div class="screen death" data-screen="death" hidden>
+        <h2>你死了</h2>
+        <div class="killer"></div>
+        <nav>
+          <button data-action="toSafehouse">回到安全屋</button>
+        </nav>
+      </div>
+    </div>
+  </div>
+  <pre id="status"></pre>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

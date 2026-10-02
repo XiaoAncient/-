@@ -1,0 +1,506 @@
+import { createWorld } from '../sim/world.js';
+import { SECURE_BASE, SECURE_MAX, SECURE_CATS } from '../sim/inventory.js';
+import { PLAYER, NPC, GAME_VERSION } from '../config.js';
+import { ITEMS, MELEE, WEAPONS, AMMO, defaultAmmo } from '../data/items.js';
+import { cleanName, cleanText } from './protocol.js';
+import { ENEMIES } from '../data/enemies.js';
+import { cleanAffixes } from '../data/affixes.js';
+import { cleanMapId } from '../data/maps.js';
+import { cleanEvents } from './events.js';
+import { BLOCK_INFO } from '../sim/tiles.js';
+
+const MAX_ENTITY_ID = 1e7;
+const STALE_SNAPS = 120; // 這麼多則畫面狀態（約 2 秒）沒收到的角色、地上的東西就拿掉（房主送一堆很遠的東西也不會越積越多）
+const MAX_LOOT = 64; // 一個容器最多幾件
+const MAX_ENTITIES = 1024; // 鏡像世界最多幾個角色（房主亂送也不會無限增加）
+const MAX_DROPS = 512; // 地上的東西、屍體最多幾個
+const MAX_MAP_CHANGES = 4096; // 一則畫面狀態最多改幾格地圖
+const PLACEHOLDER = () => ({ uid: -1, id: null, n: 1 }); // 還不知道是什麼的東西（只知道有幾件）
+
+// 加入房間的那一邊：自己不跑遊戲邏輯，只把房主送來的畫面狀態套到一份「鏡像世界」上。
+// 鏡像世界的地圖、容器、拾荒者一開始由同一個種子產生，和房主的一模一樣（編號也一樣），
+// 之後每一步用房主的資料覆蓋。畫面、音效、介面照舊讀 world，不用知道自己是不是在連線。
+//
+// 房主也可能是不可信任的：收到的資料一律檢查型別，壞掉的就忽略，不會讓遊戲當掉。
+
+const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const int = (v, d = -1) => (Number.isInteger(v) ? v : d);
+const str = (v, d = '') => (typeof v === 'string' ? v.slice(0, 64) : d);
+const itemId = (v) => (typeof v === 'string' && Object.hasOwn(ITEMS, v) ? v : null);
+// 位置限制在地圖附近：太大的數字會讓畫面的迴圈（視線計算）跑不完
+const pos = (v, d, max) => Math.max(-8, Math.min(max + 8, num(v, d)));
+
+// mapId：房主這一局是哪一張地圖（不認得的當成霧嵐林場）
+export function createMirror(seed, myId, mapId) {
+  const world = createWorld(seed >>> 0, null, { players: 0, map: cleanMapId(mapId) });
+  world.mirror = true;
+  world.events.length = 0;
+  for (const c of world.containers) {
+    c.items = [];
+    c.revealed = 0;
+  }
+  for (const e of world.entities) {
+    e.seenTick = -Infinity;
+    if (e.kind === 'npc') {
+      e.carry = [];
+      e.armor = null;
+      e.helmet = null;
+    }
+  }
+  world.snapAt = 0; // 收到最後一次畫面狀態的時間（畫面內插用）
+  world.snapSeq = 0; // 收到第幾則畫面狀態（自己數，不用房主送的步數：房主送什麼都不影響清理）
+  world.localAim = true; // 自己的面向由這台電腦的滑鼠決定（房主那邊也是照這個方向開槍）
+  world.player = makeStub(world, myId, 'p');
+  world.player.name = '你';
+  world.players.push(world.player);
+  return world;
+}
+
+// 鏡像世界裡的角色：只有畫面需要的欄位
+function makeStub(world, id, k) {
+  const e = {
+    id, kind: k === 'n' ? 'npc' : 'player', name: k === 'n' ? '拾荒者' : '玩家', type: k === 'n' ? 'scav' : undefined,
+    x: 0, y: 0, px: 0, py: 0, angle: 0, pangle: 0, radius: k === 'n' ? NPC.radius : PLAYER.radius,
+    hp: PLAYER.hp, maxHp: PLAYER.hp, dead: false, slot: 0, weapons: [null, null], melee: null,
+    armor: null, helmet: null, backpack: null, inv: [], swing: null, state: 'idle', awareness: 0,
+    stamina: PLAYER.staminaMax, looting: null, using: null, result: null, fresh: true,
+  };
+  world.entities.push(e);
+  world.byId.set(id, e);
+  return e;
+}
+
+// 手上武器的外觀：畫面只需要 id
+function setWeapon(e, o) {
+  const melee = o.m === 1;
+  const w = typeof o.w === 'string' && Object.hasOwn(melee ? MELEE : WEAPONS, o.w) ? o.w : null;
+  if (melee) {
+    if (!e.melee || e.melee.id !== w) e.melee = w ? { id: w } : null;
+    e.slot = 2;
+  } else {
+    if (!e.weapons[0] || e.weapons[0].id !== w) e.weapons = [w ? { id: w } : null, null];
+    e.slot = 0;
+  }
+}
+
+function applyEntity(world, e, o) {
+  const x = pos(o.x, e.x, world.map.w);
+  const y = pos(o.y, e.y, world.map.h);
+  const a = num(o.a, e.angle);
+  // 剛出現的角色不要從 (0,0) 滑過來
+  e.px = e.fresh ? x : e.x;
+  e.py = e.fresh ? y : e.y;
+  e.pangle = e.fresh ? a : e.angle;
+  e.fresh = false;
+  e.x = x;
+  e.y = y;
+  if (e !== world.player || !world.localAim) e.angle = a;
+  if (e !== world.player) {
+    setWeapon(e, o);
+    if (e.kind === 'player') e.crouching = o.cr === 1;
+  }
+  const sw = Array.isArray(o.sw) && typeof o.sw[0] === 'string' && Object.hasOwn(MELEE, o.sw[0]) ? { weapon: o.sw[0], t: num(o.sw[1]), struck: true } : null;
+  e.swing = sw;
+  const dead = o.d === 1;
+  if (dead && !e.dead) e.deathTime = world.time;
+  e.dead = dead;
+  if (dead) {
+    e.deathAngle = num(o.da);
+    e.gibbed = o.g === 1;
+    e.corpse = int(o.c, undefined);
+  }
+  if (e.kind === 'npc') {
+    e.state = o.s === 'c' ? 'combat' : o.s === 'q' ? 'investigate' : 'idle';
+    // 敵人的種類（外觀）：只接受認得的種類
+    const type = typeof o.t === 'string' && Object.hasOwn(ENEMIES, o.t) ? o.t : 'scav';
+    if (type !== e.type) {
+      e.type = type;
+      e.name = ENEMIES[type].name;
+      e.beast = Boolean(ENEMIES[type].beast);
+      e.radius = ENEMIES[type].radius ?? NPC.radius;
+    }
+    e.bite = o.bt !== undefined ? { t: Math.max(0, num(o.bt)), struck: true } : null;
+    e.charge = o.cs === 1 ? { phase: 'windup' } : o.cs === 2 ? { phase: 'run' } : o.cs === 3 ? { phase: 'stun' } : null;
+  } else if (typeof o.nm === 'string' && e !== world.player) {
+    e.name = cleanName(o.nm);
+  }
+}
+
+// 自己的完整狀態
+function applyMe(world, me) {
+  const p = world.player;
+  applyEntity(world, p, me);
+  p.hp = num(me.hp, p.hp);
+  p.maxHp = num(me.mh, p.maxHp);
+  p.stamina = num(me.st, p.stamina);
+  p.staminaMax = Math.max(1, Math.min(60, num(me.sx, p.staminaMax ?? PLAYER.staminaMax)));
+  p.pocketBonus = Math.max(0, Math.min(20, int(me.pk, 0)));
+  p.secureBonus = Math.max(0, Math.min(SECURE_MAX - SECURE_BASE, int(me.sb, 0)));
+  p.exhausted = me.ex === true;
+  p.crouching = me.cr === true;
+  p.sprinting = me.sp === true;
+  p.aiming = me.am === true;
+  p.slot = [0, 1, 2].includes(me.sl) ? me.sl : p.slot;
+  p.reloadT = num(me.rl);
+  p.bleeding = me.bl === true;
+  p.bloom = num(me.bm);
+  p.moving = me.mv === true;
+  p.fireCd = num(me.fc);
+  p.noise = num(me.nz);
+  p.vx = num(me.vx);
+  p.vy = num(me.vy);
+  p.regen = me.rg ? {} : null;
+  p.boost = me.bo && typeof me.bo === 'object' ? { t: num(me.bo.t), free: me.bo.f === 1, regen: 1 } : null;
+  p.looting = Number.isInteger(me.lt) ? me.lt : null;
+  p.extractT = num(me.et);
+  p.extractId = typeof me.ei === 'string' ? me.ei : null;
+  p.using = me.us && typeof me.us === 'object' && itemId(me.us.id)
+    ? { uid: int(me.us.uid), id: me.us.id, t: num(me.us.t), total: Math.max(0.01, num(me.us.total, 1)) }
+    : null;
+  if (me.res && typeof me.res === 'object') p.result = cleanResult(me.res);
+  if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
+  if (me.inv && typeof me.inv === 'object') {
+    applyInventory(p, me.inv);
+    world.invReceived = true; // 收到自己的裝備了：這一局真的開始了
+  }
+  if (me.lk && typeof me.lk === 'object') applyLoot(world, me.lk);
+}
+
+// cats：這個欄位可以放的類別（放錯欄位的不要，例如武器欄放子彈，介面會出錯）
+function cleanItem(it, cats) {
+  if (!it || typeof it !== 'object' || !itemId(it.id)) return null;
+  const d = ITEMS[it.id];
+  if (cats && !cats.includes(d.cat)) return null;
+  const out = { uid: int(it.uid), id: it.id, n: Math.max(1, Math.min(d.stack ?? 1, int(it.n, 1))) };
+  const aff = cleanAffixes(it.aff, d.cat, d.rarity, it.id);
+  if (aff) out.aff = aff;
+  if (d.cat === 'weapon') {
+    const cal = WEAPONS[it.id].caliber;
+    out.mag = Math.max(0, int(it.mag, 0));
+    out.ammoId = itemId(it.ammoId) && AMMO[it.ammoId]?.caliber === cal ? it.ammoId : defaultAmmo(cal);
+  }
+  if (it.dur !== undefined) out.dur = num(it.dur);
+  if (it.max !== undefined) out.max = num(it.max, 1);
+  if (it.cls !== undefined) out.cls = int(it.cls, 0);
+  return out;
+}
+
+function applyInventory(p, inv) {
+  const w = Array.isArray(inv.weapons) ? inv.weapons : [];
+  p.weapons = [cleanItem(w[0], ['weapon']), cleanItem(w[1], ['weapon'])];
+  p.melee = cleanItem(inv.melee, ['melee']);
+  p.armor = cleanItem(inv.armor, ['armor']);
+  p.helmet = cleanItem(inv.helmet, ['helmet']);
+  p.backpack = cleanItem(inv.backpack, ['backpack']);
+  p.inv = Array.isArray(inv.inv) ? inv.inv.slice(0, 64).map((it) => cleanItem(it)).filter(Boolean) : [];
+  p.secure = Array.isArray(inv.secure) ? inv.secure.slice(0, SECURE_MAX).map((it) => cleanItem(it, SECURE_CATS)).filter(Boolean) : [];
+}
+
+function applyLoot(world, lk) {
+  const id = int(lk.id);
+  if (id < 0) return;
+  let c = world.containerById.get(id);
+  if (!c) {
+    // 箱子、櫃子是種子產生的，本來就有；新的只可能是地上的東西、屍體，而且要是自己正在搜的那個
+    if (id !== world.player.looting || (lk.kind !== 'pile' && lk.kind !== 'corpse')) return;
+    c = { id, kind: lk.kind, x: pos(lk.x, 0, world.map.w), y: pos(lk.y, 0, world.map.h), items: [], revealed: 0, searchT: 0, name: cleanName(lk.name) };
+    world.containers.push(c);
+    world.containerById.set(id, c);
+  }
+  if (Array.isArray(lk.items)) {
+    const shown = lk.items.slice(0, MAX_LOOT).map((it) => cleanItem(it)).filter(Boolean);
+    const total = Math.max(shown.length, Math.min(MAX_LOOT, int(lk.count, shown.length)));
+    c.items = [...shown, ...Array.from({ length: total - shown.length }, PLACEHOLDER)];
+  }
+  // 搜到幾件：不能超過真的送來的東西（佔位的不算搜到）
+  const known = c.items.findIndex((it) => !it || !it.id);
+  c.revealed = Math.max(0, Math.min(known < 0 ? c.items.length : known, int(lk.revealed, 0)));
+  c.need = Math.max(0.1, Math.min(10, num(lk.need, 1))); // 正在搜的那一件要搜幾秒（進度條用）
+  c.searchT = num(lk.searchT);
+}
+
+function cleanResult(r) {
+  const out = {};
+  if (r.extracted === true) {
+    out.extracted = true;
+    out.extract = str(r.extract);
+    out.time = num(r.time);
+  } else {
+    out.killer = cleanName(r.killer);
+    out.weapon = str(r.weapon);
+    out.rarity = ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(r.rarity) ? r.rarity : 'common';
+    if (r.title) out.title = str(r.title);
+    if (r.reason) out.reason = cleanText(r.reason);
+  }
+  return out;
+}
+
+// 地上的東西、屍體：位置、有幾件東西（內容要搜的時候才送）
+function applyContainers(world, list, cx, cy, range) {
+  const seen = new Set();
+  let drops = world.containers.reduce((n, c) => n + (c.kind === 'pile' || c.kind === 'corpse' ? 1 : 0), 0);
+  for (const c of list.slice(0, 512)) {
+    if (!Array.isArray(c)) continue;
+    const [id, kind, x, y, n, name, entityId, hasWeapon] = c;
+    if (!Number.isInteger(id) || id <= 0 || id > MAX_ENTITY_ID || (kind !== 'pile' && kind !== 'corpse')) continue;
+    seen.add(id);
+    let m = world.containerById.get(id);
+    if (!m) {
+      if (drops >= MAX_DROPS) continue;
+      drops++;
+      m = { id, kind, x: num(x), y: num(y), items: [], revealed: 0, searchT: 0 };
+      world.containers.push(m);
+      world.containerById.set(id, m);
+    }
+    m.x = pos(x, m.x, world.map.w);
+    m.y = pos(y, m.y, world.map.h);
+    m.name = cleanName(name);
+    m.seenTick = world.snapSeq;
+    if (Number.isInteger(entityId) && entityId >= 0) m.entityId = entityId;
+    // 畫面只需要「有幾件」和「武器還在不在屍體上」
+    const owner = m.entityId !== undefined ? world.byId.get(m.entityId) : null;
+    const inst = owner ? (owner.slot === 2 ? owner.melee : owner.weapons[owner.slot]) : null;
+    if (world.player.looting !== id) {
+      const count = Math.max(0, Math.min(MAX_LOOT, int(n, 0)));
+      // 裡面是什麼要搜的時候才知道：先放「只知道有幾件」的佔位（不算已經搜到）
+      m.items = hasWeapon === 1 && inst ? [inst, ...Array.from({ length: Math.max(0, count - 1) }, PLACEHOLDER)] : Array.from({ length: count }, PLACEHOLDER);
+      m.revealed = 0;
+    }
+  }
+  // 附近應該看得到、但這次沒送的地上物品：已經被撿光了
+  const keep = (c) => {
+    if ((c.kind !== 'pile' && c.kind !== 'corpse') || seen.has(c.id) || world.player.looting === c.id) return true;
+    // 附近沒送：地上的東西被撿光了（屍體留著）；很遠的、太久沒送的：拿掉，再送來時重新加
+    const far = Math.hypot(c.x - cx, c.y - cy) > range - 2;
+    return far ? world.snapSeq - (c.seenTick ?? -Infinity) <= STALE_SNAPS : c.kind !== 'pile';
+  };
+  if (!world.containers.every(keep)) {
+    world.containers = world.containers.filter((c) => {
+      if (keep(c)) return true;
+      world.containerById.delete(c.id);
+      return false;
+    });
+  }
+}
+
+// 地圖的改動（開門、開鎖…）：[格子, 方塊]。只接受認得的方塊，最多 max 個；本來就一樣的不用改
+export function applyMapChanges(world, list, max) {
+  const map = world.map;
+  for (const ch of list.slice(0, max)) {
+    if (!Array.isArray(ch) || !Number.isInteger(ch[0]) || ch[0] < 0 || ch[0] >= map.block.length) continue;
+    const b = ch[1];
+    if (!Number.isInteger(b) || b < 0 || b >= BLOCK_INFO.length || map.block[ch[0]] === b) continue;
+    map.setBlock(ch[0] % map.w, Math.floor(ch[0] / map.w), b);
+  }
+}
+
+// 套用一則畫面狀態。回傳 false 表示格式不對（忽略）
+export function applySnapshot(world, s, range = 42) {
+  if (!s || typeof s !== 'object' || s.t !== 's') return false;
+  world.snapSeq = (world.snapSeq ?? 0) + 1;
+  world.tick = int(s.k, world.tick);
+  world.time = num(s.tm, world.time);
+  if (Array.isArray(s.mp)) applyMapChanges(world, s.mp, MAX_MAP_CHANGES);
+  if (s.me && typeof s.me === 'object') applyMe(world, s.me);
+  const p = world.player;
+  if (Array.isArray(s.e)) {
+    const seen = new Set();
+    for (const o of s.e.slice(0, 512)) {
+      if (!o || typeof o !== 'object' || !Number.isInteger(o.i) || o.i <= 0 || o.i > MAX_ENTITY_ID || o.i === p.id) continue;
+      let e = world.byId.get(o.i);
+      if (!e) {
+        if (world.entities.length >= MAX_ENTITIES) continue;
+        e = makeStub(world, o.i, o.k === 'n' ? 'n' : 'p');
+      }
+      seen.add(o.i);
+      applyEntity(world, e, o);
+      e.seenTick = world.snapSeq;
+    }
+    // 附近應該看得到、但這次沒送的角色：已經走遠了（或是用種子產生的初始位置，房主那邊早就不在這裡）。
+    // 先拿掉，之後再送來時重新加入，不會留下站著不動的殘影
+    const keep = (e) => e === p || seen.has(e.id) || (Math.hypot(e.x - p.x, e.y - p.y) > range - 2 && world.snapSeq - (e.seenTick ?? -Infinity) <= STALE_SNAPS);
+    if (!world.entities.every(keep)) {
+      world.entities = world.entities.filter((e) => {
+        if (keep(e)) return true;
+        world.byId.delete(e.id);
+        return false;
+      });
+    }
+  }
+  if (Array.isArray(s.b)) {
+    world.bullets = s.b.filter(Array.isArray).slice(0, 512).map(([x, y, px, py, dx, dy, tr, bolt]) => ({
+      x: num(x), y: num(y), px: num(px), py: num(py), dx: num(dx), dy: num(dy), traveled: num(tr), bolt: bolt === 1,
+    }));
+  }
+  if (Array.isArray(s.c)) applyContainers(world, s.c, p.x, p.y, range);
+  if (Array.isArray(s.rd)) {
+    s.rd.forEach((v, i) => {
+      const st = world.raid.extracts[i];
+      if (!st || !Number.isInteger(v)) return;
+      st.enabled = (v & 1) !== 0;
+      st.open = (v & 2) !== 0;
+    });
+  }
+  world.raid.generatorAt = num(s.ga, world.raid.generatorAt);
+  // 投擲物、煙霧：只有畫面要用（位置、大小都限制在合理範圍，壞掉的資料不會讓畫面卡住）
+  const W = world.map.w;
+  const H = world.map.h;
+  const prev = world.throwables;
+  world.throwables = (Array.isArray(s.th) ? s.th : []).filter(Array.isArray).slice(0, 64).map(([x, y, k], i) => {
+    const g = { x: pos(x, 0, W), y: pos(y, 0, H), kind: k === 1 ? 'frag' : 'smoke' };
+    const old = prev[i];
+    g.px = old && Math.hypot(old.x - g.x, old.y - g.y) < 2 ? old.x : g.x;
+    g.py = old && Math.hypot(old.x - g.x, old.y - g.y) < 2 ? old.y : g.y;
+    return g;
+  });
+  world.smokes = (Array.isArray(s.sm) ? s.sm : []).filter(Array.isArray).slice(0, 16).map(([x, y, t, dur, r]) => ({
+    x: pos(x, 0, W), y: pos(y, 0, H), t: Math.max(0, Math.min(60, num(t))), dur: Math.max(1, Math.min(60, num(dur, 25))), radius: Math.max(0.5, Math.min(8, num(r, 4.5))),
+  })).map((sm) => ({ ...sm, t: Math.min(sm.t, sm.dur) })); // 煙不會比持續時間還老（不然半徑變成負的）
+  if (Array.isArray(s.ev)) {
+    // 每一種事件照表檢查（src/net/events.js）：壞掉的、不認得的不要
+    for (const ev of cleanEvents(s.ev, world.map.w, world.map.h)) {
+      // 有人離開：他的角色從鏡像世界拿掉（屍體留著）
+      if (ev.type === 'leave' && Number.isInteger(ev.id)) {
+        const e = world.byId.get(ev.id);
+        if (e && !e.dead && e !== p) {
+          world.entities.splice(world.entities.indexOf(e), 1);
+          world.byId.delete(ev.id);
+        }
+      }
+      world.events.push(ev);
+    }
+    if (world.events.length > 2000) world.events.splice(0, world.events.length - 2000);
+  }
+  return true;
+}
+
+// 查詢伺服器：這一局還剩多久、幾個人（不加入）。回傳 { name, left, players, max } 或 { error }
+export function queryServer(host, port, code, timeout = 3000) {
+  return new Promise((resolve) => {
+    let done = false;
+    let timer = null;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        ws.close();
+      } catch {
+        // 已經關了
+      }
+      resolve(v);
+    };
+    let ws;
+    try {
+      ws = new WebSocket(`ws://${host}:${port}/game`);
+    } catch {
+      resolve({ error: '連不上' });
+      return;
+    }
+    timer = setTimeout(() => finish({ error: '連不上' }), timeout);
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'info', v: GAME_VERSION, code }));
+    ws.onmessage = (m) => {
+      if (typeof m.data !== 'string' || m.data.length > 4096) return finish({ error: '不是遊戲伺服器' });
+      let msg;
+      try {
+        msg = JSON.parse(m.data);
+      } catch {
+        return finish({ error: '不是遊戲伺服器' });
+      }
+      if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map) });
+      else if (msg && msg.t === 'x') finish({ error: cleanText(msg.text) || '被拒絕' });
+      else finish({ error: '不是遊戲伺服器' });
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => finish({ error: '連不上' });
+  });
+}
+
+// 瀏覽器用的連線：連到房主、送 hello、之後每一步送輸入
+export class NetClient {
+  constructor({ host, port, code, name, loadout, upgrades }) {
+    this.url = `ws://${host}:${port}/game`;
+    this.code = code;
+    this.name = name;
+    this.loadout = loadout;
+    this.upgrades = upgrades;
+    this.world = null;
+    this.ended = false;
+    this.onWelcome = null; // (world) 連上了
+    this.onReject = null; // (text) 被拒絕（版本、房號…）
+    this.onEnd = null; // ({ reason }) 房主結束、斷線
+  }
+
+  connect() {
+    let ws;
+    try {
+      ws = new WebSocket(this.url);
+    } catch {
+      this.finish('lost');
+      return;
+    }
+    this.ws = ws;
+    // 每秒告訴房主「我還在」（視窗縮小時畫面不更新，但這個還會送）
+    this.ping = setInterval(() => {
+      if (ws.readyState === 1 && this.world) ws.send('{"t":"p"}');
+    }, 1000);
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades }));
+    ws.onmessage = (m) => {
+      if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
+      let msg;
+      try {
+        msg = JSON.parse(m.data);
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+      try {
+        this.handle(msg);
+      } catch (err) {
+        console.error('連線資料有問題，已忽略', err);
+      }
+    };
+    ws.onclose = () => this.finish(this.world ? 'lost' : 'failed');
+    ws.onerror = () => {};
+  }
+
+  handle(msg) {
+    if (msg.t === 'w' && !this.world) {
+      if (!Number.isInteger(msg.id) || !Number.isInteger(msg.seed)) return;
+      this.world = createMirror(msg.seed, msg.id, msg.mapId);
+      this.world.time = num(msg.time);
+      this.world.tick = int(msg.tick, 0);
+      if (Array.isArray(msg.map)) applyMapChanges(this.world, msg.map, 1 << 16); // 開局前的改動可能比較多
+      if (this.onWelcome) this.onWelcome(this.world);
+    } else if (msg.t === 's' && this.world) {
+      if (applySnapshot(this.world, msg)) this.world.snapAt = performance.now();
+    } else if (msg.t === 'x') {
+      this.rejected = cleanText(msg.text) || '連線被拒絕';
+      if (this.onReject) this.onReject(this.rejected);
+    } else if (msg.t === 'end') {
+      this.finish(str(msg.reason, 'host'));
+    }
+  }
+
+  sendInput(cmd) {
+    if (!this.ws || this.ws.readyState !== 1 || !this.world) return;
+    this.ws.send(JSON.stringify({ t: 'in', i: cmd }));
+  }
+
+  leave() {
+    if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'bye' }));
+    this.ended = true;
+    try {
+      this.ws?.close();
+    } catch {
+      // 已經斷了
+    }
+  }
+
+  finish(reason) {
+    clearInterval(this.ping);
+    if (this.ended) return;
+    this.ended = true;
+    if (this.onEnd) this.onEnd({ reason, rejected: this.rejected });
+  }
+}

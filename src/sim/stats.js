@@ -1,0 +1,62 @@
+import { WEAPONS, MELEE, GEAR } from '../data/items.js';
+import { affixValue } from '../data/affixes.js';
+
+// 一件東西「實際上」的數值：基本數值（data/items.js）再套上它身上的詞條（data/affixes.js）。
+// 遊戲邏輯、介面都用這裡的數值，才會一致。沒有詞條的直接回傳原本的資料（不複製）。
+
+const cache = new WeakMap(); // 物品 → { key, def }（詞條沒變就不重算）
+
+function cached(inst, build) {
+  const key = inst.aff.map((a) => a.k + a.t).join(',');
+  const c = cache.get(inst);
+  if (c && c.key === key) return c.def;
+  const def = build();
+  cache.set(inst, { key, def });
+  return def;
+}
+
+export function weaponStats(inst) {
+  const base = WEAPONS[inst.id];
+  if (!inst.aff || !inst.aff.length) return base;
+  return cached(inst, () => {
+    const v = (k) => affixValue(inst, k) / 100;
+    const ext = v('extended');
+    return {
+      ...base,
+      recoil: base.recoil * (1 - v('steady')),
+      spread: base.spread * (1 - v('accurate')),
+      aimSpread: base.aimSpread * (1 - v('accurate')),
+      reload: base.reload * (1 - v('quick')),
+      mag: base.mag + (ext > 0 ? Math.max(1, Math.round(base.mag * ext)) : 0),
+      damage: base.damage * (1 + v('heavy')),
+      noise: base.noise * (1 - v('quiet')),
+      hsBonus: v('deadeye'),
+    };
+  });
+}
+
+export function meleeStats(inst) {
+  const base = MELEE[inst.id];
+  if (!inst.aff || !inst.aff.length) return base;
+  return cached(inst, () => {
+    const v = (k) => affixValue(inst, k) / 100;
+    const fast = 1 - v('swift');
+    return { ...base, damage: base.damage * (1 + v('sharp')), windup: base.windup * fast, recover: base.recover * fast, bleed: Math.min(1, base.bleed * (1 + v('bleeder'))) };
+  });
+}
+
+// 穿著這件防彈衣的移動速度倍率（輕量詞條減少減速）
+export function armorSpeedMul(armor) {
+  const mul = GEAR[armor.id].speedMul ?? 1;
+  return 1 - (1 - mul) * (1 - affixValue(armor, 'light') / 100);
+}
+
+// 護甲磨損倍率（耐磨詞條）
+export function wearMul(gear) {
+  return 1 - affixValue(gear, 'sturdy') / 100;
+}
+
+// 中彈時流血機率的倍率（緩衝詞條）
+export function bleedMul(gear) {
+  return 1 - affixValue(gear, 'padded') / 100;
+}
