@@ -34,9 +34,9 @@ export function lanAddresses() {
 }
 
 // map：哪一張地圖（'forest'、'mine'，或 'rotate' 每一局換一張）
-export function startLanHost({ port = NET_PORT, bind = '0.0.0.0', seed, code, name, map } = {}) {
+export function startLanHost({ port = NET_PORT, bind = '0.0.0.0', seed, code, name, map, mode } = {}) {
   const roomCode = code ?? String(crypto.randomInt(100000, 1000000));
-  const game = new GameHost({ seed: seed ?? crypto.randomInt(1, 2 ** 31), code: roomCode, name, map });
+  const game = new GameHost({ seed: seed ?? crypto.randomInt(1, 2 ** 31), code: roomCode, name, map, mode });
   const sockets = new Set();
   let conns = 0;
   const perIp = new Map(); // IP → 目前幾條遊戲連線

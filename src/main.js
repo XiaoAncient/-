@@ -400,7 +400,8 @@ async function openHost() {
   menu.setHostInfo(null);
   try {
     const sel = document.querySelector('.host-map');
-    const info = await api('/api/host', { map: sel ? sel.value : 'forest' });
+    const modeSel = document.querySelector('.host-mode');
+    const info = await api('/api/host', { map: sel ? sel.value : 'forest', mode: modeSel ? modeSel.value : 'ffa' });
     if (info.error || !info.running) throw new Error(info.error || '開房失敗');
     // 已經有房間了（例如重新整理過網頁）：照實顯示那個房間
     hosting = info;
@@ -503,6 +504,7 @@ function joinServer(i) {
       return;
     }
     world = w;
+    if (w.coop) hud.toast('合作模式：同一間房的人都是隊友（打到隊友傷害減半，小地圖上的藍點是隊友）', '#8ad4f8', 4);
     enterRaid('net', hosting ? `你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}　連線中遊戲不會暫停` : '連線中：遊戲不會暫停');
   };
   c.onEnd = ({ reason, rejected }) => {

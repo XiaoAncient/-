@@ -362,6 +362,8 @@ export function bleedChance(d) {
 // 扣血、流血、受擊事件、死亡。近戰直接呼叫這個（無視護甲，也不會磨損護甲；砍在天生的硬皮上只有一半傷害）
 // info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號） }
 export function dealDamage(world, target, d, source, def, info = {}) {
+  // 合作模式：打到隊友（別的玩家）傷害減半（子彈、近戰、手榴彈都一樣）
+  if (world.coop && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) d *= FRIENDLY_FIRE;
   const headshot = Boolean(info.headshot);
   const bounced = Boolean(info.bounced);
   if (info.melee && target.hide) d *= 0.5;
@@ -414,6 +416,9 @@ function bleedRoll(target, d, info) {
   acc.d += d;
   return before >= 1 ? 0 : (bleedChance(acc.d) - before) / (1 - before);
 }
+
+// 合作模式：打到隊友的傷害倍率
+export const FRIENDLY_FIRE = 0.5;
 
 // 流血：每秒掉血，血流光就死
 export function bleedTick(world, e, dt) {

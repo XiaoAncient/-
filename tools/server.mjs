@@ -30,6 +30,7 @@ function loadConfig() {
     房號: typeof cfg.房號 === 'string' && /^\d{6}$/.test(cfg.房號) ? cfg.房號 : String(crypto.randomInt(100000, 1000000)),
     連接埠: Number.isInteger(cfg.連接埠) && cfg.連接埠 > 1024 && cfg.連接埠 < 65536 ? cfg.連接埠 : NET_PORT,
     地圖: ['霧嵐林場', '黑石礦場', '輪流'].includes(cfg.地圖) ? cfg.地圖 : '霧嵐林場',
+    模式: ['各自為戰', '合作'].includes(cfg.模式) ? cfg.模式 : '各自為戰',
   };
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(configFile, JSON.stringify(out, null, 2), 'utf8');
@@ -41,7 +42,7 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 
 let host;
 try {
-  host = await startLanHost({ port: cfg.連接埠, bind: process.env.LAN_BIND || '0.0.0.0', code: cfg.房號, name: cfg.名字, map: { 霧嵐林場: 'forest', 黑石礦場: 'mine', 輪流: 'rotate' }[cfg.地圖] }).ready;
+  host = await startLanHost({ port: cfg.連接埠, bind: process.env.LAN_BIND || '0.0.0.0', code: cfg.房號, name: cfg.名字, map: { 霧嵐林場: 'forest', 黑石礦場: 'mine', 輪流: 'rotate' }[cfg.地圖], mode: cfg.模式 === '合作' ? 'coop' : 'ffa' }).ready;
 } catch (err) {
   console.error(err.code === 'EADDRINUSE' ? `連接埠 ${cfg.連接埠} 被佔用了：是不是已經開了一個伺服器，或遊戲裡正在開房？` : `伺服器開不起來：${err.message}`);
   process.exit(1);
@@ -51,6 +52,7 @@ console.log(`霧嵐林場伺服器（遊戲版本 ${GAME_VERSION}）已經開好
 console.log(`  名字：${cfg.名字}`);
 console.log(`  房號：${cfg.房號}`);
 console.log(`  地圖：${cfg.地圖}`);
+console.log(`  模式：${cfg.模式}`);
 console.log(`  IP：${host.ips.join('、') || '（找不到這台電腦的區網 IP）'}`);
 console.log(`  朋友在安全屋的出發門 →「連線伺服器」輸入 IP 和房號就能加入。設定檔：${configFile}`);
 console.log('  第一次開的時候，Windows 可能會問要不要允許 Node.js 連線：請選「私人網路」允許。');

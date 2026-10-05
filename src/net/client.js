@@ -302,6 +302,15 @@ export function applySnapshot(world, s, range = 42) {
   world.time = num(s.tm, world.time);
   if (Array.isArray(s.mp)) applyMapChanges(world, s.mp, MAX_MAP_CHANGES);
   if (s.me && typeof s.me === 'object') applyMe(world, s.me);
+  // 合作模式：隊友的位置（只有小地圖用）
+  world.mates = [];
+  if (world.coop && Array.isArray(s.mates)) {
+    for (const m of s.mates.slice(0, 8)) {
+      if (!Array.isArray(m) || !Number.isInteger(m[0]) || !Number.isFinite(m[1]) || !Number.isFinite(m[2])) continue;
+      if (m[1] < 0 || m[2] < 0 || m[1] > world.map.w || m[2] > world.map.h) continue;
+      world.mates.push({ id: m[0], x: m[1], y: m[2] });
+    }
+  }
   const p = world.player;
   if (Array.isArray(s.e)) {
     const seen = new Set();
@@ -407,7 +416,7 @@ export function queryServer(host, port, code, timeout = 3000) {
       } catch {
         return finish({ error: '不是遊戲伺服器' });
       }
-      if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map) });
+      if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map), mode: msg.mode === 'coop' ? 'coop' : 'ffa' });
       else if (msg && msg.t === 'x') finish({ error: cleanText(msg.text) || '被拒絕' });
       else finish({ error: '不是遊戲伺服器' });
     };
@@ -470,6 +479,7 @@ export class NetClient {
       this.world = createMirror(msg.seed, msg.id, msg.mapId);
       this.world.time = num(msg.time);
       this.world.tick = int(msg.tick, 0);
+      this.world.coop = msg.coop === true;
       if (Array.isArray(msg.map)) applyMapChanges(this.world, msg.map, 1 << 16); // 開局前的改動可能比較多
       if (this.onWelcome) this.onWelcome(this.world);
     } else if (msg.t === 's' && this.world) {

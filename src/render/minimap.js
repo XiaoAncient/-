@@ -88,6 +88,16 @@ export class Minimap {
     ctx.fillStyle = 'rgba(8,10,12,0.25)';
     ctx.fillRect(0, 0, W, H);
 
+    // 合作模式的隊友：藍點（在範圍外就貼在邊緣）
+    for (const m of world.mates ?? []) {
+      const x = Math.max(3, Math.min(W - 3, (m.x - sx) * PX));
+      const y = Math.max(3, Math.min(H - 3, (m.y - sy) * PX));
+      ctx.fillStyle = '#000';
+      ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
+      ctx.fillStyle = '#5ab4ff';
+      ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+    }
+
     // 撤離點：開著的綠色、快開的黃色；範圍外就在邊緣畫箭頭
     extractDefs(world).forEach((e, i) => {
       const s = extractStatus(world, i);

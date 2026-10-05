@@ -141,7 +141,7 @@ export class Menu {
       const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
       if (!st) info.textContent = '查詢中…';
       else if (st.error) info.textContent = st.error;
-      else info.textContent = `${MAP_NAME[st.map] ?? ''}　這一局剩 ${clock(st.left)}　${st.players}/${st.max} 人`;
+      else info.textContent = `${MAP_NAME[st.map] ?? ''}　${st.mode === 'coop' ? '合作' : '各自為戰'}　這一局剩 ${clock(st.left)}　${st.players}/${st.max} 人`;
       info.classList.toggle('bad', Boolean(st && st.error));
       const go = document.createElement('button');
       go.dataset.action = 'netGo';
@@ -198,17 +198,22 @@ export class Menu {
     const deploy = this.screens.get('deploy');
     const stopBtn = deploy.querySelector('[data-action="hostStop"]');
     const sel = deploy.querySelector('.host-map');
+    const modeSel = deploy.querySelector('.host-mode');
     const running = Boolean(info && info.running);
     if (stopBtn) stopBtn.hidden = !running;
     if (sel) {
       sel.disabled = running; // 房間開著時不能換地圖（要先結束房間）
       if (running && info.map) sel.value = info.map;
     }
+    if (modeSel) {
+      modeSel.disabled = running;
+      if (running && info.mode) modeSel.value = info.mode;
+    }
     if (!info) return line('開房中…');
     if (info.error) return line(info.error, 'note');
     if (!running) return;
     if (info.note) line(info.note, 'note');
-    line(`你的房間開著（地圖：${{ forest: '霧嵐林場', mine: '黑石礦場', rotate: '輪流' }[info.map] ?? '霧嵐林場'}）。請朋友在安全屋的出發門 →「連線伺服器」輸入：`);
+    line(`你的房間開著（地圖：${{ forest: '霧嵐林場', mine: '黑石礦場', rotate: '輪流' }[info.map] ?? '霧嵐林場'}，${info.mode === 'coop' ? '合作：大家同一隊' : '各自為戰'}）。請朋友在安全屋的出發門 →「連線伺服器」輸入：`);
     line(`房號　${info.code}`, 'big');
     line(`IP　${info.ips.length ? info.ips.join(' 或 ') : '找不到這台電腦的區網 IP'}`, 'big');
     line('朋友要在同一個區網（同一個 Wi-Fi 或路由器）。第一次開房時 Windows 可能會問要不要允許連線，請選「私人網路」允許。', 'note');

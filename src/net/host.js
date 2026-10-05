@@ -29,8 +29,10 @@ const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'gene
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
-  constructor({ seed, code, name = '霧嵐林場', map = 'forest' }) {
+  // mode：'ffa' 各自為戰、'coop' 合作（同一間房的人全部是隊友：打到隊友傷害減半，小地圖上看得到隊友）
+  constructor({ seed, code, name = '霧嵐林場', map = 'forest', mode = 'ffa' }) {
     this.code = code;
+    this.mode = mode === 'coop' ? 'coop' : 'ffa';
     this.name = cleanName(name);
     this.mapMode = map === 'rotate' ? 'rotate' : cleanMapId(map);
     this.raidNo = 0; // 第幾局（換局時加一）
@@ -45,6 +47,7 @@ export class GameHost {
     // 輪流：第 1 局霧嵐林場、第 2 局黑石礦場…
     this.mapId = this.mapMode === 'rotate' ? (this.raidNo % 2 === 1 ? 'forest' : 'mine') : this.mapMode;
     this.world = createWorld(this.seed, null, { players: 0, map: this.mapId });
+    this.world.coop = this.mode === 'coop';
     this.world.map.changes.length = 0;
     this.pristine = Uint8Array.from(this.world.map.block); // 開局時的地圖，用來算「改過哪些格子」
     this.world.events.length = 0;
@@ -121,7 +124,7 @@ export class GameHost {
       return this.kick(sess, '房號不對');
     }
     const players = [...this.sessions].filter((s) => s.stage === 'play').length;
-    this.sendTo(sess, { t: 'i', name: this.name, left: r3(timeLeft(this.world)), total: raidTime(this.world), players, max: MAX_PLAYERS, raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name });
+    this.sendTo(sess, { t: 'i', name: this.name, left: r3(timeLeft(this.world)), total: raidTime(this.world), players, max: MAX_PLAYERS, raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode });
     this.disconnect(sess);
     sess.close();
   }
@@ -148,7 +151,7 @@ export class GameHost {
     const map = this.world.map;
     const diff = [];
     for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
-    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff });
+    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop' });
   }
 
   // 連線層的回應（pong）：連線還在
@@ -328,6 +331,7 @@ export class GameHost {
     if (sm.length) snap.sm = sm;
     if (mapChanges.length) snap.mp = mapChanges;
     if (p) snap.me = this.encodeMe(sess, p);
+    if (p && this.world.coop) snap.mates = this.world.players.filter((o) => o !== p && !o.dead).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y)]);
     return snap;
   }
 

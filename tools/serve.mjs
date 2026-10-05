@@ -74,25 +74,27 @@ async function api(req, res, urlPath, body) {
   } else if (req.method !== 'GET') {
     return json(res, 405, { error: 'method' });
   }
-  const info = () => (lan ? { running: true, code: lan.code, port: lan.port, ips: lan.ips, locked: lan.locked, map: lan.game.mapMode } : { running: false });
+  const info = () => (lan ? { running: true, code: lan.code, port: lan.port, ips: lan.ips, locked: lan.locked, map: lan.game.mapMode, mode: lan.game.mode } : { running: false });
   // 這個伺服器是哪個版本、哪個資料夾（再開一次 start.bat 時用來判斷是不是同一個遊戲）
   if (urlPath === '/api/version' && !post) return json(res, 200, { game: 'mist-forest', version: GAME_VERSION, dir: ROOT });
   if (urlPath === '/api/host' && !post) return json(res, 200, info());
   if (urlPath === '/api/host' && post) {
     // 開哪一張地圖：只接受認得的值，其他一律霧嵐林場
     let map = 'forest';
+    let mode = 'ffa'; // 各自為戰／合作
     try {
       const obj = JSON.parse(body || '{}');
       if (obj && typeof obj === 'object' && ['forest', 'mine', 'rotate'].includes(obj.map)) map = obj.map;
+      if (obj && typeof obj === 'object' && obj.mode === 'coop') mode = 'coop';
     } catch {
       // 格式不對：用預設
     }
     // 已經有房間了，地圖不一樣：告訴他要先結束房間（不會偷偷用舊的地圖）
-    if (lan && lan.game.mapMode !== map) return json(res, 200, { ...info(), note: '已經有房間開著，地圖和你選的不一樣。要換地圖請先按「結束房間」。' });
+    if (lan && (lan.game.mapMode !== map || lan.game.mode !== mode)) return json(res, 200, { ...info(), note: '已經有房間開著，地圖或模式和你選的不一樣。要換請先按「結束房間」。' });
     if (!lan) {
       try {
         // LAN_BIND：測試時只綁在 127.0.0.1（不對區網開放，也不會跳出防火牆的詢問）
-        lan = await startLanHost({ bind: process.env.LAN_BIND || '0.0.0.0', map, name: '我的房間' }).ready;
+        lan = await startLanHost({ bind: process.env.LAN_BIND || '0.0.0.0', map, mode, name: '我的房間' }).ready;
         const mine = lan;
         // 房間自己關掉了（例如遊戲邏輯出錯）：這裡也要知道，才能再開新的
         lan.onStop = () => {
