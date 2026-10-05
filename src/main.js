@@ -1,4 +1,5 @@
 import { createWorld, stepWorld, emptyInput } from './sim/world.js';
+import { DOWNED } from './sim/combat.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
@@ -125,6 +126,7 @@ function onAction(action, data = {}) {
   else if (action === 'resume') resume();
   else if (action === 'title') toTitle();
   else if (action === 'toSafehouse') toSafehouse();
+  else if (action === 'spectate') enterSpectate();
   else if (action === 'giveUp') giveUp();
   else if (action === 'soloGo') startSoloRaid(data.map);
   else if (action === 'netGo') joinServer(Number(data.i));
@@ -530,6 +532,7 @@ function joinServer(i) {
 // 連線結束：還沒進遊戲就顯示原因；遊戲中被房主結束或斷線，算撤離成功（身上的東西保留）
 function onNetEnd(reason, rejected) {
   net = null;
+  if (state === 'spectate') return leaveSpectate('這一局結束了');
   if (mode !== 'net') {
     menu.setDeployStatus(rejected || (reason === 'failed' ? '連不上：請確認 IP、房號、對方有沒有開房，以及防火牆' : '連線中斷'), true);
     return;
@@ -637,6 +640,15 @@ async function toTitle() {
   setPlaying(false);
 }
 
+// 旁邊倒地的隊友（加入的人那邊用畫面上的角色找）
+function downedMate(world, p) {
+  for (const e of world.entities) {
+    if (e === p || e.kind !== 'player' || !e.downed || e.dead) continue;
+    if (Math.hypot(e.x - p.x, e.y - p.y) <= DOWNED.range) return e;
+  }
+  return null;
+}
+
 // 快捷欄：用背包裡的那一種醫療用品（送出去的是「使用這一件」，連線時房主照樣會檢查）
 function quickUse(k) {
   const id = profile && profile.quickbar ? profile.quickbar[k] : null;
@@ -682,14 +694,35 @@ function showExtract() {
     ensureBasics(profile);
     saveProfile(true);
   }
-  if (net) {
-    net.leave();
-    net = null;
-  }
+  showSpectateOption();
   menu.open('extract');
   hud.setVisible(false);
   setPlaying(false);
   input.releaseLock();
+}
+
+// 連線時死掉、撤離：連線先留著，結算畫面多一個「觀戰」（回安全屋時才斷線）
+function showSpectateOption() {
+  const can = mode === 'net' && Boolean(net && net.world);
+  for (const b of document.querySelectorAll('.spectate-btn')) b.hidden = !can;
+}
+
+// 觀戰：看還活著的人（合作模式看隊友，各自為戰看所有人）。← → 換人，ESC 離開
+function enterSpectate() {
+  if (!net || !net.world) return toSafehouse();
+  state = 'spectate';
+  menu.close();
+  hud.setVisible(true);
+  hud.setSpectate(true);
+  setPlaying(false);
+  input.releaseLock();
+  net.watch(0);
+}
+
+function leaveSpectate(notice = '') {
+  hud.setSpectate(false);
+  world.viewer = null;
+  toSafehouse(notice);
 }
 
 // 死掉、失蹤、放棄：身上的東西沒了（只留下最爛的近戰武器）
@@ -705,10 +738,7 @@ function showDeath() {
     aidAfterRaid(profile, { died: world.player.dead === true, seconds: raidSeconds() });
     saveProfile(true);
   }
-  if (net) {
-    net.leave();
-    net = null;
-  }
+  showSpectateOption();
   menu.setDeath(o.killer, o.weapon, (RARITY[o.rarity] ?? RARITY.common).color, o.title, o.reason);
   menu.open('death');
   setPlaying(false);
@@ -717,6 +747,13 @@ function showDeath() {
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return; // 長按不要一直切換
+  // 觀戰：← → 換人，ESC 離開
+  if (state === 'spectate') {
+    if (e.code === 'Escape') leaveSpectate();
+    else if ((e.code === 'ArrowLeft' || e.code === 'KeyA') && net) net.watch(-1);
+    else if ((e.code === 'ArrowRight' || e.code === 'KeyD') && net) net.watch(1);
+    return;
+  }
   // 商人、工作檯的面板：ESC、E、Tab 關閉
   if (shop.open && state === 'playing' && (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Tab')) {
     shop.close();
@@ -820,7 +857,7 @@ function startLoop() {
     last = now;
     if (dt > 0) fps += (1 / dt - fps) * 0.05;
     // 連線中：暫停選單開著時遊戲照樣進行（只是站著不動）
-    const running = state === 'playing' || state === 'dead' || (mode === 'net' && state === 'paused');
+    const running = state === 'playing' || state === 'dead' || state === 'spectate' || (mode === 'net' && state === 'paused');
     if (running) {
       input.uiOpen = inv.open || shop.open;
       input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open;
@@ -859,13 +896,17 @@ function startLoop() {
     document.body.classList.toggle('ui-open', uiOpen);
     // 面前可以互動的東西：畫框線、顯示「E 搜索」提示
     const p = world.player;
-    const target = state === 'playing' && !p.dead && p.looting === null && !uiOpen ? findInteractable(world, p) : null;
+    // 合作模式：旁邊有倒地的隊友時，提示是「按住 E 扶起」
+    const mate = state === 'playing' && world.coop && !p.dead && !p.downed && !uiOpen ? downedMate(world, p) : null;
+    const target = mate ? { kind: 'revive', name: mate.name } : state === 'playing' && !p.dead && !p.downed && p.looting === null && !uiOpen ? findInteractable(world, p) : null;
     renderer.target = target;
     hud.setPrompt(target);
     // 選單或背包開著時不畫準星、鏡頭也不跟滑鼠偏移
     const mouse = state === 'playing' && !uiOpen ? input.mouse : { x: input.mouse.x, y: input.mouse.y, inside: false };
     // 內插：單人用遊戲邏輯的進度；連線用「離上次收到畫面狀態過了多久」
     const alpha = mode === 'net' ? Math.min(1, (performance.now() - world.snapAt) / (SIM_DT * 1000)) : acc / SIM_DT;
+    // 觀戰中：畫面、小地圖、聲音都跟著正在看的人
+    world.viewer = state === 'spectate' && world.watch ? world.byId.get(world.watch.id) ?? null : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
     if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open ? profile.quickbar : null });
     updateGuide(dt, uiOpen);
@@ -996,6 +1037,18 @@ function runAutotest() {
       best.revealed = Math.min(best.items.length, num('loot', 1));
       best.searchT = 0.3;
     }
+    // downed=1：合作模式倒地的樣子（被扶到一半）；spectate=1：觀戰的樣子（看最近的一個敵人）
+    if (params.get('downed') === '1') {
+      world.coop = true;
+      p.downed = { t: 18, revive: 0.4 };
+    }
+    if (params.get('spectate') === '1') {
+      const target = world.entities.find((e) => e.kind === 'npc' && !e.dead);
+      world.watch = { id: target.id, hp: 64, max: 100, name: '測試', down: false };
+      world.viewer = target;
+      hud.setSpectate(true);
+    }
+    if (params.get('downed') === '1' || params.get('spectate') === '1') hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: null });
     // fullbag=1：背包塞滿金條（測試背包滿了的情況）
     if (params.get('fullbag') === '1') while (p.inv.length < capacity(p)) p.inv.push(makeItem(world, 'loot_goldbar', 1));
     if (params.get('inv') === '1') inv.showInv = true;

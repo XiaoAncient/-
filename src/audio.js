@@ -49,7 +49,7 @@ export class Sound {
 
   handle(events, world) {
     if (!this.ctx) return;
-    const p = world.player;
+    const p = world.viewer ?? world.player; // 觀戰中：聽正在看的人聽到的
     // 霰彈一次好幾顆彈丸命中：命中音效、受傷音效每一批只播一次，不要疊加
     let confirm = 0;
     let confirmHead = false;

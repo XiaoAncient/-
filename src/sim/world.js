@@ -31,6 +31,7 @@ export function emptyInput() {
     aiming: false,
     crouchPressed: false,
     interactPressed: false,
+    interactHeld: false, // 按住 E（扶倒地的隊友）
     fireHeld: false,
     firePressed: false,
     reloadPressed: false,
@@ -235,7 +236,7 @@ export const SCAV_KEYS = ['key_radar', 'key_bunker', 'key_sanatorium', 'key_maga
 export function addPlayer(world, opts = {}) {
   const perks = perksOf(cleanUpgrades(opts.upgrades));
   const kit = buildLoadout(world, sanitizeLoadout(opts.loadout ?? STARTER_LOADOUT, perks.pockets, perks.secure));
-  const spawn = opts.spawn ?? pickSpawn(world);
+  const spawn = opts.spawn ?? pickSpawn(world, opts.spawnKey ?? opts.name);
   const p = addEntity(world, combatant({
     kind: 'player',
     name: typeof opts.name === 'string' && opts.name ? opts.name.slice(0, 12) : '玩家',
@@ -308,33 +309,67 @@ export function removePlayer(world, id) {
 // 中途加入：挑離其他活著的玩家最遠的出生點（開局時彼此看不到）
 // 出生點：每個出生點機率一樣。已經有人在這一局時，只從「離所有活著的人夠遠」的出生點裡隨機挑
 //（最遠的那幾個：至少是最遠距離的 70%），不會一出生就貼著別人，也不會每次都是同一個
-// 合作模式：這一局的第一個人隨機抽一個「隊伍出生點」，之後的人（中途加入也是）都在那裡出生，彼此錯開一點
-function pickSpawn(world) {
-  if (world.coop) return teamSpawn(world);
+// 合作模式：這一局的第一批人在同一個「隊伍出生點」出生（彼此錯開一點）
+// 同一個人（名字）在同一局死掉、撤離後又進來：換一個這一局還沒用過的出生點
+function pickSpawn(world, key) {
+  const used = spawnsUsed(world, key);
+  const spot = world.coop ? coopSpawn(world, used) : farSpawn(world, used);
+  if (spot.i !== undefined) used.add(spot.i);
+  return spot;
+}
+
+// 這個人這一局用過哪些出生點（編號）
+function spawnsUsed(world, key) {
+  world.spawnsUsed ??= new Map();
+  const k = typeof key === 'string' ? key : '';
+  if (!world.spawnsUsed.has(k)) world.spawnsUsed.set(k, new Set());
+  return world.spawnsUsed.get(k);
+}
+
+// 能用的出生點（走得過去的；這個人用過的先不要，全部都用過了才重複）
+function openSpawns(world, used) {
   const map = world.map;
+  const all = [];
+  world.mapDef.spawns.forEach((s, i) => {
+    if (map.inBounds(s.x, s.y) && !map.isSolid(Math.floor(s.x), Math.floor(s.y))) all.push({ s, i });
+  });
+  const fresh = all.filter((c) => !used.has(c.i));
+  return fresh.length ? fresh : all;
+}
+
+// 各自為戰：每個出生點機率一樣；已經有人在這一局時，只從「離所有活著的人夠遠」的出生點裡挑
+//（最遠的那幾個：至少是最遠距離的 70%），不會一出生就貼著別人
+function farSpawn(world, used) {
   const others = world.players.filter((q) => !q.dead);
-  const list = [];
-  for (const s of world.mapDef.spawns) {
-    if (!map.inBounds(s.x, s.y) || map.isSolid(Math.floor(s.x), Math.floor(s.y))) continue;
-    const d = others.length ? Math.min(...others.map((q) => Math.hypot(q.x - s.x, q.y - s.y))) : Infinity;
-    list.push({ s, d });
-  }
+  const list = openSpawns(world, used).map((c) => ({ ...c, d: others.length ? Math.min(...others.map((q) => Math.hypot(q.x - c.s.x, q.y - c.s.y))) : Infinity }));
   if (!list.length) return { x: world.spawn.x, y: world.spawn.y };
   const far = Math.max(...list.map((c) => c.d));
   const pool = others.length ? list.filter((c) => c.d >= far * 0.7) : list;
-  const pick = pool[world.rng.int(0, pool.length - 1)].s;
-  return { x: pick.x + 0.5, y: pick.y + 0.5 };
+  const pick = pool[world.rng.int(0, pool.length - 1)];
+  return { x: pick.s.x + 0.5, y: pick.s.y + 0.5, i: pick.i };
 }
 
-function teamSpawn(world) {
-  const map = world.map;
+// 合作模式：第一次進來的人在隊伍出生點；重新進來的人（用過隊伍出生點了）挑沒用過、離活著的隊友最近的出生點
+function coopSpawn(world, used) {
+  const list = openSpawns(world, used);
+  if (!list.length) return { x: world.spawn.x, y: world.spawn.y };
   if (!world.teamSpawn) {
-    const ok = world.mapDef.spawns.filter((sp) => map.inBounds(sp.x, sp.y) && !map.isSolid(Math.floor(sp.x), Math.floor(sp.y)));
-    const sp = ok.length ? ok[world.rng.int(0, ok.length - 1)] : { x: Math.floor(world.spawn.x), y: Math.floor(world.spawn.y) };
-    world.teamSpawn = { x: sp.x + 0.5, y: sp.y + 0.5 };
+    const c = list[world.rng.int(0, list.length - 1)];
+    world.teamSpawn = { x: c.s.x + 0.5, y: c.s.y + 0.5, i: c.i };
   }
-  const base = world.teamSpawn;
-  // 從出生點往外一圈一圈找：走得過去、沒有別的玩家站著的位置
+  if (!used.has(world.teamSpawn.i)) return { ...nearFree(world, world.teamSpawn), i: world.teamSpawn.i };
+  const mates = world.players.filter((q) => !q.dead && !q.result);
+  let best = list[world.rng.int(0, list.length - 1)];
+  if (mates.length) {
+    const dist = (c) => Math.min(...mates.map((q) => Math.hypot(q.x - c.s.x, q.y - c.s.y)));
+    best = list.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  }
+  return { ...nearFree(world, { x: best.s.x + 0.5, y: best.s.y + 0.5 }), i: best.i };
+}
+
+// 出生點附近一圈一圈找：走得過去、沒有別的玩家站著的位置
+function nearFree(world, base) {
+  const map = world.map;
   for (let r = 0; r <= 3; r++) {
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {

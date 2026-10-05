@@ -76,7 +76,7 @@ export class Minimap {
     const ctx = this.ctx;
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const p = world.player;
+    const p = world.viewer ?? world.player; // 觀戰中：以正在看的人為中心
     const vw = W / PX;
     const vh = H / PX;
     const sx = p.x - vw / 2;
@@ -94,7 +94,7 @@ export class Minimap {
       const y = Math.max(3, Math.min(H - 3, (m.y - sy) * PX));
       ctx.fillStyle = '#000';
       ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
-      ctx.fillStyle = '#5ab4ff';
+      ctx.fillStyle = m.down ? '#ff5a3a' : '#5ab4ff'; // 倒地的隊友：紅點
       ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
     }
 

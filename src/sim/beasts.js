@@ -195,7 +195,7 @@ function seesPlayer(world, e, def, q) {
   return lineClear(world.map, OPAQUE, e.x, e.y, q.x, q.y) && !smokeBlocks(world, e.x, e.y, q.x, q.y);
 }
 
-const alive = (q) => Boolean(q) && q.kind === 'player' && !q.dead && !q.result;
+const alive = (q) => Boolean(q) && q.kind === 'player' && !q.dead && !q.result && !q.downed; // 倒地的人不咬
 
 // 正在追的那個還看得到就繼續追他；不然就是看得到的人裡最近的
 function sense(world, e, def) {

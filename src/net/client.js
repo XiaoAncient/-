@@ -97,7 +97,10 @@ function applyEntity(world, e, o) {
   if (e !== world.player || !world.localAim) e.angle = a;
   if (e !== world.player) {
     setWeapon(e, o);
-    if (e.kind === 'player') e.crouching = o.cr === 1;
+    if (e.kind === 'player') {
+      e.crouching = o.cr === 1;
+      e.downed = o.dn === 1 ? (e.downed ?? { t: 0, revive: 0 }) : null;
+    }
   }
   const sw = Array.isArray(o.sw) && typeof o.sw[0] === 'string' && Object.hasOwn(MELEE, o.sw[0]) ? { weapon: o.sw[0], t: num(o.sw[1]), struck: true } : null;
   e.swing = sw;
@@ -131,6 +134,9 @@ function applyMe(world, me) {
   const p = world.player;
   applyEntity(world, p, me);
   p.hp = num(me.hp, p.hp);
+  // 倒地剩幾秒、被扶到哪裡；自己扶人扶到哪裡
+  p.downed = Array.isArray(me.dn) && Number.isFinite(me.dn[0]) ? { t: Math.max(0, Math.min(60, me.dn[0])), revive: Math.max(0, Math.min(1, num(me.dn[1], 0))) } : null;
+  p.reviveFrac = Number.isFinite(me.rv) ? Math.max(0, Math.min(1, me.rv)) : 0;
   p.maxHp = num(me.mh, p.maxHp);
   p.stamina = num(me.st, p.stamina);
   p.staminaMax = Math.max(1, Math.min(60, num(me.sx, p.staminaMax ?? PLAYER.staminaMax)));
@@ -302,13 +308,18 @@ export function applySnapshot(world, s, range = 42) {
   world.time = num(s.tm, world.time);
   if (Array.isArray(s.mp)) applyMapChanges(world, s.mp, MAX_MAP_CHANGES);
   if (s.me && typeof s.me === 'object') applyMe(world, s.me);
+  // 觀戰：正在看的人
+  world.watch = null;
+  if (Array.isArray(s.wv) && Number.isInteger(s.wv[0])) {
+    world.watch = { id: s.wv[0], hp: Math.max(0, Math.min(999, num(s.wv[1], 0))), max: Math.max(1, Math.min(999, num(s.wv[2], 100))), name: cleanName(s.wv[3]), down: s.wv[4] === 1 };
+  }
   // 合作模式：隊友的位置（只有小地圖用）
   world.mates = [];
   if (world.coop && Array.isArray(s.mates)) {
     for (const m of s.mates.slice(0, 8)) {
       if (!Array.isArray(m) || !Number.isInteger(m[0]) || !Number.isFinite(m[1]) || !Number.isFinite(m[2])) continue;
       if (m[1] < 0 || m[2] < 0 || m[1] > world.map.w || m[2] > world.map.h) continue;
-      world.mates.push({ id: m[0], x: m[1], y: m[2] });
+      world.mates.push({ id: m[0], x: m[1], y: m[2], down: m[3] === 1 });
     }
   }
   const p = world.player;
@@ -511,6 +522,11 @@ export class NetClient {
     } else if (msg.t === 'end') {
       this.finish(str(msg.reason, 'host'));
     }
+  }
+
+  // 觀戰：換人（-1 上一個、1 下一個、0 目前這個）
+  watch(dir) {
+    if (this.ws && this.ws.readyState === 1 && this.world) this.ws.send(JSON.stringify({ t: 'watch', dir: dir === -1 ? -1 : dir === 1 ? 1 : 0 }));
   }
 
   // 大廳：準備好／取消、（房主）開始

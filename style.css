@@ -1382,6 +1382,31 @@ body.ui-open #screen {
   border-color: #7fbf6a;
 }
 
+/* 倒地、觀戰 */
+.hud-downed {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 40%;
+  text-align: center;
+  font-size: 1.3em;
+  color: #ff5a3a;
+  letter-spacing: 0.05em;
+}
+
+.hud-spectate {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 1.2em;
+  text-align: center;
+  color: #8ad4f8;
+}
+
+#hud.spectating > :not(.hud-spectate):not(.hud-map):not(.hud-toast) {
+  display: none !important;
+}
+
 /* 房間的大廳（出發畫面） */
 #menu .screen.deploy.in-lobby > :not(h2):not(h3):not(.lobby-box):not(.deploy-status):not(:last-child) {
   display: none !important;

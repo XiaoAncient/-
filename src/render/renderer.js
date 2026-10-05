@@ -109,7 +109,7 @@ export class Renderer {
   render(alpha, frameDt, mouse, debug) {
     const world = this.world;
     const map = world.map;
-    const p = world.player;
+    const p = world.viewer ?? world.player; // 觀戰中：跟著正在看的人
     const ctx = this.ctx;
     const fx = this.fx;
     this.frame++;
@@ -216,6 +216,9 @@ export class Renderer {
       this.drawCharacter(this.soldierSprite(p, 'player'), sx, sy, pa + this.swingAngle(p));
       this.drawMeleeReach(p, sx, sy, pa);
     }
+
+    // 倒地的人（合作模式）：腳下一圈紅色，被扶的時候變綠
+    for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.downed && !e.dead) this.drawDowned(e, ox, oy);
 
     // 5) 樹與灌木（會蓋住角色邊緣，所以後畫），然後是煙霧（蓋住煙裡面、後面的人）
     this.drawFoliage(ox, oy, px, py);
@@ -448,6 +451,27 @@ export class Renderer {
   }
 
   // 死掉的人：一般是倒地的屍體；一瞬間受到重擊就是散落的肉塊（設定裡可以關掉）
+  drawDowned(e, ox, oy) {
+    const ctx = this.ctx;
+    const x = e.x * TILE - ox;
+    const y = e.y * TILE - oy;
+    const pulse = 0.5 + 0.5 * Math.sin(this.frame * 0.15);
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(255,70,50,${0.45 + pulse * 0.4})`;
+    ctx.beginPath();
+    ctx.arc(Math.round(x), Math.round(y), TILE * 0.75, 0, Math.PI * 2);
+    ctx.stroke();
+    const r = e.downed.revive ?? 0;
+    if (r > 0) {
+      ctx.strokeStyle = 'rgba(120,240,140,0.95)';
+      ctx.beginPath();
+      ctx.arc(Math.round(x), Math.round(y), TILE * 0.75, -Math.PI / 2, -Math.PI / 2 + r * Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   drawDead(e, kind, ox, oy) {
     const ctx = this.ctx;
     const S = this.sprites;

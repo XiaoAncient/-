@@ -394,7 +394,11 @@ export function dealDamage(world, target, d, source, def, info = {}) {
     if (target.armor) target.armor.dur = target.armor.max;
     return;
   }
-  if (target.hp <= 0) kill(world, target, source, def);
+  if (target.hp <= 0) {
+    if (target.downed) kill(world, target, source, def); // 倒地時再受傷：直接死
+    else if (canDown(world, target)) down(world, target, source, def);
+    else kill(world, target, source, def);
+  }
 }
 
 // 很小聲的槍：中彈的人只知道大概從哪裡打來的（方向偏一點、距離不準）
@@ -420,11 +424,58 @@ function bleedRoll(target, d, info) {
 // 合作模式：打到隊友的傷害倍率
 export const FRIENDLY_FIRE = 0.5;
 
+// 合作模式的倒地：time 倒地多久沒人扶就死、revive 隊友按住 E 幾秒扶起來、hp 扶起來剩多少血、range 要站多近、crawl 爬的速度（走路的幾倍）
+export const DOWNED = { time: 30, revive: 5, hp: 30, range: 1.4, crawl: 0.3 };
+
+// 還有隊友能來扶（活著、沒倒地、還在這一局）才會倒地，不然就直接死
+function canDown(world, t) {
+  return world.coop === true && t.kind === 'player' && !t.downed && world.players.some((q) => q !== t && !q.dead && !q.result && !q.downed);
+}
+
+// 倒地：不能開槍、用東西、搜刮、撤離，只能慢慢爬；敵人不會再打倒地的人；再受傷就直接死
+function down(world, t, source, def) {
+  t.hp = 0;
+  // 記下是誰打倒的（沒人扶、流血到死的時候，死亡畫面照樣寫是誰）
+  const src = source ? { id: source.id, kind: source.kind, name: source.name, type: source.type, x: source.x, y: source.y } : null;
+  t.downed = { t: DOWNED.time, src, def: def ?? null, revive: 0 };
+  t.bleeding = false;
+  t.using = null;
+  t.swing = null;
+  t.reloadT = 0;
+  t.aiming = false;
+  t.sprinting = false;
+  t.looting = null;
+  t.extractT = 0;
+  t.deathAngle = source ? Math.atan2(t.y - source.y, t.x - source.x) : t.angle + Math.PI;
+  world.events.push({ type: 'downed', id: t.id, by: source ? source.id : -1, x: t.x, y: t.y });
+}
+
+// 倒地太久（或沒有隊友能來扶了）：死
+export function finishDowned(world, t) {
+  if (!t.downed || t.dead) return;
+  const d = t.downed;
+  const src = d.src ? (world.byId.get(d.src.id) ?? d.src) : null;
+  t.downed = null;
+  kill(world, t, src, d.def);
+}
+
+// 扶起來：回一點血、止血
+export function revive(world, t, by) {
+  if (!t.downed || t.dead) return;
+  t.downed = null;
+  t.hp = Math.min(t.maxHp, DOWNED.hp);
+  t.bleeding = false;
+  world.events.push({ type: 'revived', id: t.id, by: by.id, x: t.x, y: t.y });
+}
+
 // 流血：每秒掉血，血流光就死
 export function bleedTick(world, e, dt) {
   if (!e.bleeding || e.dead) return;
   e.hp -= BLEED_RATE * dt;
-  if (e.hp <= 0) kill(world, e, null, null);
+  if (e.hp <= 0) {
+    if (canDown(world, e)) down(world, e, null, null);
+    else kill(world, e, null, null);
+  }
 }
 
 // source、def 是 null 表示失血而死

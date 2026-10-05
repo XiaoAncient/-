@@ -120,6 +120,10 @@ export function updateRaid(world, dt) {
 
 function updatePlayerRaid(world, raid, p, dt) {
   if (p.dead || p.result) return;
+  if (p.downed) {
+    p.extractT = 0; // 倒地時不能撤離
+    return;
+  }
   // 撤離：站在開著的撤離點裡，離開範圍就重來
   let inside = null;
   extractDefs(world).forEach((def, i) => {

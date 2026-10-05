@@ -168,6 +168,7 @@ export class Input {
     cmd.firePressed = mouseOk && pressed.has('Mouse0');
     cmd.crouchPressed = pressed.has('KeyC');
     cmd.interactPressed = !this.uiBlocksInteract && pressed.has('KeyE');
+    cmd.interactHeld = !this.uiBlocksInteract && d.has('KeyE'); // 按住 E：扶倒地的隊友
     cmd.reloadPressed = pressed.has('KeyR');
     cmd.ammoPressed = pressed.has('KeyT');
     cmd.healPressed = pressed.has('KeyH');

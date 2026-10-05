@@ -1,3 +1,4 @@
+import { DOWNED } from '../sim/combat.js';
 import { playerHearMul } from '../sim/noise.js';
 import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput } from '../sim/world.js';
 import { sanitizeInput } from '../sim/player.js';
@@ -24,7 +25,7 @@ const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, char
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded']);
-const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave']);
+const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived']); // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun']);
 
 export class GameHost {
@@ -115,6 +116,8 @@ export class GameHost {
       const inp = sanitizeInput(msg.i);
       if (sess.queue.length >= 8) sess.queue[sess.queue.length - 1] = mergeInputs(sess.queue[sess.queue.length - 1], inp);
       else sess.queue.push(inp);
+    } else if (msg.t === 'watch') {
+      this.watch(sess, msg.dir); // 觀戰：換下一個（死掉、撤離之後才可以）
     } else if (msg.t === 'p') {
       // 「我還在」：視窗縮小時畫面不更新、不送輸入，但連線還在
     } else if (msg.t === 'bye') {
@@ -176,6 +179,31 @@ export class GameHost {
     const diff = [];
     for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
     this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop' });
+  }
+
+  // 觀戰：死掉或撤離之後，看還活著的人（合作模式大家都是隊友；各自為戰看所有人）。dir：-1 上一個、1 下一個、0 目前這個
+  watch(sess, dir) {
+    const me = this.world.byId.get(sess.id) ?? sess.player;
+    if (!me || !(me.dead || me.result)) return;
+    const list = this.world.players.filter((q) => q.id !== sess.id && !q.dead && !q.result).sort((a, b) => a.id - b.id);
+    if (!list.length) {
+      sess.watch = null;
+      return;
+    }
+    const step = dir === -1 ? -1 : dir === 1 ? 1 : 0;
+    const i = list.findIndex((q) => q.id === sess.watch);
+    sess.watch = list[i < 0 ? 0 : (i + step + list.length) % list.length].id;
+  }
+
+  // 正在看的人（死了、撤離了就換下一個）
+  watched(sess, p) {
+    if (sess.watch === undefined || sess.watch === null || !p || !(p.dead || p.result)) return null;
+    let v = this.world.byId.get(sess.watch);
+    if (!v || v.kind !== 'player' || v.dead || v.result) {
+      this.watch(sess, 1);
+      v = sess.watch !== null ? this.world.byId.get(sess.watch) : null;
+    }
+    return v ?? null;
   }
 
   // 大廳裡的人：準備好、（房主）開始
@@ -380,14 +408,16 @@ export class GameHost {
     const world = this.world;
     // 撤離成功的人已經從這一局拿掉了，但還是要把「撤離成功」送給他
     const p = world.byId.get(sess.id) ?? sess.player ?? null;
-    const cx = p ? p.x : 0;
-    const cy = p ? p.y : 0;
+    const v = this.watched(sess, p); // 觀戰中：看他看得到的
+    const view = v ?? p;
+    const cx = view ? view.x : 0;
+    const cy = view ? view.y : 0;
     const near = (x, y, r) => Math.hypot(x - cx, y - cy) <= r;
     const ents = [];
     const shown = new Set(); // 這一步送給他的角色（看得到的）
     for (const e of world.entities) {
       if (e === p || !near(e.x, e.y, VIEW_RANGE)) continue;
-      if (p && !this.shownTo(sess, p, e)) continue;
+      if (view && !this.shownTo(sess, view, e)) continue;
       shown.add(e.id);
       ents.push(encodeEntity(e));
     }
@@ -411,7 +441,7 @@ export class GameHost {
       if (!relevant(e, p, near)) continue;
       // 看不到的人中彈（不是自己打的、也不是自己被打）：不送（不然看得出牆後面有人）
       if (p && e.type === 'hit' && e.id !== p.id && e.by !== p.id && !shown.has(e.id)) continue;
-      ev.push(this.redact(e, p, shown));
+      ev.push(this.redact(e, view, shown));
     }
     const snap = {
       t: 's',
@@ -428,7 +458,8 @@ export class GameHost {
     if (sm.length) snap.sm = sm;
     if (mapChanges.length) snap.mp = mapChanges;
     if (p) snap.me = this.encodeMe(sess, p);
-    if (p && this.world.coop) snap.mates = this.world.players.filter((o) => o !== p && !o.dead).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y)]);
+    if (p && this.world.coop) snap.mates = this.world.players.filter((o) => o !== p && !o.dead).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0]);
+    if (v) snap.wv = [v.id, Math.ceil(v.hp), v.maxHp, v.name, v.downed ? 1 : 0];
     return snap;
   }
 
@@ -464,6 +495,8 @@ export class GameHost {
     } else {
       sess.lootSig = '';
     }
+    if (p.downed) me.dn = [r3(p.downed.t), r3(p.downed.revive)];
+    if (p.reviving) me.rv = r3(Math.min(1, p.reviving.t / DOWNED.revive));
     return me;
   }
 }
@@ -490,6 +523,7 @@ export function encodeEntity(e) {
   } else {
     o.nm = e.name;
     if (e.crouching) o.cr = 1; // 蹲著（外觀）
+    if (e.downed) o.dn = 1; // 倒地（合作模式）
   }
   return o;
 }

@@ -36,15 +36,15 @@ export function canSee(world, e, t) {
 }
 
 // 這一步要對付哪個玩家：正在交戰的那個還看得到就繼續打他；不然就是看得到的人裡最近的
-function pickTarget(world, e) {
+export function pickTarget(world, e) {
   const cur = e.targetId !== null ? world.byId.get(e.targetId) : null;
-  if (cur && !cur.dead && canSee(world, e, cur)) return { p: cur, sees: true };
+  if (cur && !cur.dead && !cur.downed && canSee(world, e, cur)) return { p: cur, sees: true };
   // 剛被他打到（例如從背後開槍）：先轉過去找他，不要馬上改打別人
-  if (cur && !cur.dead && e.lastHitBy === cur.id && world.time - e.lastHitTime < 2.5) return { p: cur, sees: false };
+  if (cur && !cur.dead && !cur.downed && e.lastHitBy === cur.id && world.time - e.lastHitTime < 2.5) return { p: cur, sees: false };
   let best = null;
   let bestD = Infinity;
   for (const q of world.players) {
-    if (q.dead || q.result) continue;
+    if (q.dead || q.result || q.downed) continue; // 倒地的人不打
     const d = Math.hypot(q.x - e.x, q.y - e.y);
     if (d < bestD && canSee(world, e, q)) {
       bestD = d;

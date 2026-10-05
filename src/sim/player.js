@@ -4,7 +4,7 @@ import { B, BLOCK_INFO, FLOOR_INFO } from './tiles.js';
 import { moveCircle } from './collision.js';
 import { stepNoise } from './noise.js';
 import { openDoor, closeDoor, unlockDoor } from './doors.js';
-import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick } from './combat.js';
+import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive } from './combat.js';
 import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
@@ -29,6 +29,7 @@ export function sanitizeInput(input) {
     aiming: i.aiming === true,
     crouchPressed: i.crouchPressed === true,
     interactPressed: i.interactPressed === true,
+    interactHeld: i.interactHeld === true, // 按住 E（扶隊友）
     fireHeld: i.fireHeld === true,
     firePressed: i.firePressed === true,
     reloadPressed: i.reloadPressed === true,
@@ -50,6 +51,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   if (p.dead || p.result) return;
   const map = world.map;
   const input = sanitizeInput(rawInput);
+  if (p.downed) return updateDowned(world, p, input, dt);
 
   // 背包、搜刮的操作（由介面送來的指令）。先處理，才會作用在玩家剛剛看到的狀態上
   for (const a of input.actions) applyAction(world, p, a);
@@ -144,8 +146,24 @@ export function updatePlayer(world, p, rawInput, dt) {
     }
   }
 
-  // 互動：E 開關門、開始／停止搜刮
-  if (input.interactPressed) {
+  // 合作模式：站著按住 E 扶起旁邊倒地的隊友（離開、放開就重來）
+  const mate = world.coop ? downedMateNear(world, p) : null;
+  if (mate && input.interactHeld && !moving && !p.using) {
+    if (!p.reviving || p.reviving.id !== mate.id) p.reviving = { id: mate.id, t: 0 };
+    p.reviving.t += dt;
+    mate.downed.revive = Math.min(1, p.reviving.t / DOWNED.revive);
+    if (p.reviving.t >= DOWNED.revive) {
+      revive(world, mate, p);
+      p.reviving = null;
+    }
+  } else if (p.reviving) {
+    const m = world.byId.get(p.reviving.id);
+    if (m && m.downed) m.downed.revive = 0;
+    p.reviving = null;
+  }
+
+  // 互動：E 開關門、開始／停止搜刮（旁邊有倒地的隊友時，E 是用來扶他）
+  if (input.interactPressed && !mate) {
     if (p.looting !== null) p.looting = null;
     else {
       const t = findInteractable(world, p);
@@ -171,6 +189,49 @@ export function updatePlayer(world, p, rawInput, dt) {
 
   updateMedical(world, p, dt);
   bleedTick(world, p, dt);
+}
+
+// 旁邊（伸手搆得到）倒地的隊友
+export function downedMateNear(world, p) {
+  let best = null;
+  let bd = DOWNED.range;
+  for (const q of world.players) {
+    if (q === p || !q.downed || q.dead) continue;
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d <= bd) {
+      bd = d;
+      best = q;
+    }
+  }
+  return best;
+}
+
+// 倒地：時間到（或沒有隊友能來扶了）就死；只能轉頭、慢慢爬
+function updateDowned(world, p, input, dt) {
+  const d = p.downed;
+  d.t -= dt;
+  const helper = world.players.some((q) => q !== p && !q.dead && !q.result && !q.downed);
+  if (d.t <= 0 || !helper) return finishDowned(world, p);
+  if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
+    const dx = input.aimX - p.x;
+    const dy = input.aimY - p.y;
+    if (dx * dx + dy * dy > 0.01) p.angle = Math.atan2(dy, dx);
+  }
+  let mx = input.moveX;
+  let my = input.moveY;
+  const len = Math.hypot(mx, my);
+  if (len > 1) {
+    mx /= len;
+    my /= len;
+  }
+  const speed = PLAYER.speedWalk * DOWNED.crawl;
+  p.vx = mx * speed;
+  p.vy = my * speed;
+  const bx = p.x;
+  const by = p.y;
+  moveCircle(world.map, p, p.vx * dt, p.vy * dt, p.radius);
+  p.moving = Math.hypot(p.x - bx, p.y - by) / dt > 0.3;
+  stepNoise(world, p, Math.hypot(p.x - bx, p.y - by), NOISE.crouch);
 }
 
 // 切換子彈種類（T）：換成背包裡同口徑的下一種

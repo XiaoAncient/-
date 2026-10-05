@@ -1,7 +1,7 @@
 import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS } from '../data/items.js';
-import { currentWeapon, currentMelee } from '../sim/combat.js';
+import { currentWeapon, currentMelee, DOWNED } from '../sim/combat.js';
 import { ammoCount } from '../sim/inventory.js';
 import { containerName } from '../sim/containers.js';
 import { EXTRACT_HOLD } from '../data/raid.js';
@@ -69,6 +69,8 @@ export class Hud {
         <div class="throws"></div>
       </div>
       <div class="hud-quick" hidden></div>
+      <div class="hud-downed" hidden></div>
+      <div class="hud-spectate" hidden></div>
       <div class="hud-alert"></div>
       <div class="hud-lowhp"></div>
       <div class="hud-toast" hidden></div>
@@ -88,6 +90,8 @@ export class Hud {
       wname: $('.wname'),
       throws: $('.throws'),
       quick: $('.hud-quick'),
+      downed: $('.hud-downed'),
+      spectate: $('.hud-spectate'),
       mag: $('.mag'),
       reserve: $('.reserve'),
       reloading: $('.reloading'),
@@ -211,6 +215,8 @@ export class Hud {
       else if (ev.type === 'extractClose' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}開走了`, '#d6cfbf', 2);
       else if (ev.type === 'extractOpen' && ev.kind === 'generator') this.toast('流籠可以用了', '#7af098', 2.5);
       else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
+      else if (ev.type === 'downed') this.toast(ev.id === p.id ? '你倒地了！等隊友來扶（30 秒）' : `${world.byId.get(ev.id)?.name ?? '隊友'} 倒地了！快去扶他（按住 E）`, '#ff5a3a', 3);
+      else if (ev.type === 'revived') this.toast(ev.id === p.id ? '你被扶起來了' : ev.by === p.id ? '扶起來了' : `${world.byId.get(ev.id)?.name ?? '隊友'} 被扶起來了`, '#7af098', 2);
     }
   }
 
@@ -304,8 +310,15 @@ export class Hud {
   }
 
   // 面前可以互動的東西：「E 開門」「E 搜索 木箱」
+  // 觀戰：只顯示「在看誰」、小地圖和提示
+  setSpectate(on) {
+    this.spectating = on;
+    this.root.classList.toggle('spectating', on);
+  }
+
   setPrompt(target) {
     let text = '';
+    if (target && target.kind === 'revive') text = `按住 E　扶起 ${target.name}`;
     if (target && target.kind === 'door') text = target.open ? 'E　關門' : 'E　開門';
     else if (target && target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
     else if (target && target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
@@ -407,11 +420,26 @@ export class Hud {
     this.set('bleed', Boolean(p.bleeding), (v) => {
       el.bleed.hidden = !v;
     });
-    this.set('using', p.using ? p.using.id : '', (v) => {
+    // 使用醫療品；扶隊友也用同一條進度條
+    const reviving = !p.using && (p.reviveFrac ?? (p.reviving ? p.reviving.t / DOWNED.revive : 0)) > 0;
+    this.set('using', p.using ? p.using.id : reviving ? '#revive' : '', (v) => {
       el.use.hidden = !v;
-      el.useName.textContent = v ? `使用 ${ITEMS[v].name}` : '';
+      el.useName.textContent = v === '#revive' ? '扶起隊友' : v ? `使用 ${ITEMS[v].name}` : '';
     });
     if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
+    else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / DOWNED.revive) * 100)}%`;
+    // 自己倒地了：剩幾秒、隊友扶到哪裡
+    const dn = p.downed && !p.dead ? p.downed : null;
+    this.set('downed', dn ? `${Math.ceil(dn.t)}|${Math.round((dn.revive ?? 0) * 10)}` : '', () => {
+      el.downed.hidden = !dn;
+      if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）`;
+    });
+    // 觀戰中：看誰、他的生命
+    const w = this.spectating ? world.watch : null;
+    this.set('spectate', this.spectating ? (w ? `${w.name}|${w.hp}|${w.max}|${w.down}` : '-') : '', () => {
+      el.spectate.hidden = !this.spectating;
+      el.spectate.textContent = w ? `觀戰中：${w.name}${w.down ? '（倒地）' : ''}　生命 ${w.hp}/${w.max}　← → 換人　ESC 離開` : '沒有可以看的人了　ESC 離開';
+    });
 
     this.set('debugOn', info.debug, (v) => {
       el.debug.hidden = !v;
