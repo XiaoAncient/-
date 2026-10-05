@@ -97,6 +97,7 @@ export class Sound {
         else if (n.kind === 'groan') this.groan(world, n, p);
         else if (n.kind === 'shriek') this.shriek(world, n, p);
         else if (n.kind === 'roar') this.roar(world, n, p);
+        else if (n.kind === 'thud') this.thud(world, n, p);
         else if (n.kind === 'search' && n.sourceId === p.id) this.burst({ vol: 0.06, pan: 0, cutoff: 1800 }, 0.15, 0.02);
       }
     }
@@ -415,6 +416,14 @@ export class Sound {
     const q = { ...s, vol: s.vol * 0.3 };
     this.burst(q, 0.03, 0.001, Math.min(q.cutoff, 5000));
     setTimeout(() => this.burst(q, 0.03, 0.001, Math.min(q.cutoff, 5000)), 350);
+  }
+
+  // 有人倒地：低沉的一聲悶響
+  thud(world, n, p) {
+    const s = this.spatial(world, n.x, n.y, p, n.radius);
+    if (!s) return;
+    this.tone(s, 'sine', 90, 45, 0.18, s.vol * 0.35, Math.min(s.cutoff, 900));
+    this.burst({ ...s, vol: s.vol * 0.15 }, 0.08, 0.01, Math.min(s.cutoff, 700));
   }
 
   impact(world, n, p) {

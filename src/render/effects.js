@@ -1,5 +1,5 @@
 import { VIEW_W, VIEW_H, TILE } from '../config.js';
-import { canHear, playerHearMul } from '../sim/noise.js';
+import { canHear, playerHearMul, QUIET_SHOT } from '../sim/noise.js';
 
 // 畫面特效：槍口火光、火花與血、血跡、聲音漣漪、受擊方向、命中提示。（飛行中的子彈由 renderer 直接畫）
 // 只用來「看」，不影響遊戲邏輯，所以這裡可以用 Math.random。
@@ -99,7 +99,8 @@ export class Effects {
           break;
         case 'muzzle':
           if (ev.bow) break; // 弩沒有火光，也不晃鏡頭
-          this.flashes.push({ x: ev.x, y: ev.y, angle: ev.angle, age: 0, own: ev.id === p.id });
+          // 消音槍：沒有火光
+          if (!(Number.isFinite(ev.noise) && ev.noise <= QUIET_SHOT)) this.flashes.push({ x: ev.x, y: ev.y, angle: ev.angle, age: 0, own: ev.id === p.id });
           if (ev.id === p.id && this.settings.shake) {
             this.kick.x -= Math.cos(ev.angle) * 2;
             this.kick.y -= Math.sin(ev.angle) * 2;

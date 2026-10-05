@@ -28,6 +28,13 @@ export function playerHearMul(kind) {
   return PLAYER_HEARING[kind] ?? 1;
 }
 
+// 很小聲的槍（消音槍、弩，槍聲 6 格以下）：沒有槍口火光；被打的人沒看到你時，只知道大概從哪個方向來
+export const QUIET_SHOT = 6;
+// 大概的方向：真正的方向左右偏最多 35 度，距離只知道 5～10 成
+export const QUIET_FUZZ = { angle: (35 * Math.PI) / 180, dist: [0.5, 1] };
+// 敵人倒地的聲音：拾荒者、傭兵 4 格內聽得到（他們的聽力是一半），旁邊的同伴會過來看
+export const DEATH_THUD = 8;
+
 // 只保留最近 0.5 秒的聲音，給這段時間內更新到的 NPC 處理
 export function pruneNoises(world) {
   const cutoff = world.time - 0.5;

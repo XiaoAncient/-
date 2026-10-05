@@ -9,7 +9,7 @@ import { cleanName, cleanText } from './protocol.js';
 
 const NOISE_KINDS = new Set([
   'step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 'swing', 'whistle', 'generator', 'meleeHit',
-  'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke',
+  'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud',
 ]);
 const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key']);
 const THROW_KINDS = new Set(['frag', 'smoke']);

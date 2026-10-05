@@ -2,7 +2,7 @@ import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../da
 import { NOISE } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK } from './tiles.js';
 import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
-import { emitNoise } from './noise.js';
+import { emitNoise, QUIET_SHOT, QUIET_FUZZ, DEATH_THUD } from './noise.js';
 import { makeItem, addItem, pickAmmoType, takeAmmo, capacity, roomCount } from './inventory.js';
 import { dropToGround, makeCorpseContainer, putInStash } from './containers.js';
 import { BLEED_RATE } from './medical.js';
@@ -213,13 +213,14 @@ export function fire(world, e, angle, aiming, moving) {
   const pellets = ammo.pellets ?? def.pellets;
   const hs = headshotChance(def, aiming, pellets);
   const shot = pellets > 1 ? (world.shotSeq = (world.shotSeq ?? 0) + 1) : 0; // 霰彈：同一槍的彈丸流血只算一次
+  const quiet = def.noise <= QUIET_SHOT; // 消音槍、弩
   for (let i = 0; i < pellets; i++) {
     const a = angle + gauss(world.rng) * spread * 0.5 * DEG;
     world.bullets.push({
       x: e.x, y: e.y, px: e.x, py: e.y,
       dx: Math.cos(a), dy: Math.sin(a),
       speed: def.speed, left: def.range, traveled: 0,
-      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen, dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot,
+      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen, dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet,
     });
   }
   emitNoise(world, e.x, e.y, def.noise, 'gun', e.id);
@@ -301,7 +302,7 @@ function hitWithBullet(world, b, target) {
   // 開槍的人可能已經死了、甚至已經離開這一局（撤離、斷線），但子彈還在飛
   const source = world.byId.get(b.shooter) ?? { id: b.shooter, kind: b.shooterKind ?? 'player', name: b.shooterName || '玩家', x: b.x - b.dx, y: b.y - b.dy };
   // 霰彈的每顆彈丸只分攤一份基本磨損，不然一發鹿彈會比其他子彈多磨好幾倍
-  applyDamage(world, target, dmg, b.pen, headshot, headshot ? headshotMult(def) : 1, source, def, 1 / (b.pellets || 1), b.shot || 0);
+  applyDamage(world, target, dmg, b.pen, headshot, headshot ? headshotMult(def) : 1, source, def, 1 / (b.pellets || 1), b.shot || 0, b.quiet === true);
 }
 
 // 穿甲等級 − 護甲等級 → 傷害（固定規則，不擲骰）
@@ -332,8 +333,8 @@ export function armorFactor(pen, cls) {
 
 // 爆頭由頭盔減傷，一般命中由防彈衣減傷；護甲被打會磨損，磨光就沒效果
 // 天生的硬皮（hide，霧中人、巨熊）：和防彈衣一樣算穿甲，但不會磨損；頭部沒有保護（巨熊的頭也有：headHide）
-// share：基本磨損要算幾份（霰彈每顆彈丸 1/彈丸數）；shot：霰彈那一槍的編號（流血用）
-export function applyDamage(world, target, dmg, pen, headshot, mult, source, def, share = 1, shot = 0) {
+// share：基本磨損要算幾份（霰彈每顆彈丸 1/彈丸數）；shot：霰彈那一槍的編號（流血用）；quiet：很小聲的槍射的
+export function applyDamage(world, target, dmg, pen, headshot, mult, source, def, share = 1, shot = 0, quiet = false) {
   let d = dmg * mult;
   let bounced = false;
   const gear = headshot ? target.helmet : target.armor;
@@ -349,7 +350,7 @@ export function applyDamage(world, target, dmg, pen, headshot, mult, source, def
     bounced = Boolean(r.bounce);
     d = r.flat !== undefined ? Math.min(d, r.flat) : d * r.factor;
   }
-  dealDamage(world, target, d, source, def, { headshot, bounced, shot });
+  dealDamage(world, target, d, source, def, { headshot, bounced, shot, quiet });
 }
 
 // 槍、手榴彈的流血機率：護甲擋完還有 3 點以上才會流血，機率「傷害 ÷ 65」，最高 40%
@@ -380,10 +381,10 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   }
   target.lastHitBy = source.id;
   target.lastHitTime = world.time;
-  target.lastHitFrom = { x: source.x, y: source.y };
+  target.lastHitFrom = info.quiet ? roughFrom(world, target, source) : { x: source.x, y: source.y };
   world.events.push({
     type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true,
-    x: target.x, y: target.y, fromX: source.x, fromY: source.y,
+    x: target.x, y: target.y, fromX: target.lastHitFrom.x, fromY: target.lastHitFrom.y,
   });
   // 靶場的靶：打不死、護甲打不壞
   if (target.kind === 'target') {
@@ -392,6 +393,14 @@ export function dealDamage(world, target, d, source, def, info = {}) {
     return;
   }
   if (target.hp <= 0) kill(world, target, source, def);
+}
+
+// 很小聲的槍：中彈的人只知道大概從哪裡打來的（方向偏一點、距離不準）
+function roughFrom(world, target, source) {
+  const d = Math.hypot(source.x - target.x, source.y - target.y);
+  const a = Math.atan2(source.y - target.y, source.x - target.x) + world.rng.range(-QUIET_FUZZ.angle, QUIET_FUZZ.angle);
+  const r = d * world.rng.range(QUIET_FUZZ.dist[0], QUIET_FUZZ.dist[1]);
+  return { x: target.x + Math.cos(a) * r, y: target.y + Math.sin(a) * r };
 }
 
 // 這一下要擲的流血機率。霰彈同一槍的彈丸：用合計傷害算一次機率（前面幾顆擲過的部分扣掉），
@@ -425,6 +434,7 @@ function kill(world, target, source, def) {
   target.deathAngle = source ? Math.atan2(target.y - source.y, target.x - source.x) : target.angle + Math.PI;
   // 0.15 秒內吃到超過最大血量 1.1 倍才變肉塊：近距離霰彈全中、狙擊爆頭；一般步槍爆頭只會倒地
   target.gibbed = Boolean(source) && target.recentDmg >= target.maxHp * 1.1;
+  if (target.kind === 'npc') emitNoise(world, target.x, target.y, DEATH_THUD, 'thud', target.id);
   world.events.push({
     type: 'death', id: target.id, by: source ? source.id : -1, x: target.x, y: target.y,
     angle: target.deathAngle, gibbed: target.gibbed,
