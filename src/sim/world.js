@@ -308,7 +308,9 @@ export function removePlayer(world, id) {
 // 中途加入：挑離其他活著的玩家最遠的出生點（開局時彼此看不到）
 // 出生點：每個出生點機率一樣。已經有人在這一局時，只從「離所有活著的人夠遠」的出生點裡隨機挑
 //（最遠的那幾個：至少是最遠距離的 70%），不會一出生就貼著別人，也不會每次都是同一個
+// 合作模式：這一局的第一個人隨機抽一個「隊伍出生點」，之後的人（中途加入也是）都在那裡出生，彼此錯開一點
 function pickSpawn(world) {
+  if (world.coop) return teamSpawn(world);
   const map = world.map;
   const others = world.players.filter((q) => !q.dead);
   const list = [];
@@ -322,6 +324,30 @@ function pickSpawn(world) {
   const pool = others.length ? list.filter((c) => c.d >= far * 0.7) : list;
   const pick = pool[world.rng.int(0, pool.length - 1)].s;
   return { x: pick.x + 0.5, y: pick.y + 0.5 };
+}
+
+function teamSpawn(world) {
+  const map = world.map;
+  if (!world.teamSpawn) {
+    const ok = world.mapDef.spawns.filter((sp) => map.inBounds(sp.x, sp.y) && !map.isSolid(Math.floor(sp.x), Math.floor(sp.y)));
+    const sp = ok.length ? ok[world.rng.int(0, ok.length - 1)] : { x: Math.floor(world.spawn.x), y: Math.floor(world.spawn.y) };
+    world.teamSpawn = { x: sp.x + 0.5, y: sp.y + 0.5 };
+  }
+  const base = world.teamSpawn;
+  // 從出生點往外一圈一圈找：走得過去、沒有別的玩家站著的位置
+  for (let r = 0; r <= 3; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = base.x + dx;
+        const y = base.y + dy;
+        if (!map.inBounds(x, y) || map.isSolid(Math.floor(x), Math.floor(y))) continue;
+        if (world.players.some((q) => !q.dead && Math.hypot(q.x - x, q.y - y) < 0.9)) continue;
+        return { x, y };
+      }
+    }
+  }
+  return { x: base.x, y: base.y };
 }
 
 function addEntity(world, e) {

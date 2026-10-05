@@ -74,3 +74,19 @@ test('合作模式：加入的人不相信房主送來的隊友位置（格式�
   applySnapshot(solo, s);
   assert.equal(solo.mates.length, 0, '不是合作模式：不畫隊友');
 });
+
+test('合作模式：大家在同一個出生點出生（彼此錯開，不會疊在一起）；各自為戰還是分開', () => {
+  const { host, join } = room('coop');
+  const ps = ['A', 'B', 'C', 'D'].map((n) => join(n).player);
+  for (const p of ps) for (const q of ps) {
+    if (p === q) continue;
+    const d = Math.hypot(p.x - q.x, p.y - q.y);
+    assert.ok(d <= 5, `隊友離太遠：${d}`);
+    assert.ok(d >= 0.9, '不會疊在一起');
+  }
+  for (const p of ps) assert.equal(host.world.map.isSolid(Math.floor(p.x), Math.floor(p.y)), false, '不會卡在牆裡');
+  const ffa = room('ffa');
+  const a = ffa.join('A').player;
+  const b = ffa.join('B').player;
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 30, '各自為戰：離很遠');
+});
