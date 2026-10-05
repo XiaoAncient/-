@@ -18,6 +18,7 @@ const SLOTS = [
 const USABLE = new Set(['weapon', 'melee', 'armor', 'helmet', 'backpack', 'med', 'repair']);
 const DRAG_PX = 5; // 按著移動超過這麼多像素才算拖曳
 const GUN_SLOTS = new Set(['w0', 'w1']);
+const LIST_OF = { inv: 'inv', sec: 'secure', loot: 'loot' }; // 介面的格子 → 互換指令的名稱
 
 // 這個類別的東西能不能裝在這一格
 function slotFits(cat, slot) {
@@ -101,10 +102,16 @@ export class InventoryUI {
           <h3>安全包 <span class="sec-cap"></span> <span class="sec-note">死了也帶得出去</span></h3>
           <div class="grid sec-grid"></div>
         </section>
-        <section class="inv-other" hidden>
-          <h3 class="other-title"></h3>
-          <div class="grid loot-grid"></div>
-          <button class="take-all">全部拿走</button>
+        <section class="inv-side">
+          <div class="loot-part" hidden>
+            <h3 class="other-title"></h3>
+            <div class="grid loot-grid"></div>
+            <button class="take-all">全部拿走</button>
+          </div>
+          <div class="quick-row" hidden>
+            <h3>快捷欄 <span class="sec-note">按 4～8 使用；把醫療用品拖到這裡，右鍵清掉</span></h3>
+            <div class="grid quick-grid"></div>
+          </div>
         </section>
       </div>
       <div class="inv-help"></div>
@@ -116,7 +123,10 @@ export class InventoryUI {
       invGrid: $('.inv-grid'),
       secCap: $('.sec-cap'),
       secGrid: $('.sec-grid'),
-      other: $('.inv-other'),
+      quickRow: $('.quick-row'),
+      quickGrid: $('.quick-grid'),
+      side: $('.inv-side'),
+      other: $('.loot-part'),
       otherTitle: $('.other-title'),
       lootGrid: $('.loot-grid'),
       takeAll: $('.take-all'),
@@ -125,6 +135,7 @@ export class InventoryUI {
     };
     this.press = null; // 左鍵按下去還沒放開：放開時沒拖動就當成點一下
     this.drag = null; // 正在拖曳：{ src, it, ghost }
+    this.quick = null; // 快捷欄：{ get() → 5 格的 id, set(bar), use(格) }，main.js 設定
     root.addEventListener('mousedown', (e) => this.onDown(e));
     root.addEventListener('mousemove', (e) => this.onHover(e));
     root.addEventListener('mouseleave', () => this.hideTip());
@@ -183,6 +194,7 @@ export class InventoryUI {
       }),
       c ? [c.id, c.revealed, c.items.map((s) => (s ? [s.uid, s.n] : null))] : null,
       p.using?.uid ?? null,
+      this.quickBar(),
     ]);
     if (sig !== this.sig) {
       this.sig = sig;
@@ -214,6 +226,27 @@ export class InventoryUI {
     return d;
   }
 
+  quickBar() {
+    return this.quick ? this.quick.get() : null;
+  }
+
+  // 快捷欄的一格：放的那一種東西、背包裡還有幾個
+  quickCell(id, k, p) {
+    let d;
+    if (id) {
+      const n = p.inv.reduce((sum, s) => sum + (s.id === id ? s.n : 0), 0);
+      d = this.cell({ id, n: 1, uid: -2 }, { kind: 'quick', q: String(k) }); // uid -2：不會被當成正在用的那件
+      d.append(el('span', 'n', String(n)));
+      if (n === 0) d.classList.add('q-none');
+    } else {
+      d = el('div', 'cell empty');
+      d.dataset.kind = 'quick';
+      d.dataset.q = String(k);
+    }
+    d.append(el('span', 'q-key', String(k + 4)));
+    return d;
+  }
+
   render(p, c) {
     const E = this.el;
     this.hideTip(); // 內容變了，舊的說明可能已經不對
@@ -239,8 +272,12 @@ export class InventoryUI {
     const scells = [];
     for (let i = 0; i < scap; i++) scells.push(secure[i] ? this.cell(secure[i], { kind: 'sec', uid: String(secure[i].uid) }) : el('div', 'cell empty sec-empty'));
     E.secGrid.replaceChildren(...scells);
+    const bar = this.quickBar();
+    E.quickRow.hidden = !bar;
+    if (bar) E.quickGrid.replaceChildren(...bar.map((id, k) => this.quickCell(id, k, p)));
 
     E.other.hidden = !c;
+    E.side.hidden = !c && !this.quickBar();
     if (c) {
       const searching = c.revealed < c.items.length;
       E.otherTitle.textContent = containerName(c) + (searching ? '（搜索中…）' : c.items.length ? '' : '（空的）');
@@ -284,6 +321,10 @@ export class InventoryUI {
     if (k === 'sec') return (p.secure ?? []).find((s) => s.uid === uid) ?? null;
     if (k === 'slot') return slotItem(p, cell.dataset.slot);
     if (k === 'loot') return this.looting()?.items.find((s) => s.uid === uid) ?? null;
+    if (k === 'quick') {
+      const id = this.quickBar()?.[Number(cell.dataset.q)];
+      return id ? { id, n: 1 } : null;
+    }
     return null;
   }
 
@@ -296,6 +337,10 @@ export class InventoryUI {
       const it = slotItem(this.world.player, cell.dataset.slot);
       return it ? { kind, slot: cell.dataset.slot, uid: it.uid } : null;
     }
+    if (kind === 'quick') {
+      const id = this.quickBar()?.[Number(cell.dataset.q)];
+      return id ? { kind, q: Number(cell.dataset.q), uid: -1, id } : null;
+    }
     if (kind !== 'inv' && kind !== 'sec' && kind !== 'loot') return null;
     return { kind, uid: Number(cell.dataset.uid), c: Number(cell.dataset.c) };
   }
@@ -306,6 +351,7 @@ export class InventoryUI {
     if (src.kind === 'sec') return (p.secure ?? []).find((s) => s.uid === src.uid) ?? null;
     if (src.kind === 'slot') return slotItem(p, src.slot);
     if (src.kind === 'loot') return this.looting()?.items.find((s) => s && s.uid === src.uid) ?? null;
+    if (src.kind === 'quick') return this.quickBar()?.[src.q] === src.id ? { id: src.id, n: 1, uid: -1 } : null;
     return null;
   }
 
@@ -329,6 +375,11 @@ export class InventoryUI {
   act(src, { right, shift, ctrl }) {
     const c = this.looting();
     const uid = src.uid;
+    if (src.kind === 'quick') {
+      if (right) this.setQuick(src.q, null);
+      else this.quick?.use(src.q);
+      return;
+    }
     if (src.kind === 'loot') {
       if (right || !c || src.c !== c.id) return;
       const it = c.items.find((s) => s && s.uid === uid);
@@ -386,7 +437,9 @@ export class InventoryUI {
       this.cancelDrag();
       // 拖的那件還在（連線時物品資料會被房主送來的換掉，所以比 uid 和種類，不比物件本身）
       const now = this.itemOf(src);
-      if (now && now.uid === it.uid && now.id === it.id) this.queue.push(...this.dropActions(src, dst, now));
+      if (!now || now.uid !== it.uid || now.id !== it.id) return;
+      if (src.kind === 'quick' || dst.zone === 'quick') this.dropQuick(src, dst, now);
+      else this.queue.push(...this.dropActions(src, dst, now));
       return;
     }
     if (press && this.world && this.open) this.act(press.src, { right: false, shift: press.shift, ctrl: press.ctrl });
@@ -430,7 +483,8 @@ export class InventoryUI {
     if (box) return { zone: 'slot', slot: box.dataset.slot };
     if (t.closest('.sec-grid')) return { zone: 'sec', onto: cell?.dataset.kind === 'sec' ? Number(cell.dataset.uid) : null };
     if (t.closest('.inv-grid')) return { zone: 'inv', onto: cell?.dataset.kind === 'inv' ? Number(cell.dataset.uid) : null };
-    if (t.closest('.inv-other')) return { zone: 'loot' };
+    if (t.closest('.quick-grid')) return { zone: 'quick', q: cell?.dataset.kind === 'quick' ? Number(cell.dataset.q) : null };
+    if (t.closest('.loot-part')) return { zone: 'loot', onto: cell?.dataset.kind === 'loot' ? Number(cell.dataset.uid) : null };
     return { zone: 'none' };
   }
 
@@ -439,6 +493,7 @@ export class InventoryUI {
     if (z.zone === 'sec') return this.el.secGrid;
     if (z.zone === 'inv') return this.el.invGrid;
     if (z.zone === 'loot') return this.el.other.hidden ? null : this.el.other;
+    if (z.zone === 'quick') return this.el.quickRow.hidden ? null : this.el.quickGrid;
     return null;
   }
 
@@ -449,47 +504,83 @@ export class InventoryUI {
     const zones = [
       [this.el.invGrid, { zone: 'inv', onto: null }],
       [this.el.secGrid, { zone: 'sec', onto: null }],
-      [this.el.other, { zone: 'loot' }],
+      [this.el.other, { zone: 'loot', onto: null }],
+      [this.el.quickGrid, { zone: 'quick', q: null }],
       ...SLOTS.map(([k]) => [this.el.equip.querySelector(`.slot[data-slot="${k}"]`), { zone: 'slot', slot: k }]),
     ];
     for (const [node, z] of zones) {
       if (!node) continue;
-      const ok = !(z.zone === 'loot' && node.hidden) && this.dropActions(d.src, z, d.it).length > 0;
+      const ok = z.zone === 'quick' ? ITEMS[d.it.id].cat === 'med' : d.src.kind !== 'quick' && !(z.zone === 'loot' && node.hidden) && this.dropActions(d.src, z, d.it).length > 0;
       node.classList.toggle('drop-ok', ok);
     }
     // 自己那一格變淡
-    const sel = d.src.kind === 'slot' ? `.slot[data-slot="${d.src.slot}"] .cell` : `[data-kind="${d.src.kind}"][data-uid="${d.src.uid}"]`;
+    const sel = d.src.kind === 'slot' ? `.slot[data-slot="${d.src.slot}"] .cell` : d.src.kind === 'quick' ? `[data-kind="quick"][data-q="${d.src.q}"]` : `[data-kind="${d.src.kind}"][data-uid="${d.src.uid}"]`;
     this.root.querySelector(sel)?.classList.add('drag-src');
   }
 
+  // 快捷欄：設定某一格（同一種已經在別格就互換）
+  setQuick(k, id) {
+    const bar = this.quickBar();
+    if (!bar || k < 0 || k >= bar.length) return;
+    const next = [...bar];
+    const other = id ? next.indexOf(id) : -1;
+    if (other >= 0 && other !== k) next[other] = next[k];
+    next[k] = id;
+    this.quick.set(next);
+  }
+
+  // 拖進、拖出快捷欄（只改快捷欄的設定）
+  dropQuick(src, dst, it) {
+    if (dst.zone === 'quick') {
+      if (ITEMS[it.id].cat !== 'med') return;
+      const bar = this.quickBar();
+      if (!bar) return;
+      // 拖到快捷欄的空白處：放進第一個空格
+      const k = dst.q ?? bar.indexOf(null);
+      if (k < 0) return;
+      if (src.kind === 'quick') {
+        const next = [...bar];
+        [next[src.q], next[k]] = [next[k], next[src.q]];
+        this.quick.set(next);
+      } else this.setQuick(k, it.id);
+    } else if (src.kind === 'quick') {
+      this.setQuick(src.q, null); // 拖出快捷欄：清掉
+    }
+  }
+
   // 從 src 拖到 dst 要送出的指令（遊戲邏輯會再檢查一次，連線時房主也會檢查）
+  // 拖到別的東西上：互換（同一種就疊上去）；拖到空的地方：放進去
   dropActions(src, dst, it) {
     const c = this.looting();
     const uid = src.uid;
     const cat = ITEMS[it.id].cat;
     const fits = dst.zone === 'slot' && slotFits(cat, dst.slot);
+    const onto = dst.onto ?? null;
+    const target = onto !== null && onto !== uid && dst.zone !== src.kind ? this.itemOf({ kind: dst.zone, uid: onto }) : null;
+    const swapTo = (to) => ({ op: 'swap', from: LIST_OF[src.kind], to, uid, with: target.uid, ...(c ? { c: c.id } : {}) });
+    const slotOk = (t) => t && slotFits(ITEMS[t.id].cat, src.slot); // 拖到的那件裝得進這一格
     if (src.kind === 'inv') {
-      if (dst.zone === 'inv') return dst.onto === uid ? [] : [{ op: 'move', uid, onto: dst.onto ?? -1 }];
-      if (dst.zone === 'sec') return canSecure(it.id) ? [{ op: 'secure', uid }] : [];
-      if (dst.zone === 'loot') return c ? [{ op: 'store', c: c.id, uid }] : [];
+      if (dst.zone === 'inv') return onto === uid ? [] : [{ op: 'move', uid, onto: onto ?? -1 }];
+      if (dst.zone === 'sec') return !canSecure(it.id) ? [] : target ? [swapTo('secure')] : [{ op: 'secure', uid }];
+      if (dst.zone === 'loot') return !c ? [] : target ? [swapTo('loot')] : [{ op: 'store', c: c.id, uid }];
       if (fits) return [{ op: 'equip', uid, slot: dst.slot }];
       if (dst.zone === 'out') return [{ op: 'drop', uid }];
     } else if (src.kind === 'sec') {
-      if (dst.zone === 'sec') return dst.onto === uid ? [] : [{ op: 'move', from: 'secure', uid, onto: dst.onto ?? -1 }];
-      if (dst.zone === 'inv') return [{ op: 'unsecure', from: 'secure', uid }];
-      if (dst.zone === 'loot') return c ? [{ op: 'store', from: 'secure', c: c.id, uid }] : [];
+      if (dst.zone === 'sec') return onto === uid ? [] : [{ op: 'move', from: 'secure', uid, onto: onto ?? -1 }];
+      if (dst.zone === 'inv') return target && canSecure(target.id) ? [swapTo('inv')] : [{ op: 'unsecure', from: 'secure', uid }];
+      if (dst.zone === 'loot') return !c ? [] : target && canSecure(target.id) ? [swapTo('loot')] : [{ op: 'store', from: 'secure', c: c.id, uid }];
       if (dst.zone === 'out') return [{ op: 'drop', from: 'secure', uid }];
     } else if (src.kind === 'loot') {
       if (!c || src.c !== c.id) return [];
-      if (dst.zone === 'inv') return [{ op: 'take', c: c.id, uid }];
-      if (dst.zone === 'sec') return canSecure(it.id) ? [{ op: 'take', c: c.id, uid, to: 'secure' }] : [];
-      // 拖到裝備欄：先拿進背包，再裝到那一格
-      if (fits) return [{ op: 'take', c: c.id, uid, to: 'bag' }, { op: 'equip', uid, slot: dst.slot }];
+      if (dst.zone === 'inv') return target ? [swapTo('inv')] : [{ op: 'take', c: c.id, uid }];
+      if (dst.zone === 'sec') return !canSecure(it.id) ? [] : target ? [swapTo('secure')] : [{ op: 'take', c: c.id, uid, to: 'secure' }];
+      // 拖到裝備欄：直接裝上，原本裝著的放回箱子這一格（背包滿了也可以）
+      if (fits) return [{ op: 'equipLoot', c: c.id, uid, slot: dst.slot }];
     } else if (src.kind === 'slot') {
-      if (dst.zone === 'inv') return [{ op: 'unequip', slot: src.slot }];
+      // 拖到背包、箱子裡裝得進這一格的東西上：互換；不然就卸下來／放進箱子
+      if (dst.zone === 'inv') return slotOk(target) ? [{ op: 'equip', uid: target.uid, slot: src.slot }] : [{ op: 'unequip', slot: src.slot }];
       if (dst.zone === 'slot' && dst.slot !== src.slot && GUN_SLOTS.has(src.slot) && GUN_SLOTS.has(dst.slot)) return [{ op: 'swapWeapons' }];
-      // 直接放進箱子／丟掉（背包滿了也可以）
-      if (dst.zone === 'loot') return c ? [{ op: 'slotTo', slot: src.slot, to: 'store', c: c.id }] : [];
+      if (dst.zone === 'loot') return !c ? [] : slotOk(target) ? [{ op: 'equipLoot', c: c.id, uid: target.uid, slot: src.slot }] : [{ op: 'slotTo', slot: src.slot, to: 'store', c: c.id }];
       if (dst.zone === 'out') return [{ op: 'slotTo', slot: src.slot, to: 'drop' }];
     }
     return [];
@@ -514,6 +605,7 @@ export class InventoryUI {
         ...describe(it).map((line) => el('div', '', line)),
         ...(cell && cell.dataset.kind === 'inv' && canSecure(it.id) ? [el('div', 't-sub', 'Shift＋點：放進安全包')] : []),
         ...(cell && cell.dataset.kind === 'sec' ? [el('div', 't-sub', '在安全包裡：死了也帶得出去。點一下拿回背包')] : []),
+        ...(cell && cell.dataset.kind === 'quick' ? [el('div', 't-sub', `快捷欄：按 ${Number(cell.dataset.q) + 4} 或點一下使用（用背包裡的），右鍵清掉`)] : []),
         el('div', 't-desc', d.desc),
       );
     }

@@ -10,12 +10,12 @@ import { findInteractable, addContainer } from './sim/containers.js';
 import { Sound } from './audio.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { RARITY, WEAPONS, MELEE, ITEMS, defaultAmmo } from './data/items.js';
-import { makeItem } from './sim/inventory.js';
+import { makeItem, capacity } from './sim/inventory.js';
 import { SIM_DT, VIEW_W, VIEW_H, DEFAULT_SEED, GAME_VERSION } from './config.js';
 import { NetClient, queryServer } from './net/client.js';
 import { NET_PORT, cleanCode } from './net/protocol.js';
 import { createSafehouse, syncProfile } from './sim/safehouse.js';
-import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, loadoutValue, dumpLoadout, dumpItems } from './sim/profile.js';
+import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, loadoutValue, dumpLoadout, dumpItems, cleanQuickbar } from './sim/profile.js';
 import { refreshTrader, aidReady, aidAfterRaid, AID_TEXT } from './sim/trader.js';
 import { ShopUI } from './ui/shop.js';
 import { Guide } from './ui/guide.js';
@@ -69,6 +69,16 @@ const icons = buildIcons();
 const hud = new Hud(document.getElementById('hud'), icons);
 const sound = new Sound();
 const inv = new InventoryUI(document.getElementById('inv'), icons);
+// 快捷欄（4～8）：存在存檔裡；背包介面用拖曳設定，點一下也能用
+inv.quick = {
+  get: () => (profile ? profile.quickbar : null),
+  set: (bar) => {
+    if (!profile) return;
+    profile.quickbar = cleanQuickbar(bar);
+    saveProfile();
+  },
+  use: (k) => quickUse(k),
+};
 hud.setWorld(world);
 const settings = loadSettings();
 // 標題畫面顯示目前的版本（連線時大家要同一個版本）
@@ -611,6 +621,19 @@ async function toTitle() {
   setPlaying(false);
 }
 
+// 快捷欄：用背包裡的那一種醫療用品（送出去的是「使用這一件」，連線時房主照樣會檢查）
+function quickUse(k) {
+  const id = profile && profile.quickbar ? profile.quickbar[k] : null;
+  const p = world.player;
+  if (!id || p.dead) return;
+  const it = p.inv.find((s) => s.id === id);
+  if (!it) {
+    hud.toast(`背包裡沒有${ITEMS[id].name}`, '#d6cfbf', 1.4);
+    return;
+  }
+  inv.queue.push({ op: 'use', uid: it.uid });
+}
+
 // 這一局待了幾秒（看真實時間：連線時中途加入，房主那邊的時間早就在跑了）
 function raidSeconds() {
   return raidStartMs > 0 ? (performance.now() - raidStartMs) / 1000 : 0;
@@ -790,6 +813,7 @@ function startLoop() {
         const pressed = input.takePressed();
         if (pressed.has('F3') || pressed.has('Backquote')) debug = !debug;
         const cmd = state === 'playing' ? input.command(renderer, pressed, world.player.slot) : emptyInput();
+        if (cmd.quick >= 0) quickUse(cmd.quick);
         cmd.actions = inv.drain();
         if (mode === 'net') {
           if (net) net.sendInput(cmd);
@@ -827,7 +851,7 @@ function startLoop() {
     // 內插：單人用遊戲邏輯的進度；連線用「離上次收到畫面狀態過了多久」
     const alpha = mode === 'net' ? Math.min(1, (performance.now() - world.snapAt) / (SIM_DT * 1000)) : acc / SIM_DT;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
-    if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null });
+    if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open ? profile.quickbar : null });
     updateGuide(dt, uiOpen);
   };
   requestAnimationFrame(frame);
@@ -935,7 +959,7 @@ function runAutotest() {
         steps++;
       }
     }
-    hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile ? profile.money : null });
+    hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile ? profile.money : null, quick: profile ? profile.quickbar : null });
     // 介面檢查：inv=1 打開背包；loot=N 搜最近的箱子並先揭露 N 件；allitems=1 把所有物品擺出來看圖示
     if (params.get('allitems') === '1') {
       const items = Object.keys(ITEMS).map((id) => makeItem(world, id, ITEMS[id].stack > 1 ? 2 : 1));
@@ -950,9 +974,14 @@ function runAutotest() {
         p.x = p.px = best.x;
         p.y = p.py = best.y + 0.9;
       }
+      // boxitem=物品 id：在這個箱子裡多放一件（測試拖曳用）
+      const extra = params.get('boxitem');
+      if (extra && Object.hasOwn(ITEMS, extra)) best.items.unshift(makeItem(world, extra));
       best.revealed = Math.min(best.items.length, num('loot', 1));
       best.searchT = 0.3;
     }
+    // fullbag=1：背包塞滿金條（測試背包滿了的情況）
+    if (params.get('fullbag') === '1') while (p.inv.length < capacity(p)) p.inv.push(makeItem(world, 'loot_goldbar', 1));
     if (params.get('inv') === '1') inv.showInv = true;
     inv.update(world);
     if (profile) shop.update(world, profile);
@@ -991,7 +1020,12 @@ function runAutotest() {
     const loop = () => {
       requestAnimationFrame(loop);
       try {
-        stepWorld(world, { ...emptyInput(), actions: inv.drain() });
+        // 按鍵照真正的遊戲處理（快捷欄 4～8、Tab 等）
+        input.uiOpen = inv.open;
+        const cmd = input.command(renderer, input.takePressed(), world.player.slot);
+        if (cmd.quick >= 0) quickUse(cmd.quick);
+        cmd.actions = inv.drain();
+        stepWorld(world, cmd);
         dispatchEvents();
         inv.update(world);
         renderer.render(1, SIM_DT, { x: VIEW_W / 2, y: VIEW_H / 2, inside: false }, debug);
@@ -1005,6 +1039,8 @@ function runAutotest() {
           w: p.weapons.map((w) => w?.id ?? null),
           slot: p.slot,
           melee: p.melee?.id ?? null,
+          quick: profile ? profile.quickbar : null,
+          using: p.using?.id ?? null,
           errors,
         });
       } catch (err) {

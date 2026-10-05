@@ -1287,15 +1287,97 @@ body.ui-open #screen {
 
 .grid.drop-ok,
 .slot.drop-ok > .cell,
-.inv-other.drop-ok {
+.loot-part.drop-ok {
   outline: 1px dashed rgba(200, 180, 106, 0.55);
   outline-offset: 2px;
 }
 
 .grid.drop-hover,
 .slot.drop-hover > .cell,
-.inv-other.drop-hover {
+.loot-part.drop-hover {
   outline: 2px solid #c8b46a;
   outline-offset: 2px;
   background-color: rgba(200, 180, 106, 0.08);
+}
+
+/* 快捷欄（背包介面右邊那一欄的下面、畫面下方） */
+.inv-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9em;
+}
+
+.quick-row {
+  margin-top: auto;
+}
+
+.quick-grid .cell {
+  border-color: #3f5a3a;
+}
+
+.cell .q-key {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  font-size: 0.65em;
+  color: #9fd08f;
+}
+
+.cell.q-none img {
+  opacity: 0.3;
+}
+
+.hud-quick {
+  position: absolute;
+  left: 50%;
+  bottom: 2.4em;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0.25em;
+  pointer-events: none;
+}
+
+.q-slot {
+  position: relative;
+  width: 2.2em;
+  height: 2.2em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 10, 9, 0.6);
+  border: 1px solid #3a352c;
+}
+
+.q-slot img {
+  width: 1.6em;
+  height: 1.6em;
+  image-rendering: pixelated;
+}
+
+.q-slot .q-key {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  font-size: 0.6em;
+  color: #9fd08f;
+}
+
+.q-slot .q-n {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-size: 0.65em;
+}
+
+.q-slot.blank {
+  opacity: 0.4;
+}
+
+.q-slot.none img,
+.q-slot.none .q-n {
+  opacity: 0.3;
+}
+
+.q-slot.using {
+  border-color: #7fbf6a;
 }

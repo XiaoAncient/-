@@ -1,4 +1,4 @@
-import { ITEMS, REMOVED_ITEMS } from '../data/items.js';
+import { ITEMS, REMOVED_ITEMS, MEDS } from '../data/items.js';
 import { STARTER_LOADOUT, sanitizeLoadout, cleanItem, buildLoadout, dumpLoadout } from './loadout.js';
 import { makeItem } from './inventory.js';
 import { cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
@@ -40,6 +40,7 @@ export function newProfile() {
     inRaid: false,
     upgrades: cleanUpgrades(null),
     aidOk: true, // 免費補給：現在可以領（領了就變 false，打完一局「有算」的才又變 true）
+    quickbar: [...DEFAULT_QUICKBAR], // 快捷欄 4～8：每格放一種醫療用品（id），沒放是 null
   };
 }
 
@@ -87,6 +88,7 @@ export function sanitizeProfile(raw) {
     inRaid: r.inRaid === true,
     upgrades,
     aidOk: typeof r.aidOk === 'boolean' ? r.aidOk : int(r.aidRaid, -1, 1e7, -1) !== stats.raids,
+    quickbar: cleanQuickbar(r.quickbar),
   };
 }
 
@@ -105,6 +107,22 @@ function sanitizeTrader(t) {
 export function ensureBasics(profile) {
   if (!profile.loadout.melee) profile.loadout.melee = { id: 'melee_knife', n: 1 };
   return profile;
+}
+
+// ---------- 快捷欄 ----------
+
+export const QUICK_SLOTS = 5; // 4～8
+export const DEFAULT_QUICKBAR = ['med_bandage', 'med_painkiller', 'med_firstaid', 'med_military', 'med_surgery'];
+
+// 只能放醫療用品；沒有這個欄位（舊存檔）就用預設的
+export function cleanQuickbar(raw) {
+  if (!Array.isArray(raw)) return [...DEFAULT_QUICKBAR];
+  const out = [];
+  for (let i = 0; i < QUICK_SLOTS; i++) {
+    const id = raw[i];
+    out.push(typeof id === 'string' && Object.hasOwn(MEDS, id) ? id : null);
+  }
+  return out;
 }
 
 // ---------- 存檔資料 ↔ 遊戲裡的物品 ----------

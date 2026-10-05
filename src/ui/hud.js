@@ -28,6 +28,13 @@ const GEAR_SLOTS = [
   ['armor', '防彈衣'],
 ];
 
+// 背包裡有幾個這種東西（快捷欄用）
+function countOf(p, id) {
+  let n = 0;
+  for (const s of p.inv) if (s.id === id) n += s.n;
+  return n;
+}
+
 export class Hud {
   constructor(root, icons) {
     this.icons = icons;
@@ -61,10 +68,11 @@ export class Hud {
         <div class="reloading" hidden>換彈中…</div>
         <div class="throws"></div>
       </div>
+      <div class="hud-quick" hidden></div>
       <div class="hud-alert"></div>
       <div class="hud-lowhp"></div>
       <div class="hud-toast" hidden></div>
-      <div class="hud-hint">WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　R 換彈　T 換子彈　1/2/3/Q 換武器　E 互動　G 手榴彈　F 煙霧彈　Tab 背包　H 治療　ESC 暫停</div>
+      <div class="hud-hint">WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　Tab 背包　H 治療　ESC 暫停</div>
       <pre class="hud-debug" hidden></pre>`;
     const $ = (s) => root.querySelector(s);
     this.el = {
@@ -79,6 +87,7 @@ export class Hud {
       })),
       wname: $('.wname'),
       throws: $('.throws'),
+      quick: $('.hud-quick'),
       mag: $('.mag'),
       reserve: $('.reserve'),
       reloading: $('.reloading'),
@@ -205,6 +214,35 @@ export class Hud {
     }
   }
 
+  renderQuick(p, bar) {
+    const box = this.el.quick;
+    box.hidden = !bar;
+    if (!bar) return;
+    box.replaceChildren(...bar.map((id, k) => {
+      const c = document.createElement('div');
+      c.className = 'q-slot';
+      const key = document.createElement('span');
+      key.className = 'q-key';
+      key.textContent = String(k + 4);
+      c.append(key);
+      if (!id) {
+        c.classList.add('blank');
+        return c;
+      }
+      const n = countOf(p, id);
+      const img = document.createElement('img');
+      img.src = this.icons[id];
+      img.alt = '';
+      const num = document.createElement('span');
+      num.className = 'q-n';
+      num.textContent = String(n);
+      c.append(img, num);
+      c.classList.toggle('none', n === 0);
+      c.classList.toggle('using', p.using?.id === id);
+      return c;
+    }));
+  }
+
   // 被野獸 Boss 盯上：畫面中間的紅字，邊緣閃一下紅色
   alert(name) {
     this.toast(`你已被${name}察覺！`, '#ff4a3a', 3);
@@ -307,6 +345,10 @@ export class Hud {
     this.set('exhausted', p.exhausted, (v) => el.stamina.classList.toggle('low', v));
     // 提神中（腎上腺素、能量飲料）：體力條變成金色
     this.set('boost', Boolean(p.boost), (v) => el.stamina.classList.toggle('boost', v));
+    // 快捷欄 4～8：放了哪一種、背包裡還有幾個
+    const bar = info.quick && !p.dead ? info.quick : null;
+    const qsig = bar ? JSON.stringify([bar, bar.map((id) => (id ? countOf(p, id) : 0)), p.using?.id ?? null]) : '';
+    this.set('quick', qsig, () => this.renderQuick(p, bar));
     const moving = Math.hypot(p.vx, p.vy) > 0.3;
     const stance = p.dead ? '' : (p.sprinting ? '奔跑' : p.crouching ? '蹲下' : moving ? '行走' : '站立') + (p.aiming ? '・瞄準' : '');
     this.set('stance', stance, (v) => {

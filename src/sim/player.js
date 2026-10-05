@@ -322,6 +322,14 @@ export function applyAction(world, p, a) {
     case 'slotTo':
       slotTo(world, p, a, looting);
       return;
+    case 'equipLoot':
+      // 拖曳：箱子裡的東西直接裝上裝備欄，原本裝著的放回箱子那一格（背包滿了也可以）
+      if (looting && a.c === looting.id) equipFromLoot(world, p, looting, a.uid, a.slot);
+      return;
+    case 'swap':
+      // 拖曳：背包、安全包、箱子之間，拖到別的東西上就互換（同一種就疊上去）
+      swapItems(world, p, a, looting);
+      return;
     case 'use':
       if (it && !fromSecure && (ITEMS[it.id].cat === 'med' || ITEMS[it.id].cat === 'repair')) startUse(world, p, it.uid);
       return;
@@ -456,6 +464,86 @@ function equipFromInventory(world, p, i, want) {
     return;
   }
   world.events.push({ type: 'equip', id: p.id, item: it.id });
+}
+
+// 每一格裝備欄放得下的類別
+const SLOT_CAT = { w0: 'weapon', w1: 'weapon', melee: 'melee', armor: 'armor', helmet: 'helmet', backpack: 'backpack' };
+
+// 箱子裡的東西直接裝上（不經過背包）；原本裝著的放回箱子同一格
+function equipFromLoot(world, p, c, uid, slot) {
+  if (typeof slot !== 'string' || !Object.hasOwn(SLOT_CAT, slot) || !Number.isInteger(uid)) return;
+  const i = c.items.findIndex((s) => s && s.uid === uid);
+  if (i < 0 || i >= c.revealed) return; // 還沒搜到的拿不到
+  const it = c.items[i];
+  const cat = ITEMS[it.id].cat;
+  if (cat !== SLOT_CAT[slot]) return;
+  const old = slotGet(p, slot);
+  // 換成格子比較少的背包、插袋比較少的防彈衣：背包裡的東西要放得下
+  if (p.inv.length > capacity(p) - extraSlots(old) + extraSlots(it)) return fail(world, p, cat === 'armor' ? '換了之後插袋放不下這麼多東西' : '新背包放不下這麼多東西');
+  if (old) {
+    detachSlot(p, slot);
+    c.items[i] = old;
+  } else {
+    removeFromContainer(world, c, i);
+  }
+  attachSlot(p, slot, it);
+  world.events.push({ type: 'pickup', id: p.id, item: it.id });
+}
+
+// 裝上某一格（呼叫的人要先確定那一格是空的、類別對）；換的是手上拿的武器就中斷換彈、揮砍
+function attachSlot(p, slot, it) {
+  if (slot === 'w0' || slot === 'w1') {
+    const idx = slot === 'w0' ? 0 : 1;
+    p.weapons[idx] = it;
+    if (p.slot === idx) {
+      p.reloadT = 0;
+      p.fireCd = Math.max(p.fireCd, 0.35);
+    }
+  } else if (slot === 'melee') {
+    p.melee = it;
+    if (p.slot === 2) {
+      p.swing = null;
+      p.fireCd = Math.max(p.fireCd, 0.2);
+    }
+  } else {
+    p[slot] = it;
+  }
+}
+
+// 兩個地方的東西互換：from、to 是 'inv' 背包、'secure' 安全包、'loot' 正在搜的箱子；uid 拖的那件、with 被拖到上面的那件
+// 每邊的數量不變，所以不用檢查格數；放進安全包的要是安全包放得下的類別
+function swapItems(world, p, a, looting) {
+  const listOf = (w) => (w === 'inv' ? p.inv : w === 'secure' ? (p.secure ??= []) : w === 'loot' && looting && a.c === looting.id ? looting.items : null);
+  const la = listOf(a.from);
+  const lb = listOf(a.to);
+  if (!la || !lb || la === lb || !Number.isInteger(a.uid) || !Number.isInteger(a.with)) return;
+  const i = la.findIndex((s) => s && s.uid === a.uid);
+  const j = lb.findIndex((s) => s && s.uid === a.with);
+  if (i < 0 || j < 0) return;
+  const box = looting ? looting.items : null;
+  if ((la === box && i >= looting.revealed) || (lb === box && j >= looting.revealed)) return; // 還沒搜到的不能動
+  const x = la[i];
+  const y = lb[j];
+  const max = ITEMS[x.id].stack ?? 1;
+  if (max > 1 && sameStack(x, y)) {
+    // 同一種：疊上去（疊滿了就不動）
+    if (y.n >= max) return;
+    const k = Math.min(max - y.n, x.n);
+    y.n += k;
+    x.n -= k;
+    if (x.n <= 0) {
+      if (p.using && p.using.uid === x.uid) cancelUse(p);
+      if (la === box) removeFromContainer(world, looting, i);
+      else la.splice(i, 1);
+    }
+  } else {
+    const secure = p.secure;
+    if ((lb === secure && !canSecure(x.id)) || (la === secure && !canSecure(y.id))) return fail(world, p, '安全包只放得下小東西（貴重品、素材、鑰匙、醫療、彈藥、投擲物、修理工具）');
+    if (p.using && (p.using.uid === x.uid || p.using.uid === y.uid)) cancelUse(p);
+    la[i] = y;
+    lb[j] = x;
+  }
+  world.events.push({ type: 'moved', id: p.id });
 }
 
 // 裝備欄某一格的東西（'w0' 主武器、'w1' 副武器、'melee'、'armor'、'helmet'、'backpack'）
