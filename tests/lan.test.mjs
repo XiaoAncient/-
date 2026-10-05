@@ -9,7 +9,7 @@ import { GAME_VERSION } from '../src/config.js';
 const CODE = '654321';
 let host;
 test.before(async () => {
-  host = await startLanHost({ port: 0, bind: '127.0.0.1', code: CODE, seed: 7331 }).ready;
+  host = await startLanHost({ port: 0, bind: '127.0.0.1', code: CODE, seed: 7331, lobby: false }).ready; // 測連線本身：不用大廳
 });
 test.after(() => host.stop());
 

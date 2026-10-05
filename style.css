@@ -1381,3 +1381,41 @@ body.ui-open #screen {
 .q-slot.using {
   border-color: #7fbf6a;
 }
+
+/* 房間的大廳（出發畫面） */
+#menu .screen.deploy.in-lobby > :not(h2):not(h3):not(.lobby-box):not(.deploy-status):not(:last-child) {
+  display: none !important;
+}
+
+.lobby-box {
+  min-width: 22em;
+  margin: 0.4em 0 0.8em;
+  padding: 0.7em 1em;
+  border: 1px solid #3a352c;
+  background: rgba(10, 10, 9, 0.6);
+}
+
+.lobby-title {
+  margin-bottom: 0.5em;
+  color: #cfc6b0;
+  letter-spacing: 0.05em;
+}
+
+.lobby-row {
+  padding: 0.15em 0;
+  color: #b8b0a0;
+}
+
+.lobby-row.ready {
+  color: #7af098;
+}
+
+.lobby-row.you {
+  font-weight: bold;
+}
+
+.lobby-note {
+  margin: 0.5em 0;
+  font-size: 0.9em;
+  color: #c8b46a;
+}

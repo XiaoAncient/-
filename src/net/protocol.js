@@ -17,6 +17,7 @@ export const MSG_BURST = 600; // 一次最多可以湧進來幾則（網路卡�
 export const FLOOD_KICK = 2000; // 一秒內被丟掉的訊息超過這麼多：洗版，斷線
 export const JOIN_MIN_LEFT = 60; // 這一局剩不到幾秒就不讓人加入
 export const NEXT_RAID_DELAY = 5; // 時間到之後幾秒開新的一局（讓大家看到「失蹤」）
+export const LOBBY_AUTO_START = 5; // 沒有房主在大廳（伺服器.bat）：大家都準備好之後幾秒自動開始
 export const SILENT_KICK = 15; // 加入的人幾秒完全沒送任何東西（連線斷了）就請他離開
 export const INPUT_IDLE = 0.25; // 超過幾秒沒收到輸入（視窗縮小、網路卡住）就放開所有按鍵
 

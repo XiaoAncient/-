@@ -4,7 +4,7 @@ import { sanitizeInput } from '../sim/player.js';
 import { timeLeft, raidTime } from '../sim/raid.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
 import { WEAPONS } from '../data/items.js';
-import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, cleanName, cleanCode, mergeInputs, holdInput, r3 } from './protocol.js';
+import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, LOBBY_AUTO_START, cleanName, cleanCode, mergeInputs, holdInput, r3 } from './protocol.js';
 import { mapDef, cleanMapId } from '../data/maps.js';
 import { ITEMS, RARITY } from '../data/items.js';
 import { OPAQUE, OPAQUE_NO_BUSH } from '../sim/tiles.js';
@@ -30,8 +30,13 @@ const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'gene
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
   // mode：'ffa' 各自為戰、'coop' 合作（同一間房的人全部是隊友：打到隊友傷害減半，小地圖上看得到隊友）
-  constructor({ seed, code, name = '霧嵐林場', map = 'forest', mode = 'ffa' }) {
+  // lobby：有大廳（加入的人先在大廳按「準備好」，開始之後才進去；開始之後晚到的人直接進這一局）
+  // hostKey：房主的密碼（只有開房的那台電腦拿得到）；帶著它加入的人可以按開始。沒有房主在大廳時，大家都準備好就自動開始
+  constructor({ seed, code, name = '霧嵐林場', map = 'forest', mode = 'ffa', lobby = false, hostKey = null }) {
     this.code = code;
+    this.useLobby = lobby === true;
+    this.hostKey = typeof hostKey === 'string' && hostKey.length >= 16 ? hostKey : null;
+    this.ticks = 0; // 房主自己數的步數（大廳時遊戲不跑，world.tick 不會動）
     this.mode = mode === 'coop' ? 'coop' : 'ffa';
     this.name = cleanName(name);
     this.mapMode = map === 'rotate' ? 'rotate' : cleanMapId(map);
@@ -48,6 +53,9 @@ export class GameHost {
     this.mapId = this.mapMode === 'rotate' ? (this.raidNo % 2 === 1 ? 'forest' : 'mine') : this.mapMode;
     this.world = createWorld(this.seed, null, { players: 0, map: this.mapId });
     this.world.coop = this.mode === 'coop';
+    this.phase = this.useLobby ? 'lobby' : 'raid'; // 大廳時遊戲不跑、時間不算
+    this.autoT = 0;
+    this.lobbyDirty = true;
     this.world.map.changes.length = 0;
     this.pristine = Uint8Array.from(this.world.map.block); // 開局時的地圖，用來算「改過哪些格子」
     this.world.events.length = 0;
@@ -101,6 +109,7 @@ export class GameHost {
       if (msg.t !== 'hello') return this.kick(sess);
       return this.hello(sess, msg);
     }
+    if (sess.stage === 'lobby') return this.lobbyMessage(sess, msg);
     if (sess.stage !== 'play') return;
     if (msg.t === 'in') {
       const inp = sanitizeInput(msg.i);
@@ -123,8 +132,8 @@ export class GameHost {
       sess.badCode = true;
       return this.kick(sess, '房號不對');
     }
-    const players = [...this.sessions].filter((s) => s.stage === 'play').length;
-    this.sendTo(sess, { t: 'i', name: this.name, left: r3(timeLeft(this.world)), total: raidTime(this.world), players, max: MAX_PLAYERS, raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode });
+    const players = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
+    this.sendTo(sess, { t: 'i', name: this.name, left: r3(timeLeft(this.world)), total: raidTime(this.world), players, max: MAX_PLAYERS, raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
     this.disconnect(sess);
     sess.close();
   }
@@ -138,13 +147,28 @@ export class GameHost {
       sess.badCode = true; // 讓 lanhost 記下猜錯一次（它會限制猜錯的次數）
       return this.kick(sess, '房號不對');
     }
+    const playing = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
+    if (playing >= MAX_PLAYERS) return this.kick(sess, `房間滿了（最多 ${MAX_PLAYERS} 人）`);
+    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined };
+    // 還在大廳：先等，開始的時候才進去
+    if (this.phase === 'lobby') {
+      sess.stage = 'lobby';
+      sess.join = join;
+      sess.ready = false;
+      sess.isHost = this.hostKey !== null && msg.hostKey === this.hostKey;
+      this.lobbyDirty = true;
+      return;
+    }
     // 這一局快結束了：不讓人加入（等下一局）
     const left = timeLeft(this.world);
-    if (left < JOIN_MIN_LEFT) return this.kick(sess, `這一局只剩 ${Math.ceil(left)} 秒，${Math.ceil(left + NEXT_RAID_DELAY)} 秒後開始新的一局`);
-    const playing = [...this.sessions].filter((s) => s.stage === 'play').length;
-    if (playing >= MAX_PLAYERS) return this.kick(sess, `房間滿了（最多 ${MAX_PLAYERS} 人）`);
-    // 帶進來的裝備由 addPlayer 檢查（沒帶就用起始裝備）
-    const p = addPlayer(this.world, { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined });
+    if (left < JOIN_MIN_LEFT) return this.kick(sess, `這一局只剩 ${Math.ceil(left)} 秒，${Math.ceil(left + NEXT_RAID_DELAY)} 秒後${this.useLobby ? '回到大廳' : '開始新的一局'}`);
+    this.spawn(sess, join);
+  }
+
+  // 進這一局：帶進來的裝備由 addPlayer 檢查（沒帶就用起始裝備）
+  spawn(sess, join) {
+    const p = addPlayer(this.world, join);
+    sess.join = null;
     sess.stage = 'play';
     sess.id = p.id;
     sess.player = p;
@@ -152,6 +176,75 @@ export class GameHost {
     const diff = [];
     for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
     this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop' });
+  }
+
+  // 大廳裡的人：準備好、（房主）開始
+  lobbyMessage(sess, msg) {
+    if (msg.t === 'ready') {
+      sess.ready = msg.on === true;
+      this.lobbyDirty = true;
+    } else if (msg.t === 'start') {
+      if (sess.isHost && this.allReady()) this.startRaid();
+    } else if (msg.t === 'p') {
+      // 「我還在」
+    } else if (msg.t === 'bye') {
+      this.disconnect(sess);
+      sess.close();
+    } else {
+      this.strike(sess);
+    }
+  }
+
+  lobbySessions() {
+    return [...this.sessions].filter((s) => s.stage === 'lobby');
+  }
+
+  allReady() {
+    const lobby = this.lobbySessions();
+    return lobby.length > 0 && lobby.every((s) => s.ready);
+  }
+
+  // 開始：大廳裡的人照加入的順序進去
+  startRaid() {
+    if (this.phase !== 'lobby') return;
+    this.phase = 'raid';
+    this.autoT = 0;
+    for (const s of this.lobbySessions()) this.spawn(s, s.join);
+  }
+
+  // 大廳：沒有房主在（伺服器.bat，或房主離開了）時，大家都準備好就倒數自動開始；有變動就告訴大廳裡的人
+  tickLobby() {
+    const lobby = this.lobbySessions();
+    const hostHere = lobby.some((s) => s.isHost);
+    if (!hostHere && this.allReady()) {
+      if (this.autoT <= 0) {
+        this.autoT = LOBBY_AUTO_START;
+        this.lobbyDirty = true;
+      }
+      const before = Math.ceil(this.autoT);
+      this.autoT -= 1 / SIM_HZ;
+      if (this.autoT <= 0) return this.startRaid();
+      if (Math.ceil(this.autoT) !== before) this.lobbyDirty = true;
+    } else if (this.autoT > 0) {
+      this.autoT = 0; // 有人取消準備、有新的人進來：重新倒數
+      this.lobbyDirty = true;
+    }
+    if (!this.lobbyDirty && this.ticks % (SIM_HZ * 2) !== 0) return;
+    this.lobbyDirty = false;
+    const ready = this.allReady();
+    const players = lobby.map((s) => ({ name: s.join.name, ready: s.ready, host: s.isHost }));
+    for (const s of lobby) {
+      this.sendTo(s, {
+        t: 'lobby',
+        players: players.map((q, i) => (lobby[i] === s ? { ...q, you: true } : q)),
+        isHost: s.isHost,
+        canStart: s.isHost && ready,
+        auto: !hostHere,
+        countdown: this.autoT > 0 ? Math.ceil(this.autoT) : 0,
+        mode: this.mode,
+        map: this.mapId,
+      });
+    }
   }
 
   // 連線層的回應（pong）：連線還在
@@ -164,6 +257,7 @@ export class GameHost {
     if (!this.sessions.has(sess)) return;
     this.sessions.delete(sess);
     if (sess.id !== null) removePlayer(this.world, sess.id);
+    if (sess.stage === 'lobby') this.lobbyDirty = true;
     sess.stage = 'gone';
   }
 
@@ -178,21 +272,23 @@ export class GameHost {
   }
 
   tick() {
+    this.ticks++;
     const world = this.world;
     const inputs = new Map();
     for (const sess of this.sessions) {
       // 令牌慢慢補回來；洗版的計數每秒重算
       sess.tokens = Math.min(MSG_BURST, sess.tokens + MAX_MSGS_PER_SEC / SIM_HZ);
-      if (world.tick % SIM_HZ === 0) sess.flood = 0;
+      if (this.ticks % SIM_HZ === 0) sess.flood = 0;
       if (sess.stage === 'hello' && ++sess.wait > HELLO_TIMEOUT * SIM_HZ) {
         this.kick(sess);
         continue;
       }
-      if (sess.stage !== 'play') continue;
+      if (sess.stage !== 'play' && sess.stage !== 'lobby') continue;
       if (++sess.silent > SILENT_KICK * SIM_HZ) {
         this.kick(sess, '太久沒有回應，已經斷線');
         continue;
       }
+      if (sess.stage === 'lobby') continue;
       let inp;
       // 一陣子沒收到輸入（視窗縮小、網路卡住）：放開所有按鍵，不要一直跑、一直開槍
       if (!sess.queue.length) inp = ++sess.idle > INPUT_IDLE * SIM_HZ ? emptyInput() : holdInput(sess.last);
@@ -205,6 +301,7 @@ export class GameHost {
       sess.last = inp;
       inputs.set(sess.id, inp);
     }
+    if (this.phase === 'lobby') return this.tickLobby();
     stepWorldMulti(world, inputs);
     // 換局：時間到之後幾秒，還連著的人（死掉、失蹤、撤離後停在結算畫面）都請他離開，開新的一局。
     // 要先斷線再換世界，不然編號會和新一局的人重複

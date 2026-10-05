@@ -416,7 +416,7 @@ export function queryServer(host, port, code, timeout = 3000) {
       } catch {
         return finish({ error: '不是遊戲伺服器' });
       }
-      if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map), mode: msg.mode === 'coop' ? 'coop' : 'ffa' });
+      if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map), mode: msg.mode === 'coop' ? 'coop' : 'ffa', phase: msg.phase === 'lobby' ? 'lobby' : 'raid' });
       else if (msg && msg.t === 'x') finish({ error: cleanText(msg.text) || '被拒絕' });
       else finish({ error: '不是遊戲伺服器' });
     };
@@ -426,9 +426,27 @@ export function queryServer(host, port, code, timeout = 3000) {
 }
 
 // 瀏覽器用的連線：連到房主、送 hello、之後每一步送輸入
+// 大廳的狀態（房主送來的：名字清理、數量和倒數都有上限）
+export function cleanLobby(msg) {
+  const players = (Array.isArray(msg.players) ? msg.players.slice(0, 8) : [])
+    .filter((q) => q && typeof q === 'object')
+    .map((q) => ({ name: cleanName(q.name), ready: q.ready === true, host: q.host === true, you: q.you === true }));
+  return {
+    players,
+    isHost: msg.isHost === true,
+    canStart: msg.canStart === true,
+    auto: msg.auto === true,
+    countdown: Math.max(0, Math.min(60, int(msg.countdown, 0))),
+    mode: msg.mode === 'coop' ? 'coop' : 'ffa',
+    map: cleanMapId(msg.map),
+  };
+}
+
 export class NetClient {
-  constructor({ host, port, code, name, loadout, upgrades }) {
+  // hostKey：加入自己開的房間時帶著房主的密碼（才能按開始）
+  constructor({ host, port, code, name, loadout, upgrades, hostKey }) {
     this.url = `ws://${host}:${port}/game`;
+    this.hostKey = typeof hostKey === 'string' ? hostKey : null;
     this.code = code;
     this.name = name;
     this.loadout = loadout;
@@ -451,9 +469,9 @@ export class NetClient {
     this.ws = ws;
     // 每秒告訴房主「我還在」（視窗縮小時畫面不更新，但這個還會送）
     this.ping = setInterval(() => {
-      if (ws.readyState === 1 && this.world) ws.send('{"t":"p"}');
+      if (ws.readyState === 1 && (this.world || this.lobby)) ws.send('{"t":"p"}');
     }, 1000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
       let msg;
@@ -482,6 +500,9 @@ export class NetClient {
       this.world.coop = msg.coop === true;
       if (Array.isArray(msg.map)) applyMapChanges(this.world, msg.map, 1 << 16); // 開局前的改動可能比較多
       if (this.onWelcome) this.onWelcome(this.world);
+    } else if (msg.t === 'lobby' && !this.world) {
+      this.lobby = cleanLobby(msg);
+      if (this.onLobby) this.onLobby(this.lobby);
     } else if (msg.t === 's' && this.world) {
       if (applySnapshot(this.world, msg)) this.world.snapAt = performance.now();
     } else if (msg.t === 'x') {
@@ -490,6 +511,15 @@ export class NetClient {
     } else if (msg.t === 'end') {
       this.finish(str(msg.reason, 'host'));
     }
+  }
+
+  // 大廳：準備好／取消、（房主）開始
+  setReady(on) {
+    if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'ready', on: on === true }));
+  }
+
+  start() {
+    if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send('{"t":"start"}');
   }
 
   sendInput(cmd) {

@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
+import crypto from 'node:crypto';
 import { startLanHost } from './lanhost.mjs';
 import { readSave, writeSave, backupSave, saveDir, MAX_SAVE_BYTES } from './saves.mjs';
 import { NET_PORT } from '../src/net/protocol.js';
@@ -74,7 +75,7 @@ async function api(req, res, urlPath, body) {
   } else if (req.method !== 'GET') {
     return json(res, 405, { error: 'method' });
   }
-  const info = () => (lan ? { running: true, code: lan.code, port: lan.port, ips: lan.ips, locked: lan.locked, map: lan.game.mapMode, mode: lan.game.mode } : { running: false });
+  const info = () => (lan ? { running: true, code: lan.code, port: lan.port, ips: lan.ips, locked: lan.locked, map: lan.game.mapMode, mode: lan.game.mode, hostKey: lan.game.hostKey } : { running: false });
   // 這個伺服器是哪個版本、哪個資料夾（再開一次 start.bat 時用來判斷是不是同一個遊戲）
   if (urlPath === '/api/version' && !post) return json(res, 200, { game: 'mist-forest', version: GAME_VERSION, dir: ROOT });
   if (urlPath === '/api/host' && !post) return json(res, 200, info());
@@ -94,7 +95,7 @@ async function api(req, res, urlPath, body) {
     if (!lan) {
       try {
         // LAN_BIND：測試時只綁在 127.0.0.1（不對區網開放，也不會跳出防火牆的詢問）
-        lan = await startLanHost({ bind: process.env.LAN_BIND || '0.0.0.0', map, mode, name: '我的房間' }).ready;
+        lan = await startLanHost({ bind: process.env.LAN_BIND || '0.0.0.0', map, mode, name: '我的房間', hostKey: crypto.randomBytes(16).toString('hex') }).ready;
         const mine = lan;
         // 房間自己關掉了（例如遊戲邏輯出錯）：這裡也要知道，才能再開新的
         lan.onStop = () => {

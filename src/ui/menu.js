@@ -141,7 +141,7 @@ export class Menu {
       const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
       if (!st) info.textContent = '查詢中…';
       else if (st.error) info.textContent = st.error;
-      else info.textContent = `${MAP_NAME[st.map] ?? ''}　${st.mode === 'coop' ? '合作' : '各自為戰'}　這一局剩 ${clock(st.left)}　${st.players}/${st.max} 人`;
+      else info.textContent = `${MAP_NAME[st.map] ?? ''}　${st.mode === 'coop' ? '合作' : '各自為戰'}　${st.phase === 'lobby' ? '大廳：等待開始' : `這一局剩 ${clock(st.left)}`}　${st.players}/${st.max} 人`;
       info.classList.toggle('bad', Boolean(st && st.error));
       const go = document.createElement('button');
       go.dataset.action = 'netGo';
@@ -182,6 +182,48 @@ export class Menu {
     const box = this.screens.get('deploy').querySelector('.deploy-status');
     box.textContent = text;
     box.classList.toggle('error', error);
+  }
+
+  // 房間的大廳：誰在、誰準備好了；準備好、（房主）開始、離開
+  setLobby(l) {
+    const deploy = this.screens.get('deploy');
+    const box = deploy.querySelector('.lobby-box');
+    box.hidden = !l;
+    deploy.classList.toggle('in-lobby', Boolean(l)); // 在大廳：只顯示大廳（其他的連線、開房設定先藏起來）
+    box.textContent = '';
+    if (!l) return;
+    const add = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text !== undefined) e.textContent = text;
+      box.append(e);
+      return e;
+    };
+    add('div', 'lobby-title', `房間的大廳　${MAP_NAME[l.map] ?? ''}　${l.mode === 'coop' ? '合作' : '各自為戰'}`);
+    const list = add('div', 'lobby-list');
+    for (const q of l.players) {
+      const row = document.createElement('div');
+      row.className = `lobby-row${q.ready ? ' ready' : ''}${q.you ? ' you' : ''}`;
+      row.textContent = `${q.name}${q.host ? '（房主）' : ''}${q.you ? '（你）' : ''}　${q.ready ? '準備好了' : '還沒準備'}`;
+      list.append(row);
+    }
+    const me = l.players.find((q) => q.you);
+    let status;
+    if (l.auto) status = l.countdown > 0 ? `大家都準備好了，${l.countdown} 秒後開始` : '大家都按「準備好」就會自動開始';
+    else if (l.isHost) status = l.canStart ? '大家都準備好了，可以開始' : '等大家都按「準備好」';
+    else status = me && me.ready ? '等房主按開始' : '準備好了就按「準備好」';
+    add('div', 'lobby-note', status);
+    const nav = add('nav');
+    const btn = (action, text, disabled = false) => {
+      const b = document.createElement('button');
+      b.dataset.action = action;
+      b.textContent = text;
+      b.disabled = disabled;
+      nav.append(b);
+    };
+    btn('lobbyReady', me && me.ready ? '取消準備' : '準備好');
+    if (l.isHost) btn('lobbyStart', '開始', !l.canStart);
+    btn('lobbyLeave', '離開房間');
   }
 
   // 開房畫面：房號、這台電腦的 IP（給朋友輸入）

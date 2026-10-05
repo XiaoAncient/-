@@ -128,6 +128,9 @@ function onAction(action, data = {}) {
   else if (action === 'giveUp') giveUp();
   else if (action === 'soloGo') startSoloRaid(data.map);
   else if (action === 'netGo') joinServer(Number(data.i));
+  else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
+  else if (action === 'lobbyStart' && net) net.start();
+  else if (action === 'lobbyLeave') cancelPendingJoin();
   else if (action === 'serverAdd') addServer();
   else if (action === 'serverDel') removeServer(Number(data.i));
   else if (action === 'serverRefresh') refreshServers();
@@ -475,6 +478,7 @@ function cancelPendingJoin() {
     net = null;
     joinSeq++;
     menu.setDeployStatus('');
+    menu.setLobby(null);
   }
 }
 
@@ -484,16 +488,26 @@ function joinServer(i) {
   syncProfile(world, profile);
   if (net) net.leave();
   const token = ++joinSeq;
-  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades });
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined });
   net = c;
   menu.setDeployStatus('連線中…');
-  c.onReject = (text) => menu.setDeployStatus(text, true);
+  c.onReject = (text) => {
+    menu.setLobby(null);
+    menu.setDeployStatus(text, true);
+  };
+  // 大廳：等大家準備好、房主按開始
+  c.onLobby = (l) => {
+    if (net !== c) return;
+    menu.setDeployStatus('');
+    menu.setLobby(l);
+  };
   c.onWelcome = async (w) => {
     // 已經不在出發畫面了（回安全屋、改玩單人）：不進去
     if (net !== c || mode !== 'safe') {
       c.leave();
       return;
     }
+    menu.setLobby(null);
     await beginRaid();
     // 存檔的時候連線已經斷了（或又按了一次加入）：當作沒出發
     if (net !== c) {
