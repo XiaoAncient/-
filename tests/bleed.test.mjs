@@ -54,3 +54,23 @@ test('流血：近戰、野獸照武器自己的機率；霧中人 60%', () => {
   const r = rate(4000, (w, p, s) => dealDamage(w, p, 30, s, null, { melee: true, bleed: 0.6 }));
   assert.ok(Math.abs(r - 0.6) < 0.03, `實際 ${r}`);
 });
+
+test('繃帶：拿槍的敵人身上固定 2 個、霧屍 1 個；用了止血，10 秒內慢慢回 15 生命', async () => {
+  const { stepWorld, emptyInput } = await import('../src/sim/world.js');
+  const { makeItem } = await import('../src/sim/inventory.js');
+  const world = createWorld(5, { map: new GameMap(40, 30), spawn: { x: 5.5, y: 5.5 }, npcSpawns: [
+    { type: 'scav', x: 20.5, y: 20.5, angle: 0 }, { type: 'merc', x: 25.5, y: 20.5, angle: 0 }, { type: 'zombie', x: 30.5, y: 20.5, angle: 0 },
+  ] });
+  const count = (e) => (e.carry ?? []).filter((s) => s.id === 'med_bandage').reduce((n, s) => n + s.n, 0);
+  for (const e of world.entities.filter((x) => x.kind === 'npc')) assert.ok(count(e) >= (e.type === 'zombie' ? 1 : 2), `${e.type}：${count(e)}`);
+  const p = world.player;
+  p.maxHp = 100;
+  p.hp = 50;
+  p.bleeding = true;
+  const b = makeItem(world, 'med_bandage', 1);
+  p.inv = [b];
+  stepWorld(world, { ...emptyInput(), actions: [{ op: 'use', uid: b.uid }] });
+  for (let i = 0; i < 60 * 13; i++) stepWorld(world, emptyInput());
+  assert.equal(p.bleeding, false, '止血');
+  assert.ok(Math.abs(p.hp - 65) < 1, `回 15：${p.hp}`);
+});

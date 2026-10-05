@@ -229,7 +229,7 @@ export const GEAR = {
 // 醫療品。use：使用秒數　heal：立即回血　regen/regenTime：在幾秒內慢慢回多少血　stopBleed：止血
 // boost：提神（time 秒內 free 奔跑不耗體力、regen 體力回復倍率）　stamina：立刻回滿體力。H 鍵快速治療不會挑提神的東西
 export const MEDS = {
-  med_bandage: { name: '繃帶', rarity: 'common', stack: 5, use: 2, heal: 5, stopBleed: true, value: 60, desc: '止血，回復一點生命。' },
+  med_bandage: { name: '繃帶', rarity: 'common', stack: 5, use: 2, regen: 15, regenTime: 10, stopBleed: true, value: 60, desc: '止血，10 秒內慢慢回復 15 生命。' },
   med_painkiller: { name: '止痛藥', rarity: 'uncommon', stack: 4, use: 1, regen: 25, regenTime: 12, value: 250, desc: '12 秒內慢慢回復 25 生命。不能止血。' },
   med_firstaid: { name: '急救包', rarity: 'uncommon', stack: 2, use: 3, heal: 35, stopBleed: true, value: 450, desc: '止血並回復 35 生命。' },
   med_military: { name: '軍用醫療包', rarity: 'rare', stack: 2, use: 4, heal: 70, stopBleed: true, value: 1400, desc: '止血並回復 70 生命。' },
