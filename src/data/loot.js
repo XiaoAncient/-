@@ -69,14 +69,14 @@ export const SITE_LOOT = {
     gunbox: [{ id: 'loot_powder', chance: 1, n: [2, 4] }, { id: 'loot_core', chance: 0.25, n: [1, 1] }],
   },
 };
-// 拿槍的敵人（拾荒者、傭兵、祠主、工頭）身上固定有 2 個繃帶
-const BANDAGE2 = { id: 'med_bandage', chance: 1, n: [2, 2] };
+// 拿槍的敵人（拾荒者、傭兵、祠主、工頭）身上一定有繃帶：1 個或 2 個（各一半）
+const BANDAGE2 = { id: 'med_bandage', chance: 1, n: [1, 2] };
 export const EXTRA_DROPS = {
   scav: [{ id: 'loot_powder', chance: 0.15, n: [1, 1] }, BANDAGE2],
   merc: [{ id: 'loot_powder', chance: 0.5, n: [1, 2] }, { id: 'loot_core', chance: 0.1, n: [1, 1] }, { id: 'pistol_silenced', chance: 0.03, n: [1, 1] }, BANDAGE2],
   boss: [{ id: 'loot_core', chance: 1, n: [1, 1] }, BANDAGE2],
   foreman: [{ id: 'loot_core', chance: 1, n: [1, 1] }, BANDAGE2],
-  zombie: [{ id: 'med_bandage', chance: 1, n: [1, 1] }], // 霧屍：固定 1 個繃帶
+  zombie: [{ id: 'med_bandage', chance: 0.5, n: [1, 1] }], // 霧屍：一半的機率有 1 個繃帶
 };
 
 export const AMMO_ROLL = { '308': [4, 12], '12g': [5, 15], bolt: [3, 8], default: [10, 30] };
