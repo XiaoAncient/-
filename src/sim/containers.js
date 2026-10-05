@@ -217,6 +217,8 @@ export function findInteractable(world, p) {
       // 安全屋：工作檯、出發的門
       if (b === B.BENCH) consider({ kind: 'bench', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       if (b === B.EXIT) consider({ kind: 'exit', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+      if (b === B.MAPTABLE) consider({ kind: 'read', what: 'maps', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+      if (b === B.BOARD) consider({ kind: 'read', what: 'guide', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       const c = map.inBounds(x, y) ? world.containerAt.get(y * map.w + x) : null;
       if (c) consider({ kind: 'container', c }, c.x, c.y, x, y, PLAYER.interactRange);
     }

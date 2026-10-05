@@ -70,6 +70,26 @@ const icons = buildIcons();
 const hud = new Hud(document.getElementById('hud'), icons);
 const sound = new Sound();
 const inv = new InventoryUI(document.getElementById('inv'), icons);
+// 安全屋的地圖桌：每張地圖的總覽圖（第一次看的時候才畫，之後用存起來的）
+const mapImages = new Map();
+let mapRenderer = null;
+function mapImage(id) {
+  if (mapImages.has(id)) return mapImages.get(id);
+  mapImages.set(id, null); // 畫圖中
+  setTimeout(() => {
+    try {
+      mapRenderer ??= new Renderer(document.createElement('canvas'));
+      const w = createWorld(DEFAULT_SEED, null, { map: id });
+      mapRenderer.setWorld(w);
+      mapImages.set(id, renderOverview(mapRenderer, w, { player: true }).toDataURL('image/png'));
+    } catch (err) {
+      mapImages.set(id, 'error');
+      if (errors.length < 50) errors.push(String(err && err.stack ? err.stack : err));
+    }
+    shop.sig = ''; // 重畫面板
+  }, 30);
+  return null;
+}
 // 快捷欄（4～8）：存在存檔裡；背包介面用拖曳設定，點一下也能用
 inv.quick = {
   get: () => (profile ? profile.quickbar : null),
@@ -108,6 +128,7 @@ let raidKills = 0;
 let raidStartMs = 0; // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
 let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
 const shop = new ShopUI(document.getElementById('shop'), icons);
+shop.mapImage = mapImage; // 地圖桌：每張地圖的總覽圖
 // 新手指引：畫面左邊列出現在可以做的事（設定裡可以關掉）
 const guide = new Guide(document.getElementById('hud'), settings, () => saveSettings(settings));
 let deployOpened = false; // 這次在安全屋有沒有走到出發的門（指引用）
@@ -321,6 +342,7 @@ function handleUi(ev) {
   if (mode !== 'safe' || ev.id !== world.player.id || state !== 'playing') return;
   if (ev.ui === 'trader') shop.show('trade');
   else if (ev.ui === 'bench') shop.show('bench');
+  else if (ev.ui === 'read') shop.show('read', ev.what);
   else if (ev.ui === 'exit') openDeploy();
 }
 
@@ -939,7 +961,7 @@ function runAutotest() {
       mode = 'safe';
       renderer.setWorld(world);
       hud.setWorld(world);
-      if (params.get('shop')) shop.show(params.get('shop'));
+      if (params.get('shop')) shop.show(params.get('shop'), params.get('sub')); // sub：地圖桌、筆記的哪一頁
       if (['upgrade', 'affix', 'ammo'].includes(params.get('tab'))) shop.tab = params.get('tab');
       // 做子彈的畫面：裝彈台 2 級、身上有一些火藥和彈芯
       if (params.get('tab') === 'ammo') {
@@ -1097,6 +1119,7 @@ function runAutotest() {
         stepWorld(world, cmd);
         dispatchEvents();
         inv.update(world);
+        if (profile) shop.update(world, profile);
         renderer.render(1, SIM_DT, { x: VIEW_W / 2, y: VIEW_H / 2, inside: false }, debug);
         const p = world.player;
         const c = p.looting !== null ? world.containerById.get(p.looting) : null;

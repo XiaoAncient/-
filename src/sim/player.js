@@ -5,7 +5,7 @@ import { moveCircle } from './collision.js';
 import { stepNoise } from './noise.js';
 import { openDoor, closeDoor, unlockDoor } from './doors.js';
 import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive } from './combat.js';
-import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots } from './inventory.js';
+import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
 import { startGenerator } from './raid.js';
@@ -178,6 +178,8 @@ export function updatePlayer(world, p, rawInput, dt) {
         startGenerator(world, p);
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });
+      } else if (t && t.kind === 'read') {
+        world.events.push({ type: 'ui', ui: 'read', what: t.what, id: p.id });
       }
     }
   }
@@ -365,6 +367,18 @@ export function applyAction(world, p, a) {
           list[j] = it;
         }
       }
+      world.events.push({ type: 'moved', id: p.id });
+      return;
+    }
+    case 'sort': {
+      // 整理：背包（what: 'inv'），或正在打開的倉庫（what: 'stash'，要是倉庫箱、已經全部看得到）
+      let list = null;
+      if (a.what === 'inv') list = p.inv;
+      else if (a.what === 'stash' && looting && looting.merge && a.c === looting.id && looting.revealed >= looting.items.length) list = looting.items;
+      if (!list) return;
+      list.splice(0, list.length, ...sortItems(list));
+      if (list !== p.inv) looting.revealed = looting.items.length;
+      if (p.using && !p.inv.some((s) => s.uid === p.using.uid)) cancelUse(p);
       world.events.push({ type: 'moved', id: p.id });
       return;
     }

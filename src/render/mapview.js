@@ -1,3 +1,4 @@
+import { ENEMIES } from '../data/enemies.js';
 import { TILE, PLAYER } from '../config.js';
 import { B, CONTAINER_KIND } from '../sim/tiles.js';
 import { raidTime, extractDefs } from '../sim/raid.js';
@@ -80,18 +81,20 @@ function snap(map, x, y) {
   return { x, y };
 }
 
-export function renderOverview(renderer, world) {
+// opts.player：給玩家看的版本（安全屋的地圖桌）：不畫一般敵人、容器、出生點，Boss 只標名字
+export function renderOverview(renderer, world, opts = {}) {
+  const P = opts.player === true;
   const map = world.map;
   const S = map.w > 160 ? 5 : 8; // 每格幾像素
   const W = map.w * S;
   const H = map.h * S;
-  const c = makeCanvas(W + PAD * 2 + LEGEND_W, H + PAD * 2 + 30);
+  const c = makeCanvas(W + PAD * 2 + (P ? 0 : LEGEND_W), H + PAD * 2 + 30); // 玩家版沒有右邊的圖例（撤離點寫在圖下面）
   const g = c.getContext('2d');
   g.fillStyle = '#101211';
   g.fillRect(0, 0, c.width, c.height);
   const ox = PAD;
   const oy = PAD + 30;
-  label(g, `${world.mapDef.name}（${map.w} × ${map.h} 格，1 格 = 1 公尺）`, ox, 20, '#e8dcb4', 16, 'left');
+  label(g, P ? world.mapDef.name : `${world.mapDef.name}（${map.w} × ${map.h} 格，1 格 = 1 公尺）`, ox, 20, '#e8dcb4', 16, 'left');
 
   // 地面與牆：直接用遊戲畫面的區塊縮小
   g.imageSmoothingEnabled = true;
@@ -114,7 +117,7 @@ export function renderOverview(renderer, world) {
   }
 
   // 可以搜刮的容器
-  for (let y = 0; y < map.h; y++) {
+  for (let y = 0; y < map.h && !P; y++) {
     for (let x = 0; x < map.w; x++) {
       const kind = CONTAINER_KIND[map.getBlock(x, y)];
       if (!kind) continue;
@@ -129,6 +132,16 @@ export function renderOverview(renderer, world) {
   // 敵人的初始位置：拾荒者紅色（哨兵橘色），其他敵人依種類上色，Boss 畫大一點
   for (const e of world.entities) {
     if (e.kind !== 'npc') continue;
+    if (P) {
+      // 玩家版：只標 Boss（名字寫在旁邊）
+      if (!ENEMIES[e.type]?.boss) continue;
+      g.fillStyle = '#e04a3a';
+      g.strokeStyle = '#000';
+      g.fillRect(ox + e.x * S - 5, oy + e.y * S - 5, 10, 10);
+      g.strokeRect(ox + e.x * S - 5, oy + e.y * S - 5, 10, 10);
+      label(g, `Boss：${ENEMIES[e.type].name}`, ox + e.x * S, oy + e.y * S - 12, '#ff8a7a', 12);
+      continue;
+    }
     g.fillStyle = ENEMY_COLOR[e.type] ?? (e.guard ? '#f0903a' : '#e04a3a');
     if (e.boss) {
       g.strokeStyle = '#000';
@@ -196,7 +209,7 @@ export function renderOverview(renderer, world) {
   }
 
   // 出生點
-  for (const s of world.mapDef.spawns) {
+  for (const s of P ? [] : world.mapDef.spawns) {
     const p = snap(map, s.x, s.y);
     const x = ox + p.x * S;
     const y = oy + p.y * S;
@@ -216,16 +229,18 @@ export function renderOverview(renderer, world) {
 
   // 這個種子單人遊戲時的出生點（連線時每個人分到離其他人最遠的出生點）
   const cur = world.spawn;
-  g.strokeStyle = '#ffffff';
+  g.strokeStyle = P ? 'rgba(0,0,0,0)' : '#ffffff';
   g.setLineDash([3, 3]);
   g.beginPath();
   g.arc(ox + cur.x * S, oy + cur.y * S, 7, 0, Math.PI * 2);
   g.stroke();
   g.setLineDash([]);
 
+  if (P) return c;
   // 圖例
   let lx = ox + W + 24;
   let ly = oy + 6;
+  if (!P) {
   label(g, '圖例', lx, ly, '#e8dcb4', 15, 'left');
   ly += 26;
   const row = (draw, text) => {
@@ -293,6 +308,7 @@ export function renderOverview(renderer, world) {
       g.fillRect(x - 4, y - 4, 8, 8);
     }, `${CONTAINER_NAME[kind]} ×${n}`);
   }
+  }
   ly += 10;
   label(g, '撤離點', lx, ly, '#e8dcb4', 15, 'left');
   ly += 24;
@@ -304,6 +320,11 @@ export function renderOverview(renderer, world) {
       ly += 16;
     }
     ly += 4;
+  }
+  if (P) {
+    label(g, `一局 ${raidTime(world) / 60} 分鐘，時間到還沒撤離算失蹤`, lx, ly + 10, '#e0dccc', 12, 'left');
+    for (const [i, line] of (world.mapDef.notes ?? []).entries()) label(g, `・${line}`, lx, ly + 32 + i * 20, '#e0dccc', 12, 'left');
+    return c;
   }
   ly += 10;
   label(g, '出生規則', lx, ly, '#e8dcb4', 15, 'left');

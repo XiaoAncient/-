@@ -1444,3 +1444,111 @@ body.ui-open #screen {
   font-size: 0.9em;
   color: #c8b46a;
 }
+
+/* 整理按鈕（背包、倉庫） */
+.sort-btn {
+  margin-left: 0.4em;
+  padding: 0.05em 0.6em;
+  font: inherit;
+  font-size: 0.8em;
+  color: #d6cfbf;
+  background: rgba(20, 20, 18, 0.8);
+  border: 1px solid #4a4436;
+  cursor: pointer;
+}
+
+.sort-btn:hover {
+  border-color: #a08e60;
+}
+
+/* 安全屋的地圖桌、牆上的筆記 */
+.read-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  max-width: 64em;
+}
+
+.read-sub {
+  color: #cfc6b0;
+  margin-bottom: 0.4em;
+}
+
+.read-note {
+  color: #c8b46a;
+  padding: 2em;
+  text-align: center;
+}
+
+.read-img {
+  display: block;
+  max-width: 100%;
+  max-height: 62vh;
+  image-rendering: auto;
+  border: 1px solid #3a352c;
+}
+
+.read-guide {
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 0.6em;
+}
+
+.read-h {
+  margin: 0.9em 0 0.3em;
+  color: #e8dcb4;
+  font-weight: normal;
+}
+
+.read-p {
+  margin: 0.25em 0;
+  line-height: 1.5;
+  color: #d6cfbf;
+  font-size: 0.9em;
+}
+
+.read-scroll {
+  overflow-x: auto;
+  margin: 0.4em 0;
+}
+
+.read-table {
+  border-collapse: collapse;
+  font-size: 0.82em;
+}
+
+.read-table th,
+.read-table td {
+  border: 1px solid #3a352c;
+  padding: 0.15em 0.6em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.read-table th {
+  color: #cfc6b0;
+  font-weight: normal;
+}
+
+.read-table .read-ammo {
+  text-align: left;
+  color: #d6cfbf;
+}
+
+.read-good {
+  color: #7af098;
+}
+
+.read-ok {
+  color: #e8c84a;
+}
+
+.read-bad {
+  color: #8a7f70;
+}
+
+.read-map {
+  max-height: 64vh;
+  overflow-y: auto;
+  padding-right: 0.6em;
+}

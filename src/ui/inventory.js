@@ -97,7 +97,7 @@ export class InventoryUI {
         <section class="inv-self">
           <h3>裝備</h3>
           <div class="equip"></div>
-          <h3>背包 <span class="cap"></span></h3>
+          <h3>背包 <span class="cap"></span> <button class="sort-btn sort-inv">整理</button></h3>
           <div class="grid inv-grid"></div>
           <h3>安全包 <span class="sec-cap"></span> <span class="sec-note">死了也帶得出去</span></h3>
           <div class="grid sec-grid"></div>
@@ -106,7 +106,7 @@ export class InventoryUI {
           <div class="loot-part" hidden>
             <h3 class="other-title"></h3>
             <div class="grid loot-grid"></div>
-            <button class="take-all">全部拿走</button>
+            <button class="take-all">全部拿走</button> <button class="sort-btn sort-loot" hidden>整理</button>
           </div>
           <div class="quick-row" hidden>
             <h3>快捷欄 <span class="sec-note">按 4～8 使用；把醫療用品拖到這裡，右鍵清掉</span></h3>
@@ -130,6 +130,7 @@ export class InventoryUI {
       otherTitle: $('.other-title'),
       lootGrid: $('.loot-grid'),
       takeAll: $('.take-all'),
+      sortLoot: $('.sort-loot'),
       help: $('.inv-help'),
       tip: $('.tooltip'),
     };
@@ -293,6 +294,7 @@ export class InventoryUI {
       while (loot.length < 6) loot.push(el('div', 'cell empty'));
       E.lootGrid.replaceChildren(...loot);
       E.takeAll.disabled = c.revealed === 0;
+      E.sortLoot.hidden = !c.merge; // 倉庫才有整理
     }
     const out = this.world.safehouse ? '放進倉庫' : '丟在地上';
     E.help.textContent = c
@@ -359,6 +361,15 @@ export class InventoryUI {
     if (!this.world || (e.button !== 0 && e.button !== 2)) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.target.closest('.sort-inv')) {
+      if (e.button === 0) this.queue.push({ op: 'sort', what: 'inv' });
+      return;
+    }
+    if (e.target.closest('.sort-loot')) {
+      const c = this.looting();
+      if (e.button === 0 && c) this.queue.push({ op: 'sort', what: 'stash', c: c.id });
+      return;
+    }
     if (e.target.closest('.take-all')) {
       const c = this.looting();
       if (e.button === 0 && c) this.queue.push({ op: 'takeAll', c: c.id });

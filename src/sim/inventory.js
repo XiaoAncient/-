@@ -72,6 +72,44 @@ export function sameStack(a, b) {
   return a.id === b.id;
 }
 
+// 整理：同一種的疊在一起（疊滿為止，多的空疊拿掉），再照類別、稀有度（高的在前）、價值排好。回傳新的順序
+const SORT_CATS = ['weapon', 'melee', 'armor', 'helmet', 'backpack', 'ammo', 'med', 'throw', 'repair', 'key', 'valuable', 'material'];
+const SORT_RARITY = ['legendary', 'epic', 'rare', 'uncommon', 'common'];
+export function sortItems(list) {
+  const out = [];
+  const stacks = new Map();
+  for (const it of list) {
+    const max = ITEMS[it.id].stack ?? 1;
+    if (max <= 1) out.push(it);
+    else {
+      if (!stacks.has(it.id)) stacks.set(it.id, []);
+      stacks.get(it.id).push(it);
+    }
+  }
+  for (const [id, group] of stacks) {
+    const max = ITEMS[id].stack;
+    let total = group.reduce((n, s) => n + s.n, 0);
+    for (const s of group) {
+      if (total <= 0) break;
+      s.n = Math.min(max, total);
+      total -= s.n;
+      out.push(s);
+    }
+  }
+  const key = (it) => {
+    const d = ITEMS[it.id];
+    const c = SORT_CATS.indexOf(d.cat);
+    return [c < 0 ? 99 : c, SORT_RARITY.indexOf(d.rarity), -d.value, it.id];
+  };
+  out.sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
+    return b.n - a.n;
+  });
+  return out;
+}
+
 // 背包、防彈衣（插袋）多給幾格
 export function extraSlots(it) {
   if (!it || !GEAR[it.id]) return 0;

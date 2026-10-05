@@ -325,6 +325,7 @@ export class Hud {
     else if (target && target.kind === 'trader') text = 'E　和商人交易';
     else if (target && target.kind === 'bench') text = 'E　工作檯（修理・改造詞條・升級安全屋）';
     else if (target && target.kind === 'exit') text = 'E　出發';
+    else if (target && target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
     else if (target && target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;
     this.set('prompt', text, (v) => {
       this.el.prompt.textContent = v;

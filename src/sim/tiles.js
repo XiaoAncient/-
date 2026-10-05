@@ -42,6 +42,8 @@ export const B = {
   EXIT: 22, // 出發的門
   LOCKED: 23, // 上鎖的鐵門：要有對的鑰匙才打得開（開了就變成開著的門）
   CAVE: 24, // 岩壁：坑道、山壁（和牆一樣擋住一切）
+  MAPTABLE: 25, // 安全屋的地圖桌（看所有地圖）
+  BOARD: 26, // 安全屋牆上的筆記（基礎知識）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -71,6 +73,8 @@ export const BLOCK_INFO = [
   { name: '出發的門', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '上鎖的門', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '岩壁', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '地圖桌', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '牆上的筆記', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）

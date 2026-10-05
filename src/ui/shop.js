@@ -8,6 +8,7 @@ import { AMMO, WEAPONS } from '../data/items.js';
 import { REROLL_COST, REFINE_COST, affixText } from '../data/affixes.js';
 import { UPGRADES, UPGRADE_KEYS, cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
 import { buyUpgrade, nextLevel } from '../sim/upgrades.js';
+import { readTabs, mapPage, guidePage } from './reader.js';
 
 // 安全屋的面板：和商人交易（trade）、工作檯（bench：修理、升級安全屋）。
 // 安全屋是這台電腦自己跑的（不連線），面板直接改玩家的背包、倉庫和錢，改完由 main.js 存檔。
@@ -52,9 +53,11 @@ export class ShopUI {
     return !this.root.hidden;
   }
 
-  show(mode) {
+  // mode：trade 商人、bench 工作檯、read 地圖桌和牆上的筆記（sub：'maps' 或 'guide'）
+  show(mode, sub) {
     this.mode = mode;
     this.tab = 'repair';
+    if (mode === 'read') this.readTab = sub === 'guide' ? 'guide' : readTabs()[0][0];
     this.root.hidden = false;
     this.sig = '';
     this.say('');
@@ -79,7 +82,7 @@ export class ShopUI {
     const stash = world.stash;
     const affs = [...p.weapons, p.melee, p.armor, p.helmet, ...p.inv, ...stash.items].map((s) => s && s.aff);
     const sig = JSON.stringify([this.mode, profile.money, affs, p.inv.map((s) => [s.uid, s.n]), stash.items.map((s) => [s.uid, s.n, s.dur]),
-      [p.armor, p.helmet].map((s) => s && [s.uid, s.dur]), profile.trader?.stock.map((s) => s.n), this.tab, profile.upgrades, profile.aidOk]);
+      [p.armor, p.helmet].map((s) => s && [s.uid, s.dur]), profile.trader?.stock.map((s) => s.n), this.tab, profile.upgrades, profile.aidOk, this.readTab]);
     if (sig === this.sig) return;
     this.sig = sig;
     this.render();
@@ -122,6 +125,7 @@ export class ShopUI {
     const stash = this.world.stash;
     E.money.textContent = `你的錢：${money(this.profile.money)}`;
     this.hideTip();
+    if (this.mode === 'read') return this.renderRead();
     if (this.mode === 'trade') {
       E.title.textContent = '商人';
       const stock = el('div', 'grid');
@@ -194,6 +198,26 @@ export class ShopUI {
     const w = el('div', 'bench-wrap');
     w.append(this.tabs(), content);
     return w;
+  }
+
+  // 地圖桌、牆上的筆記：分頁（每張地圖、基礎知識）
+  renderRead() {
+    const E = this.el;
+    E.title.textContent = '地圖和筆記';
+    E.money.textContent = '';
+    const bar = el('div', 'bench-tabs');
+    for (const [k, name] of readTabs()) {
+      const b = el('button', `bench-tab${this.readTab === k ? ' on' : ''}`, name);
+      b.dataset.kind = 'rtab';
+      b.dataset.tab = k;
+      bar.append(b);
+    }
+    const id = this.readTab.startsWith('map:') ? this.readTab.slice(4) : null;
+    const page = id ? mapPage(id, this.mapImage ? this.mapImage(id) : 'error') : guidePage();
+    const wrap = el('div', 'read-wrap');
+    wrap.append(bar, page);
+    E.body.replaceChildren(wrap);
+    E.help.textContent = '上面的分頁切換地圖和基礎知識　ESC、E 或 Tab 關閉';
   }
 
   // 工作檯的分頁按鈕
@@ -336,6 +360,10 @@ export class ShopUI {
     const p = this.world.player;
     const stash = this.world.stash;
     const k = t.dataset.kind;
+    if (k === 'rtab') {
+      if (readTabs().some(([tab]) => tab === t.dataset.tab)) this.readTab = t.dataset.tab;
+      return;
+    }
     if (k === 'stock') {
       const s = this.profile.trader.stock[Number(t.dataset.i)];
       const err = buy(this.world, p, stash, this.profile, Number(t.dataset.i));

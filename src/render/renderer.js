@@ -742,7 +742,7 @@ export class Renderer {
     const map = this.world.map;
     const S = this.sprites;
     const seed = this.world.seed;
-    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE;
+    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD;
     for (let ty = 0; ty < CHUNK; ty++) {
       for (let tx = 0; tx < CHUNK; tx++) {
         const x = cx * CHUNK + tx;
@@ -839,6 +839,34 @@ export class Renderer {
             g.fillRect(X + 9, Y + 9, 5, 1);
             g.fillStyle = '#9a9ca0';
             g.fillRect(X + 9, Y + 7, 1, 3);
+            break;
+          case B.MAPTABLE:
+            // 地圖桌：木桌上攤著一張地圖
+            g.fillStyle = 'rgba(0,0,0,0.35)';
+            g.fillRect(X + 2, Y + 4, 14, 12);
+            g.fillStyle = '#6a4a2e';
+            g.fillRect(X, Y + 2, 16, 12);
+            g.fillStyle = '#d8c89a';
+            g.fillRect(X + 2, Y + 3, 12, 9);
+            g.fillStyle = '#5a7a4a';
+            g.fillRect(X + 3, Y + 5, 4, 3);
+            g.fillRect(X + 9, Y + 8, 3, 2);
+            g.fillStyle = '#4a6a9a';
+            g.fillRect(X + 7, Y + 4, 1, 7);
+            g.fillStyle = '#b04a2e';
+            g.fillRect(X + 10, Y + 5, 2, 2);
+            break;
+          case B.BOARD:
+            // 牆上的筆記：牆面釘著軟木板和幾張紙
+            this.drawWall(g, X, Y, x, y);
+            g.fillStyle = '#8a6a42';
+            g.fillRect(X + 2, Y + 8, 12, 7);
+            g.fillStyle = '#e8e0c8';
+            g.fillRect(X + 3, Y + 9, 4, 3);
+            g.fillRect(X + 8, Y + 10, 5, 4);
+            g.fillStyle = '#c84a3a';
+            g.fillRect(X + 4, Y + 9, 1, 1);
+            g.fillRect(X + 10, Y + 10, 1, 1);
             break;
           case B.COUNTER:
             // 櫃台：淺色木頭

@@ -1,5 +1,5 @@
 import { PLAYER, NPC, SIM_DT } from '../config.js';
-import { WEAPONS, defaultAmmo } from '../data/items.js';
+import { WEAPONS, defaultAmmo, GEAR } from '../data/items.js';
 import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
 import { updateBullets } from './combat.js';
@@ -134,6 +134,14 @@ export function createWorld(seed, custom, opts = {}) {
   return world;
 }
 
+// 裝備的權重表只留 max 級以下的（0 = 不限）；全部都超過就用 fallback
+function capGear(table, max, fallback) {
+  if (!max) return table;
+  const out = {};
+  for (const [id, w] of Object.entries(table)) if (id === 'none' || (GEAR[id]?.cls ?? 0) <= max) out[id] = w;
+  return Object.keys(out).some((k) => k !== 'none') ? out : { ...out, [fallback]: 1 };
+}
+
 // 用槍的敵人：拾荒者、傭兵、Boss（種類在 data/enemies.js）
 function makeHuman(world, loot, s, type) {
   const def = ENEMIES[type];
@@ -157,8 +165,10 @@ function makeHuman(world, loot, s, type) {
     skill = s.skill ?? (power <= 1 ? 'weak' : power <= 2.5 ? 'normal' : 'strong');
   } else {
     weapon = s.weapon ?? pickWeighted(loot, def.weapons);
-    armor = pickWeighted(loot, def.armor);
-    helmet = pickWeighted(loot, def.helmet);
+    // 有的地圖（霧嵐林場）Boss 以外的敵人護甲有上限
+    const cap = def.boss ? 0 : world.mapDef?.gearMax ?? 0;
+    armor = pickWeighted(loot, capGear(def.armor, cap, 'armor_police'));
+    helmet = pickWeighted(loot, capGear(def.helmet, cap, 'helmet_police'));
     if (armor === 'none') armor = null;
     if (helmet === 'none') helmet = null;
     const tier = Number(pickWeighted(loot, def.ammoTier));

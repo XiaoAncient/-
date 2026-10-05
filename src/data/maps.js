@@ -10,6 +10,7 @@ export const MAPS = {
     desc: '山上的林場：溪流把地圖切成兩半，霧神祠的祠主、黑沼的霧中人。',
     notes: ['溪流只有淺灘、吊橋、鐵道橋過得去'],
     scavKeys: ['key_radar', 'key_bunker', 'key_sanatorium'], // 少數拾荒者身上有的鑰匙（這張地圖的）
+    gearMax: 2, // 新手、刷素材的地圖：Boss 以外的敵人，防彈衣、頭盔最多 2 級（3 級以上只在後面的地圖）
   },
   mine: {
     id: 'mine', name: '黑石礦場', w: 200, h: 200, spawns: MINE_SPAWNS, extracts: MINE_EXTRACTS, raidTime: RAID_TIME,

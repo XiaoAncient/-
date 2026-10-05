@@ -1,0 +1,99 @@
+import { ITEMS, AMMO, GEAR, MEDS, CALIBERS } from '../data/items.js';
+import { MAPS, MAP_IDS } from '../data/maps.js';
+import { armorResult, BLEED, BACKSTAB, CROUCH, DOWNED } from '../sim/combat.js';
+import { EXTRACT_HOLD, RAID_TIME } from '../data/raid.js';
+
+// 安全屋的地圖桌、牆上的筆記：所有地圖的總覽，和基礎知識（數字都從遊戲資料算出來，平衡改了這裡跟著變）
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// 分頁：每張地圖一頁，加上基礎知識
+export function readTabs() {
+  return [...MAP_IDS.map((id) => [`map:${id}`, MAPS[id].name]), ['guide', '基礎知識']];
+}
+
+// 一張地圖：圖片（第一次看要畫一下）、說明
+export function mapPage(id, image) {
+  const box = el('div', 'read-map');
+  const d = MAPS[id];
+  box.append(el('div', 'read-sub', d.desc));
+  if (image === 'error') box.append(el('div', 'read-note', '地圖畫不出來'));
+  else if (!image) box.append(el('div', 'read-note', '攤開地圖中…'));
+  else {
+    const img = el('img', 'read-img');
+    img.src = image;
+    img.alt = d.name;
+    box.append(img);
+  }
+  // 撤離點
+  const ex = el('div', 'read-ex');
+  for (const e of d.extracts) ex.append(el('div', 'read-p', `${e.id} ${e.name}：${e.desc ?? ''}`));
+  box.append(el('h4', 'read-h', '撤離點'), ex);
+  for (const n of d.notes ?? []) box.append(el('div', 'read-p', `・${n}`));
+  return box;
+}
+
+// 子彈打護甲的傷害（穿甲等級 − 護甲等級）
+function vsArmor(pen, cls) {
+  const r = armorResult(pen, cls);
+  if (r.bounce) return ['彈開', 'bad'];
+  if (r.flat !== undefined) return ['1 點', 'bad'];
+  const pct = Math.round(r.factor * 100);
+  return [`${pct}%`, pct >= 90 ? 'good' : pct >= 60 ? 'ok' : 'bad'];
+}
+
+export function guidePage() {
+  const box = el('div', 'read-guide');
+  const h = (t) => box.append(el('h4', 'read-h', t));
+  const p = (t) => box.append(el('div', 'read-p', t));
+
+  h('子彈和護甲（最重要）');
+  p('看子彈的「穿甲等級」和護甲的「等級」差多少：穿甲比護甲高 1 級以上，傷害 90%；一樣，60%；低 1 級，25%；低 2 級，只剩 1 點；低 3 級以上，直接彈開。');
+  p('打身體看防彈衣，爆頭看頭盔。護甲被打會磨損，耐久歸零就沒有用了。近戰武器無視護甲。');
+  const classes = [1, 2, 3, 4, 5, 6];
+  const wrap = el('div', 'read-scroll');
+  const table = el('table', 'read-table');
+  const head = el('tr');
+  head.append(el('th', '', '子彈（穿甲）'), ...classes.map((c) => el('th', '', `${c} 級甲`)));
+  table.append(head);
+  const ammo = Object.entries(AMMO).sort((a, b) => (a[1].caliber === b[1].caliber ? a[1].pen - b[1].pen : String(a[1].caliber).localeCompare(String(b[1].caliber))));
+  for (const [id, a] of ammo) {
+    const tr = el('tr');
+    tr.append(el('td', 'read-ammo', `${ITEMS[id].name}（${a.pen}）`));
+    for (const c of classes) {
+      const [text, cls] = vsArmor(a.pen, c);
+      tr.append(el('td', `read-${cls}`, text));
+    }
+    table.append(tr);
+  }
+  wrap.append(table);
+  box.append(wrap);
+  const gear = (cat) => Object.entries(GEAR).filter(([id]) => ITEMS[id].cat === cat).sort((a, b) => a[1].cls - b[1].cls).map(([id, g]) => `${g.cls} 級 ${ITEMS[id].name}`).join('、');
+  p(`防彈衣：${gear('armor')}`);
+  p(`頭盔：${gear('helmet')}`);
+  p(`口徑：${Object.values(CALIBERS).join('、')}。槍只能用自己口徑的子彈，按 T 換子彈種類。`);
+
+  h('流血和治療');
+  p(`中彈有機率流血：護甲擋完還有 ${BLEED.min} 點以上傷害才會，機率是「傷害 ÷ ${BLEED.div}」，最高 ${Math.round(BLEED.max * 100)}%；霰彈槍一槍只算一次。流血時每 3 秒掉 1 點生命。`);
+  p(`能止血的：${Object.keys(MEDS).filter((id) => MEDS[id].stopBleed).map((id) => ITEMS[id].name).join('、')}。按 H 自動挑最適合的；4～8 是快捷欄。`);
+  p('使用醫療品要花時間，期間走得慢、不能跑，開槍會中斷。');
+
+  h('撤離');
+  p(`一局 ${RAID_TIME / 60} 分鐘，時間到還沒撤離算失蹤，身上的東西都沒了。站在開著的撤離點裡 ${EXTRACT_HOLD} 秒就撤離成功。`);
+  p('有的撤離點有條件：小火車只在第 10、20 分鐘進站；流籠要先發動發電機（很吵）；坑道閘門要鑰匙。');
+  p('安全包裡的東西死了也帶得出去；倉庫裡的東西很安全，沒帶進去就不會丟。');
+
+  h('偷偷摸摸');
+  p(`蹲下（C）：散佈小 ${Math.round((1 - CROUCH.spread) * 100)}%、後座力小 ${Math.round((1 - CROUCH.recoil) * 100)}%；蹲著走，敵人沒看到你就不會注意到你。蹲在沙包後面，遠處的人看不到你。`);
+  p(`背刺：用近戰從背後砍沒發現你的敵人，傷害 ×${BACKSTAB.mult}（Boss ×${BACKSTAB.boss}）。剛跟你交過手的敵人要 ${BACKSTAB.calm} 秒才會放鬆。`);
+  p('消音槍、弩：槍聲很小、沒有槍口火光，被打的敵人沒看到你時只知道大概的方向。敵人倒地有聲音，旁邊的同伴會過來看。');
+
+  h('和朋友一起');
+  p(`合作模式：打到隊友傷害減半；生命歸零先倒地 ${DOWNED.time} 秒，隊友站在旁邊按住 E ${DOWNED.revive} 秒扶起來。死掉或撤離之後可以觀戰。`);
+  return box;
+}

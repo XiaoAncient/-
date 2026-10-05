@@ -333,12 +333,14 @@ export function buildItemList() {
   L.push('**用槍的**（和拾荒者同一套 AI：交火時會橫移、大喊叫同伴過來，你躲起來會追過去找）');
   L.push('');
   const count = (type) => `${npc.byType[type] ?? 0}／${MINE_COUNT[type] ?? 0}`;
+  // 有護甲上限的地圖（霧嵐林場）：Boss 以外的敵人只穿到幾級
+  const capNote = (e) => (e.boss ? '' : Object.values(MAPS).filter((m) => m.gearMax).map((m) => `（${m.name}最多 ${m.gearMax} 級）`).join(''));
   L.push(`「地圖上幾個」：霧嵐林場／黑石礦場（預設種子 ${DEFAULT_SEED}）。`);
   L.push('');
   L.push(table(['名稱', '地圖上幾個', '生命', '準度', '武器', '防彈衣', '頭盔', '一定有', '說明'], Object.entries(ENEMIES).filter(([, e]) => e.human).map(([type, e]) => [
     e.name, count(type), e.hp, e.skill ? NPC_SKILL[e.skill].name : '依裝備（弱～強）',
-    type === 'scav' ? '老舊手槍、磨損衝鋒槍、泵動霰彈槍、雙管獵槍' : w(e.weapons), type === 'scav' ? '布質防刺背心、警用防彈衣（一半的人沒有）' : w(e.armor),
-    type === 'scav' ? '工地安全帽（四分之一）' : w(e.helmet) + (e.helmet && e.helmet.none ? '（有的沒有）' : ''), drops(e), e.desc,
+    type === 'scav' ? '老舊手槍、磨損衝鋒槍、泵動霰彈槍、雙管獵槍' : w(e.weapons), type === 'scav' ? '布質防刺背心、警用防彈衣（一半的人沒有）' : w(e.armor) + capNote(e),
+    type === 'scav' ? '工地安全帽（四分之一）' : w(e.helmet) + (e.helmet && e.helmet.none ? '（有的沒有）' : '') + capNote(e), drops(e), e.desc,
   ])));
   L.push('');
   L.push('**野獸**（近身撲咬：撲過來之前有一小段準備動作，看得到、躲得掉；咬人無視護甲）');
