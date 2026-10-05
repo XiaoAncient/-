@@ -120,7 +120,18 @@ export const WEAPONS = {
   smg_silenced: {
     name: '消音衝鋒槍', type: 'smg', art: 'smgsil', rarity: 'epic', caliber: '9mm', value: 5200, desc: '槍聲小到隔一棟房子就聽不到。',
     damage: 19, pellets: 1, rpm: 800, auto: true, mag: 30, reload: 2.0,
-    spread: 5.5, aimSpread: 2.6, recoil: 1.8, range: 30, noise: 12, speed: 48,
+    spread: 5.5, aimSpread: 2.6, recoil: 1.8, range: 30, noise: 6, speed: 48,
+  },
+  // 消音手槍、消音步槍：槍聲很小（敵人 2、3 格內才聽得到），沒有槍口火光；被打的人沒看到你時只知道大概的方向
+  pistol_silenced: {
+    name: '消音手槍', type: 'pistol', art: 'pistolsil', rarity: 'rare', noPool: true, caliber: '9mm', value: 1800, desc: '裝了滅音器的手槍。貼在旁邊才聽得到「噗」的一聲。',
+    damage: 22, pellets: 1, rpm: 300, auto: false, mag: 10, reload: 1.5,
+    spread: 4, aimSpread: 1.6, recoil: 2, range: 28, noise: 4, speed: 44,
+  },
+  rifle_silenced: {
+    name: '消音步槍', type: 'rifle', art: 'riflesil', rarity: 'legendary', caliber: '762', value: 9000, desc: '整支槍管都包著滅音器的半自動步槍。不知道是誰帶進山裡的。',
+    damage: 34, pellets: 1, rpm: 320, auto: false, mag: 20, reload: 2.4,
+    spread: 4, aimSpread: 1, recoil: 2.6, range: 42, noise: 6, speed: 70,
   },
   shotgun_double: {
     name: '雙管獵槍', type: 'shotgun', art: 'doublebarrel', rarity: 'common', caliber: '12g', value: 450, desc: '山上最常見的槍。兩發打完就得找掩護。',

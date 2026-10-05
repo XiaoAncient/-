@@ -44,6 +44,7 @@ export const STOCK_TABLE = [
   { id: 'pistol_revolver', chance: 0.5, n: [1, 1], markup: 1.8 },
   { id: 'rifle_carbine', chance: 0.4, n: [1, 1], markup: 2 },
   { id: 'smg_45', chance: 0.4, n: [1, 1], markup: 2 },
+  { id: 'pistol_silenced', chance: 0.1, n: [1, 1], markup: 2.5 },
   { id: 'sniper_single', chance: 0.3, n: [1, 1], markup: 2 },
   { id: 'melee_machete', chance: 0.4, n: [1, 1], markup: 1.8 },
   // 護甲、背包

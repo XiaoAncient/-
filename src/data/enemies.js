@@ -33,7 +33,7 @@ export const ENEMIES = {
     armor: { armor_heavy: 100 },
     helmet: { helmet_military: 100 },
     ammoTier: { 2: 100 },
-    drops: [{ id: 'melee_ritual', chance: 1 }, { id: 'key_shrine', chance: 1 }, { id: 'loot_jade', chance: 0.5 }],
+    drops: [{ id: 'melee_ritual', chance: 1 }, { id: 'key_shrine', chance: 1 }, { id: 'loot_jade', chance: 0.5 }, { id: 'rifle_silenced', chance: 0.15 }],
   },
   foreman: {
     name: '工頭', human: true, boss: true, hp: 220, skill: 'boss', carry: 'merc', desc: '黑石礦場選礦廠的 Boss，帶著傭兵護衛。拿著大彈匣的鎮暴霰彈槍，近距離非常危險；重型防彈衣、防彈面罩頭盔。一定帶著辦公室的鑰匙。',
@@ -41,7 +41,7 @@ export const ENEMIES = {
     armor: { armor_heavy: 100 },
     helmet: { helmet_visor: 100 },
     ammoTier: { 1: 60, 2: 40 },
-    drops: [{ id: 'key_office', chance: 1 }, { id: 'loot_ingot', chance: 0.3 }],
+    drops: [{ id: 'key_office', chance: 1 }, { id: 'loot_ingot', chance: 0.3 }, { id: 'rifle_silenced', chance: 0.15 }],
   },
   dog: {
     name: '野狗', beast: true, desc: '兩三隻一群。跑得和你一樣快，一隻發現你整群都會來；看不到你也聞得到，走進淺水才甩得掉。不會開門：躲進屋裡把門關上。', hp: 40, radius: 0.3, speed: 5.3, walk: 1.6, turn: 9, vision: 14, cone: 160,

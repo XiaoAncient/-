@@ -51,7 +51,7 @@ test('做子彈不能拿來賺錢；比跟商人買便宜一點（1、2 階約 7
 
 test('商人不賣火藥和彈芯；箱子的類別抽籤也抽不到（其他素材的掉落率不變）', () => {
   assert.ok(!STOCK_TABLE.some((s) => s.id === 'loot_powder' || s.id === 'loot_core'));
-  for (let seed = 1; seed < 200; seed++) assert.ok(!rollStock(seed).some((s) => ITEMS[s.id].noPool));
+  for (let seed = 1; seed < 200; seed++) assert.ok(!rollStock(seed).some((s) => s.id === 'loot_powder' || s.id === 'loot_core'));
   const world = createWorld(1, null, { players: 0, map: 'forest' });
   const rng = new Rng(9);
   for (const t of [...Object.values(CONTAINERS), ...Object.values(CARRY)]) {

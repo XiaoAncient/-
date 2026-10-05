@@ -17,8 +17,8 @@ function arena(weapon) {
   return world;
 }
 
-test('23 把槍（含工頭的鎮暴霰彈槍）：每把都有子彈可用、有外觀', () => {
-  assert.equal(Object.keys(WEAPONS).length, 23);
+test('25 把槍（含工頭的鎮暴霰彈槍、兩把消音槍）：每把都有子彈可用、有外觀', () => {
+  assert.equal(Object.keys(WEAPONS).length, 25);
   for (const [id, w] of Object.entries(WEAPONS)) {
     assert.ok(defaultAmmo(w.caliber), `${id} 沒有子彈`);
     assert.ok(WEAPON_ART[w.art ?? w.type], `${id} 沒有外觀`);
@@ -60,4 +60,13 @@ test('雙管獵槍：兩發就要換彈', () => {
   const world = arena('shotgun_double');
   for (let i = 0; i < 60; i++) stepWorld(world, { ...emptyInput(), firePressed: i % 20 === 0, aimX: 30, aimY: 20.5 });
   assert.ok(world.player.reloadT > 0 || world.player.weapons[0].mag === 2, '打完兩發會開始換彈');
+});
+
+test('消音槍：手槍槍聲 4 格、步槍和衝鋒槍 6 格；拾荒者只在一半的距離內聽得到', async () => {
+  const { NPC } = await import('../src/config.js');
+  assert.equal(WEAPONS.pistol_silenced.noise, 4);
+  assert.equal(WEAPONS.rifle_silenced.noise, 6);
+  assert.equal(WEAPONS.smg_silenced.noise, 6);
+  assert.equal(WEAPONS.pistol_silenced.noise * NPC.hearing, 2);
+  assert.equal(WEAPONS.rifle_silenced.noise * NPC.hearing, 3);
 });

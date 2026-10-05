@@ -54,7 +54,8 @@ CONTAINERS.stash = {
 export const EXTRA_LOOT = {
   crate: [{ id: 'loot_powder', chance: 0.12, n: [1, 2] }],
   stash: [{ id: 'loot_powder', chance: 0.1, n: [1, 2] }],
-  gunbox: [{ id: 'loot_powder', chance: 0.4, n: [2, 4] }],
+  gunbox: [{ id: 'loot_powder', chance: 0.4, n: [2, 4] }, { id: 'pistol_silenced', chance: 0.008, n: [1, 1] }],
+  safe: [{ id: 'pistol_silenced', chance: 0.008, n: [1, 1] }],
 };
 export const SITE_LOOT = {
   bunker: {
@@ -70,7 +71,7 @@ export const SITE_LOOT = {
 };
 export const EXTRA_DROPS = {
   scav: [{ id: 'loot_powder', chance: 0.15, n: [1, 1] }],
-  merc: [{ id: 'loot_powder', chance: 0.5, n: [1, 2] }, { id: 'loot_core', chance: 0.1, n: [1, 1] }],
+  merc: [{ id: 'loot_powder', chance: 0.5, n: [1, 2] }, { id: 'loot_core', chance: 0.1, n: [1, 1] }, { id: 'pistol_silenced', chance: 0.03, n: [1, 1] }],
   boss: [{ id: 'loot_core', chance: 1, n: [1, 1] }],
   foreman: [{ id: 'loot_core', chance: 1, n: [1, 1] }],
 };
