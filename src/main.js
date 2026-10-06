@@ -4,6 +4,7 @@ import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS } from './data/maps.js';
+import { cleanAttachments } from './data/attachments.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
@@ -1016,7 +1017,15 @@ function runAutotest() {
       renderer.setWorld(world);
       hud.setWorld(world);
       if (params.get('shop')) shop.show(params.get('shop'), params.get('sub')); // sub：地圖桌、筆記的哪一頁
-      if (['upgrade', 'affix', 'ammo', 'dismantle'].includes(params.get('tab'))) shop.tab = params.get('tab');
+      if (['upgrade', 'affix', 'attach', 'ammo', 'dismantle'].includes(params.get('tab'))) shop.tab = params.get('tab');
+      // 配件的畫面：配件台 3 級、手上的槍裝了紅點、背包和倉庫有幾個配件
+      if (params.get('tab') === 'attach') {
+        profile.upgrades.attach = 3;
+        world.player.weapons[0].att = { sight: 'att_reddot' };
+        world.player.inv.push(makeItem(world, 'att_suppressor'), makeItem(world, 'att_grip'), makeItem(world, 'rifle_ar'));
+        world.stash.items.push(makeItem(world, 'att_laser'));
+        world.stash.revealed = world.stash.items.length;
+      }
       // 分解的畫面：工具組 1 級、背包裡有幾件拆得開的東西
       if (params.get('tab') === 'dismantle') {
         profile.upgrades.tools = 1;
@@ -1047,6 +1056,9 @@ function runAutotest() {
     if (wid && WEAPONS[wid]) {
       p.weapons[0] = makeItem(world, wid);
       p.inv.push(makeItem(world, defaultAmmo(WEAPONS[wid].caliber), 60));
+      // att=laser,scope：主武器裝上這些配件（看紅外線、狙擊鏡、戰術燈的畫面）
+      const att = cleanAttachments(Object.fromEntries((params.get('att') ?? '').split(',').map((k) => [ITEMS[`att_${k}`]?.slot, `att_${k}`])), wid);
+      if (att) p.weapons[0].att = att;
     } else if (wid && MELEE[wid]) {
       p.melee = makeItem(world, wid);
       p.slot = 2;

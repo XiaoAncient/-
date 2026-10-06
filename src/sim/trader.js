@@ -1,3 +1,4 @@
+import { attValue } from '../data/attachments.js';
 import { ITEMS, AMMO, GEAR, WEAPONS } from '../data/items.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem, capacity, sameStack } from './inventory.js';
@@ -61,6 +62,11 @@ export const STOCK_TABLE = [
   { id: 'key_sanatorium', chance: 0.2, n: [1, 1], markup: 1.8 },
   { id: 'key_magazine', chance: 0.2, n: [1, 1], markup: 1.8 },
   { id: 'key_tunnel', chance: 0.35, n: [1, 1], markup: 1.6 },
+  // 武器配件：只賣普通的（進階的要自己找或做）
+  { id: 'att_grip', chance: 0.6, n: [1, 2], markup: 1.4 },
+  { id: 'att_light', chance: 0.5, n: [1, 1], markup: 1.4 },
+  { id: 'att_reddot', chance: 0.35, n: [1, 1], markup: 1.5 },
+  { id: 'att_brake', chance: 0.25, n: [1, 1], markup: 1.6 },
 ];
 
 // 免費補給：每一局可以在商人那裡領一次：老舊手槍、16 發 9mm（8 發裝在彈匣裡）、3 個繃帶。送的就是一般的東西（能賣、能疊）。
@@ -117,6 +123,7 @@ export function sellPrice(it) {
   if ((d.cat === 'armor' || d.cat === 'helmet') && it.max) v *= Math.max(0.1, it.dur / GEAR[it.id].dur);
   // 詞條：每一階多 12%
   if (it.aff) v *= 1 + 0.12 * it.aff.reduce((sum, a) => sum + a.t, 0);
+  v += attValue(it); // 槍上的配件一起賣
   if (d.cat === 'weapon' && it.mag) v += (AMMO[it.ammoId]?.value ?? 0) * it.mag; // 彈匣裡的子彈也算錢
   return Math.max(1, Math.floor(v * (SELL_RATE[d.cat] ?? SELL_RATE.default)));
 }

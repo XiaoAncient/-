@@ -97,6 +97,18 @@ UPGRADES.intel = {
   ],
 };
 
+// 配件台：1 級可以在槍上裝、拆配件（工作檯的「配件」分頁）；2、3 級做得出配件（配方在 data/workbench.js 的 ATT_RECIPES）
+UPGRADES.attach = {
+  name: '配件台', what: '槍的配件',
+  desc: '一張有虎鉗和小工具的桌子。可以在槍上裝、拆配件（工作檯的「配件」分頁）；升級之後還能自己做配件。',
+  labels: ['還沒有', '裝、拆配件', '再做得出普通配件（前握把、戰術燈、紅點瞄準器、制退器）', '再做得出進階配件（紅外線指示器、加長彈匣、狙擊鏡）'],
+  levels: [
+    { money: 4000, mats: { loot_screws: 4, loot_tape: 2 }, bonus: 1 },
+    { money: 10000, mats: { loot_screws: 6, loot_battery: 2, loot_radio: 1 }, bonus: 2 },
+    { money: 22000, mats: { loot_radio: 3, loot_battery: 3, loot_core: 1 }, bonus: 3 },
+  ],
+};
+
 export const UPGRADE_KEYS = Object.keys(UPGRADES);
 
 // 升級等級（存檔裡的 { pockets: 0, ... }）→ 各項加多少。不認得的、超出範圍的一律當成 0 級／最高級

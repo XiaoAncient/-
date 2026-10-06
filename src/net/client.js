@@ -5,6 +5,7 @@ import { ITEMS, MELEE, WEAPONS, AMMO, defaultAmmo } from '../data/items.js';
 import { cleanName, cleanText } from './protocol.js';
 import { ENEMIES } from '../data/enemies.js';
 import { cleanAffixes } from '../data/affixes.js';
+import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId } from '../data/maps.js';
 import { cleanEvents } from './events.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
@@ -184,6 +185,8 @@ function cleanItem(it, cats) {
     const cal = WEAPONS[it.id].caliber;
     out.mag = Math.max(0, int(it.mag, 0));
     out.ammoId = itemId(it.ammoId) && AMMO[it.ammoId]?.caliber === cal ? it.ammoId : defaultAmmo(cal);
+    const att = cleanAttachments(it.att, it.id); // 配件（房主送來的也要檢查）
+    if (att) out.att = att;
   }
   if (it.dur !== undefined) out.dur = num(it.dur);
   if (it.max !== undefined) out.max = num(it.max, 1);

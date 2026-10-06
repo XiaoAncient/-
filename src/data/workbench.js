@@ -48,6 +48,19 @@ export function benchRepairCost(gear, discount = 0) {
   return { points, money: Math.round(points * (BENCH_COST_PER_POINT[gear.cls] ?? 60) * (1 - discount)), materials };
 }
 
+// ---------- 做配件（工作檯的「配件」分頁，配件台 2、3 級） ----------
+// lv：配件台要幾級。規則和做子彈一樣：光是錢就比做出來的配件賣給商人拿到的多（不能拿來賺錢），
+// 加上素材大約是配件的價值（比跟商人買便宜一點）。滅音器做不出來，只能找
+export const ATT_RECIPES = {
+  att_grip: { lv: 2, money: 300, mats: { loot_screws: 3, loot_tape: 1 } },
+  att_light: { lv: 2, money: 380, mats: { loot_battery: 2, loot_screws: 2 } },
+  att_reddot: { lv: 2, money: 600, mats: { loot_radio: 1, loot_battery: 1 } },
+  att_brake: { lv: 2, money: 700, mats: { loot_screws: 5, loot_tape: 1 } },
+  att_laser: { lv: 3, money: 1100, mats: { loot_radio: 2, loot_battery: 2 } },
+  att_magext: { lv: 3, money: 1000, mats: { loot_screws: 6, loot_tape: 3 } },
+  att_scope: { lv: 3, money: 1600, mats: { loot_radio: 2, loot_core: 1 } },
+};
+
 // ---------- 分解（工作檯的「分解」分頁） ----------
 // 把用不到的東西拆成素材。拆出來的素材總共值「賣價 × 比例」，一定比直接賣給商人少（素材照原價收購）；
 // 好處是升級、修理缺的素材自己拆得出來。工具組升級會提高比例、降低修理費。
@@ -64,6 +77,7 @@ export const DISMANTLE = {
   helmet: [['loot_radio', 0.3], ['loot_tape', 0.35], ['loot_screws', 0.35]],
   backpack: [['loot_hide', 0.5], ['loot_tape', 0.5]],
   ammo: [['loot_powder', 1]],
+  attachment: [['loot_radio', 0.4], ['loot_tape', 0.2], ['loot_screws', 0.4]],
 };
 // 貴重品裡拆得開的（電子、機械類）；其他貴重品直接賣比較好
 export const DISMANTLE_ITEMS = {

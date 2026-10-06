@@ -214,7 +214,7 @@ export function fire(world, e, angle, aiming, moving) {
   const pellets = ammo.pellets ?? def.pellets;
   const hs = headshotChance(def, aiming, pellets);
   const shot = pellets > 1 ? (world.shotSeq = (world.shotSeq ?? 0) + 1) : 0; // 霰彈：同一槍的彈丸流血只算一次
-  const quiet = def.noise <= QUIET_SHOT; // 消音槍、弩
+  const quiet = Boolean(def.sup) || def.noise <= QUIET_SHOT; // 消音槍、弩、裝了滅音器的槍
   for (let i = 0; i < pellets; i++) {
     const a = angle + gauss(world.rng) * spread * 0.5 * DEG;
     world.bullets.push({
@@ -229,7 +229,7 @@ export function fire(world, e, angle, aiming, moving) {
   emitNoise(world, e.x, e.y, def.noise, 'gun', e.id);
   // sx/sy：開槍的人的位置（音效從這裡算，才和 NPC 聽到的槍聲一致）；x/y：槍口火光的位置
   world.events.push({
-    type: 'muzzle', id: e.id, weapon: inst.id, angle, sx: e.x, sy: e.y, bow: def.type === 'bow', noise: def.noise,
+    type: 'muzzle', id: e.id, weapon: inst.id, angle, sx: e.x, sy: e.y, bow: def.type === 'bow', noise: def.noise, sup: Boolean(def.sup), // sup：裝了滅音器（沒有火光）
     x: e.x + Math.cos(angle) * 0.6, y: e.y + Math.sin(angle) * 0.6,
   });
   return true;

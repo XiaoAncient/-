@@ -1,5 +1,6 @@
 import { ITEMS } from '../data/items.js';
-import { benchRepairCost, benchRepair, AMMO_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../data/workbench.js';
+import { benchRepairCost, benchRepair, AMMO_RECIPES, ATT_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../data/workbench.js';
+import { ATT_SLOTS, attFits, attList, weaponSlots } from '../data/attachments.js';
 import { AMMO } from '../data/items.js';
 import { upgradeBonus, UPGRADES } from '../data/upgrades.js';
 import { AFFIX_CATS, REROLL_COST, REFINE_COST, rollAffixes } from '../data/affixes.js';
@@ -96,7 +97,7 @@ export function dismantleRate(profile) {
 export function dismantleMaterials(it, profile) {
   const recipe = dismantleRecipe(it);
   if (!recipe) return [];
-  const total = sellPrice({ ...it, mag: 0 }) * dismantleRate(profile);
+  const total = sellPrice({ ...it, mag: 0, att: undefined }) * dismantleRate(profile); // 槍上的配件不算（會退回來）
   const out = [];
   let used = 0;
   let carry = 0;
@@ -148,6 +149,7 @@ export function dismantleAt(world, profile, uid) {
   const outs = [...mats];
   // 槍：彈匣裡的子彈退出來
   if (ITEMS[it.id].cat === 'weapon' && it.mag > 0 && it.ammoId && ITEMS[it.ammoId]) outs.push({ id: it.ammoId, n: it.mag });
+  for (const a of attList(it)) outs.push({ id: a.id, n: 1 }); // 槍上的配件拆下來還你
   if (!fitsAll(p, stash, outs, entry.where === '背包' ? 'inv' : 'stash')) return { err: '背包和倉庫都放不下拆出來的東西' };
   const list = entry.where === '背包' ? p.inv : stash.items;
   list.splice(list.indexOf(it), 1);
@@ -169,6 +171,116 @@ export function dismantleAt(world, profile, uid) {
   }
   if (stash) stash.revealed = stash.items.length;
   return { got: mats, toStash };
+}
+
+// ---------- 配件（配件台） ----------
+
+// 配件台幾級（1 級：裝、拆；2、3 級：做配件）
+export function attachLevel(profile) {
+  return upgradeBonus(profile.upgrades, 'attach');
+}
+
+// 可以裝配件的槍：身上、背包、倉庫裡的
+export function attachGuns(p, stash) {
+  const out = [];
+  const add = (it, where) => {
+    if (it && ITEMS[it.id].cat === 'weapon' && weaponSlots(it.id).length) out.push({ it, where });
+  };
+  for (const w of p.weapons) add(w, '身上');
+  for (const it of p.inv) add(it, '背包');
+  for (const it of stash ? stash.items : []) add(it, '倉庫');
+  return out;
+}
+
+// 背包、倉庫裡的配件：{ 配件 id: 幾個 }
+export function looseAttachments(p, stash) {
+  const out = {};
+  for (const s of [...p.inv, ...(stash ? stash.items : [])]) if (ITEMS[s.id]?.cat === 'attachment') out[s.id] = (out[s.id] ?? 0) + s.n;
+  return out;
+}
+
+// 裝、拆之前共同的檢查：回傳 { gun } 或 { err }
+function modTarget(world, profile, gunUid) {
+  if (attachLevel(profile) < 1) return { err: `要先蓋${UPGRADES.attach.name}（到「升級安全屋」分頁）` };
+  const entry = attachGuns(world.player, world.stash).find((r) => r.it.uid === gunUid);
+  if (!entry) return { err: '找不到這把槍' };
+  // 保了險的槍：保費是照保的時候的樣子算的，改了配件，取消保險時退的錢會對不上
+  if (entry.it.ins) return { err: '保了險的槍不能改配件（先到商人那裡取消保險）' };
+  return { gun: entry.it };
+}
+
+// 換了配件之後，彈匣裡多出來的子彈（拿掉加長彈匣時）
+function magOverflow(gun, att) {
+  const max = weaponStats({ id: gun.id, aff: gun.aff, att }).mag;
+  return Math.max(0, (gun.mag ?? 0) - max);
+}
+
+// 拿回來的配件：放背包，放不下放倉庫（呼叫前已經用 fitsAll 確認放得下）
+function giveBack(world, id) {
+  const it = makeItem(world, id, 1);
+  if (addItem(world, world.player, it) > 0 && world.stash) putInStash(world.stash, it);
+}
+
+// 裝上配件（從背包或倉庫拿一個）；同一格原本有的換下來。回傳錯誤訊息，成功是 null
+export function attachTo(world, profile, gunUid, attId) {
+  const p = world.player;
+  const stash = world.stash;
+  const { gun, err } = modTarget(world, profile, gunUid);
+  if (err) return err;
+  if (!attFits(gun.id, attId)) return '這把槍裝不上這個配件';
+  if (countMaterial(p, stash, attId) < 1) return '背包和倉庫裡沒有這個配件';
+  const slot = ITEMS[attId].slot;
+  const old = gun.att?.[slot] ?? null;
+  if (old === attId) return '已經裝著一樣的了';
+  const next = { ...gun.att, [slot]: attId };
+  const extra = gun.ammoId ? magOverflow(gun, next) : 0;
+  const outs = [...(old ? [{ id: old, n: 1 }] : []), ...(extra > 0 ? [{ id: gun.ammoId, n: extra }] : [])];
+  // 拿走的配件原本那一格會空出來（先從背包拿）
+  const freed = p.inv.some((s) => s.id === attId) ? 'inv' : 'stash';
+  if (outs.length && !fitsAll(p, stash, outs, freed)) return '背包和倉庫都放不下換下來的東西';
+  takeMaterial(p, stash, attId, 1);
+  gun.att = next;
+  if (old) giveBack(world, old);
+  fixMag(world, gun);
+  return null;
+}
+
+// 拆下配件：放背包，放不下放倉庫。回傳錯誤訊息，成功是 null
+export function detachFrom(world, profile, gunUid, slot) {
+  const p = world.player;
+  const stash = world.stash;
+  const { gun, err } = modTarget(world, profile, gunUid);
+  if (err) return err;
+  const old = ATT_SLOTS.includes(slot) ? gun.att?.[slot] : null;
+  if (!old) return '這一格沒有配件';
+  const next = { ...gun.att };
+  delete next[slot];
+  const extra = gun.ammoId ? magOverflow(gun, next) : 0;
+  const outs = [{ id: old, n: 1 }, ...(extra > 0 ? [{ id: gun.ammoId, n: extra }] : [])];
+  if (!fitsAll(p, stash, outs, null)) return '背包和倉庫都放不下拆下來的東西';
+  if (Object.keys(next).length) gun.att = next;
+  else delete gun.att;
+  giveBack(world, old);
+  fixMag(world, gun);
+  return null;
+}
+
+// 做配件（配件台 2、3 級）：回傳 { err } 或 { toStash }。失敗時什麼都不扣
+export function craftAttachment(world, profile, id) {
+  const p = world.player;
+  const stash = world.stash;
+  const r = Object.hasOwn(ATT_RECIPES, id) ? ATT_RECIPES[id] : null;
+  if (!r || ITEMS[id]?.cat !== 'attachment') return { err: '沒有這個配方' };
+  const lv = attachLevel(profile);
+  if (lv <= 0) return { err: `要先蓋${UPGRADES.attach.name}（到「升級安全屋」分頁）` };
+  if (lv < r.lv) return { err: `${UPGRADES.attach.name}要升到 ${r.lv} 級` };
+  if (!roomForN(p, stash, id, 1)) return { err: '背包和倉庫都放不下' };
+  const err = pay(p, stash, profile, r);
+  if (err) return { err };
+  const it = makeItem(world, id, 1);
+  const left = addItem(world, p, it);
+  if (left > 0) putInStash(stash, it);
+  return { toStash: left > 0 };
 }
 
 // ---------- 改造（詞條） ----------
@@ -234,6 +346,7 @@ export function rerollAffixes(world, profile, uid) {
   const p = world.player;
   const entry = affixables(p, world.stash).find((r) => r.it.uid === uid);
   if (!entry) return '找不到這件東西';
+  if (entry.it.ins) return '保了險的東西不能改造（先到商人那裡取消保險）';
   const d = ITEMS[entry.it.id];
   if (!roomForMag(world, entry.it)) return '背包和倉庫都滿了，放不下彈匣裡的子彈';
   const err = pay(p, world.stash, profile, REROLL_COST[d.rarity]);
@@ -249,6 +362,7 @@ export function refineAffixes(world, profile, uid) {
   const entry = affixables(p, world.stash).find((r) => r.it.uid === uid);
   if (!entry) return '找不到這件東西';
   const it = entry.it;
+  if (it.ins) return '保了險的東西不能改造（先到商人那裡取消保險）';
   if (!it.aff || !it.aff.length) return '沒有詞條，先改造';
   if (it.aff.every((a) => a.t >= 3)) return '已經是最高階了';
   const err = pay(p, world.stash, profile, REFINE_COST);

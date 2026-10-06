@@ -19,7 +19,7 @@ const THROW_KINDS = new Set(['frag', 'smoke']);
 //   bool　gun／melee 武器 id（必要）　item 物品 id（不認得就 null）　rarity　beast（必要）
 //   text、name、sid 字串　reach、blast、dmg、n 有範圍的數字
 const S = {
-  muzzle: { id: 'id', weapon: 'gun', angle: 'ang', sx: 'pos', sy: 'pos', x: 'pos', y: 'pos', bow: 'bool', noise: 'noiseR' },
+  muzzle: { id: 'id', weapon: 'gun', angle: 'ang', sx: 'pos', sy: 'pos', x: 'pos', y: 'pos', bow: 'bool', noise: 'noiseR', sup: 'bool' },
   slash: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang', reach: 'reach', hit: 'bool' },
   swing: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang' },
   hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?' },

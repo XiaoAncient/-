@@ -1,6 +1,8 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY } from '../data/loot.js';
+import { ATTACHMENTS } from '../data/items.js';
+import { attFits } from '../data/attachments.js';
 import { B, CONTAINER_KIND, REACH_BLOCK } from './tiles.js';
 import { castRayMask, angleDiff } from './visibility.js';
 import { makeItem, sameStack } from './inventory.js';
@@ -67,6 +69,48 @@ export function addContainer(world, c) {
   world.containerById.set(c.id, c);
   if (c.tile !== undefined) world.containerAt.set(c.tile, c);
   return c;
+}
+
+// 抽一個配件：照 ATT_RARITY 的比重；fits 只抽裝得上的（沒有就是 null）
+function pickAttachment(rng, fits = () => true, minRarity = null) {
+  const order = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+  const ids = Object.keys(ATTACHMENTS).filter((id) => fits(id) && (!minRarity || order.indexOf(ATTACHMENTS[id].rarity) >= order.indexOf(minRarity)));
+  const total = ids.reduce((s, id) => s + (ATT_RARITY[ATTACHMENTS[id].rarity] ?? 0), 0);
+  if (total <= 0) return null;
+  let r = rng.next() * total;
+  for (const id of ids) {
+    r -= ATT_RARITY[ATTACHMENTS[id].rarity] ?? 0;
+    if (r < 0) return id;
+  }
+  return ids[ids.length - 1];
+}
+
+// 槍裝上一個抽到的配件（空的格子才裝）
+function fitRandom(rng, gun) {
+  const id = pickAttachment(rng, (a) => attFits(gun.id, a) && !gun.att?.[ATTACHMENTS[a].slot]);
+  if (id) gun.att = { ...gun.att, [ATTACHMENTS[id].slot]: id };
+}
+
+// 武器配件：武器箱、保險箱多一個配件；箱子裡、敵人身上的槍有時已經裝了配件（用自己的亂數，原本的內容不受影響）
+// 要在 rollCraftLoot 之前：多出來的配件放在原本的東西後面、做子彈的素材前面
+export function rollAttachments(world, rng) {
+  for (const c of world.containers) {
+    if (c.tile === undefined) continue;
+    for (const it of c.items) if (ITEMS[it.id].cat === 'weapon' && rng.chance(ATT_FOUND_GUN)) fitRandom(rng, it);
+    const loose = ATT_LOOSE[c.kind] ?? 0;
+    if (loose > 0 && rng.chance(loose)) {
+      const id = pickAttachment(rng, undefined, c.kind === 'safe' ? 'rare' : null);
+      if (id) c.items.push(makeItem(world, id, 1));
+    }
+  }
+  for (const e of world.entities) {
+    const t = e.kind === 'npc' ? ATT_NPC[e.type] : null;
+    const gun = t ? e.weapons?.[0] : null;
+    if (!gun || !rng.chance(t.chance)) continue;
+    const n = rng.int(1, t.max);
+    for (let i = 0; i < n; i++) fitRandom(rng, gun);
+    gun.mag = weaponStats(gun).mag; // 敵人子彈無限：加長彈匣就裝滿
+  }
 }
 
 // 做子彈的素材：箱子、炸藥庫和火藥庫、敵人身上另外擲（用自己的亂數，原本的內容不受影響）

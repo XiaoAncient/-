@@ -3,6 +3,7 @@ import { addItem } from './inventory.js';
 import { putInStash } from './containers.js';
 import { buildStash, dumpItems } from './profile.js';
 import { upgradeBonus } from '../data/upgrades.js';
+import { attValue } from '../data/attachments.js';
 
 // 裝備保險：出發前在商人那裡保，最多 3 件（槍、近戰武器、防彈衣、頭盔、背包），保費是價值的 15%，只保這一局。
 // 死掉、失蹤時保了險的東西會送回來（到商人那裡領，槍的彈匣是空的）；但被別人撿走的就回不來了。
@@ -33,7 +34,7 @@ export function insurable(it) {
 export function premium(it, profile) {
   const d = ITEMS[it.id];
   const aff = 1 + 0.12 * (it.aff ?? []).reduce((s, a) => s + a.t, 0); // 有詞條的比較貴
-  return Math.max(INSURANCE.min, Math.round(d.value * aff * insRate(profile)));
+  return Math.max(INSURANCE.min, Math.round((d.value * aff + attValue(it)) * insRate(profile))); // 槍上的配件也一起保
 }
 
 // 身上的東西（裝備欄、背包）
@@ -76,7 +77,7 @@ export function uninsure(world, profile, uid) {
 export function departInsurance(profile) {
   const L = profile.loadout;
   const all = [...L.weapons, L.melee, L.armor, L.helmet, L.backpack, ...L.inv].filter(Boolean);
-  profile.insured = all.filter((d) => validToken(d.ins)).slice(0, insMax(profile)).map((d) => ({ ...d }));
+  profile.insured = all.filter((d) => validToken(d.ins)).slice(0, insMax(profile)).map((d) => ({ ...d, ...(d.att ? { att: { ...d.att } } : {}) }));
 }
 
 // 這一局結束：tokens 是回得來的那幾件（'all' 全部）。回來的先放在商人那裡，回傳幾件。

@@ -6,13 +6,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   ITEMS, RARITY, RARITY_ORDER, WEAPONS, WEAPON_TYPES, CALIBERS, MELEE, AMMO, GEAR, MEDS, REPAIR, REPAIR_MAX_LOSS,
-  VALUABLES, MATERIALS, KEYS, THROWABLES, CATEGORY_NAME, headshotChance,
+  VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
-import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS } from '../src/data/loot.js';
+import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC } from '../src/data/loot.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COST, REFINE_COST } from '../src/data/affixes.js';
 import { UPGRADES, UPGRADE_KEYS } from '../src/data/upgrades.js';
-import { BENCH_COST_PER_POINT, BENCH_MATERIALS, BENCH_POINTS_PER_SET, AMMO_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../src/data/workbench.js';
+import { BENCH_COST_PER_POINT, BENCH_MATERIALS, BENCH_POINTS_PER_SET, AMMO_RECIPES, ATT_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../src/data/workbench.js';
 import { dismantleMaterials } from '../src/sim/bench.js';
 import { armorResult } from '../src/sim/combat.js';
 import { generateMap } from '../src/sim/mapgen.js';
@@ -208,11 +209,11 @@ export function buildItemList() {
   L.push('「打倒一個人」：用最普通的子彈、每發都打中身體（霰彈是全部彈丸都中）、不算爆頭和護甲磨損，打倒生命 100 的人要幾發：沒穿甲／2 級甲／4 級甲。');
   L.push('');
   L.push(table(
-    ['名稱', '類型', '稀有度', '口徑', '傷害', '射速（發/分）', '彈匣', '換彈', '散佈（腰射/瞄準）', '射程', '子彈速度', '槍聲', '爆頭率', '打倒一個人', '價值', '地圖上約', '說明'],
+    ['名稱', '類型', '稀有度', '口徑', '傷害', '射速（發/分）', '彈匣', '換彈', '散佈（腰射/瞄準）', '射程', '子彈速度', '槍聲', '爆頭率', '打倒一個人', '配件格', '價值', '地圖上約', '說明'],
     byRarity(Object.entries(WEAPONS)).map(([id, w]) => [
       w.name + (w.moveMul ? `（移動 ×${w.moveMul}）` : ''), WEAPON_TYPES[w.type].name, rar(w.rarity), CALIBERS[w.caliber], w.pellets > 1 ? `${w.damage} × ${w.pellets}` : w.damage,
       `${w.rpm}${w.auto ? '（全自動）' : ''}`, w.mag, `${w.reload} 秒`, `${w.spread}° / ${w.aimSpread}°`, `${w.range} 格`, w.speed, `${w.noise} 格`,
-      `${pct(headshotChance(w, false))} / ${pct(headshotChance(w, true))}`, [0, 2, 4].map((c) => shotsToDown(w, c)).join('／'), w.value, map(id), w.desc,
+      `${pct(headshotChance(w, false))} / ${pct(headshotChance(w, true))}`, [0, 2, 4].map((c) => shotsToDown(w, c)).join('／'), weaponSlots(id).map((x) => ATT_SLOT_NAME[x]).join('、') || '—', w.value, map(id), w.desc,
     ]),
   ));
 
@@ -289,6 +290,7 @@ export function buildItemList() {
     Object.values(REROLL_COST).some((c) => c.mats[id]) ? '改造詞條' : '',
     REFINE_COST.mats[id] ? '精煉詞條' : '',
     Object.values(AMMO_RECIPES).some((r) => r.mats[id]) ? '做子彈' : '',
+    Object.values(ATT_RECIPES).some((r) => r.mats[id]) ? '做配件' : '',
     UPGRADE_KEYS.some((k) => UPGRADES[k].levels.some((l) => l.mats[id])) ? '升級安全屋' : '',
   ].filter(Boolean).join('、');
   L.push(table(['名稱', '稀有度', '價值', '一疊', '用途', '地圖上約', '說明'], byRarity(Object.entries(MATERIALS)).map(([id, m]) => [m.name, rar(m.rarity), m.value, m.stack, benchUse(id) || '（之後）', map(id), m.desc])));
@@ -297,6 +299,31 @@ export function buildItemList() {
   L.push('打開地圖上上鎖的房間，裡面有保險箱、武器箱。鑰匙不會壞、可以一直用，但要帶在身上（背包、口袋、安全包）才打得開。放在安全包裡死了也不會掉。箱子裡搜不到。');
   L.push('');
   L.push(table(['名稱', '稀有度', '開哪裡', '哪裡拿得到', '價值', '說明'], byRarity(Object.entries(KEYS)).map(([id, k]) => [k.name, rar(k.rarity), k.where, whereFound(ITEMS[id]), k.value, k.desc])));
+
+  h2(`配件（${Object.keys(ATTACHMENTS).length}）`);
+  L.push('裝在槍上的零件：在安全屋工作檯的「配件」分頁裝、拆（要先蓋配件台）。一格裝一個，同一格的效果不會疊；不同格的效果相乘。配件跟著槍走：死了跟著槍掉，賣槍、保險都算配件的價值，分解槍時配件會退回來。局裡不能拆。');
+  L.push(`哪裡拿得到：武器箱 ${pct(ATT_LOOSE.gunbox)}、保險箱 ${pct(ATT_LOOSE.safe)}（只出稀有以上）、櫃子 ${pct(ATT_LOOSE.cabinet)} 多一個配件；箱子裡的槍 ${pct(ATT_FOUND_GUN)} 已經裝了一個；敵人的槍：${Object.entries(ATT_NPC).map(([t, a]) => `${ENEMIES[t].name} ${pct(a.chance)}（最多 ${a.max} 個）`).join('、')}。商人賣普通的幾種，配件台 2、3 級可以自己做。`);
+  L.push('');
+  const attCount = (mapId) => {
+    const w = createWorld(DEFAULT_SEED, null, { players: 0, map: mapId });
+    const n = {};
+    const add = (id) => (n[id] = (n[id] ?? 0) + 1);
+    for (const c of w.containers) for (const it of c.items) {
+      if (ITEMS[it.id].cat === 'attachment') add(it.id);
+      for (const id of Object.values(it.att ?? {})) add(id);
+    }
+    for (const e of w.entities) for (const g of e.weapons ?? []) for (const id of Object.values(g?.att ?? {})) add(id);
+    return n;
+  };
+  const attF = attCount('forest');
+  const attM = attCount('mine');
+  L.push(table(['名稱', '格子', '稀有度', '效果', '裝得上', '價值', '商人', '自己做', `這個種子的地圖上（林場／礦場）`, '說明'], byRarity(Object.entries(ATTACHMENTS)).map(([id, a]) => [
+    a.name, ATT_SLOT_NAME[a.slot], rar(a.rarity), attEffectText(id), attTypesText(id), a.value,
+    STOCK_TABLE.some((t) => t.id === id) ? '有（不一定有貨）' : '—', ATT_RECIPES[id] ? `配件台 ${ATT_RECIPES[id].lv} 級` : '—', `${attF[id] ?? 0}／${attM[id] ?? 0}`, a.desc,
+  ])));
+  L.push('');
+  L.push(`每類槍的配件格：${Object.entries(WEAPON_TYPES).map(([, t]) => `${t.name}（${t.slots.map((x) => ATT_SLOT_NAME[x]).join('、')}）`).join('；')}。`);
+  L.push(`例外：${Object.entries(WEAPONS).filter(([, w]) => w.noSlots).map(([, w]) => `${w.name}沒有${w.noSlots.map((x) => ATT_SLOT_NAME[x]).join('、')}格`).join('、')}（內建滅音器的槍沒有槍口格；一次只裝一兩發的沒有彈匣格）。`);
 
   h2('哪裡找得到');
   L.push(`每個容器開局時抽幾件：先依「類別」權重抽類別，再依「稀有度」權重抽稀有度，最後在同稀有度的物品裡平均抽一件。預設地圖上的容器數量（藏匿點每局位置、數量都不同）：`);
@@ -397,11 +424,19 @@ export function buildItemList() {
     return [ITEMS[id].name, r.n, `${AMMO[id].tier} 級`, `${r.money.toLocaleString()} 元`, Object.entries(r.mats).map(([m, n]) => `${ITEMS[m].name} ${n}`).join('、'), ((r.money + matV) / r.n).toFixed(1), storePrice(id) ?? '—'];
   })));
 
+  h2('做配件（配件台）');
+  L.push('工作檯的「配件」分頁。配件台 2 級做得出普通配件、3 級做得出進階配件；滅音器做不出來。光是錢就比做出來的配件賣給商人拿到的多，不能拿來賺錢。');
+  L.push('');
+  L.push(table(['做出來的配件', '要幾級', '錢', '素材', '錢＋素材', '配件價值'], Object.entries(ATT_RECIPES).map(([id, r]) => {
+    const matV = Object.entries(r.mats).reduce((v, [m, n]) => v + ITEMS[m].value * n, 0);
+    return [ITEMS[id].name, `${r.lv} 級`, `${r.money.toLocaleString()} 元`, Object.entries(r.mats).map(([m, n]) => `${ITEMS[m].name} ${n}`).join('、'), r.money + matV, ITEMS[id].value];
+  })));
+
   h2('分解');
   L.push(`工作檯的「分解」分頁：背包、倉庫裡的東西拆成素材（身上裝備的要先卸下來，保了險的不能拆）。拆出來的素材總共值賣價的 ${DISMANTLE_RATE.map((r) => `${Math.round(r * 100)}%`).join('／')}（工具組 0／1／2 級），一定比直接賣掉少；每種素材一次最多拆出一疊。槍裡的子彈會退回來。`);
   L.push('');
   const mixName = (list) => list.map(([id, sh]) => `${ITEMS[id].name} ${Math.round(sh * 100)}%`).join('、');
-  const catLabel = { weapon: '槍', melee: '近戰武器', armor: '防彈衣', helmet: '頭盔', backpack: '背包', ammo: '子彈' };
+  const catLabel = { weapon: '槍', melee: '近戰武器', armor: '防彈衣', helmet: '頭盔', backpack: '背包', ammo: '子彈', attachment: '配件' };
   L.push(table(['東西', '拆成（份額）'], [...Object.entries(DISMANTLE).map(([c, list]) => [catLabel[c] ?? c, mixName(list)]), ...Object.entries(DISMANTLE_ITEMS).map(([id, list]) => [ITEMS[id].name, mixName(list)])]));
   L.push('');
   L.push('全新、沒有詞條時拆出來的東西（子彈是一整疊）：');

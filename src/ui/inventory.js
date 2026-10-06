@@ -1,3 +1,4 @@
+import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, attValue } from '../data/attachments.js';
 import { ITEMS, RARITY, CATEGORY_NAME, CALIBERS, REPAIR_MAX_LOSS, headshotChance } from '../data/items.js';
 import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
 import { containerName } from '../sim/containers.js';
@@ -52,6 +53,14 @@ export function describe(it) {
     lines.push(`彈匣 ${it.mag ?? w.mag}/${w.mag}　口徑 ${CALIBERS[d.caliber]}　換彈 ${w.reload.toFixed(1)} 秒　子彈速度 ${d.speed}`);
     lines.push(`爆頭率 ${Math.round(headshotChance(w, false) * 100)}%（瞄準時 ${Math.round(headshotChance(w, true) * 100)}%）　槍聲 ${Math.round(w.noise)} 格`);
     if (it.ammoId) lines.push(`裝填：${ITEMS[it.ammoId].name}`);
+    lines.push(`散佈 ${w.spread.toFixed(1)}°（瞄準 ${w.aimSpread.toFixed(1)}°）　後座力 ${w.recoil.toFixed(1)}`);
+    for (const a of attList(it)) lines.push(`◆ ${ATT_SLOT_NAME[a.slot]}：${ITEMS[a.id].name}（${attEffectText(a.id)}）`);
+    const free = weaponSlots(it.id).filter((s) => !it.att?.[s]);
+    if (free.length) lines.push(`空的配件格：${free.map((s) => ATT_SLOT_NAME[s]).join('、')}`);
+  } else if (d.cat === 'attachment') {
+    lines.push(`${ATT_SLOT_NAME[d.slot]}的配件：${attEffectText(it.id)}`);
+    lines.push(`裝得上：${attTypesText(it.id)}`);
+    lines.push('到安全屋工作檯的「配件」分頁裝上（要先蓋配件台）');
   } else if (d.cat === 'melee') {
     const m = meleeStats(it);
     const dmg = Math.round(m.damage * 10) / 10;
@@ -80,7 +89,8 @@ export function describe(it) {
   } else if (d.cat === 'key') {
     lines.push(`打開：${d.where}（帶在身上，面向門按 E）`);
   }
-  lines.push(`價值 ${d.value * it.n}${it.n > 1 ? `（${it.n} × ${d.value}）` : ''}${it.aff ? `　賣給商人 ${sellPrice(it)} 元` : ''}`);
+  const parts = attValue(it);
+  lines.push(`價值 ${d.value * it.n + parts}${it.n > 1 ? `（${it.n} × ${d.value}）` : ''}${parts ? `（含配件 ${parts}）` : ''}${it.aff || parts ? `　賣給商人 ${sellPrice(it)} 元` : ''}`);
   return lines;
 }
 
@@ -186,14 +196,14 @@ export class InventoryUI {
     }
     // 內容有變才重畫，不然每一幀都重建畫面太浪費
     const sig = JSON.stringify([
-      p.inv.map((s) => [s.uid, s.n, s.mag]), // 槍的彈匣（退彈）變了也要重畫
+      p.inv.map((s) => [s.uid, s.n, s.mag, s.att]), // 槍的彈匣（退彈）、配件變了也要重畫
       (p.secure ?? []).map((s) => [s.uid, s.n]),
       secureSlots(p),
       SLOTS.map(([k]) => {
         const it = slotItem(p, k);
-        return it ? [it.uid, it.mag, it.ammoId, Math.ceil(it.dur ?? 0)] : null;
+        return it ? [it.uid, it.mag, it.ammoId, Math.ceil(it.dur ?? 0), it.att] : null;
       }),
-      c ? [c.id, c.revealed, c.items.map((s) => (s ? [s.uid, s.n, s.mag] : null))] : null,
+      c ? [c.id, c.revealed, c.items.map((s) => (s ? [s.uid, s.n, s.mag, s.att] : null))] : null,
       p.using?.uid ?? null,
       this.quickBar(),
     ]);
@@ -216,6 +226,7 @@ export class InventoryUI {
     if (it.n > 1) d.append(el('span', 'n', String(it.n)));
     if (def.cat === 'weapon') d.append(el('span', 'n', String(it.mag)));
     if (it.aff && it.aff.length) d.append(el('span', 'aff', '✦'.repeat(it.aff.length)));
+    if (attList(it).length) d.append(el('span', 'att', '◆'.repeat(attList(it).length))); // 裝了幾個配件
     if (it.max) {
       const bar = el('span', 'dur');
       const fill = el('i');

@@ -1,13 +1,16 @@
 import { WEAPONS, MELEE, GEAR } from '../data/items.js';
 import { affixValue } from '../data/affixes.js';
+import { ATT_SLOTS, attEffects } from '../data/attachments.js';
 
-// 一件東西「實際上」的數值：基本數值（data/items.js）再套上它身上的詞條（data/affixes.js）。
-// 遊戲邏輯、介面都用這裡的數值，才會一致。沒有詞條的直接回傳原本的資料（不複製）。
+// 一件東西「實際上」的數值：基本數值（data/items.js）再套上它身上的詞條（data/affixes.js）和配件（data/attachments.js）。
+// 遊戲邏輯、介面都用這裡的數值，才會一致。沒有詞條也沒有配件的直接回傳原本的資料（不複製）。
 
-const cache = new WeakMap(); // 物品 → { key, def }（詞條沒變就不重算）
+const cache = new WeakMap(); // 物品 → { key, def }（詞條、配件沒變就不重算）
+
+const hasAtt = (inst) => Boolean(inst.att) && ATT_SLOTS.some((s) => inst.att[s]);
 
 function cached(inst, build) {
-  const key = inst.aff.map((a) => a.k + a.t).join(',');
+  const key = `${(inst.aff ?? []).map((a) => a.k + a.t).join(',')}|${inst.att ? ATT_SLOTS.map((s) => inst.att[s] ?? '').join(',') : ''}`;
   const c = cache.get(inst);
   if (c && c.key === key) return c.def;
   const def = build();
@@ -15,22 +18,32 @@ function cached(inst, build) {
   return def;
 }
 
+// 槍：詞條先算，再乘上配件的倍率。彈匣：詞條和配件各自照「基本彈匣」加（各自至少多 1 發），不會越乘越多
 export function weaponStats(inst) {
   const base = WEAPONS[inst.id];
-  if (!inst.aff || !inst.aff.length) return base;
+  if ((!inst.aff || !inst.aff.length) && !hasAtt(inst)) return base;
   return cached(inst, () => {
     const v = (k) => affixValue(inst, k) / 100;
-    const ext = v('extended');
+    const fx = attEffects(inst);
+    const more = (p) => (p > 0 ? Math.max(1, Math.round(base.mag * p)) : 0);
     return {
       ...base,
-      recoil: base.recoil * (1 - v('steady')),
-      spread: base.spread * (1 - v('accurate')),
-      aimSpread: base.aimSpread * (1 - v('accurate')),
-      reload: base.reload * (1 - v('quick')),
-      mag: base.mag + (ext > 0 ? Math.max(1, Math.round(base.mag * ext)) : 0),
-      damage: base.damage * (1 + v('heavy')),
-      noise: base.noise * (1 - v('quiet')),
+      recoil: base.recoil * (1 - v('steady')) * fx.recoil,
+      spread: base.spread * (1 - v('accurate')) * fx.spread,
+      aimSpread: base.aimSpread * (1 - v('accurate')) * fx.aimSpread,
+      reload: base.reload * (1 - v('quick')) * fx.reload,
+      mag: base.mag + more(v('extended')) + more(fx.magPct / 100),
+      damage: base.damage * (1 + v('heavy')) * fx.damage,
+      noise: base.noise * (1 - v('quiet')) * fx.noise,
       hsBonus: v('deadeye'),
+      // 配件才有的：sup 滅音器、laser 紅外線、aimMoveMul／aimRangeMul 狙擊鏡、viewMul／coneMul／noticedMul 戰術燈
+      sup: fx.sup,
+      laser: fx.laser,
+      aimMoveMul: fx.aimMove,
+      aimRangeMul: fx.aimRange,
+      viewMul: fx.view,
+      coneMul: fx.cone,
+      noticedMul: fx.noticed,
     };
   });
 }

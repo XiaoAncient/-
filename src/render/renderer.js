@@ -1,7 +1,10 @@
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
-import { B, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure } from '../sim/tiles.js';
-import { computeVisibility, inViewShape, pointInPolygon, lineClear } from '../sim/visibility.js';
+import { B, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF } from '../sim/tiles.js';
+
+// 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
+const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG ? 0 : v));
+import { computeVisibility, inViewShape, pointInPolygon, lineClear, castRay, castRayMask, rayCircle } from '../sim/visibility.js';
 import { currentWeapon, currentMelee, currentSpread } from '../sim/combat.js';
 import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -121,13 +124,17 @@ export class Renderer {
     const py = lerp(p.py, p.y, alpha);
     const pa = lerpAngle(p.pangle, p.angle, alpha);
 
-    // 鏡頭：以玩家為中心，往滑鼠方向偏移（瞄準時偏更多）
+    // 手上的槍（配件：狙擊鏡瞄準時看得更遠、戰術燈平常看得更遠更寬）
+    const gun = currentWeapon(p)?.def ?? null;
+    const scope = p.aiming ? gun?.aimRangeMul ?? 1 : 1;
+
+    // 鏡頭：以玩家為中心，往滑鼠方向偏移（瞄準時偏更多；狙擊鏡再更多）
     let tx = 0;
     let ty = 0;
     if (mouse.inside) {
       // 滑鼠座標已經限制在畫面範圍內（見 input.js）
       const k = p.aiming ? CAMERA.aimLookAhead : CAMERA.lookAhead;
-      const max = p.aiming ? CAMERA.aimMaxOffset : CAMERA.maxOffset;
+      const max = (p.aiming ? CAMERA.aimMaxOffset : CAMERA.maxOffset) * scope;
       tx = ((mouse.x - VIEW_W / 2) / TILE) * k;
       ty = ((mouse.y - VIEW_H / 2) / TILE) * k;
       const len = Math.hypot(tx, ty);
@@ -135,6 +142,11 @@ export class Renderer {
         tx *= max / len;
         ty *= max / len;
       }
+      // 自己一定留在畫面裡（離邊緣至少 24 像素）
+      const mx = (VIEW_W / 2 - 24) / TILE;
+      const my = (VIEW_H / 2 - 24) / TILE;
+      tx = Math.max(-mx, Math.min(mx, tx));
+      ty = Math.max(-my, Math.min(my, ty));
     }
     const s = 1 - Math.exp(-CAMERA.smooth * frameDt);
     this.look.x += (tx - this.look.x) * s;
@@ -160,8 +172,8 @@ export class Renderer {
 
     // 2) 視線
     // 安全屋：自己家裡整間都看得到（沒有視野錐）
-    const range = world.safehouse ? 30 : p.aiming ? VISION.aimRange : VISION.range;
-    const half = world.safehouse ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg) * Math.PI) / 360;
+    const range = world.safehouse ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * (gun?.viewMul ?? 1);
+    const half = world.safehouse ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg * (gun?.coneMul ?? 1)) * Math.PI) / 360;
     const t0 = performance.now();
     const vis = computeVisibility(map, px, py, range);
     this.stats.visMs = this.stats.visMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -227,6 +239,8 @@ export class Renderer {
     // 6) 黑暗
     this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
     ctx.drawImage(this.dark, 0, 0);
+    // 紅外線：只有自己看得到（觀戰時不畫別人的）
+    if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
     // 7) 氛圍：暗角與底片顆粒
     ctx.drawImage(this.sprites.vignette, 0, 0);
@@ -335,6 +349,39 @@ export class Renderer {
   }
 
   // 拿著近戰武器時，面前畫一道淡淡的弧線：這個距離內才砍得到
+  // 紅外線指示器的紅線：從槍口打到牆或看得到的人身上（看不到的人不會擋住紅線，不然就露出他的位置了）
+  drawLaser(px, py, angle, range, shown, ox, oy) {
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const start = 0.7;
+    const wall = castRay(this.world.map, px, py, dx, dy, range);
+    let end = wall.hit ? wall.dist : range;
+    const solid = castRayMask(this.world.map, LASER_STOP, px, py, dx, dy, end);
+    if (solid.hit) end = Math.min(end, solid.dist);
+    const targets = this.world.entities.filter((e) => e.kind === 'target' && this.isVisible(e.x, e.y));
+    for (const e of [...shown, ...targets]) {
+      if (e.dead || e.hp === undefined) continue;
+      const t = rayCircle(px, py, dx, dy, e.x, e.y, e.radius ?? 0.4);
+      if (t > start && t < end) end = t;
+    }
+    if (end <= start) return;
+    const ctx = this.ctx;
+    const x0 = px * TILE - ox + dx * start * TILE;
+    const y0 = py * TILE - oy + dy * start * TILE;
+    const x1 = px * TILE - ox + dx * end * TILE;
+    const y1 = py * TILE - oy + dy * end * TILE;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,40,40,0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,70,60,0.9)';
+    ctx.fillRect(Math.round(x1) - 1, Math.round(y1) - 1, 2, 2);
+    ctx.restore();
+  }
+
   drawMeleeReach(p, sx, sy, angle) {
     const cm = currentMelee(p);
     if (!cm) return;

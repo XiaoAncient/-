@@ -1,5 +1,5 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
-// 共 111 件：武器 23、近戰 4、彈藥 20、護甲 6、頭盔 4、背包 3、醫療 7、修理工具 4、投擲物 2、貴重品 22、素材 9、鑰匙 7。
+// 共 121 件：武器 25、近戰 4、彈藥 20、護甲 6、頭盔 4、背包 3、醫療 7、修理工具 4、投擲物 2、貴重品 22、素材 9、鑰匙 7、配件 8。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
 // 稀有度：顏色、武器的基礎爆頭率、搜刮時揭露要花的秒數
@@ -14,13 +14,14 @@ export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
 
 // 武器類型：爆頭率加成與爆頭傷害倍率
 export const WEAPON_TYPES = {
-  pistol: { name: '手槍', headshotBonus: 0, headshotMult: 2 },
-  smg: { name: '衝鋒槍', headshotBonus: 0, headshotMult: 2 },
-  shotgun: { name: '霰彈槍', headshotBonus: 0, headshotMult: 2 },
-  rifle: { name: '步槍', headshotBonus: 0.03, headshotMult: 2 },
-  sniper: { name: '狙擊槍', headshotBonus: 0.08, headshotMult: 2.5 },
-  lmg: { name: '輕機槍', headshotBonus: 0, headshotMult: 2 },
-  bow: { name: '弩', headshotBonus: 0.06, headshotMult: 2.5 },
+// slots：這一類槍有哪些配件格（個別的槍可以用 noSlots 拿掉幾格，例如內建滅音器的槍沒有槍口格）
+  pistol: { name: '手槍', headshotBonus: 0, headshotMult: 2, slots: ['sight', 'laser', 'muzzle', 'magazine', 'light'] },
+  smg: { name: '衝鋒槍', headshotBonus: 0, headshotMult: 2, slots: ['sight', 'laser', 'muzzle', 'grip', 'magazine', 'light'] },
+  shotgun: { name: '霰彈槍', headshotBonus: 0, headshotMult: 2, slots: ['laser', 'grip', 'magazine', 'light'] },
+  rifle: { name: '步槍', headshotBonus: 0.03, headshotMult: 2, slots: ['sight', 'laser', 'muzzle', 'grip', 'magazine', 'light'] },
+  sniper: { name: '狙擊槍', headshotBonus: 0.08, headshotMult: 2.5, slots: ['sight', 'muzzle', 'magazine'] },
+  lmg: { name: '輕機槍', headshotBonus: 0, headshotMult: 2, slots: ['sight', 'laser', 'muzzle', 'grip', 'light'] },
+  bow: { name: '弩', headshotBonus: 0.06, headshotMult: 2.5, slots: ['sight', 'laser'] },
 };
 
 export const CALIBERS = { '9mm': '9mm', '45': '.45', '12g': '12 號', '556': '5.56mm', '762': '7.62mm', '308': '.308', bolt: '弩箭' };
@@ -103,7 +104,7 @@ export const WEAPONS = {
   },
   // ---------- 第二批 ----------
   pistol_revolver: {
-    name: '左輪手槍', type: 'pistol', art: 'revolver', rarity: 'uncommon', caliber: '45', value: 900, desc: '六發，每一發都很有份量。換彈要一顆一顆塞。',
+    noSlots: ['magazine'], name: '左輪手槍', type: 'pistol', art: 'revolver', rarity: 'uncommon', caliber: '45', value: 900, desc: '六發，每一發都很有份量。換彈要一顆一顆塞。',
     damage: 38, pellets: 1, rpm: 150, auto: false, mag: 6, reload: 2.6,
     spread: 4.5, aimSpread: 1.4, recoil: 5, range: 32, noise: 40, speed: 46,
   },
@@ -118,23 +119,23 @@ export const WEAPONS = {
     spread: 6.5, aimSpread: 3, recoil: 2.4, range: 28, noise: 38, speed: 46,
   },
   smg_silenced: {
-    name: '消音衝鋒槍', type: 'smg', art: 'smgsil', rarity: 'epic', caliber: '9mm', value: 5200, desc: '槍聲小到隔一棟房子就聽不到。',
+    noSlots: ['muzzle'], name: '消音衝鋒槍', type: 'smg', art: 'smgsil', rarity: 'epic', caliber: '9mm', value: 5200, desc: '槍聲小到隔一棟房子就聽不到。',
     damage: 19, pellets: 1, rpm: 800, auto: true, mag: 30, reload: 2.0,
     spread: 5.5, aimSpread: 2.6, recoil: 1.8, range: 30, noise: 6, speed: 48,
   },
   // 消音手槍、消音步槍：槍聲很小（敵人 2、3 格內才聽得到），沒有槍口火光；被打的人沒看到你時只知道大概的方向
   pistol_silenced: {
-    name: '消音手槍', type: 'pistol', art: 'pistolsil', rarity: 'rare', noPool: true, caliber: '9mm', value: 1800, desc: '裝了滅音器的手槍。貼在旁邊才聽得到「噗」的一聲。',
+    noSlots: ['muzzle'], name: '消音手槍', type: 'pistol', art: 'pistolsil', rarity: 'rare', noPool: true, caliber: '9mm', value: 1800, desc: '裝了滅音器的手槍。貼在旁邊才聽得到「噗」的一聲。',
     damage: 22, pellets: 1, rpm: 300, auto: false, mag: 10, reload: 1.5,
     spread: 4, aimSpread: 1.6, recoil: 2, range: 28, noise: 4, speed: 44,
   },
   rifle_silenced: {
-    name: '消音步槍', type: 'rifle', art: 'riflesil', rarity: 'legendary', caliber: '762', value: 9000, desc: '整支槍管都包著滅音器的半自動步槍。不知道是誰帶進山裡的。',
+    noSlots: ['muzzle'], name: '消音步槍', type: 'rifle', art: 'riflesil', rarity: 'legendary', caliber: '762', value: 9000, desc: '整支槍管都包著滅音器的半自動步槍。不知道是誰帶進山裡的。',
     damage: 34, pellets: 1, rpm: 320, auto: false, mag: 20, reload: 2.4,
     spread: 4, aimSpread: 1, recoil: 2.6, range: 42, noise: 6, speed: 70,
   },
   shotgun_double: {
-    name: '雙管獵槍', type: 'shotgun', art: 'doublebarrel', rarity: 'common', caliber: '12g', value: 450, desc: '山上最常見的槍。兩發打完就得找掩護。',
+    noSlots: ['magazine'], name: '雙管獵槍', type: 'shotgun', art: 'doublebarrel', rarity: 'common', caliber: '12g', value: 450, desc: '山上最常見的槍。兩發打完就得找掩護。',
     damage: 12, pellets: 8, rpm: 240, auto: false, mag: 2, reload: 2.2,
     spread: 12, aimSpread: 8, recoil: 7, range: 13, noise: 50, speed: 36,
   },
@@ -159,7 +160,7 @@ export const WEAPONS = {
     spread: 5, aimSpread: 0.6, recoil: 5, range: 58, noise: 70, speed: 110,
   },
   sniper_single: {
-    name: '單發獵槍', type: 'sniper', art: 'singleshot', rarity: 'uncommon', caliber: '308', value: 1500, desc: '一次只能裝一發。打不中就要趕快跑。',
+    noSlots: ['magazine'], name: '單發獵槍', type: 'sniper', art: 'singleshot', rarity: 'uncommon', caliber: '308', value: 1500, desc: '一次只能裝一發。打不中就要趕快跑。',
     damage: 70, pellets: 1, rpm: 40, auto: false, mag: 1, reload: 2.2,
     spread: 7, aimSpread: 0.5, recoil: 8, range: 55, noise: 75, speed: 110,
   },
@@ -180,7 +181,7 @@ export const WEAPONS = {
     spread: 9, aimSpread: 5.5, recoil: 4.5, range: 16, noise: 45, speed: 42,
   },
   sniper_mist: {
-    name: '霧中獵槍', type: 'sniper', rarity: 'legendary', caliber: '308', value: 12000, desc: '槍聲出奇地小。不知道是誰做的。',
+    noSlots: ['muzzle'], name: '霧中獵槍', type: 'sniper', rarity: 'legendary', caliber: '308', value: 12000, desc: '槍聲出奇地小。不知道是誰做的。',
     damage: 95, pellets: 1, rpm: 55, auto: false, mag: 5, reload: 2.8,
     spread: 5, aimSpread: 0.2, recoil: 7, range: 65, noise: 40, speed: 130,
   },
@@ -301,6 +302,21 @@ export const MATERIALS = {
 // 鑰匙：打開地圖上上鎖的房間（裡面有保險箱、武器箱）。不會壞、可以一直用，但死掉就跟著掉了。
 // 箱子裡搜不到：從守在那裡的敵人身上找（機率不高），或是花大錢跟商人買（不一定有貨）
 // lock：開哪一扇門（templates.js 的 lock）　area／where：在哪個據點、門在哪裡（說明用）
+// 武器配件：裝在槍上（工作檯的「配件」分頁，要先蓋配件台）。slot 裝在哪一格，types 只有這幾類槍裝得上（沒寫就是有這一格的都可以）。
+// fx 效果（倍率）：spread 腰射散佈、aimSpread 瞄準散佈、recoil 後座力、noise 槍聲、damage 傷害、reload 換彈時間、magPct 彈匣 +%、
+//   aimMove 瞄準時走路速度、aimRange 瞄準時看多遠、view／cone 平常看多遠、多寬、noticed 敵人多遠就注意到你、
+//   sup 滅音（沒有火光、中彈的人只知道大概的方向）、laser 紅外線（只有自己看得到紅線）
+export const ATTACHMENTS = {
+  att_reddot: { name: '紅點瞄準器', slot: 'sight', rarity: 'uncommon', value: 900, icon: 'reddot', fx: { aimSpread: 0.8 }, desc: '小小的紅點，瞄準時比較準。' },
+  att_scope: { name: '狙擊鏡', slot: 'sight', types: ['rifle', 'sniper', 'lmg'], rarity: 'rare', value: 2600, icon: 'scope', fx: { aimSpread: 0.6, aimRange: 1.3, aimMove: 0.8 }, desc: '放大的瞄準鏡。瞄準時看得更遠、更準，但瞄準時走得更慢。只裝得上步槍、狙擊槍、輕機槍。' },
+  att_laser: { name: '紅外線指示器', slot: 'laser', rarity: 'rare', value: 1800, icon: 'laser', fx: { spread: 0.7, laser: true }, desc: '槍口打出一條紅線（只有自己看得到）。不瞄準直接開槍也比較準。' },
+  att_suppressor: { name: '滅音器', slot: 'muzzle', rarity: 'epic', value: 4200, icon: 'suppressor', fx: { noise: 0.3, damage: 0.9, sup: true }, desc: '槍聲小很多、沒有槍口火光，被打中的人只知道子彈大概從哪裡來。傷害少一點。' },
+  att_brake: { name: '制退器', slot: 'muzzle', rarity: 'uncommon', value: 1200, icon: 'brake', fx: { recoil: 0.75, noise: 1.15 }, desc: '把火藥氣體往旁邊排，連射比較穩。槍聲大一點。' },
+  att_grip: { name: '前握把', slot: 'grip', rarity: 'common', value: 500, icon: 'grip', fx: { recoil: 0.85 }, desc: '握得比較穩，後座力小一點。' },
+  att_magext: { name: '加長彈匣', slot: 'magazine', rarity: 'rare', value: 1600, icon: 'magext', fx: { magPct: 50, reload: 1.15 }, desc: '多裝一半的子彈，換彈慢一點。' },
+  att_light: { name: '戰術燈', slot: 'light', rarity: 'common', value: 600, icon: 'light', fx: { view: 1.2, cone: 1.15, noticed: 1.3 }, desc: '拿著這把槍時看得更遠、更寬（霧裡也照得到），但敵人也比較早發現你。' },
+};
+
 export const KEYS = {
   key_radar: { name: '雷達站機房鑰匙', lock: 'radar', area: '雷達站', where: '氣象雷達站主建築的機房', rarity: 'rare', value: 2400, icon: 'key', desc: '鑰匙圈上掛著「機房」的牌子。' },
   key_bunker: { name: '炸藥庫內室鑰匙', lock: 'bunker', area: '炸藥庫', where: '林務局炸藥庫的內室', rarity: 'rare', value: 2800, icon: 'key', desc: '很重的鐵鑰匙，上面有林務局的編號。' },
@@ -329,8 +345,9 @@ for (const [id, t] of Object.entries(THROWABLES)) ITEMS[id] = { id, cat: 'throw'
 for (const [id, l] of Object.entries(VALUABLES)) ITEMS[id] = { id, cat: 'valuable', ...l };
 for (const [id, l] of Object.entries(MATERIALS)) ITEMS[id] = { id, cat: 'material', ...l };
 for (const [id, k] of Object.entries(KEYS)) ITEMS[id] = { id, cat: 'key', stack: 1, special: true, ...k };
+for (const [id, a] of Object.entries(ATTACHMENTS)) ITEMS[id] = { id, cat: 'attachment', stack: 1, ...a };
 
-export const CATEGORY_NAME = { weapon: '武器', melee: '近戰武器', ammo: '彈藥', armor: '防彈衣', helmet: '頭盔', backpack: '背包', med: '醫療', throw: '投擲物', repair: '修理工具', valuable: '貴重品（賣錢用）', material: '素材', key: '鑰匙' };
+export const CATEGORY_NAME = { weapon: '武器', melee: '近戰武器', ammo: '彈藥', armor: '防彈衣', helmet: '頭盔', backpack: '背包', med: '醫療', throw: '投擲物', repair: '修理工具', valuable: '貴重品（賣錢用）', material: '素材', key: '鑰匙', attachment: '配件' };
 
 export function itemDef(id) {
   const d = ITEMS[id];

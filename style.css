@@ -1588,3 +1588,36 @@ body.ui-open #screen {
   height: 5px;
   background: #5ab4ff;
 }
+
+/* 裝了配件的槍：右上角的小菱形（幾個就是裝了幾個） */
+.cell .att {
+  position: absolute;
+  right: 0.15em;
+  top: 0;
+  font-size: 0.55em;
+  color: #8ad0c8;
+  line-height: 1;
+}
+
+/* 工作檯的「配件」分頁：槍的配件格、裝得上的配件 */
+.bench-tabs {
+  flex-wrap: wrap;
+}
+
+.att-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em;
+  margin: 0.25em 0;
+}
+
+.att-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.att-label {
+  font-size: 0.7em;
+  opacity: 0.7;
+}

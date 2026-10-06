@@ -23,11 +23,17 @@ export function turnToward(e, target, maxStep) {
   e.angle += Math.abs(d) <= maxStep ? d : Math.sign(d) * maxStep;
 }
 
+// 敵人多遠看得到這個人：玩家拿著裝了戰術燈的槍，光會被看到，比較遠就發現
+export function sightRange(t) {
+  const cw = t.kind === 'player' ? currentWeapon(t) : null;
+  return NPC.visionRange * (cw?.def.noticedMul ?? 1);
+}
+
 export function canSee(world, e, t) {
   const dx = t.x - e.x;
   const dy = t.y - e.y;
   const d = Math.hypot(dx, dy);
-  if (d > NPC.visionRange) return false;
+  if (d > sightRange(t)) return false;
   // 貼身範圍：背後也察覺得到，灌木、煙霧也藏不住。但蹲著的人在背後就察覺不到（可以偷偷摸過去背刺）
   const near = d <= NPC.nearRadius;
   if (near && !t.crouching) return lineClear(world.map, OPAQUE_NO_BUSH, e.x, e.y, t.x, t.y);
@@ -302,7 +308,7 @@ function notice(world, e, p, sees, dt) {
   }
   const d = Math.hypot(p.x - e.x, p.y - e.y);
   e.targetId = p.id;
-  let rate = d <= NPC.nearRadius ? 8 : 2.4 * (1 - (0.65 * d) / NPC.visionRange);
+  let rate = d <= NPC.nearRadius ? 8 : 2.4 * (1 - (0.65 * d) / sightRange(p));
   if (p.crouching) rate *= 0.55;
   if (p.sprinting) rate *= 1.3;
   else if (Math.hypot(p.vx, p.vy) < 0.3) rate *= 0.75;

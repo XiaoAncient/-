@@ -433,6 +433,73 @@ function throwIcon(id) {
   });
 }
 
+// 武器配件：照 icon 畫（金屬灰、黑色，紅點、紅外線有一點紅色）
+function attachmentIcon(id) {
+  return draw((p) => {
+    switch (ITEMS[id].icon) {
+      case 'reddot':
+        R(p, 4, 7, 8, 4, '#2c2e30');
+        R(p, 6, 4, 5, 4, '#3a3c3e');
+        R(p, 7, 5, 3, 2, '#7ab8d0');
+        P(p, 8, 5, '#ff3a30');
+        R(p, 4, 11, 8, 1, '#4a4c4e');
+        break;
+      case 'scope':
+        R(p, 2, 6, 12, 3, '#2a2c2e');
+        R(p, 1, 5, 3, 5, '#3a3c3e');
+        R(p, 12, 5, 3, 5, '#3a3c3e');
+        P(p, 1, 7, '#7ab8d0');
+        R(p, 6, 9, 1, 3, '#4a4c4e');
+        R(p, 10, 9, 1, 3, '#4a4c4e');
+        R(p, 5, 12, 7, 1, '#4a4c4e');
+        break;
+      case 'laser':
+        R(p, 3, 6, 8, 4, '#3a3c3e');
+        R(p, 4, 7, 3, 2, '#5a5c5e');
+        R(p, 11, 7, 1, 2, '#ff3a30');
+        R(p, 12, 7, 3, 1, '#c03028');
+        R(p, 5, 10, 4, 1, '#2a2c2e');
+        break;
+      case 'suppressor':
+        R(p, 1, 6, 14, 4, '#2c2e30');
+        R(p, 1, 6, 14, 1, '#4a4c4e');
+        R(p, 4, 6, 1, 4, '#1c1e20');
+        R(p, 8, 6, 1, 4, '#1c1e20');
+        R(p, 12, 6, 1, 4, '#1c1e20');
+        P(p, 14, 8, '#0c0c0e');
+        break;
+      case 'brake':
+        R(p, 4, 6, 8, 4, '#4a4c4e');
+        R(p, 5, 6, 1, 1, '#1c1e20');
+        R(p, 7, 6, 1, 1, '#1c1e20');
+        R(p, 9, 6, 1, 1, '#1c1e20');
+        R(p, 5, 9, 1, 1, '#1c1e20');
+        R(p, 7, 9, 1, 1, '#1c1e20');
+        R(p, 9, 9, 1, 1, '#1c1e20');
+        R(p, 12, 7, 2, 2, '#2c2e30');
+        break;
+      case 'grip':
+        R(p, 4, 3, 8, 3, '#3a3c3e');
+        R(p, 6, 6, 4, 8, '#2c2e30');
+        R(p, 6, 8, 4, 1, '#1c1e20');
+        R(p, 6, 10, 4, 1, '#1c1e20');
+        break;
+      case 'magext':
+        R(p, 5, 2, 5, 3, '#4a4c4e');
+        R(p, 5, 5, 6, 9, '#2c2e30');
+        R(p, 6, 2, 3, 1, '#c8a040');
+        R(p, 6, 13, 5, 1, '#4a4c4e');
+        break;
+      default:
+        // 戰術燈：手電筒，前面一圈亮的
+        R(p, 3, 6, 8, 4, '#2c2e30');
+        R(p, 11, 5, 3, 6, '#3a3c3e');
+        R(p, 12, 6, 2, 4, '#f0e6b0');
+        R(p, 5, 10, 3, 2, '#2c2e30');
+    }
+  });
+}
+
 export function buildIcons() {
   const out = {};
   for (const d of Object.values(ITEMS)) {
@@ -444,6 +511,7 @@ export function buildIcons() {
     else if (d.cat === 'repair') p = repairIcon(d.id);
     else if (d.cat === 'throw') p = throwIcon(d.id);
     else if (d.cat === 'valuable' || d.cat === 'material' || d.cat === 'key') p = lootIcon(d.id);
+    else if (d.cat === 'attachment') p = attachmentIcon(d.id);
     else p = gearIcon(d.id);
     out[d.id] = p.toCanvas().toDataURL();
   }

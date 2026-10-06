@@ -1,5 +1,6 @@
 import { ITEMS, WEAPONS, AMMO, GEAR } from '../data/items.js';
 import { cleanAffixes } from '../data/affixes.js';
+import { cleanAttachments } from '../data/attachments.js';
 import { weaponStats } from './stats.js';
 import { makeItem, BASE_SLOTS, SECURE_BASE, SECURE_MAX, SECURE_CATS } from './inventory.js';
 
@@ -40,7 +41,10 @@ export function cleanItem(raw, cats) {
   const aff = cleanAffixes(raw.aff, d.cat, d.rarity, raw.id);
   if (aff) it.aff = aff;
   if (d.cat === 'weapon') {
-    const w = weaponStats(it); // 擴充彈匣的詞條：彈匣比較大
+    // 配件：要在算彈匣大小之前（加長彈匣的子彈才不會被砍掉）
+    const att = cleanAttachments(raw.att, raw.id);
+    if (att) it.att = att;
+    const w = weaponStats(it); // 擴充彈匣的詞條、加長彈匣：彈匣比較大
     it.n = 1;
     it.mag = int(raw.mag, 0, w.mag, w.mag);
     const ammo = typeof raw.ammoId === 'string' && Object.hasOwn(AMMO, raw.ammoId) ? AMMO[raw.ammoId] : null;
@@ -98,6 +102,7 @@ export function buildLoadout(world, data) {
     if (d.max !== undefined) it.max = d.max;
     if (d.dur !== undefined) it.dur = d.dur;
     if (d.aff) it.aff = d.aff.map((a) => ({ ...a }));
+    if (d.att) it.att = { ...d.att };
     if (d.ins) it.ins = d.ins;
     return it;
   };
@@ -122,6 +127,7 @@ export function dumpLoadout(p) {
     if (it.max !== undefined) d.max = it.max;
     if (it.dur !== undefined) d.dur = Math.round(it.dur * 10) / 10;
     if (it.aff && it.aff.length) d.aff = it.aff.map((a) => ({ k: a.k, t: a.t }));
+    if (it.att && Object.keys(it.att).length) d.att = { ...it.att };
     if (it.ins) d.ins = it.ins;
     return d;
   };

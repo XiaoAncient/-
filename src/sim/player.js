@@ -107,12 +107,12 @@ export function updatePlayer(world, p, rawInput, dt) {
   const ty = Math.floor(p.y);
   const floor = map.getFloor(tx, ty);
   const block = map.getBlock(tx, ty);
+  const held = currentWeapon(p);
   let speed = p.sprinting ? PLAYER.speedSprint : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk;
-  if (p.aiming) speed *= PLAYER.aimSpeedMul;
+  if (p.aiming) speed *= PLAYER.aimSpeedMul * (held?.def.aimMoveMul ?? 1); // 狙擊鏡：瞄準時走得更慢
   if (p.using) speed *= 0.5;
   if (p.armor) speed *= armorSpeedMul(p.armor);
   if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
-  const held = currentWeapon(p);
   if (held && held.def.moveMul) speed *= held.def.moveMul;
   speed *= FLOOR_INFO[floor].speedMul * BLOCK_INFO[block].speedMul;
 

@@ -104,3 +104,13 @@ export const CARRY = {
     rarity: { common: 70, uncommon: 25, rare: 5, epic: 0, legendary: 0 },
   },
 };
+
+// 武器配件（另外擲，用自己的亂數：原本箱子、敵人身上的東西都不會變）
+//   ATT_LOOSE：這種箱子有幾成機率多 1 個配件（保險箱只出稀有以上）
+//   ATT_FOUND_GUN：箱子裡的槍有幾成機率已經裝了 1 個配件
+//   ATT_NPC：敵人的槍有幾成機率裝了配件、最多幾個（死了跟著槍掉）
+//   ATT_RARITY：抽哪個配件的稀有度比重
+export const ATT_LOOSE = { gunbox: 0.45, safe: 0.2, cabinet: 0.05 };
+export const ATT_FOUND_GUN = 0.2;
+export const ATT_NPC = { scav: { chance: 0.05, max: 1 }, merc: { chance: 0.45, max: 2 }, boss: { chance: 0.75, max: 2 }, foreman: { chance: 0.75, max: 2 } };
+export const ATT_RARITY = { common: 40, uncommon: 30, rare: 20, epic: 7, legendary: 0 };

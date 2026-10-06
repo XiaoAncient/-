@@ -4,7 +4,7 @@ import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
 import { updateBullets } from './combat.js';
 import { makeItem } from './inventory.js';
-import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot } from './containers.js';
+import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments } from './containers.js';
 import { pruneNoises } from './noise.js';
 import { updatePlayer } from './player.js';
 import { updateNpc } from './ai.js';
@@ -129,6 +129,7 @@ export function createWorld(seed, custom, opts = {}) {
     }
   }
   setupContainers(world, new Rng((seed + 4242) >>> 0));
+  rollAttachments(world, new Rng((seed + 6161) >>> 0)); // 武器配件（獨立的亂數）
   rollCraftLoot(world, new Rng((seed + 5151) >>> 0)); // 做子彈的素材（獨立的亂數）
   setupRaid(world);
   return world;

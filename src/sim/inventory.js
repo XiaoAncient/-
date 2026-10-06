@@ -73,7 +73,7 @@ export function sameStack(a, b) {
 }
 
 // 整理：同一種的疊在一起（疊滿為止，多的空疊拿掉），再照類別、稀有度（高的在前）、價值排好。回傳新的順序
-const SORT_CATS = ['weapon', 'melee', 'armor', 'helmet', 'backpack', 'ammo', 'med', 'throw', 'repair', 'key', 'valuable', 'material'];
+const SORT_CATS = ['weapon', 'melee', 'armor', 'helmet', 'backpack', 'attachment', 'ammo', 'med', 'throw', 'repair', 'key', 'valuable', 'material'];
 const SORT_RARITY = ['legendary', 'epic', 'rare', 'uncommon', 'common'];
 export function sortItems(list) {
   const out = [];

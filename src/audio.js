@@ -1,8 +1,11 @@
-import { WEAPONS, MELEE } from './data/items.js';
+import { ATTACHMENTS, WEAPONS, MELEE } from './data/items.js';
 import { SOUNDPROOF, F } from './sim/tiles.js';
 import { angleDiff } from './sim/visibility.js';
 import { lineClear } from './sim/visibility.js';
 import { playerHearMul } from './sim/noise.js';
+
+// 配件最多讓槍聲大幾倍（制退器）：別人聽到的槍聲不能超過原本的 × 這個
+const ATT_NOISE_MAX = Math.max(1, ...Object.values(ATTACHMENTS).map((a) => a.fx.noise ?? 1));
 
 // 音效全部用程式即時合成（Web Audio），不需要音檔。Day 6 會換成真正的音效素材。
 // 聲音有方向（左右聲道看「在哪個方向」，不是看距離）、在背後的聲音比較悶、會隨距離變小、隔著牆會變悶。
@@ -175,7 +178,7 @@ export class Sound {
     if (!w) return;
     const own = ev.id === p.id;
     // 實際的槍聲範圍（消聲詞條會比較小）
-    const noise = Number.isFinite(ev.noise) && ev.noise > 0 ? Math.min(w.noise, ev.noise) : w.noise;
+    const noise = Number.isFinite(ev.noise) && ev.noise > 0 ? Math.min(w.noise * ATT_NOISE_MAX, ev.noise) : w.noise;
     const s = own ? { vol: 1, pan: 0, cutoff: 9000, dist: 0 } : this.spatial(world, ev.sx, ev.sy, p, noise);
     if (!s) return;
     if (!own) s.vol = Math.min(1, s.vol * 1.25);
@@ -185,8 +188,8 @@ export class Sound {
       return;
     }
     const heavy = w.type === 'sniper' || w.type === 'shotgun' || w.type === 'lmg';
-    // 消音武器：比較悶、比較小聲
-    if (noise < 20) {
+    // 消音武器、裝了滅音器：比較悶、比較小聲
+    if (noise < 20 || ev.sup) {
       this.burst({ ...s, vol: s.vol * 0.35 }, 0.1, 0.002, 1800);
       return;
     }

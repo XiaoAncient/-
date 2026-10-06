@@ -102,8 +102,8 @@ export class Effects {
           break;
         case 'muzzle':
           if (ev.bow) break; // 弩沒有火光，也不晃鏡頭
-          // 消音槍：沒有火光
-          if (!(Number.isFinite(ev.noise) && ev.noise <= QUIET_SHOT)) this.flashes.push({ x: ev.x, y: ev.y, angle: ev.angle, age: 0, own: ev.id === p.id });
+          // 消音槍、裝了滅音器：沒有火光
+          if (!ev.sup && !(Number.isFinite(ev.noise) && ev.noise <= QUIET_SHOT)) this.flashes.push({ x: ev.x, y: ev.y, angle: ev.angle, age: 0, own: ev.id === p.id });
           if (ev.id === p.id && this.settings.shake) {
             this.kick.x -= Math.cos(ev.angle) * 2;
             this.kick.y -= Math.sin(ev.angle) * 2;

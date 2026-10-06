@@ -142,6 +142,7 @@ export function buildStash(world, stash) {
     if (d.max !== undefined) it.max = d.max;
     if (d.dur !== undefined) it.dur = d.dur;
     if (d.aff) it.aff = d.aff.map((a) => ({ ...a }));
+    if (d.att) it.att = { ...d.att };
     if (d.ins) it.ins = d.ins;
     return it;
   });

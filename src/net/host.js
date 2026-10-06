@@ -461,7 +461,7 @@ export class GameHost {
     }
     const ev = [];
     for (const e of events) {
-      if (!relevant(e, p, near)) continue;
+      if (!relevant(e, p, near, shown)) continue;
       // 看不到的人中彈（不是自己打的、也不是自己被打）：不送（不然看得出牆後面有人）
       if (p && e.type === 'hit' && e.id !== p.id && e.by !== p.id && !shown.has(e.id)) continue;
       ev.push(this.redact(e, view, shown));
@@ -552,12 +552,17 @@ export function encodeEntity(e) {
 }
 
 // 這個事件要不要送給這個人
-function relevant(ev, p, near) {
+function relevant(ev, p, near, shown) {
   if (GLOBAL_EVENTS.has(ev.type)) return true;
   if (!p) return false;
   if (ID_EVENTS.has(ev.type)) return ev.id === p.id;
   if (ev.type === 'noise') return ev.noise.sourceId !== p.id ? near(ev.noise.x, ev.noise.y, ev.noise.radius * playerHearMul(ev.noise.kind)) : true;
-  if (ev.type === 'muzzle') return near(ev.sx, ev.sy, 90);
+  // 開槍：自己、看得到開槍的人（看得到火光），或聽得到這一槍（照這一槍的槍聲範圍，滅音器很小）
+  if (ev.type === 'muzzle') {
+    if (ev.id === p.id || (shown && shown.has(ev.id))) return true;
+    const r = Number.isFinite(ev.noise) && ev.noise > 0 ? ev.noise : 90;
+    return near(ev.sx, ev.sy, r * playerHearMul('gun') + 1);
+  }
   if (ev.type === 'explode') return near(ev.x, ev.y, 110); // 爆炸聲很遠都聽得到
   if (POS_EVENTS.has(ev.type)) return ev.id === p.id || ev.by === p.id || near(ev.x, ev.y, EVENT_RADIUS[ev.type] ?? EVENT_RANGE);
   return false;
