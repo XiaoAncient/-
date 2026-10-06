@@ -1,11 +1,12 @@
 import { ITEMS } from '../data/items.js';
-import { benchRepairCost, benchRepair, AMMO_RECIPES } from '../data/workbench.js';
+import { benchRepairCost, benchRepair, AMMO_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../data/workbench.js';
 import { AMMO } from '../data/items.js';
 import { upgradeBonus, UPGRADES } from '../data/upgrades.js';
 import { AFFIX_CATS, REROLL_COST, REFINE_COST, rollAffixes } from '../data/affixes.js';
 import { weaponStats } from './stats.js';
 import { makeItem, addItem, capacity, roomCount } from './inventory.js';
 import { putInStash } from './containers.js';
+import { sellPrice } from './trader.js';
 
 // 安全屋的工作檯：修理防彈衣、頭盔（修到滿、不會降低最大耐久）、改造詞條，要花錢和素材。
 // 素材先從背包拿，不夠再從倉庫拿。
@@ -45,12 +46,17 @@ export function takeMaterial(p, stash, id, n) {
   if (stash) stash.revealed = stash.items.length;
 }
 
+// 工具組幾級 → 修理費打幾折
+export function repairDiscount(profile) {
+  return REPAIR_DISCOUNT[upgradeBonus(profile.upgrades, 'tools')] ?? 0;
+}
+
 // 修理：回傳提示文字（成功是 null）
 export function repairAtBench(p, stash, profile, uid) {
   const entry = repairables(p, stash).find((r) => r.it.uid === uid);
   if (!entry) return '找不到這件東西';
   const it = entry.it;
-  const cost = benchRepairCost(it);
+  const cost = benchRepairCost(it, repairDiscount(profile));
   if (cost.points <= 0) return '不需要修理';
   if (profile.money < cost.money) return '錢不夠';
   for (const [id, n] of Object.entries(cost.materials)) {
@@ -60,6 +66,109 @@ export function repairAtBench(p, stash, profile, uid) {
   for (const [id, n] of Object.entries(cost.materials)) takeMaterial(p, stash, id, n);
   benchRepair(it);
   return null;
+}
+
+// ---------- 分解 ----------
+
+// 這件東西拆成什麼素材（沒有就是 null）
+function dismantleRecipe(it) {
+  const d = ITEMS[it.id];
+  if (!d) return null;
+  if (Object.hasOwn(DISMANTLE_ITEMS, it.id)) return DISMANTLE_ITEMS[it.id];
+  return Object.hasOwn(DISMANTLE, d.cat) ? DISMANTLE[d.cat] : null;
+}
+
+// 可以分解的東西：背包、倉庫裡的（身上裝備的要先卸下來，和賣東西一樣）
+export function dismantlables(p, stash) {
+  const out = [];
+  for (const it of p.inv) if (dismantleRecipe(it)) out.push({ it, where: '背包' });
+  for (const it of stash ? stash.items : []) if (dismantleRecipe(it)) out.push({ it, where: '倉庫' });
+  return out;
+}
+
+// 工具組幾級 → 分解拿回賣價的幾成
+export function dismantleRate(profile) {
+  return DISMANTLE_RATE[upgradeBonus(profile.upgrades, 'tools')] ?? DISMANTLE_RATE[0];
+}
+
+// 拆出來的素材：[{ id, n }]。總價值 = 賣價（不算彈匣裡的子彈）× 比例，一定比賣掉少。
+// 每種素材分到它那一份，湊不滿一個的零頭留給後面的；最後一種拿剩下的全部（不會超過總價值）。每種最多一疊
+export function dismantleMaterials(it, profile) {
+  const recipe = dismantleRecipe(it);
+  if (!recipe) return [];
+  const total = sellPrice({ ...it, mag: 0 }) * dismantleRate(profile);
+  const out = [];
+  let used = 0;
+  let carry = 0;
+  recipe.forEach(([id, share], i) => {
+    const v = ITEMS[id].value;
+    const pot = i === recipe.length - 1 ? total - used : total * share + carry;
+    const n = Math.max(0, Math.min(ITEMS[id].stack ?? 1, Math.floor(pot / v)));
+    carry = pot - n * v;
+    used += n * v;
+    if (n > 0) out.push({ id, n });
+  });
+  return out;
+}
+
+// 拆出來的東西放不放得下（照實際放的順序算：先疊背包裡同種的、背包空格，再疊倉庫裡同種的、倉庫空格）。
+// freed：拆掉的那件原本在背包（'inv'）還是倉庫（'stash'），它的格子會空出來
+function fitsAll(p, stash, outs, freed) {
+  let bag = capacity(p) - p.inv.length + (freed === 'inv' ? 1 : 0);
+  let box = stash ? (stash.capacity ?? 60) - stash.items.length + (freed === 'stash' ? 1 : 0) : 0;
+  for (const { id, n } of outs) {
+    const max = ITEMS[id].stack ?? 1;
+    let left = n;
+    const partial = (list) => (max > 1 ? list.reduce((s, x) => s + (x.id === id ? Math.max(0, max - x.n) : 0), 0) : 0);
+    left -= Math.min(left, partial(p.inv));
+    while (left > 0 && bag > 0) {
+      left -= Math.min(left, max);
+      bag--;
+    }
+    if (stash) left -= Math.min(left, partial(stash.items));
+    while (left > 0 && box > 0) {
+      left -= Math.min(left, max);
+      box--;
+    }
+    if (left > 0) return false;
+  }
+  return true;
+}
+
+// 分解：回傳 { err } 或 { got: [{ id, n }], toStash }。失敗時什麼都不動
+export function dismantleAt(world, profile, uid) {
+  const p = world.player;
+  const stash = world.stash;
+  const entry = dismantlables(p, stash).find((r) => r.it.uid === uid);
+  if (!entry) return { err: '找不到這件東西（身上裝備的要先卸到背包）' };
+  const it = entry.it;
+  if (it.ins) return { err: '保了險的東西不能拆（先到商人那裡取消保險）' };
+  const mats = dismantleMaterials(it, profile);
+  if (!mats.length) return { err: '太便宜了，拆不出東西' };
+  const outs = [...mats];
+  // 槍：彈匣裡的子彈退出來
+  if (ITEMS[it.id].cat === 'weapon' && it.mag > 0 && it.ammoId && ITEMS[it.ammoId]) outs.push({ id: it.ammoId, n: it.mag });
+  if (!fitsAll(p, stash, outs, entry.where === '背包' ? 'inv' : 'stash')) return { err: '背包和倉庫都放不下拆出來的東西' };
+  const list = entry.where === '背包' ? p.inv : stash.items;
+  list.splice(list.indexOf(it), 1);
+  let toStash = false;
+  for (const { id, n } of outs) {
+    const max = ITEMS[id].stack ?? 1;
+    for (let left = n; left > 0; ) {
+      const k = Math.min(left, max);
+      const part = makeItem(world, id, k);
+      part.n = k;
+      const rest = addItem(world, p, part);
+      if (rest > 0 && stash) {
+        part.n = rest;
+        putInStash(stash, part);
+        toStash = true;
+      }
+      left -= k;
+    }
+  }
+  if (stash) stash.revealed = stash.items.length;
+  return { got: mats, toStash };
 }
 
 // ---------- 改造（詞條） ----------

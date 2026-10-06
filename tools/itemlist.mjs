@@ -12,14 +12,15 @@ import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_D
 import { ENEMIES } from '../src/data/enemies.js';
 import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COST, REFINE_COST } from '../src/data/affixes.js';
 import { UPGRADES, UPGRADE_KEYS } from '../src/data/upgrades.js';
-import { BENCH_COST_PER_POINT, BENCH_MATERIALS, BENCH_POINTS_PER_SET, AMMO_RECIPES } from '../src/data/workbench.js';
+import { BENCH_COST_PER_POINT, BENCH_MATERIALS, BENCH_POINTS_PER_SET, AMMO_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../src/data/workbench.js';
+import { dismantleMaterials } from '../src/sim/bench.js';
 import { armorResult } from '../src/sim/combat.js';
 import { generateMap } from '../src/sim/mapgen.js';
 import { generateMine } from '../src/sim/mapgen_mine.js';
 import { MAPS } from '../src/data/maps.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
-import { STOCK_TABLE, SELL_RATE, buyPack } from '../src/sim/trader.js';
+import { STOCK_TABLE, SELL_RATE, buyPack, sellPrice } from '../src/sim/trader.js';
 import { START_MONEY, STASH_SLOTS } from '../src/sim/profile.js';
 import { GAME_VERSION, DEFAULT_SEED, PLAYER, NPC_SKILL } from '../src/config.js';
 
@@ -396,8 +397,25 @@ export function buildItemList() {
     return [ITEMS[id].name, r.n, `${AMMO[id].tier} 級`, `${r.money.toLocaleString()} 元`, Object.entries(r.mats).map(([m, n]) => `${ITEMS[m].name} ${n}`).join('、'), ((r.money + matV) / r.n).toFixed(1), storePrice(id) ?? '—'];
   })));
 
+  h2('分解');
+  L.push(`工作檯的「分解」分頁：背包、倉庫裡的東西拆成素材（身上裝備的要先卸下來，保了險的不能拆）。拆出來的素材總共值賣價的 ${DISMANTLE_RATE.map((r) => `${Math.round(r * 100)}%`).join('／')}（工具組 0／1／2 級），一定比直接賣掉少；每種素材一次最多拆出一疊。槍裡的子彈會退回來。`);
+  L.push('');
+  const mixName = (list) => list.map(([id, sh]) => `${ITEMS[id].name} ${Math.round(sh * 100)}%`).join('、');
+  const catLabel = { weapon: '槍', melee: '近戰武器', armor: '防彈衣', helmet: '頭盔', backpack: '背包', ammo: '子彈' };
+  L.push(table(['東西', '拆成（份額）'], [...Object.entries(DISMANTLE).map(([c, list]) => [catLabel[c] ?? c, mixName(list)]), ...Object.entries(DISMANTLE_ITEMS).map(([id, list]) => [ITEMS[id].name, mixName(list)])]));
+  L.push('');
+  L.push('全新、沒有詞條時拆出來的東西（子彈是一整疊）：');
+  L.push('');
+  const disIds = Object.keys(ITEMS).filter((id) => Object.hasOwn(DISMANTLE, ITEMS[id].cat) || Object.hasOwn(DISMANTLE_ITEMS, id));
+  const yieldText = (it, lv) => dismantleMaterials(it, { upgrades: { tools: lv } }).map((g) => `${ITEMS[g.id].name} ${g.n}`).join('、') || '—';
+  L.push(table(['東西', '直接賣', ...DISMANTLE_RATE.map((_, lv) => `工具組 ${lv} 級`)], disIds.map((id) => {
+    const d = ITEMS[id];
+    const it = { id, n: d.cat === 'ammo' ? d.stack : 1, ...(d.dur ? { dur: d.dur, max: d.dur } : {}) };
+    return [`${d.name}${it.n > 1 ? ` ×${it.n}` : ''}`, `${sellPrice(it).toLocaleString()} 元`, ...DISMANTLE_RATE.map((_, lv) => yieldText(it, lv))];
+  })));
+
   h2('安全屋工作檯修理');
-  L.push(`修到滿、不會降低最大耐久。每修 ${BENCH_POINTS_PER_SET} 點（不滿也算一份）要一份素材。`);
+  L.push(`修到滿、不會降低最大耐久。每修 ${BENCH_POINTS_PER_SET} 點（不滿也算一份）要一份素材。工具組升級後修理費（錢）少 ${REPAIR_DISCOUNT.slice(1).map((r) => `${Math.round(r * 100)}%`).join('／')}。`);
   L.push('');
   const matName = (items) => Object.entries(items).map(([id, n]) => `${ITEMS[id].name} ${n}`).join('、');
   L.push(table(['護甲等級', '每點耐久', '每份素材'], [1, 2, 3, 4, 5, 6].map((c) => [`${c} 級`, `${BENCH_COST_PER_POINT[c]} 元`, matName((BENCH_MATERIALS.find((m) => c <= m.maxCls) ?? BENCH_MATERIALS.at(-1)).items)])));

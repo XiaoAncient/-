@@ -64,6 +64,39 @@ UPGRADES.reloader = {
   ],
 };
 
+// 工具組：分解拆得比較多、工作檯修理比較便宜（比例在 data/workbench.js 的 DISMANTLE_RATE、REPAIR_DISCOUNT）
+UPGRADES.tools = {
+  name: '工具組', what: '分解、修理',
+  desc: '一整套好用的扳手、螺絲起子、鉗子。分解拆得出比較多素材，工作檯修理也比較省錢。',
+  labels: ['分解拿回賣價的 50%', '分解拿回 65%、修理費少 15%', '分解拿回 80%、修理費少 30%'],
+  levels: [
+    { money: 3500, mats: { loot_screws: 5, loot_tape: 2 }, bonus: 1 },
+    { money: 12000, mats: { loot_screws: 8, loot_battery: 2, loot_radio: 1 }, bonus: 2 },
+  ],
+};
+
+// 保險顧問：可以保的件數變多、保費變便宜（data 在 sim/insurance.js 的 INSURANCE）
+UPGRADES.broker = {
+  name: '保險顧問', what: '裝備保險',
+  desc: '請商人那邊管保險的人喝幾杯。可以多保幾件，保費也算你便宜一點。',
+  labels: ['最多保 3 件、保費 15%', '最多保 4 件、保費 12%', '最多保 5 件、保費 10%'],
+  levels: [
+    { money: 8000, mats: { loot_cigs: 5, loot_liquor: 2 }, bonus: 1 },
+    { money: 25000, mats: { loot_liquor: 3, loot_pocketwatch: 1 }, bonus: 2 },
+  ],
+};
+
+// 情報桌：出發前就知道這一局隨機的撤離點開不開（單人），小地圖標出保險箱；2 級再標出武器箱、藏匿點
+UPGRADES.intel = {
+  name: '情報桌', what: '情報',
+  desc: '收音機、地圖、一疊打聽來的消息。出發前就知道隨機的撤離點這一局開不開（單人），小地圖上標出值錢的箱子。',
+  labels: ['還沒有', '出發前知道隨機撤離點開不開（單人）、小地圖標出保險箱', '再標出武器箱、藏匿點'],
+  levels: [
+    { money: 6000, mats: { loot_radio: 1, loot_battery: 2 }, bonus: 1 },
+    { money: 16000, mats: { loot_radio: 3, loot_battery: 4 }, bonus: 2 },
+  ],
+};
+
 export const UPGRADE_KEYS = Object.keys(UPGRADES);
 
 // 升級等級（存檔裡的 { pockets: 0, ... }）→ 各項加多少。不認得的、超出範圍的一律當成 0 級／最高級

@@ -41,6 +41,7 @@ export function newProfile() {
     upgrades: cleanUpgrades(null),
     aidOk: true, // 免費補給：現在可以領（領了就變 false，打完一局「有算」的才又變 true）
     quickbar: [...DEFAULT_QUICKBAR], // 快捷欄 4～8：每格放一種醫療用品（id），沒放是 null
+    nextSeed: 0, // 下一局單人的種子（0 是還沒擲）：先擲好，情報桌才能在出發前說哪些撤離點會開
     insured: [], // 這一局保了險的東西（出發時的樣子）
     insReturn: [], // 保險送回來、還沒領的東西（到商人那裡領）
   };
@@ -91,7 +92,8 @@ export function sanitizeProfile(raw) {
     upgrades,
     aidOk: typeof r.aidOk === 'boolean' ? r.aidOk : int(r.aidRaid, -1, 1e7, -1) !== stats.raids,
     quickbar: cleanQuickbar(r.quickbar),
-    insured: (Array.isArray(r.insured) ? r.insured.slice(0, 3) : []).map((d) => cleanItem(d)).filter((d) => d && d.ins),
+    nextSeed: Number.isInteger(r.nextSeed) && r.nextSeed > 0 && r.nextSeed <= 0x7fffffff ? r.nextSeed : 0,
+    insured: (Array.isArray(r.insured) ? r.insured.slice(0, 5) : []).map((d) => cleanItem(d)).filter((d) => d && d.ins),
     insReturn: (Array.isArray(r.insReturn) ? r.insReturn.slice(0, 20) : []).map((d) => cleanItem(d)).filter(Boolean).map(({ ins, ...rest }) => rest),
   };
 }

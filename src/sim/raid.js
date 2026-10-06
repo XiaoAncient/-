@@ -8,6 +8,7 @@ import { lineClear } from './visibility.js';
 const EXTRACT_WALL = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.CAVE || i === B.LOCKED || i === B.DOOR ? 1 : 0));
 import { Rng } from './rng.js';
 import { emitNoise } from './noise.js';
+import { mapDef } from '../data/maps.js';
 
 // 一局的時間與撤離點（純邏輯）。
 // 撤離點有五種：always 常駐、random 每局隨機開放、train 火車到站的時段才開、generator 要先啟動發電機、key 要帶著鑰匙。
@@ -23,11 +24,24 @@ export function raidTime(world) {
   return world.mapDef ? world.mapDef.raidTime : RAID_TIME;
 }
 
+// 隨機的撤離點這一局開不開：只看種子（情報桌在出發前就算得出來，見 previewExtracts）
+function rollExtracts(seed, defs) {
+  const rng = new Rng((seed + 555) >>> 0);
+  return defs.map((e) => e.type !== 'random' || rng.chance(e.chance));
+}
+
+// 情報桌：用下一局的種子先算好這張地圖隨機的撤離點開不開 → [{ id, name, open }]
+export function previewExtracts(seed, mapId) {
+  const defs = mapDef(mapId).extracts;
+  const on = rollExtracts(seed, defs);
+  return defs.map((e, i) => ({ id: e.id, name: e.name, open: on[i], random: e.type === 'random' })).filter((e) => e.random);
+}
+
 export function setupRaid(world) {
-  const rng = new Rng((world.seed + 555) >>> 0);
+  const on = rollExtracts(world.seed, extractDefs(world));
   world.raid = {
     // 每個撤離點的狀態，順序和 EXTRACTS 一樣。enabled：這一局有沒有開（隨機的撤離點開局就決定）
-    extracts: extractDefs(world).map((e) => ({ id: e.id, enabled: e.type !== 'random' || rng.chance(e.chance), open: false })),
+    extracts: extractDefs(world).map((e, i) => ({ id: e.id, enabled: on[i], open: false })),
     generatorAt: -1, // 發電機啟動的時間（-1 是還沒啟動）
     humT: 0,
   };

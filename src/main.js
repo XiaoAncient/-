@@ -1,6 +1,9 @@
 import { createWorld, stepWorld, emptyInput } from './sim/world.js';
 import { DOWNED } from './sim/combat.js';
 import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
+import { previewExtracts } from './sim/raid.js';
+import { upgradeBonus, UPGRADES } from './data/upgrades.js';
+import { MAPS, MAP_IDS } from './data/maps.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
@@ -394,7 +397,7 @@ function openDeploy() {
 }
 
 function renderDeploy() {
-  menu.setDeploy({ gear: gearText(), servers: serverList(), statuses: serverStatus });
+  menu.setDeploy({ gear: gearText(), intel: intelText(), servers: serverList(), statuses: serverStatus });
 }
 
 // 伺服器清單：自己開的房間排第一個
@@ -481,10 +484,32 @@ async function beginRaid() {
   backupProfile();
 }
 
+// 單人的種子：先擲好存起來（情報桌在出發前就看得到這一局哪些撤離點會開；重新整理網頁也不會變）
+function randomSeed() {
+  return (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1;
+}
+function soloSeed() {
+  if (!profile.nextSeed) {
+    profile.nextSeed = randomSeed();
+    saveProfile();
+  }
+  return profile.nextSeed;
+}
+
+// 出發畫面：情報桌告訴你這一局隨機的撤離點開不開（單人）
+function intelText() {
+  const u = UPGRADES.intel;
+  if (upgradeBonus(profile.upgrades, 'intel') <= 0) return `蓋了${u.name}（工作檯的「升級安全屋」），出發前就知道隨機的撤離點這一局開不開`;
+  const seed = soloSeed();
+  const maps = MAP_IDS.map((id) => `${MAPS[id].name}：${previewExtracts(seed, id).map((e) => `${e.id} ${e.name}${e.open ? '會開' : '不開'}`).join('、')}`);
+  return `${u.name}（單人）：${maps.join('　')}`;
+}
+
 async function startSoloRaid(mapId) {
   cancelPendingJoin();
+  const seed = soloSeed();
+  profile.nextSeed = randomSeed(); // 下一局的種子（beginRaid 會存檔）
   await beginRaid();
-  const seed = crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff;
   world = createWorld(seed, null, { loadout: profile.loadout, upgrades: profile.upgrades, map: mapId });
   // 看地圖用：網址加 ?spawn=S3 指定出生點（見 src/data/raid.js、raid_mine.js）
   const pick = world.mapDef.spawns.find((sp) => sp.id === params.get('spawn'));
@@ -497,6 +522,7 @@ async function startSoloRaid(mapId) {
 
 function enterRaid(m, roomText = '') {
   mode = m;
+  world.intel = upgradeBonus(profile.upgrades, 'intel'); // 情報桌：小地圖標出保險箱（2 級再標武器箱、藏匿點）
   renderer.setWorld(world);
   hud.setWorld(world);
   hud.reset();
@@ -990,13 +1016,29 @@ function runAutotest() {
       renderer.setWorld(world);
       hud.setWorld(world);
       if (params.get('shop')) shop.show(params.get('shop'), params.get('sub')); // sub：地圖桌、筆記的哪一頁
-      if (['upgrade', 'affix', 'ammo'].includes(params.get('tab'))) shop.tab = params.get('tab');
+      if (['upgrade', 'affix', 'ammo', 'dismantle'].includes(params.get('tab'))) shop.tab = params.get('tab');
+      // 分解的畫面：工具組 1 級、背包裡有幾件拆得開的東西
+      if (params.get('tab') === 'dismantle') {
+        profile.upgrades.tools = 1;
+        const gun = makeItem(world, 'rifle_ar');
+        world.player.inv.push(gun, makeItem(world, 'armor_police'), makeItem(world, 'loot_camera'), makeItem(world, 'ammo_762', 60), makeItem(world, 'melee_knife'));
+      }
       // 做子彈的畫面：裝彈台 2 級、身上有一些火藥和彈芯
       if (params.get('tab') === 'ammo') {
         profile.upgrades.reloader = 2;
         world.player.inv.push(makeItem(world, 'loot_powder', 5), makeItem(world, 'loot_core', 1));
       }
       if (params.get('rich') === '1') profile.money = 50000;
+    }
+    // intel=1 或 2：情報桌的等級（小地圖標出保險箱等）；menu=deploy 時出發畫面寫撤離點
+    if (params.has('intel')) {
+      world.intel = num('intel', 0);
+      if (params.get('menu') === 'deploy') {
+        profile = profile ?? newProfile();
+        profile.upgrades.intel = world.intel;
+        profile.nextSeed = 12345;
+        renderDeploy();
+      }
     }
     const p = world.player;
     p.x = p.px = num('x', world.safehouse ? p.x : 60.5);

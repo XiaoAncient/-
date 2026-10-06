@@ -81,9 +81,9 @@ export function sanitizeLoadout(raw, pocketBonus = 0, secureBonus = 0) {
     const it = cleanItem(raw2, SECURE_CATS);
     if (it) out.secure.push(it);
   }
-  // 保險最多 3 件（多的拿掉）；安全包裡的不用保
+  // 保險最多 5 件（保險顧問最高級；多的拿掉）；安全包裡的不用保
   let ins = 0;
-  for (const it of [...out.weapons, out.melee, out.armor, out.helmet, out.backpack, ...out.inv]) if (it && it.ins && ++ins > 3) delete it.ins;
+  for (const it of [...out.weapons, out.melee, out.armor, out.helmet, out.backpack, ...out.inv]) if (it && it.ins && ++ins > 5) delete it.ins;
   for (const it of out.secure) delete it.ins;
   return out;
 }

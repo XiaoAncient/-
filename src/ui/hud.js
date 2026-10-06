@@ -324,7 +324,7 @@ export class Hud {
     else if (target && target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
     else if (target && target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
     else if (target && target.kind === 'trader') text = 'E　和商人交易';
-    else if (target && target.kind === 'bench') text = 'E　工作檯（修理・改造詞條・升級安全屋）';
+    else if (target && target.kind === 'bench') text = 'E　工作檯（修理・改造・做子彈・分解・升級）';
     else if (target && target.kind === 'exit') text = 'E　出發';
     else if (target && target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
     else if (target && target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;

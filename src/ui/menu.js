@@ -121,9 +121,10 @@ export class Menu {
   }
 
   // 出發畫面：身上帶了什麼、伺服器清單（剩餘時間、人數）
-  setDeploy({ gear, servers, statuses }) {
+  setDeploy({ gear, intel, servers, statuses }) {
     const s = this.screens.get('deploy');
     s.querySelector('.deploy-gear').textContent = gear;
+    s.querySelector('.deploy-intel').textContent = intel ?? '';
     const list = s.querySelector('.server-list');
     list.textContent = '';
     if (!servers.length) {

@@ -2,12 +2,26 @@ import { ITEMS } from '../data/items.js';
 import { addItem } from './inventory.js';
 import { putInStash } from './containers.js';
 import { buildStash, dumpItems } from './profile.js';
+import { upgradeBonus } from '../data/upgrades.js';
 
 // 裝備保險：出發前在商人那裡保，最多 3 件（槍、近戰武器、防彈衣、頭盔、背包），保費是價值的 15%，只保這一局。
 // 死掉、失蹤時保了險的東西會送回來（到商人那裡領）；但被別人撿走的就回不來了。
 //   單人：沒有人會撿，一定回得來
 //   連線：離開這一局時，房主把屍體上還在的收回來送給你（已經被撿走的不會回來，也就不會變成兩份）
 export const INSURANCE = { max: 3, rate: 0.15, min: 50 };
+// 保險顧問（安全屋升級）0、1、2 級：最多保幾件、保費幾成。cap：存檔、連線最多認幾件（最高級的件數）
+export const BROKER = [{ max: 3, rate: 0.15 }, { max: 4, rate: 0.12 }, { max: 5, rate: 0.1 }];
+export const INS_CAP = 5;
+
+function broker(profile) {
+  return BROKER[profile ? upgradeBonus(profile.upgrades, 'broker') : 0] ?? BROKER[0];
+}
+export function insMax(profile) {
+  return broker(profile).max;
+}
+export function insRate(profile) {
+  return broker(profile).rate;
+}
 const CATS = new Set(['weapon', 'melee', 'armor', 'helmet', 'backpack']);
 const TOKEN = /^[\w-]{1,32}$/;
 
@@ -15,10 +29,11 @@ export function insurable(it) {
   return Boolean(it) && CATS.has(ITEMS[it.id]?.cat);
 }
 
-export function premium(it) {
+// 保費（profile：看保險顧問幾級；沒給就是 15%）
+export function premium(it, profile) {
   const d = ITEMS[it.id];
   const aff = 1 + 0.12 * (it.aff ?? []).reduce((s, a) => s + a.t, 0); // 有詞條的比較貴
-  return Math.max(INSURANCE.min, Math.round(d.value * aff * INSURANCE.rate));
+  return Math.max(INSURANCE.min, Math.round(d.value * aff * insRate(profile)));
 }
 
 // 身上的東西（裝備欄、背包）
@@ -40,20 +55,20 @@ export function insure(world, profile, uid) {
   const it = carried(p).find((s) => s.uid === uid);
   if (!it || !insurable(it)) return '只能保身上的槍、近戰武器、防彈衣、頭盔、背包';
   if (it.ins) return '已經保過了';
-  if (insuredCount(p) >= INSURANCE.max) return `最多只能保 ${INSURANCE.max} 件`;
-  const cost = premium(it);
+  if (insuredCount(p) >= insMax(profile)) return `最多只能保 ${insMax(profile)} 件`;
+  const cost = premium(it, profile);
   if (profile.money < cost) return '錢不夠';
   profile.money -= cost;
   it.ins = `r${profile.stats.raids}-${world.nextUid++}`;
   return null;
 }
 
-// 取消保險（出發前）：退錢
+// 取消保險（出發前）：照現在的保費退錢（保了之後才升級保險顧問的話，退的會少一點）
 export function uninsure(world, profile, uid) {
   const it = carried(world.player).find((s) => s.uid === uid);
   if (!it || !it.ins) return '這件沒有保險';
   delete it.ins;
-  profile.money += premium(it);
+  profile.money += premium(it, profile);
   return null;
 }
 
@@ -61,7 +76,7 @@ export function uninsure(world, profile, uid) {
 export function departInsurance(profile) {
   const L = profile.loadout;
   const all = [...L.weapons, L.melee, L.armor, L.helmet, L.backpack, ...L.inv].filter(Boolean);
-  profile.insured = all.filter((d) => validToken(d.ins)).slice(0, INSURANCE.max).map((d) => ({ ...d }));
+  profile.insured = all.filter((d) => validToken(d.ins)).slice(0, insMax(profile)).map((d) => ({ ...d }));
 }
 
 // 這一局結束：tokens 是回得來的那幾件（'all' 全部）。回來的先放在商人那裡，回傳幾件

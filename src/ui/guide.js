@@ -11,7 +11,7 @@ export const GUIDES = {
       { text: '左邊臥室的倉庫箱按 E：存放東西', done: (c) => c.lootingStash },
       { text: 'Tab 打開背包，看看身上的東西', done: (c) => c.invOpen },
       { text: '大廳的商人按 E：賣貴重品、買子彈繃帶', done: (c) => c.shop === 'trade' },
-      { text: '工作間的工作檯按 E：修理、改造、升級', done: (c) => c.shop === 'bench' },
+      { text: '工作間的工作檯按 E：修理、改造、分解、升級', done: (c) => c.shop === 'bench' },
       { text: '南邊的靶場：可以試槍（不耗子彈）', done: (c) => c.rangeShot },
       { text: '東邊的門按 E 出發', done: (c) => c.deploy },
     ],

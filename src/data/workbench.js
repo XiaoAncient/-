@@ -38,15 +38,40 @@ export const BENCH_MATERIALS = [
 ];
 export const BENCH_POINTS_PER_SET = 20;
 
-// 修到滿要花多少：{ points, money, materials: { 物品 id: 數量 } }
-export function benchRepairCost(gear) {
+// 修到滿要花多少：{ points, money, materials: { 物品 id: 數量 } }。discount：工具組的修理費折扣（0～1）
+export function benchRepairCost(gear, discount = 0) {
   const points = Math.max(0, Math.ceil(gear.max - gear.dur));
   const sets = Math.ceil(points / BENCH_POINTS_PER_SET);
   const table = BENCH_MATERIALS.find((m) => gear.cls <= m.maxCls) ?? BENCH_MATERIALS[BENCH_MATERIALS.length - 1];
   const materials = {};
   for (const [id, n] of Object.entries(table.items)) if (sets > 0) materials[id] = n * sets;
-  return { points, money: points * (BENCH_COST_PER_POINT[gear.cls] ?? 60), materials };
+  return { points, money: Math.round(points * (BENCH_COST_PER_POINT[gear.cls] ?? 60) * (1 - discount)), materials };
 }
+
+// ---------- 分解（工作檯的「分解」分頁） ----------
+// 把用不到的東西拆成素材。拆出來的素材總共值「賣價 × 比例」，一定比直接賣給商人少（素材照原價收購）；
+// 好處是升級、修理缺的素材自己拆得出來。工具組升級會提高比例、降低修理費。
+export const DISMANTLE_RATE = [0.5, 0.65, 0.8]; // 工具組 0、1、2 級
+export const REPAIR_DISCOUNT = [0, 0.15, 0.3]; // 工具組 0、1、2 級：工作檯修理費打折
+
+// 拆成哪幾種素材、各佔幾成（加起來是 1）。照價值高的排前面：
+// 前面的湊不滿一個，零頭留給後面的（最後一種拿剩下的全部），所以便宜的東西大多拆出螺絲、膠帶。
+// 每種素材一次最多拆出一疊（例如螺絲 10 個、膠帶 5 個），很貴的東西拆了很虧，賣掉比較好
+export const DISMANTLE = {
+  weapon: [['loot_radio', 0.35], ['loot_powder', 0.15], ['loot_tape', 0.2], ['loot_screws', 0.3]],
+  melee: [['loot_tape', 0.4], ['loot_screws', 0.6]],
+  armor: [['loot_radio', 0.3], ['loot_tape', 0.4], ['loot_screws', 0.3]],
+  helmet: [['loot_radio', 0.3], ['loot_tape', 0.35], ['loot_screws', 0.35]],
+  backpack: [['loot_hide', 0.5], ['loot_tape', 0.5]],
+  ammo: [['loot_powder', 1]],
+};
+// 貴重品裡拆得開的（電子、機械類）；其他貴重品直接賣比較好
+export const DISMANTLE_ITEMS = {
+  loot_camera: [['loot_radio', 0.7], ['loot_battery', 0.3]],
+  loot_drive: [['loot_radio', 1]],
+  loot_lamp: [['loot_battery', 1]],
+  loot_pocketwatch: [['loot_screws', 1]],
+};
 
 // 修到滿（呼叫前要先確認錢和素材夠，並扣掉）
 export function benchRepair(gear) {

@@ -1,7 +1,7 @@
 import { F, B } from '../sim/tiles.js';
 import { extractStatus, extractDefs } from '../sim/raid.js';
 
-// 右上角的小地圖：只畫地形（路、水、建築、樹林），不畫敵人和箱子。
+// 右上角的小地圖：只畫地形（路、水、建築、樹林），不畫敵人；箱子只有蓋了情報桌才標（保險箱等）。
 // 北方朝上，以玩家為中心放大顯示附近一小塊；撤離點在範圍外時，在邊緣畫箭頭指過去。
 
 const PX = 2; // 每格幾個像素（放大）
@@ -31,6 +31,8 @@ const BLOCK_COLOR = {
   [B.WRECK]: [130, 82, 60],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
+// 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）
+const INTEL_COLOR = { safe: '#f4d03f', gunbox: '#e8743a', stash: '#c9a0ff' };
 
 export class Minimap {
   constructor(canvas) {
@@ -88,6 +90,21 @@ export class Minimap {
     ctx.drawImage(this.base, sx, sy, vw, vh, 0, 0, W, H);
     ctx.fillStyle = 'rgba(8,10,12,0.25)';
     ctx.fillRect(0, 0, W, H);
+
+    // 情報桌：保險箱（金色）、武器箱（橘色）、藏匿點（紫色）的小方塊，只畫看得到的範圍
+    if (world.intel > 0) {
+      for (const c of world.containers) {
+        const color = INTEL_COLOR[c.kind];
+        if (!color || (c.kind !== 'safe' && world.intel < 2)) continue;
+        const x = Math.round((c.x - sx) * PX);
+        const y = Math.round((c.y - sy) * PX);
+        if (x < 2 || y < 2 || x > W - 2 || y > H - 2) continue;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(x - 2, y - 2, 5, 5);
+        ctx.fillStyle = color;
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+      }
+    }
 
     // 合作模式的隊友：藍點（在範圍外就貼在邊緣）
     for (const m of world.mates ?? []) {

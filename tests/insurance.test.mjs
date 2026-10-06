@@ -92,9 +92,9 @@ test('保險（連線）：死了離開時，屍體上還在的送回來；被�
   // 還活著的人不能拿保險
   const c = join('C', L);
   assert.deepEqual(host.claimInsurance(c), []);
-  // 存檔：保險的記號最多 3 個，安全包裡的不算
+  // 存檔：保險的記號最多 5 個（保險顧問最高級），安全包裡的不算
   const p2 = newProfile();
-  p2.loadout.inv = ['rifle_ar', 'rifle_556', 'smg_worn', 'pistol_service'].map((id, i) => ({ id, n: 1, ins: `x${i}` }));
+  p2.loadout.inv = ['rifle_ar', 'rifle_556', 'smg_worn', 'pistol_service', 'rifle_carbine', 'shotgun_pump'].map((id, i) => ({ id, n: 1, ins: `x${i}` }));
   const s = sanitizeProfile(JSON.parse(JSON.stringify(p2)));
-  assert.equal(s.loadout.inv.filter((d) => d.ins).length, 3);
+  assert.equal(s.loadout.inv.filter((d) => d.ins).length, 5);
 });

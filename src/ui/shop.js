@@ -2,14 +2,14 @@ import { ITEMS, RARITY, CATEGORY_NAME } from '../data/items.js';
 import { benchRepairCost } from '../data/workbench.js';
 import { describe } from './inventory.js';
 import { buy, sell, sellPrice, buyPack, aidReady, claimAid, AID_TEXT } from '../sim/trader.js';
-import { repairables, repairAtBench, countMaterial, affixables, rerollAffixes, refineAffixes, craftAmmo, reloaderLevel } from '../sim/bench.js';
+import { repairables, repairAtBench, countMaterial, affixables, rerollAffixes, refineAffixes, craftAmmo, reloaderLevel, repairDiscount, dismantlables, dismantleMaterials, dismantleAt, dismantleRate } from '../sim/bench.js';
 import { AMMO_RECIPES } from '../data/workbench.js';
 import { AMMO, WEAPONS } from '../data/items.js';
 import { REROLL_COST, REFINE_COST, affixText } from '../data/affixes.js';
 import { UPGRADES, UPGRADE_KEYS, cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
 import { buyUpgrade, nextLevel } from '../sim/upgrades.js';
 import { readTabs, mapPage, guidePage } from './reader.js';
-import { INSURANCE, insurable, premium, carried, insuredCount, insure, uninsure, claimInsurance } from '../sim/insurance.js';
+import { insurable, premium, carried, insuredCount, insure, uninsure, claimInsurance, insMax, insRate } from '../sim/insurance.js';
 
 // 安全屋的面板：和商人交易（trade）、工作檯（bench：修理、升級安全屋）。
 // 安全屋是這台電腦自己跑的（不連線），面板直接改玩家的背包、倉庫和錢，改完由 main.js 存檔。
@@ -32,7 +32,7 @@ export class ShopUI {
     this.world = null;
     this.profile = null;
     this.confirm = null; // 賣貴的東西要按兩次：{ uid, until }
-    this.tab = 'repair'; // 工作檯的分頁：repair 修理、affix 改造詞條、upgrade 升級
+    this.tab = 'repair'; // 工作檯的分頁：repair 修理、affix 改造詞條、ammo 做子彈、dismantle 分解、upgrade 升級
     root.hidden = true;
     root.innerHTML = `
       <div class="shop-panel">
@@ -172,6 +172,10 @@ export class ShopUI {
       E.title.textContent = '工作檯';
       E.body.replaceChildren(this.benchWrap(this.craftList()));
       E.help.textContent = '裝彈台幾級，就做得出幾階的子彈　幾階的子彈就要幾個火藥，高穿甲彈還要 1 個碳化鎢彈芯　素材先從背包拿，不夠再從倉庫拿　做好的放進背包，放不下就放倉庫　ESC 或 E 關閉';
+    } else if (this.tab === 'dismantle') {
+      E.title.textContent = '工作檯';
+      E.body.replaceChildren(this.benchWrap(this.dismantleList()));
+      E.help.textContent = '分解：把背包、倉庫裡用不到的東西拆成素材（身上裝備的要先卸下來）　拆出來的素材一定比直接賣掉便宜，缺素材的時候再拆　槍裡的子彈會退回來　ESC 或 E 關閉';
     } else if (this.tab === 'upgrade') {
       E.title.textContent = '工作檯';
       E.body.replaceChildren(this.benchWrap(this.upgradeList()));
@@ -182,7 +186,7 @@ export class ShopUI {
       const rows = repairables(p, stash);
       for (const { it, where } of rows) {
         const d = ITEMS[it.id];
-        const cost = benchRepairCost(it);
+        const cost = benchRepairCost(it, repairDiscount(this.profile));
         const row = el('div', 'bench-row');
         row.append(this.cell(it, { kind: 'bench', uid: String(it.uid) }));
         const info = el('div', 'bench-info');
@@ -216,16 +220,18 @@ export class ShopUI {
   insuranceBox(p) {
     const box = el('div', 'ins-box');
     const n = insuredCount(p);
-    box.append(el('h4', '', `裝備保險（${n}/${INSURANCE.max}）：死掉、失蹤時送回來，但被別人撿走就回不來。保費是價值的 ${Math.round(INSURANCE.rate * 100)}%，只保這一局`));
+    const max = insMax(this.profile);
+    box.append(el('h4', '', `裝備保險（${n}/${max}）：死掉、失蹤時送回來，但被別人撿走就回不來。保費是價值的 ${Math.round(insRate(this.profile) * 100)}%，只保這一局`));
     const list = el('div', 'ins-list');
     for (const it of carried(p).filter(insurable)) {
       const row = el('div', 'ins-row');
       row.append(this.cell(it, { kind: 'insitem', uid: String(it.uid) }));
       row.append(el('span', 'ins-name', ITEMS[it.id].name));
-      const b = el('button', 'bench-go', it.ins ? `取消（退 ${money(premium(it))}）` : `保險 ${money(premium(it))}`);
+      const cost = money(premium(it, this.profile));
+      const b = el('button', 'bench-go', it.ins ? `取消（退 ${cost}）` : `保險 ${cost}`);
       b.dataset.kind = it.ins ? 'unins' : 'ins';
       b.dataset.uid = String(it.uid);
-      b.disabled = !it.ins && n >= INSURANCE.max;
+      b.disabled = !it.ins && n >= max;
       row.append(b);
       list.append(row);
     }
@@ -257,7 +263,7 @@ export class ShopUI {
   // 工作檯的分頁按鈕
   tabs() {
     const bar = el('div', 'bench-tabs');
-    for (const [k, name] of [['repair', '修理護甲'], ['affix', '改造詞條'], ['ammo', '做子彈'], ['upgrade', '升級安全屋']]) {
+    for (const [k, name] of [['repair', '修理護甲'], ['affix', '改造詞條'], ['ammo', '做子彈'], ['dismantle', '分解'], ['upgrade', '升級安全屋']]) {
       const b = el('button', `bench-tab${this.tab === k ? ' on' : ''}`, name);
       b.dataset.kind = 'tab';
       b.dataset.tab = k;
@@ -353,6 +359,39 @@ export class ShopUI {
     return list;
   }
 
+  // 分解：背包、倉庫裡拆得開的東西，每件拆出什麼、直接賣多少
+  dismantleList() {
+    const p = this.world.player;
+    const stash = this.world.stash;
+    const list = el('div', 'bench-list');
+    const tools = UPGRADES.tools;
+    const lv = cleanUpgrades(this.profile.upgrades).tools;
+    list.append(el('div', 'bench-cost', `${tools.name} ${lv} 級：拆出來的素材值賣價的 ${Math.round(dismantleRate(this.profile) * 100)}%${lv < tools.levels.length ? '（到「升級安全屋」升級可以拆得更多）' : ''}`));
+    const rows = dismantlables(p, stash);
+    for (const { it, where } of rows) {
+      const d = ITEMS[it.id];
+      const got = dismantleMaterials(it, this.profile);
+      const row = el('div', `bench-row${got.length ? '' : ' dim'}`);
+      row.append(this.cell(it, { kind: 'bench', uid: String(it.uid) }));
+      const info = el('div', 'bench-info');
+      const name = el('div', 'bench-name', `${d.name}${it.n > 1 ? ` ×${it.n}` : ''}（${where}）`);
+      name.style.color = RARITY[d.rarity].color;
+      info.append(name);
+      const ammo = d.cat === 'weapon' && it.mag > 0 && ITEMS[it.ammoId] ? `　槍裡的 ${it.mag} 發${ITEMS[it.ammoId].name}退回來` : '';
+      info.append(el('div', 'bench-cost', got.length ? `拆出：${got.map((g) => `${ITEMS[g.id].name} ×${g.n}`).join('、')}${ammo}` : '太便宜了，拆不出東西'));
+      info.append(el('div', 't-desc', `直接賣：${money(sellPrice({ ...it, mag: 0 }))}${it.ins ? '　保了險（要先到商人那裡取消）' : ''}`));
+      row.append(info);
+      const btn = el('button', 'bench-go', '分解');
+      btn.dataset.kind = 'dismantle';
+      btn.dataset.uid = String(it.uid);
+      btn.disabled = !got.length || Boolean(it.ins);
+      row.append(btn);
+      list.append(row);
+    }
+    if (!rows.length) list.append(el('div', 'shop-empty', '背包、倉庫裡沒有拆得開的東西（槍、近戰武器、防彈衣、頭盔、背包、子彈、相機之類的電子產品）'));
+    return list;
+  }
+
   // 安全屋升級：每一項的等級、效果、下一級的價格
   upgradeList() {
     const p = this.world.player;
@@ -431,7 +470,7 @@ export class ShopUI {
       const err = claimAid(this.world, this.profile);
       this.say(err ?? `領到了：${AID_TEXT}`, Boolean(err));
     } else if (k === 'tab') {
-      this.tab = ['upgrade', 'affix', 'ammo'].includes(t.dataset.tab) ? t.dataset.tab : 'repair';
+      this.tab = ['upgrade', 'affix', 'ammo', 'dismantle'].includes(t.dataset.tab) ? t.dataset.tab : 'repair';
       this.say('');
     } else if (k === 'reroll' || k === 'refine') {
       const uid = Number(t.dataset.uid);
@@ -443,6 +482,21 @@ export class ShopUI {
       const res = craftAmmo(this.world, this.profile, id);
       if (res.err) this.say(res.err, true);
       else this.say(`做好了：${ITEMS[id].name} ×${res.n}${res.toStash ? '（背包放不下的放進倉庫）' : ''}`);
+    } else if (k === 'dismantle') {
+      const uid = Number(t.dataset.uid);
+      const it = dismantlables(p, stash).find((r) => r.it.uid === uid)?.it;
+      if (!it) return;
+      // 貴的東西要按兩次才拆，避免手滑
+      if (sellPrice(it) >= 1000 && !(this.confirm && this.confirm.uid === uid && this.confirm.until > performance.now())) {
+        this.confirm = { uid, until: performance.now() + 2000 };
+        this.say(`再按一次分解 ${ITEMS[it.id].name}（直接賣是 ${money(sellPrice({ ...it, mag: 0 }))}）`);
+        return;
+      }
+      this.confirm = null;
+      const name = ITEMS[it.id].name;
+      const res = dismantleAt(this.world, this.profile, uid);
+      if (res.err) this.say(res.err, true);
+      else this.say(`拆了${name}：${res.got.map((g) => `${ITEMS[g.id].name} ×${g.n}`).join('、')}${res.toStash ? '（背包放不下的放進倉庫）' : ''}`);
     } else if (k === 'upgrade') {
       const key = t.dataset.key;
       const err = buyUpgrade(this.world, this.profile, key);
@@ -466,7 +520,7 @@ export class ShopUI {
       const s = this.profile.trader?.stock[Number(t.dataset.i)];
       return s ? { it: { id: s.id, n: s.n, ...(ITEMS[s.id].cat === 'weapon' ? { mag: 0 } : {}) }, price: `買：${money(s.price * buyPack(s.id))}（${buyPack(s.id) > 1 ? `${buyPack(s.id)} 發` : '1 個'}）　還有 ${s.n}` } : null;
     }
-    const list = k === 'inv' ? p.inv : k === 'stash' ? this.world.stash.items : [...repairables(p, this.world.stash), ...affixables(p, this.world.stash)].map((r) => r.it);
+    const list = k === 'inv' ? p.inv : k === 'stash' ? this.world.stash.items : k === 'insitem' ? carried(p) : [...repairables(p, this.world.stash), ...affixables(p, this.world.stash), ...dismantlables(p, this.world.stash)].map((r) => r.it);
     const it = list.find((s) => s.uid === uid);
     return it ? { it, price: k === 'bench' ? '' : `賣：${money(sellPrice(it))}` } : null;
   }
@@ -474,7 +528,7 @@ export class ShopUI {
   onHover(e) {
     if (!this.world || !this.open) return;
     const t = e.target.closest('[data-kind]');
-    const found = t && !['repair', 'tab', 'upgrade', 'reroll', 'refine', 'craft', 'aid'].includes(t.dataset.kind) ? this.itemAt(t) : null;
+    const found = t && !['repair', 'tab', 'upgrade', 'reroll', 'refine', 'craft', 'aid', 'dismantle', 'ins', 'unins', 'insback', 'rtab'].includes(t.dataset.kind) ? this.itemAt(t) : null;
     if (!found) return this.hideTip();
     const { it, price } = found;
     const d = ITEMS[it.id];
