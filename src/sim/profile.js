@@ -13,6 +13,13 @@ import { cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
 //   - 讀檔一律經過 sanitizeProfile：存檔被改壞、亂改也不會讓遊戲出錯
 
 export const SAVE_VERSION = 1;
+
+// 靶子能穿的防彈衣（照等級排）：沒有、1～6 級
+export const RANGE_ARMORS = [null, ...Object.keys(ITEMS).filter((id) => ITEMS[id].cat === 'armor').sort((a, b) => ITEMS[a].cls - ITEMS[b].cls)];
+function cleanRangeArmor(v) {
+  if (!Array.isArray(v) || v.length !== 3) return null;
+  return v.map((id) => (typeof id === 'string' && RANGE_ARMORS.includes(id) ? id : null));
+}
 export const START_MONEY = 1500;
 export const STASH_SLOTS = 60; // 倉庫格數（安全屋升級「倉庫擴建」會再加）
 const MAX_STASH = 200;
@@ -42,6 +49,7 @@ export function newProfile() {
     aidOk: true, // 免費補給：現在可以領（領了就變 false，打完一局「有算」的才又變 true）
     quickbar: [...DEFAULT_QUICKBAR], // 快捷欄 4～8：每格放一種醫療用品（id），沒放是 null
     nextSeed: 0, // 下一局單人的種子（0 是還沒擲）：先擲好，情報桌才能在出發前說哪些撤離點會開
+    rangeArmor: null, // 靶場三個靶子的防彈衣（null 是照原本的；靶場升級之後可以換）
     insured: [], // 這一局保了險的東西（出發時的樣子）
     insReturn: [], // 保險送回來、還沒領的東西（到商人那裡領）
   };
@@ -93,6 +101,7 @@ export function sanitizeProfile(raw) {
     aidOk: typeof r.aidOk === 'boolean' ? r.aidOk : int(r.aidRaid, -1, 1e7, -1) !== stats.raids,
     quickbar: cleanQuickbar(r.quickbar),
     nextSeed: Number.isInteger(r.nextSeed) && r.nextSeed > 0 && r.nextSeed <= 0x7fffffff ? r.nextSeed : 0,
+    rangeArmor: cleanRangeArmor(r.rangeArmor),
     insured: (Array.isArray(r.insured) ? r.insured.slice(0, 5) : []).map((d) => cleanItem(d)).filter((d) => d && d.ins),
     insReturn: (Array.isArray(r.insReturn) ? r.insReturn.slice(0, 20) : []).map((d) => cleanItem(d)).filter(Boolean).map(({ ins, ...rest }) => rest),
   };

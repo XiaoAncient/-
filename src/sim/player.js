@@ -182,6 +182,8 @@ export function updatePlayer(world, p, rawInput, dt) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });
       } else if (t && t.kind === 'read') {
         world.events.push({ type: 'ui', ui: 'read', what: t.what, id: p.id });
+      } else if (t && t.kind === 'rangeTarget') {
+        world.events.push({ type: 'ui', ui: 'range', target: t.id, id: p.id });
       }
     }
   }

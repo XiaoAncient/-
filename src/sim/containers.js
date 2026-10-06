@@ -274,6 +274,8 @@ export function findInteractable(world, p) {
   // 商人：隔著櫃台也能交易
   for (const e of world.entities) {
     if (e.kind === 'merchant') consider({ kind: 'trader', x: e.x - 0.5, y: e.y - 0.5, id: e.id }, e.x, e.y, -9999, -9999, 2.8);
+    // 安全屋的靶子：按 E 換護甲（靶場升級）
+    if (e.kind === 'target' && world.safehouse) consider({ kind: 'rangeTarget', id: e.id, cls: e.armor ? e.armor.cls : 0 }, e.x, e.y, -9999, -9999, 1.6);
   }
   return best;
 }

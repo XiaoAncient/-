@@ -20,8 +20,9 @@ import { makeItem, capacity } from './sim/inventory.js';
 import { SIM_DT, VIEW_W, VIEW_H, DEFAULT_SEED, GAME_VERSION } from './config.js';
 import { NetClient, queryServer } from './net/client.js';
 import { NET_PORT, cleanCode } from './net/protocol.js';
-import { createSafehouse, syncProfile } from './sim/safehouse.js';
-import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, loadoutValue, dumpLoadout, dumpItems, cleanQuickbar } from './sim/profile.js';
+import { createSafehouse, syncProfile, cycleTargetArmor } from './sim/safehouse.js';
+import { medbayRepair } from './sim/upgrades.js';
+import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, loadoutValue, dumpLoadout, dumpItems, cleanQuickbar, stashSlots } from './sim/profile.js';
 import { refreshTrader, aidReady, aidAfterRaid, AID_TEXT } from './sim/trader.js';
 import { ShopUI } from './ui/shop.js';
 import { Guide } from './ui/guide.js';
@@ -131,6 +132,7 @@ let saveSig = ''; // 上次存檔的內容（沒變就不用再存）
 let syncT = 0;
 let raidKills = 0;
 let raidStartMs = 0;
+let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
 let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
 const shop = new ShopUI(document.getElementById('shop'), icons);
@@ -298,6 +300,8 @@ function toSafehouse(notice = '') {
   // 這一局的免費補給還沒領：提醒一下
   if (!notice && aidReady(profile)) notice = `商人那邊可以領免費補給：${AID_TEXT}`;
   if (!notice && profile.insReturn?.length) notice = '保險送回來的東西在商人那裡，記得去領';
+  if (!notice && medbayNote) notice = medbayNote;
+  medbayNote = '';
   if (net) {
     const c = net;
     net = null;
@@ -363,6 +367,11 @@ function handleUi(ev) {
   if (ev.ui === 'trader') shop.show('trade');
   else if (ev.ui === 'bench') shop.show('bench');
   else if (ev.ui === 'read') shop.show('read', ev.what);
+  else if (ev.ui === 'range') {
+    const res = cycleTargetArmor(world, profile, ev.target);
+    hud.toast(res.err ?? `換好了：${res.name}`, res.err ? '#e0a040' : '#8ad4f8', 2);
+    if (!res.err) saveProfile();
+  }
   else if (ev.ui === 'exit') openDeploy();
 }
 
@@ -758,6 +767,8 @@ function showExtract() {
   });
   if (profile && profile.inRaid) {
     profile.loadout = dumpLoadout(p);
+    const fixed = medbayRepair(profile); // 醫療站：回來時修護甲
+    if (fixed) medbayNote = `醫療站把護甲修好了 ${fixed} 點`;
     profile.inRaid = false;
     profile.stats.extracts++;
     profile.stats.kills += raidKills;
@@ -1038,6 +1049,13 @@ function runAutotest() {
         world.player.inv.push(makeItem(world, 'loot_powder', 5), makeItem(world, 'loot_core', 1));
       }
       if (params.get('rich') === '1') profile.money = 50000;
+      // bigstash=1：倉庫擴建到最高級、塞 150 件東西（看倉庫很大時的畫面）
+      if (params.get('bigstash') === '1') {
+        profile.upgrades.stash = UPGRADES.stash.levels.length;
+        world.stash.capacity = stashSlots(profile);
+        while (world.stash.items.length < 150) world.stash.items.push(makeItem(world, Object.keys(ITEMS)[world.stash.items.length % 90], 1));
+        world.stash.revealed = world.stash.items.length;
+      }
     }
     // intel=1 或 2：情報桌的等級（小地圖標出保險箱等）；menu=deploy 時出發畫面寫撤離點
     if (params.has('intel')) {

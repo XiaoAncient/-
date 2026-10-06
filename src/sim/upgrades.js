@@ -1,5 +1,5 @@
 import { ITEMS } from '../data/items.js';
-import { UPGRADES, cleanUpgrades, perksOf } from '../data/upgrades.js';
+import { UPGRADES, cleanUpgrades, perksOf, upgradeBonus, MEDBAY_REPAIR } from '../data/upgrades.js';
 import { PLAYER } from '../config.js';
 import { countMaterial, takeMaterial } from './bench.js';
 import { stashSlots } from './profile.js';
@@ -43,4 +43,19 @@ export function applyUpgrades(world, profile) {
   p.maxHp = PLAYER.hp + perks.health;
   p.hp = p.maxHp;
   if (world.stash) world.stash.capacity = stashSlots(profile);
+}
+
+// 醫療站：撤離成功時，存檔裡身上（裝備欄、背包）的防彈衣、頭盔修一部分。回傳總共修了幾點
+export function medbayRepair(profile) {
+  const pct = MEDBAY_REPAIR[upgradeBonus(profile.upgrades, 'medbay')] ?? 0;
+  if (pct <= 0) return 0;
+  const L = profile.loadout;
+  let fixed = 0;
+  for (const d of [L.armor, L.helmet, ...L.inv]) {
+    if (!d || (ITEMS[d.id]?.cat !== 'armor' && ITEMS[d.id]?.cat !== 'helmet') || !(d.max > 0) || !(d.dur < d.max)) continue;
+    const add = Math.min(d.max - d.dur, Math.ceil(d.max * pct));
+    d.dur = Math.round((d.dur + add) * 10) / 10;
+    fixed += add;
+  }
+  return Math.round(fixed);
 }

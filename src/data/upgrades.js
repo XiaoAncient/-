@@ -36,6 +36,8 @@ export const UPGRADES = {
       { money: 2000, mats: { loot_screws: 3, loot_tape: 1 }, bonus: 20 },
       { money: 6000, mats: { loot_screws: 6, loot_tape: 2 }, bonus: 40 },
       { money: 14000, mats: { loot_screws: 10, loot_tape: 3, loot_battery: 2 }, bonus: 60 },
+      { money: 26000, mats: { loot_screws: 12, loot_tape: 4, loot_battery: 3, loot_radio: 1 }, bonus: 90 },
+      { money: 45000, mats: { loot_screws: 15, loot_tape: 5, loot_radio: 3 }, bonus: 120 },
     ],
   },
 };
@@ -107,6 +109,28 @@ UPGRADES.attach = {
     { money: 10000, mats: { loot_screws: 6, loot_battery: 2, loot_radio: 1 }, bonus: 2 },
     { money: 22000, mats: { loot_radio: 3, loot_battery: 3, loot_core: 1 }, bonus: 3 },
   ],
+};
+
+// 醫療站：撤離成功回到安全屋時，身上（裝備欄、背包）的防彈衣、頭盔自動修一部分（照最大耐久的比例，不會降低最大耐久）。
+// 生命本來每一局出發都是滿的，所以不用補。比例在 MEDBAY_REPAIR
+export const MEDBAY_REPAIR = [0, 0.15, 0.3, 0.5];
+UPGRADES.medbay = {
+  name: '醫療站', what: '回來時修護甲',
+  desc: '一張病床、一些工具。撤離成功回到安全屋時，身上和背包裡的防彈衣、頭盔自動修一點（不會降低最大耐久）。',
+  labels: ['還沒有', '修最大耐久的 15%', '修 30%', '修 50%'],
+  levels: [
+    { money: 5000, mats: { loot_tape: 3, med_bandage: 3 }, bonus: 1 },
+    { money: 12000, mats: { loot_tape: 4, med_firstaid: 2, loot_battery: 2 }, bonus: 2 },
+    { money: 24000, mats: { loot_tape: 4, med_military: 2, loot_radio: 2 }, bonus: 3 },
+  ],
+};
+
+// 靶場升級：走到靶子旁邊按 E 換它的防彈衣（沒有、1～6 級），看每種子彈打不同護甲的傷害
+UPGRADES.range = {
+  name: '靶場升級', what: '靶子的護甲',
+  desc: '多買幾件防彈衣掛在靶子上。走到靶子旁邊按 E 換護甲（沒有、1～6 級），試試看每種子彈打得穿哪幾級。',
+  labels: ['不能換', '靶子可以換防彈衣（沒有、1～6 級）'],
+  levels: [{ money: 3000, mats: { loot_screws: 4, loot_tape: 1 }, bonus: 1 }],
 };
 
 export const UPGRADE_KEYS = Object.keys(UPGRADES);

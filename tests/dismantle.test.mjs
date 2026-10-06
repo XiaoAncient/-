@@ -165,7 +165,7 @@ test('情報桌：出發前算的撤離點和真的開局一樣；下一局的�
 });
 
 test('升級清單：工具組、保險顧問、情報桌都有，每一級都有說明', () => {
-  for (const k of ['tools', 'broker', 'intel', 'attach']) {
+  for (const k of ['tools', 'broker', 'intel', 'attach', 'medbay', 'range']) {
     assert.ok(UPGRADE_KEYS.includes(k));
     const u = UPGRADES[k];
     assert.equal(u.labels.length, u.levels.length + 1, `${k} 每一級的說明`);

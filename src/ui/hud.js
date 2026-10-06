@@ -327,6 +327,7 @@ export class Hud {
     else if (target && target.kind === 'bench') text = 'E　工作檯（修理・改造・配件・做子彈・分解・升級）';
     else if (target && target.kind === 'exit') text = 'E　出發';
     else if (target && target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
+    else if (target && target.kind === 'rangeTarget') text = `E　換靶子的護甲（現在：${target.cls ? `${target.cls} 級` : '沒有'}）`;
     else if (target && target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;
     this.set('prompt', text, (v) => {
       this.el.prompt.textContent = v;
