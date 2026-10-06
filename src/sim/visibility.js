@@ -19,7 +19,8 @@ export function coverHides(map, vx, vy, t) {
   const ux = dx / d;
   const uy = dy / d;
   for (let s = 0.25; s <= COVER.reach; s += 0.125) {
-    if (map.getBlock(Math.floor(t.x + ux * s), Math.floor(t.y + uy * s)) === B.BARRIER) return true;
+    const b = map.getBlock(Math.floor(t.x + ux * s), Math.floor(t.y + uy * s));
+    if (b === B.BARRIER || b === B.BARRIER_DMG) return true;
   }
   return false;
 }

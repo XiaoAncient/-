@@ -44,6 +44,7 @@ export const B = {
   CAVE: 24, // 岩壁：坑道、山壁（和牆一樣擋住一切）
   MAPTABLE: 25, // 安全屋的地圖桌（看所有地圖）
   BOARD: 26, // 安全屋牆上的筆記（基礎知識）
+  BARRIER_DMG: 27, // 被打到一半的沙包（一樣擋子彈，再打就沒了）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -75,6 +76,7 @@ export const BLOCK_INFO = [
   { name: '岩壁', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '地圖桌', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '牆上的筆記', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '破掉的沙包', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）

@@ -27,6 +27,7 @@ const BLOCK_COLOR = {
   [B.FENCE]: [120, 110, 90],
   [B.DEEP]: [22, 44, 58],
   [B.BARRIER]: [160, 140, 96],
+  [B.BARRIER_DMG]: [140, 120, 84],
   [B.WRECK]: [130, 82, 60],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };

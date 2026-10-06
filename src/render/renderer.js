@@ -807,6 +807,16 @@ export class Renderer {
           case B.BARRIER:
             this.drawSandbags(g, X, Y, x, y);
             break;
+          case B.BARRIER_DMG:
+            // 被打到一半：沙包破了、漏沙
+            this.drawSandbags(g, X, Y, x, y);
+            g.fillStyle = 'rgba(20,16,10,0.55)';
+            g.fillRect(X + 3, Y + 2, 3, 4);
+            g.fillRect(X + 10, Y + 7, 4, 3);
+            g.fillStyle = '#b8a67a';
+            g.fillRect(X + 2, Y + 13, 5, 2);
+            g.fillRect(X + 11, Y + 12, 3, 2);
+            break;
           case B.WRECK:
             this.drawWreck(g, X, Y, x, y);
             break;

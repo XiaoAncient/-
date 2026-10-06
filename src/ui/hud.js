@@ -215,6 +215,7 @@ export class Hud {
       else if (ev.type === 'extractClose' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}開走了`, '#d6cfbf', 2);
       else if (ev.type === 'extractOpen' && ev.kind === 'generator') this.toast('流籠可以用了', '#7af098', 2.5);
       else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
+      else if (ev.type === 'throw' && ev.kind === 'frag' && ev.id !== p.id && Math.hypot(ev.x - p.x, ev.y - p.y) < 22) this.toast('小心！有人丟手榴彈', '#ff8a3a', 1.6);
       else if (ev.type === 'downed') this.toast(ev.id === p.id ? '你倒地了！等隊友來扶（30 秒）' : `${world.byId.get(ev.id)?.name ?? '隊友'} 倒地了！快去扶他（按住 E）`, '#ff5a3a', 3);
       else if (ev.type === 'revived') this.toast(ev.id === p.id ? '你被扶起來了' : ev.by === p.id ? '扶起來了' : `${world.byId.get(ev.id)?.name ?? '隊友'} 被扶起來了`, '#7af098', 2);
     }

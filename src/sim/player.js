@@ -62,6 +62,8 @@ export function updatePlayer(world, p, rawInput, dt) {
     const dy = input.aimY - p.y;
     if (dx * dx + dy * dy > 0.01) p.angle = Math.atan2(dy, dx);
   }
+  // 準心在地圖上的位置（瞄在沙袋後面的人身上，子彈才會越過他的沙袋）
+  p.aimPt = Number.isFinite(input.aimX) && Number.isFinite(input.aimY) ? { x: input.aimX, y: input.aimY } : null;
   p.aiming = input.aiming && !p.using;
   if (input.crouchPressed) p.crouching = !p.crouching;
   if (input.slot >= 0 && switchWeapon(p, input.slot)) cancelUse(p);

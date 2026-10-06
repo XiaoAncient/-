@@ -39,6 +39,7 @@ const S = {
   bleedStop: { id: 'id' },
   dryfire: { id: 'id' },
   downed: { id: 'id', by: 'id', x: 'pos', y: 'pos' },
+  barrierBreak: { x: 'pos', y: 'pos' },
   revived: { id: 'id', by: 'id', x: 'pos', y: 'pos' },
   generatorStart: { id: 'id' },
   useStart: { id: 'id', item: 'item' },

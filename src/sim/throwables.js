@@ -1,3 +1,4 @@
+import { damageBarrier, SANDBAG } from './cover.js';
 import { THROWABLES, ITEMS } from '../data/items.js';
 import { BLOCK_INFO, B, BULLETPROOF } from './tiles.js';
 import { castRayMask, lineClear } from './visibility.js';
@@ -108,6 +109,14 @@ function detonate(world, g) {
   // 丟的人可能已經死了、離開了：一樣算他的
   const source = world.byId.get(g.owner) ?? { id: g.owner, kind: 'player', name: g.ownerName || '玩家', x: g.x, y: g.y };
   const blast = { ...source, x: g.x, y: g.y }; // 受傷的方向是從爆炸點過來
+  // 附近的沙袋扣耐久（越近扣越多）
+  const r = Math.ceil(def.radius);
+  for (let ty = Math.floor(g.y) - r; ty <= Math.floor(g.y) + r; ty++) {
+    for (let tx = Math.floor(g.x) - r; tx <= Math.floor(g.x) + r; tx++) {
+      const d = Math.hypot(tx + 0.5 - g.x, ty + 0.5 - g.y);
+      if (d <= def.radius) damageBarrier(world, tx, ty, SANDBAG.blast * (1 - d / (def.radius + 1)));
+    }
+  }
   for (const e of world.entities.slice()) {
     if (e.dead || e.hp === undefined) continue;
     const d = Math.hypot(e.x - g.x, e.y - g.y);

@@ -3,6 +3,7 @@ import { NOISE } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK } from './tiles.js';
 import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
 import { emitNoise, QUIET_SHOT, QUIET_FUZZ, DEATH_THUD } from './noise.js';
+import { bulletRay, damageBarrier } from './cover.js';
 import { makeItem, addItem, pickAmmoType, takeAmmo, capacity, roomCount } from './inventory.js';
 import { dropToGround, makeCorpseContainer, putInStash } from './containers.js';
 import { BLEED_RATE } from './medical.js';
@@ -221,6 +222,8 @@ export function fire(world, e, angle, aiming, moving) {
       dx: Math.cos(a), dy: Math.sin(a),
       speed: def.speed, left: def.range, traveled: 0,
       shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen, dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet,
+      ox: e.x, oy: e.y, // 從哪裡開的槍（自己身邊的沙袋，子彈從上面飛過去）
+      aim: e.kind === 'player' && e.aimPt ? e.aimPt : null, // 玩家的準心（瞄在沙袋後面的人身上，子彈越過他的沙袋）
     });
   }
   emitNoise(world, e.x, e.y, def.noise, 'gun', e.id);
@@ -263,8 +266,8 @@ export function updateBullets(world, dt) {
 
 function stepBullet(world, b, dt) {
   const step = Math.min(b.speed * dt, b.left);
-  const wall = castRayMask(world.map, BULLETPROOF, b.x, b.y, b.dx, b.dy, step, wallRay);
-  let dist = wall.dist;
+  const wall = bulletRay(world, b, step); // 沙袋：自己的、瞄準越過的飛過去
+  let dist = wall.hit ? wall.dist : step;
   let target = null;
   for (const o of world.entities) {
     if (o.id === b.shooter || o.dead || o.hp === undefined) continue;
@@ -284,6 +287,7 @@ function stepBullet(world, b, dt) {
     return false;
   }
   if (wall.hit) {
+    if (wall.barrier) damageBarrier(world, wall.tx, wall.ty, (b.dmg ?? 10) * (b.dmgMul ?? 1)); // 打在沙袋上：扣耐久
     emitNoise(world, b.x, b.y, NOISE.impact, 'impact', b.shooter);
     world.events.push({ type: 'bulletEnd', x: b.x, y: b.y, hit: 'wall' });
     return false;

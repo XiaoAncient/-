@@ -1,3 +1,4 @@
+import { sandbagNests } from './cover.js';
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { Rng, fbm, hash2 } from './rng.js';
@@ -474,5 +475,7 @@ export function generateMap(seed) {
 
   // 暫時的出生點：依種子從規劃的出生點挑一個（階段 3 會依人數分配）
   const s = SPAWNS[new Rng((seed + 9) >>> 0).int(0, SPAWNS.length - 1)];
+  // 空地上多放一些沙袋掩體（用另外的亂數，原本的地圖不變）
+  sandbagNests(map, new Rng((seed + 777) >>> 0), 30, [...SPAWNS, ...EXTRACTS], npcSpawns);
   return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks };
 }

@@ -1,3 +1,4 @@
+import { sandbagNests } from './cover.js';
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { Rng, fbm, hash2 } from './rng.js';
@@ -353,5 +354,7 @@ export function generateMine(seed) {
   add('bear', 178.5, 167.5);
 
   const s = MINE_SPAWNS[new Rng((seed + 9) >>> 0).int(0, MINE_SPAWNS.length - 1)];
+  // 空地上多放一些沙袋掩體（用另外的亂數，原本的地圖不變）
+  sandbagNests(map, new Rng((seed + 777) >>> 0), 20, [...MINE_SPAWNS, ...MINE_EXTRACTS], npcSpawns);
   return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks };
 }

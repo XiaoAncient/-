@@ -134,6 +134,12 @@ export function createWorld(seed, custom, opts = {}) {
   return world;
 }
 
+// 位置決定的 0～1 亂數（不用遊戲的亂數，原本的東西不會變）
+function posRoll(x, y) {
+  const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+
 // 裝備的權重表只留 max 級以下的（0 = 不限）；全部都超過就用 fallback
 function capGear(table, max, fallback) {
   if (!max) return table;
@@ -177,8 +183,17 @@ function makeHuman(world, loot, s, type) {
   }
   const gun = item(weapon);
   gun.ammoId = ammoId;
+  // 手榴彈：放在身上（沒丟完死了會留在屍體上）。拾荒者一成的人有 1 顆（用位置決定，不動到原本的亂數）
+  const nades = def.grenades ?? (type === 'scav' && posRoll(s.x, s.y) < 0.1 ? 1 : 0);
+  const inv = [];
+  if (nades > 0) {
+    const g = item('throw_frag', nades);
+    g.n = nades;
+    inv.push(g);
+  }
   return {
     kind: 'npc',
+    inv,
     type,
     name: def.name,
     boss: Boolean(def.boss),

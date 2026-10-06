@@ -1,3 +1,5 @@
+import { coveredFrom } from './cover.js';
+import { throwItem, THROW_RANGE } from './throwables.js';
 import { NPC, NPC_SKILL, NOISE } from '../config.js';
 import { B, F, OPAQUE, OPAQUE_NO_BUSH, FLOOR_INFO, BLOCK_INFO } from './tiles.js';
 import { lineClear, angleDiff, coverHides } from './visibility.js';
@@ -59,6 +61,7 @@ export function pickTarget(world, e) {
 export function updateNpc(world, e, dt) {
   if (e.dead) return;
   updateWeaponTimers(world, e, dt);
+  if (e.nadeCd > 0) e.nadeCd -= dt;
   const bx = e.x;
   const by = e.y;
 
@@ -182,6 +185,48 @@ function toSearch(world, e, min, max) {
 
 function skillOf(e) {
   return NPC_SKILL[e.skill] ?? NPC_SKILL.normal;
+}
+
+// 手榴彈：有帶、自己 20 秒內沒丟過、全場 5 秒內沒有別人丟過、距離 4～14 格
+const NADE = { cd: 20, global: 5, min: 4, err: 1.5 };
+function canThrow(world, e, x, y) {
+  if ((e.nadeCd ?? 0) > 0 || !e.inv || !e.inv.some((s) => s.id === 'throw_frag' && s.n > 0)) return false;
+  if (world.time - (world.npcNadeAt ?? -99) < NADE.global) return false;
+  const d = Math.hypot(x - e.x, y - e.y);
+  return d >= NADE.min && d <= THROW_RANGE;
+}
+function throwNade(world, e, x, y) {
+  const tx = x + world.rng.range(-NADE.err, NADE.err);
+  const ty = y + world.rng.range(-NADE.err, NADE.err);
+  e.throwCd = 0;
+  e.angle = Math.atan2(ty - e.y, tx - e.x);
+  if (!throwItem(world, e, 'frag', tx, ty)) return false;
+  e.nadeCd = NADE.cd;
+  world.npcNadeAt = world.time;
+  emitNoise(world, e.x, e.y, 14, 'shout', e.id); // 丟之前喊一聲
+  return true;
+}
+
+// 繞過去：在他旁邊找一個看得到他、子彈不會被沙袋擋住的位置（離自己最近的）
+function flankSpot(world, e, p) {
+  const map = world.map;
+  const base = Math.atan2(e.y - p.y, e.x - p.x);
+  const r = Math.max(6, Math.min(11, Math.hypot(e.x - p.x, e.y - p.y)));
+  let best = null;
+  let bd = Infinity;
+  for (const off of [1, -1, 1.5, -1.5, 2, -2]) {
+    const x = p.x + Math.cos(base + off) * r;
+    const y = p.y + Math.sin(base + off) * r;
+    if (!map.inBounds(x, y) || map.isSolid(Math.floor(x), Math.floor(y))) continue;
+    if (!lineClear(map, OPAQUE, x, y, p.x, p.y)) continue;
+    if (coveredFrom(world, { id: e.id, x, y }, p)) continue;
+    const d = Math.hypot(x - e.x, y - e.y);
+    if (d < bd) {
+      bd = d;
+      best = { x, y };
+    }
+  }
+  return best;
 }
 
 export function enterCombat(world, e, pos, react) {
@@ -387,9 +432,15 @@ function combat(world, e, p, sees, dt) {
     e.lastSeen = { x: p.x, y: p.y };
     e.lastVel = { x: p.vx || 0, y: p.vy || 0 };
     e.lostT = 0;
+    e.nadeTried = false;
   } else {
     e.lostT += dt;
     if (e.lostT > 0.8) {
+      // 你躲起來了（跑進房子、躲到牆後）：有時候先丟一顆過去
+      if (!e.nadeTried) {
+        e.nadeTried = true;
+        if (canThrow(world, e, e.lastSeen.x, e.lastSeen.y) && world.rng.chance(0.4)) throwNade(world, e, e.lastSeen.x, e.lastSeen.y);
+      }
       // 哨兵不追：盯著你消失的方向一陣子，然後回崗位
       if (e.guard) {
         toSearch(world, e, 4, 7);
@@ -411,11 +462,30 @@ function combat(world, e, p, sees, dt) {
   }
   const at = sees ? e.aimAt : e.lastSeen;
   turnToward(e, Math.atan2(at.y - e.y, at.x - e.x), NPC.turnRate * dt);
+  // 你躲在沙袋後面：過一下子決定怎麼辦——丟手榴彈、繞過去找打得到的位置，或繼續打沙袋（打爛它）
+  const covered = sees && coveredFrom(world, e, p);
+  if (covered) e.coverT = (e.coverT ?? 0) + dt;
+  else if (sees) {
+    e.coverT = 0;
+    e.coverPlan = false;
+  }
+  if (covered && e.coverT > 1.2 && !e.coverPlan && !e.flank) {
+    e.coverPlan = true;
+    if (canThrow(world, e, p.x, p.y) && world.rng.chance(0.6)) throwNade(world, e, p.x, p.y);
+    else if (!e.guard && (e.type !== 'scav' || world.rng.chance(0.6))) {
+      const spot = flankSpot(world, e, p);
+      if (spot) {
+        e.flank = { x: spot.x, y: spot.y, t: 8 };
+        e.path = null;
+        e.repathT = 0;
+      }
+    }
+  }
   combatMove(world, e, sees, dt);
   if (e.burstCd > 0) e.burstCd -= dt;
   if (sees) {
     e.reactT -= dt;
-    if (e.reactT <= 0) shoot(world, e, p);
+    if (e.reactT <= 0 && !(e.flank && covered)) shoot(world, e, p); // 繞路的時候不浪費子彈打沙袋
   }
 }
 
@@ -431,6 +501,18 @@ function guessWhere(world, e) {
 
 // 戰鬥走位：太遠就靠近、太近就後退、中距離左右橫移
 function combatMove(world, e, sees, dt) {
+  // 正在繞過去：跑到那個位置（跑到了、跑不過去、太久了就停）
+  if (e.flank) {
+    e.flank.t -= dt;
+    e.goal = { x: e.flank.x, y: e.flank.y };
+    const r = followPath(world, e, NPC.speedJog, dt, false);
+    if (r !== 'moving' || e.flank.t <= 0) {
+      e.flank = null;
+      e.coverPlan = false;
+      e.coverT = 0;
+    }
+    return;
+  }
   const cw = currentWeapon(e);
   const d = Math.hypot(e.lastSeen.x - e.x, e.lastSeen.y - e.y);
   const want = cw ? Math.min(cw.def.range * 0.6, 9) : 6;

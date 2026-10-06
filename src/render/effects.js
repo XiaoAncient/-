@@ -94,6 +94,9 @@ export class Effects {
     const p = world.player;
     for (const ev of events) {
       switch (ev.type) {
+        case 'barrierBreak':
+          this.burst(ev.x, ev.y, 14, [184, 166, 122], 4, 0.6); // 沙包被打爛：沙子噴出來
+          break;
         case 'bulletEnd':
           if (ev.hit === 'wall') this.burst(ev.x, ev.y, 5, [230, 200, 120], 3, 0.25);
           break;

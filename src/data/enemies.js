@@ -26,6 +26,7 @@ export const ENEMIES = {
     armor: { armor_police: 40, armor_military: 45, armor_heavy: 15 },
     helmet: { none: 10, helmet_police: 50, helmet_military: 40 },
     ammoTier: { 1: 20, 2: 60, 3: 20 },
+    grenades: 2, // 帶幾顆手榴彈（躲在掩體後面、躲起來不出來時會丟）
   },
   boss: {
     name: '祠主', human: true, boss: true, hp: 200, skill: 'boss', carry: 'merc', desc: '霧神祠正殿的 Boss，兩個傭兵護衛。戰鬥步槍、重型防彈衣，非常準。一定帶著祭刀和偏殿的鑰匙。',
@@ -33,6 +34,7 @@ export const ENEMIES = {
     armor: { armor_heavy: 100 },
     helmet: { helmet_military: 100 },
     ammoTier: { 2: 100 },
+    grenades: 2,
     drops: [{ id: 'melee_ritual', chance: 1 }, { id: 'key_shrine', chance: 1 }, { id: 'loot_jade', chance: 0.5 }, { id: 'rifle_silenced', chance: 0.15 }],
   },
   foreman: {
@@ -41,6 +43,7 @@ export const ENEMIES = {
     armor: { armor_heavy: 100 },
     helmet: { helmet_visor: 100 },
     ammoTier: { 1: 60, 2: 40 },
+    grenades: 2,
     drops: [{ id: 'key_office', chance: 1 }, { id: 'loot_ingot', chance: 0.3 }, { id: 'rifle_silenced', chance: 0.15 }],
   },
   dog: {
