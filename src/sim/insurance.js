@@ -5,7 +5,7 @@ import { buildStash, dumpItems } from './profile.js';
 import { upgradeBonus } from '../data/upgrades.js';
 
 // 裝備保險：出發前在商人那裡保，最多 3 件（槍、近戰武器、防彈衣、頭盔、背包），保費是價值的 15%，只保這一局。
-// 死掉、失蹤時保了險的東西會送回來（到商人那裡領）；但被別人撿走的就回不來了。
+// 死掉、失蹤時保了險的東西會送回來（到商人那裡領，槍的彈匣是空的）；但被別人撿走的就回不來了。
 //   單人：沒有人會撿，一定回得來
 //   連線：離開這一局時，房主把屍體上還在的收回來送給你（已經被撿走的不會回來，也就不會變成兩份）
 export const INSURANCE = { max: 3, rate: 0.15, min: 50 };
@@ -79,11 +79,13 @@ export function departInsurance(profile) {
   profile.insured = all.filter((d) => validToken(d.ins)).slice(0, insMax(profile)).map((d) => ({ ...d }));
 }
 
-// 這一局結束：tokens 是回得來的那幾件（'all' 全部）。回來的先放在商人那裡，回傳幾件
+// 這一局結束：tokens 是回得來的那幾件（'all' 全部）。回來的先放在商人那裡，回傳幾件。
+// 槍送回來時彈匣是空的：出發時記下的彈匣不算（局裡退彈、換子彈退出來的子彈才不會變兩份）
 export function settleInsurance(profile, tokens) {
   const list = profile.insured ?? [];
   const back = tokens === 'all' ? list : list.filter((d) => Array.isArray(tokens) && tokens.includes(d.ins));
-  profile.insReturn = [...(profile.insReturn ?? []), ...back.map(({ ins, ...rest }) => rest)].slice(0, 20);
+  const empty = ({ ins, ...rest }) => (rest.mag !== undefined ? { ...rest, mag: 0 } : rest);
+  profile.insReturn = [...(profile.insReturn ?? []), ...back.map(empty)].slice(0, 20);
   profile.insured = [];
   return back.length;
 }

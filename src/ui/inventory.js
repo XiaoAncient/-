@@ -186,14 +186,14 @@ export class InventoryUI {
     }
     // 內容有變才重畫，不然每一幀都重建畫面太浪費
     const sig = JSON.stringify([
-      p.inv.map((s) => [s.uid, s.n]),
+      p.inv.map((s) => [s.uid, s.n, s.mag]), // 槍的彈匣（退彈）變了也要重畫
       (p.secure ?? []).map((s) => [s.uid, s.n]),
       secureSlots(p),
       SLOTS.map(([k]) => {
         const it = slotItem(p, k);
         return it ? [it.uid, it.mag, it.ammoId, Math.ceil(it.dur ?? 0)] : null;
       }),
-      c ? [c.id, c.revealed, c.items.map((s) => (s ? [s.uid, s.n] : null))] : null,
+      c ? [c.id, c.revealed, c.items.map((s) => (s ? [s.uid, s.n, s.mag] : null))] : null,
       p.using?.uid ?? null,
       this.quickBar(),
     ]);
@@ -299,8 +299,8 @@ export class InventoryUI {
     }
     const out = this.world.safehouse ? '放進倉庫' : '丟在地上';
     E.help.textContent = c
-      ? '點箱子的東西拿走（Shift：放進安全包、Ctrl：拿一半）　背包：左鍵 使用／裝備、右鍵 放進箱子　可以拖曳　E、Tab 或 ESC 關閉'
-      : `左鍵：使用／裝備　右鍵：${out}　Shift＋點：放進／拿出安全包　Ctrl＋點：切一半　拖曳：移動（拖到外面：${out}）　E、Tab 或 ESC 關閉`;
+      ? '點箱子的東西拿走（Shift：放進安全包、Ctrl：拿一半；槍：Ctrl 退彈）　背包：左鍵 使用／裝備、右鍵 放進箱子　可以拖曳　E、Tab 或 ESC 關閉'
+      : `左鍵：使用／裝備　右鍵：${out}　Shift＋點：放進／拿出安全包　Ctrl＋點：切一半（槍：退彈）　拖曳：移動（拖到外面：${out}）　E、Tab 或 ESC 關閉`;
     if (this.drag) this.markZones(); // 拖曳中畫面重畫了：重新標出可以放的地方
   }
 
@@ -395,8 +395,9 @@ export class InventoryUI {
     if (src.kind === 'loot') {
       if (right || !c || src.c !== c.id) return;
       const it = c.items.find((s) => s && s.uid === uid);
-      // Shift：直接放進安全包　Ctrl：只拿一半
+      // Shift：直接放進安全包　Ctrl：只拿一半（槍：退彈，子彈退到背包）
       if (shift) this.queue.push({ op: 'take', c: c.id, uid, to: 'secure' });
+      else if (ctrl && it && ITEMS[it.id].cat === 'weapon') this.queue.push({ op: 'unload', c: c.id, uid });
       else if (ctrl && it && it.n > 1) this.queue.push({ op: 'take', c: c.id, uid, n: Math.ceil(it.n / 2) });
       else this.queue.push({ op: 'take', c: c.id, uid });
     } else if (src.kind === 'sec') {
@@ -405,12 +406,15 @@ export class InventoryUI {
       else if (right) this.queue.push(c ? { op: 'store', from: 'secure', c: c.id, uid } : { op: 'drop', from: 'secure', uid });
       else this.queue.push({ op: 'unsecure', from: 'secure', uid });
     } else if (src.kind === 'slot') {
-      this.queue.push({ op: 'unequip', slot: src.slot });
+      // Ctrl＋點槍位：退彈
+      if (ctrl && !right && (src.slot === 'w0' || src.slot === 'w1')) this.queue.push({ op: 'unload', uid });
+      else this.queue.push({ op: 'unequip', slot: src.slot });
     } else if (src.kind === 'inv') {
       const it = this.world.player.inv.find((s) => s.uid === uid);
       if (!it) return;
       const cat = ITEMS[it.id].cat;
-      if (ctrl && !right) this.queue.push({ op: 'split', uid });
+      if (ctrl && !right && cat === 'weapon') this.queue.push({ op: 'unload', uid }); // 槍：退彈
+      else if (ctrl && !right) this.queue.push({ op: 'split', uid });
       else if (shift && !right) this.queue.push({ op: 'secure', uid });
       else if (right) this.queue.push(c ? { op: 'store', c: c.id, uid } : { op: 'drop', uid });
       else if (USABLE.has(cat)) this.queue.push(cat === 'med' ? { op: 'use', uid } : { op: 'equip', uid });
@@ -617,6 +621,7 @@ export class InventoryUI {
         ...describe(it).map((line) => el('div', '', line)),
         ...(cell && cell.dataset.kind === 'inv' && canSecure(it.id) ? [el('div', 't-sub', 'Shift＋點：放進安全包')] : []),
         ...(cell && cell.dataset.kind === 'sec' ? [el('div', 't-sub', '在安全包裡：死了也帶得出去。點一下拿回背包')] : []),
+        ...(cell && ['inv', 'slot', 'loot'].includes(cell.dataset.kind) && d.cat === 'weapon' && it.mag > 0 ? [el('div', 't-sub', `Ctrl＋點：退彈（${it.mag} 發退到背包）`)] : []),
         ...(it.ins ? [el('div', 't-sub', '已保險（這一局）：死掉、失蹤會送回來，被別人撿走就回不來')] : []),
         ...(cell && cell.dataset.kind === 'quick' ? [el('div', 't-sub', `快捷欄：按 ${Number(cell.dataset.q) + 4} 或點一下使用（用背包裡的），右鍵清掉`)] : []),
         el('div', 't-desc', d.desc),

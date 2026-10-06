@@ -2,10 +2,10 @@ import { PLAYER, NOISE } from '../config.js';
 import { ITEMS, GEAR, MEDS } from '../data/items.js';
 import { B, BLOCK_INFO, FLOOR_INFO } from './tiles.js';
 import { moveCircle } from './collision.js';
-import { stepNoise } from './noise.js';
+import { stepNoise, emitNoise } from './noise.js';
 import { openDoor, closeDoor, unlockDoor } from './doors.js';
 import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive } from './combat.js';
-import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems } from './inventory.js';
+import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems, makeItem } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
 import { startGenerator } from './raid.js';
@@ -407,6 +407,10 @@ export function applyAction(world, p, a) {
       // 拖曳：背包、安全包、箱子之間，拖到別的東西上就互換（同一種就疊上去）
       swapItems(world, p, a, looting);
       return;
+    case 'unload':
+      // Ctrl＋點槍：退彈（身上、背包裡的槍，或正在搜的箱子裡已經搜到的槍）
+      unloadWeapon(world, p, a, looting);
+      return;
     case 'use':
       if (it && !fromSecure && (ITEMS[it.id].cat === 'med' || ITEMS[it.id].cat === 'repair')) startUse(world, p, it.uid);
       return;
@@ -426,6 +430,48 @@ export function applyAction(world, p, a) {
     }
     default:
   }
+}
+
+// 退彈：彈匣裡的子彈退到背包（安全屋：背包放不下的放倉庫）。放不下的留在槍裡，不會掉在地上
+function unloadWeapon(world, p, a, looting) {
+  if (!Number.isInteger(a.uid)) return;
+  let gun = [p.weapons[0], p.weapons[1], ...p.inv].find((s) => s && s.uid === a.uid) ?? null;
+  if (!gun && looting && a.c === looting.id) {
+    const i = looting.items.findIndex((s) => s && s.uid === a.uid);
+    if (i >= 0 && i < looting.revealed) gun = looting.items[i]; // 還沒搜到的碰不到
+  }
+  if (!gun || ITEMS[gun.id]?.cat !== 'weapon') return;
+  if (!(gun.mag > 0) || !gun.ammoId || ITEMS[gun.ammoId]?.cat !== 'ammo') return fail(world, p, '槍裡沒有子彈');
+  const { moved, toStash } = giveAmmo(world, p, gun.ammoId, gun.mag);
+  if (!moved) return fail(world, p, world.safehouse ? '背包和倉庫都滿了，退不出子彈' : '背包滿了，退不出子彈');
+  // 正在幫這把槍換彈：中斷（不然換好之後子彈又裝回去）
+  if (p.reloadT > 0 && p.weapons[p.reloadSlot] === gun) p.reloadT = 0;
+  gun.mag -= moved;
+  if (!world.safehouse) emitNoise(world, p.x, p.y, NOISE.reload, 'reload', p.id); // 退彈和換彈一樣有聲音
+  world.events.push({ type: 'moved', id: p.id });
+  if (gun.mag > 0) fail(world, p, `背包放不下，還有 ${gun.mag} 發留在槍裡`);
+  else if (toStash) fail(world, p, '背包放不下的子彈放進倉庫了');
+}
+
+// 把 n 發子彈放進背包（一次一疊）；安全屋裡背包放不下的放倉庫。回傳 { moved 放進去幾發, toStash 有沒有放進倉庫 }
+function giveAmmo(world, p, id, n) {
+  const max = ITEMS[id].stack ?? 1;
+  let moved = 0;
+  let toStash = false;
+  while (moved < n) {
+    const k = Math.min(max, n - moved);
+    const part = makeItem(world, id, k);
+    part.n = k;
+    const left = addItem(world, p, part); // 放不下的部分留在 part.n
+    let placed = k - left;
+    if (left > 0 && world.safehouse && world.stash && putInStash(world.stash, part)) {
+      placed = k;
+      toStash = true;
+    }
+    moved += placed;
+    if (placed < k) break;
+  }
+  return { moved, toStash };
 }
 
 // 回傳 true：拿到了（或這一格本來就拿不了，不用停）；false：背包滿了

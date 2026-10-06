@@ -39,7 +39,7 @@ export function emptyInput() {
     healPressed: false, // 快速治療
     throw: null, // 丟投擲物：'frag' 手榴彈、'smoke' 煙霧彈
     slot: -1, // 切換武器（0 = 主武器，1 = 副武器，2 = 近戰武器）
-    actions: [], // 背包、搜刮的操作：{ op: 'take' | 'takeAll' | 'store' | 'equip' | 'unequip' | 'use' | 'drop', ... }
+    actions: [], // 背包、搜刮的操作：{ op: 'take' | 'takeAll' | 'store' | 'equip' | 'unequip' | 'use' | 'drop' | 'unload', ... }
   };
 }
 

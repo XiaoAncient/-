@@ -221,7 +221,7 @@ export class ShopUI {
     const box = el('div', 'ins-box');
     const n = insuredCount(p);
     const max = insMax(this.profile);
-    box.append(el('h4', '', `裝備保險（${n}/${max}）：死掉、失蹤時送回來，但被別人撿走就回不來。保費是價值的 ${Math.round(insRate(this.profile) * 100)}%，只保這一局`));
+    box.append(el('h4', '', `裝備保險（${n}/${max}）：死掉、失蹤時送回來（槍的彈匣是空的），但被別人撿走就回不來。保費是價值的 ${Math.round(insRate(this.profile) * 100)}%，只保這一局`));
     const list = el('div', 'ins-list');
     for (const it of carried(p).filter(insurable)) {
       const row = el('div', 'ins-row');
