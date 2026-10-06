@@ -1552,3 +1552,39 @@ body.ui-open #screen {
   overflow-y: auto;
   padding-right: 0.6em;
 }
+
+/* 裝備保險（商人頁面） */
+.ins-box h4 {
+  margin: 0.6em 0 0.3em;
+  font-size: 0.8em;
+  font-weight: normal;
+  opacity: 0.85;
+}
+
+.ins-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+}
+
+.ins-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.ins-name {
+  flex: 1;
+  font-size: 0.85em;
+}
+
+/* 保了險的東西：格子左上角一個藍點 */
+.cell.insured::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 5px;
+  height: 5px;
+  background: #5ab4ff;
+}

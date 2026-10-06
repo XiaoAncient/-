@@ -9,6 +9,7 @@ import { REROLL_COST, REFINE_COST, affixText } from '../data/affixes.js';
 import { UPGRADES, UPGRADE_KEYS, cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
 import { buyUpgrade, nextLevel } from '../sim/upgrades.js';
 import { readTabs, mapPage, guidePage } from './reader.js';
+import { INSURANCE, insurable, premium, carried, insuredCount, insure, uninsure, claimInsurance } from '../sim/insurance.js';
 
 // 安全屋的面板：和商人交易（trade）、工作檯（bench：修理、升級安全屋）。
 // 安全屋是這台電腦自己跑的（不連線），面板直接改玩家的背包、倉庫和錢，改完由 main.js 存檔。
@@ -82,7 +83,7 @@ export class ShopUI {
     const stash = world.stash;
     const affs = [...p.weapons, p.melee, p.armor, p.helmet, ...p.inv, ...stash.items].map((s) => s && s.aff);
     const sig = JSON.stringify([this.mode, profile.money, affs, p.inv.map((s) => [s.uid, s.n]), stash.items.map((s) => [s.uid, s.n, s.dur]),
-      [p.armor, p.helmet].map((s) => s && [s.uid, s.dur]), profile.trader?.stock.map((s) => s.n), this.tab, profile.upgrades, profile.aidOk, this.readTab]);
+      [p.armor, p.helmet].map((s) => s && [s.uid, s.dur]), profile.trader?.stock.map((s) => s.n), this.tab, profile.upgrades, profile.aidOk, this.readTab, carried(p).map((s) => s.ins ?? ''), (profile.insReturn ?? []).length]);
     if (sig === this.sig) return;
     this.sig = sig;
     this.render();
@@ -145,6 +146,17 @@ export class ShopUI {
       ab.disabled = !ready;
       aid.append(ab);
       left.append(aid);
+      // 保險送回來的東西
+      const back = this.profile.insReturn ?? [];
+      if (back.length) {
+        const box = el('div', 'aid-box');
+        box.append(el('div', 'aid-text', `保險送回來的東西：${back.map((d) => ITEMS[d.id]?.name ?? d.id).join('、')}`));
+        const b = el('button', 'bench-go', '領取');
+        b.dataset.kind = 'insback';
+        box.append(b);
+        left.append(box);
+      }
+      left.append(this.insuranceBox(p));
       left.append(el('h4', '', '商人的貨（點一下買；子彈一次一包 20 發）'), stock);
       const right = el('section', 'shop-col');
       const priceOf = (it) => String(sellPrice(it));
@@ -198,6 +210,28 @@ export class ShopUI {
     const w = el('div', 'bench-wrap');
     w.append(this.tabs(), content);
     return w;
+  }
+
+  // 裝備保險：身上可以保的東西、保費；保了的可以取消（退錢）
+  insuranceBox(p) {
+    const box = el('div', 'ins-box');
+    const n = insuredCount(p);
+    box.append(el('h4', '', `裝備保險（${n}/${INSURANCE.max}）：死掉、失蹤時送回來，但被別人撿走就回不來。保費是價值的 ${Math.round(INSURANCE.rate * 100)}%，只保這一局`));
+    const list = el('div', 'ins-list');
+    for (const it of carried(p).filter(insurable)) {
+      const row = el('div', 'ins-row');
+      row.append(this.cell(it, { kind: 'insitem', uid: String(it.uid) }));
+      row.append(el('span', 'ins-name', ITEMS[it.id].name));
+      const b = el('button', 'bench-go', it.ins ? `取消（退 ${money(premium(it))}）` : `保險 ${money(premium(it))}`);
+      b.dataset.kind = it.ins ? 'unins' : 'ins';
+      b.dataset.uid = String(it.uid);
+      b.disabled = !it.ins && n >= INSURANCE.max;
+      row.append(b);
+      list.append(row);
+    }
+    if (!list.children.length) list.append(el('div', 'shop-empty', '身上沒有可以保險的東西（槍、近戰武器、防彈衣、頭盔、背包）'));
+    box.append(list);
+    return box;
   }
 
   // 地圖桌、牆上的筆記：分頁（每張地圖、基礎知識）
@@ -360,6 +394,17 @@ export class ShopUI {
     const p = this.world.player;
     const stash = this.world.stash;
     const k = t.dataset.kind;
+    if (k === 'ins' || k === 'unins') {
+      const uid = Number(t.dataset.uid);
+      const err = k === 'ins' ? insure(this.world, this.profile, uid) : uninsure(this.world, this.profile, uid);
+      this.say(err ?? (k === 'ins' ? '保好了：這一局死掉、失蹤會送回來（被別人撿走就沒有）' : '取消了，保費退還'), Boolean(err));
+      return;
+    }
+    if (k === 'insback') {
+      const err = claimInsurance(this.world, this.profile);
+      this.say(err ?? '領回來了', Boolean(err));
+      return;
+    }
     if (k === 'rtab') {
       if (readTabs().some(([tab]) => tab === t.dataset.tab)) this.readTab = t.dataset.tab;
       return;

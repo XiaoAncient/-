@@ -1,5 +1,6 @@
 import { createWorld, stepWorld, emptyInput } from './sim/world.js';
 import { DOWNED } from './sim/combat.js';
+import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
@@ -125,7 +126,8 @@ let profile = null; // 存檔（錢、倉庫、身上的裝備）
 let saveSig = ''; // 上次存檔的內容（沒變就不用再存）
 let syncT = 0;
 let raidKills = 0;
-let raidStartMs = 0; // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
+let raidStartMs = 0;
+let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
 let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
 const shop = new ShopUI(document.getElementById('shop'), icons);
 shop.mapImage = mapImage; // 地圖桌：每張地圖的總覽圖
@@ -277,6 +279,8 @@ async function enterGame() {
     profile.inRaid = false;
     profile.loadout = emptyLoadout(profile.loadout.secure); // 安全包：局中有變動就存檔，這裡是最後存到的內容
     profile.stats.deaths++;
+    settleInsurance(profile, 'all'); // 失蹤：保了險的送回來
+    clearIns(profile);
     notice = profile.loadout.secure.length ? '上一局沒有正常結束，身上的東西遺失了（安全包裡的還在）' : '上一局沒有正常結束，身上的東西遺失了';
   }
   ensureBasics(profile);
@@ -289,9 +293,21 @@ function toSafehouse(notice = '') {
   if (!profile) return enterGame();
   // 這一局的免費補給還沒領：提醒一下
   if (!notice && aidReady(profile)) notice = `商人那邊可以領免費補給：${AID_TEXT}`;
+  if (!notice && profile.insReturn?.length) notice = '保險送回來的東西在商人那裡，記得去領';
   if (net) {
-    net.leave();
+    const c = net;
     net = null;
+    // 連線時死了：先問房主保險（屍體上還在的才回得來），問完才斷線
+    if (pendingClaim) {
+      pendingClaim = false;
+      c.claim()
+        .then((back) => {
+          const n = settleInsurance(profile, back);
+          saveProfile();
+          if (n) hud.toast(`保險送回來 ${n} 件東西，到商人那裡領`, '#8ad4f8', 3);
+        })
+        .finally(() => c.leave());
+    } else c.leave();
   }
   ensureBasics(profile);
   refreshTrader(profile);
@@ -455,6 +471,7 @@ async function stopHost() {
 // 出發前：存檔標記「在一局裡」並備份（當機、關掉遊戲都算沒撤離）
 async function beginRaid() {
   syncProfile(world, profile);
+  departInsurance(profile); // 保了險的東西（出發時的樣子）
   profile.inRaid = true;
   profile.stats.raids++;
   secureSig = JSON.stringify(profile.loadout.secure ?? []);
@@ -545,15 +562,20 @@ function joinServer(i) {
     if (w.coop) hud.toast('合作模式：同一間房的人都是隊友（打到隊友傷害減半，小地圖上的藍點是隊友）', '#8ad4f8', 4);
     enterRaid('net', hosting ? `你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}　連線中遊戲不會暫停` : '連線中：遊戲不會暫停');
   };
-  c.onEnd = ({ reason, rejected }) => {
-    if (net === c) onNetEnd(reason, rejected);
+  c.onEnd = ({ reason, rejected, insBack }) => {
+    if (net === c) onNetEnd(reason, rejected, insBack);
   };
   c.connect();
 }
 
 // 連線結束：還沒進遊戲就顯示原因；遊戲中被房主結束或斷線，算撤離成功（身上的東西保留）
-function onNetEnd(reason, rejected) {
+function onNetEnd(reason, rejected, insBack) {
   net = null;
+  // 死了還連著的時候這一局結束（或房主關房）：房主順便告訴你保險的結果
+  if (pendingClaim) {
+    pendingClaim = false;
+    if (settleInsurance(profile, insBack ?? [])) saveProfile();
+  }
   if (state === 'spectate') return leaveSpectate('這一局結束了');
   if (mode !== 'net') {
     menu.setDeployStatus(rejected || (reason === 'failed' ? '連不上：請確認 IP、房號、對方有沒有開房，以及防火牆' : '連線中斷'), true);
@@ -712,6 +734,8 @@ function showExtract() {
     profile.inRaid = false;
     profile.stats.extracts++;
     profile.stats.kills += raidKills;
+    profile.insured = []; // 撤離成功：保險這一局就結束了
+    clearIns(profile);
     aidAfterRaid(profile, { extracted: Boolean(o.extract), seconds: raidSeconds() });
     ensureBasics(profile);
     saveProfile(true);
@@ -757,6 +781,10 @@ function showDeath() {
     profile.inRaid = false;
     profile.stats.deaths++;
     profile.stats.kills += raidKills;
+    // 保險：連線時被打死 → 離開這一局時問房主（被撿走的回不來）；單人、失蹤、放棄 → 全部送回來
+    if (mode === 'net' && world.player.dead && net && net.world) pendingClaim = true;
+    else settleInsurance(profile, 'all');
+    clearIns(profile);
     aidAfterRaid(profile, { died: world.player.dead === true, seconds: raidSeconds() });
     saveProfile(true);
   }

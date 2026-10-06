@@ -438,6 +438,11 @@ export function queryServer(host, port, code, timeout = 3000) {
 
 // 瀏覽器用的連線：連到房主、送 hello、之後每一步送輸入
 // 大廳的狀態（房主送來的：名字清理、數量和倒數都有上限）
+// 保險的記號（房主送來的：只收看起來對的、最多 10 個）
+function cleanTokens(v) {
+  return Array.isArray(v) ? v.slice(0, 10).filter((t) => typeof t === 'string' && /^[\w-]{1,32}$/.test(t)) : [];
+}
+
 export function cleanLobby(msg) {
   const players = (Array.isArray(msg.players) ? msg.players.slice(0, 8) : [])
     .filter((q) => q && typeof q === 'object')
@@ -519,9 +524,26 @@ export class NetClient {
     } else if (msg.t === 'x') {
       this.rejected = cleanText(msg.text) || '連線被拒絕';
       if (this.onReject) this.onReject(this.rejected);
+    } else if (msg.t === 'ins') {
+      if (this.claimDone) this.claimDone(cleanTokens(msg.back));
     } else if (msg.t === 'end') {
+      this.insBack = cleanTokens(msg.ins);
       this.finish(str(msg.reason, 'host'));
     }
+  }
+
+  // 保險：死了、要離開時問房主「屍體上還在的保險品」（最多等 2.5 秒）
+  claim() {
+    return new Promise((resolve) => {
+      if (!this.ws || this.ws.readyState !== 1 || !this.world) return resolve(this.insBack ?? []);
+      const t = setTimeout(() => resolve([]), 2500);
+      this.claimDone = (back) => {
+        clearTimeout(t);
+        this.claimDone = null;
+        resolve(back);
+      };
+      this.ws.send('{"t":"claim"}');
+    });
   }
 
   // 觀戰：換人（-1 上一個、1 下一個、0 目前這個）
@@ -557,6 +579,6 @@ export class NetClient {
     clearInterval(this.ping);
     if (this.ended) return;
     this.ended = true;
-    if (this.onEnd) this.onEnd({ reason, rejected: this.rejected });
+    if (this.onEnd) this.onEnd({ reason, rejected: this.rejected, insBack: this.insBack ?? [] });
   }
 }

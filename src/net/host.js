@@ -116,6 +116,8 @@ export class GameHost {
       const inp = sanitizeInput(msg.i);
       if (sess.queue.length >= 8) sess.queue[sess.queue.length - 1] = mergeInputs(sess.queue[sess.queue.length - 1], inp);
       else sess.queue.push(inp);
+    } else if (msg.t === 'claim') {
+      this.sendTo(sess, { t: 'ins', back: this.claimInsurance(sess) }); // 死了、要離開：保險
     } else if (msg.t === 'watch') {
       this.watch(sess, msg.dir); // 觀戰：換下一個（死掉、撤離之後才可以）
     } else if (msg.t === 'p') {
@@ -172,6 +174,8 @@ export class GameHost {
   spawn(sess, join) {
     const p = addPlayer(this.world, join);
     sess.join = null;
+    // 保了險的東西（記號）：他死了以後，離開時屍體上還在的會收回去還他
+    sess.insTokens = new Set([...p.weapons, p.melee, p.armor, p.helmet, p.backpack, ...p.inv].filter((it) => it && it.ins).map((it) => it.ins));
     sess.stage = 'play';
     sess.id = p.id;
     sess.player = p;
@@ -179,6 +183,25 @@ export class GameHost {
     const diff = [];
     for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
     this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop' });
+  }
+
+  // 保險：他死了的話，把屍體上還在、他保了險的東西收走，回傳記號（被別人撿走的不在屍體上，就回不來）。只算一次
+  claimInsurance(sess) {
+    const p = this.world.byId.get(sess.id) ?? sess.player;
+    const back = [];
+    if (!p || !p.dead || !sess.insTokens || !sess.insTokens.size) return back;
+    const c = this.world.containers.find((k) => k.kind === 'corpse' && k.entityId === sess.id);
+    if (c) {
+      for (let i = c.items.length - 1; i >= 0; i--) {
+        const it = c.items[i];
+        if (!it || !it.ins || !sess.insTokens.has(it.ins)) continue;
+        back.push(it.ins);
+        c.items.splice(i, 1);
+        if (i < c.revealed) c.revealed--;
+      }
+    }
+    sess.insTokens.clear();
+    return back;
   }
 
   // 觀戰：死掉或撤離之後，看還活著的人（合作模式大家都是隊友；各自為戰看所有人）。dir：-1 上一個、1 下一個、0 目前這個
@@ -293,7 +316,7 @@ export class GameHost {
   end(reason = 'host') {
     this.ended = true;
     for (const sess of [...this.sessions]) {
-      this.sendTo(sess, { t: 'end', reason });
+      this.sendTo(sess, { t: 'end', reason, ins: this.claimInsurance(sess) });
       this.disconnect(sess);
       sess.close();
     }
@@ -336,7 +359,7 @@ export class GameHost {
     if (world.time >= raidTime(world) + NEXT_RAID_DELAY) {
       for (const s of [...this.sessions]) {
         if (s.stage !== 'play') continue;
-        this.sendTo(s, { t: 'end', reason: 'raid' });
+        this.sendTo(s, { t: 'end', reason: 'raid', ins: this.claimInsurance(s) });
         this.disconnect(s);
         s.close();
       }

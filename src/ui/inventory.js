@@ -224,6 +224,7 @@ export class InventoryUI {
       d.append(bar);
     }
     if (this.world.player.using?.uid === it.uid) d.classList.add('using');
+    if (it.ins) d.classList.add('insured'); // 保了險
     return d;
   }
 
@@ -616,6 +617,7 @@ export class InventoryUI {
         ...describe(it).map((line) => el('div', '', line)),
         ...(cell && cell.dataset.kind === 'inv' && canSecure(it.id) ? [el('div', 't-sub', 'Shift＋點：放進安全包')] : []),
         ...(cell && cell.dataset.kind === 'sec' ? [el('div', 't-sub', '在安全包裡：死了也帶得出去。點一下拿回背包')] : []),
+        ...(it.ins ? [el('div', 't-sub', '已保險（這一局）：死掉、失蹤會送回來，被別人撿走就回不來')] : []),
         ...(cell && cell.dataset.kind === 'quick' ? [el('div', 't-sub', `快捷欄：按 ${Number(cell.dataset.q) + 4} 或點一下使用（用背包裡的），右鍵清掉`)] : []),
         el('div', 't-desc', d.desc),
       );

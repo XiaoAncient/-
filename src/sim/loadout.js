@@ -36,6 +36,7 @@ export function cleanItem(raw, cats) {
   const d = ITEMS[raw.id];
   if (cats && !cats.includes(d.cat)) return null;
   const it = { id: raw.id, n: int(raw.n, 1, d.stack ?? 1, 1) };
+  if (typeof raw.ins === 'string' && /^[\w-]{1,32}$/.test(raw.ins) && !(d.stack > 1)) it.ins = raw.ins; // 保了險（這一局）
   const aff = cleanAffixes(raw.aff, d.cat, d.rarity, raw.id);
   if (aff) it.aff = aff;
   if (d.cat === 'weapon') {
@@ -80,6 +81,10 @@ export function sanitizeLoadout(raw, pocketBonus = 0, secureBonus = 0) {
     const it = cleanItem(raw2, SECURE_CATS);
     if (it) out.secure.push(it);
   }
+  // 保險最多 3 件（多的拿掉）；安全包裡的不用保
+  let ins = 0;
+  for (const it of [...out.weapons, out.melee, out.armor, out.helmet, out.backpack, ...out.inv]) if (it && it.ins && ++ins > 3) delete it.ins;
+  for (const it of out.secure) delete it.ins;
   return out;
 }
 
@@ -93,6 +98,7 @@ export function buildLoadout(world, data) {
     if (d.max !== undefined) it.max = d.max;
     if (d.dur !== undefined) it.dur = d.dur;
     if (d.aff) it.aff = d.aff.map((a) => ({ ...a }));
+    if (d.ins) it.ins = d.ins;
     return it;
   };
   return {
@@ -116,6 +122,7 @@ export function dumpLoadout(p) {
     if (it.max !== undefined) d.max = it.max;
     if (it.dur !== undefined) d.dur = Math.round(it.dur * 10) / 10;
     if (it.aff && it.aff.length) d.aff = it.aff.map((a) => ({ k: a.k, t: a.t }));
+    if (it.ins) d.ins = it.ins;
     return d;
   };
   return {
