@@ -2,7 +2,6 @@ import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS } from '../data/items.js';
 import { currentWeapon, currentMelee, DOWNED } from '../sim/combat.js';
-import { ammoCount } from '../sim/inventory.js';
 import { containerName } from '../sim/containers.js';
 import { EXTRACT_HOLD } from '../data/raid.js';
 import { timeLeft, extractStatus, extractDefs } from '../sim/raid.js';
@@ -35,6 +34,9 @@ function countOf(p, id) {
   return n;
 }
 
+// 投擲物的按鍵和名稱（右下角顯示身上還有幾個）
+const THROW_KEYS = [['frag', 'G', '手榴彈'], ['smoke', 'F', '煙霧彈'], ['flash', 'V', '閃光彈'], ['molotov', 'X', '汽油彈']];
+
 export class Hud {
   constructor(root, icons) {
     this.icons = icons;
@@ -52,6 +54,8 @@ export class Hud {
         </div>
         <div class="hp-row"><span class="label">生命</span><div class="bar hp"><div class="bar-fill hp-fill"></div></div><span class="hp-num"></span></div>
         <div class="bleed" hidden>流血中　按 H 治療</div>
+        <div class="fracture" hidden></div>
+        <div class="burning" hidden>著火中！走到水裡可以滅火</div>
       </div>
       <div class="hud-money" hidden></div>
       <div class="hud-map">
@@ -73,8 +77,9 @@ export class Hud {
       <div class="hud-spectate" hidden></div>
       <div class="hud-alert"></div>
       <div class="hud-lowhp"></div>
+      <div class="hud-blind"></div>
       <div class="hud-toast" hidden></div>
-      <div class="hud-hint">WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　Tab 背包　H 治療　ESC 暫停</div>
+      <div class="hud-hint">WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停</div>
       <pre class="hud-debug" hidden></pre>`;
     const $ = (s) => root.querySelector(s);
     this.el = {
@@ -99,6 +104,9 @@ export class Hud {
       alertVignette: $('.hud-alert'),
       hint: $('.hud-hint'),
       bleed: $('.bleed'),
+      fracture: $('.fracture'),
+      burning: $('.burning'),
+      blind: $('.hud-blind'),
       prompt: $('.hud-prompt'),
       use: $('.hud-use'),
       useName: $('.use-name'),
@@ -209,13 +217,17 @@ export class Hud {
       else if (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id && ev.headshot) this.toast('爆頭！', '#e0a53a');
       else if (ev.type === 'hit' && ev.id === p.id && ev.headshot) this.toast('頭部中彈', '#c04a3a');
       else if (ev.type === 'bleedStart' && ev.id === p.id) this.toast('開始流血', '#c04a3a');
+      else if (ev.type === 'fracture' && ev.id === p.id) this.toast(ev.limb === 'arm' ? '手骨折了！開槍會不準（用夾板治）' : '腳骨折了！不能跑（用夾板治）', '#e0a040', 2.2);
+      else if (ev.type === 'boneFixed' && ev.id === p.id) this.toast('骨折固定好了', '#7af098', 1.6);
+      else if (ev.type === 'burnStart' && ev.id === p.id) this.toast('身上著火了！', '#ff7a20', 1.6);
+      else if (ev.type === 'extinguish' && ev.id === p.id) this.toast('火熄了', '#8ad4f8', 1.4);
       else if (ev.type === 'notice' && ev.id === p.id) this.toast(ev.text, '#d6cfbf', 1.6);
       else if (ev.type === 'join' && ev.id !== p.id && world.mirror) this.toast(`${String(ev.name).slice(0, 12)} 加入了這一局`, '#8ad4f8', 2);
       else if (ev.type === 'extractOpen' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}進站了！停 60 秒`, '#7af098', 3);
       else if (ev.type === 'extractClose' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}開走了`, '#d6cfbf', 2);
       else if (ev.type === 'extractOpen' && ev.kind === 'generator') this.toast('流籠可以用了', '#7af098', 2.5);
       else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
-      else if (ev.type === 'throw' && ev.kind === 'frag' && ev.id !== p.id && Math.hypot(ev.x - p.x, ev.y - p.y) < 22) this.toast('小心！有人丟手榴彈', '#ff8a3a', 1.6);
+      else if (ev.type === 'throw' && (ev.kind === 'frag' || ev.kind === 'molotov') && ev.id !== p.id && Math.hypot(ev.x - p.x, ev.y - p.y) < 22) this.toast(ev.kind === 'frag' ? '小心！有人丟手榴彈' : '小心！有人丟汽油彈', '#ff8a3a', 1.6);
       else if (ev.type === 'downed') this.toast(ev.id === p.id ? '你倒地了！等隊友來扶（30 秒）' : `${world.byId.get(ev.id)?.name ?? '隊友'} 倒地了！快去扶他（按住 E）`, '#ff5a3a', 3);
       else if (ev.type === 'revived') this.toast(ev.id === p.id ? '你被扶起來了' : ev.by === p.id ? '扶起來了' : `${world.byId.get(ev.id)?.name ?? '隊友'} 被扶起來了`, '#7af098', 2);
     }
@@ -393,35 +405,54 @@ export class Hud {
 
     const cw = currentWeapon(p);
     const cm = currentMelee(p);
+    // 武器名稱用武器的稀有度顏色，子彈名稱用子彈的稀有度顏色（一眼看得出裝的是普通彈還是穿甲彈）
     this.set('wname', cw ? `${cw.inst.id}|${cw.inst.ammoId}` : cm ? cm.inst.id : '', () => {
-      el.wname.textContent = cw ? `${cw.def.name}　${ITEMS[cw.inst.ammoId].name}` : cm ? `${cm.def.name}　近戰` : '沒有武器';
-      el.wname.style.color = cw ? RARITY[cw.def.rarity].color : cm ? RARITY[cm.def.rarity].color : '#9d9d9d';
+      const name = document.createElement('span');
+      const sub = document.createElement('span');
+      name.textContent = cw ? cw.def.name : cm ? cm.def.name : '沒有武器';
+      name.style.color = cw ? RARITY[cw.def.rarity].color : cm ? RARITY[cm.def.rarity].color : '#9d9d9d';
+      const ammo = cw ? ITEMS[cw.inst.ammoId] : null;
+      sub.textContent = ammo ? `　${ammo.name}` : cm ? '　近戰' : '';
+      sub.style.color = ammo ? RARITY[ammo.rarity].color : '#9d9d9d';
+      el.wname.replaceChildren(name, sub);
     });
     this.set('mag', cw ? cw.inst.mag : -1, (v) => {
       el.mag.textContent = v < 0 ? '' : String(v);
       el.mag.classList.toggle('empty', v === 0);
     });
-    this.set('reserve', cw ? ammoCount(p, cw.def.caliber) : -1, (v) => {
+    // 背包裡還有幾發「現在裝的這一種」子彈（按 T 換子彈種類，數字會跟著變）
+    this.set('reserve', cw ? countOf(p, cw.inst.ammoId) : -1, (v) => {
       el.reserve.textContent = v < 0 ? '' : ` / ${v}`;
     });
     this.set('reloading', p.reloadT > 0, (v) => {
       el.reloading.hidden = !v;
     });
-    // 身上的投擲物：G 手榴彈 ×2　F 煙霧彈 ×1
-    let frag = 0;
-    let smoke = 0;
+    // 身上的投擲物：G 手榴彈 ×2　F 煙霧彈 ×1　V 閃光彈　X 汽油彈
+    const count = { frag: 0, smoke: 0, flash: 0, molotov: 0 };
     for (const it of p.inv ?? []) {
       const d = ITEMS[it.id];
-      if (d && d.cat === 'throw') {
-        if (d.kind === 'frag') frag += it.n || 1;
-        else smoke += it.n || 1;
-      }
+      if (d && d.cat === 'throw' && Object.hasOwn(count, d.kind)) count[d.kind] += it.n || 1;
     }
-    this.set('throws', `${frag}|${smoke}`, () => {
-      el.throws.textContent = [frag ? `G 手榴彈 ×${frag}` : '', smoke ? `F 煙霧彈 ×${smoke}` : ''].filter(Boolean).join('　');
+    this.set('throws', THROW_KEYS.map(([k]) => count[k]).join('|'), () => {
+      el.throws.textContent = THROW_KEYS.filter(([k]) => count[k]).map(([k, key, name]) => `${key} ${name} ×${count[k]}`).join('　');
     });
     this.set('bleed', Boolean(p.bleeding), (v) => {
       el.bleed.hidden = !v;
+    });
+    // 骨折：腳不能跑、手開槍不準
+    const fr = p.fracture ? `${p.fracture.leg ? 'L' : ''}${p.fracture.arm ? 'A' : ''}` : '';
+    this.set('fracture', fr, (v) => {
+      el.fracture.hidden = !v;
+      el.fracture.textContent = v ? `${[v.includes('L') ? '腳骨折（不能跑）' : '', v.includes('A') ? '手骨折（開槍不準）' : ''].filter(Boolean).join('、')}　用夾板治療` : '';
+    });
+    this.set('burning', Boolean(p.burn), (v) => {
+      el.burning.hidden = !v;
+    });
+    // 閃光彈：HUD 也一起變白（小地圖、撤離點都看不到）
+    const me = world.player;
+    const blind = !world.viewer && me && me.blind && me.blind.t > 0 ? Math.min(1, me.blind.t / Math.min(1.5, me.blind.max)) : 0;
+    this.set('blind', blind.toFixed(2), (v) => {
+      el.blind.style.opacity = v;
     });
     // 使用醫療品；扶隊友也用同一條進度條
     const reviving = !p.using && (p.reviveFrac ?? (p.reviving ? p.reviving.t / DOWNED.revive : 0)) > 0;

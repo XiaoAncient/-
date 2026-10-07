@@ -1,22 +1,31 @@
 import { damageBarrier, SANDBAG } from './cover.js';
 import { THROWABLES, ITEMS } from '../data/items.js';
-import { BLOCK_INFO, B, BULLETPROOF } from './tiles.js';
-import { castRayMask, lineClear } from './visibility.js';
+import { BLOCK_INFO, B, BULLETPROOF, OPAQUE, F } from './tiles.js';
+import { castRayMask, lineClear, angleDiff } from './visibility.js';
 import { emitNoise } from './noise.js';
-import { applyDamage } from './combat.js';
+import { applyDamage, dealDamage } from './combat.js';
 import { consumeOne } from './inventory.js';
 
-// 投擲物（純邏輯）：破片手榴彈、煙霧彈。
+// 投擲物（純邏輯）：破片手榴彈、煙霧彈、閃光彈、汽油彈。
 //   丟出去會飛向滑鼠的位置（最遠 THROW_RANGE 格），碰到牆、樹、關著的門就停下來；
 //   可以丟過圍籬、沙包、木箱、灌木。引信從丟出去開始算，時間到就爆炸／冒煙。
 // 破片：範圍內的人都會受傷（越近越痛），牆、樹、沙包後面的不會；會被防彈衣擋（算穿甲等級）。
 // 煙霧：一團擋住所有人視線的煙（玩家、敵人都看不穿），子彈還是打得過去。
+// 閃光：看得到它的人（範圍內、中間沒有牆、沒有煙）好幾秒看不到東西；越近越久，背對著比較輕。
+// 汽油彈：落地就燒起來（掉進水裡就熄了），火裡的人每秒受傷（護甲擋不住），敵人會跑出來。
 
 export const THROW_RANGE = 14; // 最遠丟幾格
 export const THROW_SPEED = 13; // 飛行速度（格/秒）
 export const THROW_COOLDOWN = 0.8; // 丟完多久才能再丟
 const MAX_THROWABLES = 40; // 同時在地上的投擲物上限（防止連線的人一直丟，拖慢房主）
 const MAX_SMOKES = 12;
+const MAX_FIRES = 10;
+// 著火：被汽油彈燒到之後，離開火還會再燒 time 秒、每秒 dmg（護甲擋不住）。走進水裡、倒地就熄了
+export const BURN = { time: 3, dmg: 5 };
+
+// 投擲物的種類（輸入只認這幾個）；沒有這種東西時的提示
+export const THROW_KINDS = ['frag', 'smoke', 'flash', 'molotov'];
+const NONE_LEFT = { frag: '沒有手榴彈', smoke: '沒有煙霧彈', flash: '沒有閃光彈', molotov: '沒有汽油彈' };
 
 // 會擋住投擲物的：牆、窗、門、樹、岩石、廢車…（圍籬、沙包、木箱、灌木丟得過去）
 const THROW_BLOCK = Uint8Array.from(BLOCK_INFO, (b, i) => (
@@ -30,12 +39,26 @@ export function throwableOf(p, kind) {
   return p.inv.find((it) => ITEMS[it.id] && ITEMS[it.id].cat === 'throw' && THROWABLES[it.id].kind === kind) ?? null;
 }
 
+// 從 (x, y) 往 (tx, ty) 丟，會落在哪裡（最遠 THROW_RANGE 格，碰到牆、窗、門就停在前面）
+export function throwLanding(world, x, y, tx, ty) {
+  let dx = tx - x;
+  let dy = ty - y;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-3) return { x, y };
+  dx /= d;
+  dy /= d;
+  const dist = Math.min(THROW_RANGE, Math.max(1, d));
+  const r = castRayMask(world.map, THROW_BLOCK, x, y, dx, dy, dist, ray);
+  const go = r.hit && r.dist < dist ? Math.max(0, r.dist - 0.2) : dist;
+  return { x: x + dx * go, y: y + dy * go };
+}
+
 export function throwItem(world, p, kind, aimX, aimY) {
   if (world.safehouse || p.dead || p.result || (p.throwCd ?? 0) > 0 || p.swing) return false;
   if (world.throwables.length >= MAX_THROWABLES) return false;
   const it = throwableOf(p, kind);
   if (!it) {
-    world.events.push({ type: 'notice', id: p.id, text: kind === 'frag' ? '沒有手榴彈' : '沒有煙霧彈' });
+    world.events.push({ type: 'notice', id: p.id, text: NONE_LEFT[kind] ?? '沒有這種東西' });
     return false;
   }
   const def = THROWABLES[it.id];
@@ -56,6 +79,7 @@ export function throwItem(world, p, kind, aimX, aimY) {
   world.throwables.push({
     id: world.nextThrowId++, item: it.id, kind: def.kind, owner: p.id, ownerName: p.name,
     x: p.x, y: p.y, px: p.x, py: p.y, dx: dx / d, dy: dy / d, left: dist, t: 0, fuse: def.fuse, landed: false,
+    ox: p.x, oy: p.y, // 從哪裡丟的（被火燒到的人知道東西從哪個方向丟過來）
   });
   emitNoise(world, p.x, p.y, 3, 'swing', p.id);
   world.events.push({ type: 'throw', id: p.id, x: p.x, y: p.y, kind: def.kind });
@@ -87,16 +111,20 @@ export function updateThrowables(world, dt) {
         }
       }
     }
-    if (g.t >= g.fuse) detonate(world, g);
+    if (g.t >= g.fuse || (g.landed && THROWABLES[g.item].impact)) detonate(world, g);
   }
   world.throwables = world.throwables.filter((g) => !g.done);
   for (const s of world.smokes) s.t += dt;
   world.smokes = world.smokes.filter((s) => s.t < s.dur);
+  updateFires(world, dt);
+  updateBurning(world, dt);
 }
 
 function detonate(world, g) {
   g.done = true;
   const def = THROWABLES[g.item];
+  if (def.kind === 'flash') return flashBang(world, g, def);
+  if (def.kind === 'molotov') return ignite(world, g, def);
   if (def.kind === 'smoke') {
     if (world.smokes.length >= MAX_SMOKES) world.smokes.shift();
     world.smokes.push({ x: g.x, y: g.y, t: 0, dur: def.duration, radius: def.radius });
@@ -124,8 +152,103 @@ function detonate(world, g) {
     // 牆、樹、沙包、木箱後面的不會被炸到
     if (!lineClear(world.map, BULLETPROOF, g.x, g.y, e.x, e.y)) continue;
     const k = d < 1.2 ? 1 : 1 - (d - 1.2) / (def.radius - 1.2);
-    applyDamage(world, e, def.damage * k, def.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name }, def, 2);
+    applyDamage(world, e, def.damage * k, def.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name }, def, 2, 0, false, true);
   }
+}
+
+// 閃光彈：看得到它的人（範圍內、中間沒有擋視線的東西和煙）看不到東西。
+// 強度：2 格內全額，越遠越小（範圍邊緣 30%）；背對著的 ×0.45、側面 ×0.75。不用亂數（同樣的位置結果一樣）
+function flashBang(world, g, def) {
+  emitNoise(world, g.x, g.y, def.noise, 'explosion', g.owner);
+  world.events.push({ type: 'flash', x: g.x, y: g.y, radius: def.radius });
+  for (const e of world.entities) {
+    if (e.dead || (e.kind !== 'player' && e.kind !== 'npc')) continue;
+    const d = Math.hypot(e.x - g.x, e.y - g.y);
+    if (d > def.radius) continue;
+    if (d > 0.8 && (!lineClear(world.map, OPAQUE, g.x, g.y, e.x, e.y) || smokeBlocks(world, g.x, g.y, e.x, e.y))) continue;
+    const near = d <= 2 ? 1 : 1 - 0.7 * ((d - 2) / (def.radius - 2));
+    const off = d <= 0.8 ? 0 : Math.abs(angleDiff(Math.atan2(g.y - e.y, g.x - e.x), e.angle));
+    const facing = off < Math.PI / 3 ? 1 : off < (Math.PI * 2) / 3 ? 0.75 : 0.45;
+    const t = Math.round(def.blind * near * facing * 100) / 100;
+    if (t < 0.3) continue;
+    if (e.kind === 'player') {
+      if (!e.blind || e.blind.t < t) e.blind = { t, max: t };
+      world.events.push({ type: 'blinded', id: e.id, k: Math.min(1, t / def.blind) });
+    } else e.blindT = Math.max(e.blindT ?? 0, t);
+  }
+}
+
+// 汽油彈：落地的地方燒起來（水裡就熄了）
+function ignite(world, g, def) {
+  const floor = world.map.getFloor(Math.floor(g.x), Math.floor(g.y));
+  if (floor === F.WATER) return; // 掉進水裡就熄了（落地的聲音、玻璃碎片已經有了）
+  if (world.fires.length >= MAX_FIRES) world.fires.shift();
+  world.fires.push({
+    x: g.x, y: g.y, t: 0, dur: def.duration, radius: def.radius, tick: 0, item: g.item,
+    owner: g.owner, ownerName: g.ownerName, ox: g.ox ?? g.x, oy: g.oy ?? g.y,
+  });
+  emitNoise(world, g.x, g.y, def.noise, 'explosion', g.owner);
+  world.events.push({ type: 'ignite', x: g.x, y: g.y, radius: def.radius });
+}
+
+// 火：每秒燒一次火裡的人（護甲擋不住、不會流血、不會骨折；倒地的人不燒，讓他爬出來）
+function updateFires(world, dt) {
+  if (!world.fires.length) return;
+  for (const f of world.fires) {
+    f.t += dt;
+    f.tick += dt;
+    if (f.tick < 1) continue;
+    f.tick -= 1;
+    const def = THROWABLES[f.item];
+    const owner = world.byId.get(f.owner);
+    // 受傷的方向：從丟的地方過來（不會一直洩漏丟的人現在在哪裡）
+    const source = { id: f.owner, kind: owner ? owner.kind : 'player', name: owner ? owner.name : f.ownerName || '玩家', x: f.ox, y: f.oy };
+    for (const e of world.entities.slice()) {
+      if (e.dead || e.downed || e.result || e.hp === undefined || e.kind === 'target') continue;
+      if (Math.hypot(e.x - f.x, e.y - f.y) > f.radius + (e.radius ?? 0.3) * 0.5) continue;
+      if (!lineClear(world.map, BULLETPROOF, f.x, f.y, e.x, e.y)) continue;
+      dealDamage(world, e, def.damage, source, def, { fire: true, bleed: 0 });
+      if (!e.dead && !e.downed) setBurn(world, e, f.item, source); // 這一下被燒倒的不會再著火
+    }
+  }
+  world.fires = world.fires.filter((f) => f.t < f.dur);
+}
+
+// 身上著火（重新點著：時間重算）
+function setBurn(world, e, item, source) {
+  if (!e.burn) world.events.push({ type: 'burnStart', id: e.id });
+  e.burn = { t: BURN.time, tick: 0, item, src: { ...source } };
+}
+
+// 著火的人：離開火之後每秒燒一次，燒完就熄；站在水裡、倒地、死了就熄（還站在火裡的由火來燒，不會燒兩次）
+function updateBurning(world, dt) {
+  for (const e of world.entities.slice()) {
+    const b = e.burn;
+    if (!b) continue;
+    if (e.dead || e.downed || e.result) {
+      e.burn = null;
+      continue;
+    }
+    if (world.map.getFloor(Math.floor(e.x), Math.floor(e.y)) === F.WATER) {
+      e.burn = null;
+      world.events.push({ type: 'extinguish', id: e.id });
+      continue;
+    }
+    if (inFire(world, e.x, e.y, (e.radius ?? 0.3) * 0.5)) continue;
+    b.t -= dt;
+    b.tick += dt;
+    if (b.tick >= 1) {
+      b.tick -= 1;
+      dealDamage(world, e, BURN.dmg, b.src, THROWABLES[b.item], { fire: true, bleed: 0 });
+    }
+    if (b.t <= 0 && e.burn === b) e.burn = null;
+  }
+}
+
+// 這個點在不在火裡（敵人用來躲火）。pad：多留一點距離
+export function inFire(world, x, y, pad = 0) {
+  for (const f of world.fires ?? []) if (Math.hypot(x - f.x, y - f.y) <= f.radius + pad) return f;
+  return null;
 }
 
 // 目前的煙有多大（冒出來 2 秒內變大，最後 4 秒慢慢散掉）

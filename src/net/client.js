@@ -2,7 +2,7 @@ import { createWorld } from '../sim/world.js';
 import { SECURE_BASE, SECURE_MAX, SECURE_CATS } from '../sim/inventory.js';
 import { PLAYER, NPC, GAME_VERSION } from '../config.js';
 import { ITEMS, MELEE, WEAPONS, AMMO, defaultAmmo } from '../data/items.js';
-import { cleanName, cleanText } from './protocol.js';
+import { cleanName, cleanText, THROW_CODES } from './protocol.js';
 import { ENEMIES } from '../data/enemies.js';
 import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
@@ -57,6 +57,8 @@ export function createMirror(seed, myId, mapId) {
   return world;
 }
 
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
 // 鏡像世界裡的角色：只有畫面需要的欄位
 function makeStub(world, id, k) {
   const e = {
@@ -93,6 +95,7 @@ function applyEntity(world, e, o) {
   e.py = e.fresh ? y : e.y;
   e.pangle = e.fresh ? a : e.angle;
   e.fresh = false;
+  if (e !== world.player) e.burn = o.bn === 1 ? { t: 1 } : null; // 身上著火（畫火苗）
   e.x = x;
   e.y = y;
   if (e !== world.player || !world.localAim) e.angle = a;
@@ -150,6 +153,11 @@ function applyMe(world, me) {
   p.slot = [0, 1, 2].includes(me.sl) ? me.sl : p.slot;
   p.reloadT = num(me.rl);
   p.bleeding = me.bl === true;
+  // 骨折、閃光彈（房主送來的：只收合理的值）
+  const fr = int(me.fr, 0) & 3;
+  p.fracture = fr ? { leg: (fr & 1) !== 0, arm: (fr & 2) !== 0 } : null;
+  p.burn = isNum(me.bn) && me.bn > 0 ? { t: Math.min(10, me.bn) } : null;
+  p.blind = Array.isArray(me.bd) && isNum(me.bd[0]) && me.bd[0] > 0 ? { t: Math.min(10, me.bd[0]), max: Math.max(0.3, Math.min(10, isNum(me.bd[1]) ? me.bd[1] : me.bd[0])) } : null;
   p.bloom = num(me.bm);
   p.moving = me.mv === true;
   p.fireCd = num(me.fc);
@@ -370,7 +378,7 @@ export function applySnapshot(world, s, range = 42) {
   const H = world.map.h;
   const prev = world.throwables;
   world.throwables = (Array.isArray(s.th) ? s.th : []).filter(Array.isArray).slice(0, 64).map(([x, y, k], i) => {
-    const g = { x: pos(x, 0, W), y: pos(y, 0, H), kind: k === 1 ? 'frag' : 'smoke' };
+    const g = { x: pos(x, 0, W), y: pos(y, 0, H), kind: Number.isInteger(k) && k >= 0 && k < THROW_CODES.length ? THROW_CODES[k] : 'smoke' };
     const old = prev[i];
     g.px = old && Math.hypot(old.x - g.x, old.y - g.y) < 2 ? old.x : g.x;
     g.py = old && Math.hypot(old.x - g.x, old.y - g.y) < 2 ? old.y : g.y;
@@ -379,6 +387,11 @@ export function applySnapshot(world, s, range = 42) {
   world.smokes = (Array.isArray(s.sm) ? s.sm : []).filter(Array.isArray).slice(0, 16).map(([x, y, t, dur, r]) => ({
     x: pos(x, 0, W), y: pos(y, 0, H), t: Math.max(0, Math.min(60, num(t))), dur: Math.max(1, Math.min(60, num(dur, 25))), radius: Math.max(0.5, Math.min(8, num(r, 4.5))),
   })).map((sm) => ({ ...sm, t: Math.min(sm.t, sm.dur) })); // 煙不會比持續時間還老（不然半徑變成負的）
+  // 火（汽油彈）：一樣限制數量、時間、大小；壞掉的位置直接不要
+  world.fires = (Array.isArray(s.fi) ? s.fi : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 16).map(([x, y, t, dur, r]) => {
+    const d = Math.max(1, Math.min(20, num(dur, 8)));
+    return { x: pos(x, 0, W), y: pos(y, 0, H), t: Math.max(0, Math.min(d, num(t))), dur: d, radius: Math.max(0.5, Math.min(4, num(r, 2.5))) };
+  });
   if (Array.isArray(s.ev)) {
     // 每一種事件照表檢查（src/net/events.js）：壞掉的、不認得的不要
     for (const ev of cleanEvents(s.ev, world.map.w, world.map.h)) {

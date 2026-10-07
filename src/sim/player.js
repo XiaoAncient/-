@@ -4,12 +4,12 @@ import { B, BLOCK_INFO, FLOOR_INFO } from './tiles.js';
 import { moveCircle } from './collision.js';
 import { stepNoise, emitNoise } from './noise.js';
 import { openDoor, closeDoor, unlockDoor } from './doors.js';
-import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive } from './combat.js';
+import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE } from './combat.js';
 import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems, makeItem } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
 import { startGenerator } from './raid.js';
-import { throwItem } from './throwables.js';
+import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 
 const LOOT_RANGE = 2.0; // 離容器超過這麼遠就自動關掉搜刮
@@ -35,7 +35,7 @@ export function sanitizeInput(input) {
     reloadPressed: i.reloadPressed === true,
     ammoPressed: i.ammoPressed === true,
     healPressed: i.healPressed === true,
-    throw: i.throw === 'frag' || i.throw === 'smoke' ? i.throw : null, // G 丟手榴彈、F 丟煙霧彈
+    throw: typeof i.throw === 'string' && THROW_KINDS.includes(i.throw) ? i.throw : null, // G 手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈
     slot: i.slot === 0 || i.slot === 1 || i.slot === 2 ? i.slot : -1,
     actions: Array.isArray(i.actions) ? i.actions.slice(0, MAX_ACTIONS) : [],
   };
@@ -48,9 +48,16 @@ export function inRange(world, p) {
 }
 
 export function updatePlayer(world, p, rawInput, dt) {
-  if (p.dead || p.result) return;
+  if (p.dead || p.result) {
+    if (p.result) {
+      p.blind = null;
+      p.burn = null;
+    }
+    return;
+  }
   const map = world.map;
   const input = sanitizeInput(rawInput);
+  blindTick(p, dt); // 閃光彈：倒地的時候也照樣恢復
   if (p.downed) return updateDowned(world, p, input, dt);
 
   // 背包、搜刮的操作（由介面送來的指令）。先處理，才會作用在玩家剛剛看到的狀態上
@@ -74,7 +81,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   if (input.healPressed) {
     const uid = quickHealChoice(p);
     if (uid !== null) startUse(world, p, uid);
-    else world.events.push({ type: 'notice', id: p.id, text: p.inv.some((s) => MEDS[s.id] && !MEDS[s.id].boost) ? '不需要治療' : '沒有醫療品' });
+    else world.events.push({ type: 'notice', id: p.id, text: healNotice(p) });
   }
 
   let mx = input.moveX;
@@ -87,7 +94,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   const moving = len > 0.01;
 
   // 奔跑與體力。瞄準、開槍、使用醫療品時不能跑
-  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && !p.using;
+  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && !p.using && !p.fracture?.leg; // 腳骨折不能跑
   p.sprinting = wantSprint && !p.exhausted && p.stamina > 0;
   if (p.sprinting && p.crouching) p.crouching = false; // 真的跑得動才站起來
   const regenMul = p.boost ? p.boost.regen : 1;
@@ -110,6 +117,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   const held = currentWeapon(p);
   let speed = p.sprinting ? PLAYER.speedSprint : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk;
   if (p.aiming) speed *= PLAYER.aimSpeedMul * (held?.def.aimMoveMul ?? 1); // 狙擊鏡：瞄準時走得更慢
+  if (p.fracture?.leg) speed *= FRACTURE.legSpeed; // 腳骨折：走得慢（也不能跑）
   if (p.using) speed *= 0.5;
   if (p.armor) speed *= armorSpeedMul(p.armor);
   if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
@@ -238,6 +246,23 @@ function updateDowned(world, p, input, dt) {
   moveCircle(world.map, p, p.vx * dt, p.vy * dt, p.radius);
   p.moving = Math.hypot(p.x - bx, p.y - by) / dt > 0.3;
   stepNoise(world, p, Math.hypot(p.x - bx, p.y - by), NOISE.crouch);
+}
+
+// H 鍵沒有東西可以用：照真正缺的東西提示
+function healNotice(p) {
+  const meds = p.inv.filter((s) => MEDS[s.id] && !MEDS[s.id].boost);
+  if (!meds.length) return '沒有醫療品';
+  if (p.bleeding && !meds.some((s) => MEDS[s.id].stopBleed)) return '沒有能止血的東西';
+  if (p.fracture && !meds.some((s) => MEDS[s.id].fixBone)) return '沒有夾板';
+  if (p.maxHp - p.hp >= 1) return '沒有能回血的東西';
+  return '不需要治療';
+}
+
+// 閃光彈：慢慢恢復
+function blindTick(p, dt) {
+  if (!p.blind) return;
+  p.blind.t -= dt;
+  if (p.blind.t <= 0) p.blind = null;
 }
 
 // 切換子彈種類（T）：換成背包裡同口徑的下一種

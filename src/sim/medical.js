@@ -19,6 +19,11 @@ export function startUse(world, p, uid) {
     if (!gear) return notice(world, p, `沒有穿戴${what}`);
     if (gear.dur >= gear.max) return notice(world, p, `${what}不需要修理`);
   }
+  // 只有這個用途的東西：沒有需要就不用（不會白白浪費掉）
+  if (MEDS[id] && !healsHp(m)) {
+    if (m.fixBone && !m.stopBleed && !p.fracture) return notice(world, p, '沒有骨折');
+    if (m.stopBleed && !m.fixBone && !p.bleeding) return notice(world, p, '沒有流血');
+  }
   p.using = { uid, id, t: 0, total: m.use };
   p.reloadT = 0;
   world.events.push({ type: 'useStart', id: p.id, item: p.inv[i].id });
@@ -46,16 +51,29 @@ export function cancelUse(p) {
   p.using = null;
 }
 
-// H 鍵：自動挑最適合的醫療品。只流血、血量還高 → 繃帶；否則挑回最多的
+// 會不會回血
+function healsHp(m) {
+  return (m.heal ?? 0) + (m.regen ?? 0) > 0;
+}
+
+// H 鍵：自動挑最適合的醫療品。順序：流血 → 骨折 → 回血。
+//   流血、血量還高 → 繃帶（沒有就止血帶）；骨折 → 夾板；回血只挑會回血的（止血帶、夾板不會被拿去回血）
 export function quickHealChoice(p) {
   const meds = p.inv.filter((s) => MEDS[s.id] && !MEDS[s.id].boost);
   if (!meds.length) return null;
   const hpLost = p.maxHp - p.hp;
   if (p.bleeding && hpLost < 30) {
-    const bandage = meds.find((s) => s.id === 'med_bandage');
+    const bandage = meds.find((s) => s.id === 'med_bandage') ?? meds.find((s) => MEDS[s.id].stopBleed && !healsHp(MEDS[s.id]));
     if (bandage) return bandage.uid;
   }
+  if (!p.bleeding && p.fracture) {
+    const splint = meds.find((s) => MEDS[s.id].fixBone);
+    if (splint) return splint.uid;
+  }
   if (hpLost < 1 && !p.bleeding) return null;
+  const usable = meds.filter((s) => healsHp(MEDS[s.id]) || (p.bleeding && MEDS[s.id].stopBleed));
+  // 沒有能止血、回血的：骨折的話至少把骨折治好
+  if (!usable.length) return p.fracture ? meds.find((s) => MEDS[s.id].fixBone)?.uid ?? null : null;
   const score = (s) => {
     const m = MEDS[s.id];
     const heal = (m.heal ?? 0) + (m.regen ?? 0);
@@ -63,7 +81,7 @@ export function quickHealChoice(p) {
     const fit = -Math.abs(Math.min(heal, 100) - hpLost) - m.use * 2;
     return p.bleeding && !m.stopBleed ? fit - 1000 : fit;
   };
-  return meds.reduce((a, b) => (score(b) > score(a) ? b : a)).uid;
+  return usable.reduce((a, b) => (score(b) > score(a) ? b : a)).uid;
 }
 
 export function updateMedical(world, p, dt) {
@@ -92,6 +110,11 @@ export function updateMedical(world, p, dt) {
         if (m.stopBleed && p.bleeding) {
           p.bleeding = false;
           world.events.push({ type: 'bleedStop', id: p.id });
+        }
+        // 夾板：腳、手的骨折一次都治好
+        if (m.fixBone && p.fracture) {
+          p.fracture = null;
+          world.events.push({ type: 'boneFixed', id: p.id });
         }
         world.events.push({ type: 'healed', id: p.id, item: p.using.id });
       }

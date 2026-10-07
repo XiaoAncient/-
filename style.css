@@ -1629,3 +1629,27 @@ body.ui-open #screen {
   scrollbar-width: thin;
   padding-right: 0.2em;
 }
+
+/* 骨折：生命條下面一行（不閃，和流血分開） */
+.fracture {
+  margin-top: 0.2em;
+  font-size: 0.8em;
+  color: #e0a040;
+}
+
+/* 被閃光彈閃到：HUD 也蓋上白色（透明度由程式每一幀設定） */
+.hud-blind {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #fffffa;
+  opacity: 0;
+}
+
+/* 著火中：生命條下面一行（閃爍） */
+.burning {
+  margin-top: 0.2em;
+  font-size: 0.8em;
+  color: #ff7a20;
+  animation: blink 0.6s infinite;
+}

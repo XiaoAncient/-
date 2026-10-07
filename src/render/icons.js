@@ -204,6 +204,19 @@ function medIcon(id) {
         P(p, 14, 1, '#c8c8c8');
         R(p, 2, 12, 2, 2, '#6a6a6a');
         break;
+      case 'med_tourniquet':
+        // 止血帶：黑色帶子、灰色扣環、紅色拉片
+        R(p, 2, 7, 12, 3, '#2a2a2a');
+        R(p, 10, 6, 3, 5, '#8a8a8a');
+        R(p, 3, 6, 2, 5, '#c8453a');
+        break;
+      case 'med_splint':
+        // 夾板：兩片木條，中間綁著白色繃帶
+        R(p, 4, 2, 3, 12, '#b89a6a');
+        R(p, 9, 2, 3, 12, '#b89a6a');
+        R(p, 3, 5, 10, 2, '#e8e4d8');
+        R(p, 3, 10, 10, 2, '#e8e4d8');
+        break;
       default:
         R(p, 1, 5, 14, 9, '#d8d4c8');
         R(p, 6, 3, 4, 2, '#8a8a8a');
@@ -417,7 +430,20 @@ function lootIcon(id) {
 // 投擲物：手榴彈（深綠色、有拉環）、煙霧彈（灰色罐子）
 function throwIcon(id) {
   return draw((p) => {
-    if (id === 'throw_frag') {
+    if (id === 'throw_flash') {
+      // 閃光彈：淺色的圓筒，上面一排洞
+      R(p, 5, 4, 6, 10, '#9a9c8a');
+      for (const y of [6, 9, 12]) for (const x of [6, 9]) P(p, x, y, '#3a3c34');
+      R(p, 6, 2, 4, 2, '#5a5c58');
+      E(p, 11, 3, 1.5, 1.5, '#9a9ca0');
+    } else if (id === 'throw_molotov') {
+      // 汽油彈：綠色的瓶子，瓶口塞著布、布在燒
+      E(p, 8, 10, 4, 4.5, '#4a6a3a');
+      R(p, 7, 3, 2, 4, '#4a6a3a');
+      R(p, 6, 1, 4, 3, '#d8c8a0');
+      P(p, 8, 0, '#f08030');
+      P(p, 7, 9, '#7a9a5a');
+    } else if (id === 'throw_frag') {
       E(p, 8, 9.5, 4.5, 5, '#3e4a2e');
       R(p, 6, 3, 4, 3, '#5a5e58');
       E(p, 11, 3, 1.8, 1.8, '#9a9ca0');

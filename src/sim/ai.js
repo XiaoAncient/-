@@ -1,14 +1,14 @@
 import { coveredFrom } from './cover.js';
-import { throwItem, THROW_RANGE } from './throwables.js';
+import { throwItem, throwLanding, THROW_RANGE } from './throwables.js';
 import { NPC, NPC_SKILL, NOISE } from '../config.js';
 import { B, F, OPAQUE, OPAQUE_NO_BUSH, FLOOR_INFO, BLOCK_INFO } from './tiles.js';
 import { lineClear, angleDiff, coverHides } from './visibility.js';
 import { moveCircle } from './collision.js';
-import { findPath, walkableLine } from './pathfind.js';
+import { findPath, findNearest, walkableLine } from './pathfind.js';
 import { fire, startReload, currentWeapon, updateWeaponTimers } from './combat.js';
 import { canHear, emitNoise, stepNoise } from './noise.js';
 import { openDoor } from './doors.js';
-import { smokeBlocks } from './throwables.js';
+import { smokeBlocks, inFire } from './throwables.js';
 
 // 拾荒者 AI。狀態：
 //   idle 站著張望 → patrol 在家附近閒晃
@@ -30,6 +30,7 @@ export function sightRange(t) {
 }
 
 export function canSee(world, e, t) {
+  if ((e.blindT ?? 0) > 0) return false; // 被閃光彈閃到
   const dx = t.x - e.x;
   const dy = t.y - e.y;
   const d = Math.hypot(dx, dy);
@@ -68,10 +69,28 @@ export function updateNpc(world, e, dt) {
   if (e.dead) return;
   updateWeaponTimers(world, e, dt);
   if (e.nadeCd > 0) e.nadeCd -= dt;
+  const wasBlind = (e.blindT ?? 0) > 0;
+  if (wasBlind) e.blindT = Math.max(0, e.blindT - dt);
   const bx = e.x;
   const by = e.y;
 
   hear(world, e);
+  // 站在火裡：先跑出來（最優先）
+  if (evadeFire(world, e, dt)) {
+    const moved = Math.hypot(e.x - bx, e.y - by);
+    e.moveSpeed = moved / dt;
+    stepNoise(world, e, moved, NOISE.jog);
+    return;
+  }
+  // 被閃光彈閃到：站在原地亂轉，不開槍、不追人；恢復之後要重新反應一下才開槍
+  if (wasBlind) {
+    if (e.blindT > 0) {
+      turnToward(e, e.angle + (world.rng.float() - 0.5) * 2, NPC.turnRate * 0.5 * dt);
+      e.moveSpeed = 0;
+      return;
+    }
+    e.reactT = Math.max(e.reactT ?? 0, 0.5);
+  }
   if (evadeGrenade(world, e, dt)) {
     const moved = Math.hypot(e.x - bx, e.y - by);
     e.moveSpeed = moved / dt;
@@ -130,6 +149,57 @@ export function updateNpc(world, e, dt) {
   e.moveSpeed = moved / dt;
   const floor = world.map.getFloor(Math.floor(e.x), Math.floor(e.y));
   stepNoise(world, e, moved, (e.jogging ? NOISE.jog : NOISE.walk) * FLOOR_INFO[floor].noiseMul);
+}
+
+// 站在火裡：找最近的一格「走得到的、火外面的空地」，照路走過去（牆角、兩團火中間、要開門也出得來）。
+// 找不到路、卡住了：照常打（不要一直卡在火裡不還手），隔一下再找
+function evadeFire(world, e, dt) {
+  if (!inFire(world, e.x, e.y, 0.4)) {
+    e.fireEsc = null;
+    e.fireEscRetry = 0;
+    return false;
+  }
+  const map = world.map;
+  if (!e.fireEsc || !e.fireEsc.length) {
+    e.fireEsc = null;
+    if (world.time < (e.fireEscRetry ?? 0)) return false;
+    const pad = 0.4 + (e.radius ?? 0.3);
+    const path = findNearest(map, Math.floor(e.x), Math.floor(e.y), (tx, ty) => !inFire(world, tx + 0.5, ty + 0.5, pad), 400, Boolean(e.noDoors));
+    if (!path || !path.length) {
+      e.fireEscRetry = world.time + 0.5;
+      return false;
+    }
+    e.fireEsc = path;
+  }
+  const path = e.fireEsc;
+  while (path.length > 1 && walkableLine(map, e.x, e.y, path[1][0], path[1][1], e.radius)) path.shift();
+  const [wx, wy] = path[0];
+  const dx = wx - e.x;
+  const dy = wy - e.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.3) {
+    path.shift();
+    if (!path.length) e.fireEsc = null;
+    return true;
+  }
+  // 路上有關著的門：開門（和平常走路一樣）
+  const doorX = Math.floor(wx);
+  const doorY = Math.floor(wy);
+  if (!e.noDoors && map.getBlock(doorX, doorY) === B.DOOR && len < 1.4) openDoor(world, doorX, doorY, e);
+  const sp = NPC.speedJog * dt;
+  const ox = e.x;
+  const oy = e.y;
+  moveCircle(map, e, (dx / len) * sp, (dy / len) * sp, e.radius);
+  turnToward(e, Math.atan2(dy, dx), NPC.turnRate * dt);
+  e.path = null; // 原本要走的路可能穿過火：出來之後重新找路
+  e.awareness = Math.max(e.awareness, 0.6);
+  // 卡住了：放棄這條路，這一步照常打（隔一下再找）
+  if (Math.hypot(e.x - ox, e.y - oy) < sp * 0.2) {
+    e.fireEsc = null;
+    e.fireEscRetry = world.time + 0.5;
+    return false;
+  }
+  return true;
 }
 
 // 附近有看得到的手榴彈（還沒爆）：先跑開。跑開的時候不開槍
@@ -193,23 +263,47 @@ function skillOf(e) {
   return NPC_SKILL[e.skill] ?? NPC_SKILL.normal;
 }
 
-// 手榴彈：有帶、自己 20 秒內沒丟過、全場 5 秒內沒有別人丟過、距離 4～14 格
+// 投擲物：有帶、自己 20 秒內沒丟過、全場 5 秒內沒有別人丟過、距離夠（各種東西最近要隔多遠才丟）～14 格。
+// 閃光彈要在它的範圍外（9 格）才丟，不會閃到自己；汽油彈不要燒到自己
 const NADE = { cd: 20, global: 5, min: 4, err: 1.5 };
-function canThrow(world, e, x, y) {
-  if ((e.nadeCd ?? 0) > 0 || !e.inv || !e.inv.some((s) => s.id === 'throw_frag' && s.n > 0)) return false;
-  if (world.time - (world.npcNadeAt ?? -99) < NADE.global) return false;
-  const d = Math.hypot(x - e.x, y - e.y);
-  return d >= NADE.min && d <= THROW_RANGE;
+const NPC_THROWS = { frag: { id: 'throw_frag', min: 4 }, molotov: { id: 'throw_molotov', min: 5 }, flash: { id: 'throw_flash', min: 11 } };
+function carriesThrow(e, kind) {
+  return Boolean(e.inv) && e.inv.some((s) => s.id === NPC_THROWS[kind].id && s.n > 0);
 }
-function throwNade(world, e, x, y) {
-  const tx = x + world.rng.range(-NADE.err, NADE.err);
-  const ty = y + world.rng.range(-NADE.err, NADE.err);
+// 這個情況要丟哪一種（kinds 裡挑身上有的、距離夠的；好幾種就隨機挑一種）。不能丟就是 null
+function pickThrow(world, e, x, y, kinds) {
+  if ((e.blindT ?? 0) > 0 || (e.nadeCd ?? 0) > 0 || !e.inv) return null;
+  if (world.time - (world.npcNadeAt ?? -99) < NADE.global) return null;
+  const d = Math.hypot(x - e.x, y - e.y);
+  if (d > THROW_RANGE) return null;
+  const ok = kinds.filter((k) => carriesThrow(e, k) && d >= NPC_THROWS[k].min);
+  if (!ok.length) return null;
+  return ok.length === 1 ? ok[0] : ok[Math.floor(world.rng.float() * ok.length)];
+}
+// 逼你出來（你躲在掩體後、躲起來不見了）：手榴彈、汽油彈，夠遠的話閃光彈也可以
+const FLUSH = ['frag', 'molotov', 'flash'];
+// 落點至少要離自己多遠（閃光彈在範圍外、汽油彈燒不到自己）
+const NADE_SAFE = { frag: 3, molotov: 4, flash: 10 };
+function throwNade(world, e, x, y, kind = 'frag') {
+  let tx = x + world.rng.range(-NADE.err, NADE.err);
+  let ty = y + world.rng.range(-NADE.err, NADE.err);
+  const safe = NADE_SAFE[kind] ?? 3;
+  const d = Math.hypot(tx - e.x, ty - e.y);
+  // 亂偏偏到自己旁邊：拉回安全距離（同一個方向）
+  if (d < safe) {
+    const k = d > 1e-3 ? safe / d : 0;
+    tx = k ? e.x + (tx - e.x) * k : e.x + Math.cos(e.angle) * safe;
+    ty = k ? e.y + (ty - e.y) * k : e.y + Math.sin(e.angle) * safe;
+  }
+  // 中間有窗戶、櫃檯（看得過去但丟不過去）：會掉在自己附近，就不丟
+  const land = throwLanding(world, e.x, e.y, tx, ty);
+  if (Math.hypot(land.x - e.x, land.y - e.y) < safe - 0.01) return false;
   e.throwCd = 0;
   e.angle = Math.atan2(ty - e.y, tx - e.x);
-  if (!throwItem(world, e, 'frag', tx, ty)) return false;
+  if (!throwItem(world, e, kind, tx, ty)) return false;
   e.nadeCd = NADE.cd;
   world.npcNadeAt = world.time;
-  emitNoise(world, e.x, e.y, 14, 'shout', e.id); // 丟之前喊一聲
+  if (kind !== 'flash') emitNoise(world, e.x, e.y, 14, 'shout', e.id); // 丟之前喊一聲（閃光彈不喊）
   return true;
 }
 
@@ -445,7 +539,9 @@ function combat(world, e, p, sees, dt) {
       // 你躲起來了（跑進房子、躲到牆後）：有時候先丟一顆過去
       if (!e.nadeTried) {
         e.nadeTried = true;
-        if (canThrow(world, e, e.lastSeen.x, e.lastSeen.y) && world.rng.chance(0.4)) throwNade(world, e, e.lastSeen.x, e.lastSeen.y);
+        const kind = pickThrow(world, e, e.lastSeen.x, e.lastSeen.y, FLUSH);
+        if (kind && world.rng.chance(0.4)) throwNade(world, e, e.lastSeen.x, e.lastSeen.y, kind);
+        e.flashTried = false; // 下次再看到你，可以再考慮丟閃光彈
       }
       // 哨兵不追：盯著你消失的方向一陣子，然後回崗位
       if (e.guard) {
@@ -466,6 +562,14 @@ function combat(world, e, p, sees, dt) {
     e.aimAt.x += (p.x - e.aimAt.x) * k;
     e.aimAt.y += (p.y - e.aimAt.y) * k;
   }
+  // 看得到你、你在閃光彈的範圍外：有時候先丟一顆閃光彈（你看不到的時候他就能打你）。一次交戰只考慮一次
+  if (sees && !e.flashTried) {
+    const kind = pickThrow(world, e, p.x, p.y, ['flash']);
+    if (kind) {
+      e.flashTried = true;
+      if (world.rng.chance(0.35)) throwNade(world, e, p.x, p.y, kind);
+    }
+  }
   const at = sees ? e.aimAt : e.lastSeen;
   turnToward(e, Math.atan2(at.y - e.y, at.x - e.x), NPC.turnRate * dt);
   // 你躲在沙袋後面：過一下子決定怎麼辦——丟手榴彈、繞過去找打得到的位置，或繼續打沙袋（打爛它）
@@ -477,7 +581,8 @@ function combat(world, e, p, sees, dt) {
   }
   if (covered && e.coverT > 1.2 && !e.coverPlan && !e.flank) {
     e.coverPlan = true;
-    if (canThrow(world, e, p.x, p.y) && world.rng.chance(0.6)) throwNade(world, e, p.x, p.y);
+    const kind = pickThrow(world, e, p.x, p.y, FLUSH);
+    if (kind && world.rng.chance(0.6)) throwNade(world, e, p.x, p.y, kind);
     else if (!e.guard && (e.type !== 'scav' || world.rng.chance(0.6))) {
       const spot = flankSpot(world, e, p);
       if (spot) {

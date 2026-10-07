@@ -4,7 +4,8 @@ import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
 import { updateBullets } from './combat.js';
 import { makeItem } from './inventory.js';
-import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments } from './containers.js';
+import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear } from './containers.js';
+import { NPC_THROW_MIX } from '../data/loot.js';
 import { pruneNoises } from './noise.js';
 import { updatePlayer } from './player.js';
 import { updateNpc } from './ai.js';
@@ -65,6 +66,7 @@ function combatant(fields) {
     deathAngle: 0,
     gibbed: false,
     stepAcc: 0,
+    blindT: 0, // 敵人被閃光彈閃到：還剩幾秒看不到
     ...fields,
   };
 }
@@ -107,6 +109,7 @@ export function createWorld(seed, custom, opts = {}) {
     nextContainerId: 1,
     throwables: [], // 飛行中、地上還沒爆的投擲物
     smokes: [], // 煙霧
+    fires: [], // 汽油彈燒起來的火：{ x, y, t, dur, radius, tick, ... }
     nextThrowId: 1,
     locks: new Map((gen.locks ?? []).map((l) => [l.y * gen.map.w + l.x, l.lock])), // 上鎖的門：地圖格子 → 哪一把鑰匙開的
   };
@@ -118,6 +121,7 @@ export function createWorld(seed, custom, opts = {}) {
   }
 
   const loot = new Rng((seed + 77) >>> 0);
+  const throwRng = new Rng((seed + 8181) >>> 0); // 敵人身上的投擲物是哪一種（獨立的亂數，原本的東西不會變）
   for (const sp of gen.npcSpawns) {
     const type = sp.type ?? 'scav';
     const def = ENEMIES[type];
@@ -125,12 +129,13 @@ export function createWorld(seed, custom, opts = {}) {
       const e = addEntity(world, combatant(makeBeast(type, sp, loot)));
       e.carry = rollDrops(world, loot, def, null, sp);
     } else {
-      addEntity(world, combatant(makeHuman(world, loot, sp, type)));
+      addEntity(world, combatant(makeHuman(world, loot, sp, type, throwRng)));
     }
   }
   setupContainers(world, new Rng((seed + 4242) >>> 0));
   rollAttachments(world, new Rng((seed + 6161) >>> 0)); // 武器配件（獨立的亂數）
   rollCraftLoot(world, new Rng((seed + 5151) >>> 0)); // 做子彈的素材（獨立的亂數）
+  rollExtraGear(world, new Rng((seed + 7171) >>> 0)); // 夾板、止血帶、閃光彈、汽油彈（獨立的亂數）
   setupRaid(world);
   return world;
 }
@@ -150,7 +155,7 @@ function capGear(table, max, fallback) {
 }
 
 // 用槍的敵人：拾荒者、傭兵、Boss（種類在 data/enemies.js）
-function makeHuman(world, loot, s, type) {
+function makeHuman(world, loot, s, type, throwRng) {
   const def = ENEMIES[type];
   const item = (id, n) => makeItem(world, id, n);
   let weapon;
@@ -184,13 +189,20 @@ function makeHuman(world, loot, s, type) {
   }
   const gun = item(weapon);
   gun.ammoId = ammoId;
-  // 手榴彈：放在身上（沒丟完死了會留在屍體上）。拾荒者一成的人有 1 顆（用位置決定，不動到原本的亂數）
+  // 投擲物：放在身上（沒丟完死了會留在屍體上）。帶幾個照以前的手榴彈（拾荒者一成的人有 1 個），
+  // 每一個是手榴彈、閃光彈還是汽油彈另外擲（獨立的亂數，不動到原本的亂數）
   const nades = def.grenades ?? (type === 'scav' && posRoll(s.x, s.y) < 0.1 ? 1 : 0);
   const inv = [];
-  if (nades > 0) {
-    const g = item('throw_frag', nades);
-    g.n = nades;
-    inv.push(g);
+  for (let i = 0; i < nades; i++) {
+    let r = throwRng.float();
+    const id = Object.keys(NPC_THROW_MIX).find((k) => (r -= NPC_THROW_MIX[k]) < 0) ?? 'throw_frag';
+    const have = inv.find((g) => g.id === id);
+    if (have) have.n++;
+    else {
+      const g = item(id, 1);
+      g.n = 1;
+      inv.push(g);
+    }
   }
   return {
     kind: 'npc',
@@ -278,6 +290,9 @@ export function addPlayer(world, opts = {}) {
     ...kit,
     canBleed: true,
     bleeding: false,
+    fracture: null, // 骨折：{ leg, arm }（腳：不能跑、走得慢；手：開槍不準）。用夾板治好
+    blind: null, // 被閃光彈閃到：{ t 還剩幾秒, max }
+    burn: null, // 身上著火（汽油彈）：{ t 還剩幾秒, ... }
     using: null, // 正在使用的醫療品
     regen: null, // 慢慢回血（止痛藥）
     looting: null, // 正在搜的容器 id

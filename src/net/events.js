@@ -12,7 +12,7 @@ const NOISE_KINDS = new Set([
   'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud',
 ]);
 const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key']);
-const THROW_KINDS = new Set(['frag', 'smoke']);
+const THROW_KINDS = new Set(['frag', 'smoke', 'flash', 'molotov']);
 
 // 欄位種類：
 //   id 整數（不是就 -1）　pos 座標（必要：壞掉就丟掉整個事件）　pos? 座標（可以沒有）　ang 角度
@@ -22,7 +22,7 @@ const S = {
   muzzle: { id: 'id', weapon: 'gun', angle: 'ang', sx: 'pos', sy: 'pos', x: 'pos', y: 'pos', bow: 'bool', noise: 'noiseR', sup: 'bool' },
   slash: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang', reach: 'reach', hit: 'bool' },
   swing: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang' },
-  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?' },
+  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', fire: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?' },
   death: { id: 'id', by: 'id', x: 'pos', y: 'pos', angle: 'ang', gibbed: 'bool' },
   bulletEnd: { x: 'pos', y: 'pos', hit: 'hitKind' },
   extractOpen: { extract: 'sid', kind: 'exKind', x: 'pos', y: 'pos' },
@@ -50,6 +50,13 @@ const S = {
   throw: { id: 'id', x: 'pos', y: 'pos', kind: 'throwKind' },
   land: { x: 'pos', y: 'pos', kind: 'throwKind' },
   smoke: { x: 'pos', y: 'pos' },
+  flash: { x: 'pos', y: 'pos', radius: 'blast' },
+  ignite: { x: 'pos', y: 'pos', radius: 'blast' },
+  blinded: { id: 'id', k: 'unit' },
+  fracture: { id: 'id', limb: 'limb' },
+  boneFixed: { id: 'id' },
+  burnStart: { id: 'id' },
+  extinguish: { id: 'id' },
   explode: { x: 'pos', y: 'pos', radius: 'blast' },
   charge: { id: 'id', x: 'pos', y: 'pos', angle: 'ang' },
   stun: { id: 'id', x: 'pos', y: 'pos' },
@@ -59,7 +66,7 @@ const S = {
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { explode: 4, smoke: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -96,6 +103,10 @@ function field(kind, v, size) {
       return typeof v === 'string' ? v.slice(0, 8) : '';
     case 'exKind':
       return typeof v === 'string' && EXTRACT_KINDS.has(v) ? v : 'always';
+    case 'limb':
+      return v === 'arm' ? 'arm' : 'leg';
+    case 'unit':
+      return isNum(v) ? clamp(v, 0, 1) : 0;
     case 'throwKind':
       return typeof v === 'string' && THROW_KINDS.has(v) ? v : 'frag';
     case 'hitKind':

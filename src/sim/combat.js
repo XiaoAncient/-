@@ -192,7 +192,8 @@ export const CROUCH = { spread: 0.75, recoil: 0.8, move: 0.5 };
 export function currentSpread(e, def, aiming, moving) {
   const c = e.crouching ? CROUCH : null;
   const move = moving ? (aiming ? 1 : 2.5) * (c ? c.move : 1) : 0;
-  return (aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0);
+  const arm = e.fracture?.arm ? FRACTURE.armSpread : 1; // 手骨折：開槍不準
+  return ((aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0)) * arm;
 }
 
 // 開火，回傳是否真的射出
@@ -338,7 +339,8 @@ export function armorFactor(pen, cls) {
 // 爆頭由頭盔減傷，一般命中由防彈衣減傷；護甲被打會磨損，磨光就沒效果
 // 天生的硬皮（hide，霧中人、巨熊）：和防彈衣一樣算穿甲，但不會磨損；頭部沒有保護（巨熊的頭也有：headHide）
 // share：基本磨損要算幾份（霰彈每顆彈丸 1/彈丸數）；shot：霰彈那一槍的編號（流血用）；quiet：很小聲的槍射的
-export function applyDamage(world, target, dmg, pen, headshot, mult, source, def, share = 1, shot = 0, quiet = false) {
+// blast：爆炸（骨折比較容易打到腳）
+export function applyDamage(world, target, dmg, pen, headshot, mult, source, def, share = 1, shot = 0, quiet = false, blast = false) {
   let d = dmg * mult;
   let bounced = false;
   const gear = headshot ? target.helmet : target.armor;
@@ -354,7 +356,7 @@ export function applyDamage(world, target, dmg, pen, headshot, mult, source, def
     bounced = Boolean(r.bounce);
     d = r.flat !== undefined ? Math.min(d, r.flat) : d * r.factor;
   }
-  dealDamage(world, target, d, source, def, { headshot, bounced, shot, quiet });
+  dealDamage(world, target, d, source, def, { headshot, bounced, shot, quiet, blast });
 }
 
 // 槍、手榴彈的流血機率：護甲擋完還有 3 點以上才會流血，機率「傷害 ÷ 65」，最高 40%
@@ -363,8 +365,15 @@ export function bleedChance(d) {
   return d >= BLEED.min ? Math.min(BLEED.max, d / BLEED.div) : 0;
 }
 
+// 骨折（只有玩家）：護甲擋完還有 min 點以上、不是爆頭、不是火燒，機率「傷害 ÷ div」，最高 max；爆炸 ×blast。
+// 打到腳的機率 leg（爆炸 legBlast），不然是手。腳：不能跑、走路 ×legSpeed；手：散佈 ×armSpread。用夾板治好
+export const FRACTURE = { min: 10, div: 160, max: 0.2, blast: 1.5, leg: 0.6, legBlast: 0.8, legSpeed: 0.75, armSpread: 1.4 };
+export function fractureChance(d, blast = false) {
+  return d >= FRACTURE.min ? Math.min(FRACTURE.max * (blast ? FRACTURE.blast : 1), (d / FRACTURE.div) * (blast ? FRACTURE.blast : 1)) : 0;
+}
+
 // 扣血、流血、受擊事件、死亡。近戰直接呼叫這個（無視護甲，也不會磨損護甲；砍在天生的硬皮上只有一半傷害）
-// info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號） }
+// info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, blast（爆炸） }
 export function dealDamage(world, target, d, source, def, info = {}) {
   // 合作模式：打到隊友（別的玩家）傷害減半（子彈、近戰、手榴彈都一樣）
   if (world.coop && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) d *= FRIENDLY_FIRE;
@@ -381,15 +390,25 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   target.recentDmg += d;
   // 會流血的角色（玩家）：傷害越重越容易流血；刀砍的流血機率看武器
   const pad = target.canBleed ? bleedMul(headshot ? target.helmet : target.armor) : 1; // 緩衝詞條：比較不會流血
-  if (target.canBleed && !target.bleeding && d >= BLEED.min && world.rng.float() < bleedRoll(target, d, info) * pad) {
+  if (target.canBleed && !info.fire && !target.bleeding && d >= BLEED.min && world.rng.float() < bleedRoll(target, d, info) * pad) {
     target.bleeding = true;
     world.events.push({ type: 'bleedStart', id: target.id });
+  }
+  // 骨折：只有玩家；霰彈同一槍的彈丸合起來算一次（和流血一樣）
+  // 霰彈的彈丸一顆傷害很小：合起來夠了才算（boneRoll 照合計傷害）
+  if (target.kind === 'player' && !info.fire && !headshot && (info.shot || d >= FRACTURE.min)) {
+    const chance = boneRoll(target, d, info);
+    if (chance > 0 && world.rng.float() < chance) {
+      const leg = world.rng.float() < (info.blast ? FRACTURE.legBlast : FRACTURE.leg);
+      target.fracture = { leg: Boolean(target.fracture?.leg) || leg, arm: Boolean(target.fracture?.arm) || !leg };
+      world.events.push({ type: 'fracture', id: target.id, limb: leg ? 'leg' : 'arm' });
+    }
   }
   target.lastHitBy = source.id;
   target.lastHitTime = world.time;
   target.lastHitFrom = info.quiet ? roughFrom(world, target, source) : { x: source.x, y: source.y };
   world.events.push({
-    type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true,
+    type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true, fire: info.fire === true,
     x: target.x, y: target.y, fromX: target.lastHitFrom.x, fromY: target.lastHitFrom.y,
   });
   // 靶場的靶：打不死、護甲打不壞
@@ -423,6 +442,16 @@ function bleedRoll(target, d, info) {
   const before = bleedChance(acc.d);
   acc.d += d;
   return before >= 1 ? 0 : (bleedChance(acc.d) - before) / (1 - before);
+}
+
+// 骨折這一下的機率（霰彈同一槍合起來算一次）
+function boneRoll(target, d, info) {
+  if (!info.shot) return fractureChance(d, info.blast);
+  if (target.boneShot?.id !== info.shot) target.boneShot = { id: info.shot, d: 0 };
+  const acc = target.boneShot;
+  const before = fractureChance(acc.d);
+  acc.d += d;
+  return before >= 1 ? 0 : (fractureChance(acc.d) - before) / (1 - before);
 }
 
 // 合作模式：打到隊友的傷害倍率
@@ -487,6 +516,9 @@ function kill(world, target, source, def) {
   target.hp = 0;
   target.dead = true;
   target.bleeding = false;
+  target.fracture = null;
+  target.blind = null;
+  target.burn = null;
   target.using = null;
   target.swing = null;
   target.deathTime = world.time;
@@ -502,7 +534,8 @@ function kill(world, target, source, def) {
   // 倒下的人（拾荒者、玩家、野獸）都變成可以搜的屍體：身上的東西誰都能拿
   target.corpse = makeCorpseContainer(world, target).id;
   if (target.kind === 'player' && source && source.id === target.id) {
-    target.result = { killer: '', weapon: '', rarity: 'common', title: '你被自己炸死了', reason: `被自己的${def ? def.name : '東西'}炸死，身上的東西都沒了。` };
+    const burn = def && def.kind === 'molotov';
+    target.result = { killer: '', weapon: '', rarity: 'common', title: burn ? '你被自己燒死了' : '你被自己炸死了', reason: `被自己的${def ? def.name : '東西'}${burn ? '燒死' : '炸死'}，身上的東西都沒了。` };
   } else if (target.kind === 'player') {
     target.result = source
       ? { killer: source.name || (source.kind === 'npc' ? '拾荒者' : '玩家'), weapon: def.name, rarity: def.rarity ?? 'common' }

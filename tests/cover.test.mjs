@@ -76,7 +76,8 @@ test('敵人：你躲在沙袋後面，有手榴彈的會丟，沒有的會繞�
     world.map.setBlock(11, 14, B.BARRIER);
     world.map.setBlock(11, 16, B.BARRIER);
     p.crouching = false;
-    if (!withNade) n.inv = [];
+    // 這個測試看手榴彈：身上只放手榴彈（種類是隨機的）
+    n.inv = withNade ? [Object.assign(makeItem(world, 'throw_frag', 2), { n: 2 })] : [];
     assert.equal(n.inv.some((s) => s.id === 'throw_frag'), withNade);
     let threw = false;
     let flanked = false;
@@ -90,11 +91,12 @@ test('敵人：你躲在沙袋後面，有手榴彈的會丟，沒有的會繞�
   }
 });
 
-test('手榴彈：傭兵帶 2 顆，死了留在屍體上；拾荒者只有少數人有', () => {
+test('投擲物：傭兵帶 2 個（手榴彈、閃光彈、汽油彈隨機），死了留在屍體上；拾荒者只有少數人有', () => {
   const world = createWorld(3, null, { map: 'forest' });
-  const merc = world.entities.find((e) => e.type === 'merc');
-  assert.equal(merc.inv.find((s) => s.id === 'throw_frag').n, 2);
+  const THROWS = ['throw_frag', 'throw_flash', 'throw_molotov'];
+  const count = (e) => e.inv.filter((s) => THROWS.includes(s.id)).reduce((n, s) => n + s.n, 0);
+  for (const merc of world.entities.filter((e) => e.type === 'merc')) assert.equal(count(merc), 2);
   const scavs = world.entities.filter((e) => e.type === 'scav');
-  const withNade = scavs.filter((e) => e.inv.some((s) => s.id === 'throw_frag')).length;
+  const withNade = scavs.filter((e) => count(e) > 0).length;
   assert.ok(withNade > 0 && withNade < scavs.length * 0.25, `拾荒者有手榴彈的：${withNade}/${scavs.length}`);
 });

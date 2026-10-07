@@ -1,6 +1,6 @@
 import { ITEMS, AMMO, GEAR, MEDS, CALIBERS } from '../data/items.js';
 import { MAPS, MAP_IDS } from '../data/maps.js';
-import { armorResult, BLEED, BACKSTAB, CROUCH, DOWNED } from '../sim/combat.js';
+import { armorResult, BLEED, BACKSTAB, CROUCH, DOWNED, FRACTURE } from '../sim/combat.js';
 import { EXTRACT_HOLD, RAID_TIME } from '../data/raid.js';
 
 // 安全屋的地圖桌、牆上的筆記：所有地圖的總覽，和基礎知識（數字都從遊戲資料算出來，平衡改了這裡跟著變）
@@ -81,7 +81,11 @@ export function guidePage() {
   h('流血和治療');
   p(`中彈有機率流血：護甲擋完還有 ${BLEED.min} 點以上傷害才會，機率是「傷害 ÷ ${BLEED.div}」，最高 ${Math.round(BLEED.max * 100)}%；霰彈槍一槍只算一次。流血時每 3 秒掉 1 點生命。`);
   p(`能止血的：${Object.keys(MEDS).filter((id) => MEDS[id].stopBleed).map((id) => ITEMS[id].name).join('、')}。按 H 自動挑最適合的；4～8 是快捷欄。`);
+  p(`骨折：身體中彈（不是爆頭）護甲擋完還有 ${FRACTURE.min} 點以上，機率「傷害 ÷ ${FRACTURE.div}」，最高 ${Math.round(FRACTURE.max * 100)}%（爆炸 ×${FRACTURE.blast}）。腳骨折不能跑、走路變慢；手骨折開槍不準。用夾板治（商人一定有賣、醫療櫃常常有、免費補給也給一個）。`);
   p('使用醫療品要花時間，期間走得慢、不能跑，開槍會中斷。');
+
+  h('投擲物');
+  p('G 破片手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈：丟向滑鼠的位置（最遠 14 格）。閃光彈會讓看得到它的人好幾秒什麼都看不到（自己也是，背對著比較輕）；汽油彈落地就燒 8 秒，站在火裡每秒受傷、護甲擋不住，被燒到會著火（離開火再燒 3 秒，走進水裡就熄），掉進水裡就熄了。敵人也會丟閃光彈、汽油彈。');
 
   h('撤離');
   p(`一局 ${RAID_TIME / 60} 分鐘，時間到還沒撤離算失蹤，身上的東西都沒了。站在開著的撤離點裡 ${EXTRACT_HOLD} 秒就撤離成功。`);

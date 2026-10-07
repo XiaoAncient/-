@@ -65,7 +65,12 @@ export class Sound {
       else if (ev.type === 'explode') this.explosion(world, ev, p);
       else if (ev.type === 'stun') this.thud(world, ev, p);
       else if (ev.type === 'throw') this.whoosh(world, ev, p);
+      else if (ev.type === 'land' && ev.kind === 'molotov') this.shatter(world, ev, p);
       else if (ev.type === 'land') this.clink(world, ev, p);
+      else if (ev.type === 'flash') this.flashbang(world, ev, p);
+      else if (ev.type === 'ignite') this.whoomp(world, ev, p);
+      else if (ev.type === 'blinded' && ev.id === world.player.id && !world.viewer) this.tinnitus(ev.k);
+      else if (ev.type === 'fracture' && ev.id === p.id) this.snap();
       else if (ev.type === 'smoke') this.hiss(world, ev, p);
       else if (ev.type === 'bite') this.bite(world, ev, p);
       else if (ev.type === 'extractOpen' && ev.kind === 'train') this.whistle(world, ev, p);
@@ -73,7 +78,7 @@ export class Sound {
       else if (ev.type === 'hit' && ev.bounced) {
         if (ev.by === p.id || ev.id === p.id) bounce++;
       } else if (ev.type === 'hit') {
-        if (ev.by === p.id && ev.id !== p.id) {
+        if (ev.by === p.id && ev.id !== p.id && !ev.fire) {
           confirm++;
           confirmHead = confirmHead || ev.headshot || ev.crit;
         }
@@ -240,6 +245,49 @@ export class Sound {
     if (!s) return;
     this.tone(s, 'triangle', 1800, 1500, 0.06, s.vol * 0.25, 7000);
     setTimeout(() => this.tone(s, 'triangle', 1600, 1400, 0.05, s.vol * 0.15, 7000), 90);
+  }
+
+  // 閃光彈：很尖的一聲巨響
+  flashbang(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 70);
+    if (!s) return;
+    s.vol = Math.min(1, s.vol * 1.3);
+    this.burst(s, 0.3, 0.001, Math.min(s.cutoff, 8000));
+    this.tone(s, 'triangle', 2600, 1200, 0.05, s.vol * 0.4, 9000);
+    this.tone(s, 'sine', 160, 50, 0.2, s.vol, 600);
+    if (s.dist > 20) {
+      const echo = { ...s, vol: s.vol * 0.35, cutoff: Math.min(s.cutoff, 1200) };
+      setTimeout(() => this.burst(echo, 0.3, 0.02), 120 + s.dist * 4);
+    }
+  }
+
+  // 汽油彈摔破：玻璃碎掉的聲音
+  shatter(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 20);
+    if (!s) return;
+    for (let i = 0; i < 5; i++) setTimeout(() => this.tone(s, 'triangle', 2500 + Math.random() * 2500, 2000, 0.03 + Math.random() * 0.04, s.vol * 0.18, 9000), Math.random() * 60);
+    this.burst({ ...s, vol: s.vol * 0.4 }, 0.12, 0.002, Math.min(s.cutoff, 7000));
+  }
+
+  // 汽油彈燒起來：「轟」的一聲
+  whoomp(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.burst(s, 0.7, 0.08, Math.min(s.cutoff, 900));
+    this.tone(s, 'sine', 70, 40, 0.5, s.vol * 0.6, 400);
+  }
+
+  // 被閃光彈閃到：耳鳴（越近越大聲、越久）
+  tinnitus(k) {
+    const v = Math.max(0.05, Math.min(1, Number(k) || 0));
+    this.tone({ vol: 1, pan: 0, cutoff: 9000, dist: 0 }, 'sine', 3800, 3700, 1 + 2 * v, 0.06 * v, 9000);
+  }
+
+  // 骨折：喀一聲
+  snap() {
+    const s = { vol: 0.4, pan: 0, cutoff: 3000, dist: 0 };
+    this.burst(s, 0.04, 0.001, 3000);
+    this.tone(s, 'square', 300, 120, 0.06, 0.15, 1500);
   }
 
   // 煙霧彈噴出來的嘶嘶聲

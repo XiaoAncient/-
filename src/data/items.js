@@ -1,5 +1,5 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
-// 共 121 件：武器 25、近戰 4、彈藥 20、護甲 6、頭盔 4、背包 3、醫療 7、修理工具 4、投擲物 2、貴重品 22、素材 9、鑰匙 7、配件 8。
+// 共 125 件：武器 25、近戰 4、彈藥 20、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 22、素材 9、鑰匙 7、配件 8。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
 // 稀有度：顏色、武器的基礎爆頭率、搜刮時揭露要花的秒數
@@ -228,24 +228,29 @@ export const GEAR = {
 };
 
 // 醫療品。use：使用秒數　heal：立即回血　regen/regenTime：在幾秒內慢慢回多少血　stopBleed：止血
-// boost：提神（time 秒內 free 奔跑不耗體力、regen 體力回復倍率）　stamina：立刻回滿體力。H 鍵快速治療不會挑提神的東西
+// boost：提神（time 秒內 free 奔跑不耗體力、regen 體力回復倍率）　stamina：立刻回滿體力　fixBone：治好骨折。H 鍵快速治療不會挑提神的東西
+// noPool：不參加箱子的類別抽籤（另外擲，見 data/loot.js 的 EXTRA_GEAR），原本的掉落率不變
 export const MEDS = {
   med_bandage: { name: '繃帶', rarity: 'common', stack: 5, use: 2, regen: 15, regenTime: 10, stopBleed: true, value: 60, desc: '止血，10 秒內慢慢回復 15 生命。' },
   med_painkiller: { name: '止痛藥', rarity: 'uncommon', stack: 4, use: 1, regen: 25, regenTime: 12, value: 250, desc: '12 秒內慢慢回復 25 生命。不能止血。' },
   med_firstaid: { name: '急救包', rarity: 'uncommon', stack: 2, use: 3, heal: 35, stopBleed: true, value: 450, desc: '止血並回復 35 生命。' },
   med_military: { name: '軍用醫療包', rarity: 'rare', stack: 2, use: 4, heal: 70, stopBleed: true, value: 1400, desc: '止血並回復 70 生命。' },
   med_surgery: { name: '手術包', rarity: 'epic', stack: 1, use: 7, heal: 100, stopBleed: true, value: 3200, desc: '完全回復，但要花很久。' },
+  med_tourniquet: { name: '止血帶', rarity: 'uncommon', stack: 3, use: 1, stopBleed: true, noPool: true, value: 220, desc: '一秒就綁好，馬上止血。不能回血。' },
+  med_splint: { name: '夾板', rarity: 'common', stack: 3, use: 4, fixBone: true, noPool: true, value: 120, desc: '把骨折的手腳固定好（腳、手一次都治好）。商人一定有賣，醫療櫃也常常有。' },
   // ---------- 提神 ----------
   med_energy: { name: '能量飲料', rarity: 'uncommon', stack: 3, use: 2.5, stamina: true, boost: { time: 60, regen: 1.6 }, value: 220, desc: '體力馬上回滿，60 秒內體力回復快 60%。' },
   med_adrenaline: { name: '腎上腺素', rarity: 'rare', stack: 2, use: 1, heal: 10, stamina: true, boost: { time: 20, free: true }, value: 950, desc: '回復 10 生命，20 秒內怎麼跑都不會累。' },
 };
 
-// 投擲物：G 丟破片手榴彈、F 丟煙霧彈（丟向滑鼠的位置，最遠 14 格，碰到牆、樹會停下來）。
-// fuse：丟出去幾秒後爆炸／冒煙　radius：範圍（格）　damage：爆炸中心的傷害（越遠越小）　pen：破片的穿甲等級
-// noise：爆炸聲可聽半徑　duration：煙霧持續幾秒
+// 投擲物：G 破片手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈（丟向滑鼠的位置，最遠 14 格，碰到牆、樹會停下來）。
+// fuse：丟出去幾秒後爆炸／冒煙　radius：範圍（格）　damage：爆炸中心的傷害（越遠越小；汽油彈是每秒）　pen：破片的穿甲等級
+// noise：爆炸聲可聽半徑　duration：煙霧、火持續幾秒　blind：閃光彈最多讓人看不到幾秒　impact：落地就引燃（不等引信）
 export const THROWABLES = {
   throw_smoke: { name: '煙霧彈', kind: 'smoke', rarity: 'uncommon', stack: 3, fuse: 1.5, radius: 4.5, duration: 25, value: 350, desc: '冒出一大團煙，誰都看不穿（子彈打得過去）。用來掩護撤離、衝過空地。' },
   throw_frag: { name: '破片手榴彈', kind: 'frag', rarity: 'rare', stack: 3, fuse: 3, radius: 6, damage: 110, pen: 3, noise: 75, value: 800, desc: '丟出去 3 秒後爆炸。躲在牆後面、沙包後面的炸不到。很大聲。' },
+  throw_flash: { name: '閃光彈', kind: 'flash', rarity: 'uncommon', stack: 3, fuse: 1.6, radius: 9, blind: 4.5, noise: 60, noPool: true, value: 450, desc: '丟出去 1.6 秒後一陣強光。看得到它的人（自己也是）會好幾秒什麼都看不到，背對著比較輕。' },
+  throw_molotov: { name: '汽油彈', kind: 'molotov', rarity: 'uncommon', stack: 2, fuse: 6, impact: true, radius: 2.5, duration: 8, damage: 12, noise: 25, noPool: true, value: 420, desc: '落地就燒起來，燒 8 秒。站在火裡每秒受傷（護甲擋不住）。掉在水裡就熄了。' },
 };
 
 // 修理工具：修防彈衣或頭盔的耐久。跟醫療品一樣要花時間使用，會被開槍、揮砍打斷。

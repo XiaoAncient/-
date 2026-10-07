@@ -1171,6 +1171,17 @@ function runAutotest() {
       hud.setSpectate(true);
     }
     if (params.get('downed') === '1' || params.get('spectate') === '1') hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: null });
+    // ammo=子彈 id：主武器換成這種子彈（看右下角子彈名稱的顏色）
+    if (params.has('ammo') && p.weapons[0] && ITEMS[params.get('ammo')]?.cat === 'ammo') {
+      p.weapons[0].ammoId = params.get('ammo');
+      p.inv.push(makeItem(world, params.get('ammo'), 30));
+    }
+    // fire=1：玩家前面燒一團火；blind=秒數：被閃光彈閃到；frac=leg／arm／both：骨折（看畫面、HUD 用）
+    if (params.get('fire') === '1') world.fires.push({ x: p.x + 2.5, y: p.y, t: 1, dur: 8, radius: 2.5, tick: 0, item: 'throw_molotov', owner: -1, ownerName: '', ox: p.x, oy: p.y });
+    if (params.has('blind')) p.blind = { t: num('blind', 2), max: 4.5 };
+    if (params.get('burn') === '1') p.burn = { t: 2.5, tick: 0, item: 'throw_molotov', src: { id: -1, kind: 'npc', name: '', x: p.x, y: p.y } };
+    if (params.has('frac')) p.fracture = { leg: params.get('frac') !== 'arm', arm: params.get('frac') !== 'leg' };
+    if (params.has('frac') || params.has('blind') || params.has('ammo') || params.has('burn')) hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: null });
     // fullbag=1：背包塞滿金條（測試背包滿了的情況）
     if (params.get('fullbag') === '1') while (p.inv.length < capacity(p)) p.inv.push(makeItem(world, 'loot_goldbar', 1));
     if (params.get('inv') === '1') inv.showInv = true;

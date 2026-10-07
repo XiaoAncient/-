@@ -1,6 +1,6 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR } from '../data/loot.js';
 import { ATTACHMENTS } from '../data/items.js';
 import { attFits } from '../data/attachments.js';
 import { B, CONTAINER_KIND, REACH_BLOCK } from './tiles.js';
@@ -130,6 +130,18 @@ export function rollCraftLoot(world, rng) {
   }
   for (const e of world.entities) {
     if (e.kind === 'npc' && EXTRA_DROPS[e.type]) roll(EXTRA_DROPS[e.type], (e.carry ??= []));
+  }
+}
+
+// 夾板、止血帶、閃光彈、汽油彈：每個容器照種類另外擲（用自己的亂數，原本的內容不受影響；放在最後面）
+export function rollExtraGear(world, rng) {
+  for (const c of world.containers) {
+    if (c.tile === undefined) continue;
+    for (const r of EXTRA_GEAR[c.kind] ?? []) {
+      if (!rng.chance(r.chance)) continue;
+      const n = rng.int(r.n[0], r.n[1]);
+      c.items.push(makeItem(world, r.id, n));
+    }
   }
 }
 

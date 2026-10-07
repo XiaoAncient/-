@@ -118,7 +118,10 @@ export class Effects {
           }
           break;
         case 'hit':
-          if (ev.bounced || ev.damage < 1.5) {
+          if (ev.fire) {
+            // 被火燒：火星，沒有血
+            this.burst(ev.x, ev.y, 6, [255, 140, 40], 2.5, 0.4);
+          } else if (ev.bounced || ev.damage < 1.5) {
             // 彈開、擦傷：只有火花，沒有血
             this.burst(ev.x, ev.y, 5, [220, 220, 200], 3.5, 0.2);
           } else {
@@ -129,7 +132,7 @@ export class Effects {
             this.hurtArcs.push({ angle: Math.atan2(ev.fromY - p.y, ev.fromX - p.x), age: 0 });
             this.hurtFlash = 1;
           }
-          if (ev.by === p.id && ev.id !== p.id) {
+          if (ev.by === p.id && ev.id !== p.id && !ev.fire) {
             this.marker = { age: 0, head: ev.headshot && !ev.bounced, kill: false, bounced: ev.bounced };
             if (this.settings.damageNumbers) this.addNumber(ev);
           }
@@ -171,6 +174,27 @@ export class Effects {
           break;
         case 'smoke':
           this.burst(ev.x, ev.y, 14, [190, 190, 185], 3, 0.8);
+          break;
+        case 'flash': {
+          // 閃光彈：一團白光（畫在黑暗上面，遠遠就看得到）
+          this.blasts.push({ x: ev.x, y: ev.y, r: Math.min(ev.radius || 9, 8), age: 0, white: true });
+          this.burst(ev.x, ev.y, 20, [240, 240, 230], 6, 0.3);
+          const d = Math.hypot(ev.x - p.x, ev.y - p.y);
+          if (d < 12 && this.settings.shake) {
+            const a = rand(0, TAU);
+            this.kick.x += Math.cos(a) * 2;
+            this.kick.y += Math.sin(a) * 2;
+          }
+          break;
+        }
+        case 'ignite':
+          // 汽油彈燒起來：一陣火星、地上燒焦
+          this.burst(ev.x, ev.y, 30, [255, 150, 50], 5, 0.6);
+          this.decals.push({ x: ev.x, y: ev.y, r: 8, a: 0.55, scorch: true });
+          break;
+        case 'land':
+          // 汽油彈的瓶子摔破：玻璃碎片
+          if (ev.kind === 'molotov') this.burst(ev.x, ev.y, 12, [170, 200, 150], 4, 0.35);
           break;
         case 'noise': {
           // 聽得到、但看不到的聲音，畫成漣漪提示（位置有誤差，越遠越不準）
@@ -313,9 +337,10 @@ export class Effects {
       const x = b.x * TILE - ox;
       const y = b.y * TILE - oy;
       const g = ctx.createRadialGradient(x, y, 0, x, y, b.r * TILE * (0.6 + 0.6 * t));
-      g.addColorStop(0, `rgba(255,240,200,${(0.95 * (1 - t)).toFixed(3)})`);
-      g.addColorStop(0.4, `rgba(255,170,70,${(0.6 * (1 - t)).toFixed(3)})`);
-      g.addColorStop(1, 'rgba(255,120,40,0)');
+      // 閃光彈是白光，手榴彈是橘色的火光
+      g.addColorStop(0, b.white ? `rgba(255,255,255,${(1 - t).toFixed(3)})` : `rgba(255,240,200,${(0.95 * (1 - t)).toFixed(3)})`);
+      g.addColorStop(0.4, b.white ? `rgba(230,235,255,${(0.7 * (1 - t)).toFixed(3)})` : `rgba(255,170,70,${(0.6 * (1 - t)).toFixed(3)})`);
+      g.addColorStop(1, b.white ? 'rgba(220,230,255,0)' : 'rgba(255,120,40,0)');
       ctx.fillStyle = g;
       ctx.fillRect(x - b.r * TILE * 1.3, y - b.r * TILE * 1.3, b.r * TILE * 2.6, b.r * TILE * 2.6);
     }

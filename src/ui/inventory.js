@@ -81,11 +81,15 @@ export function describe(it) {
     if (d.heal) parts.push(`回復 ${d.heal}`);
     if (d.regen) parts.push(`${d.regenTime} 秒內回復 ${d.regen}`);
     if (d.stopBleed) parts.push('可以止血');
+    if (d.fixBone) parts.push('治好骨折（腳、手一次都治好）');
     if (d.stamina) parts.push('體力回滿');
     if (d.boost) parts.push(d.boost.free ? `${d.boost.time} 秒內奔跑不耗體力` : `${d.boost.time} 秒內體力回復 ×${d.boost.regen}`);
     lines.push(parts.join('　'));
   } else if (d.cat === 'throw') {
-    lines.push(d.kind === 'frag' ? `G 丟出去，${d.fuse} 秒後爆炸　範圍 ${d.radius} 格　穿甲 ${d.pen} 級` : `F 丟出去，${d.fuse} 秒後冒煙　持續 ${d.duration} 秒`);
+    if (d.kind === 'frag') lines.push(`G 丟出去，${d.fuse} 秒後爆炸　範圍 ${d.radius} 格　穿甲 ${d.pen} 級`);
+    else if (d.kind === 'flash') lines.push(`V 丟出去，${d.fuse} 秒後一陣強光　${d.radius} 格內看得到的人最多 ${d.blind} 秒看不到（背對著比較輕）`);
+    else if (d.kind === 'molotov') lines.push(`X 丟出去，落地就燒起來　範圍 ${d.radius} 格、燒 ${d.duration} 秒　每秒 ${d.damage} 傷害（護甲擋不住）`);
+    else lines.push(`F 丟出去，${d.fuse} 秒後冒煙　持續 ${d.duration} 秒`);
   } else if (d.cat === 'key') {
     lines.push(`打開：${d.where}（帶在身上，面向門按 E）`);
   }

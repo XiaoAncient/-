@@ -156,6 +156,55 @@ export function findPath(map, sx, sy, gx, gy, maxNodes = 12000, noDoors = false)
   return null;
 }
 
+// 從 (sx, sy) 往外找最近一格 ok(x, y) 的格子（照走路的成本，走得到的才算），回傳走過去的路；
+// 找不到（或找超過 maxNodes 格）就是 null。規則和 findPath 一樣（不能切牆角、不能斜穿門）
+export function findNearest(map, sx, sy, ok, maxNodes = 400, noDoors = false) {
+  const W = map.w;
+  const b = getBuffers(map);
+  const gen = ++b.gen;
+  const start = sy * W + sx;
+  const open = new MinHeap();
+  b.g[start] = 0;
+  b.seen[start] = gen;
+  b.parent[start] = -1;
+  open.push(start, 0);
+  let expanded = 0;
+  while (open.size) {
+    const cur = open.pop();
+    if (b.closed[cur] === gen) continue;
+    b.closed[cur] = gen;
+    const cx = cur % W;
+    const cy = Math.floor(cur / W);
+    if (cur !== start && ok(cx, cy)) {
+      const path = [];
+      for (let i = cur; i !== start; i = b.parent[i]) path.push([(i % W) + 0.5, Math.floor(i / W) + 0.5]);
+      return path.reverse();
+    }
+    if (++expanded > maxNodes) return null;
+    const curDoor = map.getBlock(cx, cy) === B.DOOR;
+    for (const [dx, dy, base] of DIRS) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (!passable(map, nx, ny, noDoors)) continue;
+      if (dx !== 0 && dy !== 0) {
+        const side = (x, y) => passable(map, x, y, noDoors) || map.getBlock(x, y) === B.TREE;
+        if (!side(cx + dx, cy) || !side(cx, cy + dy)) continue;
+        if (curDoor || map.getBlock(nx, ny) === B.DOOR) continue;
+      }
+      const ni = ny * W + nx;
+      if (b.closed[ni] === gen) continue;
+      const ng = b.g[cur] + base * stepCost(map, nx, ny);
+      if (b.seen[ni] !== gen || ng < b.g[ni]) {
+        b.seen[ni] = gen;
+        b.g[ni] = ng;
+        b.parent[ni] = cur;
+        open.push(ni, ng);
+      }
+    }
+  }
+  return null;
+}
+
 // 兩點之間能不能直接走過去（用來跳過路徑上不必要的轉折點）
 export function walkableLine(map, x0, y0, x1, y1, r) {
   const d = Math.hypot(x1 - x0, y1 - y0);

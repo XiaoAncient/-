@@ -9,7 +9,8 @@ import {
   VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
 import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
-import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC } from '../src/data/loot.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX } from '../src/data/loot.js';
+import { BURN } from '../src/sim/throwables.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COST, REFINE_COST } from '../src/data/affixes.js';
 import { UPGRADES, UPGRADE_KEYS } from '../src/data/upgrades.js';
@@ -103,6 +104,7 @@ function expectedOnMap(containerCounts, npcCounts, sites = {}) {
       n += per * (containerCounts[kind] ?? 0);
     }
     for (const [kind, list] of Object.entries(EXTRA_LOOT)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
+    for (const [kind, list] of Object.entries(EXTRA_GEAR)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
     for (const [site, kinds] of Object.entries(sites)) for (const [kind, c] of Object.entries(kinds)) n += extraAvg(SITE_LOOT[site][kind], d.id) * c;
     out[d.id] = n + (npcCounts[d.id] ?? 0);
   }
@@ -127,6 +129,7 @@ function npcGear(mapId = 'forest') {
     add(e.armor);
     add(e.helmet);
     (e.carry ?? []).forEach(add);
+    (e.inv ?? []).forEach(add); // 身上的投擲物
   }
   return { counts, npcs, byType };
 }
@@ -162,6 +165,8 @@ function whereFound(d) {
   if (d.cat === 'key' && STOCK_TABLE.some((t) => t.id === d.id)) out.push('商人（不一定有貨）');
   for (const t of Object.values(CONTAINERS)) if (rollChance(d, t.cats, t.rarity) > 0) out.push(t.name);
   for (const [kind, list] of Object.entries(EXTRA_LOOT)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
+  for (const [kind, list] of Object.entries(EXTRA_GEAR)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
+  if (d.noPool && (d.cat === 'med' || d.cat === 'throw') && STOCK_TABLE.some((t) => t.id === d.id)) out.push(STOCK_TABLE.find((t) => t.id === d.id).chance >= 1 ? '商人（一定有貨）' : '商人（不一定有貨）');
   const siteText = {};
   for (const [site, kinds] of Object.entries(SITE_LOOT)) {
     for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) (siteText[`${CONTAINERS[kind].name}（${pct(r.chance)}）`] ??= []).push(SITE_NAME[site] ?? site);
@@ -172,8 +177,11 @@ function whereFound(d) {
     const gear = [e.weapons, e.armor, e.helmet].some((t) => t && t[d.id] > 0);
     const drop = (e.drops ?? []).find((x) => x.id === d.id);
     const carry = e.carry && rollChance(d, CARRY[e.carry].cats, CARRY[e.carry].rarity) > 0;
+    // 投擲物：帶手榴彈的敵人每一個隨機是哪一種（拾荒者只有少數人帶）
+    const throws = Object.hasOwn(NPC_THROW_MIX, d.id) && ((e.grenades ?? 0) > 0 || type === 'scav');
     if (drop) out.push(`${e.name}身上（${drop.chance >= 1 ? '一定有' : pct(drop.chance)}）`);
     else if (gear || carry || (type === 'scav' && ['pistol_old', 'smg_worn', 'shotgun_pump', 'shotgun_double', 'armor_cloth', 'armor_police', 'helmet_hard'].includes(d.id))) out.push(`${e.name}身上`);
+    else if (throws) out.push(type === 'scav' ? `${e.name}身上（少數）` : `${e.name}身上`);
   }
   return out.join('、') || '—';
 }
@@ -259,16 +267,25 @@ export function buildItemList() {
   h2(`醫療（${Object.keys(MEDS).length}）`);
   L.push(table(['名稱', '稀有度', '使用時間', '效果', '一疊', '價值', '地圖上約', '說明'], byRarity(Object.entries(MEDS)).map(([id, m]) => {
     const boost = m.boost ? (m.boost.free ? `${m.boost.time} 秒內奔跑不耗體力` : `${m.boost.time} 秒內體力回復 ×${m.boost.regen}`) : '';
-    const fx = [m.heal ? `回復 ${m.heal}` : '', m.regen ? `${m.regenTime} 秒內回復 ${m.regen}` : '', m.stopBleed ? '止血' : '', m.stamina ? '體力回滿' : '', boost].filter(Boolean).join('、');
+    const fx = [m.heal ? `回復 ${m.heal}` : '', m.regen ? `${m.regenTime} 秒內回復 ${m.regen}` : '', m.stopBleed ? '止血' : '', m.fixBone ? '治好骨折' : '', m.stamina ? '體力回滿' : '', boost].filter(Boolean).join('、');
     return [m.name, rar(m.rarity), `${m.use} 秒`, fx, m.stack, m.value, map(id), m.desc];
   })));
+  L.push('');
+  L.push(`止血帶、夾板不在箱子的抽籤裡，另外擲：${['med_splint', 'med_tourniquet'].map((id) => `${ITEMS[id].name}（${whereFound(ITEMS[id])}）`).join('；')}。免費補給也送 1 個夾板。`);
 
   h2(`投擲物（${Object.keys(THROWABLES).length}）`);
-  L.push('G 丟破片手榴彈、F 丟煙霧彈：丟向滑鼠的位置（最遠 14 格），碰到牆、樹、關著的門會停下來，圍籬、沙包、木箱、灌木丟得過去。引信從丟出去開始算。');
+  L.push('G 破片手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈：丟向滑鼠的位置（最遠 14 格），碰到牆、樹、關著的門會停下來，圍籬、沙包、木箱、灌木丟得過去。引信從丟出去開始算（汽油彈落地就燒）。');
   L.push('破片會被防彈衣擋（算穿甲等級），牆、樹、沙包、木箱後面的炸不到，自己也會被炸到。敵人看到腳邊的手榴彈會跑開。');
+  L.push('閃光彈：範圍內、看得到它（中間沒有牆和煙）的人看不到東西，2 格內全額、越遠越短（邊緣 30%），背對著 ×0.45、側面 ×0.75；敵人被閃到時站在原地不開槍。汽油彈：火裡的人每秒受傷（護甲擋不住、不會流血、不會骨折），敵人會跑出來；倒地的人不會被燒。');
+  L.push(`敵人身上：傭兵、祠主、工頭帶 2 個，拾荒者一成的人帶 1 個；每一個隨機是${Object.entries(NPC_THROW_MIX).map(([id, w]) => `${ITEMS[id].name} ${pct(w)}`).join('、')}（沒丟完的會留在屍體上）。被汽油彈燒到會著火：離開火之後再燒 ${BURN.time} 秒、每秒 ${BURN.dmg}，走進水裡就熄。`);
+  L.push(`閃光彈、汽油彈不在箱子的抽籤裡，另外擲：${['throw_flash', 'throw_molotov'].map((id) => `${ITEMS[id].name}（${whereFound(ITEMS[id])}）`).join('；')}。`);
   L.push('');
   L.push(table(['名稱', '稀有度', '引信', '範圍', '效果', '一疊', '價值', '地圖上約', '說明'], byRarity(Object.entries(THROWABLES)).map(([id, t]) => [
-    t.name, rar(t.rarity), `${t.fuse} 秒`, `${t.radius} 格`, t.kind === 'frag' ? `中心傷害 ${t.damage}（1.2 格內全額，越遠越小）、穿甲 ${t.pen}、爆炸聲 ${t.noise} 格` : `擋住所有人的視線 ${t.duration} 秒`,
+    t.name, rar(t.rarity), t.impact ? '落地就燒' : `${t.fuse} 秒`, `${t.radius} 格`,
+    t.kind === 'frag' ? `中心傷害 ${t.damage}（1.2 格內全額，越遠越小）、穿甲 ${t.pen}、爆炸聲 ${t.noise} 格`
+      : t.kind === 'flash' ? `看得到的人最多 ${t.blind} 秒看不到、聲音 ${t.noise} 格`
+        : t.kind === 'molotov' ? `燒 ${t.duration} 秒，火裡每秒 ${t.damage} 傷害（護甲擋不住）`
+          : `擋住所有人的視線 ${t.duration} 秒`,
     t.stack, t.value, map(id), t.desc,
   ])));
 

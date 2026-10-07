@@ -162,6 +162,9 @@ function updatePlayerRaid(world, raid, p, dt) {
     p.extractT += dt;
     if (p.extractT >= EXTRACT_HOLD) {
       p.result = { extracted: true, extract: inside.name, extractId: inside.id, time: world.time };
+      p.blind = null; // 撤離之後畫面不會一直白著、身上不會一直有火
+      p.burn = null;
+      p.using = null;
       world.events.push({ type: 'extracted', id: p.id, extract: inside.id });
     }
   } else {
@@ -173,6 +176,9 @@ function updatePlayerRaid(world, raid, p, dt) {
     p.hp = 0;
     p.dead = true;
     p.bleeding = false;
+    p.fracture = null;
+    p.blind = null;
+    p.burn = null;
     p.using = null;
     p.deathTime = world.time;
     p.deathAngle = p.angle + Math.PI;

@@ -114,3 +114,17 @@ export const ATT_LOOSE = { gunbox: 0.45, safe: 0.2, cabinet: 0.05 };
 export const ATT_FOUND_GUN = 0.2;
 export const ATT_NPC = { scav: { chance: 0.05, max: 1 }, merc: { chance: 0.45, max: 2 }, boss: { chance: 0.75, max: 2 }, foreman: { chance: 0.75, max: 2 } };
 export const ATT_RARITY = { common: 40, uncommon: 30, rare: 20, epic: 7, legendary: 0 };
+
+// 另外擲的裝備（夾板、止血帶、閃光彈、汽油彈）：每個容器照種類擲，用自己的亂數，原本箱子裡的東西不會變
+// 夾板要好拿：醫療櫃常常有，櫃子、木箱、藏匿點也可能有（商人也一定有賣、免費補給也給）
+export const EXTRA_GEAR = {
+  medbox: [{ id: 'med_splint', chance: 0.6, n: [1, 2] }, { id: 'med_tourniquet', chance: 0.35, n: [1, 1] }],
+  cabinet: [{ id: 'med_splint', chance: 0.18, n: [1, 1] }, { id: 'med_tourniquet', chance: 0.08, n: [1, 1] }],
+  crate: [{ id: 'med_splint', chance: 0.06, n: [1, 1] }, { id: 'throw_flash', chance: 0.015, n: [1, 1] }, { id: 'throw_molotov', chance: 0.02, n: [1, 1] }],
+  stash: [{ id: 'med_splint', chance: 0.12, n: [1, 1] }, { id: 'med_tourniquet', chance: 0.06, n: [1, 1] }, { id: 'throw_molotov', chance: 0.03, n: [1, 1] }],
+  gunbox: [{ id: 'throw_flash', chance: 0.2, n: [1, 1] }, { id: 'throw_molotov', chance: 0.15, n: [1, 1] }],
+};
+
+// 敵人身上的投擲物：帶幾個照以前的手榴彈（傭兵、Boss 2 個，拾荒者一成的人 1 個，見 data/enemies.js 的 grenades），
+// 每一個是什麼照這個比重另外擲（用出生位置決定，不動到原本的亂數）。傭兵可能同時帶好幾種
+export const NPC_THROW_MIX = { throw_frag: 0.5, throw_flash: 0.25, throw_molotov: 0.25 };

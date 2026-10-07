@@ -4,7 +4,7 @@ import { emptyInput } from './sim/world.js';
 // 會被遊戲使用的按鍵，按下時不讓瀏覽器做預設動作（例如捲動頁面）
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyE', 'KeyR', 'KeyQ', 'KeyH', 'KeyT',
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Space', 'Tab', 'F3', 'Backquote', 'KeyG', 'KeyF', 'KeyI',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Space', 'Tab', 'F3', 'Backquote', 'KeyG', 'KeyV', 'KeyX', 'KeyF', 'KeyI',
 ]);
 
 function clamp(v, lo, hi) {
@@ -179,10 +179,12 @@ export class Input {
     // 快捷欄 4～8（只在自己這邊用：換成「使用某一件」的指令送出去）
     cmd.quick = -1;
     for (let k = 0; k < 5; k++) if (pressed.has(`Digit${k + 4}`)) cmd.quick = k;
-    // G 丟手榴彈、F 丟煙霧彈（背包開著時不行：要用滑鼠瞄準丟的位置）
+    // G 手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈（背包開著時不行：要用滑鼠瞄準丟的位置）
     if (!this.uiOpen) {
       if (pressed.has('KeyG')) cmd.throw = 'frag';
       else if (pressed.has('KeyF')) cmd.throw = 'smoke';
+      else if (pressed.has('KeyV')) cmd.throw = 'flash';
+      else if (pressed.has('KeyX')) cmd.throw = 'molotov';
     }
     // 背包開著時維持原本的面向，不跟著滑鼠轉
     if (!this.uiOpen) {

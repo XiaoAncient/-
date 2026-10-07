@@ -5,7 +5,7 @@ import { sanitizeInput } from '../sim/player.js';
 import { timeLeft, raidTime } from '../sim/raid.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
 import { WEAPONS } from '../data/items.js';
-import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, LOBBY_AUTO_START, cleanName, cleanCode, mergeInputs, holdInput, r3 } from './protocol.js';
+import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, LOBBY_AUTO_START, cleanName, cleanCode, mergeInputs, holdInput, r3, THROW_CODES } from './protocol.js';
 import { mapDef, cleanMapId } from '../data/maps.js';
 import { ITEMS, RARITY } from '../data/items.js';
 import { OPAQUE, OPAQUE_NO_BUSH } from '../sim/tiles.js';
@@ -14,7 +14,7 @@ import { smokeBlocks } from '../sim/throwables.js';
 import { VISION } from '../config.js';
 
 // 有位置的事件送給多遠的人（聽得到、看得到的範圍；送太遠，改過的遊戲就能知道牆後面的人在哪）
-const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, charge: 30, stun: 30, swing: 20, slash: 20 };
+const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, charge: 30, stun: 30, swing: 20, slash: 20, ignite: 30 };
 
 // 開房的那一邊（純邏輯，不碰網路）：跑這一局的遊戲邏輯，收每個人的輸入，每一步把畫面狀態送給每個人。
 // 網路的部分在 tools/lanhost.mjs：它把每個連線包成 { send, close }，收到的文字交給 message()。
@@ -24,9 +24,9 @@ const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, char
 //   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
-const ID_EVENTS = new Set(['notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded']);
+const ID_EVENTS = new Set(['notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived']); // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak']);
+const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -438,8 +438,11 @@ export class GameHost {
     const near = (x, y, r) => Math.hypot(x - cx, y - cy) <= r;
     const ents = [];
     const shown = new Set(); // 這一步送給他的角色（看得到的）
+    // 被閃光彈閃到（還很亮）：只送貼身的人（改過的遊戲拿掉白畫面也看不到）
+    const blinded = view && view.blind && view.blind.t > 1;
     for (const e of world.entities) {
       if (e === p || !near(e.x, e.y, VIEW_RANGE)) continue;
+      if (blinded && !near(e.x, e.y, VISION.nearRadius)) continue;
       if (view && !this.shownTo(sess, view, e)) continue;
       shown.add(e.id);
       ents.push(encodeEntity(e));
@@ -450,7 +453,9 @@ export class GameHost {
       if (near(b.x, b.y, VIEW_RANGE)) bullets.push([r3(b.x), r3(b.y), r3(b.px), r3(b.py), r3(b.dx), r3(b.dy), r3(b.traveled), WEAPONS[b.weapon]?.type === 'bow' ? 1 : 0]);
     }
     // 投擲物、煙霧（煙霧大，範圍放寬一點）
-    const th = world.throwables.filter((g) => near(g.x, g.y, VIEW_RANGE)).map((g) => [r3(g.x), r3(g.y), g.kind === 'frag' ? 1 : 0]);
+    const th = world.throwables.filter((g) => near(g.x, g.y, VIEW_RANGE)).map((g) => [r3(g.x), r3(g.y), Math.max(0, THROW_CODES.indexOf(g.kind))]);
+    // 火（汽油彈）：和煙一樣只送位置、時間、大小（不送是誰丟的）
+    const fi = (world.fires ?? []).filter((f) => near(f.x, f.y, VIEW_RANGE + f.radius)).map((f) => [r3(f.x), r3(f.y), r3(f.t), f.dur, f.radius]);
     const sm = world.smokes.filter((s) => near(s.x, s.y, VIEW_RANGE + 8)).map((s) => [r3(s.x), r3(s.y), r3(s.t), s.dur, s.radius]);
     const cons = [];
     for (const c of world.containers) {
@@ -464,6 +469,8 @@ export class GameHost {
       if (!relevant(e, p, near, shown)) continue;
       // 看不到的人中彈（不是自己打的、也不是自己被打）：不送（不然看得出牆後面有人）
       if (p && e.type === 'hit' && e.id !== p.id && e.by !== p.id && !shown.has(e.id)) continue;
+      // 火燒到看不到的人：丟的人也不送（不然每秒都知道牆後面的人在哪裡）
+      if (p && e.type === 'hit' && e.fire && e.id !== p.id && !shown.has(e.id)) continue;
       ev.push(this.redact(e, view, shown));
     }
     const snap = {
@@ -479,6 +486,7 @@ export class GameHost {
     };
     if (th.length) snap.th = th;
     if (sm.length) snap.sm = sm;
+    if (fi.length) snap.fi = fi;
     if (mapChanges.length) snap.mp = mapChanges;
     if (p) snap.me = this.encodeMe(sess, p);
     if (p && this.world.coop) snap.mates = this.world.players.filter((o) => o !== p && !o.dead).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0]);
@@ -518,6 +526,11 @@ export class GameHost {
     } else {
       sess.lootSig = '';
     }
+    // 骨折（1 腳、2 手）、被閃光彈閃到（還剩幾秒、一開始幾秒）：只有自己
+    const fr = (p.fracture?.leg ? 1 : 0) | (p.fracture?.arm ? 2 : 0);
+    if (fr) me.fr = fr;
+    if (p.blind && p.blind.t > 0) me.bd = [r3(p.blind.t), r3(p.blind.max)];
+    if (p.burn) me.bn = r3(Math.max(0.05, p.burn.t));
     if (p.downed) me.dn = [r3(p.downed.t), r3(p.downed.revive)];
     if (p.reviving) me.rv = r3(Math.min(1, p.reviving.t / DOWNED.revive));
     return me;
@@ -531,6 +544,7 @@ export function encodeEntity(e) {
   if (inst) o.w = inst.id;
   if (e.slot === 2) o.m = 1;
   if (e.swing) o.sw = [e.swing.weapon, r3(e.swing.t)];
+  if (e.burn && !e.dead) o.bn = 1; // 身上著火（看得到火苗）
   if (e.dead) {
     o.d = 1;
     o.da = r3(e.deathAngle);
@@ -564,6 +578,7 @@ function relevant(ev, p, near, shown) {
     return near(ev.sx, ev.sy, r * playerHearMul('gun') + 1);
   }
   if (ev.type === 'explode') return near(ev.x, ev.y, 110); // 爆炸聲很遠都聽得到
+  if (ev.type === 'flash') return near(ev.x, ev.y, 70); // 閃光彈：一聲巨響、一陣強光
   if (POS_EVENTS.has(ev.type)) return ev.id === p.id || ev.by === p.id || near(ev.x, ev.y, EVENT_RADIUS[ev.type] ?? EVENT_RANGE);
   return false;
 }

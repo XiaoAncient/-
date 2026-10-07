@@ -53,6 +53,9 @@ function lookOf(e) {
   return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
 }
 
+// 飛行中的投擲物的顏色
+const THROW_COLOR = { frag: '#3e4a2e', smoke: '#8a8c88', flash: '#9a9c8a', molotov: '#4a6a3a' };
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -169,6 +172,7 @@ export class Renderer {
     }
     fx.drawDecals(ctx, ox, oy);
     this.drawExtracts(ox, oy);
+    this.drawFires(ox, oy); // 汽油彈的火：地面上（角色站在火裡；看不到的地方被黑暗蓋住）
 
     // 2) 視線
     // 安全屋：自己家裡整間都看得到（沒有視野錐）
@@ -204,7 +208,11 @@ export class Renderer {
         if (c.kind === 'pile') ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
       }
       for (const e of world.entities) if (e.kind === 'target') this.drawRangeTarget(e, ox, oy);
-      for (const e of npcs) if (!e.dead) this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e));
+      for (const e of npcs) {
+        if (e.dead) continue;
+        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e));
+        if (e.burn) this.drawBurning(...pos(e)); // 身上著火
+      }
       this.drawBullets(alpha, ox, oy);
       this.drawThrowables(alpha, ox, oy);
       fx.drawInView(ctx, ox, oy);
@@ -217,7 +225,9 @@ export class Renderer {
       if (e.dead) continue;
       if (this.isVisible(e.x, e.y)) shown.push(e);
       else if (this.isNearRevealed(e, px, py)) {
-        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e));
+        const at = pos(e);
+        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at);
+        if (e.burn) this.drawBurning(at[0], at[1]); // 貼身躲在灌木裡也看得到身上的火
         shown.push(e);
       }
     }
@@ -226,6 +236,7 @@ export class Renderer {
     if (p.dead) this.drawDead(p, 'player', ox, oy);
     else {
       this.drawCharacter(this.soldierSprite(p, 'player'), sx, sy, pa + this.swingAngle(p));
+      if (p.burn) this.drawBurning(sx, sy);
       this.drawMeleeReach(p, sx, sy, pa);
     }
 
@@ -255,6 +266,7 @@ export class Renderer {
       }
     }
     fx.drawOverlay(ctx, ox, oy, sx, sy);
+    this.drawBlind(); // 閃光彈：連聲音漣漪、傷害數字都蓋掉（準星還在）
 
     if (this.target) this.drawTargetMarker(this.target, ox, oy);
     if (debug) this.drawDebug(vis, sx, sy, p, ox, oy);
@@ -432,13 +444,80 @@ export class Renderer {
       const y = Math.round(lerp(g.py ?? g.y, g.y, alpha) * TILE - oy);
       ctx.fillStyle = '#0c0c0e';
       ctx.fillRect(x - 2, y - 2, 5, 5);
-      ctx.fillStyle = g.kind === 'frag' ? '#3e4a2e' : '#8a8c88';
+      ctx.fillStyle = THROW_COLOR[g.kind] ?? THROW_COLOR.smoke;
       ctx.fillRect(x - 1, y - 1, 3, 3);
       if (g.kind === 'frag' && this.frame % 20 < 10) {
         ctx.fillStyle = '#ff4030';
         ctx.fillRect(x, y - 1, 1, 1);
       }
+      // 汽油彈：瓶口的布在燒
+      if (g.kind === 'molotov') {
+        ctx.fillStyle = this.frame % 6 < 3 ? '#ff9a30' : '#ffd060';
+        ctx.fillRect(x, y - 2, 1, 1);
+      }
     }
+  }
+
+  // 汽油彈的火：地上一片燒焦的痕跡，上面一簇一簇跳動的火苗（位置照雜湊固定，不會每一幀亂跳；牆上不畫）
+  drawFires(ox, oy) {
+    const ctx = this.ctx;
+    const map = this.world.map;
+    for (const f of this.world.fires ?? []) {
+      const r = f.radius * TILE;
+      const cx = f.x * TILE - ox;
+      const cy = f.y * TILE - oy;
+      if (cx < -r || cy < -r || cx > VIEW_W + r || cy > VIEW_H + r) continue;
+      const fade = Math.max(0, Math.min(1, (f.dur - f.t) / 1.5, f.t / 0.3));
+      if (!(fade > 0)) continue;
+      ctx.save();
+      // 燒焦的地面：一格一格畫（牆後面、火燒不到的格子不畫）
+      ctx.globalAlpha = 0.45 * fade;
+      ctx.fillStyle = '#1a1208';
+      const R = Math.ceil(f.radius);
+      for (let ty = Math.floor(f.y) - R; ty <= Math.floor(f.y) + R; ty++) {
+        for (let tx = Math.floor(f.x) - R; tx <= Math.floor(f.x) + R; tx++) {
+          if (Math.hypot(tx + 0.5 - f.x, ty + 0.5 - f.y) > f.radius || map.isSolid(tx, ty)) continue;
+          if (!lineClear(map, BULLETPROOF, f.x, f.y, tx + 0.5, ty + 0.5)) continue;
+          ctx.fillRect(tx * TILE - ox, ty * TILE - oy, TILE, TILE);
+        }
+      }
+      ctx.globalAlpha = fade;
+      for (let i = 0; i < 18; i++) {
+        const a = hash2(i, Math.floor(f.x * 7), 71) * TAU;
+        const d = Math.sqrt(hash2(i, Math.floor(f.y * 7), 72)) * r * 0.92;
+        const x = Math.round(cx + Math.cos(a) * d);
+        const y = Math.round(cy + Math.sin(a) * d);
+        const wx = (x + ox) / TILE;
+        const wy = (y + oy) / TILE;
+        if (map.isSolid(Math.floor(wx), Math.floor(wy)) || !lineClear(map, BULLETPROOF, f.x, f.y, wx, wy)) continue;
+        const h = 3 + Math.round(2 * (1 + Math.sin(this.frame * 0.35 + i * 1.7)));
+        ctx.fillStyle = i % 3 === 0 ? '#ffd060' : '#ff8a2a';
+        ctx.fillRect(x - 1, y - h, 3, h);
+        ctx.fillStyle = '#c0401a';
+        ctx.fillRect(x - 1, y, 3, 1);
+      }
+      ctx.restore();
+    }
+  }
+
+  // 身上著火：角色身上幾簇跳動的火苗
+  drawBurning(x, y) {
+    const ctx = this.ctx;
+    for (let i = 0; i < 5; i++) {
+      const fx = Math.round(x) - 5 + i * 2.5;
+      const h = 3 + Math.round(2 * (1 + Math.sin(this.frame * 0.45 + i * 2.1)));
+      ctx.fillStyle = i % 2 ? '#ffd060' : '#ff7a20';
+      ctx.fillRect(Math.round(fx), Math.round(y) - 2 - h, 2, h);
+    }
+  }
+
+  // 被閃光彈閃到：整個畫面變白，最後 1.5 秒慢慢恢復（只看自己的狀態；觀戰時不畫）
+  drawBlind() {
+    const me = this.world.player;
+    if (this.world.viewer || !me || me.dead || !me.blind || !(me.blind.t > 0)) return;
+    const a = Math.min(1, me.blind.t / Math.min(1.5, me.blind.max));
+    this.ctx.fillStyle = `rgba(255,255,250,${a.toFixed(3)})`;
+    this.ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
 
   // 煙霧：一團一團的灰色，慢慢飄動（霧團的圖開局時先畫好，每一幀只是縮放貼上）
@@ -721,6 +800,20 @@ export class Renderer {
       } else {
         d.fillRect(tx * TILE - ox, ty * TILE - oy, TILE, TILE);
       }
+    }
+    // 汽油彈的火照亮附近的地面（只有地面：角色還是要在視野裡才畫得出來）
+    for (const f of this.world.fires ?? []) {
+      const fade = Math.max(0, Math.min(1, (f.dur - f.t) / 1.5, f.t / 0.3));
+      if (!(fade > 0)) continue;
+      const fx = f.x * TILE - ox;
+      const fy = f.y * TILE - oy;
+      const R = f.radius * TILE * 1.7;
+      const flick = 0.85 + 0.15 * Math.sin(this.frame * 0.5 + f.x);
+      const g = d.createRadialGradient(fx, fy, 0, fx, fy, R);
+      g.addColorStop(0, `rgba(0,0,0,${(0.55 * fade * flick).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = g;
+      d.fillRect(fx - R, fy - R, R * 2, R * 2);
     }
     d.globalCompositeOperation = 'source-over';
   }

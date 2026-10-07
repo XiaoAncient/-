@@ -62,6 +62,11 @@ export const STOCK_TABLE = [
   { id: 'key_sanatorium', chance: 0.2, n: [1, 1], markup: 1.8 },
   { id: 'key_magazine', chance: 0.2, n: [1, 1], markup: 1.8 },
   { id: 'key_tunnel', chance: 0.35, n: [1, 1], markup: 1.6 },
+  // 夾板一定有（骨折要好治）；止血帶、閃光彈、汽油彈偶爾有（放在最後面：原本的貨擲出來的結果不變）
+  { id: 'med_splint', chance: 1, n: [3, 6], markup: 1.3 },
+  { id: 'med_tourniquet', chance: 0.7, n: [1, 3], markup: 1.5 },
+  { id: 'throw_flash', chance: 0.5, n: [1, 2], markup: 1.7 },
+  { id: 'throw_molotov', chance: 0.5, n: [1, 2], markup: 1.7 },
   // 武器配件：只賣普通的（進階的要自己找或做）
   { id: 'att_grip', chance: 0.6, n: [1, 2], markup: 1.4 },
   { id: 'att_light', chance: 0.5, n: [1, 1], markup: 1.4 },
@@ -69,11 +74,11 @@ export const STOCK_TABLE = [
   { id: 'att_brake', chance: 0.25, n: [1, 1], markup: 1.6 },
 ];
 
-// 免費補給：每一局可以在商人那裡領一次：老舊手槍、16 發 9mm（8 發裝在彈匣裡）、3 個繃帶。送的就是一般的東西（能賣、能疊）。
+// 免費補給：每一局可以在商人那裡領一次：老舊手槍、16 發 9mm（8 發裝在彈匣裡）、3 個繃帶、1 個夾板。送的就是一般的東西（能賣、能疊）。
 // 領了之後，要打完一局「有算」的才會再送：被打死、從撤離點撤離，或待滿 3 分鐘。
-// 不然「領了 → 空手出發馬上放棄 → 再領」可以一直刷錢（一份賣 244 元；3 分鐘一份比正常打一局賺得少很多）
-export const AID = { gun: 'pistol_old', ammo: 'ammo_9mm', rounds: 16, med: 'med_bandage', meds: 3 };
-export const AID_TEXT = '老舊手槍、16 發 9mm、3 個繃帶';
+// 不然「領了 → 空手出發馬上放棄 → 再領」可以一直刷錢（一份賣 298 元；3 分鐘一份比正常打一局賺得少很多）
+export const AID = { gun: 'pistol_old', ammo: 'ammo_9mm', rounds: 16, med: 'med_bandage', meds: 3, splint: 'med_splint', splints: 1 };
+export const AID_TEXT = '老舊手槍、16 發 9mm、3 個繃帶、1 個夾板';
 export const AID_MIN_RAID = 180; // 放棄、斷線、房主提早結束：要待滿這麼多秒才算
 
 // 現在可不可以領
@@ -93,12 +98,12 @@ export function claimAid(world, profile) {
   const stash = world.stash;
   if (!aidReady(profile)) return '補給已經領過了。打完下一局（被打死、撤離，或待滿 3 分鐘）再來領';
   const free = Math.max(0, capacity(p) - p.inv.length) + (stash ? Math.max(0, (stash.capacity ?? 60) - stash.items.length) : 0);
-  if (free < 3) return '背包和倉庫都滿了';
   const mag = Math.min(WEAPONS[AID.gun].mag, AID.rounds);
   const gun = makeItem(world, AID.gun, 1);
   gun.mag = mag;
   gun.ammoId = AID.ammo;
-  const items = [gun, makeItem(world, AID.ammo, AID.rounds - mag), makeItem(world, AID.med, AID.meds)];
+  const items = [gun, makeItem(world, AID.ammo, AID.rounds - mag), makeItem(world, AID.med, AID.meds), makeItem(world, AID.splint, AID.splints)];
+  if (free < items.length) return '背包和倉庫都滿了';
   for (const it of items) if (addItem(world, p, it) > 0) putInStash(stash, it);
   if (stash) stash.revealed = stash.items.length;
   profile.aidOk = false;

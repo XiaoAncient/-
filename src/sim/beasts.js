@@ -99,6 +99,7 @@ export function updateBeast(world, e, dt) {
   const bx = e.x;
   const by = e.y;
   if (e.calmT > 0) e.calmT -= dt;
+  if (e.blindT > 0) e.blindT = Math.max(0, e.blindT - dt); // 被閃光彈閃到
   if (e.bite) updateBite(world, e, def, dt);
   if (e.charge) updateCharge(world, e, def, dt);
   hear(world, e, def);
@@ -183,6 +184,7 @@ export function updateBeast(world, e, dt) {
 }
 
 function seesPlayer(world, e, def, q) {
+  if ((e.blindT ?? 0) > 0) return false; // 被閃光彈閃到
   const dx = q.x - e.x;
   const dy = q.y - e.y;
   const d = Math.hypot(dx, dy);
