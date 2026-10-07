@@ -6,8 +6,10 @@ export const TILE = 16; // 1 格 = 16 px = 1 公尺
 export const SIM_HZ = 60;
 export const SIM_DT = 1 / SIM_HZ;
 export const DEFAULT_SEED = 7331;
+// 同時在地上、飛行中的投擲物（含榴彈）上限（防止連線的人一直丟，拖慢房主）
+export const MAX_THROWABLES = 40;
 // 遊戲版本：區網連線時開房的人和加入的人必須一樣（不同版本的遊戲規則可能不同）
-export const GAME_VERSION = '0.24.0';
+export const GAME_VERSION = '0.25.0';
 
 export const PLAYER = {
   hp: 100,

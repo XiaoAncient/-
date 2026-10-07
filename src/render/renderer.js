@@ -54,7 +54,7 @@ function lookOf(e) {
 }
 
 // 飛行中的投擲物的顏色
-const THROW_COLOR = { frag: '#3e4a2e', smoke: '#8a8c88', flash: '#9a9c8a', molotov: '#4a6a3a' };
+const THROW_COLOR = { frag: '#3e4a2e', smoke: '#8a8c88', flash: '#9a9c8a', molotov: '#4a6a3a', shell: '#5a6a3a' };
 
 export class Renderer {
   constructor(canvas) {
@@ -442,6 +442,20 @@ export class Renderer {
     for (const g of this.world.throwables ?? []) {
       const x = Math.round(lerp(g.px ?? g.x, g.x, alpha) * TILE - ox);
       const y = Math.round(lerp(g.py ?? g.y, g.y, alpha) * TILE - oy);
+      // 榴彈：飛很快，後面拖一條白煙
+      if (g.kind === 'shell') {
+        const dx = (g.x - (g.px ?? g.x)) * TILE;
+        const dy = (g.y - (g.py ?? g.y)) * TILE;
+        const len = Math.hypot(dx, dy);
+        if (len > 0.5) {
+          ctx.strokeStyle = 'rgba(220,220,210,0.45)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x - (dx / len) * 10, y - (dy / len) * 10);
+          ctx.stroke();
+        }
+      }
       ctx.fillStyle = '#0c0c0e';
       ctx.fillRect(x - 2, y - 2, 5, 5);
       ctx.fillStyle = THROW_COLOR[g.kind] ?? THROW_COLOR.smoke;

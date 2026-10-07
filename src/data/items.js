@@ -1,5 +1,5 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
-// 共 125 件：武器 25、近戰 4、彈藥 20、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 22、素材 9、鑰匙 7、配件 8。
+// 共 137 件：武器 31、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 7、配件 8。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
 // 稀有度：顏色、武器的基礎爆頭率、搜刮時揭露要花的秒數
@@ -22,11 +22,13 @@ export const WEAPON_TYPES = {
   sniper: { name: '狙擊槍', headshotBonus: 0.08, headshotMult: 2.5, slots: ['sight', 'muzzle', 'magazine'] },
   lmg: { name: '輕機槍', headshotBonus: 0, headshotMult: 2, slots: ['sight', 'laser', 'muzzle', 'grip', 'light'] },
   bow: { name: '弩', headshotBonus: 0.06, headshotMult: 2.5, slots: ['sight', 'laser'] },
+  // 榴彈發射器：沒有爆頭（打到人就爆），只能裝瞄具、戰術燈
+  launcher: { name: '榴彈發射器', headshotBonus: 0, headshotMult: 1, slots: ['sight', 'light'] },
 };
 
-export const CALIBERS = { '9mm': '9mm', '45': '.45', '12g': '12 號', '556': '5.56mm', '762': '7.62mm', '308': '.308', bolt: '弩箭' };
+export const CALIBERS = { '9mm': '9mm', '45': '.45', '12g': '12 號', '556': '5.56mm', '762': '7.62mm', '308': '.308', bolt: '弩箭', '40mm': '40mm 榴彈' };
 
-// 彈藥：每個口徑三階（普通 → 穿甲 → 高穿甲），越好的越稀有。
+// 彈藥：每個口徑三階（普通 → 穿甲 → 高穿甲），越好的越稀有（弩箭兩種，40mm 榴彈只有一種）。
 // pen：穿甲等級，和護甲等級比較（見 combat.js 的穿甲表）　dmgMul：傷害倍率（穿甲彈對肉體傷害稍低）
 // pellets：改變霰彈的彈丸數（獨頭彈 1 顆）　spreadMul：散佈倍率（獨頭彈比鹿彈準很多）
 export const AMMO = {
@@ -50,6 +52,8 @@ export const AMMO = {
   ammo_bolt: { name: '弩箭', caliber: 'bolt', tier: 1, pen: 2, dmgMul: 1, rarity: 'uncommon', stack: 20, value: 20, desc: '獵弩用的箭，射出去幾乎沒有聲音。' },
   ammo_bolt_ap: { name: '穿甲弩箭', caliber: 'bolt', tier: 2, pen: 4, dmgMul: 0.95, rarity: 'rare', stack: 20, value: 60, desc: '淬火的鋼製箭頭，連重甲都射得穿。' },
   ammo_308_hap: { name: '.308 高穿甲彈', caliber: '308', tier: 3, pen: 6, dmgMul: 0.9, rarity: 'legendary', value: 260, desc: '沒有任何護甲擋得住。' },
+  // 40mm 榴彈：只有一種，做不出來（noPool：不參加箱子的抽籤，見 loot.js 的 FIND_LOOT）
+  ammo_40mm: { name: '40mm 榴彈', caliber: '40mm', tier: 1, pen: 3, dmgMul: 1, rarity: 'rare', stack: 6, noPool: true, value: 300, desc: '榴彈發射器用的高爆榴彈。要飛出去 3 格以上才會爆。' },
 };
 
 // damage：每發（霰彈是每顆彈丸）傷害　rpm：每分鐘發數　spread / aimSpread：腰射／瞄準散佈（度）
@@ -185,6 +189,41 @@ export const WEAPONS = {
     damage: 95, pellets: 1, rpm: 55, auto: false, mag: 5, reload: 2.8,
     spread: 5, aimSpread: 0.2, recoil: 7, range: 65, noise: 40, speed: 130,
   },
+  // ---------- 0.25 的新槍：都是 noPool（不參加箱子的類別抽籤，原本的掉落不變），從 loot.js 的 FIND_LOOT／FIND_SITE／FIND_DROPS 拿 ----------
+  pistol_45: {
+    name: '新款 .45 手槍', type: 'pistol', art: 'pistol45', rarity: 'uncommon', noPool: true, caliber: '45', value: 1000, desc: '新型的 .45 手槍，雙排彈匣一次裝 15 發。',
+    damage: 30, pellets: 1, rpm: 280, auto: false, mag: 15, reload: 1.6,
+    spread: 4.5, aimSpread: 1.7, recoil: 3, range: 30, noise: 38, speed: 46,
+  },
+  shotgun_police: {
+    name: '警用霰彈槍', type: 'shotgun', art: 'shotgunpolice', rarity: 'rare', noPool: true, caliber: '12g', value: 1900, desc: '警察用的泵動霰彈槍，管狀彈匣裝 7 發，打得比較集中、比較遠。',
+    damage: 11, pellets: 8, rpm: 85, auto: false, mag: 7, reload: 2.8,
+    spread: 9, aimSpread: 5.5, recoil: 5.5, range: 16, noise: 45, speed: 40,
+  },
+  smg_rapid: {
+    name: '新款衝鋒槍', type: 'smg', art: 'smgrapid', rarity: 'epic', noPool: true, caliber: '9mm', value: 4200, desc: '射速非常快，一下子就把彈匣打光；連射很難壓住。',
+    damage: 17, pellets: 1, rpm: 1100, auto: true, mag: 32, reload: 1.9,
+    spread: 5.5, aimSpread: 2.4, recoil: 1.2, range: 30, noise: 35, speed: 54,
+  },
+  rifle_marksman: {
+    name: '新款精準步槍', type: 'rifle', art: 'marksman', rarity: 'rare', noPool: true, caliber: '762', value: 3400, desc: '新型的半自動精準步槍，20 發彈匣。裝上狙擊鏡可以從遠處一槍一槍點。',
+    damage: 36, pellets: 1, rpm: 240, auto: false, mag: 20, reload: 2.5,
+    spread: 4.5, aimSpread: 0.7, recoil: 3.6, range: 54, noise: 62, speed: 95,
+  },
+  rifle_mil: {
+    name: '軍規突擊步槍', type: 'rifle', art: 'riflemil', rarity: 'legendary', noPool: true, caliber: '556', value: 11000, desc: '軍方規格的全自動步槍，後座力小到連射都打得準。',
+    damage: 26, pellets: 1, rpm: 750, auto: true, mag: 30, reload: 2.0, // 60 Hz 下實際約 720（720 剛好在邊界上會變成 600）
+    spread: 3.8, aimSpread: 0.9, recoil: 1.2, range: 55, noise: 58, speed: 90,
+  },
+  // 榴彈發射器：射出去的是 40mm 榴彈（飛向準心，最遠 range 格），撞到人、牆或飛到準心就爆。
+  //   blastRadius／damage：爆炸範圍和中心傷害（1.2 格內全額，和手榴彈一樣越遠越小）　direct：直接打中的人另外再吃的傷害
+  //   arm：飛不到這麼遠就撞到東西的是啞彈（不會爆）　blastNoise：爆炸聲　敵人不會拿
+  launcher_40: {
+    name: '榴彈發射器', type: 'launcher', rarity: 'epic', noPool: true, launcher: true, caliber: '40mm', value: 8000, desc: '單發的 40mm 榴彈發射器。榴彈飛向準心，撞到人、牆就爆；太近（3 格內）不會爆。',
+    damage: 100, pellets: 1, rpm: 40, auto: false, mag: 1, reload: 3.0,
+    spread: 3, aimSpread: 1.2, recoil: 8, range: 28, noise: 45, speed: 30,
+    blastRadius: 4.5, blastNoise: 80, arm: 3, direct: 40,
+  },
 };
 
 // 近戰武器：無視護甲（頭盔也不算），不會爆頭，揮砍聲很小。最爛的小刀 3 下砍死一個人（生命 100）。
@@ -288,11 +327,17 @@ export const VALUABLES = {
   loot_goldore: { name: '金礦石', rarity: 'rare', stack: 3, value: 1100, icon: 'ore', desc: '石頭裡有一條一條亮亮的金色。' },
   loot_bearbile: { name: '熊膽', rarity: 'legendary', stack: 1, value: 11000, icon: 'bile', special: true, desc: '從巨熊身上取下來的。黑市裡有人出高價。' },
   loot_ingot: { name: '金元寶', rarity: 'legendary', stack: 1, value: 12000, icon: 'ingot', desc: '不知道是誰埋在這裡的。' },
+  // 0.25 的新貴重品：noPool（不參加箱子的抽籤，原本的掉落不變），從 loot.js 的 FIND_LOOT／FIND_SITE／FIND_DROPS 拿
+  loot_phone: { name: '手機', rarity: 'uncommon', stack: 2, value: 400, icon: 'phone', noPool: true, desc: '螢幕裂了，但還開得了機。' },
+  loot_laptop: { name: '筆電', rarity: 'rare', stack: 1, value: 1400, icon: 'laptop', noPool: true, desc: '電池沒電了。裡面的資料可能比電腦本身值錢。' },
+  loot_luxwatch: { name: '名錶', rarity: 'epic', stack: 1, value: 3200, icon: 'luxwatch', noPool: true, desc: '瑞士機芯，還在走。' },
+  loot_jewelry: { name: '珠寶', rarity: 'epic', stack: 1, value: 4500, icon: 'jewelry', noPool: true, desc: '一整盒項鍊和耳環，絨布盒子都褪色了。' },
+  loot_art: { name: '藝術品', rarity: 'legendary', stack: 1, value: 10000, icon: 'painting', noPool: true, desc: '一幅捲起來的油畫，畫的是起霧之前的林場。' },
 };
 
 // 素材：可以賣錢，也是工作檯修理、改造詞條、升級安全屋的材料
 // special：箱子裡搜不到，只有特定敵人身上有（敵人的掉落在 data/enemies.js）
-// noPool：不參加箱子的類別抽籤（其他素材的掉落率不變），只從 loot.js 的 EXTRA_LOOT／SITE_LOOT／EXTRA_DROPS 拿得到
+// noPool：不參加箱子的類別抽籤（其他素材的掉落率不變），只從 loot.js 的 EXTRA_LOOT／SITE_LOOT／EXTRA_DROPS（0.25 的新東西是 FIND_LOOT／FIND_SITE／FIND_DROPS）拿得到
 export const MATERIALS = {
   loot_screws: { name: '螺絲零件', rarity: 'common', stack: 10, value: 30, icon: 'screws', desc: '一把生鏽的螺絲。工作檯修理、升級安全屋會用到。' },
   loot_tape: { name: '膠帶', rarity: 'common', stack: 5, value: 50, icon: 'tape', desc: '什麼都能修。工作檯修理、升級安全屋會用到。' },

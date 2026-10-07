@@ -72,6 +72,10 @@ export const STOCK_TABLE = [
   { id: 'att_light', chance: 0.5, n: [1, 1], markup: 1.4 },
   { id: 'att_reddot', chance: 0.35, n: [1, 1], markup: 1.5 },
   { id: 'att_brake', chance: 0.25, n: [1, 1], markup: 1.6 },
+  // 0.25：新款 .45 手槍、警用霰彈槍偶爾有；40mm 榴彈偶爾有（做不出來）。放在最後面：原本的貨擲出來的結果不變
+  { id: 'pistol_45', chance: 0.35, n: [1, 1], markup: 1.8 },
+  { id: 'shotgun_police', chance: 0.2, n: [1, 1], markup: 2.2 },
+  { id: 'ammo_40mm', chance: 0.3, n: [3, 8], markup: 2.5 },
 ];
 
 // 免費補給：每一局可以在商人那裡領一次：老舊手槍、16 發 9mm（8 發裝在彈匣裡）、3 個繃帶、1 個夾板。送的就是一般的東西（能賣、能疊）。

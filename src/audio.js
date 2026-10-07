@@ -192,6 +192,12 @@ export class Sound {
       this.burst({ ...s, vol: s.vol * 0.15 }, 0.06, 0.002, 3000);
       return;
     }
+    // 榴彈發射器：低沉的「咚」
+    if (w.type === 'launcher') {
+      this.tone(s, 'sine', 150, 55, 0.22, s.vol * 0.9, 700);
+      this.burst({ ...s, vol: s.vol * 0.45 }, 0.12, 0.004, 1400);
+      return;
+    }
     const heavy = w.type === 'sniper' || w.type === 'shotgun' || w.type === 'lmg';
     // 消音武器、裝了滅音器：比較悶、比較小聲
     if (noise < 20 || ev.sup) {

@@ -46,7 +46,17 @@ export function describe(it) {
   const lines = [];
   // 詞條放最前面
   for (const a of it.aff ?? []) lines.push(`✦ ${affixText(a)}`);
-  if (d.cat === 'weapon') {
+  if (d.cat === 'weapon' && d.launcher) {
+    // 榴彈發射器：爆炸範圍、中心傷害、直接命中、多遠才會爆
+    const w = weaponStats(it);
+    lines.push(`爆炸範圍 ${d.blastRadius} 格　中心傷害 ${Math.round(w.damage)}（越遠越小）　直接打中再加 ${d.direct}`);
+    lines.push(`飛 ${d.arm} 格以上才會爆（太近撞到東西是啞彈）　最遠 ${d.range} 格　牆、沙包後面的炸不到`);
+    lines.push(`彈匣 ${it.mag ?? w.mag}/${w.mag}　口徑 ${CALIBERS[d.caliber]}　換彈 ${w.reload.toFixed(1)} 秒　發射聲 ${Math.round(w.noise)} 格`);
+    if (it.ammoId) lines.push(`裝填：${ITEMS[it.ammoId].name}`);
+    for (const a of attList(it)) lines.push(`◆ ${ATT_SLOT_NAME[a.slot]}：${ITEMS[a.id].name}（${attEffectText(a.id)}）`);
+    const free = weaponSlots(it.id).filter((s) => !it.att?.[s]);
+    if (free.length) lines.push(`空的配件格：${free.map((s) => ATT_SLOT_NAME[s]).join('、')}`);
+  } else if (d.cat === 'weapon') {
     const w = weaponStats(it);
     const dmg = Math.round(w.damage * 10) / 10;
     lines.push(`傷害 ${dmg}${d.pellets > 1 ? ` × ${d.pellets} 顆` : ''}　射速 ${d.rpm} 發/分${d.auto ? '（全自動）' : ''}`);

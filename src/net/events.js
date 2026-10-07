@@ -12,7 +12,7 @@ const NOISE_KINDS = new Set([
   'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud',
 ]);
 const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key']);
-const THROW_KINDS = new Set(['frag', 'smoke', 'flash', 'molotov']);
+const THROW_KINDS = new Set(['frag', 'smoke', 'flash', 'molotov', 'shell']);
 
 // 欄位種類：
 //   id 整數（不是就 -1）　pos 座標（必要：壞掉就丟掉整個事件）　pos? 座標（可以沒有）　ang 角度

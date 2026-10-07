@@ -1,7 +1,8 @@
 import { damageBarrier, SANDBAG } from './cover.js';
-import { THROWABLES, ITEMS } from '../data/items.js';
+import { THROWABLES, ITEMS, WEAPONS } from '../data/items.js';
+import { MAX_THROWABLES } from '../config.js';
 import { BLOCK_INFO, B, BULLETPROOF, OPAQUE, F } from './tiles.js';
-import { castRayMask, lineClear, angleDiff } from './visibility.js';
+import { castRayMask, lineClear, angleDiff, rayCircle } from './visibility.js';
 import { emitNoise } from './noise.js';
 import { applyDamage, dealDamage } from './combat.js';
 import { consumeOne } from './inventory.js';
@@ -17,7 +18,6 @@ import { consumeOne } from './inventory.js';
 export const THROW_RANGE = 14; // 最遠丟幾格
 export const THROW_SPEED = 13; // 飛行速度（格/秒）
 export const THROW_COOLDOWN = 0.8; // 丟完多久才能再丟
-const MAX_THROWABLES = 40; // 同時在地上的投擲物上限（防止連線的人一直丟，拖慢房主）
 const MAX_SMOKES = 12;
 const MAX_FIRES = 10;
 // 著火：被汽油彈燒到之後，離開火還會再燒 time 秒、每秒 dmg（護甲擋不住）。走進水裡、倒地就熄了
@@ -92,26 +92,38 @@ export function updateThrowables(world, dt) {
     g.py = g.y;
     g.t += dt;
     if (!g.landed) {
-      const step = Math.min(THROW_SPEED * dt, g.left);
+      const step = Math.min((g.speed ?? THROW_SPEED) * dt, g.left);
       const r = castRayMask(world.map, THROW_BLOCK, g.x, g.y, g.dx, g.dy, step + 0.15, ray);
-      if (r.hit && r.dist < step + 0.15) {
+      const wall = r.hit && r.dist < step + 0.15 ? r.dist : Infinity;
+      const body = g.shell ? shellBody(world, g, Math.min(step, wall)) : null; // 榴彈：飛的時候撞到人
+      if (body) {
+        g.x += g.dx * body.dist;
+        g.y += g.dy * body.dist;
+        g.traveled += body.dist;
+        g.landed = true;
+        g.hitId = body.e.id;
+      } else if (wall < Infinity) {
         // 撞到東西：停在前面一點點
-        const stop = Math.max(0, r.dist - 0.2);
+        const stop = Math.max(0, wall - 0.2);
         g.x += g.dx * stop;
         g.y += g.dy * stop;
+        if (g.shell) g.traveled += stop;
         g.landed = true;
-        world.events.push({ type: 'land', x: g.x, y: g.y, kind: g.kind });
+        if (!g.shell) world.events.push({ type: 'land', x: g.x, y: g.y, kind: g.kind });
       } else {
         g.x += g.dx * step;
         g.y += g.dy * step;
         g.left -= step;
+        if (g.shell) g.traveled += step;
         if (g.left <= 1e-6) {
           g.landed = true;
-          world.events.push({ type: 'land', x: g.x, y: g.y, kind: g.kind });
+          if (!g.shell) world.events.push({ type: 'land', x: g.x, y: g.y, kind: g.kind });
         }
       }
     }
-    if (g.t >= g.fuse || (g.landed && THROWABLES[g.item].impact)) detonate(world, g);
+    if (g.shell) {
+      if (g.landed || g.t >= g.fuse) shellHit(world, g);
+    } else if (g.t >= g.fuse || (g.landed && THROWABLES[g.item].impact)) detonate(world, g);
   }
   world.throwables = world.throwables.filter((g) => !g.done);
   for (const s of world.smokes) s.t += dt;
@@ -132,28 +144,61 @@ function detonate(world, g) {
     world.events.push({ type: 'smoke', x: g.x, y: g.y });
     return;
   }
-  emitNoise(world, g.x, g.y, def.noise, 'explosion', g.owner);
-  world.events.push({ type: 'explode', x: g.x, y: g.y, radius: def.radius });
+  explode(world, g, def, def);
+}
+
+// 爆炸（破片手榴彈、榴彈）：b 是範圍、中心傷害、穿甲、聲音；def 是算在誰頭上的武器（死亡畫面寫的名字）
+function explode(world, g, b, def) {
+  emitNoise(world, g.x, g.y, b.noise, 'explosion', g.owner);
+  world.events.push({ type: 'explode', x: g.x, y: g.y, radius: b.radius });
   // 丟的人可能已經死了、離開了：一樣算他的
-  const source = world.byId.get(g.owner) ?? { id: g.owner, kind: 'player', name: g.ownerName || '玩家', x: g.x, y: g.y };
+  const source = world.byId.get(g.owner) ?? { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.x, y: g.y };
   const blast = { ...source, x: g.x, y: g.y }; // 受傷的方向是從爆炸點過來
   // 附近的沙袋扣耐久（越近扣越多）
-  const r = Math.ceil(def.radius);
+  const r = Math.ceil(b.radius);
   for (let ty = Math.floor(g.y) - r; ty <= Math.floor(g.y) + r; ty++) {
     for (let tx = Math.floor(g.x) - r; tx <= Math.floor(g.x) + r; tx++) {
       const d = Math.hypot(tx + 0.5 - g.x, ty + 0.5 - g.y);
-      if (d <= def.radius) damageBarrier(world, tx, ty, SANDBAG.blast * (1 - d / (def.radius + 1)));
+      if (d <= b.radius) damageBarrier(world, tx, ty, SANDBAG.blast * (1 - d / (b.radius + 1)));
     }
   }
   for (const e of world.entities.slice()) {
     if (e.dead || e.hp === undefined) continue;
     const d = Math.hypot(e.x - g.x, e.y - g.y);
-    if (d > def.radius) continue;
+    if (d > b.radius) continue;
     // 牆、樹、沙包、木箱後面的不會被炸到
     if (!lineClear(world.map, BULLETPROOF, g.x, g.y, e.x, e.y)) continue;
-    const k = d < 1.2 ? 1 : 1 - (d - 1.2) / (def.radius - 1.2);
-    applyDamage(world, e, def.damage * k, def.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name }, def, 2, 0, false, true);
+    const k = d < 1.2 ? 1 : 1 - (d - 1.2) / (b.radius - 1.2);
+    applyDamage(world, e, b.damage * k, b.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name }, def, 2, 0, false, true);
   }
+}
+
+// 榴彈這一步會不會撞到人（發射的人自己不算）：回傳最近的 { e, dist }
+function shellBody(world, g, maxD) {
+  let best = null;
+  for (const o of world.entities) {
+    if (o.id === g.owner || o.dead || o.hp === undefined) continue;
+    const r = o.radius ?? 0.3;
+    const t = Math.hypot(o.x - g.x, o.y - g.y) < r ? 0 : rayCircle(g.x, g.y, g.dx, g.dy, o.x, o.y, r);
+    if (t >= 0 && t <= maxD && (!best || t < best.dist)) best = { e: o, dist: t };
+  }
+  return best;
+}
+
+// 榴彈停下來了（撞到人、牆，或飛到準心）：飛不到 arm 格的是啞彈（不會爆，打到人還是會痛），
+// 不然打到的人先吃一下直接命中，再爆炸。都算發射的人的（死亡畫面寫榴彈發射器）
+function shellHit(world, g) {
+  g.done = true;
+  const def = WEAPONS[g.weapon];
+  const source = world.byId.get(g.owner) ?? { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.ox, y: g.oy };
+  const hit = g.hitId !== undefined ? world.byId.get(g.hitId) : null;
+  const armed = g.traveled >= g.arm;
+  if (hit && !hit.dead) applyDamage(world, hit, g.direct * (armed ? 1 : 0.5), g.blast.pen, false, 1, source, def);
+  if (!armed) {
+    world.events.push({ type: 'land', x: g.x, y: g.y, kind: 'shell' });
+    return;
+  }
+  explode(world, g, g.blast, def);
 }
 
 // 閃光彈：看得到它的人（範圍內、中間沒有擋視線的東西和煙）看不到東西。

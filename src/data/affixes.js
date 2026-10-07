@@ -1,4 +1,4 @@
-import { GEAR } from './items.js';
+import { GEAR, WEAPONS } from './items.js';
 
 // 詞條：槍、近戰武器、防彈衣、頭盔身上可以有 1～2 條詞條，讓它更好用。數值集中在這裡，調平衡只改這個檔案。
 //   在安全屋的工作檯「改造」：花錢和電子零件，把這件東西的詞條整個重抽一次（種類、階級都隨機）
@@ -48,7 +48,9 @@ export const REFINE_COST = { money: 5000, mats: { loot_mistheart: 1 } };
 
 // 這一類東西（這一件）可以有哪些詞條。輕量只給會減速的防彈衣（不然沒有效果）
 export function affixesFor(cat, id) {
-  return Object.keys(AFFIXES).filter((k) => AFFIXES[k].cats.includes(cat) && (k !== 'light' || !id || (GEAR[id] && GEAR[id].speedMul < 1)));
+  // 榴彈發射器：不會有擴充彈匣（單發）、神射（沒有爆頭）
+  const launcher = Boolean(id && WEAPONS[id]?.launcher);
+  return Object.keys(AFFIXES).filter((k) => AFFIXES[k].cats.includes(cat) && (k !== 'light' || !id || (GEAR[id] && GEAR[id].speedMul < 1)) && !(launcher && (k === 'extended' || k === 'deadeye')));
 }
 
 // 存檔、連線收到的詞條：只留下合法的（這一類可以有的種類、1～3 階、不重複、數量不超過上限）

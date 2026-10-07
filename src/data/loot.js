@@ -79,7 +79,7 @@ export const EXTRA_DROPS = {
   zombie: [{ id: 'med_bandage', chance: 0.5, n: [1, 1] }], // 霧屍：一半的機率有 1 個繃帶
 };
 
-export const AMMO_ROLL = { '308': [4, 12], '12g': [5, 15], bolt: [3, 8], default: [10, 30] };
+export const AMMO_ROLL = { '308': [4, 12], '12g': [5, 15], bolt: [3, 8], '40mm': [1, 3], default: [10, 30] };
 
 // 拾荒者身上除了武器、子彈、護甲之外，還會帶 0~2 件雜物
 export const NPC_CARRY = {
@@ -126,5 +126,44 @@ export const EXTRA_GEAR = {
 };
 
 // 敵人身上的投擲物：帶幾個照以前的手榴彈（傭兵、Boss 2 個，拾荒者一成的人 1 個，見 data/enemies.js 的 grenades），
-// 每一個是什麼照這個比重另外擲（用出生位置決定，不動到原本的亂數）。傭兵可能同時帶好幾種
+// 每一個是什麼照這個比重另外擲（每一局用自己的亂數，不動到原本的亂數）。傭兵可能同時帶好幾種
 export const NPC_THROW_MIX = { throw_frag: 0.5, throw_flash: 0.25, throw_molotov: 0.25 };
+
+// 0.25 的新東西（新槍、榴彈發射器和 40mm 榴彈、新的貴重品）：另外擲，用自己的亂數，原本箱子、敵人身上的東西不會變。
+// 都是 noPool。市區做好之後，警用霰彈槍改成主要在警察局、軍規突擊步槍在公司大樓…
+//   FIND_LOOT：每種容器　FIND_SITE：這些建築裡的容器（建築名稱 → 容器種類）　FIND_DROPS：敵人身上
+//   每一筆：{ id, chance, n: [最少, 最多] }。保險箱只放稀有以上
+const one = (id, chance) => ({ id, chance, n: [1, 1] });
+export const FIND_LOOT = {
+  crate: [one('loot_phone', 0.015)],
+  stash: [one('loot_phone', 0.04)],
+  cabinet: [one('pistol_45', 0.01), one('loot_phone', 0.06), one('loot_laptop', 0.025), one('loot_jewelry', 0.01), one('loot_luxwatch', 0.005)],
+  gunbox: [one('pistol_45', 0.05), one('shotgun_police', 0.04), one('smg_rapid', 0.025), one('rifle_marksman', 0.03), one('launcher_40', 0.015), { id: 'ammo_40mm', chance: 0.08, n: [1, 3] }],
+  safe: [
+    one('shotgun_police', 0.02), one('smg_rapid', 0.02), one('rifle_marksman', 0.03), one('rifle_mil', 0.015), one('launcher_40', 0.02), { id: 'ammo_40mm', chance: 0.05, n: [1, 3] },
+    one('loot_laptop', 0.1), one('loot_jewelry', 0.1), one('loot_luxwatch', 0.1), one('loot_art', 0.03),
+  ],
+};
+const LAUNCHER_SITE = { gunbox: [one('launcher_40', 0.2), { id: 'ammo_40mm', chance: 0.5, n: [2, 4] }] };
+export const FIND_SITE = {
+  bunker: LAUNCHER_SITE, // 炸藥庫（林場）
+  magazine: LAUNCHER_SITE, // 火藥庫（礦場）
+  radar: { cabinet: [one('loot_laptop', 0.35)] },
+  sanatorium: { cabinet: [one('loot_laptop', 0.2)], safe: [one('loot_art', 0.25)] }, // 療養院（院長室的保險箱）
+  shrine: { safe: [one('loot_jewelry', 0.2), one('loot_art', 0.15)] }, // 霧神祠
+  visitor: { cabinet: [one('loot_phone', 0.2), one('loot_laptop', 0.15)] },
+  school: { cabinet: [one('loot_laptop', 0.2)] },
+  house: { cabinet: [one('loot_jewelry', 0.08)] },
+  cabin: { cabinet: [one('loot_jewelry', 0.08)] },
+  plant: { cabinet: [one('loot_laptop', 0.3)], safe: [one('loot_art', 0.25)] }, // 選礦廠（工頭的辦公室）
+  dorm: { cabinet: [one('loot_phone', 0.1)] },
+  railoffice: { cabinet: [one('loot_laptop', 0.3)] },
+  damhouse: { cabinet: [one('loot_laptop', 0.3)] },
+};
+export const FIND_DROPS = {
+  scav: [one('loot_phone', 0.03)],
+  zombie: [one('loot_phone', 0.06)],
+  merc: [one('loot_phone', 0.08), one('loot_laptop', 0.03), one('loot_luxwatch', 0.04)],
+  boss: [one('rifle_mil', 0.1), one('loot_luxwatch', 0.25)],
+  foreman: [one('rifle_mil', 0.1), one('loot_luxwatch', 0.25)],
+};

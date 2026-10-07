@@ -85,6 +85,8 @@ export const DISMANTLE_ITEMS = {
   loot_drive: [['loot_radio', 1]],
   loot_lamp: [['loot_battery', 1]],
   loot_pocketwatch: [['loot_screws', 1]],
+  loot_phone: [['loot_radio', 0.6], ['loot_battery', 0.4]],
+  loot_laptop: [['loot_radio', 0.7], ['loot_battery', 0.3]],
 };
 
 // 修到滿（呼叫前要先確認錢和素材夠，並扣掉）

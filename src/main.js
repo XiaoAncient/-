@@ -1141,7 +1141,9 @@ function runAutotest() {
     hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile ? profile.money : null, quick: profile ? profile.quickbar : null });
     // 介面檢查：inv=1 打開背包；loot=N 搜最近的箱子並先揭露 N 件；allitems=1 把所有物品擺出來看圖示
     if (params.get('allitems') === '1') {
-      const items = Object.keys(ITEMS).map((id) => makeItem(world, id, ITEMS[id].stack > 1 ? 2 : 1));
+      // items=a,b,c：只擺這幾樣（看新圖示用）
+      const ids = params.has('items') ? params.get('items').split(',').filter((id) => Object.hasOwn(ITEMS, id)) : Object.keys(ITEMS);
+      const items = ids.map((id) => makeItem(world, id, ITEMS[id].stack > 1 ? 2 : 1));
       const c = addContainer(world, { kind: 'pile', x: p.x, y: p.y, items, revealed: items.length });
       p.looting = c.id;
     } else if (params.has('loot')) {

@@ -453,7 +453,13 @@ export class GameHost {
       if (near(b.x, b.y, VIEW_RANGE)) bullets.push([r3(b.x), r3(b.y), r3(b.px), r3(b.py), r3(b.dx), r3(b.dy), r3(b.traveled), WEAPONS[b.weapon]?.type === 'bow' ? 1 : 0]);
     }
     // 投擲物、煙霧（煙霧大，範圍放寬一點）
-    const th = world.throwables.filter((g) => near(g.x, g.y, VIEW_RANGE)).map((g) => [r3(g.x), r3(g.y), Math.max(0, THROW_CODES.indexOf(g.kind))]);
+    // 看得到的才送（牆後面飛的手榴彈、榴彈不送，不然改過的遊戲從剛丟出去的位置就知道是誰在哪裡）；自己丟的一定送
+    const seeThrow = (g) => {
+      if (!view || g.owner === view.id) return true;
+      const d = Math.hypot(g.x - view.x, g.y - view.y);
+      return lineClear(world.map, d <= VISION.nearRadius + 0.5 ? OPAQUE_NO_BUSH : OPAQUE, view.x, view.y, g.x, g.y);
+    };
+    const th = world.throwables.filter((g) => near(g.x, g.y, VIEW_RANGE) && seeThrow(g)).map((g) => [r3(g.x), r3(g.y), Math.max(0, THROW_CODES.indexOf(g.kind))]);
     // 火（汽油彈）：和煙一樣只送位置、時間、大小（不送是誰丟的）
     const fi = (world.fires ?? []).filter((f) => near(f.x, f.y, VIEW_RANGE + f.radius)).map((f) => [r3(f.x), r3(f.y), r3(f.t), f.dur, f.radius]);
     const sm = world.smokes.filter((s) => near(s.x, s.y, VIEW_RANGE + 8)).map((s) => [r3(s.x), r3(s.y), r3(s.t), s.dur, s.radius]);

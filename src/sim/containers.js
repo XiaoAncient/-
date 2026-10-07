@@ -1,6 +1,6 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS } from '../data/loot.js';
 import { ATTACHMENTS } from '../data/items.js';
 import { attFits } from '../data/attachments.js';
 import { B, CONTAINER_KIND, REACH_BLOCK } from './tiles.js';
@@ -142,6 +142,34 @@ export function rollExtraGear(world, rng) {
       const n = rng.int(r.n[0], r.n[1]);
       c.items.push(makeItem(world, r.id, n));
     }
+  }
+}
+
+// 0.25 的新東西（新槍、榴彈發射器、40mm、新的貴重品）：每個容器、這些建築、敵人身上另外擲
+// （用自己的亂數，原本的內容不受影響；放在最後面）。找到的槍和箱子裡的一樣：彈匣隨機、偶爾帶一條詞條、箱子裡的 20% 已經裝了配件
+export function rollNewFinds(world, rng) {
+  const roll = (list, out, inBox = true) => {
+    for (const r of list ?? []) {
+      if (!rng.chance(r.chance)) continue;
+      const d = ITEMS[r.id];
+      const it = makeItem(world, r.id, rng.int(r.n[0], r.n[1]));
+      if (d.cat === 'weapon') {
+        if (rng.chance(FOUND_AFFIX_CHANCE)) it.aff = rollAffixes(rng, 'weapon', d.rarity, 1, { 1: 70, 2: 30 }, d.id);
+        it.mag = rng.int(0, weaponStats(it).mag);
+        if (inBox && rng.chance(ATT_FOUND_GUN)) fitRandom(rng, it);
+      }
+      out.push(it);
+    }
+  };
+  const sites = (world.buildings ?? []).filter((b) => Object.hasOwn(FIND_SITE, b.name));
+  for (const c of world.containers) {
+    if (c.tile === undefined) continue;
+    roll(FIND_LOOT[c.kind], c.items);
+    const b = sites.find((s) => c.x > s.x && c.x < s.x + s.w && c.y > s.y && c.y < s.y + s.h);
+    if (b) roll(FIND_SITE[b.name][c.kind], c.items);
+  }
+  for (const e of world.entities) {
+    if (e.kind === 'npc' && FIND_DROPS[e.type]) roll(FIND_DROPS[e.type], (e.carry ??= []), false);
   }
 }
 

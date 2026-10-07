@@ -9,7 +9,7 @@
 
 export const NET_PORT = 8788;
 // 飛行中的投擲物的種類編號（快照裡的 th）：0、1 和以前一樣
-export const THROW_CODES = ['smoke', 'frag', 'flash', 'molotov'];
+export const THROW_CODES = ['smoke', 'frag', 'flash', 'molotov', 'shell']; // 只能往後加（舊的編號不能變）
 export const MAX_PLAYERS = 5;
 export const VIEW_RANGE = 42; // 送多遠內的角色、子彈（格）
 export const EVENT_RANGE = 60; // 送多遠內的事件（槍聲另外算，聽得到就送）

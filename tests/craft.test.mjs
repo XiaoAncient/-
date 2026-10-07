@@ -22,8 +22,8 @@ const shopPrice = (id) => {
 };
 const matValue = (mats) => Object.entries(mats).reduce((v, [id, n]) => v + ITEMS[id].value * n, 0);
 
-test('配方：除了 .308 高穿甲彈都做得出來；幾階就要幾個火藥，高穿甲彈另外要 1 個彈芯', () => {
-  const ids = Object.keys(AMMO).filter((id) => id !== 'ammo_308_hap');
+test('配方：除了 .308 高穿甲彈、40mm 榴彈都做得出來；幾階就要幾個火藥，高穿甲彈另外要 1 個彈芯', () => {
+  const ids = Object.keys(AMMO).filter((id) => id !== 'ammo_308_hap' && id !== 'ammo_40mm');
   assert.deepEqual(Object.keys(AMMO_RECIPES).sort(), ids.sort());
   assert.ok(!AMMO_RECIPES.ammo_308_hap);
   for (const [id, r] of Object.entries(AMMO_RECIPES)) {

@@ -195,6 +195,8 @@ export class Effects {
         case 'land':
           // 汽油彈的瓶子摔破：玻璃碎片
           if (ev.kind === 'molotov') this.burst(ev.x, ev.y, 12, [170, 200, 150], 4, 0.35);
+          // 榴彈太近撞到東西沒爆（啞彈）：一點火星
+          if (ev.kind === 'shell') this.burst(ev.x, ev.y, 5, [220, 200, 140], 3, 0.25);
           break;
         case 'noise': {
           // 聽得到、但看不到的聲音，畫成漣漪提示（位置有誤差，越遠越不準）

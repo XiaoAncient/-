@@ -114,6 +114,18 @@ function ammoIcon(id) {
       }
       return;
     }
+    // 40mm 榴彈：兩顆粗短的榴彈（黃銅彈殼、橄欖色彈頭）
+    if (a.caliber === '40mm') {
+      for (let i = 0; i < 2; i++) {
+        const x = 2 + i * 7;
+        R(p, x, 8, 5, 5, '#b89a4a');
+        R(p, x, 4, 5, 4, '#5a6a3a');
+        R(p, x + 1, 3, 3, 1, '#5a6a3a');
+        R(p, x, 7, 5, 1, '#c8a24a');
+        P(p, x + 1, 9, '#d8bc6a');
+      }
+      return;
+    }
     for (let i = 0; i < 3; i++) {
       const x = 2 + i * 4;
       if (a.caliber === '12g') {
@@ -345,6 +357,46 @@ function lootIcon(id) {
         for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (Math.hypot(x + 0.5 - 8, y + 0.5 - 10) < 2.2) p.set(x, y, 0);
         R(p, 6, 3, 4, 3, '#dff4ff');
         P(p, 7, 3, '#ffffff');
+        break;
+      // ---------- 0.25 的新貴重品 ----------
+      case 'phone':
+        R(p, 5, 2, 6, 12, '#1e1e24');
+        R(p, 6, 3, 4, 9, '#3a5a7a');
+        P(p, 7, 5, '#c8e0f0');
+        P(p, 8, 6, '#8ab0d0');
+        P(p, 9, 8, '#8ab0d0');
+        P(p, 8, 13, '#5a5a62');
+        break;
+      case 'laptop':
+        R(p, 3, 3, 10, 7, '#3a3a44');
+        R(p, 4, 4, 8, 5, '#2a4a6a');
+        P(p, 5, 5, '#8ab0d0');
+        R(p, 1, 10, 14, 3, '#5a5a66');
+        R(p, 3, 11, 10, 1, '#3a3a44');
+        break;
+      case 'luxwatch':
+        R(p, 6, 1, 4, 3, '#c0c4cc');
+        R(p, 6, 12, 4, 3, '#c0c4cc');
+        E(p, 8, 8, 4.5, 4.5, '#e0b040');
+        E(p, 8, 8, 3.2, 3.2, '#1e2a4a');
+        P(p, 8, 6, '#f0f0f0');
+        P(p, 9, 8, '#f0f0f0');
+        break;
+      case 'jewelry':
+        R(p, 2, 7, 12, 7, '#7a2a3a');
+        R(p, 2, 6, 12, 1, '#9a3a4a');
+        E(p, 8, 7, 4, 3, '#e0b040');
+        E(p, 8, 7, 3, 2, '#7a2a3a');
+        P(p, 8, 10, '#dff4ff');
+        P(p, 5, 9, '#c83a4a');
+        P(p, 11, 9, '#3ac85a');
+        break;
+      case 'painting':
+        R(p, 2, 3, 12, 10, '#8a6a2e');
+        R(p, 3, 4, 10, 8, '#c8d8e0');
+        R(p, 3, 9, 10, 3, '#4a6a4a');
+        E(p, 6, 9, 2.5, 2, '#3a5a3a');
+        E(p, 10, 6, 1.5, 1.5, '#e8e4d0');
         break;
       case 'vase':
         R(p, 7, 1, 2, 2, '#e8e8f0');

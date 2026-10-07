@@ -1,5 +1,5 @@
 import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../data/items.js';
-import { NOISE } from '../config.js';
+import { NOISE, MAX_THROWABLES } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK } from './tiles.js';
 import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
 import { emitNoise, QUIET_SHOT, QUIET_FUZZ, DEATH_THUD } from './noise.js';
@@ -207,6 +207,15 @@ export function fire(world, e, angle, aiming, moving) {
     startReload(world, e);
     return false;
   }
+  // 榴彈發射器：安全屋裡不能開（靶場會炸到自己）；地上的投擲物太多就先不發（不會白扣一發）
+  if (def.launcher) {
+    if (world.safehouse) {
+      e.fireCd = 0.5;
+      world.events.push({ type: 'notice', id: e.id, text: '安全屋裡不能開榴彈發射器' });
+      return false;
+    }
+    if (world.throwables.length >= MAX_THROWABLES) return false;
+  }
   if (!world.safehouse) inst.mag--; // 安全屋的靶場：不耗子彈
   e.fireCd = 60 / def.rpm;
   const spread = currentSpread(e, def, aiming, moving) * (AMMO[inst.ammoId].spreadMul ?? 1);
@@ -216,7 +225,8 @@ export function fire(world, e, angle, aiming, moving) {
   const hs = headshotChance(def, aiming, pellets);
   const shot = pellets > 1 ? (world.shotSeq = (world.shotSeq ?? 0) + 1) : 0; // 霰彈：同一槍的彈丸流血只算一次
   const quiet = Boolean(def.sup) || def.noise <= QUIET_SHOT; // 消音槍、弩、裝了滅音器的槍
-  for (let i = 0; i < pellets; i++) {
+  if (def.launcher) launchShell(world, e, angle + gauss(world.rng) * spread * 0.5 * DEG, inst, def, ammo);
+  else for (let i = 0; i < pellets; i++) {
     const a = angle + gauss(world.rng) * spread * 0.5 * DEG;
     world.bullets.push({
       x: e.x, y: e.y, px: e.x, py: e.y,
@@ -234,6 +244,21 @@ export function fire(world, e, angle, aiming, moving) {
     x: e.x + Math.cos(angle) * 0.6, y: e.y + Math.sin(angle) * 0.6,
   });
   return true;
+}
+
+// 榴彈：飛向準心（玩家；最遠射程），撞到人、牆或飛到準心就爆，飛不到 arm 格的是啞彈（throwables.js）。
+// 這裡只推資料（不 import throwables.js，免得互相 import）
+function launchShell(world, e, a, inst, def, ammo) {
+  const aim = e.kind === 'player' ? e.aimPt : null;
+  const want = aim && Number.isFinite(aim.x) && Number.isFinite(aim.y) ? Math.hypot(aim.x - e.x, aim.y - e.y) : def.range;
+  world.throwables.push({
+    id: world.nextThrowId++, shell: true, kind: 'shell', item: inst.ammoId, weapon: inst.id,
+    owner: e.id, ownerName: e.name, ownerKind: e.kind,
+    x: e.x, y: e.y, px: e.x, py: e.y, dx: Math.cos(a), dy: Math.sin(a),
+    left: Math.min(def.range, Math.max(1, want)), traveled: 0, speed: def.speed, arm: def.arm, direct: def.direct * ammo.dmgMul,
+    t: 0, fuse: 10, landed: false, ox: e.x, oy: e.y,
+    blast: { radius: def.blastRadius, damage: def.damage * ammo.dmgMul, pen: ammo.pen, noise: def.blastNoise },
+  });
 }
 
 // 追蹤一發子彈會打到哪裡（NPC 開槍前也用它確認不會打到自己人）

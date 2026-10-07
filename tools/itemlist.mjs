@@ -9,7 +9,7 @@ import {
   VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
 import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
-import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX } from '../src/data/loot.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS } from '../src/data/loot.js';
 import { BURN } from '../src/sim/throwables.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COST, REFINE_COST } from '../src/data/affixes.js';
@@ -77,12 +77,15 @@ function mapCounts(gen = generateMap) {
   return counts;
 }
 
-const SITE_NAME = { bunker: '炸藥庫', magazine: '火藥庫' };
+const SITE_NAME = {
+  bunker: '炸藥庫', magazine: '火藥庫', radar: '氣象雷達站', sanatorium: '療養院', shrine: '霧神祠', visitor: '遊客中心', school: '廢棄分校',
+  house: '民宅', cabin: '小屋、獵寮、管理站', plant: '選礦廠', dorm: '礦工宿舍', railoffice: '站房', damhouse: '水壩控制室',
+};
 function siteCounts(gen = generateMap) {
   const g = gen(DEFAULT_SEED);
   const out = {};
   for (const b of g.buildings) {
-    if (!Object.hasOwn(SITE_LOOT, b.name)) continue;
+    if (!Object.hasOwn(SITE_LOOT, b.name) && !Object.hasOwn(FIND_SITE, b.name)) continue;
     for (let y = b.y; y < b.y + b.h; y++) {
       for (let x = b.x; x < b.x + b.w; x++) {
         const k = CONTAINER_KIND[g.map.getBlock(x, y)];
@@ -105,7 +108,8 @@ function expectedOnMap(containerCounts, npcCounts, sites = {}) {
     }
     for (const [kind, list] of Object.entries(EXTRA_LOOT)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
     for (const [kind, list] of Object.entries(EXTRA_GEAR)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
-    for (const [site, kinds] of Object.entries(sites)) for (const [kind, c] of Object.entries(kinds)) n += extraAvg(SITE_LOOT[site][kind], d.id) * c;
+    for (const [kind, list] of Object.entries(FIND_LOOT)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
+    for (const [site, kinds] of Object.entries(sites)) for (const [kind, c] of Object.entries(kinds)) n += (extraAvg(SITE_LOOT[site]?.[kind], d.id) + extraAvg(FIND_SITE[site]?.[kind], d.id)) * c;
     out[d.id] = n + (npcCounts[d.id] ?? 0);
   }
   return out;
@@ -166,13 +170,14 @@ function whereFound(d) {
   for (const t of Object.values(CONTAINERS)) if (rollChance(d, t.cats, t.rarity) > 0) out.push(t.name);
   for (const [kind, list] of Object.entries(EXTRA_LOOT)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
   for (const [kind, list] of Object.entries(EXTRA_GEAR)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
-  if (d.noPool && (d.cat === 'med' || d.cat === 'throw') && STOCK_TABLE.some((t) => t.id === d.id)) out.push(STOCK_TABLE.find((t) => t.id === d.id).chance >= 1 ? '商人（一定有貨）' : '商人（不一定有貨）');
+  for (const [kind, list] of Object.entries(FIND_LOOT)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
+  if (d.noPool && STOCK_TABLE.some((t) => t.id === d.id)) out.push(STOCK_TABLE.find((t) => t.id === d.id).chance >= 1 ? '商人（一定有貨）' : '商人（不一定有貨）');
   const siteText = {};
-  for (const [site, kinds] of Object.entries(SITE_LOOT)) {
+  for (const [site, kinds] of [...Object.entries(SITE_LOOT), ...Object.entries(FIND_SITE)]) {
     for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) (siteText[`${CONTAINERS[kind].name}（${pct(r.chance)}）`] ??= []).push(SITE_NAME[site] ?? site);
   }
   for (const [what, sites] of Object.entries(siteText)) out.push(`${[...new Set(sites)].join('、')}的${what}`);
-  for (const [type, list] of Object.entries(EXTRA_DROPS)) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
+  for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
   for (const [type, e] of Object.entries(ENEMIES)) {
     const gear = [e.weapons, e.armor, e.helmet].some((t) => t && t[d.id] > 0);
     const drop = (e.drops ?? []).find((x) => x.id === d.id);
@@ -215,15 +220,22 @@ export function buildItemList() {
   h2(`槍械（${Object.keys(WEAPONS).length}）`);
   L.push('爆頭率：腰射／按住右鍵瞄準。霰彈槍的爆頭率是每顆彈丸。');
   L.push('「打倒一個人」：用最普通的子彈、每發都打中身體（霰彈是全部彈丸都中）、不算爆頭和護甲磨損，打倒生命 100 的人要幾發：沒穿甲／2 級甲／4 級甲。');
+  L.push('0.25 的新槍（新款 .45 手槍、警用霰彈槍、新款衝鋒槍、新款精準步槍、軍規突擊步槍、榴彈發射器）不在箱子的類別抽籤裡，另外擲，哪裡拿得到見下面的「哪裡找得到」。');
   L.push('');
   L.push(table(
     ['名稱', '類型', '稀有度', '口徑', '傷害', '射速（發/分）', '彈匣', '換彈', '散佈（腰射/瞄準）', '射程', '子彈速度', '槍聲', '爆頭率', '打倒一個人', '配件格', '價值', '地圖上約', '說明'],
     byRarity(Object.entries(WEAPONS)).map(([id, w]) => [
-      w.name + (w.moveMul ? `（移動 ×${w.moveMul}）` : ''), WEAPON_TYPES[w.type].name, rar(w.rarity), CALIBERS[w.caliber], w.pellets > 1 ? `${w.damage} × ${w.pellets}` : w.damage,
+      w.name + (w.moveMul ? `（移動 ×${w.moveMul}）` : ''), WEAPON_TYPES[w.type].name, rar(w.rarity), CALIBERS[w.caliber], w.launcher ? `爆炸 ${w.damage}（${w.blastRadius} 格）＋直接打中 ${w.direct}` : w.pellets > 1 ? `${w.damage} × ${w.pellets}` : w.damage,
       `${w.rpm}${w.auto ? '（全自動）' : ''}`, w.mag, `${w.reload} 秒`, `${w.spread}° / ${w.aimSpread}°`, `${w.range} 格`, w.speed, `${w.noise} 格`,
-      `${pct(headshotChance(w, false))} / ${pct(headshotChance(w, true))}`, [0, 2, 4].map((c) => shotsToDown(w, c)).join('／'), weaponSlots(id).map((x) => ATT_SLOT_NAME[x]).join('、') || '—', w.value, map(id), w.desc,
+      w.launcher ? '—' : `${pct(headshotChance(w, false))} / ${pct(headshotChance(w, true))}`, w.launcher ? '—' : [0, 2, 4].map((c) => shotsToDown(w, c)).join('／'), weaponSlots(id).map((x) => ATT_SLOT_NAME[x]).join('、') || '—', w.value, map(id), w.desc,
     ]),
   ));
+
+  {
+    const gl = WEAPONS.launcher_40;
+    L.push('');
+    L.push(`榴彈發射器：射出去的 40mm 榴彈飛向準心（最遠 ${gl.range} 格、每秒 ${gl.speed} 格），撞到人、牆或飛到準心就爆：${gl.blastRadius} 格內中心傷害 ${gl.damage}（1.2 格內全額，越遠越小，穿甲 ${AMMO.ammo_40mm.pen}），直接打中的人再加 ${gl.direct}。飛不到 ${gl.arm} 格就撞到東西的是啞彈（不會爆，打到人只有一半的直接傷害）。和手榴彈一樣會飛過沙包、圍籬，牆、沙包後面的炸不到，自己也會被炸到。安全屋裡不能開。敵人不會拿。`);
+  }
 
   h2(`近戰武器（${Object.keys(MELEE).length}）`);
   L.push('無視護甲（頭盔也不算）、不會爆頭、揮砍聲很小。開局就帶著生鏽小刀。');
@@ -236,7 +248,7 @@ export function buildItemList() {
   ));
 
   h2(`彈藥（${Object.keys(AMMO).length}）`);
-  L.push('每個口徑三階：普通 → 穿甲 → 高穿甲，越好的越稀有。價值是每發。');
+  L.push('每個口徑三階：普通 → 穿甲 → 高穿甲，越好的越稀有（弩箭兩種、40mm 榴彈一種）。價值是每發。');
   L.push('');
   L.push(table(
     ['名稱', '口徑', '階', '穿甲', '傷害倍率', '稀有度', '一疊', '價值', '地圖上約', '說明'],
@@ -298,6 +310,8 @@ export function buildItemList() {
   L.push('專門帶出去賣錢。之後刷詞條、升級安全屋都要花錢，這是主要收入。價值是每個。');
   L.push('');
   L.push(table(['名稱', '稀有度', '價值', '一疊', '地圖上約', '說明'], byRarity(Object.entries(VALUABLES)).map(([id, v]) => [v.name, rar(v.rarity), v.value, v.stack, map(id), v.desc])));
+  L.push('');
+  L.push(`0.25 的新貴重品不在箱子的抽籤裡，另外擲：${Object.keys(VALUABLES).filter((id) => VALUABLES[id].noPool).map((id) => `${ITEMS[id].name}（${whereFound(ITEMS[id])}）`).join('；')}。`);
 
   h2(`素材（${Object.keys(MATERIALS).length}）`);
   L.push('可以賣錢，也是工作檯修理、改造詞條、升級安全屋的材料。');
@@ -430,7 +444,7 @@ export function buildItemList() {
 
   h2('做子彈（裝彈台）');
   L.push('工作檯的「做子彈」分頁。要先在「升級安全屋」蓋裝彈台：裝彈台幾級，就做得出幾階的子彈。幾階的子彈就要幾個火藥，高穿甲彈還要 1 個碳化鎢彈芯；配方不吃子彈。');
-  L.push('做起來大約是商人價的 75%（高穿甲彈 85%），但光是錢就比做出來的子彈賣回去的多，不能拿來賺錢。.308 高穿甲彈不能做。火藥、碳化鎢彈芯商人不賣。');
+  L.push('做起來大約是商人價的 75%（高穿甲彈 85%），但光是錢就比做出來的子彈賣回去的多，不能拿來賺錢。.308 高穿甲彈、40mm 榴彈不能做。火藥、碳化鎢彈芯商人不賣。');
   L.push('');
   const storePrice = (id) => {
     const st = STOCK_TABLE.find((x) => x.id === id);
