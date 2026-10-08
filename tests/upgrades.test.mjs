@@ -105,3 +105,22 @@ test('倉庫擴建後，存檔讀得回比 60 格多的東西；口袋升級後�
   const w0 = createWorld(1, { map: new GameMap(20, 20), spawn: { x: 5.5, y: 5.5 }, npcSpawns: [] }, { loadout: s.loadout });
   assert.equal(w0.player.inv.length, 15); // 口袋 8 + 小背包 6 + 布質背心的口袋 1
 });
+
+test('藥櫃：6 級，升滿總共 200 點生命；前兩級和以前一樣（舊存檔不變）；越後面越貴、加越多', () => {
+  const lv = UPGRADES.health.levels;
+  assert.equal(lv.length, 6);
+  assert.equal(PLAYER.hp + lv.at(-1).bonus, 200);
+  assert.equal(lv[0].bonus, 10);
+  assert.equal(lv[1].bonus, 20);
+  for (let i = 1; i < lv.length; i++) {
+    assert.ok(lv[i].bonus > lv[i - 1].bonus);
+    assert.ok(lv[i].money > lv[i - 1].money);
+  }
+  // 中期就升得完：全部加起來不超過倉庫擴建升滿的錢太多
+  const total = lv.reduce((s, l) => s + l.money, 0);
+  assert.ok(total <= 120000, `合計 ${total}`);
+  // 出發時真的是 200
+  const world = createWorld(1, null, { upgrades: { health: 6 } });
+  assert.equal(world.player.maxHp, 200);
+  assert.equal(world.player.hp, 200);
+});

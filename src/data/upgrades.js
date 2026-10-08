@@ -21,12 +21,17 @@ export const UPGRADES = {
       { money: 18000, mats: { loot_screws: 8, loot_battery: 3, loot_hide: 2 }, bonus: 3 },
     ],
   },
+  // 最大生命：6 級，最後 +100（總共 200）。遊戲中期就升得完（合計約 10 萬），前兩級和以前一樣 +10、+20（舊存檔不變）
   health: {
     name: '藥櫃', what: '最大生命', unit: '點',
-    desc: '存一些補品、維他命，身體變得比較耐打。',
+    desc: '存一些補品、維他命，身體變得比較耐打。升滿總共 200 點生命。',
     levels: [
-      { money: 7000, mats: { loot_tape: 2, loot_battery: 2 }, bonus: 10 },
-      { money: 22000, mats: { loot_radio: 2, loot_hide: 3 }, bonus: 20 },
+      { money: 5000, mats: { loot_tape: 2, loot_battery: 1 }, bonus: 10 },
+      { money: 9000, mats: { loot_radio: 1, loot_hide: 2 }, bonus: 20 },
+      { money: 14000, mats: { loot_tape: 3, loot_battery: 2 }, bonus: 35 },
+      { money: 19000, mats: { loot_radio: 2, loot_hide: 2 }, bonus: 55 },
+      { money: 25000, mats: { loot_battery: 3, loot_screws: 5, loot_hide: 2 }, bonus: 75 },
+      { money: 32000, mats: { loot_radio: 2, loot_tape: 4, loot_hide: 3 }, bonus: 100 },
     ],
   },
   stash: {
