@@ -1,19 +1,45 @@
 import { NOISE } from '../config.js';
 import { SOUNDPROOF } from './tiles.js';
 import { lineClear } from './visibility.js';
+import { zoneOf } from './zones.js';
 
 // 聲音事件：腳步、槍聲、開門…都在這裡產生。
 // NPC 的聽覺和玩家畫面上的聲音提示都讀同一份資料。
 
-export function emitNoise(world, x, y, radius, kind, sourceId) {
-  const n = { id: ++world.noiseSeq, x, y, radius, kind, sourceId, time: world.time };
+export function emitNoise(world, x, y, radius, kind, sourceId, echo = false) {
+  const n = { id: ++world.noiseSeq, x, y, radius, kind, sourceId, time: world.time, zone: zoneOf(world, x, y) };
+  if (echo) n.echo = true;
   world.noises.push(n);
   world.events.push({ type: 'noise', noise: n });
+  if (!echo && world.zones?.length) echoNoise(world, n);
   return n;
+}
+
+// 大樓（市區）：裡面的聲音從大門傳到外面、傳到其他樓層；外面的聲音從大門傳進 1 樓。傳過去的聲音小一半（不會再傳）
+export const ECHO = 0.5;
+function echoNoise(world, n) {
+  if (n.zone) {
+    const z = world.zones[n.zone - 1];
+    const r = n.radius * ECHO;
+    if (r < 3) return;
+    emitNoise(world, z.anchor.x, z.anchor.y, r, n.kind, n.sourceId, true);
+    world.zones.forEach((o, i) => {
+      if (i + 1 !== n.zone && o.building === z.building) emitNoise(world, o.x + o.w / 2, o.y + o.h / 2, r, n.kind, n.sourceId, true);
+    });
+    return;
+  }
+  for (const p of world.portals) {
+    if (p.zone !== 0) continue;
+    const r = (n.radius - Math.hypot(p.ax - n.x, p.ay - n.y)) * ECHO;
+    if (r < 3) continue;
+    const q = world.portals[p.link];
+    emitNoise(world, q.ax, q.ay, r, n.kind, n.sourceId, true);
+  }
 }
 
 // 隔著牆、門、窗，聲音只傳一半遠。mul / max：聽的人的聽力倍率與上限（拾荒者用）
 export function canHear(world, n, x, y, mul = 1, max = Infinity) {
+  if ((n.zone ?? 0) !== zoneOf(world, x, y)) return false; // 大樓裡外、不同樓層：只聽得到傳過來的
   const r = Math.min(n.radius * mul, max);
   const d = Math.hypot(x - n.x, y - n.y);
   if (d > r) return false;

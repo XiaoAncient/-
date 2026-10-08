@@ -330,7 +330,9 @@ function hitWithBullet(world, b, target) {
   // 霧屍的頭是弱點：比較容易爆頭（headWeak）
   const headshot = !target.noHead && world.rng.float() < b.hs + (target.headWeak || 0); // 靶場的靶只算身體
   // 開槍的人可能已經死了、甚至已經離開這一局（撤離、斷線），但子彈還在飛
-  const source = world.byId.get(b.shooter) ?? { id: b.shooter, kind: b.shooterKind ?? 'player', name: b.shooterName || '玩家', x: b.x - b.dx, y: b.y - b.dy };
+  const live = world.byId.get(b.shooter);
+  const from = { x: b.ox ?? b.x - b.dx, y: b.oy ?? b.y - b.dy }; // 開槍的位置
+  const source = live ? { ...live, ...from } : { id: b.shooter, kind: b.shooterKind ?? 'player', name: b.shooterName || '玩家', ...from };
   // 霰彈的每顆彈丸只分攤一份基本磨損，不然一發鹿彈會比其他子彈多磨好幾倍
   applyDamage(world, target, dmg, b.pen, headshot, headshot ? headshotMult(def) : 1, source, def, 1 / (b.pellets || 1), b.shot || 0, b.quiet === true);
 }

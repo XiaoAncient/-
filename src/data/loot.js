@@ -22,10 +22,12 @@ export const CONTAINERS = {
     cats: { med: 90, valuable: 10 },
     rarity: { common: 45, uncommon: 38, rare: 13, epic: 4, legendary: 0 },
   },
+  // 武器箱：第一件一定是槍（first），其他照類別抽。稀有度照地圖（GUNBOX_RARITY）：林場好槍少、市區多，子彈也一樣
   gunbox: {
     name: '武器箱',
     count: [1, 3],
     empty: 0,
+    first: 'weapon',
     cats: { weapon: 35, ammo: 40, armor: 15, helmet: 10, melee: 8, repair: 7, throw: 10 },
     rarity: { common: 28, uncommon: 38, rare: 25, epic: 8, legendary: 1 },
   },
@@ -46,6 +48,15 @@ CONTAINERS.stash = {
   cats: { valuable: 30, material: 22, ammo: 20, med: 16, repair: 6, melee: 3 },
   rarity: { common: 58, uncommon: 30, rare: 10, epic: 2, legendary: 0 },
 };
+
+// 武器箱的稀有度（槍、子彈、護甲都照這個）：林場（新手）普通的多，礦場中間，市區好的多一些（但不會太多）
+export const GUNBOX_RARITY = {
+  forest: { common: 42, uncommon: 38, rare: 15, epic: 4.5, legendary: 0.5 },
+  mine: { common: 28, uncommon: 38, rare: 25, epic: 8, legendary: 1 },
+  city: { common: 16, uncommon: 34, rare: 32, epic: 14, legendary: 4 },
+};
+// 0.25 的新槍另外擲的機率（FIND_LOOT 裡的槍）：照地圖再乘一次
+export const FIND_WEAPON_MUL = { forest: 0.6, mine: 1, city: 1.4 };
 
 // 箱子裡抽到子彈時一次有幾發（依口徑）
 // 做子彈的素材（火藥、碳化鎢彈芯）：另外擲的獨立機率（不是類別權重），用另一個亂數，原本的箱子、敵人身上的東西完全不變
@@ -160,13 +171,39 @@ export const FIND_SITE = {
   railoffice: { cabinet: [one('loot_laptop', 0.3)] },
   damhouse: { cabinet: [one('loot_laptop', 0.3)] },
   // 市區
-  gunshop: { gunbox: [one('pistol_45', 0.25), one('shotgun_police', 0.12), one('rifle_marksman', 0.08), one('smg_rapid', 0.06), { id: 'ammo_40mm', chance: 0.1, n: [1, 3] }] }, // 槍械店
-  jewelry: { safe: [one('loot_jewelry', 0.5), one('loot_luxwatch', 0.35), one('loot_art', 0.05)], cabinet: [one('loot_luxwatch', 0.1), one('loot_jewelry', 0.1)] }, // 銀樓
-  bank: { safe: [one('loot_luxwatch', 0.2), one('loot_jewelry', 0.2), one('loot_art', 0.06)], cabinet: [one('loot_laptop', 0.2)] }, // 銀行（金庫）
-  office: { cabinet: [one('loot_laptop', 0.3), one('loot_phone', 0.2)], safe: [one('loot_laptop', 0.3)] }, // 辦公室
-  store: { cabinet: [one('loot_phone', 0.15)] }, // 便利商店
-  apartment: { cabinet: [one('loot_phone', 0.1), one('loot_jewelry', 0.03)] }, // 公寓
-  library: { cabinet: [one('loot_laptop', 0.1)] }, // 大學圖書館
+  gunshop: { gunbox: [one('pistol_45', 0.12), one('shotgun_police', 0.06), one('rifle_marksman', 0.04), one('smg_rapid', 0.03), { id: 'ammo_40mm', chance: 0.06, n: [1, 3] }] }, // 槍械店
+  jewelry: { safe: [one('loot_jewelry', 0.25), one('loot_luxwatch', 0.15), one('loot_art', 0.02)], cabinet: [one('loot_luxwatch', 0.05), one('loot_jewelry', 0.05)] }, // 銀樓
+  bank: { safe: [one('loot_luxwatch', 0.1), one('loot_jewelry', 0.1), one('loot_art', 0.02)], cabinet: [one('loot_laptop', 0.1)] }, // 銀行（金庫）
+  office: { cabinet: [one('loot_laptop', 0.15), one('loot_phone', 0.1)], safe: [one('loot_laptop', 0.15)] }, // 辦公室
+  store: { cabinet: [one('loot_phone', 0.08)] }, // 便利商店
+  apartment: { cabinet: [one('loot_phone', 0.05), one('loot_jewelry', 0.02)] }, // 公寓
+  library: { cabinet: [one('loot_laptop', 0.06)] }, // 大學圖書館
+  // 市區的大樓（室內）
+  police: { safe: [one('rifle_marksman', 0.05)] }, // 警察局（軍械室的武器箱見 SITE_REPLACE）
+  tower: { cabinet: [one('loot_laptop', 0.12), one('loot_phone', 0.08)], gunbox: [one('smg_rapid', 0.06), one('rifle_mil', 0.02)] }, // 公司大樓（保險箱見 SITE_REPLACE）
+  hospital: { medbox: [one('med_splint', 0.2), one('med_tourniquet', 0.15)] }, // 醫院
+  mall: { cabinet: [one('loot_phone', 0.1), one('loot_jewelry', 0.03), one('loot_luxwatch', 0.02)], safe: [one('loot_jewelry', 0.15)] }, // 百貨公司
+  teaching: { cabinet: [one('loot_laptop', 0.08)] }, // 大學教學大樓
+  psych: { medbox: [one('med_splint', 0.15)], cabinet: [one('loot_phone', 0.05)] }, // 精神病院
+};
+// 這些地方的容器：原本抽到的東西全部拿掉，改成「抽一次」——抽中 pick 裡的一樣（機率照表，加起來不到一半），
+// 沒抽中就是 plain 裡很一般的東西（1～2 樣）。好東西不是一定有
+//   沒抽中：plain 裡一樣（武器箱是一把普通的槍：武器箱一定有槍），另外一半的機率再加 extra 裡一樣
+export const SITE_REPLACE = {
+  police: { // 警察局 2 樓的軍械室
+    gunbox: {
+      pick: [one('shotgun_police', 0.15), one('pistol_45', 0.15)],
+      plain: [one('pistol_service', 1), one('shotgun_pump', 1), one('smg_worn', 1), one('pistol_old', 1)],
+      extra: [{ id: 'ammo_9mm', n: [10, 20] }, { id: 'ammo_12g', n: [5, 10] }, { id: 'med_bandage', n: [1, 2] }],
+    },
+  },
+  tower: { // 公司大樓的保險箱
+    safe: {
+      pick: [one('loot_laptop', 0.15), one('loot_luxwatch', 0.12), one('loot_art', 0.03), one('rifle_mil', 0.03)],
+      plain: [{ id: 'loot_coins', n: [2, 6] }, { id: 'loot_cigs', n: [1, 3] }, { id: 'loot_lighter', n: [1, 2] }, { id: 'loot_can', n: [1, 2] }],
+      extra: [{ id: 'loot_tape', n: [1, 1] }, { id: 'loot_coins', n: [1, 3] }, { id: 'loot_cigs', n: [1, 2] }],
+    },
+  },
 };
 export const FIND_DROPS = {
   scav: [one('loot_phone', 0.03)],

@@ -9,7 +9,7 @@ import {
   VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
 import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
-import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS } from '../src/data/loot.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL } from '../src/data/loot.js';
 import { BURN } from '../src/sim/throwables.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COST, REFINE_COST } from '../src/data/affixes.js';
@@ -81,13 +81,13 @@ function mapCounts(gen = generateMap) {
 const SITE_NAME = {
   bunker: '炸藥庫', magazine: '火藥庫', radar: '氣象雷達站', sanatorium: '療養院', shrine: '霧神祠', visitor: '遊客中心', school: '廢棄分校',
   house: '民宅', cabin: '小屋、獵寮、管理站', plant: '選礦廠', dorm: '礦工宿舍', railoffice: '站房', damhouse: '水壩控制室',
-  gunshop: '市區的槍械店', jewelry: '市區的銀樓', bank: '市區的銀行', office: '市區的辦公室', store: '市區的便利商店', apartment: '市區的公寓', library: '市區的大學圖書館',
+  gunshop: '市區的槍械店', police: '市區的警察局', tower: '市區的公司大樓', hospital: '市區的醫院', mall: '市區的百貨公司', teaching: '市區的大學教學大樓', psych: '市區的精神病院', jewelry: '市區的銀樓', bank: '市區的銀行', office: '市區的辦公室', store: '市區的便利商店', apartment: '市區的公寓', library: '市區的大學圖書館',
 };
 function siteCounts(gen = generateMap) {
   const g = gen(DEFAULT_SEED);
   const out = {};
   for (const b of g.buildings) {
-    if (!Object.hasOwn(SITE_LOOT, b.name) && !Object.hasOwn(FIND_SITE, b.name)) continue;
+    if (!Object.hasOwn(SITE_LOOT, b.name) && !Object.hasOwn(FIND_SITE, b.name) && !Object.hasOwn(SITE_REPLACE, b.name)) continue;
     for (let y = b.y; y < b.y + b.h; y++) {
       for (let x = b.x; x < b.x + b.w; x++) {
         const k = CONTAINER_KIND[g.map.getBlock(x, y)];
@@ -100,18 +100,41 @@ function siteCounts(gen = generateMap) {
 // 另外擲的掉落表（火藥、彈芯）：平均每次擲到幾個
 const extraAvg = (list, id) => (list ?? []).filter((r) => r.id === id).reduce((v, r) => v + r.chance * ((r.n[0] + r.n[1]) / 2), 0);
 
-function expectedOnMap(containerCounts, npcCounts, sites = {}) {
+// 一個容器平均抽到幾個（武器箱：第一件一定是槍、稀有度照地圖）
+function perContainer(d, kind, mapId) {
+  const t = CONTAINERS[kind];
+  const rar = (kind === 'gunbox' && GUNBOX_RARITY[mapId]) || t.rarity;
+  const avgN = (t.count[0] + t.count[1]) / 2;
+  const each = t.first ? rollChance(d, { [t.first]: 1 }, rar) + (avgN - 1) * rollChance(d, t.cats, rar) : avgN * rollChance(d, t.cats, rar);
+  return (1 - t.empty) * each * avgAmount(d);
+}
+// 0.25 的新槍：照地圖再乘一次
+const findAvg = (list, d, mapId) => extraAvg(list, d.id) * (d.cat === 'weapon' ? FIND_WEAPON_MUL[mapId] ?? 1 : 1);
+
+function expectedOnMap(containerCounts, npcCounts, sites = {}, mapId = 'forest') {
   const out = {};
   for (const d of Object.values(ITEMS)) {
     let n = 0;
-    for (const [kind, t] of Object.entries(CONTAINERS)) {
-      const per = (1 - t.empty) * ((t.count[0] + t.count[1]) / 2) * rollChance(d, t.cats, t.rarity) * avgAmount(d);
-      n += per * (containerCounts[kind] ?? 0);
-    }
+    for (const kind of Object.keys(CONTAINERS)) n += perContainer(d, kind, mapId) * (containerCounts[kind] ?? 0);
     for (const [kind, list] of Object.entries(EXTRA_LOOT)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
     for (const [kind, list] of Object.entries(EXTRA_GEAR)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
-    for (const [kind, list] of Object.entries(FIND_LOOT)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
-    for (const [site, kinds] of Object.entries(sites)) for (const [kind, c] of Object.entries(kinds)) n += (extraAvg(SITE_LOOT[site]?.[kind], d.id) + extraAvg(FIND_SITE[site]?.[kind], d.id)) * c;
+    for (const [kind, list] of Object.entries(FIND_LOOT)) n += findAvg(list, d, mapId) * (containerCounts[kind] ?? 0);
+    for (const [site, kinds] of Object.entries(sites)) {
+      for (const [kind, c] of Object.entries(kinds)) {
+        const rule = SITE_REPLACE[site]?.[kind];
+        if (!rule) {
+          n += (extraAvg(SITE_LOOT[site]?.[kind], d.id) + extraAvg(FIND_SITE[site]?.[kind], d.id)) * c;
+          continue;
+        }
+        // 抽一次的地方：原本的東西拿掉，換成抽中的好東西或很一般的東西
+        n -= perContainer(d, kind, mapId) * c;
+        n -= (findAvg(FIND_LOOT[kind], d, mapId) + extraAvg(EXTRA_LOOT[kind], d.id) + extraAvg(EXTRA_GEAR[kind], d.id)) * c;
+        n += extraAvg(rule.pick, d.id) * c;
+        const miss = 1 - rule.pick.reduce((s, p) => s + p.chance, 0);
+        const avgOf = (list) => list.filter((p) => p.id === d.id).reduce((s, p) => s + (p.n[0] + p.n[1]) / 2, 0) / list.length;
+        n += avgOf(rule.plain) * miss * c + (rule.extra ? avgOf(rule.extra) * 0.5 * c : 0);
+      }
+    }
     out[d.id] = n + (npcCounts[d.id] ?? 0);
   }
   return out;
@@ -180,6 +203,9 @@ function whereFound(d) {
   for (const [site, kinds] of [...Object.entries(SITE_LOOT), ...Object.entries(FIND_SITE)]) {
     for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) (siteText[`${CONTAINERS[kind].name}（${pct(r.chance)}）`] ??= []).push(SITE_NAME[site] ?? site);
   }
+  for (const [site, kinds] of Object.entries(SITE_REPLACE)) {
+    for (const [kind, rule] of Object.entries(kinds)) for (const r of rule.pick) if (r.id === d.id) (siteText[`${CONTAINERS[kind].name}（${pct(r.chance)}，沒抽中是很一般的東西）`] ??= []).push(SITE_NAME[site] ?? site);
+  }
   for (const [what, sites] of Object.entries(siteText)) out.push(`${[...new Set(sites)].join('、')}的${what}`);
   for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
   for (const [type, e] of Object.entries(ENEMIES)) {
@@ -198,13 +224,13 @@ function whereFound(d) {
 export function buildItemList() {
   const cc = mapCounts();
   const npc = npcGear();
-  const onMap = expectedOnMap(cc, npc.counts, siteCounts());
+  const onMap = expectedOnMap(cc, npc.counts, siteCounts(), 'forest');
   const ccMine = mapCounts(generateMine);
   const npcMine = npcGear('mine');
-  const onMine = expectedOnMap(ccMine, npcMine.counts, siteCounts(generateMine));
+  const onMine = expectedOnMap(ccMine, npcMine.counts, siteCounts(generateMine), 'mine');
   const ccCity = mapCounts(generateCity);
   const npcCity = npcGear('city');
-  const onCity = expectedOnMap(ccCity, npcCity.counts, siteCounts(generateCity));
+  const onCity = expectedOnMap(ccCity, npcCity.counts, siteCounts(generateCity), 'city');
   // 地圖上約：霧嵐林場／黑石礦場／市區
   const map = (id) => `${fmt(onMap[id])}／${fmt(onMine[id])}／${fmt(onCity[id])}`;
   const L = [];
@@ -385,6 +411,15 @@ export function buildItemList() {
     }),
   ];
   L.push(table(['容器', '地圖上幾個（林場／礦場／市區）', '每個幾件', '空的機率', ...catNames.map((k) => CATEGORY_NAME[k] ?? k), ...RARITY_ORDER.map((r) => RARITY[r].name)], rows));
+  L.push('');
+  L.push('**武器箱一定有一把槍**（第一件一定是槍，其他件照上面的類別抽）。武器箱的稀有度照地圖（槍、子彈、護甲都照這個；上面那一列是礦場的）：林場好槍少、普通槍多，市區好槍多一些，礦場在中間。0.25 的新槍另外擲的機率也照地圖乘一次（林場 ×' + FIND_WEAPON_MUL.forest + '、礦場 ×' + FIND_WEAPON_MUL.mine + '、市區 ×' + FIND_WEAPON_MUL.city + '）。');
+  L.push('');
+  L.push(table(['武器箱', ...RARITY_ORDER.map((r) => RARITY[r].name)], [['霧嵐林場', 'forest'], ['黑石礦場', 'mine'], ['市區', 'city']].map(([name, id]) => {
+    const t = GUNBOX_RARITY[id];
+    const total = Object.values(t).reduce((x, w) => x + w, 0);
+    const pct1 = (v) => `${Math.round(v * 1000) / 10}%`;
+    return [name, ...RARITY_ORDER.map((r) => pct1(t[r] / total))];
+  })));
   L.push('');
   // 拾荒者身上的裝備（預設種子實際產生的），死後全部可以從屍體搜到
   const worn = Object.entries(npc.counts).filter(([id]) => ['weapon', 'melee', 'armor', 'helmet'].includes(ITEMS[id].cat)).sort((a, b) => b[1] - a[1]);

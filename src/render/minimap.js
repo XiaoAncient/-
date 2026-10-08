@@ -1,5 +1,7 @@
 import { F, B } from '../sim/tiles.js';
 import { extractStatus, extractDefs } from '../sim/raid.js';
+import { zoneOf, outsidePos } from '../sim/zones.js';
+import { nextPortal } from '../sim/portals.js';
 
 // 右上角的小地圖：只畫地形（路、水、建築、樹林），不畫敵人；箱子只有蓋了情報桌才標（保險箱等）。
 // 北方朝上，以玩家為中心放大顯示附近一小塊；撤離點在範圍外時，在邊緣畫箭頭指過去。
@@ -31,6 +33,9 @@ const BLOCK_COLOR = {
   [B.BARRIER_DMG]: [140, 120, 84],
   [B.WRECK]: [130, 82, 60],
   [B.ROOF]: [120, 116, 108],
+  [B.VOID]: [8, 9, 10],
+  [B.ENTRANCE]: [210, 170, 90],
+  [B.STAIRS]: [170, 160, 130],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
 // 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）
@@ -90,6 +95,20 @@ export class Minimap {
     ctx.fillStyle = '#0b0d0c';
     ctx.fillRect(0, 0, W, H);
     ctx.drawImage(this.base, sx, sy, vw, vh, 0, 0, W, H);
+    // 在大樓裡（市區）：外面的東西（撤離點、隊友）照「你站在大樓的大門外面」來畫方向
+    const pz = zoneOf(world, p.x, p.y);
+    const pa = pz ? outsidePos(world, p.x, p.y) : p;
+    const nav = (x, y) => {
+      const z = zoneOf(world, x, y);
+      if (z === pz) return { x, y };
+      // 同一棟大樓的其他樓層：指向這一層要走的樓梯
+      if (pz && z && world.zones[pz - 1].building === world.zones[z - 1].building) {
+        const hop = nextPortal(world, pz, z);
+        if (hop) return { x: hop.ax, y: hop.ay };
+      }
+      const o = outsidePos(world, x, y);
+      return { x: o.x - pa.x + p.x, y: o.y - pa.y + p.y };
+    };
     ctx.fillStyle = 'rgba(8,10,12,0.25)';
     ctx.fillRect(0, 0, W, H);
 
@@ -110,8 +129,9 @@ export class Minimap {
 
     // 合作模式的隊友：藍點（在範圍外就貼在邊緣）
     for (const m of world.mates ?? []) {
-      const x = Math.max(3, Math.min(W - 3, (m.x - sx) * PX));
-      const y = Math.max(3, Math.min(H - 3, (m.y - sy) * PX));
+      const q = nav(m.x, m.y);
+      const x = Math.max(3, Math.min(W - 3, (q.x - sx) * PX));
+      const y = Math.max(3, Math.min(H - 3, (q.y - sy) * PX));
       ctx.fillStyle = '#000';
       ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
       ctx.fillStyle = m.down ? '#ff5a3a' : '#5ab4ff'; // 倒地的隊友：紅點
@@ -123,8 +143,9 @@ export class Minimap {
       const s = extractStatus(world, i);
       const color = STATE_COLOR[s.state];
       if (!color) return;
-      const x = (e.x - sx) * PX;
-      const y = (e.y - sy) * PX;
+      const q = nav(e.x, e.y);
+      const x = (q.x - sx) * PX;
+      const y = (q.y - sy) * PX;
       const m = 7;
       if (x >= m && y >= m && x <= W - m && y <= H - m) {
         ctx.strokeStyle = color;

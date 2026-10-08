@@ -5,7 +5,7 @@ import { B, BLOCK_INFO } from './tiles.js';
 import { lineClear } from './visibility.js';
 
 // 撤離範圍會被什麼隔開：牆、岩壁、門（樹、石頭不算：撤離點本來就在樹林邊）
-const EXTRACT_WALL = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.CAVE || i === B.LOCKED || i === B.DOOR || i === B.ROOF ? 1 : 0));
+const EXTRACT_WALL = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.CAVE || i === B.LOCKED || i === B.DOOR || i === B.ROOF || i === B.VOID || i === B.ENTRANCE ? 1 : 0));
 import { Rng } from './rng.js';
 import { emitNoise } from './noise.js';
 import { mapDef } from '../data/maps.js';
@@ -47,6 +47,9 @@ export function setupRaid(world) {
   };
 }
 
+// timed 撤離點（直升機）：最後幾秒才開
+export const TIMED_OPEN = 300;
+
 export function timeLeft(world) {
   return Math.max(0, raidTime(world) - world.time);
 }
@@ -67,6 +70,8 @@ function isOpen(world, def, st) {
       return def.windows.some(([a, b]) => world.time >= a && world.time < b);
     case 'generator':
       return world.raid.generatorAt >= 0 && world.time - world.raid.generatorAt >= GENERATOR_WARMUP;
+    case 'timed':
+      return timeLeft(world) <= TIMED_OPEN;
     default:
       return false;
   }
@@ -87,6 +92,10 @@ export function extractStatus(world, i) {
     const next = def.windows.find(([a]) => a > world.time);
     if (!next) return { state: 'closed' };
     return { state: next[0] - world.time <= 60 ? 'soon' : 'wait', at: next[0] };
+  }
+  if (def.type === 'timed') {
+    const at = raidTime(world) - TIMED_OPEN;
+    return { state: at - world.time <= 60 ? 'soon' : 'wait', at };
   }
   if (def.type === 'generator') {
     if (world.raid.generatorAt < 0) return { state: 'wait' };
@@ -118,6 +127,7 @@ export function updateRaid(world, dt) {
     world.events.push({ type: open ? 'extractOpen' : 'extractClose', extract: def.id, kind: def.type, x: def.x, y: def.y });
     // 火車進站：汽笛聲很大，附近的拾荒者也會被引過去
     if (open && def.type === 'train') emitNoise(world, def.x, def.y, 60, 'whistle', -1);
+    if (open && def.type === 'timed') emitNoise(world, def.x, def.y, 40, 'whistle', -1); // 直升機來了
   });
   // 發電機運轉中：一直發出聲音（暖機時最吵）
   const g = generatorPos(world);

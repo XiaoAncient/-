@@ -11,7 +11,7 @@ const NOISE_KINDS = new Set([
   'step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 'swing', 'whistle', 'generator', 'meleeHit',
   'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud',
 ]);
-const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key']);
+const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key', 'timed']);
 const THROW_KINDS = new Set(['frag', 'smoke', 'flash', 'molotov', 'shell']);
 
 // 欄位種類：

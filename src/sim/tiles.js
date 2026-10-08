@@ -47,6 +47,9 @@ export const B = {
   BOARD: 26, // 安全屋牆上的筆記（基礎知識）
   BARRIER_DMG: 27, // 被打到一半的沙包（一樣擋子彈，再打就沒了）
   ROOF: 28, // 大樓的屋頂（市區：外面只看得到大樓的外殼，和牆一樣擋住一切）
+  VOID: 29, // 室內樓層之間的空白（全黑，擋住一切）
+  ENTRANCE: 30, // 大樓的大門（按 E 進出：外面的大門 ↔ 1 樓的大門）
+  STAIRS: 31, // 樓梯（按 E 上下樓）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -80,6 +83,9 @@ export const BLOCK_INFO = [
   { name: '牆上的筆記', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '破掉的沙包', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '大樓', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '大門', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '樓梯', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）
@@ -90,11 +96,11 @@ export const OPAQUE = Uint8Array.from(BLOCK_INFO, (b) => (b.opaque ? 1 : 0));
 
 export const BULLETPROOF = Uint8Array.from(BLOCK_INFO, (b) => (b.bulletproof ? 1 : 0));
 // 牆、關著的門、窗會讓聲音變小
-export const SOUNDPROOF = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.DOOR || i === B.WINDOW || i === B.LOCKED || i === B.CAVE || i === B.ROOF ? 1 : 0));
+export const SOUNDPROOF = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.DOOR || i === B.WINDOW || i === B.LOCKED || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE ? 1 : 0));
 // 貼身時灌木藏不住人，但牆和樹還是擋
 export const OPAQUE_NO_BUSH = Uint8Array.from(BLOCK_INFO, (b, i) => (b.opaque && i !== B.BUSH ? 1 : 0));
 // 伸手拿東西、開門時會被什麼擋住（不能隔著牆或窗戶搜刮）
-export const REACH_BLOCK = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.LOCKED || i === B.CAVE || i === B.ROOF ? 1 : 0));
+export const REACH_BLOCK = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.LOCKED || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE ? 1 : 0));
 
 // 圓形地物：只有中間的樹幹／石頭本體擋視線和移動，不是整格。
 // 這樣樹林裡看得到樹與樹之間的縫隙，每棵樹後面拖著一條影子。
@@ -102,5 +108,5 @@ export const CIRCLE_R = Float32Array.from(BLOCK_INFO, (_, i) => (i === B.TREE ? 
 
 // 建築結構（牆、窗、門），用來判斷牆面描邊與門窗方向
 export function isStructure(b) {
-  return b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.DOOR_OPEN || b === B.LOCKED;
+  return b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.DOOR_OPEN || b === B.LOCKED || b === B.ENTRANCE;
 }

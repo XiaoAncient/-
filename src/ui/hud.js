@@ -8,11 +8,28 @@ import { timeLeft, extractStatus, extractDefs } from '../sim/raid.js';
 import { Minimap } from '../render/minimap.js';
 import { carries } from '../sim/inventory.js';
 import { ENEMIES } from '../data/enemies.js';
+import { zoneOf, outsidePos } from '../sim/zones.js';
+import { nextPortal } from '../sim/portals.js';
 
 // 撤離點的名字（這張地圖的）
 const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
 // 定時來的撤離點：火車「進站」、船「靠岸」
 const arriveWord = (world, id) => extractDefs(world).find((e) => e.id === id)?.arrive ?? '進站';
+
+// 到撤離點的距離：在大樓裡的話，照大樓的大門外面算（同一層就直接算）
+function navDist(world, p, e) {
+  const pz = zoneOf(world, p.x, p.y);
+  const ez = zoneOf(world, e.x, e.y);
+  if (pz === ez) return Math.hypot(e.x - p.x, e.y - p.y);
+  // 同一棟大樓的其他樓層：先走到這一層的樓梯
+  if (pz && ez && world.zones[pz - 1].building === world.zones[ez - 1].building) {
+    const hop = nextPortal(world, pz, ez);
+    if (hop) return Math.hypot(hop.ax - p.x, hop.ay - p.y);
+  }
+  const a = outsidePos(world, p.x, p.y);
+  const b = outsidePos(world, e.x, e.y);
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
 
 // 開這個鎖的鑰匙叫什麼
 const lockKeyName = (lock) => Object.values(ITEMS).find((d) => d.cat === 'key' && d.lock === lock)?.name ?? '鑰匙';
@@ -228,6 +245,7 @@ export class Hud {
       else if (ev.type === 'extractOpen' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}${arriveWord(world, ev.extract)}了！停 60 秒`, '#7af098', 3);
       else if (ev.type === 'extractClose' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}開走了`, '#d6cfbf', 2);
       else if (ev.type === 'extractOpen' && ev.kind === 'generator') this.toast('流籠可以用了', '#7af098', 2.5);
+      else if (ev.type === 'extractOpen' && ev.kind === 'timed') this.toast(`直升機來了！${extractName(world, ev.extract)}可以撤離`, '#7af098', 3);
       else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
       else if (ev.type === 'throw' && (ev.kind === 'frag' || ev.kind === 'molotov') && ev.id !== p.id && Math.hypot(ev.x - p.x, ev.y - p.y) < 22) this.toast(ev.kind === 'frag' ? '小心！有人丟手榴彈' : '小心！有人丟汽油彈', '#ff8a3a', 1.6);
       else if (ev.type === 'downed') this.toast(ev.id === p.id ? '你倒地了！等隊友來扶（30 秒）' : `${world.byId.get(ev.id)?.name ?? '隊友'} 倒地了！快去扶他（按住 E）`, '#ff5a3a', 3);
@@ -302,11 +320,12 @@ export class Hud {
       this.last.exTick = world.tick;
       extractDefs(world).forEach((e, i) => {
         const s = extractStatus(world, i);
-        const dist = Math.round(Math.hypot(e.x - p.x, e.y - p.y));
+        const dist = Math.round(navDist(world, p, e));
         let info = '';
         if (s.state === 'open') info = s.left !== null ? `${dist} m　剩 ${Math.ceil(s.left)} 秒` : e.type === 'key' ? `${dist} m（有鑰匙）` : `${dist} m`;
         else if (s.state === 'closed') info = e.type === 'random' ? '這一局沒開' : '今天沒有了';
         else if (e.type === 'train') info = `${clock(s.at - world.time)} 後${e.arrive ?? '進站'}`;
+        else if (e.type === 'timed') info = `${clock(s.at - world.time)} 後直升機來`;
         else if (e.type === 'generator') info = s.state === 'soon' ? `暖機中 ${Math.ceil(s.left)} 秒` : '要先啟動發電機';
         else if (e.type === 'key') info = carries(p, e.key) ? `${dist} m（有鑰匙）` : `要「${ITEMS[e.key]?.name ?? '鑰匙'}」`;
         const row = el.extracts[i];
@@ -337,6 +356,7 @@ export class Hud {
     if (target && target.kind === 'door') text = target.open ? 'E　關門' : 'E　開門';
     else if (target && target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
     else if (target && target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
+    else if (target && target.kind === 'portal') text = target.portal.zone === 0 ? `E　進入${target.portal.label}` : `E　${target.portal.label}`;
     else if (target && target.kind === 'trader') text = 'E　和商人交易';
     else if (target && target.kind === 'bench') text = 'E　工作檯（修理・改造・配件・做子彈・分解・升級）';
     else if (target && target.kind === 'exit') text = 'E　出發';

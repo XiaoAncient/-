@@ -11,6 +11,7 @@ import { ITEMS, RARITY } from '../data/items.js';
 import { OPAQUE, OPAQUE_NO_BUSH } from '../sim/tiles.js';
 import { lineClear, coverHides } from '../sim/visibility.js';
 import { smokeBlocks } from '../sim/throwables.js';
+import { zoneOf } from '../sim/zones.js';
 import { VISION } from '../config.js';
 
 // 有位置的事件送給多遠的人（聽得到、看得到的範圍；送太遠，改過的遊戲就能知道牆後面的人在哪）
@@ -435,7 +436,9 @@ export class GameHost {
     const view = v ?? p;
     const cx = view ? view.x : 0;
     const cy = view ? view.y : 0;
-    const near = (x, y, r) => Math.hypot(x - cx, y - cy) <= r;
+    // 大樓（市區）：只送同一個 zone（同一層、同樣在外面）的東西
+    const vz = view ? zoneOf(world, cx, cy) : 0;
+    const near = (x, y, r) => Math.hypot(x - cx, y - cy) <= r && (!world.zoneGrid || zoneOf(world, x, y) === vz);
     const ents = [];
     const shown = new Set(); // 這一步送給他的角色（看得到的）
     // 被閃光彈閃到（還很亮）：只送貼身的人（改過的遊戲拿掉白畫面也看不到）
@@ -576,7 +579,7 @@ function relevant(ev, p, near, shown) {
   if (GLOBAL_EVENTS.has(ev.type)) return true;
   if (!p) return false;
   if (ID_EVENTS.has(ev.type)) return ev.id === p.id;
-  if (ev.type === 'noise') return ev.noise.sourceId !== p.id ? near(ev.noise.x, ev.noise.y, ev.noise.radius * playerHearMul(ev.noise.kind)) : true;
+  if (ev.type === 'noise') return ev.noise.sourceId !== p.id ? near(ev.noise.x, ev.noise.y, ev.noise.radius * playerHearMul(ev.noise.kind)) : !ev.noise.echo; // 自己的回音不送
   // 開槍：自己、看得到開槍的人（看得到火光），或聽得到這一槍（照這一槍的槍聲範圍，滅音器很小）
   if (ev.type === 'muzzle') {
     if (ev.id === p.id || (shown && shown.has(ev.id))) return true;

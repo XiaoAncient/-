@@ -9,6 +9,8 @@ import { fire, startReload, currentWeapon, updateWeaponTimers } from './combat.j
 import { canHear, emitNoise, stepNoise } from './noise.js';
 import { openDoor } from './doors.js';
 import { smokeBlocks, inFire } from './throwables.js';
+import { zoneOf } from './zones.js';
+import { usePortal, nextPortal, followTrail } from './portals.js';
 
 // 拾荒者 AI。狀態：
 //   idle 站著張望 → patrol 在家附近閒晃
@@ -145,7 +147,7 @@ export function updateNpc(world, e, dt) {
       toIdle(world, e);
   }
 
-  const moved = Math.hypot(e.x - bx, e.y - by);
+  const moved = e.portalTick === world.tick ? 0 : Math.hypot(e.x - bx, e.y - by); // 走大門、樓梯傳送過去的不算走路
   e.moveSpeed = moved / dt;
   const floor = world.map.getFloor(Math.floor(e.x), Math.floor(e.y));
   stepNoise(world, e, moved, (e.jogging ? NOISE.jog : NOISE.walk) * FLOOR_INFO[floor].noiseMul);
@@ -426,8 +428,13 @@ function hear(world, e) {
     if (!canHear(world, n, e.x, e.y, NPC.hearing, NPC.hearingMax)) continue;
     // 聽聲辨位有誤差：越遠越不準
     const fuzz = Math.hypot(n.x - e.x, n.y - e.y) * 0.12;
-    const tx = n.x + (world.rng.float() * 2 - 1) * fuzz;
-    const ty = n.y + (world.rng.float() * 2 - 1) * fuzz;
+    let tx = n.x + (world.rng.float() * 2 - 1) * fuzz;
+    let ty = n.y + (world.rng.float() * 2 - 1) * fuzz;
+    // 誤差跑到別的 zone（大樓的牆外是黑色區域）：用聲音本來的位置，不然會走出大樓去找
+    if (world.zoneGrid && zoneOf(world, tx, ty) !== (n.zone ?? 0)) {
+      tx = n.x;
+      ty = n.y;
+    }
     if (e.state === 'chase') {
       if (!ally && n.kind === 'gun') e.goal = { x: tx, y: ty };
       continue;
@@ -456,7 +463,28 @@ function hear(world, e) {
 export function followPath(world, e, speed, dt, faceMove) {
   const map = world.map;
   if (!e.goal) return 'arrived';
-  if (Math.hypot(e.goal.x - e.x, e.goal.y - e.y) < 0.5) {
+  // 目標在別的樓層、大樓裡外（市區的大樓）：先走到這一邊的大門、樓梯，到了就過去
+  let goal = e.goal;
+  if (world.zoneGrid) {
+    const hop = nextPortal(world, zoneOf(world, e.x, e.y), zoneOf(world, goal.x, goal.y));
+    if (hop) {
+      if (Math.hypot(hop.ax - e.x, hop.ay - e.y) < 0.8) {
+        usePortal(world, e, hop);
+        e.path = null;
+        e.hopId = null;
+        return 'moving';
+      }
+      goal = { x: hop.ax, y: hop.ay };
+      if (e.hopId !== hop.id) {
+        e.hopId = hop.id;
+        e.path = null;
+      }
+    } else if (e.hopId != null) {
+      e.hopId = null;
+      e.path = null;
+    }
+  }
+  if (goal === e.goal && Math.hypot(e.goal.x - e.x, e.goal.y - e.y) < 0.5) {
     e.path = null;
     return 'arrived';
   }
@@ -473,7 +501,7 @@ export function followPath(world, e, speed, dt, faceMove) {
       e.goal = null;
       return 'failed';
     }
-    e.path = findPath(map, Math.floor(e.x), Math.floor(e.y), Math.floor(e.goal.x), Math.floor(e.goal.y), 12000, Boolean(e.noDoors));
+    e.path = findPath(map, Math.floor(e.x), Math.floor(e.y), Math.floor(goal.x), Math.floor(goal.y), 12000, Boolean(e.noDoors));
     e.repathT = 1.5;
     if (!e.path) {
       e.pathFailT = 1;
@@ -483,14 +511,15 @@ export function followPath(world, e, speed, dt, faceMove) {
     }
   }
   while (e.path.length > 1 && walkableLine(map, e.x, e.y, e.path[1][0], e.path[1][1], e.radius)) e.path.shift();
-  if (!e.path.length) return 'arrived';
+  const via = goal !== e.goal; // 正在走向大門、樓梯：走到了也還沒到目標
+  if (!e.path.length) return via ? 'moving' : 'arrived';
   const [wx, wy] = e.path[0];
   const dx = wx - e.x;
   const dy = wy - e.y;
   const len = Math.hypot(dx, dy);
   if (len < 0.3) {
     e.path.shift();
-    return e.path.length ? 'moving' : 'arrived';
+    return e.path.length || via ? 'moving' : 'arrived';
   }
   // 下一格是關著的門就打開
   const tx = Math.floor(wx);
@@ -549,8 +578,8 @@ function combat(world, e, p, sees, dt) {
         e.look = Math.atan2(e.lastSeen.y - e.y, e.lastSeen.x - e.x);
         return;
       }
-      // 追到最後看到你的地方，再往你跑的方向多追一段（猜你躲去哪）
-      const guess = guessWhere(world, e);
+      // 追到最後看到你的地方，再往你跑的方向多追一段（猜你躲去哪）；看到你走進大樓、上下樓，就跟過去
+      const guess = followTrail(world, e, p) ?? guessWhere(world, e);
       setGoal(e, guess.x, guess.y, 'chase', true);
       return;
     }

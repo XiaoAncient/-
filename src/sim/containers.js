@@ -1,6 +1,6 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL } from '../data/loot.js';
 import { ATTACHMENTS } from '../data/items.js';
 import { attFits } from '../data/attachments.js';
 import { B, CONTAINER_KIND, REACH_BLOCK } from './tiles.js';
@@ -52,13 +52,19 @@ export function rollItem(world, rng, cats, rarityTable) {
   return it;
 }
 
+// 武器箱：第一件一定是槍；稀有度照地圖（林場好槍少、市區多）
 function rollContents(world, rng, kind) {
   const t = CONTAINERS[kind];
   if (rng.chance(t.empty)) return [];
   const n = rng.int(t.count[0], t.count[1]);
+  const rarity = containerRarity(world, kind);
   const items = [];
-  for (let i = 0; i < n; i++) items.push(rollItem(world, rng, t.cats, t.rarity));
+  for (let i = 0; i < n; i++) items.push(rollItem(world, rng, i === 0 && t.first ? { [t.first]: 1 } : t.cats, rarity));
   return items;
+}
+
+export function containerRarity(world, kind) {
+  return (kind === 'gunbox' && GUNBOX_RARITY[world.mapId]) || CONTAINERS[kind].rarity;
 }
 
 export function addContainer(world, c) {
@@ -148,9 +154,10 @@ export function rollExtraGear(world, rng) {
 // 0.25 的新東西（新槍、榴彈發射器、40mm、新的貴重品）：每個容器、這些建築、敵人身上另外擲
 // （用自己的亂數，原本的內容不受影響；放在最後面）。找到的槍和箱子裡的一樣：彈匣隨機、偶爾帶一條詞條、箱子裡的 20% 已經裝了配件
 export function rollNewFinds(world, rng) {
-  const roll = (list, out, inBox = true) => {
+  const mul = FIND_WEAPON_MUL[world.mapId] ?? 1; // 箱子裡的新槍：林場少、市區多
+  const roll = (list, out, inBox = true, weaponMul = 1) => {
     for (const r of list ?? []) {
-      if (!rng.chance(r.chance)) continue;
+      if (!rng.chance(r.chance * (ITEMS[r.id].cat === 'weapon' ? weaponMul : 1))) continue;
       const d = ITEMS[r.id];
       const it = makeItem(world, r.id, rng.int(r.n[0], r.n[1]));
       if (d.cat === 'weapon') {
@@ -161,12 +168,27 @@ export function rollNewFinds(world, rng) {
       out.push(it);
     }
   };
-  const sites = (world.buildings ?? []).filter((b) => Object.hasOwn(FIND_SITE, b.name));
+  // 抽一次（SITE_REPLACE）：抽中好東西，沒抽中就是 plain 裡很一般的一樣（武器箱是普通的槍），一半的機率再加 extra 裡一樣；原本的東西拿掉
+  const replace = (rule) => {
+    const out = [];
+    const one = (p) => roll([{ ...p, chance: 1 }], out);
+    let r = rng.float();
+    const hit = rule.pick.find((p) => (r -= p.chance) < 0);
+    one(hit ?? rule.plain[rng.int(0, rule.plain.length - 1)]);
+    if (rule.extra && rng.chance(0.5)) one(rule.extra[rng.int(0, rule.extra.length - 1)]);
+    return out;
+  };
+  const sites = (world.buildings ?? []).filter((b) => Object.hasOwn(FIND_SITE, b.name) || Object.hasOwn(SITE_REPLACE, b.name));
   for (const c of world.containers) {
     if (c.tile === undefined) continue;
-    roll(FIND_LOOT[c.kind], c.items);
     const b = sites.find((s) => c.x > s.x && c.x < s.x + s.w && c.y > s.y && c.y < s.y + s.h);
-    if (b) roll(FIND_SITE[b.name][c.kind], c.items);
+    const rule = b && SITE_REPLACE[b.name]?.[c.kind];
+    if (rule) {
+      c.items = replace(rule);
+      continue;
+    }
+    roll(FIND_LOOT[c.kind], c.items, true, mul);
+    if (b) roll(FIND_SITE[b.name]?.[c.kind], c.items);
   }
   for (const e of world.entities) {
     if (e.kind === 'npc' && FIND_DROPS[e.type]) roll(FIND_DROPS[e.type], (e.carry ??= []), false);
@@ -298,6 +320,11 @@ export function findInteractable(world, p) {
         consider({ kind: 'locked', x, y, lock, key: keyFor(p, lock)?.id ?? null }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
       }
       if (b === B.GENERATOR) consider({ kind: 'generator', x, y, started: world.raid ? world.raid.generatorAt >= 0 : false }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
+      // 大樓的大門、樓梯（市區）：按 E 傳送到另一邊
+      if (b === B.ENTRANCE || b === B.STAIRS) {
+        const portal = world.portalAt?.get(y * map.w + x);
+        if (portal) consider({ kind: 'portal', portal, x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+      }
       // 安全屋：工作檯、出發的門
       if (b === B.BENCH) consider({ kind: 'bench', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       if (b === B.EXIT) consider({ kind: 'exit', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);

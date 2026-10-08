@@ -941,6 +941,16 @@ export class Renderer {
           case B.ROOF:
             this.drawRoof(g, X, Y, x, y);
             break;
+          case B.VOID:
+            g.fillStyle = '#050506';
+            g.fillRect(X, Y, TILE, TILE);
+            break;
+          case B.ENTRANCE:
+            this.drawEntrance(g, X, Y);
+            break;
+          case B.STAIRS:
+            this.drawStairs(g, X, Y);
+            break;
           case B.ROCK:
             g.drawImage(S.charShadow, X + 2, Y + 7);
             g.drawImage(S.rock[Math.floor(hash2(x, y, seed + 6) * 3)], X, Y);
@@ -1177,6 +1187,32 @@ export class Renderer {
   }
 
   // 岩壁（坑道、山壁）：粗糙的深灰色石頭，邊緣亮一點
+  // 大樓的大門：雙開的玻璃門，上面一條黃色的門楣（按 E 進出）
+  drawEntrance(g, X, Y) {
+    g.fillStyle = '#2a2c30';
+    g.fillRect(X, Y, TILE, TILE);
+    g.fillStyle = '#5a7a8a';
+    g.fillRect(X + 2, Y + 3, 5, 11);
+    g.fillRect(X + 9, Y + 3, 5, 11);
+    g.fillStyle = '#8ab0c0';
+    g.fillRect(X + 3, Y + 4, 1, 6);
+    g.fillRect(X + 10, Y + 4, 1, 6);
+    g.fillStyle = '#d8b050';
+    g.fillRect(X, Y, TILE, 2);
+  }
+
+  // 樓梯：一階一階的橫條（按 E 上下樓）
+  drawStairs(g, X, Y) {
+    g.fillStyle = '#4a4740';
+    g.fillRect(X, Y, TILE, TILE);
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = i % 2 ? '#6a665c' : '#7a766a';
+      g.fillRect(X + 1, Y + 1 + i * 4, TILE - 2, 3);
+    }
+    g.fillStyle = '#d8b050';
+    g.fillRect(X + TILE - 3, Y + 1, 2, TILE - 2);
+  }
+
   // 大樓的屋頂：平的水泥屋頂，邊緣一圈女兒牆，偶爾有通風口、水塔
   drawRoof(g, X, Y, x, y) {
     const map = this.world.map;

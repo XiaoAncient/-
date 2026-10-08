@@ -91,8 +91,9 @@ function applyEntity(world, e, o) {
   const y = pos(o.y, e.y, world.map.h);
   const a = num(o.a, e.angle);
   // 剛出現的角色不要從 (0,0) 滑過來
-  e.px = e.fresh ? x : e.x;
-  e.py = e.fresh ? y : e.y;
+  const jump = Math.hypot(x - e.x, y - e.y) > 6; // 傳送（大門、樓梯）
+  e.px = e.fresh || jump ? x : e.x;
+  e.py = e.fresh || jump ? y : e.y;
   e.pangle = e.fresh ? a : e.angle;
   e.fresh = false;
   if (e !== world.player) e.burn = o.bn === 1 ? { t: 1 } : null; // 身上著火（畫火苗）

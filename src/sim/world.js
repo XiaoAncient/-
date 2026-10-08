@@ -17,6 +17,7 @@ import { updateThrowables } from './throwables.js';
 import { STARTER_LOADOUT, sanitizeLoadout, buildLoadout } from './loadout.js';
 import { mapDef, cleanMapId } from '../data/maps.js';
 import { perksOf, cleanUpgrades } from '../data/upgrades.js';
+import { buildZoneGrid } from './zones.js';
 
 // 遊戲世界（純邏輯）：只吃「輸入指令」，不碰畫面和鍵盤。
 // 之後做區網連線時，這一層可以原封不動搬到開房的那台電腦上跑。
@@ -112,6 +113,11 @@ export function createWorld(seed, custom, opts = {}) {
     fires: [], // 汽油彈燒起來的火：{ x, y, t, dur, radius, tick, ... }
     nextThrowId: 1,
     locks: new Map((gen.locks ?? []).map((l) => [l.y * gen.map.w + l.x, l.lock])), // 上鎖的門：地圖格子 → 哪一把鑰匙開的
+    // 大樓的室內（市區）：每一層是一個 zone，大門、樓梯是傳送點（zones.js、portals.js）
+    zones: gen.zones ?? [],
+    portals: gen.portals ?? [],
+    portalAt: new Map((gen.portals ?? []).map((p) => [p.y * gen.map.w + p.x, p])),
+    zoneGrid: buildZoneGrid(gen.map, gen.zones),
   };
 
   const count = opts.players ?? 1;

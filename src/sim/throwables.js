@@ -30,7 +30,7 @@ const NONE_LEFT = { frag: '沒有手榴彈', smoke: '沒有煙霧彈', flash: '�
 // 會擋住投擲物的：牆、窗、門、樹、岩石、廢車…（圍籬、沙包、木箱、灌木丟得過去）
 const THROW_BLOCK = Uint8Array.from(BLOCK_INFO, (b, i) => (
   i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.WRECK || i === B.LOCKED ||
-  i === B.EXIT || i === B.GENERATOR || i === B.COUNTER || i === B.CAVE || i === B.ROOF ? 1 : 0
+  i === B.EXIT || i === B.GENERATOR || i === B.COUNTER || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.STAIRS ? 1 : 0
 ));
 const ray = { dist: 0, tx: 0, ty: 0, hit: false };
 
@@ -190,7 +190,8 @@ function shellBody(world, g, maxD) {
 function shellHit(world, g) {
   g.done = true;
   const def = WEAPONS[g.weapon];
-  const source = world.byId.get(g.owner) ?? { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.ox, y: g.oy };
+  const live = world.byId.get(g.owner);
+  const source = live ? { ...live, x: g.ox, y: g.oy } : { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.ox, y: g.oy }; // 直接打中：方向從發射的位置來
   const hit = g.hitId !== undefined ? world.byId.get(g.hitId) : null;
   const armed = g.traveled >= g.arm;
   if (hit && !hit.dead) applyDamage(world, hit, g.direct * (armed ? 1 : 0.5), g.blast.pen, false, 1, source, def);

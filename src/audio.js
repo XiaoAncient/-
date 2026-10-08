@@ -91,7 +91,9 @@ export class Sound {
       else if (ev.type === 'useStart' && ev.id === p.id) this.burst({ vol: 0.12, pan: 0, cutoff: 2500 }, 0.35, 0.02);
       else if (ev.type === 'healed' && ev.id === p.id) this.tone({ pan: 0 }, 'sine', 520, 780, 0.25, 0.08, 3000);
       else if (ev.type === 'bleedStart' && ev.id === p.id) this.tone({ pan: 0 }, 'sine', 70, 55, 0.3, 0.3, 300);
-      else if (ev.type === 'noise') {
+      else if (ev.type === 'noise' && ev.noise.echo && ev.noise.sourceId === p.id) {
+        // 自己的聲音從大門、其他樓層傳出去的回音：自己不用再聽一次
+      } else if (ev.type === 'noise') {
         // 別人的聲音：玩家聽得比 NPC 遠（base 是原本的範圍，算音量用）
         const mul = ev.noise.sourceId === p.id ? 1 : playerHearMul(ev.noise.kind);
         const n = mul === 1 ? ev.noise : { ...ev.noise, radius: ev.noise.radius * mul, base: ev.noise.radius };

@@ -11,6 +11,7 @@ import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.j
 import { startGenerator } from './raid.js';
 import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
+import { usePortal } from './portals.js';
 
 const LOOT_RANGE = 2.0; // 離容器超過這麼遠就自動關掉搜刮
 const MAX_ACTIONS = 16; // 每個遊戲步最多處理幾個介面指令
@@ -186,6 +187,8 @@ export function updatePlayer(world, p, rawInput, dt) {
         p.looting = t.c.id;
       } else if (t && t.kind === 'generator') {
         startGenerator(world, p);
+      } else if (t && t.kind === 'portal') {
+        usePortal(world, p, t.portal);
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });
       } else if (t && t.kind === 'read') {

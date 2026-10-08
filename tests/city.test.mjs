@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateCity } from '../src/sim/mapgen_city.js';
+import { generateCity, CITY_W, MAIN_W } from '../src/sim/mapgen_city.js';
 import { createWorld } from '../src/sim/world.js';
 import { B, F, CONTAINER_KIND, BLOCK_INFO } from '../src/sim/tiles.js';
 import { CITY_SPAWNS, CITY_EXTRACTS } from '../src/data/raid_city.js';
@@ -13,27 +13,49 @@ import { GAME_VERSION } from '../src/config.js';
 
 // 第三張地圖：市區（大樓這一版只有外殼，還進不去）
 
-function reach(map, sx, sy) {
+// 走得到的地方（大門、樓梯兩邊算連在一起：按 E 就過去了）
+function reach(map, sx, sy, portals = []) {
   const pass = (x, y) => map.inBounds(x, y) && (!map.isSolid(x, y) || map.getBlock(x, y) === B.DOOR);
   const seen = new Uint8Array(map.w * map.h);
-  const q = [[Math.floor(sx), Math.floor(sy)]];
-  assert.ok(pass(...q[0]), `起點 (${sx},${sy}) 在牆裡`);
-  seen[q[0][1] * map.w + q[0][0]] = 1;
-  while (q.length) {
-    const [x, y] = q.pop();
-    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-      if (!pass(nx, ny) || seen[ny * map.w + nx]) continue;
-      seen[ny * map.w + nx] = 1;
-      q.push([nx, ny]);
+  const flood = (fx, fy) => {
+    const q = [[fx, fy]];
+    seen[fy * map.w + fx] = 1;
+    while (q.length) {
+      const [x, y] = q.pop();
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (!pass(nx, ny) || seen[ny * map.w + nx]) continue;
+        seen[ny * map.w + nx] = 1;
+        q.push([nx, ny]);
+      }
+    }
+  };
+  assert.ok(pass(Math.floor(sx), Math.floor(sy)), `起點 (${sx},${sy}) 在牆裡`);
+  flood(Math.floor(sx), Math.floor(sy));
+  for (let more = true; more; ) {
+    more = false;
+    for (const p of portals) {
+      const q = portals[p.link];
+      const [ax, ay, bx, by] = [Math.floor(p.ax), Math.floor(p.ay), Math.floor(q.ax), Math.floor(q.ay)];
+      if (seen[ay * map.w + ax] && !seen[by * map.w + bx]) {
+        assert.ok(pass(bx, by), `傳送點 ${q.id} 的出口 (${bx},${by}) 在牆裡`);
+        flood(bx, by);
+        more = true;
+      }
     }
   }
   return (x, y) => seen[Math.floor(y) * map.w + Math.floor(x)] === 1;
 }
+// 在外面的哪裡（大樓的室內換成那棟大樓的大門外面）
+const outside = (g, x, y) => {
+  const z = (g.zones ?? []).find((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+  return z ? z.anchor : { x, y };
+};
 
-test('市區：註冊在地圖清單裡，220 × 220', () => {
+test('市區：註冊在地圖清單裡，主地圖 220 × 220（東邊另外一塊是大樓的室內）', () => {
   assert.equal(mapDef('city').name, MAPS.city.name);
+  assert.equal(MAPS.city.w, MAIN_W);
   const g = generateCity(7331);
-  assert.equal(g.map.w, 220);
+  assert.equal(g.map.w, CITY_W);
   assert.equal(g.map.h, 220);
   assert.equal(BLOCK_INFO[B.ROOF].solid && BLOCK_INFO[B.ROOF].opaque && BLOCK_INFO[B.ROOF].bulletproof, true, '大樓擋住一切');
   assert.ok(Object.values(F).includes(F.ASPHALT));
@@ -44,7 +66,7 @@ test('市區：每個出生點都走得到每一扇門、每個容器、每個�
     const g = generateCity(seed);
     const { map } = g;
     for (const s of CITY_SPAWNS) {
-      const seen = reach(map, s.x + 0.5, s.y + 0.5);
+      const seen = reach(map, s.x + 0.5, s.y + 0.5, g.portals);
       for (let y = 0; y < map.h; y++) {
         for (let x = 0; x < map.w; x++) {
           const b = map.getBlock(x, y);
@@ -62,12 +84,17 @@ test('市區：出生點彼此至少 30 格、離撤離點至少 35 格；大樓
   for (let i = 0; i < CITY_SPAWNS.length; i++) {
     const a = CITY_SPAWNS[i];
     for (const b of CITY_SPAWNS.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 30, `${a.id} ${b.id}`);
-    for (const e of CITY_EXTRACTS) assert.ok(Math.hypot(a.x - e.x, a.y - e.y) >= 35, `${a.id} 離 ${e.id} 太近`);
   }
   const g = generateCity(7331);
+  for (const a of CITY_SPAWNS) {
+    for (const e of CITY_EXTRACTS) {
+      const o = outside(g, e.x, e.y); // 屋頂的撤離點：照大樓的大門算
+      assert.ok(Math.hypot(a.x - o.x, a.y - o.y) >= 35, `${a.id} 離 ${e.id} 太近`);
+    }
+  }
   assert.equal(g.shells.length, 6);
   for (const s of g.shells) {
-    for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) assert.equal(g.map.getBlock(x, y), B.ROOF, `${s.label} (${x},${y})`);
+    for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) assert.equal(g.map.getBlock(x, y), x === s.entrance.x && y === s.entrance.y ? B.ENTRANCE : B.ROOF, `${s.label} (${x},${y})`);
   }
 });
 
@@ -94,7 +121,7 @@ test('連線：房主可以開市區', () => {
   const w = inbox.find((m) => m.t === 'w');
   assert.equal(w.mapId, 'city');
   const mirror = createMirror(w.seed, w.id, w.mapId);
-  assert.equal(mirror.map.w, 220);
+  assert.equal(mirror.map.w, CITY_W);
   assert.deepEqual(Array.from(mirror.map.block), Array.from(h.world.map.block), '鏡像的地圖和房主一樣');
 });
 
@@ -106,9 +133,11 @@ test('出生點附近沒有敵人：市區至少 24 格（看得到的距離＋�
   const { MINE_SPAWNS } = await import('../src/data/raid_mine.js');
   const check = (gen, spawns, min, name) => {
     for (const seed of [1, 2, 3, 7331, 42, 99]) {
-      for (const n of gen(seed).npcSpawns) {
+      const g = gen(seed);
+      for (const n of g.npcSpawns) {
+        const o = outside(g, n.x, n.y); // 大樓裡的敵人：照大樓的大門算（隔著大樓看不到、聽不到）
         for (const s of spawns) {
-          const d = Math.hypot(n.x - (s.x + 0.5), n.y - (s.y + 0.5));
+          const d = Math.hypot(o.x - (s.x + 0.5), o.y - (s.y + 0.5));
           assert.ok(d >= min, `${name} 種子 ${seed}：${n.type ?? 'scav'} (${n.x},${n.y}) 離 ${s.id} 只有 ${d.toFixed(1)} 格`);
         }
       }

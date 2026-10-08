@@ -97,10 +97,10 @@ const SHAPES = [
 ];
 const BAD_FLOOR = new Set([3, 5, 6, 7]); // 木地板（室內）、淺水、鐵軌、木板橋
 // near：敵人站的位置（離 2.5 格以上，不要把人圍起來）
-export function sandbagNests(map, rng, count, avoid = [], near = []) {
+export function sandbagNests(map, rng, count, avoid = [], near = [], maxW = map.w) {
   let placed = 0;
   for (let tries = 0; tries < count * 60 && placed < count; tries++) {
-    const x = rng.int(4, map.w - 6);
+    const x = rng.int(4, maxW - 6);
     const y = rng.int(4, map.h - 6);
     if (avoid.some((p) => Math.hypot(p.x - x, p.y - y) < 7)) continue;
     if (near.some((p) => Math.hypot(p.x - x, p.y - y) < 4)) continue;

@@ -3,6 +3,7 @@ import { TILE, PLAYER } from '../config.js';
 import { B, CONTAINER_KIND } from '../sim/tiles.js';
 import { raidTime, extractDefs } from '../sim/raid.js';
 import { makeCanvas } from './sprites.js';
+import { outsidePos } from '../sim/zones.js';
 
 // 地圖總覽圖（企劃用）：整張地圖縮小畫出來，標上建築、容器、敵人、出生點、撤離點。
 // 網址 ?autotest&mapview=1 會產生這張圖。
@@ -86,8 +87,9 @@ function snap(map, x, y) {
 export function renderOverview(renderer, world, opts = {}) {
   const P = opts.player === true;
   const map = world.map;
-  const S = map.w > 160 ? 5 : 8; // 每格幾像素
-  const W = map.w * S;
+  const MW = Math.min(map.w, world.mapDef?.w ?? map.w); // 主地圖的寬（市區東邊那一塊是大樓的室內，不畫）
+  const S = MW > 160 ? 5 : 8; // 每格幾像素
+  const W = MW * S;
   const H = map.h * S;
   const c = makeCanvas(W + PAD * 2 + (P ? 0 : LEGEND_W), H + PAD * 2 + 30); // 玩家版沒有右邊的圖例（撤離點寫在圖下面）
   const g = c.getContext('2d');
@@ -95,19 +97,24 @@ export function renderOverview(renderer, world, opts = {}) {
   g.fillRect(0, 0, c.width, c.height);
   const ox = PAD;
   const oy = PAD + 30;
-  label(g, P ? world.mapDef.name : `${world.mapDef.name}（${map.w} × ${map.h} 格，1 格 = 1 公尺）`, ox, 20, '#e8dcb4', 16, 'left');
+  label(g, P ? world.mapDef.name : `${world.mapDef.name}（${MW} × ${map.h} 格，1 格 = 1 公尺）`, ox, 20, '#e8dcb4', 16, 'left');
 
   // 地面與牆：直接用遊戲畫面的區塊縮小
   g.imageSmoothingEnabled = true;
   const chunkPx = 32 * TILE;
+  g.save();
+  g.beginPath();
+  g.rect(ox, oy, W, H);
+  g.clip();
   for (let cy = 0; cy * 32 < map.h; cy++) {
-    for (let cx = 0; cx * 32 < map.w; cx++) {
+    for (let cx = 0; cx * 32 < MW; cx++) {
       g.drawImage(renderer.getChunk(cx, cy), ox + cx * 32 * S, oy + cy * 32 * S, (chunkPx * S) / TILE, (chunkPx * S) / TILE);
     }
   }
   // 樹、灌木（遊戲裡是每幀另外畫的）
+  g.restore();
   for (let y = 0; y < map.h; y++) {
-    for (let x = 0; x < map.w; x++) {
+    for (let x = 0; x < MW; x++) {
       const b = map.getBlock(x, y);
       if (b !== B.TREE && b !== B.BUSH) continue;
       g.fillStyle = b === B.TREE ? '#16221a' : '#3d4a28';
@@ -119,7 +126,7 @@ export function renderOverview(renderer, world, opts = {}) {
 
   // 可以搜刮的容器
   for (let y = 0; y < map.h && !P; y++) {
-    for (let x = 0; x < map.w; x++) {
+    for (let x = 0; x < MW; x++) {
       const kind = CONTAINER_KIND[map.getBlock(x, y)];
       if (!kind) continue;
       g.fillStyle = CONTAINER_COLOR[kind];
@@ -132,7 +139,7 @@ export function renderOverview(renderer, world, opts = {}) {
 
   // 敵人的初始位置：拾荒者紅色（哨兵橘色），其他敵人依種類上色，Boss 畫大一點
   for (const e of world.entities) {
-    if (e.kind !== 'npc') continue;
+    if (e.kind !== 'npc' || e.x >= MW) continue; // 大樓裡的敵人不畫（室內不在大地圖上）
     if (P) {
       // 玩家版：只標 Boss（名字寫在旁邊）
       if (!ENEMIES[e.type]?.boss) continue;
@@ -160,13 +167,14 @@ export function renderOverview(renderer, world, opts = {}) {
   // 建築名稱（同名的只標一次，例如兩節貨車車廂）
   const named = new Set();
   for (const b of world.buildings) {
+    if (b.inside) continue; // 大樓的室內
     const name = b.label ?? BUILDING_NAMES[b.name] ?? b.name;
     if (named.has(name) && b.w * b.h < 80) continue;
     named.add(name);
     label(g, name, ox + (b.x + b.w / 2) * S, oy + (b.y + b.h / 2) * S);
   }
   // 地標（溪流、橋、池塘…）
-  for (const m of world.landmarks) label(g, m.name, ox + m.x * S, oy + m.y * S, '#a8c8d8', 12);
+  for (const m of world.landmarks.filter((l) => l.x < MW)) label(g, m.name, ox + m.x * S, oy + m.y * S, '#a8c8d8', 12);
 
   // 比例尺
   const sx = ox + 8;
@@ -178,7 +186,8 @@ export function renderOverview(renderer, world, opts = {}) {
   label(g, '50 公尺', sx + 25 * S, sy - 10, '#f0ead8', 12);
 
   // 撤離點
-  for (const e of extractDefs(world)) {
+  for (const d of extractDefs(world)) {
+    const e = { ...d, ...outsidePos(world, d.x, d.y) }; // 屋頂的撤離點：畫在大樓的大門
     const x = ox + e.x * S;
     const y = oy + e.y * S;
     g.fillStyle = 'rgba(90,220,120,0.25)';
@@ -190,7 +199,7 @@ export function renderOverview(renderer, world, opts = {}) {
     g.stroke();
     // 名字寫在圈圈下面（太靠近下緣才寫上面），不跟建築名稱疊在一起
     const ly = e.y > map.h - 12 ? y - e.radius * S - 12 : y + e.radius * S + 12;
-    const align = e.x < 20 ? 'left' : e.x > map.w - 20 ? 'right' : 'center';
+    const align = e.x < 20 ? 'left' : e.x > MW - 20 ? 'right' : 'center';
     label(g, `${e.id} ${e.name}`, align === 'left' ? x - 6 : align === 'right' ? x + 6 : x, ly, '#7af098', 13, align);
     if (e.generator) {
       const gx = ox + e.generator.x * S;
@@ -224,7 +233,7 @@ export function renderOverview(renderer, world, opts = {}) {
     g.closePath();
     g.fill();
     g.stroke();
-    const align = s.x < 20 ? 'left' : s.x > map.w - 20 ? 'right' : 'center';
+    const align = s.x < 20 ? 'left' : s.x > MW - 20 ? 'right' : 'center';
     label(g, `${s.id} ${s.name}`, align === 'left' ? x - 8 : align === 'right' ? x + 8 : x, s.y > map.h - 12 ? y - 16 : y + 18, '#8ad4f8', 12, align);
   }
 
@@ -330,7 +339,7 @@ export function renderOverview(renderer, world, opts = {}) {
   ly += 10;
   label(g, '出生規則', lx, ly, '#e8dcb4', 15, 'left');
   ly += 24;
-  const cross = (map.w / PLAYER.speedWalk).toFixed(0);
+  const cross = (MW / PLAYER.speedWalk).toFixed(0);
   for (const line of ['每位玩家分到不同的出生點', '出生點彼此至少 30 格', '離撤離點至少 35 格', '開局時彼此看不到', `一局 ${raidTime(world) / 60} 分鐘`, `直線走過整張圖約 ${cross} 秒`, ...(world.mapDef.notes ?? [])]) {
     label(g, `・${line}`, lx, ly, '#e0dccc', 12, 'left');
     ly += 20;

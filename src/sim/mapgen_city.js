@@ -5,8 +5,20 @@ import { Rng, fbm, hash2 } from './rng.js';
 import { TEMPLATES, stampTemplate } from './templates.js';
 import { CITY_SPAWNS, CITY_EXTRACTS } from '../data/raid_city.js';
 
-export const CITY_W = 220;
+// 大樓：外殼的大門在外殼邊上的哪一格（相對位置），每一層的室內模板和放在東邊那一塊的哪裡。
+// 室內 1 樓的大門（E）和外面的大門在同一個相對位置；Y（往上）和上一層的 Z（往下）也在同一個位置
+const TOWERS = [
+  { name: 'tower', label: '公司大樓', door: [14, 23], floors: [['in_tower1', 226, 4], ['in_tower2', 226, 32], ['in_tower3', 226, 60], ['in_towerR', 226, 88]] },
+  { name: 'police', label: '警察局', door: [9, 14], floors: [['in_police1', 226, 116], ['in_police2', 226, 135]] },
+  { name: 'mall', label: '百貨公司', door: [15, 21], floors: [['in_mall1', 260, 4], ['in_mall2', 260, 30]] },
+  { name: 'hospital', label: '醫院', door: [0, 10], floors: [['in_hosp1', 260, 56], ['in_hosp2', 260, 82]] },
+  { name: 'teaching', label: '大學教學大樓', door: [12, 15], floors: [['in_teach1', 260, 108], ['in_teach2', 260, 128]] },
+  { name: 'psych', label: '精神病院', door: [11, 0], floors: [['in_psych1', 296, 4], ['in_psych2', 296, 26]] },
+];
+
+export const CITY_W = 324; // 主地圖 220，東邊另外一塊放大樓的室內（走不過去，從大門、樓梯傳送）
 export const CITY_H = 220;
+export const MAIN_W = 220;
 
 // 第三張地圖：市區（220 × 220 格，1 格 = 1 公尺）。被封鎖的城市，最難、好東西最多。
 // 棋盤式的大街（縱橫各 4 條，柏油路＋人行道），中間 3 × 3 個街區，外圍一圈封鎖圍牆，南邊是河。
@@ -15,8 +27,8 @@ export const CITY_H = 220;
 //   中：中央公園　西：住宅區（公寓、民宅、便利商店）、商店街（槍械店、辦公室、加油站）
 //   東北：醫院　東：精神病院（圍牆裡的庭院）　南：警察局、捷運站　最東邊：工業區（倉庫、貨櫃場、停車場）
 //   南邊的河：大橋（常駐撤離）、碼頭（船）
-// 大樓（教學大樓、百貨公司、公司大樓、醫院、警察局、精神病院）這一版只有外殼（屋頂），還進不去；
-// 室內畫在地圖旁邊、從門口按 E 進去（下一版）。shells 記著每一棟的位置
+// 大樓（教學大樓、百貨公司、公司大樓、醫院、警察局、精神病院）：外面只看得到外殼（屋頂）和大門，
+// 每一層的室內畫在地圖東邊另外一塊（zones），大門、樓梯按 E 傳送（portals，見 portals.js）
 
 const ROADS = [30, 80, 130, 180]; // 大街的中線（縱、橫都一樣）：柏油路是中線 -3～+2，兩邊各一格人行道
 const RIVER = 203; // 河岸（這一列以南是河）
@@ -54,7 +66,7 @@ export function generateCity(seed) {
 
   // 2) 河：南邊一整條，靠岸三格是淺水，再過去是深水（過不去）
   for (let y = RIVER; y < H; y++) {
-    for (let x = 0; x < W; x++) {
+    for (let x = 0; x < MAIN_W; x++) {
       map.setFloor(x, y, F.WATER);
       if (y >= RIVER + 3) map.setBlock(x, y, B.DEEP);
       clear(x, y);
@@ -63,15 +75,15 @@ export function generateCity(seed) {
 
   // 3) 封鎖圍牆：東、西、北三邊；北邊、西邊各有一個缺口（撤離點）
   for (let y = 0; y < RIVER; y++) {
-    for (const x of [0, 1, W - 2, W - 1]) if (!(x < 2 && y >= 127 && y <= 132)) map.setBlock(x, y, B.WALL);
+    for (const x of [0, 1, MAIN_W - 2, MAIN_W - 1]) if (!(x < 2 && y >= 127 && y <= 132)) map.setBlock(x, y, B.WALL);
   }
-  for (let x = 0; x < W; x++) for (const y of [0, 1]) if (!(x >= 127 && x <= 132)) map.setBlock(x, y, B.WALL);
+  for (let x = 0; x < MAIN_W; x++) for (const y of [0, 1]) if (!(x >= 127 && x <= 132)) map.setBlock(x, y, B.WALL);
 
   // 4) 大街：柏油路＋人行道。南北向的 x=80 那一條過河變成大橋，x=130 往北出圍牆，y=130 往西出圍牆
   const isRoad = (v) => ROADS.some((c) => v >= c - 3 && v <= c + 2);
   const isWalk = (v) => ROADS.some((c) => v === c - 4 || v === c + 3);
   for (let y = 2; y < RIVER; y++) {
-    for (let x = 2; x < W - 2; x++) {
+    for (let x = 2; x < MAIN_W - 2; x++) {
       if (isRoad(x) || isRoad(y)) {
         map.setFloor(x, y, F.ASPHALT);
         clear(x, y);
@@ -151,6 +163,68 @@ export function generateCity(seed) {
   shell('hospital', '醫院', 140, 88, 30, 22);
   shell('police', '警察局', 88, 137, 20, 15);
   shell('psych', '精神病院', 145, 143, 24, 18);
+
+  // 大樓的室內：東邊那一塊全部填黑（走不過去、看不穿、聽不到），每一層蓋上去
+  for (let y = 0; y < H; y++) {
+    for (let x = MAIN_W; x < W; x++) {
+      map.setFloor(x, y, F.CONCRETE);
+      map.setBlock(x, y, B.VOID);
+      clear(x, y);
+    }
+  }
+  const zones = [];
+  const portals = [];
+  const addPortal = (p) => {
+    p.id = portals.length;
+    portals.push(p);
+    return p;
+  };
+  // 傳送點前面站的位置：大門往外（外面）或往裡（室內）一格；樓梯是旁邊第一個空的格子
+  const facing = (x, y, w, h, rx, ry) => (ry === 0 ? [0, -1] : ry === h - 1 ? [0, 1] : rx === 0 ? [-1, 0] : [1, 0]);
+  const openNext = (x, y) => [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([dx, dy]) => [x + dx, y + dy]).find(([nx, ny]) => !map.isSolid(nx, ny));
+  for (const t of TOWERS) {
+    const sh = shells.find((s) => s.name === t.name);
+    const [rx, ry] = t.door;
+    const [fx, fy] = facing(sh.x, sh.y, sh.w, sh.h, rx, ry);
+    const ex = sh.x + rx;
+    const ey = sh.y + ry;
+    map.setBlock(ex, ey, B.ENTRANCE);
+    const outside = addPortal({ kind: 'door', x: ex, y: ey, ax: ex + fx + 0.5, ay: ey + fy + 0.5, zone: 0, label: t.label });
+    sh.entrance = { x: ex, y: ey };
+    let prevUp = null;
+    t.floors.forEach(([tpl, ox, oy], f) => {
+      const fp = stampTemplate(map, TEMPLATES[tpl], ox, oy);
+      const roof = tpl.endsWith('R');
+      const zone = zones.length + 1;
+      zones.push({ building: t.name, label: roof ? `${t.label}屋頂` : `${t.label} ${f + 1} 樓`, floor: f, x: fp.x, y: fp.y, w: fp.w, h: fp.h, anchor: { x: outside.ax, y: outside.ay } });
+      buildings.push({ name: t.name, label: t.label, ...fp, inside: true });
+      let up = null;
+      let down = null;
+      for (let yy = fp.y; yy < fp.y + fp.h; yy++) {
+        for (let xx = fp.x; xx < fp.x + fp.w; xx++) {
+          const ch = TEMPLATES[tpl].rows[yy - fp.y][xx - fp.x];
+          if (ch === 'E') {
+            const [ix, iy] = [-fx, -fy];
+            const inside = addPortal({ kind: 'door', x: xx, y: yy, ax: xx + ix + 0.5, ay: yy + iy + 0.5, zone, label: '出去' });
+            inside.link = outside.id;
+            outside.link = inside.id;
+          } else if (ch === 'Y' || ch === 'Z') {
+            const [nx, ny] = openNext(xx, yy);
+            const p = addPortal({ kind: 'stairs', x: xx, y: yy, ax: nx + 0.5, ay: ny + 0.5, zone, dir: ch === 'Y' ? 'up' : 'down' });
+            if (ch === 'Y') up = p;
+            else down = p;
+          }
+        }
+      }
+      if (down && prevUp) {
+        down.link = prevUp.id;
+        prevUp.link = down.id;
+        down.label = f === 1 ? '下樓（1 樓）' : `下樓（${f} 樓）`;
+        prevUp.label = roof ? '上屋頂' : `上樓（${f + 1} 樓）`;
+      }
+      prevUp = up;
+    });
+  }
 
   // 大學：圖書館、學生餐廳、工具間
   place('library', 37, 57, 0, '大學圖書館');
@@ -256,7 +330,7 @@ export function generateCity(seed) {
   const nearCross = (v) => ROADS.some((c) => Math.abs(v - c) < 8);
   const nearBlock = (x, y) => roadblocks.some((r) => Math.hypot(r.x - x, r.y - y) < 12);
   for (const c of ROADS) {
-    for (let t = 6; t < W - 6; t += 6) {
+    for (let t = 6; t < MAIN_W - 6; t += 6) {
       const h = hash2(c, t, seed + 321);
       if (h > 0.45 || nearCross(t)) continue;
       const lane = hash2(t, c, seed + 322) < 0.5 ? c - 3 : c + 1;
@@ -281,7 +355,7 @@ export function generateCity(seed) {
 
   // 8) 樹、灌木：公園很多、校園和庭院稀疏、其他空地偶爾一棵；人行道上隔一段有行道樹
   for (let y = 2; y < RIVER; y++) {
-    for (let x = 2; x < W - 2; x++) {
+    for (let x = 2; x < MAIN_W - 2; x++) {
       const i = y * W + x;
       if (keepClear[i] || map.block[i] !== B.NONE || map.floor[i] === F.WATER || map.floor[i] === F.CONCRETE || map.floor[i] === F.ASPHALT) continue;
       const g = green[i];
@@ -321,20 +395,34 @@ export function generateCity(seed) {
   const stashes = [];
   const reach = new Uint8Array(W * H);
   const walk = (x, y) => map.inBounds(x, y) && (!map.isSolid(x, y) || map.getBlock(x, y) === B.DOOR);
-  const queue = [[8, 8]];
-  reach[8 * W + 8] = 1;
-  while (queue.length) {
-    const [x, y] = queue.pop();
-    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-      if (!walk(nx, ny) || reach[ny * W + nx]) continue;
-      reach[ny * W + nx] = 1;
-      queue.push([nx, ny]);
+  const flood = (sx, sy) => {
+    const queue = [[sx, sy]];
+    reach[sy * W + sx] = 1;
+    while (queue.length) {
+      const [x, y] = queue.pop();
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (!walk(nx, ny) || reach[ny * W + nx]) continue;
+        reach[ny * W + nx] = 1;
+        queue.push([nx, ny]);
+      }
+    }
+  };
+  flood(8, 8);
+  for (let more = true; more; ) {
+    more = false;
+    for (const p of portals) {
+      const q = portals[p.link];
+      const [ax, ay, bx, by] = [Math.floor(p.ax), Math.floor(p.ay), Math.floor(q.ax), Math.floor(q.ay)];
+      if (reach[ay * W + ax] && !reach[by * W + bx] && walk(bx, by)) {
+        flood(bx, by);
+        more = true;
+      }
     }
   }
   const inside = (x, y) => buildings.some((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
   const cover = new Set([B.WALL, B.ROOF, B.FENCE, B.WRECK, B.TREE]);
   for (let gy = 6; gy < RIVER - 4; gy += 9) {
-    for (let gx = 6; gx < W - 6; gx += 9) {
+    for (let gx = 6; gx < MAIN_W - 6; gx += 9) {
       if (hash2(gx, gy, seed + 361) > 0.7) continue;
       const x = gx + Math.floor((hash2(gx, gy, seed + 362) - 0.5) * 9);
       const y = gy + Math.floor((hash2(gx, gy, seed + 363) - 0.5) * 9);
@@ -409,8 +497,24 @@ export function generateCity(seed) {
     for (let i = 0; i < n; i++) add('dog', x + (i % 2) * 1.5, y + Math.floor(i / 2) * 1.5, { pack: k + 1 });
   });
 
+  // 大樓裡：公司大樓越上面傭兵越多（1 樓 1、2 樓 1、3 樓 2、屋頂 2），警察局 2 樓軍械室一個傭兵，其他是拾荒者
+  for (const [type, x, y, extra] of [
+    ['scav', 241, 16], ['scav', 233, 20], ['merc', 240, 11, { guard: true }], // 公司大樓 1 樓
+    ['merc', 240, 37], ['scav', 245, 50], // 2 樓
+    ['merc', 233, 72], ['merc', 245, 78], // 3 樓
+    ['merc', 240, 98, { guard: true }], ['merc', 233, 104], // 屋頂
+    ['scav', 236, 123, { skill: 'strong' }], ['scav', 238, 127], // 警察局 1 樓
+    ['merc', 235, 142, { guard: true }], ['scav', 240, 146], // 2 樓
+    ['scav', 275, 12], ['scav', 270, 17], ['scav', 285, 21], // 百貨公司
+    ['scav', 275, 40], ['scav', 283, 46],
+    ['scav', 275, 64], ['scav', 282, 70], // 醫院
+    ['scav', 270, 90], ['scav', 283, 96],
+    ['scav', 270, 114], ['scav', 281, 120], ['scav', 275, 134], // 大學教學大樓
+    ['scav', 306, 10], ['scav', 308, 17], ['scav', 306, 32], ['scav', 312, 37], // 精神病院
+  ]) add(type, x + 0.5, y + 0.5, extra);
+
   const s = CITY_SPAWNS[new Rng((seed + 9) >>> 0).int(0, CITY_SPAWNS.length - 1)];
-  // 空地上多放一些沙袋掩體（用另外的亂數）
-  sandbagNests(map, new Rng((seed + 777) >>> 0), 30, [...CITY_SPAWNS, ...CITY_EXTRACTS], npcSpawns);
-  return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks, shells };
+  // 空地上多放一些沙袋掩體（用另外的亂數；只放在主地圖）
+  sandbagNests(map, new Rng((seed + 777) >>> 0), 30, [...CITY_SPAWNS, ...CITY_EXTRACTS], npcSpawns, MAIN_W);
+  return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks, shells, zones, portals };
 }
