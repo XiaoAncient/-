@@ -97,3 +97,24 @@ test('連線：房主可以開市區', () => {
   assert.equal(mirror.map.w, 220);
   assert.deepEqual(Array.from(mirror.map.block), Array.from(h.world.map.block), '鏡像的地圖和房主一樣');
 });
+
+test('出生點附近沒有敵人：市區至少 24 格（看得到的距離＋閒晃的範圍），林場、礦場至少看得到的距離外', async () => {
+  const { NPC } = await import('../src/config.js');
+  const { generateMap } = await import('../src/sim/mapgen.js');
+  const { generateMine } = await import('../src/sim/mapgen_mine.js');
+  const { SPAWNS } = await import('../src/data/raid.js');
+  const { MINE_SPAWNS } = await import('../src/data/raid_mine.js');
+  const check = (gen, spawns, min, name) => {
+    for (const seed of [1, 2, 3, 7331, 42, 99]) {
+      for (const n of gen(seed).npcSpawns) {
+        for (const s of spawns) {
+          const d = Math.hypot(n.x - (s.x + 0.5), n.y - (s.y + 0.5));
+          assert.ok(d >= min, `${name} 種子 ${seed}：${n.type ?? 'scav'} (${n.x},${n.y}) 離 ${s.id} 只有 ${d.toFixed(1)} 格`);
+        }
+      }
+    }
+  };
+  check(generateCity, CITY_SPAWNS, 24, '市區');
+  check(generateMap, SPAWNS, NPC.visionRange, '林場');
+  check(generateMine, MINE_SPAWNS, NPC.visionRange, '礦場');
+});

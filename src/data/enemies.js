@@ -21,7 +21,7 @@
 export const ENEMIES = {
   scav: { name: '拾荒者', human: true, hp: 80, carry: 'scav', desc: '到處都有。裝備普通，越弱的越不準；有的是固守崗位的哨兵。' },
   merc: {
-    name: '傭兵', human: true, hp: 100, skill: 'elite', carry: 'merc', desc: '守在值錢的據點：霧嵐林場的雷達站、炸藥庫、療養院、霧神祠；黑石礦場的選礦廠、調車場。很準、反應快，穿好的護甲，身上的東西也比較好。',
+    name: '傭兵', human: true, hp: 100, skill: 'elite', carry: 'merc', desc: '守在值錢的據點：霧嵐林場的雷達站、炸藥庫、療養院、霧神祠；黑石礦場的選礦廠、調車場；市區的公司大樓廣場、醫院停車場、警察局門口、貨櫃場、銀行。很準、反應快，穿好的護甲，身上的東西也比較好。',
     weapons: { rifle_ar: 35, rifle_556: 30, smg_compact: 15, rifle_carbine: 10, shotgun_auto: 5, rifle_battle: 5 },
     armor: { armor_police: 40, armor_military: 45, armor_heavy: 15 },
     helmet: { none: 10, helmet_police: 50, helmet_military: 40 },
