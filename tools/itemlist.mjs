@@ -19,6 +19,7 @@ import { dismantleMaterials } from '../src/sim/bench.js';
 import { armorResult } from '../src/sim/combat.js';
 import { generateMap } from '../src/sim/mapgen.js';
 import { generateMine } from '../src/sim/mapgen_mine.js';
+import { generateCity } from '../src/sim/mapgen_city.js';
 import { MAPS } from '../src/data/maps.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
@@ -80,6 +81,7 @@ function mapCounts(gen = generateMap) {
 const SITE_NAME = {
   bunker: '炸藥庫', magazine: '火藥庫', radar: '氣象雷達站', sanatorium: '療養院', shrine: '霧神祠', visitor: '遊客中心', school: '廢棄分校',
   house: '民宅', cabin: '小屋、獵寮、管理站', plant: '選礦廠', dorm: '礦工宿舍', railoffice: '站房', damhouse: '水壩控制室',
+  gunshop: '市區的槍械店', jewelry: '市區的銀樓', bank: '市區的銀行', office: '市區的辦公室', store: '市區的便利商店', apartment: '市區的公寓', library: '市區的大學圖書館',
 };
 function siteCounts(gen = generateMap) {
   const g = gen(DEFAULT_SEED);
@@ -149,10 +151,12 @@ function shotsToDown(w, cls) {
 }
 
 // 地圖上特定位置的敵人才有的東西（例如守在雷達站的傭兵帶著機房鑰匙）
-const SPAWN_DROPS = [[generateMap(DEFAULT_SEED), MAPS.forest.name], [generateMine(DEFAULT_SEED), MAPS.mine.name]].flatMap(([g, mapName]) => g.npcSpawns.flatMap((s) => (s.drops ?? []).map((d) => ({ ...d, type: s.type ?? 'scav', mapName }))));
+const SPAWN_DROPS = [[generateMap(DEFAULT_SEED), MAPS.forest.name], [generateMine(DEFAULT_SEED), MAPS.mine.name], [generateCity(DEFAULT_SEED), MAPS.city.name]].flatMap(([g, mapName]) => g.npcSpawns.flatMap((s) => (s.drops ?? []).map((d) => ({ ...d, type: s.type ?? 'scav', mapName }))));
 // 黑石礦場上各種敵人有幾個（預設種子）
 const MINE_COUNT = {};
 for (const e of createWorld(DEFAULT_SEED, null, { players: 0, map: 'mine' }).entities) if (e.kind === 'npc') MINE_COUNT[e.type] = (MINE_COUNT[e.type] ?? 0) + 1;
+const CITY_COUNT = {};
+for (const e of createWorld(DEFAULT_SEED, null, { players: 0, map: 'city' }).entities) if (e.kind === 'npc') CITY_COUNT[e.type] = (CITY_COUNT[e.type] ?? 0) + 1;
 
 // 哪些容器、哪些敵人身上會出現這件
 function whereFound(d) {
@@ -198,8 +202,11 @@ export function buildItemList() {
   const ccMine = mapCounts(generateMine);
   const npcMine = npcGear('mine');
   const onMine = expectedOnMap(ccMine, npcMine.counts, siteCounts(generateMine));
-  // 地圖上約：霧嵐林場／黑石礦場
-  const map = (id) => `${fmt(onMap[id])}／${fmt(onMine[id])}`;
+  const ccCity = mapCounts(generateCity);
+  const npcCity = npcGear('city');
+  const onCity = expectedOnMap(ccCity, npcCity.counts, siteCounts(generateCity));
+  // 地圖上約：霧嵐林場／黑石礦場／市區
+  const map = (id) => `${fmt(onMap[id])}／${fmt(onMine[id])}／${fmt(onCity[id])}`;
   const L = [];
   const h2 = (t) => L.push('', `## ${t}`, '');
 
@@ -207,7 +214,7 @@ export function buildItemList() {
   L.push('');
   L.push(`> 這份清單是從遊戲資料自動產生的（\`npm run items\`），請不要手動修改。遊戲版本 ${GAME_VERSION}。`);
   L.push('> 資料來源：`src/data/items.js`（物品數值）、`src/data/loot.js`（掉落表）、`src/data/workbench.js`（工作檯修理）。');
-  L.push(`> 「地圖上約」是兩張地圖（種子 ${DEFAULT_SEED}）上平均會有幾個，寫成「霧嵐林場／黑石礦場」：箱子裡的期望值，加上敵人身上實際帶的（林場 ${npc.npcs} 個、礦場 ${npcMine.npcs} 個敵人）。子彈是發數。`);
+  L.push(`> 「地圖上約」是三張地圖（種子 ${DEFAULT_SEED}）上平均會有幾個，寫成「霧嵐林場／黑石礦場／市區」：箱子裡的期望值，加上敵人身上實際帶的（林場 ${npc.npcs} 個、礦場 ${npcMine.npcs} 個、市區 ${npcCity.npcs} 個敵人）。子彈是發數。`);
 
   h2('總覽');
   const cats = {};
@@ -348,9 +355,10 @@ export function buildItemList() {
   };
   const attF = attCount('forest');
   const attM = attCount('mine');
-  L.push(table(['名稱', '格子', '稀有度', '效果', '裝得上', '價值', '商人', '自己做', `這個種子的地圖上（林場／礦場）`, '說明'], byRarity(Object.entries(ATTACHMENTS)).map(([id, a]) => [
+  const attC = attCount('city');
+  L.push(table(['名稱', '格子', '稀有度', '效果', '裝得上', '價值', '商人', '自己做', `這個種子的地圖上（林場／礦場／市區）`, '說明'], byRarity(Object.entries(ATTACHMENTS)).map(([id, a]) => [
     a.name, ATT_SLOT_NAME[a.slot], rar(a.rarity), attEffectText(id), attTypesText(id), a.value,
-    STOCK_TABLE.some((t) => t.id === id) ? '有（不一定有貨）' : '—', ATT_RECIPES[id] ? `配件台 ${ATT_RECIPES[id].lv} 級` : '—', `${attF[id] ?? 0}／${attM[id] ?? 0}`, a.desc,
+    STOCK_TABLE.some((t) => t.id === id) ? '有（不一定有貨）' : '—', ATT_RECIPES[id] ? `配件台 ${ATT_RECIPES[id].lv} 級` : '—', `${attF[id] ?? 0}／${attM[id] ?? 0}／${attC[id] ?? 0}`, a.desc,
   ])));
   L.push('');
   L.push(`每類槍的配件格：${Object.entries(WEAPON_TYPES).map(([, t]) => `${t.name}（${t.slots.map((x) => ATT_SLOT_NAME[x]).join('、')}）`).join('；')}。`);
@@ -369,14 +377,14 @@ export function buildItemList() {
     return t.rarity[r] ? pct(t.rarity[r] / total) : '—';
   };
   const rows = [
-    ...Object.entries(CONTAINERS).map(([kind, t]) => [t.name, `${cc[kind] ?? 0}／${ccMine[kind] ?? 0}`, `${t.count[0]}～${t.count[1]}`, pct(t.empty), ...catNames.map((k) => share(t, k)), ...RARITY_ORDER.map((r) => rshare(t, r))]),
+    ...Object.entries(CONTAINERS).map(([kind, t]) => [t.name, `${cc[kind] ?? 0}／${ccMine[kind] ?? 0}／${ccCity[kind] ?? 0}`, `${t.count[0]}～${t.count[1]}`, pct(t.empty), ...catNames.map((k) => share(t, k)), ...RARITY_ORDER.map((r) => rshare(t, r))]),
     ...Object.entries(CARRY).map(([key, t]) => {
       const types = Object.keys(ENEMIES).filter((k) => ENEMIES[k].carry === key);
-      const n = `${types.reduce((s, k) => s + (npc.byType[k] ?? 0), 0)}／${types.reduce((s, k) => s + (npcMine.byType[k] ?? 0), 0)}`;
+      const n = `${types.reduce((s, k) => s + (npc.byType[k] ?? 0), 0)}／${types.reduce((s, k) => s + (npcMine.byType[k] ?? 0), 0)}／${types.reduce((s, k) => s + (npcCity.byType[k] ?? 0), 0)}`;
       return [`${types.map((k) => ENEMIES[k].name).join('、')}身上的雜物`, n, `${t.count[0]}～${t.count[1]}`, '—', ...catNames.map((k) => share(t, k)), ...RARITY_ORDER.map((r) => rshare(t, r))];
     }),
   ];
-  L.push(table(['容器', '地圖上幾個（林場／礦場）', '每個幾件', '空的機率', ...catNames.map((k) => CATEGORY_NAME[k] ?? k), ...RARITY_ORDER.map((r) => RARITY[r].name)], rows));
+  L.push(table(['容器', '地圖上幾個（林場／礦場／市區）', '每個幾件', '空的機率', ...catNames.map((k) => CATEGORY_NAME[k] ?? k), ...RARITY_ORDER.map((r) => RARITY[r].name)], rows));
   L.push('');
   // 拾荒者身上的裝備（預設種子實際產生的），死後全部可以從屍體搜到
   const worn = Object.entries(npc.counts).filter(([id]) => ['weapon', 'melee', 'armor', 'helmet'].includes(ITEMS[id].cat)).sort((a, b) => b[1] - a[1]);
@@ -391,10 +399,10 @@ export function buildItemList() {
   const drops = (e) => (e.drops ?? []).map((x) => `${ITEMS[x.id].name}（${x.chance >= 1 ? '一定有' : pct(x.chance)}）`).join('、') || '—';
   L.push('**用槍的**（和拾荒者同一套 AI：交火時會橫移、大喊叫同伴過來，你躲起來會追過去找）');
   L.push('');
-  const count = (type) => `${npc.byType[type] ?? 0}／${MINE_COUNT[type] ?? 0}`;
+  const count = (type) => `${npc.byType[type] ?? 0}／${MINE_COUNT[type] ?? 0}／${CITY_COUNT[type] ?? 0}`;
   // 有護甲上限的地圖（霧嵐林場）：Boss 以外的敵人只穿到幾級
   const capNote = (e) => (e.boss ? '' : Object.values(MAPS).filter((m) => m.gearMax).map((m) => `（${m.name}最多 ${m.gearMax} 級）`).join(''));
-  L.push(`「地圖上幾個」：霧嵐林場／黑石礦場（預設種子 ${DEFAULT_SEED}）。`);
+  L.push(`「地圖上幾個」：霧嵐林場／黑石礦場／市區（預設種子 ${DEFAULT_SEED}）。`);
   L.push('');
   L.push(table(['名稱', '地圖上幾個', '生命', '準度', '武器', '防彈衣', '頭盔', '一定有', '說明'], Object.entries(ENEMIES).filter(([, e]) => e.human).map(([type, e]) => [
     e.name, count(type), e.hp, e.skill ? NPC_SKILL[e.skill].name : '依裝備（弱～強）',

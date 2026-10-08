@@ -1,5 +1,6 @@
 import { SPAWNS, EXTRACTS, RAID_TIME } from './raid.js';
 import { MINE_SPAWNS, MINE_EXTRACTS } from './raid_mine.js';
+import { CITY_SPAWNS, CITY_EXTRACTS } from './raid_city.js';
 
 // 地圖清單。每張地圖：名字、大小、出生點、撤離點、一局多久、說明。地圖本身的生成在 src/sim/mapgen*.js
 // id 會存進存檔和連線訊息，永遠不改
@@ -17,6 +18,12 @@ export const MAPS = {
     desc: '廢棄的礦場山谷：選礦廠的工頭、山上的巨熊、滿是霧屍的坑道。',
     notes: ['東西兩邊是山壁，只有山谷裡走得通', '坑道很窄、很暗，裡面都是霧屍'],
     scavKeys: ['key_magazine', 'key_tunnel'],
+  },
+  city: {
+    id: 'city', name: '市區', w: 220, h: 220, spawns: CITY_SPAWNS, extracts: CITY_EXTRACTS, raidTime: RAID_TIME,
+    desc: '被封鎖的城市：最難、好東西最多。棋盤式的大街，到處是廢車和路障；南邊是河。',
+    notes: ['大樓（公司大樓、百貨公司、醫院、精神病院、警察局、大學教學大樓）這一版還進不去', '南邊的河只有大橋過得去；碼頭的船定時來'],
+    scavKeys: [],
   },
 };
 

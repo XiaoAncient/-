@@ -896,7 +896,7 @@ export class Renderer {
     const map = this.world.map;
     const S = this.sprites;
     const seed = this.world.seed;
-    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD;
+    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF;
     for (let ty = 0; ty < CHUNK; ty++) {
       for (let tx = 0; tx < CHUNK; tx++) {
         const x = cx * CHUNK + tx;
@@ -937,6 +937,9 @@ export class Renderer {
             break;
           case B.CAVE:
             this.drawCave(g, X, Y, x, y);
+            break;
+          case B.ROOF:
+            this.drawRoof(g, X, Y, x, y);
             break;
           case B.ROCK:
             g.drawImage(S.charShadow, X + 2, Y + 7);
@@ -1174,6 +1177,29 @@ export class Renderer {
   }
 
   // 岩壁（坑道、山壁）：粗糙的深灰色石頭，邊緣亮一點
+  // 大樓的屋頂：平的水泥屋頂，邊緣一圈女兒牆，偶爾有通風口、水塔
+  drawRoof(g, X, Y, x, y) {
+    const map = this.world.map;
+    g.fillStyle = '#5a5852';
+    g.fillRect(X, Y, TILE, TILE);
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    if ((x + y) % 2 === 0) g.fillRect(X, Y, TILE, TILE);
+    const edge = (dx, dy) => map.getBlock(x + dx, y + dy) !== B.ROOF;
+    g.fillStyle = '#7a776e';
+    if (edge(0, -1)) g.fillRect(X, Y, TILE, 3);
+    if (edge(-1, 0)) g.fillRect(X, Y, 3, TILE);
+    g.fillStyle = '#3e3c38';
+    if (edge(0, 1)) g.fillRect(X, Y + TILE - 3, TILE, 3);
+    if (edge(1, 0)) g.fillRect(X + TILE - 3, Y, 3, TILE);
+    const h = hash2(x, y, this.world.seed + 41);
+    if (h < 0.04) {
+      g.fillStyle = '#3a3a3e';
+      g.fillRect(X + 4, Y + 4, 8, 8);
+      g.fillStyle = '#26262a';
+      g.fillRect(X + 6, Y + 6, 4, 4);
+    }
+  }
+
   drawCave(g, X, Y, x, y) {
     const map = this.world.map;
     const seed = this.world.seed;

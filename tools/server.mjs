@@ -5,7 +5,7 @@
 //   名字：加入畫面上顯示的伺服器名字
 //   房號：6 位數字，朋友要輸入這個才能加入
 //   連接埠：預設 8788（遊戲只會連這個連接埠，改了朋友會連不上，除非大家都改）
-//   地圖：霧嵐林場、黑石礦場，或「輪流」（每一局換一張）
+//   地圖：霧嵐林場、黑石礦場、市區，或「輪流」（每一局換一張）
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -29,7 +29,7 @@ function loadConfig() {
     名字: typeof cfg.名字 === 'string' && cfg.名字.trim() ? cfg.名字.trim().slice(0, 12) : '霧嵐林場伺服器',
     房號: typeof cfg.房號 === 'string' && /^\d{6}$/.test(cfg.房號) ? cfg.房號 : String(crypto.randomInt(100000, 1000000)),
     連接埠: Number.isInteger(cfg.連接埠) && cfg.連接埠 > 1024 && cfg.連接埠 < 65536 ? cfg.連接埠 : NET_PORT,
-    地圖: ['霧嵐林場', '黑石礦場', '輪流'].includes(cfg.地圖) ? cfg.地圖 : '霧嵐林場',
+    地圖: ['霧嵐林場', '黑石礦場', '市區', '輪流'].includes(cfg.地圖) ? cfg.地圖 : '霧嵐林場',
     模式: ['各自為戰', '合作'].includes(cfg.模式) ? cfg.模式 : '各自為戰',
   };
   fs.mkdirSync(dir, { recursive: true });
@@ -42,7 +42,7 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 
 let host;
 try {
-  host = await startLanHost({ port: cfg.連接埠, bind: process.env.LAN_BIND || '0.0.0.0', code: cfg.房號, name: cfg.名字, map: { 霧嵐林場: 'forest', 黑石礦場: 'mine', 輪流: 'rotate' }[cfg.地圖], mode: cfg.模式 === '合作' ? 'coop' : 'ffa' }).ready;
+  host = await startLanHost({ port: cfg.連接埠, bind: process.env.LAN_BIND || '0.0.0.0', code: cfg.房號, name: cfg.名字, map: { 霧嵐林場: 'forest', 黑石礦場: 'mine', 市區: 'city', 輪流: 'rotate' }[cfg.地圖], mode: cfg.模式 === '合作' ? 'coop' : 'ffa' }).ready;
 } catch (err) {
   console.error(err.code === 'EADDRINUSE' ? `連接埠 ${cfg.連接埠} 被佔用了：是不是已經開了一個伺服器，或遊戲裡正在開房？` : `伺服器開不起來：${err.message}`);
   process.exit(1);

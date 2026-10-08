@@ -31,8 +31,8 @@ function reach(map, sx, sy, keys = true) {
   return (x, y) => seen[Math.floor(y) * map.w + Math.floor(x)] === 1;
 }
 
-test('地圖清單：兩張地圖，不認得的 id 當成霧嵐林場', () => {
-  assert.deepEqual(Object.keys(MAPS), ['forest', 'mine']);
+test('地圖清單：三張地圖，不認得的 id 當成霧嵐林場', () => {
+  assert.deepEqual(Object.keys(MAPS), ['forest', 'mine', 'city']);
   assert.equal(mapDef('mine').name, '黑石礦場');
   assert.equal(cleanMapId('__proto__'), 'forest');
   assert.equal(cleanMapId(5), 'forest');
@@ -180,6 +180,8 @@ test('連線：房主開黑石礦場，加入的人的鏡像世界也是黑石�
   r.newRaid(6);
   assert.equal(r.world.mapId, 'mine');
   r.newRaid(7);
+  assert.equal(r.world.mapId, 'city');
+  r.newRaid(8);
   assert.equal(r.world.mapId, 'forest');
   // 亂給的地圖：霧嵐林場
   assert.equal(new GameHost({ seed: 5, code: '123456', map: { x: 1 } }).world.mapId, 'forest');

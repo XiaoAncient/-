@@ -263,7 +263,7 @@ function rollDrops(world, loot, def, ammoId, spawn) {
   for (const d of [...(def.drops ?? []), ...(spawn.drops ?? [])]) if (loot.float() < d.chance) items.push(makeItem(world, d.id, 1));
   // 拾荒者：很少數身上有某個上鎖房間的鑰匙（不知道從哪撿來的）
   const keys = world.mapDef?.scavKeys ?? SCAV_KEYS;
-  if (def === ENEMIES.scav && loot.chance(SCAV_KEY_CHANCE)) items.push(makeItem(world, keys[loot.int(0, keys.length - 1)], 1));
+  if (def === ENEMIES.scav && loot.chance(SCAV_KEY_CHANCE) && keys.length) items.push(makeItem(world, keys[loot.int(0, keys.length - 1)], 1)); // 市區還沒有鑰匙
   return items;
 }
 const SCAV_KEY_CHANCE = 0.03;

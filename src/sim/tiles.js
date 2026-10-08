@@ -1,7 +1,7 @@
 // 地圖分兩層：地面（floor）與地物（block）。
 // 視線、碰撞、子彈、聲音都讀這張表，規則只寫在這裡。
 
-export const F = { GRASS: 0, DIRT: 1, GRAVEL: 2, WOOD: 3, CONCRETE: 4, WATER: 5, RAIL: 6, PLANK: 7 };
+export const F = { GRASS: 0, DIRT: 1, GRAVEL: 2, WOOD: 3, CONCRETE: 4, WATER: 5, RAIL: 6, PLANK: 7, ASPHALT: 8 };
 
 // noiseMul：腳步聲倍率　speedMul：移動速度倍率
 export const FLOOR_INFO = [
@@ -13,6 +13,7 @@ export const FLOOR_INFO = [
   { name: '淺水', noiseMul: 1.3, speedMul: 0.55 },
   { name: '鐵軌', noiseMul: 1.2, speedMul: 1 },
   { name: '木板橋', noiseMul: 1.6, speedMul: 1 }, // 會嘎吱響
+  { name: '柏油路', noiseMul: 1.0, speedMul: 1 },
 ];
 
 export const B = {
@@ -45,6 +46,7 @@ export const B = {
   MAPTABLE: 25, // 安全屋的地圖桌（看所有地圖）
   BOARD: 26, // 安全屋牆上的筆記（基礎知識）
   BARRIER_DMG: 27, // 被打到一半的沙包（一樣擋子彈，再打就沒了）
+  ROOF: 28, // 大樓的屋頂（市區：外面只看得到大樓的外殼，和牆一樣擋住一切）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -77,6 +79,7 @@ export const BLOCK_INFO = [
   { name: '地圖桌', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '牆上的筆記', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '破掉的沙包', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '大樓', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）
@@ -87,11 +90,11 @@ export const OPAQUE = Uint8Array.from(BLOCK_INFO, (b) => (b.opaque ? 1 : 0));
 
 export const BULLETPROOF = Uint8Array.from(BLOCK_INFO, (b) => (b.bulletproof ? 1 : 0));
 // 牆、關著的門、窗會讓聲音變小
-export const SOUNDPROOF = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.DOOR || i === B.WINDOW || i === B.LOCKED || i === B.CAVE ? 1 : 0));
+export const SOUNDPROOF = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.DOOR || i === B.WINDOW || i === B.LOCKED || i === B.CAVE || i === B.ROOF ? 1 : 0));
 // 貼身時灌木藏不住人，但牆和樹還是擋
 export const OPAQUE_NO_BUSH = Uint8Array.from(BLOCK_INFO, (b, i) => (b.opaque && i !== B.BUSH ? 1 : 0));
 // 伸手拿東西、開門時會被什麼擋住（不能隔著牆或窗戶搜刮）
-export const REACH_BLOCK = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.LOCKED || i === B.CAVE ? 1 : 0));
+export const REACH_BLOCK = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.LOCKED || i === B.CAVE || i === B.ROOF ? 1 : 0));
 
 // 圓形地物：只有中間的樹幹／石頭本體擋視線和移動，不是整格。
 // 這樣樹林裡看得到樹與樹之間的縫隙，每棵樹後面拖著一條影子。

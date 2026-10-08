@@ -48,6 +48,7 @@ const BUILDING_NAMES = {
 const CONTAINER_COLOR = { crate: '#b07a3a', cabinet: '#d8b878', medbox: '#f0f0f0', gunbox: '#6aa84a', safe: '#f0c830', stash: '#c0d890' };
 const CONTAINER_NAME = { crate: '木箱', cabinet: '櫃子', medbox: '醫療櫃', gunbox: '武器箱', safe: '保險箱', stash: '藏匿點（每局隨機）' };
 const EXTRACT_TYPE = { always: '常駐', random: '隨機開放', generator: '要啟動發電機', timed: '最後 5 分鐘', train: '火車進站時', key: '要帶鑰匙' };
+const extractType = (e) => e.typeText ?? EXTRACT_TYPE[e.type];
 
 // 長句子切成好幾行
 function wrap(text, n) {
@@ -313,7 +314,7 @@ export function renderOverview(renderer, world, opts = {}) {
   label(g, '撤離點', lx, ly, '#e8dcb4', 15, 'left');
   ly += 24;
   for (const e of extractDefs(world)) {
-    label(g, `${e.id} ${e.name}：${EXTRACT_TYPE[e.type]}`, lx, ly, '#7af098', 12, 'left');
+    label(g, `${e.id} ${e.name}：${extractType(e)}`, lx, ly, '#7af098', 12, 'left');
     ly += 18;
     for (const line of wrap(e.desc ?? '', 22)) {
       label(g, line, lx + 12, ly, '#b8c8b8', 11, 'left');

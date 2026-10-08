@@ -256,7 +256,7 @@ export class Menu {
     if (info.error) return line(info.error, 'note');
     if (!running) return;
     if (info.note) line(info.note, 'note');
-    line(`你的房間開著（地圖：${{ forest: '霧嵐林場', mine: '黑石礦場', rotate: '輪流' }[info.map] ?? '霧嵐林場'}，${info.mode === 'coop' ? '合作：大家同一隊' : '各自為戰'}）。請朋友在安全屋的出發門 →「連線伺服器」輸入：`);
+    line(`你的房間開著（地圖：${{ ...MAP_NAME, rotate: '輪流' }[info.map] ?? '霧嵐林場'}，${info.mode === 'coop' ? '合作：大家同一隊' : '各自為戰'}）。請朋友在安全屋的出發門 →「連線伺服器」輸入：`);
     line(`房號　${info.code}`, 'big');
     line(`IP　${info.ips.length ? info.ips.join(' 或 ') : '找不到這台電腦的區網 IP'}`, 'big');
     line('朋友要在同一個區網（同一個 Wi-Fi 或路由器）。第一次開房時 Windows 可能會問要不要允許連線，請選「私人網路」允許。', 'note');

@@ -85,7 +85,7 @@ async function api(req, res, urlPath, body) {
     let mode = 'ffa'; // 各自為戰／合作
     try {
       const obj = JSON.parse(body || '{}');
-      if (obj && typeof obj === 'object' && ['forest', 'mine', 'rotate'].includes(obj.map)) map = obj.map;
+      if (obj && typeof obj === 'object' && ['forest', 'mine', 'city', 'rotate'].includes(obj.map)) map = obj.map;
       if (obj && typeof obj === 'object' && obj.mode === 'coop') mode = 'coop';
     } catch {
       // 格式不對：用預設

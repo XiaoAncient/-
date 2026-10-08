@@ -5,7 +5,7 @@ import { B, BLOCK_INFO } from './tiles.js';
 import { lineClear } from './visibility.js';
 
 // 撤離範圍會被什麼隔開：牆、岩壁、門（樹、石頭不算：撤離點本來就在樹林邊）
-const EXTRACT_WALL = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.CAVE || i === B.LOCKED || i === B.DOOR ? 1 : 0));
+const EXTRACT_WALL = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.CAVE || i === B.LOCKED || i === B.DOOR || i === B.ROOF ? 1 : 0));
 import { Rng } from './rng.js';
 import { emitNoise } from './noise.js';
 import { mapDef } from '../data/maps.js';

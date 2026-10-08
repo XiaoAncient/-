@@ -701,6 +701,7 @@ export function buildSprites() {
     variants(4, (v) => floorTile('#1c2a30', [['#233439', 0.2], ['#2c4047', 0.05]], 600 + v, waterRipples)),
     variants(4, (v) => floorTile('#403e39', [['#4d4b45', 0.2], ['#33312d', 0.16]], 700 + v, railTrack)),
     variants(4, (v) => floorTile('#665036', [['#6f5a3e', 0.1], ['#5a4630', 0.1]], 800 + v, bridgePlanks)),
+    variants(4, (v) => floorTile('#2e3033', [['#35373a', 0.16], ['#27292c', 0.14], ['#3d3f42', 0.03]], 900 + v, concreteCrack)), // 柏油路
   ];
   // 樹：深、偏藍綠，比較大；灌木：偏黃綠，比較小——一眼分得出來
   const leaf = { base: hex('#1e2b1f'), mid: hex('#253526'), hi: hex('#32472f'), low: hex('#151f16') };

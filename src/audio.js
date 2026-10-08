@@ -423,6 +423,7 @@ export class Sound {
         this.burst({ ...s, vol: s.vol * 0.9 }, 0.14, 0.01, c(3000));
         break;
       case F.CONCRETE:
+      case F.ASPHALT:
         // 水泥：短而清脆
         this.burst({ ...s, vol: s.vol * 0.7 }, 0.035, 0.001, c(5000));
         this.tone(s, 'sine', 120, 70, 0.05, s.vol * 0.4, 700);

@@ -11,6 +11,8 @@ import { ENEMIES } from '../data/enemies.js';
 
 // 撤離點的名字（這張地圖的）
 const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
+// 定時來的撤離點：火車「進站」、船「靠岸」
+const arriveWord = (world, id) => extractDefs(world).find((e) => e.id === id)?.arrive ?? '進站';
 
 // 開這個鎖的鑰匙叫什麼
 const lockKeyName = (lock) => Object.values(ITEMS).find((d) => d.cat === 'key' && d.lock === lock)?.name ?? '鑰匙';
@@ -223,7 +225,7 @@ export class Hud {
       else if (ev.type === 'extinguish' && ev.id === p.id) this.toast('火熄了', '#8ad4f8', 1.4);
       else if (ev.type === 'notice' && ev.id === p.id) this.toast(ev.text, '#d6cfbf', 1.6);
       else if (ev.type === 'join' && ev.id !== p.id && world.mirror) this.toast(`${String(ev.name).slice(0, 12)} 加入了這一局`, '#8ad4f8', 2);
-      else if (ev.type === 'extractOpen' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}進站了！停 60 秒`, '#7af098', 3);
+      else if (ev.type === 'extractOpen' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}${arriveWord(world, ev.extract)}了！停 60 秒`, '#7af098', 3);
       else if (ev.type === 'extractClose' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}開走了`, '#d6cfbf', 2);
       else if (ev.type === 'extractOpen' && ev.kind === 'generator') this.toast('流籠可以用了', '#7af098', 2.5);
       else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
@@ -304,7 +306,7 @@ export class Hud {
         let info = '';
         if (s.state === 'open') info = s.left !== null ? `${dist} m　剩 ${Math.ceil(s.left)} 秒` : e.type === 'key' ? `${dist} m（有鑰匙）` : `${dist} m`;
         else if (s.state === 'closed') info = e.type === 'random' ? '這一局沒開' : '今天沒有了';
-        else if (e.type === 'train') info = `${clock(s.at - world.time)} 後進站`;
+        else if (e.type === 'train') info = `${clock(s.at - world.time)} 後${e.arrive ?? '進站'}`;
         else if (e.type === 'generator') info = s.state === 'soon' ? `暖機中 ${Math.ceil(s.left)} 秒` : '要先啟動發電機';
         else if (e.type === 'key') info = carries(p, e.key) ? `${dist} m（有鑰匙）` : `要「${ITEMS[e.key]?.name ?? '鑰匙'}」`;
         const row = el.extracts[i];

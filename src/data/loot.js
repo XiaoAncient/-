@@ -159,6 +159,14 @@ export const FIND_SITE = {
   dorm: { cabinet: [one('loot_phone', 0.1)] },
   railoffice: { cabinet: [one('loot_laptop', 0.3)] },
   damhouse: { cabinet: [one('loot_laptop', 0.3)] },
+  // 市區
+  gunshop: { gunbox: [one('pistol_45', 0.25), one('shotgun_police', 0.12), one('rifle_marksman', 0.08), one('smg_rapid', 0.06), { id: 'ammo_40mm', chance: 0.1, n: [1, 3] }] }, // 槍械店
+  jewelry: { safe: [one('loot_jewelry', 0.5), one('loot_luxwatch', 0.35), one('loot_art', 0.05)], cabinet: [one('loot_luxwatch', 0.1), one('loot_jewelry', 0.1)] }, // 銀樓
+  bank: { safe: [one('loot_luxwatch', 0.2), one('loot_jewelry', 0.2), one('loot_art', 0.06)], cabinet: [one('loot_laptop', 0.2)] }, // 銀行（金庫）
+  office: { cabinet: [one('loot_laptop', 0.3), one('loot_phone', 0.2)], safe: [one('loot_laptop', 0.3)] }, // 辦公室
+  store: { cabinet: [one('loot_phone', 0.15)] }, // 便利商店
+  apartment: { cabinet: [one('loot_phone', 0.1), one('loot_jewelry', 0.03)] }, // 公寓
+  library: { cabinet: [one('loot_laptop', 0.1)] }, // 大學圖書館
 };
 export const FIND_DROPS = {
   scav: [one('loot_phone', 0.03)],

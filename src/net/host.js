@@ -6,7 +6,7 @@ import { timeLeft, raidTime } from '../sim/raid.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
 import { WEAPONS } from '../data/items.js';
 import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, LOBBY_AUTO_START, cleanName, cleanCode, mergeInputs, holdInput, r3, THROW_CODES } from './protocol.js';
-import { mapDef, cleanMapId } from '../data/maps.js';
+import { mapDef, cleanMapId, MAP_IDS } from '../data/maps.js';
 import { ITEMS, RARITY } from '../data/items.js';
 import { OPAQUE, OPAQUE_NO_BUSH } from '../sim/tiles.js';
 import { lineClear, coverHides } from '../sim/visibility.js';
@@ -50,8 +50,8 @@ export class GameHost {
   newRaid(seed) {
     this.raidNo++;
     this.seed = seed >>> 0;
-    // 輪流：第 1 局霧嵐林場、第 2 局黑石礦場…
-    this.mapId = this.mapMode === 'rotate' ? (this.raidNo % 2 === 1 ? 'forest' : 'mine') : this.mapMode;
+    // 輪流：第 1 局霧嵐林場、第 2 局黑石礦場、第 3 局市區…
+    this.mapId = this.mapMode === 'rotate' ? MAP_IDS[(this.raidNo - 1) % MAP_IDS.length] : this.mapMode;
     this.world = createWorld(this.seed, null, { players: 0, map: this.mapId });
     this.world.coop = this.mode === 'coop';
     this.phase = this.useLobby ? 'lobby' : 'raid'; // 大廳時遊戲不跑、時間不算

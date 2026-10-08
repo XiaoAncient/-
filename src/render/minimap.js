@@ -14,6 +14,7 @@ const FLOOR_COLOR = {
   [F.WATER]: [40, 70, 84],
   [F.RAIL]: [84, 80, 74],
   [F.PLANK]: [112, 90, 62],
+  [F.ASPHALT]: [52, 54, 58],
 };
 const BLOCK_COLOR = {
   [B.WALL]: [196, 184, 150],
@@ -29,6 +30,7 @@ const BLOCK_COLOR = {
   [B.BARRIER]: [160, 140, 96],
   [B.BARRIER_DMG]: [140, 120, 84],
   [B.WRECK]: [130, 82, 60],
+  [B.ROOF]: [120, 116, 108],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
 // 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）
