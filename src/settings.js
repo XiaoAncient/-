@@ -4,6 +4,7 @@ const KEY = 'mist-forest.settings';
 
 export const DEFAULTS = {
   volume: 70, // 主音量 0~100
+  ambience: 60, // 背景音（風聲、環境音）0~100
   sensitivity: 100, // 滑鼠靈敏度 20~300（%）
   shake: true, // 開槍時鏡頭晃動
   ripples: true, // 聲音提示（看不到的聲音顯示成漣漪）
@@ -33,6 +34,7 @@ export function loadSettings() {
     // 讀不到就用預設值
   }
   out.volume = Math.max(0, Math.min(100, Number(out.volume) || 0));
+  out.ambience = Math.max(0, Math.min(100, Number(out.ambience) || 0));
   out.sensitivity = Math.max(20, Math.min(300, Number(out.sensitivity) || 100));
   // 伺服器清單：只留下格式正確的（IP 只能有英數字、點、減號，房號 6 位數字）
   out.servers = (Array.isArray(out.servers) ? out.servers : [])

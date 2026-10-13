@@ -116,6 +116,7 @@ let debug = params.has('debug');
 
 function applySettings() {
   sound.setVolume(settings.volume / 100);
+  sound.setAmbience(settings.ambience / 100);
   input.sensitivity = settings.sensitivity / 100;
   renderer.applySettings({ gore: settings.gore, shake: settings.shake, ripples: settings.ripples, damageNumbers: settings.damageNumbers });
   hud.setHints(settings.hints);
@@ -1043,6 +1044,8 @@ function startLoop() {
       } else if (state === 'playing' && world.over && world.over.extracted) showExtract();
       else if (state === 'playing' && world.over && world.time - world.player.deathTime > 1.2) showDeath();
     }
+    // 背景音：遊戲畫面才有（標題畫面淡出）
+    sound.update(world, dt, state !== 'title');
     inv.update(world);
     if (profile) shop.update(world, profile);
     const uiOpen = inv.open || shop.open;

@@ -750,6 +750,7 @@ export function updateZombie(world, e, dt) {
   if (e.zstate === 'in') {
     const t = nearestStanding(world, e);
     e.rageId = t ? t.id : null;
+    groan(world, e, dt); // 追過來的時候也會低吼（野狗是低咆）
     if (def.scream) scream(world, e, def, t, dt);
     if (def.spit && spit(world, e, def, t, dt)) {
       e.moveSpeed = 0;
