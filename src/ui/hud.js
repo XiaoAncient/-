@@ -287,6 +287,7 @@ export class Hud {
     if (ev.type === 'zround') this.toast(ev.dogs ? `第 ${ev.round} 回合：野狗！` : `第 ${ev.round} 回合`, '#e0302a', 3);
     else if (ev.type === 'zperk' && ev.id === p.id && PERKS[ev.perk]) this.toast(`喝了${PERKS[ev.perk].name}：${PERKS[ev.perk].desc}`, PERKS[ev.perk].color, 3);
     else if (ev.type === 'downed' && ev.id === p.id && !world.coop) this.toast('倒下了：自救中…（能力飲料都沒了）', '#ff5a3a', 2.5);
+    else if (ev.type === 'zammo' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`${WEAPONS[ev.weapon].name}：子彈補滿了`, '#d6cfbf', 2);
     else if (ev.type === 'zpower') this.toast('發電機開了：能力飲料機可以用了', '#e8c84a', 3);
     else if (ev.type === 'zpickup' && DROP_NAMES[ev.kind]) this.toast(`${DROP_NAMES[ev.kind]}！`, '#7af098', 2.5);
     else if (ev.type === 'revived' && ev.id === p.id && ev.by === p.id) this.toast('自救：你自己站起來了（能力飲料都沒了）', '#7af098', 2.5);
@@ -467,6 +468,8 @@ export class Hud {
     else if (target && target.kind === 'zperk') {
       const k = PERKS[target.perk];
       text = target.has ? `已經喝過${k.name}了` : !target.power ? `${k.name}：沒有電（先去停屍間開發電機）` : `E　喝${k.name}（${target.price} 分）：${k.desc}`;
+    } else if (target && target.kind === 'zammo') {
+      text = !target.weapon ? '彈藥箱：手上要拿著槍' : target.used ? '彈藥箱：這一回合用過了' : `E　彈藥箱：補滿 ${WEAPONS[target.weapon].name}（${target.price} 分，每回合一次）`;
     } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : 'E　開啟發電機（能力飲料機要有電才能用）';
     else if (target && target.kind === 'zbox') {
       if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;

@@ -417,7 +417,7 @@ export class Sound {
       else if (ev.type === 'zroundEnd') this.roundEnd();
       else if (ev.type === 'zboard') this.board(world, ev, p);
       else if (ev.type === 'zbox') this.mysteryBox(world, ev, p);
-      else if (ev.type === 'zgun' && ev.id === p.id) this.racked();
+      else if ((ev.type === 'zgun' || ev.type === 'zammo') && ev.id === p.id) this.racked();
       else if (ev.type === 'zbuy' && ev.id === p.id) this.chalk();
       else if (ev.type === 'zdoor') this.buyDoor(world, ev, p);
       else if (ev.type === 'zperk' && ev.id === p.id) this.drink();

@@ -976,6 +976,9 @@ export class Renderer {
           case B.PERK:
             this.drawPerk(g, X, Y, x, y);
             break;
+          case B.AMMOBOX:
+            this.drawAmmoBox(g, X, Y);
+            break;
           case B.BOARDS_0:
           case B.BOARDS_0 + 1:
           case B.BOARDS_0 + 2:
@@ -1294,6 +1297,24 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(x + Math.cos(a) * 7, y + Math.sin(a) * 7, r, 0, TAU);
     ctx.fill();
+  }
+
+  // 彈藥箱：軍綠色的鐵箱，黃色的字
+  drawAmmoBox(g, X, Y) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 2, Y + 4, 14, 12);
+    g.fillStyle = '#3e4a2c';
+    g.fillRect(X + 1, Y + 3, 14, 11);
+    g.fillStyle = '#56643c';
+    g.fillRect(X + 1, Y + 3, 14, 3);
+    g.fillStyle = '#22281a';
+    g.fillRect(X + 1, Y + 6, 14, 1);
+    g.fillRect(X + 7, Y + 3, 2, 3);
+    g.font = 'bold 7px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#e8c84a';
+    g.fillText('彈', X + 8, Y + 10.5);
   }
 
   // 能力飲料機：彩色的販賣機，上面一個字（命、彈、速、救、耐）

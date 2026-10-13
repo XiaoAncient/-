@@ -67,6 +67,7 @@ const S = {
   // 殭屍模式
   zround: { round: 'n', dogs: 'bool' },
   zperk: { id: 'id', perk: 'perk' },
+  zammo: { id: 'id', weapon: 'gun' },
   zpower: { by: 'id' },
   zdrop: { kind: 'drop', x: 'pos', y: 'pos' },
   zpickup: { kind: 'drop', by: 'id' },

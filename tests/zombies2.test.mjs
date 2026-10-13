@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, stepWorldMulti, emptyInput, addPlayer } from '../src/sim/world.js';
-import { ZM, skipToRound, addDrop, openBuyDoor, roundHp, pickType, dogCount } from '../src/sim/zombies.js';
+import { ZM, skipToRound, addDrop, openBuyDoor, roundHp, pickType, dogCount, reserveFor, ammoBoxPrice, giveWeapon } from '../src/sim/zombies.js';
 import { B, boardsAt } from '../src/sim/tiles.js';
-import { PERKS, PERK_SPOTS, GENERATOR, ASYLUM_SPAWNS, BUY_DOORS, AREAS } from '../src/data/asylum.js';
+import { PERKS, PERK_SPOTS, GENERATOR, ASYLUM_SPAWNS, BUY_DOORS, AREAS, AMMO_SPOTS, AMMO_BOX, WALL_BUYS } from '../src/data/asylum.js';
 import { generateAsylum } from '../src/sim/mapgen_asylum.js';
 import { findInteractable } from '../src/sim/containers.js';
 import { dealDamage, startReload, DOWNED, SELF_REVIVE, reviveTime } from '../src/sim/combat.js';
@@ -80,6 +80,69 @@ test('療養院：發電機和每一台能力飲料機都摸得到（開了門�
     assert.equal(map.getBlock(k.x, k.y), B.PERK);
     assert.ok(near(k), `${PERKS[k.perk].name} 摸得到`);
   }
+  for (const c of AMMO_SPOTS) {
+    assert.equal(map.getBlock(c.x, c.y), B.AMMOBOX);
+    assert.ok(near(c), '彈藥箱摸得到');
+  }
+});
+
+test('平衡（0.30.2）：第 9 回合之後生命每回合 ×1.05；神秘箱的槍備彈是彈匣 × 8，牆上的槍、開局的手槍照舊', () => {
+  assert.equal(roundHp(9), 260);
+  assert.ok(Math.abs(roundHp(30) - 260 * 1.05 ** 21) < 1e-9);
+  assert.equal(reserveFor('pistol_old'), 40);
+  assert.equal(reserveFor('rifle_carbine'), 50, '牆上的槍：彈匣 × 5');
+  assert.equal(reserveFor('pistol_revolver'), 30, '牆上買得到的（神秘箱也有）照牆上的');
+  assert.equal(reserveFor('rifle_ar'), 240);
+  assert.equal(reserveFor('lmg_556'), 400, '最多 400');
+  assert.equal(reserveFor('sniper_bolt'), 50, '狙擊槍至少 50');
+  assert.equal(reserveFor('shotgun_police'), 56);
+  assert.equal(reserveFor('launcher_40'), 8);
+});
+
+test('彈藥箱：補滿手上那把槍（神秘箱的槍 1500、牆上的槍半價、開局的手槍 300），每一回合每個人一次', () => {
+  const world = calm();
+  const p = world.player;
+  world.zm.round = 3;
+  p.pts = 10000;
+  beside(world, p, AMMO_SPOTS[0]);
+  assert.equal(findInteractable(world, p).kind, 'zammo');
+  // 子彈是滿的：不收錢
+  pressE(world);
+  assert.equal(p.pts, 10000);
+  // 開局的手槍
+  p.weapons[1].mag = 0;
+  p.inv = p.inv.filter((s) => s.id !== 'ammo_9mm');
+  assert.equal(findInteractable(world, p).price, AMMO_BOX.starter);
+  pressE(world);
+  assert.equal(p.pts, 10000 - AMMO_BOX.starter);
+  assert.equal(p.weapons[1].mag, 8);
+  assert.equal(p.inv.filter((s) => s.id === 'ammo_9mm').reduce((n, s) => n + s.n, 0), 40);
+  // 同一回合不能再用
+  p.weapons[1].mag = 0;
+  const pts = p.pts;
+  assert.equal(findInteractable(world, p).used, true);
+  pressE(world);
+  assert.equal(p.pts, pts);
+  assert.equal(p.weapons[1].mag, 0);
+  // 下一回合：神秘箱的槍 1500
+  world.zm.round = 4;
+  giveWeapon(world, p, 'rifle_ar');
+  p.weapons[0].mag = 3;
+  p.inv = p.inv.filter((s) => s.id !== 'ammo_762');
+  assert.equal(ammoBoxPrice('rifle_ar'), AMMO_BOX.price);
+  pressE(world);
+  assert.equal(p.pts, pts - AMMO_BOX.price);
+  assert.equal(p.weapons[0].mag, 30);
+  assert.equal(p.inv.filter((s) => s.id === 'ammo_762').reduce((n, s) => n + s.n, 0), 240);
+  // 牆上的槍：半價
+  const wb = WALL_BUYS.find((g) => g.weapon === 'smg_worn');
+  assert.equal(ammoBoxPrice('smg_worn'), Math.ceil(wb.price / 2));
+  // 拿著刀：不行
+  world.zm.round = 5;
+  p.slot = 2;
+  const pts2 = p.pts;
+  pressE(world);
+  assert.equal(p.pts, pts2);
 });
 
 test('能力飲料：沒電只有自救能喝；開了發電機才能喝其他的；生命上限、換彈快、射速快、耐力都有效；最多 4 種', () => {

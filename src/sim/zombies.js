@@ -1,7 +1,7 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES } from '../data/asylum.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
 import { windowOut } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
@@ -84,9 +84,9 @@ export function roundCount(r, n = 1) {
   return Math.round((4 + 2 * r + 0.12 * r * r) * (1 + 0.5 * (Math.max(1, n) - 1)));
 }
 
-// 霧屍這一回合的生命：第 9 回合以前每回合 +25，之後每回合 ×1.07
+// 霧屍這一回合的生命：第 9 回合以前每回合 +25，之後每回合 ×1.05
 export function roundHp(r) {
-  return r <= 9 ? 60 + 25 * (r - 1) : 260 * 1.07 ** (r - 9);
+  return r <= 9 ? 60 + 25 * (r - 1) : 260 * 1.05 ** (r - 9);
 }
 
 // 這一隻是哪一種：爬屍第 3 回合、跑屍第 4、爆屍第 5、吐酸屍第 8、盔甲屍第 9、尖叫者第 10 回合開始
@@ -225,11 +225,21 @@ export function ammoFor(id) {
 }
 
 // 買槍時給多少備用子彈
+//   牆上的槍、開局的手槍：彈匣 × 5（30～300）　神秘箱的槍：彈匣 × 8（霰彈槍、狙擊槍至少 50，最多 400）
 export function reserveFor(id) {
   const d = WEAPONS[id];
   if (d.launcher) return 8;
   if (d.type === 'bow') return 20;
+  if (Object.hasOwn(BOX_POOL, id) && !WALL_GUNS.has(id)) return Math.min(400, Math.max(d.type === 'shotgun' || d.type === 'sniper' ? 50 : 30, d.mag * 8));
   return Math.min(300, Math.max(30, d.mag * 5));
+}
+const WALL_GUNS = new Set(WALL_BUYS.map((g) => g.weapon));
+
+// 彈藥箱：補滿手上那把槍要多少分（牆上的槍：牆上補子彈的價錢；開局的手槍 300；其他（神秘箱的槍）1500）。每一回合每個人用一次
+export function ammoBoxPrice(id) {
+  const wb = WALL_BUYS.find((g) => g.weapon === id);
+  if (wb) return Math.ceil(wb.price / 2);
+  return id === 'pistol_old' ? AMMO_BOX.starter : AMMO_BOX.price;
 }
 
 function ammoCount(p, ammoId) {
@@ -313,6 +323,18 @@ export function zombieUse(world, p, t) {
     openBuyDoor(world, i, p);
   } else if (t.kind === 'zbox') {
     useBox(world, p);
+  } else if (t.kind === 'zammo') {
+    const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
+    if (!cw) return notice(world, p, '手上要拿著槍');
+    if ((p.zammoRound ?? -1) === zm.round) return notice(world, p, '彈藥箱這一回合用過了（下一回合再來）');
+    if (ammoFull(p, cw.id)) return notice(world, p, '子彈已經是滿的');
+    const price = ammoBoxPrice(cw.id);
+    if (p.pts < price) return notice(world, p, `分數不夠（要 ${price}）`);
+    addPoints(world, p, -price);
+    p.zammoRound = zm.round;
+    cw.mag = WEAPONS[cw.id].mag;
+    fillAmmo(world, p, cw.id);
+    world.events.push({ type: 'zammo', id: p.id, weapon: cw.id });
   } else if (t.kind === 'zperk') {
     buyPerk(world, p, t.perk);
   } else if (t.kind === 'zpower') {
@@ -1088,6 +1110,10 @@ export function zombieTargetAt(world, p, x, y, b) {
     return { kind: 'zperk', x, y, perk: k.perk, price: perkPrice(world, k.perk), has: (p.perks ?? []).includes(k.perk), power: Boolean(zm?.power) || k.perk === 'revive' };
   }
   if (b === B.GENERATOR) return { kind: 'zpower', x, y, on: Boolean(zm?.power) };
+  if (b === B.AMMOBOX) {
+    const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
+    return { kind: 'zammo', x, y, weapon: cw ? cw.id : null, price: cw ? ammoBoxPrice(cw.id) : 0, used: (p.zammoRound ?? -1) === (zm?.round ?? 0) };
+  }
   if (b === B.MYSTERYBOX) {
     const r = zm?.box.roll;
     return { kind: 'zbox', x, y, price: BOX_PRICE, rolling: Boolean(r), mine: Boolean(r) && r.owner === p.id, ready: Boolean(r) && r.t >= ZM.boxRoll && !r.teddy, weapon: r && r.t >= ZM.boxRoll ? r.weapon : null };

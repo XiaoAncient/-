@@ -40,7 +40,7 @@ const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, char
 //   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
-const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
+const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog']);
 
@@ -561,7 +561,10 @@ export class GameHost {
     if (p.burn) me.bn = r3(Math.max(0.05, p.burn.t));
     if (p.downed) me.dn = [r3(p.downed.t), r3(p.downed.revive)];
     if (p.reviving) me.rv = r3(Math.min(1, p.reviving.t / reviveTime(p)));
-    if (this.world.zm) me.zp = p.perks ?? []; // 殭屍模式：喝了哪些能力飲料
+    if (this.world.zm) {
+      me.zp = p.perks ?? []; // 殭屍模式：喝了哪些能力飲料
+      me.za = p.zammoRound ?? -1; // 哪一回合用過彈藥箱
+    }
     return me;
   }
 }

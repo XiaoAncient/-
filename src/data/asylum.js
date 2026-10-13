@@ -75,6 +75,11 @@ export const PERKS = {
 };
 export const PERK_MAX = 4;
 
+// 彈藥箱（每一區一個）：花分數補滿手上那把槍（彈匣＋備彈），每一回合每個人用一次。
+// 牆上的槍：牆上補子彈的價錢（半價）；開局的老舊手槍 starter；其他的槍（神秘箱的）price
+export const AMMO_BOX = { price: 1500, starter: 300 };
+export const AMMO_SPOTS = [at(1, 21), at(1, 13), at(28, 21), at(49, 1)];
+
 // 掉落道具（打死殭屍偶爾掉，走過去就撿到，大家一起生效）
 export const DROP_KINDS = ['ammo', 'insta', 'double', 'nuke', 'carpenter'];
 export const DROP_NAMES = { ammo: '彈藥補滿', insta: '一擊必殺', double: '雙倍分數', nuke: '全場爆炸', carpenter: '木板全修' };

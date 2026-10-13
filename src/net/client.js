@@ -178,6 +178,7 @@ function applyMe(world, me) {
     ? { uid: int(me.us.uid), id: me.us.id, t: num(me.us.t), total: Math.max(0.01, num(me.us.total, 1)) }
     : null;
   if (me.res && typeof me.res === 'object') p.result = cleanResult(me.res);
+  if (Number.isInteger(me.za)) p.zammoRound = me.za;
   if (Array.isArray(me.zp)) p.perks = [...new Set(me.zp.filter((k) => typeof k === 'string' && Object.hasOwn(PERKS, k)))].slice(0, PERK_MAX); // 殭屍模式：喝了哪些能力飲料
   if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
   if (me.inv && typeof me.inv === 'object') {

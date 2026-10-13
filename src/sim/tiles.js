@@ -58,6 +58,7 @@ export const B = {
   MYSTERYBOX: 41, // 神秘箱
   BED: 42, // 病床（擺設）
   PERK: 43, // 能力飲料機（殭屍模式；哪一種看位置，見 data/asylum.js）
+  AMMOBOX: 44, // 彈藥箱（殭屍模式：花分數補滿手上那把槍，每回合一次）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -101,6 +102,7 @@ export const BLOCK_INFO = [
   { name: '神秘箱', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '病床', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
   { name: '能力飲料機', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '彈藥箱', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）
