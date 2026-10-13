@@ -1,5 +1,6 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
 // 共 141 件：武器 31、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 11、配件 8。
+// 另外還有殭屍模式專用的 14 件（zombieOnly：武器 9、彈藥 4、投擲物 1），帶不出殭屍模式。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
 // 稀有度：顏色、武器的基礎爆頭率、搜刮時揭露要花的秒數
@@ -27,6 +28,9 @@ export const WEAPON_TYPES = {
 };
 
 export const CALIBERS = { '9mm': '9mm', '45': '.45', '12g': '12 號', '556': '5.56mm', '762': '7.62mm', '308': '.308', bolt: '弩箭', '40mm': '40mm 榴彈' };
+// 殭屍模式專用的口徑：介面顯示用（不放進 CALIBERS，主遊戲的說明書不會列出來）
+export const Z_CALIBERS = { cell: '霧光電池', gas: '壓縮氣罐', tesla: '雷電電池', nail: '釘子' };
+export const CALIBER_NAME = { ...CALIBERS, ...Z_CALIBERS };
 
 // 彈藥：每個口徑三階（普通 → 穿甲 → 高穿甲），越好的越稀有（弩箭兩種，40mm 榴彈只有一種）。
 // pen：穿甲等級，和護甲等級比較（見 combat.js 的穿甲表）　dmgMul：傷害倍率（穿甲彈對肉體傷害稍低）
@@ -56,6 +60,7 @@ export const AMMO = {
   ammo_cell: { name: '霧光電池', caliber: 'cell', tier: 1, pen: 3, dmgMul: 1, rarity: 'epic', stack: 40, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：霧光槍用的。' },
   ammo_gas: { name: '壓縮氣罐', caliber: 'gas', tier: 1, pen: 6, dmgMul: 1, rarity: 'epic', stack: 12, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：氣爆炮用的。' },
   ammo_tesla: { name: '雷電電池', caliber: 'tesla', tier: 1, pen: 6, dmgMul: 1, rarity: 'epic', stack: 15, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：雷電槍用的。' },
+  ammo_nail: { name: '釘條', caliber: 'nail', tier: 1, pen: 2, dmgMul: 1, rarity: 'uncommon', stack: 100, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：氣動釘槍用的。' },
   ammo_40mm: { name: '40mm 榴彈', caliber: '40mm', tier: 1, pen: 3, dmgMul: 1, rarity: 'rare', stack: 6, noPool: true, value: 300, desc: '榴彈發射器用的高爆榴彈。要飛出去 3 格以上才會爆。' },
 };
 
@@ -218,10 +223,7 @@ export const WEAPONS = {
     damage: 26, pellets: 1, rpm: 750, auto: true, mag: 30, reload: 2.0, // 60 Hz 下實際約 720（720 剛好在邊界上會變成 600）
     spread: 3.8, aimSpread: 0.9, recoil: 1.2, range: 55, noise: 58, speed: 90,
   },
-  // 榴彈發射器：射出去的是 40mm 榴彈（飛向準心，最遠 range 格），撞到人、牆或飛到準心就爆。
-  //   blastRadius／damage：爆炸範圍和中心傷害（1.2 格內全額，和手榴彈一樣越遠越小）　direct：直接打中的人另外再吃的傷害
-  //   arm：飛不到這麼遠就撞到東西的是啞彈（不會爆）　blastNoise：爆炸聲　敵人不會拿
-  // ---------- 殭屍模式專用（zombieOnly：只會從殭屍模式的神秘箱抽到） ----------
+  // ---------- 殭屍模式專用（zombieOnly：只有殭屍模式拿得到，帶不出殭屍模式） ----------
   // 霧光槍：射出發光的能量彈（energy），打到人、牆就小範圍爆開（不會傷到自己），沒有最短距離
   zw_raygun: {
     name: '霧光槍', type: 'pistol', art: 'raygun', rarity: 'legendary', noPool: true, zombieOnly: true, launcher: true, energy: true, caliber: 'cell', value: 1,
@@ -246,6 +248,47 @@ export const WEAPONS = {
     spread: 0.5, aimSpread: 0.3, recoil: 4, range: 22, noise: 35, speed: 1,
     chain: { range: 22, jump: 4.5, max: 8, falloff: 0.85 },
   },
+  // ---------- 殭屍模式專用的一般槍（0.32）：牆上買得到兩把（釘槍、槓桿步槍），其他的從神秘箱抽 ----------
+  // pierce：子彈打穿殭屍之後繼續飛，最多再打幾隻（每穿一隻傷害 × 0.8，見 combat.js 的 PIERCE）
+  zw_nail: {
+    name: '氣動釘槍', type: 'smg', art: 'nailgun', rarity: 'uncommon', noPool: true, zombieOnly: true, nail: true, caliber: 'nail', value: 1,
+    desc: '殭屍模式：車庫裡修東西用的釘槍。聲音很小，一根釘子打穿一隻再釘下一隻。',
+    damage: 22, pellets: 1, rpm: 600, auto: true, mag: 40, reload: 2.4,
+    spread: 5, aimSpread: 2.2, recoil: 0.9, range: 20, noise: 14, speed: 40, pierce: 1,
+  },
+  zw_lever: {
+    name: '槓桿步槍', type: 'rifle', art: 'leverrifle', rarity: 'rare', noPool: true, zombieOnly: true, lever: true, caliber: '762', value: 1,
+    desc: '殭屍模式：老警衛留下來的槓桿步槍。一發很重，打穿兩隻還有力。',
+    damage: 110, pellets: 1, rpm: 100, auto: false, mag: 10, reload: 3.2,
+    spread: 4, aimSpread: 0.9, recoil: 4.5, range: 48, noise: 62, speed: 90, pierce: 2,
+  },
+  zw_drum: {
+    name: '彈鼓霰彈槍', type: 'shotgun', art: 'drumshotgun', rarity: 'epic', noPool: true, zombieOnly: true, caliber: '12g', value: 1,
+    desc: '殭屍模式：圓形彈鼓裝 20 發的全自動霰彈槍，扣住不放就是一整面鉛彈牆。',
+    damage: 11, pellets: 8, rpm: 240, auto: true, mag: 20, reload: 3.8,
+    spread: 11, aimSpread: 7, recoil: 4, range: 14, noise: 50, speed: 40,
+  },
+  zw_belt: {
+    name: '彈鏈機槍', type: 'lmg', art: 'beltmg', rarity: 'legendary', noPool: true, zombieOnly: true, caliber: '762', value: 1,
+    desc: '殭屍模式：一條彈鏈 100 發，子彈打穿一隻再打下一隻。很重，拿著走得慢，換彈要很久。',
+    damage: 34, pellets: 1, rpm: 650, auto: true, mag: 100, reload: 7.5,
+    spread: 8, aimSpread: 2.8, recoil: 1.6, range: 50, noise: 75, speed: 85, moveMul: 0.85, pierce: 1,
+  },
+  zw_dual: {
+    name: '雙槍', type: 'pistol', art: 'dualpistol', rarity: 'rare', noPool: true, zombieOnly: true, caliber: '9mm', value: 1,
+    desc: '殭屍模式：兩手各一把全自動手槍，扣住不放兩把輪流開火。',
+    damage: 24, pellets: 1, rpm: 780, auto: true, mag: 40, reload: 2.2,
+    spread: 7, aimSpread: 3.5, recoil: 1.4, range: 26, noise: 38, speed: 46,
+  },
+  zw_amr: {
+    name: '反器材狙擊槍', type: 'sniper', art: 'amr', rarity: 'legendary', noPool: true, zombieOnly: true, caliber: '308', value: 1,
+    desc: '殭屍模式：打裝甲車用的大口徑狙擊槍，一發打穿一整排（最多 6 隻），盔甲屍也擋不住。',
+    damage: 280, pellets: 1, rpm: 45, auto: false, mag: 5, reload: 3.6,
+    spread: 7, aimSpread: 0.2, recoil: 10, range: 70, noise: 90, speed: 150, moveMul: 0.9, pierce: 5, penBonus: 3,
+  },
+  // 榴彈發射器：射出去的是 40mm 榴彈（飛向準心，最遠 range 格），撞到人、牆或飛到準心就爆。
+  //   blastRadius／damage：爆炸範圍和中心傷害（1.2 格內全額，和手榴彈一樣越遠越小）　direct：直接打中的人另外再吃的傷害
+  //   arm：飛不到這麼遠就撞到東西的是啞彈（不會爆）　blastNoise：爆炸聲　敵人不會拿
   launcher_40: {
     name: '榴彈發射器', type: 'launcher', rarity: 'epic', noPool: true, launcher: true, caliber: '40mm', value: 8000, desc: '單發的 40mm 榴彈發射器。榴彈飛向準心，撞到人、牆就爆；太近（3 格內）不會爆。',
     damage: 100, pellets: 1, rpm: 40, auto: false, mag: 1, reload: 3.0,

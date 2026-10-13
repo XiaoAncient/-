@@ -1,5 +1,5 @@
 import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, attValue } from '../data/attachments.js';
-import { ITEMS, RARITY, CATEGORY_NAME, CALIBERS, REPAIR_MAX_LOSS, headshotChance } from '../data/items.js';
+import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance } from '../data/items.js';
 import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
 import { containerName } from '../sim/containers.js';
 import { weaponStats, meleeStats, armorSpeedMul } from '../sim/stats.js';
@@ -51,7 +51,7 @@ export function describe(it) {
     const w = weaponStats(it);
     lines.push(`爆炸範圍 ${d.blastRadius} 格　中心傷害 ${Math.round(w.damage)}（越遠越小）　直接打中再加 ${d.direct}`);
     lines.push(`飛 ${d.arm} 格以上才會爆（太近撞到東西是啞彈）　最遠 ${d.range} 格　牆、沙包後面的炸不到`);
-    lines.push(`彈匣 ${it.mag ?? w.mag}/${w.mag}　口徑 ${CALIBERS[d.caliber]}　換彈 ${w.reload.toFixed(1)} 秒　發射聲 ${Math.round(w.noise)} 格`);
+    lines.push(`彈匣 ${it.mag ?? w.mag}/${w.mag}　口徑 ${CALIBER_NAME[d.caliber]}　換彈 ${w.reload.toFixed(1)} 秒　發射聲 ${Math.round(w.noise)} 格`);
     if (it.ammoId) lines.push(`裝填：${ITEMS[it.ammoId].name}`);
     for (const a of attList(it)) lines.push(`◆ ${ATT_SLOT_NAME[a.slot]}：${ITEMS[a.id].name}（${attEffectText(a.id)}）`);
     const free = weaponSlots(it.id).filter((s) => !it.att?.[s]);
@@ -60,10 +60,13 @@ export function describe(it) {
     const w = weaponStats(it);
     const dmg = Math.round(w.damage * 10) / 10;
     lines.push(`傷害 ${dmg}${d.pellets > 1 ? ` × ${d.pellets} 顆` : ''}　射速 ${d.rpm} 發/分${d.auto ? '（全自動）' : ''}`);
-    lines.push(`彈匣 ${it.mag ?? w.mag}/${w.mag}　口徑 ${CALIBERS[d.caliber]}　換彈 ${w.reload.toFixed(1)} 秒　子彈速度 ${d.speed}`);
+    lines.push(`彈匣 ${it.mag ?? w.mag}/${w.mag}　口徑 ${CALIBER_NAME[d.caliber]}　換彈 ${w.reload.toFixed(1)} 秒　子彈速度 ${d.speed}`);
     lines.push(`爆頭率 ${Math.round(headshotChance(w, false) * 100)}%（瞄準時 ${Math.round(headshotChance(w, true) * 100)}%）　槍聲 ${Math.round(w.noise)} 格`);
     if (it.ammoId) lines.push(`裝填：${ITEMS[it.ammoId].name}`);
     lines.push(`散佈 ${w.spread.toFixed(1)}°（瞄準 ${w.aimSpread.toFixed(1)}°）　後座力 ${w.recoil.toFixed(1)}`);
+    // 穿透、穿甲加成（殭屍模式的槍）、拿著走得慢（輕機槍…）
+    const extra = [w.pierce ? `穿透：打穿殭屍再打 ${w.pierce} 隻` : '', w.penBonus ? `穿甲 +${w.penBonus}` : '', d.moveMul ? `移動 ×${d.moveMul}` : ''].filter(Boolean);
+    if (extra.length) lines.push(extra.join('　'));
     for (const a of attList(it)) lines.push(`◆ ${ATT_SLOT_NAME[a.slot]}：${ITEMS[a.id].name}（${attEffectText(a.id)}）`);
     const free = weaponSlots(it.id).filter((s) => !it.att?.[s]);
     if (free.length) lines.push(`空的配件格：${free.map((s) => ATT_SLOT_NAME[s]).join('、')}`);
@@ -77,7 +80,7 @@ export function describe(it) {
     lines.push(`傷害 ${dmg}（無視護甲）　${Math.ceil(100 / m.damage)} 下砍死一個人`);
     lines.push(`攻擊距離 ${d.reach} 格　每 ${(m.windup + m.recover).toFixed(2)} 秒一下　流血機率 ${Math.round(m.bleed * 100)}%`);
   } else if (d.cat === 'ammo') {
-    lines.push(`口徑 ${CALIBERS[d.caliber]}　穿甲 ${d.pen} 級${d.dmgMul !== 1 ? `　傷害 ×${d.dmgMul}` : ''}`);
+    lines.push(`口徑 ${CALIBER_NAME[d.caliber]}　穿甲 ${d.pen} 級${d.dmgMul !== 1 ? `　傷害 ×${d.dmgMul}` : ''}`);
   } else if (d.cat === 'armor' || d.cat === 'helmet') {
     lines.push(`護甲 ${d.cls} 級　耐久 ${Math.ceil(it.dur ?? d.dur)}/${it.max ?? d.dur}`);
     if (d.speedMul) lines.push(`移動速度 ×${Math.round(armorSpeedMul(it) * 100) / 100}`);

@@ -72,11 +72,13 @@ const SWIPE_DEFS = {};
 
 // 神秘箱裡的槍（權重）。牆上買得到的便宜槍很少出現
 export const BOX_POOL = {
-  pistol_auto: 6, pistol_45: 6, pistol_revolver: 3, smg_compact: 4, smg_45: 4, smg_rapid: 5, smg_silenced: 4,
-  shotgun_pump: 3, shotgun_police: 6, shotgun_auto: 5, shotgun_foreman: 2,
-  rifle_ar: 6, rifle_556: 6, rifle_battle: 4, rifle_marksman: 5, rifle_dmr: 4, rifle_mil: 3, rifle_silenced: 3,
+  pistol_auto: 5, pistol_45: 5, pistol_revolver: 3, smg_compact: 4, smg_45: 4, smg_rapid: 5, smg_silenced: 4,
+  shotgun_pump: 3, shotgun_police: 5, shotgun_auto: 5, shotgun_foreman: 2,
+  rifle_ar: 5, rifle_556: 5, rifle_battle: 4, rifle_marksman: 5, rifle_dmr: 4, rifle_mil: 3, rifle_silenced: 3,
   sniper_bolt: 3, sniper_mist: 1.5, lmg_556: 4, crossbow: 3, launcher_40: 2.5,
-  // 殭屍模式專用
+  // 殭屍模式專用：一般的槍
+  zw_drum: 4, zw_dual: 4, zw_belt: 2.5, zw_amr: 2.5,
+  // 殭屍模式專用：特殊武器
   zw_raygun: 3, zw_thunder: 1, zw_tesla: 1.5, throw_decoy: 3,
 };
 // 殭屍模式專用的槍拿到時的備彈

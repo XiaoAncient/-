@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  ITEMS, RARITY, RARITY_ORDER, WEAPONS, WEAPON_TYPES, CALIBERS, MELEE, AMMO, GEAR, MEDS, REPAIR, REPAIR_MAX_LOSS,
+  ITEMS, RARITY, RARITY_ORDER, WEAPONS, WEAPON_TYPES, CALIBER_NAME, MELEE, AMMO, GEAR, MEDS, REPAIR, REPAIR_MAX_LOSS,
   VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
 import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
@@ -16,7 +16,7 @@ import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COS
 import { UPGRADES, UPGRADE_KEYS } from '../src/data/upgrades.js';
 import { BENCH_COST_PER_POINT, BENCH_MATERIALS, BENCH_POINTS_PER_SET, AMMO_RECIPES, ATT_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../src/data/workbench.js';
 import { dismantleMaterials } from '../src/sim/bench.js';
-import { armorResult } from '../src/sim/combat.js';
+import { armorResult, PIERCE } from '../src/sim/combat.js';
 import { generateMap } from '../src/sim/mapgen.js';
 import { generateMine } from '../src/sim/mapgen_mine.js';
 import { generateCity } from '../src/sim/mapgen_city.js';
@@ -262,7 +262,7 @@ export function buildItemList() {
   L.push(table(
     ['名稱', '類型', '稀有度', '口徑', '傷害', '射速（發/分）', '彈匣', '換彈', '散佈（腰射/瞄準）', '射程', '子彈速度', '槍聲', '爆頭率', '打倒一個人', '配件格', '價值', '地圖上約', '說明'],
     byRarity(Object.entries(WEAPONS)).map(([id, w]) => [
-      w.name + (w.moveMul ? `（移動 ×${w.moveMul}）` : ''), WEAPON_TYPES[w.type].name, rar(w.rarity), CALIBERS[w.caliber], w.launcher ? `爆炸 ${w.damage}（${w.blastRadius} 格）＋直接打中 ${w.direct}` : w.pellets > 1 ? `${w.damage} × ${w.pellets}` : w.damage,
+      w.name + (w.moveMul ? `（移動 ×${w.moveMul}）` : ''), WEAPON_TYPES[w.type].name, rar(w.rarity), CALIBER_NAME[w.caliber], w.launcher ? `爆炸 ${w.damage}（${w.blastRadius} 格）＋直接打中 ${w.direct}` : w.pellets > 1 ? `${w.damage} × ${w.pellets}` : w.damage,
       `${w.rpm}${w.auto ? '（全自動）' : ''}`, w.mag, `${w.reload} 秒`, `${w.spread}° / ${w.aimSpread}°`, `${w.range} 格`, w.speed, `${w.noise} 格`,
       w.launcher ? '—' : `${pct(headshotChance(w, false))} / ${pct(headshotChance(w, true))}`, w.launcher ? '—' : [0, 2, 4].map((c) => shotsToDown(w, c)).join('／'), weaponSlots(id).map((x) => ATT_SLOT_NAME[x]).join('、') || '—', w.value, map(id), w.desc,
     ]),
@@ -290,7 +290,7 @@ export function buildItemList() {
   L.push(table(
     ['名稱', '口徑', '階', '穿甲', '傷害倍率', '稀有度', '一疊', '價值', '地圖上約', '說明'],
     Object.entries(AMMO).map(([id, a]) => [
-      a.name, CALIBERS[a.caliber], a.tier, a.pen, a.dmgMul === 1 ? '—' : `×${a.dmgMul}${a.pellets ? `（${a.pellets} 顆）` : ''}`, rar(a.rarity), ITEMS[id].stack, a.value, `${map(id)} 發`, a.desc,
+      a.name, CALIBER_NAME[a.caliber], a.tier, a.pen, a.dmgMul === 1 ? '—' : `×${a.dmgMul}${a.pellets ? `（${a.pellets} 顆）` : ''}`, rar(a.rarity), ITEMS[id].stack, a.value, `${map(id)} 發`, a.desc,
     ]),
   ));
 
@@ -487,10 +487,17 @@ export function buildItemList() {
   L.push('');
   L.push('備彈：牆上的槍、開局的手槍是彈匣 × 5（30～300 發）；神秘箱的槍是彈匣 × 8（霰彈槍、狙擊槍至少 50，最多 400 發）。同口徑的子彈共用。');
   L.push('');
-  L.push(`強化台：在${areaOf(PAP_SPOT)}，要有電。${PAP_PRICE} 分強化手上那把槍：傷害 ×${PAP.damage}、彈匣和備彈 ×${PAP.mag}、穿甲 +${PAP.pen}，名字後面加「（強化）」。每把只能強化一次。強化過的槍：彈藥箱 ×2、牆上補子彈 ×3。`);
+  L.push(`強化台：在${areaOf(PAP_SPOT)}，要有電。${PAP_PRICE} 分強化手上那把槍：傷害 ×${PAP.damage}、彈匣和備彈 ×${PAP.mag}、穿甲 +${PAP.pen}、會穿透的槍多穿 ${PAP.pierce} 隻，名字後面加「（強化）」。每把只能強化一次。強化過的槍：彈藥箱 ×2、牆上補子彈 ×3。`);
   L.push('');
-  const ZW = ['zw_raygun', 'zw_thunder', 'zw_tesla', 'throw_decoy'];
-  L.push(table(['殭屍模式專用', '神秘箱機率', '彈匣', '備彈', '說明'], ZW.map((id) => [ITEMS[id].name, pct(BOX_POOL[id] / boxTotal), ITEMS[id].cat === 'weapon' ? ITEMS[id].mag : '—', ITEMS[id].cat === 'weapon' ? reserveFor(id) : 3, ITEMS[id].desc])));
+  const ZW = Object.keys(ITEMS).filter((id) => ITEMS[id].zombieOnly && (ITEMS[id].cat === 'weapon' || ITEMS[id].cat === 'throw'));
+  L.push(table(['殭屍模式專用', '哪裡拿', '彈匣', '備彈', '穿透', '說明'], ZW.map((id) => {
+    const d = ITEMS[id];
+    const wb = WALL_BUYS.find((g) => g.weapon === id);
+    const where = wb ? `牆上（${areaOf(wb)}，${wb.price} 分）` : `神秘箱 ${pct(BOX_POOL[id] / boxTotal)}`;
+    return d.cat === 'weapon' ? [d.name, where, d.mag, reserveFor(id), d.pierce ? `${d.pierce} 隻` : '—', d.desc] : [d.name, where, '—', 3, '—', d.desc];
+  })));
+  L.push('');
+  L.push(`穿透：子彈打穿殭屍之後繼續飛，最多再打表上的隻數，每穿一隻傷害 ×${PIERCE.falloff}。`);
   L.push('');
   L.push(`彈藥箱：每一區一個（${AMMO_SPOTS.map((c) => areaOf(c)).join('、')}），按 E 補滿手上那把槍（彈匣＋備彈），每一回合每個人用一次。牆上的槍照牆上補子彈的價錢（半價），開局的老舊手槍 ${AMMO_BOX.starter} 分，神秘箱的槍 ${AMMO_BOX.price} 分。`);
   L.push('');

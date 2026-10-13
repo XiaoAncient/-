@@ -510,6 +510,7 @@ export class Sound {
     if (w.energy) return this.rayShot(s);
     if (w.cone) return this.thunderShot(s);
     if (w.chain) return this.teslaShot(s);
+    if (w.nail) return this.nailShot(s);
     if (w.type === 'bow') {
       this.tone(s, 'triangle', 320, 170, 0.14, s.vol * 0.35, 2500);
       this.noise2(s, { dur: 0.06, vol: 0.15, freq: 3000 });
@@ -530,6 +531,7 @@ export class Sound {
     }
     const g = { ...GUN[w.type] ?? GUN.pistol };
     if (w.type === 'pistol' && w.damage >= 30) Object.assign(g, { body: 1200, thump: [120, 40, 0.18], tail: 0.55, vol: 0.92 }); // 左輪、.45：比較重
+    if (w.type === 'sniper' && w.damage >= 200) Object.assign(g, { body: 700, thump: [62, 22, 0.45], tail: 1.6 }); // 反器材狙擊槍：更低、更長
     const v = g.vol;
     this.noise2(s, { dur: 0.03, attack: 0.0005, vol: 1.3 * v, filter: 'highpass', freq: g.crack });
     this.noise2(s, { dur: 0.07, attack: 0.0008, vol: 0.9 * v, freq: 6500 });
@@ -543,7 +545,7 @@ export class Sound {
     if (!own) return;
     // 自己的槍：泵動霰彈槍、栓動槍的上膛聲；其他的槍彈殼掉在地上
     if (w.type === 'shotgun' && !w.auto && w.rpm <= 120 && w.mag > 2) this.pump(0.28);
-    else if (w.type === 'sniper' && w.rpm <= 60) this.bolt(0.35);
+    else if ((w.type === 'sniper' && w.rpm <= 60) || w.lever) this.bolt(w.lever ? 0.25 : 0.35);
     else if (w.type !== 'shotgun' && Math.random() < (w.auto ? 0.35 : 0.8)) this.casing(world, p, rnd(0.25, 0.45));
   }
 
@@ -567,6 +569,13 @@ export class Sound {
     for (let i = 0; i < 7; i++) this.noise2(s, { dur: 0.02, attack: 0.0005, vol: 0.6, filter: 'highpass', freq: 3000, at: i * rnd(0.03, 0.06) });
     this.tone(s, 'square', 110, 90, 0.35, s.vol * 0.12, 1500);
     this.tone(s, 'sawtooth', 2400, 900, 0.2, s.vol * 0.08, 8000);
+  }
+
+  // 氣動釘槍：「噗嚓」一聲（空氣噴出來＋釘子打進去），很小聲
+  nailShot(s) {
+    this.noise2(s, { dur: 0.06, attack: 0.001, vol: 0.5, filter: 'bandpass', freq: 2600, q: 1.4 });
+    this.tone(s, 'square', 240, 90, 0.05, s.vol * 0.2, 1200);
+    this.noise2(s, { dur: 0.12, attack: 0.01, vol: 0.18, filter: 'highpass', freq: 5000, at: 0.02 });
   }
 
   // 霧光槍的能量彈爆開：小小的「啵」

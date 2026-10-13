@@ -48,8 +48,9 @@ export function weaponStats(inst) {
   }));
 }
 
-// 殭屍模式的強化台強化過的槍（inst.pap）：傷害 ×2（榴彈的直接命中也是）、彈匣 ×1.5、穿甲 +2、名字加「（強化）」、算傳說
-export const PAP = { damage: 2, mag: 1.5, pen: 2 };
+// 殭屍模式的強化台強化過的槍（inst.pap）：傷害 ×2（榴彈的直接命中也是）、彈匣 ×1.5、穿甲 +2、
+// 會穿透的槍多穿一隻、名字加「（強化）」、算傳說
+export const PAP = { damage: 2, mag: 1.5, pen: 2, pierce: 1 };
 function papStats(inst, base, build) {
   const s = build();
   if (!inst.pap) return s;
@@ -58,7 +59,8 @@ function papStats(inst, base, build) {
     damage: s.damage * PAP.damage,
     direct: base.direct ? base.direct * PAP.damage : base.direct,
     mag: Math.ceil(s.mag * PAP.mag),
-    penBonus: PAP.pen,
+    penBonus: (base.penBonus ?? 0) + PAP.pen,
+    pierce: base.pierce ? base.pierce + PAP.pierce : base.pierce,
     name: `${base.name}（強化）`,
     rarity: 'legendary',
   };

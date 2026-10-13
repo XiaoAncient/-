@@ -51,6 +51,9 @@ export const WALL_BUYS = [
   { weapon: 'pistol_revolver', price: 900, ...at(39, 38) },
   { weapon: 'shotgun_short', price: 1500, ...at(39, 0) },
   { weapon: 'smg_compact', price: 1600, ...at(50, 4) },
+  // 殭屍模式專用的槍（0.32）
+  { weapon: 'zw_nail', price: 1500, ...at(30, 38) },
+  { weapon: 'zw_lever', price: 2000, ...at(50, 16) },
 ];
 
 // 神秘箱可能出現的位置（每一區一個）。一開始在大廳、病房區、車庫院子其中一個

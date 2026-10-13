@@ -235,7 +235,8 @@ export function fire(world, e, angle, aiming, moving) {
       x: e.x, y: e.y, px: e.x, py: e.y,
       dx: Math.cos(a), dy: Math.sin(a),
       speed: def.speed, left: def.range, traveled: 0,
-      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen + (def.penBonus ?? 0), dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet, // penBonus：殭屍模式強化過的槍
+      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen + (def.penBonus ?? 0), dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet, // penBonus：殭屍模式強化過的槍、反器材狙擊槍
+      pierce: def.pierce ?? 0, // 殭屍模式的幾把槍：打穿殭屍繼續飛
       ox: e.x, oy: e.y, // 從哪裡開的槍（自己身邊的沙袋，子彈從上面飛過去）
       aim: e.kind === 'player' && e.aimPt ? e.aimPt : null, // 玩家的準心（瞄在沙袋後面的人身上，子彈越過他的沙袋）
     });
@@ -355,12 +356,18 @@ export function updateBullets(world, dt) {
 }
 
 function stepBullet(world, b, dt) {
-  const step = Math.min(b.speed * dt, b.left);
+  return flyBullet(world, b, Math.min(b.speed * dt, b.left));
+}
+
+// 穿透（殭屍模式的幾把槍，pierce）：打穿殭屍之後用這一步剩下的距離繼續飛，每穿一隻傷害 × falloff
+export const PIERCE = { falloff: 0.8 };
+
+function flyBullet(world, b, step) {
   const wall = bulletRay(world, b, step); // 沙袋：自己的、瞄準越過的飛過去
   let dist = wall.hit ? wall.dist : step;
   let target = null;
   for (const o of world.entities) {
-    if (o.id === b.shooter || o.dead || o.hp === undefined) continue;
+    if (o.id === b.shooter || o.dead || o.hp === undefined || b.through?.includes(o.id)) continue;
     // 目標剛好走進子彈所在位置也算命中
     const t = Math.hypot(o.x - b.x, o.y - b.y) < o.radius ? 0 : rayCircle(b.x, b.y, b.dx, b.dy, o.x, o.y, o.radius);
     if (t >= 0 && t < dist) {
@@ -374,7 +381,12 @@ function stepBullet(world, b, dt) {
   if (target) {
     hitWithBullet(world, b, target);
     world.events.push({ type: 'bulletEnd', x: b.x, y: b.y, hit: 'body' });
-    return false;
+    if (!(b.pierce > 0) || target.kind !== 'npc') return false;
+    b.pierce--;
+    (b.through ??= []).push(target.id);
+    b.dmgMul *= PIERCE.falloff;
+    b.left -= dist;
+    return b.left > 1e-6 && flyBullet(world, b, Math.min(step - dist, b.left));
   }
   if (wall.hit) {
     if (wall.barrier) damageBarrier(world, wall.tx, wall.ty, (b.dmg ?? 10) * (b.dmgMul ?? 1)); // 打在沙袋上：扣耐久

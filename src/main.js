@@ -1127,7 +1127,8 @@ function runAutotest() {
       if (params.get('bigstash') === '1') {
         profile.upgrades.stash = UPGRADES.stash.levels.length;
         world.stash.capacity = stashSlots(profile);
-        while (world.stash.items.length < 150) world.stash.items.push(makeItem(world, Object.keys(ITEMS)[world.stash.items.length % 90], 1));
+        const ids = Object.keys(ITEMS).filter((id) => !ITEMS[id].zombieOnly); // 殭屍模式專用的不能放進主遊戲的倉庫
+        while (world.stash.items.length < 150) world.stash.items.push(makeItem(world, ids[world.stash.items.length % 90], 1));
         world.stash.revealed = world.stash.items.length;
       }
     }

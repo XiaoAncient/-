@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorld, stepWorld, emptyInput } from '../src/sim/world.js';
 import { GameMap } from '../src/sim/map.js';
 import { makeItem } from '../src/sim/inventory.js';
-import { WEAPONS, AMMO, ITEMS, defaultAmmo } from '../src/data/items.js';
+import { WEAPONS, AMMO, ITEMS, CALIBER_NAME, defaultAmmo } from '../src/data/items.js';
 import { WEAPON_ART } from '../src/render/sprites.js';
 import { NPC } from '../src/config.js';
 
@@ -17,17 +17,18 @@ function arena(weapon) {
   return world;
 }
 
-test('31 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把新槍和榴彈發射器）＋殭屍模式專用的 3 把：每把都有子彈可用、有外觀', () => {
+test('31 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把新槍和榴彈發射器）＋殭屍模式專用的 9 把（特殊 3 把、一般 6 把）：每把都有子彈可用、有外觀、口徑有名字', () => {
   assert.equal(Object.values(WEAPONS).filter((w) => !w.zombieOnly).length, 31);
-  assert.equal(Object.values(WEAPONS).filter((w) => w.zombieOnly).length, 3);
+  assert.equal(Object.values(WEAPONS).filter((w) => w.zombieOnly).length, 9);
   for (const [id, w] of Object.entries(WEAPONS)) {
     assert.ok(defaultAmmo(w.caliber), `${id} 沒有子彈`);
     assert.ok(WEAPON_ART[w.art ?? w.type], `${id} 沒有外觀`);
+    assert.ok(CALIBER_NAME[w.caliber], `${id} 的口徑沒有名字`);
   }
   // 每個口徑都有三階（弩箭只有兩種、40mm 榴彈一種）
   const tiers = {};
   for (const a of Object.values(AMMO)) (tiers[a.caliber] ??= []).push(a.tier);
-  const one = ['40mm', 'cell', 'gas', 'tesla']; // 只有一種（榴彈、殭屍模式專用的）
+  const one = ['40mm', 'cell', 'gas', 'tesla', 'nail']; // 只有一種（榴彈、殭屍模式專用的）
   for (const [cal, t] of Object.entries(tiers)) assert.deepEqual(t.sort(), cal === 'bolt' ? [1, 2] : one.includes(cal) ? [1] : [1, 2, 3], `${cal} 的子彈階數`);
 });
 

@@ -126,6 +126,30 @@ function ammoIcon(id) {
       }
       return;
     }
+    // 殭屍模式：霧光電池（綠）、雷電電池（藍）、壓縮氣罐、釘條
+    if (a.caliber === 'cell' || a.caliber === 'tesla') {
+      for (let i = 0; i < 2; i++) {
+        const x = 3 + i * 6;
+        R(p, x, 4, 4, 9, '#5a6066');
+        R(p, x + 1, 3, 2, 1, '#8a9096');
+        R(p, x + 1, 6, 2, 5, a.caliber === 'cell' ? '#7af068' : '#a8d8ff');
+      }
+      return;
+    }
+    if (a.caliber === 'gas') {
+      R(p, 5, 4, 6, 9, '#a8783a');
+      R(p, 6, 2, 4, 2, '#5a4a3a');
+      R(p, 6, 5, 1, 7, '#c8984a');
+      return;
+    }
+    if (a.caliber === 'nail') {
+      for (let i = 0; i < 6; i++) {
+        R(p, 3 + i * 2, 4, 1, 8, '#b4b8bc');
+        P(p, 3 + i * 2, 3, '#8a8e92');
+      }
+      R(p, 3, 8, 11, 1, '#d8a020');
+      return;
+    }
     for (let i = 0; i < 3; i++) {
       const x = 2 + i * 4;
       if (a.caliber === '12g') {
