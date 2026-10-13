@@ -46,6 +46,47 @@ export const ENEMIES = {
     grenades: 2,
     drops: [{ id: 'key_office', chance: 1 }, { id: 'loot_ingot', chance: 0.3 }, { id: 'rifle_silenced', chance: 0.15 }],
   },
+  // ---------- 市區 ----------
+  elite: {
+    name: '精英傭兵', human: true, hp: 110, skill: 'elite', carry: 'merc', desc: '市區公司大樓的樓上、屋頂，警察局 2 樓的軍械室。穿 5、6 級的防彈衣，拿好槍、好子彈。',
+    weapons: { rifle_battle: 30, rifle_556: 25, rifle_dmr: 15, lmg_556: 10, smg_silenced: 10, rifle_ar: 10 },
+    armor: { armor_assault: 70, armor_juggernaut: 30 },
+    helmet: { helmet_military: 50, helmet_visor: 50 },
+    ammoTier: { 2: 50, 3: 50 },
+    grenades: 2,
+  },
+  commander: {
+    name: '傭兵指揮官', human: true, boss: true, hp: 240, skill: 'boss', carry: 'merc', desc: '市區公司大樓 3 樓的 Boss，身邊是精英傭兵。軍規突擊步槍、6 級重裝護甲、防彈面罩頭盔。一定帶著機房的鑰匙。',
+    weapons: { rifle_mil: 100 },
+    armor: { armor_juggernaut: 100 },
+    helmet: { helmet_visor: 100 },
+    ammoTier: { 2: 60, 3: 40 },
+    grenades: 3,
+    drops: [{ id: 'key_server', chance: 1 }, { id: 'loot_luxwatch', chance: 0.5 }],
+  },
+  director: {
+    name: '發瘋的院長', beast: true, boss: true, desc: '市區精神病院 2 樓的 Boss。拿著骨鋸，跑得很快，被砍到很容易流血；被打痛了會躲進病房，再撲回來。身邊都是病患。一定帶著醫院藥局的鑰匙。',
+    hp: 260, radius: 0.36, speed: 5, walk: 1.2, turn: 7, vision: 12, cone: 150, hearing: 1.1, hearingMax: 34, doors: true, leash: 18,
+    attack: { name: '院長的骨鋸', damage: 26, reach: 0.95, windup: 0.3, recover: 0.75, bleed: 0.75 },
+    call: { kind: 'shriek', radius: 30 },
+    weave: { amp: 0.7, freq: 5 },
+    lurk: { hurt: 50, retreat: 2, hide: [3, 5], cooldown: 8 },
+    drops: [{ id: 'key_pharmacy', chance: 1 }, { id: 'loot_jewelry', chance: 0.3 }],
+  },
+  patient: {
+    name: '病患', beast: true, desc: '市區精神病院裡的病患。比霧屍快，一群一群的，發現你會尖叫叫同伴過來。頭是弱點。',
+    hp: 55, radius: 0.32, speed: 3.6, walk: 0.9, turn: 5, vision: 9, cone: 140, hearing: 1, hearingMax: 40, doors: true, headWeak: 0.25, carry: 'zombie',
+    attack: { name: '病患的抓咬', damage: 14, reach: 0.75, windup: 0.35, recover: 0.9, bleed: 0.35 },
+    call: { kind: 'shriek', radius: 16 },
+  },
+  mutant: {
+    name: '隧道變異體', beast: true, boss: true, desc: '市區捷運隧道裡的 Boss。很大，皮有 4 級硬甲；會蓄力直線衝撞（隧道很窄，往旁邊的維修間躲）。撞到牆會暈一下。一定帶著隧道盡頭維修門的鑰匙。',
+    hp: 260, radius: 0.55, speed: 4.6, walk: 1, turn: 4, vision: 11, cone: 140, hearing: 1, hearingMax: 34, doors: false, hide: 4, headHide: 3, leash: 30,
+    attack: { name: '變異體的爪子', damage: 32, reach: 1.1, windup: 0.45, recover: 1, bleed: 0.6 },
+    charge: { name: '變異體的衝撞', min: 4, max: 14, windup: 0.8, speed: 12, time: 1, damage: 48, stun: 2, cooldown: 5 },
+    call: { kind: 'roar', radius: 34 },
+    drops: [{ id: 'key_subway', chance: 1 }, { id: 'loot_goldbar', chance: 0.4 }],
+  },
   dog: {
     name: '野狗', beast: true, desc: '兩三隻一群。跑得和你一樣快，一隻發現你整群都會來；看不到你也聞得到，走進淺水才甩得掉。不會開門：躲進屋裡把門關上。', hp: 40, radius: 0.3, speed: 5.3, walk: 1.6, turn: 9, vision: 14, cone: 160,
     hearing: 0.8, hearingMax: 32, scent: 30, doors: false,
@@ -71,7 +112,7 @@ export const ENEMIES = {
   },
   mistman: {
     name: '霧中人', beast: true, boss: true, desc: '黑沼的 Boss，只待在黑沼裡。幾乎看不見，靠聽的：你在黑沼裡走路、開槍，牠就撲過來（被牠察覺時畫面會跳警告）。皮很硬，要穿甲彈；打頭沒有保護。被打痛了會退進霧裡，再撲回來。', hp: 200, radius: 0.4, speed: 5.8, walk: 1.4, turn: 7, vision: 4, cone: 360,
-    hearing: 1.2, hearingMax: 30, doors: true, hide: 3, leash: 22,
+    hearing: 1.2, hearingMax: 30, doors: true, hide: 3, leash: 22, territory: 'marsh', // 地盤是黑沼（地圖上實際的格子）；沒有黑沼的地圖（測試）才用 leash 的圓
     attack: { name: '霧中人的利爪', damage: 30, reach: 1.0, windup: 0.3, recover: 0.85, bleed: 0.6 },
     call: { kind: 'shriek', radius: 30 },
     weave: { amp: 1.1, freq: 4.5 },

@@ -1,4 +1,5 @@
-import { sandbagNests } from './cover.js';
+import { sandbagNests, sandbagsNearEnemies } from './cover.js';
+import { ENEMIES } from '../data/enemies.js';
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { Rng, fbm, hash2 } from './rng.js';
@@ -32,6 +33,7 @@ export const MAIN_W = 220;
 
 const ROADS = [30, 80, 130, 180]; // 大街的中線（縱、橫都一樣）：柏油路是中線 -3～+2，兩邊各一格人行道
 const RIVER = 203; // 河岸（這一列以南是河）
+const SUBWAY = [296, 48]; // 捷運月台和隧道（地下）放在室內那一塊的哪裡（撤離點 E6 在隧道盡頭，見 raid_city.js）
 
 export function generateCity(seed) {
   const W = CITY_W;
@@ -194,6 +196,9 @@ export function generateCity(seed) {
     let prevUp = null;
     t.floors.forEach(([tpl, ox, oy], f) => {
       const fp = stampTemplate(map, TEMPLATES[tpl], ox, oy);
+      for (let yy = fp.y; yy < fp.y + fp.h; yy++) {
+        for (let xx = fp.x; xx < fp.x + fp.w; xx++) if (map.getBlock(xx, yy) === B.LOCKED) locks.push({ x: xx, y: yy, lock: TEMPLATES[tpl].lock });
+      }
       const roof = tpl.endsWith('R');
       const zone = zones.length + 1;
       zones.push({ building: t.name, label: roof ? `${t.label}屋頂` : `${t.label} ${f + 1} 樓`, floor: f, x: fp.x, y: fp.y, w: fp.w, h: fp.h, anchor: { x: outside.ax, y: outside.ay } });
@@ -258,7 +263,28 @@ export function generateCity(seed) {
     for (const y of [134, 154]) if (!(y === 154 && x >= 96 && x <= 99)) map.setBlock(x, y, B.FENCE);
   }
   for (let y = 134; y <= 154; y++) for (const x of [85, 110]) map.setBlock(x, y, B.FENCE);
-  place('station_city', 91, 160, 0, '捷運站');
+  const station = place('station_city', 91, 160, 0, '捷運站');
+  // 捷運站大廳的樓梯 ↔ 地下的月台（隧道盡頭是撤離點 E6，要捷運隧道鑰匙）
+  {
+    let sx = -1;
+    let sy = -1;
+    for (let yy = station.y; yy < station.y + station.h; yy++) for (let xx = station.x; xx < station.x + station.w; xx++) if (map.getBlock(xx, yy) === B.STAIRS) [sx, sy] = [xx, yy];
+    const [ax, ay] = openNext(sx, sy);
+    const top = addPortal({ kind: 'stairs', x: sx, y: sy, ax: ax + 0.5, ay: ay + 0.5, zone: 0, dir: 'down', label: '下樓梯（捷運月台）' });
+    const fp = stampTemplate(map, TEMPLATES.in_subway, SUBWAY[0], SUBWAY[1]);
+    const zone = zones.length + 1;
+    zones.push({ building: 'subway', label: '捷運月台、隧道', floor: 0, x: fp.x, y: fp.y, w: fp.w, h: fp.h, anchor: { x: top.ax, y: top.ay } });
+    buildings.push({ name: 'subway', label: '捷運隧道', ...fp, inside: true });
+    for (let yy = fp.y; yy < fp.y + fp.h; yy++) {
+      for (let xx = fp.x; xx < fp.x + fp.w; xx++) {
+        if (TEMPLATES.in_subway.rows[yy - fp.y][xx - fp.x] !== 'Z') continue;
+        const [nx, ny] = openNext(xx, yy);
+        const down = addPortal({ kind: 'stairs', x: xx, y: yy, ax: nx + 0.5, ay: ny + 0.5, zone, dir: 'up', label: '上樓梯（捷運站大廳）' });
+        down.link = top.id;
+        top.link = down.id;
+      }
+    }
+  }
   // 精神病院：圍牆圍著庭院，北邊、西邊各一個大門
   for (let i = 137; i <= 173; i++) {
     if (!(i >= 154 && i <= 157)) {
@@ -478,7 +504,7 @@ export function generateCity(seed) {
   // 哨兵：銀行門口、槍械店、捷運站入口、北邊檢查哨
   add('scav', 95.5, 76.5, { angle: Math.PI / 2, guard: true, skill: 'strong' });
   add('scav', 41.5, 146.5, { angle: Math.PI / 2, guard: true, skill: 'strong' });
-  add('scav', 102.5, 174.5, { angle: Math.PI / 2, guard: true });
+  add('scav', 102.5, 174.5, { angle: Math.PI / 2, guard: true, drops: [{ id: 'key_subway', chance: 0.25 }] });
   add('scav', 136.5, 12.5, { angle: Math.PI / 2, guard: true });
   for (const n of blockNpcs) npcSpawns.push({ ...n, ...findOpen(n.x, n.y), angle: n.angle ?? rng.range(-Math.PI, Math.PI) });
   // 傭兵：公司大樓的廣場、醫院、警察局的院子、貨櫃場、銀行
@@ -497,24 +523,33 @@ export function generateCity(seed) {
     for (let i = 0; i < n; i++) add('dog', x + (i % 2) * 1.5, y + Math.floor(i / 2) * 1.5, { pack: k + 1 });
   });
 
-  // 大樓裡：公司大樓越上面傭兵越多（1 樓 1、2 樓 1、3 樓 2、屋頂 2），警察局 2 樓軍械室一個傭兵，其他是拾荒者
+  // 大樓裡：公司大樓越上面越強（1 樓傭兵、2 樓傭兵、3 樓 Boss 傭兵指揮官和兩個精英傭兵、屋頂兩個精英傭兵），
+  // 警察局 2 樓軍械室一個精英傭兵，精神病院是發瘋的院長（Boss）和病患，捷運隧道是隧道變異體（Boss）和霧屍，其他是拾荒者。
+  // 鑰匙：軍械室（警察局 1 樓的拾荒者）、藥局（醫院的拾荒者、院長一定有）、機房（指揮官一定有）、捷運隧道（隧道裡的霧屍、變異體一定有）
+  const key = (id, chance) => ({ drops: [{ id, chance }] });
   for (const [type, x, y, extra] of [
     ['scav', 241, 16], ['scav', 233, 20], ['merc', 240, 11, { guard: true }], // 公司大樓 1 樓
     ['merc', 240, 37], ['scav', 245, 50], // 2 樓
-    ['merc', 233, 72], ['merc', 245, 78], // 3 樓
-    ['merc', 240, 98, { guard: true }], ['merc', 233, 104], // 屋頂
-    ['scav', 236, 123, { skill: 'strong' }], ['scav', 238, 127], // 警察局 1 樓
-    ['merc', 235, 142, { guard: true }], ['scav', 240, 146], // 2 樓
+    ['commander', 240, 66, { guard: true }], ['elite', 233, 72], ['elite', 245, 78], // 3 樓
+    ['elite', 240, 98, { guard: true }], ['elite', 233, 104], // 屋頂
+    ['scav', 236, 123, { skill: 'strong', ...key('key_armory', 0.35) }], ['scav', 238, 127], // 警察局 1 樓
+    ['elite', 235, 142, { guard: true }], ['scav', 240, 146], // 2 樓
     ['scav', 275, 12], ['scav', 270, 17], ['scav', 285, 21], // 百貨公司
     ['scav', 275, 40], ['scav', 283, 46],
-    ['scav', 275, 64], ['scav', 282, 70], // 醫院
-    ['scav', 270, 90], ['scav', 283, 96],
+    ['scav', 275, 64, key('key_pharmacy', 0.15)], ['scav', 282, 70], // 醫院
+    ['scav', 270, 90, key('key_pharmacy', 0.15)], ['scav', 283, 96],
     ['scav', 270, 114], ['scav', 281, 120], ['scav', 275, 134], // 大學教學大樓
-    ['scav', 306, 10], ['scav', 308, 17], ['scav', 306, 32], ['scav', 312, 37], // 精神病院
+    ['patient', 306, 10], ['patient', 308, 15], ['patient', 300, 12], ['patient', 313, 8], // 精神病院 1 樓
+    ['director', 306, 33], ['patient', 300, 40], ['patient', 312, 40], ['patient', 306, 38], // 2 樓
+    ['patient', 142, 146], ['patient', 168, 166], // 庭院
+    ['mutant', 308, 98], // 捷運隧道
+    ['zombie', 310, 66, key('key_subway', 0.12)], ['zombie', 307, 80, key('key_subway', 0.12)], ['zombie', 309, 112, key('key_subway', 0.12)], ['zombie', 306, 122, key('key_subway', 0.12)], ['zombie', 310, 130, key('key_subway', 0.12)],
   ]) add(type, x + 0.5, y + 0.5, extra);
 
   const s = CITY_SPAWNS[new Rng((seed + 9) >>> 0).int(0, CITY_SPAWNS.length - 1)];
   // 空地上多放一些沙袋掩體（用另外的亂數；只放在主地圖）
-  sandbagNests(map, new Rng((seed + 777) >>> 0), 30, [...CITY_SPAWNS, ...CITY_EXTRACTS], npcSpawns, MAIN_W);
+  sandbagNests(map, new Rng((seed + 777) >>> 0), 40, [...CITY_SPAWNS, ...CITY_EXTRACTS], npcSpawns, MAIN_W);
+  // 用槍的敵人附近也放（交火的時候用得到；用另外的亂數）
+  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...CITY_SPAWNS, ...CITY_EXTRACTS], MAIN_W, (n) => ENEMIES[n.type ?? 'scav']?.human === true);
   return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks, shells, zones, portals };
 }

@@ -1,9 +1,11 @@
-import { sandbagNests } from './cover.js';
+import { sandbagNests, sandbagsNearEnemies } from './cover.js';
+import { ENEMIES } from '../data/enemies.js';
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { Rng, fbm, hash2 } from './rng.js';
 import { TEMPLATES, stampTemplate } from './templates.js';
 import { MINE_SPAWNS, MINE_EXTRACTS } from '../data/raid_mine.js';
+import { connectSpawns } from './mapfix.js';
 
 export const MINE_W = 200;
 export const MINE_H = 200;
@@ -260,6 +262,9 @@ export function generateMine(seed) {
   };
   for (const [pts, gaps] of RIDGES) ridge(pts, gaps);
 
+  // 出生點、撤離點如果被山上的樹林、岩壁圍住（極少數的種子）：砍出一條路
+  connectSpawns(map, 100, 170, [...MINE_SPAWNS, ...MINE_EXTRACTS]);
+
   // 7) 野外藏匿點：和霧嵐林場一樣，只放在走得到的地方
   const stashes = [];
   const reach = new Uint8Array(W * H);
@@ -305,7 +310,8 @@ export function generateMine(seed) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const tx = Math.floor(x) + dx;
           const ty = Math.floor(y) + dy;
-          if (map.isSolid(tx, ty) || map.getBlock(tx, ty) === B.BUSH || map.getFloor(tx, ty) === F.WATER) continue;
+          // 走得到的空地（不會被樹林包在死角裡）
+          if (map.isSolid(tx, ty) || map.getBlock(tx, ty) === B.BUSH || map.getFloor(tx, ty) === F.WATER || !reach[ty * W + tx]) continue;
           return { x: tx + 0.5, y: ty + 0.5 };
         }
       }
@@ -355,6 +361,8 @@ export function generateMine(seed) {
 
   const s = MINE_SPAWNS[new Rng((seed + 9) >>> 0).int(0, MINE_SPAWNS.length - 1)];
   // 空地上多放一些沙袋掩體（用另外的亂數，原本的地圖不變）
-  sandbagNests(map, new Rng((seed + 777) >>> 0), 20, [...MINE_SPAWNS, ...MINE_EXTRACTS], npcSpawns);
+  sandbagNests(map, new Rng((seed + 777) >>> 0), 30, [...MINE_SPAWNS, ...MINE_EXTRACTS], npcSpawns);
+  // 用槍的敵人附近也放（交火的時候用得到；用另外的亂數）
+  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...MINE_SPAWNS, ...MINE_EXTRACTS], map.w, (n) => ENEMIES[n.type ?? 'scav']?.human === true);
   return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks };
 }

@@ -300,9 +300,9 @@ export class Renderer {
     put(S.corpse.npc, 132, 300);
     S.gib.forEach((g, i) => put(g, 220 + i * 30, 312));
     // 各種敵人：傭兵、祠主拿步槍的樣子，野獸的兩格動作，和屍體
-    const row2 = [S.soldier.merc.rifle, S.soldier.boss.rifle, S.soldier.foreman.shotgun, ...S.beast.dog, ...S.beast.zombie, ...S.beast.mistman, ...S.beast.bear];
+    const row2 = [S.soldier.merc.rifle, S.soldier.boss.rifle, S.soldier.foreman.shotgun, ...S.beast.dog, ...S.beast.zombie, ...S.beast.mistman, ...S.beast.bear, S.soldier.elite.rifle, S.soldier.commander.riflemil, ...S.beast.director, ...S.beast.patient, ...S.beast.mutant];
     row2.forEach((img, i) => ctx.drawImage(img, 400 + (i % 6) * 38, 250 + Math.floor(i / 6) * 30));
-    ['merc', 'boss', 'foreman', 'dog', 'zombie', 'mistman', 'bear'].forEach((k, i) => ctx.drawImage(S.corpse[k], 400 + i * 34, 326));
+    ['merc', 'boss', 'foreman', 'dog', 'zombie', 'mistman', 'bear', 'elite', 'commander', 'director', 'patient', 'mutant'].forEach((k, i) => ctx.drawImage(S.corpse[k], 230 + i * 34, 326));
   }
 
   // 面前可以互動的東西（門、容器）四個角加上小框線

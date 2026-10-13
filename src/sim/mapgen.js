@@ -1,4 +1,5 @@
-import { sandbagNests } from './cover.js';
+import { sandbagNests, sandbagsNearEnemies } from './cover.js';
+import { ENEMIES } from '../data/enemies.js';
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { Rng, fbm, hash2 } from './rng.js';
@@ -6,6 +7,7 @@ import { TEMPLATES, stampTemplate } from './templates.js';
 import { SPAWNS, EXTRACTS } from '../data/raid.js';
 import { generateMine } from './mapgen_mine.js';
 import { generateCity } from './mapgen_city.js';
+import { connectSpawns } from './mapfix.js';
 
 export const MAP_W = 256;
 export const MAP_H = 256;
@@ -193,6 +195,9 @@ export function generateMap(seed) {
     }
   }
   landmarks.push({ name: '黑沼', x: 40, y: 222 });
+  // 黑沼的範圍（霧中人的地盤：只理會、只追、只待在這裡面）
+  const marshMask = new Uint8Array(MAP_W * MAP_H);
+  for (let y = 170; y < 246; y++) for (let x = 0; x < 80; x++) if (marsh(x, y)) marshMask[y * MAP_W + x] = 1;
 
   // 6) 空地：停車場、月台、操場、雷達站圍牆
   const pave = (x, y, w, h, floor) => {
@@ -361,6 +366,9 @@ export function generateMap(seed) {
     }
   }
 
+  // 出生點、撤離點如果被樹林圍住（極少數的種子）：砍出一條路
+  connectSpawns(map, 146, 150, [...SPAWNS, ...EXTRACTS]);
+
   // 9) 野外藏匿點：森林裡每 12 格左右挑一個候選位置，約六成真的放
   const stashes = [];
   // 先算出從主道走得到的地方，藏匿點只放在走得到的位置（不會被樹林包在死角）
@@ -407,7 +415,8 @@ export function generateMap(seed) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const tx = Math.floor(x) + dx;
           const ty = Math.floor(y) + dy;
-          if (map.isSolid(tx, ty) || map.getBlock(tx, ty) === B.BUSH || map.getFloor(tx, ty) === F.WATER) continue;
+          // 走得到的空地（不會被樹林包在死角裡）
+          if (map.isSolid(tx, ty) || map.getBlock(tx, ty) === B.BUSH || map.getFloor(tx, ty) === F.WATER || !reach[ty * MAP_W + tx]) continue;
           return { x: tx + 0.5, y: ty + 0.5 };
         }
       }
@@ -477,6 +486,8 @@ export function generateMap(seed) {
   // 暫時的出生點：依種子從規劃的出生點挑一個（階段 3 會依人數分配）
   const s = SPAWNS[new Rng((seed + 9) >>> 0).int(0, SPAWNS.length - 1)];
   // 空地上多放一些沙袋掩體（用另外的亂數，原本的地圖不變）
-  sandbagNests(map, new Rng((seed + 777) >>> 0), 30, [...SPAWNS, ...EXTRACTS], npcSpawns);
-  return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks };
+  sandbagNests(map, new Rng((seed + 777) >>> 0), 40, [...SPAWNS, ...EXTRACTS], npcSpawns);
+  // 用槍的敵人附近也放（交火的時候用得到；用另外的亂數）
+  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...SPAWNS, ...EXTRACTS], map.w, (n) => ENEMIES[n.type ?? 'scav']?.human === true);
+  return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks, regions: { marsh: marshMask } };
 }

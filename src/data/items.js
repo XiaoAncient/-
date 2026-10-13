@@ -1,5 +1,5 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
-// 共 137 件：武器 31、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 7、配件 8。
+// 共 141 件：武器 31、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 11、配件 8。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
 // 稀有度：顏色、武器的基礎爆頭率、搜刮時揭露要花的秒數
@@ -375,6 +375,11 @@ export const KEYS = {
   key_magazine: { name: '火藥庫內室鑰匙', lock: 'magazine', area: '選礦廠、調車場', where: '黑石礦場火藥庫的內室', rarity: 'rare', value: 2600, icon: 'key', desc: '上面貼著「危險・閒人勿入」。' },
   key_tunnel: { name: '坑道閘門鑰匙', lock: 'tunnel', area: '坑道', where: '黑石礦場坑道西邊盡頭的閘門（撤離點）', rarity: 'rare', value: 1800, icon: 'key', desc: '打開坑道盡頭的閘門，可以從那裡撤離。' },
   key_shrine: { name: '霧神祠偏殿鑰匙', lock: 'shrine', area: '霧神祠', where: '霧神祠東邊的偏殿', rarity: 'epic', value: 5000, icon: 'key', desc: '祠主一直帶在身上的鑰匙。' },
+  // 市區
+  key_armory: { name: '軍械室鑰匙', lock: 'armory', area: '警察局', where: '市區警察局 2 樓的軍械室', rarity: 'rare', value: 2600, icon: 'key', desc: '警察局的鑰匙，上面打著編號。' },
+  key_pharmacy: { name: '藥局鑰匙', lock: 'pharmacy', area: '醫院、精神病院', where: '市區醫院 1 樓的藥局', rarity: 'rare', value: 2400, icon: 'key', desc: '鑰匙圈上掛著紅十字的牌子。' },
+  key_server: { name: '機房鑰匙', lock: 'server', area: '公司大樓', where: '市區公司大樓 3 樓的機房', rarity: 'epic', value: 5000, icon: 'key', desc: '傭兵指揮官一直帶在身上的電子鑰匙卡。' },
+  key_subway: { name: '捷運隧道鑰匙', lock: 'subway', area: '捷運站', where: '市區捷運隧道盡頭的維修門（撤離點）', rarity: 'rare', value: 1800, icon: 'key', desc: '打開隧道盡頭的維修門，可以從那裡撤離。' },
 };
 
 // 舊名稱：同時包含貴重品和素材（圖示用）

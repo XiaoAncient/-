@@ -14,8 +14,8 @@ import { GAME_VERSION } from '../src/config.js';
 // 第三張地圖：市區（大樓這一版只有外殼，還進不去）
 
 // 走得到的地方（大門、樓梯兩邊算連在一起：按 E 就過去了）
-function reach(map, sx, sy, portals = []) {
-  const pass = (x, y) => map.inBounds(x, y) && (!map.isSolid(x, y) || map.getBlock(x, y) === B.DOOR);
+function reach(map, sx, sy, portals = [], keys = true) {
+  const pass = (x, y) => map.inBounds(x, y) && (!map.isSolid(x, y) || map.getBlock(x, y) === B.DOOR || (keys && map.getBlock(x, y) === B.LOCKED));
   const seen = new Uint8Array(map.w * map.h);
   const flood = (fx, fy) => {
     const q = [[fx, fy]];
@@ -146,4 +146,64 @@ test('出生點附近沒有敵人：市區至少 24 格（看得到的距離＋�
   check(generateCity, CITY_SPAWNS, 24, '市區');
   check(generateMap, SPAWNS, NPC.visionRange, '林場');
   check(generateMine, MINE_SPAWNS, NPC.visionRange, '礦場');
+});
+
+test('市區的上鎖房間（軍械室、藥局、機房）：沒鑰匙進不去，鑰匙都有地方拿；三隻 Boss 帶著該帶的東西', async () => {
+  const { ENEMIES } = await import('../src/data/enemies.js');
+  const { STOCK_TABLE } = await import('../src/sim/trader.js');
+  const g = generateCity(7331);
+  assert.deepEqual(g.locks.map((l) => l.lock).sort(), ['armory', 'pharmacy', 'server']);
+  const s0 = CITY_SPAWNS[0];
+  const withKey = reach(g.map, s0.x + 0.5, s0.y + 0.5, g.portals);
+  const noKey = reach(g.map, s0.x + 0.5, s0.y + 0.5, g.portals, false);
+  for (const l of g.locks) {
+    const inside = [[l.x + 1, l.y], [l.x - 1, l.y], [l.x, l.y + 1], [l.x, l.y - 1]].filter(([x, y]) => !g.map.isSolid(x, y));
+    assert.ok(inside.some(([x, y]) => withKey(x, y)));
+    assert.ok(inside.some(([x, y]) => !noKey(x, y)), `${l.lock} 沒鑰匙也進得去`);
+  }
+  const keyOf = (lock) => Object.values(ITEMS).find((d) => d.cat === 'key' && d.lock === lock).id;
+  const dropsKey = (id) => g.npcSpawns.some((n) => (n.drops ?? []).some((d) => d.id === id)) || Object.values(ENEMIES).some((e) => (e.drops ?? []).some((d) => d.id === id));
+  for (const lock of ['armory', 'pharmacy', 'server', 'subway']) assert.ok(dropsKey(keyOf(lock)), `${lock} 的鑰匙拿不到`);
+  assert.ok(!STOCK_TABLE.some((t) => t.id === 'key_server'), '機房鑰匙商人不賣');
+  const w = createWorld(7331, null, { map: 'city' });
+  const one = (type) => w.entities.filter((e) => e.type === type);
+  assert.equal(one('commander').length, 1);
+  assert.equal(one('director').length, 1);
+  assert.equal(one('mutant').length, 1);
+  assert.equal(one('commander')[0].weapons[0].id, 'rifle_mil');
+  assert.ok(one('commander')[0].carry.some((it) => it.id === 'key_server'));
+  assert.ok(one('director')[0].carry.some((it) => it.id === 'key_pharmacy'));
+  assert.ok(one('mutant')[0].carry.some((it) => it.id === 'key_subway'));
+  // 都在大樓、隧道裡（各自的 zone）
+  for (const t of ['commander', 'director', 'mutant']) {
+    const e = one(t)[0];
+    const o = outside(g, e.x, e.y);
+    assert.ok(o.x !== e.x || o.y !== e.y, `${t} 在大樓、隧道裡`);
+  }
+  // 市區的傭兵 3～5 級甲，精英傭兵 5、6 級
+  for (const e of one('merc')) assert.ok(e.armor && e.armor.cls >= 3 && e.armor.cls <= 5, `傭兵 ${e.armor?.cls}`);
+  for (const e of one('elite')) assert.ok(e.armor && e.armor.cls >= 5, `精英 ${e.armor?.cls}`);
+});
+
+test('捷運：大廳的樓梯下到月台；隧道盡頭要捷運隧道鑰匙才能撤離', async () => {
+  const { stepWorld, emptyInput } = await import('../src/sim/world.js');
+  const { makeItem } = await import('../src/sim/inventory.js');
+  const run = (withKey) => {
+    const w = createWorld(7331, null, { map: 'city' });
+    for (const e of w.entities) if (e.kind === 'npc') e.dead = true;
+    const p = w.player;
+    const e6 = CITY_EXTRACTS.find((e) => e.id === 'E6');
+    if (withKey) p.inv.push(makeItem(w, 'key_subway'));
+    p.x = p.px = e6.x;
+    p.y = p.py = e6.y;
+    for (let i = 0; i < 60 * 10 && !p.result; i++) stepWorld(w, emptyInput());
+    return p;
+  };
+  assert.equal(run(false).result, null);
+  assert.equal(run(true).result?.extractId, 'E6');
+  const g = generateCity(7331);
+  const top = g.portals.find((p) => p.zone === 0 && p.kind === 'stairs');
+  assert.ok(top, '捷運站大廳有樓梯');
+  const z = g.zones[g.portals[top.link].zone - 1];
+  assert.equal(z.building, 'subway');
 });

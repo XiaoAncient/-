@@ -76,6 +76,10 @@ export const STOCK_TABLE = [
   { id: 'pistol_45', chance: 0.35, n: [1, 1], markup: 1.8 },
   { id: 'shotgun_police', chance: 0.2, n: [1, 1], markup: 2.2 },
   { id: 'ammo_40mm', chance: 0.3, n: [3, 8], markup: 2.5 },
+  // 0.28：市區的鑰匙（機房鑰匙不賣）
+  { id: 'key_armory', chance: 0.2, n: [1, 1], markup: 1.8 },
+  { id: 'key_pharmacy', chance: 0.2, n: [1, 1], markup: 1.8 },
+  { id: 'key_subway', chance: 0.3, n: [1, 1], markup: 1.6 },
 ];
 
 // 免費補給：每一局可以在商人那裡領一次：老舊手槍、16 發 9mm（8 發裝在彈匣裡）、3 個繃帶、1 個夾板。送的就是一般的東西（能賣、能疊）。

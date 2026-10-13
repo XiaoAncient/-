@@ -1,4 +1,5 @@
 import { ITEMS, RARITY, CATEGORY_NAME } from '../data/items.js';
+import { sortItems } from '../sim/inventory.js';
 import { benchRepairCost } from '../data/workbench.js';
 import { describe } from './inventory.js';
 import { buy, sell, sellPrice, buyPack, aidReady, claimAid, AID_TEXT } from '../sim/trader.js';
@@ -163,8 +164,16 @@ export class ShopUI {
       left.append(el('h4', '', '商人的貨（點一下買；子彈一次一包 20 發）'), stock);
       const right = el('section', 'shop-col');
       const priceOf = (it) => String(sellPrice(it));
-      right.append(el('h4', '', '你的背包（點一下賣）'), this.grid(p.inv, 'inv', priceOf));
-      right.append(el('h4', '', `倉庫（${stash.items.length}/${stash.capacity}）`), this.grid(stash.items, 'stash', priceOf));
+      // 標題旁邊的「整理」按鈕
+      const head = (text, kind) => {
+        const h = el('h4', '', text);
+        const b = el('button', 'sort-btn', '整理');
+        b.dataset.kind = kind;
+        h.append(' ', b);
+        return h;
+      };
+      right.append(head('你的背包（點一下賣）', 'sortinv'), this.grid(p.inv, 'inv', priceOf));
+      right.append(head(`倉庫（${stash.items.length}/${stash.capacity}）`, 'sortstash'), this.grid(stash.items, 'stash', priceOf));
       E.body.replaceChildren(left, right);
       E.help.textContent = '格子下面的數字是價錢　貴重品、素材照原價收購，其他東西打折　身上裝備的東西要先卸到背包才能賣　ESC 或 E 關閉';
     } else if (this.tab === 'affix') {
@@ -517,6 +526,13 @@ export class ShopUI {
     if (k === 'insback') {
       const err = claimInsurance(this.world, this.profile);
       this.say(err ?? '領回來了', Boolean(err));
+      return;
+    }
+    // 整理背包、倉庫（安全屋：直接整理）
+    if (k === 'sortinv' || k === 'sortstash') {
+      const list = k === 'sortinv' ? p.inv : stash.items;
+      list.splice(0, list.length, ...sortItems(list));
+      this.sig = '';
       return;
     }
     if (k === 'rtab') {

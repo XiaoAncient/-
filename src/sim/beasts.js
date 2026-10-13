@@ -26,9 +26,19 @@ const ATTACK_DEFS = {}; // 攻擊的名字（死亡畫面顯示「被什麼打�
 const STEP_NOISE = { dog: 6, zombie: 6, mistman: 3 }; // 跑起來的腳步聲（霧中人很安靜）
 const WANDER = { dog: 7, zombie: 5, mistman: 12 }; // 平常在地盤裡閒晃多遠
 
-// 這個位置（人、聲音）在不在牠的地盤裡
-function inTerritory(e, def, pos) {
-  return Math.hypot(pos.x - e.home.x, pos.y - e.home.y) <= def.leash;
+// 這個位置（人、聲音、牠自己）在不在牠的地盤裡。territory：地盤是地圖上的某一塊（霧中人＝黑沼的格子）；
+// 不然就是出生點周圍 leash 格。slack：放寬幾格（牠自己追到邊上稍微踩出去一點還算）
+function inTerritory(world, e, def, pos, slack = 0) {
+  const mask = def.territory ? world.regions?.[def.territory] : null;
+  if (!mask) return Math.hypot(pos.x - e.home.x, pos.y - e.home.y) <= def.leash + slack;
+  const W = world.map.w;
+  const cx = Math.floor(pos.x);
+  const cy = Math.floor(pos.y);
+  const r = Math.ceil(slack);
+  for (let y = cy - r; y <= cy + r; y++) {
+    for (let x = cx - r; x <= cx + r; x++) if (world.map.inBounds(x, y) && mask[y * W + x] && Math.hypot(x + 0.5 - pos.x, y + 0.5 - pos.y) <= slack + 0.71) return true;
+  }
+  return false;
 }
 
 export function beastDef(e) {
@@ -110,7 +120,7 @@ export function updateBeast(world, e, dt) {
     e.handledHit = e.lastHitTime;
     const hitter = world.byId.get(e.lastHitBy);
     if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result) {
-      if (def.leash && !inTerritory(e, def, hitter)) {
+      if (def.leash && !inTerritory(world, e, def, hitter)) {
         if (e.state !== 'wander') goHome(world, e, 6);
       } else if (e.state === 'lurk') {
         e.targetId = hitter.id;
@@ -159,11 +169,12 @@ export function updateBeast(world, e, dt) {
       toIdle(world, e);
   }
 
-  // 地盤：你跑出牠的地盤就放棄，回去（霧中人不會離開黑沼、巨熊不會離開牠的山頭）
+  // 地盤：你跑出牠的地盤就放棄，回去；牠自己追出地盤（多 2～3 格）也回去，躲起來的時候也一樣
+  // （霧中人不會離開黑沼、巨熊不會離開牠的山頭）
   if (def.leash && e.state === 'hunt') {
     const t = world.byId.get(e.targetId);
-    if (!t || !inTerritory(e, def, t) || Math.hypot(e.x - e.home.x, e.y - e.home.y) > def.leash + 3) goHome(world, e, 6);
-  }
+    if (!t || !inTerritory(world, e, def, t) || !inTerritory(world, e, def, e, def.territory ? 2 : 3)) goHome(world, e, 6);
+  } else if (def.leash && e.state === 'lurk' && !inTerritory(world, e, def, e, def.territory ? 2 : 3)) goHome(world, e, 6);
   // Boss 沒在追人的時候會慢慢恢復（不能在地盤外面一直放冷槍）
   if (def.boss && e.state !== 'hunt' && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + 4 * dt);
 
@@ -223,7 +234,7 @@ function notice(world, e, def, p, sees, dt) {
     e.awareness = Math.max(0, e.awareness - 0.4 * dt);
     return;
   }
-  if (def.leash && !inTerritory(e, def, p)) return; // 地盤外面的人不理
+  if (def.leash && !inTerritory(world, e, def, p)) return; // 地盤外面的人不理
   const d = Math.hypot(p.x - e.x, p.y - e.y);
   e.targetId = p.id;
   let rate = d <= NEAR ? 10 : 3.2 * (1 - (0.6 * d) / def.vision);
@@ -356,7 +367,7 @@ function checkLurk(world, e, def) {
     const d = world.rng.range(8, 13);
     const x = e.x + Math.cos(a) * d;
     const y = e.y + Math.sin(a) * d;
-    if (!world.map.isSolid(Math.floor(x), Math.floor(y))) spot = { x, y };
+    if (!world.map.isSolid(Math.floor(x), Math.floor(y)) && (!def.leash || inTerritory(world, e, def, { x, y }))) spot = { x, y };
   }
   if (!spot) return;
   e.hurtLog.length = 0;
@@ -576,12 +587,17 @@ function hear(world, e, def) {
     if (!fromPlayer && !(gun && e.type !== 'dog')) continue;
     if (!canHear(world, n, e.x, e.y, def.hearing, def.hearingMax)) continue;
     // 有地盤的 Boss：地盤外面的聲音不理（霧中人只聽得到黑沼裡的聲音）
-    if (def.leash && !inTerritory(e, def, n)) continue;
+    if (def.leash && !inTerritory(world, e, def, n)) continue;
     const quiet = n.kind === 'step' || n.kind === 'search' || n.kind === 'swing' || n.kind === 'reload';
     // 聽聲辨位有誤差：越遠越不準
     const fuzz = Math.hypot(n.x - e.x, n.y - e.y) * 0.1;
-    const tx = n.x + (world.rng.float() * 2 - 1) * fuzz;
-    const ty = n.y + (world.rng.float() * 2 - 1) * fuzz;
+    let tx = n.x + (world.rng.float() * 2 - 1) * fuzz;
+    let ty = n.y + (world.rng.float() * 2 - 1) * fuzz;
+    // 誤差跑出地盤（例如黑沼外面）：用聲音本來的位置，不要走出去找
+    if (def.leash && !inTerritory(world, e, def, { x: tx, y: ty })) {
+      tx = n.x;
+      ty = n.y;
+    }
     if (e.state === 'hunt' || e.state === 'lurk') {
       // 追擊中看不到你：聽到你的聲音就知道你在哪（霧中人就是這樣追人的）；退開躲著的時候只記住位置
       if (src && src.id === e.targetId && (e.lostT > 0 || e.state === 'lurk')) setLastSeen(e, { x: tx, y: ty });

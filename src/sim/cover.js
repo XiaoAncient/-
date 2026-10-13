@@ -104,29 +104,104 @@ export function sandbagNests(map, rng, count, avoid = [], near = [], maxW = map.
     const y = rng.int(4, map.h - 6);
     if (avoid.some((p) => Math.hypot(p.x - x, p.y - y) < 7)) continue;
     if (near.some((p) => Math.hypot(p.x - x, p.y - y) < 4)) continue;
-    const shape = SHAPES[rng.int(0, SHAPES.length - 1)];
-    const cells = shape.map(([dx, dy]) => [x + dx, y + dy]);
-    let ok = true;
-    for (const [cx, cy] of cells) {
-      if (map.getBlock(cx, cy) !== B.NONE || BAD_FLOOR.has(map.getFloor(cx, cy))) ok = false;
-    }
-    if (!ok) continue;
-    // 周圍兩圈：不能有擋路的東西（牆、門、樹、岩石…），免得把通道堵住
-    for (const [cx, cy] of cells) {
-      for (let dy = -2; dy <= 2 && ok; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          if (cells.some(([qx, qy]) => qx === cx + dx && qy === cy + dy)) continue;
-          const b = map.getBlock(cx + dx, cy + dy);
-          if (b !== B.NONE && b !== B.BUSH) {
-            ok = false;
-            break;
-          }
-        }
-      }
-    }
-    if (!ok) continue;
-    for (const [cx, cy] of cells) map.setBlock(cx, cy, B.BARRIER);
-    placed++;
+    if (tryNest(map, x, y, SHAPES[rng.int(0, SHAPES.length - 1)])) placed++;
   }
   return placed;
+}
+
+// 用槍的敵人站的地方附近（3～9 格）放一組沙袋：交火的時候兩邊都有掩體可以用。附近 6 格已經有沙袋（路障）就不放。
+// 周圍只要空一圈（林子裡、房子旁邊也放得下；屋子裡面不放，牆就是掩體）
+export function sandbagsNearEnemies(map, rng, npcs, avoid = [], maxW = map.w, isHuman = () => true) {
+  let placed = 0;
+  for (const n of npcs) {
+    if (n.x >= maxW || !isHuman(n)) continue;
+    if (barrierNear(map, n.x, n.y, 6)) continue;
+    for (let tries = 0; tries < 50; tries++) {
+      const a = rng.range(-Math.PI, Math.PI);
+      const d = rng.range(3, 9);
+      const x = Math.floor(n.x + Math.cos(a) * d);
+      const y = Math.floor(n.y + Math.sin(a) * d);
+      if (x < 4 || y < 4 || x > maxW - 6 || y > map.h - 6) continue;
+      if (avoid.some((p) => Math.hypot(p.x - x, p.y - y) < 7)) continue;
+      const shape = SHAPES[rng.int(0, SHAPES.length - 1)];
+      // 每一格沙袋都要離敵人 2 格以上（不會蓋在人身上、把人圍住）
+      if (shape.some(([dx, dy]) => npcs.some((p) => Math.hypot(p.x - (x + dx + 0.5), p.y - (y + dy + 0.5)) < 2))) continue;
+      if (tryNest(map, x, y, shape, 1)) {
+        placed++;
+        break;
+      }
+    }
+  }
+  return placed;
+}
+
+function barrierNear(map, cx, cy, r) {
+  for (let y = Math.floor(cy - r); y <= cy + r; y++) {
+    for (let x = Math.floor(cx - r); x <= cx + r; x++) if (map.getBlock(x, y) === B.BARRIER) return true;
+  }
+  return false;
+}
+
+// 在 (x, y) 放一組沙袋：格子要是空地（不是室內、水、鐵軌、橋），周圍 ring 圈不能有擋路的東西
+function tryNest(map, x, y, shape, ring = 2) {
+  const cells = shape.map(([dx, dy]) => [x + dx, y + dy]);
+  for (const [cx, cy] of cells) if (map.getBlock(cx, cy) !== B.NONE || BAD_FLOOR.has(map.getFloor(cx, cy))) return false;
+  // 周圍幾圈：不能有擋路的東西（牆、門、樹、岩石…），免得把通道堵住
+  for (const [cx, cy] of cells) {
+    for (let dy = -ring; dy <= ring; dy++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (cells.some(([qx, qy]) => qx === cx + dx && qy === cy + dy)) continue;
+        const b = map.getBlock(cx + dx, cy + dy);
+        if (b !== B.NONE && b !== B.BUSH) return false;
+      }
+    }
+  }
+  if (!keepsConnected(map, cells)) return false;
+  for (const [cx, cy] of cells) map.setBlock(cx, cy, B.BARRIER);
+  return true;
+}
+
+// 放了沙袋之後，附近（沙袋周圍 3 格）原本連在一起的地方還是要連在一起：不會把路切斷、把人或箱子圍在裡面
+function keepsConnected(map, cells) {
+  const x0 = Math.min(...cells.map((c) => c[0])) - 3;
+  const y0 = Math.min(...cells.map((c) => c[1])) - 3;
+  const w = Math.max(...cells.map((c) => c[0])) + 3 - x0 + 1;
+  const h = Math.max(...cells.map((c) => c[1])) + 3 - y0 + 1;
+  const isCell = (x, y) => cells.some(([cx, cy]) => cx === x && cy === y);
+  const walk = (x, y, after) => map.inBounds(x, y) && !(after && isCell(x, y)) && (!map.isSolid(x, y) || map.getBlock(x, y) === B.DOOR);
+  const label = (after) => {
+    const lab = new Int16Array(w * h).fill(-1);
+    let n = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (lab[i] >= 0 || !walk(x0 + (i % w), y0 + Math.floor(i / w), after)) continue;
+      const stack = [i];
+      lab[i] = n;
+      while (stack.length) {
+        const j = stack.pop();
+        const jx = j % w;
+        const jy = Math.floor(j / w);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = jx + dx;
+          const ny = jy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const k = ny * w + nx;
+          if (lab[k] >= 0 || !walk(x0 + nx, y0 + ny, after)) continue;
+          lab[k] = n;
+          stack.push(k);
+        }
+      }
+      n++;
+    }
+    return lab;
+  };
+  const before = label(false);
+  const after = label(true);
+  const same = new Map();
+  for (let i = 0; i < w * h; i++) {
+    if (before[i] < 0 || after[i] < 0) continue;
+    const prev = same.get(before[i]);
+    if (prev === undefined) same.set(before[i], after[i]);
+    else if (prev !== after[i]) return false; // 原本連在一起，放了之後斷開了
+  }
+  return true;
 }

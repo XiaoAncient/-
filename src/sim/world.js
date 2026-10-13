@@ -114,6 +114,7 @@ export function createWorld(seed, custom, opts = {}) {
     nextThrowId: 1,
     locks: new Map((gen.locks ?? []).map((l) => [l.y * gen.map.w + l.x, l.lock])), // 上鎖的門：地圖格子 → 哪一把鑰匙開的
     // 大樓的室內（市區）：每一層是一個 zone，大門、樓梯是傳送點（zones.js、portals.js）
+    regions: gen.regions ?? {}, // 特定的區域（例如林場的黑沼：霧中人的地盤）：區域名稱 → 每一格在不在裡面
     zones: gen.zones ?? [],
     portals: gen.portals ?? [],
     portalAt: new Map((gen.portals ?? []).map((p) => [p.y * gen.map.w + p.x, p])),
@@ -186,8 +187,9 @@ function makeHuman(world, loot, s, type, throwRng) {
     weapon = s.weapon ?? pickWeighted(loot, def.weapons);
     // 有的地圖（霧嵐林場）Boss 以外的敵人護甲有上限
     const cap = def.boss ? 0 : world.mapDef?.gearMax ?? 0;
-    armor = pickWeighted(loot, capGear(def.armor, cap, 'armor_police'));
-    helmet = pickWeighted(loot, capGear(def.helmet, cap, 'helmet_police'));
+    const mg = type === 'merc' ? world.mapDef?.mercGear : null; // 市區的傭兵護甲比較好
+    armor = pickWeighted(loot, capGear(mg?.armor ?? def.armor, cap, 'armor_police'));
+    helmet = pickWeighted(loot, capGear(mg?.helmet ?? def.helmet, cap, 'helmet_police'));
     if (armor === 'none') armor = null;
     if (helmet === 'none') helmet = null;
     const tier = Number(pickWeighted(loot, def.ammoTier));
