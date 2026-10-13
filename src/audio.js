@@ -405,7 +405,7 @@ export class Sound {
       else if (ev.type === 'land' && ev.kind === 'decoy') this.decoyJingle(world, ev, p);
       else if (ev.type === 'land') this.clink(world, ev, p);
       else if (ev.type === 'zap') this.zap(world, ev, p);
-      else if (ev.type === 'zpap' && ev.id === p.id) this.papMachine();
+      else if (ev.type === 'zpap' && ev.id === p.id) this.papMachine(ev.level ?? 1);
       else if (ev.type === 'flash') this.flashbang(world, ev, p);
       else if (ev.type === 'ignite') this.whoomp(world, ev, p);
       else if (ev.type === 'blinded' && ev.id === world.player.id && !world.viewer) this.tinnitus(ev.k);
@@ -595,12 +595,14 @@ export class Sound {
     for (let i = 0; i < 15; i++) this.tone(s, 'triangle', tune[i % tune.length], tune[i % tune.length], 0.25, s.vol * 0.08, 7000, i * 0.32);
   }
 
-  // 強化台：機器嗡嗡地運轉，最後叮一聲
-  papMachine() {
+  // 強化台：機器嗡嗡地運轉，最後叮一聲（第二次強化：轉得更高，最後多一個高音）
+  papMachine(level = 1) {
     const s = { vol: 1, pan: 0, wet: 0.3 };
-    this.tone(s, 'sawtooth', 60, 180, 1.8, 0.1, 900);
-    this.noise2({ ...s, vol: 0.15 }, { dur: 1.6, attack: 0.3, filter: 'bandpass', freq: 600, q: 0.8 });
-    for (const [f, at] of [[1047, 1.8], [1319, 1.9], [1568, 2]]) this.tone(s, 'triangle', f, f, 0.5, 0.08, 7000, at);
+    const top = level >= 2 ? 260 : 180;
+    this.tone(s, 'sawtooth', 60, top, 1.8, 0.1, 900);
+    this.noise2({ ...s, vol: 0.15 }, { dur: 1.6, attack: 0.3, filter: 'bandpass', freq: level >= 2 ? 800 : 600, q: 0.8 });
+    const notes = level >= 2 ? [[1047, 1.8], [1319, 1.9], [1568, 2], [2093, 2.12]] : [[1047, 1.8], [1319, 1.9], [1568, 2]];
+    for (const [f, at] of notes) this.tone(s, 'triangle', f, f, 0.5, 0.08, 7000, at);
   }
 
   // 彈殼掉在地上：叮叮兩聲（地面不同聲音不同：草地上幾乎聽不到）

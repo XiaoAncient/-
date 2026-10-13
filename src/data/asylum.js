@@ -82,9 +82,9 @@ export const PERK_MAX = 4;
 // 牆上的槍：牆上補子彈的價錢（半價）；開局的老舊手槍 starter；其他的槍（神秘箱的）price
 export const AMMO_BOX = { price: 1500, starter: 300 };
 
-// 強化台（車庫院子）：要有電。花分數強化手上那把槍：傷害 ×2、彈匣和備彈 ×1.5、穿甲 +2（數值在 src/sim/stats.js 的 PAP）。每把只能強化一次
+// 強化台（車庫院子）：要有電。花分數強化手上那把槍，每把可以強化兩次：第一次、第二次的價錢（數值在 src/sim/stats.js 的 PAP）
 export const PAP_SPOT = at(45, 31);
-export const PAP_PRICE = 5000;
+export const PAP_PRICES = [5000, 10000];
 export const AMMO_SPOTS = [at(1, 21), at(1, 13), at(28, 21), at(49, 1)];
 
 // 掉落道具（打死殭屍偶爾掉，走過去就撿到，大家一起生效）

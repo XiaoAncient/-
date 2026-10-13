@@ -1,7 +1,7 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICE } from '../data/asylum.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
 import { windowOut, windowPair } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
@@ -15,7 +15,7 @@ import { walkableLine } from './pathfind.js';
 import { moveCircle } from './collision.js';
 import { followPath, turnToward } from './ai.js';
 import { findInteractable } from './containers.js';
-import { weaponStats, PAP } from './stats.js';
+import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -239,10 +239,11 @@ export function ammoFor(id) {
 
 // 買槍時給多少備用子彈
 //   牆上的槍、開局的手槍：彈匣 × 5（30～300）　神秘箱的槍：彈匣 × 8（霰彈槍、狙擊槍至少 50，最多 400）
-//   強化過的（pap）× 1.5
-export function reserveFor(id, pap = false) {
+//   強化過的（pap：強化了幾次）照強化台的倍率（第一次 × 1.5、第二次 × 2）
+export function reserveFor(id, pap = 0) {
   const base = baseReserve(id);
-  return pap ? Math.ceil(base * PAP.mag) : base;
+  const k = papOf(pap);
+  return k ? Math.ceil(base * k.mag) : base;
 }
 function baseReserve(id) {
   const d = WEAPONS[id];
@@ -259,11 +260,11 @@ function fullMag(inst) {
 const WALL_GUNS = new Set(WALL_BUYS.map((g) => g.weapon));
 
 // 彈藥箱：補滿手上那把槍要多少分（牆上的槍：牆上補子彈的價錢；開局的手槍 300；其他（神秘箱的槍）1500）。每一回合每個人用一次
-//   強化過的槍：× 2
-export function ammoBoxPrice(id, pap = false) {
+//   強化過的槍：第一次 × 2、第二次 × 3
+export function ammoBoxPrice(id, pap = 0) {
   const wb = WALL_BUYS.find((g) => g.weapon === id);
   const base = wb ? Math.ceil(wb.price / 2) : id === 'pistol_old' ? AMMO_BOX.starter : AMMO_BOX.price;
-  return pap ? base * 2 : base;
+  return base * (papOf(pap)?.ammoBox ?? 1);
 }
 
 function ammoCount(p, ammoId) {
@@ -307,7 +308,7 @@ function giveDecoys(world, p, id) {
 function fillAmmo(world, p, id) {
   const ammoId = ammoFor(id);
   const inst = p.weapons.find((w) => w && w.id === id);
-  const want = reserveFor(id, Boolean(inst?.pap)) - ammoCount(p, ammoId);
+  const want = reserveFor(id, inst?.pap) - ammoCount(p, ammoId);
   if (want > 0) {
     const max = ITEMS[ammoId].stack ?? 1;
     let left = want;
@@ -372,18 +373,20 @@ export function zombieUse(world, p, t) {
     fillAmmo(world, p, cw.id);
     world.events.push({ type: 'zammo', id: p.id, weapon: cw.id });
   } else if (t.kind === 'zpap') {
-    // 強化台：要有電、手上要拿著槍、每把只能強化一次
+    // 強化台：要有電、手上要拿著槍；每把可以強化兩次（第二次比較貴）
     const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
     if (!zm.power) return notice(world, p, '沒有電：先去停屍間開發電機');
     if (!cw) return notice(world, p, '手上要拿著槍');
-    if (cw.pap) return notice(world, p, '這把已經強化過了');
-    if (p.pts < PAP_PRICE) return notice(world, p, `分數不夠（要 ${PAP_PRICE}）`);
-    addPoints(world, p, -PAP_PRICE);
-    cw.pap = true;
+    const lv = papLevel(cw);
+    if (lv >= PAP.length) return notice(world, p, '這把已經強化到最高了');
+    const price = PAP_PRICES[lv];
+    if (p.pts < price) return notice(world, p, `分數不夠（要 ${price}）`);
+    addPoints(world, p, -price);
+    cw.pap = lv + 1;
     cw.mag = fullMag(cw);
     if (p.reloadSlot === p.slot) p.reloadT = 0;
     fillAmmo(world, p, cw.id);
-    world.events.push({ type: 'zpap', id: p.id, weapon: cw.id });
+    world.events.push({ type: 'zpap', id: p.id, weapon: cw.id, level: lv + 1 });
   } else if (t.kind === 'zperk') {
     buyPerk(world, p, t.perk);
   } else if (t.kind === 'zpower') {
@@ -473,10 +476,10 @@ function useBox(world, p) {
   world.events.push({ type: 'zbox', x: s.x + 0.5, y: s.y + 0.5, open: true });
 }
 
-// 牆上的槍：買的價錢；已經有了是補子彈（半價，強化過的 × 3）
+// 牆上的槍：買的價錢；已經有了是補子彈（半價；強化過的第一次 × 3、第二次 × 4）
 function wallPrice(wb, held) {
   if (!held) return wb.price;
-  return Math.ceil(wb.price / 2) * (held.pap ? 3 : 1);
+  return Math.ceil(wb.price / 2) * (papOf(held)?.wall ?? 1);
 }
 
 export function rollBoxWeapon(rng, p) {
@@ -1187,7 +1190,8 @@ export function zombieTargetAt(world, p, x, y, b) {
   }
   if (b === B.PAP) {
     const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
-    return { kind: 'zpap', x, y, price: PAP_PRICE, weapon: cw ? cw.id : null, done: Boolean(cw?.pap), power: Boolean(zm?.power) };
+    const lv = cw ? papLevel(cw) : 0;
+    return { kind: 'zpap', x, y, level: lv, price: PAP_PRICES[lv] ?? 0, weapon: cw ? cw.id : null, done: lv >= PAP.length, power: Boolean(zm?.power) };
   }
   if (b === B.BUYDOOR) {
     const d = BUY_DOORS.find((k) => k.cells.some((c) => c.x === x && c.y === y));

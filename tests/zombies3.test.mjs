@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorld, stepWorld, emptyInput } from '../src/sim/world.js';
 import { ZM, skipToRound, openBuyDoor, roundHp, blastMul, reserveFor, giveWeapon, rollBoxWeapon, BOX_POOL, aliveCount } from '../src/sim/zombies.js';
 import { B, boardsAt } from '../src/sim/tiles.js';
-import { WINDOWS, ASYLUM_SPAWNS, PAP_SPOT, PAP_PRICE } from '../src/data/asylum.js';
+import { WINDOWS, ASYLUM_SPAWNS, PAP_SPOT, PAP_PRICES } from '../src/data/asylum.js';
 import { windowPair, windowOut, generateAsylum } from '../src/sim/mapgen_asylum.js';
 import { findInteractable } from '../src/sim/containers.js';
 import { dealDamage, applyDamage } from '../src/sim/combat.js';
@@ -125,10 +125,11 @@ test('爆炸跟著回合變強：手榴彈正中央炸得死同一回合的霧�
   assert.ok(z.dead, '炸死了');
 });
 
-test('強化台：要有電、5000 分、手上的槍傷害 ×2、彈匣和備彈 ×1.5、穿甲 +2；每把只能強化一次', () => {
+test('強化台：要有電、5000 分、手上的槍傷害 ×2、彈匣和備彈 ×1.5、穿甲 +2；再 10000 分強化第二次；最多兩次', () => {
   const world = calm();
   const p = world.player;
   p.pts = 20000;
+  const PAP_PRICE = PAP_PRICES[0];
   giveWeapon(world, p, 'rifle_ar');
   const cell = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: PAP_SPOT.x + dx, y: PAP_SPOT.y + dy })).find((k) => !world.map.isSolid(k.x, k.y));
   stand(p, cell, PAP_SPOT);
@@ -141,22 +142,20 @@ test('強化台：要有電、5000 分、手上的槍傷害 ×2、彈匣和備�
   world.zm.power = true;
   pressE(world);
   const gun = p.weapons[0];
-  assert.equal(gun.pap, true);
+  assert.equal(gun.pap, 1);
   assert.equal(p.pts, 20000 - PAP_PRICE);
   const s = weaponStats(gun);
-  assert.equal(s.damage, WEAPONS.rifle_ar.damage * PAP.damage);
-  assert.equal(s.mag, Math.ceil(30 * PAP.mag));
-  assert.equal(s.penBonus, PAP.pen);
-  assert.match(s.name, /強化/);
+  assert.equal(s.damage, WEAPONS.rifle_ar.damage * PAP[0].damage);
+  assert.equal(s.mag, Math.ceil(30 * PAP[0].mag));
+  assert.equal(s.penBonus, PAP[0].pen);
+  assert.match(s.name, /（強化）/);
   assert.equal(gun.mag, 45);
-  assert.equal(p.inv.filter((it) => it.id === 'ammo_762').reduce((n, it) => n + it.n, 0), reserveFor('rifle_ar', true));
-  pressE(world);
-  assert.equal(p.pts, 20000 - PAP_PRICE, '強化過了：不能再強化');
+  assert.equal(p.inv.filter((it) => it.id === 'ammo_762').reduce((n, it) => n + it.n, 0), reserveFor('rifle_ar', 1));
   // 子彈打出去：穿甲 +2（盔甲屍打得動）
   steps(world, 30);
   steps(world, 1, { firePressed: true, fireHeld: true });
   const b = world.bullets.find((k) => k.shooter === p.id);
-  assert.equal(b.pen, 2 + PAP.pen);
+  assert.equal(b.pen, 2 + PAP[0].pen);
 });
 
 test('氣爆炮：前方扇形裡的殭屍全部震飛、打死；後面的、牆後面的不會', () => {

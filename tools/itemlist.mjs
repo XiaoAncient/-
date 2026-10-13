@@ -23,7 +23,7 @@ import { generateCity } from '../src/sim/mapgen_city.js';
 import { MAPS } from '../src/data/maps.js';
 import { ZM, BOX_POOL, roundCount, roundHp, reserveFor, dogCount, ammoBoxPrice, blastMul } from '../src/sim/zombies.js';
 import { PAP } from '../src/sim/stats.js';
-import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICE } from '../src/data/asylum.js';
+import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES } from '../src/data/asylum.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
 import { STOCK_TABLE, SELL_RATE, buyPack, sellPrice } from '../src/sim/trader.js';
@@ -487,7 +487,11 @@ export function buildItemList() {
   L.push('');
   L.push('備彈：牆上的槍、開局的手槍是彈匣 × 5（30～300 發）；神秘箱的槍是彈匣 × 8（霰彈槍、狙擊槍至少 50，最多 400 發）。同口徑的子彈共用。');
   L.push('');
-  L.push(`強化台：在${areaOf(PAP_SPOT)}，要有電。${PAP_PRICE} 分強化手上那把槍：傷害 ×${PAP.damage}、彈匣和備彈 ×${PAP.mag}、穿甲 +${PAP.pen}、會穿透的槍多穿 ${PAP.pierce} 隻，名字後面加「（強化）」。每把只能強化一次。強化過的槍：彈藥箱 ×2、牆上補子彈 ×3。`);
+  L.push(`強化台：在${areaOf(PAP_SPOT)}，要有電。花分數強化手上那把槍，每把可以強化兩次（第二次要先強化過一次）。數值都是和原本的槍比；強化過的槍補子彈比較貴。`);
+  L.push('');
+  L.push(table(['強化', '分數', '傷害', '彈匣和備彈', '穿甲', '穿透', '射速', '換彈時間', '名字', '彈藥箱', '牆上補子彈'], PAP.map((k, i) => [
+    i === 0 ? '第一次' : '第二次', PAP_PRICES[i], `×${k.damage}`, `×${k.mag}`, `+${k.pen}`, `+${k.pierce} 隻（會穿透的槍）`, k.rpm === 1 ? '—' : `×${k.rpm}`, k.reload === 1 ? '—' : `×${k.reload}`, `加「${k.name.slice(1, -1)}」`, `×${k.ammoBox}`, `×${k.wall}`,
+  ])));
   L.push('');
   const ZW = Object.keys(ITEMS).filter((id) => ITEMS[id].zombieOnly && (ITEMS[id].cat === 'weapon' || ITEMS[id].cat === 'throw'));
   L.push(table(['殭屍模式專用', '哪裡拿', '彈匣', '備彈', '穿透', '說明'], ZW.map((id) => {

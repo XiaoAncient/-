@@ -4,6 +4,7 @@ import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
 import { zombiesLeft } from '../sim/zombies.js';
 import { PERKS, DROP_NAMES } from '../data/asylum.js';
 import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.js';
+import { PAP, papText } from '../sim/stats.js';
 import { containerName } from '../sim/containers.js';
 import { EXTRACT_HOLD } from '../data/raid.js';
 import { timeLeft, extractStatus, extractDefs } from '../sim/raid.js';
@@ -294,7 +295,10 @@ export class Hud {
     else if (ev.type === 'zroundEnd') this.toast(`第 ${ev.round} 回合結束`, '#d6cfbf', 2.5);
     else if (ev.type === 'zdoor') this.toast(ev.area ? `門打開了：${ev.area}` : '門打開了', '#e8c84a', 2.5);
     else if (ev.type === 'zgun' && ev.id === p.id && ITEMS[ev.weapon]) this.toast(ITEMS[ev.weapon].cat === 'throw' ? `拿到 ${ITEMS[ev.weapon].name}（按 Z 丟）` : `拿到 ${ITEMS[ev.weapon].name}`, RARITY[ITEMS[ev.weapon].rarity].color, 2);
-    else if (ev.type === 'zpap' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`${WEAPONS[ev.weapon].name} 強化好了：傷害 ×2、彈匣和備彈 ×1.5、穿甲 +2`, RARITY.legendary.color, 3);
+    else if (ev.type === 'zpap' && ev.id === p.id && WEAPONS[ev.weapon]) {
+      const k = PAP[(ev.level ?? 1) - 1] ?? PAP[0];
+      this.toast(`${WEAPONS[ev.weapon].name}${k.name}好了：${papText(ev.level ?? 1)}`, k.color ?? RARITY.legendary.color, 3);
+    }
     else if (ev.type === 'zrespawn' && ev.id === p.id) this.toast('你回來了', '#7af098', 2);
     else if (ev.type === 'zpts' && ev.id === p.id && ev.n > 0) this.gain(ev.n);
     else if (ev.type === 'zover') this.toast(ev.won ? '撐過了最後一回合！' : '全滅了', ev.won ? '#7af098' : '#e0302a', 3);
@@ -472,7 +476,9 @@ export class Hud {
     } else if (target && target.kind === 'zammo') {
       text = !target.weapon ? '彈藥箱：手上要拿著槍' : target.used ? '彈藥箱：這一回合用過了' : `E　彈藥箱：補滿 ${WEAPONS[target.weapon].name}（${target.price} 分，每回合一次）`;
     } else if (target && target.kind === 'zpap') {
-      text = !target.power ? '強化台：沒有電（先去停屍間開發電機）' : !target.weapon ? '強化台：手上要拿著槍' : target.done ? '這把已經強化過了' : `E　強化 ${WEAPONS[target.weapon].name}（${target.price} 分）：傷害 ×2、彈匣和備彈 ×1.5、穿甲 +2`;
+      const lv = target.level ?? 0;
+      text = !target.power ? '強化台：沒有電（先去停屍間開發電機）' : !target.weapon ? '強化台：手上要拿著槍' : target.done ? '這把已經強化到最高了（兩次）'
+        : `E　${lv ? '再強化一次' : '強化'} ${WEAPONS[target.weapon].name}（${target.price} 分）：${papText(lv + 1)}`;
     } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : 'E　開啟發電機（能力飲料機要有電才能用）';
     else if (target && target.kind === 'zbox') {
       if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;
@@ -545,11 +551,11 @@ export class Hud {
     const cw = currentWeapon(p);
     const cm = currentMelee(p);
     // 武器名稱用武器的稀有度顏色，子彈名稱用子彈的稀有度顏色（一眼看得出裝的是普通彈還是穿甲彈）
-    this.set('wname', cw ? `${cw.inst.id}|${cw.inst.ammoId}` : cm ? cm.inst.id : '', () => {
+    this.set('wname', cw ? `${cw.inst.id}|${cw.inst.ammoId}|${cw.def.name}` : cm ? cm.inst.id : '', () => {
       const name = document.createElement('span');
       const sub = document.createElement('span');
       name.textContent = cw ? cw.def.name : cm ? cm.def.name : '沒有武器';
-      name.style.color = cw ? RARITY[cw.def.rarity].color : cm ? RARITY[cm.def.rarity].color : '#9d9d9d';
+      name.style.color = cw ? cw.def.papColor ?? RARITY[cw.def.rarity].color : cm ? RARITY[cm.def.rarity].color : '#9d9d9d'; // 強化兩次的槍：橘紅色
       const ammo = cw ? ITEMS[cw.inst.ammoId] : null;
       sub.textContent = ammo ? `　${ammo.name}` : cm ? '　近戰' : '';
       sub.style.color = ammo ? RARITY[ammo.rarity].color : '#9d9d9d';

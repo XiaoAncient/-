@@ -59,7 +59,7 @@ export function describe(it) {
   } else if (d.cat === 'weapon') {
     const w = weaponStats(it);
     const dmg = Math.round(w.damage * 10) / 10;
-    lines.push(`傷害 ${dmg}${d.pellets > 1 ? ` × ${d.pellets} 顆` : ''}　射速 ${d.rpm} 發/分${d.auto ? '（全自動）' : ''}`);
+    lines.push(`傷害 ${dmg}${d.pellets > 1 ? ` × ${d.pellets} 顆` : ''}　射速 ${Math.round(w.rpm)} 發/分${d.auto ? '（全自動）' : ''}`);
     lines.push(`彈匣 ${it.mag ?? w.mag}/${w.mag}　口徑 ${CALIBER_NAME[d.caliber]}　換彈 ${w.reload.toFixed(1)} 秒　子彈速度 ${d.speed}`);
     lines.push(`爆頭率 ${Math.round(headshotChance(w, false) * 100)}%（瞄準時 ${Math.round(headshotChance(w, true) * 100)}%）　槍聲 ${Math.round(w.noise)} 格`);
     if (it.ammoId) lines.push(`裝填：${ITEMS[it.ammoId].name}`);

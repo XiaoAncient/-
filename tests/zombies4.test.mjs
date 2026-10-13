@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, emptyInput } from '../src/sim/world.js';
-import { skipToRound, openBuyDoor, giveWeapon, reserveFor, BOX_POOL, rollBoxWeapon } from '../src/sim/zombies.js';
-import { WALL_BUYS, BUY_DOORS, ASYLUM_SPAWNS } from '../src/data/asylum.js';
+import { skipToRound, openBuyDoor, giveWeapon, reserveFor, BOX_POOL, rollBoxWeapon, ammoBoxPrice } from '../src/sim/zombies.js';
+import { WALL_BUYS, BUY_DOORS, ASYLUM_SPAWNS, PAP_SPOT, PAP_PRICES } from '../src/data/asylum.js';
+import { cleanEvents } from '../src/net/events.js';
 import { findInteractable } from '../src/sim/containers.js';
 import { PIERCE } from '../src/sim/combat.js';
-import { weaponStats, PAP } from '../src/sim/stats.js';
+import { weaponStats, PAP, papLevel, papText } from '../src/sim/stats.js';
 import { WEAPONS, ITEMS, CALIBER_NAME } from '../src/data/items.js';
 import { cleanItem } from '../src/sim/loadout.js';
 import { SIM_HZ } from '../src/config.js';
@@ -140,16 +141,85 @@ test('強化台：會穿透的槍多穿一隻；反器材狙擊槍的穿甲 3 + 
   const p = world.player;
   giveWeapon(world, p, 'zw_amr');
   const amr = p.weapons.find((w) => w?.id === 'zw_amr');
-  amr.pap = true;
+  amr.pap = 1;
   const s = weaponStats(amr);
-  assert.equal(s.pierce, WEAPONS.zw_amr.pierce + PAP.pierce);
-  assert.equal(s.penBonus, 3 + PAP.pen);
-  assert.equal(s.mag, Math.ceil(5 * PAP.mag));
+  assert.equal(s.pierce, WEAPONS.zw_amr.pierce + PAP[0].pierce);
+  assert.equal(s.penBonus, 3 + PAP[0].pen);
+  assert.equal(s.mag, Math.ceil(5 * PAP[0].mag));
   giveWeapon(world, p, 'rifle_ar');
   const ar = p.weapons.find((w) => w?.id === 'rifle_ar');
-  ar.pap = true;
+  ar.pap = 1;
   assert.ok(!weaponStats(ar).pierce);
-  assert.equal(weaponStats(ar).penBonus, PAP.pen);
+  assert.equal(weaponStats(ar).penBonus, PAP[0].pen);
+});
+
+test('強化台第二次：再 10000 分；傷害 ×3、彈匣和備彈 ×2、穿甲 +3、射速 +20%、換彈快 25%、名字「（強化 II）」；第三次不行；補子彈更貴', () => {
+  const world = calm();
+  const p = world.player;
+  world.zm.power = true;
+  p.pts = 30000;
+  giveWeapon(world, p, 'rifle_ar');
+  const gun = p.weapons.find((w) => w?.id === 'rifle_ar');
+  beside(world, p, PAP_SPOT);
+  assert.equal(findInteractable(world, p).price, PAP_PRICES[0]);
+  pressE(world);
+  assert.equal(gun.pap, 1);
+  let t = findInteractable(world, p);
+  assert.equal(t.level, 1);
+  assert.equal(t.price, PAP_PRICES[1]);
+  assert.equal(t.done, false);
+  pressE(world);
+  assert.equal(gun.pap, 2);
+  assert.equal(p.pts, 30000 - PAP_PRICES[0] - PAP_PRICES[1]);
+  const base = WEAPONS.rifle_ar;
+  const s = weaponStats(gun);
+  assert.equal(s.damage, base.damage * 3);
+  assert.equal(s.mag, base.mag * 2);
+  assert.equal(s.penBonus, 3);
+  assert.ok(Math.abs(s.rpm - base.rpm * 1.2) < 1e-9);
+  assert.ok(Math.abs(s.reload - base.reload * 0.75) < 1e-9);
+  assert.equal(s.name, `${base.name}（強化 II）`);
+  assert.ok(s.papColor);
+  assert.equal(gun.mag, base.mag * 2);
+  assert.equal(p.inv.filter((it) => it.id === 'ammo_762').reduce((n, it) => n + it.n, 0), reserveFor('rifle_ar', 2));
+  assert.equal(reserveFor('rifle_ar', 2), reserveFor('rifle_ar') * 2);
+  // 第三次：不行，分數不會少
+  t = findInteractable(world, p);
+  assert.equal(t.done, true);
+  pressE(world);
+  assert.equal(gun.pap, 2);
+  assert.equal(p.pts, 30000 - PAP_PRICES[0] - PAP_PRICES[1]);
+  // 射速快：開一槍之後等的時間比較短
+  steps(world, 30);
+  steps(world, 1, { firePressed: true, fireHeld: true });
+  assert.ok(Math.abs(p.fireCd + 1 / 60 - 60 / (base.rpm * 1.2)) < 0.02, `fireCd ${p.fireCd}`);
+  // 補子彈：彈藥箱 × 3、牆上 × 4
+  assert.equal(ammoBoxPrice('rifle_ar', 2), ammoBoxPrice('rifle_ar') * 3);
+  giveWeapon(world, p, 'zw_nail');
+  p.weapons.find((w) => w?.id === 'zw_nail').pap = 2;
+  beside(world, p, WALL_BUYS.find((g) => g.weapon === 'zw_nail'));
+  assert.equal(findInteractable(world, p).price, 750 * 4);
+});
+
+test('強化的次數：舊的 true 算 1 次，最多 2 次，亂七八糟的值不算；連線的事件也照表檢查', () => {
+  assert.equal(papLevel(true), 1);
+  assert.equal(papLevel(1), 1);
+  assert.equal(papLevel(2), 2);
+  assert.equal(papLevel(99), 2);
+  assert.equal(papLevel('2'), 0);
+  assert.equal(papLevel(-3), 0);
+  assert.equal(papLevel(1.5), 0);
+  assert.equal(papLevel({ pap: 2 }), 2);
+  assert.equal(papLevel(null), 0);
+  assert.equal(PAP.length, PAP_PRICES.length);
+  assert.ok(papText(2).includes('射速 +20%'));
+  assert.doesNotMatch(papText(1), /射速/);
+  const out = cleanEvents([
+    { type: 'zpap', id: 1, weapon: 'rifle_ar', level: 2 },
+    { type: 'zpap', id: 1, weapon: 'rifle_ar', level: 9 },
+    { type: 'zpap', id: 1, weapon: 'rifle_ar', level: 'x' },
+  ], 96, 76);
+  assert.deepEqual(out.map((e) => e.level), [2, 2, 1]);
 });
 
 test('牆上買釘槍：1500 分，給 200 根釘條；補子彈半價；槓桿步槍 2000 分', () => {

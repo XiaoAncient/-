@@ -1,7 +1,7 @@
 import { ITEMS, WEAPONS, MELEE, RARITY } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { cleanName, cleanText } from './protocol.js';
-import { PERKS, DROP_KINDS } from '../data/asylum.js';
+import { PERKS, DROP_KINDS, PAP_PRICES } from '../data/asylum.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -68,7 +68,7 @@ const S = {
   zround: { round: 'n', dogs: 'bool' },
   zperk: { id: 'id', perk: 'perk' },
   zammo: { id: 'id', weapon: 'gun' },
-  zpap: { id: 'id', weapon: 'gun' },
+  zpap: { id: 'id', weapon: 'gun', level: 'papLv' },
   zap: { x: 'pos', y: 'pos', radius: 'blast' },
   zblast: { id: 'id', x: 'pos', y: 'pos', angle: 'ang' },
   zchain: { id: 'id', pts: 'path' },
@@ -154,6 +154,8 @@ function field(kind, v, size) {
       const pts = v.slice(0, 12).filter((q) => Array.isArray(q) && isNum(q[0]) && isNum(q[1])).map((q) => [clamp(q[0], -8, size + 8), clamp(q[1], -8, size + 8)]);
       return pts.length >= 2 ? pts : undefined;
     }
+    case 'papLv':
+      return Number.isInteger(v) ? clamp(v, 1, PAP_PRICES.length) : 1;
     case 'perk':
       return typeof v === 'string' && Object.hasOwn(PERKS, v) ? v : undefined;
     case 'drop':

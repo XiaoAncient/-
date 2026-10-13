@@ -10,7 +10,7 @@ const cache = new WeakMap(); // 物品 → { key, def }（詞條、配件沒變�
 const hasAtt = (inst) => Boolean(inst.att) && ATT_SLOTS.some((s) => inst.att[s]);
 
 function cached(inst, build) {
-  const key = `${(inst.aff ?? []).map((a) => a.k + a.t).join(',')}|${inst.att ? ATT_SLOTS.map((s) => inst.att[s] ?? '').join(',') : ''}|${inst.pap ? 1 : 0}`;
+  const key = `${(inst.aff ?? []).map((a) => a.k + a.t).join(',')}|${inst.att ? ATT_SLOTS.map((s) => inst.att[s] ?? '').join(',') : ''}|${papLevel(inst)}`;
   const c = cache.get(inst);
   if (c && c.key === key) return c.def;
   const def = build();
@@ -21,7 +21,7 @@ function cached(inst, build) {
 // 槍：詞條先算，再乘上配件的倍率。彈匣：詞條和配件各自照「基本彈匣」加（各自至少多 1 發），不會越乘越多
 export function weaponStats(inst) {
   const base = WEAPONS[inst.id];
-  if ((!inst.aff || !inst.aff.length) && !hasAtt(inst) && !inst.pap) return base;
+  if ((!inst.aff || !inst.aff.length) && !hasAtt(inst) && !papLevel(inst)) return base;
   return cached(inst, () => papStats(inst, base, () => {
     const v = (k) => affixValue(inst, k) / 100;
     const fx = attEffects(inst);
@@ -48,21 +48,54 @@ export function weaponStats(inst) {
   }));
 }
 
-// 殭屍模式的強化台強化過的槍（inst.pap）：傷害 ×2（榴彈的直接命中也是）、彈匣 ×1.5、穿甲 +2、
-// 會穿透的槍多穿一隻、名字加「（強化）」、算傳說
-export const PAP = { damage: 2, mag: 1.5, pen: 2, pierce: 1 };
+// 殭屍模式的強化台：一把槍可以強化兩次（inst.pap = 強化了幾次）。數值都是和原本的槍比，不是一次一次疊上去：
+//   damage 傷害（榴彈的直接命中也是）　mag 彈匣和備彈　pen 穿甲加多少　pierce 會穿透的槍多穿幾隻
+//   rpm 射速　reload 換彈時間　name 名字後面加的字　color 名字的顏色（沒寫就是傳說的金色）
+//   ammoBox／wall：補子彈比較貴（彈藥箱、牆上補子彈的價錢 ×幾）
+export const PAP = [
+  { damage: 2, mag: 1.5, pen: 2, pierce: 1, rpm: 1, reload: 1, name: '（強化）', ammoBox: 2, wall: 3 },
+  { damage: 3, mag: 2, pen: 3, pierce: 2, rpm: 1.2, reload: 0.75, name: '（強化 II）', color: '#ff7a3a', ammoBox: 3, wall: 4 },
+];
+
+// 強化了幾次（0～2）。v：一把槍，或是它的 pap 欄位（舊的 true 算 1 次）
+export function papLevel(v) {
+  const x = v && typeof v === 'object' ? v.pap : v;
+  return x === true ? 1 : Number.isInteger(x) ? Math.max(0, Math.min(PAP.length, x)) : 0;
+}
+
+// 強化到第 level 次的數值（沒強化：null）
+export function papOf(v) {
+  const lv = papLevel(v);
+  return lv ? PAP[lv - 1] : null;
+}
+
+// 給介面：強化到第 level 次是什麼樣子
+export function papText(level) {
+  const k = PAP[level - 1];
+  if (!k) return '';
+  const out = [`傷害 ×${k.damage}`, `彈匣和備彈 ×${k.mag}`, `穿甲 +${k.pen}`];
+  if (k.rpm !== 1) out.push(`射速 +${Math.round((k.rpm - 1) * 100)}%`);
+  if (k.reload !== 1) out.push(`換彈快 ${Math.round((1 - k.reload) * 100)}%`);
+  out.push(`會穿透的槍多穿 ${k.pierce} 隻`);
+  return out.join('、');
+}
+
 function papStats(inst, base, build) {
   const s = build();
-  if (!inst.pap) return s;
+  const k = papOf(inst);
+  if (!k) return s;
   return {
     ...s,
-    damage: s.damage * PAP.damage,
-    direct: base.direct ? base.direct * PAP.damage : base.direct,
-    mag: Math.ceil(s.mag * PAP.mag),
-    penBonus: (base.penBonus ?? 0) + PAP.pen,
-    pierce: base.pierce ? base.pierce + PAP.pierce : base.pierce,
-    name: `${base.name}（強化）`,
+    damage: s.damage * k.damage,
+    direct: base.direct ? base.direct * k.damage : base.direct,
+    mag: Math.ceil(s.mag * k.mag),
+    rpm: s.rpm * k.rpm,
+    reload: s.reload * k.reload,
+    penBonus: (base.penBonus ?? 0) + k.pen,
+    pierce: base.pierce ? base.pierce + k.pierce : base.pierce,
+    name: base.name + k.name,
     rarity: 'legendary',
+    papColor: k.color,
   };
 }
 

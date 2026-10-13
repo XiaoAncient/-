@@ -8,6 +8,7 @@ import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId } from '../data/maps.js';
 import { cleanEvents } from './events.js';
+import { papLevel } from '../sim/stats.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
 import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS } from '../data/asylum.js';
 
@@ -194,7 +195,7 @@ function cleanItem(it, cats) {
   const d = ITEMS[it.id];
   if (cats && !cats.includes(d.cat)) return null;
   const out = { uid: int(it.uid), id: it.id, n: Math.max(1, Math.min(d.stack ?? 1, int(it.n, 1))) };
-  if (it.pap === true && d.cat === 'weapon') out.pap = true; // 殭屍模式：強化過的槍
+  if (papLevel(it.pap) && d.cat === 'weapon') out.pap = papLevel(it.pap); // 殭屍模式：強化過幾次（1～2）
   const aff = cleanAffixes(it.aff, d.cat, d.rarity, it.id);
   if (aff) out.aff = aff;
   if (d.cat === 'weapon') {
