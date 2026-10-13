@@ -111,12 +111,12 @@ export const ENEMIES = {
     drops: [{ id: 'loot_bearpelt', chance: 1 }, { id: 'loot_bearbile', chance: 1 }],
   },
   mistman: {
-    name: '霧中人', beast: true, boss: true, desc: '黑沼的 Boss，只待在黑沼裡。幾乎看不見，靠聽的：你在黑沼裡走路、開槍，牠就撲過來（被牠察覺時畫面會跳警告）。皮很硬，要穿甲彈；打頭沒有保護。被打痛了會退進霧裡，再撲回來。', hp: 200, radius: 0.4, speed: 5.8, walk: 1.4, turn: 7, vision: 4, cone: 360,
+    name: '霧中人', beast: true, boss: true, desc: '黑沼的 Boss，只待在黑沼裡。幾乎看不見，靠聽的：你在黑沼裡走路、開槍，牠就撲過來（被牠察覺時畫面會跳警告）。皮很硬，要穿甲彈；打頭沒有保護。被打到就會盯上打牠的人：追出黑沼也窮追不捨，直到你死掉、撤離（或把牠打死）；不會被打痛就躲。', hp: 200, radius: 0.4, speed: 5.8, walk: 1.4, turn: 7, vision: 4, cone: 360,
     hearing: 1.2, hearingMax: 30, doors: true, hide: 3, leash: 22, territory: 'marsh', // 地盤是黑沼（地圖上實際的格子）；沒有黑沼的地圖（測試）才用 leash 的圓
     attack: { name: '霧中人的利爪', damage: 30, reach: 1.0, windup: 0.3, recover: 0.85, bleed: 0.6 },
     call: { kind: 'shriek', radius: 30 },
     weave: { amp: 1.1, freq: 4.5 },
-    lurk: { hurt: 45, retreat: 2, hide: [3, 5], cooldown: 7 },
+    relentless: true, // 窮追不捨：被玩家打到就盯上他，追出黑沼也照追，直到他死掉、撤離（不會被打痛就躲）
     drops: [{ id: 'loot_mistheart', chance: 1 }, { id: 'loot_jade', chance: 1 }],
   },
 };

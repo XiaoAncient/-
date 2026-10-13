@@ -307,10 +307,11 @@ test('打倒野獸可以搜屍體：野狗有機會有毛皮', () => {
   assert.equal(c.name, '野狗');
 });
 
-test('霧中人被打痛了會先退進霧裡，過幾秒再撲回來', () => {
-  const world = arena([{ type: 'mistman', x: 30.5, y: 20.5 }]);
+// 霧中人不會躲了（窮追不捨，見 mistman.test.mjs）；發瘋的院長還是會：被打痛了先退開躲著，過幾秒再撲回來
+test('發瘋的院長被打痛了會先退開躲起來，過幾秒再撲回來', () => {
+  const world = arena([{ type: 'director', x: 22.5, y: 20.5 }]); // 院長的地盤小（18 格）：你要在地盤裡
   const p = world.player;
-  const m = npcsOf(world, 'mistman')[0];
+  const m = npcsOf(world, 'director')[0];
   m.targetId = p.id;
   m.state = 'hunt';
   m.lastSeen = { x: p.x, y: p.y };

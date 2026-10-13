@@ -113,13 +113,16 @@ export function updateBeast(world, e, dt) {
   if (e.bite) updateBite(world, e, def, dt);
   if (e.charge) updateCharge(world, e, def, dt);
   hear(world, e, def);
-  const { p, sees } = sense(world, e, def);
+  let { p, sees } = sense(world, e, def);
 
   // 被打到：知道是誰打的，直接衝過去（槍聲就是位置）
   if (e.lastHitTime > e.handledHit) {
     e.handledHit = e.lastHitTime;
     const hitter = world.byId.get(e.lastHitBy);
-    if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result) {
+    if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result && def.relentless) {
+      // 窮追不捨（霧中人）：誰打牠就盯上誰，在地盤外面打的也一樣
+      e.rageId = hitter.id;
+    } else if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result) {
       if (def.leash && !inTerritory(world, e, def, hitter)) {
         if (e.state !== 'wander') goHome(world, e, 6);
       } else if (e.state === 'lurk') {
@@ -131,6 +134,14 @@ export function updateBeast(world, e, dt) {
         else if (!sees) setLastSeen(e, e.lastHitFrom);
       }
     }
+  }
+  // 窮追不捨：盯上的人還在這一局（沒死、沒撤離），就一直追他、一直知道他在哪，追出地盤也照追（他倒地時不咬，等他）
+  const rage = def.relentless ? ragingAt(world, e) : null;
+  if (rage) {
+    p = rage;
+    sees = seesPlayer(world, e, def, rage);
+    e.targetId = rage.id;
+    if (e.state !== 'hunt') startHunt(world, e, def, rage);
   }
   if (e.state !== 'hunt' && e.state !== 'lurk') notice(world, e, def, p, sees, dt);
   if (def.lurk) checkLurk(world, e, def);
@@ -171,10 +182,10 @@ export function updateBeast(world, e, dt) {
 
   // 地盤：你跑出牠的地盤就放棄，回去；牠自己追出地盤（多 2～3 格）也回去，躲起來的時候也一樣
   // （霧中人不會離開黑沼、巨熊不會離開牠的山頭）
-  if (def.leash && e.state === 'hunt') {
+  if (def.leash && e.state === 'hunt' && e.rageId == null) {
     const t = world.byId.get(e.targetId);
     if (!t || !inTerritory(world, e, def, t) || !inTerritory(world, e, def, e, def.territory ? 2 : 3)) goHome(world, e, 6);
-  } else if (def.leash && e.state === 'lurk' && !inTerritory(world, e, def, e, def.territory ? 2 : 3)) goHome(world, e, 6);
+  } else if (def.leash && e.state === 'lurk' && e.rageId == null && !inTerritory(world, e, def, e, def.territory ? 2 : 3)) goHome(world, e, 6);
   // Boss 沒在追人的時候會慢慢恢復（不能在地盤外面一直放冷槍）
   if (def.boss && e.state !== 'hunt' && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + 4 * dt);
 
@@ -209,6 +220,18 @@ function seesPlayer(world, e, def, q) {
 }
 
 const alive = (q) => Boolean(q) && q.kind === 'player' && !q.dead && !q.result && !q.downed; // 倒地的人不咬
+
+// 窮追不捨的目標：還在這一局（沒死、沒撤離、沒離開）就繼續；倒地的時候先不追（不咬倒地的人，但還記著他）
+function ragingAt(world, e) {
+  if (e.rageId == null) return null;
+  const t = world.byId.get(e.rageId);
+  if (!t || t.dead || t.result) {
+    e.rageId = null;
+    goHome(world, e, 6); // 他死了、撤離了：回地盤
+    return null;
+  }
+  return t.downed ? null : t;
+}
 
 // 正在追的那個還看得到就繼續追他；不然就是看得到的人裡最近的
 function sense(world, e, def) {
@@ -299,7 +322,7 @@ function hunt(world, e, def, p, sees, dt) {
   // 野狗追氣味：看不到也知道你在哪；你站進淺水、或跑太遠，氣味就斷了
   if (sees) e.scentLost = false;
   else if (def.scent && !e.scentLost && (d > def.scent || inWater(world, p))) e.scentLost = true;
-  const tracking = sees || (def.scent && !e.scentLost);
+  const tracking = sees || (def.scent && !e.scentLost) || e.rageId === p.id; // 窮追不捨：一直知道你在哪
   if (tracking) {
     setLastSeen(e, p);
     e.lastVel = { x: p.vx || 0, y: p.vy || 0 };
