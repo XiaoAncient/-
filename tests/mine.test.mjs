@@ -5,7 +5,7 @@ import { createWorld, stepWorld, emptyInput } from '../src/sim/world.js';
 import { GameMap } from '../src/sim/map.js';
 import { B, CONTAINER_KIND } from '../src/sim/tiles.js';
 import { MINE_SPAWNS, MINE_EXTRACTS } from '../src/data/raid_mine.js';
-import { MAPS, mapDef, cleanMapId } from '../src/data/maps.js';
+import { MAPS, MAP_IDS, mapDef, cleanMapId } from '../src/data/maps.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { ITEMS } from '../src/data/items.js';
 import { makeItem } from '../src/sim/inventory.js';
@@ -31,8 +31,9 @@ function reach(map, sx, sy, keys = true) {
   return (x, y) => seen[Math.floor(y) * map.w + Math.floor(x)] === 1;
 }
 
-test('地圖清單：三張地圖，不認得的 id 當成霧嵐林場', () => {
-  assert.deepEqual(Object.keys(MAPS), ['forest', 'mine', 'city']);
+test('地圖清單：三張一般的地圖＋殭屍模式的療養院，不認得的 id 當成霧嵐林場', () => {
+  assert.deepEqual(Object.keys(MAPS), ['forest', 'mine', 'city', 'asylum']);
+  assert.deepEqual(MAP_IDS, ['forest', 'mine', 'city']); // 出發、輪流、地圖桌不含殭屍模式
   assert.equal(mapDef('mine').name, '黑石礦場');
   assert.equal(cleanMapId('__proto__'), 'forest');
   assert.equal(cleanMapId(5), 'forest');

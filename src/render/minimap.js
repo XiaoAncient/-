@@ -36,6 +36,12 @@ const BLOCK_COLOR = {
   [B.VOID]: [8, 9, 10],
   [B.ENTRANCE]: [210, 170, 90],
   [B.STAIRS]: [170, 160, 130],
+  // 殭屍模式：窗戶（木板）、堵住的門、牆上的槍、神秘箱
+  ...Object.fromEntries(Array.from({ length: 7 }, (_, n) => [B.BOARDS_0 + n, [150 - n * 6, 120 + n * 6, 80]])),
+  [B.BUYDOOR]: [200, 70, 50],
+  [B.WALLBUY]: [230, 226, 210],
+  [B.MYSTERYBOX]: [120, 200, 255],
+  [B.BED]: [170, 168, 160],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
 // 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）

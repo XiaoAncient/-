@@ -13,6 +13,21 @@ import { lineClear, coverHides } from '../sim/visibility.js';
 import { smokeBlocks } from '../sim/throwables.js';
 import { zoneOf } from '../sim/zones.js';
 import { VISION } from '../config.js';
+import { zombiesLeft, ZM } from '../sim/zombies.js';
+
+const ZSTATES = ['pre', 'active', 'break', 'over'];
+const ZOMBIE_MAX_PLAYERS = 4; // 殭屍模式最多 4 個人
+
+// 這一局最多幾個人
+function maxPlayers(world) {
+  return world.zm ? ZOMBIE_MAX_PLAYERS : MAX_PLAYERS;
+}
+
+// 殭屍模式：這一場還剩多久能加入（結束了就是 0；不然當作很久）
+function joinLeft(world) {
+  if (world.zm) return world.zm.over ? 0 : 99999;
+  return timeLeft(world);
+}
 
 // 有位置的事件送給多遠的人（聽得到、看得到的範圍；送太遠，改過的遊戲就能知道牆後面的人在哪）
 const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, charge: 30, stun: 30, swing: 20, slash: 20, ignite: 30 };
@@ -25,9 +40,9 @@ const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, char
 //   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
-const ID_EVENTS = new Set(['notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived']); // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite']);
+const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
+const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -39,7 +54,7 @@ export class GameHost {
     this.useLobby = lobby === true;
     this.hostKey = typeof hostKey === 'string' && hostKey.length >= 16 ? hostKey : null;
     this.ticks = 0; // 房主自己數的步數（大廳時遊戲不跑，world.tick 不會動）
-    this.mode = mode === 'coop' ? 'coop' : 'ffa';
+    this.mode = mode === 'coop' || mapDef(cleanMapId(map)).zombies ? 'coop' : 'ffa'; // 殭屍模式一定是合作
     this.name = cleanName(name);
     this.mapMode = map === 'rotate' ? 'rotate' : cleanMapId(map);
     this.raidNo = 0; // 第幾局（換局時加一）
@@ -54,7 +69,7 @@ export class GameHost {
     // 輪流：第 1 局霧嵐林場、第 2 局黑石礦場、第 3 局市區…
     this.mapId = this.mapMode === 'rotate' ? MAP_IDS[(this.raidNo - 1) % MAP_IDS.length] : this.mapMode;
     this.world = createWorld(this.seed, null, { players: 0, map: this.mapId });
-    this.world.coop = this.mode === 'coop';
+    this.world.coop = this.mode === 'coop' || Boolean(this.world.zm); // 殭屍模式一定是合作
     this.phase = this.useLobby ? 'lobby' : 'raid'; // 大廳時遊戲不跑、時間不算
     this.autoT = 0;
     this.lobbyDirty = true;
@@ -139,7 +154,7 @@ export class GameHost {
       return this.kick(sess, '房號不對');
     }
     const players = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
-    this.sendTo(sess, { t: 'i', name: this.name, left: r3(timeLeft(this.world)), total: raidTime(this.world), players, max: MAX_PLAYERS, raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
+    this.sendTo(sess, { t: 'i', name: this.name, left: r3(joinLeft(this.world)), total: this.world.zm ? 0 : raidTime(this.world), zr: this.world.zm ? this.world.zm.round : undefined, players, max: maxPlayers(this.world), raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
     this.disconnect(sess);
     sess.close();
   }
@@ -154,7 +169,7 @@ export class GameHost {
       return this.kick(sess, '房號不對');
     }
     const playing = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
-    if (playing >= MAX_PLAYERS) return this.kick(sess, `房間滿了（最多 ${MAX_PLAYERS} 人）`);
+    if (playing >= maxPlayers(this.world)) return this.kick(sess, `房間滿了（最多 ${maxPlayers(this.world)} 人）`);
     const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined };
     // 還在大廳：先等，開始的時候才進去
     if (this.phase === 'lobby') {
@@ -166,6 +181,7 @@ export class GameHost {
       return;
     }
     // 這一局快結束了：不讓人加入（等下一局）
+    if (this.world.zm?.over) return this.kick(sess, `這一場結束了，${NEXT_RAID_DELAY} 秒後${this.useLobby ? '回到大廳' : '開始新的一場'}`);
     const left = timeLeft(this.world);
     if (left < JOIN_MIN_LEFT) return this.kick(sess, `這一局只剩 ${Math.ceil(left)} 秒，${Math.ceil(left + NEXT_RAID_DELAY)} 秒後${this.useLobby ? '回到大廳' : '開始新的一局'}`);
     this.spawn(sess, join);
@@ -357,7 +373,9 @@ export class GameHost {
     stepWorldMulti(world, inputs);
     // 換局：時間到之後幾秒，還連著的人（死掉、失蹤、撤離後停在結算畫面）都請他離開，開新的一局。
     // 要先斷線再換世界，不然編號會和新一局的人重複
-    if (world.time >= raidTime(world) + NEXT_RAID_DELAY) {
+    // 殭屍模式：沒有時間限制，結束（全滅或撐過最後一回合）之後幾秒換新的一場
+    const endAt = world.zm ? (world.zm.overAt ?? Infinity) : raidTime(world);
+    if (world.time >= endAt + NEXT_RAID_DELAY) {
       for (const s of [...this.sessions]) {
         if (s.stage !== 'play') continue;
         this.sendTo(s, { t: 'end', reason: 'raid', ins: this.claimInsurance(s) });
@@ -500,6 +518,7 @@ export class GameHost {
     if (p) snap.me = this.encodeMe(sess, p);
     if (p && this.world.coop) snap.mates = this.world.players.filter((o) => o !== p && !o.dead).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0]);
     if (v) snap.wv = [v.id, Math.ceil(v.hp), v.maxHp, v.name, v.downed ? 1 : 0];
+    if (world.zm) snap.zm = encodeZombies(world);
     return snap;
   }
 
@@ -544,6 +563,21 @@ export class GameHost {
     if (p.reviving) me.rv = r3(Math.min(1, p.reviving.t / DOWNED.revive));
     return me;
   }
+}
+
+// 殭屍模式的狀態：回合、還剩幾隻、倒數、神秘箱（轉完才送轉到什麼）、開了哪幾扇門、每個人的分數
+function encodeZombies(world) {
+  const zm = world.zm;
+  const box = zm.box;
+  const r = box.roll;
+  const shown = r && r.t >= ZM.boxRoll ? (r.teddy ? '!' : r.weapon) : '';
+  return {
+    r: zm.round, s: ZSTATES.indexOf(zm.state), l: zombiesLeft(world), t: r3(Math.max(0, zm.timer)),
+    b: [box.spot, r3(box.away), r ? r3(r.t) : -1, r ? r.owner : -1, shown],
+    d: zm.doors.reduce((m, o, i) => m | (o ? 1 << i : 0), 0),
+    pl: world.players.slice(0, 8).map((q) => [q.id, q.name, q.pts ?? 0, q.zkills ?? 0, q.dead ? 1 : q.downed ? 2 : 0]),
+    ov: zm.over ? (zm.over.won ? 1 : 0) : -1,
+  };
 }
 
 // 角色：位置、面向、手上的武器（決定外觀）、揮砍動作、死亡、頭上的！／？

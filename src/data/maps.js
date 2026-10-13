@@ -1,6 +1,7 @@
 import { SPAWNS, EXTRACTS, RAID_TIME } from './raid.js';
 import { MINE_SPAWNS, MINE_EXTRACTS } from './raid_mine.js';
 import { CITY_SPAWNS, CITY_EXTRACTS } from './raid_city.js';
+import { ASYLUM_W, ASYLUM_H, ASYLUM_SPAWNS } from './asylum.js';
 
 // 地圖清單。每張地圖：名字、大小、出生點、撤離點、一局多久、說明。地圖本身的生成在 src/sim/mapgen*.js
 // id 會存進存檔和連線訊息，永遠不改
@@ -29,7 +30,16 @@ export const MAPS = {
   },
 };
 
-export const MAP_IDS = Object.keys(MAPS);
+// 殭屍模式（和主遊戲完全分開）：zombies: true。出生點在大廳，沒有撤離點、沒有時間限制（回合制，見 src/sim/zombies.js）
+MAPS.asylum = {
+  id: 'asylum', name: '療養院', w: ASYLUM_W, h: ASYLUM_H, spawns: ASYLUM_SPAWNS, extracts: [], raidTime: Infinity, zombies: true,
+  desc: '殭屍模式：山上廢棄的療養院。從大廳開始，殭屍從四面八方的窗戶爬進來。',
+  notes: ['窗戶的木板被拆光殭屍就會爬進來：站在窗邊按住 E 釘回去', '牆上的槍、神秘箱、堵住的門都是花分數'],
+};
+
+// 一般的地圖（出發、輪流、地圖桌）：不含殭屍模式
+export const MAP_IDS = Object.keys(MAPS).filter((id) => !MAPS[id].zombies);
+export const ZOMBIE_MAP = 'asylum';
 
 // 不認得的 id 一律當成霧嵐林場（存檔、連線收到的資料可能是亂的）
 export function mapDef(id) {

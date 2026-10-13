@@ -48,6 +48,7 @@
           <button data-action="help">操作說明</button>
           <button data-action="title" data-show="safe">回到標題畫面</button>
           <button data-action="giveUp" data-show="raid" hidden>放棄這一局（身上的東西會失去）</button>
+          <button data-action="zombieQuit" data-show="zombie" hidden>離開殭屍模式（存檔不會變）</button>
         </nav>
         <div class="sub room-info" data-show="net" hidden></div>
       </div>
@@ -71,7 +72,9 @@
           <button data-action="soloGo" data-map="forest">單人：霧嵐林場</button>
           <button data-action="soloGo" data-map="mine">單人：黑石礦場</button>
           <button data-action="soloGo" data-map="city">單人：市區（最難）</button>
+          <button data-action="zombieGo" class="zombie-btn">殭屍模式：療養院（單人）</button>
         </nav>
+        <div class="sub">殭屍模式：和主遊戲完全分開，裝備帶不進去、東西帶不出來，存檔不會變。從大廳開始，撐越多回合越好（最多 50 回合）。多人一起玩：開房的地圖選「殭屍模式」。</div>
         <div class="sub">霧嵐林場：溪流把地圖切成兩半，Boss 祠主、霧中人。黑石礦場：廢棄礦場的山谷，Boss 工頭、巨熊，滿是霧屍的坑道。市區：被封鎖的城市，棋盤式的大街、南邊是河，最難、好東西最多；大樓從大門按 E 進去。一局都是 25 分鐘。</div>
         <h3>連線伺服器</h3>
         <div class="lobby-box" hidden></div>
@@ -87,7 +90,7 @@
           <button data-action="hostHere">在這台電腦開房</button>
           <button data-action="hostStop" hidden>結束房間</button>
         </nav>
-        <label class="row"><span class="name">開房的地圖</span><select class="host-map"><option value="forest">霧嵐林場</option><option value="mine">黑石礦場</option><option value="city">市區</option><option value="rotate">輪流（每一局換一張）</option></select></label>
+        <label class="row"><span class="name">開房的地圖</span><select class="host-map"><option value="forest">霧嵐林場</option><option value="mine">黑石礦場</option><option value="city">市區</option><option value="rotate">輪流（每一局換一張）</option><option value="asylum">殭屍模式：療養院（合作）</option></select></label>
         <label class="row"><span class="name">房間的模式</span><select class="host-mode"><option value="ffa">各自為戰</option><option value="coop">合作（大家同一隊）</option></select></label>
         <div class="host-info"></div>
         <div class="join-status deploy-status"></div>

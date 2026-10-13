@@ -18,6 +18,8 @@ import { STARTER_LOADOUT, sanitizeLoadout, buildLoadout } from './loadout.js';
 import { mapDef, cleanMapId } from '../data/maps.js';
 import { perksOf, cleanUpgrades } from '../data/upgrades.js';
 import { buildZoneGrid } from './zones.js';
+import { combatant, addEntity } from './entity.js';
+import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM } from './zombies.js';
 
 // 遊戲世界（純邏輯）：只吃「輸入指令」，不碰畫面和鍵盤。
 // 之後做區網連線時，這一層可以原封不動搬到開房的那台電腦上跑。
@@ -42,33 +44,6 @@ export function emptyInput() {
     throw: null, // 丟投擲物：'frag' 手榴彈、'smoke' 煙霧彈
     slot: -1, // 切換武器（0 = 主武器，1 = 副武器，2 = 近戰武器）
     actions: [], // 背包、搜刮的操作：{ op: 'take' | 'takeAll' | 'store' | 'equip' | 'unequip' | 'use' | 'drop' | 'unload', ... }
-  };
-}
-
-function combatant(fields) {
-  return {
-    vx: 0,
-    vy: 0,
-    dead: false,
-    slot: 0,
-    fireCd: 0,
-    reloadT: 0,
-    bloom: 0,
-    aimError: 0,
-    armor: null,
-    helmet: null,
-    melee: null, // 近戰武器（slot 2）
-    swing: null, // 揮砍中：{ weapon, t, struck }
-    lastHitBy: -1,
-    lastHitTime: -1,
-    lastHitFrom: null,
-    recentDmg: 0,
-    recentT: -1,
-    deathAngle: 0,
-    gibbed: false,
-    stepAcc: 0,
-    blindT: 0, // 敵人被閃光彈閃到：還剩幾秒看不到
-    ...fields,
   };
 }
 
@@ -121,10 +96,17 @@ export function createWorld(seed, custom, opts = {}) {
     zoneGrid: buildZoneGrid(gen.map, gen.zones),
   };
 
+  // 殭屍模式（和主遊戲完全分開）：回合、窗戶、分數（zombies.js）
+  if (world.mapDef.zombies) setupZombies(world);
   const count = opts.players ?? 1;
   for (let i = 0; i < count; i++) {
     const p = addPlayer(world, { spawn: i === 0 ? gen.spawn : undefined, name: '你', loadout: i === 0 ? opts.loadout : undefined, upgrades: i === 0 ? opts.upgrades : undefined });
     if (i === 0) world.player = p;
+  }
+  // 殭屍模式：沒有一開始就在的敵人、沒有東西可以搜
+  if (world.zm) {
+    setupRaid(world);
+    return world;
   }
 
   const loot = new Rng((seed + 77) >>> 0);
@@ -280,10 +262,12 @@ export const SCAV_KEYS = ['key_radar', 'key_bunker', 'key_sanatorium', 'key_maga
 // 加入一個玩家（開局時，或區網連線中途加入）。loadout：帶進來的裝備（會先檢查過）
 // upgrades：安全屋升級的等級（口袋、體力、生命；也會先檢查過，超過最高級就當最高級）
 // spawn 沒給就挑一個離其他玩家最遠的出生點
+// 殭屍模式：帶來的裝備、升級都不算（一律老舊手槍、小刀、手榴彈開始，見 zombies.js）
 export function addPlayer(world, opts = {}) {
-  const perks = perksOf(cleanUpgrades(opts.upgrades));
-  const kit = buildLoadout(world, sanitizeLoadout(opts.loadout ?? STARTER_LOADOUT, perks.pockets, perks.secure));
-  const spawn = opts.spawn ?? pickSpawn(world, opts.spawnKey ?? opts.name);
+  const zm = Boolean(world.zm);
+  const perks = perksOf(cleanUpgrades(zm ? undefined : opts.upgrades));
+  const kit = zm ? zombieKit(world) : buildLoadout(world, sanitizeLoadout(opts.loadout ?? STARTER_LOADOUT, perks.pockets, perks.secure));
+  const spawn = opts.spawn ?? (zm ? zombieSpawn(world) : pickSpawn(world, opts.spawnKey ?? opts.name));
   const p = addEntity(world, combatant({
     kind: 'player',
     name: typeof opts.name === 'string' && opts.name ? opts.name.slice(0, 12) : '玩家',
@@ -297,7 +281,7 @@ export function addPlayer(world, opts = {}) {
     secureBonus: perks.secure, // 安全包多幾格
     staminaMax: PLAYER.staminaMax + perks.stamina,
     ...kit,
-    canBleed: true,
+    canBleed: !zm, // 殭屍模式沒有流血、骨折
     bleeding: false,
     fracture: null, // 骨折：{ leg, arm }（腳：不能跑、走得慢；手：開槍不準）。用夾板治好
     blind: null, // 被閃光彈閃到：{ t 還剩幾秒, max }
@@ -320,6 +304,7 @@ export function addPlayer(world, opts = {}) {
     boost: null, // 提神中：{ t, free, regen }（腎上腺素、能量飲料）
   }));
   if (!p.weapons[0]) p.slot = p.weapons[1] ? 1 : p.melee ? 2 : 0;
+  if (zm) Object.assign(p, { pts: ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0 }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
   world.players.push(p);
   world.events.push({ type: 'join', id: p.id, name: p.name });
   return p;
@@ -350,7 +335,7 @@ export function removePlayer(world, id) {
   const i = world.players.indexOf(p);
   if (i < 0) return;
   world.players.splice(i, 1);
-  if (p.dead) return;
+  if (p.dead && !world.zm) return; // 殭屍模式沒有屍體可以搜：死掉的人離開就整個拿掉
   world.entities.splice(world.entities.indexOf(p), 1);
   world.byId.delete(id);
   world.events.push({ type: 'leave', id, x: p.x, y: p.y });
@@ -435,16 +420,6 @@ function nearFree(world, base) {
   return { x: base.x, y: base.y };
 }
 
-function addEntity(world, e) {
-  e.id = world.nextId++;
-  e.px = e.x;
-  e.py = e.y;
-  e.pangle = e.angle;
-  world.entities.push(e);
-  world.byId.set(e.id, e);
-  return e;
-}
-
 // 單人遊戲：只有這台電腦的玩家的輸入
 export function stepWorld(world, input) {
   const inputs = new Map();
@@ -457,6 +432,7 @@ export function stepWorldMulti(world, inputs) {
   if (world.player && world.player.result && world.player.result.extracted && !world.players.length) return; // 單人撤離成功：這一局結束
   world.tick++;
   world.time += SIM_DT;
+  const ev0 = world.events.length; // 這一步的事件從這裡開始（殭屍模式算分數用）
   for (const e of world.entities) {
     e.px = e.x;
     e.py = e.y;
@@ -469,10 +445,12 @@ export function stepWorldMulti(world, inputs) {
   updateRaid(world, SIM_DT);
   for (const e of world.entities) {
     if (e.kind === 'npc') {
-      if (e.beast) updateBeast(world, e, SIM_DT);
+      if (e.horde) updateZombie(world, e, SIM_DT);
+      else if (e.beast) updateBeast(world, e, SIM_DT);
       else updateNpc(world, e, SIM_DT);
     }
   }
+  if (world.zm) updateZombieMode(world, SIM_DT, ev0);
   // 撤離成功的玩家離開這一局
   for (const p of world.players.slice()) if (p.result && p.result.extracted) removePlayer(world, p.id);
   // 沒人取用時（例如自動測試）不讓事件無限累積

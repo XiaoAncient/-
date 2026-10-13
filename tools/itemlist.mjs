@@ -21,6 +21,8 @@ import { generateMap } from '../src/sim/mapgen.js';
 import { generateMine } from '../src/sim/mapgen_mine.js';
 import { generateCity } from '../src/sim/mapgen_city.js';
 import { MAPS } from '../src/data/maps.js';
+import { ZM, BOX_POOL, roundCount, roundHp, reserveFor } from '../src/sim/zombies.js';
+import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE } from '../src/data/asylum.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
 import { STOCK_TABLE, SELL_RATE, buyPack, sellPrice } from '../src/sim/trader.js';
@@ -447,12 +449,35 @@ export function buildItemList() {
   L.push('');
   L.push('**野獸**（近身撲咬：撲過來之前有一小段準備動作，看得到、躲得掉；咬人無視護甲）');
   L.push('');
-  L.push(table(['名稱', '地圖上幾個', '生命', '速度（追／走）', '視野', '攻擊', '流血機率', '天生硬皮', '一定有', '說明'], Object.entries(ENEMIES).filter(([, e]) => e.beast).map(([type, e]) => [
+  L.push(table(['名稱', '地圖上幾個', '生命', '速度（追／走）', '視野', '攻擊', '流血機率', '天生硬皮', '一定有', '說明'], Object.entries(ENEMIES).filter(([, e]) => e.beast && !e.horde).map(([type, e]) => [
     e.name, count(type), e.hp, `${e.speed}／${e.walk} 格/秒`, `${e.vision} 格${e.cone >= 360 ? '（四面八方）' : `（${e.cone}°）`}`,
     `${e.attack.damage}（每 ${(e.attack.windup + e.attack.recover).toFixed(2)} 秒）`, pct(e.attack.bleed), e.hide ? `${e.hide} 級` : '—', drops(e), e.desc,
   ])));
   L.push('');
   L.push(`玩家走路 ${PLAYER.speedWalk}、奔跑 ${PLAYER.speedSprint} 格/秒。`);
+
+  h2('殭屍模式（療養院）');
+  L.push('和主遊戲完全分開：裝備帶不進去、東西帶不出來，存檔不會變。玩法在 `src/sim/zombies.js`，地圖的配置在 `src/data/asylum.js`。');
+  L.push('');
+  L.push(`開局：老舊手槍＋${reserveFor('pistol_old')} 發 9mm、生鏽小刀、2 顆手榴彈、${ZM.startPoints} 分。每一回合多 1 顆手榴彈（最多 ${ZM.grenadesMax} 顆）。撐過第 ${ZM.maxRound} 回合就贏。`);
+  L.push('');
+  L.push(`分數：打中 +${ZM.hit}（同一隻同一下只算一次）、打死 +${ZM.kill}（爆頭再 +${ZM.head}、刀砍再 +${ZM.melee}）、修一片木板 +${ZM.board}（每回合最多 ${ZM.boardCap}）。刀砍殭屍的傷害 ×${ZM.meleeMul}。${ZM.regenDelay} 秒沒受傷就回血（每秒 ${ZM.regenRate}）。`);
+  L.push('');
+  L.push(table(['回合', '一個人', '四個人', '霧屍的生命'], [1, 2, 3, 5, 10, 15, 20, 30, 40, 50].map((r) => [r, roundCount(r, 1), roundCount(r, 4), Math.round(roundHp(r))])));
+  L.push('');
+  L.push(`場上最多 ${ZM.maxAlive} 隻。窗戶 ${WINDOWS.length} 扇（每扇 6 片木板）。`);
+  L.push('');
+  L.push(table(['殭屍', '說明'], Object.entries(ENEMIES).filter(([type, e]) => e.horde || type === 'zombie').map(([, e]) => [e.name, e.horde ? e.desc : '殭屍模式：最多的那一種。前幾回合用走的，後面開始有小跑、跑的。'])));
+  L.push('');
+  L.push(table(['堵住的門', '分數', '連接'], BUY_DOORS.map((d) => [d.id, d.price, d.areas.map((a) => AREAS[a].name).join(' ↔ ')])));
+  L.push('');
+  const areaOf = (g) => AREAS.find((a) => g.x >= a.x - 1 && g.x <= a.x + a.w && g.y >= a.y - 1 && g.y <= a.y + a.h)?.name ?? '';
+  L.push(table(['牆上的槍', '在哪', '買', '補子彈'], WALL_BUYS.map((g) => [ITEMS[g.weapon].name, areaOf(g), g.price, Math.ceil(g.price / 2)])));
+  L.push('');
+  const boxTotal = Object.values(BOX_POOL).reduce((s, v) => s + v, 0);
+  L.push(`神秘箱：${BOX_PRICE} 分隨機一把（不會抽到身上已經有的）。抽了 4～9 次之後會抽到熊：分數退回，箱子搬到別的地方。`);
+  L.push('');
+  L.push(table(['神秘箱的槍', '機率'], Object.entries(BOX_POOL).sort((a, b) => b[1] - a[1]).map(([id, w]) => [ITEMS[id].name, pct(w / boxTotal)])));
 
   h2('安全屋的商人');
   L.push(`開始的錢：${START_MONEY.toLocaleString()} 元　倉庫：${STASH_SLOTS} 格。每打完一局（撤離或死掉）回到安全屋，商人的貨架就換一批。`);

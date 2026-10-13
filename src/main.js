@@ -3,7 +3,8 @@ import { DOWNED } from './sim/combat.js';
 import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
-import { MAPS, MAP_IDS } from './data/maps.js';
+import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
+import { skipToRound, ZM } from './sim/zombies.js';
 import { cleanAttachments } from './data/attachments.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
@@ -131,6 +132,7 @@ let profile = null; // 存檔（錢、倉庫、身上的裝備）
 let saveSig = ''; // 上次存檔的內容（沒變就不用再存）
 let syncT = 0;
 let raidKills = 0;
+let zombieEndAt = 0; // 殭屍模式結束的時間（看一下再顯示結算）
 let raidStartMs = 0;
 let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
@@ -158,6 +160,8 @@ function onAction(action, data = {}) {
   else if (action === 'spectate') enterSpectate();
   else if (action === 'giveUp') giveUp();
   else if (action === 'soloGo') startSoloRaid(data.map);
+  else if (action === 'zombieGo') startZombies();
+  else if (action === 'zombieQuit') quitZombies();
   else if (action === 'netGo') joinServer(Number(data.i));
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
   else if (action === 'lobbyStart' && net) net.start();
@@ -457,7 +461,8 @@ async function openHost() {
   try {
     const sel = document.querySelector('.host-map');
     const modeSel = document.querySelector('.host-mode');
-    const info = await api('/api/host', { map: sel ? sel.value : 'forest', mode: modeSel ? modeSel.value : 'ffa' });
+    const map = sel ? sel.value : 'forest';
+    const info = await api('/api/host', { map, mode: map === ZOMBIE_MAP ? 'coop' : modeSel ? modeSel.value : 'ffa' });
     if (info.error || !info.running) throw new Error(info.error || '開房失敗');
     // 已經有房間了（例如重新整理過網頁）：照實顯示那個房間
     hosting = info;
@@ -530,13 +535,53 @@ async function startSoloRaid(mapId) {
   enterRaid('solo');
 }
 
+// ---------- 殭屍模式（和主遊戲完全分開：不標記「在一局裡」、不動身上的裝備，存檔不會變） ----------
+
+async function startZombies() {
+  if (mode !== 'safe' || !profile) return;
+  cancelPendingJoin();
+  syncProfile(world, profile); // 安全屋裡的東西先存起來（出發的時候本來就會存）
+  await saveProfile(true);
+  world = createWorld(randomSeed(), null, { map: ZOMBIE_MAP });
+  zombieStart();
+  enterRaid('solo');
+}
+
+function zombieStart() {
+  raidKills = 0;
+  zombieEndAt = 0;
+  hud.toast('殭屍模式：窗戶按住 E 修，牆上的槍、神秘箱、堵住的門都是花分數', '#e8c84a', 5);
+}
+
+// 離開殭屍模式：直接回安全屋（存檔本來就沒動）
+function quitZombies() {
+  if (!world.zm) return;
+  if (net) {
+    net.leave();
+    net = null;
+  }
+  toSafehouse('離開了殭屍模式');
+}
+
+// 殭屍模式結束（全滅、撐過最後一回合、連線結束）：結算畫面
+function showZombieEnd() {
+  state = 'dead';
+  const o = world.over ?? {};
+  for (const b of document.querySelectorAll('.spectate-btn')) b.hidden = true;
+  menu.setDeath('', '', '', o.title || '殭屍模式結束', o.reason || '');
+  menu.open('death');
+  hud.setVisible(false);
+  setPlaying(false);
+  input.releaseLock();
+}
+
 function enterRaid(m, roomText = '') {
   mode = m;
-  world.intel = upgradeBonus(profile.upgrades, 'intel'); // 情報桌：小地圖標出保險箱（2 級再標武器箱、藏匿點）
+  world.intel = world.zm ? 0 : upgradeBonus(profile.upgrades, 'intel'); // 情報桌：小地圖標出保險箱（2 級再標武器箱、藏匿點）
   renderer.setWorld(world);
   hud.setWorld(world);
   hud.reset();
-  menu.setMode(m, roomText);
+  menu.setMode(m, roomText, Boolean(world.zm));
   shop.close();
   state = 'playing';
   menu.close();
@@ -585,6 +630,15 @@ function joinServer(i) {
       return;
     }
     menu.setLobby(null);
+    // 殭屍模式：不算出發（存檔不標記、裝備不會少），安全屋的東西先存起來
+    if (w.zm) {
+      await saveProfile(true);
+      if (net !== c) return;
+      world = w;
+      zombieStart();
+      enterRaid('net', hosting ? `殭屍模式　你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}` : '殭屍模式：連線中，遊戲不會暫停');
+      return;
+    }
     await beginRaid();
     // 存檔的時候連線已經斷了（或又按了一次加入）：當作沒出發
     if (net !== c) {
@@ -618,6 +672,13 @@ function onNetEnd(reason, rejected, insBack) {
     return;
   }
   const inGame = state === 'playing' || state === 'paused';
+  // 殭屍模式：存檔沒動，結束了就顯示撐到第幾回合
+  if (world.zm) {
+    if (!inGame) return;
+    if (!world.over) world.player.result = { title: reason === 'raid' ? '這一場結束了' : '連線結束了', reason: `撐到第 ${world.zm.round} 回合，殺了 ${world.player.zkills ?? 0} 隻殭屍。殭屍模式不影響存檔。`, zombies: true };
+    showZombieEnd();
+    return;
+  }
   // 還沒收到自己的裝備就結束了（根本還沒開始）：不管什麼原因都當作沒出發，存檔裡的裝備照舊
   if (inGame && !world.over && !world.invReceived) {
     profile.inRaid = false;
@@ -668,6 +729,7 @@ function pause() {
 
 // 放棄這一局：算失蹤，身上的東西沒了
 function giveUp() {
+  if (world.zm) return quitZombies();
   if (mode !== 'solo' && mode !== 'net') return;
   if (world.over && world.over.extracted) return showExtract();
   if (net) {
@@ -749,6 +811,7 @@ function raidSeconds() {
 
 // 撤離成功：身上帶出來的東西存進存檔
 function showExtract() {
+  if (world.zm) return showZombieEnd();
   const o = world.over;
   const p = world.player;
   state = 'extracted';
@@ -811,6 +874,7 @@ function leaveSpectate(notice = '') {
 
 // 死掉、失蹤、放棄：身上的東西沒了（只留下最爛的近戰武器）
 function showDeath() {
+  if (world.zm) return showZombieEnd(); // 殭屍模式：存檔不動
   const o = world.over;
   if (o && o.extracted) return showExtract(); // 撤離成功的不能被當成死掉（不然裝備會被清掉）
   state = 'dead';
@@ -855,7 +919,7 @@ window.addEventListener('keydown', (e) => {
     input.consume(e.code);
     return;
   }
-  if (e.code === 'Tab' && state === 'playing' && !world.player.dead) {
+  if (e.code === 'Tab' && state === 'playing' && !world.player.dead && !world.zm) { // 殭屍模式沒有背包
     inv.toggle();
     return;
   }
@@ -885,7 +949,7 @@ window.addEventListener('blur', pause);
 // 新手指引：看玩家現在做了什麼，做到的就打勾
 function updateGuide(dt, uiOpen) {
   const p = world.player;
-  const inRaid = (mode === 'solo' || mode === 'net') && (state === 'playing' || state === 'paused');
+  const inRaid = (mode === 'solo' || mode === 'net') && (state === 'playing' || state === 'paused') && !world.zm;
   guide.update(dt, {
     context: mode === 'safe' && state !== 'title' ? 'safe' : inRaid ? 'raid' : null,
     visible: state === 'playing' && !uiOpen && !p.dead,
@@ -969,7 +1033,13 @@ function startLoop() {
       dispatchEvents();
       syncSafehouse(dt);
       syncRaidSecure();
-      if (state === 'playing' && world.over && world.over.extracted) showExtract();
+      if (world.zm) {
+        // 殭屍模式結束：看 2.5 秒再顯示結算
+        if (state === 'playing' && world.over) {
+          zombieEndAt ||= now;
+          if (now - zombieEndAt > 2500) showZombieEnd();
+        }
+      } else if (state === 'playing' && world.over && world.over.extracted) showExtract();
       else if (state === 'playing' && world.over && world.time - world.player.deathTime > 1.2) showDeath();
     }
     inv.update(world);
@@ -996,7 +1066,7 @@ function startLoop() {
     // 觀戰中：畫面、小地圖、聲音都跟著正在看的人
     world.viewer = state === 'spectate' && world.watch ? world.byId.get(world.watch.id) ?? null : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
-    if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open ? profile.quickbar : null });
+    if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? profile.quickbar : null });
     updateGuide(dt, uiOpen);
   };
   requestAnimationFrame(frame);
@@ -1111,6 +1181,16 @@ function runAutotest() {
     // walk=0：站在原地不走（靶場試槍用）；tx、ty：瞄準地圖上的這一格；secure=1：安全包裡放一件東西
     const lineup = params.get('lineup') === '1' || params.get('lineup') === 'enemies' || params.get('walk') === '0';
     if (params.get('secure') === '1') (p.secure ??= []).push(makeItem(world, 'loot_goldbar', 2));
+    // 殭屍模式（map=asylum）：zround=第幾回合（先跑 zsec 秒讓殭屍走過來；玩家不會死）、zbox=1 神秘箱轉出一把槍、zpts=分數
+    if (world.zm && params.has('zround')) {
+      p.hp = p.maxHp = 1e6;
+      skipToRound(world, num('zround', 1));
+      for (let i = 0; i < num('zsec', 20) * 60; i++) stepWorld(world, { ...emptyInput(), aimX: p.x, aimY: p.y - 1 });
+      p.hp = p.maxHp = 100;
+      world.events.length = 0; // 先跑的這段不要播（受傷的紅光、聲音）
+    }
+    if (world.zm && params.get('zbox') === '1') world.zm.box.roll = { t: ZM.boxRoll + 1, owner: p.id, teddy: false, weapon: 'rifle_mil' };
+    if (world.zm && params.has('zpts')) p.pts = num('zpts', 500);
     // crouch=1：蹲下；hp=數字：設定生命（看血量警告）
     if (params.get('crouch') === '1') p.crouching = true;
     if (params.has('hp')) p.hp = num('hp', p.hp);

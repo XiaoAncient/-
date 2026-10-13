@@ -9,6 +9,9 @@ import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId } from '../data/maps.js';
 import { cleanEvents } from './events.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
+import { BOX_SPOTS, BUY_DOORS } from '../data/asylum.js';
+
+const ZSTATES = ['pre', 'active', 'break', 'over'];
 
 const MAX_ENTITY_ID = 1e7;
 const STALE_SNAPS = 120; // 這麼多則畫面狀態（約 2 秒）沒收到的角色、地上的東西就拿掉（房主送一堆很遠的東西也不會越積越多）
@@ -249,8 +252,38 @@ function cleanResult(r) {
     out.rarity = ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(r.rarity) ? r.rarity : 'common';
     if (r.title) out.title = str(r.title);
     if (r.reason) out.reason = cleanText(r.reason);
+    if (r.zombies === true) out.zombies = true; // 殭屍模式的結局（撐到第幾回合）
   }
   return out;
+}
+
+// 殭屍模式的狀態（host.js 的 encodeZombies）：一樣先檢查
+function applyZombies(world, z) {
+  const zm = world.zm;
+  zm.round = Math.max(0, Math.min(1000, int(z.r, zm.round)));
+  zm.state = ZSTATES[int(z.s)] ?? zm.state;
+  zm.left = Math.max(0, Math.min(100000, int(z.l, 0)));
+  zm.timer = Math.max(0, Math.min(999, num(z.t)));
+  if (Array.isArray(z.b)) {
+    const spot = int(z.b[0]);
+    if (spot >= 0 && spot < BOX_SPOTS.length) zm.box.spot = spot;
+    zm.box.away = Math.max(0, Math.min(60, num(z.b[1])));
+    const t = num(z.b[2], -1);
+    const shown = typeof z.b[4] === 'string' ? z.b[4] : '';
+    zm.box.roll = t >= 0 ? { t: Math.min(60, t), owner: int(z.b[3]), teddy: shown === '!', weapon: Object.hasOwn(WEAPONS, shown) ? shown : null } : null;
+  }
+  const d = int(z.d, 0);
+  zm.doors = BUY_DOORS.map((_, i) => (d & (1 << i)) !== 0);
+  zm.areas = zm.areas.map((_, a) => a === 0 || BUY_DOORS.some((k, i) => zm.doors[i] && k.areas.includes(a))); // 開了哪幾區（門的提示用）
+  zm.players = (Array.isArray(z.pl) ? z.pl : []).filter(Array.isArray).slice(0, 8).map((q) => ({
+    id: int(q[0]), name: cleanName(q[1]), pts: Math.max(0, Math.min(9999999, int(q[2], 0))), kills: Math.max(0, Math.min(1e6, int(q[3], 0))), state: int(q[4], 0),
+  }));
+  const me = zm.players.find((q) => q.id === world.player.id);
+  if (me) {
+    world.player.pts = me.pts;
+    world.player.zkills = me.kills;
+  }
+  zm.overWon = int(z.ov, -1);
 }
 
 // 地上的東西、屍體：位置、有幾件東西（內容要搜的時候才送）
@@ -393,6 +426,7 @@ export function applySnapshot(world, s, range = 42) {
     const d = Math.max(1, Math.min(20, num(dur, 8)));
     return { x: pos(x, 0, W), y: pos(y, 0, H), t: Math.max(0, Math.min(d, num(t))), dur: d, radius: Math.max(0.5, Math.min(4, num(r, 2.5))) };
   });
+  if (world.zm && s.zm && typeof s.zm === 'object') applyZombies(world, s.zm);
   if (Array.isArray(s.ev)) {
     // 每一種事件照表檢查（src/net/events.js）：壞掉的、不認得的不要
     for (const ev of cleanEvents(s.ev, world.map.w, world.map.h)) {
@@ -444,7 +478,7 @@ export function queryServer(host, port, code, timeout = 3000) {
       } catch {
         return finish({ error: '不是遊戲伺服器' });
       }
-      if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map), mode: msg.mode === 'coop' ? 'coop' : 'ffa', phase: msg.phase === 'lobby' ? 'lobby' : 'raid' });
+      if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), zr: Number.isInteger(msg.zr) ? Math.max(0, Math.min(1000, msg.zr)) : null, left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map), mode: msg.mode === 'coop' ? 'coop' : 'ffa', phase: msg.phase === 'lobby' ? 'lobby' : 'raid' });
       else if (msg && msg.t === 'x') finish({ error: cleanText(msg.text) || '被拒絕' });
       else finish({ error: '不是遊戲伺服器' });
     };

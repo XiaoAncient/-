@@ -7,6 +7,7 @@ import { TEMPLATES, stampTemplate } from './templates.js';
 import { SPAWNS, EXTRACTS } from '../data/raid.js';
 import { generateMine } from './mapgen_mine.js';
 import { generateCity } from './mapgen_city.js';
+import { generateAsylum } from './mapgen_asylum.js';
 import { connectSpawns } from './mapfix.js';
 
 export const MAP_W = 256;
@@ -25,6 +26,7 @@ const RIVER = [[112, -2], [106, 30], [100, 62], [108, 95], [116, 118], [110, 150
 
 // 依地圖 id 產生地圖（data/maps.js）
 export function generateFor(mapId, seed) {
+  if (mapId === 'asylum') return generateAsylum(seed);
   return mapId === 'mine' ? generateMine(seed) : mapId === 'city' ? generateCity(seed) : generateMap(seed);
 }
 

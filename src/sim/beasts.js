@@ -136,7 +136,8 @@ export function updateBeast(world, e, dt) {
     }
   }
   // 窮追不捨：盯上的人還在這一局（沒死、沒撤離），就一直追他、一直知道他在哪，追出地盤也照追（他倒地時不咬，等他）
-  const rage = def.relentless ? ragingAt(world, e) : null;
+  // 殭屍模式的殭屍（horde）也一樣：zombies.js 每一步把 rageId 設成最近的玩家
+  const rage = def.relentless || e.horde ? ragingAt(world, e) : null;
   if (rage) {
     p = rage;
     sees = seesPlayer(world, e, def, rage);
@@ -348,7 +349,7 @@ function hunt(world, e, def, p, sees, dt) {
   }
   // 夠近了：撲上去
   const reach = e.radius + p.radius + def.attack.reach * 0.8;
-  if (sees && d <= reach && lineClear(world.map, REACH_BLOCK, e.x, e.y, p.x, p.y)) {
+  if ((sees || e.horde) && d <= reach && lineClear(world.map, REACH_BLOCK, e.x, e.y, p.x, p.y)) { // 殭屍模式：貼身的一定咬得到（蹲在背後也一樣）
     turnToward(e, Math.atan2(p.y - e.y, p.x - e.x), e.turnRate * dt);
     if (Math.abs(angleDiff(Math.atan2(p.y - e.y, p.x - e.x), e.angle)) < 0.6) startBite(world, e);
     return;
@@ -417,7 +418,7 @@ function chase(world, e, def, at, dt, stop = 0) {
     if (len <= stop) return;
     const cx = Math.floor(e.x);
     const cy = Math.floor(e.y);
-    const sp = Math.min(len - stop, def.speed * FLOOR_INFO[map.getFloor(cx, cy)].speedMul * BLOCK_INFO[map.getBlock(cx, cy)].speedMul * dt);
+    const sp = Math.min(len - stop, (e.speed ?? def.speed) * FLOOR_INFO[map.getFloor(cx, cy)].speedMul * BLOCK_INFO[map.getBlock(cx, cy)].speedMul * dt);
     let ux = dx / len;
     let uy = dy / len;
     // 還有一段距離：左右閃著衝過來
@@ -439,11 +440,11 @@ function chase(world, e, def, at, dt, stop = 0) {
     e.repathT = 0;
     e.stuckCount = 0;
   }
-  if (followPath(world, e, def.speed, dt, true) === 'failed') toSearch(world, e, 3, 6);
+  if (followPath(world, e, e.speed ?? def.speed, dt, true) === 'failed') toSearch(world, e, 3, 6);
 }
 
 // 一群衝過來時不要全部疊在一起，也不要疊在玩家身上
-function separate(world, e) {
+export function separate(world, e) {
   for (const o of world.entities) {
     if (o === e || o.dead || (o.kind !== 'npc' && o.kind !== 'player')) continue;
     const dx = e.x - o.x;
@@ -541,12 +542,12 @@ function endCharge(e) {
   e.headHide = def.headHide ?? 0;
 }
 
-function startBite(world, e) {
+export function startBite(world, e) {
   e.bite = { t: 0, struck: false };
   world.events.push({ type: 'lunge', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle });
 }
 
-function updateBite(world, e, def, dt) {
+export function updateBite(world, e, def, dt) {
   const a = def.attack;
   e.bite.t += dt;
   if (!e.bite.struck && e.bite.t >= a.windup) {
@@ -585,7 +586,7 @@ function strike(world, e, def) {
   if (!target) return;
   emitNoise(world, target.x, target.y, NOISE.meleeHit, 'meleeHit', e.id);
   ATTACK_DEFS[e.type] ??= { name: a.name, rarity: def.boss ? 'legendary' : 'common' };
-  dealDamage(world, target, a.damage, e, ATTACK_DEFS[e.type], { melee: true, bleed: a.bleed });
+  dealDamage(world, target, e.dmg ?? a.damage, e, ATTACK_DEFS[e.type], { melee: true, bleed: a.bleed }); // e.dmg：殭屍模式每一隻的傷害
 }
 
 // 聽覺：玩家的聲音（腳步、開槍、開門…）會引過去；別的敵人的聲音不理會，

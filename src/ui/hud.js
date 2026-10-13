@@ -1,6 +1,7 @@
 import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
-import { RARITY, ITEMS } from '../data/items.js';
+import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
+import { zombiesLeft } from '../sim/zombies.js';
 import { currentWeapon, currentMelee, DOWNED } from '../sim/combat.js';
 import { containerName } from '../sim/containers.js';
 import { EXTRACT_HOLD } from '../data/raid.js';
@@ -81,6 +82,8 @@ export class Hud {
         <div class="raid-time"></div>
         <canvas class="minimap" width="110" height="110"></canvas>
         <div class="extracts"></div>
+        <div class="zm-score" hidden></div>
+        <div class="zm-gain"></div>
       </div>
       <div class="hud-extract" hidden><span class="ex-now"></span><div class="bar"><div class="bar-fill ex-fill"></div></div></div>
       <div class="hud-prompt" hidden></div>
@@ -135,6 +138,8 @@ export class Hud {
       money: $('.hud-money'),
       map: $('.hud-map'),
       exList: $('.extracts'),
+      zmScore: $('.zm-score'),
+      zmGain: $('.zm-gain'),
       extracts: [],
       extract: $('.hud-extract'),
       exNow: $('.ex-now'),
@@ -164,6 +169,9 @@ export class Hud {
       return { row, info };
     });
     this.el.exList.replaceChildren(...this.el.extracts.map((x) => x.row));
+    this.el.zmScore.hidden = true; // 殭屍模式的分數（updateZombies 才打開）
+    this.el.zmGain.classList.remove('show');
+    this.el.time.classList.remove('zm-round');
     this.last.exTick = undefined;
     // 換世界（例如撤離後回到安全屋）：撤離中的進度條收起來
     this.el.extract.hidden = true;
@@ -227,6 +235,7 @@ export class Hud {
     const p = world.player;
     const crits = new Set(); // 這一批裡被你背刺的人
     for (const ev of events) {
+      if (world.zm && this.zombieEvent(ev, world)) continue;
       if (ev.type === 'hit' && ev.by === p.id && ev.crit) crits.add(ev.id);
       if (ev.type === 'death' && ev.by === p.id && ev.id !== p.id) {
         if (crits.has(ev.id)) this.toast('背刺擊殺！', '#ff8a3a', 1.4);
@@ -251,6 +260,33 @@ export class Hud {
       else if (ev.type === 'downed') this.toast(ev.id === p.id ? '你倒地了！等隊友來扶（30 秒）' : `${world.byId.get(ev.id)?.name ?? '隊友'} 倒地了！快去扶他（按住 E）`, '#ff5a3a', 3);
       else if (ev.type === 'revived') this.toast(ev.id === p.id ? '你被扶起來了' : ev.by === p.id ? '扶起來了' : `${world.byId.get(ev.id)?.name ?? '隊友'} 被扶起來了`, '#7af098', 2);
     }
+  }
+
+  // 殭屍模式：分數下面跳「+60」（很快連續拿到的分數加在一起）
+  gain(n) {
+    const el = this.el.zmGain;
+    const now = performance.now();
+    this.gainSum = now - (this.gainAt ?? 0) < 900 ? (this.gainSum ?? 0) + n : n;
+    this.gainAt = now;
+    el.textContent = `+${this.gainSum}`;
+    el.classList.remove('show');
+    void el.offsetWidth; // 重新播放動畫
+    el.classList.add('show');
+  }
+
+  // 殭屍模式的事件（回合、開門、拿到槍…）。回傳 true：這個事件處理完了（打死殭屍、爆頭不跳提示，不然一直跳）
+  zombieEvent(ev, world) {
+    const p = world.player;
+    if (ev.type === 'zround') this.toast(`第 ${ev.round} 回合`, '#e0302a', 3);
+    else if (ev.type === 'zroundEnd') this.toast(`第 ${ev.round} 回合結束`, '#d6cfbf', 2.5);
+    else if (ev.type === 'zdoor') this.toast(ev.area ? `門打開了：${ev.area}` : '門打開了', '#e8c84a', 2.5);
+    else if (ev.type === 'zgun' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`拿到 ${WEAPONS[ev.weapon].name}`, RARITY[WEAPONS[ev.weapon].rarity].color, 2);
+    else if (ev.type === 'zrespawn' && ev.id === p.id) this.toast('你回來了', '#7af098', 2);
+    else if (ev.type === 'zpts' && ev.id === p.id && ev.n > 0) this.gain(ev.n);
+    else if (ev.type === 'zover') this.toast(ev.won ? '撐過了最後一回合！' : '全滅了', ev.won ? '#7af098' : '#e0302a', 3);
+    else if (ev.type === 'death' || (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id)) return true;
+    else return false;
+    return true;
   }
 
   renderQuick(p, bar) {
@@ -304,8 +340,41 @@ export class Hud {
     this.toastT = dur;
   }
 
+  // 殭屍模式的右上角：第幾回合、還剩幾隻（或下一回合倒數）、小地圖、每個人的分數
+  updateZombies(world) {
+    const el = this.el;
+    const zm = world.zm;
+    const text = zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 回合`
+      : zm.state === 'break' ? `第 ${zm.round + 1} 回合　${Math.ceil(zm.timer)} 秒後開始`
+        : zm.state === 'over' ? `結束：第 ${zm.round} 回合`
+          : `第 ${zm.round} 回合　剩 ${zombiesLeft(world)} 隻`;
+    this.set('time', text, (v) => {
+      el.time.textContent = v;
+      el.time.classList.toggle('zm-round', true);
+    });
+    this.minimap.draw(world);
+    const rows = world.mirror
+      ? zm.players ?? []
+      : world.players.map((q) => ({ id: q.id, name: q.name, pts: q.pts ?? 0, kills: q.zkills ?? 0, state: q.dead ? 1 : q.downed ? 2 : 0 }));
+    this.set('zmScore', JSON.stringify(rows), () => {
+      el.zmScore.hidden = !rows.length;
+      el.zmScore.replaceChildren(...rows.map((q) => {
+        const row = document.createElement('div');
+        row.className = `zm-row${q.id === world.player.id ? ' me' : ''}${q.state ? ' out' : ''}`;
+        const name = document.createElement('span');
+        name.textContent = `${q.name}${q.state === 1 ? '（死了）' : q.state === 2 ? '（倒地）' : ''}`;
+        const pts = document.createElement('span');
+        pts.className = 'zm-pts';
+        pts.textContent = `${q.pts.toLocaleString()} 分`;
+        row.append(name, pts);
+        return row;
+      }));
+    });
+  }
+
   // 右上角：剩餘時間、小地圖、撤離點清單
   updateRaid(world) {
+    if (world.zm) return this.updateZombies(world);
     const el = this.el;
     const p = world.player;
     const left = Math.ceil(timeLeft(world));
@@ -363,6 +432,16 @@ export class Hud {
     else if (target && target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
     else if (target && target.kind === 'rangeTarget') text = `E　換靶子的護甲（現在：${target.cls ? `${target.cls} 級` : '沒有'}）`;
     else if (target && target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;
+    // 殭屍模式
+    else if (target && target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
+    else if (target && target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;
+    else if (target && target.kind === 'zdoor') text = `E　打開門，往${target.area}（${target.price} 分）`;
+    else if (target && target.kind === 'zbox') {
+      if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;
+      else if (!target.mine) text = '神秘箱：別人在抽';
+      else if (target.ready && target.weapon) text = `E　拿 ${WEAPONS[target.weapon].name}`;
+      else text = '神秘箱轉動中…';
+    }
     this.set('prompt', text, (v) => {
       this.el.prompt.textContent = v;
       this.el.prompt.hidden = !v;
@@ -418,7 +497,7 @@ export class Hud {
     this.set('hpWarn', warn, (v) => {
       this.root.classList.toggle('hp-crit', v === 2);
       el.hpRow.classList.toggle('warn', v >= 1);
-      if (v > prevWarn && world.raid) this.toast(v === 2 ? '生命危險！快治療（H）' : '生命低於一半！', '#ff4a3a', 2.2);
+      if (v > prevWarn && world.raid) this.toast(v === 2 ? (world.zm ? '生命危險！先躲開（一陣子沒受傷會回血）' : '生命危險！快治療（H）') : '生命低於一半！', '#ff4a3a', 2.2);
     });
     for (const [slot] of GEAR_SLOTS) {
       const it = p[slot];
@@ -484,11 +563,13 @@ export class Hud {
     });
     if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
     else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / DOWNED.revive) * 100)}%`;
-    // 自己倒地了：剩幾秒、隊友扶到哪裡
+    // 自己倒地了：剩幾秒、隊友扶到哪裡。殭屍模式死了：等下一回合重來
     const dn = p.downed && !p.dead ? p.downed : null;
-    this.set('downed', dn ? `${Math.ceil(dn.t)}|${Math.round((dn.revive ?? 0) * 10)}` : '', () => {
-      el.downed.hidden = !dn;
+    const zdead = Boolean(world.zm) && p.dead && !p.result;
+    this.set('downed', dn ? `${Math.ceil(dn.t)}|${Math.round((dn.revive ?? 0) * 10)}` : zdead ? 'zdead' : '', () => {
+      el.downed.hidden = !dn && !zdead;
       if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）`;
+      else if (zdead) el.downed.textContent = '你死了：下一回合開始時用老舊手槍回來（分數保留）';
     });
     // 觀戰中：看誰、他的生命
     const w = this.spectating ? world.watch : null;

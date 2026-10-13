@@ -10,6 +10,7 @@ import { emitNoise } from './noise.js';
 import { lockAt, keyFor } from './doors.js';
 import { AFFIX_CATS, FOUND_AFFIX_CHANCE, rollAffixes } from '../data/affixes.js';
 import { weaponStats } from './stats.js';
+import { zombieTargetAt } from './zombies.js';
 
 // 容器（純邏輯）：地圖上的木箱、櫃子…、倒下的人、丟在地上的東西。
 // 容器：{ id, kind, x, y, tile?, items: [...], revealed: 已揭露幾件, searchT: 目前這件搜了多久 }
@@ -330,6 +331,11 @@ export function findInteractable(world, p) {
       if (b === B.EXIT) consider({ kind: 'exit', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       if (b === B.MAPTABLE) consider({ kind: 'read', what: 'maps', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       if (b === B.BOARD) consider({ kind: 'read', what: 'guide', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+      // 殭屍模式：窗戶（按住 E 修）、牆上的槍、堵住的門、神秘箱
+      if (world.zm && b >= B.BOARDS_0 && b <= B.MYSTERYBOX) {
+        const z = zombieTargetAt(world, p, x, y, b);
+        if (z) consider(z, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.2);
+      }
       const c = map.inBounds(x, y) ? world.containerAt.get(y * map.w + x) : null;
       if (c) consider({ kind: 'container', c }, c.x, c.y, x, y, PLAYER.interactRange);
     }

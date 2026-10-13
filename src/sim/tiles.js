@@ -50,6 +50,13 @@ export const B = {
   VOID: 29, // 室內樓層之間的空白（全黑，擋住一切）
   ENTRANCE: 30, // 大樓的大門（按 E 進出：外面的大門 ↔ 1 樓的大門）
   STAIRS: 31, // 樓梯（按 E 上下樓）
+  // 殭屍模式（src/sim/zombies.js）
+  BOARDS_0: 32, // 窗戶的木板：BOARDS_0 + 幾片（0～6）。殭屍在窗外一片一片拆，玩家按住 E 釘回去
+  BOARDS_6: 38,
+  BUYDOOR: 39, // 堵住的門（花分數打開）
+  WALLBUY: 40, // 牆上粉筆畫的槍（按 E 花分數買）
+  MYSTERYBOX: 41, // 神秘箱
+  BED: 42, // 病床（擺設）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -86,6 +93,12 @@ export const BLOCK_INFO = [
   { name: '', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '大門', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '樓梯', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
+  // 窗戶的木板（0～6 片）：擋得住人和殭屍，但看得穿、子彈打得過去
+  ...Array.from({ length: 7 }, (_, n) => ({ name: n ? `窗戶（${n} 片木板）` : '窗戶（木板被拆光了）', solid: true, opaque: false, bulletproof: false, speedMul: 1 })),
+  { name: '堵住的門', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '牆上的槍', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '神秘箱', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '病床', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）
@@ -96,11 +109,11 @@ export const OPAQUE = Uint8Array.from(BLOCK_INFO, (b) => (b.opaque ? 1 : 0));
 
 export const BULLETPROOF = Uint8Array.from(BLOCK_INFO, (b) => (b.bulletproof ? 1 : 0));
 // 牆、關著的門、窗會讓聲音變小
-export const SOUNDPROOF = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.DOOR || i === B.WINDOW || i === B.LOCKED || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE ? 1 : 0));
+export const SOUNDPROOF = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.DOOR || i === B.WINDOW || i === B.LOCKED || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.BUYDOOR || i === B.WALLBUY ? 1 : 0));
 // 貼身時灌木藏不住人，但牆和樹還是擋
 export const OPAQUE_NO_BUSH = Uint8Array.from(BLOCK_INFO, (b, i) => (b.opaque && i !== B.BUSH ? 1 : 0));
 // 伸手拿東西、開門時會被什麼擋住（不能隔著牆或窗戶搜刮）
-export const REACH_BLOCK = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.LOCKED || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE ? 1 : 0));
+export const REACH_BLOCK = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.LOCKED || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.BUYDOOR || i === B.WALLBUY ? 1 : 0));
 
 // 圓形地物：只有中間的樹幹／石頭本體擋視線和移動，不是整格。
 // 這樣樹林裡看得到樹與樹之間的縫隙，每棵樹後面拖著一條影子。
@@ -108,5 +121,13 @@ export const CIRCLE_R = Float32Array.from(BLOCK_INFO, (_, i) => (i === B.TREE ? 
 
 // 建築結構（牆、窗、門），用來判斷牆面描邊與門窗方向
 export function isStructure(b) {
-  return b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.DOOR_OPEN || b === B.LOCKED || b === B.ENTRANCE;
+  return b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.DOOR_OPEN || b === B.LOCKED || b === B.ENTRANCE || isBoards(b) || b === B.BUYDOOR || b === B.WALLBUY;
+}
+
+// 殭屍模式的窗戶：幾片木板（不是窗戶回傳 -1）
+export function boardsAt(b) {
+  return b >= B.BOARDS_0 && b <= B.BOARDS_6 ? b - B.BOARDS_0 : -1;
+}
+export function isBoards(b) {
+  return b >= B.BOARDS_0 && b <= B.BOARDS_6;
 }

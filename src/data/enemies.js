@@ -119,4 +119,21 @@ export const ENEMIES = {
     relentless: true, // 窮追不捨：被玩家打到就盯上他，追出黑沼也照追，直到他死掉、撤離（不會被打痛就躲）
     drops: [{ id: 'loot_mistheart', chance: 1 }, { id: 'loot_jade', chance: 1 }],
   },
+  // ---- 殭屍模式才有的（horde: true；霧屍也會出現）。生命、速度、傷害照回合另外算（src/sim/zombies.js） ----
+  runner: {
+    name: '跑屍', beast: true, horde: true, desc: '殭屍模式：第 4 回合開始出現。一直用跑的，比你走路還快，但生命比較少。',
+    hp: 40, radius: 0.32, speed: 4.5, walk: 1.2, turn: 6, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.25,
+    attack: { name: '跑屍的撲咬', damage: 30, reach: 0.75, windup: 0.3, recover: 0.8, bleed: 0 },
+  },
+  crawler: {
+    name: '爬屍', beast: true, horde: true, low: true, desc: '殭屍模式：第 3 回合開始出現。下半身沒了，趴在地上爬，很慢，但很矮、頭不好打。',
+    hp: 50, radius: 0.3, speed: 1.2, walk: 0.8, turn: 4, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.1,
+    attack: { name: '爬屍的抓咬', damage: 25, reach: 0.7, windup: 0.35, recover: 0.9, bleed: 0 },
+  },
+  bloater: {
+    name: '爆屍', beast: true, horde: true, desc: '殭屍模式：第 5 回合開始出現。很胖、很硬、走得慢；死掉的時候會爆炸，旁邊的人和殭屍都會被炸到（不要用刀砍）。',
+    hp: 100, radius: 0.45, speed: 2.0, walk: 0.8, turn: 3, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.2,
+    attack: { name: '爆屍的撲咬', damage: 40, reach: 0.85, windup: 0.55, recover: 1.2, bleed: 0 },
+    explode: { name: '爆屍的爆炸', radius: 3, damage: 55 },
+  },
 };

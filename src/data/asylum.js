@@ -1,0 +1,95 @@
+// 殭屍模式的地圖：山上廢棄的療養院（地圖本身在 src/sim/mapgen_asylum.js，玩法在 src/sim/zombies.js）。
+// 座標都是整張地圖上的格子。主建築 51 × 39 格，分成四區（中間的牆隔開）：
+//
+//   ┌────────────┬──────────┐
+//   │ 病房區（1）│ 停屍間（3）│      大廳 ─A→ 病房區 ─C→ 停屍間
+//   ├──── A ─────┼──── D ───┤      大廳 ─B→ 車庫院子 ─D→ 停屍間
+//   │ 大廳（0）  B 車庫院子（2）│
+//   └────────────┴──────────┘
+// 從大廳開始；A～D 是堵住的門，花分數打開（打開就可以去那一區，那一區的窗戶也開始有殭屍爬進來）
+
+export const ASYLUM_W = 96;
+export const ASYLUM_H = 76;
+const OX = 22; // 主建築的左上角
+const OY = 18;
+export const ASYLUM_BOX = { x: OX, y: OY, w: 51, h: 39 };
+
+const at = (x, y) => ({ x: OX + x, y: OY + y });
+
+// 四區：名字、範圍（不含牆）、地板
+export const AREAS = [
+  { id: 0, name: '大廳', x: OX + 1, y: OY + 20, w: 26, h: 18, floor: 'concrete' },
+  { id: 1, name: '病房區', x: OX + 1, y: OY + 1, w: 26, h: 18, floor: 'wood' },
+  { id: 2, name: '車庫院子', x: OX + 28, y: OY + 20, w: 22, h: 18, floor: 'gravel' },
+  { id: 3, name: '停屍間', x: OX + 28, y: OY + 1, w: 22, h: 18, floor: 'concrete' },
+];
+
+// 堵住的門（2 格寬）：打開要多少分數，連接哪兩區
+export const BUY_DOORS = [
+  { id: 'A', price: 750, cells: [at(12, 19), at(13, 19)], areas: [0, 1] },
+  { id: 'B', price: 1000, cells: [at(27, 28), at(27, 29)], areas: [0, 2] },
+  { id: 'C', price: 1250, cells: [at(27, 9), at(27, 10)], areas: [1, 3] },
+  { id: 'D', price: 1250, cells: [at(38, 19), at(39, 19)], areas: [2, 3] },
+];
+
+// 窗戶（殭屍從這裡爬進來）：在外牆上，屬於哪一區
+export const WINDOWS = [
+  { area: 0, ...at(0, 24) }, { area: 0, ...at(0, 32) }, { area: 0, ...at(8, 38) }, { area: 0, ...at(19, 38) },
+  { area: 1, ...at(0, 9) }, { area: 1, ...at(6, 0) }, { area: 1, ...at(14, 0) }, { area: 1, ...at(22, 0) },
+  { area: 2, ...at(50, 25) }, { area: 2, ...at(50, 33) }, { area: 2, ...at(34, 38) }, { area: 2, ...at(44, 38) },
+  { area: 3, ...at(33, 0) }, { area: 3, ...at(44, 0) }, { area: 3, ...at(50, 10) },
+];
+
+// 牆上的槍（外牆的內側）：買槍的價錢；已經有同一把就是補子彈（半價）
+export const WALL_BUYS = [
+  { weapon: 'rifle_carbine', price: 600, ...at(0, 28) },
+  { weapon: 'shotgun_double', price: 500, ...at(13, 38) },
+  { weapon: 'pistol_service', price: 500, ...at(0, 36) },
+  { weapon: 'smg_worn', price: 1000, ...at(10, 0) },
+  { weapon: 'shotgun_pump', price: 1200, ...at(0, 16) },
+  { weapon: 'smg_45', price: 1300, ...at(50, 29) },
+  { weapon: 'pistol_revolver', price: 900, ...at(39, 38) },
+  { weapon: 'shotgun_short', price: 1500, ...at(39, 0) },
+  { weapon: 'smg_compact', price: 1600, ...at(50, 4) },
+];
+
+// 神秘箱可能出現的位置（每一區一個）。一開始在大廳、病房區、車庫院子其中一個
+export const BOX_SPOTS = [
+  { area: 0, ...at(25, 21) },
+  { area: 1, ...at(26, 16) },
+  { area: 2, ...at(29, 36) },
+  { area: 3, ...at(48, 17) },
+];
+export const BOX_PRICE = 950;
+
+// 玩家的出生點（大廳中間）
+export const ASYLUM_SPAWNS = [
+  { id: 'S1', ...at(11, 30) },
+  { id: 'S2', ...at(15, 30) },
+  { id: 'S3', ...at(11, 33) },
+  { id: 'S4', ...at(15, 33) },
+];
+
+// 擺設（相對主建築的座標）：病床、櫃台、柱子、停屍櫃、廢車、木箱
+const rel = (list) => list.map(([x, y]) => at(x, y));
+export const DECOR = {
+  // 病房：北邊三間、南邊兩間，每間兩張床
+  beds: rel([[2, 3], [2, 4], [7, 3], [7, 4], [11, 3], [11, 4], [16, 3], [16, 4], [20, 3], [20, 4], [25, 3], [25, 4],
+    [3, 15], [3, 16], [8, 15], [8, 16], [18, 15], [18, 16], [23, 15], [23, 16],
+    // 停屍間的解剖台
+    [35, 9], [36, 9], [42, 9], [43, 9]]),
+  counter: rel([[9, 23], [10, 23], [11, 23], [12, 23], [13, 23], [14, 23], [15, 23], [16, 23], [17, 23]]),
+  pillars: rel([[7, 27], [19, 27], [7, 33], [19, 33]]),
+  drawers: rel([[31, 4], [32, 4], [33, 4], [34, 4], [35, 4], [36, 4], [41, 4], [42, 4], [43, 4], [44, 4], [45, 4], [46, 4],
+    [31, 14], [32, 14], [33, 14], [34, 14], [35, 14], [36, 14], [41, 14], [42, 14], [43, 14], [44, 14], [45, 14], [46, 14]]),
+  wrecks: rel([[40, 26], [41, 26], [40, 27], [41, 27], [40, 28], [41, 28], [40, 29], [41, 29]]),
+  crates: rel([[31, 34], [32, 34], [31, 33], [46, 22], [47, 22]]),
+};
+
+// 病房區裡面的隔間：牆（相對主建築），留門口
+export const WARD_WALLS = {
+  north: { y: 7, from: 1, to: 26, gaps: [4, 5, 13, 14, 22, 23] }, // 北邊病房和走廊之間
+  south: { y: 12, from: 1, to: 26, gaps: [5, 6, 21, 22] }, // 走廊和南邊病房之間
+  cols: [{ x: 9, from: 1, to: 6 }, { x: 18, from: 1, to: 6 }, { x: 14, from: 13, to: 18 }], // 病房之間
+};
+export { OX as ASYLUM_OX, OY as ASYLUM_OY };

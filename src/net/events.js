@@ -63,10 +63,21 @@ const S = {
   unlock: { id: 'id', x: 'pos', y: 'pos', key: 'item' },
   alerted: { id: 'id', by: 'id', beast: 'beast' },
   reloaded: { id: 'id' },
+  // 殭屍模式
+  zround: { round: 'n' },
+  zroundEnd: { round: 'n' },
+  zover: { won: 'n', round: 'n' },
+  zpts: { id: 'id', n: 'pts' },
+  zboard: { x: 'pos', y: 'pos', n: 'n', fix: 'bool' },
+  zbuy: { id: 'id', x: 'pos', y: 'pos' },
+  zgun: { id: 'id', weapon: 'gun' },
+  zdoor: { door: 'sid', x: 'pos', y: 'pos', area: 'text', by: 'id' },
+  zbox: { x: 'pos', y: 'pos', open: 'bool', leave: 'bool', arrive: 'bool' },
+  zrespawn: { id: 'id', x: 'pos', y: 'pos' },
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { zpts: 64, zboard: 32, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -121,6 +132,8 @@ function field(kind, v, size) {
       return isNum(v) ? clamp(v, 0, 200) : null;
     case 'n':
       return isNum(v) ? clamp(v, 0, 1000) : 0;
+    case 'pts':
+      return Number.isInteger(v) ? clamp(v, -100000, 100000) : 0;
     default:
       return undefined;
   }

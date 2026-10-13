@@ -75,6 +75,14 @@ export class Sound {
       else if (ev.type === 'bite') this.bite(world, ev, p);
       else if (ev.type === 'extractOpen' && ev.kind === 'train') this.whistle(world, ev, p);
       else if (ev.type === 'extracted' && ev.id === p.id) this.tone({ pan: 0 }, 'sine', 440, 880, 0.6, 0.12, 4000);
+      // 殭屍模式：回合開始（低沉的鐘聲）、回合結束、神秘箱打開、拿到槍
+      else if (ev.type === 'zround') {
+        this.tone({ pan: 0 }, 'sine', 98, 82, 2.4, 0.3, 500);
+        this.tone({ pan: 0 }, 'triangle', 196, 164, 1.6, 0.08, 900);
+      } else if (ev.type === 'zroundEnd') this.tone({ pan: 0 }, 'sine', 330, 495, 1.2, 0.1, 2500);
+      else if (ev.type === 'zbox' && ev.open) this.tone({ pan: 0 }, 'triangle', 660, 990, 0.9, 0.07, 6000);
+      else if (ev.type === 'zgun' && ev.id === p.id) this.racked();
+      else if (ev.type === 'zover') this.tone({ pan: 0 }, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
       else if (ev.type === 'hit' && ev.bounced) {
         if (ev.by === p.id || ev.id === p.id) bounce++;
       } else if (ev.type === 'hit') {

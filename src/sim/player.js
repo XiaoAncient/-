@@ -12,6 +12,7 @@ import { startGenerator } from './raid.js';
 import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
+import { zombieUse, zombieRepair } from './zombies.js';
 
 const LOOT_RANGE = 2.0; // 離容器超過這麼遠就自動關掉搜刮
 const MAX_ACTIONS = 16; // 每個遊戲步最多處理幾個介面指令
@@ -173,6 +174,9 @@ export function updatePlayer(world, p, rawInput, dt) {
     p.reviving = null;
   }
 
+  // 殭屍模式：站在窗邊按住 E 把木板釘回去
+  if (world.zm) zombieRepair(world, p, input.interactHeld && !mate && !p.using, dt);
+
   // 互動：E 開關門、開始／停止搜刮（旁邊有倒地的隊友時，E 是用來扶他）
   if (input.interactPressed && !mate) {
     if (p.looting !== null) p.looting = null;
@@ -189,6 +193,8 @@ export function updatePlayer(world, p, rawInput, dt) {
         startGenerator(world, p);
       } else if (t && t.kind === 'portal') {
         usePortal(world, p, t.portal);
+      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox')) {
+        zombieUse(world, p, t);
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });
       } else if (t && t.kind === 'read') {
@@ -288,6 +294,7 @@ function fail(world, p, text) {
 // 物品一律用 uid 指定，不用格子編號：同一個遊戲步裡格子可能移動（例如換彈用完一疊子彈）
 export function applyAction(world, p, a) {
   if (!a || typeof a !== 'object' || typeof a.op !== 'string') return;
+  if (world.zm) return; // 殭屍模式沒有背包操作（槍、子彈都是買的）
   const looting = p.looting !== null ? world.containerById.get(p.looting) : null;
   // from: 'secure' 表示指的是安全包裡的東西（不然是背包）
   const fromSecure = a.from === 'secure';

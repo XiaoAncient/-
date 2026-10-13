@@ -6,10 +6,14 @@ import { B, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF } from '../
 const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG ? 0 : v));
 import { computeVisibility, inViewShape, pointInPolygon, lineClear, castRay, castRayMask, rayCircle } from '../sim/visibility.js';
 import { currentWeapon, currentMelee, currentSpread } from '../sim/combat.js';
-import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
+import { ITEMS, MELEE, WEAPONS, RARITY } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { smokeRadius, smokeBlocks } from '../sim/throwables.js';
 import { extractDefs, extractStatus } from '../sim/raid.js';
+import { BOX_SPOTS } from '../data/asylum.js';
+import { ZM, BOX_POOL } from '../sim/zombies.js';
+
+const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
 
 // 飛行中的是弩箭還是子彈（連線時房主只送 bolt 旗標）
 const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
@@ -172,6 +176,7 @@ export class Renderer {
     }
     fx.drawDecals(ctx, ox, oy);
     this.drawExtracts(ox, oy);
+    this.drawZombieBits(ox, oy);
     this.drawFires(ox, oy); // 汽油彈的火：地面上（角色站在火裡；看不到的地方被黑暗蓋住）
 
     // 2) 視線
@@ -653,6 +658,7 @@ export class Renderer {
   }
 
   npcIcon(e) {
+    if (this.world.zm) return null; // 殭屍模式：殭屍本來就一直衝著你來，不畫！／？
     if (e.charge && e.charge.phase === 'stun') return '?';
     if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt') return '!';
     if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) return '?';
@@ -896,7 +902,7 @@ export class Renderer {
     const map = this.world.map;
     const S = this.sprites;
     const seed = this.world.seed;
-    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF;
+    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF || (b >= B.BOARDS_0 && b <= B.WALLBUY);
     for (let ty = 0; ty < CHUNK; ty++) {
       for (let tx = 0; tx < CHUNK; tx++) {
         const x = cx * CHUNK + tx;
@@ -950,6 +956,28 @@ export class Renderer {
             break;
           case B.STAIRS:
             this.drawStairs(g, X, Y);
+            break;
+          // 殭屍模式
+          case B.BUYDOOR:
+            this.drawBuyDoor(g, X, Y);
+            break;
+          case B.WALLBUY:
+            this.drawWallBuy(g, X, Y, x, y);
+            break;
+          case B.MYSTERYBOX:
+            this.drawMysteryBox(g, X, Y);
+            break;
+          case B.BED:
+            this.drawBed(g, X, Y, x, y);
+            break;
+          case B.BOARDS_0:
+          case B.BOARDS_0 + 1:
+          case B.BOARDS_0 + 2:
+          case B.BOARDS_0 + 3:
+          case B.BOARDS_0 + 4:
+          case B.BOARDS_0 + 5:
+          case B.BOARDS_6:
+            this.drawBoards(g, X, Y, x, y, b - B.BOARDS_0);
             break;
           case B.ROCK:
             g.drawImage(S.charShadow, X + 2, Y + 7);
@@ -1165,6 +1193,134 @@ export class Renderer {
   isHorizontal(x, y) {
     const map = this.world.map;
     return isStructure(map.getBlock(x - 1, y)) || isStructure(map.getBlock(x + 1, y));
+  }
+
+  // 殭屍模式的窗戶：窗口（看得到外面）和釘著的木板（幾片就畫幾片）
+  drawBoards(g, X, Y, x, y, n) {
+    const horiz = this.isHorizontal(x, y);
+    g.fillStyle = '#2d2622';
+    g.fillRect(X, Y, TILE, TILE);
+    g.fillStyle = '#0e1114';
+    if (horiz) g.fillRect(X + 1, Y + 4, 14, 8);
+    else g.fillRect(X + 4, Y + 1, 8, 14);
+    for (let i = 0; i < n; i++) {
+      const o = 1 + i * 2 + (i >= 3 ? 1 : 0);
+      g.fillStyle = i % 2 ? '#7a5a38' : '#8f6d44';
+      if (horiz) g.fillRect(X + o, Y + 3, 2, 10);
+      else g.fillRect(X + 3, Y + o, 10, 2);
+      g.fillStyle = '#2a1e12';
+      if (horiz) g.fillRect(X + o, Y + 7, 1, 1);
+      else g.fillRect(X + 7, Y + o, 1, 1);
+    }
+  }
+
+  // 堵住的門：打叉的木板、紅色的記號（花分數打開）
+  drawBuyDoor(g, X, Y) {
+    g.fillStyle = '#2a2420';
+    g.fillRect(X, Y, TILE, TILE);
+    g.fillStyle = '#6a5038';
+    for (let i = 0; i < 13; i++) {
+      g.fillRect(X + 1 + i, Y + 1 + i, 2, 2);
+      g.fillRect(X + 13 - i, Y + 1 + i, 2, 2);
+    }
+    g.fillStyle = '#b83a2a';
+    g.fillRect(X + 6, Y + 6, 4, 4);
+  }
+
+  // 牆上粉筆畫的槍
+  drawWallBuy(g, X, Y, x, y) {
+    this.drawWall(g, X, Y, x, y);
+    g.fillStyle = '#d8d2c0';
+    g.fillRect(X + 2, Y + 5, 12, 1);
+    g.fillRect(X + 2, Y + 5, 1, 4);
+    g.fillRect(X + 2, Y + 8, 7, 1);
+    g.fillRect(X + 8, Y + 8, 1, 4);
+    g.fillRect(X + 8, Y + 11, 3, 1);
+    g.fillRect(X + 10, Y + 7, 1, 5);
+    g.fillRect(X + 10, Y + 7, 4, 1);
+    g.fillRect(X + 13, Y + 5, 1, 3);
+  }
+
+  // 神秘箱：木箱、金色的帶子、問號
+  drawMysteryBox(g, X, Y) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 2, Y + 4, 14, 12);
+    g.fillStyle = '#4a3020';
+    g.fillRect(X + 1, Y + 2, 14, 12);
+    g.fillStyle = '#6a4630';
+    g.fillRect(X + 2, Y + 3, 12, 3);
+    g.fillStyle = '#c8a040';
+    g.fillRect(X + 1, Y + 6, 14, 1);
+    g.fillStyle = '#f0dc80';
+    g.fillRect(X + 6, Y + 8, 4, 1);
+    g.fillRect(X + 9, Y + 9, 1, 1);
+    g.fillRect(X + 8, Y + 10, 1, 1);
+    g.fillRect(X + 7, Y + 11, 1, 1);
+    g.fillRect(X + 7, Y + 13, 1, 1);
+  }
+
+  // 病床（兩格一張：床頭有枕頭）
+  drawBed(g, X, Y, x, y) {
+    const map = this.world.map;
+    const up = map.getBlock(x, y - 1) === B.BED;
+    const down = map.getBlock(x, y + 1) === B.BED;
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X + 3, Y + 2, 12, 14);
+    g.fillStyle = '#7a7e80';
+    g.fillRect(X + 2, up ? Y : Y + 1, 12, down || up ? 16 - (up ? 0 : 1) : 14);
+    g.fillStyle = '#cfcab8';
+    g.fillRect(X + 3, up ? Y : Y + 2, 10, down ? 16 - (up ? 0 : 2) : 12 + (up ? 2 : 0));
+    if (!up) {
+      g.fillStyle = '#ebe7dc';
+      g.fillRect(X + 4, Y + 3, 8, 3);
+    }
+    if (hash2(x, y, 77) < 0.35) {
+      g.fillStyle = '#5a2620';
+      g.fillRect(X + 5 + Math.floor(hash2(y, x, 78) * 4), Y + 8, 3, 2);
+    }
+  }
+
+  // 殭屍模式：神秘箱的光柱，轉動中閃過一把一把槍，轉完顯示抽到什麼
+  drawZombieBits(ox, oy) {
+    const zm = this.world.zm;
+    if (!zm || zm.box.away > 0) return;
+    const ctx = this.ctx;
+    const s = BOX_SPOTS[zm.box.spot];
+    if (!s) return;
+    const cx = (s.x + 0.5) * TILE - ox;
+    const cy = (s.y + 0.5) * TILE - oy;
+    const a = 0.16 + 0.08 * Math.sin(this.frame * 0.08);
+    const grad = ctx.createLinearGradient(0, cy - 44, 0, cy);
+    grad.addColorStop(0, 'rgba(140,210,255,0)');
+    grad.addColorStop(1, `rgba(140,210,255,${a.toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(cx - 4, cy - 44, 8, 44);
+    const r = zm.box.roll;
+    if (!r) return;
+    let text = '';
+    let color = '#e8e4d8';
+    if (r.t < ZM.boxRoll) {
+      const id = BOX_NAMES[Math.floor(this.frame / 5) % BOX_NAMES.length];
+      text = WEAPONS[id].name;
+      color = RARITY[WEAPONS[id].rarity].color;
+    } else if (r.teddy) {
+      text = '熊';
+      color = '#d8a070';
+    } else if (r.weapon) {
+      text = WEAPONS[r.weapon].name;
+      color = RARITY[WEAPONS[r.weapon].rarity].color;
+    }
+    if (!text) return;
+    ctx.save();
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.strokeText(text, Math.round(cx), Math.round(cy - 10));
+    ctx.fillStyle = color;
+    ctx.fillText(text, Math.round(cx), Math.round(cy - 10));
+    ctx.restore();
   }
 
   drawWindow(g, X, Y, x, y) {

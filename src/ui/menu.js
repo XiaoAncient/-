@@ -97,10 +97,11 @@ export class Menu {
   }
 
   // 暫停選單依現在在哪裡顯示不同的按鈕：safe 安全屋、solo 單人的一局、net 連線的一局
-  setMode(mode, roomText = '') {
+  // zombie：殭屍模式（不顯示「放棄這一局」，改成「離開殭屍模式」）
+  setMode(mode, roomText = '', zombie = false) {
     for (const el of this.root.querySelectorAll('[data-show]')) {
       const show = el.dataset.show;
-      el.hidden = !(show === mode || (show === 'raid' && (mode === 'solo' || mode === 'net')));
+      el.hidden = !(show === mode || (show === 'raid' && !zombie && (mode === 'solo' || mode === 'net')) || (show === 'zombie' && zombie));
     }
     this.root.querySelector('.room-info').textContent = roomText;
   }
@@ -142,6 +143,7 @@ export class Menu {
       const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
       if (!st) info.textContent = '查詢中…';
       else if (st.error) info.textContent = st.error;
+      else if (st.zr !== null && st.zr !== undefined) info.textContent = `殭屍模式：${MAP_NAME[st.map] ?? ''}　${st.phase === 'lobby' ? '大廳：等待開始' : st.left <= 0 ? '這一場結束了' : st.zr ? `第 ${st.zr} 回合` : '剛開始'}　${st.players}/${st.max} 人`;
       else info.textContent = `${MAP_NAME[st.map] ?? ''}　${st.mode === 'coop' ? '合作' : '各自為戰'}　${st.phase === 'lobby' ? '大廳：等待開始' : `這一局剩 ${clock(st.left)}`}　${st.players}/${st.max} 人`;
       info.classList.toggle('bad', Boolean(st && st.error));
       const go = document.createElement('button');

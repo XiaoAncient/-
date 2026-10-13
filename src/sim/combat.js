@@ -402,6 +402,9 @@ export function fractureChance(d, blast = false) {
 // 扣血、流血、受擊事件、死亡。近戰直接呼叫這個（無視護甲，也不會磨損護甲；砍在天生的硬皮上只有一半傷害）
 // info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, blast（爆炸） }
 export function dealDamage(world, target, d, source, def, info = {}) {
+  // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
+  if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) return;
+  if (world.zm && info.melee && target.horde) d *= ZOMBIE_MELEE;
   // 合作模式：打到隊友（別的玩家）傷害減半（子彈、近戰、手榴彈都一樣）
   if (world.coop && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) d *= FRIENDLY_FIRE;
   const headshot = Boolean(info.headshot);
@@ -423,7 +426,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   }
   // 骨折：只有玩家；霰彈同一槍的彈丸合起來算一次（和流血一樣）
   // 霰彈的彈丸一顆傷害很小：合起來夠了才算（boneRoll 照合計傷害）
-  if (target.kind === 'player' && !info.fire && !headshot && (info.shot || d >= FRACTURE.min)) {
+  if (target.kind === 'player' && !world.zm && !info.fire && !headshot && (info.shot || d >= FRACTURE.min)) {
     const chance = boneRoll(target, d, info);
     if (chance > 0 && world.rng.float() < chance) {
       const leg = world.rng.float() < (info.blast ? FRACTURE.legBlast : FRACTURE.leg);
@@ -483,6 +486,8 @@ function boneRoll(target, d, info) {
 
 // 合作模式：打到隊友的傷害倍率
 export const FRIENDLY_FIRE = 0.5;
+// 殭屍模式：刀砍殭屍的傷害倍率（和 zombies.js 的 ZM.meleeMul 一樣）
+export const ZOMBIE_MELEE = 2.5;
 
 // 合作模式的倒地：time 倒地多久沒人扶就死、revive 隊友按住 E 幾秒扶起來、hp 扶起來剩多少血、range 要站多近、crawl 爬的速度（走路的幾倍）
 export const DOWNED = { time: 30, revive: 5, hp: 30, range: 1.4, crawl: 0.3 };
@@ -558,6 +563,8 @@ function kill(world, target, source, def) {
     type: 'death', id: target.id, by: source ? source.id : -1, x: target.x, y: target.y,
     angle: target.deathAngle, gibbed: target.gibbed,
   });
+  // 殭屍模式：沒有屍體可以搜，玩家死了等下一回合重來（結局由 zombies.js 決定）
+  if (world.zm) return;
   // 倒下的人（拾荒者、玩家、野獸）都變成可以搜的屍體：身上的東西誰都能拿
   target.corpse = makeCorpseContainer(world, target).id;
   if (target.kind === 'player' && source && source.id === target.id) {
