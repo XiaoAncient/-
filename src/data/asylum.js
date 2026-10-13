@@ -32,7 +32,7 @@ export const BUY_DOORS = [
   { id: 'D', price: 1250, cells: [at(38, 19), at(39, 19)], areas: [2, 3] },
 ];
 
-// 窗戶（殭屍從這裡爬進來）：在外牆上，屬於哪一區
+// 窗戶（殭屍從這裡爬進來）：在外牆上，屬於哪一區。每扇兩格寬（這裡是第一格，第二格沿著牆的下一格，見 mapgen_asylum.js 的 windowPair）
 export const WINDOWS = [
   { area: 0, ...at(0, 24) }, { area: 0, ...at(0, 32) }, { area: 0, ...at(8, 38) }, { area: 0, ...at(19, 38) },
   { area: 1, ...at(0, 9) }, { area: 1, ...at(6, 0) }, { area: 1, ...at(14, 0) }, { area: 1, ...at(22, 0) },
@@ -78,6 +78,10 @@ export const PERK_MAX = 4;
 // 彈藥箱（每一區一個）：花分數補滿手上那把槍（彈匣＋備彈），每一回合每個人用一次。
 // 牆上的槍：牆上補子彈的價錢（半價）；開局的老舊手槍 starter；其他的槍（神秘箱的）price
 export const AMMO_BOX = { price: 1500, starter: 300 };
+
+// 強化台（車庫院子）：要有電。花分數強化手上那把槍：傷害 ×2、彈匣和備彈 ×1.5、穿甲 +2（數值在 src/sim/stats.js 的 PAP）。每把只能強化一次
+export const PAP_SPOT = at(45, 31);
+export const PAP_PRICE = 5000;
 export const AMMO_SPOTS = [at(1, 21), at(1, 13), at(28, 21), at(49, 1)];
 
 // 掉落道具（打死殭屍偶爾掉，走過去就撿到，大家一起生效）

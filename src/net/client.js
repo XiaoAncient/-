@@ -194,6 +194,7 @@ function cleanItem(it, cats) {
   const d = ITEMS[it.id];
   if (cats && !cats.includes(d.cat)) return null;
   const out = { uid: int(it.uid), id: it.id, n: Math.max(1, Math.min(d.stack ?? 1, int(it.n, 1))) };
+  if (it.pap === true && d.cat === 'weapon') out.pap = true; // 殭屍模式：強化過的槍
   const aff = cleanAffixes(it.aff, d.cat, d.rarity, it.id);
   if (aff) out.aff = aff;
   if (d.cat === 'weapon') {
@@ -273,7 +274,7 @@ function applyZombies(world, z) {
     zm.box.away = Math.max(0, Math.min(60, num(z.b[1])));
     const t = num(z.b[2], -1);
     const shown = typeof z.b[4] === 'string' ? z.b[4] : '';
-    zm.box.roll = t >= 0 ? { t: Math.min(60, t), owner: int(z.b[3]), teddy: shown === '!', weapon: Object.hasOwn(WEAPONS, shown) ? shown : null } : null;
+    zm.box.roll = t >= 0 ? { t: Math.min(60, t), owner: int(z.b[3]), teddy: shown === '!', weapon: Object.hasOwn(ITEMS, shown) && (ITEMS[shown].cat === 'weapon' || ITEMS[shown].cat === 'throw') ? shown : null } : null;
   }
   const d = int(z.d, 0);
   zm.doors = BUY_DOORS.map((_, i) => (d & (1 << i)) !== 0);

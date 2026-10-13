@@ -4,7 +4,7 @@ import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
-import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS } from './sim/zombies.js';
+import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon } from './sim/zombies.js';
 import { PERKS } from './data/asylum.js';
 import { cleanAttachments } from './data/attachments.js';
 import { Renderer } from './render/renderer.js';
@@ -1203,6 +1203,15 @@ function runAutotest() {
     }
     if (world.zm && params.get('zdrops') === '1') DROP_KINDS.forEach((k, i) => addDrop(world, k, p.x - 4 + i * 2, p.y - 3));
     if (world.zm && params.get('zacid') === '1') world.zm.acids.push({ x: p.x + 2.5, y: p.y - 1, t: 1, dur: 6, r: 1.3, dps: 10, owner: -1, type: 'spitter' });
+    // zgun=武器 id：手上拿這把（強化 zpap=1）；開一槍（fire=1 的話照原本的流程）
+    if (world.zm && params.has('zgun')) {
+      giveWeapon(world, p, params.get('zgun'));
+      if (params.get('zpap') === '1' && p.weapons[p.slot]) {
+        p.weapons[p.slot].pap = true;
+        p.weapons[p.slot].mag = 99;
+      }
+      p.fireCd = 0;
+    }
     if (world.zm && params.get('zlineup') === '1') {
       const types = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog'];
       world.entities.filter((e) => e.horde && !e.dead).slice(0, types.length).forEach((e, i) => {

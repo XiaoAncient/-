@@ -56,7 +56,7 @@ function countOf(p, id) {
 }
 
 // 投擲物的按鍵和名稱（右下角顯示身上還有幾個）
-const THROW_KEYS = [['frag', 'G', '手榴彈'], ['smoke', 'F', '煙霧彈'], ['flash', 'V', '閃光彈'], ['molotov', 'X', '汽油彈']];
+const THROW_KEYS = [['frag', 'G', '手榴彈'], ['smoke', 'F', '煙霧彈'], ['flash', 'V', '閃光彈'], ['molotov', 'X', '汽油彈'], ['decoy', 'Z', '誘餌娃娃']];
 
 export class Hud {
   constructor(root, icons) {
@@ -293,7 +293,8 @@ export class Hud {
     else if (ev.type === 'revived' && ev.id === p.id && ev.by === p.id) this.toast('自救：你自己站起來了（能力飲料都沒了）', '#7af098', 2.5);
     else if (ev.type === 'zroundEnd') this.toast(`第 ${ev.round} 回合結束`, '#d6cfbf', 2.5);
     else if (ev.type === 'zdoor') this.toast(ev.area ? `門打開了：${ev.area}` : '門打開了', '#e8c84a', 2.5);
-    else if (ev.type === 'zgun' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`拿到 ${WEAPONS[ev.weapon].name}`, RARITY[WEAPONS[ev.weapon].rarity].color, 2);
+    else if (ev.type === 'zgun' && ev.id === p.id && ITEMS[ev.weapon]) this.toast(ITEMS[ev.weapon].cat === 'throw' ? `拿到 ${ITEMS[ev.weapon].name}（按 Z 丟）` : `拿到 ${ITEMS[ev.weapon].name}`, RARITY[ITEMS[ev.weapon].rarity].color, 2);
+    else if (ev.type === 'zpap' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`${WEAPONS[ev.weapon].name} 強化好了：傷害 ×2、彈匣和備彈 ×1.5、穿甲 +2`, RARITY.legendary.color, 3);
     else if (ev.type === 'zrespawn' && ev.id === p.id) this.toast('你回來了', '#7af098', 2);
     else if (ev.type === 'zpts' && ev.id === p.id && ev.n > 0) this.gain(ev.n);
     else if (ev.type === 'zover') this.toast(ev.won ? '撐過了最後一回合！' : '全滅了', ev.won ? '#7af098' : '#e0302a', 3);
@@ -470,11 +471,13 @@ export class Hud {
       text = target.has ? `已經喝過${k.name}了` : !target.power ? `${k.name}：沒有電（先去停屍間開發電機）` : `E　喝${k.name}（${target.price} 分）：${k.desc}`;
     } else if (target && target.kind === 'zammo') {
       text = !target.weapon ? '彈藥箱：手上要拿著槍' : target.used ? '彈藥箱：這一回合用過了' : `E　彈藥箱：補滿 ${WEAPONS[target.weapon].name}（${target.price} 分，每回合一次）`;
+    } else if (target && target.kind === 'zpap') {
+      text = !target.power ? '強化台：沒有電（先去停屍間開發電機）' : !target.weapon ? '強化台：手上要拿著槍' : target.done ? '這把已經強化過了' : `E　強化 ${WEAPONS[target.weapon].name}（${target.price} 分）：傷害 ×2、彈匣和備彈 ×1.5、穿甲 +2`;
     } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : 'E　開啟發電機（能力飲料機要有電才能用）';
     else if (target && target.kind === 'zbox') {
       if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;
       else if (!target.mine) text = '神秘箱：別人在抽';
-      else if (target.ready && target.weapon) text = `E　拿 ${WEAPONS[target.weapon].name}`;
+      else if (target.ready && target.weapon) text = `E　拿 ${ITEMS[target.weapon].name}`;
       else text = '神秘箱轉動中…';
     }
     this.set('prompt', text, (v) => {
@@ -564,7 +567,7 @@ export class Hud {
       el.reloading.hidden = !v;
     });
     // 身上的投擲物：G 手榴彈 ×2　F 煙霧彈 ×1　V 閃光彈　X 汽油彈
-    const count = { frag: 0, smoke: 0, flash: 0, molotov: 0 };
+    const count = { frag: 0, smoke: 0, flash: 0, molotov: 0, decoy: 0 };
     for (const it of p.inv ?? []) {
       const d = ITEMS[it.id];
       if (d && d.cat === 'throw' && Object.hasOwn(count, d.kind)) count[d.kind] += it.n || 1;

@@ -13,7 +13,7 @@ const NOISE_KINDS = new Set([
   'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud',
 ]);
 const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key', 'timed']);
-const THROW_KINDS = new Set(['frag', 'smoke', 'flash', 'molotov', 'shell']);
+const THROW_KINDS = new Set(['frag', 'smoke', 'flash', 'molotov', 'shell', 'ray', 'decoy']);
 
 // 欄位種類：
 //   id 整數（不是就 -1）　pos 座標（必要：壞掉就丟掉整個事件）　pos? 座標（可以沒有）　ang 角度
@@ -68,6 +68,10 @@ const S = {
   zround: { round: 'n', dogs: 'bool' },
   zperk: { id: 'id', perk: 'perk' },
   zammo: { id: 'id', weapon: 'gun' },
+  zpap: { id: 'id', weapon: 'gun' },
+  zap: { x: 'pos', y: 'pos', radius: 'blast' },
+  zblast: { id: 'id', x: 'pos', y: 'pos', angle: 'ang' },
+  zchain: { id: 'id', pts: 'path' },
   zpower: { by: 'id' },
   zdrop: { kind: 'drop', x: 'pos', y: 'pos' },
   zpickup: { kind: 'drop', by: 'id' },
@@ -80,14 +84,14 @@ const S = {
   zpts: { id: 'id', n: 'pts' },
   zboard: { x: 'pos', y: 'pos', n: 'n', fix: 'bool' },
   zbuy: { id: 'id', x: 'pos', y: 'pos' },
-  zgun: { id: 'id', weapon: 'gun' },
+  zgun: { id: 'id', weapon: 'item' }, // 神秘箱也會給誘餌娃娃（不是槍）
   zdoor: { door: 'sid', x: 'pos', y: 'pos', area: 'text', by: 'id' },
   zbox: { x: 'pos', y: 'pos', open: 'bool', leave: 'bool', arrive: 'bool' },
   zrespawn: { id: 'id', x: 'pos', y: 'pos' },
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { zpts: 64, zboard: 32, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -144,6 +148,12 @@ function field(kind, v, size) {
       return isNum(v) ? clamp(v, 0, 1000) : 0;
     case 'pts':
       return Number.isInteger(v) ? clamp(v, -100000, 100000) : 0;
+    case 'path': {
+      // 雷電槍的電流：最多 12 個點，每個點都是座標
+      if (!Array.isArray(v)) return undefined;
+      const pts = v.slice(0, 12).filter((q) => Array.isArray(q) && isNum(q[0]) && isNum(q[1])).map((q) => [clamp(q[0], -8, size + 8), clamp(q[1], -8, size + 8)]);
+      return pts.length >= 2 ? pts : undefined;
+    }
     case 'perk':
       return typeof v === 'string' && Object.hasOwn(PERKS, v) ? v : undefined;
     case 'drop':
@@ -185,7 +195,7 @@ export function cleanEvents(list, w, h) {
     const clean = { type };
     let ok = true;
     for (const [k, kind] of Object.entries(S[type])) {
-      const size = k === 'y' || k === 'sy' || k === 'fromY' ? h : w;
+      const size = k === 'y' || k === 'sy' || k === 'fromY' ? h : k === 'pts' ? Math.max(w, h) : w;
       const v = field(kind, ev[k], size);
       if (v === undefined) {
         ok = false;

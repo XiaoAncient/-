@@ -24,13 +24,13 @@ const MAX_FIRES = 10;
 export const BURN = { time: 3, dmg: 5 };
 
 // 投擲物的種類（輸入只認這幾個）；沒有這種東西時的提示
-export const THROW_KINDS = ['frag', 'smoke', 'flash', 'molotov'];
-const NONE_LEFT = { frag: '沒有手榴彈', smoke: '沒有煙霧彈', flash: '沒有閃光彈', molotov: '沒有汽油彈' };
+export const THROW_KINDS = ['frag', 'smoke', 'flash', 'molotov', 'decoy'];
+const NONE_LEFT = { frag: '沒有手榴彈', smoke: '沒有煙霧彈', flash: '沒有閃光彈', molotov: '沒有汽油彈', decoy: '沒有誘餌娃娃' };
 
 // 會擋住投擲物的：牆、窗、門、樹、岩石、廢車…（圍籬、沙包、木箱、灌木丟得過去）
 const THROW_BLOCK = Uint8Array.from(BLOCK_INFO, (b, i) => (
   i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.WRECK || i === B.LOCKED ||
-  i === B.EXIT || i === B.GENERATOR || i === B.COUNTER || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.STAIRS || i === B.BUYDOOR || i === B.WALLBUY || i === B.PERK || i === B.AMMOBOX ? 1 : 0
+  i === B.EXIT || i === B.GENERATOR || i === B.COUNTER || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.STAIRS || i === B.BUYDOOR || i === B.WALLBUY || i === B.PERK || i === B.AMMOBOX || i === B.PAP ? 1 : 0
 )); // 殭屍模式窗戶的木板丟得過去
 const ray = { dist: 0, tx: 0, ty: 0, hit: false };
 
@@ -148,9 +148,11 @@ function detonate(world, g) {
 }
 
 // 爆炸（破片手榴彈、榴彈）：b 是範圍、中心傷害、穿甲、聲音；def 是算在誰頭上的武器（死亡畫面寫的名字）
+// 霧光槍的能量彈（g.energy）：綠色的小爆開、不會傷到自己、不會打壞沙袋。
+// 殭屍模式：爆炸打殭屍跟著回合變強（world.zm.blastMul；霧光槍不算）
 function explode(world, g, b, def) {
-  emitNoise(world, g.x, g.y, b.noise, 'explosion', g.owner);
-  world.events.push({ type: 'explode', x: g.x, y: g.y, radius: b.radius });
+  emitNoise(world, g.x, g.y, b.noise, g.energy ? 'impact' : 'explosion', g.owner);
+  world.events.push({ type: g.energy ? 'zap' : 'explode', x: g.x, y: g.y, radius: b.radius });
   // 丟的人可能已經死了、離開了：一樣算他的
   const source = world.byId.get(g.owner) ?? { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.x, y: g.y };
   const blast = { ...source, x: g.x, y: g.y }; // 受傷的方向是從爆炸點過來
@@ -159,18 +161,24 @@ function explode(world, g, b, def) {
   for (let ty = Math.floor(g.y) - r; ty <= Math.floor(g.y) + r; ty++) {
     for (let tx = Math.floor(g.x) - r; tx <= Math.floor(g.x) + r; tx++) {
       const d = Math.hypot(tx + 0.5 - g.x, ty + 0.5 - g.y);
-      if (d <= b.radius) damageBarrier(world, tx, ty, SANDBAG.blast * (1 - d / (b.radius + 1)));
+      if (d <= b.radius && !g.energy) damageBarrier(world, tx, ty, SANDBAG.blast * (1 - d / (b.radius + 1)));
     }
   }
   for (const e of world.entities.slice()) {
     if (e.dead || e.hp === undefined) continue;
+    if (g.energy && e.id === g.owner) continue;
     const d = Math.hypot(e.x - g.x, e.y - g.y);
     if (d > b.radius) continue;
     // 牆、樹、沙包、木箱後面的不會被炸到
     if (!lineClear(world.map, BULLETPROOF, g.x, g.y, e.x, e.y)) continue;
     const k = d < 1.2 ? 1 : 1 - (d - 1.2) / (b.radius - 1.2);
-    applyDamage(world, e, b.damage * k, b.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name }, def, 2, 0, false, true);
+    applyDamage(world, e, b.damage * k * zombieBlast(world, g, e), b.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name }, def, 2, 0, false, true);
   }
+}
+
+// 殭屍模式：手榴彈、榴彈、誘餌娃娃打殭屍的倍率（跟著回合變強，第 1 回合 ×1；zombies.js 開回合時算好）
+function zombieBlast(world, g, e) {
+  return world.zm && e.horde && !g.energy ? world.zm.blastMul ?? 1 : 1;
 }
 
 // 榴彈這一步會不會撞到人（發射的人自己不算）：回傳最近的 { e, dist }
@@ -194,7 +202,7 @@ function shellHit(world, g) {
   const source = live ? { ...live, x: g.ox, y: g.oy } : { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.ox, y: g.oy }; // 直接打中：方向從發射的位置來
   const hit = g.hitId !== undefined ? world.byId.get(g.hitId) : null;
   const armed = g.traveled >= g.arm;
-  if (hit && !hit.dead) applyDamage(world, hit, g.direct * (armed ? 1 : 0.5), g.blast.pen, false, 1, source, def);
+  if (hit && !hit.dead) applyDamage(world, hit, g.direct * (armed ? 1 : 0.5) * zombieBlast(world, g, hit), g.blast.pen, false, 1, source, def);
   if (!armed) {
     world.events.push({ type: 'land', x: g.x, y: g.y, kind: 'shell' });
     return;

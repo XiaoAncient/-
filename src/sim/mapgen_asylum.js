@@ -1,7 +1,7 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { Rng, fbm } from './rng.js';
-import { ASYLUM_W, ASYLUM_H, ASYLUM_BOX, AREAS, BUY_DOORS, WINDOWS, WALL_BUYS, ASYLUM_SPAWNS, DECOR, WARD_WALLS, ASYLUM_OX, ASYLUM_OY, PERK_SPOTS, GENERATOR, AMMO_SPOTS } from '../data/asylum.js';
+import { ASYLUM_W, ASYLUM_H, ASYLUM_BOX, AREAS, BUY_DOORS, WINDOWS, WALL_BUYS, ASYLUM_SPAWNS, DECOR, WARD_WALLS, ASYLUM_OX, ASYLUM_OY, PERK_SPOTS, GENERATOR, AMMO_SPOTS, PAP_SPOT } from '../data/asylum.js';
 
 // 殭屍模式的地圖：療養院（配置在 data/asylum.js）。中間是主建築，外面一圈草地、樹林（殭屍從那裡走過來）。
 // 窗戶外面那一條（往外 SPAWN_OUT 格）是殭屍出現、走向窗戶的路，不放樹、灌木
@@ -15,6 +15,12 @@ export function windowOut(w) {
   if (w.x === b.x + b.w - 1) return [1, 0];
   if (w.y === b.y) return [0, -1];
   return [0, 1];
+}
+
+// 一扇窗的兩格：第一格（data/asylum.js 的位置）和沿著牆的下一格（左右的牆往下、上下的牆往右）
+export function windowPair(w) {
+  const [dx] = windowOut(w);
+  return [{ x: w.x, y: w.y }, dx ? { x: w.x, y: w.y + 1 } : { x: w.x + 1, y: w.y }];
 }
 
 export function generateAsylum(seed) {
@@ -49,12 +55,13 @@ export function generateAsylum(seed) {
   for (const c of ww.cols) for (let y = c.from; y <= c.to; y++) map.setBlock(ASYLUM_OX + c.x, ASYLUM_OY + y, B.WALL);
 
   // 3) 窗戶（一開始 6 片木板都釘著）、堵住的門、牆上的槍
-  for (const w of WINDOWS) map.setBlock(w.x, w.y, B.BOARDS_6);
+  for (const w of WINDOWS) for (const t of windowPair(w)) map.setBlock(t.x, t.y, B.BOARDS_6);
   for (const d of BUY_DOORS) for (const c of d.cells) map.setBlock(c.x, c.y, B.BUYDOOR);
   for (const g of WALL_BUYS) map.setBlock(g.x, g.y, B.WALLBUY);
   for (const k of PERK_SPOTS) map.setBlock(k.x, k.y, B.PERK);
   map.setBlock(GENERATOR.x, GENERATOR.y, B.GENERATOR);
   for (const c of AMMO_SPOTS) map.setBlock(c.x, c.y, B.AMMOBOX);
+  map.setBlock(PAP_SPOT.x, PAP_SPOT.y, B.PAP);
 
   // 4) 擺設
   for (const c of DECOR.beds) map.setBlock(c.x, c.y, B.BED);
@@ -69,7 +76,7 @@ export function generateAsylum(seed) {
   for (const w of WINDOWS) {
     const [dx, dy] = windowOut(w);
     for (let i = 1; i <= SPAWN_OUT + 2; i++) {
-      for (let s = -1; s <= 1; s++) {
+      for (let s = -1; s <= 2; s++) {
         const x = w.x + dx * i + (dy ? s : 0);
         const y = w.y + dy * i + (dx ? s : 0);
         if (map.inBounds(x, y)) lane[y * W + x] = 1;

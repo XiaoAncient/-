@@ -7,6 +7,7 @@ import { bulletRay, damageBarrier } from './cover.js';
 import { makeItem, addItem, pickAmmoType, takeAmmo, capacity, roomCount } from './inventory.js';
 import { dropToGround, makeCorpseContainer, putInStash } from './containers.js';
 import { BLEED_RATE } from './medical.js';
+import { moveCircle } from './collision.js';
 import { weaponStats, meleeStats, wearMul, bleedMul } from './stats.js';
 import { ENEMIES } from '../data/enemies.js';
 
@@ -226,13 +227,15 @@ export function fire(world, e, angle, aiming, moving) {
   const shot = pellets > 1 ? (world.shotSeq = (world.shotSeq ?? 0) + 1) : 0; // 霰彈：同一槍的彈丸流血只算一次
   const quiet = Boolean(def.sup) || def.noise <= QUIET_SHOT; // 消音槍、弩、裝了滅音器的槍
   if (def.launcher) launchShell(world, e, angle + gauss(world.rng) * spread * 0.5 * DEG, inst, def, ammo);
+  else if (def.cone) coneBlast(world, e, angle, def, ammo);
+  else if (def.chain) chainZap(world, e, angle, def, ammo);
   else for (let i = 0; i < pellets; i++) {
     const a = angle + gauss(world.rng) * spread * 0.5 * DEG;
     world.bullets.push({
       x: e.x, y: e.y, px: e.x, py: e.y,
       dx: Math.cos(a), dy: Math.sin(a),
       speed: def.speed, left: def.range, traveled: 0,
-      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen, dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet,
+      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen + (def.penBonus ?? 0), dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet, // penBonus：殭屍模式強化過的槍
       ox: e.x, oy: e.y, // 從哪裡開的槍（自己身邊的沙袋，子彈從上面飛過去）
       aim: e.kind === 'player' && e.aimPt ? e.aimPt : null, // 玩家的準心（瞄在沙袋後面的人身上，子彈越過他的沙袋）
     });
@@ -257,8 +260,69 @@ function launchShell(world, e, a, inst, def, ammo) {
     x: e.x, y: e.y, px: e.x, py: e.y, dx: Math.cos(a), dy: Math.sin(a),
     left: Math.min(def.range, Math.max(1, want)), traveled: 0, speed: def.speed, arm: def.arm, direct: def.direct * ammo.dmgMul,
     t: 0, fuse: 10, landed: false, ox: e.x, oy: e.y,
-    blast: { radius: def.blastRadius, damage: def.damage * ammo.dmgMul, pen: ammo.pen, noise: def.blastNoise },
+    blast: { radius: def.blastRadius, damage: def.damage * ammo.dmgMul, pen: ammo.pen + (def.penBonus ?? 0), noise: def.blastNoise },
   });
+  // 霧光槍：發光的能量彈（畫面、爆開的樣子不一樣，不會炸到自己）
+  if (def.energy) Object.assign(world.throwables[world.throwables.length - 1], { kind: 'ray', energy: true });
+}
+
+// 氣爆炮（殭屍模式）：前方扇形裡的（牆、沙包後面的不算）全部受傷、被震飛，越遠越輕
+function coneBlast(world, e, angle, def, ammo) {
+  const C = def.cone;
+  const half = (C.half * Math.PI) / 180;
+  for (const o of world.entities.slice()) {
+    if (o === e || o.dead || o.hp === undefined || o.kind !== 'npc') continue;
+    const dx = o.x - e.x;
+    const dy = o.y - e.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-3 || d > C.range + (o.radius ?? 0.3)) continue;
+    if (Math.abs(angleDiff(Math.atan2(dy, dx), angle)) > half) continue;
+    if (!lineClear(world.map, BULLETPROOF, e.x, e.y, o.x, o.y)) continue;
+    const k = 1 - 0.4 * Math.min(1, d / C.range);
+    applyDamage(world, o, def.damage * ammo.dmgMul * k, ammo.pen + (def.penBonus ?? 0), false, 1, e, def);
+    if (!o.dead) moveCircle(world.map, o, (dx / d) * C.push * k, (dy / d) * C.push * k, o.radius ?? 0.3);
+  }
+  world.events.push({ type: 'zblast', id: e.id, x: e.x, y: e.y, angle });
+}
+
+// 雷電槍（殭屍模式）：瞄的方向第一個打中的，電流再跳到附近（jump 格內、中間沒有牆）還沒被電到的，最多 max 隻，每跳一次 × falloff
+function chainZap(world, e, angle, def, ammo) {
+  const C = def.chain;
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const wall = castRayMask(world.map, BULLETPROOF, e.x, e.y, dx, dy, C.range, wallRay);
+  let cur = null;
+  let best = wall.dist;
+  for (const o of world.entities) {
+    if (o === e || o.dead || o.hp === undefined || o.kind !== 'npc') continue;
+    const t = rayCircle(e.x, e.y, dx, dy, o.x, o.y, (o.radius ?? 0.3) + 0.25);
+    if (t >= 0 && t < best) {
+      best = t;
+      cur = o;
+    }
+  }
+  const pts = [[e.x + dx * 0.6, e.y + dy * 0.6]];
+  if (!cur) pts.push([e.x + dx * best, e.y + dy * best]);
+  const hit = new Set();
+  let dmg = def.damage * ammo.dmgMul;
+  while (cur && hit.size < C.max) {
+    hit.add(cur);
+    pts.push([cur.x, cur.y]);
+    applyDamage(world, cur, dmg, ammo.pen + (def.penBonus ?? 0), false, 1, e, def);
+    dmg *= C.falloff;
+    let next = null;
+    let nd = C.jump;
+    for (const o of world.entities) {
+      if (hit.has(o) || o === e || o.dead || o.hp === undefined || o.kind !== 'npc') continue;
+      const d = Math.hypot(o.x - cur.x, o.y - cur.y);
+      if (d < nd && lineClear(world.map, BULLETPROOF, cur.x, cur.y, o.x, o.y)) {
+        nd = d;
+        next = o;
+      }
+    }
+    cur = next;
+  }
+  world.events.push({ type: 'zchain', id: e.id, pts });
 }
 
 // 追蹤一發子彈會打到哪裡（NPC 開槍前也用它確認不會打到自己人）

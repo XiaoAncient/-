@@ -21,8 +21,9 @@ import { generateMap } from '../src/sim/mapgen.js';
 import { generateMine } from '../src/sim/mapgen_mine.js';
 import { generateCity } from '../src/sim/mapgen_city.js';
 import { MAPS } from '../src/data/maps.js';
-import { ZM, BOX_POOL, roundCount, roundHp, reserveFor, dogCount, ammoBoxPrice } from '../src/sim/zombies.js';
-import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX } from '../src/data/asylum.js';
+import { ZM, BOX_POOL, roundCount, roundHp, reserveFor, dogCount, ammoBoxPrice, blastMul } from '../src/sim/zombies.js';
+import { PAP } from '../src/sim/stats.js';
+import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICE } from '../src/data/asylum.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
 import { STOCK_TABLE, SELL_RATE, buyPack, sellPrice } from '../src/sim/trader.js';
@@ -185,6 +186,7 @@ for (const e of createWorld(DEFAULT_SEED, null, { players: 0, map: 'city' }).ent
 
 // 哪些容器、哪些敵人身上會出現這件
 function whereFound(d) {
+  if (d.zombieOnly) return '殭屍模式的神秘箱（帶不出殭屍模式）';
   const out = [];
   const seenDrop = new Set();
   for (const sd of SPAWN_DROPS) {
@@ -463,11 +465,13 @@ export function buildItemList() {
   L.push('');
   L.push(`分數：打中 +${ZM.hit}（同一隻同一下只算一次）、打死 +${ZM.kill}（爆頭再 +${ZM.head}、刀砍再 +${ZM.melee}）、修一片木板 +${ZM.board}（每回合最多 ${ZM.boardCap}）。刀砍殭屍的傷害 ×${ZM.meleeMul}。${ZM.regenDelay} 秒沒受傷就回血（每秒 ${ZM.regenRate}）。`);
   L.push('');
-  L.push('霧屍的生命：第 9 回合以前每回合 +25，之後每回合 ×1.05（跑屍 ×0.65、爬屍 ×0.8、爆屍 ×1.7、吐酸屍 ×0.8、盔甲屍 ×1.4、尖叫者 ×0.8、野狗 ×0.35）。');
+  L.push('霧屍的生命：第 9 回合以前每回合 +25，之後每回合 ×1.03（跑屍 ×0.65、爬屍 ×0.8、爆屍 ×1.7、吐酸屍 ×0.8、盔甲屍 ×1.4、尖叫者 ×0.8、野狗 ×0.35）。數量是 (4 + 2 × 回合 + 0.12 × 回合²) × 1.5，多一個人再 +50%。');
   L.push('');
-  L.push(table(['回合', '一個人', '四個人', '霧屍的生命'], [1, 2, 3, 5, 10, 15, 20, 30, 40, 50].map((r) => [r, roundCount(r, 1), roundCount(r, 4), Math.round(roundHp(r))])));
+  L.push(table(['回合', '一個人', '四個人', '霧屍的生命', '手榴彈正中央'], [1, 2, 3, 5, 10, 15, 20, 30, 40, 50].map((r) => [r, roundCount(r, 1), roundCount(r, 4), Math.round(roundHp(r)), Math.round(THROWABLES.throw_frag.damage * blastMul(r))])));
   L.push('');
-  L.push(`場上最多 ${ZM.maxAlive} 隻。窗戶 ${WINDOWS.length} 扇（每扇 6 片木板）。`);
+  L.push('爆炸（手榴彈、榴彈、誘餌娃娃）打殭屍跟著回合變強：正中央大約炸死一隻同回合的霧屍（霧光槍不算）。');
+  L.push('');
+  L.push(`場上最多 ${ZM.maxAlive} 隻。窗戶 ${WINDOWS.length} 扇，每扇兩格寬、每格 6 片木板（一格一次一隻，一扇窗最多兩隻一起拆、一起爬進來）。`);
   L.push('');
   L.push(table(['殭屍', '說明'], Object.entries(ENEMIES).filter(([type, e]) => e.horde || type === 'zombie').map(([, e]) => [e.name, e.horde ? e.desc : '殭屍模式：最多的那一種。前幾回合用走的，後面開始有小跑、跑的。'])));
   L.push('');
@@ -479,9 +483,14 @@ export function buildItemList() {
   const boxTotal = Object.values(BOX_POOL).reduce((s, v) => s + v, 0);
   L.push(`神秘箱：${BOX_PRICE} 分隨機一把（不會抽到身上已經有的）。抽了 4～9 次之後會抽到熊：分數退回，箱子搬到別的地方。`);
   L.push('');
-  L.push(table(['神秘箱的槍', '機率', '彈匣', '拿到時的備彈', '彈藥箱'], Object.entries(BOX_POOL).sort((a, b) => b[1] - a[1]).map(([id, w]) => [ITEMS[id].name, pct(w / boxTotal), ITEMS[id].mag, reserveFor(id), ammoBoxPrice(id)])));
+  L.push(table(['神秘箱的槍', '機率', '彈匣', '拿到時的備彈', '彈藥箱'], Object.entries(BOX_POOL).sort((a, b) => b[1] - a[1]).map(([id, w]) => (ITEMS[id].cat === 'weapon' ? [ITEMS[id].name, pct(w / boxTotal), ITEMS[id].mag, reserveFor(id), ammoBoxPrice(id)] : [ITEMS[id].name, pct(w / boxTotal), '—', '3 個', '—']))));
   L.push('');
   L.push('備彈：牆上的槍、開局的手槍是彈匣 × 5（30～300 發）；神秘箱的槍是彈匣 × 8（霰彈槍、狙擊槍至少 50，最多 400 發）。同口徑的子彈共用。');
+  L.push('');
+  L.push(`強化台：在${areaOf(PAP_SPOT)}，要有電。${PAP_PRICE} 分強化手上那把槍：傷害 ×${PAP.damage}、彈匣和備彈 ×${PAP.mag}、穿甲 +${PAP.pen}，名字後面加「（強化）」。每把只能強化一次。強化過的槍：彈藥箱 ×2、牆上補子彈 ×3。`);
+  L.push('');
+  const ZW = ['zw_raygun', 'zw_thunder', 'zw_tesla', 'throw_decoy'];
+  L.push(table(['殭屍模式專用', '神秘箱機率', '彈匣', '備彈', '說明'], ZW.map((id) => [ITEMS[id].name, pct(BOX_POOL[id] / boxTotal), ITEMS[id].cat === 'weapon' ? ITEMS[id].mag : '—', ITEMS[id].cat === 'weapon' ? reserveFor(id) : 3, ITEMS[id].desc])));
   L.push('');
   L.push(`彈藥箱：每一區一個（${AMMO_SPOTS.map((c) => areaOf(c)).join('、')}），按 E 補滿手上那把槍（彈匣＋備彈），每一回合每個人用一次。牆上的槍照牆上補子彈的價錢（半價），開局的老舊手槍 ${AMMO_BOX.starter} 分，神秘箱的槍 ${AMMO_BOX.price} 分。`);
   L.push('');

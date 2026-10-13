@@ -35,6 +35,7 @@ function int(v, lo, hi, dflt) {
 export function cleanItem(raw, cats) {
   if (!isObj(raw) || typeof raw.id !== 'string' || !Object.hasOwn(ITEMS, raw.id)) return null;
   const d = ITEMS[raw.id];
+  if (d.zombieOnly) return null; // 殭屍模式專用的（霧光槍…）帶不出殭屍模式
   if (cats && !cats.includes(d.cat)) return null;
   const it = { id: raw.id, n: int(raw.n, 1, d.stack ?? 1, 1) };
   if (typeof raw.ins === 'string' && /^[\w-]{1,32}$/.test(raw.ins) && !(d.stack > 1)) it.ins = raw.ins; // 保了險（這一局）

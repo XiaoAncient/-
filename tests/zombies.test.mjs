@@ -470,7 +470,8 @@ test('殭屍模式的事件照表檢查（加入的那一邊）', () => {
     { type: 'zdoor', door: 'A', x: 30, y: 40, area: '<b>病房區</b>', by: 4 },
     { type: 'zbox', x: 1, y: 2, open: true },
   ], 96, 76);
-  assert.deepEqual(out.map((e) => e.type), ['zround', 'zpts', 'zpts', 'zboard', 'zdoor', 'zbox']);
+  assert.deepEqual(out.map((e) => e.type), ['zround', 'zpts', 'zpts', 'zboard', 'zgun', 'zdoor', 'zbox']);
+  assert.equal(out[4].weapon, undefined, '不認得的東西：不寫是什麼（介面就不跳提示）');
   assert.equal(out[1].n, -950);
   assert.equal(out[2].n, 0);
 });

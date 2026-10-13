@@ -4,7 +4,7 @@ import { emptyInput } from './sim/world.js';
 // 會被遊戲使用的按鍵，按下時不讓瀏覽器做預設動作（例如捲動頁面）
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyE', 'KeyR', 'KeyQ', 'KeyH', 'KeyT',
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Space', 'Tab', 'F3', 'Backquote', 'KeyG', 'KeyV', 'KeyX', 'KeyF', 'KeyI',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Space', 'Tab', 'F3', 'Backquote', 'KeyG', 'KeyV', 'KeyX', 'KeyF', 'KeyZ', 'KeyI',
 ]);
 
 function clamp(v, lo, hi) {
@@ -185,6 +185,7 @@ export class Input {
       else if (pressed.has('KeyF')) cmd.throw = 'smoke';
       else if (pressed.has('KeyV')) cmd.throw = 'flash';
       else if (pressed.has('KeyX')) cmd.throw = 'molotov';
+      else if (pressed.has('KeyZ')) cmd.throw = 'decoy'; // 殭屍模式的誘餌娃娃
     }
     // 背包開著時維持原本的面向，不跟著滑鼠轉
     if (!this.uiOpen) {

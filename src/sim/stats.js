@@ -10,7 +10,7 @@ const cache = new WeakMap(); // 物品 → { key, def }（詞條、配件沒變�
 const hasAtt = (inst) => Boolean(inst.att) && ATT_SLOTS.some((s) => inst.att[s]);
 
 function cached(inst, build) {
-  const key = `${(inst.aff ?? []).map((a) => a.k + a.t).join(',')}|${inst.att ? ATT_SLOTS.map((s) => inst.att[s] ?? '').join(',') : ''}`;
+  const key = `${(inst.aff ?? []).map((a) => a.k + a.t).join(',')}|${inst.att ? ATT_SLOTS.map((s) => inst.att[s] ?? '').join(',') : ''}|${inst.pap ? 1 : 0}`;
   const c = cache.get(inst);
   if (c && c.key === key) return c.def;
   const def = build();
@@ -21,8 +21,8 @@ function cached(inst, build) {
 // 槍：詞條先算，再乘上配件的倍率。彈匣：詞條和配件各自照「基本彈匣」加（各自至少多 1 發），不會越乘越多
 export function weaponStats(inst) {
   const base = WEAPONS[inst.id];
-  if ((!inst.aff || !inst.aff.length) && !hasAtt(inst)) return base;
-  return cached(inst, () => {
+  if ((!inst.aff || !inst.aff.length) && !hasAtt(inst) && !inst.pap) return base;
+  return cached(inst, () => papStats(inst, base, () => {
     const v = (k) => affixValue(inst, k) / 100;
     const fx = attEffects(inst);
     const more = (p) => (p > 0 ? Math.max(1, Math.round(base.mag * p)) : 0);
@@ -45,7 +45,23 @@ export function weaponStats(inst) {
       coneMul: fx.cone,
       noticedMul: fx.noticed,
     };
-  });
+  }));
+}
+
+// 殭屍模式的強化台強化過的槍（inst.pap）：傷害 ×2（榴彈的直接命中也是）、彈匣 ×1.5、穿甲 +2、名字加「（強化）」、算傳說
+export const PAP = { damage: 2, mag: 1.5, pen: 2 };
+function papStats(inst, base, build) {
+  const s = build();
+  if (!inst.pap) return s;
+  return {
+    ...s,
+    damage: s.damage * PAP.damage,
+    direct: base.direct ? base.direct * PAP.damage : base.direct,
+    mag: Math.ceil(s.mag * PAP.mag),
+    penBonus: PAP.pen,
+    name: `${base.name}（強化）`,
+    rarity: 'legendary',
+  };
 }
 
 export function meleeStats(inst) {

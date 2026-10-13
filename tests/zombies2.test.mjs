@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, stepWorldMulti, emptyInput, addPlayer } from '../src/sim/world.js';
-import { ZM, skipToRound, addDrop, openBuyDoor, roundHp, pickType, dogCount, reserveFor, ammoBoxPrice, giveWeapon } from '../src/sim/zombies.js';
+import { ZM, skipToRound, addDrop, openBuyDoor, roundHp, roundCount, pickType, dogCount, reserveFor, ammoBoxPrice, giveWeapon } from '../src/sim/zombies.js';
 import { B, boardsAt } from '../src/sim/tiles.js';
 import { PERKS, PERK_SPOTS, GENERATOR, ASYLUM_SPAWNS, BUY_DOORS, AREAS, AMMO_SPOTS, AMMO_BOX, WALL_BUYS } from '../src/data/asylum.js';
 import { generateAsylum } from '../src/sim/mapgen_asylum.js';
@@ -86,9 +86,11 @@ test('療養院：發電機和每一台能力飲料機都摸得到（開了門�
   }
 });
 
-test('平衡（0.30.2）：第 9 回合之後生命每回合 ×1.05；神秘箱的槍備彈是彈匣 × 8，牆上的槍、開局的手槍照舊', () => {
+test('平衡（0.31）：第 9 回合之後生命每回合 ×1.03、數量 1.5 倍、場上最多 40 隻；神秘箱的槍備彈是彈匣 × 8，牆上的槍、開局的手槍照舊', () => {
   assert.equal(roundHp(9), 260);
-  assert.ok(Math.abs(roundHp(30) - 260 * 1.05 ** 21) < 1e-9);
+  assert.ok(Math.abs(roundHp(30) - 260 * 1.03 ** 21) < 1e-9);
+  assert.equal(roundCount(10), 54);
+  assert.equal(ZM.maxAlive, 40);
   assert.equal(reserveFor('pistol_old'), 40);
   assert.equal(reserveFor('rifle_carbine'), 50, '牆上的槍：彈匣 × 5');
   assert.equal(reserveFor('pistol_revolver'), 30, '牆上買得到的（神秘箱也有）照牆上的');

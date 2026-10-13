@@ -60,7 +60,7 @@ function lookOf(e) {
 }
 
 // 飛行中的投擲物的顏色
-const THROW_COLOR = { frag: '#3e4a2e', smoke: '#8a8c88', flash: '#9a9c8a', molotov: '#4a6a3a', shell: '#5a6a3a' };
+const THROW_COLOR = { frag: '#3e4a2e', smoke: '#8a8c88', flash: '#9a9c8a', molotov: '#4a6a3a', shell: '#5a6a3a', ray: '#9af090', decoy: '#e890b0' };
 
 export class Renderer {
   constructor(canvas) {
@@ -464,6 +464,16 @@ export class Renderer {
           ctx.stroke();
         }
       }
+      // 霧光槍的能量彈：一顆發光的綠球
+      if (g.kind === 'ray') {
+        ctx.fillStyle = 'rgba(120,255,110,0.35)';
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#d8ffd0';
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+        continue;
+      }
       ctx.fillStyle = '#0c0c0e';
       ctx.fillRect(x - 2, y - 2, 5, 5);
       ctx.fillStyle = THROW_COLOR[g.kind] ?? THROW_COLOR.smoke;
@@ -471,6 +481,11 @@ export class Renderer {
       if (g.kind === 'frag' && this.frame % 20 < 10) {
         ctx.fillStyle = '#ff4030';
         ctx.fillRect(x, y - 1, 1, 1);
+      }
+      // 誘餌娃娃：落地之後頭上一閃一閃
+      if (g.kind === 'decoy' && g.landed && this.frame % 16 < 8) {
+        ctx.fillStyle = '#ffe070';
+        ctx.fillRect(x, y - 4, 1, 2);
       }
       // 汽油彈：瓶口的布在燒
       if (g.kind === 'molotov') {
@@ -979,6 +994,9 @@ export class Renderer {
           case B.AMMOBOX:
             this.drawAmmoBox(g, X, Y);
             break;
+          case B.PAP:
+            this.drawPap(g, X, Y);
+            break;
           case B.BOARDS_0:
           case B.BOARDS_0 + 1:
           case B.BOARDS_0 + 2:
@@ -1299,6 +1317,20 @@ export class Renderer {
     ctx.fill();
   }
 
+  // 強化台：紫色的機器，中間一道閃電
+  drawPap(g, X, Y) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 2, Y + 3, 14, 13);
+    g.fillStyle = '#2a1a3a';
+    g.fillRect(X, Y + 1, 16, 14);
+    g.fillStyle = '#5a3a8a';
+    g.fillRect(X + 1, Y + 2, 14, 12);
+    g.fillStyle = '#8a6ac8';
+    g.fillRect(X + 1, Y + 2, 14, 2);
+    g.fillStyle = '#f0e070';
+    for (const [x, y] of [[9, 4], [8, 5], [7, 6], [8, 7], [9, 7], [8, 8], [7, 9], [6, 10], [7, 10]]) g.fillRect(X + x, Y + y, 1, 1);
+  }
+
   // 彈藥箱：軍綠色的鐵箱，黃色的字
   drawAmmoBox(g, X, Y) {
     g.fillStyle = 'rgba(0,0,0,0.35)';
@@ -1392,14 +1424,14 @@ export class Renderer {
     let color = '#e8e4d8';
     if (r.t < ZM.boxRoll) {
       const id = BOX_NAMES[Math.floor(this.frame / 5) % BOX_NAMES.length];
-      text = WEAPONS[id].name;
-      color = RARITY[WEAPONS[id].rarity].color;
+      text = ITEMS[id].name;
+      color = RARITY[ITEMS[id].rarity].color;
     } else if (r.teddy) {
       text = '熊';
       color = '#d8a070';
     } else if (r.weapon) {
-      text = WEAPONS[r.weapon].name;
-      color = RARITY[WEAPONS[r.weapon].rarity].color;
+      text = ITEMS[r.weapon].name;
+      color = RARITY[ITEMS[r.weapon].rarity].color;
     }
     if (!text) return;
     ctx.save();

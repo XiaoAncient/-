@@ -402,7 +402,10 @@ export class Sound {
       else if (ev.type === 'stun') this.stunThud(world, ev, p);
       else if (ev.type === 'throw') this.whoosh(world, ev, p);
       else if (ev.type === 'land' && ev.kind === 'molotov') this.shatter(world, ev, p);
+      else if (ev.type === 'land' && ev.kind === 'decoy') this.decoyJingle(world, ev, p);
       else if (ev.type === 'land') this.clink(world, ev, p);
+      else if (ev.type === 'zap') this.zap(world, ev, p);
+      else if (ev.type === 'zpap' && ev.id === p.id) this.papMachine();
       else if (ev.type === 'flash') this.flashbang(world, ev, p);
       else if (ev.type === 'ignite') this.whoomp(world, ev, p);
       else if (ev.type === 'blinded' && ev.id === world.player.id && !world.viewer) this.tinnitus(ev.k);
@@ -503,6 +506,10 @@ export class Sound {
     const s = own ? { vol: 1, pan: 0, cutoff: 12000, dist: 0, wet: this.indoor ? 0.22 : 0.16 } : this.spatial(world, ev.sx, ev.sy, p, noise);
     if (!s) return;
     if (!own) s.vol = Math.min(1, s.vol * 1.25);
+    // 殭屍模式專用的槍
+    if (w.energy) return this.rayShot(s);
+    if (w.cone) return this.thunderShot(s);
+    if (w.chain) return this.teslaShot(s);
     if (w.type === 'bow') {
       this.tone(s, 'triangle', 320, 170, 0.14, s.vol * 0.35, 2500);
       this.noise2(s, { dur: 0.06, vol: 0.15, freq: 3000 });
@@ -538,6 +545,53 @@ export class Sound {
     if (w.type === 'shotgun' && !w.auto && w.rpm <= 120 && w.mag > 2) this.pump(0.28);
     else if (w.type === 'sniper' && w.rpm <= 60) this.bolt(0.35);
     else if (w.type !== 'shotgun' && Math.random() < (w.auto ? 0.35 : 0.8)) this.casing(world, p, rnd(0.25, 0.45));
+  }
+
+  // 霧光槍：「咻」的能量聲
+  rayShot(s) {
+    this.tone(s, 'square', 1500, 280, 0.14, s.vol * 0.22, 6000);
+    this.tone(s, 'sine', 700, 180, 0.18, s.vol * 0.4, 3000);
+    this.noise2(s, { dur: 0.05, vol: 0.4, filter: 'bandpass', freq: 3000, q: 2 });
+  }
+
+  // 氣爆炮：一聲很低、很大的轟（空氣被壓出去）
+  thunderShot(s) {
+    const big = { ...s, wet: Math.max(s.wet ?? 0.2, 0.4) };
+    this.noise2(big, { dur: 0.9, attack: 0.005, vol: 1, freq: 1200, buf: this.brown });
+    this.noise2(big, { dur: 0.5, attack: 0.002, vol: 0.7, filter: 'bandpass', freq: 400, q: 0.6 });
+    this.tone(big, 'sine', 70, 22, 0.9, Math.min(1, s.vol * 1.1), 300);
+  }
+
+  // 雷電槍：劈哩啪啦的電流聲＋嗡的一聲
+  teslaShot(s) {
+    for (let i = 0; i < 7; i++) this.noise2(s, { dur: 0.02, attack: 0.0005, vol: 0.6, filter: 'highpass', freq: 3000, at: i * rnd(0.03, 0.06) });
+    this.tone(s, 'square', 110, 90, 0.35, s.vol * 0.12, 1500);
+    this.tone(s, 'sawtooth', 2400, 900, 0.2, s.vol * 0.08, 8000);
+  }
+
+  // 霧光槍的能量彈爆開：小小的「啵」
+  zap(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 25);
+    if (!s) return;
+    this.noise2(s, { dur: 0.08, vol: 0.4, filter: 'bandpass', freq: 2000, q: 1.5 });
+    this.tone(s, 'sine', 900, 200, 0.12, s.vol * 0.3, 3000);
+  }
+
+  // 誘餌娃娃落地：一直放八音盒的音樂（大約 5 秒，放完就快爆了）
+  decoyJingle(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    s.wet = Math.max(s.wet, 0.2);
+    const tune = [784, 988, 1175, 988, 784, 659, 784, 988];
+    for (let i = 0; i < 15; i++) this.tone(s, 'triangle', tune[i % tune.length], tune[i % tune.length], 0.25, s.vol * 0.08, 7000, i * 0.32);
+  }
+
+  // 強化台：機器嗡嗡地運轉，最後叮一聲
+  papMachine() {
+    const s = { vol: 1, pan: 0, wet: 0.3 };
+    this.tone(s, 'sawtooth', 60, 180, 1.8, 0.1, 900);
+    this.noise2({ ...s, vol: 0.15 }, { dur: 1.6, attack: 0.3, filter: 'bandpass', freq: 600, q: 0.8 });
+    for (const [f, at] of [[1047, 1.8], [1319, 1.9], [1568, 2]]) this.tone(s, 'triangle', f, f, 0.5, 0.08, 7000, at);
   }
 
   // 彈殼掉在地上：叮叮兩聲（地面不同聲音不同：草地上幾乎聽不到）

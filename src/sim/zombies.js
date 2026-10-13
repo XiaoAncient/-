@@ -1,9 +1,9 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX } from '../data/asylum.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICE } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
-import { windowOut } from './mapgen_asylum.js';
+import { windowOut, windowPair } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
 import { combatant, addEntity } from './entity.js';
@@ -15,6 +15,7 @@ import { walkableLine } from './pathfind.js';
 import { moveCircle } from './collision.js';
 import { followPath, turnToward } from './ai.js';
 import { findInteractable } from './containers.js';
+import { weaponStats, PAP } from './stats.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -30,7 +31,7 @@ export const ZM = {
   startPoints: 500,
   firstDelay: 8, // 第 1 回合開始前幾秒
   breakTime: 12, // 回合之間休息幾秒
-  maxAlive: 24, // 場上最多幾隻
+  maxAlive: 40, // 場上最多幾隻
   hit: 10, // 打中（同一隻同一步只算一次：霰彈的彈丸不會一發算 8 次）
   kill: 50,
   head: 50, // 爆頭打死再多
@@ -75,18 +76,27 @@ export const BOX_POOL = {
   shotgun_pump: 3, shotgun_police: 6, shotgun_auto: 5, shotgun_foreman: 2,
   rifle_ar: 6, rifle_556: 6, rifle_battle: 4, rifle_marksman: 5, rifle_dmr: 4, rifle_mil: 3, rifle_silenced: 3,
   sniper_bolt: 3, sniper_mist: 1.5, lmg_556: 4, crossbow: 3, launcher_40: 2.5,
+  // 殭屍模式專用
+  zw_raygun: 3, zw_thunder: 1, zw_tesla: 1.5, throw_decoy: 3,
 };
+// 殭屍模式專用的槍拿到時的備彈
+const Z_RESERVE = { zw_raygun: 160, zw_thunder: 12, zw_tesla: 15 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // 這一回合有幾隻（n：幾個玩家）
 export function roundCount(r, n = 1) {
-  return Math.round((4 + 2 * r + 0.12 * r * r) * (1 + 0.5 * (Math.max(1, n) - 1)));
+  return Math.round((4 + 2 * r + 0.12 * r * r) * 1.5 * (1 + 0.5 * (Math.max(1, n) - 1)));
 }
 
-// 霧屍這一回合的生命：第 9 回合以前每回合 +25，之後每回合 ×1.05
+// 霧屍這一回合的生命：第 9 回合以前每回合 +25，之後每回合 ×1.03（血量不要太多，數量多一點）
 export function roundHp(r) {
-  return r <= 9 ? 60 + 25 * (r - 1) : 260 * 1.05 ** (r - 9);
+  return r <= 9 ? 60 + 25 * (r - 1) : 260 * 1.03 ** (r - 9);
+}
+
+// 手榴彈、榴彈、誘餌娃娃打殭屍的倍率：正中央大約炸死一隻同回合的霧屍（第 1 回合 ×1）
+export function blastMul(r) {
+  return Math.max(1, (roundHp(r) / roundHp(1)) * 0.55);
 }
 
 // 這一隻是哪一種：爬屍第 3 回合、跑屍第 4、爆屍第 5、吐酸屍第 8、盔甲屍第 9、尖叫者第 10 回合開始
@@ -144,7 +154,7 @@ function spawnGap(r) {
 
 export function setupZombies(world) {
   const rng = new Rng((world.seed + 3131) >>> 0);
-  const windows = WINDOWS.map((w, i) => {
+  const windows = WINDOWS.flatMap((w) => windowPair(w).map((t) => ({ ...t, area: w.area }))).map((w, i) => {
     const [dx, dy] = windowOut(w);
     return {
       i, area: w.area, x: w.x, y: w.y, dx, dy,
@@ -167,6 +177,7 @@ export function setupZombies(world) {
     box: { spot: first, uses: 0, moveAfter: rng.int(4, 9), roll: null, away: 0, next: -1 },
     over: null,
     overAt: null,
+    blastMul: 1, // 爆炸打殭屍的倍率（開回合時照回合算）
     power: false, // 發電機開了沒
     insta: 0, // 一擊必殺還剩幾秒
     double: 0, // 雙倍分數還剩幾秒
@@ -226,20 +237,31 @@ export function ammoFor(id) {
 
 // 買槍時給多少備用子彈
 //   牆上的槍、開局的手槍：彈匣 × 5（30～300）　神秘箱的槍：彈匣 × 8（霰彈槍、狙擊槍至少 50，最多 400）
-export function reserveFor(id) {
+//   強化過的（pap）× 1.5
+export function reserveFor(id, pap = false) {
+  const base = baseReserve(id);
+  return pap ? Math.ceil(base * PAP.mag) : base;
+}
+function baseReserve(id) {
   const d = WEAPONS[id];
+  if (Object.hasOwn(Z_RESERVE, id)) return Z_RESERVE[id];
   if (d.launcher) return 8;
   if (d.type === 'bow') return 20;
   if (Object.hasOwn(BOX_POOL, id) && !WALL_GUNS.has(id)) return Math.min(400, Math.max(d.type === 'shotgun' || d.type === 'sniper' ? 50 : 30, d.mag * 8));
   return Math.min(300, Math.max(30, d.mag * 5));
 }
+// 彈匣滿的時候有幾發（強化過的比較多）
+function fullMag(inst) {
+  return weaponStats(inst).mag;
+}
 const WALL_GUNS = new Set(WALL_BUYS.map((g) => g.weapon));
 
 // 彈藥箱：補滿手上那把槍要多少分（牆上的槍：牆上補子彈的價錢；開局的手槍 300；其他（神秘箱的槍）1500）。每一回合每個人用一次
-export function ammoBoxPrice(id) {
+//   強化過的槍：× 2
+export function ammoBoxPrice(id, pap = false) {
   const wb = WALL_BUYS.find((g) => g.weapon === id);
-  if (wb) return Math.ceil(wb.price / 2);
-  return id === 'pistol_old' ? AMMO_BOX.starter : AMMO_BOX.price;
+  const base = wb ? Math.ceil(wb.price / 2) : id === 'pistol_old' ? AMMO_BOX.starter : AMMO_BOX.price;
+  return pap ? base * 2 : base;
 }
 
 function ammoCount(p, ammoId) {
@@ -249,17 +271,18 @@ function ammoCount(p, ammoId) {
 // 子彈是滿的（彈匣滿、備用的也夠）
 export function ammoFull(p, id) {
   const w = p.weapons.find((it) => it && it.id === id);
-  return Boolean(w) && w.mag >= WEAPONS[id].mag && ammoCount(p, ammoFor(id)) >= reserveFor(id);
+  return Boolean(w) && w.mag >= fullMag(w) && ammoCount(p, ammoFor(id)) >= reserveFor(id, w.pap);
 }
 
 // 拿到一把槍（牆上買的、神秘箱的）。已經有同一把：補滿子彈。沒有空的位置就換掉手上那一把
 export function giveWeapon(world, p, id) {
+  if (ITEMS[id]?.cat === 'throw') return giveDecoys(world, p, id);
   let slot = p.weapons.findIndex((w) => w && w.id === id);
   if (slot < 0) {
     slot = !p.weapons[0] ? 0 : !p.weapons[1] ? 1 : p.slot === 1 ? 1 : 0;
     p.weapons[slot] = makeItem(world, id);
   } else {
-    p.weapons[slot].mag = WEAPONS[id].mag;
+    p.weapons[slot].mag = fullMag(p.weapons[slot]);
   }
   if (p.reloadSlot === slot) p.reloadT = 0;
   p.slot = slot;
@@ -269,10 +292,20 @@ export function giveWeapon(world, p, id) {
   world.events.push({ type: 'zgun', id: p.id, weapon: id });
 }
 
-// 同口徑的子彈補到這把槍的量（不會變少）
+// 誘餌娃娃（神秘箱）：補到 3 個；之後彈藥補滿也會補
+const DECOYS = 3;
+function giveDecoys(world, p, id) {
+  p.hasDecoy = true;
+  const have = p.inv.reduce((s, it) => s + (it.id === id ? it.n : 0), 0);
+  if (have < DECOYS) p.inv.push(...stacks(world, id, DECOYS - have));
+  world.events.push({ type: 'zgun', id: p.id, weapon: id });
+}
+
+// 同口徑的子彈補到這把槍的量（不會變少；強化過的槍比較多）
 function fillAmmo(world, p, id) {
   const ammoId = ammoFor(id);
-  const want = reserveFor(id) - ammoCount(p, ammoId);
+  const inst = p.weapons.find((w) => w && w.id === id);
+  const want = reserveFor(id, Boolean(inst?.pap)) - ammoCount(p, ammoId);
   if (want > 0) {
     const max = ITEMS[ammoId].stack ?? 1;
     let left = want;
@@ -307,8 +340,9 @@ export function zombieUse(world, p, t) {
   if (t.kind === 'zbuy') {
     const wb = WALL_BUYS[t.i];
     if (!wb) return;
-    const has = p.weapons.some((w) => w && w.id === wb.weapon);
-    const price = has ? Math.ceil(wb.price / 2) : wb.price;
+    const held = p.weapons.find((w) => w && w.id === wb.weapon);
+    const has = Boolean(held);
+    const price = wallPrice(wb, held);
     if (has && ammoFull(p, wb.weapon)) return notice(world, p, '子彈已經是滿的');
     if (p.pts < price) return notice(world, p, `分數不夠（要 ${price}）`);
     addPoints(world, p, -price);
@@ -328,13 +362,26 @@ export function zombieUse(world, p, t) {
     if (!cw) return notice(world, p, '手上要拿著槍');
     if ((p.zammoRound ?? -1) === zm.round) return notice(world, p, '彈藥箱這一回合用過了（下一回合再來）');
     if (ammoFull(p, cw.id)) return notice(world, p, '子彈已經是滿的');
-    const price = ammoBoxPrice(cw.id);
+    const price = ammoBoxPrice(cw.id, cw.pap);
     if (p.pts < price) return notice(world, p, `分數不夠（要 ${price}）`);
     addPoints(world, p, -price);
     p.zammoRound = zm.round;
-    cw.mag = WEAPONS[cw.id].mag;
+    cw.mag = fullMag(cw);
     fillAmmo(world, p, cw.id);
     world.events.push({ type: 'zammo', id: p.id, weapon: cw.id });
+  } else if (t.kind === 'zpap') {
+    // 強化台：要有電、手上要拿著槍、每把只能強化一次
+    const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
+    if (!zm.power) return notice(world, p, '沒有電：先去停屍間開發電機');
+    if (!cw) return notice(world, p, '手上要拿著槍');
+    if (cw.pap) return notice(world, p, '這把已經強化過了');
+    if (p.pts < PAP_PRICE) return notice(world, p, `分數不夠（要 ${PAP_PRICE}）`);
+    addPoints(world, p, -PAP_PRICE);
+    cw.pap = true;
+    cw.mag = fullMag(cw);
+    if (p.reloadSlot === p.slot) p.reloadT = 0;
+    fillAmmo(world, p, cw.id);
+    world.events.push({ type: 'zpap', id: p.id, weapon: cw.id });
   } else if (t.kind === 'zperk') {
     buyPerk(world, p, t.perk);
   } else if (t.kind === 'zpower') {
@@ -424,8 +471,14 @@ function useBox(world, p) {
   world.events.push({ type: 'zbox', x: s.x + 0.5, y: s.y + 0.5, open: true });
 }
 
+// 牆上的槍：買的價錢；已經有了是補子彈（半價，強化過的 × 3）
+function wallPrice(wb, held) {
+  if (!held) return wb.price;
+  return Math.ceil(wb.price / 2) * (held.pap ? 3 : 1);
+}
+
 export function rollBoxWeapon(rng, p) {
-  const pool = Object.entries(BOX_POOL).filter(([id]) => !p.weapons.some((w) => w && w.id === id));
+  const pool = Object.entries(BOX_POOL).filter(([id]) => !p.weapons.some((w) => w && w.id === id) && !(id === 'throw_decoy' && p.inv.some((it) => it.id === id)));
   let x = rng.float() * pool.reduce((s, [, w]) => s + w, 0);
   for (const [id, w] of pool) if ((x -= w) < 0) return id;
   return pool[pool.length - 1][0];
@@ -554,6 +607,7 @@ function startRound(world, r) {
   const zm = world.zm;
   zm.round = r;
   zm.state = 'active';
+  zm.blastMul = blastMul(r);
   zm.dogs = r === zm.dogRound;
   const n = world.players.filter((p) => !p.result).length;
   zm.toSpawn = zm.dogs ? dogCount(r, n) : roundCount(r, n);
@@ -770,6 +824,18 @@ export function updateZombie(world, e, dt) {
   const def = ENEMIES[e.type];
   e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1); // 尖叫者叫過：跑得更快
   if (e.zstate === 'in') {
+    const dec = decoyNear(world, e);
+    if (dec) {
+      e.rageId = null;
+      e.bite = null;
+      const bx = e.x;
+      const by = e.y;
+      if (Math.hypot(dec.x - e.x, dec.y - e.y) > 1.1) walkTo(world, e, dec.x, dec.y, dt);
+      separate(world, e);
+      groan(world, e, dt);
+      e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
+      return;
+    }
     const t = nearestStanding(world, e);
     e.rageId = t ? t.id : null;
     groan(world, e, dt); // 追過來的時候也會低吼（野狗是低咆）
@@ -890,6 +956,21 @@ function frontOf(world, e, w) {
     if (d < de || (d === de && o.id < e.id)) return false;
   }
   return true;
+}
+
+// 最近的、已經落地還沒爆的誘餌娃娃（25 格內）
+function decoyNear(world, e) {
+  let best = null;
+  let bd = 25;
+  for (const g of world.throwables) {
+    if (g.kind !== 'decoy' || !g.landed || g.done) continue;
+    const d = Math.hypot(g.x - e.x, g.y - e.y);
+    if (d < bd) {
+      bd = d;
+      best = g;
+    }
+  }
+  return best;
 }
 
 function nearestStanding(world, e) {
@@ -1065,10 +1146,14 @@ function pickDrop(world, kind, by) {
     for (const p of live) {
       for (const w of p.weapons) {
         if (!w) continue;
-        w.mag = WEAPONS[w.id].mag;
+        w.mag = fullMag(w);
         fillAmmo(world, p, w.id);
       }
       while (p.inv.reduce((s, it) => s + (it.id === 'throw_frag' ? it.n : 0), 0) < ZM.grenadesMax) giveGrenade(world, p);
+      if (p.hasDecoy) {
+        const have = p.inv.reduce((s, it) => s + (it.id === 'throw_decoy' ? it.n : 0), 0);
+        if (have < DECOYS) p.inv.push(...stacks(world, 'throw_decoy', DECOYS - have));
+      }
     }
   } else if (kind === 'insta') zm.insta = ZM.powerTime;
   else if (kind === 'double') zm.double = ZM.powerTime;
@@ -1095,8 +1180,12 @@ export function zombieTargetAt(world, p, x, y, b) {
     const i = WALL_BUYS.findIndex((g) => g.x === x && g.y === y);
     if (i < 0) return null;
     const wb = WALL_BUYS[i];
-    const has = p.weapons.some((w) => w && w.id === wb.weapon);
-    return { kind: 'zbuy', i, x, y, weapon: wb.weapon, price: has ? Math.ceil(wb.price / 2) : wb.price, has };
+    const held = p.weapons.find((w) => w && w.id === wb.weapon);
+    return { kind: 'zbuy', i, x, y, weapon: wb.weapon, price: wallPrice(wb, held), has: Boolean(held) };
+  }
+  if (b === B.PAP) {
+    const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
+    return { kind: 'zpap', x, y, price: PAP_PRICE, weapon: cw ? cw.id : null, done: Boolean(cw?.pap), power: Boolean(zm?.power) };
   }
   if (b === B.BUYDOOR) {
     const d = BUY_DOORS.find((k) => k.cells.some((c) => c.x === x && c.y === y));
@@ -1112,7 +1201,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   if (b === B.GENERATOR) return { kind: 'zpower', x, y, on: Boolean(zm?.power) };
   if (b === B.AMMOBOX) {
     const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
-    return { kind: 'zammo', x, y, weapon: cw ? cw.id : null, price: cw ? ammoBoxPrice(cw.id) : 0, used: (p.zammoRound ?? -1) === (zm?.round ?? 0) };
+    return { kind: 'zammo', x, y, weapon: cw ? cw.id : null, price: cw ? ammoBoxPrice(cw.id, cw.pap) : 0, used: (p.zammoRound ?? -1) === (zm?.round ?? 0) };
   }
   if (b === B.MYSTERYBOX) {
     const r = zm?.box.roll;

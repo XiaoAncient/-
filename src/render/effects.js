@@ -87,6 +87,7 @@ export class Effects {
     this.kick = { x: 0, y: 0 };
     this.blasts = []; // 爆炸的火光（蓋在黑暗上面，遠處也看得到）
     this.numbers = []; // 跳出來的傷害數字
+    this.bolts = []; // 雷電槍的電流（一段一段的折線）
   }
 
   // isVisible(x, y)：那個位置現在在不在玩家視野內
@@ -168,6 +169,29 @@ export class Effects {
           }
           break;
         }
+        case 'zap':
+          // 霧光槍的能量彈爆開：一團綠光、綠色的火花
+          this.blasts.push({ x: ev.x, y: ev.y, r: (ev.radius || 1.8) * 1.4, age: 0, green: true });
+          this.burst(ev.x, ev.y, 18, [140, 255, 120], 5, 0.35);
+          break;
+        case 'zblast': {
+          // 氣爆炮：往前一大片扇形的白色氣流
+          for (let i = 0; i < 70; i++) {
+            const a = ev.angle + rand(-0.5, 0.5);
+            const s = rand(8, 20);
+            this.particles.push({ x: ev.x + Math.cos(a) * 0.8, y: ev.y + Math.sin(a) * 0.8, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: rand(0.25, 0.5), rgb: [220, 230, 240] });
+          }
+          if (ev.id === p.id && this.settings.shake) {
+            this.kick.x -= Math.cos(ev.angle) * 5;
+            this.kick.y -= Math.sin(ev.angle) * 5;
+          }
+          break;
+        }
+        case 'zchain':
+          // 雷電槍：藍白色的電流（畫 0.25 秒，每一幀都抖一下）
+          if (Array.isArray(ev.pts) && ev.pts.length >= 2) this.bolts.push({ pts: ev.pts, age: 0 });
+          for (const q of ev.pts ?? []) this.burst(q[0], q[1], 6, [170, 210, 255], 4, 0.3);
+          break;
         case 'stun':
           // 巨熊撞上牆：一圈碎石
           this.burst(ev.x, ev.y, 16, [150, 140, 120], 4, 0.5);
@@ -255,6 +279,7 @@ export class Effects {
     cap(this.ripples, 48);
     cap(this.hurtArcs, 8);
     cap(this.numbers, 24);
+    cap(this.bolts, 12);
     const age = (list, life) => {
       let k = 0;
       for (const it of list) {
@@ -270,6 +295,7 @@ export class Effects {
     age(this.hurtArcs, 1.2);
     age(this.blasts, 0.35);
     age(this.numbers);
+    age(this.bolts, 0.25);
     for (const q of this.particles) {
       q.x += q.vx * dt;
       q.y += q.vy * dt;
@@ -340,11 +366,31 @@ export class Effects {
       const y = b.y * TILE - oy;
       const g = ctx.createRadialGradient(x, y, 0, x, y, b.r * TILE * (0.6 + 0.6 * t));
       // 閃光彈是白光，手榴彈是橘色的火光
-      g.addColorStop(0, b.white ? `rgba(255,255,255,${(1 - t).toFixed(3)})` : `rgba(255,240,200,${(0.95 * (1 - t)).toFixed(3)})`);
-      g.addColorStop(0.4, b.white ? `rgba(230,235,255,${(0.7 * (1 - t)).toFixed(3)})` : `rgba(255,170,70,${(0.6 * (1 - t)).toFixed(3)})`);
-      g.addColorStop(1, b.white ? 'rgba(220,230,255,0)' : 'rgba(255,120,40,0)');
+      // 閃光彈是白光，霧光槍是綠光，手榴彈是橘色的火光
+      const [c0, c1, c2] = b.white ? ['255,255,255', '230,235,255', '220,230,255'] : b.green ? ['220,255,210', '120,255,100', '60,200,60'] : ['255,240,200', '255,170,70', '255,120,40'];
+      g.addColorStop(0, `rgba(${c0},${((b.white ? 1 : 0.95) * (1 - t)).toFixed(3)})`);
+      g.addColorStop(0.4, `rgba(${c1},${((b.white ? 0.7 : 0.6) * (1 - t)).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${c2},0)`);
       ctx.fillStyle = g;
       ctx.fillRect(x - b.r * TILE * 1.3, y - b.r * TILE * 1.3, b.r * TILE * 2.6, b.r * TILE * 2.6);
+    }
+
+    // 雷電槍的電流：蓋在黑暗上面（很亮），每一段隨機抖動
+    for (const b of this.bolts) {
+      const t = b.age / 0.25;
+      ctx.strokeStyle = `rgba(190,225,255,${(1 - t).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      b.pts.forEach(([x, y], i) => {
+        const px = x * TILE - ox + (i ? rand(-3, 3) : 0);
+        const py = y * TILE - oy + (i ? rand(-3, 3) : 0);
+        if (i) {
+          const [x0, y0] = b.pts[i - 1];
+          ctx.lineTo((x0 + x) * 0.5 * TILE - ox + rand(-5, 5), (y0 + y) * 0.5 * TILE - oy + rand(-5, 5));
+          ctx.lineTo(px, py);
+        } else ctx.moveTo(px, py);
+      });
+      ctx.stroke();
     }
 
     for (const r of this.ripples) {

@@ -17,8 +17,9 @@ function arena(weapon) {
   return world;
 }
 
-test('31 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把新槍和榴彈發射器）：每把都有子彈可用、有外觀', () => {
-  assert.equal(Object.keys(WEAPONS).length, 31);
+test('31 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把新槍和榴彈發射器）＋殭屍模式專用的 3 把：每把都有子彈可用、有外觀', () => {
+  assert.equal(Object.values(WEAPONS).filter((w) => !w.zombieOnly).length, 31);
+  assert.equal(Object.values(WEAPONS).filter((w) => w.zombieOnly).length, 3);
   for (const [id, w] of Object.entries(WEAPONS)) {
     assert.ok(defaultAmmo(w.caliber), `${id} 沒有子彈`);
     assert.ok(WEAPON_ART[w.art ?? w.type], `${id} 沒有外觀`);
@@ -26,7 +27,8 @@ test('31 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把
   // 每個口徑都有三階（弩箭只有兩種、40mm 榴彈一種）
   const tiers = {};
   for (const a of Object.values(AMMO)) (tiers[a.caliber] ??= []).push(a.tier);
-  for (const [cal, t] of Object.entries(tiers)) assert.deepEqual(t.sort(), cal === 'bolt' ? [1, 2] : cal === '40mm' ? [1] : [1, 2, 3], `${cal} 的子彈階數`);
+  const one = ['40mm', 'cell', 'gas', 'tesla']; // 只有一種（榴彈、殭屍模式專用的）
+  for (const [cal, t] of Object.entries(tiers)) assert.deepEqual(t.sort(), cal === 'bolt' ? [1, 2] : one.includes(cal) ? [1] : [1, 2, 3], `${cal} 的子彈階數`);
 });
 
 test('每把槍都射得出去，彈匣會少一發', () => {
@@ -36,13 +38,14 @@ test('每把槍都射得出去，彈匣會少一發', () => {
     const before = gun.mag;
     stepWorld(world, { ...emptyInput(), firePressed: true, aimX: 30, aimY: 20.5 });
     assert.equal(gun.mag, before - 1, `${id} 沒有射出去`);
-    assert.ok(world.bullets.length + world.throwables.length >= 1); // 榴彈發射器射出去的是榴彈
+    // 榴彈發射器射出去的是榴彈；殭屍模式的氣爆炮、雷電槍是一瞬間打到（事件）
+    assert.ok(world.bullets.length + world.throwables.length >= 1 || world.events.some((ev) => ev.type === 'zblast' || ev.type === 'zchain'), `${id} 沒有東西射出去`);
   }
 });
 
 test('獵弩幾乎無聲：拾荒者要貼很近才聽得到；箭飛得比子彈慢', () => {
   assert.ok(WEAPONS.crossbow.noise * NPC.hearing < 3);
-  assert.ok(WEAPONS.crossbow.speed < Math.min(...Object.values(WEAPONS).filter((w) => w.type !== 'bow' && !w.launcher).map((w) => w.speed)));
+  assert.ok(WEAPONS.crossbow.speed < Math.min(...Object.values(WEAPONS).filter((w) => w.type !== 'bow' && !w.launcher && !w.cone && !w.chain).map((w) => w.speed)));
   assert.equal(ITEMS.ammo_bolt.stack, 20);
 });
 

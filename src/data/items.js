@@ -53,6 +53,9 @@ export const AMMO = {
   ammo_bolt_ap: { name: '穿甲弩箭', caliber: 'bolt', tier: 2, pen: 4, dmgMul: 0.95, rarity: 'rare', stack: 20, value: 60, desc: '淬火的鋼製箭頭，連重甲都射得穿。' },
   ammo_308_hap: { name: '.308 高穿甲彈', caliber: '308', tier: 3, pen: 6, dmgMul: 0.9, rarity: 'legendary', value: 260, desc: '沒有任何護甲擋得住。' },
   // 40mm 榴彈：只有一種，做不出來（noPool：不參加箱子的抽籤，見 loot.js 的 FIND_LOOT）
+  ammo_cell: { name: '霧光電池', caliber: 'cell', tier: 1, pen: 3, dmgMul: 1, rarity: 'epic', stack: 40, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：霧光槍用的。' },
+  ammo_gas: { name: '壓縮氣罐', caliber: 'gas', tier: 1, pen: 6, dmgMul: 1, rarity: 'epic', stack: 12, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：氣爆炮用的。' },
+  ammo_tesla: { name: '雷電電池', caliber: 'tesla', tier: 1, pen: 6, dmgMul: 1, rarity: 'epic', stack: 15, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：雷電槍用的。' },
   ammo_40mm: { name: '40mm 榴彈', caliber: '40mm', tier: 1, pen: 3, dmgMul: 1, rarity: 'rare', stack: 6, noPool: true, value: 300, desc: '榴彈發射器用的高爆榴彈。要飛出去 3 格以上才會爆。' },
 };
 
@@ -218,6 +221,31 @@ export const WEAPONS = {
   // 榴彈發射器：射出去的是 40mm 榴彈（飛向準心，最遠 range 格），撞到人、牆或飛到準心就爆。
   //   blastRadius／damage：爆炸範圍和中心傷害（1.2 格內全額，和手榴彈一樣越遠越小）　direct：直接打中的人另外再吃的傷害
   //   arm：飛不到這麼遠就撞到東西的是啞彈（不會爆）　blastNoise：爆炸聲　敵人不會拿
+  // ---------- 殭屍模式專用（zombieOnly：只會從殭屍模式的神秘箱抽到） ----------
+  // 霧光槍：射出發光的能量彈（energy），打到人、牆就小範圍爆開（不會傷到自己），沒有最短距離
+  zw_raygun: {
+    name: '霧光槍', type: 'pistol', art: 'raygun', rarity: 'legendary', noPool: true, zombieOnly: true, launcher: true, energy: true, caliber: 'cell', value: 1,
+    desc: '殭屍模式：療養院地下室的怪東西。射出發光的能量彈，打到就小範圍爆開（不會傷到自己）。',
+    damage: 110, pellets: 1, rpm: 180, auto: false, mag: 20, reload: 2.6,
+    spread: 1.5, aimSpread: 0.8, recoil: 2, range: 30, noise: 30, speed: 40,
+    blastRadius: 1.8, blastNoise: 25, arm: 0, direct: 120,
+  },
+  // 氣爆炮：前方扇形 cone.range 格、±cone.half 度內的全部震飛（cone.push 格），越遠越輕
+  zw_thunder: {
+    name: '氣爆炮', type: 'launcher', art: 'thundergun', rarity: 'legendary', noPool: true, zombieOnly: true, caliber: 'gas', value: 1,
+    desc: '殭屍模式：一發把前方扇形 9 格內的殭屍全部震飛。彈匣只有 2 發，換彈很慢。',
+    damage: 2500, pellets: 1, rpm: 60, auto: false, mag: 2, reload: 3.5,
+    spread: 0, aimSpread: 0, recoil: 10, range: 9, noise: 40, speed: 1,
+    cone: { range: 9, half: 28, push: 3 },
+  },
+  // 雷電槍：打中一隻之後電流跳到附近的（chain.jump 格內），一發最多 chain.max 隻，每跳一次 × chain.falloff
+  zw_tesla: {
+    name: '雷電槍', type: 'rifle', art: 'teslagun', rarity: 'legendary', noPool: true, zombieOnly: true, caliber: 'tesla', value: 1,
+    desc: '殭屍模式：打中一隻之後電流跳到附近的殭屍，一發最多連 8 隻。',
+    damage: 1500, pellets: 1, rpm: 60, auto: false, mag: 3, reload: 3,
+    spread: 0.5, aimSpread: 0.3, recoil: 4, range: 22, noise: 35, speed: 1,
+    chain: { range: 22, jump: 4.5, max: 8, falloff: 0.85 },
+  },
   launcher_40: {
     name: '榴彈發射器', type: 'launcher', rarity: 'epic', noPool: true, launcher: true, caliber: '40mm', value: 8000, desc: '單發的 40mm 榴彈發射器。榴彈飛向準心，撞到人、牆就爆；太近（3 格內）不會爆。',
     damage: 100, pellets: 1, rpm: 40, auto: false, mag: 1, reload: 3.0,
@@ -289,6 +317,7 @@ export const THROWABLES = {
   throw_smoke: { name: '煙霧彈', kind: 'smoke', rarity: 'uncommon', stack: 3, fuse: 1.5, radius: 4.5, duration: 25, value: 350, desc: '冒出一大團煙，誰都看不穿（子彈打得過去）。用來掩護撤離、衝過空地。' },
   throw_frag: { name: '破片手榴彈', kind: 'frag', rarity: 'rare', stack: 3, fuse: 3, radius: 6, damage: 110, pen: 3, noise: 75, value: 800, desc: '丟出去 3 秒後爆炸。躲在牆後面、沙包後面的炸不到。很大聲。' },
   throw_flash: { name: '閃光彈', kind: 'flash', rarity: 'uncommon', stack: 3, fuse: 1.6, radius: 9, blind: 4.5, noise: 60, noPool: true, value: 450, desc: '丟出去 1.6 秒後一陣強光。看得到它的人（自己也是）會好幾秒什麼都看不到，背對著比較輕。' },
+  throw_decoy: { name: '誘餌娃娃', kind: 'decoy', rarity: 'legendary', stack: 3, fuse: 6, radius: 5, damage: 120, pen: 3, noise: 60, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：丟出去之後一直放音樂，附近的殭屍都會跑過去圍著它，6 秒後爆炸。按 Z 丟。' },
   throw_molotov: { name: '汽油彈', kind: 'molotov', rarity: 'uncommon', stack: 2, fuse: 6, impact: true, radius: 2.5, duration: 8, damage: 12, noise: 25, noPool: true, value: 420, desc: '落地就燒起來，燒 8 秒。站在火裡每秒受傷（護甲擋不住）。掉在水裡就熄了。' },
 };
 

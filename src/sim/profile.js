@@ -112,7 +112,7 @@ function sanitizeTrader(t) {
   if (!isObj(t) || !Array.isArray(t.stock)) return null;
   const stock = [];
   for (const s of t.stock.slice(0, 64)) {
-    if (!isObj(s) || typeof s.id !== 'string' || !Object.hasOwn(ITEMS, s.id)) continue;
+    if (!isObj(s) || typeof s.id !== 'string' || !Object.hasOwn(ITEMS, s.id) || ITEMS[s.id].zombieOnly) continue;
     stock.push({ id: s.id, n: int(s.n, 0, 9999, 0), price: int(s.price, 1, MAX_MONEY, 1) });
   }
   return { stock, raids: int(t.raids, 0, 1e7, 0) };
