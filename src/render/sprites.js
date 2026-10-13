@@ -383,13 +383,15 @@ function dog(frame) {
 }
 
 // 霧屍：灰綠色的皮膚、破爛的衣服，兩手往前伸。frame 0/1：搖搖晃晃
-// fat：胖（殭屍模式的爆屍，身上長著膿包）
-function zombie(pal, frame, fat = false) {
+// shape：'fat' 胖（殭屍模式的爆屍，身上長著膿包）、'thin' 瘦（尖叫者）。pal.helmet：戴著頭盔（盔甲屍）、pal.drool：嘴邊的酸液（吐酸屍）
+function zombie(pal, frame, shape = '') {
+  const fat = shape === 'fat';
+  const thin = shape === 'thin';
   const p = new Pix(25, 20);
   const body = hex(pal.body);
   const dark = hex(pal.bodyDark);
   const skin = hex(pal.skin);
-  p.ellipse(10, 10, fat ? 4.8 : 3.2, fat ? 7.2 : 5.4, body);
+  p.ellipse(10, 10, fat ? 4.8 : thin ? 2.6 : 3.2, fat ? 7.2 : thin ? 4.6 : 5.4, body);
   for (let y = 0; y < 20; y++) {
     for (let x = 0; x < 25; x++) if (p.get(x, y) === body && x - 10 + (y - 10) > 2.5) p.set(x, y, dark);
   }
@@ -405,11 +407,17 @@ function zombie(pal, frame, fat = false) {
   p.set(18, 6 + a, skin);
   p.set(17, 13 + a, skin);
   p.set(18, 13 + a, skin);
-  p.ellipse(10.5, 10, 2.4, 2.4, skin); // 光禿禿的頭
+  p.ellipse(10.5, 10, 2.4, 2.4, pal.helmet ? hex(pal.helmet) : skin); // 光禿禿的頭（盔甲屍：頭盔）
   p.set(9, 9, hex(pal.hair));
   p.set(10, 11, hex(pal.hair));
   p.set(12, 9, hex('#2a0e0c'));
   if (fat) for (const [x, y] of [[7, 5], [6, 13], [9, 16], [8, 3], [12, 15]]) p.set(x, y, hex('#b8c040')); // 膿包
+  if (pal.helmet) for (let y = 9; y <= 11; y++) p.set(12, y, hex('#9ab0c0')); // 面罩
+  if (pal.drool) {
+    p.set(13, 10, hex(pal.drool));
+    p.set(14, 10, hex(pal.drool));
+    p.set(14, 11, hex(pal.drool));
+  }
   p.outline(hex('#0c0c0e'));
   return p.toCanvas();
 }
@@ -749,6 +757,9 @@ export function buildSprites() {
     runner: { body: '#5c3430', bodyDark: '#45231f', pack: '#2e2a24', hair: '#1a1410', hairHi: '#2a2018', skin: '#8f8a6a' }, // 跑屍（沾滿血）
     crawler: { body: '#3e4238', bodyDark: '#2e3129', pack: '#2e2a24', hair: '#26261e', hairHi: '#3a3a30', skin: '#7a8868' }, // 爬屍
     bloater: { body: '#6a7048', bodyDark: '#525836', pack: '#2e2a24', hair: '#3a3a28', hairHi: '#4a4a34', skin: '#9aa070' }, // 爆屍（腫脹、黃綠色）
+    spitter: { body: '#4e5a30', bodyDark: '#3a4424', pack: '#2e2a24', hair: '#2a3018', hairHi: '#3a4020', skin: '#8a9a58', drool: '#a8e040' }, // 吐酸屍（嘴邊滴著酸液）
+    armored: { body: '#2a3448', bodyDark: '#1e2636', pack: '#14181f', hair: '#1a1e26', hairHi: '#2a303a', skin: '#7f8f6c', helmet: '#3a4458' }, // 盔甲屍（防暴裝甲、頭盔）
+    screamer: { body: '#b8b4a8', bodyDark: '#94908a', pack: '#2e2a24', hair: '#d8d4cc', hairHi: '#e8e4dc', skin: '#c8c0b0' }, // 尖叫者（蒼白、很瘦）
   };
   const types = Object.keys(WEAPON_ART);
   const byType = (fn) => Object.fromEntries(types.map((t) => [t, fn(t)]));
@@ -773,16 +784,18 @@ export function buildSprites() {
     },
     // 野獸：每種兩格（走路、跑步時輪流）
     beast: { dog: [dog(0), dog(1)], zombie: [zombie(PAL.zombie, 0), zombie(PAL.zombie, 1)], mistman: [mistman(0), mistman(1)], bear: [bear(0), bear(1)], director: [zombie(PAL.director, 0), zombie(PAL.director, 1)], patient: [zombie(PAL.patient, 0), zombie(PAL.patient, 1)], mutant: [bear(0, MUTANT_COL), bear(1, MUTANT_COL)],
-      runner: [zombie(PAL.runner, 0), zombie(PAL.runner, 1)], crawler: [crawler(PAL.crawler, 0), crawler(PAL.crawler, 1)], bloater: [zombie(PAL.bloater, 0, true), zombie(PAL.bloater, 1, true)] },
+      runner: [zombie(PAL.runner, 0), zombie(PAL.runner, 1)], crawler: [crawler(PAL.crawler, 0), crawler(PAL.crawler, 1)], bloater: [zombie(PAL.bloater, 0, 'fat'), zombie(PAL.bloater, 1, 'fat')],
+      spitter: [zombie(PAL.spitter, 0), zombie(PAL.spitter, 1)], armored: [zombie(PAL.armored, 0), zombie(PAL.armored, 1)], screamer: [zombie(PAL.screamer, 0, 'thin'), zombie(PAL.screamer, 1, 'thin')] },
     dropped: Object.fromEntries(types.filter((t) => t !== 'unarmed').map((t) => [t, droppedWeapon(t)])),
     corpse: {
       player: corpse(PAL.player), npc: corpse(PAL.npc), rival: corpse(PAL.rival), merc: corpse(PAL.merc), boss: corpse(PAL.boss),
       zombie: corpse(PAL.zombie), dog: dogCorpse(), mistman: mistmanCorpse(), bear: bearCorpse(), foreman: corpse(PAL.foreman),
       elite: corpse(PAL.elite), commander: corpse(PAL.commander), director: corpse(PAL.director), patient: corpse(PAL.patient), mutant: bearCorpse(MUTANT_COL),
       runner: corpse(PAL.runner), crawler: corpse(PAL.crawler), bloater: corpse(PAL.bloater),
+      spitter: corpse(PAL.spitter), armored: corpse(PAL.armored), screamer: corpse(PAL.screamer),
     },
     gib: variants(6, gib),
-    bodyColor: { player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body },
+    bodyColor: { player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body },
     charShadow: shadow(14, 10, 5.5, 3.5, 80),
     tree: variants(4, (v) => blob(24, 9.4, 1.0, leaf, v + 1, '#0b100b')),
     treeShadow: shadow(24, 20, 10, 8, 90),

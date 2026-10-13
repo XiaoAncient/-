@@ -1,6 +1,7 @@
 import { ITEMS, WEAPONS, MELEE, RARITY } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { cleanName, cleanText } from './protocol.js';
+import { PERKS, DROP_KINDS } from '../data/asylum.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -64,7 +65,15 @@ const S = {
   alerted: { id: 'id', by: 'id', beast: 'beast' },
   reloaded: { id: 'id' },
   // 殭屍模式
-  zround: { round: 'n' },
+  zround: { round: 'n', dogs: 'bool' },
+  zperk: { id: 'id', perk: 'perk' },
+  zpower: { by: 'id' },
+  zdrop: { kind: 'drop', x: 'pos', y: 'pos' },
+  zpickup: { kind: 'drop', by: 'id' },
+  zspit: { id: 'id', x: 'pos', y: 'pos' },
+  zacid: { x: 'pos', y: 'pos' },
+  zscream: { id: 'id', x: 'pos', y: 'pos' },
+  zdog: { x: 'pos', y: 'pos' },
   zroundEnd: { round: 'n' },
   zover: { won: 'n', round: 'n' },
   zpts: { id: 'id', n: 'pts' },
@@ -134,6 +143,10 @@ function field(kind, v, size) {
       return isNum(v) ? clamp(v, 0, 1000) : 0;
     case 'pts':
       return Number.isInteger(v) ? clamp(v, -100000, 100000) : 0;
+    case 'perk':
+      return typeof v === 'string' && Object.hasOwn(PERKS, v) ? v : undefined;
+    case 'drop':
+      return typeof v === 'string' && DROP_KINDS.includes(v) ? v : undefined;
     default:
       return undefined;
   }

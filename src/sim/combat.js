@@ -59,7 +59,7 @@ export function startReload(world, e, forceType) {
   }
   if (!e.infiniteAmmo && !e.inv.some((s) => s.id === type)) return false;
   if (inst.mag >= def.mag && type === inst.ammoId) return false;
-  e.reloadT = def.reload;
+  e.reloadT = def.reload * (e.reloadMul ?? 1); // reloadMul：殭屍模式的能力飲料「換彈快」
   e.reloadSlot = e.slot;
   e.reloadAmmo = type;
   emitNoise(world, e.x, e.y, NOISE.reload, 'reload', e.id);
@@ -217,7 +217,7 @@ export function fire(world, e, angle, aiming, moving) {
     if (world.throwables.length >= MAX_THROWABLES) return false;
   }
   if (!world.safehouse) inst.mag--; // 安全屋的靶場：不耗子彈
-  e.fireCd = 60 / def.rpm;
+  e.fireCd = (60 / def.rpm) * (e.fireMul ?? 1); // fireMul：殭屍模式的能力飲料「射速快」
   const spread = currentSpread(e, def, aiming, moving) * (AMMO[inst.ammoId].spreadMul ?? 1);
   e.bloom = Math.min(12, e.bloom + def.recoil * (e.crouching ? CROUCH.recoil : 1));
   const ammo = AMMO[inst.ammoId];
@@ -410,6 +410,8 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   const headshot = Boolean(info.headshot);
   const bounced = Boolean(info.bounced);
   if (info.melee && target.hide) d *= 0.5;
+  // 殭屍模式的一擊必殺：最後才算（硬皮、刀砍減半之後），一下就死
+  if (world.zm && target.horde && world.zm.insta > 0 && source && source.kind === 'player') d = Math.max(d, target.hp);
   target.hp -= d;
   // 短時間內累積的傷害：近距離霰彈、狙擊爆頭這種一瞬間的重擊會把人打成肉塊。
   // 從第一發開始算 0.15 秒（recentT 是這段時間的起點），全自動連射不會一直累積下去
@@ -494,8 +496,16 @@ export const DOWNED = { time: 30, revive: 5, hp: 30, range: 1.4, crawl: 0.3 };
 
 // 還有隊友能來扶（活著、沒倒地、還在這一局）才會倒地，不然就直接死
 function canDown(world, t) {
+  // 殭屍模式單人：喝了「自救」就先倒地，幾秒後自己站起來
+  if (world.zm && !world.coop && t.kind === 'player' && !t.downed && t.perks?.includes('revive')) return true;
   return world.coop === true && t.kind === 'player' && !t.downed && world.players.some((q) => q !== t && !q.dead && !q.result && !q.downed);
 }
+
+// 扶起一個人要幾秒（殭屍模式：喝了「自救」的人扶隊友快一倍）
+export function reviveTime(p) {
+  return DOWNED.revive * (p && p.perks?.includes('revive') ? 0.5 : 1);
+}
+export const SELF_REVIVE = 4; // 殭屍模式單人「自救」：倒地幾秒後自己站起來
 
 // 倒地：不能開槍、用東西、搜刮、撤離，只能慢慢爬；敵人不會再打倒地的人；再受傷就直接死
 function down(world, t, source, def) {
@@ -503,6 +513,7 @@ function down(world, t, source, def) {
   // 記下是誰打倒的（沒人扶、流血到死的時候，死亡畫面照樣寫是誰）
   const src = source ? { id: source.id, kind: source.kind, name: source.name, type: source.type, x: source.x, y: source.y } : null;
   t.downed = { t: DOWNED.time, src, def: def ?? null, revive: 0 };
+  if (world.zm && !world.coop) Object.assign(t.downed, { t: SELF_REVIVE, self: true }); // 自救
   t.bleeding = false;
   t.using = null;
   t.swing = null;

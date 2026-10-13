@@ -62,6 +62,30 @@ export const BOX_SPOTS = [
 ];
 export const BOX_PRICE = 950;
 
+// 發電機（停屍間）：開了之後能力飲料機才能用（自救除外）
+export const GENERATOR = at(39, 10);
+
+// 能力飲料機：喝了就有，倒地（或死掉）就全部沒了。最多同時 4 種
+export const PERKS = {
+  jug: { name: '生命上限', price: 2500, color: '#c8402e', short: '命', desc: '生命上限 100 → 250' },
+  speed: { name: '換彈快', price: 3000, color: '#3aa860', short: '彈', desc: '換彈時間減半' },
+  tap: { name: '射速快', price: 2000, color: '#d89a30', short: '速', desc: '射速快三分之一' },
+  revive: { name: '自救', price: 500, coopPrice: 1500, color: '#4a8fd6', short: '救', desc: '單人：倒下時自己站起來（一場最多買 3 次）；合作：扶隊友快一倍。不用電' },
+  stamina: { name: '耐力', price: 2000, color: '#d8c84a', short: '耐', desc: '體力加倍、跑得快一點' },
+};
+export const PERK_MAX = 4;
+
+// 掉落道具（打死殭屍偶爾掉，走過去就撿到，大家一起生效）
+export const DROP_KINDS = ['ammo', 'insta', 'double', 'nuke', 'carpenter'];
+export const DROP_NAMES = { ammo: '彈藥補滿', insta: '一擊必殺', double: '雙倍分數', nuke: '全場爆炸', carpenter: '木板全修' };
+export const PERK_SPOTS = [
+  { perk: 'revive', ...at(26, 34) },
+  { perk: 'speed', ...at(15, 18) },
+  { perk: 'jug', ...at(49, 20) },
+  { perk: 'tap', ...at(28, 17) },
+  { perk: 'stamina', ...at(49, 14) },
+];
+
 // 玩家的出生點（大廳中間）
 export const ASYLUM_SPAWNS = [
   { id: 'S1', ...at(11, 30) },

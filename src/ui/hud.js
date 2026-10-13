@@ -2,7 +2,8 @@ import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
 import { zombiesLeft } from '../sim/zombies.js';
-import { currentWeapon, currentMelee, DOWNED } from '../sim/combat.js';
+import { PERKS, DROP_NAMES } from '../data/asylum.js';
+import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.js';
 import { containerName } from '../sim/containers.js';
 import { EXTRACT_HOLD } from '../data/raid.js';
 import { timeLeft, extractStatus, extractDefs } from '../sim/raid.js';
@@ -73,6 +74,7 @@ export class Hud {
           </div>`).join('')}
         </div>
         <div class="hp-row"><span class="label">生命</span><div class="bar hp"><div class="bar-fill hp-fill"></div></div><span class="hp-num"></span></div>
+        <div class="zm-perks" hidden></div>
         <div class="bleed" hidden>流血中　按 H 治療</div>
         <div class="fracture" hidden></div>
         <div class="burning" hidden>著火中！走到水裡可以滅火</div>
@@ -84,6 +86,7 @@ export class Hud {
         <div class="extracts"></div>
         <div class="zm-score" hidden></div>
         <div class="zm-gain"></div>
+        <div class="zm-power" hidden></div>
       </div>
       <div class="hud-extract" hidden><span class="ex-now"></span><div class="bar"><div class="bar-fill ex-fill"></div></div></div>
       <div class="hud-prompt" hidden></div>
@@ -140,6 +143,8 @@ export class Hud {
       exList: $('.extracts'),
       zmScore: $('.zm-score'),
       zmGain: $('.zm-gain'),
+      zmPower: $('.zm-power'),
+      zmPerks: $('.zm-perks'),
       extracts: [],
       extract: $('.hud-extract'),
       exNow: $('.ex-now'),
@@ -171,6 +176,8 @@ export class Hud {
     this.el.exList.replaceChildren(...this.el.extracts.map((x) => x.row));
     this.el.zmScore.hidden = true; // 殭屍模式的分數（updateZombies 才打開）
     this.el.zmGain.classList.remove('show');
+    this.el.zmPower.hidden = true;
+    this.el.zmPerks.hidden = true;
     this.el.time.classList.remove('zm-round');
     this.last.exTick = undefined;
     // 換世界（例如撤離後回到安全屋）：撤離中的進度條收起來
@@ -277,7 +284,12 @@ export class Hud {
   // 殭屍模式的事件（回合、開門、拿到槍…）。回傳 true：這個事件處理完了（打死殭屍、爆頭不跳提示，不然一直跳）
   zombieEvent(ev, world) {
     const p = world.player;
-    if (ev.type === 'zround') this.toast(`第 ${ev.round} 回合`, '#e0302a', 3);
+    if (ev.type === 'zround') this.toast(ev.dogs ? `第 ${ev.round} 回合：野狗！` : `第 ${ev.round} 回合`, '#e0302a', 3);
+    else if (ev.type === 'zperk' && ev.id === p.id && PERKS[ev.perk]) this.toast(`喝了${PERKS[ev.perk].name}：${PERKS[ev.perk].desc}`, PERKS[ev.perk].color, 3);
+    else if (ev.type === 'downed' && ev.id === p.id && !world.coop) this.toast('倒下了：自救中…（能力飲料都沒了）', '#ff5a3a', 2.5);
+    else if (ev.type === 'zpower') this.toast('發電機開了：能力飲料機可以用了', '#e8c84a', 3);
+    else if (ev.type === 'zpickup' && DROP_NAMES[ev.kind]) this.toast(`${DROP_NAMES[ev.kind]}！`, '#7af098', 2.5);
+    else if (ev.type === 'revived' && ev.id === p.id && ev.by === p.id) this.toast('自救：你自己站起來了（能力飲料都沒了）', '#7af098', 2.5);
     else if (ev.type === 'zroundEnd') this.toast(`第 ${ev.round} 回合結束`, '#d6cfbf', 2.5);
     else if (ev.type === 'zdoor') this.toast(ev.area ? `門打開了：${ev.area}` : '門打開了', '#e8c84a', 2.5);
     else if (ev.type === 'zgun' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`拿到 ${WEAPONS[ev.weapon].name}`, RARITY[WEAPONS[ev.weapon].rarity].color, 2);
@@ -353,6 +365,22 @@ export class Hud {
       el.time.classList.toggle('zm-round', true);
     });
     this.minimap.draw(world);
+    const power = [zm.insta > 0 ? `一擊必殺 ${Math.ceil(zm.insta)}` : '', zm.double > 0 ? `雙倍分數 ${Math.ceil(zm.double)}` : ''].filter(Boolean).join('　');
+    this.set('zmPower', power, (v) => {
+      el.zmPower.hidden = !v;
+      el.zmPower.textContent = v;
+    });
+    const perks = (world.player.perks ?? []).filter((k) => PERKS[k]);
+    this.set('zmPerks', perks.join(','), () => {
+      el.zmPerks.hidden = !perks.length;
+      el.zmPerks.replaceChildren(...perks.map((k) => {
+        const b = document.createElement('span');
+        b.className = 'zm-perk';
+        b.style.background = PERKS[k].color;
+        b.textContent = PERKS[k].name;
+        return b;
+      }));
+    });
     const rows = world.mirror
       ? zm.players ?? []
       : world.players.map((q) => ({ id: q.id, name: q.name, pts: q.pts ?? 0, kills: q.zkills ?? 0, state: q.dead ? 1 : q.downed ? 2 : 0 }));
@@ -436,6 +464,10 @@ export class Hud {
     else if (target && target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
     else if (target && target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;
     else if (target && target.kind === 'zdoor') text = `E　打開門，往${target.area}（${target.price} 分）`;
+    else if (target && target.kind === 'zperk') {
+      const k = PERKS[target.perk];
+      text = target.has ? `已經喝過${k.name}了` : !target.power ? `${k.name}：沒有電（先去停屍間開發電機）` : `E　喝${k.name}（${target.price} 分）：${k.desc}`;
+    } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : 'E　開啟發電機（能力飲料機要有電才能用）';
     else if (target && target.kind === 'zbox') {
       if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;
       else if (!target.mine) text = '神秘箱：別人在抽';
@@ -556,19 +588,20 @@ export class Hud {
       el.blind.style.opacity = v;
     });
     // 使用醫療品；扶隊友也用同一條進度條
-    const reviving = !p.using && (p.reviveFrac ?? (p.reviving ? p.reviving.t / DOWNED.revive : 0)) > 0;
+    const reviving = !p.using && (p.reviveFrac ?? (p.reviving ? p.reviving.t / reviveTime(p) : 0)) > 0;
     this.set('using', p.using ? p.using.id : reviving ? '#revive' : '', (v) => {
       el.use.hidden = !v;
       el.useName.textContent = v === '#revive' ? '扶起隊友' : v ? `使用 ${ITEMS[v].name}` : '';
     });
     if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
-    else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / DOWNED.revive) * 100)}%`;
+    else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / reviveTime(p)) * 100)}%`;
     // 自己倒地了：剩幾秒、隊友扶到哪裡。殭屍模式死了：等下一回合重來
     const dn = p.downed && !p.dead ? p.downed : null;
     const zdead = Boolean(world.zm) && p.dead && !p.result;
     this.set('downed', dn ? `${Math.ceil(dn.t)}|${Math.round((dn.revive ?? 0) * 10)}` : zdead ? 'zdead' : '', () => {
       el.downed.hidden = !dn && !zdead;
-      if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）`;
+      if (dn && dn.self) el.downed.textContent = `自救中…（${Math.ceil(dn.t)} 秒後站起來）`;
+      else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）`;
       else if (zdead) el.downed.textContent = '你死了：下一回合開始時用老舊手槍回來（分數保留）';
     });
     // 觀戰中：看誰、他的生命

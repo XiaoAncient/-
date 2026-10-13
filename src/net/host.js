@@ -1,4 +1,4 @@
-import { DOWNED } from '../sim/combat.js';
+import { DOWNED, reviveTime } from '../sim/combat.js';
 import { playerHearMul } from '../sim/noise.js';
 import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput } from '../sim/world.js';
 import { sanitizeInput } from '../sim/player.js';
@@ -13,7 +13,7 @@ import { lineClear, coverHides } from '../sim/visibility.js';
 import { smokeBlocks } from '../sim/throwables.js';
 import { zoneOf } from '../sim/zones.js';
 import { VISION } from '../config.js';
-import { zombiesLeft, ZM } from '../sim/zombies.js';
+import { zombiesLeft, ZM, DROP_KINDS } from '../sim/zombies.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 const ZOMBIE_MAX_PLAYERS = 4; // 殭屍模式最多 4 個人
@@ -40,9 +40,9 @@ const EVENT_RADIUS = { throw: 12, land: 16, lunge: 16, bite: 16, smoke: 24, char
 //   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
-const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox']);
+const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
+const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -560,7 +560,8 @@ export class GameHost {
     if (p.blind && p.blind.t > 0) me.bd = [r3(p.blind.t), r3(p.blind.max)];
     if (p.burn) me.bn = r3(Math.max(0.05, p.burn.t));
     if (p.downed) me.dn = [r3(p.downed.t), r3(p.downed.revive)];
-    if (p.reviving) me.rv = r3(Math.min(1, p.reviving.t / DOWNED.revive));
+    if (p.reviving) me.rv = r3(Math.min(1, p.reviving.t / reviveTime(p)));
+    if (this.world.zm) me.zp = p.perks ?? []; // 殭屍模式：喝了哪些能力飲料
     return me;
   }
 }
@@ -577,6 +578,12 @@ function encodeZombies(world) {
     d: zm.doors.reduce((m, o, i) => m | (o ? 1 << i : 0), 0),
     pl: world.players.slice(0, 8).map((q) => [q.id, q.name, q.pts ?? 0, q.zkills ?? 0, q.dead ? 1 : q.downed ? 2 : 0]),
     ov: zm.over ? (zm.over.won ? 1 : 0) : -1,
+    pw: zm.power ? 1 : 0,
+    pu: [r3(zm.insta), r3(zm.double)],
+    dg: zm.dogs ? 1 : 0,
+    dr: zm.drops.slice(0, 16).map((d) => [DROP_KINDS.indexOf(d.kind), r3(d.x), r3(d.y), r3(d.t)]),
+    sp: zm.spits.slice(0, 32).map((s) => [r3(s.x), r3(s.y)]),
+    ac: zm.acids.slice(0, 32).map((a) => [r3(a.x), r3(a.y), r3(a.t), a.dur, a.r]),
   };
 }
 
@@ -600,6 +607,7 @@ export function encodeEntity(e) {
     if (e.type && e.type !== 'scav') o.t = e.type;
     if (e.bite) o.bt = r3(e.bite.t);
     if (e.charge) o.cs = { windup: 1, run: 2, stun: 3 }[e.charge.phase] ?? 4; // 巨熊衝撞的階段（畫面用）
+    if (e.spitW) o.sp = 1; // 吐酸屍準備吐（畫面用）
   } else {
     o.nm = e.name;
     if (e.crouching) o.cr = 1; // 蹲著（外觀）

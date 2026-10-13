@@ -197,6 +197,27 @@ body.playing {
   opacity: 0.5;
 }
 
+.zm-power {
+  font-size: 0.85em;
+  color: #7af098;
+  font-weight: bold;
+}
+
+.zm-perks {
+  display: flex;
+  gap: 0.3em;
+  margin-top: 0.3em;
+  flex-wrap: wrap;
+}
+
+.zm-perk {
+  font-size: 0.75em;
+  color: #111;
+  padding: 0.05em 0.4em;
+  border-radius: 2px;
+  font-weight: bold;
+}
+
 .zm-gain {
   font-size: 0.85em;
   color: #f0dc80;

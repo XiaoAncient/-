@@ -9,7 +9,7 @@ import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId } from '../data/maps.js';
 import { cleanEvents } from './events.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
-import { BOX_SPOTS, BUY_DOORS } from '../data/asylum.js';
+import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS } from '../data/asylum.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -132,6 +132,7 @@ function applyEntity(world, e, o) {
     }
     e.bite = o.bt !== undefined ? { t: Math.max(0, num(o.bt)), struck: true } : null;
     e.charge = o.cs === 1 ? { phase: 'windup' } : o.cs === 2 ? { phase: 'run' } : o.cs === 3 ? { phase: 'stun' } : null;
+    e.spitW = o.sp === 1 ? {} : null;
   } else if (typeof o.nm === 'string' && e !== world.player) {
     e.name = cleanName(o.nm);
   }
@@ -177,6 +178,7 @@ function applyMe(world, me) {
     ? { uid: int(me.us.uid), id: me.us.id, t: num(me.us.t), total: Math.max(0.01, num(me.us.total, 1)) }
     : null;
   if (me.res && typeof me.res === 'object') p.result = cleanResult(me.res);
+  if (Array.isArray(me.zp)) p.perks = [...new Set(me.zp.filter((k) => typeof k === 'string' && Object.hasOwn(PERKS, k)))].slice(0, PERK_MAX); // 殭屍模式：喝了哪些能力飲料
   if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
   if (me.inv && typeof me.inv === 'object') {
     applyInventory(p, me.inv);
@@ -284,6 +286,18 @@ function applyZombies(world, z) {
     world.player.zkills = me.kills;
   }
   zm.overWon = int(z.ov, -1);
+  zm.power = z.pw === 1;
+  zm.dogs = z.dg === 1;
+  zm.insta = Array.isArray(z.pu) ? Math.max(0, Math.min(60, num(z.pu[0]))) : 0;
+  zm.double = Array.isArray(z.pu) ? Math.max(0, Math.min(60, num(z.pu[1]))) : 0;
+  const W = world.map.w;
+  const H = world.map.h;
+  zm.drops = (Array.isArray(z.dr) ? z.dr : []).filter((d) => Array.isArray(d) && Number.isInteger(d[0]) && DROP_KINDS[d[0]]).slice(0, 16).map((d) => ({ kind: DROP_KINDS[d[0]], x: pos(d[1], 0, W), y: pos(d[2], 0, H), t: Math.max(0, Math.min(60, num(d[3]))) }));
+  zm.spits = (Array.isArray(z.sp) ? z.sp : []).filter((s) => Array.isArray(s) && isNum(s[0]) && isNum(s[1])).slice(0, 32).map((s) => ({ x: pos(s[0], 0, W), y: pos(s[1], 0, H) }));
+  zm.acids = (Array.isArray(z.ac) ? z.ac : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 32).map((a) => {
+    const dur = Math.max(1, Math.min(20, num(a[3], 6)));
+    return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))) };
+  });
 }
 
 // 地上的東西、屍體：位置、有幾件東西（內容要搜的時候才送）

@@ -21,8 +21,8 @@ import { generateMap } from '../src/sim/mapgen.js';
 import { generateMine } from '../src/sim/mapgen_mine.js';
 import { generateCity } from '../src/sim/mapgen_city.js';
 import { MAPS } from '../src/data/maps.js';
-import { ZM, BOX_POOL, roundCount, roundHp, reserveFor } from '../src/sim/zombies.js';
-import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE } from '../src/data/asylum.js';
+import { ZM, BOX_POOL, roundCount, roundHp, reserveFor, dogCount } from '../src/sim/zombies.js';
+import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES } from '../src/data/asylum.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
 import { STOCK_TABLE, SELL_RATE, buyPack, sellPrice } from '../src/sim/trader.js';
@@ -478,6 +478,23 @@ export function buildItemList() {
   L.push(`神秘箱：${BOX_PRICE} 分隨機一把（不會抽到身上已經有的）。抽了 4～9 次之後會抽到熊：分數退回，箱子搬到別的地方。`);
   L.push('');
   L.push(table(['神秘箱的槍', '機率'], Object.entries(BOX_POOL).sort((a, b) => b[1] - a[1]).map(([id, w]) => [ITEMS[id].name, pct(w / boxTotal)])));
+  L.push('');
+  L.push(`能力飲料機：要先開發電機（在${areaOf(GENERATOR)}，按 E，免費），自救不用電。最多同時 ${PERK_MAX} 種；倒地或死掉就全部沒了。`);
+  L.push('');
+  L.push(table(['能力飲料', '在哪', '分數', '效果'], PERK_SPOTS.map((k) => [PERKS[k.perk].name, areaOf(k), PERKS[k.perk].coopPrice ? `${PERKS[k.perk].price}（合作 ${PERKS[k.perk].coopPrice}）` : PERKS[k.perk].price, PERKS[k.perk].desc])));
+  L.push('');
+  const DROP_DESC = {
+    ammo: '每個人的槍彈匣、備用子彈補滿，手榴彈補到 4 顆',
+    insta: `${ZM.powerTime} 秒內打殭屍一下就死`,
+    double: `${ZM.powerTime} 秒內賺的分數 ×2`,
+    nuke: `場上的殭屍全部死掉（不算分數），每個人 +${ZM.nukePts}`,
+    carpenter: `每扇窗戶的木板都釘回 6 片，每個人 +${ZM.carpenterPts}`,
+  };
+  L.push(`掉落道具：打死一隻殭屍有 ${Math.round(ZM.drop * 1000) / 10}% 的機率掉一個（一回合最多 ${ZM.dropsPerRound} 個，五種機率一樣），走過去就撿到、大家一起生效；${ZM.dropLife} 秒沒撿就消失。`);
+  L.push('');
+  L.push(table(['掉落道具', '效果'], DROP_KINDS.map((k) => [DROP_NAMES[k], DROP_DESC[k]])));
+  L.push('');
+  L.push(`野狗回合：第 5～7 回合其中一回合開始，之後每 4～6 回合一次。那一回合全部是野狗（一個人：第 6 回合 ${dogCount(6)} 隻、第 15 回合 ${dogCount(15)} 隻），直接出現在屋子裡；最後一隻死的地方一定掉一個彈藥補滿。`);
 
   h2('安全屋的商人');
   L.push(`開始的錢：${START_MONEY.toLocaleString()} 元　倉庫：${STASH_SLOTS} 格。每打完一局（撤離或死掉）回到安全屋，商人的貨架就換一批。`);

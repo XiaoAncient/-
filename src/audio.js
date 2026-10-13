@@ -82,6 +82,16 @@ export class Sound {
       } else if (ev.type === 'zroundEnd') this.tone({ pan: 0 }, 'sine', 330, 495, 1.2, 0.1, 2500);
       else if (ev.type === 'zbox' && ev.open) this.tone({ pan: 0 }, 'triangle', 660, 990, 0.9, 0.07, 6000);
       else if (ev.type === 'zgun' && ev.id === p.id) this.racked();
+      else if (ev.type === 'zperk' && ev.id === p.id) {
+        this.tone({ pan: 0 }, 'sine', 300, 180, 0.25, 0.1, 1500);
+        this.tone({ pan: 0 }, 'triangle', 520, 880, 0.5, 0.06, 5000);
+      } else if (ev.type === 'zpower') this.tone({ pan: 0 }, 'sawtooth', 50, 120, 2, 0.12, 600);
+      else if (ev.type === 'zpickup') this.tone({ pan: 0 }, 'triangle', 880, 1320, 0.6, 0.1, 7000);
+      else if (ev.type === 'zdog') this.tone({ pan: 0 }, 'sawtooth', 80, 40, 0.6, 0.08, 900);
+      else if (ev.type === 'zspit' || ev.type === 'zacid') {
+        const s = this.spatial(world, ev.x, ev.y, p, 18);
+        if (s) this.burst({ ...s, vol: s.vol * 0.5, cutoff: ev.type === 'zspit' ? 1800 : 900 }, ev.type === 'zspit' ? 0.25 : 0.35, 0.01);
+      }
       else if (ev.type === 'zover') this.tone({ pan: 0 }, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
       else if (ev.type === 'hit' && ev.bounced) {
         if (ev.by === p.id || ev.id === p.id) bounce++;

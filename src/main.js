@@ -4,7 +4,8 @@ import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
-import { skipToRound, ZM } from './sim/zombies.js';
+import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS } from './sim/zombies.js';
+import { PERKS } from './data/asylum.js';
 import { cleanAttachments } from './data/attachments.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
@@ -1191,6 +1192,26 @@ function runAutotest() {
     }
     if (world.zm && params.get('zbox') === '1') world.zm.box.roll = { t: ZM.boxRoll + 1, owner: p.id, teddy: false, weapon: 'rifle_mil' };
     if (world.zm && params.has('zpts')) p.pts = num('zpts', 500);
+    // zpower=1 發電機開了；zperks=jug,tap 喝了這些；zdrops=1 地上擺五種道具；zacid=1 旁邊一灘酸液；zlineup=1 各種殭屍排一排
+    if (world.zm && params.get('zpower') === '1') world.zm.power = true;
+    if (world.zm && params.has('zperks')) {
+      p.perks = params.get('zperks').split(',').filter((k) => PERKS[k]);
+      applyPerks(p);
+    }
+    if (world.zm && params.get('zdrops') === '1') DROP_KINDS.forEach((k, i) => addDrop(world, k, p.x - 4 + i * 2, p.y - 3));
+    if (world.zm && params.get('zacid') === '1') world.zm.acids.push({ x: p.x + 2.5, y: p.y - 1, t: 1, dur: 6, r: 1.3, dps: 10, owner: -1, type: 'spitter' });
+    if (world.zm && params.get('zlineup') === '1') {
+      const types = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog'];
+      world.entities.filter((e) => e.horde && !e.dead).slice(0, types.length).forEach((e, i) => {
+        e.type = types[i];
+        e.zstate = 'in';
+        e.x = e.px = p.x - 7 + i * 2;
+        e.y = e.py = p.y - 4;
+        e.angle = e.pangle = Math.PI / 2;
+        e.speed = e.baseSpeed = 0;
+      });
+      for (const e of world.entities) if (e.horde && !types.includes(e.type)) e.despawn = true;
+    }
     // crouch=1：蹲下；hp=數字：設定生命（看血量警告）
     if (params.get('crouch') === '1') p.crouching = true;
     if (params.has('hp')) p.hp = num('hp', p.hp);

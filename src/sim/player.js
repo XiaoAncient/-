@@ -4,7 +4,7 @@ import { B, BLOCK_INFO, FLOOR_INFO } from './tiles.js';
 import { moveCircle } from './collision.js';
 import { stepNoise, emitNoise } from './noise.js';
 import { openDoor, closeDoor, unlockDoor } from './doors.js';
-import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE } from './combat.js';
+import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE, reviveTime, SELF_REVIVE } from './combat.js';
 import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems, makeItem } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
@@ -117,7 +117,8 @@ export function updatePlayer(world, p, rawInput, dt) {
   const floor = map.getFloor(tx, ty);
   const block = map.getBlock(tx, ty);
   const held = currentWeapon(p);
-  let speed = p.sprinting ? PLAYER.speedSprint : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk;
+  let speed = p.sprinting ? PLAYER.speedSprint * (p.sprintMul ?? 1) : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk; // sprintMul：殭屍模式的「耐力」
+  if (p.zslow > world.time) speed *= 0.6; // 殭屍模式：踩在酸液裡
   if (p.aiming) speed *= PLAYER.aimSpeedMul * (held?.def.aimMoveMul ?? 1); // 狙擊鏡：瞄準時走得更慢
   if (p.fracture?.leg) speed *= FRACTURE.legSpeed; // 腳骨折：走得慢（也不能跑）
   if (p.using) speed *= 0.5;
@@ -163,8 +164,8 @@ export function updatePlayer(world, p, rawInput, dt) {
   if (mate && input.interactHeld && !moving && !p.using) {
     if (!p.reviving || p.reviving.id !== mate.id) p.reviving = { id: mate.id, t: 0 };
     p.reviving.t += dt;
-    mate.downed.revive = Math.min(1, p.reviving.t / DOWNED.revive);
-    if (p.reviving.t >= DOWNED.revive) {
+    mate.downed.revive = Math.min(1, p.reviving.t / reviveTime(p));
+    if (p.reviving.t >= reviveTime(p)) {
       revive(world, mate, p);
       p.reviving = null;
     }
@@ -193,7 +194,7 @@ export function updatePlayer(world, p, rawInput, dt) {
         startGenerator(world, p);
       } else if (t && t.kind === 'portal') {
         usePortal(world, p, t.portal);
-      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox')) {
+      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower')) {
         zombieUse(world, p, t);
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });
@@ -233,8 +234,14 @@ export function downedMateNear(world, p) {
 function updateDowned(world, p, input, dt) {
   const d = p.downed;
   d.t -= dt;
-  const helper = world.players.some((q) => q !== p && !q.dead && !q.result && !q.downed);
-  if (d.t <= 0 || !helper) return finishDowned(world, p);
+  if (d.self) {
+    // 殭屍模式單人的「自救」：時間到自己站起來
+    d.revive = Math.min(1, 1 - d.t / SELF_REVIVE);
+    if (d.t <= 0) return revive(world, p, p);
+  } else {
+    const helper = world.players.some((q) => q !== p && !q.dead && !q.result && !q.downed);
+    if (d.t <= 0 || !helper) return finishDowned(world, p);
+  }
   if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
     const dx = input.aimX - p.x;
     const dy = input.aimY - p.y;

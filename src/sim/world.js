@@ -304,7 +304,7 @@ export function addPlayer(world, opts = {}) {
     boost: null, // 提神中：{ t, free, regen }（腎上腺素、能量飲料）
   }));
   if (!p.weapons[0]) p.slot = p.weapons[1] ? 1 : p.melee ? 2 : 0;
-  if (zm) Object.assign(p, { pts: ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0 }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
+  if (zm) Object.assign(p, { pts: ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [] }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
   world.players.push(p);
   world.events.push({ type: 'join', id: p.id, name: p.name });
   return p;

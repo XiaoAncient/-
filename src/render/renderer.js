@@ -10,7 +10,9 @@ import { ITEMS, MELEE, WEAPONS, RARITY } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { smokeRadius, smokeBlocks } from '../sim/throwables.js';
 import { extractDefs, extractStatus } from '../sim/raid.js';
-import { BOX_SPOTS } from '../data/asylum.js';
+import { BOX_SPOTS, PERKS, PERK_SPOTS } from '../data/asylum.js';
+
+const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修' }; // 地上的掉落道具
 import { ZM, BOX_POOL } from '../sim/zombies.js';
 
 const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
@@ -217,6 +219,7 @@ export class Renderer {
         if (e.dead) continue;
         this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e));
         if (e.burn) this.drawBurning(...pos(e)); // 身上著火
+        if (e.spitW) this.drawSpitting(...pos(e)); // 吐酸屍準備吐：嘴邊發綠光
       }
       this.drawBullets(alpha, ox, oy);
       this.drawThrowables(alpha, ox, oy);
@@ -970,6 +973,9 @@ export class Renderer {
           case B.BED:
             this.drawBed(g, X, Y, x, y);
             break;
+          case B.PERK:
+            this.drawPerk(g, X, Y, x, y);
+            break;
           case B.BOARDS_0:
           case B.BOARDS_0 + 1:
           case B.BOARDS_0 + 2:
@@ -1280,11 +1286,75 @@ export class Renderer {
     }
   }
 
-  // 殭屍模式：神秘箱的光柱，轉動中閃過一把一把槍，轉完顯示抽到什麼
+  // 吐酸屍準備吐：面前一團閃爍的綠光（看到就閃開）
+  drawSpitting(x, y, a) {
+    const ctx = this.ctx;
+    const r = 3 + (Math.floor(this.frame / 4) % 2);
+    ctx.fillStyle = 'rgba(168,224,64,0.75)';
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(a) * 7, y + Math.sin(a) * 7, r, 0, TAU);
+    ctx.fill();
+  }
+
+  // 能力飲料機：彩色的販賣機，上面一個字（命、彈、速、救、耐）
+  drawPerk(g, X, Y, x, y) {
+    const k = PERK_SPOTS.find((s) => s.x === x && s.y === y);
+    const d = k ? PERKS[k.perk] : null;
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 2, Y + 3, 14, 13);
+    g.fillStyle = '#1e1c1a';
+    g.fillRect(X + 1, Y + 1, 14, 14);
+    g.fillStyle = d ? d.color : '#666';
+    g.fillRect(X + 2, Y + 2, 12, 12);
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.fillRect(X + 2, Y + 2, 12, 2);
+    g.fillStyle = '#101010';
+    g.fillRect(X + 4, Y + 10, 8, 3);
+    if (d) {
+      g.font = 'bold 8px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#fff';
+      g.fillText(d.short, X + 8, Y + 7);
+    }
+  }
+
+  // 殭屍模式：地上的酸液、飛行中的酸液、掉落道具、神秘箱
   drawZombieBits(ox, oy) {
     const zm = this.world.zm;
-    if (!zm || zm.box.away > 0) return;
+    if (!zm) return;
     const ctx = this.ctx;
+    for (const a of zm.acids ?? []) {
+      const fade = Math.min(1, (a.dur - a.t) / 1.5);
+      ctx.fillStyle = `rgba(150,220,50,${(0.32 * fade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(a.x * TILE - ox, a.y * TILE - oy, a.r * TILE, 0, TAU);
+      ctx.fill();
+    }
+    for (const s of zm.spits ?? []) {
+      ctx.fillStyle = '#a8e040';
+      ctx.fillRect(Math.round(s.x * TILE - ox) - 2, Math.round(s.y * TILE - oy) - 2, 4, 4);
+    }
+    for (const d of zm.drops ?? []) {
+      if (d.t < 6 && Math.floor(this.frame / 6) % 2) continue; // 快消失了：閃爍
+      const cx = Math.round(d.x * TILE - ox);
+      const cy = Math.round(d.y * TILE - oy + Math.sin(this.frame * 0.1) * 1.5);
+      ctx.fillStyle = 'rgba(120,255,140,0.25)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 9, 0, TAU);
+      ctx.fill();
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.strokeText(DROP_SHORT[d.kind] ?? '?', cx, cy);
+      ctx.fillStyle = '#9af0a8';
+      ctx.fillText(DROP_SHORT[d.kind] ?? '?', cx, cy);
+      ctx.restore();
+    }
+    if (zm.box.away > 0) return;
     const s = BOX_SPOTS[zm.box.spot];
     if (!s) return;
     const cx = (s.x + 0.5) * TILE - ox;

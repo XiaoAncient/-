@@ -1,7 +1,7 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { Rng, fbm } from './rng.js';
-import { ASYLUM_W, ASYLUM_H, ASYLUM_BOX, AREAS, BUY_DOORS, WINDOWS, WALL_BUYS, ASYLUM_SPAWNS, DECOR, WARD_WALLS, ASYLUM_OX, ASYLUM_OY } from '../data/asylum.js';
+import { ASYLUM_W, ASYLUM_H, ASYLUM_BOX, AREAS, BUY_DOORS, WINDOWS, WALL_BUYS, ASYLUM_SPAWNS, DECOR, WARD_WALLS, ASYLUM_OX, ASYLUM_OY, PERK_SPOTS, GENERATOR } from '../data/asylum.js';
 
 // 殭屍模式的地圖：療養院（配置在 data/asylum.js）。中間是主建築，外面一圈草地、樹林（殭屍從那裡走過來）。
 // 窗戶外面那一條（往外 SPAWN_OUT 格）是殭屍出現、走向窗戶的路，不放樹、灌木
@@ -52,6 +52,8 @@ export function generateAsylum(seed) {
   for (const w of WINDOWS) map.setBlock(w.x, w.y, B.BOARDS_6);
   for (const d of BUY_DOORS) for (const c of d.cells) map.setBlock(c.x, c.y, B.BUYDOOR);
   for (const g of WALL_BUYS) map.setBlock(g.x, g.y, B.WALLBUY);
+  for (const k of PERK_SPOTS) map.setBlock(k.x, k.y, B.PERK);
+  map.setBlock(GENERATOR.x, GENERATOR.y, B.GENERATOR);
 
   // 4) 擺設
   for (const c of DECOR.beds) map.setBlock(c.x, c.y, B.BED);

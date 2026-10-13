@@ -136,4 +136,21 @@ export const ENEMIES = {
     attack: { name: '爆屍的撲咬', damage: 40, reach: 0.85, windup: 0.55, recover: 1.2, bleed: 0 },
     explode: { name: '爆屍的爆炸', radius: 3, damage: 55 },
   },
+  spitter: {
+    name: '吐酸屍', beast: true, horde: true, desc: '殭屍模式：第 8 回合開始出現。在幾格外停下來吐酸液，地上留一灘：踩到會扣血、走得慢。看到牠低頭就閃開。',
+    hp: 60, radius: 0.33, speed: 2.2, walk: 0.8, turn: 4, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '吐酸屍的抓咬', damage: 25, reach: 0.75, windup: 0.4, recover: 1, bleed: 0 },
+    spit: { name: '吐酸屍的酸液', min: 3, max: 9, windup: 0.6, speed: 9, radius: 1.3, dur: 6, dps: 10, cooldown: 5 },
+  },
+  armored: {
+    name: '盔甲屍', beast: true, horde: true, desc: '殭屍模式：第 9 回合開始出現。穿著防暴裝甲（2 級），手槍、普通子彈打身體幾乎沒用；頭沒有保護，打頭。',
+    hp: 60, radius: 0.36, speed: 2.4, walk: 0.8, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, hide: 2, headHide: 0, headWeak: 0.35,
+    attack: { name: '盔甲屍的撲咬', damage: 40, reach: 0.75, windup: 0.45, recover: 1.1, bleed: 0 },
+  },
+  screamer: {
+    name: '尖叫者', beast: true, horde: true, desc: '殭屍模式：第 10 回合開始出現。每隔幾秒尖叫一次，附近的殭屍會跑得更快一陣子。先打牠。',
+    hp: 50, radius: 0.32, speed: 3.2, walk: 1, turn: 5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '尖叫者的抓咬', damage: 25, reach: 0.75, windup: 0.35, recover: 0.9, bleed: 0 },
+    scream: { every: [9, 14], radius: 12, boost: 1.35, dur: 6 },
+  },
 };

@@ -1,7 +1,8 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
-import { B, BULLETPROOF, REACH_BLOCK, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS } from '../data/asylum.js';
+import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES } from '../data/asylum.js';
+import { PLAYER } from '../config.js';
 import { windowOut } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
@@ -20,6 +21,8 @@ import { findInteractable } from './containers.js';
 //   分數：打中 +10、打死 +50（爆頭、刀砍再多一點）、修一片木板 +10（每回合有上限）
 //   花分數：牆上的槍（已經有就是補子彈，半價）、神秘箱（隨機一把槍；抽幾次之後會搬家）、堵住的門（打開新的區域）
 //   一陣子沒受傷會回血；單人倒下就結束，合作時隊友來扶，沒扶起來的人下一回合用老舊手槍重來（分數保留）
+//   0.30：發電機、能力飲料機（倒地就沒了）、掉落道具（彈藥補滿、一擊必殺、雙倍分數、全場爆炸、木板全修）、
+//         吐酸屍（地上的酸液）、盔甲屍、尖叫者（附近的殭屍變快）、野狗回合
 // 地圖的配置在 data/asylum.js。只有開房的那一邊（和單人）跑這裡；加入的人看房主送來的狀態（net/host.js 的 zm）
 
 export const ZM = {
@@ -44,11 +47,23 @@ export const ZM = {
   boxAway: 6, // 搬家：幾秒後在別的地方出現
   bodies: 5, // 屍體留幾秒
   stuck: 25, // 幾秒沒有前進（附近也沒有人）就換一隻（卡住了）
+  drop: 0.025, // 打死一隻掉道具的機率
+  dropsPerRound: 4, // 一回合最多掉幾個
+  dropLife: 25, // 道具在地上留幾秒
+  powerTime: 30, // 一擊必殺、雙倍分數幾秒
+  nukePts: 400, // 全場爆炸：每個人 +400
+  carpenterPts: 200, // 木板全修：每個人 +200
+  selfRevives: 3, // 單人「自救」一場最多買幾次
 };
 
-const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7 };
-const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40 }; // 一下咬多少（100 血：被咬 3 下倒地）
-const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5 }; // 爬窗戶要幾秒
+export { DROP_KINDS, DROP_NAMES }; // 掉落道具（data/asylum.js）
+const NUKE = { id: -2, kind: 'env', name: '全場爆炸', x: 0, y: 0 };
+const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
+
+const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35 };
+const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20 }; // 一下咬多少（100 血：被咬 3 下倒地）
+const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9 }; // 爬窗戶要幾秒
+const SPIT_DEFS = {};
 const SWIPE_REACH = 2.0; // 在窗外抓得到窗內的人（站在窗邊修木板會被抓）
 const APPROACH = 0.92; // 拆木板時站在窗戶外面多遠（窗戶的中心算起）
 const EXPLODE_DEFS = {};
@@ -74,16 +89,24 @@ export function roundHp(r) {
   return r <= 9 ? 60 + 25 * (r - 1) : 260 * 1.07 ** (r - 9);
 }
 
-// 這一隻是哪一種：爬屍第 3 回合、跑屍第 4 回合、爆屍第 5 回合開始
+// 這一隻是哪一種：爬屍第 3 回合、跑屍第 4、爆屍第 5、吐酸屍第 8、盔甲屍第 9、尖叫者第 10 回合開始
 export function pickType(rng, r) {
-  const bloat = r >= 5 ? Math.min(0.1, 0.04 + (r - 5) * 0.005) : 0;
-  const crawl = r >= 3 ? 0.08 : 0;
-  const run = r >= 4 ? Math.min(0.25, (r - 3) * 0.04) : 0;
-  const x = rng.float();
-  if (x < bloat) return 'bloater';
-  if (x < bloat + crawl) return 'crawler';
-  if (x < bloat + crawl + run) return 'runner';
+  const mix = [
+    ['bloater', r >= 5 ? Math.min(0.1, 0.04 + (r - 5) * 0.005) : 0],
+    ['crawler', r >= 3 ? 0.08 : 0],
+    ['runner', r >= 4 ? Math.min(0.25, (r - 3) * 0.04) : 0],
+    ['spitter', r >= 8 ? 0.06 : 0],
+    ['armored', r >= 9 ? Math.min(0.12, 0.03 + (r - 9) * 0.01) : 0],
+    ['screamer', r >= 10 ? 0.05 : 0],
+  ];
+  let x = rng.float();
+  for (const [type, p] of mix) if ((x -= p) < 0) return type;
   return 'zombie';
+}
+
+// 野狗回合有幾隻
+export function dogCount(r, n = 1) {
+  return Math.round((6 + Math.floor(r / 3)) * (1 + 0.5 * (Math.max(1, n) - 1)));
 }
 
 // 霧屍走多快：前幾回合用走的，後面開始有小跑、跑的
@@ -98,8 +121,13 @@ function walkerSpeed(rng, r) {
 export function speedFor(type, rng, r) {
   if (type === 'runner') return rng.range(4.3, 4.8);
   if (type === 'crawler') return Math.min(1.8, 1 + 0.03 * r) * rng.range(0.9, 1.1);
+  if (type === 'screamer') return rng.range(3, 3.6);
+  if (type === 'dog') return rng.range(4.8, 5.2);
   const w = walkerSpeed(rng, r);
-  return type === 'bloater' ? Math.min(2.4, w * 0.8) : w;
+  if (type === 'bloater') return Math.min(2.4, w * 0.8);
+  if (type === 'spitter') return Math.min(2.6, w * 0.9);
+  if (type === 'armored') return Math.min(3, w);
+  return w;
 }
 
 // 一片木板要拆幾秒（回合越後面拆越快）
@@ -139,6 +167,16 @@ export function setupZombies(world) {
     box: { spot: first, uses: 0, moveAfter: rng.int(4, 9), roll: null, away: 0, next: -1 },
     over: null,
     overAt: null,
+    power: false, // 發電機開了沒
+    insta: 0, // 一擊必殺還剩幾秒
+    double: 0, // 雙倍分數還剩幾秒
+    drops: [], // 地上的掉落道具：{ kind, x, y, t 還剩幾秒 }
+    dropsRound: 0, // 這一回合掉了幾個
+    spits: [], // 飛行中的酸液
+    acids: [], // 地上的酸液：{ x, y, t, dur, r, dps, owner }
+    dogs: false, // 這一回合是野狗回合
+    dogRound: rng.int(5, 7), // 下一個野狗回合
+    lastKill: null, // 最後一隻死在哪裡（野狗回合結束時彈藥補滿掉在這裡）
   };
   world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
 }
@@ -217,7 +255,12 @@ export function giveWeapon(world, p, id) {
   p.slot = slot;
   p.swing = null;
   p.fireCd = Math.max(p.fireCd, 0.35);
-  // 同口徑的子彈補到這把槍的量（不會變少）
+  fillAmmo(world, p, id);
+  world.events.push({ type: 'zgun', id: p.id, weapon: id });
+}
+
+// 同口徑的子彈補到這把槍的量（不會變少）
+function fillAmmo(world, p, id) {
   const ammoId = ammoFor(id);
   const want = reserveFor(id) - ammoCount(p, ammoId);
   if (want > 0) {
@@ -231,11 +274,12 @@ export function giveWeapon(world, p, id) {
     }
     p.inv.push(...stacks(world, ammoId, left));
   }
-  world.events.push({ type: 'zgun', id: p.id, weapon: id });
 }
 
-function addPoints(world, p, n) {
+// 加減分數。earn：打殭屍、修窗戶這種賺來的（雙倍分數時 ×2）；退錢不算
+function addPoints(world, p, n, earn = true) {
   if (!p || p.kind !== 'player' || !n) return;
+  if (n > 0 && earn && world.zm.double > 0) n *= 2;
   p.pts = Math.min(9999999, (p.pts ?? 0) + n);
   if (n > 0) p.zearned = (p.zearned ?? 0) + n;
   world.events.push({ type: 'zpts', id: p.id, n });
@@ -269,7 +313,60 @@ export function zombieUse(world, p, t) {
     openBuyDoor(world, i, p);
   } else if (t.kind === 'zbox') {
     useBox(world, p);
+  } else if (t.kind === 'zperk') {
+    buyPerk(world, p, t.perk);
+  } else if (t.kind === 'zpower') {
+    if (zm.power) return;
+    zm.power = true;
+    emitNoise(world, GENERATOR.x + 0.5, GENERATOR.y + 0.5, 40, 'generator', p.id);
+    world.events.push({ type: 'zpower', by: p.id });
   }
+}
+
+// ---------- 能力飲料 ----------
+
+export function perkPrice(world, id) {
+  const k = PERKS[id];
+  return id === 'revive' && world.coop ? k.coopPrice : k.price;
+}
+
+function buyPerk(world, p, id) {
+  const zm = world.zm;
+  const k = PERKS[id];
+  if (!k) return;
+  if (id !== 'revive' && !zm.power) return notice(world, p, '沒有電：先去停屍間開發電機');
+  p.perks ??= [];
+  if (p.perks.includes(id)) return notice(world, p, `已經喝過${k.name}了`);
+  if (p.perks.length >= PERK_MAX) return notice(world, p, `能力飲料最多同時 ${PERK_MAX} 種`);
+  if (id === 'revive' && !world.coop && (p.zrevives ?? 0) >= ZM.selfRevives) return notice(world, p, `自救一場最多買 ${ZM.selfRevives} 次`);
+  const price = perkPrice(world, id);
+  if (p.pts < price) return notice(world, p, `分數不夠（要 ${price}）`);
+  addPoints(world, p, -price);
+  p.perks.push(id);
+  if (id === 'revive' && !world.coop) p.zrevives = (p.zrevives ?? 0) + 1;
+  const before = p.maxHp;
+  applyPerks(p);
+  if (p.maxHp > before) p.hp += p.maxHp - before; // 生命上限：多出來的那一段直接補滿
+  world.events.push({ type: 'zperk', id: p.id, perk: id });
+}
+
+// 照喝了哪些能力飲料設定數值（生命上限、換彈、射速、體力）
+export function applyPerks(p) {
+  const has = (k) => (p.perks ?? []).includes(k);
+  p.maxHp = has('jug') ? 250 : PLAYER.hp;
+  if (p.hp > p.maxHp) p.hp = p.maxHp;
+  p.reloadMul = has('speed') ? 0.5 : 1;
+  p.fireMul = has('tap') ? 0.75 : 1;
+  p.sprintMul = has('stamina') ? 1.07 : 1;
+  p.staminaMax = PLAYER.staminaMax * (has('stamina') ? 2 : 1);
+  if (p.stamina > p.staminaMax) p.stamina = p.staminaMax;
+}
+
+// 倒地、死掉：能力飲料全部沒了
+function clearPerks(p) {
+  if (!p.perks?.length) return;
+  p.perks = [];
+  applyPerks(p);
 }
 
 export function openBuyDoor(world, i, by) {
@@ -335,7 +432,7 @@ function updateBox(world, dt) {
     // 熊：退錢，箱子飛走，過一下在別的地方出現（可能是還沒開的區域）
     const owner = world.byId.get(r.owner);
     if (owner && owner.kind === 'player') {
-      addPoints(world, owner, BOX_PRICE);
+      addPoints(world, owner, BOX_PRICE, false);
       notice(world, owner, '抽到熊：分數退給你，箱子搬到別的地方了');
     }
     const s = BOX_SPOTS[box.spot];
@@ -386,12 +483,26 @@ export function zombieRepair(world, p, held, dt) {
 
 // ev0：這一步的事件從哪裡開始（world.js 傳進來）
 export function updateZombieMode(world, dt, ev0) {
-  const zm = world.zm;
   scoreEvents(world, ev0);
+  const mid = world.events.length;
   cleanup(world);
+  tick(world, dt);
+  scoreEvents(world, mid); // 這裡面才發生的（全場爆炸炸死的、酸液…）也要算，不然下一步就漏掉了
+}
+
+function tick(world, dt) {
+  const zm = world.zm;
   if (zm.over) return;
   updateBox(world, dt);
-  for (const p of world.players) regen(world, p, dt);
+  zm.insta = Math.max(0, zm.insta - dt);
+  zm.double = Math.max(0, zm.double - dt);
+  updateDrops(world, dt);
+  updateSpits(world, dt);
+  updateAcids(world, dt);
+  for (const p of world.players) {
+    if ((p.downed || p.dead) && p.perks?.length) clearPerks(p); // 倒地、死掉：能力飲料全部沒了（酸液、爆炸、咬…不管怎麼倒的）
+    regen(world, p, dt);
+  }
   if (!world.players.length) {
     if (zm.round > 0) gameOver(world, false); // 大家都走了
     return;
@@ -421,20 +532,30 @@ function startRound(world, r) {
   const zm = world.zm;
   zm.round = r;
   zm.state = 'active';
-  zm.toSpawn = roundCount(r, world.players.filter((p) => !p.result).length);
+  zm.dogs = r === zm.dogRound;
+  const n = world.players.filter((p) => !p.result).length;
+  zm.toSpawn = zm.dogs ? dogCount(r, n) : roundCount(r, n);
   zm.spawnT = 1.5;
+  zm.dropsRound = 0;
   for (const p of world.players) {
     if (p.result) continue;
     if (p.dead) respawn(world, p);
     p.zrepair = 0;
     if (r > 1) giveGrenade(world, p);
   }
-  world.events.push({ type: 'zround', round: r });
+  world.events.push({ type: 'zround', round: r, dogs: zm.dogs });
 }
 
 function endRound(world) {
   const zm = world.zm;
   if (zm.round >= ZM.maxRound) return gameOver(world, true);
+  // 野狗回合結束：最後一隻死的地方掉一個彈藥補滿，下一個野狗回合在 4～6 回合後
+  if (zm.dogs) {
+    const at = zm.lastKill ?? zombieSpawn(world);
+    addDrop(world, 'ammo', at.x, at.y);
+    zm.dogs = false;
+    zm.dogRound = zm.round + zm.rng.int(4, 6);
+  }
   zm.state = 'break';
   zm.timer = ZM.breakTime;
   world.events.push({ type: 'zroundEnd', round: zm.round });
@@ -481,6 +602,7 @@ function respawn(world, p) {
     }
   }
   spot ??= zombieSpawn(world);
+  clearPerks(p);
   Object.assign(p, zombieKit(world), {
     dead: false, hp: p.maxHp, downed: null, x: spot.x, y: spot.y, px: spot.x, py: spot.y, slot: 1, reloadT: 0, fireCd: 0.5, swing: null,
     gibbed: false, recentDmg: 0, using: null, regen: null, burn: null, blind: null, looting: null, reviving: null, bleeding: false, fracture: null,
@@ -515,12 +637,15 @@ function scoreEvents(world, ev0) {
     } else if (ev.type === 'death') {
       const t = world.byId.get(ev.id);
       if (!t || !t.horde) continue;
-      if (ENEMIES[t.type].explode && !t.exploded) {
+      world.zm.lastKill = { x: t.x, y: t.y };
+      // 全場爆炸炸死的爆屍不會再爆（不然會炸到人）
+      if (ENEMIES[t.type].explode && !t.exploded && ev.by !== NUKE.id) {
         t.exploded = true;
         explode(world, t, ev.by); // 會再推進新的事件（被炸死的殭屍），這個迴圈接著處理
       }
       const by = world.byId.get(ev.by);
       if (!by || by.kind !== 'player') continue;
+      maybeDrop(world, t.x, t.y);
       const h = lastHit.get(ev.id);
       addPoints(world, by, ZM.kill + (h && h.melee ? ZM.melee : h && h.headshot ? ZM.head : 0));
       by.zkills = (by.zkills ?? 0) + 1;
@@ -562,6 +687,7 @@ function cleanup(world) {
 // 出一隻：挑開著的區域的窗戶，離玩家越近越容易
 function spawnOne(world) {
   const zm = world.zm;
+  if (zm.dogs) return spawnDog(world);
   const open = zm.windows.filter((w) => zm.areas[w.area]);
   if (!open.length) return false;
   const live = world.players.filter((p) => !p.dead && !p.result);
@@ -582,9 +708,34 @@ function spawnOne(world) {
   const e = addEntity(world, combatant(makeBeast(type, { x: sx, y: sy, angle: Math.atan2(-w.dy, -w.dx) }, zm.rng)));
   const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
   Object.assign(e, {
-    horde: true, hp, maxHp: hp, lastHp: hp, speed: speedFor(type, zm.rng, zm.round), dmg: DMG[type],
+    horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type],
     zstate: 'out', win: w.i, tearT: 0, climbT: 0, groanT: zm.rng.range(1, 6), prog: { x: sx, y: sy, t: world.time },
   });
+  e.speed = e.baseSpeed = speedFor(type, zm.rng, zm.round);
+  return true;
+}
+
+// 野狗回合：野狗直接出現在開著的區域裡（離每個人 9 格以上的空地）
+function spawnDog(world) {
+  const zm = world.zm;
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  const areas = AREAS.filter((a) => zm.areas[a.id]);
+  let spot = null;
+  for (let k = 0; k < 40 && !spot; k++) {
+    const a = areas[zm.rng.int(0, areas.length - 1)];
+    const x = zm.rng.int(a.x, a.x + a.w - 1);
+    const y = zm.rng.int(a.y, a.y + a.h - 1);
+    if (world.map.isSolid(x, y)) continue;
+    const far = k < 30 ? 9 : 4;
+    if (live.some((p) => Math.hypot(p.x - x - 0.5, p.y - y - 0.5) < far)) continue;
+    spot = { x: x + 0.5, y: y + 0.5 };
+  }
+  if (!spot) return false;
+  const e = addEntity(world, combatant(makeBeast('dog', { x: spot.x, y: spot.y, angle: 0 }, zm.rng)));
+  const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL.dog));
+  Object.assign(e, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG.dog, zstate: 'in', win: -1, groanT: 99, prog: { x: spot.x, y: spot.y, t: world.time } });
+  e.speed = e.baseSpeed = speedFor('dog', zm.rng, zm.round);
+  world.events.push({ type: 'zdog', x: spot.x, y: spot.y });
   return true;
 }
 
@@ -594,14 +745,20 @@ function spawnOne(world) {
 export function updateZombie(world, e, dt) {
   const zm = world.zm;
   if (e.dead || e.despawn || !zm) return;
+  const def = ENEMIES[e.type];
+  e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1); // 尖叫者叫過：跑得更快
   if (e.zstate === 'in') {
     const t = nearestStanding(world, e);
     e.rageId = t ? t.id : null;
+    if (def.scream) scream(world, e, def, t, dt);
+    if (def.spit && spit(world, e, def, t, dt)) {
+      e.moveSpeed = 0;
+      return;
+    }
     updateBeast(world, e, dt);
     stuckCheck(world, e);
     return;
   }
-  const def = ENEMIES[e.type];
   const w = zm.windows[e.win];
   const bx = e.x;
   const by = e.y;
@@ -766,6 +923,146 @@ function stuckCheck(world, e) {
   world.zm.toSpawn++;
 }
 
+// ---------- 吐酸屍、尖叫者 ----------
+
+const RUSH = ENEMIES.screamer.scream.boost;
+
+// 吐酸屍：幾格外看得到你就停下來（低頭準備一下）吐一口酸液，落地變成一灘。回傳 true：這一步在吐（不移動）
+function spit(world, e, def, t, dt) {
+  const S = def.spit;
+  if (e.spitW) {
+    e.spitW.t += dt;
+    const tgt = world.byId.get(e.spitW.id);
+    if (standing(tgt) && e.spitW.t < S.windup * 0.7) {
+      turnToward(e, Math.atan2(tgt.y - e.y, tgt.x - e.x), e.turnRate * dt);
+      e.spitW.at = { x: tgt.x, y: tgt.y };
+    }
+    if (e.spitW.t >= S.windup) {
+      const at = e.spitW.at;
+      const d = Math.hypot(at.x - e.x, at.y - e.y);
+      world.zm.spits.push({ x: e.x, y: e.y, sx: e.x, sy: e.y, tx: at.x, ty: at.y, t: 0, dur: Math.max(0.15, d / S.speed), owner: e.id, type: e.type });
+      e.spitW = null;
+      e.spitReady = world.time + S.cooldown;
+    }
+    return true;
+  }
+  if (!t || e.bite || world.time < (e.spitReady ?? 0)) return false;
+  const d = Math.hypot(t.x - e.x, t.y - e.y);
+  if (d < S.min || d > S.max || !lineClear(world.map, OPAQUE, e.x, e.y, t.x, t.y)) return false;
+  e.spitW = { t: 0, id: t.id, at: { x: t.x, y: t.y } };
+  e.path = null;
+  world.events.push({ type: 'zspit', id: e.id, x: e.x, y: e.y });
+  return true;
+}
+
+// 飛行中的酸液：照直線飛到落點（拋過去，牆擋不住），落地變成一灘
+function updateSpits(world, dt) {
+  const zm = world.zm;
+  for (let i = zm.spits.length - 1; i >= 0; i--) {
+    const s = zm.spits[i];
+    s.t += dt;
+    const k = Math.min(1, s.t / s.dur);
+    s.x = s.sx + (s.tx - s.sx) * k;
+    s.y = s.sy + (s.ty - s.sy) * k;
+    if (k < 1) continue;
+    zm.spits.splice(i, 1);
+    const S = ENEMIES[s.type].spit;
+    zm.acids.push({ x: s.tx, y: s.ty, t: 0, dur: S.dur, r: S.radius, dps: S.dps, owner: s.owner, type: s.type });
+    emitNoise(world, s.tx, s.ty, 6, 'impact', s.owner);
+    world.events.push({ type: 'zacid', x: s.tx, y: s.ty });
+  }
+}
+
+// 地上的酸液：站在裡面每 0.5 秒扣一次血、走得慢（倒地的人不算）
+function updateAcids(world, dt) {
+  const zm = world.zm;
+  for (let i = zm.acids.length - 1; i >= 0; i--) {
+    zm.acids[i].t += dt;
+    if (zm.acids[i].t >= zm.acids[i].dur) zm.acids.splice(i, 1);
+  }
+  for (const p of world.players) {
+    if (!standing(p)) continue;
+    const a = zm.acids.find((k) => Math.hypot(p.x - k.x, p.y - k.y) <= k.r);
+    if (!a) {
+      p.acidT = 0;
+      continue;
+    }
+    p.zslow = world.time + 0.25;
+    p.acidT = (p.acidT ?? 0) + dt;
+    if (p.acidT < 0.5) continue;
+    p.acidT -= 0.5;
+    const def = (SPIT_DEFS[a.type] ??= { name: ENEMIES[a.type].spit.name, rarity: 'common' });
+    dealDamage(world, p, a.dps * 0.5, { id: a.owner, kind: 'npc', name: ENEMIES[a.type].name, type: a.type, x: a.x, y: a.y }, def, { fire: true });
+  }
+}
+
+// 尖叫者：看到附近有人，每隔幾秒尖叫一次，附近的殭屍跑得更快一陣子
+function scream(world, e, def, t, dt) {
+  const S = def.scream;
+  e.screamT = (e.screamT ?? world.zm.rng.range(2, 5)) - dt;
+  if (e.screamT > 0 || !t || Math.hypot(t.x - e.x, t.y - e.y) > 14) return;
+  e.screamT = world.zm.rng.range(S.every[0], S.every[1]);
+  emitNoise(world, e.x, e.y, 20, 'shriek', e.id);
+  world.events.push({ type: 'zscream', id: e.id, x: e.x, y: e.y });
+  for (const o of world.entities) if (o.horde && !o.dead && Math.hypot(o.x - e.x, o.y - e.y) <= S.radius) o.rushUntil = world.time + S.dur;
+}
+
+// ---------- 掉落道具 ----------
+
+function maybeDrop(world, x, y) {
+  const zm = world.zm;
+  if (zm.dogs || zm.dropsRound >= ZM.dropsPerRound || zm.rng.float() >= ZM.drop) return;
+  zm.dropsRound++;
+  addDrop(world, DROP_KINDS[zm.rng.int(0, DROP_KINDS.length - 1)], x, y);
+}
+
+export function addDrop(world, kind, x, y) {
+  world.zm.drops.push({ kind, x, y, t: ZM.dropLife });
+  world.events.push({ type: 'zdrop', kind, x, y });
+}
+
+// 走過去就撿到（大家一起生效）；放太久就消失
+function updateDrops(world, dt) {
+  const zm = world.zm;
+  for (let i = zm.drops.length - 1; i >= 0; i--) {
+    const d = zm.drops[i];
+    d.t -= dt;
+    const by = world.players.find((p) => standing(p) && Math.hypot(p.x - d.x, p.y - d.y) <= 0.9);
+    if (by) {
+      zm.drops.splice(i, 1);
+      pickDrop(world, d.kind, by);
+    } else if (d.t <= 0) zm.drops.splice(i, 1);
+  }
+}
+
+function pickDrop(world, kind, by) {
+  const zm = world.zm;
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  if (kind === 'ammo') {
+    for (const p of live) {
+      for (const w of p.weapons) {
+        if (!w) continue;
+        w.mag = WEAPONS[w.id].mag;
+        fillAmmo(world, p, w.id);
+      }
+      while (p.inv.reduce((s, it) => s + (it.id === 'throw_frag' ? it.n : 0), 0) < ZM.grenadesMax) giveGrenade(world, p);
+    }
+  } else if (kind === 'insta') zm.insta = ZM.powerTime;
+  else if (kind === 'double') zm.double = ZM.powerTime;
+  else if (kind === 'nuke') {
+    // 全場的殭屍都死掉（不算分數），每個人 +400
+    for (const e of world.entities.slice()) {
+      if (!e.horde || e.dead || e.despawn) continue;
+      dealDamage(world, e, e.hp + 1, { ...NUKE, x: e.x, y: e.y }, NUKE_DEF);
+    }
+    for (const p of live) addPoints(world, p, ZM.nukePts);
+  } else if (kind === 'carpenter') {
+    for (const w of zm.windows) world.map.setBlock(w.x, w.y, B.BOARDS_6);
+    for (const p of live) addPoints(world, p, ZM.carpenterPts);
+  }
+  world.events.push({ type: 'zpickup', kind, by: by.id });
+}
+
 // ---------- 給介面：面前的東西（containers.js 的 findInteractable 呼叫） ----------
 
 export function zombieTargetAt(world, p, x, y, b) {
@@ -784,6 +1081,12 @@ export function zombieTargetAt(world, p, x, y, b) {
     const other = d.areas.find((a) => !zm?.areas[a]) ?? d.areas[1];
     return { kind: 'zdoor', door: d.id, x, y, price: d.price, area: AREAS[other].name };
   }
+  if (b === B.PERK) {
+    const k = PERK_SPOTS.find((s) => s.x === x && s.y === y);
+    if (!k) return null;
+    return { kind: 'zperk', x, y, perk: k.perk, price: perkPrice(world, k.perk), has: (p.perks ?? []).includes(k.perk), power: Boolean(zm?.power) || k.perk === 'revive' };
+  }
+  if (b === B.GENERATOR) return { kind: 'zpower', x, y, on: Boolean(zm?.power) };
   if (b === B.MYSTERYBOX) {
     const r = zm?.box.roll;
     return { kind: 'zbox', x, y, price: BOX_PRICE, rolling: Boolean(r), mine: Boolean(r) && r.owner === p.id, ready: Boolean(r) && r.t >= ZM.boxRoll && !r.teddy, weapon: r && r.t >= ZM.boxRoll ? r.weapon : null };

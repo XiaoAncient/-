@@ -320,7 +320,7 @@ export function findInteractable(world, p) {
         const lock = lockAt(world, x, y);
         consider({ kind: 'locked', x, y, lock, key: keyFor(p, lock)?.id ?? null }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
       }
-      if (b === B.GENERATOR) consider({ kind: 'generator', x, y, started: world.raid ? world.raid.generatorAt >= 0 : false }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
+      if (b === B.GENERATOR && !world.zm) consider({ kind: 'generator', x, y, started: world.raid ? world.raid.generatorAt >= 0 : false }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
       // 大樓的大門、樓梯（市區）：按 E 傳送到另一邊
       if (b === B.ENTRANCE || b === B.STAIRS) {
         const portal = world.portalAt?.get(y * map.w + x);
@@ -332,7 +332,7 @@ export function findInteractable(world, p) {
       if (b === B.MAPTABLE) consider({ kind: 'read', what: 'maps', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       if (b === B.BOARD) consider({ kind: 'read', what: 'guide', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       // 殭屍模式：窗戶（按住 E 修）、牆上的槍、堵住的門、神秘箱
-      if (world.zm && b >= B.BOARDS_0 && b <= B.MYSTERYBOX) {
+      if (world.zm) {
         const z = zombieTargetAt(world, p, x, y, b);
         if (z) consider(z, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.2);
       }
