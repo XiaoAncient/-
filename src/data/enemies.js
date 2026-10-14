@@ -153,4 +153,26 @@ export const ENEMIES = {
     attack: { name: '尖叫者的抓咬', damage: 25, reach: 0.75, windup: 0.35, recover: 0.9, bleed: 0 },
     scream: { every: [9, 14], radius: 12, boost: 1.35, dur: 6 },
   },
+  // ---- 0.34 ----
+  // attack.shove：咬中把人推開幾格　tear：拆窗戶一次拆幾片
+  tank: {
+    name: '重屍', beast: true, horde: true, desc: '殭屍模式：第 12 回合開始出現。很大、很硬（生命是霧屍的 4 倍），走得慢；打一下很痛還會把人推開，拆窗戶一次拆兩片。',
+    hp: 240, radius: 0.5, speed: 1.6, walk: 0.7, turn: 2.8, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.15,
+    attack: { name: '重屍的重拳', damage: 55, reach: 0.9, windup: 0.6, recover: 1.3, bleed: 0, shove: 1.3 },
+    tear: 2,
+  },
+  // leap：飛撲（距離 min～max 格、中間沒有東西擋，蹲低 windup 秒後以 speed 直線撲過去；撲中 damage；cooldown 秒才能再撲）
+  jumper: {
+    name: '跳屍', beast: true, horde: true, desc: '殭屍模式：第 7 回合開始出現。在 3～7 格外先蹲低（看得到），再一下撲跳過來；看到牠蹲低就往旁邊閃。',
+    hp: 45, radius: 0.32, speed: 3.2, walk: 1, turn: 6, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '跳屍的撲咬', damage: 25, reach: 0.75, windup: 0.35, recover: 0.9, bleed: 0 },
+    leap: { name: '跳屍的飛撲', min: 3, max: 7, windup: 0.55, speed: 12, damage: 35, reach: 0.9, cooldown: 4 },
+  },
+  // grab：纏抱（貼到 reach 格內，準備 windup 秒後抓住；抓住的人每秒扣 dps，不能動、不能開槍，隊友把牠打死才放開）
+  grabber: {
+    name: '纏人屍', beast: true, horde: true, desc: '殭屍模式（只有合作才有）：第 11 回合開始出現。撲到人就抓住不放：被抓的人不能動、不能開槍，一直扣血，要隊友把牠打死才放開。',
+    hp: 65, radius: 0.34, speed: 3.3, walk: 1, turn: 5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '纏人屍的抓咬', damage: 20, reach: 0.75, windup: 0.4, recover: 1, bleed: 0 },
+    grab: { name: '纏人屍的纏抱', reach: 0.85, windup: 0.4, dps: 15, cooldown: 3 },
+  },
 };

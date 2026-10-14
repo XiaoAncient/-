@@ -23,8 +23,8 @@ const S = {
   muzzle: { id: 'id', weapon: 'gun', angle: 'ang', sx: 'pos', sy: 'pos', x: 'pos', y: 'pos', bow: 'bool', noise: 'noiseR', sup: 'bool' },
   slash: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang', reach: 'reach', hit: 'bool' },
   swing: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang' },
-  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', fire: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?' },
-  death: { id: 'id', by: 'id', x: 'pos', y: 'pos', angle: 'ang', gibbed: 'bool' },
+  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', fire: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?', tur: 'bool' },
+  death: { id: 'id', by: 'id', x: 'pos', y: 'pos', angle: 'ang', gibbed: 'bool', tur: 'bool' }, // tur：殭屍模式的機槍塔打的
   bulletEnd: { x: 'pos', y: 'pos', hit: 'hitKind' },
   extractOpen: { extract: 'sid', kind: 'exKind', x: 'pos', y: 'pos' },
   extractClose: { extract: 'sid', kind: 'exKind', x: 'pos', y: 'pos' },
@@ -88,6 +88,10 @@ const S = {
   zdoor: { door: 'sid', x: 'pos', y: 'pos', area: 'text', by: 'id' },
   zbox: { x: 'pos', y: 'pos', open: 'bool', leave: 'bool', arrive: 'bool' },
   zrespawn: { id: 'id', x: 'pos', y: 'pos' },
+  zleap: { id: 'id', x: 'pos', y: 'pos' }, // 跳屍蹲低準備撲
+  zgrab: { id: 'id', by: 'id', x: 'pos', y: 'pos' }, // 纏人屍抓住了誰
+  zturret: { id: 'id', x: 'pos', y: 'pos' }, // 放下機槍塔
+  zturretEnd: { x: 'pos', y: 'pos' }, // 機槍塔收掉
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）

@@ -13,7 +13,7 @@ import { extractDefs, extractStatus } from '../sim/raid.js';
 import { BOX_SPOTS, PERKS, PERK_SPOTS } from '../data/asylum.js';
 
 const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修' }; // 地上的掉落道具
-import { ZM, BOX_POOL } from '../sim/zombies.js';
+import { ZM, BOX_POOL, TURRET } from '../sim/zombies.js';
 
 const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
 
@@ -217,7 +217,7 @@ export class Renderer {
       for (const e of world.entities) if (e.kind === 'target') this.drawRangeTarget(e, ox, oy);
       for (const e of npcs) {
         if (e.dead) continue;
-        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e));
+        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), true, e.leapS?.phase === 'air' ? 1.3 : 1); // 跳屍在空中：畫大一點
         if (e.burn) this.drawBurning(...pos(e)); // 身上著火
         if (e.spitW) this.drawSpitting(...pos(e)); // 吐酸屍準備吐：嘴邊發綠光
       }
@@ -250,6 +250,8 @@ export class Renderer {
 
     // 倒地的人（合作模式）：腳下一圈紅色，被扶的時候變綠
     for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.downed && !e.dead) this.drawDowned(e, ox, oy);
+    // 被纏人屍抓住的人（殭屍模式）：腳下一圈紫色，一直閃
+    for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.pinned && !e.dead) this.drawPinned(e, ox, oy);
 
     // 5) 樹與灌木（會蓋住角色邊緣，所以後畫），然後是煙霧（蓋住煙裡面、後面的人）
     this.drawFoliage(ox, oy, px, py);
@@ -278,7 +280,7 @@ export class Renderer {
 
     if (this.target) this.drawTargetMarker(this.target, ox, oy);
     if (debug) this.drawDebug(vis, sx, sy, p, ox, oy);
-    if (mouse.inside && !p.dead) {
+    if (mouse.inside && !p.dead && !world.viewer) { // 觀戰中不畫準星
       this.drawCrosshair(mouse.x, mouse.y, this.crosshairGap(p));
       fx.drawMarker(ctx, mouse.x, mouse.y);
     }
@@ -286,14 +288,24 @@ export class Renderer {
     fx.update(frameDt);
   }
 
-  // 除錯用：把角色、武器、屍體、肉塊的圖放大排出來（網址加 ?autotest&sheet=1）
-  drawSpriteSheet() {
+  // 除錯用：把角色、武器、屍體、肉塊的圖放大排出來（網址加 ?autotest&sheet=1；sheet=zombies 只看殭屍模式的殭屍）
+  drawSpriteSheet(only = '') {
     const ctx = this.ctx;
     const S = this.sprites;
     ctx.fillStyle = '#3a3d34';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     const z = 2;
     const put = (img, x, y) => ctx.drawImage(img, x, y, img.width * z, img.height * z);
+    if (only === 'zombies') {
+      // 殭屍模式的殭屍：兩格動作和屍體，放大兩倍
+      ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank'].forEach((k, i) => {
+        const x = 8 + (i % 6) * 104;
+        const y = 10 + Math.floor(i / 6) * 170;
+        S.beast[k].forEach((img, f) => put(img, x + f * 50, y));
+        put(S.corpse[k], x, y + 70);
+      });
+      return;
+    }
     // 每種武器：拿在手上的樣子（玩家、別的玩家）和掉在地上的樣子，一排 12 種
     const types = Object.keys(S.soldier.player).filter((k) => k !== 'unarmed');
     types.forEach((t, i) => {
@@ -345,8 +357,9 @@ export class Renderer {
 
   // 野獸撲咬（往前的位移，像素）：準備時往後縮，撲下去時往前衝，再慢慢收回
   biteOffset(e) {
-    // 巨熊準備衝撞：往後縮、一直抖
+    // 巨熊準備衝撞：往後縮、一直抖；跳屍蹲低準備撲：一樣
     if (e.charge && e.charge.phase === 'windup') return -2 + Math.sin(this.frame * 1.7) * 1.2;
+    if (e.leapS && e.leapS.phase === 'windup') return -3 + Math.sin(this.frame * 1.9) * 1;
     const b = e.bite;
     const def = b && ENEMIES[e.type]?.attack;
     if (!def) return 0;
@@ -635,6 +648,18 @@ export class Renderer {
     ctx.restore();
   }
 
+  drawPinned(e, ox, oy) {
+    const ctx = this.ctx;
+    const pulse = 0.5 + 0.5 * Math.sin(this.frame * 0.3);
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(200,110,255,${(0.5 + pulse * 0.45).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(Math.round(e.x * TILE - ox), Math.round(e.y * TILE - oy), TILE * (0.7 + pulse * 0.1), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   drawDead(e, kind, ox, oy) {
     const ctx = this.ctx;
     const S = this.sprites;
@@ -750,7 +775,8 @@ export class Renderer {
     g.closePath();
   }
 
-  drawCharacter(spr, x, y, angle, shadow = true) {
+  // scale：畫大一點（跳屍跳在空中）
+  drawCharacter(spr, x, y, angle, shadow = true, scale = 1) {
     const ctx = this.ctx;
     const rx = Math.round(x);
     const ry = Math.round(y);
@@ -758,6 +784,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(rx, ry);
     ctx.rotate(angle);
+    if (scale !== 1) ctx.scale(scale, scale);
     ctx.drawImage(spr, -(spr.cx ?? 10), -(spr.cy ?? 10));
     ctx.restore();
   }
@@ -996,6 +1023,9 @@ export class Renderer {
             break;
           case B.PAP:
             this.drawPap(g, X, Y);
+            break;
+          case B.TURRETBOX:
+            this.drawTurretBox(g, X, Y);
             break;
           case B.BOARDS_0:
           case B.BOARDS_0 + 1:
@@ -1349,6 +1379,23 @@ export class Renderer {
     g.fillText('彈', X + 8, Y + 10.5);
   }
 
+  // 機槍塔箱：軍綠色的長木箱，上面畫著一座小機槍塔
+  drawTurretBox(g, X, Y) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 2, Y + 4, 14, 12);
+    g.fillStyle = '#34402e';
+    g.fillRect(X + 1, Y + 2, 14, 12);
+    g.fillStyle = '#4a5a3e';
+    g.fillRect(X + 1, Y + 2, 14, 2);
+    g.fillStyle = '#c8c4a8';
+    g.fillRect(X + 5, Y + 7, 4, 3); // 機槍塔的身體
+    g.fillRect(X + 9, Y + 8, 4, 1); // 槍管
+    g.fillRect(X + 5, Y + 10, 1, 2); // 腳架
+    g.fillRect(X + 8, Y + 10, 1, 2);
+    g.fillStyle = '#1e2418';
+    g.fillRect(X + 1, Y + 13, 14, 1);
+  }
+
   // 能力飲料機：彩色的販賣機，上面一個字（命、彈、速、救、耐）
   drawPerk(g, X, Y, x, y) {
     const k = PERK_SPOTS.find((s) => s.x === x && s.y === y);
@@ -1373,6 +1420,42 @@ export class Renderer {
   }
 
   // 殭屍模式：地上的酸液、飛行中的酸液、掉落道具、神秘箱
+  // 機槍塔：三腳架、轉來轉去的槍身，腳下一圈還剩多少時間（快沒了變紅）
+  drawTurret(k, ox, oy) {
+    const ctx = this.ctx;
+    const x = Math.round(k.x * TILE - ox);
+    const y = Math.round(k.y * TILE - oy);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.arc(1, 2, 6, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#2a2a2a';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * 6, Math.sin(a) * 6);
+      ctx.stroke();
+    }
+    const frac = Math.max(0, Math.min(1, k.t / TURRET.life));
+    ctx.strokeStyle = frac < 0.2 ? 'rgba(255,90,70,0.85)' : 'rgba(140,220,150,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, -Math.PI / 2, -Math.PI / 2 + frac * TAU);
+    ctx.stroke();
+    ctx.rotate(k.angle);
+    ctx.fillStyle = '#3e4636';
+    ctx.fillRect(-4, -3, 7, 6);
+    ctx.fillStyle = '#1d1d20';
+    ctx.fillRect(3, -1, 7, 2);
+    ctx.fillStyle = '#6a7458';
+    ctx.fillRect(-3, -2, 3, 2);
+    ctx.restore();
+  }
+
   drawZombieBits(ox, oy) {
     const zm = this.world.zm;
     if (!zm) return;
@@ -1388,6 +1471,7 @@ export class Renderer {
       ctx.fillStyle = '#a8e040';
       ctx.fillRect(Math.round(s.x * TILE - ox) - 2, Math.round(s.y * TILE - oy) - 2, 4, 4);
     }
+    for (const k of zm.turrets ?? []) this.drawTurret(k, ox, oy);
     for (const d of zm.drops ?? []) {
       if (d.t < 6 && Math.floor(this.frame / 6) % 2) continue; // 快消失了：閃爍
       const cx = Math.round(d.x * TILE - ox);

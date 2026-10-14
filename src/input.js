@@ -4,7 +4,7 @@ import { emptyInput } from './sim/world.js';
 // 會被遊戲使用的按鍵，按下時不讓瀏覽器做預設動作（例如捲動頁面）
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC', 'KeyE', 'KeyR', 'KeyQ', 'KeyH', 'KeyT',
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Space', 'Tab', 'F3', 'Backquote', 'KeyG', 'KeyV', 'KeyX', 'KeyF', 'KeyZ', 'KeyI',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Space', 'Tab', 'F3', 'Backquote', 'KeyG', 'KeyV', 'KeyX', 'KeyF', 'KeyZ', 'KeyI', 'KeyB',
 ]);
 
 function clamp(v, lo, hi) {
@@ -172,6 +172,7 @@ export class Input {
     cmd.reloadPressed = pressed.has('KeyR');
     cmd.ammoPressed = pressed.has('KeyT');
     cmd.healPressed = pressed.has('KeyH');
+    cmd.placePressed = !this.uiOpen && pressed.has('KeyB'); // 殭屍模式：放機槍塔
     if (pressed.has('Digit1')) cmd.slot = 0;
     else if (pressed.has('Digit2')) cmd.slot = 1;
     else if (pressed.has('Digit3')) cmd.slot = 2;

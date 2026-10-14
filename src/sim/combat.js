@@ -368,6 +368,7 @@ function flyBullet(world, b, step) {
   let target = null;
   for (const o of world.entities) {
     if (o.id === b.shooter || o.dead || o.hp === undefined || b.through?.includes(o.id)) continue;
+    if (world.zm && o.kind === 'player' && b.shooterKind === 'player') continue; // 殭屍模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住）
     // 目標剛好走進子彈所在位置也算命中
     const t = Math.hypot(o.x - b.x, o.y - b.y) < o.radius ? 0 : rayCircle(b.x, b.y, b.dx, b.dy, o.x, o.y, o.radius);
     if (t >= 0 && t < dist) {
@@ -409,6 +410,7 @@ function hitWithBullet(world, b, target) {
   const live = world.byId.get(b.shooter);
   const from = { x: b.ox ?? b.x - b.dx, y: b.oy ?? b.y - b.dy }; // 開槍的位置
   const source = live ? { ...live, ...from } : { id: b.shooter, kind: b.shooterKind ?? 'player', name: b.shooterName || '玩家', ...from };
+  if (b.turret) source.turret = true; // 殭屍模式的機槍塔打的（算放的人的，但不會有命中提示）
   // 霰彈的每顆彈丸只分攤一份基本磨損，不然一發鹿彈會比其他子彈多磨好幾倍
   applyDamage(world, target, dmg, b.pen, headshot, headshot ? headshotMult(def) : 1, source, def, 1 / (b.pellets || 1), b.shot || 0, b.quiet === true);
 }
@@ -517,7 +519,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   target.lastHitFrom = info.quiet ? roughFrom(world, target, source) : { x: source.x, y: source.y };
   world.events.push({
     type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true, fire: info.fire === true,
-    x: target.x, y: target.y, fromX: target.lastHitFrom.x, fromY: target.lastHitFrom.y,
+    x: target.x, y: target.y, fromX: target.lastHitFrom.x, fromY: target.lastHitFrom.y, tur: source.turret === true,
   });
   // 靶場的靶：打不死、護甲打不壞
   if (target.kind === 'target') {
@@ -593,6 +595,7 @@ function down(world, t, source, def) {
   t.bleeding = false;
   t.using = null;
   t.swing = null;
+  t.pinned = null; // 殭屍模式：倒地了，纏人屍放開
   t.reloadT = 0;
   t.aiming = false;
   t.sprinting = false;
@@ -646,9 +649,10 @@ function kill(world, target, source, def) {
   // 0.15 秒內吃到超過最大血量 1.1 倍才變肉塊：近距離霰彈全中、狙擊爆頭；一般步槍爆頭只會倒地
   target.gibbed = Boolean(source) && target.recentDmg >= target.maxHp * 1.1;
   if (target.kind === 'npc') emitNoise(world, target.x, target.y, DEATH_THUD, 'thud', target.id);
+  target.pinned = null; // 殭屍模式：被纏人屍抓著
   world.events.push({
     type: 'death', id: target.id, by: source ? source.id : -1, x: target.x, y: target.y,
-    angle: target.deathAngle, gibbed: target.gibbed,
+    angle: target.deathAngle, gibbed: target.gibbed, tur: source?.turret === true,
   });
   // 殭屍模式：沒有屍體可以搜，玩家死了等下一回合重來（結局由 zombies.js 決定）
   if (world.zm) return;

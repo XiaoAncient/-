@@ -1,7 +1,7 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES } from '../data/asylum.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
 import { windowOut, windowPair } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
@@ -10,7 +10,7 @@ import { combatant, addEntity } from './entity.js';
 import { makeBeast, updateBeast, separate } from './beasts.js';
 import { applyDamage, dealDamage } from './combat.js';
 import { emitNoise } from './noise.js';
-import { lineClear } from './visibility.js';
+import { lineClear, angleDiff } from './visibility.js';
 import { walkableLine } from './pathfind.js';
 import { moveCircle } from './collision.js';
 import { followPath, turnToward } from './ai.js';
@@ -55,15 +55,26 @@ export const ZM = {
   nukePts: 400, // 全場爆炸：每個人 +400
   carpenterPts: 200, // 木板全修：每個人 +200
   selfRevives: 3, // 單人「自救」一場最多買幾次
+  rescue: 100, // 打死抓著隊友的纏人屍：多拿這麼多分
 };
+
+// 機槍塔（車庫院子的機槍塔箱買，按 B 放在面前）：自動打附近看得到的殭屍，life 秒後收掉。每個人場上最多一座
+//   range 射程（格）　rpm 每分鐘幾發　turn 轉動速度（弧度/秒）　spread 散佈（度）　speed 子彈速度　pen 穿甲
+//   傷害跟著回合變強（turretDamage）；打死的分數算放的人的
+export const TURRET = { life: 60, range: 14, rpm: 480, turn: 8, spread: 3, speed: 80, pen: 3, weapon: 'lmg_556' };
+export function turretDamage(r) {
+  return Math.max(30, roundHp(r) * 0.15);
+}
 
 export { DROP_KINDS, DROP_NAMES }; // 掉落道具（data/asylum.js）
 const NUKE = { id: -2, kind: 'env', name: '全場爆炸', x: 0, y: 0 };
 const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
 
-const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35 };
-const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20 }; // 一下咬多少（100 血：被咬 3 下倒地）
-const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9 }; // 爬窗戶要幾秒
+const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1 };
+const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20 }; // 一下咬多少（100 血：被咬 3 下倒地）
+const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1 }; // 爬窗戶要幾秒
+const LEAP_DEFS = {};
+const GRAB_DEFS = {};
 const SPIT_DEFS = {};
 const SWIPE_REACH = 2.0; // 在窗外抓得到窗內的人（站在窗邊修木板會被抓）
 const APPROACH = 0.92; // 拆木板時站在窗戶外面多遠（窗戶的中心算起）
@@ -101,8 +112,9 @@ export function blastMul(r) {
   return Math.max(1, (roundHp(r) / roundHp(1)) * 0.55);
 }
 
-// 這一隻是哪一種：爬屍第 3 回合、跑屍第 4、爆屍第 5、吐酸屍第 8、盔甲屍第 9、尖叫者第 10 回合開始
-export function pickType(rng, r) {
+// 這一隻是哪一種：爬屍第 3 回合、跑屍第 4、爆屍第 5、跳屍第 7、吐酸屍第 8、盔甲屍第 9、尖叫者第 10、
+// 纏人屍第 11（只有合作：coop）、重屍第 12 回合開始
+export function pickType(rng, r, coop = false) {
   const mix = [
     ['bloater', r >= 5 ? Math.min(0.1, 0.04 + (r - 5) * 0.005) : 0],
     ['crawler', r >= 3 ? 0.08 : 0],
@@ -110,6 +122,9 @@ export function pickType(rng, r) {
     ['spitter', r >= 8 ? 0.06 : 0],
     ['armored', r >= 9 ? Math.min(0.12, 0.03 + (r - 9) * 0.01) : 0],
     ['screamer', r >= 10 ? 0.05 : 0],
+    ['jumper', r >= 7 ? Math.min(0.08, 0.03 + (r - 7) * 0.005) : 0],
+    ['grabber', coop && r >= 11 ? 0.04 : 0],
+    ['tank', r >= 12 ? Math.min(0.06, 0.02 + (r - 12) * 0.004) : 0],
   ];
   let x = rng.float();
   for (const [type, p] of mix) if ((x -= p) < 0) return type;
@@ -135,7 +150,10 @@ export function speedFor(type, rng, r) {
   if (type === 'crawler') return Math.min(1.8, 1 + 0.03 * r) * rng.range(0.9, 1.1);
   if (type === 'screamer') return rng.range(3, 3.6);
   if (type === 'dog') return rng.range(4.8, 5.2);
+  if (type === 'jumper') return rng.range(3, 3.4);
+  if (type === 'grabber') return rng.range(3.1, 3.5);
   const w = walkerSpeed(rng, r);
+  if (type === 'tank') return Math.min(1.9, w * 0.75);
   if (type === 'bloater') return Math.min(2.4, w * 0.8);
   if (type === 'spitter') return Math.min(2.6, w * 0.9);
   if (type === 'armored') return Math.min(3, w);
@@ -190,6 +208,8 @@ export function setupZombies(world) {
     dogs: false, // 這一回合是野狗回合
     dogRound: rng.int(5, 7), // 下一個野狗回合
     lastKill: null, // 最後一隻死在哪裡（野狗回合結束時彈藥補滿掉在這裡）
+    turrets: [], // 放下的機槍塔：{ id, owner, x, y, angle, t 還剩幾秒, cd }
+    turretSeq: 1,
   };
   world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
 }
@@ -387,6 +407,14 @@ export function zombieUse(world, p, t) {
     if (p.reloadSlot === p.slot) p.reloadT = 0;
     fillAmmo(world, p, cw.id);
     world.events.push({ type: 'zpap', id: p.id, weapon: cw.id, level: lv + 1 });
+  } else if (t.kind === 'zturret') {
+    // 機槍塔箱：買一座（身上最多帶一座），按 B 放下
+    if ((p.zturret ?? 0) > 0) return notice(world, p, '身上已經有一座機槍塔了（按 B 放下）');
+    if (p.pts < TURRET_PRICE) return notice(world, p, `分數不夠（要 ${TURRET_PRICE}）`);
+    addPoints(world, p, -TURRET_PRICE);
+    p.zturret = 1;
+    world.events.push({ type: 'zbuy', id: p.id, x: t.x + 0.5, y: t.y + 0.5 });
+    notice(world, p, '買了一座機槍塔：按 B 放在面前');
   } else if (t.kind === 'zperk') {
     buyPerk(world, p, t.perk);
   } else if (t.kind === 'zpower') {
@@ -579,8 +607,10 @@ function tick(world, dt) {
   updateDrops(world, dt);
   updateSpits(world, dt);
   updateAcids(world, dt);
+  updateTurrets(world, dt);
   for (const p of world.players) {
     if ((p.downed || p.dead) && p.perks?.length) clearPerks(p); // 倒地、死掉：能力飲料全部沒了（酸液、爆炸、咬…不管怎麼倒的）
+    if (p.pinned && !grabbing(world, p)) p.pinned = null; // 抓著他的纏人屍死了、放開了
     regen(world, p, dt);
   }
   if (!world.players.length) {
@@ -685,7 +715,7 @@ function respawn(world, p) {
   spot ??= zombieSpawn(world);
   clearPerks(p);
   Object.assign(p, zombieKit(world), {
-    dead: false, hp: p.maxHp, downed: null, x: spot.x, y: spot.y, px: spot.x, py: spot.y, slot: 1, reloadT: 0, fireCd: 0.5, swing: null,
+    dead: false, hp: p.maxHp, downed: null, pinned: null, x: spot.x, y: spot.y, px: spot.x, py: spot.y, slot: 1, reloadT: 0, fireCd: 0.5, swing: null,
     gibbed: false, recentDmg: 0, using: null, regen: null, burn: null, blind: null, looting: null, reviving: null, bleeding: false, fracture: null,
     stamina: p.staminaMax, exhausted: false, crouching: false, sprinting: false,
   });
@@ -730,6 +760,12 @@ function scoreEvents(world, ev0) {
       const h = lastHit.get(ev.id);
       addPoints(world, by, ZM.kill + (h && h.melee ? ZM.melee : h && h.headshot ? ZM.head : 0));
       by.zkills = (by.zkills ?? 0) + 1;
+      // 救了被纏人屍抓住的隊友（死的時候還抓著人；被抓的人可能在這一步已經先放開了）
+      const held = t.grab ? world.byId.get(t.grab.id) : null;
+      if (held && held !== by && held.kind === 'player') {
+        addPoints(world, by, ZM.rescue);
+        notice(world, by, `救了 ${held.name}（+${ZM.rescue}）`);
+      }
     }
   }
 }
@@ -782,7 +818,7 @@ function spawnOne(world) {
     w = open[i];
     break;
   }
-  const type = pickType(zm.rng, zm.round);
+  const type = pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2);
   const side = zm.rng.range(-1.2, 1.2);
   const sx = w.sx + (w.dy ? side : 0);
   const sy = w.sy + (w.dx ? side : 0);
@@ -831,6 +867,10 @@ export function updateZombie(world, e, dt) {
   if (e.zstate === 'in') {
     const dec = decoyNear(world, e);
     if (dec) {
+      // 誘餌娃娃：抓著人的纏人屍也會放開跑過去（丟誘餌娃娃可以救人）；正要撲、正要抓的也停下來
+      if (e.grab) releaseGrab(world, e, def);
+      e.grabW = null;
+      e.leapS = null;
       e.rageId = null;
       e.bite = null;
       const bx = e.x;
@@ -841,6 +881,7 @@ export function updateZombie(world, e, dt) {
       e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
       return;
     }
+    if (e.grab) return holdGrab(world, e, def, dt);
     const t = nearestStanding(world, e);
     e.rageId = t ? t.id : null;
     groan(world, e, dt); // 追過來的時候也會低吼（野狗是低咆）
@@ -849,6 +890,8 @@ export function updateZombie(world, e, dt) {
       e.moveSpeed = 0;
       return;
     }
+    if (def.leap && leap(world, e, def, t, dt)) return;
+    if (def.grab && grab(world, e, def, t, dt)) return;
     updateBeast(world, e, dt);
     stuckCheck(world, e);
     return;
@@ -911,9 +954,10 @@ function tear(world, e, def, w, d, dt) {
     e.tearT += dt;
     if (e.tearT >= tearTime(zm.round)) {
       e.tearT = 0;
-      world.map.setBlock(w.x, w.y, B.BOARDS_0 + n - 1);
+      const left = Math.max(0, n - (def.tear ?? 1)); // 重屍一次拆兩片
+      world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);
       emitNoise(world, w.x + 0.5, w.y + 0.5, 14, 'impact', e.id);
-      world.events.push({ type: 'zboard', x: w.x + 0.5, y: w.y + 0.5, n: n - 1 });
+      world.events.push({ type: 'zboard', x: w.x + 0.5, y: w.y + 0.5, n: left });
     }
   } else if (n === 0) {
     e.zstate = 'climb';
@@ -1030,6 +1074,189 @@ function stuckCheck(world, e) {
   if (world.time - e.prog.t < ZM.stuck) return;
   e.despawn = true;
   world.zm.toSpawn++;
+}
+
+// ---------- 跳屍、纏人屍 ----------
+
+// 跳屍：幾格外、中間沒有東西擋，就先蹲低（看得到），再朝你直線撲過去（牆擋得住）；撲中就咬。回傳 true：這一步在跳（不走路）
+function leap(world, e, def, t, dt) {
+  const L = def.leap;
+  const j = e.leapS;
+  if (j) {
+    j.t += dt;
+    if (j.phase === 'windup') {
+      const tgt = world.byId.get(j.id);
+      if (standing(tgt) && j.t < L.windup * 0.7) turnToward(e, Math.atan2(tgt.y - e.y, tgt.x - e.x), e.turnRate * 2 * dt);
+      e.moveSpeed = 0;
+      if (j.t >= L.windup) Object.assign(j, { phase: 'air', t: 0, dx: Math.cos(e.angle), dy: Math.sin(e.angle) });
+      return true;
+    }
+    if (j.phase === 'air') {
+      const step = Math.min(j.left, L.speed * dt);
+      const ox = e.x;
+      const oy = e.y;
+      moveCircle(world.map, e, j.dx * step, j.dy * step, e.radius);
+      const moved = Math.hypot(e.x - ox, e.y - oy);
+      j.left -= step;
+      e.moveSpeed = moved / dt;
+      const hit = world.players.find((q) => standing(q) && Math.hypot(q.x - e.x, q.y - e.y) <= e.radius + q.radius + L.reach * 0.5);
+      if (hit || j.left <= 1e-3 || moved < step * 0.4) {
+        world.events.push({ type: 'bite', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle, hit: Boolean(hit) });
+        if (hit) dealDamage(world, hit, L.damage, e, (LEAP_DEFS[e.type] ??= { name: L.name, rarity: 'common' }), { melee: true, bleed: 0 });
+        Object.assign(j, { phase: 'land', t: 0 });
+      }
+      return true;
+    }
+    // 落地：愣一下才能再動
+    e.moveSpeed = 0;
+    if (j.t >= 0.6) {
+      e.leapS = null;
+      e.leapReady = world.time + L.cooldown;
+    }
+    return true;
+  }
+  if (!t || e.bite || world.time < (e.leapReady ?? 0)) return false;
+  const d = Math.hypot(t.x - e.x, t.y - e.y);
+  if (d < L.min || d > L.max || !walkableLine(world.map, e.x, e.y, t.x, t.y, e.radius)) return false;
+  e.leapS = { phase: 'windup', t: 0, id: t.id, left: Math.min(L.max + 0.5, d + 0.6) };
+  e.path = null;
+  e.goal = null;
+  world.events.push({ type: 'zleap', id: e.id, x: e.x, y: e.y });
+  return true;
+}
+
+// 纏人屍：貼到人旁邊就撲上去（有一小段準備動作，看得到、躲得掉），抓住了就不放。
+// 旁邊要有別的隊友站著（能來救）才抓，不然只是一般的咬。回傳 true：這一步在抓（不走路）
+function grab(world, e, def, t, dt) {
+  const G = def.grab;
+  if (e.grabW) {
+    e.grabW.t += dt;
+    const tgt = world.byId.get(e.grabW.id);
+    if (standing(tgt) && e.grabW.t < G.windup * 0.6) turnToward(e, Math.atan2(tgt.y - e.y, tgt.x - e.x), e.turnRate * dt);
+    e.moveSpeed = 0;
+    if (e.grabW.t < G.windup) return true;
+    e.grabW = null;
+    const ok = standing(tgt) && !tgt.pinned && helpers(world, tgt) && Math.hypot(tgt.x - e.x, tgt.y - e.y) <= e.radius + tgt.radius + G.reach + 0.2 && lineClear(world.map, REACH_BLOCK, e.x, e.y, tgt.x, tgt.y);
+    if (!ok) {
+      e.grabReady = world.time + 1.2;
+      world.events.push({ type: 'bite', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle, hit: false });
+      return true;
+    }
+    e.grab = { id: tgt.id };
+    e.grabTick = 0;
+    tgt.pinned = { by: e.id };
+    tgt.sprinting = false;
+    tgt.swing = null;
+    tgt.reviving = null;
+    world.events.push({ type: 'zgrab', id: tgt.id, by: e.id, x: tgt.x, y: tgt.y });
+    return true;
+  }
+  if (!t || e.bite || t.pinned || world.time < (e.grabReady ?? 0) || !helpers(world, t)) return false;
+  if (Math.hypot(t.x - e.x, t.y - e.y) > e.radius + t.radius + G.reach || !lineClear(world.map, REACH_BLOCK, e.x, e.y, t.x, t.y)) return false;
+  e.grabW = { t: 0, id: t.id };
+  e.path = null;
+  e.goal = null;
+  world.events.push({ type: 'lunge', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle });
+  return true;
+}
+
+// 除了他，還有別的隊友站著（能來救他）
+function helpers(world, t) {
+  return world.players.some((q) => q !== t && standing(q));
+}
+
+// 他被哪一隻纏人屍抓著（沒有：null）
+function grabbing(world, p) {
+  const g = p.pinned ? world.byId.get(p.pinned.by) : null;
+  return g && !g.dead && !g.despawn && g.grab?.id === p.id ? g : null;
+}
+
+// 抓住了：貼在他身上，每 0.5 秒扣一次血。他倒地、死掉、被推開（重屍），或牠死掉，才放開
+function holdGrab(world, e, def, dt) {
+  const G = def.grab;
+  const t = world.byId.get(e.grab.id);
+  e.moveSpeed = 0;
+  if (!standing(t) || t.pinned?.by !== e.id || Math.hypot(t.x - e.x, t.y - e.y) > e.radius + t.radius + 1) return releaseGrab(world, e, def);
+  turnToward(e, Math.atan2(t.y - e.y, t.x - e.x), e.turnRate * dt);
+  e.grabTick += dt;
+  if (e.grabTick < 0.5) return;
+  e.grabTick -= 0.5;
+  dealDamage(world, t, G.dps * 0.5, e, (GRAB_DEFS[e.type] ??= { name: G.name, rarity: 'common' }), { melee: true, bleed: 0 });
+}
+
+// 放開抓著的人
+function releaseGrab(world, e, def) {
+  const t = world.byId.get(e.grab.id);
+  if (t && t.pinned?.by === e.id) t.pinned = null;
+  e.grab = null;
+  e.grabReady = world.time + def.grab.cooldown;
+}
+
+// ---------- 機槍塔 ----------
+
+// 按 B：把身上的機槍塔放在面前（已經放了一座：舊的收掉）
+export function placeTurret(world, p) {
+  const zm = world.zm;
+  if (!zm || zm.over || !standing(p)) return;
+  if (!((p.zturret ?? 0) > 0)) return notice(world, p, '沒有機槍塔（車庫院子的機槍塔箱買）');
+  const x = p.x + Math.cos(p.angle) * 0.9;
+  const y = p.y + Math.sin(p.angle) * 0.9;
+  if (world.map.isSolid(Math.floor(x), Math.floor(y)) || !lineClear(world.map, REACH_BLOCK, p.x, p.y, x, y)) return notice(world, p, '這裡放不下');
+  if (zm.turrets.some((k) => k.owner !== p.id && Math.hypot(k.x - x, k.y - y) < 0.9)) return notice(world, p, '離別的機槍塔太近了');
+  for (const k of zm.turrets.filter((k) => k.owner === p.id)) removeTurret(world, k);
+  zm.turrets.push({ id: zm.turretSeq++, owner: p.id, x, y, angle: p.angle, t: TURRET.life, cd: 0.6 });
+  p.zturret = 0;
+  world.events.push({ type: 'zturret', id: p.id, x, y });
+}
+
+function removeTurret(world, k) {
+  const zm = world.zm;
+  zm.turrets.splice(zm.turrets.indexOf(k), 1);
+  world.events.push({ type: 'zturretEnd', x: k.x, y: k.y });
+}
+
+// 每一座：時間到（或放的人離開了）就收掉；轉向最近的、看得到的殭屍，對準了就開槍
+function updateTurrets(world, dt) {
+  const zm = world.zm;
+  for (const k of zm.turrets.slice()) {
+    k.t -= dt;
+    k.cd -= dt;
+    const owner = world.byId.get(k.owner);
+    if (k.t <= 0 || !owner || owner.kind !== 'player' || owner.result) {
+      removeTurret(world, k);
+      continue;
+    }
+    let best = null;
+    let bd = TURRET.range;
+    for (const e of world.entities) {
+      if (!e.horde || e.dead || e.despawn) continue;
+      const d = Math.hypot(e.x - k.x, e.y - k.y);
+      if (d < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
+        bd = d;
+        best = e;
+      }
+    }
+    if (!best) continue;
+    const want = Math.atan2(best.y - k.y, best.x - k.x);
+    const diff = angleDiff(want, k.angle);
+    const step = TURRET.turn * dt;
+    k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
+    if (k.cd > 0 || Math.abs(angleDiff(want, k.angle)) > 0.12) continue;
+    k.cd = 60 / TURRET.rpm;
+    fireTurret(world, k, owner);
+  }
+}
+
+// 機槍塔開一槍：子彈算放的人的（分數、擊殺），但打到殭屍時不會有命中的提示（turret）
+function fireTurret(world, k, owner) {
+  const zm = world.zm;
+  const a = k.angle + zm.rng.range(-0.5, 0.5) * TURRET.spread * (Math.PI / 180);
+  world.bullets.push({
+    x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: TURRET.speed, left: TURRET.range + 2, traveled: 0,
+    shooter: owner.id, shooterName: owner.name, shooterKind: 'player', weapon: TURRET.weapon, pen: TURRET.pen, dmgMul: 1, hs: 0.1, pellets: 1,
+    dmg: turretDamage(zm.round), shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true,
+  });
+  world.events.push({ type: 'muzzle', id: -1, weapon: TURRET.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.5, y: k.y + Math.sin(k.angle) * 0.5 });
 }
 
 // ---------- 吐酸屍、尖叫者 ----------
@@ -1188,6 +1415,7 @@ export function zombieTargetAt(world, p, x, y, b) {
     const held = p.weapons.find((w) => w && w.id === wb.weapon);
     return { kind: 'zbuy', i, x, y, weapon: wb.weapon, price: wallPrice(wb, held), has: Boolean(held) };
   }
+  if (b === B.TURRETBOX) return { kind: 'zturret', x, y, price: TURRET_PRICE, has: (p.zturret ?? 0) > 0 };
   if (b === B.PAP) {
     const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
     const lv = cw ? papLevel(cw) : 0;

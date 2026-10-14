@@ -87,6 +87,10 @@ export const PAP_SPOT = at(45, 31);
 export const PAP_PRICES = [5000, 10000];
 export const AMMO_SPOTS = [at(1, 21), at(1, 13), at(28, 21), at(49, 1)];
 
+// 機槍塔箱（車庫院子）：花分數買一座機槍塔（身上最多帶一座），按 B 放在面前（玩法在 src/sim/zombies.js 的 TURRET）
+export const TURRET_SPOT = at(32, 20);
+export const TURRET_PRICE = 1500;
+
 // 掉落道具（打死殭屍偶爾掉，走過去就撿到，大家一起生效）
 export const DROP_KINDS = ['ammo', 'insta', 'double', 'nuke', 'carpenter'];
 export const DROP_NAMES = { ammo: '彈藥補滿', insta: '一擊必殺', double: '雙倍分數', nuke: '全場爆炸', carpenter: '木板全修' };

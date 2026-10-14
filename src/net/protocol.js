@@ -45,7 +45,7 @@ export function cleanCode(v) {
 }
 
 // 同一步收到好幾個輸入時合併：按鍵「剛按下」取聯集、方向和瞄準取最新的、背包操作串起來
-const PRESS = ['crouchPressed', 'interactPressed', 'firePressed', 'reloadPressed', 'ammoPressed', 'healPressed'];
+const PRESS = ['crouchPressed', 'interactPressed', 'firePressed', 'reloadPressed', 'ammoPressed', 'healPressed', 'placePressed'];
 export function mergeInputs(a, b) {
   const out = { ...b };
   for (const k of PRESS) out[k] = a[k] || b[k];

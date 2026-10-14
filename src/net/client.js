@@ -111,6 +111,7 @@ function applyEntity(world, e, o) {
       e.downed = o.dn === 1 ? (e.downed ?? { t: 0, revive: 0 }) : null;
     }
   }
+  if (e.kind === 'player') e.pinned = o.pn === 1 ? (e.pinned ?? {}) : null; // 被纏人屍抓住（畫面、提示用）
   const sw = Array.isArray(o.sw) && typeof o.sw[0] === 'string' && Object.hasOwn(MELEE, o.sw[0]) ? { weapon: o.sw[0], t: num(o.sw[1]), struck: true } : null;
   e.swing = sw;
   const dead = o.d === 1;
@@ -134,6 +135,8 @@ function applyEntity(world, e, o) {
     e.bite = o.bt !== undefined ? { t: Math.max(0, num(o.bt)), struck: true } : null;
     e.charge = o.cs === 1 ? { phase: 'windup' } : o.cs === 2 ? { phase: 'run' } : o.cs === 3 ? { phase: 'stun' } : null;
     e.spitW = o.sp === 1 ? {} : null;
+    e.leapS = o.lp === 1 ? { phase: 'windup' } : o.lp === 2 ? { phase: 'air' } : o.lp === 3 ? { phase: 'land' } : null;
+    e.grab = o.gb === 1 ? {} : null;
   } else if (typeof o.nm === 'string' && e !== world.player) {
     e.name = cleanName(o.nm);
   }
@@ -180,6 +183,7 @@ function applyMe(world, me) {
     : null;
   if (me.res && typeof me.res === 'object') p.result = cleanResult(me.res);
   if (Number.isInteger(me.za)) p.zammoRound = me.za;
+  p.zturret = me.zt === 1 ? 1 : 0; // 身上有沒有機槍塔
   if (Array.isArray(me.zp)) p.perks = [...new Set(me.zp.filter((k) => typeof k === 'string' && Object.hasOwn(PERKS, k)))].slice(0, PERK_MAX); // 殭屍模式：喝了哪些能力飲料
   if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
   if (me.inv && typeof me.inv === 'object') {
@@ -301,6 +305,10 @@ function applyZombies(world, z) {
     const dur = Math.max(1, Math.min(20, num(a[3], 6)));
     return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))) };
   });
+  // 機槍塔：位置、方向、還剩幾秒、誰放的
+  zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => ({
+    id: k[0], x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), t: Math.max(0, Math.min(120, num(k[4]))), owner: int(k[5], -1),
+  }));
 }
 
 // 地上的東西、屍體：位置、有幾件東西（內容要搜的時候才送）

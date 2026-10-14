@@ -45,6 +45,7 @@ const BLOCK_COLOR = {
   [B.PERK]: [230, 120, 200],
   [B.AMMOBOX]: [140, 170, 90],
   [B.PAP]: [170, 110, 230],
+  [B.TURRETBOX]: [110, 150, 120],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
 // 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）

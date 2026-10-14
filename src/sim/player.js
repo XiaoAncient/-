@@ -12,7 +12,7 @@ import { startGenerator } from './raid.js';
 import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
-import { zombieUse, zombieRepair } from './zombies.js';
+import { zombieUse, zombieRepair, placeTurret } from './zombies.js';
 
 const LOOT_RANGE = 2.0; // 離容器超過這麼遠就自動關掉搜刮
 const MAX_ACTIONS = 16; // 每個遊戲步最多處理幾個介面指令
@@ -37,6 +37,7 @@ export function sanitizeInput(input) {
     reloadPressed: i.reloadPressed === true,
     ammoPressed: i.ammoPressed === true,
     healPressed: i.healPressed === true,
+    placePressed: i.placePressed === true, // 殭屍模式：B 放機槍塔
     throw: typeof i.throw === 'string' && THROW_KINDS.includes(i.throw) ? i.throw : null, // G 手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈
     slot: i.slot === 0 || i.slot === 1 || i.slot === 2 ? i.slot : -1,
     actions: Array.isArray(i.actions) ? i.actions.slice(0, MAX_ACTIONS) : [],
@@ -61,6 +62,12 @@ export function updatePlayer(world, p, rawInput, dt) {
   const input = sanitizeInput(rawInput);
   blindTick(p, dt); // 閃光彈：倒地的時候也照樣恢復
   if (p.downed) return updateDowned(world, p, input, dt);
+  // 殭屍模式：被纏人屍抓住了（牠死了、放開了就沒事）
+  if (p.pinned) {
+    const g = world.byId.get(p.pinned.by);
+    if (!g || g.dead || g.despawn || g.grab?.id !== p.id) p.pinned = null;
+    else return updatePinned(world, p, input, dt);
+  }
 
   // 背包、搜刮的操作（由介面送來的指令）。先處理，才會作用在玩家剛剛看到的狀態上
   for (const a of input.actions) applyAction(world, p, a);
@@ -80,6 +87,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   if (input.ammoPressed) cycleAmmo(world, p);
   if (p.throwCd > 0) p.throwCd -= dt;
   if (input.throw) throwItem(world, p, input.throw, input.aimX, input.aimY);
+  if (input.placePressed && world.zm) placeTurret(world, p); // 殭屍模式：B 放機槍塔
   if (input.healPressed) {
     const uid = quickHealChoice(p);
     if (uid !== null) startUse(world, p, uid);
@@ -194,7 +202,7 @@ export function updatePlayer(world, p, rawInput, dt) {
         startGenerator(world, p);
       } else if (t && t.kind === 'portal') {
         usePortal(world, p, t.portal);
-      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap')) {
+      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret')) {
         zombieUse(world, p, t);
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });
@@ -262,6 +270,23 @@ function updateDowned(world, p, input, dt) {
   moveCircle(world.map, p, p.vx * dt, p.vy * dt, p.radius);
   p.moving = Math.hypot(p.x - bx, p.y - by) / dt > 0.3;
   stepNoise(world, p, Math.hypot(p.x - bx, p.y - by), NOISE.crouch);
+}
+
+// 被纏人屍抓住：不能動、不能開槍、不能用東西，只能轉頭（換彈照樣換完）。要隊友把牠打死
+function updatePinned(world, p, input, dt) {
+  updateWeaponTimers(world, p, dt);
+  if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
+    const dx = input.aimX - p.x;
+    const dy = input.aimY - p.y;
+    if (dx * dx + dy * dy > 0.01) p.angle = Math.atan2(dy, dx);
+  }
+  p.vx = 0;
+  p.vy = 0;
+  p.moving = false;
+  p.sprinting = false;
+  p.aiming = false;
+  p.fireBuffer = 0;
+  p.zrepairT = 0;
 }
 
 // H 鍵沒有東西可以用：照真正缺的東西提示

@@ -68,6 +68,24 @@ const VOICES = {
     alert: { f0: [380, 430], f1: 1.6, dur: [1, 1.2], v: 'a', v2: 'i', rat: 0, vib: 7, vibD: 0.06, br: 0.35, lp: 5500, vol: 0.28, fm: 1.15, harsh: 1.5 },
     death: { f0: [300, 340], f1: 0.4, dur: [0.6, 0.7], v: 'a', v2: 'u', rat: 18, ratD: 0.5, vib: 6, br: 0.4, lp: 4000, vol: 0.45, fm: 1.15 },
   },
+  // 重屍：很低、很粗的吼聲（共振峰低：很大隻）
+  tank: {
+    idle: { f0: [45, 58], f1: 0.8, dur: [1.4, 1.9], v: 'o', v2: 'u', rat: 16, ratD: 0.85, vib: 2, br: 0.3, lp: 800, vol: 0.45, fm: 0.75 },
+    alert: { f0: [70, 82], f1: 1.15, dur: [0.7, 0.9], v: 'a', v2: 'o', rat: 20, ratD: 0.9, vib: 3, br: 0.35, lp: 1100, vol: 0.6, fm: 0.75 },
+    death: { f0: [55, 62], f1: 0.5, dur: [1.1, 1.4], v: 'o', v2: 'u', rat: 14, ratD: 0.9, vib: 2, br: 0.4, lp: 800, vol: 0.5, fm: 0.75 },
+  },
+  // 跳屍：尖細、急促的嘶吼
+  jumper: {
+    idle: { f0: [170, 210], f1: 1.15, dur: [0.35, 0.5], v: 'e', v2: 'i', rat: 44, ratD: 0.6, vib: 9, br: 0.55, lp: 3800, vol: 0.3, fm: 1.1 },
+    alert: { f0: [320, 380], f1: 1.5, dur: [0.4, 0.5], v: 'a', v2: 'i', rat: 0, vib: 10, vibD: 0.05, br: 0.45, lp: 5200, vol: 0.34, fm: 1.1, harsh: 1.3 },
+    death: { f0: [220, 250], f1: 0.45, dur: [0.45, 0.55], v: 'e', v2: 'u', rat: 30, ratD: 0.6, vib: 7, br: 0.5, lp: 3000, vol: 0.4, fm: 1.1 },
+  },
+  // 纏人屍：濕濕的、咕嚕咕嚕的喘氣
+  grabber: {
+    idle: { f0: [75, 95], f1: 0.95, dur: [1, 1.3], v: 'er', v2: 'u', rat: 34, ratD: 0.75, vib: 4, br: 0.6, lp: 1500, vol: 0.34, bubbles: 5 },
+    alert: { f0: [120, 140], f1: 1.35, dur: [0.5, 0.6], v: 'o', v2: 'a', rat: 36, ratD: 0.7, vib: 5, br: 0.6, lp: 2200, vol: 0.45, bubbles: 3 },
+    death: { f0: [90, 100], f1: 0.55, dur: [0.7, 0.9], v: 'er', v2: 'u', rat: 24, ratD: 0.8, vib: 4, br: 0.6, lp: 1300, vol: 0.4, bubbles: 6 },
+  },
   dog: {
     idle: { f0: [85, 95], f1: 1, dur: [0.6, 0.8], v: 'u', v2: 'u', rat: 30, ratD: 0.9, vib: 3, br: 0.3, lp: 900, vol: 0.32, fm: 1.4 },
     alert: { f0: [80, 90], f1: 1.1, dur: [0.55, 0.65], v: 'u', v2: 'o', rat: 32, ratD: 0.95, vib: 4, br: 0.4, lp: 1200, vol: 0.45, fm: 1.4 },
@@ -429,13 +447,17 @@ export class Sound {
       else if (ev.type === 'zpickup') this.pickupJingle(ev.kind);
       else if (ev.type === 'zdog') this.dogSpawn(world, ev, p);
       else if (ev.type === 'zspit') this.spitHork(world, ev, p);
+      else if (ev.type === 'zleap') this.leapCrouch(world, ev, p);
+      else if (ev.type === 'zgrab') this.grabbed(world, ev, p);
+      else if (ev.type === 'zturret') this.turretDeploy(world, ev, p);
+      else if (ev.type === 'zturretEnd') this.turretDown(world, ev, p);
       else if (ev.type === 'zacid') this.acidSplat(world, ev, p);
       else if (ev.type === 'zscream') this.scream(world, ev, p);
       else if (ev.type === 'zover') this.tone(flat, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
       else if (ev.type === 'hit' && ev.bounced) {
         if (ev.by === p.id || ev.id === p.id) bounce++;
       } else if (ev.type === 'hit') {
-        if (ev.by === p.id && ev.id !== p.id && !ev.fire) {
+        if (ev.by === p.id && ev.id !== p.id && !ev.fire && !ev.tur) { // 機槍塔打中的不算（一直響會很吵）
           confirm++;
           confirmHead = confirmHead || ev.headshot || ev.crit;
         }
@@ -1060,6 +1082,41 @@ export class Sound {
     if (!s) return;
     this.creature(s, 'spitter', 'alert');
     this.noise2(s, { dur: 0.2, attack: 0.02, vol: 0.4, filter: 'bandpass', freq: 1300, q: 1.2, at: 0.25 });
+  }
+
+  // 跳屍蹲低準備撲：尖叫一聲（聽到就往旁邊閃）
+  leapCrouch(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 20);
+    if (!s) return;
+    this.creature(s, 'jumper', 'alert');
+    this.noise2(s, { dur: 0.12, attack: 0.04, vol: 0.25, filter: 'bandpass', freq: 900, q: 1.5, at: 0.35 });
+  }
+
+  // 纏人屍抓住人：濕濕的一聲抓住；被抓的、隊友都聽得到一聲警告
+  grabbed(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30) ?? { vol: 0.3, pan: 0, cutoff: 3000, dist: 30, wet: 0.4 };
+    this.noise2(s, { dur: 0.18, attack: 0.003, vol: 0.6, filter: 'bandpass', freq: 600, q: 1 });
+    this.creature(s, 'grabber', 'alert');
+    const flat = { vol: 1, pan: 0, wet: 0.1 };
+    for (const [f, at] of [[740, 0], [554, 0.14], [740, 0.28]]) this.tone(flat, 'square', f, f, 0.1, 0.05, 3000, at);
+  }
+
+  // 放下機槍塔：金屬架子打開、上膛
+  turretDeploy(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 18);
+    if (!s) return;
+    this.noise2(s, { dur: 0.06, vol: 0.5, filter: 'bandpass', freq: 2200, q: 2 });
+    this.tone(s, 'square', 300, 180, 0.08, s.vol * 0.15, 2500, 0.05);
+    this.noise2(s, { dur: 0.05, vol: 0.6, filter: 'bandpass', freq: 3000, q: 2, at: 0.25 });
+    this.tone(s, 'sine', 880, 1320, 0.15, s.vol * 0.12, 6000, 0.4);
+  }
+
+  // 機槍塔收掉：往下的嗶一聲
+  turretDown(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 18);
+    if (!s) return;
+    this.tone(s, 'sine', 990, 440, 0.35, s.vol * 0.15, 5000);
+    this.noise2(s, { dur: 0.08, vol: 0.4, filter: 'bandpass', freq: 1500, q: 2, at: 0.3 });
   }
 
   // 酸液落地：濕濕的一聲，再嘶嘶冒煙

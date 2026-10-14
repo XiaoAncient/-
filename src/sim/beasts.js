@@ -587,6 +587,8 @@ function strike(world, e, def) {
   emitNoise(world, target.x, target.y, NOISE.meleeHit, 'meleeHit', e.id);
   ATTACK_DEFS[e.type] ??= { name: a.name, rarity: def.boss ? 'legendary' : 'common' };
   dealDamage(world, target, e.dmg ?? a.damage, e, ATTACK_DEFS[e.type], { melee: true, bleed: a.bleed }); // e.dmg：殭屍模式每一隻的傷害
+  // 很重的一下（殭屍模式的重屍）：把人推開
+  if (a.shove && !target.dead && !target.downed) moveCircle(world.map, target, Math.cos(e.angle) * a.shove, Math.sin(e.angle) * a.shove, target.radius);
 }
 
 // 聽覺：玩家的聲音（腳步、開槍、開門…）會引過去；別的敵人的聲音不理會，

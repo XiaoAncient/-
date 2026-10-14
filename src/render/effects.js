@@ -133,7 +133,7 @@ export class Effects {
             this.hurtArcs.push({ angle: Math.atan2(ev.fromY - p.y, ev.fromX - p.x), age: 0 });
             this.hurtFlash = 1;
           }
-          if (ev.by === p.id && ev.id !== p.id && !ev.fire) {
+          if (ev.by === p.id && ev.id !== p.id && !ev.fire && !ev.tur) { // 機槍塔打中的不畫命中記號
             this.marker = { age: 0, head: ev.headshot && !ev.bounced, kill: false, bounced: ev.bounced };
             if (this.settings.damageNumbers) this.addNumber(ev);
           }
@@ -152,7 +152,7 @@ export class Effects {
             // 倒地：血從身體下面慢慢擴散（屍體往中彈方向倒，血在身體中段）
             this.decals.push({ x: ev.x + Math.cos(ev.angle) * 0.3, y: ev.y + Math.sin(ev.angle) * 0.3, r: 2, a: 0.65, grow: 7 });
           }
-          if (ev.by === p.id && ev.id !== p.id && this.marker) this.marker.kill = true;
+          if (ev.by === p.id && ev.id !== p.id && this.marker && !ev.tur) this.marker.kill = true;
           break;
         case 'explode': {
           // 手榴彈爆炸：火光、火花、煙、地上燒焦的痕跡；離得近鏡頭會晃

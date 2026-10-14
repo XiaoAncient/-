@@ -4,9 +4,10 @@ import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
-import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon } from './sim/zombies.js';
+import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret } from './sim/zombies.js';
 import { PAP } from './sim/stats.js';
 import { PERKS } from './data/asylum.js';
+import { ENEMIES } from './data/enemies.js';
 import { cleanAttachments } from './data/attachments.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
@@ -136,6 +137,7 @@ let saveSig = ''; // 上次存檔的內容（沒變就不用再存）
 let syncT = 0;
 let raidKills = 0;
 let zombieEndAt = 0; // 殭屍模式結束的時間（看一下再顯示結算）
+let zombieWatching = false; // 殭屍模式（合作）死了：已經請房主讓我看隊友了
 let raidStartMs = 0;
 let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
@@ -909,6 +911,11 @@ window.addEventListener('keydown', (e) => {
     else if ((e.code === 'ArrowRight' || e.code === 'KeyD') && net) net.watch(1);
     return;
   }
+  // 殭屍模式（合作）死了：A、D（或 ← →）換一個隊友看
+  if (state === 'playing' && world.zm && net && world.player.dead && !world.player.result) {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') net.watch(-1);
+    else if (e.code === 'ArrowRight' || e.code === 'KeyD') net.watch(1);
+  }
   // 商人、工作檯的面板：ESC、E、Tab 關閉
   if (shop.open && state === 'playing' && (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Tab')) {
     shop.close();
@@ -1069,7 +1076,11 @@ function startLoop() {
     // 內插：單人用遊戲邏輯的進度；連線用「離上次收到畫面狀態過了多久」
     const alpha = mode === 'net' ? Math.min(1, (performance.now() - world.snapAt) / (SIM_DT * 1000)) : acc / SIM_DT;
     // 觀戰中：畫面、小地圖、聲音都跟著正在看的人
-    world.viewer = state === 'spectate' && world.watch ? world.byId.get(world.watch.id) ?? null : null;
+    // 殭屍模式（合作）死了：等下一回合的時候也跟著還活著的隊友看（A、D 換人）
+    const zdead = Boolean(world.zm) && mode === 'net' && Boolean(net) && state === 'playing' && world.player.dead && !world.player.result;
+    if (zdead && !zombieWatching) net.watch(0);
+    zombieWatching = zdead;
+    world.viewer = (state === 'spectate' || zdead) && world.watch ? world.byId.get(world.watch.id) ?? null : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
     if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? profile.quickbar : null });
     updateGuide(dt, uiOpen);
@@ -1215,16 +1226,25 @@ function runAutotest() {
       p.fireCd = 0;
     }
     if (world.zm && params.get('zlineup') === '1') {
-      const types = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog'];
-      world.entities.filter((e) => e.horde && !e.dead).slice(0, types.length).forEach((e, i) => {
+      const types = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank'];
+      const lined = world.entities.filter((e) => e.horde && !e.dead).slice(0, types.length);
+      lined.forEach((e, i) => {
         e.type = types[i];
+        e.radius = ENEMIES[types[i]].radius ?? e.radius;
         e.zstate = 'in';
-        e.x = e.px = p.x - 7 + i * 2;
-        e.y = e.py = p.y - 4;
+        e.x = e.px = p.x - 10 + i * 2;
+        e.y = e.py = p.y - num('zrow', 4); // zrow：排在前面幾格
         e.angle = e.pangle = Math.PI / 2;
         e.speed = e.baseSpeed = 0;
+        e.bite = null;
       });
-      for (const e of world.entities) if (e.horde && !types.includes(e.type)) e.despawn = true;
+      for (const e of world.entities) if (e.horde && !lined.includes(e)) e.despawn = true;
+    }
+    // zturret=1：面前放一座機槍塔（看外觀）
+    if (world.zm && params.get('zturret') === '1') {
+      p.angle = -Math.PI / 4;
+      p.zturret = 1;
+      placeTurret(world, p);
     }
     // crouch=1：蹲下；hp=數字：設定生命（看血量警告）
     if (params.get('crouch') === '1') p.crouching = true;
@@ -1307,9 +1327,9 @@ function runAutotest() {
     renderer.target = p.looting === null && !inv.open ? findInteractable(world, p) : null;
     hud.setPrompt(renderer.target);
     renderer.render(1, 0, mouse, debug);
-    if (params.get('sheet') === '1') {
+    if (params.get('sheet') === '1' || params.get('sheet') === 'zombies') {
       hud.setVisible(false);
-      renderer.drawSpriteSheet();
+      renderer.drawSpriteSheet(params.get('sheet') === 'zombies' ? 'zombies' : '');
     }
     const inWall = world.map.isSolid(Math.floor(p.x), Math.floor(p.y));
     const states = {};

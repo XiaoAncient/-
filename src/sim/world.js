@@ -41,6 +41,7 @@ export function emptyInput() {
     reloadPressed: false,
     ammoPressed: false, // 切換子彈種類
     healPressed: false, // 快速治療
+    placePressed: false, // 殭屍模式：按 B 放機槍塔
     throw: null, // 丟投擲物：'frag' 手榴彈、'smoke' 煙霧彈
     slot: -1, // 切換武器（0 = 主武器，1 = 副武器，2 = 近戰武器）
     actions: [], // 背包、搜刮的操作：{ op: 'take' | 'takeAll' | 'store' | 'equip' | 'unequip' | 'use' | 'drop' | 'unload', ... }
@@ -304,7 +305,7 @@ export function addPlayer(world, opts = {}) {
     boost: null, // 提神中：{ t, free, regen }（腎上腺素、能量飲料）
   }));
   if (!p.weapons[0]) p.slot = p.weapons[1] ? 1 : p.melee ? 2 : 0;
-  if (zm) Object.assign(p, { pts: ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [] }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
+  if (zm) Object.assign(p, { pts: ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [], zturret: 0, pinned: null }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
   world.players.push(p);
   world.events.push({ type: 'join', id: p.id, name: p.name });
   return p;

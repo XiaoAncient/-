@@ -41,8 +41,8 @@ const EVENT_RADIUS = { zap: 30, zblast: 30, zchain: 40, throw: 12, land: 16, lun
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain']);
+const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -564,6 +564,7 @@ export class GameHost {
     if (this.world.zm) {
       me.zp = p.perks ?? []; // 殭屍模式：喝了哪些能力飲料
       me.za = p.zammoRound ?? -1; // 哪一回合用過彈藥箱
+      me.zt = p.zturret ?? 0; // 身上有沒有機槍塔
     }
     return me;
   }
@@ -587,6 +588,7 @@ function encodeZombies(world) {
     dr: zm.drops.slice(0, 16).map((d) => [DROP_KINDS.indexOf(d.kind), r3(d.x), r3(d.y), r3(d.t)]),
     sp: zm.spits.slice(0, 32).map((s) => [r3(s.x), r3(s.y)]),
     ac: zm.acids.slice(0, 32).map((a) => [r3(a.x), r3(a.y), r3(a.t), a.dur, a.r]),
+    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), r3(k.t), k.owner]), // 機槍塔
   };
 }
 
@@ -611,10 +613,13 @@ export function encodeEntity(e) {
     if (e.bite) o.bt = r3(e.bite.t);
     if (e.charge) o.cs = { windup: 1, run: 2, stun: 3 }[e.charge.phase] ?? 4; // 巨熊衝撞的階段（畫面用）
     if (e.spitW) o.sp = 1; // 吐酸屍準備吐（畫面用）
+    if (e.leapS) o.lp = e.leapS.phase === 'windup' ? 1 : e.leapS.phase === 'air' ? 2 : 3; // 跳屍：蹲低、在空中、落地
+    if (e.grab || e.grabW) o.gb = 1; // 纏人屍：抓著人（或正要抓）
   } else {
     o.nm = e.name;
     if (e.crouching) o.cr = 1; // 蹲著（外觀）
     if (e.downed) o.dn = 1; // 倒地（合作模式）
+    if (e.pinned) o.pn = 1; // 被纏人屍抓住（殭屍模式）
   }
   return o;
 }
