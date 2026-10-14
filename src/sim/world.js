@@ -42,6 +42,7 @@ export function emptyInput() {
     ammoPressed: false, // 切換子彈種類
     healPressed: false, // 快速治療
     placePressed: false, // 殭屍模式：按 B 放機槍塔
+    ping: null, // 標記（滑鼠中鍵）：{ k 哪一種, x, y }
     throw: null, // 丟投擲物：'frag' 手榴彈、'smoke' 煙霧彈
     slot: -1, // 切換武器（0 = 主武器，1 = 副武器，2 = 近戰武器）
     actions: [], // 背包、搜刮的操作：{ op: 'take' | 'takeAll' | 'store' | 'equip' | 'unequip' | 'use' | 'drop' | 'unload', ... }

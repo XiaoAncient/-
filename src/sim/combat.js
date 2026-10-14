@@ -592,7 +592,7 @@ export const FRIENDLY_FIRE = 0.5;
 export const ZOMBIE_MELEE = 2.5;
 
 // 合作模式的倒地：time 倒地多久沒人扶就死、revive 隊友按住 E 幾秒扶起來、hp 扶起來剩多少血、range 要站多近、crawl 爬的速度（走路的幾倍）
-export const DOWNED = { time: 30, revive: 5, hp: 30, range: 1.4, crawl: 0.3 };
+export const DOWNED = { time: 30, revive: 3, hp: 30, range: 1.4, crawl: 0.3 };
 
 // 還有隊友能來扶（活著、沒倒地、還在這一局）才會倒地，不然就直接死
 function canDown(world, t) {

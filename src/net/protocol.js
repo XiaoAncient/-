@@ -51,13 +51,14 @@ export function mergeInputs(a, b) {
   for (const k of PRESS) out[k] = a[k] || b[k];
   out.slot = b.slot >= 0 ? b.slot : a.slot;
   out.throw = b.throw ?? a.throw ?? null;
+  out.ping = b.ping ?? a.ping ?? null;
   out.actions = [...a.actions, ...b.actions].slice(0, 16);
   return out;
 }
 
 // 沒收到新輸入時沿用上一個：方向、按住的鍵維持，但「剛按下」和背包操作不重複
 export function holdInput(last) {
-  const out = { ...last, actions: [], slot: -1, throw: null };
+  const out = { ...last, actions: [], slot: -1, throw: null, ping: null };
   for (const k of PRESS) out[k] = false;
   return out;
 }

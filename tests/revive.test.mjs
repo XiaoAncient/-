@@ -54,7 +54,7 @@ test('合作模式：倒地、扶起的流程', () => {
   assert.ok(b.downed && !b.dead, '倒地，不是死');
   assert.equal(b.hp, 0);
   const hold = { ...emptyInput(), interactHeld: true };
-  step(new Map([[a.id, hold]]), Math.round(SIM_HZ * 2));
+  step(new Map([[a.id, hold]]), Math.round(SIM_HZ * DOWNED.revive * 0.4));
   assert.ok(b.downed.revive > 0.3 && b.downed.revive < 0.5, '扶到一半');
   step(new Map(), 1); // 放開
   assert.equal(b.downed.revive, 0, '放開就重來');

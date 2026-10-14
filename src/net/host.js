@@ -494,6 +494,11 @@ export class GameHost {
     }
     const ev = [];
     for (const e of events) {
+      // 標記：合作的時候整間房的人都看得到；各自為戰只有自己（不然等於告訴別人你在哪裡）
+      if (e.type === 'ping') {
+        if (p && (this.world.coop || e.id === p.id)) ev.push(e);
+        continue;
+      }
       if (!relevant(e, p, near, shown)) continue;
       // 看不到的人中彈（不是自己打的、也不是自己被打）：不送（不然看得出牆後面有人）
       if (p && e.type === 'hit' && e.id !== p.id && e.by !== p.id && !shown.has(e.id)) continue;

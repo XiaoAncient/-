@@ -11,6 +11,12 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+// 標記（滑鼠中鍵）：按住超過 WHEEL_DELAY 秒跳出選單，滑鼠往哪個方向移超過 WHEEL_DEAD 像素就選那一個
+const WHEEL_DELAY = 0.22;
+const WHEEL_DEAD = 10;
+// 選單的四個方向（往右、往下、往左、往上）
+export const WHEEL_DIRS = ['warn', 'help', 'ask', 'loot'];
+
 export class Input {
   constructor(canvas) {
     this.canvas = canvas;
@@ -49,6 +55,8 @@ export class Input {
     this.pressed = new Set();
     this.buttons = 0;
     this.mouse = { x: VIEW_W / 2, y: VIEW_H / 2, inside: false };
+    // 標記：按下中鍵的時間、準星位置（畫面座標）、選單打開後滑鼠移了多少；放開時 up = true
+    this.pingHold = null;
 
     window.addEventListener('keydown', (e) => {
       // 選單開著時不攔截，Tab、空白鍵才能操作按鈕
@@ -60,9 +68,11 @@ export class Input {
     window.addEventListener('blur', () => {
       this.down.clear();
       this.buttons = 0;
+      this.pingHold = null; // 按住中鍵時切到別的視窗：放開的那一下收不到，標記取消
     });
     window.addEventListener('mousemove', (e) => {
       this.buttons = e.buttons;
+      if (this.pingHold && !this.pingHold.up && (e.buttons & 4) === 0) this.pingHold = null; // 中鍵已經放開了（在別的地方放開的）：取消
       if (this.locked) this.moveLocked(e);
       else if (!this.active || !this.keep) this.updateMouse(e); // 背包開著、等待重新鎖定時，準星停在原位
     });
@@ -77,11 +87,13 @@ export class Input {
         // 鎖定中 clientX/Y 會停在剛鎖定時的位置，不能拿來更新準星（不然每按一下準星就跳回那裡）
         if (!this.locked && !this.keep) this.updateMouse(e);
         if (e.button === 0) this.pressed.add('Mouse0');
+        if (e.button === 1 && !this.pingHold) this.pingHold = { t0: performance.now(), x: this.mouse.x, y: this.mouse.y, dx: 0, dy: 0, up: false };
       },
       true,
     );
     window.addEventListener('mouseup', (e) => {
       this.buttons = e.buttons;
+      if (e.button === 1 && this.pingHold && !this.pingHold.up) Object.assign(this.pingHold, { up: true, upAt: performance.now() });
     });
     window.addEventListener('contextmenu', (e) => e.preventDefault());
     // 只有滑鼠真的離開瀏覽器視窗，才停止鏡頭偏移
@@ -96,6 +108,12 @@ export class Input {
     // Windows 版 Chromium 偶爾送出一筆超大的假移動量（游標被拉回視窗中央時），一筆超過半個畫面就丟掉
     if (Math.abs(e.movementX) > r.width / 2 || Math.abs(e.movementY) > r.height / 2) return;
     const k = (this.sensitivity * VIEW_W) / r.width;
+    // 標記的選單開著：準星停住，滑鼠的移動拿來選方向
+    if (this.wheelOpen()) {
+      this.pingHold.dx = clamp(this.pingHold.dx + e.movementX * k, -60, 60);
+      this.pingHold.dy = clamp(this.pingHold.dy + e.movementY * k, -60, 60);
+      return;
+    }
     this.mouse.x = clamp(this.mouse.x + e.movementX * k, 0, VIEW_W - 1);
     this.mouse.y = clamp(this.mouse.y + e.movementY * k, 0, VIEW_H - 1);
     this.mouse.inside = true;
@@ -140,6 +158,30 @@ export class Input {
     this.down.clear();
     this.pressed.clear();
     this.buttons = 0;
+    this.pingHold = null;
+  }
+
+  // 標記的選單開著嗎（中鍵按住夠久了）
+  wheelOpen() {
+    const h = this.pingHold;
+    return Boolean(h) && !h.up && (performance.now() - h.t0) / 1000 >= WHEEL_DELAY;
+  }
+
+  // 選單現在選到哪一個：'spot'（中間：只標記地點）或 WHEEL_DIRS 的其中一個
+  wheelChoice() {
+    const h = this.pingHold;
+    if (!h) return 'spot';
+    // 沒鎖定滑鼠（一般游標）：看游標離按下去的地方多遠
+    const dx = this.locked ? h.dx : this.mouse.x - h.x;
+    const dy = this.locked ? h.dy : this.mouse.y - h.y;
+    if (Math.hypot(dx, dy) < WHEEL_DEAD) return 'spot';
+    const a = Math.atan2(dy, dx);
+    return WHEEL_DIRS[((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4];
+  }
+
+  // 畫面要畫的選單：{ x, y 中心（畫面座標）, sel 選到哪一個 }，沒開是 null
+  pingWheel() {
+    return this.wheelOpen() ? { x: this.pingHold.x, y: this.pingHold.y, sel: this.wheelChoice() } : null;
   }
 
   // 取出這段時間內「剛按下」的鍵，每個遊戲步只取一次
@@ -173,6 +215,18 @@ export class Input {
     cmd.ammoPressed = pressed.has('KeyT');
     cmd.healPressed = pressed.has('KeyH');
     cmd.placePressed = !this.uiOpen && pressed.has('KeyB'); // 殭屍模式：放機槍塔
+    // 標記：放開中鍵的時候送出（按下去時準星指的地方）
+    const h = this.pingHold;
+    if (h && !Number.isFinite(h.wx)) {
+      const m = renderer.screenToWorld(h.x, h.y);
+      h.wx = m.x;
+      h.wy = m.y;
+    }
+    if (h && h.up) {
+      const quick = (h.upAt - h.t0) / 1000 < WHEEL_DELAY;
+      if (!this.uiOpen) cmd.ping = { k: quick ? 'spot' : this.wheelChoice(), x: h.wx, y: h.wy };
+      this.pingHold = null;
+    }
     if (pressed.has('Digit1')) cmd.slot = 0;
     else if (pressed.has('Digit2')) cmd.slot = 1;
     else if (pressed.has('Digit3')) cmd.slot = 2;

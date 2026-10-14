@@ -114,7 +114,7 @@ export class Hud {
       <div class="hud-lowhp"></div>
       <div class="hud-blind"></div>
       <div class="hud-toast" hidden></div>
-      <div class="hud-hint">WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停</div>
+      <div class="hud-hint">WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　中鍵 標記　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停</div>
       <pre class="hud-debug" hidden></pre>`;
     const $ = (s) => root.querySelector(s);
     this.el = {
@@ -396,7 +396,7 @@ export class Hud {
       el.time.textContent = v;
       el.time.classList.toggle('zm-round', true);
     });
-    this.minimap.draw(world);
+    this.minimap.draw(world, this.pings);
     const power = [zm.insta > 0 ? `一擊必殺 ${Math.ceil(zm.insta)}` : '', zm.double > 0 ? `雙倍分數 ${Math.ceil(zm.double)}` : ''].filter(Boolean).join('　');
     this.set('zmPower', power, (v) => {
       el.zmPower.hidden = !v;
@@ -452,7 +452,7 @@ export class Hud {
     });
     this.set('warn5', left <= 300, (v) => v && left > 0 && this.toast('剩下 5 分鐘', '#e8c84a', 2.5));
     this.set('warn1', left <= 60, (v) => v && left > 0 && this.toast('剩下 1 分鐘！', '#e0443a', 2.5));
-    this.minimap.draw(world);
+    this.minimap.draw(world, this.pings);
     if (world.tick % 15 === 0 || this.last.exTick === undefined) {
       this.last.exTick = world.tick;
       extractDefs(world).forEach((e, i) => {
@@ -533,6 +533,7 @@ export class Hud {
   }
 
   update(world, info) {
+    this.pings = info.pings ?? []; // 標記（小地圖上也畫）
     const p = world.player;
     const el = this.el;
     const r = world.range;

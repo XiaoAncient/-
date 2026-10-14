@@ -1106,8 +1106,9 @@ function startLoop() {
     if (zdead && !zombieWatching) net.watch(0);
     zombieWatching = zdead;
     world.viewer = (state === 'spectate' || zdead) && world.watch ? world.byId.get(world.watch.id) ?? null : null;
+    renderer.pingWheel = state === 'playing' && !uiOpen ? input.pingWheel() : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
-    if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? profile.quickbar : null });
+    if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? profile.quickbar : null, pings: renderer.pings.list });
     updateGuide(dt, uiOpen);
   };
   requestAnimationFrame(frame);
@@ -1365,6 +1366,14 @@ function runAutotest() {
     if (params.has('frac') || params.has('blind') || params.has('ammo') || params.has('burn')) hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: null });
     // fullbag=1：背包塞滿金條（測試背包滿了的情況）
     if (params.get('fullbag') === '1') while (p.inv.length < capacity(p)) p.inv.push(makeItem(world, 'loot_goldbar', 1));
+    // ping=1：周圍放五種標記（一個是隊友的、一個在畫面外）；wheel=spot／warn／help／ask／loot：畫按住中鍵的選單
+    if (params.get('ping') === '1') {
+      ['spot', 'ask', 'help', 'warn', 'loot'].forEach((k, i) => world.events.push({ type: 'ping', id: i === 2 ? -5 : p.id, name: '阿華', k, x: p.x - 8 + i * 4, y: p.y + (i % 2 ? 3 : -3) }));
+      world.events.push({ type: 'ping', id: -5, name: '阿華', k: 'warn', x: p.x + 60, y: p.y + 12 });
+      dispatchEvents();
+      hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: null, pings: renderer.pings.list });
+    }
+    if (params.has('wheel')) renderer.pingWheel = { x: mouse.x, y: mouse.y, sel: params.get('wheel') };
     if (params.get('inv') === '1') inv.showInv = true;
     inv.update(world);
     if (profile) shop.update(world, profile);

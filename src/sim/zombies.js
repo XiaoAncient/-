@@ -33,6 +33,12 @@ export const ZM = {
   firstDelay: 8, // 第 1 回合開始前幾秒
   breakTime: 12, // 回合之間休息幾秒
   maxAlive: 40, // 場上最多幾隻
+  // 出怪的節奏跟著打死的速度（0.38）：打死一隻，下一隻提早「間隔 × haste」秒出來（最快隔 minGap 秒）；
+  // 場上的殭屍少於「lowAlive × 人數」隻：間隔再 × lowGap（殺光了就趕快補上來）
+  haste: 0.5,
+  minGap: 0.25,
+  lowAlive: 3,
+  lowGap: 0.6,
   hit: 10, // 打中（同一隻同一步只算一次：霰彈的彈丸不會一發算 8 次）
   kill: 50,
   head: 50, // 爆頭打死再多
@@ -198,9 +204,22 @@ export function tearTime(r) {
   return Math.max(0.45, 1.3 - 0.03 * (r - 1));
 }
 
-// 下一隻多久之後出現
-function spawnGap(r) {
+// 下一隻多久之後出現（基本的間隔）
+export function spawnGap(r) {
   return Math.max(0.4, 2.2 - 0.08 * (r - 1));
+}
+
+// 現在的間隔：場上快沒殭屍了就快一點
+function currentGap(world) {
+  const n = Math.max(1, world.players.filter((p) => !p.result).length);
+  return spawnGap(world.zm.round) * (aliveCount(world) < ZM.lowAlive * n ? ZM.lowGap : 1);
+}
+
+// 打死一隻：下一隻提早出來（殺得越快出得越快）
+function hasten(world) {
+  const zm = world.zm;
+  if (zm.state !== 'active' || zm.toSpawn <= 0) return;
+  zm.spawnT = Math.min(zm.spawnT, Math.max(ZM.minGap, zm.spawnT - spawnGap(zm.round) * ZM.haste));
 }
 
 // ---------- 開局 ----------
@@ -739,7 +758,7 @@ function tick(world, dt) {
   if (zm.toSpawn > 0) {
     zm.spawnT -= dt;
     if (zm.spawnT <= 0) {
-      zm.spawnT = spawnGap(zm.round);
+      zm.spawnT = currentGap(world);
       if (aliveCount(world) < ZM.maxAlive && spawnOne(world)) zm.toSpawn--;
     }
   } else if (aliveCount(world) === 0 && !zm.bossPending) endRound(world);
@@ -866,6 +885,7 @@ function scoreEvents(world, ev0) {
       if (!t || !t.horde) continue;
       world.zm.lastKill = { x: t.x, y: t.y };
       if (t.zboss) bossDeath(world, t, world.byId.get(ev.by));
+      else hasten(world);
       // 全場爆炸炸死的爆屍不會再爆（不然會炸到人）
       if (ENEMIES[t.type].explode && !t.exploded && ev.by !== NUKE.id) {
         t.exploded = true;

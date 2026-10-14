@@ -2,6 +2,7 @@ import { F, B } from '../sim/tiles.js';
 import { extractStatus, extractDefs } from '../sim/raid.js';
 import { zoneOf, outsidePos } from '../sim/zones.js';
 import { nextPortal } from '../sim/portals.js';
+import { PING_STYLE } from './pings.js';
 
 // 右上角的小地圖：只畫地形（路、水、建築、樹林），不畫敵人；箱子只有蓋了情報桌才標（保險箱等）。
 // 北方朝上，以玩家為中心放大顯示附近一小塊；撤離點在範圍外時，在邊緣畫箭頭指過去。
@@ -91,7 +92,7 @@ export class Minimap {
     map.miniChanges.length = 0;
   }
 
-  draw(world) {
+  draw(world, pings = []) {
     if (!this.base) return;
     this.repaint(world.map);
     const ctx = this.ctx;
@@ -206,6 +207,23 @@ export class Minimap {
       // 編號寫在箭頭內側
       this.label(e.id, Math.round(ax - Math.cos(a) * 11), Math.round(ay - Math.sin(a) * 9) + 3, color);
     });
+
+    // 標記（滑鼠中鍵）：小圓點（在範圍外就貼在邊緣）
+    for (const q of pings) {
+      const st = PING_STYLE[q.k];
+      if (!st) continue;
+      const g = nav(q.x, q.y);
+      const x = Math.round(Math.max(3, Math.min(W - 3, (g.x - sx) * PX)));
+      const y = Math.round(Math.max(3, Math.min(H - 3, (g.y - sy) * PX)));
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = st.color;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // 自己：中間的三角形，指向面對的方向
     ctx.save();

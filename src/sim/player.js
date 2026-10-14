@@ -13,6 +13,7 @@ import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret } from './zombies.js';
+import { cleanPing, doPing } from './ping.js';
 
 const LOOT_RANGE = 2.0; // 離容器超過這麼遠就自動關掉搜刮
 const MAX_ACTIONS = 16; // 每個遊戲步最多處理幾個介面指令
@@ -38,6 +39,7 @@ export function sanitizeInput(input) {
     ammoPressed: i.ammoPressed === true,
     healPressed: i.healPressed === true,
     placePressed: i.placePressed === true, // 殭屍模式：B 放機槍塔
+    ping: cleanPing(i.ping), // 標記（滑鼠中鍵）
     throw: typeof i.throw === 'string' && THROW_KINDS.includes(i.throw) ? i.throw : null, // G 手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈
     slot: i.slot === 0 || i.slot === 1 || i.slot === 2 || i.slot === 3 ? i.slot : -1, // 3：殭屍模式「多帶一把槍」和背上那把交換
     actions: Array.isArray(i.actions) ? i.actions.slice(0, MAX_ACTIONS) : [],
@@ -61,6 +63,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   const map = world.map;
   const input = sanitizeInput(rawInput);
   blindTick(p, dt); // 閃光彈：倒地的時候也照樣恢復
+  if (input.ping) doPing(world, p, input.ping); // 倒地、被抓住也可以標記（叫人來救）
   if (p.downed) return updateDowned(world, p, input, dt);
   // 殭屍模式：被纏人屍抓住了（牠死了、放開了就沒事）
   if (p.pinned) {

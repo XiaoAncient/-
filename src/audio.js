@@ -461,6 +461,7 @@ export class Sound {
       else if (ev.type === 'zturretEnd') this.turretDown(world, ev, p);
       else if (ev.type === 'zacid') this.acidSplat(world, ev, p);
       else if (ev.type === 'zscream') this.scream(world, ev, p);
+      else if (ev.type === 'ping') this.pingBeep(ev.k);
       else if (ev.type === 'zover') this.tone(flat, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
       else if (ev.type === 'hit' && ev.bounced) {
         if (ev.by === p.id || ev.id === p.id) bounce++;
@@ -960,6 +961,14 @@ export class Sound {
     const notes = Object.hasOwn(table, rarity) ? table[rarity] : table.common;
     const vol = rarity === 'common' ? 0.03 : 0.06;
     notes.forEach((f, i) => this.tone(s, 'triangle', f, f, rarity === 'legendary' ? 0.5 : 0.18, vol, 6000, i * 0.07));
+  }
+
+  // 標記（滑鼠中鍵）：每一種一個短短的提示音（沒有方向）
+  pingBeep(k) {
+    const s = { pan: 0, wet: 0.05, vol: 1 };
+    const notes = { spot: [[880, 'triangle'], [1175, 'triangle']], ask: [[660, 'triangle'], [990, 'triangle']], help: [[784, 'triangle'], [988, 'triangle'], [1175, 'triangle']], warn: [[1400, 'square'], [1400, 'square']], loot: [[1319, 'sine'], [1760, 'sine']] };
+    const list = Object.hasOwn(notes, k) ? notes[k] : notes.spot;
+    list.forEach(([f, type], i) => this.tone(s, type, f, f, 0.09, type === 'square' ? 0.03 : 0.06, 6000, i * 0.09));
   }
 
   hitConfirm(head) {
