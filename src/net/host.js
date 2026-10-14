@@ -41,8 +41,8 @@ const EVENT_RADIUS = { zap: 30, zblast: 30, zchain: 40, throw: 12, land: 16, lun
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd']);
+const GLOBAL_EVENTS = new Set(['extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zboss', 'zbossDown']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zsummon']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -589,6 +589,7 @@ function encodeZombies(world) {
     sp: zm.spits.slice(0, 32).map((s) => [r3(s.x), r3(s.y)]),
     ac: zm.acids.slice(0, 32).map((a) => [r3(a.x), r3(a.y), r3(a.t), a.dur, a.r]),
     tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), r3(k.t), k.owner]), // 機槍塔
+    bs: zm.bossBar ? [zm.bossBar.type, Math.ceil(zm.bossBar.hp), zm.bossBar.max, r3(zm.bossBar.x), r3(zm.bossBar.y)] : null, // Boss 的血條、位置（小地圖）
   };
 }
 

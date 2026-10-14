@@ -103,7 +103,7 @@ const VOICES = {
   },
 };
 // 其他長得像霧屍的（病患、院長、變異體）用哪一組聲音
-const VOICE_OF = { patient: 'runner', director: 'zombie', mutant: 'bear' };
+const VOICE_OF = { patient: 'runner', director: 'zombie', mutant: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer' };
 const voiceSet = (type) => VOICES[type] ?? VOICES[VOICE_OF[type]] ?? null;
 
 const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -448,6 +448,9 @@ export class Sound {
       else if (ev.type === 'zdog') this.dogSpawn(world, ev, p);
       else if (ev.type === 'zspit') this.spitHork(world, ev, p);
       else if (ev.type === 'zleap') this.leapCrouch(world, ev, p);
+      else if (ev.type === 'zboss') this.bossArrive(world, ev, p);
+      else if (ev.type === 'zbossDown') this.bossDown();
+      else if (ev.type === 'zsummon') this.summonChant(world, ev, p);
       else if (ev.type === 'zgrab') this.grabbed(world, ev, p);
       else if (ev.type === 'zturret') this.turretDeploy(world, ev, p);
       else if (ev.type === 'zturretEnd') this.turretDown(world, ev, p);
@@ -1099,6 +1102,31 @@ export class Sound {
     this.creature(s, 'grabber', 'alert');
     const flat = { vol: 1, pan: 0, wet: 0.1 };
     for (const [f, at] of [[740, 0], [554, 0.14], [740, 0.28]]) this.tone(flat, 'square', f, f, 0.1, 0.05, 3000, at);
+  }
+
+  // Boss 出場：很低的號角聲（整張地圖都聽得到），再從牠那邊傳來一聲吼
+  bossArrive(world, ev, p) {
+    const flat = { vol: 1, pan: 0, wet: 0.45 };
+    this.tone(flat, 'sawtooth', 55, 52, 1.6, 0.12, 700);
+    this.tone(flat, 'sawtooth', 82, 78, 1.6, 0.08, 900, 0.05);
+    this.noise2({ ...flat, vol: 0.4 }, { dur: 1.4, attack: 0.3, freq: 300, buf: this.brown });
+    const s = this.spatial(world, ev.x, ev.y, p, 80) ?? { vol: 0.35, pan: 0, cutoff: 1500, dist: 60, wet: 0.5 };
+    this.creature({ ...s, vol: Math.min(1, s.vol * 1.4) }, ev.kind, 'alert', 0.9);
+  }
+
+  // 打倒 Boss：往上的和弦
+  bossDown() {
+    const flat = { vol: 1, pan: 0, wet: 0.3 };
+    for (const [f, at] of [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.36]]) this.tone(flat, 'triangle', f, f, 0.6, 0.1, 7000, at);
+  }
+
+  // 喚屍者叫殭屍出來：低低的唸咒聲，地底下轟一聲
+  summonChant(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 40);
+    if (!s) return;
+    this.creature(s, 'summoner', 'idle');
+    this.noise2({ ...s, wet: 0.5 }, { dur: 0.8, attack: 0.2, vol: 0.5, freq: 400, buf: this.brown, at: 0.2 });
+    this.tone(s, 'sine', 220, 110, 1, s.vol * 0.12, 1500, 0.1);
   }
 
   // 放下機槍塔：金屬架子打開、上膛

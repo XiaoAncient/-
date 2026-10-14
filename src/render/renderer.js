@@ -298,9 +298,9 @@ export class Renderer {
     const put = (img, x, y) => ctx.drawImage(img, x, y, img.width * z, img.height * z);
     if (only === 'zombies') {
       // 殭屍模式的殭屍：兩格動作和屍體，放大兩倍
-      ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank'].forEach((k, i) => {
+      ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank', 'butcher', 'plague', 'summoner'].forEach((k, i) => {
         const x = 8 + (i % 6) * 104;
-        const y = 10 + Math.floor(i / 6) * 170;
+        const y = 6 + Math.floor(i / 6) * 118;
         S.beast[k].forEach((img, f) => put(img, x + f * 50, y));
         put(S.corpse[k], x, y + 70);
       });

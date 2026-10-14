@@ -92,6 +92,9 @@ const S = {
   zgrab: { id: 'id', by: 'id', x: 'pos', y: 'pos' }, // 纏人屍抓住了誰
   zturret: { id: 'id', x: 'pos', y: 'pos' }, // 放下機槍塔
   zturretEnd: { x: 'pos', y: 'pos' }, // 機槍塔收掉
+  zboss: { kind: 'beast', x: 'pos', y: 'pos' }, // Boss 出場
+  zbossDown: { kind: 'beast', by: 'id' }, // 打倒 Boss
+  zsummon: { id: 'id', x: 'pos', y: 'pos' }, // 喚屍者叫殭屍出來
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）

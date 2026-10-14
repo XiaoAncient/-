@@ -305,6 +305,12 @@ function applyZombies(world, z) {
     const dur = Math.max(1, Math.min(20, num(a[3], 6)));
     return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))) };
   });
+  // Boss：哪一種（只接受殭屍模式的 Boss）、生命、位置
+  const bs = z.bs;
+  zm.bossBar = Array.isArray(bs) && typeof bs[0] === 'string' && Object.hasOwn(ENEMIES, bs[0]) && ENEMIES[bs[0]].zboss
+    ? { type: bs[0], max: Math.max(1, Math.min(1e7, num(bs[2], 1))), hp: Math.max(0, Math.min(1e7, num(bs[1], 0))), x: pos(bs[3], 0, W), y: pos(bs[4], 0, H) }
+    : null;
+  if (zm.bossBar) zm.bossBar.hp = Math.min(zm.bossBar.hp, zm.bossBar.max);
   // 機槍塔：位置、方向、還剩幾秒、誰放的
   zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => ({
     id: k[0], x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), t: Math.max(0, Math.min(120, num(k[4]))), owner: int(k[5], -1),

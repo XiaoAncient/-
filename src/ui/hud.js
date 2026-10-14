@@ -1,7 +1,7 @@
 import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
-import { zombiesLeft, TURRET } from '../sim/zombies.js';
+import { zombiesLeft, TURRET, BOSS } from '../sim/zombies.js';
 import { PERKS, DROP_NAMES } from '../data/asylum.js';
 import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.js';
 import { PAP, papText } from '../sim/stats.js';
@@ -89,6 +89,7 @@ export class Hud {
         <div class="zm-gain"></div>
         <div class="zm-power" hidden></div>
       </div>
+      <div class="hud-boss" hidden><div class="boss-name"></div><div class="boss-bar"><div class="boss-fill"></div></div></div>
       <div class="hud-extract" hidden><span class="ex-now"></span><div class="bar"><div class="bar-fill ex-fill"></div></div></div>
       <div class="hud-prompt" hidden></div>
       <div class="hud-use" hidden><span class="use-name"></span><div class="bar"><div class="bar-fill use-fill"></div></div></div>
@@ -145,6 +146,9 @@ export class Hud {
       zmScore: $('.zm-score'),
       zmGain: $('.zm-gain'),
       zmPower: $('.zm-power'),
+      boss: $('.hud-boss'),
+      bossName: $('.boss-name'),
+      bossFill: $('.boss-fill'),
       zmPerks: $('.zm-perks'),
       extracts: [],
       extract: $('.hud-extract'),
@@ -179,6 +183,8 @@ export class Hud {
     this.el.zmGain.classList.remove('show');
     this.el.zmPower.hidden = true;
     this.el.zmPerks.hidden = true;
+    this.el.boss.hidden = true;
+    delete this.last.boss;
     this.el.time.classList.remove('zm-round');
     this.last.exTick = undefined;
     // 換世界（例如撤離後回到安全屋）：撤離中的進度條收起來
@@ -305,6 +311,8 @@ export class Hud {
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       this.toast(ev.id === p.id ? '被纏人屍抓住了！等隊友把牠打死' : `${who} 被纏人屍抓住了！快去把牠打死`, '#c86eff', 3);
     } else if (ev.type === 'zturret' && ev.id === p.id) this.toast(`機槍塔放好了（${TURRET.life} 秒）`, '#8ad4a0', 2);
+    else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${ENEMIES[ev.kind].zboss === 'mini' ? '小 Boss' : 'Boss'} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
+    else if (ev.type === 'zbossDown' && ENEMIES[ev.kind]) this.toast(`打倒了${ENEMIES[ev.kind].name}！${ev.by === p.id ? `（+${BOSS.kill}）` : ''}`, '#ffd24a', 3.5);
     else if (ev.type === 'zpts' && ev.id === p.id && ev.n > 0) this.gain(ev.n);
     else if (ev.type === 'zover') this.toast(ev.won ? '撐過了最後一回合！' : '全滅了', ev.won ? '#7af098' : '#e0302a', 3);
     else if (ev.type === 'death' || (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id) || ev.tur) return true;
@@ -380,6 +388,14 @@ export class Hud {
     this.set('zmPower', power, (v) => {
       el.zmPower.hidden = !v;
       el.zmPower.textContent = v;
+    });
+    // Boss：畫面上方的名字和血條
+    const bb = zm.bossBar;
+    this.set('boss', bb ? `${bb.type}|${Math.ceil((bb.hp / bb.max) * 200)}` : '', () => {
+      el.boss.hidden = !bb;
+      if (!bb) return;
+      el.bossName.textContent = `${ENEMIES[bb.type]?.zboss === 'mini' ? '小 Boss' : 'Boss'}：${ENEMIES[bb.type]?.name ?? ''}`;
+      el.bossFill.style.width = `${Math.max(0, Math.min(100, (bb.hp / bb.max) * 100)).toFixed(1)}%`;
     });
     const perks = (world.player.perks ?? []).filter((k) => PERKS[k]);
     this.set('zmPerks', perks.join(','), () => {

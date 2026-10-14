@@ -281,7 +281,7 @@ function coneBlast(world, e, angle, def, ammo) {
     if (!lineClear(world.map, BULLETPROOF, e.x, e.y, o.x, o.y)) continue;
     const k = 1 - 0.4 * Math.min(1, d / C.range);
     applyDamage(world, o, def.damage * ammo.dmgMul * k, ammo.pen + (def.penBonus ?? 0), false, 1, e, def);
-    if (!o.dead) moveCircle(world.map, o, (dx / d) * C.push * k, (dy / d) * C.push * k, o.radius ?? 0.3);
+    if (!o.dead && !o.zboss) moveCircle(world.map, o, (dx / d) * C.push * k, (dy / d) * C.push * k, o.radius ?? 0.3); // Boss 震不動
   }
   world.events.push({ type: 'zblast', id: e.id, x: e.x, y: e.y, angle });
 }
@@ -488,8 +488,10 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   const headshot = Boolean(info.headshot);
   const bounced = Boolean(info.bounced);
   if (info.melee && target.hide) d *= 0.5;
-  // 殭屍模式的一擊必殺：最後才算（硬皮、刀砍減半之後），一下就死
-  if (world.zm && target.horde && world.zm.insta > 0 && source && source.kind === 'player') d = Math.max(d, target.hp);
+  // 殭屍模式的 Boss：撞牆暈倒的時候受到的傷害加倍
+  if (world.zm && target.zboss && target.charge?.phase === 'stun') d *= 2;
+  // 殭屍模式的一擊必殺：最後才算（硬皮、刀砍減半之後），一下就死（Boss 不會）
+  if (world.zm && target.horde && !target.zboss && world.zm.insta > 0 && source && source.kind === 'player') d = Math.max(d, target.hp);
   target.hp -= d;
   // 短時間內累積的傷害：近距離霰彈、狙擊爆頭這種一瞬間的重擊會把人打成肉塊。
   // 從第一發開始算 0.15 秒（recentT 是這段時間的起點），全自動連射不會一直累積下去

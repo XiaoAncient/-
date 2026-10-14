@@ -175,4 +175,24 @@ export const ENEMIES = {
     attack: { name: '纏人屍的抓咬', damage: 20, reach: 0.75, windup: 0.4, recover: 1, bleed: 0 },
     grab: { name: '纏人屍的纏抱', reach: 0.85, windup: 0.4, dps: 15, cooldown: 3 },
   },
+  // ---- 殭屍模式的小 Boss（zboss: 'mini'：第 5、15、25、35、45 回合隨機一種，可以重複；生命照回合、人數另外算，見 zombies.js 的 BOSS） ----
+  // summon：每隔 every 秒叫 n 隻殭屍從地上爬出來，和你保持 keep 格的距離
+  butcher: {
+    name: '屠夫', beast: true, horde: true, zboss: 'mini', desc: '殭屍模式的小 Boss：很壯，拿著剁肉刀，會蓄力直線衝撞（看到牠低頭就往旁邊閃）。撞到牆會暈 2 秒，暈的時候受到的傷害加倍。',
+    hp: 4000, radius: 0.6, speed: 2.6, walk: 1, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.1,
+    attack: { name: '屠夫的剁肉刀', damage: 60, reach: 1.1, windup: 0.55, recover: 1.1, bleed: 0, shove: 0.8 },
+    charge: { name: '屠夫的衝撞', min: 4, max: 14, windup: 0.9, speed: 11, time: 1.1, damage: 70, stun: 2, cooldown: 6 },
+  },
+  plague: {
+    name: '毒婦', beast: true, horde: true, zboss: 'mini', desc: '殭屍模式的小 Boss：渾身膿包，在幾格外停下來一次朝你吐 3 口酸液（扇形），地上留好幾灘。看到牠低頭就往旁邊跑。',
+    hp: 4000, radius: 0.5, speed: 2.3, walk: 0.9, turn: 4, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.2,
+    attack: { name: '毒婦的抓咬', damage: 40, reach: 0.9, windup: 0.5, recover: 1.1, bleed: 0 },
+    spit: { name: '毒婦的酸液', min: 3, max: 12, windup: 0.8, speed: 10, radius: 1.5, dur: 7, dps: 15, cooldown: 3.5, n: 3, spread: 24 },
+  },
+  summoner: {
+    name: '喚屍者', beast: true, horde: true, zboss: 'mini', desc: '殭屍模式的小 Boss：穿著破舊的長袍，和你保持距離，每隔幾秒叫 4 隻殭屍從地上爬出來。先打牠。',
+    hp: 4000, radius: 0.45, speed: 2.9, walk: 1, turn: 5, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.3,
+    attack: { name: '喚屍者的爪子', damage: 35, reach: 0.85, windup: 0.4, recover: 1, bleed: 0 },
+    summon: { name: '喚屍者的召喚', every: [8, 11], n: 4, keep: [6, 11] },
+  },
 };

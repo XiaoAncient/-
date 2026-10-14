@@ -102,7 +102,7 @@ test('血量少一點、數量多一點：第 9 回合之後每回合 ×1.03，�
   const world = calm();
   world.player.hp = world.player.maxHp = 1e9;
   world.zm.timer = 0;
-  skipToRound(world, 25);
+  skipToRound(world, 24); // 不是 Boss 回合
   let most = 0;
   for (let i = 0; i < 90 * SIM_HZ; i++) {
     steps(world, 1);

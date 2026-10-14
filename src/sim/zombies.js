@@ -66,6 +66,19 @@ export function turretDamage(r) {
   return Math.max(30, roundHp(r) * 0.15);
 }
 
+// Boss 回合：第 5、15、25、35、45 回合是小 Boss（MINI_BOSSES 隨機一種，可以重複）。一般殭屍照常出
+//   delay：回合開始幾秒後出現　miniHp：生命是同一回合霧屍的幾倍　perMate：多一個人生命多幾成　kill：打死的人多拿幾分
+//   打倒了：掉一個彈藥補滿。Boss 沒死，這一回合不會結束
+export const MINI_BOSSES = ['butcher', 'plague', 'summoner'];
+export const BOSS = { delay: 5, miniHp: 25, perMate: 0.6, kill: 500 };
+export function bossHp(r, n = 1) {
+  return Math.round(roundHp(r) * BOSS.miniHp * (1 + BOSS.perMate * (Math.max(1, n) - 1)));
+}
+// 這一回合有沒有 Boss（'mini'：小 Boss；沒有：null）
+export function bossRound(r) {
+  return r % 10 === 5 ? 'mini' : null;
+}
+
 export { DROP_KINDS, DROP_NAMES }; // 掉落道具（data/asylum.js）
 const NUKE = { id: -2, kind: 'env', name: '全場爆炸', x: 0, y: 0 };
 const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
@@ -210,6 +223,9 @@ export function setupZombies(world) {
     lastKill: null, // 最後一隻死在哪裡（野狗回合結束時彈藥補滿掉在這裡）
     turrets: [], // 放下的機槍塔：{ id, owner, x, y, angle, t 還剩幾秒, cd }
     turretSeq: 1,
+    bossPending: null, // 這一回合還沒出來的 Boss：{ type, t 幾秒後出來 }
+    bossId: null, // 場上的 Boss
+    bossBar: null, // 畫面上方的 Boss 血條：{ type, hp, max, x, y }（加入的人看房主送來的）
   };
   world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
 }
@@ -623,13 +639,23 @@ function tick(world, dt) {
     if (zm.timer <= 0) startRound(world, zm.round + 1);
     return;
   }
+  if (zm.bossPending) {
+    // 找不到地方出來：1 秒後再試；試了 3 次還不行，哪裡空著就出來（不然這一回合永遠結束不了）
+    const bp = zm.bossPending;
+    bp.t -= dt;
+    if (bp.t <= 0) {
+      if (spawnBoss(world, bp.type, (bp.tries ?? 0) >= 3 ? 0 : 10)) zm.bossPending = null;
+      else Object.assign(bp, { t: 1, tries: (bp.tries ?? 0) + 1 });
+    }
+  }
+  updateBossBar(world);
   if (zm.toSpawn > 0) {
     zm.spawnT -= dt;
     if (zm.spawnT <= 0) {
       zm.spawnT = spawnGap(zm.round);
       if (aliveCount(world) < ZM.maxAlive && spawnOne(world)) zm.toSpawn--;
     }
-  } else if (aliveCount(world) === 0) endRound(world);
+  } else if (aliveCount(world) === 0 && !zm.bossPending) endRound(world);
 }
 
 export function aliveCount(world) {
@@ -643,7 +669,10 @@ function startRound(world, r) {
   zm.round = r;
   zm.state = 'active';
   zm.blastMul = blastMul(r);
+  const boss = bossRound(r);
+  if (boss && zm.dogRound === r) zm.dogRound = r + 1; // 野狗回合不和 Boss 回合撞在一起
   zm.dogs = r === zm.dogRound;
+  zm.bossPending = boss === 'mini' ? { type: MINI_BOSSES[zm.rng.int(0, MINI_BOSSES.length - 1)], t: BOSS.delay } : null;
   const n = world.players.filter((p) => !p.result).length;
   zm.toSpawn = zm.dogs ? dogCount(r, n) : roundCount(r, n);
   zm.spawnT = 1.5;
@@ -749,6 +778,7 @@ function scoreEvents(world, ev0) {
       const t = world.byId.get(ev.id);
       if (!t || !t.horde) continue;
       world.zm.lastKill = { x: t.x, y: t.y };
+      if (t.zboss) bossDown(world, t, world.byId.get(ev.by));
       // 全場爆炸炸死的爆屍不會再爆（不然會炸到人）
       if (ENEMIES[t.type].explode && !t.exploded && ev.by !== NUKE.id) {
         t.exploded = true;
@@ -832,27 +862,118 @@ function spawnOne(world) {
   return true;
 }
 
-// 野狗回合：野狗直接出現在開著的區域裡（離每個人 9 格以上的空地）
-function spawnDog(world) {
+// 開著的區域裡隨便一塊空地，離每個人 far 格以上（找不太到就放寬到 4 格）
+function openSpot(world, far) {
   const zm = world.zm;
   const live = world.players.filter((p) => !p.dead && !p.result);
   const areas = AREAS.filter((a) => zm.areas[a.id]);
-  let spot = null;
-  for (let k = 0; k < 40 && !spot; k++) {
+  for (let k = 0; k < 40; k++) {
     const a = areas[zm.rng.int(0, areas.length - 1)];
     const x = zm.rng.int(a.x, a.x + a.w - 1);
     const y = zm.rng.int(a.y, a.y + a.h - 1);
     if (world.map.isSolid(x, y)) continue;
-    const far = k < 30 ? 9 : 4;
-    if (live.some((p) => Math.hypot(p.x - x - 0.5, p.y - y - 0.5) < far)) continue;
-    spot = { x: x + 0.5, y: y + 0.5 };
+    const min = k < 30 ? far : Math.min(far, 4);
+    if (live.some((p) => Math.hypot(p.x - x - 0.5, p.y - y - 0.5) < min)) continue;
+    return { x: x + 0.5, y: y + 0.5 };
   }
+  return null;
+}
+
+// 野狗回合：野狗直接出現在開著的區域裡（離每個人 9 格以上的空地）
+function spawnDog(world) {
+  const zm = world.zm;
+  const spot = openSpot(world, 9);
   if (!spot) return false;
   const e = addEntity(world, combatant(makeBeast('dog', { x: spot.x, y: spot.y, angle: 0 }, zm.rng)));
   const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL.dog));
   Object.assign(e, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG.dog, zstate: 'in', win: -1, groanT: 99, prog: { x: spot.x, y: spot.y, t: world.time } });
   e.speed = e.baseSpeed = speedFor('dog', zm.rng, zm.round);
   world.events.push({ type: 'zdog', x: spot.x, y: spot.y });
+  return true;
+}
+
+// ---------- Boss ----------
+
+// Boss 出場：在開著的區域裡、離大家遠一點（far 格）的地方冒出來（大家都會知道）
+function spawnBoss(world, type, far = 10) {
+  const zm = world.zm;
+  const spot = openSpot(world, far);
+  if (!spot) return false;
+  const def = ENEMIES[type];
+  const n = world.players.filter((p) => !p.result).length;
+  const e = addEntity(world, combatant(makeBeast(type, { x: spot.x, y: spot.y, angle: 0 }, zm.rng)));
+  const hp = bossHp(zm.round, n);
+  Object.assign(e, { horde: true, zboss: def.zboss, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, zstate: 'in', win: -1, groanT: 2, prog: { x: spot.x, y: spot.y, t: world.time } });
+  e.speed = e.baseSpeed = def.speed;
+  zm.bossId = e.id;
+  emitNoise(world, spot.x, spot.y, 60, 'roar', e.id);
+  world.events.push({ type: 'zboss', kind: type, x: spot.x, y: spot.y });
+  updateBossBar(world);
+  return true;
+}
+
+// 畫面上方的血條（加入的人看房主送來的）
+function updateBossBar(world) {
+  const zm = world.zm;
+  const b = zm.bossId !== null ? world.byId.get(zm.bossId) : null;
+  if (!b || b.dead) {
+    zm.bossId = null;
+    zm.bossBar = null;
+    return;
+  }
+  zm.bossBar = { type: b.type, hp: Math.max(0, b.hp), max: b.maxHp, x: b.x, y: b.y };
+}
+
+// 打倒 Boss：打死的人多拿分數，掉一個彈藥補滿
+function bossDown(world, t, by) {
+  if (by && by.kind === 'player') addPoints(world, by, BOSS.kill);
+  addDrop(world, 'ammo', t.x, t.y);
+  world.events.push({ type: 'zbossDown', kind: t.type, by: by ? by.id : -1 });
+}
+
+// 喚屍者：每隔幾秒叫幾隻殭屍從身邊的地上爬出來（場上最多 ZM.maxAlive 隻：滿了就少叫幾隻）
+function summon(world, e, def, dt) {
+  const S = def.summon;
+  const zm = world.zm;
+  e.summonT = (e.summonT ?? 3) - dt;
+  if (e.summonT > 0) return;
+  e.summonT = zm.rng.range(S.every[0], S.every[1]);
+  const room = Math.max(0, ZM.maxAlive - aliveCount(world));
+  let made = 0;
+  for (let k = 0; k < 16 && made < Math.min(S.n, room); k++) {
+    const a = zm.rng.range(0, Math.PI * 2);
+    const r = zm.rng.range(1.4, 2.6);
+    const x = e.x + Math.cos(a) * r;
+    const y = e.y + Math.sin(a) * r;
+    if (world.map.isSolid(Math.floor(x), Math.floor(y)) || !walkableLine(world.map, e.x, e.y, x, y, 0.3)) continue;
+    const type = pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2);
+    const m = addEntity(world, combatant(makeBeast(type, { x, y, angle: a }, zm.rng)));
+    const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
+    Object.assign(m, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x, y, t: world.time } });
+    m.speed = m.baseSpeed = speedFor(type, zm.rng, zm.round);
+    made++;
+  }
+  if (!made) return;
+  emitNoise(world, e.x, e.y, 30, 'shriek', e.id);
+  world.events.push({ type: 'zsummon', id: e.id, x: e.x, y: e.y });
+}
+
+// 喚屍者：和你保持距離（太近就往後退，距離剛好又看得到你就站著不動）。回傳 true：這一步自己走了
+function keepAway(world, e, def, t, dt) {
+  if (!t || e.bite) return false;
+  const d = Math.hypot(t.x - e.x, t.y - e.y);
+  const [lo, hi] = def.summon.keep;
+  if (d <= e.radius + t.radius + def.attack.reach) return false; // 貼到身上了：咬
+  const bx = e.x;
+  const by = e.y;
+  if (d < lo) {
+    const a = Math.atan2(e.y - t.y, e.x - t.x);
+    walkTo(world, e, e.x + Math.cos(a) * 3, e.y + Math.sin(a) * 3, dt);
+  } else if (d <= hi && lineClear(world.map, OPAQUE, e.x, e.y, t.x, t.y)) {
+    turnToward(e, Math.atan2(t.y - e.y, t.x - e.x), e.turnRate * dt);
+  } else return false;
+  separate(world, e);
+  e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
   return true;
 }
 
@@ -865,7 +986,7 @@ export function updateZombie(world, e, dt) {
   const def = ENEMIES[e.type];
   e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1); // 尖叫者叫過：跑得更快
   if (e.zstate === 'in') {
-    const dec = decoyNear(world, e);
+    const dec = e.zboss ? null : decoyNear(world, e); // Boss 不理誘餌娃娃
     if (dec) {
       // 誘餌娃娃：抓著人的纏人屍也會放開跑過去（丟誘餌娃娃可以救人）；正要撲、正要抓的也停下來
       if (e.grab) releaseGrab(world, e, def);
@@ -892,6 +1013,10 @@ export function updateZombie(world, e, dt) {
     }
     if (def.leap && leap(world, e, def, t, dt)) return;
     if (def.grab && grab(world, e, def, t, dt)) return;
+    if (def.summon) {
+      summon(world, e, def, dt);
+      if (keepAway(world, e, def, t, dt)) return;
+    }
     updateBeast(world, e, dt);
     stuckCheck(world, e);
     return;
@@ -1065,13 +1190,19 @@ function groan(world, e, dt) {
   emitNoise(world, e.x, e.y, 10, 'groan', e.id);
 }
 
-// 卡住了（很久沒有前進，附近也沒有人）：拿掉，這一回合再出一隻
+// 卡住了（很久沒有前進，附近也沒有人）：拿掉，這一回合再出一隻。Boss 不拿掉：換到別的空地（離大家 6 格以上）
 function stuckCheck(world, e) {
   if (Math.hypot(e.x - e.prog.x, e.y - e.prog.y) > 2 || e.zstate === 'tear' || world.players.some((q) => standing(q) && Math.hypot(q.x - e.x, q.y - e.y) < 5)) {
     e.prog = { x: e.x, y: e.y, t: world.time };
     return;
   }
   if (world.time - e.prog.t < ZM.stuck) return;
+  if (e.zboss) {
+    const s = openSpot(world, 6);
+    if (s) Object.assign(e, { x: s.x, y: s.y, px: s.x, py: s.y, path: null, goal: null, charge: null, spitW: null });
+    e.prog = { x: e.x, y: e.y, t: world.time };
+    return;
+  }
   e.despawn = true;
   world.zm.toSpawn++;
 }
@@ -1276,7 +1407,13 @@ function spit(world, e, def, t, dt) {
     if (e.spitW.t >= S.windup) {
       const at = e.spitW.at;
       const d = Math.hypot(at.x - e.x, at.y - e.y);
-      world.zm.spits.push({ x: e.x, y: e.y, sx: e.x, sy: e.y, tx: at.x, ty: at.y, t: 0, dur: Math.max(0.15, d / S.speed), owner: e.id, type: e.type });
+      // 毒婦一次吐好幾口（n），扇形散開 spread 度
+      const n = S.n ?? 1;
+      const a0 = Math.atan2(at.y - e.y, at.x - e.x);
+      for (let k = 0; k < n; k++) {
+        const a = a0 + (n > 1 ? (k / (n - 1) - 0.5) * 2 * ((S.spread ?? 0) * Math.PI) / 180 : 0);
+        world.zm.spits.push({ x: e.x, y: e.y, sx: e.x, sy: e.y, tx: e.x + Math.cos(a) * d, ty: e.y + Math.sin(a) * d, t: 0, dur: Math.max(0.15, d / S.speed), owner: e.id, type: e.type });
+      }
       e.spitW = null;
       e.spitReady = world.time + S.cooldown;
     }
@@ -1392,7 +1529,7 @@ function pickDrop(world, kind, by) {
   else if (kind === 'nuke') {
     // 全場的殭屍都死掉（不算分數），每個人 +400
     for (const e of world.entities.slice()) {
-      if (!e.horde || e.dead || e.despawn) continue;
+      if (!e.horde || e.dead || e.despawn || e.zboss) continue; // Boss 炸不死
       dealDamage(world, e, e.hp + 1, { ...NUKE, x: e.x, y: e.y }, NUKE_DEF);
     }
     for (const p of live) addPoints(world, p, ZM.nukePts);
@@ -1449,7 +1586,7 @@ export function zombiesLeft(world) {
   const zm = world.zm;
   if (!zm || zm.state !== 'active') return 0;
   if (world.mirror) return zm.left ?? 0; // 加入的人：房主算好送來的
-  return zm.toSpawn + aliveCount(world);
+  return zm.toSpawn + aliveCount(world) + (zm.bossPending ? 1 : 0); // 還沒出來的 Boss 也算
 }
 
 // 測試、除錯用：直接跳到第幾回合

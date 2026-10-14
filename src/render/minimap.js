@@ -137,6 +137,18 @@ export class Minimap {
       }
     }
 
+    // 殭屍模式的 Boss：一閃一閃的紅色大方塊（在範圍外就貼在邊緣）
+    const bb = world.zm?.bossBar;
+    if (bb) {
+      const x = Math.max(4, Math.min(W - 4, (bb.x - sx) * PX));
+      const y = Math.max(4, Math.min(H - 4, (bb.y - sy) * PX));
+      const on = Math.floor(performance.now() / 300) % 2 === 0;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(Math.round(x) - 4, Math.round(y) - 4, 8, 8);
+      ctx.fillStyle = on ? '#ff3a2a' : '#a01a12';
+      ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
+    }
+
     // 合作模式的隊友：藍點（在範圍外就貼在邊緣）
     for (const m of world.mates ?? []) {
       const q = nav(m.x, m.y);

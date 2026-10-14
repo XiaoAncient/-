@@ -98,6 +98,12 @@ export class Effects {
         case 'barrierBreak':
           this.burst(ev.x, ev.y, 14, [184, 166, 122], 4, 0.6); // 沙包被打爛：沙子噴出來
           break;
+        case 'zsummon':
+          this.burst(ev.x, ev.y, 22, [160, 100, 220], 5, 0.7); // 喚屍者：紫色的光散開
+          break;
+        case 'zboss':
+          this.burst(ev.x, ev.y, 30, [120, 100, 80], 6, 0.8); // Boss 出場：塵土
+          break;
         case 'bulletEnd':
           if (ev.hit === 'wall') this.burst(ev.x, ev.y, 5, [230, 200, 120], 3, 0.25);
           break;
