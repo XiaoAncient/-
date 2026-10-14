@@ -195,4 +195,50 @@ export const ENEMIES = {
     attack: { name: '喚屍者的爪子', damage: 35, reach: 0.85, windup: 0.4, recover: 1, bleed: 0 },
     summon: { name: '喚屍者的召喚', every: [8, 11], n: 4, keep: [6, 11] },
   },
+  // ---- 殭屍模式的大 Boss（zboss: 'big'：第 10、20、30、40 回合，四種同一場各出一次；第 50 回合是 'final' 霧之母） ----
+  // slam：跺地／尖叫震波（距離 range 格內就準備 windup 秒，地上先出現紅圈；圈內 radius 格的人扣 damage（邊緣一半）、被推開 push 格、slow 秒走得慢；cooldown 秒才能再來）
+  // split：死掉時裂成 n 隻 into，每隻的生命是牠的 hp 倍（全部打死才算打倒）
+  // trail：走過的地方每隔 every 秒留下一團火（radius 格、燒 dur 秒）　fireImmune：不怕火
+  // vanish：每隔 every 秒消失 dur 秒（只看得到一點點影子），消失的時候跑得快 speed 倍
+  // summon.type：只叫這一種（沒寫就照回合隨機）；沒有 keep 就不會保持距離
+  giant: {
+    name: '巨屍', beast: true, horde: true, zboss: 'big', desc: '殭屍模式的大 Boss：比重屍還大好幾倍，走得慢。靠近牠會跺地：地上先出現紅圈，1 秒後震下來（圈裡的人扣血、被震開）；中距離會衝撞，撞牆會暈。',
+    hp: 15000, radius: 0.85, speed: 2.1, walk: 1, turn: 2.6, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.1,
+    attack: { name: '巨屍的重拳', damage: 80, reach: 1.3, windup: 0.7, recover: 1.3, bleed: 0, shove: 1.5 },
+    charge: { name: '巨屍的衝撞', min: 5, max: 14, windup: 1, speed: 10, time: 1.2, damage: 90, stun: 2.5, cooldown: 8 },
+    slam: { name: '巨屍的跺地', range: 3.5, windup: 1, radius: 3.4, damage: 60, push: 2, slow: 0, cooldown: 5 },
+  },
+  stitch: {
+    name: '縫合怪', beast: true, horde: true, zboss: 'big', desc: '殭屍模式的大 Boss：好幾具屍體縫在一起。打死之後會裂成 3 隻縫合怪的碎塊（比較小、比較快），全部打死才算打倒。',
+    hp: 15000, radius: 0.7, speed: 2.6, walk: 1, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.15,
+    attack: { name: '縫合怪的重拳', damage: 65, reach: 1.1, windup: 0.55, recover: 1.1, bleed: 0, shove: 1 },
+    split: { into: 'stitchling', n: 3, hp: 0.25 },
+  },
+  stitchling: {
+    name: '縫合怪的碎塊', beast: true, horde: true, zboss: 'part', desc: '殭屍模式：縫合怪死掉時裂出來的碎塊，3 隻全部打死才算打倒縫合怪。比較小、比較快。',
+    hp: 3000, radius: 0.45, speed: 3.6, walk: 1, turn: 5, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.25,
+    attack: { name: '碎塊的抓咬', damage: 35, reach: 0.85, windup: 0.4, recover: 0.9, bleed: 0 },
+  },
+  burner: {
+    name: '焚化爐屍', beast: true, horde: true, zboss: 'big', fireImmune: true, desc: '殭屍模式的大 Boss：全身著火，不怕火。走過的地方留下一團一團的火，在幾格外會朝你丟火彈（落地燒起來）。不要讓牠追著你繞圈。',
+    hp: 15000, radius: 0.65, speed: 2.5, walk: 1, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.15,
+    attack: { name: '焚化爐屍的火拳', damage: 55, reach: 1, windup: 0.5, recover: 1, bleed: 0 },
+    spit: { name: '焚化爐屍的火彈', min: 4, max: 13, windup: 0.9, speed: 9, radius: 1.8, dur: 6, dps: 0, cooldown: 4.5, fire: true },
+    trail: { every: 1.2, radius: 1, dur: 4 },
+  },
+  warden: {
+    name: '瘋院長', beast: true, horde: true, zboss: 'big', desc: '殭屍模式的大 Boss：療養院的院長，穿著沾血的白袍。每隔一陣子消失在霧裡（只看得到一點影子），很快地繞到你身邊再出來；會叫一群跑屍。',
+    hp: 15000, radius: 0.45, speed: 3.4, walk: 1.2, turn: 6, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.3,
+    attack: { name: '瘋院長的手術刀', damage: 50, reach: 0.95, windup: 0.35, recover: 0.8, bleed: 0 },
+    vanish: { every: [9, 13], dur: 3, speed: 1.8 },
+    summon: { name: '瘋院長的呼喚', every: [14, 18], n: 3, type: 'runner' },
+  },
+  mistmother: {
+    name: '霧之母', beast: true, horde: true, zboss: 'final', desc: '殭屍模式的最終 Boss（第 50 回合）：霧的源頭。會尖叫放出震波（地上先出現紅圈；被震到的人扣血、被推開、走得慢），叫一群野狗，也會消失在霧裡。',
+    hp: 30000, radius: 0.8, speed: 2.8, walk: 1, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.15,
+    attack: { name: '霧之母的利爪', damage: 70, reach: 1.2, windup: 0.6, recover: 1.1, bleed: 0, shove: 1.2 },
+    slam: { name: '霧之母的尖叫', range: 9, windup: 1.2, radius: 8, damage: 30, push: 1.5, slow: 3, cooldown: 9, scream: true },
+    summon: { name: '霧之母的呼喚', every: [16, 20], n: 4, type: 'dog' },
+    vanish: { every: [14, 18], dur: 3, speed: 1.6 },
+  },
 };

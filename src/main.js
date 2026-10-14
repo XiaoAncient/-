@@ -1240,6 +1240,19 @@ function runAutotest() {
       });
       for (const e of world.entities) if (e.horde && !lined.includes(e)) e.despawn = true;
     }
+    // zboss=Boss 的種類：叫一隻出來，放在面前 zbd 格（看外觀、招式）
+    if (world.zm && params.has('zboss') && ENEMIES[params.get('zboss')]?.zboss) {
+      world.zm.state = 'active';
+      world.zm.timer = 999;
+      world.zm.bossPending = { type: params.get('zboss'), t: 0, tries: 9 };
+      stepWorld(world, { ...emptyInput(), aimX: p.x, aimY: p.y - 1 });
+      const b = world.byId.get(world.zm.bossId);
+      if (b) {
+        b.x = b.px = p.x + num('zbd', 4);
+        b.y = b.py = p.y;
+        b.angle = b.pangle = Math.PI;
+      }
+    }
     // zturret=1：面前放一座機槍塔（看外觀）
     if (world.zm && params.get('zturret') === '1') {
       p.angle = -Math.PI / 4;
@@ -1327,9 +1340,9 @@ function runAutotest() {
     renderer.target = p.looting === null && !inv.open ? findInteractable(world, p) : null;
     hud.setPrompt(renderer.target);
     renderer.render(1, 0, mouse, debug);
-    if (params.get('sheet') === '1' || params.get('sheet') === 'zombies') {
+    if (['1', 'zombies', 'bosses'].includes(params.get('sheet'))) {
       hud.setVisible(false);
-      renderer.drawSpriteSheet(params.get('sheet') === 'zombies' ? 'zombies' : '');
+      renderer.drawSpriteSheet(params.get('sheet') === '1' ? '' : params.get('sheet'));
     }
     const inWall = world.map.isSolid(Math.floor(p.x), Math.floor(p.y));
     const states = {};

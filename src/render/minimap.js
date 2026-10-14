@@ -139,7 +139,7 @@ export class Minimap {
 
     // 殭屍模式的 Boss：一閃一閃的紅色大方塊（在範圍外就貼在邊緣）
     const bb = world.zm?.bossBar;
-    if (bb) {
+    if (bb && !bb.hidden) { // 消失在霧裡的時候小地圖上也看不到
       const x = Math.max(4, Math.min(W - 4, (bb.x - sx) * PX));
       const y = Math.max(4, Math.min(H - 4, (bb.y - sy) * PX));
       const on = Math.floor(performance.now() / 300) % 2 === 0;

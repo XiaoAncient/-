@@ -559,6 +559,104 @@ function summonerDeco(p, cx, cy, k) {
   p.set(Math.round(cx + 2.2 * k), Math.round(cy + 0.9 * k), hex('#d8a0ff'));
 }
 
+// ---------- 大 Boss 的裝飾 ----------
+// 身體範圍內（已經畫了東西的地方）才塗
+function onBody(p, x, y, c) {
+  if (p.get(x, y)) p.set(x, y, c);
+}
+
+// 巨屍：灰白色的大塊頭，胸口露出幾根肋骨，身上幾個發黑的傷口
+function giantDeco(p, cx, cy, k) {
+  const bone = hex('#d8d0b8');
+  for (let i = -2; i <= 2; i++) {
+    const y = Math.round(cy + i * 1.1 * k);
+    for (let x = Math.round(cx - 2.6 * k); x <= Math.round(cx - 0.6 * k); x++) onBody(p, x, y, bone);
+  }
+  for (const [dx, dy] of [[-3, -3.4], [-1.4, 3.8], [-3.4, 2.4], [0.4, -4.6]]) {
+    onBody(p, Math.round(cx + dx * k), Math.round(cy + dy * k), hex('#3a1210'));
+    onBody(p, Math.round(cx + dx * k) + 1, Math.round(cy + dy * k), hex('#5a1a14'));
+  }
+}
+
+// 縫合怪：好幾塊不同顏色的皮，中間是黑色的縫線
+function stitchDeco(p, cx, cy, k) {
+  const tones = ['#8a7a6a', '#6a7a5a', '#9a8070'];
+  for (let y = 0; y < p.h; y++) {
+    for (let x = 0; x < p.w; x++) {
+      if (!p.get(x, y) || x > cx + 0.8 * k) continue;
+      const band = Math.floor((y - cy + 6 * k) / (2.2 * k));
+      if (band % 2 === 0) p.set(x, y, hex(tones[((band / 2) | 0) % tones.length]));
+    }
+  }
+  for (let i = -2; i <= 2; i++) {
+    const y = Math.round(cy + i * 2.2 * k - 1.1 * k);
+    for (let x = Math.round(cx - 3.6 * k); x <= Math.round(cx + 0.6 * k); x += 2) {
+      onBody(p, x, y, hex('#141010'));
+      onBody(p, x + 1, y + 1, hex('#141010'));
+    }
+  }
+}
+
+// 焚化爐屍：燒焦的黑色身體，裂縫裡透出橘紅色的火光
+function burnerDeco(p, cx, cy, k) {
+  const glow = [hex('#ff8a2a'), hex('#ffc84a')];
+  for (let y = 0; y < p.h; y++) {
+    for (let x = 0; x < p.w; x++) {
+      if (!p.get(x, y)) continue;
+      const v = Math.sin(x * 1.7 + y * 0.9) + Math.sin(x * 0.6 - y * 1.3);
+      if (v > 1.35) p.set(x, y, glow[v > 1.7 ? 1 : 0]);
+    }
+  }
+  p.set(Math.round(cx + 2.4 * k), Math.round(cy - 0.9 * k), hex('#ffe08a')); // 眼睛也在燒
+  p.set(Math.round(cx + 2.4 * k), Math.round(cy + 0.9 * k), hex('#ffe08a'));
+}
+
+// 瘋院長：沾血的白袍、圓眼鏡
+function wardenDeco(p, cx, cy, k) {
+  const coat = hex('#d8d6cc');
+  for (let y = 0; y < p.h; y++) {
+    for (let x = 0; x < p.w; x++) {
+      if (!p.get(x, y)) continue;
+      const dx = (x + 0.5 - cx) / (4 * k);
+      const dy = (y + 0.5 - cy) / (6 * k);
+      if (dx * dx + dy * dy <= 1 && x < cx + 0.6 * k) p.set(x, y, coat);
+    }
+  }
+  for (const [dx, dy] of [[-1.6, -2], [-0.8, 2.6], [-2.6, 0.6], [-0.4, -4]]) p.set(Math.round(cx + dx * k), Math.round(cy + dy * k), hex('#8a1a14'));
+  for (const s of [-1, 1]) {
+    p.set(Math.round(cx + 2.4 * k), Math.round(cy + s * 0.9 * k), hex('#a8d0e0')); // 眼鏡
+    p.set(Math.round(cx + 2.4 * k) + 1, Math.round(cy + s * 0.9 * k), hex('#6a8a98'));
+  }
+}
+
+// 霧之母：蒼白的大身體，背後拖著一把一把灰白色的長頭髮，身邊一圈霧
+function motherDeco(p, cx, cy, k, frame) {
+  const hair = [hex('#c8ccd0'), hex('#9aa0a6')];
+  for (let i = -3; i <= 3; i++) {
+    const y0 = cy + i * 0.9 * k;
+    for (let t = 0; t < 4.5 * k; t++) {
+      const x = Math.round(cx - 1 * k - t);
+      const y = Math.round(y0 + Math.sin(t * 0.5 + i + frame) * 0.8);
+      if (x >= 0) p.set(x, y, hair[(i + t) & 1]);
+    }
+  }
+  p.set(Math.round(cx + 2.4 * k), Math.round(cy - 0.9 * k), hex('#e8f0ff'));
+  p.set(Math.round(cx + 2.4 * k), Math.round(cy + 0.9 * k), hex('#e8f0ff'));
+}
+
+// 霧之母身邊的霧（描邊之後再加，才不會被描黑）
+function withMist(c, frame) {
+  const g = c.getContext('2d');
+  const r = Math.min(c.width, c.height) * 0.5;
+  for (let i = 0; i < 40; i++) {
+    const a = hash2(i, frame, 91) * Math.PI * 2;
+    const d = r * (0.6 + 0.4 * hash2(i, frame, 37));
+    g.fillStyle = 'rgba(200,205,212,0.22)';
+    g.fillRect(Math.round(c.cx + Math.cos(a) * d), Math.round(c.cy + Math.sin(a) * d), 2, 2);
+  }
+  return c;
+}
+
 // 爬屍（殭屍模式）：趴在地上，下半身沒了，兩隻手往前抓（身體沿著前進的方向拉長）
 function crawler(pal, frame) {
   const p = new Pix(25, 20);
@@ -904,6 +1002,12 @@ export function buildSprites() {
     butcher: { body: '#5a4a40', bodyDark: '#40342c', pack: '#2e2a24', hair: '#2a201a', hairHi: '#3a2e24', skin: '#8a8a6a' }, // 屠夫
     plague: { body: '#5a6a34', bodyDark: '#424e26', pack: '#2e2a24', hair: '#2e3418', hairHi: '#3a4220', skin: '#a0aa6a' }, // 毒婦
     summoner: { body: '#3a2e44', bodyDark: '#2a2032', pack: '#2e2a24', hair: '#1e1626', hairHi: '#2a2034', skin: '#8a8890' }, // 喚屍者
+    // 大 Boss
+    giant: { body: '#7a7e72', bodyDark: '#5a5e54', pack: '#2e2a24', hair: '#3a3c34', hairHi: '#4a4c44', skin: '#9a9e8a' }, // 巨屍
+    stitch: { body: '#7a6a5a', bodyDark: '#5a4c40', pack: '#2e2a24', hair: '#2a221c', hairHi: '#3a3026', skin: '#9a8a78' }, // 縫合怪
+    burner: { body: '#2a2220', bodyDark: '#1a1414', pack: '#2e2a24', hair: '#140e0c', hairHi: '#201814', skin: '#4a3a32' }, // 焚化爐屍
+    warden: { body: '#5a5a58', bodyDark: '#40403e', pack: '#2e2a24', hair: '#bcbcb8', hairHi: '#d8d8d4', skin: '#c0b0a0' }, // 瘋院長
+    mistmother: { body: '#b8bcc0', bodyDark: '#9a9ea4', pack: '#2e2a24', hair: '#d8dce0', hairHi: '#e8ecf0', skin: '#d0d2d4' }, // 霧之母
   };
   const types = Object.keys(WEAPON_ART);
   const byType = (fn) => Object.fromEntries(types.map((t) => [t, fn(t)]));
@@ -933,7 +1037,13 @@ export function buildSprites() {
       tank: [bigZombie(PAL.tank, 0, 1.4), bigZombie(PAL.tank, 1, 1.4)], jumper: [zombie(PAL.jumper, 0, 'thin'), zombie(PAL.jumper, 1, 'thin')], grabber: [zombie(PAL.grabber, 0, 'long'), zombie(PAL.grabber, 1, 'long')],
       butcher: [bigZombie(PAL.butcher, 0, 1.55, butcherDeco), bigZombie(PAL.butcher, 1, 1.55, butcherDeco)],
       plague: [bigZombie(PAL.plague, 0, 1.4, plagueDeco), bigZombie(PAL.plague, 1, 1.4, plagueDeco)],
-      summoner: [bigZombie(PAL.summoner, 0, 1.3, summonerDeco), bigZombie(PAL.summoner, 1, 1.3, summonerDeco)] },
+      summoner: [bigZombie(PAL.summoner, 0, 1.3, summonerDeco), bigZombie(PAL.summoner, 1, 1.3, summonerDeco)],
+      giant: [bigZombie(PAL.giant, 0, 2.1, giantDeco), bigZombie(PAL.giant, 1, 2.1, giantDeco)],
+      stitch: [bigZombie(PAL.stitch, 0, 1.75, stitchDeco), bigZombie(PAL.stitch, 1, 1.75, stitchDeco)],
+      stitchling: [bigZombie(PAL.stitch, 0, 1.1, stitchDeco), bigZombie(PAL.stitch, 1, 1.1, stitchDeco)],
+      burner: [bigZombie(PAL.burner, 0, 1.6, burnerDeco), bigZombie(PAL.burner, 1, 1.6, burnerDeco)],
+      warden: [bigZombie(PAL.warden, 0, 1.25, wardenDeco), bigZombie(PAL.warden, 1, 1.25, wardenDeco)],
+      mistmother: [withMist(bigZombie(PAL.mistmother, 0, 2.1, motherDeco), 0), withMist(bigZombie(PAL.mistmother, 1, 2.1, motherDeco), 1)] },
     dropped: Object.fromEntries(types.filter((t) => t !== 'unarmed').map((t) => [t, droppedWeapon(t)])),
     corpse: {
       player: corpse(PAL.player), npc: corpse(PAL.npc), rival: corpse(PAL.rival), merc: corpse(PAL.merc), boss: corpse(PAL.boss),
@@ -943,9 +1053,10 @@ export function buildSprites() {
       spitter: corpse(PAL.spitter), armored: corpse(PAL.armored), screamer: corpse(PAL.screamer),
       tank: corpse(PAL.tank), jumper: corpse(PAL.jumper), grabber: corpse(PAL.grabber),
       butcher: corpse(PAL.butcher), plague: corpse(PAL.plague), summoner: corpse(PAL.summoner),
+      giant: corpse(PAL.giant), stitch: corpse(PAL.stitch), stitchling: corpse(PAL.stitch), burner: corpse(PAL.burner), warden: corpse(PAL.warden), mistmother: corpse(PAL.mistmother),
     },
     gib: variants(6, gib),
-    bodyColor: { player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body, tank: PAL.tank.body, jumper: PAL.jumper.body, grabber: PAL.grabber.body, butcher: PAL.butcher.body, plague: PAL.plague.body, summoner: PAL.summoner.body },
+    bodyColor: { player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body, tank: PAL.tank.body, jumper: PAL.jumper.body, grabber: PAL.grabber.body, butcher: PAL.butcher.body, plague: PAL.plague.body, summoner: PAL.summoner.body, giant: PAL.giant.body, stitch: PAL.stitch.body, stitchling: PAL.stitch.body, burner: PAL.burner.body, warden: PAL.warden.body, mistmother: PAL.mistmother.body },
     charShadow: shadow(14, 10, 5.5, 3.5, 80),
     tree: variants(4, (v) => blob(24, 9.4, 1.0, leaf, v + 1, '#0b100b')),
     treeShadow: shadow(24, 20, 10, 8, 90),

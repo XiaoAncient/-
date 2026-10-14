@@ -480,6 +480,7 @@ export function fractureChance(d, blast = false) {
 // 扣血、流血、受擊事件、死亡。近戰直接呼叫這個（無視護甲，也不會磨損護甲；砍在天生的硬皮上只有一半傷害）
 // info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, blast（爆炸） }
 export function dealDamage(world, target, d, source, def, info = {}) {
+  if (info.fire && target.fireImmune) return; // 殭屍模式的焚化爐屍：不怕火
   // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
   if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) return;
   if (world.zm && info.melee && target.horde) d *= ZOMBIE_MELEE;

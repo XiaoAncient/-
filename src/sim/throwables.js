@@ -245,6 +245,14 @@ function ignite(world, g, def) {
   world.events.push({ type: 'ignite', x: g.x, y: g.y, radius: def.radius });
 }
 
+// 殭屍模式（焚化爐屍）：直接在地上點一團火（和汽油彈的火一樣燒人）。loud：有「轟」的一聲（火彈落地）
+export function spawnFire(world, x, y, { radius, dur, owner, ownerName = '', loud = false }) {
+  if (world.map.getFloor(Math.floor(x), Math.floor(y)) === F.WATER) return;
+  if (world.fires.length >= MAX_FIRES) world.fires.shift();
+  world.fires.push({ x, y, t: 0, dur, radius, tick: 0, item: 'throw_molotov', owner, ownerName, ox: x, oy: y });
+  if (loud) world.events.push({ type: 'ignite', x, y, radius });
+}
+
 // 火：每秒燒一次火裡的人（護甲擋不住、不會流血、不會骨折；倒地的人不燒，讓他爬出來）
 function updateFires(world, dt) {
   if (!world.fires.length) return;

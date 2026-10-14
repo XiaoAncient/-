@@ -2,6 +2,12 @@ import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
 import { zombiesLeft, TURRET, BOSS } from '../sim/zombies.js';
+
+// Boss 的稱呼：小 Boss、Boss、最終 Boss
+function bossLabel(type) {
+  const k = ENEMIES[type]?.zboss;
+  return k === 'mini' ? '小 Boss' : k === 'final' ? '最終 Boss' : 'Boss';
+}
 import { PERKS, DROP_NAMES } from '../data/asylum.js';
 import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.js';
 import { PAP, papText } from '../sim/stats.js';
@@ -311,8 +317,12 @@ export class Hud {
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       this.toast(ev.id === p.id ? '被纏人屍抓住了！等隊友把牠打死' : `${who} 被纏人屍抓住了！快去把牠打死`, '#c86eff', 3);
     } else if (ev.type === 'zturret' && ev.id === p.id) this.toast(`機槍塔放好了（${TURRET.life} 秒）`, '#8ad4a0', 2);
-    else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${ENEMIES[ev.kind].zboss === 'mini' ? '小 Boss' : 'Boss'} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
-    else if (ev.type === 'zbossDown' && ENEMIES[ev.kind]) this.toast(`打倒了${ENEMIES[ev.kind].name}！${ev.by === p.id ? `（+${BOSS.kill}）` : ''}`, '#ffd24a', 3.5);
+    else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${bossLabel(ev.kind)} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
+    else if (ev.type === 'zbossDown' && ENEMIES[ev.kind]) {
+      const team = ENEMIES[ev.kind].zboss !== 'mini' ? BOSS.team : 0; // 大 Boss：每個人都有
+      const mine = (ev.by === p.id ? BOSS.kill : 0) + team;
+      this.toast(`打倒了${ENEMIES[ev.kind].name}！${mine ? `（+${mine}）` : ''}`, '#ffd24a', 3.5);
+    } else if (ev.type === 'zsplit') this.toast('縫合怪裂開了！3 隻碎塊全部打死才算', '#ff8a5a', 2.5);
     else if (ev.type === 'zpts' && ev.id === p.id && ev.n > 0) this.gain(ev.n);
     else if (ev.type === 'zover') this.toast(ev.won ? '撐過了最後一回合！' : '全滅了', ev.won ? '#7af098' : '#e0302a', 3);
     else if (ev.type === 'death' || (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id) || ev.tur) return true;
@@ -394,7 +404,7 @@ export class Hud {
     this.set('boss', bb ? `${bb.type}|${Math.ceil((bb.hp / bb.max) * 200)}` : '', () => {
       el.boss.hidden = !bb;
       if (!bb) return;
-      el.bossName.textContent = `${ENEMIES[bb.type]?.zboss === 'mini' ? '小 Boss' : 'Boss'}：${ENEMIES[bb.type]?.name ?? ''}`;
+      el.bossName.textContent = `${bossLabel(bb.type)}：${ENEMIES[bb.type]?.name ?? ''}`;
       el.bossFill.style.width = `${Math.max(0, Math.min(100, (bb.hp / bb.max) * 100)).toFixed(1)}%`;
     });
     const perks = (world.player.perks ?? []).filter((k) => PERKS[k]);

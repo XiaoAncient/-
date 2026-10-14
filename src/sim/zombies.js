@@ -15,6 +15,7 @@ import { walkableLine } from './pathfind.js';
 import { moveCircle } from './collision.js';
 import { followPath, turnToward } from './ai.js';
 import { findInteractable } from './containers.js';
+import { spawnFire } from './throwables.js';
 import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
@@ -66,17 +67,36 @@ export function turretDamage(r) {
   return Math.max(30, roundHp(r) * 0.15);
 }
 
-// Boss 回合：第 5、15、25、35、45 回合是小 Boss（MINI_BOSSES 隨機一種，可以重複）。一般殭屍照常出
-//   delay：回合開始幾秒後出現　miniHp：生命是同一回合霧屍的幾倍　perMate：多一個人生命多幾成　kill：打死的人多拿幾分
-//   打倒了：掉一個彈藥補滿。Boss 沒死，這一回合不會結束
+// Boss 回合（一般殭屍照常出；Boss 沒死，這一回合不會結束）：
+//   第 5、15、25、35、45 回合是小 Boss（MINI_BOSSES 隨機一種，可以重複）
+//   第 10、20、30、40 回合是大 Boss（BIG_BOSSES 一場裡每種各一次，順序每場不一樣），第 50 回合是最終 Boss（FINAL_BOSS）
+//   delay：回合開始幾秒後出現　miniHp／bigHp／finalHp：生命是同一回合霧屍的幾倍　perMate：多一個人生命多幾成
+//   kill：打死的人多拿幾分　team：大 Boss、最終 Boss 打倒了，每個人都拿幾分
+//   打倒了：掉一個彈藥補滿（大 Boss 再多掉一個一擊必殺、雙倍分數、木板全修其中一個）
 export const MINI_BOSSES = ['butcher', 'plague', 'summoner'];
-export const BOSS = { delay: 5, miniHp: 25, perMate: 0.6, kill: 500 };
-export function bossHp(r, n = 1) {
-  return Math.round(roundHp(r) * BOSS.miniHp * (1 + BOSS.perMate * (Math.max(1, n) - 1)));
+export const BIG_BOSSES = ['giant', 'stitch', 'burner', 'warden'];
+export const FINAL_BOSS = 'mistmother';
+export const BOSS = { delay: 5, miniHp: 25, bigHp: 60, finalHp: 75, perMate: 0.6, kill: 500, team: 1000 };
+const BIG_DROPS = ['insta', 'double', 'carpenter'];
+export function bossHp(r, n = 1, kind = 'mini') {
+  const mul = kind === 'final' ? BOSS.finalHp : kind === 'big' ? BOSS.bigHp : BOSS.miniHp;
+  return Math.round(roundHp(r) * mul * (1 + BOSS.perMate * (Math.max(1, n) - 1)));
 }
-// 這一回合有沒有 Boss（'mini'：小 Boss；沒有：null）
+// 這一回合有沒有 Boss：'mini' 小 Boss、'big' 大 Boss、'final' 最終 Boss，沒有：null
 export function bossRound(r) {
-  return r % 10 === 5 ? 'mini' : null;
+  if (r % 10 === 5) return 'mini';
+  if (r > 0 && r % 10 === 0) return r >= ZM.maxRound ? 'final' : 'big';
+  return null;
+}
+// 一場裡大 Boss 的順序（照種子打亂；獨立的亂數，其他東西出現的順序不會變）
+function bigOrder(seed) {
+  const rng = new Rng((seed + 4747) >>> 0);
+  const list = [...BIG_BOSSES];
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
 }
 
 export { DROP_KINDS, DROP_NAMES }; // 掉落道具（data/asylum.js）
@@ -225,7 +245,10 @@ export function setupZombies(world) {
     turretSeq: 1,
     bossPending: null, // 這一回合還沒出來的 Boss：{ type, t 幾秒後出來 }
     bossId: null, // 場上的 Boss
-    bossBar: null, // 畫面上方的 Boss 血條：{ type, hp, max, x, y }（加入的人看房主送來的）
+    bossParts: [], // 縫合怪裂開的碎塊（全部打死才算打倒）
+    bossType: null, // 這一回合的 Boss 是哪一種（碎塊的血條、獎勵照這個）
+    bossBar: null, // 畫面上方的 Boss 血條：{ type, hp, max, x, y, hidden }（加入的人看房主送來的）
+    bigOrder: bigOrder(world.seed), // 第 10、20、30、40 回合的大 Boss
   };
   world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
 }
@@ -672,7 +695,7 @@ function startRound(world, r) {
   const boss = bossRound(r);
   if (boss && zm.dogRound === r) zm.dogRound = r + 1; // 野狗回合不和 Boss 回合撞在一起
   zm.dogs = r === zm.dogRound;
-  zm.bossPending = boss === 'mini' ? { type: MINI_BOSSES[zm.rng.int(0, MINI_BOSSES.length - 1)], t: BOSS.delay } : null;
+  zm.bossPending = boss ? { type: pickBoss(zm, boss, r), t: BOSS.delay } : null;
   const n = world.players.filter((p) => !p.result).length;
   zm.toSpawn = zm.dogs ? dogCount(r, n) : roundCount(r, n);
   zm.spawnT = 1.5;
@@ -778,7 +801,7 @@ function scoreEvents(world, ev0) {
       const t = world.byId.get(ev.id);
       if (!t || !t.horde) continue;
       world.zm.lastKill = { x: t.x, y: t.y };
-      if (t.zboss) bossDown(world, t, world.byId.get(ev.by));
+      if (t.zboss) bossDeath(world, t, world.byId.get(ev.by));
       // 全場爆炸炸死的爆屍不會再爆（不然會炸到人）
       if (ENEMIES[t.type].explode && !t.exploded && ev.by !== NUKE.id) {
         t.exploded = true;
@@ -902,33 +925,163 @@ function spawnBoss(world, type, far = 10) {
   const def = ENEMIES[type];
   const n = world.players.filter((p) => !p.result).length;
   const e = addEntity(world, combatant(makeBeast(type, { x: spot.x, y: spot.y, angle: 0 }, zm.rng)));
-  const hp = bossHp(zm.round, n);
+  const hp = bossHp(zm.round, n, def.zboss);
   Object.assign(e, { horde: true, zboss: def.zboss, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, zstate: 'in', win: -1, groanT: 2, prog: { x: spot.x, y: spot.y, t: world.time } });
+  if (def.fireImmune) Object.assign(e, { fireImmune: true, aflame: true }); // 焚化爐屍：不怕火、身上一直著火
+  e.bossGroup = e.id; // 同一隻 Boss（裂開的碎塊也是同一組）：打倒只算一次
   e.speed = e.baseSpeed = def.speed;
   zm.bossId = e.id;
+  zm.bossParts = [];
+  zm.bossType = type;
   emitNoise(world, spot.x, spot.y, 60, 'roar', e.id);
   world.events.push({ type: 'zboss', kind: type, x: spot.x, y: spot.y });
   updateBossBar(world);
   return true;
 }
 
-// 畫面上方的血條（加入的人看房主送來的）
+// 這一回合是哪一種 Boss
+function pickBoss(zm, kind, r) {
+  if (kind === 'mini') return MINI_BOSSES[zm.rng.int(0, MINI_BOSSES.length - 1)];
+  if (kind === 'final') return FINAL_BOSS;
+  return zm.bigOrder[(Math.floor(r / 10) - 1) % zm.bigOrder.length];
+}
+
+// 還活著的 Boss（本體、碎塊）
+function bossAlive(world) {
+  const zm = world.zm;
+  return [zm.bossId, ...zm.bossParts].map((id) => (id !== null ? world.byId.get(id) : null)).filter((b) => b && !b.dead && !b.despawn);
+}
+
+// 畫面上方的血條（碎塊：加起來算）；全部消失在霧裡的時候小地圖上不畫（hidden）。加入的人看房主送來的
 function updateBossBar(world) {
   const zm = world.zm;
-  const b = zm.bossId !== null ? world.byId.get(zm.bossId) : null;
-  if (!b || b.dead) {
+  const alive = bossAlive(world);
+  if (!alive.length) {
     zm.bossId = null;
+    zm.bossParts = [];
     zm.bossBar = null;
     return;
   }
-  zm.bossBar = { type: b.type, hp: Math.max(0, b.hp), max: b.maxHp, x: b.x, y: b.y };
+  const hp = alive.reduce((s, b) => s + Math.max(0, b.hp), 0);
+  const max = alive.reduce((s, b) => s + b.maxHp, 0);
+  zm.bossBar = { type: zm.bossType ?? alive[0].type, hp, max, x: alive[0].x, y: alive[0].y, hidden: alive.every((b) => b.vanish > 0) };
 }
 
-// 打倒 Boss：打死的人多拿分數，掉一個彈藥補滿
-function bossDown(world, t, by) {
+// Boss 死了：縫合怪裂開；碎塊要全部死了才算打倒（一顆手榴彈同時炸死好幾隻也只算一次：照剩幾隻碎塊數）
+function bossDeath(world, t, by) {
+  const zm = world.zm;
+  const def = ENEMIES[t.type];
+  if (def.split) return splitBoss(world, t, def);
+  if (t.zboss === 'part') {
+    zm.partsLeft = Math.max(0, (zm.partsLeft ?? 0) - 1);
+    if (zm.partsLeft > 0) return;
+  }
+  bossDown(world, zm.bossType ?? t.type, t, by);
+}
+
+// 打倒 Boss：打死的人多拿分數，掉一個彈藥補滿；大 Boss、最終 Boss 每個人再拿分數，多掉一個道具。同一隻只算一次
+function bossDown(world, type, t, by) {
+  const zm = world.zm;
+  if (t.bossGroup !== undefined && zm.bossDone === t.bossGroup) return;
+  zm.bossDone = t.bossGroup;
   if (by && by.kind === 'player') addPoints(world, by, BOSS.kill);
   addDrop(world, 'ammo', t.x, t.y);
-  world.events.push({ type: 'zbossDown', kind: t.type, by: by ? by.id : -1 });
+  if (ENEMIES[type].zboss !== 'mini') {
+    for (const p of world.players) if (!p.result) addPoints(world, p, BOSS.team, false);
+    addDrop(world, BIG_DROPS[zm.rng.int(0, BIG_DROPS.length - 1)], t.x, t.y);
+  }
+  world.events.push({ type: 'zbossDown', kind: type, by: by ? by.id : -1 });
+}
+
+// 縫合怪：裂成幾隻碎塊（每隻的生命是本體的幾成），從死掉的地方往旁邊散開
+function splitBoss(world, t, def) {
+  const zm = world.zm;
+  const S = def.split;
+  const pdef = ENEMIES[S.into];
+  zm.bossParts = [];
+  for (let k = 0; k < S.n; k++) {
+    const a = (k / S.n) * Math.PI * 2;
+    let x = t.x + Math.cos(a) * 0.8;
+    let y = t.y + Math.sin(a) * 0.8;
+    if (world.map.isSolid(Math.floor(x), Math.floor(y))) {
+      x = t.x;
+      y = t.y;
+    }
+    const e = addEntity(world, combatant(makeBeast(S.into, { x, y, angle: a }, zm.rng)));
+    const hp = Math.max(1, Math.round(t.maxHp * S.hp));
+    Object.assign(e, { horde: true, zboss: 'part', bossGroup: t.bossGroup, hp, maxHp: hp, lastHp: hp, dmg: pdef.attack.damage, zstate: 'in', win: -1, groanT: 2, prog: { x, y, t: world.time } });
+    e.speed = e.baseSpeed = pdef.speed;
+    zm.bossParts.push(e.id);
+  }
+  zm.partsLeft = zm.bossParts.length;
+  emitNoise(world, t.x, t.y, 40, 'roar', t.id);
+  world.events.push({ type: 'zsplit', id: t.id, x: t.x, y: t.y });
+}
+
+// 巨屍跺地、霧之母尖叫：準備 windup 秒（地上一圈紅色越來越滿），時間到圈裡的人扣血（邊緣一半）、被推開、（尖叫）走得慢。
+// 回傳 true：這一步在準備（不走路）
+const SLAM_DEFS = {};
+function slam(world, e, def, t, dt) {
+  const S = def.slam;
+  if (e.slamW) {
+    e.slamW.t += dt;
+    e.moveSpeed = 0;
+    if (e.slamW.t < S.windup) return true;
+    e.slamW = null;
+    e.slamReady = world.time + S.cooldown;
+    for (const q of world.players) {
+      if (!standing(q)) continue;
+      const d = Math.hypot(q.x - e.x, q.y - e.y);
+      if (d > S.radius || !lineClear(world.map, BULLETPROOF, e.x, e.y, q.x, q.y)) continue;
+      const k = 1 - 0.5 * Math.min(1, d / S.radius);
+      dealDamage(world, q, S.damage * k, e, (SLAM_DEFS[e.type] ??= { name: S.name, rarity: 'legendary' }), { melee: true, bleed: 0 });
+      if (q.dead || q.downed) continue;
+      const ux = d > 0.01 ? (q.x - e.x) / d : Math.cos(e.angle);
+      const uy = d > 0.01 ? (q.y - e.y) / d : Math.sin(e.angle);
+      moveCircle(world.map, q, ux * S.push * k, uy * S.push * k, q.radius);
+      if (S.slow) q.zslow = Math.max(q.zslow ?? 0, world.time + S.slow);
+    }
+    emitNoise(world, e.x, e.y, 40, S.scream ? 'shriek' : 'explosion', e.id);
+    world.events.push({ type: 'zslam', id: e.id, kind: e.type, x: e.x, y: e.y, r: S.radius });
+    return true;
+  }
+  if (!t || e.bite || e.charge || world.time < (e.slamReady ?? 0) || Math.hypot(t.x - e.x, t.y - e.y) > S.range) return false;
+  e.slamW = { t: 0 };
+  e.path = null;
+  e.goal = null;
+  e.moveSpeed = 0;
+  world.events.push({ type: 'zslamW', id: e.id, kind: e.type, x: e.x, y: e.y });
+  return true;
+}
+
+// 瘋院長、霧之母：每隔一陣子消失在霧裡幾秒（只看得到一點影子），消失的時候跑得比較快
+function vanishTick(world, e, def, dt) {
+  const V = def.vanish;
+  const zm = world.zm;
+  if (e.vanish > 0) {
+    e.vanish -= dt;
+    e.speed *= V.speed;
+    if (e.vanish <= 0) {
+      e.vanish = 0;
+      world.events.push({ type: 'zvanish', id: e.id, x: e.x, y: e.y, on: false });
+    }
+    return;
+  }
+  e.vanishT = (e.vanishT ?? zm.rng.range(V.every[0], V.every[1])) - dt;
+  if (e.vanishT > 0) return;
+  e.vanishT = zm.rng.range(V.every[0], V.every[1]);
+  e.vanish = V.dur;
+  e.speed *= V.speed;
+  world.events.push({ type: 'zvanish', id: e.id, x: e.x, y: e.y, on: true });
+}
+
+// 焚化爐屍：走過的地方每隔幾秒留下一團火（站著不動就不會）
+function trailTick(world, e, def, dt) {
+  const T = def.trail;
+  e.trailT = (e.trailT ?? T.every) - dt;
+  if (e.trailT > 0 || (e.moveSpeed ?? 0) < 0.3) return;
+  e.trailT = T.every;
+  spawnFire(world, e.x, e.y, { radius: T.radius, dur: T.dur, owner: e.id, ownerName: e.name });
 }
 
 // 喚屍者：每隔幾秒叫幾隻殭屍從身邊的地上爬出來（場上最多 ZM.maxAlive 隻：滿了就少叫幾隻）
@@ -946,7 +1099,7 @@ function summon(world, e, def, dt) {
     const x = e.x + Math.cos(a) * r;
     const y = e.y + Math.sin(a) * r;
     if (world.map.isSolid(Math.floor(x), Math.floor(y)) || !walkableLine(world.map, e.x, e.y, x, y, 0.3)) continue;
-    const type = pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2);
+    const type = S.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 瘋院長叫跑屍、霧之母叫野狗
     const m = addEntity(world, combatant(makeBeast(type, { x, y, angle: a }, zm.rng)));
     const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
     Object.assign(m, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x, y, t: world.time } });
@@ -1007,6 +1160,9 @@ export function updateZombie(world, e, dt) {
     e.rageId = t ? t.id : null;
     groan(world, e, dt); // 追過來的時候也會低吼（野狗是低咆）
     if (def.scream) scream(world, e, def, t, dt);
+    if (def.vanish) vanishTick(world, e, def, dt);
+    if (def.trail) trailTick(world, e, def, dt);
+    if (def.slam && slam(world, e, def, t, dt)) return;
     if (def.spit && spit(world, e, def, t, dt)) {
       e.moveSpeed = 0;
       return;
@@ -1015,7 +1171,7 @@ export function updateZombie(world, e, dt) {
     if (def.grab && grab(world, e, def, t, dt)) return;
     if (def.summon) {
       summon(world, e, def, dt);
-      if (keepAway(world, e, def, t, dt)) return;
+      if (def.summon.keep && keepAway(world, e, def, t, dt)) return;
     }
     updateBeast(world, e, dt);
     stuckCheck(world, e);
@@ -1412,7 +1568,7 @@ function spit(world, e, def, t, dt) {
       const a0 = Math.atan2(at.y - e.y, at.x - e.x);
       for (let k = 0; k < n; k++) {
         const a = a0 + (n > 1 ? (k / (n - 1) - 0.5) * 2 * ((S.spread ?? 0) * Math.PI) / 180 : 0);
-        world.zm.spits.push({ x: e.x, y: e.y, sx: e.x, sy: e.y, tx: e.x + Math.cos(a) * d, ty: e.y + Math.sin(a) * d, t: 0, dur: Math.max(0.15, d / S.speed), owner: e.id, type: e.type });
+        world.zm.spits.push({ x: e.x, y: e.y, sx: e.x, sy: e.y, tx: e.x + Math.cos(a) * d, ty: e.y + Math.sin(a) * d, t: 0, dur: Math.max(0.15, d / S.speed), owner: e.id, type: e.type, fire: Boolean(S.fire) });
       }
       e.spitW = null;
       e.spitReady = world.time + S.cooldown;
@@ -1440,6 +1596,11 @@ function updateSpits(world, dt) {
     if (k < 1) continue;
     zm.spits.splice(i, 1);
     const S = ENEMIES[s.type].spit;
+    if (S.fire) {
+      // 焚化爐屍的火彈：落地燒起來（和汽油彈的火一樣）
+      spawnFire(world, s.tx, s.ty, { radius: S.radius, dur: S.dur, owner: s.owner, ownerName: ENEMIES[s.type].name, loud: true });
+      continue;
+    }
     zm.acids.push({ x: s.tx, y: s.ty, t: 0, dur: S.dur, r: S.radius, dps: S.dps, owner: s.owner, type: s.type });
     emitNoise(world, s.tx, s.ty, 6, 'impact', s.owner);
     world.events.push({ type: 'zacid', x: s.tx, y: s.ty });

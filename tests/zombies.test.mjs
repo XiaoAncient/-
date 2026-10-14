@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, stepWorldMulti, emptyInput, addPlayer } from '../src/sim/world.js';
-import { ZM, roundCount, aliveCount, skipToRound, reserveFor, BOX_POOL, zombiesLeft } from '../src/sim/zombies.js';
+import { ZM, roundCount, aliveCount, skipToRound, reserveFor, BOX_POOL, zombiesLeft, BOSS } from '../src/sim/zombies.js';
 import { B, boardsAt } from '../src/sim/tiles.js';
 import { WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS } from '../src/data/asylum.js';
 import { generateAsylum, windowOut, SPAWN_OUT } from '../src/sim/mapgen_asylum.js';
@@ -386,7 +386,7 @@ function giveRifle(world, p) {
   p.weapons[0] = { uid: 999, id: 'rifle_ar', n: 1, mag: 30, ammoId: 'ammo_762' };
 }
 
-test('回合越後面殭屍越多、越硬；撐過最後一回合就贏', () => {
+test('回合越後面殭屍越多、越硬；撐過最後一回合（打倒最終 Boss）就贏', () => {
   assert.ok(roundCount(10) > roundCount(5) && roundCount(5) > roundCount(1));
   assert.ok(roundCount(5, 4) > roundCount(5, 1));
   const world = calm();
@@ -397,6 +397,13 @@ test('回合越後面殭屍越多、越硬；撐過最後一回合就贏', () =>
   assert.equal(world.zm.round, ZM.maxRound);
   world.zm.toSpawn = 0;
   for (const e of world.entities) if (e.horde) e.despawn = true;
+  steps(world, 2);
+  assert.ok(!world.zm.over, '最終 Boss 還沒出來、還沒打倒');
+  steps(world, (BOSS.delay + 0.5) * SIM_HZ);
+  const boss = world.byId.get(world.zm.bossId);
+  assert.equal(boss.type, 'mistmother');
+  for (const e of world.entities) if (e.horde && e !== boss) e.despawn = true;
+  dealDamage(world, boss, boss.hp + 1, p, { name: '測試', rarity: 'common' });
   steps(world, 2);
   assert.ok(world.zm.over && world.zm.over.won);
   assert.match(p.result.title, /撐過了/);

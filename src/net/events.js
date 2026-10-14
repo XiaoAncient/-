@@ -95,6 +95,10 @@ const S = {
   zboss: { kind: 'beast', x: 'pos', y: 'pos' }, // Boss 出場
   zbossDown: { kind: 'beast', by: 'id' }, // 打倒 Boss
   zsummon: { id: 'id', x: 'pos', y: 'pos' }, // 喚屍者叫殭屍出來
+  zsplit: { id: 'id', x: 'pos', y: 'pos' }, // 縫合怪裂開
+  zslamW: { id: 'id', kind: 'beast', x: 'pos', y: 'pos' }, // 巨屍、霧之母準備跺地／尖叫
+  zslam: { id: 'id', kind: 'beast', x: 'pos', y: 'pos', r: 'blast' }, // 震下來了
+  zvanish: { id: 'id', x: 'pos', y: 'pos', on: 'bool' }, // 消失在霧裡／出來了
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）

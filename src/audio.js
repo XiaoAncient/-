@@ -103,7 +103,7 @@ const VOICES = {
   },
 };
 // 其他長得像霧屍的（病患、院長、變異體）用哪一組聲音
-const VOICE_OF = { patient: 'runner', director: 'zombie', mutant: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer' };
+const VOICE_OF = { patient: 'runner', director: 'zombie', mutant: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer', giant: 'tank', stitch: 'bloater', stitchling: 'crawler', burner: 'armored', warden: 'runner', mistmother: 'mistman' };
 const voiceSet = (type) => VOICES[type] ?? VOICES[VOICE_OF[type]] ?? null;
 
 const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -451,6 +451,10 @@ export class Sound {
       else if (ev.type === 'zboss') this.bossArrive(world, ev, p);
       else if (ev.type === 'zbossDown') this.bossDown();
       else if (ev.type === 'zsummon') this.summonChant(world, ev, p);
+      else if (ev.type === 'zslamW') this.slamWindup(world, ev, p);
+      else if (ev.type === 'zslam') this.slamHit(world, ev, p);
+      else if (ev.type === 'zvanish') this.vanishWhoosh(world, ev, p);
+      else if (ev.type === 'zsplit') this.splitSplat(world, ev, p);
       else if (ev.type === 'zgrab') this.grabbed(world, ev, p);
       else if (ev.type === 'zturret') this.turretDeploy(world, ev, p);
       else if (ev.type === 'zturretEnd') this.turretDown(world, ev, p);
@@ -1118,6 +1122,42 @@ export class Sound {
   bossDown() {
     const flat = { vol: 1, pan: 0, wet: 0.3 };
     for (const [f, at] of [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.36]]) this.tone(flat, 'triangle', f, f, 0.6, 0.1, 7000, at);
+  }
+
+  // 巨屍準備跺地：低吼；霧之母準備尖叫：吸一口氣
+  slamWindup(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 40);
+    if (!s) return;
+    if (ev.kind === 'mistmother') this.noise2(s, { dur: 1, attack: 0.8, vol: 0.4, filter: 'bandpass', freq: 900, q: 0.8 });
+    else this.creature(s, ev.kind, 'alert');
+  }
+
+  // 震下來了：巨屍是很重的一聲「咚」；霧之母是很尖、很長的尖叫
+  slamHit(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 60) ?? { vol: 0.3, pan: 0, cutoff: 1500, dist: 50, wet: 0.5 };
+    const big = { ...s, vol: Math.min(1, s.vol * 1.3), wet: Math.max(s.wet ?? 0.2, 0.35) };
+    if (ev.kind === 'mistmother') {
+      this.creature(big, 'mistman', 'alert');
+      this.noise2(big, { dur: 1.2, attack: 0.02, vol: 0.5, filter: 'highpass', freq: 2500 });
+      return;
+    }
+    this.noise2(big, { dur: 0.8, attack: 0.003, vol: 1, freq: 500, buf: this.brown });
+    this.tone(big, 'sine', 60, 25, 0.8, Math.min(1, s.vol * 1.2), 300);
+  }
+
+  // 消失在霧裡、從霧裡出來：一陣風聲
+  vanishWhoosh(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 25);
+    if (!s) return;
+    this.noise2(s, { dur: 0.6, attack: ev.on ? 0.05 : 0.4, vol: 0.4, filter: 'bandpass', freq: ev.on ? 1800 : 900, q: 0.7 });
+  }
+
+  // 縫合怪裂開：很濕的一聲
+  splitSplat(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 40);
+    if (!s) return;
+    this.noise2(s, { dur: 0.4, attack: 0.003, vol: 0.8, filter: 'bandpass', freq: 500, q: 0.8 });
+    this.creature(s, 'stitch', 'death');
   }
 
   // 喚屍者叫殭屍出來：低低的唸咒聲，地底下轟一聲

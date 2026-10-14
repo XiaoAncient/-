@@ -98,6 +98,32 @@ export class Effects {
         case 'barrierBreak':
           this.burst(ev.x, ev.y, 14, [184, 166, 122], 4, 0.6); // 沙包被打爛：沙子噴出來
           break;
+        case 'zslam': {
+          // 巨屍跺地：一圈往外散的塵土；霧之母尖叫：一圈白色的霧。離得近鏡頭會晃
+          const mist = ev.kind === 'mistmother';
+          const r = ev.r || 3;
+          for (let i = 0; i < 60; i++) {
+            const a = (i / 60) * TAU;
+            const s = rand(r * 2.2, r * 3);
+            this.particles.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: rand(0.3, 0.45), rgb: mist ? [215, 220, 230] : [150, 135, 110] });
+          }
+          if (!mist) this.decals.push({ x: ev.x, y: ev.y, r: r * 1.6, a: 0.35, scorch: true });
+          const d = Math.hypot(ev.x - p.x, ev.y - p.y);
+          if (d < r + 6 && this.settings.shake) {
+            const a = rand(0, TAU);
+            this.kick.x += Math.cos(a) * 5;
+            this.kick.y += Math.sin(a) * 5;
+          }
+          break;
+        }
+        case 'zsplit':
+          // 縫合怪裂開：一大片血
+          this.burst(ev.x, ev.y, 40, [150, 30, 25], 6, 0.6);
+          this.decals.push({ x: ev.x, y: ev.y, r: 3, a: 0.7, grow: 8 });
+          break;
+        case 'zvanish':
+          this.burst(ev.x, ev.y, 20, [200, 205, 215], 3, 0.8); // 消失、出現：一陣霧
+          break;
         case 'zsummon':
           this.burst(ev.x, ev.y, 22, [160, 100, 220], 5, 0.7); // 喚屍者：紫色的光散開
           break;

@@ -137,6 +137,8 @@ function applyEntity(world, e, o) {
     e.spitW = o.sp === 1 ? {} : null;
     e.leapS = o.lp === 1 ? { phase: 'windup' } : o.lp === 2 ? { phase: 'air' } : o.lp === 3 ? { phase: 'land' } : null;
     e.grab = o.gb === 1 ? {} : null;
+    e.slamW = Number.isFinite(o.sl) ? { f: Math.max(0, Math.min(1, o.sl)) } : null;
+    e.vanish = o.vn === 1 ? 1 : 0;
   } else if (typeof o.nm === 'string' && e !== world.player) {
     e.name = cleanName(o.nm);
   }
@@ -300,7 +302,7 @@ function applyZombies(world, z) {
   const W = world.map.w;
   const H = world.map.h;
   zm.drops = (Array.isArray(z.dr) ? z.dr : []).filter((d) => Array.isArray(d) && Number.isInteger(d[0]) && DROP_KINDS[d[0]]).slice(0, 16).map((d) => ({ kind: DROP_KINDS[d[0]], x: pos(d[1], 0, W), y: pos(d[2], 0, H), t: Math.max(0, Math.min(60, num(d[3]))) }));
-  zm.spits = (Array.isArray(z.sp) ? z.sp : []).filter((s) => Array.isArray(s) && isNum(s[0]) && isNum(s[1])).slice(0, 32).map((s) => ({ x: pos(s[0], 0, W), y: pos(s[1], 0, H) }));
+  zm.spits = (Array.isArray(z.sp) ? z.sp : []).filter((s) => Array.isArray(s) && isNum(s[0]) && isNum(s[1])).slice(0, 32).map((s) => ({ x: pos(s[0], 0, W), y: pos(s[1], 0, H), fire: s[2] === 1 }));
   zm.acids = (Array.isArray(z.ac) ? z.ac : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 32).map((a) => {
     const dur = Math.max(1, Math.min(20, num(a[3], 6)));
     return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))) };
@@ -308,7 +310,7 @@ function applyZombies(world, z) {
   // Boss：哪一種（只接受殭屍模式的 Boss）、生命、位置
   const bs = z.bs;
   zm.bossBar = Array.isArray(bs) && typeof bs[0] === 'string' && Object.hasOwn(ENEMIES, bs[0]) && ENEMIES[bs[0]].zboss
-    ? { type: bs[0], max: Math.max(1, Math.min(1e7, num(bs[2], 1))), hp: Math.max(0, Math.min(1e7, num(bs[1], 0))), x: pos(bs[3], 0, W), y: pos(bs[4], 0, H) }
+    ? { type: bs[0], max: Math.max(1, Math.min(1e7, num(bs[2], 1))), hp: Math.max(0, Math.min(1e7, num(bs[1], 0))), x: pos(bs[3], 0, W), y: pos(bs[4], 0, H), hidden: bs[5] === 1 }
     : null;
   if (zm.bossBar) zm.bossBar.hp = Math.min(zm.bossBar.hp, zm.bossBar.max);
   // 機槍塔：位置、方向、還剩幾秒、誰放的

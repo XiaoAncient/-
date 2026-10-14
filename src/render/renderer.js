@@ -217,7 +217,9 @@ export class Renderer {
       for (const e of world.entities) if (e.kind === 'target') this.drawRangeTarget(e, ox, oy);
       for (const e of npcs) {
         if (e.dead) continue;
-        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), true, e.leapS?.phase === 'air' ? 1.3 : 1); // 跳屍在空中：畫大一點
+        if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
+        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), !e.vanish, e.leapS?.phase === 'air' ? 1.3 : 1); // 跳屍在空中：畫大一點
+        ctx.globalAlpha = 1;
         if (e.burn) this.drawBurning(...pos(e)); // 身上著火
         if (e.spitW) this.drawSpitting(...pos(e)); // 吐酸屍準備吐：嘴邊發綠光
       }
@@ -296,12 +298,15 @@ export class Renderer {
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     const z = 2;
     const put = (img, x, y) => ctx.drawImage(img, x, y, img.width * z, img.height * z);
-    if (only === 'zombies') {
+    if (only === 'zombies' || only === 'bosses') {
       // 殭屍模式的殭屍：兩格動作和屍體，放大兩倍
-      ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank', 'butcher', 'plague', 'summoner'].forEach((k, i) => {
-        const x = 8 + (i % 6) * 104;
-        const y = 6 + Math.floor(i / 6) * 118;
-        S.beast[k].forEach((img, f) => put(img, x + f * 50, y));
+      // only === 'bosses'：只看 Boss
+      const list = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank', 'butcher', 'plague', 'summoner'];
+      const bosses = ['giant', 'stitch', 'stitchling', 'burner', 'warden', 'mistmother'];
+      (only === 'bosses' ? bosses : list).forEach((k, i) => {
+        const x = 8 + (i % (only === 'bosses' ? 3 : 6)) * (only === 'bosses' ? 210 : 104);
+        const y = 6 + Math.floor(i / (only === 'bosses' ? 3 : 6)) * (only === 'bosses' ? 175 : 118);
+        S.beast[k].forEach((img, f) => put(img, x + f * (only === 'bosses' ? 100 : 50), y));
         put(S.corpse[k], x, y + 70);
       });
       return;
@@ -1420,6 +1425,26 @@ export class Renderer {
   }
 
   // 殭屍模式：地上的酸液、飛行中的酸液、掉落道具、神秘箱
+  drawSlamWarn(e, ox, oy) {
+    const S = ENEMIES[e.type]?.slam;
+    if (!S) return;
+    const f = e.slamW.f ?? Math.min(1, e.slamW.t / S.windup);
+    const ctx = this.ctx;
+    const x = e.x * TILE - ox;
+    const y = e.y * TILE - oy;
+    ctx.save();
+    ctx.fillStyle = `rgba(255,60,40,${(0.08 + 0.12 * f).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, S.radius * TILE * f, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255,80,60,${(0.5 + 0.4 * Math.sin(this.frame * 0.5)).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, S.radius * TILE, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // 機槍塔：三腳架、轉來轉去的槍身，腳下一圈還剩多少時間（快沒了變紅）
   drawTurret(k, ox, oy) {
     const ctx = this.ctx;
@@ -1467,8 +1492,10 @@ export class Renderer {
       ctx.arc(a.x * TILE - ox, a.y * TILE - oy, a.r * TILE, 0, TAU);
       ctx.fill();
     }
+    // 巨屍跺地、霧之母尖叫之前：地上一圈紅色，越來越滿（滿了就震下來）
+    for (const e of this.world.entities) if (e.slamW && !e.dead) this.drawSlamWarn(e, ox, oy);
     for (const s of zm.spits ?? []) {
-      ctx.fillStyle = '#a8e040';
+      ctx.fillStyle = s.fire ? '#ff8a2a' : '#a8e040'; // 焚化爐屍的火彈是橘色的
       ctx.fillRect(Math.round(s.x * TILE - ox) - 2, Math.round(s.y * TILE - oy) - 2, 4, 4);
     }
     for (const k of zm.turrets ?? []) this.drawTurret(k, ox, oy);
