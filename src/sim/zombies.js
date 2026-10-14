@@ -1,14 +1,14 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE } from '../data/asylum.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TRAP, TRAPS, trapZone } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
 import { windowOut, windowPair } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
 import { combatant, addEntity } from './entity.js';
 import { makeBeast, updateBeast, separate } from './beasts.js';
-import { applyDamage, dealDamage } from './combat.js';
+import { applyDamage, dealDamage, swapHolster } from './combat.js';
 import { emitNoise } from './noise.js';
 import { lineClear, angleDiff } from './visibility.js';
 import { walkableLine } from './pathfind.js';
@@ -249,6 +249,7 @@ export function setupZombies(world) {
     bossType: null, // 這一回合的 Boss 是哪一種（碎塊的血條、獎勵照這個）
     bossBar: null, // 畫面上方的 Boss 血條：{ type, hp, max, x, y, hidden }（加入的人看房主送來的）
     bigOrder: bigOrder(world.seed), // 第 10、20、30、40 回合的大 Boss
+    traps: TRAPS.map(() => ({ left: 0, coolLeft: 0, by: -1, tick: 0 })), // 陷阱：還開著幾秒、還要等幾秒才能再開、誰開的
   };
   world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
 }
@@ -340,8 +341,19 @@ export function ammoFull(p, id) {
 export function giveWeapon(world, p, id) {
   if (ITEMS[id]?.cat === 'throw') return giveDecoys(world, p, id);
   let slot = p.weapons.findIndex((w) => w && w.id === id);
-  if (slot < 0) {
-    slot = !p.weapons[0] ? 0 : !p.weapons[1] ? 1 : p.slot === 1 ? 1 : 0;
+  if (slot === 2) {
+    // 背在背上（多帶一把槍）：拿出來，和手上那把交換
+    swapHolster(p);
+    slot = p.slot;
+    p.weapons[slot].mag = fullMag(p.weapons[slot]);
+  } else if (slot < 0) {
+    const hand = p.slot === 1 ? 1 : 0;
+    if (!p.weapons[0]) slot = 0;
+    else if (!p.weapons[1]) slot = 1;
+    else if ((p.perks ?? []).includes('mule') && !p.weapons[2]) {
+      p.weapons[2] = p.weapons[hand]; // 多帶一把槍：手上那把背到背上
+      slot = hand;
+    } else slot = hand;
     p.weapons[slot] = makeItem(world, id);
   } else {
     p.weapons[slot].mag = fullMag(p.weapons[slot]);
@@ -454,6 +466,8 @@ export function zombieUse(world, p, t) {
     p.zturret = 1;
     world.events.push({ type: 'zbuy', id: p.id, x: t.x + 0.5, y: t.y + 0.5 });
     notice(world, p, '買了一座機槍塔：按 B 放在面前');
+  } else if (t.kind === 'ztrap') {
+    useTrap(world, p, t.i);
   } else if (t.kind === 'zperk') {
     buyPerk(world, p, t.perk);
   } else if (t.kind === 'zpower') {
@@ -462,6 +476,54 @@ export function zombieUse(world, p, t) {
     emitNoise(world, GENERATOR.x + 0.5, GENERATOR.y + 0.5, 40, 'generator', p.id);
     world.events.push({ type: 'zpower', by: p.id });
   }
+}
+
+// ---------- 陷阱 ----------
+
+const TRAP_DEFS = { shock: { name: '電網', rarity: 'common' }, fire: { name: '火牆', rarity: 'common', kind: 'molotov' } };
+
+// 開陷阱：門要打開了、要有電、沒在開、沒在冷卻
+function useTrap(world, p, i) {
+  const zm = world.zm;
+  const def = TRAPS[i];
+  const t = zm.traps[i];
+  if (!def || !t) return;
+  if (!zm.doors[BUY_DOORS.findIndex((d) => d.id === def.door)]) return notice(world, p, '門還沒打開');
+  if (!zm.power) return notice(world, p, '沒有電：先去停屍間開發電機');
+  if (t.left > 0) return;
+  if (t.coolLeft > 0) return notice(world, p, `陷阱冷卻中（${Math.ceil(t.coolLeft)} 秒後可以再開）`);
+  if (p.pts < TRAP.price) return notice(world, p, `分數不夠（要 ${TRAP.price}）`);
+  addPoints(world, p, -TRAP.price);
+  Object.assign(t, { left: TRAP.dur, coolLeft: TRAP.dur + TRAP.cool, by: p.id, tick: 0 });
+  world.events.push({ type: 'ztrap', i, on: true, x: def.x + 0.5, y: def.y + 0.5 });
+}
+
+// 開著的陷阱：走進門口那一塊的殭屍直接死（Boss 每 0.5 秒扣一點），人每 0.5 秒扣血。陷阱打死的不算分數
+function updateTraps(world, dt) {
+  const zm = world.zm;
+  zm.traps.forEach((t, i) => {
+    t.coolLeft = Math.max(0, t.coolLeft - dt);
+    if (t.left <= 0) return;
+    t.left -= dt;
+    const def = TRAPS[i];
+    const z = trapZone(def);
+    const inZone = (e) => e.x >= z.x0 && e.x < z.x1 + 1 && e.y >= z.y0 && e.y < z.y1 + 1;
+    const src = { id: -3, kind: 'env', name: TRAP_DEFS[def.kind].name, x: (z.x0 + z.x1 + 1) / 2, y: (z.y0 + z.y1 + 1) / 2 };
+    const info = { fire: def.kind === 'fire', bleed: 0 };
+    t.tick += dt;
+    const pulse = t.tick >= 0.5;
+    if (pulse) t.tick -= 0.5;
+    for (const e of world.entities.slice()) {
+      if (e.dead || e.despawn || !inZone(e)) continue;
+      if (e.horde && !e.zboss) dealDamage(world, e, e.hp + 1, src, TRAP_DEFS[def.kind], info);
+      else if (pulse && e.horde) dealDamage(world, e, e.maxHp * TRAP.bossPct, src, TRAP_DEFS[def.kind], info);
+      else if (pulse && standing(e)) dealDamage(world, e, TRAP.hurt * 0.5, src, TRAP_DEFS[def.kind], info);
+    }
+    if (t.left <= 0) {
+      t.left = 0;
+      world.events.push({ type: 'ztrap', i, on: false, x: def.x + 0.5, y: def.y + 0.5 });
+    }
+  });
 }
 
 // ---------- 能力飲料 ----------
@@ -508,6 +570,7 @@ function clearPerks(p) {
   if (!p.perks?.length) return;
   p.perks = [];
   applyPerks(p);
+  p.weapons.length = 2; // 多帶一把槍：背上那把不見了
 }
 
 export function openBuyDoor(world, i, by) {
@@ -647,6 +710,7 @@ function tick(world, dt) {
   updateSpits(world, dt);
   updateAcids(world, dt);
   updateTurrets(world, dt);
+  updateTraps(world, dt);
   for (const p of world.players) {
     if ((p.downed || p.dead) && p.perks?.length) clearPerks(p); // 倒地、死掉：能力飲料全部沒了（酸液、爆炸、咬…不管怎麼倒的）
     if (p.pinned && !grabbing(world, p)) p.pinned = null; // 抓著他的纏人屍死了、放開了
@@ -767,7 +831,7 @@ function respawn(world, p) {
   spot ??= zombieSpawn(world);
   clearPerks(p);
   Object.assign(p, zombieKit(world), {
-    dead: false, hp: p.maxHp, downed: null, pinned: null, x: spot.x, y: spot.y, px: spot.x, py: spot.y, slot: 1, reloadT: 0, fireCd: 0.5, swing: null,
+    dead: false, hp: p.maxHp, downed: null, pinned: null, lastStand: null, x: spot.x, y: spot.y, px: spot.x, py: spot.y, slot: 1, reloadT: 0, fireCd: 0.5, swing: null,
     gibbed: false, recentDmg: 0, using: null, regen: null, burn: null, blind: null, looting: null, reviving: null, bleeding: false, fracture: null,
     stamina: p.staminaMax, exhausted: false, crouching: false, sprinting: false,
   });
@@ -1714,6 +1778,13 @@ export function zombieTargetAt(world, p, x, y, b) {
     return { kind: 'zbuy', i, x, y, weapon: wb.weapon, price: wallPrice(wb, held), has: Boolean(held) };
   }
   if (b === B.TURRETBOX) return { kind: 'zturret', x, y, price: TURRET_PRICE, has: (p.zturret ?? 0) > 0 };
+  if (b === B.TRAP) {
+    const i = TRAPS.findIndex((k) => k.x === x && k.y === y);
+    if (i < 0 || !zm) return null;
+    const t = zm.traps?.[i] ?? { left: 0, coolLeft: 0 };
+    const open = Boolean(zm.doors[BUY_DOORS.findIndex((d) => d.id === TRAPS[i].door)]);
+    return { kind: 'ztrap', i, x, y, trap: TRAPS[i].kind, price: TRAP.price, open, power: Boolean(zm.power), left: t.left, cool: t.coolLeft };
+  }
   if (b === B.PAP) {
     const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
     const lv = cw ? papLevel(cw) : 0;

@@ -117,6 +117,20 @@ export function switchWeapon(e, slot) {
   return true;
 }
 
+// 殭屍模式的能力飲料「多帶一把槍」：第三把槍背在背上（weapons[2]），按 4 和手上那把交換（拿著刀的時候換到主武器的位置）
+export function swapHolster(e) {
+  const back = e.weapons[2];
+  if (!back) return false;
+  const i = e.slot === 1 ? 1 : 0;
+  e.weapons[2] = e.weapons[i] ?? null;
+  e.weapons[i] = back;
+  e.slot = i;
+  e.reloadT = 0;
+  e.swing = null;
+  e.fireCd = Math.max(e.fireCd, 0.35);
+  return true;
+}
+
 // 近戰：按下去先有一小段準備動作（看得到、躲得掉），準備完才判定砍中誰
 export function startSwing(world, e) {
   const cm = currentMelee(e);
@@ -483,6 +497,11 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   if (info.fire && target.fireImmune) return; // 殭屍模式的焚化爐屍：不怕火
   // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
   if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) return;
+  // 殭屍模式的能力飲料「不怕爆炸」：自己的爆炸炸不到自己，別的爆炸只扣一半
+  if (world.zm && info.blast && target.kind === 'player' && target.perks?.includes('phd')) {
+    if (source && source.id === target.id) return;
+    d *= 0.5;
+  }
   if (world.zm && info.melee && target.horde) d *= ZOMBIE_MELEE;
   // 合作模式：打到隊友（別的玩家）傷害減半（子彈、近戰、手榴彈都一樣）
   if (world.coop && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) d *= FRIENDLY_FIRE;
@@ -601,11 +620,38 @@ function down(world, t, source, def) {
   t.pinned = null; // 殭屍模式：倒地了，纏人屍放開
   t.reloadT = 0;
   t.aiming = false;
+  if (world.zm && t.kind === 'player') lastStandGun(world, t);
   t.sprinting = false;
   t.looting = null;
   t.extractT = 0;
   t.deathAngle = source ? Math.atan2(t.y - source.y, t.x - source.x) : t.angle + Math.PI;
   world.events.push({ type: 'downed', id: t.id, by: source ? source.id : -1, x: t.x, y: t.y });
+}
+
+// 殭屍模式的最後一搏：倒地的時候拿出手槍（身上有手槍就換成那一把；沒有就先借一把老舊手槍和兩個彈匣，站起來還你原本的槍）
+function lastStandGun(world, t) {
+  const pistol = [0, 1].find((k) => t.weapons[k] && WEAPONS[t.weapons[k].id]?.type === 'pistol');
+  if (pistol !== undefined) t.slot = pistol;
+  else {
+    const ammo = makeItem(world, 'ammo_9mm', 16);
+    ammo.n = 16;
+    t.inv.push(ammo);
+    t.lastStand = { item: t.weapons[1] ?? null, ammo: ammo.uid };
+    t.weapons[1] = makeItem(world, 'pistol_old');
+    t.slot = 1;
+  }
+  t.fireCd = Math.max(t.fireCd ?? 0, 0.3);
+}
+
+// 站起來：借的手槍、沒打完的子彈還回去
+function endLastStand(t) {
+  if (!t.lastStand) return;
+  const i = t.inv.findIndex((s) => s.uid === t.lastStand.ammo);
+  if (i >= 0) t.inv.splice(i, 1);
+  t.weapons[1] = t.lastStand.item;
+  t.lastStand = null;
+  t.reloadT = 0;
+  if (t.slot === 1 && !t.weapons[1]) t.slot = t.weapons[0] ? 0 : 2;
 }
 
 // 倒地太久（或沒有隊友能來扶了）：死
@@ -621,6 +667,7 @@ export function finishDowned(world, t) {
 export function revive(world, t, by) {
   if (!t.downed || t.dead) return;
   t.downed = null;
+  endLastStand(t);
   t.hp = Math.min(t.maxHp, DOWNED.hp);
   t.bleeding = false;
   world.events.push({ type: 'revived', id: t.id, by: by.id, x: t.x, y: t.y });

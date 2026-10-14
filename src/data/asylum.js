@@ -75,6 +75,8 @@ export const PERKS = {
   tap: { name: '射速快', price: 2000, color: '#d89a30', short: '速', desc: '射速快三分之一' },
   revive: { name: '自救', price: 500, coopPrice: 1500, color: '#4a8fd6', short: '救', desc: '單人：倒下時自己站起來（一場最多買 3 次）；合作：扶隊友快一倍。不用電' },
   stamina: { name: '耐力', price: 2000, color: '#d8c84a', short: '耐', desc: '體力加倍、跑得快一點' },
+  mule: { name: '多帶一把槍', price: 4000, color: '#4ab89a', short: '三', desc: '可以帶三把槍（第三把背在背上，按 4 和手上那把交換）；倒地第三把槍就不見了' },
+  phd: { name: '不怕爆炸', price: 2000, color: '#b05ad8', short: '爆', desc: '自己的手榴彈、榴彈、誘餌娃娃炸不到自己；別的爆炸（爆屍）只扣一半' },
 };
 export const PERK_MAX = 4;
 
@@ -91,10 +93,33 @@ export const AMMO_SPOTS = [at(1, 21), at(1, 13), at(28, 21), at(49, 1)];
 export const TURRET_SPOT = at(32, 20);
 export const TURRET_PRICE = 1500;
 
+// 陷阱：每一扇堵住的門旁邊的牆上有一個開關。門打開了、有電才能開，花 price 分開 dur 秒，關掉之後要等 cool 秒才能再開。
+// 開著的時候，殭屍走進門口那一塊（門的兩格和前後各一格）就死（Boss 每 0.5 秒扣生命的 bossPct），人走進去每秒扣 hurt。
+// 陷阱打死的不算分數。shock 電網、fire 火牆（只是樣子、聲音不一樣）
+export const TRAP = { price: 1000, dur: 30, cool: 60, hurt: 30, bossPct: 0.02 };
+export const TRAPS = [
+  { door: 'A', kind: 'shock', ...at(11, 19) },
+  { door: 'B', kind: 'fire', ...at(27, 27) },
+  { door: 'C', kind: 'shock', ...at(27, 11) },
+  { door: 'D', kind: 'fire', ...at(40, 19) },
+];
+// 陷阱的範圍：門的兩格，和門前後各一格（{ x0, y0, x1, y1 }，格子座標，含 x1、y1）
+export function trapZone(t) {
+  const d = BUY_DOORS.find((k) => k.id === t.door);
+  const xs = d.cells.map((c) => c.x);
+  const ys = d.cells.map((c) => c.y);
+  const across = xs[0] === xs[1]; // 門是直的（左右兩區）：前後是 x 方向
+  return across
+    ? { x0: xs[0] - 1, x1: xs[0] + 1, y0: Math.min(...ys), y1: Math.max(...ys) }
+    : { x0: Math.min(...xs), x1: Math.max(...xs), y0: ys[0] - 1, y1: ys[0] + 1 };
+}
+
 // 掉落道具（打死殭屍偶爾掉，走過去就撿到，大家一起生效）
 export const DROP_KINDS = ['ammo', 'insta', 'double', 'nuke', 'carpenter'];
 export const DROP_NAMES = { ammo: '彈藥補滿', insta: '一擊必殺', double: '雙倍分數', nuke: '全場爆炸', carpenter: '木板全修' };
 export const PERK_SPOTS = [
+  { perk: 'mule', ...at(25, 1) },
+  { perk: 'phd', ...at(49, 37) },
   { perk: 'revive', ...at(26, 34) },
   { perk: 'speed', ...at(15, 18) },
   { perk: 'jug', ...at(49, 20) },

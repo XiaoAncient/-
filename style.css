@@ -224,6 +224,11 @@ body.playing {
   background: linear-gradient(#e0402a, #9a1e14);
 }
 
+.death-note {
+  margin-top: 0.6em;
+  font-size: 0.95em;
+}
+
 .zm-power {
   font-size: 0.85em;
   color: #7af098;

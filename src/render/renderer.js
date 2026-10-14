@@ -10,7 +10,7 @@ import { ITEMS, MELEE, WEAPONS, RARITY } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { smokeRadius, smokeBlocks } from '../sim/throwables.js';
 import { extractDefs, extractStatus } from '../sim/raid.js';
-import { BOX_SPOTS, PERKS, PERK_SPOTS } from '../data/asylum.js';
+import { BOX_SPOTS, PERKS, PERK_SPOTS, BUY_DOORS, TRAPS, trapZone } from '../data/asylum.js';
 
 const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修' }; // 地上的掉落道具
 import { ZM, BOX_POOL, TURRET } from '../sim/zombies.js';
@@ -952,7 +952,7 @@ export class Renderer {
     const map = this.world.map;
     const S = this.sprites;
     const seed = this.world.seed;
-    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF || (b >= B.BOARDS_0 && b <= B.WALLBUY);
+    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF || (b >= B.BOARDS_0 && b <= B.WALLBUY) || b === B.TRAP;
     for (let ty = 0; ty < CHUNK; ty++) {
       for (let tx = 0; tx < CHUNK; tx++) {
         const x = cx * CHUNK + tx;
@@ -1031,6 +1031,9 @@ export class Renderer {
             break;
           case B.TURRETBOX:
             this.drawTurretBox(g, X, Y);
+            break;
+          case B.TRAP:
+            this.drawTrapSwitch(g, X, Y, x, y);
             break;
           case B.BOARDS_0:
           case B.BOARDS_0 + 1:
@@ -1384,6 +1387,74 @@ export class Renderer {
     g.fillText('彈', X + 8, Y + 10.5);
   }
 
+  // 陷阱的開關：牆上一個灰色的配電盒，畫著閃電（電網）或火焰（火牆）
+  drawTrapSwitch(g, X, Y, x, y) {
+    this.drawWall(g, X, Y, x, y);
+    const k = TRAPS.find((t) => t.x === x && t.y === y);
+    g.fillStyle = '#3a3c40';
+    g.fillRect(X + 3, Y + 3, 10, 10);
+    g.fillStyle = '#5a5c62';
+    g.fillRect(X + 3, Y + 3, 10, 2);
+    g.fillStyle = k?.kind === 'fire' ? '#ff8a2a' : '#8ad0ff';
+    if (k?.kind === 'fire') {
+      g.fillRect(X + 7, Y + 6, 2, 5);
+      g.fillRect(X + 6, Y + 8, 4, 3);
+      g.fillRect(X + 8, Y + 5, 1, 2);
+    } else {
+      g.fillRect(X + 8, Y + 5, 2, 3);
+      g.fillRect(X + 6, Y + 8, 4, 1);
+      g.fillRect(X + 6, Y + 9, 2, 3);
+    }
+  }
+
+  // 陷阱：開關上的小燈（綠：可以開、黃：開著、紅：冷卻中、暗：門沒開或沒電），開著的時候門口一片電光／火光
+  drawTraps(ox, oy) {
+    const zm = this.world.zm;
+    const ctx = this.ctx;
+    TRAPS.forEach((def, i) => {
+      const t = zm.traps?.[i];
+      if (!t) return;
+      const open = zm.doors[BUY_DOORS.findIndex((d) => d.id === def.door)];
+      const lx = Math.round((def.x + 0.5) * TILE - ox);
+      const ly = Math.round(def.y * TILE - oy) + 2;
+      ctx.fillStyle = !open || !zm.power ? '#2a2a2a' : t.left > 0 ? '#ffd24a' : t.coolLeft > 0 ? '#e0402a' : '#5adc78';
+      ctx.fillRect(lx - 1, ly, 3, 2);
+      if (!(t.left > 0)) return;
+      const z = trapZone(def);
+      const x0 = z.x0 * TILE - ox;
+      const y0 = z.y0 * TILE - oy;
+      const w = (z.x1 - z.x0 + 1) * TILE;
+      const h = (z.y1 - z.y0 + 1) * TILE;
+      ctx.save();
+      if (def.kind === 'fire') {
+        ctx.fillStyle = `rgba(255,120,40,${(0.22 + 0.08 * Math.sin(this.frame * 0.4)).toFixed(3)})`;
+        ctx.fillRect(x0, y0, w, h);
+        for (let k = 0; k < 14; k++) {
+          ctx.fillStyle = k % 3 ? '#ff8a2a' : '#ffd24a';
+          ctx.fillRect(x0 + Math.random() * (w - 3), y0 + Math.random() * (h - 4), 3, 4);
+        }
+      } else {
+        ctx.fillStyle = 'rgba(120,190,255,0.14)';
+        ctx.fillRect(x0, y0, w, h);
+        ctx.strokeStyle = 'rgba(190,230,255,0.85)';
+        ctx.lineWidth = 1;
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath();
+          let px = x0;
+          let py = y0 + Math.random() * h;
+          ctx.moveTo(px, py);
+          while (px < x0 + w) {
+            px += 3 + Math.random() * 4;
+            py = Math.max(y0, Math.min(y0 + h, py + (Math.random() - 0.5) * 8));
+            ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    });
+  }
+
   // 機槍塔箱：軍綠色的長木箱，上面畫著一座小機槍塔
   drawTurretBox(g, X, Y) {
     g.fillStyle = 'rgba(0,0,0,0.35)';
@@ -1499,6 +1570,7 @@ export class Renderer {
       ctx.fillRect(Math.round(s.x * TILE - ox) - 2, Math.round(s.y * TILE - oy) - 2, 4, 4);
     }
     for (const k of zm.turrets ?? []) this.drawTurret(k, ox, oy);
+    this.drawTraps(ox, oy);
     for (const d of zm.drops ?? []) {
       if (d.t < 6 && Math.floor(this.frame / 6) % 2) continue; // 快消失了：閃爍
       const cx = Math.round(d.x * TILE - ox);

@@ -30,7 +30,7 @@ const NONE_LEFT = { frag: '沒有手榴彈', smoke: '沒有煙霧彈', flash: '�
 // 會擋住投擲物的：牆、窗、門、樹、岩石、廢車…（圍籬、沙包、木箱、灌木丟得過去）
 const THROW_BLOCK = Uint8Array.from(BLOCK_INFO, (b, i) => (
   i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.WRECK || i === B.LOCKED ||
-  i === B.EXIT || i === B.GENERATOR || i === B.COUNTER || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.STAIRS || i === B.BUYDOOR || i === B.WALLBUY || i === B.PERK || i === B.AMMOBOX || i === B.PAP || i === B.TURRETBOX ? 1 : 0
+  i === B.EXIT || i === B.GENERATOR || i === B.COUNTER || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.STAIRS || i === B.BUYDOOR || i === B.WALLBUY || i === B.PERK || i === B.AMMOBOX || i === B.PAP || i === B.TURRETBOX || i === B.TRAP ? 1 : 0
 )); // 殭屍模式窗戶的木板丟得過去
 const ray = { dist: 0, tx: 0, ty: 0, hit: false };
 

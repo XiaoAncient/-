@@ -10,7 +10,7 @@ import { cleanMapId } from '../data/maps.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
-import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS } from '../data/asylum.js';
+import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS, TRAPS } from '../data/asylum.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -220,6 +220,8 @@ function cleanItem(it, cats) {
 function applyInventory(p, inv) {
   const w = Array.isArray(inv.weapons) ? inv.weapons : [];
   p.weapons = [cleanItem(w[0], ['weapon']), cleanItem(w[1], ['weapon'])];
+  const back = cleanItem(w[2], ['weapon']); // 殭屍模式「多帶一把槍」：背上那把
+  if (back) p.weapons.push(back);
   p.melee = cleanItem(inv.melee, ['melee']);
   p.armor = cleanItem(inv.armor, ['armor']);
   p.helmet = cleanItem(inv.helmet, ['helmet']);
@@ -306,6 +308,12 @@ function applyZombies(world, z) {
   zm.acids = (Array.isArray(z.ac) ? z.ac : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 32).map((a) => {
     const dur = Math.max(1, Math.min(20, num(a[3], 6)));
     return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))) };
+  });
+  // 陷阱：還開著幾秒、還要等幾秒才能再開
+  const tr = Array.isArray(z.tr) ? z.tr : [];
+  zm.traps = TRAPS.map((_, i) => {
+    const t = Array.isArray(tr[i]) ? tr[i] : [];
+    return { left: Math.max(0, Math.min(120, num(t[0], 0))), coolLeft: Math.max(0, Math.min(300, num(t[1], 0))) };
   });
   // Boss：哪一種（只接受殭屍模式的 Boss）、生命、位置
   const bs = z.bs;

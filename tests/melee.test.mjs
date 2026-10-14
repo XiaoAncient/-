@@ -165,10 +165,11 @@ test('還沒砍下去就切武器：這一刀取消', () => {
   assert.equal(d.hp, 100);
 });
 
-test('按 3 切到近戰（沒有近戰武器就切不過去），輸入只接受 0、1、2', () => {
+test('按 3 切到近戰（沒有近戰武器就切不過去），輸入只接受 0、1、2（3 是殭屍模式「多帶一把槍」換背上那把，主遊戲沒有作用）', () => {
   assert.equal(sanitizeInput({ slot: 2 }).slot, 2);
   assert.equal(sanitizeInput({ slot: '2' }).slot, -1);
-  assert.equal(sanitizeInput({ slot: 3 }).slot, -1);
+  assert.equal(sanitizeInput({ slot: 3 }).slot, 3);
+  assert.equal(sanitizeInput({ slot: 4 }).slot, -1);
   const world = arena();
   world.player.slot = 0;
   step(world, { slot: 2 }, 1);
@@ -177,6 +178,11 @@ test('按 3 切到近戰（沒有近戰武器就切不過去），輸入只接�
   world.player.melee = null;
   step(world, { slot: 2 }, 1);
   assert.equal(world.player.slot, 0);
+  // 主遊戲：3 沒有作用
+  const before = world.player.weapons.map((w) => w?.id ?? null);
+  step(world, { slot: 3 }, 1);
+  assert.equal(world.player.slot, 0);
+  assert.deepEqual(world.player.weapons.map((w) => w?.id ?? null), before);
 });
 
 test('背包：換上別的近戰武器、卸下近戰武器、撿到時自動裝上', () => {

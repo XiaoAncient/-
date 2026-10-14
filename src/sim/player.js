@@ -4,7 +4,7 @@ import { B, BLOCK_INFO, FLOOR_INFO } from './tiles.js';
 import { moveCircle } from './collision.js';
 import { stepNoise, emitNoise } from './noise.js';
 import { openDoor, closeDoor, unlockDoor } from './doors.js';
-import { fire, startReload, switchWeapon, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE, reviveTime, SELF_REVIVE } from './combat.js';
+import { fire, startReload, switchWeapon, swapHolster, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE, reviveTime, SELF_REVIVE } from './combat.js';
 import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems, makeItem } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
@@ -39,7 +39,7 @@ export function sanitizeInput(input) {
     healPressed: i.healPressed === true,
     placePressed: i.placePressed === true, // 殭屍模式：B 放機槍塔
     throw: typeof i.throw === 'string' && THROW_KINDS.includes(i.throw) ? i.throw : null, // G 手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈
-    slot: i.slot === 0 || i.slot === 1 || i.slot === 2 ? i.slot : -1,
+    slot: i.slot === 0 || i.slot === 1 || i.slot === 2 || i.slot === 3 ? i.slot : -1, // 3：殭屍模式「多帶一把槍」和背上那把交換
     actions: Array.isArray(i.actions) ? i.actions.slice(0, MAX_ACTIONS) : [],
   };
 }
@@ -82,7 +82,9 @@ export function updatePlayer(world, p, rawInput, dt) {
   p.aimPt = Number.isFinite(input.aimX) && Number.isFinite(input.aimY) ? { x: input.aimX, y: input.aimY } : null;
   p.aiming = input.aiming && !p.using;
   if (input.crouchPressed) p.crouching = !p.crouching;
-  if (input.slot >= 0 && switchWeapon(p, input.slot)) cancelUse(p);
+  if (input.slot === 3) {
+    if (world.zm) swapHolster(p);
+  } else if (input.slot >= 0 && switchWeapon(p, input.slot)) cancelUse(p);
   if (input.reloadPressed) startReload(world, p);
   if (input.ammoPressed) cycleAmmo(world, p);
   if (p.throwCd > 0) p.throwCd -= dt;
@@ -202,7 +204,7 @@ export function updatePlayer(world, p, rawInput, dt) {
         startGenerator(world, p);
       } else if (t && t.kind === 'portal') {
         usePortal(world, p, t.portal);
-      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret')) {
+      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret' || t.kind === 'ztrap')) {
         zombieUse(world, p, t);
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });
@@ -255,6 +257,7 @@ function updateDowned(world, p, input, dt) {
     const dy = input.aimY - p.y;
     if (dx * dx + dy * dy > 0.01) p.angle = Math.atan2(dy, dx);
   }
+  if (world.zm) lastStand(world, p, input, dt);
   let mx = input.moveX;
   let my = input.moveY;
   const len = Math.hypot(mx, my);
@@ -287,6 +290,17 @@ function updatePinned(world, p, input, dt) {
   p.aiming = false;
   p.fireBuffer = 0;
   p.zrepairT = 0;
+}
+
+// 殭屍模式的最後一搏：倒地的時候還能用手上的手槍開槍、換彈（不能換武器、不能丟東西；倒地時已經換成手槍了，見 combat.js）
+function lastStand(world, p, input, dt) {
+  updateWeaponTimers(world, p, dt);
+  if (input.reloadPressed) startReload(world, p);
+  if (input.firePressed) p.fireBuffer = 0.15;
+  else if (p.fireBuffer > 0) p.fireBuffer -= dt;
+  const cw = currentWeapon(p);
+  if (!cw) return;
+  if ((p.fireBuffer > 0 || (input.fireHeld && cw.def.auto)) && fire(world, p, p.angle, false, p.moving)) p.fireBuffer = 0;
 }
 
 // H 鍵沒有東西可以用：照真正缺的東西提示

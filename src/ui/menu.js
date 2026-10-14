@@ -77,6 +77,16 @@ export class Menu {
   }
 
   // 死亡畫面：被誰、用什麼武器（武器名稱用稀有度顏色）。title、reason：時間到失蹤之類的特殊情況
+  // 結算畫面多一行（殭屍模式的最高紀錄）
+  setDeathNote(text, color) {
+    const box = this.screens.get('death').querySelector('.killer');
+    const note = document.createElement('div');
+    note.className = 'death-note';
+    note.textContent = text;
+    note.style.color = color;
+    box.append(note);
+  }
+
   setDeath(killer, weapon, color, title, reason) {
     const screen = this.screens.get('death');
     screen.querySelector('h2').textContent = title || '你死了';

@@ -4,9 +4,10 @@ import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
-import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret } from './sim/zombies.js';
+import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor } from './sim/zombies.js';
 import { PAP } from './sim/stats.js';
-import { PERKS } from './data/asylum.js';
+import { loadRecords, recordZombieGame, recordText } from './zrecords.js';
+import { PERKS, BUY_DOORS } from './data/asylum.js';
 import { ENEMIES } from './data/enemies.js';
 import { cleanAttachments } from './data/attachments.js';
 import { Renderer } from './render/renderer.js';
@@ -138,6 +139,7 @@ let syncT = 0;
 let raidKills = 0;
 let zombieEndAt = 0; // 殭屍模式結束的時間（看一下再顯示結算）
 let zombieWatching = false; // 殭屍模式（合作）死了：已經請房主讓我看隊友了
+let zombieRecorded = false; // 這一場的最高紀錄已經記過了
 let raidStartMs = 0;
 let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
@@ -555,6 +557,7 @@ async function startZombies() {
 function zombieStart() {
   raidKills = 0;
   zombieEndAt = 0;
+  zombieRecorded = false;
   hud.toast('殭屍模式：窗戶按住 E 修，牆上的槍、神秘箱、堵住的門都是花分數', '#e8c84a', 5);
 }
 
@@ -568,17 +571,34 @@ function quitZombies() {
   toSafehouse('離開了殭屍模式');
 }
 
-// 殭屍模式結束（全滅、撐過最後一回合、連線結束）：結算畫面
+// 殭屍模式結束（全滅、撐過最後一回合、連線結束）：結算畫面，記最高紀錄（存在這個瀏覽器裡，和存檔分開）
 function showZombieEnd() {
   state = 'dead';
   const o = world.over ?? {};
   for (const b of document.querySelectorAll('.spectate-btn')) b.hidden = true;
   menu.setDeath('', '', '', o.title || '殭屍模式結束', o.reason || '');
+  const zm = world.zm;
+  if (zm && !zombieRecorded) {
+    zombieRecorded = true;
+    const won = zm.over ? zm.over.won === true : zm.overWon === 1;
+    const { rec, isNew } = recordZombieGame({ coop: mode === 'net', round: zm.round, kills: world.player.zkills ?? 0, won });
+    menu.setDeathNote(`${isNew ? '新紀錄！' : '最高紀錄'}（${mode === 'net' ? '合作' : '單人'}）：${recordText(rec)}`, isNew ? '#ffd24a' : '#bfb8a6');
+    showZombieBest();
+  }
   menu.open('death');
   hud.setVisible(false);
   setPlaying(false);
   input.releaseLock();
 }
+
+// 出發畫面的殭屍模式按鈕下面：單人、合作的最高紀錄
+function showZombieBest() {
+  const el = document.querySelector('.zombie-best');
+  if (!el) return;
+  const r = loadRecords();
+  el.textContent = `殭屍模式的最高紀錄　單人：${recordText(r.solo)}　合作：${recordText(r.coop)}`;
+}
+showZombieBest();
 
 function enterRaid(m, roomText = '') {
   mode = m;
@@ -1028,6 +1048,11 @@ function startLoop() {
         const pressed = input.takePressed();
         if (pressed.has('F3') || pressed.has('Backquote')) debug = !debug;
         const cmd = state === 'playing' ? input.command(renderer, pressed, world.player.slot) : emptyInput();
+        // 殭屍模式沒有快捷欄：4 是「多帶一把槍」和背上那把交換
+        if (world.zm && cmd.quick >= 0) {
+          if (cmd.quick === 0) cmd.slot = 3;
+          cmd.quick = -1;
+        }
         if (cmd.quick >= 0) quickUse(cmd.quick);
         cmd.actions = inv.drain();
         if (mode === 'net') {
@@ -1252,6 +1277,12 @@ function runAutotest() {
         b.y = b.py = p.y;
         b.angle = b.pangle = Math.PI;
       }
+    }
+    // ztrap=1：門全開、有電、陷阱全部開著（看陷阱的樣子）
+    if (world.zm && params.get('ztrap') === '1') {
+      BUY_DOORS.forEach((_, i) => openBuyDoor(world, i, null));
+      world.zm.power = true;
+      for (const t of world.zm.traps) Object.assign(t, { left: 30, coolLeft: 90 });
     }
     // zturret=1：面前放一座機槍塔（看外觀）
     if (world.zm && params.get('zturret') === '1') {

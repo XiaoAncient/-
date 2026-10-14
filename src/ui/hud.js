@@ -8,7 +8,9 @@ function bossLabel(type) {
   const k = ENEMIES[type]?.zboss;
   return k === 'mini' ? '小 Boss' : k === 'final' ? '最終 Boss' : 'Boss';
 }
-import { PERKS, DROP_NAMES } from '../data/asylum.js';
+import { PERKS, DROP_NAMES, TRAP, TRAPS } from '../data/asylum.js';
+
+const TRAP_NAME = { shock: '電網', fire: '火牆' };
 import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.js';
 import { PAP, papText } from '../sim/stats.js';
 import { containerName } from '../sim/containers.js';
@@ -323,6 +325,7 @@ export class Hud {
       const mine = (ev.by === p.id ? BOSS.kill : 0) + team;
       this.toast(`打倒了${ENEMIES[ev.kind].name}！${mine ? `（+${mine}）` : ''}`, '#ffd24a', 3.5);
     } else if (ev.type === 'zsplit') this.toast('縫合怪裂開了！3 隻碎塊全部打死才算', '#ff8a5a', 2.5);
+    else if (ev.type === 'ztrap' && ev.on && TRAPS[ev.i]) this.toast(`${TRAP_NAME[TRAPS[ev.i].kind]}開了（${TRAP.dur} 秒）`, '#e8c84a', 2);
     else if (ev.type === 'zpts' && ev.id === p.id && ev.n > 0) this.gain(ev.n);
     else if (ev.type === 'zover') this.toast(ev.won ? '撐過了最後一回合！' : '全滅了', ev.won ? '#7af098' : '#e0302a', 3);
     else if (ev.type === 'death' || (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id) || ev.tur) return true;
@@ -510,6 +513,10 @@ export class Hud {
       const lv = target.level ?? 0;
       text = !target.power ? '強化台：沒有電（先去停屍間開發電機）' : !target.weapon ? '強化台：手上要拿著槍' : target.done ? '這把已經強化到最高了（兩次）'
         : `E　${lv ? '再強化一次' : '強化'} ${WEAPONS[target.weapon].name}（${target.price} 分）：${papText(lv + 1)}`;
+    } else if (target && target.kind === 'ztrap') {
+      const name = TRAP_NAME[target.trap] ?? '陷阱';
+      text = !target.open ? `${name}：門還沒打開` : !target.power ? `${name}：沒有電（先去停屍間開發電機）` : target.left > 0 ? `${name}開著（剩 ${Math.ceil(target.left)} 秒）`
+        : target.cool > 0 ? `${name}冷卻中（${Math.ceil(target.cool)} 秒後可以再開）` : `E　開${name}（${target.price} 分）：門口的殭屍走過去就死，開 ${TRAP.dur} 秒（人走過去也會受傷）`;
     } else if (target && target.kind === 'zturret') {
       text = target.has ? '身上已經有一座機槍塔了（按 B 放在面前）' : `E　買機槍塔（${target.price} 分）：按 B 放在面前，自動打附近的殭屍 ${TURRET.life} 秒`;
     } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : 'E　開啟發電機（能力飲料機要有電才能用）';
@@ -612,8 +619,9 @@ export class Hud {
       if (d && d.cat === 'throw' && Object.hasOwn(count, d.kind)) count[d.kind] += it.n || 1;
     }
     const turret = world.zm && p.zturret > 0 ? 1 : 0; // 殭屍模式：身上有一座機槍塔
-    this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}`, () => {
-      el.throws.textContent = [...THROW_KEYS.filter(([k]) => count[k]).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), turret ? 'B 機槍塔' : ''].filter(Boolean).join('　');
+    const back = world.zm && p.weapons[2] ? ITEMS[p.weapons[2].id]?.name ?? '' : ''; // 「多帶一把槍」：背上那把
+    this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}`, () => {
+      el.throws.textContent = [...THROW_KEYS.filter(([k]) => count[k]).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), turret ? 'B 機槍塔' : '', back ? `4 換成 ${back}` : ''].filter(Boolean).join('　');
     });
     this.set('bleed', Boolean(p.bleeding), (v) => {
       el.bleed.hidden = !v;
@@ -649,8 +657,9 @@ export class Hud {
     const zw = zdead && world.viewer ? world.viewer.name : '';
     this.set('downed', dn ? `${Math.ceil(dn.t)}|${Math.round((dn.revive ?? 0) * 10)}` : zdead ? `zdead|${zw}` : pinned ? 'pinned' : '', () => {
       el.downed.hidden = !dn && !zdead && !pinned;
-      if (dn && dn.self) el.downed.textContent = `自救中…（${Math.ceil(dn.t)} 秒後站起來）`;
-      else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）`;
+      const shoot = world.zm ? '　還可以用手槍開槍' : ''; // 殭屍模式的最後一搏
+      if (dn && dn.self) el.downed.textContent = `自救中…（${Math.ceil(dn.t)} 秒後站起來）${shoot}`;
+      else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）${shoot}` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）${shoot}`;
       else if (zdead) el.downed.textContent = `你死了：下一回合開始時用老舊手槍回來（分數保留）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
       else if (pinned) el.downed.textContent = '被纏人屍抓住了！不能動、不能開槍：等隊友把牠打死';
     });

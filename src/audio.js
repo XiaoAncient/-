@@ -455,6 +455,7 @@ export class Sound {
       else if (ev.type === 'zslam') this.slamHit(world, ev, p);
       else if (ev.type === 'zvanish') this.vanishWhoosh(world, ev, p);
       else if (ev.type === 'zsplit') this.splitSplat(world, ev, p);
+      else if (ev.type === 'ztrap') this.trapSound(world, ev, p);
       else if (ev.type === 'zgrab') this.grabbed(world, ev, p);
       else if (ev.type === 'zturret') this.turretDeploy(world, ev, p);
       else if (ev.type === 'zturretEnd') this.turretDown(world, ev, p);
@@ -1150,6 +1151,19 @@ export class Sound {
     const s = this.spatial(world, ev.x, ev.y, p, 25);
     if (!s) return;
     this.noise2(s, { dur: 0.6, attack: ev.on ? 0.05 : 0.4, vol: 0.4, filter: 'bandpass', freq: ev.on ? 1800 : 900, q: 0.7 });
+  }
+
+  // 陷阱：開的時候電流嗡的一聲（電網）或呼的一聲燒起來（火牆），關的時候往下的一聲
+  trapSound(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 35);
+    if (!s) return;
+    if (!ev.on) {
+      this.tone(s, 'square', 160, 60, 0.5, s.vol * 0.1, 1200);
+      return;
+    }
+    this.tone(s, 'sawtooth', 60, 120, 0.4, s.vol * 0.15, 2000);
+    for (let i = 0; i < 6; i++) this.noise2(s, { dur: 0.03, attack: 0.001, vol: 0.4, filter: 'highpass', freq: 3500, at: 0.1 + i * rnd(0.04, 0.08) });
+    this.noise2({ ...s, wet: 0.3 }, { dur: 0.9, attack: 0.15, vol: 0.4, freq: 1200, buf: this.brown });
   }
 
   // 縫合怪裂開：很濕的一聲
