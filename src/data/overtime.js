@@ -1,6 +1,6 @@
 // 加班回合（殭屍模式的彩蛋，0.41）：數值、薪資單。邏輯在 src/sim/overtime.js，頭像在 src/render/faces.js
 //   回合開始時（第 from 回合以後，不是 Boss、野狗回合）有 chance 的機率變成加班回合，一場最多一次（暫停選單可以直接叫出來測試）
-//   沒有一般殭屍：AI wang 一開始就在，同事都是他叫出來的。撐到 00:00 他就下班（什麼都沒有）；打倒他拿薪資單（實領 3 分）
+//   沒有一般殭屍：AI wang 一開始就在，同事（小 Boss）是他叫出來的：一次叫一個、每個人只出場一次，AI wang 的血每掉一段叫下一個。撐到 00:00 他就下班（什麼都沒有）；打倒他拿薪資單（實領 3 分）
 //   這一回合：不會自動回血（責任制）、打同事只拿一半分數（做白工）、神秘箱要「簽核」（轉 3 倍久）、不掉道具
 
 export const OT = {
@@ -15,8 +15,9 @@ export const OT = {
   value: 87, // 血條上的「市值」：滿血是幾塊
   pay: 3, // 薪資單實領幾分
   leaveT: 1.8, // 下班、發薪水之後幾秒大家消失
-  // 同事：場上最多 cap 個（多一個人多 perMate 個）；每隔 every 秒叫 n 個；一開始先叫 first 個
-  staff: { cap: 6, perMate: 2, every: [10, 14], n: [2, 3], first: 3 },
+  // 同事（小 Boss）：AI wang 出場 first 秒後叫第一個；之後他的血每掉 1/6 再叫一個（每個人只出場一次，順序每場不一樣）；
+  //   一下子掉了好幾段：一個一個來，隔 gap 秒。第一次血打光（轉正）時還沒來的都會來
+  staff: { first: 1.2, gap: 2.5 },
   gap: [[5.5, 7.5], [3.5, 5]], // AI wang 兩招之間隔幾秒（一般、轉正之後）
   stutter: 0.35, // 每結巴一次，準備時間多幾秒（結巴越多招越大）
   fast: 0.8, // 轉正之後準備時間 × 幾
@@ -28,9 +29,9 @@ export const OT = {
   // 市值崩盤：天上掉 n 根往下的 K 棒（一根對準每個人，其他的散在旁邊 spread 格內），warn 秒後落地，r 格內扣 dmg、扣 pts 分
   crash: { n: [10, 14], warn: 1.3, r: 1.1, dmg: 30, pts: 50, spread: 5 },
   harmony: { dur: 8 }, // 公司和諧是不好的：合作時隊友的子彈互相打得到幾秒（單人：同事一起撲過來）
-  meeting: { warn: 1.2, dur: 3, r: 5, pull: 2.2, call: 2 }, // 開會：腳下 r 格的圈，warn 秒後 dur 秒內圈裡的人被拉向中間、走得慢；順便叫 call 個同事
+  meeting: { warn: 1.2, dur: 3, r: 5, pull: 2.2 }, // 開會：腳下 r 格的圈，warn 秒後 dur 秒內圈裡的人被拉向中間、走得慢
   // 同事的小巧思
-  blame: 0.5, // CTO 甩鍋：打他的傷害有幾成轉到附近 blameR 格內的同事身上
+  blame: 0.5, // CTO 甩鍋：打他的傷害有幾成轉到附近 blameR 格內的同事（或 AI wang）身上
   blameR: 6,
   rehire: 0.5, // CCW 被打倒：有幾成機率在別的地方被回聘（血剩一半，只會一次）
   flee: 2.2, // 朱老師咬了一口：往後跳開幾秒（同學再見）
@@ -42,9 +43,9 @@ export const OT = {
   boxMul: 3, // 神秘箱「簽核中」：轉幾倍久
 };
 
-// 同事（AI wang 叫出來的）：種類、生命是霧屍的幾倍（至少照第 10 回合）
+// 同事（小 Boss，AI wang 叫出來的）：種類、生命是霧屍的幾倍（至少照第 10 回合；多一個人多 BOSS.perMate）
 export const OT_STAFF = ['ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss'];
-export const STAFF_HP = { ot_ccw: 1, ot_cto: 1.2, ot_maran: 0.9, ot_sch: 1, ot_zhu: 0.8, ot_boss: 1.6 };
+export const STAFF_HP = { ot_ccw: 8, ot_cto: 8, ot_maran: 7, ot_sch: 8, ot_zhu: 6, ot_boss: 9 };
 // Maran 的節奏：嘟嘟嚕 × 3 三小跳，搭搭搭一大撲（落地留一灘液晶）
 export const MARAN_HOP = { name: 'Maran 的嘟嘟嚕', min: 1.2, max: 3.5, windup: 0.18, speed: 10, damage: 14, reach: 0.8, cooldown: 0.25 };
 export const LCD = { r: 1.4, dur: 7 }; // 液晶：一灘彩色的，踩到走得慢（不扣血）

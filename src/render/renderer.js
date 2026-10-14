@@ -768,6 +768,20 @@ export class Renderer {
     if (k !== 1) ctx.scale(k, k);
     ctx.drawImage(img, -img.width / 2, -img.height / 2);
     ctx.restore();
+    this.drawOtBar(e, x, y - (big ? 12 : 7) - img.height / 2 - 3, big);
+  }
+
+  // 加班回合：頭上的血條（AI wang 金色、比較長；同事紅色）。加入的人看房主送來的幾成
+  drawOtBar(e, x, y, big) {
+    const frac = this.world.mirror ? e.otHp ?? 1 : Math.max(0, e.hp) / Math.max(1, e.maxHp);
+    const ctx = this.ctx;
+    const w = big ? 32 : 20;
+    const bx = Math.round(x - w / 2);
+    const by = Math.round(y);
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(bx - 1, by - 1, w + 2, 4);
+    ctx.fillStyle = big ? '#ffc840' : '#e8402a';
+    ctx.fillRect(bx, by, Math.max(0, Math.round(w * Math.min(1, frac))), 2);
   }
 
   // 加班回合的預警（畫在黑暗上面：看不到的地方也知道要躲）：大餅、K 棒、高鐵、會議室；燈的光；跳的字

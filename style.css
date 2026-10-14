@@ -1864,3 +1864,38 @@ body.ui-open #screen {
   color: #666;
   margin-top: 0.2em;
 }
+
+/* 加班回合：AI wang 的血條下面，場上的小 Boss（同事）各一條 */
+.boss-subs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.15em 0.8em;
+  margin-top: 0.3em;
+  font-size: 0.75em;
+}
+
+.boss-sub {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  color: #ffb070;
+}
+
+.boss-sub-bar {
+  width: 5em;
+  height: 0.45em;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid #5a2a14;
+}
+
+.boss-sub-fill {
+  height: 100%;
+  background: linear-gradient(#e8702a, #9a3a14);
+}
+
+.boss-sub-more {
+  width: 100%;
+  color: #c8b8a0;
+  font-weight: normal;
+}

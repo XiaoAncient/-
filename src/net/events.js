@@ -4,7 +4,7 @@ import { cleanName, cleanText } from './protocol.js';
 import { PERKS, DROP_KINDS, PAP_PRICES } from '../data/asylum.js';
 import { PING_KINDS } from '../sim/ping.js';
 import { LINE_KEYS } from '../data/voices.js';
-import { OT_SKILLS, OT_MARKS, OT_ENDS } from '../data/overtime.js';
+import { OT_SKILLS, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -112,6 +112,7 @@ const S = {
   zotLamp: { x: 'pos', y: 'pos', on: 'bool', by: 'id' }, // 朱老師的燈開了／關了
   zotRehire: { id: 'id', x: 'pos', y: 'pos' }, // CCW 被回聘
   zotFine: { id: 'id', x: 'pos', y: 'pos' }, // 慣老闆：這個還好吧（回滿血）
+  zotCall: { kind: 'otStaff', x: 'pos', y: 'pos' }, // AI wang 叫一個同事（小 Boss）來加班
   zotEnd: { how: 'otEnd', down: 'bool' }, // 加班結束：pay 薪資單、leave 下班了
 };
 
@@ -187,6 +188,8 @@ function field(kind, v, size) {
       return typeof v === 'string' && DROP_KINDS.includes(v) ? v : undefined;
     case 'sayKey':
       return typeof v === 'string' && LINE_KEYS.includes(v) ? v : undefined;
+    case 'otStaff':
+      return typeof v === 'string' && OT_STAFF.includes(v) ? v : undefined;
     case 'otSkill':
       return typeof v === 'string' && OT_SKILLS.includes(v) ? v : undefined;
     case 'otMark':

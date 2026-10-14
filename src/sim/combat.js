@@ -513,7 +513,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   // 殭屍模式的 Boss：撞牆暈倒的時候受到的傷害加倍
   if (world.zm && target.zboss && target.charge?.phase === 'stun') d *= 2;
   // 殭屍模式的一擊必殺：最後才算（硬皮、刀砍減半之後），一下就死（Boss 不會）
-  if (world.zm && target.horde && !target.zboss && world.zm.insta > 0 && source && source.kind === 'player') d = Math.max(d, target.hp);
+  if (world.zm && target.horde && !target.zboss && !target.ot && world.zm.insta > 0 && source && source.kind === 'player') d = Math.max(d, target.hp);
   // 加班回合（彩蛋）：AI wang 第一次血打光停在 1（轉正）、CTO 甩鍋給旁邊的同事、下班了打不動
   if (world.zm?.ot && target.ot) d = otDamage(world, target, d, source, def, info);
   target.hp -= d;

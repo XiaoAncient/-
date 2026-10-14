@@ -36,12 +36,24 @@ export function otRoll(world, r, boss) {
   return hash2(world.seed, r, 4242) < OT.chance;
 }
 
-// 開始加班：沒有一般殭屍，AI wang 等一下出場
+// 開始加班：沒有一般殭屍，AI wang 等一下出場；同事出場的順序（每場不一樣）
 export function startOvertime(world) {
   const zm = world.zm;
   zm.otDone = true;
   zm.otForce = false;
-  zm.ot = { t: 0, phase: 1, marks: [], pies: [], lamp: null, glare: 0, ff: 0, down: false, staffT: 1.2, first: true, end: null, endT: 0 };
+  const order = [...OT_STAFF];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = zm.rng.int(0, i);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  zm.ot = { t: 0, phase: 1, marks: [], pies: [], lamp: null, glare: 0, ff: 0, down: false, order, called: 0, callT: OT.staff.first, end: null, endT: 0 };
+}
+
+// 照 AI wang 的血，現在應該叫出幾個同事了：一開始 1 個，血每掉 1/6 多一個（轉正之後全部）
+export function staffDue(ot, b) {
+  const n = OT_STAFF.length;
+  const frac = ot.phase === 1 ? Math.max(0, Math.min(1, b.hp / b.maxHp)) : 0;
+  return Math.min(n, Math.floor((1 - frac) * n + 1e-9) + 1);
 }
 
 // AI wang 的生命（至少照第 10 回合）
@@ -75,11 +87,11 @@ export function updateOvertime(world, dt) {
   updateLamp(ot, dt);
   const b = boss(world);
   if (b) {
-    ot.staffT -= dt;
-    if (ot.staffT <= 0) {
-      callStaff(world, b, ot.first ? OT.staff.first : zm.rng.int(OT.staff.n[0], OT.staff.n[1]));
-      ot.first = false;
-      ot.staffT = rangeOf(zm.rng, OT.staff.every);
+    // 叫同事：一次一個，每個人只出場一次（找不到地方站：下一步再試）
+    ot.callT -= dt;
+    if (ot.callT <= 0 && ot.called < staffDue(ot, b) && callStaff(world, b, ot.order[ot.called])) {
+      ot.called++;
+      ot.callT = OT.staff.gap;
     }
   }
   if (ot.t >= OT.dur) otEnd(world, 'leave');
@@ -131,37 +143,32 @@ function staffAlive(world) {
   return world.entities.filter((e) => e.ot && !e.zboss && !e.dead && !e.despawn);
 }
 
-// AI wang 叫同事：從他身邊冒出來（每一種輪流：場上最少的那幾種裡挑一個）
-function callStaff(world, b, n) {
+// AI wang 叫一個同事來加班：從他身邊冒出來（回傳 false：旁邊沒有地方站）
+function callStaff(world, b, type) {
   const zm = world.zm;
-  const mates = world.players.filter((p) => !p.result).length;
-  const cap = OT.staff.cap + OT.staff.perMate * (Math.max(1, mates) - 1);
-  const alive = staffAlive(world);
-  const room = Math.min(n, cap - alive.length, ZM.maxAlive - aliveCount(world));
-  let made = 0;
-  for (let k = 0; k < 16 && made < room; k++) {
+  if (!type || aliveCount(world) >= ZM.maxAlive) return false;
+  for (let k = 0; k < 16; k++) {
     const a = zm.rng.range(0, TAU);
     const r = zm.rng.range(1.4, 2.6);
     const x = b.x + Math.cos(a) * r;
     const y = b.y + Math.sin(a) * r;
     if (world.map.isSolid(Math.floor(x), Math.floor(y)) || !walkableLine(world.map, b.x, b.y, x, y, 0.3)) continue;
-    const count = (t) => alive.filter((e) => e.type === t).length;
-    const least = Math.min(...OT_STAFF.map(count));
-    const pool = OT_STAFF.filter((t) => count(t) === least);
-    const type = pool[zm.rng.int(0, pool.length - 1)];
-    alive.push(spawnStaff(world, type, x, y, a));
-    made++;
+    const m = spawnStaff(world, type, x, y, a);
+    m.otTalkT = 0.3; // 一出來就先講一句
+    emitNoise(world, b.x, b.y, 30, 'shriek', b.id);
+    world.events.push({ type: 'zsummon', id: b.id, x: b.x, y: b.y });
+    world.events.push({ type: 'zotCall', kind: type, x, y });
+    return true;
   }
-  if (!made) return;
-  emitNoise(world, b.x, b.y, 30, 'shriek', b.id);
-  world.events.push({ type: 'zsummon', id: b.id, x: b.x, y: b.y });
+  return false;
 }
 
 export function spawnStaff(world, type, x, y, a = 0, hpMul = 1) {
   const zm = world.zm;
   const def = ENEMIES[type];
   const m = addEntity(world, combatant(makeBeast(type, { x, y, angle: a }, zm.rng)));
-  const hp = Math.max(1, Math.round(roundHp(Math.max(zm.round, OT.hpRound)) * STAFF_HP[type] * hpMul));
+  const n = world.players.filter((p) => !p.result).length;
+  const hp = Math.max(1, Math.round(roundHp(Math.max(zm.round, OT.hpRound)) * STAFF_HP[type] * hpMul * (1 + BOSS.perMate * (Math.max(1, n) - 1))));
   Object.assign(m, {
     horde: true, ot: true, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, zstate: 'in', win: -1, groanT: 99,
     prog: { x, y, t: world.time }, otTalkT: rangeOf(zm.rng, OT.talk), lastHitTime: world.time,
@@ -383,10 +390,9 @@ function cast(world, e, k, t) {
       }
     }
   } else if (k === 'meeting') {
-    // 開會：腳下一個大圈，等一下圈裡的人被拉向中間；順便叫幾個同事來開會
+    // 開會：腳下一個大圈，等一下圈裡的人被拉向中間
     const dur = OT.meeting.warn + OT.meeting.dur;
     ot.marks.push({ k: 'meeting', x: e.x, y: e.y, x2: e.x, y2: e.y, r: OT.meeting.r, t: 0, dur, w: OT.meeting.warn });
-    callStaff(world, e, OT.meeting.call);
   }
   if (ot.marks.length > 48) ot.marks.splice(0, ot.marks.length - 48);
   world.events.push({ type: 'zotCast', id: e.id, k, x: e.x, y: e.y, ff });
@@ -577,7 +583,7 @@ function rehire(world, t) {
 
 // ---------- 傷害（combat.js 的 dealDamage 呼叫） ----------
 
-// 回傳打到這一隻的傷害：下班了打不動；AI wang 第一次血打光停在 1（轉正）；CTO 甩鍋給附近的同事
+// 回傳打到這一隻的傷害：下班了打不動；AI wang 第一次血打光停在 1（轉正）；CTO 甩鍋給附近的同事（或 AI wang）
 export function otDamage(world, target, d, source, def, info) {
   const ot = world.zm.ot;
   if (!ot) return d;
@@ -587,7 +593,7 @@ export function otDamage(world, target, d, source, def, info) {
     let best = null;
     let bd = OT.blameR;
     for (const o of world.entities) {
-      if (o === target || !o.ot || o.zboss || o.type === 'ot_cto' || o.dead || o.despawn) continue;
+      if (o === target || !o.ot || o.type === 'ot_cto' || o.dead || o.despawn) continue; // 甩給旁邊的同事，或 AI wang
       const k = Math.hypot(o.x - target.x, o.y - target.y);
       if (k < bd) {
         bd = k;

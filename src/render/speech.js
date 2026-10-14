@@ -36,7 +36,7 @@ export class Speech {
       }
       if (ev.id >= 0) this.list = this.list.filter((b) => b.id !== ev.id); // 同一個人：換成新的這句
       const life = Math.min(3.2, 1.3 + [...text].length * 0.12);
-      this.list.push({ id: ev.id, text, x, y, age: 0, life, beast: beast && !ot, ot, lift: ev.kind === 'aiwang' ? 12 : ot ? 2 : 0, line: ev.line });
+      this.list.push({ id: ev.id, text, x, y, age: 0, life, beast: beast && !ot, ot, lift: ev.kind === 'aiwang' ? 17 : ot ? 6 : 0, line: ev.line });
     }
     if (this.list.length > 16) this.list.splice(0, this.list.length - 16);
   }

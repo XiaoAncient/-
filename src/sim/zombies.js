@@ -542,7 +542,7 @@ function updateTraps(world, dt) {
     if (pulse) t.tick -= 0.5;
     for (const e of world.entities.slice()) {
       if (e.dead || e.despawn || !inZone(e)) continue;
-      if (e.horde && !e.zboss) dealDamage(world, e, e.hp + 1, src, TRAP_DEFS[def.kind], info);
+      if (e.horde && !e.zboss && !e.ot) dealDamage(world, e, e.hp + 1, src, TRAP_DEFS[def.kind], info); // 加班回合的小 Boss 和 Boss 一樣：每 0.5 秒扣一點
       else if (pulse && e.horde) dealDamage(world, e, e.maxHp * TRAP.bossPct, src, TRAP_DEFS[def.kind], info);
       else if (pulse && standing(e)) dealDamage(world, e, TRAP.hurt * 0.5, src, TRAP_DEFS[def.kind], info);
     }
@@ -1462,7 +1462,7 @@ function stuckCheck(world, e) {
     return;
   }
   if (world.time - e.prog.t < ZM.stuck) return;
-  if (e.zboss) {
+  if (e.zboss || e.ot) { // 加班回合的同事也是：每個人只出場一次，不能拿掉
     const s = openSpot(world, 6);
     if (s) Object.assign(e, { x: s.x, y: s.y, px: s.x, py: s.y, path: null, goal: null, charge: null, spitW: null });
     e.prog = { x: e.x, y: e.y, t: world.time };

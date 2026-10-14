@@ -69,7 +69,7 @@ test('什麼時候加班：第 6 回合以後每回合約 2%，不搶 Boss、野
   assert.ok(n / total > 0.012 && n / total < 0.03, `${((n / total) * 100).toFixed(2)}%`);
 });
 
-test('加班回合：沒有一般殭屍；AI wang 出場（生命至少照第 10 回合、比大 Boss 硬），一直叫同事；不會自動回血；不掉道具', () => {
+test('加班回合：沒有一般殭屍；AI wang 出場（生命至少照第 10 回合、比大 Boss 硬），先叫一個同事；不會自動回血；不掉道具', () => {
   const world = otWorld({ r: 3 });
   const zm = world.zm;
   assert.equal(zm.toSpawn, 0);
@@ -82,10 +82,11 @@ test('加班回合：沒有一般殭屍；AI wang 出場（生命至少照第 10
   assert.equal(otBossHp(10, 2), Math.round(otBossHp(10, 1) * (1 + BOSS.perMate)), '多一個人多 6 成');
   steps(world, SIM_HZ * 2);
   const s = staff(world);
-  assert.ok(s.length >= OT.staff.first, `叫了 ${s.length} 個同事`);
-  assert.ok(s.every((e) => OT_STAFF.includes(e.type) && e.ot && e.horde));
-  assert.equal(new Set(s.map((e) => e.type)).size, s.length, '一開始叫的都不一樣');
-  assert.ok(s.every((e) => e.maxHp === Math.round(roundHp(OT.hpRound) * STAFF_HP[e.type])));
+  assert.equal(s.length, 1, '一開始只叫一個');
+  assert.ok(OT_STAFF.includes(s[0].type) && s[0].ot && s[0].horde);
+  assert.equal(s[0].maxHp, Math.round(roundHp(OT.hpRound) * STAFF_HP[s[0].type]), '小 Boss：生命照第 10 回合算');
+  assert.ok(s[0].maxHp > roundHp(10) * 5, '比一般的殭屍硬很多');
+  assert.ok(of(world, 'zotCall').some((e) => e.kind === s[0].type));
   assert.equal(world.entities.filter((e) => e.horde && !e.ot && !e.dead).length, 0, '沒有一般的殭屍');
   // 責任制：不會自動回血
   const p = world.player;
@@ -107,6 +108,70 @@ test('加班回合：沒有一般殭屍；AI wang 出場（生命至少照第 10
     updateZombieMode(world, SIM_DT, ev0);
   }
   assert.equal(zm.drops.length, before, '加班回合不掉道具');
+});
+
+test('小 Boss：AI wang 的血每掉 1/6 叫下一個（一次一個、每個人只出場一次）；轉正時還沒來的都會來', () => {
+  const world = otWorld({ seed: 12 });
+  const zm = world.zm;
+  const p = world.player;
+  const b = aiwang(world);
+  b.x = b.px = p.x + 25; // 離遠一點，不要一直打到人
+  b.otNext = 1e9;
+  const seen = new Map(); // 出場過的：id → 種類
+  const step = (n) => {
+    for (let i = 0; i < n; i++) {
+      steps(world, 1);
+      for (const e of staff(world)) seen.set(e.id, e.type);
+    }
+  };
+  step(SIM_HZ * 2);
+  assert.equal(zm.ot.called, 1);
+  step(SIM_HZ * 10);
+  assert.equal(zm.ot.called, 1, '血沒掉：不會再叫');
+  // 血掉到一半：3 段 → 一個一個來（隔 gap 秒）
+  b.hp = b.maxHp * 0.5;
+  step(2);
+  assert.equal(zm.ot.called, 2, '一次只叫一個');
+  step(Math.ceil(OT.staff.gap * SIM_HZ) + 2);
+  assert.equal(zm.ot.called, 3);
+  step(Math.ceil(OT.staff.gap * SIM_HZ) + 2);
+  assert.equal(zm.ot.called, 4, '掉到一半：4 個');
+  step(SIM_HZ * 8);
+  assert.equal(zm.ot.called, 4);
+  // 打死現在場上的同事：不會補新的
+  staff(world).forEach((e, i) => {
+    e.x = e.px = p.x - 12 - i * 8; // 分開、離 AI wang 遠一點（CTO 甩鍋不會甩到別人身上）
+    e.otRehired = true;
+    const ev0 = world.events.length;
+    dealDamage(world, e, e.hp + 1, p, HIT);
+    updateZombieMode(world, SIM_DT, ev0);
+  });
+  step(SIM_HZ * 6);
+  assert.equal(staff(world).length, 0, '死了就沒了，不會補');
+  // 轉正：還沒來的全部來（一個一個）
+  dealDamage(world, b, b.hp * 10, p, HIT);
+  step(Math.ceil((OT.staff.gap * 3 + 1) * SIM_HZ));
+  assert.equal(zm.ot.phase, 2);
+  assert.equal(zm.ot.called, OT_STAFF.length);
+  const types = [...seen.values()];
+  assert.deepEqual([...types].sort(), [...OT_STAFF].sort(), '每個人剛好出場一次');
+  step(SIM_HZ * 10);
+  assert.equal(seen.size, OT_STAFF.length, '不會再多');
+});
+
+test('小 Boss 和 Boss 一樣：陷阱、一擊必殺打不死，卡住了換地方（不會消失）', () => {
+  const world = otWorld({ boss: false });
+  const zm = world.zm;
+  const p = world.player;
+  const m = spawnStaff(world, 'ot_sch', p.x + 20, p.y);
+  zm.insta = 10;
+  dealDamage(world, m, 1, p, HIT);
+  assert.ok(!m.dead && m.hp > m.maxHp - 2, '一擊必殺沒用');
+  m.prog = { x: m.x, y: m.y, t: world.time - ZM.stuck - 1 };
+  const toSpawn = zm.toSpawn;
+  steps(world, 1);
+  assert.ok(!m.despawn, '卡住：換地方，不會消失');
+  assert.equal(zm.toSpawn, toSpawn, '也不會多出一隻殭屍');
 });
 
 test('做白工：打同事、AI wang 只拿一半分數', () => {
@@ -467,8 +532,12 @@ test('連線：只有房主能按加班測試；加班的狀態照表送給加�
   assert.equal(mirror.zm.ot.marks.find((m) => m.k === 'train').x2, 30);
   assert.equal(mirror.zm.ot.pies.length, 1);
   assert.deepEqual([mirror.zm.ot.lamp.cx, mirror.zm.ot.lamp.cy], [20, 21]);
+  // 小 Boss 的血條：場上的清單、叫了幾個
+  assert.equal(mirror.zm.ot.called, zm.ot.called);
+  assert.equal(mirror.zm.ot.staff.length, zm.ot.called);
+  assert.ok(mirror.zm.ot.staff.every((q) => OT_STAFF.includes(q.type) && q.hp === 1));
   // 壞掉的資料：不會當掉、不收
-  applySnapshot(mirror, { ...snap, zm: { ...snap.zm, ot: [1e9, 7, 'x', 99, 5], om: [[99, 1, 2], 'x', [0, 'a', 1]], op: [[NaN, 1]], ol: ['x'] } });
+  applySnapshot(mirror, { ...snap, zm: { ...snap.zm, ot: [1e9, 7, 'x', 99, 5, 99], os: [[99, 50], ['x', 1], [0, 1e9], [1, 'x']], om: [[99, 1, 2], 'x', [0, 'a', 1]], op: [[NaN, 1]], ol: ['x'] } });
   assert.ok(mirror.zm.ot.t <= OT.dur + 5);
   assert.equal(mirror.zm.ot.phase, 1);
   assert.equal(mirror.zm.ot.glare, 1);
@@ -476,6 +545,8 @@ test('連線：只有房主能按加班測試；加班的狀態照表送給加�
   assert.equal(mirror.zm.ot.marks.length, 0);
   assert.equal(mirror.zm.ot.pies.length, 0);
   assert.equal(mirror.zm.ot.lamp, null);
+  assert.equal(mirror.zm.ot.called, OT_STAFF.length);
+  assert.deepEqual(mirror.zm.ot.staff, [{ type: OT_STAFF[0], hp: 1 }]);
   applySnapshot(mirror, { ...snap, zm: { ...snap.zm, ot: null } });
   assert.equal(mirror.zm.ot, null);
   const ev = cleanEvents([
@@ -486,8 +557,10 @@ test('連線：只有房主能按加班測試；加班的狀態照表送給加�
     { type: 'zotHit', k: 'crash', x: 1, y: 2 },
     { type: 'zround', round: 7, dogs: false, ot: true },
     { type: 'say', id: 4, kind: 'aiwang', line: 'train', v: 0, x: 1, y: 2 },
+    { type: 'zotCall', kind: 'ot_sch', x: 1, y: 2 },
+    { type: 'zotCall', kind: 'aiwang', x: 1, y: 2 },
   ], 96, 96);
-  assert.deepEqual(ev.map((e) => e.type), ['zotCast', 'zotEnd', 'zotHit', 'zround', 'say']);
+  assert.deepEqual(ev.map((e) => e.type), ['zotCast', 'zotEnd', 'zotHit', 'zround', 'say', 'zotCall']);
   assert.equal(ev[3].ot, true);
 });
 

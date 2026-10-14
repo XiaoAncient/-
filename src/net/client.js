@@ -11,7 +11,7 @@ import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
 import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS, TRAPS } from '../data/asylum.js';
-import { OT, OT_MARKS, OT_ENDS } from '../data/overtime.js';
+import { OT, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -141,6 +141,7 @@ function applyEntity(world, e, o) {
     e.slamW = Number.isFinite(o.sl) ? { f: Math.max(0, Math.min(1, o.sl)) } : null;
     e.vanish = o.vn === 1 ? 1 : 0;
     e.otSkill = o.os === 1 ? {} : null; // AI wang 結巴（準備出招）
+    e.otHp = Number.isInteger(o.oh) ? Math.max(0, Math.min(100, o.oh)) / 100 : 1; // 加班回合：頭上的血條
   } else if (typeof o.nm === 'string' && e !== world.player) {
     e.name = cleanName(o.nm);
   }
@@ -345,6 +346,8 @@ function applyOvertime(world, z, W, H) {
     ff: Math.max(0, Math.min(30, num(z.ot[2]))),
     glare: Math.max(0, Math.min(1, num(z.ot[3]))),
     end: end >= 1 && end <= OT_ENDS.length ? OT_ENDS[end - 1] : null,
+    called: Math.max(0, Math.min(OT_STAFF.length, int(z.ot[5], 0))),
+    staff: (Array.isArray(z.os) ? z.os : []).slice(0, 16).filter((q) => Array.isArray(q) && Number.isInteger(q[0]) && OT_STAFF[q[0]] && Number.isInteger(q[1])).slice(0, 8).map((q) => ({ type: OT_STAFF[q[0]], hp: Math.max(0, Math.min(100, q[1])) / 100 })),
     marks: (Array.isArray(z.om) ? z.om : []).filter((m) => Array.isArray(m) && Number.isInteger(m[0]) && OT_MARKS[m[0]] && isNum(m[1]) && isNum(m[2])).slice(0, 48).map((m) => {
       const dur = Math.max(0.1, Math.min(10, num(m[7], 1)));
       return {

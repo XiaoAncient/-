@@ -754,7 +754,7 @@ function otLineup(p) {
     startOvertime(world);
   }
   zm.bossPending = { type: 'aiwang', t: 1e9 };
-  zm.ot.staffT = 1e9;
+  zm.ot.called = OT_STAFF.length; // 排好的就是全部了（不要再叫）
   for (const e of world.entities) if (e.horde && !e.dead) e.despawn = true;
   const row = Number(params.get('zrow') ?? 4);
   ['aiwang', ...OT_STAFF].forEach((type, i) => {

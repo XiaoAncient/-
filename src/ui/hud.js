@@ -2,7 +2,7 @@ import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
 import { zombiesLeft, TURRET, BOSS } from '../sim/zombies.js';
-import { OT, otClock, otValue, payslip } from '../data/overtime.js';
+import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
 import { faceUrl } from '../render/otfaces.js';
 
 // Boss 的稱呼：小 Boss、Boss、最終 Boss
@@ -99,7 +99,7 @@ export class Hud {
         <div class="zm-gain"></div>
         <div class="zm-power" hidden></div>
       </div>
-      <div class="hud-boss" hidden><div class="boss-name"></div><div class="boss-bar"><div class="boss-fill"></div></div></div>
+      <div class="hud-boss" hidden><div class="boss-name"></div><div class="boss-bar"><div class="boss-fill"></div></div><div class="boss-subs"></div></div>
       <div class="hud-ot-invite" hidden>
         <img class="ot-face" alt="">
         <div class="ot-inv-body">
@@ -169,6 +169,7 @@ export class Hud {
       boss: $('.hud-boss'),
       bossName: $('.boss-name'),
       bossFill: $('.boss-fill'),
+      bossSubs: $('.boss-subs'),
       zmPerks: $('.zm-perks'),
       otInvite: $('.hud-ot-invite'),
       otPay: $('.hud-ot-pay'),
@@ -374,6 +375,7 @@ export class Hud {
       if (text) this.toast(text[0], text[1], 2.5);
     } else if (ev.type === 'zotLamp') this.toast(ev.on ? '朱老師：那個燈我不會關你幫我關（去關燈，按 E；不關畫面會越來越亮）' : ev.by === p.id ? '燈關掉了（做白工）' : '燈關掉了', '#ffe890', ev.on ? 3.5 : 2);
     else if (ev.type === 'zotRehire') this.toast('CCW 被回聘了（血剩一半）', '#c8c0b0', 2.5);
+    else if (ev.type === 'zotCall' && ENEMIES[ev.kind]) this.toast(`AI wang 叫 ${ENEMIES[ev.kind].name} 來加班了`, '#ffb070', 2.5);
     else if (ev.type === 'zotPie' && ev.id === p.id) this.toast('餅是畫的', '#f0c860', 2);
     else if (ev.type === 'zotEnd') {
       if (ev.how === 'pay') this.showPayslip(ev.down);
@@ -488,9 +490,35 @@ export class Hud {
     this.set('boss', bb ? `${bb.type}|${Math.ceil((bb.hp / bb.max) * 200)}|${ot ? otValue(bb.hp, bb.max).toFixed(1) : ''}` : '', () => {
       el.boss.hidden = !bb;
       if (!bb) return;
-      // 加班回合：血條寫「市值」（滿血 87 塊）
-      el.bossName.textContent = ot ? `AI wang　市值 ${otValue(bb.hp, bb.max).toFixed(1)}` : `${bossLabel(bb.type)}：${ENEMIES[bb.type]?.name ?? ''}`;
+      // 加班回合：血條寫幾成、「市值」（滿血 87 塊）
+      el.bossName.textContent = ot ? `AI wang　生命 ${Math.ceil((bb.hp / bb.max) * 100)}%　市值 $${otValue(bb.hp, bb.max).toFixed(1)}` : `${bossLabel(bb.type)}：${ENEMIES[bb.type]?.name ?? ''}`;
       el.bossFill.style.width = `${Math.max(0, Math.min(100, (bb.hp / bb.max) * 100)).toFixed(1)}%`;
+    });
+    // 加班回合：AI wang 的血條下面，場上的小 Boss（同事）各一條；還有幾個沒來
+    const subs = zm.ot ? (world.mirror ? zm.ot.staff ?? [] : world.entities.filter((e) => e.ot && e.type !== 'aiwang' && !e.dead && !e.despawn).map((e) => ({ type: e.type, hp: Math.max(0, e.hp) / Math.max(1, e.maxHp) }))) : [];
+    const left = zm.ot && !zm.ot.end ? OT_STAFF.length - (zm.ot.called ?? 0) : 0;
+    this.set('bossSubs', `${subs.map((q) => `${q.type}:${Math.ceil(q.hp * 50)}`).join(',')}|${left}`, () => {
+      const rows = subs.map((q) => {
+        const row = document.createElement('div');
+        row.className = 'boss-sub';
+        const name = document.createElement('span');
+        name.textContent = ENEMIES[q.type]?.name ?? '';
+        const bar = document.createElement('div');
+        bar.className = 'boss-sub-bar';
+        const fill = document.createElement('div');
+        fill.className = 'boss-sub-fill';
+        fill.style.width = `${Math.max(0, Math.min(100, q.hp * 100)).toFixed(1)}%`;
+        bar.append(fill);
+        row.append(name, bar);
+        return row;
+      });
+      if (left > 0 && zm.ot) {
+        const more = document.createElement('div');
+        more.className = 'boss-sub-more';
+        more.textContent = `還有 ${left} 個同事沒來（AI wang 的血每掉一段叫一個）`;
+        rows.push(more);
+      }
+      el.bossSubs.replaceChildren(...rows);
     });
     const perks = (world.player.perks ?? []).filter((k) => PERKS[k]);
     const pies = world.player.otPies ?? 0; // 加班回合拿到的大餅（沒有任何效果）
