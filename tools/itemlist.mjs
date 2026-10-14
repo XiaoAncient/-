@@ -436,7 +436,7 @@ export function buildItemList() {
   L.push('');
   L.push(table(['物品', '會出現在'], Object.values(ITEMS).map((d) => [d.name, whereFound(d)])));
 
-  h2(`敵人（${Object.keys(ENEMIES).length} 種）`);
+  h2(`敵人（${Object.values(ENEMIES).filter((e) => !e.ot).length} 種）`); // 加班回合（彩蛋）的人不算
   L.push('敵人的數值在 `src/data/enemies.js`。打倒之後都可以搜屍體：身上的裝備、雜物，加上「一定有」的東西。');
   L.push('');
   const w = (t) => (t ? Object.keys(t).filter((k) => k !== 'none').map((k) => ITEMS[k].name).join('、') : '—');
@@ -478,7 +478,9 @@ export function buildItemList() {
   L.push('');
   L.push(`場上最多 ${ZM.maxAlive} 隻。窗戶 ${WINDOWS.length} 扇，每扇兩格寬、每格 6 片木板（一格一次一隻，一扇窗最多兩隻一起拆、一起爬進來）。`);
   L.push('');
-  L.push(table(['殭屍', '說明'], Object.entries(ENEMIES).filter(([type, e]) => e.horde || type === 'zombie').map(([, e]) => [e.name, e.horde ? e.desc : '殭屍模式：最多的那一種。前幾回合用走的，後面開始有小跑、跑的。'])));
+  L.push(table(['殭屍', '說明'], Object.entries(ENEMIES).filter(([type, e]) => (e.horde && !e.ot) || type === 'zombie').map(([, e]) => [e.name, e.horde ? e.desc : '殭屍模式：最多的那一種。前幾回合用走的，後面開始有小跑、跑的。'])));
+  L.push('');
+  L.push('另外還有一個很少出現的彩蛋回合（不列出來，遇到就知道了）。');
   L.push('');
   L.push(table(['堵住的門', '分數', '連接'], BUY_DOORS.map((d) => [d.id, d.price, d.areas.map((a) => AREAS[a].name).join(' ↔ ')])));
   L.push('');

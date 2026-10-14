@@ -241,4 +241,47 @@ export const ENEMIES = {
     summon: { name: '霧之母的呼喚', every: [16, 20], n: 4, type: 'dog' },
     vanish: { every: [14, 18], dur: 3, speed: 1.6 },
   },
+  // ---- 加班回合（殭屍模式的彩蛋，ot: true；0.41）：AI wang 和他叫出來的同事。頭是照片（render/faces.js），招式在 src/sim/overtime.js ----
+  // 生命、速度照 data/overtime.js 另外算（至少照第 10 回合）；同事都會像跳屍一樣撲人
+  aiwang: {
+    name: 'AI wang', beast: true, horde: true, zboss: 'ot', ot: true, desc: '加班回合的 Boss：講話會結巴，結巴越多次招越大（畫大餅、高鐵、市值崩盤、公司和諧是不好的、開會）。血打光會說「明年營運一定轉正」再回一半血。撐到 00:00 他就下班了。',
+    hp: 20000, radius: 0.6, speed: 2.7, walk: 1, turn: 4, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.15,
+    attack: { name: 'AI wang 的拍肩', damage: 60, reach: 1.1, windup: 0.5, recover: 1, bleed: 0, shove: 1.2 },
+  },
+  ot_ccw: {
+    name: 'CCW', beast: true, horde: true, ot: true, desc: '加班回合：會撲人。打倒了有一半機會被回聘（血剩一半）。',
+    hp: 60, radius: 0.33, speed: 3.3, walk: 1, turn: 6, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: 'CCW 的抓咬', damage: 25, reach: 0.75, windup: 0.35, recover: 0.9, bleed: 0 },
+    leap: { name: 'CCW 的飛撲', min: 3, max: 7, windup: 0.55, speed: 12, damage: 35, reach: 0.9, cooldown: 4 },
+  },
+  ot_cto: {
+    name: 'CTO', beast: true, horde: true, ot: true, desc: '加班回合：會撲人。旁邊有同事時，打他的傷害有一半甩鍋到同事身上。',
+    hp: 60, radius: 0.34, speed: 3.1, walk: 1, turn: 6, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: 'CTO 的抓咬', damage: 25, reach: 0.75, windup: 0.35, recover: 0.9, bleed: 0 },
+    leap: { name: 'CTO 的飛撲', min: 3, max: 7, windup: 0.55, speed: 12, damage: 35, reach: 0.9, cooldown: 4 },
+  },
+  ot_maran: {
+    name: 'Maran', beast: true, horde: true, ot: true, desc: '加班回合：照節奏撲人（嘟嘟嚕三小跳、搭搭搭一大撲），落地留一灘液晶，踩到走得慢。',
+    hp: 60, radius: 0.33, speed: 3.2, walk: 1, turn: 7, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: 'Maran 的抓咬', damage: 22, reach: 0.75, windup: 0.3, recover: 0.8, bleed: 0 },
+    leap: { name: 'Maran 的搭搭搭', min: 2, max: 8, windup: 0.5, speed: 13, damage: 40, reach: 0.9, cooldown: 4 },
+  },
+  ot_sch: {
+    name: 'SCH', beast: true, horde: true, ot: true, desc: '加班回合：會撲人，喊「加油拚上市」讓附近的同事變快；咬到你就排你輪早班（體力歸零）。',
+    hp: 60, radius: 0.33, speed: 3.3, walk: 1, turn: 6, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: 'SCH 的抓咬', damage: 22, reach: 0.75, windup: 0.35, recover: 0.9, bleed: 0 },
+    leap: { name: 'SCH 的飛撲', min: 3, max: 7, windup: 0.55, speed: 12, damage: 30, reach: 0.9, cooldown: 4 },
+  },
+  ot_zhu: {
+    name: '朱老師', beast: true, horde: true, ot: true, desc: '加班回合：咬一口就跳開（同學再見）；會叫你去關燈，不關的話畫面越來越亮。',
+    hp: 60, radius: 0.33, speed: 3.4, walk: 1, turn: 6, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '朱老師的抓咬', damage: 25, reach: 0.75, windup: 0.3, recover: 0.8, bleed: 0 },
+    leap: { name: '朱老師的飛撲', min: 3, max: 7, windup: 0.5, speed: 12, damage: 30, reach: 0.9, cooldown: 3.5 },
+  },
+  ot_boss: {
+    name: '慣老闆', beast: true, horde: true, ot: true, desc: '加班回合：比較硬，一陣子沒被打就把傷回滿（這個還好吧）；咬到你會退件重做（彈匣清空）。',
+    hp: 60, radius: 0.36, speed: 3, walk: 1, turn: 5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.25,
+    attack: { name: '慣老闆的抓咬', damage: 28, reach: 0.8, windup: 0.4, recover: 1, bleed: 0 },
+    leap: { name: '慣老闆的飛撲', min: 3, max: 7, windup: 0.6, speed: 11, damage: 35, reach: 0.9, cooldown: 4.5 },
+  },
 };

@@ -1752,3 +1752,115 @@ body.ui-open #screen {
   color: #ff7a20;
   animation: blink 0.6s infinite;
 }
+
+/* 加班回合（殭屍模式的彩蛋）：會議邀請（右上角滑進來，「拒絕」按不下去）、薪資單 */
+.hud-ot-invite {
+  position: absolute;
+  right: 1em;
+  bottom: 8.5em;
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  padding: 0.6em 0.8em;
+  background: #f4f4f0;
+  color: #222;
+  border-left: 0.35em solid #4a6ad8;
+  box-shadow: 0 0.2em 0.8em rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  animation: ot-slide 0.4s ease-out;
+}
+
+@keyframes ot-slide {
+  from { transform: translateX(120%); }
+  to { transform: translateX(0); }
+}
+
+.hud-ot-invite .ot-face {
+  width: 3.4em;
+  height: 3.4em;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.ot-inv-title {
+  font-weight: bold;
+  color: #2a44a8;
+}
+
+.ot-inv-line {
+  font-size: 0.8em;
+  color: #555;
+}
+
+.ot-inv-btns {
+  display: flex;
+  gap: 0.4em;
+  margin-top: 0.35em;
+}
+
+.ot-btn {
+  font-size: 0.8em;
+  padding: 0.1em 0.8em;
+  border-radius: 2px;
+}
+
+.ot-btn.yes {
+  background: #2a8a4a;
+  color: #fff;
+}
+
+.ot-btn.no {
+  background: #c8c8c4;
+  color: #8a8a86;
+  text-decoration: line-through;
+}
+
+.hud-ot-pay {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translateX(-50%);
+  min-width: 17em;
+  padding: 0.8em 1.1em;
+  background: #f8f6ee;
+  color: #222;
+  font-family: monospace, sans-serif;
+  box-shadow: 0 0.3em 1.2em rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+.ot-pay-title {
+  text-align: center;
+  font-weight: bold;
+  letter-spacing: 0.2em;
+  border-bottom: 1px dashed #888;
+  padding-bottom: 0.3em;
+  margin-bottom: 0.4em;
+}
+
+.ot-pay-rows {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.1em 1.2em;
+  font-size: 0.85em;
+}
+
+.ot-pay-rows span:nth-child(2n) {
+  text-align: right;
+}
+
+.ot-pay-total {
+  border-top: 1px dashed #888;
+  margin-top: 0.4em;
+  padding-top: 0.3em;
+  text-align: right;
+  font-weight: bold;
+  font-size: 1.15em;
+  color: #a01010;
+}
+
+.ot-pay-note {
+  font-size: 0.75em;
+  color: #666;
+  margin-top: 0.2em;
+}

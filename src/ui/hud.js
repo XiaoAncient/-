@@ -2,6 +2,8 @@ import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
 import { zombiesLeft, TURRET, BOSS } from '../sim/zombies.js';
+import { OT, otClock, otValue, payslip } from '../data/overtime.js';
+import { faceUrl } from '../render/otfaces.js';
 
 // Boss 的稱呼：小 Boss、Boss、最終 Boss
 function bossLabel(type) {
@@ -98,6 +100,16 @@ export class Hud {
         <div class="zm-power" hidden></div>
       </div>
       <div class="hud-boss" hidden><div class="boss-name"></div><div class="boss-bar"><div class="boss-fill"></div></div></div>
+      <div class="hud-ot-invite" hidden>
+        <img class="ot-face" alt="">
+        <div class="ot-inv-body">
+          <div class="ot-inv-title">會議邀請：加班</div>
+          <div class="ot-inv-line">主辦人：AI wang</div>
+          <div class="ot-inv-line">時間：今天 18:00 – 00:00</div>
+          <div class="ot-inv-btns"><span class="ot-btn yes">接受</span><span class="ot-btn no">拒絕</span></div>
+        </div>
+      </div>
+      <div class="hud-ot-pay" hidden></div>
       <div class="hud-extract" hidden><span class="ex-now"></span><div class="bar"><div class="bar-fill ex-fill"></div></div></div>
       <div class="hud-prompt" hidden></div>
       <div class="hud-use" hidden><span class="use-name"></span><div class="bar"><div class="bar-fill use-fill"></div></div></div>
@@ -158,12 +170,15 @@ export class Hud {
       bossName: $('.boss-name'),
       bossFill: $('.boss-fill'),
       zmPerks: $('.zm-perks'),
+      otInvite: $('.hud-ot-invite'),
+      otPay: $('.hud-ot-pay'),
       extracts: [],
       extract: $('.hud-extract'),
       exNow: $('.ex-now'),
       exFill: $('.ex-fill'),
     };
     this.minimap = new Minimap($('.minimap'));
+    $('.ot-face').src = faceUrl('aiwang');
     this.root = root;
     this.last = {};
     this.toastT = 0;
@@ -193,6 +208,7 @@ export class Hud {
     this.el.zmPerks.hidden = true;
     this.el.boss.hidden = true;
     delete this.last.boss;
+    this.hideOvertime();
     this.el.time.classList.remove('zm-round');
     this.last.exTick = undefined;
     // 換世界（例如撤離後回到安全屋）：撤離中的進度條收起來
@@ -203,6 +219,50 @@ export class Hud {
 
   setVisible(on) {
     this.root.hidden = !on;
+  }
+
+  // 加班回合：會議邀請、薪資單收起來
+  hideOvertime() {
+    this.otInviteT = 0;
+    this.otPayT = 0;
+    this.el.otInvite.hidden = true;
+    this.el.otPay.hidden = true;
+  }
+
+  // 加班回合開始：會議邀請（「拒絕」按不下去，只是裝飾）
+  showInvite() {
+    this.el.otInvite.hidden = false;
+    this.otInviteT = 6;
+  }
+
+  // 打倒 AI wang：薪資單（實領 3 分）。字都是 data/overtime.js 的，down 只決定全勤獎金那一行
+  showPayslip(down) {
+    const slip = payslip(down);
+    const box = this.el.otPay;
+    const title = document.createElement('div');
+    title.className = 'ot-pay-title';
+    title.textContent = '薪資單（加班）';
+    const table = document.createElement('div');
+    table.className = 'ot-pay-rows';
+    for (const [label, n] of slip.rows) {
+      const a = document.createElement('span');
+      a.textContent = label;
+      const b = document.createElement('span');
+      b.textContent = n > 0 ? `+${n}` : String(n);
+      table.append(a, b);
+    }
+    const total = document.createElement('div');
+    total.className = 'ot-pay-total';
+    total.textContent = `實領　${slip.total} 分`;
+    const note = document.createElement('div');
+    note.className = 'ot-pay-note';
+    note.textContent = slip.note;
+    const gift = document.createElement('div');
+    gift.className = 'ot-pay-note';
+    gift.textContent = slip.gift;
+    box.replaceChildren(title, table, total, note, gift);
+    box.hidden = false;
+    this.otPayT = 9;
   }
 
   setHints(on) {
@@ -299,7 +359,26 @@ export class Hud {
   // 殭屍模式的事件（回合、開門、拿到槍…）。回傳 true：這個事件處理完了（打死殭屍、爆頭不跳提示，不然一直跳）
   zombieEvent(ev, world) {
     const p = world.player;
-    if (ev.type === 'zround') this.toast(ev.dogs ? `第 ${ev.round} 回合：野狗！` : `第 ${ev.round} 回合`, '#e0302a', 3);
+    if (ev.type === 'zround') {
+      this.toast(ev.ot ? `第 ${ev.round} 回合：加班` : ev.dogs ? `第 ${ev.round} 回合：野狗！` : `第 ${ev.round} 回合`, '#e0302a', 3);
+      if (ev.ot) this.showInvite();
+    } else if (ev.type === 'zotCast') {
+      const text = {
+        pie: ['畫大餅！別被砸到（掉在地上的餅是畫的）', '#f0c060'],
+        train: ['高鐵來了！快離開橘色的線', '#ff8a3a'],
+        crash: ['市值崩盤！躲開綠色的圈（會扣分）', '#5adc78'],
+        harmony: ev.ff ? [`公司和諧是不好的：${OT.harmony.dur} 秒內隊友的子彈會打到彼此！`, '#ff5a4a'] : ['公司和諧是不好的：同事們一起撲過來了！', '#ff5a4a'],
+        meeting: ['臨時會議！快離開藍色的圈', '#8ab0ff'],
+        turn: ['明年營運一定轉正：AI wang 回了一半的血（出招變快）', '#ffd24a'],
+      }[ev.k];
+      if (text) this.toast(text[0], text[1], 2.5);
+    } else if (ev.type === 'zotLamp') this.toast(ev.on ? '朱老師：那個燈我不會關你幫我關（去關燈，按 E；不關畫面會越來越亮）' : ev.by === p.id ? '燈關掉了（做白工）' : '燈關掉了', '#ffe890', ev.on ? 3.5 : 2);
+    else if (ev.type === 'zotRehire') this.toast('CCW 被回聘了（血剩一半）', '#c8c0b0', 2.5);
+    else if (ev.type === 'zotPie' && ev.id === p.id) this.toast('餅是畫的', '#f0c860', 2);
+    else if (ev.type === 'zotEnd') {
+      if (ev.how === 'pay') this.showPayslip(ev.down);
+      else this.toast('00:00 AI wang 下班了：明、明天繼續（這一回合什麼都沒有）', '#d6cfbf', 4);
+    } else if (ev.type === 'zboss' && ENEMIES[ev.kind]?.ot) this.toast('AI wang 進來了：開始加班', '#ffd24a', 3);
     else if (ev.type === 'zperk' && ev.id === p.id && PERKS[ev.perk]) this.toast(`喝了${PERKS[ev.perk].name}：${PERKS[ev.perk].desc}`, PERKS[ev.perk].color, 3);
     else if (ev.type === 'downed' && ev.id === p.id && !world.coop) this.toast('倒下了：自救中…（能力飲料都沒了）', '#ff5a3a', 2.5);
     else if (ev.type === 'zammo' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`${WEAPONS[ev.weapon].name}：子彈補滿了`, '#d6cfbf', 2);
@@ -388,7 +467,8 @@ export class Hud {
   updateZombies(world) {
     const el = this.el;
     const zm = world.zm;
-    const text = zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 回合`
+    const text = zm.ot && zm.state === 'active' ? `第 ${zm.round} 回合：加班　${otClock(zm.ot.t)}（撐到 00:00）`
+      : zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 回合`
       : zm.state === 'break' ? `第 ${zm.round + 1} 回合　${Math.ceil(zm.timer)} 秒後開始`
         : zm.state === 'over' ? `結束：第 ${zm.round} 回合`
           : `第 ${zm.round} 回合　剩 ${zombiesLeft(world)} 隻`;
@@ -404,22 +484,34 @@ export class Hud {
     });
     // Boss：畫面上方的名字和血條
     const bb = zm.bossBar;
-    this.set('boss', bb ? `${bb.type}|${Math.ceil((bb.hp / bb.max) * 200)}` : '', () => {
+    const ot = ENEMIES[bb?.type]?.ot === true;
+    this.set('boss', bb ? `${bb.type}|${Math.ceil((bb.hp / bb.max) * 200)}|${ot ? otValue(bb.hp, bb.max).toFixed(1) : ''}` : '', () => {
       el.boss.hidden = !bb;
       if (!bb) return;
-      el.bossName.textContent = `${bossLabel(bb.type)}：${ENEMIES[bb.type]?.name ?? ''}`;
+      // 加班回合：血條寫「市值」（滿血 87 塊）
+      el.bossName.textContent = ot ? `AI wang　市值 ${otValue(bb.hp, bb.max).toFixed(1)}` : `${bossLabel(bb.type)}：${ENEMIES[bb.type]?.name ?? ''}`;
       el.bossFill.style.width = `${Math.max(0, Math.min(100, (bb.hp / bb.max) * 100)).toFixed(1)}%`;
     });
     const perks = (world.player.perks ?? []).filter((k) => PERKS[k]);
-    this.set('zmPerks', perks.join(','), () => {
-      el.zmPerks.hidden = !perks.length;
-      el.zmPerks.replaceChildren(...perks.map((k) => {
+    const pies = world.player.otPies ?? 0; // 加班回合拿到的大餅（沒有任何效果）
+    this.set('zmPerks', `${perks.join(',')}|${pies}`, () => {
+      el.zmPerks.hidden = !perks.length && !pies;
+      const list = perks.map((k) => {
         const b = document.createElement('span');
         b.className = 'zm-perk';
         b.style.background = PERKS[k].color;
         b.textContent = PERKS[k].name;
         return b;
-      }));
+      });
+      if (pies) {
+        const b = document.createElement('span');
+        b.className = 'zm-perk';
+        b.style.background = '#e0a848';
+        b.textContent = pies > 1 ? `大餅 ×${pies}` : '大餅';
+        b.title = '看起來很好吃，沒有任何效果';
+        list.push(b);
+      }
+      el.zmPerks.replaceChildren(...list);
     });
     const rows = world.mirror
       ? zm.players ?? []
@@ -520,11 +612,12 @@ export class Hud {
     } else if (target && target.kind === 'zturret') {
       text = target.has ? '身上已經有一座機槍塔了（按 B 放在面前）' : `E　買機槍塔（${target.price} 分）：按 B 放在面前，自動打附近的殭屍 ${TURRET.life} 秒`;
     } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : 'E　開啟發電機（能力飲料機要有電才能用）';
+    else if (target && target.kind === 'zlamp') text = 'E　幫朱老師關燈';
     else if (target && target.kind === 'zbox') {
       if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;
       else if (!target.mine) text = '神秘箱：別人在抽';
       else if (target.ready && target.weapon) text = `E　拿 ${ITEMS[target.weapon].name}`;
-      else text = '神秘箱轉動中…';
+      else text = target.signing ? '神秘箱：簽核中…（加班回合要等主管簽）' : '神秘箱轉動中…';
     }
     this.set('prompt', text, (v) => {
       this.el.prompt.textContent = v;
@@ -548,6 +641,8 @@ export class Hud {
       if (v !== null) el.money.textContent = `錢　${v.toLocaleString()} 元`;
     });
     if (this.alertT > 0) this.alertT -= info.dt;
+    if (this.otInviteT > 0 && (this.otInviteT -= info.dt) <= 0) el.otInvite.hidden = true;
+    if (this.otPayT > 0 && (this.otPayT -= info.dt) <= 0) el.otPay.hidden = true;
     if (this.toastT > 0) {
       this.toastT -= info.dt;
       if (this.toastT <= 0) el.toast.hidden = true;

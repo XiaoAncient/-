@@ -6,3 +6,6 @@ node_modules/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 加班回合（殭屍模式的彩蛋）的原始照片：遊戲用的是縮小過的 src/render/faces.js（npm run faces 產生）
+Boss photo/

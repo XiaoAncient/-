@@ -130,6 +130,27 @@ export class Effects {
         case 'zboss':
           this.burst(ev.x, ev.y, 30, [120, 100, 80], 6, 0.8); // Boss 出場：塵土
           break;
+        // 加班回合（彩蛋）：大餅砸下來（餅屑）、K 棒落地（綠色的火花）、高鐵撞到人（塵土、鏡頭晃）
+        case 'zotHit': {
+          const rgb = ev.k === 'pie' ? [230, 170, 80] : ev.k === 'crash' ? [80, 230, 120] : [200, 190, 170];
+          this.burst(ev.x, ev.y, ev.k === 'train' ? 30 : 16, rgb, ev.k === 'train' ? 7 : 4, 0.5);
+          const d = Math.hypot(ev.x - p.x, ev.y - p.y);
+          if (ev.k === 'train' && d < 10 && this.settings.shake) {
+            const a = rand(0, TAU);
+            this.kick.x += Math.cos(a) * 6;
+            this.kick.y += Math.sin(a) * 6;
+          }
+          break;
+        }
+        case 'zotCast':
+          if (ev.k === 'turn') this.burst(ev.x, ev.y, 40, [255, 210, 80], 6, 0.9); // 轉正：金色的光
+          break;
+        case 'zotFine':
+          this.burst(ev.x, ev.y, 14, [120, 255, 140], 3, 0.6); // 這個還好吧：回滿血
+          break;
+        case 'zotRehire':
+          this.burst(ev.x, ev.y, 18, [200, 205, 215], 3, 0.8); // 回聘：一陣煙冒出來
+          break;
         case 'bulletEnd':
           if (ev.hit === 'wall') this.burst(ev.x, ev.y, 5, [230, 200, 120], 3, 0.25);
           break;

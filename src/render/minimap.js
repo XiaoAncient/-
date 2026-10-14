@@ -150,6 +150,16 @@ export class Minimap {
       ctx.fillStyle = on ? '#ff3a2a' : '#a01a12';
       ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
     }
+    // 加班回合：朱老師的燈（黃點，在範圍外就貼在邊緣）
+    const lamp = world.zm?.ot?.lamp;
+    if (lamp) {
+      const x = Math.max(3, Math.min(W - 3, (lamp.x - sx) * PX));
+      const y = Math.max(3, Math.min(H - 3, (lamp.y - sy) * PX));
+      ctx.fillStyle = '#000';
+      ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
+      ctx.fillStyle = Math.floor(performance.now() / 250) % 2 ? '#fff6b0' : '#ffd84a';
+      ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+    }
 
     // 合作模式的隊友：藍點（在範圍外就貼在邊緣）
     for (const m of world.mates ?? []) {

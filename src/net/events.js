@@ -4,6 +4,7 @@ import { cleanName, cleanText } from './protocol.js';
 import { PERKS, DROP_KINDS, PAP_PRICES } from '../data/asylum.js';
 import { PING_KINDS } from '../sim/ping.js';
 import { LINE_KEYS } from '../data/voices.js';
+import { OT_SKILLS, OT_MARKS, OT_ENDS } from '../data/overtime.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -67,7 +68,7 @@ const S = {
   alerted: { id: 'id', by: 'id', beast: 'beast' },
   reloaded: { id: 'id' },
   // 殭屍模式
-  zround: { round: 'n', dogs: 'bool' },
+  zround: { round: 'n', dogs: 'bool', ot: 'bool' }, // ot：加班回合（彩蛋）
   zperk: { id: 'id', perk: 'perk' },
   zammo: { id: 'id', weapon: 'gun' },
   zpap: { id: 'id', weapon: 'gun', level: 'papLv' },
@@ -104,6 +105,14 @@ const S = {
   ztrap: { i: 'n', on: 'bool', x: 'pos', y: 'pos' }, // 陷阱開了／關了
   ping: { id: 'id', name: 'name', k: 'pingKind', x: 'pos', y: 'pos' }, // 標記（滑鼠中鍵）
   say: { id: 'id', kind: 'beast', line: 'sayKey', v: 'n', x: 'pos', y: 'pos' }, // 敵人說話（只送哪一種話、第幾句，字在 data/voices.js）
+  // 加班回合（殭屍模式的彩蛋）
+  zotCast: { id: 'id', k: 'otSkill', x: 'pos', y: 'pos', ff: 'bool' }, // AI wang 出招（ff：隊友的子彈打得到彼此）
+  zotHit: { k: 'otMark', x: 'pos', y: 'pos' }, // 大餅、K 棒砸下來，高鐵撞到人
+  zotPie: { id: 'id', x: 'pos', y: 'pos' }, // 走到畫的餅上：是畫的
+  zotLamp: { x: 'pos', y: 'pos', on: 'bool', by: 'id' }, // 朱老師的燈開了／關了
+  zotRehire: { id: 'id', x: 'pos', y: 'pos' }, // CCW 被回聘
+  zotFine: { id: 'id', x: 'pos', y: 'pos' }, // 慣老闆：這個還好吧（回滿血）
+  zotEnd: { how: 'otEnd', down: 'bool' }, // 加班結束：pay 薪資單、leave 下班了
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
@@ -178,6 +187,12 @@ function field(kind, v, size) {
       return typeof v === 'string' && DROP_KINDS.includes(v) ? v : undefined;
     case 'sayKey':
       return typeof v === 'string' && LINE_KEYS.includes(v) ? v : undefined;
+    case 'otSkill':
+      return typeof v === 'string' && OT_SKILLS.includes(v) ? v : undefined;
+    case 'otMark':
+      return typeof v === 'string' && OT_MARKS.includes(v) ? v : undefined;
+    case 'otEnd':
+      return typeof v === 'string' && OT_ENDS.includes(v) ? v : undefined;
     case 'pingKind':
       return typeof v === 'string' && PING_KINDS.includes(v) ? v : undefined;
     default:

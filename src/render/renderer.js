@@ -13,7 +13,9 @@ import { extractDefs, extractStatus } from '../sim/raid.js';
 import { BOX_SPOTS, PERKS, PERK_SPOTS, BUY_DOORS, TRAPS, trapZone } from '../data/asylum.js';
 
 const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修' }; // 地上的掉落道具
-import { ZM, BOX_POOL, TURRET } from '../sim/zombies.js';
+import { ZM, BOX_POOL, TURRET, rollTime } from '../sim/zombies.js';
+import { OT } from '../data/overtime.js';
+import { faceOf } from './otfaces.js';
 
 const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
 
@@ -86,6 +88,8 @@ export class Renderer {
     this.pings = new Pings(); // 標記（滑鼠中鍵）
     this.speech = new Speech(); // 敵人說話的字
     this.pingWheel = null; // 按住中鍵時的選單（由 main 每幀設定）
+    this.otHit = new Map(); // 加班回合：誰剛被打到（頭像閃紅）：id → 第幾幀
+    this.otTexts = []; // 加班回合：地上跳的字（餅是畫的）
   }
 
   applySettings(s) {
@@ -100,6 +104,8 @@ export class Renderer {
     this.fx.reset();
     this.pings.reset();
     this.speech.reset();
+    this.otHit.clear();
+    this.otTexts = [];
     this.view = null;
   }
 
@@ -111,6 +117,13 @@ export class Renderer {
     this.fx.handle(events, this.world, (x, y) => this.isVisible(x, y));
     this.pings.handle(events, this.world);
     this.speech.handle(events, this.world, (x, y) => this.isVisible(x, y));
+    if (!this.world.zm) return;
+    for (const ev of events) {
+      if (ev.type === 'hit' && ENEMIES[this.world.byId.get(ev.id)?.type]?.ot) this.otHit.set(ev.id, this.frame);
+      else if (ev.type === 'zotPie') this.otTexts.push({ x: ev.x, y: ev.y, text: '餅是畫的', age: 0, life: 1.8, color: '#f0c860' });
+    }
+    if (this.otHit.size > 64) this.otHit.clear();
+    if (this.otTexts.length > 12) this.otTexts.splice(0, this.otTexts.length - 12);
   }
 
   isVisible(x, y) {
@@ -229,6 +242,7 @@ export class Renderer {
         if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
         this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), !e.vanish, e.leapS?.phase === 'air' ? 1.3 : 1); // 跳屍在空中：畫大一點
         ctx.globalAlpha = 1;
+        if (ENEMIES[e.type]?.ot) this.drawFace(e, ...pos(e)); // 加班回合：頭是照片
         if (e.burn) this.drawBurning(...pos(e)); // 身上著火
         if (e.spitW) this.drawSpitting(...pos(e)); // 吐酸屍準備吐：嘴邊發綠光
       }
@@ -246,6 +260,7 @@ export class Renderer {
       else if (this.isNearRevealed(e, px, py)) {
         const at = pos(e);
         this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at);
+        if (ENEMIES[e.type]?.ot) this.drawFace(e, ...at);
         if (e.burn) this.drawBurning(at[0], at[1]); // 貼身躲在灌木裡也看得到身上的火
         shown.push(e);
       }
@@ -271,12 +286,14 @@ export class Renderer {
     // 6) 黑暗
     this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
     ctx.drawImage(this.dark, 0, 0);
+    this.drawOvertime(ox, oy, frameDt);
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
     // 7) 氛圍：暗角與底片顆粒
     ctx.drawImage(this.sprites.vignette, 0, 0);
     ctx.drawImage(this.sprites.grain[Math.floor(this.frame / 3) % this.sprites.grain.length], 0, 0);
+    this.drawOvertimeScreen();
 
     // 8) 提示：看得到的 NPC 頭上的 ！／？、聲音漣漪、受擊方向
     for (const e of shown) {
@@ -383,6 +400,7 @@ export class Renderer {
     // 巨熊準備衝撞：往後縮、一直抖；跳屍蹲低準備撲：一樣
     if (e.charge && e.charge.phase === 'windup') return -2 + Math.sin(this.frame * 1.7) * 1.2;
     if (e.leapS && e.leapS.phase === 'windup') return -3 + Math.sin(this.frame * 1.9) * 1;
+    if (e.otSkill && !e.otSkill.done) return Math.sin(this.frame * 2.1) * 1.5; // AI wang 結巴（準備出招）：一直抖
     const b = e.bite;
     const def = b && ENEMIES[e.type]?.attack;
     if (!def) return 0;
@@ -720,7 +738,215 @@ export class Renderer {
     ctx.rotate(a);
     const body = S.corpse[kind] ?? S.corpse.npc;
     ctx.drawImage(body, -(body.cx ?? 13), -(body.cy ?? 13));
+    // 加班回合：照片變灰，躺在頭的位置
+    const face = ENEMIES[e.type]?.ot ? faceOf(e.type, e.type === 'aiwang' ? 'b' : 's') : null;
+    if (face) {
+      ctx.translate(6, 0);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(face.dead, -face.dead.width / 2, -face.dead.height / 2);
+    }
     ctx.restore();
+  }
+
+  // 加班回合：頭是照片（一直正面朝著你，浮在身體上面；走路一晃一晃、被打到閃紅、結巴時抖、在空中變大）
+  drawFace(e, x, y) {
+    const big = e.type === 'aiwang';
+    const f = faceOf(e.type, big ? 'b' : 's');
+    if (!f) return;
+    const ctx = this.ctx;
+    const img = (this.otHit.get(e.id) ?? -99) > this.frame - 6 ? f.hit : f.n;
+    const moving = Math.hypot(e.x - e.px, e.y - e.py) > 0.004;
+    const ph = (this.frame + e.id * 7) * 0.25;
+    const bob = moving ? Math.abs(Math.sin(ph)) * 2 : 0;
+    const tilt = moving ? Math.sin(ph * 0.5) * 0.12 : 0;
+    const shake = e.otSkill && !e.otSkill.done ? Math.sin(this.frame * 2.1) * 1.5 : 0;
+    const k = e.leapS?.phase === 'air' ? 1.3 : 1;
+    ctx.save();
+    if (e.vanish) ctx.globalAlpha = 0.14;
+    ctx.translate(Math.round(x + shake), Math.round(y - (big ? 12 : 7) - bob));
+    ctx.rotate(tilt);
+    if (k !== 1) ctx.scale(k, k);
+    ctx.drawImage(img, -img.width / 2, -img.height / 2);
+    ctx.restore();
+  }
+
+  // 加班回合的預警（畫在黑暗上面：看不到的地方也知道要躲）：大餅、K 棒、高鐵、會議室；燈的光；跳的字
+  drawOvertime(ox, oy, dt) {
+    const ot = this.world.zm?.ot;
+    for (const t of this.otTexts) t.age += dt;
+    this.otTexts = this.otTexts.filter((t) => t.age < t.life);
+    if (!ot) return;
+    const ctx = this.ctx;
+    const X = (x) => x * TILE - ox;
+    const Y = (y) => y * TILE - oy;
+    ctx.save();
+    for (const m of ot.marks) {
+      const f = Math.max(0, Math.min(1, m.t / Math.max(0.01, m.w)));
+      if (m.k === 'pie') {
+        // 落點一圈金色，越來越滿；餅從 AI wang 那裡拋過來
+        ctx.fillStyle = `rgba(255,190,80,${(0.1 + 0.15 * f).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(X(m.x), Y(m.y), m.r * TILE * f, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,200,90,0.7)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(X(m.x), Y(m.y), m.r * TILE, 0, TAU);
+        ctx.stroke();
+        const px = m.x2 + (m.x - m.x2) * f;
+        const py = m.y2 + (m.y - m.y2) * f;
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.beginPath();
+        ctx.ellipse(X(px), Y(py), 4, 2, 0, 0, TAU);
+        ctx.fill();
+        this.drawPie(X(px), Y(py) - Math.sin(Math.PI * f) * 30, 5);
+      } else if (m.k === 'crash') {
+        // 往下的綠色 K 棒（台股跌是綠的）從天上掉下來，地上一圈綠色
+        ctx.fillStyle = `rgba(60,220,110,${(0.1 + 0.18 * f).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(X(m.x), Y(m.y), m.r * TILE * f, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(80,240,130,0.75)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(X(m.x), Y(m.y), m.r * TILE, 0, TAU);
+        ctx.stroke();
+        if (f > 0.25) {
+          const cx = Math.round(X(m.x));
+          const cy = Math.round(Y(m.y) - (1 - f) * 70);
+          ctx.fillStyle = '#2a8a4a';
+          ctx.fillRect(cx, cy - 16, 1, 4); // 影線
+          ctx.fillRect(cx, cy + 2, 1, 3);
+          ctx.fillStyle = '#3adc6a';
+          ctx.fillRect(cx - 2, cy - 12, 5, 14); // 實體
+          ctx.beginPath();
+          ctx.moveTo(cx - 4, cy + 5);
+          ctx.lineTo(cx + 5, cy + 5);
+          ctx.lineTo(cx + 0.5, cy + 10);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (m.k === 'train') this.drawTrain(m, X, Y);
+      else if (m.k === 'meeting') {
+        const on = m.t >= m.w;
+        ctx.fillStyle = `rgba(90,140,255,${(on ? 0.16 + 0.06 * Math.sin(this.frame * 0.3) : 0.06 + 0.08 * f).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(X(m.x), Y(m.y), m.r * TILE, 0, TAU);
+        ctx.fill();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = on ? 'rgba(150,190,255,0.9)' : 'rgba(120,160,255,0.6)';
+        ctx.lineWidth = on ? 2 : 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        this.otLabel('會議室', X(m.x), Y(m.y), '#b8d0ff');
+      }
+    }
+    // 朱老師的燈：一團黃光（越亮越大），遠遠就看得到
+    if (ot.lamp) {
+      const x = X(ot.lamp.x);
+      const y = Y(ot.lamp.y);
+      const r = (1.5 + ot.glare * 2.5 + 0.2 * Math.sin(this.frame * 0.2)) * TILE;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(255,250,200,0.55)');
+      g.addColorStop(1, 'rgba(255,240,150,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      this.otLabel('關燈', x, y - 14, '#ffe890');
+    }
+    for (const t of this.otTexts) {
+      ctx.globalAlpha = Math.min(1, (t.life - t.age) / 0.4);
+      this.otLabel(t.text, X(t.x), Y(t.y) - 10 - t.age * 10, t.color);
+    }
+    ctx.restore();
+  }
+
+  // 高鐵：預警時一條橘色的線（一直閃），時間到白色車身、橘色線條的列車從一頭開到另一頭
+  drawTrain(m, X, Y) {
+    const ctx = this.ctx;
+    const len = Math.hypot(m.x2 - m.x, m.y2 - m.y);
+    const a = Math.atan2(m.y2 - m.y, m.x2 - m.x);
+    const w = m.r * TILE;
+    ctx.save();
+    ctx.translate(X(m.x), Y(m.y));
+    ctx.rotate(a);
+    const L = len * TILE;
+    if (m.t < m.w) {
+      ctx.fillStyle = `rgba(255,120,40,${(0.1 + 0.1 * (Math.sin(this.frame * 0.5) + 1)).toFixed(3)})`;
+      ctx.fillRect(0, -w, L, w * 2);
+      ctx.fillStyle = 'rgba(255,150,60,0.8)';
+      ctx.fillRect(0, -w, L, 1);
+      ctx.fillRect(0, w - 1, L, 1);
+      for (let x = (this.frame * 2) % 24; x < L; x += 24) {
+        ctx.fillRect(x, -3, 4, 1); // 往前的箭頭
+        ctx.fillRect(x + 2, -1, 4, 2);
+        ctx.fillRect(x, 2, 4, 1);
+      }
+    } else {
+      const front = Math.min(1, (m.t - m.w) / OT.train.run) * L;
+      const car = 7 * TILE;
+      const back = Math.max(0, front - car);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(back + 2, -w + 3, front - back, w * 2);
+      ctx.fillStyle = '#f0f0ea';
+      ctx.fillRect(back, -w, front - back, w * 2);
+      ctx.fillStyle = '#e8761e';
+      ctx.fillRect(back, -2, front - back, 3);
+      ctx.fillStyle = '#2a3440';
+      for (let x = back + 4; x < front - 10; x += 8) ctx.fillRect(x, -w + 3, 5, 3); // 車窗
+      ctx.fillStyle = '#d8d8d0';
+      ctx.beginPath(); // 車頭（流線型）
+      ctx.moveTo(front, -w);
+      ctx.lineTo(front + 10, -2);
+      ctx.lineTo(front + 10, 2);
+      ctx.lineTo(front, w);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 一顆餅：金黃色、外圈烤得比較深、上面有格子
+  drawPie(x, y, r) {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#8a5a20';
+    ctx.beginPath();
+    ctx.arc(x, y, r + 1, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#e0a848';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#b07830';
+    ctx.fillRect(Math.round(x - r + 1), Math.round(y), r * 2 - 2, 1);
+    ctx.fillRect(Math.round(x), Math.round(y - r + 1), 1, r * 2 - 2);
+  }
+
+  otLabel(text, x, y, color) {
+    const ctx = this.ctx;
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.strokeText(text, Math.round(x), Math.round(y));
+    ctx.fillStyle = color;
+    ctx.fillText(text, Math.round(x), Math.round(y));
+  }
+
+  // 加班回合：整個畫面（燈太亮刺眼、隊友互打的紅框、打卡鐘在 HUD）
+  drawOvertimeScreen() {
+    const ot = this.world.zm?.ot;
+    if (!ot) return;
+    const ctx = this.ctx;
+    if (ot.glare > 0) {
+      ctx.fillStyle = `rgba(255,253,235,${(0.62 * ot.glare * (0.92 + 0.08 * Math.sin(this.frame * 0.7))).toFixed(3)})`;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+    if (ot.ff > 0) {
+      ctx.strokeStyle = `rgba(255,40,30,${(0.5 + 0.3 * Math.sin(this.frame * 0.4)).toFixed(3)})`;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, VIEW_W - 4, VIEW_H - 4);
+    }
   }
 
   npcIcon(e) {
@@ -1576,10 +1802,46 @@ export class Renderer {
     const ctx = this.ctx;
     for (const a of zm.acids ?? []) {
       const fade = Math.min(1, (a.dur - a.t) / 1.5);
+      if (a.lcd) {
+        // 加班回合的液晶：一圈一圈的彩色（慢慢轉）
+        const x = a.x * TILE - ox;
+        const y = a.y * TILE - oy;
+        const cols = ['255,80,80', '255,200,60', '80,230,120', '80,170,255', '200,100,255'];
+        for (let i = 0; i < cols.length; i++) {
+          ctx.fillStyle = `rgba(${cols[(i + Math.floor(this.frame / 8)) % cols.length]},${(0.22 * fade).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, a.r * TILE * (1 - i * 0.18), 0, TAU);
+          ctx.fill();
+        }
+        continue;
+      }
       ctx.fillStyle = `rgba(150,220,50,${(0.32 * fade).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(a.x * TILE - ox, a.y * TILE - oy, a.r * TILE, 0, TAU);
       ctx.fill();
+    }
+    const ot = zm.ot;
+    if (ot) {
+      // 畫的餅：看起來像補血的道具（其實是畫的）
+      for (const q of ot.pies) {
+        const cx = Math.round(q.x * TILE - ox);
+        const cy = Math.round(q.y * TILE - oy + Math.sin(this.frame * 0.1 + q.x) * 1.5);
+        ctx.fillStyle = 'rgba(120,255,140,0.25)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 9, 0, TAU);
+        ctx.fill();
+        this.drawPie(cx, cy, 5);
+      }
+      // 朱老師的燈：一盞立燈
+      if (ot.lamp) {
+        const cx = Math.round(ot.lamp.x * TILE - ox);
+        const cy = Math.round(ot.lamp.y * TILE - oy);
+        ctx.fillStyle = '#3a3a3a';
+        ctx.fillRect(cx - 3, cy + 4, 7, 2);
+        ctx.fillRect(cx, cy - 4, 1, 8);
+        ctx.fillStyle = Math.floor(this.frame / 10) % 2 ? '#fff6b0' : '#ffe870';
+        ctx.fillRect(cx - 3, cy - 8, 7, 4);
+      }
     }
     // 巨屍跺地、霧之母尖叫之前：地上一圈紅色，越來越滿（滿了就震下來）
     for (const e of this.world.entities) if (e.slamW && !e.dead) this.drawSlamWarn(e, ox, oy);
@@ -1623,7 +1885,10 @@ export class Renderer {
     if (!r) return;
     let text = '';
     let color = '#e8e4d8';
-    if (r.t < ZM.boxRoll) {
+    if (r.t < rollTime(r) && rollTime(r) > ZM.boxRoll) {
+      text = `簽核中${'.'.repeat(1 + (Math.floor(this.frame / 20) % 3))}`; // 加班回合：要等主管簽核
+      color = '#c8c0b0';
+    } else if (r.t < rollTime(r)) {
       const id = BOX_NAMES[Math.floor(this.frame / 5) % BOX_NAMES.length];
       text = ITEMS[id].name;
       color = RARITY[ITEMS[id].rarity].color;

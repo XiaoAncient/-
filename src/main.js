@@ -5,6 +5,9 @@ import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
 import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor } from './sim/zombies.js';
+import { startOvertime, spawnStaff } from './sim/overtime.js';
+import { loadFaces } from './render/otfaces.js';
+import { OT, OT_STAFF, LCD } from './data/overtime.js';
 import { PAP } from './sim/stats.js';
 import { loadRecords, recordZombieGame, recordText } from './zrecords.js';
 import { PERKS, BUY_DOORS } from './data/asylum.js';
@@ -169,6 +172,7 @@ function onAction(action, data = {}) {
   else if (action === 'soloGo') startSoloRaid(data.map);
   else if (action === 'zombieGo') startZombies();
   else if (action === 'zombieQuit') quitZombies();
+  else if (action === 'zombieOvertime') forceOvertime();
   else if (action === 'netGo') joinServer(Number(data.i));
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
   else if (action === 'lobbyStart' && net) net.start();
@@ -741,11 +745,59 @@ function resume() {
   if (!inv.open && !shop.open) input.requestLock(); // 搜刮面板還開著（例如搜刮中切到別的視窗）：等關掉面板再鎖
 }
 
+// 自動測試（截圖）：加班回合的人排一排、各種預警擺在地上（時間照截圖的時候算好：自動測試跑 1 秒後畫一幀）
+function otLineup(p) {
+  const zm = world.zm;
+  if (!zm.ot) {
+    zm.state = 'active';
+    zm.round = Math.max(zm.round, 8);
+    startOvertime(world);
+  }
+  zm.bossPending = { type: 'aiwang', t: 1e9 };
+  zm.ot.staffT = 1e9;
+  for (const e of world.entities) if (e.horde && !e.dead) e.despawn = true;
+  const row = Number(params.get('zrow') ?? 4);
+  ['aiwang', ...OT_STAFF].forEach((type, i) => {
+    const e = spawnStaff(world, type === 'aiwang' ? 'ot_ccw' : type, p.x - 7 + i * 2.3, p.y - row, Math.PI / 2);
+    if (type === 'aiwang') {
+      Object.assign(e, { type, name: ENEMIES.aiwang.name, radius: ENEMIES.aiwang.radius, zboss: 'ot', bossGroup: e.id });
+      zm.bossId = e.id;
+      zm.bossType = type;
+    }
+    Object.assign(e, { speed: 0, baseSpeed: 0, leapReady: 1e9, otNext: 1e9, otLampT: 1e9, otCheerT: 1e9, otTalkT: 0.1 + i * 0.1, pangle: Math.PI / 2 });
+  });
+  const mk = (m) => zm.ot.marks.push({ x2: m.x, y2: m.y, t: 0, hits: [], ...m });
+  mk({ k: 'pie', x: p.x + 5, y: p.y + 2, x2: p.x - 7, y2: p.y - row, r: OT.pie.r, dur: 2, w: 2 });
+  mk({ k: 'crash', x: p.x - 5, y: p.y + 3, r: OT.crash.r, dur: 1.4, w: 1.4 });
+  mk({ k: 'crash', x: p.x - 3, y: p.y + 4, r: OT.crash.r, dur: 1.5, w: 1.5 });
+  mk({ k: 'train', x: p.x - 20, y: p.y + 6, x2: p.x + 20, y2: p.y + 6, r: OT.train.half, dur: 3.8, w: 3 });
+  mk({ k: 'train', x: p.x - 20, y: p.y - row - 3, x2: p.x + 20, y2: p.y - row - 3, r: OT.train.half, dur: 1.3, w: 0.5 });
+  mk({ k: 'meeting', x: p.x + 9, y: p.y - 1, r: 3, dur: 20, w: 0.5 });
+  zm.ot.pies.push({ x: p.x + 2, y: p.y + 1.5, t: 60 });
+  zm.ot.lamp = { x: p.x - 9.5, y: p.y + 1.5, cx: Math.floor(p.x - 9.5), cy: Math.floor(p.y + 1.5), t: 0 };
+  zm.acids.push({ x: p.x + 5, y: p.y - 1, t: 0, dur: 60, r: LCD.r, dps: 0, owner: -1, type: 'ot_maran', lcd: true });
+  if (params.get('zglare') === '1') zm.ot.lamp.t = OT.lamp.grace + OT.lamp.rise * 0.6; // zglare=1：燈開太久，畫面刺眼
+  if (params.get('zff') === '1') zm.ot.ff = OT.harmony.dur; // zff=1：公司和諧是不好的（紅框）
+  hud.showInvite();
+  hud.otInviteT = 60;
+}
+
+// 殭屍模式的彩蛋測試：下一回合直接是加班回合（單人；連線時只有開房的那台電腦）
+function forceOvertime() {
+  if (!world.zm) return;
+  if (mode === 'net' && net) net.overtime();
+  else if (!world.mirror) world.zm.otForce = true;
+  resume();
+  hud.toast('下一回合是加班回合（測試）', '#ffd24a', 2.5);
+}
+
 function pause() {
   if (state !== 'playing' || world.player.dead) return;
   state = 'paused';
   shop.close();
   menu.open('pause');
+  const otBtn = document.querySelector('[data-action="zombieOvertime"]');
+  if (otBtn) otBtn.hidden = !(world.zm && (mode === 'solo' || (mode === 'net' && Boolean(net?.hostKey))));
   setPlaying(false);
   if (mode === 'solo') sound.suspend(); // 連線中、安全屋不暫停聲音
   else if (net) net.sendInput(emptyInput()); // 連線中：馬上放開所有按鍵
@@ -1011,7 +1063,8 @@ function dispatchEvents() {
   }
 }
 
-if (params.has('autotest')) runAutotest();
+loadFaces(); // 加班回合（彩蛋）的頭像先載入
+if (params.has('autotest')) loadFaces().then(runAutotest, runAutotest); // 自動測試只畫一幀：等頭像載入好
 else startLoop();
 
 function startLoop() {
@@ -1230,6 +1283,7 @@ function runAutotest() {
     const lineup = params.get('lineup') === '1' || params.get('lineup') === 'enemies' || params.get('walk') === '0';
     if (params.get('secure') === '1') (p.secure ??= []).push(makeItem(world, 'loot_goldbar', 2));
     // 殭屍模式（map=asylum）：zround=第幾回合（先跑 zsec 秒讓殭屍走過來；玩家不會死）、zbox=1 神秘箱轉出一把槍、zpts=分數
+    if (world.zm && params.get('zot') === '1') world.zm.otForce = true; // zot=1：加班回合（彩蛋）
     if (world.zm && params.has('zround')) {
       p.hp = p.maxHp = 1e6;
       skipToRound(world, num('zround', 1));
@@ -1295,6 +1349,12 @@ function runAutotest() {
       p.angle = -Math.PI / 4;
       p.zturret = 1;
       placeTurret(world, p);
+    }
+    // zotlineup=1：加班回合（彩蛋）的人排一排（不會動，會講話），地上擺各種預警、畫的餅、燈、液晶；zotpay=1：薪資單（截圖用）
+    if (world.zm && params.get('zotlineup') === '1') otLineup(p);
+    if (world.zm && params.get('zotpay') === '1') {
+      hud.showPayslip(true);
+      hud.otPayT = 60;
     }
     // crouch=1：蹲下；hp=數字：設定生命（看血量警告）
     if (params.get('crouch') === '1') p.crouching = true;

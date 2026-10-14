@@ -111,6 +111,9 @@ const voiceSet = (type) => VOICES[type] ?? VOICES[VOICE_OF[type]] ?? null;
 const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
 const pick = (r) => (Array.isArray(r) ? rnd(r[0], r[1]) : r);
 
+// 加班回合的人講話的音高（AI wang 低沉）
+const OT_PITCH = { aiwang: 92, ot_ccw: 130, ot_cto: 108, ot_maran: 104, ot_sch: 126, ot_zhu: 114, ot_boss: 98 };
+
 export class Sound {
   constructor() {
     this.ctx = null;
@@ -437,7 +440,13 @@ export class Sound {
       else if (ev.type === 'extractOpen' && ev.kind === 'train') this.whistle(world, ev, p);
       else if (ev.type === 'extracted' && ev.id === p.id) this.tone(flat, 'sine', 440, 880, 0.6, 0.12, 4000);
       // 殭屍模式
-      else if (ev.type === 'zround') this.roundBell(ev.dogs);
+      else if (ev.type === 'zround') ev.ot ? this.officeRing() : this.roundBell(ev.dogs);
+      else if (ev.type === 'zotCast') this.otCast(world, ev, p);
+      else if (ev.type === 'zotHit') this.otImpact(world, ev, p);
+      else if (ev.type === 'zotPie' && ev.id === p.id) this.sadBlip();
+      else if (ev.type === 'zotLamp') this.lampClick(ev.on);
+      else if (ev.type === 'zotEnd') ev.how === 'pay' ? this.sadTrombone() : this.offWork();
+      else if (ev.type === 'zotRehire' || ev.type === 'zotFine') this.otChime(world, ev, p);
       else if (ev.type === 'zroundEnd') this.roundEnd();
       else if (ev.type === 'zboard') this.board(world, ev, p);
       else if (ev.type === 'zbox') this.mysteryBox(world, ev, p);
@@ -972,7 +981,7 @@ export class Sound {
   // 受傷是短短一聲、死掉是往下掉的長音。野獸不用（原本的叫聲就有）。一秒內最多 4 個人一起講
   babble(world, ev, p) {
     const def = ENEMIES[ev.kind];
-    if (!def || !def.human) return;
+    if (!def || !(def.human || def.ot)) return;
     const s = this.spatial(world, ev.x, ev.y, p, 26);
     if (!s) return;
     const now = this.ctx.currentTime;
@@ -980,12 +989,14 @@ export class Sound {
     if (this.talks.length >= 4 && ev.line !== 'die') return;
     this.talks.push(now);
     const seed = ((Number.isInteger(ev.id) ? ev.id : 0) * 2654435761) >>> 0;
-    const base = (def.boss ? 88 : ev.kind === 'merc' || ev.kind === 'elite' ? 106 : 122) * (0.9 + (seed % 1000) / 5000);
-    if (ev.line === 'die') return this.voice(s, { f0: base * 1.3, f1: 0.55, dur: 0.6, v: 'a', v2: 'u', rat: 22, ratD: 0.5, vib: 5, br: 0.35, lp: 2600, vol: 0.3 });
-    if (ev.line === 'hurt') return this.voice(s, { f0: base * 1.6, f1: 0.75, dur: 0.18, v: 'a', v2: 'e', rat: 0, vib: 6, br: 0.3, lp: 3200, vol: 0.32 });
+    const base = (Object.hasOwn(OT_PITCH, ev.kind) ? OT_PITCH[ev.kind] : def.boss ? 88 : ev.kind === 'merc' || ev.kind === 'elite' ? 106 : 122) * (0.9 + (seed % 1000) / 5000);
+    if (ev.line === 'die' && !def.ot) return this.voice(s, { f0: base * 1.3, f1: 0.55, dur: 0.6, v: 'a', v2: 'u', rat: 22, ratD: 0.5, vib: 5, br: 0.35, lp: 2600, vol: 0.3 });
+    if (ev.line === 'hurt' && !def.ot) return this.voice(s, { f0: base * 1.6, f1: 0.75, dur: 0.18, v: 'a', v2: 'e', rat: 0, vib: 6, br: 0.3, lp: 3200, vol: 0.32 });
     const loud = !['hear', 'search', 'calm'].includes(ev.line);
-    const text = lineText(ev.kind, ev.line, ev.v ?? 0, false).replace(/[！？…。，、—\s]/gu, '');
-    const n = Math.max(1, Math.min(6, [...text].length));
+    const raw = lineText(ev.kind, ev.line, ev.v ?? 0, Boolean(def.ot));
+    const text = raw.replace(/[！？…。，、—~（）\s]/gu, '');
+    const n = Math.max(1, Math.min(def.ot ? 9 : 6, [...text].length));
+    const stutter = def.ot ? (raw.match(/^(?:.、)+/u)?.[0].length ?? 0) / 2 : 0; // 結巴幾次（「這、這、」：2）
     const vowels = ['a', 'e', 'i', 'o', 'u', 'a', 'o', 'er'];
     let t = 0;
     for (let i = 0; i < n; i++) {
@@ -993,9 +1004,97 @@ export class Sound {
       const last = i === n - 1;
       // 問句、找人的句子最後一個音往上；喊叫的往下
       const f1 = last ? (ev.line === 'hear' || ev.line === 'search' ? 1.18 : 0.82) : rnd(0.95, 1.08);
-      this.voice(s, { f0: base * (loud ? 1.25 : 1) * rnd(0.94, 1.08), f1, dur, v: vowels[Math.floor(Math.random() * vowels.length)], v2: vowels[Math.floor(Math.random() * vowels.length)], rat: 0, vib: 4, br: 0.18, lp: loud ? 3400 : 2600, vol: loud ? 0.28 : 0.18 }, t);
-      t += dur + rnd(0.015, 0.04);
+      // 結巴：一開始同一個音短短地重複幾次，中間停一下
+      const rep = i < stutter;
+      this.voice(s, { f0: base * (loud ? 1.25 : 1) * (rep ? 1.05 : rnd(0.94, 1.08)), f1, dur: rep ? 0.07 : dur, v: rep ? 'e' : vowels[Math.floor(Math.random() * vowels.length)], v2: rep ? 'e' : vowels[Math.floor(Math.random() * vowels.length)], rat: 0, vib: 4, br: 0.18, lp: loud ? 3400 : 2600, vol: loud ? 0.28 : 0.18 }, t);
+      t += (rep ? 0.07 + 0.12 : dur + rnd(0.015, 0.04));
     }
+  }
+
+  // ---------- 加班回合（殭屍模式的彩蛋） ----------
+
+  // 回合開始：辦公室的電話響（鈴——鈴——）
+  officeRing() {
+    const s = { vol: 1, pan: 0, wet: 0.25 };
+    for (const at of [0, 0.5]) {
+      for (let i = 0; i < 8; i++) this.tone(s, 'square', i % 2 ? 1320 : 1480, i % 2 ? 1320 : 1480, 0.045, 0.035, 5000, at + i * 0.045);
+    }
+  }
+
+  // AI wang 出招
+  otCast(world, ev, p) {
+    const flat = { vol: 1, pan: 0, wet: 0.3 };
+    if (ev.k === 'train') {
+      // 高鐵：兩聲喇叭，等一下列車轟隆開過去
+      for (const at of [0, 0.45]) {
+        this.tone(flat, 'sawtooth', 330, 330, 0.35, 0.05, 2200, at);
+        this.tone(flat, 'sawtooth', 415, 415, 0.35, 0.04, 2200, at);
+      }
+      this.noise2(flat, { dur: 1.2, attack: 0.5, vol: 0.5, freq: 500, buf: this.brown, at: 1.2 });
+    } else if (ev.k === 'crash') {
+      // 市值崩盤：一路往下掉的音
+      this.tone(flat, 'sine', 1400, 120, 1.2, 0.07, 4000);
+      this.tone(flat, 'triangle', 700, 60, 1.2, 0.05, 3000, 0.05);
+    } else if (ev.k === 'pie') {
+      const s = this.spatial(world, ev.x, ev.y, p, 40) ?? flat;
+      this.noise2(s, { dur: 0.35, attack: 0.05, vol: 0.4, filter: 'bandpass', freq: 1400, q: 1.2 }); // 丟出去的呼呼聲
+    } else if (ev.k === 'harmony') {
+      // 不和諧的和弦
+      for (const f of [220, 233, 311, 330]) this.tone(flat, 'sawtooth', f, f * 0.98, 1, 0.025, 2000);
+    } else if (ev.k === 'meeting') {
+      // 會議通知：叮咚
+      this.tone(flat, 'sine', 988, 988, 0.4, 0.09, 6000);
+      this.tone(flat, 'sine', 784, 784, 0.6, 0.09, 6000, 0.25);
+    } else if (ev.k === 'turn') {
+      // 轉正：收銀機「鏘鏘」
+      for (const [f, at] of [[1568, 0], [2093, 0.08], [2637, 0.16]]) this.tone(flat, 'triangle', f, f, 0.3, 0.06, 8000, at);
+    }
+  }
+
+  // 大餅、K 棒砸下來，高鐵撞到人：悶悶的一聲
+  otImpact(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    if (ev.k === 'train') this.noise2(s, { dur: 0.4, attack: 0.002, vol: 0.9, freq: 900 });
+    else if (ev.k === 'pie') this.noise2(s, { dur: 0.18, attack: 0.002, vol: 0.5, freq: 700 }); // 啪
+    else this.tone(s, 'square', 260, 90, 0.18, 0.06, 1500);
+  }
+
+  // 餅是畫的：往下的兩個音
+  sadBlip() {
+    const s = { vol: 1, pan: 0, wet: 0.1 };
+    this.tone(s, 'triangle', 660, 640, 0.15, 0.07, 5000);
+    this.tone(s, 'triangle', 440, 420, 0.3, 0.07, 5000, 0.16);
+  }
+
+  // 朱老師的燈：開關「喀」一聲
+  lampClick(on) {
+    const s = { vol: 1, pan: 0, wet: 0.05 };
+    this.noise2(s, { dur: 0.03, attack: 0.001, vol: 0.5, filter: 'highpass', freq: 2500 });
+    if (on) this.tone(s, 'sawtooth', 120, 120, 0.5, 0.012, 600, 0.03); // 日光燈的嗡嗡聲
+  }
+
+  // 薪資單：哇、哇、哇、哇——（伸縮喇叭）
+  sadTrombone() {
+    const s = { vol: 1, pan: 0, wet: 0.3 };
+    [[392, 0.35], [370, 0.35], [349, 0.35], [330, 1.1]].reduce((at, [f, d]) => {
+      this.voice(s, { f0: f / 2, f1: d > 1 ? 0.92 : 0.98, dur: d, v: 'o', v2: 'u', rat: 0, vib: d > 1 ? 6 : 0, vibD: 0.02, br: 0.1, lp: 1800, vol: 0.22 }, at);
+      return at + d + 0.05;
+    }, 0);
+  }
+
+  // 下班了：兩聲輕輕的鐘
+  offWork() {
+    const s = { vol: 1, pan: 0, wet: 0.5 };
+    this.tone(s, 'sine', 659, 655, 1.2, 0.08, 5000);
+    this.tone(s, 'sine', 523, 520, 1.6, 0.08, 5000, 0.5);
+  }
+
+  // 回聘、這個還好吧：短短的提示音
+  otChime(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.tone(s, 'triangle', 880, 1320, 0.2, 0.05, 6000);
   }
 
   // 標記（滑鼠中鍵）：每一種一個短短的提示音（沒有方向）

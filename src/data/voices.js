@@ -21,7 +21,9 @@ export const LINES = {
   burn: ['好燙！', '著火了！'],
   kill: ['解決了。', '倒了！', '搞定。'], // 打倒玩家
 };
-export const LINE_KEYS = Object.keys(LINES);
+// 加班回合（殭屍模式的彩蛋，0.41）才有的話：AI wang 的招式（結巴越多次招越大）、同事的小巧思、平常講話（talk）
+export const OT_KEYS = ['talk', 'pie', 'train', 'crash', 'harmony', 'meeting', 'turn', 'leave', 'retire', 'blame', 'dudu', 'lcd', 'cheer', 'shift', 'bye', 'lamp', 'fine', 'redo'];
+export const LINE_KEYS = [...Object.keys(LINES), ...OT_KEYS];
 
 export const BY_TYPE = {
   merc: { spot: ['接敵！', '發現目標！', '在那裡！'], hurt: ['被打中了！', '可惡！'] },
@@ -37,6 +39,27 @@ export const BY_TYPE = {
   patient: { spot: ['嘻嘻嘻…', '啊啊啊！'], hurt: ['好痛！'], die: ['醫生…'] },
   director: { spot: ['又一個病人…', '手術時間到了。'], hurt: ['不准亂動！'], die: ['我的…病人們…'] },
   mutant: { spot: ['吼喔——！'], hurt: ['嘎！'], die: ['……'] },
+  // 加班回合：每個人只說自己的話（照同事提供的），平常一直重複講（talk）
+  aiwang: {
+    talk: ['這、這次市值可能會三塊以下', '公、公司和諧是不好的', '明、明年營運一定轉正', '高、高鐵APP圖示跟claude好像喔'],
+    pie: ['明、明年營運一定轉正'], // 畫大餅
+    train: ['高、高、高鐵APP圖示跟claude好像喔'],
+    crash: ['這、這、這次市值可能會三塊以下'],
+    harmony: ['公、公司和諧是不好的'],
+    meeting: ['（臨時會議）'],
+    turn: ['明、明、明、明年營運一定轉正'], // 血打光：轉正
+    leave: ['明、明天繼續'], // 00:00 下班
+    die: ['三、三塊以下…'],
+  },
+  ot_ccw: { talk: ['公司上市我就要退休了', '怎麼這樣，好討厭喔'], hurt: ['怎麼這樣，好討厭喔'], retire: ['公司上市我就要退休了'], die: ['怎麼這樣，好討厭喔'] },
+  ot_cto: { talk: ['有問題找EE', '有問題找自動化就好了'], blame: ['有問題找EE', '有問題找自動化就好了'] },
+  ot_maran: { talk: ['嘟嘟嚕嘟嘟嚕嘟嘟嚕搭搭搭', '液晶~~'], dudu: ['嘟嘟嚕嘟嘟嚕嘟嘟嚕搭搭搭'], lcd: ['液晶~~'] },
+  ot_sch: {
+    talk: ['加油拚上市', '我們不要在助工作超過一年好不好', '因為你有請假，所以假日要來輪早班'],
+    cheer: ['加油拚上市'], shift: ['因為你有請假，所以假日要來輪早班'],
+  },
+  ot_zhu: { talk: ['同學再見', '那個燈我不會關你幫我關'], bye: ['同學再見'], lamp: ['那個燈我不會關你幫我關'], die: ['同學再見'] },
+  ot_boss: { talk: ['這個我們之前做過都可以啊', '這個還好吧'], fine: ['這個還好吧'], redo: ['這個我們之前做過都可以啊'] },
 };
 
 // 這種敵人的這一種話（沒有就是 null：野獸只說 BY_TYPE 裡寫的）

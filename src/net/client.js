@@ -11,6 +11,7 @@ import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
 import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS, TRAPS } from '../data/asylum.js';
+import { OT, OT_MARKS, OT_ENDS } from '../data/overtime.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -139,6 +140,7 @@ function applyEntity(world, e, o) {
     e.grab = o.gb === 1 ? {} : null;
     e.slamW = Number.isFinite(o.sl) ? { f: Math.max(0, Math.min(1, o.sl)) } : null;
     e.vanish = o.vn === 1 ? 1 : 0;
+    e.otSkill = o.os === 1 ? {} : null; // AI wang 結巴（準備出招）
   } else if (typeof o.nm === 'string' && e !== world.player) {
     e.name = cleanName(o.nm);
   }
@@ -186,6 +188,7 @@ function applyMe(world, me) {
   if (me.res && typeof me.res === 'object') p.result = cleanResult(me.res);
   if (Number.isInteger(me.za)) p.zammoRound = me.za;
   p.zturret = me.zt === 1 ? 1 : 0; // 身上有沒有機槍塔
+  p.otPies = Number.isInteger(me.zb) ? Math.max(0, Math.min(99, me.zb)) : 0; // 加班回合拿到的大餅
   if (Array.isArray(me.zp)) p.perks = [...new Set(me.zp.filter((k) => typeof k === 'string' && Object.hasOwn(PERKS, k)))].slice(0, PERK_MAX); // 殭屍模式：喝了哪些能力飲料
   if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
   if (me.inv && typeof me.inv === 'object') {
@@ -283,7 +286,7 @@ function applyZombies(world, z) {
     zm.box.away = Math.max(0, Math.min(60, num(z.b[1])));
     const t = num(z.b[2], -1);
     const shown = typeof z.b[4] === 'string' ? z.b[4] : '';
-    zm.box.roll = t >= 0 ? { t: Math.min(60, t), owner: int(z.b[3]), teddy: shown === '!', weapon: Object.hasOwn(ITEMS, shown) && (ITEMS[shown].cat === 'weapon' || ITEMS[shown].cat === 'throw') ? shown : null } : null;
+    zm.box.roll = t >= 0 ? { t: Math.min(60, t), owner: int(z.b[3]), teddy: shown === '!', weapon: Object.hasOwn(ITEMS, shown) && (ITEMS[shown].cat === 'weapon' || ITEMS[shown].cat === 'throw') ? shown : null, dur: Math.max(0, Math.min(30, num(z.b[5]))) } : null;
   }
   const d = int(z.d, 0);
   zm.doors = BUY_DOORS.map((_, i) => (d & (1 << i)) !== 0);
@@ -307,7 +310,7 @@ function applyZombies(world, z) {
   zm.spits = (Array.isArray(z.sp) ? z.sp : []).filter((s) => Array.isArray(s) && isNum(s[0]) && isNum(s[1])).slice(0, 32).map((s) => ({ x: pos(s[0], 0, W), y: pos(s[1], 0, H), fire: s[2] === 1 }));
   zm.acids = (Array.isArray(z.ac) ? z.ac : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 32).map((a) => {
     const dur = Math.max(1, Math.min(20, num(a[3], 6)));
-    return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))) };
+    return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))), lcd: a[5] === 1 };
   });
   // 陷阱：還開著幾秒、還要等幾秒才能再開
   const tr = Array.isArray(z.tr) ? z.tr : [];
@@ -321,10 +324,43 @@ function applyZombies(world, z) {
     ? { type: bs[0], max: Math.max(1, Math.min(1e7, num(bs[2], 1))), hp: Math.max(0, Math.min(1e7, num(bs[1], 0))), x: pos(bs[3], 0, W), y: pos(bs[4], 0, H), hidden: bs[5] === 1 }
     : null;
   if (zm.bossBar) zm.bossBar.hp = Math.min(zm.bossBar.hp, zm.bossBar.max);
+  applyOvertime(world, z, W, H);
   // 機槍塔：位置、方向、還剩幾秒、誰放的
   zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => ({
     id: k[0], x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), t: Math.max(0, Math.min(120, num(k[4]))), owner: int(k[5], -1),
   }));
+}
+
+// 加班回合（彩蛋）：時鐘、階段、隊友互打、畫面多亮、地上的預警、畫的餅、燈。一樣先檢查
+function applyOvertime(world, z, W, H) {
+  const zm = world.zm;
+  if (!Array.isArray(z.ot)) {
+    zm.ot = null;
+    return;
+  }
+  const end = int(z.ot[4], 0);
+  zm.ot = {
+    t: Math.max(0, Math.min(OT.dur + 5, num(z.ot[0]))),
+    phase: z.ot[1] === 2 ? 2 : 1,
+    ff: Math.max(0, Math.min(30, num(z.ot[2]))),
+    glare: Math.max(0, Math.min(1, num(z.ot[3]))),
+    end: end >= 1 && end <= OT_ENDS.length ? OT_ENDS[end - 1] : null,
+    marks: (Array.isArray(z.om) ? z.om : []).filter((m) => Array.isArray(m) && Number.isInteger(m[0]) && OT_MARKS[m[0]] && isNum(m[1]) && isNum(m[2])).slice(0, 48).map((m) => {
+      const dur = Math.max(0.1, Math.min(10, num(m[7], 1)));
+      return {
+        k: OT_MARKS[m[0]], x: pos(m[1], 0, W), y: pos(m[2], 0, H), x2: pos(m[3], 0, W), y2: pos(m[4], 0, H), r: Math.max(0.2, Math.min(8, num(m[5], 1))),
+        t: Math.max(0, Math.min(dur, num(m[6]))), dur, w: Math.max(0, Math.min(dur, num(m[8], dur))),
+      };
+    }),
+    pies: (Array.isArray(z.op) ? z.op : []).filter((q) => Array.isArray(q) && isNum(q[0]) && isNum(q[1])).slice(0, 16).map((q) => ({ x: pos(q[0], 0, W), y: pos(q[1], 0, H) })),
+    lamp: null,
+  };
+  const l = z.ol;
+  if (Array.isArray(l) && isNum(l[0]) && isNum(l[1]) && Number.isInteger(l[2]) && Number.isInteger(l[3])) {
+    const x = pos(l[0], 0, W);
+    const y = pos(l[1], 0, H);
+    zm.ot.lamp = { x, y, cx: Math.floor(x), cy: Math.floor(y) }; // 格子照位置算（不相信送來的）
+  }
 }
 
 // 地上的東西、屍體：位置、有幾件東西（內容要搜的時候才送）
@@ -650,6 +686,11 @@ export class NetClient {
 
   start() {
     if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send('{"t":"start"}');
+  }
+
+  // 殭屍模式：下一回合加班（測試；房主才有用）
+  overtime() {
+    if (this.ws && this.ws.readyState === 1 && this.world) this.ws.send('{"t":"ot"}');
   }
 
   sendInput(cmd) {

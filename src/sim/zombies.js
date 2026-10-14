@@ -17,6 +17,8 @@ import { followPath, turnToward } from './ai.js';
 import { findInteractable } from './containers.js';
 import { spawnFire } from './throwables.js';
 import { weaponStats, PAP, papLevel, papOf } from './stats.js';
+import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
+import { OT } from '../data/overtime.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -25,6 +27,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 //   一陣子沒受傷會回血；單人倒下就結束，合作時隊友來扶，沒扶起來的人下一回合用老舊手槍重來（分數保留）
 //   0.30：發電機、能力飲料機（倒地就沒了）、掉落道具（彈藥補滿、一擊必殺、雙倍分數、全場爆炸、木板全修）、
 //         吐酸屍（地上的酸液）、盔甲屍、尖叫者（附近的殭屍變快）、野狗回合
+//   0.41：加班回合（彩蛋，src/sim/overtime.js）
 // 地圖的配置在 data/asylum.js。只有開房的那一邊（和單人）跑這裡；加入的人看房主送來的狀態（net/host.js 的 zm）
 
 export const ZM = {
@@ -269,6 +272,9 @@ export function setupZombies(world) {
     bossBar: null, // 畫面上方的 Boss 血條：{ type, hp, max, x, y, hidden }（加入的人看房主送來的）
     bigOrder: bigOrder(world.seed), // 第 10、20、30、40 回合的大 Boss
     traps: TRAPS.map(() => ({ left: 0, coolLeft: 0, by: -1, tick: 0 })), // 陷阱：還開著幾秒、還要等幾秒才能再開、誰開的
+    ot: null, // 加班回合（彩蛋）進行中的狀態（src/sim/overtime.js）
+    otDone: false, // 這一場加班過了（一場最多一次）
+    otForce: false, // 下一回合一定加班（暫停選單的測試開關）
   };
   world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
 }
@@ -413,7 +419,7 @@ function fillAmmo(world, p, id) {
 }
 
 // 加減分數。earn：打殭屍、修窗戶這種賺來的（雙倍分數時 ×2）；退錢不算
-function addPoints(world, p, n, earn = true) {
+export function addPoints(world, p, n, earn = true) {
   if (!p || p.kind !== 'player' || !n) return;
   if (n > 0 && earn && world.zm.double > 0) n *= 2;
   p.pts = Math.min(9999999, (p.pts ?? 0) + n);
@@ -489,6 +495,8 @@ export function zombieUse(world, p, t) {
     useTrap(world, p, t.i);
   } else if (t.kind === 'zperk') {
     buyPerk(world, p, t.perk);
+  } else if (t.kind === 'zlamp') {
+    lampOff(world, p); // 加班回合：幫朱老師關燈
   } else if (t.kind === 'zpower') {
     if (zm.power) return;
     zm.power = true;
@@ -611,7 +619,7 @@ function useBox(world, p) {
   const r = box.roll;
   if (r) {
     if (r.owner !== p.id) return notice(world, p, '別人在抽');
-    if (r.t < ZM.boxRoll || r.teddy || !r.weapon) return;
+    if (r.t < rollTime(r) || r.teddy || !r.weapon) return;
     giveWeapon(world, p, r.weapon);
     box.roll = null;
     return;
@@ -620,9 +628,14 @@ function useBox(world, p) {
   addPoints(world, p, -BOX_PRICE);
   box.uses++;
   const teddy = box.uses > box.moveAfter; // 抽了幾次之後：抽到熊（退錢，箱子搬家）
-  box.roll = { t: 0, owner: p.id, teddy, weapon: teddy ? null : rollBoxWeapon(zm.rng, p) };
+  box.roll = { t: 0, owner: p.id, teddy, weapon: teddy ? null : rollBoxWeapon(zm.rng, p), dur: ZM.boxRoll * (zm.ot ? OT.boxMul : 1) }; // 加班回合：要簽核（轉比較久）
   const s = BOX_SPOTS[box.spot];
   world.events.push({ type: 'zbox', x: s.x + 0.5, y: s.y + 0.5, open: true });
+}
+
+// 神秘箱轉幾秒（加班回合開始抽的要簽核，比較久）
+export function rollTime(r) {
+  return r && r.dur > 0 ? r.dur : ZM.boxRoll;
 }
 
 // 牆上的槍：買的價錢；已經有了是補子彈（半價；強化過的第一次 × 3、第二次 × 4）
@@ -657,7 +670,7 @@ function updateBox(world, dt) {
   const r = box.roll;
   if (!r) return;
   r.t += dt;
-  if (r.teddy && r.t >= ZM.boxRoll) {
+  if (r.teddy && r.t >= rollTime(r)) {
     // 熊：退錢，箱子飛走，過一下在別的地方出現（可能是還沒開的區域）
     const owner = world.byId.get(r.owner);
     if (owner && owner.kind === 'player') {
@@ -671,7 +684,7 @@ function updateBox(world, dt) {
     box.next = others[zm.rng.int(0, others.length - 1)];
     box.away = ZM.boxAway;
     box.roll = null;
-  } else if (r.t >= ZM.boxRoll + ZM.boxTake) {
+  } else if (r.t >= rollTime(r) + ZM.boxTake) {
     box.roll = null; // 沒拿：槍收回去了
   }
 }
@@ -745,6 +758,7 @@ function tick(world, dt) {
     if (zm.timer <= 0) startRound(world, zm.round + 1);
     return;
   }
+  updateOvertime(world, dt);
   if (zm.bossPending) {
     // 找不到地方出來：1 秒後再試；試了 3 次還不行，哪裡空著就出來（不然這一回合永遠結束不了）
     const bp = zm.bossPending;
@@ -761,7 +775,7 @@ function tick(world, dt) {
       zm.spawnT = currentGap(world);
       if (aliveCount(world) < ZM.maxAlive && spawnOne(world)) zm.toSpawn--;
     }
-  } else if (aliveCount(world) === 0 && !zm.bossPending) endRound(world);
+  } else if (aliveCount(world) === 0 && !zm.bossPending && !(zm.ot?.end && zm.ot.endT > 0)) endRound(world); // 加班結束：等大家消失（發薪水、下班）
 }
 
 export function aliveCount(world) {
@@ -776,11 +790,13 @@ function startRound(world, r) {
   zm.state = 'active';
   zm.blastMul = blastMul(r);
   const boss = bossRound(r);
-  if (boss && zm.dogRound === r) zm.dogRound = r + 1; // 野狗回合不和 Boss 回合撞在一起
+  const ot = otRoll(world, r, boss); // 加班回合（彩蛋）：沒有一般殭屍，只有 AI wang 和他叫的同事
+  if ((boss || ot) && zm.dogRound === r) zm.dogRound = r + 1; // 野狗回合不和 Boss 回合、加班回合撞在一起
   zm.dogs = r === zm.dogRound;
-  zm.bossPending = boss ? { type: pickBoss(zm, boss, r), t: BOSS.delay } : null;
+  zm.bossPending = ot ? { type: 'aiwang', t: OT.bossDelay } : boss ? { type: pickBoss(zm, boss, r), t: BOSS.delay } : null;
   const n = world.players.filter((p) => !p.result).length;
-  zm.toSpawn = zm.dogs ? dogCount(r, n) : roundCount(r, n);
+  zm.toSpawn = ot ? 0 : zm.dogs ? dogCount(r, n) : roundCount(r, n);
+  if (ot) startOvertime(world);
   zm.spawnT = 1.5;
   zm.dropsRound = 0;
   for (const p of world.players) {
@@ -789,7 +805,7 @@ function startRound(world, r) {
     p.zrepair = 0;
     if (r > 1) giveGrenade(world, p);
   }
-  world.events.push({ type: 'zround', round: r, dogs: zm.dogs });
+  world.events.push({ type: 'zround', round: r, dogs: zm.dogs, ot });
 }
 
 function endRound(world) {
@@ -802,6 +818,7 @@ function endRound(world) {
     zm.dogs = false;
     zm.dogRound = zm.round + zm.rng.int(4, 6);
   }
+  zm.ot = null; // 加班結束
   zm.state = 'break';
   zm.timer = ZM.breakTime;
   world.events.push({ type: 'zroundEnd', round: zm.round });
@@ -812,6 +829,7 @@ function gameOver(world, won) {
   zm.over = { won, round: zm.round };
   zm.overAt = world.time;
   zm.state = 'over';
+  zm.ot = null; // 加班中全滅：燈光、紅框不要留在結算畫面後面
   for (const p of world.players) {
     if (p.result) continue;
     p.result = {
@@ -859,6 +877,7 @@ function respawn(world, p) {
 
 function regen(world, p, dt) {
   if (p.dead || p.downed || p.result || p.hp >= p.maxHp) return;
+  if (world.zm.ot) return; // 加班回合：責任制，不會自動回血
   if (world.time - p.lastHitTime < ZM.regenDelay) return;
   p.hp = Math.min(p.maxHp, p.hp + ZM.regenRate * dt);
 }
@@ -870,6 +889,7 @@ function scoreEvents(world, ev0) {
   const lastHit = new Map();
   for (let i = Math.max(0, ev0); i < evs.length; i++) {
     const ev = evs[i];
+    if (world.zm.ot) otEvent(world, ev); // 加班回合：同事咬到人、有人倒地、CCW 回聘
     if (ev.type === 'hit') {
       const t = world.byId.get(ev.id);
       const by = world.byId.get(ev.by);
@@ -878,7 +898,7 @@ function scoreEvents(world, ev0) {
       const k = `${ev.id}:${ev.by}`;
       if (!hitOnce.has(k)) {
         hitOnce.add(k);
-        addPoints(world, by, ZM.hit);
+        addPoints(world, by, otPoints(t, ZM.hit)); // 加班回合：做白工，只拿一半
       }
     } else if (ev.type === 'death') {
       const t = world.byId.get(ev.id);
@@ -895,7 +915,7 @@ function scoreEvents(world, ev0) {
       if (!by || by.kind !== 'player') continue;
       maybeDrop(world, t.x, t.y);
       const h = lastHit.get(ev.id);
-      addPoints(world, by, ZM.kill + (h && h.melee ? ZM.melee : h && h.headshot ? ZM.head : 0));
+      addPoints(world, by, otPoints(t, ZM.kill + (h && h.melee ? ZM.melee : h && h.headshot ? ZM.head : 0)));
       by.zkills = (by.zkills ?? 0) + 1;
       // 救了被纏人屍抓住的隊友（死的時候還抓著人；被抓的人可能在這一步已經先放開了）
       const held = t.grab ? world.byId.get(t.grab.id) : null;
@@ -970,7 +990,7 @@ function spawnOne(world) {
 }
 
 // 開著的區域裡隨便一塊空地，離每個人 far 格以上（找不太到就放寬到 4 格）
-function openSpot(world, far) {
+export function openSpot(world, far) {
   const zm = world.zm;
   const live = world.players.filter((p) => !p.dead && !p.result);
   const areas = AREAS.filter((a) => zm.areas[a.id]);
@@ -1009,8 +1029,9 @@ function spawnBoss(world, type, far = 10) {
   const def = ENEMIES[type];
   const n = world.players.filter((p) => !p.result).length;
   const e = addEntity(world, combatant(makeBeast(type, { x: spot.x, y: spot.y, angle: 0 }, zm.rng)));
-  const hp = bossHp(zm.round, n, def.zboss);
+  const hp = def.ot ? otBossHp(zm.round, n) : bossHp(zm.round, n, def.zboss);
   Object.assign(e, { horde: true, zboss: def.zboss, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, zstate: 'in', win: -1, groanT: 2, prog: { x: spot.x, y: spot.y, t: world.time } });
+  if (def.ot) Object.assign(e, { ot: true, otGuard: true, groanT: 99, lastHitTime: world.time }); // AI wang：第一次血打光不會死（轉正）
   if (def.fireImmune) Object.assign(e, { fireImmune: true, aflame: true }); // 焚化爐屍：不怕火、身上一直著火
   e.bossGroup = e.id; // 同一隻 Boss（裂開的碎塊也是同一組）：打倒只算一次
   e.speed = e.baseSpeed = def.speed;
@@ -1068,6 +1089,7 @@ function bossDown(world, type, t, by) {
   const zm = world.zm;
   if (t.bossGroup !== undefined && zm.bossDone === t.bossGroup) return;
   zm.bossDone = t.bossGroup;
+  if (ENEMIES[type].ot) return otEnd(world, 'pay'); // 打倒 AI wang：只有薪資單（實領 3 分）
   if (by && by.kind === 'player') addPoints(world, by, BOSS.kill);
   addDrop(world, 'ammo', t.x, t.y);
   if (ENEMIES[type].zboss !== 'mini') {
@@ -1242,7 +1264,10 @@ export function updateZombie(world, e, dt) {
     if (e.grab) return holdGrab(world, e, def, dt);
     const t = nearestStanding(world, e);
     e.rageId = t ? t.id : null;
-    groan(world, e, dt); // 追過來的時候也會低吼（野狗是低咆）
+    if (e.ot) {
+      // 加班回合：AI wang 出招、同事的小巧思（不會低吼）
+      if (e.zboss ? otBoss(world, e, def, t, dt) : otStaff(world, e, def, t, dt)) return;
+    } else groan(world, e, dt); // 追過來的時候也會低吼（野狗是低咆）
     if (def.scream) scream(world, e, def, t, dt);
     if (def.vanish) vanishTick(world, e, def, dt);
     if (def.trail) trailTick(world, e, def, dt);
@@ -1401,7 +1426,7 @@ function nearestStanding(world, e) {
   return best;
 }
 
-function walkTo(world, e, x, y, dt) {
+export function walkTo(world, e, x, y, dt) {
   if (walkableLine(world.map, e.x, e.y, x, y, e.radius)) {
     const dx = x - e.x;
     const dy = y - e.y;
@@ -1451,8 +1476,8 @@ function stuckCheck(world, e) {
 
 // 跳屍：幾格外、中間沒有東西擋，就先蹲低（看得到），再朝你直線撲過去（牆擋得住）；撲中就咬。回傳 true：這一步在跳（不走路）
 function leap(world, e, def, t, dt) {
-  const L = def.leap;
   const j = e.leapS;
+  const L = j?.L ?? (e.ot ? otLeap(e, def) : def.leap); // 加班回合的 Maran：照節奏換跳法
   if (j) {
     j.t += dt;
     if (j.phase === 'windup') {
@@ -1473,8 +1498,9 @@ function leap(world, e, def, t, dt) {
       const hit = world.players.find((q) => standing(q) && Math.hypot(q.x - e.x, q.y - e.y) <= e.radius + q.radius + L.reach * 0.5);
       if (hit || j.left <= 1e-3 || moved < step * 0.4) {
         world.events.push({ type: 'bite', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle, hit: Boolean(hit) });
-        if (hit) dealDamage(world, hit, L.damage, e, (LEAP_DEFS[e.type] ??= { name: L.name, rarity: 'common' }), { melee: true, bleed: 0 });
+        if (hit) dealDamage(world, hit, L.damage, e, (LEAP_DEFS[L.name] ??= { name: L.name, rarity: 'common' }), { melee: true, bleed: 0 });
         Object.assign(j, { phase: 'land', t: 0 });
+        if (e.ot) otLanded(world, e);
       }
       return true;
     }
@@ -1489,9 +1515,10 @@ function leap(world, e, def, t, dt) {
   if (!t || e.bite || world.time < (e.leapReady ?? 0)) return false;
   const d = Math.hypot(t.x - e.x, t.y - e.y);
   if (d < L.min || d > L.max || !walkableLine(world.map, e.x, e.y, t.x, t.y, e.radius)) return false;
-  e.leapS = { phase: 'windup', t: 0, id: t.id, left: Math.min(L.max + 0.5, d + 0.6) };
+  e.leapS = { phase: 'windup', t: 0, id: t.id, left: Math.min(L.max + 0.5, d + 0.6), L };
   e.path = null;
   e.goal = null;
+  if (e.ot) otLeapStart(world, e);
   world.events.push({ type: 'zleap', id: e.id, x: e.x, y: e.y });
   return true;
 }
@@ -1706,6 +1733,7 @@ function updateAcids(world, dt) {
       continue;
     }
     p.zslow = world.time + 0.25;
+    if (!(a.dps > 0)) continue; // 加班回合的液晶：只會走得慢
     p.acidT = (p.acidT ?? 0) + dt;
     if (p.acidT < 0.5) continue;
     p.acidT -= 0.5;
@@ -1729,7 +1757,7 @@ function scream(world, e, def, t, dt) {
 
 function maybeDrop(world, x, y) {
   const zm = world.zm;
-  if (zm.dogs || zm.dropsRound >= ZM.dropsPerRound || zm.rng.float() >= ZM.drop) return;
+  if (zm.dogs || zm.ot || zm.dropsRound >= ZM.dropsPerRound || zm.rng.float() >= ZM.drop) return; // 加班回合不掉東西
   zm.dropsRound++;
   addDrop(world, DROP_KINDS[zm.rng.int(0, DROP_KINDS.length - 1)], x, y);
 }
@@ -1789,6 +1817,8 @@ function pickDrop(world, kind, by) {
 
 export function zombieTargetAt(world, p, x, y, b) {
   const zm = world.zm;
+  const lamp = zm?.ot?.lamp;
+  if (lamp && lamp.cx === x && lamp.cy === y) return { kind: 'zlamp', x, y }; // 加班回合：朱老師的燈
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0 };
   if (b === B.WALLBUY) {
     const i = WALL_BUYS.findIndex((g) => g.x === x && g.y === y);
@@ -1828,7 +1858,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   }
   if (b === B.MYSTERYBOX) {
     const r = zm?.box.roll;
-    return { kind: 'zbox', x, y, price: BOX_PRICE, rolling: Boolean(r), mine: Boolean(r) && r.owner === p.id, ready: Boolean(r) && r.t >= ZM.boxRoll && !r.teddy, weapon: r && r.t >= ZM.boxRoll ? r.weapon : null };
+    return { kind: 'zbox', x, y, price: BOX_PRICE, rolling: Boolean(r), mine: Boolean(r) && r.owner === p.id, ready: Boolean(r) && r.t >= rollTime(r) && !r.teddy, weapon: r && r.t >= rollTime(r) ? r.weapon : null, signing: Boolean(r) && rollTime(r) > ZM.boxRoll };
   }
   return null;
 }

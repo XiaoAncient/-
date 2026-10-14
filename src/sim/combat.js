@@ -11,6 +11,7 @@ import { moveCircle } from './collision.js';
 import { weaponStats, meleeStats, wearMul, bleedMul } from './stats.js';
 import { ENEMIES } from '../data/enemies.js';
 import { say, SAY } from './voice.js';
+import { otDamage } from './overtime.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -383,7 +384,7 @@ function flyBullet(world, b, step) {
   let target = null;
   for (const o of world.entities) {
     if (o.id === b.shooter || o.dead || o.hp === undefined || b.through?.includes(o.id)) continue;
-    if (world.zm && o.kind === 'player' && b.shooterKind === 'player') continue; // 殭屍模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住）
+    if (world.zm && o.kind === 'player' && b.shooterKind === 'player' && !(world.zm.ot?.ff > 0)) continue; // 殭屍模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住；加班回合「公司和諧是不好的」的時候例外）
     // 目標剛好走進子彈所在位置也算命中
     const t = Math.hypot(o.x - b.x, o.y - b.y) < o.radius ? 0 : rayCircle(b.x, b.y, b.dx, b.dy, o.x, o.y, o.radius);
     if (t >= 0 && t < dist) {
@@ -497,7 +498,7 @@ export function fractureChance(d, blast = false) {
 export function dealDamage(world, target, d, source, def, info = {}) {
   if (info.fire && target.fireImmune) return; // 殭屍模式的焚化爐屍：不怕火
   // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
-  if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) return;
+  if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id && !(world.zm.ot?.ff > 0)) return;
   // 殭屍模式的能力飲料「不怕爆炸」：自己的爆炸炸不到自己，別的爆炸只扣一半
   if (world.zm && info.blast && target.kind === 'player' && target.perks?.includes('phd')) {
     if (source && source.id === target.id) return;
@@ -513,6 +514,8 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   if (world.zm && target.zboss && target.charge?.phase === 'stun') d *= 2;
   // 殭屍模式的一擊必殺：最後才算（硬皮、刀砍減半之後），一下就死（Boss 不會）
   if (world.zm && target.horde && !target.zboss && world.zm.insta > 0 && source && source.kind === 'player') d = Math.max(d, target.hp);
+  // 加班回合（彩蛋）：AI wang 第一次血打光停在 1（轉正）、CTO 甩鍋給旁邊的同事、下班了打不動
+  if (world.zm?.ot && target.ot) d = otDamage(world, target, d, source, def, info);
   target.hp -= d;
   // 短時間內累積的傷害：近距離霰彈、狙擊爆頭這種一瞬間的重擊會把人打成肉塊。
   // 從第一發開始算 0.15 秒（recentT 是這段時間的起點），全自動連射不會一直累積下去
