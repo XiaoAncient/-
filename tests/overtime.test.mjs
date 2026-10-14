@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, stepWorldMulti, emptyInput, addPlayer } from '../src/sim/world.js';
-import { openBuyDoor, skipToRound, updateZombieMode, zombieTargetAt, zombieUse, rollTime, roundHp, ZM, BOSS, bossRound } from '../src/sim/zombies.js';
+import { openBuyDoor, skipToRound, updateZombieMode, zombieTargetAt, zombieUse, rollTime, roundHp, roundCount, ZM, BOSS, bossRound } from '../src/sim/zombies.js';
 import { otRoll, otBossHp, spawnStaff, otLeap, startOvertime } from '../src/sim/overtime.js';
 import { OT, OT_STAFF, STAFF_HP, MARAN_HOP, payslip, otClock, otValue } from '../src/data/overtime.js';
 import { BUY_DOORS } from '../src/data/asylum.js';
@@ -24,7 +24,7 @@ function steps(world, n) {
 }
 
 // 第 r 回合強制加班；boss：等 AI wang 出場
-function otWorld({ seed = 5, r = 8, boss = true } = {}) {
+function otWorld({ seed = 5, r = 8, boss = true, zombies = false } = {}) {
   const world = createWorld(seed, null, { map: 'asylum' });
   for (let i = 0; i < BUY_DOORS.length; i++) openBuyDoor(world, i, null);
   const p = world.player;
@@ -37,13 +37,18 @@ function otWorld({ seed = 5, r = 8, boss = true } = {}) {
     for (let i = 0; i < SIM_HZ * 8 && world.zm.bossId === null; i++) steps(world, 1);
     assert.ok(world.zm.bossId !== null, 'AI wang 出場了');
   } else world.zm.bossPending.t = 1e9; // AI wang 先不要出來（回合也不會結束）
+  if (!zombies) {
+    // 只測加班的東西：一般殭屍拿掉
+    world.zm.toSpawn = 0;
+    for (const e of world.entities) if (e.horde && !e.ot) e.despawn = true;
+  }
   return world;
 }
 const aiwang = (world) => world.byId.get(world.zm.bossId);
 const staff = (world) => world.entities.filter((e) => e.ot && !e.zboss && !e.dead && !e.despawn);
 function clearStaff(world) {
   for (const e of staff(world)) e.despawn = true;
-  world.zm.ot.staffT = 1e9;
+  world.zm.ot.called = OT_STAFF.length; // 不要再叫
 }
 
 test('什麼時候加班：第 6 回合以後每回合約 2%，不搶 Boss、野狗回合，一場最多一次；測試開關隨時都可以', () => {
@@ -69,7 +74,38 @@ test('什麼時候加班：第 6 回合以後每回合約 2%，不搶 Boss、野
   assert.ok(n / total > 0.012 && n / total < 0.03, `${((n / total) * 100).toFixed(2)}%`);
 });
 
-test('加班回合：沒有一般殭屍；AI wang 出場（生命至少照第 10 回合、比大 Boss 硬），先叫一個同事；不會自動回血；不掉道具', () => {
+test('加班回合：一般殭屍照常出，但場上最多 20 隻；AI wang 和同事不算；殭屍和 AI wang 都處理掉回合才結束', () => {
+  const world = otWorld({ r: 12, zombies: true });
+  const zm = world.zm;
+  const p = world.player;
+  const normal = () => world.entities.filter((e) => e.horde && !e.ot && !e.dead && !e.despawn).length;
+  assert.ok(roundCount(12, 1) > OT.zombieCap);
+  assert.ok(zm.toSpawn + normal() >= roundCount(12, 1) - 1, '數量和一般回合一樣');
+  let most = 0;
+  for (let i = 0; i < SIM_HZ * 40; i++) {
+    zm.spawnT = 0; // 一直出
+    steps(world, 1);
+    most = Math.max(most, normal());
+  }
+  assert.equal(most, OT.zombieCap, '場上最多 20 隻');
+  assert.ok(zm.toSpawn > 0, '還有沒出來的');
+  // 打倒 AI wang：殭屍還沒清完，回合不會結束
+  const b = aiwang(world);
+  b.otGuard = false;
+  let ev0 = world.events.length;
+  dealDamage(world, b, b.hp + 1, p, HIT);
+  updateZombieMode(world, SIM_DT, ev0);
+  steps(world, SIM_HZ * (OT.leaveT + 0.5));
+  assert.equal(zm.state, 'active', '殭屍還沒清完');
+  // 清完：結束（之後出來的也沒有上限問題）
+  zm.toSpawn = 0;
+  for (const e of world.entities) if (e.horde && !e.dead) e.despawn = true;
+  steps(world, 2);
+  assert.equal(zm.state, 'break');
+  assert.equal(zm.ot, null);
+});
+
+test('加班回合：AI wang 出場（生命至少照第 10 回合、比大 Boss 硬），先叫一個同事；不會自動回血；不掉道具', () => {
   const world = otWorld({ r: 3 });
   const zm = world.zm;
   assert.equal(zm.toSpawn, 0);
@@ -87,7 +123,6 @@ test('加班回合：沒有一般殭屍；AI wang 出場（生命至少照第 10
   assert.equal(s[0].maxHp, Math.round(roundHp(OT.hpRound) * STAFF_HP[s[0].type]), '小 Boss：生命照第 10 回合算');
   assert.ok(s[0].maxHp > roundHp(10) * 5, '比一般的殭屍硬很多');
   assert.ok(of(world, 'zotCall').some((e) => e.kind === s[0].type));
-  assert.equal(world.entities.filter((e) => e.horde && !e.ot && !e.dead).length, 0, '沒有一般的殭屍');
   // 責任制：不會自動回血
   const p = world.player;
   p.hp = 40;

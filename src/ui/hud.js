@@ -469,7 +469,7 @@ export class Hud {
   updateZombies(world) {
     const el = this.el;
     const zm = world.zm;
-    const text = zm.ot && zm.state === 'active' ? `第 ${zm.round} 回合：加班　${otClock(zm.ot.t)}（撐到 00:00）`
+    const text = zm.ot && !zm.ot.end && zm.state === 'active' ? `第 ${zm.round} 回合：加班　${otClock(zm.ot.t)}　剩 ${zombiesLeft(world)} 隻`
       : zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 回合`
       : zm.state === 'break' ? `第 ${zm.round + 1} 回合　${Math.ceil(zm.timer)} 秒後開始`
         : zm.state === 'over' ? `結束：第 ${zm.round} 回合`

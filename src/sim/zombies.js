@@ -773,9 +773,17 @@ function tick(world, dt) {
     zm.spawnT -= dt;
     if (zm.spawnT <= 0) {
       zm.spawnT = currentGap(world);
-      if (aliveCount(world) < ZM.maxAlive && spawnOne(world)) zm.toSpawn--;
+      const full = zm.ot ? normalAlive(world) >= OT.zombieCap : aliveCount(world) >= ZM.maxAlive; // 加班回合：一般殭屍最多 20 隻
+      if (!full && spawnOne(world)) zm.toSpawn--;
     }
   } else if (aliveCount(world) === 0 && !zm.bossPending && !(zm.ot?.end && zm.ot.endT > 0)) endRound(world); // 加班結束：等大家消失（發薪水、下班）
+}
+
+// 場上的一般殭屍（不算加班回合的 AI wang、同事）
+function normalAlive(world) {
+  let n = 0;
+  for (const e of world.entities) if (e.horde && !e.ot && !e.dead && !e.despawn) n++;
+  return n;
 }
 
 export function aliveCount(world) {
@@ -790,12 +798,12 @@ function startRound(world, r) {
   zm.state = 'active';
   zm.blastMul = blastMul(r);
   const boss = bossRound(r);
-  const ot = otRoll(world, r, boss); // 加班回合（彩蛋）：沒有一般殭屍，只有 AI wang 和他叫的同事
+  const ot = otRoll(world, r, boss); // 加班回合（彩蛋）：AI wang 和他叫的同事，一般殭屍也照常出（場上最多 20 隻）
   if ((boss || ot) && zm.dogRound === r) zm.dogRound = r + 1; // 野狗回合不和 Boss 回合、加班回合撞在一起
   zm.dogs = r === zm.dogRound;
   zm.bossPending = ot ? { type: 'aiwang', t: OT.bossDelay } : boss ? { type: pickBoss(zm, boss, r), t: BOSS.delay } : null;
   const n = world.players.filter((p) => !p.result).length;
-  zm.toSpawn = ot ? 0 : zm.dogs ? dogCount(r, n) : roundCount(r, n);
+  zm.toSpawn = zm.dogs ? dogCount(r, n) : roundCount(r, n); // 加班回合：一般殭屍照常出（場上最多 OT.zombieCap 隻）
   if (ot) startOvertime(world);
   zm.spawnT = 1.5;
   zm.dropsRound = 0;
