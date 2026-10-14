@@ -10,6 +10,7 @@ import { BLEED_RATE } from './medical.js';
 import { moveCircle } from './collision.js';
 import { weaponStats, meleeStats, wearMul, bleedMul } from './stats.js';
 import { ENEMIES } from '../data/enemies.js';
+import { say, SAY } from './voice.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -553,7 +554,13 @@ export function dealDamage(world, target, d, source, def, info = {}) {
     if (target.downed) kill(world, target, source, def); // 倒地時再受傷：直接死
     else if (canDown(world, target)) down(world, target, source, def);
     else kill(world, target, source, def);
-  }
+  } else if (target.kind === 'npc' && d > 0) say(world, target, 'hurt', SAY.hurtChance); // 敵人被打痛了叫一聲
+}
+
+// 敵人打倒了玩家：說一句（解決了！）
+function gloat(world, target, source) {
+  const k = source && target.kind === 'player' ? world.byId.get(source.id) : null;
+  if (k && k.kind === 'npc' && !k.dead) say(world, k, 'kill', 0.8);
 }
 
 // 很小聲的槍：中彈的人只知道大概從哪裡打來的（方向偏一點、距離不準）
@@ -626,6 +633,7 @@ function down(world, t, source, def) {
   t.extractT = 0;
   t.deathAngle = source ? Math.atan2(t.y - source.y, t.x - source.x) : t.angle + Math.PI;
   world.events.push({ type: 'downed', id: t.id, by: source ? source.id : -1, x: t.x, y: t.y });
+  gloat(world, t, source);
 }
 
 // 殭屍模式的最後一搏：倒地的時候拿出手槍（身上有手槍就換成那一把；沒有就先借一把老舊手槍和兩個彈匣，站起來還你原本的槍）
@@ -704,6 +712,8 @@ function kill(world, target, source, def) {
     type: 'death', id: target.id, by: source ? source.id : -1, x: target.x, y: target.y,
     angle: target.deathAngle, gibbed: target.gibbed, tur: source?.turret === true,
   });
+  if (target.kind === 'npc') say(world, target, 'die');
+  gloat(world, target, source);
   // 殭屍模式：沒有屍體可以搜，玩家死了等下一回合重來（結局由 zombies.js 決定）
   if (world.zm) return;
   // 倒下的人（拾荒者、玩家、野獸）都變成可以搜的屍體：身上的東西誰都能拿

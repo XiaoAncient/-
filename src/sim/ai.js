@@ -11,6 +11,7 @@ import { openDoor } from './doors.js';
 import { smokeBlocks, inFire } from './throwables.js';
 import { zoneOf } from './zones.js';
 import { usePortal, nextPortal, followTrail } from './portals.js';
+import { say } from './voice.js';
 
 // 拾荒者 AI。狀態：
 //   idle 站著張望 → patrol 在家附近閒晃
@@ -134,11 +135,17 @@ export function updateNpc(world, e, dt) {
       if (e.guard) turnToward(e, e.look, 2.5 * dt);
       else lookAround(world, e, dt, 2.2);
       e.stateT -= dt;
-      if (e.stateT <= 0) setGoal(e, e.home.x, e.home.y, 'patrol', false);
+      if (e.stateT <= 0) {
+        setGoal(e, e.home.x, e.home.y, 'patrol', false);
+        say(world, e, 'calm', 0.5);
+      }
       break;
     case 'chase':
       if (sees) enterCombat(world, e, p, 0.15);
-      else if (followPath(world, e, NPC.speedJog, dt, true) !== 'moving') toSearch(world, e, 5, 8);
+      else if (followPath(world, e, NPC.speedJog, dt, true) !== 'moving') {
+        toSearch(world, e, 5, 8);
+        say(world, e, 'search', 0.8);
+      }
       break;
     case 'combat':
       combat(world, e, p, sees, dt);
@@ -217,6 +224,10 @@ function evadeGrenade(world, e, dt) {
     }
   }
   if (!g) return false;
+  if (e.evadeG !== g.id) {
+    e.evadeG = g.id;
+    say(world, e, 'nade');
+  }
   let ax = e.x - g.x;
   let ay = e.y - g.y;
   const len = Math.hypot(ax, ay) || 1;
@@ -306,6 +317,7 @@ function throwNade(world, e, x, y, kind = 'frag') {
   e.nadeCd = NADE.cd;
   world.npcNadeAt = world.time;
   if (kind !== 'flash') emitNoise(world, e.x, e.y, 14, 'shout', e.id); // 丟之前喊一聲（閃光彈不喊）
+  say(world, e, kind);
   return true;
 }
 
@@ -349,6 +361,7 @@ export function enterCombat(world, e, pos, react) {
   if (!e.shouted) {
     e.shouted = true;
     emitNoise(world, e.x, e.y, NOISE.shout, 'shout', e.id);
+    say(world, e, 'spot');
   }
 }
 
@@ -411,7 +424,10 @@ function notice(world, e, p, sees, dt) {
   if (e.state === 'investigate' || e.state === 'search') rate *= 1.5;
   e.awareness += rate * dt;
   if (e.awareness >= 1) enterCombat(world, e, p);
-  else if (e.awareness > 0.35 && (e.state === 'idle' || e.state === 'patrol')) setGoal(e, p.x, p.y, 'investigate', false);
+  else if (e.awareness > 0.35 && (e.state === 'idle' || e.state === 'patrol')) {
+    setGoal(e, p.x, p.y, 'investigate', false);
+    say(world, e, 'hear', 0.7);
+  }
 }
 
 // 聽覺：處理還沒處理過的聲音。同伴的腳步、換彈、開門聲不理會；槍聲和喊叫會過去支援
@@ -443,7 +459,10 @@ function hear(world, e) {
     if (e.guard) {
       e.look = Math.atan2(n.y - e.y, n.x - e.x);
       e.awareness = Math.min(0.9, e.awareness + (quiet ? 0.25 : 0.45));
-      if (e.state !== 'search') toSearch(world, e, 3, 5);
+      if (e.state !== 'search') {
+        toSearch(world, e, 3, 5);
+        say(world, e, 'hear', 0.5);
+      }
       continue;
     }
     if (quiet) e.awareness = Math.min(0.9, e.awareness + 0.25);
@@ -454,7 +473,9 @@ function hear(world, e) {
       e.jogging = e.jogging || !quiet;
       continue;
     }
+    const was = e.state;
     setGoal(e, tx, ty, 'investigate', !quiet);
+    if (was === 'idle' || was === 'patrol') say(world, e, 'hear', 0.6);
   }
 }
 
@@ -576,11 +597,13 @@ function combat(world, e, p, sees, dt) {
       if (e.guard) {
         toSearch(world, e, 4, 7);
         e.look = Math.atan2(e.lastSeen.y - e.y, e.lastSeen.x - e.x);
+        say(world, e, 'lost', 0.7);
         return;
       }
       // 追到最後看到你的地方，再往你跑的方向多追一段（猜你躲去哪）；看到你走進大樓、上下樓，就跟過去
       const guess = followTrail(world, e, p) ?? guessWhere(world, e);
       setGoal(e, guess.x, guess.y, 'chase', true);
+      say(world, e, 'lost', 0.7);
       return;
     }
   }
@@ -618,6 +641,7 @@ function combat(world, e, p, sees, dt) {
         e.flank = { x: spot.x, y: spot.y, t: 8 };
         e.path = null;
         e.repathT = 0;
+        say(world, e, 'flank', 0.7);
       }
     }
   }
@@ -715,6 +739,7 @@ function shoot(world, e, p) {
   if (!cw || e.reloadT > 0) return;
   if (cw.inst.mag <= 0) {
     startReload(world, e);
+    say(world, e, 'reload', 0.6);
     return;
   }
   if (Math.hypot(p.x - e.x, p.y - e.y) > cw.def.range * 0.9) return;

@@ -3,6 +3,7 @@ import { ENEMIES } from '../data/enemies.js';
 import { cleanName, cleanText } from './protocol.js';
 import { PERKS, DROP_KINDS, PAP_PRICES } from '../data/asylum.js';
 import { PING_KINDS } from '../sim/ping.js';
+import { LINE_KEYS } from '../data/voices.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -102,10 +103,11 @@ const S = {
   zvanish: { id: 'id', x: 'pos', y: 'pos', on: 'bool' }, // 消失在霧裡／出來了
   ztrap: { i: 'n', on: 'bool', x: 'pos', y: 'pos' }, // 陷阱開了／關了
   ping: { id: 'id', name: 'name', k: 'pingKind', x: 'pos', y: 'pos' }, // 標記（滑鼠中鍵）
+  say: { id: 'id', kind: 'beast', line: 'sayKey', v: 'n', x: 'pos', y: 'pos' }, // 敵人說話（只送哪一種話、第幾句，字在 data/voices.js）
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { ping: 10, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -174,6 +176,8 @@ function field(kind, v, size) {
       return typeof v === 'string' && Object.hasOwn(PERKS, v) ? v : undefined;
     case 'drop':
       return typeof v === 'string' && DROP_KINDS.includes(v) ? v : undefined;
+    case 'sayKey':
+      return typeof v === 'string' && LINE_KEYS.includes(v) ? v : undefined;
     case 'pingKind':
       return typeof v === 'string' && PING_KINDS.includes(v) ? v : undefined;
     default:

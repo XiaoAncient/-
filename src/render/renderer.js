@@ -23,6 +23,7 @@ import { hash2 } from '../sim/rng.js';
 import { buildSprites, makeCanvas } from './sprites.js';
 import { Effects, drawDigits } from './effects.js';
 import { Pings } from './pings.js';
+import { Speech } from './speech.js';
 
 const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
 const TAU = Math.PI * 2;
@@ -83,6 +84,7 @@ export class Renderer {
     this.settings = { gore: true, shake: true, ripples: true };
     this.target = null; // 面前可以互動的東西（由 main 每幀設定）
     this.pings = new Pings(); // 標記（滑鼠中鍵）
+    this.speech = new Speech(); // 敵人說話的字
     this.pingWheel = null; // 按住中鍵時的選單（由 main 每幀設定）
   }
 
@@ -97,6 +99,7 @@ export class Renderer {
     this.look = { x: 0, y: 0 };
     this.fx.reset();
     this.pings.reset();
+    this.speech.reset();
     this.view = null;
   }
 
@@ -107,6 +110,7 @@ export class Renderer {
   handleEvents(events) {
     this.fx.handle(events, this.world, (x, y) => this.isVisible(x, y));
     this.pings.handle(events, this.world);
+    this.speech.handle(events, this.world, (x, y) => this.isVisible(x, y));
   }
 
   isVisible(x, y) {
@@ -282,6 +286,11 @@ export class Renderer {
         this.drawIcon(Math.round(x), Math.round(y) - 13, icon);
       }
     }
+    // 敵人說話：看得到的人頭上跳字（倒下的人也算：最後一句）
+    const talkers = new Map();
+    for (const e of shown) talkers.set(e.id, pos(e));
+    for (const e of npcs) if (e.dead && this.isVisible(e.x, e.y)) talkers.set(e.id, pos(e));
+    this.speech.draw(ctx, ox, oy, talkers);
     fx.drawOverlay(ctx, ox, oy, sx, sy);
     this.pings.draw(ctx, ox, oy, p);
     this.drawBlind(); // 閃光彈：連聲音漣漪、傷害數字都蓋掉（準星還在）
@@ -296,6 +305,7 @@ export class Renderer {
     // 特效最後才計時：這一幀剛產生的火光、火花至少會被畫到一次（低幀率也看得到）
     fx.update(frameDt);
     this.pings.update(frameDt);
+    this.speech.update(frameDt);
   }
 
   // 除錯用：把角色、武器、屍體、肉塊的圖放大排出來（網址加 ?autotest&sheet=1；sheet=zombies 只看殭屍模式的殭屍）

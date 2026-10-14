@@ -6,6 +6,7 @@ import { castRayMask, lineClear, angleDiff, rayCircle } from './visibility.js';
 import { emitNoise } from './noise.js';
 import { applyDamage, dealDamage } from './combat.js';
 import { consumeOne } from './inventory.js';
+import { say } from './voice.js';
 
 // 投擲物（純邏輯）：破片手榴彈、煙霧彈、閃光彈、汽油彈。
 //   丟出去會飛向滑鼠的位置（最遠 THROW_RANGE 格），碰到牆、樹、關著的門就停下來；
@@ -228,7 +229,10 @@ function flashBang(world, g, def) {
     if (e.kind === 'player') {
       if (!e.blind || e.blind.t < t) e.blind = { t, max: t };
       world.events.push({ type: 'blinded', id: e.id, k: Math.min(1, t / def.blind) });
-    } else e.blindT = Math.max(e.blindT ?? 0, t);
+    } else {
+      if (!((e.blindT ?? 0) > 0.3)) say(world, e, 'blind');
+      e.blindT = Math.max(e.blindT ?? 0, t);
+    }
   }
 }
 
@@ -278,7 +282,10 @@ function updateFires(world, dt) {
 
 // 身上著火（重新點著：時間重算）
 function setBurn(world, e, item, source) {
-  if (!e.burn) world.events.push({ type: 'burnStart', id: e.id });
+  if (!e.burn) {
+    world.events.push({ type: 'burnStart', id: e.id });
+    say(world, e, 'burn');
+  }
   e.burn = { t: BURN.time, tick: 0, item, src: { ...source } };
 }
 

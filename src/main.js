@@ -1379,6 +1379,28 @@ function runAutotest() {
       hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: null, pings: renderer.pings.list });
     }
     if (params.has('wheel')) renderer.pingWheel = { x: mouse.x, y: mouse.y, sel: params.get('wheel') };
+    // say=1：最近的幾個敵人搬到面前說話（最後一個在背後：看不到，只有淡淡的字）
+    if (params.get('say') === '1') {
+      const near = world.entities.filter((e) => e.kind === 'npc' && !e.dead).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).slice(0, 4);
+      // 前三個放在看得到的空地上，最後一個放在看不到的地方
+      const spots = [];
+      for (let r = 2; r <= 14 && spots.length < 3; r += 1) {
+        for (let k = 0; k < 24 && spots.length < 3; k++) {
+          const x = p.x + Math.cos((k / 24) * Math.PI * 2) * r;
+          const y = p.y + Math.sin((k / 24) * Math.PI * 2) * r;
+          if (!world.map.isSolid(Math.floor(x), Math.floor(y)) && renderer.isVisible(x, y) && spots.every(([sx, sy]) => Math.hypot(sx - x, sy - y) > 3)) spots.push([x, y]);
+        }
+      }
+      spots.push([p.x - 6, p.y - 3]);
+      const lines = ['spot', 'reload', 'hurt', 'search'];
+      near.forEach((e, i) => {
+        if (!spots[i]) return;
+        e.x = e.px = spots[i][0];
+        e.y = e.py = spots[i][1];
+        world.events.push({ type: 'say', id: e.id, kind: e.type, line: lines[i], v: i, x: e.x, y: e.y });
+      });
+      dispatchEvents();
+    }
     if (params.get('inv') === '1') inv.showInv = true;
     inv.update(world);
     if (profile) shop.update(world, profile);

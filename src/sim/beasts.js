@@ -8,6 +8,7 @@ import { canHear, emitNoise, stepNoise } from './noise.js';
 import { dealDamage } from './combat.js';
 import { turnToward, followPath } from './ai.js';
 import { smokeBlocks } from './throwables.js';
+import { say } from './voice.js';
 
 // 野獸 AI（野狗、霧屍、霧中人）：用牙齒、爪子近身攻擊的生物。數值在 data/enemies.js。
 //   idle 待著 → wander 在地盤裡閒晃
@@ -298,6 +299,7 @@ export function startHunt(world, e, def, pos) {
     e.called = true;
     emitNoise(world, e.x, e.y, def.call.radius, def.call.kind, e.id);
   }
+  say(world, e, 'spot'); // 頭上跳叫聲的字（聲音照原本的叫聲）
   alertTarget(world, e, def);
 }
 

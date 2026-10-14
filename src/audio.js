@@ -3,6 +3,8 @@ import { SOUNDPROOF, F } from './sim/tiles.js';
 import { angleDiff, lineClear } from './sim/visibility.js';
 import { playerHearMul } from './sim/noise.js';
 import { zoneOf } from './sim/zones.js';
+import { ENEMIES } from './data/enemies.js';
+import { lineText } from './data/voices.js';
 
 // 配件最多讓槍聲大幾倍（制退器）：別人聽到的槍聲不能超過原本的 × 這個
 const ATT_NOISE_MAX = Math.max(1, ...Object.values(ATTACHMENTS).map((a) => a.fx.noise ?? 1));
@@ -412,6 +414,7 @@ export class Sound {
     const flat = { pan: 0, wet: 0, vol: 1 }; // 介面的聲音（沒有方向、沒有殘響）
     // 殭屍模式：木板被拆、釘回去的同時也有一聲 impact，那一聲不要再播（zboard 會播木頭的聲音）
     this.boardAt = events.filter((e) => e.type === 'zboard');
+    this.sayAt = events.filter((e) => e.type === 'say'); // 敵人說話：同一個地方的喊叫聲（shout）就不再播
     for (const ev of events) {
       if (ev.type === 'muzzle') this.gunshot(world, ev, p);
       else if (ev.type === 'slash') this.slash(world, ev, p);
@@ -462,6 +465,7 @@ export class Sound {
       else if (ev.type === 'zacid') this.acidSplat(world, ev, p);
       else if (ev.type === 'zscream') this.scream(world, ev, p);
       else if (ev.type === 'ping') this.pingBeep(ev.k);
+      else if (ev.type === 'say') this.babble(world, ev, p);
       else if (ev.type === 'zover') this.tone(flat, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
       else if (ev.type === 'hit' && ev.bounced) {
         if (ev.by === p.id || ev.id === p.id) bounce++;
@@ -903,6 +907,7 @@ export class Sound {
   }
 
   shout(world, n, p) {
+    if (this.sayAt?.some((e) => Math.hypot(e.x - n.x, e.y - n.y) < 3)) return; // 說話的聲音（babble）代替
     const s = this.spatial(world, n.x, n.y, p, n.radius);
     if (!s) return;
     this.voice(s, { f0: rnd(150, 190), f1: 0.85, dur: 0.35, v: 'a', v2: 'o', rat: 0, vib: 5, br: 0.2, lp: 2500, vol: 0.3 });
@@ -961,6 +966,36 @@ export class Sound {
     const notes = Object.hasOwn(table, rarity) ? table[rarity] : table.common;
     const vol = rarity === 'common' ? 0.03 : 0.06;
     notes.forEach((f, i) => this.tone(s, 'triangle', f, f, rarity === 'legendary' ? 0.5 : 0.18, vol, 6000, i * 0.07));
+  }
+
+  // 敵人說話（用槍的人）：一串短短的音節（母音隨機，音高照誰說的、喊叫比較高），聽起來像在講話但聽不懂。
+  // 受傷是短短一聲、死掉是往下掉的長音。野獸不用（原本的叫聲就有）。一秒內最多 4 個人一起講
+  babble(world, ev, p) {
+    const def = ENEMIES[ev.kind];
+    if (!def || !def.human) return;
+    const s = this.spatial(world, ev.x, ev.y, p, 26);
+    if (!s) return;
+    const now = this.ctx.currentTime;
+    this.talks = (this.talks ?? []).filter((t) => now - t < 1);
+    if (this.talks.length >= 4 && ev.line !== 'die') return;
+    this.talks.push(now);
+    const seed = ((Number.isInteger(ev.id) ? ev.id : 0) * 2654435761) >>> 0;
+    const base = (def.boss ? 88 : ev.kind === 'merc' || ev.kind === 'elite' ? 106 : 122) * (0.9 + (seed % 1000) / 5000);
+    if (ev.line === 'die') return this.voice(s, { f0: base * 1.3, f1: 0.55, dur: 0.6, v: 'a', v2: 'u', rat: 22, ratD: 0.5, vib: 5, br: 0.35, lp: 2600, vol: 0.3 });
+    if (ev.line === 'hurt') return this.voice(s, { f0: base * 1.6, f1: 0.75, dur: 0.18, v: 'a', v2: 'e', rat: 0, vib: 6, br: 0.3, lp: 3200, vol: 0.32 });
+    const loud = !['hear', 'search', 'calm'].includes(ev.line);
+    const text = lineText(ev.kind, ev.line, ev.v ?? 0, false).replace(/[！？…。，、—\s]/gu, '');
+    const n = Math.max(1, Math.min(6, [...text].length));
+    const vowels = ['a', 'e', 'i', 'o', 'u', 'a', 'o', 'er'];
+    let t = 0;
+    for (let i = 0; i < n; i++) {
+      const dur = rnd(0.07, 0.11) * (loud ? 0.9 : 1.15);
+      const last = i === n - 1;
+      // 問句、找人的句子最後一個音往上；喊叫的往下
+      const f1 = last ? (ev.line === 'hear' || ev.line === 'search' ? 1.18 : 0.82) : rnd(0.95, 1.08);
+      this.voice(s, { f0: base * (loud ? 1.25 : 1) * rnd(0.94, 1.08), f1, dur, v: vowels[Math.floor(Math.random() * vowels.length)], v2: vowels[Math.floor(Math.random() * vowels.length)], rat: 0, vib: 4, br: 0.18, lp: loud ? 3400 : 2600, vol: loud ? 0.28 : 0.18 }, t);
+      t += dur + rnd(0.015, 0.04);
+    }
   }
 
   // 標記（滑鼠中鍵）：每一種一個短短的提示音（沒有方向）
