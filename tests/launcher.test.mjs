@@ -216,10 +216,12 @@ test('連線：榴彈送得到（代碼 4）、牆後面飛的不送；啞彈的
 test('0.25 的新東西：另外擲（同一個種子一樣），原本箱子、敵人身上的東西完全不變；保險箱只有稀有以上', () => {
   const NEW = new Set(['pistol_45', 'shotgun_police', 'smg_rapid', 'rifle_marksman', 'rifle_mil', 'launcher_40', 'ammo_40mm', 'loot_phone', 'loot_laptop', 'loot_luxwatch', 'loot_jewelry', 'loot_art']);
   for (const id of NEW) assert.ok(ITEMS[id].noPool, `${id} 要是 noPool`);
+  // 0.39 做醫療品的素材是之後才擲的（編號接在後面，會跟著前面的變）：不比
+  const LATER = new Set(['loot_cloth', 'loot_alcohol', 'loot_herb', 'loot_chem']);
   const sig = (w, keepNew) => {
     const out = [];
-    for (const c of w.containers) out.push(c.items.filter((it) => keepNew || !NEW.has(it.id)).map((it) => `${it.uid}:${it.id}:${it.n}:${it.mag ?? ''}`).join(','));
-    for (const e of w.entities) if (e.kind === 'npc') out.push([...(e.carry ?? []), ...(e.inv ?? [])].filter((it) => keepNew || !NEW.has(it.id)).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
+    for (const c of w.containers) out.push(c.items.filter((it) => !LATER.has(it.id) && (keepNew || !NEW.has(it.id))).map((it) => `${it.uid}:${it.id}:${it.n}:${it.mag ?? ''}`).join(','));
+    for (const e of w.entities) if (e.kind === 'npc') out.push([...(e.carry ?? []), ...(e.inv ?? [])].filter((it) => !LATER.has(it.id) && (keepNew || !NEW.has(it.id))).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
     return out.join('|');
   };
   for (const map of ['forest', 'mine']) {

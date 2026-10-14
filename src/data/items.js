@@ -419,6 +419,11 @@ export const MATERIALS = {
   loot_bearpelt: { name: '巨熊的毛皮', rarity: 'epic', stack: 1, value: 6000, icon: 'hide', special: true, desc: '又厚又重的熊皮。很值錢。' },
   loot_powder: { name: '火藥', rarity: 'common', stack: 10, value: 40, icon: 'powder', noPool: true, desc: '一罐無煙火藥。安全屋工作檯的「做子彈」要用（要先蓋裝彈台）。木箱、武器箱偶爾有，炸藥庫、火藥庫裡最多。' },
   loot_core: { name: '碳化鎢彈芯', rarity: 'rare', stack: 5, value: 400, icon: 'core', noPool: true, desc: '一小盒碳化鎢彈芯，做高穿甲彈一定要用（裝彈台 3 級）。傭兵身上偶爾有，祠主、工頭一定有，炸藥庫、火藥庫內室的武器箱也可能有。' },
+  // 0.39：做醫療品的素材（工作檯的「做醫療品」分頁，要先蓋醫療站）。noPool：另外擲（loot.js 的 MED_LOOT／MED_SITE／MED_DROPS），原本的掉落不變
+  loot_cloth: { name: '乾淨的布', rarity: 'common', stack: 10, value: 20, icon: 'cloth', noPool: true, desc: '洗過、曬乾的棉布。做繃帶、夾板、止血帶要用（工作檯的「做醫療品」）。醫療櫃、櫃子、木箱、藏匿點常常有，商人也有賣。' },
+  loot_alcohol: { name: '醫用酒精', rarity: 'common', stack: 5, value: 60, icon: 'alcohol', noPool: true, desc: '一瓶 75% 的酒精。做急救包、軍用醫療包、手術包要用。醫療櫃、櫃子裡有，醫院、療養院最多，商人偶爾有賣。' },
+  loot_herb: { name: '草藥', rarity: 'common', stack: 10, value: 40, icon: 'herb', noPool: true, desc: '山上採的草藥，曬乾綁成一束。做止痛藥、能量飲料要用。野外的藏匿點最多，木箱、櫃子偶爾有。' },
+  loot_chem: { name: '藥品原料', rarity: 'uncommon', stack: 5, value: 250, icon: 'chem', noPool: true, desc: '一罐沒有標籤的藥粉。做軍用醫療包、腎上腺素、手術包要用。醫療櫃偶爾有，醫院、精神病院、療養院裡比較多，傭兵身上也可能有。' },
   loot_mistheart: { name: '霧之心', rarity: 'legendary', stack: 1, value: 15000, icon: 'mistheart', special: true, desc: '霧中人身體裡的東西，還在微微跳動。在工作檯用來「精煉」詞條（全部升到最高階）。' },
 };
 // 鑰匙：打開地圖上上鎖的房間（裡面有保險箱、武器箱）。不會壞、可以一直用，但死掉就跟著掉了。

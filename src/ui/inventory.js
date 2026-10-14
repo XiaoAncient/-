@@ -2,6 +2,7 @@ import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, attVa
 import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance } from '../data/items.js';
 import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
 import { containerName } from '../sim/containers.js';
+import { usedSlots } from '../sim/stash.js';
 import { weaponStats, meleeStats, armorSpeedMul } from '../sim/stats.js';
 import { affixText } from '../data/affixes.js';
 import { sellPrice } from '../sim/trader.js';
@@ -310,7 +311,9 @@ export class InventoryUI {
     E.side.hidden = !c && !this.quickBar();
     if (c) {
       const searching = c.revealed < c.items.length;
-      E.otherTitle.textContent = containerName(c) + (searching ? '（搜索中…）' : c.items.length ? '' : '（空的）');
+      // 倉庫：寫用了幾格（子彈、貴重品不佔格）
+      const room = c.kind === 'stashbox' ? `（${usedSlots(c.items)}/${c.capacity ?? 60} 格，子彈、貴重品不佔格）` : '';
+      E.otherTitle.textContent = containerName(c) + (searching ? '（搜索中…）' : room || (c.items.length ? '' : '（空的）'));
       const loot = c.items.map((it, i) => {
         if (i < c.revealed && it && Object.hasOwn(ITEMS, it.id)) return this.cell(it, { kind: 'loot', c: String(c.id), uid: String(it.uid) });
         const h = el('div', 'cell hidden-item');

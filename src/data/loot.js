@@ -205,6 +205,24 @@ export const SITE_REPLACE = {
     },
   },
 };
+// 0.39：做醫療品的素材（布、醫用酒精、草藥、藥品原料）：另外擲，用自己的亂數，原本箱子、敵人身上的東西不會變
+//   MED_LOOT：每種容器　MED_SITE：這些建築裡的容器（建築名稱 → 容器種類）　MED_DROPS：敵人身上
+export const MED_LOOT = {
+  medbox: [{ id: 'loot_cloth', chance: 0.5, n: [1, 3] }, { id: 'loot_alcohol', chance: 0.4, n: [1, 2] }, one('loot_chem', 0.2)],
+  cabinet: [{ id: 'loot_cloth', chance: 0.25, n: [1, 2] }, one('loot_alcohol', 0.12), one('loot_herb', 0.06)],
+  crate: [{ id: 'loot_cloth', chance: 0.2, n: [1, 3] }, { id: 'loot_herb', chance: 0.12, n: [1, 2] }],
+  stash: [{ id: 'loot_cloth', chance: 0.2, n: [1, 2] }, { id: 'loot_herb', chance: 0.35, n: [1, 3] }],
+};
+export const MED_SITE = {
+  hospital: { medbox: [one('loot_chem', 0.4)], cabinet: [{ id: 'loot_alcohol', chance: 0.3, n: [1, 2] }, one('loot_chem', 0.1)] }, // 醫院
+  psych: { medbox: [one('loot_chem', 0.3)] }, // 精神病院
+  sanatorium: { medbox: [one('loot_chem', 0.3)], cabinet: [one('loot_alcohol', 0.2)] }, // 療養院
+};
+export const MED_DROPS = {
+  scav: [{ id: 'loot_cloth', chance: 0.15, n: [1, 2] }, one('loot_herb', 0.06)],
+  merc: [one('loot_alcohol', 0.1), one('loot_chem', 0.12)],
+  zombie: [one('loot_cloth', 0.1)],
+};
 export const FIND_DROPS = {
   scav: [one('loot_phone', 0.03)],
   zombie: [one('loot_phone', 0.06)],

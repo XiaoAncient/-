@@ -5,6 +5,7 @@ import { createSafehouse } from '../src/sim/safehouse.js';
 import { newProfile, sanitizeProfile } from '../src/sim/profile.js';
 import { makeItem, capacity } from '../src/sim/inventory.js';
 import { craftAmmo } from '../src/sim/bench.js';
+import { usedSlots, freeStacks, FREE_STACKS } from '../src/sim/stash.js';
 import { buyUpgrade } from '../src/sim/upgrades.js';
 import { rollItem } from '../src/sim/containers.js';
 import { Rng } from '../src/sim/rng.js';
@@ -139,13 +140,17 @@ test('做子彈：素材先從背包拿、不夠再從倉庫拿；背包滿了�
   assert.equal(total(t.p.inv, 'ammo_9mm_ap'), 10);
 
   t = bench(1, [['loot_powder', 3]]);
-  while (t.p.inv.length < capacity(t.p)) t.p.inv.push(makeItem(t.world, 'loot_can'));
+  while (t.p.inv.length < capacity(t.p)) t.p.inv.push(makeItem(t.world, 'loot_screws', 10));
   const r = craftAmmo(t.world, t.profile, 'ammo_762');
   assert.equal(r.toStash, true);
   assert.equal(total(t.stash.items, 'ammo_762'), 20);
-  while (t.stash.items.length < t.stash.capacity) t.stash.items.push(makeItem(t.world, 'loot_can'));
+  // 倉庫的格子滿了也放得下子彈（子彈不佔格）
+  while (usedSlots(t.stash.items) < t.stash.capacity) t.stash.items.push(makeItem(t.world, 'loot_screws', 10));
+  assert.equal(craftAmmo(t.world, t.profile, 'ammo_45').toStash, true);
+  // 不佔格的也有上限（FREE_STACKS 疊）：都滿了就不做
+  while (freeStacks(t.stash.items) < FREE_STACKS) t.stash.items.push(makeItem(t.world, 'loot_coins', 10));
   const money = t.profile.money;
-  assert.equal(craftAmmo(t.world, t.profile, 'ammo_45').err, '背包和倉庫都放不下');
+  assert.equal(craftAmmo(t.world, t.profile, 'ammo_9mm').err, '背包和倉庫都放不下');
   assert.equal(t.profile.money, money);
 });
 

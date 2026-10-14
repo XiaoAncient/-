@@ -4,7 +4,7 @@ import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
 import { updateBullets } from './combat.js';
 import { makeItem } from './inventory.js';
-import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds } from './containers.js';
+import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats } from './containers.js';
 import { NPC_THROW_MIX } from '../data/loot.js';
 import { pruneNoises } from './noise.js';
 import { updatePlayer } from './player.js';
@@ -128,6 +128,7 @@ export function createWorld(seed, custom, opts = {}) {
   rollCraftLoot(world, new Rng((seed + 5151) >>> 0)); // 做子彈的素材（獨立的亂數）
   rollExtraGear(world, new Rng((seed + 7171) >>> 0)); // 夾板、止血帶、閃光彈、汽油彈（獨立的亂數）
   rollNewFinds(world, new Rng((seed + 9191) >>> 0)); // 0.25 的新槍、榴彈發射器、40mm、新貴重品（獨立的亂數）
+  rollMedMats(world, new Rng((seed + 3737) >>> 0)); // 0.39 做醫療品的素材（獨立的亂數）
   setupRaid(world);
   return world;
 }

@@ -4,6 +4,7 @@ import { createSafehouse, syncProfile } from '../src/sim/safehouse.js';
 import { newProfile, sanitizeProfile } from '../src/sim/profile.js';
 import { rollStock, refreshTrader, buy, sell, sellPrice, STOCK_TABLE, buyPack } from '../src/sim/trader.js';
 import { makeItem, capacity } from '../src/sim/inventory.js';
+import { usedSlots } from '../src/sim/stash.js';
 import { ITEMS, AMMO } from '../src/data/items.js';
 
 function setup() {
@@ -56,7 +57,7 @@ test('背包滿了：買的東西放進倉庫；兩邊都滿就買不了（也�
   const n = stash.items.length;
   assert.equal(buy(world, p, stash, profile, i), null);
   assert.equal(stash.items.length, n + 1);
-  while (stash.items.length < 60) stash.items.push(makeItem(world, 'loot_goldbar', 1));
+  while (usedSlots(stash.items) < stash.capacity) stash.items.push(makeItem(world, 'helmet_hard', 1)); // 金條、子彈不佔倉庫的格子，要放佔格的
   const money = profile.money;
   assert.equal(buy(world, p, stash, profile, i), '背包和倉庫都滿了');
   assert.equal(profile.money, money);

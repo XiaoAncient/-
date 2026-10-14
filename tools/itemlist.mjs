@@ -9,12 +9,12 @@ import {
   VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
 import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
-import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL } from '../src/data/loot.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS } from '../src/data/loot.js';
 import { BURN } from '../src/sim/throwables.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COST, REFINE_COST } from '../src/data/affixes.js';
 import { UPGRADES, UPGRADE_KEYS } from '../src/data/upgrades.js';
-import { BENCH_COST_PER_POINT, BENCH_MATERIALS, BENCH_POINTS_PER_SET, AMMO_RECIPES, ATT_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../src/data/workbench.js';
+import { BENCH_COST_PER_POINT, BENCH_MATERIALS, BENCH_POINTS_PER_SET, AMMO_RECIPES, ATT_RECIPES, MED_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../src/data/workbench.js';
 import { dismantleMaterials } from '../src/sim/bench.js';
 import { armorResult, PIERCE } from '../src/sim/combat.js';
 import { generateMap } from '../src/sim/mapgen.js';
@@ -29,6 +29,7 @@ import { CONTAINER_KIND } from '../src/sim/tiles.js';
 import { STOCK_TABLE, SELL_RATE, buyPack, sellPrice } from '../src/sim/trader.js';
 import { START_MONEY, STASH_SLOTS } from '../src/sim/profile.js';
 import { GAME_VERSION, DEFAULT_SEED, PLAYER, NPC_SKILL } from '../src/config.js';
+import { FREE_STACKS } from '../src/sim/stash.js';
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'items.md');
 
@@ -90,7 +91,7 @@ function siteCounts(gen = generateMap) {
   const g = gen(DEFAULT_SEED);
   const out = {};
   for (const b of g.buildings) {
-    if (!Object.hasOwn(SITE_LOOT, b.name) && !Object.hasOwn(FIND_SITE, b.name) && !Object.hasOwn(SITE_REPLACE, b.name)) continue;
+    if (!Object.hasOwn(SITE_LOOT, b.name) && !Object.hasOwn(FIND_SITE, b.name) && !Object.hasOwn(SITE_REPLACE, b.name) && !Object.hasOwn(MED_SITE, b.name)) continue;
     for (let y = b.y; y < b.y + b.h; y++) {
       for (let x = b.x; x < b.x + b.w; x++) {
         const k = CONTAINER_KIND[g.map.getBlock(x, y)];
@@ -122,8 +123,10 @@ function expectedOnMap(containerCounts, npcCounts, sites = {}, mapId = 'forest')
     for (const [kind, list] of Object.entries(EXTRA_LOOT)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
     for (const [kind, list] of Object.entries(EXTRA_GEAR)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
     for (const [kind, list] of Object.entries(FIND_LOOT)) n += findAvg(list, d, mapId) * (containerCounts[kind] ?? 0);
+    for (const [kind, list] of Object.entries(MED_LOOT)) n += extraAvg(list, d.id) * (containerCounts[kind] ?? 0);
     for (const [site, kinds] of Object.entries(sites)) {
       for (const [kind, c] of Object.entries(kinds)) {
+        n += extraAvg(MED_SITE[site]?.[kind], d.id) * c; // 做醫療品的素材：抽一次的地方也照擲（放在最後面）
         const rule = SITE_REPLACE[site]?.[kind];
         if (!rule) {
           n += (extraAvg(SITE_LOOT[site]?.[kind], d.id) + extraAvg(FIND_SITE[site]?.[kind], d.id)) * c;
@@ -202,16 +205,17 @@ function whereFound(d) {
   for (const [kind, list] of Object.entries(EXTRA_LOOT)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
   for (const [kind, list] of Object.entries(EXTRA_GEAR)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
   for (const [kind, list] of Object.entries(FIND_LOOT)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
+  for (const [kind, list] of Object.entries(MED_LOOT)) for (const r of list) if (r.id === d.id) out.push(`${CONTAINERS[kind].name}（${pct(r.chance)}）`);
   if (d.noPool && STOCK_TABLE.some((t) => t.id === d.id)) out.push(STOCK_TABLE.find((t) => t.id === d.id).chance >= 1 ? '商人（一定有貨）' : '商人（不一定有貨）');
   const siteText = {};
-  for (const [site, kinds] of [...Object.entries(SITE_LOOT), ...Object.entries(FIND_SITE)]) {
+  for (const [site, kinds] of [...Object.entries(SITE_LOOT), ...Object.entries(FIND_SITE), ...Object.entries(MED_SITE)]) {
     for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) (siteText[`${CONTAINERS[kind].name}（${pct(r.chance)}）`] ??= []).push(SITE_NAME[site] ?? site);
   }
   for (const [site, kinds] of Object.entries(SITE_REPLACE)) {
     for (const [kind, rule] of Object.entries(kinds)) for (const r of rule.pick) if (r.id === d.id) (siteText[`${CONTAINERS[kind].name}（${pct(r.chance)}，沒抽中是很一般的東西）`] ??= []).push(SITE_NAME[site] ?? site);
   }
   for (const [what, sites] of Object.entries(siteText)) out.push(`${[...new Set(sites)].join('、')}的${what}`);
-  for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
+  for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS), ...Object.entries(MED_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
   for (const [type, e] of Object.entries(ENEMIES)) {
     const gear = [e.weapons, e.armor, e.helmet].some((t) => t && t[d.id] > 0);
     const drop = (e.drops ?? []).find((x) => x.id === d.id);
@@ -359,6 +363,7 @@ export function buildItemList() {
     REFINE_COST.mats[id] ? '精煉詞條' : '',
     Object.values(AMMO_RECIPES).some((r) => r.mats[id]) ? '做子彈' : '',
     Object.values(ATT_RECIPES).some((r) => r.mats[id]) ? '做配件' : '',
+    Object.values(MED_RECIPES).some((r) => r.mats[id]) ? '做醫療品' : '',
     UPGRADE_KEYS.some((k) => UPGRADES[k].levels.some((l) => l.mats[id])) ? '升級安全屋' : '',
   ].filter(Boolean).join('、');
   L.push(table(['名稱', '稀有度', '價值', '一疊', '用途', '地圖上約', '說明'], byRarity(Object.entries(MATERIALS)).map(([id, m]) => [m.name, rar(m.rarity), m.value, m.stack, benchUse(id) || '（之後）', map(id), m.desc])));
@@ -539,7 +544,7 @@ export function buildItemList() {
   L.push(`野狗回合：第 5～7 回合其中一回合開始，之後每 4～6 回合一次。那一回合全部是野狗（一個人：第 6 回合 ${dogCount(6)} 隻、第 15 回合 ${dogCount(15)} 隻），直接出現在屋子裡；最後一隻死的地方一定掉一個彈藥補滿。`);
 
   h2('安全屋的商人');
-  L.push(`開始的錢：${START_MONEY.toLocaleString()} 元　倉庫：${STASH_SLOTS} 格。每打完一局（撤離或死掉）回到安全屋，商人的貨架就換一批。`);
+  L.push(`開始的錢：${START_MONEY.toLocaleString()} 元　倉庫：${STASH_SLOTS} 格（子彈、貴重品不佔格，另外最多 ${FREE_STACKS} 疊）。每打完一局（撤離或死掉）回到安全屋，商人的貨架就換一批。`);
   L.push('');
   L.push(`收購：貴重品、素材照原價（×${SELL_RATE.valuable}）；其他東西 ×${SELL_RATE.default}；防彈衣、頭盔再乘上剩下的耐久比例；槍裡的子彈另外算錢。`);
   L.push('');
@@ -588,6 +593,15 @@ export function buildItemList() {
   L.push(table(['做出來的配件', '要幾級', '錢', '素材', '錢＋素材', '配件價值'], Object.entries(ATT_RECIPES).map(([id, r]) => {
     const matV = Object.entries(r.mats).reduce((v, [m, n]) => v + ITEMS[m].value * n, 0);
     return [ITEMS[id].name, `${r.lv} 級`, `${r.money.toLocaleString()} 元`, Object.entries(r.mats).map(([m, n]) => `${ITEMS[m].name} ${n}`).join('、'), r.money + matV, ITEMS[id].value];
+  })));
+
+  h2('做醫療品（醫療站）');
+  L.push('工作檯的「做醫療品」分頁（0.39）。醫療站 1 級做得出繃帶、夾板、止血帶，2 級再做得出止痛藥、能量飲料、急救包，3 級再做得出軍用醫療包、腎上腺素、手術包。光是錢就比做出來的賣給商人拿到的多，不能拿來賺錢；錢＋素材比跟商人買便宜。布、醫用酒精商人有賣，草藥、藥品原料要自己找。');
+  L.push('');
+  L.push(table(['做出來的', '個數', '要幾級', '錢', '素材', '錢＋素材', '商人賣'], Object.entries(MED_RECIPES).map(([id, r]) => {
+    const matV = Object.entries(r.mats).reduce((v, [m, n]) => v + ITEMS[m].value * n, 0);
+    const shop = storePrice(id);
+    return [ITEMS[id].name, r.n, `${r.lv} 級`, `${r.money.toLocaleString()} 元`, Object.entries(r.mats).map(([m, n]) => `${ITEMS[m].name} ${n}`).join('、'), r.money + matV, shop ? shop * r.n : '—'];
   })));
 
   h2('分解');

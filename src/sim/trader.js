@@ -3,6 +3,7 @@ import { ITEMS, AMMO, GEAR, WEAPONS } from '../data/items.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem, capacity, sameStack } from './inventory.js';
 import { putInStash } from './containers.js';
+import { isFree, slotsLeft } from './stash.js';
 
 // 安全屋的商人：收購、販賣。貨架每次從一局回來就換一批。
 //   收購：貴重品、素材照原價收（這是主要收入）；其他東西收大約 45%；護甲越破越不值錢
@@ -80,6 +81,9 @@ export const STOCK_TABLE = [
   { id: 'key_armory', chance: 0.2, n: [1, 1], markup: 1.8 },
   { id: 'key_pharmacy', chance: 0.2, n: [1, 1], markup: 1.8 },
   { id: 'key_subway', chance: 0.3, n: [1, 1], markup: 1.6 },
+  // 0.39：做醫療品的布、醫用酒精（放在最後面：原本的貨擲出來的結果不變）
+  { id: 'loot_cloth', chance: 0.8, n: [3, 8], markup: 1.5 },
+  { id: 'loot_alcohol', chance: 0.5, n: [1, 3], markup: 1.6 },
 ];
 
 // 免費補給：每一局可以在商人那裡領一次：老舊手槍、16 發 9mm（8 發裝在彈匣裡）、3 個繃帶、1 個夾板。送的就是一般的東西（能賣、能疊）。
@@ -105,13 +109,19 @@ export function claimAid(world, profile) {
   const p = world.player;
   const stash = world.stash;
   if (!aidReady(profile)) return '補給已經領過了。打完下一局（被打死、撤離，或待滿 3 分鐘）再來領';
-  const free = Math.max(0, capacity(p) - p.inv.length) + (stash ? Math.max(0, (stash.capacity ?? 60) - stash.items.length) : 0);
   const mag = Math.min(WEAPONS[AID.gun].mag, AID.rounds);
   const gun = makeItem(world, AID.gun, 1);
   gun.mag = mag;
   gun.ammoId = AID.ammo;
   const items = [gun, makeItem(world, AID.ammo, AID.rounds - mag), makeItem(world, AID.med, AID.meds), makeItem(world, AID.splint, AID.splints)];
-  if (free < items.length) return '背包和倉庫都滿了';
+  // 背包的空格＋倉庫的空格（子彈不佔倉庫的格數，另外算）。佔格的先放（先放背包，背包滿了放倉庫），子彈最後放
+  items.sort((a, b) => isFree(a.id) - isFree(b.id));
+  const bag = Math.max(0, capacity(p) - p.inv.length);
+  const slotN = items.filter((it) => !isFree(it.id)).length;
+  const box = stash ? Math.max(0, slotsLeft(stash, AID.med)) : 0;
+  const boxFree = stash ? Math.max(0, slotsLeft(stash, AID.ammo)) : 0;
+  // 佔格的：背包的空格＋倉庫的空格；子彈：佔格的放完之後背包剩下的空格＋倉庫不佔格的空位（倉庫的一般格子放不了子彈）
+  if (slotN > bag + box || items.length - slotN > Math.max(0, bag - slotN) + boxFree) return '背包和倉庫都滿了';
   for (const it of items) if (addItem(world, p, it) > 0) putInStash(stash, it);
   if (stash) stash.revealed = stash.items.length;
   profile.aidOk = false;
@@ -174,7 +184,7 @@ export function buy(world, p, stash, profile, index) {
   const left = addItem(world, p, it);
   if (left > 0) {
     // 背包放不下的部分放倉庫
-    if (!stash || stash.items.length >= (stash.capacity ?? 60)) {
+    if (!stash || slotsLeft(stash, entry.id) <= 0) {
       // 退掉放進背包的那部分
       takeBack(p, it, qty - left);
       return '背包和倉庫都滿了';

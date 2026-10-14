@@ -1,5 +1,5 @@
 import { ITEMS } from '../data/items.js';
-import { benchRepairCost, benchRepair, AMMO_RECIPES, ATT_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../data/workbench.js';
+import { benchRepairCost, benchRepair, AMMO_RECIPES, ATT_RECIPES, MED_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../data/workbench.js';
 import { ATT_SLOTS, attFits, attList, weaponSlots } from '../data/attachments.js';
 import { AMMO } from '../data/items.js';
 import { upgradeBonus, UPGRADES } from '../data/upgrades.js';
@@ -7,6 +7,8 @@ import { AFFIX_CATS, REROLL_COST, REFINE_COST, rollAffixes } from '../data/affix
 import { weaponStats } from './stats.js';
 import { makeItem, addItem, capacity, roomCount } from './inventory.js';
 import { putInStash } from './containers.js';
+import { cancelUse } from './medical.js';
+import { isFree, usedSlots, freeStacks, stashRoom, FREE_STACKS } from './stash.js';
 import { sellPrice } from './trader.js';
 
 // 安全屋的工作檯：修理防彈衣、頭盔（修到滿、不會降低最大耐久）、改造詞條，要花錢和素材。
@@ -113,11 +115,18 @@ export function dismantleMaterials(it, profile) {
 }
 
 // 拆出來的東西放不放得下（照實際放的順序算：先疊背包裡同種的、背包空格，再疊倉庫裡同種的、倉庫空格）。
-// freed：拆掉的那件原本在背包（'inv'）還是倉庫（'stash'），它的格子會空出來
-function fitsAll(p, stash, outs, freed) {
+// freed：拆掉的那件（freedId）原本在背包（'inv'）還是倉庫（'stash'），它的格子會空出來
+// 倉庫：子彈、貴重品不佔格（另外算疊數，見 stash.js）
+function fitsAll(p, stash, outs, freed, freedId) {
   let bag = capacity(p) - p.inv.length + (freed === 'inv' ? 1 : 0);
-  let box = stash ? (stash.capacity ?? 60) - stash.items.length + (freed === 'stash' ? 1 : 0) : 0;
+  const boxes = { slot: 0, free: 0 };
+  if (stash) {
+    boxes.slot = (stash.capacity ?? 60) - usedSlots(stash.items);
+    boxes.free = FREE_STACKS - freeStacks(stash.items);
+    if (freed === 'stash') boxes[isFree(freedId) ? 'free' : 'slot']++;
+  }
   for (const { id, n } of outs) {
+    const k = isFree(id) ? 'free' : 'slot';
     const max = ITEMS[id].stack ?? 1;
     let left = n;
     const partial = (list) => (max > 1 ? list.reduce((s, x) => s + (x.id === id ? Math.max(0, max - x.n) : 0), 0) : 0);
@@ -127,9 +136,9 @@ function fitsAll(p, stash, outs, freed) {
       bag--;
     }
     if (stash) left -= Math.min(left, partial(stash.items));
-    while (left > 0 && box > 0) {
+    while (left > 0 && boxes[k] > 0) {
       left -= Math.min(left, max);
-      box--;
+      boxes[k]--;
     }
     if (left > 0) return false;
   }
@@ -150,7 +159,7 @@ export function dismantleAt(world, profile, uid) {
   // 槍：彈匣裡的子彈退出來
   if (ITEMS[it.id].cat === 'weapon' && it.mag > 0 && it.ammoId && ITEMS[it.ammoId]) outs.push({ id: it.ammoId, n: it.mag });
   for (const a of attList(it)) outs.push({ id: a.id, n: 1 }); // 槍上的配件拆下來還你
-  if (!fitsAll(p, stash, outs, entry.where === '背包' ? 'inv' : 'stash')) return { err: '背包和倉庫都放不下拆出來的東西' };
+  if (!fitsAll(p, stash, outs, entry.where === '背包' ? 'inv' : 'stash', it.id)) return { err: '背包和倉庫都放不下拆出來的東西' };
   const list = entry.where === '背包' ? p.inv : stash.items;
   list.splice(list.indexOf(it), 1);
   let toStash = false;
@@ -237,7 +246,7 @@ export function attachTo(world, profile, gunUid, attId) {
   const outs = [...(old ? [{ id: old, n: 1 }] : []), ...(extra > 0 ? [{ id: gun.ammoId, n: extra }] : [])];
   // 拿走的配件原本那一格會空出來（先從背包拿）
   const freed = p.inv.some((s) => s.id === attId) ? 'inv' : 'stash';
-  if (outs.length && !fitsAll(p, stash, outs, freed)) return '背包和倉庫都放不下換下來的東西';
+  if (outs.length && !fitsAll(p, stash, outs, freed, attId)) return '背包和倉庫都放不下換下來的東西';
   takeMaterial(p, stash, attId, 1);
   gun.att = next;
   if (old) giveBack(world, old);
@@ -313,7 +322,7 @@ function pay(p, stash, profile, cost) {
 // 背包＋倉庫放不放得下 n 個這種東西（同種沒疊滿的空位＋空格）
 function roomForN(p, stash, id, n) {
   let room = roomCount(p.inv, capacity(p), id);
-  if (stash) room += roomCount(stash.items, stash.capacity ?? 60, id);
+  if (stash) room += stashRoom(stash, id);
   return room >= n;
 }
 
@@ -334,6 +343,31 @@ export function craftAmmo(world, profile, id) {
   if (!roomForN(p, stash, id, r.n)) return { err: '背包和倉庫都放不下' };
   const err = pay(p, stash, profile, r);
   if (err) return { err };
+  const it = makeItem(world, id, r.n);
+  it.n = r.n;
+  const left = addItem(world, p, it);
+  if (left > 0) putInStash(stash, it);
+  return { n: r.n, toStash: left > 0 };
+}
+
+// 醫療站幾級（做得出幾級的醫療品）
+export function medbayLevel(profile) {
+  return upgradeBonus(profile.upgrades, 'medbay');
+}
+
+// 做醫療品（醫療站 1～3 級）：回傳 { err } 或 { n, toStash }。失敗時什麼都不扣
+export function craftMed(world, profile, id) {
+  const p = world.player;
+  const stash = world.stash;
+  const r = Object.hasOwn(MED_RECIPES, id) ? MED_RECIPES[id] : null;
+  if (!r || ITEMS[id]?.cat !== 'med') return { err: '沒有這個配方' };
+  const lv = medbayLevel(profile);
+  if (lv <= 0) return { err: `要先蓋${UPGRADES.medbay.name}（到「升級安全屋」分頁）` };
+  if (lv < r.lv) return { err: `${UPGRADES.medbay.name}要升到 ${r.lv} 級` };
+  if (!roomForN(p, stash, id, r.n)) return { err: '背包和倉庫都放不下' };
+  const err = pay(p, stash, profile, r);
+  if (err) return { err };
+  if (p.using && !p.inv.some((s) => s.uid === p.using.uid)) cancelUse(p); // 正在用的那一個被拿去當素材了
   const it = makeItem(world, id, r.n);
   it.n = r.n;
   const left = addItem(world, p, it);

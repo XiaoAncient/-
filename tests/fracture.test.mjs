@@ -164,12 +164,27 @@ test('夾板很好拿：商人一定有賣、免費補給送一個（背包倉�
   p.inv = [];
   assert.equal(claimAid(world, profile), null);
   assert.ok(p.inv.some((s) => s.id === AID.splint && s.n === AID.splints));
-  // 背包倉庫只剩 3 格：領不了（不會有東西憑空消失）
+  // 背包滿了、倉庫剩 3 格：放得下（槍、繃帶、夾板佔 3 格，子彈不佔倉庫的格子）
   profile.aidOk = true;
   p.inv = [];
   while (p.inv.length < capacity(p)) p.inv.push(makeItem(world, 'helmet_hard'));
   world.stash.items = [];
   while (world.stash.items.length < world.stash.capacity - 3) world.stash.items.push(makeItem(world, 'helmet_hard'));
+  assert.equal(claimAid(world, profile), null);
+  assert.ok(world.stash.items.some((s) => s.id === AID.ammo), '子彈放進倉庫');
+  // 只剩 2 格：領不了（不會有東西憑空消失）
+  profile.aidOk = true;
+  world.stash.items = [];
+  while (world.stash.items.length < world.stash.capacity - 2) world.stash.items.push(makeItem(world, 'helmet_hard'));
+  const n = world.stash.items.length;
   assert.match(claimAid(world, profile), /滿了/);
+  assert.equal(world.stash.items.length, n);
+  // 背包剛好 3 格、倉庫還有一般格子，但不佔格的已經放滿 200 疊：子彈沒地方放，領不了（不能說領到了結果子彈不見）
+  p.inv = [];
+  while (p.inv.length < capacity(p) - 3) p.inv.push(makeItem(world, 'helmet_hard'));
+  world.stash.items = [];
+  while (world.stash.items.length < 200) world.stash.items.push(makeItem(world, 'loot_vase'));
+  assert.match(claimAid(world, profile), /滿了/);
+  assert.equal(profile.aidOk, true);
   assert.equal(profile.aidOk, true, '沒領到，還可以再領');
 });

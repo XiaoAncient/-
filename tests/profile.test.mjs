@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { newProfile, sanitizeProfile, SAVE_VERSION, MIGRATIONS, STASH_SLOTS, START_MONEY, ensureBasics, loadoutValue, emptyLoadout } from '../src/sim/profile.js';
 import { REMOVED_ITEMS } from '../src/data/items.js';
+import { FREE_STACKS } from '../src/sim/stash.js';
 
 test('新存檔：有錢、有起始裝備和一點倉庫的東西', () => {
   const p = newProfile();
@@ -26,14 +27,16 @@ test('壞掉、亂改的存檔：不會出錯，只留下合理的部分', () =>
   const p = sanitizeProfile({
     version: SAVE_VERSION,
     money: 1e20,
-    stash: [{ id: '__proto__' }, { id: 'ammo_9mm', n: 1e9 }, { id: 'nope' }, ...Array(500).fill({ id: 'loot_can' })],
+    stash: [{ id: '__proto__' }, { id: 'ammo_9mm', n: 1e9 }, { id: 'nope' }, ...Array(500).fill({ id: 'loot_tape' }), ...Array(500).fill({ id: 'loot_can' })],
     loadout: { weapons: [{ id: 'armor_cloth' }], inv: 'x' },
     inRaid: 'yes',
   });
   assert.ok(p.money <= 1e9);
   assert.equal(p.stash[0].id, 'ammo_9mm');
   assert.ok(p.stash[0].n <= 60);
-  assert.equal(p.stash.length, STASH_SLOTS, '倉庫格數有上限');
+  // 佔格的照倉庫格數；子彈、貴重品不佔格，但最多 FREE_STACKS 疊
+  assert.equal(p.stash.filter((s) => s.id === 'loot_tape').length, STASH_SLOTS, '倉庫格數有上限');
+  assert.equal(p.stash.filter((s) => s.id === 'loot_can' || s.id === 'ammo_9mm').length, FREE_STACKS, '不佔格的也有上限');
   assert.equal(p.loadout.weapons[0], null, '放錯欄位的丟掉');
   assert.equal(p.inRaid, false);
 });

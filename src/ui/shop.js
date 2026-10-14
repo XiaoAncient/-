@@ -3,16 +3,17 @@ import { sortItems } from '../sim/inventory.js';
 import { benchRepairCost } from '../data/workbench.js';
 import { describe } from './inventory.js';
 import { buy, sell, sellPrice, buyPack, aidReady, claimAid, AID_TEXT } from '../sim/trader.js';
-import { repairables, repairAtBench, countMaterial, affixables, rerollAffixes, refineAffixes, craftAmmo, reloaderLevel, repairDiscount, dismantlables, dismantleMaterials, dismantleAt, dismantleRate, attachLevel, attachGuns, looseAttachments, attachTo, detachFrom, craftAttachment } from '../sim/bench.js';
+import { repairables, repairAtBench, countMaterial, affixables, rerollAffixes, refineAffixes, craftAmmo, reloaderLevel, repairDiscount, dismantlables, dismantleMaterials, dismantleAt, dismantleRate, attachLevel, attachGuns, looseAttachments, attachTo, detachFrom, craftAttachment, craftMed, medbayLevel } from '../sim/bench.js';
 import { ATT_SLOT_NAME, weaponSlots, attFits, attList, attEffectText } from '../data/attachments.js';
 import { ATT_RECIPES } from '../data/workbench.js';
-import { AMMO_RECIPES } from '../data/workbench.js';
+import { AMMO_RECIPES, MED_RECIPES } from '../data/workbench.js';
 import { AMMO, WEAPONS } from '../data/items.js';
 import { REROLL_COST, REFINE_COST, affixText } from '../data/affixes.js';
 import { UPGRADES, UPGRADE_KEYS, cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
 import { buyUpgrade, nextLevel } from '../sim/upgrades.js';
 import { readTabs, mapPage, guidePage } from './reader.js';
 import { insurable, premium, carried, insuredCount, insure, uninsure, claimInsurance, insMax, insRate } from '../sim/insurance.js';
+import { usedSlots } from '../sim/stash.js';
 
 // 安全屋的面板：和商人交易（trade）、工作檯（bench：修理、升級安全屋）。
 // 安全屋是這台電腦自己跑的（不連線），面板直接改玩家的背包、倉庫和錢，改完由 main.js 存檔。
@@ -173,7 +174,7 @@ export class ShopUI {
         return h;
       };
       right.append(head('你的背包（點一下賣）', 'sortinv'), this.grid(p.inv, 'inv', priceOf));
-      right.append(head(`倉庫（${stash.items.length}/${stash.capacity}）`, 'sortstash'), this.grid(stash.items, 'stash', priceOf));
+      right.append(head(`倉庫（${usedSlots(stash.items)}/${stash.capacity} 格，子彈、貴重品不佔格）`, 'sortstash'), this.grid(stash.items, 'stash', priceOf));
       E.body.replaceChildren(left, right);
       E.help.textContent = '格子下面的數字是價錢　貴重品、素材照原價收購，其他東西打折　身上裝備的東西要先卸到背包才能賣　ESC 或 E 關閉';
     } else if (this.tab === 'affix') {
@@ -184,6 +185,10 @@ export class ShopUI {
       E.title.textContent = '工作檯';
       E.body.replaceChildren(this.benchWrap(this.craftList()));
       E.help.textContent = '裝彈台幾級，就做得出幾階的子彈　幾階的子彈就要幾個火藥，高穿甲彈還要 1 個碳化鎢彈芯　素材先從背包拿，不夠再從倉庫拿　做好的放進背包，放不下就放倉庫　ESC 或 E 關閉';
+    } else if (this.tab === 'med') {
+      E.title.textContent = '工作檯';
+      E.body.replaceChildren(this.benchWrap(this.medList()));
+      E.help.textContent = '醫療站幾級，就做得出幾級的醫療品　素材先從背包拿，不夠再從倉庫拿（用醫療品當素材的也一樣）　做好的放進背包，放不下就放倉庫　滑鼠移到格子上看效果　ESC 或 E 關閉';
     } else if (this.tab === 'attach') {
       E.title.textContent = '工作檯';
       E.body.replaceChildren(this.benchWrap(this.attachList()));
@@ -279,7 +284,7 @@ export class ShopUI {
   // 工作檯的分頁按鈕
   tabs() {
     const bar = el('div', 'bench-tabs');
-    for (const [k, name] of [['repair', '修理護甲'], ['affix', '改造詞條'], ['attach', '配件'], ['ammo', '做子彈'], ['dismantle', '分解'], ['upgrade', '升級安全屋']]) {
+    for (const [k, name] of [['repair', '修理護甲'], ['affix', '改造詞條'], ['attach', '配件'], ['ammo', '做子彈'], ['med', '做醫療品'], ['dismantle', '分解'], ['upgrade', '升級安全屋']]) {
       const b = el('button', `bench-tab${this.tab === k ? ' on' : ''}`, name);
       b.dataset.kind = 'tab';
       b.dataset.tab = k;
@@ -368,6 +373,41 @@ export class ShopUI {
       const ok = lv >= a.tier;
       const btn = el('button', 'bench-go', ok ? '做' : `要 ${a.tier} 級`);
       btn.dataset.kind = 'craft';
+      btn.dataset.id = id;
+      btn.disabled = !ok;
+      row.append(btn);
+      list.append(row);
+    }
+    return list;
+  }
+
+  // 做醫療品：醫療站幾級就做得出幾級的（配方在 data/workbench.js 的 MED_RECIPES）
+  medList() {
+    const p = this.world.player;
+    const stash = this.world.stash;
+    const lv = medbayLevel(this.profile);
+    const u = UPGRADES.medbay;
+    const list = el('div', 'bench-list');
+    const have = (id) => countMaterial(p, stash, id);
+    list.append(el('div', 'bench-cost', `布 ${have('loot_cloth')}　醫用酒精 ${have('loot_alcohol')}　草藥 ${have('loot_herb')}　藥品原料 ${have('loot_chem')}（背包＋倉庫）　${u.name} ${lv} 級`));
+    if (lv <= 0) {
+      const l1 = u.levels[0];
+      list.append(el('div', 'bench-cost', `還沒有${u.name}：到「升級安全屋」分頁蓋（${[money(l1.money), ...Object.entries(l1.mats).map(([id, n]) => `${ITEMS[id].name} ${n}`)].join('、')}）`));
+    }
+    list.append(el('div', 't-desc', '布：醫療櫃、櫃子、木箱、藏匿點常常有，商人也有賣。醫用酒精：醫療櫃、櫃子，醫院、療養院最多，商人偶爾有賣。草藥：野外的藏匿點最多。藥品原料：醫療櫃偶爾有，醫院、精神病院、療養院比較多，傭兵身上也可能有。'));
+    for (const [id, r] of Object.entries(MED_RECIPES)) {
+      const d = ITEMS[id];
+      const ok = lv >= r.lv;
+      const row = el('div', `bench-row${ok ? '' : ' dim'}`);
+      row.append(this.cell({ id, n: r.n }, { kind: 'medrecipe', id, n: String(r.n) }));
+      const info = el('div', 'bench-info');
+      const name = el('div', 'bench-name', `${d.name}${r.n > 1 ? ` ×${r.n}` : ''}`);
+      name.style.color = RARITY[d.rarity].color;
+      info.append(name, el('div', '', `${d.desc}　背包＋倉庫有 ${have(id)} 個`));
+      info.append(el('div', 'bench-cost', [money(r.money), ...Object.entries(r.mats).map(([m, n]) => `${ITEMS[m].name} ${have(m)}/${n}`)].join('、')));
+      row.append(info);
+      const btn = el('button', 'bench-go', ok ? '做' : `要 ${r.lv} 級`);
+      btn.dataset.kind = 'craftmed';
       btn.dataset.id = id;
       btn.disabled = !ok;
       row.append(btn);
@@ -561,7 +601,7 @@ export class ShopUI {
       const err = claimAid(this.world, this.profile);
       this.say(err ?? `領到了：${AID_TEXT}`, Boolean(err));
     } else if (k === 'tab') {
-      this.tab = ['upgrade', 'affix', 'attach', 'ammo', 'dismantle'].includes(t.dataset.tab) ? t.dataset.tab : 'repair';
+      this.tab = ['upgrade', 'affix', 'attach', 'ammo', 'med', 'dismantle'].includes(t.dataset.tab) ? t.dataset.tab : 'repair';
       this.say('');
     } else if (k === 'reroll' || k === 'refine') {
       const uid = Number(t.dataset.uid);
@@ -580,6 +620,11 @@ export class ShopUI {
       if (!gun || !part || !ITEMS[part]) return;
       const err = k === 'attslot' ? detachFrom(this.world, this.profile, uid, t.dataset.slot) : attachTo(this.world, this.profile, uid, part);
       this.say(err ?? `${ITEMS[gun.id].name}：${k === 'attslot' ? '拆下' : '裝上'}${ITEMS[part].name}`, Boolean(err));
+    } else if (k === 'craftmed') {
+      const id = t.dataset.id;
+      const res = craftMed(this.world, this.profile, id);
+      if (res.err) this.say(res.err, true);
+      else this.say(`做好了：${ITEMS[id].name} ×${res.n}${res.toStash ? '（背包放不下的放進倉庫）' : ''}`);
     } else if (k === 'craftatt') {
       const id = t.dataset.id;
       const res = craftAttachment(this.world, this.profile, id);
@@ -619,6 +664,7 @@ export class ShopUI {
     const k = t.dataset.kind;
     const uid = Number(t.dataset.uid);
     if (k === 'recipe') return Object.hasOwn(AMMO_RECIPES, t.dataset.id) ? { it: { id: t.dataset.id, n: Number(t.dataset.n) || 1 }, price: '' } : null;
+    if (k === 'medrecipe') return Object.hasOwn(MED_RECIPES, t.dataset.id) ? { it: { id: t.dataset.id, n: Number(t.dataset.n) || 1 }, price: '' } : null;
     if (k === 'attrecipe' || k === 'attach') {
       const id = k === 'attach' ? t.dataset.att : t.dataset.id;
       return ITEMS[id]?.cat === 'attachment' ? { it: { id, n: 1 }, price: '' } : null;
@@ -640,7 +686,7 @@ export class ShopUI {
   onHover(e) {
     if (!this.world || !this.open) return;
     const t = e.target.closest('[data-kind]');
-    const found = t && !['repair', 'tab', 'upgrade', 'reroll', 'refine', 'craft', 'craftatt', 'aid', 'dismantle', 'ins', 'unins', 'insback', 'rtab'].includes(t.dataset.kind) ? this.itemAt(t) : null;
+    const found = t && !['repair', 'tab', 'upgrade', 'reroll', 'refine', 'craft', 'craftatt', 'craftmed', 'aid', 'dismantle', 'ins', 'unins', 'insback', 'rtab'].includes(t.dataset.kind) ? this.itemAt(t) : null;
     if (!found) return this.hideTip();
     const { it, price } = found;
     const d = ITEMS[it.id];

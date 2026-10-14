@@ -1140,7 +1140,12 @@ function runAutotest() {
       renderer.setWorld(world);
       hud.setWorld(world);
       if (params.get('shop')) shop.show(params.get('shop'), params.get('sub')); // sub：地圖桌、筆記的哪一頁
-      if (['upgrade', 'affix', 'attach', 'ammo', 'dismantle'].includes(params.get('tab'))) shop.tab = params.get('tab');
+      if (['upgrade', 'affix', 'attach', 'ammo', 'med', 'dismantle'].includes(params.get('tab'))) shop.tab = params.get('tab');
+      // 做醫療品的畫面：醫療站 2 級、身上有一些布、草藥、酒精
+      if (params.get('tab') === 'med') {
+        profile.upgrades.medbay = 2;
+        world.player.inv.push(makeItem(world, 'loot_cloth', 5), makeItem(world, 'loot_herb', 4), makeItem(world, 'loot_alcohol', 1));
+      }
       // 配件的畫面：配件台 3 級、手上的槍裝了紅點、背包和倉庫有幾個配件
       if (params.get('tab') === 'attach') {
         profile.upgrades.attach = 3;

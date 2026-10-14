@@ -2,6 +2,7 @@ import { ITEMS, REMOVED_ITEMS, MEDS } from '../data/items.js';
 import { STARTER_LOADOUT, sanitizeLoadout, cleanItem, buildLoadout, dumpLoadout } from './loadout.js';
 import { makeItem } from './inventory.js';
 import { cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
+import { isFree, FREE_STACKS } from './stash.js';
 
 // 玩家的存檔（純資料，存在每個人自己電腦的「文件\霧嵐林場\存檔」）：
 //   money 錢、stash 倉庫、loadout 身上的裝備、stats 戰績、trader 商人的貨、inRaid 是不是在一局裡、upgrades 安全屋升級的等級
@@ -76,12 +77,16 @@ export function sanitizeProfile(raw) {
   let money = int(r.money, 0, MAX_MONEY, START_MONEY);
   const upgrades = cleanUpgrades(r.upgrades);
   const slots = Math.min(MAX_STASH, stashSlots({ upgrades }));
-  const stashRaw = Array.isArray(r.stash) ? r.stash.slice(0, MAX_STASH * 2) : [];
+  const stashRaw = Array.isArray(r.stash) ? r.stash.slice(0, (MAX_STASH + FREE_STACKS) * 2) : [];
   const stash = [];
+  // 子彈、貴重品不佔格（另外最多 FREE_STACKS 疊），其他的照倉庫格數
+  let used = 0;
+  let free = 0;
   for (const it of stashRaw) {
     money += refund(it);
     const c = cleanItem(it);
-    if (c && stash.length < slots) stash.push(c);
+    if (!c) continue;
+    if (isFree(c.id) ? free++ < FREE_STACKS : used++ < slots) stash.push(c);
   }
   const lr = isObj(r.loadout) ? r.loadout : {};
   for (const k of ['melee', 'armor', 'helmet', 'backpack']) money += refund(lr[k]);

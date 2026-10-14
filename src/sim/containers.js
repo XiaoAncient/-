@@ -1,6 +1,6 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS } from '../data/loot.js';
 import { ATTACHMENTS } from '../data/items.js';
 import { attFits } from '../data/attachments.js';
 import { B, CONTAINER_KIND, REACH_BLOCK } from './tiles.js';
@@ -11,6 +11,7 @@ import { lockAt, keyFor } from './doors.js';
 import { AFFIX_CATS, FOUND_AFFIX_CHANCE, rollAffixes } from '../data/affixes.js';
 import { weaponStats } from './stats.js';
 import { zombieTargetAt } from './zombies.js';
+import { slotsLeft } from './stash.js';
 
 // 容器（純邏輯）：地圖上的木箱、櫃子…、倒下的人、丟在地上的東西。
 // 容器：{ id, kind, x, y, tile?, items: [...], revealed: 已揭露幾件, searchT: 目前這件搜了多久 }
@@ -196,6 +197,27 @@ export function rollNewFinds(world, rng) {
   }
 }
 
+// 0.39：做醫療品的素材（布、醫用酒精、草藥、藥品原料）：每個容器、醫院這些建築、敵人身上另外擲
+// （用自己的亂數，原本的內容不受影響；放在最後面）
+export function rollMedMats(world, rng) {
+  const roll = (list, out) => {
+    for (const r of list ?? []) {
+      if (!rng.chance(r.chance)) continue;
+      out.push(makeItem(world, r.id, rng.int(r.n[0], r.n[1])));
+    }
+  };
+  const sites = (world.buildings ?? []).filter((b) => Object.hasOwn(MED_SITE, b.name));
+  for (const c of world.containers) {
+    if (c.tile === undefined) continue;
+    roll(MED_LOOT[c.kind], c.items);
+    const b = sites.find((s) => c.x > s.x && c.x < s.x + s.w && c.y > s.y && c.y < s.y + s.h);
+    if (b) roll(MED_SITE[b.name][c.kind], c.items);
+  }
+  for (const e of world.entities) {
+    if (e.kind === 'npc' && MED_DROPS[e.type]) roll(MED_DROPS[e.type], (e.carry ??= []));
+  }
+}
+
 // 開場時替地圖上每個可搜刮的地物產生內容（依種子，每次都一樣）
 export function setupContainers(world, rng) {
   const map = world.map;
@@ -229,12 +251,12 @@ export function makeCorpseContainer(world, e) {
   return addContainer(world, { kind: 'corpse', entityId: e.id, x: e.x, y: e.y, items, name: e.name });
 }
 
-// 放進安全屋的倉庫：同種的先疊上去，剩下的開新格子。放不下回傳 false（什麼都不動）
+// 放進安全屋的倉庫：同種的先疊上去，剩下的開新格子（子彈、貴重品不佔格數，見 stash.js）。放不下回傳 false（什麼都不動）
 export function putInStash(stash, it) {
   const d = ITEMS[it.id];
   let free = 0;
   for (const s of stash.items) if (sameStack(s, it) && d.stack > 1) free += d.stack - s.n;
-  const slots = (stash.capacity ?? MAX_CONTAINER_ITEMS) - stash.items.length;
+  const slots = slotsLeft({ items: stash.items, capacity: stash.capacity ?? MAX_CONTAINER_ITEMS }, it.id);
   if (free < it.n && slots <= 0) return false;
   let left = it.n;
   for (const s of stash.items) {

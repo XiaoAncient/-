@@ -14,6 +14,7 @@ import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret } from './zombies.js';
 import { cleanPing, doPing } from './ping.js';
+import { hasRoomFor, isFree, slotsLeft } from './stash.js';
 
 const LOOT_RANGE = 2.0; // 離容器超過這麼遠就自動關掉搜刮
 const MAX_ACTIONS = 16; // 每個遊戲步最多處理幾個介面指令
@@ -420,7 +421,7 @@ export function applyAction(world, p, a) {
           return;
         }
       }
-      if (looting.items.length >= (looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : '放不下了');
+      if (!hasRoomFor(looting, it.id, looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : '放不下了');
       list.splice(invIndex, 1);
       looting.items.splice(looting.revealed, 0, it); // 放進去的東西不用再搜
       looting.revealed++;
@@ -748,6 +749,12 @@ function swapItems(world, p, a, looting) {
   } else {
     const secure = p.secure;
     if ((lb === secure && !canSecure(x.id)) || (la === secure && !canSecure(y.id))) return fail(world, p, '安全包只放得下小東西（貴重品、素材、鑰匙、醫療、彈藥、投擲物、修理工具）');
+    // 倉庫：子彈、貴重品不佔格。換進去的和換出來的一種佔格、一種不佔格時，換進去的那種要還有空位
+    if (box && looting.kind === 'stashbox' && (la === box || lb === box)) {
+      const into = la === box ? y : x;
+      const out = la === box ? x : y;
+      if (isFree(into.id) !== isFree(out.id) && slotsLeft(looting, into.id) <= 0) return fail(world, p, '倉庫滿了');
+    }
     if (p.using && (p.using.uid === x.uid || p.using.uid === y.uid)) cancelUse(p);
     la[i] = y;
     lb[j] = x;
@@ -781,7 +788,7 @@ function slotTo(world, p, a, looting) {
   if (p.inv.length > capacity(p) - extraSlots(it)) return fail(world, p, '拿掉之後背包放不下這麼多東西');
   if (a.to === 'store') {
     if (!looting || a.c !== looting.id) return;
-    if (looting.items.length >= (looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : '放不下了');
+    if (!hasRoomFor(looting, it.id, looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : '放不下了');
     detachSlot(p, a.slot);
     looting.items.splice(looting.revealed, 0, it);
     looting.revealed++;

@@ -61,6 +61,21 @@ export const ATT_RECIPES = {
   att_scope: { lv: 3, money: 1600, mats: { loot_radio: 2, loot_core: 1 } },
 };
 
+// ---------- 做醫療品（工作檯的「做醫療品」分頁，醫療站 1～3 級） ----------
+// lv：醫療站要幾級　n：做出幾個。規則和做子彈一樣：光是錢就比做出來的賣給商人拿到的多（不能拿來賺錢），
+// 加上素材（照原價算）比跟商人買便宜一點。素材有新的（布、醫用酒精、草藥、藥品原料），也有用便宜的醫療品做好的
+export const MED_RECIPES = {
+  med_bandage: { lv: 1, n: 2, money: 100, mats: { loot_cloth: 2 } },
+  med_splint: { lv: 1, n: 1, money: 60, mats: { loot_cloth: 1, loot_tape: 1 } },
+  med_tourniquet: { lv: 1, n: 1, money: 160, mats: { loot_cloth: 2, loot_tape: 1 } },
+  med_painkiller: { lv: 2, n: 1, money: 220, mats: { loot_herb: 2 } },
+  med_energy: { lv: 2, n: 1, money: 140, mats: { loot_herb: 3 } },
+  med_firstaid: { lv: 2, n: 1, money: 360, mats: { med_bandage: 2, loot_alcohol: 1 } },
+  med_military: { lv: 3, n: 1, money: 1860, mats: { med_firstaid: 1, loot_chem: 1, loot_alcohol: 1 } },
+  med_adrenaline: { lv: 3, n: 1, money: 1280, mats: { loot_chem: 2 } },
+  med_surgery: { lv: 3, n: 1, money: 2600, mats: { med_military: 1, loot_chem: 2, loot_alcohol: 2 } },
+};
+
 // ---------- 分解（工作檯的「分解」分頁） ----------
 // 把用不到的東西拆成素材。拆出來的素材總共值「賣價 × 比例」，一定比直接賣給商人少（素材照原價收購）；
 // 好處是升級、修理缺的素材自己拆得出來。工具組升級會提高比例、降低修理費。
