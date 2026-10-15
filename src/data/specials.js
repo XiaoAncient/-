@@ -13,7 +13,7 @@ export const SPECIALS = {
   fog: { name: '濃霧回合', hint: '起霧了：看得到的範圍剩一半，霧裡全是隱形屍', from: 9, type: 'shade', count: 0.8, view: 0.5 },
   silent: { name: '靜音回合', hint: '殭屍看不見，只聽聲音：開槍、跑步會被聽到，蹲著走、用刀比較安全', from: 9 },
   horde: { name: '屍潮回合', hint: '殭屍一直衝進來：撐過 60 秒就好', from: 10, dur: 60, gap: 0.35, hp: 0.8 },
-  blackout: { name: '停電回合', hint: '停電了！能力飲料機、強化台、陷阱都不能用：去停屍間把發電機重開', from: 10, power: true, view: 0.65 },
+  blackout: { name: '停電回合', hint: '停電了！連 3 回合都沒有電、發電機修不好：能力飲料機、強化台、陷阱都不能用', from: 10, power: true, view: 0.65, rounds: 3 },
 };
 export const SPECIAL_KINDS = Object.keys(SPECIALS);
 

@@ -143,7 +143,7 @@ export const ENEMIES = {
     spit: { name: '吐酸屍的酸液', min: 3, max: 9, windup: 0.6, speed: 9, radius: 1.3, dur: 6, dps: 10, cooldown: 5 },
   },
   armored: {
-    name: '盔甲屍', beast: true, horde: true, desc: '殭屍模式：第 9 回合開始出現。穿著防暴裝甲（2 級），手槍、普通子彈打身體幾乎沒用；頭沒有保護，打頭。',
+    name: '盔甲屍', beast: true, horde: true, desc: '殭屍模式：第 9 回合開始出現。穿著防暴裝甲（2 級）：打身體先打在防彈衣上（手槍、普通子彈幾乎沒用），防彈衣吃滿跟牠的生命一樣多的傷害才會壞掉，壞了之後才扣得到血；頭沒有保護，打頭最快。',
     hp: 60, radius: 0.36, speed: 2.4, walk: 0.8, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, hide: 2, headHide: 0, headWeak: 0.35,
     attack: { name: '盔甲屍的撲咬', damage: 40, reach: 0.75, windup: 0.45, recover: 1.1, bleed: 0 },
   },
@@ -189,7 +189,14 @@ export const ENEMIES = {
     name: '勾人屍', beast: true, horde: true, desc: '殭屍模式：第 10 回合開始出現。手上綁著一條鐵鍊和肉鉤，在幾格外舉手（地上一條紅線）把鉤子丟過來：被勾到的人會被拉過去，不能走，但可以開槍；打牠打夠痛就會鬆開。看到紅線就往旁邊閃。',
     hp: 70, radius: 0.34, speed: 2.6, walk: 1, turn: 5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
     attack: { name: '勾人屍的抓咬', damage: 25, reach: 0.75, windup: 0.4, recover: 1, bleed: 0 },
-    hook: { name: '勾人屍的肉鉤', min: 3.5, max: 10, windup: 0.8, speed: 16, pull: 4.5, damage: 30, breakHp: 0.3, maxPull: 3.5, cooldown: 6 },
+    hook: { name: '勾人屍的肉鉤', min: 3.5, max: 10, windup: 0.8, speed: 24, pull: 4.5, damage: 30, breakHp: 0.3, maxPull: 3.5, cooldown: 6 },
+  },
+  // ---- 0.47 ----
+  // fireproof：不怕火（汽油彈、火焰塔、火牆陷阱都燒不到；火焰塔一下只扣 1 點）
+  fireman: {
+    name: '防火屍', beast: true, horde: true, fireproof: true, desc: '殭屍模式：第 8 回合開始出現。穿著消防隊的防火衣、戴著頭盔、背著氧氣瓶，不怕火：汽油彈、火牆陷阱燒不到牠，火焰塔一下只扣 1 點（範圍裡有別的殭屍時先燒別的），要用子彈打。',
+    hp: 70, radius: 0.36, speed: 2.4, walk: 0.9, turn: 4, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '防火屍的撲咬', damage: 35, reach: 0.75, windup: 0.45, recover: 1.1, bleed: 0 },
   },
   // ---- 殭屍模式的小 Boss（zboss: 'mini'：第 5、15、25、35、45 回合隨機一種，可以重複；生命照回合、人數另外算，見 zombies.js 的 BOSS） ----
   // summon：每隔 every 秒叫 n 隻殭屍從地上爬出來，和你保持 keep 格的距離

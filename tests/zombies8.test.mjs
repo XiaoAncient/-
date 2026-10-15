@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, stepWorldMulti, emptyInput, addPlayer } from '../src/sim/world.js';
-import { openBuyDoor, giveWeapon, ZM } from '../src/sim/zombies.js';
+import { openBuyDoor, giveWeapon, ZM, roundHp } from '../src/sim/zombies.js';
 import { B } from '../src/sim/tiles.js';
 import { BUY_DOORS, ASYLUM_SPAWNS, TRAP, TRAPS, trapZone, PERK_SPOTS, PERKS } from '../src/data/asylum.js';
 import { findInteractable } from '../src/sim/containers.js';
@@ -51,7 +51,7 @@ function zombieAt(world, type, x, y, extra = {}) {
   return e;
 }
 
-test('陷阱：門旁邊的牆上有開關；門要打開、要有電；1000 分開 30 秒，走進門口的殭屍直接死（不算分數），Boss 只扣一點，人也會受傷；之後冷卻 60 秒', () => {
+test('陷阱：門旁邊的牆上有開關；門要打開、要有電；1000 分開 30 秒，走進門口的殭屍慢慢扣血（0.47：不會馬上死；不算分數），Boss 扣得少，人也會受傷；之後冷卻 60 秒', () => {
   const world = calm(5, false);
   const p = world.player;
   p.pts = 10000;
@@ -78,11 +78,15 @@ test('陷阱：門旁邊的牆上有開關；門要打開、要有電；1000 分
   const z = trapZone(def);
   const cx = (z.x0 + z.x1 + 1) / 2;
   const cy = (z.y0 + z.y1 + 1) / 2;
-  const a = zombieAt(world, 'zombie', cx, cy);
+  world.zm.round = 10;
+  const zhp = Math.round(roundHp(10));
+  const a = zombieAt(world, 'zombie', cx, cy, { hp: zhp, maxHp: zhp, lastHp: zhp });
   const boss = zombieAt(world, 'butcher', cx, cy - 0.6, { zboss: 'mini', hp: 4000, maxHp: 4000 });
   const pts = p.pts;
-  steps(world, 2);
-  assert.ok(a.dead, '殭屍死了');
+  steps(world, Math.ceil(SIM_HZ * 0.6));
+  assert.ok(!a.dead && a.hp < zhp, `不會馬上死，慢慢扣血（${Math.round(a.hp)}/${zhp}）`);
+  steps(world, Math.ceil(SIM_HZ * (1 / TRAP.dps)));
+  assert.ok(a.dead, '一直站在裡面就死了');
   assert.equal(p.pts, pts, '陷阱打死的不算分數');
   steps(world, SIM_HZ);
   assert.ok(!boss.dead && boss.hp < 4000 && boss.hp > 3000, `Boss 只扣一點（${boss.hp}）`);

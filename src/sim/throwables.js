@@ -274,7 +274,7 @@ function updateFires(world, dt) {
       if (Math.hypot(e.x - f.x, e.y - f.y) > f.radius + (e.radius ?? 0.3) * 0.5) continue;
       if (!lineClear(world.map, BULLETPROOF, f.x, f.y, e.x, e.y)) continue;
       dealDamage(world, e, def.damage, source, def, { fire: true, bleed: 0 });
-      if (!e.dead && !e.downed) setBurn(world, e, f.item, source); // 這一下被燒倒的不會再著火
+      if (!e.dead && !e.downed && !e.fireImmune) setBurn(world, e, f.item, source); // 這一下被燒倒的不會再著火；不怕火的（焚化爐屍、防火屍）點不著
     }
   }
   world.fires = world.fires.filter((f) => f.t < f.dur);

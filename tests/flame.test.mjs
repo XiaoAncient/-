@@ -43,10 +43,12 @@ function spawnAt(world, type, x, y, extra = {}) {
   e.speed = e.baseSpeed = extra.speed ?? 0;
   return e;
 }
-function withFlame(world, fuel = FLAME.fuel) {
+// lv：等級（0.47 起買來是 Lv1；這裡的測試看的是原本的強度 = Lv5）
+function withFlame(world, fuel = FLAME.fuel, lv = 5) {
   const p = world.player;
   p.zturret = 2;
   p.zturretFuel = fuel;
+  p.zturretLv = lv;
   steps(world, 1, { placePressed: true });
   const k = world.zm.turrets.find((q) => q.kind === 'flame');
   assert.ok(k, '放好了');

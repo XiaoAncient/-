@@ -21,10 +21,10 @@ import { generateMap } from '../src/sim/mapgen.js';
 import { generateMine } from '../src/sim/mapgen_mine.js';
 import { generateCity } from '../src/sim/mapgen_city.js';
 import { MAPS } from '../src/data/maps.js';
-import { ZM, BOX_POOL, roundCount, roundHp, reserveFor, dogCount, ammoBoxPrice, blastMul, TURRET, FLAME, turretDamage, BOSS, MINI_BOSSES, BIG_BOSSES, FINAL_BOSS, bossHp } from '../src/sim/zombies.js';
+import { ZM, BOX_POOL, roundCount, roundHp, reserveFor, dogCount, ammoBoxPrice, blastMul, TURRET, FLAME, turretDamage, BOSS, MINI_BOSSES, BIG_BOSSES, FINAL_BOSS, bossHp, TURRET_LV, SPECIAL_SPEED } from '../src/sim/zombies.js';
 import { PAP } from '../src/sim/stats.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../src/data/specials.js';
-import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, FLAME_SPOT, FLAME_PRICE, FLAME_FIX, FLAME_FUEL, TRAP, TRAPS } from '../src/data/asylum.js';
+import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, FLAME_SPOT, FLAME_PRICE, FLAME_FIX, FLAME_FUEL, TRAP, TRAPS, TURRET_UP, FLAME_UP, TURRET_MAX_LV } from '../src/data/asylum.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
 import { STOCK_TABLE, SELL_RATE, buyPack, sellPrice } from '../src/sim/trader.js';
@@ -477,7 +477,7 @@ export function buildItemList() {
   L.push('');
   L.push('爆炸（手榴彈、榴彈、誘餌娃娃）打殭屍跟著回合變強：正中央大約炸死一隻同回合的霧屍（霧光槍不算）。');
   L.push('');
-  L.push(`場上最多 ${ZM.maxAlive} 隻。窗戶 ${WINDOWS.length} 扇，每扇兩格寬、每格 6 片木板（一格一次一隻，一扇窗最多兩隻一起拆、一起爬進來）。`);
+  L.push(`場上${Number.isFinite(ZM.maxAlive) ? `最多 ${ZM.maxAlive} 隻` : '的殭屍沒有上限'}。特殊殭屍（霧屍、野狗以外的）跑得比原本的速度快 ${Math.round((SPECIAL_SPEED - 1) * 100)}%。窗戶 ${WINDOWS.length} 扇，每扇兩格寬、每格 6 片木板（一格一次一隻，一扇窗最多兩隻一起拆、一起爬進來）。`);
   L.push('');
   L.push(table(['殭屍', '說明'], Object.entries(ENEMIES).filter(([type, e]) => (e.horde && !e.ot) || type === 'zombie').map(([, e]) => [e.name, e.horde ? e.desc : '殭屍模式：最多的那一種。前幾回合用走的，後面開始有小跑、跑的。'])));
   L.push('');
@@ -512,7 +512,9 @@ export function buildItemList() {
   L.push(`穿透：子彈打穿殭屍之後繼續飛，最多再打表上的隻數，每穿一隻傷害 ×${PIERCE.falloff}。`);
   L.push('');
   L.push(`機槍塔箱：在${areaOf(TURRET_SPOT)}，${TURRET_PRICE} 分買一座機槍塔（每個人最多一座：身上的、場上的都算），按 B 放在面前：自動打 ${TURRET.range} 格內看得到的殭屍，每分鐘 ${TURRET.rpm} 發，沒有時間限制。殭屍會打它（離殭屍 ${TURRET.aggro} 格內、比最近的人還近就先打機槍塔；一下扣那隻殭屍咬人的傷害，爆屍爆炸 ×${TURRET.blast}），生命 ${TURRET.hp}，打壞了就不會動，走過去按 E 修理（${TURRET_FIX} 分，誰修都可以）。沒壞的時候站在旁邊按 B 收回來（血不會回）。打 Boss（加班回合的 AI wang、同事也算）傷害 ×${TURRET.bossMul}。打死的分數算放的人的。一發的傷害跟著回合變強：第 1 回合 ${Math.round(turretDamage(1))}、第 20 回合 ${Math.round(turretDamage(20))}、第 50 回合 ${Math.round(turretDamage(50))}。`);
-  L.push(`火焰塔箱（0.45）：在${areaOf(FLAME_SPOT)}，${FLAME_PRICE} 分買一座火焰塔（和機槍塔分開算：每種每個人最多一座；身上一次只帶得了一座），按 B 放在面前：轉向 ${FLAME.range} 格內最近的殭屍噴火（轉得比機槍塔慢；有小怪就先打小怪，只有 Boss 才打 Boss），前方 ${FLAME.cone * 2} 度扇形裡的殭屍每 ${FLAME.tick} 秒燒一次，一下是同一回合霧屍生命的 ${Math.round(FLAME.dmg * 100)}%（最少 ${FLAME.minDmg}）；燒到的著火 ${FLAME.burn.t} 秒（每秒霧屍生命的 ${Math.round(FLAME.burn.dps * 100)}%）、變慢 ${FLAME.slow.t} 秒（速度 ×${FLAME.slow.mul}，Boss ×${FLAME.slow.boss}）。打 Boss 傷害 ×${FLAME.bossMul}；焚化爐屍不怕火：不會著火、不會變慢，一下只扣 ${FLAME.immune} 點。燒到的不算「打中」的分數，打死照算。一隻的傷害：第 10 回合每秒約 ${Math.round(Math.max(FLAME.minDmg, roundHp(10) * FLAME.dmg) / FLAME.tick + roundHp(10) * FLAME.burn.dps)}（機槍塔約 ${Math.round(turretDamage(10) * TURRET.rpm / 60)}），但一次燒好幾隻。燃料 ${FLAME.fuel} 秒（噴火的時候才用），用完就停，按 E 加滿（${FLAME_FUEL} 分）。生命 ${FLAME.hp}，壞了按 E 修理（${FLAME_FIX} 分），其他和機槍塔一樣。`);
+  L.push(`升級（0.47）：機槍塔、火焰塔買來是 Lv1，站在旁邊按 E 升級（誰升都可以；壞了要先修，火焰塔燃料不到九成先加燃料），最高 Lv${TURRET_MAX_LV}，收回再放下等級不變。機槍塔、火焰塔寫的數值都是 Lv${TURRET_MAX_LV}（Lv1 的轉速、射速、傷害照下表打折）。`);
+  L.push(table(['等級', '轉速', '射速（火焰塔：多久燒一次）', '傷害（火焰塔的著火也是）', '機槍塔升到這一級', '火焰塔升到這一級'], TURRET_LV.turn.map((_, i) => [`Lv${i + 1}`, `×${TURRET_LV.turn[i]}`, `×${TURRET_LV.rate[i]}`, `×${TURRET_LV.dmg[i]}`, i ? `${TURRET_UP[i - 1]} 分` : '買來就是', i ? `${FLAME_UP[i - 1]} 分` : '買來就是'])));
+  L.push(`火焰塔箱（0.45）：在${areaOf(FLAME_SPOT)}，${FLAME_PRICE} 分買一座火焰塔（和機槍塔分開算：每種每個人最多一座；身上一次只帶得了一座），按 B 放在面前：轉向 ${FLAME.range} 格內最近的殭屍噴火（轉得比機槍塔慢；有小怪就先打小怪，只有 Boss 才打 Boss），前方 ${FLAME.cone * 2} 度扇形裡的殭屍每 ${FLAME.tick} 秒燒一次，一下是同一回合霧屍生命的 ${Math.round(FLAME.dmg * 100)}%（最少 ${FLAME.minDmg}）；燒到的著火 ${FLAME.burn.t} 秒（每秒霧屍生命的 ${Math.round(FLAME.burn.dps * 100)}%）、變慢 ${FLAME.slow.t} 秒（速度 ×${FLAME.slow.mul}，Boss ×${FLAME.slow.boss}）。打 Boss 傷害 ×${FLAME.bossMul}；焚化爐屍、防火屍不怕火：不會著火、不會變慢，一下只扣 ${FLAME.immune} 點（範圍裡有別的小怪時先燒別的）。燒到的不算「打中」的分數，打死照算。一隻的傷害：第 10 回合每秒約 ${Math.round(Math.max(FLAME.minDmg, roundHp(10) * FLAME.dmg) / FLAME.tick + roundHp(10) * FLAME.burn.dps)}（機槍塔約 ${Math.round(turretDamage(10) * TURRET.rpm / 60)}），但一次燒好幾隻。燃料 ${FLAME.fuel} 秒（噴火的時候才用），用完就停，按 E 加滿（${FLAME_FUEL} 分）。生命 ${FLAME.hp}，壞了按 E 修理（${FLAME_FIX} 分），其他和機槍塔一樣。`);
   L.push('');
   L.push(`小 Boss：第 5、15、25、35、45 回合，${MINI_BOSSES.map((t) => ENEMIES[t].name).join('、')}隨機一種（可以重複），回合開始 ${BOSS.delay} 秒後出現在開著的區域裡；一般的殭屍照常來。生命是同一回合霧屍的 ${BOSS.miniHp} 倍（多一個人 +${Math.round(BOSS.perMate * 100)}%）。Boss 沒死這一回合不會結束；打死牠的人 +${BOSS.kill} 分，掉一個彈藥補滿。一擊必殺、全場爆炸、誘餌娃娃對 Boss 沒用，氣爆炮震不動牠。`);
   L.push('');
@@ -522,7 +524,7 @@ export function buildItemList() {
   L.push('');
   L.push(table(['大 Boss 回合', '一個人', '兩個人', '四個人'], [10, 20, 30, 40, 50].map((r) => [r === 50 ? '50（最終）' : r, bossHp(r, 1, r === 50 ? 'final' : 'big'), bossHp(r, 2, r === 50 ? 'final' : 'big'), bossHp(r, 4, r === 50 ? 'final' : 'big')])));
   L.push('');
-  L.push(`陷阱：每一扇堵住的門（${TRAPS.map((t) => `${t.door} ${t.kind === 'fire' ? '火牆' : '電網'}`).join('、')}）旁邊的牆上有開關。門打開了、有電才能開：${TRAP.price} 分開 ${TRAP.dur} 秒，關掉之後要等 ${TRAP.cool} 秒才能再開。開著的時候，殭屍走進門口那一塊（門的兩格和前後各一格）就死（Boss 每 0.5 秒扣 ${Math.round(TRAP.bossPct * 100)}% 的生命），人走進去每秒扣 ${TRAP.hurt}。陷阱打死的不算分數。`);
+  L.push(`陷阱：每一扇堵住的門（${TRAPS.map((t) => `${t.door} ${t.kind === 'fire' ? '火牆' : '電網'}`).join('、')}）旁邊的牆上有開關。門打開了、有電才能開：${TRAP.price} 分開 ${TRAP.dur} 秒，關掉之後要等 ${TRAP.cool} 秒才能再開。開著的時候，門口那一塊（門的兩格和前後各一格）裡的殭屍每 ${TRAP.tick} 秒扣一次血、不會馬上死：每秒扣同一回合霧屍生命的 ${Math.round(TRAP.dps * 100)}%（走路的大概走到另一邊就死了，跑的過得去），Boss 每秒扣 ${Math.round(TRAP.bossPct * 100)}% 的生命，人走進去每秒扣 ${TRAP.hurt}。火牆燒不到不怕火的焚化爐屍、防火屍。陷阱打死的不算分數。`);
   L.push('');
   L.push('最後一搏：倒地的時候（合作等人扶、單人自救）會換成手槍，還可以開槍、換彈（不能換武器、不能丟東西）；身上沒有手槍就先借一把老舊手槍和兩個彈匣，站起來還原本的槍。');
   L.push('');
@@ -541,7 +543,7 @@ export function buildItemList() {
     nuke: `場上的殭屍全部死掉（不算分數），每個人 +${ZM.nukePts}`,
     carpenter: `每扇窗戶的木板都釘回 6 片，每個人 +${ZM.carpenterPts}`,
   };
-  L.push(`掉落道具：打死一隻殭屍有 ${Math.round(ZM.drop * 1000) / 10}% 的機率掉一個（一回合最多 ${ZM.dropsPerRound} 個，五種機率一樣），走過去就撿到、大家一起生效；${ZM.dropLife} 秒沒撿就消失。`);
+  L.push(`掉落道具：打死一隻殭屍有 ${Math.round(ZM.drop * 1000) / 10}% 的機率掉一個（一回合最多 ${ZM.dropsPerRound} 個；${DROP_KINDS.map((k) => `${DROP_NAMES[k]} ${Math.round(((ZM.drop * ZM.dropW[k]) / DROP_KINDS.reduce((s, q) => s + ZM.dropW[q], 0)) * 10000) / 100}%`).join('、')}），走過去就撿到、大家一起生效；${ZM.dropLife} 秒沒撿就消失。`);
   L.push('');
   L.push(table(['掉落道具', '效果'], DROP_KINDS.map((k) => [DROP_NAMES[k], DROP_DESC[k]])));
   L.push('');

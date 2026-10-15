@@ -4,7 +4,7 @@ import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
-import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor, TURRET } from './sim/zombies.js';
+import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor, TURRET, FLAME } from './sim/zombies.js';
 import { makeBeast } from './sim/beasts.js';
 import { combatant, addEntity } from './sim/entity.js';
 import { startOvertime, spawnStaff } from './sim/overtime.js';
@@ -1090,14 +1090,25 @@ function startLoop() {
   let acc = 0;
   let last = performance.now();
   let fps = 60;
+  const report = (err) => {
+    if (errors.length >= 50) return; // 同一個錯每一幀都出：記前 50 次就好
+    errors.push(String(err && err.stack ? err.stack : err));
+    console.error(err);
+  };
+  // 介面、聲音出錯：只跳過那一段，畫面照畫、遊戲照跑（0.47：提示文字出錯時整個畫面停住，遊戲卻還在跑）
+  const guard = (fn) => {
+    try {
+      fn();
+    } catch (err) {
+      report(err);
+    }
+  };
   const frame = (now) => {
     requestAnimationFrame(frame);
     try {
       step(now);
     } catch (err) {
-      // 壞掉的資料只影響這一幀（例如連線時收到奇怪的東西），下一幀照常
-      if (errors.length < 50) errors.push(String(err && err.stack ? err.stack : err));
-      console.error(err);
+      report(err); // 壞掉的資料只影響這一幀（例如連線時收到奇怪的東西），下一幀照常
     }
   };
   const step = (now) => {
@@ -1147,9 +1158,11 @@ function startLoop() {
       else if (state === 'playing' && world.over && world.time - world.player.deathTime > 1.2) showDeath();
     }
     // 背景音：遊戲畫面才有（標題畫面淡出）
-    sound.update(world, dt, state !== 'title');
-    inv.update(world);
-    if (profile) shop.update(world, profile);
+    guard(() => sound.update(world, dt, state !== 'title'));
+    guard(() => {
+      inv.update(world);
+      if (profile) shop.update(world, profile);
+    });
     const uiOpen = inv.open || shop.open;
     // 開背包、面板時放開滑鼠讓你點物品；關掉時再鎖回去
     if (!wasOpen && uiOpen) input.releaseLock();
@@ -1160,11 +1173,14 @@ function startLoop() {
     document.body.classList.toggle('ui-open', uiOpen);
     // 面前可以互動的東西：畫框線、顯示「E 搜索」提示
     const p = world.player;
-    // 合作模式：旁邊有倒地的隊友時，提示是「按住 E 扶起」
-    const mate = state === 'playing' && world.coop && !p.dead && !p.downed && !uiOpen ? downedMate(world, p) : null;
-    const target = mate ? { kind: 'revive', name: mate.name } : state === 'playing' && !p.dead && !p.downed && p.looting === null && !uiOpen ? findInteractable(world, p) : null;
+    let target = null;
+    guard(() => {
+      // 合作模式：旁邊有倒地的隊友時，提示是「按住 E 扶起」
+      const mate = state === 'playing' && world.coop && !p.dead && !p.downed && !uiOpen ? downedMate(world, p) : null;
+      target = mate ? { kind: 'revive', name: mate.name } : state === 'playing' && !p.dead && !p.downed && p.looting === null && !uiOpen ? findInteractable(world, p) : null;
+      hud.setPrompt(target, world);
+    });
     renderer.target = target;
-    hud.setPrompt(target);
     // 選單或背包開著時不畫準星、鏡頭也不跟滑鼠偏移
     const mouse = state === 'playing' && !uiOpen ? input.mouse : { x: input.mouse.x, y: input.mouse.y, inside: false };
     // 內插：單人用遊戲邏輯的進度；連線用「離上次收到畫面狀態過了多久」
@@ -1177,8 +1193,8 @@ function startLoop() {
     world.viewer = (state === 'spectate' || zdead) && world.watch ? world.byId.get(world.watch.id) ?? null : null;
     renderer.pingWheel = state === 'playing' && !uiOpen ? input.pingWheel() : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
-    if (state !== 'title') hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? profile.quickbar : null, pings: renderer.pings.list });
-    updateGuide(dt, uiOpen);
+    if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? profile.quickbar : null, pings: renderer.pings.list }));
+    guard(() => updateGuide(dt, uiOpen));
   };
   requestAnimationFrame(frame);
 }
@@ -1400,6 +1416,25 @@ function runAutotest() {
       put('zombie', p.x + 8, p.y - 0.8);
       put('zombie', p.x + 9, p.y + 0.2);
     }
+    // z47=1：0.47 的新東西（看外觀）：Lv1、Lv3、Lv5 的機槍塔和火焰塔，盔甲屍（有防彈衣、壞了）、防火屍；zdark=N：停電還要撐 N 回合
+    if (world.zm && params.get('z47') === '1') {
+      world.zm.timer = 1e9;
+      for (const e of world.entities) if (e.horde) e.despawn = true;
+      [1, 3, 5].forEach((lv, i) => world.zm.turrets.push(
+        { id: 95 + i, owner: p.id, kind: 'mg', x: p.x + 2 + i * 1.5, y: p.y + 2, angle: 0, hp: TURRET.hp, broken: false, cd: 1e9, level: lv },
+        { id: 98 + i, owner: p.id, kind: 'flame', x: p.x + 2 + i * 1.5, y: p.y + 3.5, angle: 0, hp: FLAME.hp, broken: false, cd: 0, fuel: FLAME.fuel, tickT: 0, firing: false, level: lv },
+      ));
+      const put = (type, x, y, extra = {}) => {
+        const e = addEntity(world, combatant(makeBeast(type, { x, y, angle: Math.PI }, world.zm.rng)));
+        Object.assign(e, { horde: true, hp: 1e6, maxHp: 1e6, lastHp: 1e6, dmg: 0, zstate: 'in', win: -1, groanT: 99, prog: { x, y, t: world.time } }, extra);
+        e.speed = e.baseSpeed = 0;
+        return e;
+      };
+      put('armored', p.x + 3, p.y - 3, { vest: 100 });
+      put('armored', p.x + 4.5, p.y - 3, { vest: 0 });
+      put('fireman', p.x + 6, p.y - 3, { fireImmune: true });
+    }
+    if (world.zm && params.has('zdark')) world.zm.dark = num('zdark', 0);
     // zotlineup=1：加班回合（彩蛋）的人排一排（不會動，會講話），地上擺各種預警、畫的餅、燈、液晶；zotpay=1：薪資單（截圖用）
     if (world.zm && params.get('zotlineup') === '1') otLineup(p);
     if (world.zm && params.get('zotpay') === '1') {
@@ -1515,7 +1550,7 @@ function runAutotest() {
     inv.update(world);
     if (profile) shop.update(world, profile);
     renderer.target = p.looting === null && !inv.open ? findInteractable(world, p) : null;
-    hud.setPrompt(renderer.target);
+    hud.setPrompt(renderer.target, world);
     renderer.render(1, 0, mouse, debug);
     if (['1', 'zombies', 'bosses'].includes(params.get('sheet'))) {
       hud.setVisible(false);

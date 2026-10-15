@@ -10,7 +10,7 @@ function bossLabel(type) {
   const k = ENEMIES[type]?.zboss;
   return k === 'mini' ? '小 Boss' : k === 'final' ? '最終 Boss' : 'Boss';
 }
-import { PERKS, DROP_NAMES, TRAP, TRAPS, TURRET_FIX, FLAME_FIX, FLAME_FUEL } from '../data/asylum.js';
+import { PERKS, DROP_NAMES, TRAP, TRAPS, TURRET_FIX, FLAME_FIX, FLAME_FUEL, TURRET_MAX_LV } from '../data/asylum.js';
 
 const TRAP_NAME = { shock: '電網', fire: '火牆' };
 import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.js';
@@ -399,8 +399,8 @@ export class Hud {
     else if (ev.type === 'zperk' && ev.id === p.id && PERKS[ev.perk]) this.toast(`喝了${PERKS[ev.perk].name}：${PERKS[ev.perk].desc}`, PERKS[ev.perk].color, 3);
     else if (ev.type === 'downed' && ev.id === p.id && !world.coop) this.toast('倒下了：自救中…（能力飲料都沒了）', '#ff5a3a', 2.5);
     else if (ev.type === 'zammo' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`${WEAPONS[ev.weapon].name}：子彈補滿了`, '#d6cfbf', 2);
-    else if (ev.type === 'zpower') this.toast(world.zm.sp === 'blackout' ? '燈亮了！發電機重開了' : '發電機開了：能力飲料機可以用了', '#e8c84a', 3);
-    else if (ev.type === 'zpowerOff') this.toast('停電了！去停屍間把發電機重開', '#ff6a4a', 4);
+    else if (ev.type === 'zpower') this.toast(!ev.back ? '發電機開了：能力飲料機可以用了' : ev.on ? '電來了！燈亮了，能力飲料機、強化台、陷阱又可以用了' : '停電結束了：燈亮了（發電機還沒開）', '#e8c84a', 3);
+    else if (ev.type === 'zpowerOff') this.toast(`停電了！連 ${SPECIALS.blackout.rounds} 回合都沒有電（發電機修不好）`, '#ff6a4a', 4);
     else if (ev.type === 'zpickup' && DROP_NAMES[ev.kind]) this.toast(`${DROP_NAMES[ev.kind]}！`, '#7af098', 2.5);
     else if (ev.type === 'revived' && ev.id === p.id && ev.by === p.id) this.toast('自救：你自己站起來了（能力飲料都沒了）', '#7af098', 2.5);
     else if (ev.type === 'zroundEnd') this.toast(ev.sp === 'horde' ? `撐過去了！殭屍退回霧裡（第 ${ev.round} 回合結束）` : `第 ${ev.round} 回合結束`, ev.sp === 'horde' ? '#8ad4a0' : '#d6cfbf', ev.sp === 'horde' ? 3 : 2.5);
@@ -430,6 +430,7 @@ export class Hud {
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       this.toast(ev.id === p.id ? `你的火焰塔沒燃料了：走過去按 E 加燃料（${FLAME_FUEL} 分）` : `${who} 的火焰塔沒燃料了（按 E 加燃料 ${FLAME_FUEL} 分）`, '#ffb050', 3);
     } else if (ev.type === 'zturretFix' && ev.id === p.id) this.toast(ev.fuel ? '燃料加滿了' : '修好了', '#8ad4a0', 2);
+    else if (ev.type === 'zturretUp' && ev.id === p.id) this.toast(`${ev.flame ? '火焰塔' : '機槍塔'}升到 Lv${ev.level}${ev.level >= TURRET_MAX_LV ? '（最高了）' : ''}`, '#e8c84a', 2.5);
     else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${bossLabel(ev.kind)} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
     else if (ev.type === 'zbossDown' && ENEMIES[ev.kind]) {
       const team = ENEMIES[ev.kind].zboss !== 'mini' ? BOSS.team : 0; // 大 Boss：每個人都有
@@ -552,7 +553,7 @@ export class Hud {
       el.time.classList.toggle('zm-round', true);
     });
     this.minimap.draw(world, this.pings);
-    const power = [zm.insta > 0 ? `一擊必殺 ${Math.ceil(zm.insta)}` : '', zm.double > 0 ? `雙倍分數 ${Math.ceil(zm.double)}` : ''].filter(Boolean).join('　');
+    const power = [zm.dark > 0 ? `停電：還要撐 ${zm.dark} 回合` : '', zm.insta > 0 ? `一擊必殺 ${Math.ceil(zm.insta)}` : '', zm.double > 0 ? `雙倍分數 ${Math.ceil(zm.double)}` : ''].filter(Boolean).join('　');
     this.set('zmPower', power, (v) => {
       el.zmPower.hidden = !v;
       el.zmPower.textContent = v;
@@ -682,54 +683,8 @@ export class Hud {
     this.root.classList.toggle('spectating', on);
   }
 
-  setPrompt(target) {
-    let text = '';
-    if (target && target.kind === 'revive') text = `按住 E　扶起 ${target.name}`;
-    if (target && target.kind === 'door') text = target.open ? 'E　關門' : 'E　開門';
-    else if (target && target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
-    else if (target && target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
-    else if (target && target.kind === 'portal') text = target.portal.zone === 0 ? `E　進入${target.portal.label}` : `E　${target.portal.label}`;
-    else if (target && target.kind === 'trader') text = 'E　和商人交易';
-    else if (target && target.kind === 'bench') text = 'E　工作檯（修理・改造・配件・做子彈・分解・升級）';
-    else if (target && target.kind === 'exit') text = 'E　出發';
-    else if (target && target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
-    else if (target && target.kind === 'rangeTarget') text = `E　換靶子的護甲（現在：${target.cls ? `${target.cls} 級` : '沒有'}）`;
-    else if (target && target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;
-    // 殭屍模式
-    else if (target && target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
-    else if (target && target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;
-    else if (target && target.kind === 'zdoor') text = `E　打開門，往${target.area}（${target.price} 分）`;
-    else if (target && target.kind === 'zperk') {
-      const k = PERKS[target.perk];
-      text = target.has ? `已經喝過${k.name}了` : !target.power ? `${k.name}：沒有電（先去停屍間開發電機）` : `E　喝${k.name}（${target.price} 分）：${k.desc}`;
-    } else if (target && target.kind === 'zammo') {
-      text = !target.weapon ? '彈藥箱：手上要拿著槍' : target.used ? '彈藥箱：這一回合用過了' : `E　彈藥箱：補滿 ${WEAPONS[target.weapon].name}（${target.price} 分，每回合一次）`;
-    } else if (target && target.kind === 'zpap') {
-      const lv = target.level ?? 0;
-      text = !target.power ? '強化台：沒有電（先去停屍間開發電機）' : !target.weapon ? '強化台：手上要拿著槍' : target.done ? '這把已經強化到最高了（兩次）'
-        : `E　${lv ? '再強化一次' : '強化'} ${WEAPONS[target.weapon].name}（${target.price} 分）：${papText(lv + 1)}`;
-    } else if (target && target.kind === 'ztrap') {
-      const name = TRAP_NAME[target.trap] ?? '陷阱';
-      text = !target.open ? `${name}：門還沒打開` : !target.power ? `${name}：沒有電（先去停屍間開發電機）` : target.left > 0 ? `${name}開著（剩 ${Math.ceil(target.left)} 秒）`
-        : target.cool > 0 ? `${name}冷卻中（${Math.ceil(target.cool)} 秒後可以再開）` : `E　開${name}（${target.price} 分）：門口的殭屍走過去就死，開 ${TRAP.dur} 秒（人走過去也會受傷）`;
-    } else if (target && target.kind === 'zturret') {
-      const flame = target.tkind === 'flame';
-      const name = flame ? '火焰塔' : '機槍塔';
-      text = target.has ? `身上已經帶著一座${p.zturret === 2 ? '火焰塔' : '機槍塔'}了（按 B 放在面前）` : target.placed ? `你已經有一座${name}了（站在旁邊按 B 收回；壞了按 E 修理）`
-        : flame ? `E　買火焰塔（${target.price} 分）：按 B 放在面前，噴火燒附近的殭屍（著火、變慢）；燃料用完按 E 加（${FLAME_FUEL} 分），壞了按 E 修理（${FLAME_FIX} 分）`
-          : `E　買機槍塔（${target.price} 分）：按 B 放在面前，自動打附近的殭屍；會被殭屍打壞，壞了按 E 修理（${TURRET_FIX} 分）`;
-    } else if (target && (target.kind === 'zfix' || target.kind === 'zfuel')) {
-      const who = target.owner === p.id ? '' : `（${world.byId.get(target.owner)?.name ?? world.zm?.players?.find((q) => q.id === target.owner)?.name ?? '隊友'} 的）`;
-      text = target.kind === 'zfuel' ? `E　幫火焰塔${who}加燃料（${target.price} 分）　燃料還有 ${Math.round((target.fuel ?? 0) * 100)}%`
-        : `E　修理${target.tkind === 'flame' ? '火焰塔' : '機槍塔'}${who}（${target.price} 分）`;
-    } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : world.zm?.sp === 'blackout' ? 'E　重開發電機（燈會亮、能力飲料機可以用）' : 'E　開啟發電機（能力飲料機要有電才能用）';
-    else if (target && target.kind === 'zlamp') text = 'E　幫朱老師關燈';
-    else if (target && target.kind === 'zbox') {
-      if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;
-      else if (!target.mine) text = '神秘箱：別人在抽';
-      else if (target.ready && target.weapon) text = `E　拿 ${ITEMS[target.weapon].name}`;
-      else text = target.signing ? '神秘箱：簽核中…（加班回合要等主管簽）' : '神秘箱轉動中…';
-    }
+  setPrompt(target, world) {
+    const text = promptText(target, world);
     this.set('prompt', text, (v) => {
       this.el.prompt.textContent = v;
       this.el.prompt.hidden = !v;
@@ -903,4 +858,63 @@ export class Hud {
       ].join('\n');
     }
   }
+}
+
+// 面前可以互動的東西的提示：「E 開門」「E 搜索 木箱」（world：這一局，殭屍模式要看自己身上帶的、誰的砲塔、有沒有停電）
+export function promptText(target, world) {
+  if (!target) return '';
+  const p = world?.player ?? null;
+  const zm = world?.zm ?? null;
+  const dark = zm?.dark > 0 ? `停電中，還要撐 ${zm.dark} 回合` : ''; // 停電回合（連 3 回合）：發電機修不好
+  const noPower = (name) => `${name}：沒有電（${dark || '先去停屍間開發電機'}）`;
+  let text = '';
+  if (target.kind === 'revive') text = `按住 E　扶起 ${target.name}`;
+  else if (target.kind === 'door') text = target.open ? 'E　關門' : 'E　開門';
+  else if (target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
+  else if (target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
+  else if (target.kind === 'portal') text = target.portal.zone === 0 ? `E　進入${target.portal.label}` : `E　${target.portal.label}`;
+  else if (target.kind === 'trader') text = 'E　和商人交易';
+  else if (target.kind === 'bench') text = 'E　工作檯（修理・改造・配件・做子彈・分解・升級）';
+  else if (target.kind === 'exit') text = 'E　出發';
+  else if (target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
+  else if (target.kind === 'rangeTarget') text = `E　換靶子的護甲（現在：${target.cls ? `${target.cls} 級` : '沒有'}）`;
+  else if (target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;
+  // 殭屍模式
+  else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
+  else if (target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;
+  else if (target.kind === 'zdoor') text = `E　打開門，往${target.area}（${target.price} 分）`;
+  else if (target.kind === 'zperk') {
+    const k = PERKS[target.perk];
+    text = target.has ? `已經喝過${k.name}了` : !target.power ? noPower(k.name) : `E　喝${k.name}（${target.price} 分）：${k.desc}`;
+  } else if (target.kind === 'zammo') {
+    text = !target.weapon ? '彈藥箱：手上要拿著槍' : target.used ? '彈藥箱：這一回合用過了' : `E　彈藥箱：補滿 ${WEAPONS[target.weapon].name}（${target.price} 分，每回合一次）`;
+  } else if (target.kind === 'zpap') {
+    const lv = target.level ?? 0;
+    text = !target.power ? noPower('強化台') : !target.weapon ? '強化台：手上要拿著槍' : target.done ? '這把已經強化到最高了（兩次）'
+      : `E　${lv ? '再強化一次' : '強化'} ${WEAPONS[target.weapon].name}（${target.price} 分）：${papText(lv + 1)}`;
+  } else if (target.kind === 'ztrap') {
+    const name = TRAP_NAME[target.trap] ?? '陷阱';
+    text = !target.open ? `${name}：門還沒打開` : !target.power ? noPower(name) : target.left > 0 ? `${name}開著（剩 ${Math.ceil(target.left)} 秒）`
+      : target.cool > 0 ? `${name}冷卻中（${Math.ceil(target.cool)} 秒後可以再開）` : `E　開${name}（${target.price} 分）：門口的殭屍走過去會一直扣血，開 ${TRAP.dur} 秒（人走過去也會受傷）`;
+  } else if (target.kind === 'zturret') {
+    const flame = target.tkind === 'flame';
+    const name = flame ? '火焰塔' : '機槍塔';
+    text = target.has ? `身上已經帶著一座${p?.zturret === 2 ? '火焰塔' : '機槍塔'}了（按 B 放在面前）` : target.placed ? `你已經有一座${name}了（站在旁邊按 B 收回、按 E 升級；壞了按 E 修理）`
+      : flame ? `E　買火焰塔（${target.price} 分）：按 B 放在面前，噴火燒附近的殭屍（著火、變慢）；站在旁邊按 E 升級（最高 Lv${TURRET_MAX_LV}），燃料用完按 E 加（${FLAME_FUEL} 分），壞了按 E 修理（${FLAME_FIX} 分）`
+        : `E　買機槍塔（${target.price} 分）：按 B 放在面前，自動打附近的殭屍；站在旁邊按 E 升級（最高 Lv${TURRET_MAX_LV}），會被殭屍打壞，壞了按 E 修理（${TURRET_FIX} 分）`;
+  } else if (target.kind === 'zfix' || target.kind === 'zfuel' || target.kind === 'zup') {
+    const who = target.owner === p?.id ? '' : `（${world?.byId?.get(target.owner)?.name ?? zm?.players?.find((q) => q.id === target.owner)?.name ?? '隊友'} 的）`;
+    const name = target.tkind === 'flame' ? '火焰塔' : '機槍塔';
+    text = target.kind === 'zfuel' ? `E　幫火焰塔${who}加燃料（${target.price} 分）　燃料還有 ${Math.round((target.fuel ?? 0) * 100)}%`
+      : target.kind === 'zup' ? `E　升級${name}${who}：Lv${target.level} → Lv${target.level + 1}（${target.price} 分）　轉得更快、${target.tkind === 'flame' ? '噴得更快' : '射得更快'}、傷害更高`
+        : `E　修理${name}${who}（${target.price} 分）`;
+  } else if (target.kind === 'zpower') text = target.on ? '發電機運轉中' : dark ? `停電中：發電機修不好（還要撐 ${zm.dark} 回合）` : 'E　開啟發電機（能力飲料機要有電才能用）';
+  else if (target.kind === 'zlamp') text = 'E　幫朱老師關燈';
+  else if (target.kind === 'zbox') {
+    if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;
+    else if (!target.mine) text = '神秘箱：別人在抽';
+    else if (target.ready && target.weapon) text = `E　拿 ${ITEMS[target.weapon].name}`;
+    else text = target.signing ? '神秘箱：簽核中…（加班回合要等主管簽）' : '神秘箱轉動中…';
+  }
+  return text;
 }

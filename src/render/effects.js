@@ -164,6 +164,13 @@ export class Effects {
         case 'zturretFix':
           this.burst(ev.x, ev.y, 14, [140, 230, 160], 3, 0.6); // 修好了
           break;
+        case 'zvest':
+          this.burst(ev.x, ev.y, 16, [70, 84, 110], 3.5, 0.6); // 盔甲屍的防彈衣碎掉了
+          this.burst(ev.x, ev.y, 6, [255, 220, 130], 4, 0.25);
+          break;
+        case 'zturretUp':
+          this.burst(ev.x, ev.y, 18, [240, 210, 90], 3.5, 0.7); // 升級了：金色
+          break;
         case 'zotRehire':
           this.burst(ev.x, ev.y, 18, [200, 205, 215], 3, 0.8); // 回聘：一陣煙冒出來
           break;

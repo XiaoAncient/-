@@ -513,6 +513,17 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   if (info.melee && target.hide) d *= 0.5;
   // 殭屍模式的 Boss：撞牆暈倒的時候受到的傷害加倍
   if (world.zm && target.zboss && target.charge?.phase === 'stun') d *= 2;
+  // 殭屍模式的盔甲屍：身體的傷害先打在防彈衣上，吃滿跟牠的生命一樣多就壞掉（之後子彈不再被擋）；爆頭、火燒直接扣生命
+  if (target.vest > 0 && !headshot && !info.fire) {
+    const a = Math.min(target.vest, d);
+    target.vest -= a;
+    d -= a;
+    if (target.vest <= 0) {
+      target.vest = 0;
+      target.hide = 0;
+      world.events.push({ type: 'zvest', x: target.x, y: target.y });
+    }
+  }
   // 殭屍模式的一擊必殺：最後才算（硬皮、刀砍減半之後），一下就死（Boss 不會）
   if (world.zm && target.horde && !target.zboss && !target.ot && world.zm.insta > 0 && source && source.kind === 'player') d = Math.max(d, target.hp);
   // 加班回合（彩蛋）：AI wang 第一次血打光停在 1（轉正）、CTO 甩鍋給旁邊的同事、下班了打不動

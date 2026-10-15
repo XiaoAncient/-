@@ -1,5 +1,5 @@
 import { createWorld } from '../sim/world.js';
-import { TURRET, FLAME } from '../sim/zombies.js';
+import { TURRET, FLAME, turretLevel } from '../sim/zombies.js';
 import { SECURE_BASE, SECURE_MAX, SECURE_CATS } from '../sim/inventory.js';
 import { PLAYER, NPC, GAME_VERSION } from '../config.js';
 import { ITEMS, MELEE, WEAPONS, AMMO, defaultAmmo } from '../data/items.js';
@@ -144,6 +144,7 @@ function applyEntity(world, e, o) {
     e.leapS = o.lp === 1 ? { phase: 'windup' } : o.lp === 2 ? { phase: 'air' } : o.lp === 3 ? { phase: 'land' } : null;
     e.grab = o.gb === 1 ? {} : null;
     e.cloaked = o.ck === 1; // 隱形屍
+    e.vestOff = o.vo === 1; // 盔甲屍的防彈衣壞了
     e.hook = hookOf(o.hk, world.map.w, world.map.h); // 勾人屍的鉤子
     e.slamW = Number.isFinite(o.sl) ? { f: Math.max(0, Math.min(1, o.sl)) } : null;
     e.vanish = o.vn === 1 ? 1 : 0;
@@ -319,6 +320,7 @@ function applyZombies(world, z) {
   }
   zm.overWon = int(z.ov, -1);
   zm.power = z.pw === 1;
+  zm.dark = Math.max(0, Math.min(9, int(z.dk, 0))); // 停電還要撐幾回合
   zm.dogs = z.dg === 1;
   zm.sp = Number.isInteger(z.sk) && z.sk >= 0 && z.sk < SPECIAL_KINDS.length ? SPECIAL_KINDS[z.sk] : null; // 特殊回合
   zm.hordeT = zm.sp === 'horde' ? Math.max(0, Math.min(SPECIALS.horde.dur, num(z.ht))) : 0;
@@ -345,13 +347,13 @@ function applyZombies(world, z) {
     : null;
   if (zm.bossBar) zm.bossBar.hp = Math.min(zm.bossBar.hp, zm.bossBar.max);
   applyOvertime(world, z, W, H);
-  // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火
+  // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火、等級（不認得：1）
   zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => {
     const flame = k[7] === 1;
     const pct = (i) => Math.max(0, Math.min(100, num(k[i], 100))) / 100;
     return {
       id: k[0], kind: flame ? 'flame' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
-      fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1,
+      fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1, level: turretLevel({ level: k[10] }),
     };
   });
 }

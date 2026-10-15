@@ -101,11 +101,17 @@ export const FLAME_SPOT = at(30, 1);
 export const FLAME_PRICE = 4000;
 export const FLAME_FIX = 1500;
 export const FLAME_FUEL = 500;
+// 機槍塔、火焰塔升級（0.47）：買來是 Lv1，站在旁邊按 E 升級（誰升都可以；壞了要先修，火焰塔燃料不到九成先加燃料）。
+// 每一級轉得更快、射得更快（火焰塔：燒得更密）、傷害更高，Lv5 就是 0.46 的強度（倍率在 src/sim/zombies.js 的 TURRET_LV）；收回再放下等級不變
+export const TURRET_MAX_LV = 5;
+export const TURRET_UP = [1000, 1500, 2000, 2500]; // 機槍塔：Lv1→2、2→3、3→4、4→5
+export const FLAME_UP = [1500, 2000, 2500, 3000]; // 火焰塔
 
 // 陷阱：每一扇堵住的門旁邊的牆上有一個開關。門打開了、有電才能開，花 price 分開 dur 秒，關掉之後要等 cool 秒才能再開。
-// 開著的時候，殭屍走進門口那一塊（門的兩格和前後各一格）就死（Boss 每 0.5 秒扣生命的 bossPct），人走進去每秒扣 hurt。
-// 陷阱打死的不算分數。shock 電網、fire 火牆（只是樣子、聲音不一樣）
-export const TRAP = { price: 1000, dur: 30, cool: 60, hurt: 30, bossPct: 0.02 };
+// 開著的時候，門口那一塊（門的兩格和前後各一格）每 tick 秒扣一次血（0.47：不會馬上死）：殭屍每秒扣這一回合霧屍生命的 dps 倍
+// （走路的大概走到另一邊就死了，跑的過得去），Boss 每秒扣生命的 bossPct，人走進去每秒扣 hurt。
+// 陷阱打死的不算分數。shock 電網、fire 火牆（火牆燒不到不怕火的焚化爐屍、防火屍）
+export const TRAP = { price: 1000, dur: 30, cool: 60, hurt: 30, bossPct: 0.04, dps: 0.5, tick: 0.25 };
 export const TRAPS = [
   { door: 'A', kind: 'shock', ...at(11, 19) },
   { door: 'B', kind: 'fire', ...at(27, 27) },

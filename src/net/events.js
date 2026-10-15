@@ -79,7 +79,7 @@ const S = {
   zap: { x: 'pos', y: 'pos', radius: 'blast' },
   zblast: { id: 'id', x: 'pos', y: 'pos', angle: 'ang' },
   zchain: { id: 'id', pts: 'path' },
-  zpower: { by: 'id' },
+  zpower: { by: 'id', back: 'bool', on: 'bool' }, // back：停電結束自己恢復（on：有沒有電）
   zdrop: { kind: 'drop', x: 'pos', y: 'pos' },
   zpickup: { kind: 'drop', by: 'id' },
   zspit: { id: 'id', x: 'pos', y: 'pos' },
@@ -105,6 +105,8 @@ const S = {
   zturretHit: { x: 'pos', y: 'pos' }, // 機槍塔被殭屍打（火花）
   zturretBreak: { id: 'id', x: 'pos', y: 'pos', flame: 'bool' }, // 機槍塔被打壞了（id：放的人；flame：火焰塔）
   zturretFix: { id: 'id', x: 'pos', y: 'pos', fuel: 'bool' }, // 機槍塔修好了（id：修的人；fuel：火焰塔加滿燃料）
+  zturretUp: { id: 'id', x: 'pos', y: 'pos', level: 'n', flame: 'bool' }, // 升級了（id：升的人；level：升到第幾級）
+  zvest: { x: 'pos', y: 'pos' }, // 盔甲屍的防彈衣被打壞了
   zfuelOut: { id: 'id', x: 'pos', y: 'pos' }, // 火焰塔沒燃料了（id：放的人）
   zflame: { x: 'pos', y: 'pos', angle: 'ang' }, // 火焰塔噴火（聲音）
   zboss: { kind: 'beast', x: 'pos', y: 'pos' }, // Boss 出場

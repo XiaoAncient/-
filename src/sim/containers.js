@@ -10,8 +10,8 @@ import { emitNoise } from './noise.js';
 import { lockAt, keyFor } from './doors.js';
 import { AFFIX_CATS, FOUND_AFFIX_CHANCE, rollAffixes } from '../data/affixes.js';
 import { weaponStats } from './stats.js';
-import { zombieTargetAt, fuelPct, FUEL_ASK } from './zombies.js';
-import { TURRET_FIX, FLAME_FIX, FLAME_FUEL } from '../data/asylum.js';
+import { zombieTargetAt, fuelPct, FUEL_ASK, upgradePrice, turretLevel } from './zombies.js';
+import { TURRET_FIX, FLAME_FIX, FLAME_FUEL, TURRET_MAX_LV } from '../data/asylum.js';
 import { slotsLeft } from './stash.js';
 
 // 容器（純邏輯）：地圖上的木箱、櫃子…、倒下的人、丟在地上的東西。
@@ -367,11 +367,13 @@ export function findInteractable(world, p) {
     if (c.tile !== undefined || !c.items.length) continue;
     consider({ kind: 'container', c }, c.x, c.y, -9999, -9999, 1.3);
   }
-  // 殭屍模式：壞掉的機槍塔、火焰塔（按 E 修理）；火焰塔燃料不滿（按 E 加燃料）。旁邊有窗戶、別的東西時讓給它們（修窗戶不會不小心花掉分數）
+  // 殭屍模式：壞掉的機槍塔、火焰塔（按 E 修理）；火焰塔燃料不滿（按 E 加燃料）；都好好的、還沒到最高級（按 E 升級）。
+  // 旁邊有窗戶、別的東西時讓給它們（修窗戶不會不小心花掉分數）
   for (const k of world.zm?.turrets ?? []) {
     const tkind = k.kind === 'flame' ? 'flame' : 'mg';
     if (k.broken) consider({ kind: 'zfix', id: k.id, x: k.x - 0.5, y: k.y - 0.5, price: tkind === 'flame' ? FLAME_FIX : TURRET_FIX, owner: k.owner, tkind }, k.x, k.y, -9999, -9999, 1.5, 1);
     else if (tkind === 'flame' && fuelPct(k) <= FUEL_ASK) consider({ kind: 'zfuel', id: k.id, x: k.x - 0.5, y: k.y - 0.5, price: FLAME_FUEL, owner: k.owner, fuel: fuelPct(k) / 100 }, k.x, k.y, -9999, -9999, 1.5, 1);
+    else if (turretLevel(k) < TURRET_MAX_LV) consider({ kind: 'zup', id: k.id, x: k.x - 0.5, y: k.y - 0.5, price: upgradePrice(k), owner: k.owner, tkind, level: turretLevel(k) }, k.x, k.y, -9999, -9999, 1.5, 1);
   }
   // 商人：隔著櫃台也能交易
   for (const e of world.entities) {

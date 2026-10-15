@@ -13,7 +13,7 @@ import { extractDefs, extractStatus } from '../sim/raid.js';
 import { BOX_SPOTS, PERKS, PERK_SPOTS, BUY_DOORS, TRAPS, trapZone } from '../data/asylum.js';
 
 const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修' }; // 地上的掉落道具
-import { ZM, BOX_POOL, TURRET, rollTime, FLAME, turretMaxHp } from '../sim/zombies.js';
+import { ZM, BOX_POOL, TURRET, rollTime, FLAME, turretMaxHp, turretLevel } from '../sim/zombies.js';
 import { OT } from '../data/overtime.js';
 import { faceOf } from './otfaces.js';
 
@@ -62,6 +62,7 @@ function makePuffs() {
 function lookOf(e) {
   if (e.kind === 'merchant') return 'trader';
   if (e.kind !== 'npc') return `pc${colorOf(e.color, 1)}`;
+  if (e.type === 'armored' && (e.vestOff || e.vest === 0)) return 'armoredBare'; // 防彈衣被打壞了
   return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
 }
 
@@ -350,7 +351,7 @@ export class Renderer {
     if (only === 'zombies' || only === 'bosses') {
       // 殭屍模式的殭屍：兩格動作和屍體，放大兩倍
       // only === 'bosses'：只看 Boss
-      const list = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank', 'shade', 'snagger', 'butcher', 'plague', 'summoner'];
+      const list = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank', 'shade', 'snagger', 'fireman', 'butcher', 'plague', 'summoner'];
       const bosses = ['giant', 'stitch', 'stitchling', 'burner', 'warden', 'mistmother'];
       (only === 'bosses' ? bosses : list).forEach((k, i) => {
         const x = 8 + (i % (only === 'bosses' ? 3 : 6)) * (only === 'bosses' ? 210 : 104);
@@ -715,20 +716,20 @@ export class Renderer {
     ctx.restore();
   }
 
-  // 特殊回合：濃霧回合看得到的範圍剩一半、停電回合（還沒重開發電機）剩 65%
+  // 特殊回合：濃霧回合看得到的範圍剩一半；停電（連 3 回合，中間休息也算）剩 65%
   specialView() {
     const zm = this.world.zm;
-    if (!zm || zm.state !== 'active') return 1;
-    if (zm.sp === 'fog') return SPECIALS.fog.view;
-    if (zm.sp === 'blackout' && !zm.power) return SPECIALS.blackout.view;
-    return 1;
+    if (!zm) return 1;
+    let v = zm.state === 'active' && zm.sp === 'fog' ? SPECIALS.fog.view : 1;
+    if (zm.dark > 0) v = Math.min(v, SPECIALS.blackout.view);
+    return v;
   }
 
-  // 視野外的顏色：平常是很暗的夜色；濃霧回合是灰白的霧；停電回合幾乎全黑
+  // 視野外的顏色：平常是很暗的夜色；濃霧回合是灰白的霧；停電幾乎全黑
   outsideColor() {
     const zm = this.world.zm;
+    if (zm?.dark > 0) return 'rgba(2, 2, 5, 0.95)';
     if (zm?.state === 'active' && zm.sp === 'fog') return 'rgba(118, 124, 130, 0.93)';
-    if (zm?.state === 'active' && zm.sp === 'blackout' && !zm.power) return 'rgba(2, 2, 5, 0.95)';
     return LIGHT.outside;
   }
 
@@ -1925,7 +1926,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  // 機槍塔：三腳架、轉來轉去的槍身，腳下一圈剩多少血（快沒了變紅）；壞掉的：槍身垂下來、冒黑煙、一圈紅色一直閃
+  // 機槍塔：三腳架、轉來轉去的槍身，腳下一圈剩多少血（快沒了變紅）、下面幾個金色小點是等級；壞掉的：槍身垂下來、冒黑煙、一圈紅色一直閃
   drawTurret(k, ox, oy) {
     const ctx = this.ctx;
     const x = Math.round(k.x * TILE - ox);
@@ -1945,6 +1946,11 @@ export class Renderer {
       ctx.lineTo(Math.cos(a) * 6, Math.sin(a) * 6);
       ctx.stroke();
     }
+    const lv = turretLevel(k);
+    ctx.fillStyle = '#0c0c0e';
+    ctx.fillRect(-lv * 1.5 - 1, 12, lv * 3 + 1, 4);
+    ctx.fillStyle = '#e8c84a';
+    for (let i = 0; i < lv; i++) ctx.fillRect(-lv * 1.5 + i * 3, 13, 2, 2);
     if (k.broken) {
       ctx.strokeStyle = `rgba(255,70,50,${(0.35 + 0.4 * (0.5 + 0.5 * Math.sin(this.frame * 0.15))).toFixed(3)})`;
       ctx.lineWidth = 1.5;

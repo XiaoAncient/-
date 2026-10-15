@@ -13,7 +13,7 @@ import { lineClear, coverHides } from '../sim/visibility.js';
 import { smokeBlocks } from '../sim/throwables.js';
 import { zoneOf } from '../sim/zones.js';
 import { VISION } from '../config.js';
-import { zombiesLeft, ZM, DROP_KINDS, rollTime, TURRET, turretMaxHp, FLAME, fuelPct } from '../sim/zombies.js';
+import { zombiesLeft, ZM, DROP_KINDS, rollTime, TURRET, turretMaxHp, FLAME, fuelPct, turretLevel } from '../sim/zombies.js';
 import { OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { ENEMIES } from '../data/enemies.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
@@ -45,7 +45,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 
 const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
+const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -614,6 +614,7 @@ function encodeZombies(world) {
     pl: world.players.slice(0, 8).map((q) => [q.id, q.name, q.pts ?? 0, q.zkills ?? 0, q.dead ? 1 : q.downed ? 2 : 0]),
     ov: zm.over ? (zm.over.won ? 1 : 0) : -1,
     pw: zm.power ? 1 : 0,
+    dk: zm.dark ?? 0, // 停電還要撐幾回合
     pu: [r3(zm.insta), r3(zm.double)],
     dg: zm.dogs ? 1 : 0,
     sk: zm.sp ? SPECIAL_KINDS.indexOf(zm.sp) : -1, // 特殊回合（data/specials.js 的第幾個）
@@ -621,8 +622,8 @@ function encodeZombies(world) {
     dr: zm.drops.slice(0, 16).map((d) => [DROP_KINDS.indexOf(d.kind), r3(d.x), r3(d.y), r3(d.t)]),
     sp: zm.spits.slice(0, 32).map((s) => [r3(s.x), r3(s.y), s.fire ? 1 : 0]), // 1：火彈
     ac: zm.acids.slice(0, 32).map((a) => [r3(a.x), r3(a.y), r3(a.t), a.dur, a.r, a.lcd ? 1 : a.gas ? 2 : 0]), // 1：加班回合的液晶、2：毒氣回合的毒氣
-    // 機槍塔、火焰塔：剩幾成血（0～100）、壞了沒、哪一種（1：火焰塔）、燃料剩幾成、正在噴火
-    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), Math.round((Math.max(0, k.hp) / turretMaxHp(k)) * 100), k.owner, k.broken ? 1 : 0, k.kind === 'flame' ? 1 : 0, k.kind === 'flame' ? fuelPct(k) : 0, k.firing ? 1 : 0]),
+    // 機槍塔、火焰塔：剩幾成血（0～100）、壞了沒、哪一種（1：火焰塔）、燃料剩幾成、正在噴火、等級
+    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), Math.round((Math.max(0, k.hp) / turretMaxHp(k)) * 100), k.owner, k.broken ? 1 : 0, k.kind === 'flame' ? 1 : 0, k.kind === 'flame' ? fuelPct(k) : 0, k.firing ? 1 : 0, turretLevel(k)]),
     tr: zm.traps.map((t) => [r3(t.left), r3(t.coolLeft)]), // 陷阱：還開著幾秒、還要等幾秒
     bs: zm.bossBar ? [zm.bossBar.type, Math.ceil(zm.bossBar.hp), zm.bossBar.max, r3(zm.bossBar.x), r3(zm.bossBar.y), zm.bossBar.hidden ? 1 : 0] : null, // Boss 的血條、位置（小地圖；消失在霧裡就不畫）
     // 加班回合：過了幾秒、第幾階段、隊友互打還剩幾秒、畫面多亮、怎麼結束的；地上的預警、畫的餅、燈
@@ -664,6 +665,7 @@ export function encodeEntity(e) {
     if (e.leapS) o.lp = e.leapS.phase === 'windup' ? 1 : e.leapS.phase === 'air' ? 2 : 3; // 跳屍：蹲低、在空中、落地
     if (e.grab || e.grabW) o.gb = 1; // 纏人屍：抓著人（或正要抓）
     if (e.cloaked) o.ck = 1; // 隱形屍：看不見（只畫一點影子）
+    if (e.vest === 0) o.vo = 1; // 盔甲屍：防彈衣被打壞了
     if (e.hook) o.hk = e.hook.phase === 'windup' ? [1] : e.hook.phase === 'fly' ? [2, r3(e.hook.x), r3(e.hook.y)] : [3, e.hook.id]; // 勾人屍：舉手、鉤子飛出去（鉤子在哪）、拉著誰
     if (e.slamW) o.sl = r3(Math.min(1, e.slamW.t / (ENEMIES[e.type]?.slam?.windup ?? 1))); // 巨屍、霧之母準備跺地：地上的紅圈滿了多少
     if (e.vanish > 0) o.vn = 1; // 消失在霧裡（只畫一點影子）

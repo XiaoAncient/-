@@ -197,19 +197,55 @@ test('屍潮回合：不算隻數，殭屍一直來；撐過 60 秒，場上的�
   assert.equal(zm.sp, null);
 });
 
-test('停電回合：開回合的時候停電（能力飲料機不能用），去停屍間把發電機重開就有電', () => {
+test('停電回合（0.47）：連 3 回合沒有電、發電機修不好（能力飲料機連自救、強化台、陷阱都不能用），撐過第 3 回合自動恢復', () => {
   const world = calm();
   const p = world.player;
   const zm = world.zm;
   zm.power = true;
   begin(world, 11, 'blackout');
   assert.equal(zm.power, false, '停電了');
+  assert.equal(zm.dark, SPECIALS.blackout.rounds);
+  assert.equal(SPECIALS.blackout.rounds, 3);
   assert.ok(world.events.some((e) => e.type === 'zpowerOff'));
   p.pts = 99999;
-  zombieUse(world, p, { kind: 'zperk', perk: 'juggernog' });
-  assert.ok(!(p.perks ?? []).includes('juggernog'), '沒有電不能喝');
+  zombieUse(world, p, { kind: 'zperk', perk: 'jug' });
+  assert.ok(!(p.perks ?? []).includes('jug'), '沒有電不能喝');
+  zombieUse(world, p, { kind: 'zperk', perk: 'revive' });
+  assert.ok(!(p.perks ?? []).includes('revive'), '停電：連自救也不能買');
   zombieUse(world, p, { kind: 'zpower' });
-  assert.equal(zm.power, true, '重開了');
+  assert.equal(zm.power, false, '發電機修不好');
+  assert.equal(p.pts, 99999);
+  for (let r = 0; r < 3; r++) {
+    assert.equal(zm.round, 11 + r);
+    assert.ok(zm.dark > 0 && !zm.power, `第 ${11 + r} 回合還在停電`);
+    killAll(world);
+    assert.equal(zm.state, 'break');
+    if (r === 2) break;
+    assert.ok(zm.dark > 0 && !zm.power, '中間休息還是停電');
+    zm.timer = 0;
+    steps(world, 1);
+    assert.equal(zm.sp, null, '後面兩回合是一般的回合（只是停電）');
+  }
+  assert.equal(zm.dark, 0);
+  assert.equal(zm.power, true, '撐過第 3 回合：電來了');
+  assert.ok(world.events.some((e) => e.type === 'zpower' && e.back && e.on));
+  zombieUse(world, p, { kind: 'zperk', perk: 'jug' });
+  assert.ok(p.perks.includes('jug'), '又可以喝了');
+  // 停電前沒有電（測試開關叫出來的）：停完只是燈亮，發電機還要自己開
+  const w2 = calm(7);
+  begin(w2, 11, 'blackout');
+  assert.equal(w2.zm.dark, 3);
+  for (let r = 0; r < 3; r++) {
+    killAll(w2);
+    if (r < 2) {
+      w2.zm.timer = 0;
+      steps(w2, 1);
+    }
+  }
+  assert.equal(w2.zm.dark, 0);
+  assert.equal(w2.zm.power, false);
+  zombieUse(w2, w2.player, { kind: 'zpower' });
+  assert.equal(w2.zm.power, true, '停完可以自己開發電機');
 });
 
 test('靜音回合：殭屍看不見，站著不動就不會被發現；開槍、走路的聲音會被聽到（蹲著走不會）；貼得很近就知道', () => {

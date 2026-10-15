@@ -1,7 +1,7 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, STAMINA_PERK, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, FLAME_PRICE, FLAME_FIX, FLAME_FUEL, TRAP, TRAPS, trapZone } from '../data/asylum.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, STAMINA_PERK, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, FLAME_PRICE, FLAME_FIX, FLAME_FUEL, TRAP, TRAPS, trapZone, TURRET_MAX_LV, TURRET_UP, FLAME_UP } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
 import { windowOut, windowPair } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
@@ -37,7 +37,7 @@ export const ZM = {
   startPoints: 500,
   firstDelay: 8, // 第 1 回合開始前幾秒
   breakTime: 12, // 回合之間休息幾秒
-  maxAlive: 40, // 場上最多幾隻
+  maxAlive: Infinity, // 場上最多幾隻（0.47：沒有上限，太多會卡再說）
   // 出怪的節奏跟著打死的速度（0.38）：打死一隻，下一隻提早「間隔 × haste」秒出來（最快隔 minGap 秒）；
   // 場上的殭屍少於「lowAlive × 人數」隻：間隔再 × lowGap（殺光了就趕快補上來）
   haste: 0.5,
@@ -60,7 +60,9 @@ export const ZM = {
   boxAway: 6, // 搬家：幾秒後在別的地方出現
   bodies: 5, // 屍體留幾秒
   stuck: 25, // 幾秒沒有前進（附近也沒有人）就換一隻（卡住了）
-  drop: 0.025, // 打死一隻掉道具的機率
+  drop: 0.015, // 打死一隻掉道具的機率
+  // 掉哪一種（權重）：0.47 特殊效果少掉一半，彈藥補滿一樣（打死一隻 0.5%）
+  dropW: { ammo: 2, insta: 1, double: 1, nuke: 1, carpenter: 1 },
   dropsPerRound: 4, // 一回合最多掉幾個
   dropLife: 25, // 道具在地上留幾秒
   powerTime: 30, // 一擊必殺、雙倍分數幾秒
@@ -84,6 +86,19 @@ export const TURRET = { hp: 1200, aggro: 2.6, radius: 0.3, blast: 3, pick: 1.6, 
 //   fuel：燃料（秒，噴火的時候才會用），用完就停，按 E 加滿（FLAME_FUEL 分）。生命、被殭屍打、修理（FLAME_FIX 分）、收回都和機槍塔一樣
 export const FLAME = { hp: 1200, range: 5.5, cone: 22, turn: 3, aim: 0.35, tick: 0.2, dmg: 0.08, minDmg: 6, burn: { t: 5, dps: 0.12, min: 3 }, slow: { t: 3, mul: 0.6, boss: 0.85 }, fuel: 40, bossMul: 0.5, immune: 1 };
 const FLAME_DEF = { name: '火焰塔', rarity: 'rare' };
+// 升級（0.47）：Lv1～5 的轉速、射速（火焰塔：多久燒一次）、傷害（火焰塔的著火也是）倍率；Lv5 = 上面的 TURRET、FLAME
+export const TURRET_LV = { turn: [0.5, 0.625, 0.75, 0.875, 1], rate: [0.6, 0.7, 0.8, 0.9, 1], dmg: [0.5, 0.625, 0.75, 0.875, 1] };
+export function turretLevel(k) {
+  return Number.isInteger(k?.level) ? Math.max(1, Math.min(TURRET_MAX_LV, k.level)) : 1;
+}
+export function turretLv(k) {
+  const i = turretLevel(k) - 1;
+  return { turn: TURRET_LV.turn[i], rate: TURRET_LV.rate[i], dmg: TURRET_LV.dmg[i] };
+}
+// 升到下一級要多少分（已經最高：0）
+export function upgradePrice(k) {
+  return (k.kind === 'flame' ? FLAME_UP : TURRET_UP)[turretLevel(k) - 1] ?? 0;
+}
 // 這一座的生命上限（機槍塔、火焰塔）
 export function turretMaxHp(k) {
   return k.kind === 'flame' ? FLAME.hp : TURRET.hp;
@@ -130,9 +145,9 @@ export { DROP_KINDS, DROP_NAMES }; // 掉落道具（data/asylum.js）
 const NUKE = { id: -2, kind: 'env', name: '全場爆炸', x: 0, y: 0 };
 const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
 
-const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1 };
-const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25 }; // 一下咬多少（100 血：被咬 3 下倒地）
-const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1 }; // 爬窗戶要幾秒
+const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2 };
+const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35 }; // 一下咬多少（100 血：被咬 3 下倒地）
+const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3 }; // 爬窗戶要幾秒
 const LEAP_DEFS = {};
 const GRAB_DEFS = {};
 const HOOK_DEFS = {};
@@ -177,7 +192,7 @@ export function blastMul(r) {
   return Math.max(1, (roundHp(r) / roundHp(1)) * 0.55);
 }
 
-// 這一隻是哪一種：爬屍第 3 回合、跑屍第 4、爆屍第 5、跳屍第 7、吐酸屍第 8、隱形屍第 8、盔甲屍第 9、尖叫者第 10、
+// 這一隻是哪一種：爬屍第 3 回合、跑屍第 4、爆屍第 5、跳屍第 7、吐酸屍第 8、隱形屍第 8、防火屍第 8、盔甲屍第 9、尖叫者第 10、
 // 勾人屍第 10、纏人屍第 11（只有合作：coop）、重屍第 12 回合開始
 export function pickType(rng, r, coop = false) {
   const mix = [
@@ -190,13 +205,17 @@ export function pickType(rng, r, coop = false) {
     ['jumper', r >= 7 ? Math.min(0.08, 0.03 + (r - 7) * 0.005) : 0],
     ['shade', r >= 8 ? Math.min(0.06, 0.03 + (r - 8) * 0.003) : 0],
     ['snagger', r >= 10 ? Math.min(0.05, 0.025 + (r - 10) * 0.0025) : 0],
+    ['fireman', r >= 8 ? Math.min(0.06, 0.03 + (r - 8) * 0.003) : 0],
     ['grabber', coop && r >= 11 ? 0.04 : 0],
     ['tank', r >= 12 ? Math.min(0.06, 0.02 + (r - 12) * 0.004) : 0],
   ];
-  let x = rng.float();
+  const total = mix.reduce((s, [, p]) => s + p, 0);
+  let x = rng.float() * Math.max(1, total / SPECIAL_MAX);
   for (const [type, p] of mix) if ((x -= p) < 0) return type;
   return 'zombie';
 }
+// 特殊殭屍最多佔幾成（後面的回合每一種的機率加起來超過的話，照比例縮小）
+export const SPECIAL_MAX = 0.9;
 
 // 野狗回合有幾隻
 export function dogCount(r, n = 1) {
@@ -212,7 +231,14 @@ function walkerSpeed(rng, r) {
   return base * rng.range(0.92, 1.08);
 }
 
+// 特殊殭屍（霧屍、野狗以外的）跑得快一點（0.47）
+export const SPECIAL_SPEED = 1.1;
 export function speedFor(type, rng, r) {
+  const v = baseSpeed(type, rng, r);
+  return type === 'zombie' || type === 'dog' ? v : v * SPECIAL_SPEED;
+}
+
+function baseSpeed(type, rng, r) {
   if (type === 'runner') return rng.range(4.3, 4.8);
   if (type === 'crawler') return Math.min(1.8, 1 + 0.03 * r) * rng.range(0.9, 1.1);
   if (type === 'screamer') return rng.range(3, 3.6);
@@ -226,7 +252,14 @@ export function speedFor(type, rng, r) {
   if (type === 'bloater') return Math.min(2.4, w * 0.8);
   if (type === 'spitter') return Math.min(2.6, w * 0.9);
   if (type === 'armored') return Math.min(3, w);
+  if (type === 'fireman') return Math.min(2.8, w);
   return w;
+}
+
+// 這一種的特性：盔甲屍的防彈衣（吃滿跟牠的生命一樣多的傷害才壞，combat.js）、防火屍不怕火
+function traits(e, type) {
+  if (type === 'armored') e.vest = e.maxHp;
+  if (ENEMIES[type]?.fireproof) e.fireImmune = true;
 }
 
 // 一片木板要拆幾秒（回合越後面拆越快）
@@ -282,6 +315,8 @@ export function setupZombies(world) {
     overAt: null,
     blastMul: 1, // 爆炸打殭屍的倍率（開回合時照回合算）
     power: false, // 發電機開了沒
+    dark: 0, // 停電還要撐幾回合（停電回合開始時是 3，那一回合也算；0：沒停電）。停電的時候發電機修不好
+    darkPower: false, // 停電前有沒有電（停電結束時照這個恢復）
     insta: 0, // 一擊必殺還剩幾秒
     double: 0, // 雙倍分數還剩幾秒
     drops: [], // 地上的掉落道具：{ kind, x, y, t 還剩幾秒 }
@@ -504,7 +539,7 @@ export function zombieUse(world, p, t) {
   } else if (t.kind === 'zpap') {
     // 強化台：要有電、手上要拿著槍；每把可以強化兩次（第二次比較貴）
     const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
-    if (!zm.power) return notice(world, p, '沒有電：先去停屍間開發電機');
+    if (!zm.power) return notice(world, p, zm.dark > 0 ? '停電中：強化台不能用' : '沒有電：先去停屍間開發電機');
     if (!cw) return notice(world, p, '手上要拿著槍');
     const lv = papLevel(cw);
     if (lv >= PAP.length) return notice(world, p, '這把已經強化到最高了');
@@ -527,12 +562,15 @@ export function zombieUse(world, p, t) {
     p.zturret = kind === 'flame' ? 2 : 1;
     p.zturretHp = kind === 'flame' ? FLAME.hp : TURRET.hp;
     p.zturretFuel = FLAME.fuel;
+    p.zturretLv = 1;
     world.events.push({ type: 'zbuy', id: p.id, x: t.x + 0.5, y: t.y + 0.5 });
     notice(world, p, `買了一座${TNAME[kind]}：按 B 放在面前`);
   } else if (t.kind === 'zfix') {
     fixTurret(world, p, t.id);
   } else if (t.kind === 'zfuel') {
     refuel(world, p, t.id);
+  } else if (t.kind === 'zup') {
+    upgradeTurret(world, p, t.id);
   } else if (t.kind === 'ztrap') {
     useTrap(world, p, t.i);
   } else if (t.kind === 'zperk') {
@@ -541,6 +579,7 @@ export function zombieUse(world, p, t) {
     lampOff(world, p); // 加班回合：幫朱老師關燈
   } else if (t.kind === 'zpower') {
     if (zm.power) return;
+    if (zm.dark > 0) return notice(world, p, `停電中：發電機修不好（還要撐 ${zm.dark} 回合）`);
     zm.power = true;
     emitNoise(world, GENERATOR.x + 0.5, GENERATOR.y + 0.5, 40, 'generator', p.id);
     world.events.push({ type: 'zpower', by: p.id });
@@ -558,7 +597,7 @@ function useTrap(world, p, i) {
   const t = zm.traps[i];
   if (!def || !t) return;
   if (!zm.doors[BUY_DOORS.findIndex((d) => d.id === def.door)]) return notice(world, p, '門還沒打開');
-  if (!zm.power) return notice(world, p, '沒有電：先去停屍間開發電機');
+  if (!zm.power) return notice(world, p, zm.dark > 0 ? '停電中：陷阱不能用' : '沒有電：先去停屍間開發電機');
   if (t.left > 0) return;
   if (t.coolLeft > 0) return notice(world, p, `陷阱冷卻中（${Math.ceil(t.coolLeft)} 秒後可以再開）`);
   if (p.pts < TRAP.price) return notice(world, p, `分數不夠（要 ${TRAP.price}）`);
@@ -567,7 +606,7 @@ function useTrap(world, p, i) {
   world.events.push({ type: 'ztrap', i, on: true, x: def.x + 0.5, y: def.y + 0.5 });
 }
 
-// 開著的陷阱：走進門口那一塊的殭屍直接死（Boss 每 0.5 秒扣一點），人每 0.5 秒扣血。陷阱打死的不算分數
+// 開著的陷阱：走進門口那一塊的殭屍每 TRAP.tick 秒扣一次血（0.47：不會馬上死，走得慢的走不過去），Boss 扣得少，人也會被扣血。陷阱打死的不算分數
 function updateTraps(world, dt) {
   const zm = world.zm;
   zm.traps.forEach((t, i) => {
@@ -580,13 +619,15 @@ function updateTraps(world, dt) {
     const src = { id: -3, kind: 'env', name: TRAP_DEFS[def.kind].name, x: (z.x0 + z.x1 + 1) / 2, y: (z.y0 + z.y1 + 1) / 2 };
     const info = { fire: def.kind === 'fire', bleed: 0 };
     t.tick += dt;
-    const pulse = t.tick >= 0.5;
-    if (pulse) t.tick -= 0.5;
-    for (const e of world.entities.slice()) {
-      if (e.dead || e.despawn || !inZone(e)) continue;
-      if (e.horde && !e.zboss && !e.ot) dealDamage(world, e, e.hp + 1, src, TRAP_DEFS[def.kind], info); // 加班回合的小 Boss 和 Boss 一樣：每 0.5 秒扣一點
-      else if (pulse && e.horde) dealDamage(world, e, e.maxHp * TRAP.bossPct, src, TRAP_DEFS[def.kind], info);
-      else if (pulse && standing(e)) dealDamage(world, e, TRAP.hurt * 0.5, src, TRAP_DEFS[def.kind], info);
+    if (t.tick >= TRAP.tick) {
+      t.tick -= TRAP.tick;
+      const hp = roundHp(zm.round);
+      for (const e of world.entities.slice()) {
+        if (e.dead || e.despawn || !inZone(e)) continue;
+        if (e.horde && !e.zboss && !e.ot) dealDamage(world, e, hp * TRAP.dps * TRAP.tick, src, TRAP_DEFS[def.kind], info); // 一般殭屍：這一回合霧屍生命的 dps 倍／秒
+        else if (e.horde) dealDamage(world, e, e.maxHp * TRAP.bossPct * TRAP.tick, src, TRAP_DEFS[def.kind], info); // Boss（加班回合的人也算）：每秒生命的 bossPct
+        else if (standing(e)) dealDamage(world, e, TRAP.hurt * TRAP.tick, src, TRAP_DEFS[def.kind], info);
+      }
     }
     if (t.left <= 0) {
       t.left = 0;
@@ -606,7 +647,7 @@ function buyPerk(world, p, id) {
   const zm = world.zm;
   const k = PERKS[id];
   if (!k) return;
-  if (id !== 'revive' && !zm.power) return notice(world, p, '沒有電：先去停屍間開發電機');
+  if ((id !== 'revive' || zm.dark > 0) && !zm.power) return notice(world, p, zm.dark > 0 ? '停電中：能力飲料機不能用' : '沒有電：先去停屍間開發電機'); // 停電：連自救也不能買
   p.perks ??= [];
   if (p.perks.includes(id)) return notice(world, p, `已經喝過${k.name}了`);
   if (p.perks.length >= PERK_MAX) return notice(world, p, `能力飲料最多同時 ${PERK_MAX} 種`);
@@ -893,7 +934,10 @@ function specialCount(sp, r, n) {
 function startSpecial(world, sp) {
   const zm = world.zm;
   zm.hordeT = sp === 'horde' ? SPECIALS.horde.dur : 0;
-  if (sp === 'blackout' && zm.power) {
+  if (sp === 'blackout') {
+    // 停電：連 rounds 回合（這一回合也算）沒有電，發電機修不好；停完自動恢復
+    if (!(zm.dark > 0)) zm.darkPower = zm.power;
+    zm.dark = SPECIALS.blackout.rounds;
     zm.power = false;
     world.events.push({ type: 'zpowerOff' });
     zm.traps.forEach((t, i) => {
@@ -932,6 +976,11 @@ function endRound(world) {
     if (zm.round >= zm.dogRound) zm.dogRound = zm.round + zm.rng.int(4, 6); // 測試開關叫出來的不算（原本排好的不變）
   }
   zm.ot = null; // 加班結束
+  // 停電：撐過第 3 回合就恢復（停電前有電：燈亮、機器又能用；沒電：只是燈亮了，發電機還要自己開）
+  if (zm.dark > 0 && --zm.dark === 0) {
+    zm.power = zm.darkPower;
+    world.events.push({ type: 'zpower', by: -1, back: true, on: zm.power });
+  }
   zm.state = 'break';
   zm.timer = ZM.breakTime;
   world.events.push({ type: 'zroundEnd', round: zm.round, sp }); // sp：屍潮回合撐過去了（提示不一樣）
@@ -944,6 +993,7 @@ function gameOver(world, won) {
   zm.state = 'over';
   zm.ot = null; // 加班中全滅：燈光、紅框不要留在結算畫面後面
   zm.sp = null;
+  zm.dark = 0; // 停電也是
   for (const k of zm.turrets) k.firing = false; // 火焰塔不要在結算畫面後面一直噴
   zm.dogs = false;
   for (const p of world.players) {
@@ -1121,6 +1171,7 @@ function spawnOne(world) {
     horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type],
     zstate: 'out', win: w.i, tearT: 0, climbT: 0, groanT: zm.rng.range(1, 6), prog: { x: sx, y: sy, t: world.time },
   });
+  traits(e, type);
   e.speed = e.baseSpeed = Math.min(S?.maxSpeed ?? Infinity, speedFor(type, zm.rng, zm.round) * (S?.speed ?? 1)); // 爆屍回合：走得比較快
   return true;
 }
@@ -1133,6 +1184,7 @@ function spawnInside(world, type) {
   const e = addEntity(world, combatant(makeBeast(type, { x: spot.x, y: spot.y, angle: zm.rng.range(0, Math.PI * 2) }, zm.rng)));
   const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
   Object.assign(e, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x: spot.x, y: spot.y, t: world.time } });
+  traits(e, type);
   e.speed = e.baseSpeed = speedFor(type, zm.rng, zm.round);
   world.events.push({ type: 'zjump', x: spot.x, y: spot.y });
   return true;
@@ -1358,6 +1410,7 @@ function summon(world, e, def, dt) {
     const m = addEntity(world, combatant(makeBeast(type, { x, y, angle: a }, zm.rng)));
     const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
     Object.assign(m, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x, y, t: world.time } });
+    traits(m, type);
     m.speed = m.baseSpeed = speedFor(type, zm.rng, zm.round);
     made++;
   }
@@ -1951,6 +2004,7 @@ export function placeTurret(world, p) {
     p.zturret = mine.kind === 'flame' ? 2 : 1;
     p.zturretHp = mine.hp; // 血不會因為收起來就回滿
     p.zturretFuel = mine.fuel ?? FLAME.fuel; // 燃料也一樣
+    p.zturretLv = turretLevel(mine); // 等級也一樣
     return notice(world, p, `收回${name}：按 B 放在面前`);
   }
   const kind = carried(p);
@@ -1961,12 +2015,13 @@ export function placeTurret(world, p) {
   for (const k of zm.turrets.filter((k) => k.owner === p.id && (k.kind ?? 'mg') === kind)) removeTurret(world, k);
   const max = kind === 'flame' ? FLAME.hp : TURRET.hp;
   const hp = Math.max(1, Math.min(max, p.zturretHp ?? max));
-  const k = { id: zm.turretSeq++, owner: p.id, kind, x, y, angle: p.angle, hp, broken: false, cd: 0.6, hitT: -1 };
+  const k = { id: zm.turretSeq++, owner: p.id, kind, x, y, angle: p.angle, hp, broken: false, cd: 0.6, hitT: -1, level: turretLevel({ level: p.zturretLv }) };
   if (kind === 'flame') Object.assign(k, { fuel: Math.max(0, Math.min(FLAME.fuel, p.zturretFuel ?? FLAME.fuel)), tickT: 0, firing: false });
   zm.turrets.push(k);
   p.zturret = 0;
   p.zturretHp = null;
   p.zturretFuel = null;
+  p.zturretLv = null;
   world.events.push({ type: 'zturret', id: p.id, x, y, flame: kind === 'flame' });
 }
 
@@ -2039,7 +2094,18 @@ function refuel(world, p, id) {
   world.events.push({ type: 'zturretFix', id: p.id, x: k.x, y: k.y, fuel: true });
 }
 
-// 每一座：放的人離開了就收掉；壞掉的不會動；轉向最近的、看得到的殭屍，對準了就開槍
+// 按 E 升級（誰升都可以，還是放的人的）：壞掉的要先修
+function upgradeTurret(world, p, id) {
+  const k = world.zm.turrets.find((q) => q.id === id);
+  if (!k || k.broken || turretLevel(k) >= TURRET_MAX_LV) return;
+  const price = upgradePrice(k);
+  if (p.pts < price) return notice(world, p, `分數不夠（要 ${price}）`);
+  addPoints(world, p, -price);
+  k.level = turretLevel(k) + 1;
+  world.events.push({ type: 'zturretUp', id: p.id, x: k.x, y: k.y, level: k.level, flame: k.kind === 'flame' });
+}
+
+// 每一座：放的人離開了就收掉；壞掉的不會動；轉向最近的、看得到的殭屍，對準了就開槍（轉速、射速照等級）
 function updateTurrets(world, dt) {
   const zm = world.zm;
   for (const k of zm.turrets.slice()) {
@@ -2065,12 +2131,13 @@ function updateTurrets(world, dt) {
       }
     }
     if (!best) continue;
+    const L = turretLv(k);
     const want = Math.atan2(best.y - k.y, best.x - k.x);
     const diff = angleDiff(want, k.angle);
-    const step = TURRET.turn * dt;
+    const step = TURRET.turn * L.turn * dt;
     k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
     if (k.cd > 0 || Math.abs(angleDiff(want, k.angle)) > 0.12) continue;
-    k.cd = 60 / TURRET.rpm;
+    k.cd = 60 / (TURRET.rpm * L.rate);
     fireTurret(world, k, owner);
   }
 }
@@ -2081,29 +2148,23 @@ function updateFlame(world, k, owner, dt) {
   const zm = world.zm;
   k.firing = false;
   if (!(k.fuel > 0)) return;
-  // 瞄準：最近的小怪；沒有小怪才瞄最近的 Boss
-  let best = null;
-  let bd = F.range;
-  let boss = null;
-  let bbd = F.range;
+  // 瞄準：最近的小怪（燒得到的先，防火屍排後面）；沒有小怪才瞄最近的 Boss
+  const near = [null, null, null]; // 燒得到的小怪、防火屍、Boss
+  const nd = [F.range, F.range, F.range];
   for (const e of world.entities) {
     if (!e.horde || e.dead || e.despawn) continue;
     const d = Math.hypot(e.x - k.x, e.y - k.y);
-    const isBoss = Boolean(e.zboss || e.ot);
-    if (d >= (isBoss ? bbd : bd) || !lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
-    if (isBoss) {
-      bbd = d;
-      boss = e;
-    } else {
-      bd = d;
-      best = e;
-    }
+    const c = e.zboss || e.ot ? 2 : e.fireImmune ? 1 : 0;
+    if (d >= nd[c] || !lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
+    nd[c] = d;
+    near[c] = e;
   }
-  best ??= boss;
+  const best = near[0] ?? near[1] ?? near[2];
   if (!best) return;
+  const L = turretLv(k);
   const want = Math.atan2(best.y - k.y, best.x - k.x);
   const diff = angleDiff(want, k.angle);
-  const step = F.turn * dt;
+  const step = F.turn * L.turn * dt;
   k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
   if (Math.abs(angleDiff(want, k.angle)) > F.aim) return;
   k.firing = true;
@@ -2119,7 +2180,7 @@ function updateFlame(world, k, owner, dt) {
   }
   k.tickT = (k.tickT ?? 0) - dt;
   if (k.tickT > 0) return;
-  k.tickT = F.tick;
+  k.tickT = F.tick / L.rate;
   const base = roundHp(zm.round);
   const src = { id: owner.id, kind: 'player', name: owner.name, x: k.x, y: k.y, turret: true };
   const half = (F.cone * Math.PI) / 180;
@@ -2130,11 +2191,11 @@ function updateFlame(world, k, owner, dt) {
     if (d > 0.5 && Math.abs(angleDiff(Math.atan2(e.y - k.y, e.x - k.x), k.angle)) > half) continue;
     if (!lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
     if (e.fireImmune) {
-      dealDamage(world, e, F.immune, src, FLAME_DEF, { fire: true, chip: true, bleed: 0 }); // 焚化爐屍：不怕火，一下只扣 1 點（不會著火、不會變慢）
+      dealDamage(world, e, F.immune, src, FLAME_DEF, { fire: true, chip: true, bleed: 0 }); // 焚化爐屍、防火屍：不怕火，一下只扣 1 點（不會著火、不會變慢）
       continue;
     }
     const boss = Boolean(e.zboss || e.ot);
-    const mul = boss ? F.bossMul : 1;
+    const mul = (boss ? F.bossMul : 1) * L.dmg; // 等級越高燒得越痛（著火也是）
     dealDamage(world, e, Math.max(F.minDmg, base * F.dmg) * mul, src, FLAME_DEF, { fire: true, bleed: 0 });
     if (e.dead) continue;
     e.burn = { t: F.burn.t, tick: e.burn?.tick ?? 0, item: null, src, dps: Math.max(F.burn.min, base * F.burn.dps) * mul, def: FLAME_DEF }; // 著火（throwables.js 每秒燒一次）
@@ -2150,7 +2211,7 @@ function fireTurret(world, k, owner) {
   world.bullets.push({
     x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: TURRET.speed, left: TURRET.range + 2, traveled: 0,
     shooter: owner.id, shooterName: owner.name, shooterKind: 'player', weapon: TURRET.weapon, pen: TURRET.pen, dmgMul: 1, hs: 0.1, pellets: 1,
-    dmg: turretDamage(zm.round), shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true, bossMul: TURRET.bossMul,
+    dmg: turretDamage(zm.round) * turretLv(k).dmg, shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true, bossMul: TURRET.bossMul,
   });
   world.events.push({ type: 'muzzle', id: -1, weapon: TURRET.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.5, y: k.y + Math.sin(k.angle) * 0.5 });
   if (zm.sp === 'silent' && world.time - (k.noiseT ?? -1) > 0.5) {
@@ -2322,7 +2383,15 @@ function maybeDrop(world, x, y) {
   const zm = world.zm;
   if (zm.dogs || zm.ot || zm.dropsRound >= ZM.dropsPerRound || zm.rng.float() >= ZM.drop) return; // 加班回合不掉東西
   zm.dropsRound++;
-  addDrop(world, DROP_KINDS[zm.rng.int(0, DROP_KINDS.length - 1)], x, y);
+  addDrop(world, dropKind(zm.rng), x, y);
+}
+
+// 掉哪一種（照 ZM.dropW 的權重）
+function dropKind(rng) {
+  const w = (k) => ZM.dropW[k] ?? 1;
+  let x = rng.float() * DROP_KINDS.reduce((s, k) => s + w(k), 0);
+  for (const k of DROP_KINDS) if ((x -= w(k)) < 0) return k;
+  return DROP_KINDS[0];
 }
 
 export function addDrop(world, kind, x, y) {
@@ -2366,6 +2435,7 @@ function pickDrop(world, kind, by) {
     // 全場的殭屍都死掉（不算分數），每個人 +400
     for (const e of world.entities.slice()) {
       if (!e.horde || e.dead || e.despawn || e.zboss) continue; // Boss 炸不死
+      if (e.vest > 0) e.vest = 0; // 盔甲屍的防彈衣也擋不住
       dealDamage(world, e, e.hp + 1, { ...NUKE, x: e.x, y: e.y }, NUKE_DEF);
     }
     for (const p of live) addPoints(world, p, ZM.nukePts);
@@ -2413,9 +2483,9 @@ export function zombieTargetAt(world, p, x, y, b) {
   if (b === B.PERK) {
     const k = PERK_SPOTS.find((s) => s.x === x && s.y === y);
     if (!k) return null;
-    return { kind: 'zperk', x, y, perk: k.perk, price: perkPrice(world, k.perk), has: (p.perks ?? []).includes(k.perk), power: Boolean(zm?.power) || k.perk === 'revive' };
+    return { kind: 'zperk', x, y, perk: k.perk, price: perkPrice(world, k.perk), has: (p.perks ?? []).includes(k.perk), power: Boolean(zm?.power) || (k.perk === 'revive' && !(zm?.dark > 0)) };
   }
-  if (b === B.GENERATOR) return { kind: 'zpower', x, y, on: Boolean(zm?.power) };
+  if (b === B.GENERATOR) return { kind: 'zpower', x, y, on: Boolean(zm?.power), dark: zm?.dark ?? 0 };
   if (b === B.AMMOBOX) {
     const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
     return { kind: 'zammo', x, y, weapon: cw ? cw.id : null, price: cw ? ammoBoxPrice(cw.id, cw.pap) : 0, used: (p.zammoRound ?? -1) === (zm?.round ?? 0) };

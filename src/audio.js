@@ -105,7 +105,7 @@ const VOICES = {
   },
 };
 // 其他長得像霧屍的（病患、院長、變異體）用哪一組聲音
-const VOICE_OF = { shade: 'jumper', snagger: 'grabber', patient: 'runner', director: 'zombie', mutant: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer', giant: 'tank', stitch: 'bloater', stitchling: 'crawler', burner: 'armored', warden: 'runner', mistmother: 'mistman' };
+const VOICE_OF = { shade: 'jumper', snagger: 'grabber', patient: 'runner', director: 'zombie', mutant: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer', giant: 'tank', stitch: 'bloater', stitchling: 'crawler', burner: 'armored', fireman: 'armored', warden: 'runner', mistmother: 'mistman' };
 const voiceSet = (type) => VOICES[type] ?? VOICES[VOICE_OF[type]] ?? null;
 
 const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -480,7 +480,8 @@ export class Sound {
       else if (ev.type === 'zflame') this.flameRoar(world, ev, p);
       else if (ev.type === 'zfuelOut') this.fuelOut(world, ev, p);
       else if (ev.type === 'zturretBreak') this.turretBreak(world, ev, p);
-      else if (ev.type === 'zturretFix') this.turretFix(world, ev, p);
+      else if (ev.type === 'zturretFix' || ev.type === 'zturretUp') this.turretFix(world, ev, p);
+      else if (ev.type === 'zvest') this.turretClang(world, ev, p); // 防彈衣碎掉：鏗的一聲
       else if (ev.type === 'zacid') this.acidSplat(world, ev, p);
       else if (ev.type === 'zscream') this.scream(world, ev, p);
       else if (ev.type === 'ping') this.pingBeep(ev.k);

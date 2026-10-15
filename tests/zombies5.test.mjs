@@ -216,7 +216,7 @@ test('機槍塔：在車庫院子的機槍塔箱買（3000 分，每個人最多
   // 前面三隻殭屍
   const zs = [0, 1, 2].map((i) => spawnAt(world, 'zombie', p.x + 6, p.y - 1 + i, { hp: 200, maxHp: 200, lastHp: 200 }));
   const pts = p.pts;
-  for (let i = 0; i < 6 * SIM_HZ && zs.some((z) => !z.dead); i++) steps(world, 1);
+  for (let i = 0; i < 12 * SIM_HZ && zs.some((z) => !z.dead); i++) steps(world, 1); // 0.47：買來是 Lv1（火力大約原本的三成）
   assert.ok(zs.every((z) => z.dead), '機槍塔打死了');
   assert.ok(p.pts - pts >= 3 * ZM.kill, '分數算放的人的');
   assert.ok(p.zkills >= 3);
