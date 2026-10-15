@@ -36,6 +36,7 @@ import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, loadoutValue, 
 import { refreshTrader, aidReady, aidAfterRaid, AID_TEXT } from './sim/trader.js';
 import { ShopUI } from './ui/shop.js';
 import { Guide } from './ui/guide.js';
+import { SPECIALS } from './data/specials.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
@@ -175,6 +176,7 @@ function onAction(action, data = {}) {
   else if (action === 'zombieGo') startZombies();
   else if (action === 'zombieQuit') quitZombies();
   else if (action === 'zombieOvertime') forceOvertime();
+  else if (action === 'zombieSpecial') forceSpecial(document.querySelector('.sp-test-kind')?.value);
   else if (action === 'netGo') joinServer(Number(data.i));
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
   else if (action === 'lobbyStart' && net) net.start();
@@ -793,6 +795,15 @@ function forceOvertime() {
   hud.toast('下一回合是加班回合（測試）', '#ffd24a', 2.5);
 }
 
+// 殭屍模式的特殊回合測試：下一回合直接是選的那一種（單人；連線時只有開房的那台電腦）
+function forceSpecial(k) {
+  if (!world.zm || !SPECIALS[k]) return;
+  if (mode === 'net' && net) net.special(k);
+  else if (!world.mirror) world.zm.spForce = k;
+  resume();
+  hud.toast(`下一回合是${SPECIALS[k].name}（測試）`, '#ffd24a', 2.5);
+}
+
 function pause() {
   if (state !== 'playing' || world.player.dead) return;
   state = 'paused';
@@ -800,6 +811,8 @@ function pause() {
   menu.open('pause');
   const otBtn = document.querySelector('[data-action="zombieOvertime"]');
   if (otBtn) otBtn.hidden = !(world.zm && (mode === 'solo' || (mode === 'net' && Boolean(net?.hostKey))));
+  const spBox = document.querySelector('.sp-test');
+  if (spBox) spBox.hidden = !(world.zm && (mode === 'solo' || (mode === 'net' && Boolean(net?.hostKey)))); // 特殊回合測試：和加班的一樣
   setPlaying(false);
   if (mode === 'solo') sound.suspend(); // 連線中、安全屋不暫停聲音
   else if (net) net.sendInput(emptyInput()); // 連線中：馬上放開所有按鍵
@@ -1183,6 +1196,7 @@ function runAutotest() {
   }
   if (params.has('menu')) menu.open(params.get('menu'));
   else menu.close();
+  if (params.get('menu') === 'pause' && world.zm) menu.setMode('solo', '', true); // 殭屍模式的暫停選單（看測試開關）
   hud.setVisible(!params.has('menu'));
   let result;
   try {
@@ -1287,6 +1301,8 @@ function runAutotest() {
     if (params.get('secure') === '1') (p.secure ??= []).push(makeItem(world, 'loot_goldbar', 2));
     // 殭屍模式（map=asylum）：zround=第幾回合（先跑 zsec 秒讓殭屍走過來；玩家不會死）、zbox=1 神秘箱轉出一把槍、zpts=分數
     if (world.zm && params.get('zot') === '1') world.zm.otForce = true; // zot=1：加班回合（彩蛋）
+    if (world.zm && SPECIALS[params.get('zsp')]) world.zm.spForce = params.get('zsp'); // zsp=fog…：下一回合是這種特殊回合（配 zround）
+    if (world.zm && params.get('zpower') === '1') world.zm.power = true; // 停電回合要先有電
     if (world.zm && params.has('zround')) {
       p.hp = p.maxHp = 1e6;
       skipToRound(world, num('zround', 1));
@@ -1297,13 +1313,13 @@ function runAutotest() {
     if (world.zm && params.get('zbox') === '1') world.zm.box.roll = { t: ZM.boxRoll + 1, owner: p.id, teddy: false, weapon: 'rifle_mil' };
     if (world.zm && params.has('zpts')) p.pts = num('zpts', 500);
     // zpower=1 發電機開了；zperks=jug,tap 喝了這些；zdrops=1 地上擺五種道具；zacid=1 旁邊一灘酸液；zlineup=1 各種殭屍排一排
-    if (world.zm && params.get('zpower') === '1') world.zm.power = true;
     if (world.zm && params.has('zperks')) {
       p.perks = params.get('zperks').split(',').filter((k) => PERKS[k]);
       applyPerks(p);
     }
     if (world.zm && params.get('zdrops') === '1') DROP_KINDS.forEach((k, i) => addDrop(world, k, p.x - 4 + i * 2, p.y - 3));
     if (world.zm && params.get('zacid') === '1') world.zm.acids.push({ x: p.x + 2.5, y: p.y - 1, t: 1, dur: 6, r: 1.3, dps: 10, owner: -1, type: 'spitter' });
+    if (world.zm && params.get('zacid') === '2') world.zm.acids.push({ x: p.x + 2.5, y: p.y - 1, t: 1, dur: 60, r: 1.3, dps: 0, owner: -1, type: 'crawler', gas: true }); // zacid=2：毒氣回合的毒氣
     // zgun=武器 id：手上拿這把（zpap=1、2：強化幾次）；開一槍（fire=1 的話照原本的流程）
     if (world.zm && params.has('zgun')) {
       giveWeapon(world, p, params.get('zgun'));

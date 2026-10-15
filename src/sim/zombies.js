@@ -9,7 +9,7 @@ import { makeItem } from './inventory.js';
 import { combatant, addEntity } from './entity.js';
 import { makeBeast, updateBeast, separate } from './beasts.js';
 import { applyDamage, dealDamage, swapHolster } from './combat.js';
-import { emitNoise } from './noise.js';
+import { emitNoise, canHear } from './noise.js';
 import { lineClear, angleDiff } from './visibility.js';
 import { walkableLine } from './pathfind.js';
 import { moveCircle } from './collision.js';
@@ -19,6 +19,7 @@ import { spawnFire } from './throwables.js';
 import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
+import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -28,6 +29,7 @@ import { OT } from '../data/overtime.js';
 //   0.30：發電機、能力飲料機（倒地就沒了）、掉落道具（彈藥補滿、一擊必殺、雙倍分數、全場爆炸、木板全修）、
 //         吐酸屍（地上的酸液）、盔甲屍、尖叫者（附近的殭屍變快）、野狗回合
 //   0.41：加班回合（彩蛋，src/sim/overtime.js）
+//   0.43：特殊回合（data/specials.js：野狗、跳屍、毒氣、爆屍、濃霧、靜音、屍潮、停電），zm.sp 是這一回合是哪一種
 // 地圖的配置在 data/asylum.js。只有開房的那一邊（和單人）跑這裡；加入的人看房主送來的狀態（net/host.js 的 zm）
 
 export const ZM = {
@@ -122,6 +124,7 @@ const LEAP_DEFS = {};
 const GRAB_DEFS = {};
 const HOOK_DEFS = {};
 const SPIT_DEFS = {};
+const GAS_DEF = { name: '爬屍的毒氣', rarity: 'common' };
 const SWIPE_REACH = 2.0; // 在窗外抓得到窗內的人（站在窗邊修木板會被抓）
 const APPROACH = 0.92; // 拆木板時站在窗戶外面多遠（窗戶的中心算起）
 const EXPLODE_DEFS = {};
@@ -225,6 +228,7 @@ export function spawnGap(r) {
 
 // 現在的間隔：場上快沒殭屍了就快一點
 function currentGap(world) {
+  if (world.zm.sp === 'horde') return SPECIALS.horde.gap; // 屍潮：一直衝進來
   const n = Math.max(1, world.players.filter((p) => !p.result).length);
   return spawnGap(world.zm.round) * (aliveCount(world) < ZM.lowAlive * n ? ZM.lowGap : 1);
 }
@@ -271,8 +275,13 @@ export function setupZombies(world) {
     dropsRound: 0, // 這一回合掉了幾個
     spits: [], // 飛行中的酸液
     acids: [], // 地上的酸液：{ x, y, t, dur, r, dps, owner }
-    dogs: false, // 這一回合是野狗回合
-    dogRound: rng.int(5, 7), // 下一個野狗回合
+    dogs: false, // 這一回合是野狗回合（zm.sp === 'dogs'）
+    dogRound: rng.int(5, 7), // 下一個特殊回合（第一次一定是野狗回合）
+    sp: null, // 這一回合是哪一種特殊回合（data/specials.js；不是：null）
+    spLast: null, // 上一次的特殊回合（不會連續兩次一樣）
+    spCount: 0, // 這一場有過幾次特殊回合
+    spForce: null, // 下一回合一定是這種特殊回合（暫停選單的測試開關）
+    hordeT: 0, // 屍潮回合還要撐幾秒
     lastKill: null, // 最後一隻死在哪裡（野狗回合結束時彈藥補滿掉在這裡）
     turrets: [], // 放下的機槍塔：{ id, owner, x, y, angle, hp, broken 打壞了, cd }
     turretSeq: 1,
@@ -775,6 +784,7 @@ function tick(world, dt) {
     return;
   }
   updateOvertime(world, dt);
+  hordeTick(world, dt);
   if (zm.bossPending) {
     // 找不到地方出來：1 秒後再試；試了 3 次還不行，哪裡空著就出來（不然這一回合永遠結束不了）
     const bp = zm.bossPending;
@@ -813,14 +823,23 @@ function startRound(world, r) {
   zm.round = r;
   zm.state = 'active';
   zm.blastMul = blastMul(r);
-  const boss = bossRound(r);
-  const ot = otRoll(world, r, boss); // 加班回合（彩蛋）：AI wang 和他叫的同事，一般殭屍也照常出（場上最多 20 隻）
-  if ((boss || ot) && zm.dogRound === r) zm.dogRound = r + 1; // 野狗回合不和 Boss 回合、加班回合撞在一起
-  zm.dogs = r === zm.dogRound;
+  const forced = !zm.otForce && SPECIALS[zm.spForce] && bossRound(r) !== 'final' ? zm.spForce : null; // 測試開關：下一回合一定是這種特殊回合（這一回合沒有 Boss；最終 Boss 不換）
+  zm.spForce = null;
+  const boss = forced ? null : bossRound(r);
+  const ot = forced ? false : otRoll(world, r, boss); // 加班回合（彩蛋）：AI wang 和他叫的同事，一般殭屍也照常出（場上最多 20 隻）
+  if ((boss || ot) && zm.dogRound === r) zm.dogRound = r + 1; // 特殊回合不和 Boss 回合、加班回合撞在一起
+  const sp = ot ? null : forced ?? (r === zm.dogRound ? pickSpecial(world, r) : null);
+  zm.sp = sp;
+  zm.dogs = sp === 'dogs';
+  if (sp) {
+    zm.spLast = sp;
+    zm.spCount++;
+  }
   zm.bossPending = ot ? { type: 'aiwang', t: OT.bossDelay } : boss ? { type: pickBoss(zm, boss, r), t: BOSS.delay } : null;
   const n = world.players.filter((p) => !p.result).length;
-  zm.toSpawn = zm.dogs ? dogCount(r, n) : roundCount(r, n); // 加班回合：一般殭屍照常出（場上最多 OT.zombieCap 隻）
+  zm.toSpawn = specialCount(sp, r, n); // 加班回合：一般殭屍照常出（場上最多 OT.zombieCap 隻）
   if (ot) startOvertime(world);
+  startSpecial(world, sp);
   zm.spawnT = 1.5;
   zm.dropsRound = 0;
   for (const p of world.players) {
@@ -829,23 +848,72 @@ function startRound(world, r) {
     p.zrepair = 0;
     if (r > 1) giveGrenade(world, p);
   }
-  world.events.push({ type: 'zround', round: r, dogs: zm.dogs, ot });
+  world.events.push({ type: 'zround', round: r, dogs: zm.dogs, ot, sp });
+}
+
+// 這一次特殊回合是哪一種：第一次一定是野狗；之後從解鎖的裡面隨機挑（不會連續兩次一樣；停電回合要開過發電機）
+function pickSpecial(world, r) {
+  const zm = world.zm;
+  if (zm.spCount === 0) return 'dogs';
+  const pool = SPECIAL_KINDS.filter((k) => r >= SPECIALS[k].from && k !== zm.spLast && (!SPECIALS[k].power || zm.power));
+  return pool.length ? pool[zm.rng.int(0, pool.length - 1)] : 'dogs';
+}
+
+// 這一回合有幾隻（屍潮：不算隻數，時間到就結束）
+function specialCount(sp, r, n) {
+  if (sp === 'dogs') return dogCount(r, n);
+  if (sp === 'horde') return 1e6;
+  const S = SPECIALS[sp];
+  if (S?.inside) return Math.max(1, Math.round(dogCount(r, n) * (S.count ?? 1)));
+  return Math.max(1, Math.round(roundCount(r, n) * (S?.count ?? 1)));
+}
+
+// 特殊回合開始：停電（有電才會停）、屍潮的倒數
+function startSpecial(world, sp) {
+  const zm = world.zm;
+  zm.hordeT = sp === 'horde' ? SPECIALS.horde.dur : 0;
+  if (sp === 'blackout' && zm.power) {
+    zm.power = false;
+    world.events.push({ type: 'zpowerOff' });
+    zm.traps.forEach((t, i) => {
+      if (t.left <= 0) return;
+      t.left = 0; // 陷阱沒電也停了
+      world.events.push({ type: 'ztrap', i, on: false, x: TRAPS[i].x + 0.5, y: TRAPS[i].y + 0.5 });
+    });
+  }
+}
+
+// 屍潮回合：時間到了，場上的殭屍全部退回霧裡（不算分數），這一回合結束
+function hordeTick(world, dt) {
+  const zm = world.zm;
+  if (zm.sp !== 'horde' || zm.hordeT <= 0) return;
+  zm.hordeT = Math.max(0, zm.hordeT - dt);
+  if (zm.hordeT > 0) return;
+  zm.toSpawn = 0;
+  for (const e of world.entities) {
+    if (!e.horde || e.dead || e.despawn || e.zboss || e.ot) continue;
+    e.despawn = true;
+    world.events.push({ type: 'zretreat', x: e.x, y: e.y });
+  }
 }
 
 function endRound(world) {
   const zm = world.zm;
   if (zm.round >= ZM.maxRound) return gameOver(world, true);
-  // 野狗回合結束：最後一隻死的地方掉一個彈藥補滿，下一個野狗回合在 4～6 回合後
-  if (zm.dogs) {
+  const sp = zm.sp;
+  // 特殊回合結束：最後一隻死的地方掉一個彈藥補滿，下一個特殊回合在 4～6 回合後
+  if (zm.sp) {
     const at = zm.lastKill ?? zombieSpawn(world);
     addDrop(world, 'ammo', at.x, at.y);
     zm.dogs = false;
-    zm.dogRound = zm.round + zm.rng.int(4, 6);
+    zm.sp = null;
+    zm.hordeT = 0;
+    if (zm.round >= zm.dogRound) zm.dogRound = zm.round + zm.rng.int(4, 6); // 測試開關叫出來的不算（原本排好的不變）
   }
   zm.ot = null; // 加班結束
   zm.state = 'break';
   zm.timer = ZM.breakTime;
-  world.events.push({ type: 'zroundEnd', round: zm.round });
+  world.events.push({ type: 'zroundEnd', round: zm.round, sp }); // sp：屍潮回合撐過去了（提示不一樣）
 }
 
 function gameOver(world, won) {
@@ -854,6 +922,8 @@ function gameOver(world, won) {
   zm.overAt = world.time;
   zm.state = 'over';
   zm.ot = null; // 加班中全滅：燈光、紅框不要留在結算畫面後面
+  zm.sp = null;
+  zm.dogs = false;
   for (const p of world.players) {
     if (p.result) continue;
     p.result = {
@@ -927,7 +997,9 @@ function scoreEvents(world, ev0) {
     } else if (ev.type === 'death') {
       const t = world.byId.get(ev.id);
       if (!t || !t.horde) continue;
-      world.zm.lastKill = { x: t.x, y: t.y };
+      const win = t.zstate !== 'in' ? world.zm.windows[t.win] : null;
+      world.zm.lastKill = win ? { x: win.ix, y: win.iy } : { x: t.x, y: t.y }; // 死在窗外：算窗戶裡面（特殊回合的彈藥補滿掉在這裡，要撿得到）
+      if (world.zm.sp === 'crawler' && t.type === 'crawler') addGas(world, t);
       if (t.zboss) bossDeath(world, t, world.byId.get(ev.by));
       else hasten(world);
       // 全場爆炸炸死的爆屍不會再爆（不然會炸到人）
@@ -949,6 +1021,15 @@ function scoreEvents(world, ev0) {
       }
     }
   }
+}
+
+// 毒氣回合：爬屍死掉的地方留下一團毒氣（站在裡面慢慢扣血，不會變慢）。太多團的話最舊的先散掉
+function addGas(world, t) {
+  const zm = world.zm;
+  const G = SPECIALS.crawler.gas;
+  const gases = zm.acids.filter((a) => a.gas);
+  if (gases.length >= 20) zm.acids.splice(zm.acids.indexOf(gases[0]), 1);
+  zm.acids.push({ x: t.x, y: t.y, t: 0, dur: G.dur, r: G.r, dps: G.dps, owner: t.id, type: 'crawler', gas: true });
 }
 
 // 爆屍死掉：爆炸。炸到的人算爆屍的，炸到的殭屍算打死爆屍的人的（分數）
@@ -992,6 +1073,8 @@ function cleanup(world) {
 function spawnOne(world) {
   const zm = world.zm;
   if (zm.dogs) return spawnDog(world);
+  const S = SPECIALS[zm.sp];
+  if (S?.inside) return spawnInside(world, S.type); // 跳屍回合：從天花板掉下來
   const open = zm.windows.filter((w) => zm.areas[w.area]);
   if (!open.length) return false;
   const live = world.players.filter((p) => !p.dead && !p.result);
@@ -1005,17 +1088,30 @@ function spawnOne(world) {
     w = open[i];
     break;
   }
-  const type = pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2);
+  const type = S?.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 特殊回合：全部是同一種
   const side = zm.rng.range(-1.2, 1.2);
   const sx = w.sx + (w.dy ? side : 0);
   const sy = w.sy + (w.dx ? side : 0);
   const e = addEntity(world, combatant(makeBeast(type, { x: sx, y: sy, angle: Math.atan2(-w.dy, -w.dx) }, zm.rng)));
-  const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
+  const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type] * (S?.hp ?? 1)));
   Object.assign(e, {
     horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type],
     zstate: 'out', win: w.i, tearT: 0, climbT: 0, groanT: zm.rng.range(1, 6), prog: { x: sx, y: sy, t: world.time },
   });
+  e.speed = e.baseSpeed = Math.min(S?.maxSpeed ?? Infinity, speedFor(type, zm.rng, zm.round) * (S?.speed ?? 1)); // 爆屍回合：走得比較快
+  return true;
+}
+
+// 跳屍回合：直接出現在開著的區域裡（離每個人 9 格以上），像從天花板掉下來
+function spawnInside(world, type) {
+  const zm = world.zm;
+  const spot = openSpot(world, 9);
+  if (!spot) return false;
+  const e = addEntity(world, combatant(makeBeast(type, { x: spot.x, y: spot.y, angle: zm.rng.range(0, Math.PI * 2) }, zm.rng)));
+  const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
+  Object.assign(e, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x: spot.x, y: spot.y, t: world.time } });
   e.speed = e.baseSpeed = speedFor(type, zm.rng, zm.round);
+  world.events.push({ type: 'zjump', x: spot.x, y: spot.y });
   return true;
 }
 
@@ -1266,6 +1362,75 @@ function keepAway(world, e, def, t, dt) {
   return true;
 }
 
+// ---------- 靜音回合 ----------
+
+// 正在做什麼動作（撲、抓、吐、勾、咬、打機槍塔）：做完才換靜音的想法
+function busy(e) {
+  return Boolean(e.bite || e.tbite || e.leapS || e.grabW || e.spitW || e.hook || e.charge || e.slamW);
+}
+
+// 靜音回合：這一隻要追誰。貼得很近（touch）就知道；聽到某個人發出聲音（開槍、走路、跑步…，蹲著走不算），
+// 剛聽到、離他又不遠就直接追他；不然記住聲音的位置（silentWander 走過去找）。回傳 null：不追人
+function silentTarget(world, e, near) {
+  if (near && Math.hypot(near.x - e.x, near.y - e.y) <= SILENT.touch) return near;
+  const h = e.heard;
+  if (!h) return null;
+  const who = world.byId.get(h.id);
+  if (world.time - h.t <= SILENT.chase && standing(who) && Math.hypot(who.x - e.x, who.y - e.y) <= SILENT.near) return who;
+  return null;
+}
+
+// 靜音回合：聽這一步新的聲音（人發出的；蹲著走不算；機槍塔的槍聲記在機槍塔那裡）
+function listen(world, e) {
+  for (const n of world.noises) {
+    if (n.id <= (e.heardId ?? 0)) continue;
+    e.heardId = n.id;
+    if (n.turret) {
+      if (canHear(world, n, e.x, e.y, SILENT.hear)) e.heard = { x: n.x, y: n.y, id: -1, t: world.time }; // 機槍塔：走過去找
+      continue;
+    }
+    const src = world.byId.get(n.sourceId);
+    if (!src || src.kind !== 'player' || n.crouch || !standing(src)) continue;
+    if (canHear(world, n, e.x, e.y, SILENT.hear)) e.heard = { x: n.x, y: n.y, id: src.id, t: world.time };
+  }
+}
+
+// 靜音回合：沒有要追的人。聽到過聲音就走過去找（記 memory 秒，到了就忘掉），不然在附近慢慢晃
+function silentWander(world, e, dt) {
+  const zm = world.zm;
+  const bx = e.x;
+  const by = e.y;
+  e.rageId = null;
+  e.bite = null;
+  e.awareness = 0; // 加入的人頭上的「？」看 state，不要看追過人時留下來的察覺度
+  const h = e.heard && world.time - e.heard.t <= SILENT.memory ? e.heard : null;
+  if (!h) e.heard = null;
+  if (h && Math.hypot(h.x - e.x, h.y - e.y) > 1) {
+    e.state = 'investigate';
+    walkTo(world, e, h.x, h.y, dt);
+  } else {
+    if (h) e.heard = null; // 走到了，沒有人：忘掉
+    e.state = 'idle';
+    e.wanderT = (e.wanderT ?? 0) - dt;
+    if (e.wanderT <= 0 || !e.wanderTo) {
+      e.wanderT = zm.rng.range(SILENT.wander[0], SILENT.wander[1]);
+      const a = zm.rng.range(0, Math.PI * 2);
+      const r = zm.rng.range(1.5, 4);
+      const x = e.x + Math.cos(a) * r;
+      const y = e.y + Math.sin(a) * r;
+      e.wanderTo = !world.map.isSolid(Math.floor(x), Math.floor(y)) && walkableLine(world.map, e.x, e.y, x, y, e.radius) ? { x, y } : { x: e.x, y: e.y };
+    }
+    const speed = e.speed;
+    e.speed = speed * SILENT.slow;
+    if (Math.hypot(e.wanderTo.x - e.x, e.wanderTo.y - e.y) > 0.3) walkTo(world, e, e.wanderTo.x, e.wanderTo.y, dt);
+    e.speed = speed;
+  }
+  separate(world, e);
+  groan(world, e, dt);
+  e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
+  e.prog = { x: e.x, y: e.y, t: world.time }; // 在晃：不是卡住了
+}
+
 // ---------- 每一隻殭屍 ----------
 //   out 從窗外的路走向窗戶 → tear 拆木板（窗邊有人就抓他）→ climb 爬進來 → in 追最近的玩家（beasts.js，一直知道你在哪）
 
@@ -1295,7 +1460,20 @@ export function updateZombie(world, e, dt) {
       return;
     }
     if (e.grab) return holdGrab(world, e, def, dt);
-    const t = nearestStanding(world, e);
+    let t = nearestStanding(world, e);
+    if (zm.sp === 'silent' && !e.zboss && !e.ot) listen(world, e); // 靜音回合：一直在聽（動作做到一半也聽得到）
+    if (zm.sp === 'silent' && !e.zboss && !e.ot && busy(e)) {
+      // 靜音回合、動作做到一半（撲、勾、打機槍塔…）：照原本在追的人（沒有就不追人），不會因為動作中就突然看得到最近的人
+      const r = world.byId.get(e.rageId);
+      t = standing(r) ? r : null;
+    } else if (zm.sp === 'silent' && !e.zboss && !e.ot) {
+      t = silentTarget(world, e, t);
+      if (!t) {
+        if (hitTurret(world, e, def, null, dt)) return; // 旁邊有機槍塔：打它
+        return silentWander(world, e, dt); // 沒聽到什麼：在附近慢慢晃
+      }
+      e.wanderTo = null; // 追丟之後重新挑方向晃
+    }
     e.rageId = t ? t.id : null;
     if (e.ot) {
       // 加班回合：AI wang 出招、同事的小巧思（不會低吼）
@@ -1840,6 +2018,11 @@ function fireTurret(world, k, owner) {
     dmg: turretDamage(zm.round), shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true,
   });
   world.events.push({ type: 'muzzle', id: -1, weapon: TURRET.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.5, y: k.y + Math.sin(k.angle) * 0.5 });
+  if (zm.sp === 'silent' && world.time - (k.noiseT ?? -1) > 0.5) {
+    // 靜音回合：殭屍聽得到機槍塔的槍聲（每 0.5 秒算一次）
+    k.noiseT = world.time;
+    emitNoise(world, k.x, k.y, 40, 'gun', owner.id).turret = true;
+  }
 }
 
 // 殭屍打機槍塔：機槍塔在 aggro 格內、比最近的人還近，就走過去打它（和咬人一樣有準備動作）。回傳 true：這一步在打機槍塔
@@ -1971,12 +2154,12 @@ function updateAcids(world, dt) {
       p.acidT = 0;
       continue;
     }
-    p.zslow = world.time + 0.25;
+    if (!a.gas) p.zslow = world.time + 0.25; // 毒氣：不會變慢
     if (!(a.dps > 0)) continue; // 加班回合的液晶：只會走得慢
     p.acidT = (p.acidT ?? 0) + dt;
     if (p.acidT < 0.5) continue;
     p.acidT -= 0.5;
-    const def = (SPIT_DEFS[a.type] ??= { name: ENEMIES[a.type].spit.name, rarity: 'common' });
+    const def = a.gas ? GAS_DEF : (SPIT_DEFS[a.type] ??= { name: ENEMIES[a.type].spit.name, rarity: 'common' });
     dealDamage(world, p, a.dps * 0.5, { id: a.owner, kind: 'npc', name: ENEMIES[a.type].name, type: a.type, x: a.x, y: a.y }, def, { fire: true });
   }
 }
@@ -2107,6 +2290,7 @@ export function zombiesLeft(world) {
   const zm = world.zm;
   if (!zm || zm.state !== 'active') return 0;
   if (world.mirror) return zm.left ?? 0; // 加入的人：房主算好送來的
+  if (zm.sp === 'horde') return aliveCount(world); // 屍潮：不算還沒出來的（時間到就結束）
   return zm.toSpawn + aliveCount(world) + (zm.bossPending ? 1 : 0); // 還沒出來的 Boss 也算
 }
 

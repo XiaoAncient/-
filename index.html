@@ -49,6 +49,19 @@
           <button data-action="title" data-show="safe">回到標題畫面</button>
           <button data-action="giveUp" data-show="raid" hidden>放棄這一局（身上的東西會失去）</button>
           <button data-action="zombieOvertime" data-show="zombie" hidden>彩蛋測試：下一回合加班</button>
+          <div class="sp-test" data-show="zombie" hidden>
+            <select class="sp-test-kind" aria-label="特殊回合">
+              <option value="dogs">野狗回合</option>
+              <option value="jumper">跳屍回合</option>
+              <option value="crawler">毒氣回合</option>
+              <option value="bloater">爆屍回合</option>
+              <option value="fog">濃霧回合</option>
+              <option value="silent">靜音回合</option>
+              <option value="horde">屍潮回合</option>
+              <option value="blackout">停電回合</option>
+            </select>
+            <button data-action="zombieSpecial">測試：下一回合是這個特殊回合</button>
+          </div>
           <button data-action="zombieQuit" data-show="zombie" hidden>離開殭屍模式（存檔不會變）</button>
         </nav>
         <div class="sub room-info" data-show="net" hidden></div>

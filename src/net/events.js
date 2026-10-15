@@ -5,6 +5,7 @@ import { PERKS, DROP_KINDS, PAP_PRICES } from '../data/asylum.js';
 import { PING_KINDS } from '../sim/ping.js';
 import { LINE_KEYS } from '../data/voices.js';
 import { OT_SKILLS, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
+import { SPECIAL_KINDS } from '../data/specials.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -68,7 +69,10 @@ const S = {
   alerted: { id: 'id', by: 'id', beast: 'beast' },
   reloaded: { id: 'id' },
   // 殭屍模式
-  zround: { round: 'n', dogs: 'bool', ot: 'bool' }, // ot：加班回合（彩蛋）
+  zround: { round: 'n', dogs: 'bool', ot: 'bool', sp: 'spKind' }, // ot：加班回合（彩蛋）　sp：特殊回合（不認得：null）
+  zpowerOff: {}, // 停電回合：停電了
+  zretreat: { x: 'pos', y: 'pos' }, // 屍潮結束：一隻殭屍退回霧裡
+  zjump: { x: 'pos', y: 'pos' }, // 跳屍回合：一隻跳屍從天花板掉下來
   zperk: { id: 'id', perk: 'perk' },
   zammo: { id: 'id', weapon: 'gun' },
   zpap: { id: 'id', weapon: 'gun', level: 'papLv' },
@@ -82,7 +86,7 @@ const S = {
   zacid: { x: 'pos', y: 'pos' },
   zscream: { id: 'id', x: 'pos', y: 'pos' },
   zdog: { x: 'pos', y: 'pos' },
-  zroundEnd: { round: 'n' },
+  zroundEnd: { round: 'n', sp: 'spKind' }, // sp：剛結束的是哪一種特殊回合
   zover: { won: 'n', round: 'n' },
   zpts: { id: 'id', n: 'pts' },
   zboard: { x: 'pos', y: 'pos', n: 'n', fix: 'bool' },
@@ -123,7 +127,7 @@ const S = {
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -202,6 +206,8 @@ function field(kind, v, size) {
       return typeof v === 'string' && OT_MARKS.includes(v) ? v : undefined;
     case 'otEnd':
       return typeof v === 'string' && OT_ENDS.includes(v) ? v : undefined;
+    case 'spKind':
+      return typeof v === 'string' && SPECIAL_KINDS.includes(v) ? v : null;
     case 'pingKind':
       return typeof v === 'string' && PING_KINDS.includes(v) ? v : undefined;
     default:

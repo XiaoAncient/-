@@ -23,6 +23,7 @@ import { carries } from '../sim/inventory.js';
 import { ENEMIES } from '../data/enemies.js';
 import { zoneOf, outsidePos } from '../sim/zones.js';
 import { nextPortal } from '../sim/portals.js';
+import { SPECIALS } from '../data/specials.js';
 
 // 撤離點的名字（這張地圖的）
 const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
@@ -361,7 +362,8 @@ export class Hud {
   zombieEvent(ev, world) {
     const p = world.player;
     if (ev.type === 'zround') {
-      this.toast(ev.ot ? `第 ${ev.round} 回合：加班` : ev.dogs ? `第 ${ev.round} 回合：野狗！` : `第 ${ev.round} 回合`, '#e0302a', 3);
+      const S = SPECIALS[ev.sp];
+      this.toast(ev.ot ? `第 ${ev.round} 回合：加班` : S ? `第 ${ev.round} 回合：${S.name}！\n${S.hint}` : ev.dogs ? `第 ${ev.round} 回合：野狗！` : `第 ${ev.round} 回合`, '#e0302a', S ? 5 : 3);
       if (ev.ot) this.showInvite();
     } else if (ev.type === 'zotCast') {
       const text = {
@@ -384,10 +386,11 @@ export class Hud {
     else if (ev.type === 'zperk' && ev.id === p.id && PERKS[ev.perk]) this.toast(`喝了${PERKS[ev.perk].name}：${PERKS[ev.perk].desc}`, PERKS[ev.perk].color, 3);
     else if (ev.type === 'downed' && ev.id === p.id && !world.coop) this.toast('倒下了：自救中…（能力飲料都沒了）', '#ff5a3a', 2.5);
     else if (ev.type === 'zammo' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`${WEAPONS[ev.weapon].name}：子彈補滿了`, '#d6cfbf', 2);
-    else if (ev.type === 'zpower') this.toast('發電機開了：能力飲料機可以用了', '#e8c84a', 3);
+    else if (ev.type === 'zpower') this.toast(world.zm.sp === 'blackout' ? '燈亮了！發電機重開了' : '發電機開了：能力飲料機可以用了', '#e8c84a', 3);
+    else if (ev.type === 'zpowerOff') this.toast('停電了！去停屍間把發電機重開', '#ff6a4a', 4);
     else if (ev.type === 'zpickup' && DROP_NAMES[ev.kind]) this.toast(`${DROP_NAMES[ev.kind]}！`, '#7af098', 2.5);
     else if (ev.type === 'revived' && ev.id === p.id && ev.by === p.id) this.toast('自救：你自己站起來了（能力飲料都沒了）', '#7af098', 2.5);
-    else if (ev.type === 'zroundEnd') this.toast(`第 ${ev.round} 回合結束`, '#d6cfbf', 2.5);
+    else if (ev.type === 'zroundEnd') this.toast(ev.sp === 'horde' ? `撐過去了！殭屍退回霧裡（第 ${ev.round} 回合結束）` : `第 ${ev.round} 回合結束`, ev.sp === 'horde' ? '#8ad4a0' : '#d6cfbf', ev.sp === 'horde' ? 3 : 2.5);
     else if (ev.type === 'zdoor') this.toast(ev.area ? `門打開了：${ev.area}` : '門打開了', '#e8c84a', 2.5);
     else if (ev.type === 'zgun' && ev.id === p.id && ITEMS[ev.weapon]) this.toast(ITEMS[ev.weapon].cat === 'throw' ? `拿到 ${ITEMS[ev.weapon].name}（按 Z 丟）` : `拿到 ${ITEMS[ev.weapon].name}`, RARITY[ITEMS[ev.weapon].rarity].color, 2);
     else if (ev.type === 'zpap' && ev.id === p.id && WEAPONS[ev.weapon]) {
@@ -479,6 +482,8 @@ export class Hud {
     const el = this.el;
     const zm = world.zm;
     const text = zm.ot && !zm.ot.end && zm.state === 'active' ? `第 ${zm.round} 回合：加班　${otClock(zm.ot.t)}　剩 ${zombiesLeft(world)} 隻`
+      : zm.sp === 'horde' && zm.state === 'active' ? `第 ${zm.round} 回合：屍潮　撐過 ${Math.ceil(zm.hordeT)} 秒`
+      : SPECIALS[zm.sp] && zm.state === 'active' ? `第 ${zm.round} 回合：${SPECIALS[zm.sp].name.replace('回合', '')}　剩 ${zombiesLeft(world)} 隻`
       : zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 回合`
       : zm.state === 'break' ? `第 ${zm.round + 1} 回合　${Math.ceil(zm.timer)} 秒後開始`
         : zm.state === 'over' ? `結束：第 ${zm.round} 回合`
@@ -652,7 +657,7 @@ export class Hud {
     } else if (target && target.kind === 'zfix') {
       const who = target.owner === p.id ? '' : `（${world.byId.get(target.owner)?.name ?? world.zm?.players?.find((q) => q.id === target.owner)?.name ?? '隊友'} 的）`;
       text = `E　修理機槍塔${who}（${target.price} 分）`;
-    } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : 'E　開啟發電機（能力飲料機要有電才能用）';
+    } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : world.zm?.sp === 'blackout' ? 'E　重開發電機（燈會亮、能力飲料機可以用）' : 'E　開啟發電機（能力飲料機要有電才能用）';
     else if (target && target.kind === 'zlamp') text = 'E　幫朱老師關燈';
     else if (target && target.kind === 'zbox') {
       if (!target.rolling) text = `E　神秘箱：隨機一把槍（${target.price} 分）`;

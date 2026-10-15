@@ -815,6 +815,7 @@ body.playing {
   text-align: center;
   font-size: 1.4em;
   letter-spacing: 0.2em;
+  white-space: pre-line; /* 特殊回合：第二行是說明 */
 }
 
 .hud-toast.alert {
@@ -952,6 +953,29 @@ body.playing {
   background: rgba(70, 60, 40, 0.8);
   border-color: #a08e60;
   outline: none;
+}
+
+/* 暫停選單：特殊回合的測試開關（下拉選單＋按鈕排一排） */
+#menu .sp-test {
+  display: flex;
+  gap: 0.4em;
+}
+
+#menu .sp-test[hidden] {
+  display: none;
+}
+
+#menu .sp-test select {
+  font: inherit;
+  color: #d6cfbf;
+  background: rgba(20, 20, 18, 0.9);
+  border: 1px solid #4a4436;
+  padding: 0.3em 0.4em;
+}
+
+#menu .sp-test button {
+  flex: 1;
+  min-width: 0;
 }
 
 #menu button:disabled {

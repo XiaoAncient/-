@@ -440,7 +440,9 @@ export class Sound {
       else if (ev.type === 'extractOpen' && ev.kind === 'train') this.whistle(world, ev, p);
       else if (ev.type === 'extracted' && ev.id === p.id) this.tone(flat, 'sine', 440, 880, 0.6, 0.12, 4000);
       // 殭屍模式
-      else if (ev.type === 'zround') ev.ot ? this.officeRing() : this.roundBell(ev.dogs);
+      else if (ev.type === 'zround') ev.ot ? this.officeRing() : this.roundBell(ev.dogs, ev.sp);
+      else if (ev.type === 'zpowerOff') this.powerOff();
+      else if (ev.type === 'zjump') this.jumpDrop(world, ev, p);
       else if (ev.type === 'zotCast') this.otCast(world, ev, p);
       else if (ev.type === 'zotHit') this.otImpact(world, ev, p);
       else if (ev.type === 'zotPie' && ev.id === p.id) this.sadBlip();
@@ -1124,11 +1126,15 @@ export class Sound {
   }
 
   // ---------- 殭屍模式 ----------
-  // 回合開始：遠處的鐘（不和諧的泛音，很長的餘音）；野狗回合：雷聲＋狼嚎
-  roundBell(dogs) {
+  // 回合開始：遠處的鐘（不和諧的泛音，很長的餘音）；野狗回合：雷聲＋狼嚎；別的特殊回合：鐘敲三下＋低低的嗡聲
+  roundBell(dogs, sp = null) {
     const s = { vol: 1, pan: 0, wet: 0.5 };
     for (const [ratio, v] of [[1, 0.28], [2.76, 0.1], [5.4, 0.05], [0.5, 0.12]]) this.tone(s, 'sine', 98 * ratio, 96 * ratio, 3.2, v, 4000);
     this.tone(s, 'sine', 98, 96, 2.6, 0.18, 4000, 1.4);
+    if (sp && !dogs) {
+      this.tone(s, 'sine', 98, 96, 2.6, 0.16, 4000, 2.6);
+      this.tone(s, 'sawtooth', 49, 46, 4, 0.05, 300, 0.2);
+    }
     if (dogs) {
       this.noise2({ ...s, vol: 0.6 }, { dur: 2.5, attack: 0.02, freq: 600, buf: this.brown });
       this.voice({ ...s, vol: 1 }, { f0: 420, f1: 1.3, dur: 2, v: 'u', v2: 'o', rat: 0, vib: 5, vibD: 0.03, br: 0.3, lp: 3000, vol: 0.18, fm: 1.4 }, 0.6);
@@ -1199,6 +1205,21 @@ export class Sound {
   }
 
   // 發電機發動：越來越快的低鳴
+  // 停電：電流聲往下掉、啪一聲
+  powerOff() {
+    const s = { vol: 1, pan: 0, wet: 0.3 };
+    this.tone(s, 'sawtooth', 120, 30, 1.6, 0.12, 600);
+    this.noise2(s, { dur: 0.12, vol: 0.5, filter: 'bandpass', freq: 2500, q: 2, at: 1.5 });
+  }
+
+  // 跳屍從天花板掉下來：碰一聲＋尖細的嘶吼
+  jumpDrop(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.noise2(s, { dur: 0.15, vol: 0.5, freq: 300, buf: this.brown });
+    this.creature(s, 'jumper', 'alert');
+  }
+
   powerOn() {
     const s = { vol: 1, pan: 0, wet: 0.3 };
     this.tone(s, 'sawtooth', 40, 120, 2, 0.12, 600);

@@ -148,6 +148,12 @@ export class Effects {
         case 'zotFine':
           this.burst(ev.x, ev.y, 14, [120, 255, 140], 3, 0.6); // 這個還好吧：回滿血
           break;
+        case 'zretreat':
+          this.burst(ev.x, ev.y, 10, [200, 205, 215], 2.5, 0.9); // 屍潮結束：退回霧裡
+          break;
+        case 'zjump':
+          this.burst(ev.x, ev.y, 18, [150, 140, 120], 4, 0.6); // 跳屍從天花板掉下來：灰塵
+          break;
         case 'zturretHit':
           this.burst(ev.x, ev.y, 6, [255, 220, 130], 4, 0.25); // 機槍塔被打：火花
           break;

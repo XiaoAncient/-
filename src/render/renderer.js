@@ -26,6 +26,7 @@ import { buildSprites, makeCanvas } from './sprites.js';
 import { Effects, drawDigits } from './effects.js';
 import { Pings } from './pings.js';
 import { Speech } from './speech.js';
+import { SPECIALS } from '../data/specials.js';
 
 const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
 const TAU = Math.PI * 2;
@@ -205,7 +206,7 @@ export class Renderer {
 
     // 2) 視線
     // 安全屋：自己家裡整間都看得到（沒有視野錐）
-    const range = world.safehouse ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * (gun?.viewMul ?? 1);
+    const range = (world.safehouse ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * (gun?.viewMul ?? 1)) * this.specialView(); // 濃霧、停電：看得比較近
     const half = world.safehouse ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg * (gun?.coneMul ?? 1)) * Math.PI) / 360;
     const t0 = performance.now();
     const vis = computeVisibility(map, px, py, range);
@@ -713,6 +714,23 @@ export class Renderer {
     ctx.restore();
   }
 
+  // 特殊回合：濃霧回合看得到的範圍剩一半、停電回合（還沒重開發電機）剩 65%
+  specialView() {
+    const zm = this.world.zm;
+    if (!zm || zm.state !== 'active') return 1;
+    if (zm.sp === 'fog') return SPECIALS.fog.view;
+    if (zm.sp === 'blackout' && !zm.power) return SPECIALS.blackout.view;
+    return 1;
+  }
+
+  // 視野外的顏色：平常是很暗的夜色；濃霧回合是灰白的霧；停電回合幾乎全黑
+  outsideColor() {
+    const zm = this.world.zm;
+    if (zm?.state === 'active' && zm.sp === 'fog') return 'rgba(118, 124, 130, 0.93)';
+    if (zm?.state === 'active' && zm.sp === 'blackout' && !zm.power) return 'rgba(2, 2, 5, 0.95)';
+    return LIGHT.outside;
+  }
+
   // 隱形屍有多透明：平常只看得到一點點扭曲的影子（一直閃），貼近了（near 格內）看得到淡淡的輪廓
   cloakAlpha(e, px, py) {
     const near = ENEMIES[e.type]?.cloak?.near ?? 2.5;
@@ -1050,7 +1068,11 @@ export class Renderer {
   }
 
   npcIcon(e) {
-    if (this.world.zm) return null; // 殭屍模式：殭屍本來就一直衝著你來，不畫！／？
+    if (this.world.zm) {
+      // 殭屍模式：殭屍本來就一直衝著你來，不畫！／？；靜音回合：追著人的畫！，聽到聲音在找的畫？
+      if (this.world.zm.sp !== 'silent' || e.kind !== 'npc') return null;
+      return e.state === 'hunt' || e.state === 'combat' ? '!' : e.state === 'investigate' ? '?' : null;
+    }
     if (e.charge && e.charge.phase === 'stun') return '?';
     if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt') return '!';
     if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) return '?';
@@ -1179,7 +1201,7 @@ export class Renderer {
     const sy = py * TILE - oy;
     d.globalCompositeOperation = 'source-over';
     d.clearRect(0, 0, VIEW_W, VIEW_H);
-    d.fillStyle = this.world.safehouse ? 'rgba(24, 14, 6, 0.42)' : LIGHT.outside;
+    d.fillStyle = this.world.safehouse ? 'rgba(24, 14, 6, 0.42)' : this.outsideColor();
     d.fillRect(0, 0, VIEW_W, VIEW_H);
 
     // 在視野範圍內「挖掉」黑暗，越遠越暗
@@ -1188,9 +1210,16 @@ export class Renderer {
     this.polygonPath(d, vis, ox, oy);
     d.clip();
     const g = d.createRadialGradient(sx, sy, 0, sx, sy, range * TILE);
-    g.addColorStop(0, 'rgba(0,0,0,1)');
-    g.addColorStop(0.6, 'rgba(0,0,0,0.92)');
-    g.addColorStop(1, `rgba(0,0,0,${LIGHT.edgeKeep})`);
+    if (this.world.zm?.state === 'active' && this.world.zm.sp === 'fog') {
+      // 濃霧回合：身邊就有一點霧，越遠越濃
+      g.addColorStop(0, 'rgba(0,0,0,0.9)');
+      g.addColorStop(0.5, 'rgba(0,0,0,0.68)');
+      g.addColorStop(1, 'rgba(0,0,0,0.12)');
+    } else {
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(0.6, 'rgba(0,0,0,0.92)');
+      g.addColorStop(1, `rgba(0,0,0,${LIGHT.edgeKeep})`);
+    }
     d.fillStyle = g;
     this.viewShapePath(d, sx, sy, pa, half, range, VISION.nearRadius);
     d.fill();
@@ -1925,6 +1954,21 @@ export class Renderer {
     const ctx = this.ctx;
     for (const a of zm.acids ?? []) {
       const fade = Math.min(1, (a.dur - a.t) / 1.5);
+      if (a.gas) {
+        // 毒氣回合的毒氣：幾團慢慢飄的黃綠色煙
+        const x = a.x * TILE - ox;
+        const y = a.y * TILE - oy;
+        const grow = Math.min(1, a.t / 0.6);
+        for (let i = 0; i < 4; i++) {
+          const ang = this.frame * 0.02 + i * 1.6;
+          const rr = a.r * TILE * (0.55 + 0.15 * Math.sin(this.frame * 0.05 + i)) * grow;
+          ctx.fillStyle = `rgba(150,190,60,${(0.16 * fade).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(x + Math.cos(ang) * a.r * TILE * 0.35, y + Math.sin(ang) * a.r * TILE * 0.35, rr, 0, TAU);
+          ctx.fill();
+        }
+        continue;
+      }
       if (a.lcd) {
         // 加班回合的液晶：一圈一圈的彩色（慢慢轉）
         const x = a.x * TILE - ox;

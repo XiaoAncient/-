@@ -13,6 +13,7 @@ import { papLevel } from '../sim/stats.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
 import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS, TRAPS } from '../data/asylum.js';
 import { OT, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
+import { SPECIAL_KINDS, SPECIALS } from '../data/specials.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -316,6 +317,8 @@ function applyZombies(world, z) {
   zm.overWon = int(z.ov, -1);
   zm.power = z.pw === 1;
   zm.dogs = z.dg === 1;
+  zm.sp = Number.isInteger(z.sk) && z.sk >= 0 && z.sk < SPECIAL_KINDS.length ? SPECIAL_KINDS[z.sk] : null; // 特殊回合
+  zm.hordeT = zm.sp === 'horde' ? Math.max(0, Math.min(SPECIALS.horde.dur, num(z.ht))) : 0;
   zm.insta = Array.isArray(z.pu) ? Math.max(0, Math.min(60, num(z.pu[0]))) : 0;
   zm.double = Array.isArray(z.pu) ? Math.max(0, Math.min(60, num(z.pu[1]))) : 0;
   const W = world.map.w;
@@ -324,7 +327,7 @@ function applyZombies(world, z) {
   zm.spits = (Array.isArray(z.sp) ? z.sp : []).filter((s) => Array.isArray(s) && isNum(s[0]) && isNum(s[1])).slice(0, 32).map((s) => ({ x: pos(s[0], 0, W), y: pos(s[1], 0, H), fire: s[2] === 1 }));
   zm.acids = (Array.isArray(z.ac) ? z.ac : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 32).map((a) => {
     const dur = Math.max(1, Math.min(20, num(a[3], 6)));
-    return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))), lcd: a[5] === 1 };
+    return { x: pos(a[0], 0, W), y: pos(a[1], 0, H), t: Math.max(0, Math.min(dur, num(a[2]))), dur, r: Math.max(0.3, Math.min(3, num(a[4], 1.3))), lcd: a[5] === 1, gas: a[5] === 2 };
   });
   // 陷阱：還開著幾秒、還要等幾秒才能再開
   const tr = Array.isArray(z.tr) ? z.tr : [];
@@ -702,6 +705,11 @@ export class NetClient {
 
   start() {
     if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send('{"t":"start"}');
+  }
+
+  // 殭屍模式：下一回合是這種特殊回合（測試；房主才有用）
+  special(k) {
+    if (this.ws && this.ws.readyState === 1 && this.world && SPECIAL_KINDS.includes(k)) this.ws.send(JSON.stringify({ t: 'sp', k }));
   }
 
   // 殭屍模式：下一回合加班（測試；房主才有用）

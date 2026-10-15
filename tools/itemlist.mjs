@@ -23,6 +23,7 @@ import { generateCity } from '../src/sim/mapgen_city.js';
 import { MAPS } from '../src/data/maps.js';
 import { ZM, BOX_POOL, roundCount, roundHp, reserveFor, dogCount, ammoBoxPrice, blastMul, TURRET, turretDamage, BOSS, MINI_BOSSES, BIG_BOSSES, FINAL_BOSS, bossHp } from '../src/sim/zombies.js';
 import { PAP } from '../src/sim/stats.js';
+import { SPECIALS, SPECIAL_KINDS, SILENT } from '../src/data/specials.js';
 import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, TRAP, TRAPS } from '../src/data/asylum.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
@@ -543,7 +544,8 @@ export function buildItemList() {
   L.push('');
   L.push(table(['掉落道具', '效果'], DROP_KINDS.map((k) => [DROP_NAMES[k], DROP_DESC[k]])));
   L.push('');
-  L.push(`野狗回合：第 5～7 回合其中一回合開始，之後每 4～6 回合一次。那一回合全部是野狗（一個人：第 6 回合 ${dogCount(6)} 隻、第 15 回合 ${dogCount(15)} 隻），直接出現在屋子裡；最後一隻死的地方一定掉一個彈藥補滿。`);
+  L.push(`特殊回合（0.43）：第 5～7 回合其中一回合開始，之後每 4～6 回合一次（不搶 Boss 回合、加班回合）。第一次一定是野狗回合，之後從已經解鎖的裡面隨機挑一種，不會連續兩次一樣；每一種結束時最後一隻死的地方一定掉一個彈藥補滿。暫停選單可以指定下一回合是哪一種（測試用）。`);
+  L.push(table(['特殊回合', '第幾回合起', '內容'], SPECIAL_KINDS.map((k) => [SPECIALS[k].name, SPECIALS[k].from, k === 'dogs' ? `全部是野狗（一個人：第 6 回合 ${dogCount(6)} 隻、第 15 回合 ${dogCount(15)} 隻），直接出現在屋子裡` : k === 'horde' ? `${SPECIALS[k].hint}（每 ${SPECIALS[k].gap} 秒一隻、生命 ×${SPECIALS[k].hp}，時間到全部退走、不算分數）` : k === 'silent' ? `${SPECIALS[k].hint}（${SILENT.touch} 格內聞得到；聽到聲音 ${SILENT.chase} 秒內、離那個人 ${SILENT.near} 格內就追他，不然走到聲音的地方找）` : `${SPECIALS[k].hint}${SPECIALS[k].count ? `（隻數 ×${SPECIALS[k].count}${SPECIALS[k].inside ? '，照野狗回合算' : ''}）` : ''}`])));
 
   h2('安全屋的商人');
   L.push(`開始的錢：${START_MONEY.toLocaleString()} 元　倉庫：${STASH_SLOTS} 格（子彈、貴重品不佔格，另外最多 ${FREE_STACKS} 疊）。每打完一局（撤離或死掉）回到安全屋，商人的貨架就換一批。`);
