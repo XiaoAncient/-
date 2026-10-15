@@ -1384,6 +1384,9 @@ function runAutotest() {
       put('shade', p.x + 7, p.y + 1);
       put('snagger', p.x + 6, p.y - 3, { hookReady: num('zhook', 0) });
       put('snagger', p.x - 6, p.y + 1, { hookReady: 1e9 });
+      world.zm.turrets.push({ id: 92, owner: p.id, kind: 'flame', x: p.x + 5, y: p.y - 0.5, angle: 0, hp: 1200, broken: false, cd: 0, fuel: 30, tickT: 0, firing: false });
+      put('zombie', p.x + 8, p.y - 0.8);
+      put('zombie', p.x + 9, p.y + 0.2);
     }
     // zotlineup=1：加班回合（彩蛋）的人排一排（不會動，會講話），地上擺各種預警、畫的餅、燈、液晶；zotpay=1：薪資單（截圖用）
     if (world.zm && params.get('zotlineup') === '1') otLineup(p);

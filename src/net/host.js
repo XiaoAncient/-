@@ -13,7 +13,7 @@ import { lineClear, coverHides } from '../sim/visibility.js';
 import { smokeBlocks } from '../sim/throwables.js';
 import { zoneOf } from '../sim/zones.js';
 import { VISION } from '../config.js';
-import { zombiesLeft, ZM, DROP_KINDS, rollTime, TURRET } from '../sim/zombies.js';
+import { zombiesLeft, ZM, DROP_KINDS, rollTime, TURRET, turretMaxHp, FLAME, fuelPct } from '../sim/zombies.js';
 import { OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { ENEMIES } from '../data/enemies.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
@@ -45,7 +45,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 
 const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
+const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -619,7 +619,8 @@ function encodeZombies(world) {
     dr: zm.drops.slice(0, 16).map((d) => [DROP_KINDS.indexOf(d.kind), r3(d.x), r3(d.y), r3(d.t)]),
     sp: zm.spits.slice(0, 32).map((s) => [r3(s.x), r3(s.y), s.fire ? 1 : 0]), // 1：火彈
     ac: zm.acids.slice(0, 32).map((a) => [r3(a.x), r3(a.y), r3(a.t), a.dur, a.r, a.lcd ? 1 : a.gas ? 2 : 0]), // 1：加班回合的液晶、2：毒氣回合的毒氣
-    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), Math.round((Math.max(0, k.hp) / TURRET.hp) * 100), k.owner, k.broken ? 1 : 0]), // 機槍塔：剩幾成血（0～100）、壞了沒
+    // 機槍塔、火焰塔：剩幾成血（0～100）、壞了沒、哪一種（1：火焰塔）、燃料剩幾成、正在噴火
+    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), Math.round((Math.max(0, k.hp) / turretMaxHp(k)) * 100), k.owner, k.broken ? 1 : 0, k.kind === 'flame' ? 1 : 0, k.kind === 'flame' ? fuelPct(k) : 0, k.firing ? 1 : 0]),
     tr: zm.traps.map((t) => [r3(t.left), r3(t.coolLeft)]), // 陷阱：還開著幾秒、還要等幾秒
     bs: zm.bossBar ? [zm.bossBar.type, Math.ceil(zm.bossBar.hp), zm.bossBar.max, r3(zm.bossBar.x), r3(zm.bossBar.y), zm.bossBar.hidden ? 1 : 0] : null, // Boss 的血條、位置（小地圖；消失在霧裡就不畫）
     // 加班回合：過了幾秒、第幾階段、隊友互打還剩幾秒、畫面多亮、怎麼結束的；地上的預警、畫的餅、燈

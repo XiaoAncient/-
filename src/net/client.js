@@ -1,5 +1,5 @@
 import { createWorld } from '../sim/world.js';
-import { TURRET } from '../sim/zombies.js';
+import { TURRET, FLAME } from '../sim/zombies.js';
 import { SECURE_BASE, SECURE_MAX, SECURE_CATS } from '../sim/inventory.js';
 import { PLAYER, NPC, GAME_VERSION } from '../config.js';
 import { ITEMS, MELEE, WEAPONS, AMMO, defaultAmmo } from '../data/items.js';
@@ -202,7 +202,7 @@ function applyMe(world, me) {
     : null;
   if (me.res && typeof me.res === 'object') p.result = cleanResult(me.res);
   if (Number.isInteger(me.za)) p.zammoRound = me.za;
-  p.zturret = me.zt === 1 ? 1 : 0; // 身上有沒有機槍塔
+  p.zturret = me.zt === 1 || me.zt === 2 ? me.zt : 0; // 身上帶著機槍塔（1）、火焰塔（2）
   p.otPies = Number.isInteger(me.zb) ? Math.max(0, Math.min(99, me.zb)) : 0; // 加班回合拿到的大餅
   if (Array.isArray(me.zp)) p.perks = [...new Set(me.zp.filter((k) => typeof k === 'string' && Object.hasOwn(PERKS, k)))].slice(0, PERK_MAX); // 殭屍模式：喝了哪些能力飲料
   if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
@@ -342,10 +342,15 @@ function applyZombies(world, z) {
     : null;
   if (zm.bossBar) zm.bossBar.hp = Math.min(zm.bossBar.hp, zm.bossBar.max);
   applyOvertime(world, z, W, H);
-  // 機槍塔：位置、方向、剩幾成血、誰放的、壞了沒
-  zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => ({
-    id: k[0], x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: (Math.max(0, Math.min(100, num(k[4], 100))) / 100) * TURRET.hp, owner: int(k[5], -1), broken: k[6] === 1,
-  }));
+  // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火
+  zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => {
+    const flame = k[7] === 1;
+    const pct = (i) => Math.max(0, Math.min(100, num(k[i], 100))) / 100;
+    return {
+      id: k[0], kind: flame ? 'flame' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
+      fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1,
+    };
+  });
 }
 
 // 加班回合（彩蛋）：時鐘、階段、隊友互打、畫面多亮、地上的預警、畫的餅、燈。一樣先檢查

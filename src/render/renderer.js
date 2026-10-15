@@ -13,7 +13,7 @@ import { extractDefs, extractStatus } from '../sim/raid.js';
 import { BOX_SPOTS, PERKS, PERK_SPOTS, BUY_DOORS, TRAPS, trapZone } from '../data/asylum.js';
 
 const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修' }; // 地上的掉落道具
-import { ZM, BOX_POOL, TURRET, rollTime } from '../sim/zombies.js';
+import { ZM, BOX_POOL, TURRET, rollTime, FLAME, turretMaxHp } from '../sim/zombies.js';
 import { OT } from '../data/overtime.js';
 import { faceOf } from './otfaces.js';
 
@@ -1244,6 +1244,18 @@ export class Renderer {
         d.fillRect(tx * TILE - ox, ty * TILE - oy, TILE, TILE);
       }
     }
+    // 火焰塔噴火：照亮前面的地面
+    for (const k of this.world.zm?.turrets ?? []) {
+      if (!k.firing) continue;
+      const fx = (k.x + Math.cos(k.angle) * FLAME.range * 0.5) * TILE - ox;
+      const fy = (k.y + Math.sin(k.angle) * FLAME.range * 0.5) * TILE - oy;
+      const R = FLAME.range * TILE * 0.8;
+      const g2 = d.createRadialGradient(fx, fy, 0, fx, fy, R);
+      g2.addColorStop(0, `rgba(0,0,0,${(0.5 + 0.1 * Math.sin(this.frame * 0.6)).toFixed(3)})`);
+      g2.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = g2;
+      d.fillRect(fx - R, fy - R, R * 2, R * 2);
+    }
     // 汽油彈的火照亮附近的地面（只有地面：角色還是要在視野裡才畫得出來）
     for (const f of this.world.fires ?? []) {
       const fade = Math.max(0, Math.min(1, (f.dur - f.t) / 1.5, f.t / 0.3));
@@ -1404,6 +1416,9 @@ export class Renderer {
             break;
           case B.TURRETBOX:
             this.drawTurretBox(g, X, Y);
+            break;
+          case B.FLAMEBOX:
+            this.drawFlameBox(g, X, Y);
             break;
           case B.TRAP:
             this.drawTrapSwitch(g, X, Y, x, y);
@@ -1845,6 +1860,26 @@ export class Renderer {
     g.fillRect(X + 1, Y + 13, 14, 1);
   }
 
+  // 火焰塔箱：鐵灰色的箱子，上面畫著紅色的燃料罐和一道火
+  drawFlameBox(g, X, Y) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 2, Y + 4, 14, 12);
+    g.fillStyle = '#3a3634';
+    g.fillRect(X + 1, Y + 2, 14, 12);
+    g.fillStyle = '#5a524c';
+    g.fillRect(X + 1, Y + 2, 14, 2);
+    g.fillStyle = '#b8402a';
+    g.fillRect(X + 4, Y + 6, 4, 6); // 燃料罐
+    g.fillStyle = '#d8d0c0';
+    g.fillRect(X + 8, Y + 8, 2, 1); // 噴嘴
+    g.fillStyle = '#ffb040';
+    g.fillRect(X + 10, Y + 7, 2, 3); // 火
+    g.fillStyle = '#ffe080';
+    g.fillRect(X + 12, Y + 8, 2, 1);
+    g.fillStyle = '#1e1c1a';
+    g.fillRect(X + 1, Y + 13, 14, 1);
+  }
+
   // 能力飲料機：彩色的販賣機，上面一個字（命、彈、速、救、耐）
   drawPerk(g, X, Y, x, y) {
     const k = PERK_SPOTS.find((s) => s.x === x && s.y === y);
@@ -1924,7 +1959,15 @@ export class Renderer {
         ctx.fill();
       }
       ctx.rotate(k.angle);
-      ctx.rotate(0.6); // 槍身歪掉
+      ctx.rotate(0.6); // 歪掉
+      if (k.kind === 'flame') {
+        ctx.fillStyle = '#4a2a22'; // 燒黑的燃料罐、斷掉的噴嘴
+        ctx.fillRect(-5, -3, 5, 6);
+        ctx.fillStyle = '#2a2a2c';
+        ctx.fillRect(1, 0, 4, 2);
+        ctx.restore();
+        return;
+      }
       ctx.fillStyle = '#3a3a36';
       ctx.fillRect(-4, -3, 7, 6);
       ctx.fillStyle = '#1d1d20';
@@ -1932,12 +1975,32 @@ export class Renderer {
       ctx.restore();
       return;
     }
-    const frac = Math.max(0, Math.min(1, k.hp / TURRET.hp));
+    const frac = Math.max(0, Math.min(1, k.hp / turretMaxHp(k)));
     ctx.strokeStyle = frac < 0.3 ? 'rgba(255,90,70,0.85)' : 'rgba(140,220,150,0.6)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, 8, -Math.PI / 2, -Math.PI / 2 + frac * TAU);
     ctx.stroke();
+    if (k.kind === 'flame') {
+      // 火焰塔：外面一圈橘色的是燃料（沒了就閃）
+      const fuel = Math.max(0, Math.min(1, (k.fuel ?? 0) / FLAME.fuel));
+      ctx.strokeStyle = fuel > 0 ? 'rgba(255,160,60,0.75)' : `rgba(255,160,60,${(0.2 + 0.3 * (0.5 + 0.5 * Math.sin(this.frame * 0.2))).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, -Math.PI / 2, -Math.PI / 2 + (fuel > 0 ? fuel : 1) * TAU);
+      ctx.stroke();
+      ctx.rotate(k.angle);
+      if (k.firing) this.drawFlameJet(ctx);
+      ctx.fillStyle = '#7a2a1e'; // 燃料罐
+      ctx.fillRect(-5, -3, 5, 6);
+      ctx.fillStyle = '#b8402a';
+      ctx.fillRect(-5, -3, 5, 2);
+      ctx.fillStyle = '#4a4a4c'; // 噴嘴
+      ctx.fillRect(0, -1, 6, 2);
+      ctx.fillStyle = '#ff9a30';
+      ctx.fillRect(6, -1, 1, 2);
+      ctx.restore();
+      return;
+    }
     ctx.rotate(k.angle);
     ctx.fillStyle = '#3e4636';
     ctx.fillRect(-4, -3, 7, 6);
@@ -1946,6 +2009,23 @@ export class Renderer {
     ctx.fillStyle = '#6a7458';
     ctx.fillRect(-3, -2, 3, 2);
     ctx.restore();
+  }
+
+  // 火焰塔噴出來的火（已經轉到火焰塔的方向）：一團一團往前噴、越遠越大越淡，一直抖
+  drawFlameJet(ctx) {
+    const len = FLAME.range * TILE;
+    const spread = Math.tan((FLAME.cone * Math.PI) / 180);
+    for (let i = 0; i < 14; i++) {
+      const t = ((i / 14 + (this.frame % 6) / 84) % 1);
+      const d = 6 + t * len;
+      const wob = Math.sin(this.frame * 0.7 + i * 2.1) * spread * d * 0.6;
+      const r = 2 + t * spread * len * 0.55;
+      const col = t < 0.3 ? '255,230,140' : t < 0.65 ? '255,150,50' : '220,70,30';
+      ctx.fillStyle = `rgba(${col},${(0.55 * (1 - t * 0.8)).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(d, wob, r, 0, TAU);
+      ctx.fill();
+    }
   }
 
   drawZombieBits(ox, oy) {

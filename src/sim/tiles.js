@@ -62,6 +62,7 @@ export const B = {
   PAP: 45, // 強化台（殭屍模式：花分數強化手上那把槍）
   TURRETBOX: 46, // 機槍塔箱（殭屍模式：花分數買一座機槍塔，按 B 放下）
   TRAP: 47, // 陷阱的開關（殭屍模式：在牆上，花分數開門口的電網／火牆）
+  FLAMEBOX: 48, // 火焰塔箱（殭屍模式：花分數買一座火焰塔，按 B 放下）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -109,6 +110,7 @@ export const BLOCK_INFO = [
   { name: '強化台', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '機槍塔箱', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '陷阱的開關', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '火焰塔箱', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）

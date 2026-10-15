@@ -10,7 +10,7 @@ function bossLabel(type) {
   const k = ENEMIES[type]?.zboss;
   return k === 'mini' ? '小 Boss' : k === 'final' ? '最終 Boss' : 'Boss';
 }
-import { PERKS, DROP_NAMES, TRAP, TRAPS, TURRET_FIX } from '../data/asylum.js';
+import { PERKS, DROP_NAMES, TRAP, TRAPS, TURRET_FIX, FLAME_FIX, FLAME_FUEL } from '../data/asylum.js';
 
 const TRAP_NAME = { shock: '電網', fire: '火牆' };
 import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.js';
@@ -406,12 +406,17 @@ export class Hud {
       // 勾人屍勾到人：隊友要知道
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       if (ev.id !== p.id) this.toast(`${who} 被勾人屍勾走了！快打那隻勾人屍`, '#ff9a3c', 3); // 自己：畫面中間有提示
-    } else if (ev.type === 'zturret' && ev.id === p.id) this.toast('機槍塔放好了：會一直打，被殭屍打壞了按 E 修理', '#8ad4a0', 2.5);
+    } else if (ev.type === 'zturret' && ev.id === p.id) this.toast(ev.flame ? '火焰塔放好了：會噴火燒附近的殭屍（燃料用完按 E 加）' : '機槍塔放好了：會一直打，被殭屍打壞了按 E 修理', '#8ad4a0', 2.5);
     else if (ev.type === 'zturretBreak') {
-      // 機槍塔被打壞了：放的人、隊友都要知道（誰都可以修）
+      // 機槍塔、火焰塔被打壞了：放的人、隊友都要知道（誰都可以修）
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
-      this.toast(ev.id === p.id ? `你的機槍塔被打壞了！走過去按 E 修理（${TURRET_FIX} 分）` : `${who} 的機槍塔被打壞了（按 E 修理 ${TURRET_FIX} 分）`, '#ff8a5a', 3);
-    } else if (ev.type === 'zturretFix' && ev.id === p.id) this.toast('機槍塔修好了', '#8ad4a0', 2);
+      const name = ev.flame ? '火焰塔' : '機槍塔';
+      const fix = ev.flame ? FLAME_FIX : TURRET_FIX;
+      this.toast(ev.id === p.id ? `你的${name}被打壞了！走過去按 E 修理（${fix} 分）` : `${who} 的${name}被打壞了（按 E 修理 ${fix} 分）`, '#ff8a5a', 3);
+    } else if (ev.type === 'zfuelOut') {
+      const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
+      this.toast(ev.id === p.id ? `你的火焰塔沒燃料了：走過去按 E 加燃料（${FLAME_FUEL} 分）` : `${who} 的火焰塔沒燃料了（按 E 加燃料 ${FLAME_FUEL} 分）`, '#ffb050', 3);
+    } else if (ev.type === 'zturretFix' && ev.id === p.id) this.toast(ev.fuel ? '燃料加滿了' : '修好了', '#8ad4a0', 2);
     else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${bossLabel(ev.kind)} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
     else if (ev.type === 'zbossDown' && ENEMIES[ev.kind]) {
       const team = ENEMIES[ev.kind].zboss !== 'mini' ? BOSS.team : 0; // 大 Boss：每個人都有
@@ -652,11 +657,15 @@ export class Hud {
       text = !target.open ? `${name}：門還沒打開` : !target.power ? `${name}：沒有電（先去停屍間開發電機）` : target.left > 0 ? `${name}開著（剩 ${Math.ceil(target.left)} 秒）`
         : target.cool > 0 ? `${name}冷卻中（${Math.ceil(target.cool)} 秒後可以再開）` : `E　開${name}（${target.price} 分）：門口的殭屍走過去就死，開 ${TRAP.dur} 秒（人走過去也會受傷）`;
     } else if (target && target.kind === 'zturret') {
-      text = target.has ? '身上已經有一座機槍塔了（按 B 放在面前）' : target.placed ? '你已經有一座機槍塔了（站在旁邊按 B 收回；壞了按 E 修理）'
-        : `E　買機槍塔（${target.price} 分）：按 B 放在面前，自動打附近的殭屍；會被殭屍打壞，壞了按 E 修理（${TURRET_FIX} 分）`;
-    } else if (target && target.kind === 'zfix') {
+      const flame = target.tkind === 'flame';
+      const name = flame ? '火焰塔' : '機槍塔';
+      text = target.has ? `身上已經帶著一座${p.zturret === 2 ? '火焰塔' : '機槍塔'}了（按 B 放在面前）` : target.placed ? `你已經有一座${name}了（站在旁邊按 B 收回；壞了按 E 修理）`
+        : flame ? `E　買火焰塔（${target.price} 分）：按 B 放在面前，噴火燒附近的殭屍（著火、變慢）；燃料用完按 E 加（${FLAME_FUEL} 分），壞了按 E 修理（${FLAME_FIX} 分）`
+          : `E　買機槍塔（${target.price} 分）：按 B 放在面前，自動打附近的殭屍；會被殭屍打壞，壞了按 E 修理（${TURRET_FIX} 分）`;
+    } else if (target && (target.kind === 'zfix' || target.kind === 'zfuel')) {
       const who = target.owner === p.id ? '' : `（${world.byId.get(target.owner)?.name ?? world.zm?.players?.find((q) => q.id === target.owner)?.name ?? '隊友'} 的）`;
-      text = `E　修理機槍塔${who}（${target.price} 分）`;
+      text = target.kind === 'zfuel' ? `E　幫火焰塔${who}加燃料（${target.price} 分）　燃料還有 ${Math.round((target.fuel ?? 0) * 100)}%`
+        : `E　修理${target.tkind === 'flame' ? '火焰塔' : '機槍塔'}${who}（${target.price} 分）`;
     } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : world.zm?.sp === 'blackout' ? 'E　重開發電機（燈會亮、能力飲料機可以用）' : 'E　開啟發電機（能力飲料機要有電才能用）';
     else if (target && target.kind === 'zlamp') text = 'E　幫朱老師關燈';
     else if (target && target.kind === 'zbox') {
@@ -761,10 +770,11 @@ export class Hud {
       if (d && d.cat === 'throw' && Object.hasOwn(count, d.kind)) count[d.kind] += it.n || 1;
     }
     const near = world.zm && !(p.zturret > 0) ? ownTurretNear(world, p) : null;
-    const turret = world.zm && p.zturret > 0 ? 1 : near && !near.broken ? 2 : 0; // 殭屍模式：身上有一座機槍塔（1）、站在自己的機槍塔旁邊（2：可以收回）
+    // 殭屍模式：身上帶著機槍塔（1）、火焰塔（2）；站在自己的機槍塔（3）、火焰塔（4）旁邊（可以收回）
+    const turret = world.zm && p.zturret > 0 ? p.zturret : near && !near.broken ? (near.kind === 'flame' ? 4 : 3) : 0;
     const back = world.zm && p.weapons[2] ? ITEMS[p.weapons[2].id]?.name ?? '' : ''; // 「多帶一把槍」：背上那把
     this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}`, () => {
-      el.throws.textContent = [...THROW_KEYS.filter(([k]) => count[k]).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), turret === 1 ? 'B 機槍塔' : turret === 2 ? 'B 收回機槍塔' : '', back ? `4 換成 ${back}` : ''].filter(Boolean).join('　');
+      el.throws.textContent = [...THROW_KEYS.filter(([k]) => count[k]).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), ['', 'B 機槍塔', 'B 火焰塔', 'B 收回機槍塔', 'B 收回火焰塔'][turret] ?? '', back ? `4 換成 ${back}` : ''].filter(Boolean).join('　');
     });
     this.set('bleed', Boolean(p.bleeding), (v) => {
       el.bleed.hidden = !v;

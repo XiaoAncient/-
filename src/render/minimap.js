@@ -47,6 +47,7 @@ const BLOCK_COLOR = {
   [B.AMMOBOX]: [140, 170, 90],
   [B.PAP]: [170, 110, 230],
   [B.TURRETBOX]: [110, 150, 120],
+  [B.FLAMEBOX]: [190, 110, 70],
   [B.TRAP]: [230, 180, 60],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };

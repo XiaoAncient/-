@@ -477,6 +477,8 @@ export class Sound {
       else if (ev.type === 'zturret') this.turretDeploy(world, ev, p);
       else if (ev.type === 'zturretEnd') this.turretDown(world, ev, p);
       else if (ev.type === 'zturretHit') this.turretClang(world, ev, p);
+      else if (ev.type === 'zflame') this.flameRoar(world, ev, p);
+      else if (ev.type === 'zfuelOut') this.fuelOut(world, ev, p);
       else if (ev.type === 'zturretBreak') this.turretBreak(world, ev, p);
       else if (ev.type === 'zturretFix') this.turretFix(world, ev, p);
       else if (ev.type === 'zacid') this.acidSplat(world, ev, p);
@@ -1393,6 +1395,22 @@ export class Sound {
     this.noise2(s, { dur: 0.06, vol: 0.6, filter: 'bandpass', freq: 3000, q: 3 });
     this.tone(s, 'square', 220, 160, 0.3, s.vol * 0.1, 1500, 0.05);
     for (let i = 0; i < 6; i++) this.noise2(s, { dur: 0.03, vol: 0.3, filter: 'bandpass', freq: 2200, q: 3, at: 0.1 + i * 0.08 });
+  }
+
+  // 火焰塔噴火：低低的「呼——」
+  flameRoar(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 20);
+    if (!s) return;
+    this.noise2(s, { dur: 0.4, attack: 0.05, vol: 0.45, freq: 700, buf: this.brown });
+    this.noise2(s, { dur: 0.3, attack: 0.03, vol: 0.15, filter: 'bandpass', freq: 1800, q: 0.8 });
+  }
+
+  // 火焰塔沒燃料：噗噗兩聲、嘶
+  fuelOut(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 20);
+    if (!s) return;
+    for (const at of [0, 0.15]) this.noise2(s, { dur: 0.08, vol: 0.4, freq: 400, buf: this.brown, at });
+    this.noise2(s, { dur: 0.5, vol: 0.12, filter: 'highpass', freq: 3000, at: 0.3 });
   }
 
   // 機槍塔被殭屍打：敲到鐵的「鏘」

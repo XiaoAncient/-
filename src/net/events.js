@@ -100,11 +100,13 @@ const S = {
   zhookW: { id: 'id', x: 'pos', y: 'pos' }, // 勾人屍舉手準備丟鉤子
   zhookFly: { id: 'id', x: 'pos', y: 'pos' }, // 勾人屍把鉤子丟出去
   zhook: { id: 'id', by: 'id', x: 'pos', y: 'pos' }, // 勾人屍勾到了誰
-  zturret: { id: 'id', x: 'pos', y: 'pos' }, // 放下機槍塔
+  zturret: { id: 'id', x: 'pos', y: 'pos', flame: 'bool' }, // 放下機槍塔（flame：火焰塔）
   zturretEnd: { x: 'pos', y: 'pos' }, // 機槍塔收掉
   zturretHit: { x: 'pos', y: 'pos' }, // 機槍塔被殭屍打（火花）
-  zturretBreak: { id: 'id', x: 'pos', y: 'pos' }, // 機槍塔被打壞了（id：放的人）
-  zturretFix: { id: 'id', x: 'pos', y: 'pos' }, // 機槍塔修好了（id：修的人）
+  zturretBreak: { id: 'id', x: 'pos', y: 'pos', flame: 'bool' }, // 機槍塔被打壞了（id：放的人；flame：火焰塔）
+  zturretFix: { id: 'id', x: 'pos', y: 'pos', fuel: 'bool' }, // 機槍塔修好了（id：修的人；fuel：火焰塔加滿燃料）
+  zfuelOut: { id: 'id', x: 'pos', y: 'pos' }, // 火焰塔沒燃料了（id：放的人）
+  zflame: { x: 'pos', y: 'pos', angle: 'ang' }, // 火焰塔噴火（聲音）
   zboss: { kind: 'beast', x: 'pos', y: 'pos' }, // Boss 出場
   zbossDown: { kind: 'beast', by: 'id' }, // 打倒 Boss
   zsummon: { id: 'id', x: 'pos', y: 'pos' }, // 喚屍者叫殭屍出來
@@ -127,7 +129,7 @@ const S = {
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);

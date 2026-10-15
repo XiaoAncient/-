@@ -1,7 +1,7 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, STAMINA_PERK, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, TRAP, TRAPS, trapZone } from '../data/asylum.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, STAMINA_PERK, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, FLAME_PRICE, FLAME_FIX, FLAME_FUEL, TRAP, TRAPS, trapZone } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
 import { windowOut, windowPair } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
@@ -77,6 +77,18 @@ export const ZM = {
 //   打壞了就不會動，走過去按 E 修理（TURRET_FIX 分）；沒壞的時候站在旁邊（pick 格內）按 B 收回來（血不會回）
 //   radius：殭屍打它的時候算的大小　bossMul：打 Boss（加班回合的 AI wang、同事也算）的傷害倍率
 export const TURRET = { hp: 1200, aggro: 2.6, radius: 0.3, blast: 3, pick: 1.6, range: 14, rpm: 440, turn: 4, spread: 3, speed: 80, pen: 3, weapon: 'lmg_556', bossMul: 0.5 };
+// 火焰塔（0.45，停屍間的火焰塔箱買）：朝 range 格內最近的殭屍噴火（轉得比機槍塔慢），扇形 cone 度內的殭屍每 tick 秒燒一次：
+//   一下的傷害 = 這一回合霧屍的生命 × dmg（最少 minDmg）；著火 burn.t 秒（每秒 burn.dps × 霧屍的生命）、變慢 slow.t 秒（速度 × slow.mul；Boss 不會變慢）
+//   打 Boss（加班回合的人也算）傷害 × bossMul；燒到的不算「打中」的分數（打死照算）
+//   fuel：燃料（秒，噴火的時候才會用），用完就停，按 E 加滿（FLAME_FUEL 分）。生命、被殭屍打、修理（FLAME_FIX 分）、收回都和機槍塔一樣
+export const FLAME = { hp: 1200, range: 5.5, cone: 22, turn: 3, aim: 0.35, tick: 0.2, dmg: 0.08, minDmg: 6, burn: { t: 5, dps: 0.12, min: 3 }, slow: { t: 3, mul: 0.6 }, fuel: 40, bossMul: 0.5 };
+const FLAME_DEF = { name: '火焰塔', rarity: 'rare' };
+// 這一座的生命上限（機槍塔、火焰塔）
+export function turretMaxHp(k) {
+  return k.kind === 'flame' ? FLAME.hp : TURRET.hp;
+}
+const TNAME = { mg: '機槍塔', flame: '火焰塔' };
+
 export function turretDamage(r) {
   return Math.max(30, roundHp(r) * 0.15);
 }
@@ -504,17 +516,22 @@ export function zombieUse(world, p, t) {
     fillAmmo(world, p, cw.id);
     world.events.push({ type: 'zpap', id: p.id, weapon: cw.id, level: lv + 1 });
   } else if (t.kind === 'zturret') {
-    // 機槍塔箱：買一座（每個人最多一座：身上的、場上的都算），按 B 放下
-    if ((p.zturret ?? 0) > 0) return notice(world, p, '身上已經有一座機槍塔了（按 B 放下）');
-    if (zm.turrets.some((k) => k.owner === p.id)) return notice(world, p, '你已經有一座機槍塔了（站在旁邊按 B 收回；壞了按 E 修理）');
-    if (p.pts < TURRET_PRICE) return notice(world, p, `分數不夠（要 ${TURRET_PRICE}）`);
-    addPoints(world, p, -TURRET_PRICE);
-    p.zturret = 1;
-    p.zturretHp = TURRET.hp;
+    // 機槍塔箱、火焰塔箱：買一座（每種每個人最多一座：身上的、場上的都算；身上一次只帶得了一座），按 B 放下
+    const kind = t.tkind === 'flame' ? 'flame' : 'mg';
+    const price = kind === 'flame' ? FLAME_PRICE : TURRET_PRICE;
+    if ((p.zturret ?? 0) > 0) return notice(world, p, `身上已經有一座${TNAME[carried(p)]}了（按 B 放下）`);
+    if (zm.turrets.some((k) => k.owner === p.id && (k.kind ?? 'mg') === kind)) return notice(world, p, `你已經有一座${TNAME[kind]}了（站在旁邊按 B 收回；壞了按 E 修理）`);
+    if (p.pts < price) return notice(world, p, `分數不夠（要 ${price}）`);
+    addPoints(world, p, -price);
+    p.zturret = kind === 'flame' ? 2 : 1;
+    p.zturretHp = kind === 'flame' ? FLAME.hp : TURRET.hp;
+    p.zturretFuel = FLAME.fuel;
     world.events.push({ type: 'zbuy', id: p.id, x: t.x + 0.5, y: t.y + 0.5 });
-    notice(world, p, '買了一座機槍塔：按 B 放在面前');
+    notice(world, p, `買了一座${TNAME[kind]}：按 B 放在面前`);
   } else if (t.kind === 'zfix') {
     fixTurret(world, p, t.id);
+  } else if (t.kind === 'zfuel') {
+    refuel(world, p, t.id);
   } else if (t.kind === 'ztrap') {
     useTrap(world, p, t.i);
   } else if (t.kind === 'zperk') {
@@ -926,6 +943,7 @@ function gameOver(world, won) {
   zm.state = 'over';
   zm.ot = null; // 加班中全滅：燈光、紅框不要留在結算畫面後面
   zm.sp = null;
+  for (const k of zm.turrets) k.firing = false; // 火焰塔不要在結算畫面後面一直噴
   zm.dogs = false;
   for (const p of world.players) {
     if (p.result) continue;
@@ -992,6 +1010,7 @@ function scoreEvents(world, ev0) {
       const by = world.byId.get(ev.by);
       if (!t || !t.horde || !by || by.kind !== 'player') continue;
       lastHit.set(ev.id, ev);
+      if (ev.tur && ev.fire) continue; // 火焰塔燒到的（一直在燒）：不算打中的分數，打死照算
       const k = `${ev.id}:${ev.by}`;
       if (!hitOnce.has(k)) {
         hitOnce.add(k);
@@ -1442,7 +1461,7 @@ export function updateZombie(world, e, dt) {
   if (e.dead || e.despawn || !zm) return;
   const def = ENEMIES[e.type];
   if (def.cloak) e.cloaked = cloaked(world, e, def);
-  e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1); // 尖叫者叫過：跑得更快
+  e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? FLAME.slow.mul : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢
   if (e.zstate === 'in') {
     const dec = e.zboss ? null : decoyNear(world, e); // Boss 不理誘餌娃娃
     if (dec) {
@@ -1924,29 +1943,57 @@ export function placeTurret(world, p) {
   if (!zm || zm.over || !standing(p)) return;
   if (!((p.zturret ?? 0) > 0)) {
     const mine = ownTurretNear(world, p);
-    if (!mine) return notice(world, p, '沒有機槍塔（車庫院子的機槍塔箱買）');
-    if (mine.broken) return notice(world, p, `機槍塔壞了：按 E 修理（${TURRET_FIX} 分）`);
+    if (!mine) return notice(world, p, '沒有機槍塔（車庫院子的機槍塔箱、停屍間的火焰塔箱買）');
+    const name = TNAME[mine.kind ?? 'mg'];
+    if (mine.broken) return notice(world, p, `${name}壞了：按 E 修理（${mine.kind === 'flame' ? FLAME_FIX : TURRET_FIX} 分）`);
     removeTurret(world, mine);
-    p.zturret = 1;
+    p.zturret = mine.kind === 'flame' ? 2 : 1;
     p.zturretHp = mine.hp; // 血不會因為收起來就回滿
-    return notice(world, p, '收回機槍塔：按 B 放在面前');
+    p.zturretFuel = mine.fuel ?? FLAME.fuel; // 燃料也一樣
+    return notice(world, p, `收回${name}：按 B 放在面前`);
   }
+  const kind = carried(p);
   const x = p.x + Math.cos(p.angle) * 0.9;
   const y = p.y + Math.sin(p.angle) * 0.9;
   if (world.map.isSolid(Math.floor(x), Math.floor(y)) || !lineClear(world.map, REACH_BLOCK, p.x, p.y, x, y)) return notice(world, p, '這裡放不下');
-  if (zm.turrets.some((k) => k.owner !== p.id && Math.hypot(k.x - x, k.y - y) < 0.9)) return notice(world, p, '離別的機槍塔太近了');
-  for (const k of zm.turrets.filter((k) => k.owner === p.id)) removeTurret(world, k);
-  const hp = Math.max(1, Math.min(TURRET.hp, p.zturretHp ?? TURRET.hp));
-  zm.turrets.push({ id: zm.turretSeq++, owner: p.id, x, y, angle: p.angle, hp, broken: false, cd: 0.6, hitT: -1 });
+  if (zm.turrets.some((k) => (k.owner !== p.id || (k.kind ?? 'mg') !== kind) && Math.hypot(k.x - x, k.y - y) < 0.9)) return notice(world, p, '離別的塔太近了');
+  for (const k of zm.turrets.filter((k) => k.owner === p.id && (k.kind ?? 'mg') === kind)) removeTurret(world, k);
+  const max = kind === 'flame' ? FLAME.hp : TURRET.hp;
+  const hp = Math.max(1, Math.min(max, p.zturretHp ?? max));
+  const k = { id: zm.turretSeq++, owner: p.id, kind, x, y, angle: p.angle, hp, broken: false, cd: 0.6, hitT: -1 };
+  if (kind === 'flame') Object.assign(k, { fuel: Math.max(0, Math.min(FLAME.fuel, p.zturretFuel ?? FLAME.fuel)), tickT: 0, firing: false });
+  zm.turrets.push(k);
   p.zturret = 0;
   p.zturretHp = null;
-  world.events.push({ type: 'zturret', id: p.id, x, y });
+  p.zturretFuel = null;
+  world.events.push({ type: 'zturret', id: p.id, x, y, flame: kind === 'flame' });
+}
+
+// 身上帶的是哪一種（p.zturret：1 機槍塔、2 火焰塔）
+function carried(p) {
+  return p.zturret === 2 ? 'flame' : 'mg';
 }
 
 // 站在旁邊的、自己的機槍塔（B 收回用；畫面的提示也用）
 export function ownTurretNear(world, p) {
-  return (world.zm?.turrets ?? []).find((k) => k.owner === p.id && Math.hypot(k.x - p.x, k.y - p.y) <= TURRET.pick) ?? null;
+  let best = null;
+  let bd = Infinity;
+  for (const k of world.zm?.turrets ?? []) {
+    if (k.owner !== p.id) continue;
+    const d = Math.hypot(k.x - p.x, k.y - p.y) + (k.broken ? 100 : 0); // 沒壞的優先（壞的只拿來提示要修）
+    if (d <= TURRET.pick + (k.broken ? 100 : 0) && d < bd) {
+      bd = d;
+      best = k;
+    }
+  }
+  return best;
 }
+
+// 火焰塔燃料剩幾成（0～100，連線送的也是這個）；FUEL_ASK 以下才問要不要加（剛用一點點就加很浪費）
+export function fuelPct(k) {
+  return Math.round((Math.max(0, k.fuel ?? 0) / FLAME.fuel) * 100);
+}
+export const FUEL_ASK = 90;
 
 function removeTurret(world, k) {
   const zm = world.zm;
@@ -1965,7 +2012,8 @@ export function hurtTurret(world, k, dmg) {
   if (k.hp > 0) return;
   k.broken = true;
   k.cd = 0;
-  world.events.push({ type: 'zturretBreak', id: k.owner, x: k.x, y: k.y });
+  k.firing = false;
+  world.events.push({ type: 'zturretBreak', id: k.owner, x: k.x, y: k.y, flame: k.kind === 'flame' });
 }
 
 // 按 E 修理壞掉的機槍塔（誰修都可以，機槍塔還是放的人的）
@@ -1973,10 +2021,21 @@ function fixTurret(world, p, id) {
   const zm = world.zm;
   const k = zm.turrets.find((q) => q.id === id);
   if (!k || !k.broken) return;
-  if (p.pts < TURRET_FIX) return notice(world, p, `分數不夠（要 ${TURRET_FIX}）`);
-  addPoints(world, p, -TURRET_FIX);
-  Object.assign(k, { broken: false, hp: TURRET.hp, cd: 0.6 });
+  const price = k.kind === 'flame' ? FLAME_FIX : TURRET_FIX;
+  if (p.pts < price) return notice(world, p, `分數不夠（要 ${price}）`);
+  addPoints(world, p, -price);
+  Object.assign(k, { broken: false, hp: turretMaxHp(k), cd: 0.6 });
   world.events.push({ type: 'zturretFix', id: p.id, x: k.x, y: k.y });
+}
+
+// 按 E 幫火焰塔加滿燃料（誰加都可以；壞掉的要先修）
+function refuel(world, p, id) {
+  const k = world.zm.turrets.find((q) => q.id === id);
+  if (!k || k.kind !== 'flame' || k.broken || fuelPct(k) > FUEL_ASK) return;
+  if (p.pts < FLAME_FUEL) return notice(world, p, `分數不夠（要 ${FLAME_FUEL}）`);
+  addPoints(world, p, -FLAME_FUEL);
+  k.fuel = FLAME.fuel;
+  world.events.push({ type: 'zturretFix', id: p.id, x: k.x, y: k.y, fuel: true });
 }
 
 // 每一座：放的人離開了就收掉；壞掉的不會動；轉向最近的、看得到的殭屍，對準了就開槍
@@ -1989,6 +2048,10 @@ function updateTurrets(world, dt) {
       continue;
     }
     if (k.broken) continue;
+    if (k.kind === 'flame') {
+      updateFlame(world, k, owner, dt);
+      continue;
+    }
     k.cd -= dt;
     let best = null;
     let bd = TURRET.range;
@@ -2008,6 +2071,60 @@ function updateTurrets(world, dt) {
     if (k.cd > 0 || Math.abs(angleDiff(want, k.angle)) > 0.12) continue;
     k.cd = 60 / TURRET.rpm;
     fireTurret(world, k, owner);
+  }
+}
+
+// 火焰塔：轉向最近的、看得到的殭屍（range 格內），對準了就噴火（用燃料）；每 tick 秒燒扇形裡的每一隻
+function updateFlame(world, k, owner, dt) {
+  const F = FLAME;
+  const zm = world.zm;
+  k.firing = false;
+  if (!(k.fuel > 0)) return;
+  let best = null;
+  let bd = F.range;
+  for (const e of world.entities) {
+    if (!e.horde || e.dead || e.despawn || e.fireImmune) continue; // 焚化爐屍不怕火：不瞄牠
+    const d = Math.hypot(e.x - k.x, e.y - k.y);
+    if (d < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
+      bd = d;
+      best = e;
+    }
+  }
+  if (!best) return;
+  const want = Math.atan2(best.y - k.y, best.x - k.x);
+  const diff = angleDiff(want, k.angle);
+  const step = F.turn * dt;
+  k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
+  if (Math.abs(angleDiff(want, k.angle)) > F.aim) return;
+  k.firing = true;
+  k.fuel = Math.max(0, k.fuel - dt);
+  if (k.fuel <= 0) world.events.push({ type: 'zfuelOut', id: k.owner, x: k.x, y: k.y });
+  if (world.time - (k.sndT ?? -1) > 0.3) {
+    k.sndT = world.time;
+    world.events.push({ type: 'zflame', x: k.x, y: k.y, angle: k.angle }); // 噴火的聲音
+  }
+  if (zm.sp === 'silent' && world.time - (k.noiseT ?? -1) > 0.5) {
+    k.noiseT = world.time; // 靜音回合：殭屍聽得到
+    emitNoise(world, k.x, k.y, 30, 'gun', owner.id).turret = true;
+  }
+  k.tickT = (k.tickT ?? 0) - dt;
+  if (k.tickT > 0) return;
+  k.tickT = F.tick;
+  const base = roundHp(zm.round);
+  const src = { id: owner.id, kind: 'player', name: owner.name, x: k.x, y: k.y, turret: true };
+  const half = (F.cone * Math.PI) / 180;
+  for (const e of world.entities.slice()) {
+    if (!e.horde || e.dead || e.despawn) continue;
+    const d = Math.hypot(e.x - k.x, e.y - k.y);
+    if (d > F.range + (e.radius ?? 0.3)) continue;
+    if (d > 0.5 && Math.abs(angleDiff(Math.atan2(e.y - k.y, e.x - k.x), k.angle)) > half) continue;
+    if (!lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
+    const boss = Boolean(e.zboss || e.ot);
+    const mul = boss ? F.bossMul : 1;
+    dealDamage(world, e, Math.max(F.minDmg, base * F.dmg) * mul, src, FLAME_DEF, { fire: true, bleed: 0 });
+    if (e.dead || e.fireImmune) continue; // 焚化爐屍：不怕火
+    e.burn = { t: F.burn.t, tick: e.burn?.tick ?? 0, item: null, src, dps: Math.max(F.burn.min, base * F.burn.dps) * mul, def: FLAME_DEF }; // 著火（throwables.js 每秒燒一次）
+    if (!boss) e.zslowUntil = world.time + F.slow.t;
   }
 }
 
@@ -2258,7 +2375,8 @@ export function zombieTargetAt(world, p, x, y, b) {
     const held = p.weapons.find((w) => w && w.id === wb.weapon);
     return { kind: 'zbuy', i, x, y, weapon: wb.weapon, price: wallPrice(wb, held), has: Boolean(held) };
   }
-  if (b === B.TURRETBOX) return { kind: 'zturret', x, y, price: TURRET_PRICE, has: (p.zturret ?? 0) > 0, placed: (zm?.turrets ?? []).some((k) => k.owner === p.id) };
+  if (b === B.TURRETBOX) return { kind: 'zturret', tkind: 'mg', x, y, price: TURRET_PRICE, has: (p.zturret ?? 0) > 0, placed: (zm?.turrets ?? []).some((k) => k.owner === p.id && (k.kind ?? 'mg') === 'mg') };
+  if (b === B.FLAMEBOX) return { kind: 'zturret', tkind: 'flame', x, y, price: FLAME_PRICE, has: (p.zturret ?? 0) > 0, placed: (zm?.turrets ?? []).some((k) => k.owner === p.id && k.kind === 'flame') };
   if (b === B.TRAP) {
     const i = TRAPS.findIndex((k) => k.x === x && k.y === y);
     if (i < 0 || !zm) return null;
