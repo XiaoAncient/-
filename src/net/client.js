@@ -14,6 +14,7 @@ import { BLOCK_INFO } from '../sim/tiles.js';
 import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS, TRAPS } from '../data/asylum.js';
 import { OT, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { SPECIAL_KINDS, SPECIALS } from '../data/specials.js';
+import { colorOf } from '../data/players.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -115,6 +116,7 @@ function applyEntity(world, e, o) {
     }
   }
   if (e.kind === 'player') e.pinned = o.pn === 1 ? (e.pinned ?? {}) : null; // 被纏人屍抓住（畫面、提示用）
+  if (e.kind === 'player') e.color = colorOf(o.cl, 1); // 顏色
   if (e.kind === 'player') e.hooked = o.hd === 1 ? (e.hooked ?? {}) : null; // 被勾人屍勾住
   const sw = Array.isArray(o.sw) && typeof o.sw[0] === 'string' && Object.hasOwn(MELEE, o.sw[0]) ? { weapon: o.sw[0], t: num(o.sw[1]), struck: true } : null;
   e.swing = sw;
@@ -203,6 +205,7 @@ function applyMe(world, me) {
   if (me.res && typeof me.res === 'object') p.result = cleanResult(me.res);
   if (Number.isInteger(me.za)) p.zammoRound = me.za;
   p.zturret = me.zt === 1 || me.zt === 2 ? me.zt : 0; // 身上帶著機槍塔（1）、火焰塔（2）
+  p.color = colorOf(me.cl); // 自己的顏色
   p.otPies = Number.isInteger(me.zb) ? Math.max(0, Math.min(99, me.zb)) : 0; // 加班回合拿到的大餅
   if (Array.isArray(me.zp)) p.perks = [...new Set(me.zp.filter((k) => typeof k === 'string' && Object.hasOwn(PERKS, k)))].slice(0, PERK_MAX); // 殭屍模式：喝了哪些能力飲料
   if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
@@ -458,6 +461,14 @@ export function applySnapshot(world, s, range = 42) {
   world.watch = null;
   if (Array.isArray(s.wv) && Number.isInteger(s.wv[0])) {
     world.watch = { id: s.wv[0], hp: Math.max(0, Math.min(999, num(s.wv[1], 0))), max: Math.max(1, Math.min(999, num(s.wv[2], 100))), name: cleanName(s.wv[3]), down: s.wv[4] === 1 };
+  }
+  // 合作模式：左上角的隊友欄（名字、顏色、剩幾成血、狀態）
+  world.team = [];
+  if (world.coop && Array.isArray(s.team)) {
+    for (const t of s.team.slice(0, 8)) {
+      if (!Array.isArray(t) || !Number.isInteger(t[0])) continue;
+      world.team.push({ id: t[0], name: cleanName(t[1]), color: colorOf(t[2]), hp: Math.max(0, Math.min(100, int(t[3], 0))) / 100, state: [0, 1, 2, 3].includes(t[4]) ? t[4] : 0 });
+    }
   }
   // 合作模式：隊友的位置（只有小地圖用）
   world.mates = [];

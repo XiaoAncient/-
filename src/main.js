@@ -1,4 +1,4 @@
-import { createWorld, stepWorld, emptyInput } from './sim/world.js';
+import { createWorld, stepWorld, emptyInput, addPlayer } from './sim/world.js';
 import { DOWNED } from './sim/combat.js';
 import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
@@ -682,7 +682,7 @@ function joinServer(i) {
       return;
     }
     world = w;
-    if (w.coop) hud.toast('合作模式：同一間房的人都是隊友（打到隊友傷害減半，小地圖上的藍點是隊友）', '#8ad4f8', 4);
+    if (w.coop) hud.toast('合作模式：同一間房的人都是隊友（打到隊友傷害減半，小地圖上和衣服同色的點是隊友）', '#8ad4f8', 4);
     enterRaid('net', hosting ? `你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}　連線中遊戲不會暫停` : '連線中：遊戲不會暫停');
   };
   c.onEnd = ({ reason, rejected, insBack }) => {
@@ -1300,6 +1300,18 @@ function runAutotest() {
     const lineup = params.get('lineup') === '1' || params.get('lineup') === 'enemies' || params.get('walk') === '0';
     if (params.get('secure') === '1') (p.secure ??= []).push(makeItem(world, 'loot_goldbar', 2));
     // 殭屍模式（map=asylum）：zround=第幾回合（先跑 zsec 秒讓殭屍走過來；玩家不會死）、zbox=1 神秘箱轉出一把槍、zpts=分數
+    // mates=數字：合作模式，旁邊站幾個隊友（看每個人的顏色、左上角的隊友欄；第二個倒地、第三個血很少）
+    if (params.has('mates')) {
+      world.coop = true;
+      const names = ['小華', '阿明', '小美', '大雄'];
+      for (let i = 0; i < Math.min(4, num('mates', 2)); i++) {
+        const q = addPlayer(world, { name: names[i], spawn: { x: p.x + 1.4 + i * 1.3, y: p.y - 1.2 } });
+        q.angle = q.pangle = -Math.PI / 2;
+        if (i === 1) q.downed = { t: 20, revive: 0 };
+        if (i === 2) q.hp = 25;
+      }
+      p.hp = 72;
+    }
     if (world.zm && params.get('zot') === '1') world.zm.otForce = true; // zot=1：加班回合（彩蛋）
     if (world.zm && SPECIALS[params.get('zsp')]) world.zm.spForce = params.get('zsp'); // zsp=fog…：下一回合是這種特殊回合（配 zround）
     if (world.zm && params.get('zpower') === '1') world.zm.power = true; // 停電回合要先有電

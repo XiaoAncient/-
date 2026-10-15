@@ -3,7 +3,7 @@ import { sortItems } from '../sim/inventory.js';
 import { benchRepairCost } from '../data/workbench.js';
 import { describe } from './inventory.js';
 import { buy, sell, sellPrice, buyPack, aidReady, claimAid, AID_TEXT } from '../sim/trader.js';
-import { repairables, repairAtBench, countMaterial, affixables, rerollAffixes, refineAffixes, craftAmmo, reloaderLevel, repairDiscount, dismantlables, dismantleMaterials, dismantleAt, dismantleRate, attachLevel, attachGuns, looseAttachments, attachTo, detachFrom, craftAttachment, craftMed, medbayLevel } from '../sim/bench.js';
+import { repairables, repairAtBench, countMaterial, affixables, rerollAffixes, refineAffixes, craftAmmo, reloaderLevel, repairDiscount, dismantlables, dismantleMaterials, dismantleUses, dismantleAt, dismantleRate, attachLevel, attachGuns, looseAttachments, attachTo, detachFrom, craftAttachment, craftMed, medbayLevel } from '../sim/bench.js';
 import { ATT_SLOT_NAME, weaponSlots, attFits, attList, attEffectText } from '../data/attachments.js';
 import { ATT_RECIPES } from '../data/workbench.js';
 import { AMMO_RECIPES, MED_RECIPES } from '../data/workbench.js';
@@ -435,7 +435,9 @@ export class ShopUI {
       name.style.color = RARITY[d.rarity].color;
       info.append(name);
       const ammo = `${d.cat === 'weapon' && it.mag > 0 && ITEMS[it.ammoId] ? `　槍裡的 ${it.mag} 發${ITEMS[it.ammoId].name}退回來` : ''}${attList(it).length ? `　配件（${attList(it).map((a) => ITEMS[a.id].name).join('、')}）退回來` : ''}`;
-      info.append(el('div', 'bench-cost', got.length ? `拆出：${got.map((g) => `${ITEMS[g.id].name} ×${g.n}`).join('、')}${ammo}` : '太便宜了，拆不出東西'));
+      const uses = got.length ? dismantleUses(it, this.profile) : 0;
+      const part = uses && uses < (it.n || 1) ? `　用掉 ${uses} 發，剩 ${it.n - uses} 發留著` : ''; // 子彈：多的不拆
+      info.append(el('div', 'bench-cost', got.length ? `拆出：${got.map((g) => `${ITEMS[g.id].name} ×${g.n}`).join('、')}${part}${ammo}` : '太便宜了，拆不出東西'));
       info.append(el('div', 't-desc', `直接賣：${money(sellPrice({ ...it, mag: 0 }))}${it.ins ? '　保了險（要先到商人那裡取消）' : ''}`));
       row.append(info);
       const btn = el('button', 'bench-go', '分解');
@@ -635,16 +637,18 @@ export class ShopUI {
       const it = dismantlables(p, stash).find((r) => r.it.uid === uid)?.it;
       if (!it) return;
       // 貴的東西要按兩次才拆，避免手滑
-      if (sellPrice(it) >= 1000 && !(this.confirm && this.confirm.uid === uid && this.confirm.until > performance.now())) {
+      const useN = dismantleUses(it, this.profile); // 子彈：只會用掉這幾發
+      const worth = sellPrice({ ...it, mag: 0, n: useN });
+      if (worth >= 1000 && !(this.confirm && this.confirm.uid === uid && this.confirm.until > performance.now())) {
         this.confirm = { uid, until: performance.now() + 2000 };
-        this.say(`再按一次分解 ${ITEMS[it.id].name}（直接賣是 ${money(sellPrice({ ...it, mag: 0 }))}）`);
+        this.say(`再按一次分解 ${ITEMS[it.id].name}${useN < (it.n || 1) ? ` ${useN} 發` : ''}（直接賣是 ${money(worth)}）`);
         return;
       }
       this.confirm = null;
       const name = ITEMS[it.id].name;
       const res = dismantleAt(this.world, this.profile, uid);
       if (res.err) this.say(res.err, true);
-      else this.say(`拆了${name}：${res.got.map((g) => `${ITEMS[g.id].name} ×${g.n}`).join('、')}${res.toStash ? '（背包放不下的放進倉庫）' : ''}`);
+      else this.say(`拆了${name}${res.left > 0 ? ` ${res.used} 發（剩 ${res.left} 發留著）` : ''}：${res.got.map((g) => `${ITEMS[g.id].name} ×${g.n}`).join('、')}${res.toStash ? '（背包放不下的放進倉庫）' : ''}`);
     } else if (k === 'upgrade') {
       const key = t.dataset.key;
       const err = buyUpgrade(this.world, this.profile, key);

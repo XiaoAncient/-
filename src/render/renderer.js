@@ -27,6 +27,7 @@ import { Effects, drawDigits } from './effects.js';
 import { Pings } from './pings.js';
 import { Speech } from './speech.js';
 import { SPECIALS } from '../data/specials.js';
+import { colorOf } from '../data/players.js';
 
 const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
 const TAU = Math.PI * 2;
@@ -57,10 +58,10 @@ function makePuffs() {
   });
 }
 
-// 角色用哪一套圖：拾荒者 npc、別的玩家 rival、商人 trader，其他敵人用種類（merc、dog…）
+// 角色用哪一套圖：拾荒者 npc、玩家照自己的顏色 pc0～pc5、商人 trader，其他敵人用種類（merc、dog…）
 function lookOf(e) {
   if (e.kind === 'merchant') return 'trader';
-  if (e.kind !== 'npc') return 'rival';
+  if (e.kind !== 'npc') return `pc${colorOf(e.color, 1)}`;
   return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
 }
 
@@ -278,9 +279,9 @@ export class Renderer {
     }
 
     // 4) 自己
-    if (p.dead) this.drawDead(p, 'player', ox, oy);
+    if (p.dead) this.drawDead(p, `pc${colorOf(p.color)}`, ox, oy);
     else {
-      this.drawCharacter(this.soldierSprite(p, 'player'), sx, sy, pa + this.swingAngle(p));
+      this.drawCharacter(this.soldierSprite(p, `pc${colorOf(p.color)}`), sx, sy, pa + this.swingAngle(p)); // 自己：自己的顏色（單人是綠色）
       if (p.burn) this.drawBurning(sx, sy);
       this.drawMeleeReach(p, sx, sy, pa);
     }
@@ -360,12 +361,12 @@ export class Renderer {
       return;
     }
     // 每種武器：拿在手上的樣子（玩家、別的玩家）和掉在地上的樣子，一排 12 種
-    const types = Object.keys(S.soldier.player).filter((k) => k !== 'unarmed');
+    const types = Object.keys(S.soldier.pc0).filter((k) => k !== 'unarmed');
     types.forEach((t, i) => {
       const x = 4 + (i % 12) * 52;
       const y = 4 + Math.floor(i / 12) * 118;
-      put(S.soldier.player[t], x, y);
-      put(S.soldier.rival[t], x, y + 40);
+      put(S.soldier.pc0[t], x, y); // 自己（綠）
+      put(S.soldier.pc1[t], x, y + 40); // 別的玩家（藍）
       if (S.dropped[t]) put(S.dropped[t], x, y + 80);
     });
     put(S.corpse.player, 8, 300);

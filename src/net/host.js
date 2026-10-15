@@ -1,6 +1,6 @@
 import { DOWNED, reviveTime } from '../sim/combat.js';
 import { playerHearMul } from '../sim/noise.js';
-import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput } from '../sim/world.js';
+import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput, teamList } from '../sim/world.js';
 import { sanitizeInput } from '../sim/player.js';
 import { timeLeft, raidTime } from '../sim/raid.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
@@ -543,6 +543,8 @@ export class GameHost {
     if (fi.length) snap.fi = fi;
     if (mapChanges.length) snap.mp = mapChanges;
     if (p) snap.me = this.encodeMe(sess, p);
+    // 合作：左上角的隊友欄（每個人：名字、顏色、剩幾成血、狀態 0 好好的 1 倒地 2 死了 3 撤離了）。各自為戰不送（別人的血是秘密）
+    if (p && this.world.coop) snap.team = teamList(this.world).map((o) => [o.id, o.name, o.color, Math.round(o.hp * 100), o.state]);
     if (p && this.world.coop) snap.mates = this.world.players.filter((o) => o !== p && !o.dead).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0]);
     if (v) snap.wv = [v.id, Math.ceil(v.hp), v.maxHp, v.name, v.downed ? 1 : 0];
     if (world.zm) snap.zm = encodeZombies(world);
@@ -671,6 +673,7 @@ export function encodeEntity(e) {
     o.nm = e.name;
     if (e.crouching) o.cr = 1; // 蹲著（外觀）
     if (e.downed) o.dn = 1; // 倒地（合作模式）
+    o.cl = e.color ?? 0; // 顏色（data/players.js）
     if (e.pinned) o.pn = 1; // 被纏人屍抓住（殭屍模式）
     if (e.hooked) o.hd = 1; // 被勾人屍勾住（殭屍模式）
   }

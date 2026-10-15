@@ -114,6 +114,23 @@ export function dismantleMaterials(it, profile) {
   return out;
 }
 
+// 子彈：只拆「換得到這些火藥」要用的發數，多的留著（湊不滿一罐的零頭不會白白拆掉）。回傳要用掉幾發（其他東西：整件）
+export function dismantleUses(it, profile) {
+  const n = it.n || 1;
+  if (ITEMS[it.id]?.cat !== 'ammo' || n <= 1) return n;
+  const count = (m) => m.reduce((s, g) => s + g.n, 0);
+  const want = count(dismantleMaterials(it, profile));
+  if (!want) return n;
+  let lo = 1;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (count(dismantleMaterials({ ...it, n: mid }, profile)) >= want) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
 // 拆出來的東西放不放得下（照實際放的順序算：先疊背包裡同種的、背包空格，再疊倉庫裡同種的、倉庫空格）。
 // freed：拆掉的那件（freedId）原本在背包（'inv'）還是倉庫（'stash'），它的格子會空出來
 // 倉庫：子彈、貴重品不佔格（另外算疊數，見 stash.js）
@@ -155,13 +172,16 @@ export function dismantleAt(world, profile, uid) {
   if (it.ins) return { err: '保了險的東西不能拆（先到商人那裡取消保險）' };
   const mats = dismantleMaterials(it, profile);
   if (!mats.length) return { err: '太便宜了，拆不出東西' };
+  const used = dismantleUses(it, profile);
+  const left = (it.n || 1) - used; // 子彈：多的留著
   const outs = [...mats];
   // 槍：彈匣裡的子彈退出來
   if (ITEMS[it.id].cat === 'weapon' && it.mag > 0 && it.ammoId && ITEMS[it.ammoId]) outs.push({ id: it.ammoId, n: it.mag });
   for (const a of attList(it)) outs.push({ id: a.id, n: 1 }); // 槍上的配件拆下來還你
-  if (!fitsAll(p, stash, outs, entry.where === '背包' ? 'inv' : 'stash', it.id)) return { err: '背包和倉庫都放不下拆出來的東西' };
+  if (!fitsAll(p, stash, outs, left > 0 ? null : entry.where === '背包' ? 'inv' : 'stash', it.id)) return { err: '背包和倉庫都放不下拆出來的東西' };
   const list = entry.where === '背包' ? p.inv : stash.items;
-  list.splice(list.indexOf(it), 1);
+  if (left > 0) it.n = left; // 只拆一部分：那一疊還在原地
+  else list.splice(list.indexOf(it), 1);
   let toStash = false;
   for (const { id, n } of outs) {
     const max = ITEMS[id].stack ?? 1;
@@ -179,7 +199,7 @@ export function dismantleAt(world, profile, uid) {
     }
   }
   if (stash) stash.revealed = stash.items.length;
-  return { got: mats, toStash };
+  return { got: mats, toStash, used, left };
 }
 
 // ---------- 配件（配件台） ----------

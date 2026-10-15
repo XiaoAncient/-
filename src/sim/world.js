@@ -20,6 +20,7 @@ import { perksOf, cleanUpgrades } from '../data/upgrades.js';
 import { buildZoneGrid } from './zones.js';
 import { combatant, addEntity } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM } from './zombies.js';
+import { freeColor } from '../data/players.js';
 
 // 遊戲世界（純邏輯）：只吃「輸入指令」，不碰畫面和鍵盤。
 // 之後做區網連線時，這一層可以原封不動搬到開房的那台電腦上跑。
@@ -271,8 +272,10 @@ export function addPlayer(world, opts = {}) {
   const perks = perksOf(cleanUpgrades(zm ? undefined : opts.upgrades));
   const kit = zm ? zombieKit(world) : buildLoadout(world, sanitizeLoadout(opts.loadout ?? STARTER_LOADOUT, perks.pockets, perks.secure));
   const spawn = opts.spawn ?? (zm ? zombieSpawn(world) : pickSpawn(world, opts.spawnKey ?? opts.name));
+  const color = freeColor(world.entities.filter((e) => e.kind === 'player')); // 多人：每個人不一樣的顏色（data/players.js；離開的人留下的屍體也算）
   const p = addEntity(world, combatant({
     kind: 'player',
+    color,
     name: typeof opts.name === 'string' && opts.name ? opts.name.slice(0, 12) : '玩家',
     x: spawn.x,
     y: spawn.y,
@@ -334,12 +337,20 @@ export function addTarget(world, x, y, armorId) {
 }
 
 // 玩家離開這一局（撤離成功、斷線）。屍體不會因為這樣消失：死掉的人留在原地給人搜
+// 合作的隊友欄：這一局的每個人（還在的、撤離了的）：名字、顏色、剩幾成血、狀態（0 好好的 1 倒地 2 死了 3 撤離了）
+export function teamList(world) {
+  const out = world.players.map((o) => ({ id: o.id, name: o.name, color: o.color ?? 0, hp: Math.max(0, Math.min(1, Math.max(0, o.hp) / Math.max(1, o.maxHp))), state: o.result?.extracted ? 3 : o.dead ? 2 : o.downed ? 1 : 0 }));
+  for (const g of world.gone ?? []) if (!out.some((o) => o.id === g.id)) out.push({ ...g, hp: 0, state: 3 });
+  return out.slice(0, 8);
+}
+
 export function removePlayer(world, id) {
   const p = world.byId.get(id);
   if (!p || p.kind !== 'player') return;
   const i = world.players.indexOf(p);
   if (i < 0) return;
   world.players.splice(i, 1);
+  if (p.result?.extracted) (world.gone ??= []).push({ id, name: p.name, color: p.color ?? 0 }); // 撤離了：合作的隊友欄還要列出來
   if (p.dead && !world.zm) return; // 殭屍模式沒有屍體可以搜：死掉的人離開就整個拿掉
   world.entities.splice(world.entities.indexOf(p), 1);
   world.byId.delete(id);

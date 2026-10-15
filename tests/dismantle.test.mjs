@@ -172,3 +172,46 @@ test('升級清單：工具組、保險顧問、情報桌都有，每一級都�
     for (const l of u.levels) for (const id of Object.keys(l.mats)) assert.ok(ITEMS[id], `${k} 的素材 ${id}`);
   }
 });
+
+test('分解子彈：只拆換得到整數罐火藥要用的發數，多的留著（0.46）', () => {
+  const profile = newProfile();
+  profile.money = 100000;
+  const world = createSafehouse(profile);
+  const p = world.player;
+  p.inv = [];
+  // 38 發 9mm、工具組 1 級：拆出 1 罐火藥，用掉剛好夠的發數，其他留著
+  profile.upgrades = { ...profile.upgrades, tools: 1 };
+  const ammo = makeItem(world, 'ammo_9mm', 38);
+  ammo.n = 38;
+  p.inv.push(ammo);
+  const got = dismantleMaterials(ammo, profile);
+  assert.deepEqual(got, [{ id: 'loot_powder', n: 1 }]);
+  const res = dismantleAt(world, profile, ammo.uid);
+  assert.equal(res.err, undefined);
+  assert.ok(res.used < 38 && res.left > 0, `用掉 ${res.used} 發`);
+  assert.equal(res.used + res.left, 38);
+  assert.ok(p.inv.includes(ammo), '那一疊還在');
+  assert.equal(ammo.n, res.left);
+  assert.deepEqual(dismantleMaterials({ ...ammo, n: res.used }, profile), got, '用掉的剛好換得到 1 罐');
+  assert.deepEqual(dismantleMaterials({ ...ammo, n: res.used - 1 }, profile), [], '少一發就換不到');
+  // 剩下的太少：再拆就拆不出東西（什麼都不動）
+  const before = ammo.n;
+  assert.match(dismantleAt(world, profile, ammo.uid).err, /太便宜/);
+  assert.equal(ammo.n, before);
+  // 很多高價子彈：一次最多 10 罐，多的留著（不會白白拆掉）
+  profile.upgrades = { ...profile.upgrades, tools: 2 };
+  const ap = makeItem(world, 'ammo_556_ap', 60);
+  ap.n = 60;
+  p.inv.push(ap);
+  const r2 = dismantleAt(world, profile, ap.uid);
+  assert.deepEqual(r2.got, [{ id: 'loot_powder', n: 10 }]);
+  assert.ok(r2.left > 0 && ap.n === r2.left, `留著 ${r2.left} 發`);
+  // 剛好用完：整疊拆掉
+  const exact = makeItem(world, 'ammo_9mm', 1);
+  exact.n = res.used;
+  profile.upgrades = { ...profile.upgrades, tools: 1 };
+  p.inv.push(exact);
+  const r3 = dismantleAt(world, profile, exact.uid);
+  assert.equal(r3.left, 0);
+  assert.ok(!p.inv.includes(exact), '整疊拆掉');
+});

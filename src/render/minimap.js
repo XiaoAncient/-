@@ -3,6 +3,7 @@ import { extractStatus, extractDefs } from '../sim/raid.js';
 import { zoneOf, outsidePos } from '../sim/zones.js';
 import { nextPortal } from '../sim/portals.js';
 import { PING_STYLE } from './pings.js';
+import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
 // 右上角的小地圖：只畫地形（路、水、建築、樹林），不畫敵人；箱子只有蓋了情報桌才標（保險箱等）。
 // 北方朝上，以玩家為中心放大顯示附近一小塊；撤離點在範圍外時，在邊緣畫箭頭指過去。
@@ -162,14 +163,14 @@ export class Minimap {
       ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
     }
 
-    // 合作模式的隊友：藍點（在範圍外就貼在邊緣）
+    // 合作模式的隊友：照他的顏色畫點（在範圍外就貼在邊緣）
     for (const m of world.mates ?? []) {
       const q = nav(m.x, m.y);
       const x = Math.max(3, Math.min(W - 3, (q.x - sx) * PX));
       const y = Math.max(3, Math.min(H - 3, (q.y - sy) * PX));
       ctx.fillStyle = '#000';
       ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
-      ctx.fillStyle = m.down ? '#ff5a3a' : '#5ab4ff'; // 倒地的隊友：紅點
+      ctx.fillStyle = m.down ? (Math.floor(performance.now() / 250) % 2 ? '#ffffff' : '#ff3a2a') : PLAYER_COLORS[colorOf((world.team ?? []).find((t) => t.id === m.id)?.color ?? world.byId?.get(m.id)?.color, 1)].css; // 隊友的顏色；倒地：紅白閃
       ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
     }
 

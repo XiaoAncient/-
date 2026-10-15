@@ -24,6 +24,8 @@ import { ENEMIES } from '../data/enemies.js';
 import { zoneOf, outsidePos } from '../sim/zones.js';
 import { nextPortal } from '../sim/portals.js';
 import { SPECIALS } from '../data/specials.js';
+import { PLAYER_COLORS, colorOf } from '../data/players.js';
+import { teamList } from '../sim/world.js';
 
 // 撤離點的名字（這張地圖的）
 const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
@@ -60,6 +62,14 @@ const GEAR_SLOTS = [
   ['armor', '防彈衣'],
 ];
 
+// 這個玩家的顏色（自己、看得到的、隊友欄裡的；都不知道：null）
+function colorOfPlayer(world, id) {
+  const e = id === world.player.id ? world.player : world.byId?.get(id);
+  if (e && e.kind === 'player' && Number.isInteger(e.color)) return colorOf(e.color);
+  const t = (world.team ?? []).find((q) => q.id === id);
+  return t ? colorOf(t.color) : null;
+}
+
 // 背包裡有幾個這種東西（快捷欄用）
 function countOf(p, id) {
   let n = 0;
@@ -73,11 +83,13 @@ const THROW_KEYS = [['frag', 'G', '手榴彈'], ['smoke', 'F', '煙霧彈'], ['f
 export class Hud {
   constructor(root, icons) {
     this.icons = icons;
+    this.root = root;
     root.innerHTML = `
       <div class="hud-tl">
         <div class="bar"><div class="bar-fill stamina"></div></div>
         <span class="stance"></span>
       </div>
+      <div class="hud-team" hidden></div>
       <div class="hud-hp">
         <div class="gear">${GEAR_SLOTS.map(([k, name]) => `
           <div class="gear-slot empty" data-slot="${k}">
@@ -132,6 +144,7 @@ export class Hud {
     const $ = (s) => root.querySelector(s);
     this.el = {
       stamina: $('.stamina'),
+      team: $('.hud-team'),
       stance: $('.stance'),
       hpFill: $('.hp-fill'),
       hpNum: $('.hp-num'),
@@ -482,6 +495,47 @@ export class Hud {
     this.toastT = dur;
   }
 
+  // 左上角的隊友欄（合作、兩個人以上才有）：每個人的顏色、名字、血條（倒地、死了、撤離了寫字）。
+  // 各自為戰不顯示（房主也不會送別人的血）
+  updateTeam(world) {
+    const p = world.player;
+    const team = world.mirror ? world.team ?? [] : world.coop ? teamList(world) : [];
+    const show = Boolean(world.coop) && team.length >= 2;
+    const sig = show ? team.map((t) => `${t.id}|${t.name}|${t.color}|${Math.round(t.hp * 100)}|${t.state}`).join(',') : '';
+    this.set('team', sig, () => {
+      const el = this.el.team;
+      el.hidden = !show;
+      this.root.style.setProperty('--team-rows', show ? String(team.length) : '0'); // 新手指引放在隊友欄下面
+      if (!show) return;
+      el.replaceChildren(...team.map((t) => {
+        const c = PLAYER_COLORS[colorOf(t.color)];
+        const row = document.createElement('div');
+        row.className = `tm-row${t.id === p.id ? ' me' : ''}${t.state ? ' out' : ''}`;
+        const dot = document.createElement('span');
+        dot.className = 'tm-dot';
+        dot.style.background = c.css;
+        const name = document.createElement('span');
+        name.className = 'tm-name';
+        name.style.color = c.css;
+        name.textContent = `${t.name}${t.id === p.id && t.name !== '你' ? '（你）' : ''}`;
+        const bar = document.createElement('div');
+        bar.className = 'tm-bar';
+        const fill = document.createElement('div');
+        fill.className = `tm-fill${t.hp < 0.35 ? ' low' : ''}`;
+        fill.style.width = `${t.state >= 2 ? 0 : Math.round(t.hp * 100)}%`;
+        bar.append(fill);
+        row.append(dot, name, bar);
+        if (t.state) {
+          const st = document.createElement('span');
+          st.className = 'tm-state';
+          st.textContent = ['', '倒地', '死了', '撤離了'][t.state];
+          row.append(st);
+        }
+        return row;
+      }));
+    });
+  }
+
   // 殭屍模式的右上角：第幾回合、還剩幾隻（或下一回合倒數）、小地圖、每個人的分數
   updateZombies(world) {
     const el = this.el;
@@ -569,7 +623,9 @@ export class Hud {
         const row = document.createElement('div');
         row.className = `zm-row${q.id === world.player.id ? ' me' : ''}${q.state ? ' out' : ''}`;
         const name = document.createElement('span');
-        name.textContent = `${q.name}${q.state === 1 ? '（死了）' : q.state === 2 ? '（倒地）' : ''}`;
+        name.textContent = `${q.id === world.player.id ? '▶ ' : ''}${q.name}${q.state === 1 ? '（死了）' : q.state === 2 ? '（倒地）' : ''}`;
+        const c = colorOfPlayer(world, q.id);
+        if (c !== null) name.style.color = PLAYER_COLORS[c].css; // 每個人的顏色
         const pts = document.createElement('span');
         pts.className = 'zm-pts';
         pts.textContent = `${q.pts.toLocaleString()} 分`;
@@ -703,6 +759,7 @@ export class Hud {
       if (this.toastT <= 0) el.toast.hidden = true;
     }
 
+    this.updateTeam(world);
     this.set('stamina', Math.round((p.stamina / (p.staminaMax ?? PLAYER.staminaMax)) * 100), (v) => {
       el.stamina.style.width = `${v}%`;
     });

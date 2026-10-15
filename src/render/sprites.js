@@ -1,5 +1,6 @@
 import { VIEW_W, VIEW_H } from '../config.js';
 import { hash2 } from '../sim/rng.js';
+import { PLAYER_COLORS } from '../data/players.js';
 
 // 所有像素圖都在這裡用程式畫出來，不需要外部圖檔。
 // 之後要換成手繪或素材包，只要替換這個檔案回傳的圖。
@@ -984,7 +985,13 @@ function grain() {
   return c;
 }
 
+// 玩家的頭髮、皮膚、背包（多人每個人只有衣服顏色不一樣）
+const PAL_PLAYER_BASE = { pack: '#3b3427', hair: '#2a2119', hairHi: '#3e3226', skin: '#a8836a' };
+
 export function buildSprites() {
+  // 多人：每種顏色一套（pc0、pc1…），只換衣服的顏色
+  const pcPal = (c) => ({ ...PAL_PLAYER_BASE, body: c.body, bodyDark: c.bodyDark });
+  const PC = PLAYER_COLORS.map((c, i) => [`pc${i}`, pcPal(c)]);
   const floor = [
     variants(4, (v) => floorTile('#2d3826', [['#26301f', 0.16], ['#35422c', 0.1], ['#3d4a30', 0.02]], 100 + v)),
     variants(4, (v) => floorTile('#433829', [['#3a3024', 0.18], ['#4d4131', 0.1], ['#57493a', 0.02]], 200 + v)),
@@ -1051,9 +1058,8 @@ export function buildSprites() {
     floor,
     // soldier.player.rifle、soldier.npc.pistol…：角色拿著不同武器的樣子
     soldier: {
-      player: byType((t) => soldier(PAL.player, t)),
+      ...Object.fromEntries(PC.map(([k, pal]) => [k, byType((t) => soldier(pal, t))])),
       npc: byType((t) => soldier(PAL.npc, t)),
-      rival: byType((t) => soldier(PAL.rival, t)),
       merc: byType((t) => soldier(PAL.merc, t)),
       boss: byType((t) => soldier(PAL.boss, t)),
       foreman: byType((t) => soldier(PAL.foreman, t)),
@@ -1063,8 +1069,7 @@ export function buildSprites() {
     },
     // 蹲下的玩家（自己、別的玩家）
     soldierCrouch: {
-      player: byType((t) => soldier(PAL.player, t, true)),
-      rival: byType((t) => soldier(PAL.rival, t, true)),
+      ...Object.fromEntries(PC.map(([k, pal]) => [k, byType((t) => soldier(pal, t, true))])),
     },
     // 野獸：每種兩格（走路、跑步時輪流）
     beast: { dog: [dog(0), dog(1)], zombie: [zombie(PAL.zombie, 0), zombie(PAL.zombie, 1)], mistman: [mistman(0), mistman(1)], bear: [bear(0), bear(1)], director: [zombie(PAL.director, 0), zombie(PAL.director, 1)], patient: [zombie(PAL.patient, 0), zombie(PAL.patient, 1)], mutant: [bear(0, MUTANT_COL), bear(1, MUTANT_COL)],
@@ -1085,6 +1090,7 @@ export function buildSprites() {
       ...Object.fromEntries(OT_STAFF.map((k) => [k, [zombie(PAL[k], 0), zombie(PAL[k], 1)]])) },
     dropped: Object.fromEntries(types.filter((t) => t !== 'unarmed').map((t) => [t, droppedWeapon(t)])),
     corpse: {
+      ...Object.fromEntries(PC.map(([k, pal]) => [k, corpse(pal)])),
       player: corpse(PAL.player), npc: corpse(PAL.npc), rival: corpse(PAL.rival), merc: corpse(PAL.merc), boss: corpse(PAL.boss),
       zombie: corpse(PAL.zombie), dog: dogCorpse(), mistman: mistmanCorpse(), bear: bearCorpse(), foreman: corpse(PAL.foreman),
       elite: corpse(PAL.elite), commander: corpse(PAL.commander), director: corpse(PAL.director), patient: corpse(PAL.patient), mutant: bearCorpse(MUTANT_COL),
@@ -1096,7 +1102,7 @@ export function buildSprites() {
       aiwang: corpse(PAL.aiwang), ...Object.fromEntries(OT_STAFF.map((k) => [k, corpse(PAL[k])])),
     },
     gib: variants(6, gib),
-    bodyColor: { player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body, tank: PAL.tank.body, jumper: PAL.jumper.body, grabber: PAL.grabber.body, shade: PAL.shade.body, snagger: PAL.snagger.body, butcher: PAL.butcher.body, plague: PAL.plague.body, summoner: PAL.summoner.body, giant: PAL.giant.body, stitch: PAL.stitch.body, stitchling: PAL.stitch.body, burner: PAL.burner.body, warden: PAL.warden.body, mistmother: PAL.mistmother.body, aiwang: PAL.aiwang.body, ...Object.fromEntries(OT_STAFF.map((k) => [k, PAL[k].body])) },
+    bodyColor: { ...Object.fromEntries(PC.map(([k, pal]) => [k, pal.body])), player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body, tank: PAL.tank.body, jumper: PAL.jumper.body, grabber: PAL.grabber.body, shade: PAL.shade.body, snagger: PAL.snagger.body, butcher: PAL.butcher.body, plague: PAL.plague.body, summoner: PAL.summoner.body, giant: PAL.giant.body, stitch: PAL.stitch.body, stitchling: PAL.stitch.body, burner: PAL.burner.body, warden: PAL.warden.body, mistmother: PAL.mistmother.body, aiwang: PAL.aiwang.body, ...Object.fromEntries(OT_STAFF.map((k) => [k, PAL[k].body])) },
     charShadow: shadow(14, 10, 5.5, 3.5, 80),
     tree: variants(4, (v) => blob(24, 9.4, 1.0, leaf, v + 1, '#0b100b')),
     treeShadow: shadow(24, 20, 10, 8, 90),
