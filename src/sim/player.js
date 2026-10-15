@@ -12,7 +12,7 @@ import { startGenerator } from './raid.js';
 import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
-import { zombieUse, zombieRepair, placeTurret } from './zombies.js';
+import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
 import { cleanPing, doPing } from './ping.js';
 import { hasRoomFor, isFree, slotsLeft } from './stash.js';
 
@@ -100,8 +100,11 @@ export function updatePlayer(world, p, rawInput, dt) {
     else world.events.push({ type: 'notice', id: p.id, text: healNotice(p) });
   }
 
-  let mx = input.moveX;
-  let my = input.moveY;
+  // 殭屍模式：被勾人屍勾住了（不能走，被拉過去；可以開槍、換彈）
+  if (p.hooked && !(world.zm && hooking(world, p))) p.hooked = null;
+  const hooked = Boolean(p.hooked);
+  let mx = hooked ? 0 : input.moveX;
+  let my = hooked ? 0 : input.moveY;
   const len = Math.hypot(mx, my);
   if (len > 1) {
     mx /= len;
@@ -175,7 +178,7 @@ export function updatePlayer(world, p, rawInput, dt) {
 
   // 合作模式：站著按住 E 扶起旁邊倒地的隊友（離開、放開就重來）
   const mate = world.coop ? downedMateNear(world, p) : null;
-  if (mate && input.interactHeld && !moving && !p.using) {
+  if (mate && input.interactHeld && !moving && !p.using && !hooked) { // 被勾人屍拉著走：不能扶人
     if (!p.reviving || p.reviving.id !== mate.id) p.reviving = { id: mate.id, t: 0 };
     p.reviving.t += dt;
     mate.downed.revive = Math.min(1, p.reviving.t / reviveTime(p));
@@ -190,7 +193,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   }
 
   // 殭屍模式：站在窗邊按住 E 把木板釘回去
-  if (world.zm) zombieRepair(world, p, input.interactHeld && !mate && !p.using, dt);
+  if (world.zm) zombieRepair(world, p, input.interactHeld && !mate && !p.using && !hooked, dt);
 
   // 互動：E 開關門、開始／停止搜刮（旁邊有倒地的隊友時，E 是用來扶他）
   if (input.interactPressed && !mate) {
@@ -208,7 +211,7 @@ export function updatePlayer(world, p, rawInput, dt) {
         startGenerator(world, p);
       } else if (t && t.kind === 'portal') {
         usePortal(world, p, t.portal);
-      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret' || t.kind === 'ztrap' || t.kind === 'zlamp')) {
+      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret' || t.kind === 'zfix' || t.kind === 'ztrap' || t.kind === 'zlamp')) {
         zombieUse(world, p, t);
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });

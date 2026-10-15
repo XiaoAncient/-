@@ -23,7 +23,7 @@ import { generateCity } from '../src/sim/mapgen_city.js';
 import { MAPS } from '../src/data/maps.js';
 import { ZM, BOX_POOL, roundCount, roundHp, reserveFor, dogCount, ammoBoxPrice, blastMul, TURRET, turretDamage, BOSS, MINI_BOSSES, BIG_BOSSES, FINAL_BOSS, bossHp } from '../src/sim/zombies.js';
 import { PAP } from '../src/sim/stats.js';
-import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TRAP, TRAPS } from '../src/data/asylum.js';
+import { AREAS, BUY_DOORS, WALL_BUYS, WINDOWS, BOX_PRICE, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, TRAP, TRAPS } from '../src/data/asylum.js';
 import { createWorld, SCAV_KEYS } from '../src/sim/world.js';
 import { CONTAINER_KIND } from '../src/sim/tiles.js';
 import { STOCK_TABLE, SELL_RATE, buyPack, sellPrice } from '../src/sim/trader.js';
@@ -510,7 +510,7 @@ export function buildItemList() {
   L.push('');
   L.push(`穿透：子彈打穿殭屍之後繼續飛，最多再打表上的隻數，每穿一隻傷害 ×${PIERCE.falloff}。`);
   L.push('');
-  L.push(`機槍塔箱：在${areaOf(TURRET_SPOT)}，${TURRET_PRICE} 分買一座機槍塔（身上最多帶一座），按 B 放在面前：自動打 ${TURRET.range} 格內看得到的殭屍，每分鐘 ${TURRET.rpm} 發，${TURRET.life} 秒後收掉；每個人場上最多一座（再放一座，舊的收掉）。打死的分數算放的人的。一發的傷害跟著回合變強：第 1 回合 ${Math.round(turretDamage(1))}、第 20 回合 ${Math.round(turretDamage(20))}、第 50 回合 ${Math.round(turretDamage(50))}。`);
+  L.push(`機槍塔箱：在${areaOf(TURRET_SPOT)}，${TURRET_PRICE} 分買一座機槍塔（每個人最多一座：身上的、場上的都算），按 B 放在面前：自動打 ${TURRET.range} 格內看得到的殭屍，每分鐘 ${TURRET.rpm} 發，沒有時間限制。殭屍會打它（離殭屍 ${TURRET.aggro} 格內、比最近的人還近就先打機槍塔；一下扣那隻殭屍咬人的傷害，爆屍爆炸 ×${TURRET.blast}），生命 ${TURRET.hp}，打壞了就不會動，走過去按 E 修理（${TURRET_FIX} 分，誰修都可以）。沒壞的時候站在旁邊按 B 收回來（血不會回）。打死的分數算放的人的。一發的傷害跟著回合變強：第 1 回合 ${Math.round(turretDamage(1))}、第 20 回合 ${Math.round(turretDamage(20))}、第 50 回合 ${Math.round(turretDamage(50))}。`);
   L.push('');
   L.push(`小 Boss：第 5、15、25、35、45 回合，${MINI_BOSSES.map((t) => ENEMIES[t].name).join('、')}隨機一種（可以重複），回合開始 ${BOSS.delay} 秒後出現在開著的區域裡；一般的殭屍照常來。生命是同一回合霧屍的 ${BOSS.miniHp} 倍（多一個人 +${Math.round(BOSS.perMate * 100)}%）。Boss 沒死這一回合不會結束；打死牠的人 +${BOSS.kill} 分，掉一個彈藥補滿。一擊必殺、全場爆炸、誘餌娃娃對 Boss 沒用，氣爆炮震不動牠。`);
   L.push('');

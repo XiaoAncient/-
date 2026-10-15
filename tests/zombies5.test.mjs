@@ -194,7 +194,7 @@ test('纏人屍：旁邊沒有隊友能來救（單人）就不抓，只是一�
   assert.ok(p.hp < 100, '有被咬');
 });
 
-test('機槍塔：在車庫院子的機槍塔箱買（1500 分，身上最多一座），按 B 放下，自動打死殭屍，分數算你的，60 秒後收掉', () => {
+test('機槍塔：在車庫院子的機槍塔箱買（3000 分，每個人最多一座），按 B 放下，自動打死殭屍，分數算你的，不會自己收掉', () => {
   const world = calm();
   const p = world.player;
   p.pts = 5000;
@@ -213,8 +213,6 @@ test('機槍塔：在車庫院子的機槍塔箱買（1500 分，身上最多一
   steps(world, 1, { placePressed: true });
   assert.equal(world.zm.turrets.length, 1);
   assert.equal(p.zturret, 0);
-  steps(world, 1, { placePressed: true });
-  assert.equal(world.zm.turrets.length, 1, '沒有第二座');
   // 前面三隻殭屍
   const zs = [0, 1, 2].map((i) => spawnAt(world, 'zombie', p.x + 6, p.y - 1 + i, { hp: 200, maxHp: 200, lastHp: 200 }));
   const pts = p.pts;
@@ -222,8 +220,8 @@ test('機槍塔：在車庫院子的機槍塔箱買（1500 分，身上最多一
   assert.ok(zs.every((z) => z.dead), '機槍塔打死了');
   assert.ok(p.pts - pts >= 3 * ZM.kill, '分數算放的人的');
   assert.ok(p.zkills >= 3);
-  for (let i = 0; i < (TURRET.life + 1) * SIM_HZ && world.zm.turrets.length; i++) steps(world, 1);
-  assert.equal(world.zm.turrets.length, 0, '時間到收掉了');
+  for (let i = 0; i < 70 * SIM_HZ; i++) steps(world, 1);
+  assert.equal(world.zm.turrets.length, 1, '沒有時間限制');
   assert.ok(turretDamage(30) > turretDamage(1), '傷害跟著回合變強');
 });
 
@@ -251,7 +249,7 @@ test('連線：機槍塔、跳屍、被抓住、身上的機槍塔送給加入�
   const mate = h.world.players.find((q) => q !== me);
   const mirror = createMirror(w.seed, w.id, w.mapId);
   me.zturret = 1;
-  h.world.zm.turrets.push({ id: 1, owner: mate.id, x: me.x + 1, y: me.y, angle: 0.5, t: 30, cd: 0 });
+  h.world.zm.turrets.push({ id: 1, owner: mate.id, x: me.x + 1, y: me.y, angle: 0.5, hp: TURRET.hp * 0.5, broken: false, cd: 0 });
   const j = spawnAt(h.world, 'jumper', me.x + 2, me.y);
   j.leapS = { phase: 'windup', t: 0, id: me.id, left: 3 };
   mate.pinned = { by: 999 };
@@ -260,6 +258,8 @@ test('連線：機槍塔、跳屍、被抓住、身上的機槍塔送給加入�
   assert.equal(mirror.player.zturret, 1);
   assert.equal(mirror.zm.turrets.length, 1);
   assert.ok(Math.abs(mirror.zm.turrets[0].angle - h.world.zm.turrets[0].angle) < 0.01, '方向（已經轉向跳屍）');
+  assert.ok(Math.abs(mirror.zm.turrets[0].hp - TURRET.hp * 0.5) < TURRET.hp * 0.02, '剩一半血');
+  assert.equal(mirror.zm.turrets[0].broken, false);
   assert.equal(mirror.byId.get(j.id)?.leapS?.phase, 'windup');
   // 死了：房主讓他看隊友
   me.dead = true;

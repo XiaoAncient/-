@@ -4,7 +4,9 @@ import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
-import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor } from './sim/zombies.js';
+import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor, TURRET } from './sim/zombies.js';
+import { makeBeast } from './sim/beasts.js';
+import { combatant, addEntity } from './sim/entity.js';
 import { startOvertime, spawnStaff } from './sim/overtime.js';
 import { loadFaces } from './render/otfaces.js';
 import { OT, OT_STAFF, LCD } from './data/overtime.js';
@@ -1100,7 +1102,8 @@ function startLoop() {
       while (acc >= SIM_DT) {
         const pressed = input.takePressed();
         if (pressed.has('F3') || pressed.has('Backquote')) debug = !debug;
-        const cmd = state === 'playing' ? input.command(renderer, pressed, world.player.slot) : emptyInput();
+        const me = world.player;
+        const cmd = state === 'playing' ? input.command(renderer, pressed, me.slot, (s) => Boolean(s === 2 ? me.melee : me.weapons[s])) : emptyInput();
         // 殭屍模式沒有快捷欄：4 是「多帶一把槍」和背上那把交換
         if (world.zm && cmd.quick >= 0) {
           if (cmd.quick === 0) cmd.slot = 3;
@@ -1349,6 +1352,22 @@ function runAutotest() {
       p.angle = -Math.PI / 4;
       p.zturret = 1;
       placeTurret(world, p);
+    }
+    // znew=1：0.42 的新東西（看外觀）：壞掉的、半血的機槍塔；近的、遠的隱形屍；會丟鉤子的勾人屍（hold 短一點看紅線，長一點看鐵鍊）
+    if (world.zm && params.get('znew') === '1') {
+      world.zm.timer = 1e9;
+      for (const e of world.entities) if (e.horde) e.despawn = true;
+      world.zm.turrets.push({ id: 90, owner: p.id, x: p.x + 3, y: p.y + 0.5, angle: 0.3, hp: 0, broken: true, cd: 0 }, { id: 91, owner: p.id, x: p.x + 4, y: p.y + 2.5, angle: -0.5, hp: TURRET.hp * 0.45, broken: false, cd: 1e9 });
+      const put = (type, x, y, extra = {}) => {
+        const e = addEntity(world, combatant(makeBeast(type, { x, y, angle: Math.PI }, world.zm.rng)));
+        Object.assign(e, { horde: true, hp: 1e6, maxHp: 1e6, lastHp: 1e6, dmg: 0, zstate: 'in', win: -1, groanT: 99, prog: { x, y, t: world.time } }, extra);
+        e.speed = e.baseSpeed = 0;
+        return e;
+      };
+      put('shade', p.x + 1.8, p.y - 1.2);
+      put('shade', p.x + 7, p.y + 1);
+      put('snagger', p.x + 6, p.y - 3, { hookReady: num('zhook', 0) });
+      put('snagger', p.x - 6, p.y + 1, { hookReady: 1e9 });
     }
     // zotlineup=1：加班回合（彩蛋）的人排一排（不會動，會講話），地上擺各種預警、畫的餅、燈、液晶；zotpay=1：薪資單（截圖用）
     if (world.zm && params.get('zotlineup') === '1') otLineup(p);

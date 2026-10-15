@@ -475,6 +475,12 @@ function zombie(pal, frame, shape = '') {
     p.set(13, 11, hex('#e8e4dc'));
     for (let x = 13; x <= 15; x++) p.set(x, 10, hex(pal.tie));
   }
+  if (pal.hook) {
+    // 勾人屍：前面那隻手上綁著鐵鍊，垂下一個肉鉤
+    const m = hex(pal.hook);
+    for (const [x, y] of [[19, 13], [20, 14], [21, 14], [22, 13], [22, 12], [21, 11]]) p.set(x, y + a, m);
+    p.set(19, 12 + a, hex('#5a5a60'));
+  }
   if (pal.drool) {
     p.set(13, 10, hex(pal.drool));
     p.set(14, 10, hex(pal.drool));
@@ -1017,6 +1023,8 @@ export function buildSprites() {
     tank: { body: '#4a4038', bodyDark: '#342c26', pack: '#2e2a24', hair: '#2a241e', hairHi: '#3a3028', skin: '#7a8462' }, // 重屍（很大、深色的破衣服）
     jumper: { body: '#3a5a58', bodyDark: '#2a4442', pack: '#2e2a24', hair: '#1a2624', hairHi: '#263432', skin: '#9ab0a0' }, // 跳屍（又瘦又長、灰藍綠色）
     grabber: { body: '#4a3a50', bodyDark: '#36293c', pack: '#2e2a24', hair: '#241c28', hairHi: '#30263a', skin: '#8a8a7a' }, // 纏人屍（灰紫色、手很長）
+    shade: { body: '#a8b4c4', bodyDark: '#8894a4', pack: '#2e2a24', hair: '#c8d0dc', hairHi: '#dce2ea', skin: '#d0d8e2' }, // 隱形屍（現形的時候：蒼白、半透明的藍灰色）
+    snagger: { body: '#5a4434', bodyDark: '#443226', pack: '#2e2a24', hair: '#2a1e16', hairHi: '#3a2a1e', skin: '#8a8a6a', hook: '#a8acb4' }, // 勾人屍（屠宰場的皮圍裙、手上一條鐵鍊和肉鉤）
     // 小 Boss
     butcher: { body: '#5a4a40', bodyDark: '#40342c', pack: '#2e2a24', hair: '#2a201a', hairHi: '#3a2e24', skin: '#8a8a6a' }, // 屠夫
     plague: { body: '#5a6a34', bodyDark: '#424e26', pack: '#2e2a24', hair: '#2e3418', hairHi: '#3a4220', skin: '#a0aa6a' }, // 毒婦
@@ -1063,6 +1071,7 @@ export function buildSprites() {
       runner: [zombie(PAL.runner, 0), zombie(PAL.runner, 1)], crawler: [crawler(PAL.crawler, 0), crawler(PAL.crawler, 1)], bloater: [zombie(PAL.bloater, 0, 'fat'), zombie(PAL.bloater, 1, 'fat')],
       spitter: [zombie(PAL.spitter, 0), zombie(PAL.spitter, 1)], armored: [zombie(PAL.armored, 0), zombie(PAL.armored, 1)], screamer: [zombie(PAL.screamer, 0, 'thin'), zombie(PAL.screamer, 1, 'thin')],
       tank: [bigZombie(PAL.tank, 0, 1.4), bigZombie(PAL.tank, 1, 1.4)], jumper: [zombie(PAL.jumper, 0, 'thin'), zombie(PAL.jumper, 1, 'thin')], grabber: [zombie(PAL.grabber, 0, 'long'), zombie(PAL.grabber, 1, 'long')],
+      shade: [zombie(PAL.shade, 0, 'thin'), zombie(PAL.shade, 1, 'thin')], snagger: [zombie(PAL.snagger, 0), zombie(PAL.snagger, 1)],
       butcher: [bigZombie(PAL.butcher, 0, 1.55, butcherDeco), bigZombie(PAL.butcher, 1, 1.55, butcherDeco)],
       plague: [bigZombie(PAL.plague, 0, 1.4, plagueDeco), bigZombie(PAL.plague, 1, 1.4, plagueDeco)],
       summoner: [bigZombie(PAL.summoner, 0, 1.3, summonerDeco), bigZombie(PAL.summoner, 1, 1.3, summonerDeco)],
@@ -1081,13 +1090,13 @@ export function buildSprites() {
       elite: corpse(PAL.elite), commander: corpse(PAL.commander), director: corpse(PAL.director), patient: corpse(PAL.patient), mutant: bearCorpse(MUTANT_COL),
       runner: corpse(PAL.runner), crawler: corpse(PAL.crawler), bloater: corpse(PAL.bloater),
       spitter: corpse(PAL.spitter), armored: corpse(PAL.armored), screamer: corpse(PAL.screamer),
-      tank: corpse(PAL.tank), jumper: corpse(PAL.jumper), grabber: corpse(PAL.grabber),
+      tank: corpse(PAL.tank), jumper: corpse(PAL.jumper), grabber: corpse(PAL.grabber), shade: corpse(PAL.shade), snagger: corpse(PAL.snagger),
       butcher: corpse(PAL.butcher), plague: corpse(PAL.plague), summoner: corpse(PAL.summoner),
       giant: corpse(PAL.giant), stitch: corpse(PAL.stitch), stitchling: corpse(PAL.stitch), burner: corpse(PAL.burner), warden: corpse(PAL.warden), mistmother: corpse(PAL.mistmother),
       aiwang: corpse(PAL.aiwang), ...Object.fromEntries(OT_STAFF.map((k) => [k, corpse(PAL[k])])),
     },
     gib: variants(6, gib),
-    bodyColor: { player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body, tank: PAL.tank.body, jumper: PAL.jumper.body, grabber: PAL.grabber.body, butcher: PAL.butcher.body, plague: PAL.plague.body, summoner: PAL.summoner.body, giant: PAL.giant.body, stitch: PAL.stitch.body, stitchling: PAL.stitch.body, burner: PAL.burner.body, warden: PAL.warden.body, mistmother: PAL.mistmother.body, aiwang: PAL.aiwang.body, ...Object.fromEntries(OT_STAFF.map((k) => [k, PAL[k].body])) },
+    bodyColor: { player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body, tank: PAL.tank.body, jumper: PAL.jumper.body, grabber: PAL.grabber.body, shade: PAL.shade.body, snagger: PAL.snagger.body, butcher: PAL.butcher.body, plague: PAL.plague.body, summoner: PAL.summoner.body, giant: PAL.giant.body, stitch: PAL.stitch.body, stitchling: PAL.stitch.body, burner: PAL.burner.body, warden: PAL.warden.body, mistmother: PAL.mistmother.body, aiwang: PAL.aiwang.body, ...Object.fromEntries(OT_STAFF.map((k) => [k, PAL[k].body])) },
     charShadow: shadow(14, 10, 5.5, 3.5, 80),
     tree: variants(4, (v) => blob(24, 9.4, 1.0, leaf, v + 1, '#0b100b')),
     treeShadow: shadow(24, 20, 10, 8, 90),

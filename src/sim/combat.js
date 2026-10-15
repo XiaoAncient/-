@@ -628,6 +628,7 @@ function down(world, t, source, def) {
   t.using = null;
   t.swing = null;
   t.pinned = null; // 殭屍模式：倒地了，纏人屍放開
+  t.hooked = null; // 勾人屍也放開
   t.reloadT = 0;
   t.aiming = false;
   if (world.zm && t.kind === 'player') lastStandGun(world, t);
@@ -711,6 +712,7 @@ function kill(world, target, source, def) {
   target.gibbed = Boolean(source) && target.recentDmg >= target.maxHp * 1.1;
   if (target.kind === 'npc') emitNoise(world, target.x, target.y, DEATH_THUD, 'thud', target.id);
   target.pinned = null; // 殭屍模式：被纏人屍抓著
+  target.hooked = null; // 被勾人屍勾著
   world.events.push({
     type: 'death', id: target.id, by: source ? source.id : -1, x: target.x, y: target.y,
     angle: target.deathAngle, gibbed: target.gibbed, tur: source?.turret === true,

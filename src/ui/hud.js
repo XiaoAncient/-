@@ -1,7 +1,7 @@
 import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
-import { zombiesLeft, TURRET, BOSS } from '../sim/zombies.js';
+import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
 import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
 import { faceUrl } from '../render/otfaces.js';
 
@@ -10,7 +10,7 @@ function bossLabel(type) {
   const k = ENEMIES[type]?.zboss;
   return k === 'mini' ? '小 Boss' : k === 'final' ? '最終 Boss' : 'Boss';
 }
-import { PERKS, DROP_NAMES, TRAP, TRAPS } from '../data/asylum.js';
+import { PERKS, DROP_NAMES, TRAP, TRAPS, TURRET_FIX } from '../data/asylum.js';
 
 const TRAP_NAME = { shock: '電網', fire: '火牆' };
 import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.js';
@@ -399,7 +399,16 @@ export class Hud {
       // 纏人屍抓住了人：被抓的人、隊友都要知道
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       this.toast(ev.id === p.id ? '被纏人屍抓住了！等隊友把牠打死' : `${who} 被纏人屍抓住了！快去把牠打死`, '#c86eff', 3);
-    } else if (ev.type === 'zturret' && ev.id === p.id) this.toast(`機槍塔放好了（${TURRET.life} 秒）`, '#8ad4a0', 2);
+    } else if (ev.type === 'zhook') {
+      // 勾人屍勾到人：隊友要知道
+      const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
+      if (ev.id !== p.id) this.toast(`${who} 被勾人屍勾走了！快打那隻勾人屍`, '#ff9a3c', 3); // 自己：畫面中間有提示
+    } else if (ev.type === 'zturret' && ev.id === p.id) this.toast('機槍塔放好了：會一直打，被殭屍打壞了按 E 修理', '#8ad4a0', 2.5);
+    else if (ev.type === 'zturretBreak') {
+      // 機槍塔被打壞了：放的人、隊友都要知道（誰都可以修）
+      const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
+      this.toast(ev.id === p.id ? `你的機槍塔被打壞了！走過去按 E 修理（${TURRET_FIX} 分）` : `${who} 的機槍塔被打壞了（按 E 修理 ${TURRET_FIX} 分）`, '#ff8a5a', 3);
+    } else if (ev.type === 'zturretFix' && ev.id === p.id) this.toast('機槍塔修好了', '#8ad4a0', 2);
     else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${bossLabel(ev.kind)} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
     else if (ev.type === 'zbossDown' && ENEMIES[ev.kind]) {
       const team = ENEMIES[ev.kind].zboss !== 'mini' ? BOSS.team : 0; // 大 Boss：每個人都有
@@ -638,7 +647,11 @@ export class Hud {
       text = !target.open ? `${name}：門還沒打開` : !target.power ? `${name}：沒有電（先去停屍間開發電機）` : target.left > 0 ? `${name}開著（剩 ${Math.ceil(target.left)} 秒）`
         : target.cool > 0 ? `${name}冷卻中（${Math.ceil(target.cool)} 秒後可以再開）` : `E　開${name}（${target.price} 分）：門口的殭屍走過去就死，開 ${TRAP.dur} 秒（人走過去也會受傷）`;
     } else if (target && target.kind === 'zturret') {
-      text = target.has ? '身上已經有一座機槍塔了（按 B 放在面前）' : `E　買機槍塔（${target.price} 分）：按 B 放在面前，自動打附近的殭屍 ${TURRET.life} 秒`;
+      text = target.has ? '身上已經有一座機槍塔了（按 B 放在面前）' : target.placed ? '你已經有一座機槍塔了（站在旁邊按 B 收回；壞了按 E 修理）'
+        : `E　買機槍塔（${target.price} 分）：按 B 放在面前，自動打附近的殭屍；會被殭屍打壞，壞了按 E 修理（${TURRET_FIX} 分）`;
+    } else if (target && target.kind === 'zfix') {
+      const who = target.owner === p.id ? '' : `（${world.byId.get(target.owner)?.name ?? world.zm?.players?.find((q) => q.id === target.owner)?.name ?? '隊友'} 的）`;
+      text = `E　修理機槍塔${who}（${target.price} 分）`;
     } else if (target && target.kind === 'zpower') text = target.on ? '發電機運轉中' : 'E　開啟發電機（能力飲料機要有電才能用）';
     else if (target && target.kind === 'zlamp') text = 'E　幫朱老師關燈';
     else if (target && target.kind === 'zbox') {
@@ -742,10 +755,11 @@ export class Hud {
       const d = ITEMS[it.id];
       if (d && d.cat === 'throw' && Object.hasOwn(count, d.kind)) count[d.kind] += it.n || 1;
     }
-    const turret = world.zm && p.zturret > 0 ? 1 : 0; // 殭屍模式：身上有一座機槍塔
+    const near = world.zm && !(p.zturret > 0) ? ownTurretNear(world, p) : null;
+    const turret = world.zm && p.zturret > 0 ? 1 : near && !near.broken ? 2 : 0; // 殭屍模式：身上有一座機槍塔（1）、站在自己的機槍塔旁邊（2：可以收回）
     const back = world.zm && p.weapons[2] ? ITEMS[p.weapons[2].id]?.name ?? '' : ''; // 「多帶一把槍」：背上那把
     this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}`, () => {
-      el.throws.textContent = [...THROW_KEYS.filter(([k]) => count[k]).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), turret ? 'B 機槍塔' : '', back ? `4 換成 ${back}` : ''].filter(Boolean).join('　');
+      el.throws.textContent = [...THROW_KEYS.filter(([k]) => count[k]).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), turret === 1 ? 'B 機槍塔' : turret === 2 ? 'B 收回機槍塔' : '', back ? `4 換成 ${back}` : ''].filter(Boolean).join('　');
     });
     this.set('bleed', Boolean(p.bleeding), (v) => {
       el.bleed.hidden = !v;
@@ -777,15 +791,17 @@ export class Hud {
     const dn = p.downed && !p.dead ? p.downed : null;
     const zdead = Boolean(world.zm) && p.dead && !p.result;
     const pinned = Boolean(world.zm) && !p.dead && !dn && Boolean(p.pinned);
+    const hooked = Boolean(world.zm) && !p.dead && !dn && !pinned && Boolean(p.hooked);
     // 殭屍模式死了：畫面跟著還活著的隊友（A、D 換人）
     const zw = zdead && world.viewer ? world.viewer.name : '';
-    this.set('downed', dn ? `${Math.ceil(dn.t)}|${Math.round((dn.revive ?? 0) * 10)}` : zdead ? `zdead|${zw}` : pinned ? 'pinned' : '', () => {
-      el.downed.hidden = !dn && !zdead && !pinned;
+    this.set('downed', dn ? `${Math.ceil(dn.t)}|${Math.round((dn.revive ?? 0) * 10)}` : zdead ? `zdead|${zw}` : pinned ? 'pinned' : hooked ? 'hooked' : '', () => {
+      el.downed.hidden = !dn && !zdead && !pinned && !hooked;
       const shoot = world.zm ? '　還可以用手槍開槍' : ''; // 殭屍模式的最後一搏
       if (dn && dn.self) el.downed.textContent = `自救中…（${Math.ceil(dn.t)} 秒後站起來）${shoot}`;
       else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）${shoot}` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）${shoot}`;
       else if (zdead) el.downed.textContent = `你死了：下一回合開始時用老舊手槍回來（分數保留）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
       else if (pinned) el.downed.textContent = '被纏人屍抓住了！不能動、不能開槍：等隊友把牠打死';
+      else if (hooked) el.downed.textContent = '被勾人屍勾住了！不能走：打牠（打夠痛就會鬆開）';
     });
     // 觀戰中：看誰、他的生命
     const w = this.spectating ? world.watch : null;

@@ -105,7 +105,7 @@ const VOICES = {
   },
 };
 // 其他長得像霧屍的（病患、院長、變異體）用哪一組聲音
-const VOICE_OF = { patient: 'runner', director: 'zombie', mutant: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer', giant: 'tank', stitch: 'bloater', stitchling: 'crawler', burner: 'armored', warden: 'runner', mistmother: 'mistman' };
+const VOICE_OF = { shade: 'jumper', snagger: 'grabber', patient: 'runner', director: 'zombie', mutant: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer', giant: 'tank', stitch: 'bloater', stitchling: 'crawler', burner: 'armored', warden: 'runner', mistmother: 'mistman' };
 const voiceSet = (type) => VOICES[type] ?? VOICES[VOICE_OF[type]] ?? null;
 
 const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -469,8 +469,14 @@ export class Sound {
       else if (ev.type === 'zsplit') this.splitSplat(world, ev, p);
       else if (ev.type === 'ztrap') this.trapSound(world, ev, p);
       else if (ev.type === 'zgrab') this.grabbed(world, ev, p);
+      else if (ev.type === 'zhookW') this.hookWindup(world, ev, p);
+      else if (ev.type === 'zhookFly') this.hookThrow(world, ev, p);
+      else if (ev.type === 'zhook') this.hookSnag(world, ev, p);
       else if (ev.type === 'zturret') this.turretDeploy(world, ev, p);
       else if (ev.type === 'zturretEnd') this.turretDown(world, ev, p);
+      else if (ev.type === 'zturretHit') this.turretClang(world, ev, p);
+      else if (ev.type === 'zturretBreak') this.turretBreak(world, ev, p);
+      else if (ev.type === 'zturretFix') this.turretFix(world, ev, p);
       else if (ev.type === 'zacid') this.acidSplat(world, ev, p);
       else if (ev.type === 'zscream') this.scream(world, ev, p);
       else if (ev.type === 'ping') this.pingBeep(ev.k);
@@ -1342,6 +1348,55 @@ export class Sound {
     if (!s) return;
     this.tone(s, 'sine', 990, 440, 0.35, s.vol * 0.15, 5000);
     this.noise2(s, { dur: 0.08, vol: 0.4, filter: 'bandpass', freq: 1500, q: 2, at: 0.3 });
+  }
+
+  // 勾人屍舉手：鐵鍊甩動的嘩啦聲（看不到也聽得到：快閃開）
+  hookWindup(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 22);
+    if (!s) return;
+    this.creature(s, 'grabber', 'alert');
+    for (let i = 0; i < 5; i++) this.noise2(s, { dur: 0.04, vol: 0.35, filter: 'bandpass', freq: 2400 + i * 300, q: 3, at: i * 0.11 });
+  }
+
+  // 鉤子丟出去：咻
+  hookThrow(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 22);
+    if (!s) return;
+    this.noise2(s, { dur: 0.25, vol: 0.4, filter: 'bandpass', freq: 1800, q: 1.2 });
+  }
+
+  // 勾到人：金屬「喀」一聲，鐵鍊拉緊
+  hookSnag(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.noise2(s, { dur: 0.06, vol: 0.6, filter: 'bandpass', freq: 3000, q: 3 });
+    this.tone(s, 'square', 220, 160, 0.3, s.vol * 0.1, 1500, 0.05);
+    for (let i = 0; i < 6; i++) this.noise2(s, { dur: 0.03, vol: 0.3, filter: 'bandpass', freq: 2200, q: 3, at: 0.1 + i * 0.08 });
+  }
+
+  // 機槍塔被殭屍打：敲到鐵的「鏘」
+  turretClang(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 14);
+    if (!s) return;
+    this.noise2(s, { dur: 0.05, vol: 0.35, filter: 'bandpass', freq: 3200, q: 4 });
+    this.tone(s, 'triangle', 1400, 1250, 0.12, s.vol * 0.08, 6000);
+  }
+
+  // 機槍塔被打壞了：碎掉的金屬聲、往下的嗶嗶
+  turretBreak(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.noise2(s, { dur: 0.3, vol: 0.7, filter: 'bandpass', freq: 1800, q: 1.5 });
+    this.tone(s, 'square', 660, 220, 0.25, s.vol * 0.12, 3000, 0.1);
+    this.tone(s, 'square', 440, 110, 0.4, s.vol * 0.12, 2500, 0.4);
+  }
+
+  // 機槍塔修好了：棘輪轉幾下、上膛
+  turretFix(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 18);
+    if (!s) return;
+    for (let i = 0; i < 4; i++) this.noise2(s, { dur: 0.03, vol: 0.4, filter: 'bandpass', freq: 2600, q: 3, at: i * 0.07 });
+    this.tone(s, 'sine', 660, 990, 0.15, s.vol * 0.12, 6000, 0.32);
   }
 
   // 酸液落地：濕濕的一聲，再嘶嘶冒煙

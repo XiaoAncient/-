@@ -93,8 +93,14 @@ const S = {
   zrespawn: { id: 'id', x: 'pos', y: 'pos' },
   zleap: { id: 'id', x: 'pos', y: 'pos' }, // 跳屍蹲低準備撲
   zgrab: { id: 'id', by: 'id', x: 'pos', y: 'pos' }, // 纏人屍抓住了誰
+  zhookW: { id: 'id', x: 'pos', y: 'pos' }, // 勾人屍舉手準備丟鉤子
+  zhookFly: { id: 'id', x: 'pos', y: 'pos' }, // 勾人屍把鉤子丟出去
+  zhook: { id: 'id', by: 'id', x: 'pos', y: 'pos' }, // 勾人屍勾到了誰
   zturret: { id: 'id', x: 'pos', y: 'pos' }, // 放下機槍塔
   zturretEnd: { x: 'pos', y: 'pos' }, // 機槍塔收掉
+  zturretHit: { x: 'pos', y: 'pos' }, // 機槍塔被殭屍打（火花）
+  zturretBreak: { id: 'id', x: 'pos', y: 'pos' }, // 機槍塔被打壞了（id：放的人）
+  zturretFix: { id: 'id', x: 'pos', y: 'pos' }, // 機槍塔修好了（id：修的人）
   zboss: { kind: 'beast', x: 'pos', y: 'pos' }, // Boss 出場
   zbossDown: { kind: 'beast', by: 'id' }, // 打倒 Boss
   zsummon: { id: 'id', x: 'pos', y: 'pos' }, // 喚屍者叫殭屍出來

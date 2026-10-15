@@ -1,6 +1,6 @@
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
-import { B, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF } from '../sim/tiles.js';
+import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF } from '../sim/tiles.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
 const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG ? 0 : v));
@@ -240,7 +240,8 @@ export class Renderer {
       for (const e of npcs) {
         if (e.dead) continue;
         if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
-        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), !e.vanish, e.leapS?.phase === 'air' ? 1.3 : 1); // 跳屍在空中：畫大一點
+        if (e.cloaked) ctx.globalAlpha = this.cloakAlpha(e, px, py); // 隱形屍：幾乎看不見
+        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : 1); // 跳屍在空中：畫大一點
         ctx.globalAlpha = 1;
         if (ENEMIES[e.type]?.ot) this.drawFace(e, ...pos(e)); // 加班回合：頭是照片
         if (e.burn) this.drawBurning(...pos(e)); // 身上著火
@@ -256,6 +257,15 @@ export class Renderer {
     const shown = [];
     for (const e of npcs) {
       if (e.dead) continue;
+      if (e.cloaked) {
+        // 隱形屍：不算看得到（紅外線穿過去）；貼身躲在灌木裡也只畫淡淡的輪廓
+        if (!this.isVisible(e.x, e.y) && this.isNearRevealed(e, px, py)) {
+          ctx.globalAlpha = this.cloakAlpha(e, px, py);
+          this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), false);
+          ctx.globalAlpha = 1;
+        }
+        continue;
+      }
       if (this.isVisible(e.x, e.y)) shown.push(e);
       else if (this.isNearRevealed(e, px, py)) {
         const at = pos(e);
@@ -278,6 +288,7 @@ export class Renderer {
     for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.downed && !e.dead) this.drawDowned(e, ox, oy);
     // 被纏人屍抓住的人（殭屍模式）：腳下一圈紫色，一直閃
     for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.pinned && !e.dead) this.drawPinned(e, ox, oy);
+    for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.hooked && !e.dead) this.drawPinned(e, ox, oy, '255,150,60'); // 被勾人屍勾住：橘色
 
     // 5) 樹與灌木（會蓋住角色邊緣，所以後畫），然後是煙霧（蓋住煙裡面、後面的人）
     this.drawFoliage(ox, oy, px, py);
@@ -287,6 +298,7 @@ export class Renderer {
     this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
     ctx.drawImage(this.dark, 0, 0);
     this.drawOvertime(ox, oy, frameDt);
+    this.drawHooks(alpha, ox, oy); // 勾人屍的紅線、鐵鍊：蓋在黑暗上面（背後的也看得到，才躲得掉）
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
@@ -336,7 +348,7 @@ export class Renderer {
     if (only === 'zombies' || only === 'bosses') {
       // 殭屍模式的殭屍：兩格動作和屍體，放大兩倍
       // only === 'bosses'：只看 Boss
-      const list = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank', 'butcher', 'plague', 'summoner'];
+      const list = ['zombie', 'runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'dog', 'jumper', 'grabber', 'tank', 'shade', 'snagger', 'butcher', 'plague', 'summoner'];
       const bosses = ['giant', 'stitch', 'stitchling', 'burner', 'warden', 'mistmother'];
       (only === 'bosses' ? bosses : list).forEach((k, i) => {
         const x = 8 + (i % (only === 'bosses' ? 3 : 6)) * (only === 'bosses' ? 210 : 104);
@@ -401,7 +413,7 @@ export class Renderer {
     if (e.charge && e.charge.phase === 'windup') return -2 + Math.sin(this.frame * 1.7) * 1.2;
     if (e.leapS && e.leapS.phase === 'windup') return -3 + Math.sin(this.frame * 1.9) * 1;
     if (e.otSkill && !e.otSkill.done) return Math.sin(this.frame * 2.1) * 1.5; // AI wang 結巴（準備出招）：一直抖
-    const b = e.bite;
+    const b = e.bite ?? e.tbite; // tbite：殭屍在打機槍塔
     const def = b && ENEMIES[e.type]?.attack;
     if (!def) return 0;
     if (b.t < def.windup) return -2 * (b.t / def.windup);
@@ -689,16 +701,90 @@ export class Renderer {
     ctx.restore();
   }
 
-  drawPinned(e, ox, oy) {
+  drawPinned(e, ox, oy, rgb = '200,110,255') {
     const ctx = this.ctx;
     const pulse = 0.5 + 0.5 * Math.sin(this.frame * 0.3);
     ctx.save();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = `rgba(200,110,255,${(0.5 + pulse * 0.45).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(${rgb},${(0.5 + pulse * 0.45).toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(Math.round(e.x * TILE - ox), Math.round(e.y * TILE - oy), TILE * (0.7 + pulse * 0.1), 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
+
+  // 隱形屍有多透明：平常只看得到一點點扭曲的影子（一直閃），貼近了（near 格內）看得到淡淡的輪廓
+  cloakAlpha(e, px, py) {
+    const near = ENEMIES[e.type]?.cloak?.near ?? 2.5;
+    const flick = 0.5 + 0.5 * Math.sin(this.frame * 0.37 + e.id * 1.7);
+    return Math.hypot(e.x - px, e.y - py) <= near ? 0.3 + 0.08 * flick : 0.04 + 0.05 * flick;
+  }
+
+  // 勾人屍：舉手的時候地上一條往前的紅線（鉤子會飛過去的路）；丟出去、勾到人的時候畫鐵鍊和鉤子
+  drawHooks(alpha, ox, oy) {
+    const ctx = this.ctx;
+    const world = this.world;
+    const me = world.viewer ?? world.player;
+    for (const e of world.entities) {
+      const k = e.hook;
+      if (!k || e.dead || e.kind !== 'npc') continue;
+      if (!(k.phase === 'pull' && k.id === me?.id) && me && !lineClear(world.map, OPAQUE, me.x, me.y, e.x, e.y)) continue; // 隔著牆的不畫（和加入的人一樣）
+      const ex = lerp(e.px, e.x, alpha) * TILE - ox;
+      const ey = lerp(e.py, e.y, alpha) * TILE - oy;
+      ctx.save();
+      if (k.phase === 'windup') {
+        const a = lerpAngle(e.pangle, e.angle, alpha);
+        const len = (ENEMIES[e.type]?.hook?.max ?? 10) * TILE;
+        ctx.strokeStyle = `rgba(255,60,40,${(0.35 + 0.25 * Math.sin(this.frame * 0.5)).toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex + Math.cos(a) * len, ey + Math.sin(a) * len);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+      let hx;
+      let hy;
+      if (k.phase === 'fly') {
+        hx = k.x * TILE - ox;
+        hy = k.y * TILE - oy;
+      } else {
+        const t = world.byId.get(k.id);
+        if (!t) {
+          ctx.restore();
+          continue;
+        }
+        hx = lerp(t.px, t.x, alpha) * TILE - ox;
+        hy = lerp(t.py, t.y, alpha) * TILE - oy;
+      }
+      // 鐵鍊：深灰、亮灰一節一節
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#3a3a40';
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      ctx.strokeStyle = '#a8acb4';
+      ctx.setLineDash([2, 3]);
+      ctx.lineDashOffset = -this.frame * (k.phase === 'pull' ? 1 : 0);
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // 鉤子
+      const a = Math.atan2(hy - ey, hx - ex);
+      ctx.translate(hx, hy);
+      ctx.rotate(a);
+      ctx.strokeStyle = '#c8ccd4';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 2, 3, -Math.PI / 2, Math.PI * 0.9);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   drawDead(e, kind, ox, oy) {
@@ -1774,7 +1860,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  // 機槍塔：三腳架、轉來轉去的槍身，腳下一圈還剩多少時間（快沒了變紅）
+  // 機槍塔：三腳架、轉來轉去的槍身，腳下一圈剩多少血（快沒了變紅）；壞掉的：槍身垂下來、冒黑煙、一圈紅色一直閃
   drawTurret(k, ox, oy) {
     const ctx = this.ctx;
     const x = Math.round(k.x * TILE - ox);
@@ -1794,8 +1880,31 @@ export class Renderer {
       ctx.lineTo(Math.cos(a) * 6, Math.sin(a) * 6);
       ctx.stroke();
     }
-    const frac = Math.max(0, Math.min(1, k.t / TURRET.life));
-    ctx.strokeStyle = frac < 0.2 ? 'rgba(255,90,70,0.85)' : 'rgba(140,220,150,0.6)';
+    if (k.broken) {
+      ctx.strokeStyle = `rgba(255,70,50,${(0.35 + 0.4 * (0.5 + 0.5 * Math.sin(this.frame * 0.15))).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, TAU);
+      ctx.stroke();
+      // 黑煙：一團一團往上飄
+      for (let i = 0; i < 3; i++) {
+        const t = ((this.frame + i * 20) % 60) / 60;
+        ctx.fillStyle = `rgba(40,40,40,${(0.45 * (1 - t)).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(Math.sin(t * 5 + i) * 2, -3 - t * 12, 2 + t * 4, 0, TAU);
+        ctx.fill();
+      }
+      ctx.rotate(k.angle);
+      ctx.rotate(0.6); // 槍身歪掉
+      ctx.fillStyle = '#3a3a36';
+      ctx.fillRect(-4, -3, 7, 6);
+      ctx.fillStyle = '#1d1d20';
+      ctx.fillRect(3, 0, 6, 2);
+      ctx.restore();
+      return;
+    }
+    const frac = Math.max(0, Math.min(1, k.hp / TURRET.hp));
+    ctx.strokeStyle = frac < 0.3 ? 'rgba(255,90,70,0.85)' : 'rgba(140,220,150,0.6)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, 8, -Math.PI / 2, -Math.PI / 2 + frac * TAU);

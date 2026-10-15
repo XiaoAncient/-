@@ -16,6 +16,18 @@ const WHEEL_DELAY = 0.22;
 const WHEEL_DEAD = 10;
 // 選單的四個方向（往右、往下、往左、往上）
 export const WHEEL_DIRS = ['warn', 'help', 'ask', 'loot'];
+// 滑鼠滾輪換武器：捲多少算一格（一般滑鼠一格大約 100；觸控板一次很小，累積起來算）、兩次之間至少隔幾秒（滾輪轉很快也不會一下跳過頭）
+const SCROLL_STEP = 50;
+const SCROLL_GAP = 0.09;
+
+// 滾輪換武器：從手上這一格往下（dir 1）或往上（-1）找下一個有東西的格子（主武器 → 副武器 → 近戰 → 主武器…）
+export function nextSlot(cur, dir, has) {
+  for (let k = 1; k <= 3; k++) {
+    const s = (((cur + dir * k) % 3) + 3) % 3;
+    if (has(s)) return s;
+  }
+  return -1;
+}
 
 export class Input {
   constructor(canvas) {
@@ -57,6 +69,10 @@ export class Input {
     this.mouse = { x: VIEW_W / 2, y: VIEW_H / 2, inside: false };
     // 標記：按下中鍵的時間、準星位置（畫面座標）、選單打開後滑鼠移了多少；放開時 up = true
     this.pingHold = null;
+    // 滑鼠滾輪：累積的捲動量、還沒用掉的格數（往下捲是正的）
+    this.scrollAcc = 0;
+    this.scrollSteps = 0;
+    this.scrollAt = 0;
 
     window.addEventListener('keydown', (e) => {
       // 選單開著時不攔截，Tab、空白鍵才能操作按鈕
@@ -96,6 +112,25 @@ export class Input {
       if (e.button === 1 && this.pingHold && !this.pingHold.up) Object.assign(this.pingHold, { up: true, upAt: performance.now() });
     });
     window.addEventListener('contextmenu', (e) => e.preventDefault());
+    // 滾輪換武器（遊戲中、背包沒開才算；背包、商店的清單照常用滾輪捲動）
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.active || this.uiOpen || e.ctrlKey) return; // Ctrl＋滾輪：瀏覽器的縮放
+        e.preventDefault();
+        if (this.pingHold && !this.pingHold.up) return; // 按著中鍵標記：按下去時常常會捲到一點點，不要換武器
+        const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 300 : e.deltaY;
+        if (!Number.isFinite(dy) || dy === 0) return;
+        if (Math.sign(dy) !== Math.sign(this.scrollAcc)) this.scrollAcc = 0; // 換方向：重新算
+        this.scrollAcc += dy;
+        const now = performance.now() / 1000;
+        if (Math.abs(this.scrollAcc) < SCROLL_STEP || now - this.scrollAt < SCROLL_GAP) return;
+        this.scrollAt = now;
+        this.scrollSteps = Math.max(-3, Math.min(3, this.scrollSteps + Math.sign(this.scrollAcc)));
+        this.scrollAcc = 0;
+      },
+      { passive: false },
+    );
     // 只有滑鼠真的離開瀏覽器視窗，才停止鏡頭偏移
     document.documentElement.addEventListener('mouseleave', () => {
       this.mouse.inside = false;
@@ -159,6 +194,8 @@ export class Input {
     this.pressed.clear();
     this.buttons = 0;
     this.pingHold = null;
+    this.scrollAcc = 0;
+    this.scrollSteps = 0;
   }
 
   // 標記的選單開著嗎（中鍵按住夠久了）
@@ -197,7 +234,8 @@ export class Input {
     this.pressed.delete('Mouse0'); // 按下、放開在同一幀內（觸控板輕點）時，這一下也不能變成開槍
   }
 
-  command(renderer, pressed, currentSlot) {
+  // has(slot)：那一格有沒有武器（滾輪換武器跳過空的格子）
+  command(renderer, pressed, currentSlot, has = () => true) {
     const d = this.down;
     const cmd = emptyInput();
     if (this.holdFire && (this.buttons & 3) === 0) this.holdFire = false;
@@ -231,6 +269,12 @@ export class Input {
     else if (pressed.has('Digit2')) cmd.slot = 1;
     else if (pressed.has('Digit3')) cmd.slot = 2;
     else if (pressed.has('KeyQ')) cmd.slot = currentSlot === 0 ? 1 : 0;
+    else if (this.scrollSteps !== 0 && !this.uiOpen) {
+      // 滾輪：往下捲換下一把、往上捲換上一把（一次一格）
+      const s = nextSlot(currentSlot, Math.sign(this.scrollSteps), has);
+      if (s >= 0 && s !== currentSlot) cmd.slot = s;
+    }
+    this.scrollSteps = 0;
     // 快捷欄 4～8（只在自己這邊用：換成「使用某一件」的指令送出去）
     cmd.quick = -1;
     for (let k = 0; k < 5; k++) if (pressed.has(`Digit${k + 4}`)) cmd.quick = k;

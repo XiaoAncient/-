@@ -89,9 +89,11 @@ export const PAP_SPOT = at(45, 31);
 export const PAP_PRICES = [5000, 10000];
 export const AMMO_SPOTS = [at(1, 21), at(1, 13), at(28, 21), at(49, 1)];
 
-// 機槍塔箱（車庫院子）：花分數買一座機槍塔（身上最多帶一座），按 B 放在面前（玩法在 src/sim/zombies.js 的 TURRET）
+// 機槍塔箱（車庫院子）：花分數買一座機槍塔（每個人最多一座），按 B 放在面前（玩法在 src/sim/zombies.js 的 TURRET）
+//   沒有時間限制，但會被殭屍打壞：壞了走過去按 E 修理（TURRET_FIX 分，誰修都可以）
 export const TURRET_SPOT = at(32, 20);
-export const TURRET_PRICE = 1500;
+export const TURRET_PRICE = 3000;
+export const TURRET_FIX = 1000;
 
 // 陷阱：每一扇堵住的門旁邊的牆上有一個開關。門打開了、有電才能開，花 price 分開 dur 秒，關掉之後要等 cool 秒才能再開。
 // 開著的時候，殭屍走進門口那一塊（門的兩格和前後各一格）就死（Boss 每 0.5 秒扣生命的 bossPct），人走進去每秒扣 hurt。

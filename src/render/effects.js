@@ -148,6 +148,16 @@ export class Effects {
         case 'zotFine':
           this.burst(ev.x, ev.y, 14, [120, 255, 140], 3, 0.6); // 這個還好吧：回滿血
           break;
+        case 'zturretHit':
+          this.burst(ev.x, ev.y, 6, [255, 220, 130], 4, 0.25); // 機槍塔被打：火花
+          break;
+        case 'zturretBreak':
+          this.burst(ev.x, ev.y, 24, [255, 190, 90], 6, 0.5); // 打壞了：一大把火花、黑煙
+          this.burst(ev.x, ev.y, 16, [60, 60, 60], 2, 1.2);
+          break;
+        case 'zturretFix':
+          this.burst(ev.x, ev.y, 14, [140, 230, 160], 3, 0.6); // 修好了
+          break;
         case 'zotRehire':
           this.burst(ev.x, ev.y, 18, [200, 205, 215], 3, 0.8); // 回聘：一陣煙冒出來
           break;

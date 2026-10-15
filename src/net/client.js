@@ -1,4 +1,5 @@
 import { createWorld } from '../sim/world.js';
+import { TURRET } from '../sim/zombies.js';
 import { SECURE_BASE, SECURE_MAX, SECURE_CATS } from '../sim/inventory.js';
 import { PLAYER, NPC, GAME_VERSION } from '../config.js';
 import { ITEMS, MELEE, WEAPONS, AMMO, defaultAmmo } from '../data/items.js';
@@ -113,6 +114,7 @@ function applyEntity(world, e, o) {
     }
   }
   if (e.kind === 'player') e.pinned = o.pn === 1 ? (e.pinned ?? {}) : null; // 被纏人屍抓住（畫面、提示用）
+  if (e.kind === 'player') e.hooked = o.hd === 1 ? (e.hooked ?? {}) : null; // 被勾人屍勾住
   const sw = Array.isArray(o.sw) && typeof o.sw[0] === 'string' && Object.hasOwn(MELEE, o.sw[0]) ? { weapon: o.sw[0], t: num(o.sw[1]), struck: true } : null;
   e.swing = sw;
   const dead = o.d === 1;
@@ -138,6 +140,8 @@ function applyEntity(world, e, o) {
     e.spitW = o.sp === 1 ? {} : null;
     e.leapS = o.lp === 1 ? { phase: 'windup' } : o.lp === 2 ? { phase: 'air' } : o.lp === 3 ? { phase: 'land' } : null;
     e.grab = o.gb === 1 ? {} : null;
+    e.cloaked = o.ck === 1; // 隱形屍
+    e.hook = hookOf(o.hk, world.map.w, world.map.h); // 勾人屍的鉤子
     e.slamW = Number.isFinite(o.sl) ? { f: Math.max(0, Math.min(1, o.sl)) } : null;
     e.vanish = o.vn === 1 ? 1 : 0;
     e.otSkill = o.os === 1 ? {} : null; // AI wang 結巴（準備出招）
@@ -145,6 +149,15 @@ function applyEntity(world, e, o) {
   } else if (typeof o.nm === 'string' && e !== world.player) {
     e.name = cleanName(o.nm);
   }
+}
+
+// 勾人屍的鉤子：[1] 舉手、[2, x, y] 飛出去、[3, 勾著誰]（壞掉的資料：當作沒有）
+function hookOf(v, W, H) {
+  if (!Array.isArray(v)) return null;
+  if (v[0] === 1) return { phase: 'windup' };
+  if (v[0] === 2 && isNum(v[1]) && isNum(v[2])) return { phase: 'fly', x: pos(v[1], 0, W), y: pos(v[2], 0, H) };
+  if (v[0] === 3 && Number.isInteger(v[1])) return { phase: 'pull', id: v[1] };
+  return null;
 }
 
 // 自己的完整狀態
@@ -326,9 +339,9 @@ function applyZombies(world, z) {
     : null;
   if (zm.bossBar) zm.bossBar.hp = Math.min(zm.bossBar.hp, zm.bossBar.max);
   applyOvertime(world, z, W, H);
-  // 機槍塔：位置、方向、還剩幾秒、誰放的
+  // 機槍塔：位置、方向、剩幾成血、誰放的、壞了沒
   zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => ({
-    id: k[0], x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), t: Math.max(0, Math.min(120, num(k[4]))), owner: int(k[5], -1),
+    id: k[0], x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: (Math.max(0, Math.min(100, num(k[4], 100))) / 100) * TURRET.hp, owner: int(k[5], -1), broken: k[6] === 1,
   }));
 }
 

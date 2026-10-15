@@ -175,6 +175,22 @@ export const ENEMIES = {
     attack: { name: '纏人屍的抓咬', damage: 20, reach: 0.75, windup: 0.4, recover: 1, bleed: 0 },
     grab: { name: '纏人屍的纏抱', reach: 0.85, windup: 0.4, dps: 15, cooldown: 3 },
   },
+  // ---- 0.42 ----
+  // cloak：隱形（平常看不見，只看得到一點點扭曲的影子；離你 near 格內看得到淡淡的輪廓；被打到之後 reveal 秒、撲咬的時候、爬窗戶的時候現形）
+  shade: {
+    name: '隱形屍', beast: true, horde: true, desc: '殭屍模式：第 8 回合開始出現。平常看不見，只看得到一點點扭曲的影子、聽得到牠的低吼；貼近了才看得到淡淡的輪廓。被打到、撲上來咬、爬窗戶的時候會現形一下。',
+    hp: 50, radius: 0.32, speed: 3.2, walk: 1, turn: 6, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '隱形屍的抓咬', damage: 30, reach: 0.75, windup: 0.35, recover: 0.9, bleed: 0 },
+    cloak: { reveal: 1.5, near: 2.5 },
+  },
+  // hook：勾人（距離 min～max 格、中間沒有東西擋，舉手 windup 秒（地上一條紅線）後丟出鉤子，飛 speed 格/秒；勾到的人被拉向牠 pull 格/秒（不能走，可以開槍），
+  //   拉到身邊咬一口 damage。牠在拉的時候受到生命 breakHp 成以上的傷害、中間被牆擋住、拉了 maxPull 秒，就鬆開；cooldown 秒才能再丟）
+  snagger: {
+    name: '勾人屍', beast: true, horde: true, desc: '殭屍模式：第 10 回合開始出現。手上綁著一條鐵鍊和肉鉤，在幾格外舉手（地上一條紅線）把鉤子丟過來：被勾到的人會被拉過去，不能走，但可以開槍；打牠打夠痛就會鬆開。看到紅線就往旁邊閃。',
+    hp: 70, radius: 0.34, speed: 2.6, walk: 1, turn: 5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '勾人屍的抓咬', damage: 25, reach: 0.75, windup: 0.4, recover: 1, bleed: 0 },
+    hook: { name: '勾人屍的肉鉤', min: 3.5, max: 10, windup: 0.8, speed: 16, pull: 4.5, damage: 30, breakHp: 0.3, maxPull: 3.5, cooldown: 6 },
+  },
   // ---- 殭屍模式的小 Boss（zboss: 'mini'：第 5、15、25、35、45 回合隨機一種，可以重複；生命照回合、人數另外算，見 zombies.js 的 BOSS） ----
   // summon：每隔 every 秒叫 n 隻殭屍從地上爬出來，和你保持 keep 格的距離
   butcher: {

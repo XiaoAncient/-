@@ -11,6 +11,7 @@ import { lockAt, keyFor } from './doors.js';
 import { AFFIX_CATS, FOUND_AFFIX_CHANCE, rollAffixes } from '../data/affixes.js';
 import { weaponStats } from './stats.js';
 import { zombieTargetAt } from './zombies.js';
+import { TURRET_FIX } from '../data/asylum.js';
 import { slotsLeft } from './stash.js';
 
 // 容器（純邏輯）：地圖上的木箱、櫃子…、倒下的人、丟在地上的東西。
@@ -324,11 +325,11 @@ export function findInteractable(world, p) {
   const cy = Math.floor(p.y);
   let best = null;
   let bestScore = Infinity;
-  const consider = (target, x, y, tx, ty, range) => {
+  const consider = (target, x, y, tx, ty, range, bias = 0) => {
     const d = Math.hypot(x - p.x, y - p.y);
     if (d > range || !reachable(world, p, x, y, tx, ty)) return;
     const facing = Math.cos(angleDiff(Math.atan2(y - p.y, x - p.x), p.angle));
-    const score = d - facing * 0.5;
+    const score = d - facing * 0.5 + bias; // bias：比較不優先（旁邊有別的東西時讓給它）
     if (score < bestScore) {
       bestScore = score;
       best = target;
@@ -366,6 +367,8 @@ export function findInteractable(world, p) {
     if (c.tile !== undefined || !c.items.length) continue;
     consider({ kind: 'container', c }, c.x, c.y, -9999, -9999, 1.3);
   }
+  // 殭屍模式：壞掉的機槍塔（按 E 修理；旁邊有窗戶、別的東西時讓給它們，修窗戶不會不小心花掉 1000 分）
+  for (const k of world.zm?.turrets ?? []) if (k.broken) consider({ kind: 'zfix', id: k.id, x: k.x - 0.5, y: k.y - 0.5, price: TURRET_FIX, owner: k.owner }, k.x, k.y, -9999, -9999, 1.5, 1);
   // 商人：隔著櫃台也能交易
   for (const e of world.entities) {
     if (e.kind === 'merchant') consider({ kind: 'trader', x: e.x - 0.5, y: e.y - 0.5, id: e.id }, e.x, e.y, -9999, -9999, 2.8);
