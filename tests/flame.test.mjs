@@ -116,7 +116,7 @@ test('火焰塔：扇形裡的殭屍都會燒到（扇形外的不會），著�
   assert.ok(p.pts > pts, '燒死的分數算放的人的');
 });
 
-test('火焰塔：比機槍塔弱（單一隻的傷害）；打 Boss 一半、Boss 不會變慢；焚化爐屍不怕火', () => {
+test('火焰塔：比機槍塔弱（單一隻的傷害）；打 Boss 一半、Boss 變慢得少一點；焚化爐屍不怕火（一下只扣 1 點、不著火、不變慢）', () => {
   for (const r of [3, 10, 30]) {
     const base = roundHp(r);
     const flame = Math.max(FLAME.minDmg, base * FLAME.dmg) / FLAME.tick + Math.max(FLAME.burn.min, base * FLAME.burn.dps);
@@ -135,9 +135,13 @@ test('火焰塔：比機槍塔弱（單一隻的傷害）；打 Boss 一半、Bo
   const db = boss.maxHp - boss.hp;
   assert.ok(dz > 0);
   assert.ok(Math.abs(db - dz / 2) < 1, `一般 ${dz}、Boss ${db}`);
-  assert.ok(!(boss.zslowUntil > world.time), 'Boss 不會變慢');
-  assert.equal(burner.hp, burner.maxHp, '焚化爐屍不怕火');
-  assert.equal(burner.burn ?? null, null);
+  assert.ok(boss.zslowUntil > world.time, 'Boss 也會變慢');
+  assert.equal(boss.zslowMul, FLAME.slow.boss);
+  assert.ok(FLAME.slow.boss > FLAME.slow.mul, '但變慢得比較少');
+  assert.equal(z.zslowMul, FLAME.slow.mul);
+  assert.ok(burner.hp < burner.maxHp && burner.hp >= burner.maxHp - FLAME.immune * 2, `焚化爐屍一下只扣 1 點（扣了 ${burner.maxHp - burner.hp}）`);
+  assert.equal(burner.burn ?? null, null, '不著火');
+  assert.ok(!(burner.zslowUntil > world.time), '不變慢');
 });
 
 test('火焰塔：燃料用完就停（提示放的人），按 E 加燃料（500 分）；壞了按 E 修理（1500 分）；收回來燃料不會變', () => {
@@ -209,17 +213,47 @@ test('連線：火焰塔（種類、燃料、正在噴火）送給加入的人�
 
 // ---------- 審查後補的 ----------
 
-test('火焰塔：不瞄不怕火的焚化爐屍（燃料不會浪費）；燃料 90% 以上不問要不要加；B 先收回沒壞的那一座；投擲物會被火焰塔箱擋住；結束了就不噴', () => {
+test('火焰塔瞄準：Boss 和小怪都在，先打小怪（Boss 比較近也一樣）；只有 Boss 才打 Boss（焚化爐屍也打，一下 1 點）', () => {
   const world = calm();
-  const p = world.player;
   world.zm.round = 10;
   const k = withFlame(world);
   k.angle = 0;
   const burner = spawnAt(world, 'burner', k.x + 2.5, k.y, { zboss: 'big', fireImmune: true });
   const z = spawnAt(world, 'zombie', k.x, k.y + 4);
   steps(world, SIM_HZ * 2);
-  assert.ok(z.hp < z.maxHp, '轉去燒旁邊的殭屍');
-  assert.equal(burner.hp, burner.maxHp);
+  assert.ok(z.hp < z.maxHp, '轉去燒小怪');
+  assert.ok(Math.abs(angleDiffOf(k.angle, Math.PI / 2)) < FLAME.aim, '對著小怪');
+  // 小怪死了：只剩 Boss，轉回來打 Boss
+  z.despawn = true;
+  const hp = burner.hp;
+  steps(world, SIM_HZ * 2);
+  assert.ok(burner.hp < hp, '只剩 Boss：打 Boss');
+  assert.ok(hp - burner.hp <= Math.ceil((SIM_HZ * 2 * SIM_DT) / FLAME.tick) + 1, '一下 1 點');
+  // 一般的 Boss 和小怪：一樣先打小怪
+  const w2 = calm();
+  const k2 = withFlame(w2);
+  k2.angle = 0;
+  const b2 = spawnAt(w2, 'butcher', k2.x + 2, k2.y, { zboss: 'mini' });
+  const z2 = spawnAt(w2, 'zombie', k2.x, k2.y - 4);
+  steps(w2, SIM_HZ * 2);
+  assert.ok(Math.abs(angleDiffOf(k2.angle, -Math.PI / 2)) < FLAME.aim, '先轉去打小怪');
+  assert.ok(z2.hp < z2.maxHp);
+  void b2;
+});
+
+function angleDiffOf(a, b) {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+test('火焰塔：燃料 90% 以上不問要不要加；B 先收回沒壞的那一座；結束了就不噴', () => {
+  const world = calm();
+  const p = world.player;
+  world.zm.round = 10;
+  const k = withFlame(world);
+  k.angle = 0;
   // 燃料 95%：不問；85%：問
   for (const e of world.entities) if (e.horde) e.despawn = true;
   steps(world, 1);

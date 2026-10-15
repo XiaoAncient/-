@@ -78,10 +78,11 @@ export const ZM = {
 //   radius：殭屍打它的時候算的大小　bossMul：打 Boss（加班回合的 AI wang、同事也算）的傷害倍率
 export const TURRET = { hp: 1200, aggro: 2.6, radius: 0.3, blast: 3, pick: 1.6, range: 14, rpm: 440, turn: 4, spread: 3, speed: 80, pen: 3, weapon: 'lmg_556', bossMul: 0.5 };
 // 火焰塔（0.45，停屍間的火焰塔箱買）：朝 range 格內最近的殭屍噴火（轉得比機槍塔慢），扇形 cone 度內的殭屍每 tick 秒燒一次：
-//   一下的傷害 = 這一回合霧屍的生命 × dmg（最少 minDmg）；著火 burn.t 秒（每秒 burn.dps × 霧屍的生命）、變慢 slow.t 秒（速度 × slow.mul；Boss 不會變慢）
-//   打 Boss（加班回合的人也算）傷害 × bossMul；燒到的不算「打中」的分數（打死照算）
+//   一下的傷害 = 這一回合霧屍的生命 × dmg（最少 minDmg）；著火 burn.t 秒（每秒 burn.dps × 霧屍的生命）、變慢 slow.t 秒（速度 × slow.mul；Boss × slow.boss）
+//   瞄準：範圍裡有小怪就先打小怪（最近的），只有 Boss 才打 Boss（加班回合的 AI wang、同事也算 Boss）
+//   打 Boss 傷害 × bossMul；焚化爐屍不怕火（不會著火、不會變慢），一下只扣 immune 點；燒到的不算「打中」的分數（打死照算）
 //   fuel：燃料（秒，噴火的時候才會用），用完就停，按 E 加滿（FLAME_FUEL 分）。生命、被殭屍打、修理（FLAME_FIX 分）、收回都和機槍塔一樣
-export const FLAME = { hp: 1200, range: 5.5, cone: 22, turn: 3, aim: 0.35, tick: 0.2, dmg: 0.08, minDmg: 6, burn: { t: 5, dps: 0.12, min: 3 }, slow: { t: 3, mul: 0.6 }, fuel: 40, bossMul: 0.5 };
+export const FLAME = { hp: 1200, range: 5.5, cone: 22, turn: 3, aim: 0.35, tick: 0.2, dmg: 0.08, minDmg: 6, burn: { t: 5, dps: 0.12, min: 3 }, slow: { t: 3, mul: 0.6, boss: 0.85 }, fuel: 40, bossMul: 0.5, immune: 1 };
 const FLAME_DEF = { name: '火焰塔', rarity: 'rare' };
 // 這一座的生命上限（機槍塔、火焰塔）
 export function turretMaxHp(k) {
@@ -1461,7 +1462,7 @@ export function updateZombie(world, e, dt) {
   if (e.dead || e.despawn || !zm) return;
   const def = ENEMIES[e.type];
   if (def.cloak) e.cloaked = cloaked(world, e, def);
-  e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? FLAME.slow.mul : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢
+  e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? e.zslowMul ?? FLAME.slow.mul : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢（Boss 少一點）
   if (e.zstate === 'in') {
     const dec = e.zboss ? null : decoyNear(world, e); // Boss 不理誘餌娃娃
     if (dec) {
@@ -2080,16 +2081,25 @@ function updateFlame(world, k, owner, dt) {
   const zm = world.zm;
   k.firing = false;
   if (!(k.fuel > 0)) return;
+  // 瞄準：最近的小怪；沒有小怪才瞄最近的 Boss
   let best = null;
   let bd = F.range;
+  let boss = null;
+  let bbd = F.range;
   for (const e of world.entities) {
-    if (!e.horde || e.dead || e.despawn || e.fireImmune) continue; // 焚化爐屍不怕火：不瞄牠
+    if (!e.horde || e.dead || e.despawn) continue;
     const d = Math.hypot(e.x - k.x, e.y - k.y);
-    if (d < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
+    const isBoss = Boolean(e.zboss || e.ot);
+    if (d >= (isBoss ? bbd : bd) || !lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
+    if (isBoss) {
+      bbd = d;
+      boss = e;
+    } else {
       bd = d;
       best = e;
     }
   }
+  best ??= boss;
   if (!best) return;
   const want = Math.atan2(best.y - k.y, best.x - k.x);
   const diff = angleDiff(want, k.angle);
@@ -2119,12 +2129,17 @@ function updateFlame(world, k, owner, dt) {
     if (d > F.range + (e.radius ?? 0.3)) continue;
     if (d > 0.5 && Math.abs(angleDiff(Math.atan2(e.y - k.y, e.x - k.x), k.angle)) > half) continue;
     if (!lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
+    if (e.fireImmune) {
+      dealDamage(world, e, F.immune, src, FLAME_DEF, { fire: true, chip: true, bleed: 0 }); // 焚化爐屍：不怕火，一下只扣 1 點（不會著火、不會變慢）
+      continue;
+    }
     const boss = Boolean(e.zboss || e.ot);
     const mul = boss ? F.bossMul : 1;
     dealDamage(world, e, Math.max(F.minDmg, base * F.dmg) * mul, src, FLAME_DEF, { fire: true, bleed: 0 });
-    if (e.dead || e.fireImmune) continue; // 焚化爐屍：不怕火
+    if (e.dead) continue;
     e.burn = { t: F.burn.t, tick: e.burn?.tick ?? 0, item: null, src, dps: Math.max(F.burn.min, base * F.burn.dps) * mul, def: FLAME_DEF }; // 著火（throwables.js 每秒燒一次）
-    if (!boss) e.zslowUntil = world.time + F.slow.t;
+    e.zslowUntil = world.time + F.slow.t;
+    e.zslowMul = boss ? F.slow.boss : F.slow.mul; // Boss：變慢得少一點
   }
 }
 
