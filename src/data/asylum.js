@@ -74,11 +74,13 @@ export const PERKS = {
   speed: { name: '換彈快', price: 3000, color: '#3aa860', short: '彈', desc: '換彈時間減半' },
   tap: { name: '射速快', price: 2000, color: '#d89a30', short: '速', desc: '射速快三分之一' },
   revive: { name: '自救', price: 500, coopPrice: 1500, color: '#4a8fd6', short: '救', desc: '單人：倒下時自己站起來（一場最多買 3 次）；合作：扶隊友快一倍。不用電' },
-  stamina: { name: '耐力', price: 2000, color: '#d8c84a', short: '耐', desc: '體力加倍、跑得快一點' },
+  stamina: { name: '耐力', price: 2500, color: '#d8c84a', short: '耐', desc: '體力 2.5 倍、體力回復快一倍、停下來很快就開始回復、跑得快一點' },
   mule: { name: '多帶一把槍', price: 4000, color: '#4ab89a', short: '三', desc: '可以帶三把槍（第三把背在背上，按 4 和手上那把交換）；倒地第三把槍就不見了' },
   phd: { name: '不怕爆炸', price: 2000, color: '#b05ad8', short: '爆', desc: '自己的手榴彈、榴彈、誘餌娃娃炸不到自己；別的爆炸（爆屍）只扣一半' },
 };
 export const PERK_MAX = 4;
+// 耐力（0.44 加強）：max 體力上限倍率　regen 體力回復速度倍率　delay 停下來到開始回復的時間倍率　sprint 跑步速度倍率
+export const STAMINA_PERK = { max: 2.5, regen: 2, delay: 0.4, sprint: 1.07 };
 
 // 彈藥箱（每一區一個）：花分數補滿手上那把槍（彈匣＋備彈），每一回合每個人用一次。
 // 牆上的槍：牆上補子彈的價錢（半價）；開局的老舊手槍 starter；其他的槍（神秘箱的）price

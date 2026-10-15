@@ -39,6 +39,7 @@ export function applyUpgrades(world, profile) {
   p.pocketBonus = perks.pockets;
   p.secureBonus = perks.secure;
   p.staminaMax = PLAYER.staminaMax + perks.stamina;
+  p.staminaRegenMul = 1 + perks.staminaRegen;
   p.stamina = p.staminaMax;
   p.maxHp = PLAYER.hp + perks.health;
   p.hp = p.maxHp;

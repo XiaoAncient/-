@@ -120,12 +120,12 @@ export function updatePlayer(world, p, rawInput, dt) {
   if (p.sprinting) {
     // 腎上腺素：跑再久都不會累
     if (!(p.boost && p.boost.free)) p.stamina = Math.max(0, p.stamina - dt);
-    p.staminaDelay = PLAYER.staminaRegenDelay;
+    p.staminaDelay = PLAYER.staminaRegenDelay * (p.staminaDelayMul ?? 1); // 殭屍模式的耐力：很快就開始回復
     if (p.stamina <= 0) p.exhausted = true;
   } else if (p.staminaDelay > 0) {
     p.staminaDelay -= dt;
   } else {
-    p.stamina = Math.min(p.staminaMax ?? PLAYER.staminaMax, p.stamina + PLAYER.staminaRegen * regenMul * dt);
+    p.stamina = Math.min(p.staminaMax ?? PLAYER.staminaMax, p.stamina + PLAYER.staminaRegen * regenMul * (p.staminaRegenMul ?? 1) * dt); // 健身角、耐力：回復比較快
     if (p.stamina >= PLAYER.staminaMinToSprint) p.exhausted = false;
   }
 

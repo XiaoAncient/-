@@ -12,13 +12,16 @@ export const UPGRADES = {
       { money: 20000, mats: { loot_tape: 4, loot_hide: 4, loot_radio: 1 }, bonus: 6 },
     ],
   },
+  // 健身角（0.44：5 級）：bonus 體力多幾秒　regen 體力回復速度多幾成
   stamina: {
-    name: '健身角', what: '體力（能跑多久）', unit: '秒',
-    desc: '每天在安全屋裡練一下。能連續奔跑的時間變長。',
+    name: '健身角', what: '體力、體力回復', unit: '秒',
+    desc: '每天在安全屋裡練一下。能連續奔跑的時間變長，跑完喘得比較快。',
     levels: [
-      { money: 2500, mats: { loot_screws: 4 }, bonus: 1 },
-      { money: 8000, mats: { loot_screws: 6, loot_battery: 2 }, bonus: 2 },
-      { money: 18000, mats: { loot_screws: 8, loot_battery: 3, loot_hide: 2 }, bonus: 3 },
+      { money: 2500, mats: { loot_screws: 4 }, bonus: 1, regen: 0.1 },
+      { money: 8000, mats: { loot_screws: 6, loot_battery: 2 }, bonus: 2, regen: 0.2 },
+      { money: 18000, mats: { loot_screws: 8, loot_battery: 3, loot_hide: 2 }, bonus: 3, regen: 0.3 },
+      { money: 30000, mats: { loot_screws: 10, loot_battery: 4, loot_hide: 3 }, bonus: 4, regen: 0.45 },
+      { money: 45000, mats: { loot_screws: 12, loot_battery: 5, loot_hide: 3, loot_radio: 2 }, bonus: 5, regen: 0.6 },
     ],
   },
   // 最大生命：6 級，最後 +100（總共 200）。遊戲中期就升得完（合計約 10 萬），前兩級和以前一樣 +10、+20（舊存檔不變）
@@ -46,6 +49,8 @@ export const UPGRADES = {
     ],
   },
 };
+
+UPGRADES.stamina.labels = ['還沒練', ...UPGRADES.stamina.levels.map((l) => `+${l.bonus} 秒、回復快 ${Math.round(l.regen * 100)}%`)];
 
 // 安全包：一開始就有 1 格（base），升級加到最多 5 格
 UPGRADES.secure = {
@@ -158,5 +163,7 @@ export function upgradeBonus(levels, key) {
 
 // 帶進一局的能力（口袋、體力、生命）。倉庫只在安全屋有用，不用帶
 export function perksOf(levels) {
-  return { pockets: upgradeBonus(levels, 'pockets'), stamina: upgradeBonus(levels, 'stamina'), health: upgradeBonus(levels, 'health'), secure: upgradeBonus(levels, 'secure') };
+  const n = cleanUpgrades(levels).stamina;
+  const staminaRegen = n > 0 ? UPGRADES.stamina.levels[n - 1].regen ?? 0 : 0; // 健身角：體力回復快幾成
+  return { pockets: upgradeBonus(levels, 'pockets'), stamina: upgradeBonus(levels, 'stamina'), staminaRegen, health: upgradeBonus(levels, 'health'), secure: upgradeBonus(levels, 'secure') };
 }

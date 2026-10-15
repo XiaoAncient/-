@@ -1,7 +1,7 @@
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
-import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, TRAP, TRAPS, trapZone } from '../data/asylum.js';
+import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, STAMINA_PERK, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, TRAP, TRAPS, trapZone } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
 import { windowOut, windowPair } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
@@ -75,8 +75,8 @@ export const ZM = {
 //   傷害跟著回合變強（turretDamage）；打死的分數算放的人的
 //   hp：殭屍會打它（離殭屍 aggro 格內、比最近的人還近：先打機槍塔），一下扣那隻殭屍咬人的傷害；爆屍爆炸 × blast
 //   打壞了就不會動，走過去按 E 修理（TURRET_FIX 分）；沒壞的時候站在旁邊（pick 格內）按 B 收回來（血不會回）
-//   radius：殭屍打它的時候算的大小
-export const TURRET = { hp: 1200, aggro: 2.6, radius: 0.3, blast: 3, pick: 1.6, range: 14, rpm: 480, turn: 8, spread: 3, speed: 80, pen: 3, weapon: 'lmg_556' };
+//   radius：殭屍打它的時候算的大小　bossMul：打 Boss（加班回合的 AI wang、同事也算）的傷害倍率
+export const TURRET = { hp: 1200, aggro: 2.6, radius: 0.3, blast: 3, pick: 1.6, range: 14, rpm: 440, turn: 4, spread: 3, speed: 80, pen: 3, weapon: 'lmg_556', bossMul: 0.5 };
 export function turretDamage(r) {
   return Math.max(30, roundHp(r) * 0.15);
 }
@@ -611,8 +611,11 @@ export function applyPerks(p) {
   if (p.hp > p.maxHp) p.hp = p.maxHp;
   p.reloadMul = has('speed') ? 0.5 : 1;
   p.fireMul = has('tap') ? 0.75 : 1;
-  p.sprintMul = has('stamina') ? 1.07 : 1;
-  p.staminaMax = PLAYER.staminaMax * (has('stamina') ? 2 : 1);
+  const S = has('stamina') ? STAMINA_PERK : null; // 耐力
+  p.sprintMul = S ? S.sprint : 1;
+  p.staminaMax = PLAYER.staminaMax * (S ? S.max : 1);
+  p.staminaRegenMul = S ? S.regen : 1;
+  p.staminaDelayMul = S ? S.delay : 1;
   if (p.stamina > p.staminaMax) p.stamina = p.staminaMax;
 }
 
@@ -997,8 +1000,8 @@ function scoreEvents(world, ev0) {
     } else if (ev.type === 'death') {
       const t = world.byId.get(ev.id);
       if (!t || !t.horde) continue;
-      const win = t.zstate !== 'in' ? world.zm.windows[t.win] : null;
-      world.zm.lastKill = win ? { x: win.ix, y: win.iy } : { x: t.x, y: t.y }; // 死在窗外：算窗戶裡面（特殊回合的彈藥補滿掉在這裡，要撿得到）
+      const at = dropSpot(world, t);
+      world.zm.lastKill = at; // 特殊回合的彈藥補滿掉在這裡
       if (world.zm.sp === 'crawler' && t.type === 'crawler') addGas(world, t);
       if (t.zboss) bossDeath(world, t, world.byId.get(ev.by));
       else hasten(world);
@@ -1009,7 +1012,7 @@ function scoreEvents(world, ev0) {
       }
       const by = world.byId.get(ev.by);
       if (!by || by.kind !== 'player') continue;
-      maybeDrop(world, t.x, t.y);
+      maybeDrop(world, at.x, at.y); // 死在窗外：掉在窗戶裡面（不然撿不到）
       const h = lastHit.get(ev.id);
       addPoints(world, by, otPoints(t, ZM.kill + (h && h.melee ? ZM.melee : h && h.headshot ? ZM.head : 0)));
       by.zkills = (by.zkills ?? 0) + 1;
@@ -2015,7 +2018,7 @@ function fireTurret(world, k, owner) {
   world.bullets.push({
     x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: TURRET.speed, left: TURRET.range + 2, traveled: 0,
     shooter: owner.id, shooterName: owner.name, shooterKind: 'player', weapon: TURRET.weapon, pen: TURRET.pen, dmgMul: 1, hs: 0.1, pellets: 1,
-    dmg: turretDamage(zm.round), shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true,
+    dmg: turretDamage(zm.round), shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true, bossMul: TURRET.bossMul,
   });
   world.events.push({ type: 'muzzle', id: -1, weapon: TURRET.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.5, y: k.y + Math.sin(k.angle) * 0.5 });
   if (zm.sp === 'silent' && world.time - (k.noiseT ?? -1) > 0.5) {
@@ -2176,6 +2179,12 @@ function scream(world, e, def, t, dt) {
 }
 
 // ---------- 掉落道具 ----------
+
+// 掉東西的位置：死在窗外（還沒爬進來、正在爬）的算那扇窗的裡面，窗外走不過去、撿不到
+function dropSpot(world, t) {
+  const w = t.zstate !== 'in' ? world.zm.windows[t.win] : null;
+  return w ? { x: w.ix, y: w.iy } : { x: t.x, y: t.y };
+}
 
 function maybeDrop(world, x, y) {
   const zm = world.zm;

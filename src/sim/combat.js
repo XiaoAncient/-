@@ -427,6 +427,7 @@ function hitWithBullet(world, b, target) {
   const from = { x: b.ox ?? b.x - b.dx, y: b.oy ?? b.y - b.dy }; // 開槍的位置
   const source = live ? { ...live, ...from } : { id: b.shooter, kind: b.shooterKind ?? 'player', name: b.shooterName || '玩家', ...from };
   if (b.turret) source.turret = true; // 殭屍模式的機槍塔打的（算放的人的，但不會有命中提示）
+  if (b.bossMul && (target.zboss || target.ot)) dmg *= b.bossMul; // 機槍塔打 Boss：傷害一半
   // 霰彈的每顆彈丸只分攤一份基本磨損，不然一發鹿彈會比其他子彈多磨好幾倍
   applyDamage(world, target, dmg, b.pen, headshot, headshot ? headshotMult(def) : 1, source, def, 1 / (b.pellets || 1), b.shot || 0, b.quiet === true);
 }

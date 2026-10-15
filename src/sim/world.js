@@ -283,6 +283,8 @@ export function addPlayer(world, opts = {}) {
     pocketBonus: perks.pockets,
     secureBonus: perks.secure, // 安全包多幾格
     staminaMax: PLAYER.staminaMax + perks.stamina,
+    staminaRegenMul: 1 + perks.staminaRegen, // 健身角：體力回復快幾成（殭屍模式：耐力飲料）
+    staminaDelayMul: 1, // 停下來到開始回復體力的時間倍率（殭屍模式：耐力飲料）
     ...kit,
     canBleed: !zm, // 殭屍模式沒有流血、骨折
     bleeding: false,

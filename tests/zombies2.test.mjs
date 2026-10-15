@@ -166,10 +166,12 @@ test('能力飲料：沒電只有自救能喝；開了發電機才能喝其他�
     pressE(world);
     assert.ok(p.perks.includes(perk), `喝到了${PERKS[perk].name}`);
   }
-  assert.equal(p.pts, 100000 - 2500 - 3000 - 2000 - 2000);
+  assert.equal(p.pts, 100000 - PERKS.jug.price - PERKS.speed.price - PERKS.tap.price - PERKS.stamina.price);
   assert.equal(p.maxHp, 250);
   assert.equal(p.hp, 250, '喝下去就多 150 血');
-  assert.equal(p.staminaMax, PLAYER.staminaMax * 2);
+  assert.equal(p.staminaMax, PLAYER.staminaMax * 2.5, '耐力：體力 2.5 倍');
+  assert.equal(p.staminaRegenMul, 2, '體力回復快一倍');
+  assert.ok(p.staminaDelayMul < 1, '停下來很快就開始回復');
   // 換彈快：換彈時間減半
   p.weapons[1].mag = 0;
   p.slot = 1;
