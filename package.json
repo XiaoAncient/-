@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node tools/serve.mjs --open",
     "test": "node --test",
-    "items": "node tools/itemlist.mjs",
+    "items": "node tools/itemlist.mjs && node tools/changelog.mjs",
     "server": "node tools/server.mjs",
     "pack": "node tools/pack.mjs",
     "faces": "node tools/faces.mjs"

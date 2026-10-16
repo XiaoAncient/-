@@ -1108,6 +1108,106 @@ body.playing {
   opacity: 0.8;
 }
 
+/* 更新資訊 */
+#menu .news-sub {
+  margin: -0.4em 0 0.6em;
+  font-size: 0.8em;
+  opacity: 0.7;
+}
+
+#menu .news-list {
+  width: min(46em, 92vw);
+  max-height: 68vh;
+  overflow-y: auto;
+  margin-bottom: 0.8em;
+  padding: 0 0.6em;
+  text-align: left;
+  line-height: 1.6;
+}
+
+#menu .news-item {
+  margin: 0 0 0.4em;
+  border: 1px solid #3a3a34;
+  background: rgba(20, 20, 18, 0.7);
+}
+
+#menu .news-item.fresh {
+  border-color: #8a7a3a;
+}
+
+#menu .news-head {
+  padding: 0.35em 0.6em;
+  cursor: pointer;
+  color: #cfc6b0;
+}
+
+#menu .news-ver {
+  margin-right: 0.8em;
+  color: #e8c84a;
+}
+
+#menu .news-new {
+  margin-left: 0.6em;
+  padding: 0 0.4em;
+  font-size: 0.8em;
+  color: #141410;
+  background: #e8c84a;
+  text-shadow: none;
+}
+
+#menu .news-body {
+  padding: 0.1em 0.9em 0.6em;
+  font-size: 0.85em;
+}
+
+#menu .news-li,
+#menu .news-p,
+#menu .news-note {
+  margin: 0.2em 0;
+}
+
+#menu .news-li::before {
+  content: '・';
+  color: #e8c84a;
+}
+
+#menu .news-li.sub::before {
+  content: '－';
+  color: #8a826e;
+}
+
+#menu .news-note {
+  padding-left: 0.6em;
+  border-left: 2px solid #5a5446;
+  opacity: 0.8;
+}
+
+#menu .news-body b {
+  color: #f0e2b0;
+  font-weight: normal;
+}
+
+#menu .news-table {
+  overflow-x: auto;
+  margin: 0.3em 0;
+}
+
+#menu .news-table table {
+  border-collapse: collapse;
+}
+
+#menu .news-table th,
+#menu .news-table td {
+  padding: 0.15em 0.6em;
+  border: 1px solid #3a3a34;
+  white-space: nowrap;
+}
+
+#menu .news-table th {
+  color: #e8c84a;
+  font-weight: normal;
+}
+
 #menu .q {
   color: #e8c84a;
 }

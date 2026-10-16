@@ -37,6 +37,7 @@ import { refreshTrader, aidReady, aidAfterRaid, AID_TEXT } from './sim/trader.js
 import { ShopUI } from './ui/shop.js';
 import { Guide } from './ui/guide.js';
 import { SPECIALS } from './data/specials.js';
+import { renderNews } from './ui/news.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
@@ -167,6 +168,7 @@ applySettings();
 
 function onAction(action, data = {}) {
   if (action === 'start') enterGame();
+  else if (action === 'news') openNews();
   else if (action === 'resume') resume();
   else if (action === 'title') toTitle();
   else if (action === 'toSafehouse') toSafehouse();
@@ -1078,12 +1080,51 @@ function dispatchEvents() {
   }
 }
 
+// 更新資訊：標題畫面、暫停選單的按鈕；新版本第一次打開遊戲時自動跳出來（看過哪一版記在這個瀏覽器裡）
+const SEEN_KEY = 'mist-forest.seenVersion';
+function seenVersion() {
+  try {
+    return localStorage.getItem(SEEN_KEY);
+  } catch {
+    return null; // 存不了（無痕模式）：每次都當作沒看過
+  }
+}
+// seen：上次看過的版本（比它新的標「新」）
+async function fillNews(seen) {
+  const { CHANGELOG } = await import('./data/changelog.js');
+  renderNews(menu.screens.get('news').querySelector('.news-list'), CHANGELOG, seen);
+}
+function openNews() {
+  menu.push('news');
+  fillNews(GAME_VERSION).catch((err) => errors.push(String(err)));
+}
+// 新版本：在標題畫面就跳出來（已經離開標題畫面就下次再說）
+function newsOnStart() {
+  const seen = seenVersion();
+  if (seen === GAME_VERSION) return;
+  fillNews(seen)
+    .then(() => {
+      if (menu.current !== 'title') return;
+      menu.push('news');
+      try {
+        localStorage.setItem(SEEN_KEY, GAME_VERSION);
+      } catch {
+        // 存不了：下次再跳一次
+      }
+    })
+    .catch((err) => {
+      errors.push(String(err));
+      console.error(err);
+    });
+}
+
 loadFaces(); // 加班回合（彩蛋）的頭像先載入
 if (params.has('autotest')) loadFaces().then(runAutotest, runAutotest); // 自動測試只畫一幀：等頭像載入好
 else startLoop();
 
 function startLoop() {
   menu.open('title');
+  newsOnStart();
   api('/api/save').then((r) => r.dir && menu.setSaveWhere(`存檔位置：${r.dir}`)).catch(() => {});
 
   // 固定 60Hz 更新遊戲邏輯，畫面依螢幕更新率內插，高刷新率螢幕也順
@@ -1212,6 +1253,7 @@ function runAutotest() {
   }
   if (params.has('menu')) menu.open(params.get('menu'));
   else menu.close();
+  if (params.get('menu') === 'news') fillNews(params.get('seen')); // 更新資訊（seen=上次看過的版本）
   if (params.get('menu') === 'pause' && world.zm) menu.setMode('solo', '', true); // 殭屍模式的暫停選單（看測試開關）
   hud.setVisible(!params.has('menu'));
   let result;

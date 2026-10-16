@@ -4,6 +4,50 @@ import fs from 'node:fs';
 import { buildItemList } from '../tools/itemlist.mjs';
 
 // 物品、掉落表、工作檯價格改了之後，要重新產生物品清單（npm run items）
+test('遊戲內的更新資訊 src/data/changelog.js 是最新的；最上面那一筆是現在的版本（改版一定要寫進度報告）', async () => {
+  const { buildChangelog } = await import('../tools/changelog.mjs');
+  const file = fs.readFileSync(new URL('../src/data/changelog.js', import.meta.url), 'utf8');
+  assert.ok(file === buildChangelog(), '更新資訊過期了：請執行 npm run items 重新產生 src/data/changelog.js');
+  const { CHANGELOG } = await import('../src/data/changelog.js');
+  const { GAME_VERSION } = await import('../src/config.js');
+  assert.equal(CHANGELOG[0].v, GAME_VERSION, '進度報告最上面要有這一版的小節（### 標題（版本））');
+  assert.ok(CHANGELOG.length > 30);
+  for (const e of CHANGELOG) {
+    assert.match(e.v, /^\d+\.\d+\.\d+$/);
+    assert.ok(e.title && !/\d+\.\d+\.\d+/.test(e.title), `標題不要留版本號：${e.title}`);
+    assert.ok(e.body.length > 0, `${e.v} 有內文`);
+    for (const b of e.body) assert.ok(['li', 'p', 'note', 'table'].includes(b[0]));
+  }
+});
+
+test('更新資訊的拆法：標題的版本、批次，項目、子項目、表格、引言、接續的行', async () => {
+  const { parseChangelog } = await import('../tools/changelog.mjs');
+  const md = [
+    '# 標題', '', '## 〇、最新（0.1.0～0.3.0）', '',
+    '### 新東西（第二批，0.2.0、0.2.1）', '- **粗的**：一',
+    '  接下去的字', '  - 子項目 [連結](http://x) `碼`', '', '  | a | b |', '  |---|---|', '  | 1 | 2 |', '', '> 引言', '一般的段落',
+    '### 沒有版本的小節', '- 不會出現',
+    '### 舊的（0.1.0）', '- 舊', '', '## 一、別的章', '### 不算（9.9.9）', '- 不會出現',
+  ].join('\r\n');
+  const list = parseChangelog(md);
+  assert.deepEqual(list.map((e) => [e.v, e.label, e.title]), [['0.2.1', '0.2.0、0.2.1', '新東西（第二批）'], ['0.1.0', '0.1.0', '舊的']]);
+  assert.deepEqual(list[0].body, [
+    ['li', 0, '**粗的**：一接下去的字'],
+    ['li', 1, '子項目 連結 碼'],
+    ['table', 1, [['a', 'b'], ['1', '2']]],
+    ['note', 0, '引言'],
+    ['p', 0, '一般的段落'],
+  ]);
+});
+
+test('更新資訊：版本比較', async () => {
+  const { newerVersion } = await import('../src/ui/news.js');
+  assert.equal(newerVersion('0.47.1', '0.47.0'), true);
+  assert.equal(newerVersion('0.47.0', '0.47.0'), false);
+  assert.equal(newerVersion('0.10.0', '0.9.9'), true);
+  assert.equal(newerVersion('0.46.0', '0.47.0'), false);
+});
+
 test('物品清單 docs/items.md 是最新的', () => {
   const file = fs.readFileSync(new URL('../docs/items.md', import.meta.url), 'utf8');
   assert.ok(file === buildItemList(), '物品清單過期了：請執行 npm run items 重新產生 docs/items.md');
