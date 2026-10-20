@@ -67,6 +67,9 @@
             <button data-action="zombieSpecial">測試：下一回合是這個特殊回合</button>
           </div>
           <button data-action="zombieQuit" data-show="zombie" hidden>離開殭屍模式（存檔不會變）</button>
+          <button data-action="testPanel" data-show="test" hidden>測試面板（P）</button>
+          <button data-action="testRoom" data-show="test" class="test-back" hidden>回到測試房間（重新開始）</button>
+          <button data-action="testQuit" data-show="test" hidden>離開測試房間（存檔不會變）</button>
         </nav>
         <div class="sub room-info" data-show="net" hidden></div>
       </div>
@@ -91,6 +94,7 @@
           <button data-action="soloGo" data-map="mine">單人：黑石礦場</button>
           <button data-action="soloGo" data-map="city">單人：市區（最難）</button>
           <button data-action="zombieGo" class="zombie-btn">殭屍模式：療養院（單人）</button>
+          <button data-action="testRoom" class="test-room-btn">測試房間（要密碼）</button>
         </nav>
         <div class="sub">殭屍模式：和主遊戲完全分開，裝備帶不進去、東西帶不出來，存檔不會變。從大廳開始，撐越多回合越好（最多 50 回合）。多人一起玩：開房的地圖選「殭屍模式」。</div>
         <div class="sub zombie-best"></div>
@@ -114,6 +118,16 @@
         <div class="host-info"></div>
         <div class="join-status deploy-status"></div>
         <nav><button data-action="deployBack">返回安全屋</button></nav>
+      </div>
+
+      <div class="screen" data-screen="testpw" hidden>
+        <h2>測試房間</h2>
+        <div class="sub">什麼東西都拿得到、什麼敵人都叫得出來，也可以直接開殭屍模式的第幾回合。裡面的東西帶不出去，存檔不會變。</div>
+        <div class="form">
+          <label class="row"><span class="name">密碼</span><input type="password" maxlength="16" autocomplete="off" class="test-pw" placeholder="輸入密碼按 Enter"></label>
+        </div>
+        <nav class="row-nav"><button data-action="testEnter">進入</button><button data-action="back">返回</button></nav>
+        <div class="join-status test-status"></div>
       </div>
 
       <div class="screen" data-screen="settings" hidden>
@@ -193,6 +207,7 @@
         <div class="killer"></div>
         <nav>
           <button data-action="spectate" class="spectate-btn" hidden>觀戰</button>
+          <button data-action="testRoom" data-show="test" hidden>回到測試房間</button>
           <button data-action="toSafehouse">回到安全屋</button>
         </nav>
       </div>

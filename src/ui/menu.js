@@ -106,14 +106,20 @@ export class Menu {
     box.append(`被 ${killer} 用 `, w, ' 擊殺');
   }
 
-  // 暫停選單依現在在哪裡顯示不同的按鈕：safe 安全屋、solo 單人的一局、net 連線的一局
-  // zombie：殭屍模式（不顯示「放棄這一局」，改成「離開殭屍模式」）
+  // 暫停選單依現在在哪裡顯示不同的按鈕：safe 安全屋、solo 單人的一局、net 連線的一局、test 測試房間（殭屍模式的測試也是）
+  // zombie：殭屍模式（不顯示「放棄這一局」，改成「離開殭屍模式」；測試房間的是「離開測試房間」）
   setMode(mode, roomText = '', zombie = false) {
     for (const el of this.root.querySelectorAll('[data-show]')) {
       const show = el.dataset.show;
-      el.hidden = !(show === mode || (show === 'raid' && !zombie && (mode === 'solo' || mode === 'net')) || (show === 'zombie' && zombie));
+      el.hidden = !(show === mode || (show === 'raid' && !zombie && (mode === 'solo' || mode === 'net')) || (show === 'zombie' && zombie && mode !== 'test'));
     }
     this.root.querySelector('.room-info').textContent = roomText;
+  }
+
+  // 測試房間的密碼畫面：下面那一行字（密碼不對）
+  setTestStatus(text) {
+    const box = this.root.querySelector('.test-status');
+    if (box) box.textContent = text;
   }
 
   // 存檔放在哪裡（標題畫面、存檔管理畫面）

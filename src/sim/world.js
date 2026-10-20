@@ -4,7 +4,7 @@ import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
 import { updateBullets } from './combat.js';
 import { makeItem } from './inventory.js';
-import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles } from './containers.js';
+import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles, rollExtras } from './containers.js';
 import { NPC_THROW_MIX } from '../data/loot.js';
 import { pruneNoises } from './noise.js';
 import { updatePlayer } from './player.js';
@@ -53,14 +53,15 @@ export function emptyInput() {
 // custom：測試用，直接給 { map, spawn, npcSpawns }，不跑地圖生成
 // opts.players：開局時放幾個玩家（單人遊戲 1 個；區網開房是 0 個，有人加入時再用 addPlayer 加）
 // opts.map：哪一張地圖（data/maps.js 的 id，沒給就是霧嵐林場）
+// opts.def：不在地圖清單裡的地圖（測試房間，src/sim/testroom.js；配 custom 用）。連線收到的 id 永遠變不成它
 export function createWorld(seed, custom, opts = {}) {
-  const mapId = cleanMapId(opts.map);
+  const mapId = opts.def ? opts.def.id : cleanMapId(opts.map);
   const gen = custom ?? generateFor(mapId, seed);
   gen.map.trackChanges = true;
   const world = {
     seed,
     mapId,
-    mapDef: mapDef(mapId), // 名字、出生點、撤離點、一局多久
+    mapDef: opts.def ?? mapDef(mapId), // 名字、出生點、撤離點、一局多久
     tick: 0,
     time: 0,
     map: gen.map,
@@ -262,6 +263,23 @@ function rollDrops(world, loot, def, ammoId, spawn) {
   return items;
 }
 const SCAV_KEY_CHANCE = 0.03;
+
+// 測試房間：在 (x, y) 叫一個敵人出來（主遊戲的敵人；殭屍模式的殭屍用 zombies.js 的 testZombie）。
+// 身上的東西照平常擲（開局時的額外掉落也是；用測試房間自己的亂數，不動到 world.rng）
+export function spawnEnemy(world, type, x, y, angle = 0) {
+  if (!Object.hasOwn(ENEMIES, type) || ENEMIES[type].horde) return null;
+  const def = ENEMIES[type];
+  world.testRng ??= new Rng((world.seed + 2468) >>> 0);
+  const rng = world.testRng;
+  const sp = { x, y, angle, type };
+  let e;
+  if (def.beast) {
+    e = addEntity(world, combatant(makeBeast(type, sp, rng)));
+    e.carry = rollDrops(world, rng, def, null, sp);
+  } else e = addEntity(world, combatant(makeHuman(world, rng, sp, type, rng)));
+  rollExtras(world, rng, { entities: [e] });
+  return e;
+}
 export const SCAV_KEYS = ['key_radar', 'key_bunker', 'key_sanatorium', 'key_magazine', 'key_tunnel'];
 
 // 加入一個玩家（開局時，或區網連線中途加入）。loadout：帶進來的裝備（會先檢查過）
@@ -463,7 +481,7 @@ export function stepWorldMulti(world, inputs) {
   for (const p of world.players) updatePlayer(world, p, inputs.get(p.id), SIM_DT);
   updateRaid(world, SIM_DT);
   for (const e of world.entities) {
-    if (e.kind === 'npc') {
+    if (e.kind === 'npc' && !e.frozen) { // frozen：測試房間叫出來「站著不動」的敵人
       if (e.horde) updateZombie(world, e, SIM_DT);
       else if (e.beast) updateBeast(world, e, SIM_DT);
       else updateNpc(world, e, SIM_DT);

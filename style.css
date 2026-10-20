@@ -601,6 +601,71 @@ body.playing {
   cursor: default;
 }
 
+/* 測試房間的面板（畫在商人面板的框裡） */
+.test-wrap {
+  min-width: 34em;
+  max-width: 46em;
+}
+
+.test-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+}
+
+.test-col h4 {
+  margin: 0.2em 0;
+  font-size: 0.8em;
+  opacity: 0.8;
+  font-weight: normal;
+}
+
+.test-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+}
+
+.test-label {
+  flex: none;
+  width: 6.5em;
+  white-space: nowrap;
+  font-size: 0.8em;
+  opacity: 0.75;
+}
+
+.test-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em;
+}
+
+.bench-go.test-btn {
+  padding: 0.2em 0.6em;
+  font-size: 0.82em;
+}
+
+.bench-go.test-btn.on {
+  border-color: #c8a24a;
+  color: #ffe08a;
+  background: #3a3020;
+}
+
+.grid.test-grid {
+  grid-template-columns: repeat(12, 2.6em);
+}
+
+.test-note {
+  font-size: 0.75em;
+  opacity: 0.65;
+  line-height: 1.5;
+}
+
+#menu .test-room-btn {
+  border-color: #4a6a8a;
+  color: #a8c8e8;
+}
+
 /* 撤離成功的結算 */
 #menu .extract h2 {
   color: #7af098;

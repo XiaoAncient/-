@@ -498,6 +498,7 @@ export function fractureChance(d, blast = false) {
 // 扣血、流血、受擊事件、死亡。近戰直接呼叫這個（無視護甲，也不會磨損護甲；砍在天生的硬皮上只有一半傷害）
 // info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, chip（不怕火的也扣：火焰塔打焚化爐屍）, blast（爆炸） }
 export function dealDamage(world, target, d, source, def, info = {}) {
+  if (world.test?.god && target.kind === 'player') d = 0; // 測試房間的「無敵」：照樣算打中（看得到、聽得到），只是不扣血、不流血、不骨折
   if (info.fire && target.fireImmune && !info.chip) return; // 殭屍模式的焚化爐屍：不怕火（火焰塔的「一下 1 點」除外）
   // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
   if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id && !(world.zm.ot?.ff > 0)) return;
@@ -565,6 +566,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
     type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true, fire: info.fire === true,
     x: target.x, y: target.y, fromX: target.lastHitFrom.x, fromY: target.lastHitFrom.y, tur: source.turret === true,
   });
+  if (world.test?.god && target.kind === 'player') return; // 測試房間的無敵：倒地的時候再被打也不會死
   // 靶場的靶：打不死、護甲打不壞
   if (target.kind === 'target') {
     target.hp = target.maxHp;
@@ -706,6 +708,7 @@ export function revive(world, t, by) {
 // 流血：每秒掉血，血流光就死
 export function bleedTick(world, e, dt) {
   if (!e.bleeding || e.dead) return;
+  if (world.test?.god && e.kind === 'player') return; // 測試房間的「無敵」：流血不扣血
   e.hp -= BLEED_RATE * dt;
   if (e.hp <= 0) {
     if (canDown(world, e)) down(world, e, null, null);

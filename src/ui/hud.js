@@ -648,9 +648,9 @@ export class Hud {
     const el = this.el;
     const p = world.player;
     const left = Math.ceil(timeLeft(world));
-    this.set('time', left, (v) => {
-      el.time.textContent = `剩餘 ${clock(v)}`;
-      el.time.classList.toggle('low', v <= 180);
+    this.set('time', world.test ? -1 : left, (v) => {
+      el.time.textContent = v < 0 ? '測試房間　P 打開測試面板' : `剩餘 ${clock(v)}`; // 測試房間：沒有時間限制
+      el.time.classList.toggle('low', v >= 0 && v <= 180);
     });
     this.set('warn5', left <= 300, (v) => v && left > 0 && this.toast('剩下 5 分鐘', '#e8c84a', 2.5));
     this.set('warn1', left <= 60, (v) => v && left > 0 && this.toast('剩下 1 分鐘！', '#e0443a', 2.5));
@@ -775,8 +775,8 @@ export class Hud {
       el.mag.classList.toggle('empty', v === 0);
     });
     // 背包裡還有幾發「現在裝的這一種」子彈（按 T 換子彈種類，數字會跟著變）
-    this.set('reserve', cw ? countOf(p, cw.inst.ammoId) : -1, (v) => {
-      el.reserve.textContent = v < 0 ? '' : ` / ${v}`;
+    this.set('reserve', cw ? (p.infiniteAmmo ? Infinity : countOf(p, cw.inst.ammoId)) : -1, (v) => { // 測試房間的「子彈無限」
+      el.reserve.textContent = v < 0 ? '' : v === Infinity ? ' / ∞' : ` / ${v}`;
     });
     this.set('reloading', p.reloadT > 0, (v) => {
       el.reloading.hidden = !v;

@@ -14,9 +14,11 @@ import { buyUpgrade, nextLevel } from '../sim/upgrades.js';
 import { readTabs, mapPage, guidePage } from './reader.js';
 import { insurable, premium, carried, insuredCount, insure, uninsure, claimInsurance, insMax, insRate } from '../sim/insurance.js';
 import { usedSlots } from '../sim/stash.js';
+import { TestPanel } from './testpanel.js';
 
 // 安全屋的面板：和商人交易（trade）、工作檯（bench：修理、升級安全屋）。
 // 安全屋是這台電腦自己跑的（不連線），面板直接改玩家的背包、倉庫和錢，改完由 main.js 存檔。
+// 測試房間的面板（test）也畫在這個框裡（內容在 ui/testpanel.js）
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -37,6 +39,8 @@ export class ShopUI {
     this.profile = null;
     this.confirm = null; // 賣貴的東西要按兩次：{ uid, until }
     this.tab = 'repair'; // 工作檯的分頁：repair 修理、affix 改造詞條、attach 配件、ammo 做子彈、dismantle 分解、upgrade 升級
+    this.test = new TestPanel(this); // 測試房間的面板
+    this.onTest = null; // 測試房間：開始殭屍模式的測試（main.js 設定）
     root.hidden = true;
     root.innerHTML = `
       <div class="shop-panel">
@@ -58,11 +62,15 @@ export class ShopUI {
     return !this.root.hidden;
   }
 
-  // mode：trade 商人、bench 工作檯、read 地圖桌和牆上的筆記（sub：'maps' 或 'guide'）
+  // mode：trade 商人、bench 工作檯、read 地圖桌和牆上的筆記（sub：'maps' 或 'guide'）、test 測試房間（sub：現在的世界）
   show(mode, sub) {
     this.mode = mode;
     this.tab = 'repair';
     if (mode === 'read') this.readTab = sub === 'guide' ? 'guide' : readTabs()[0][0];
+    if (mode === 'test') {
+      this.world = sub;
+      this.test.reset(sub);
+    }
     this.root.hidden = false;
     this.sig = '';
     this.say('');
@@ -83,6 +91,15 @@ export class ShopUI {
   update(world, profile) {
     this.world = world;
     this.profile = profile;
+    if (this.open && this.mode === 'test') {
+      if (!world.test) return this.close(); // 離開測試房間了
+      const sig = this.test.sig(world);
+      if (sig !== this.sig) {
+        this.sig = sig;
+        this.render();
+      }
+      return;
+    }
     if (!this.open || !world.safehouse) return;
     const p = world.player;
     const stash = world.stash;
@@ -128,6 +145,10 @@ export class ShopUI {
 
   render() {
     const E = this.el;
+    if (this.mode === 'test') {
+      this.hideTip();
+      return this.test.render(E, this.world);
+    }
     const p = this.world.player;
     const stash = this.world.stash;
     E.money.textContent = `你的錢：${money(this.profile.money)}`;
@@ -557,6 +578,12 @@ export class ShopUI {
     e.stopPropagation();
     const t = e.target.closest('[data-kind]');
     if (!t) return;
+    if (this.mode === 'test') {
+      if (this.world.test) this.test.click(t, this.world);
+      this.sig = ''; // 馬上重畫
+      if (this.open) this.update(this.world, this.profile);
+      return;
+    }
     const p = this.world.player;
     const stash = this.world.stash;
     const k = t.dataset.kind;
@@ -668,6 +695,14 @@ export class ShopUI {
     const p = this.world.player;
     const k = t.dataset.kind;
     const uid = Number(t.dataset.uid);
+    // 測試房間：拿得到的東西（只有格子有說明）
+    if (k === 'tgive' || k === 'tzgun') {
+      const id = t.dataset.id;
+      if (!Object.hasOwn(ITEMS, id)) return null;
+      const d = ITEMS[id];
+      return { it: { id, n: d.stack ?? 1, ...(d.cat === 'weapon' ? { mag: d.mag } : {}) }, price: k === 'tgive' ? '點一下放進背包' : '點一下拿這把槍' };
+    }
+    if (this.mode === 'test') return null;
     if (k === 'recipe') return Object.hasOwn(AMMO_RECIPES, t.dataset.id) ? { it: { id: t.dataset.id, n: Number(t.dataset.n) || 1 }, price: '' } : null;
     if (k === 'medrecipe') return Object.hasOwn(MED_RECIPES, t.dataset.id) ? { it: { id: t.dataset.id, n: Number(t.dataset.n) || 1 }, price: '' } : null;
     if (k === 'attrecipe' || k === 'attach') {

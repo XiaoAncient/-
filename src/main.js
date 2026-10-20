@@ -40,6 +40,7 @@ import { SPECIALS } from './data/specials.js';
 import { renderNews } from './ui/news.js';
 import { drawTitleArt } from './ui/titleart.js';
 import { inject, isNeedle } from './sim/stims.js';
+import { createTestRoom, createTestZombies, testPassword, respawnTester } from './sim/testroom.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
@@ -112,9 +113,13 @@ function mapImage(id) {
 }
 // 快捷欄（4～8）：存在存檔裡；背包介面用拖曳設定，點一下也能用
 inv.quick = {
-  get: () => (profile ? profile.quickbar : null),
+  get: () => quickbar(),
   set: (bar) => {
     if (!profile) return;
+    if (mode === 'test') {
+      testQuick = cleanQuickbar(bar); // 測試房間：只改這一次的，不存進存檔
+      return;
+    }
     profile.quickbar = cleanQuickbar(bar);
     saveProfile();
   },
@@ -163,6 +168,9 @@ let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
 const shop = new ShopUI(document.getElementById('shop'), icons);
 shop.onSay = (bad) => sound.ui(bad ? 'err' : 'ok'); // 商人、工作檯做完一件事：成功、不行的聲音
 shop.mapImage = mapImage; // 地圖桌：每張地圖的總覽圖
+shop.onTest = (what, opt) => {
+  if (what === 'zombies') startTestZombies(opt); // 測試面板：開始殭屍模式的測試
+};
 // 新手指引：畫面左邊列出現在可以做的事（設定裡可以關掉）
 const guide = new Guide(document.getElementById('hud'), settings, () => saveSettings(settings));
 let deployOpened = false; // 這次在安全屋有沒有走到出發的門（指引用）
@@ -189,6 +197,10 @@ function onAction(action, data = {}) {
   else if (action === 'zombieQuit') quitZombies();
   else if (action === 'zombieOvertime') forceOvertime();
   else if (action === 'zombieSpecial') forceSpecial(document.querySelector('.sp-test-kind')?.value);
+  else if (action === 'testRoom') openTestRoom();
+  else if (action === 'testEnter') tryTestPassword();
+  else if (action === 'testQuit') quitTest();
+  else if (action === 'testPanel') openTestPanel();
   else if (action === 'netGo') joinServer(Number(data.i));
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
   else if (action === 'lobbyStart' && net) net.start();
@@ -567,8 +579,10 @@ async function startSoloRaid(mapId) {
 async function startZombies() {
   if (mode !== 'safe' || !profile) return;
   cancelPendingJoin();
+  if (net) return; // 加入連線的回應已經到了：正在進那一局
   syncProfile(world, profile); // 安全屋裡的東西先存起來（出發的時候本來就會存）
   await saveProfile(true);
+  if (net || mode !== 'safe') return; // 存檔的時候進了別的地方
   world = createWorld(randomSeed(), null, { map: ZOMBIE_MAP });
   zombieStart();
   enterRaid('solo');
@@ -591,6 +605,93 @@ function quitZombies() {
   toSafehouse('離開了殭屍模式');
 }
 
+// ---------- 測試房間（要密碼；只在這台電腦上跑，不標記「在一局裡」，存檔不會變。src/sim/testroom.js） ----------
+
+let testUnlocked = false; // 這次打開遊戲輸入過密碼了（重新整理網頁要再輸入一次）
+let testQuick = null; // 測試房間裡的快捷欄（進去時照存檔的；裡面改了不會存回去）
+
+// 現在的快捷欄
+function quickbar() {
+  if (mode === 'test') return testQuick;
+  return profile ? profile.quickbar : null;
+}
+
+// 出發畫面的「測試房間」：還沒輸入過密碼先問密碼；測試房間裡（暫停選單、殭屍模式的結算）：重新開始一間
+function openTestRoom() {
+  if (mode === 'test') return startTestRoom();
+  if (mode !== 'safe' || !profile) return;
+  if (testUnlocked) return startTestRoom();
+  menu.setTestStatus('');
+  const box = document.querySelector('.test-pw');
+  if (box) box.value = '';
+  menu.push('testpw');
+  box?.focus();
+}
+
+function tryTestPassword() {
+  const box = document.querySelector('.test-pw');
+  if (!testPassword(box ? box.value : '')) {
+    menu.setTestStatus('密碼不對');
+    sound.ui('err');
+    box?.select();
+    return;
+  }
+  testUnlocked = true;
+  if (box) box.value = '';
+  startTestRoom();
+}
+document.querySelector('.test-pw')?.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  tryTestPassword();
+});
+
+// 帶著身上的裝備進去（和出發一樣）；裡面拿到、用掉、死掉都不會存回去
+async function startTestRoom() {
+  if ((mode !== 'safe' && mode !== 'test') || !profile) return;
+  cancelPendingJoin();
+  if (net) return; // 加入連線的回應已經到了：正在進那一局
+  if (mode === 'safe') {
+    testQuick = [...profile.quickbar];
+    if (world.safehouse) {
+      syncProfile(world, profile); // 安全屋裡的東西先存起來（出發的時候本來就會存）
+      await saveProfile(true);
+    }
+    if (net || mode !== 'safe') return; // 存檔的時候進了別的地方
+  }
+  world = createTestRoom(randomSeed(), { loadout: profile.loadout, upgrades: profile.upgrades });
+  enterRaid('test');
+  hud.toast('測試房間：P 打開測試面板（東西帶不出去，存檔不會變）', '#8ad4f8', 5);
+}
+
+// 測試面板的「殭屍模式」：從第幾回合、幾分開始（不記最高紀錄）
+function startTestZombies(opt) {
+  if (mode !== 'test' || !world.test) return;
+  shop.close();
+  world = createTestZombies(randomSeed(), opt);
+  zombieStart();
+  enterRaid('test');
+  hud.toast('殭屍模式的測試：P 打開測試面板（不記最高紀錄）', '#8ad4f8', 5);
+}
+
+function quitTest() {
+  if (mode !== 'test') return;
+  toSafehouse('離開了測試房間');
+}
+
+// 暫停選單的「測試面板」：先打開面板再回到遊戲（面板開著就不會鎖滑鼠）
+function openTestPanel() {
+  if (mode !== 'test' || !world.test || world.player.dead) return;
+  shop.show('test', world);
+  resume();
+}
+
+// 測試房間裡死了：在出生點重來（帶進來的裝備；屍體留在原地）
+function testRespawn() {
+  respawnTester(world, { loadout: profile?.loadout, upgrades: profile?.upgrades });
+  hud.toast('重來了：屍體在原地，東西可以去撿回來', '#8ad4f8', 2.5);
+}
+
 // 殭屍模式結束（全滅、撐過最後一回合、連線結束）：結算畫面，記最高紀錄（存在這個瀏覽器裡，和存檔分開）
 function showZombieEnd() {
   state = 'dead';
@@ -598,7 +699,7 @@ function showZombieEnd() {
   for (const b of document.querySelectorAll('.spectate-btn')) b.hidden = true;
   menu.setDeath('', '', '', o.title || '殭屍模式結束', o.reason || '');
   const zm = world.zm;
-  if (zm && !zombieRecorded) {
+  if (zm && !zombieRecorded && !world.test) { // 測試房間的殭屍模式不記
     zombieRecorded = true;
     const won = zm.over ? zm.over.won === true : zm.overWon === 1;
     const { rec, isNew } = recordZombieGame({ coop: mode === 'net', round: zm.round, kills: world.player.zkills ?? 0, won });
@@ -826,7 +927,7 @@ function pause() {
   const spBox = document.querySelector('.sp-test');
   if (spBox) spBox.hidden = !(world.zm && (mode === 'solo' || (mode === 'net' && Boolean(net?.hostKey)))); // 特殊回合測試：和加班的一樣
   setPlaying(false);
-  if (mode === 'solo') sound.suspend(); // 連線中、安全屋不暫停聲音
+  if (mode === 'solo' || mode === 'test') sound.suspend(); // 連線中、安全屋不暫停聲音
   else if (net) net.sendInput(emptyInput()); // 連線中：馬上放開所有按鍵
   input.releaseLock();
 }
@@ -897,7 +998,8 @@ function downedMate(world, p) {
 
 // 快捷欄：用背包裡的那一種醫療用品（送出去的是「使用這一件」，連線時房主照樣會檢查）
 function quickUse(k) {
-  const id = profile && profile.quickbar ? profile.quickbar[k] : null;
+  const bar = quickbar();
+  const id = bar ? bar[k] : null;
   const p = world.player;
   if (!id || p.dead) return;
   const it = p.inv.find((s) => s.id === id);
@@ -1014,6 +1116,15 @@ window.addEventListener('keydown', (e) => {
   if (state === 'playing' && world.zm && net && world.player.dead && !world.player.result) {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') net.watch(-1);
     else if (e.code === 'ArrowRight' || e.code === 'KeyD') net.watch(1);
+  }
+  // 測試房間：P 打開、關掉測試面板
+  if (e.code === 'KeyP' && state === 'playing' && world.test) {
+    if (shop.open && shop.mode === 'test') {
+      shop.close();
+      input.requestLock();
+    } else if (!shop.open && !inv.open && !world.player.dead) shop.show('test', world);
+    input.consume(e.code);
+    return;
   }
   // 商人、工作檯的面板：ESC、E、Tab 關閉
   if (shop.open && state === 'playing' && (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Tab')) {
@@ -1206,6 +1317,8 @@ function startLoop() {
           zombieEndAt ||= now;
           if (now - zombieEndAt > 2500) showZombieEnd();
         }
+      } else if (world.test) {
+        if (state === 'playing' && world.player.dead && world.time - world.player.deathTime > 1.5) testRespawn(); // 測試房間：死了就重來
       } else if (state === 'playing' && world.over && world.over.extracted) showExtract();
       else if (state === 'playing' && world.over && world.time - world.player.deathTime > 1.2) showDeath();
     }
@@ -1249,7 +1362,7 @@ function startLoop() {
     world.viewer = (state === 'spectate' || zdead) && world.watch ? world.byId.get(world.watch.id) ?? null : null;
     renderer.pingWheel = state === 'playing' && !uiOpen ? input.pingWheel() : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
-    if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? profile.quickbar : null, pings: renderer.pings.list }));
+    if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? quickbar() : null, pings: renderer.pings.list }));
     guard(() => updateGuide(dt, uiOpen));
   };
   requestAnimationFrame(frame);
@@ -1346,9 +1459,18 @@ function runAutotest() {
         renderDeploy();
       }
     }
+    // 測試房間：testroom=1（testpanel=items、enemies、self、zstart 打開測試面板的那一頁）；testzombie=回合：殭屍模式的測試
+    if (params.get('testroom') === '1' || params.has('testzombie')) {
+      profile = profile ?? newProfile();
+      world = params.has('testzombie') ? createTestZombies(1, { round: num('testzombie', 10), pts: 50000, doors: true, power: true }) : createTestRoom(1, { loadout: profile.loadout, upgrades: profile.upgrades });
+      mode = 'test';
+      renderer.setWorld(world);
+      hud.setWorld(world);
+      menu.setMode('test', '', Boolean(world.zm));
+    }
     const p = world.player;
-    p.x = p.px = num('x', world.safehouse ? p.x : 60.5);
-    p.y = p.py = num('y', world.safehouse ? p.y : 62.5);
+    p.x = p.px = num('x', world.safehouse || world.test ? p.x : 60.5);
+    p.y = p.py = num('y', world.safehouse || world.test ? p.y : 62.5);
     const wid = params.get('weapon');
     if (wid && WEAPONS[wid]) {
       p.weapons[0] = makeItem(world, wid);
@@ -1547,6 +1669,13 @@ function runAutotest() {
       }
     }
     hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile ? profile.money : null, quick: profile ? profile.quickbar : null });
+    // testpanel=items、enemies、self、zstart（殭屍模式的測試：zombie、zguns）：打開測試面板的那一頁
+    if (params.has('testpanel') && world.test) {
+      shop.show('test', world);
+      if (['items', 'enemies', 'self', 'zstart', 'zombie', 'zguns'].includes(params.get('testpanel'))) shop.test.tab = params.get('testpanel');
+      if (params.has('cat')) shop.test.cat = params.get('cat');
+      shop.update(world, profile);
+    }
     // 介面檢查：inv=1 打開背包；loot=N 搜最近的箱子並先揭露 N 件；allitems=1 把所有物品擺出來看圖示
     if (params.get('allitems') === '1') {
       // items=a,b,c：只擺這幾樣（看新圖示用）

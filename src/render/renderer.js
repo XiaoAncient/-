@@ -234,10 +234,11 @@ export class Renderer {
     this.drawFires(ox, oy); // 汽油彈的火：地面上（角色站在火裡；看不到的地方被黑暗蓋住）
 
     // 2) 視線
-    // 安全屋：自己家裡整間都看得到（沒有視野錐）
-    const narrow = world.safehouse ? 1 : stimMul(p, 'view'); // 專注針的副作用：視野變窄
-    const range = (world.safehouse ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * (gun?.viewMul ?? 1)) * this.specialView() * narrow; // 濃霧、停電：看得比較近
-    const half = world.safehouse ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg * (gun?.coneMul ?? 1)) * Math.PI * narrow) / 360;
+    // 安全屋：自己家裡整間都看得到（沒有視野錐）；測試房間的「全亮」也是
+    const open = world.safehouse || world.test?.see;
+    const narrow = open ? 1 : stimMul(p, 'view'); // 專注針的副作用：視野變窄
+    const range = (open ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * (gun?.viewMul ?? 1)) * this.specialView() * narrow; // 濃霧、停電：看得比較近
+    const half = open ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg * (gun?.coneMul ?? 1)) * Math.PI * narrow) / 360;
     const t0 = performance.now();
     const vis = computeVisibility(map, px, py, range);
     this.stats.visMs = this.stats.visMs * 0.9 + (performance.now() - t0) * 0.1;

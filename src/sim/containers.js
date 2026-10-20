@@ -263,6 +263,31 @@ export function setupContainers(world, rng) {
   }
 }
 
+// 測試房間：地圖上的箱子全部重新裝滿（重新擲，要重新搜；開局時的額外掉落也照擲）
+export function restockContainers(world, rng) {
+  const list = [];
+  for (const c of world.containers) {
+    if (c.tile === undefined || !Object.hasOwn(CONTAINERS, c.kind)) continue;
+    c.items = rollContents(world, rng, c.kind);
+    c.revealed = 0;
+    c.searchT = 0;
+    list.push(c);
+  }
+  rollExtras(world, rng, { containers: list });
+  return list.length;
+}
+
+// 開局之後才加進來的敵人、箱子（測試房間）：照開局時的順序把額外的掉落（配件、做子彈的素材、夾板和投擲物、新槍、
+// 做醫療品的素材、針劑）擲一次。只看給的這些敵人、箱子（別的不會多拿一份）；物品編號照樣接著世界的往下編
+export function rollExtras(world, rng, { entities = [], containers = [] } = {}) {
+  const view = Object.create(world, {
+    entities: { value: entities },
+    containers: { value: containers },
+    nextUid: { get: () => world.nextUid, set: (v) => { world.nextUid = v; } },
+  });
+  for (const pass of [rollAttachments, rollCraftLoot, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles]) pass(view, rng);
+}
+
 // 敵人身上帶的東西（生成時就決定好）：子彈和雜物；武器、護甲是身上裝備的那些
 // ammoId：沒有槍的（野獸）是 null　table：雜物的掉落表（loot.js 的 CARRY）
 export function rollNpcCarry(world, rng, ammoId, table = NPC_CARRY) {

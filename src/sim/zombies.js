@@ -145,7 +145,7 @@ export { DROP_KINDS, DROP_NAMES }; // 掉落道具（data/asylum.js）
 const NUKE = { id: -2, kind: 'env', name: '全場爆炸', x: 0, y: 0 };
 const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
 
-const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2 };
+export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2 };
 const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35 }; // 一下咬多少（100 血：被咬 3 下倒地）
 const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3 }; // 爬窗戶要幾秒
 const LEAP_DEFS = {};
@@ -2507,6 +2507,33 @@ export function zombiesLeft(world) {
 }
 
 // 測試、除錯用：直接跳到第幾回合
+// 測試房間：在 (x, y) 叫一隻殭屍（照這一回合的生命、速度、傷害；種類是 HP_MUL 裡的那些，Boss 另外叫）
+export function testZombie(world, type, x, y) {
+  const zm = world.zm;
+  if (!zm || !Object.hasOwn(HP_MUL, type)) return null;
+  const r = Math.max(1, zm.round);
+  const e = addEntity(world, combatant(makeBeast(type, { x, y, angle: 0 }, zm.rng)));
+  const hp = Math.max(1, Math.round(roundHp(r) * HP_MUL[type]));
+  Object.assign(e, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x, y, t: world.time } });
+  traits(e, type);
+  e.speed = e.baseSpeed = speedFor(type, zm.rng, r);
+  return e;
+}
+
+// 測試房間：手上那把槍強化一次（不用電、不用分數）。回傳錯誤訊息（成功是 null）
+export function testPap(world, p) {
+  const cw = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
+  if (!cw) return '手上要拿著槍';
+  const lv = papLevel(cw);
+  if (lv >= PAP.length) return '這把已經強化到最高了';
+  cw.pap = lv + 1;
+  cw.mag = fullMag(cw);
+  if (p.reloadSlot === p.slot) p.reloadT = 0;
+  fillAmmo(world, p, cw.id);
+  world.events.push({ type: 'zpap', id: p.id, weapon: cw.id, level: lv + 1 });
+  return null;
+}
+
 export function skipToRound(world, r) {
   const zm = world.zm;
   for (const e of world.entities) if (e.horde && !e.dead) e.despawn = true;
