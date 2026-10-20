@@ -1,11 +1,12 @@
 import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, attValue } from '../data/attachments.js';
-import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance } from '../data/items.js';
+import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance, MEDS } from '../data/items.js';
 import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
 import { containerName } from '../sim/containers.js';
 import { usedSlots } from '../sim/stash.js';
 import { weaponStats, meleeStats, armorSpeedMul } from '../sim/stats.js';
 import { affixText } from '../data/affixes.js';
 import { sellPrice } from '../sim/trader.js';
+import { stimText } from '../sim/stims.js';
 
 // 背包與搜刮介面。介面不直接改遊戲資料：點擊只會產生「指令」，下一個遊戲步交給遊戲邏輯處理。
 
@@ -42,6 +43,9 @@ function el(tag, cls, text) {
 }
 
 // 物品的說明文字（滑鼠移上去時顯示；商人、工作檯的面板也用）
+// 快捷欄可以放的：所有醫療品、針劑
+const QUICK_MEDS = Object.keys(MEDS).filter((id) => !ITEMS[id].zombieOnly);
+
 export function describe(it) {
   const d = ITEMS[it.id];
   const lines = [];
@@ -90,6 +94,13 @@ export function describe(it) {
   } else if (d.cat === 'repair') {
     lines.push(`修${d.target === 'armor' ? '防彈衣' : '頭盔'}　回復 ${d.amount} 點耐久　使用 ${d.use} 秒`);
     lines.push(`每次修補最大耐久會少一點（修補量的 ${Math.round(REPAIR_MAX_LOSS * 100)}%）`);
+  } else if (d.cat === 'med' && d.stim) {
+    // 針劑：打下去馬上、效果、副作用
+    const t = stimText(d);
+    lines.push(`打針 ${d.use} 秒（照常走路，開槍會中斷）`);
+    if (t.now) lines.push(t.now);
+    lines.push(t.effect);
+    if (t.side) lines.push(t.side);
   } else if (d.cat === 'med') {
     const parts = [`使用 ${d.use} 秒`];
     if (d.heal) parts.push(`回復 ${d.heal}`);
@@ -137,8 +148,13 @@ export class InventoryUI {
             <button class="take-all">全部拿走</button> <button class="sort-btn sort-loot" hidden>整理</button>
           </div>
           <div class="quick-row" hidden>
-            <h3>快捷欄 <span class="sec-note">按 4～8 使用；把醫療用品拖到這裡，右鍵清掉</span></h3>
+            <h3>快捷欄 <span class="sec-note">按 4～8 使用；把醫療用品拖到這裡，右鍵清掉</span> <button class="sort-btn quick-edit">編輯</button></h3>
             <div class="grid quick-grid"></div>
+            <div class="quick-pick" hidden>
+              <div class="sec-note qp-note"></div>
+              <div class="grid qp-grid"></div>
+              <button class="sort-btn qp-clear">清空這一格</button> <button class="sort-btn qp-done">完成</button>
+            </div>
           </div>
         </section>
       </div>
@@ -153,6 +169,10 @@ export class InventoryUI {
       secGrid: $('.sec-grid'),
       quickRow: $('.quick-row'),
       quickGrid: $('.quick-grid'),
+      quickEdit: $('.quick-edit'),
+      quickPick: $('.quick-pick'),
+      qpNote: $('.qp-note'),
+      qpGrid: $('.qp-grid'),
       side: $('.inv-side'),
       other: $('.loot-part'),
       otherTitle: $('.other-title'),
@@ -165,6 +185,7 @@ export class InventoryUI {
     this.press = null; // 左鍵按下去還沒放開：放開時沒拖動就當成點一下
     this.drag = null; // 正在拖曳：{ src, it, ghost }
     this.quick = null; // 快捷欄：{ get() → 5 格的 id, set(bar), use(格) }，main.js 設定
+    this.qedit = null; // 正在編輯快捷欄：選了第幾格（null：沒在編輯）
     root.addEventListener('mousedown', (e) => this.onDown(e));
     root.addEventListener('mousemove', (e) => this.onHover(e));
     root.addEventListener('mouseleave', () => this.hideTip());
@@ -210,6 +231,7 @@ export class InventoryUI {
       this.hideTip();
       this.cancelDrag();
       this.sig = '';
+      this.qedit = null;
       return;
     }
     // 內容有變才重畫，不然每一幀都重建畫面太浪費
@@ -224,6 +246,7 @@ export class InventoryUI {
       c ? [c.id, c.revealed, c.items.map((s) => (s ? [s.uid, s.n, s.mag, s.att] : null))] : null,
       p.using?.uid ?? null,
       this.quickBar(),
+      this.qedit,
     ]);
     if (sig !== this.sig) {
       this.sig = sig;
@@ -275,6 +298,7 @@ export class InventoryUI {
       d.dataset.q = String(k);
     }
     d.append(el('span', 'q-key', String(k + 4)));
+    if (this.qedit === k) d.classList.add('q-sel');
     return d;
   }
 
@@ -306,6 +330,18 @@ export class InventoryUI {
     const bar = this.quickBar();
     E.quickRow.hidden = !bar;
     if (bar) E.quickGrid.replaceChildren(...bar.map((id, k) => this.quickCell(id, k, p)));
+    // 編輯快捷欄：選一格，下面列出所有醫療品、針劑（背包裡沒有也可以先放）
+    const editing = Boolean(bar) && this.qedit !== null;
+    E.quickEdit.textContent = editing ? '完成' : '編輯';
+    E.quickPick.hidden = !editing;
+    if (editing) {
+      E.qpNote.textContent = `第 ${this.qedit + 4} 格要放什麼？點一下放進去（背包裡沒有也可以先放）；點上面的格子換一格`;
+      E.qpGrid.replaceChildren(...QUICK_MEDS.map((id) => {
+        const d = this.cell({ id, n: 1, uid: -3 }, { kind: 'qpick', id });
+        if (bar[this.qedit] === id) d.classList.add('q-cur');
+        return d;
+      }));
+    }
 
     E.other.hidden = !c;
     E.side.hidden = !c && !this.quickBar();
@@ -359,6 +395,7 @@ export class InventoryUI {
       const id = this.quickBar()?.[Number(cell.dataset.q)];
       return id ? { id, n: 1 } : null;
     }
+    if (k === 'qpick') return Object.hasOwn(MEDS, cell.dataset.id) ? { id: cell.dataset.id, n: 1 } : null;
     return null;
   }
 
@@ -405,6 +442,25 @@ export class InventoryUI {
     if (e.target.closest('.take-all')) {
       const c = this.looting();
       if (e.button === 0 && c) this.queue.push({ op: 'takeAll', c: c.id });
+      return;
+    }
+    // 編輯快捷欄：編輯／完成、清空這一格、點下面的醫療品放進選的那一格；點空的格子（或編輯中點格子）選那一格
+    if (e.target.closest('.quick-edit, .qp-done')) {
+      if (e.button === 0) this.qedit = this.qedit === null && !e.target.closest('.qp-done') ? 0 : null;
+      return;
+    }
+    if (e.target.closest('.qp-clear')) {
+      if (e.button === 0 && this.qedit !== null) this.setQuick(this.qedit, null);
+      return;
+    }
+    const pick = e.target.closest('[data-kind="qpick"]');
+    if (pick) {
+      if (e.button === 0 && this.qedit !== null && Object.hasOwn(MEDS, pick.dataset.id)) this.setQuick(this.qedit, pick.dataset.id);
+      return;
+    }
+    const qc = e.target.closest('[data-kind="quick"]');
+    if (qc && e.button === 0 && (this.qedit !== null || !this.quickBar()?.[Number(qc.dataset.q)])) {
+      this.qedit = Number(qc.dataset.q);
       return;
     }
     const src = this.sourceAt(e.target);
@@ -654,7 +710,8 @@ export class InventoryUI {
         ...(cell && cell.dataset.kind === 'sec' ? [el('div', 't-sub', '在安全包裡：死了也帶得出去。點一下拿回背包')] : []),
         ...(cell && ['inv', 'slot', 'loot'].includes(cell.dataset.kind) && d.cat === 'weapon' && it.mag > 0 ? [el('div', 't-sub', `Ctrl＋點：退彈（${it.mag} 發退到背包）`)] : []),
         ...(it.ins ? [el('div', 't-sub', '已保險（這一局）：死掉、失蹤會送回來，被別人撿走就回不來')] : []),
-        ...(cell && cell.dataset.kind === 'quick' ? [el('div', 't-sub', `快捷欄：按 ${Number(cell.dataset.q) + 4} 或點一下使用（用背包裡的），右鍵清掉`)] : []),
+        ...(cell && cell.dataset.kind === 'quick' ? [el('div', 't-sub', `快捷欄：按 ${Number(cell.dataset.q) + 4} 或點一下使用（用背包裡的），右鍵清掉；按「編輯」換別的`)] : []),
+        ...(cell && cell.dataset.kind === 'qpick' && this.qedit !== null ? [el('div', 't-sub', `點一下放進快捷欄第 ${this.qedit + 4} 格`)] : []),
         el('div', 't-desc', d.desc),
       );
     }

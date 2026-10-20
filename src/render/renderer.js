@@ -28,6 +28,7 @@ import { Pings } from './pings.js';
 import { Speech } from './speech.js';
 import { SPECIALS } from '../data/specials.js';
 import { colorOf } from '../data/players.js';
+import { stimMul } from '../sim/stims.js';
 
 const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
 const TAU = Math.PI * 2;
@@ -208,8 +209,9 @@ export class Renderer {
 
     // 2) 視線
     // 安全屋：自己家裡整間都看得到（沒有視野錐）
-    const range = (world.safehouse ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * (gun?.viewMul ?? 1)) * this.specialView(); // 濃霧、停電：看得比較近
-    const half = world.safehouse ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg * (gun?.coneMul ?? 1)) * Math.PI) / 360;
+    const narrow = world.safehouse ? 1 : stimMul(p, 'view'); // 專注針的副作用：視野變窄
+    const range = (world.safehouse ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * (gun?.viewMul ?? 1)) * this.specialView() * narrow; // 濃霧、停電：看得比較近
+    const half = world.safehouse ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg * (gun?.coneMul ?? 1)) * Math.PI * narrow) / 360;
     const t0 = performance.now();
     const vis = computeVisibility(map, px, py, range);
     this.stats.visMs = this.stats.visMs * 0.9 + (performance.now() - t0) * 0.1;

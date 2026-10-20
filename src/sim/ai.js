@@ -12,6 +12,7 @@ import { smokeBlocks, inFire } from './throwables.js';
 import { zoneOf } from './zones.js';
 import { usePortal, nextPortal, followTrail } from './portals.js';
 import { say } from './voice.js';
+import { npcInject, updateStims } from './stims.js';
 
 // 拾荒者 AI。狀態：
 //   idle 站著張望 → patrol 在家附近閒晃
@@ -71,6 +72,7 @@ export function pickTarget(world, e) {
 export function updateNpc(world, e, dt) {
   if (e.dead) return;
   updateWeaponTimers(world, e, dt);
+  updateStims(world, e, dt); // 針劑的時間：被閃到、躲火的時候也照樣在走
   if (e.nadeCd > 0) e.nadeCd -= dt;
   const wasBlind = (e.blindT ?? 0) > 0;
   if (wasBlind) e.blindT = Math.max(0, e.blindT - dt);
@@ -98,6 +100,11 @@ export function updateNpc(world, e, dt) {
     const moved = Math.hypot(e.x - bx, e.y - by);
     e.moveSpeed = moved / dt;
     stepNoise(world, e, moved, NOISE.jog);
+    return;
+  }
+  // 針劑：傭兵、Boss 血掉到一半左右打一針（0.5 秒站著不開槍）
+  if (npcInject(world, e, dt)) {
+    e.moveSpeed = 0;
     return;
   }
   let { p, sees } = pickTarget(world, e);

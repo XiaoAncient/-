@@ -198,6 +198,9 @@ function gearIcon(id) {
   });
 }
 
+// 針劑裡的藥的顏色
+const NEEDLE_COLOR = { med_regen: '#4ac86a', med_morphine: '#5a9ae8', med_adrenaline: '#d84a3a', med_guard: '#d8b030', med_focus: '#a86ae0', med_undying: '#e8702a' };
+
 function medIcon(id) {
   return draw((p) => {
     const cross = (cx, cy, c) => {
@@ -209,11 +212,6 @@ function medIcon(id) {
         E(p, 8, 8, 5, 5, '#e8e4d8');
         E(p, 8, 8, 2, 2, '#b8b4a8');
         R(p, 10, 11, 4, 2, '#e8e4d8');
-        break;
-      case 'med_painkiller':
-        R(p, 5, 5, 6, 9, '#d88a3a');
-        R(p, 5, 3, 6, 2, '#e8e4d8');
-        R(p, 6, 8, 4, 3, '#f0ece0');
         break;
       case 'med_firstaid':
         R(p, 2, 4, 12, 9, '#c8453a');
@@ -232,20 +230,24 @@ function medIcon(id) {
         P(p, 7, 8, '#e8d040');
         P(p, 8, 8, '#e8d040');
         break;
+      case 'med_regen':
+      case 'med_morphine':
       case 'med_adrenaline':
-        // 腎上腺素：針筒
+      case 'med_guard':
+      case 'med_focus':
+      case 'med_undying': {
+        // 針劑：斜放的針筒，裡面的藥一種一個顏色（續命針多一圈金色）
         for (let i = 0; i < 9; i++) R(p, 3 + i, 11 - i, 2, 2, '#e8e4d8');
-        for (let i = 2; i < 7; i++) R(p, 3 + i, 11 - i, 2, 2, '#d84a3a');
+        for (let i = 2; i < 7; i++) R(p, 3 + i, 11 - i, 2, 2, NEEDLE_COLOR[id]);
         P(p, 13, 2, '#c8c8c8');
         P(p, 14, 1, '#c8c8c8');
         R(p, 2, 12, 2, 2, '#6a6a6a');
+        if (id === 'med_undying') {
+          R(p, 9, 4, 2, 2, '#f0c040');
+          R(p, 4, 9, 2, 2, '#f0c040');
+        }
         break;
-      case 'med_tourniquet':
-        // 止血帶：黑色帶子、灰色扣環、紅色拉片
-        R(p, 2, 7, 12, 3, '#2a2a2a');
-        R(p, 10, 6, 3, 5, '#8a8a8a');
-        R(p, 3, 6, 2, 5, '#c8453a');
-        break;
+      }
       case 'med_splint':
         // 夾板：兩片木條，中間綁著白色繃帶
         R(p, 4, 2, 3, 12, '#b89a6a');

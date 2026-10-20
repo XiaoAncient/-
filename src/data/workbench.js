@@ -67,12 +67,14 @@ export const ATT_RECIPES = {
 export const MED_RECIPES = {
   med_bandage: { lv: 1, n: 2, money: 100, mats: { loot_cloth: 2 } },
   med_splint: { lv: 1, n: 1, money: 60, mats: { loot_cloth: 1, loot_tape: 1 } },
-  med_tourniquet: { lv: 1, n: 1, money: 160, mats: { loot_cloth: 2, loot_tape: 1 } },
-  med_painkiller: { lv: 2, n: 1, money: 220, mats: { loot_herb: 2 } },
+  med_regen: { lv: 2, n: 1, money: 320, mats: { loot_herb: 2, loot_alcohol: 1 } },
+  med_morphine: { lv: 2, n: 1, money: 300, mats: { loot_herb: 3 } },
   med_energy: { lv: 2, n: 1, money: 140, mats: { loot_herb: 3 } },
   med_firstaid: { lv: 2, n: 1, money: 360, mats: { med_bandage: 2, loot_alcohol: 1 } },
   med_military: { lv: 3, n: 1, money: 1860, mats: { med_firstaid: 1, loot_chem: 1, loot_alcohol: 1 } },
   med_adrenaline: { lv: 3, n: 1, money: 1280, mats: { loot_chem: 2 } },
+  med_guard: { lv: 3, n: 1, money: 950, mats: { loot_chem: 2, loot_alcohol: 1 } },
+  med_focus: { lv: 3, n: 1, money: 850, mats: { loot_chem: 1, loot_herb: 3 } },
   med_surgery: { lv: 3, n: 1, money: 2600, mats: { med_military: 1, loot_chem: 2, loot_alcohol: 2 } },
 };
 

@@ -4,7 +4,7 @@ import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
 import { updateBullets } from './combat.js';
 import { makeItem } from './inventory.js';
-import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats } from './containers.js';
+import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles } from './containers.js';
 import { NPC_THROW_MIX } from '../data/loot.js';
 import { pruneNoises } from './noise.js';
 import { updatePlayer } from './player.js';
@@ -127,9 +127,10 @@ export function createWorld(seed, custom, opts = {}) {
   setupContainers(world, new Rng((seed + 4242) >>> 0));
   rollAttachments(world, new Rng((seed + 6161) >>> 0)); // 武器配件（獨立的亂數）
   rollCraftLoot(world, new Rng((seed + 5151) >>> 0)); // 做子彈的素材（獨立的亂數）
-  rollExtraGear(world, new Rng((seed + 7171) >>> 0)); // 夾板、止血帶、閃光彈、汽油彈（獨立的亂數）
+  rollExtraGear(world, new Rng((seed + 7171) >>> 0)); // 夾板、閃光彈、汽油彈（獨立的亂數）
   rollNewFinds(world, new Rng((seed + 9191) >>> 0)); // 0.25 的新槍、榴彈發射器、40mm、新貴重品（獨立的亂數）
   rollMedMats(world, new Rng((seed + 3737) >>> 0)); // 0.39 做醫療品的素材（獨立的亂數）
+  rollNeedles(world, new Rng((seed + 6363) >>> 0)); // 0.48 針劑（獨立的亂數）
   setupRaid(world);
   return world;
 }
@@ -295,7 +296,9 @@ export function addPlayer(world, opts = {}) {
     blind: null, // 被閃光彈閃到：{ t 還剩幾秒, max }
     burn: null, // 身上著火（汽油彈）：{ t 還剩幾秒, ... }
     using: null, // 正在使用的醫療品
-    regen: null, // 慢慢回血（止痛藥）
+    regen: null, // 慢慢回血（繃帶）
+    stims: [], // 作用中的針劑 [{ id, t }]（src/sim/stims.js）
+    sides: [], // 針劑的副作用 [{ id, t }]
     looting: null, // 正在搜的容器 id
     extractT: 0, // 在撤離點裡站了幾秒
     extractId: null,

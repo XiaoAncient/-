@@ -338,18 +338,18 @@ test('背包滿格也能換子彈種類：先裝新的，舊的剛好放回空�
   assert.ok(!world.containers.some((c) => c.kind === 'pile'));
 });
 
-test('連吃兩顆止痛藥，回血會累加不會被蓋掉', () => {
+test('連用兩個繃帶，回血會累加不會被蓋掉', () => {
   const world = arena();
   const p = world.player;
   p.hp = 20;
-  p.inv = [makeItem(world, 'med_painkiller', 2)];
-  const pk = p.inv[0].uid;
-  act(world, { op: 'use', uid: pk });
-  step(world, {}, 60 * 1 + 2);
-  act(world, { op: 'use', uid: pk });
-  step(world, {}, 60 * 1 + 2);
-  step(world, {}, 60 * 13);
-  assert.ok(p.hp >= 20 + 49, `hp ${p.hp.toFixed(1)}`);
+  p.inv = [makeItem(world, 'med_bandage', 2)];
+  const bd = p.inv[0].uid;
+  act(world, { op: 'use', uid: bd });
+  step(world, {}, 60 * 2 + 2);
+  act(world, { op: 'use', uid: bd });
+  step(world, {}, 60 * 2 + 2);
+  step(world, {}, 60 * 11);
+  assert.ok(p.hp >= 20 + 29, `hp ${p.hp.toFixed(1)}`);
 });
 
 test('丟掉正在用的醫療品會中斷治療', () => {

@@ -338,19 +338,27 @@ export const GEAR = {
 };
 
 // 醫療品。use：使用秒數　heal：立即回血　regen/regenTime：在幾秒內慢慢回多少血　stopBleed：止血
-// boost：提神（time 秒內 free 奔跑不耗體力、regen 體力回復倍率）　stamina：立刻回滿體力　fixBone：治好骨折。H 鍵快速治療不會挑提神的東西
-// noPool：不參加箱子的類別抽籤（另外擲，見 data/loot.js 的 EXTRA_GEAR），原本的掉落率不變
+// boost：提神（time 秒內 free 奔跑不耗體力、regen 體力回復倍率）　stamina：立刻回滿體力　fixBone：治好骨折。H 鍵快速治療不會挑提神的東西、針劑
+// noPool：不參加箱子的類別抽籤（另外擲，見 data/loot.js 的 EXTRA_GEAR、NEEDLE_*），原本的掉落率不變
 export const MEDS = {
   med_bandage: { name: '繃帶', rarity: 'common', stack: 5, use: 2, regen: 15, regenTime: 10, stopBleed: true, value: 60, desc: '止血，10 秒內慢慢回復 15 生命。' },
-  med_painkiller: { name: '止痛藥', rarity: 'uncommon', stack: 4, use: 1, regen: 25, regenTime: 12, value: 250, desc: '12 秒內慢慢回復 25 生命。不能止血。' },
   med_firstaid: { name: '急救包', rarity: 'uncommon', stack: 2, use: 3, heal: 35, stopBleed: true, value: 450, desc: '止血並回復 35 生命。' },
   med_military: { name: '軍用醫療包', rarity: 'rare', stack: 2, use: 4, heal: 70, stopBleed: true, value: 1400, desc: '止血並回復 70 生命。' },
   med_surgery: { name: '手術包', rarity: 'epic', stack: 1, use: 7, heal: 100, stopBleed: true, value: 3200, desc: '完全回復，但要花很久。' },
-  med_tourniquet: { name: '止血帶', rarity: 'uncommon', stack: 3, use: 1, stopBleed: true, noPool: true, value: 220, desc: '一秒就綁好，馬上止血。不能回血。' },
   med_splint: { name: '夾板', rarity: 'common', stack: 3, use: 4, fixBone: true, noPool: true, value: 120, desc: '把骨折的手腳固定好（腳、手一次都治好）。商人一定有賣，醫療櫃也常常有。' },
   // ---------- 提神 ----------
   med_energy: { name: '能量飲料', rarity: 'uncommon', stack: 3, use: 2.5, stamina: true, boost: { time: 60, regen: 1.6 }, value: 220, desc: '體力馬上回滿，60 秒內體力回復快 60%。' },
-  med_adrenaline: { name: '腎上腺素', rarity: 'rare', stack: 2, use: 1, heal: 10, stamina: true, boost: { time: 20, free: true }, value: 950, desc: '回復 10 生命，20 秒內怎麼跑都不會累。' },
+  // ---------- 針劑（0.48，取代止痛藥、止血帶）：打一針 0.5 秒（照常走路，開槍會中斷），一段時間的效果，結束後有副作用（src/sim/stims.js） ----------
+  // stim：效果 { time 秒, regen 每秒回血, noBleed 馬上止血、不會流血, bone 骨折沒有影響, free 跑不會累, undying 生命不會低於 1,
+  //              dmg 受到的傷害、speed 移動速度、spread 開槍散佈、reload 換彈時間 的倍率 }
+  // side：效果結束後的副作用 { time 秒, name 叫什麼, 倍率同上（view 看得到的範圍、staminaRegen 體力回復、staminaMax 體力上限）, maxHp 這一局剩下的時間生命上限少多少 }
+  // heal、stamina：打下去馬上回血、體力回滿。都是 noPool（另外擲：傭兵、Boss 身上，醫療櫃、保險箱；見 data/loot.js 的 NEEDLE_*）
+  med_regen: { name: '再生針', rarity: 'uncommon', stack: 3, use: 0.5, noPool: true, stim: { time: 60, regen: 1, noBleed: true }, side: { time: 30, name: '體力回得慢', staminaRegen: 0.5 }, value: 600, desc: '打下去馬上止血，接下來一分鐘慢慢回血、不會再流血。打架的時候也來得及打。' },
+  med_morphine: { name: '鎮痛針', rarity: 'uncommon', stack: 3, use: 0.5, noPool: true, stim: { time: 90, bone: true, dmg: 0.9 }, side: { time: 45, name: '手抖', spread: 1.25 }, value: 550, desc: '感覺不到痛：骨折了也照樣跑、照樣開槍，挨打也沒那麼痛。藥效過了手會抖一陣子。' },
+  med_adrenaline: { name: '腎上腺素', rarity: 'rare', stack: 2, use: 0.5, noPool: true, heal: 20, stamina: true, stim: { time: 20, free: true, speed: 1.1 }, side: { time: 30, name: '虛脫', staminaMax: 0.5 }, value: 950, desc: '打下去回一點血、體力回滿，接下來怎麼跑都不會累，還跑得比較快。藥效過了整個人虛脫。' },
+  med_guard: { name: '護體針', rarity: 'rare', stack: 2, use: 0.5, noPool: true, stim: { time: 15, dmg: 0.65 }, side: { time: 40, name: '腿軟', speed: 0.85 }, value: 1800, desc: '硬拼的時候打：短短 15 秒挨打少痛三成多。藥效過了腿軟，走不快。' },
+  med_focus: { name: '專注針', rarity: 'rare', stack: 2, use: 0.5, noPool: true, stim: { time: 30, spread: 0.7, reload: 0.75 }, side: { time: 45, name: '視野變窄', view: 0.75 }, value: 1600, desc: '心跳變慢、手很穩：開槍比較準、換彈比較快。藥效過了眼前一圈發黑，看得到的範圍變小。' },
+  med_undying: { name: '續命針', rarity: 'epic', stack: 1, use: 0.5, noPool: true, stim: { time: 30, undying: true, noBleed: true }, side: { time: 60, name: '元氣大傷', speed: 0.9, maxHp: 30 }, value: 5000, desc: '最後的王牌：30 秒內怎麼打都死不了（生命最少留 1）。代價很大：這一局剩下的時間生命上限少 30。主要從 Boss 身上拿到。' },
 };
 
 // 投擲物：G 破片手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈（丟向滑鼠的位置，最遠 14 格，碰到牆、樹會停下來）。
@@ -420,10 +428,10 @@ export const MATERIALS = {
   loot_powder: { name: '火藥', rarity: 'common', stack: 10, value: 40, icon: 'powder', noPool: true, desc: '一罐無煙火藥。安全屋工作檯的「做子彈」要用（要先蓋裝彈台）。木箱、武器箱偶爾有，炸藥庫、火藥庫裡最多。' },
   loot_core: { name: '碳化鎢彈芯', rarity: 'rare', stack: 5, value: 400, icon: 'core', noPool: true, desc: '一小盒碳化鎢彈芯，做高穿甲彈一定要用（裝彈台 3 級）。傭兵身上偶爾有，祠主、工頭一定有，炸藥庫、火藥庫內室的武器箱也可能有。' },
   // 0.39：做醫療品的素材（工作檯的「做醫療品」分頁，要先蓋醫療站）。noPool：另外擲（loot.js 的 MED_LOOT／MED_SITE／MED_DROPS），原本的掉落不變
-  loot_cloth: { name: '乾淨的布', rarity: 'common', stack: 10, value: 20, icon: 'cloth', noPool: true, desc: '洗過、曬乾的棉布。做繃帶、夾板、止血帶要用（工作檯的「做醫療品」）。醫療櫃、櫃子、木箱、藏匿點常常有，商人也有賣。' },
-  loot_alcohol: { name: '醫用酒精', rarity: 'common', stack: 5, value: 60, icon: 'alcohol', noPool: true, desc: '一瓶 75% 的酒精。做急救包、軍用醫療包、手術包要用。醫療櫃、櫃子裡有，醫院、療養院最多，商人偶爾有賣。' },
-  loot_herb: { name: '草藥', rarity: 'common', stack: 10, value: 40, icon: 'herb', noPool: true, desc: '山上採的草藥，曬乾綁成一束。做止痛藥、能量飲料要用。野外的藏匿點最多，木箱、櫃子偶爾有。' },
-  loot_chem: { name: '藥品原料', rarity: 'uncommon', stack: 5, value: 250, icon: 'chem', noPool: true, desc: '一罐沒有標籤的藥粉。做軍用醫療包、腎上腺素、手術包要用。醫療櫃偶爾有，醫院、精神病院、療養院裡比較多，傭兵身上也可能有。' },
+  loot_cloth: { name: '乾淨的布', rarity: 'common', stack: 10, value: 20, icon: 'cloth', noPool: true, desc: '洗過、曬乾的棉布。做繃帶、夾板要用（工作檯的「做醫療品」）。醫療櫃、櫃子、木箱、藏匿點常常有，商人也有賣。' },
+  loot_alcohol: { name: '醫用酒精', rarity: 'common', stack: 5, value: 60, icon: 'alcohol', noPool: true, desc: '一瓶 75% 的酒精。做再生針、急救包、軍用醫療包、護體針、手術包要用。醫療櫃、櫃子裡有，醫院、療養院最多，商人偶爾有賣。' },
+  loot_herb: { name: '草藥', rarity: 'common', stack: 10, value: 40, icon: 'herb', noPool: true, desc: '山上採的草藥，曬乾綁成一束。做再生針、鎮痛針、能量飲料、專注針要用。野外的藏匿點最多，木箱、櫃子偶爾有。' },
+  loot_chem: { name: '藥品原料', rarity: 'uncommon', stack: 5, value: 250, icon: 'chem', noPool: true, desc: '一罐沒有標籤的藥粉。做軍用醫療包、腎上腺素、護體針、專注針、手術包要用。醫療櫃偶爾有，醫院、精神病院、療養院裡比較多，傭兵身上也可能有。' },
   loot_mistheart: { name: '霧之心', rarity: 'legendary', stack: 1, value: 15000, icon: 'mistheart', special: true, desc: '霧中人身體裡的東西，還在微微跳動。在工作檯用來「精煉」詞條（全部升到最高階）。' },
 };
 // 鑰匙：打開地圖上上鎖的房間（裡面有保險箱、武器箱）。不會壞、可以一直用，但死掉就跟著掉了。
@@ -463,7 +471,8 @@ export const KEYS = {
 export const LOOT = { ...VALUABLES, ...MATERIALS };
 
 // 已經刪掉的物品：id → 每個值多少錢。讀到舊存檔裡的這些物品時，換成錢還給玩家（物品編號永遠不能重複使用）
-export const REMOVED_ITEMS = {};
+// 0.48：止痛藥、止血帶拿掉了（換成針劑），舊存檔裡的照原價換成錢
+export const REMOVED_ITEMS = { med_painkiller: 250, med_tourniquet: 220 };
 
 // 所有物品的總表：id → { id, cat, name, rarity, stack, value, desc, ... }
 export const ITEMS = {};

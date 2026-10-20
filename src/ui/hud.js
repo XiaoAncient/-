@@ -1,6 +1,6 @@
 import { PLAYER } from '../config.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
-import { RARITY, ITEMS, WEAPONS } from '../data/items.js';
+import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
 import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
 import { faceUrl } from '../render/otfaces.js';
@@ -26,6 +26,7 @@ import { nextPortal } from '../sim/portals.js';
 import { SPECIALS } from '../data/specials.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 import { teamList } from '../sim/world.js';
+import { OVERDOSE } from '../sim/stims.js';
 
 // 撤離點的名字（這張地圖的）
 const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
@@ -102,6 +103,7 @@ export class Hud {
         <div class="bleed" hidden>流血中　按 H 治療</div>
         <div class="fracture" hidden></div>
         <div class="burning" hidden>著火中！走到水裡可以滅火</div>
+        <div class="hud-stims" hidden></div>
       </div>
       <div class="hud-money" hidden></div>
       <div class="hud-map">
@@ -167,6 +169,7 @@ export class Hud {
       bleed: $('.bleed'),
       fracture: $('.fracture'),
       burning: $('.burning'),
+      stims: $('.hud-stims'),
       blind: $('.hud-blind'),
       prompt: $('.hud-prompt'),
       use: $('.hud-use'),
@@ -429,6 +432,9 @@ export class Hud {
     } else if (ev.type === 'zfuelOut') {
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       this.toast(ev.id === p.id ? `你的火焰塔沒燃料了：走過去按 E 加燃料（${FLAME_FUEL} 分）` : `${who} 的火焰塔沒燃料了（按 E 加燃料 ${FLAME_FUEL} 分）`, '#ffb050', 3);
+    } else if (ev.type === 'stimEnd' && ev.id === p.id && MEDS[ev.item]?.side) {
+      const f = MEDS[ev.item].side;
+      this.toast(`${ITEMS[ev.item].name}的藥效過了：${f.name} ${f.time} 秒`, '#e0a040', 2.5);
     } else if (ev.type === 'zturretFix' && ev.id === p.id) this.toast(ev.fuel ? '燃料加滿了' : '修好了', '#8ad4a0', 2);
     else if (ev.type === 'zturretUp' && ev.id === p.id) this.toast(`${ev.flame ? '火焰塔' : '機槍塔'}升到 Lv${ev.level}${ev.level >= TURRET_MAX_LV ? '（最高了）' : ''}`, '#e8c84a', 2.5);
     else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${bossLabel(ev.kind)} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
@@ -720,7 +726,7 @@ export class Hud {
     });
     this.set('exhausted', p.exhausted, (v) => el.stamina.classList.toggle('low', v));
     // 提神中（腎上腺素、能量飲料）：體力條變成金色
-    this.set('boost', Boolean(p.boost), (v) => el.stamina.classList.toggle('boost', v));
+    this.set('boost', Boolean(p.boost) || (p.stims ?? []).some((s) => MEDS[s.id]?.stim?.free), (v) => el.stamina.classList.toggle('boost', v)); // 跑不會累：體力條變金色
     // 快捷欄 4～8：放了哪一種、背包裡還有幾個
     const bar = info.quick && !p.dead ? info.quick : null;
     const qsig = bar ? JSON.stringify([bar, bar.map((id) => (id ? countOf(p, id) : 0)), p.using?.id ?? null]) : '';
@@ -800,6 +806,22 @@ export class Hud {
     this.set('burning', Boolean(p.burn), (v) => {
       el.burning.hidden = !v;
     });
+    // 針劑：作用中的（綠）、副作用（紅），還剩幾秒
+    const stims = p.stims ?? [];
+    const sides = p.sides ?? [];
+    this.set('stims', [...stims.map((s) => `+${s.id}:${Math.ceil(s.t)}`), ...sides.map((s) => `-${s.id}:${Math.ceil(s.t)}`)].join('|'), (v) => {
+      el.stims.hidden = !v;
+      const chip = (cls, name, t) => {
+        const d = document.createElement('span');
+        d.className = `st ${cls}`;
+        d.textContent = `${name} ${Math.ceil(t)}`;
+        return d;
+      };
+      el.stims.replaceChildren(
+        ...stims.map((s) => chip('good', ITEMS[s.id]?.name ?? '', s.t)),
+        ...sides.map((s) => chip('bad', s.id === 'overdose' ? OVERDOSE.name : MEDS[s.id]?.side?.name ?? '', s.t)),
+      );
+    });
     // 閃光彈：HUD 也一起變白（小地圖、撤離點都看不到）
     const me = world.player;
     const blind = !world.viewer && me && me.blind && me.blind.t > 0 ? Math.min(1, me.blind.t / Math.min(1.5, me.blind.max)) : 0;
@@ -810,7 +832,7 @@ export class Hud {
     const reviving = !p.using && (p.reviveFrac ?? (p.reviving ? p.reviving.t / reviveTime(p) : 0)) > 0;
     this.set('using', p.using ? p.using.id : reviving ? '#revive' : '', (v) => {
       el.use.hidden = !v;
-      el.useName.textContent = v === '#revive' ? '扶起隊友' : v ? `使用 ${ITEMS[v].name}` : '';
+      el.useName.textContent = v === '#revive' ? '扶起隊友' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
     });
     if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
     else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / reviveTime(p)) * 100)}%`;

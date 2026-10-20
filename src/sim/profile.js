@@ -91,6 +91,7 @@ export function sanitizeProfile(raw) {
   const lr = isObj(r.loadout) ? r.loadout : {};
   for (const k of ['melee', 'armor', 'helmet', 'backpack']) money += refund(lr[k]);
   for (const it of [...(Array.isArray(lr.weapons) ? lr.weapons : []), ...(Array.isArray(lr.inv) ? lr.inv : []), ...(Array.isArray(lr.secure) ? lr.secure : [])]) money += refund(it);
+  for (const it of Array.isArray(r.insReturn) ? r.insReturn.slice(0, 20) : []) money += refund(it);
   const st = isObj(r.stats) ? r.stats : {};
   const stats = {};
   for (const k of ['raids', 'extracts', 'deaths', 'kills']) stats[k] = int(st[k], 0, 1e7, 0);
@@ -132,15 +133,18 @@ export function ensureBasics(profile) {
 // ---------- 快捷欄 ----------
 
 export const QUICK_SLOTS = 5; // 4～8
-export const DEFAULT_QUICKBAR = ['med_bandage', 'med_painkiller', 'med_firstaid', 'med_military', 'med_surgery'];
+export const DEFAULT_QUICKBAR = ['med_bandage', 'med_regen', 'med_firstaid', 'med_military', 'med_surgery'];
+// 拿掉的醫療品（0.48）：快捷欄上的換成這個
+const QUICK_RENAMED = { med_painkiller: 'med_regen', med_tourniquet: 'med_regen' };
 
-// 只能放醫療用品；沒有這個欄位（舊存檔）就用預設的
+// 只能放醫療用品（同一種只放一格）；沒有這個欄位（舊存檔）就用預設的
 export function cleanQuickbar(raw) {
   if (!Array.isArray(raw)) return [...DEFAULT_QUICKBAR];
   const out = [];
   for (let i = 0; i < QUICK_SLOTS; i++) {
-    const id = raw[i];
-    out.push(typeof id === 'string' && Object.hasOwn(MEDS, id) ? id : null);
+    let id = raw[i];
+    if (typeof id === 'string' && Object.hasOwn(QUICK_RENAMED, id)) id = QUICK_RENAMED[id];
+    out.push(typeof id === 'string' && Object.hasOwn(MEDS, id) && !out.includes(id) ? id : null);
   }
   return out;
 }

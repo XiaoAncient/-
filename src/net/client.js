@@ -15,6 +15,7 @@ import { BOX_SPOTS, BUY_DOORS, PERKS, PERK_MAX, DROP_KINDS, TRAPS } from '../dat
 import { OT, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { SPECIAL_KINDS, SPECIALS } from '../data/specials.js';
 import { colorOf } from '../data/players.js';
+import { isNeedle } from '../sim/stims.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -155,6 +156,13 @@ function applyEntity(world, e, o) {
   }
 }
 
+function stimList(v, ok) {
+  if (!Array.isArray(v)) return [];
+  const out = [];
+  for (const s of v.slice(0, 12)) if (Array.isArray(s) && ok(s[0]) && isNum(s[1]) && !out.some((q) => q.id === s[0])) out.push({ id: s[0], t: Math.max(0, Math.min(600, s[1])) });
+  return out;
+}
+
 // 勾人屍的鉤子：[1] 舉手、[2, x, y] 飛出去、[3, 勾著誰]（壞掉的資料：當作沒有）
 function hookOf(v, W, H) {
   if (!Array.isArray(v)) return null;
@@ -196,6 +204,9 @@ function applyMe(world, me) {
   p.vx = num(me.vx);
   p.vy = num(me.vy);
   p.regen = me.rg ? {} : null;
+  // 針劑：只收認得的針（副作用多一種「打太多針」），時間在合理的範圍
+  p.stims = stimList(me.fx, (id) => isNeedle(id));
+  p.sides = stimList(me.fs, (id) => id === 'overdose' || isNeedle(id));
   p.boost = me.bo && typeof me.bo === 'object' ? { t: num(me.bo.t), free: me.bo.f === 1, regen: 1 } : null;
   p.looting = Number.isInteger(me.lt) ? me.lt : null;
   p.extractT = num(me.et);

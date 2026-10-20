@@ -126,13 +126,13 @@ export const ATT_FOUND_GUN = 0.2;
 export const ATT_NPC = { scav: { chance: 0.05, max: 1 }, merc: { chance: 0.45, max: 2 }, boss: { chance: 0.75, max: 2 }, foreman: { chance: 0.75, max: 2 } };
 export const ATT_RARITY = { common: 40, uncommon: 30, rare: 20, epic: 7, legendary: 0 };
 
-// 另外擲的裝備（夾板、止血帶、閃光彈、汽油彈）：每個容器照種類擲，用自己的亂數，原本箱子裡的東西不會變
+// 另外擲的裝備（夾板、閃光彈、汽油彈）：每個容器照種類擲，用自己的亂數，原本箱子裡的東西不會變
 // 夾板要好拿：醫療櫃常常有，櫃子、木箱、藏匿點也可能有（商人也一定有賣、免費補給也給）
 export const EXTRA_GEAR = {
-  medbox: [{ id: 'med_splint', chance: 0.6, n: [1, 2] }, { id: 'med_tourniquet', chance: 0.35, n: [1, 1] }],
-  cabinet: [{ id: 'med_splint', chance: 0.18, n: [1, 1] }, { id: 'med_tourniquet', chance: 0.08, n: [1, 1] }],
+  medbox: [{ id: 'med_splint', chance: 0.6, n: [1, 2] }],
+  cabinet: [{ id: 'med_splint', chance: 0.18, n: [1, 1] }],
   crate: [{ id: 'med_splint', chance: 0.06, n: [1, 1] }, { id: 'throw_flash', chance: 0.015, n: [1, 1] }, { id: 'throw_molotov', chance: 0.02, n: [1, 1] }],
-  stash: [{ id: 'med_splint', chance: 0.12, n: [1, 1] }, { id: 'med_tourniquet', chance: 0.06, n: [1, 1] }, { id: 'throw_molotov', chance: 0.03, n: [1, 1] }],
+  stash: [{ id: 'med_splint', chance: 0.12, n: [1, 1] }, { id: 'throw_molotov', chance: 0.03, n: [1, 1] }],
   gunbox: [{ id: 'throw_flash', chance: 0.2, n: [1, 1] }, { id: 'throw_molotov', chance: 0.15, n: [1, 1] }],
 };
 
@@ -181,7 +181,7 @@ export const FIND_SITE = {
   // 市區的大樓（室內）
   police: { safe: [one('rifle_marksman', 0.05)] }, // 警察局（軍械室的武器箱見 SITE_REPLACE）
   tower: { cabinet: [one('loot_laptop', 0.12), one('loot_phone', 0.08)], gunbox: [one('smg_rapid', 0.06), one('rifle_mil', 0.02)] }, // 公司大樓（保險箱見 SITE_REPLACE）
-  hospital: { medbox: [one('med_splint', 0.2), one('med_tourniquet', 0.15)] }, // 醫院
+  hospital: { medbox: [one('med_splint', 0.2)] }, // 醫院（針劑見 NEEDLE_SITE）
   mall: { cabinet: [one('loot_phone', 0.1), one('loot_jewelry', 0.03), one('loot_luxwatch', 0.02)], safe: [one('loot_jewelry', 0.15)] }, // 百貨公司
   teaching: { cabinet: [one('loot_laptop', 0.08)] }, // 大學教學大樓
   psych: { medbox: [one('med_splint', 0.15)], cabinet: [one('loot_phone', 0.05)] }, // 精神病院
@@ -229,4 +229,30 @@ export const FIND_DROPS = {
   merc: [one('loot_phone', 0.08), one('loot_laptop', 0.03), one('loot_luxwatch', 0.04)],
   boss: [one('rifle_mil', 0.1), one('loot_luxwatch', 0.25)],
   foreman: [one('rifle_mil', 0.1), one('loot_luxwatch', 0.25)],
+};
+
+// 0.48 針劑：另外擲（用自己的亂數，原本箱子、敵人身上的東西不會變）。每一筆 { chance 有沒有, n: [最少, 最多] 幾支, mix 抽哪一種的比重 }
+//   傭兵通常有、精英傭兵幾乎都有，Boss 一定有 1～2 支（續命針主要從 Boss 來）；拾荒者很少有
+export const NEEDLE_MIX = {
+  scav: { med_regen: 1 },
+  common: { med_regen: 50, med_morphine: 35, med_adrenaline: 15 },
+  good: { med_regen: 25, med_morphine: 20, med_adrenaline: 18, med_guard: 17, med_focus: 15, med_undying: 5 },
+  boss: { med_regen: 15, med_morphine: 15, med_adrenaline: 15, med_guard: 20, med_focus: 15, med_undying: 20 },
+};
+const BOSS_NEEDLES = { chance: 1, n: [1, 2], mix: 'boss' };
+export const NEEDLE_DROPS = {
+  scav: { chance: 0.05, n: [1, 1], mix: 'scav' },
+  merc: { chance: 0.6, n: [1, 1], mix: 'common' },
+  elite: { chance: 0.85, n: [1, 2], mix: 'good' },
+  // Boss：祠主、工頭、傭兵指揮官、院長、隧道變異體、巨熊、霧中人
+  boss: BOSS_NEEDLES, foreman: BOSS_NEEDLES, commander: BOSS_NEEDLES, director: BOSS_NEEDLES, mutant: BOSS_NEEDLES, bear: BOSS_NEEDLES, mistman: BOSS_NEEDLES,
+};
+export const NEEDLE_LOOT = {
+  medbox: { chance: 0.25, n: [1, 1], mix: 'common' },
+  cabinet: { chance: 0.03, n: [1, 1], mix: 'common' },
+  safe: { chance: 0.15, n: [1, 1], mix: 'good' },
+};
+export const NEEDLE_SITE = {
+  hospital: { medbox: { chance: 0.3, n: [1, 1], mix: 'common' } }, // 醫院
+  sanatorium: { medbox: { chance: 0.2, n: [1, 1], mix: 'common' } }, // 療養院
 };

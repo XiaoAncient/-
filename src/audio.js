@@ -1,10 +1,11 @@
-import { ATTACHMENTS, WEAPONS, MELEE } from './data/items.js';
+import { ATTACHMENTS, WEAPONS, MELEE, MEDS } from './data/items.js';
 import { SOUNDPROOF, F } from './sim/tiles.js';
 import { angleDiff, lineClear } from './sim/visibility.js';
 import { playerHearMul } from './sim/noise.js';
 import { zoneOf } from './sim/zones.js';
 import { ENEMIES } from './data/enemies.js';
 import { lineText } from './data/voices.js';
+const MEDS_NEEDLE = new Set(Object.keys(MEDS).filter((id) => MEDS[id].stim));
 
 // 配件最多讓槍聲大幾倍（制退器）：別人聽到的槍聲不能超過原本的 × 這個
 const ATT_NOISE_MAX = Math.max(1, ...Object.values(ATTACHMENTS).map((a) => a.fx.noise ?? 1));
@@ -500,7 +501,11 @@ export class Sound {
       else if (ev.type === 'reloaded' && ev.id === p.id) this.racked();
       else if (ev.type === 'reveal' && ev.id === p.id) this.reveal(ev.rarity);
       else if ((ev.type === 'pickup' || ev.type === 'equip' || ev.type === 'moved') && ev.id === p.id) this.click(0.15);
-      else if (ev.type === 'useStart' && ev.id === p.id) this.burst({ vol: 0.12, pan: 0, wet: 0, cutoff: 2500 }, 0.35, 0.02);
+      else if (ev.type === 'useStart' && ev.id === p.id) MEDS_NEEDLE.has(ev.item) ? this.needle(flat) : this.burst({ vol: 0.12, pan: 0, wet: 0, cutoff: 2500 }, 0.35, 0.02);
+      else if (ev.type === 'inject') {
+        const s = this.spatial(world, ev.x, ev.y, p, 16); // 敵人打針：聽得到（反擊的機會）
+        if (s) this.needle(s);
+      }
       else if (ev.type === 'healed' && ev.id === p.id) this.tone(flat, 'sine', 520, 780, 0.25, 0.08, 3000);
       else if (ev.type === 'bleedStart' && ev.id === p.id) this.tone(flat, 'sine', 70, 55, 0.3, 0.3, 300);
       else if (ev.type === 'noise' && ev.noise.echo && ev.noise.sourceId === p.id) {
@@ -547,6 +552,12 @@ export class Sound {
       dist: d,
       wet: 0.08 + 0.32 * (d / eff) + (clear ? 0 : 0.1),
     };
+  }
+
+  // 打針：針筒的喀一聲、推藥的嘶聲
+  needle(s) {
+    this.tone(s, 'square', 2600, 2100, 0.03, s.vol * 0.08, 9000);
+    this.burst({ ...s, vol: s.vol * 0.1, cutoff: 5000 }, 0.25, 0.01, 5000, 0.04);
   }
 
   // ---------- 槍 ----------

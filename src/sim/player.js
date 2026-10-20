@@ -15,6 +15,7 @@ import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
 import { cleanPing, doPing } from './ping.js';
 import { hasRoomFor, isFree, slotsLeft } from './stash.js';
+import { stimMul, hasStim, isNeedle, updateStims, staminaCap } from './stims.js';
 
 const LOOT_RANGE = 2.0; // 離容器超過這麼遠就自動關掉搜刮
 const MAX_ACTIONS = 16; // 每個遊戲步最多處理幾個介面指令
@@ -113,21 +114,23 @@ export function updatePlayer(world, p, rawInput, dt) {
   const moving = len > 0.01;
 
   // 奔跑與體力。瞄準、開槍、使用醫療品時不能跑
-  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && !p.using && !p.fracture?.leg; // 腳骨折不能跑
+  const bone = hasStim(p, 'bone'); // 鎮痛針：骨折沒有影響
+  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && (!p.using || isNeedle(p.using.id)) && (!p.fracture?.leg || bone); // 腳骨折不能跑；打針可以跑
   p.sprinting = wantSprint && !p.exhausted && p.stamina > 0;
   if (p.sprinting && p.crouching) p.crouching = false; // 真的跑得動才站起來
   const regenMul = p.boost ? p.boost.regen : 1;
   if (p.sprinting) {
     // 腎上腺素：跑再久都不會累
-    if (!(p.boost && p.boost.free)) p.stamina = Math.max(0, p.stamina - dt);
+    if (!(p.boost && p.boost.free) && !hasStim(p, 'free')) p.stamina = Math.max(0, p.stamina - dt); // 腎上腺素
     p.staminaDelay = PLAYER.staminaRegenDelay * (p.staminaDelayMul ?? 1); // 殭屍模式的耐力：很快就開始回復
     if (p.stamina <= 0) p.exhausted = true;
   } else if (p.staminaDelay > 0) {
     p.staminaDelay -= dt;
   } else {
-    p.stamina = Math.min(p.staminaMax ?? PLAYER.staminaMax, p.stamina + PLAYER.staminaRegen * regenMul * (p.staminaRegenMul ?? 1) * dt); // 健身角、耐力：回復比較快
+    p.stamina = Math.min(staminaCap(p), p.stamina + PLAYER.staminaRegen * regenMul * (p.staminaRegenMul ?? 1) * stimMul(p, 'staminaRegen') * dt); // 健身角、耐力：回復比較快；再生針的副作用：慢
     if (p.stamina >= PLAYER.staminaMinToSprint) p.exhausted = false;
   }
+  if (p.stamina > staminaCap(p)) p.stamina = staminaCap(p); // 腎上腺素的副作用：體力上限減半
 
   const tx = Math.floor(p.x);
   const ty = Math.floor(p.y);
@@ -137,8 +140,9 @@ export function updatePlayer(world, p, rawInput, dt) {
   let speed = p.sprinting ? PLAYER.speedSprint * (p.sprintMul ?? 1) : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk; // sprintMul：殭屍模式的「耐力」
   if (p.zslow > world.time) speed *= 0.6; // 殭屍模式：踩在酸液裡
   if (p.aiming) speed *= PLAYER.aimSpeedMul * (held?.def.aimMoveMul ?? 1); // 狙擊鏡：瞄準時走得更慢
-  if (p.fracture?.leg) speed *= FRACTURE.legSpeed; // 腳骨折：走得慢（也不能跑）
-  if (p.using) speed *= 0.5;
+  if (p.fracture?.leg && !bone) speed *= FRACTURE.legSpeed; // 腳骨折：走得慢（也不能跑）
+  if (p.using && !isNeedle(p.using.id)) speed *= 0.5; // 打針：照常走路
+  speed *= stimMul(p, 'speed'); // 腎上腺素（快）、護體針和續命針的副作用（慢）
   if (p.armor) speed *= armorSpeedMul(p.armor);
   if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
   if (held && held.def.moveMul) speed *= held.def.moveMul;
@@ -229,6 +233,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   }
 
   updateMedical(world, p, dt);
+  updateStims(world, p, dt);
   bleedTick(world, p, dt);
 }
 
@@ -312,8 +317,8 @@ function lastStand(world, p, input, dt) {
 
 // H 鍵沒有東西可以用：照真正缺的東西提示
 function healNotice(p) {
-  const meds = p.inv.filter((s) => MEDS[s.id] && !MEDS[s.id].boost);
-  if (!meds.length) return '沒有醫療品';
+  const meds = p.inv.filter((s) => MEDS[s.id] && !MEDS[s.id].boost && !MEDS[s.id].stim);
+  if (!meds.length) return p.inv.some((s) => MEDS[s.id]?.stim) ? '針要自己打（快捷欄 4～8 或背包）' : '沒有醫療品';
   if (p.bleeding && !meds.some((s) => MEDS[s.id].stopBleed)) return '沒有能止血的東西';
   if (p.fracture && !meds.some((s) => MEDS[s.id].fixBone)) return '沒有夾板';
   if (p.maxHp - p.hp >= 1) return '沒有能回血的東西';

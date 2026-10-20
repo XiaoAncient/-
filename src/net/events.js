@@ -107,6 +107,8 @@ const S = {
   zturretFix: { id: 'id', x: 'pos', y: 'pos', fuel: 'bool' }, // 機槍塔修好了（id：修的人；fuel：火焰塔加滿燃料）
   zturretUp: { id: 'id', x: 'pos', y: 'pos', level: 'n', flame: 'bool' }, // 升級了（id：升的人；level：升到第幾級）
   zvest: { x: 'pos', y: 'pos' }, // 盔甲屍的防彈衣被打壞了
+  inject: { id: 'id', x: 'pos', y: 'pos' }, // 敵人打了一針（聲音）
+  stimEnd: { id: 'id', item: 'item' }, // 自己的針效果結束了（副作用開始）
   zfuelOut: { id: 'id', x: 'pos', y: 'pos' }, // 火焰塔沒燃料了（id：放的人）
   zflame: { x: 'pos', y: 'pos', angle: 'ang' }, // 火焰塔噴火（聲音）
   zboss: { kind: 'beast', x: 'pos', y: 'pos' }, // Boss 出場

@@ -38,6 +38,7 @@ import { ShopUI } from './ui/shop.js';
 import { Guide } from './ui/guide.js';
 import { SPECIALS } from './data/specials.js';
 import { renderNews } from './ui/news.js';
+import { inject, isNeedle } from './sim/stims.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
@@ -1485,6 +1486,9 @@ function runAutotest() {
     }
     // crouch=1：蹲下；hp=數字：設定生命（看血量警告）
     if (params.get('crouch') === '1') p.crouching = true;
+    // stims=med_regen,med_focus：打這幾針；sides=med_guard,overdose：加上副作用（看畫面左下角）
+    if (params.has('stims')) for (const id of params.get('stims').split(',')) inject(world, p, id);
+    if (params.has('sides')) for (const id of params.get('sides').split(',')) if (id === 'overdose' || isNeedle(id)) (p.sides ??= []).push({ id, t: 20, tick: 0 });
     if (params.has('hp')) p.hp = num('hp', p.hp);
     const mouse = { x: num('ax', VIEW_W / 2 - 150), y: num('ay', VIEW_H / 2 - 95), inside: true };
     const aiming = params.get('aim') === '1';
@@ -1589,6 +1593,12 @@ function runAutotest() {
       dispatchEvents();
     }
     if (params.get('inv') === '1') inv.showInv = true;
+    // qedit=N：打開背包、編輯快捷欄（選第 N 格）
+    if (params.has('qedit')) {
+      profile = profile ?? newProfile();
+      inv.showInv = true;
+      inv.qedit = num('qedit', 0);
+    }
     inv.update(world);
     if (profile) shop.update(world, profile);
     renderer.target = p.looting === null && !inv.open ? findInteractable(world, p) : null;

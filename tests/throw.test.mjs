@@ -140,7 +140,7 @@ test('沒有投擲物、在安全屋裡都丟不出去', () => {
   assert.equal(world.throwables.length, 0);
 });
 
-test('腎上腺素：20 秒內怎麼跑都不會累；能量飲料：體力回滿、回復變快', () => {
+test('腎上腺素（0.48 起是針劑）：20 秒內怎麼跑都不會累；能量飲料：體力回滿、回復變快', () => {
   const world = arena();
   const p = world.player;
   const adr = give(world, 'med_adrenaline');
@@ -148,11 +148,12 @@ test('腎上腺素：20 秒內怎麼跑都不會累；能量飲料：體力回�
   startUse(world, p, adr.uid);
   step(world, {}, 60 * (MEDS.med_adrenaline.use + 0.1));
   assert.equal(p.stamina, PLAYER.staminaMax);
-  assert.ok(p.boost && p.boost.free);
+  assert.ok(p.stims.some((s) => s.id === 'med_adrenaline'));
   step(world, { moveX: 1, sprint: true }, 60 * 15);
   assert.equal(p.stamina, PLAYER.staminaMax, '跑了 15 秒還是滿的');
   step(world, {}, 60 * 6);
-  assert.equal(p.boost, null, '效果結束');
+  assert.ok(!p.stims.some((s) => s.id === 'med_adrenaline'), '效果結束');
+  assert.ok(p.sides.some((s) => s.id === 'med_adrenaline'), '副作用：虛脫');
 
   const w2 = arena();
   const q = w2.player;

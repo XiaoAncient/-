@@ -206,7 +206,7 @@ export class Effects {
             this.decals.push({ x: ev.x + rand(-0.3, 0.3), y: ev.y + rand(-0.3, 0.3), r: rand(1.5, 3), a: 0.5 });
           }
           if (ev.id === p.id) {
-            this.hurtArcs.push({ angle: Math.atan2(ev.fromY - p.y, ev.fromX - p.x), age: 0 });
+            if (Math.hypot(ev.fromX - p.x, ev.fromY - p.y) > 0.05) this.hurtArcs.push({ angle: Math.atan2(ev.fromY - p.y, ev.fromX - p.x), age: 0 }); // 打太多針：沒有方向
             this.hurtFlash = 1;
           }
           if (ev.by === p.id && ev.id !== p.id && !ev.fire && !ev.tur) { // 機槍塔打中的不畫命中記號

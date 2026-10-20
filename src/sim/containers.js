@@ -1,6 +1,6 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE } from '../data/loot.js';
 import { ATTACHMENTS } from '../data/items.js';
 import { attFits } from '../data/attachments.js';
 import { B, CONTAINER_KIND, REACH_BLOCK } from './tiles.js';
@@ -142,7 +142,7 @@ export function rollCraftLoot(world, rng) {
   }
 }
 
-// 夾板、止血帶、閃光彈、汽油彈：每個容器照種類另外擲（用自己的亂數，原本的內容不受影響；放在最後面）
+// 夾板、閃光彈、汽油彈：每個容器照種類另外擲（用自己的亂數，原本的內容不受影響；放在最後面）
 export function rollExtraGear(world, rng) {
   for (const c of world.containers) {
     if (c.tile === undefined) continue;
@@ -216,6 +216,38 @@ export function rollMedMats(world, rng) {
   }
   for (const e of world.entities) {
     if (e.kind === 'npc' && MED_DROPS[e.type]) roll(MED_DROPS[e.type], (e.carry ??= []));
+  }
+}
+
+// 0.48 針劑：傭兵、精英傭兵、Boss 身上，醫療櫃、櫃子、保險箱，醫院、療養院的醫療櫃另外擲
+// （用自己的亂數，原本的內容不受影響；放在最後面）。同一種疊在一起
+export function rollNeedles(world, rng) {
+  const pick = (mix) => {
+    const w = NEEDLE_MIX[mix];
+    let x = rng.float() * Object.values(w).reduce((sum, v) => sum + v, 0);
+    for (const [id, v] of Object.entries(w)) if ((x -= v) < 0) return id;
+    return Object.keys(w)[0];
+  };
+  const roll = (r, out) => {
+    if (!r || !rng.chance(r.chance)) return;
+    const n = rng.int(r.n[0], r.n[1]);
+    for (let i = 0; i < n; i++) {
+      const id = pick(r.mix);
+      const same = out.find((it) => it && it.id === id && it.n < (ITEMS[id].stack ?? 1));
+      if (same) same.n++;
+      else out.push(makeItem(world, id, 1));
+    }
+  };
+  const sites = (world.buildings ?? []).filter((b) => Object.hasOwn(NEEDLE_SITE, b.name) || Object.hasOwn(SITE_REPLACE, b.name));
+  for (const c of world.containers) {
+    if (c.tile === undefined) continue;
+    const b = sites.find((q) => c.x > q.x && c.x < q.x + q.w && c.y > q.y && c.y < q.y + q.h);
+    if (b && SITE_REPLACE[b.name]?.[c.kind]) continue; // 整箱只抽一次的（公司大樓的保險箱）：不加
+    roll(NEEDLE_LOOT[c.kind], c.items);
+    if (b) roll(NEEDLE_SITE[b.name]?.[c.kind], c.items);
+  }
+  for (const e of world.entities) {
+    if (e.kind === 'npc' && Object.hasOwn(NEEDLE_DROPS, e.type)) roll(NEEDLE_DROPS[e.type], (e.carry ??= []));
   }
 }
 

@@ -101,7 +101,7 @@ test('做醫療品：要先蓋醫療站，等級夠才做得出；素材先從�
   assert.equal(medbayLevel(profile), 0);
   assert.match(craftMed(world, profile, 'med_bandage').err, /要先蓋醫療站/);
   profile.upgrades.medbay = 1;
-  assert.match(craftMed(world, profile, 'med_painkiller').err, /要升到 2 級/);
+  assert.match(craftMed(world, profile, 'med_regen').err, /要升到 2 級/);
   assert.match(craftMed(world, profile, 'nope').err, /沒有這個配方/);
   assert.match(craftMed(world, profile, 'loot_cloth').err, /沒有這個配方/);
   const money = profile.money;
@@ -122,17 +122,18 @@ test('做醫療品：要先蓋醫療站，等級夠才做得出；素材先從�
   while (p.inv.length < capacity(p)) p.inv.push(makeItem(world, 'helmet_hard'));
   fullStash(world);
   const before = [profile.money, total(world.stash.items, 'loot_herb')];
-  assert.equal(craftMed(world, profile, 'med_painkiller').err, '背包和倉庫都放不下');
+  assert.equal(craftMed(world, profile, 'med_energy').err, '背包和倉庫都放不下');
   assert.deepEqual([profile.money, total(world.stash.items, 'loot_herb')], before);
 });
 
 test('做醫療品的素材：箱子、醫院這些建築、敵人身上另外擲（原本的東西完全不變）；商人有賣布、醫用酒精', () => {
   const NEW = new Set(['loot_cloth', 'loot_alcohol', 'loot_herb', 'loot_chem']);
   for (const id of NEW) assert.ok(ITEMS[id].noPool && ITEMS[id].cat === 'material', id);
+  const LATER = new Set(['med_regen', 'med_morphine', 'med_adrenaline', 'med_guard', 'med_focus', 'med_undying']); // 0.48 的針劑在這之後才擲（編號會跟著前面的變）：不比
   const sig = (w, keepNew) => {
     const out = [];
-    for (const c of w.containers) out.push(c.items.filter((it) => keepNew || !NEW.has(it.id)).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
-    for (const e of w.entities) if (e.kind === 'npc') out.push((e.carry ?? []).filter((it) => keepNew || !NEW.has(it.id)).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
+    for (const c of w.containers) out.push(c.items.filter((it) => !LATER.has(it.id) && (keepNew || !NEW.has(it.id))).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
+    for (const e of w.entities) if (e.kind === 'npc') out.push((e.carry ?? []).filter((it) => !LATER.has(it.id) && (keepNew || !NEW.has(it.id))).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
     return out.join('|');
   };
   const found = new Set();

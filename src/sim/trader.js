@@ -27,7 +27,7 @@ export const STOCK_TABLE = [
   { id: 'ammo_308_hap', chance: 0.2, n: [2, 5], markup: 3.5 },
   // 醫療、修理
   { id: 'med_bandage', chance: 1, n: [5, 10], markup: 1.5 },
-  { id: 'med_painkiller', chance: 0.8, n: [2, 4], markup: 1.6 },
+  { id: 'med_regen', chance: 0.75, n: [1, 2], markup: 1.6 },
   { id: 'med_firstaid', chance: 0.8, n: [2, 4], markup: 1.6 },
   { id: 'med_military', chance: 0.4, n: [1, 2], markup: 2.2 },
   { id: 'repair_armor', chance: 0.7, n: [1, 3], markup: 1.8 },
@@ -63,9 +63,9 @@ export const STOCK_TABLE = [
   { id: 'key_sanatorium', chance: 0.2, n: [1, 1], markup: 1.8 },
   { id: 'key_magazine', chance: 0.2, n: [1, 1], markup: 1.8 },
   { id: 'key_tunnel', chance: 0.35, n: [1, 1], markup: 1.6 },
-  // 夾板一定有（骨折要好治）；止血帶、閃光彈、汽油彈偶爾有（放在最後面：原本的貨擲出來的結果不變）
+  // 夾板一定有（骨折要好治）；鎮痛針、閃光彈、汽油彈偶爾有（放在最後面：原本的貨擲出來的結果不變）
   { id: 'med_splint', chance: 1, n: [3, 6], markup: 1.3 },
-  { id: 'med_tourniquet', chance: 0.7, n: [1, 3], markup: 1.5 },
+  { id: 'med_morphine', chance: 0.6, n: [1, 2], markup: 1.5 },
   { id: 'throw_flash', chance: 0.5, n: [1, 2], markup: 1.7 },
   { id: 'throw_molotov', chance: 0.5, n: [1, 2], markup: 1.7 },
   // 武器配件：只賣普通的（進階的要自己找或做）

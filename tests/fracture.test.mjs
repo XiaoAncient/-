@@ -93,7 +93,7 @@ test('骨折：腳不能跑、走得慢；手開槍比較不準；死掉就清�
   assert.equal(p.fracture, null);
 });
 
-test('夾板：腳、手一次治好；沒骨折不能用（不會浪費）；止血帶沒流血不能用', () => {
+test('夾板：腳、手一次治好；沒骨折不能用（不會浪費）', () => {
   const world = arena();
   const p = world.player;
   p.inv = [];
@@ -105,32 +105,24 @@ test('夾板：腳、手一次治好；沒骨折不能用（不會浪費）；�
   step(world, {}, Math.ceil(MEDS.med_splint.use * 60) + 2);
   assert.equal(p.fracture, null);
   assert.equal(splint.n, 1, '用掉一個');
-  const tq = give(world, 'med_tourniquet', 1);
-  world.events.splice(0);
-  assert.equal(startUse(world, p, tq.uid), false);
-  assert.ok(world.events.some((ev) => ev.type === 'notice' && /沒有流血/.test(ev.text)));
-  p.bleeding = true;
-  assert.equal(startUse(world, p, tq.uid), true);
-  step(world, {}, Math.ceil(MEDS.med_tourniquet.use * 60) + 2);
-  assert.equal(p.bleeding, false, '止血帶止血');
 });
 
-test('H 快速治療：流血先止血（沒有繃帶就用止血帶）、骨折用夾板；回血不會挑止血帶、夾板', () => {
+test('H 快速治療：流血先止血（繃帶）、骨折用夾板；回血不會挑夾板、針劑', () => {
   const world = arena();
   const p = world.player;
   p.inv = [];
   const splint = give(world, 'med_splint');
-  const tq = give(world, 'med_tourniquet');
-  // 少一點血、沒流血、沒骨折：不會拿止血帶、夾板去回血
+  give(world, 'med_regen'); // 針劑：H 不會拿去用（要自己打）
+  // 少一點血、沒流血、沒骨折：不會拿夾板、針劑去回血
   p.hp = p.maxHp - 5;
   assert.equal(quickHealChoice(p), null);
   const bandage = give(world, 'med_bandage');
   assert.equal(quickHealChoice(p), bandage.uid);
-  // 流血：繃帶；沒有繃帶：止血帶
+  // 流血：繃帶；沒有繃帶：不會拿針劑
   p.bleeding = true;
   assert.equal(quickHealChoice(p), bandage.uid);
   p.inv = p.inv.filter((s) => s !== bandage);
-  assert.equal(quickHealChoice(p), tq.uid);
+  assert.equal(quickHealChoice(p), null);
   // 沒流血、骨折：夾板
   p.bleeding = false;
   p.fracture = { leg: true, arm: false };

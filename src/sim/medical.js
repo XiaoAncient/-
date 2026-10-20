@@ -1,8 +1,9 @@
 import { MEDS, REPAIR, REPAIR_MAX_LOSS, ITEMS } from '../data/items.js';
 import { findByUid, consumeOne } from './inventory.js';
 import { PLAYER } from '../config.js';
+import { inject } from './stims.js';
 
-// 醫療與流血（純邏輯）。使用醫療品要花時間：期間走得慢、不能跑、開槍會中斷。
+// 醫療與流血（純邏輯）。使用醫療品要花時間：期間走得慢、不能跑、開槍會中斷（針劑：0.5 秒，照常走路，見 stims.js）。
 // 修理工具（修防彈衣、頭盔）也走同一套流程。
 
 export const BLEED_RATE = 1 / 3; // 流血時每秒掉幾點生命（每 3 秒 1 點）
@@ -57,9 +58,9 @@ function healsHp(m) {
 }
 
 // H 鍵：自動挑最適合的醫療品。順序：流血 → 骨折 → 回血。
-//   流血、血量還高 → 繃帶（沒有就止血帶）；骨折 → 夾板；回血只挑會回血的（止血帶、夾板不會被拿去回血）
+//   流血、血量還高 → 繃帶；骨折 → 夾板；回血只挑會回血的（夾板不會被拿去回血）
 export function quickHealChoice(p) {
-  const meds = p.inv.filter((s) => MEDS[s.id] && !MEDS[s.id].boost);
+  const meds = p.inv.filter((s) => MEDS[s.id] && !MEDS[s.id].boost && !MEDS[s.id].stim); // 提神的、針劑不會被拿去用
   if (!meds.length) return null;
   const hpLost = p.maxHp - p.hp;
   if (p.bleeding && hpLost < 30) {
@@ -96,26 +97,8 @@ export function updateMedical(world, p, dt) {
         if (gear && gear.dur < gear.max && findByUid(p, p.using.uid) >= 0 && consumeOne(p, p.using.uid)) repairGear(world, p, r);
         p.using = null;
       } else if (consumeOne(p, p.using.uid)) {
-        if (m.heal) p.hp = Math.min(p.maxHp, p.hp + m.heal);
-        if (m.stamina) {
-          p.stamina = p.staminaMax ?? PLAYER.staminaMax;
-          p.exhausted = false;
-        }
-        if (m.boost) p.boost = { t: m.boost.time, free: Boolean(m.boost.free), regen: m.boost.regen ?? 1 };
-        if (m.regen) {
-          // 前一顆還沒回完的量加進來，不會被蓋掉
-          const left = p.regen ? p.regen.rate * p.regen.t : 0;
-          p.regen = { rate: (m.regen + left) / m.regenTime, t: m.regenTime };
-        }
-        if (m.stopBleed && p.bleeding) {
-          p.bleeding = false;
-          world.events.push({ type: 'bleedStop', id: p.id });
-        }
-        // 夾板：腳、手的骨折一次都治好
-        if (m.fixBone && p.fracture) {
-          p.fracture = null;
-          world.events.push({ type: 'boneFixed', id: p.id });
-        }
+        if (m.stim) inject(world, p, p.using.id); // 針劑：效果、副作用在 stims.js
+        else applyMed(world, p, m);
         world.events.push({ type: 'healed', id: p.id, item: p.using.id });
       }
       p.using = null;
@@ -130,6 +113,30 @@ export function updateMedical(world, p, dt) {
     p.hp = Math.min(p.maxHp, p.hp + p.regen.rate * k);
     p.regen.t -= dt;
     if (p.regen.t <= 0) p.regen = null;
+  }
+}
+
+// 一般的醫療品用完：回血、體力、提神、慢慢回血、止血、治骨折
+function applyMed(world, p, m) {
+  if (m.heal) p.hp = Math.min(p.maxHp, p.hp + m.heal);
+  if (m.stamina) {
+    p.stamina = p.staminaMax ?? PLAYER.staminaMax;
+    p.exhausted = false;
+  }
+  if (m.boost) p.boost = { t: m.boost.time, free: Boolean(m.boost.free), regen: m.boost.regen ?? 1 };
+  if (m.regen) {
+    // 前一顆還沒回完的量加進來，不會被蓋掉
+    const left = p.regen ? p.regen.rate * p.regen.t : 0;
+    p.regen = { rate: (m.regen + left) / m.regenTime, t: m.regenTime };
+  }
+  if (m.stopBleed && p.bleeding) {
+    p.bleeding = false;
+    world.events.push({ type: 'bleedStop', id: p.id });
+  }
+  // 夾板：腳、手的骨折一次都治好
+  if (m.fixBone && p.fracture) {
+    p.fracture = null;
+    world.events.push({ type: 'boneFixed', id: p.id });
   }
 }
 

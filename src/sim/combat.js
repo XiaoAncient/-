@@ -12,6 +12,7 @@ import { weaponStats, meleeStats, wearMul, bleedMul } from './stats.js';
 import { ENEMIES } from '../data/enemies.js';
 import { say, SAY } from './voice.js';
 import { otDamage } from './overtime.js';
+import { stimMul, hasStim } from './stims.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -62,7 +63,7 @@ export function startReload(world, e, forceType) {
   }
   if (!e.infiniteAmmo && !e.inv.some((s) => s.id === type)) return false;
   if (inst.mag >= def.mag && type === inst.ammoId) return false;
-  e.reloadT = def.reload * (e.reloadMul ?? 1); // reloadMul：殭屍模式的能力飲料「換彈快」
+  e.reloadT = def.reload * (e.reloadMul ?? 1) * stimMul(e, 'reload'); // reloadMul：殭屍模式的能力飲料「換彈快」；專注針
   e.reloadSlot = e.slot;
   e.reloadAmmo = type;
   emitNoise(world, e.x, e.y, NOISE.reload, 'reload', e.id);
@@ -209,8 +210,8 @@ export const CROUCH = { spread: 0.75, recoil: 0.8, move: 0.5 };
 export function currentSpread(e, def, aiming, moving) {
   const c = e.crouching ? CROUCH : null;
   const move = moving ? (aiming ? 1 : 2.5) * (c ? c.move : 1) : 0;
-  const arm = e.fracture?.arm ? FRACTURE.armSpread : 1; // 手骨折：開槍不準
-  return ((aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0)) * arm;
+  const arm = e.fracture?.arm && !hasStim(e, 'bone') ? FRACTURE.armSpread : 1; // 手骨折：開槍不準（鎮痛針：沒影響）
+  return ((aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0)) * arm * stimMul(e, 'spread'); // 專注針（準）、鎮痛針的副作用（手抖）
 }
 
 // 開火，回傳是否真的射出
@@ -528,6 +529,11 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   if (world.zm && target.horde && !target.zboss && !target.ot && world.zm.insta > 0 && source && source.kind === 'player') d = Math.max(d, target.hp);
   // 加班回合（彩蛋）：AI wang 第一次血打光停在 1（轉正）、CTO 甩鍋給旁邊的同事、下班了打不動
   if (world.zm?.ot && target.ot) d = otDamage(world, target, d, source, def, info);
+  // 針劑：受到的傷害倍率（護體針、鎮痛針）；續命針：生命不會掉到 1 以下
+  if (target.stims?.length || target.sides?.length) {
+    d *= stimMul(target, 'dmg');
+    if (hasStim(target, 'undying')) d = Math.min(d, Math.max(0, target.hp - 1));
+  }
   target.hp -= d;
   // 短時間內累積的傷害：近距離霰彈、狙擊爆頭這種一瞬間的重擊會把人打成肉塊。
   // 從第一發開始算 0.15 秒（recentT 是這段時間的起點），全自動連射不會一直累積下去
@@ -538,7 +544,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   target.recentDmg += d;
   // 會流血的角色（玩家）：傷害越重越容易流血；刀砍的流血機率看武器
   const pad = target.canBleed ? bleedMul(headshot ? target.helmet : target.armor) : 1; // 緩衝詞條：比較不會流血
-  if (target.canBleed && !info.fire && !target.bleeding && d >= BLEED.min && world.rng.float() < bleedRoll(target, d, info) * pad) {
+  if (target.canBleed && !info.fire && !target.bleeding && !hasStim(target, 'noBleed') && d >= BLEED.min && world.rng.float() < bleedRoll(target, d, info) * pad) {
     target.bleeding = true;
     world.events.push({ type: 'bleedStart', id: target.id });
   }
@@ -712,6 +718,8 @@ function kill(world, target, source, def) {
   target.hp = 0;
   target.dead = true;
   target.bleeding = false;
+  target.stims = []; // 針劑、副作用都沒了
+  target.sides = [];
   target.fracture = null;
   target.blind = null;
   target.burn = null;
@@ -738,6 +746,8 @@ function kill(world, target, source, def) {
   if (target.kind === 'player' && source && source.id === target.id) {
     const burn = def && def.kind === 'molotov';
     target.result = { killer: '', weapon: '', rarity: 'common', title: burn ? '你被自己燒死了' : '你被自己炸死了', reason: `被自己的${def ? def.name : '東西'}${burn ? '燒死' : '炸死'}，身上的東西都沒了。` };
+  } else if (target.kind === 'player' && source?.overdose) {
+    target.result = { killer: '', weapon: '', rarity: 'common', title: '打太多針', reason: '同時打了太多針，身體撐不住了，身上的東西都沒了。' };
   } else if (target.kind === 'player') {
     target.result = source
       ? { killer: source.name || (source.kind === 'npc' ? '拾荒者' : '玩家'), weapon: def.name, rarity: def.rarity ?? 'common' }

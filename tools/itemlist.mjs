@@ -9,7 +9,8 @@ import {
   VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
 import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
-import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS } from '../src/data/loot.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE } from '../src/data/loot.js';
+import { stimText, OVERDOSE, NPC_STIMS, INJECT_TIME } from '../src/sim/stims.js';
 import { BURN } from '../src/sim/throwables.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { AFFIXES, AFFIX_SLOTS, AFFIX_TIER_WEIGHT, FOUND_AFFIX_CHANCE, REROLL_COST, REFINE_COST } from '../src/data/affixes.js';
@@ -216,6 +217,14 @@ function whereFound(d) {
     for (const [kind, rule] of Object.entries(kinds)) for (const r of rule.pick) if (r.id === d.id) (siteText[`${CONTAINERS[kind].name}（${pct(r.chance)}，沒抽中是很一般的東西）`] ??= []).push(SITE_NAME[site] ?? site);
   }
   for (const [what, sites] of Object.entries(siteText)) out.push(`${[...new Set(sites)].join('、')}的${what}`);
+  // 0.48 針劑：有沒有針、是這一種的機率（同一個規則的敵人寫在一起）
+  const share = (mix) => (NEEDLE_MIX[mix]?.[d.id] ?? 0) / Object.values(NEEDLE_MIX[mix] ?? { x: 1 }).reduce((sum, v) => sum + v, 0);
+  const needleText = (r) => `${r.chance >= 1 ? '一定有' : `${pct(r.chance)} 有`}${r.n[1] > 1 ? ` ${r.n[0]}～${r.n[1]} 支` : ''}針，每支是這種的機率 ${pct(share(r.mix))}`;
+  for (const [kind, r] of Object.entries(NEEDLE_LOOT)) if (share(r.mix) > 0) out.push(`${CONTAINERS[kind].name}（${needleText(r)}）`);
+  for (const [site, kinds] of Object.entries(NEEDLE_SITE)) for (const [kind, r] of Object.entries(kinds)) if (share(r.mix) > 0) out.push(`${SITE_NAME[site] ?? site}的${CONTAINERS[kind].name}（${needleText(r)}）`);
+  const byRule = new Map();
+  for (const [type, r] of Object.entries(NEEDLE_DROPS)) if (share(r.mix) > 0) (byRule.get(r) ?? byRule.set(r, []).get(r)).push(ENEMIES[type].name);
+  for (const [r, names] of byRule) out.push(`${names.join('、')}身上（${needleText(r)}）`);
   for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS), ...Object.entries(MED_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
   for (const [type, e] of Object.entries(ENEMIES)) {
     const gear = [e.weapons, e.armor, e.helmet].some((t) => t && t[d.id] > 0);
@@ -318,14 +327,26 @@ export function buildItemList() {
   L.push('');
   L.push(table(['名稱', '稀有度', '格數', '價值', '地圖上約', '說明'], gear('backpack').map(([id, g]) => [g.name, rar(g.rarity), `+${g.slots}`, g.value, map(id), g.desc])));
 
-  h2(`醫療（${Object.keys(MEDS).length}）`);
-  L.push(table(['名稱', '稀有度', '使用時間', '效果', '一疊', '價值', '地圖上約', '說明'], byRarity(Object.entries(MEDS)).map(([id, m]) => {
+  const needles = byRarity(Object.entries(MEDS).filter(([, m]) => m.stim));
+  h2(`醫療（${Object.keys(MEDS).length - needles.length}）`);
+  L.push(table(['名稱', '稀有度', '使用時間', '效果', '一疊', '價值', '地圖上約', '說明'], byRarity(Object.entries(MEDS).filter(([, m]) => !m.stim)).map(([id, m]) => {
     const boost = m.boost ? (m.boost.free ? `${m.boost.time} 秒內奔跑不耗體力` : `${m.boost.time} 秒內體力回復 ×${m.boost.regen}`) : '';
     const fx = [m.heal ? `回復 ${m.heal}` : '', m.regen ? `${m.regenTime} 秒內回復 ${m.regen}` : '', m.stopBleed ? '止血' : '', m.fixBone ? '治好骨折' : '', m.stamina ? '體力回滿' : '', boost].filter(Boolean).join('、');
     return [m.name, rar(m.rarity), `${m.use} 秒`, fx, m.stack, m.value, map(id), m.desc];
   })));
   L.push('');
-  L.push(`止血帶、夾板不在箱子的抽籤裡，另外擲：${['med_splint', 'med_tourniquet'].map((id) => `${ITEMS[id].name}（${whereFound(ITEMS[id])}）`).join('；')}。免費補給也送 1 個夾板。`);
+  L.push(`夾板不在箱子的抽籤裡，另外擲：${['med_splint'].map((id) => `${ITEMS[id].name}（${whereFound(ITEMS[id])}）`).join('；')}。免費補給也送 1 個夾板。`);
+
+  h2(`針劑（${needles.length}，0.48）`);
+  L.push(`打一針 ${needles[0][1].use} 秒：照常走路（也可以跑），開槍會中斷（中斷了不會用掉）。打下去有一段時間的效果，效果結束後有副作用。同一種再打一次：效果時間重算，藥效過了每一針的副作用都算（時間累加，續命針每一針都扣生命上限）；不同的針可以同時有效，但同時 ${OVERDOSE.n} 種以上在作用就是「${OVERDOSE.name}」：${OVERDOSE.time} 秒內每秒扣 ${OVERDOSE.dps} 生命。H 快速治療不會挑針，要放在快捷欄（4～8）或從背包用。畫面左下角會列出作用中的針（綠）和副作用（紅）。都不在箱子的抽籤裡，另外擲（傭兵、Boss 身上，醫療櫃、保險箱）。舊存檔裡的止痛藥、止血帶照原價換成錢。`);
+  L.push('');
+  L.push(table(['名稱', '稀有度', '效果', '副作用', '一疊', '價值', '哪裡有', '說明'], needles.map(([id, m]) => {
+    const t = stimText(m);
+    return [m.name, rar(m.rarity), [t.now, t.effect].filter(Boolean).join('；'), t.side.replace(/^副作用/, ''), m.stack, m.value, whereFound(ITEMS[id]), m.desc];
+  })));
+  L.push('');
+  const npcNames = { merc: ENEMIES.merc.name, elite: ENEMIES.elite.name, boss: '人類 Boss（祠主、工頭、傭兵指揮官）' };
+  L.push(`敵人也會打針：${Object.entries(NPC_STIMS).map(([k, list]) => `${npcNames[k]}血掉到 ${list.map((s) => `${Math.round(s.at * 100)}%`).join('、')} 以下${list.length > 1 ? "各" : ""}打一次（${list.map((s) => ITEMS[s.id].name).join('、')}）`).join('；')}。打的時候 ${INJECT_TIME} 秒站著不開槍、聽得到打針的聲音（反擊的機會）；打了不會讓他身上掉出來的針變少。`);
 
   h2(`投擲物（${Object.keys(THROWABLES).length}）`);
   L.push('G 破片手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈：丟向滑鼠的位置（最遠 14 格），碰到牆、樹、關著的門會停下來，圍籬、沙包、木箱、灌木丟得過去。引信從丟出去開始算（汽油彈落地就燒）。');
@@ -603,7 +624,7 @@ export function buildItemList() {
   })));
 
   h2('做醫療品（醫療站）');
-  L.push('工作檯的「做醫療品」分頁（0.39）。醫療站 1 級做得出繃帶、夾板、止血帶，2 級再做得出止痛藥、能量飲料、急救包，3 級再做得出軍用醫療包、腎上腺素、手術包。光是錢就比做出來的賣給商人拿到的多，不能拿來賺錢；錢＋素材比跟商人買便宜。布、醫用酒精商人有賣，草藥、藥品原料要自己找。');
+  L.push('工作檯的「做醫療品」分頁（0.39）。醫療站 1 級做得出繃帶、夾板，2 級再做得出再生針、鎮痛針、能量飲料、急救包，3 級再做得出軍用醫療包、腎上腺素、護體針、專注針、手術包（續命針做不出來）。光是錢就比做出來的賣給商人拿到的多，不能拿來賺錢；錢＋素材比跟商人買便宜。布、醫用酒精商人有賣，草藥、藥品原料要自己找。');
   L.push('');
   L.push(table(['做出來的', '個數', '要幾級', '錢', '素材', '錢＋素材', '商人賣'], Object.entries(MED_RECIPES).map(([id, r]) => {
     const matV = Object.entries(r.mats).reduce((v, [m, n]) => v + ITEMS[m].value * n, 0);
