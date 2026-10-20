@@ -77,6 +77,7 @@ export class ShopUI {
   say(text, bad = false) {
     this.el.status.textContent = text;
     this.el.status.classList.toggle('bad', bad);
+    if (this.onSay && text && !text.startsWith('再按一次')) this.onSay(bad); // 介面的聲音（main.js 設定）：做完一件事才響（清掉訊息、要確認的不響）
   }
 
   update(world, profile) {

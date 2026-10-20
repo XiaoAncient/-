@@ -27,6 +27,7 @@ const TYPES = {
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
+  '.flac': 'audio/flac',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
 };

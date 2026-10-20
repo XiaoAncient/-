@@ -231,20 +231,48 @@ function medIcon(id) {
         P(p, 8, 8, '#e8d040');
         break;
       case 'med_regen':
-      case 'med_morphine':
       case 'med_adrenaline':
-      case 'med_guard':
-      case 'med_focus':
-      case 'med_undying': {
-        // 針劑：斜放的針筒，裡面的藥一種一個顏色（續命針多一圈金色）
+      case 'med_focus': {
+        // 針筒（再生針、腎上腺素、專注針）：斜放的透明針筒，裡面的藥一種一個顏色，右下角一個記號
         for (let i = 0; i < 9; i++) R(p, 3 + i, 11 - i, 2, 2, '#e8e4d8');
         for (let i = 2; i < 7; i++) R(p, 3 + i, 11 - i, 2, 2, NEEDLE_COLOR[id]);
         P(p, 13, 2, '#c8c8c8');
         P(p, 14, 1, '#c8c8c8');
         R(p, 2, 12, 2, 2, '#6a6a6a');
-        if (id === 'med_undying') {
-          R(p, 9, 4, 2, 2, '#f0c040');
+        if (id === 'med_regen') {
+          R(p, 1, 3, 3, 1, '#f0f0e8'); // 白色的十字（回血）
+          R(p, 2, 2, 1, 3, '#f0f0e8');
+        } else if (id === 'med_focus') {
+          R(p, 1, 3, 3, 1, '#e8d8f8'); // 眼睛（專注）
+          P(p, 2, 3, '#2a1a3a');
+        } else {
+          R(p, 3, 1, 1, 3, '#ffd24a'); // 閃電（腎上腺素）
+          P(p, 2, 3, '#ffd24a');
+          P(p, 2, 4, '#ffd24a');
+        }
+        break;
+      }
+      case 'med_morphine':
+      case 'med_guard':
+      case 'med_undying': {
+        // 自動注射筆（鎮痛針、護體針、續命針）：粗的筆身、灰色的蓋子、橘色的針頭，筆身上一圈顏色
+        for (let i = 0; i < 8; i++) R(p, 3 + i, 10 - i, 3, 3, '#4a4e52');
+        for (let i = 2; i < 6; i++) R(p, 3 + i, 10 - i, 3, 3, NEEDLE_COLOR[id]);
+        R(p, 2, 11, 3, 3, '#8a8e92');
+        P(p, 12, 2, '#ff9a30');
+        P(p, 13, 2, '#ff9a30');
+        if (id === 'med_guard') {
+          R(p, 1, 1, 3, 3, '#d8b030'); // 盾牌（護體）
+          P(p, 2, 4, '#d8b030');
+          P(p, 2, 2, '#fff0b0');
+        } else if (id === 'med_undying') {
+          R(p, 9, 4, 2, 2, '#f0c040'); // 金色的環、愛心（續命）
           R(p, 4, 9, 2, 2, '#f0c040');
+          R(p, 1, 2, 1, 2, '#e84040');
+          R(p, 3, 2, 1, 2, '#e84040');
+          R(p, 2, 3, 1, 2, '#e84040');
+        } else {
+          R(p, 1, 3, 3, 1, '#c8e0f8'); // 白色的橫線（鎮痛）
         }
         break;
       }

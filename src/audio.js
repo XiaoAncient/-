@@ -1,4 +1,4 @@
-import { ATTACHMENTS, WEAPONS, MELEE, MEDS } from './data/items.js';
+import { ATTACHMENTS, WEAPONS, MELEE, MEDS, ITEMS } from './data/items.js';
 import { SOUNDPROOF, F } from './sim/tiles.js';
 import { angleDiff, lineClear } from './sim/visibility.js';
 import { playerHearMul } from './sim/noise.js';
@@ -28,6 +28,28 @@ const GUN = {
   sniper: { crack: 6000, body: 950, q: 0.8, bodyDur: 0.2, thump: [85, 30, 0.32], tail: 1.2, vol: 1 },
   shotgun: { crack: 3200, body: 760, q: 0.7, bodyDur: 0.22, thump: [78, 32, 0.3], tail: 0.9, vol: 1 },
   lmg: { crack: 4800, body: 1050, q: 0.9, bodyDur: 0.14, thump: [100, 38, 0.2], tail: 0.6, vol: 0.95 },
+};
+
+// 外部的音效、音樂（0.49，出處和授權見 assets/CREDITS.md）。開遊戲時先載音效（很小），音樂要用到才載；
+// 還沒載好、載不到的時候照樣用合成的聲音
+export const SFX_FILES = {
+  gun_pistol: 'assets/sfx/gun_pistol.wav', gun_rifle: 'assets/sfx/gun_rifle.wav', gun_sniper: 'assets/sfx/gun_sniper.wav', gun_shotgun: 'assets/sfx/gun_shotgun.wav',
+  reload_pistol: 'assets/sfx/reload_pistol.wav', reload_rifle: 'assets/sfx/reload_rifle.wav', rack_shotgun: 'assets/sfx/rack_shotgun.wav',
+  ui_click: 'assets/sfx/ui_click.ogg', ui_open: 'assets/sfx/ui_open.ogg', ui_close: 'assets/sfx/ui_close.ogg', ui_ok: 'assets/sfx/ui_ok.ogg', ui_err: 'assets/sfx/ui_err.ogg',
+  amb_crickets: 'assets/sfx/amb_crickets.mp3', amb_drips: 'assets/sfx/amb_drips.flac', amb_dungeon: 'assets/sfx/amb_dungeon.ogg',
+};
+// 配樂：標題、安全屋、三張地圖、交戰、殭屍模式
+export const MUSIC_FILES = {
+  title: 'assets/music/title.ogg', safe: 'assets/music/safehouse.ogg', forest: 'assets/music/forest.ogg', mine: 'assets/music/mine.ogg',
+  city: 'assets/music/city.ogg', combat: 'assets/music/combat.ogg', zombie: 'assets/music/zombie.mp3',
+};
+const MUSIC_LEVEL = 0.45; // 配樂的總音量（再乘設定的「音樂」）
+const COMBAT_HOLD = 14; // 最後一次交戰（附近開槍、中彈）之後幾秒還是交戰的配樂
+// 槍的種類用哪一段錄音（rate：播放速度，衝鋒槍快一點、機槍慢一點；vol：音量）
+const GUN_SAMPLE = {
+  pistol: { name: 'gun_pistol', rate: 1, vol: 0.85 }, smg: { name: 'gun_pistol', rate: 1.2, vol: 0.7 },
+  rifle: { name: 'gun_rifle', rate: 1, vol: 0.9 }, lmg: { name: 'gun_rifle', rate: 0.9, vol: 0.95 },
+  sniper: { name: 'gun_sniper', rate: 1, vol: 1 }, shotgun: { name: 'gun_shotgun', rate: 1, vol: 1 },
 };
 
 // 母音的共振峰（F1、F2、F3）：喉嚨的聲音經過這些濾波，聽起來就像在「啊」「喔」「嗚」
@@ -124,6 +146,76 @@ export class Sound {
     this.indoor = false; // 聽的人在室內（殘響比較短）
     this.envT = 0;
     this.vocals = []; // 最近播過的殭屍叫聲的時間（一秒內不要疊太多）
+    this.buffers = {}; // 載好的錄音（音效、音樂、環境音）
+    this.loading = {};
+    this.loadErrors = {};
+    this.musicVol = 0.5;
+    this.music = null; // 現在的配樂 { name, src, gain }
+    this.musicWant = null;
+    this.combatUntil = 0; // 交戰的配樂放到什麼時候（音訊時鐘）
+  }
+
+  // 音樂的音量（0～1）
+  setMusic(v) {
+    this.musicVol = v;
+    if (this.musicBus) this.musicBus.gain.value = MUSIC_LEVEL * v;
+  }
+
+  // 載一段錄音（同一段只載一次）；瀏覽器以外（測試）不載
+  // music：配樂（用比較低的取樣率解碼，省記憶體）
+  load(name, url, music = name.startsWith('music_')) {
+    if (this.buffers[name] || this.loading[name] || !this.ctx || typeof document === 'undefined' || typeof fetch !== 'function') return this.loading[name] ?? Promise.resolve(this.buffers[name] ?? null);
+    this.loading[name] = fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => this.decoder(music).decodeAudioData(b))
+      .then((buf) => {
+        this.buffers[name] = buf;
+        return buf;
+      })
+      .catch((e) => {
+        this.loadErrors[name] = String(e && e.message ? e.message : e); // 載不到：用合成的（原因記下來，測試看得到）
+        return null;
+      });
+    return this.loading[name];
+  }
+
+  // 解碼用離線的音訊（解出來的錄音哪一個都能播；有的瀏覽器在沒有喇叭的時候，正式的那個會一直解不完）
+  // music：配樂用 32 kHz（背景音樂聽不太出來，記憶體少三分之一）
+  decoder(music = false) {
+    const key = music ? 'decMusic' : 'dec';
+    if (!this[key]) this[key] = typeof OfflineAudioContext === 'function' ? new OfflineAudioContext(1, 1, music ? Math.min(32000, this.ctx.sampleRate) : this.ctx.sampleRate) : this.ctx;
+    return this[key];
+  }
+
+  // 不用的錄音丟掉（下次要用再載）
+  forget(name) {
+    delete this.buffers[name];
+    delete this.loading[name];
+  }
+
+  // 播一段錄音（照 s 的音量、左右、悶的程度、殘響）。沒有這段錄音：回傳 false（照合成的）
+  sample(name, s, o = {}) {
+    const buf = this.buffers[name];
+    if (!buf || !this.ctx) return false;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + (o.at ?? 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = o.rate ?? 1;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = Math.min(20000, s.cutoff ?? 20000);
+    const g = ctx.createGain();
+    g.gain.value = Math.min(2, Math.max(0, (o.vol ?? 1) * (s.vol ?? 1)));
+    src.connect(f).connect(g).connect(this.out(s, o.bus));
+    src.start(t);
+    return true;
+  }
+
+  // 介面的聲音：click 按鈕、open／close 背包、ok 成功、err 不行
+  ui(kind) {
+    if (!this.ctx || this.ctx.state !== 'running') return; // 單人暫停：聲音停住了（不要疊起來，繼續時一次響）
+    this.sample(`ui_${kind}`, { vol: 1, pan: 0, wet: 0 }, { vol: kind === 'click' ? 0.35 : 0.5 });
   }
 
   setVolume(v) {
@@ -173,6 +265,10 @@ export class Sound {
     this.brown = this.makeNoise(sr * 4, 'brown');
     // 殘響：室內短而亮、室外長而暗
     this.rooms = { in: this.makeRoom(0.7, 0.55), out: this.makeRoom(2.2, 0.25) };
+    this.musicBus = ctx.createGain();
+    this.musicBus.gain.value = MUSIC_LEVEL * this.musicVol;
+    this.musicBus.connect(this.master);
+    for (const [name, url] of Object.entries(SFX_FILES)) if (!name.startsWith('amb_')) this.load(name, url); // 環境音（比較大）用到才載
   }
 
   makeNoise(len, color) {
@@ -410,6 +506,13 @@ export class Sound {
     if (!this.ctx) return;
     const p = world.viewer ?? world.player; // 觀戰中：聽正在看的人聽到的
     if (!p) return;
+    if (!world.safehouse) {
+      for (const ev of events) {
+        const near = ev.type === 'muzzle' && Number.isFinite(ev.sx) && Math.hypot(ev.sx - p.x, ev.sy - p.y) < 30;
+        const fight = ev.type === 'hit' && ev.by > 0 && ev.by !== ev.id && (ev.id === p.id || ev.by === p.id); // 打太多針、火燒自己不算
+        if (near || fight) this.combatUntil = this.ctx.currentTime + COMBAT_HOLD;
+      }
+    }
     // 霰彈一次好幾顆彈丸命中：命中音效、受傷音效每一批只播一次，不要疊加
     let confirm = 0;
     let confirmHead = false;
@@ -516,7 +619,7 @@ export class Sound {
         const n = mul === 1 ? ev.noise : { ...ev.noise, radius: ev.noise.radius * mul, base: ev.noise.radius };
         if (n.kind === 'step') this.step(world, n, p);
         else if (n.kind === 'door') this.door(world, n, p);
-        else if (n.kind === 'reload') n.sourceId === p.id ? this.reload() : this.remoteReload(world, n, p);
+        else if (n.kind === 'reload') n.sourceId === p.id ? this.reload(world, p) : this.remoteReload(world, n, p);
         else if (n.kind === 'impact') this.impact(world, n, p);
         else if (n.kind === 'shout') this.shout(world, n, p);
         else if (n.kind === 'generator') this.hum(world, n, p);
@@ -599,10 +702,17 @@ export class Sound {
     if (w.type === 'pistol' && w.damage >= 30) Object.assign(g, { body: 1200, thump: [120, 40, 0.18], tail: 0.55, vol: 0.92 }); // 左輪、.45：比較重
     if (w.type === 'sniper' && w.damage >= 200) Object.assign(g, { body: 700, thump: [62, 22, 0.45], tail: 1.6 }); // 反器材狙擊槍：更低、更長
     const v = g.vol;
-    this.noise2(s, { dur: 0.03, attack: 0.0005, vol: 1.3 * v, filter: 'highpass', freq: g.crack });
-    this.noise2(s, { dur: 0.07, attack: 0.0008, vol: 0.9 * v, freq: 6500 });
-    this.noise2(s, { dur: g.bodyDur, attack: 0.001, vol: 1.8 * v, filter: 'bandpass', freq: g.body * rnd(0.92, 1.08), q: g.q });
-    this.tone(s, 'sine', g.thump[0] * rnd(0.95, 1.05), g.thump[1], g.thump[2], Math.min(1, s.vol * v * 1.2), 600);
+    // 0.49：有錄音的槍用錄音（每一發速度差一點點，聽起來不會一模一樣），再疊一點合成的低頻比較有份量
+    const rec = GUN_SAMPLE[w.type];
+    const heavy = (w.type === 'pistol' && w.damage >= 30) || (w.type === 'sniper' && w.damage >= 200);
+    if (rec && this.sample(rec.name, s, { vol: rec.vol, rate: rec.rate * (heavy ? 0.9 : 1) * rnd(0.96, 1.04) })) {
+      this.tone(s, 'sine', g.thump[0] * rnd(0.95, 1.05), g.thump[1], g.thump[2], Math.min(1, s.vol * v * 0.7), 600);
+    } else {
+      this.noise2(s, { dur: 0.03, attack: 0.0005, vol: 1.3 * v, filter: 'highpass', freq: g.crack });
+      this.noise2(s, { dur: 0.07, attack: 0.0008, vol: 0.9 * v, freq: 6500 });
+      this.noise2(s, { dur: g.bodyDur, attack: 0.001, vol: 1.8 * v, filter: 'bandpass', freq: g.body * rnd(0.92, 1.08), q: g.q });
+      this.tone(s, 'sine', g.thump[0] * rnd(0.95, 1.05), g.thump[1], g.thump[2], Math.min(1, s.vol * v * 1.2), 600);
+    }
     // 尾音：遠的、在外面的比較長（山谷、街道的回聲）
     const tail = g.tail * (this.indoor ? 0.6 : 1) * (1 + Math.min(1, s.dist / 40));
     this.noise2({ ...s, wet: Math.min(0.6, (s.wet ?? 0.1) + 0.15) }, { dur: tail, attack: 0.01, vol: 0.28 * v, freq: Math.min(1400, g.body) });
@@ -682,6 +792,7 @@ export class Sound {
   }
 
   pump(at) {
+    if (this.sample('rack_shotgun', { vol: 1, pan: 0, wet: 0.05 }, { vol: 0.55, at })) return; // 0.49：錄音
     const s = { vol: 0.5, pan: 0, wet: 0.05 };
     this.noise2(s, { dur: 0.06, vol: 0.6, filter: 'bandpass', freq: 1800, q: 1.5, at });
     this.tone(s, 'square', 300, 220, 0.05, 0.05, 2000, at);
@@ -949,7 +1060,10 @@ export class Sound {
   }
 
   // 換彈：退彈匣、彈匣掉地、插新的彈匣
-  reload() {
+  reload(world, p) {
+    const t = ITEMS[p?.weapons?.[p.slot]?.id]?.type;
+    const rec = t === 'pistol' || t === 'smg' ? 'reload_pistol' : t === 'rifle' || t === 'lmg' || t === 'sniper' ? 'reload_rifle' : null;
+    if (rec && this.sample(rec, { vol: 1, pan: 0, wet: 0.03 }, { vol: 0.45 })) return; // 0.49：錄音
     const s = { vol: 1, pan: 0, wet: 0.03 };
     this.noise2(s, { dur: 0.03, vol: 0.3, filter: 'highpass', freq: 2500 });
     this.noise2(s, { dur: 0.06, vol: 0.3, filter: 'bandpass', freq: 900, q: 1.5, at: 0.12 });
@@ -1472,6 +1586,7 @@ export class Sound {
     if (!this.ctx || !Number.isFinite(dt)) return;
     if (this.ctx.state === 'suspended') return; // 單人暫停：音訊時鐘停住了，計時也停（不然繼續時會一次冒出來）
     const p = world && (world.viewer ?? world.player);
+    this.updateMusic(world, p, active);
     const want = active && p ? sceneOf(world) : null;
     if (want !== (this.scene?.name ?? null)) {
       if (this.scene) this.fadeScene(this.scene);
@@ -1555,6 +1670,24 @@ export class Sound {
       sc.wind = w.g;
       sc.windLevel = level;
     };
+    // 錄音的環境音（0.49）：載好了才接上（還沒載好就先載，載好時這一套還在才接）
+    const rec = (key, level, filter, freq) => {
+      const attach = (buf) => {
+        if (!buf || this.scene !== sc) return;
+        const r = loop(buf, filter ?? 'lowpass', freq ?? 20000, 0, level);
+        r.g.gain.setValueAtTime(0.0001, ctx.currentTime);
+        r.g.gain.exponentialRampToValueAtTime(level, ctx.currentTime + 3);
+      };
+      if (this.buffers[key]) queueMicrotask(() => attach(this.buffers[key]));
+      else this.load(key, SFX_FILES[key])?.then(attach);
+    };
+    const used = { forest: ['amb_crickets'], mine: ['amb_drips', 'amb_dungeon'], zombie: ['amb_dungeon'] }[name] ?? [];
+    for (const k of ['amb_crickets', 'amb_drips', 'amb_dungeon']) if (!used.includes(k)) this.forget(k); // 換地方：用不到的環境音丟掉（正在淡出的還會播完）
+    if (name === 'forest') rec('amb_crickets', 0.28, 'lowpass', 7000);
+    else if (name === 'mine') {
+      rec('amb_drips', 0.45);
+      rec('amb_dungeon', 0.25, 'lowpass', 2500);
+    } else if (name === 'zombie') rec('amb_dungeon', 0.12, 'lowpass', 1800);
     if (name === 'forest') {
       wind(0.35, 500);
       const r = loop(this.noise, 'highpass', 3500, 0, 0.04); // 樹葉沙沙
@@ -1607,6 +1740,53 @@ export class Sound {
       sc.events.push({ fn: 'farMoan', every: [4, 11], t: 3, busy: true }, { fn: 'thunder', every: [40, 80], t: rnd(20, 40) });
     }
     return sc;
+  }
+
+  // 配樂：標題畫面、安全屋、地圖（各張不一樣）、交戰（附近開槍、中彈之後一陣子）、殭屍模式。換的時候淡出淡入
+  updateMusic(world, p, active) {
+    const now = this.ctx.currentTime;
+    let want;
+    if (!active || !p) want = 'title';
+    else if (world.safehouse) want = 'safe';
+    else if (world.zm) want = 'zombie';
+    else if (now < this.combatUntil) want = 'combat';
+    else want = ['forest', 'mine', 'city'].includes(world.mapId) ? world.mapId : 'forest';
+    // 殭屍模式：回合之間小聲一點
+    const level = world.zm && active && world.zm.state !== 'active' ? 0.55 : 1;
+    if (this.music && this.music.name === want) {
+      this.musicWant = want; // 中途又換回來：正在載的那一首載好了也不要放
+      if (this.music.level !== level) {
+        this.music.level = level;
+        this.music.gain.gain.setTargetAtTime(level, now, 1.5);
+      }
+      return;
+    }
+    if (this.musicWant === want) return; // 正在載
+    this.musicWant = want;
+    this.load(`music_${want}`, MUSIC_FILES[want]).then((buf) => {
+      if (this.musicWant !== want || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      if (this.music) {
+        const old = this.music;
+        old.gain.gain.cancelScheduledValues(t);
+        old.gain.gain.setValueAtTime(Math.max(0.0001, old.gain.gain.value), t);
+        old.gain.gain.exponentialRampToValueAtTime(0.0001, t + 2.5);
+        old.src.stop(t + 2.6);
+        this.music = null;
+        // 記憶體：只留現在這一首、剛剛那一首、交戰的（其他的下次再載）
+        for (const k of Object.keys(MUSIC_FILES)) if (k !== want && k !== old.name && k !== 'combat') this.forget(`music_${k}`);
+      }
+      if (!buf) return; // 載不到：舊的淡出，這裡就安靜
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(level, t + 2.5);
+      src.connect(gain).connect(this.musicBus);
+      src.start(t);
+      this.music = { name: want, src, gain, level };
+    });
   }
 
   fadeScene(sc) {

@@ -90,6 +90,44 @@ function floorTile(base, specks, seed, extra) {
   return p.toCanvas();
 }
 
+// 地面的小裝飾（0.49）：落葉、小花、石子、樹枝、裂痕、污漬、紙屑。透明底的 16×16，照格子位置隨機放（renderer.js 的 renderChunk）
+function decal(fn) {
+  const p = new Pix(16, 16);
+  fn(p);
+  return p.toCanvas();
+}
+const dots = (p, pts, c) => {
+  for (const [x, y] of pts) p.set(x, y, hex(c));
+};
+function buildDecor() {
+  const grass = [
+    decal((p) => { dots(p, [[4, 5], [6, 4], [5, 7], [10, 11], [12, 11]], '#3e4e2c'); dots(p, [[5, 5]], '#d8d0a0'); dots(p, [[11, 10]], '#c8b850'); }), // 小花
+    decal((p) => { dots(p, [[3, 9], [4, 9], [4, 10]], '#7a5a2a'); dots(p, [[10, 4], [11, 5]], '#8a6a30'); dots(p, [[12, 12], [13, 12]], '#6a4a24'); }), // 落葉
+    decal((p) => { dots(p, [[6, 6], [7, 5], [8, 6], [7, 7], [9, 8], [5, 8]], '#3a4a2a'); dots(p, [[7, 6]], '#4a5c34'); }), // 一叢草
+    decal((p) => { p.rect(9, 9, 2, 2, hex('#55524a')); dots(p, [[9, 9]], '#6a665c'); dots(p, [[4, 12]], '#4a4740'); }), // 小石頭
+  ];
+  const dirt = [
+    decal((p) => { p.rect(5, 6, 2, 2, hex('#5a5048')); dots(p, [[5, 6]], '#6e6458'); dots(p, [[11, 11]], '#4e463e'); dots(p, [[12, 4]], '#564c42'); }), // 石子
+    decal((p) => { dots(p, [[4, 9], [5, 9], [6, 9], [7, 10], [8, 10], [9, 10], [7, 8]], '#3a2c1e'); }), // 小樹枝
+    decal((p) => p.ellipse(8, 8, 3, 2, hex('#2f261c', 150))), // 濕的一塊
+  ];
+  const gravel = [decal((p) => { p.rect(4, 4, 2, 2, hex('#6a675e')); p.rect(10, 9, 3, 2, hex('#5e5b54')); dots(p, [[10, 9]], '#77746a'); })];
+  const wood = [
+    decal((p) => p.ellipse(8, 9, 4, 2.5, hex('#2e2218', 110))), // 污漬
+    decal((p) => dots(p, [[3, 3], [12, 7]], '#8a8a86')), // 釘子
+    decal((p) => { dots(p, [[6, 6], [7, 6], [8, 6], [9, 6], [6, 7]], '#d8d0b8'); }), // 紙屑
+  ];
+  const concrete = [
+    decal((p) => dots(p, [[3, 4], [4, 5], [5, 5], [6, 6], [7, 7], [7, 8], [8, 9], [9, 9]], '#333636')), // 裂痕
+    decal((p) => p.ellipse(9, 8, 4, 3, hex('#262828', 120))), // 油漬
+    decal((p) => { p.rect(5, 10, 3, 2, hex('#c8c0a8')); dots(p, [[6, 10]], '#e0d8c0'); }), // 紙
+  ];
+  // 照地面的編號（sim/tiles.js 的 F）：草地、泥土、碎石、木地板、水泥、淺水、鐵軌、木板橋、柏油路
+  return [grass, dirt, gravel, wood, concrete, null, null, wood, concrete];
+}
+// 每一種地面有幾成的格子放裝飾
+export const DECOR_CHANCE = [0.14, 0.12, 0.08, 0.07, 0.09, 0, 0, 0.05, 0.08];
+
 function woodPlanks(p, seed) {
   const seam = hex('#3a2c1f');
   for (let row = 0; row < 4; row++) {
@@ -1067,6 +1105,7 @@ export function buildSprites() {
   const byType = (fn) => Object.fromEntries(types.map((t) => [t, fn(t)]));
   return {
     floor,
+    decor: buildDecor(),
     // soldier.player.rifle、soldier.npc.pistol…：角色拿著不同武器的樣子
     soldier: {
       ...Object.fromEntries(PC.map(([k, pal]) => [k, byType((t) => soldier(pal, t))])),

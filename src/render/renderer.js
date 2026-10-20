@@ -22,12 +22,13 @@ const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
 // 飛行中的是弩箭還是子彈（連線時房主只送 bolt 旗標）
 const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
 import { hash2 } from '../sim/rng.js';
-import { buildSprites, makeCanvas } from './sprites.js';
+import { buildSprites, makeCanvas, DECOR_CHANCE } from './sprites.js';
 import { Effects, drawDigits } from './effects.js';
 import { Pings } from './pings.js';
 import { Speech } from './speech.js';
 import { SPECIALS } from '../data/specials.js';
 import { colorOf } from '../data/players.js';
+import { QUIET_SHOT } from '../sim/noise.js';
 import { stimMul } from '../sim/stims.js';
 
 const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
@@ -60,6 +61,12 @@ function makePuffs() {
 }
 
 // 角色用哪一套圖：拾荒者 npc、玩家照自己的顏色 pc0～pc5、商人 trader，其他敵人用種類（merc、dog…）
+// 有腳的（人、走路的殭屍）：走路時畫兩隻腳。野狗、爬屍、大隻的殭屍、Boss 的圖本身就會動
+const FEET_BEASTS = new Set(['zombie', 'patient', 'director', 'runner', 'bloater', 'spitter', 'armored', 'screamer', 'jumper', 'grabber', 'shade', 'snagger', 'fireman', 'ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss']);
+function hasFeet(e) {
+  return e.kind === 'player' || (e.kind === 'npc' && (!e.beast || FEET_BEASTS.has(e.type)));
+}
+
 function lookOf(e) {
   if (e.kind === 'merchant') return 'trader';
   if (e.kind !== 'npc') return `pc${colorOf(e.color, 1)}`;
@@ -84,6 +91,11 @@ export class Renderer {
     this.oy = 0;
     this.frame = 0;
     this.stats = { visMs: 0, rays: 0 };
+    this.anims = new Map(); // 角色的小動作（0.49）：id → { 走路的步伐、開槍、中彈的時間 }
+    this.whites = new WeakMap(); // 中彈閃白用的白色剪影（每張圖做一次）
+    this.lights = []; // 槍口的火光、爆炸：照亮附近的地面一下
+    this.now = 0;
+    this.alpha = 1;
     this.world = null;
     this.fx = new Effects();
     this.view = null; // 上一幀的視野，給「這個位置看不看得到」用
@@ -119,6 +131,17 @@ export class Renderer {
 
   handleEvents(events) {
     this.fx.handle(events, this.world, (x, y) => this.isVisible(x, y));
+    // 角色的小動作（開槍往後縮、中彈閃白）、槍口的火光和爆炸照亮地面（0.49）
+    const now = performance.now();
+    for (const ev of events) {
+      if (ev.type === 'muzzle') {
+        if (ev.id > 0) this.animState(ev.id).kickAt = now;
+        const quiet = ev.sup || ev.bow || (Number.isFinite(ev.noise) && ev.noise <= QUIET_SHOT); // 消音的槍、弓：沒有火光（和 effects.js 一樣）
+        if (!quiet && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 70, r: 3.2, a: 0.45 });
+      } else if (ev.type === 'hit' && ev.id > 0 && !ev.fire) this.animState(ev.id).hitAt = now;
+      else if (ev.type === 'explode' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 320, r: Math.max(3, Math.min(10, (ev.radius ?? 3) * 1.5)), a: 0.75 });
+    }
+    if (this.lights.length > 48) this.lights.splice(0, this.lights.length - 48);
     this.pings.handle(events, this.world);
     this.speech.handle(events, this.world, (x, y) => this.isVisible(x, y));
     if (!this.world.zm) return;
@@ -151,6 +174,9 @@ export class Renderer {
     const ctx = this.ctx;
     const fx = this.fx;
     this.frame++;
+    this.now = performance.now();
+    this.alpha = alpha;
+    if (this.frame % 600 === 0 && this.anims.size > 200) for (const id of this.anims.keys()) if (!world.byId.has(id)) this.anims.delete(id);
 
     for (const i of map.changes) this.invalidateTile(i % map.w, Math.floor(i / map.w));
     map.changes.length = 0;
@@ -246,7 +272,7 @@ export class Renderer {
         if (e.dead) continue;
         if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
         if (e.cloaked) ctx.globalAlpha = this.cloakAlpha(e, px, py); // 隱形屍：幾乎看不見
-        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : 1); // 跳屍在空中：畫大一點
+        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : 1, e); // 跳屍在空中：畫大一點
         ctx.globalAlpha = 1;
         if (ENEMIES[e.type]?.ot) this.drawFace(e, ...pos(e)); // 加班回合：頭是照片
         if (e.burn) this.drawBurning(...pos(e)); // 身上著火
@@ -266,7 +292,7 @@ export class Renderer {
         // 隱形屍：不算看得到（紅外線穿過去）；貼身躲在灌木裡也只畫淡淡的輪廓
         if (!this.isVisible(e.x, e.y) && this.isNearRevealed(e, px, py)) {
           ctx.globalAlpha = this.cloakAlpha(e, px, py);
-          this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), false);
+          this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), false, 1, e);
           ctx.globalAlpha = 1;
         }
         continue;
@@ -274,7 +300,7 @@ export class Renderer {
       if (this.isVisible(e.x, e.y)) shown.push(e);
       else if (this.isNearRevealed(e, px, py)) {
         const at = pos(e);
-        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at);
+        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at, true, 1, e);
         if (ENEMIES[e.type]?.ot) this.drawFace(e, ...at);
         if (e.burn) this.drawBurning(at[0], at[1]); // 貼身躲在灌木裡也看得到身上的火
         shown.push(e);
@@ -284,7 +310,7 @@ export class Renderer {
     // 4) 自己
     if (p.dead) this.drawDead(p, `pc${colorOf(p.color)}`, ox, oy);
     else {
-      this.drawCharacter(this.soldierSprite(p, `pc${colorOf(p.color)}`), sx, sy, pa + this.swingAngle(p)); // 自己：自己的顏色（單人是綠色）
+      this.drawCharacter(this.soldierSprite(p, `pc${colorOf(p.color)}`), sx, sy, pa + this.swingAngle(p), true, 1, p); // 自己：自己的顏色（單人是綠色）
       if (p.burn) this.drawBurning(sx, sy);
       this.drawMeleeReach(p, sx, sy, pa);
     }
@@ -1151,17 +1177,106 @@ export class Renderer {
   }
 
   // scale：畫大一點（跳屍跳在空中）
-  drawCharacter(spr, x, y, angle, shadow = true, scale = 1) {
+  // e：這個角色（有的話加上小動作：走路時兩隻腳前後交錯、身體微晃，開槍往後縮，換彈槍往下壓，中彈閃白）
+  drawCharacter(spr, x, y, angle, shadow = true, scale = 1, e = null) {
     const ctx = this.ctx;
     const rx = Math.round(x);
     const ry = Math.round(y);
+    const a = e ? this.animOf(e) : null;
     if (shadow) ctx.drawImage(this.sprites.charShadow, rx - 6, ry - 3);
+    if (a && a.moving && shadow && hasFeet(e)) this.drawFeet(rx, ry, a, scale); // 隱形、消失的時候不畫腳（shadow 是 false）
     ctx.save();
     ctx.translate(rx, ry);
-    ctx.rotate(angle);
+    ctx.rotate(angle + (a ? a.sway + a.tilt : 0));
+    if (a && a.kick > 0) ctx.translate(-a.kick, 0);
     if (scale !== 1) ctx.scale(scale, scale);
     ctx.drawImage(spr, -(spr.cx ?? 10), -(spr.cy ?? 10));
+    if (a && a.flash > 0) {
+      ctx.globalAlpha *= a.flash;
+      ctx.drawImage(this.whiteOf(spr), -(spr.cx ?? 10), -(spr.cy ?? 10));
+    }
     ctx.restore();
+  }
+
+  animState(id) {
+    let s = this.anims.get(id);
+    if (!s) {
+      s = { x: NaN, y: NaN, t: 0, ph: 0, v: 0, mv: 0, tilt: 0, f: -1, kickAt: -1e9, hitAt: -1e9 };
+      this.anims.set(id, s);
+    }
+    return s;
+  }
+
+  // 這一幀的小動作：步伐照真的走了多遠算（走越快踩越快），停下來就不畫腳
+  animOf(e) {
+    const s = this.animState(e.id);
+    if (s.f !== this.frame) {
+      const wx = lerp(e.px ?? e.x, e.x, this.alpha) * TILE;
+      const wy = lerp(e.py ?? e.y, e.y, this.alpha) * TILE;
+      if (Number.isFinite(s.x)) {
+        const d = Math.hypot(wx - s.x, wy - s.y);
+        const dt = Math.max(1, this.now - s.t);
+        if (d < TILE * 1.5) {
+          s.ph += d * 0.32;
+          s.v += (d / dt - s.v) * 0.25; // 像素／毫秒
+          if (d > 0.02) s.mv = Math.atan2(wy - s.y, wx - s.x);
+        } else s.v = 0; // 走大門、樓梯傳送：不算走路
+      }
+      s.x = wx;
+      s.y = wy;
+      s.t = this.now;
+      s.f = this.frame;
+      s.tilt += ((e.reloadT > 0 ? -0.22 : 0) - s.tilt) * 0.2; // 換彈：槍往下壓
+    }
+    const moving = s.v > 0.012;
+    return {
+      moving,
+      ph: s.ph,
+      mv: s.mv,
+      sway: moving ? Math.sin(s.ph) * 0.1 : 0, // 走路時肩膀左右晃
+      tilt: s.tilt,
+      kick: Math.max(0, 1 - (this.now - s.kickAt) / 80) * 2.2,
+      flash: Math.max(0, 1 - (this.now - s.hitAt) / 120) * 0.75,
+    };
+  }
+
+  // 兩條腿：從身體中間沿著走的方向一前一後伸出去（不是面向的方向：側著走、倒退走也對）。
+  // 俯視角：肩膀、手、背包會蓋住大部分，跨出去的那一段露在外面
+  drawFeet(x, y, a, scale) {
+    const ctx = this.ctx;
+    const stride = Math.sin(a.ph) * 7 * scale;
+    const c = Math.cos(a.mv);
+    const s = Math.sin(a.mv);
+    for (const k of [-1, 1]) {
+      const side = 2 * k * scale;
+      const bx = x - s * side;
+      const by = y + c * side;
+      const fx = bx + c * stride * k;
+      const fy = by + s * stride * k;
+      ctx.strokeStyle = '#25231b'; // 褲子
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(fx, fy);
+      ctx.stroke();
+      ctx.fillStyle = '#121009'; // 鞋子
+      ctx.fillRect(Math.round(fx - 1.5), Math.round(fy - 1.5), 3, 3);
+    }
+  }
+
+  // 中彈閃白：這張圖的白色剪影
+  whiteOf(spr) {
+    let w = this.whites.get(spr);
+    if (!w) {
+      w = makeCanvas(spr.width, spr.height);
+      const g = w.getContext('2d');
+      g.drawImage(spr, 0, 0);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, w.width, w.height);
+      this.whites.set(spr, w);
+    }
+    return w;
   }
 
   drawFoliage(ox, oy, px, py) {
@@ -1260,6 +1375,26 @@ export class Renderer {
       d.fillStyle = g2;
       d.fillRect(fx - R, fy - R, R * 2, R * 2);
     }
+    // 槍口的火光、爆炸（0.49）：照亮附近的地面一下。只在看得到的範圍裡（不會隔著牆透露開槍的人在哪）
+    if (this.lights.length) {
+      const now = performance.now();
+      this.lights = this.lights.filter((l) => now - l.t < l.dur);
+      d.save();
+      this.polygonPath(d, vis, ox, oy);
+      d.clip();
+      for (const l of this.lights) {
+        const k = 1 - (now - l.t) / l.dur;
+        const lx = l.x * TILE - ox;
+        const ly = l.y * TILE - oy;
+        const R = l.r * TILE;
+        const g3 = d.createRadialGradient(lx, ly, 0, lx, ly, R);
+        g3.addColorStop(0, `rgba(0,0,0,${(l.a * k).toFixed(3)})`);
+        g3.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = g3;
+        d.fillRect(lx - R, ly - R, R * 2, R * 2);
+      }
+      d.restore();
+    }
     // 汽油彈的火照亮附近的地面（只有地面：角色還是要在視野裡才畫得出來）
     for (const f of this.world.fires ?? []) {
       const fade = Math.max(0, Math.min(1, (f.dur - f.t) / 1.5, f.t / 0.3));
@@ -1349,8 +1484,12 @@ export class Renderer {
         if (!map.inBounds(x, y)) continue;
         const X = tx * TILE;
         const Y = ty * TILE;
-        g.drawImage(S.floor[map.getFloor(x, y)][Math.floor(hash2(x, y, seed + 5) * 4)], X, Y);
+        const f = map.getFloor(x, y);
+        g.drawImage(S.floor[f][Math.floor(hash2(x, y, seed + 5) * 4)], X, Y);
         const b = map.getBlock(x, y);
+        // 地面的小裝飾（0.49）：落葉、石子、裂痕、污漬（照位置隨機，每次都一樣）
+        const dec = S.decor[f];
+        if (dec && b === B.NONE && hash2(x, y, seed + 17) < DECOR_CHANCE[f]) g.drawImage(dec[Math.floor(hash2(x, y, seed + 29) * dec.length)], X, Y);
 
         // 光從左上來：牆的影子落在右邊和下面的地板
         if (!solidStructure(b)) {

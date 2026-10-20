@@ -38,6 +38,7 @@ import { ShopUI } from './ui/shop.js';
 import { Guide } from './ui/guide.js';
 import { SPECIALS } from './data/specials.js';
 import { renderNews } from './ui/news.js';
+import { drawTitleArt } from './ui/titleart.js';
 import { inject, isNeedle } from './sim/stims.js';
 
 const params = new URLSearchParams(location.search);
@@ -121,6 +122,12 @@ inv.quick = {
 };
 hud.setWorld(world);
 const settings = loadSettings();
+drawTitleArt(document.querySelector('#menu .title-art')); // 標題畫面的背景（畫一次）
+// 介面的聲音（0.49）：選單、商人、工作檯的按鈕
+document.addEventListener('click', (e) => {
+  if (!sound.ctx) sound.start(); // 瀏覽器規定要點過才能出聲：第一次點就開始（標題的配樂）
+  if (e.target.closest('#menu button, #shop button')) sound.ui('click');
+}, true);
 // 標題畫面顯示目前的版本（連線時大家要同一個版本）
 for (const e of document.querySelectorAll('.game-version')) e.textContent = `版本 ${GAME_VERSION}`;
 let debug = params.has('debug');
@@ -128,6 +135,7 @@ let debug = params.has('debug');
 function applySettings() {
   sound.setVolume(settings.volume / 100);
   sound.setAmbience(settings.ambience / 100);
+  sound.setMusic(settings.music / 100);
   input.sensitivity = settings.sensitivity / 100;
   renderer.applySettings({ gore: settings.gore, shake: settings.shake, ripples: settings.ripples, damageNumbers: settings.damageNumbers });
   hud.setHints(settings.hints);
@@ -153,6 +161,7 @@ let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
 let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
 const shop = new ShopUI(document.getElementById('shop'), icons);
+shop.onSay = (bad) => sound.ui(bad ? 'err' : 'ok'); // 商人、工作檯做完一件事：成功、不行的聲音
 shop.mapImage = mapImage; // 地圖桌：每張地圖的總覽圖
 // 新手指引：畫面左邊列出現在可以做的事（設定裡可以關掉）
 const guide = new Guide(document.getElementById('hud'), settings, () => saveSettings(settings));
@@ -1130,6 +1139,7 @@ function startLoop() {
 
   // 固定 60Hz 更新遊戲邏輯，畫面依螢幕更新率內插，高刷新率螢幕也順
   let acc = 0;
+  let invSound = false; // 背包上一次是開著還是關著（開關的聲音）
   let last = performance.now();
   let fps = 60;
   const report = (err) => {
@@ -1207,6 +1217,10 @@ function startLoop() {
     });
     const uiOpen = inv.open || shop.open;
     // 開背包、面板時放開滑鼠讓你點物品；關掉時再鎖回去
+    if (inv.open !== invSound) {
+      invSound = inv.open; // 開關背包的聲音
+      sound.ui(inv.open ? 'open' : 'close');
+    }
     if (!wasOpen && uiOpen) input.releaseLock();
     if (wasOpen && !uiOpen) {
       input.suppressFireUntilRelease();
@@ -1250,6 +1264,24 @@ function runAutotest() {
   if (params.get('mapview') === '1') {
     menu.close();
     statusEl.textContent = JSON.stringify({ ok: true, png: renderOverview(renderer, world).toDataURL('image/png') });
+    return;
+  }
+  // audiotest=1：載音效、標題的配樂，回報哪些載好了（無頭瀏覽器聽不到，只看載得到、解得開）
+  if (params.get('audiotest') === '1') {
+    sound.start();
+    sound.ctx?.resume?.();
+    const report = () => {
+      const names = Object.keys(sound.buffers).sort();
+      statusEl.textContent = JSON.stringify({ ok: Boolean(sound.music) && !Object.keys(sound.loadErrors).length, loaded: names, music: sound.music?.name ?? null, ctx: sound.ctx?.state ?? null, errors: sound.loadErrors, secs: names.map((n) => Math.round(sound.buffers[n].duration * 10) / 10) });
+    };
+    Promise.all(Object.values(sound.loading))
+      .then(() => {
+        sound.update(world, 0.016, false); // 標題的配樂
+        return sound.loading.music_title;
+      })
+      .then(() => sound.update(world, 0.016, false))
+      .then(report, report);
+    report();
     return;
   }
   if (params.has('menu')) menu.open(params.get('menu'));
@@ -1592,6 +1624,8 @@ function runAutotest() {
       });
       dispatchEvents();
     }
+    // feet=1：最後一幀當作正在大步走（看走路時的腳）
+    if (params.get('feet') === '1') Object.assign(renderer.animState(p.id), { v: 0.1, ph: Math.PI / 2, mv: p.angle, f: renderer.frame + 1 });
     if (params.get('inv') === '1') inv.showInv = true;
     // qedit=N：打開背包、編輯快捷欄（選第 N 格）
     if (params.has('qedit')) {

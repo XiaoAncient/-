@@ -15,6 +15,8 @@
     <div id="shop" hidden></div>
     <div id="menu">
       <div class="screen title" data-screen="title">
+        <canvas class="title-art" width="320" height="180"></canvas>
+        <div class="title-fog"></div>
         <h1>霧嵐林場</h1>
         <div class="sub">暫名・原型版本</div>
         <div class="sub game-version"></div>
@@ -119,6 +121,7 @@
         <div class="form">
           <label class="row"><span class="name">主音量</span><input type="range" min="0" max="100" step="5" data-setting="volume"><span class="val" data-value="volume"></span></label>
           <label class="row"><span class="name">背景音</span><input type="range" min="0" max="100" step="5" data-setting="ambience"><span class="val" data-value="ambience"></span></label>
+          <label class="row"><span class="name">音樂</span><input type="range" min="0" max="100" step="5" data-setting="music"><span class="val" data-value="music"></span></label>
           <label class="row"><span class="name">滑鼠靈敏度</span><input type="range" min="20" max="300" step="10" data-setting="sensitivity"><span class="val" data-value="sensitivity"></span></label>
           <label class="row"><input type="checkbox" data-setting="shake"><span>開槍時鏡頭晃動</span></label>
           <label class="row"><input type="checkbox" data-setting="ripples"><span>聲音提示（聽得到但看不到的聲音顯示成漣漪）</span></label>
@@ -167,6 +170,12 @@
           <li>搜箱子要花時間，稀有度越高越久；搜的時候會發出聲音</li>
           <li>流血會一直掉血，記得用繃帶或醫療包止血</li>
         </ul>
+        <div class="credits">
+          <div class="credits-title">素材出處</div>
+          <div>字型：俐方體 11 號（ACh-K，OFL）　配樂：brandon75689、MintoDog、TinyWorlds、Paul Wortmann、yd、nene（CC0）</div>
+          <div>槍聲：Vincent Sevedge（CC BY 3.0）　換彈聲：SpringySpringo　環境音：Wolfgang_、Independent.nu、JaggedStone　介面音效：Kenney（CC0）</div>
+          <div>完整的清單在遊戲資料夾的 assets/CREDITS.md</div>
+        </div>
         <nav><button data-action="back">返回</button></nav>
       </div>
 
