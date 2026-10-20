@@ -400,7 +400,7 @@ export class Hud {
       else this.toast('00:00 AI wang 下班了：明、明天繼續（這一回合什麼都沒有）', '#d6cfbf', 4);
     } else if (ev.type === 'zboss' && ENEMIES[ev.kind]?.ot) this.toast('AI wang 進來了：開始加班', '#ffd24a', 3);
     else if (ev.type === 'zperk' && ev.id === p.id && PERKS[ev.perk]) this.toast(`喝了${PERKS[ev.perk].name}：${PERKS[ev.perk].desc}`, PERKS[ev.perk].color, 3);
-    else if (ev.type === 'downed' && ev.id === p.id && !world.coop) this.toast('倒下了：自救中…（能力飲料都沒了）', '#ff5a3a', 2.5);
+    else if (ev.type === 'downed' && ev.id === p.id && world.zm && !world.coop) this.toast('倒下了：自救中…（能力飲料都沒了）', '#ff5a3a', 2.5);
     else if (ev.type === 'zammo' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`${WEAPONS[ev.weapon].name}：子彈補滿了`, '#d6cfbf', 2);
     else if (ev.type === 'zpower') this.toast(!ev.back ? '發電機開了：能力飲料機可以用了' : ev.on ? '電來了！燈亮了，能力飲料機、強化台、陷阱又可以用了' : '停電結束了：燈亮了（發電機還沒開）', '#e8c84a', 3);
     else if (ev.type === 'zpowerOff') this.toast(`停電了！連 ${SPECIALS.blackout.rounds} 回合都沒有電（發電機修不好）`, '#ff6a4a', 4);
@@ -507,7 +507,7 @@ export class Hud {
   updateTeam(world) {
     const p = world.player;
     const team = world.mirror ? world.team ?? [] : world.coop ? teamList(world) : [];
-    const show = Boolean(world.coop) && team.length >= 2;
+    const show = Boolean(world.coop || world.squad) && team.length >= 2; // 組隊（0.52）：同一隊的
     const sig = show ? team.map((t) => `${t.id}|${t.name}|${t.color}|${Math.round(t.hp * 100)}|${t.state}`).join(',') : '';
     this.set('team', sig, () => {
       const el = this.el.team;

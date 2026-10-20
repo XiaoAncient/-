@@ -27,6 +27,19 @@ export function combatant(fields) {
   };
 }
 
+// 兩個玩家是不是隊友：合作模式（world.coop：殭屍模式、合作的房間）整間都是；
+// 伺服器的組隊（0.52）：同一隊（p.team 一樣）的才是，單人進來的、別的隊伍都是敵人
+export function sameTeam(world, a, b) {
+  if (!a || !b || a.kind !== 'player' || b.kind !== 'player') return false;
+  if (a === b || world.coop) return true;
+  return a.team !== null && a.team !== undefined && a.team === b.team;
+}
+
+// 這個人有沒有隊友可以靠（倒地、扶人、隊友欄、小地圖的隊友）
+export function hasTeam(world, p) {
+  return Boolean(world.coop) || (p && p.team !== null && p.team !== undefined);
+}
+
 export function addEntity(world, e) {
   e.id = world.nextId++;
   e.px = e.x;

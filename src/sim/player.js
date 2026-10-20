@@ -1,4 +1,5 @@
 import { PLAYER, NOISE } from '../config.js';
+import { sameTeam, hasTeam } from './entity.js';
 import { ITEMS, GEAR, MEDS } from '../data/items.js';
 import { B, BLOCK_INFO, FLOOR_INFO } from './tiles.js';
 import { moveCircle } from './collision.js';
@@ -181,7 +182,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   }
 
   // 合作模式：站著按住 E 扶起旁邊倒地的隊友（離開、放開就重來）
-  const mate = world.coop ? downedMateNear(world, p) : null;
+  const mate = hasTeam(world, p) ? downedMateNear(world, p) : null; // 合作、組隊（0.52）：只扶得了隊友
   if (mate && input.interactHeld && !moving && !p.using && !hooked) { // 被勾人屍拉著走：不能扶人
     if (!p.reviving || p.reviving.id !== mate.id) p.reviving = { id: mate.id, t: 0 };
     p.reviving.t += dt;
@@ -242,7 +243,7 @@ export function downedMateNear(world, p) {
   let best = null;
   let bd = DOWNED.range;
   for (const q of world.players) {
-    if (q === p || !q.downed || q.dead) continue;
+    if (q === p || !q.downed || q.dead || !sameTeam(world, p, q)) continue;
     const d = Math.hypot(q.x - p.x, q.y - p.y);
     if (d <= bd) {
       bd = d;
@@ -261,7 +262,7 @@ function updateDowned(world, p, input, dt) {
     d.revive = Math.min(1, 1 - d.t / SELF_REVIVE);
     if (d.t <= 0) return revive(world, p, p);
   } else {
-    const helper = world.players.some((q) => q !== p && !q.dead && !q.result && !q.downed);
+    const helper = world.players.some((q) => q !== p && sameTeam(world, q, p) && !q.dead && !q.result && !q.downed); // 只有敵人站著：沒人會來扶
     if (d.t <= 0 || !helper) return finishDowned(world, p);
   }
   if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {

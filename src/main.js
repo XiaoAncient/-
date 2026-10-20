@@ -28,7 +28,7 @@ import { loadSettings, saveSettings } from './settings.js';
 import { RARITY, WEAPONS, MELEE, ITEMS, defaultAmmo } from './data/items.js';
 import { makeItem, capacity } from './sim/inventory.js';
 import { SIM_DT, VIEW_W, VIEW_H, DEFAULT_SEED, GAME_VERSION } from './config.js';
-import { NetClient, queryServer } from './net/client.js';
+import { NetClient, queryServer, resetRoom } from './net/client.js';
 import { NET_PORT, cleanCode } from './net/protocol.js';
 import { createSafehouse, syncProfile, cycleTargetArmor } from './sim/safehouse.js';
 import { medbayRepair } from './sim/upgrades.js';
@@ -201,7 +201,8 @@ function onAction(action, data = {}) {
   else if (action === 'testEnter') tryTestPassword();
   else if (action === 'testQuit') quitTest();
   else if (action === 'testPanel') openTestPanel();
-  else if (action === 'netGo') joinServer(Number(data.i));
+  else if (action === 'netGo') joinServer(Number(data.i), data.room, data.squad === '1');
+  else if (action === 'netReset') resetServerRoom(Number(data.i), data.room);
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
   else if (action === 'lobbyStart' && net) net.start();
   else if (action === 'lobbyLeave') cancelPendingJoin();
@@ -494,15 +495,21 @@ function removeServer(i) {
   refreshServers();
 }
 
-// 在這台電腦開房（地圖定時換局，朋友隨時可以加入）
+// 伺服器的一張地圖：重置時間（裡面沒有活著的人才可以）
+async function resetServerRoom(i, room) {
+  const s = serverList()[i];
+  if (!s || typeof room !== 'string') return;
+  const r = await resetRoom(s.host, NET_PORT, s.code, room);
+  menu.setDeployStatus(r.text || (r.ok ? '重新開始了' : '重置不了'), !r.ok);
+  refreshServers();
+}
+
+// 在這台電腦開伺服器（0.52：一次開三張地圖和殭屍模式，朋友隨時可以加入）
 async function openHost() {
   if (hosting) return refreshServers();
   menu.setHostInfo(null);
   try {
-    const sel = document.querySelector('.host-map');
-    const modeSel = document.querySelector('.host-mode');
-    const map = sel ? sel.value : 'forest';
-    const info = await api('/api/host', { map, mode: map === ZOMBIE_MAP ? 'coop' : modeSel ? modeSel.value : 'ffa' });
+    const info = await api('/api/host', {});
     if (info.error || !info.running) throw new Error(info.error || '開房失敗');
     // 已經有房間了（例如重新整理過網頁）：照實顯示那個房間
     hosting = info;
@@ -744,6 +751,7 @@ function enterRaid(m, roomText = '') {
 function lobbyInsBox(l) {
   if (!l || !profile || !world.safehouse || mode !== 'safe' || MAPS[l.map]?.zombies) return null;
   const p = world.player;
+  const locked = lobbyInsLocked(l);
   const box = document.createElement('div');
   box.className = 'lobby-ins';
   const n = insuredCount(p);
@@ -765,7 +773,7 @@ function lobbyInsBox(l) {
     b.dataset.uid = String(it.uid);
     const cost = premium(it, profile).toLocaleString();
     b.textContent = it.ins ? `取消（退 ${cost} 元）` : `保險 ${cost} 元`;
-    b.disabled = !it.ins && n >= max;
+    b.disabled = locked || (!it.ins && n >= max);
     row.append(name, b);
     box.append(row);
   }
@@ -775,11 +783,23 @@ function lobbyInsBox(l) {
     none.textContent = '身上沒有可以保險的東西';
     box.append(none);
   }
+  if (locked && items.length) {
+    const note = document.createElement('div');
+    note.className = 'lobby-note';
+    note.textContent = '準備好了就不能改保險（要改先按「取消準備」）';
+    box.append(note);
+  }
   return box;
 }
 
+// 準備好了（不是隊長）：保險不能改（改了的裝備可能比隊長按開始晚送到）
+function lobbyInsLocked(l) {
+  const me = l.players.find((q) => q.you);
+  return Boolean(me && me.ready && !(l.lead && l.isHost));
+}
+
 function lobbyInsure(on, uid) {
-  if (!net || !net.lobby || net.world || !profile || !world.safehouse) return;
+  if (!net || !net.lobby || net.world || !profile || !world.safehouse || lobbyInsLocked(net.lobby)) return;
   const err = on ? insure(world, profile, uid) : uninsure(world, profile, uid);
   menu.setDeployStatus(err ?? (on ? '保好了：這一局死掉、失蹤會送回來（被別人撿走就沒有）' : '取消了，保費退還'), Boolean(err));
   sound.ui(err ? 'err' : 'ok');
@@ -801,13 +821,14 @@ function cancelPendingJoin() {
   }
 }
 
-function joinServer(i) {
+// room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
+function joinServer(i, room = null, squad = false) {
   const s = serverList()[i];
   if (!s || mode !== 'safe') return;
   syncProfile(world, profile);
   if (net) net.leave();
   const token = ++joinSeq;
-  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined });
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad });
   net = c;
   menu.setDeployStatus('連線中…');
   c.onReject = (text) => {
@@ -848,6 +869,7 @@ function joinServer(i) {
     }
     world = w;
     if (w.coop) hud.toast('合作模式：同一間房的人都是隊友（打到隊友傷害減半，小地圖上和衣服同色的點是隊友）', '#8ad4f8', 4);
+    else if (w.squad) hud.toast('組隊：同一隊的是隊友（打到隊友傷害減半、可以扶、小地圖上看得到），其他人都是敵人', '#8ad4f8', 4);
     enterRaid('net', hosting ? `你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}　連線中遊戲不會暫停` : '連線中：遊戲不會暫停');
   };
   c.onEnd = ({ reason, rejected, insBack }) => {
@@ -1043,6 +1065,7 @@ async function toTitle() {
 function downedMate(world, p) {
   for (const e of world.entities) {
     if (e === p || e.kind !== 'player' || !e.downed || e.dead) continue;
+    if (world.squad && !world.coop && !(world.mates ?? []).some((m) => m.id === e.id)) continue; // 組隊：只扶得了隊友
     if (Math.hypot(e.x - p.x, e.y - p.y) <= DOWNED.range) return e;
   }
   return null;
@@ -1398,7 +1421,7 @@ function startLoop() {
     let target = null;
     guard(() => {
       // 合作模式：旁邊有倒地的隊友時，提示是「按住 E 扶起」
-      const mate = state === 'playing' && world.coop && !p.dead && !p.downed && !uiOpen ? downedMate(world, p) : null;
+      const mate = state === 'playing' && (world.coop || world.squad) && !p.dead && !p.downed && !uiOpen ? downedMate(world, p) : null;
       target = mate ? { kind: 'revive', name: mate.name } : state === 'playing' && !p.dead && !p.downed && p.looting === null && !uiOpen ? findInteractable(world, p) : null;
       hud.setPrompt(target, world);
     });

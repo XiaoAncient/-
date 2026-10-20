@@ -13,12 +13,16 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { acceptUpgrade, reject } from './ws.mjs';
 import { GameHost } from '../src/net/host.js';
+import { GameServer } from '../src/net/server.js';
 import { NET_PORT } from '../src/net/protocol.js';
 import { SIM_DT } from '../src/config.js';
 
-const MAX_CONNECTIONS = 8;
+const MAX_CONNECTIONS = 8; // 單一房間；伺服器（rooms）是 SERVER_CONNECTIONS
 const MAX_PER_IP = 3; // 同一台電腦最多幾條連線（一台電腦就算開兩個視窗也夠用）
 const MAX_SOCKETS = 32; // 還沒升級成遊戲連線的也算，最多幾條
+// 伺服器（三張地圖各 5 人、殭屍模式 4 人，再留幾條給查詢）
+const SERVER_CONNECTIONS = 24;
+const SERVER_SOCKETS = 48;
 // 猜錯房號的限制：6 位數房號只有 90 萬種，不限制的話用程式幾分鐘就能硬猜出來
 const MAX_BAD_CODE_PER_IP = 5; // 同一台電腦猜錯 5 次就不讓它再連
 const MAX_BAD_CODE = 30; // 整個房間被猜錯 30 次（換 IP 也算）就不再讓新的人加入，要重新開房
@@ -33,11 +37,14 @@ export function lanAddresses() {
   return out;
 }
 
-// map：哪一張地圖（'forest'、'mine'、'city'，或 'rotate' 每一局換一張）
-// lobby：有大廳（開房、伺服器都有；測試連線本身時可以關掉）
-export function startLanHost({ port = NET_PORT, bind = '0.0.0.0', seed, code, name, map, mode, hostKey, lobby = true } = {}) {
+// rooms：伺服器（0.52）：一次開三張地圖和殭屍模式（src/net/server.js）。開房、伺服器.bat 都是這個
+// 沒有 rooms（測試用）：只開一張地圖。map：哪一張（'forest'、'mine'、'city'，或 'rotate' 每一局換一張）；lobby：有大廳
+export function startLanHost({ port = NET_PORT, bind = '0.0.0.0', seed, code, name, map, mode, hostKey, lobby = true, rooms = false } = {}) {
   const roomCode = code ?? String(crypto.randomInt(100000, 1000000));
-  const game = new GameHost({ seed: seed ?? crypto.randomInt(1, 2 ** 31), code: roomCode, name, map, mode, lobby, hostKey });
+  const s = seed ?? crypto.randomInt(1, 2 ** 31);
+  const maxConns = rooms ? SERVER_CONNECTIONS : MAX_CONNECTIONS;
+  const maxSockets = rooms ? SERVER_SOCKETS : MAX_SOCKETS;
+  const game = rooms ? new GameServer({ seed: s, code: roomCode, name, hostKey }) : new GameHost({ seed: s, code: roomCode, name, map, mode, lobby, hostKey });
   const sockets = new Set();
   let conns = 0;
   const perIp = new Map(); // IP → 目前幾條遊戲連線
@@ -53,7 +60,7 @@ export function startLanHost({ port = NET_PORT, bind = '0.0.0.0', seed, code, na
   server.headersTimeout = 5000;
   server.requestTimeout = 5000;
   server.on('connection', (s) => {
-    if (sockets.size >= MAX_SOCKETS) return s.destroy();
+    if (sockets.size >= maxSockets) return s.destroy();
     // 還沒升級的連線：5 秒沒動靜就斷（headersTimeout 管不到「連上之後什麼都不送」的連線）
     s.setTimeout(5000, () => s.destroy());
     s.on('error', () => {});
@@ -71,7 +78,7 @@ export function startLanHost({ port = NET_PORT, bind = '0.0.0.0', seed, code, na
     if (!ORIGIN_OK.test(String(req.headers.origin))) return reject(socket, 403);
     const ip = String(socket.remoteAddress);
     if (badTotal >= MAX_BAD_CODE || (badCode.get(ip) ?? 0) >= MAX_BAD_CODE_PER_IP) return reject(socket, 403);
-    if (conns >= MAX_CONNECTIONS || (perIp.get(ip) ?? 0) >= MAX_PER_IP) return reject(socket, 503);
+    if (conns >= maxConns || (perIp.get(ip) ?? 0) >= MAX_PER_IP) return reject(socket, 503);
     const conn = acceptUpgrade(req, socket, { maxMessage: 16 * 1024 });
     if (!conn) return;
     socket.setTimeout(0); // 升級之後改由 hello 逾時、訊息頻率、積壓上限來管

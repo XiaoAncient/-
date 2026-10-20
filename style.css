@@ -442,6 +442,23 @@ body.playing {
   gap: 0.6em;
 }
 
+/* 0.52：伺服器的每一間房間（縮排在伺服器名字下面） */
+#menu .server-row.server-head .sv-name {
+  color: #e8dcb4;
+}
+
+#menu .server-row.room-row {
+  padding-left: 1.2em;
+}
+
+#menu .server-row.room-row .sv-name {
+  flex: 0 0 5.5em;
+}
+
+#menu .server-row.room-row .sv-info {
+  flex: 1;
+}
+
 #menu .server-row .sv-name {
   flex: 1;
 }

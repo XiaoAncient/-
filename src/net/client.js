@@ -477,7 +477,7 @@ export function applySnapshot(world, s, range = 42) {
   }
   // 合作模式：左上角的隊友欄（名字、顏色、剩幾成血、狀態）
   world.team = [];
-  if (world.coop && Array.isArray(s.team)) {
+  if ((world.coop || world.squad) && Array.isArray(s.team)) {
     for (const t of s.team.slice(0, 8)) {
       if (!Array.isArray(t) || !Number.isInteger(t[0])) continue;
       world.team.push({ id: t[0], name: cleanName(t[1]), color: colorOf(t[2]), hp: Math.max(0, Math.min(100, int(t[3], 0))) / 100, state: [0, 1, 2, 3].includes(t[4]) ? t[4] : 0 });
@@ -485,7 +485,7 @@ export function applySnapshot(world, s, range = 42) {
   }
   // 合作模式：隊友的位置（只有小地圖用）
   world.mates = [];
-  if (world.coop && Array.isArray(s.mates)) {
+  if ((world.coop || world.squad) && Array.isArray(s.mates)) {
     for (const m of s.mates.slice(0, 8)) {
       if (!Array.isArray(m) || !Number.isInteger(m[0]) || !Number.isFinite(m[1]) || !Number.isFinite(m[2])) continue;
       if (m[1] < 0 || m[2] < 0 || m[1] > world.map.w || m[2] > world.map.h) continue;
@@ -596,19 +596,80 @@ export function queryServer(host, port, code, timeout = 3000) {
     timer = setTimeout(() => finish({ error: '連不上' }), timeout);
     ws.onopen = () => ws.send(JSON.stringify({ t: 'info', v: GAME_VERSION, code }));
     ws.onmessage = (m) => {
-      if (typeof m.data !== 'string' || m.data.length > 4096) return finish({ error: '不是遊戲伺服器' });
+      if (typeof m.data !== 'string' || m.data.length > 8192) return finish({ error: '不是遊戲伺服器' });
       let msg;
       try {
         msg = JSON.parse(m.data);
       } catch {
         return finish({ error: '不是遊戲伺服器' });
       }
-      if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), zr: Number.isInteger(msg.zr) ? Math.max(0, Math.min(1000, msg.zr)) : null, left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map), mode: msg.mode === 'coop' ? 'coop' : 'ffa', phase: msg.phase === 'lobby' ? 'lobby' : 'raid' });
+      if (msg && msg.t === 'i' && Array.isArray(msg.rooms)) finish({ name: cleanName(msg.name), rooms: cleanRooms(msg.rooms) });
+      else if (msg && msg.t === 'i') finish({ name: cleanName(msg.name), zr: Number.isInteger(msg.zr) ? Math.max(0, Math.min(1000, msg.zr)) : null, left: num(msg.left), total: num(msg.total, 1500), players: int(msg.players, 0), max: int(msg.max, 5), map: cleanMapId(msg.map), mode: msg.mode === 'coop' ? 'coop' : 'ffa', phase: msg.phase === 'lobby' ? 'lobby' : 'raid' });
       else if (msg && msg.t === 'x') finish({ error: cleanText(msg.text) || '被拒絕' });
       else finish({ error: '不是遊戲伺服器' });
     };
     ws.onerror = () => {};
     ws.onclose = () => finish({ error: '連不上' });
+  });
+}
+
+// 伺服器的房間清單（伺服器送來的：只收認得的地圖，數字都有上限）
+const ROOM_KEYS = ['forest', 'mine', 'city', 'asylum'];
+export function cleanRooms(list) {
+  const out = [];
+  for (const r of list.slice(0, 8)) {
+    if (!r || typeof r !== 'object' || !ROOM_KEYS.includes(r.id) || out.some((o) => o.id === r.id)) continue;
+    out.push({
+      id: r.id,
+      left: Math.max(0, Math.min(99999, num(r.left))),
+      total: Math.max(0, Math.min(99999, num(r.total, 1500))),
+      zr: Number.isInteger(r.zr) ? Math.max(0, Math.min(1000, r.zr)) : null,
+      players: Math.max(0, Math.min(99, int(r.players, 0))),
+      max: Math.max(1, Math.min(99, int(r.max, 5))),
+      phase: r.phase === 'lobby' ? 'lobby' : 'raid',
+      lobby: Math.max(0, Math.min(99, int(r.lobby, 0))),
+      inside: Math.max(0, Math.min(99, int(r.inside, 0))),
+    });
+  }
+  return out;
+}
+
+// 重置一張地圖的時間（伺服器：裡面沒有活著的人才可以）。回傳 { ok, text }
+export function resetRoom(host, port, code, room, timeout = 2500) {
+  return new Promise((resolve) => {
+    let done = false;
+    let ws;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        ws.close();
+      } catch {
+        // 已經關了
+      }
+      resolve(v);
+    };
+    const timer = setTimeout(() => finish({ ok: false, text: '連不上' }), timeout);
+    try {
+      ws = new WebSocket(`ws://${host}:${port}/game`);
+    } catch {
+      finish({ ok: false, text: '連不上' });
+      return;
+    }
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'reset', v: GAME_VERSION, code, room }));
+    ws.onmessage = (m) => {
+      let msg = null;
+      try {
+        msg = typeof m.data === 'string' && m.data.length < 2048 ? JSON.parse(m.data) : null;
+      } catch {
+        // 格式不對
+      }
+      if (msg && msg.t === 'rs') finish({ ok: msg.ok === true, text: cleanText(msg.text) });
+      else finish({ ok: false, text: msg && msg.t === 'x' ? cleanText(msg.text) : '不是遊戲伺服器' });
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => finish({ ok: false, text: '連不上' });
   });
 }
 
@@ -628,6 +689,10 @@ export function cleanLobby(msg) {
     isHost: msg.isHost === true,
     canStart: msg.canStart === true,
     auto: msg.auto === true,
+    lead: msg.lead === true, // 隊長模式（伺服器的組隊、殭屍模式：第一個進來的人按開始）
+    squad: msg.squad === true, // 組隊房間（這一局已經在進行中，開始的時候一起進去）
+    left: Math.max(0, Math.min(99999, num(msg.left))),
+    late: msg.late === true, // 這一局快結束了：要等下一局才能開始
     countdown: Math.max(0, Math.min(60, int(msg.countdown, 0))),
     mode: msg.mode === 'coop' ? 'coop' : 'ffa',
     map: cleanMapId(msg.map),
@@ -635,8 +700,11 @@ export function cleanLobby(msg) {
 }
 
 export class NetClient {
-  // hostKey：加入自己開的房間時帶著房主的密碼（才能按開始）
-  constructor({ host, port, code, name, loadout, upgrades, hostKey }) {
+  // hostKey：加入自己開的房間時帶著房主的密碼（殭屍模式的測試開關）
+  // room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
+  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false }) {
+    this.room = room;
+    this.squad = squad === true;
     this.url = `ws://${host}:${port}/game`;
     this.hostKey = typeof hostKey === 'string' ? hostKey : null;
     this.code = code;
@@ -663,7 +731,7 @@ export class NetClient {
     this.ping = setInterval(() => {
       if (ws.readyState === 1 && (this.world || this.lobby)) ws.send('{"t":"p"}');
     }, 1000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
       let msg;
@@ -690,6 +758,7 @@ export class NetClient {
       this.world.time = num(msg.time);
       this.world.tick = int(msg.tick, 0);
       this.world.coop = msg.coop === true;
+      this.world.squad = msg.sq === 1; // 組隊進來的（0.52）：隊友欄、小地圖的隊友、扶人只算隊友
       if (Array.isArray(msg.map)) applyMapChanges(this.world, msg.map, 1 << 16); // 開局前的改動可能比較多
       if (this.onWelcome) this.onWelcome(this.world);
     } else if (msg.t === 'lobby' && !this.world) {

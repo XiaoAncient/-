@@ -13,6 +13,7 @@ import { ENEMIES } from '../data/enemies.js';
 import { say, SAY } from './voice.js';
 import { otDamage } from './overtime.js';
 import { stimMul, hasStim } from './stims.js';
+import { sameTeam } from './entity.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -509,7 +510,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   }
   if (world.zm && info.melee && target.horde) d *= ZOMBIE_MELEE;
   // 合作模式：打到隊友（別的玩家）傷害減半（子彈、近戰、手榴彈都一樣）
-  if (world.coop && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id) d *= FRIENDLY_FIRE;
+  if (target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id && sameTeam(world, target, world.byId.get(source.id) ?? source)) d *= FRIENDLY_FIRE; // 組隊（0.52）：同一隊的才算
   const headshot = Boolean(info.headshot);
   const bounced = Boolean(info.bounced);
   if (info.melee && target.hide) d *= 0.5;
@@ -628,7 +629,7 @@ export const DOWNED = { time: 30, revive: 3, hp: 30, range: 1.4, crawl: 0.3 };
 function canDown(world, t) {
   // 殭屍模式單人：喝了「自救」就先倒地，幾秒後自己站起來
   if (world.zm && !world.coop && t.kind === 'player' && !t.downed && t.perks?.includes('revive')) return true;
-  return world.coop === true && t.kind === 'player' && !t.downed && world.players.some((q) => q !== t && !q.dead && !q.result && !q.downed);
+  return t.kind === 'player' && !t.downed && world.players.some((q) => q !== t && sameTeam(world, q, t) && !q.dead && !q.result && !q.downed); // 合作、組隊：有隊友還站著才會倒地
 }
 
 // 扶起一個人要幾秒（殭屍模式：喝了「自救」的人扶隊友快一倍）

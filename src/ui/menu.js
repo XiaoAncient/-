@@ -147,16 +147,57 @@ export class Menu {
     if (!servers.length) {
       list.append(Object.assign(document.createElement('div'), { className: 'sub', textContent: '還沒有伺服器：輸入朋友的 IP 和房號加入清單，或是在這台電腦開房' }));
     }
+    const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    const button = (text, attrs, disabled = false, cls = '') => {
+      const b = document.createElement('button');
+      Object.assign(b.dataset, attrs);
+      b.textContent = text;
+      b.disabled = disabled;
+      if (cls) b.className = cls;
+      return b;
+    };
     servers.forEach((sv, i) => {
+      const st = statuses[i];
+      // 0.52 的伺服器：一次開三張地圖和殭屍模式，每一間一行
+      if (st && Array.isArray(st.rooms)) {
+        const head = document.createElement('div');
+        head.className = 'server-row server-head';
+        const name = document.createElement('span');
+        name.className = 'sv-name';
+        name.textContent = `${st.name || (sv.own ? '我的伺服器' : '伺服器')}　${sv.host}`;
+        head.append(name);
+        if (!sv.own) head.append(button('刪除', { action: 'serverDel', i: String(i) }, false, 'small'));
+        list.append(head);
+        for (const r of st.rooms) {
+          const row = document.createElement('div');
+          row.className = 'server-row room-row';
+          const rn = document.createElement('span');
+          rn.className = 'sv-name';
+          rn.textContent = MAP_NAME[r.id] ?? r.id;
+          const info = document.createElement('span');
+          info.className = 'sv-info';
+          const full = r.players >= r.max;
+          const go = { action: 'netGo', i: String(i), room: r.id };
+          if (r.id === 'asylum') {
+            info.textContent = `殭屍模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.zr ? `第 ${r.zr} 回合` : '剛開始'}　${r.players}/${r.max} 人`;
+            row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
+          } else {
+            info.textContent = `這一局剩 ${clock(r.left)}　${r.players}/${r.max} 人${r.lobby ? `（${r.lobby} 個在組隊房間）` : ''}`;
+            const reset = button('重置時間', { action: 'netReset', i: String(i), room: r.id }, r.inside > 0, 'small');
+            reset.title = r.inside > 0 ? `裡面還有 ${r.inside} 個人，沒人的時候才能重置` : '開新的一局（25 分鐘）';
+            row.append(rn, info, button('單人', { ...go, squad: '0' }, full || r.left < 60), button('組隊', { ...go, squad: '1' }, full), reset);
+          }
+          list.append(row);
+        }
+        return;
+      }
       const row = document.createElement('div');
       row.className = 'server-row';
-      const st = statuses[i];
       const name = document.createElement('span');
       name.className = 'sv-name';
       name.textContent = `${st && st.name ? st.name : sv.own ? '我的房間' : '伺服器'}　${sv.host}`;
       const info = document.createElement('span');
       info.className = 'sv-info';
-      const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
       if (!st) info.textContent = '查詢中…';
       else if (st.error) info.textContent = st.error;
       else if (st.zr !== null && st.zr !== undefined) info.textContent = `殭屍模式：${MAP_NAME[st.map] ?? ''}　${st.phase === 'lobby' ? '大廳：等待開始' : st.left <= 0 ? '這一場結束了' : st.zr ? `第 ${st.zr} 回合` : '剛開始'}　${st.players}/${st.max} 人`;
@@ -219,19 +260,24 @@ export class Menu {
       box.append(e);
       return e;
     };
-    add('div', 'lobby-title', `房間的大廳　${MAP_NAME[l.map] ?? ''}　${l.mode === 'coop' ? '合作' : '各自為戰'}`);
+    const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    const lead = l.squad ? '隊長' : l.lead ? '房長' : '房主';
+    if (l.squad) add('div', 'lobby-title', `組隊房間：${MAP_NAME[l.map] ?? ''}　這一局剩 ${clock(l.left)}　同一隊的是隊友，其他人都是敵人`);
+    else if (l.lead) add('div', 'lobby-title', `殭屍模式的房間：${MAP_NAME[l.map] ?? ''}　第一個進來的是房長，大家都準備好了房長按開始`);
+    else add('div', 'lobby-title', `房間的大廳　${MAP_NAME[l.map] ?? ''}　${l.mode === 'coop' ? '合作' : '各自為戰'}`);
     const list = add('div', 'lobby-list');
     for (const q of l.players) {
       const row = document.createElement('div');
       row.className = `lobby-row${q.ready ? ' ready' : ''}${q.you ? ' you' : ''}`;
-      row.textContent = `${q.name}${q.host ? '（房主）' : ''}${q.you ? '（你）' : ''}　${q.ready ? '準備好了' : '還沒準備'}`;
+      row.textContent = `${q.name}${q.host ? `（${lead}）` : ''}${q.you ? '（你）' : ''}　${q.ready ? '準備好了' : '還沒準備'}`;
       list.append(row);
     }
     const me = l.players.find((q) => q.you);
     let status;
-    if (l.auto) status = l.countdown > 0 ? `大家都準備好了，${l.countdown} 秒後開始` : '大家都按「準備好」就會自動開始';
+    if (l.late) status = l.squad ? '這一局快結束了：等新的一局開始才能進去' : '這一場結束了：等一下回到房間';
+    else if (l.auto) status = l.countdown > 0 ? `大家都準備好了，${l.countdown} 秒後開始` : '大家都按「準備好」就會自動開始';
     else if (l.isHost) status = l.canStart ? '大家都準備好了，可以開始' : '等大家都按「準備好」';
-    else status = me && me.ready ? '等房主按開始' : '準備好了就按「準備好」';
+    else status = me && me.ready ? `等${lead}按開始` : '準備好了就按「準備好」';
     add('div', 'lobby-note', status);
     const nav = add('nav');
     const btn = (action, text, disabled = false) => {
@@ -241,7 +287,7 @@ export class Menu {
       b.disabled = disabled;
       nav.append(b);
     };
-    btn('lobbyReady', me && me.ready ? '取消準備' : '準備好');
+    if (!(l.lead && l.isHost)) btn('lobbyReady', me && me.ready ? '取消準備' : '準備好'); // 隊長、房長按開始就算準備好了
     if (l.isHost) btn('lobbyStart', '開始', !l.canStart);
     btn('lobbyLeave', '離開房間');
     if (extra) box.append(extra);
@@ -260,27 +306,17 @@ export class Menu {
     };
     const deploy = this.screens.get('deploy');
     const stopBtn = deploy.querySelector('[data-action="hostStop"]');
-    const sel = deploy.querySelector('.host-map');
-    const modeSel = deploy.querySelector('.host-mode');
     const running = Boolean(info && info.running);
     if (stopBtn) stopBtn.hidden = !running;
-    if (sel) {
-      sel.disabled = running; // 房間開著時不能換地圖（要先結束房間）
-      if (running && info.map) sel.value = info.map;
-    }
-    if (modeSel) {
-      modeSel.disabled = running;
-      if (running && info.mode) modeSel.value = info.mode;
-    }
-    if (!info) return line('開房中…');
+    if (!info) return line('伺服器開啟中…');
     if (info.error) return line(info.error, 'note');
     if (!running) return;
     if (info.note) line(info.note, 'note');
-    line(`你的房間開著（地圖：${{ ...MAP_NAME, rotate: '輪流' }[info.map] ?? '霧嵐林場'}，${info.mode === 'coop' ? '合作：大家同一隊' : '各自為戰'}）。請朋友在安全屋的出發門 →「連線伺服器」輸入：`);
+    line('你的伺服器開著（霧嵐林場、黑石礦場、市區一直開著，剩餘時間錯開；殭屍模式第一個進去的是房長）。請朋友在安全屋的出發門 →「連線伺服器」輸入：');
     line(`房號　${info.code}`, 'big');
     line(`IP　${info.ips.length ? info.ips.join(' 或 ') : '找不到這台電腦的區網 IP'}`, 'big');
-    line('朋友要在同一個區網（同一個 Wi-Fi 或路由器）。第一次開房時 Windows 可能會問要不要允許連線，請選「私人網路」允許。', 'note');
-    line('地圖每 25 分鐘換一局，隨時可以加入。關掉遊戲視窗時房間也會關掉（在裡面的人算撤離成功）。', 'note');
+    line('朋友要在同一個區網（同一個 Wi-Fi 或路由器）。第一次開的時候 Windows 可能會問要不要允許連線，請選「私人網路」允許。', 'note');
+    line('每張地圖一局 25 分鐘，時間到了自動開新的一局，隨時可以進去；裡面沒人的時候可以按「重置時間」。關掉遊戲視窗時伺服器也會關掉（在裡面的人算撤離成功）。', 'note');
   }
 
   // 加入房間：房號欄、連線狀態（房主送來的文字一律當純文字顯示）

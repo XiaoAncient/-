@@ -80,8 +80,9 @@
           <div class="guide-title">新手指引：出發</div>
           <ul>
             <li><b>單人</b>：只有你和電腦控制的敵人。第一次建議先去「霧嵐林場」熟悉。</li>
-            <li><b>連線伺服器</b>：輸入朋友的 IP 和房號按「加入清單」，清單上看得到這一局是哪張地圖、還剩多久、幾個人，按「進入」加入。大家共用同一套撤離點，打倒別人可以搜他的屍體。</li>
-            <li><b>開房</b>：選好地圖按「在這台電腦開房」，把房號和 IP 告訴朋友。</li>
+            <li><b>連線伺服器</b>：輸入朋友的 IP 和房號按「加入清單」。伺服器一次開三張地圖（剩餘時間錯開）和殭屍模式，清單上看得到每一張還剩多久、幾個人。</li>
+            <li><b>單人</b>：直接進那張地圖（其他人都是敵人）。<b>組隊</b>：先進那張地圖的組隊房間，大家按「準備好」，第一個進來的隊長按開始，一起進去（同一隊的是隊友，其他人都是敵人）。組隊房間裡也能買保險。</li>
+            <li><b>開伺服器</b>：按「在這台電腦開伺服器」，把房號和 IP 告訴朋友。地圖裡沒人的時候可以按「重置時間」開新的一局。</li>
             <li>身上的東西會一起帶進去：<b>撤離就帶回來，死了就沒了</b>。不想冒險的東西先放回倉庫（返回安全屋）。</li>
             <li>一局 25 分鐘，時間到還沒撤離算失蹤，東西也會沒了。</li>
           </ul>
@@ -110,11 +111,9 @@
         <nav class="row-nav">
           <button data-action="serverAdd">加入清單</button>
           <button data-action="serverRefresh">重新整理</button>
-          <button data-action="hostHere">在這台電腦開房</button>
-          <button data-action="hostStop" hidden>結束房間</button>
+          <button data-action="hostHere">在這台電腦開伺服器</button>
+          <button data-action="hostStop" hidden>關掉伺服器</button>
         </nav>
-        <label class="row"><span class="name">開房的地圖</span><select class="host-map"><option value="forest">霧嵐林場</option><option value="mine">黑石礦場</option><option value="city">市區</option><option value="rotate">輪流（每一局換一張）</option><option value="asylum">殭屍模式：療養院（合作）</option></select></label>
-        <label class="row"><span class="name">房間的模式</span><select class="host-mode"><option value="ffa">各自為戰</option><option value="coop">合作（大家同一隊）</option></select></label>
         <div class="host-info"></div>
         <div class="join-status deploy-status"></div>
         <nav><button data-action="deployBack">返回安全屋</button></nav>

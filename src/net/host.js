@@ -2,7 +2,8 @@ import { DOWNED, reviveTime } from '../sim/combat.js';
 import { playerHearMul } from '../sim/noise.js';
 import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput, teamList } from '../sim/world.js';
 import { sanitizeInput } from '../sim/player.js';
-import { timeLeft, raidTime } from '../sim/raid.js';
+import { timeLeft, raidTime, updateRaid } from '../sim/raid.js';
+import { sameTeam, hasTeam } from '../sim/entity.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
 import { WEAPONS } from '../data/items.js';
 import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, LOBBY_AUTO_START, cleanName, cleanCode, mergeInputs, holdInput, r3, THROW_CODES } from './protocol.js';
@@ -19,6 +20,7 @@ import { ENEMIES } from '../data/enemies.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
+const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
 const ZOMBIE_MAX_PLAYERS = 4; // 殭屍模式最多 4 個人
 
 // 這一局最多幾個人
@@ -52,9 +54,15 @@ export class GameHost {
   // mode：'ffa' 各自為戰、'coop' 合作（同一間房的人全部是隊友：打到隊友傷害減半，小地圖上看得到隊友）
   // lobby：有大廳（加入的人先在大廳按「準備好」，開始之後才進去；開始之後晚到的人直接進這一局）
   // hostKey：房主的密碼（只有開房的那台電腦拿得到）；帶著它加入的人可以按開始。沒有房主在大廳時，大家都準備好就自動開始
-  constructor({ seed, code, name = '霧嵐林場', map = 'forest', mode = 'ffa', lobby = false, hostKey = null }) {
+  // squads：伺服器的一般地圖（0.52）：這一局一直開著，進來的人選單人（直接進去）或組隊（先進組隊房間，隊長按開始才一起進去，同一隊的是隊友）
+  // leader：大廳、組隊房間的隊長是第一個進來的人（隊長走了換下一個）；大家都準備好了隊長按開始（伺服器的殭屍模式、組隊）
+  constructor({ seed, code, name = '霧嵐林場', map = 'forest', mode = 'ffa', lobby = false, hostKey = null, squads = false, leader = false }) {
     this.code = code;
     this.useLobby = lobby === true;
+    this.squads = squads === true;
+    this.leaderMode = leader === true || this.squads;
+    this.teamSeq = 0; // 第幾隊（組隊開始時加一）
+    this.lastReset = -Infinity; // 上次重置時間的步數（30 秒內只能重置一次）
     this.hostKey = typeof hostKey === 'string' && hostKey.length >= 16 ? hostKey : null;
     this.ticks = 0; // 房主自己數的步數（大廳時遊戲不跑，world.tick 不會動）
     this.mode = mode === 'coop' || mapDef(cleanMapId(map)).zombies ? 'coop' : 'ffa'; // 殭屍模式一定是合作
@@ -139,6 +147,8 @@ export class GameHost {
       this.sendTo(sess, { t: 'ins', back: this.claimInsurance(sess) }); // 死了、要離開：保險
     } else if (msg.t === 'watch') {
       this.watch(sess, msg.dir); // 觀戰：換下一個（死掉、撤離之後才可以）
+    } else if (msg.t === 'gear') {
+      // 大廳裡改了保險，開始之後才送到：已經進去了，不理（不算違規）
     } else if (msg.t === 'p') {
       // 「我還在」：視窗縮小時畫面不更新、不送輸入，但連線還在
     } else if (msg.t === 'sp') {
@@ -189,11 +199,12 @@ export class GameHost {
     if (playing >= maxPlayers(this.world)) return this.kick(sess, `房間滿了（最多 ${maxPlayers(this.world)} 人）`);
     const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined };
     sess.isHost = this.hostKey !== null && msg.hostKey === this.hostKey; // 開房的那台電腦（大廳按開始、殭屍模式的加班測試）
-    // 還在大廳：先等，開始的時候才進去
-    if (this.phase === 'lobby') {
+    // 還在大廳：先等，開始的時候才進去。組隊（伺服器的一般地圖）：先進組隊房間，隊長按開始才一起進去
+    if (this.phase === 'lobby' || (this.squads && msg.squad === true)) {
       sess.stage = 'lobby';
       sess.join = join;
       sess.ready = false;
+      sess.squad = this.phase !== 'lobby';
       this.lobbyDirty = true;
       return;
     }
@@ -204,9 +215,9 @@ export class GameHost {
     this.spawn(sess, join);
   }
 
-  // 進這一局：帶進來的裝備由 addPlayer 檢查（沒帶就用起始裝備）
-  spawn(sess, join) {
-    const p = addPlayer(this.world, join);
+  // 進這一局：帶進來的裝備由 addPlayer 檢查（沒帶就用起始裝備）。team：組隊（同一隊的一起出生、是隊友）
+  spawn(sess, join, team = null) {
+    const p = addPlayer(this.world, { ...join, team });
     sess.join = null;
     // 保了險的東西（記號）：他死了以後，離開時屍體上還在的會收回去還他
     sess.insTokens = new Set([...p.weapons, p.melee, p.armor, p.helmet, p.backpack, ...p.inv].filter((it) => it && it.ins).map((it) => it.ins));
@@ -216,7 +227,7 @@ export class GameHost {
     const map = this.world.map;
     const diff = [];
     for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
-    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop' });
+    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop', sq: p.team !== null ? 1 : 0 });
   }
 
   // 保險：他死了的話，把屍體上還在、他保了險的東西收走，回傳記號（被別人撿走的不在屍體上，就回不來）。只算一次
@@ -242,7 +253,9 @@ export class GameHost {
   watch(sess, dir) {
     const me = this.world.byId.get(sess.id) ?? sess.player;
     if (!me || !(me.dead || me.result)) return;
-    const list = this.world.players.filter((q) => q.id !== sess.id && !q.dead && !q.result).sort((a, b) => a.id - b.id);
+    // 組隊（不是整間合作）：只看得到隊友，不然死了可以看著敵人幫隊友報位置
+    const mates = hasTeam(this.world, me) && !this.world.coop;
+    const list = this.world.players.filter((q) => q.id !== sess.id && !q.dead && !q.result && (!mates || sameTeam(this.world, me, q))).sort((a, b) => a.id - b.id);
     if (!list.length) {
       sess.watch = null;
       return;
@@ -269,7 +282,10 @@ export class GameHost {
       sess.ready = msg.on === true;
       this.lobbyDirty = true;
     } else if (msg.t === 'start') {
-      if (sess.isHost && this.allReady()) this.startRaid();
+      if (this.isLeader(sess) && this.canStart()) {
+        if (this.phase === 'lobby') this.startRaid();
+        else if (sess.squad) this.startSquad();
+      }
     } else if (msg.t === 'gear') {
       // 大廳裡買了保險：帶進去的裝備換成新的（進去的時候 addPlayer 一樣會檢查）
       if (msg.loadout && typeof msg.loadout === 'object' && !Array.isArray(msg.loadout) && sess.join) sess.join.loadout = msg.loadout;
@@ -292,6 +308,68 @@ export class GameHost {
     return lobby.length > 0 && lobby.every((s) => s.ready);
   }
 
+  // 可以按開始的人：隊長（第一個進來的；leaderMode），或帶著房主密碼的人
+  isLeader(sess) {
+    return this.leaderMode ? this.lobbySessions()[0] === sess : sess.isHost === true;
+  }
+
+  // 組隊：這一局快結束了，不能開始（等下一局）
+  squadLate() {
+    return this.phase !== 'lobby' && (this.world.zm ? Boolean(this.world.zm.over) : timeLeft(this.world) < JOIN_MIN_LEFT);
+  }
+
+  // 可以開始了嗎：隊長模式是「其他人都準備好了」（隊長自己按開始就算）；房主模式是大家都準備好
+  canStart() {
+    const lobby = this.lobbySessions();
+    if (!lobby.length || this.squadLate()) return false;
+    if (!this.leaderMode) return this.allReady();
+    return lobby.every((s, i) => i === 0 || s.ready);
+  }
+
+  // 組隊房間的人一起進這一局：同一隊（一起出生、是隊友），其他人（單人進來的、別的隊伍）都是敵人
+  startSquad() {
+    if (this.phase === 'lobby' || this.squadLate()) return;
+    const team = ++this.teamSeq;
+    for (const s of this.lobbySessions()) this.spawn(s, s.join, team);
+    this.lobbyDirty = true;
+  }
+
+  // 伺服器的房間清單用：這一間現在的狀態（剩多久、幾個人、在組隊房間等的、裡面活著的）
+  roomInfo() {
+    const world = this.world;
+    const live = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby');
+    return {
+      id: this.mapId,
+      left: r3(joinLeft(world)),
+      total: world.zm ? 0 : raidTime(world),
+      zr: world.zm ? world.zm.round : undefined,
+      players: live.length,
+      max: maxPlayers(world),
+      phase: this.phase,
+      lobby: this.lobbySessions().length,
+      inside: world.players.filter((p) => !p.dead && !p.result).length,
+    };
+  }
+
+  // 時間重置（伺服器的一般地圖）：裡面沒有活著的人才可以；還連著的人（死了停在結算畫面的）請他離開，開新的一局。
+  // 在組隊房間等的人不用離開（開始的時候進新的這一局）。回傳錯誤訊息（成功是 null）
+  resetRaid() {
+    if (this.world.zm || this.useLobby) return '這裡不能重置時間';
+    const alive = this.world.players.filter((p) => !p.dead && !p.result).length;
+    if (alive) return `裡面還有 ${alive} 個人，沒人的時候才能重置`;
+    const wait = Math.ceil(RESET_COOLDOWN - (this.ticks - this.lastReset) / SIM_HZ);
+    if (wait > 0) return `剛重置過，${wait} 秒後才能再重置`;
+    this.lastReset = this.ticks;
+    for (const s of [...this.sessions]) {
+      if (s.stage !== 'play') continue;
+      this.sendTo(s, { t: 'end', reason: 'raid', ins: this.claimInsurance(s) });
+      this.disconnect(s);
+      s.close();
+    }
+    this.newRaid((this.seed * 1103515245 + 12345) >>> 0);
+    return null;
+  }
+
   // 開始：大廳裡的人照加入的順序進去
   startRaid() {
     if (this.phase !== 'lobby') return;
@@ -304,7 +382,8 @@ export class GameHost {
   tickLobby() {
     const lobby = this.lobbySessions();
     const hostHere = lobby.some((s) => s.isHost);
-    if (!hostHere && this.allReady()) {
+    const auto = !this.leaderMode && !hostHere; // 隊長模式：一定是隊長按開始
+    if (auto && this.allReady()) {
       if (this.autoT <= 0) {
         this.autoT = LOBBY_AUTO_START;
         this.lobbyDirty = true;
@@ -319,15 +398,21 @@ export class GameHost {
     }
     if (!this.lobbyDirty && this.ticks % (SIM_HZ * 2) !== 0) return;
     this.lobbyDirty = false;
-    const ready = this.allReady();
-    const players = lobby.map((s) => ({ name: s.join.name, ready: s.ready, host: s.isHost }));
+    const ready = this.canStart();
+    const players = lobby.map((s, i) => ({ name: s.join.name, ready: this.leaderMode ? i === 0 || s.ready : s.ready, host: this.leaderMode ? i === 0 : s.isHost }));
+    const squad = this.phase !== 'lobby';
     for (const s of lobby) {
+      const lead = this.isLeader(s);
       this.sendTo(s, {
         t: 'lobby',
         players: players.map((q, i) => (lobby[i] === s ? { ...q, you: true } : q)),
-        isHost: s.isHost,
-        canStart: s.isHost && ready,
-        auto: !hostHere,
+        isHost: lead,
+        canStart: lead && ready,
+        auto,
+        lead: this.leaderMode,
+        squad,
+        left: squad && !this.world.zm ? r3(timeLeft(this.world)) : 0,
+        late: this.squadLate(),
         countdown: this.autoT > 0 ? Math.ceil(this.autoT) : 0,
         mode: this.mode,
         map: this.mapId,
@@ -390,7 +475,15 @@ export class GameHost {
       inputs.set(sess.id, inp);
     }
     if (this.phase === 'lobby') return this.tickLobby();
-    stepWorldMulti(world, inputs);
+    // 有房間的殭屍模式：開始之後大家都走了（第 1 回合還沒開始，這一場不會自己結束）：回到房間
+    if (this.useLobby && world.zm && !world.players.length && ![...this.sessions].some((s) => s.stage === 'play')) {
+      this.newRaid((this.seed * 1103515245 + 12345) >>> 0);
+      return;
+    }
+    // 伺服器的地圖（0.52）：裡面沒有人的時候只跑時間（撤離點、火車照時間開關），敵人停著不動，省電腦
+    if (this.squads && !world.players.length) idleStep(world);
+    else stepWorldMulti(world, inputs);
+    if (this.squads) this.tickLobby();
     // 換局：時間到之後幾秒，還連著的人（死掉、失蹤、撤離後停在結算畫面）都請他離開，開新的一局。
     // 要先斷線再換世界，不然編號會和新一局的人重複
     // 殭屍模式：沒有時間限制，結束（全滅或撐過最後一回合）之後幾秒換新的一場
@@ -520,9 +613,11 @@ export class GameHost {
     for (const e of events) {
       // 標記：合作的時候整間房的人都看得到；各自為戰只有自己（不然等於告訴別人你在哪裡）
       if (e.type === 'ping') {
-        if (p && (this.world.coop || e.id === p.id)) ev.push(e);
+        if (p && (e.id === p.id || sameTeam(world, p, world.byId.get(e.id)))) ev.push(e); // 合作：整間；組隊：同一隊
         continue;
       }
+      // 倒地、扶起：合作的時候大家都知道；組隊、各自為戰只給自己和隊友（不然等於告訴別人誰在哪裡倒下）
+      if ((e.type === 'downed' || e.type === 'revived') && !world.coop && !(p && (e.id === p.id || sameTeam(world, p, world.byId.get(e.id))))) continue;
       if (!relevant(e, p, near, shown)) continue;
       // 看不到的人中彈（不是自己打的、也不是自己被打）：不送（不然看得出牆後面有人）
       if (p && e.type === 'hit' && e.id !== p.id && e.by !== p.id && !shown.has(e.id)) continue;
@@ -547,8 +642,8 @@ export class GameHost {
     if (mapChanges.length) snap.mp = mapChanges;
     if (p) snap.me = this.encodeMe(sess, p);
     // 合作：左上角的隊友欄（每個人：名字、顏色、剩幾成血、狀態 0 好好的 1 倒地 2 死了 3 撤離了）。各自為戰不送（別人的血是秘密）
-    if (p && this.world.coop) snap.team = teamList(this.world).map((o) => [o.id, o.name, o.color, Math.round(o.hp * 100), o.state]);
-    if (p && this.world.coop) snap.mates = this.world.players.filter((o) => o !== p && !o.dead).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0]);
+    if (p && hasTeam(this.world, p)) snap.team = teamList(this.world, p).map((o) => [o.id, o.name, o.color, Math.round(o.hp * 100), o.state]);
+    if (p && hasTeam(this.world, p)) snap.mates = this.world.players.filter((o) => o !== p && !o.dead && sameTeam(this.world, p, o)).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0]);
     if (v) snap.wv = [v.id, Math.ceil(v.hp), v.maxHp, v.name, v.downed ? 1 : 0];
     if (world.zm) snap.zm = encodeZombies(world);
     return snap;
@@ -689,6 +784,15 @@ export function encodeEntity(e) {
 }
 
 // 這個事件要不要送給這個人
+// 沒有人在裡面的地圖（伺服器的一般地圖）：只往前跑時間和撤離點（敵人、子彈都不動），事件丟掉（沒人收）
+function idleStep(world) {
+  world.tick++;
+  world.time += 1 / SIM_HZ;
+  updateRaid(world, 1 / SIM_HZ);
+  world.events.length = 0;
+  world.noises.length = 0;
+}
+
 function relevant(ev, p, near, shown) {
   if (GLOBAL_EVENTS.has(ev.type)) return true;
   if (!p) return false;
