@@ -34,7 +34,20 @@ export function keyFor(p, lock) {
   return p.inv.find(fits) ?? (p.secure ?? []).find(fits) ?? null;
 }
 
-// 開鎖：有鑰匙就打開（之後就是一般的門，大家都能進出）；沒有就告訴他要哪一把
+// 鑰匙用一次就沒了（0.51）：從背包或安全包拿掉
+export function useUpKey(world, p, key) {
+  for (const list of [p.inv, p.secure ?? []]) {
+    const i = list.indexOf(key);
+    if (i < 0) continue;
+    if (key.n > 1) key.n--;
+    else list.splice(i, 1);
+    world.events.push({ type: 'notice', id: p.id, text: `「${ITEMS[key.id]?.name ?? '鑰匙'}」用掉了` });
+    return true;
+  }
+  return false;
+}
+
+// 開鎖：有鑰匙就打開（之後就是一般的門，大家都能進出），鑰匙用掉；沒有就告訴他要哪一把
 export function unlockDoor(world, x, y, p) {
   if (world.map.getBlock(x, y) !== B.LOCKED) return false;
   const lock = lockAt(world, x, y);
@@ -47,5 +60,6 @@ export function unlockDoor(world, x, y, p) {
   world.map.setBlock(x, y, B.DOOR_OPEN);
   emitNoise(world, x + 0.5, y + 0.5, NOISE.door, 'door', p.id);
   world.events.push({ type: 'unlock', id: p.id, x: x + 0.5, y: y + 0.5, key: key.id });
+  useUpKey(world, p, key);
   return true;
 }

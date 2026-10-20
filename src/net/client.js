@@ -727,6 +727,12 @@ export class NetClient {
     if (this.ws && this.ws.readyState === 1 && this.world) this.ws.send(JSON.stringify({ t: 'watch', dir: dir === -1 ? -1 : dir === 1 ? 1 : 0 }));
   }
 
+  // 大廳裡改了帶進去的裝備（保險）：告訴房主（開始的時候照這個；房主一樣會檢查）
+  setGear(loadout) {
+    this.loadout = loadout;
+    if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'gear', loadout }));
+  }
+
   // 大廳：準備好／取消、（房主）開始
   setReady(on) {
     if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'ready', on: on === true }));

@@ -33,11 +33,16 @@ const GUN = {
 // 外部的音效、音樂（0.49，出處和授權見 assets/CREDITS.md）。開遊戲時先載音效（很小），音樂要用到才載；
 // 還沒載好、載不到的時候照樣用合成的聲音
 export const SFX_FILES = {
-  gun_pistol: 'assets/sfx/gun_pistol.wav', gun_rifle: 'assets/sfx/gun_rifle.wav', gun_sniper: 'assets/sfx/gun_sniper.wav', gun_shotgun: 'assets/sfx/gun_shotgun.wav',
   reload_pistol: 'assets/sfx/reload_pistol.wav', reload_rifle: 'assets/sfx/reload_rifle.wav', rack_shotgun: 'assets/sfx/rack_shotgun.wav',
-  ui_click: 'assets/sfx/ui_click.ogg', ui_open: 'assets/sfx/ui_open.ogg', ui_close: 'assets/sfx/ui_close.ogg', ui_ok: 'assets/sfx/ui_ok.ogg', ui_err: 'assets/sfx/ui_err.ogg',
+  ui_click: 'assets/sfx/ui_click.ogg', ui_ok: 'assets/sfx/ui_ok.ogg', ui_err: 'assets/sfx/ui_err.ogg',
+  // 0.51：背包、箱子打開和關上（布料、皮革、木頭、金屬扣環的聲音，比介面的「喀」柔）
+  inv_bag_open: 'assets/sfx/inv_bag_open.ogg', inv_close: 'assets/sfx/inv_close.ogg', inv_corpse: 'assets/sfx/inv_corpse.ogg', inv_pile: 'assets/sfx/inv_pile.ogg',
+  inv_crate: 'assets/sfx/inv_crate.ogg', inv_cabinet: 'assets/sfx/inv_cabinet.ogg', inv_latch: 'assets/sfx/inv_latch.ogg', inv_click: 'assets/sfx/inv_click.ogg',
   amb_crickets: 'assets/sfx/amb_crickets.mp3', amb_drips: 'assets/sfx/amb_drips.flac', amb_dungeon: 'assets/sfx/amb_dungeon.ogg',
 };
+// 0.51：槍聲的錄音（The Free Firearm Sound Library，CC0）：22 種真槍裡挑 19 種，每一種兩發（輪流放，聽起來不會一模一樣）
+export const GUN_SOUNDS = ['ppq', 'bersa', '1911', '642', 'm45', 'ppsh', 'ar15', 'ak', 'sks', 'savage', 'tikka', 'mosin', 'arisaka', '1917', 'marlin', 'm12', 'nova', 'cd', 'mossberg'];
+for (const g of GUN_SOUNDS) for (const k of [1, 2]) SFX_FILES[`gun_${g}_${k}`] = `assets/sfx/guns/${g}_${k}.wav`;
 // 配樂：標題、安全屋、三張地圖、交戰、殭屍模式
 export const MUSIC_FILES = {
   title: 'assets/music/title.ogg', safe: 'assets/music/safehouse.ogg', forest: 'assets/music/forest.ogg', mine: 'assets/music/mine.ogg',
@@ -45,11 +50,32 @@ export const MUSIC_FILES = {
 };
 const MUSIC_LEVEL = 0.45; // 配樂的總音量（再乘設定的「音樂」）
 const COMBAT_HOLD = 14; // 最後一次交戰（附近開槍、中彈）之後幾秒還是交戰的配樂
-// 槍的種類用哪一段錄音（rate：播放速度，衝鋒槍快一點、機槍慢一點；vol：音量）
-const GUN_SAMPLE = {
-  pistol: { name: 'gun_pistol', rate: 1, vol: 0.85 }, smg: { name: 'gun_pistol', rate: 1.2, vol: 0.7 },
-  rifle: { name: 'gun_rifle', rate: 1, vol: 0.9 }, lmg: { name: 'gun_rifle', rate: 0.9, vol: 0.95 },
-  sniper: { name: 'gun_sniper', rate: 1, vol: 1 }, shotgun: { name: 'gun_shotgun', rate: 1, vol: 1 },
+// 每一把槍用哪一種槍的錄音（s：GUN_SOUNDS 的哪一種；rate：播放速度，同一種錄音給兩把槍用時調一點分開；vol：音量）
+// 照真的槍挑：老舊手槍是 .380 的小手槍、.45 的槍是 1911、左輪是 .38 左輪、衝鋒槍是瑞典 K 和波波沙、
+// 突擊步槍是 AK 和 AR-15、狙擊槍是莫辛納甘和有坂、霰彈槍是三種泵動的和一把栓動的
+const GUN_REC = {
+  pistol_old: { s: 'bersa', rate: 0.97, vol: 0.8 }, pistol_service: { s: 'ppq', vol: 0.85 }, pistol_auto: { s: 'ppq', rate: 1.07, vol: 0.75 },
+  pistol_revolver: { s: '642', rate: 0.9, vol: 1 }, pistol_45: { s: '1911', vol: 0.9 },
+  smg_worn: { s: 'm45', rate: 0.96, vol: 0.75 }, smg_compact: { s: 'm45', rate: 1.06, vol: 0.72 }, smg_rapid: { s: 'ppsh', rate: 1.03, vol: 0.72 }, smg_45: { s: '1911', rate: 0.93, vol: 0.78 },
+  rifle_ar: { s: 'ak', vol: 0.9 }, rifle_battle: { s: 'savage', rate: 0.9, vol: 0.95 }, rifle_556: { s: 'ar15', vol: 0.85 }, rifle_mil: { s: 'ar15', rate: 1.05, vol: 0.85 },
+  rifle_carbine: { s: 'sks', rate: 1.03, vol: 0.9 }, rifle_marksman: { s: 'sks', rate: 0.9, vol: 0.92 }, rifle_dmr: { s: 'tikka', vol: 0.95 },
+  sniper_bolt: { s: 'mosin', vol: 1 }, sniper_single: { s: 'arisaka', vol: 1 }, sniper_mist: { s: '1917', rate: 1.04, vol: 0.75 },
+  lmg_556: { s: 'ar15', rate: 0.9, vol: 0.95 },
+  shotgun_pump: { s: 'm12', vol: 1 }, shotgun_police: { s: 'nova', vol: 1 }, shotgun_auto: { s: 'cd', vol: 0.95 }, shotgun_double: { s: 'mossberg', vol: 1 },
+  shotgun_short: { s: 'm12', rate: 0.92, vol: 1 }, shotgun_foreman: { s: 'nova', rate: 0.9, vol: 1 },
+  zw_lever: { s: 'marlin', vol: 1 }, zw_drum: { s: 'cd', rate: 1.05, vol: 0.95 }, zw_belt: { s: 'ak', rate: 0.84, vol: 1 }, zw_dual: { s: 'ppq', rate: 1.03, vol: 0.8 }, zw_amr: { s: '1917', rate: 0.78, vol: 1 },
+};
+// 沒有列在上面的槍：照種類
+const GUN_REC_TYPE = { pistol: { s: 'ppq', vol: 0.85 }, smg: { s: 'm45', vol: 0.75 }, rifle: { s: 'ak', vol: 0.9 }, lmg: { s: 'ar15', rate: 0.9, vol: 0.95 }, sniper: { s: 'mosin', vol: 1 }, shotgun: { s: 'm12', vol: 1 } };
+export function gunRec(id) {
+  const w = Object.hasOwn(WEAPONS, id) ? WEAPONS[id] : null;
+  if (!w) return null;
+  return (Object.hasOwn(GUN_REC, id) ? GUN_REC[id] : null) ?? GUN_REC_TYPE[w.type] ?? null;
+}
+// 背包、箱子打開的聲音（容器的種類 → 錄音、音量、速度）
+const INV_OPEN = {
+  bag: ['inv_bag_open', 0.55, 1], crate: ['inv_crate', 0.4, 1.05], cabinet: ['inv_cabinet', 0.4, 1.1], medbox: ['inv_latch', 0.35, 1.1], gunbox: ['inv_latch', 0.4, 0.92],
+  safe: ['inv_click', 0.4, 0.8], stash: ['inv_corpse', 0.45, 0.95], stashbox: ['inv_crate', 0.35, 0.9], corpse: ['inv_corpse', 0.5, 1], pile: ['inv_pile', 0.45, 1],
 };
 
 // 母音的共振峰（F1、F2、F3）：喉嚨的聲音經過這些濾波，聽起來就像在「啊」「喔」「嗚」
@@ -212,7 +238,16 @@ export class Sound {
     return true;
   }
 
-  // 介面的聲音：click 按鈕、open／close 背包、ok 成功、err 不行
+  // 背包、箱子：打開（kind：bag 自己的背包，或容器的種類）、關上。0.51：以前是介面的「喀」，太刺耳
+  bag(open, kind = 'bag') {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const s = { vol: 1, pan: 0, wet: 0.02, cutoff: 7000 };
+    if (!open) return this.sample('inv_close', s, { vol: 0.35, rate: 1.1 });
+    const [name, vol, rate] = Object.hasOwn(INV_OPEN, kind) ? INV_OPEN[kind] : INV_OPEN.bag;
+    this.sample(name, s, { vol, rate: rate * rnd(0.97, 1.03) });
+  }
+
+  // 介面的聲音：click 按鈕、ok 成功、err 不行
   ui(kind) {
     if (!this.ctx || this.ctx.state !== 'running') return; // 單人暫停：聲音停住了（不要疊起來，繼續時一次響）
     this.sample(`ui_${kind}`, { vol: 1, pan: 0, wet: 0 }, { vol: kind === 'click' ? 0.35 : 0.5 });
@@ -693,6 +728,11 @@ export class Sound {
     }
     // 消音武器、裝了滅音器：悶悶的「噗」加上槍機的金屬聲
     if (noise < 20 || ev.sup) {
+      const rec = gunRec(ev.weapon);
+      if (rec && this.sample(`gun_${rec.s}_1`, { ...s, cutoff: Math.min(s.cutoff ?? 20000, 650), wet: Math.min(0.1, s.wet ?? 0.1) }, { vol: rec.vol * 0.32, rate: (rec.rate ?? 1) * 1.15 })) {
+        this.noise2(s, { dur: 0.03, vol: 0.16, filter: 'highpass', freq: 3500, at: 0.012 });
+        return;
+      }
       this.noise2(s, { dur: 0.09, vol: 0.4, filter: 'bandpass', freq: 1100, q: 1.2 });
       this.noise2(s, { dur: 0.03, vol: 0.18, filter: 'highpass', freq: 3500, at: 0.015 });
       this.tone(s, 'sine', 120, 60, 0.08, s.vol * 0.3, 500);
@@ -702,11 +742,15 @@ export class Sound {
     if (w.type === 'pistol' && w.damage >= 30) Object.assign(g, { body: 1200, thump: [120, 40, 0.18], tail: 0.55, vol: 0.92 }); // 左輪、.45：比較重
     if (w.type === 'sniper' && w.damage >= 200) Object.assign(g, { body: 700, thump: [62, 22, 0.45], tail: 1.6 }); // 反器材狙擊槍：更低、更長
     const v = g.vol;
-    // 0.49：有錄音的槍用錄音（每一發速度差一點點，聽起來不會一模一樣），再疊一點合成的低頻比較有份量
-    const rec = GUN_SAMPLE[w.type];
-    const heavy = (w.type === 'pistol' && w.damage >= 30) || (w.type === 'sniper' && w.damage >= 200);
-    if (rec && this.sample(rec.name, s, { vol: rec.vol, rate: rec.rate * (heavy ? 0.9 : 1) * rnd(0.96, 1.04) })) {
-      this.tone(s, 'sine', g.thump[0] * rnd(0.95, 1.05), g.thump[1], g.thump[2], Math.min(1, s.vol * v * 0.7), 600);
+    // 0.51：每一把槍自己的真槍錄音（兩發輪流、每一發速度差一點點）。錄音本身就有尾音和回音，不再疊合成的雜訊（聽起來比較乾淨）
+    const rec = gunRec(ev.weapon);
+    this.gunRR = ((this.gunRR ?? 0) + 1) % 2;
+    if (rec && this.sample(`gun_${rec.s}_${this.gunRR + 1}`, s, { vol: rec.vol, rate: (rec.rate ?? 1) * rnd(0.97, 1.03) })) {
+      if (w.type === 'sniper' && w.damage >= 200) this.tone(s, 'sine', 55, 22, 0.5, Math.min(1, s.vol * 0.8), 400); // 反器材狙擊槍：再低一點
+      // 遠處的槍聲：同一段錄音晚一點、很悶地再響一次（山谷、街道的回音）
+      if (s.dist > 18) this.sample(`gun_${rec.s}_${this.gunRR + 1}`, { ...s, vol: s.vol * 0.3, cutoff: Math.min(s.cutoff, 900), wet: 0.6 }, { vol: rec.vol, rate: (rec.rate ?? 1) * 0.94, at: 0.12 + s.dist * 0.004 });
+      if (own) this.ownGunExtras(world, w, p);
+      return;
     } else {
       this.noise2(s, { dur: 0.03, attack: 0.0005, vol: 1.3 * v, filter: 'highpass', freq: g.crack });
       this.noise2(s, { dur: 0.07, attack: 0.0008, vol: 0.9 * v, freq: 6500 });
@@ -718,8 +762,11 @@ export class Sound {
     this.noise2({ ...s, wet: Math.min(0.6, (s.wet ?? 0.1) + 0.15) }, { dur: tail, attack: 0.01, vol: 0.28 * v, freq: Math.min(1400, g.body) });
     // 遠處的槍聲：延遲一點的回音，一聽就知道很遠
     if (s.dist > 20) this.noise2({ ...s, vol: s.vol * 0.35, cutoff: Math.min(s.cutoff, 1200), wet: 0.5 }, { dur: 0.35, attack: 0.02, at: 0.12 + s.dist * 0.004 });
-    if (!own) return;
-    // 自己的槍：泵動霰彈槍、栓動槍的上膛聲；其他的槍彈殼掉在地上
+    if (own) this.ownGunExtras(world, w, p);
+  }
+
+  // 自己的槍：泵動霰彈槍、栓動槍的上膛聲；其他的槍彈殼掉在地上
+  ownGunExtras(world, w, p) {
     if (w.type === 'shotgun' && !w.auto && w.rpm <= 120 && w.mag > 2) this.pump(0.28);
     else if ((w.type === 'sniper' && w.rpm <= 60) || w.lever) this.bolt(w.lever ? 0.25 : 0.35);
     else if (w.type !== 'shotgun' && Math.random() < (w.auto ? 0.35 : 0.8)) this.casing(world, p, rnd(0.25, 0.45));
@@ -1110,7 +1157,7 @@ export class Sound {
     const table = { common: [880], uncommon: [880, 1175], rare: [880, 1175, 1480], epic: [784, 1047, 1319, 1568], legendary: [659, 880, 1109, 1319, 1760] };
     const notes = Object.hasOwn(table, rarity) ? table[rarity] : table.common;
     const vol = rarity === 'common' ? 0.03 : 0.06;
-    notes.forEach((f, i) => this.tone(s, 'triangle', f, f, rarity === 'legendary' ? 0.5 : 0.18, vol, 6000, i * 0.07));
+    notes.forEach((f, i) => this.tone(s, 'sine', f, f, rarity === 'legendary' ? 0.5 : 0.18, vol * 0.85, 3500, i * 0.07)); // 0.51：柔一點（以前是三角波，比較刺耳）
   }
 
   // 敵人說話（用槍的人）：一串短短的音節（母音隨機，音高照誰說的、喊叫比較高），聽起來像在講話但聽不懂。

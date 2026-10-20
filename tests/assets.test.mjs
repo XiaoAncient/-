@@ -17,12 +17,14 @@ test('外部素材：每一個檔案都在 assets 裡、出處清單（assets/CR
     assert.ok(rel.startsWith('assets/'), rel);
     assert.ok(fs.existsSync(file(rel)), `${rel} 存在`);
     assert.ok(fs.statSync(file(rel)).size > 1000, `${rel} 不是空的`);
-    assert.ok(credits.includes(path.basename(rel)), `${path.basename(rel)} 寫在 CREDITS.md`);
+    const base = path.basename(rel);
+    const guns = rel.startsWith('assets/sfx/guns/') && credits.includes(`\`${base.replace(/_\d\.wav$/, '')}_*.wav\``); // 槍聲：一種槍兩個檔案寫成 ak_*.wav
+    assert.ok(credits.includes(base) || guns, `${base} 寫在 CREDITS.md`);
   }
   assert.ok(fs.existsSync(file('assets/fonts/OFL.txt')), '字型的授權');
   assert.ok(read('style.css').includes("url('assets/fonts/Cubic_11.woff2')"));
   const help = read('index.html');
-  for (const who of ['ACh-K', 'Vincent Sevedge', 'CC BY 3.0', 'Kenney', 'SpringySpringo']) assert.ok(help.includes(who), `操作說明列了 ${who}`);
+  for (const who of ['ACh-K', 'Free Firearm Sound Library', 'Kenney', 'SpringySpringo']) assert.ok(help.includes(who), `操作說明列了 ${who}`);
 });
 
 test('外部素材：伺服器認得這些副檔名、打包會帶上 assets', () => {

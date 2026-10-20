@@ -270,6 +270,9 @@ export class GameHost {
       this.lobbyDirty = true;
     } else if (msg.t === 'start') {
       if (sess.isHost && this.allReady()) this.startRaid();
+    } else if (msg.t === 'gear') {
+      // 大廳裡買了保險：帶進去的裝備換成新的（進去的時候 addPlayer 一樣會檢查）
+      if (msg.loadout && typeof msg.loadout === 'object' && !Array.isArray(msg.loadout) && sess.join) sess.join.loadout = msg.loadout;
     } else if (msg.t === 'p') {
       // 「我還在」
     } else if (msg.t === 'bye') {

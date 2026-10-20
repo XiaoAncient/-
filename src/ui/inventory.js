@@ -117,6 +117,7 @@ export function describe(it) {
     else lines.push(`F 丟出去，${d.fuse} 秒後冒煙　持續 ${d.duration} 秒`);
   } else if (d.cat === 'key') {
     lines.push(`打開：${d.where}（帶在身上，面向門按 E）`);
+    lines.push('用一次就沒了（開門、從那裡撤離的時候用掉）');
   }
   const parts = attValue(it);
   lines.push(`價值 ${d.value * it.n + parts}${it.n > 1 ? `（${it.n} × ${d.value}）` : ''}${parts ? `（含配件 ${parts}）` : ''}${it.aff || parts ? `　賣給商人 ${sellPrice(it)} 元` : ''}`);

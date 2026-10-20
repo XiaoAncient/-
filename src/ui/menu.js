@@ -204,7 +204,8 @@ export class Menu {
   }
 
   // 房間的大廳：誰在、誰準備好了；準備好、（房主）開始、離開
-  setLobby(l) {
+  // extra：大廳裡多放的東西（組隊房間的裝備保險，main.js 做的）
+  setLobby(l, extra = null) {
     const deploy = this.screens.get('deploy');
     const box = deploy.querySelector('.lobby-box');
     box.hidden = !l;
@@ -243,6 +244,7 @@ export class Menu {
     btn('lobbyReady', me && me.ready ? '取消準備' : '準備好');
     if (l.isHost) btn('lobbyStart', '開始', !l.canStart);
     btn('lobbyLeave', '離開房間');
+    if (extra) box.append(extra);
   }
 
   // 開房畫面：房號、這台電腦的 IP（給朋友輸入）

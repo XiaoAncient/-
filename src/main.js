@@ -1,6 +1,6 @@
 import { createWorld, stepWorld, emptyInput, addPlayer } from './sim/world.js';
 import { DOWNED } from './sim/combat.js';
-import { departInsurance, settleInsurance, clearIns } from './sim/insurance.js';
+import { departInsurance, settleInsurance, clearIns, insure, uninsure, insurable, insuredCount, insMax, premium, carried } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
@@ -205,6 +205,7 @@ function onAction(action, data = {}) {
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
   else if (action === 'lobbyStart' && net) net.start();
   else if (action === 'lobbyLeave') cancelPendingJoin();
+  else if (action === 'lobbyIns' || action === 'lobbyUnins') lobbyInsure(action === 'lobbyIns', Number(data.uid));
   else if (action === 'serverAdd') addServer();
   else if (action === 'serverDel') removeServer(Number(data.i));
   else if (action === 'serverRefresh') refreshServers();
@@ -739,6 +740,56 @@ function enterRaid(m, roomText = '') {
 
 // ---------- 區網連線的一局 ----------
 
+// 組隊房間（大廳）的裝備保險（0.51）：身上的槍、近戰武器、防彈衣、頭盔、背包。殭屍模式不用（裝備帶不進去）
+function lobbyInsBox(l) {
+  if (!l || !profile || !world.safehouse || mode !== 'safe' || MAPS[l.map]?.zombies) return null;
+  const p = world.player;
+  const box = document.createElement('div');
+  box.className = 'lobby-ins';
+  const n = insuredCount(p);
+  const max = insMax(profile);
+  const head = document.createElement('div');
+  head.className = 'lobby-ins-title';
+  head.textContent = `裝備保險（${n}/${max}）　你的錢 ${profile.money.toLocaleString()} 元：死掉、失蹤時送回來（被別人撿走就回不來），只保這一局`;
+  box.append(head);
+  const items = carried(p).filter(insurable);
+  for (const it of items) {
+    const row = document.createElement('div');
+    row.className = 'lobby-ins-row';
+    const name = document.createElement('span');
+    name.textContent = ITEMS[it.id].name;
+    name.style.color = RARITY[ITEMS[it.id].rarity].color;
+    const b = document.createElement('button');
+    b.className = 'small';
+    b.dataset.action = it.ins ? 'lobbyUnins' : 'lobbyIns';
+    b.dataset.uid = String(it.uid);
+    const cost = premium(it, profile).toLocaleString();
+    b.textContent = it.ins ? `取消（退 ${cost} 元）` : `保險 ${cost} 元`;
+    b.disabled = !it.ins && n >= max;
+    row.append(name, b);
+    box.append(row);
+  }
+  if (!items.length) {
+    const none = document.createElement('div');
+    none.className = 'lobby-note';
+    none.textContent = '身上沒有可以保險的東西';
+    box.append(none);
+  }
+  return box;
+}
+
+function lobbyInsure(on, uid) {
+  if (!net || !net.lobby || net.world || !profile || !world.safehouse) return;
+  const err = on ? insure(world, profile, uid) : uninsure(world, profile, uid);
+  menu.setDeployStatus(err ?? (on ? '保好了：這一局死掉、失蹤會送回來（被別人撿走就沒有）' : '取消了，保費退還'), Boolean(err));
+  sound.ui(err ? 'err' : 'ok');
+  if (err) return;
+  syncProfile(world, profile);
+  saveProfile();
+  net.setGear(profile.loadout); // 帶進去的裝備（有保險的記號）
+  menu.setLobby(net.lobby, lobbyInsBox(net.lobby));
+}
+
 // 還在「連線中…」的加入：取消（回安全屋、改玩單人時）
 function cancelPendingJoin() {
   if (net && !net.world) {
@@ -766,8 +817,9 @@ function joinServer(i) {
   // 大廳：等大家準備好、房主按開始
   c.onLobby = (l) => {
     if (net !== c) return;
-    menu.setDeployStatus('');
-    menu.setLobby(l);
+    if (!c.lobbyShown) menu.setDeployStatus(''); // 第一次進大廳：「連線中…」拿掉（之後的保險訊息留著）
+    c.lobbyShown = true;
+    menu.setLobby(l, lobbyInsBox(l));
   };
   c.onWelcome = async (w) => {
     // 已經不在出發畫面了（回安全屋、改玩單人）：不進去
@@ -1331,8 +1383,9 @@ function startLoop() {
     const uiOpen = inv.open || shop.open;
     // 開背包、面板時放開滑鼠讓你點物品；關掉時再鎖回去
     if (inv.open !== invSound) {
-      invSound = inv.open; // 開關背包的聲音
-      sound.ui(inv.open ? 'open' : 'close');
+      invSound = inv.open; // 開關背包、箱子的聲音（搜容器的時候照容器的種類：木箱、櫃子、保險箱、屍體…）
+      const c = inv.open && world.player.looting !== null ? world.containerById?.get(world.player.looting) : null;
+      sound.bag(inv.open, c ? c.kind : 'bag');
     }
     if (!wasOpen && uiOpen) input.releaseLock();
     if (wasOpen && !uiOpen) {

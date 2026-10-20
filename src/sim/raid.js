@@ -1,5 +1,6 @@
 import { EXTRACTS, RAID_TIME, EXTRACT_HOLD, GENERATOR_WARMUP } from '../data/raid.js';
 import { carries } from './inventory.js';
+import { useUpKey } from './doors.js';
 import { ITEMS } from '../data/items.js';
 import { B, BLOCK_INFO } from './tiles.js';
 import { lineClear } from './visibility.js';
@@ -171,6 +172,11 @@ function updatePlayerRaid(world, raid, p, dt) {
     }
     p.extractT += dt;
     if (p.extractT >= EXTRACT_HOLD) {
+      // 要鑰匙的撤離點：鑰匙用掉（0.51：鑰匙用一次就沒了）
+      if (inside.type === 'key') {
+        const key = [...p.inv, ...(p.secure ?? [])].find((s) => s.id === inside.key);
+        if (key) useUpKey(world, p, key);
+      }
       p.result = { extracted: true, extract: inside.name, extractId: inside.id, time: world.time };
       p.blind = null; // 撤離之後畫面不會一直白著、身上不會一直有火
       p.burn = null;

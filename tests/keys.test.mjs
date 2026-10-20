@@ -45,7 +45,7 @@ test('沒有鑰匙打不開，會告訴你要哪一把', () => {
   assert.ok(world.events.some((e) => e.type === 'notice' && e.text.includes(KEYS.key_radar.name)));
 });
 
-test('有鑰匙按 E 就打開，之後是一般的門；鑰匙不會用掉', () => {
+test('有鑰匙按 E 就打開，之後是一般的門；鑰匙用一次就沒了（0.51）', () => {
   const world = createWorld(DEFAULT_SEED);
   const { x, y, p } = standAt(world, 'radar');
   p.inv.push(makeItem(world, 'key_radar'));
@@ -53,7 +53,8 @@ test('有鑰匙按 E 就打開，之後是一般的門；鑰匙不會用掉', ()
   assert.equal(t.key, 'key_radar');
   press(world);
   assert.equal(world.map.getBlock(x, y), B.DOOR_OPEN);
-  assert.ok(p.inv.some((it) => it.id === 'key_radar'));
+  assert.ok(!p.inv.some((it) => it.id === 'key_radar'), '鑰匙用掉了');
+  assert.ok(world.events.some((e) => e.type === 'notice' && e.text.includes('用掉了')));
 });
 
 test('拿錯鑰匙打不開', () => {

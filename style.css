@@ -1899,6 +1899,28 @@ body.ui-open #screen {
   font-weight: bold;
 }
 
+/* 組隊房間的裝備保險 */
+.lobby-ins {
+  margin-top: 0.8em;
+  padding-top: 0.5em;
+  border-top: 1px solid rgba(232, 220, 180, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+}
+
+.lobby-ins-title {
+  font-size: 0.8em;
+  opacity: 0.85;
+}
+
+.lobby-ins-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+
 .lobby-note {
   margin: 0.5em 0;
   font-size: 0.9em;
