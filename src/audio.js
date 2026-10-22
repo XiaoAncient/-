@@ -72,6 +72,16 @@ export function gunRec(id) {
   if (!w) return null;
   return (Object.hasOwn(GUN_REC, id) ? GUN_REC[id] : null) ?? GUN_REC_TYPE[w.type] ?? null;
 }
+// 0.53：大口徑（步槍、機槍、狙擊槍、霰彈槍）更有魄力。手槍、衝鋒槍不變
+//   eq：錄音的低頻加強（[種類, 頻率, 加幾 dB, Q]）　sub：低沉的「轟」（正弦波從幾 Hz 滑到幾 Hz、多長、音量；不是雜訊，聽起來不會沙沙的）
+//   low：同一段錄音放慢、只留低頻墊在下面（[速度, 留到幾 Hz, 音量, 放多久]）　echo：回音（[幾秒後, 音量]）　wet：殘響多送一點　vol：錄音大聲一點
+export const HEAVY = {
+  rifle: { eq: [['lowshelf', 180, 6], ['peaking', 260, 2.5, 1], ['peaking', 2800, 2, 0.8]], sub: [140, 45, 0.22, 0.35], low: [0.55, 420, 0.4, 0.6], echo: [0.2, 0.2], wet: 0.1, vol: 1.15 },
+  lmg: { eq: [['lowshelf', 170, 6], ['peaking', 250, 2.5, 1], ['peaking', 2600, 2, 0.8]], sub: [130, 42, 0.22, 0.35], low: [0.55, 400, 0.4, 0.5], echo: [0.2, 0.2], wet: 0.1, vol: 1.15 },
+  sniper: { eq: [['lowshelf', 160, 7], ['peaking', 230, 3, 1], ['peaking', 3000, 2.5, 0.8]], sub: [110, 32, 0.4, 0.5], low: [0.5, 360, 0.5, 0.9], echo: [0.28, 0.28], wet: 0.16, vol: 1.2 },
+  shotgun: { eq: [['lowshelf', 150, 7], ['peaking', 300, 3.5, 0.9]], sub: [120, 36, 0.3, 0.5], low: [0.5, 340, 0.5, 0.8], echo: [0.22, 0.24], wet: 0.12, vol: 1.2 },
+};
+
 // 背包、箱子打開的聲音（容器的種類 → 錄音、音量、速度）
 const INV_OPEN = {
   bag: ['inv_bag_open', 0.55, 1], crate: ['inv_crate', 0.4, 1.05], cabinet: ['inv_cabinet', 0.4, 1.1], medbox: ['inv_latch', 0.35, 1.1], gunbox: ['inv_latch', 0.4, 0.92],
@@ -233,8 +243,25 @@ export class Sound {
     f.frequency.value = Math.min(20000, s.cutoff ?? 20000);
     const g = ctx.createGain();
     g.gain.value = Math.min(2, Math.max(0, (o.vol ?? 1) * (s.vol ?? 1)));
-    src.connect(f).connect(g).connect(this.out(s, o.bus));
+    // eq：[[種類, 頻率, 加幾 dB, Q], …]（大口徑的槍加強低頻）
+    let head = src;
+    for (const [type, freq, gain, q] of o.eq ?? []) {
+      const b = ctx.createBiquadFilter();
+      b.type = type;
+      b.frequency.value = freq;
+      b.gain.value = gain;
+      if (q) b.Q.value = q;
+      head.connect(b);
+      head = b;
+    }
+    head.connect(f).connect(g).connect(this.out(s, o.bus));
     src.start(t);
+    // dur：只放這麼長（後半段淡出），不會整段錄音放完（大口徑的低音層）
+    if (o.dur) {
+      g.gain.setValueAtTime(g.gain.value, t + o.dur * 0.5);
+      g.gain.linearRampToValueAtTime(0.0001, t + o.dur);
+      src.stop(t + o.dur + 0.02);
+    }
     return true;
   }
 
@@ -745,7 +772,12 @@ export class Sound {
     // 0.51：每一把槍自己的真槍錄音（兩發輪流、每一發速度差一點點）。錄音本身就有尾音和回音，不再疊合成的雜訊（聽起來比較乾淨）
     const rec = gunRec(ev.weapon);
     this.gunRR = ((this.gunRR ?? 0) + 1) % 2;
-    if (rec && this.sample(`gun_${rec.s}_${this.gunRR + 1}`, s, { vol: rec.vol, rate: (rec.rate ?? 1) * rnd(0.97, 1.03) })) {
+    const name = rec ? `gun_${rec.s}_${this.gunRR + 1}` : '';
+    const rate = rec ? (rec.rate ?? 1) * rnd(0.97, 1.03) : 1;
+    const hv = Object.hasOwn(HEAVY, w.type) ? HEAVY[w.type] : null; // 0.53：大口徑
+    const ms = hv ? { ...s, wet: Math.min(0.6, (s.wet ?? 0.1) + hv.wet * (this.indoor ? 0.5 : 1)) } : s;
+    if (rec && this.sample(name, ms, { vol: rec.vol * (hv ? hv.vol : 1), rate, eq: hv ? hv.eq : null })) {
+      if (hv) this.heavyLayers(s, name, rate, hv);
       if (w.type === 'sniper' && w.damage >= 200) this.tone(s, 'sine', 55, 22, 0.5, Math.min(1, s.vol * 0.8), 400); // 反器材狙擊槍：再低一點
       // 遠處的槍聲：同一段錄音晚一點、很悶地再響一次（山谷、街道的回音）
       if (s.dist > 18) this.sample(`gun_${rec.s}_${this.gunRR + 1}`, { ...s, vol: s.vol * 0.3, cutoff: Math.min(s.cutoff, 900), wet: 0.6 }, { vol: rec.vol, rate: (rec.rate ?? 1) * 0.94, at: 0.12 + s.dist * 0.004 });
@@ -763,6 +795,24 @@ export class Sound {
     // 遠處的槍聲：延遲一點的回音，一聽就知道很遠
     if (s.dist > 20) this.noise2({ ...s, vol: s.vol * 0.35, cutoff: Math.min(s.cutoff, 1200), wet: 0.5 }, { dur: 0.35, attack: 0.02, at: 0.12 + s.dist * 0.004 });
     if (own) this.ownGunExtras(world, w, p);
+  }
+
+  // 0.53：大口徑的槍多三層：低沉的「轟」（正弦波）、同一段錄音放慢墊在下面（只留低頻）、回音（連發的時候不要每一發都有，不然糊成一團）
+  heavyLayers(s, name, rate, hv) {
+    const [f0, f1, dur, v] = hv.sub;
+    this.tone(s, 'sine', f0 * rnd(0.96, 1.04), f1, dur, Math.min(1, s.vol * v), 400);
+    const [lr, lc, lv, ld] = hv.low;
+    const now = this.ctx.currentTime;
+    if (s.vol >= 0.12 && now - (this.lowAt ?? -1) >= 0.09) {
+      this.lowAt = now;
+      this.sample(name, { ...s, cutoff: Math.min(s.cutoff ?? 20000, lc), wet: (s.wet ?? 0.1) * 0.5 }, { vol: lv, rate: rate * lr, dur: ld });
+    }
+    if (s.dist <= 18 && now - (this.echoAt ?? -1) > 0.15) {
+      this.echoAt = now;
+      const [at, ev] = hv.echo;
+      const k = this.indoor ? 0.5 : 1; // 室內：回音近、小聲
+      this.sample(name, { ...s, vol: s.vol * ev * k, cutoff: Math.min(s.cutoff ?? 20000, 1600), wet: 0.55 }, { vol: 1, rate: rate * 0.97, at: at * k });
+    }
   }
 
   // 自己的槍：泵動霰彈槍、栓動槍的上膛聲；其他的槍彈殼掉在地上

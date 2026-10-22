@@ -112,7 +112,8 @@ test('組隊：先進組隊房間；第一個是隊長，大家都準備好了�
   const hc = pc.hp;
   dealDamage(forest.world, pc, 20, pa, gun);
   assert.equal(hc - pc.hp, 20, '打到別人照常');
-  // 隊友欄、小地圖的隊友：只有同一隊的
+  // 隊友欄、小地圖的隊友：只有同一隊的（0.53：伺服器每兩步送一次畫面狀態）
+  tick();
   tick();
   const snapA = [...a.inbox].reverse().find((m) => m.t === 's');
   assert.deepEqual(snapA.team.map((t) => t[0]).sort(), [pa.id, pb.id].sort(), '隊友欄只有隊友');

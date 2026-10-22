@@ -11,7 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { startLanHost } from './lanhost.mjs';
-import { NET_PORT } from '../src/net/protocol.js';
+import { NET_PORT, ipLabel } from '../src/net/protocol.js';
 import { GAME_VERSION } from '../src/config.js';
 
 const dir = process.env.SERVER_DIR || path.join(os.homedir(), 'Documents', '霧嵐林場');
@@ -49,7 +49,7 @@ console.log(`霧嵐林場伺服器（遊戲版本 ${GAME_VERSION}）已經開好
 console.log(`  名字：${cfg.名字}`);
 console.log(`  房號：${cfg.房號}`);
 console.log('  地圖：霧嵐林場、黑石礦場、市區（一直開著，剩餘時間錯開）、殭屍模式（第一個進來的人是房長）');
-console.log(`  IP：${host.ips.join('、') || '（找不到這台電腦的區網 IP）'}`);
+console.log(`  IP：${host.ips.map(ipLabel).join('、') || '（找不到這台電腦的區網 IP）'}`);
 console.log(`  朋友在安全屋的出發門 →「連線伺服器」輸入 IP 和房號就能加入。設定檔：${configFile}`);
 console.log('  第一次開的時候，Windows 可能會問要不要允許 Node.js 連線：請選「私人網路」允許。');
 console.log('  關掉這個視窗就會停止（在裡面的人算撤離成功）。');

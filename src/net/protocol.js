@@ -22,6 +22,13 @@ export const NEXT_RAID_DELAY = 5; // 時間到之後幾秒開新的一局（讓�
 export const LOBBY_AUTO_START = 5; // 沒有房主在大廳（伺服器.bat）：大家都準備好之後幾秒自動開始
 export const SILENT_KICK = 15; // 加入的人幾秒完全沒送任何東西（連線斷了）就請他離開
 export const INPUT_IDLE = 0.25; // 超過幾秒沒收到輸入（視窗縮小、網路卡住）就放開所有按鍵
+// 0.53：網路慢的時候不要越來越延遲
+//   畫面狀態每 SNAP_EVERY 步送一次（每秒 30 次；以前每一步都送，每秒 60 次，資料量是兩倍）
+//   每個輸入帶著「收到第幾則畫面狀態」（a）：送出去還沒收到的超過 MAX_INFLIGHT 則（大約 0.8 秒的量）就先不送，
+//   等網路跟上再一起送（中間的事件、地圖改動留著），不會在網路上越積越多
+export const SNAP_EVERY = 2;
+export const MAX_INFLIGHT = 24;
+export const EVQ_MAX = 256; // 先不送的時候，最多留幾個事件給他（和他有關的、其他的各這麼多；畫面狀態一次最多收 256 個）
 
 // 看不見、會改變文字方向的字元（控制字元、格式字元、換行分隔、私用、未定義、落單的代理字元）
 export const HIDDEN_CHARS = /[\p{C}\p{Zl}\p{Zp}]/gu;
@@ -61,6 +68,15 @@ export function holdInput(last) {
   const out = { ...last, actions: [], slot: -1, throw: null, ping: null };
   for (const k of PRESS) out[k] = false;
   return out;
+}
+
+// IP 後面註明是哪一種虛擬區網（朋友用哪一個連，就給他那一個）：Hamachi 是 25.x、Radmin VPN 是 26.x、Tailscale 是 100.64～100.127
+export function ipLabel(ip) {
+  const [a, b] = String(ip).split('.').map(Number);
+  if (a === 25) return `${ip}（Hamachi）`;
+  if (a === 26) return `${ip}（Radmin VPN）`;
+  if (a === 100 && b >= 64 && b <= 127) return `${ip}（Tailscale）`;
+  return String(ip);
 }
 
 // 數字只留三位小數，訊息比較小

@@ -29,6 +29,7 @@ import { RARITY, WEAPONS, MELEE, ITEMS, defaultAmmo } from './data/items.js';
 import { makeItem, capacity } from './sim/inventory.js';
 import { SIM_DT, VIEW_W, VIEW_H, DEFAULT_SEED, GAME_VERSION } from './config.js';
 import { NetClient, queryServer, resetRoom } from './net/client.js';
+import { Predictor } from './net/predict.js';
 import { NET_PORT, cleanCode } from './net/protocol.js';
 import { createSafehouse, syncProfile, cycleTargetArmor } from './sim/safehouse.js';
 import { medbayRepair } from './sim/upgrades.js';
@@ -165,6 +166,8 @@ let raidStartMs = 0;
 let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
 let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
+const predictor = new Predictor(); // 連線時自己的角色先動（0.53）
+let predSeq = -1; // 上次對齊的是第幾則畫面狀態
 const shop = new ShopUI(document.getElementById('shop'), icons);
 shop.onSay = (bad) => sound.ui(bad ? 'err' : 'ok'); // 商人、工作檯做完一件事：成功、不行的聲音
 shop.mapImage = mapImage; // 地圖桌：每張地圖的總覽圖
@@ -973,20 +976,18 @@ function otLineup(p) {
   hud.otInviteT = 60;
 }
 
-// 殭屍模式的彩蛋測試：下一回合直接是加班回合（單人；連線時只有開房的那台電腦）
+// 殭屍模式的彩蛋測試：下一回合直接是加班回合（0.53：只有測試房間）
 function forceOvertime() {
-  if (!world.zm) return;
-  if (mode === 'net' && net) net.overtime();
-  else if (!world.mirror) world.zm.otForce = true;
+  if (!world.zm || mode !== 'test' || world.mirror) return;
+  world.zm.otForce = true;
   resume();
   hud.toast('下一回合是加班回合（測試）', '#ffd24a', 2.5);
 }
 
-// 殭屍模式的特殊回合測試：下一回合直接是選的那一種（單人；連線時只有開房的那台電腦）
+// 殭屍模式的特殊回合測試：下一回合直接是選的那一種（0.53：只有測試房間）
 function forceSpecial(k) {
-  if (!world.zm || !SPECIALS[k]) return;
-  if (mode === 'net' && net) net.special(k);
-  else if (!world.mirror) world.zm.spForce = k;
+  if (!world.zm || !SPECIALS[k] || mode !== 'test' || world.mirror) return;
+  world.zm.spForce = k;
   resume();
   hud.toast(`下一回合是${SPECIALS[k].name}（測試）`, '#ffd24a', 2.5);
 }
@@ -997,9 +998,9 @@ function pause() {
   shop.close();
   menu.open('pause');
   const otBtn = document.querySelector('[data-action="zombieOvertime"]');
-  if (otBtn) otBtn.hidden = !(world.zm && (mode === 'solo' || (mode === 'net' && Boolean(net?.hostKey))));
+  if (otBtn) otBtn.hidden = !(world.zm && mode === 'test'); // 0.53：測試按鈕只在測試房間（一般的殭屍模式看不到）
   const spBox = document.querySelector('.sp-test');
-  if (spBox) spBox.hidden = !(world.zm && (mode === 'solo' || (mode === 'net' && Boolean(net?.hostKey)))); // 特殊回合測試：和加班的一樣
+  if (spBox) spBox.hidden = !(world.zm && mode === 'test');
   setPlaying(false);
   if (mode === 'solo' || mode === 'test') sound.suspend(); // 連線中、安全屋不暫停聲音
   else if (net) net.sendInput(emptyInput()); // 連線中：馬上放開所有按鍵
@@ -1360,6 +1361,11 @@ function startLoop() {
     if (running) {
       input.uiOpen = inv.open || shop.open;
       input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open;
+      // 連線：收到新的畫面狀態了，自己的角色從房主算的位置對齊，再把房主還沒處理的輸入走一次（0.53）
+      if (mode === 'net' && world.mirror && world.snapSeq !== predSeq) {
+        predSeq = world.snapSeq;
+        predictor.reconcile(world, world.ackQ);
+      }
       acc += dt;
       while (acc >= SIM_DT) {
         const pressed = input.takePressed();
@@ -1374,7 +1380,7 @@ function startLoop() {
         if (cmd.quick >= 0) quickUse(cmd.quick);
         cmd.actions = inv.drain();
         if (mode === 'net') {
-          if (net) net.sendInput(cmd);
+          if (net) predictor.push(world, net.sendInput(cmd), cmd); // 自己的角色先走一步（不等房主）
           // 自己的面向馬上跟著滑鼠轉（房主那邊也照這個方向開槍）
           const p = world.player;
           if (Number.isFinite(cmd.aimX) && !p.dead) p.angle = p.pangle = Math.atan2(cmd.aimY - p.y, cmd.aimX - p.x);
@@ -1429,7 +1435,9 @@ function startLoop() {
     // 選單或背包開著時不畫準星、鏡頭也不跟滑鼠偏移
     const mouse = state === 'playing' && !uiOpen ? input.mouse : { x: input.mouse.x, y: input.mouse.y, inside: false };
     // 內插：單人用遊戲邏輯的進度；連線用「離上次收到畫面狀態過了多久」
-    const alpha = mode === 'net' ? Math.min(1, (performance.now() - world.snapAt) / (SIM_DT * 1000)) : acc / SIM_DT;
+    // 0.53：連線時每秒 30 則，照平均隔多久收到一則來內插；自己的角色是先動的位置（這台電腦的進度）
+    const alpha = mode === 'net' ? Math.min(1, (performance.now() - world.snapAt) / (world.snapGap ?? SIM_DT * 1000)) : acc / SIM_DT;
+    if (mode === 'net' && running && world.mirror) predictor.place(world, acc / SIM_DT, dt);
     // 觀戰中：畫面、小地圖、聲音都跟著正在看的人
     // 殭屍模式（合作）死了：等下一回合的時候也跟著還活著的隊友看（A、D 換人）
     const zdead = Boolean(world.zm) && mode === 'net' && Boolean(net) && state === 'playing' && world.player.dead && !world.player.result;
@@ -1438,7 +1446,7 @@ function startLoop() {
     world.viewer = (state === 'spectate' || zdead) && world.watch ? world.byId.get(world.watch.id) ?? null : null;
     renderer.pingWheel = state === 'playing' && !uiOpen ? input.pingWheel() : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
-    if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? quickbar() : null, pings: renderer.pings.list }));
+    if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, ping: mode === 'net' && net && world.mirror ? net.rtt : null, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? quickbar() : null, pings: renderer.pings.list }));
     guard(() => updateGuide(dt, uiOpen));
   };
   requestAnimationFrame(frame);

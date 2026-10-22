@@ -191,6 +191,20 @@ body.playing {
   color: #e8dcb4;
 }
 
+.net-ping {
+  font-size: 0.7em;
+  color: #9fc49a;
+  opacity: 0.85;
+}
+
+.net-ping.mid {
+  color: #e8c84a;
+}
+
+.net-ping.bad {
+  color: #e0705a;
+}
+
 .raid-time.low {
   color: #e0443a;
   animation: blink 0.9s infinite;
@@ -416,6 +430,14 @@ body.playing {
   font-size: 1.15em;
   display: inline-block;
   margin: 0 0.6em;
+}
+
+#menu .host-info .copy-btn {
+  font-size: 0.6em;
+  letter-spacing: 0;
+  padding: 0.15em 0.6em;
+  margin-left: 0.5em;
+  vertical-align: middle;
 }
 
 #menu .deploy .host-info .note {

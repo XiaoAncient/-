@@ -108,6 +108,7 @@ export class Hud {
       <div class="hud-money" hidden></div>
       <div class="hud-map">
         <div class="raid-time"></div>
+        <div class="net-ping" hidden></div>
         <canvas class="minimap" width="110" height="110"></canvas>
         <div class="extracts"></div>
         <div class="zm-score" hidden></div>
@@ -177,6 +178,7 @@ export class Hud {
       useFill: $('.use-fill'),
       debug: $('.hud-debug'),
       time: $('.raid-time'),
+      ping: $('.net-ping'),
       money: $('.hud-money'),
       map: $('.hud-map'),
       exList: $('.extracts'),
@@ -711,6 +713,15 @@ export class Hud {
     this.set('money', info.money ?? null, (v) => {
       el.money.hidden = v === null;
       if (v !== null) el.money.textContent = `錢　${v.toLocaleString()} 元`;
+    });
+    // 連線延遲（0.53）：按下按鍵到房主處理完、送回來（每 10 毫秒換一次數字，不會一直跳）
+    const ping = Number.isFinite(info.ping) ? Math.round(info.ping / 10) * 10 : null;
+    this.set('ping', ping, (v) => {
+      el.ping.hidden = v === null;
+      if (v === null) return;
+      el.ping.textContent = `延遲 ${v} ms`;
+      el.ping.classList.toggle('mid', v >= 100 && v < 200);
+      el.ping.classList.toggle('bad', v >= 200);
     });
     if (this.alertT > 0) this.alertT -= info.dt;
     if (this.otInviteT > 0 && (this.otInviteT -= info.dt) <= 0) el.otInvite.hidden = true;

@@ -1,6 +1,6 @@
 import { GameHost } from './host.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
-import { HELLO_TIMEOUT, cleanCode, cleanName } from './protocol.js';
+import { HELLO_TIMEOUT, SNAP_EVERY, cleanCode, cleanName } from './protocol.js';
 import { mapDef, MAP_IDS, ZOMBIE_MAP } from '../data/maps.js';
 import { raidTime } from '../sim/raid.js';
 
@@ -24,8 +24,8 @@ export class GameServer {
     this.hostKey = hostKey;
     this.rooms = new Map();
     this.make = new Map(); // 房間 → 開一間新的（那一間出錯的時候重開）
-    MAP_IDS.forEach((id, i) => this.make.set(id, (n = 0) => new GameHost({ seed: (seed + i * 7919 + n * 104729) >>> 0, code, name: this.name, map: id, mode: 'ffa', squads: true, hostKey })));
-    this.make.set(ZOMBIE_MAP, (n = 0) => new GameHost({ seed: (seed + 31337 + n * 104729) >>> 0, code, name: this.name, map: ZOMBIE_MAP, lobby: true, leader: true, hostKey }));
+    MAP_IDS.forEach((id, i) => this.make.set(id, (n = 0) => new GameHost({ seed: (seed + i * 7919 + n * 104729) >>> 0, code, name: this.name, map: id, mode: 'ffa', squads: true, hostKey, snapEvery: SNAP_EVERY })));
+    this.make.set(ZOMBIE_MAP, (n = 0) => new GameHost({ seed: (seed + 31337 + n * 104729) >>> 0, code, name: this.name, map: ZOMBIE_MAP, lobby: true, leader: true, hostKey, snapEvery: SNAP_EVERY }));
     this.restarts = 0;
     MAP_IDS.forEach((id, i) => {
       const h = this.make.get(id)();

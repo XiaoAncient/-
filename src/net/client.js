@@ -1,9 +1,9 @@
 import { createWorld } from '../sim/world.js';
 import { TURRET, FLAME, turretLevel } from '../sim/zombies.js';
 import { SECURE_BASE, SECURE_MAX, SECURE_CATS } from '../sim/inventory.js';
-import { PLAYER, NPC, GAME_VERSION } from '../config.js';
+import { PLAYER, NPC, GAME_VERSION, SIM_DT } from '../config.js';
 import { ITEMS, MELEE, WEAPONS, AMMO, defaultAmmo } from '../data/items.js';
-import { cleanName, cleanText, THROW_CODES } from './protocol.js';
+import { cleanName, cleanText, THROW_CODES, SNAP_EVERY } from './protocol.js';
 import { ENEMIES } from '../data/enemies.js';
 import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
@@ -20,7 +20,7 @@ import { isNeedle } from '../sim/stims.js';
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
 const MAX_ENTITY_ID = 1e7;
-const STALE_SNAPS = 120; // 這麼多則畫面狀態（約 2 秒）沒收到的角色、地上的東西就拿掉（房主送一堆很遠的東西也不會越積越多）
+const STALE_SNAPS = 60; // 這麼多則畫面狀態（伺服器每秒 30 則，約 2 秒）沒收到的角色、地上的東西就拿掉（房主送一堆很遠的東西也不會越積越多）
 const MAX_LOOT = 64; // 一個容器最多幾件
 const MAX_ENTITIES = 1024; // 鏡像世界最多幾個角色（房主亂送也不會無限增加）
 const MAX_DROPS = 512; // 地上的東西、屍體最多幾個
@@ -58,6 +58,8 @@ export function createMirror(seed, myId, mapId) {
     }
   }
   world.snapAt = 0; // 收到最後一次畫面狀態的時間（畫面內插用）
+  world.snapGap = SIM_DT * 1000 * SNAP_EVERY; // 平均隔多久收到一則（毫秒；畫面在兩則之間內插）
+  world.ackQ = null; // 房主處理到我的第幾個輸入（自己的角色先動，靠這個對齊）
   world.snapSeq = 0; // 收到第幾則畫面狀態（自己數，不用房主送的步數：房主送什麼都不影響清理）
   world.localAim = true; // 自己的面向由這台電腦的滑鼠決定（房主那邊也是照這個方向開槍）
   world.player = makeStub(world, myId, 'p');
@@ -207,7 +209,13 @@ function applyMe(world, me) {
   // 針劑：只收認得的針（副作用多一種「打太多針」），時間在合理的範圍
   p.stims = stimList(me.fx, (id) => isNeedle(id));
   p.sides = stimList(me.fs, (id) => id === 'overdose' || isNeedle(id));
-  p.boost = me.bo && typeof me.bo === 'object' ? { t: num(me.bo.t), free: me.bo.f === 1, regen: 1 } : null;
+  p.boost = me.bo && typeof me.bo === 'object' ? { t: num(me.bo.t), free: me.bo.f === 1, regen: Math.max(0, Math.min(5, num(me.bo.r, 1))) } : null;
+  // 走路、體力的倍率（0.53：自己的角色先動要用；只收合理的範圍）
+  p.zslow = isNum(me.zs) && me.zs > 0 ? world.time + Math.min(5, me.zs) : 0;
+  p.sprintMul = Math.max(0.5, Math.min(2, num(me.sm, 1)));
+  p.staminaRegenMul = Math.max(0.1, Math.min(5, num(me.rm, 1)));
+  p.staminaDelayMul = Math.max(0, Math.min(3, num(me.dm, 1)));
+  p.staminaDelay = Math.max(0, Math.min(10, num(me.sd, 0)));
   p.looting = Number.isInteger(me.lt) ? me.lt : null;
   p.extractT = num(me.et);
   p.extractId = typeof me.ei === 'string' ? me.ei : null;
@@ -716,6 +724,13 @@ export class NetClient {
     this.onWelcome = null; // (world) 連上了
     this.onReject = null; // (text) 被拒絕（版本、房號…）
     this.onEnd = null; // ({ reason }) 房主結束、斷線
+    // 0.53：輸入編號（q）、收到第幾則畫面狀態（sn，下一個輸入告訴房主）、延遲（按下去到房主處理完送回來，毫秒）
+    this.seq = 0;
+    this.sn = 0;
+    this.sentQ = new Int32Array(128).fill(-1);
+    this.sentAt = new Float64Array(128);
+    this.lastAq = -1;
+    this.rtt = null;
   }
 
   connect() {
@@ -729,7 +744,7 @@ export class NetClient {
     this.ws = ws;
     // 每秒告訴房主「我還在」（視窗縮小時畫面不更新，但這個還會送）
     this.ping = setInterval(() => {
-      if (ws.readyState === 1 && (this.world || this.lobby)) ws.send('{"t":"p"}');
+      if (ws.readyState === 1 && (this.world || this.lobby)) ws.send(JSON.stringify({ t: 'p', a: this.sn }));
     }, 1000);
     ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
@@ -765,7 +780,7 @@ export class NetClient {
       this.lobby = cleanLobby(msg);
       if (this.onLobby) this.onLobby(this.lobby);
     } else if (msg.t === 's' && this.world) {
-      if (applySnapshot(this.world, msg)) this.world.snapAt = performance.now();
+      if (applySnapshot(this.world, msg)) this.gotSnapshot(msg);
     } else if (msg.t === 'x') {
       this.rejected = cleanText(msg.text) || '連線被拒絕';
       if (this.onReject) this.onReject(this.rejected);
@@ -811,19 +826,31 @@ export class NetClient {
     if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send('{"t":"start"}');
   }
 
-  // 殭屍模式：下一回合是這種特殊回合（測試；房主才有用）
-  special(k) {
-    if (this.ws && this.ws.readyState === 1 && this.world && SPECIAL_KINDS.includes(k)) this.ws.send(JSON.stringify({ t: 'sp', k }));
+  // 收到一則畫面狀態：第幾則、平均隔多久一則（畫面內插用）、房主處理到我的第幾個輸入、延遲
+  gotSnapshot(msg) {
+    const w = this.world;
+    const now = performance.now();
+    if (Number.isInteger(msg.sn) && msg.sn > this.sn) this.sn = msg.sn;
+    if (w.snapAt) w.snapGap += (Math.max(SIM_DT * 1000, Math.min(250, now - w.snapAt)) - w.snapGap) * 0.1;
+    w.snapAt = now;
+    const aq = msg.me && typeof msg.me === 'object' ? msg.me.aq : undefined;
+    w.ackQ = Number.isInteger(aq) && aq >= 0 && aq < this.seq ? aq : null;
+    // 延遲：這個輸入送出去到現在（同一個輸入只算一次；沒在送輸入的時候不算）
+    if (w.ackQ !== null && aq !== this.lastAq && this.sentQ[aq % 128] === aq) {
+      const rtt = Math.max(0, now - this.sentAt[aq % 128]);
+      this.rtt = this.rtt === null ? rtt : this.rtt + (rtt - this.rtt) * 0.1;
+    }
+    if (w.ackQ !== null) this.lastAq = aq;
   }
 
-  // 殭屍模式：下一回合加班（測試；房主才有用）
-  overtime() {
-    if (this.ws && this.ws.readyState === 1 && this.world) this.ws.send('{"t":"ot"}');
-  }
-
+  // 送一步的輸入，回傳它的編號（送不出去是 null）
   sendInput(cmd) {
-    if (!this.ws || this.ws.readyState !== 1 || !this.world) return;
-    this.ws.send(JSON.stringify({ t: 'in', i: cmd }));
+    if (!this.ws || this.ws.readyState !== 1 || !this.world) return null;
+    const q = this.seq++;
+    this.sentQ[q % 128] = q;
+    this.sentAt[q % 128] = performance.now();
+    this.ws.send(JSON.stringify({ t: 'in', i: cmd, q, a: this.sn }));
+    return q;
   }
 
   leave() {

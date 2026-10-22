@@ -534,7 +534,7 @@ test('神秘箱要簽核（轉 3 倍久）；台詞照同事給的，AI wang 結
   assert.match(payslip(true).rows.map(([l]) => l).join(), /因為你有請假/);
 });
 
-test('連線：只有房主能按加班測試；加班的狀態照表送給加入的人；事件照表檢查', () => {
+test('連線：加班測試按不了（0.53：只在測試房間）；加班的狀態照表送給加入的人；事件照表檢查', () => {
   const KEY = 'k'.repeat(24);
   const h = new GameHost({ seed: 31, code: '123456', map: 'asylum', hostKey: KEY });
   const join = (name, extra = {}) => {
@@ -548,7 +548,8 @@ test('連線：只有房主能按加班測試；加班的狀態照表送給加�
   assert.equal(h.world.zm.otForce, false, '別人按沒有用');
   const host = join('房主', { hostKey: KEY });
   h.message(host.s, '{"t":"ot"}');
-  assert.equal(h.world.zm.otForce, true, '房主按：下一回合加班');
+  assert.equal(h.world.zm.otForce, false, '0.53：房主按也沒有用（測試只在測試房間）');
+  h.world.zm.otForce = true;
   h.world.zm.timer = 0.01;
   for (let i = 0; i < SIM_HZ * 4; i++) h.tick();
   const zm = h.world.zm;

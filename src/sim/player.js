@@ -105,56 +105,13 @@ export function updatePlayer(world, p, rawInput, dt) {
   // 殭屍模式：被勾人屍勾住了（不能走，被拉過去；可以開槍、換彈）
   if (p.hooked && !(world.zm && hooking(world, p))) p.hooked = null;
   const hooked = Boolean(p.hooked);
-  let mx = hooked ? 0 : input.moveX;
-  let my = hooked ? 0 : input.moveY;
-  const len = Math.hypot(mx, my);
-  if (len > 1) {
-    mx /= len;
-    my /= len;
-  }
-  const moving = len > 0.01;
-
-  // 奔跑與體力。瞄準、開槍、使用醫療品時不能跑
-  const bone = hasStim(p, 'bone'); // 鎮痛針：骨折沒有影響
-  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && (!p.using || isNeedle(p.using.id)) && (!p.fracture?.leg || bone); // 腳骨折不能跑；打針可以跑
-  p.sprinting = wantSprint && !p.exhausted && p.stamina > 0;
-  if (p.sprinting && p.crouching) p.crouching = false; // 真的跑得動才站起來
-  const regenMul = p.boost ? p.boost.regen : 1;
-  if (p.sprinting) {
-    // 腎上腺素：跑再久都不會累
-    if (!(p.boost && p.boost.free) && !hasStim(p, 'free')) p.stamina = Math.max(0, p.stamina - dt); // 腎上腺素
-    p.staminaDelay = PLAYER.staminaRegenDelay * (p.staminaDelayMul ?? 1); // 殭屍模式的耐力：很快就開始回復
-    if (p.stamina <= 0) p.exhausted = true;
-  } else if (p.staminaDelay > 0) {
-    p.staminaDelay -= dt;
-  } else {
-    p.stamina = Math.min(staminaCap(p), p.stamina + PLAYER.staminaRegen * regenMul * (p.staminaRegenMul ?? 1) * stimMul(p, 'staminaRegen') * dt); // 健身角、耐力：回復比較快；再生針的副作用：慢
-    if (p.stamina >= PLAYER.staminaMinToSprint) p.exhausted = false;
-  }
-  if (p.stamina > staminaCap(p)) p.stamina = staminaCap(p); // 腎上腺素的副作用：體力上限減半
-
   const tx = Math.floor(p.x);
   const ty = Math.floor(p.y);
   const floor = map.getFloor(tx, ty);
   const block = map.getBlock(tx, ty);
-  const held = currentWeapon(p);
-  let speed = p.sprinting ? PLAYER.speedSprint * (p.sprintMul ?? 1) : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk; // sprintMul：殭屍模式的「耐力」
-  if (p.zslow > world.time) speed *= 0.6; // 殭屍模式：踩在酸液裡
-  if (p.aiming) speed *= PLAYER.aimSpeedMul * (held?.def.aimMoveMul ?? 1); // 狙擊鏡：瞄準時走得更慢
-  if (p.fracture?.leg && !bone) speed *= FRACTURE.legSpeed; // 腳骨折：走得慢（也不能跑）
-  if (p.using && !isNeedle(p.using.id)) speed *= 0.5; // 打針：照常走路
-  speed *= stimMul(p, 'speed'); // 腎上腺素（快）、護體針和續命針的副作用（慢）
-  if (p.armor) speed *= armorSpeedMul(p.armor);
-  if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
-  if (held && held.def.moveMul) speed *= held.def.moveMul;
-  speed *= FLOOR_INFO[floor].speedMul * BLOCK_INFO[block].speedMul;
-
-  const k = Math.min(1, PLAYER.accel * dt);
-  p.vx += (mx * speed - p.vx) * k;
-  p.vy += (my * speed - p.vy) * k;
   const bx = p.x;
   const by = p.y;
-  moveCircle(map, p, p.vx * dt, p.vy * dt, p.radius);
+  const moving = movePlayer(world, p, input, dt, hooked);
 
   // 腳步聲：依實際移動速度、姿勢、地面材質
   const moved = Math.hypot(p.x - bx, p.y - by);
@@ -236,6 +193,61 @@ export function updatePlayer(world, p, rawInput, dt) {
   updateMedical(world, p, dt);
   updateStims(world, p, dt);
   bleedTick(world, p, dt);
+}
+
+// 走路、跑步、體力（0.53：抽出來，連線時自己的角色先動也用同一套，走起來才會和房主算的一樣）
+// hooked：被勾人屍勾住了（不能走）。回傳有沒有按方向鍵
+export function movePlayer(world, p, input, dt, hooked = false) {
+  const map = world.map;
+  let mx = hooked ? 0 : input.moveX;
+  let my = hooked ? 0 : input.moveY;
+  const len = Math.hypot(mx, my);
+  if (len > 1) {
+    mx /= len;
+    my /= len;
+  }
+  const moving = len > 0.01;
+
+  // 奔跑與體力。瞄準、開槍、使用醫療品時不能跑
+  const bone = hasStim(p, 'bone'); // 鎮痛針：骨折沒有影響
+  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && (!p.using || isNeedle(p.using.id)) && (!p.fracture?.leg || bone); // 腳骨折不能跑；打針可以跑
+  p.sprinting = wantSprint && !p.exhausted && p.stamina > 0;
+  if (p.sprinting && p.crouching) p.crouching = false; // 真的跑得動才站起來
+  const regenMul = p.boost ? p.boost.regen : 1;
+  if (p.sprinting) {
+    // 腎上腺素：跑再久都不會累
+    if (!(p.boost && p.boost.free) && !hasStim(p, 'free')) p.stamina = Math.max(0, p.stamina - dt); // 腎上腺素
+    p.staminaDelay = PLAYER.staminaRegenDelay * (p.staminaDelayMul ?? 1); // 殭屍模式的耐力：很快就開始回復
+    if (p.stamina <= 0) p.exhausted = true;
+  } else if (p.staminaDelay > 0) {
+    p.staminaDelay -= dt;
+  } else {
+    p.stamina = Math.min(staminaCap(p), p.stamina + PLAYER.staminaRegen * regenMul * (p.staminaRegenMul ?? 1) * stimMul(p, 'staminaRegen') * dt); // 健身角、耐力：回復比較快；再生針的副作用：慢
+    if (p.stamina >= PLAYER.staminaMinToSprint) p.exhausted = false;
+  }
+  if (p.stamina > staminaCap(p)) p.stamina = staminaCap(p); // 腎上腺素的副作用：體力上限減半
+
+  const tx = Math.floor(p.x);
+  const ty = Math.floor(p.y);
+  const floor = map.getFloor(tx, ty);
+  const block = map.getBlock(tx, ty);
+  const held = currentWeapon(p);
+  let speed = p.sprinting ? PLAYER.speedSprint * (p.sprintMul ?? 1) : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk; // sprintMul：殭屍模式的「耐力」
+  if (p.zslow > world.time) speed *= 0.6; // 殭屍模式：踩在酸液裡
+  if (p.aiming) speed *= PLAYER.aimSpeedMul * (held?.def.aimMoveMul ?? 1); // 狙擊鏡：瞄準時走得更慢
+  if (p.fracture?.leg && !bone) speed *= FRACTURE.legSpeed; // 腳骨折：走得慢（也不能跑）
+  if (p.using && !isNeedle(p.using.id)) speed *= 0.5; // 打針：照常走路
+  speed *= stimMul(p, 'speed'); // 腎上腺素（快）、護體針和續命針的副作用（慢）
+  if (p.armor) speed *= armorSpeedMul(p.armor);
+  if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
+  if (held && held.def.moveMul) speed *= held.def.moveMul;
+  speed *= FLOOR_INFO[floor].speedMul * BLOCK_INFO[block].speedMul;
+
+  const k = Math.min(1, PLAYER.accel * dt);
+  p.vx += (mx * speed - p.vx) * k;
+  p.vy += (my * speed - p.vy) * k;
+  moveCircle(map, p, p.vx * dt, p.vy * dt, p.radius);
+  return moving;
 }
 
 // 旁邊（伸手搆得到）倒地的隊友

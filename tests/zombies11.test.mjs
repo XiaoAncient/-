@@ -280,7 +280,7 @@ test('靜音回合：殭屍看不見，站著不動就不會被發現；開槍�
   assert.equal(z.rageId, p.id, '貼得很近就知道');
 });
 
-test('連線：特殊回合的種類、屍潮的倒數、毒氣送給加入的人；測試開關只有房主按得到；新的事件檢查過才用', () => {
+test('連線：特殊回合的種類、屍潮的倒數、毒氣送給加入的人；測試開關誰都按不了（0.53）；新的事件檢查過才用', () => {
   const KEY = 'k'.repeat(24);
   const h = new GameHost({ seed: 81, code: '123456', map: 'asylum', hostKey: KEY });
   const msgs = [[], []];
@@ -297,7 +297,7 @@ test('連線：特殊回合的種類、屍潮的倒數、毒氣送給加入的�
   h.message(host, JSON.stringify({ t: 'sp', k: 'nope' }));
   assert.equal(zm.spForce, null, '不認得的種類：不理');
   h.message(host, JSON.stringify({ t: 'sp', k: 'horde' }));
-  assert.equal(zm.spForce, 'horde');
+  assert.equal(zm.spForce, null, '0.53：房主送也沒有用（測試只在測試房間）');
   zm.sp = 'horde';
   zm.state = 'active';
   zm.hordeT = 42;

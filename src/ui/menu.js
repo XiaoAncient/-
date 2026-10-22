@@ -1,4 +1,5 @@
 import { MAPS } from '../data/maps.js';
+import { ipLabel } from '../net/protocol.js';
 
 const MAP_NAME = Object.fromEntries(Object.values(MAPS).map((d) => [d.id, d.name]));
 // 選單：標題、暫停、設定、操作說明、死亡畫面。
@@ -16,6 +17,7 @@ export class Menu {
       if (!btn || btn.disabled) return;
       const action = btn.dataset.action;
       if (action === 'back') this.back();
+      else if (action === 'copy') this.copy(btn);
       else if (action === 'settings' || action === 'help' || action === 'saves') this.push(action);
       else onAction(action, btn.dataset);
     });
@@ -313,10 +315,41 @@ export class Menu {
     if (!running) return;
     if (info.note) line(info.note, 'note');
     line('你的伺服器開著（霧嵐林場、黑石礦場、市區一直開著，剩餘時間錯開；殭屍模式第一個進去的是房長）。請朋友在安全屋的出發門 →「連線伺服器」輸入：');
-    line(`房號　${info.code}`, 'big');
-    line(`IP　${info.ips.length ? info.ips.join(' 或 ') : '找不到這台電腦的區網 IP'}`, 'big');
-    line('朋友要在同一個區網（同一個 Wi-Fi 或路由器）。第一次開的時候 Windows 可能會問要不要允許連線，請選「私人網路」允許。', 'note');
+    copyLine(box, '房號', [{ text: info.code, value: info.code }]);
+    if (info.ips.length) copyLine(box, 'IP', info.ips.map((ip) => ({ text: ipLabel(ip), value: ip })));
+    else line('IP　找不到這台電腦的區網 IP', 'big');
+    line('朋友要在同一個區網（同一個 Wi-Fi 或路由器），或同一個虛擬區網（Hamachi、Radmin VPN、ZeroTier、Tailscale）。第一次開的時候 Windows 可能會問要不要允許連線，請選「私人網路」允許。', 'note');
     line('每張地圖一局 25 分鐘，時間到了自動開新的一局，隨時可以進去；裡面沒人的時候可以按「重置時間」。關掉遊戲視窗時伺服器也會關掉（在裡面的人算撤離成功）。', 'note');
+  }
+
+  // 複製到剪貼簿（房號、IP）。瀏覽器不給用剪貼簿的時候用舊的方法（選起來再複製）
+  copy(btn) {
+    const text = String(btn.dataset.copy ?? '');
+    if (!text) return;
+    const done = (ok) => {
+      btn.textContent = ok ? '已複製' : '複製不了';
+      clearTimeout(btn.copyT);
+      btn.copyT = setTimeout(() => (btn.textContent = '複製'), 1500);
+    };
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      let ok = false;
+      try {
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      }
+      ta.remove();
+      done(ok);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), fallback);
+    else fallback();
   }
 
   // 加入房間：房號欄、連線狀態（房主送來的文字一律當純文字顯示）
@@ -352,4 +385,23 @@ export class Menu {
     box.append(loot);
     line('東西都帶回安全屋了：身上的裝備照舊，要放進倉庫就到臥室的倉庫箱').className = 'loot';
   }
+}
+
+// 一行「標題　值［複製］　或　值［複製］」（房號、IP）
+function copyLine(box, label, values) {
+  const d = document.createElement('div');
+  d.className = 'big copy-line';
+  d.append(`${label}　`);
+  values.forEach((v, i) => {
+    if (i) d.append('　或　');
+    const span = document.createElement('span');
+    span.textContent = v.text;
+    const b = document.createElement('button');
+    b.className = 'copy-btn';
+    b.dataset.action = 'copy';
+    b.dataset.copy = v.value;
+    b.textContent = '複製';
+    d.append(span, b);
+  });
+  box.append(d);
 }

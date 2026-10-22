@@ -6,7 +6,7 @@ import { timeLeft, raidTime, updateRaid } from '../sim/raid.js';
 import { sameTeam, hasTeam } from '../sim/entity.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
 import { WEAPONS } from '../data/items.js';
-import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, LOBBY_AUTO_START, cleanName, cleanCode, mergeInputs, holdInput, r3, THROW_CODES } from './protocol.js';
+import { MAX_PLAYERS, VIEW_RANGE, EVENT_RANGE, HELLO_TIMEOUT, MAX_MSGS_PER_SEC, MSG_BURST, FLOOD_KICK, INPUT_IDLE, JOIN_MIN_LEFT, NEXT_RAID_DELAY, SILENT_KICK, LOBBY_AUTO_START, MAX_INFLIGHT, EVQ_MAX, cleanName, cleanCode, mergeInputs, holdInput, r3, THROW_CODES } from './protocol.js';
 import { mapDef, cleanMapId, MAP_IDS } from '../data/maps.js';
 import { ITEMS, RARITY } from '../data/items.js';
 import { OPAQUE, OPAQUE_NO_BUSH } from '../sim/tiles.js';
@@ -56,8 +56,10 @@ export class GameHost {
   // hostKey：房主的密碼（只有開房的那台電腦拿得到）；帶著它加入的人可以按開始。沒有房主在大廳時，大家都準備好就自動開始
   // squads：伺服器的一般地圖（0.52）：這一局一直開著，進來的人選單人（直接進去）或組隊（先進組隊房間，隊長按開始才一起進去，同一隊的是隊友）
   // leader：大廳、組隊房間的隊長是第一個進來的人（隊長走了換下一個）；大家都準備好了隊長按開始（伺服器的殭屍模式、組隊）
-  constructor({ seed, code, name = '霧嵐林場', map = 'forest', mode = 'ffa', lobby = false, hostKey = null, squads = false, leader = false }) {
+  // snapEvery：每幾步送一次畫面狀態（伺服器是 SNAP_EVERY，每秒 30 次；只開一間測試的時候每一步都送）
+  constructor({ seed, code, name = '霧嵐林場', map = 'forest', mode = 'ffa', lobby = false, hostKey = null, squads = false, leader = false, snapEvery = 1 }) {
     this.code = code;
+    this.snapEvery = Number.isInteger(snapEvery) && snapEvery >= 1 && snapEvery <= 6 ? snapEvery : 1;
     this.useLobby = lobby === true;
     this.squads = squads === true;
     this.leaderMode = leader === true || this.squads;
@@ -87,15 +89,40 @@ export class GameHost {
     this.world.map.changes.length = 0;
     this.pristine = Uint8Array.from(this.world.map.block); // 開局時的地圖，用來算「改過哪些格子」
     this.world.events.length = 0;
+    this.evBuf = []; // 還沒送出去的事件、地圖改動（0.53：每 snapEvery 步送一次）
+    this.mapBuf = new Set();
+    for (const s of this.sessions ?? []) {
+      s.evk = [];
+      s.evq = [];
+      s.mpq = new Set();
+    }
   }
 
   // 新連線：send(text) 送訊息、close() 斷線
   connect(send, close) {
     // wait：等 hello 等了幾步（用自己的計數，不看 world.time：開新的一局時 world.time 會歸零）
     // idle：幾步沒收到輸入　player：自己的角色（撤離後會從這一局拿掉，但還是要把結果送給他）
-    const sess = { send, close, stage: 'hello', id: null, player: null, wait: 0, idle: 0, silent: 0, tokens: MSG_BURST, flood: 0, queue: [], last: emptyInput(), strikes: 0, msgs: 0, invSig: '', lootSig: '', badCode: false };
+    // sent：送了幾則畫面狀態　got：他說收到第幾則了　ackIn：處理到他的第幾個輸入　evq、mpq：網路跟不上先不送的事件、地圖改動
+    const sess = { send, close, stage: 'hello', id: null, player: null, wait: 0, idle: 0, silent: 0, tokens: MSG_BURST, flood: 0, queue: [], last: emptyInput(), strikes: 0, msgs: 0, invSig: '', lootSig: '', badCode: false, sent: 0, got: 0, ackIn: -1, evk: [], evq: [], mpq: new Set() };
     this.sessions.add(sess);
     return sess;
+  }
+
+  // 網路跟不上先不送：事件留著等下次。和他有關的（他自己的、他打的、大家都要知道的）另外放，不會被別人的槍聲擠掉；
+  // 別人的私人事件（提示、撿到東西）本來就不會送給他，直接不要
+  hold(sess, events, mapIdx) {
+    for (const e of events) {
+      if (isMine(e, sess.id)) sess.evk.push(e);
+      else if (!ID_EVENTS.has(e.type)) sess.evq.push(e);
+    }
+    if (sess.evk.length > EVQ_MAX) sess.evk.splice(0, sess.evk.length - EVQ_MAX);
+    if (sess.evq.length > EVQ_MAX) sess.evq.splice(0, sess.evq.length - EVQ_MAX);
+    for (const i of mapIdx) sess.mpq.add(i);
+  }
+
+  // 他說收到第幾則畫面狀態了（只收合理的：比之前的大、不超過送出去的）
+  gotSnap(sess, a) {
+    if (Number.isInteger(a) && a > sess.got && a <= sess.sent) sess.got = a;
   }
 
   strike(sess) {
@@ -141,6 +168,8 @@ export class GameHost {
     if (sess.stage !== 'play') return;
     if (msg.t === 'in') {
       const inp = sanitizeInput(msg.i);
+      if (Number.isInteger(msg.q) && msg.q >= 0) inp.q = msg.q; // 第幾個輸入（處理完告訴他，他那邊自己的角色才對得齊）
+      this.gotSnap(sess, msg.a);
       if (sess.queue.length >= 8) sess.queue[sess.queue.length - 1] = mergeInputs(sess.queue[sess.queue.length - 1], inp);
       else sess.queue.push(inp);
     } else if (msg.t === 'claim') {
@@ -151,20 +180,7 @@ export class GameHost {
       // 大廳裡改了保險，開始之後才送到：已經進去了，不理（不算違規）
     } else if (msg.t === 'p') {
       // 「我還在」：視窗縮小時畫面不更新、不送輸入，但連線還在
-    } else if (msg.t === 'sp') {
-      // 殭屍模式的特殊回合測試（暫停選單）：只有房主按得到；只接受認得的種類
-      const zm = this.world.zm;
-      if (sess.isHost && zm && !zm.over && typeof msg.k === 'string' && SPECIAL_KINDS.includes(msg.k)) {
-        zm.spForce = msg.k;
-        this.world.events.push({ type: 'notice', id: sess.id, text: '下一回合是特殊回合（測試）' });
-      }
-    } else if (msg.t === 'ot') {
-      // 殭屍模式的加班測試（暫停選單）：只有房主按得到，別人送來的不理
-      const zm = this.world.zm;
-      if (sess.isHost && zm && !zm.over) {
-        zm.otForce = true;
-        this.world.events.push({ type: 'notice', id: sess.id, text: '下一回合是加班回合（測試）' });
-      }
+      this.gotSnap(sess, msg.a);
     } else if (msg.t === 'bye') {
       this.disconnect(sess);
       sess.close();
@@ -470,6 +486,7 @@ export class GameHost {
         inp = sess.queue.shift();
         // 累積太多（網路卡了一下）：合併掉，不要越來越延遲
         while (sess.queue.length > 2) inp = mergeInputs(inp, sess.queue.shift());
+        if (Number.isInteger(inp.q)) sess.ackIn = inp.q;
       }
       sess.last = inp;
       inputs.set(sess.id, inp);
@@ -498,12 +515,36 @@ export class GameHost {
       this.newRaid((this.seed * 1103515245 + 12345) >>> 0);
       return;
     }
-    const events = world.events.splice(0);
+    // 0.53：事件、地圖改動先收起來，每 snapEvery 步送一次
     const map = world.map;
-    const mapChanges = map.changes.splice(0).map((i) => [i, map.block[i]]);
+    for (const e of world.events.splice(0)) this.evBuf.push(e);
+    for (const i of map.changes.splice(0)) this.mapBuf.add(i);
+    if (this.ticks % this.snapEvery !== 0) return;
+    const events = this.evBuf.splice(0);
+    const mapIdx = [...this.mapBuf];
+    this.mapBuf.clear();
     for (const sess of this.sessions) {
       if (sess.stage !== 'play') continue;
-      this.sendTo(sess, this.snapshot(sess, events, mapChanges));
+      // 網路跟不上（送出去的還有很多沒收到）：這次先不送，事件、地圖改動留給下次。
+      // 從來沒說過收到第幾則的（舊的寫法、測試）照舊一直送
+      if (sess.got > 0 && sess.sent - sess.got >= MAX_INFLIGHT) {
+        this.hold(sess, events, mapIdx);
+        continue;
+      }
+      let evs = events;
+      if (sess.evk.length || sess.evq.length) {
+        // 和他有關的放前面（用戶端一次最多收 256 個）
+        evs = sess.evk.concat(events.filter((e) => isMine(e, sess.id)), sess.evq, events.filter((e) => !isMine(e, sess.id)));
+        sess.evk = [];
+        sess.evq = [];
+      }
+      let idx = mapIdx;
+      if (sess.mpq.size) {
+        for (const i of mapIdx) sess.mpq.add(i);
+        idx = [...sess.mpq];
+        sess.mpq.clear();
+      }
+      this.sendTo(sess, this.snapshot(sess, evs, idx.map((i) => [i, map.block[i]])));
     }
   }
 
@@ -589,7 +630,10 @@ export class GameHost {
     if (sess.seen && sess.seen.size > 4096) sess.seen.clear();
     const bullets = [];
     for (const b of world.bullets) {
-      if (near(b.x, b.y, VIEW_RANGE)) bullets.push([r3(b.x), r3(b.y), r3(b.px), r3(b.py), r3(b.dx), r3(b.dy), r3(b.traveled), WEAPONS[b.weapon]?.type === 'bow' ? 1 : 0]);
+      if (!near(b.x, b.y, VIEW_RANGE)) continue;
+      // 上一次送的時候在哪裡（每 snapEvery 步送一次，畫面從那裡畫到現在，才不會少一段；剛射出去的從槍口開始）
+      const back = Math.min(b.traveled, Math.hypot(b.x - b.px, b.y - b.py) * this.snapEvery);
+      bullets.push([r3(b.x), r3(b.y), r3(b.x - b.dx * back), r3(b.y - b.dy * back), r3(b.dx), r3(b.dy), r3(b.traveled), WEAPONS[b.weapon]?.type === 'bow' ? 1 : 0]);
     }
     // 投擲物、煙霧（煙霧大，範圍放寬一點）
     // 看得到的才送（牆後面飛的手榴彈、榴彈不送，不然改過的遊戲從剛丟出去的位置就知道是誰在哪裡）；自己丟的一定送
@@ -627,6 +671,7 @@ export class GameHost {
     }
     const snap = {
       t: 's',
+      sn: ++sess.sent, // 第幾則（他收到了會告訴我，見 gotSnap）
       k: world.tick,
       tm: r3(world.time),
       e: ents,
@@ -656,9 +701,16 @@ export class GameHost {
       sl: p.slot, rl: r3(p.reloadT), bl: p.bleeding, bm: r3(p.bloom), mv: Boolean(p.moving), fc: r3(p.fireCd),
       us: p.using ? { uid: p.using.uid, id: p.using.id, t: r3(p.using.t), total: p.using.total } : null,
       rg: p.regen ? 1 : 0, lt: p.looting, et: r3(p.extractT), ei: p.extractId, res: p.result,
-      nz: r3(p.noise), vx: r3(p.vx), vy: r3(p.vy), bo: p.boost ? { t: r3(p.boost.t), f: p.boost.free ? 1 : 0 } : null,
+      nz: r3(p.noise), vx: r3(p.vx), vy: r3(p.vy), bo: p.boost ? { t: r3(p.boost.t), f: p.boost.free ? 1 : 0, r: p.boost.regen ?? 1 } : null,
     };
     if (p.dead) me.dt = r3(p.deathTime);
+    if (sess.ackIn >= 0) me.aq = sess.ackIn; // 處理到他的第幾個輸入（他那邊自己的角色先動，靠這個對齊）
+    // 走路、體力的倍率（自己的角色先動要用，和房主同一套才算得準）：踩在酸液裡還剩幾秒、耐力、健身角、體力回復的延遲
+    if (p.zslow > this.world.time) me.zs = r3(p.zslow - this.world.time);
+    if ((p.sprintMul ?? 1) !== 1) me.sm = p.sprintMul;
+    if ((p.staminaRegenMul ?? 1) !== 1) me.rm = p.staminaRegenMul;
+    if ((p.staminaDelayMul ?? 1) !== 1) me.dm = p.staminaDelayMul;
+    if (p.staminaDelay > 0) me.sd = r3(p.staminaDelay);
     // 背包、裝備：有變動才送
     const inv = { weapons: p.weapons, melee: p.melee, armor: p.armor, helmet: p.helmet, backpack: p.backpack, inv: p.inv, secure: p.secure ?? [] };
     const sig = JSON.stringify(inv);
@@ -791,6 +843,11 @@ function idleStep(world) {
   updateRaid(world, 1 / SIM_HZ);
   world.events.length = 0;
   world.noises.length = 0;
+}
+
+// 和這個人有關的事件（網路跟不上先不送的時候，這些不會被擠掉）
+function isMine(ev, id) {
+  return GLOBAL_EVENTS.has(ev.type) || ev.type === 'ping' || (id !== null && (ev.id === id || ev.by === id));
 }
 
 function relevant(ev, p, near, shown) {
