@@ -67,6 +67,10 @@ const GUN_REC = {
 };
 // 沒有列在上面的槍：照種類
 const GUN_REC_TYPE = { pistol: { s: 'ppq', vol: 0.85 }, smg: { s: 'm45', vol: 0.75 }, rifle: { s: 'ak', vol: 0.9 }, lmg: { s: 'ar15', rate: 0.9, vol: 0.95 }, sniper: { s: 'mosin', vol: 1 }, shotgun: { s: 'm12', vol: 1 } };
+// 這把槍要不要加大口徑的那幾層（0.53）：步槍、機槍、狙擊槍、霰彈槍，槍聲很小的（霧中獵槍）不加
+export function heavyOf(w) {
+  return w && Object.hasOwn(HEAVY, w.type) && w.noise >= 45 ? HEAVY[w.type] : null;
+}
 export function gunRec(id) {
   const w = Object.hasOwn(WEAPONS, id) ? WEAPONS[id] : null;
   if (!w) return null;
@@ -74,11 +78,13 @@ export function gunRec(id) {
 }
 // 0.53：大口徑（步槍、機槍、狙擊槍、霰彈槍）更有魄力。手槍、衝鋒槍不變
 //   eq：錄音的低頻加強（[種類, 頻率, 加幾 dB, Q]）　sub：低沉的「轟」（正弦波從幾 Hz 滑到幾 Hz、多長、音量；不是雜訊，聽起來不會沙沙的）
-//   low：同一段錄音放慢、只留低頻墊在下面（[速度, 留到幾 Hz, 音量, 放多久]）　echo：回音（[幾秒後, 音量]）　wet：殘響多送一點　vol：錄音大聲一點
+//   low：同一段錄音放慢、只留低頻墊在下面（[速度, 留到幾 Hz, 音量, 放多久]）　echo：回音（[幾秒後, 音量]）　echo2：第二聲更遠、更悶的回音
+//   wet：殘響多送一點　vol：錄音大聲一點
 export const HEAVY = {
   rifle: { eq: [['lowshelf', 180, 6], ['peaking', 260, 2.5, 1], ['peaking', 2800, 2, 0.8]], sub: [140, 45, 0.22, 0.35], low: [0.55, 420, 0.4, 0.6], echo: [0.2, 0.2], wet: 0.1, vol: 1.15 },
   lmg: { eq: [['lowshelf', 170, 6], ['peaking', 250, 2.5, 1], ['peaking', 2600, 2, 0.8]], sub: [130, 42, 0.22, 0.35], low: [0.55, 400, 0.4, 0.5], echo: [0.2, 0.2], wet: 0.1, vol: 1.15 },
-  sniper: { eq: [['lowshelf', 160, 7], ['peaking', 230, 3, 1], ['peaking', 3000, 2.5, 0.8]], sub: [110, 32, 0.4, 0.5], low: [0.5, 360, 0.5, 0.9], echo: [0.28, 0.28], wet: 0.16, vol: 1.2 },
+  // 0.53.1：狙擊槍再大聲、更低沉、擊發更脆，多一聲遠遠的回音（像在山谷裡滾過去）
+  sniper: { eq: [['lowshelf', 150, 9], ['peaking', 220, 4.5, 1], ['peaking', 3200, 3.5, 0.8]], sub: [120, 30, 0.55, 0.6], low: [0.48, 380, 0.6, 1.1], echo: [0.3, 0.4], echo2: [0.75, 0.2], wet: 0.22, vol: 1.45 },
   shotgun: { eq: [['lowshelf', 150, 7], ['peaking', 300, 3.5, 0.9]], sub: [120, 36, 0.3, 0.5], low: [0.5, 340, 0.5, 0.8], echo: [0.22, 0.24], wet: 0.12, vol: 1.2 },
 };
 
@@ -774,7 +780,7 @@ export class Sound {
     this.gunRR = ((this.gunRR ?? 0) + 1) % 2;
     const name = rec ? `gun_${rec.s}_${this.gunRR + 1}` : '';
     const rate = rec ? (rec.rate ?? 1) * rnd(0.97, 1.03) : 1;
-    const hv = Object.hasOwn(HEAVY, w.type) ? HEAVY[w.type] : null; // 0.53：大口徑
+    const hv = heavyOf(w); // 0.53：大口徑
     const ms = hv ? { ...s, wet: Math.min(0.6, (s.wet ?? 0.1) + hv.wet * (this.indoor ? 0.5 : 1)) } : s;
     if (rec && this.sample(name, ms, { vol: rec.vol * (hv ? hv.vol : 1), rate, eq: hv ? hv.eq : null })) {
       if (hv) this.heavyLayers(s, name, rate, hv);
@@ -812,6 +818,10 @@ export class Sound {
       const [at, ev] = hv.echo;
       const k = this.indoor ? 0.5 : 1; // 室內：回音近、小聲
       this.sample(name, { ...s, vol: s.vol * ev * k, cutoff: Math.min(s.cutoff ?? 20000, 1600), wet: 0.55 }, { vol: 1, rate: rate * 0.97, at: at * k });
+      if (hv.echo2 && !this.indoor) {
+        const [at2, ev2] = hv.echo2;
+        this.sample(name, { ...s, vol: s.vol * ev2, cutoff: Math.min(s.cutoff ?? 20000, 800), wet: 0.7 }, { vol: 1, rate: rate * 0.92, at: at2 });
+      }
     }
   }
 

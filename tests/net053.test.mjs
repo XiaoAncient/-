@@ -8,7 +8,7 @@ import { SNAP_EVERY, MAX_INFLIGHT, ipLabel } from '../src/net/protocol.js';
 import { emptyInput } from '../src/sim/world.js';
 import { GAME_VERSION } from '../src/config.js';
 import { WEAPONS } from '../src/data/items.js';
-import { HEAVY, gunRec } from '../src/audio.js';
+import { HEAVY, gunRec, heavyOf } from '../src/audio.js';
 
 // 0.53：連線延遲。伺服器每兩步送一次畫面狀態；送出去還沒收到的太多就先不送（不會越積越延遲）；
 // 回報處理到第幾個輸入，加入的人自己的角色先動、再對齊
@@ -268,6 +268,8 @@ test('槍聲：大口徑（步槍、機槍、狙擊槍、霰彈槍）更有魄�
     if (w.type === 'pistol' || w.type === 'smg') assert.ok(!Object.hasOwn(HEAVY, w.type), id);
     if (['rifle', 'lmg', 'sniper', 'shotgun'].includes(w.type)) assert.ok(Object.hasOwn(HEAVY, w.type), id);
   }
+  assert.equal(heavyOf(WEAPONS.sniper_mist), null, '霧中獵槍：槍聲出奇地小，不加');
+  assert.ok(heavyOf(WEAPONS.sniper_bolt).vol > heavyOf(WEAPONS.rifle_ar).vol, '0.53.1：狙擊槍比步槍更大聲');
   for (const hv of Object.values(HEAVY)) {
     assert.ok(hv.vol > 1 && hv.sub[3] <= 0.6 && hv.low[2] <= 0.6, '不會大到爆');
     assert.ok(hv.eq.every(([type, f, g]) => ['lowshelf', 'peaking'].includes(type) && f > 0 && g > 0 && g <= 10));
