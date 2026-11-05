@@ -9,6 +9,7 @@ import { dealDamage, roughFrom } from './combat.js';
 import { turnToward, followPath } from './ai.js';
 import { smokeBlocks } from './throwables.js';
 import { say } from './voice.js';
+import { zoneOf } from './zones.js';
 
 // 野獸 AI（野狗、霧屍、霧中人）：用牙齒、爪子近身攻擊的生物。數值在 data/enemies.js。
 //   idle 待著 → wander 在地盤裡閒晃
@@ -20,12 +21,14 @@ import { say } from './voice.js';
 // 霧中人：幾乎看不見（4 格），靠聽的：你走路、開槍，他就知道你在哪
 // 巨熊：會蓄力直線衝撞（往旁邊閃開）；撞到牆、樹會暈一下，暈的時候硬皮沒有用
 // 公平性規則和拾荒者一樣：視線會被牆、樹、灌木擋；轉身有速度上限；撲過來之前有準備動作
+// 城市下水道的怪物（0.58，sewer / feral）：沒有眼睛，聽到人的聲音（腳步也算，蹲著走不算）就撲過去；傭兵、拾荒者也是獵物；
+// 不會爬出人孔（獵物上去街上就放棄）；汙水巨獸一吼，附近的下水道怪物都跟著去追同一個人
 
 const NEAR = 1.6; // 貼身範圍：背後也察覺得到
 const GIVE_UP = 9; // 完全沒有你的消息幾秒就放棄
 const ATTACK_DEFS = {}; // 攻擊的名字（死亡畫面顯示「被什麼打死」）
-const STEP_NOISE = { dog: 6, zombie: 6, mistman: 3 }; // 跑起來的腳步聲（霧中人很安靜）
-const WANDER = { dog: 7, zombie: 5, mistman: 12 }; // 平常在地盤裡閒晃多遠
+const STEP_NOISE = { dog: 6, zombie: 6, mistman: 3, sewerhunter: 3, sewerpouncer: 3, sewerlurker: 2, sewerboss: 8 }; // 跑起來的腳步聲（霧中人、下水道的怪物很安靜）
+const WANDER = { dog: 7, zombie: 5, mistman: 12, sewerhunter: 6, sewerpouncer: 6, sewerlurker: 3, sewerboss: 8 }; // 平常在地盤裡閒晃多遠
 // 0.54：Boss 被玩家打到之後這麼多秒內（每被打一次重新算）不管地盤：循著打過來的方向、聽到的槍聲去找打牠的人，
 // 在地盤外面打牠也一樣。時間到了、找不到人就回地盤
 export const BOSS_RAGE = 45;
@@ -76,6 +79,8 @@ export function makeBeast(type, s, rng) {
     headHide: def.headHide ?? 0,
     headWeak: def.headWeak ?? 0,
     noDoors: def.doors === false,
+    feral: Boolean(def.feral), // 下水道的怪物：傭兵、拾荒者也是獵物（傭兵也會打牠）
+    zoneBound: Boolean(def.sewer), // 不會走大門、樓梯、人孔到別的地方
     turnRate: def.turn,
     weapons: [null, null],
     carry: [],
@@ -134,7 +139,7 @@ export function updateBeast(world, e, dt) {
     if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result && def.relentless) {
       // 窮追不捨（霧中人）：誰打牠就盯上誰，在地盤外面打的也一樣
       e.rageId = hitter.id;
-    } else if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result && !hitter.downed) {
+    } else if (hitter && prey(e, hitter)) { // 下水道的怪物：被傭兵打到也一樣
       if (def.boss) e.bossRage = world.time + BOSS_RAGE; // 0.54：Boss 被打到就去找打牠的人（地盤外面打的也一樣）
       if (e.lastHitArea) e.lastHitFrom = roughFrom(world, e, hitter); // 爆炸、火：往丟的人大概的方向（不是爆炸點）
       if (leashed(world, e, def) && !inTerritory(world, e, def, hitter)) {
@@ -189,7 +194,7 @@ export function updateBeast(world, e, dt) {
       followPath(world, e, def.speed, dt, true);
       if (world.time >= e.lurkUntil) {
         const t = world.byId.get(e.targetId);
-        if (alive(t)) {
+        if (prey(e, t)) {
           e.state = 'hunt';
           e.called = false;
           startHunt(world, e, def, t);
@@ -240,6 +245,15 @@ function seesPlayer(world, e, def, q) {
 }
 
 const alive = (q) => Boolean(q) && q.kind === 'player' && !q.dead && !q.result && !q.downed; // 倒地的人不咬
+// 下水道的怪物（feral）：用槍的人（傭兵、拾荒者）也是獵物
+const human = (q) => Boolean(q) && q.kind === 'npc' && !q.beast && !q.dead;
+function prey(e, q) {
+  return alive(q) || (e.feral === true && human(q));
+}
+// 可能的獵物（world.humans：這一步活著的用槍的人，world.js 算好的）
+function preyLists(world, e) {
+  return e.feral ? [world.players, world.humans ?? []] : [world.players];
+}
 
 // 窮追不捨的目標：還在這一局（沒死、沒撤離、沒離開）就繼續；倒地的時候先不追（不咬倒地的人，但還記著他）
 function ragingAt(world, e) {
@@ -256,19 +270,21 @@ function ragingAt(world, e) {
 // 正在追的那個還看得到就繼續追他；不然就是看得到的人裡最近的
 function sense(world, e, def) {
   const cur = e.targetId !== null ? world.byId.get(e.targetId) : null;
-  if (alive(cur) && seesPlayer(world, e, def, cur)) return { p: cur, sees: true };
+  if (prey(e, cur) && seesPlayer(world, e, def, cur)) return { p: cur, sees: true };
   let best = null;
   let bestD = Infinity;
-  for (const q of world.players) {
-    if (!alive(q)) continue;
-    const d = Math.hypot(q.x - e.x, q.y - e.y);
-    if (d < bestD && seesPlayer(world, e, def, q)) {
-      bestD = d;
-      best = q;
+  for (const list of preyLists(world, e)) {
+    for (const q of list) {
+      if (!prey(e, q)) continue;
+      const d = Math.hypot(q.x - e.x, q.y - e.y);
+      if (d < bestD && d <= Math.max(def.vision, NEAR) + 0.5 && seesPlayer(world, e, def, q)) {
+        bestD = d;
+        best = q;
+      }
     }
   }
   if (best) return { p: best, sees: true };
-  return { p: alive(cur) ? cur : null, sees: false };
+  return { p: prey(e, cur) ? cur : null, sees: false };
 }
 
 // 看到你：越近、你動得越多，越快發現。蹲著走比較不容易被發現
@@ -338,6 +354,12 @@ function hunt(world, e, def, p, sees, dt) {
     toSearch(world, e, 3, 5);
     return;
   }
+  // 下水道的怪物不會爬出人孔：獵物到了別的地方（上去街上了）就放棄
+  if (e.zoneBound && world.zoneGrid && zoneOf(world, p.x, p.y) !== zoneOf(world, e.x, e.y)) {
+    e.targetId = null;
+    toSearch(world, e, 2, 4);
+    return;
+  }
   e.targetId = p.id;
   alertTarget(world, e, def); // 追擊中換了目標：新的那個人也要知道
   const d = Math.hypot(p.x - e.x, p.y - e.y);
@@ -362,10 +384,13 @@ function hunt(world, e, def, p, sees, dt) {
   }
   // 衝撞中：由 updateCharge 處理移動
   if (e.charge) return;
-  // 蓄力衝撞：中距離、看得到你、中間沒有東西擋
-  if (def.charge && sees && !e.bite && world.time >= e.chargeReady && d >= def.charge.min && d <= def.charge.max &&
-    walkableLine(world.map, e.x, e.y, p.x, p.y, e.radius)) {
-    startCharge(world, e, p);
+  // 蓄力衝撞：中距離、看得到你、中間沒有東西擋。下水道的怪物沒有眼睛：剛聽到你在哪（這一步才聽到的）就往那裡撲
+  const fresh = def.sewer && !sees && e.lostT <= 0.25 && e.lastSeen;
+  const at = sees ? p : e.lastSeen;
+  const da = fresh ? Math.hypot(at.x - e.x, at.y - e.y) : d;
+  if (def.charge && (sees || fresh) && !e.bite && world.time >= e.chargeReady && da >= def.charge.min && da <= def.charge.max &&
+    walkableLine(world.map, e.x, e.y, at.x, at.y, e.radius)) {
+    startCharge(world, e, at);
     return;
   }
   // 撲咬中：站穩，稍微跟著你轉
@@ -504,8 +529,8 @@ function updateCharge(world, e, def, dt) {
   const C = def.charge;
   c.t += dt;
   if (c.phase === 'windup') {
-    // 準備時還會跟著你轉（前七成），最後一下就鎖定方向：看到牠低頭就要準備閃
-    const t = world.byId.get(e.targetId);
+    // 準備時還會跟著你轉（前七成），最後一下就鎖定方向：看到牠低頭就要準備閃（下水道的怪物：跟著聽到的位置轉）
+    const t = def.sewer ? e.lastSeen : world.byId.get(e.targetId);
     if (t && !t.dead && c.t < C.windup * 0.7) {
       const a = Math.atan2(t.y - e.y, t.x - e.x);
       turnToward(e, a, e.turnRate * dt);
@@ -525,8 +550,8 @@ function updateCharge(world, e, def, dt) {
     moveCircle(world.map, e, c.dx * sp, c.dy * sp, e.radius);
     // 撞到人：重傷，把人撞飛一段
     if (!c.hit) {
-      for (const q of world.players) {
-        if (!alive(q) || Math.hypot(q.x - e.x, q.y - e.y) > e.radius + q.radius + 0.25) continue;
+      for (const q of preyLists(world, e).flat()) {
+        if (!prey(e, q) || Math.hypot(q.x - e.x, q.y - e.y) > e.radius + q.radius + 0.25) continue;
         c.hit = true;
         ATTACK_DEFS[e.type + ':charge'] ??= { name: C.name, rarity: 'legendary' };
         emitNoise(world, q.x, q.y, NOISE.meleeHit, 'meleeHit', e.id);
@@ -596,8 +621,8 @@ function strike(world, e, def) {
   const half = (70 * Math.PI) / 180;
   let target = null;
   let best = Infinity;
-  for (const q of world.players) {
-    if (!alive(q)) continue;
+  for (const q of preyLists(world, e).flat()) {
+    if (!prey(e, q)) continue;
     const dx = q.x - e.x;
     const dy = q.y - e.y;
     const d = Math.hypot(dx, dy);
@@ -627,6 +652,14 @@ function hear(world, e, def) {
     e.lastNoise = n.id;
     if (n.sourceId === e.id || n.crouch) continue; // 蹲著走的腳步聲不理會
     const src = world.byId.get(n.sourceId);
+    // 汙水巨獸大吼（0.58）：附近的下水道怪物都跟著去追同一個人
+    if (def.sewer && src && src !== e && src.boss && src.beast && ENEMIES[src.type]?.sewer && n.kind === 'roar') {
+      if (e.state === 'hunt' || src.state !== 'hunt' || !src.lastSeen) continue;
+      if (!canHear(world, n, e.x, e.y, def.hearing, def.hearingMax)) continue;
+      e.targetId = src.targetId;
+      startHunt(world, e, def, src.lastSeen);
+      continue;
+    }
     // 同伴在叫：牠正在追人，一起去
     if (src && src.beast && src.type === e.type && src.pack === e.pack && def.call && n.kind === def.call.kind) {
       if (e.state === 'hunt' || e.calmT > 0 || src.state !== 'hunt' || !src.lastSeen) continue;
@@ -637,7 +670,7 @@ function hear(world, e, def) {
       continue;
     }
     // 開槍的人可能已經離開這一局（撤離、斷線）：當成玩家的聲音
-    const fromPlayer = !src || src.kind === 'player';
+    const fromPlayer = !src || src.kind === 'player' || (e.feral && human(src)); // 下水道的怪物：傭兵的聲音也是獵物的聲音
     const gun = n.kind === 'gun' || n.kind === 'explosion';
     if (!fromPlayer && !(gun && e.type !== 'dog')) continue;
     if (!canHear(world, n, e.x, e.y, def.hearing, def.hearingMax)) continue;
@@ -648,8 +681,8 @@ function hear(world, e, def) {
     const fuzz = Math.hypot(n.x - e.x, n.y - e.y) * 0.1;
     let tx = n.x + (world.rng.float() * 2 - 1) * fuzz;
     let ty = n.y + (world.rng.float() * 2 - 1) * fuzz;
-    // 誤差跑出地盤（例如黑沼外面）：用聲音本來的位置，不要走出去找
-    if (leashed(world, e, def) && !inTerritory(world, e, def, { x: tx, y: ty })) {
+    // 誤差跑出地盤（例如黑沼外面）、跑出下水道：用聲音本來的位置，不要走出去找
+    if ((leashed(world, e, def) && !inTerritory(world, e, def, { x: tx, y: ty })) || (e.zoneBound && world.zoneGrid && zoneOf(world, tx, ty) !== zoneOf(world, n.x, n.y))) {
       tx = n.x;
       ty = n.y;
     }
@@ -659,8 +692,9 @@ function hear(world, e, def) {
       continue;
     }
     if (e.calmT > 0) continue;
-    // 霧中人：聽到玩家的聲音就直接撲過去
-    if (e.type === 'mistman' && fromPlayer && src) {
+    // 霧中人、下水道的怪物：聽到玩家（下水道：傭兵也是）的聲音就直接撲過去。
+    // 下水道的怪物：從人孔傳下來的聲音（echo）只去爬梯底下看看（街上的人牠們追不到）
+    if ((e.type === 'mistman' && fromPlayer && src) || (def.sewer && fromPlayer && src && prey(e, src) && !n.echo)) {
       e.targetId = src.id;
       startHunt(world, e, def, { x: tx, y: ty });
       continue;

@@ -1595,7 +1595,7 @@ function runAutotest() {
     }
     // lineup=enemies：這張地圖上的各種敵人排成一排（檢查外觀用；加 map=mine 看黑石礦場的）
     if (params.get('lineup') === 'enemies') {
-      ['merc', 'boss', 'foreman', 'dog', 'zombie', 'mistman', 'bear', 'elite', 'commander', 'director', 'patient', 'mutant'].filter((t) => world.entities.some((x) => x.type === t)).forEach((type, i) => {
+      ['merc', 'boss', 'foreman', 'dog', 'zombie', 'mistman', 'bear', 'elite', 'commander', 'director', 'patient', 'mutant', 'sniper', 'sniperboss', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss'].filter((t) => world.entities.some((x) => x.type === t) && (!params.has('types') || params.get('types').split(',').includes(t))).forEach((type, i) => { // types=a,b：只排這幾種
         const e = world.entities.find((x) => x.kind === 'npc' && x.type === type && !x.lined);
         if (!e) return;
         e.lined = true;

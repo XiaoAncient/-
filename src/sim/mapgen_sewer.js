@@ -19,6 +19,7 @@ const EXIT = { x0: 110, y0: 27, x1: 121, y1: 37 }; // 排水口的房間（路�
 export const SEWER_EXIT = { x: 116, y: 32 }; // 撤離點在下水道裡的位置（相對）
 const WAREHOUSE = [3, 1]; // 走私者的倉庫在哪一格（路口之間的格子，門朝北）
 const NO_ROOM = new Set(['1,1', '2,1', '1,2', '2,2']); // 大廳旁邊的格子不放房間
+const EXIT_AREA = new Set(['3,1', '4,0', '4,1', '4,2', '3,2']); // 排水口、倉庫附近的路口不放怪物（0.58）
 
 // 在 (ox, oy) 蓋一座下水道。回傳爬梯、撤離點、房間、敵人（絕對座標）
 export function buildSewer(map, ox, oy, seed) {
@@ -200,7 +201,26 @@ export function buildSewer(map, ox, oy, seed) {
     { type: 'elite', x: ox + wh.door.x + 0.5, y: oy + wh.door.y + 2.5, angle: -Math.PI / 2, guard: true },
     { type: 'elite', x: ox + (wh.x0 + wh.x1) / 2 + 2.5, y: oy + wh.y1 - 1.5, angle: -Math.PI / 2 },
   ];
+  // 11) 下水道的怪物（0.58）：盲獵者五群（一群三隻）、撲擊者四隻在路口；潛伏者躲在維修間、抽水站；汙水巨獸在匯流大廳。
+  // 爬梯的路口、排水口和倉庫附近不放（一下來不會馬上被撲；傭兵不會一開局就被咬）
+  const nodes = [];
+  for (let j = 0; j < NY.length; j++) {
+    for (let i = 0; i < NX.length; i++) {
+      const k = `${i},${j}`;
+      if ((i === HUB[0] && j === HUB[1]) || EXIT_AREA.has(k) || SEWER_LADDERS.some(([a, b]) => a === i && b === j)) continue;
+      nodes.push([i, j]);
+    }
+  }
+  shuffle(nodes);
+  const monsters = [];
+  nodes.slice(0, 5).forEach(([i, j], k) => {
+    for (const [dx, dy] of [[-2, -2], [2, -2], [0, 2]]) monsters.push({ type: 'sewerhunter', x: ox + NX[i] + dx + 0.5, y: oy + NY[j] + dy + 0.5, pack: 101 + k });
+  });
+  for (const [i, j] of nodes.slice(5, 9)) monsters.push({ type: 'sewerpouncer', x: ox + NX[i] + 2.5, y: oy + NY[j] + 2.5 });
+  for (const r of placed.filter((q) => q.kind === 'maint' || q.kind === 'pump').slice(0, 4)) monsters.push({ type: 'sewerlurker', x: ox + Math.floor((r.x0 + r.x1) / 2) + 0.5, y: oy + Math.floor((r.y0 + r.y1) / 2) + 0.5 });
+  monsters.push({ type: 'sewerboss', x: ox + hx + 0.5, y: oy + hy + HALL.ry - 2 + 0.5 });
   return {
+    monsters,
     ladders,
     exit: { x: ox + SEWER_EXIT.x + 0.5, y: oy + SEWER_EXIT.y + 0.5 },
     hall: { x: ox + hx + 0.5, y: oy + hy + 0.5 },

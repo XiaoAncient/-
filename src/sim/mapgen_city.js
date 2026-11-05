@@ -572,6 +572,8 @@ export function generateCity(seed) {
   add('sniperboss', route[0][0] + 0.5, route[0][1] + 0.5, { route: route.map(([x, y]) => [x + 0.5, y + 0.5]) });
   // 城市下水道（0.57）：排水口、走私者的倉庫的菁英傭兵
   for (const s of sewer.spawns) add(s.type, s.x, s.y, { angle: s.angle, ...(s.guard ? { guard: true } : {}) });
+  // 下水道的怪物、汙水巨獸（0.58）
+  for (const m of sewer.monsters) add(m.type, m.x, m.y, m.pack ? { pack: m.pack } : {});
 
   const s = CITY_SPAWNS[new Rng((seed + 9) >>> 0).int(0, CITY_SPAWNS.length - 1)];
   // 空地上多放一些沙袋掩體（用另外的亂數；只放在主地圖）

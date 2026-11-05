@@ -509,6 +509,9 @@ export function stepWorldMulti(world, inputs) {
   updateThrowables(world, SIM_DT);
   for (const p of world.players) updatePlayer(world, p, inputs.get(p.id), SIM_DT);
   updateRaid(world, SIM_DT);
+  // 這一步活著的用槍的人、下水道的怪物（0.58：怪物會咬傭兵、傭兵會打怪物）
+  world.humans = world.entities.filter((e) => e.kind === 'npc' && !e.beast && !e.dead);
+  world.ferals = world.entities.filter((e) => e.feral && !e.dead);
   for (const e of world.entities) {
     if (e.kind === 'npc' && !e.frozen) { // frozen：測試房間叫出來「站著不動」的敵人
       if (e.horde) updateZombie(world, e, SIM_DT);

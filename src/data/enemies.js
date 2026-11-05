@@ -17,6 +17,8 @@
 //   lurk：被打痛了（retreat 秒內受到 hurt 以上的傷害）先退進霧裡躲 hide 秒，再撲回來
 //   charge：蓄力衝撞（距離 min～max 格時，準備 windup 秒後以 speed 直線衝 time 秒；撞到人 damage，撞到牆暈 stun 秒；cooldown 秒才能再衝）
 // drops：死後身上一定（或有機率）有的東西（n：[最少, 最多] 幾個，沒寫就是 1 個）　desc：說明（物品清單、說明文件用）
+// sewer：城市下水道的怪物（0.58）：只待在下水道（不會爬出人孔）；沒有眼睛（vision 只有貼身），聽到人的聲音就撲過去
+// feral：會攻擊傭兵（不只玩家），傭兵也會打牠
 // sure：一定帶著的東西（不擲骰：後來才加的，原本身上的東西、後面的敵人都不會變）
 // kit：身上一定帶的投擲物（取代 grenades 的隨機手榴彈）　ammoDrop：身上帶的子彈改成這一種（取代用槍的子彈）　att：槍上一定裝的配件
 // sniper：狙擊手（src/sim/sniper.js）。scope／cone：狙擊鏡看多遠、角度多寬　aim：紅外線瞄滿幾秒才開槍　reaim：開過槍之後再瞄幾秒
@@ -151,6 +153,37 @@ export const ENEMIES = {
     weave: { amp: 1.1, freq: 4.5 },
     relentless: true, // 窮追不捨：被玩家打到就盯上他，追出黑沼也照追，直到他死掉、撤離（不會被打痛就躲）
     drops: [{ id: 'loot_mistheart', chance: 1 }, { id: 'loot_jade', chance: 1 }],
+  },
+  // ---------- 0.58：城市下水道的怪物（只在下水道裡）。都沒有眼睛，靠聽的：你走路、開槍、開門就撲過來，蹲著走聽不到。
+  // 皮都有 3 級甲程度（普通子彈只擦傷，要穿甲彈；頭的皮薄一點）。會攻擊傭兵，傭兵也會打牠們 ----------
+  sewerhunter: {
+    name: '盲獵者', beast: true, sewer: true, feral: true, desc: '城市下水道裡最多的怪物，三四隻一群。沒有眼睛，靠聽的：你走路、開槍、開門，牠就左右閃著衝過來，比你跑得還快；尖叫一聲同一群的都會來。蹲著慢慢走牠聽不到。皮有 3 級甲程度（頭薄一點）。也會撲傭兵。',
+    hp: 70, radius: 0.32, speed: 5.6, walk: 1.4, turn: 8, vision: 1.5, cone: 360, hearing: 1.5, hearingMax: 45, doors: true, hide: 3, headHide: 2, headWeak: 0.15,
+    attack: { name: '盲獵者的利爪', damage: 16, reach: 0.75, windup: 0.25, recover: 0.7, bleed: 0.45 },
+    call: { kind: 'shriek', radius: 22 },
+    weave: { amp: 0.6, freq: 6 },
+  },
+  sewerpouncer: {
+    name: '撲擊者', beast: true, sewer: true, feral: true, desc: '城市下水道的怪物。沒有眼睛，靠聽的；在幾格外蹲低（看得到牠縮起來），再一下撲過來，撲中很痛。往旁邊閃開，牠撲到牆上會暈一下（暈的時候硬皮沒有用）。皮有 3 級甲程度。',
+    hp: 85, radius: 0.34, speed: 5.2, walk: 1.3, turn: 7, vision: 1.5, cone: 360, hearing: 1.5, hearingMax: 45, doors: true, hide: 3, headHide: 2, headWeak: 0.15,
+    attack: { name: '撲擊者的利齒', damage: 18, reach: 0.8, windup: 0.3, recover: 0.8, bleed: 0.4 },
+    charge: { name: '撲擊者的飛撲', min: 3, max: 8, windup: 0.5, speed: 13, time: 0.55, damage: 34, stun: 1.2, cooldown: 4 },
+    call: { kind: 'shriek', radius: 18 },
+  },
+  sewerlurker: {
+    name: '潛伏者', beast: true, sewer: true, feral: true, desc: '城市下水道的怪物，躲在維修間、抽水站裡。比較大、比較硬，爪子很容易讓人流血；被打痛了會先退進黑暗裡躲一下，再撲回來。沒有眼睛，靠聽的。皮有 3 級甲程度。',
+    hp: 130, radius: 0.38, speed: 5, walk: 1.2, turn: 6, vision: 1.5, cone: 360, hearing: 1.4, hearingMax: 40, doors: true, hide: 3, headHide: 2, headWeak: 0.1,
+    attack: { name: '潛伏者的鉤爪', damage: 26, reach: 0.9, windup: 0.35, recover: 0.85, bleed: 0.6 },
+    lurk: { hurt: 45, retreat: 2, hide: [3, 5], cooldown: 7 },
+    call: { kind: 'groan', radius: 14 },
+  },
+  sewerboss: {
+    name: '汙水巨獸', beast: true, boss: true, sewer: true, feral: true, desc: '城市下水道的 Boss，住在正中間的匯流大廳：目前最強的怪物。很大、皮有 4 級甲程度（頭 3 級），爪子一下 42、會把人推開；中距離會蓄力直線衝撞（撞到 60），撞到牆會暈一下，暈的時候硬皮沒有用。沒有眼睛，靠聽的；一發現你就大吼，附近的怪物都會跟著過來。被打到會追出大廳找你。也會攻擊傭兵。',
+    hp: 700, radius: 0.6, speed: 5.2, walk: 1.2, turn: 4.5, vision: 1.8, cone: 360, hearing: 1.6, hearingMax: 55, doors: false, hide: 4, headHide: 3, leash: 22,
+    attack: { name: '汙水巨獸的巨爪', damage: 42, reach: 1.2, windup: 0.45, recover: 0.9, bleed: 0.7, shove: 1 },
+    charge: { name: '汙水巨獸的衝撞', min: 4, max: 15, windup: 0.8, speed: 13, time: 1.1, damage: 60, stun: 2.4, cooldown: 4.5 },
+    call: { kind: 'roar', radius: 45 }, // 附近的下水道怪物聽到了都會來（beasts.js 的 hear）
+    drops: [{ id: 'loot_goldbar', chance: 1 }, { id: 'loot_diamond', chance: 0.5 }],
   },
   // ---- 殭屍模式才有的（horde: true；霧屍也會出現）。生命、速度、傷害照回合另外算（src/sim/zombies.js） ----
   runner: {

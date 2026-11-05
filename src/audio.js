@@ -170,7 +170,7 @@ const VOICES = {
   },
 };
 // 其他長得像霧屍的（病患、院長、變異體）用哪一組聲音
-const VOICE_OF = { shade: 'jumper', snagger: 'grabber', patient: 'runner', director: 'zombie', mutant: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer', giant: 'tank', stitch: 'bloater', stitchling: 'crawler', burner: 'armored', fireman: 'armored', warden: 'runner', mistmother: 'mistman' };
+const VOICE_OF = { shade: 'jumper', snagger: 'grabber', patient: 'runner', director: 'zombie', mutant: 'bear', sewerhunter: 'runner', sewerpouncer: 'jumper', sewerlurker: 'grabber', sewerboss: 'bear', butcher: 'tank', plague: 'bloater', summoner: 'screamer', giant: 'tank', stitch: 'bloater', stitchling: 'crawler', burner: 'armored', fireman: 'armored', warden: 'runner', mistmother: 'mistman' };
 const voiceSet = (type) => VOICES[type] ?? VOICES[VOICE_OF[type]] ?? null;
 
 const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -1027,7 +1027,7 @@ export class Sound {
     const s = this.spatial(world, n.x, n.y, p, n.radius);
     if (!s) return;
     const src = n.sourceId >= 0 ? world.byId.get(n.sourceId) : null;
-    this.creature(s, src?.type === 'mutant' ? 'mutant' : 'bear', 'alert');
+    this.creature(s, src?.type === 'mutant' ? 'mutant' : ENEMIES[src?.type]?.sewer ? src.type : 'bear', 'alert'); // 下水道的怪物（0.58）：牠自己的聲音
     this.noise2(s, { dur: 0.7, attack: 0.05, vol: 0.25, freq: 900, buf: this.brown });
   }
 
@@ -1045,7 +1045,7 @@ export class Sound {
     if (!s) return;
     const src = n.sourceId >= 0 ? world.byId.get(n.sourceId) : null;
     if (src?.type === 'screamer') return; // 尖叫者的叫聲由 zscream 事件播
-    this.creature(s, src?.type === 'patient' ? 'runner' : 'mistman', 'alert');
+    this.creature(s, src?.type === 'patient' ? 'runner' : ENEMIES[src?.type]?.sewer ? src.type : 'mistman', 'alert');
   }
 
   // 撲過來之前的一聲（很近才聽得到）：聽到就要閃

@@ -262,8 +262,8 @@ export const NEEDLE_DROPS = {
   merc: { chance: 0.6, n: [1, 1], mix: 'common' },
   elite: { chance: 0.85, n: [1, 2], mix: 'good' },
   sniper: { chance: 0.6, n: [1, 1], mix: 'common' },
-  // Boss：祠主、工頭、傭兵指揮官、院長、隧道變異體、巨熊、霧中人、王牌狙擊手
-  boss: BOSS_NEEDLES, foreman: BOSS_NEEDLES, commander: BOSS_NEEDLES, director: BOSS_NEEDLES, mutant: BOSS_NEEDLES, bear: BOSS_NEEDLES, mistman: BOSS_NEEDLES, sniperboss: BOSS_NEEDLES,
+  // Boss：祠主、工頭、傭兵指揮官、院長、隧道變異體、巨熊、霧中人、王牌狙擊手、汙水巨獸
+  boss: BOSS_NEEDLES, foreman: BOSS_NEEDLES, commander: BOSS_NEEDLES, director: BOSS_NEEDLES, mutant: BOSS_NEEDLES, bear: BOSS_NEEDLES, mistman: BOSS_NEEDLES, sniperboss: BOSS_NEEDLES, sewerboss: BOSS_NEEDLES,
 };
 export const NEEDLE_LOOT = {
   medbox: { chance: 0.25, n: [1, 1], mix: 'common' },

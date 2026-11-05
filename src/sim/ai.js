@@ -34,6 +34,7 @@ export const MOB_SEARCH = [2, 3.5];
 const SUPPRESS = { boss: { error: 4, hold: 3 }, mob: { error: 8, hold: 1.5 } };
 const SUPPRESS_MIN = 8; // 打過來的地方比這個近：看不到就是人不在那裡了，直接過去找
 const SQUEEZE_R = 0.42; // 大隻的卡住時縮到多大（比 1 格寬的縫小）
+const PATH_BUDGET = 3; // 下水道的怪物一步最多幾隻重新找路
 
 // 朝子彈打過來的地方還擊（e.hitOrigin：被子彈打到時記下來；爆炸、火不算）。p：正在對付的人（倒地、死了、撤離了就不打）
 function suppressing(world, e, p) {
@@ -127,6 +128,15 @@ export function pickTarget(world, e) {
       best = q;
     }
   }
+  // 0.58：下水道的怪物（feral）也是敵人：看得到就打（和玩家一樣，打近的）
+  for (const q of world.ferals ?? []) {
+    if (q.dead) continue;
+    const d = Math.hypot(q.x - e.x, q.y - e.y);
+    if (d < bestD && d <= NPC.visionRange && canSee(world, e, q)) {
+      bestD = d;
+      best = q;
+    }
+  }
   if (best) return { p: best, sees: true };
   // 誰都看不到：還記得正在追的那個人
   return { p: cur && !cur.dead ? cur : null, sees: false };
@@ -210,6 +220,14 @@ function regular(world, e, p, sees, dt) {
       } else {
         enterCombat(world, e, from, 0.25);
       }
+    } else if (hitter && hitter.feral && !hitter.dead) {
+      // 0.58：被下水道的怪物咬到：轉過去打牠
+      if (hitter !== p) {
+        p = hitter;
+        sees = canSee(world, e, hitter);
+      }
+      e.targetId = hitter.id;
+      if (e.state !== 'combat') enterCombat(world, e, hitter, 0.2);
     }
   }
   if (e.state !== 'combat' && e.state !== 'chase') notice(world, e, p, sees, dt);
@@ -578,6 +596,10 @@ export function followPath(world, e, speed, dt, faceMove) {
   if (!e.goal) return 'arrived';
   // 目標在別的樓層、大樓裡外（市區的大樓）：先走到這一邊的大門、樓梯，到了就過去
   let goal = e.goal;
+  if (world.zoneGrid && e.zoneBound && zoneOf(world, goal.x, goal.y) !== zoneOf(world, e.x, e.y)) {
+    e.goal = null; // 下水道的怪物（0.58）：不會走大門、樓梯、人孔到別的地方
+    return 'failed';
+  }
   if (world.zoneGrid) {
     const hop = nextPortal(world, zoneOf(world, e.x, e.y), zoneOf(world, goal.x, goal.y));
     if (hop) {
@@ -613,6 +635,14 @@ export function followPath(world, e, speed, dt, faceMove) {
     if (fg && world.time < fg.until && Math.hypot(fg.x - e.goal.x, fg.y - e.goal.y) < 3) {
       e.goal = null;
       return 'failed';
+    }
+    // 下水道的怪物（0.58）一大群一起追：一步最多 PATH_BUDGET 隻重新找路，其他的下一步再算（不要同一步全部一起算）
+    if (e.zoneBound) {
+      if (world.pathTick !== world.tick) {
+        world.pathTick = world.tick;
+        world.pathCount = 0;
+      }
+      if (++world.pathCount > PATH_BUDGET) return 'moving';
     }
     e.path = findPath(map, Math.floor(e.x), Math.floor(e.y), Math.floor(goal.x), Math.floor(goal.y), 12000, Boolean(e.noDoors));
     e.repathT = 1.5;
@@ -711,7 +741,7 @@ function combat(world, e, p, sees, dt) {
     e.aimAt.y += (p.y - e.aimAt.y) * k;
   }
   // 看得到你、你在閃光彈的範圍外：有時候先丟一顆閃光彈（你看不到的時候他就能打你）。一次交戰只考慮一次
-  if (sees && !e.flashTried) {
+  if (sees && !e.flashTried && p.kind === 'player') { // 下水道的怪物沒有眼睛：不丟閃光彈
     const kind = pickThrow(world, e, p.x, p.y, ['flash']);
     if (kind) {
       e.flashTried = true;
@@ -826,7 +856,7 @@ export function allyInLine(world, e, dist, widen = 0) {
   const dx = Math.cos(e.angle);
   const dy = Math.sin(e.angle);
   for (const o of world.entities) {
-    if (o === e || o.dead || o.kind !== 'npc') continue;
+    if (o === e || o.dead || o.kind !== 'npc' || o.feral) continue; // 下水道的怪物不是同伴
     const ox = o.x - e.x;
     const oy = o.y - e.y;
     const along = ox * dx + oy * dy;

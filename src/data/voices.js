@@ -42,6 +42,11 @@ export const BY_TYPE = {
   patient: { spot: ['嘻嘻嘻…', '啊啊啊！'], hurt: ['好痛！'], die: ['醫生…'] },
   director: { spot: ['又一個病人…', '手術時間到了。'], hurt: ['不准亂動！'], die: ['我的…病人們…'] },
   mutant: { spot: ['吼喔——！'], hurt: ['嘎！'], die: ['……'] },
+  // 0.58 城市下水道的怪物
+  sewerhunter: { spot: ['嘶啊——！', '咯咯咯…'], hurt: ['嘶！'], die: ['咯…'] },
+  sewerpouncer: { spot: ['咯——！'], hurt: ['嘎！'], die: ['……'] },
+  sewerlurker: { spot: ['呼嚕嚕…'], hurt: ['嘶——！'], die: ['呃…'] },
+  sewerboss: { spot: ['吼嗚嗚——！'], hurt: ['吼！'], die: ['嗚喔喔…'] },
   // 加班回合：每個人只說自己的話（照同事提供的），平常一直重複講（talk）
   aiwang: {
     talk: ['這、這次市值可能會三塊以下', '公、公司和諧是不好的', '明、明年營運一定轉正', '高、高鐵APP圖示跟claude好像喔'],

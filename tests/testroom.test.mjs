@@ -139,7 +139,8 @@ test('敵人：每一種都叫得出來（在面前），無敵時打不死，�
   assert.equal(p.hp, p.maxHp, '無敵：不扣血');
   assert.equal(p.dead, false);
   assert.equal(p.bleeding, false);
-  // 站著不動
+  // 站著不動（先清掉前面叫出來的：0.58 的下水道怪物會咬傭兵、把他撞開）
+  clearEnemies(world);
   world.test.frozen = true;
   const still = spawnTestEnemy(world, p, 'merc');
   const at = { x: still.x, y: still.y };
