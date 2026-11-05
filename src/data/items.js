@@ -1,5 +1,5 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
-// 共 143 件：武器 32、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 12、配件 8。
+// 共 151 件：武器 36、近戰 5、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 12（另外還有針劑、做醫療品的素材）、鑰匙 12、配件 8。
 // 另外還有殭屍模式專用的 14 件（zombieOnly：武器 9、彈藥 4、投擲物 1），帶不出殭屍模式。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
@@ -229,6 +229,27 @@ export const WEAPONS = {
     damage: 88, pellets: 1, rpm: 40, auto: false, mag: 5, reload: 3.4,
     spread: 7, aimSpread: 0.25, recoil: 9, range: 75, noise: 95, speed: 60, moveMul: 0.9,
   },
+  // ---------- 0.59：只有城市下水道才有的槍（noPool：下水道的武器箱、保險箱、汙水巨獸身上，見 loot.js 的 SEWER_FINDS） ----------
+  bow_steel: {
+    name: '穿甲鋼弩', type: 'bow', art: 'crossbow', rarity: 'legendary', noPool: true, caliber: 'bolt', value: 9500, desc: '走私者藏在下水道的軍用鋼弩。幾乎沒有聲音，鎢鋼箭頭多穿 2 級甲：下水道怪物的硬皮也射得穿。',
+    damage: 95, pellets: 1, rpm: 40, auto: false, mag: 1, reload: 2.2,
+    spread: 2.5, aimSpread: 0.3, recoil: 3, range: 48, noise: 4, speed: 40, penBonus: 2,
+  },
+  shotgun_drum: {
+    name: '彈鼓霰彈槍', type: 'shotgun', art: 'drumshotgun', rarity: 'epic', noPool: true, caliber: '12g', value: 6800, desc: '圓形彈鼓裝 20 發的全自動霰彈槍。下水道的怪物一群衝過來的時候，扣住不放就是一整面鉛彈牆。',
+    damage: 11, pellets: 8, rpm: 240, auto: true, mag: 20, reload: 3.8,
+    spread: 11, aimSpread: 7, recoil: 4, range: 14, noise: 50, speed: 40,
+  },
+  smg_sup556: {
+    noSlots: ['muzzle'], name: '整合消音衝鋒槍', type: 'smg', art: 'smgsil', rarity: 'legendary', noPool: true, caliber: '556', value: 11000, desc: '用 5.56 步槍彈的短衝鋒槍，整支槍管包著滅音器：很小聲，又打得穿護甲和怪物的硬皮。',
+    damage: 23, pellets: 1, rpm: 800, auto: true, mag: 30, reload: 2.1,
+    spread: 5, aimSpread: 2.2, recoil: 1.6, range: 34, noise: 6, speed: 60,
+  },
+  sniper_amr: {
+    name: '反器材步槍', type: 'sniper', art: 'amr', rarity: 'legendary', noPool: true, caliber: '308', value: 14000, desc: '打裝甲車用的大口徑步槍：一發 140、多穿 2 級甲，還會打穿一隻怪物繼續飛（最多穿 2 隻）。非常大聲，整個下水道都聽得到。',
+    damage: 140, pellets: 1, rpm: 30, auto: false, mag: 5, reload: 3.8,
+    spread: 7, aimSpread: 0.2, recoil: 11, range: 75, noise: 110, speed: 150, moveMul: 0.85, pierce: 2, penBonus: 2,
+  },
   // ---------- 殭屍模式專用（zombieOnly：只有殭屍模式拿得到，帶不出殭屍模式） ----------
   // 霧光槍：射出發光的能量彈（energy），打到人、牆就小範圍爆開（不會傷到自己），沒有最短距離
   zw_raygun: {
@@ -319,6 +340,10 @@ export const MELEE = {
   melee_axe: {
     name: '消防斧', type: 'axe', rarity: 'rare', value: 1900, desc: '很重，揮得慢，但兩下就夠了。',
     damage: 50, windup: 0.3, recover: 0.6, reach: 1.1, arc: 100, bleed: 0.35, noise: 6,
+  },
+  melee_wrench: {
+    name: '巨型管鉗', type: 'axe', rarity: 'epic', value: 4800, special: true, desc: '下水道工人留下的大管鉗（0.59，只有下水道有）。比消防斧還重，一下 70，揮得慢；砸下去很少流血。',
+    damage: 70, windup: 0.38, recover: 0.7, reach: 1.1, arc: 110, bleed: 0.25, noise: 5,
   },
   melee_ritual: {
     name: '霧神祠的祭刀', type: 'ritual', rarity: 'legendary', value: 9500, special: true, desc: '刀身上有擦不掉的水氣。又快又利。',
@@ -438,6 +463,10 @@ export const MATERIALS = {
   loot_alcohol: { name: '醫用酒精', rarity: 'common', stack: 5, value: 60, icon: 'alcohol', noPool: true, desc: '一瓶 75% 的酒精。做再生針、急救包、軍用醫療包、護體針、手術包要用。醫療櫃、櫃子裡有，醫院、療養院最多，商人偶爾有賣。' },
   loot_herb: { name: '草藥', rarity: 'common', stack: 10, value: 40, icon: 'herb', noPool: true, desc: '山上採的草藥，曬乾綁成一束。做再生針、鎮痛針、能量飲料、專注針要用。野外的藏匿點最多，木箱、櫃子偶爾有。' },
   loot_chem: { name: '藥品原料', rarity: 'uncommon', stack: 5, value: 250, icon: 'chem', noPool: true, desc: '一罐沒有標籤的藥粉。做軍用醫療包、腎上腺素、護體針、專注針、手術包要用。醫療櫃偶爾有，醫院、精神病院、療養院裡比較多，傭兵身上也可能有。' },
+  // 0.59：只有城市下水道才有的稀有素材（special：下水道的怪物身上、下水道的箱子裡，見 loot.js 的 SEWER_FINDS）
+  loot_gland: { name: '變異腺體', rarity: 'epic', stack: 3, value: 2400, icon: 'bile', special: true, desc: '下水道怪物身上取下來的腺體，還在微微發光。黑市有人出高價。' },
+  loot_mycel: { name: '發光菌絲', rarity: 'rare', stack: 5, value: 750, icon: 'herb', special: true, desc: '長在下水道牆上、會發出淡淡綠光的菌絲。有人拿去做藥。' },
+  loot_chip: { name: '走私晶片', rarity: 'legendary', stack: 2, value: 6500, icon: 'drive', special: true, desc: '走私者倉庫裡的軍規晶片，一片就值一台車。' },
   loot_mistheart: { name: '霧之心', rarity: 'legendary', stack: 1, value: 15000, icon: 'mistheart', special: true, desc: '霧中人身體裡的東西，還在微微跳動。在工作檯用來「精煉」詞條（全部升到最高階）。' },
 };
 // 鑰匙：打開地圖上上鎖的房間（裡面有保險箱、武器箱）。不會壞、可以一直用，但死掉就跟著掉了。

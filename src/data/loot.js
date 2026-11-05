@@ -243,6 +243,16 @@ export const SEWER_LOOT = {
   extra: 1,
   emptyMul: 0.3,
 };
+// 0.59 只有城市下水道才有的東西（setupSewerContainers 擲，用下水道自己的亂數）：每種箱子 [{ id, chance, n }]；
+// 倉庫（走私者的倉庫）的箱子另外再擲 warehouse。下水道的怪物身上的在 data/enemies.js 的 drops
+export const SEWER_FINDS = {
+  gunbox: [{ id: 'bow_steel', chance: 0.06, n: [1, 1] }, { id: 'shotgun_drum', chance: 0.1, n: [1, 1] }, { id: 'smg_sup556', chance: 0.06, n: [1, 1] }, { id: 'sniper_amr', chance: 0.04, n: [1, 1] }, { id: 'ammo_bolt_ap', chance: 0.3, n: [4, 8] }],
+  safe: [{ id: 'loot_chip', chance: 0.25, n: [1, 1] }, { id: 'smg_sup556', chance: 0.05, n: [1, 1] }, { id: 'bow_steel', chance: 0.05, n: [1, 1] }],
+  crate: [{ id: 'loot_mycel', chance: 0.25, n: [1, 3] }, { id: 'melee_wrench', chance: 0.03, n: [1, 1] }],
+  cabinet: [{ id: 'loot_mycel', chance: 0.2, n: [1, 2] }, { id: 'melee_wrench', chance: 0.03, n: [1, 1] }],
+  medbox: [{ id: 'loot_mycel', chance: 0.3, n: [1, 2] }],
+  warehouse: [{ id: 'loot_chip', chance: 0.2, n: [1, 1] }],
+};
 // 只有某張地圖才有的東西（另外擲，用自己的亂數）：市區地上的保險箱 3% 有下水道鑰匙（下水道裡的不算）
 export const MAP_FINDS = {
   city: { safe: [{ id: 'key_sewer', chance: 0.03, n: [1, 1] }] },

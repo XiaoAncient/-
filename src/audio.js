@@ -63,6 +63,7 @@ const GUN_REC = {
   lmg_556: { s: 'ar15', rate: 0.9, vol: 0.95 },
   shotgun_pump: { s: 'm12', vol: 1 }, shotgun_police: { s: 'nova', vol: 1 }, shotgun_auto: { s: 'cd', vol: 0.95 }, shotgun_double: { s: 'mossberg', vol: 1 },
   shotgun_short: { s: 'm12', rate: 0.92, vol: 1 }, shotgun_foreman: { s: 'nova', rate: 0.9, vol: 1 },
+  shotgun_drum: { s: 'cd', rate: 0.97, vol: 0.95 }, sniper_amr: { s: '1917', rate: 0.73, vol: 1 }, smg_sup556: { s: 'ar15', rate: 1.1, vol: 0.6 }, // 0.59 下水道的槍
   zw_lever: { s: 'marlin', vol: 1 }, zw_drum: { s: 'cd', rate: 1.05, vol: 0.95 }, zw_belt: { s: 'ak', rate: 0.84, vol: 1 }, zw_dual: { s: 'ppq', rate: 1.03, vol: 0.8 }, zw_amr: { s: '1917', rate: 0.78, vol: 1 },
 };
 // 沒有列在上面的槍：照種類

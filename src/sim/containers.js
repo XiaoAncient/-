@@ -1,6 +1,6 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, SEWER_LOOT, MAP_FINDS } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, SEWER_LOOT, MAP_FINDS, SEWER_FINDS } from '../data/loot.js';
 import { inSewer } from './zones.js';
 import { ATTACHMENTS } from '../data/items.js';
 import { attFits } from '../data/attachments.js';
@@ -278,6 +278,12 @@ export function setupSewerContainers(world, rng) {
     }
   }
   if (list.length) rollExtras(world, rng, { containers: list });
+  // 0.59 只有下水道才有的槍、素材（走私者的倉庫另外再擲 SEWER_FINDS.warehouse）
+  const wh = (world.buildings ?? []).filter((b) => b.name === 'sewer_warehouse');
+  for (const c of list) {
+    const extra = [...(SEWER_FINDS[c.kind] ?? []), ...(wh.some((b) => c.x > b.x && c.x < b.x + b.w && c.y > b.y && c.y < b.y + b.h) ? SEWER_FINDS.warehouse : [])];
+    for (const r of extra) if (rng.chance(r.chance)) c.items.push(makeItem(world, r.id, rng.int(r.n[0], r.n[1])));
+  }
 }
 
 // 只有某張地圖才有的東西（MAP_FINDS，0.57）：市區地上的保險箱偶爾有下水道鑰匙

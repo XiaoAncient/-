@@ -436,6 +436,7 @@ export function generateCity(seed) {
   });
   zones.push({ building: 'sewer', label: '城市下水道', floor: 0, x: SEWER_ORIGIN.x, y: SEWER_ORIGIN.y, w: SEWER_W, h: SEWER_H, anchor: { x: holes[0].ax, y: holes[0].ay } });
   buildings.push({ name: 'sewer', label: '城市下水道', x: SEWER_ORIGIN.x, y: SEWER_ORIGIN.y, w: SEWER_W, h: SEWER_H, inside: true });
+  for (const r of sewer.rooms) if (r.kind === 'warehouse') buildings.push({ name: 'sewer_warehouse', label: '走私者的倉庫', x: r.x, y: r.y, w: r.w, h: r.h, inside: true }); // 0.59：倉庫的箱子另外多擲（loot.js 的 SEWER_FINDS）
 
   // 9) 野外藏匿點：牆角、圍籬邊、廢車旁邊的垃圾堆（只放在走得到的地方）
   const stashes = [];

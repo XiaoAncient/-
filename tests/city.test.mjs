@@ -7,6 +7,7 @@ import { CITY_SPAWNS, CITY_EXTRACTS } from '../src/data/raid_city.js';
 import { MAPS, mapDef } from '../src/data/maps.js';
 import { ITEMS } from '../src/data/items.js';
 import { extractDefs, raidTime } from '../src/sim/raid.js';
+import { inSewer } from '../src/sim/zones.js';
 import { GameHost } from '../src/net/host.js';
 import { createMirror } from '../src/net/client.js';
 import { GAME_VERSION } from '../src/config.js';
@@ -104,7 +105,7 @@ test('市區的世界：撤離點、局時照這張地圖；箱子裡沒有 Boss
   assert.equal(a.mapId, 'city');
   assert.equal(extractDefs(a), CITY_EXTRACTS);
   assert.equal(raidTime(a), MAPS.city.raidTime);
-  for (const c of a.containers) for (const it of c.items) assert.ok(!ITEMS[it.id].special || it.id === 'key_sewer', it.id); // 0.57：保險箱偶爾有下水道鑰匙
+  for (const c of a.containers) for (const it of c.items) assert.ok(!ITEMS[it.id].special || it.id === 'key_sewer' || inSewer(a, c.x, c.y), it.id); // 0.57：保險箱偶爾有下水道鑰匙；0.59：下水道的箱子有下水道才有的素材、管鉗
   const sig = (w) => w.containers.map((c) => c.items.map((it) => it.id).join(',')).join('|') + w.entities.map((e) => `${e.type}@${e.x},${e.y}`).join('|');
   assert.equal(sig(a), sig(b));
   const types = {};

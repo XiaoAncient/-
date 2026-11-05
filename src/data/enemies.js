@@ -162,6 +162,7 @@ export const ENEMIES = {
     attack: { name: '盲獵者的利爪', damage: 16, reach: 0.75, windup: 0.25, recover: 0.7, bleed: 0.45 },
     call: { kind: 'shriek', radius: 22 },
     weave: { amp: 0.6, freq: 6 },
+    drops: [{ id: 'loot_gland', chance: 0.3 }], // 0.59
   },
   sewerpouncer: {
     name: '撲擊者', beast: true, sewer: true, feral: true, desc: '城市下水道的怪物。沒有眼睛，靠聽的；在幾格外蹲低（看得到牠縮起來），再一下撲過來，撲中很痛。往旁邊閃開，牠撲到牆上會暈一下（暈的時候硬皮沒有用）。皮有 3 級甲程度。',
@@ -169,6 +170,7 @@ export const ENEMIES = {
     attack: { name: '撲擊者的利齒', damage: 18, reach: 0.8, windup: 0.3, recover: 0.8, bleed: 0.4 },
     charge: { name: '撲擊者的飛撲', min: 3, max: 8, windup: 0.5, speed: 13, time: 0.55, damage: 34, stun: 1.2, cooldown: 4 },
     call: { kind: 'shriek', radius: 18 },
+    drops: [{ id: 'loot_gland', chance: 0.45 }],
   },
   sewerlurker: {
     name: '潛伏者', beast: true, sewer: true, feral: true, desc: '城市下水道的怪物，躲在維修間、抽水站裡。比較大、比較硬，爪子很容易讓人流血；被打痛了會先退進黑暗裡躲一下，再撲回來。沒有眼睛，靠聽的。皮有 3 級甲程度。',
@@ -176,6 +178,7 @@ export const ENEMIES = {
     attack: { name: '潛伏者的鉤爪', damage: 26, reach: 0.9, windup: 0.35, recover: 0.85, bleed: 0.6 },
     lurk: { hurt: 45, retreat: 2, hide: [3, 5], cooldown: 7 },
     call: { kind: 'groan', radius: 14 },
+    drops: [{ id: 'loot_gland', chance: 0.6 }, { id: 'loot_mycel', chance: 0.4, n: [1, 2] }],
   },
   sewerboss: {
     name: '汙水巨獸', beast: true, boss: true, sewer: true, feral: true, desc: '城市下水道的 Boss，住在正中間的匯流大廳：目前最強的怪物。很大、皮有 4 級甲程度（頭 3 級），爪子一下 42、會把人推開；中距離會蓄力直線衝撞（撞到 60），撞到牆會暈一下，暈的時候硬皮沒有用。沒有眼睛，靠聽的；一發現你就大吼，附近的怪物都會跟著過來。被打到會追出大廳找你。也會攻擊傭兵。',
@@ -183,7 +186,7 @@ export const ENEMIES = {
     attack: { name: '汙水巨獸的巨爪', damage: 42, reach: 1.2, windup: 0.45, recover: 0.9, bleed: 0.7, shove: 1 },
     charge: { name: '汙水巨獸的衝撞', min: 4, max: 15, windup: 0.8, speed: 13, time: 1.1, damage: 60, stun: 2.4, cooldown: 4.5 },
     call: { kind: 'roar', radius: 45 }, // 附近的下水道怪物聽到了都會來（beasts.js 的 hear）
-    drops: [{ id: 'loot_goldbar', chance: 1 }, { id: 'loot_diamond', chance: 0.5 }],
+    drops: [{ id: 'loot_gland', chance: 1, n: [2, 3] }, { id: 'loot_goldbar', chance: 1 }, { id: 'loot_diamond', chance: 0.5 }, { id: 'sniper_amr', chance: 0.35 }, { id: 'bow_steel', chance: 0.25 }, { id: 'loot_chip', chance: 0.5 }],
   },
   // ---- 殭屍模式才有的（horde: true；霧屍也會出現）。生命、速度、傷害照回合另外算（src/sim/zombies.js） ----
   runner: {

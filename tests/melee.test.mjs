@@ -55,8 +55,8 @@ test('開局就帶著最爛的近戰武器（生鏽小刀）', () => {
   assert.equal(ITEMS.melee_knife.rarity, 'common');
 });
 
-test('四種近戰武器：最爛的 3 下砍死一個人，沒有一把要超過 3 下', () => {
-  assert.equal(Object.keys(MELEE).length, 4);
+test('五種近戰武器（0.59 加了下水道的巨型管鉗）：最爛的 3 下砍死一個人，沒有一把要超過 3 下', () => {
+  assert.equal(Object.keys(MELEE).length, 5);
   assert.equal(Math.ceil(100 / MELEE.melee_knife.damage), 3);
   for (const [id, d] of Object.entries(MELEE)) assert.ok(Math.ceil(100 / d.damage) <= 3, `${id} 要 ${Math.ceil(100 / d.damage)} 下`);
 });

@@ -9,7 +9,7 @@ import {
   VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
 import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
-import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, MAP_FINDS } from '../src/data/loot.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, MAP_FINDS, SEWER_FINDS } from '../src/data/loot.js';
 import { stimText, OVERDOSE, NPC_STIMS, INJECT_TIME } from '../src/sim/stims.js';
 import { BURN } from '../src/sim/throwables.js';
 import { ENEMIES } from '../src/data/enemies.js';
@@ -225,6 +225,8 @@ function whereFound(d) {
   const byRule = new Map();
   for (const [type, r] of Object.entries(NEEDLE_DROPS)) if (share(r.mix) > 0) (byRule.get(r) ?? byRule.set(r, []).get(r)).push(ENEMIES[type].name);
   for (const [r, names] of byRule) out.push(`${names.join('、')}身上（${needleText(r)}）`);
+  // 0.59：只有城市下水道才有的（下水道的箱子、走私者倉庫的箱子）
+  for (const [kind, list] of Object.entries(SEWER_FINDS)) for (const r of list) if (r.id === d.id) out.push(`${kind === 'warehouse' ? '下水道走私者倉庫的箱子（另外再擲' : `下水道的${CONTAINERS[kind].name}（`}${pct(r.chance)}）`);
   // 0.57：只有某張地圖才有的（市區地上的保險箱的下水道鑰匙）
   for (const [mapId, kinds] of Object.entries(MAP_FINDS)) for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) out.push(`${MAPS[mapId].name}地上的${CONTAINERS[kind].name}（${pct(r.chance)}）`);
   for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS), ...Object.entries(MED_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
