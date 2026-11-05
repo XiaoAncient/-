@@ -563,6 +563,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   target.lastHitBy = source.id;
   target.lastHitTime = world.time;
   target.lastHitFrom = info.quiet ? roughFrom(world, target, source) : { x: source.x, y: source.y };
+  target.lastHitArea = Boolean(info.blast || info.fire); // 爆炸、火：lastHitFrom 是爆炸點、火（不是丟的人在哪裡）
   world.events.push({
     type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true, fire: info.fire === true,
     x: target.x, y: target.y, fromX: target.lastHitFrom.x, fromY: target.lastHitFrom.y, tur: source.turret === true,
@@ -588,7 +589,7 @@ function gloat(world, target, source) {
 }
 
 // 很小聲的槍：中彈的人只知道大概從哪裡打來的（方向偏一點、距離不準）
-function roughFrom(world, target, source) {
+export function roughFrom(world, target, source) {
   const d = Math.hypot(source.x - target.x, source.y - target.y);
   const a = Math.atan2(source.y - target.y, source.x - target.x) + world.rng.range(-QUIET_FUZZ.angle, QUIET_FUZZ.angle);
   const r = d * world.rng.range(QUIET_FUZZ.dist[0], QUIET_FUZZ.dist[1]);

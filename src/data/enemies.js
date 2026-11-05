@@ -29,7 +29,7 @@ export const ENEMIES = {
     grenades: 2, // 帶幾顆手榴彈（躲在掩體後面、躲起來不出來時會丟）
   },
   boss: {
-    name: '祠主', human: true, boss: true, hp: 200, skill: 'boss', carry: 'merc', desc: '霧神祠正殿的 Boss，兩個傭兵護衛。戰鬥步槍、重型防彈衣，非常準。一定帶著祭刀和偏殿的鑰匙。',
+    name: '祠主', human: true, boss: true, hp: 200, skill: 'boss', carry: 'merc', desc: '霧神祠正殿的 Boss，兩個傭兵護衛。戰鬥步槍、重型防彈衣，非常準。被打到會帶著護衛離開正殿，循著槍聲找你；看不到你也會朝子彈打過來的地方還擊。一定帶著祭刀和偏殿的鑰匙。',
     weapons: { rifle_battle: 100 },
     armor: { armor_heavy: 100 },
     helmet: { helmet_military: 100 },
@@ -38,7 +38,7 @@ export const ENEMIES = {
     drops: [{ id: 'melee_ritual', chance: 1 }, { id: 'key_shrine', chance: 1 }, { id: 'loot_jade', chance: 0.5 }, { id: 'rifle_silenced', chance: 0.15 }],
   },
   foreman: {
-    name: '工頭', human: true, boss: true, hp: 220, skill: 'boss', carry: 'merc', desc: '黑石礦場選礦廠的 Boss，帶著傭兵護衛。拿著大彈匣的鎮暴霰彈槍，近距離非常危險；重型防彈衣、防彈面罩頭盔。一定帶著辦公室的鑰匙。',
+    name: '工頭', human: true, boss: true, hp: 220, skill: 'boss', carry: 'merc', desc: '黑石礦場選礦廠的 Boss，帶著傭兵護衛。拿著大彈匣的鎮暴霰彈槍，近距離非常危險；重型防彈衣、防彈面罩頭盔。被打到會帶著護衛循著槍聲找你。一定帶著辦公室的鑰匙。',
     weapons: { shotgun_foreman: 100 },
     armor: { armor_heavy: 100 },
     helmet: { helmet_visor: 100 },
@@ -56,7 +56,7 @@ export const ENEMIES = {
     grenades: 2,
   },
   commander: {
-    name: '傭兵指揮官', human: true, boss: true, hp: 240, skill: 'boss', carry: 'merc', desc: '市區公司大樓 3 樓的 Boss，身邊是精英傭兵。軍規突擊步槍、6 級重裝護甲、防彈面罩頭盔。一定帶著機房的鑰匙。',
+    name: '傭兵指揮官', human: true, boss: true, hp: 240, skill: 'boss', carry: 'merc', desc: '市區公司大樓 3 樓的 Boss，身邊是精英傭兵。軍規突擊步槍、6 級重裝護甲、防彈面罩頭盔。被打到會帶著精英傭兵循著槍聲找你；看不到你也會朝子彈打過來的地方還擊。一定帶著機房的鑰匙。',
     weapons: { rifle_mil: 100 },
     armor: { armor_juggernaut: 100 },
     helmet: { helmet_visor: 100 },
@@ -65,7 +65,7 @@ export const ENEMIES = {
     drops: [{ id: 'key_server', chance: 1 }, { id: 'loot_luxwatch', chance: 0.5 }],
   },
   director: {
-    name: '發瘋的院長', beast: true, boss: true, desc: '市區精神病院 2 樓的 Boss。拿著骨鋸，跑得很快，被砍到很容易流血；被打痛了會躲進病房，再撲回來。身邊都是病患。一定帶著醫院藥局的鑰匙。',
+    name: '發瘋的院長', beast: true, boss: true, desc: '市區精神病院 2 樓的 Boss。拿著骨鋸，跑得很快，被砍到很容易流血；被打痛了會躲進病房，再撲回來。被打到會循著槍聲追出來找你。身邊都是病患。一定帶著醫院藥局的鑰匙。',
     hp: 260, radius: 0.36, speed: 5, walk: 1.2, turn: 7, vision: 12, cone: 150, hearing: 1.1, hearingMax: 34, doors: true, leash: 18,
     attack: { name: '院長的骨鋸', damage: 26, reach: 0.95, windup: 0.3, recover: 0.75, bleed: 0.75 },
     call: { kind: 'shriek', radius: 30 },
@@ -80,7 +80,7 @@ export const ENEMIES = {
     call: { kind: 'shriek', radius: 16 },
   },
   mutant: {
-    name: '隧道變異體', beast: true, boss: true, desc: '市區捷運隧道裡的 Boss。很大，皮有 4 級硬甲；會蓄力直線衝撞（隧道很窄，往旁邊的維修間躲）。撞到牆會暈一下。一定帶著隧道盡頭維修門的鑰匙。',
+    name: '隧道變異體', beast: true, boss: true, desc: '市區捷運隧道裡的 Boss。很大，皮有 4 級硬甲；會蓄力直線衝撞（隧道很窄，往旁邊的維修間躲）。撞到牆會暈一下。被打到會循著槍聲追出隧道找你。一定帶著隧道盡頭維修門的鑰匙。',
     hp: 260, radius: 0.55, speed: 4.6, walk: 1, turn: 4, vision: 11, cone: 140, hearing: 1, hearingMax: 34, doors: false, hide: 4, headHide: 3, leash: 30,
     attack: { name: '變異體的爪子', damage: 32, reach: 1.1, windup: 0.45, recover: 1, bleed: 0.6 },
     charge: { name: '變異體的衝撞', min: 4, max: 14, windup: 0.8, speed: 12, time: 1, damage: 48, stun: 2, cooldown: 5 },
@@ -103,7 +103,7 @@ export const ENEMIES = {
     idleCall: { kind: 'groan', radius: 10, every: [5, 12] },
   },
   bear: {
-    name: '巨熊', beast: true, boss: true, desc: '黑石礦場東南山上的 Boss。很大、很痛，會蓄力直線衝撞：往旁邊閃開，牠撞到牆、樹就會暈一下，那是反擊的機會（暈的時候硬皮沒有用）。皮有 3 級，普通子彈打不太動。不追出牠的山頭。',
+    name: '巨熊', beast: true, boss: true, desc: '黑石礦場東南山上的 Boss。很大、很痛，會蓄力直線衝撞：往旁邊閃開，牠撞到牆、樹就會暈一下，那是反擊的機會（暈的時候硬皮沒有用）。皮有 3 級，普通子彈打不太動。平常不離開牠的山頭，但被打到會循著槍聲追出來找你（一陣子沒打到牠才回去）。',
     hp: 220, radius: 0.55, speed: 4.4, walk: 1.2, turn: 4, vision: 13, cone: 140, hearing: 0.9, hearingMax: 34, doors: false, hide: 3, headHide: 3, leash: 26,
     attack: { name: '巨熊的熊掌', damage: 34, reach: 1.1, windup: 0.45, recover: 1.0, bleed: 0.6 },
     charge: { name: '巨熊的衝撞', min: 4, max: 13, windup: 0.75, speed: 12, time: 0.9, damage: 50, stun: 2.2, cooldown: 5 },

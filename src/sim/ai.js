@@ -5,7 +5,7 @@ import { B, F, OPAQUE, OPAQUE_NO_BUSH, FLOOR_INFO, BLOCK_INFO } from './tiles.js
 import { lineClear, angleDiff, coverHides } from './visibility.js';
 import { moveCircle } from './collision.js';
 import { findPath, findNearest, walkableLine } from './pathfind.js';
-import { fire, startReload, currentWeapon, updateWeaponTimers } from './combat.js';
+import { fire, startReload, currentWeapon, updateWeaponTimers, roughFrom } from './combat.js';
 import { canHear, emitNoise, stepNoise } from './noise.js';
 import { openDoor } from './doors.js';
 import { smokeBlocks, inFire } from './throwables.js';
@@ -21,6 +21,59 @@ import { npcInject, updateStims } from './stims.js';
 // 公平性規則：視野和玩家一樣會被牆、樹、灌木擋；發現到開槍有反應時間；轉身有速度上限；有額外散佈。
 
 const HALF_CONE = (NPC.coneDeg * Math.PI) / 360;
+// 0.54：Boss 被玩家打到之後這麼多秒內（每被打一次重新算）不守崗位：循著打過來的方向、聽到的槍聲去找打他的人，
+// 身邊 ESCORT_RANGE 格內的護衛（哨兵）一起去。時間到了還找不到人就回崗位
+export const BOSS_HUNT = 45;
+const ESCORT_RANGE = 14;
+// 看不到打他的人、但打過來的地方中間沒擋住、在射程內：朝那裡還擊（多偏 SUPPRESS_ERROR 度），最多 SUPPRESS_HOLD 秒沒有新的消息就去找
+const SUPPRESS_ERROR = 4;
+const SUPPRESS_HOLD = 3; // 最後一次被子彈打到之後幾秒內
+const SUPPRESS_MIN = 8; // 打過來的地方比這個近：看不到就是人不在那裡了，直接過去找
+const SQUEEZE_R = 0.42; // 大隻的卡住時縮到多大（比 1 格寬的縫小）
+
+// 朝子彈打過來的地方還擊（e.hitOrigin：被子彈打到時記下來；爆炸、火不算）。p：正在對付的人（倒地、死了、撤離了就不打）
+function suppressing(world, e, p) {
+  const o = e.hitOrigin;
+  if (!e.boss || !(e.huntUntil > world.time) || !o || world.time - o.t > SUPPRESS_HOLD) return false;
+  if (!p || p.dead || p.downed || p.result) return false; // 倒地的人不打
+  const cw = currentWeapon(e);
+  const d = Math.hypot(o.x - e.x, o.y - e.y);
+  if (!cw || d < SUPPRESS_MIN || d > cw.def.range * 0.9) return false;
+  return lineClear(world.map, OPAQUE, e.x, e.y, o.x, o.y) && !smokeBlocks(world, e.x, e.y, o.x, o.y);
+}
+
+// 門口附近：不會開門的大隻不縮（擠進屋裡，門被關上就出不來了）
+function nearDoor(map, x, y) {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const b = map.getBlock(Math.floor(x) + dx, Math.floor(y) + dy);
+      if (b === B.DOOR || b === B.DOOR_OPEN) return true;
+    }
+  }
+  return false;
+}
+
+// 哨兵：固守崗位（不巡邏、不離開去查看聲音、不追人）。Boss 被打到之後的 BOSS_HUNT 秒內不算（連他的護衛）
+function guarding(world, e) {
+  return e.guard && !(e.huntUntil > world.time);
+}
+
+// Boss 被打到：離開崗位去找打他的人，身邊的護衛一起來。from：打過來的地方
+function bossHunt(world, e, hitter, from) {
+  const until = world.time + BOSS_HUNT;
+  e.huntUntil = until;
+  const zone = world.zoneGrid ? zoneOf(world, e.x, e.y) : 0;
+  for (const q of world.entities) {
+    if (q === e || q.kind !== 'npc' || q.beast || q.dead || !q.guard || q.boss) continue;
+    if (Math.hypot(q.x - e.x, q.y - e.y) > ESCORT_RANGE) continue;
+    if (world.zoneGrid && zoneOf(world, q.x, q.y) !== zone) continue; // 大樓的別層、外面的不算
+    q.huntUntil = until;
+    if (q.state !== 'combat' && q.state !== 'chase') {
+      q.targetId = hitter.id;
+      enterCombat(world, q, from, 0.4);
+    }
+  }
+}
 
 export function turnToward(e, target, maxStep) {
   const d = angleDiff(target, e.angle);
@@ -114,15 +167,24 @@ export function updateNpc(world, e, dt) {
     e.handledHit = e.lastHitTime;
     const hitter = world.byId.get(e.lastHitBy);
     if (hitter && hitter.kind === 'player' && !hitter.dead) {
+      // 打過來的地方：子彈是開槍的位置；爆炸、火是爆炸點，改成丟的人大概的方向（不準）
+      const from = e.lastHitArea ? roughFrom(world, e, hitter) : e.lastHitFrom;
+      e.hitOrigin = e.lastHitArea ? null : { x: from.x, y: from.y, t: world.time }; // 只朝子彈打過來的地方還擊
+      if (e.boss) bossHunt(world, e, hitter, from); // 0.54：Boss 去找打他的人
       if (hitter !== p) {
         p = hitter;
         sees = canSee(world, e, hitter);
       }
       e.targetId = hitter.id;
       if (e.state === 'combat' || e.state === 'chase') {
-        if (!sees) e.lastSeen = { ...e.lastHitFrom };
+        if (!sees) e.lastSeen = { x: from.x, y: from.y };
+        // Boss 在追：打得到打過來的地方就停下來還擊；不然離原本要去的地方很遠就改去那裡
+        if (e.boss && !sees && e.state === 'chase') {
+          if (suppressing(world, e, hitter)) enterCombat(world, e, from, 0.3);
+          else if (!e.goal || Math.hypot(e.goal.x - from.x, e.goal.y - from.y) > 4) setGoal(e, from.x, from.y, 'chase', true);
+        }
       } else {
-        enterCombat(world, e, e.lastHitFrom, 0.25);
+        enterCombat(world, e, from, 0.25);
       }
     }
   }
@@ -139,7 +201,7 @@ export function updateNpc(world, e, dt) {
       if (followPath(world, e, e.jogging ? NPC.speedJog : NPC.speedWalk, dt, true) !== 'moving') toSearch(world, e, 4, 6);
       break;
     case 'search':
-      if (e.guard) turnToward(e, e.look, 2.5 * dt);
+      if (guarding(world, e)) turnToward(e, e.look, 2.5 * dt);
       else lookAround(world, e, dt, 2.2);
       e.stateT -= dt;
       if (e.stateT <= 0) {
@@ -374,7 +436,7 @@ export function enterCombat(world, e, pos, react) {
 
 function idle(world, e, dt) {
   // 哨兵：站在崗位上，只在負責的方向左右看
-  if (e.guard) {
+  if (guarding(world, e)) {
     if (Math.hypot(e.x - e.home.x, e.y - e.home.y) > 1.2) {
       setGoal(e, e.home.x, e.home.y, 'patrol', false);
       return;
@@ -463,7 +525,7 @@ function hear(world, e) {
       continue;
     }
     // 哨兵不離開崗位：轉頭看聲音的方向，提高警覺
-    if (e.guard) {
+    if (guarding(world, e)) {
       e.look = Math.atan2(n.y - e.y, n.x - e.x);
       e.awareness = Math.min(0.9, e.awareness + (quiet ? 0.25 : 0.45));
       if (e.state !== 'search') {
@@ -558,7 +620,9 @@ export function followPath(world, e, speed, dt, faceMove) {
   const sp = speed * FLOOR_INFO[map.getFloor(Math.floor(e.x), Math.floor(e.y))].speedMul * BLOCK_INFO[tile].speedMul * dt;
   const ox = e.x;
   const oy = e.y;
-  moveCircle(map, e, (dx / len) * sp, (dy / len) * sp, e.radius);
+  // 0.54：大隻的（巨熊、變異體）卡住的時候縮起身子：1 格寬的樹縫、門也擠得過去（路是照格子找的，沒算身體的大小）
+  const r = e.squeezeT > world.time && !nearDoor(map, e.x, e.y) ? Math.min(e.radius, SQUEEZE_R) : e.radius;
+  moveCircle(map, e, (dx / len) * sp, (dy / len) * sp, r);
   if (faceMove) turnToward(e, Math.atan2(dy, dx), (e.turnRate ?? NPC.turnRate) * dt);
 
   // 卡住了：重新找路，連續卡太多次就放棄
@@ -567,6 +631,7 @@ export function followPath(world, e, speed, dt, faceMove) {
     if (e.stuckT > 0.8) {
       e.stuckT = 0;
       e.path = null;
+      if (e.radius > SQUEEZE_R && !e.horde && !nearDoor(map, e.x, e.y)) e.squeezeT = world.time + 2.5; // 殭屍模式不縮（療養院照原本的設計）
       if (++e.stuckCount > 3) {
         e.goal = null;
         return 'failed';
@@ -592,7 +657,7 @@ function combat(world, e, p, sees, dt) {
     e.nadeTried = false;
   } else {
     e.lostT += dt;
-    if (e.lostT > 0.8) {
+    if (e.lostT > 0.8 && !suppressing(world, e, p)) {
       // 你躲起來了（跑進房子、躲到牆後）：有時候先丟一顆過去
       if (!e.nadeTried) {
         e.nadeTried = true;
@@ -601,7 +666,7 @@ function combat(world, e, p, sees, dt) {
         e.flashTried = false; // 下次再看到你，可以再考慮丟閃光彈
       }
       // 哨兵不追：盯著你消失的方向一陣子，然後回崗位
-      if (e.guard) {
+      if (guarding(world, e)) {
         toSearch(world, e, 4, 7);
         e.look = Math.atan2(e.lastSeen.y - e.y, e.lastSeen.x - e.x);
         say(world, e, 'lost', 0.7);
@@ -642,7 +707,7 @@ function combat(world, e, p, sees, dt) {
     e.coverPlan = true;
     const kind = pickThrow(world, e, p.x, p.y, FLUSH);
     if (kind && world.rng.chance(0.6)) throwNade(world, e, p.x, p.y, kind);
-    else if (!e.guard && (e.type !== 'scav' || world.rng.chance(0.6))) {
+    else if (!guarding(world, e) && (e.type !== 'scav' || world.rng.chance(0.6))) {
       const spot = flankSpot(world, e, p);
       if (spot) {
         e.flank = { x: spot.x, y: spot.y, t: 8 };
@@ -657,6 +722,12 @@ function combat(world, e, p, sees, dt) {
   if (sees) {
     e.reactT -= dt;
     if (e.reactT <= 0 && !(e.flank && covered)) shoot(world, e, p); // 繞路的時候不浪費子彈打沙袋
+  } else if (suppressing(world, e, p)) {
+    // 0.54：Boss 被遠處打到、看不到人：朝打過來的地方還擊（比較不準）
+    e.aimAt = { x: e.hitOrigin.x, y: e.hitOrigin.y };
+    e.lastSeen = { x: e.hitOrigin.x, y: e.hitOrigin.y };
+    e.reactT -= dt;
+    if (e.reactT <= 0) shoot(world, e, e.hitOrigin, SUPPRESS_ERROR);
   }
 }
 
@@ -688,12 +759,12 @@ function combatMove(world, e, sees, dt) {
   const d = Math.hypot(e.lastSeen.x - e.x, e.lastSeen.y - e.y);
   const want = cw ? Math.min(cw.def.range * 0.6, 9) : 6;
   // 哨兵只在崗位附近移動：離崗位太遠就退回去
-  if (e.guard && Math.hypot(e.x - e.home.x, e.y - e.home.y) > 5) {
+  if (guarding(world, e) && Math.hypot(e.x - e.home.x, e.y - e.home.y) > 5) {
     e.goal = { x: e.home.x, y: e.home.y };
     followPath(world, e, NPC.speedWalk, dt, false);
     return;
   }
-  if (e.guard && (!sees || d > want + 3)) return;
+  if (guarding(world, e) && (!sees || d > want + 3)) return;
   if (!sees || d > want + 3) {
     e.goal = { x: e.lastSeen.x, y: e.lastSeen.y };
     followPath(world, e, NPC.speedWalk, dt, false);
@@ -741,7 +812,8 @@ function allyInLine(world, e, dist) {
   return false;
 }
 
-function shoot(world, e, p) {
+// extra：多偏幾度（看不到人、朝打過來的地方還擊）
+function shoot(world, e, p, extra = 0) {
   const cw = currentWeapon(e);
   if (!cw || e.reloadT > 0) return;
   if (cw.inst.mag <= 0) {
@@ -755,13 +827,13 @@ function shoot(world, e, p) {
   if (e.burstCd > 0) return;
   // 不要打到自己人：同伴在射線附近（考慮散佈）就先換位置
   const dist = Math.hypot(p.x - e.x, p.y - e.y);
-  if (allyInLine(world, e, dist)) {
+  if (allyInLine(world, e, extra ? cw.def.range : dist)) {
     e.strafeT = 0;
     return;
   }
   // 越弱越不準；剛發現你的第一秒更不準
   const sk = skillOf(e);
-  e.aimError = sk.aimError + (world.time - e.combatStart < 1 ? sk.opening : 0);
+  e.aimError = sk.aimError + (world.time - e.combatStart < 1 ? sk.opening : 0) + extra;
   // 戰鬥橫移時是穩著步伐開槍的，只有小跑時才算移動中
   if (!fire(world, e, e.angle, false, e.moveSpeed > NPC.speedWalk * 1.1)) return;
   if (cw.def.auto) {
