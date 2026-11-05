@@ -4,7 +4,8 @@ import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { Rng, fbm, hash2 } from './rng.js';
 import { TEMPLATES, stampTemplate } from './templates.js';
-import { CITY_SPAWNS, CITY_EXTRACTS } from '../data/raid_city.js';
+import { CITY_SPAWNS, CITY_EXTRACTS, SEWER_ORIGIN } from '../data/raid_city.js';
+import { buildSewer, SEWER_W, SEWER_H } from './mapgen_sewer.js';
 
 // 大樓：外殼的大門在外殼邊上的哪一格（相對位置），每一層的室內模板和放在東邊那一塊的哪裡。
 // 室內 1 樓的大門（E）和外面的大門在同一個相對位置；Y（往上）和上一層的 Z（往下）也在同一個位置
@@ -17,7 +18,7 @@ const TOWERS = [
   { name: 'psych', label: '精神病院', door: [11, 0], floors: [['in_psych1', 296, 4], ['in_psych2', 296, 26]] },
 ];
 
-export const CITY_W = 324; // 主地圖 220，東邊另外一塊放大樓的室內（走不過去，從大門、樓梯傳送）
+export const CITY_W = 456; // 主地圖 220，東邊另外一塊放大樓的室內（走不過去，從大門、樓梯傳送）；再東邊（330 起）是城市下水道（0.57）
 export const CITY_H = 220;
 export const MAIN_W = 220;
 
@@ -34,6 +35,8 @@ export const MAIN_W = 220;
 const ROADS = [30, 80, 130, 180]; // 大街的中線（縱、橫都一樣）：柏油路是中線 -3～+2，兩邊各一格人行道
 const RIVER = 203; // 河岸（這一列以南是河）
 const SUBWAY = [296, 48]; // 捷運月台和隧道（地下）放在室內那一塊的哪裡（撤離點 E6 在隧道盡頭，見 raid_city.js）
+// 城市下水道的人孔蓋（0.57）：大街正中間的車道（廢車只停在兩邊的車道）。[人孔蓋 x, y, 站的位置 x, y]，照順序接下水道的爬梯
+const MANHOLES = [[79, 105, 80, 105], [55, 129, 55, 130], [129, 155, 130, 155]];
 
 export function generateCity(seed) {
   const W = CITY_W;
@@ -417,6 +420,23 @@ export function generateCity(seed) {
   for (let y = 103; y <= 106; y++) for (let x = 103; x <= 106; x++) if (Math.hypot(x + 0.5 - 104.5, y + 0.5 - 104.5) < 1.6) map.setFloor(x, y, F.WATER); // 噴水池
   landmarks.push({ name: '中央公園', x: 98, y: 116 });
 
+  // 城市下水道（0.57）：街上的人孔蓋（鎖著，要下水道鑰匙；打開之後大家都能進出）↔ 下水道的爬梯（從下面推得開）
+  const sewer = buildSewer(map, SEWER_ORIGIN.x, SEWER_ORIGIN.y, seed);
+  const sewerZone = zones.length + 1;
+  const holes = MANHOLES.map(([x, y, sx, sy], k) => {
+    map.setBlock(x, y, B.MANHOLE_LOCKED);
+    map.setBlock(sx, sy, B.NONE);
+    const out = addPortal({ kind: 'manhole', x, y, ax: sx + 0.5, ay: sy + 0.5, zone: 0, dir: 'down', label: '下水道', lock: 'sewer' });
+    const l = sewer.ladders[k];
+    const inn = addPortal({ kind: 'manhole', x: l.x, y: l.y, ax: l.ax, ay: l.ay, zone: sewerZone, dir: 'up', label: '爬上去（市區的街上）', lock: 'sewer' });
+    out.link = inn.id;
+    inn.link = out.id;
+    landmarks.push({ name: '下水道人孔', x: x + 0.5, y: y + 0.5 });
+    return out;
+  });
+  zones.push({ building: 'sewer', label: '城市下水道', floor: 0, x: SEWER_ORIGIN.x, y: SEWER_ORIGIN.y, w: SEWER_W, h: SEWER_H, anchor: { x: holes[0].ax, y: holes[0].ay } });
+  buildings.push({ name: 'sewer', label: '城市下水道', x: SEWER_ORIGIN.x, y: SEWER_ORIGIN.y, w: SEWER_W, h: SEWER_H, inside: true });
+
   // 9) 野外藏匿點：牆角、圍籬邊、廢車旁邊的垃圾堆（只放在走得到的地方）
   const stashes = [];
   const reach = new Uint8Array(W * H);
@@ -550,6 +570,8 @@ export function generateCity(seed) {
   // 王牌狙擊手（Boss）：從市中心的路口開始，沿著大街的路口巡邏整張地圖（離玩家出生點太近、看得到出生點的路口不停，見 sniper.js 的 setupSniper）
   const route = [[80, 80], [130, 80], [130, 30], [180, 30], [180, 80], [180, 130], [180, 180], [130, 130], [80, 180], [80, 130], [30, 130], [30, 80], [30, 30], [80, 30]];
   add('sniperboss', route[0][0] + 0.5, route[0][1] + 0.5, { route: route.map(([x, y]) => [x + 0.5, y + 0.5]) });
+  // 城市下水道（0.57）：排水口、走私者的倉庫的菁英傭兵
+  for (const s of sewer.spawns) add(s.type, s.x, s.y, { angle: s.angle, ...(s.guard ? { guard: true } : {}) });
 
   const s = CITY_SPAWNS[new Rng((seed + 9) >>> 0).int(0, CITY_SPAWNS.length - 1)];
   // 空地上多放一些沙袋掩體（用另外的亂數；只放在主地圖）

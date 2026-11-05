@@ -63,6 +63,10 @@ export const B = {
   TURRETBOX: 46, // 機槍塔箱（殭屍模式：花分數買一座機槍塔，按 B 放下）
   TRAP: 47, // 陷阱的開關（殭屍模式：在牆上，花分數開門口的電網／火牆）
   FLAMEBOX: 48, // 火焰塔箱（殭屍模式：花分數買一座火焰塔，按 B 放下）
+  // 0.57 城市下水道（市區）：街上的人孔蓋 ↔ 下水道的爬梯，按 E 傳送（portals.js）。鎖著的要下水道鑰匙，打開之後大家都能進出
+  MANHOLE: 49,
+  MANHOLE_LOCKED: 50,
+  RELOADER: 51, // 野外的裝彈台（0.57）：按 E 用身上的火藥做子彈（reloader.js）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -111,6 +115,9 @@ export const BLOCK_INFO = [
   { name: '機槍塔箱', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '陷阱的開關', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '火焰塔箱', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '人孔', solid: false, opaque: false, bulletproof: false, speedMul: 1 }, // 平的蓋子（下水道裡是爬梯）：走得過去
+  { name: '鎖著的人孔蓋', solid: false, opaque: false, bulletproof: false, speedMul: 1 },
+  { name: '裝彈台', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）

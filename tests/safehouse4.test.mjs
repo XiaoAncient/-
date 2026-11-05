@@ -6,6 +6,7 @@ import { newProfile, sanitizeProfile } from '../src/sim/profile.js';
 import { syncProfile } from '../src/sim/safehouse.js';
 import { makeItem, capacity } from '../src/sim/inventory.js';
 import { putInStash } from '../src/sim/containers.js';
+import { inSewer } from '../src/sim/zones.js';
 import { usedSlots, freeStacks, isFree, slotsLeft, FREE_STACKS } from '../src/sim/stash.js';
 import { craftMed, medbayLevel } from '../src/sim/bench.js';
 import { MED_RECIPES } from '../src/data/workbench.js';
@@ -129,10 +130,10 @@ test('做醫療品：要先蓋醫療站，等級夠才做得出；素材先從�
 test('做醫療品的素材：箱子、醫院這些建築、敵人身上另外擲（原本的東西完全不變）；商人有賣布、醫用酒精', () => {
   const NEW = new Set(['loot_cloth', 'loot_alcohol', 'loot_herb', 'loot_chem']);
   for (const id of NEW) assert.ok(ITEMS[id].noPool && ITEMS[id].cat === 'material', id);
-  const LATER = new Set(['med_regen', 'med_morphine', 'med_adrenaline', 'med_guard', 'med_focus', 'med_undying']); // 0.48 的針劑在這之後才擲（編號會跟著前面的變）：不比
+  const LATER = new Set(['med_regen', 'med_morphine', 'med_adrenaline', 'med_guard', 'med_focus', 'med_undying', 'key_sewer']); // 0.48 的針劑、0.57 保險箱的下水道鑰匙、下水道的箱子在這之後才擲（編號會跟著前面的變）：不比
   const sig = (w, keepNew) => {
     const out = [];
-    for (const c of w.containers) out.push(c.items.filter((it) => !LATER.has(it.id) && (keepNew || !NEW.has(it.id))).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
+    for (const c of w.containers) if (!inSewer(w, c.x, c.y)) out.push(c.items.filter((it) => !LATER.has(it.id) && (keepNew || !NEW.has(it.id))).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
     for (const e of w.entities) if (e.kind === 'npc') out.push((e.carry ?? []).filter((it) => !LATER.has(it.id) && (keepNew || !NEW.has(it.id))).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
     return out.join('|');
   };

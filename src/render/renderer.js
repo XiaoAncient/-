@@ -18,6 +18,7 @@ import { OT } from '../data/overtime.js';
 import { faceOf } from './otfaces.js';
 
 const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
+const SEWER_VIEW = 0.6; // 城市下水道（0.57）：看得到的範圍剩幾成
 
 // 飛行中的是弩箭還是子彈（連線時房主只送 bolt 旗標）
 const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
@@ -30,6 +31,7 @@ import { SPECIALS } from '../data/specials.js';
 import { colorOf } from '../data/players.js';
 import { QUIET_SHOT } from '../sim/noise.js';
 import { stimMul } from '../sim/stims.js';
+import { zoneOf, inSewer } from '../sim/zones.js';
 
 const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
 const TAU = Math.PI * 2;
@@ -787,8 +789,10 @@ export class Renderer {
     ctx.restore();
   }
 
-  // 特殊回合：濃霧回合看得到的範圍剩一半；停電（連 3 回合，中間休息也算）剩 65%
+  // 特殊回合：濃霧回合看得到的範圍剩一半；停電（連 3 回合，中間休息也算）剩 65%。城市下水道（0.57）：很暗，剩 SEWER_VIEW（戰術燈照得比較遠）
   specialView() {
+    const me = this.world.viewer ?? this.world.player;
+    if (me && inSewer(this.world, me.x, me.y)) return SEWER_VIEW;
     const zm = this.world.zm;
     if (!zm) return 1;
     let v = zm.state === 'active' && zm.sp === 'fog' ? SPECIALS.fog.view : 1;
@@ -798,6 +802,8 @@ export class Renderer {
 
   // 視野外的顏色：平常是很暗的夜色；濃霧回合是灰白的霧；停電幾乎全黑
   outsideColor() {
+    const me = this.world.viewer ?? this.world.player;
+    if (me && inSewer(this.world, me.x, me.y)) return 'rgba(3, 4, 4, 0.96)'; // 下水道：幾乎全黑
     const zm = this.world.zm;
     if (zm?.dark > 0) return 'rgba(2, 2, 5, 0.95)';
     if (zm?.state === 'active' && zm.sp === 'fog') return 'rgba(118, 124, 130, 0.93)';
@@ -1577,6 +1583,13 @@ export class Renderer {
             break;
           case B.STAIRS:
             this.drawStairs(g, X, Y);
+            break;
+          case B.RELOADER:
+            this.drawReloader(g, X, Y);
+            break;
+          case B.MANHOLE:
+          case B.MANHOLE_LOCKED:
+            this.drawManhole(g, X, Y, b === B.MANHOLE_LOCKED, x, y);
             break;
           // 殭屍模式
           case B.BUYDOOR:
@@ -2394,6 +2407,58 @@ export class Renderer {
     }
     g.fillStyle = '#d8b050';
     g.fillRect(X + TILE - 3, Y + 1, 2, TILE - 2);
+  }
+
+  // 野外的裝彈台（0.57）：木頭桌面、上面一台壓彈機和幾發子彈
+  drawReloader(g, X, Y) {
+    g.fillStyle = '#5a4026';
+    g.fillRect(X + 1, Y + 2, TILE - 2, TILE - 4);
+    g.fillStyle = '#7a5a36';
+    g.fillRect(X + 1, Y + 2, TILE - 2, 2);
+    g.fillStyle = '#3a3c40'; // 壓彈機
+    g.fillRect(X + 4, Y + 4, 5, 7);
+    g.fillStyle = '#6a6e74';
+    g.fillRect(X + 5, Y + 3, 3, 2);
+    g.fillStyle = '#d8b050'; // 子彈
+    for (let i = 0; i < 3; i++) g.fillRect(X + 11, Y + 5 + i * 2, 3, 1);
+  }
+
+  // 人孔（0.57）：街上是圓形的鐵蓋（鎖著的有一條鐵鍊、打開的掀到旁邊、露出洞口和爬梯）；下水道裡是牆邊的爬梯
+  drawManhole(g, X, Y, locked, x, y) {
+    const c = TILE / 2;
+    const under = zoneOf(this.world, x + 0.5, y + 0.5) !== 0;
+    if (under) {
+      g.fillStyle = '#2a2a26';
+      g.fillRect(X + 3, Y, TILE - 6, TILE);
+      g.fillStyle = '#8a8478';
+      g.fillRect(X + 3, Y, 2, TILE);
+      g.fillRect(X + TILE - 5, Y, 2, TILE);
+      for (let i = 1; i < TILE; i += 4) g.fillRect(X + 3, Y + i, TILE - 6, 1);
+      return;
+    }
+    g.fillStyle = locked ? '#3e3d3a' : '#121212';
+    g.beginPath();
+    g.arc(X + c, Y + c, 6.5, 0, Math.PI * 2);
+    g.fill();
+    if (locked) {
+      g.strokeStyle = '#5c5a55';
+      g.lineWidth = 1;
+      for (const r of [5, 3]) {
+        g.beginPath();
+        g.arc(X + c, Y + c, r, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.fillStyle = '#9a7a3a'; // 鐵鍊、鎖頭
+      g.fillRect(X + 2, Y + c - 1, TILE - 4, 2);
+      g.fillRect(X + c - 2, Y + c - 2, 4, 4);
+    } else {
+      g.fillStyle = '#6a665c'; // 爬梯
+      g.fillRect(X + c - 3, Y + 4, 1, 8);
+      g.fillRect(X + c + 2, Y + 4, 1, 8);
+      for (let i = 5; i < 12; i += 3) g.fillRect(X + c - 3, Y + i, 6, 1);
+      g.fillStyle = '#4a4844'; // 掀開的蓋子
+      g.fillRect(X + TILE - 4, Y + 1, 4, 5);
+    }
   }
 
   // 大樓的屋頂：平的水泥屋頂，邊緣一圈女兒牆，偶爾有通風口、水塔

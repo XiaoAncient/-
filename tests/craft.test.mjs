@@ -90,7 +90,7 @@ test('素材從哪裡來：炸藥庫、火藥庫裡一定有火藥；Boss 身上
     powder /= 6;
     core /= 6;
     assert.ok(powder >= 30 && powder <= 100, `${map} 火藥約 ${powder.toFixed(1)}`);
-    assert.ok(core >= 1 && core <= 4, `${map} 彈芯約 ${core.toFixed(1)}`);
+    assert.ok(core >= 1 && core <= 6, `${map} 彈芯約 ${core.toFixed(1)}`); // 0.57：多三成、一般的武器箱也有
   }
   // 同一個種子產生兩次，結果一樣
   const a = createWorld(77, null, { players: 0 });

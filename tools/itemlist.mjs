@@ -9,7 +9,7 @@ import {
   VALUABLES, MATERIALS, KEYS, THROWABLES, ATTACHMENTS, CATEGORY_NAME, headshotChance,
 } from '../src/data/items.js';
 import { ATT_SLOTS, ATT_SLOT_NAME, weaponSlots, attEffectText, attTypesText } from '../src/data/attachments.js';
-import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE } from '../src/data/loot.js';
+import { CONTAINERS, NPC_CARRY, CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, EXTRA_GEAR, NPC_THROW_MIX, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, MAP_FINDS } from '../src/data/loot.js';
 import { stimText, OVERDOSE, NPC_STIMS, INJECT_TIME } from '../src/sim/stims.js';
 import { BURN } from '../src/sim/throwables.js';
 import { ENEMIES } from '../src/data/enemies.js';
@@ -225,6 +225,8 @@ function whereFound(d) {
   const byRule = new Map();
   for (const [type, r] of Object.entries(NEEDLE_DROPS)) if (share(r.mix) > 0) (byRule.get(r) ?? byRule.set(r, []).get(r)).push(ENEMIES[type].name);
   for (const [r, names] of byRule) out.push(`${names.join('、')}身上（${needleText(r)}）`);
+  // 0.57：只有某張地圖才有的（市區地上的保險箱的下水道鑰匙）
+  for (const [mapId, kinds] of Object.entries(MAP_FINDS)) for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) out.push(`${MAPS[mapId].name}地上的${CONTAINERS[kind].name}（${pct(r.chance)}）`);
   for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS), ...Object.entries(MED_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
   for (const [type, e] of Object.entries(ENEMIES)) {
     const gear = [e.weapons, e.armor, e.helmet].some((t) => t && t[d.id] > 0);
@@ -233,7 +235,7 @@ function whereFound(d) {
     // 投擲物：帶手榴彈的敵人每一個隨機是哪一種（拾荒者只有少數人帶）
     const throws = Object.hasOwn(NPC_THROW_MIX, d.id) && ((e.grenades ?? 0) > 0 || type === 'scav');
     // 0.56：一定帶的投擲物（kit）、身上帶的子彈（ammoDrop）、槍上一定裝的配件（att）
-    const fixed = e.kit?.[d.id] ? `${e.kit[d.id]} 個` : e.ammoDrop?.id === d.id ? `${e.ammoDrop.n[0]}～${e.ammoDrop.n[1]} 發` : Object.values(e.att ?? {}).includes(d.id) ? '槍上裝著' : null;
+    const fixed = e.kit?.[d.id] ? `${e.kit[d.id]} 個` : e.ammoDrop?.id === d.id ? `${e.ammoDrop.n[0]}～${e.ammoDrop.n[1]} 發` : Object.values(e.att ?? {}).includes(d.id) ? '槍上裝著' : e.sure?.includes(d.id) ? '一定有' : null;
     if (fixed) out.push(`${e.name}身上（${fixed}）`);
     else if (drop) out.push(`${e.name}身上（${drop.chance >= 1 ? '一定有' : pct(drop.chance)}）`);
     else if (gear || carry || (type === 'scav' && ['pistol_old', 'smg_worn', 'shotgun_pump', 'shotgun_double', 'armor_cloth', 'armor_police', 'helmet_hard'].includes(d.id))) out.push(`${e.name}身上`);
@@ -465,7 +467,7 @@ export function buildItemList() {
   L.push('敵人的數值在 `src/data/enemies.js`。打倒之後都可以搜屍體：身上的裝備、雜物，加上「一定有」的東西。');
   L.push('');
   const w = (t) => (t ? Object.keys(t).filter((k) => k !== 'none').map((k) => ITEMS[k].name).join('、') : '—');
-  const drops = (e) => (e.drops ?? []).map((x) => `${ITEMS[x.id].name}（${x.chance >= 1 ? '一定有' : pct(x.chance)}）`).join('、') || '—';
+  const drops = (e) => [...(e.drops ?? []).map((x) => `${ITEMS[x.id].name}（${x.chance >= 1 ? '一定有' : pct(x.chance)}）`), ...(e.sure ?? []).map((id) => `${ITEMS[id].name}（一定有）`)].join('、') || '—';
   L.push('**用槍的**（和拾荒者同一套 AI：交火時會橫移、大喊叫同伴過來，你躲起來會追過去找）');
   L.push('');
   const count = (type) => `${npc.byType[type] ?? 0}／${MINE_COUNT[type] ?? 0}／${CITY_COUNT[type] ?? 0}`;

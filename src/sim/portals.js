@@ -1,6 +1,9 @@
 import { NOISE } from '../config.js';
 import { emitNoise } from './noise.js';
 import { zoneOf } from './zones.js';
+import { B } from './tiles.js';
+import { keyFor, useUpKey } from './doors.js';
+import { ITEMS } from '../data/items.js';
 
 // 大門、樓梯（市區的大樓）：按 E 傳送到另一邊。地圖產生時給 world.portals：
 //   { id, kind: 'door' | 'stairs', x, y（大門、樓梯那一格）, ax, ay（站在前面的位置，傳送過來就站這裡）, link（另一邊的 id）, zone, label }
@@ -14,10 +17,37 @@ export function portalAt(world, x, y) {
 export const PORTAL_COOLDOWN = 0.8;
 export const PORTAL_FIRE_DELAY = 0.25;
 
+// 下水道的人孔（0.57，lock）：街上那一邊鎖著（MANHOLE_LOCKED）的時候，從街上下去要鑰匙（用掉），從下水道爬上去推得開（不用鑰匙）。
+// 打開之後兩邊都是一般的人孔，這一局大家都能進出（地圖的改動會送給連線的人）。敵人不會開
+export function portalLocked(world, p) {
+  if (!p?.lock) return false;
+  const q = world.portals?.[p.link];
+  return world.map.getBlock(p.x, p.y) === B.MANHOLE_LOCKED || (q !== undefined && world.map.getBlock(q.x, q.y) === B.MANHOLE_LOCKED);
+}
+
+function unlockPortal(world, e, p) {
+  let used = null;
+  if (world.map.getBlock(p.x, p.y) === B.MANHOLE_LOCKED) {
+    const key = keyFor(e, p.lock);
+    if (!key) {
+      const need = Object.values(ITEMS).find((d) => d.cat === 'key' && d.lock === p.lock);
+      world.events.push({ type: 'notice', id: e.id, text: `人孔蓋鎖住了，要「${need?.name ?? '鑰匙'}」` });
+      return false;
+    }
+    used = key.id;
+    useUpKey(world, e, key);
+  }
+  for (const q of [p, world.portals[p.link]]) if (q && world.map.getBlock(q.x, q.y) === B.MANHOLE_LOCKED) world.map.setBlock(q.x, q.y, B.MANHOLE);
+  world.portalRoutes = null; // 敵人走大門、樓梯的路線要重算（現在通了）
+  world.events.push({ type: 'unlock', id: e.id, x: p.x + 0.5, y: p.y + 0.5, key: used }); // 從下面推開的：沒用鑰匙
+  return true;
+}
+
 export function usePortal(world, e, portal) {
   const to = world.portals?.[portal.link];
   if (!to || e.dead || e.result || e.downed) return false;
   if (e.portalT !== undefined && world.time - e.portalT < PORTAL_COOLDOWN) return false;
+  if (portalLocked(world, portal) && (e.kind !== 'player' || !unlockPortal(world, e, portal))) return false;
   emitNoise(world, portal.ax, portal.ay, NOISE.door, 'door', e.id);
   e.x = e.px = to.ax;
   e.y = e.py = to.ay;
@@ -53,7 +83,7 @@ export function nextPortal(world, from, to) {
   while (queue.length && !found) {
     const z = queue.shift();
     for (const p of world.portals) {
-      if (p.zone !== z) continue;
+      if (p.zone !== z || portalLocked(world, p)) continue; // 鎖著的人孔：敵人不會開
       const nz = world.portals[p.link].zone;
       if (first.has(nz)) continue;
       const step = first.get(z) ?? p;

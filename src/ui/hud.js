@@ -21,7 +21,7 @@ import { timeLeft, extractStatus, extractDefs } from '../sim/raid.js';
 import { Minimap } from '../render/minimap.js';
 import { carries } from '../sim/inventory.js';
 import { ENEMIES } from '../data/enemies.js';
-import { zoneOf, outsidePos } from '../sim/zones.js';
+import { zoneOf, outsidePos, inSewer } from '../sim/zones.js';
 import { nextPortal } from '../sim/portals.js';
 import { SPECIALS } from '../data/specials.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
@@ -46,6 +46,14 @@ function navDist(world, p, e) {
   const a = outsidePos(world, p.x, p.y);
   const b = outsidePos(world, e.x, e.y);
   return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+// 到最近的下水道人孔多遠（0.57：在大樓裡就從大門外面算）
+function manholeDist(world, p) {
+  const a = outsidePos(world, p.x, p.y);
+  let best = Infinity;
+  for (const q of world.portals ?? []) if (q.kind === 'manhole' && q.zone === 0) best = Math.min(best, Math.hypot(q.ax - a.x, q.ay - a.y));
+  return best;
 }
 
 // 開這個鎖的鑰匙叫什麼
@@ -663,7 +671,8 @@ export class Hud {
         const s = extractStatus(world, i);
         const dist = Math.round(navDist(world, p, e));
         let info = '';
-        if (s.state === 'open') info = s.left !== null ? `${dist} m　剩 ${Math.ceil(s.left)} 秒` : e.type === 'key' ? `${dist} m（有鑰匙）` : `${dist} m`;
+        if (s.state === 'open' && e.via === 'sewer' && !inSewer(world, p.x, p.y)) info = `在下水道裡（人孔 ${Math.round(manholeDist(world, p))} m）`; // 0.57
+        else if (s.state === 'open') info = s.left !== null ? `${dist} m　剩 ${Math.ceil(s.left)} 秒` : e.type === 'key' ? `${dist} m（有鑰匙）` : `${dist} m`;
         else if (s.state === 'closed') info = e.type === 'random' ? '這一局沒開' : '今天沒有了';
         else if (e.type === 'train') info = `${clock(s.at - world.time)} 後${e.arrive ?? '進站'}`;
         else if (e.type === 'timed') info = `${clock(s.at - world.time)} 後直升機來`;
@@ -905,9 +914,11 @@ export function promptText(target, world) {
   else if (target.kind === 'door') text = target.open ? 'E　關門' : 'E　開門';
   else if (target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
   else if (target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
+  else if (target.kind === 'portal' && target.locked) text = target.key ? `E　打開人孔蓋下去（${ITEMS[target.key].name}，用掉）` : `人孔蓋鎖住了：要「${lockKeyName(target.portal.lock)}」`; // 下水道（0.57）
   else if (target.kind === 'portal') text = target.portal.zone === 0 ? `E　進入${target.portal.label}` : `E　${target.portal.label}`;
   else if (target.kind === 'trader') text = 'E　和商人交易';
   else if (target.kind === 'bench') text = 'E　工作檯（修理・改造・配件・做子彈・分解・升級）';
+  else if (target.kind === 'reloader') text = 'E　裝彈台（用身上的火藥做子彈）';
   else if (target.kind === 'exit') text = 'E　出發';
   else if (target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
   else if (target.kind === 'rangeTarget') text = `E　換靶子的護甲（現在：${target.cls ? `${target.cls} 級` : '沒有'}）`;

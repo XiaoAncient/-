@@ -1,0 +1,210 @@
+import { F, B } from './tiles.js';
+import { Rng } from './rng.js';
+
+// 城市下水道（0.57）：市區的地下。和大樓的室內一樣畫在地圖東邊另外一塊（一個 zone），街上的三個人孔蓋 ↔ 下水道的三個爬梯（mapgen_city.js）。
+// 5 × 4 個路口（匯流井），路口之間是通道（寬 7：兩邊各 2 格走道、中間 3 格汙水溝，走在汙水裡很慢、很吵）。
+// 每一局哪幾條通道有通、維修間和抽水站在哪裡不一樣（所有路口一定走得到）。
+// 固定的：三個爬梯（西北、西南、東南）、東邊的排水口（撤離點 E7，見 data/raid_city.js 的 SEWER_ORIGIN）、
+// 排水口西邊走私者的倉庫（菁英傭兵守著）、正中間的匯流大廳（中間一池深水）
+export const SEWER_W = 124;
+export const SEWER_H = 90;
+const NX = [8, 32, 56, 80, 104]; // 路口的中心（相對下水道的左上角）
+const NY = [8, 32, 56, 80];
+const TUN = 3; // 通道：中線往兩邊幾格
+const CH = 4; // 路口的井：中心往外幾格（9 × 9）
+export const SEWER_LADDERS = [[0, 0], [0, 3], [4, 3]]; // 爬梯在哪幾個路口（照順序接街上的人孔蓋）
+const HUB = [2, 2]; // 匯流大廳在哪個路口
+const HALL = { rx: 9, ry: 7 }; // 大廳：中心往外幾格（19 × 15）
+const EXIT = { x0: 110, y0: 27, x1: 121, y1: 37 }; // 排水口的房間（路口 (4, 1) 的東邊）
+export const SEWER_EXIT = { x: 116, y: 32 }; // 撤離點在下水道裡的位置（相對）
+const WAREHOUSE = [3, 1]; // 走私者的倉庫在哪一格（路口之間的格子，門朝北）
+const NO_ROOM = new Set(['1,1', '2,1', '1,2', '2,2']); // 大廳旁邊的格子不放房間
+
+// 在 (ox, oy) 蓋一座下水道。回傳爬梯、撤離點、房間、敵人（絕對座標）
+export function buildSewer(map, ox, oy, seed) {
+  const rng = new Rng((seed ^ 0x5e3e1d) >>> 0);
+  const open = new Uint8Array(SEWER_W * SEWER_H);
+  const inS = (x, y) => x >= 0 && y >= 0 && x < SEWER_W && y < SEWER_H;
+  const isOpen = (x, y) => inS(x, y) && open[y * SEWER_W + x] === 1;
+  const carve = (x, y, floor, block = B.NONE) => {
+    if (!inS(x, y)) return;
+    open[y * SEWER_W + x] = 1;
+    map.setFloor(ox + x, oy + y, floor);
+    map.setBlock(ox + x, oy + y, block);
+  };
+  const shuffle = (arr) => {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const k = rng.int(0, i);
+      [arr[i], arr[k]] = [arr[k], arr[i]];
+    }
+    return arr;
+  };
+
+  // 1) 哪幾條通道有通：隨機的生成樹（每個路口都走得到）再多開四成，繞得出圈子
+  const edgeKey = (i, j, h) => `${i},${j},${h ? 'h' : 'v'}`;
+  const edges = [];
+  for (let j = 0; j < NY.length; j++) {
+    for (let i = 0; i < NX.length; i++) {
+      if (i + 1 < NX.length) edges.push({ i, j, h: true }); // (i, j) — (i + 1, j)
+      if (j + 1 < NY.length) edges.push({ i, j, h: false }); // (i, j) — (i, j + 1)
+    }
+  }
+  shuffle(edges);
+  const parent = Array.from({ length: NX.length * NY.length }, (_, k) => k);
+  const find = (k) => (parent[k] === k ? k : (parent[k] = find(parent[k])));
+  const carved = new Set();
+  for (const e of edges) {
+    const a = find(e.j * NX.length + e.i);
+    const b = find((e.h ? e.j : e.j + 1) * NX.length + (e.h ? e.i + 1 : e.i));
+    if (a === b) continue;
+    parent[a] = b;
+    carved.add(edgeKey(e.i, e.j, e.h));
+  }
+  for (const e of edges) if (rng.chance(0.4)) carved.add(edgeKey(e.i, e.j, e.h));
+  carved.add(edgeKey(3, 1, true)); // 倉庫的門朝北：門前的通道一定有
+
+  // 2) 房間：倉庫固定；抽水站一間、維修間四間，放在其他的格子
+  const cells = [];
+  for (let j = 0; j < NY.length - 1; j++) for (let i = 0; i < NX.length - 1; i++) if (!NO_ROOM.has(`${i},${j}`) && !(i === WAREHOUSE[0] && j === WAREHOUSE[1])) cells.push([i, j]);
+  shuffle(cells);
+  const rooms = [{ kind: 'warehouse', cell: WAREHOUSE, size: [11, 11], side: 'n' }];
+  rooms.push({ kind: 'pump', cell: cells[0], size: [11, 9] });
+  for (let k = 1; k <= 4; k++) rooms.push({ kind: 'maint', cell: cells[k], size: [9, 7] });
+  // 房門朝向一條有通的通道（四邊都沒有就打通北邊那條）
+  const sideEdge = (i, j, s) => (s === 'n' ? edgeKey(i, j, true) : s === 's' ? edgeKey(i, j + 1, true) : s === 'w' ? edgeKey(i, j, false) : edgeKey(i + 1, j, false));
+  for (const r of rooms) {
+    if (r.side) continue;
+    const [i, j] = r.cell;
+    r.side = shuffle(['n', 's', 'w', 'e']).find((s) => carved.has(sideEdge(i, j, s))) ?? 'n';
+    carved.add(sideEdge(i, j, r.side));
+  }
+
+  // 3) 通道：兩邊走道（水泥）、中間汙水溝（淺水）
+  for (const k of carved) {
+    const [i, j, d] = k.split(',');
+    const ii = Number(i);
+    const jj = Number(j);
+    if (d === 'h') {
+      for (let x = NX[ii]; x <= NX[ii + 1]; x++) for (let dy = -TUN; dy <= TUN; dy++) carve(x, NY[jj] + dy, Math.abs(dy) <= 1 ? F.WATER : F.CONCRETE);
+    } else {
+      for (let y = NY[jj]; y <= NY[jj + 1]; y++) for (let dx = -TUN; dx <= TUN; dx++) carve(NX[ii] + dx, y, Math.abs(dx) <= 1 ? F.WATER : F.CONCRETE);
+    }
+  }
+  // 4) 路口的井（中間 3 × 3 是汙水，接起四個方向的水溝）、匯流大廳（中間一池深水）
+  for (let j = 0; j < NY.length; j++) {
+    for (let i = 0; i < NX.length; i++) {
+      if (i === HUB[0] && j === HUB[1]) continue;
+      for (let dy = -CH; dy <= CH; dy++) for (let dx = -CH; dx <= CH; dx++) carve(NX[i] + dx, NY[j] + dy, Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? F.WATER : F.CONCRETE);
+    }
+  }
+  const hx = NX[HUB[0]];
+  const hy = NY[HUB[1]];
+  for (let dy = -HALL.ry; dy <= HALL.ry; dy++) {
+    for (let dx = -HALL.rx; dx <= HALL.rx; dx++) {
+      const pool = Math.abs(dx) <= 3 && Math.abs(dy) <= 2;
+      carve(hx + dx, hy + dy, pool ? F.WATER : F.CONCRETE, pool && (Math.abs(dx) <= 2 && Math.abs(dy) <= 1) ? B.DEEP : B.NONE);
+    }
+  }
+
+  // 5) 房間：在格子中間，門朝著選好的那一邊，從門口往外挖到通道為止
+  const placed = [];
+  for (const r of rooms) {
+    const [i, j] = r.cell;
+    const bx0 = NX[i] + CH + 3;
+    const bx1 = NX[i + 1] - CH - 3;
+    const by0 = NY[j] + CH + 3;
+    const by1 = NY[j + 1] - CH - 3;
+    const [w, h] = r.size;
+    const x0 = Math.floor((bx0 + bx1 - w + 1) / 2);
+    const y0 = Math.floor((by0 + by1 - h + 1) / 2);
+    const room = { kind: r.kind, x0, y0, x1: x0 + w - 1, y1: y0 + h - 1 };
+    for (let y = room.y0; y <= room.y1; y++) for (let x = room.x0; x <= room.x1; x++) carve(x, y, F.CONCRETE);
+    const cx = Math.floor((room.x0 + room.x1) / 2);
+    const cy = Math.floor((room.y0 + room.y1) / 2);
+    const [dx, dy] = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[r.side];
+    let x = r.side === 'w' ? room.x0 - 1 : r.side === 'e' ? room.x1 + 1 : cx;
+    let y = r.side === 'n' ? room.y0 - 1 : r.side === 's' ? room.y1 + 1 : cy;
+    room.door = { x, y };
+    carve(x, y, F.CONCRETE, B.DOOR);
+    for (let k = 0; k < 10; k++) {
+      x += dx;
+      y += dy;
+      if (isOpen(x, y)) break;
+      carve(x, y, F.CONCRETE);
+    }
+    placed.push(room);
+  }
+  // 6) 排水口的房間：路口 (4, 1) 往東一條短短的通道；東邊的牆是鐵柵欄（外面是河）
+  for (let y = EXIT.y0; y <= EXIT.y1; y++) for (let x = EXIT.x0; x <= EXIT.x1; x++) carve(x, y, F.CONCRETE);
+  for (let y = NY[1] - 2; y <= NY[1] + 2; y++) for (let x = NX[4] + CH + 1; x < EXIT.x0; x++) carve(x, y, F.CONCRETE);
+  for (let y = NY[1] - 2; y <= NY[1] + 2; y++) carve(EXIT.x1 + 1, y, F.WATER, B.FENCE);
+
+  // 7) 牆：挖開的地方旁邊一圈是牆，其他照樣是全黑
+  for (let y = 0; y < SEWER_H; y++) {
+    for (let x = 0; x < SEWER_W; x++) {
+      if (isOpen(x, y)) continue;
+      let near = false;
+      for (let yy = y - 1; yy <= y + 1 && !near; yy++) for (let xx = x - 1; xx <= x + 1; xx++) if (isOpen(xx, yy)) near = true;
+      if (near) {
+        map.setFloor(ox + x, oy + y, F.CONCRETE);
+        map.setBlock(ox + x, oy + y, B.WALL);
+      }
+    }
+  }
+
+  // 8) 爬梯：路口的井的西北角；站的位置在旁邊
+  const ladders = SEWER_LADDERS.map(([i, j]) => {
+    const x = NX[i] - CH + 1;
+    const y = NY[j] - CH + 1;
+    map.setBlock(ox + x, oy + y, B.MANHOLE);
+    return { x: ox + x, y: oy + y, ax: ox + x + 1.5, ay: oy + y + 0.5 };
+  });
+
+  // 9) 箱子：倉庫最多（保險箱、武器箱），抽水站、維修間、大廳的角落；路口的井偶爾有一個木箱
+  const put = (x, y, b) => {
+    if (isOpen(x, y) && map.getBlock(ox + x, oy + y) === B.NONE) map.setBlock(ox + x, oy + y, b);
+  };
+  const furnish = (room, list) => {
+    // 沿著牆的內側一圈，每隔一格放一個（門口旁邊不放）
+    const spots = [];
+    for (let x = room.x0; x <= room.x1; x++) spots.push([x, room.y0], [x, room.y1]);
+    for (let y = room.y0 + 1; y < room.y1; y++) spots.push([room.x0, y], [room.x1, y]);
+    const ok = spots.filter(([x, y]) => (x - room.x0 + y - room.y0) % 2 === 0 && Math.hypot(x - room.door.x, y - room.door.y) > 2.5);
+    shuffle(ok);
+    list.forEach((b, k) => ok[k] && put(ok[k][0], ok[k][1], b));
+  };
+  const KITS = {
+    warehouse: [B.RELOADER, B.SAFE, B.SAFE, B.GUNBOX, B.GUNBOX, B.CRATE, B.CRATE, B.CRATE, B.CABINET], // 裝彈台（0.57，reloader.js）
+    pump: [B.GUNBOX, B.CABINET, B.CABINET, B.MEDBOX, B.CRATE, B.CRATE],
+    maint: [B.CABINET, B.CRATE, B.CABINET],
+  };
+  for (const room of placed) {
+    const kit = [...KITS[room.kind]];
+    if (room.kind === 'maint' && rng.chance(0.5)) kit.push(B.MEDBOX);
+    furnish(room, kit);
+  }
+  for (const [dx, dy, b] of [[-HALL.rx, -HALL.ry, B.SAFE], [HALL.rx, -HALL.ry, B.GUNBOX], [-HALL.rx, HALL.ry, B.MEDBOX], [HALL.rx, HALL.ry, B.CRATE]]) put(hx + dx, hy + dy, b);
+  put(EXIT.x0, EXIT.y0, B.CRATE);
+  for (let j = 0; j < NY.length; j++) {
+    for (let i = 0; i < NX.length; i++) {
+      if ((i === HUB[0] && j === HUB[1]) || SEWER_LADDERS.some(([a, b]) => a === i && b === j) || !rng.chance(0.35)) continue;
+      put(NX[i] + (rng.chance(0.5) ? CH : -CH), NY[j] + (rng.chance(0.5) ? CH : -CH), B.CRATE);
+    }
+  }
+
+  // 10) 敵人：排水口兩個、倉庫兩個菁英傭兵（守著）。下水道的怪物、Boss 在 0.58
+  const wh = placed.find((r) => r.kind === 'warehouse');
+  const spawns = [
+    { type: 'elite', x: ox + EXIT.x0 + 3.5, y: oy + EXIT.y0 + 2.5, angle: Math.PI, guard: true },
+    { type: 'elite', x: ox + EXIT.x0 + 3.5, y: oy + EXIT.y1 - 1.5, angle: Math.PI, guard: true },
+    { type: 'elite', x: ox + wh.door.x + 0.5, y: oy + wh.door.y + 2.5, angle: -Math.PI / 2, guard: true },
+    { type: 'elite', x: ox + (wh.x0 + wh.x1) / 2 + 2.5, y: oy + wh.y1 - 1.5, angle: -Math.PI / 2 },
+  ];
+  return {
+    ladders,
+    exit: { x: ox + SEWER_EXIT.x + 0.5, y: oy + SEWER_EXIT.y + 0.5 },
+    hall: { x: ox + hx + 0.5, y: oy + hy + 0.5 },
+    rooms: placed.map((r) => ({ kind: r.kind, x: ox + r.x0, y: oy + r.y0, w: r.x1 - r.x0 + 1, h: r.y1 - r.y0 + 1 })),
+    spawns,
+  };
+}

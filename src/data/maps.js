@@ -23,7 +23,7 @@ export const MAPS = {
   city: {
     id: 'city', name: '市區', w: 220, h: 220, spawns: CITY_SPAWNS, extracts: CITY_EXTRACTS, raidTime: RAID_TIME,
     desc: '被封鎖的城市：最難、好東西最多。棋盤式的大街，到處是廢車和路障；南邊是河。',
-    notes: ['大樓（公司大樓、百貨公司、醫院、精神病院、警察局、大學教學大樓）：大門按 E 進去，樓梯按 E 上下樓', '公司大樓屋頂的直升機最後 5 分鐘才來', '南邊的河只有大橋過得去；碼頭的船定時來'],
+    notes: ['大樓（公司大樓、百貨公司、醫院、精神病院、警察局、大學教學大樓）：大門按 E 進去，樓梯按 E 上下樓', '公司大樓屋頂的直升機最後 5 分鐘才來', '南邊的河只有大橋過得去；碼頭的船定時來', '城市下水道：街上的人孔蓋要「下水道鑰匙」（傭兵指揮官一定有）；裡面很暗、好東西很多，排水口可以撤離'],
     scavKeys: ['key_armory', 'key_pharmacy', 'key_subway'],
     // 最難的地圖：傭兵穿 3～5 級的防彈衣（精英傭兵 5、6 級，見 data/enemies.js）
     mercGear: { armor: { armor_military: 50, armor_heavy: 35, armor_assault: 15 }, helmet: { helmet_police: 25, helmet_military: 55, helmet_visor: 20 } },

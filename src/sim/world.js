@@ -4,7 +4,7 @@ import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
 import { updateBullets } from './combat.js';
 import { makeItem } from './inventory.js';
-import { setupContainers, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles, rollExtras } from './containers.js';
+import { setupContainers, setupSewerContainers, rollMapFinds, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles, rollExtras } from './containers.js';
 import { NPC_THROW_MIX } from '../data/loot.js';
 import { pruneNoises } from './noise.js';
 import { updatePlayer } from './player.js';
@@ -135,6 +135,8 @@ export function createWorld(seed, custom, opts = {}) {
   rollNewFinds(world, new Rng((seed + 9191) >>> 0)); // 0.25 的新槍、榴彈發射器、40mm、新貴重品（獨立的亂數）
   rollMedMats(world, new Rng((seed + 3737) >>> 0)); // 0.39 做醫療品的素材（獨立的亂數）
   rollNeedles(world, new Rng((seed + 6363) >>> 0)); // 0.48 針劑（獨立的亂數）
+  rollMapFinds(world, new Rng((seed + 2929) >>> 0)); // 0.57 只有這張地圖才有的（市區保險箱的下水道鑰匙；獨立的亂數）
+  setupSewerContainers(world, new Rng((seed + 4343) >>> 0)); // 0.57 城市下水道的箱子：最後才加（額外的掉落另外擲，原本的東西都不變）
   setupRaid(world);
   return world;
 }
@@ -269,6 +271,7 @@ function rollDrops(world, loot, def, ammoId, spawn) {
   const items = def.carry ? rollNpcCarry(world, loot, def.ammoDrop ? null : ammoId, CARRY[def.carry]) : [];
   if (def.ammoDrop) items.unshift(makeItem(world, def.ammoDrop.id, loot.int(def.ammoDrop.n[0], def.ammoDrop.n[1])));
   for (const d of [...(def.drops ?? []), ...(spawn.drops ?? [])]) if (loot.float() < d.chance) items.push(makeItem(world, d.id, d.n ? loot.int(d.n[0], d.n[1]) : 1));
+  for (const id of def.sure ?? []) items.push(makeItem(world, id, 1)); // 0.57 傭兵指揮官的下水道鑰匙
   // 拾荒者：很少數身上有某個上鎖房間的鑰匙（不知道從哪撿來的）
   const keys = world.mapDef?.scavKeys ?? SCAV_KEYS;
   if (def === ENEMIES.scav && loot.chance(SCAV_KEY_CHANCE) && keys.length) items.push(makeItem(world, keys[loot.int(0, keys.length - 1)], 1)); // 市區還沒有鑰匙

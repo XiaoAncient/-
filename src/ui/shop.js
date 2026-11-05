@@ -15,10 +15,12 @@ import { readTabs, mapPage, guidePage } from './reader.js';
 import { insurable, premium, carried, insuredCount, insure, uninsure, claimInsurance, insMax, insRate } from '../sim/insurance.js';
 import { usedSlots } from '../sim/stash.js';
 import { TestPanel } from './testpanel.js';
+import { fieldRecipe, carriedCount, nearReloader, FIELD } from '../sim/reloader.js';
 
 // 安全屋的面板：和商人交易（trade）、工作檯（bench：修理、升級安全屋）。
 // 安全屋是這台電腦自己跑的（不連線），面板直接改玩家的背包、倉庫和錢，改完由 main.js 存檔。
 // 測試房間的面板（test）也畫在這個框裡（內容在 ui/testpanel.js）
+// 野外的裝彈台（reload，0.57）也是：按「做」只是送出指令（onField，main.js 排進這一步的動作），房主檢查過才做（連線也一樣）
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -71,6 +73,7 @@ export class ShopUI {
       this.world = sub;
       this.test.reset(sub);
     }
+    if (mode === 'reload') this.station = { x: sub.x, y: sub.y }; // 裝彈台那一格
     this.root.hidden = false;
     this.sig = '';
     this.say('');
@@ -91,6 +94,17 @@ export class ShopUI {
   update(world, profile) {
     this.world = world;
     this.profile = profile;
+    if (this.open && this.mode === 'reload') {
+      const p = world.player;
+      // 走開了、倒地、死了、撤離了：關掉
+      if (!p || p.dead || p.downed || p.result || world.safehouse || !nearReloader(world, p, this.station.x, this.station.y)) return this.close();
+      const sig = JSON.stringify([...p.inv, ...(p.secure ?? [])].map((s) => [s.id, s.n]));
+      if (sig !== this.sig) {
+        this.sig = sig;
+        this.render();
+      }
+      return;
+    }
     if (this.open && this.mode === 'test') {
       if (!world.test) return this.close(); // 離開測試房間了
       const sig = this.test.sig(world);
@@ -148,6 +162,14 @@ export class ShopUI {
     if (this.mode === 'test') {
       this.hideTip();
       return this.test.render(E, this.world);
+    }
+    if (this.mode === 'reload') {
+      this.hideTip();
+      E.title.textContent = '裝彈台';
+      E.money.textContent = '';
+      E.body.replaceChildren(this.fieldCraftList());
+      E.help.textContent = `野外做子彈不用錢，但火藥要安全屋的 ${FIELD.powderMul} 倍（碳化鎢彈芯一樣）　素材先從背包拿，不夠再從安全包拿　做好的放進背包　做的時候有一點聲音　ESC 或 E 關閉`;
+      return;
     }
     const p = this.world.player;
     const stash = this.world.stash;
@@ -367,7 +389,7 @@ export class ShopUI {
       const l1 = u.levels[0];
       list.append(el('div', 'bench-cost', `還沒有${u.name}：到「升級安全屋」分頁蓋（${[money(l1.money), ...Object.entries(l1.mats).map(([id, n]) => `${ITEMS[id].name} ${n}`)].join('、')}）`));
     }
-    list.append(el('div', 't-desc', '火藥：木箱、藏匿點、武器箱偶爾有，拾荒者、傭兵身上也有；炸藥庫、火藥庫裡最多。碳化鎢彈芯：傭兵身上偶爾有，祠主、工頭一定有，炸藥庫、火藥庫內室的武器箱也可能有。'));
+    list.append(el('div', 't-desc', '火藥：木箱、藏匿點、武器箱常常有，拾荒者、傭兵、狙擊手身上也有；炸藥庫、火藥庫裡最多。碳化鎢彈芯：傭兵、狙擊手身上偶爾有，祠主、工頭、王牌狙擊手一定有，武器箱偶爾有，炸藥庫、火藥庫內室的武器箱更常有。地圖上也有裝彈台（炸藥庫、火藥庫、獵人小屋、槍械店、下水道的倉庫），可以用身上的火藥做子彈。'));
     // 身上、背包、倉庫裡有的槍用哪些口徑
     const guns = [...p.weapons, ...p.inv, ...stash.items].filter((s) => s && Object.hasOwn(WEAPONS, s.id));
     const mine = new Set(guns.map((g) => WEAPONS[g.id].caliber));
@@ -397,6 +419,43 @@ export class ShopUI {
       btn.dataset.kind = 'craft';
       btn.dataset.id = id;
       btn.disabled = !ok;
+      row.append(btn);
+      list.append(row);
+    }
+    return list;
+  }
+
+  // 野外的裝彈台（0.57）：身上（背包＋安全包）的素材夠就做得出來；自己的槍用的口徑排前面
+  fieldCraftList() {
+    const p = this.world.player;
+    const list = el('div', 'bench-list');
+    const have = (id) => carriedCount(p, id);
+    list.append(el('div', 'bench-cost', `身上有：火藥 ${have('loot_powder')}　碳化鎢彈芯 ${have('loot_core')}（背包＋安全包）`));
+    const mine = new Set([...p.weapons, ...p.inv].filter((s) => s && Object.hasOwn(WEAPONS, s.id)).map((g) => WEAPONS[g.id].caliber));
+    const calibers = [...new Set(Object.values(AMMO).map((a) => a.caliber))];
+    const ids = Object.keys(AMMO_RECIPES).filter((id) => fieldRecipe(id));
+    ids.sort((a, b) => {
+      const ca = AMMO[a].caliber;
+      const cb = AMMO[b].caliber;
+      if (mine.has(ca) !== mine.has(cb)) return mine.has(ca) ? -1 : 1;
+      if (ca !== cb) return calibers.indexOf(ca) - calibers.indexOf(cb);
+      return AMMO[a].tier - AMMO[b].tier;
+    });
+    for (const id of ids) {
+      const r = fieldRecipe(id);
+      const d = ITEMS[id];
+      const row = el('div', `bench-row${mine.has(AMMO[id].caliber) ? '' : ' dim'}`);
+      row.append(this.cell({ id, n: r.n }, { kind: 'recipe', id, n: String(r.n) }));
+      const info = el('div', 'bench-info');
+      const name = el('div', 'bench-name', `${d.name} ×${r.n}`);
+      name.style.color = RARITY[d.rarity].color;
+      info.append(name, el('div', '', `穿甲 ${AMMO[id].pen}　身上有 ${have(id)} 發`));
+      info.append(el('div', 'bench-cost', Object.entries(r.mats).map(([m, n]) => `${ITEMS[m].name} ${have(m)}/${n}`).join('、')));
+      row.append(info);
+      const btn = el('button', 'bench-go', '做');
+      btn.dataset.kind = 'fieldcraft';
+      btn.dataset.id = id;
+      btn.disabled = Object.entries(r.mats).some(([m, n]) => have(m) < n);
       row.append(btn);
       list.append(row);
     }
@@ -582,6 +641,10 @@ export class ShopUI {
       if (this.world.test) this.test.click(t, this.world);
       this.sig = ''; // 馬上重畫
       if (this.open) this.update(this.world, this.profile);
+      return;
+    }
+    if (this.mode === 'reload') {
+      if (t.dataset.kind === 'fieldcraft' && !t.disabled && this.onField) this.onField({ op: 'craftAmmo', id: t.dataset.id, x: this.station.x, y: this.station.y });
       return;
     }
     const p = this.world.player;

@@ -38,6 +38,9 @@ const BLOCK_COLOR = {
   [B.VOID]: [8, 9, 10],
   [B.ENTRANCE]: [210, 170, 90],
   [B.STAIRS]: [170, 160, 130],
+  [B.MANHOLE]: [150, 170, 120],
+  [B.MANHOLE_LOCKED]: [120, 110, 100],
+  [B.RELOADER]: [200, 150, 70],
   // 殭屍模式：窗戶（木板）、堵住的門、牆上的槍、神秘箱
   ...Object.fromEntries(Array.from({ length: 7 }, (_, n) => [B.BOARDS_0 + n, [150 - n * 6, 120 + n * 6, 80]])),
   [B.BUYDOOR]: [200, 70, 50],

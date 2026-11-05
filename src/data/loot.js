@@ -63,31 +63,31 @@ export const FIND_WEAPON_MUL = { forest: 0.6, mine: 1, city: 1.4 };
 //   EXTRA_LOOT：每個容器（空的也算）　SITE_LOOT：炸藥庫、火藥庫建築裡的容器（保險箱不算）　EXTRA_DROPS：敵人身上
 //   每一筆：{ id, chance, n: [最少, 最多] }
 export const EXTRA_LOOT = {
-  crate: [{ id: 'loot_powder', chance: 0.12, n: [1, 2] }],
-  stash: [{ id: 'loot_powder', chance: 0.1, n: [1, 2] }],
-  gunbox: [{ id: 'loot_powder', chance: 0.4, n: [2, 4] }, { id: 'pistol_silenced', chance: 0.008, n: [1, 1] }],
+  crate: [{ id: 'loot_powder', chance: 0.16, n: [1, 2] }], // 0.57：火藥、碳化鎢彈芯大約多三成
+  stash: [{ id: 'loot_powder', chance: 0.13, n: [1, 2] }],
+  gunbox: [{ id: 'loot_powder', chance: 0.52, n: [2, 4] }, { id: 'loot_core', chance: 0.04, n: [1, 1] }, { id: 'pistol_silenced', chance: 0.008, n: [1, 1] }],
   safe: [{ id: 'pistol_silenced', chance: 0.008, n: [1, 1] }],
 };
 export const SITE_LOOT = {
   bunker: {
     crate: [{ id: 'loot_powder', chance: 1, n: [2, 4] }],
     cabinet: [{ id: 'loot_powder', chance: 1, n: [2, 4] }],
-    gunbox: [{ id: 'loot_powder', chance: 1, n: [2, 4] }, { id: 'loot_core', chance: 0.25, n: [1, 1] }],
+    gunbox: [{ id: 'loot_powder', chance: 1, n: [2, 4] }, { id: 'loot_core', chance: 0.33, n: [1, 1] }],
   },
   magazine: {
     crate: [{ id: 'loot_powder', chance: 1, n: [2, 4] }],
     cabinet: [{ id: 'loot_powder', chance: 1, n: [2, 4] }],
-    gunbox: [{ id: 'loot_powder', chance: 1, n: [2, 4] }, { id: 'loot_core', chance: 0.25, n: [1, 1] }],
+    gunbox: [{ id: 'loot_powder', chance: 1, n: [2, 4] }, { id: 'loot_core', chance: 0.33, n: [1, 1] }],
   },
 };
 // 拿槍的敵人（拾荒者、傭兵、祠主、工頭）身上一定有繃帶：1 個或 2 個（各一半）
 const BANDAGE2 = { id: 'med_bandage', chance: 1, n: [1, 2] };
 export const EXTRA_DROPS = {
-  scav: [{ id: 'loot_powder', chance: 0.15, n: [1, 1] }, BANDAGE2],
-  merc: [{ id: 'loot_powder', chance: 0.5, n: [1, 2] }, { id: 'loot_core', chance: 0.1, n: [1, 1] }, { id: 'pistol_silenced', chance: 0.03, n: [1, 1] }, BANDAGE2],
+  scav: [{ id: 'loot_powder', chance: 0.2, n: [1, 1] }, BANDAGE2],
+  merc: [{ id: 'loot_powder', chance: 0.65, n: [1, 2] }, { id: 'loot_core', chance: 0.13, n: [1, 1] }, { id: 'pistol_silenced', chance: 0.03, n: [1, 1] }, BANDAGE2],
   boss: [{ id: 'loot_core', chance: 1, n: [1, 1] }, BANDAGE2],
   foreman: [{ id: 'loot_core', chance: 1, n: [1, 1] }, BANDAGE2],
-  sniper: [{ id: 'loot_powder', chance: 0.5, n: [1, 2] }, BANDAGE2], // 0.56 狙擊手
+  sniper: [{ id: 'loot_powder', chance: 0.65, n: [1, 2] }, { id: 'loot_core', chance: 0.13, n: [1, 1] }, BANDAGE2], // 0.56 狙擊手
   sniperboss: [{ id: 'loot_core', chance: 1, n: [1, 1] }, BANDAGE2],
   zombie: [{ id: 'med_bandage', chance: 0.5, n: [1, 1] }], // 霧屍：一半的機率有 1 個繃帶
 };
@@ -233,6 +233,19 @@ export const FIND_DROPS = {
   boss: [one('rifle_mil', 0.1), one('loot_luxwatch', 0.25)],
   foreman: [one('rifle_mil', 0.1), one('loot_luxwatch', 0.25)],
   sniper: [one('loot_phone', 0.08), one('loot_laptop', 0.03)],
+};
+
+// 0.57 城市下水道：箱子裡的東西比較好、比較多（另外擲，用自己的亂數，市區地上的箱子不變）。
+//   rarity：木箱、櫃子、醫療櫃、武器箱的稀有度　safe：保險箱的稀有度　extra：每個箱子最多多幾件　emptyMul：空箱的機率 ×
+export const SEWER_LOOT = {
+  rarity: { common: 8, uncommon: 27, rare: 38, epic: 21, legendary: 6 },
+  safe: { common: 0, uncommon: 0, rare: 40, epic: 45, legendary: 15 },
+  extra: 1,
+  emptyMul: 0.3,
+};
+// 只有某張地圖才有的東西（另外擲，用自己的亂數）：市區地上的保險箱 3% 有下水道鑰匙（下水道裡的不算）
+export const MAP_FINDS = {
+  city: { safe: [{ id: 'key_sewer', chance: 0.03, n: [1, 1] }] },
 };
 
 // 0.48 針劑：另外擲（用自己的亂數，原本箱子、敵人身上的東西不會變）。每一筆 { chance 有沒有, n: [最少, 最多] 幾支, mix 抽哪一種的比重 }

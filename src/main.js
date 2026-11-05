@@ -6,7 +6,8 @@ import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
 import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor, TURRET, FLAME } from './sim/zombies.js';
 import { makeBeast } from './sim/beasts.js';
-import { combatant, addEntity } from './sim/entity.js';
+import { combatant, addEntity, hasTeam } from './sim/entity.js';
+import { downedMateNear } from './sim/player.js';
 import { startOvertime, spawnStaff } from './sim/overtime.js';
 import { loadFaces } from './render/otfaces.js';
 import { OT, OT_STAFF, LCD } from './data/overtime.js';
@@ -170,6 +171,7 @@ const predictor = new Predictor(); // 連線時自己的角色先動（0.53）
 let predSeq = -1; // 上次對齊的是第幾則畫面狀態
 const shop = new ShopUI(document.getElementById('shop'), icons);
 shop.onSay = (bad) => sound.ui(bad ? 'err' : 'ok'); // 商人、工作檯做完一件事：成功、不行的聲音
+shop.onField = (a) => inv.queue.push(a); // 野外的裝彈台（0.57）：做子彈的指令跟著這一步的輸入送出去（連線時房主檢查）
 shop.mapImage = mapImage; // 地圖桌：每張地圖的總覽圖
 shop.onTest = (what, opt) => {
   if (what === 'zombies') startTestZombies(opt); // 測試面板：開始殭屍模式的測試
@@ -407,6 +409,18 @@ function syncSafehouse(dt) {
   syncT = 1;
   syncProfile(world, profile);
   saveProfile();
+}
+
+// 野外的裝彈台（0.57）：面前是裝彈台就打開做子彈的面板
+function openReloader() {
+  const p = world.player;
+  if (world.safehouse || world.zm || shop.open || inv.open || !p || p.dead || p.downed || p.looting !== null) return;
+  if (hasTeam(world, p) && downedMateNear(world, p)) return; // 旁邊有倒地的隊友：E 是扶他
+  const t = findInteractable(world, p);
+  if (t && t.kind === 'reloader') {
+    shop.show('reload', t);
+    if (profile || shop.mode === 'reload') shop.update(world, profile);
+  }
 }
 
 // 安全屋裡按 E：商人、工作檯、出發的門
@@ -1379,6 +1393,7 @@ function startLoop() {
         }
         if (cmd.quick >= 0) quickUse(cmd.quick);
         cmd.actions = inv.drain();
+        if (cmd.interactPressed) openReloader(); // 野外的裝彈台：面板在這台電腦開（連線也一樣，不用等房主）
         if (mode === 'net') {
           if (net) predictor.push(world, net.sendInput(cmd), cmd); // 自己的角色先走一步（不等房主）
           // 自己的面向馬上跟著滑鼠轉（房主那邊也照這個方向開槍）
@@ -1407,7 +1422,7 @@ function startLoop() {
     guard(() => sound.update(world, dt, state !== 'title'));
     guard(() => {
       inv.update(world);
-      if (profile) shop.update(world, profile);
+      if (profile || shop.mode === 'reload') shop.update(world, profile); // 裝彈台（0.57）不用存檔
     });
     const uiOpen = inv.open || shop.open;
     // 開背包、面板時放開滑鼠讓你點物品；關掉時再鎖回去
@@ -1863,7 +1878,7 @@ function runAutotest() {
       inv.qedit = num('qedit', 0);
     }
     inv.update(world);
-    if (profile) shop.update(world, profile);
+    if (profile || shop.mode === 'reload') shop.update(world, profile);
     renderer.target = p.looting === null && !inv.open ? findInteractable(world, p) : null;
     hud.setPrompt(renderer.target, world);
     renderer.render(1, 0, mouse, debug);
@@ -1904,10 +1919,11 @@ function runAutotest() {
         const cmd = input.command(renderer, input.takePressed(), world.player.slot);
         if (cmd.quick >= 0) quickUse(cmd.quick);
         cmd.actions = inv.drain();
+        if (cmd.interactPressed) openReloader(); // 野外的裝彈台（和真正的遊戲一樣）
         stepWorld(world, cmd);
         dispatchEvents();
         inv.update(world);
-        if (profile) shop.update(world, profile);
+        if (profile || shop.mode === 'reload') shop.update(world, profile);
         renderer.render(1, SIM_DT, { x: VIEW_W / 2, y: VIEW_H / 2, inside: false }, debug);
         const p = world.player;
         const c = p.looting !== null ? world.containerById.get(p.looting) : null;

@@ -8,6 +8,7 @@ import { openDoor, closeDoor, unlockDoor } from './doors.js';
 import { fire, startReload, switchWeapon, swapHolster, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE, reviveTime, SELF_REVIVE } from './combat.js';
 import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems, makeItem } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
+import { craftAtStation } from './reloader.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
 import { startGenerator } from './raid.js';
 import { throwItem, THROW_KINDS } from './throwables.js';
@@ -373,6 +374,9 @@ export function applyAction(world, p, a) {
   const invIndex = Number.isInteger(a.uid) ? list.findIndex((s) => s.uid === a.uid) : -1;
   const it = invIndex >= 0 ? list[invIndex] : null;
   switch (a.op) {
+    case 'craftAmmo': // 野外的裝彈台（0.57）：站在旁邊、素材夠才做（reloader.js 檢查）
+      craftAtStation(world, p, a);
+      return;
     case 'take': {
       if (!looting || a.c !== looting.id || !Number.isInteger(a.uid)) return;
       const i = looting.items.findIndex((s) => s.uid === a.uid);

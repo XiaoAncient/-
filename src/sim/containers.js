@@ -1,6 +1,7 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, SEWER_LOOT, MAP_FINDS } from '../data/loot.js';
+import { inSewer } from './zones.js';
 import { ATTACHMENTS } from '../data/items.js';
 import { attFits } from '../data/attachments.js';
 import { B, CONTAINER_KIND, REACH_BLOCK } from './tiles.js';
@@ -56,11 +57,12 @@ export function rollItem(world, rng, cats, rarityTable) {
 }
 
 // 武器箱：第一件一定是槍；稀有度照地圖（林場好槍少、市區多）
-function rollContents(world, rng, kind) {
+// sewer：城市下水道裡的（0.57）：比較好、比較多、很少空的（SEWER_LOOT）
+function rollContents(world, rng, kind, sewer = false) {
   const t = CONTAINERS[kind];
-  if (rng.chance(t.empty)) return [];
-  const n = rng.int(t.count[0], t.count[1]);
-  const rarity = containerRarity(world, kind);
+  if (rng.chance(t.empty * (sewer ? SEWER_LOOT.emptyMul : 1))) return [];
+  const n = rng.int(t.count[0], t.count[1] + (sewer ? SEWER_LOOT.extra : 0));
+  const rarity = sewer ? (kind === 'safe' ? SEWER_LOOT.safe : SEWER_LOOT.rarity) : containerRarity(world, kind);
   const items = [];
   for (let i = 0; i < n; i++) items.push(rollItem(world, rng, i === 0 && t.first ? { [t.first]: 1 } : t.cats, rarity));
   return items;
@@ -257,9 +259,36 @@ export function setupContainers(world, rng) {
   for (let y = 0; y < map.h; y++) {
     for (let x = 0; x < map.w; x++) {
       const kind = CONTAINER_KIND[map.getBlock(x, y)];
-      if (!kind) continue;
+      if (!kind || inSewer(world, x + 0.5, y + 0.5)) continue; // 下水道的另外擲（setupSewerContainers）
       addContainer(world, { kind, x: x + 0.5, y: y + 0.5, tile: y * map.w + x, items: rollContents(world, rng, kind) });
     }
+  }
+}
+
+// 城市下水道的箱子（0.57）：東西比較好、比較多。開局時所有東西都擲完才加進來，額外的掉落（配件、素材、針劑…）用自己的亂數另外擲
+// （原本的箱子、敵人身上的東西都不變）
+export function setupSewerContainers(world, rng) {
+  const map = world.map;
+  const list = [];
+  for (let y = 0; y < map.h; y++) {
+    for (let x = 0; x < map.w; x++) {
+      const kind = CONTAINER_KIND[map.getBlock(x, y)];
+      if (!kind || !inSewer(world, x + 0.5, y + 0.5)) continue;
+      list.push(addContainer(world, { kind, x: x + 0.5, y: y + 0.5, tile: y * map.w + x, items: rollContents(world, rng, kind, true) }));
+    }
+  }
+  if (list.length) rollExtras(world, rng, { containers: list });
+}
+
+// 只有某張地圖才有的東西（MAP_FINDS，0.57）：市區地上的保險箱偶爾有下水道鑰匙
+export function rollMapFinds(world, rng) {
+  const table = MAP_FINDS[world.mapId];
+  if (!table) return;
+  const sites = (world.buildings ?? []).filter((b) => Object.hasOwn(SITE_REPLACE, b.name));
+  for (const c of world.containers) {
+    if (c.tile === undefined || !table[c.kind] || inSewer(world, c.x, c.y)) continue;
+    if (sites.some((q) => SITE_REPLACE[q.name][c.kind] && c.x > q.x && c.x < q.x + q.w && c.y > q.y && c.y < q.y + q.h)) continue; // 整箱只抽一次的（公司大樓的保險箱）：不加
+    for (const r of table[c.kind]) if (rng.chance(r.chance)) c.items.push(makeItem(world, r.id, rng.int(r.n[0], r.n[1])));
   }
 }
 
@@ -285,7 +314,7 @@ export function rollExtras(world, rng, { entities = [], containers = [] } = {}) 
     containers: { value: containers },
     nextUid: { get: () => world.nextUid, set: (v) => { world.nextUid = v; } },
   });
-  for (const pass of [rollAttachments, rollCraftLoot, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles]) pass(view, rng);
+  for (const pass of [rollAttachments, rollCraftLoot, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles, rollMapFinds]) pass(view, rng);
 }
 
 // 敵人身上帶的東西（生成時就決定好）：子彈和雜物；武器、護甲是身上裝備的那些
@@ -402,12 +431,15 @@ export function findInteractable(world, p) {
       }
       if (b === B.GENERATOR && !world.zm) consider({ kind: 'generator', x, y, started: world.raid ? world.raid.generatorAt >= 0 : false }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
       // 大樓的大門、樓梯（市區）：按 E 傳送到另一邊
-      if (b === B.ENTRANCE || b === B.STAIRS) {
+      if (b === B.ENTRANCE || b === B.STAIRS || b === B.MANHOLE || b === B.MANHOLE_LOCKED) {
         const portal = world.portalAt?.get(y * map.w + x);
-        if (portal) consider({ kind: 'portal', portal, x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+        // 下水道的人孔（0.57）：鎖著的要看身上有沒有鑰匙（提示用）
+        const lock = b === B.MANHOLE_LOCKED ? { locked: true, key: keyFor(p, portal?.lock)?.id ?? null } : {};
+        if (portal) consider({ kind: 'portal', portal, x, y, ...lock }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       }
       // 安全屋：工作檯、出發的門
       if (b === B.BENCH) consider({ kind: 'bench', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+      if (b === B.RELOADER && !world.safehouse) consider({ kind: 'reloader', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3); // 野外的裝彈台（0.57）：面板在這台電腦開（main.js）
       if (b === B.EXIT) consider({ kind: 'exit', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       if (b === B.MAPTABLE) consider({ kind: 'read', what: 'maps', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       if (b === B.BOARD) consider({ kind: 'read', what: 'guide', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);

@@ -9,6 +9,7 @@ import { generateMine } from './mapgen_mine.js';
 import { generateCity } from './mapgen_city.js';
 import { generateAsylum } from './mapgen_asylum.js';
 import { connectSpawns } from './mapfix.js';
+import { placeReloaders, RELOADER_SITES } from './reloader.js';
 
 export const MAP_W = 256;
 export const MAP_H = 256;
@@ -27,7 +28,9 @@ const RIVER = [[112, -2], [106, 30], [100, 62], [108, 95], [116, 118], [110, 150
 // 依地圖 id 產生地圖（data/maps.js）
 export function generateFor(mapId, seed) {
   if (mapId === 'asylum') return generateAsylum(seed);
-  return mapId === 'mine' ? generateMine(seed) : mapId === 'city' ? generateCity(seed) : generateMap(seed);
+  const gen = mapId === 'mine' ? generateMine(seed) : mapId === 'city' ? generateCity(seed) : generateMap(seed);
+  placeReloaders(gen, RELOADER_SITES[mapId] ?? []); // 0.57 野外的裝彈台
+  return gen;
 }
 
 export function generateMap(seed) {

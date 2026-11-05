@@ -17,6 +17,7 @@
 //   lurk：被打痛了（retreat 秒內受到 hurt 以上的傷害）先退進霧裡躲 hide 秒，再撲回來
 //   charge：蓄力衝撞（距離 min～max 格時，準備 windup 秒後以 speed 直線衝 time 秒；撞到人 damage，撞到牆暈 stun 秒；cooldown 秒才能再衝）
 // drops：死後身上一定（或有機率）有的東西（n：[最少, 最多] 幾個，沒寫就是 1 個）　desc：說明（物品清單、說明文件用）
+// sure：一定帶著的東西（不擲骰：後來才加的，原本身上的東西、後面的敵人都不會變）
 // kit：身上一定帶的投擲物（取代 grenades 的隨機手榴彈）　ammoDrop：身上帶的子彈改成這一種（取代用槍的子彈）　att：槍上一定裝的配件
 // sniper：狙擊手（src/sim/sniper.js）。scope／cone：狙擊鏡看多遠、角度多寬　aim：紅外線瞄滿幾秒才開槍　reaim：開過槍之後再瞄幾秒
 //   lead：提前量（1 = 照你跑的方向算準）　watch：你躲起來之後盯著那裡幾秒　scan：每個狙擊點站幾秒　close：幾格內就換位置　roam：沿著地圖給的路線巡邏整張地圖
@@ -59,13 +60,14 @@ export const ENEMIES = {
     grenades: 2,
   },
   commander: {
-    name: '傭兵指揮官', human: true, boss: true, hp: 240, skill: 'boss', carry: 'merc', desc: '市區公司大樓 3 樓的 Boss，身邊是精英傭兵。軍規突擊步槍、6 級重裝護甲、防彈面罩頭盔。被打到會帶著精英傭兵循著槍聲找你；看不到你也會朝子彈打過來的地方還擊。一定帶著機房的鑰匙。',
+    name: '傭兵指揮官', human: true, boss: true, hp: 240, skill: 'boss', carry: 'merc', desc: '市區公司大樓 3 樓的 Boss，身邊是精英傭兵。軍規突擊步槍、6 級重裝護甲、防彈面罩頭盔。被打到會帶著精英傭兵循著槍聲找你；看不到你也會朝子彈打過來的地方還擊。一定帶著機房的鑰匙和下水道鑰匙。',
     weapons: { rifle_mil: 100 },
     armor: { armor_juggernaut: 100 },
     helmet: { helmet_visor: 100 },
     ammoTier: { 2: 60, 3: 40 },
     grenades: 3,
     drops: [{ id: 'key_server', chance: 1 }, { id: 'loot_luxwatch', chance: 0.5 }],
+    sure: ['key_sewer'], // 0.57
   },
   // ---------- 0.56：狙擊手（每張地圖都有）、王牌狙擊手（市區的 Boss） ----------
   sniper: {
@@ -83,9 +85,9 @@ export const ENEMIES = {
   },
   sniperboss: {
     name: '王牌狙擊手', human: true, boss: true, hp: 200, skill: 'ace', carry: 'merc',
-    desc: '市區的 Boss。一個人沿著大街巡邏整張地圖，每走到一個路口就停下來用狙擊鏡掃視：比一般的狙擊手看得更遠、瞄得更快、更準，提前量也算得很準。被他盯上時身上一樣有紅外線，聽到槍聲就要閃。被打到會轉過來找你、丟煙霧彈換位置；靠近會丟閃光彈。身上有 10～12 發 .308 高穿甲彈。',
+    desc: '市區的 Boss。一個人沿著大街巡邏整張地圖，每走到一個路口就停下來用狙擊鏡掃視：比一般的狙擊手看得更遠、瞄得更快、更準，提前量也算得很準。穿 3 級軍用防彈衣、3 級軍用頭盔。被他盯上時身上一樣有紅外線，聽到槍聲就要閃。被打到會轉過來找你、丟煙霧彈換位置；靠近會丟閃光彈。身上有 10～12 發 .308 高穿甲彈。',
     weapons: { sniper_heavy: 100 },
-    armor: { armor_assault: 100 },
+    armor: { armor_military: 100 }, // 0.57：3 級（以前 5 級，太難打）
     helmet: { helmet_military: 100 },
     ammoTier: { 3: 100 },
     grenades: 0,

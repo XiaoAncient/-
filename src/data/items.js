@@ -1,5 +1,5 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
-// 共 142 件：武器 32、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 11、配件 8。
+// 共 143 件：武器 32、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 12、配件 8。
 // 另外還有殭屍模式專用的 14 件（zombieOnly：武器 9、彈藥 4、投擲物 1），帶不出殭屍模式。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
@@ -470,6 +470,7 @@ export const KEYS = {
   key_armory: { name: '軍械室鑰匙', lock: 'armory', area: '警察局', where: '市區警察局 2 樓的軍械室', rarity: 'rare', value: 2600, icon: 'key', desc: '警察局的鑰匙，上面打著編號。' },
   key_pharmacy: { name: '藥局鑰匙', lock: 'pharmacy', area: '醫院、精神病院', where: '市區醫院 1 樓的藥局', rarity: 'rare', value: 2400, icon: 'key', desc: '鑰匙圈上掛著紅十字的牌子。' },
   key_server: { name: '機房鑰匙', lock: 'server', area: '公司大樓', where: '市區公司大樓 3 樓的機房', rarity: 'epic', value: 5000, icon: 'key', desc: '傭兵指揮官一直帶在身上的電子鑰匙卡。' },
+  key_sewer: { name: '下水道鑰匙', lock: 'sewer', area: '下水道', where: '市區街上的下水道人孔蓋（三個，打開一個就好；打開之後這一局大家都能進出）', rarity: 'epic', value: 4500, icon: 'key', desc: '很重的人孔蓋鑰匙，上面刻著「市政府下水道工程處」。傭兵指揮官一直帶在身上，保險箱裡偶爾也有。' }, // 0.57
   key_subway: { name: '捷運隧道鑰匙', lock: 'subway', area: '捷運站', where: '市區捷運隧道盡頭的維修門（撤離點）', rarity: 'rare', value: 1800, icon: 'key', desc: '打開隧道盡頭的維修門，可以從那裡撤離。' },
 };
 

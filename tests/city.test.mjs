@@ -104,7 +104,7 @@ test('市區的世界：撤離點、局時照這張地圖；箱子裡沒有 Boss
   assert.equal(a.mapId, 'city');
   assert.equal(extractDefs(a), CITY_EXTRACTS);
   assert.equal(raidTime(a), MAPS.city.raidTime);
-  for (const c of a.containers) for (const it of c.items) assert.ok(!ITEMS[it.id].special, it.id);
+  for (const c of a.containers) for (const it of c.items) assert.ok(!ITEMS[it.id].special || it.id === 'key_sewer', it.id); // 0.57：保險箱偶爾有下水道鑰匙
   const sig = (w) => w.containers.map((c) => c.items.map((it) => it.id).join(',')).join('|') + w.entities.map((e) => `${e.type}@${e.x},${e.y}`).join('|');
   assert.equal(sig(a), sig(b));
   const types = {};

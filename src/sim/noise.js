@@ -1,5 +1,5 @@
 import { NOISE } from '../config.js';
-import { SOUNDPROOF } from './tiles.js';
+import { SOUNDPROOF, B } from './tiles.js';
 import { lineClear } from './visibility.js';
 import { zoneOf } from './zones.js';
 
@@ -16,8 +16,23 @@ export function emitNoise(world, x, y, radius, kind, sourceId, echo = false) {
 }
 
 // 大樓（市區）：裡面的聲音從大門傳到外面、傳到其他樓層；外面的聲音從大門傳進 1 樓。傳過去的聲音小一半（不會再傳）
+// 城市下水道（0.57）：很大一片，有好幾個出口：聲音照距離從附近的人孔傳上去、街上的聲音照距離從人孔傳下來；人孔蓋鎖著就傳不過去
 export const ECHO = 0.5;
+function closedManhole(world, p) {
+  const q = world.portals[p.link];
+  return p.kind === 'manhole' && (world.map.getBlock(p.x, p.y) === B.MANHOLE_LOCKED || (q !== undefined && world.map.getBlock(q.x, q.y) === B.MANHOLE_LOCKED));
+}
 function echoNoise(world, n) {
+  if (n.zone && world.zones[n.zone - 1]?.building === 'sewer') {
+    for (const p of world.portals) {
+      if (p.zone !== n.zone || closedManhole(world, p)) continue;
+      const r = (n.radius - Math.hypot(p.ax - n.x, p.ay - n.y)) * ECHO;
+      if (r < 3) continue;
+      const q = world.portals[p.link];
+      emitNoise(world, q.ax, q.ay, r, n.kind, n.sourceId, true);
+    }
+    return;
+  }
   if (n.zone) {
     const z = world.zones[n.zone - 1];
     const r = n.radius * ECHO;
@@ -29,7 +44,7 @@ function echoNoise(world, n) {
     return;
   }
   for (const p of world.portals) {
-    if (p.zone !== 0) continue;
+    if (p.zone !== 0 || closedManhole(world, p)) continue;
     const r = (n.radius - Math.hypot(p.ax - n.x, p.ay - n.y)) * ECHO;
     if (r < 3) continue;
     const q = world.portals[p.link];

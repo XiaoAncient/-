@@ -27,3 +27,9 @@ export function buildZoneGrid(map, zones) {
   });
   return g;
 }
+
+// 在不在城市下水道裡（0.57，市區的地下：很暗、看得比較近）
+export function inSewer(world, x, y) {
+  const z = zoneOf(world, x, y);
+  return z > 0 && world.zones[z - 1]?.building === 'sewer';
+}
