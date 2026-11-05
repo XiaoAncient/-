@@ -646,6 +646,17 @@ export class GameHost {
     // 火（汽油彈）：和煙一樣只送位置、時間、大小（不送是誰丟的）
     const fi = (world.fires ?? []).filter((f) => near(f.x, f.y, VIEW_RANGE + f.radius)).map((f) => [r3(f.x), r3(f.y), r3(f.t), f.dur, f.radius]);
     const sm = world.smokes.filter((s) => near(s.x, s.y, VIEW_RANGE + 8)).map((s) => [r3(s.x), r3(s.y), r3(s.t), s.dur, s.radius]);
+    // 狙擊手的紅外線（0.56）：線經過他附近的（同一個 zone）。最後一格：1 指著他、2 指著他看得到的人、0 沒指著人（不送是誰）。
+    // 指著他看不到的人：只送到牆（紅點不會停在牆後面、黑暗裡的人身上，不然等於告訴他那裡有人）
+    const lz = [];
+    for (const l of world.lasers ?? []) {
+      if (lz.length >= 16) break;
+      if (world.zoneGrid && zoneOf(world, l.x0, l.y0) !== vz) continue;
+      if (segDist(cx, cy, l) > VIEW_RANGE) continue;
+      const me = Boolean(view) && l.on === view.id;
+      const hid = l.on >= 0 && !me && !shown.has(l.on);
+      lz.push([r3(l.x0), r3(l.y0), r3(hid ? l.wx : l.x1), r3(hid ? l.wy : l.y1), me ? 1 : l.on >= 0 && !hid ? 2 : 0]);
+    }
     const cons = [];
     for (const c of world.containers) {
       if ((c.kind !== 'pile' && c.kind !== 'corpse') || !near(c.x, c.y, VIEW_RANGE)) continue;
@@ -684,6 +695,7 @@ export class GameHost {
     if (th.length) snap.th = th;
     if (sm.length) snap.sm = sm;
     if (fi.length) snap.fi = fi;
+    if (lz.length) snap.lz = lz;
     if (mapChanges.length) snap.mp = mapChanges;
     if (p) snap.me = this.encodeMe(sess, p);
     // 合作：左上角的隊友欄（每個人：名字、顏色、剩幾成血、狀態 0 好好的 1 倒地 2 死了 3 撤離了）。各自為戰不送（別人的血是秘密）
@@ -794,6 +806,14 @@ function otPct(e) {
   return Math.max(0, Math.min(100, Math.round((Math.max(0, e.hp) / Math.max(1, e.maxHp)) * 100)));
 }
 
+// 點到線段（紅外線）的距離
+function segDist(px, py, l) {
+  const dx = l.x1 - l.x0;
+  const dy = l.y1 - l.y0;
+  const t = Math.max(0, Math.min(1, ((px - l.x0) * dx + (py - l.y0) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(l.x0 + dx * t - px, l.y0 + dy * t - py);
+}
+
 // 角色：位置、面向、手上的武器（決定外觀）、揮砍動作、死亡、頭上的！／？
 export function encodeEntity(e) {
   const inst = e.slot === 2 ? e.melee : e.weapons[e.slot];
@@ -809,7 +829,7 @@ export function encodeEntity(e) {
     if (e.corpse) o.c = e.corpse;
   }
   if (e.kind === 'npc') {
-    if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt') o.s = 'c';
+    if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt' || e.state === 'relocate') o.s = 'c'; // relocate：狙擊手換位置
     else if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) o.s = 'q';
     if (e.type && e.type !== 'scav') o.t = e.type;
     if (e.bite || e.tbite) o.bt = r3((e.bite ?? e.tbite).t); // tbite：在打機槍塔（動作一樣）

@@ -484,12 +484,14 @@ export function generateMap(seed) {
   ]) add('zombie', x + 0.5, y + 0.5);
   // 霧中人（第二隻 Boss）：黑沼的破屋
   add('mistman', 34.5, 206.5);
+  // 0.56 狙擊手：吊橋附近、採石場、車站南邊（實際站的狙擊點在附近視野好的地方自己找，見 sniper.js）
+  for (const [x, y] of [[120, 118], [140, 72], [150, 190]]) add('sniper', x + 0.5, y + 0.5);
 
   // 暫時的出生點：依種子從規劃的出生點挑一個（階段 3 會依人數分配）
   const s = SPAWNS[new Rng((seed + 9) >>> 0).int(0, SPAWNS.length - 1)];
   // 空地上多放一些沙袋掩體（用另外的亂數，原本的地圖不變）
   sandbagNests(map, new Rng((seed + 777) >>> 0), 40, [...SPAWNS, ...EXTRACTS], npcSpawns);
   // 用槍的敵人附近也放（交火的時候用得到；用另外的亂數）
-  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...SPAWNS, ...EXTRACTS], map.w, (n) => ENEMIES[n.type ?? 'scav']?.human === true);
+  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...SPAWNS, ...EXTRACTS], map.w, (n) => ENEMIES[n.type ?? 'scav']?.human === true && !ENEMIES[n.type ?? 'scav'].sniper); // 狙擊手（0.56）旁邊不放：他們實際站的是附近的狙擊點（但一樣不會被別人的沙包圍住）
   return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks, regions: { marsh: marshMask } };
 }

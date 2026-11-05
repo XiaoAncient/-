@@ -16,7 +16,10 @@
 //   weave：衝過來時左右閃（amp 幅度、freq 快慢），比較難打中
 //   lurk：被打痛了（retreat 秒內受到 hurt 以上的傷害）先退進霧裡躲 hide 秒，再撲回來
 //   charge：蓄力衝撞（距離 min～max 格時，準備 windup 秒後以 speed 直線衝 time 秒；撞到人 damage，撞到牆暈 stun 秒；cooldown 秒才能再衝）
-// drops：死後身上一定（或有機率）有的東西　desc：說明（物品清單、說明文件用）
+// drops：死後身上一定（或有機率）有的東西（n：[最少, 最多] 幾個，沒寫就是 1 個）　desc：說明（物品清單、說明文件用）
+// kit：身上一定帶的投擲物（取代 grenades 的隨機手榴彈）　ammoDrop：身上帶的子彈改成這一種（取代用槍的子彈）　att：槍上一定裝的配件
+// sniper：狙擊手（src/sim/sniper.js）。scope／cone：狙擊鏡看多遠、角度多寬　aim：紅外線瞄滿幾秒才開槍　reaim：開過槍之後再瞄幾秒
+//   lead：提前量（1 = 照你跑的方向算準）　watch：你躲起來之後盯著那裡幾秒　scan：每個狙擊點站幾秒　close：幾格內就換位置　roam：沿著地圖給的路線巡邏整張地圖
 
 export const ENEMIES = {
   scav: { name: '拾荒者', human: true, hp: 80, carry: 'scav', desc: '到處都有。裝備普通，越弱的越不準；有的是固守崗位的哨兵（被打到會離開崗位找你一陣子）。' },
@@ -63,6 +66,34 @@ export const ENEMIES = {
     ammoTier: { 2: 60, 3: 40 },
     grenades: 3,
     drops: [{ id: 'key_server', chance: 1 }, { id: 'loot_luxwatch', chance: 0.5 }],
+  },
+  // ---------- 0.56：狙擊手（每張地圖都有）、王牌狙擊手（市區的 Boss） ----------
+  sniper: {
+    name: '狙擊手', human: true, hp: 90, skill: 'sniper', carry: 'merc',
+    desc: '每張地圖都有幾個。在附近幾個視野好的地方輪流站著，用狙擊鏡掃視：面向的方向很遠就看得到你（樹、灌木、煙擋得住）。被他盯上時你身上會有一條紅色的紅外線：瞄滿一段時間才開槍，而且會往你跑的方向多瞄一點——聽到槍聲就換方向或停下來，子彈要一下子才飛到。你躲起來他就盯著那裡等，不會追過來；靠太近會丟閃光彈、丟煙霧彈換位置。身上有 8～12 發 .308 穿甲彈、煙霧彈、閃光彈。',
+    weapons: { sniper_heavy: 100 },
+    armor: { armor_cloth: 30, armor_police: 45, armor_military: 25 },
+    helmet: { none: 45, helmet_hard: 30, helmet_police: 25 },
+    ammoTier: { 1: 50, 2: 50 },
+    grenades: 0,
+    kit: { throw_smoke: 2, throw_flash: 1 },
+    ammoDrop: { id: 'ammo_308_ap', n: [8, 12] },
+    att: { sight: 'att_scope' },
+    sniper: { scope: 40, cone: 36, aim: 1.6, reaim: 1, lead: 0.9, watch: 6, scan: [10, 16], close: 9 },
+  },
+  sniperboss: {
+    name: '王牌狙擊手', human: true, boss: true, hp: 200, skill: 'ace', carry: 'merc',
+    desc: '市區的 Boss。一個人沿著大街巡邏整張地圖，每走到一個路口就停下來用狙擊鏡掃視：比一般的狙擊手看得更遠、瞄得更快、更準，提前量也算得很準。被他盯上時身上一樣有紅外線，聽到槍聲就要閃。被打到會轉過來找你、丟煙霧彈換位置；靠近會丟閃光彈。身上有 10～12 發 .308 高穿甲彈。',
+    weapons: { sniper_heavy: 100 },
+    armor: { armor_assault: 100 },
+    helmet: { helmet_military: 100 },
+    ammoTier: { 3: 100 },
+    grenades: 0,
+    kit: { throw_smoke: 2, throw_flash: 2 },
+    ammoDrop: { id: 'ammo_308_hap', n: [10, 12] },
+    att: { sight: 'att_scope' },
+    sniper: { scope: 50, cone: 30, aim: 1.1, reaim: 0.7, lead: 1, watch: 9, scan: [8, 12], close: 9, roam: true },
+    drops: [{ id: 'sniper_mist', chance: 0.2 }, { id: 'loot_luxwatch', chance: 0.4 }],
   },
   director: {
     name: '發瘋的院長', beast: true, boss: true, desc: '市區精神病院 2 樓的 Boss。拿著骨鋸，跑得很快，被砍到很容易流血；被打痛了會躲進病房，再撲回來。被打到會循著槍聲追出來找你。身邊都是病患。一定帶著醫院藥局的鑰匙。',

@@ -554,6 +554,10 @@ export function applySnapshot(world, s, range = 42) {
   world.smokes = (Array.isArray(s.sm) ? s.sm : []).filter(Array.isArray).slice(0, 16).map(([x, y, t, dur, r]) => ({
     x: pos(x, 0, W), y: pos(y, 0, H), t: Math.max(0, Math.min(60, num(t))), dur: Math.max(1, Math.min(60, num(dur, 25))), radius: Math.max(0.5, Math.min(8, num(r, 4.5))),
   })).map((sm) => ({ ...sm, t: Math.min(sm.t, sm.dur) })); // 煙不會比持續時間還老（不然半徑變成負的）
+  // 狙擊手的紅外線（0.56）：最多 16 條，位置限制在地圖附近；壞掉的直接不要
+  world.lasers = (Array.isArray(s.lz) ? s.lz : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1]) && isNum(a[2]) && isNum(a[3])).slice(0, 16).map(([x0, y0, x1, y1, on]) => ({
+    x0: pos(x0, 0, W), y0: pos(y0, 0, H), x1: pos(x1, 0, W), y1: pos(y1, 0, H), on: on === 1 ? (p?.id ?? 0) : on === 2 ? 0 : -1,
+  }));
   // 火（汽油彈）：一樣限制數量、時間、大小；壞掉的位置直接不要
   world.fires = (Array.isArray(s.fi) ? s.fi : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 16).map(([x, y, t, dur, r]) => {
     const d = Math.max(1, Math.min(20, num(dur, 8)));

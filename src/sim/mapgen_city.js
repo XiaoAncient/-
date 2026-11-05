@@ -545,11 +545,16 @@ export function generateCity(seed) {
     ['mutant', 308, 98], // 捷運隧道
     ['zombie', 310, 66, key('key_subway', 0.12)], ['zombie', 307, 80, key('key_subway', 0.12)], ['zombie', 309, 112, key('key_subway', 0.12)], ['zombie', 306, 122, key('key_subway', 0.12)], ['zombie', 310, 130, key('key_subway', 0.12)],
   ]) add(type, x + 0.5, y + 0.5, extra);
+  // 0.56 狙擊手：中央公園、大學、醫院和精神病院中間（狙擊點在附近視野好的地方自己找，見 sniper.js）
+  for (const [x, y] of [[105, 105], [55, 55], [160, 150]]) add('sniper', x + 0.5, y + 0.5);
+  // 王牌狙擊手（Boss）：從市中心的路口開始，沿著大街的路口巡邏整張地圖（離玩家出生點太近、看得到出生點的路口不停，見 sniper.js 的 setupSniper）
+  const route = [[80, 80], [130, 80], [130, 30], [180, 30], [180, 80], [180, 130], [180, 180], [130, 130], [80, 180], [80, 130], [30, 130], [30, 80], [30, 30], [80, 30]];
+  add('sniperboss', route[0][0] + 0.5, route[0][1] + 0.5, { route: route.map(([x, y]) => [x + 0.5, y + 0.5]) });
 
   const s = CITY_SPAWNS[new Rng((seed + 9) >>> 0).int(0, CITY_SPAWNS.length - 1)];
   // 空地上多放一些沙袋掩體（用另外的亂數；只放在主地圖）
   sandbagNests(map, new Rng((seed + 777) >>> 0), 40, [...CITY_SPAWNS, ...CITY_EXTRACTS], npcSpawns, MAIN_W);
   // 用槍的敵人附近也放（交火的時候用得到；用另外的亂數）
-  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...CITY_SPAWNS, ...CITY_EXTRACTS], MAIN_W, (n) => ENEMIES[n.type ?? 'scav']?.human === true);
+  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...CITY_SPAWNS, ...CITY_EXTRACTS], MAIN_W, (n) => ENEMIES[n.type ?? 'scav']?.human === true && !ENEMIES[n.type ?? 'scav'].sniper); // 狙擊手（0.56）旁邊不放：他們實際站的是附近的狙擊點（但一樣不會被別人的沙包圍住）
   return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks, shells, zones, portals };
 }

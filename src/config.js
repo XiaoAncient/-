@@ -9,7 +9,7 @@ export const DEFAULT_SEED = 7331;
 // 同時在地上、飛行中的投擲物（含榴彈）上限（防止連線的人一直丟，拖慢房主）
 export const MAX_THROWABLES = 40;
 // 遊戲版本：區網連線時開房的人和加入的人必須一樣（不同版本的遊戲規則可能不同）
-export const GAME_VERSION = '0.55.0';
+export const GAME_VERSION = '0.56.0';
 
 export const PLAYER = {
   hp: 100,
@@ -75,6 +75,9 @@ export const NPC_SKILL = {
   strong: { name: '強', aimError: 2.5, opening: 3, react: 0.85, track: 8 },
   elite: { name: '菁英', aimError: 1.2, opening: 2, react: 0.7, track: 14 }, // 傭兵
   boss: { name: 'Boss', aimError: 0.6, opening: 1.5, react: 0.6, track: 20 }, // 祠主、工頭
+  // 0.56 狙擊手：用狙擊鏡瞄（開槍前紅外線要瞄滿一段時間，見 data/enemies.js 的 sniper），所以剛發現你不會更不準
+  sniper: { name: '狙擊手', aimError: 0.35, opening: 0, react: 0.8, track: 12 },
+  ace: { name: '王牌', aimError: 0.15, opening: 0, react: 0.6, track: 24 }, // 王牌狙擊手
 };
 
 export const CAMERA = {

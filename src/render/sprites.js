@@ -1065,6 +1065,8 @@ export function buildSprites() {
     zombie: { body: '#4a4f44', bodyDark: '#373b32', pack: '#2e2a24', hair: '#26261e', hairHi: '#3a3a30', skin: '#7f8f6c' }, // 霧屍
     elite: { body: '#24282d', bodyDark: '#191c20', pack: '#101214', hair: '#0c0c0c', hairHi: '#202020', skin: '#8a6a55' }, // 精英傭兵（黑色戰術服、頭套）
     commander: { body: '#3e3a2c', bodyDark: '#2c2920', pack: '#1a1814', hair: '#8a1e1e', hairHi: '#a83030', skin: '#9a7760' }, // 傭兵指揮官（紅色貝雷帽）
+    sniper: { body: '#4f5a3a', bodyDark: '#3b4429', pack: '#2c3220', hair: '#5d6a40', hairHi: '#727f4e', skin: '#8a6a55' }, // 狙擊手（偽裝服、草綠色的兜帽）
+    sniperboss: { body: '#3c4148', bodyDark: '#2b2f34', pack: '#191c20', hair: '#7a8a5a', hairHi: '#93a46c', skin: '#8a6a55' }, // 王牌狙擊手（灰色戰術服、偽裝兜帽）
     director: { body: '#d8d6cc', bodyDark: '#a8a69c', pack: '#7a2828', hair: '#9a9a96', hairHi: '#bcbcb8', skin: '#c8b0a0' }, // 發瘋的院長（沾血的白袍、白頭髮）
     patient: { body: '#8aa0b0', bodyDark: '#687e8e', pack: '#4a5a64', hair: '#3a3a36', hairHi: '#4a4a44', skin: '#b8a898' }, // 病患（淺藍色的病人服）
     // 殭屍模式
@@ -1115,6 +1117,8 @@ export function buildSprites() {
       foreman: byType((t) => soldier(PAL.foreman, t)),
       elite: byType((t) => soldier(PAL.elite, t)),
       commander: byType((t) => soldier(PAL.commander, t)),
+      sniper: byType((t) => soldier(PAL.sniper, t)),
+      sniperboss: byType((t) => soldier(PAL.sniperboss, t)),
       trader: { unarmed: soldier(PAL.trader, 'unarmed') },
     },
     // 蹲下的玩家（自己、別的玩家）
@@ -1144,7 +1148,7 @@ export function buildSprites() {
       ...Object.fromEntries(PC.map(([k, pal]) => [k, corpse(pal)])),
       player: corpse(PAL.player), npc: corpse(PAL.npc), rival: corpse(PAL.rival), merc: corpse(PAL.merc), boss: corpse(PAL.boss),
       zombie: corpse(PAL.zombie), dog: dogCorpse(), mistman: mistmanCorpse(), bear: bearCorpse(), foreman: corpse(PAL.foreman),
-      elite: corpse(PAL.elite), commander: corpse(PAL.commander), director: corpse(PAL.director), patient: corpse(PAL.patient), mutant: bearCorpse(MUTANT_COL),
+      elite: corpse(PAL.elite), commander: corpse(PAL.commander), sniper: corpse(PAL.sniper), sniperboss: corpse(PAL.sniperboss), director: corpse(PAL.director), patient: corpse(PAL.patient), mutant: bearCorpse(MUTANT_COL),
       runner: corpse(PAL.runner), crawler: corpse(PAL.crawler), bloater: corpse(PAL.bloater),
       spitter: corpse(PAL.spitter), armored: corpse(PAL.armored), screamer: corpse(PAL.screamer),
       tank: corpse(PAL.tank), jumper: corpse(PAL.jumper), grabber: corpse(PAL.grabber), shade: corpse(PAL.shade), snagger: corpse(PAL.snagger),
@@ -1154,7 +1158,7 @@ export function buildSprites() {
       aiwang: corpse(PAL.aiwang), ...Object.fromEntries(OT_STAFF.map((k) => [k, corpse(PAL[k])])),
     },
     gib: variants(6, gib),
-    bodyColor: { ...Object.fromEntries(PC.map(([k, pal]) => [k, pal.body])), player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body, tank: PAL.tank.body, jumper: PAL.jumper.body, grabber: PAL.grabber.body, shade: PAL.shade.body, snagger: PAL.snagger.body, armoredBare: PAL.armoredBare.body, fireman: PAL.fireman.body, butcher: PAL.butcher.body, plague: PAL.plague.body, summoner: PAL.summoner.body, giant: PAL.giant.body, stitch: PAL.stitch.body, stitchling: PAL.stitch.body, burner: PAL.burner.body, warden: PAL.warden.body, mistmother: PAL.mistmother.body, aiwang: PAL.aiwang.body, ...Object.fromEntries(OT_STAFF.map((k) => [k, PAL[k].body])) },
+    bodyColor: { ...Object.fromEntries(PC.map(([k, pal]) => [k, pal.body])), player: PAL.player.body, npc: PAL.npc.body, rival: PAL.rival.body, merc: PAL.merc.body, boss: PAL.boss.body, zombie: PAL.zombie.body, dog: '#5e4a34', mistman: '#a9aea8', bear: '#3a2a1e', foreman: '#b8862a', elite: PAL.elite.body, commander: PAL.commander.body, sniper: PAL.sniper.body, sniperboss: PAL.sniperboss.body, director: PAL.director.body, patient: PAL.patient.body, mutant: MUTANT_COL.fur, runner: PAL.runner.body, crawler: PAL.crawler.body, bloater: PAL.bloater.body, spitter: PAL.spitter.body, armored: PAL.armored.body, screamer: PAL.screamer.body, tank: PAL.tank.body, jumper: PAL.jumper.body, grabber: PAL.grabber.body, shade: PAL.shade.body, snagger: PAL.snagger.body, armoredBare: PAL.armoredBare.body, fireman: PAL.fireman.body, butcher: PAL.butcher.body, plague: PAL.plague.body, summoner: PAL.summoner.body, giant: PAL.giant.body, stitch: PAL.stitch.body, stitchling: PAL.stitch.body, burner: PAL.burner.body, warden: PAL.warden.body, mistmother: PAL.mistmother.body, aiwang: PAL.aiwang.body, ...Object.fromEntries(OT_STAFF.map((k) => [k, PAL[k].body])) },
     charShadow: shadow(14, 10, 5.5, 3.5, 80),
     tree: variants(4, (v) => blob(24, 9.4, 1.0, leaf, v + 1, '#0b100b')),
     treeShadow: shadow(24, 20, 10, 8, 90),

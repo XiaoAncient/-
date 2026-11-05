@@ -1,5 +1,5 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
-// 共 141 件：武器 31、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 11、配件 8。
+// 共 142 件：武器 32、近戰 4、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 9、鑰匙 11、配件 8。
 // 另外還有殭屍模式專用的 14 件（zombieOnly：武器 9、彈藥 4、投擲物 1），帶不出殭屍模式。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
@@ -222,6 +222,12 @@ export const WEAPONS = {
     name: '軍規突擊步槍', type: 'rifle', art: 'riflemil', rarity: 'legendary', noPool: true, caliber: '556', value: 11000, desc: '軍方規格的全自動步槍，後座力小到連射都打得準。',
     damage: 26, pellets: 1, rpm: 750, auto: true, mag: 30, reload: 2.0, // 60 Hz 下實際約 720（720 剛好在邊界上會變成 600）
     spread: 3.8, aimSpread: 0.9, recoil: 1.2, range: 55, noise: 58, speed: 90,
+  },
+  // 0.56：狙擊手、王牌狙擊手的槍（noPool：只有他們身上有）。子彈很重、飛得慢：遠處開槍，聽到槍聲還來得及閃
+  sniper_heavy: {
+    name: '重型狙擊槍', type: 'sniper', art: 'amr', rarity: 'epic', noPool: true, caliber: '308', value: 5600, desc: '狙擊手用的長槍管狙擊槍。射程最遠、一槍很重，槍聲大到整片都聽得到；彈頭很重、飛得比較慢，打遠處要算提前量。',
+    damage: 88, pellets: 1, rpm: 40, auto: false, mag: 5, reload: 3.4,
+    spread: 7, aimSpread: 0.25, recoil: 9, range: 75, noise: 95, speed: 60, moveMul: 0.9,
   },
   // ---------- 殭屍模式專用（zombieOnly：只有殭屍模式拿得到，帶不出殭屍模式） ----------
   // 霧光槍：射出發光的能量彈（energy），打到人、牆就小範圍爆開（不會傷到自己），沒有最短距離

@@ -232,7 +232,10 @@ function whereFound(d) {
     const carry = e.carry && rollChance(d, CARRY[e.carry].cats, CARRY[e.carry].rarity) > 0;
     // 投擲物：帶手榴彈的敵人每一個隨機是哪一種（拾荒者只有少數人帶）
     const throws = Object.hasOwn(NPC_THROW_MIX, d.id) && ((e.grenades ?? 0) > 0 || type === 'scav');
-    if (drop) out.push(`${e.name}身上（${drop.chance >= 1 ? '一定有' : pct(drop.chance)}）`);
+    // 0.56：一定帶的投擲物（kit）、身上帶的子彈（ammoDrop）、槍上一定裝的配件（att）
+    const fixed = e.kit?.[d.id] ? `${e.kit[d.id]} 個` : e.ammoDrop?.id === d.id ? `${e.ammoDrop.n[0]}～${e.ammoDrop.n[1]} 發` : Object.values(e.att ?? {}).includes(d.id) ? '槍上裝著' : null;
+    if (fixed) out.push(`${e.name}身上（${fixed}）`);
+    else if (drop) out.push(`${e.name}身上（${drop.chance >= 1 ? '一定有' : pct(drop.chance)}）`);
     else if (gear || carry || (type === 'scav' && ['pistol_old', 'smg_worn', 'shotgun_pump', 'shotgun_double', 'armor_cloth', 'armor_police', 'helmet_hard'].includes(d.id))) out.push(`${e.name}身上`);
     else if (throws) out.push(type === 'scav' ? `${e.name}身上（少數）` : `${e.name}身上`);
   }

@@ -13,6 +13,7 @@ import { zoneOf } from './zones.js';
 import { usePortal, nextPortal, followTrail } from './portals.js';
 import { say } from './voice.js';
 import { npcInject, updateStims } from './stims.js';
+import { updateSniper, sniperHear } from './sniper.js';
 
 // 拾荒者 AI。狀態：
 //   idle 站著張望 → patrol 在家附近閒晃
@@ -94,7 +95,13 @@ export function canSee(world, e, t) {
   const dx = t.x - e.x;
   const dy = t.y - e.y;
   const d = Math.hypot(dx, dy);
-  if (d > sightRange(t)) return false;
+  if (d > sightRange(t)) {
+    // 0.56 狙擊手的狙擊鏡：面向的窄角度裡看得很遠（一樣會被牆、樹、灌木、煙、沙包擋住）
+    const sc = e.scope;
+    if (!sc || d > sc.range || Math.abs(angleDiff(Math.atan2(dy, dx), e.angle)) > sc.half) return false;
+    if (coverHides(world.map, e.x, e.y, t)) return false;
+    return lineClear(world.map, OPAQUE, e.x, e.y, t.x, t.y) && !smokeBlocks(world, e.x, e.y, t.x, t.y);
+  }
   // 貼身範圍：背後也察覺得到，灌木、煙霧也藏不住。但蹲著的人在背後就察覺不到（可以偷偷摸過去背刺）
   const near = d <= NPC.nearRadius;
   if (near && !t.crouching) return lineClear(world.map, OPAQUE_NO_BUSH, e.x, e.y, t.x, t.y);
@@ -134,8 +141,10 @@ export function updateNpc(world, e, dt) {
   if (wasBlind) e.blindT = Math.max(0, e.blindT - dt);
   const bx = e.x;
   const by = e.y;
+  e.laser = null; // 狙擊手的紅外線：這一步有在瞄才打開（sniper.js）
 
-  hear(world, e);
+  if (e.sniper) sniperHear(world, e);
+  else hear(world, e);
   // 站在火裡：先跑出來（最優先）
   if (evadeFire(world, e, dt)) {
     const moved = Math.hypot(e.x - bx, e.y - by);
@@ -163,8 +172,18 @@ export function updateNpc(world, e, dt) {
     e.moveSpeed = 0;
     return;
   }
-  let { p, sees } = pickTarget(world, e);
+  const { p, sees } = pickTarget(world, e);
+  if (e.sniper) updateSniper(world, e, p, sees, dt); // 0.56：狙擊手（sniper.js）
+  else regular(world, e, p, sees, dt);
 
+  const moved = e.portalTick === world.tick ? 0 : Math.hypot(e.x - bx, e.y - by); // 走大門、樓梯傳送過去的不算走路
+  e.moveSpeed = moved / dt;
+  const floor = world.map.getFloor(Math.floor(e.x), Math.floor(e.y));
+  stepNoise(world, e, moved, (e.jogging ? NOISE.jog : NOISE.walk) * FLOOR_INFO[floor].noiseMul);
+}
+
+// 一般用槍的敵人（拾荒者、傭兵、Boss）：被打到、發現你、狀態
+function regular(world, e, p, sees, dt) {
   // 被玩家打到：立刻對付打他的人
   if (e.lastHitTime > e.handledHit) {
     e.handledHit = e.lastHitTime;
@@ -230,11 +249,6 @@ export function updateNpc(world, e, dt) {
     default:
       toIdle(world, e);
   }
-
-  const moved = e.portalTick === world.tick ? 0 : Math.hypot(e.x - bx, e.y - by); // 走大門、樓梯傳送過去的不算走路
-  e.moveSpeed = moved / dt;
-  const floor = world.map.getFloor(Math.floor(e.x), Math.floor(e.y));
-  stepNoise(world, e, moved, (e.jogging ? NOISE.jog : NOISE.walk) * FLOOR_INFO[floor].noiseMul);
 }
 
 // 站在火裡：找最近的一格「走得到的、火外面的空地」，照路走過去（牆角、兩團火中間、要開門也出得來）。
@@ -357,12 +371,12 @@ function skillOf(e) {
 // 投擲物：有帶、自己 20 秒內沒丟過、全場 5 秒內沒有別人丟過、距離夠（各種東西最近要隔多遠才丟）～14 格。
 // 閃光彈要在它的範圍外（9 格）才丟，不會閃到自己；汽油彈不要燒到自己
 const NADE = { cd: 20, global: 5, min: 4, err: 1.5 };
-const NPC_THROWS = { frag: { id: 'throw_frag', min: 4 }, molotov: { id: 'throw_molotov', min: 5 }, flash: { id: 'throw_flash', min: 11 } };
-function carriesThrow(e, kind) {
+const NPC_THROWS = { frag: { id: 'throw_frag', min: 4 }, molotov: { id: 'throw_molotov', min: 5 }, flash: { id: 'throw_flash', min: 11 }, smoke: { id: 'throw_smoke', min: 2 } }; // 煙霧彈：狙擊手換位置用（sniper.js）
+export function carriesThrow(e, kind) {
   return Boolean(e.inv) && e.inv.some((s) => s.id === NPC_THROWS[kind].id && s.n > 0);
 }
 // 這個情況要丟哪一種（kinds 裡挑身上有的、距離夠的；好幾種就隨機挑一種）。不能丟就是 null
-function pickThrow(world, e, x, y, kinds) {
+export function pickThrow(world, e, x, y, kinds) {
   if ((e.blindT ?? 0) > 0 || (e.nadeCd ?? 0) > 0 || !e.inv) return null;
   if (world.time - (world.npcNadeAt ?? -99) < NADE.global) return null;
   const d = Math.hypot(x - e.x, y - e.y);
@@ -374,8 +388,8 @@ function pickThrow(world, e, x, y, kinds) {
 // 逼你出來（你躲在掩體後、躲起來不見了）：手榴彈、汽油彈，夠遠的話閃光彈也可以
 const FLUSH = ['frag', 'molotov', 'flash'];
 // 落點至少要離自己多遠（閃光彈在範圍外、汽油彈燒不到自己）
-const NADE_SAFE = { frag: 3, molotov: 4, flash: 10 };
-function throwNade(world, e, x, y, kind = 'frag') {
+const NADE_SAFE = { frag: 3, molotov: 4, flash: 10, smoke: 1.5 };
+export function throwNade(world, e, x, y, kind = 'frag') {
   let tx = x + world.rng.range(-NADE.err, NADE.err);
   let ty = y + world.rng.range(-NADE.err, NADE.err);
   const safe = NADE_SAFE[kind] ?? 3;
@@ -808,7 +822,7 @@ function combatMove(world, e, sees, dt) {
 }
 
 // widen：散佈很大（盲射）時，射線兩邊每一格再多算幾格
-function allyInLine(world, e, dist, widen = 0) {
+export function allyInLine(world, e, dist, widen = 0) {
   const dx = Math.cos(e.angle);
   const dy = Math.sin(e.angle);
   for (const o of world.entities) {

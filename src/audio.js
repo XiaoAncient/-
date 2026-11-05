@@ -59,7 +59,7 @@ const GUN_REC = {
   smg_worn: { s: 'm45', rate: 0.96, vol: 0.75 }, smg_compact: { s: 'm45', rate: 1.06, vol: 0.72 }, smg_rapid: { s: 'ppsh', rate: 1.03, vol: 0.72 }, smg_45: { s: '1911', rate: 0.93, vol: 0.78 },
   rifle_ar: { s: 'ak', vol: 0.9 }, rifle_battle: { s: 'savage', rate: 0.9, vol: 0.95 }, rifle_556: { s: 'ar15', vol: 0.85 }, rifle_mil: { s: 'ar15', rate: 1.05, vol: 0.85 },
   rifle_carbine: { s: 'sks', rate: 1.03, vol: 0.9 }, rifle_marksman: { s: 'sks', rate: 0.9, vol: 0.92 }, rifle_dmr: { s: 'tikka', vol: 0.95 },
-  sniper_bolt: { s: 'mosin', vol: 1 }, sniper_single: { s: 'arisaka', vol: 1 }, sniper_mist: { s: '1917', rate: 1.04, vol: 0.75 },
+  sniper_bolt: { s: 'mosin', vol: 1 }, sniper_single: { s: 'arisaka', vol: 1 }, sniper_mist: { s: '1917', rate: 1.04, vol: 0.75 }, sniper_heavy: { s: '1917', rate: 0.82, vol: 1 },
   lmg_556: { s: 'ar15', rate: 0.9, vol: 0.95 },
   shotgun_pump: { s: 'm12', vol: 1 }, shotgun_police: { s: 'nova', vol: 1 }, shotgun_auto: { s: 'cd', vol: 0.95 }, shotgun_double: { s: 'mossberg', vol: 1 },
   shotgun_short: { s: 'm12', rate: 0.92, vol: 1 }, shotgun_foreman: { s: 'nova', rate: 0.9, vol: 1 },

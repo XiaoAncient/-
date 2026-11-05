@@ -144,7 +144,7 @@ export const NPC_STIMS = {
   elite: [{ id: 'med_regen', at: 0.55 }, { id: 'med_guard', at: 0.3 }],
   boss: [{ id: 'med_guard', at: 0.6 }, { id: 'med_regen', at: 0.35 }],
 };
-const NPC_PLAN = { merc: 'merc', elite: 'elite', boss: 'boss', foreman: 'boss', commander: 'boss' };
+const NPC_PLAN = { merc: 'merc', elite: 'elite', boss: 'boss', foreman: 'boss', commander: 'boss', sniper: 'merc', sniperboss: 'boss' };
 
 // 回傳 true：這一步在打針（不做別的事）
 export function npcInject(world, e, dt) {

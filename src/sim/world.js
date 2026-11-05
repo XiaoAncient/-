@@ -9,6 +9,7 @@ import { NPC_THROW_MIX } from '../data/loot.js';
 import { pruneNoises } from './noise.js';
 import { updatePlayer } from './player.js';
 import { updateNpc } from './ai.js';
+import { setupSniper, sniperLasers } from './sniper.js';
 import { makeBeast, updateBeast } from './beasts.js';
 import { ENEMIES } from '../data/enemies.js';
 import { CARRY } from '../data/loot.js';
@@ -90,6 +91,7 @@ export function createWorld(seed, custom, opts = {}) {
     throwables: [], // 飛行中、地上還沒爆的投擲物
     smokes: [], // 煙霧
     fires: [], // 汽油彈燒起來的火：{ x, y, t, dur, radius, tick, ... }
+    lasers: [], // 狙擊手的紅外線（0.56，sniper.js 的 sniperLasers）：畫面、連線用
     nextThrowId: 1,
     locks: new Map((gen.locks ?? []).map((l) => [l.y * gen.map.w + l.x, l.lock])), // 上鎖的門：地圖格子 → 哪一把鑰匙開的
     // 大樓的室內（市區）：每一層是一個 zone，大門、樓梯是傳送點（zones.js、portals.js）
@@ -122,7 +124,8 @@ export function createWorld(seed, custom, opts = {}) {
       const e = addEntity(world, combatant(makeBeast(type, sp, loot)));
       e.carry = rollDrops(world, loot, def, null, sp);
     } else {
-      addEntity(world, combatant(makeHuman(world, loot, sp, type, throwRng)));
+      const e = addEntity(world, combatant(makeHuman(world, loot, sp, type, throwRng)));
+      if (def.sniper) setupSniper(world, e, sp); // 0.56：狙擊點（不用亂數）
     }
   }
   setupContainers(world, new Rng((seed + 4242) >>> 0));
@@ -186,6 +189,7 @@ function makeHuman(world, loot, s, type, throwRng) {
   }
   const gun = item(weapon);
   gun.ammoId = ammoId;
+  if (def.att) gun.att = { ...def.att }; // 槍上一定裝的配件（狙擊手的狙擊鏡）
   // 投擲物：放在身上（沒丟完死了會留在屍體上）。帶幾個照以前的手榴彈（拾荒者一成的人有 1 個），
   // 每一個是手榴彈、閃光彈還是汽油彈另外擲（獨立的亂數，不動到原本的亂數）
   const nades = def.grenades ?? (type === 'scav' && posRoll(s.x, s.y) < 0.1 ? 1 : 0);
@@ -200,6 +204,12 @@ function makeHuman(world, loot, s, type, throwRng) {
       g.n = 1;
       inv.push(g);
     }
+  }
+  // 一定帶的投擲物（0.56 狙擊手的煙霧彈、閃光彈；不用亂數）
+  for (const [id, n] of Object.entries(def.kit ?? {})) {
+    const g = item(id, n);
+    g.n = n;
+    inv.push(g);
   }
   return {
     kind: 'npc',
@@ -255,8 +265,10 @@ function makeHuman(world, loot, s, type, throwRng) {
 
 // 身上的東西：子彈、雜物（掉落表），再加上這種敵人一定（或有機率）會有的東西，和這個位置的敵人才有的東西（例如鑰匙）
 function rollDrops(world, loot, def, ammoId, spawn) {
-  const items = def.carry ? rollNpcCarry(world, loot, ammoId, CARRY[def.carry]) : [];
-  for (const d of [...(def.drops ?? []), ...(spawn.drops ?? [])]) if (loot.float() < d.chance) items.push(makeItem(world, d.id, 1));
+  // ammoDrop：身上帶的子彈改成這一種（0.56 狙擊手的 .308 穿甲彈、高穿甲彈），不是用槍的子彈
+  const items = def.carry ? rollNpcCarry(world, loot, def.ammoDrop ? null : ammoId, CARRY[def.carry]) : [];
+  if (def.ammoDrop) items.unshift(makeItem(world, def.ammoDrop.id, loot.int(def.ammoDrop.n[0], def.ammoDrop.n[1])));
+  for (const d of [...(def.drops ?? []), ...(spawn.drops ?? [])]) if (loot.float() < d.chance) items.push(makeItem(world, d.id, d.n ? loot.int(d.n[0], d.n[1]) : 1));
   // 拾荒者：很少數身上有某個上鎖房間的鑰匙（不知道從哪撿來的）
   const keys = world.mapDef?.scavKeys ?? SCAV_KEYS;
   if (def === ENEMIES.scav && loot.chance(SCAV_KEY_CHANCE) && keys.length) items.push(makeItem(world, keys[loot.int(0, keys.length - 1)], 1)); // 市區還沒有鑰匙
@@ -276,7 +288,10 @@ export function spawnEnemy(world, type, x, y, angle = 0) {
   if (def.beast) {
     e = addEntity(world, combatant(makeBeast(type, sp, rng)));
     e.carry = rollDrops(world, rng, def, null, sp);
-  } else e = addEntity(world, combatant(makeHuman(world, rng, sp, type, rng)));
+  } else {
+    e = addEntity(world, combatant(makeHuman(world, rng, sp, type, rng)));
+    if (def.sniper) setupSniper(world, e, sp);
+  }
   rollExtras(world, rng, { entities: [e] });
   return e;
 }
@@ -498,6 +513,7 @@ export function stepWorldMulti(world, inputs) {
       else updateNpc(world, e, SIM_DT);
     }
   }
+  world.lasers = sniperLasers(world); // 狙擊手的紅外線
   if (world.zm) updateZombieMode(world, SIM_DT, ev0);
   // 撤離成功的玩家離開這一局
   for (const p of world.players.slice()) if (p.result && p.result.extracted) removePlayer(world, p.id);

@@ -87,6 +87,8 @@ export const EXTRA_DROPS = {
   merc: [{ id: 'loot_powder', chance: 0.5, n: [1, 2] }, { id: 'loot_core', chance: 0.1, n: [1, 1] }, { id: 'pistol_silenced', chance: 0.03, n: [1, 1] }, BANDAGE2],
   boss: [{ id: 'loot_core', chance: 1, n: [1, 1] }, BANDAGE2],
   foreman: [{ id: 'loot_core', chance: 1, n: [1, 1] }, BANDAGE2],
+  sniper: [{ id: 'loot_powder', chance: 0.5, n: [1, 2] }, BANDAGE2], // 0.56 狙擊手
+  sniperboss: [{ id: 'loot_core', chance: 1, n: [1, 1] }, BANDAGE2],
   zombie: [{ id: 'med_bandage', chance: 0.5, n: [1, 1] }], // 霧屍：一半的機率有 1 個繃帶
 };
 
@@ -221,6 +223,7 @@ export const MED_SITE = {
 export const MED_DROPS = {
   scav: [{ id: 'loot_cloth', chance: 0.15, n: [1, 2] }, one('loot_herb', 0.06)],
   merc: [one('loot_alcohol', 0.1), one('loot_chem', 0.12)],
+  sniper: [one('loot_alcohol', 0.1), one('loot_chem', 0.12)],
   zombie: [one('loot_cloth', 0.1)],
 };
 export const FIND_DROPS = {
@@ -229,6 +232,7 @@ export const FIND_DROPS = {
   merc: [one('loot_phone', 0.08), one('loot_laptop', 0.03), one('loot_luxwatch', 0.04)],
   boss: [one('rifle_mil', 0.1), one('loot_luxwatch', 0.25)],
   foreman: [one('rifle_mil', 0.1), one('loot_luxwatch', 0.25)],
+  sniper: [one('loot_phone', 0.08), one('loot_laptop', 0.03)],
 };
 
 // 0.48 針劑：另外擲（用自己的亂數，原本箱子、敵人身上的東西不會變）。每一筆 { chance 有沒有, n: [最少, 最多] 幾支, mix 抽哪一種的比重 }
@@ -244,8 +248,9 @@ export const NEEDLE_DROPS = {
   scav: { chance: 0.05, n: [1, 1], mix: 'scav' },
   merc: { chance: 0.6, n: [1, 1], mix: 'common' },
   elite: { chance: 0.85, n: [1, 2], mix: 'good' },
-  // Boss：祠主、工頭、傭兵指揮官、院長、隧道變異體、巨熊、霧中人
-  boss: BOSS_NEEDLES, foreman: BOSS_NEEDLES, commander: BOSS_NEEDLES, director: BOSS_NEEDLES, mutant: BOSS_NEEDLES, bear: BOSS_NEEDLES, mistman: BOSS_NEEDLES,
+  sniper: { chance: 0.6, n: [1, 1], mix: 'common' },
+  // Boss：祠主、工頭、傭兵指揮官、院長、隧道變異體、巨熊、霧中人、王牌狙擊手
+  boss: BOSS_NEEDLES, foreman: BOSS_NEEDLES, commander: BOSS_NEEDLES, director: BOSS_NEEDLES, mutant: BOSS_NEEDLES, bear: BOSS_NEEDLES, mistman: BOSS_NEEDLES, sniperboss: BOSS_NEEDLES,
 };
 export const NEEDLE_LOOT = {
   medbox: { chance: 0.25, n: [1, 1], mix: 'common' },

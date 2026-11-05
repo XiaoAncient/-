@@ -17,8 +17,8 @@ function arena(weapon) {
   return world;
 }
 
-test('31 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把新槍和榴彈發射器）＋殭屍模式專用的 9 把（特殊 3 把、一般 6 把）：每把都有子彈可用、有外觀、口徑有名字', () => {
-  assert.equal(Object.values(WEAPONS).filter((w) => !w.zombieOnly).length, 31);
+test('32 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把新槍和榴彈發射器、0.56 狙擊手的重型狙擊槍）＋殭屍模式專用的 9 把（特殊 3 把、一般 6 把）：每把都有子彈可用、有外觀、口徑有名字', () => {
+  assert.equal(Object.values(WEAPONS).filter((w) => !w.zombieOnly).length, 32);
   assert.equal(Object.values(WEAPONS).filter((w) => w.zombieOnly).length, 9);
   for (const [id, w] of Object.entries(WEAPONS)) {
     assert.ok(defaultAmmo(w.caliber), `${id} 沒有子彈`);

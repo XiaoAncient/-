@@ -7,6 +7,7 @@ import { makeItem } from '../src/sim/inventory.js';
 import { BURN } from '../src/sim/throwables.js';
 import { THROWABLES } from '../src/data/items.js';
 import { NPC_THROW_MIX } from '../src/data/loot.js';
+import { ENEMIES } from '../src/data/enemies.js';
 import { GameHost } from '../src/net/host.js';
 import { createMirror, applySnapshot } from '../src/net/client.js';
 import { GAME_VERSION, DEFAULT_SEED } from '../src/config.js';
@@ -272,7 +273,7 @@ test('敵人身上的投擲物：固定位置的傭兵、Boss，每一局帶的�
   for (let seed = 1; seed <= 12; seed++) {
     const w = createWorld(seed, null, { map: 'forest' });
     for (const e of w.entities) {
-      if (e.kind !== 'npc' || e.type === 'scav' || !e.inv) continue; // 野獸沒有
+      if (e.kind !== 'npc' || e.type === 'scav' || !e.inv || ENEMIES[e.type].kit) continue; // 野獸沒有；狙擊手帶的是固定的（kit，0.56）
       const key = `${e.type}@${Math.round(e.x)},${Math.round(e.y)}`;
       const kit = e.inv.filter((s) => ids.includes(s.id)).map((s) => `${s.id}:${s.n}`).sort().join(',');
       if (!kits.has(key)) kits.set(key, new Set());

@@ -358,11 +358,13 @@ export function generateMine(seed) {
   });
   // 巨熊（Boss）：熊窟
   add('bear', 178.5, 167.5);
+  // 0.56 狙擊手：水壩、採石坑北邊、調車場（狙擊點在附近視野好的地方自己找，見 sniper.js）
+  for (const [x, y] of [[100, 40], [62, 138], [150, 110]]) add('sniper', x + 0.5, y + 0.5);
 
   const s = MINE_SPAWNS[new Rng((seed + 9) >>> 0).int(0, MINE_SPAWNS.length - 1)];
   // 空地上多放一些沙袋掩體（用另外的亂數，原本的地圖不變）
   sandbagNests(map, new Rng((seed + 777) >>> 0), 30, [...MINE_SPAWNS, ...MINE_EXTRACTS], npcSpawns);
   // 用槍的敵人附近也放（交火的時候用得到；用另外的亂數）
-  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...MINE_SPAWNS, ...MINE_EXTRACTS], map.w, (n) => ENEMIES[n.type ?? 'scav']?.human === true);
+  sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...MINE_SPAWNS, ...MINE_EXTRACTS], map.w, (n) => ENEMIES[n.type ?? 'scav']?.human === true && !ENEMIES[n.type ?? 'scav'].sniper); // 狙擊手（0.56）旁邊不放：他們實際站的是附近的狙擊點（但一樣不會被別人的沙包圍住）
   return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks };
 }

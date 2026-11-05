@@ -331,6 +331,7 @@ export class Renderer {
     ctx.drawImage(this.dark, 0, 0);
     this.drawOvertime(ox, oy, frameDt);
     this.drawHooks(alpha, ox, oy); // 勾人屍的紅線、鐵鍊：蓋在黑暗上面（背後的也看得到，才躲得掉）
+    this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
@@ -468,6 +469,47 @@ export class Renderer {
 
   // 拿著近戰武器時，面前畫一道淡淡的弧線：這個距離內才砍得到
   // 紅外線指示器的紅線：從槍口打到牆或看得到的人身上（看不到的人不會擋住紅線，不然就露出他的位置了）
+  // 狙擊手的紅外線（0.56）：一條紅線從狙擊手打到牆、樹或人身上，指著人的時候紅點比較大、會閃。
+  // 蓋在黑暗和煙上面：被瞄的人一定看得到（也看得出從哪個方向瞄過來）
+  drawSniperLasers(ox, oy) {
+    const list = this.world.lasers;
+    if (!list || !list.length) return;
+    const ctx = this.ctx;
+    const flick = 0.8 + 0.2 * Math.sin(this.frame * 0.7);
+    ctx.save();
+    for (const l of list) {
+      // 單人：指著看不到的人（牆後面、黑暗裡）就畫到牆（連線時房主已經處理好，沒有 wx）
+      const t = l.on >= 0 && l.wx !== undefined && l.on !== this.world.player?.id ? this.world.byId.get(l.on) : null;
+      const hid = Boolean(t) && !this.isVisible(t.x, t.y);
+      const ex = hid ? l.wx : l.x1;
+      const ey = hid ? l.wy : l.y1;
+      const len = Math.hypot(ex - l.x0, ey - l.y0);
+      if (len < 0.8) continue;
+      const k = 0.7 / len; // 從槍口開始
+      const x0 = (l.x0 + (ex - l.x0) * k) * TILE - ox;
+      const y0 = (l.y0 + (ey - l.y0) * k) * TILE - oy;
+      const x1 = ex * TILE - ox;
+      const y1 = ey * TILE - oy;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.strokeStyle = `rgba(255,30,30,${(0.16 * flick).toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,55,45,${(0.62 * flick).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      const on = l.on >= 0 && !hid;
+      if (on) {
+        ctx.fillStyle = `rgba(255,40,40,${(0.35 * flick).toFixed(3)})`;
+        ctx.fillRect(Math.round(x1) - 3, Math.round(y1) - 3, 6, 6);
+      }
+      ctx.fillStyle = 'rgba(255,90,80,0.95)';
+      ctx.fillRect(Math.round(x1) - (on ? 1.5 : 1), Math.round(y1) - (on ? 1.5 : 1), on ? 3 : 2, on ? 3 : 2);
+    }
+    ctx.restore();
+  }
+
   drawLaser(px, py, angle, range, shown, ox, oy) {
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);

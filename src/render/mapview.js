@@ -9,7 +9,7 @@ import { outsidePos } from '../sim/zones.js';
 // 網址 ?autotest&mapview=1 會產生這張圖。
 
 // 各種敵人的顏色（拾荒者紅色、哨兵橘色）
-const ENEMY_COLOR = { merc: '#b060e0', boss: '#ff3050', foreman: '#ff3050', dog: '#c08040', zombie: '#70c060', mistman: '#d0e8f0', bear: '#ff9050' };
+const ENEMY_COLOR = { merc: '#b060e0', boss: '#ff3050', foreman: '#ff3050', sniper: '#e0d040', sniperboss: '#ff3050', dog: '#c08040', zombie: '#70c060', mistman: '#d0e8f0', bear: '#ff9050' };
 
 const PAD = 28;
 const LEGEND_W = 330;

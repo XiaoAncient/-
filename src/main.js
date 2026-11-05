@@ -1,4 +1,4 @@
-import { createWorld, stepWorld, emptyInput, addPlayer } from './sim/world.js';
+import { createWorld, stepWorld, emptyInput, addPlayer, spawnEnemy } from './sim/world.js';
 import { DOWNED } from './sim/combat.js';
 import { departInsurance, settleInsurance, clearIns, insure, uninsure, insurable, insuredCount, insMax, premium, carried } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
@@ -1593,8 +1593,24 @@ function runAutotest() {
         e.stateT = 99;
       });
     }
+    // lineup=sniper（0.56）：一個狙擊手（sniper=sniperboss 換成王牌）在玩家東北邊 dist 格（預設 20）盯著玩家，看紅外線（hold 短一點還沒開槍）
+    if (params.get('lineup') === 'sniper') {
+      const type = params.get('sniper') === 'sniperboss' ? 'sniperboss' : 'sniper';
+      const e = world.entities.find((x) => x.type === type && !x.dead) ?? spawnEnemy(world, type, p.x + 1, p.y);
+      if (e) {
+        e.x = e.px = p.x + num('dist', 20);
+        e.y = e.py = p.y - 3;
+        e.home = { x: e.x, y: e.y };
+        const a = Math.atan2(p.y - e.y, p.x - e.x);
+        e.perches = [{ x: e.x, y: e.y, views: [a] }];
+        e.perchI = 0;
+        e.state = 'perch';
+        e.angle = e.pangle = e.look = a;
+        e.awareness = 0.95;
+      }
+    }
     // walk=0：站在原地不走（靶場試槍用）；tx、ty：瞄準地圖上的這一格；secure=1：安全包裡放一件東西
-    const lineup = params.get('lineup') === '1' || params.get('lineup') === 'enemies' || params.get('walk') === '0';
+    const lineup = params.get('lineup') === '1' || params.get('lineup') === 'enemies' || params.get('lineup') === 'sniper' || params.get('walk') === '0';
     if (params.get('secure') === '1') (p.secure ??= []).push(makeItem(world, 'loot_goldbar', 2));
     // 殭屍模式（map=asylum）：zround=第幾回合（先跑 zsec 秒讓殭屍走過來；玩家不會死）、zbox=1 神秘箱轉出一把槍、zpts=分數
     // mates=數字：合作模式，旁邊站幾個隊友（看每個人的顏色、左上角的隊友欄；第二個倒地、第三個血很少）
