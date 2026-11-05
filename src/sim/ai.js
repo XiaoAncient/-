@@ -25,16 +25,19 @@ const HALF_CONE = (NPC.coneDeg * Math.PI) / 360;
 // 身邊 ESCORT_RANGE 格內的護衛（哨兵）一起去。時間到了還找不到人就回崗位
 export const BOSS_HUNT = 45;
 const ESCORT_RANGE = 14;
-// 看不到打他的人、但打過來的地方中間沒擋住、在射程內：朝那裡還擊（多偏 SUPPRESS_ERROR 度），最多 SUPPRESS_HOLD 秒沒有新的消息就去找
-const SUPPRESS_ERROR = 4;
-const SUPPRESS_HOLD = 3; // 最後一次被子彈打到之後幾秒內
+// 0.55：小怪（拾荒者、傭兵、精英傭兵）也會：被打到之後 MOB_HUNT 秒內（哨兵也離開崗位）循著打過來的方向找人。
+// 比 Boss 笨：時間短、盲射更不準、撐得更短，走到了只找一下（MOB_SEARCH 秒），不會叫別人一起來
+export const MOB_HUNT = 15;
+export const MOB_SEARCH = [2, 3.5];
+// 看不到打他的人、但打過來的地方中間沒擋住、在射程內：朝那裡還擊（多偏 error 度），最後一次被子彈打到之後 hold 秒內，之後就去找
+const SUPPRESS = { boss: { error: 4, hold: 3 }, mob: { error: 8, hold: 1.5 } };
 const SUPPRESS_MIN = 8; // 打過來的地方比這個近：看不到就是人不在那裡了，直接過去找
 const SQUEEZE_R = 0.42; // 大隻的卡住時縮到多大（比 1 格寬的縫小）
 
 // 朝子彈打過來的地方還擊（e.hitOrigin：被子彈打到時記下來；爆炸、火不算）。p：正在對付的人（倒地、死了、撤離了就不打）
 function suppressing(world, e, p) {
   const o = e.hitOrigin;
-  if (!e.boss || !(e.huntUntil > world.time) || !o || world.time - o.t > SUPPRESS_HOLD) return false;
+  if (!(e.huntUntil > world.time) || !o || world.time - o.t > SUPPRESS[e.boss ? 'boss' : 'mob'].hold) return false;
   if (!p || p.dead || p.downed || p.result) return false; // 倒地的人不打
   const cw = currentWeapon(e);
   const d = Math.hypot(o.x - e.x, o.y - e.y);
@@ -166,20 +169,22 @@ export function updateNpc(world, e, dt) {
   if (e.lastHitTime > e.handledHit) {
     e.handledHit = e.lastHitTime;
     const hitter = world.byId.get(e.lastHitBy);
-    if (hitter && hitter.kind === 'player' && !hitter.dead) {
+    if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.downed) { // 倒地的人打到的（子彈在他倒地之後才打到）：不轉過去打他
       // 打過來的地方：子彈是開槍的位置；爆炸、火是爆炸點，改成丟的人大概的方向（不準）
       const from = e.lastHitArea ? roughFrom(world, e, hitter) : e.lastHitFrom;
       e.hitOrigin = e.lastHitArea ? null : { x: from.x, y: from.y, t: world.time }; // 只朝子彈打過來的地方還擊
       if (e.boss) bossHunt(world, e, hitter, from); // 0.54：Boss 去找打他的人
+      else e.huntUntil = Math.max(e.huntUntil ?? 0, world.time + MOB_HUNT); // 0.55：小怪也去找（時間短）
       if (hitter !== p) {
         p = hitter;
         sees = canSee(world, e, hitter);
       }
       e.targetId = hitter.id;
+      if (!sees && !e.blindHunt && e.state !== 'combat' && e.state !== 'chase') e.blindHunt = true; // 看不到是誰打的（找到了就清掉）
       if (e.state === 'combat' || e.state === 'chase') {
         if (!sees) e.lastSeen = { x: from.x, y: from.y };
-        // Boss 在追：打得到打過來的地方就停下來還擊；不然離原本要去的地方很遠就改去那裡
-        if (e.boss && !sees && e.state === 'chase') {
+        // 在追：打得到打過來的地方就停下來還擊；不然離原本要去的地方很遠就改去那裡
+        if (!sees && e.state === 'chase') {
           if (suppressing(world, e, hitter)) enterCombat(world, e, from, 0.3);
           else if (!e.goal || Math.hypot(e.goal.x - from.x, e.goal.y - from.y) > 4) setGoal(e, from.x, from.y, 'chase', true);
         }
@@ -212,7 +217,10 @@ export function updateNpc(world, e, dt) {
     case 'chase':
       if (sees) enterCombat(world, e, p, 0.15);
       else if (followPath(world, e, NPC.speedJog, dt, true) !== 'moving') {
-        toSearch(world, e, 5, 8);
+        // 0.55：小怪被看不到的人打到、找過來：只找一下（比較笨）
+        if (e.blindHunt && !e.boss) toSearch(world, e, MOB_SEARCH[0], MOB_SEARCH[1]);
+        else toSearch(world, e, 5, 8);
+        e.blindHunt = false;
         say(world, e, 'search', 0.8);
       }
       break;
@@ -331,6 +339,7 @@ function toIdle(world, e) {
   e.path = null;
   e.jogging = false;
   e.shouted = false;
+  e.blindHunt = false;
 }
 
 function toSearch(world, e, min, max) {
@@ -521,7 +530,7 @@ function hear(world, e) {
       ty = n.y;
     }
     if (e.state === 'chase') {
-      if (!ally && n.kind === 'gun') e.goal = { x: tx, y: ty };
+      if (!ally && n.kind === 'gun' && (!e.guard || e.huntUntil > world.time)) e.goal = { x: tx, y: ty }; // 哨兵：找人的時間過了就不再跟著槍聲走
       continue;
     }
     // 哨兵不離開崗位：轉頭看聲音的方向，提高警覺
@@ -655,6 +664,7 @@ function combat(world, e, p, sees, dt) {
     e.lastVel = { x: p.vx || 0, y: p.vy || 0 };
     e.lostT = 0;
     e.nadeTried = false;
+    e.blindHunt = false; // 看到了：照平常的打法
   } else {
     e.lostT += dt;
     if (e.lostT > 0.8 && !suppressing(world, e, p)) {
@@ -723,11 +733,11 @@ function combat(world, e, p, sees, dt) {
     e.reactT -= dt;
     if (e.reactT <= 0 && !(e.flank && covered)) shoot(world, e, p); // 繞路的時候不浪費子彈打沙袋
   } else if (suppressing(world, e, p)) {
-    // 0.54：Boss 被遠處打到、看不到人：朝打過來的地方還擊（比較不準）
+    // 0.54：被遠處打到、看不到人：朝打過來的地方還擊（比較不準；0.55 起小怪也會，更不準）
     e.aimAt = { x: e.hitOrigin.x, y: e.hitOrigin.y };
     e.lastSeen = { x: e.hitOrigin.x, y: e.hitOrigin.y };
     e.reactT -= dt;
-    if (e.reactT <= 0) shoot(world, e, e.hitOrigin, SUPPRESS_ERROR);
+    if (e.reactT <= 0) shoot(world, e, e.hitOrigin, SUPPRESS[e.boss ? 'boss' : 'mob'].error);
   }
 }
 
@@ -797,7 +807,8 @@ function combatMove(world, e, sees, dt) {
   if (Math.hypot(e.x - ox, e.y - oy) < sp * 0.3) e.strafeDir *= -1; // 撞牆就換邊
 }
 
-function allyInLine(world, e, dist) {
+// widen：散佈很大（盲射）時，射線兩邊每一格再多算幾格
+function allyInLine(world, e, dist, widen = 0) {
   const dx = Math.cos(e.angle);
   const dy = Math.sin(e.angle);
   for (const o of world.entities) {
@@ -807,7 +818,7 @@ function allyInLine(world, e, dist) {
     const along = ox * dx + oy * dy;
     if (along <= 0 || along > dist) continue;
     const side = Math.abs(ox * dy - oy * dx);
-    if (side < o.radius + 0.3 + along * 0.12) return true;
+    if (side < o.radius + 0.3 + along * (0.12 + widen)) return true;
   }
   return false;
 }
@@ -825,15 +836,17 @@ function shoot(world, e, p, extra = 0) {
   const at = e.aimAt ?? p;
   if (Math.abs(angleDiff(Math.atan2(at.y - e.y, at.x - e.x), e.angle)) > 0.2) return;
   if (e.burstCd > 0) return;
-  // 不要打到自己人：同伴在射線附近（考慮散佈）就先換位置
+  // 越弱越不準；剛發現你的第一秒更不準
+  const sk = skillOf(e);
+  const aimError = sk.aimError + (world.time - e.combatStart < 1 ? sk.opening : 0) + extra;
+  // 不要打到自己人：同伴在射線附近（考慮散佈）就先換位置。盲射（extra）：整條射線、整個散佈範圍都要避開
   const dist = Math.hypot(p.x - e.x, p.y - e.y);
-  if (allyInLine(world, e, extra ? cw.def.range : dist)) {
+  const widen = extra ? Math.tan(((aimError + cw.def.spread) * Math.PI) / 180) : 0;
+  if (allyInLine(world, e, extra ? cw.def.range : dist, widen)) {
     e.strafeT = 0;
     return;
   }
-  // 越弱越不準；剛發現你的第一秒更不準
-  const sk = skillOf(e);
-  e.aimError = sk.aimError + (world.time - e.combatStart < 1 ? sk.opening : 0) + extra;
+  e.aimError = aimError;
   // 戰鬥橫移時是穩著步伐開槍的，只有小跑時才算移動中
   if (!fire(world, e, e.angle, false, e.moveSpeed > NPC.speedWalk * 1.1)) return;
   if (cw.def.auto) {

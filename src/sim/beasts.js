@@ -29,6 +29,9 @@ const WANDER = { dog: 7, zombie: 5, mistman: 12 }; // 平常在地盤裡閒晃�
 // 0.54：Boss 被玩家打到之後這麼多秒內（每被打一次重新算）不管地盤：循著打過來的方向、聽到的槍聲去找打牠的人，
 // 在地盤外面打牠也一樣。時間到了、找不到人就回地盤
 export const BOSS_RAGE = 45;
+// 0.55：小怪（野狗、霧屍、病患）被看不到的人打到，往打過來的地方衝；比較笨：沒有新的消息 MOB_GIVE_UP 秒就放棄，到了只找一下
+export const MOB_GIVE_UP = 5;
+const MOB_SEARCH = [1.5, 3];
 
 // 地盤限制：有地盤的野獸只管地盤裡的事（地盤外面的人、聲音不理，追出去就回來）。Boss 被打到之後的 BOSS_RAGE 秒內不算
 function leashed(world, e, def) {
@@ -131,7 +134,7 @@ export function updateBeast(world, e, dt) {
     if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result && def.relentless) {
       // 窮追不捨（霧中人）：誰打牠就盯上誰，在地盤外面打的也一樣
       e.rageId = hitter.id;
-    } else if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result) {
+    } else if (hitter && hitter.kind === 'player' && !hitter.dead && !hitter.result && !hitter.downed) {
       if (def.boss) e.bossRage = world.time + BOSS_RAGE; // 0.54：Boss 被打到就去找打牠的人（地盤外面打的也一樣）
       if (e.lastHitArea) e.lastHitFrom = roughFrom(world, e, hitter); // 爆炸、火：往丟的人大概的方向（不是爆炸點）
       if (leashed(world, e, def) && !inTerritory(world, e, def, hitter)) {
@@ -144,8 +147,10 @@ export function updateBeast(world, e, dt) {
         }
         e.targetId = hitter.id;
         if (e.state === 'lurk') setLastSeen(e, e.lastHitFrom);
-        else if (e.state !== 'hunt') startHunt(world, e, def, e.lastHitFrom);
-        else if (!sees) setLastSeen(e, e.lastHitFrom);
+        else if (e.state !== 'hunt') {
+          startHunt(world, e, def, e.lastHitFrom);
+          if (!sees && !def.boss) e.blindHunt = true; // 看不到是誰打的（找到了就清掉）
+        } else if (!sees) setLastSeen(e, e.lastHitFrom);
       }
     }
   }
@@ -300,6 +305,7 @@ function setLastSeen(e, pos) {
 
 export function startHunt(world, e, def, pos) {
   e.state = 'hunt';
+  e.blindHunt = false; // 看不到是誰打的：被打到的那一下會再設（startHunt 之後）
   e.alertAt = world.time; // 最後一次發現獵物的時間（背刺要等牠放鬆下來）
   setLastSeen(e, pos);
   e.lastVel = null;
@@ -342,11 +348,15 @@ function hunt(world, e, def, p, sees, dt) {
   if (tracking) {
     setLastSeen(e, p);
     e.lastVel = { x: p.vx || 0, y: p.vy || 0 };
+    e.blindHunt = false;
   } else {
     e.lostT += dt;
     // 0.54：Boss 被打到之後（BOSS_RAGE 秒內）一定走到打過來的地方才放棄（遠處打的也一樣），走不到才放棄
-    if (e.lostT > GIVE_UP && !(def.boss && e.bossRage > world.time)) {
-      toSearch(world, e, 3, 5);
+    // 0.55：小怪被看不到的人打到找過來：MOB_GIVE_UP 秒沒有新的消息就放棄，只找一下
+    if (e.lostT > (e.blindHunt ? MOB_GIVE_UP : GIVE_UP) && !(def.boss && e.bossRage > world.time)) {
+      if (e.blindHunt) toSearch(world, e, MOB_SEARCH[0], MOB_SEARCH[1]);
+      else toSearch(world, e, 3, 5);
+      e.blindHunt = false;
       return;
     }
   }
@@ -381,7 +391,9 @@ function hunt(world, e, def, p, sees, dt) {
     }
   }
   if (!tracking && Math.hypot(e.lastSeen.x - e.x, e.lastSeen.y - e.y) < 0.8) {
-    toSearch(world, e, 4, 7);
+    if (e.blindHunt) toSearch(world, e, MOB_SEARCH[0], MOB_SEARCH[1]);
+    else toSearch(world, e, 4, 7);
+    e.blindHunt = false;
     return;
   }
   chase(world, e, def, e.lastSeen, dt, tracking ? e.radius + p.radius + 0.05 : 0);
@@ -621,6 +633,7 @@ function hear(world, e, def) {
       if (!canHear(world, n, e.x, e.y, def.hearing, def.hearingMax)) continue;
       e.targetId = src.targetId;
       startHunt(world, e, def, src.lastSeen);
+      e.blindHunt = Boolean(src.blindHunt); // 叫的那隻也不知道是誰打的：一樣只找一下
       continue;
     }
     // 開槍的人可能已經離開這一局（撤離、斷線）：當成玩家的聲音

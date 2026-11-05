@@ -162,14 +162,17 @@ test('審查後：殭屍模式的大隻殭屍卡住不縮（療養院照原本�
   }
 });
 
-test('Boss 以外的哨兵不變：遠處打到的哨兵傭兵不離開崗位', () => {
-  const world = field([{ type: 'merc', x: 80.5, y: 20.5, angle: Math.PI / 2, guard: true }]);
+test('Boss 以外的哨兵（0.55 起）：被打到也會去找，但時間比 Boss 短、不會叫別人一起來', () => {
+  const world = field([
+    { type: 'merc', x: 80.5, y: 20.5, angle: Math.PI / 2, guard: true },
+    { type: 'merc', x: 84.5, y: 20.5, angle: Math.PI / 2, guard: true }, // 旁邊的哨兵（Boss 才會叫護衛）
+  ]);
   const p = world.player;
   p.hp = p.maxHp = 1e6;
-  const m = world.entities.find((e) => e.type === 'merc');
+  const [m, other] = world.entities.filter((e) => e.type === 'merc');
   steps(world, 1);
   dealDamage(world, m, 5, p, WEAPONS.sniper_bolt);
-  steps(world, 14);
-  assert.ok(dist(m, m.home) <= 5.5, `哨兵只在崗位附近（離崗位 ${dist(m, m.home).toFixed(1)} 格）`);
-  assert.ok(!(m.huntUntil > world.time));
+  steps(world, 1);
+  assert.ok(m.huntUntil - world.time < BOSS_HUNT - 20, '時間比 Boss 短');
+  assert.ok(!(other.huntUntil > world.time), '不會叫旁邊的哨兵');
 });
