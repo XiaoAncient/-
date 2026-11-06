@@ -5,6 +5,7 @@ import { playerHearMul } from './sim/noise.js';
 import { zoneOf } from './sim/zones.js';
 import { ENEMIES } from './data/enemies.js';
 import { lineText } from './data/voices.js';
+const OTHER_HITS = 6; // 別人互打的命中聲音：每秒最多幾個（0.61）
 const MEDS_NEEDLE = new Set(Object.keys(MEDS).filter((id) => MEDS[id].stim));
 
 // 配件最多讓槍聲大幾倍（制退器）：別人聽到的槍聲不能超過原本的 × 這個
@@ -586,7 +587,7 @@ export class Sound {
     let confirm = 0;
     let confirmHead = false;
     let hurt = 0;
-    let bounce = 0;
+    const armorHits = new Map(); // 打在人身上的聲音（0.61）：同一個人一批（霰彈）只播最痛的那一下
     const flat = { pan: 0, wet: 0, vol: 1 }; // 介面的聲音（沒有方向、沒有殘響）
     // 殭屍模式：木板被拆、釘回去的同時也有一聲 impact，那一聲不要再播（zboard 會播木頭的聲音）
     this.boardAt = events.filter((e) => e.type === 'zboard');
@@ -660,16 +661,18 @@ export class Sound {
       else if (ev.type === 'ping') this.pingBeep(ev.k);
       else if (ev.type === 'say') this.babble(world, ev, p);
       else if (ev.type === 'zover') this.tone(flat, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
-      else if (ev.type === 'hit' && ev.bounced) {
-        if (ev.by === p.id || ev.id === p.id) bounce++;
-      } else if (ev.type === 'hit') {
-        if (ev.by === p.id && ev.id !== p.id && !ev.fire && !ev.tur) { // 機槍塔打中的不算（一直響會很吵）
+      else if (ev.type === 'hit') {
+        if (!ev.bounced && ev.by === p.id && ev.id !== p.id && !ev.fire && !ev.tur) { // 機槍塔打中的不算（一直響會很吵）
           confirm++;
           confirmHead = confirmHead || ev.headshot || ev.crit;
         }
-        if (ev.id === p.id) hurt++;
+        if (!ev.bounced && ev.id === p.id && ev.ar !== 4) hurt++; // 擦傷（只扣 1 點）只有護甲的聲音
         if (ev.melee && (ev.by === p.id || ev.id === p.id)) this.chop();
-      } else if (ev.type === 'dryfire' && ev.id === p.id) this.click(0.25);
+        if (ev.ar >= 0 && !ev.melee && !ev.fire && !ev.tur) {
+          const prev = armorHits.get(ev.id);
+          if (!prev || ev.ar < prev.ar) armorHits.set(ev.id, ev);
+        }
+      } else if (ev.type === 'armorBreak') this.armorBreak(world, ev, p); else if (ev.type === 'dryfire' && ev.id === p.id) this.click(0.25);
       else if (ev.type === 'reloaded' && ev.id === p.id) this.racked();
       else if (ev.type === 'reveal' && ev.id === p.id) this.reveal(ev.rarity);
       else if ((ev.type === 'pickup' || ev.type === 'equip' || ev.type === 'moved') && ev.id === p.id) this.click(0.15);
@@ -701,7 +704,9 @@ export class Sound {
         else if (n.kind === 'search' && n.sourceId === p.id) this.burst({ vol: 0.06, pan: 0, wet: 0, cutoff: 1800 }, 0.15, 0.02);
       }
     }
-    if (bounce) this.tone(flat, 'triangle', 2400, 1900, 0.09, 0.07, 9000);
+    // 自己被打、自己打中的先播，別人互打的排後面（最多 4 個）
+    const rank = (ev) => (ev.id === p.id ? 0 : ev.by === p.id ? 1 : 2);
+    [...armorHits.values()].sort((a, b) => rank(a) - rank(b)).slice(0, 4).forEach((ev) => this.armorHit(world, ev, p));
     if (confirm) this.hitConfirm(confirmHead);
     if (hurt) this.hurt(Math.min(1, 0.7 + 0.1 * (hurt - 1)));
   }
@@ -1364,6 +1369,61 @@ export class Sound {
     const s = { pan: 0, wet: 0, vol: 1 };
     this.tone(s, 'square', head ? 2600 : 1700, head ? 2000 : 1500, 0.05, 0.08, 6000);
     if (head) this.tone(s, 'triangle', 3200, 3000, 0.12, 0.08, 8000, 0.04);
+  }
+
+  // 子彈打在人身上（0.61）：聽得出有沒有打穿護甲（要扛還是要退）。自己被打最清楚；自己打中別人、附近別人互打照距離、方向（別人互打小聲一點）。
+  // ar：0 打在肉上、1 打穿（裂開＋打進肉裡）、2 勉強打穿（板子裂開的「啪喀」）、3 大部分擋住（悶悶的「咚」）、4 擦傷（短短的「鏗」）、5 彈開（跳彈的「叮～」）。頭盔高音一點
+  armorHit(world, ev, p) {
+    const self = ev.id === p.id;
+    const mine = !self && ev.by === p.id;
+    // 別人互打：每秒最多 OTHER_HITS 個（殭屍模式一大群的時候不會太吵、太吃效能）
+    if (!self && !mine) {
+      const now = this.ctx.currentTime;
+      this.otherHits = (this.otherHits ?? []).filter((t) => now - t < 1);
+      if (this.otherHits.length >= OTHER_HITS) return;
+      this.otherHits.push(now);
+    }
+    let s = self ? { pan: 0, wet: 0.02, vol: 1, cutoff: 9000 } : this.spatial(world, ev.x, ev.y, p, mine ? 40 : 26);
+    // 自己打中的：再遠、隔著窗也聽得到（最小聲 0.35；彈開、擦傷沒有命中音效，只靠這一聲）
+    if (mine) s = s ? { ...s, vol: Math.max(0.35, s.vol) } : { pan: 0, wet: 0.05, vol: 0.35, cutoff: 6000 };
+    if (!s) return;
+    if (!self && !mine) s.vol *= 0.6;
+    const v = s.vol;
+    const k = ev.headshot ? 1.3 : 1;
+    switch (ev.ar) {
+      case 0:
+        this.tone(s, 'sine', 150, 55, 0.12, 0.4 * v, 500);
+        this.noise2(s, { vol: 0.3, dur: 0.07, freq: 600 });
+        break;
+      case 1:
+        this.noise2(s, { vol: 0.4, dur: 0.04, freq: 2600, filter: 'highpass' });
+        this.tone(s, 'sine', 130, 50, 0.15, 0.45 * v, 500, 0.01);
+        break;
+      case 2:
+        this.noise2(s, { vol: 0.45, dur: 0.07, freq: 1400 * k, filter: 'bandpass', q: 2 });
+        this.tone(s, 'square', 420 * k, 170 * k, 0.08, 0.16 * v, 2500);
+        this.tone(s, 'sine', 110, 60, 0.1, 0.25 * v, 400, 0.02);
+        break;
+      case 3:
+        this.tone(s, 'triangle', 240 * k, 170 * k, 0.17, 0.42 * v, 1500);
+        this.noise2(s, { vol: 0.2, dur: 0.06, freq: 800 });
+        break;
+      case 4:
+        this.tone(s, 'square', 950 * k, 760 * k, 0.07, 0.18 * v, 5000);
+        this.tone(s, 'triangle', 1900 * k, 1700 * k, 0.06, 0.12 * v, 8000);
+        break;
+      default:
+        this.tone(s, 'triangle', 2700 * k, 1500 * k, 0.3, 0.26 * v, 9000);
+        this.tone(s, 'sine', 3500 * k, 3000 * k, 0.09, 0.1 * v, 9000);
+    }
+  }
+
+  // 護甲被打壞（0.61）：碎裂的一聲（自己的最清楚）
+  armorBreak(world, ev, p) {
+    const s = ev.id === p.id ? { pan: 0, wet: 0.02, vol: 1, cutoff: 9000 } : this.spatial(world, ev.x, ev.y, p, 26);
+    if (!s) return;
+    this.noise2(s, { vol: 0.5, dur: 0.35, freq: 1800, filter: 'bandpass', q: 1.5 });
+    this.tone(s, 'square', ev.head ? 900 : 700, 120, 0.3, 0.2 * s.vol, 3000);
   }
 
   hurt(k = 1) {

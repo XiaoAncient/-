@@ -4,7 +4,8 @@ import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF } f
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
 const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG ? 0 : v));
-import { computeVisibility, inViewShape, pointInPolygon, lineClear, castRay, castRayMask, rayCircle } from '../sim/visibility.js';
+import { computeVisibility, inViewShape, pointInPolygon, lineClear, castRay, castRayMask, rayCircle, hasLineOfSight } from '../sim/visibility.js';
+import { TRACER_COLOR, BOLT_HEAD, QUIET_ALPHA, tracerTail } from '../data/tracers.js';
 import { currentWeapon, currentMelee, currentSpread } from '../sim/combat.js';
 import { ITEMS, MELEE, WEAPONS, RARITY } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -283,7 +284,6 @@ export class Renderer {
         if (e.burn) this.drawBurning(...pos(e)); // 身上著火
         if (e.spitW) this.drawSpitting(...pos(e)); // 吐酸屍準備吐：嘴邊發綠光
       }
-      this.drawBullets(alpha, ox, oy);
       this.drawThrowables(alpha, ox, oy);
       fx.drawInView(ctx, ox, oy);
     } finally {
@@ -336,6 +336,7 @@ export class Renderer {
     const viewer = world.viewer ?? p;
     if (!world.viewer && inSewer(world, viewer.x, viewer.y) && lightOf(viewer) === 'nvg') this.drawNightVision(); // 夜視儀（0.60）：綠色的畫面（觀戰中照有燈畫，不畫）
     this.drawOvertime(ox, oy, frameDt);
+    this.drawBullets(alpha, ox, oy); // 曳光（0.61）：蓋在黑暗上面（視野外、背後也看得到，隔著牆看不到）
     this.drawHooks(alpha, ox, oy); // 勾人屍的紅線、鐵鍊：蓋在黑暗上面（背後的也看得到，才躲得掉）
     this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
@@ -726,37 +727,71 @@ export class Renderer {
     }
   }
 
-  // 飛行中的子彈：一小段拖尾的曳光
+  // 飛行中的子彈（0.61 曳光）：顏色照子彈的階級、拖尾照口徑，消音的淡很多（data/tracers.js）。
+  // 畫在黑暗上面：視野外、背後打過來的也看得到；隔著牆（擋視線的東西）、煙霧看不到（和煙裡的人一樣，貼身的除外）
   drawBullets(alpha, ox, oy) {
     const ctx = this.ctx;
-    const bullets = this.world.bullets;
+    const world = this.world;
+    const bullets = world.bullets;
     if (!bullets.length) return;
-    ctx.strokeStyle = 'rgba(200,170,120,0.95)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
+    const eye = world.viewer ?? world.player;
+    const lines = new Map(); // 同一種樣子的一起畫：'階級|消音' → [x, y, 拖尾的起點 x, y]
+    const bolts = [];
+    const heads = [];
     for (const b of bullets) {
-      if (!isBolt(b)) continue;
       const x = lerp(b.px, b.x, alpha) * TILE - ox;
       const y = lerp(b.py, b.y, alpha) * TILE - oy;
-      ctx.moveTo(x - b.dx * 9, y - b.dy * 9);
-      ctx.lineTo(x, y);
+      if (x < -60 || y < -60 || x > VIEW_W + 60 || y > VIEW_H + 60) continue;
+      if (eye && !hasLineOfSight(world.map, eye.x, eye.y, b.x, b.y)) continue;
+      if (eye && world.smokes?.length && Math.hypot(b.x - eye.x, b.y - eye.y) > VISION.nearRadius && smokeBlocks(world, eye.x, eye.y, b.x, b.y)) continue;
+      const tier = Object.hasOwn(TRACER_COLOR, b.tier) ? b.tier : 0;
+      if (isBolt(b)) {
+        bolts.push([x, y, b.dx, b.dy, tier]);
+        continue;
+      }
+      const tail = Math.min(b.traveled, tracerTail(b.cal, tier)) * TILE;
+      const key = `${tier}|${b.quiet ? 1 : 0}`;
+      if (!lines.has(key)) lines.set(key, []);
+      lines.get(key).push([x, y, x - b.dx * tail, y - b.dy * tail]);
+      if (!b.quiet) heads.push([x, y]);
     }
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,228,150,0.85)';
-    ctx.beginPath();
-    for (const b of bullets) {
-      if (isBolt(b)) continue;
-      const x = lerp(b.px, b.x, alpha) * TILE - ox;
-      const y = lerp(b.py, b.y, alpha) * TILE - oy;
-      const tail = Math.min(b.traveled, 0.9) * TILE;
-      ctx.moveTo(x - b.dx * tail, y - b.dy * tail);
-      ctx.lineTo(x, y);
+    ctx.save();
+    ctx.lineCap = 'butt';
+    for (const [key, list] of lines) {
+      const [t, q] = key.split('|');
+      const rgb = TRACER_COLOR[t];
+      const a = q === '1' ? QUIET_ALPHA : 1;
+      // 金色：外面一圈淡淡的光暈，線粗一點
+      const passes = t === '4' ? [[4, 0.3], [2, 1]] : [[1, 1]];
+      for (const [w, al] of passes) {
+        ctx.strokeStyle = `rgba(${rgb},${(al * a).toFixed(3)})`;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        for (const [x, y, sx, sy] of list) {
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
     }
-    ctx.stroke();
+    // 弩箭：咖啡色的箭身、箭頭照階級
+    if (bolts.length) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(200,170,120,0.95)';
+      ctx.beginPath();
+      for (const [x, y, dx, dy] of bolts) {
+        ctx.moveTo(x - dx * 9, y - dy * 9);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      for (const [x, y, dx, dy, t] of bolts) {
+        ctx.fillStyle = `rgb(${BOLT_HEAD[t]})`;
+        ctx.fillRect(Math.round(x - dx), Math.round(y - dy), 2, 2);
+      }
+    }
     ctx.fillStyle = '#fff6d8';
-    for (const b of bullets) {
-      ctx.fillRect(Math.round(lerp(b.px, b.x, alpha) * TILE - ox), Math.round(lerp(b.py, b.y, alpha) * TILE - oy), 1, 1);
-    }
+    for (const [x, y] of heads) ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    ctx.restore();
   }
 
   // 死掉的人：一般是倒地的屍體；一瞬間受到重擊就是散落的肉塊（設定裡可以關掉）
@@ -1172,7 +1207,7 @@ export class Renderer {
     ctx.fillRect(x - 6, y + 5, 12, 3);
     ctx.fillStyle = '#5a4630';
     ctx.fillRect(x - 1, y + 2, 2, 6);
-    // 護甲板：3 級綠、5 級灰（比靶大一圈，看得出來）
+    // 護甲板：4 級以下綠、5 級以上灰（比靶大一圈，看得出來）
     if (cls) {
       ctx.fillStyle = '#1c1c1a';
       ctx.fillRect(x - 8, y - 9, 16, 15);
@@ -1187,8 +1222,9 @@ export class Renderer {
       ctx.arc(x, y - 2, r, 0, Math.PI * 2);
       ctx.fill();
     });
-    // 護甲等級寫在靶的左邊（朝向射擊位置）
-    drawDigits(ctx, cls, x - 14, y - 2, cls ? '#f0e6c8' : '#9a9a9a');
+    // 護甲等級寫在朝向射擊位置的那一邊：安全屋（0.61，站在南邊打）寫在下面，測試房間寫在左邊
+    if (this.world?.safehouse) drawDigits(ctx, cls, x, y + 11, cls ? '#f0e6c8' : '#9a9a9a');
+    else drawDigits(ctx, cls, x - 14, y - 2, cls ? '#f0e6c8' : '#9a9a9a');
   }
 
   drawIcon(x, y, icon) {

@@ -17,10 +17,8 @@ export const SAVE_VERSION = 1;
 
 // 靶子能穿的防彈衣（照等級排）：沒有、1～6 級
 export const RANGE_ARMORS = [null, ...Object.keys(ITEMS).filter((id) => ITEMS[id].cat === 'armor').sort((a, b) => ITEMS[a].cls - ITEMS[b].cls)];
-function cleanRangeArmor(v) {
-  if (!Array.isArray(v) || v.length !== 3) return null;
-  return v.map((id) => (typeof id === 'string' && RANGE_ARMORS.includes(id) ? id : null));
-}
+// 0.61 拿掉了「靶場升級」（靶場直接有每一級的假人）：蓋過的存檔讀進來時退錢
+export const RANGE_REFUND = 3000;
 export const START_MONEY = 1500;
 export const STASH_SLOTS = 60; // 倉庫格數（安全屋升級「倉庫擴建」會再加）
 const MAX_STASH = 200;
@@ -50,7 +48,6 @@ export function newProfile() {
     aidOk: true, // 免費補給：現在可以領（領了就變 false，打完一局「有算」的才又變 true）
     quickbar: [...DEFAULT_QUICKBAR], // 快捷欄 4～8：每格放一種醫療用品（id），沒放是 null
     nextSeed: 0, // 下一局單人的種子（0 是還沒擲）：先擲好，情報桌才能在出發前說哪些撤離點會開
-    rangeArmor: null, // 靶場三個靶子的防彈衣（null 是照原本的；靶場升級之後可以換）
     insured: [], // 這一局保了險的東西（出發時的樣子）
     insReturn: [], // 保險送回來、還沒領的東西（到商人那裡領）
   };
@@ -75,6 +72,7 @@ export function sanitizeProfile(raw) {
     v++;
   }
   let money = int(r.money, 0, MAX_MONEY, START_MONEY);
+  if (isObj(r.upgrades) && Number.isInteger(r.upgrades.range) && r.upgrades.range >= 1) money = Math.min(MAX_MONEY, money + RANGE_REFUND); // 0.61：靶場升級拿掉了，退錢（升級清單裡沒有它，存回去就不會再退）
   const upgrades = cleanUpgrades(r.upgrades);
   const slots = Math.min(MAX_STASH, stashSlots({ upgrades }));
   const stashRaw = Array.isArray(r.stash) ? r.stash.slice(0, (MAX_STASH + FREE_STACKS) * 2) : [];
@@ -108,7 +106,6 @@ export function sanitizeProfile(raw) {
     aidOk: typeof r.aidOk === 'boolean' ? r.aidOk : int(r.aidRaid, -1, 1e7, -1) !== stats.raids,
     quickbar: cleanQuickbar(r.quickbar),
     nextSeed: Number.isInteger(r.nextSeed) && r.nextSeed > 0 && r.nextSeed <= 0x7fffffff ? r.nextSeed : 0,
-    rangeArmor: cleanRangeArmor(r.rangeArmor),
     insured: (Array.isArray(r.insured) ? r.insured.slice(0, 5) : []).map((d) => cleanItem(d)).filter((d) => d && d.ins),
     insReturn: (Array.isArray(r.insReturn) ? r.insReturn.slice(0, 20) : []).map((d) => cleanItem(d)).filter(Boolean).map(({ ins, ...rest }) => rest),
   };

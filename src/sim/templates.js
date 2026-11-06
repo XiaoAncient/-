@@ -1208,10 +1208,15 @@ export const TEMPLATES = {
     ],
     // 靶場（南邊那一間，模板裡的座標）：只有這裡可以開槍
     range: { x: 1, y: 10, w: 24, h: 5 },
+    // 0.61：7 個假人沿著北邊的牆排一排（沒有護甲、1～6 級，間隔 3 格），站在南邊往北打
     targets: [
-      { x: 20.5, y: 10.5, armor: null },
-      { x: 20.5, y: 12.5, armor: 'armor_military' },
-      { x: 20.5, y: 14.5, armor: 'armor_assault' },
+      { x: 6.5, y: 10.5, armor: null },
+      { x: 9.5, y: 10.5, armor: 'armor_cloth' },
+      { x: 12.5, y: 10.5, armor: 'armor_police' },
+      { x: 15.5, y: 10.5, armor: 'armor_military' },
+      { x: 18.5, y: 10.5, armor: 'armor_heavy' },
+      { x: 21.5, y: 10.5, armor: 'armor_assault' },
+      { x: 24.5, y: 10.5, armor: 'armor_juggernaut' },
     ],
   },
   // 路障：橫擋在路上的沙包和一輛廢車，中間留兩格的缺口（南北向的路用；東西向的路轉 90 度）

@@ -3,13 +3,11 @@ import { B } from './tiles.js';
 import { TEMPLATES, stampTemplate } from './templates.js';
 import { createWorld, addMerchant, addTarget } from './world.js';
 import { addContainer } from './containers.js';
-import { buildStash, dumpItems, dumpLoadout, stashSlots, RANGE_ARMORS } from './profile.js';
-import { makeItem } from './inventory.js';
-import { upgradeBonus } from '../data/upgrades.js';
+import { buildStash, dumpItems, dumpLoadout, stashSlots } from './profile.js';
 
 // 安全屋：每一局前後回到這裡。可以走動的小地圖，沒有敵人、沒有時間限制。
 //   倉庫箱：存放東西（用搜刮介面拿取、放入）　商人：買賣　工作檯：修理護甲　出發的門：選擇要去哪裡
-//   靶場（南邊）：只有這裡可以開槍，不耗子彈；三個靶：沒有護甲、3 級、5 級防彈衣（打不壞）
+//   靶場（南邊）：只有這裡可以開槍，不耗子彈；7 個假人：沒有護甲、1～6 級防彈衣（打不壞；0.61 起不用靶場升級）
 // 安全屋是這台電腦自己跑的（不連線），裡面的東西每隔一下存回存檔。
 
 export function createSafehouse(profile, seed = 1) {
@@ -36,21 +34,8 @@ export function createSafehouse(profile, seed = 1) {
   // 靶場
   const r = TEMPLATES.safehouse.range;
   world.range = { x0: fp.x + r.x, y0: fp.y + r.y, x1: fp.x + r.x + r.w, y1: fp.y + r.y + r.h };
-  world.targets = TEMPLATES.safehouse.targets.map((t, i) => addTarget(world, fp.x + t.x, fp.y + t.y, profile.rangeArmor ? profile.rangeArmor[i] : t.armor));
+  world.targets = TEMPLATES.safehouse.targets.map((t) => addTarget(world, fp.x + t.x, fp.y + t.y, t.armor));
   return world;
-}
-
-// 靶場升級：換這個靶子的防彈衣（沒有 → 1 級 → … → 6 級 → 沒有）。回傳提示文字
-export function cycleTargetArmor(world, profile, targetId) {
-  if (upgradeBonus(profile.upgrades, 'range') < 1) return { err: '要先在工作檯的「升級安全屋」做靶場升級，才能換靶子的護甲' };
-  const i = (world.targets ?? []).findIndex((t) => t.id === targetId);
-  if (i < 0) return { err: '找不到這個靶子' };
-  const t = world.targets[i];
-  const next = RANGE_ARMORS[(RANGE_ARMORS.indexOf(t.armor ? t.armor.id : null) + 1) % RANGE_ARMORS.length];
-  t.armor = next ? makeItem(world, next) : null;
-  t.name = t.armor ? `靶（${t.armor.cls} 級防彈衣）` : '靶（沒有護甲）';
-  profile.rangeArmor = world.targets.map((x) => (x.armor ? x.armor.id : null));
-  return { name: t.name };
 }
 
 // 安全屋裡的東西 → 存檔（倉庫、身上的裝備）

@@ -205,6 +205,7 @@ export class Effects {
             this.burst(ev.x, ev.y, ev.headshot || ev.melee ? 12 : 6, [140, 18, 18], 2.5, 0.45);
             this.decals.push({ x: ev.x + rand(-0.3, 0.3), y: ev.y + rand(-0.3, 0.3), r: rand(1.5, 3), a: 0.5 });
           }
+          if (ev.id === p.id && ev.by !== p.id && !ev.fire && this.settings.damageNumbers) this.addNumber(ev); // 自己被打到（0.61）：一樣跳數字（彈開灰色的 0、擦傷 1）
           if (ev.id === p.id) {
             if (Math.hypot(ev.fromX - p.x, ev.fromY - p.y) > 0.05) this.hurtArcs.push({ angle: Math.atan2(ev.fromY - p.y, ev.fromX - p.x), age: 0 }); // 打太多針：沒有方向
             this.hurtFlash = 1;

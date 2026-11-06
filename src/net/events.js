@@ -27,7 +27,8 @@ const S = {
   muzzle: { id: 'id', weapon: 'gun', angle: 'ang', sx: 'pos', sy: 'pos', x: 'pos', y: 'pos', bow: 'bool', noise: 'noiseR', sup: 'bool' },
   slash: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang', reach: 'reach', hit: 'bool' },
   swing: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang' },
-  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', fire: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?', tur: 'bool' },
+  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', fire: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?', tur: 'bool', ar: 'ar' }, // ar：命中的結果（0.61）
+  armorBreak: { id: 'id', head: 'bool', x: 'pos', y: 'pos' }, // 護甲被打壞（0.61）
   death: { id: 'id', by: 'id', x: 'pos', y: 'pos', angle: 'ang', gibbed: 'bool', tur: 'bool' }, // tur：殭屍模式的機槍塔打的
   bulletEnd: { x: 'pos', y: 'pos', hit: 'hitKind' },
   extractOpen: { extract: 'sid', kind: 'exKind', x: 'pos', y: 'pos' },
@@ -153,6 +154,8 @@ function field(kind, v, size) {
       return isNum(v) ? v : 0;
     case 'bool':
       return v === true;
+    case 'ar':
+      return Number.isInteger(v) && v >= 0 && v <= 5 ? v : -1;
     case 'gun':
       return typeof v === 'string' && Object.hasOwn(WEAPONS, v) ? v : undefined;
     case 'melee':

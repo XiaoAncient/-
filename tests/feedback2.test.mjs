@@ -164,8 +164,8 @@ test('安全屋的靶場：只有靶場裡可以開槍、不耗子彈；靶打�
   const p = world.player;
   const gun = p.weapons[0];
   const mag = gun.mag;
-  assert.equal(world.targets.length, 3);
-  assert.deepEqual(world.targets.map((t) => (t.armor ? t.armor.cls : 0)), [0, 3, 5]);
+  assert.equal(world.targets.length, 7); // 0.61：沒有護甲、1～6 級
+  assert.deepEqual(world.targets.map((t) => (t.armor ? t.armor.cls : 0)), [0, 1, 2, 3, 4, 5, 6]);
   // 靶場外面：開不了槍
   step(world, { firePressed: true, aimX: p.x + 5, aimY: p.y });
   assert.equal(world.bullets.length, 0, '安全屋其他地方不能開槍');

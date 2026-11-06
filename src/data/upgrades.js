@@ -136,13 +136,7 @@ UPGRADES.medbay = {
   ],
 };
 
-// 靶場升級：走到靶子旁邊按 E 換它的防彈衣（沒有、1～6 級），看每種子彈打不同護甲的傷害
-UPGRADES.range = {
-  name: '靶場升級', what: '靶子的護甲',
-  desc: '多買幾件防彈衣掛在靶子上。走到靶子旁邊按 E 換護甲（沒有、1～6 級），試試看每種子彈打得穿哪幾級。',
-  labels: ['不能換', '靶子可以換防彈衣（沒有、1～6 級）'],
-  levels: [{ money: 3000, mats: { loot_screws: 4, loot_tape: 1 }, bonus: 1 }],
-};
+// 靶場升級（0.23）在 0.61 拿掉了：靶場直接有每一級的假人（蓋過的存檔退錢，見 profile.js 的 RANGE_REFUND）
 
 export const UPGRADE_KEYS = Object.keys(UPGRADES);
 

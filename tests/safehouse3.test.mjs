@@ -1,15 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSafehouse } from '../src/sim/safehouse.js';
-import { cycleTargetArmor } from '../src/sim/safehouse.js';
-import { newProfile, sanitizeProfile, stashSlots, RANGE_ARMORS } from '../src/sim/profile.js';
+import { newProfile, sanitizeProfile, stashSlots, RANGE_REFUND } from '../src/sim/profile.js';
 import { medbayRepair } from '../src/sim/upgrades.js';
 import { findInteractable } from '../src/sim/containers.js';
-import { stepWorld, emptyInput } from '../src/sim/world.js';
 import { UPGRADES, MEDBAY_REPAIR } from '../src/data/upgrades.js';
 import { GEAR } from '../src/data/items.js';
 
-// 安全屋的升級（第二批）：醫療站、靶場升級、倉庫擴建多兩級
+// 安全屋的升級（第二批）：醫療站、靶場升級（0.61 拿掉了，改成直接有每一級的假人）、倉庫擴建多兩級
 
 test('醫療站：撤離回來時，身上和背包裡的護甲修一部分（不降最大耐久、不超過最大耐久）；倉庫裡的不修', () => {
   const profile = newProfile();
@@ -31,48 +29,33 @@ test('醫療站：撤離回來時，身上和背包裡的護甲修一部分（�
   assert.equal(MEDBAY_REPAIR.length, UPGRADES.medbay.levels.length + 1);
 });
 
-test('靶場升級：走到靶子旁邊按 E 換防彈衣（沒有、1～6 級輪流）；存檔記得', () => {
+test('靶場（0.61）：直接有 7 個假人（沒有護甲、1～6 級，排在北邊的牆下）；靶場升級拿掉了，蓋過的存檔退 3000 元（只退一次）', () => {
   const profile = newProfile();
   const world = createSafehouse(profile);
-  const t = world.targets[0];
-  assert.equal(t.armor, null);
-  assert.match(cycleTargetArmor(world, profile, t.id).err, /靶場升級/);
-  profile.upgrades.range = 1;
-  const seen = [];
-  for (let i = 0; i < RANGE_ARMORS.length; i++) {
-    assert.equal(cycleTargetArmor(world, profile, t.id).err, undefined);
-    seen.push(t.armor ? t.armor.cls : 0);
+  assert.deepEqual(world.targets.map((t) => (t.armor ? t.armor.cls : 0)), [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(world.targets[3].name, '靶（3 級防彈衣）');
+  for (const t of world.targets) {
+    if (t.armor) assert.equal(t.armor.max, GEAR[t.armor.id].dur, '真的防彈衣');
+    assert.ok(t.x > world.range.x0 && t.x < world.range.x1 && t.y > world.range.y0 && t.y < world.range.y1, '在靶場裡');
+    assert.ok(!world.map.isSolid(Math.floor(t.x), Math.floor(t.y) + 2), '南邊站得到人');
   }
-  assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 0], '輪一圈回到沒有護甲');
-  cycleTargetArmor(world, profile, t.id); // 1 級
-  assert.equal(profile.rangeArmor[0], 'armor_cloth');
-  // 存檔記得，下次進來還是一樣
-  const back = createSafehouse(sanitizeProfile(JSON.parse(JSON.stringify(profile))));
-  assert.equal(back.targets[0].armor.id, 'armor_cloth');
-  assert.equal(back.targets[0].name, '靶（1 級防彈衣）');
-  // 亂改的存檔：認不得的拿掉
-  const bad = sanitizeProfile({ ...JSON.parse(JSON.stringify(profile)), rangeArmor: ['helmet_hard', '__proto__', 'armor_heavy'] });
-  assert.deepEqual(bad.rangeArmor, [null, null, 'armor_heavy']);
-  assert.equal(sanitizeProfile({ ...JSON.parse(JSON.stringify(profile)), rangeArmor: 'x' }).rangeArmor, null);
-  // 靶子要是真的防彈衣（等級、耐久照資料）
-  assert.equal(back.targets[2].armor.max, GEAR[back.targets[2].armor.id].dur);
-});
-
-test('靶場升級：靶子旁邊的提示是「換護甲」，按 E 送出 range 事件', () => {
-  const profile = newProfile();
-  profile.upgrades.range = 1;
-  const world = createSafehouse(profile);
+  // 間隔夠，往北打不會打到旁邊的
+  const xs = world.targets.map((t) => t.x).sort((a, b) => a - b);
+  for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 2.5);
+  // 走到假人旁邊按 E 不會跳換護甲（升級拿掉了）
   const p = world.player;
-  const t = world.targets[1];
-  p.x = p.px = t.x - 1;
-  p.y = p.py = t.y;
-  p.angle = 0;
-  const near = findInteractable(world, p);
-  assert.equal(near.kind, 'rangeTarget');
-  assert.equal(near.id, t.id);
-  world.events.splice(0);
-  stepWorld(world, { ...emptyInput(), interactPressed: true });
-  assert.ok(world.events.some((ev) => ev.type === 'ui' && ev.ui === 'range' && ev.target === t.id));
+  p.x = world.targets[0].x;
+  p.y = world.targets[0].y + 1;
+  assert.notEqual(findInteractable(world, p)?.kind, 'rangeTarget');
+  assert.equal(UPGRADES.range, undefined);
+  // 蓋過靶場升級的舊存檔：退 3000 元，存回去之後不會再退；舊的靶子設定不理
+  const old = { ...JSON.parse(JSON.stringify(profile)), money: 100, upgrades: { ...profile.upgrades, range: 1 }, rangeArmor: ['armor_heavy', null, null] };
+  const once = sanitizeProfile(old);
+  assert.equal(once.money, 100 + RANGE_REFUND);
+  assert.equal(once.upgrades.range, undefined);
+  assert.equal(once.rangeArmor, undefined);
+  assert.equal(sanitizeProfile(JSON.parse(JSON.stringify(once))).money, 100 + RANGE_REFUND, '只退一次');
+  assert.equal(sanitizeProfile({ ...old, upgrades: { range: 'x' } }).money, 100, '亂改的不退');
 });
 
 test('倉庫擴建：多兩級（最多 180 格），存檔放得下', () => {

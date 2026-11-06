@@ -18,6 +18,7 @@ import { zombiesLeft, ZM, DROP_KINDS, rollTime, TURRET, turretMaxHp, FLAME, fuel
 import { OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { ENEMIES } from '../data/enemies.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
+import { TRACER_CALS } from '../data/tracers.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
@@ -47,7 +48,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 
 const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
+const POS_EVENTS = new Set(['hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -633,7 +634,7 @@ export class GameHost {
       if (!near(b.x, b.y, VIEW_RANGE)) continue;
       // 上一次送的時候在哪裡（每 snapEvery 步送一次，畫面從那裡畫到現在，才不會少一段；剛射出去的從槍口開始）
       const back = Math.min(b.traveled, Math.hypot(b.x - b.px, b.y - b.py) * this.snapEvery);
-      bullets.push([r3(b.x), r3(b.y), r3(b.x - b.dx * back), r3(b.y - b.dy * back), r3(b.dx), r3(b.dy), r3(b.traveled), WEAPONS[b.weapon]?.type === 'bow' ? 1 : 0]);
+      bullets.push([r3(b.x), r3(b.y), r3(b.x - b.dx * back), r3(b.y - b.dy * back), r3(b.dx), r3(b.dy), r3(b.traveled), WEAPONS[b.weapon]?.type === 'bow' ? 1 : 0, b.tier ?? 0, TRACER_CALS.indexOf(b.cal), b.quiet ? 1 : 0]); // 曳光（0.61）：階級、口徑、消音
     }
     // 投擲物、煙霧（煙霧大，範圍放寬一點）
     // 看得到的才送（牆後面飛的手榴彈、榴彈不送，不然改過的遊戲從剛丟出去的位置就知道是誰在哪裡）；自己丟的一定送

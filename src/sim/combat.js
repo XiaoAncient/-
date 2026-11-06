@@ -254,6 +254,7 @@ export function fire(world, e, angle, aiming, moving) {
       dx: Math.cos(a), dy: Math.sin(a),
       speed: def.speed, left: def.range, traveled: 0,
       shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen + (def.penBonus ?? 0), dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet, // penBonus：殭屍模式強化過的槍、反器材狙擊槍
+      tier: ammo.tier ?? 0, cal: ammo.caliber, // 曳光（0.61）：顏色照子彈的階級、拖尾照口徑（data/tracers.js）
       pierce: def.pierce ?? 0, // 殭屍模式的幾把槍：打穿殭屍繼續飛
       ox: e.x, oy: e.y, // 從哪裡開的槍（自己身邊的沙袋，子彈從上面飛過去）
       aim: e.kind === 'player' && e.aimPt ? e.aimPt : null, // 玩家的準心（瞄在沙袋後面的人身上，子彈越過他的沙袋）
@@ -460,6 +461,11 @@ export function armorFactor(pen, cls) {
   return armorResult(pen, cls).factor;
 }
 
+// 命中的結果（0.61，音效用）：0 打在肉上（沒有護甲）、1 打穿、2 勉強打穿、3 大部分擋住、4 擦傷、5 彈開（ARMOR_TABLE 的順序）
+export function armorOutcome(r) {
+  return ARMOR_TABLE.indexOf(r) + 1;
+}
+
 // 爆頭由頭盔減傷，一般命中由防彈衣減傷；護甲被打會磨損，磨光就沒效果
 // 天生的硬皮（hide，霧中人、巨熊）：和防彈衣一樣算穿甲，但不會磨損；頭部沒有保護（巨熊的頭也有：headHide）
 // share：基本磨損要算幾份（霰彈每顆彈丸 1/彈丸數）；shot：霰彈那一槍的編號（流血用）；quiet：很小聲的槍射的
@@ -467,6 +473,7 @@ export function armorFactor(pen, cls) {
 export function applyDamage(world, target, dmg, pen, headshot, mult, source, def, share = 1, shot = 0, quiet = false, blast = false) {
   let d = dmg * mult;
   let bounced = false;
+  let ar = 0;
   const gear = headshot ? target.helmet : target.armor;
   if (gear && gear.dur > 0) {
     const r = armorResult(pen, gear.cls);
@@ -474,13 +481,17 @@ export function applyDamage(world, target, dmg, pen, headshot, mult, source, def
     const who = target.kind === 'player' ? PLAYER_WEAR : 1;
     gear.dur = Math.max(0, gear.dur - ((d - after) * r.wear + r.base * share) * wearMul(gear) * who);
     bounced = Boolean(r.bounce);
+    ar = armorOutcome(r);
     d = after;
+    // 護甲被打壞了（0.61）：碎裂的聲音、自己的跳提示
+    if (gear.dur <= 0 && target.kind !== 'target') world.events.push({ type: 'armorBreak', id: target.id, head: Boolean(headshot), x: target.x, y: target.y });
   } else if (headshot ? target.headHide : target.hide) {
     const r = armorResult(pen, headshot ? target.headHide : target.hide);
     bounced = Boolean(r.bounce);
+    ar = armorOutcome(r);
     d = r.flat !== undefined ? Math.min(d, r.flat) : d * r.factor;
   }
-  dealDamage(world, target, d, source, def, { headshot, bounced, shot, quiet, blast });
+  dealDamage(world, target, d, source, def, { headshot, bounced, shot, quiet, blast, ar: blast ? -1 : ar }); // 爆炸：不播子彈打在護甲上的聲音
 }
 
 // 槍、手榴彈的流血機率：護甲擋完還有 3 點以上才會流血，機率「傷害 ÷ 65」，最高 40%
@@ -497,7 +508,8 @@ export function fractureChance(d, blast = false) {
 }
 
 // 扣血、流血、受擊事件、死亡。近戰直接呼叫這個（無視護甲，也不會磨損護甲；砍在天生的硬皮上只有一半傷害）
-// info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, chip（不怕火的也扣：火焰塔打焚化爐屍）, blast（爆炸） }
+// info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, chip（不怕火的也扣：火焰塔打焚化爐屍）, blast（爆炸）,
+//         ar（命中的結果，見 armorOutcome；近戰、火這些沒有算護甲的是 -1） }
 export function dealDamage(world, target, d, source, def, info = {}) {
   if (world.test?.god && target.kind === 'player') d = 0; // 測試房間的「無敵」：照樣算打中（看得到、聽得到），只是不扣血、不流血、不骨折
   if (info.fire && target.fireImmune && !info.chip) return; // 殭屍模式的焚化爐屍：不怕火（火焰塔的「一下 1 點」除外）
@@ -565,7 +577,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   target.lastHitFrom = info.quiet ? roughFrom(world, target, source) : { x: source.x, y: source.y };
   target.lastHitArea = Boolean(info.blast || info.fire); // 爆炸、火：lastHitFrom 是爆炸點、火（不是丟的人在哪裡）
   world.events.push({
-    type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true, fire: info.fire === true,
+    type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true, fire: info.fire === true, ar: info.ar ?? -1,
     x: target.x, y: target.y, fromX: target.lastHitFrom.x, fromY: target.lastHitFrom.y, tur: source.turret === true,
   });
   if (world.test?.god && target.kind === 'player') return; // 測試房間的無敵：倒地的時候再被打也不會死

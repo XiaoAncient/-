@@ -366,6 +366,7 @@ export class Hud {
       else if (ev.type === 'extractOpen' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}${arriveWord(world, ev.extract)}了！停 60 秒`, '#7af098', 3);
       else if (ev.type === 'extractClose' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}開走了`, '#d6cfbf', 2);
       else if (ev.type === 'extractOpen' && ev.kind === 'generator') this.toast('流籠可以用了', '#7af098', 2.5);
+      else if (ev.type === 'armorBreak' && ev.id === p.id) this.toast(ev.head ? '頭盔被打壞了！' : '防彈衣被打壞了！', '#ff8a4a', 2);
       else if (ev.type === 'powerOn') this.toast(ev.id === p.id ? '電閘拉下來了！下水道有電了，排水口開了' : '下水道來電了！排水口（E7）開了', '#7af098', 3);
       else if (ev.type === 'extractOpen' && ev.kind === 'timed') this.toast(`直升機來了！${extractName(world, ev.extract)}可以撤離`, '#7af098', 3);
       else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
@@ -934,7 +935,6 @@ export function promptText(target, world) {
   else if (target.kind === 'reloader') text = 'E　裝彈台（用身上的火藥做子彈）';
   else if (target.kind === 'exit') text = 'E　出發';
   else if (target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
-  else if (target.kind === 'rangeTarget') text = `E　換靶子的護甲（現在：${target.cls ? `${target.cls} 級` : '沒有'}）`;
   else if (target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;
   // 殭屍模式
   else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';

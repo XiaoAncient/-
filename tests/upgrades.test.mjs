@@ -82,7 +82,7 @@ test('存檔：升級等級會存；亂改的等級會被修正（超過最高�
   const profile = newProfile();
   profile.upgrades = { pockets: 2, stamina: 99, health: -3, stash: 'x', hack: 5 };
   const s = sanitizeProfile(JSON.parse(JSON.stringify(profile)));
-  assert.deepEqual(s.upgrades, { pockets: 2, stamina: UPGRADES.stamina.levels.length, health: 0, stash: 0, secure: 0, reloader: 0, tools: 0, broker: 0, intel: 0, attach: 0, medbay: 0, range: 0 });
+  assert.deepEqual(s.upgrades, { pockets: 2, stamina: UPGRADES.stamina.levels.length, health: 0, stash: 0, secure: 0, reloader: 0, tools: 0, broker: 0, intel: 0, attach: 0, medbay: 0 }); // 0.61：靶場升級拿掉了
   // 舊存檔沒有 upgrades：全部 0 級
   const old = newProfile();
   delete old.upgrades;

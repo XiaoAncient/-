@@ -33,7 +33,7 @@ import { SIM_DT, VIEW_W, VIEW_H, DEFAULT_SEED, GAME_VERSION } from './config.js'
 import { NetClient, queryServer, resetRoom } from './net/client.js';
 import { Predictor } from './net/predict.js';
 import { NET_PORT, cleanCode } from './net/protocol.js';
-import { createSafehouse, syncProfile, cycleTargetArmor } from './sim/safehouse.js';
+import { createSafehouse, syncProfile } from './sim/safehouse.js';
 import { medbayRepair } from './sim/upgrades.js';
 import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, loadoutValue, dumpLoadout, dumpItems, cleanQuickbar, stashSlots } from './sim/profile.js';
 import { refreshTrader, aidReady, aidAfterRaid, AID_TEXT } from './sim/trader.js';
@@ -430,11 +430,6 @@ function handleUi(ev) {
   if (ev.ui === 'trader') shop.show('trade');
   else if (ev.ui === 'bench') shop.show('bench');
   else if (ev.ui === 'read') shop.show('read', ev.what);
-  else if (ev.ui === 'range') {
-    const res = cycleTargetArmor(world, profile, ev.target);
-    hud.toast(res.err ?? `換好了：${res.name}`, res.err ? '#e0a040' : '#8ad4f8', 2);
-    if (!res.err) saveProfile();
-  }
   else if (ev.ui === 'exit') openDeploy();
 }
 
@@ -1584,6 +1579,21 @@ function runAutotest() {
     }
     // hatt=lamp,nvg（0.60）：頭盔裝上頭燈、夜視儀（沒有頭盔就先戴一頂軍用頭盔；看下水道的暗、夜視儀的畫面）
     if (params.get('spower') === '1') powerOn(world); // spower=1（0.60）：下水道一開始就有電（看拉了電閘之後的樣子）
+    // tracers=1（0.61）：玩家四周擺幾顆不會動的子彈，看曳光的樣子。前面：5.56 一～四階、.308 高穿甲、9mm 普通、消音的 9mm 穿甲、
+    // 弩箭（鋼、穿甲、鎢鋼）；背後（視野外、黑暗裡）：朝玩家飛過來的 7.62 高穿甲、.308 穿甲
+    if (params.get('tracers') === '1') {
+      const put = (dx, dy, ang, ammo, extra = {}) => world.bullets.push({
+        x: p.x + dx, y: p.y + dy, px: p.x + dx, py: p.y + dy, dx: Math.cos(ang), dy: Math.sin(ang), speed: 0, left: 99, traveled: 9,
+        shooter: -1, weapon: 'rifle_ar', pen: 0, dmgMul: 0, hs: 0, pellets: 1, dmg: 0, shot: 0, tier: ITEMS[ammo].tier, cal: ITEMS[ammo].caliber, ...extra,
+      });
+      ['ammo_556', 'ammo_556_ap', 'ammo_556_hap', 'ammo_556_lg'].forEach((a, i) => put(5, -3 + i * 1.5, 0, a));
+      put(9, -3, 0, 'ammo_308_hap');
+      put(9, -1.5, 0, 'ammo_9mm');
+      put(9, 0, 0, 'ammo_9mm_ap', { quiet: true });
+      ['ammo_bolt', 'ammo_bolt_ap', 'ammo_bolt_lg'].forEach((a, i) => put(9, 1.5 + i * 1.2, 0, a, { weapon: 'crossbow' }));
+      put(-6, -1.5, 0, 'ammo_762_hap');
+      put(-8, 1.5, -0.2, 'ammo_308_ap');
+    }
     if (params.has('hatt')) {
       p.helmet ??= makeItem(world, 'helmet_military');
       const att = cleanAttachments(Object.fromEntries(params.get('hatt').split(',').map((k) => [k === 'lamp' ? 'lamp' : 'nvg', k === 'lamp' ? 'att_headlamp' : 'att_nvg'])), p.helmet.id);

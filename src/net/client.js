@@ -1,5 +1,6 @@
 import { createWorld } from '../sim/world.js';
 import { BREAKER } from '../sim/power.js';
+import { TRACER_CALS } from '../data/tracers.js';
 import { TURRET, FLAME, turretLevel } from '../sim/zombies.js';
 import { SECURE_BASE, SECURE_MAX, SECURE_CATS } from '../sim/inventory.js';
 import { PLAYER, NPC, GAME_VERSION, SIM_DT } from '../config.js';
@@ -531,8 +532,10 @@ export function applySnapshot(world, s, range = 42) {
     }
   }
   if (Array.isArray(s.b)) {
-    world.bullets = s.b.filter(Array.isArray).slice(0, 512).map(([x, y, px, py, dx, dy, tr, bolt]) => ({
+    world.bullets = s.b.filter(Array.isArray).slice(0, 512).map(([x, y, px, py, dx, dy, tr, bolt, tier, cal, dim]) => ({
       x: num(x), y: num(y), px: num(px), py: num(py), dx: num(dx), dy: num(dy), traveled: num(tr), bolt: bolt === 1,
+      // 曳光（0.61）：只認得 0～4 階、表上的口徑
+      tier: Number.isInteger(tier) && tier >= 0 && tier <= 4 ? tier : 0, cal: Number.isInteger(cal) && cal >= 0 && cal < TRACER_CALS.length ? TRACER_CALS[cal] : null, quiet: dim === 1,
     }));
   }
   if (Array.isArray(s.c)) applyContainers(world, s.c, p.x, p.y, range);
