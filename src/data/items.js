@@ -1,5 +1,5 @@
 // 物品資料。所有數值都在這裡，調平衡只改這個檔案。
-// 共 151 件：武器 36、近戰 5、彈藥 21、護甲 6、頭盔 4、背包 3、醫療 9、修理工具 4、投擲物 4、貴重品 27、素材 12（另外還有針劑、做醫療品的素材）、鑰匙 12、配件 8。
+// 共 167 件：武器 36、近戰 5、彈藥 27、護甲 6、頭盔 4、背包 4、醫療 12（另外還有做醫療品的素材）、修理工具 4、投擲物 4、貴重品 27、素材 16、鑰匙 12、配件 10（槍 8、頭盔 2）。
 // 另外還有殭屍模式專用的 14 件（zombieOnly：武器 9、彈藥 4、投擲物 1），帶不出殭屍模式。
 // value 是參考價值（商人收購用）。改造詞條、升級安全屋都要花錢，貴重品就是主要的收入來源
 
@@ -20,7 +20,7 @@ export const WEAPON_TYPES = {
   smg: { name: '衝鋒槍', headshotBonus: 0, headshotMult: 2, slots: ['sight', 'laser', 'muzzle', 'grip', 'magazine', 'light'] },
   shotgun: { name: '霰彈槍', headshotBonus: 0, headshotMult: 2, slots: ['laser', 'grip', 'magazine', 'light'] },
   rifle: { name: '步槍', headshotBonus: 0.03, headshotMult: 2, slots: ['sight', 'laser', 'muzzle', 'grip', 'magazine', 'light'] },
-  sniper: { name: '狙擊槍', headshotBonus: 0.08, headshotMult: 2.5, slots: ['sight', 'muzzle', 'magazine'] },
+  sniper: { name: '狙擊槍', headshotBonus: 0.08, headshotMult: 2.5, slots: ['sight', 'laser', 'muzzle', 'magazine'] }, // 0.60：紅外線也裝得上
   lmg: { name: '輕機槍', headshotBonus: 0, headshotMult: 2, slots: ['sight', 'laser', 'muzzle', 'grip', 'light'] },
   bow: { name: '弩', headshotBonus: 0.06, headshotMult: 2.5, slots: ['sight', 'laser'] },
   // 榴彈發射器：沒有爆頭（打到人就爆），只能裝瞄具、戰術燈
@@ -55,6 +55,13 @@ export const AMMO = {
   ammo_308_ap: { name: '.308 穿甲彈', caliber: '308', tier: 2, pen: 4, dmgMul: 0.95, rarity: 'epic', value: 90, desc: '能打穿重型護甲。' },
   ammo_bolt: { name: '弩箭', caliber: 'bolt', tier: 1, pen: 2, dmgMul: 1, rarity: 'uncommon', stack: 20, value: 20, desc: '獵弩用的箭，射出去幾乎沒有聲音。' },
   ammo_bolt_ap: { name: '穿甲弩箭', caliber: 'bolt', tier: 2, pen: 4, dmgMul: 0.95, rarity: 'rare', stack: 20, value: 60, desc: '淬火的鋼製箭頭，連重甲都射得穿。' },
+  // 0.60：金色（傳說）的子彈，每個口徑一種（.308 本來就有高穿甲彈）。noPool：箱子的抽籤抽不到，另外擲（loot.js 的 GOLD_FINDS）；做不出來
+  ammo_9mm_lg: { name: '9mm 特種穿甲彈', caliber: '9mm', tier: 4, pen: 4, dmgMul: 0.95, rarity: 'legendary', noPool: true, value: 90, desc: '特種部隊用的手槍彈，打得穿 3 級甲。' },
+  ammo_45_lg: { name: '.45 特種穿甲彈', caliber: '45', tier: 4, pen: 4, dmgMul: 0.95, rarity: 'legendary', noPool: true, value: 110, desc: '很重的鎢芯 .45，打得穿 3 級甲。' },
+  ammo_12g_lg: { name: '12 號鎢芯獨頭彈', caliber: '12g', tier: 4, pen: 5, dmgMul: 5.5, pellets: 1, spreadMul: 0.3, rarity: 'legendary', noPool: true, value: 220, desc: '一整顆鎢芯大彈頭，又準又重，連重甲都擋不住。' },
+  ammo_556_lg: { name: '5.56mm 特種穿甲彈', caliber: '556', tier: 4, pen: 6, dmgMul: 0.9, rarity: 'legendary', noPool: true, value: 260, desc: '沒有任何護甲擋得住。' },
+  ammo_762_lg: { name: '7.62mm 特種穿甲彈', caliber: '762', tier: 4, pen: 6, dmgMul: 0.9, rarity: 'legendary', noPool: true, value: 280, desc: '沒有任何護甲擋得住。' },
+  ammo_bolt_lg: { name: '鎢鋼穿甲弩箭', caliber: 'bolt', tier: 4, pen: 6, dmgMul: 1, rarity: 'legendary', stack: 20, noPool: true, value: 180, desc: '整支鎢鋼的弩箭，沒有任何護甲擋得住。' },
   ammo_308_hap: { name: '.308 高穿甲彈', caliber: '308', tier: 3, pen: 6, dmgMul: 0.9, rarity: 'legendary', value: 260, desc: '沒有任何護甲擋得住。' },
   // 40mm 榴彈：只有一種，做不出來（noPool：不參加箱子的抽籤，見 loot.js 的 FIND_LOOT）
   ammo_cell: { name: '霧光電池', caliber: 'cell', tier: 1, pen: 3, dmgMul: 1, rarity: 'epic', stack: 40, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：霧光槍用的。' },
@@ -366,6 +373,7 @@ export const GEAR = {
   bag_small: { name: '小背包', cat: 'backpack', rarity: 'common', slots: 6, value: 300, desc: '背包格數 +6。' },
   bag_hiking: { name: '登山背包', cat: 'backpack', rarity: 'uncommon', slots: 10, value: 900, desc: '背包格數 +10。' },
   bag_military: { name: '軍用背包', cat: 'backpack', rarity: 'rare', slots: 14, value: 2400, desc: '背包格數 +14。' },
+  bag_gold: { name: '金色戰術背包', cat: 'backpack', rarity: 'legendary', slots: 18, value: 15000, noPool: true, desc: '背包格數 +18。特種部隊的大背包（0.60）：Boss 身上、保險箱裡偶爾有，下水道的保險箱比較多。' },
 };
 
 // 醫療品。use：使用秒數　heal：立即回血　regen/regenTime：在幾秒內慢慢回多少血　stopBleed：止血
@@ -440,7 +448,7 @@ export const VALUABLES = {
   loot_ingot: { name: '金元寶', rarity: 'legendary', stack: 1, value: 12000, icon: 'ingot', desc: '不知道是誰埋在這裡的。' },
   // 0.25 的新貴重品：noPool（不參加箱子的抽籤，原本的掉落不變），從 loot.js 的 FIND_LOOT／FIND_SITE／FIND_DROPS 拿
   loot_phone: { name: '手機', rarity: 'uncommon', stack: 2, value: 400, icon: 'phone', noPool: true, desc: '螢幕裂了，但還開得了機。' },
-  loot_laptop: { name: '筆電', rarity: 'rare', stack: 1, value: 1400, icon: 'laptop', noPool: true, desc: '電池沒電了。裡面的資料可能比電腦本身值錢。' },
+  loot_laptop: { name: '筆電', rarity: 'rare', stack: 2, value: 1400, icon: 'laptop', noPool: true, desc: '電池沒電了。裡面的資料可能比電腦本身值錢。' },
   loot_luxwatch: { name: '名錶', rarity: 'epic', stack: 1, value: 3200, icon: 'luxwatch', noPool: true, desc: '瑞士機芯，還在走。' },
   loot_jewelry: { name: '珠寶', rarity: 'epic', stack: 1, value: 4500, icon: 'jewelry', noPool: true, desc: '一整盒項鍊和耳環，絨布盒子都褪色了。' },
   loot_art: { name: '藝術品', rarity: 'legendary', stack: 1, value: 10000, icon: 'painting', noPool: true, desc: '一幅捲起來的油畫，畫的是起霧之前的林場。' },
@@ -484,7 +492,10 @@ export const ATTACHMENTS = {
   att_brake: { name: '制退器', slot: 'muzzle', rarity: 'uncommon', value: 1200, icon: 'brake', fx: { recoil: 0.75, noise: 1.15 }, desc: '把火藥氣體往旁邊排，連射比較穩。槍聲大一點。' },
   att_grip: { name: '前握把', slot: 'grip', rarity: 'common', value: 500, icon: 'grip', fx: { recoil: 0.85 }, desc: '握得比較穩，後座力小一點。' },
   att_magext: { name: '加長彈匣', slot: 'magazine', rarity: 'rare', value: 1600, icon: 'magext', fx: { magPct: 50, reload: 1.15 }, desc: '多裝一半的子彈，換彈慢一點。' },
-  att_light: { name: '戰術燈', slot: 'light', rarity: 'common', value: 600, icon: 'light', fx: { view: 1.2, cone: 1.15, noticed: 1.3 }, desc: '拿著這把槍時看得更遠、更寬（霧裡也照得到），但敵人也比較早發現你。' },
+  att_light: { name: '戰術燈', slot: 'light', rarity: 'common', value: 600, icon: 'light', fx: { view: 1.2, cone: 1.15, noticed: 1.3 }, desc: '拿著這把槍時看得更遠、更寬（霧裡也照得到），但敵人也比較早發現你。下水道裡拿著它才看得清楚。' },
+  // 0.60：頭盔的配件（types: ['helmet']，裝在頭盔上；noPool：不參加配件的抽籤，另外擲，見 loot.js 的 GOLD_FINDS）
+  att_headlamp: { name: '頭燈', slot: 'lamp', types: ['helmet'], rarity: 'uncommon', noPool: true, value: 700, icon: 'headlamp', fx: { view: 1.2, cone: 1.15, noticed: 1.3 }, desc: '裝在頭盔上的燈：不管手上拿什麼都照得到（和戰術燈一樣看得更遠、更寬，敵人也比較早發現你）。下水道很暗，要有燈或夜視儀才看得清楚。' },
+  att_nvg: { name: '夜視儀', slot: 'nvg', types: ['helmet'], rarity: 'legendary', noPool: true, value: 9000, icon: 'nvg', fx: { nvg: true }, desc: '軍用夜視儀，裝在頭盔上。在下水道裡看得和白天一樣遠（綠色的畫面），而且不像燈一樣會讓敵人比較早發現你。只有精英傭兵身上偶爾有。' },
 };
 
 export const KEYS = {

@@ -14,6 +14,7 @@ import { usePortal, nextPortal, followTrail } from './portals.js';
 import { say } from './voice.js';
 import { npcInject, updateStims } from './stims.js';
 import { updateSniper, sniperHear } from './sniper.js';
+import { lightFx } from './light.js';
 
 // 拾荒者 AI。狀態：
 //   idle 站著張望 → patrol 在家附近閒晃
@@ -85,10 +86,9 @@ export function turnToward(e, target, maxStep) {
   e.angle += Math.abs(d) <= maxStep ? d : Math.sign(d) * maxStep;
 }
 
-// 敵人多遠看得到這個人：玩家拿著裝了戰術燈的槍，光會被看到，比較遠就發現
+// 敵人多遠看得到這個人：玩家拿著裝了戰術燈的槍、頭盔裝了頭燈（0.60），光會被看到，比較遠就發現
 export function sightRange(t) {
-  const cw = t.kind === 'player' ? currentWeapon(t) : null;
-  return NPC.visionRange * (cw?.def.noticedMul ?? 1);
+  return NPC.visionRange * (t.kind === 'player' ? lightFx(t).noticed : 1);
 }
 
 export function canSee(world, e, t) {

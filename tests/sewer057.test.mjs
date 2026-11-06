@@ -152,7 +152,8 @@ test('下水道的箱子比地上的好、比較多、很少是空的', () => {
   assert.ok(stat.sewer.empty / stat.sewer.n < stat.city.empty / stat.city.n, '比較少空的');
 });
 
-test('從下水道的排水口撤離', () => {
+test('從下水道的排水口撤離（0.60 起要先拉電閘：見 power060）', async () => {
+  const { powerOn } = await import('../src/sim/power.js');
   const w = createWorld(7, null, { map: 'city' });
   const p = w.player;
   p.hp = p.maxHp = 1e9;
@@ -160,6 +161,9 @@ test('從下水道的排水口撤離', () => {
   const e7 = w.mapDef.extracts.find((e) => e.id === 'E7');
   p.x = p.px = e7.x;
   p.y = p.py = e7.y;
+  for (let i = 0; i < 60 * 12; i++) stepWorld(w, emptyInput());
+  assert.ok(!p.result, '沒有電撤離不了');
+  powerOn(w);
   for (let i = 0; i < 60 * 15 && !w.player.result; i++) stepWorld(w, emptyInput());
   assert.equal(w.player?.result?.extractId ?? p.result?.extractId, 'E7');
 });

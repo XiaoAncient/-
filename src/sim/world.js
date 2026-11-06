@@ -4,7 +4,7 @@ import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
 import { updateBullets } from './combat.js';
 import { makeItem } from './inventory.js';
-import { setupContainers, setupSewerContainers, rollMapFinds, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles, rollExtras } from './containers.js';
+import { setupContainers, setupSewerContainers, rollMapFinds, rollGoldFinds, rollNpcCarry, pickWeighted, rollCraftLoot, rollAttachments, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles, rollExtras } from './containers.js';
 import { NPC_THROW_MIX } from '../data/loot.js';
 import { pruneNoises } from './noise.js';
 import { updatePlayer } from './player.js';
@@ -100,6 +100,7 @@ export function createWorld(seed, custom, opts = {}) {
     portals: gen.portals ?? [],
     portalAt: new Map((gen.portals ?? []).map((p) => [p.y * gen.map.w + p.x, p])),
     zoneGrid: buildZoneGrid(gen.map, gen.zones),
+    breaker: gen.breaker ?? null, // 城市下水道的電閘（0.60，power.js）
   };
 
   // 殭屍模式（和主遊戲完全分開）：回合、窗戶、分數（zombies.js）
@@ -136,7 +137,8 @@ export function createWorld(seed, custom, opts = {}) {
   rollMedMats(world, new Rng((seed + 3737) >>> 0)); // 0.39 做醫療品的素材（獨立的亂數）
   rollNeedles(world, new Rng((seed + 6363) >>> 0)); // 0.48 針劑（獨立的亂數）
   rollMapFinds(world, new Rng((seed + 2929) >>> 0)); // 0.57 只有這張地圖才有的（市區保險箱的下水道鑰匙；獨立的亂數）
-  setupSewerContainers(world, new Rng((seed + 4343) >>> 0)); // 0.57 城市下水道的箱子：最後才加（額外的掉落另外擲，原本的東西都不變）
+  rollGoldFinds(world, new Rng((seed + 8383) >>> 0)); // 0.60 金色的子彈、金色背包、頭燈、夜視儀（獨立的亂數）
+  setupSewerContainers(world, new Rng((seed + 4343) >>> 0), new Rng((seed + 9191) >>> 0)); // 0.57 城市下水道的箱子：最後才加（額外的掉落另外擲，原本的東西都不變）
   setupRaid(world);
   return world;
 }

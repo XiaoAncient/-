@@ -55,6 +55,8 @@ export function cleanItem(raw, cats) {
     const full = GEAR[raw.id].dur;
     it.max = int(raw.max, 1, full, full); // 野外修補過的最大耐久會比較低
     it.dur = Number.isFinite(raw.dur) ? Math.max(0, Math.min(it.max, Math.round(raw.dur * 10) / 10)) : it.max;
+    const att = d.cat === 'helmet' ? cleanAttachments(raw.att, raw.id) : undefined; // 頭盔的配件（0.60）
+    if (att) it.att = att;
   }
   return it;
 }

@@ -11,6 +11,7 @@ import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITE
 import { craftAtStation } from './reloader.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
 import { startGenerator } from './raid.js';
+import { pullBreaker, BREAKER } from './power.js';
 import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
@@ -157,6 +158,12 @@ export function updatePlayer(world, p, rawInput, dt) {
 
   // 殭屍模式：站在窗邊按住 E 把木板釘回去
   if (world.zm) zombieRepair(world, p, input.interactHeld && !mate && !p.using && !hooked, dt);
+  // 城市下水道的電閘（0.60）：站著按住 E 拉（移動、放開、被打到就重來）；面前互動的要是電閘
+  if (world.breaker) {
+    const b = world.breaker;
+    const held = input.interactHeld && !mate && !p.using && !hooked && !moving && Math.hypot(p.x - b.x - 0.5, p.y - b.y - 0.5) <= BREAKER.range && findInteractable(world, p)?.kind === 'breaker';
+    pullBreaker(world, p, held, dt);
+  }
 
   // 互動：E 開關門、開始／停止搜刮（旁邊有倒地的隊友時，E 是用來扶他）
   if (input.interactPressed && !mate) {

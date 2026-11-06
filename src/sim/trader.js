@@ -84,6 +84,8 @@ export const STOCK_TABLE = [
   // 0.39：做醫療品的布、醫用酒精（放在最後面：原本的貨擲出來的結果不變）
   { id: 'loot_cloth', chance: 0.8, n: [3, 8], markup: 1.5 },
   { id: 'loot_alcohol', chance: 0.5, n: [1, 3], markup: 1.6 },
+  // 0.60：頭盔的頭燈（下水道要用；放在最後面：原本的貨擲出來的結果不變）
+  { id: 'att_headlamp', chance: 0.5, n: [1, 1], markup: 1.4 },
 ];
 
 // 免費補給：每一局可以在商人那裡領一次：老舊手槍、16 發 9mm（8 發裝在彈匣裡）、3 個繃帶、1 個夾板。送的就是一般的東西（能賣、能疊）。
@@ -114,13 +116,13 @@ export function claimAid(world, profile) {
   gun.mag = mag;
   gun.ammoId = AID.ammo;
   const items = [gun, makeItem(world, AID.ammo, AID.rounds - mag), makeItem(world, AID.med, AID.meds), makeItem(world, AID.splint, AID.splints)];
-  // 背包的空格＋倉庫的空格（子彈不佔倉庫的格數，另外算）。佔格的先放（先放背包，背包滿了放倉庫），子彈最後放
+  // 背包的空格＋倉庫的空格（子彈、醫療品不佔倉庫的格數，另外算）。佔格的先放（先放背包，背包滿了放倉庫），不佔格的最後放
   items.sort((a, b) => isFree(a.id) - isFree(b.id));
   const bag = Math.max(0, capacity(p) - p.inv.length);
   const slotN = items.filter((it) => !isFree(it.id)).length;
-  const box = stash ? Math.max(0, slotsLeft(stash, AID.med)) : 0;
+  const box = stash ? Math.max(0, slotsLeft(stash, AID.gun)) : 0; // 倉庫的一般格子（用會佔格的槍算；0.60 起醫療品不佔格）
   const boxFree = stash ? Math.max(0, slotsLeft(stash, AID.ammo)) : 0;
-  // 佔格的：背包的空格＋倉庫的空格；子彈：佔格的放完之後背包剩下的空格＋倉庫不佔格的空位（倉庫的一般格子放不了子彈）
+  // 佔格的：背包的空格＋倉庫的空格；不佔格的（子彈、繃帶、夾板）：佔格的放完之後背包剩下的空格＋倉庫不佔格的空位
   if (slotN > bag + box || items.length - slotN > Math.max(0, bag - slotN) + boxFree) return '背包和倉庫都滿了';
   for (const it of items) if (addItem(world, p, it) > 0) putInStash(stash, it);
   if (stash) stash.revealed = stash.items.length;

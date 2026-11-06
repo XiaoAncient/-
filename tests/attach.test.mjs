@@ -23,17 +23,19 @@ import { cleanEvents } from '../src/net/events.js';
 
 // 武器配件：數值、存檔和連線的檢查、工作檯（配件台）裝拆做、掉落、滅音器、狙擊鏡、戰術燈
 
-const FX_KEYS = ['spread', 'aimSpread', 'recoil', 'noise', 'damage', 'reload', 'magPct', 'aimMove', 'aimRange', 'view', 'cone', 'noticed', 'sup', 'laser'];
+const FX_KEYS = ['spread', 'aimSpread', 'recoil', 'noise', 'damage', 'reload', 'magPct', 'aimMove', 'aimRange', 'view', 'cone', 'noticed', 'sup', 'laser', 'nvg'];
 
 test('配件的資料：每個都有格子、效果、裝得上的槍；配方不能拿來賺錢；滅音器做不出來', () => {
-  assert.equal(Object.keys(ATTACHMENTS).length, 8);
+  assert.equal(Object.keys(ATTACHMENTS).length, 10); // 0.60：頭盔的頭燈、夜視儀
   for (const [id, a] of Object.entries(ATTACHMENTS)) {
     assert.equal(ITEMS[id].cat, 'attachment');
-    assert.ok(ATT_SLOTS.includes(a.slot), `${id} 的格子`);
+    const helmet = a.types?.includes('helmet');
+    assert.ok((helmet ? ['lamp', 'nvg'] : ATT_SLOTS).includes(a.slot), `${id} 的格子`);
     for (const k of Object.keys(a.fx)) assert.ok(FX_KEYS.includes(k), `${id} 的效果 ${k}`);
     assert.ok(attEffectText(id).length > 0);
-    assert.ok(attTypesText(id).length > 0, `${id} 至少裝得上一種槍`);
-    assert.ok(Object.keys(WEAPONS).some((w) => attFits(w, id)), `${id} 有槍裝得上`);
+    assert.ok(attTypesText(id).length > 0, `${id} 至少裝得上一種槍（或頭盔）`);
+    if (helmet) assert.ok(attFits('helmet_hard', id) && !Object.keys(WEAPONS).some((w) => attFits(w, id)), `${id} 只裝得上頭盔`);
+    else assert.ok(Object.keys(WEAPONS).some((w) => attFits(w, id)), `${id} 有槍裝得上`);
   }
   for (const [id, r] of Object.entries(ATT_RECIPES)) {
     assert.equal(ITEMS[id].cat, 'attachment');

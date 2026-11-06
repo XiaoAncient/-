@@ -1,4 +1,5 @@
 import { createWorld } from '../sim/world.js';
+import { BREAKER } from '../sim/power.js';
 import { TURRET, FLAME, turretLevel } from '../sim/zombies.js';
 import { SECURE_BASE, SECURE_MAX, SECURE_CATS } from '../sim/inventory.js';
 import { PLAYER, NPC, GAME_VERSION, SIM_DT } from '../config.js';
@@ -250,6 +251,10 @@ function cleanItem(it, cats) {
     out.mag = Math.max(0, int(it.mag, 0));
     out.ammoId = itemId(it.ammoId) && AMMO[it.ammoId]?.caliber === cal ? it.ammoId : defaultAmmo(cal);
     const att = cleanAttachments(it.att, it.id); // 配件（房主送來的也要檢查）
+    if (att) out.att = att;
+  }
+  if (d.cat === 'helmet') {
+    const att = cleanAttachments(it.att, it.id); // 頭盔的配件（0.60）
     if (att) out.att = att;
   }
   if (it.dur !== undefined) out.dur = num(it.dur);
@@ -540,6 +545,9 @@ export function applySnapshot(world, s, range = 42) {
     });
   }
   world.raid.generatorAt = num(s.ga, world.raid.generatorAt);
+  world.raid.powerAt = num(s.pa, world.raid.powerAt ?? -1); // 下水道來電（0.60）
+  world.raid.pullId = Number.isInteger(s.pu) && s.pu >= 0 ? s.pu : null;
+  world.raid.pull = Math.max(0, Math.min(BREAKER.time, num(s.pp, 0)));
   // 投擲物、煙霧：只有畫面要用（位置、大小都限制在合理範圍，壞掉的資料不會讓畫面卡住）
   const W = world.map.w;
   const H = world.map.h;

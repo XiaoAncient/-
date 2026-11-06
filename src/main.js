@@ -16,6 +16,7 @@ import { loadRecords, recordZombieGame, recordText } from './zrecords.js';
 import { PERKS, BUY_DOORS } from './data/asylum.js';
 import { ENEMIES } from './data/enemies.js';
 import { cleanAttachments } from './data/attachments.js';
+import { powerOn } from './sim/power.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
@@ -1580,6 +1581,13 @@ function runAutotest() {
     } else if (wid && MELEE[wid]) {
       p.melee = makeItem(world, wid);
       p.slot = 2;
+    }
+    // hatt=lamp,nvg（0.60）：頭盔裝上頭燈、夜視儀（沒有頭盔就先戴一頂軍用頭盔；看下水道的暗、夜視儀的畫面）
+    if (params.get('spower') === '1') powerOn(world); // spower=1（0.60）：下水道一開始就有電（看拉了電閘之後的樣子）
+    if (params.has('hatt')) {
+      p.helmet ??= makeItem(world, 'helmet_military');
+      const att = cleanAttachments(Object.fromEntries(params.get('hatt').split(',').map((k) => [k === 'lamp' ? 'lamp' : 'nvg', k === 'lamp' ? 'att_headlamp' : 'att_nvg'])), p.helmet.id);
+      if (att) p.helmet.att = att;
     }
     if (params.get('lineup') === '1') {
       const ids = ['pistol_old', 'smg_worn', 'shotgun_pump', 'rifle_ar', 'sniper_bolt'];

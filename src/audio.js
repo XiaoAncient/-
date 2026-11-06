@@ -692,6 +692,7 @@ export class Sound {
         else if (n.kind === 'impact') this.impact(world, n, p);
         else if (n.kind === 'shout') this.shout(world, n, p);
         else if (n.kind === 'generator') this.hum(world, n, p);
+        else if (n.kind === 'breaker') this.clank(world, n, p);
         else if (n.kind === 'bark') this.bark(world, n, p);
         else if (n.kind === 'groan') this.groan(world, n, p);
         else if (n.kind === 'shriek') this.shriek(world, n, p);
@@ -1094,6 +1095,16 @@ export class Sound {
     const s = this.spatial(world, n.x, n.y, p, n.radius);
     if (!s) return;
     this.tone(s, 'sawtooth', 58, 56, 1.9, s.vol * 0.12, 400);
+  }
+
+  // 下水道的電閘（0.60）：拉的時候金屬的喀喀聲；拉下來（很大聲的那一下）很重的一聲，接著電流的嗡嗡聲
+  clank(world, n, p) {
+    const s = this.spatial(world, n.x, n.y, p, n.radius);
+    if (!s) return;
+    const big = (n.base ?? n.radius) >= 40;
+    this.tone(s, 'square', big ? 130 : 280, big ? 55 : 210, big ? 0.3 : 0.07, s.vol * (big ? 0.45 : 0.22), 1600);
+    this.noise2({ ...s, vol: s.vol * (big ? 0.5 : 0.28) }, { dur: big ? 0.35 : 0.08, freq: 2400 });
+    if (big) this.tone(s, 'sawtooth', 48, 62, 2.6, s.vol * 0.14, 450, 0.2);
   }
 
   // 砍中肉的悶響

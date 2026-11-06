@@ -79,14 +79,15 @@ export function sanitizeProfile(raw) {
   const slots = Math.min(MAX_STASH, stashSlots({ upgrades }));
   const stashRaw = Array.isArray(r.stash) ? r.stash.slice(0, (MAX_STASH + FREE_STACKS) * 2) : [];
   const stash = [];
-  // 子彈、貴重品不佔格（另外最多 FREE_STACKS 疊），其他的照倉庫格數
+  // 子彈、貴重品、醫療品不佔格（另外最多 FREE_STACKS 疊），其他的照倉庫格數。
+  // 0.60 以前的存檔：醫療品原本佔格，變成不佔格之後可能超過上限，最多再多倉庫格數那麼多疊（不會不見；超過的時候不能再開新的一疊）
   let used = 0;
   let free = 0;
   for (const it of stashRaw) {
     money += refund(it);
     const c = cleanItem(it);
     if (!c) continue;
-    if (isFree(c.id) ? free++ < FREE_STACKS : used++ < slots) stash.push(c);
+    if (isFree(c.id) ? free++ < FREE_STACKS + slots : used++ < slots) stash.push(c);
   }
   const lr = isObj(r.loadout) ? r.loadout : {};
   for (const k of ['melee', 'armor', 'helmet', 'backpack']) money += refund(lr[k]);

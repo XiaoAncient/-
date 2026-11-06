@@ -1,4 +1,4 @@
-import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, attValue } from '../data/attachments.js';
+import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, itemSlots, attValue } from '../data/attachments.js';
 import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance, MEDS } from '../data/items.js';
 import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
 import { containerName } from '../sim/containers.js';
@@ -89,6 +89,10 @@ export function describe(it) {
   } else if (d.cat === 'armor' || d.cat === 'helmet') {
     lines.push(`護甲 ${d.cls} 級　耐久 ${Math.ceil(it.dur ?? d.dur)}/${it.max ?? d.dur}`);
     if (d.speedMul) lines.push(`移動速度 ×${Math.round(armorSpeedMul(it) * 100) / 100}`);
+    // 頭盔的配件（0.60）：頭燈、夜視儀
+    for (const a of attList(it)) lines.push(`◆ ${ATT_SLOT_NAME[a.slot]}：${ITEMS[a.id].name}（${attEffectText(a.id)}）`);
+    const free = itemSlots(it.id).filter((s) => !it.att?.[s]);
+    if (free.length) lines.push(`空的配件格：${free.map((s) => ATT_SLOT_NAME[s]).join('、')}`);
   } else if (d.cat === 'backpack') {
     lines.push(`背包格數 +${d.slots}`);
   } else if (d.cat === 'repair') {
@@ -349,7 +353,7 @@ export class InventoryUI {
     if (c) {
       const searching = c.revealed < c.items.length;
       // 倉庫：寫用了幾格（子彈、貴重品不佔格）
-      const room = c.kind === 'stashbox' ? `（${usedSlots(c.items)}/${c.capacity ?? 60} 格，子彈、貴重品不佔格）` : '';
+      const room = c.kind === 'stashbox' ? `（${usedSlots(c.items)}/${c.capacity ?? 60} 格，子彈、貴重品、醫療品不佔格）` : '';
       E.otherTitle.textContent = containerName(c) + (searching ? '（搜索中…）' : room || (c.items.length ? '' : '（空的）'));
       const loot = c.items.map((it, i) => {
         if (i < c.revealed && it && Object.hasOwn(ITEMS, it.id)) return this.cell(it, { kind: 'loot', c: String(c.id), uid: String(it.uid) });

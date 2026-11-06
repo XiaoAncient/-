@@ -691,6 +691,9 @@ export class GameHost {
       ev,
       rd: world.raid.extracts.map((s) => (s.enabled ? 1 : 0) | (s.open ? 2 : 0)),
       ga: r3(world.raid.generatorAt),
+      pa: r3(world.raid.powerAt ?? -1), // 下水道來電的時間、誰在拉電閘、拉了幾秒（0.60）
+      pu: world.raid.pullId ?? -1,
+      pp: r3(world.raid.pull ?? 0),
     };
     if (th.length) snap.th = th;
     if (sm.length) snap.sm = sm;

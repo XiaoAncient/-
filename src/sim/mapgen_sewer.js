@@ -193,6 +193,25 @@ export function buildSewer(map, ox, oy, seed) {
     }
   }
 
+  // 9b) 電閘（0.60）：抽水站裡門對面那面牆的內側，從中間往兩邊找空的格子
+  const pump = placed.find((r) => r.kind === 'pump');
+  let breaker = null;
+  if (pump) {
+    const d = pump.door;
+    const row = d.y < pump.y0 ? pump.y1 : d.y > pump.y1 ? pump.y0 : null;
+    const col = row === null ? (d.x < pump.x0 ? pump.x1 : pump.x0) : null;
+    const mid = row !== null ? Math.floor((pump.x0 + pump.x1) / 2) : Math.floor((pump.y0 + pump.y1) / 2);
+    const lim = row !== null ? pump.x1 - pump.x0 : pump.y1 - pump.y0;
+    for (let k = 0; k <= lim && !breaker; k++) {
+      const off = k % 2 ? (k + 1) / 2 : -k / 2;
+      const x = row !== null ? mid + off : col;
+      const y = row !== null ? row : mid + off;
+      if (x < pump.x0 || x > pump.x1 || y < pump.y0 || y > pump.y1 || map.getBlock(ox + x, oy + y) !== B.NONE) continue;
+      map.setBlock(ox + x, oy + y, B.BREAKER);
+      breaker = { x: ox + x, y: oy + y };
+    }
+  }
+
   // 10) 敵人：排水口兩個、倉庫兩個菁英傭兵（守著）。下水道的怪物、Boss 在 0.58
   const wh = placed.find((r) => r.kind === 'warehouse');
   const spawns = [
@@ -225,6 +244,7 @@ export function buildSewer(map, ox, oy, seed) {
     exit: { x: ox + SEWER_EXIT.x + 0.5, y: oy + SEWER_EXIT.y + 0.5 },
     hall: { x: ox + hx + 0.5, y: oy + hy + 0.5 },
     rooms: placed.map((r) => ({ kind: r.kind, x: ox + r.x0, y: oy + r.y0, w: r.x1 - r.x0 + 1, h: r.y1 - r.y0 + 1 })),
+    breaker,
     spawns,
   };
 }

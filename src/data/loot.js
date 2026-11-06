@@ -253,6 +253,24 @@ export const SEWER_FINDS = {
   medbox: [{ id: 'loot_mycel', chance: 0.3, n: [1, 2] }],
   warehouse: [{ id: 'loot_chip', chance: 0.2, n: [1, 1] }],
 };
+// 0.60 金色的子彈、金色背包、頭燈、夜視儀（另外擲，用自己的亂數，原本的東西不變）：
+//   loot：地上的箱子　sewer：下水道的箱子　boss：Boss 身上　elite：精英傭兵身上（夜視儀只有他們有）
+//   id 'gold_ammo'：隨機一種金色子彈（發數照 GOLD_AMMO_N）
+export const GOLD_AMMO = ['ammo_9mm_lg', 'ammo_45_lg', 'ammo_12g_lg', 'ammo_556_lg', 'ammo_762_lg', 'ammo_bolt_lg', 'ammo_308_hap'];
+export const GOLD_AMMO_N = { ammo_9mm_lg: [10, 20], ammo_45_lg: [8, 16], ammo_12g_lg: [4, 8], ammo_556_lg: [8, 15], ammo_762_lg: [8, 15], ammo_bolt_lg: [3, 6], ammo_308_hap: [4, 8] };
+export const GOLD_FINDS = {
+  loot: {
+    gunbox: [{ id: 'gold_ammo', chance: 0.03 }, { id: 'att_headlamp', chance: 0.03, n: [1, 1] }],
+    safe: [{ id: 'gold_ammo', chance: 0.06 }, { id: 'bag_gold', chance: 0.02, n: [1, 1] }],
+    cabinet: [{ id: 'att_headlamp', chance: 0.03, n: [1, 1] }],
+  },
+  sewer: {
+    gunbox: [{ id: 'gold_ammo', chance: 0.12 }],
+    safe: [{ id: 'gold_ammo', chance: 0.15 }, { id: 'bag_gold', chance: 0.06, n: [1, 1] }],
+  },
+  boss: [{ id: 'gold_ammo', chance: 0.4 }, { id: 'bag_gold', chance: 0.15, n: [1, 1] }],
+  elite: [{ id: 'att_nvg', chance: 0.15, n: [1, 1] }],
+};
 // 只有某張地圖才有的東西（另外擲，用自己的亂數）：市區地上的保險箱 3% 有下水道鑰匙（下水道裡的不算）
 export const MAP_FINDS = {
   city: { safe: [{ id: 'key_sewer', chance: 0.03, n: [1, 1] }] },

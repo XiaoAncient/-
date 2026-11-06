@@ -22,6 +22,8 @@ import { Minimap } from '../render/minimap.js';
 import { carries } from '../sim/inventory.js';
 import { ENEMIES } from '../data/enemies.js';
 import { zoneOf, outsidePos, inSewer } from '../sim/zones.js';
+import { lightOf } from '../sim/light.js';
+import { sewerPowered, breakerHint, BREAKER } from '../sim/power.js';
 import { nextPortal } from '../sim/portals.js';
 import { SPECIALS } from '../data/specials.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
@@ -364,6 +366,7 @@ export class Hud {
       else if (ev.type === 'extractOpen' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}${arriveWord(world, ev.extract)}了！停 60 秒`, '#7af098', 3);
       else if (ev.type === 'extractClose' && ev.kind === 'train') this.toast(`${extractName(world, ev.extract)}開走了`, '#d6cfbf', 2);
       else if (ev.type === 'extractOpen' && ev.kind === 'generator') this.toast('流籠可以用了', '#7af098', 2.5);
+      else if (ev.type === 'powerOn') this.toast(ev.id === p.id ? '電閘拉下來了！下水道有電了，排水口開了' : '下水道來電了！排水口（E7）開了', '#7af098', 3);
       else if (ev.type === 'extractOpen' && ev.kind === 'timed') this.toast(`直升機來了！${extractName(world, ev.extract)}可以撤離`, '#7af098', 3);
       else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
       else if (ev.type === 'throw' && (ev.kind === 'frag' || ev.kind === 'molotov') && ev.id !== p.id && Math.hypot(ev.x - p.x, ev.y - p.y) < 22) this.toast(ev.kind === 'frag' ? '小心！有人丟手榴彈' : '小心！有人丟汽油彈', '#ff8a3a', 1.6);
@@ -664,6 +667,12 @@ export class Hud {
     });
     this.set('warn5', left <= 300, (v) => v && left > 0 && this.toast('剩下 5 分鐘', '#e8c84a', 2.5));
     this.set('warn1', left <= 60, (v) => v && left > 0 && this.toast('剩下 1 分鐘！', '#e0443a', 2.5));
+    // 下水道（0.60）：沒有電的時候，沒有燈、夜視儀幾乎什麼都看不到；排水口要先拉電閘。剛下去的時候兩個合成一個提示
+    const unlit = !p.dead && inSewer(world, p.x, p.y) && !sewerPowered(world);
+    const darkNow = unlit && lightOf(p) === 'dark';
+    const fresh = unlit && this.last.sewerUnlit !== true;
+    this.set('sewerDark', darkNow, (v) => v && !fresh && this.toast('下水道太暗了：拿裝了戰術燈的槍、頭盔裝頭燈，或戴夜視儀才看得清楚', '#c8d080', 4));
+    this.set('sewerUnlit', unlit, (v) => v && this.toast(`${darkNow ? '下水道太暗了，要有燈或夜視儀。' : ''}排水口沒有電：要先到抽水站拉電閘（在下水道的${breakerHint(world)}）`, '#c8d080', 5));
     this.minimap.draw(world, this.pings);
     if (world.tick % 15 === 0 || this.last.exTick === undefined) {
       this.last.exTick = world.tick;
@@ -677,6 +686,7 @@ export class Hud {
         else if (e.type === 'train') info = `${clock(s.at - world.time)} 後${e.arrive ?? '進站'}`;
         else if (e.type === 'timed') info = `${clock(s.at - world.time)} 後直升機來`;
         else if (e.type === 'generator') info = s.state === 'soon' ? `暖機中 ${Math.ceil(s.left)} 秒` : '要先啟動發電機';
+        else if (e.type === 'power') info = `要先拉電閘（抽水站，在下水道的${breakerHint(world)}）`; // 0.60
         else if (e.type === 'key') info = carries(p, e.key) ? `${dist} m（有鑰匙）` : `要「${ITEMS[e.key]?.name ?? '鑰匙'}」`;
         const row = el.extracts[i];
         if (!row) return;
@@ -850,12 +860,14 @@ export class Hud {
     });
     // 使用醫療品；扶隊友也用同一條進度條
     const reviving = !p.using && (p.reviveFrac ?? (p.reviving ? p.reviving.t / reviveTime(p) : 0)) > 0;
-    this.set('using', p.using ? p.using.id : reviving ? '#revive' : '', (v) => {
+    const pulling = !p.using && !reviving && world.raid?.pullId === p.id && world.raid.pull > 0; // 拉電閘（0.60）
+    this.set('using', p.using ? p.using.id : reviving ? '#revive' : pulling ? '#breaker' : '', (v) => {
       el.use.hidden = !v;
-      el.useName.textContent = v === '#revive' ? '扶起隊友' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
+      el.useName.textContent = v === '#revive' ? '扶起隊友' : v === '#breaker' ? '拉電閘' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
     });
     if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
     else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / reviveTime(p)) * 100)}%`;
+    else if (pulling) el.useFill.style.width = `${Math.round(Math.min(1, world.raid.pull / BREAKER.time) * 100)}%`;
     // 自己倒地了：剩幾秒、隊友扶到哪裡。殭屍模式死了：等下一回合重來
     const dn = p.downed && !p.dead ? p.downed : null;
     const zdead = Boolean(world.zm) && p.dead && !p.result;
@@ -914,6 +926,7 @@ export function promptText(target, world) {
   else if (target.kind === 'door') text = target.open ? 'E　關門' : 'E　開門';
   else if (target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
   else if (target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
+  else if (target.kind === 'breaker') text = target.on ? '電閘拉下來了（下水道有電）' : '按住 E　拉電閘（3 秒，很大聲）'; // 0.60
   else if (target.kind === 'portal' && target.locked) text = target.key ? `E　打開人孔蓋下去（${ITEMS[target.key].name}，用掉）` : `人孔蓋鎖住了：要「${lockKeyName(target.portal.lock)}」`; // 下水道（0.57）
   else if (target.kind === 'portal') text = target.portal.zone === 0 ? `E　進入${target.portal.label}` : `E　${target.portal.label}`;
   else if (target.kind === 'trader') text = 'E　和商人交易';

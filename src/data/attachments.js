@@ -1,11 +1,14 @@
-import { ITEMS, WEAPONS, WEAPON_TYPES, ATTACHMENTS } from './items.js';
+import { ITEMS, WEAPONS, WEAPON_TYPES, ATTACHMENTS, GEAR } from './items.js';
 
 // 武器配件的規則：哪一把槍有哪些格子、哪個配件裝得上哪裡、效果怎麼算、存檔和連線收到的資料怎麼檢查。
 // 配件的資料（名稱、效果、價值）在 data/items.js 的 ATTACHMENTS。
 // 槍身上的配件：it.att = { sight: 'att_reddot', muzzle: 'att_suppressor', ... }（格子 → 配件 id，一格一個）
 
 export const ATT_SLOTS = ['sight', 'laser', 'muzzle', 'grip', 'magazine', 'light'];
-export const ATT_SLOT_NAME = { sight: '瞄具', laser: '雷射', muzzle: '槍口', grip: '握把', magazine: '彈匣', light: '戰術燈' };
+// 頭盔的配件格（0.60）：頭燈、夜視儀。所有的頭盔都裝得上
+export const HELMET_SLOTS = ['lamp', 'nvg'];
+const ALL_SLOTS = [...ATT_SLOTS, ...HELMET_SLOTS];
+export const ATT_SLOT_NAME = { sight: '瞄具', laser: '雷射', muzzle: '槍口', grip: '握把', magazine: '彈匣', light: '戰術燈', lamp: '頭燈', nvg: '夜視儀' };
 
 // 這把槍（id）有哪些配件格
 export function weaponSlots(weaponId) {
@@ -15,19 +18,26 @@ export function weaponSlots(weaponId) {
   return WEAPON_TYPES[w.type].slots.filter((s) => !blocked.includes(s));
 }
 
-// 這個配件裝不裝得上這把槍
-export function attFits(weaponId, attId) {
+// 這件東西（槍、頭盔）有哪些配件格
+export function itemSlots(id) {
+  if (Object.hasOwn(WEAPONS, id)) return weaponSlots(id);
+  return Object.hasOwn(GEAR, id) && GEAR[id].cat === 'helmet' ? HELMET_SLOTS : [];
+}
+
+// 這個配件裝不裝得上這件東西（槍；0.60 起頭盔也可以）
+export function attFits(itemId, attId) {
   const a = typeof attId === 'string' && Object.hasOwn(ATTACHMENTS, attId) ? ATTACHMENTS[attId] : null;
-  const w = Object.hasOwn(WEAPONS, weaponId) ? WEAPONS[weaponId] : null;
-  return Boolean(a && w && weaponSlots(weaponId).includes(a.slot) && (!a.types || a.types.includes(w.type)));
+  if (!a || !itemSlots(itemId).includes(a.slot)) return false;
+  const w = Object.hasOwn(WEAPONS, itemId) ? WEAPONS[itemId] : null;
+  return w ? !a.types || a.types.includes(w.type) : Boolean(a.types?.includes('helmet'));
 }
 
 // 存檔、連線收到的配件：只留下合法的（照固定的格子順序讀，不讀其他的鍵：__proto__ 之類的不會被當成格子）。
 // 回傳新的物件；一個都沒有就是 undefined（不寫這個欄位）
 export function cleanAttachments(raw, weaponId) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.hasOwn(WEAPONS, weaponId)) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !itemSlots(weaponId).length) return undefined;
   const out = {};
-  for (const s of ATT_SLOTS) {
+  for (const s of ALL_SLOTS) {
     if (!Object.hasOwn(raw, s)) continue;
     const id = raw[s];
     if (attFits(weaponId, id) && ATTACHMENTS[id].slot === s) out[s] = id;
@@ -38,7 +48,7 @@ export function cleanAttachments(raw, weaponId) {
 // 槍上的配件（照格子順序）：[{ slot, id }]
 export function attList(it) {
   if (!it || !it.att) return [];
-  return ATT_SLOTS.filter((s) => it.att[s] && Object.hasOwn(ATTACHMENTS, it.att[s])).map((s) => ({ slot: s, id: it.att[s] }));
+  return ALL_SLOTS.filter((s) => it.att[s] && Object.hasOwn(ATTACHMENTS, it.att[s])).map((s) => ({ slot: s, id: it.att[s] }));
 }
 
 // 槍上配件的總價值（賣槍、保險用）
@@ -78,11 +88,13 @@ export function attEffectText(id) {
   if (fx.cone) out.push(`視野寬 ${pct(fx.cone)}`);
   if (fx.noticed) out.push(`敵人發現你的距離 ${pct(fx.noticed)}`);
   if (fx.laser) out.push('紅線只有自己看得到');
+  if (fx.nvg) out.push('在下水道裡看得清楚（夜視）');
   return out.join('、');
 }
 
 // 裝得上哪幾類槍（說明用）
 export function attTypesText(id) {
   const a = ATTACHMENTS[id];
+  if (a.types?.includes('helmet')) return '頭盔';
   return Object.keys(WEAPON_TYPES).filter((t) => WEAPON_TYPES[t].slots.includes(a.slot) && (!a.types || a.types.includes(t))).map((t) => WEAPON_TYPES[t].name).join('、');
 }

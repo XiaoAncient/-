@@ -14,9 +14,9 @@ import { SPECIAL_KINDS } from '../data/specials.js';
 
 const NOISE_KINDS = new Set([
   'step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 'swing', 'whistle', 'generator', 'meleeHit',
-  'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud',
+  'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud', 'breaker',
 ]);
-const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key', 'timed']);
+const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key', 'timed', 'power']);
 const THROW_KINDS = new Set(['frag', 'smoke', 'flash', 'molotov', 'shell', 'ray', 'decoy']);
 
 // 欄位種類：
@@ -47,6 +47,7 @@ const S = {
   barrierBreak: { x: 'pos', y: 'pos' },
   revived: { id: 'id', by: 'id', x: 'pos', y: 'pos' },
   generatorStart: { id: 'id' },
+  powerOn: { id: 'id' }, // 下水道來電（0.60）
   useStart: { id: 'id', item: 'item' },
   healed: { id: 'id', item: 'item' },
   repaired: { id: 'id', item: 'item', dur: 'n', max: 'n' },

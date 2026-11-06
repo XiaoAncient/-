@@ -98,9 +98,9 @@ function repairIcon(id) {
   });
 }
 
-// 子彈顏色分階：普通銅色彈頭、穿甲黑色、高穿甲紅色；霰彈用殼的顏色分（紅、綠、藍）
-const TIP = { 1: '#c07a4a', 2: '#2a2a2a', 3: '#c8363a' };
-const SHELL = { 1: '#a83a2e', 2: '#4a7a3a', 3: '#3a5a8a' };
+// 子彈顏色分階：普通銅色彈頭、穿甲黑色、高穿甲紅色、0.60 金色（特種）；霰彈用殼的顏色分（紅、綠、藍、金）
+const TIP = { 1: '#c07a4a', 2: '#2a2a2a', 3: '#c8363a', 4: '#f0c43a' };
+const SHELL = { 1: '#a83a2e', 2: '#4a7a3a', 3: '#3a5a8a', 4: '#d8a82a' };
 
 function ammoIcon(id) {
   const a = AMMO[id];
@@ -109,7 +109,7 @@ function ammoIcon(id) {
     if (a.caliber === 'bolt') {
       for (let i = 0; i < 2; i++) {
         for (let k = 0; k < 9; k++) P(p, 3 + k + i * 3, 12 - k, '#8a6a3e');
-        P(p, 12 + i * 3, 3, a.tier === 1 ? '#9a9ca0' : '#3a3a40');
+        P(p, 12 + i * 3, 3, a.tier === 1 ? '#9a9ca0' : a.tier === 4 ? '#f0c43a' : '#3a3a40');
         P(p, 3 + i * 3, 12, '#c8c0a0');
       }
       return;
@@ -168,7 +168,7 @@ function ammoIcon(id) {
 
 const VEST = { armor_cloth: '#6a6a60', armor_police: '#2e3a52', armor_military: '#4b5a34', armor_heavy: '#2e302e', armor_assault: '#5a5040', armor_juggernaut: '#1e2024' };
 const HELMET = { helmet_hard: '#c9a23a', helmet_police: '#2e3a52', helmet_military: '#4b5a34', helmet_visor: '#2a2c30' };
-const BAG = { bag_small: '#6a4a2e', bag_hiking: '#a8452e', bag_military: '#4b5a34' };
+const BAG = { bag_small: '#6a4a2e', bag_hiking: '#a8452e', bag_military: '#4b5a34', bag_gold: '#c89a2a' };
 
 function gearIcon(id) {
   const g = GEAR[id];
@@ -617,6 +617,22 @@ function attachmentIcon(id) {
         R(p, 10, 9, 1, 3, '#4a4c4e');
         R(p, 5, 12, 7, 1, '#4a4c4e');
         break;
+      case 'headlamp': // 頭燈（0.60）：一圈帶子＋前面的燈
+        R(p, 2, 7, 12, 2, '#3a3c3e');
+        R(p, 2, 6, 1, 4, '#2a2c2e');
+        R(p, 13, 6, 1, 4, '#2a2c2e');
+        R(p, 6, 4, 4, 5, '#5a5c5e');
+        R(p, 7, 5, 2, 3, '#f8f0b0');
+        P(p, 8, 5, '#ffffff');
+        break;
+      case 'nvg': // 夜視儀（0.60）：雙筒、綠色的鏡片
+        R(p, 3, 5, 10, 4, '#2a2c2e');
+        R(p, 2, 6, 4, 5, '#3a3c3e');
+        R(p, 10, 6, 4, 5, '#3a3c3e');
+        R(p, 3, 8, 2, 2, '#5af07a');
+        R(p, 11, 8, 2, 2, '#5af07a');
+        R(p, 7, 3, 2, 3, '#4a4c4e');
+        break;
       case 'laser':
         R(p, 3, 6, 8, 4, '#3a3c3e');
         R(p, 4, 7, 3, 2, '#5a5c5e');
@@ -664,20 +680,21 @@ function attachmentIcon(id) {
   });
 }
 
+// 一件物品的圖示（像素，還沒變成圖片；測試也用）
+export function iconPix(d) {
+  if (d.cat === 'weapon') return weaponIcon(d.id);
+  if (d.cat === 'melee') return meleeIcon(d.id);
+  if (d.cat === 'ammo') return ammoIcon(d.id);
+  if (d.cat === 'med') return medIcon(d.id);
+  if (d.cat === 'repair') return repairIcon(d.id);
+  if (d.cat === 'throw') return throwIcon(d.id);
+  if (d.cat === 'valuable' || d.cat === 'material' || d.cat === 'key') return lootIcon(d.id);
+  if (d.cat === 'attachment') return attachmentIcon(d.id);
+  return gearIcon(d.id);
+}
+
 export function buildIcons() {
   const out = {};
-  for (const d of Object.values(ITEMS)) {
-    let p;
-    if (d.cat === 'weapon') p = weaponIcon(d.id);
-    else if (d.cat === 'melee') p = meleeIcon(d.id);
-    else if (d.cat === 'ammo') p = ammoIcon(d.id);
-    else if (d.cat === 'med') p = medIcon(d.id);
-    else if (d.cat === 'repair') p = repairIcon(d.id);
-    else if (d.cat === 'throw') p = throwIcon(d.id);
-    else if (d.cat === 'valuable' || d.cat === 'material' || d.cat === 'key') p = lootIcon(d.id);
-    else if (d.cat === 'attachment') p = attachmentIcon(d.id);
-    else p = gearIcon(d.id);
-    out[d.id] = p.toCanvas().toDataURL();
-  }
+  for (const d of Object.values(ITEMS)) out[d.id] = iconPix(d).toCanvas().toDataURL();
   return out;
 }

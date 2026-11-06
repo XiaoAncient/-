@@ -1,6 +1,7 @@
 import { PLAYER } from '../config.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
-import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, SEWER_LOOT, MAP_FINDS, SEWER_FINDS } from '../data/loot.js';
+import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, SEWER_LOOT, MAP_FINDS, SEWER_FINDS, GOLD_FINDS, GOLD_AMMO, GOLD_AMMO_N } from '../data/loot.js';
+import { ENEMIES } from '../data/enemies.js';
 import { inSewer } from './zones.js';
 import { ATTACHMENTS } from '../data/items.js';
 import { attFits } from '../data/attachments.js';
@@ -85,7 +86,7 @@ export function addContainer(world, c) {
 // 抽一個配件：照 ATT_RARITY 的比重；fits 只抽裝得上的（沒有就是 null）
 function pickAttachment(rng, fits = () => true, minRarity = null) {
   const order = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
-  const ids = Object.keys(ATTACHMENTS).filter((id) => fits(id) && (!minRarity || order.indexOf(ATTACHMENTS[id].rarity) >= order.indexOf(minRarity)));
+  const ids = Object.keys(ATTACHMENTS).filter((id) => !ATTACHMENTS[id].noPool && fits(id) && (!minRarity || order.indexOf(ATTACHMENTS[id].rarity) >= order.indexOf(minRarity)));
   const total = ids.reduce((s, id) => s + (ATT_RARITY[ATTACHMENTS[id].rarity] ?? 0), 0);
   if (total <= 0) return null;
   let r = rng.next() * total;
@@ -267,7 +268,8 @@ export function setupContainers(world, rng) {
 
 // 城市下水道的箱子（0.57）：東西比較好、比較多。開局時所有東西都擲完才加進來，額外的掉落（配件、素材、針劑…）用自己的亂數另外擲
 // （原本的箱子、敵人身上的東西都不變）
-export function setupSewerContainers(world, rng) {
+// goldRng：金色的東西（0.60）用的亂數，最後才擲（0.59 下水道限定的東西不變）
+export function setupSewerContainers(world, rng, goldRng) {
   const map = world.map;
   const list = [];
   for (let y = 0; y < map.h; y++) {
@@ -277,12 +279,35 @@ export function setupSewerContainers(world, rng) {
       list.push(addContainer(world, { kind, x: x + 0.5, y: y + 0.5, tile: y * map.w + x, items: rollContents(world, rng, kind, true) }));
     }
   }
-  if (list.length) rollExtras(world, rng, { containers: list });
+  if (list.length) rollExtras(world, rng, { containers: list, gold: false });
   // 0.59 只有下水道才有的槍、素材（走私者的倉庫另外再擲 SEWER_FINDS.warehouse）
   const wh = (world.buildings ?? []).filter((b) => b.name === 'sewer_warehouse');
   for (const c of list) {
     const extra = [...(SEWER_FINDS[c.kind] ?? []), ...(wh.some((b) => c.x > b.x && c.x < b.x + b.w && c.y > b.y && c.y < b.y + b.h) ? SEWER_FINDS.warehouse : [])];
     for (const r of extra) if (rng.chance(r.chance)) c.items.push(makeItem(world, r.id, rng.int(r.n[0], r.n[1])));
+  }
+  if (list.length && goldRng) rollGoldFinds(extrasView(world, [], list), goldRng);
+}
+
+// 金色的子彈、金色背包、頭燈、夜視儀（GOLD_FINDS，0.60）：箱子（地上、下水道）、Boss、精英傭兵身上另外擲
+export function rollGoldFinds(world, rng) {
+  const give = (r, out) => {
+    if (!rng.chance(r.chance)) return;
+    if (r.id === 'gold_ammo') {
+      const id = GOLD_AMMO[rng.int(0, GOLD_AMMO.length - 1)];
+      out.push(makeItem(world, id, rng.int(GOLD_AMMO_N[id][0], GOLD_AMMO_N[id][1])));
+    } else out.push(makeItem(world, r.id, rng.int(r.n[0], r.n[1])));
+  };
+  const sites = (world.buildings ?? []).filter((b) => Object.hasOwn(SITE_REPLACE, b.name));
+  for (const c of world.containers) {
+    if (c.tile === undefined) continue;
+    if (sites.some((q) => SITE_REPLACE[q.name][c.kind] && c.x > q.x && c.x < q.x + q.w && c.y > q.y && c.y < q.y + q.h)) continue; // 整箱只抽一次的（公司大樓的保險箱）：不加
+    for (const r of (inSewer(world, c.x, c.y) ? GOLD_FINDS.sewer : GOLD_FINDS.loot)[c.kind] ?? []) give(r, c.items);
+  }
+  for (const e of world.entities) {
+    if (e.kind !== 'npc' || e.dead) continue;
+    const list = ENEMIES[e.type]?.boss ? GOLD_FINDS.boss : e.type === 'elite' ? GOLD_FINDS.elite : null;
+    for (const r of list ?? []) give(r, (e.carry ??= []));
   }
 }
 
@@ -312,15 +337,21 @@ export function restockContainers(world, rng) {
   return list.length;
 }
 
-// 開局之後才加進來的敵人、箱子（測試房間）：照開局時的順序把額外的掉落（配件、做子彈的素材、夾板和投擲物、新槍、
-// 做醫療品的素材、針劑）擲一次。只看給的這些敵人、箱子（別的不會多拿一份）；物品編號照樣接著世界的往下編
-export function rollExtras(world, rng, { entities = [], containers = [] } = {}) {
-  const view = Object.create(world, {
+// 只看給的這些敵人、箱子的世界（別的不會多拿一份）；物品編號照樣接著世界的往下編
+function extrasView(world, entities, containers) {
+  return Object.create(world, {
     entities: { value: entities },
     containers: { value: containers },
     nextUid: { get: () => world.nextUid, set: (v) => { world.nextUid = v; } },
   });
+}
+
+// 開局之後才加進來的敵人、箱子（測試房間）：照開局時的順序把額外的掉落（配件、做子彈的素材、夾板和投擲物、新槍、
+// 做醫療品的素材、針劑、金色的東西）擲一次。gold: false：金色的不擲（下水道的箱子另外擲）
+export function rollExtras(world, rng, { entities = [], containers = [], gold = true } = {}) {
+  const view = extrasView(world, entities, containers);
   for (const pass of [rollAttachments, rollCraftLoot, rollExtraGear, rollNewFinds, rollMedMats, rollNeedles, rollMapFinds]) pass(view, rng);
+  if (gold) rollGoldFinds(view, rng);
 }
 
 // 敵人身上帶的東西（生成時就決定好）：子彈和雜物；武器、護甲是身上裝備的那些
@@ -445,6 +476,7 @@ export function findInteractable(world, p) {
       }
       // 安全屋：工作檯、出發的門
       if (b === B.BENCH) consider({ kind: 'bench', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
+      if ((b === B.BREAKER || b === B.BREAKER_ON) && world.raid) consider({ kind: 'breaker', x, y, on: b === B.BREAKER_ON }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange); // 下水道的電閘（0.60，按住 E：player.js）
       if (b === B.RELOADER && !world.safehouse) consider({ kind: 'reloader', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3); // 野外的裝彈台（0.57）：面板在這台電腦開（main.js）
       if (b === B.EXIT) consider({ kind: 'exit', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);
       if (b === B.MAPTABLE) consider({ kind: 'read', what: 'maps', x, y }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange + 0.3);

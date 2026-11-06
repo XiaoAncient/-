@@ -25,11 +25,12 @@ test('36 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把
     assert.ok(WEAPON_ART[w.art ?? w.type], `${id} 沒有外觀`);
     assert.ok(CALIBER_NAME[w.caliber], `${id} 的口徑沒有名字`);
   }
-  // 每個口徑都有三階（弩箭只有兩種、40mm 榴彈一種）
+  // 每個口徑都有三階（弩箭只有兩種、40mm 榴彈一種）；0.60 起每個口徑都有金色（傳說）的：多一個第 4 階（.308 的高穿甲彈本來就是金色的）
   const tiers = {};
   for (const a of Object.values(AMMO)) (tiers[a.caliber] ??= []).push(a.tier);
   const one = ['40mm', 'cell', 'gas', 'tesla', 'nail']; // 只有一種（榴彈、殭屍模式專用的）
-  for (const [cal, t] of Object.entries(tiers)) assert.deepEqual(t.sort(), cal === 'bolt' ? [1, 2] : one.includes(cal) ? [1] : [1, 2, 3], `${cal} 的子彈階數`);
+  for (const [cal, t] of Object.entries(tiers)) assert.deepEqual(t.sort(), cal === 'bolt' ? [1, 2, 4] : one.includes(cal) ? [1] : cal === '308' ? [1, 2, 3] : [1, 2, 3, 4], `${cal} 的子彈階數`);
+  for (const cal of ['9mm', '45', '12g', '556', '762', '308', 'bolt']) assert.ok(Object.values(AMMO).some((a) => a.caliber === cal && a.rarity === 'legendary'), `${cal} 有金色的子彈`);
 });
 
 test('每把槍都射得出去，彈匣會少一發', () => {

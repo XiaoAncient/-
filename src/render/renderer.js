@@ -18,7 +18,6 @@ import { OT } from '../data/overtime.js';
 import { faceOf } from './otfaces.js';
 
 const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
-const SEWER_VIEW = 0.6; // 城市下水道（0.57）：看得到的範圍剩幾成
 
 // 飛行中的是弩箭還是子彈（連線時房主只送 bolt 旗標）
 const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
@@ -32,6 +31,8 @@ import { colorOf } from '../data/players.js';
 import { QUIET_SHOT } from '../sim/noise.js';
 import { stimMul } from '../sim/stims.js';
 import { zoneOf, inSewer } from '../sim/zones.js';
+import { lightOf, lightFx } from '../sim/light.js';
+import { sewerView } from '../sim/power.js';
 
 const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
 const TAU = Math.PI * 2;
@@ -239,8 +240,9 @@ export class Renderer {
     // 安全屋：自己家裡整間都看得到（沒有視野錐）；測試房間的「全亮」也是
     const open = world.safehouse || world.test?.see;
     const narrow = open ? 1 : stimMul(p, 'view'); // 專注針的副作用：視野變窄
-    const range = (open ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * (gun?.viewMul ?? 1)) * this.specialView() * narrow; // 濃霧、停電：看得比較近
-    const half = open ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg * (gun?.coneMul ?? 1)) * Math.PI * narrow) / 360;
+    const lf = lightFx(p); // 手上的戰術燈、頭盔的頭燈（取比較大的）
+    const range = (open ? 30 : p.aiming ? VISION.aimRange * scope : VISION.range * lf.view) * this.specialView() * narrow; // 濃霧、停電、下水道：看得比較近
+    const half = open ? Math.PI : ((p.aiming ? VISION.aimConeDeg : VISION.coneDeg * lf.cone) * Math.PI * narrow) / 360;
     const t0 = performance.now();
     const vis = computeVisibility(map, px, py, range);
     this.stats.visMs = this.stats.visMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -331,6 +333,8 @@ export class Renderer {
     // 6) 黑暗
     this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
     ctx.drawImage(this.dark, 0, 0);
+    const viewer = world.viewer ?? p;
+    if (!world.viewer && inSewer(world, viewer.x, viewer.y) && lightOf(viewer) === 'nvg') this.drawNightVision(); // 夜視儀（0.60）：綠色的畫面（觀戰中照有燈畫，不畫）
     this.drawOvertime(ox, oy, frameDt);
     this.drawHooks(alpha, ox, oy); // 勾人屍的紅線、鐵鍊：蓋在黑暗上面（背後的也看得到，才躲得掉）
     this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
@@ -792,7 +796,7 @@ export class Renderer {
   // 特殊回合：濃霧回合看得到的範圍剩一半；停電（連 3 回合，中間休息也算）剩 65%。城市下水道（0.57）：很暗，剩 SEWER_VIEW（戰術燈照得比較遠）
   specialView() {
     const me = this.world.viewer ?? this.world.player;
-    if (me && inSewer(this.world, me.x, me.y)) return SEWER_VIEW;
+    if (me && inSewer(this.world, me.x, me.y)) return sewerView(this.world, this.world.viewer ? 'lamp' : lightOf(me)); // 0.60：沒電超暗、拉了電閘和關燈回合一樣（power.js）；觀戰中不知道隊友戴什麼：照有燈畫
     const zm = this.world.zm;
     if (!zm) return 1;
     let v = zm.state === 'active' && zm.sp === 'fog' ? SPECIALS.fog.view : 1;
@@ -1586,6 +1590,10 @@ export class Renderer {
             break;
           case B.RELOADER:
             this.drawReloader(g, X, Y);
+            break;
+          case B.BREAKER:
+          case B.BREAKER_ON:
+            this.drawBreaker(g, X, Y, b === B.BREAKER_ON);
             break;
           case B.MANHOLE:
           case B.MANHOLE_LOCKED:
@@ -2409,6 +2417,22 @@ export class Renderer {
     g.fillRect(X + TILE - 3, Y + 1, 2, TILE - 2);
   }
 
+  // 夜視儀（0.60，只在下水道）：整個畫面變成綠色、亮的地方更亮，加上一點掃描線
+  drawNightVision() {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = 'rgb(105, 255, 125)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = 'rgba(16, 70, 26, 0.35)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
+    for (let y = this.frame % 3; y < VIEW_H; y += 3) ctx.fillRect(0, y, VIEW_W, 1);
+    ctx.restore();
+  }
+
   // 野外的裝彈台（0.57）：木頭桌面、上面一台壓彈機和幾發子彈
   drawReloader(g, X, Y) {
     g.fillStyle = '#5a4026';
@@ -2421,6 +2445,22 @@ export class Renderer {
     g.fillRect(X + 5, Y + 3, 3, 2);
     g.fillStyle = '#d8b050'; // 子彈
     for (let i = 0; i < 3; i++) g.fillRect(X + 11, Y + 5 + i * 2, 3, 1);
+  }
+
+  // 下水道的電閘（0.60）：牆上的鐵箱子和一支大拉桿。沒電：拉桿朝上、紅燈；拉下來：拉桿朝下、綠燈
+  drawBreaker(g, X, Y, on) {
+    g.fillStyle = '#3a3e42';
+    g.fillRect(X + 2, Y + 1, TILE - 4, TILE - 2);
+    g.fillStyle = '#5a6066';
+    g.fillRect(X + 2, Y + 1, TILE - 4, 2);
+    g.fillStyle = '#d8b020'; // 警告的黃黑條
+    for (let i = 0; i < 3; i++) g.fillRect(X + 3 + i * 4, Y + TILE - 3, 2, 1);
+    g.fillStyle = '#8a9096';
+    g.fillRect(X + 7, Y + 4, 2, 8);
+    g.fillStyle = '#c83a2a'; // 拉桿的握把
+    g.fillRect(X + 5, on ? Y + 10 : Y + 3, 6, 2);
+    g.fillStyle = on ? '#5af07a' : '#ff4a3a';
+    g.fillRect(X + 11, Y + 5, 2, 2);
   }
 
   // 人孔（0.57）：街上是圓形的鐵蓋（鎖著的有一條鐵鍊、打開的掀到旁邊、露出洞口和爬梯）；下水道裡是牆邊的爬梯

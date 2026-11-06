@@ -10,9 +10,11 @@ const EXTRACT_WALL = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i ==
 import { Rng } from './rng.js';
 import { emitNoise } from './noise.js';
 import { mapDef } from '../data/maps.js';
+import { breakerHint } from './power.js';
 
 // 一局的時間與撤離點（純邏輯）。
-// 撤離點有五種：always 常駐、random 每局隨機開放、train 火車到站的時段才開、generator 要先啟動發電機、key 要帶著鑰匙。
+// 撤離點有六種：always 常駐、random 每局隨機開放、train 火車到站的時段才開、generator 要先啟動發電機、key 要帶著鑰匙、
+// power 要先拉電閘（城市下水道，power.js）。
 // 撤離點、一局多久看這張地圖（world.mapDef，資料在 data/maps.js）；測試用的小地圖沒有就用霧嵐林場的。
 // 走進開著的撤離點範圍、站滿 EXTRACT_HOLD 秒就撤離成功；時間到還沒撤離就算失蹤。
 
@@ -44,6 +46,9 @@ export function setupRaid(world) {
     // 每個撤離點的狀態，順序和 EXTRACTS 一樣。enabled：這一局有沒有開（隨機的撤離點開局就決定）
     extracts: extractDefs(world).map((e, i) => ({ id: e.id, enabled: on[i], open: false })),
     generatorAt: -1, // 發電機啟動的時間（-1 是還沒啟動）
+    powerAt: -1, // 下水道來電的時間（0.60，-1 是還沒拉電閘）
+    pullId: null, // 正在拉電閘的人、拉了幾秒
+    pull: 0,
     humT: 0,
   };
 }
@@ -71,6 +76,8 @@ function isOpen(world, def, st) {
       return def.windows.some(([a, b]) => world.time >= a && world.time < b);
     case 'generator':
       return world.raid.generatorAt >= 0 && world.time - world.raid.generatorAt >= GENERATOR_WARMUP;
+    case 'power':
+      return (world.raid.powerAt ?? -1) >= 0;
     case 'timed':
       return timeLeft(world) <= TIMED_OPEN;
     default:
@@ -98,6 +105,7 @@ export function extractStatus(world, i) {
     const at = raidTime(world) - TIMED_OPEN;
     return { state: at - world.time <= 60 ? 'soon' : 'wait', at };
   }
+  if (def.type === 'power') return { state: 'wait' };
   if (def.type === 'generator') {
     if (world.raid.generatorAt < 0) return { state: 'wait' };
     return { state: 'soon', left: GENERATOR_WARMUP - (world.time - world.raid.generatorAt) };
@@ -152,8 +160,15 @@ function updatePlayerRaid(world, raid, p, dt) {
   // 撤離：站在開著的撤離點裡，離開範圍就重來
   let inside = null;
   extractDefs(world).forEach((def, i) => {
-    if (!raid.extracts[i].open || Math.hypot(p.x - def.x, p.y - def.y) > def.radius) return;
-    if (!lineClear(world.map, EXTRACT_WALL, def.x, def.y, p.x, p.y)) return;
+    if (Math.hypot(p.x - def.x, p.y - def.y) > def.radius || !lineClear(world.map, EXTRACT_WALL, def.x, def.y, p.x, p.y)) return;
+    if (!raid.extracts[i].open) {
+      // 下水道的排水口（0.60）：還沒有電，提醒一次要去拉電閘
+      if (def.type === 'power' && raid.extracts[i].enabled && p.keyNotice !== def.id) {
+        p.keyNotice = def.id;
+        world.events.push({ type: 'notice', id: p.id, text: `排水口的閘門沒有電：要先到抽水站拉電閘（在下水道的${breakerHint(world)}）` });
+      }
+      return;
+    }
     // 要鑰匙的撤離點：身上沒有就不能用（提醒一次）
     if (def.type === 'key' && !carries(p, def.key)) {
       if (p.keyNotice !== def.id) {

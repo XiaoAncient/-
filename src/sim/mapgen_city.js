@@ -581,5 +581,5 @@ export function generateCity(seed) {
   sandbagNests(map, new Rng((seed + 777) >>> 0), 40, [...CITY_SPAWNS, ...CITY_EXTRACTS], npcSpawns, MAIN_W);
   // 用槍的敵人附近也放（交火的時候用得到；用另外的亂數）
   sandbagsNearEnemies(map, new Rng((seed + 779) >>> 0), npcSpawns, [...CITY_SPAWNS, ...CITY_EXTRACTS], MAIN_W, (n) => ENEMIES[n.type ?? 'scav']?.human === true && !ENEMIES[n.type ?? 'scav'].sniper); // 狙擊手（0.56）旁邊不放：他們實際站的是附近的狙擊點（但一樣不會被別人的沙包圍住）
-  return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks, shells, zones, portals };
+  return { map, spawn: findOpen(s.x, s.y), npcSpawns, buildings, landmarks, stashes, locks, shells, zones, portals, breaker: sewer.breaker };
 }

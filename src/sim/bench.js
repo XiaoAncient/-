@@ -1,6 +1,6 @@
 import { ITEMS } from '../data/items.js';
 import { benchRepairCost, benchRepair, AMMO_RECIPES, ATT_RECIPES, MED_RECIPES, DISMANTLE, DISMANTLE_ITEMS, DISMANTLE_RATE, REPAIR_DISCOUNT } from '../data/workbench.js';
-import { ATT_SLOTS, attFits, attList, weaponSlots } from '../data/attachments.js';
+import { attFits, attList, itemSlots } from '../data/attachments.js';
 import { AMMO } from '../data/items.js';
 import { upgradeBonus, UPGRADES } from '../data/upgrades.js';
 import { AFFIX_CATS, REROLL_COST, REFINE_COST, rollAffixes } from '../data/affixes.js';
@@ -96,10 +96,12 @@ export function dismantleRate(profile) {
 
 // 拆出來的素材：[{ id, n }]。總價值 = 賣價（不算彈匣裡的子彈）× 比例，一定比賣掉少。
 // 每種素材分到它那一份，湊不滿一個的零頭留給後面的；最後一種拿剩下的全部（不會超過總價值）。每種最多一疊
+// 子彈以外疊在一起的東西（筆電、手機…）：一次只拆一個（見 dismantleUses）
 export function dismantleMaterials(it, profile) {
   const recipe = dismantleRecipe(it);
   if (!recipe) return [];
-  const total = sellPrice({ ...it, mag: 0, att: undefined }) * dismantleRate(profile); // 槍上的配件不算（會退回來）
+  const one = ITEMS[it.id]?.cat === 'ammo' ? {} : { n: 1 };
+  const total = sellPrice({ ...it, ...one, mag: 0, att: undefined }) * dismantleRate(profile); // 槍上的配件不算（會退回來）
   const out = [];
   let used = 0;
   let carry = 0;
@@ -114,10 +116,11 @@ export function dismantleMaterials(it, profile) {
   return out;
 }
 
-// 子彈：只拆「換得到這些火藥」要用的發數，多的留著（湊不滿一罐的零頭不會白白拆掉）。回傳要用掉幾發（其他東西：整件）
+// 子彈：只拆「換得到這些火藥」要用的發數，多的留著（湊不滿一罐的零頭不會白白拆掉）。回傳要用掉幾發（其他東西：一個）
 export function dismantleUses(it, profile) {
   const n = it.n || 1;
-  if (ITEMS[it.id]?.cat !== 'ammo' || n <= 1) return n;
+  if (n <= 1) return n;
+  if (ITEMS[it.id]?.cat !== 'ammo') return 1;
   const count = (m) => m.reduce((s, g) => s + g.n, 0);
   const want = count(dismantleMaterials(it, profile));
   if (!want) return n;
@@ -209,13 +212,14 @@ export function attachLevel(profile) {
   return upgradeBonus(profile.upgrades, 'attach');
 }
 
-// 可以裝配件的槍：身上、背包、倉庫裡的
+// 可以裝配件的槍、頭盔（0.60）：身上、背包、倉庫裡的
 export function attachGuns(p, stash) {
   const out = [];
   const add = (it, where) => {
-    if (it && ITEMS[it.id].cat === 'weapon' && weaponSlots(it.id).length) out.push({ it, where });
+    if (it && itemSlots(it.id).length) out.push({ it, where });
   };
   for (const w of p.weapons) add(w, '身上');
+  add(p.helmet, '頭上');
   for (const it of p.inv) add(it, '背包');
   for (const it of stash ? stash.items : []) add(it, '倉庫');
   return out;
@@ -232,9 +236,9 @@ export function looseAttachments(p, stash) {
 function modTarget(world, profile, gunUid) {
   if (attachLevel(profile) < 1) return { err: `要先蓋${UPGRADES.attach.name}（到「升級安全屋」分頁）` };
   const entry = attachGuns(world.player, world.stash).find((r) => r.it.uid === gunUid);
-  if (!entry) return { err: '找不到這把槍' };
+  if (!entry) return { err: '找不到這件東西' };
   // 保了險的槍：保費是照保的時候的樣子算的，改了配件，取消保險時退的錢會對不上
-  if (entry.it.ins) return { err: '保了險的槍不能改配件（先到商人那裡取消保險）' };
+  if (entry.it.ins) return { err: '保了險的東西不能改配件（先到商人那裡取消保險）' };
   return { gun: entry.it };
 }
 
@@ -256,7 +260,7 @@ export function attachTo(world, profile, gunUid, attId) {
   const stash = world.stash;
   const { gun, err } = modTarget(world, profile, gunUid);
   if (err) return err;
-  if (!attFits(gun.id, attId)) return '這把槍裝不上這個配件';
+  if (!attFits(gun.id, attId)) return ITEMS[gun.id].cat === 'helmet' ? '頭盔裝不上這個配件' : '這把槍裝不上這個配件';
   if (countMaterial(p, stash, attId) < 1) return '背包和倉庫裡沒有這個配件';
   const slot = ITEMS[attId].slot;
   const old = gun.att?.[slot] ?? null;
@@ -280,7 +284,7 @@ export function detachFrom(world, profile, gunUid, slot) {
   const stash = world.stash;
   const { gun, err } = modTarget(world, profile, gunUid);
   if (err) return err;
-  const old = ATT_SLOTS.includes(slot) ? gun.att?.[slot] : null;
+  const old = itemSlots(gun.id).includes(slot) ? gun.att?.[slot] : null;
   if (!old) return '這一格沒有配件';
   const next = { ...gun.att };
   delete next[slot];

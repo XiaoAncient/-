@@ -1,9 +1,9 @@
 import { ITEMS } from '../data/items.js';
 
-// 安全屋的倉庫（0.39）：子彈和貴重品（專門拿來賣錢的東西）放在倉庫裡不佔格數。
+// 安全屋的倉庫（0.39）：子彈和貴重品（專門拿來賣錢的東西）放在倉庫裡不佔格數；0.60 起醫療品（繃帶、急救包、針劑…）也不佔（素材照佔）。
 // 不佔格的東西另外最多放 FREE_STACKS 疊（存檔不會無限變大）；其他東西照倉庫的格數算
 
-export const FREE_CATS = ['ammo', 'valuable'];
+export const FREE_CATS = ['ammo', 'valuable', 'med'];
 export const FREE_STACKS = 200;
 
 export function isFree(id) {

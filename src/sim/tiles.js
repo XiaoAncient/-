@@ -67,6 +67,8 @@ export const B = {
   MANHOLE: 49,
   MANHOLE_LOCKED: 50,
   RELOADER: 51, // 野外的裝彈台（0.57）：按 E 用身上的火藥做子彈（reloader.js）
+  BREAKER: 52, // 城市下水道抽水站的電閘（0.60）：按住 E 拉下來，下水道才有電、排水口才會開（power.js）
+  BREAKER_ON: 53, // 拉下來的電閘
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -118,6 +120,8 @@ export const BLOCK_INFO = [
   { name: '人孔', solid: false, opaque: false, bulletproof: false, speedMul: 1 }, // 平的蓋子（下水道裡是爬梯）：走得過去
   { name: '鎖著的人孔蓋', solid: false, opaque: false, bulletproof: false, speedMul: 1 },
   { name: '裝彈台', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '電閘', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '電閘', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）

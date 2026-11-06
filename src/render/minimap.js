@@ -1,6 +1,8 @@
 import { F, B } from '../sim/tiles.js';
 import { extractStatus, extractDefs } from '../sim/raid.js';
-import { zoneOf, outsidePos } from '../sim/zones.js';
+import { zoneOf, outsidePos, inSewer } from '../sim/zones.js';
+import { lightOf } from '../sim/light.js';
+import { sewerPowered } from '../sim/power.js';
 import { nextPortal } from '../sim/portals.js';
 import { PING_STYLE } from './pings.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
@@ -9,6 +11,7 @@ import { PLAYER_COLORS, colorOf } from '../data/players.js';
 // 北方朝上，以玩家為中心放大顯示附近一小塊；撤離點在範圍外時，在邊緣畫箭頭指過去。
 
 const PX = 2; // 每格幾個像素（放大）
+const BLIND_R = 4; // 下水道沒有燈：小地圖只畫身邊幾格
 const FLOOR_COLOR = {
   [F.GRASS]: [38, 52, 34],
   [F.DIRT]: [74, 62, 44],
@@ -111,7 +114,16 @@ export class Minimap {
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#0b0d0c';
     ctx.fillRect(0, 0, W, H);
+    // 下水道沒有燈（0.60）：小地圖也看不到通道，只剩身邊一小圈（觀戰中不知道隊友戴什麼，照有燈畫）
+    const blind = !world.viewer && inSewer(world, p.x, p.y) && !sewerPowered(world) && lightOf(p) === 'dark'; // 拉了電閘（有電）就看得到
+    if (blind) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(W / 2, H / 2, BLIND_R * PX, 0, Math.PI * 2);
+      ctx.clip();
+    }
     ctx.drawImage(this.base, sx, sy, vw, vh, 0, 0, W, H);
+    if (blind) ctx.restore();
     // 在大樓裡（市區）：外面的東西（撤離點、隊友）照「你站在大樓的大門外面」來畫方向
     const pz = zoneOf(world, p.x, p.y);
     const pa = pz ? outsidePos(world, p.x, p.y) : p;

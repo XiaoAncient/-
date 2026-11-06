@@ -54,6 +54,7 @@ export function benchRepairCost(gear, discount = 0) {
 export const ATT_RECIPES = {
   att_grip: { lv: 2, money: 300, mats: { loot_screws: 3, loot_tape: 1 } },
   att_light: { lv: 2, money: 380, mats: { loot_battery: 2, loot_screws: 2 } },
+  att_headlamp: { lv: 2, money: 450, mats: { loot_battery: 2, loot_screws: 2, loot_tape: 1 } }, // 0.60 頭盔的頭燈
   att_reddot: { lv: 2, money: 600, mats: { loot_radio: 1, loot_battery: 1 } },
   att_brake: { lv: 2, money: 700, mats: { loot_screws: 5, loot_tape: 1 } },
   att_laser: { lv: 3, money: 1100, mats: { loot_radio: 2, loot_battery: 2 } },

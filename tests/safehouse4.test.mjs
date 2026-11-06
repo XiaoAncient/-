@@ -7,6 +7,7 @@ import { syncProfile } from '../src/sim/safehouse.js';
 import { makeItem, capacity } from '../src/sim/inventory.js';
 import { putInStash } from '../src/sim/containers.js';
 import { inSewer } from '../src/sim/zones.js';
+import { GOLD_AMMO } from '../src/data/loot.js';
 import { usedSlots, freeStacks, isFree, slotsLeft, FREE_STACKS } from '../src/sim/stash.js';
 import { craftMed, medbayLevel } from '../src/sim/bench.js';
 import { MED_RECIPES } from '../src/data/workbench.js';
@@ -30,9 +31,9 @@ function openStash(world) {
   p.looting = world.stash.id;
 }
 
-test('倉庫：子彈、貴重品（賣錢用的）不佔格數，其他東西照格數；不佔格的另外最多 200 疊', () => {
-  assert.ok(isFree('ammo_9mm') && isFree('loot_goldbar') && isFree('loot_can'));
-  assert.ok(!isFree('loot_tape') && !isFree('med_bandage') && !isFree('rifle_ar') && !isFree('nope'));
+test('倉庫：子彈、貴重品（賣錢用的）、醫療品（0.60）不佔格數，其他東西（素材也是）照格數；不佔格的另外最多 200 疊', () => {
+  assert.ok(isFree('ammo_9mm') && isFree('loot_goldbar') && isFree('loot_can') && isFree('med_bandage') && isFree('med_regen'));
+  assert.ok(!isFree('loot_tape') && !isFree('loot_powder') && !isFree('rifle_ar') && !isFree('nope'));
   const world = createSafehouse(newProfile());
   fullStash(world);
   assert.equal(slotsLeft(world.stash, 'helmet_hard'), 0);
@@ -119,9 +120,10 @@ test('做醫療品：要先蓋醫療站，等級夠才做得出；素材先從�
   assert.equal(craftMed(world, profile, 'med_firstaid').err, undefined);
   assert.equal(total(p.inv, 'med_bandage'), 0);
   assert.equal(total(p.inv, 'med_firstaid'), 1);
-  // 背包、倉庫都滿了：不做、不扣
+  // 背包、倉庫都滿了（醫療品不佔格：不佔格的也放滿了）：不做、不扣
   while (p.inv.length < capacity(p)) p.inv.push(makeItem(world, 'helmet_hard'));
   fullStash(world);
+  while (freeStacks(world.stash.items) < FREE_STACKS) world.stash.items.push(makeItem(world, 'loot_vase'));
   const before = [profile.money, total(world.stash.items, 'loot_herb')];
   assert.equal(craftMed(world, profile, 'med_energy').err, '背包和倉庫都放不下');
   assert.deepEqual([profile.money, total(world.stash.items, 'loot_herb')], before);
@@ -130,7 +132,7 @@ test('做醫療品：要先蓋醫療站，等級夠才做得出；素材先從�
 test('做醫療品的素材：箱子、醫院這些建築、敵人身上另外擲（原本的東西完全不變）；商人有賣布、醫用酒精', () => {
   const NEW = new Set(['loot_cloth', 'loot_alcohol', 'loot_herb', 'loot_chem']);
   for (const id of NEW) assert.ok(ITEMS[id].noPool && ITEMS[id].cat === 'material', id);
-  const LATER = new Set(['med_regen', 'med_morphine', 'med_adrenaline', 'med_guard', 'med_focus', 'med_undying', 'key_sewer']); // 0.48 的針劑、0.57 保險箱的下水道鑰匙、下水道的箱子在這之後才擲（編號會跟著前面的變）：不比
+  const LATER = new Set(['med_regen', 'med_morphine', 'med_adrenaline', 'med_guard', 'med_focus', 'med_undying', 'key_sewer', ...GOLD_AMMO, 'bag_gold', 'att_headlamp', 'att_nvg']); // 0.48 的針劑、0.57 保險箱的下水道鑰匙、下水道的箱子在這之後才擲（編號會跟著前面的變）：不比
   const sig = (w, keepNew) => {
     const out = [];
     for (const c of w.containers) if (!inSewer(w, c.x, c.y)) out.push(c.items.filter((it) => !LATER.has(it.id) && (keepNew || !NEW.has(it.id))).map((it) => `${it.uid}:${it.id}:${it.n}`).join(','));
