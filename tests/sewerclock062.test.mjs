@@ -2,18 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, emptyInput } from '../src/sim/world.js';
 import { inSewer } from '../src/sim/zones.js';
-import { raidTime, timeLeftFor, deadlineOf, raidEndAt, extractDefs, extractStatus } from '../src/sim/raid.js';
+import { raidTime, timeLeft, raidElapsed, raidEndAt, clockReset, extractDefs, extractStatus, TIMED_OPEN } from '../src/sim/raid.js';
 import { GameHost } from '../src/net/host.js';
 import { GameServer } from '../src/net/server.js';
 import { dealDamage } from '../src/sim/combat.js';
 import { WEAPONS } from '../src/data/items.js';
-import { createMirror, applySnapshot, cleanRooms } from '../src/net/client.js';
-import { NEXT_RAID_DELAY } from '../src/net/protocol.js';
-import { powerOn } from '../src/sim/power.js';
-import { EXTRACT_HOLD } from '../src/data/raid.js';
+import { createMirror, applySnapshot } from '../src/net/client.js';
+import { NEXT_RAID_DELAY, JOIN_MIN_LEFT } from '../src/net/protocol.js';
 import { GAME_VERSION, SIM_HZ } from '../src/config.js';
 
-// 0.62：每個人第一次進城市下水道，自己的時間重新計算（再一整局）；之後出去再進來不會再算
+// 0.62：這一局第一次有人進城市下水道，整局的時間一起重新計算（再一整局；船、直升機也照新的時間），一局只算一次
 
 // 下水道裡的一格（抽水站電閘旁邊）
 function sewerSpot(w) {
@@ -33,81 +31,87 @@ function calm(w) {
 const steps = (w, n = 1) => {
   for (let i = 0; i < n; i++) stepWorld(w, emptyInput());
 };
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.1, `${msg ?? ''} ${a} ≈ ${b}`);
 
-test('第一次進下水道：自己的時間重新計算（再一整局），出去再進來不會再算', () => {
+test('第一次進下水道：整局的時間重新計算（再一整局），之後出去再進來不會再算', () => {
   const w = createWorld(7, null, { map: 'city' });
   calm(w);
   const p = w.player;
   const street = { x: p.x, y: p.y };
   steps(w);
-  assert.equal(p.deadline, undefined, '在街上：照一局的時間');
-  assert.equal(deadlineOf(w, p), raidTime(w));
+  assert.equal(clockReset(w), false, '在街上：照原本的時間');
   w.time = 600;
-  w.events.length = 0;
   put(p, sewerSpot(w));
   steps(w);
-  assert.ok(Math.abs(p.deadline - (600 + raidTime(w))) < 0.1, '從現在起再一整局');
-  assert.ok(Math.abs(timeLeftFor(w, p) - raidTime(w)) < 0.1);
+  assert.equal(clockReset(w), true);
+  near(timeLeft(w), raidTime(w), '從現在起再一整局');
+  near(raidEndAt(w), 600 + raidTime(w));
   // 爬出去、過一陣子再下來：不會再算
-  const first = p.deadline;
+  const at = w.raid.clockAt;
   put(p, street);
   steps(w);
   w.time = 1200;
-  w.events.length = 0;
   put(p, sewerSpot(w));
   steps(w, 3);
-  assert.equal(p.deadline, first);
-});
-
-test('重新計時的人：原本的時間到了還活著（直升機飛走了），自己的時間到才失蹤', () => {
-  const w = createWorld(7, null, { map: 'city' });
-  calm(w);
-  const p = w.player;
-  const e5 = extractDefs(w).findIndex((e) => e.id === 'E5');
-  w.time = 300;
-  put(p, sewerSpot(w));
+  assert.equal(w.raid.clockAt, at);
+  // 原本的時間到了還在；新的時間到才失蹤
+  w.time = raidTime(w) + 1;
   steps(w);
-  assert.ok(p.deadline > raidTime(w));
-  w.time = raidTime(w) - 100;
-  steps(w);
-  assert.equal(w.raid.extracts[e5].open, true, '原本的最後 5 分鐘：直升機來了');
-  w.time = raidTime(w) - 0.01;
-  w.events.length = 0;
-  steps(w, 3);
-  assert.ok(!p.dead && !p.result, '原本的時間到了：還在');
-  assert.equal(w.raid.extracts[e5].open, false, '直升機飛走了');
-  assert.ok(w.events.some((e) => e.type === 'extractClose' && e.extract === 'E5'));
-  assert.equal(extractStatus(w, e5).state, 'closed');
-  assert.ok(Math.abs(timeLeftFor(w, p) - (p.deadline - w.time)) < 1e-9);
-  w.time = p.deadline - 0.01;
+  assert.ok(!p.dead);
+  w.time = raidEndAt(w) - 0.01;
   steps(w, 3);
   assert.ok(p.dead);
   assert.match(p.result.title, /失蹤/);
 });
 
-test('沒進過下水道的人照原本的時間；原本的時間到了才進下水道不算', () => {
+test('船、直升機照新的時間：重新計算的時候直升機在就飛走，新的最後 5 分鐘再來；船照新的時間靠岸', () => {
   const w = createWorld(7, null, { map: 'city' });
   calm(w);
   const p = w.player;
-  w.time = raidTime(w) - 0.01;
-  steps(w, 3);
-  assert.ok(p.dead, '時間到：失蹤');
-  assert.equal(p.deadline, undefined);
-  // 已經失蹤的人被搬進下水道：不會復活、不會重新計時
+  const e3 = extractDefs(w).findIndex((e) => e.id === 'E3');
+  const e5 = extractDefs(w).findIndex((e) => e.id === 'E5');
+  const boat = extractDefs(w)[e3].windows;
+  w.time = raidTime(w) - 100;
+  steps(w);
+  assert.equal(w.raid.extracts[e5].open, true, '原本的最後 5 分鐘：直升機在');
+  w.events.length = 0;
   put(p, sewerSpot(w));
   steps(w);
-  assert.equal(p.deadline, undefined);
-  // 原本的時間已經過了才下去（同一步）：不算，照樣失蹤
-  const w2 = createWorld(7, null, { map: 'city' });
-  calm(w2);
-  w2.time = raidTime(w2) + 1;
-  put(w2.player, sewerSpot(w2));
-  steps(w2);
-  assert.ok(w2.player.dead);
-  assert.equal(w2.player.deadline, undefined);
+  const t0 = w.raid.clockAt;
+  near(t0, raidTime(w) - 100);
+  assert.equal(w.raid.extracts[e5].open, false, '時間重新計算：直升機飛走');
+  assert.ok(w.events.some((e) => e.type === 'extractClose' && e.extract === 'E5'));
+  near(extractStatus(w, e5).at, t0 + raidTime(w) - TIMED_OPEN, '新的最後 5 分鐘');
+  // 船：照新的時間的第 9 分鐘靠岸
+  assert.equal(extractStatus(w, e3).state, 'wait');
+  near(extractStatus(w, e3).at, t0 + boat[0][0]);
+  w.time = t0 + boat[0][0] + 1;
+  steps(w);
+  assert.equal(w.raid.extracts[e3].open, true, '船靠岸了');
+  near(extractStatus(w, e3).left, boat[0][1] - boat[0][0] - 1, '還停幾秒');
+  near(raidElapsed(w), boat[0][0] + 1);
+  w.time = t0 + raidTime(w) - TIMED_OPEN + 1;
+  steps(w);
+  assert.equal(w.raid.extracts[e5].open, true, '直升機又來了');
 });
 
-// 開房：一個人下水道、一個人在街上
+test('原本的時間已經到了才下去（同一步）：不算，照樣失蹤', () => {
+  const w = createWorld(7, null, { map: 'city' });
+  calm(w);
+  w.time = raidTime(w) + 1;
+  put(w.player, sewerSpot(w));
+  steps(w);
+  assert.ok(w.player.dead);
+  assert.equal(clockReset(w), false);
+  // 死掉的人（觀戰中）在下水道裡也不算
+  const w2 = createWorld(7, null, { map: 'city' });
+  w2.player.dead = true;
+  put(w2.player, sewerSpot(w2));
+  steps(w2);
+  assert.equal(clockReset(w2), false);
+});
+
+// 開房：A 下水道、B 在街上
 function room() {
   const host = new GameHost({ seed: 7, code: '123456', map: 'city' });
   const join = (name) => {
@@ -129,89 +133,45 @@ function room() {
   return { host, a, b, join, tick };
 }
 
-test('開房：等重新計時的人撤離、死掉或時間到才換局（這段時間不能加入）；只有他自己的時間變了', () => {
+test('開房：一個人進下水道，大家的時間一起重新計算；原本的時間過了大家都還在、還能加入；新的時間到才換局', () => {
   const { host, a, b, join, tick } = room();
   const w = host.world;
-  const [pa, pb] = [a.player, b.player];
-  w.time = 400;
-  put(pa, sewerSpot(w));
+  w.time = raidTime(w) - JOIN_MIN_LEFT - 30;
+  put(a.player, sewerSpot(w));
   tick();
-  assert.ok(pa.deadline > raidTime(w), 'A 重新計時');
-  assert.equal(pb.deadline, undefined, 'B 照原本的時間');
-  w.time = raidTime(w) - 0.01;
+  assert.ok(clockReset(w));
+  w.time = raidTime(w) + 10;
   tick(3);
-  assert.ok(pb.dead && !pa.dead, '原本的時間到：B 失蹤、A 還在');
-  assert.equal(raidEndAt(w), pa.deadline);
-  tick(SIM_HZ * (NEXT_RAID_DELAY + 1));
-  assert.equal(host.raidNo, 1, 'A 還在：不換局');
+  assert.ok(!a.player.dead && !b.player.dead, '原本的時間過了：A、B 都還在');
   const c = join('C');
-  assert.notEqual(c.stage, 'play', '這段時間不能加入');
-  // A 從排水口撤離（撤離的人會從這一局拿掉）：再幾秒才換局（讓他看到結果）
-  powerOn(w, pa);
-  const e7 = extractDefs(w).find((e) => e.id === 'E7');
-  put(pa, e7);
-  tick(SIM_HZ * (EXTRACT_HOLD + 0.5));
-  assert.ok(pa.result?.extracted, 'A 撤離了');
-  assert.ok(!w.players.includes(pa));
-  assert.ok(raidEndAt(w) > raidTime(w));
+  assert.equal(c.stage, 'play', '還有很多時間：可以加入');
+  w.time = raidEndAt(w) - 0.01;
+  tick(3);
+  assert.ok(a.player.dead && b.player.dead && c.player.dead, '新的時間到：大家都失蹤');
   tick(SIM_HZ * (NEXT_RAID_DELAY - 1));
   assert.equal(host.raidNo, 1);
   tick(SIM_HZ * 2);
   assert.equal(host.raidNo, 2, '換新的一局');
-  assert.ok(a.out.some((m) => m.t === 'end' && m.reason === 'raid'));
+  assert.equal(clockReset(host.world), false, '新的一局照原本的時間');
 });
 
-test('開房：重新計時的人時間到了也換局；沒有人重新計時照原本的時間換局', () => {
-  const { host, a, tick } = room();
+test('連線：加入的人收到這一局的時間從什麼時候算起（壞掉的數字不採用）', () => {
+  const { host, a, b } = room();
   const w = host.world;
-  const pa = a.player;
-  w.time = 400;
-  put(pa, sewerSpot(w));
-  tick();
-  w.time = pa.deadline - 0.01;
-  tick(3);
-  assert.ok(pa.dead, '自己的時間到：失蹤');
-  assert.ok(Math.abs(raidEndAt(w) - pa.deadline) < 0.1);
-  tick(SIM_HZ * (NEXT_RAID_DELAY + 1));
-  assert.equal(host.raidNo, 2);
-  // 新的一局沒有人進下水道：照原本的時間
-  assert.equal(raidEndAt(host.world), raidTime(host.world));
-});
-
-test('開房：重新計時的人原本的時間之後被打死，再幾秒換局；還活著就斷線的馬上換局；加入的人看得到原因', () => {
-  const { host, a, join, tick } = room();
-  const w = host.world;
-  const pa = a.player;
-  w.time = 400;
-  put(pa, sewerSpot(w));
-  tick();
-  w.time = raidTime(w) + 30;
-  tick();
-  assert.ok(!pa.dead);
-  const c = join('C');
-  assert.match(c.out.find((m) => m.t === 'x')?.text ?? '', /還有人在下水道/, '加入的人看得到原因');
-  assert.equal(host.roomInfo().sw, 1, '房間清單：時間到了，還有人在下水道');
-  pa.hp = 1;
-  pa.maxHp = 100;
-  dealDamage(w, pa, 500, w.entities.find((e) => e.kind === 'npc'), WEAPONS.pistol_old);
-  assert.ok(pa.dead);
-  assert.ok(Math.abs(raidEndAt(w) - pa.deathTime) < 1e-9, '到他死的時候為止');
-  tick(SIM_HZ * (NEXT_RAID_DELAY - 1));
-  assert.equal(host.raidNo, 1);
-  tick(SIM_HZ * 2);
-  assert.equal(host.raidNo, 2);
-  assert.equal(host.roomInfo().sw, 0);
-  // 還活著就斷線：這一局馬上結束
-  const r2 = room();
-  r2.host.world.time = 400;
-  put(r2.a.player, sewerSpot(r2.host.world));
-  r2.tick();
-  r2.host.world.time = raidTime(r2.host.world) + 30;
-  r2.tick();
-  assert.equal(r2.host.raidNo, 1);
-  r2.host.message(r2.a, JSON.stringify({ t: 'bye' }));
-  r2.tick(2);
-  assert.equal(r2.host.raidNo, 2);
+  w.time = 500;
+  put(a.player, sewerSpot(w));
+  host.tick();
+  for (const s of [a, b]) {
+    const m = createMirror(7, s.player.id, 'city');
+    applySnapshot(m, host.snapshot(s, [], []));
+    near(m.raid.clockAt, w.raid.clockAt);
+    near(timeLeft(m), timeLeft(w), '畫面上的時間和房主一樣');
+  }
+  for (const rc of ['9', -5, Infinity, 1e9, { a: 1 }]) {
+    const bad = createMirror(7, 1, 'city');
+    applySnapshot(bad, { t: 's', k: 1, rc });
+    assert.equal(bad.raid.clockAt, 0, String(rc));
+  }
 });
 
 test('倒地的人時間到也算失蹤（以前會等到換局被當成撤離）；失蹤的人保了險的全部送回來，被打死的只拿回屍體上還在的', () => {
@@ -222,36 +182,17 @@ test('倒地的人時間到也算失蹤（以前會等到換局被當成撤離�
     return s;
   };
   const a = sess('A');
-  const b = sess('B');
-  const c = sess('C');
+  sess('B'); // 站著的隊友（合作模式隊友都倒了、死了就救不起來）
   const w = host.world;
   for (const e of w.entities) if (e.kind !== 'player') e.frozen = true;
-  const npc = w.entities.find((e) => e.kind === 'npc');
-  // A：下水道重新計時之後倒地，自己的時間到
-  w.time = 400;
-  put(a.player, sewerSpot(w));
-  host.tick();
-  // C：晚一點下去（時間比 A 晚到；合作模式隊友都倒了、死了就救不起來，要留一個站著的）
-  w.time = 500;
-  put(c.player, { x: sewerSpot(w).x, y: sewerSpot(w).y });
-  host.tick();
-  assert.ok(c.player.deadline > a.player.deadline);
-  dealDamage(w, a.player, 1000, npc, WEAPONS.pistol_old);
+  dealDamage(w, a.player, 1000, w.entities.find((e) => e.kind === 'npc'), WEAPONS.pistol_old);
   assert.ok(a.player.downed && !a.player.dead, 'A 倒地');
-  // B：沒進下水道，原本的時間到的時候倒在地上
-  dealDamage(w, b.player, 1000, npc, WEAPONS.pistol_old);
-  assert.ok(b.player.downed);
-  for (const p of [a.player, b.player]) p.downed.t = 1e6; // 不會自己流血死
+  a.player.downed.t = 1e6; // 不會自己流血死
   w.time = raidTime(w) - 0.01;
   host.tick();
   host.tick();
-  assert.ok(b.player.dead && !b.player.downed, 'B：倒地也失蹤');
-  assert.match(b.player.result.title, /失蹤/);
-  assert.ok(!a.player.dead, 'A 還有自己的時間');
-  w.time = a.player.deadline - 0.01;
-  host.tick();
-  host.tick();
-  assert.ok(a.player.dead && !a.player.downed, 'A：自己的時間到，倒地也失蹤');
+  assert.ok(a.player.dead && !a.player.downed, '倒地也失蹤');
+  assert.match(a.player.result.title, /失蹤/);
   // 保險：失蹤的沒有屍體，全部送回來
   a.insTokens = new Set(['t1', 't2']);
   assert.deepEqual(host.claimInsurance(a).sort(), ['t1', 't2']);
@@ -266,60 +207,17 @@ test('倒地的人時間到也算失蹤（以前會等到換局被當成撤離�
   assert.deepEqual(r.host.claimInsurance(r.a), []);
 });
 
-test('伺服器：一個人在下水道重新計時，原本的時間過了還在；他撤離之後房間沒人，幾秒後開新的一局', () => {
+test('伺服器：三張地圖錯開的時間照舊；市區有人進下水道，房間清單的剩餘時間跟著重新計算', () => {
   const srv = new GameServer({ seed: 11, code: '654321' });
-  const conn = { inbox: [], closed: false };
-  conn.link = srv.connect((t) => conn.inbox.push(JSON.parse(t)), () => (conn.closed = true));
-  const say = (m) => srv.message(conn.link, JSON.stringify(m));
-  say({ t: 'hello', v: GAME_VERSION, code: '654321', name: 'A', room: 'city' });
+  const conn = { inbox: [] };
+  conn.link = srv.connect((t) => conn.inbox.push(JSON.parse(t)), () => {});
+  srv.message(conn.link, JSON.stringify({ t: 'hello', v: GAME_VERSION, code: '654321', name: 'A', room: 'city' }));
   const city = srv.rooms.get('city');
   const w = city.world;
-  const tick = (n = 1) => {
-    for (let i = 0; i < n; i++) {
-      if (i % SIM_HZ === 0) say({ t: 'p' });
-      srv.tick();
-    }
-  };
-  const pa = w.players[0];
   calm(w);
-  w.time = 100;
-  put(pa, sewerSpot(w));
-  tick();
-  assert.ok(pa.deadline > raidTime(w));
-  w.time = raidTime(w) + 60;
-  tick(SIM_HZ * (NEXT_RAID_DELAY + 2));
-  assert.equal(city.raidNo, 1, '他還在：不換局');
-  assert.equal(city.roomInfo().sw, 1);
-  // 房間清單（伺服器送來的）：只收 1
-  assert.deepEqual(cleanRooms([{ id: 'city', sw: 1 }, { id: 'mine', sw: '1' }, { id: 'forest' }]).map((r) => r.sw), [true, false, false]);
-  powerOn(w, pa);
-  put(pa, extractDefs(w).find((e) => e.id === 'E7'));
-  tick(SIM_HZ * (EXTRACT_HOLD + 0.5));
-  assert.ok(pa.result?.extracted);
-  assert.equal(w.players.length, 0, '撤離了：房間沒人');
-  assert.equal(city.raidNo, 1, '先讓他看到結果');
-  tick(SIM_HZ * NEXT_RAID_DELAY);
-  assert.equal(city.raidNo, 2, '開新的一局');
-});
-
-test('連線：加入的人收到自己重新計算過的時間（壞掉的數字不採用）；別人收不到他的時間', () => {
-  const { host, a, b } = room();
-  const w = host.world;
-  put(a.player, sewerSpot(w));
-  w.time = 500;
-  host.tick();
-  const mine = createMirror(7, a.player.id, 'city');
-  applySnapshot(mine, host.snapshot(a, [], []));
-  assert.ok(Math.abs(mine.player.deadline - a.player.deadline) < 0.01);
-  assert.ok(Math.abs(timeLeftFor(mine, mine.player) - timeLeftFor(w, a.player)) < 0.1);
-  const theirs = createMirror(7, b.player.id, 'city');
-  applySnapshot(theirs, host.snapshot(b, [], []));
-  assert.equal(theirs.player.deadline, undefined);
-  for (const dl of ['9', -5, Infinity, 1e9, { a: 1 }]) {
-    const bad = createMirror(7, 1, 'city');
-    applySnapshot(bad, { t: 's', k: 1, me: { id: 1, x: 5, y: 5, dl } });
-    assert.equal(bad.player.deadline, undefined, String(dl));
-  }
-  // 別人收不到（不知道誰進了下水道）
-  assert.ok(!JSON.stringify(host.snapshot(b, [], [])).includes('"dl"'));
+  const before = city.roomInfo().left;
+  assert.ok(before < raidTime(w), '錯開：市區一開始就過了一段時間');
+  put(w.players[0], sewerSpot(w));
+  srv.tick();
+  near(city.roomInfo().left, raidTime(w));
 });

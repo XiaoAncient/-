@@ -17,7 +17,7 @@ import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.j
 import { PAP, papText } from '../sim/stats.js';
 import { containerName } from '../sim/containers.js';
 import { EXTRACT_HOLD } from '../data/raid.js';
-import { timeLeftFor, extractStatus, extractDefs } from '../sim/raid.js';
+import { timeLeft, clockReset, extractStatus, extractDefs } from '../sim/raid.js';
 import { Minimap } from '../render/minimap.js';
 import { carries } from '../sim/inventory.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -662,7 +662,7 @@ export class Hud {
     if (world.zm) return this.updateZombies(world);
     const el = this.el;
     const p = world.player;
-    const left = Math.ceil(timeLeftFor(world, p)); // 自己的時間（0.62：第一次進下水道的人重新計算過）
+    const left = Math.ceil(timeLeft(world));
     this.set('time', world.test ? -1 : left, (v) => {
       el.time.textContent = v < 0 ? '測試房間　P 打開測試面板' : `剩餘 ${clock(v)}`; // 測試房間：沒有時間限制
       el.time.classList.toggle('low', v >= 0 && v <= 180);
@@ -673,9 +673,12 @@ export class Hud {
     const unlit = !p.dead && inSewer(world, p.x, p.y) && !sewerPowered(world);
     const darkNow = unlit && lightOf(p) === 'dark';
     const fresh = unlit && this.last.sewerUnlit !== true;
-    // 第一次進下水道（0.62）：時間重新計算。剛下去的時候和下水道的提示合成一個（第一行）
-    const clockNote = p.deadline !== undefined && this.last.sewerClock !== true ? `第一次進下水道：時間重新計算，還有 ${clock(left)}（出去再進來不會再算）` : '';
-    this.set('sewerClock', p.deadline !== undefined, (v) => v && !fresh && this.toast(clockNote, '#7af098', 4));
+    // 這一局第一次有人進下水道（0.62）：整局的時間重新計算。自己剛下去的時候和下水道的提示合成一個（第一行）；中途加入的不提示
+    const reset = clockReset(world);
+    const clockNote = reset && this.last.sewerClock !== true && world.time - world.raid.clockAt < 3 && !p.dead && !p.result
+      ? `${inSewer(world, p.x, p.y) ? '進了下水道' : '有人進了下水道'}：這一局的時間重新計算，大家還有 ${clock(left)}（一局只算一次）`
+      : '';
+    this.set('sewerClock', reset, (v) => v && clockNote && !fresh && this.toast(clockNote, '#7af098', 4));
     this.set('sewerDark', darkNow, (v) => v && !fresh && this.toast('下水道太暗了：拿裝了戰術燈的槍、頭盔裝頭燈，或戴夜視儀才看得清楚', '#c8d080', 4));
     this.set('sewerUnlit', unlit, (v) => v && this.toast(`${clockNote ? `${clockNote}\n` : ''}${darkNow ? '下水道太暗了，要有燈或夜視儀。' : ''}排水口沒有電：要先到抽水站拉電閘（在下水道的${breakerHint(world)}）`, '#c8d080', clockNote ? 6 : 5));
     this.minimap.draw(world, this.pings);

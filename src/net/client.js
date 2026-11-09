@@ -231,7 +231,6 @@ function applyMe(world, me) {
   p.otPies = Number.isInteger(me.zb) ? Math.max(0, Math.min(99, me.zb)) : 0; // 加班回合拿到的大餅
   if (Array.isArray(me.zp)) p.perks = [...new Set(me.zp.filter((k) => typeof k === 'string' && Object.hasOwn(PERKS, k)))].slice(0, PERK_MAX); // 殭屍模式：喝了哪些能力飲料
   if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
-  if (isNum(me.dl) && me.dl > 0 && me.dl < 1e6) p.deadline = me.dl; // 第一次進下水道重新計算過的時間（0.62，只有畫面用）
   if (me.inv && typeof me.inv === 'object') {
     applyInventory(p, me.inv);
     world.invReceived = true; // 收到自己的裝備了：這一局真的開始了
@@ -552,6 +551,7 @@ export function applySnapshot(world, s, range = 42) {
   world.raid.powerAt = num(s.pa, world.raid.powerAt ?? -1); // 下水道來電（0.60）
   world.raid.pullId = Number.isInteger(s.pu) && s.pu >= 0 ? s.pu : null;
   world.raid.pull = Math.max(0, Math.min(BREAKER.time, num(s.pp, 0)));
+  if (isNum(s.rc) && s.rc >= 0 && s.rc < 1e6) world.raid.clockAt = s.rc; // 這一局的時間從什麼時候算起（0.62）
   // 投擲物、煙霧：只有畫面要用（位置、大小都限制在合理範圍，壞掉的資料不會讓畫面卡住）
   const W = world.map.w;
   const H = world.map.h;
@@ -653,7 +653,6 @@ export function cleanRooms(list) {
       phase: r.phase === 'lobby' ? 'lobby' : 'raid',
       lobby: Math.max(0, Math.min(99, int(r.lobby, 0))),
       inside: Math.max(0, Math.min(99, int(r.inside, 0))),
-      sw: r.sw === 1, // 時間到了，還有人在下水道（0.62）
     });
   }
   return out;

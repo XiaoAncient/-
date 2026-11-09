@@ -18,7 +18,7 @@ import { inSewer } from './zones.js';
 // power 要先拉電閘（城市下水道，power.js）。
 // 撤離點、一局多久看這張地圖（world.mapDef，資料在 data/maps.js）；測試用的小地圖沒有就用霧嵐林場的。
 // 走進開著的撤離點範圍、站滿 EXTRACT_HOLD 秒就撤離成功；時間到還沒撤離就算失蹤。
-// 0.62：每個人第一次進城市下水道，自己的時間重新計算（再一整局的時間，p.deadline）；之後出去再進來不會再算。
+// 0.62：這一局第一次有人進城市下水道，整局的時間一起重新計算（raid.clockAt：再一整局；船、直升機也照新的時間），只算一次。
 
 // 這張地圖的撤離點、一局多久
 export function extractDefs(world) {
@@ -52,36 +52,35 @@ export function setupRaid(world) {
     pullId: null, // 正在拉電閘的人、拉了幾秒
     pull: 0,
     humT: 0,
-    lateOut: 0, // 第一次進下水道重新計時的人最晚什麼時候撤離（0.62，raidEndAt）
+    clockAt: 0, // 這一局的時間從什麼時候算起（0.62：第一次有人進下水道就重新算；0 是還沒有）
   };
 }
 
 // timed 撤離點（直升機）：最後幾秒才開
 export const TIMED_OPEN = 300;
 
+// 這一局的時間從什麼時候算起（0.62：第一次有人進下水道就重新算）
+function clockAt(world) {
+  return world.raid?.clockAt ?? 0;
+}
+
+// 這一局過了多久（船、直升機照這個）
+export function raidElapsed(world) {
+  return world.time - clockAt(world);
+}
+
 export function timeLeft(world) {
-  return Math.max(0, raidTime(world) - world.time);
+  return Math.max(0, raidTime(world) - raidElapsed(world));
 }
 
-// 這個人的時間什麼時候到（0.62：第一次進下水道的人重新計算過，其他人照一局的時間）
-export function deadlineOf(world, p) {
-  return p && p.deadline !== undefined ? p.deadline : raidTime(world);
-}
-
-// 這個人還剩多久（畫面右上角的時間）
-export function timeLeftFor(world, p) {
-  return Math.max(0, deadlineOf(world, p) - world.time);
-}
-
-// 這一局什麼時候結束（開房的換局用）：一局的時間到；有人第一次進下水道重新計時（0.62），等他撤離、死掉或他的時間到
+// 這一局什麼時候結束（world.time；開房的換局用）
 export function raidEndAt(world) {
-  let end = Math.max(raidTime(world), world.raid?.lateOut ?? 0); // 撤離的人會從這一局拿掉：他撤離的時間記在 lateOut
-  for (const p of world.players) {
-    if (p.deadline === undefined) continue;
-    const done = p.dead ? (p.deathTime ?? 0) : p.result ? (p.result.time ?? 0) : p.deadline; // 撤離、死掉的：到那時候為止
-    end = Math.max(end, Math.min(p.deadline, done));
-  }
-  return end;
+  return clockAt(world) + raidTime(world);
+}
+
+// 時間有沒有因為下水道重新計算過（0.62）
+export function clockReset(world) {
+  return clockAt(world) > 0;
 }
 
 export function generatorPos(world) {
@@ -97,13 +96,13 @@ function isOpen(world, def, st) {
     case 'random':
       return st.enabled;
     case 'train':
-      return def.windows.some(([a, b]) => world.time >= a && world.time < b);
+      return def.windows.some(([a, b]) => raidElapsed(world) >= a && raidElapsed(world) < b);
     case 'generator':
       return world.raid.generatorAt >= 0 && world.time - world.raid.generatorAt >= GENERATOR_WARMUP;
     case 'power':
       return (world.raid.powerAt ?? -1) >= 0;
     case 'timed':
-      return timeLeft(world) <= TIMED_OPEN && timeLeft(world) > 0; // 一局的時間到了直升機就飛走（0.62：下水道重新計時的人還在）
+      return timeLeft(world) <= TIMED_OPEN;
     default:
       return false;
   }
@@ -116,18 +115,19 @@ export function extractStatus(world, i) {
   // 要鑰匙的撤離點：自己身上沒有鑰匙就當成還不能用（畫面用）
   if (st.open && def.type === 'key' && world.player && !carries(world.player, def.key)) return { state: 'wait', needKey: true };
   if (st.open) {
-    const w = def.type === 'train' ? def.windows.find(([a, b]) => world.time >= a && world.time < b) : null;
-    return { state: 'open', left: w ? w[1] - world.time : null };
+    const t = raidElapsed(world);
+    const w = def.type === 'train' ? def.windows.find(([a, b]) => t >= a && t < b) : null;
+    return { state: 'open', left: w ? w[1] - t : null };
   }
   if (!st.enabled) return { state: 'closed' };
   if (def.type === 'train') {
-    const next = def.windows.find(([a]) => a > world.time);
+    const t = raidElapsed(world);
+    const next = def.windows.find(([a]) => a > t);
     if (!next) return { state: 'closed' };
-    return { state: next[0] - world.time <= 60 ? 'soon' : 'wait', at: next[0] };
+    return { state: next[0] - t <= 60 ? 'soon' : 'wait', at: next[0] + clockAt(world) }; // at：world.time
   }
   if (def.type === 'timed') {
-    if (timeLeft(world) <= 0) return { state: 'closed' }; // 直升機飛走了
-    const at = raidTime(world) - TIMED_OPEN;
+    const at = raidEndAt(world) - TIMED_OPEN; // world.time
     return { state: at - world.time <= 60 ? 'soon' : 'wait', at };
   }
   if (def.type === 'power') return { state: 'wait' };
@@ -153,6 +153,8 @@ export function startGenerator(world, p) {
 export function updateRaid(world, dt) {
   const raid = world.raid;
   if (!raid) return;
+  // 這一局第一次有人進下水道（0.62）：整局的時間一起重新計算（再一整局），之後誰進出都不會再算。時間已經到了不算
+  if (!clockReset(world) && world.zones && timeLeft(world) > 0 && world.players.some((p) => !p.dead && !p.result && inSewer(world, p.x, p.y))) raid.clockAt = world.time;
   extractDefs(world).forEach((def, i) => {
     const st = raid.extracts[i];
     const open = isOpen(world, def, st);
@@ -178,13 +180,9 @@ export function updateRaid(world, dt) {
 
 function updatePlayerRaid(world, raid, p, dt) {
   if (p.dead || p.result) return;
-  // 第一次進下水道（0.62）：自己的時間重新計算（再一整局），之後出去再進來不會再算
-  if (p.deadline === undefined && world.zones && inSewer(world, p.x, p.y) && world.time < raidTime(world)) {
-    p.deadline = world.time + raidTime(world);
-  }
   if (p.downed) {
     p.extractT = 0; // 倒地時不能撤離
-    if (world.time >= deadlineOf(world, p)) timeOut(world, p); // 倒地的人時間到也算失蹤
+    if (timeLeft(world) <= 0) timeOut(world, p); // 倒地的人時間到也算失蹤
     return;
   }
   // 撤離：站在開著的撤離點裡，離開範圍就重來
@@ -223,7 +221,6 @@ function updatePlayerRaid(world, raid, p, dt) {
         if (key) useUpKey(world, p, key);
       }
       p.result = { extracted: true, extract: inside.name, extractId: inside.id, time: world.time };
-      if (p.deadline !== undefined) raid.lateOut = Math.max(raid.lateOut ?? 0, world.time); // 重新計時的人撤離了：開房的再等幾秒才換局（raidEndAt）
       p.blind = null; // 撤離之後畫面不會一直白著、身上不會一直有火
       p.burn = null;
       p.using = null;
@@ -233,8 +230,8 @@ function updatePlayerRaid(world, raid, p, dt) {
     p.extractT = 0;
     p.extractId = null;
   }
-  // 時間到還沒撤離：迷失在霧裡（身上的東西全部失去）。第一次進下水道的人照自己重新算過的時間
-  if (world.time >= deadlineOf(world, p) && !p.result) timeOut(world, p);
+  // 時間到還沒撤離：迷失在霧裡（身上的東西全部失去）
+  if (timeLeft(world) <= 0 && !p.result) timeOut(world, p);
 }
 
 // 失蹤：沒有屍體（別人搜不到他身上的東西；連線時保了險的全部送回來，見 host.js 的 claimInsurance）
