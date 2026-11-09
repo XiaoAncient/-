@@ -17,7 +17,7 @@ import { currentWeapon, currentMelee, DOWNED, reviveTime } from '../sim/combat.j
 import { PAP, papText } from '../sim/stats.js';
 import { containerName } from '../sim/containers.js';
 import { EXTRACT_HOLD } from '../data/raid.js';
-import { timeLeft, extractStatus, extractDefs } from '../sim/raid.js';
+import { timeLeftFor, extractStatus, extractDefs } from '../sim/raid.js';
 import { Minimap } from '../render/minimap.js';
 import { carries } from '../sim/inventory.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -369,6 +369,7 @@ export class Hud {
       else if (ev.type === 'armorBreak' && ev.id === p.id) this.toast(ev.head ? '頭盔被打壞了！' : '防彈衣被打壞了！', '#ff8a4a', 2);
       else if (ev.type === 'powerOn') this.toast(ev.id === p.id ? '電閘拉下來了！下水道有電了，排水口開了' : '下水道來電了！排水口（E7）開了', '#7af098', 3);
       else if (ev.type === 'extractOpen' && ev.kind === 'timed') this.toast(`直升機來了！${extractName(world, ev.extract)}可以撤離`, '#7af098', 3);
+      else if (ev.type === 'extractClose' && ev.kind === 'timed' && !p.dead && !p.result) this.toast('直升機飛走了', '#d6cfbf', 2.5);
       else if (ev.type === 'alerted' && ev.id === p.id) this.alert(ENEMIES[ev.beast]?.name ?? '牠');
       else if (ev.type === 'throw' && (ev.kind === 'frag' || ev.kind === 'molotov') && ev.id !== p.id && Math.hypot(ev.x - p.x, ev.y - p.y) < 22) this.toast(ev.kind === 'frag' ? '小心！有人丟手榴彈' : '小心！有人丟汽油彈', '#ff8a3a', 1.6);
       else if (ev.type === 'downed') this.toast(ev.id === p.id ? '你倒地了！等隊友來扶（30 秒）' : `${world.byId.get(ev.id)?.name ?? '隊友'} 倒地了！快去扶他（按住 E）`, '#ff5a3a', 3);
@@ -661,7 +662,7 @@ export class Hud {
     if (world.zm) return this.updateZombies(world);
     const el = this.el;
     const p = world.player;
-    const left = Math.ceil(timeLeft(world));
+    const left = Math.ceil(timeLeftFor(world, p)); // 自己的時間（0.62：第一次進下水道的人重新計算過）
     this.set('time', world.test ? -1 : left, (v) => {
       el.time.textContent = v < 0 ? '測試房間　P 打開測試面板' : `剩餘 ${clock(v)}`; // 測試房間：沒有時間限制
       el.time.classList.toggle('low', v >= 0 && v <= 180);
@@ -672,8 +673,11 @@ export class Hud {
     const unlit = !p.dead && inSewer(world, p.x, p.y) && !sewerPowered(world);
     const darkNow = unlit && lightOf(p) === 'dark';
     const fresh = unlit && this.last.sewerUnlit !== true;
+    // 第一次進下水道（0.62）：時間重新計算。剛下去的時候和下水道的提示合成一個（第一行）
+    const clockNote = p.deadline !== undefined && this.last.sewerClock !== true ? `第一次進下水道：時間重新計算，還有 ${clock(left)}（出去再進來不會再算）` : '';
+    this.set('sewerClock', p.deadline !== undefined, (v) => v && !fresh && this.toast(clockNote, '#7af098', 4));
     this.set('sewerDark', darkNow, (v) => v && !fresh && this.toast('下水道太暗了：拿裝了戰術燈的槍、頭盔裝頭燈，或戴夜視儀才看得清楚', '#c8d080', 4));
-    this.set('sewerUnlit', unlit, (v) => v && this.toast(`${darkNow ? '下水道太暗了，要有燈或夜視儀。' : ''}排水口沒有電：要先到抽水站拉電閘（在下水道的${breakerHint(world)}）`, '#c8d080', 5));
+    this.set('sewerUnlit', unlit, (v) => v && this.toast(`${clockNote ? `${clockNote}\n` : ''}${darkNow ? '下水道太暗了，要有燈或夜視儀。' : ''}排水口沒有電：要先到抽水站拉電閘（在下水道的${breakerHint(world)}）`, '#c8d080', clockNote ? 6 : 5));
     this.minimap.draw(world, this.pings);
     if (world.tick % 15 === 0 || this.last.exTick === undefined) {
       this.last.exTick = world.tick;

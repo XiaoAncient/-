@@ -2,7 +2,7 @@ import { DOWNED, reviveTime } from '../sim/combat.js';
 import { playerHearMul } from '../sim/noise.js';
 import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput, teamList } from '../sim/world.js';
 import { sanitizeInput } from '../sim/player.js';
-import { timeLeft, raidTime, updateRaid } from '../sim/raid.js';
+import { timeLeft, raidTime, raidEndAt, updateRaid } from '../sim/raid.js';
 import { sameTeam, hasTeam } from '../sim/entity.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
 import { WEAPONS } from '../data/items.js';
@@ -228,6 +228,7 @@ export class GameHost {
     // 這一局快結束了：不讓人加入（等下一局）
     if (this.world.zm?.over) return this.kick(sess, `這一場結束了，${NEXT_RAID_DELAY} 秒後${this.useLobby ? '回到大廳' : '開始新的一場'}`);
     const left = timeLeft(this.world);
+    if (left <= 0 && raidEndAt(this.world) > this.world.time) return this.kick(sess, `這一局時間到了，還有人在下水道（0.62：第一次進下水道重新計時）：等他出來才開始新的一局（最多 ${Math.ceil((raidEndAt(this.world) - this.world.time) / 60)} 分鐘）`);
     if (left < JOIN_MIN_LEFT) return this.kick(sess, `這一局只剩 ${Math.ceil(left)} 秒，${Math.ceil(left + NEXT_RAID_DELAY)} 秒後${this.useLobby ? '回到大廳' : '開始新的一局'}`);
     this.spawn(sess, join);
   }
@@ -253,7 +254,8 @@ export class GameHost {
     const back = [];
     if (!p || !p.dead || !sess.insTokens || !sess.insTokens.size) return back;
     const c = this.world.containers.find((k) => k.kind === 'corpse' && k.entityId === sess.id);
-    if (c) {
+    if (p.corpse === undefined) back.push(...sess.insTokens); // 失蹤（時間到）：沒有屍體，別人拿不走，全部送回來（和單人一樣）
+    else if (c) {
       for (let i = c.items.length - 1; i >= 0; i--) {
         const it = c.items[i];
         if (!it || !it.ins || !sess.insTokens.has(it.ins)) continue;
@@ -365,6 +367,7 @@ export class GameHost {
       phase: this.phase,
       lobby: this.lobbySessions().length,
       inside: world.players.filter((p) => !p.dead && !p.result).length,
+      sw: !world.zm && timeLeft(world) <= 0 && raidEndAt(world) > world.time ? 1 : 0, // 時間到了，還有人在下水道（0.62）
     };
   }
 
@@ -505,7 +508,8 @@ export class GameHost {
     // 換局：時間到之後幾秒，還連著的人（死掉、失蹤、撤離後停在結算畫面）都請他離開，開新的一局。
     // 要先斷線再換世界，不然編號會和新一局的人重複
     // 殭屍模式：沒有時間限制，結束（全滅或撐過最後一回合）之後幾秒換新的一場
-    const endAt = world.zm ? (world.zm.overAt ?? Infinity) : raidTime(world);
+    // 0.62：有人第一次進下水道重新計時，等他撤離、死掉或他的時間到（這段時間不能加入）
+    const endAt = world.zm ? (world.zm.overAt ?? Infinity) : raidEndAt(world);
     if (world.time >= endAt + NEXT_RAID_DELAY) {
       for (const s of [...this.sessions]) {
         if (s.stage !== 'play') continue;
@@ -720,6 +724,7 @@ export class GameHost {
       nz: r3(p.noise), vx: r3(p.vx), vy: r3(p.vy), bo: p.boost ? { t: r3(p.boost.t), f: p.boost.free ? 1 : 0, r: p.boost.regen ?? 1 } : null,
     };
     if (p.dead) me.dt = r3(p.deathTime);
+    if (p.deadline !== undefined) me.dl = r3(p.deadline); // 第一次進下水道重新計算過的時間（0.62）
     if (sess.ackIn >= 0) me.aq = sess.ackIn; // 處理到他的第幾個輸入（他那邊自己的角色先動，靠這個對齊）
     // 走路、體力的倍率（自己的角色先動要用，和房主同一套才算得準）：踩在酸液裡還剩幾秒、耐力、健身角、體力回復的延遲
     if (p.zslow > this.world.time) me.zs = r3(p.zslow - this.world.time);

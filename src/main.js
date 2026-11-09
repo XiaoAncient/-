@@ -1579,6 +1579,7 @@ function runAutotest() {
     }
     // hatt=lamp,nvg（0.60）：頭盔裝上頭燈、夜視儀（沒有頭盔就先戴一頂軍用頭盔；看下水道的暗、夜視儀的畫面）
     if (params.get('spower') === '1') powerOn(world); // spower=1（0.60）：下水道一開始就有電（看拉了電閘之後的樣子）
+    if (Number.isFinite(num('rt', NaN)) && !world.safehouse && !world.test && !world.zm) world.time = Math.max(0, num('rt', 0)); // rt=秒（0.62）：這一局已經過了幾秒（看下水道重新計時、直升機飛走）
     // tracers=1（0.61）：玩家四周擺幾顆不會動的子彈，看曳光的樣子。前面：5.56 一～四階、.308 高穿甲、9mm 普通、消音的 9mm 穿甲、
     // 弩箭（鋼、穿甲、鎢鋼）；背後（視野外、黑暗裡）：朝玩家飛過來的 7.62 高穿甲、.308 穿甲
     if (params.get('tracers') === '1') {

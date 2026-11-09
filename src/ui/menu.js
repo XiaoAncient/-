@@ -184,7 +184,7 @@ export class Menu {
             info.textContent = `殭屍模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.zr ? `第 ${r.zr} 回合` : '剛開始'}　${r.players}/${r.max} 人`;
             row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
           } else {
-            info.textContent = `這一局剩 ${clock(r.left)}　${r.players}/${r.max} 人${r.lobby ? `（${r.lobby} 個在組隊房間）` : ''}`;
+            info.textContent = `${r.sw ? '時間到了，還有人在下水道（等他出來才開新的一局）' : `這一局剩 ${clock(r.left)}`}　${r.players}/${r.max} 人${r.lobby ? `（${r.lobby} 個在組隊房間）` : ''}`;
             const reset = button('重置時間', { action: 'netReset', i: String(i), room: r.id }, r.inside > 0, 'small');
             reset.title = r.inside > 0 ? `裡面還有 ${r.inside} 個人，沒人的時候才能重置` : '開新的一局（25 分鐘）';
             row.append(rn, info, button('單人', { ...go, squad: '0' }, full || r.left < 60), button('組隊', { ...go, squad: '1' }, full), reset);
