@@ -9,6 +9,7 @@ export class GameMap {
     this.changes = []; // 遊戲中被改動的格子（例如開關門），畫面據此重畫
     this.miniChanges = []; // 同上，給小地圖用（各自取走）
     this.trackChanges = false;
+    this.rev = 0; // 改過幾次格子（畫面的快取用：隊友的燈）
   }
 
   inBounds(x, y) {
@@ -32,6 +33,7 @@ export class GameMap {
     const i = y * this.w + x;
     if (this.block[i] === b) return;
     this.block[i] = b;
+    this.rev++;
     if (this.trackChanges) {
       this.changes.push(i);
       if (this.miniChanges.length < 4096) this.miniChanges.push(i);

@@ -18,7 +18,9 @@ import { updateThrowables } from './throwables.js';
 import { STARTER_LOADOUT, sanitizeLoadout, buildLoadout } from './loadout.js';
 import { mapDef, cleanMapId } from '../data/maps.js';
 import { perksOf, cleanUpgrades } from '../data/upgrades.js';
-import { buildZoneGrid } from './zones.js';
+import { buildZoneGrid, zoneOf } from './zones.js';
+import { lineClear } from './visibility.js';
+import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM } from './zombies.js';
 import { freeColor } from '../data/players.js';
@@ -470,8 +472,15 @@ function squadSpawn(world, used, team) {
   return { ...nearFree(world, base), i: base.i };
 }
 
-// 出生點附近一圈一圈找：走得過去、沒有別的玩家站著的位置
-function nearFree(world, base) {
+// 組隊死掉的人回到這一局（0.63）：出生在活著的隊友旁邊（同一個 zone、直直走得到隊友，不會隔著牆、圍欄）
+export function spawnNear(world, mate) {
+  const z = zoneOf(world, mate.x, mate.y);
+  const base = { x: Math.floor(mate.x) + 0.5, y: Math.floor(mate.y) + 0.5 };
+  return nearFree(world, base, (x, y) => zoneOf(world, x, y) === z && lineClear(world.map, SOLID, base.x, base.y, x, y));
+}
+
+// 出生點附近一圈一圈找：走得過去、沒有別的玩家站著的位置（ok：另外的條件）
+function nearFree(world, base, ok = null) {
   const map = world.map;
   for (let r = 0; r <= 3; r++) {
     for (let dy = -r; dy <= r; dy++) {
@@ -481,6 +490,7 @@ function nearFree(world, base) {
         const y = base.y + dy;
         if (!map.inBounds(x, y) || map.isSolid(Math.floor(x), Math.floor(y))) continue;
         if (world.players.some((q) => !q.dead && Math.hypot(q.x - x, q.y - y) < 0.9)) continue;
+        if (ok && !ok(x, y)) continue;
         return { x, y };
       }
     }

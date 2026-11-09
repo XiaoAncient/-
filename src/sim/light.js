@@ -18,6 +18,14 @@ export function lightOf(p) {
   return (cw?.def.viewMul ?? 1) > 1 ? 'lamp' : 'dark';
 }
 
+// 會發光的燈（0.63：下水道裡隊友看得到你的燈照的地方）：頭燈、手上的槍的戰術燈（夜視儀不會發光）。沒有燈是 null
+export function lampFx(p) {
+  const cw = p?.weapons ? currentWeapon(p) : null;
+  if (!helmetAtt(p, 'lamp') && (cw?.def.viewMul ?? 1) <= 1) return null;
+  const fx = lightFx(p);
+  return { view: fx.view, cone: fx.cone };
+}
+
 // 平常看多遠、多寬、敵人多遠就注意到你：手上的槍（戰術燈）和頭燈取比較大的（不疊加）
 export function lightFx(p) {
   const cw = p?.weapons ? currentWeapon(p) : null;

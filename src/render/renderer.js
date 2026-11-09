@@ -42,6 +42,15 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
+// 下水道（0.63）：隊友的燈。MATE_FAR：自己看得到多遠的燈光（格）；MATE_GLOW：隊友身邊被自己的燈照亮的一圈
+const MATE_FAR = 26;
+const MATE_GLOW = 1;
+
+// 這一盞隊友的燈照不照得到這個點（燈照的範圍 + 燈的視線）
+function lampLit(m, x, y) {
+  return inViewShape(m.x, m.y, m.angle, m.half, m.range, MATE_GLOW, x, y) && pointInPolygon(m.vis.points, m.vis.count, x, y);
+}
+
 function lerpAngle(a, b, t) {
   let d = (b - a) % TAU;
   if (d > Math.PI) d -= TAU;
@@ -157,13 +166,154 @@ export class Renderer {
     if (this.otTexts.length > 12) this.otTexts.splice(0, this.otTexts.length - 12);
   }
 
-  isVisible(x, y) {
+  // own：只算自己的視野（不算下水道裡隊友的燈照到的地方）
+  isVisible(x, y, own = false) {
     const v = this.view;
     if (!v) return false;
-    if (!inViewShape(v.px, v.py, v.pa, v.half, v.range, VISION.nearRadius, x, y) || !pointInPolygon(v.vis.points, v.vis.count, x, y)) return false;
+    const mine = inViewShape(v.px, v.py, v.pa, v.half, v.range, VISION.nearRadius, x, y) && pointInPolygon(v.vis.points, v.vis.count, x, y);
+    if (!mine && (own || !this.litByMate(x, y))) return false;
     // 煙後面、煙裡面：看不到（貼身的除外）
     const sm = this.world.smokes;
     return !(sm && sm.length && Math.hypot(x - v.px, y - v.py) > VISION.nearRadius && smokeBlocks(this.world, v.px, v.py, x, y));
+  }
+
+  // 下水道（0.63）：隊友的燈照到、自己也看得到（沒被牆擋住）的地方
+  litByMate(x, y) {
+    const L = this.lamps;
+    return Boolean(L) && L.list.some((m) => lampLit(m, x, y)) && pointInPolygon(L.far.points, L.far.count, x, y);
+  }
+
+  // 下水道（0.63）：組隊、合作的隊友開著燈（頭燈、戰術燈）：每一盞燈照得到哪裡，自己這裡看得多遠。沒有就是 null
+  mateLamps(px, py) {
+    const world = this.world;
+    const me = world.viewer ?? world.player;
+    if (!world.mates?.length || !inSewer(world, px, py)) return null;
+    const list = [];
+    let far = 0;
+    for (const m of world.mates) {
+      if (!m.lamp || m.id === me?.id || !inSewer(world, m.x, m.y)) continue;
+      // 看得到的隊友：用畫面上的位置、面向（和畫他的一樣）；看不到的用小地圖的位置
+      const e = world.byId.get(m.id);
+      const x = e && !e.dead ? lerp(e.px, e.x, this.alpha) : m.x;
+      const y = e && !e.dead ? lerp(e.py, e.y, this.alpha) : m.y;
+      const angle = e && !e.dead ? lerpAngle(e.pangle, e.angle, this.alpha) : m.angle;
+      const range = VISION.range * m.lamp.view * sewerView(world, 'lamp');
+      const d = Math.hypot(x - px, y - py);
+      if (d - range > MATE_FAR) continue;
+      if (!this.onScreen(x, y, range)) continue;
+      far = Math.max(far, Math.min(MATE_FAR, d + range));
+      list.push({ id: m.id, x, y, angle, range, half: (VISION.coneDeg * m.lamp.cone * Math.PI) / 360 });
+    }
+    if (!list.length) return null;
+    const t0 = performance.now();
+    const rev = world.map.rev;
+    const cache = (this.lampCache ??= new Map());
+    if (cache.size > 16) cache.clear();
+    for (const m of list) {
+      const key = `${m.id}|${Math.round(m.x * 8)}|${Math.round(m.y * 8)}|${m.range.toFixed(2)}|${rev}`;
+      let c = cache.get(m.id);
+      if (!c || c.key !== key) cache.set(m.id, (c = { key, vis: computeVisibility(world.map, Math.round(m.x * 8) / 8, Math.round(m.y * 8) / 8, m.range) }));
+      m.vis = c.vis;
+    }
+    const fkey = `${Math.round(px * 8)}|${Math.round(py * 8)}|${Math.ceil(far)}|${rev}`;
+    if (this.farCache?.key !== fkey) this.farCache = { key: fkey, vis: computeVisibility(world.map, Math.round(px * 8) / 8, Math.round(py * 8) / 8, Math.ceil(far)) };
+    this.stats.visMs += (performance.now() - t0) * 0.1; // 除錯畫面的視線時間也算進去
+    return { list, far: this.farCache.vis };
+  }
+
+  // 這個圓（格）有沒有碰到畫面
+  onScreen(x, y, r) {
+    const R = r * TILE;
+    const sx = x * TILE - this.ox;
+    const sy = y * TILE - this.oy;
+    return sx + R >= 0 && sy + R >= 0 && sx - R <= VIEW_W && sy - R <= VIEW_H;
+  }
+
+  // 活著的角色（at：畫面上的位置、面向）
+  drawLiving(e, at) {
+    const ctx = this.ctx;
+    const v = this.view;
+    if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
+    if (e.cloaked) ctx.globalAlpha = this.cloakAlpha(e, v.px, v.py); // 隱形屍：幾乎看不見
+    this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at, !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : 1, e); // 跳屍在空中：畫大一點
+    ctx.globalAlpha = 1;
+    if (ENEMIES[e.type]?.ot) this.drawFace(e, ...at); // 加班回合：頭是照片
+    if (e.burn) this.drawBurning(...at); // 身上著火
+    if (e.spitW) this.drawSpitting(...at); // 吐酸屍準備吐：嘴邊發綠光
+  }
+
+  // 下水道（0.63）：自己視野外、隊友的燈照到的人、屍體、地上的袋子（每個只畫在照到它的第一盞燈裡），還有丟出去的東西
+  drawMateLit(npcs, pos, alpha, ox, oy) {
+    const L = this.lamps;
+    const ctx = this.ctx;
+    const lit = (x, y) => !this.isVisible(x, y, true) && this.litByMate(x, y);
+    const left = new Set(npcs.filter((e) => lit(e.x, e.y)));
+    const bags = new Set(this.world.containers.filter((c) => c.kind === 'pile' && lit(c.x, c.y)));
+    const thrown = this.world.throwables?.length > 0;
+    for (const m of L.list) {
+      if (!left.size && !bags.size && !thrown) return;
+      const here = [...left].filter((e) => lampLit(m, e.x, e.y));
+      const sacks = [...bags].filter((c) => lampLit(m, c.x, c.y));
+      if (!here.length && !sacks.length && !thrown) continue;
+      for (const e of here) left.delete(e);
+      for (const c of sacks) bags.delete(c);
+      ctx.save();
+      try {
+        this.polygonPath(ctx, L.far, ox, oy);
+        ctx.clip();
+        this.polygonPath(ctx, m.vis, ox, oy);
+        ctx.clip();
+        this.viewShapePath(ctx, m.x * TILE - ox, m.y * TILE - oy, m.angle, m.half, m.range, MATE_GLOW);
+        ctx.clip();
+        for (const c of sacks) ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
+        for (const e of here) if (e.dead) this.drawDead(e, lookOf(e), ox, oy);
+        for (const e of here) if (!e.dead) this.drawLiving(e, pos(e));
+        if (thrown) this.drawThrowables(alpha, ox, oy);
+      } finally {
+        ctx.restore();
+      }
+    }
+  }
+
+  // 下水道（0.63）：隊友的燈在黑暗裡挖出亮的地方（只有自己看得到的部分），照到的牆面也亮起來
+  cutMateLamps(d, ox, oy) {
+    const L = this.lamps;
+    for (const m of L.list) {
+      const mx = m.x * TILE - ox;
+      const my = m.y * TILE - oy;
+      d.save();
+      this.polygonPath(d, L.far, ox, oy);
+      d.clip();
+      this.polygonPath(d, m.vis, ox, oy);
+      d.clip();
+      const g = d.createRadialGradient(mx, my, 0, mx, my, m.range * TILE);
+      g.addColorStop(0, 'rgba(0,0,0,0.95)');
+      g.addColorStop(0.6, 'rgba(0,0,0,0.85)');
+      g.addColorStop(1, `rgba(0,0,0,${LIGHT.edgeKeep})`);
+      d.fillStyle = g;
+      this.viewShapePath(d, mx, my, m.angle, m.half, m.range, MATE_GLOW);
+      d.fill();
+      d.restore();
+    }
+    const map = this.world.map;
+    const w = map.w;
+    const { px, py } = this.view;
+    const seen = new Set();
+    for (let i = 0; i < L.far.hits.length; i += 2) seen.add(L.far.hits[i + 1] * w + L.far.hits[i]);
+    d.fillStyle = `rgba(0,0,0,${(LIGHT.wallLit * 0.75).toFixed(3)})`;
+    for (const m of L.list) {
+      const hits = m.vis.hits;
+      for (let i = 0; i < hits.length; i += 2) {
+        const tx = hits[i];
+        const ty = hits[i + 1];
+        if (!seen.has(ty * w + tx) || !inViewShape(m.x, m.y, m.angle, m.half + 0.1, m.range + 1, MATE_GLOW + 0.8, tx + 0.5, ty + 0.5)) continue;
+        // 這一格朝向自己的那一面（離自己最近的邊外面一點點）燈照不照得到
+        const qx = Math.min(tx + 1, Math.max(tx, px));
+        const qy = Math.min(ty + 1, Math.max(ty, py));
+        if (!lineClear(map, OPAQUE, m.x, m.y, qx + Math.sign(px - qx) * 0.05, qy + Math.sign(py - qy) * 0.05)) continue;
+        d.fillRect(tx * TILE - ox, ty * TILE - oy, TILE, TILE);
+      }
+    }
   }
 
   // 貼身範圍內，躲在灌木裡的人也看得到（和 NPC 的規則一樣）
@@ -251,6 +401,7 @@ export class Renderer {
     const sx = px * TILE - ox;
     const sy = py * TILE - oy;
     this.view = { px, py, pa, half, range, vis };
+    this.lamps = this.mateLamps(px, py); // 下水道（0.63）：隊友的燈
 
     // 3) 其他角色與彈道：只畫在「看得到」的範圍內，視野外的人直接消失
     // 敵人和別的玩家（區網連線時）
@@ -274,21 +425,13 @@ export class Renderer {
         if (c.kind === 'pile') ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
       }
       for (const e of world.entities) if (e.kind === 'target') this.drawRangeTarget(e, ox, oy);
-      for (const e of npcs) {
-        if (e.dead) continue;
-        if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
-        if (e.cloaked) ctx.globalAlpha = this.cloakAlpha(e, px, py); // 隱形屍：幾乎看不見
-        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : 1, e); // 跳屍在空中：畫大一點
-        ctx.globalAlpha = 1;
-        if (ENEMIES[e.type]?.ot) this.drawFace(e, ...pos(e)); // 加班回合：頭是照片
-        if (e.burn) this.drawBurning(...pos(e)); // 身上著火
-        if (e.spitW) this.drawSpitting(...pos(e)); // 吐酸屍準備吐：嘴邊發綠光
-      }
+      for (const e of npcs) if (!e.dead) this.drawLiving(e, pos(e));
       this.drawThrowables(alpha, ox, oy);
       fx.drawInView(ctx, ox, oy);
     } finally {
       ctx.restore();
     }
+    if (this.lamps) this.drawMateLit(npcs, pos, alpha, ox, oy); // 下水道（0.63）：隊友的燈照到的人
     // 貼身的人就算躲在灌木裡也看得到
     const shown = [];
     for (const e of npcs) {
@@ -1432,6 +1575,7 @@ export class Renderer {
     this.viewShapePath(d, sx, sy, pa, half, range, VISION.nearRadius);
     d.fill();
     d.restore();
+    if (this.lamps) this.cutMateLamps(d, ox, oy); // 下水道（0.63）：隊友的燈照到的地方
 
     // 看得到的牆面、樹、灌木也要亮起來（它們本身在多邊形外面）。
     // 樹和灌木照亮成圓形，貼合圖案，才不會露出一塊方形的亮地板。

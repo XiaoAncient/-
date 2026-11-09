@@ -166,6 +166,7 @@ let zombieWatching = false; // 殭屍模式（合作）死了：已經請房主�
 let zombieRecorded = false; // 這一場的最高紀錄已經記過了
 let raidStartMs = 0;
 let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
+let squadTicket = null; // 組隊的回隊證（0.63）：{ host 哪一台伺服器, room 哪一張地圖, raid 第幾局, key }，死掉之後出發畫面按「回到隊伍」
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
 let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
 const predictor = new Predictor(); // 連線時自己的角色先動（0.53）
@@ -207,7 +208,7 @@ function onAction(action, data = {}) {
   else if (action === 'testEnter') tryTestPassword();
   else if (action === 'testQuit') quitTest();
   else if (action === 'testPanel') openTestPanel();
-  else if (action === 'netGo') joinServer(Number(data.i), data.room, data.squad === '1');
+  else if (action === 'netGo') joinServer(Number(data.i), data.room, data.squad === '1', data.squad === 'back');
   else if (action === 'netReset') resetServerRoom(Number(data.i), data.room);
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
   else if (action === 'lobbyStart' && net) net.start();
@@ -465,7 +466,7 @@ function openDeploy() {
 }
 
 function renderDeploy() {
-  menu.setDeploy({ gear: gearText(), intel: intelText(), servers: serverList(), statuses: serverStatus });
+  menu.setDeploy({ gear: gearText(), intel: intelText(), servers: serverList(), statuses: serverStatus, back: squadTicket });
 }
 
 // 伺服器清單：自己開的房間排第一個
@@ -834,18 +835,29 @@ function cancelPendingJoin() {
   }
 }
 
-// room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
-function joinServer(i, room = null, squad = false) {
+// room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）；back：組隊死掉了，回到這一局（0.63）
+function joinServer(i, room = null, squad = false, back = false) {
   const s = serverList()[i];
   if (!s || mode !== 'safe') return;
+  const rejoin = back && squadTicket && squadTicket.host === s.host && squadTicket.room === room ? squadTicket.key : null;
+  if (back && !rejoin) {
+    // 回隊證已經不能用了（被拒絕過）：不要變成單人進去
+    renderDeploy();
+    menu.setDeployStatus('回不了隊伍：這一局的隊伍已經不在了', true);
+    return;
+  }
   syncProfile(world, profile);
   if (net) net.leave();
   const token = ++joinSeq;
-  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad });
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin });
   net = c;
   menu.setDeployStatus('連線中…');
   c.onReject = (text) => {
     menu.setLobby(null);
+    if (rejoin && text.startsWith('回不了隊伍')) {
+      squadTicket = null; // 回隊證不能用了：按鈕拿掉
+      renderDeploy();
+    }
     menu.setDeployStatus(text, true);
   };
   // 大廳：等大家準備好、房主按開始
@@ -881,7 +893,9 @@ function joinServer(i, room = null, squad = false) {
       return;
     }
     world = w;
-    if (w.coop) hud.toast('合作模式：同一間房的人都是隊友（打到隊友傷害減半，小地圖上和衣服同色的點是隊友）', '#8ad4f8', 4);
+    if (w.rejoinKey) squadTicket = { host: s.host, room: typeof room === 'string' ? room : null, raid: w.raidNo, key: w.rejoinKey }; // 組隊：死掉之後可以回到這一局
+    if (rejoin) hud.toast('回到隊伍了：你在隊友旁邊', '#8ad4f8', 3);
+    else if (w.coop) hud.toast('合作模式：同一間房的人都是隊友（打到隊友傷害減半，小地圖上和衣服同色的點是隊友）', '#8ad4f8', 4);
     else if (w.squad) hud.toast('組隊：同一隊的是隊友（打到隊友傷害減半、可以扶、小地圖上看得到），其他人都是敵人', '#8ad4f8', 4);
     enterRaid('net', hosting ? `你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}　連線中遊戲不會暫停` : '連線中：遊戲不會暫停');
   };
@@ -1104,6 +1118,7 @@ function raidSeconds() {
 // 撤離成功：身上帶出來的東西存進存檔
 function showExtract() {
   if (world.zm) return showZombieEnd();
+  if (mode === 'net') squadTicket = null; // 撤離了：回隊證用不到了（只有死掉的人能回到隊伍）
   const o = world.over;
   const p = world.player;
   state = 'extracted';
@@ -1183,7 +1198,9 @@ function showDeath() {
     saveProfile(true);
   }
   showSpectateOption();
-  menu.setDeath(o.killer, o.weapon, (RARITY[o.rarity] ?? RARITY.common).color, o.title, o.reason);
+  // 組隊死掉（0.63）：隊友還活著就能回到這一局
+  const back = mode === 'net' && world.player.dead && world.rejoinKey && (world.team ?? []).some((t) => t.id !== world.player.id && t.state !== 2 && t.state !== 3);
+  menu.setDeath(o.killer, o.weapon, (RARITY[o.rarity] ?? RARITY.common).color, o.title, o.reason, back ? '組隊：回安全屋重新整裝，出發畫面這張地圖按「回到隊伍」，就會出生在還活著的隊友旁邊' : '');
   menu.open('death');
   setPlaying(false);
   input.releaseLock();
@@ -1551,6 +1568,13 @@ function runAutotest() {
         profile = profile ?? newProfile();
         profile.upgrades.intel = world.intel;
         profile.nextSeed = 12345;
+        // fakesv=1（0.63）：假的伺服器清單、組隊的回隊證（看「回到隊伍」的按鈕；不會連線）
+        if (params.get('fakesv') === '1') {
+          settings.servers = [{ host: '10.0.0.5', code: '123456' }];
+          const room = (id, left) => ({ id, left, total: 1500, zr: null, players: 2, max: 8, phase: 'raid', lobby: 0, inside: 2, raid: 3 });
+          serverStatus = [{ name: '測試伺服器', rooms: [room('forest', 1400), room('mine', 900), room('city', 700), { ...room('asylum', 99999), phase: 'lobby' }] }];
+          squadTicket = { host: '10.0.0.5', room: 'city', raid: 3, key: '0'.repeat(32) };
+        }
         renderDeploy();
       }
     }
@@ -1579,6 +1603,11 @@ function runAutotest() {
     }
     // hatt=lamp,nvg（0.60）：頭盔裝上頭燈、夜視儀（沒有頭盔就先戴一頂軍用頭盔；看下水道的暗、夜視儀的畫面）
     if (params.get('spower') === '1') powerOn(world); // spower=1（0.60）：下水道一開始就有電（看拉了電閘之後的樣子）
+    // mlamp=x,y,角度（0.63）：假裝那裡站著一個開著頭燈的隊友（看下水道裡隊友的燈；角度是弧度，0 朝東）
+    if (params.get('mlamp')) {
+      const [mx, my, ma] = params.get('mlamp').split(',').map(Number);
+      if ([mx, my, ma].every(Number.isFinite)) world.mates = [{ id: -1, x: mx, y: my, angle: ma, down: false, lamp: { view: 1.2, cone: 1.15 } }];
+    }
     if (Number.isFinite(num('rt', NaN)) && !world.safehouse && !world.test && !world.zm) world.time = Math.max(0, num('rt', 0)); // rt=秒（0.62）：這一局已經過了幾秒（看下水道重新計時、直升機飛走）
     // tracers=1（0.61）：玩家四周擺幾顆不會動的子彈，看曳光的樣子。前面：5.56 一～四階、.308 高穿甲、9mm 普通、消音的 9mm 穿甲、
     // 弩箭（鋼、穿甲、鎢鋼）；背後（視野外、黑暗裡）：朝玩家飛過來的 7.62 高穿甲、.308 穿甲

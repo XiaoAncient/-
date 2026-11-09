@@ -89,11 +89,14 @@ export class Menu {
     box.append(note);
   }
 
-  setDeath(killer, weapon, color, title, reason) {
+  // note：另外一行的說明（0.63：組隊死掉了可以回到隊伍）
+  setDeath(killer, weapon, color, title, reason, note = '') {
     const screen = this.screens.get('death');
     screen.querySelector('h2').textContent = title || '你死了';
     const box = screen.querySelector('.killer');
     box.textContent = '';
+    for (const old of screen.querySelectorAll('.death-note')) old.remove();
+    if (note) box.after(Object.assign(document.createElement('div'), { className: 'sub death-note', textContent: note }));
     if (reason) {
       box.append(reason);
       return;
@@ -140,7 +143,8 @@ export class Menu {
   }
 
   // 出發畫面：身上帶了什麼、伺服器清單（剩餘時間、人數）
-  setDeploy({ gear, intel, servers, statuses }) {
+  // back：組隊的回隊證（0.63：同一台伺服器、同一張地圖、同一局才有「回到隊伍」）
+  setDeploy({ gear, intel, servers, statuses, back = null }) {
     const s = this.screens.get('deploy');
     s.querySelector('.deploy-gear').textContent = gear;
     s.querySelector('.deploy-intel').textContent = intel ?? '';
@@ -190,6 +194,14 @@ export class Menu {
             row.append(rn, info, button('單人', { ...go, squad: '0' }, full || r.left < 60), button('組隊', { ...go, squad: '1' }, full), reset);
           }
           list.append(row);
+          // 組隊死掉了（0.63）：同一台伺服器、同一張地圖、同一局才有「回到隊伍」
+          if (back && back.host === sv.host && back.room === r.id && back.raid === r.raid) {
+            const again = document.createElement('div');
+            again.className = 'server-row room-row';
+            const note = Object.assign(document.createElement('span'), { className: 'sv-info', textContent: '組隊死掉了：隊友還活著的話，可以回到這一局（出生在隊友旁邊）' });
+            again.append(Object.assign(document.createElement('span'), { className: 'sv-name' }), note, button('回到隊伍', { ...go, squad: 'back' }, full || r.left < 60, 'rejoin'));
+            list.append(again);
+          }
         }
         return;
       }

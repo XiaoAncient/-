@@ -491,6 +491,12 @@ body.playing {
   color: #7af098;
 }
 
+/* 0.63：組隊死掉了，回到這一局 */
+#menu button.rejoin {
+  border-color: #7af098;
+  color: #7af098;
+}
+
 #menu .server-row .sv-info.bad {
   color: #e0705a;
 }

@@ -503,7 +503,9 @@ export function applySnapshot(world, s, range = 42) {
     for (const m of s.mates.slice(0, 8)) {
       if (!Array.isArray(m) || !Number.isInteger(m[0]) || !Number.isFinite(m[1]) || !Number.isFinite(m[2])) continue;
       if (m[1] < 0 || m[2] < 0 || m[1] > world.map.w || m[2] > world.map.h) continue;
-      world.mates.push({ id: m[0], x: m[1], y: m[2], down: m[3] === 1 });
+      // 面向、燈（0.63：下水道裡隊友的燈照的地方；倍率只收合理的範圍）
+      const lamp = Array.isArray(m[5]) && isNum(m[5][0]) && isNum(m[5][1]) ? { view: Math.max(1, Math.min(2, m[5][0])), cone: Math.max(1, Math.min(2, m[5][1])) } : null;
+      world.mates.push({ id: m[0], x: m[1], y: m[2], down: m[3] === 1, angle: isNum(m[4]) ? m[4] : 0, lamp });
     }
   }
   const p = world.player;
@@ -653,6 +655,7 @@ export function cleanRooms(list) {
       phase: r.phase === 'lobby' ? 'lobby' : 'raid',
       lobby: Math.max(0, Math.min(99, int(r.lobby, 0))),
       inside: Math.max(0, Math.min(99, int(r.inside, 0))),
+      raid: Math.max(0, int(r.raid, 0)), // 第幾局（0.63：回到隊伍）
     });
   }
   return out;
@@ -726,9 +729,11 @@ export function cleanLobby(msg) {
 export class NetClient {
   // hostKey：加入自己開的房間時帶著房主的密碼（殭屍模式的測試開關）
   // room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
-  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false }) {
+  // rejoin：組隊死掉之後回到這一局的回隊證（0.63）
+  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null }) {
     this.room = room;
     this.squad = squad === true;
+    this.rejoin = typeof rejoin === 'string' ? rejoin : null;
     this.url = `ws://${host}:${port}/game`;
     this.hostKey = typeof hostKey === 'string' ? hostKey : null;
     this.code = code;
@@ -762,7 +767,7 @@ export class NetClient {
     this.ping = setInterval(() => {
       if (ws.readyState === 1 && (this.world || this.lobby)) ws.send(JSON.stringify({ t: 'p', a: this.sn }));
     }, 1000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
       let msg;
@@ -790,6 +795,8 @@ export class NetClient {
       this.world.tick = int(msg.tick, 0);
       this.world.coop = msg.coop === true;
       this.world.squad = msg.sq === 1; // 組隊進來的（0.52）：隊友欄、小地圖的隊友、扶人只算隊友
+      this.world.raidNo = int(msg.raid, 0); // 第幾局、回隊證（0.63：組隊死掉之後回到這一局）
+      this.world.rejoinKey = typeof msg.rj === 'string' && /^[0-9a-f]{32}$/.test(msg.rj) ? msg.rj : null;
       if (Array.isArray(msg.map)) applyMapChanges(this.world, msg.map, 1 << 16); // 開局前的改動可能比較多
       if (this.onWelcome) this.onWelcome(this.world);
     } else if (msg.t === 'lobby' && !this.world) {

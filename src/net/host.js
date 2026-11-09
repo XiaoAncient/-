@@ -1,6 +1,6 @@
 import { DOWNED, reviveTime } from '../sim/combat.js';
 import { playerHearMul } from '../sim/noise.js';
-import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput, teamList } from '../sim/world.js';
+import { createWorld, stepWorldMulti, addPlayer, removePlayer, emptyInput, teamList, spawnNear } from '../sim/world.js';
 import { sanitizeInput } from '../sim/player.js';
 import { timeLeft, raidTime, raidEndAt, updateRaid } from '../sim/raid.js';
 import { sameTeam, hasTeam } from '../sim/entity.js';
@@ -19,6 +19,7 @@ import { OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { ENEMIES } from '../data/enemies.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
 import { TRACER_CALS } from '../data/tracers.js';
+import { lampFx } from '../sim/light.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
@@ -91,6 +92,7 @@ export class GameHost {
     this.pristine = Uint8Array.from(this.world.map.block); // 開局時的地圖，用來算「改過哪些格子」
     this.world.events.length = 0;
     this.evBuf = []; // 還沒送出去的事件、地圖改動（0.53：每 snapEvery 步送一次）
+    this.tickets = new Map(); // 組隊的回隊證（0.63）：證 → { team 哪一隊, id 拿著它的人 }；死掉的人帶著它回到這一局
     this.mapBuf = new Set();
     for (const s of this.sessions ?? []) {
       s.evk = [];
@@ -216,6 +218,8 @@ export class GameHost {
     if (playing >= maxPlayers(this.world)) return this.kick(sess, `房間滿了（最多 ${maxPlayers(this.world)} 人）`);
     const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined };
     sess.isHost = this.hostKey !== null && msg.hostKey === this.hostKey; // 開房的那台電腦（大廳按開始、殭屍模式的加班測試）
+    // 組隊死掉的人回到這一局（0.63）：帶著回隊證，和還活著的隊友同一隊、出生在隊友旁邊
+    if (this.squads && this.phase !== 'lobby' && msg.rejoin !== undefined) return this.rejoin(sess, join, msg.rejoin);
     // 還在大廳：先等，開始的時候才進去。組隊（伺服器的一般地圖）：先進組隊房間，隊長按開始才一起進去
     if (this.phase === 'lobby' || (this.squads && msg.squad === true)) {
       sess.stage = 'lobby';
@@ -232,9 +236,29 @@ export class GameHost {
     this.spawn(sess, join);
   }
 
+  // 回到隊伍（0.63）：回隊證要對、拿著它的人死了、隊友還有人活著（沒撤離）、時間還夠
+  rejoin(sess, join, key) {
+    const t = typeof key === 'string' && /^[0-9a-f]{32}$/.test(key) ? this.tickets.get(key) : undefined;
+    if (!t) return this.kick(sess, '回不了隊伍：這一局已經結束了，或不是這一局的隊伍');
+    if (!this.world.byId.get(t.id)?.dead) return this.kick(sess, '回不了隊伍：只有死掉的人可以回去');
+    const alive = this.world.players.filter((q) => q.team === t.team && !q.dead && !q.result);
+    if (!alive.length) return this.kick(sess, '回不了隊伍：隊友都不在了（死掉或撤離了）');
+    const left = timeLeft(this.world);
+    if (left < JOIN_MIN_LEFT) return this.kick(sess, `這一局只剩 ${Math.ceil(left)} 秒，回不了隊伍`);
+    this.tickets.delete(key);
+    this.spawn(sess, join, t.team, alive.find((q) => !q.downed) ?? alive[0]);
+  }
+
   // 進這一局：帶進來的裝備由 addPlayer 檢查（沒帶就用起始裝備）。team：組隊（同一隊的一起出生、是隊友）
-  spawn(sess, join, team = null) {
-    const p = addPlayer(this.world, { ...join, team });
+  // mate：回到隊伍的人出生在這個隊友旁邊（0.63）
+  spawn(sess, join, team = null, mate = null) {
+    const p = addPlayer(this.world, { ...join, team, ...(mate ? { spawn: spawnNear(this.world, mate) } : {}) });
+    // 組隊：給他一張回隊證（死掉之後帶著它回到這一局；只有他自己收到）
+    let rj;
+    if (team !== null && this.squads) {
+      rj = ticketKey();
+      if (rj) this.tickets.set(rj, { team, id: p.id });
+    }
     sess.join = null;
     // 保了險的東西（記號）：他死了以後，離開時屍體上還在的會收回去還他
     sess.insTokens = new Set([...p.weapons, p.melee, p.armor, p.helmet, p.backpack, ...p.inv].filter((it) => it && it.ins).map((it) => it.ins));
@@ -244,7 +268,7 @@ export class GameHost {
     const map = this.world.map;
     const diff = [];
     for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
-    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop', sq: p.team !== null ? 1 : 0 });
+    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop', sq: p.team !== null ? 1 : 0, raid: this.raidNo, ...(rj ? { rj } : {}) });
   }
 
   // 保險：他死了的話，把屍體上還在、他保了險的東西收走，回傳記號（被別人撿走的不在屍體上，就回不來）。只算一次
@@ -366,6 +390,7 @@ export class GameHost {
       phase: this.phase,
       lobby: this.lobbySessions().length,
       inside: world.players.filter((p) => !p.dead && !p.result).length,
+      raid: this.raidNo, // 第幾局（回到隊伍的按鈕：同一局才有）
     };
   }
 
@@ -707,7 +732,8 @@ export class GameHost {
     if (p) snap.me = this.encodeMe(sess, p);
     // 合作：左上角的隊友欄（每個人：名字、顏色、剩幾成血、狀態 0 好好的 1 倒地 2 死了 3 撤離了）。各自為戰不送（別人的血是秘密）
     if (p && hasTeam(this.world, p)) snap.team = teamList(this.world, p).map((o) => [o.id, o.name, o.color, Math.round(o.hp * 100), o.state]);
-    if (p && hasTeam(this.world, p)) snap.mates = this.world.players.filter((o) => o !== p && !o.dead && sameTeam(this.world, p, o)).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0]);
+    // 隊友的位置（小地圖）、面向、燈（0.63：下水道裡看得到隊友的燈照的地方；0 是沒有燈）
+    if (p && hasTeam(this.world, p)) snap.mates = this.world.players.filter((o) => o !== p && !o.dead && sameTeam(this.world, p, o)).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0, r3(o.angle), mateLamp(o)]);
     if (v) snap.wv = [v.id, Math.ceil(v.hp), v.maxHp, v.name, v.downed ? 1 : 0];
     if (world.zm) snap.zm = encodeZombies(world);
     return snap;
@@ -860,6 +886,20 @@ export function encodeEntity(e) {
     if (e.hooked) o.hd = 1; // 被勾人屍勾住（殭屍模式）
   }
   return o;
+}
+
+// 回隊證（0.63）：16 個隨機位元組（猜不到）；沒有安全的亂數就不發（null）
+function ticketKey() {
+  if (!globalThis.crypto?.getRandomValues) return null;
+  const b = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(b);
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+// 隊友的燈（0.63）：[看多遠、多寬的倍率]，沒有燈是 0
+function mateLamp(o) {
+  const l = lampFx(o);
+  return l ? [r3(l.view), r3(l.cone)] : 0;
 }
 
 // 這個事件要不要送給這個人
