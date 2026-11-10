@@ -3,6 +3,7 @@ import { STARTER_LOADOUT, sanitizeLoadout, cleanItem, buildLoadout, dumpLoadout 
 import { makeItem } from './inventory.js';
 import { cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
 import { isFree, FREE_STACKS } from './stash.js';
+import { cleanHeistSave } from '../data/heist.js';
 
 // 玩家的存檔（純資料，存在每個人自己電腦的「文件\霧嵐林場\存檔」）：
 //   money 錢、stash 倉庫、loadout 身上的裝備、stats 戰績、trader 商人的貨、inRaid 是不是在一局裡、upgrades 安全屋升級的等級
@@ -50,6 +51,7 @@ export function newProfile() {
     nextSeed: 0, // 下一局單人的種子（0 是還沒擲）：先擲好，情報桌才能在出發前說哪些撤離點會開
     insured: [], // 這一局保了險的東西（出發時的樣子）
     insReturn: [], // 保險送回來、還沒領的東西（到商人那裡領）
+    heist: cleanHeistSave(null), // 搶劫模式（0.64）：贓款、武器庫買過的、選的裝備和職業、紀錄（和主遊戲的錢分開）
   };
 }
 
@@ -108,6 +110,7 @@ export function sanitizeProfile(raw) {
     nextSeed: Number.isInteger(r.nextSeed) && r.nextSeed > 0 && r.nextSeed <= 0x7fffffff ? r.nextSeed : 0,
     insured: (Array.isArray(r.insured) ? r.insured.slice(0, 5) : []).map((d) => cleanItem(d)).filter((d) => d && d.ins),
     insReturn: (Array.isArray(r.insReturn) ? r.insReturn.slice(0, 20) : []).map((d) => cleanItem(d)).filter(Boolean).map(({ ins, ...rest }) => rest),
+    heist: cleanHeistSave(r.heist),
   };
 }
 

@@ -14,6 +14,8 @@ import { say, SAY } from './voice.js';
 import { otDamage } from './overtime.js';
 import { stimMul, hasStim } from './stims.js';
 import { sameTeam } from './entity.js';
+import { heistAbsorb, heistDowned } from './heist.js';
+import { HEIST } from '../data/heist.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -387,7 +389,7 @@ function flyBullet(world, b, step) {
   let target = null;
   for (const o of world.entities) {
     if (o.id === b.shooter || o.dead || o.hp === undefined || b.through?.includes(o.id)) continue;
-    if (world.zm && o.kind === 'player' && b.shooterKind === 'player' && !(world.zm.ot?.ff > 0)) continue; // 殭屍模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住；加班回合「公司和諧是不好的」的時候例外）
+    if ((world.zm || world.hs) && o.kind === 'player' && b.shooterKind === 'player' && !(world.zm?.ot?.ff > 0)) continue; // 殭屍模式、搶劫模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住；加班回合「公司和諧是不好的」的時候例外）
     // 目標剛好走進子彈所在位置也算命中
     const t = Math.hypot(o.x - b.x, o.y - b.y) < o.radius ? 0 : rayCircle(b.x, b.y, b.dx, b.dy, o.x, o.y, o.radius);
     if (t >= 0 && t < dist) {
@@ -512,6 +514,12 @@ export function fractureChance(d, blast = false) {
 //         ar（命中的結果，見 armorOutcome；近戰、火這些沒有算護甲的是 -1） }
 export function dealDamage(world, target, d, source, def, info = {}) {
   if (world.test?.god && target.kind === 'player') d = 0; // 測試房間的「無敵」：照樣算打中（看得到、聽得到），只是不扣血、不流血、不骨折
+  // 搶劫模式（0.64）：倒地的人、隊友打不到；幽靈有機會閃過；護甲條先吃掉（heist.js）
+  if (world.hs && target.kind === 'player') {
+    const left = heistAbsorb(world, target, d, source, info);
+    if (left === null) return;
+    d = left;
+  }
   if (info.fire && target.fireImmune && !info.chip) return; // 殭屍模式的焚化爐屍：不怕火（火焰塔的「一下 1 點」除外）
   // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
   if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id && !(world.zm.ot?.ff > 0)) return;
@@ -564,7 +572,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   }
   // 骨折：只有玩家；霰彈同一槍的彈丸合起來算一次（和流血一樣）
   // 霰彈的彈丸一顆傷害很小：合起來夠了才算（boneRoll 照合計傷害）
-  if (target.kind === 'player' && !world.zm && !info.fire && !headshot && (info.shot || d >= FRACTURE.min)) {
+  if (target.kind === 'player' && !world.zm && !world.hs && !info.fire && !headshot && (info.shot || d >= FRACTURE.min)) {
     const chance = boneRoll(target, d, info);
     if (chance > 0 && world.rng.float() < chance) {
       const leg = world.rng.float() < (info.blast ? FRACTURE.legBlast : FRACTURE.leg);
@@ -640,6 +648,8 @@ export const DOWNED = { time: 30, revive: 3, hp: 30, range: 1.4, crawl: 0.3 };
 
 // 還有隊友能來扶（活著、沒倒地、還在這一局）才會倒地，不然就直接死
 function canDown(world, t) {
+  // 搶劫模式：倒地 HEIST.downs 次之後再倒就直接被捕（單人也會倒地：用急救包自己爬起來）
+  if (world.hs) return t.kind === 'player' && !t.downed && (t.hsDowns ?? 0) < HEIST.downs;
   // 殭屍模式單人：喝了「自救」就先倒地，幾秒後自己站起來
   if (world.zm && !world.coop && t.kind === 'player' && !t.downed && t.perks?.includes('revive')) return true;
   return t.kind === 'player' && !t.downed && world.players.some((q) => q !== t && sameTeam(world, q, t) && !q.dead && !q.result && !q.downed); // 合作、組隊：有隊友還站著才會倒地
@@ -647,6 +657,7 @@ function canDown(world, t) {
 
 // 扶起一個人要幾秒（殭屍模式：喝了「自救」的人扶隊友快一倍）
 export function reviveTime(p) {
+  if (p && p.hsClass === 'mastermind') return DOWNED.revive * HEIST.revive; // 搶劫模式的指揮官
   return DOWNED.revive * (p && p.perks?.includes('revive') ? 0.5 : 1);
 }
 export const SELF_REVIVE = 4; // 殭屍模式單人「自救」：倒地幾秒後自己站起來
@@ -665,7 +676,8 @@ function down(world, t, source, def) {
   t.hooked = null; // 勾人屍也放開
   t.reloadT = 0;
   t.aiming = false;
-  if (world.zm && t.kind === 'player') lastStandGun(world, t);
+  if ((world.zm || world.hs) && t.kind === 'player') lastStandGun(world, t); // 搶劫模式也可以用手槍還擊
+  if (world.hs && t.kind === 'player') heistDowned(t);
   t.sprinting = false;
   t.looting = null;
   t.extractT = 0;
@@ -756,8 +768,8 @@ function kill(world, target, source, def) {
   });
   if (target.kind === 'npc') say(world, target, 'die');
   gloat(world, target, source);
-  // 殭屍模式：沒有屍體可以搜，玩家死了等下一回合重來（結局由 zombies.js 決定）
-  if (world.zm) return;
+  // 殭屍模式：沒有屍體可以搜，玩家死了等下一回合重來（結局由 zombies.js 決定）；搶劫模式也是（被捕的人下一次喘息回來，heist.js）
+  if (world.zm || world.hs) return;
   // 倒下的人（拾荒者、玩家、野獸）都變成可以搜的屍體：身上的東西誰都能拿
   target.corpse = makeCorpseContainer(world, target).id;
   if (target.kind === 'player' && source && source.id === target.id) {

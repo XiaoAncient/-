@@ -23,6 +23,7 @@ import { lineClear } from './visibility.js';
 import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM } from './zombies.js';
+import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave } from './heist.js';
 import { freeColor } from '../data/players.js';
 
 // 遊戲世界（純邏輯）：只吃「輸入指令」，不碰畫面和鍵盤。
@@ -107,9 +108,11 @@ export function createWorld(seed, custom, opts = {}) {
 
   // 殭屍模式（和主遊戲完全分開）：回合、窗戶、分數（zombies.js）
   if (world.mapDef.zombies) setupZombies(world);
+  // 搶劫模式（0.64，和主遊戲完全分開）：警報、警察、鑽頭、贓款袋（heist.js）
+  if (world.mapDef.heist) setupHeist(world, gen);
   const count = opts.players ?? 1;
   for (let i = 0; i < count; i++) {
-    const p = addPlayer(world, { spawn: i === 0 ? gen.spawn : undefined, name: '你', loadout: i === 0 ? opts.loadout : undefined, upgrades: i === 0 ? opts.upgrades : undefined });
+    const p = addPlayer(world, { spawn: i === 0 ? gen.spawn : undefined, name: '你', loadout: i === 0 ? opts.loadout : undefined, upgrades: i === 0 ? opts.upgrades : undefined, heist: i === 0 ? opts.heist : undefined });
     if (i === 0) world.player = p;
   }
   // 殭屍模式：沒有一開始就在的敵人、沒有東西可以搜
@@ -130,6 +133,11 @@ export function createWorld(seed, custom, opts = {}) {
       const e = addEntity(world, combatant(makeHuman(world, loot, sp, type, throwRng)));
       if (def.sniper) setupSniper(world, e, sp); // 0.56：狙擊點（不用亂數）
     }
+  }
+  // 搶劫模式：只有保全，沒有東西可以搜
+  if (world.hs) {
+    setupRaid(world);
+    return world;
   }
   setupContainers(world, new Rng((seed + 4242) >>> 0));
   rollAttachments(world, new Rng((seed + 6161) >>> 0)); // 武器配件（獨立的亂數）
@@ -283,7 +291,7 @@ function rollDrops(world, loot, def, ammoId, spawn) {
 }
 const SCAV_KEY_CHANCE = 0.03;
 
-// 測試房間：在 (x, y) 叫一個敵人出來（主遊戲的敵人；殭屍模式的殭屍用 zombies.js 的 testZombie）。
+// 測試房間、搶劫模式的警察（heist.js）：在 (x, y) 叫一個敵人出來（主遊戲的敵人；殭屍模式的殭屍用 zombies.js 的 testZombie）。
 // 身上的東西照平常擲（開局時的額外掉落也是；用測試房間自己的亂數，不動到 world.rng）
 export function spawnEnemy(world, type, x, y, angle = 0) {
   if (!Object.hasOwn(ENEMIES, type) || ENEMIES[type].horde) return null;
@@ -308,12 +316,14 @@ export const SCAV_KEYS = ['key_radar', 'key_bunker', 'key_sanatorium', 'key_maga
 // upgrades：安全屋升級的等級（口袋、體力、生命；也會先檢查過，超過最高級就當最高級）
 // spawn 沒給就挑一個離其他玩家最遠的出生點
 // 殭屍模式：帶來的裝備、升級都不算（一律老舊手槍、小刀、手榴彈開始，見 zombies.js）
+// 搶劫模式（0.64）：帶的是搶劫武器庫選的（opts.heist：{ primary, secondary, armor, cls }，heist.js 會檢查），身上的裝備、升級都不算
 export function addPlayer(world, opts = {}) {
   const zm = Boolean(world.zm);
-  const perks = perksOf(cleanUpgrades(zm ? undefined : opts.upgrades));
-  const kit = zm ? zombieKit(world) : buildLoadout(world, sanitizeLoadout(opts.loadout ?? STARTER_LOADOUT, perks.pockets, perks.secure));
+  const hs = Boolean(world.hs);
+  const perks = perksOf(cleanUpgrades(zm || hs ? undefined : opts.upgrades));
+  const kit = zm ? zombieKit(world) : hs ? heistKit(world, opts.heist) : buildLoadout(world, sanitizeLoadout(opts.loadout ?? STARTER_LOADOUT, perks.pockets, perks.secure));
   const team = Number.isInteger(opts.team) && opts.team > 0 ? opts.team : null; // 伺服器的組隊（0.52）：同一隊的人一起出生、是隊友
-  const spawn = opts.spawn ?? (zm ? zombieSpawn(world) : pickSpawn(world, opts.spawnKey ?? opts.name, team));
+  const spawn = opts.spawn ?? (zm ? zombieSpawn(world) : hs ? heistSpawn(world) : pickSpawn(world, opts.spawnKey ?? opts.name, team));
   const color = freeColor(world.entities.filter((e) => e.kind === 'player')); // 多人：每個人不一樣的顏色（data/players.js；離開的人留下的屍體也算）
   const p = addEntity(world, combatant({
     kind: 'player',
@@ -358,6 +368,10 @@ export function addPlayer(world, opts = {}) {
   }));
   if (!p.weapons[0]) p.slot = p.weapons[1] ? 1 : p.melee ? 2 : 0;
   if (zm) Object.assign(p, { pts: ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [], zturret: 0, pinned: null }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
+  if (hs) {
+    heistPlayer(p, opts.heist); // 職業、護甲條、部署物
+    heistRejoin(world, p); // 離開又回來的：倒地次數、部署物、被抓了照舊
+  }
   world.players.push(p);
   world.events.push({ type: 'join', id: p.id, name: p.name });
   return p;
@@ -395,9 +409,10 @@ export function removePlayer(world, id) {
   if (!p || p.kind !== 'player') return;
   const i = world.players.indexOf(p);
   if (i < 0) return;
+  if (world.hs) heistLeave(world, p); // 搶劫模式：記下來（又回來的時候照舊）
   world.players.splice(i, 1);
   if (p.result?.extracted) (world.gone ??= []).push({ id, name: p.name, color: p.color ?? 0, team: p.team ?? null }); // 撤離了：合作的隊友欄還要列出來
-  if (p.dead && !world.zm) return; // 殭屍模式沒有屍體可以搜：死掉的人離開就整個拿掉
+  if (p.dead && !world.zm && !world.hs) return; // 殭屍模式、搶劫模式沒有屍體可以搜：死掉的人離開就整個拿掉
   world.entities.splice(world.entities.indexOf(p), 1);
   world.byId.delete(id);
   world.events.push({ type: 'leave', id, x: p.x, y: p.y });
@@ -533,6 +548,7 @@ export function stepWorldMulti(world, inputs) {
   }
   world.lasers = sniperLasers(world); // 狙擊手的紅外線
   if (world.zm) updateZombieMode(world, SIM_DT, ev0);
+  if (world.hs) updateHeistMode(world, SIM_DT, ev0);
   // 撤離成功的玩家離開這一局
   for (const p of world.players.slice()) if (p.result && p.result.extracted) removePlayer(world, p.id);
   // 沒人取用時（例如自動測試）不讓事件無限累積

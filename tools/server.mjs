@@ -65,7 +65,7 @@ function shutdown() {
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, shutdown);
 
 // 每 30 秒顯示一次狀態：每一張地圖剩多久、幾個人
-const clockOf = (h) => (h.world.zm ? (h.phase === 'lobby' ? '房間：等房長按開始' : `第 ${h.world.zm.round} 回合`) : `剩 ${clock(Math.max(0, h.roomInfo().left))}`);
+const clockOf = (h) => (h.world.zm ? (h.phase === 'lobby' ? '房間：等房長按開始' : `第 ${h.world.zm.round} 回合`) : h.world.hs ? (h.phase === 'lobby' ? '房間：等房長按開始' : h.world.hs.wave ? `第 ${h.world.hs.wave} 波` : '警報還沒響') : `剩 ${clock(Math.max(0, h.roomInfo().left))}`);
 setInterval(() => {
   const rows = [...host.game.rooms.values()].map((h) => `${h.world.mapDef.name} ${clockOf(h)} ${h.roomInfo().players} 人`);
   console.log(`${rows.join('　')}${host.locked ? '　（有人一直猜房號，已經不讓新的人加入：請重開伺服器）' : ''}`);

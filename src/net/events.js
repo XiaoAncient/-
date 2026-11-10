@@ -6,6 +6,7 @@ import { PING_KINDS } from '../sim/ping.js';
 import { LINE_KEYS } from '../data/voices.js';
 import { OT_SKILLS, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
+import { BAG_KINDS } from '../data/heist.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -132,10 +133,30 @@ const S = {
   zotFine: { id: 'id', x: 'pos', y: 'pos' }, // 慣老闆：這個還好吧（回滿血）
   zotCall: { kind: 'otStaff', x: 'pos', y: 'pos' }, // AI wang 叫一個同事（小 Boss）來加班
   zotEnd: { how: 'otEnd', down: 'bool' }, // 加班結束：pay 薪資單、leave 下班了
+  // 搶劫模式（0.64）
+  hsAlarm: {}, // 警報響了
+  hsPhase: { phase: 'n', wave: 'n' }, // 突擊、喘息開始（phase：heist.js 的 HS_PHASES 第幾個）
+  hsSecure: { id: 'id', kind: 'bagKind', n: 'n', x: 'pos', y: 'pos' }, // 一袋搬上車（n：一共幾袋）
+  hsOpen: { x: 'pos', y: 'pos' }, // 金庫門、保險櫃鑽開了
+  hsCard: { id: 'id', x: 'pos', y: 'pos' }, // 拿到門禁卡
+  hsCardDoor: { id: 'id', x: 'pos', y: 'pos' }, // 門禁門打開
+  hsBack: { id: 'id', x: 'pos', y: 'pos' }, // 被捕的人回來了
+  hsOver: { won: 'n', pay: 'money' }, // 結束（pay：每個人分到多少）
+  hsJam: { x: 'pos', y: 'pos' }, // 鑽頭卡住了
+  hsDrill: { id: 'id', x: 'pos', y: 'pos' }, // 裝上鑽頭
+  hsFix: { id: 'id', x: 'pos', y: 'pos' }, // 修好鑽頭
+  hsDep: { id: 'id', kind: 'n', x: 'pos', y: 'pos' }, // 放下部署物（kind：heist.js 的 DEP_KINDS 第幾個）
+  hsBag: { id: 'id', kind: 'bagKind' }, // 自己撿起一袋
+  hsUse: { id: 'id', kind: 'n', left: 'n' }, // 自己用了醫療包、彈藥包（left：還剩幾次）
+  hsAmmo: { id: 'id' }, // 自己撿到子彈盒
+  hsSmash: { id: 'id', x: 'pos', y: 'pos' }, // 打破珠寶櫃
+  hsThrow: { id: 'id', x: 'pos', y: 'pos' }, // 丟袋子
+  hsDodge: { id: 'id', x: 'pos', y: 'pos' }, // 幽靈閃過一發子彈
+  hsEcm: { x: 'pos', y: 'pos' }, // 干擾器發出一陣干擾
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -192,6 +213,10 @@ function field(kind, v, size) {
       return isNum(v) ? clamp(v, 0, 200) : null;
     case 'n':
       return isNum(v) ? clamp(v, 0, 1000) : 0;
+    case 'money':
+      return Number.isInteger(v) ? clamp(v, 0, 1e8) : 0;
+    case 'bagKind':
+      return typeof v === 'string' && BAG_KINDS.includes(v) ? v : undefined;
     case 'pts':
       return Number.isInteger(v) ? clamp(v, -100000, 100000) : 0;
     case 'path': {

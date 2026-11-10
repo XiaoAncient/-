@@ -56,6 +56,14 @@ const BLOCK_COLOR = {
   [B.TURRETBOX]: [110, 150, 120],
   [B.FLAMEBOX]: [190, 110, 70],
   [B.TRAP]: [230, 180, 60],
+  // 搶劫模式（0.64）：金庫門、保險櫃、珠寶櫃、門禁門、逃亡車
+  [B.VAULT]: [200, 205, 215],
+  [B.HSAFE]: [180, 185, 195],
+  [B.HSAFE_OPEN]: [90, 95, 100],
+  [B.DISPLAY]: [120, 210, 240],
+  [B.DISPLAY_BROKEN]: [90, 110, 120],
+  [B.CARDDOOR]: [220, 90, 70],
+  [B.VAN]: [90, 170, 255],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
 // 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）

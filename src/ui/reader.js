@@ -1,4 +1,5 @@
 import { ITEMS, AMMO, GEAR, MEDS, CALIBERS } from '../data/items.js';
+import { HEIST, CLASSES, CLASS_IDS, DEPLOYS, BAGS, HEIST_LAYOUTS } from '../data/heist.js';
 import { MAPS, MAP_IDS } from '../data/maps.js';
 import { armorResult, BLEED, BACKSTAB, CROUCH, DOWNED, FRACTURE } from '../sim/combat.js';
 import { EXTRACT_HOLD, RAID_TIME } from '../data/raid.js';
@@ -106,5 +107,12 @@ export function guidePage() {
   h('和朋友一起');
   p(`合作模式：打到隊友傷害減半；生命歸零先倒地 ${DOWNED.time} 秒，隊友站在旁邊按住 E ${DOWNED.revive} 秒扶起來。死掉或撤離之後可以觀戰。`);
   p('滑鼠中鍵：標記。點一下標記準星指的地方；按住跳出選單，往左「什麼？」、往下「需要支援」、往右「小心」、往上「有好東西」。合作的隊友看得到（地上、畫面邊緣、小地圖），各自為戰只有自己看得到。');
+
+  h('搶劫模式');
+  p('像 Payday：2～4 個人一起搶銀樓、銀行，把贓款袋搬上逃亡車。和主遊戲完全分開：錢叫贓款、另外存；出發畫面的「搶劫準備」選職業、用贓款買槍和防彈衣（買了就是你的，死了也不會掉），身上的裝備帶不進去。子彈任務給。');
+  p(`流程：在逃亡車旁邊出生。開槍、被保全看到、裝鑽頭、打破珠寶櫃，警報就響；警察幾秒後到，接著一波一波突擊、中間喘息。銀樓：打破珠寶櫃（按住 E，一櫃一袋）、鑽開後面的保險櫃。銀行：經理辦公室拿門禁卡 → 開金庫走廊的門禁門 → 金庫門裝鑽頭（按住 E），卡住了要按住 E 修。搬夠了（銀樓 ${HEIST_LAYOUTS.heist_jewelry.minBags} 袋、銀行 ${HEIST_LAYOUTS.heist_bank.minBags} 袋），站著的人都在車旁邊 ${HEIST.escapeHold} 秒就出發。`);
+  p(`贓款袋：E 背起來，走到車旁邊就搬上車；G 丟出去（櫃台、沙包飛得過去）。${Object.values(BAGS).map((b) => `${b.name} ${b.value.toLocaleString()} 元`).join('、')}；金條很重，背著不能跑、丟不遠。每個人都分到搬上車的全部；大家都上了車（沒有人被抓）多 ${Math.round(HEIST.allOut * 100)}%。`);
+  p(`生命：被打到先扣藍色的護甲條，${HEIST.regenDelay} 秒沒被打到就回滿；血不會自己回（急救包 H、醫療包）。倒地之後還可以用手槍開槍；倒地 ${HEIST.downs} 次之後再倒就直接被捕（醫療包會把次數歸零）。沒有隊友站著的時候倒地，H 用急救包自己爬起來。被捕的人下一次喘息的時候回來（在隊友旁邊）；大家都被捕就失敗。`);
+  p(`職業（B 放部署物，一局一個）：${CLASS_IDS.map((id) => `${CLASSES[id].name}：${DEPLOYS[CLASSES[id].dep].name}，${CLASSES[id].passive}`).join('；')}。`);
   return box;
 }

@@ -20,20 +20,28 @@ import { ENEMIES } from '../data/enemies.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
 import { TRACER_CALS } from '../data/tracers.js';
 import { lampFx } from '../sim/light.js';
+import { HS_PHASES, DEP_KINDS } from '../sim/heist.js';
+import { BAG_KINDS, CLASS_IDS } from '../data/heist.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
 const ZOMBIE_MAX_PLAYERS = 4; // 殭屍模式最多 4 個人
 
-// 這一局最多幾個人
+// 這一局最多幾個人（殭屍模式、搶劫模式 4 個）
 function maxPlayers(world) {
-  return world.zm ? ZOMBIE_MAX_PLAYERS : MAX_PLAYERS;
+  return world.zm || world.hs ? ZOMBIE_MAX_PLAYERS : MAX_PLAYERS;
 }
 
-// 殭屍模式：這一場還剩多久能加入（結束了就是 0；不然當作很久）
+// 殭屍模式、搶劫模式：這一場還剩多久能加入（結束了就是 0；不然當作很久）
 function joinLeft(world) {
   if (world.zm) return world.zm.over ? 0 : 99999;
+  if (world.hs) return world.hs.over ? 0 : 99999;
   return timeLeft(world);
+}
+
+// 殭屍模式、搶劫模式（回合制、沒有時間限制、結束了幾秒後換新的一場）
+function modeOver(world) {
+  return world.zm?.over ?? world.hs?.over ?? null;
 }
 
 // 有位置的事件送給多遠的人（聽得到、看得到的範圍；送太遠，改過的遊戲就能知道牆後面的人在哪）
@@ -47,9 +55,9 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
-const ID_EVENTS = new Set(['zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
+const ID_EVENTS = new Set(['hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
+const GLOBAL_EVENTS = new Set(['hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const POS_EVENTS = new Set(['hsSmash', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -69,7 +77,7 @@ export class GameHost {
     this.lastReset = -Infinity; // 上次重置時間的步數（30 秒內只能重置一次）
     this.hostKey = typeof hostKey === 'string' && hostKey.length >= 16 ? hostKey : null;
     this.ticks = 0; // 房主自己數的步數（大廳時遊戲不跑，world.tick 不會動）
-    this.mode = mode === 'coop' || mapDef(cleanMapId(map)).zombies ? 'coop' : 'ffa'; // 殭屍模式一定是合作
+    this.mode = mode === 'coop' || mapDef(cleanMapId(map)).zombies || mapDef(cleanMapId(map)).heist ? 'coop' : 'ffa'; // 殭屍模式、搶劫模式一定是合作
     this.name = cleanName(name);
     this.mapMode = map === 'rotate' ? 'rotate' : cleanMapId(map);
     this.raidNo = 0; // 第幾局（換局時加一）
@@ -84,7 +92,7 @@ export class GameHost {
     // 輪流：第 1 局霧嵐林場、第 2 局黑石礦場、第 3 局市區…
     this.mapId = this.mapMode === 'rotate' ? MAP_IDS[(this.raidNo - 1) % MAP_IDS.length] : this.mapMode;
     this.world = createWorld(this.seed, null, { players: 0, map: this.mapId });
-    this.world.coop = this.mode === 'coop' || Boolean(this.world.zm); // 殭屍模式一定是合作
+    this.world.coop = this.mode === 'coop' || Boolean(this.world.zm) || Boolean(this.world.hs); // 殭屍模式、搶劫模式一定是合作
     this.phase = this.useLobby ? 'lobby' : 'raid'; // 大廳時遊戲不跑、時間不算
     this.autoT = 0;
     this.lobbyDirty = true;
@@ -200,7 +208,7 @@ export class GameHost {
       return this.kick(sess, '房號不對');
     }
     const players = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
-    this.sendTo(sess, { t: 'i', name: this.name, left: r3(joinLeft(this.world)), total: this.world.zm ? 0 : raidTime(this.world), zr: this.world.zm ? this.world.zm.round : undefined, players, max: maxPlayers(this.world), raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
+    this.sendTo(sess, { t: 'i', name: this.name, left: r3(joinLeft(this.world)), total: this.world.zm || this.world.hs ? 0 : raidTime(this.world), zr: this.world.zm ? this.world.zm.round : undefined, hw: this.world.hs ? this.world.hs.wave : undefined, players, max: maxPlayers(this.world), raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
     this.disconnect(sess);
     sess.close();
   }
@@ -216,7 +224,7 @@ export class GameHost {
     }
     const playing = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
     if (playing >= maxPlayers(this.world)) return this.kick(sess, `房間滿了（最多 ${maxPlayers(this.world)} 人）`);
-    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined };
+    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined }; // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）
     sess.isHost = this.hostKey !== null && msg.hostKey === this.hostKey; // 開房的那台電腦（大廳按開始、殭屍模式的加班測試）
     // 組隊死掉的人回到這一局（0.63）：帶著回隊證，和還活著的隊友同一隊、出生在隊友旁邊
     if (this.squads && this.phase !== 'lobby' && msg.rejoin !== undefined) return this.rejoin(sess, join, msg.rejoin);
@@ -230,7 +238,7 @@ export class GameHost {
       return;
     }
     // 這一局快結束了：不讓人加入（等下一局）
-    if (this.world.zm?.over) return this.kick(sess, `這一場結束了，${NEXT_RAID_DELAY} 秒後${this.useLobby ? '回到大廳' : '開始新的一場'}`);
+    if (modeOver(this.world)) return this.kick(sess, `這一場結束了，${NEXT_RAID_DELAY} 秒後${this.useLobby ? '回到大廳' : '開始新的一場'}`);
     const left = timeLeft(this.world);
     if (left < JOIN_MIN_LEFT) return this.kick(sess, `這一局只剩 ${Math.ceil(left)} 秒，${Math.ceil(left + NEXT_RAID_DELAY)} 秒後${this.useLobby ? '回到大廳' : '開始新的一局'}`);
     this.spawn(sess, join);
@@ -357,7 +365,7 @@ export class GameHost {
 
   // 組隊：這一局快結束了，不能開始（等下一局）
   squadLate() {
-    return this.phase !== 'lobby' && (this.world.zm ? Boolean(this.world.zm.over) : timeLeft(this.world) < JOIN_MIN_LEFT);
+    return this.phase !== 'lobby' && (this.world.zm || this.world.hs ? Boolean(modeOver(this.world)) : timeLeft(this.world) < JOIN_MIN_LEFT);
   }
 
   // 可以開始了嗎：隊長模式是「其他人都準備好了」（隊長自己按開始就算）；房主模式是大家都準備好
@@ -383,8 +391,9 @@ export class GameHost {
     return {
       id: this.mapId,
       left: r3(joinLeft(world)),
-      total: world.zm ? 0 : raidTime(world),
+      total: world.zm || world.hs ? 0 : raidTime(world),
       zr: world.zm ? world.zm.round : undefined,
+      hw: world.hs ? world.hs.wave : undefined, // 搶劫模式：第幾波（0：警報還沒響）
       players: live.length,
       max: maxPlayers(world),
       phase: this.phase,
@@ -397,7 +406,7 @@ export class GameHost {
   // 時間重置（伺服器的一般地圖）：裡面沒有活著的人才可以；還連著的人（死了停在結算畫面的）請他離開，開新的一局。
   // 在組隊房間等的人不用離開（開始的時候進新的這一局）。回傳錯誤訊息（成功是 null）
   resetRaid() {
-    if (this.world.zm || this.useLobby) return '這裡不能重置時間';
+    if (this.world.zm || this.world.hs || this.useLobby) return '這裡不能重置時間';
     const alive = this.world.players.filter((p) => !p.dead && !p.result).length;
     if (alive) return `裡面還有 ${alive} 個人，沒人的時候才能重置`;
     const wait = Math.ceil(RESET_COOLDOWN - (this.ticks - this.lastReset) / SIM_HZ);
@@ -454,7 +463,7 @@ export class GameHost {
         auto,
         lead: this.leaderMode,
         squad,
-        left: squad && !this.world.zm ? r3(timeLeft(this.world)) : 0,
+        left: squad && !this.world.zm && !this.world.hs ? r3(timeLeft(this.world)) : 0,
         late: this.squadLate(),
         countdown: this.autoT > 0 ? Math.ceil(this.autoT) : 0,
         mode: this.mode,
@@ -520,7 +529,7 @@ export class GameHost {
     }
     if (this.phase === 'lobby') return this.tickLobby();
     // 有房間的殭屍模式：開始之後大家都走了（第 1 回合還沒開始，這一場不會自己結束）：回到房間
-    if (this.useLobby && world.zm && !world.players.length && ![...this.sessions].some((s) => s.stage === 'play')) {
+    if (this.useLobby && (world.zm || world.hs) && !world.players.length && ![...this.sessions].some((s) => s.stage === 'play')) {
       this.newRaid((this.seed * 1103515245 + 12345) >>> 0);
       return;
     }
@@ -532,7 +541,7 @@ export class GameHost {
     // 要先斷線再換世界，不然編號會和新一局的人重複
     // 殭屍模式：沒有時間限制，結束（全滅或撐過最後一回合）之後幾秒換新的一場
     // 0.62：這一局第一次有人進下水道，整局的時間重新計算（raidEndAt 跟著往後）
-    const endAt = world.zm ? (world.zm.overAt ?? Infinity) : raidEndAt(world);
+    const endAt = world.zm ? (world.zm.overAt ?? Infinity) : world.hs ? (world.hs.overAt ?? Infinity) : raidEndAt(world);
     if (world.time >= endAt + NEXT_RAID_DELAY) {
       for (const s of [...this.sessions]) {
         if (s.stage !== 'play') continue;
@@ -736,6 +745,7 @@ export class GameHost {
     if (p && hasTeam(this.world, p)) snap.mates = this.world.players.filter((o) => o !== p && !o.dead && sameTeam(this.world, p, o)).slice(0, 8).map((o) => [o.id, r3(o.x), r3(o.y), o.downed ? 1 : 0, r3(o.angle), mateLamp(o)]);
     if (v) snap.wv = [v.id, Math.ceil(v.hp), v.maxHp, v.name, v.downed ? 1 : 0];
     if (world.zm) snap.zm = encodeZombies(world);
+    if (world.hs) snap.hs = encodeHeist(world);
     return snap;
   }
 
@@ -788,6 +798,17 @@ export class GameHost {
     if (p.stims?.length) me.fx = p.stims.slice(0, 12).map((s) => [s.id, r3(s.t)]);
     if (p.sides?.length) me.fs = p.sides.slice(0, 12).map((s) => [s.id, r3(s.t)]);
     if (p.reviving) me.rv = r3(Math.min(1, p.reviving.t / reviveTime(p)));
+    // 搶劫模式：護甲條、倒地幾次、職業、部署物、背著的袋子、按住 E 的進度、走路的倍率（自己的角色先動要用）
+    if (this.world.hs) {
+      me.ha = [r3(p.hsArmor ?? 0), p.hsArmorMax ?? 0];
+      me.hd = p.hsDowns ?? 0;
+      me.hk = CLASS_IDS.indexOf(p.hsClass);
+      me.hdp = p.hsDep ? DEP_KINDS.indexOf(p.hsDep) : -1;
+      me.hb = p.hsBag ?? -1;
+      if (p.hsHold) me.hh = [p.hsHold.kind === 'hscase' ? 1 : 0, r3(Math.min(1, p.hsHold.t / p.hsHold.need))];
+      me.hv = r3(p.hsSpeed ?? 1);
+      if (p.hsNoSprint) me.hn = 1;
+    }
     if (this.world.zm) {
       me.zp = p.perks ?? []; // 殭屍模式：喝了哪些能力飲料
       me.za = p.zammoRound ?? -1; // 哪一回合用過彈藥箱
@@ -831,6 +852,23 @@ function encodeZombies(world) {
     om: ot ? ot.marks.slice(0, 48).map((m) => [OT_MARKS.indexOf(m.k), r3(m.x), r3(m.y), r3(m.x2), r3(m.y2), r3(m.r), r3(m.t), r3(m.dur), r3(m.w)]) : null,
     op: ot ? ot.pies.slice(0, 16).map((q) => [r3(q.x), r3(q.y)]) : null,
     ol: ot && ot.lamp ? [r3(ot.lamp.x), r3(ot.lamp.y), ot.lamp.cx, ot.lamp.cy] : null,
+  };
+}
+
+// 搶劫模式的狀態：第幾波、倒數、警報、鑽頭、門禁卡、贓款袋（合作：大家都看得到）、搬上車幾袋、部署物、地上的子彈盒、上車倒數、結局
+function encodeHeist(world) {
+  const hs = world.hs;
+  return {
+    ph: HS_PHASES.indexOf(hs.phase), t: r3(Math.max(0, hs.timer)), w: hs.wave, al: hs.alarm ? 1 : 0,
+    dr: hs.drills.map((d) => [d.placed ? 1 : 0, d.done ? 1 : 0, d.jam ? 1 : 0, r3(d.t), r3(d.need)]),
+    cd: hs.card ? (hs.card.taken ? 1 : 0) : -1,
+    hc: hs.hasCard ? 1 : 0,
+    bg: hs.bags.slice(0, 64).map((b) => [b.id, BAG_KINDS.indexOf(b.kind), r3(b.x), r3(b.y), b.carrier ?? -1, b.fly > 0 ? 1 : 0]), // 最後一個：飛行中
+    sc: BAG_KINDS.map((k) => hs.secured[k] ?? 0),
+    dp: hs.deps.slice(0, 16).map((k) => [k.id, DEP_KINDS.indexOf(k.kind), k.owner, r3(k.x), r3(k.y), k.kind === 'sentry' ? k.ammo : k.uses, r3(k.angle), r3(Math.max(0, k.t))]),
+    pk: hs.pickups.slice(0, 32).map((k) => [r3(k.x), r3(k.y)]),
+    es: r3(hs.escapeT),
+    ov: hs.over ? [hs.over.won ? 1 : 0, hs.over.pay, hs.over.bags] : null,
   };
 }
 

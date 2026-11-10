@@ -16,6 +16,8 @@ import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
+import { heistUse, heistHold, placeDeploy, throwBag, heistSelfRevive } from './heist.js';
+import { HEIST } from '../data/heist.js';
 import { cleanPing, doPing } from './ping.js';
 import { hasRoomFor, isFree, slotsLeft } from './stash.js';
 import { stimMul, hasStim, isNeedle, updateStims, staminaCap } from './stims.js';
@@ -96,8 +98,11 @@ export function updatePlayer(world, p, rawInput, dt) {
   if (input.reloadPressed) startReload(world, p);
   if (input.ammoPressed) cycleAmmo(world, p);
   if (p.throwCd > 0) p.throwCd -= dt;
-  if (input.throw) throwItem(world, p, input.throw, input.aimX, input.aimY);
+  // 搶劫模式（0.64）：背著贓款袋的時候 G 是丟袋子
+  if (input.throw && world.hs && p.hsBag !== null && input.throw === 'frag') throwBag(world, p, input.aimX, input.aimY);
+  else if (input.throw) throwItem(world, p, input.throw, input.aimX, input.aimY);
   if (input.placePressed && world.zm) placeTurret(world, p); // 殭屍模式：B 放機槍塔
+  if (input.placePressed && world.hs) placeDeploy(world, p); // 搶劫模式：B 放部署物（醫療包、彈藥包、砲塔、干擾器）
   if (input.healPressed) {
     const uid = quickHealChoice(p);
     if (uid !== null) startUse(world, p, uid);
@@ -123,6 +128,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   } else {
     const base = p.sprinting ? NOISE.sprint : p.crouching ? NOISE.crouch : NOISE.walk;
     p.noise = base * FLOOR_INFO[floor].noiseMul + (block === B.BUSH ? NOISE.bushRustle : 0);
+    if (p.hsClass === 'ghost') p.noise *= HEIST.quiet; // 搶劫模式的幽靈：走路聲音小一半
   }
   stepNoise(world, p, moved, p.noise);
 
@@ -164,6 +170,8 @@ export function updatePlayer(world, p, rawInput, dt) {
     const held = input.interactHeld && !mate && !p.using && !hooked && !moving && Math.hypot(p.x - b.x - 0.5, p.y - b.y - 0.5) <= BREAKER.range && findInteractable(world, p)?.kind === 'breaker';
     pullBreaker(world, p, held, dt);
   }
+  // 搶劫模式：按住 E 裝鑽頭、修鑽頭、打破珠寶櫃（移動、放開就重來）
+  if (world.hs) heistHold(world, p, input.interactHeld && !mate && !p.using && !moving, dt, () => findInteractable(world, p));
 
   // 互動：E 開關門、開始／停止搜刮（旁邊有倒地的隊友時，E 是用來扶他）
   if (input.interactPressed && !mate) {
@@ -183,6 +191,8 @@ export function updatePlayer(world, p, rawInput, dt) {
         usePortal(world, p, t.portal);
       } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret' || t.kind === 'zfix' || t.kind === 'zfuel' || t.kind === 'zup' || t.kind === 'ztrap' || t.kind === 'zlamp')) {
         zombieUse(world, p, t);
+      } else if (t && t.kind.startsWith('hs')) {
+        heistUse(world, p, t); // 搶劫模式：撿袋子、門禁卡、門禁門、醫療包、彈藥包
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {
         world.events.push({ type: 'ui', ui: t.kind, id: p.id });
       } else if (t && t.kind === 'read') {
@@ -216,7 +226,7 @@ export function movePlayer(world, p, input, dt, hooked = false) {
 
   // 奔跑與體力。瞄準、開槍、使用醫療品時不能跑
   const bone = hasStim(p, 'bone'); // 鎮痛針：骨折沒有影響
-  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && (!p.using || isNeedle(p.using.id)) && (!p.fracture?.leg || bone); // 腳骨折不能跑；打針可以跑
+  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && (!p.using || isNeedle(p.using.id)) && (!p.fracture?.leg || bone) && !p.hsNoSprint; // 腳骨折不能跑；打針可以跑；搶劫模式背著金條不能跑
   p.sprinting = wantSprint && !p.exhausted && p.stamina > 0;
   if (p.sprinting && p.crouching) p.crouching = false; // 真的跑得動才站起來
   const regenMul = p.boost ? p.boost.regen : 1;
@@ -245,6 +255,7 @@ export function movePlayer(world, p, input, dt, hooked = false) {
   if (p.using && !isNeedle(p.using.id)) speed *= 0.5; // 打針：照常走路
   speed *= stimMul(p, 'speed'); // 腎上腺素（快）、護體針和續命針的副作用（慢）
   if (p.armor) speed *= armorSpeedMul(p.armor);
+  if (p.hsSpeed) speed *= p.hsSpeed; // 搶劫模式：重的防彈衣、背著贓款袋
   if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
   if (held && held.def.moveMul) speed *= held.def.moveMul;
   speed *= FLOOR_INFO[floor].speedMul * BLOCK_INFO[block].speedMul;
@@ -281,14 +292,16 @@ function updateDowned(world, p, input, dt) {
     if (d.t <= 0) return revive(world, p, p);
   } else {
     const helper = world.players.some((q) => q !== p && sameTeam(world, q, p) && !q.dead && !q.result && !q.downed); // 只有敵人站著：沒人會來扶
-    if (d.t <= 0 || !helper) return finishDowned(world, p);
+    if (d.t <= 0 || (!helper && !world.hs)) return finishDowned(world, p);
+    // 搶劫模式：沒有隊友站著（單人、大家都倒了）也不會馬上被捕：H 用急救包自己爬起來
+    if (world.hs && input.healPressed && heistSelfRevive(world, p, helper)) return;
   }
   if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
     const dx = input.aimX - p.x;
     const dy = input.aimY - p.y;
     if (dx * dx + dy * dy > 0.01) p.angle = Math.atan2(dy, dx);
   }
-  if (world.zm) lastStand(world, p, input, dt);
+  if (world.zm || world.hs) lastStand(world, p, input, dt);
   let mx = input.moveX;
   let my = input.moveY;
   const len = Math.hypot(mx, my);
@@ -371,7 +384,7 @@ function fail(world, p, text) {
 // 物品一律用 uid 指定，不用格子編號：同一個遊戲步裡格子可能移動（例如換彈用完一疊子彈）
 export function applyAction(world, p, a) {
   if (!a || typeof a !== 'object' || typeof a.op !== 'string') return;
-  if (world.zm) return; // 殭屍模式沒有背包操作（槍、子彈都是買的）
+  if (world.zm || world.hs) return; // 殭屍模式、搶劫模式沒有背包操作（槍、子彈都是帶進來的）
   const looting = p.looting !== null ? world.containerById.get(p.looting) : null;
   // from: 'secure' 表示指的是安全包裡的東西（不然是背包）
   const fromSecure = a.from === 'secure';

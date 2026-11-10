@@ -8,6 +8,7 @@ import { SPAWNS, EXTRACTS } from '../data/raid.js';
 import { generateMine } from './mapgen_mine.js';
 import { generateCity } from './mapgen_city.js';
 import { generateAsylum } from './mapgen_asylum.js';
+import { generateHeist } from './mapgen_heist.js';
 import { connectSpawns } from './mapfix.js';
 import { placeReloaders, RELOADER_SITES } from './reloader.js';
 
@@ -28,6 +29,7 @@ const RIVER = [[112, -2], [106, 30], [100, 62], [108, 95], [116, 118], [110, 150
 // 依地圖 id 產生地圖（data/maps.js）
 export function generateFor(mapId, seed) {
   if (mapId === 'asylum') return generateAsylum(seed);
+  if (mapId === 'heist_jewelry' || mapId === 'heist_bank') return generateHeist(mapId, seed); // 搶劫模式（0.64）
   const gen = mapId === 'mine' ? generateMine(seed) : mapId === 'city' ? generateCity(seed) : generateMap(seed);
   placeReloaders(gen, RELOADER_SITES[mapId] ?? []); // 0.57 野外的裝彈台
   return gen;

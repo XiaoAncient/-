@@ -18,6 +18,8 @@ import { OT, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { SPECIAL_KINDS, SPECIALS } from '../data/specials.js';
 import { colorOf } from '../data/players.js';
 import { isNeedle } from '../sim/stims.js';
+import { HS_PHASES, DEP_KINDS } from '../sim/heist.js';
+import { BAG_KINDS, CLASS_IDS, DEPLOYS } from '../data/heist.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -229,6 +231,19 @@ function applyMe(world, me) {
   p.zturret = me.zt === 1 || me.zt === 2 ? me.zt : 0; // 身上帶著機槍塔（1）、火焰塔（2）
   p.color = colorOf(me.cl); // 自己的顏色
   p.otPies = Number.isInteger(me.zb) ? Math.max(0, Math.min(99, me.zb)) : 0; // 加班回合拿到的大餅
+  // 搶劫模式（0.64）：護甲條、倒地幾次、職業、部署物、背著的袋子、按住 E 的進度、走路的倍率（只收合理的範圍）
+  if (world.hs) {
+    const ha = Array.isArray(me.ha) ? me.ha : [];
+    p.hsArmorMax = Math.max(0, Math.min(500, int(ha[1], 0)));
+    p.hsArmor = Math.max(0, Math.min(p.hsArmorMax, num(ha[0])));
+    p.hsDowns = Math.max(0, Math.min(9, int(me.hd, 0)));
+    p.hsClass = CLASS_IDS[int(me.hk)] ?? null;
+    p.hsDep = DEP_KINDS[int(me.hdp)] ?? null;
+    p.hsBag = Number.isInteger(me.hb) && me.hb >= 0 ? me.hb : null;
+    p.hsHold = Array.isArray(me.hh) ? { kind: me.hh[0] === 1 ? 'hscase' : 'hsdrill', f: Math.max(0, Math.min(1, num(me.hh[1]))) } : null;
+    p.hsSpeed = Math.max(0.3, Math.min(1.2, num(me.hv, 1)));
+    p.hsNoSprint = me.hn === 1;
+  }
   if (Array.isArray(me.zp)) p.perks = [...new Set(me.zp.filter((k) => typeof k === 'string' && Object.hasOwn(PERKS, k)))].slice(0, PERK_MAX); // 殭屍模式：喝了哪些能力飲料
   if (p.dead && me.dt !== undefined) p.deathTime = num(me.dt, world.time);
   if (me.inv && typeof me.inv === 'object') {
@@ -313,8 +328,52 @@ function cleanResult(r) {
     if (r.title) out.title = str(r.title);
     if (r.reason) out.reason = cleanText(r.reason);
     if (r.zombies === true) out.zombies = true; // 殭屍模式的結局（撐到第幾回合）
+    // 搶劫模式的結局（0.64）：成功了沒、每個人分到多少贓款
+    if (r.heist === true) {
+      out.heist = true;
+      out.won = r.won === true;
+      out.pay = Math.max(0, Math.min(1e8, int(r.pay, 0)));
+    }
   }
   return out;
+}
+
+// 搶劫模式的狀態（host.js 的 encodeHeist）：地圖上固定的東西（逃亡車、鑽頭的位置、門禁卡的位置）用同一個種子自己算，這裡只收會變的
+export function applyHeist(world, h) {
+  const hs = world.hs;
+  const W = world.map.w;
+  const H = world.map.h;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  hs.phase = HS_PHASES[int(h.ph)] ?? hs.phase;
+  hs.timer = clamp(num(h.t), 0, 999);
+  hs.wave = clamp(int(h.w, 0), 0, 999);
+  hs.alarm = h.al === 1;
+  if (Array.isArray(h.dr)) {
+    hs.drills.forEach((d, i) => {
+      const a = h.dr[i];
+      if (!Array.isArray(a)) return;
+      d.placed = a[0] === 1;
+      d.done = a[1] === 1;
+      d.jam = a[2] === 1;
+      d.need = clamp(num(a[4], d.need), 1, 999);
+      d.t = clamp(num(a[3]), 0, d.need);
+    });
+  }
+  if (hs.card) hs.card.taken = h.cd === 1;
+  hs.hasCard = h.hc === 1;
+  const idx = (v, list) => Number.isInteger(v) && v >= 0 && v < list.length; // 第幾種：只收整數編號（"at"、"length" 這種字串不算）
+  hs.bags = (Array.isArray(h.bg) ? h.bg : []).filter((b) => Array.isArray(b) && Number.isInteger(b[0]) && idx(b[1], BAG_KINDS) && isNum(b[2]) && isNum(b[3])).slice(0, 64)
+    .map(([id, k, x, y, c, f]) => ({ id, kind: BAG_KINDS[k], x: pos(x, 0, W), y: pos(y, 0, H), carrier: Number.isInteger(c) && c >= 0 ? c : null, fly: f === 1 ? 1 : 0 })); // 飛行中的撿不起來（不跳提示）
+  hs.secured = Object.fromEntries(BAG_KINDS.map((k, i) => [k, clamp(int(Array.isArray(h.sc) ? h.sc[i] : 0, 0), 0, 999)]));
+  hs.deps = (Array.isArray(h.dp) ? h.dp : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && idx(k[1], DEP_KINDS) && isNum(k[3]) && isNum(k[4])).slice(0, 16)
+    .map(([id, k, owner, x, y, n, a, t]) => {
+      const kind = DEP_KINDS[k];
+      const max = kind === 'sentry' ? DEPLOYS.sentry.ammo : DEPLOYS[kind].uses ?? 0;
+      return { id, kind, owner: int(owner), x: pos(x, 0, W), y: pos(y, 0, H), uses: clamp(int(n, 0), 0, max), ammo: clamp(int(n, 0), 0, max), angle: num(a), t: clamp(num(t), 0, DEPLOYS.ecm.dur) };
+    });
+  hs.pickups = (Array.isArray(h.pk) ? h.pk : []).filter((k) => Array.isArray(k) && isNum(k[0]) && isNum(k[1])).slice(0, 32).map(([x, y]) => ({ x: pos(x, 0, W), y: pos(y, 0, H) }));
+  hs.escapeT = clamp(num(h.es), 0, 10);
+  hs.over = Array.isArray(h.ov) ? { won: h.ov[0] === 1, pay: clamp(int(h.ov[1], 0), 0, 1e8), bags: clamp(int(h.ov[2], 0), 0, 999) } : null;
 }
 
 // 殭屍模式的狀態（host.js 的 encodeZombies）：一樣先檢查
@@ -578,6 +637,7 @@ export function applySnapshot(world, s, range = 42) {
     return { x: pos(x, 0, W), y: pos(y, 0, H), t: Math.max(0, Math.min(d, num(t))), dur: d, radius: Math.max(0.5, Math.min(4, num(r, 2.5))) };
   });
   if (world.zm && s.zm && typeof s.zm === 'object') applyZombies(world, s.zm);
+  if (world.hs && s.hs && typeof s.hs === 'object') applyHeist(world, s.hs);
   if (Array.isArray(s.ev)) {
     // 每一種事件照表檢查（src/net/events.js）：壞掉的、不認得的不要
     for (const ev of cleanEvents(s.ev, world.map.w, world.map.h)) {
@@ -640,7 +700,7 @@ export function queryServer(host, port, code, timeout = 3000) {
 }
 
 // 伺服器的房間清單（伺服器送來的：只收認得的地圖，數字都有上限）
-const ROOM_KEYS = ['forest', 'mine', 'city', 'asylum'];
+const ROOM_KEYS = ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank'];
 export function cleanRooms(list) {
   const out = [];
   for (const r of list.slice(0, 8)) {
@@ -650,6 +710,7 @@ export function cleanRooms(list) {
       left: Math.max(0, Math.min(99999, num(r.left))),
       total: Math.max(0, Math.min(99999, num(r.total, 1500))),
       zr: Number.isInteger(r.zr) ? Math.max(0, Math.min(1000, r.zr)) : null,
+      hw: Number.isInteger(r.hw) ? Math.max(0, Math.min(1000, r.hw)) : null, // 搶劫模式：第幾波（0.64）
       players: Math.max(0, Math.min(99, int(r.players, 0))),
       max: Math.max(1, Math.min(99, int(r.max, 5))),
       phase: r.phase === 'lobby' ? 'lobby' : 'raid',
@@ -730,7 +791,9 @@ export class NetClient {
   // hostKey：加入自己開的房間時帶著房主的密碼（殭屍模式的測試開關）
   // room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
   // rejoin：組隊死掉之後回到這一局的回隊證（0.63）
-  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null }) {
+  // heist：搶劫模式帶的（武器庫選的槍、防彈衣、職業；房主一樣會檢查）
+  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null }) {
+    this.heist = heist && typeof heist === 'object' ? heist : null;
     this.room = room;
     this.squad = squad === true;
     this.rejoin = typeof rejoin === 'string' ? rejoin : null;
@@ -767,7 +830,7 @@ export class NetClient {
     this.ping = setInterval(() => {
       if (ws.readyState === 1 && (this.world || this.lobby)) ws.send(JSON.stringify({ t: 'p', a: this.sn }));
     }, 1000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
       let msg;

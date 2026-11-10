@@ -112,11 +112,11 @@ export class Menu {
   }
 
   // 暫停選單依現在在哪裡顯示不同的按鈕：safe 安全屋、solo 單人的一局、net 連線的一局、test 測試房間（殭屍模式的測試也是）
-  // zombie：殭屍模式（不顯示「放棄這一局」，改成「離開殭屍模式」；測試房間的是「離開測試房間」）
-  setMode(mode, roomText = '', zombie = false) {
+  // zombie：殭屍模式（不顯示「放棄這一局」，改成「離開殭屍模式」；測試房間的是「離開測試房間」）　heist：搶劫模式（「離開搶劫」）
+  setMode(mode, roomText = '', zombie = false, heist = false) {
     for (const el of this.root.querySelectorAll('[data-show]')) {
       const show = el.dataset.show;
-      el.hidden = !(show === mode || (show === 'raid' && !zombie && (mode === 'solo' || mode === 'net')) || (show === 'zombie' && zombie && mode !== 'test'));
+      el.hidden = !(show === mode || (show === 'raid' && !zombie && !heist && (mode === 'solo' || mode === 'net')) || (show === 'zombie' && zombie && mode !== 'test') || (show === 'heist' && heist && mode !== 'test'));
     }
     this.root.querySelector('.room-info').textContent = roomText;
   }
@@ -184,7 +184,11 @@ export class Menu {
           info.className = 'sv-info';
           const full = r.players >= r.max;
           const go = { action: 'netGo', i: String(i), room: r.id };
-          if (r.id === 'asylum') {
+          if (r.id === 'heist_jewelry' || r.id === 'heist_bank') {
+            // 搶劫模式（0.64）：和殭屍模式一樣，第一個進去的是房長
+            info.textContent = `搶劫模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.hw ? `第 ${r.hw} 波突擊` : '警報還沒響'}　${r.players}/${r.max} 人`;
+            row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
+          } else if (r.id === 'asylum') {
             info.textContent = `殭屍模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.zr ? `第 ${r.zr} 回合` : '剛開始'}　${r.players}/${r.max} 人`;
             row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
           } else {
@@ -277,6 +281,7 @@ export class Menu {
     const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     const lead = l.squad ? '隊長' : l.lead ? '房長' : '房主';
     if (l.squad) add('div', 'lobby-title', `組隊房間：${MAP_NAME[l.map] ?? ''}　這一局剩 ${clock(l.left)}　同一隊的是隊友，其他人都是敵人`);
+    else if (l.lead && /^heist_/.test(l.map)) add('div', 'lobby-title', `${MAP_NAME[l.map] ?? '搶劫'}的房間：第一個進來的是房長，大家都準備好了房長按開始（帶的是搶劫準備選的職業、槍）`);
     else if (l.lead) add('div', 'lobby-title', `殭屍模式的房間：${MAP_NAME[l.map] ?? ''}　第一個進來的是房長，大家都準備好了房長按開始`);
     else add('div', 'lobby-title', `房間的大廳　${MAP_NAME[l.map] ?? ''}　${l.mode === 'coop' ? '合作' : '各自為戰'}`);
     const list = add('div', 'lobby-list');
@@ -326,7 +331,7 @@ export class Menu {
     if (info.error) return line(info.error, 'note');
     if (!running) return;
     if (info.note) line(info.note, 'note');
-    line('你的伺服器開著（霧嵐林場、黑石礦場、市區一直開著，剩餘時間錯開；殭屍模式第一個進去的是房長）。請朋友在安全屋的出發門 →「連線伺服器」輸入：');
+    line('你的伺服器開著（霧嵐林場、黑石礦場、市區一直開著，剩餘時間錯開；殭屍模式、搶劫模式第一個進去的是房長）。請朋友在安全屋的出發門 →「連線伺服器」輸入：');
     copyLine(box, '房號', [{ text: info.code, value: info.code }]);
     if (info.ips.length) copyLine(box, 'IP', info.ips.map((ip) => ({ text: ipLabel(ip), value: ip })));
     else line('IP　找不到這台電腦的區網 IP', 'big');

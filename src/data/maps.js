@@ -2,6 +2,7 @@ import { SPAWNS, EXTRACTS, RAID_TIME } from './raid.js';
 import { MINE_SPAWNS, MINE_EXTRACTS } from './raid_mine.js';
 import { CITY_SPAWNS, CITY_EXTRACTS } from './raid_city.js';
 import { ASYLUM_W, ASYLUM_H, ASYLUM_SPAWNS } from './asylum.js';
+import { HEIST_LAYOUTS } from './heist.js';
 
 // 地圖清單。每張地圖：名字、大小、出生點、撤離點、一局多久、說明。地圖本身的生成在 src/sim/mapgen*.js
 // id 會存進存檔和連線訊息，永遠不改
@@ -37,8 +38,20 @@ MAPS.asylum = {
   notes: ['窗戶的木板被拆光殭屍就會爬進來：站在窗邊按住 E 釘回去', '牆上的槍、神秘箱、堵住的門都是花分數'],
 };
 
-// 一般的地圖（出發、輪流、地圖桌）：不含殭屍模式
-export const MAP_IDS = Object.keys(MAPS).filter((id) => !MAPS[id].zombies);
+// 搶劫模式（0.64，和主遊戲完全分開）：heist: true。出生在逃亡車旁邊，沒有撤離點、沒有時間限制（警察一波一波來，搬夠了上車走人，見 src/sim/heist.js）
+MAPS.heist_jewelry = {
+  id: 'heist_jewelry', name: '搶劫：銀樓', w: HEIST_LAYOUTS.heist_jewelry.w, h: HEIST_LAYOUTS.heist_jewelry.h, spawns: [], extracts: [], raidTime: Infinity, heist: true, scavKeys: [],
+  desc: '搶劫模式：街角的銀樓。打破珠寶櫃一袋一袋拿，後面房間的保險櫃要鑽開。小地圖、警察來得快，適合 2 個人。',
+  notes: ['珠寶櫃按住 E 打破，拿走一袋珠寶', '後面的保險櫃：裝鑽頭鑽開（卡住了要按住 E 修）', '搬 3 袋上車就可以走，搬越多賺越多'],
+};
+MAPS.heist_bank = {
+  id: 'heist_bank', name: '搶劫：銀行', w: HEIST_LAYOUTS.heist_bank.w, h: HEIST_LAYOUTS.heist_bank.h, spawns: [], extracts: [], raidTime: Infinity, heist: true, scavKeys: [],
+  desc: '搶劫模式：市區的銀行。經理辦公室拿門禁卡、打開金庫走廊，金庫門要鑽 2 分鐘；裡面是錢袋和很重的金條。',
+  notes: ['門禁卡在其中一間經理辦公室（每一局不一樣）', '金庫門：裝鑽頭鑽 2 分鐘，會卡住好幾次', '金條很重：背著走得慢、不能跑，丟不遠', '搬 4 袋上車就可以走'],
+};
+
+// 一般的地圖（出發、輪流、地圖桌）：不含殭屍模式、搶劫模式
+export const MAP_IDS = Object.keys(MAPS).filter((id) => !MAPS[id].zombies && !MAPS[id].heist);
 export const ZOMBIE_MAP = 'asylum';
 
 // 不認得的 id 一律當成霧嵐林場（存檔、連線收到的資料可能是亂的）

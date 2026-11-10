@@ -1,4 +1,6 @@
 import { PLAYER } from '../config.js';
+import { objectives, HS_PHASES, DEP_KINDS } from '../sim/heist.js';
+import { HEIST, DEPLOYS, BAGS } from '../data/heist.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
@@ -108,6 +110,7 @@ export class Hud {
             <div class="gear-bar"><div class="gear-fill"></div></div><span class="gear-num"></span>
           </div>`).join('')}
         </div>
+        <div class="hp-row hs-armor" hidden><span class="label">護甲</span><div class="bar armor"><div class="bar-fill armor-fill"></div></div><span class="armor-num"></span></div>
         <div class="hp-row"><span class="label">生命</span><div class="bar hp"><div class="bar-fill hp-fill"></div></div><span class="hp-num"></span></div>
         <div class="zm-perks" hidden></div>
         <div class="bleed" hidden>流血中　按 H 治療</div>
@@ -124,6 +127,7 @@ export class Hud {
         <div class="zm-score" hidden></div>
         <div class="zm-gain"></div>
         <div class="zm-power" hidden></div>
+        <div class="hs-panel" hidden></div>
       </div>
       <div class="hud-boss" hidden><div class="boss-name"></div><div class="boss-bar"><div class="boss-fill"></div></div><div class="boss-subs"></div></div>
       <div class="hud-ot-invite" hidden>
@@ -200,6 +204,10 @@ export class Hud {
       bossFill: $('.boss-fill'),
       bossSubs: $('.boss-subs'),
       zmPerks: $('.zm-perks'),
+      hsArmor: $('.hs-armor'),
+      armorFill: $('.armor-fill'),
+      armorNum: $('.armor-num'),
+      hsPanel: $('.hs-panel'),
       otInvite: $('.hud-ot-invite'),
       otPay: $('.hud-ot-pay'),
       extracts: [],
@@ -236,6 +244,9 @@ export class Hud {
     this.el.zmGain.classList.remove('show');
     this.el.zmPower.hidden = true;
     this.el.zmPerks.hidden = true;
+    this.el.hsPanel.hidden = true; // 搶劫模式的目標清單（updateHeist 才打開）
+    this.el.hsArmor.hidden = !world.hs;
+    this.root.querySelector('.gear').hidden = Boolean(world.hs); // 搶劫模式沒有防彈衣、頭盔（護甲條）
     this.el.boss.hidden = true;
     delete this.last.boss;
     this.hideOvertime();
@@ -348,6 +359,7 @@ export class Hud {
     const crits = new Set(); // 這一批裡被你背刺的人
     for (const ev of events) {
       if (world.zm && this.zombieEvent(ev, world)) continue;
+      if (world.hs && this.heistEvent(ev, world)) continue;
       if (ev.type === 'hit' && ev.by === p.id && ev.crit) crits.add(ev.id);
       if (ev.type === 'death' && ev.by === p.id && ev.id !== p.id) {
         if (crits.has(ev.id)) this.toast('背刺擊殺！', '#ff8a3a', 1.4);
@@ -464,6 +476,63 @@ export class Hud {
     else if (ev.type === 'death' || (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id) || ev.tur) return true;
     else return false;
     return true;
+  }
+
+  // 搶劫模式的事件（警報、突擊、喘息、搬上車、鑽頭…）。回傳 true：這個事件處理完了
+  heistEvent(ev, world) {
+    const p = world.player;
+    const hs = world.hs;
+    const who = (id) => world.byId.get(id)?.name ?? '隊友';
+    if (ev.type === 'hsAlarm') this.toast(`警報響了！警察 ${hs.times.alarm} 秒後到`, '#ff4a3a', 3);
+    else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'assault') this.toast(`第 ${ev.wave} 波突擊！警察衝進來了`, '#ff4a3a', 3);
+    else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'break') this.toast(world.players.some((q) => q.dead) || world.team?.some((q) => q.state === 2) ? '喘息：警察退了一下，被抓的人回來了' : '喘息：警察退了一下（等一下還會再來）', '#8ad4f8', 3);
+    else if (ev.type === 'hsSecure') this.toast(`${BAGS[ev.kind]?.name ?? '袋子'}搬上車了（一共 ${ev.n} 袋）${ev.n === hs.minBags ? '：可以走了！大家到車旁邊就出發' : ''}`, '#7af098', ev.n === hs.minBags ? 3.5 : 2);
+    else if (ev.type === 'hsOpen') this.toast(world.mapId === 'heist_bank' ? '金庫門鑽開了！把錢袋、金條搬上車' : '保險櫃鑽開了！', '#ffd24a', 3);
+    else if (ev.type === 'hsCard') this.toast(ev.id === p.id ? '拿到門禁卡了：去開金庫走廊的門禁門' : `${who(ev.id)} 拿到門禁卡了`, '#8ad4f8', 2.5);
+    else if (ev.type === 'hsCardDoor') this.toast('門禁門打開了：金庫在走廊裡面', '#8ad4f8', 2.5);
+    else if (ev.type === 'hsJam') this.toast('鑽頭卡住了！過去按住 E 修', '#ff8a4a', 3);
+    else if (ev.type === 'hsDrill') this.toast(ev.id === p.id ? '鑽頭裝好了：守住它，卡住了要去修' : `${who(ev.id)} 裝好鑽頭了`, '#e8d070', 2.5);
+    else if (ev.type === 'hsFix' && ev.id === p.id) this.toast('鑽頭修好了', '#7af098', 1.6);
+    else if (ev.type === 'hsBack') this.toast(ev.id === p.id ? '你回來了（裝備、護甲、倒地次數都重來）' : `${who(ev.id)} 回來了`, '#7af098', 2.5);
+    else if (ev.type === 'hsBag' && ev.id === p.id) this.toast(`背起${BAGS[ev.kind]?.name ?? '袋子'}：走到逃亡車旁邊就搬上車，G 丟出去${ev.kind === 'gold' ? '（很重：不能跑）' : ''}`, '#e8d070', 2.5);
+    else if (ev.type === 'hsDep') this.toast(ev.id === p.id ? `${DEPLOYS[DEP_KINDS[ev.kind]]?.name ?? '部署物'}放好了` : `${who(ev.id)} 放了${DEPLOYS[DEP_KINDS[ev.kind]]?.name ?? '部署物'}`, '#8ad4a0', 2);
+    else if (ev.type === 'hsUse' && ev.id === p.id) this.toast(`${DEP_KINDS[ev.kind] === 'medbag' ? '生命補滿、倒地次數歸零' : '子彈補滿了'}（還剩 ${ev.left} 次）`, '#7af098', 2);
+    else if (ev.type === 'hsAmmo' && ev.id === p.id) this.toast('撿到子彈', '#d6cfbf', 1);
+    else if (ev.type === 'hsDodge' && ev.id === p.id) this.toast('閃過了', '#8ad4f8', 0.6);
+    else if (ev.type === 'hsOver') this.toast(ev.won ? `搶劫成功！每個人分到 ${ev.pay.toLocaleString()} 元` : '任務失敗：大家都被抓了', ev.won ? '#7af098' : '#e0302a', 3);
+    else if (ev.type === 'downed' && ev.id === p.id) {
+      const alone = !world.players.some((q) => q !== p && !q.dead && !q.downed && !q.result) && !(world.team ?? []).some((q) => q.id !== p.id && q.state === 0);
+      this.toast(alone ? '你倒地了！沒有隊友站著：H 用急救包自己爬起來' : '你倒地了！等隊友來扶（還可以用手槍開槍）', '#ff5a3a', 3);
+    } else return false;
+    return true;
+  }
+
+  // 搶劫模式：右上角的階段（警報前、警察快到了、第幾波突擊、喘息）和目標清單
+  updateHeist(world) {
+    const el = this.el;
+    const hs = world.hs;
+    const t = Math.ceil(hs.timer);
+    const text = hs.phase === 'calm' ? '警報還沒響：準備好再動手'
+      : hs.phase === 'arrive' ? `警報！警察 ${t} 秒後到`
+        : hs.phase === 'assault' ? `第 ${hs.wave} 波突擊　${clock(t)}`
+          : hs.phase === 'break' ? `喘息　${clock(t)} 後第 ${hs.wave + 1} 波`
+            : hs.over?.won ? '搶劫成功' : '結束';
+    this.set('time', `hs|${text}`, () => {
+      el.time.textContent = text;
+      el.time.classList.toggle('low', hs.phase === 'assault' || hs.phase === 'arrive');
+      el.time.classList.toggle('zm-round', true);
+    });
+    const list = objectives(world);
+    this.set('hsPanel', JSON.stringify(list), () => {
+      el.hsPanel.hidden = !list.length;
+      el.hsPanel.replaceChildren(...list.map(([line, done]) => {
+        const d = document.createElement('div');
+        d.className = `hs-obj${done ? ' done' : ''}`;
+        d.textContent = `${done ? '✔' : '・'} ${line}`;
+        return d;
+      }));
+    });
+    this.minimap.draw(world, this.pings);
   }
 
   renderQuick(p, bar) {
@@ -660,6 +729,7 @@ export class Hud {
   // 右上角：剩餘時間、小地圖、撤離點清單
   updateRaid(world) {
     if (world.zm) return this.updateZombies(world);
+    if (world.hs) return this.updateHeist(world);
     const el = this.el;
     const p = world.player;
     const left = Math.ceil(timeLeft(world));
@@ -790,6 +860,17 @@ export class Hud {
       el.hpRow.classList.toggle('warn', v >= 1);
       if (v > prevWarn && world.raid) this.toast(v === 2 ? (world.zm ? '生命危險！先躲開（一陣子沒受傷會回血）' : '生命危險！快治療（H）') : '生命低於一半！', '#ff4a3a', 2.2);
     });
+    // 搶劫模式：護甲條（被打到先扣這個，3 秒沒被打到回滿）、還能倒地幾次
+    if (world.hs) {
+      const max = p.hsArmorMax ?? 0;
+      const a = Math.max(0, Math.ceil(p.hsArmor ?? 0));
+      const downs = Math.max(0, HEIST.downs - (p.hsDowns ?? 0));
+      this.set('hsArmor', `${a}|${max}|${downs}`, () => {
+        el.armorFill.style.width = `${max ? (a / max) * 100 : 0}%`;
+        el.armorNum.textContent = `${a}　倒地還剩 ${downs} 次`;
+        el.armorNum.classList.toggle('low', downs === 0);
+      });
+    }
     for (const [slot] of GEAR_SLOTS) {
       const it = p[slot];
       this.set(`gear-${slot}`, it ? `${it.uid}|${Math.ceil(it.dur)}|${it.max}` : '', () => this.drawGear(slot, it));
@@ -829,8 +910,11 @@ export class Hud {
     // 殭屍模式：身上帶著機槍塔（1）、火焰塔（2）；站在自己的機槍塔（3）、火焰塔（4）旁邊（可以收回）
     const turret = world.zm && p.zturret > 0 ? p.zturret : near && !near.broken ? (near.kind === 'flame' ? 4 : 3) : 0;
     const back = world.zm && p.weapons[2] ? ITEMS[p.weapons[2].id]?.name ?? '' : ''; // 「多帶一把槍」：背上那把
-    this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}`, () => {
-      el.throws.textContent = [...THROW_KEYS.filter(([k]) => count[k]).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), ['', 'B 機槍塔', 'B 火焰塔', 'B 收回機槍塔', 'B 收回火焰塔'][turret] ?? '', back ? `4 換成 ${back}` : ''].filter(Boolean).join('　');
+    // 搶劫模式：還沒放的部署物（B）、背著袋子的時候 G 是丟袋子
+    const dep = world.hs && p.hsDep ? `B ${DEPLOYS[p.hsDep]?.name ?? ''}` : '';
+    const bag = world.hs && p.hsBag !== null && p.hsBag !== undefined ? 'G 丟袋子' : '';
+    this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}|${dep}|${bag}`, () => {
+      el.throws.textContent = [bag, ...THROW_KEYS.filter(([k]) => count[k] && !(bag && k === 'frag')).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), ['', 'B 機槍塔', 'B 火焰塔', 'B 收回機槍塔', 'B 收回火焰塔'][turret] ?? '', back ? `4 換成 ${back}` : '', dep].filter(Boolean).join('　');
     });
     this.set('bleed', Boolean(p.bleeding), (v) => {
       el.bleed.hidden = !v;
@@ -869,25 +953,28 @@ export class Hud {
     // 使用醫療品；扶隊友也用同一條進度條
     const reviving = !p.using && (p.reviveFrac ?? (p.reviving ? p.reviving.t / reviveTime(p) : 0)) > 0;
     const pulling = !p.using && !reviving && world.raid?.pullId === p.id && world.raid.pull > 0; // 拉電閘（0.60）
-    this.set('using', p.using ? p.using.id : reviving ? '#revive' : pulling ? '#breaker' : '', (v) => {
+    const hold = !p.using && !reviving && world.hs && p.hsHold ? p.hsHold : null; // 搶劫模式：按住 E 裝鑽頭、修鑽頭、打破珠寶櫃
+    this.set('using', p.using ? p.using.id : reviving ? '#revive' : pulling ? '#breaker' : hold ? `#${hold.kind}` : '', (v) => {
       el.use.hidden = !v;
-      el.useName.textContent = v === '#revive' ? '扶起隊友' : v === '#breaker' ? '拉電閘' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
+      el.useName.textContent = v === '#revive' ? '扶起隊友' : v === '#breaker' ? '拉電閘' : v === '#hscase' ? '打破珠寶櫃' : v === '#hsdrill' ? '鑽頭' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
     });
     if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
     else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / reviveTime(p)) * 100)}%`;
     else if (pulling) el.useFill.style.width = `${Math.round(Math.min(1, world.raid.pull / BREAKER.time) * 100)}%`;
+    else if (hold) el.useFill.style.width = `${Math.round(Math.min(1, hold.f ?? hold.t / hold.need) * 100)}%`;
     // 自己倒地了：剩幾秒、隊友扶到哪裡。殭屍模式死了：等下一回合重來
     const dn = p.downed && !p.dead ? p.downed : null;
-    const zdead = Boolean(world.zm) && p.dead && !p.result;
+    const zdead = Boolean(world.zm || world.hs) && p.dead && !p.result; // 殭屍模式死了、搶劫模式被捕了：等下一回合、下一次喘息
     const pinned = Boolean(world.zm) && !p.dead && !dn && Boolean(p.pinned);
     const hooked = Boolean(world.zm) && !p.dead && !dn && !pinned && Boolean(p.hooked);
     // 殭屍模式死了：畫面跟著還活著的隊友（A、D 換人）
     const zw = zdead && world.viewer ? world.viewer.name : '';
     this.set('downed', dn ? `${Math.ceil(dn.t)}|${Math.round((dn.revive ?? 0) * 10)}` : zdead ? `zdead|${zw}` : pinned ? 'pinned' : hooked ? 'hooked' : '', () => {
       el.downed.hidden = !dn && !zdead && !pinned && !hooked;
-      const shoot = world.zm ? '　還可以用手槍開槍' : ''; // 殭屍模式的最後一搏
+      const shoot = world.zm || world.hs ? '　還可以用手槍開槍' : ''; // 殭屍模式的最後一搏（搶劫模式也是）
       if (dn && dn.self) el.downed.textContent = `自救中…（${Math.ceil(dn.t)} 秒後站起來）${shoot}`;
-      else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）${shoot}` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）${shoot}`;
+      else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）${shoot}` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）${shoot}${world.hs ? '　沒有隊友站著：H 用急救包爬起來' : ''}`;
+      else if (zdead && world.hs) el.downed.textContent = `你被抓了：下一次喘息的時候回來（在隊友旁邊）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
       else if (zdead) el.downed.textContent = `你死了：下一回合開始時用老舊手槍回來（分數保留）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
       else if (pinned) el.downed.textContent = '被纏人屍抓住了！不能動、不能開槍：等隊友把牠打死';
       else if (hooked) el.downed.textContent = '被勾人屍勾住了！不能走：打牠（打夠痛就會鬆開）';
@@ -943,6 +1030,14 @@ export function promptText(target, world) {
   else if (target.kind === 'exit') text = 'E　出發';
   else if (target.kind === 'read') text = target.what === 'maps' ? 'E　看地圖' : 'E　看牆上的筆記（基礎知識）';
   else if (target.kind === 'container') text = `E　搜索 ${containerName(target.c)}`;
+  // 搶劫模式（0.64）
+  else if (target.kind === 'hsbag') text = `E　背起${BAGS[target.bag]?.name ?? '袋子'}${target.bag === 'gold' ? '（很重：走得慢、不能跑）' : ''}`;
+  else if (target.kind === 'hscard') text = 'E　拿門禁卡';
+  else if (target.kind === 'hscdoor') text = target.has ? 'E　用門禁卡開門' : '門禁門：要門禁卡（在其中一間經理辦公室）';
+  else if (target.kind === 'hsdrill') text = target.state === 'fix' ? '按住 E　修鑽頭' : `按住 E　在${target.drill === 'vault' ? '金庫門' : '保險櫃'}裝鑽頭（很吵：警報會響）`;
+  else if (target.kind === 'hscase') text = '按住 E　打破珠寶櫃（拿走一袋珠寶）';
+  else if (target.kind === 'hsmed') text = `E　用醫療包：生命補滿、倒地次數歸零（還剩 ${target.uses} 次）`;
+  else if (target.kind === 'hsammo') text = `E　用彈藥包：子彈補滿（還剩 ${target.uses} 次）`;
   // 殭屍模式
   else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
   else if (target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;

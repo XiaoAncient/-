@@ -615,6 +615,17 @@ export class Sound {
       else if (ev.type === 'extracted' && ev.id === p.id) this.tone(flat, 'sine', 440, 880, 0.6, 0.12, 4000);
       // 殭屍模式
       else if (ev.type === 'zround') ev.ot ? this.officeRing() : this.roundBell(ev.dogs, ev.sp);
+      // 搶劫模式（0.64）：警報、警笛、鑽頭卡住、打破玻璃、搬上車、門禁卡、干擾器
+      else if (ev.type === 'hsAlarm') this.alarmBell();
+      else if (ev.type === 'hsPhase') ev.phase === 2 ? this.siren() : this.roundEnd();
+      else if (ev.type === 'hsJam') this.jamBeep(world, ev, p);
+      else if (ev.type === 'hsSmash') this.shatter(world, ev, p);
+      else if (ev.type === 'hsSecure') this.pickupJingle('');
+      else if (ev.type === 'hsOpen') this.powerOn();
+      else if (ev.type === 'hsCard' || ev.type === 'hsCardDoor' || ev.type === 'hsFix') this.cardBeep();
+      else if ((ev.type === 'hsBag' || ev.type === 'hsDep' || ev.type === 'hsUse' || ev.type === 'hsAmmo') && ev.id === p.id) this.racked();
+      else if (ev.type === 'hsEcm') this.ecmPulse(world, ev, p);
+      else if (ev.type === 'hsOver') ev.won ? this.pickupJingle('double') : this.sadTrombone();
       else if (ev.type === 'zpowerOff') this.powerOff();
       else if (ev.type === 'zjump') this.jumpDrop(world, ev, p);
       else if (ev.type === 'zotCast') this.otCast(world, ev, p);
@@ -1449,6 +1460,40 @@ export class Sound {
   }
 
   // 回合結束：一段往上飄的和弦
+  // 搶劫模式（0.64）：警報鈴（兩個音一直換）
+  alarmBell() {
+    const s = { vol: 1, pan: 0, wet: 0.35 };
+    for (let i = 0; i < 8; i++) this.tone(s, 'square', i % 2 ? 740 : 980, i % 2 ? 740 : 980, 0.24, 0.05, 3000, i * 0.25);
+  }
+
+  // 警笛：突擊開始（上上下下兩次）
+  siren() {
+    const s = { vol: 1, pan: 0, wet: 0.5 };
+    for (let i = 0; i < 2; i++) {
+      this.tone(s, 'sawtooth', 600, 1150, 0.9, 0.05, 2200, i * 1.8);
+      this.tone(s, 'sawtooth', 1150, 600, 0.9, 0.05, 2200, i * 1.8 + 0.9);
+    }
+  }
+
+  // 鑽頭卡住：嗶嗶兩聲
+  jamBeep(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 60) ?? { vol: 0.5, pan: 0, wet: 0.2 };
+    for (const at of [0, 0.22]) this.tone(s, 'square', 520, 520, 0.14, Math.max(0.04, s.vol * 0.08), 2500, at);
+  }
+
+  // 刷門禁卡、修好鑽頭：短短的「嗶」
+  cardBeep() {
+    const s = { vol: 1, pan: 0, wet: 0.05 };
+    this.tone(s, 'sine', 1760, 1760, 0.09, 0.06, 6000);
+  }
+
+  // 干擾器：高頻的「嗡」一下
+  ecmPulse(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 20);
+    if (!s) return;
+    this.tone(s, 'sawtooth', 2400, 300, 0.35, s.vol * 0.08, 5000);
+  }
+
   roundEnd() {
     const s = { vol: 1, pan: 0, wet: 0.45 };
     [220, 261.6, 329.6, 415.3].forEach((f, i) => this.tone(s, 'triangle', f, f * 1.003, 2.2, 0.08, 2500, i * 0.18));

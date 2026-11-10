@@ -231,6 +231,7 @@ function whereFound(d) {
   for (const [mapId, kinds] of Object.entries(MAP_FINDS)) for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) out.push(`${MAPS[mapId].name}地上的${CONTAINERS[kind].name}（${pct(r.chance)}）`);
   for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS), ...Object.entries(MED_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
   for (const [type, e] of Object.entries(ENEMIES)) {
+    if (e.noLoot) continue; // 搶劫模式的保全、警察：沒有屍體可以搜
     const gear = [e.weapons, e.armor, e.helmet].some((t) => t && t[d.id] > 0);
     const drop = (e.drops ?? []).find((x) => x.id === d.id);
     const carry = e.carry && rollChance(d, CARRY[e.carry].cats, CARRY[e.carry].rarity) > 0;

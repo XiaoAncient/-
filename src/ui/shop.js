@@ -16,6 +16,7 @@ import { insurable, premium, carried, insuredCount, insure, uninsure, claimInsur
 import { usedSlots } from '../sim/stash.js';
 import { TestPanel } from './testpanel.js';
 import { fieldRecipe, carriedCount, nearReloader, FIELD } from '../sim/reloader.js';
+import { renderHeistPrep, clickHeistPrep } from './heistprep.js';
 
 // 安全屋的面板：和商人交易（trade）、工作檯（bench：修理、升級安全屋）。
 // 安全屋是這台電腦自己跑的（不連線），面板直接改玩家的背包、倉庫和錢，改完由 main.js 存檔。
@@ -114,6 +115,16 @@ export class ShopUI {
       }
       return;
     }
+    // 搶劫準備（0.64）：職業、武器庫有變動才重畫
+    if (this.open && this.mode === 'heist') {
+      if (!profile || !world.safehouse) return this.close();
+      const sig = JSON.stringify(profile.heist);
+      if (sig !== this.sig) {
+        this.sig = sig;
+        this.render();
+      }
+      return;
+    }
     if (!this.open || !world.safehouse) return;
     const p = world.player;
     const stash = world.stash;
@@ -170,6 +181,10 @@ export class ShopUI {
       E.body.replaceChildren(this.fieldCraftList());
       E.help.textContent = `野外做子彈不用錢，但火藥要安全屋的 ${FIELD.powderMul} 倍（碳化鎢彈芯一樣）　素材先從背包拿，不夠再從安全包拿　做好的放進背包　做的時候有一點聲音　ESC 或 E 關閉`;
       return;
+    }
+    if (this.mode === 'heist') {
+      this.hideTip();
+      return renderHeistPrep(E, this.profile.heist);
     }
     const p = this.world.player;
     const stash = this.world.stash;
@@ -642,6 +657,12 @@ export class ShopUI {
       if (this.world.test) this.test.click(t, this.world);
       this.sig = ''; // 馬上重畫
       if (this.open) this.update(this.world, this.profile);
+      return;
+    }
+    if (this.mode === 'heist') {
+      const r = this.profile ? clickHeistPrep(t, this.profile.heist) : null;
+      if (r) this.say(r[0], r[1]);
+      this.sig = '';
       return;
     }
     if (this.mode === 'reload') {

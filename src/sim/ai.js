@@ -353,7 +353,7 @@ function evadeGrenade(world, e, dt) {
   return true;
 }
 
-function setGoal(e, x, y, state, jog) {
+export function setGoal(e, x, y, state, jog) {
   e.state = state;
   e.goal = { x, y };
   e.path = null;

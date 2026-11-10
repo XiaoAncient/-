@@ -67,6 +67,7 @@
             <button data-action="zombieSpecial">測試：下一回合是這個特殊回合</button>
           </div>
           <button data-action="zombieQuit" data-show="zombie" hidden>離開殭屍模式（存檔不會變）</button>
+          <button data-action="heistQuit" data-show="heist" hidden>離開搶劫（這一場沒有錢）</button>
           <button data-action="testPanel" data-show="test" hidden>測試面板（P）</button>
           <button data-action="testRoom" data-show="test" class="test-back" hidden>回到測試房間（重新開始）</button>
           <button data-action="testQuit" data-show="test" hidden>離開測試房間（存檔不會變）</button>
@@ -95,10 +96,15 @@
           <button data-action="soloGo" data-map="mine">單人：黑石礦場</button>
           <button data-action="soloGo" data-map="city">單人：市區（最難）</button>
           <button data-action="zombieGo" class="zombie-btn">殭屍模式：療養院（單人）</button>
+          <button data-action="heistPrep" class="heist-btn">搶劫準備（職業、武器庫）</button>
+          <button data-action="heistGo" data-map="heist_jewelry" class="heist-btn">搶劫：銀樓（單人練習）</button>
+          <button data-action="heistGo" data-map="heist_bank" class="heist-btn">搶劫：銀行（單人練習）</button>
           <button data-action="testRoom" class="test-room-btn">測試房間（要密碼）</button>
         </nav>
         <div class="sub">殭屍模式：和主遊戲完全分開，裝備帶不進去、東西帶不出來，存檔不會變。從大廳開始，撐越多回合越好（最多 50 回合）。多人一起玩：開房的地圖選「殭屍模式」。</div>
         <div class="sub zombie-best"></div>
+        <div class="sub">搶劫模式（像 Payday）：2～4 個人一起搶銀樓、銀行，把贓款袋搬上逃亡車。和主遊戲完全分開：用「搶劫準備」選職業、用贓款買槍和防彈衣，身上的裝備帶不進去。多人一起玩：伺服器的「搶劫：銀樓／銀行」。</div>
+        <div class="sub heist-cash"></div>
         <div class="sub">霧嵐林場：溪流把地圖切成兩半，Boss 祠主、霧中人。黑石礦場：廢棄礦場的山谷，Boss 工頭、巨熊，滿是霧屍的坑道。市區：被封鎖的城市，棋盤式的大街、南邊是河，最難、好東西最多；大樓從大門按 E 進去。一局都是 25 分鐘。</div>
         <h3>連線伺服器</h3>
         <div class="lobby-box" hidden></div>

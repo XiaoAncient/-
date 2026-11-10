@@ -13,6 +13,7 @@ import { lockAt, keyFor } from './doors.js';
 import { AFFIX_CATS, FOUND_AFFIX_CHANCE, rollAffixes } from '../data/affixes.js';
 import { weaponStats } from './stats.js';
 import { zombieTargetAt, fuelPct, FUEL_ASK, upgradePrice, turretLevel } from './zombies.js';
+import { heistTargets } from './heist.js';
 import { TURRET_FIX, FLAME_FIX, FLAME_FUEL, TURRET_MAX_LV } from '../data/asylum.js';
 import { slotsLeft } from './stash.js';
 
@@ -502,6 +503,8 @@ export function findInteractable(world, p) {
     else if (tkind === 'flame' && fuelPct(k) <= FUEL_ASK) consider({ kind: 'zfuel', id: k.id, x: k.x - 0.5, y: k.y - 0.5, price: FLAME_FUEL, owner: k.owner, fuel: fuelPct(k) / 100 }, k.x, k.y, -9999, -9999, 1.5, 1);
     else if (turretLevel(k) < TURRET_MAX_LV) consider({ kind: 'zup', id: k.id, x: k.x - 0.5, y: k.y - 0.5, price: upgradePrice(k), owner: k.owner, tkind, level: turretLevel(k) }, k.x, k.y, -9999, -9999, 1.5, 1);
   }
+  // 搶劫模式（0.64）：贓款袋、門禁卡、鑽頭、珠寶櫃、門禁門、醫療包、彈藥包（heist.js）
+  if (world.hs) for (const t of heistTargets(world, p)) consider(t, t.cx, t.cy, t.tx, t.ty, t.range, t.bias ?? 0);
   // 商人：隔著櫃台也能交易
   for (const e of world.entities) {
     if (e.kind === 'merchant') consider({ kind: 'trader', x: e.x - 0.5, y: e.y - 0.5, id: e.id }, e.x, e.y, -9999, -9999, 2.8);

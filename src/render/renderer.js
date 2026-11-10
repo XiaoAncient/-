@@ -23,6 +23,8 @@ const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
 // 飛行中的是弩箭還是子彈（連線時房主只送 bolt 旗標）
 const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
 import { hash2 } from '../sim/rng.js';
+import { securedCount } from '../sim/heist.js';
+import { DEPLOYS } from '../data/heist.js';
 import { buildSprites, makeCanvas, DECOR_CHANCE } from './sprites.js';
 import { Effects, drawDigits } from './effects.js';
 import { Pings } from './pings.js';
@@ -385,6 +387,7 @@ export class Renderer {
     fx.drawDecals(ctx, ox, oy);
     this.drawExtracts(ox, oy);
     this.drawZombieBits(ox, oy);
+    this.drawHeistBits(ox, oy); // 搶劫模式（0.64）：車旁邊、地上的袋子、鑽頭、部署物、子彈盒、門禁卡
     this.drawFires(ox, oy); // 汽油彈的火：地面上（角色站在火裡；看不到的地方被黑暗蓋住）
 
     // 2) 視線
@@ -468,6 +471,7 @@ export class Renderer {
     // 被纏人屍抓住的人（殭屍模式）：腳下一圈紫色，一直閃
     for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.pinned && !e.dead) this.drawPinned(e, ox, oy);
     for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.hooked && !e.dead) this.drawPinned(e, ox, oy, '255,150,60'); // 被勾人屍勾住：橘色
+    if (world.hs) this.drawCarried([p, ...shown], (e) => (e === p ? [sx, sy, pa] : pos(e))); // 搶劫模式：背在身上的贓款袋
 
     // 5) 樹與灌木（會蓋住角色邊緣，所以後畫），然後是煙霧（蓋住煙裡面、後面的人）
     this.drawFoliage(ox, oy, px, py);
@@ -482,6 +486,7 @@ export class Renderer {
     this.drawBullets(alpha, ox, oy); // 曳光（0.61）：蓋在黑暗上面（視野外、背後也看得到，隔著牆看不到）
     this.drawHooks(alpha, ox, oy); // 勾人屍的紅線、鐵鍊：蓋在黑暗上面（背後的也看得到，才躲得掉）
     this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
+    this.drawHeistOverlay(ox, oy); // 搶劫模式：鑽頭的進度、逃亡車（隔著牆也看得到）
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
@@ -1679,6 +1684,117 @@ export class Renderer {
     ctx.restore();
   }
 
+  // ---------- 搶劫模式的地物（0.64） ----------
+
+  // 金庫門：厚鋼板、鉚釘；兩格中間是轉盤（左右各畫一半）
+  drawVault(g, X, Y, left, right) {
+    g.fillStyle = '#24272b';
+    g.fillRect(X, Y, TILE, TILE);
+    g.fillStyle = '#5a6068';
+    g.fillRect(X + (left ? 0 : 1), Y + 1, TILE - (left ? 0 : 1) - (right ? 0 : 1), 14);
+    g.fillStyle = '#737a83';
+    g.fillRect(X + (left ? 0 : 1), Y + 1, TILE - (left ? 0 : 1) - (right ? 0 : 1), 2);
+    g.fillStyle = '#3a3e44';
+    for (const ry of [4, 12]) for (const rx of [3, 12]) g.fillRect(X + rx, Y + ry, 1, 1);
+    const cx = right ? X + 16 : left ? X : X + 8;
+    g.strokeStyle = '#c8ccd2';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(cx, Y + 8, 4.5, 0, TAU);
+    g.stroke();
+    g.fillStyle = '#c8ccd2';
+    g.fillRect(cx - 5, Y + 7.5, 10, 1);
+    g.fillRect(cx - 0.5, Y + 3, 1, 10);
+  }
+
+  // 保險櫃：深灰的鐵箱、轉盤；鑽開的：門開著、裡面是黑的
+  drawHeistSafe(g, X, Y, open) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 3, Y + 4, 13, 12);
+    g.fillStyle = '#3e4246';
+    g.fillRect(X + 1, Y + 2, 14, 13);
+    g.fillStyle = '#5a5f65';
+    g.fillRect(X + 1, Y + 2, 14, 2);
+    if (open) {
+      g.fillStyle = '#0c0d0e';
+      g.fillRect(X + 3, Y + 5, 10, 8);
+      g.fillStyle = '#6a7078';
+      g.fillRect(X + 12, Y + 5, 3, 9);
+      return;
+    }
+    g.fillStyle = '#9aa0a8';
+    g.beginPath();
+    g.arc(X + 8, Y + 9, 2.5, 0, TAU);
+    g.fill();
+    g.fillStyle = '#2a2d30';
+    g.fillRect(X + 8, Y + 8, 1, 2);
+  }
+
+  // 珠寶櫃：木頭底座、玻璃（裡面亮晶晶的）；打破的：碎玻璃、空的
+  drawDisplay(g, X, Y, broken, x, y) {
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X + 1, Y + 12, 15, 4);
+    g.fillStyle = '#5a3a24';
+    g.fillRect(X + 1, Y + 8, 14, 6);
+    g.fillStyle = '#7a5434';
+    g.fillRect(X + 1, Y + 8, 14, 1);
+    if (broken) {
+      g.fillStyle = 'rgba(190,225,240,0.55)';
+      for (const [sx, sy] of [[3, 6], [7, 4], [11, 7], [13, 3], [5, 2]]) g.fillRect(X + sx, Y + sy, 2, 1);
+      g.fillStyle = '#2a1a10';
+      g.fillRect(X + 3, Y + 9, 10, 3);
+      return;
+    }
+    g.fillStyle = 'rgba(170,215,235,0.45)';
+    g.fillRect(X + 1, Y + 1, 14, 8);
+    g.fillStyle = 'rgba(230,248,255,0.8)';
+    g.fillRect(X + 2, Y + 2, 5, 1);
+    const sparkle = ['#ffe680', '#f0f4ff', '#ff8aa0', '#8ae0ff'];
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = sparkle[Math.floor(hash2(x * 3 + i, y, 91) * sparkle.length)];
+      g.fillRect(X + 3 + i * 4, Y + 5 + (i % 2), 2, 2);
+    }
+  }
+
+  // 門禁門：鐵門、旁邊有讀卡機（紅燈）
+  drawCardDoor(g, X, Y, x, y) {
+    this.drawLockedDoor(g, X, Y, x, y);
+    g.fillStyle = '#1a1c1e';
+    g.fillRect(X + 11, Y + 6, 4, 5);
+    g.fillStyle = '#e04030';
+    g.fillRect(X + 12, Y + 7, 2, 1);
+    g.fillStyle = '#8a9096';
+    g.fillRect(X + 12, Y + 9, 2, 1);
+  }
+
+  // 逃亡車（3 × 2 格的廂型車）：看左右、上下是不是車，畫車尾（後門）、車頭（擋風玻璃）、車頂
+  drawVan(g, X, Y, map, x, y) {
+    const L = map.getBlock(x - 1, y) === B.VAN;
+    const R = map.getBlock(x + 1, y) === B.VAN;
+    const T = map.getBlock(x, y - 1) === B.VAN;
+    const D = map.getBlock(x, y + 1) === B.VAN;
+    g.fillStyle = '#2b3646';
+    g.fillRect(X + (L ? 0 : 1), Y + (T ? 0 : 1), TILE - (L ? 0 : 1) - (R ? 0 : 1), TILE - (T ? 0 : 1) - (D ? 0 : 1));
+    g.fillStyle = '#3c4a5e';
+    g.fillRect(X + (L ? 0 : 2), Y + (T ? 0 : 2), TILE - (L ? 0 : 2) - (R ? 0 : 2), 3);
+    if (!R) {
+      g.fillStyle = '#9ac4dc';
+      g.fillRect(X + 11, Y + (T ? 0 : 3), 3, TILE - (T ? 0 : 3) - (D ? 0 : 3));
+    }
+    if (!L) {
+      g.fillStyle = '#1a2230';
+      g.fillRect(X + 1, Y + (T ? 0 : 2), 2, TILE - (T ? 0 : 2) - (D ? 0 : 2));
+      if (!T) {
+        g.fillStyle = '#e0c040';
+        g.fillRect(X + 2, Y + 2, 1, 2);
+      }
+    }
+    if (!D) {
+      g.fillStyle = '#121418';
+      for (const wx of L || R ? [4] : []) g.fillRect(X + wx, Y + 14, 6, 2);
+    }
+  }
+
   // ---------- 地面與牆的區塊快取 ----------
 
   getChunk(cx, cy) {
@@ -1709,7 +1825,7 @@ export class Renderer {
     const map = this.world.map;
     const S = this.sprites;
     const seed = this.world.seed;
-    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF || (b >= B.BOARDS_0 && b <= B.WALLBUY) || b === B.TRAP;
+    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF || (b >= B.BOARDS_0 && b <= B.WALLBUY) || b === B.TRAP || b === B.VAULT || b === B.CARDDOOR || b === B.VAN;
     for (let ty = 0; ty < CHUNK; ty++) {
       for (let tx = 0; tx < CHUNK; tx++) {
         const x = cx * CHUNK + tx;
@@ -1955,6 +2071,24 @@ export class Renderer {
             if (map.getBlock(x, y + 1) !== B.DEEP) g.fillRect(X, Y + 15, TILE, 1);
             if (map.getBlock(x - 1, y) !== B.DEEP) g.fillRect(X, Y, 1, TILE);
             if (map.getBlock(x + 1, y) !== B.DEEP) g.fillRect(X + 15, Y, 1, TILE);
+            break;
+          // 搶劫模式（0.64）
+          case B.VAULT:
+            this.drawVault(g, X, Y, map.getBlock(x - 1, y) === B.VAULT, map.getBlock(x + 1, y) === B.VAULT);
+            break;
+          case B.HSAFE:
+          case B.HSAFE_OPEN:
+            this.drawHeistSafe(g, X, Y, b === B.HSAFE_OPEN);
+            break;
+          case B.DISPLAY:
+          case B.DISPLAY_BROKEN:
+            this.drawDisplay(g, X, Y, b === B.DISPLAY_BROKEN, x, y);
+            break;
+          case B.CARDDOOR:
+            this.drawCardDoor(g, X, Y, x, y);
+            break;
+          case B.VAN:
+            this.drawVan(g, X, Y, map, x, y);
             break;
           default:
             break;
@@ -2418,6 +2552,197 @@ export class Renderer {
       ctx.arc(d, wob, r, 0, TAU);
       ctx.fill();
     }
+  }
+
+  // 搶劫模式（0.64）：地面上的東西
+  drawHeistBits(ox, oy) {
+    const hs = this.world.hs;
+    if (!hs) return;
+    const ctx = this.ctx;
+    const z = hs.van.zone;
+    // 上車的範圍：搬夠了變綠色、一直閃
+    const ready = securedCount(hs) >= hs.minBags;
+    ctx.save();
+    ctx.strokeStyle = ready ? `rgba(90,230,120,${(0.55 + 0.35 * Math.sin(this.frame * 0.15)).toFixed(3)})` : 'rgba(230,200,90,0.35)';
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(z.x0 * TILE - ox + 0.5, z.y0 * TILE - oy + 0.5, (z.x1 - z.x0) * TILE - 1, (z.y1 - z.y0) * TILE - 1);
+    ctx.restore();
+    if (hs.card && !hs.card.taken) {
+      const x = Math.round(hs.card.x * TILE - ox);
+      const y = Math.round(hs.card.y * TILE - oy);
+      ctx.fillStyle = '#f0f0f0';
+      ctx.fillRect(x - 3, y - 2, 6, 4);
+      ctx.fillStyle = '#3a7ad6';
+      ctx.fillRect(x - 3, y - 1, 6, 1);
+      if (this.frame % 40 < 20) {
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.fillRect(x + 2, y - 3, 1, 1);
+      }
+    }
+    for (const d of hs.drills) if (d.placed && !d.done) this.drawDrill(d, ox, oy);
+    for (const k of hs.pickups) {
+      const x = Math.round(k.x * TILE - ox);
+      const y = Math.round(k.y * TILE - oy);
+      ctx.fillStyle = '#3a4a2a';
+      ctx.fillRect(x - 3, y - 2, 6, 4);
+      ctx.fillStyle = '#c8b050';
+      ctx.fillRect(x - 2, y - 1, 1, 2);
+      ctx.fillRect(x, y - 1, 1, 2);
+      ctx.fillRect(x + 2, y - 1, 1, 2);
+    }
+    for (const k of hs.deps) this.drawDeploy(k, ox, oy);
+    for (const b of hs.bags) if (b.carrier === null) this.drawBag(b.kind, b.x * TILE - ox, b.y * TILE - oy);
+  }
+
+  // 贓款袋：錢袋（灰）、珠寶袋（深紅）、金條袋（黃）
+  drawBag(kind, x, y) {
+    const ctx = this.ctx;
+    const X = Math.round(x);
+    const Y = Math.round(y);
+    const col = kind === 'gold' ? ['#8a6a1a', '#d8b040'] : kind === 'jewel' ? ['#4a1a22', '#8a3040'] : ['#3a3c3a', '#5e625c'];
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(X - 4, Y + 1, 9, 4);
+    ctx.fillStyle = col[0];
+    ctx.fillRect(X - 4, Y - 3, 8, 7);
+    ctx.fillStyle = col[1];
+    ctx.fillRect(X - 3, Y - 3, 6, 2);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(X - 1, Y - 5, 2, 2);
+    ctx.fillStyle = kind === 'gold' ? '#fff0a0' : kind === 'jewel' ? '#ffb0c0' : '#9ae08a';
+    ctx.fillRect(X - 1, Y, 2, 2);
+  }
+
+  // 背在身上的袋子（at(e)：畫面上的位置、面向）
+  drawCarried(list, at) {
+    const hs = this.world.hs;
+    for (const b of hs.bags) {
+      if (b.carrier === null) continue;
+      const e = list.find((q) => q && q.id === b.carrier && !q.dead);
+      if (!e) continue;
+      const [x, y, a] = at(e);
+      this.drawBag(b.kind, x - Math.cos(a) * 5, y - Math.sin(a) * 5);
+    }
+  }
+
+  // 鑽頭：架在金庫門、保險櫃前面，鑽頭朝門；卡住的時候紅燈一直閃、冒煙
+  drawDrill(d, ox, oy) {
+    const ctx = this.ctx;
+    const x = Math.round(d.x * TILE - ox);
+    const y = Math.round(d.y * TILE - oy);
+    const a = Math.atan2(-d.side[1], -d.side[0]);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(-5, -3, 10, 8);
+    ctx.fillStyle = '#c8a030';
+    ctx.fillRect(-5, -4, 9, 7);
+    ctx.fillStyle = '#4a4a4c';
+    ctx.fillRect(4, -1, 4 + (d.jam ? 0 : Math.round(Math.sin(this.frame * 0.9))), 2);
+    ctx.fillStyle = d.jam ? (this.frame % 20 < 10 ? '#ff3a2a' : '#6a1a14') : '#5ae06a';
+    ctx.fillRect(-4, -3, 2, 2);
+    ctx.restore();
+    if (d.jam) {
+      for (let i = 0; i < 2; i++) {
+        const t = ((this.frame + i * 25) % 50) / 50;
+        ctx.fillStyle = `rgba(60,60,60,${(0.45 * (1 - t)).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x + Math.sin(t * 6 + i) * 2, y - 4 - t * 10, 2 + t * 3, 0, TAU);
+        ctx.fill();
+      }
+    }
+  }
+
+  // 部署物：醫療包（白底紅十字）、彈藥包（綠）、哨戒砲塔、干擾器（一圈一圈的波）
+  drawDeploy(k, ox, oy) {
+    const ctx = this.ctx;
+    const x = Math.round(k.x * TILE - ox);
+    const y = Math.round(k.y * TILE - oy);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(x - 4, y - 1, 10, 6);
+    if (k.kind === 'medbag' || k.kind === 'ammobag') {
+      const med = k.kind === 'medbag';
+      ctx.fillStyle = med ? '#e8e4dc' : '#4a6a3a';
+      ctx.fillRect(x - 5, y - 4, 10, 7);
+      ctx.fillStyle = med ? '#d03a30' : '#d8c060';
+      if (med) {
+        ctx.fillRect(x - 1, y - 3, 2, 5);
+        ctx.fillRect(x - 3, y - 1, 6, 1);
+      } else for (let i = 0; i < 3; i++) ctx.fillRect(x - 3 + i * 3, y - 2, 1, 3);
+      ctx.fillStyle = '#0c0c0e';
+      ctx.fillRect(x - 4, y + 4, 9, 2);
+      ctx.fillStyle = med ? '#ff8a80' : '#e8d070';
+      for (let i = 0; i < k.uses; i++) ctx.fillRect(x - 3 + i * 2, y + 4, 1, 1);
+      return;
+    }
+    if (k.kind === 'ecm') {
+      ctx.fillStyle = '#2a2c30';
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+      ctx.fillStyle = '#4ad0ff';
+      ctx.fillRect(x - 1, y - 5, 2, 2);
+      if (k.t > 0) {
+        const f = (this.frame % 40) / 40;
+        ctx.strokeStyle = `rgba(80,200,255,${(0.5 * (1 - f)).toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, 4 + f * DEPLOYS.ecm.radius * TILE * 0.5, 0, TAU);
+        ctx.stroke();
+      }
+      return;
+    }
+    // 哨戒砲塔：三腳架、槍身，腳下一圈是剩多少子彈
+    ctx.strokeStyle = '#2a2a2a';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6);
+      ctx.stroke();
+    }
+    const frac = Math.max(0, Math.min(1, k.ammo / DEPLOYS.sentry.ammo));
+    ctx.strokeStyle = frac > 0 ? 'rgba(232,200,74,0.7)' : 'rgba(255,80,60,0.6)';
+    ctx.beginPath();
+    ctx.arc(x, y, 8, -Math.PI / 2, -Math.PI / 2 + (frac > 0 ? frac : 1) * TAU);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(k.angle);
+    ctx.fillStyle = '#3a4048';
+    ctx.fillRect(-4, -3, 7, 6);
+    ctx.fillStyle = '#1d1d20';
+    ctx.fillRect(3, -1, 7, 2);
+    ctx.restore();
+  }
+
+  // 鑽頭的進度、卡住了、逃亡車（蓋在黑暗上面：隔著牆也看得到，和 Payday 一樣）
+  drawHeistOverlay(ox, oy) {
+    const hs = this.world.hs;
+    if (!hs) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    const label = (text, x, y, color) => {
+      const w = ctx.measureText(text).width + 6;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(Math.round(x - w / 2), Math.round(y - 8), Math.round(w), 11);
+      ctx.fillStyle = color;
+      ctx.fillText(text, Math.round(x), Math.round(y));
+    };
+    for (const d of hs.drills) {
+      if (!d.placed || d.done) continue;
+      const x = d.x * TILE - ox;
+      const y = d.y * TILE - oy - 12;
+      if (d.jam) label(this.frame % 30 < 15 ? '鑽頭卡住了！' : '按住 E 修', x, y, '#ff6a50');
+      else label(`鑽頭 ${Math.floor((d.t / d.need) * 100)}%　${Math.ceil(d.need - d.t)} 秒`, x, y, '#e8d070');
+    }
+    if (securedCount(hs) >= hs.minBags && !hs.over) {
+      const z = hs.van.zone;
+      label('逃亡車：大家到這裡就出發', ((z.x0 + z.x1) / 2) * TILE - ox, z.y0 * TILE - oy - 4, '#7af098');
+    }
+    ctx.restore();
   }
 
   drawZombieBits(ox, oy) {

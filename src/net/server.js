@@ -2,19 +2,20 @@ import { GameHost } from './host.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
 import { HELLO_TIMEOUT, SNAP_EVERY, cleanCode, cleanName } from './protocol.js';
 import { mapDef, MAP_IDS, ZOMBIE_MAP } from '../data/maps.js';
+import { HEIST_MAPS } from '../data/heist.js';
 import { raidTime } from '../sim/raid.js';
 
-// 伺服器（0.52）：一個伺服器同時開三張地圖和殭屍模式，每一張是一個 GameHost（src/net/host.js）。
+// 伺服器（0.52）：一個伺服器同時開三張地圖、殭屍模式、搶劫模式（0.64：銀樓、銀行），每一張是一個 GameHost（src/net/host.js）。
 //   一般地圖：一直開著（時間到了自動開新的一局），隨時可以進去；三張的剩餘時間錯開。
 //     進去時選「單人」（直接進去）或「組隊」（先進那張地圖的組隊房間，大家都準備好了隊長按開始，一起進去；同一隊的是隊友，其他人都是敵人）。
 //     裡面沒有活著的人的時候，可以按「重置時間」開新的一局。
-//   殭屍模式：第一個進來的人是房長，大家都準備好了房長按開始；開始之後進來的人直接加入；結束之後回到房間。
+//   殭屍模式、搶劫模式：第一個進來的人是房長，大家都準備好了房長按開始；開始之後進來的人直接加入；結束之後回到房間。
 //
 // 網路的部分在 tools/lanhost.mjs（和單一房間一樣的介面：connect、message、disconnect、alive、kick、tick、end）。
 // 一條連線的第一則訊息決定它要做什麼：info 查詢所有房間、reset 重置一張地圖的時間（都是回答完就斷線）、hello 進某一間。
 // 安全：房號、版本照 GameHost 一樣檢查；房間的代號只接受認得的；進了房間之後的訊息全部交給那一間的 GameHost 檢查。
 
-export const ROOM_IDS = [...MAP_IDS, ZOMBIE_MAP];
+export const ROOM_IDS = [...MAP_IDS, ZOMBIE_MAP, ...HEIST_MAPS];
 
 export class GameServer {
   // stagger：三張地圖的剩餘時間錯開（霧嵐林場剛開始、黑石礦場過了三分之一、市區過了三分之二）
@@ -26,6 +27,8 @@ export class GameServer {
     this.make = new Map(); // 房間 → 開一間新的（那一間出錯的時候重開）
     MAP_IDS.forEach((id, i) => this.make.set(id, (n = 0) => new GameHost({ seed: (seed + i * 7919 + n * 104729) >>> 0, code, name: this.name, map: id, mode: 'ffa', squads: true, hostKey, snapEvery: SNAP_EVERY })));
     this.make.set(ZOMBIE_MAP, (n = 0) => new GameHost({ seed: (seed + 31337 + n * 104729) >>> 0, code, name: this.name, map: ZOMBIE_MAP, lobby: true, leader: true, hostKey, snapEvery: SNAP_EVERY }));
+    // 搶劫模式（0.64）：和殭屍模式一樣，第一個進來的人是房長
+    HEIST_MAPS.forEach((id, i) => this.make.set(id, (n = 0) => new GameHost({ seed: (seed + 64646 + i * 7919 + n * 104729) >>> 0, code, name: this.name, map: id, lobby: true, leader: true, hostKey, snapEvery: SNAP_EVERY })));
     this.restarts = 0;
     MAP_IDS.forEach((id, i) => {
       const h = this.make.get(id)();
@@ -33,6 +36,7 @@ export class GameServer {
       this.rooms.set(id, h);
     });
     this.rooms.set(ZOMBIE_MAP, this.make.get(ZOMBIE_MAP)());
+    for (const id of HEIST_MAPS) this.rooms.set(id, this.make.get(id)());
     this.links = new Set(); // 還沒決定要做什麼的連線
   }
 

@@ -30,18 +30,19 @@ function server() {
   return { srv, open, join, tick };
 }
 
-test('伺服器：三張地圖和殭屍模式一起開；查詢看得到每一間，三張地圖的剩餘時間都不一樣', () => {
+test('伺服器：三張地圖、殭屍模式、搶劫模式一起開；查詢看得到每一間，三張地圖的剩餘時間都不一樣', () => {
   const { srv, open } = server();
   assert.deepEqual([...srv.rooms.keys()], ROOM_IDS);
   const q = open({ t: 'info', v: GAME_VERSION, code: CODE });
   const i = q.last('i');
   assert.ok(q.closed, '查詢完就斷線');
   const rooms = cleanRooms(i.rooms);
-  assert.deepEqual(rooms.map((r) => r.id), ['forest', 'mine', 'city', 'asylum']);
-  const lefts = rooms.filter((r) => r.id !== 'asylum').map((r) => Math.round(r.left));
+  assert.deepEqual(rooms.map((r) => r.id), ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank']);
+  const lefts = rooms.filter((r) => ['forest', 'mine', 'city'].includes(r.id)).map((r) => Math.round(r.left));
   assert.equal(new Set(lefts).size, 3, `剩餘時間錯開：${lefts}`);
   assert.ok(lefts.every((l) => l >= JOIN_MIN_LEFT), '一開始每一張都進得去');
   assert.equal(rooms[3].phase, 'lobby', '殭屍模式在房間等');
+  assert.ok(rooms.slice(4).every((r) => r.phase === 'lobby' && r.max === 4 && r.hw === 0), '搶劫模式（0.64）也在房間等，最多 4 個人，警報還沒響');
   // 房號不對、版本不對
   const bad = open({ t: 'info', v: GAME_VERSION, code: '000000' });
   assert.equal(bad.last('x').text, '房號不對');

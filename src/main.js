@@ -44,6 +44,8 @@ import { renderNews } from './ui/news.js';
 import { drawTitleArt } from './ui/titleart.js';
 import { inject, isNeedle } from './sim/stims.js';
 import { createTestRoom, createTestZombies, testPassword, respawnTester } from './sim/testroom.js';
+import { soundAlarm, refillAmmo, addBag } from './sim/heist.js';
+import { HEIST_MAPS, HEIST_LAYOUTS, DEPLOYS, CLASSES } from './data/heist.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
@@ -164,6 +166,8 @@ let raidKills = 0;
 let zombieEndAt = 0; // 殭屍模式結束的時間（看一下再顯示結算）
 let zombieWatching = false; // 殭屍模式（合作）死了：已經請房主讓我看隊友了
 let zombieRecorded = false; // 這一場的最高紀錄已經記過了
+let heistEndAt = 0; // 搶劫模式結束的時間（看一下再顯示結算）
+let heistPaid = false; // 這一場的贓款已經存進存檔了（只算一次）
 let raidStartMs = 0;
 let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let squadTicket = null; // 組隊的回隊證（0.63）：{ host 哪一台伺服器, room 哪一張地圖, raid 第幾局, key }，死掉之後出發畫面按「回到隊伍」
@@ -201,6 +205,9 @@ function onAction(action, data = {}) {
   else if (action === 'giveUp') giveUp();
   else if (action === 'soloGo') startSoloRaid(data.map);
   else if (action === 'zombieGo') startZombies();
+  else if (action === 'heistGo') startHeist(data.map);
+  else if (action === 'heistPrep') openHeistPrep();
+  else if (action === 'heistQuit') quitHeist();
   else if (action === 'zombieQuit') quitZombies();
   else if (action === 'zombieOvertime') forceOvertime();
   else if (action === 'zombieSpecial') forceSpecial(document.querySelector('.sp-test-kind')?.value);
@@ -345,6 +352,7 @@ async function enterGame() {
   refreshTrader(profile);
   await saveProfile(true);
   toSafehouse(notice);
+  if (params.get('deploy') === '1') openDeploy(); // 測試用：進遊戲直接打開出發畫面（連線的自動測試）
 }
 
 function toSafehouse(notice = '') {
@@ -467,6 +475,12 @@ function openDeploy() {
 
 function renderDeploy() {
   menu.setDeploy({ gear: gearText(), intel: intelText(), servers: serverList(), statuses: serverStatus, back: squadTicket });
+  // 搶劫模式（0.64）：贓款、選的職業和槍
+  const hc = document.querySelector('.heist-cash');
+  if (hc && profile) {
+    const h = profile.heist;
+    hc.textContent = `搶劫：贓款 ${h.cash.toLocaleString()} 元　職業 ${CLASSES[h.pick.cls]?.name ?? ''}　帶 ${WEAPONS[h.pick.primary]?.name ?? ''}、${WEAPONS[h.pick.secondary]?.name ?? ''}、${h.pick.armor ? `${h.pick.armor} 級防彈衣` : '不穿防彈衣'}　成功 ${h.wins}/${h.runs} 場`;
+  }
 }
 
 // 伺服器清單：自己開的房間排第一個
@@ -627,6 +641,70 @@ function quitZombies() {
   toSafehouse('離開了殭屍模式');
 }
 
+// ---------- 搶劫模式（0.64，和主遊戲完全分開：不標記「在一局裡」、不動身上的裝備；贓款、武器庫存在存檔的 heist） ----------
+
+async function startHeist(mapId) {
+  if (mode !== 'safe' || !profile || !HEIST_MAPS.includes(mapId)) return;
+  cancelPendingJoin();
+  if (net) return; // 加入連線的回應已經到了：正在進那一局
+  syncProfile(world, profile); // 安全屋裡的東西先存起來
+  await saveProfile(true);
+  if (net || mode !== 'safe') return;
+  world = createWorld(randomSeed(), null, { map: mapId, heist: profile.heist.pick });
+  heistStart();
+  enterRaid('solo');
+}
+
+function heistStart() {
+  raidKills = 0;
+  heistEndAt = 0;
+  heistPaid = false;
+  hud.toast(`搶劫：${HEIST_LAYOUTS[world.mapId]?.name ?? ''}　開槍、被保全看到就會響警報。搬夠 ${world.hs.minBags} 袋到逃亡車旁邊就能走（B 放部署物、E 撿袋子、G 丟袋子）`, '#e8c84a', 6);
+}
+
+// 安全屋的搶劫準備：職業、武器庫（贓款買槍、防彈衣）
+function openHeistPrep() {
+  if (mode !== 'safe' || !profile) return;
+  resume();
+  shop.show('heist');
+  shop.update(world, profile);
+}
+
+// 離開搶劫：直接回安全屋（沒有錢）
+function quitHeist() {
+  if (!world.hs) return;
+  if (world.player.result) return showHeistEnd(); // 已經結束了（上車了、失敗了）：照樣結算
+  if (net) {
+    net.leave();
+    net = null;
+  }
+  toSafehouse('離開了搶劫（這一場沒有錢）');
+}
+
+// 搶劫結束（成功、失敗、連線結束）：結算畫面，贓款存進存檔（只算一次）
+function showHeistEnd() {
+  state = 'dead';
+  const p = world.player;
+  const o = p.result ?? {};
+  for (const b of document.querySelectorAll('.spectate-btn')) b.hidden = true;
+  menu.setDeath('', '', '', o.title || '搶劫結束', o.reason || '');
+  if (profile && !heistPaid && !world.test) {
+    heistPaid = true;
+    const pay = Number.isInteger(o.pay) && o.pay > 0 ? Math.min(o.pay, 1e8) : 0;
+    const h = profile.heist;
+    h.cash = Math.min(1e9, h.cash + pay);
+    h.runs++;
+    if (o.won) h.wins++;
+    h.best = Math.max(h.best, pay);
+    saveProfile(true);
+    menu.setDeathNote(pay ? `贓款 +${pay.toLocaleString()} 元（現在 ${h.cash.toLocaleString()} 元：到出發畫面的「搶劫準備」買槍、防彈衣）` : `這一場沒有贓款（現在 ${h.cash.toLocaleString()} 元）`, pay ? '#ffd24a' : '#bfb8a6');
+  }
+  menu.open('death');
+  hud.setVisible(false);
+  setPlaying(false);
+  input.releaseLock();
+}
+
 // ---------- 測試房間（要密碼；只在這台電腦上跑，不標記「在一局裡」，存檔不會變。src/sim/testroom.js） ----------
 
 let testUnlocked = false; // 這次打開遊戲輸入過密碼了（重新整理網頁要再輸入一次）
@@ -745,11 +823,11 @@ showZombieBest();
 
 function enterRaid(m, roomText = '') {
   mode = m;
-  world.intel = world.zm ? 0 : upgradeBonus(profile.upgrades, 'intel'); // 情報桌：小地圖標出保險箱（2 級再標武器箱、藏匿點）
+  world.intel = world.zm || world.hs ? 0 : upgradeBonus(profile.upgrades, 'intel'); // 情報桌：小地圖標出保險箱（2 級再標武器箱、藏匿點）
   renderer.setWorld(world);
   hud.setWorld(world);
   hud.reset();
-  menu.setMode(m, roomText, Boolean(world.zm));
+  menu.setMode(m, roomText, Boolean(world.zm), Boolean(world.hs));
   shop.close();
   state = 'playing';
   menu.close();
@@ -763,7 +841,7 @@ function enterRaid(m, roomText = '') {
 
 // 組隊房間（大廳）的裝備保險（0.51）：身上的槍、近戰武器、防彈衣、頭盔、背包。殭屍模式不用（裝備帶不進去）
 function lobbyInsBox(l) {
-  if (!l || !profile || !world.safehouse || mode !== 'safe' || MAPS[l.map]?.zombies) return null;
+  if (!l || !profile || !world.safehouse || mode !== 'safe' || MAPS[l.map]?.zombies || MAPS[l.map]?.heist) return null; // 搶劫模式也帶不進裝備
   const p = world.player;
   const locked = lobbyInsLocked(l);
   const box = document.createElement('div');
@@ -849,7 +927,7 @@ function joinServer(i, room = null, squad = false, back = false) {
   syncProfile(world, profile);
   if (net) net.leave();
   const token = ++joinSeq;
-  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin });
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: profile.heist.pick });
   net = c;
   menu.setDeployStatus('連線中…');
   c.onReject = (text) => {
@@ -881,6 +959,15 @@ function joinServer(i, room = null, squad = false, back = false) {
       world = w;
       zombieStart();
       enterRaid('net', hosting ? `殭屍模式　你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}` : '殭屍模式：連線中，遊戲不會暫停');
+      return;
+    }
+    // 搶劫模式（0.64）：一樣不算出發（存檔不標記、身上的裝備不會少）
+    if (w.hs) {
+      await saveProfile(true);
+      if (net !== c) return;
+      world = w;
+      heistStart();
+      enterRaid('net', `${MAPS[w.mapId]?.name ?? '搶劫'}　${hosting ? `你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}` : '連線中，遊戲不會暫停'}`);
       return;
     }
     await beginRaid();
@@ -919,6 +1006,13 @@ function onNetEnd(reason, rejected, insBack) {
     return;
   }
   const inGame = state === 'playing' || state === 'paused';
+  // 搶劫模式：還沒結束就斷線、房主結束了：沒有錢
+  if (world.hs) {
+    if (!inGame) return;
+    if (!world.over) world.player.result = { heist: true, won: false, pay: 0, title: reason === 'raid' ? '這一場結束了' : '連線結束了', reason: '搶劫還沒結束就斷線了，這一場沒有錢。帶進去的裝備不會少。' };
+    showHeistEnd();
+    return;
+  }
   // 殭屍模式：存檔沒動，結束了就顯示撐到第幾回合
   if (world.zm) {
     if (!inGame) return;
@@ -1034,6 +1128,7 @@ function pause() {
 // 放棄這一局：算失蹤，身上的東西沒了
 function giveUp() {
   if (world.zm) return quitZombies();
+  if (world.hs) return quitHeist();
   if (mode !== 'solo' && mode !== 'net') return;
   if (world.over && world.over.extracted) return showExtract();
   if (net) {
@@ -1118,6 +1213,7 @@ function raidSeconds() {
 // 撤離成功：身上帶出來的東西存進存檔
 function showExtract() {
   if (world.zm) return showZombieEnd();
+  if (world.hs) return showHeistEnd();
   if (mode === 'net') squadTicket = null; // 撤離了：回隊證用不到了（只有死掉的人能回到隊伍）
   const o = world.over;
   const p = world.player;
@@ -1182,6 +1278,7 @@ function leaveSpectate(notice = '') {
 // 死掉、失蹤、放棄：身上的東西沒了（只留下最爛的近戰武器）
 function showDeath() {
   if (world.zm) return showZombieEnd(); // 殭屍模式：存檔不動
+  if (world.hs) return showHeistEnd(); // 搶劫模式：贓款另外算
   const o = world.over;
   if (o && o.extracted) return showExtract(); // 撤離成功的不能被當成死掉（不然裝備會被清掉）
   state = 'dead';
@@ -1216,7 +1313,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   // 殭屍模式（合作）死了：A、D（或 ← →）換一個隊友看
-  if (state === 'playing' && world.zm && net && world.player.dead && !world.player.result) {
+  if (state === 'playing' && (world.zm || world.hs) && net && world.player.dead && !world.player.result) { // 搶劫模式被捕了也一樣
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') net.watch(-1);
     else if (e.code === 'ArrowRight' || e.code === 'KeyD') net.watch(1);
   }
@@ -1242,7 +1339,7 @@ window.addEventListener('keydown', (e) => {
     input.consume(e.code);
     return;
   }
-  if (e.code === 'Tab' && state === 'playing' && !world.player.dead && !world.zm) { // 殭屍模式沒有背包
+  if (e.code === 'Tab' && state === 'playing' && !world.player.dead && !world.zm && !world.hs) { // 殭屍模式、搶劫模式沒有背包
     inv.toggle();
     return;
   }
@@ -1272,7 +1369,7 @@ window.addEventListener('blur', pause);
 // 新手指引：看玩家現在做了什麼，做到的就打勾
 function updateGuide(dt, uiOpen) {
   const p = world.player;
-  const inRaid = (mode === 'solo' || mode === 'net') && (state === 'playing' || state === 'paused') && !world.zm;
+  const inRaid = (mode === 'solo' || mode === 'net') && (state === 'playing' || state === 'paused') && !world.zm && !world.hs;
   guide.update(dt, {
     context: mode === 'safe' && state !== 'title' ? 'safe' : inRaid ? 'raid' : null,
     visible: state === 'playing' && !uiOpen && !p.dead,
@@ -1399,6 +1496,7 @@ function startLoop() {
         if (pressed.has('F3') || pressed.has('Backquote')) debug = !debug;
         const me = world.player;
         const cmd = state === 'playing' ? input.command(renderer, pressed, me.slot, (s) => Boolean(s === 2 ? me.melee : me.weapons[s])) : emptyInput();
+        if (world.hs) cmd.quick = -1; // 搶劫模式沒有快捷欄
         // 殭屍模式沒有快捷欄：4 是「多帶一把槍」和背上那把交換
         if (world.zm && cmd.quick >= 0) {
           if (cmd.quick === 0) cmd.slot = 3;
@@ -1425,6 +1523,12 @@ function startLoop() {
         if (state === 'playing' && world.over) {
           zombieEndAt ||= now;
           if (now - zombieEndAt > 2500) showZombieEnd();
+        }
+      } else if (world.hs) {
+        // 搶劫模式結束：看 2.5 秒再顯示結算（上車了、全滅了）
+        if (state === 'playing' && world.over) {
+          heistEndAt ||= now;
+          if (now - heistEndAt > 2500) showHeistEnd();
         }
       } else if (world.test) {
         if (state === 'playing' && world.player.dead && world.time - world.player.deathTime > 1.5) testRespawn(); // 測試房間：死了就重來
@@ -1468,13 +1572,13 @@ function startLoop() {
     if (mode === 'net' && running && world.mirror) predictor.place(world, acc / SIM_DT, dt);
     // 觀戰中：畫面、小地圖、聲音都跟著正在看的人
     // 殭屍模式（合作）死了：等下一回合的時候也跟著還活著的隊友看（A、D 換人）
-    const zdead = Boolean(world.zm) && mode === 'net' && Boolean(net) && state === 'playing' && world.player.dead && !world.player.result;
+    const zdead = Boolean(world.zm || world.hs) && mode === 'net' && Boolean(net) && state === 'playing' && world.player.dead && !world.player.result; // 搶劫模式被捕了：等下一次喘息
     if (zdead && !zombieWatching) net.watch(0);
     zombieWatching = zdead;
     world.viewer = (state === 'spectate' || zdead) && world.watch ? world.byId.get(world.watch.id) ?? null : null;
     renderer.pingWheel = state === 'playing' && !uiOpen ? input.pingWheel() : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
-    if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, ping: mode === 'net' && net && world.mirror ? net.rtt : null, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm ? quickbar() : null, pings: renderer.pings.list }));
+    if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, ping: mode === 'net' && net && world.mirror ? net.rtt : null, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm && !world.hs ? quickbar() : null, pings: renderer.pings.list }));
     guard(() => updateGuide(dt, uiOpen));
   };
   requestAnimationFrame(frame);
@@ -1552,6 +1656,7 @@ function runAutotest() {
         world.player.inv.push(makeItem(world, 'loot_powder', 5), makeItem(world, 'loot_core', 1));
       }
       if (params.get('rich') === '1') profile.money = 50000;
+      if (params.has('hscash')) profile.heist.cash = num('hscash', 0); // 搶劫準備（0.64）：有多少贓款（shop=heist）
       // bigstash=1：倉庫擴建到最高級、塞 150 件東西（看倉庫很大時的畫面）
       if (params.get('bigstash') === '1') {
         profile.upgrades.stash = UPGRADES.stash.levels.length;
@@ -1572,7 +1677,7 @@ function runAutotest() {
         if (params.get('fakesv') === '1') {
           settings.servers = [{ host: '10.0.0.5', code: '123456' }];
           const room = (id, left) => ({ id, left, total: 1500, zr: null, players: 2, max: 8, phase: 'raid', lobby: 0, inside: 2, raid: 3 });
-          serverStatus = [{ name: '測試伺服器', rooms: [room('forest', 1400), room('mine', 900), room('city', 700), { ...room('asylum', 99999), phase: 'lobby' }] }];
+          serverStatus = [{ name: '測試伺服器', rooms: [room('forest', 1400), room('mine', 900), room('city', 700), { ...room('asylum', 99999), phase: 'lobby' }, { ...room('heist_jewelry', 99999), phase: 'lobby', lobby: 1, max: 4 }, { ...room('heist_bank', 99999), hw: 2, max: 4 }] }];
           squadTicket = { host: '10.0.0.5', room: 'city', raid: 3, key: '0'.repeat(32) };
         }
         renderDeploy();
@@ -1607,6 +1712,27 @@ function runAutotest() {
     if (params.get('mlamp')) {
       const [mx, my, ma] = params.get('mlamp').split(',').map(Number);
       if ([mx, my, ma].every(Number.isFinite)) world.mates = [{ id: -1, x: mx, y: my, angle: ma, down: false, lamp: { view: 1.2, cone: 1.15 } }];
+    }
+    // 搶劫模式（0.64）：hsalarm=1 警報響、hswave=N 第幾波突擊、hsbags=1 身邊擺各種袋子（背一袋）、hsdrill=比例 裝好鑽頭鑽到幾成（hsjam=1 卡住）、
+    // hsdeps=1 身邊放每一種部署物、hssec=N 已經搬上車幾袋、hscops=N 身邊站幾個不會動的警察
+    if (world.hs) {
+      const hs = world.hs;
+      if (params.get('hsalarm') === '1' || params.has('hswave')) soundAlarm(world);
+      if (params.has('hswave')) Object.assign(hs, { phase: 'assault', wave: num('hswave', 1), timer: 60 });
+      if (params.get('hsbags') === '1') {
+        ['money', 'jewel', 'gold'].forEach((k, i) => addBag(world, k, p.x - 1.2 + i * 1.2, p.y + 1.5));
+        const b = addBag(world, 'money', p.x, p.y);
+        b.carrier = p.id;
+        p.hsBag = b.id;
+      }
+      if (params.has('hsdrill') && hs.drills[0]) Object.assign(hs.drills[0], { placed: true, t: hs.drills[0].need * num('hsdrill', 0.4), jam: params.get('hsjam') === '1' });
+      if (params.get('hsdeps') === '1') Object.keys(DEPLOYS).forEach((kind, i) => hs.deps.push({ id: 90 + i, kind, owner: p.id, x: p.x - 3 + i * 2, y: p.y - 1.5, angle: 0, uses: DEPLOYS[kind].uses ?? 0, ammo: DEPLOYS[kind].ammo ?? 0, t: DEPLOYS[kind].dur ?? 0, cd: 1e9, pulse: 1e9 }));
+      if (params.has('hssec')) hs.secured.money = num('hssec', 0);
+      for (let i = 0; i < num('hscops', 0); i++) {
+        const e = spawnEnemy(world, ['cop', 'swat', 'heavy'][i % 3], p.x + 3 + (i % 3) * 1.2, p.y - 2 + Math.floor(i / 3) * 1.2, Math.PI);
+        if (e) Object.assign(e, { frozen: true, police: true });
+      }
+      refillAmmo(world, p, 1);
     }
     if (Number.isFinite(num('rt', NaN)) && !world.safehouse && !world.test && !world.zm) world.time = Math.max(0, num('rt', 0)); // rt=秒（0.62）：這一局已經過了幾秒（看下水道重新計時、直升機飛走）
     // tracers=1（0.61）：玩家四周擺幾顆不會動的子彈，看曳光的樣子。前面：5.56 一～四階、.308 高穿甲、9mm 普通、消音的 9mm 穿甲、
