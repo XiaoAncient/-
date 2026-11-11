@@ -12,7 +12,7 @@ const SMOOTH = 12; // 差距每秒拉回多少（越大越快）
 
 // 可以預測嗎：活著、沒倒地、沒被抓住、沒被勾住、還沒撤離
 export function canPredict(p) {
-  return Boolean(p) && !p.dead && !p.downed && !p.pinned && !p.hooked && !p.result;
+  return Boolean(p) && !p.dead && !p.downed && !p.pinned && !p.hooked && !p.hsTased && !p.result; // hsTased：搶劫模式被電擊（0.67）
 }
 
 // 走一步（和房主那邊 updatePlayer 裡的順序一樣：瞄準、蹲下、走路）

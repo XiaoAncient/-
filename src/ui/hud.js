@@ -501,7 +501,11 @@ export class Hud {
     else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'assault') this.toast(`第 ${ev.wave} 波突擊！警察衝進來了`, '#ff4a3a', 3);
     else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'break') this.toast(world.players.some((q) => q.dead) || world.team?.some((q) => q.state === 2) ? '喘息：警察退了一下，被抓的人回來了' : '喘息：警察退了一下（等一下還會再來）', '#8ad4f8', 3);
     else if (ev.type === 'hsSecure') this.toast(`${BAGS[ev.kind]?.name ?? '袋子'}搬上車了（一共 ${ev.n} 袋）${ev.n === hs.minBags ? '：可以走了！大家到車旁邊就出發' : ''}`, '#7af098', ev.n === hs.minBags ? 3.5 : 2);
-    else if (ev.type === 'hsOpen') this.toast(world.mapId === 'heist_bank' ? '金庫門打開了！把錢袋、金條搬上車' : '保險櫃鑽開了！', '#ffd24a', 3);
+    else if (ev.type === 'hsOpen') this.toast(ev.kind === 2 ? '資料室打開了！把硬碟搬上車' : ev.kind === 0 ? '金庫門打開了！把錢袋、金條搬上車' : '保險櫃鑽開了！', '#ffd24a', 3);
+    // 0.67 特殊警察、人質
+    else if (ev.type === 'hsTase') this.toast(ev.id === p.id ? '被電擊了！不能動：隊友打倒電擊特警、用閃光彈，或躲到他看不到的地方' : `${who(ev.id)} 被電擊了！快打倒電擊特警`, '#8ad4f8', 3);
+    else if (ev.type === 'hsKick') this.toast(ev.id === p.id ? '被隱形人踢倒了！' : `${who(ev.id)} 被隱形人踢倒了`, '#ff8a3a', 2.5);
+    else if (ev.type === 'hsTrade') this.toast(ev.who === p.id ? '隊友用人質把你換回來了' : `用人質換回了 ${who(ev.who)}`, '#7af098', 2.5);
     else if (ev.type === 'hsCard') this.toast(ev.id === p.id ? '拿到門禁卡了：去開金庫走廊的門禁門' : `${who(ev.id)} 拿到門禁卡了`, '#8ad4f8', 2.5);
     else if (ev.type === 'hsCardDoor') this.toast('門禁門打開了：金庫在走廊裡面', '#8ad4f8', 2.5);
     else if (ev.type === 'hsJam') this.toast('鑽頭卡住了！過去按住 E 修', '#ff8a4a', 3);
@@ -857,7 +861,7 @@ export class Hud {
     this.set('quick', qsig, () => this.renderQuick(p, bar));
     const moving = Math.hypot(p.vx, p.vy) > 0.3;
     const staff = world.hs && !p.hsMasked && inRestricted(world.hs, p.x, p.y) ? '・在員工區（會被懷疑）' : '';
-    const mask = world.hs && !world.hs.alarm && !p.dead ? (p.hsMasked ? '・戴著面具' : p.hsMaskT > 0 ? '・戴面具中…' : `・沒戴面具（M 戴上）${staff}`) : ''; // 搶劫模式（0.66）
+    const mask = (world.hs && !world.hs.alarm && !p.dead ? (p.hsMasked ? '・戴著面具' : p.hsMaskT > 0 ? '・戴面具中…' : `・沒戴面具（M 戴上）${staff}`) : '') + (p.hsTased && !p.dead ? '・被電擊了！' : ''); // 搶劫模式（0.66；0.67 被電擊）
     const stance = p.dead ? '' : (p.sprinting ? '奔跑' : p.crouching ? '蹲下' : moving ? '行走' : '站立') + (p.aiming ? '・瞄準' : '') + mask;
     // 被發現到幾成（保全、平民、監視器看你）
     const seen = world.hs && !world.hs.alarm && !p.dead ? Math.round((p.hsSeen ?? 0) * 20) : 0;
@@ -1064,15 +1068,17 @@ export function promptText(target, world) {
   // 搶劫模式（0.64）
   else if (target.kind === 'hsbag') text = `E　背起${BAGS[target.bag]?.name ?? '袋子'}${target.bag === 'gold' ? '（很重：走得慢、不能跑）' : ''}`;
   else if (target.kind === 'hscard') text = 'E　拿門禁卡';
-  else if (target.kind === 'hscdoor') text = target.has ? 'E　用門禁卡開門' : '門禁門：要門禁卡（在其中一間經理辦公室）';
+  else if (target.kind === 'hscdoor') text = target.has ? 'E　用門禁卡開門' : `門禁門：要門禁卡（${world?.mapId === 'heist_tower' ? '在保全室、CEO 辦公室或秘書桌' : '在其中一間經理辦公室'}）`;
   else if (target.kind === 'hsc4') text = `按住 E　用炸藥炸開門禁門（${target.t} 秒，很大聲）`;
   // 潛入（0.66）
-  else if (target.kind === 'hstie') text = '按住 E　把他綁起來（就不會報警）';
-  else if (target.kind === 'hscode') text = '按住 E　問出金庫密碼';
+  else if (target.kind === 'hstie') text = world?.hs?.alarm ? '按住 E　綁起來當人質（喘息久一點、可以換回被抓的隊友）' : '按住 E　把他綁起來（就不會報警）';
+  else if (target.kind === 'hscode') text = `按住 E　問出${world?.mapId === 'heist_tower' ? '伺服器' : '金庫'}密碼`;
+  else if (target.kind === 'hstrade') text = '按住 E　用這個人質換回被抓的隊友'; // 0.67
   else if (target.kind === 'hspager') text = `按住 E　回呼叫器（剩 ${Math.ceil(target.t)} 秒）`;
   else if (target.kind === 'hsconsole') text = '按住 E　讓監視器重播畫面（這一局都看不到你們）';
   else if (target.kind === 'hsshelf') text = '按住 E　拿一袋名牌包';
-  else if (target.kind === 'hsvault') text = '按住 E　輸入金庫密碼（不用鑽，很安靜）';
+  else if (target.kind === 'hsvault') text = world?.mapId === 'heist_tower' ? '按住 E　輸入伺服器密碼（不用駭，資料室直接打開）' : '按住 E　輸入金庫密碼（不用鑽，很安靜）';
+  else if (target.kind === 'hsdrill' && target.drill === 'hack') text = target.state === 'fix' ? '按住 E　重新連線' : '按住 E　在伺服器裝駭客程式（很安靜，會斷線）'; // 0.67 公司大樓
   else if (target.kind === 'hsdrill') text = target.state === 'fix' ? '按住 E　修鑽頭' : `按住 E　在${target.drill === 'vault' ? '金庫門' : '保險櫃'}裝鑽頭（很吵：聽到的人會過來看）`;
   else if (target.kind === 'hscase') text = '按住 E　打破珠寶櫃（拿走一袋珠寶）';
   else if (target.kind === 'hsmed') text = `E　用醫療包：生命補滿、倒地次數歸零（還剩 ${target.uses} 次）`;

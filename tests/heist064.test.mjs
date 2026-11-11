@@ -55,12 +55,13 @@ test('兩張地圖：出生在逃亡車旁邊；車走得到大門、警察進�
       const from = [Math.floor(p.x), Math.floor(p.y)];
       for (const [x, y] of L.police) assert.ok(findPath(w.map, Math.floor(x), Math.floor(y), ...from, 40000), `${id} 警察從 ${x},${y} 走得到車`);
       const d = w.hs.drills[0];
-      assert.ok(findPath(w.map, ...from, Math.floor(d.x), Math.floor(d.y), 40000) || id === 'heist_bank', '銀樓：走得到保險櫃前面');
-      if (id === 'heist_bank') {
+      assert.ok(findPath(w.map, ...from, Math.floor(d.x), Math.floor(d.y), 40000) || Boolean(w.hs.card), '銀樓：走得到保險櫃前面');
+      if (w.hs.card) { // 銀行、公司大樓（0.67）：門禁門後面的金庫、資料室
         assert.equal(findPath(w.map, ...from, Math.floor(d.x), Math.floor(d.y), 40000), null, '銀行：金庫走廊要門禁卡');
         const k = w.hs.card;
         assert.ok(findPath(w.map, ...from, Math.floor(k.x), Math.floor(k.y), 40000), '走得到門禁卡');
-        assert.ok(w.hs.bags.length >= L.money[0] + L.gold[0] && w.hs.bags.length <= L.money[1] + L.gold[1], '金庫裡的袋子');
+        if (L.money) assert.ok(w.hs.bags.length >= L.money[0] + L.gold[0] && w.hs.bags.length <= L.money[1] + L.gold[1], '金庫裡的袋子');
+        if (L.data) assert.ok(w.hs.bags.length >= L.data[0] && w.hs.bags.length <= L.data[1] && w.hs.bags.every((b) => b.kind === 'data'), '資料室裡的硬碟');
         const bag = w.hs.bags[0];
         assert.equal(findPath(w.map, ...from, Math.floor(bag.x), Math.floor(bag.y), 40000), null, '金庫關著');
         // 打開門禁門、鑽開金庫：每一袋都搬得到車上

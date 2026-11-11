@@ -28,7 +28,7 @@ export function generateHeist(id, seed) {
     }
   }
   const b = L.building;
-  const spots = { M: [], G: [], h: [], g: [], u: [], n: [] }; // u 平民、n 經理（0.66）
+  const spots = { M: [], G: [], h: [], g: [], u: [], n: [], P: [] }; // u 平民、n 經理（0.66）、P 硬碟（0.67）
   let vault = null;
   let safe = null;
   const cases = [];
@@ -60,7 +60,7 @@ export function generateHeist(id, seed) {
   free.sort((p, q) => hash2(p.x * 2, p.y * 2, seed) - hash2(q.x * 2, q.y * 2, seed));
   // 鑽頭裝在哪裡：金庫門的外面（門禁門那一邊）、保險櫃前面（空著的那一邊）
   const drills = [];
-  if (vault) drills.push({ kind: 'vault', tiles: Array.from({ length: vault.w }, (_, i) => ({ x: vault.x + i, y: vault.y })), ...front(map, vault.x + vault.w / 2, vault.y + 0.5, vault.w) });
+  if (vault) drills.push({ kind: L.hack ? 'hack' : 'vault', tiles: Array.from({ length: vault.w }, (_, i) => ({ x: vault.x + i, y: vault.y })), ...front(map, vault.x + vault.w / 2, vault.y + 0.5, vault.w) });
   if (safe) drills.push({ kind: 'safe', tiles: [{ x: safe.x, y: safe.y }], ...front(map, safe.x + 0.5, safe.y + 0.5, 1) });
   const pickSome = (list, n) => {
     const a = list.slice();
@@ -73,6 +73,7 @@ export function generateHeist(id, seed) {
   const loot = [];
   if (L.money) for (const s of pickSome(spots.M, rng.int(L.money[0], L.money[1]))) loot.push({ kind: 'money', ...s });
   if (L.gold) for (const s of pickSome(spots.G, rng.int(L.gold[0], L.gold[1]))) loot.push({ kind: 'gold', ...s });
+  if (L.data) for (const s of pickSome(spots.P, rng.int(L.data[0], L.data[1]))) loot.push({ kind: 'data', ...s });
   const card = spots.h.length ? spots.h[rng.int(0, spots.h.length - 1)] : null;
   const guards = pickSome(spots.g, L.guards ?? spots.g.length).map((s) => ({ ...s, type: 'guard', angle: rng.range(-Math.PI, Math.PI) }));
   // 0.66 潛入：平民（經理身上有金庫密碼）、監視器（牆上那一格、面向）、員工區

@@ -9,7 +9,7 @@ import { cleanName, cleanText, THROW_CODES, SNAP_EVERY } from './protocol.js';
 import { ENEMIES } from '../data/enemies.js';
 import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
-import { cleanMapId } from '../data/maps.js';
+import { cleanMapId, MAP_IDS, ZOMBIE_MAP } from '../data/maps.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
@@ -20,7 +20,7 @@ import { colorOf } from '../data/players.js';
 import { isNeedle } from '../sim/stims.js';
 import { HS_PHASES, DEP_KINDS } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
-import { BAG_KINDS, CLASS_IDS, DEPLOYS, HOLD_KINDS } from '../data/heist.js';
+import { BAG_KINDS, CLASS_IDS, DEPLOYS, HOLD_KINDS, HEIST_MAPS, cleanDiff } from '../data/heist.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -127,6 +127,7 @@ function applyEntity(world, e, o) {
   if (e.kind === 'player') e.color = colorOf(o.cl, 1); // 顏色
   if (e.kind === 'player') e.hooked = o.hd === 1 ? (e.hooked ?? {}) : null; // 被勾人屍勾住
   if (e.kind === 'player' && e !== world.player) e.hsMasked = o.mk === 1; // 搶劫模式：戴著面具
+  e.tase = Array.isArray(o.tz) && Number.isInteger(o.tz[0]) ? { id: o.tz[0], phase: o.tz[1] === 2 ? 'zap' : 'aim' } : null; // 0.67 電擊特警
   const sw = Array.isArray(o.sw) && typeof o.sw[0] === 'string' && Object.hasOwn(MELEE, o.sw[0]) ? { weapon: o.sw[0], t: num(o.sw[1]), struck: true } : null;
   e.swing = sw;
   const dead = o.d === 1;
@@ -251,6 +252,7 @@ function applyMe(world, me) {
     p.hsMasked = me.mk === 1; // 0.66：戴面具了沒、戴到一半、被發現到幾成
     p.hsMaskT = Math.max(0, Math.min(5, num(me.mt, 0)));
     p.hsSeen = Math.max(0, Math.min(1, num(me.sn, 0)));
+    p.hsTased = me.tz === 1 ? { by: -1 } : null; // 0.67：被電擊
     p.hsMods = { c4: isNum(me.hc4) ? Math.max(0.5, Math.min(10, me.hc4)) : 0 }; // 只有提示用（技能的效果都在房主那邊算）
     p.hsBag = Number.isInteger(me.hb) && me.hb >= 0 ? me.hb : null;
     p.hsHold = Array.isArray(me.hh) ? { kind: HOLD_KINDS[int(me.hh[0], 0)] ?? 'hsdrill', f: Math.max(0, Math.min(1, num(me.hh[1]))) } : null;
@@ -408,6 +410,10 @@ export function applyHeist(world, h) {
   hs.code = h.kc === 1;
   hs.civKilled = clamp(int(h.ck, 0), 0, 99);
   hs.why = ALARM_WHY[int(h.wy, 0)] ?? '';
+  // 0.67：難度、人質、被抓幾個
+  hs.diff = cleanDiff(h.df);
+  hs.hostages = clamp(int(h.hg, 0), 0, 99);
+  hs.custody = clamp(int(h.cu, 0), 0, 8);
 }
 
 // 殭屍模式的狀態（host.js 的 encodeZombies）：一樣先檢查
@@ -734,10 +740,10 @@ export function queryServer(host, port, code, timeout = 3000) {
 }
 
 // 伺服器的房間清單（伺服器送來的：只收認得的地圖，數字都有上限）
-const ROOM_KEYS = ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank', 'heist_mall'];
+const ROOM_KEYS = [...MAP_IDS, ZOMBIE_MAP, ...HEIST_MAPS]; // 伺服器的每一間（和 server.js 的 ROOM_IDS 一樣）
 export function cleanRooms(list) {
   const out = [];
-  for (const r of list.slice(0, 8)) {
+  for (const r of list.slice(0, 16)) {
     if (!r || typeof r !== 'object' || !ROOM_KEYS.includes(r.id) || out.some((o) => o.id === r.id)) continue;
     out.push({
       id: r.id,
@@ -745,6 +751,7 @@ export function cleanRooms(list) {
       total: Math.max(0, Math.min(99999, num(r.total, 1500))),
       zr: Number.isInteger(r.zr) ? Math.max(0, Math.min(1000, r.zr)) : null,
       hw: Number.isInteger(r.hw) ? Math.max(0, Math.min(1000, r.hw)) : null, // 搶劫模式：第幾波（0.64）
+      hd: cleanDiff(r.hd), // 搶劫模式的難度（0.67）
       players: Math.max(0, Math.min(99, int(r.players, 0))),
       max: Math.max(1, Math.min(99, int(r.max, 5))),
       phase: r.phase === 'lobby' ? 'lobby' : 'raid',
@@ -818,6 +825,7 @@ export function cleanLobby(msg) {
     countdown: Math.max(0, Math.min(60, int(msg.countdown, 0))),
     mode: msg.mode === 'coop' ? 'coop' : 'ffa',
     map: cleanMapId(msg.map),
+    diff: cleanDiff(msg.diff), // 搶劫模式的難度（0.67）
   };
 }
 
@@ -944,6 +952,11 @@ export class NetClient {
 
   start() {
     if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send('{"t":"start"}');
+  }
+
+  // 搶劫模式的難度（0.67）：房長在大廳選
+  setDiff(d) {
+    if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'diff', d: cleanDiff(d) }));
   }
 
   // 收到一則畫面狀態：第幾則、平均隔多久一則（畫面內插用）、房主處理到我的第幾個輸入、延遲

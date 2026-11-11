@@ -589,6 +589,7 @@ export class Sound {
     let hurt = 0;
     const armorHits = new Map(); // 打在人身上的聲音（0.61）：同一個人一批（霰彈）只播最痛的那一下
     const flat = { pan: 0, wet: 0, vol: 1 }; // 介面的聲音（沒有方向、沒有殘響）
+    let shields = 0; // 打在盾牌上（0.67）：一批最多播 3 聲
     // 殭屍模式：木板被拆、釘回去的同時也有一聲 impact，那一聲不要再播（zboard 會播木頭的聲音）
     this.boardAt = events.filter((e) => e.type === 'zboard');
     this.sayAt = events.filter((e) => e.type === 'say'); // 敵人說話：同一個地方的喊叫聲（shout）就不再播
@@ -627,6 +628,12 @@ export class Sound {
       else if (ev.type === 'hsEcm') this.ecmPulse(world, ev, p);
       // 0.66 潛入：呼叫器、平民尖叫、綁人、戴面具、重播畫面、問出密碼、監視器被打壞
       else if (ev.type === 'hsPager') this.pagerBuzz();
+      else if (ev.type === 'hsTaseW') this.taserWarn(world, ev, p); // 0.67 特殊警察
+      else if (ev.type === 'hsTase') this.taserZap(world, ev, p);
+      else if (ev.type === 'hsCloak') this.cloakerCharge(world, ev, p);
+      else if (ev.type === 'hsKick') this.cloakerKick(world, ev, p);
+      else if (ev.type === 'hsShield') { if (++shields <= 3) this.shieldPing(world, ev, p); }
+      else if (ev.type === 'hsTrade') this.cardBeep();
       else if (ev.type === 'hsScream') this.civScream(world, ev, p);
       else if ((ev.type === 'hsTie' || ev.type === 'hsMask') && ev.id === p.id) this.racked();
       else if (ev.type === 'hsLoop' || ev.type === 'hsCode' || ev.type === 'hsPagerOk') this.cardBeep();
@@ -1491,6 +1498,43 @@ export class Sound {
   pagerBuzz() {
     const s = { vol: 1, pan: 0, wet: 0.1 };
     for (const at of [0, 0.18, 0.36, 0.9, 1.08, 1.26]) this.tone(s, 'square', 1320, 1320, 0.1, 0.05, 5000, at);
+  }
+
+  // 電擊特警舉槍：嗶嗶的充電聲（越來越高）
+  taserWarn(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 25);
+    if (!s) return;
+    for (const at of [0, 0.25, 0.5]) this.tone(s, 'square', 1500 + at * 1200, 1500 + at * 1200, 0.08, s.vol * 0.06, 6000, at);
+  }
+
+  // 電到了：劈哩啪啦的電流聲
+  taserZap(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 25) ?? { vol: 0.6, pan: 0, wet: 0.1 };
+    for (let i = 0; i < 6; i++) this.noise2(s, { dur: 0.06, vol: 0.25, filter: 'bandpass', freq: 3000 + i * 400, q: 2, at: i * 0.11 });
+    this.tone(s, 'sawtooth', 120, 90, 0.7, s.vol * 0.08, 2500);
+  }
+
+  // 隱形人衝過來：電流的嗡嗡聲越來越高（聽到就轉身）
+  cloakerCharge(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.tone(s, 'sawtooth', 180, 900, 0.7, s.vol * 0.1, 3000);
+    this.tone(s, 'square', 360, 1800, 0.7, s.vol * 0.04, 5000);
+  }
+
+  // 被踢倒：重重的一腳
+  cloakerKick(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 25) ?? { vol: 0.6, pan: 0, wet: 0.1 };
+    this.noise2(s, { dur: 0.18, vol: 0.6, filter: 'lowpass', freq: 600 });
+    this.tone(s, 'sine', 110, 50, 0.25, s.vol * 0.3, 800);
+  }
+
+  // 子彈打在盾牌上：鏘
+  shieldPing(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.tone(s, 'triangle', 2600, 2200, 0.12, s.vol * 0.08, 8000);
+    this.noise2(s, { dur: 0.05, vol: 0.2, filter: 'highpass', freq: 3500 });
   }
 
   // 平民尖叫（看到你、要跑去報警）

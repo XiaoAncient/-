@@ -308,6 +308,7 @@ export function spawnEnemy(world, type, x, y, angle = 0) {
   } else {
     e = addEntity(world, combatant(makeHuman(world, rng, sp, type, rng)));
     if (def.sniper) setupSniper(world, e, sp);
+    if (def.special) Object.assign(e, { hsSpec: def.special, moveMul: def.moveMul ?? 1, radius: def.radius ?? e.radius, quietMul: def.silent ? 0.35 : 1 }); // 0.67 特殊警察（copspecial.js）
   }
   rollExtras(world, rng, { entities: [e] });
   return e;

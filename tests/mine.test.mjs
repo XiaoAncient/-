@@ -31,8 +31,8 @@ function reach(map, sx, sy, keys = true) {
   return (x, y) => seen[Math.floor(y) * map.w + Math.floor(x)] === 1;
 }
 
-test('地圖清單：三張一般的地圖＋殭屍模式的療養院＋搶劫模式的銀樓、銀行、百貨公司，不認得的 id 當成霧嵐林場', () => {
-  assert.deepEqual(Object.keys(MAPS), ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank', 'heist_mall']);
+test('地圖清單：三張一般的地圖＋殭屍模式的療養院＋搶劫模式的銀樓、銀行、百貨公司、公司大樓，不認得的 id 當成霧嵐林場', () => {
+  assert.deepEqual(Object.keys(MAPS), ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank', 'heist_mall', 'heist_tower']);
   assert.deepEqual(MAP_IDS, ['forest', 'mine', 'city']); // 出發、輪流、地圖桌不含殭屍模式、搶劫模式
   assert.equal(mapDef('mine').name, '黑石礦場');
   assert.equal(cleanMapId('__proto__'), 'forest');

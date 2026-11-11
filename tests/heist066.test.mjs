@@ -504,7 +504,7 @@ test('連線：畫面狀態送呼叫器、監視器、重播、密碼、殺了�
 // e 旁邊空著的地方
 const beside = (w, e) => [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].map(([dx, dy]) => [e.x + dx, e.y + dy]).find(([x, y]) => free(w, x, y));
 
-test('審查修正：警報響了殺平民也扣錢；警報響了不能綁人、問密碼；砲塔、閃光彈的聲音有人聽到就響；監視器從背面打不壞；被打到的平民會跑；銀樓的員工區只有後面的房間', () => {
+test('審查修正：警報響了殺平民也扣錢；警報響了問不到密碼（0.67 起可以綁人質）；砲塔、閃光彈的聲音有人聽到就響；監視器從背面打不壞；被打到的平民會跑；銀樓的員工區只有後面的房間', () => {
   // 殺平民：警報響了也扣錢；大聲的槍殺的也算
   for (const [pick, alarm] of [[{ primary: 'smg_silenced' }, true], [{}, false]]) {
     const w = heist('heist_mall', pick, 7);
@@ -528,7 +528,9 @@ test('審查修正：警報響了殺平民也扣錢；警報響了不能綁人�
   put(m.player, at[0], at[1], mgr.x, mgr.y);
   assert.ok(heistTargets(m, m.player).some((t) => t.kind === 'hstie'));
   soundAlarm(m);
-  assert.ok(!heistTargets(m, m.player).some((t) => t.kind === 'hstie' || t.kind === 'hscode'), '警報響了不能綁、問密碼');
+  assert.ok(heistTargets(m, m.player).some((t) => t.kind === 'hstie'), '0.67：警報響了可以綁（人質）');
+  mgr.civState = 'tied';
+  assert.ok(!heistTargets(m, m.player).some((t) => t.kind === 'hscode'), '警報響了問不到密碼');
   // 砲塔開槍：保全聽得到就響（砲塔在 stealthTick 之後才開槍，下一步聽到）
   const t = heist('heist_bank', { cls: 'technician' });
   const g = guards(t)[0];

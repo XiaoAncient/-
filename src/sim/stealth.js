@@ -1,4 +1,4 @@
-import { STEALTH, SMASH, HEIST_LAYOUTS } from '../data/heist.js';
+import { STEALTH, SMASH, HEIST_LAYOUTS, HOSTAGE } from '../data/heist.js';
 import { NPC } from '../config.js';
 import { B, OPAQUE } from './tiles.js';
 import { Rng } from './rng.js';
@@ -6,7 +6,7 @@ import { lineClear, angleDiff } from './visibility.js';
 import { canHear, emitNoise, QUIET_SHOT } from './noise.js';
 import { combatant, addEntity } from './entity.js';
 import { followPath, setGoal, turnToward } from './ai.js';
-import { soundAlarm, addBag } from './heist.js';
+import { soundAlarm, addBag, tradeHostage, diffOf, DRILL_KINDS } from './heist.js';
 
 // 搶劫模式的潛入（0.66，像 Payday 的 stealth；數值在 data/heist.js 的 STEALTH）。只有開房的那一邊（和單人）跑這裡
 //   面具：一開始沒戴（M 戴上）。沒戴面具不能開槍、丟東西、放部署物、碰搶劫的東西；員工區以外沒人會懷疑你
@@ -194,7 +194,7 @@ function updateCams(world, dt) {
     }
     c.target = s.p.id;
     const rate = (s.d <= 3 ? 1 : 1 - (0.6 * (s.d - 3)) / (C.range - 3)) / C.fill;
-    c.detect = Math.min(1, c.detect + rate * (s.p.detectMul ?? 1) * (s.p.crouching ? 0.7 : 1) * dt);
+    c.detect = Math.min(1, c.detect + rate * (s.p.detectMul ?? 1) * (s.p.crouching ? 0.7 : 1) * diffOf(hs).detect * dt); // 難度（0.67）：被發現得快一點
     if (c.detect >= 1) return soundAlarm(world, 'camera');
   }
 }
@@ -274,7 +274,7 @@ export function updateCivilian(world, e, dt) {
     const s = spot(world, e, e.angle, CIV.half, STEALTH.civSee);
     if (s) {
       e.targetId = s.p.id;
-      const rate = (s.d <= 2 ? 3 : 1.4 * (1 - (0.6 * s.d) / STEALTH.civSee)) * (s.p.detectMul ?? 1) * (s.p.crouching ? 0.6 : 1);
+      const rate = (s.d <= 2 ? 3 : 1.4 * (1 - (0.6 * s.d) / STEALTH.civSee)) * (s.p.detectMul ?? 1) * (s.p.crouching ? 0.6 : 1) * diffOf(hs).detect;
       e.aware = Math.min(1, e.aware + rate * dt);
       e.civState = 'alert';
       e.goal = null;
@@ -360,13 +360,15 @@ export function maskUp(world, p) {
   p.hsMaskT = STEALTH.mask;
 }
 
-// 面前可以互動的潛入的東西：綁平民、問密碼、回呼叫器、保全室的電腦、架子、金庫密碼
+// 面前可以互動的潛入的東西：綁平民（警報響了以後是人質）、問密碼、交換人質、回呼叫器、保全室的電腦、架子、金庫（伺服器）密碼
 export function stealthTargets(world, p, out) {
   const hs = world.hs;
   for (const e of world.entities) {
-    if (hs.alarm || !e.civ || e.dead || Math.hypot(e.x - p.x, e.y - p.y) > 1.6) continue; // 警報響了：平民趴著，不用綁、問不到密碼
-    if (e.civState !== 'tied') out.push({ kind: 'hstie', id: e.id, x: e.x - 0.5, y: e.y - 0.5, cx: e.x, cy: e.y, tx: -9999, ty: -9999, range: 1.5 });
-    else if (e.manager && !hs.code) out.push({ kind: 'hscode', id: e.id, x: e.x - 0.5, y: e.y - 0.5, cx: e.x, cy: e.y, tx: -9999, ty: -9999, range: 1.5 });
+    if (!e.civ || e.dead || Math.hypot(e.x - p.x, e.y - p.y) > 1.6) continue;
+    const at = { id: e.id, x: e.x - 0.5, y: e.y - 0.5, cx: e.x, cy: e.y, tx: -9999, ty: -9999, range: 1.5 };
+    if (e.civState !== 'tied') out.push({ kind: 'hstie', ...at });
+    else if (e.manager && !hs.code && !hs.alarm) out.push({ kind: 'hscode', ...at }); // 警報響了問不到密碼（要鑽、要駭）
+    else if (hs.alarm && hs.custody > 0) out.push({ kind: 'hstrade', ...at }); // 0.67：有隊友被抓，用人質換回來
   }
   for (const g of hs.pagers ?? []) out.push({ kind: 'hspager', id: g.id, t: g.t, x: g.x - 0.5, y: g.y - 0.5, cx: g.x, cy: g.y, tx: -9999, ty: -9999, range: 1.6, bias: -0.5 });
   const cx = Math.floor(p.x);
@@ -378,10 +380,10 @@ export function stealthTargets(world, p, out) {
       if (blk === B.SHELF) out.push({ kind: 'hsshelf', x, y, cx: x + 0.5, cy: y + 0.5, tx: x, ty: y, range: 1.5 });
     }
   }
-  for (const d of hs.drills) if (d.kind === 'vault' && hs.code && !d.done && !d.placed) out.push({ kind: 'hsvault', i: d.i, x: d.x - 0.5, y: d.y - 0.5, cx: d.x, cy: d.y, tx: -9999, ty: -9999, range: 1.6, bias: -0.2 });
+  for (const d of hs.drills) if ((d.kind === 'vault' || d.kind === 'hack') && hs.code && !d.done && !d.placed) out.push({ kind: 'hsvault', i: d.i, x: d.x - 0.5, y: d.y - 0.5, cx: d.x, cy: d.y, tx: -9999, ty: -9999, range: 1.6, bias: -0.2 });
 }
 
-export const STEALTH_HOLDS = { hstie: true, hscode: true, hspager: true, hsconsole: true, hsshelf: true, hsvault: true };
+export const STEALTH_HOLDS = { hstie: true, hscode: true, hspager: true, hsconsole: true, hsshelf: true, hsvault: true, hstrade: true };
 
 // 按住 E 要幾秒（呼叫器的技能：回呼叫器、綁平民快一半）
 export function stealthNeed(p, t) {
@@ -391,6 +393,7 @@ export function stealthNeed(p, t) {
   if (t.kind === 'hscode') return STEALTH.code;
   if (t.kind === 'hsconsole') return STEALTH.console;
   if (t.kind === 'hsvault') return STEALTH.vault;
+  if (t.kind === 'hstrade') return HOSTAGE.trade;
   return SMASH;
 }
 
@@ -402,8 +405,10 @@ export function stealthDo(world, p, t) {
     if (!e || !e.civ || e.dead || e.civState === 'tied') return;
     Object.assign(e, { civState: 'tied', goal: null, path: null, aware: 0, awareness: 0, state: 'idle' });
     world.events.push({ type: 'hsTie', id: p.id, x: e.x, y: e.y });
+  } else if (t.kind === 'hstrade') {
+    tradeHostage(world, p, world.byId.get(t.id));
   } else if (t.kind === 'hscode') {
-    if (hs.code) return;
+    if (hs.code || hs.alarm) return;
     hs.code = true;
     world.events.push({ type: 'hsCode', id: p.id });
   } else if (t.kind === 'hspager') {
@@ -432,7 +437,7 @@ export function stealthDo(world, p, t) {
     d.done = true;
     d.placed = true;
     for (const tl of d.tiles) world.map.setBlock(tl.x, tl.y, B.NONE);
-    world.events.push({ type: 'hsOpen', x: d.x, y: d.y });
+    world.events.push({ type: 'hsOpen', x: d.x, y: d.y, kind: DRILL_KINDS.indexOf(d.kind) });
   }
 }
 

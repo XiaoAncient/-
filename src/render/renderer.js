@@ -93,6 +93,9 @@ function lookOf(e) {
 // 飛行中的投擲物的顏色
 const THROW_COLOR = { frag: '#3e4a2e', smoke: '#8a8c88', flash: '#9a9c8a', molotov: '#4a6a3a', shell: '#5a6a3a', ray: '#9af090', decoy: '#e890b0' };
 
+// 搶劫模式的特殊警察（0.67）：身上多畫的東西（drawCopGear）
+const COP_GEAR = new Set(['hshield', 'hcloaker', 'htaser']);
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -238,11 +241,68 @@ export class Renderer {
     const v = this.view;
     if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
     if (e.cloaked) ctx.globalAlpha = this.cloakAlpha(e, v.px, v.py); // 隱形屍：幾乎看不見
-    this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at, !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : 1, e); // 跳屍在空中：畫大一點
+    this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at, !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : e.type === 'hdozer' ? 1.25 : 1, e); // 跳屍在空中、推土機（0.67）：畫大一點
     ctx.globalAlpha = 1;
+    if (COP_GEAR.has(e.type)) this.drawCopGear(e, ...at); // 0.67 特殊警察：盾牌、夜視鏡、電擊槍
     if (ENEMIES[e.type]?.ot) this.drawFace(e, ...at); // 加班回合：頭是照片
     if (e.burn) this.drawBurning(...at); // 身上著火
     if (e.spitW) this.drawSpitting(...at); // 吐酸屍準備吐：嘴邊發綠光
+  }
+
+  // 搶劫模式的特殊警察（0.67）：盾牌特警拿著一面盾牌（前面）、隱形人的綠色夜視鏡、電擊特警舉槍時槍口的藍色電光
+  drawCopGear(e, x, y, a) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    ctx.rotate(a);
+    if (e.type === 'hshield') {
+      ctx.fillStyle = '#1e242c';
+      ctx.fillRect(5, -9, 4, 18);
+      ctx.fillStyle = '#8a9aaa';
+      ctx.fillRect(8, -9, 1, 18);
+      ctx.fillStyle = '#8ac0e0';
+      ctx.fillRect(8, -3, 1, 4); // 小窗
+      ctx.fillStyle = '#e8e8e8';
+      ctx.fillRect(6, 3, 2, 4); // POLICE 的白字
+    } else if (e.type === 'hcloaker') {
+      const glow = 0.75 + 0.25 * Math.sin(this.frame * 0.2 + e.id);
+      ctx.fillStyle = `rgba(90,255,120,${glow.toFixed(3)})`;
+      ctx.fillRect(2, -2, 2, 1);
+      ctx.fillRect(2, 1, 2, 1);
+    } else if (e.type === 'htaser' && e.tase && this.frame % 6 < 4) {
+      ctx.fillStyle = '#9ad8ff';
+      ctx.fillRect(9, -1, 2, 2);
+    }
+    ctx.restore();
+  }
+
+  // 電擊特警電著人（0.67）：一條一直跳的藍色電線（蓋在黑暗上面）
+  drawTasers(ox, oy) {
+    const ctx = this.ctx;
+    const world = this.world;
+    for (const e of world.entities) {
+      if (e.dead || e.tase?.phase !== 'zap') continue;
+      const t = world.byId.get(e.tase.id);
+      if (!t || t.dead) continue;
+      const x0 = e.x * TILE - ox;
+      const y0 = e.y * TILE - oy;
+      const x1 = t.x * TILE - ox;
+      const y1 = t.y * TILE - oy;
+      ctx.strokeStyle = this.frame % 4 < 2 ? '#bfe6ff' : '#5ab0ff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      for (let i = 1; i < 6; i++) {
+        const f = i / 6;
+        ctx.lineTo(x0 + (x1 - x0) * f + Math.sin(this.frame * 1.7 + i * 2.3) * 2, y0 + (y1 - y0) * f + Math.cos(this.frame * 1.3 + i * 1.9) * 2);
+      }
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(150,210,255,0.35)';
+      ctx.beginPath();
+      ctx.arc(x1, y1, 6 + (this.frame % 3), 0, TAU);
+      ctx.fill();
+    }
   }
 
   // 下水道（0.63）：自己視野外、隊友的燈照到的人、屍體、地上的袋子（每個只畫在照到它的第一盞燈裡），還有丟出去的東西
@@ -487,6 +547,7 @@ export class Renderer {
     this.drawOvertime(ox, oy, frameDt);
     this.drawBullets(alpha, ox, oy); // 曳光（0.61）：蓋在黑暗上面（視野外、背後也看得到，隔著牆看不到）
     this.drawHooks(alpha, ox, oy); // 勾人屍的紅線、鐵鍊：蓋在黑暗上面（背後的也看得到，才躲得掉）
+    if (world.hs) this.drawTasers(ox, oy); // 0.67 電擊特警的電線
     this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
     this.drawHeistOverlay(ox, oy); // 搶劫模式：鑽頭的進度、逃亡車（隔著牆也看得到）
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
@@ -2669,7 +2730,7 @@ export class Renderer {
     const ctx = this.ctx;
     const X = Math.round(x);
     const Y = Math.round(y);
-    const col = kind === 'gold' ? ['#8a6a1a', '#d8b040'] : kind === 'jewel' ? ['#4a1a22', '#8a3040'] : kind === 'goods' ? ['#2a2a40', '#e8d070'] : ['#3a3c3a', '#5e625c'];
+    const col = kind === 'gold' ? ['#8a6a1a', '#d8b040'] : kind === 'jewel' ? ['#4a1a22', '#8a3040'] : kind === 'goods' ? ['#2a2a40', '#e8d070'] : kind === 'data' ? ['#1a2a3a', '#4ac8e8'] : ['#3a3c3a', '#5e625c'];
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fillRect(X - 4, Y + 1, 9, 4);
     ctx.fillStyle = col[0];
@@ -2720,6 +2781,20 @@ export class Renderer {
     const ctx = this.ctx;
     const x = Math.round(d.x * TILE - ox);
     const y = Math.round(d.y * TILE - oy);
+    if (d.kind === 'hack') { // 0.67 公司大樓：伺服器前面的筆電（螢幕跑進度；斷線了閃紅）
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(x - 5, y - 2, 11, 7);
+      ctx.fillStyle = '#2a2c30';
+      ctx.fillRect(x - 5, y - 4, 10, 7);
+      ctx.fillStyle = d.jam ? (this.frame % 20 < 10 ? '#ff3a2a' : '#5a1a14') : '#123a2a';
+      ctx.fillRect(x - 4, y - 3, 8, 4);
+      if (!d.jam) {
+        ctx.fillStyle = '#5ae08a';
+        ctx.fillRect(x - 4, y, Math.max(1, Math.round(8 * Math.min(1, d.t / Math.max(1, d.need)))), 1);
+        if (this.frame % 16 < 8) ctx.fillRect(x - 3, y - 2, 1, 1);
+      }
+      return;
+    }
     const a = Math.atan2(-d.side[1], -d.side[0]);
     ctx.save();
     ctx.translate(x, y);

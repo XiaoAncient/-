@@ -1,5 +1,6 @@
 import { MAPS } from '../data/maps.js';
 import { ipLabel } from '../net/protocol.js';
+import { DIFFS } from '../data/heist.js';
 
 const MAP_NAME = Object.fromEntries(Object.values(MAPS).map((d) => [d.id, d.name]));
 // 選單：標題、暫停、設定、操作說明、死亡畫面。
@@ -186,7 +187,7 @@ export class Menu {
           const go = { action: 'netGo', i: String(i), room: r.id };
           if (r.id.startsWith('heist_')) {
             // 搶劫模式（0.64）：和殭屍模式一樣，第一個進去的是房長
-            info.textContent = `搶劫模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.hw ? `第 ${r.hw} 波突擊` : '警報還沒響'}　${r.players}/${r.max} 人`;
+            info.textContent = `搶劫模式${r.hd ? `（${DIFFS[r.hd].name}）` : ''}　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.hw ? `第 ${r.hw} 波突擊` : '警報還沒響'}　${r.players}/${r.max} 人`;
             row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
           } else if (r.id === 'asylum') {
             info.textContent = `殭屍模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.zr ? `第 ${r.zr} 回合` : '剛開始'}　${r.players}/${r.max} 人`;
@@ -264,7 +265,7 @@ export class Menu {
 
   // 房間的大廳：誰在、誰準備好了；準備好、（房主）開始、離開
   // extra：大廳裡多放的東西（組隊房間的裝備保險，main.js 做的）
-  setLobby(l, extra = null) {
+  setLobby(l, extra = null, heistLevel = 0) {
     const deploy = this.screens.get('deploy');
     const box = deploy.querySelector('.lobby-box');
     box.hidden = !l;
@@ -307,6 +308,23 @@ export class Menu {
       nav.append(b);
     };
     if (!(l.lead && l.isHost)) btn('lobbyReady', me && me.ready ? '取消準備' : '準備好'); // 隊長、房長按開始就算準備好了
+    // 搶劫模式的難度（0.67）：房長在大廳選（等級不夠的不能選），其他人看得到選了什麼
+    if (l.lead && /^heist_/.test(l.map) && !l.squad) {
+      const D = DIFFS[l.diff] ?? DIFFS[0];
+      add('div', 'lobby-note', `難度：${D.name}（錢 ×${D.pay}、經驗 ×${D.xp}）${l.isHost ? '　房長可以換：' : ''}`);
+      if (l.isHost) {
+        const row = add('div', 'lobby-diffs');
+        DIFFS.forEach((d, i) => {
+          const b = document.createElement('button');
+          b.className = 'small';
+          b.dataset.action = 'lobbyDiff';
+          b.dataset.d = String(i);
+          b.textContent = heistLevel < d.level ? `${d.name}（${d.level} 級）` : d.name;
+          b.disabled = i === l.diff || heistLevel < d.level;
+          row.append(b);
+        });
+      }
+    }
     if (l.isHost) btn('lobbyStart', '開始', !l.canStart);
     btn('lobbyLeave', '離開房間');
     if (extra) box.append(extra);

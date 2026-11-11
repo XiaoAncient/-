@@ -1,5 +1,5 @@
 import { WEAPONS, RARITY, CALIBERS, ITEMS, GEAR } from '../data/items.js';
-import { ARMORY, CLASSES, CLASS_IDS, DEPLOYS, HEIST, SKILL_TREES, SKILLS, TIER_NEED, MAX_LEVEL, heistBuy, heistEquip, heistLearn, heistRespec, cleanPick, levelOf, armoryLevel, skillPoints, treePoints, skillCost } from '../data/heist.js';
+import { ARMORY, CLASSES, CLASS_IDS, DEPLOYS, HEIST, SKILL_TREES, SKILLS, TIER_NEED, MAX_LEVEL, DIFFS, heistBuy, heistEquip, heistLearn, heistRespec, cleanPick, cleanDiff, levelOf, armoryLevel, skillPoints, treePoints, skillCost } from '../data/heist.js';
 import { heistAmmo, armorMax } from '../sim/heist.js';
 
 // 安全屋的「搶劫準備」面板（0.64，畫在商人的框裡：shop.js 的 heist 模式）：
@@ -42,6 +42,18 @@ export function renderHeistPrep(E, save, tab = 'gear') {
 
 function gearPage(box, save, lv) {
   const pick = cleanPick(save.pick);
+  // 難度（0.67，單人練習用；伺服器的房間是房長在大廳選）
+  box.append(el('h4', '', '難度（單人；伺服器的房間是房長在大廳選）'));
+  const diffs = el('div', 'hs-diffs');
+  DIFFS.forEach((d, i) => {
+    const on = cleanDiff(save.diff) === i;
+    const b = el('button', `bench-go${on ? ' on' : ''}`, `${d.name}${on ? '（選了）' : ''}　錢 ×${d.pay}　經驗 ×${d.xp}${lv.level < d.level ? `（要 ${d.level} 級）` : ''}`);
+    b.dataset.kind = 'hdiff';
+    b.dataset.id = String(i);
+    b.disabled = on || lv.level < d.level;
+    diffs.append(b);
+  });
+  box.append(diffs);
   box.append(el('h4', '', '職業（出發前選一個：帶的部署物 B、免費的被動技能）'));
   const cls = el('div', 'hs-classes');
   for (const id of CLASS_IDS) {
@@ -147,6 +159,12 @@ export function clickHeistPrep(t, save) {
     const id = t.dataset.id;
     const err = heistLearn(save, id);
     return [err ?? `${SKILLS[id].name}：${save.skills[id] === 2 ? `精通了（${SKILLS[id].text[1]}）` : `學會了（${SKILLS[id].text[0]}）`}`, Boolean(err)];
+  }
+  if (k === 'hdiff') {
+    const i = cleanDiff(Number(t.dataset.id));
+    if (levelOf(save.xp).level < DIFFS[i].level) return [`要 ${DIFFS[i].level} 級才能選`, true];
+    save.diff = i;
+    return [`難度：${DIFFS[i].name}（警察更多、更痛；錢 ×${DIFFS[i].pay}、經驗 ×${DIFFS[i].xp}）`, false];
   }
   if (k === 'hrespec') {
     const back = heistRespec(save);

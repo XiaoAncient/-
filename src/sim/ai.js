@@ -16,6 +16,8 @@ import { npcInject, updateStims } from './stims.js';
 import { updateSniper, sniperHear } from './sniper.js';
 import { lightFx } from './light.js';
 import { targetable } from './stealth.js';
+import { diffOf } from './heist.js';
+import { copSpecial, copStunned } from './copspecial.js';
 
 // 拾荒者 AI。狀態：
 //   idle 站著張望 → patrol 在家附近閒晃
@@ -158,6 +160,7 @@ export function updateNpc(world, e, dt) {
   else hear(world, e);
   // 站在火裡：先跑出來（最優先）
   if (evadeFire(world, e, dt)) {
+    if (e.hsSpec) copStunned(world, e); // 0.67：跑出火：放開電擊、停下衝刺
     const moved = Math.hypot(e.x - bx, e.y - by);
     e.moveSpeed = moved / dt;
     stepNoise(world, e, moved, NOISE.jog);
@@ -166,6 +169,7 @@ export function updateNpc(world, e, dt) {
   // 被閃光彈閃到：站在原地亂轉，不開槍、不追人；恢復之後要重新反應一下才開槍
   if (wasBlind) {
     if (e.blindT > 0) {
+      if (e.hsSpec) copStunned(world, e); // 0.67 特殊警察：放開電擊、停下衝刺
       turnToward(e, e.angle + (world.rng.float() - 0.5) * 2, NPC.turnRate * 0.5 * dt);
       e.moveSpeed = 0;
       return;
@@ -173,6 +177,7 @@ export function updateNpc(world, e, dt) {
     e.reactT = Math.max(e.reactT ?? 0, 0.5);
   }
   if (evadeGrenade(world, e, dt)) {
+    if (e.hsSpec) copStunned(world, e); // 0.67：躲手榴彈：放開電擊、停下衝刺
     const moved = Math.hypot(e.x - bx, e.y - by);
     e.moveSpeed = moved / dt;
     stepNoise(world, e, moved, NOISE.jog);
@@ -185,12 +190,12 @@ export function updateNpc(world, e, dt) {
   }
   const { p, sees } = pickTarget(world, e);
   if (e.sniper) updateSniper(world, e, p, sees, dt); // 0.56：狙擊手（sniper.js）
-  else regular(world, e, p, sees, dt);
+  else if (!(e.hsSpec && copSpecial(world, e, p, sees, dt))) regular(world, e, p, sees, dt); // 0.67：搶劫模式的特殊警察（copspecial.js）
 
   const moved = e.portalTick === world.tick ? 0 : Math.hypot(e.x - bx, e.y - by); // 走大門、樓梯傳送過去的不算走路
   e.moveSpeed = moved / dt;
   const floor = world.map.getFloor(Math.floor(e.x), Math.floor(e.y));
-  stepNoise(world, e, moved, (e.jogging ? NOISE.jog : NOISE.walk) * FLOOR_INFO[floor].noiseMul);
+  stepNoise(world, e, moved, (e.jogging ? NOISE.jog : NOISE.walk) * FLOOR_INFO[floor].noiseMul * (e.quietMul ?? 1)); // quietMul：隱形人腳步很輕
 }
 
 // 一般用槍的敵人（拾荒者、傭兵、Boss）：被打到、發現你、狀態
@@ -531,6 +536,7 @@ function notice(world, e, p, sees, dt) {
   let rate = d <= NPC.nearRadius ? 8 : 2.4 * (1 - (0.65 * d) / sightRange(p));
   if (p.crouching) rate *= 0.55;
   if (p.detectMul) rate *= p.detectMul; // 搶劫模式的技能：躲藏
+  if (world.hs) rate *= diffOf(world.hs).detect; // 搶劫模式的難度（0.67）
   if (p.sprinting) rate *= 1.3;
   else if (Math.hypot(p.vx, p.vy) < 0.3) rate *= 0.75;
   if (e.state === 'investigate' || e.state === 'search') rate *= 1.5;
@@ -673,7 +679,7 @@ export function followPath(world, e, speed, dt, faceMove) {
   if (!e.noDoors && map.getBlock(tx, ty) === B.DOOR && len < 1.4) openDoor(world, tx, ty, e);
 
   const tile = map.getBlock(Math.floor(e.x), Math.floor(e.y));
-  const sp = speed * FLOOR_INFO[map.getFloor(Math.floor(e.x), Math.floor(e.y))].speedMul * BLOCK_INFO[tile].speedMul * dt;
+  const sp = speed * (e.moveMul ?? 1) * FLOOR_INFO[map.getFloor(Math.floor(e.x), Math.floor(e.y))].speedMul * BLOCK_INFO[tile].speedMul * dt; // moveMul：搶劫模式的特殊警察
   const ox = e.x;
   const oy = e.y;
   // 0.54：大隻的（巨熊、變異體）卡住的時候縮起身子：1 格寬的樹縫、門也擠得過去（路是照格子找的，沒算身體的大小）
@@ -847,7 +853,7 @@ function combatMove(world, e, sees, dt) {
     }
   }
   if (mx === 0 && my === 0) return;
-  const sp = NPC.speedWalk * 0.8 * dt;
+  const sp = NPC.speedWalk * 0.8 * (e.moveMul ?? 1) * dt;
   const ox = e.x;
   const oy = e.y;
   moveCircle(world.map, e, mx * sp, my * sp, e.radius);

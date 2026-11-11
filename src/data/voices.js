@@ -28,6 +28,7 @@ export const LINE_KEYS = [...Object.keys(LINES), ...OT_KEYS];
 
 export const BY_TYPE = {
   merc: { spot: ['接敵！', '發現目標！', '在那裡！'], hurt: ['被打中了！', '可惡！'] },
+  hdozer: { spot: ['推土機來了！', '給我滾出來！'], hurt: ['就這樣？'], die: ['不…可能…'], kill: ['下一個。'] }, // 0.67 搶劫模式的推土機（隱形人不說話：silent）
   elite: { spot: ['接敵！', '目標確認！'], reload: ['換彈，掩護！'], kill: ['目標清除。'] },
   boss: { spot: ['擅闖霧神祠者，死！', '護衛，殺了他！'], hurt: ['放肆！'], die: ['霧神…救我…'], kill: ['獻給霧神。'] },
   foreman: { spot: ['誰准你進來的！', '給我轟出去！'], hurt: ['你找死！'], die: ['我的…礦…'] },

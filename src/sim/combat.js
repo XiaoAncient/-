@@ -16,7 +16,8 @@ import { stimMul, hasStim } from './stims.js';
 import { sameTeam } from './entity.js';
 import { heistAbsorb, heistDowned, heistOut, heistPen, heistRevived } from './heist.js';
 import { heistWallHit } from './stealth.js';
-import { HEIST } from '../data/heist.js';
+import { shieldBlocks } from './copspecial.js';
+import { HEIST, TASER } from '../data/heist.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -216,7 +217,7 @@ export function currentSpread(e, def, aiming, moving) {
   const c = e.crouching ? CROUCH : null;
   const move = moving ? (aiming ? 1 : 2.5) * (c ? c.move : 1) : 0;
   const arm = e.fracture?.arm && !hasStim(e, 'bone') ? FRACTURE.armSpread : 1; // 手骨折：開槍不準（鎮痛針：沒影響）
-  return ((aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0)) * arm * stimMul(e, 'spread') * (e.hsSpread && RIFLE_TYPES.has(def.type) ? e.hsSpread : 1); // 專注針（準）、鎮痛針的副作用（手抖）；搶劫模式的步槍專家（步槍類才有）
+  return ((aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0)) * arm * stimMul(e, 'spread') * (e.hsSpread && RIFLE_TYPES.has(def.type) ? e.hsSpread : 1) * (e.hsTased ? TASER.spread : 1); // 專注針（準）、鎮痛針的副作用（手抖）；搶劫模式的步槍專家（步槍類才有）、被電擊（手一直抖）
 }
 
 // 開火，回傳是否真的射出
@@ -404,6 +405,11 @@ function flyBullet(world, b, step) {
   b.y += b.dy * dist;
   b.traveled += dist;
   if (target) {
+    if (target.hsSpec === 'shield' && shieldBlocks(target, b)) { // 0.67 盾牌特警：正面打來的子彈擋掉
+      world.events.push({ type: 'hsShield', x: b.x, y: b.y });
+      emitNoise(world, b.x, b.y, NOISE.impact, 'impact', b.shooter);
+      return false;
+    }
     hitWithBullet(world, b, target);
     world.events.push({ type: 'bulletEnd', x: b.x, y: b.y, hit: 'body' });
     if (!(b.pierce > 0) || target.kind !== 'npc') return false;

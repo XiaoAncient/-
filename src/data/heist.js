@@ -4,7 +4,7 @@ import { F } from '../sim/tiles.js';
 // 錢（贓款）、武器庫、職業都是搶劫自己的，存在存檔的 heist 裡；主遊戲的倉庫、身上的裝備帶不進去。
 // 邏輯在 src/sim/heist.js，地圖在 src/sim/mapgen_heist.js。數值集中在這裡，調平衡只改這個檔案。
 
-export const HEIST_MAPS = ['heist_jewelry', 'heist_bank', 'heist_mall'];
+export const HEIST_MAPS = ['heist_jewelry', 'heist_bank', 'heist_mall', 'heist_tower'];
 
 // 職業：出發前選一個。dep：帶的部署物（B 放下）　passive：免費的被動技能（說明）
 export const CLASSES = {
@@ -63,6 +63,7 @@ export const BAGS = {
   jewel: { name: '珠寶袋', value: 3000, speed: 0.95, sprint: true, throw: 6.5 },
   gold: { name: '金條袋', value: 12000, speed: 0.65, sprint: false, throw: 3.5 },
   goods: { name: '名牌包', value: 2500, speed: 0.95, sprint: true, throw: 6.5 }, // 0.66 百貨公司
+  data: { name: '硬碟', value: 7000, speed: 0.95, sprint: true, throw: 7 }, // 0.67 公司大樓
 };
 export const BAG_KINDS = Object.keys(BAGS);
 
@@ -89,7 +90,34 @@ export const POLICE = {
   far: 12, // 出生的地方離玩家至少幾格（太近的入口不用）
   hunt: 2.5, // 沒在交戰的警察每隔幾秒重新找一次玩家在哪裡
 };
-export const POLICE_TYPES = ['cop', 'swat', 'heavy', 'hsniper'];
+export const POLICE_TYPES = ['cop', 'swat', 'heavy', 'hsniper', 'hshield', 'htaser', 'hcloaker', 'hdozer'];
+
+// 特殊警察（0.67，行為在 src/sim/copspecial.js）：from 第幾波開始出現（難度的 spec 讓它早幾波）、max 場上最多幾個（超殺多 1 個）、w 抽到的權重（和一般警察的 mix 一起抽）
+export const SPECIALS = {
+  hshield: { from: 2, max: 2, w: 14 },
+  htaser: { from: 2, max: 1, w: 9 },
+  hcloaker: { from: 3, max: 1, w: 7 },
+  hdozer: { from: 3, max: 1, w: 5 },
+};
+// 盾牌：正面 arc 度內打來的子彈擋掉（穿甲 pen 以上打得穿；爆炸、火、從旁邊、後面打照樣有效）
+export const SHIELD = { arc: 140, pen: 4 };
+// 電擊：range 格內看得到就舉槍（windup 秒），電到之後不能走、護甲一直掉，hold 秒後倒地；電擊特警被打倒、暈眩、看不到你、離太遠（keep）就放開。cooldown 秒後才能再電
+export const TASER = { range: 9, windup: 0.8, hold: 4, keep: 11, cooldown: 7, spread: 2.5 };
+// 隱形人：悄悄靠近，charge 格內衝過來（dash 格／秒，最多 dashT 秒），踢到就直接倒地；踢完跑開 flee 秒，cooldown 秒後才能再踢
+export const CLOAKER = { charge: 4, dash: 7.5, dashT: 0.9, flee: 4, cooldown: 8 };
+// 人質（0.67）：警報響了之後也可以綁平民（人質）。有隊友被抓的時候，按住 E trade 秒用一個人質換他回來；手上每個人質讓喘息多 bonus 秒（最多 max 秒）
+export const HOSTAGE = { trade: 2, bonus: 5, max: 15 };
+
+// 難度（0.67）：伺服器是房長在大廳選，單人在「搶劫準備」選
+//   copDmg 警察打玩家的傷害　hp 警察的生命　cap 場上最多幾個警察　every 多久來一個（越小越快）　spec 特殊警察早幾波（2：還多一個）
+//   detect 潛入被發現的速度　pay 錢　xp 經驗　level 幾級才能選
+export const DIFFS = [
+  { name: '普通', copDmg: HEIST.copDmg, hp: 1, cap: 1, every: 1, spec: 0, detect: 1, pay: 1, xp: 1, level: 0 },
+  { name: '困難', copDmg: 0.7, hp: 1.15, cap: 1.15, every: 0.9, spec: 1, detect: 1.15, pay: 1.6, xp: 1.4, level: 0 },
+  { name: '非常困難', copDmg: 0.9, hp: 1.3, cap: 1.3, every: 0.8, spec: 1, detect: 1.3, pay: 2.4, xp: 1.9, level: 12 },
+  { name: '超殺', copDmg: 1.1, hp: 1.5, cap: 1.45, every: 0.7, spec: 2, detect: 1.5, pay: 3.5, xp: 2.6, level: 24 },
+];
+export const cleanDiff = (d) => (Number.isInteger(d) && d >= 0 && d < DIFFS.length ? d : 0);
 
 // 潛入（0.66）：
 //   mask 戴面具要幾秒（M；沒戴面具不能開槍、拿東西，員工區以外的地方沒人會懷疑你）
@@ -105,7 +133,7 @@ export const STEALTH = {
 };
 
 // 按住 E 的種類（連線送第幾個）、畫面上的名字
-export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問金庫密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入金庫密碼' };
+export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入密碼', hstrade: '交換人質' };
 export const HOLD_KINDS = Object.keys(HOLD_NAMES);
 
 // 鑽頭：time 鑽幾秒　jams 會卡住幾次（隨機）　fix 卡住了按住 E 幾秒修好　place 按住 E 幾秒裝上去
@@ -281,6 +309,68 @@ export const HEIST_LAYOUTS = {
     cameras: [[0, 12, 0], [39, 12, 180], [24, 25, 270], [39, 6, 180], [9, 3, 0]],
     restricted: [[1, 1, 38, 7]],
   },
+  // 0.67：公司大樓（北邊整排是員工區：機房的門禁門要門禁卡（保全室、CEO 辦公室、秘書桌），機房裡的伺服器裝駭客程式（hack：很安靜，會斷線），
+  // 打開資料室的門搬硬碟；CEO 辦公室的保險櫃；綁了 CEO 問出伺服器密碼就不用駭）
+  // 字元：P 硬碟的位置（data：幾袋）　n CEO（有伺服器密碼）
+  heist_tower: {
+    name: '公司大樓', w: 76, h: 52,
+    open: [
+      [8, 2, 60, 8, F.ASPHALT], // 後面的路（員工入口）
+      [8, 2, 6, 34, F.CONCRETE], // 西邊的小路
+      [62, 2, 6, 34, F.CONCRETE], // 東邊的小路
+      [0, 36, 76, 2, F.CONCRETE], // 人行道
+      [0, 38, 76, 6, F.ASPHALT], // 大街
+      [0, 44, 76, 2, F.CONCRETE],
+      [35, 46, 6, 6, F.ASPHALT], // 南邊的巷子
+    ],
+    building: {
+      x: 14, y: 10, floor: F.CONCRETE,
+      rows: [
+        '##############################D#################',
+        '#P.P.P..#...........#Q....h#........#.......Z..#',
+        '#.......#.kk.kk.kk..#......#........#..........#',
+        '#P..P..P#...........#......D........D....n.....#',
+        '###VV####...........#...g..#........#..h.......#',
+        '#.........kk.kk.kk..########........#####D######',
+        '#...................#...............#..........#',
+        '#...g.....k.k.k.k...#..k..u....k....D...h..u...#',
+        '#...................#...............#..........#',
+        '##############K###############D#################',
+        '#..............................................#',
+        '#..kk..kk..kk..kk....#.........................#',
+        '#..u.....u........u..#.......k.........k.......#',
+        '#..kk..kk..kk..kk....#.........................#',
+        '#.....................................g........#',
+        '#..kk..kk..kk..kk.............CCCCCC...........#',
+        '#.......u.........u.......u....................#',
+        '#..kk..kk..kk..kk....#.........................#',
+        '#....................#.........u.........u.....#',
+        '#..kk..kk..kk..kk....#.........................#',
+        '#.........u..........#............g............#',
+        '#....................#.........................#',
+        '#....................#.....k...........k.......#',
+        '#....................#.........................#',
+        '#..............................................#',
+        '###WWW###WWW######D#####DDDD#####WWW###WWW######',
+      ],
+    },
+    covers: [[10, 39, 'v'], [46, 40, 'v'], [60, 38, 'v'], [30, 5, 'x'], [31, 5, 'x'], [28, 45, 'T'], [52, 45, 'T'], [2, 40, 'x'], [2, 41, 'x'], [73, 40, 'x'], [73, 41, 'x']],
+    vans: [
+      { x: 50, y: 4, zone: [47, 2, 58, 10] },
+      { x: 22, y: 39, zone: [20, 38, 28, 43] },
+    ],
+    police: [[0.5, 40.5], [75.5, 40.5], [37.5, 51.5], [8.5, 2.5]],
+    snipers: [[3.5, 45], [72.5, 45]],
+    alarm: 35, assault: 100, rest: 30,
+    minBags: 4,
+    drill: { time: 90, safe: 45, jams: [2, 3] }, // 伺服器駭 90 秒（斷線 2～3 次）、保險櫃鑽 45 秒
+    hack: true, // 金庫門（V）是資料室的門：用駭的，不用鑽
+    data: [4, 5],
+    safeBags: ['money', 'money'],
+    guards: 3,
+    cameras: [[0, 15, 0], [47, 15, 180], [30, 25, 270], [20, 7, 180], [36, 2, 180]],
+    restricted: [[1, 1, 46, 8]],
+  },
 };
 
 // 出發前選的（存檔的 heist.pick、連線送來的）：只收認得的；不認得的換成一開始就有的。
@@ -319,7 +409,9 @@ export function cleanHeistSave(v) {
   if (pick.armor && !armor.includes(pick.armor)) pick.armor = STARTER.armor;
   const n = (x) => (Number.isInteger(x) && x >= 0 ? Math.min(x, 1e9) : 0);
   const xp = n(o.xp);
-  return { cash: n(o.cash), guns, armor: armor.sort((a, b) => a - b), pick, runs: n(o.runs), wins: n(o.wins), best: n(o.best), xp, skills: cleanSkills(renameSkills(o.skills), levelOf(xp).level) };
+  const lv = levelOf(xp).level;
+  const diff = cleanDiff(o.diff); // 0.67：單人選的難度（等級不夠的換成普通）
+  return { cash: n(o.cash), guns, armor: armor.sort((a, b) => a - b), pick, runs: n(o.runs), wins: n(o.wins), best: n(o.best), xp, skills: cleanSkills(renameSkills(o.skills), lv), diff: lv >= DIFFS[diff].level ? diff : 0 };
 }
 
 // 武器庫：買（贓款夠、還沒有）。kind：primary、secondary、armor（key 是等級）。回傳錯誤訊息（成功是 null）
@@ -359,7 +451,7 @@ export function heistEquip(save, kind, key) {
 // 經驗值：每一場搬上車一袋 XP.bag、撐過一波 XP.wave、成功再多 XP.win（照地圖）。升到下一級要 xpNeed(等級)。
 // 每一級 1 個技能點（等級 1 就有 1 點，滿級 MAX_LEVEL 點）
 export const MAX_LEVEL = 40;
-export const XP = { bag: 300, wave: 250, win: { heist_jewelry: 1500, heist_bank: 3000, heist_mall: 2200 } };
+export const XP = { bag: 300, wave: 250, win: { heist_jewelry: 1500, heist_bank: 3000, heist_mall: 2200, heist_tower: 3500 } };
 export function xpNeed(level) {
   return 1000 + 250 * (level - 1);
 }

@@ -54,6 +54,11 @@ MAPS.heist_mall = {
   desc: '搶劫模式（0.66）：打烊前的百貨公司。名牌精品的架子一架一袋名牌包、珠寶櫃、後場現金室的保險櫃；保全室的電腦可以讓監視器重播畫面。',
   notes: ['架子按住 E 拿一袋名牌包；珠寶櫃按住 E 打破', '現金室的保險櫃：裝鑽頭鑽 1 分鐘', '搬 5 袋上車就可以走'],
 };
+MAPS.heist_tower = {
+  id: 'heist_tower', name: '搶劫：公司大樓', w: HEIST_LAYOUTS.heist_tower.w, h: HEIST_LAYOUTS.heist_tower.h, spawns: [], extracts: [], raidTime: Infinity, heist: true, scavKeys: [],
+  desc: '搶劫模式（0.67）：科技公司的總部。拿門禁卡進機房，伺服器裝駭客程式打開資料室，搬走硬碟；CEO 辦公室還有保險櫃。後面有員工入口。',
+  notes: ['門禁卡在保全室、CEO 辦公室或秘書桌（每一局不一樣）', '伺服器：裝駭客程式駭 90 秒（很安靜，會斷線好幾次，按住 E 重新連線）；潛入：綁起 CEO 問出伺服器密碼就不用駭', 'CEO 辦公室的保險櫃：鑽 45 秒', '搬 4 袋上車就可以走'],
+};
 
 // 一般的地圖（出發、輪流、地圖桌）：不含殭屍模式、搶劫模式
 export const MAP_IDS = Object.keys(MAPS).filter((id) => !MAPS[id].zombies && !MAPS[id].heist);

@@ -18,6 +18,7 @@ import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
 import { heistUse, heistHold, placeDeploy, throwBag, heistSelfRevive } from './heist.js';
 import { maskUp } from './stealth.js';
+import { tasing } from './copspecial.js';
 import { HEIST } from '../data/heist.js';
 import { cleanPing, doPing } from './ping.js';
 import { hasRoomFor, isFree, slotsLeft } from './stash.js';
@@ -116,7 +117,8 @@ export function updatePlayer(world, p, rawInput, dt) {
 
   // 殭屍模式：被勾人屍勾住了（不能走，被拉過去；可以開槍、換彈）
   if (p.hooked && !(world.zm && hooking(world, p))) p.hooked = null;
-  const hooked = Boolean(p.hooked);
+  if (p.hsTased && !tasing(world, p)) p.hsTased = null; // 0.67：電擊特警倒了、被閃到、放開了
+  const hooked = Boolean(p.hooked) || Boolean(p.hsTased); // 被電擊也一樣：不能走、不能扶人、不能按住 E
   const tx = Math.floor(p.x);
   const ty = Math.floor(p.y);
   const floor = map.getFloor(tx, ty);
@@ -176,10 +178,10 @@ export function updatePlayer(world, p, rawInput, dt) {
     pullBreaker(world, p, held, dt);
   }
   // 搶劫模式：按住 E 裝鑽頭、修鑽頭、打破珠寶櫃（移動、放開就重來）
-  if (world.hs) heistHold(world, p, input.interactHeld && !mate && !p.using && !moving, dt, () => findInteractable(world, p));
+  if (world.hs) heistHold(world, p, input.interactHeld && !mate && !p.using && !moving && !hooked, dt, () => findInteractable(world, p)); // 被電擊（0.67）：不能按住 E
 
   // 互動：E 開關門、開始／停止搜刮（旁邊有倒地的隊友時，E 是用來扶他）
-  if (input.interactPressed && !mate) {
+  if (input.interactPressed && !mate && !p.hsTased) { // 被電擊（0.67）：不能按 E
     if (p.looting !== null) p.looting = null;
     else {
       const t = findInteractable(world, p);

@@ -44,8 +44,8 @@ import { renderNews } from './ui/news.js';
 import { drawTitleArt } from './ui/titleart.js';
 import { inject, isNeedle } from './sim/stims.js';
 import { createTestRoom, createTestZombies, testPassword, respawnTester } from './sim/testroom.js';
-import { soundAlarm, refillAmmo, addBag } from './sim/heist.js';
-import { HEIST_MAPS, HEIST_LAYOUTS, DEPLOYS, CLASSES, heistLoadout, levelOf, skillPoints, MAX_LEVEL } from './data/heist.js';
+import { soundAlarm, refillAmmo, addBag, setHeistDiff } from './sim/heist.js';
+import { HEIST_MAPS, HEIST_LAYOUTS, DEPLOYS, CLASSES, DIFFS, heistLoadout, levelOf, skillPoints, MAX_LEVEL } from './data/heist.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
@@ -219,6 +219,7 @@ function onAction(action, data = {}) {
   else if (action === 'netReset') resetServerRoom(Number(data.i), data.room);
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
   else if (action === 'lobbyStart' && net) net.start();
+  else if (action === 'lobbyDiff' && net) net.setDiff(Number(data.d)); // 搶劫模式的難度（0.67，房長）
   else if (action === 'lobbyLeave') cancelPendingJoin();
   else if (action === 'lobbyIns' || action === 'lobbyUnins') lobbyInsure(action === 'lobbyIns', Number(data.uid));
   else if (action === 'serverAdd') addServer();
@@ -653,6 +654,7 @@ async function startHeist(mapId) {
   await saveProfile(true);
   if (net || mode !== 'safe') return;
   world = createWorld(randomSeed(), null, { map: mapId, heist: heistLoadout(profile.heist) });
+  setHeistDiff(world, profile.heist.diff); // 0.67：搶劫準備選的難度
   heistStart();
   enterRaid('solo');
 }
@@ -661,7 +663,7 @@ function heistStart() {
   raidKills = 0;
   heistEndAt = 0;
   heistPaid = false;
-  hud.toast(`搶劫：${HEIST_LAYOUTS[world.mapId]?.name ?? ''}　沒戴面具只是客人，M 戴上面具才能動手（被看到、被拍到、槍聲就會響警報）。搬夠 ${world.hs.minBags} 袋到逃亡車旁邊就能走（B 放部署物、E 撿袋子、G 丟袋子）`, '#e8c84a', 7);
+  hud.toast(`搶劫：${HEIST_LAYOUTS[world.mapId]?.name ?? ''}　${world.hs.diff ? `難度：${DIFFS[world.hs.diff].name}　` : ''}沒戴面具只是客人，M 戴上面具才能動手（被看到、被拍到、槍聲就會響警報）。搬夠 ${world.hs.minBags} 袋到逃亡車旁邊就能走（B 放部署物、E 撿袋子、G 丟袋子）`, '#e8c84a', 7);
 }
 
 // 安全屋的搶劫準備：職業、武器庫（贓款買槍、防彈衣）
@@ -906,7 +908,12 @@ function lobbyInsure(on, uid) {
   syncProfile(world, profile);
   saveProfile();
   net.setGear(profile.loadout); // 帶進去的裝備（有保險的記號）
-  menu.setLobby(net.lobby, lobbyInsBox(net.lobby));
+  menu.setLobby(net.lobby, lobbyInsBox(net.lobby), heistLevel());
+}
+
+// 搶劫的等級（大廳裡房長選難度：等級不夠的不能選）
+function heistLevel() {
+  return profile ? levelOf(profile.heist.xp).level : 0;
 }
 
 // 還在「連線中…」的加入：取消（回安全屋、改玩單人時）
@@ -950,7 +957,7 @@ function joinServer(i, room = null, squad = false, back = false) {
     if (net !== c) return;
     if (!c.lobbyShown) menu.setDeployStatus(''); // 第一次進大廳：「連線中…」拿掉（之後的保險訊息留著）
     c.lobbyShown = true;
-    menu.setLobby(l, lobbyInsBox(l));
+    menu.setLobby(l, lobbyInsBox(l), heistLevel());
   };
   c.onWelcome = async (w) => {
     // 已經不在出發畫面了（回安全屋、改玩單人）：不進去
@@ -1754,6 +1761,21 @@ function runAutotest() {
         if (civ) civ.civState = 'tied';
       }
       if (params.get('hsloop') === '1') hs.looped = true;
+      // 0.67：hsdiff=0～3 難度、hsspec=1 面前站著四種特殊警察（不會動）、hstase=1 被電擊特警電著、hsdozer=1 面前一台推土機
+      if (params.has('hsdiff')) setHeistDiff(world, num('hsdiff', 0));
+      if (params.get('hsspec') === '1') {
+        ['hshield', 'htaser', 'hcloaker', 'hdozer'].forEach((type, i) => {
+          const e = spawnEnemy(world, type, p.x - 5 - i * 1.6, p.y + (i % 2 ? 0.8 : -0.8), 0);
+          if (e) Object.assign(e, { frozen: true, police: true });
+        });
+      }
+      if (params.get('hstase') === '1') {
+        const e = spawnEnemy(world, 'htaser', p.x + 4, p.y, Math.PI);
+        if (e) {
+          Object.assign(e, { frozen: true, police: true, tase: { phase: 'zap', t: 0, id: p.id } });
+          p.hsTased = { by: e.id };
+        }
+      }
       refillAmmo(world, p, 1);
     }
     if (Number.isFinite(num('rt', NaN)) && !world.safehouse && !world.test && !world.zm) world.time = Math.max(0, num('rt', 0)); // rt=秒（0.62）：這一局已經過了幾秒（看下水道重新計時、直升機飛走）

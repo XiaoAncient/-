@@ -174,6 +174,9 @@ export class Effects {
         case 'zotRehire':
           this.burst(ev.x, ev.y, 18, [200, 205, 215], 3, 0.8); // 回聘：一陣煙冒出來
           break;
+        case 'hsShield': // 0.67：子彈打在盾牌上，火星
+          this.burst(ev.x, ev.y, 6, [255, 230, 160], 3.5, 0.2);
+          break;
         case 'bulletEnd':
           if (ev.hit === 'wall') this.burst(ev.x, ev.y, 5, [230, 200, 120], 3, 0.25);
           break;

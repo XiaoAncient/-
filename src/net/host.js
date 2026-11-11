@@ -20,7 +20,7 @@ import { ENEMIES } from '../data/enemies.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
 import { TRACER_CALS } from '../data/tracers.js';
 import { lampFx } from '../sim/light.js';
-import { HS_PHASES, DEP_KINDS } from '../sim/heist.js';
+import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS } from '../data/heist.js';
 
@@ -57,8 +57,8 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['hsMask', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hsTie', 'hsScream', 'hsSmash', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
+const GLOBAL_EVENTS = new Set(['hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const POS_EVENTS = new Set(['hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -337,6 +337,12 @@ export class GameHost {
         if (this.phase === 'lobby') this.startRaid();
         else if (sess.squad) this.startSquad();
       }
+    } else if (msg.t === 'diff') {
+      // 搶劫模式的難度（0.67）：房長在大廳選（開始之後不能改）
+      if (this.world.hs && this.phase === 'lobby' && this.isLeader(sess)) {
+        setHeistDiff(this.world, msg.d);
+        this.lobbyDirty = true;
+      }
     } else if (msg.t === 'gear') {
       // 大廳裡買了保險：帶進去的裝備換成新的（進去的時候 addPlayer 一樣會檢查）
       if (msg.loadout && typeof msg.loadout === 'object' && !Array.isArray(msg.loadout) && sess.join) sess.join.loadout = msg.loadout;
@@ -395,6 +401,7 @@ export class GameHost {
       total: world.zm || world.hs ? 0 : raidTime(world),
       zr: world.zm ? world.zm.round : undefined,
       hw: world.hs ? world.hs.wave : undefined, // 搶劫模式：第幾波（0：警報還沒響）
+      hd: world.hs ? world.hs.diff : undefined, // 搶劫模式的難度（0.67）
       players: live.length,
       max: maxPlayers(world),
       phase: this.phase,
@@ -468,6 +475,7 @@ export class GameHost {
         late: this.squadLate(),
         countdown: this.autoT > 0 ? Math.ceil(this.autoT) : 0,
         mode: this.mode,
+        diff: this.world.hs ? this.world.hs.diff : undefined, // 搶劫模式的難度（0.67）
         map: this.mapId,
       });
     }
@@ -810,6 +818,7 @@ export class GameHost {
       me.mk = p.hsMasked ? 1 : 0; // 0.66：戴面具了沒、戴到一半（剩幾秒）、被發現到幾成
       if (p.hsMaskT > 0) me.mt = r3(p.hsMaskT);
       me.sn = r3(p.hsSeen ?? 0);
+      if (p.hsTased) me.tz = 1; // 0.67：被電擊（不能走）
       me.hsv = p.hsSelfRev ?? 0;
       me.hsr = r3(p.hsSpread ?? 1);
       if (p.hsMods?.c4) me.hc4 = p.hsMods.c4; // 炸藥專家（門禁門的提示）
@@ -885,6 +894,10 @@ function encodeHeist(world) {
     kc: hs.code ? 1 : 0,
     ck: hs.civKilled ?? 0,
     wy: Math.max(0, ALARM_WHY.indexOf(hs.why ?? '')),
+    // 0.67：難度、手上幾個人質、幾個人被抓
+    df: hs.diff ?? 0,
+    hg: hs.hostages ?? 0,
+    cu: hs.custody ?? 0,
   };
 }
 
@@ -936,6 +949,7 @@ export function encodeEntity(e) {
       else if (e.civState === 'down') o.td = 2;
       if (e.manager) o.mg = 1;
     }
+    if (e.tase) o.tz = [e.tase.id, e.tase.phase === 'zap' ? 2 : 1]; // 0.67 電擊特警：電誰（1 舉槍、2 電著）
   } else {
     o.nm = e.name;
     if (e.crouching) o.cr = 1; // 蹲著（外觀）

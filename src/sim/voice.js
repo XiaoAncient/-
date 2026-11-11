@@ -14,7 +14,7 @@ const FORCE = new Set(['die', 'frag', 'flash', 'molotov', 'pie', 'train', 'crash
 export function say(world, e, key, chance = 1) {
   if (!e || e.kind !== 'npc' || ((world.zm || e.horde) && !e.ot)) return false;
   const def = ENEMIES[e.type];
-  if (!def) return false;
+  if (!def || def.silent) return false; // silent：搶劫模式的隱形人不說話
   const list = linesOf(e.type, key, def.beast === true);
   if (!list) return false;
   const roll = hash2(e.id, world.tick, key.length * 131 + key.charCodeAt(0));
