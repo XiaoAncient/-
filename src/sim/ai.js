@@ -15,6 +15,7 @@ import { say } from './voice.js';
 import { npcInject, updateStims } from './stims.js';
 import { updateSniper, sniperHear } from './sniper.js';
 import { lightFx } from './light.js';
+import { targetable } from './stealth.js';
 
 // 拾荒者 AI。狀態：
 //   idle 站著張望 → patrol 在家附近閒晃
@@ -115,13 +116,13 @@ export function canSee(world, e, t) {
 // 這一步要對付哪個玩家：正在交戰的那個還看得到就繼續打他；不然就是看得到的人裡最近的
 export function pickTarget(world, e) {
   const cur = e.targetId !== null ? world.byId.get(e.targetId) : null;
-  if (cur && !cur.dead && !cur.downed && canSee(world, e, cur)) return { p: cur, sees: true };
+  if (cur && !cur.dead && !cur.downed && targetable(world, cur) && canSee(world, e, cur)) return { p: cur, sees: true }; // targetable：搶劫模式警報響之前只看可疑的人
   // 剛被他打到（例如從背後開槍）：先轉過去找他，不要馬上改打別人
   if (cur && !cur.dead && !cur.downed && e.lastHitBy === cur.id && world.time - e.lastHitTime < 2.5) return { p: cur, sees: false };
   let best = null;
   let bestD = Infinity;
   for (const q of world.players) {
-    if (q.dead || q.result || q.downed) continue; // 倒地的人不打
+    if (q.dead || q.result || q.downed || !targetable(world, q)) continue; // 倒地的人不打；搶劫模式警報響之前，沒戴面具、不在員工區的人不可疑
     const d = Math.hypot(q.x - e.x, q.y - e.y);
     if (d < bestD && canSee(world, e, q)) {
       bestD = d;
@@ -529,6 +530,7 @@ function notice(world, e, p, sees, dt) {
   e.targetId = p.id;
   let rate = d <= NPC.nearRadius ? 8 : 2.4 * (1 - (0.65 * d) / sightRange(p));
   if (p.crouching) rate *= 0.55;
+  if (p.detectMul) rate *= p.detectMul; // 搶劫模式的技能：躲藏
   if (p.sprinting) rate *= 1.3;
   else if (Math.hypot(p.vx, p.vy) < 0.3) rate *= 0.75;
   if (e.state === 'investigate' || e.state === 'search') rate *= 1.5;
@@ -548,6 +550,7 @@ function hear(world, e) {
     if (n.sourceId === e.id || e.state === 'combat' || n.crouch) continue; // 蹲著走的腳步聲不理會
     const src = world.byId.get(n.sourceId);
     const ally = src && src.kind === 'npc';
+    if (src && src.kind === 'player' && !targetable(world, src)) continue; // 搶劫模式警報響之前：沒戴面具的客人走路、開門不理會
     const quiet = n.kind === 'step' || n.kind === 'reload' || n.kind === 'door' || n.kind === 'search' || n.kind === 'swing';
     // 同伴的腳步、換彈…不理會；野獸的叫聲、撲咬也不理會（牠們不會攻擊拾荒者）
     if (ally && (quiet || src.beast || n.kind === 'meleeHit')) continue;

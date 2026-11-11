@@ -6,7 +6,7 @@ import { findPath } from '../src/sim/pathfind.js';
 import { findInteractable } from '../src/sim/containers.js';
 import { B } from '../src/sim/tiles.js';
 import { WEAPONS, ITEMS } from '../src/data/items.js';
-import { HEIST, BAGS, ARMORY, STARTER, DEPLOYS, HEIST_LAYOUTS, HEIST_MAPS, cleanPick, cleanHeistSave, heistBuy, heistEquip } from '../src/data/heist.js';
+import { HEIST, BAGS, ARMORY, STARTER, DEPLOYS, HEIST_LAYOUTS, HEIST_MAPS, STEALTH, cleanPick, cleanHeistSave, heistBuy, heistEquip } from '../src/data/heist.js';
 import { soundAlarm, ammoNeeds, refillAmmo, addBag, throwBag, placeDeploy, securedCount, securedValue, inZone, heistPay, policeCap, objectives } from '../src/sim/heist.js';
 import { newProfile, sanitizeProfile } from '../src/sim/profile.js';
 import { GameServer } from '../src/net/server.js';
@@ -16,11 +16,22 @@ import { GAME_VERSION, SIM_DT, SIM_HZ } from '../src/config.js';
 
 // 0.64：搶劫模式（像 Payday）：銀樓、銀行，職業、武器庫、護甲條、倒地被捕、警察一波一波、鑽頭、贓款袋、逃亡車
 
+// 0.66：搶劫要先戴面具才能碰東西（測試裡的人一開始就戴好）
+const addP = (w, opts) => {
+  const q = addPlayer(w, opts);
+  q.hsMasked = true;
+  return q;
+};
+
 const step = (w, n = 1, inp = emptyInput()) => {
   for (let i = 0; i < n; i++) stepWorld(w, inp);
 };
 const secs = (s) => Math.ceil(s / SIM_DT);
-const heist = (map = 'heist_bank', pick = {}, seed = 4242) => createWorld(seed, null, { map, heist: { ...STARTER, ...pick } });
+const heist = (map = 'heist_bank', pick = {}, seed = 4242) => {
+  const w = createWorld(seed, null, { map, heist: { ...STARTER, ...pick } });
+  w.player.hsMasked = true;
+  return w;
+};
 const cop = (w) => w.entities.find((e) => e.kind === 'npc') ?? { id: -5, kind: 'npc', name: '警察', x: 0, y: 0 };
 // dmg：打到玩家的傷害（警察的子彈先 × copDmg，這裡先除回去）
 const shoot = (w, p, dmg) => dealDamage(w, p, dmg / HEIST.copDmg, cop(w), WEAPONS.pistol_service);
@@ -127,7 +138,7 @@ test('護甲條：先扣護甲、3 秒沒被打到回滿；血不會回；沒有
   assert.equal(p.hsArmor, max, '回滿');
   assert.equal(p.hp, p.maxHp - 20, '血不會回');
   assert.equal(p.noHead, true, '沒有爆頭');
-  const mate = addPlayer(w, { name: '隊友', heist: STARTER });
+  const mate = addP(w, { name: '隊友', heist: STARTER });
   const raw = p.hsArmor;
   dealDamage(w, p, 10, cop(w), WEAPONS.pistol_service);
   assert.equal(p.hsArmor, raw - 10 * HEIST.copDmg, '警察打玩家的傷害 × copDmg');
@@ -145,7 +156,7 @@ test('護甲條：先扣護甲、3 秒沒被打到回滿；血不會回；沒有
 test('倒地 3 次之後再倒就被捕；醫療包補滿生命、倒地次數歸零；單人倒地用急救包自己爬起來；倒地的人打不到', () => {
   const w = heist();
   const p = w.player;
-  const mate = addPlayer(w, { name: '隊友', heist: { ...STARTER, cls: 'mastermind' } });
+  const mate = addP(w, { name: '隊友', heist: { ...STARTER, cls: 'mastermind' } });
   for (let i = 1; i <= HEIST.downs; i++) {
     shoot(w, p, 999);
     assert.ok(p.downed && !p.dead, `第 ${i} 次倒地`);
@@ -189,7 +200,7 @@ test('倒地 3 次之後再倒就被捕；醫療包補滿生命、倒地次數�
   assert.equal(sp.result.pay, 0);
 });
 
-test('警報：開槍會響、保全看到人會響；響了之後警察幾秒後到，一波一波（喘息的時候被捕的人回來，在隊友旁邊）', () => {
+test('警報：開槍有人聽到就響（0.66）、保全看到人會響；響了之後警察幾秒後到，一波一波（喘息的時候被捕的人回來，在隊友旁邊）', () => {
   const w = heist();
   const p = w.player;
   assert.equal(w.hs.phase, 'calm');
@@ -197,11 +208,16 @@ test('警報：開槍會響、保全看到人會響；響了之後警察幾秒�
   assert.equal(w.hs.phase, 'calm', '安靜的時候不會自己響');
   step(w, 1, { ...emptyInput(), firePressed: true, fireHeld: true, aimX: p.x + 3, aimY: p.y });
   step(w, 1);
-  assert.equal(w.hs.alarm, true, '開槍就響');
+  assert.equal(w.hs.alarm, false, '在車旁邊開槍：裡面的人聽不到');
+  put(p, 30.5, 25.5); // 大廳
+  step(w, 10, { ...emptyInput(), firePressed: true, fireHeld: true, aimX: p.x + 3, aimY: p.y });
+  step(w, 1);
+  assert.equal(w.hs.alarm, true, '大廳開槍：有人聽到就響');
+  assert.equal(w.hs.why, 'gun');
   assert.equal(w.hs.phase, 'arrive');
   assert.ok(w.entities.filter((e) => e.type === 'guard').every((e) => e.police), '保全也開始找人');
   p.hp = p.maxHp = 1e6; // 測試：不要死
-  const mate = addPlayer(w, { name: '隊友', heist: STARTER });
+  const mate = addP(w, { name: '隊友', heist: STARTER });
   mate.hp = mate.maxHp = 1e6;
   step(w, secs(HEIST_LAYOUTS.heist_bank.alarm + 0.1));
   assert.equal(w.hs.phase, 'assault');
@@ -212,7 +228,7 @@ test('警報：開槍會響、保全看到人會響；響了之後警察幾秒�
   assert.ok(police.length <= policeCap(1, 2), '不會超過上限');
   assert.ok(police.every((e) => e.state === 'chase' || e.state === 'combat' || e.state === 'search'), '警察一直找玩家');
   step(w, secs(40));
-  const many = w.entities.filter((e) => e.police && !e.dead && e.type !== 'guard' && !e.sniper).length;
+  const many = w.entities.filter((e) => e.police && !e.dead && !e.sniper).length; // 上限也算警報響了之後變成警察的保全
   assert.equal(many, policeCap(1, 2), `沒人打警察：補到上限就停（${many}）`);
   // 隊友被捕：喘息的時候回來
   mate.hp = 1;
@@ -326,7 +342,7 @@ test('贓款袋：撿起來背著（走得慢、金條不能跑）、G 丟出去
   assert.equal(Math.round(d.x * 10), 305);
 });
 
-test('銀行：拿門禁卡 → 開門禁門 → 按住 E 裝鑽頭（警報響）→ 卡住了按住 E 修 → 鑽開金庫門；技術員裝的比較快', () => {
+test('銀行：拿門禁卡 → 開門禁門 → 按住 E 裝鑽頭（很吵）→ 卡住了按住 E 修 → 鑽開金庫門；技術員裝的比較快', () => {
   const w = heist('heist_bank', { cls: 'technician' });
   const p = w.player;
   const k = w.hs.card;
@@ -355,7 +371,9 @@ test('銀行：拿門禁卡 → 開門禁門 → 按住 E 裝鑽頭（警報響�
   assert.ok(!d.placed, '要按住');
   step(w, 1);
   hold(w, secs(1.6));
-  assert.ok(d.placed && w.hs.alarm, '裝好了，警報響');
+  assert.ok(d.placed, '裝好了');
+  assert.ok(!w.hs.alarm, '0.66：裝鑽頭不會直接響警報（很吵：聽到的人會來看、平民會跑）');
+  soundAlarm(w);
   assert.equal(Math.round(d.need), Math.round(HEIST_LAYOUTS.heist_bank.drill.time / HEIST.drill), '技術員快 20%');
   assert.ok(d.jams.length >= 2);
   p.hp = p.maxHp = 1e6;
@@ -376,7 +394,7 @@ test('銀行：拿門禁卡 → 開門禁門 → 按住 E 裝鑽頭（警報響�
   assert.ok(objectives(w).some(([s, done]) => s.includes('金庫門') && done));
 });
 
-test('銀樓：按住 E 打破珠寶櫃（拿到一袋珠寶、警報響）；保險櫃鑽開掉出袋子', () => {
+test('銀樓：按住 E 打破珠寶櫃（拿到一袋珠寶、很大聲）；保險櫃鑽開掉出袋子', () => {
   const w = heist('heist_jewelry');
   const p = w.player;
   let c = null;
@@ -385,7 +403,7 @@ test('銀樓：按住 E 打破珠寶櫃（拿到一袋珠寶、警報響）；�
   assert.equal(findInteractable(w, p)?.kind, 'hscase');
   hold(w, secs(1.3));
   assert.equal(w.map.getBlock(c.x, c.y), B.DISPLAY_BROKEN);
-  assert.ok(w.hs.alarm);
+  assert.ok(w.noises.some((n) => n.kind === 'impact' && n.radius === STEALTH.smash), '打破玻璃的聲音（0.66：聽到的人會來看）');
   assert.equal(w.hs.bags.find((b) => b.id === p.hsBag)?.kind, 'jewel', '背在身上');
   assert.ok(objectives(w)[0][0].includes('1/8'));
   const d = w.hs.drills[0];
@@ -403,7 +421,8 @@ test('銀樓：按住 E 打破珠寶櫃（拿到一袋珠寶、警報響）；�
 test('上車：搬夠了，站著的人都在車旁邊 2 秒就出發；大家都上車多 10%；有人被抓照樣分錢（沒有多的）', () => {
   const w = heist('heist_jewelry');
   const p = w.player;
-  const mate = addPlayer(w, { name: '隊友', heist: STARTER });
+  const mate = addP(w, { name: '隊友', heist: STARTER });
+  soundAlarm(w); // 強攻（潛入多 30% 在 heist066 測）
   const z = w.hs.van.zone;
   w.hs.secured.jewel = HEIST_LAYOUTS.heist_jewelry.minBags;
   put(p, z.x0 + 1.5, z.y0 + 1.5);
@@ -419,7 +438,8 @@ test('上車：搬夠了，站著的人都在車旁邊 2 秒就出發；大家�
   assert.equal(mate.result.pay, pay, '每個人都拿全部的錢');
   // 有人被抓：照樣分錢、沒有多的
   const w2 = heist('heist_jewelry');
-  const q = addPlayer(w2, { name: '隊友', heist: STARTER });
+  soundAlarm(w2);
+  const q = addP(w2, { name: '隊友', heist: STARTER });
   w2.hs.secured.money = 5;
   q.dead = true;
   put(w2.player, w2.hs.van.zone.x0 + 1.5, w2.hs.van.zone.y0 + 1.5);
@@ -539,6 +559,7 @@ test('伺服器的搶劫房：房長按開始、帶的是自己選的（房主�
   assert.equal(info.max, 4);
   // 結局：分到多少（加入的人收到的是檢查過的）
   room.world.hs.secured.gold = 5;
+  room.world.hs.alarm = true; // 強攻（潛入的錢另外算）
   const z = room.world.hs.van.zone;
   for (const p of [pa, pb]) Object.assign(p, { x: z.x0 + 1.5, px: z.x0 + 1.5, y: z.y0 + 1.5, py: z.y0 + 1.5, hp: 1e6, maxHp: 1e6 });
   tick(SIM_HZ * 3);
@@ -560,7 +581,7 @@ test('審查修正：子彈穿過隊友；倒地清掉按住 E 的進度；狙�
   // 隊友站在中間：子彈穿過去打到後面的保全
   const w = heist();
   const p = w.player;
-  const mate = addPlayer(w, { name: '隊友', heist: STARTER });
+  const mate = addP(w, { name: '隊友', heist: STARTER });
   const guard = w.entities.find((e) => e.type === 'guard');
   guard.frozen = true;
   put(p, guard.x - 4, guard.y, guard.x, guard.y);
@@ -593,7 +614,7 @@ test('審查修正：子彈穿過隊友；倒地清掉按住 E 的進度；狙�
   // 部署物的上限；砲塔打完子彈就收掉
   const d = heist('heist_bank', { cls: 'technician' });
   for (let i = 0; i < 30; i++) {
-    const q = addPlayer(d, { name: `q${i}`, heist: { ...STARTER, cls: 'mastermind' } });
+    const q = addP(d, { name: `q${i}`, heist: { ...STARTER, cls: 'mastermind' } });
     placeDeploy(d, q);
   }
   assert.equal(d.hs.deps.length, 24, '最多 24 個');

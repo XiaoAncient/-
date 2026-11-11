@@ -1,6 +1,6 @@
 import { WEAPONS, ITEMS, GEAR, MELEE, defaultAmmo } from '../data/items.js';
 import { PLAYER } from '../config.js';
-import { HEIST, BAGS, BAG_KINDS, CLASSES, DEPLOYS, POLICE, DRILL, SMASH, HEIST_LAYOUTS, SKILLS, XP, cleanPick } from '../data/heist.js';
+import { HEIST, BAGS, BAG_KINDS, CLASSES, DEPLOYS, POLICE, DRILL, SMASH, STEALTH, HEIST_LAYOUTS, SKILLS, XP, cleanPick } from '../data/heist.js';
 import { B, SOLID, BULLETPROOF, REACH_BLOCK } from './tiles.js';
 import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
@@ -9,6 +9,7 @@ import { emitNoise, QUIET_SHOT } from './noise.js';
 import { lineClear, angleDiff } from './visibility.js';
 import { setGoal } from './ai.js';
 import { spawnEnemy } from './world.js';
+import { setupStealth, stealthTick, stealthTargets, STEALTH_HOLDS, stealthNeed, stealthDo, stealthPayMul, ALARM_WHY } from './stealth.js';
 
 // 搶劫模式（0.64，像 Payday；數值在 data/heist.js，地圖在 mapgen_heist.js）。只有開房的那一邊（和單人）跑這裡；加入的人看房主送來的狀態（net/host.js 的 hs）
 //   一開始：在逃亡車旁邊出生，保全在裡面巡邏。開槍、被保全看到、裝鑽頭、打破珠寶櫃：警報響（calm → arrive）
@@ -27,7 +28,8 @@ const DEP_MAX = 24; // 地上最多幾個部署物（有人一直進出也不會
 const LOW = new Set([B.COUNTER, B.BARRIER, B.BARRIER_DMG, B.DISPLAY, B.DISPLAY_BROKEN, B.CABINET, B.CRATE]);
 const BAG_FLY = 12; // 袋子飛的速度（格/秒）
 const BAG_REACH = 1.4; // 多近撿得到袋子
-const HOLD_KINDS = { hsdrill: true, hscase: true, hsc4: true };
+// 按住 E 的（執行的時候才看 STEALTH_HOLDS：stealth.js 和這個檔案互相 import，一開始還沒有值）
+const holdKind = (k) => k === 'hsdrill' || k === 'hscase' || k === 'hsc4' || Boolean(STEALTH_HOLDS[k]);
 
 // ---------- 存檔、職業、帶進去的裝備 ----------
 
@@ -135,6 +137,10 @@ export function heistPlayer(p, pick) {
   p.hsHold = null;
   p.hsHurtAt = -99;
   p.noHead = true; // 搶劫模式沒有爆頭（護甲條包住全身）
+  p.hsMasked = false; // 0.66：一開始沒戴面具（M 戴上；警報響了大家都戴上）
+  p.hsMaskT = 0;
+  p.hsSeen = 0; // 被發現到幾成（畫面用）
+  p.detectMul = 1 - (m.detect ?? 0); // 躲藏：保全、平民、監視器發現你比較慢（ai.js、stealth.js）
   p.canBleed = false;
   p.hsSpeed = speedOf(p, null);
   p.hsNoSprint = false;
@@ -249,7 +255,7 @@ export function setupHeist(world, gen) {
     cases: h.cases.length,
     bags: [],
     bagSeq: 0,
-    secured: { money: 0, jewel: 0, gold: 0 },
+    secured: Object.fromEntries(BAG_KINDS.map((k) => [k, 0])),
     deps: [],
     depSeq: 0,
     pickups: [],
@@ -262,6 +268,7 @@ export function setupHeist(world, gen) {
   };
   world.hs = hs;
   world.coop = true; // 搶劫一定是合作（單人也是：測試、之後的機器人隊友）
+  setupStealth(world, h); // 0.66 潛入：監視器、平民、呼叫器（stealth.js）
   for (const l of h.loot) addBag(world, l.kind, l.x, l.y);
 }
 
@@ -292,7 +299,7 @@ export function inZone(hs, x, y) {
 export function updateHeistMode(world, dt, ev0) {
   const hs = world.hs;
   if (hs.over) return;
-  watchAlarm(world, ev0);
+  stealthTick(world, dt, ev0); // 0.66 潛入：面具、監視器、平民、呼叫器、屍體、槍聲（警報）
   policeDeaths(world, ev0);
   for (const p of world.players) playerTick(world, p, dt);
   updateBags(world, dt);
@@ -307,25 +314,18 @@ export function updateHeistMode(world, dt, ev0) {
   escapeTick(world, dt);
 }
 
-// 警報：有人開槍、爆炸、保全發現了人
-function watchAlarm(world, ev0) {
-  const hs = world.hs;
-  if (hs.alarm) return;
-  for (let i = Math.max(0, ev0); i < world.events.length; i++) {
-    const ev = world.events[i];
-    if (ev.type === 'muzzle' || ev.type === 'explode') return soundAlarm(world);
-  }
-  if (world.entities.some((e) => e.type === 'guard' && !e.dead && (e.state === 'combat' || e.state === 'chase'))) soundAlarm(world);
-}
-
-export function soundAlarm(world) {
+// 警報響了（why：為什麼，stealth.js 的 ALARM_WHY）：警察幾秒後到、保全開始找人、大家都戴上面具
+export function soundAlarm(world, why = '') {
   const hs = world.hs;
   if (hs.alarm) return;
   hs.alarm = true;
+  hs.why = why;
   hs.phase = 'arrive';
   hs.timer = hs.times.alarm;
   for (const e of world.entities) if (e.type === 'guard' && !e.dead) Object.assign(e, { police: true, huntUntil: 1e9, guard: false });
-  world.events.push({ type: 'hsAlarm' });
+  for (const p of world.players) Object.assign(p, { hsMasked: true, hsMaskT: 0 });
+  hs.pagers = [];
+  world.events.push({ type: 'hsAlarm', why: Math.max(0, ALARM_WHY.indexOf(why)) });
 }
 
 // 突擊、喘息輪流
@@ -443,7 +443,7 @@ function policeDeaths(world, ev0) {
 
 // 屍體留一陣子就拿掉（太多的話先拿掉最舊的）
 function cleanup(world) {
-  const dead = world.entities.filter((e) => e.kind === 'npc' && e.dead);
+  const dead = world.entities.filter((e) => e.kind === 'npc' && e.dead && (world.hs.alarm || e.police)); // 警報響之前的保全、平民的屍體留著（被看到警報就響）
   const cut = dead.length > HEIST.maxBodies ? dead.length - HEIST.maxBodies : 0;
   const gone = new Set(dead.filter((e, i) => i < cut || world.time - (e.deathTime ?? 0) > HEIST.bodies));
   if (!gone.size) return;
@@ -558,6 +558,7 @@ function backFromCustody(world, p) {
   heistPlayer(p, p.hsPick);
   p.hsDep = null; // 部署物不會再給
   p.hsDepN = 0;
+  p.hsMasked = true; // 警報已經響了
   p.hsSelfRev = Math.min(p.hsSelfRev, selfRev);
   world.events.push({ type: 'hsBack', id: p.id, x: spot.x, y: spot.y });
 }
@@ -701,7 +702,6 @@ function placeDrill(world, d, p) {
   d.need = L.drill.time / (p.hsClass === 'technician' ? HEIST.drill : 1) / (1 + (m.drill ?? 0)); // 技術員、鑽頭改裝
   d.jams = Array.from({ length: Math.max(0, r.int(L.drill.jams[0], L.drill.jams[1]) - (m.jamLess ?? 0)) }, () => r.range(0.12, 0.88) * d.need).sort((a, b) => a - b); // 自動修復：少卡幾次
   d.autoFix = m.autoFix ?? 0; // 自動修復精通：卡住幾秒後自己修好
-  soundAlarm(world);
   world.events.push({ type: 'hsDrill', id: p.id, x: d.x, y: d.y });
 }
 
@@ -719,7 +719,7 @@ function openDrilled(world, d) {
 function smashCase(world, p, x, y) {
   if (world.map.getBlock(x, y) !== B.DISPLAY) return;
   world.map.setBlock(x, y, B.DISPLAY_BROKEN);
-  soundAlarm(world);
+  emitNoise(world, x + 0.5, y + 0.5, STEALTH.smash, 'impact', p.id); // 打破玻璃：聽到的人會來看、平民會跑（0.66 起不會直接響警報）
   const b = addBag(world, 'jewel', p.x, p.y);
   if (p.hsBag === null) {
     b.carrier = p.id;
@@ -734,8 +734,8 @@ function blowDoor(world, p, x, y) {
   world.map.setBlock(x, y, B.DOOR_OPEN);
   emitNoise(world, x + 0.5, y + 0.5, 60, 'explosion', p.id);
   world.hs.doorOpen = true;
+  soundAlarm(world, 'boom');
   world.events.push({ type: 'explode', x: x + 0.5, y: y + 0.5, radius: 1.5 }, { type: 'hsCardDoor', id: p.id, x: x + 0.5, y: y + 0.5 });
-  soundAlarm(world);
 }
 
 // ---------- 互動（E）----------
@@ -744,7 +744,7 @@ function blowDoor(world, p, x, y) {
 export function heistTargets(world, p) {
   const hs = world.hs;
   const out = [];
-  if (!hs) return out;
+  if (!hs || (!p.hsMasked && !hs.alarm)) return out; // 沒戴面具：搶劫的東西都不能碰
   if (p.hsBag === null) {
     for (const b of hs.bags) {
       if (b.carrier !== null || b.fly > 0) continue;
@@ -752,8 +752,10 @@ export function heistTargets(world, p) {
     }
   }
   if (hs.card && !hs.card.taken) out.push({ kind: 'hscard', x: hs.card.x - 0.5, y: hs.card.y - 0.5, cx: hs.card.x, cy: hs.card.y, tx: -9999, ty: -9999, range: 1.4 });
+  stealthTargets(world, p, out); // 0.66 潛入：綁平民、問密碼、回呼叫器、保全室的電腦、架子、金庫密碼
   for (const d of hs.drills) {
     if (d.done || (d.placed && !d.jam)) continue;
+    if (d.kind === 'vault' && hs.code && !d.placed) continue; // 知道密碼了：輸入密碼（不用鑽）
     out.push({ kind: 'hsdrill', i: d.i, drill: d.kind, state: d.jam ? 'fix' : 'place', x: d.x - 0.5, y: d.y - 0.5, cx: d.x, cy: d.y, tx: -9999, ty: -9999, range: 1.6 });
   }
   for (const k of hs.deps) {
@@ -805,18 +807,19 @@ export function heistUse(world, p, t) {
 export function heistHold(world, p, held, dt, findTarget) {
   const hs = world.hs;
   const t = held && !hs.over ? findTarget() : null;
-  if (!t || !HOLD_KINDS[t.kind]) {
+  if (!t || !holdKind(t.kind)) {
     p.hsHold = null;
     return;
   }
-  const key = t.kind === 'hsdrill' ? `d${t.i}` : `${t.kind}${t.x},${t.y}`;
-  const need = t.kind === 'hscase' ? SMASH : t.kind === 'hsc4' ? t.t : t.state === 'fix' ? DRILL.fix : DRILL.place;
+  const key = `${t.kind}${t.id ?? t.i ?? `${t.x},${t.y}`}`;
+  const need = STEALTH_HOLDS[t.kind] ? stealthNeed(p, t) : t.kind === 'hscase' ? SMASH : t.kind === 'hsc4' ? t.t : t.state === 'fix' ? DRILL.fix : DRILL.place;
   if (!p.hsHold || p.hsHold.key !== key) p.hsHold = { key, kind: t.kind, t: 0, need };
   p.hsHold.t += dt;
   if (p.hsHold.t < need) return;
   p.hsHold = null;
   if (t.kind === 'hscase') return smashCase(world, p, t.x, t.y);
   if (t.kind === 'hsc4') return blowDoor(world, p, t.x, t.y);
+  if (STEALTH_HOLDS[t.kind]) return stealthDo(world, p, t);
   const d = hs.drills[t.i];
   if (!d || d.done) return;
   if (!d.placed) placeDrill(world, d, p);
@@ -908,6 +911,7 @@ function sentryTick(world, k, dt) {
     dmg: S.dmg * (k.dmgMul ?? 1), shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true,
   });
   world.events.push({ type: 'muzzle', id: -1, weapon: S.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.5, y: k.y + Math.sin(k.angle) * 0.5 });
+  emitNoise(world, k.x, k.y, 40, 'gun', k.owner); // 0.66：警察、保全、平民聽得到（潛入的時候開槍就響）
 }
 
 // 地上的子彈盒：走過去自動撿（每一把槍補上限的 25%；子彈是滿的就不撿）
@@ -942,14 +946,14 @@ function escapeTick(world, dt) {
 export function heistPay(world) {
   const hs = world.hs;
   const left = world.players.some((p) => p.dead || (p.downed && !inZone(hs, p.x, p.y))) || [...(hs.gone?.values() ?? [])].some((g) => g.caught);
-  return Math.round(securedValue(hs) * (left ? 1 : 1 + HEIST.allOut));
+  return Math.round(securedValue(hs) * (left ? 1 : 1 + HEIST.allOut) * stealthPayMul(hs)); // 0.66：沒響警報多 30%、殺了平民扣錢
 }
 
 function finish(world, won) {
   const hs = world.hs;
   const pay = won ? heistPay(world) : 0;
   const bags = securedCount(hs);
-  const xp = bags * XP.bag + (hs.survived ?? 0) * XP.wave + (won ? XP.win[world.mapId] ?? 0 : 0); // 經驗值（0.65）：每個人一樣；撐過的波數（打到一半的那一波不算）
+  const xp = bags * XP.bag + (hs.survived ?? 0) * XP.wave + (won ? (XP.win[world.mapId] ?? 0) + (hs.alarm ? 0 : STEALTH.xp) : 0); // 經驗值（0.65）：每個人一樣；撐過的波數（打到一半的那一波不算）
   hs.over = { won, pay, bags, xp };
   hs.overAt = world.time;
   hs.phase = 'over';
@@ -966,10 +970,12 @@ function finish(world, won) {
 }
 
 // 目標建築裡還有沒有這種地物
-function mapHas(world, blk) {
+// 大樓裡有幾格是這幾種地物
+function mapCount(world, ...blks) {
   const b = world.hs.building;
-  for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (world.map.getBlock(x, y) === blk) return true;
-  return false;
+  let n = 0;
+  for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (blks.includes(world.map.getBlock(x, y))) n++;
+  return n;
 }
 
 // 搶劫的目標清單（畫面左上角）：[文字, 完成了沒]
@@ -977,19 +983,25 @@ export function objectives(world) {
   const hs = world.hs;
   if (!hs) return [];
   const out = [];
-  const map = world.map;
-  if (world.mapId === 'heist_jewelry') {
-    let left = 0;
-    for (let y = hs.building.y; y < hs.building.y + hs.building.h; y++) for (let x = hs.building.x; x < hs.building.x + hs.building.w; x++) if (map.getBlock(x, y) === B.DISPLAY) left++;
-    out.push([`打破珠寶櫃（${hs.cases - left}/${hs.cases}）`, left === 0]);
-    const s = hs.drills.find((d) => d.kind === 'safe');
-    if (s) out.push([s.done ? '保險櫃鑽開了' : s.placed ? `鑽保險櫃 ${Math.floor((s.t / s.need) * 100)}%${s.jam ? '（卡住了）' : ''}` : '鑽開後面房間的保險櫃', s.done]);
-  } else {
-    const door = hs.hasCard || !mapHas(world, B.CARDDOOR); // 炸開了也算
+  // 每張地圖有的才列：門禁卡、金庫（銀行）、名牌包的架子（百貨公司）、珠寶櫃、保險櫃
+  if (hs.card) {
+    const door = hs.hasCard || !mapCount(world, B.CARDDOOR); // 炸開了也算
     out.push([hs.hasCard ? '拿到門禁卡了' : door ? '門禁門炸開了' : '找門禁卡（經理辦公室）', door]);
-    const v = hs.drills.find((d) => d.kind === 'vault');
-    if (v) out.push([v.done ? '金庫門鑽開了' : v.placed ? `鑽金庫門 ${Math.floor((v.t / v.need) * 100)}%${v.jam ? '（卡住了）' : ''}` : '在金庫門裝鑽頭', v.done]);
   }
+  const v = hs.drills.find((d) => d.kind === 'vault');
+  if (v) out.push([v.done ? '金庫門打開了' : v.placed ? `鑽金庫門 ${Math.floor((v.t / v.need) * 100)}%${v.jam ? '（卡住了）' : ''}` : hs.code ? '知道密碼了：到金庫門輸入' : hs.alarm ? '在金庫門裝鑽頭' : '金庫門裝鑽頭（或問經理密碼）', v.done]);
+  const shelves = mapCount(world, B.SHELF, B.SHELF_EMPTY);
+  if (shelves) {
+    const left = mapCount(world, B.SHELF);
+    out.push([`拿名牌包（${shelves - left}/${shelves} 架）`, left === 0]);
+  }
+  if (hs.cases) {
+    const left = mapCount(world, B.DISPLAY);
+    out.push([`打破珠寶櫃（${hs.cases - left}/${hs.cases}）`, left === 0]);
+  }
+  const s = hs.drills.find((d) => d.kind === 'safe');
+  if (s) out.push([s.done ? '保險櫃鑽開了' : s.placed ? `鑽保險櫃 ${Math.floor((s.t / s.need) * 100)}%${s.jam ? '（卡住了）' : ''}` : `鑽開${world.mapId === 'heist_mall' ? '現金室' : '後面房間'}的保險櫃`, s.done]);
+  if (!hs.alarm) out.push([`潛入中：沒響警報多 ${Math.round(STEALTH.bonus * 100)}%${hs.pagers.length ? `　呼叫器響了 ${Math.ceil(Math.min(...hs.pagers.map((g) => g.t)))} 秒` : ''}`, false]);
   const n = securedCount(hs);
   out.push([`搬上車 ${n}/${hs.minBags} 袋（${securedValue(hs).toLocaleString()} 元）`, n >= hs.minBags]);
   if (canEscape(hs)) out.push(['大家都到車旁邊就出發（搬越多賺越多）', false]);

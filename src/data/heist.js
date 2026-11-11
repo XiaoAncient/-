@@ -4,7 +4,7 @@ import { F } from '../sim/tiles.js';
 // 錢（贓款）、武器庫、職業都是搶劫自己的，存在存檔的 heist 裡；主遊戲的倉庫、身上的裝備帶不進去。
 // 邏輯在 src/sim/heist.js，地圖在 src/sim/mapgen_heist.js。數值集中在這裡，調平衡只改這個檔案。
 
-export const HEIST_MAPS = ['heist_jewelry', 'heist_bank'];
+export const HEIST_MAPS = ['heist_jewelry', 'heist_bank', 'heist_mall'];
 
 // 職業：出發前選一個。dep：帶的部署物（B 放下）　passive：免費的被動技能（說明）
 export const CLASSES = {
@@ -62,6 +62,7 @@ export const BAGS = {
   money: { name: '錢袋', value: 6000, speed: 0.9, sprint: true, throw: 6 },
   jewel: { name: '珠寶袋', value: 3000, speed: 0.95, sprint: true, throw: 6.5 },
   gold: { name: '金條袋', value: 12000, speed: 0.65, sprint: false, throw: 3.5 },
+  goods: { name: '名牌包', value: 2500, speed: 0.95, sprint: true, throw: 6.5 }, // 0.66 百貨公司
 };
 export const BAG_KINDS = Object.keys(BAGS);
 
@@ -89,6 +90,23 @@ export const POLICE = {
   hunt: 2.5, // 沒在交戰的警察每隔幾秒重新找一次玩家在哪裡
 };
 export const POLICE_TYPES = ['cop', 'swat', 'heavy', 'hsniper'];
+
+// 潛入（0.66）：
+//   mask 戴面具要幾秒（M；沒戴面具不能開槍、拿東西，員工區以外的地方沒人會懷疑你）
+//   pager 保全在警報響之前死了，呼叫器響 pager 秒，要有人按住 E pagerHold 秒回，不然警報響；一局最多回 pagers 次（再多一個就直接響）
+//   tie 按住 E 幾秒把平民綁起來（綁了不會報警）　call 平民發現你之後幾秒打電話報警（跑出去也會報）　civSee 平民看多遠
+//   cam 監視器：range 看多遠、cone 視野角度、sweep 左右轉幾度、speed 轉多快、fill 近距離幾秒看清楚（越遠越慢）、broken 打壞幾台保全室就會發現（保全室的電腦沒被動過）
+//   console 保全室的電腦按住 E 幾秒（監視器重播畫面：這一局都看不到）　code 綁了經理之後按住 E 幾秒問出金庫密碼　vault 金庫門輸入密碼要幾秒
+//   smash 打破珠寶櫃、拿名牌包的聲音　bodies 保全、平民看到屍體就響　bonus 沒響警報就撤離多幾成　civPenalty 每殺一個平民扣幾成（最多 civMax）　xp 沒響警報多的經驗值
+export const STEALTH = {
+  mask: 1, pager: 12, pagerHold: 2.5, pagers: 2, tie: 1.2, call: 8, civSee: 10,
+  cam: { range: 11, cone: 70, sweep: 45, speed: 0.4, fill: 1.4 }, broken: 2,
+  console: 3, code: 2, vault: 3, smash: 16, bonus: 0.3, civPenalty: 0.05, civMax: 0.5, xp: 1500,
+};
+
+// 按住 E 的種類（連線送第幾個）、畫面上的名字
+export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問金庫密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入金庫密碼' };
+export const HOLD_KINDS = Object.keys(HOLD_NAMES);
 
 // 鑽頭：time 鑽幾秒　jams 會卡住幾次（隨機）　fix 卡住了按住 E 幾秒修好　place 按住 E 幾秒裝上去
 export const DRILL = { place: 1.5, fix: 2, noise: 30 };
@@ -120,15 +138,15 @@ export const HEIST_LAYOUTS = {
       x: 17, y: 5, floor: F.WOOD,
       rows: [
         '##########D###########',
-        '#....#..........#k..k#',
+        '#....#..........#k..Q#',
         '#.Z..D..........D..g.#',
         '#....#..........#....#',
         '######..........######',
         '#..J...J......J...J..#',
-        '#....................#',
+        '#.....u........u.....#',
         '#......CC......CC....#',
         '#..J...J......J...J..#',
-        '#.........g..........#',
+        '#.........g....u.....#',
         '####WWW##DD##WWW######',
       ],
     },
@@ -144,6 +162,9 @@ export const HEIST_LAYOUTS = {
     drill: { time: 45, jams: [1, 2] },
     safeBags: ['jewel', 'jewel', 'money'],
     guards: 2,
+    // 0.66 潛入：監視器 [x, y, 面向（度）]（牆上，照模板的位置）、員工區 [x, y, 寬, 高]（沒戴面具進去也會被懷疑）
+    cameras: [[0, 6, 0], [21, 8, 180], [12, 0, 90]],
+    restricted: [[1, 1, 4, 3], [17, 1, 4, 3]], // 保險櫃的房間、後面的辦公室（中間是展示區）
   },
   heist_bank: {
     name: '銀行', w: 70, h: 52,
@@ -160,26 +181,26 @@ export const HEIST_LAYOUTS = {
       x: 18, y: 6, floor: F.CONCRETE,
       rows: [
         '##################################',
-        '#M.M.M.M.M.M###k......k#k.......k#',
+        '#M.M.M.M.M.M###k......k#k.......Q#',
         '#...........###...h....#....h....#',
-        '#G.G.....G.G###........#.........#',
+        '#G.G.....G.G###..n.....#.........#',
         '#...........###k.......#........k#',
         '#M.........M######D#########D#####',
         '#...........###..................#',
-        '#M.........M###........g.........#',
+        '#M.........M###....u...g....u....#',
         '######VV#######..................D',
         '#.............#..................#',
         '#.............K..................#',
         '#.............#..................#',
         '###############CCCCCCCCCCCCCCDCCC#',
         '#................................#',
-        '#................................#',
+        '#....u...........u...............#',
         '#....#......................#....#',
         '#................................#',
         '#.........g..........g...........#',
         '#................................#',
         '#....#......................#....#',
-        '#................................#',
+        '#..........u.........u...........#',
         '#................................#',
         '#................................#',
         '####WWW###WWW##DDDD###WWW###WWW###',
@@ -198,6 +219,67 @@ export const HEIST_LAYOUTS = {
     money: [6, 8],
     gold: [2, 3],
     guards: 3,
+    cameras: [[0, 14, 15], [33, 14, 165], [33, 10, 180], [7, 12, 270]],
+    restricted: [[1, 1, 32, 11]],
+  },
+  // 0.66：百貨公司（打烊前：西邊名牌精品的架子一架一袋名牌包、東邊珠寶櫃、後場現金室的保險櫃；卸貨區在後面）
+  heist_mall: {
+    name: '百貨公司', w: 72, h: 52,
+    open: [
+      [28, 2, 30, 8, F.ASPHALT], // 後面的卸貨區
+      [10, 2, 18, 4, F.CONCRETE], // 後巷
+      [10, 2, 6, 34, F.CONCRETE], // 西邊的小路
+      [56, 2, 6, 34, F.CONCRETE], // 東邊的小路
+      [0, 36, 72, 2, F.CONCRETE], // 人行道
+      [0, 38, 72, 6, F.ASPHALT], // 大街
+      [0, 44, 72, 2, F.CONCRETE],
+      [33, 46, 6, 6, F.ASPHALT], // 南邊的巷子
+    ],
+    building: {
+      x: 16, y: 10, floor: F.WOOD,
+      rows: [
+        '#############################D##########',
+        '#Q......k#k...Z...k#k.................k#',
+        '#..g.....#.........#.....u.............#',
+        '#........#.........#...................#',
+        '#........#....u....#...................#',
+        '####D#########D#############D###########',
+        '#......................................#',
+        '#..............g.......................#',
+        '###################D####################',
+        '#......................................#',
+        '#.S..S..S..............................#',
+        '#..........u..................J...J....#',
+        '#.............#..........#.............#',
+        '#.S..S..S..............................#',
+        '#..........................u...........#',
+        '#.................CCCC........J...J....#',
+        '#.S..S..S..............................#',
+        '#...................g...............u..#',
+        '#......................................#',
+        '#.S..S........#..........#....J...J....#',
+        '#......................................#',
+        '#...................u..................#',
+        '#.....u................................#',
+        '#......................................#',
+        '#......................................#',
+        '###WWW###WWW######DDDD######WWW###WWW###',
+      ],
+    },
+    covers: [[8, 39, 'v'], [48, 40, 'v'], [60, 38, 'v'], [32, 5, 'x'], [33, 5, 'x'], [28, 45, 'T'], [50, 45, 'T'], [2, 40, 'x'], [2, 41, 'x'], [69, 40, 'x'], [69, 41, 'x']],
+    vans: [
+      { x: 40, y: 3, zone: [37, 2, 47, 9] },
+      { x: 20, y: 39, zone: [18, 38, 26, 43] },
+    ],
+    police: [[0.5, 40.5], [71.5, 40.5], [35.5, 51.5], [12.5, 2.5]],
+    snipers: [[3.5, 45], [68.5, 45]],
+    alarm: 30, assault: 95, rest: 28,
+    minBags: 5,
+    drill: { time: 60, jams: [1, 2] },
+    safeBags: ['money', 'money', 'money'],
+    guards: 3,
+    cameras: [[0, 12, 0], [39, 12, 180], [24, 25, 270], [39, 6, 180], [9, 3, 0]],
+    restricted: [[1, 1, 38, 7]],
   },
 };
 
@@ -220,6 +302,10 @@ export function heistLoadout(save) {
 }
 
 // 存檔裡搶劫的部分（錢、買過的東西、選的裝備、紀錄）：壞掉的換成新的
+// 0.66 換掉的技能（同一層）：輕裝 → 躲藏、閃身 → 呼叫器。舊存檔點過的直接換成新的（點數、花的錢都不會不見）
+const RENAMED = { g_light: 'g_hide', g_evade: 'g_pager' };
+const renameSkills = (s) => (s && typeof s === 'object' && !Array.isArray(s) ? Object.fromEntries(Object.entries(s).map(([k, v]) => [Object.hasOwn(RENAMED, k) ? RENAMED[k] : k, v])) : s);
+
 export function cleanHeistSave(v) {
   const o = v && typeof v === 'object' ? v : {};
   const own = (list, ok) => [...new Set((Array.isArray(list) ? list : []).filter(ok))];
@@ -233,7 +319,7 @@ export function cleanHeistSave(v) {
   if (pick.armor && !armor.includes(pick.armor)) pick.armor = STARTER.armor;
   const n = (x) => (Number.isInteger(x) && x >= 0 ? Math.min(x, 1e9) : 0);
   const xp = n(o.xp);
-  return { cash: n(o.cash), guns, armor: armor.sort((a, b) => a - b), pick, runs: n(o.runs), wins: n(o.wins), best: n(o.best), xp, skills: cleanSkills(o.skills, levelOf(xp).level) };
+  return { cash: n(o.cash), guns, armor: armor.sort((a, b) => a - b), pick, runs: n(o.runs), wins: n(o.wins), best: n(o.best), xp, skills: cleanSkills(renameSkills(o.skills), levelOf(xp).level) };
 }
 
 // 武器庫：買（贓款夠、還沒有）。kind：primary、secondary、armor（key 是等級）。回傳錯誤訊息（成功是 null）
@@ -273,7 +359,7 @@ export function heistEquip(save, kind, key) {
 // 經驗值：每一場搬上車一袋 XP.bag、撐過一波 XP.wave、成功再多 XP.win（照地圖）。升到下一級要 xpNeed(等級)。
 // 每一級 1 個技能點（等級 1 就有 1 點，滿級 MAX_LEVEL 點）
 export const MAX_LEVEL = 40;
-export const XP = { bag: 300, wave: 250, win: { heist_jewelry: 1500, heist_bank: 3000 } };
+export const XP = { bag: 300, wave: 250, win: { heist_jewelry: 1500, heist_bank: 3000, heist_mall: 2200 } };
 export function xpNeed(level) {
   return 1000 + 250 * (level - 1);
 }
@@ -340,11 +426,11 @@ export const SKILL_TREES = {
   ],
   ghost: [
     { id: 'g_dodge', tier: 1, name: '靈巧', text: ['閃過子彈 +5%', '閃過子彈 +10%'], mods: [{ dodge: 0.05 }, { dodge: 0.1 }] },
-    { id: 'g_light', tier: 1, name: '輕裝', text: ['沒穿或穿 1～2 級防彈衣：走路、跑步快 10%', '快 15%、體力 +50%（一樣要穿得輕）'], mods: [{ lightSpeed: 0.1 }, { lightSpeed: 0.15, stamina: 0.5 }] },
+    { id: 'g_hide', tier: 1, name: '躲藏', text: ['保全、平民、監視器發現你的速度慢 25%', '慢 50%'], mods: [{ detect: 0.25 }, { detect: 0.5 }] },
     { id: 'g_sil', tier: 1, name: '消音專家', text: ['消音的槍傷害 +20%', '消音的槍傷害 +40%'], mods: [{ dmgSup: 0.2 }, { dmgSup: 0.4 }] },
     { id: 'g_run', tier: 2, name: '衝刺', text: ['跑步快 10%', '跑步快 20%'], mods: [{ sprint: 0.1 }, { sprint: 0.2 }] },
     { id: 'g_knife', tier: 2, name: '刀鋒', text: ['近戰傷害 ×2', '近戰傷害 ×3'], mods: [{ melee: 1 }, { melee: 2 }] },
-    { id: 'g_evade', tier: 2, name: '閃身', text: ['跑步的時候閃過子彈再 +10%', '再 +20%'], mods: [{ runDodge: 0.1 }, { runDodge: 0.2 }] },
+    { id: 'g_pager', tier: 2, name: '呼叫器', text: ['回呼叫器、綁平民的時間少一半', '時間少一半、呼叫器多回 2 次'], mods: [{ pagerFast: 0.5 }, { pagerFast: 0.5, pagers: 2 }] },
     { id: 'g_phantom', tier: 3, name: '幻影', text: ['護甲早 1 秒開始回', '早 1.5 秒開始回'], mods: [{ regen: 1 }, { regen: 1.5 }] },
     { id: 'g_ecm', tier: 3, name: '干擾大師', text: ['干擾器多撐 6 秒', '多撐 12 秒、範圍 +50%'], mods: [{ ecmTime: 6 }, { ecmTime: 12, ecmRadius: 0.5 }] },
     { id: 'g_crit', tier: 3, name: '致命', text: ['爆頭機率 +10%', '爆頭機率 +20%'], mods: [{ headshot: 0.1 }, { headshot: 0.2 }] },

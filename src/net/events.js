@@ -134,7 +134,7 @@ const S = {
   zotCall: { kind: 'otStaff', x: 'pos', y: 'pos' }, // AI wang 叫一個同事（小 Boss）來加班
   zotEnd: { how: 'otEnd', down: 'bool' }, // 加班結束：pay 薪資單、leave 下班了
   // 搶劫模式（0.64）
-  hsAlarm: {}, // 警報響了
+  hsAlarm: { why: 'n' }, // 警報響了（why：為什麼，stealth.js 的 ALARM_WHY）
   hsPhase: { phase: 'n', wave: 'n' }, // 突擊、喘息開始（phase：heist.js 的 HS_PHASES 第幾個）
   hsSecure: { id: 'id', kind: 'bagKind', n: 'n', x: 'pos', y: 'pos' }, // 一袋搬上車（n：一共幾袋）
   hsOpen: { x: 'pos', y: 'pos' }, // 金庫門、保險櫃鑽開了
@@ -153,10 +153,19 @@ const S = {
   hsThrow: { id: 'id', x: 'pos', y: 'pos' }, // 丟袋子
   hsDodge: { id: 'id', x: 'pos', y: 'pos' }, // 幽靈閃過一發子彈
   hsEcm: { x: 'pos', y: 'pos' }, // 干擾器發出一陣干擾
+  // 0.66 潛入
+  hsMask: { id: 'id' }, // 自己戴好面具了
+  hsPager: { x: 'pos', y: 'pos' }, // 保全的呼叫器響了（屍體在哪裡）
+  hsPagerOk: { id: 'id', n: 'n', max: 'n' }, // 回了呼叫器（n：這一局回了幾次、max：最多幾次）
+  hsTie: { id: 'id', x: 'pos', y: 'pos' }, // 把平民綁起來
+  hsScream: { id: 'id', x: 'pos', y: 'pos' }, // 平民尖叫、跑去報警
+  hsCamDead: { x: 'pos', y: 'pos' }, // 監視器被打壞
+  hsLoop: { id: 'id' }, // 保全室的電腦：監視器重播畫面
+  hsCode: { id: 'id' }, // 問出金庫密碼
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);

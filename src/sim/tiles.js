@@ -77,6 +77,9 @@ export const B = {
   DISPLAY_BROKEN: 58, // 打破的珠寶櫃
   CARDDOOR: 59, // 門禁門（有門禁卡按 E 打開）
   VAN: 60, // 逃亡車
+  CONSOLE: 61, // 保全室的電腦（0.66：按住 E 讓監視器重播畫面）
+  SHELF: 62, // 名牌包的架子（0.66：按住 E 拿一袋名牌包）
+  SHELF_EMPTY: 63, // 拿空的架子
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -137,6 +140,9 @@ export const BLOCK_INFO = [
   { name: '打破的珠寶櫃', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
   { name: '門禁門', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
   { name: '逃亡車', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '保全室的電腦', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '名牌包的架子', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
+  { name: '空的架子', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）

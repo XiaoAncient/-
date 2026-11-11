@@ -410,6 +410,11 @@ export const ENEMIES = {
     ammoTier: { 2: 100 },
     grenades: 0,
   },
+  // 0.66 潛入：平民（不是用槍的人，AI 在 src/sim/heist.js 的 updateCivilian）。civ：看到戴面具的人、員工區裡的人就跑去報警；按住 E 綁起來
+  civilian: {
+    name: '平民', civ: true, noLoot: true, hp: 60, radius: 0.3,
+    desc: '搶劫模式：銀樓、銀行、百貨公司裡的客人、員工（銀行經理身上有金庫密碼）。看到戴面具的人（或員工區裡的人）會尖叫、跑去報警，幾秒後警報就響；按住 E 把他綁起來就不會報警。殺了要扣錢。',
+  },
   hsniper: {
     name: '警察狙擊手', human: true, hp: 90, skill: 'sniper', noLoot: true, police: true,
     desc: '搶劫模式：第二波開始，站在大街的兩頭用狙擊鏡掃。被他盯上時身上有紅色的紅外線，瞄滿才開槍：聽到槍聲、看到紅線就躲。',

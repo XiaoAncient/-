@@ -625,6 +625,12 @@ export class Sound {
       else if (ev.type === 'hsCard' || ev.type === 'hsCardDoor' || ev.type === 'hsFix') this.cardBeep();
       else if ((ev.type === 'hsBag' || ev.type === 'hsDep' || ev.type === 'hsUse' || ev.type === 'hsAmmo') && ev.id === p.id) this.racked();
       else if (ev.type === 'hsEcm') this.ecmPulse(world, ev, p);
+      // 0.66 潛入：呼叫器、平民尖叫、綁人、戴面具、重播畫面、問出密碼、監視器被打壞
+      else if (ev.type === 'hsPager') this.pagerBuzz();
+      else if (ev.type === 'hsScream') this.civScream(world, ev, p);
+      else if ((ev.type === 'hsTie' || ev.type === 'hsMask') && ev.id === p.id) this.racked();
+      else if (ev.type === 'hsLoop' || ev.type === 'hsCode' || ev.type === 'hsPagerOk') this.cardBeep();
+      else if (ev.type === 'hsCamDead') this.shatter(world, ev, p);
       else if (ev.type === 'hsOver') ev.won ? this.pickupJingle('double') : this.sadTrombone();
       else if (ev.type === 'zpowerOff') this.powerOff();
       else if (ev.type === 'zjump') this.jumpDrop(world, ev, p);
@@ -1479,6 +1485,19 @@ export class Sound {
   jamBeep(world, ev, p) {
     const s = this.spatial(world, ev.x, ev.y, p, 60) ?? { vol: 0.5, pan: 0, wet: 0.2 };
     for (const at of [0, 0.22]) this.tone(s, 'square', 520, 520, 0.14, Math.max(0.04, s.vol * 0.08), 2500, at);
+  }
+
+  // 呼叫器：嗶嗶嗶（大家都聽得到，要趕快去回）
+  pagerBuzz() {
+    const s = { vol: 1, pan: 0, wet: 0.1 };
+    for (const at of [0, 0.18, 0.36, 0.9, 1.08, 1.26]) this.tone(s, 'square', 1320, 1320, 0.1, 0.05, 5000, at);
+  }
+
+  // 平民尖叫（看到你、要跑去報警）
+  civScream(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.voice(s, { f0: 620, f1: 1.25, dur: 0.9, v: 'a', v2: 'e', rat: 0, vib: 7, vibD: 0.05, br: 0.35, lp: 4200, vol: 0.2, fm: 1.3 });
   }
 
   // 刷門禁卡、修好鑽頭：短短的「嗶」

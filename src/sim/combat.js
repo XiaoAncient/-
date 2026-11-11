@@ -15,6 +15,7 @@ import { otDamage } from './overtime.js';
 import { stimMul, hasStim } from './stims.js';
 import { sameTeam } from './entity.js';
 import { heistAbsorb, heistDowned, heistOut, heistPen, heistRevived } from './heist.js';
+import { heistWallHit } from './stealth.js';
 import { HEIST } from '../data/heist.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
@@ -390,7 +391,8 @@ function flyBullet(world, b, step) {
   let target = null;
   for (const o of world.entities) {
     if (o.id === b.shooter || o.dead || o.hp === undefined || b.through?.includes(o.id)) continue;
-    if ((world.zm || world.hs) && o.kind === 'player' && b.shooterKind === 'player' && !(world.zm?.ot?.ff > 0)) continue; // 殭屍模式、搶劫模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住；加班回合「公司和諧是不好的」的時候例外）
+    if ((world.zm || world.hs) && o.kind === 'player' && b.shooterKind === 'player' && !(world.zm?.ot?.ff > 0)) continue;
+    if (world.hs && o.kind === 'npc' && b.shooterKind === 'npc') continue; // 搶劫模式：警察、保全的子彈穿過其他警察和平民（不會互打、不會打死平民） // 殭屍模式、搶劫模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住；加班回合「公司和諧是不好的」的時候例外）
     // 目標剛好走進子彈所在位置也算命中
     const t = Math.hypot(o.x - b.x, o.y - b.y) < o.radius ? 0 : rayCircle(b.x, b.y, b.dx, b.dy, o.x, o.y, o.radius);
     if (t >= 0 && t < dist) {
@@ -412,6 +414,7 @@ function flyBullet(world, b, step) {
     return b.left > 1e-6 && flyBullet(world, b, Math.min(step - dist, b.left));
   }
   if (wall.hit) {
+    if (world.hs) heistWallHit(world, wall.tx, wall.ty, b.dx, b.dy); // 搶劫模式：打到監視器（牆上那一格；從背面打不到）
     if (wall.barrier) damageBarrier(world, wall.tx, wall.ty, (b.dmg ?? 10) * (b.dmgMul ?? 1)); // 打在沙袋上：扣耐久
     emitNoise(world, b.x, b.y, NOISE.impact, 'impact', b.shooter);
     world.events.push({ type: 'bulletEnd', x: b.x, y: b.y, hit: 'wall' });

@@ -17,6 +17,7 @@ import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
 import { heistUse, heistHold, placeDeploy, throwBag, heistSelfRevive } from './heist.js';
+import { maskUp } from './stealth.js';
 import { HEIST } from '../data/heist.js';
 import { cleanPing, doPing } from './ping.js';
 import { hasRoomFor, isFree, slotsLeft } from './stash.js';
@@ -46,6 +47,7 @@ export function sanitizeInput(input) {
     ammoPressed: i.ammoPressed === true,
     healPressed: i.healPressed === true,
     placePressed: i.placePressed === true, // 殭屍模式：B 放機槍塔
+    maskPressed: i.maskPressed === true, // 搶劫模式：M 戴面具
     ping: cleanPing(i.ping), // 標記（滑鼠中鍵）
     throw: typeof i.throw === 'string' && THROW_KINDS.includes(i.throw) ? i.throw : null, // G 手榴彈、F 煙霧彈、V 閃光彈、X 汽油彈
     slot: i.slot === 0 || i.slot === 1 || i.slot === 2 || i.slot === 3 ? i.slot : -1, // 3：殭屍模式「多帶一把槍」和背上那把交換
@@ -98,11 +100,14 @@ export function updatePlayer(world, p, rawInput, dt) {
   if (input.reloadPressed) startReload(world, p);
   if (input.ammoPressed) cycleAmmo(world, p);
   if (p.throwCd > 0) p.throwCd -= dt;
-  // 搶劫模式（0.64）：背著贓款袋的時候 G 是丟袋子
+  // 搶劫模式（0.64）：背著贓款袋的時候 G 是丟袋子。0.66：沒戴面具不能丟東西、放部署物（M 戴面具）
+  const bare = Boolean(world.hs) && !p.hsMasked;
+  if (world.hs && input.maskPressed) maskUp(world, p);
   if (input.throw && world.hs && p.hsBag !== null && input.throw === 'frag') throwBag(world, p, input.aimX, input.aimY);
-  else if (input.throw) throwItem(world, p, input.throw, input.aimX, input.aimY);
+  else if (input.throw && !bare) throwItem(world, p, input.throw, input.aimX, input.aimY);
   if (input.placePressed && world.zm) placeTurret(world, p); // 殭屍模式：B 放機槍塔
-  if (input.placePressed && world.hs) placeDeploy(world, p); // 搶劫模式：B 放部署物（醫療包、彈藥包、砲塔、干擾器）
+  if (input.placePressed && world.hs && !bare) placeDeploy(world, p); // 搶劫模式：B 放部署物（醫療包、彈藥包、砲塔、干擾器）
+  if (bare && (input.throw || input.placePressed || input.firePressed)) world.events.push({ type: 'notice', id: p.id, text: '還沒戴面具：按 M 戴上（戴了就是搶匪）' });
   if (input.healPressed) {
     const uid = quickHealChoice(p);
     if (uid !== null) startUse(world, p, uid);
@@ -138,7 +143,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   else if (p.fireBuffer > 0) p.fireBuffer -= dt;
   const cw = currentWeapon(p);
   const cm = currentMelee(p);
-  if ((!world.safehouse || inRange(world, p)) && (cm || (cw && !p.sprinting))) {
+  if ((!world.safehouse || inRange(world, p)) && !bare && (cm || (cw && !p.sprinting))) { // 搶劫模式沒戴面具不能開槍、揮刀
     const want = p.fireBuffer > 0 || (input.fireHeld && (cm !== null || cw.def.auto));
     if (want) {
       if (p.using) cancelUse(p); // 開槍、揮砍會中斷治療

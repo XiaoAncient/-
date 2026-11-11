@@ -47,7 +47,12 @@ MAPS.heist_jewelry = {
 MAPS.heist_bank = {
   id: 'heist_bank', name: '搶劫：銀行', w: HEIST_LAYOUTS.heist_bank.w, h: HEIST_LAYOUTS.heist_bank.h, spawns: [], extracts: [], raidTime: Infinity, heist: true, scavKeys: [],
   desc: '搶劫模式：市區的銀行。經理辦公室拿門禁卡、打開金庫走廊，金庫門要鑽 2 分鐘；裡面是錢袋和很重的金條。',
-  notes: ['門禁卡在其中一間經理辦公室（每一局不一樣）', '金庫門：裝鑽頭鑽 2 分鐘，會卡住好幾次', '金條很重：背著走得慢、不能跑，丟不遠', '搬 4 袋上車就可以走'],
+  notes: ['門禁卡在其中一間經理辦公室（每一局不一樣）', '金庫門：裝鑽頭鑽 2 分鐘，會卡住好幾次（潛入：綁起經理問出金庫密碼，不用鑽）', '金條很重：背著走得慢、不能跑，丟不遠', '搬 4 袋上車就可以走'],
+};
+MAPS.heist_mall = {
+  id: 'heist_mall', name: '搶劫：百貨公司', w: HEIST_LAYOUTS.heist_mall.w, h: HEIST_LAYOUTS.heist_mall.h, spawns: [], extracts: [], raidTime: Infinity, heist: true, scavKeys: [],
+  desc: '搶劫模式（0.66）：打烊前的百貨公司。名牌精品的架子一架一袋名牌包、珠寶櫃、後場現金室的保險櫃；保全室的電腦可以讓監視器重播畫面。',
+  notes: ['架子按住 E 拿一袋名牌包；珠寶櫃按住 E 打破', '現金室的保險櫃：裝鑽頭鑽 1 分鐘', '搬 5 袋上車就可以走'],
 };
 
 // 一般的地圖（出發、輪流、地圖桌）：不含殭屍模式、搶劫模式

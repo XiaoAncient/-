@@ -6,12 +6,19 @@ import { findInteractable } from '../src/sim/containers.js';
 import { B } from '../src/sim/tiles.js';
 import { WEAPONS, MELEE, AMMO } from '../src/data/items.js';
 import { PLAYER, SIM_DT, GAME_VERSION } from '../src/config.js';
-import { HEIST, BAGS, DEPLOYS, STARTER, SKILLS, SKILL_TREES, TIER_NEED, MAX_LEVEL, XP, HEIST_LAYOUTS, levelOf, xpNeed, cleanSkills, cleanHeistSave, heistLearn, heistRespec, skillCost, skillPoints, heistLoadout, cleanPick } from '../src/data/heist.js';
+import { HEIST, BAGS, DEPLOYS, STARTER, STEALTH, SKILLS, SKILL_TREES, TIER_NEED, MAX_LEVEL, XP, HEIST_LAYOUTS, levelOf, xpNeed, cleanSkills, cleanHeistSave, heistLearn, heistRespec, skillCost, skillPoints, heistLoadout, cleanPick } from '../src/data/heist.js';
 import { skillMods, heistOut, heistPen, placeDeploy, addBag, throwBag, soundAlarm, ammoNeeds, objectives } from '../src/sim/heist.js';
 import { GameServer } from '../src/net/server.js';
 import { createMirror, applySnapshot } from '../src/net/client.js';
 
 // 0.65：搶劫模式的等級、技能樹（四棵樹 × 3 層 × 3 個技能，基本、精通）
+
+// 0.66：搶劫要先戴面具才能碰東西（測試裡的人一開始就戴好）
+const addP = (w, opts) => {
+  const q = addPlayer(w, opts);
+  q.hsMasked = true;
+  return q;
+};
 
 const step = (w, n = 1, inp = emptyInput()) => {
   for (let i = 0; i < n; i++) stepWorld(w, inp);
@@ -20,7 +27,11 @@ const secs = (s) => Math.ceil(s / SIM_DT);
 const all = (ids, lv = 2) => Object.fromEntries(ids.map((id) => [id, lv]));
 // 一棵樹全部精通（18 點）
 const fullTree = (tree) => all(SKILL_TREES[tree].map((s) => s.id));
-const heist = (map, skills = {}, extra = {}) => createWorld(4242, null, { map, heist: { ...STARTER, ...extra, skills } });
+const heist = (map, skills = {}, extra = {}) => {
+  const w = createWorld(4242, null, { map, heist: { ...STARTER, ...extra, skills } });
+  w.player.hsMasked = true;
+  return w;
+};
 const cop = (w) => w.entities.find((e) => e.kind === 'npc');
 const count = (p, id) => p.inv.filter((it) => it.id === id).reduce((n, it) => n + it.n, 0);
 const put = (p, x, y, fx = x, fy = y + 1) => {
@@ -93,7 +104,7 @@ test('指揮官的樹：急救包、醫療包、扶人快、倒地撐久、搶�
   {
     const t = heist('heist_jewelry', fullTree('mastermind'));
     const q = t.player;
-    addPlayer(t, { name: '隊友', heist: STARTER });
+    addP(t, { name: '隊友', heist: STARTER });
     for (let i = 0; i < HEIST.downs + 2; i++) {
       dealDamage(t, q, 1e5, cop(t), WEAPONS.pistol_service);
       assert.ok(q.downed && !q.dead, `第 ${i + 1} 次倒地`);
@@ -107,7 +118,7 @@ test('指揮官的樹：急救包、醫療包、扶人快、倒地撐久、搶�
   placeDeploy(w, p);
   assert.equal(w.hs.deps[0].uses, DEPLOYS.medbag.uses + 4);
   // 倒地撐久；被有「搶救」的人扶起來：無敵、護甲回滿
-  const mate = addPlayer(w, { name: '隊友', heist: STARTER });
+  const mate = addP(w, { name: '隊友', heist: STARTER });
   mate.hp = 1;
   dealDamage(w, mate, 999, cop(w), WEAPONS.pistol_service);
   assert.ok(mate.downed);
@@ -133,7 +144,7 @@ test('指揮官的樹：急救包、醫療包、扶人快、倒地撐久、搶�
   // 不屈：倒地 3 秒後 H 自己爬起來（有隊友站著也可以），一局 2 次
   const s = heist('heist_jewelry', fullTree('mastermind'));
   const sp = s.player;
-  addPlayer(s, { name: '隊友', heist: STARTER });
+  addP(s, { name: '隊友', heist: STARTER });
   sp.hp = 1;
   dealDamage(s, sp, 999, cop(s), WEAPONS.pistol_service);
   step(s, 1, { ...emptyInput(), healPressed: true });
@@ -250,7 +261,7 @@ test('技術員的樹：鑽頭改裝、步槍、砲塔改裝、自動修復、�
   assert.ok(!d.jam, '10 秒後自己修好');
 });
 
-test('幽靈的樹：靈巧、輕裝、消音、衝刺、刀鋒、閃身、幻影、干擾大師、致命', () => {
+test('幽靈的樹：靈巧、躲藏、消音、衝刺、刀鋒、呼叫器、幻影、干擾大師、致命', () => {
   const w = heist('heist_bank', fullTree('ghost'), { cls: 'ghost', armor: 1 });
   const p = w.player;
   const g = w.entities.find((e) => e.type === 'guard');
@@ -258,21 +269,18 @@ test('幽靈的樹：靈巧、輕裝、消音、衝刺、刀鋒、閃身、幻�
   assert.equal(heistOut(w, p, g, WEAPONS.smg_worn, {}), 1, '不是消音的');
   assert.equal(heistOut(w, p, g, MELEE.melee_knife, { melee: true }), 3, '刀鋒 ×3');
   assert.equal(p.sprintMul, 1.2);
-  assert.equal(p.staminaMax, PLAYER.staminaMax * 1.5);
-  assert.equal(p.hsSpeed, 1.15, '輕裝');
-  // 閃避：站著 10% + 10%，跑步再 +20%
+  assert.equal(p.staminaMax, PLAYER.staminaMax);
+  assert.equal(p.detectMul, 0.5, '躲藏：被發現的速度慢一半');
+  assert.equal(p.hsMods.pagerFast, 0.5, '呼叫器：回呼叫器、綁人快一半');
+  assert.equal(p.hsMods.pagers, 2);
+  // 閃避：幽靈 10% + 靈巧 10%
   let r = 0.19;
   w.rng.float = () => r;
   dealDamage(w, p, 10, cop(w), WEAPONS.pistol_service);
   assert.equal(p.hsArmor, p.hsArmorMax, '0.19 < 20%：閃過');
-  r = 0.3;
+  r = 0.21;
   dealDamage(w, p, 10, cop(w), WEAPONS.pistol_service);
-  assert.ok(p.hsArmor < p.hsArmorMax, '站著：沒閃過');
-  p.sprinting = true;
-  const a = p.hsArmor;
-  dealDamage(w, p, 10, cop(w), WEAPONS.pistol_service);
-  assert.equal(p.hsArmor, a, '跑步：40%');
-  p.sprinting = false;
+  assert.ok(p.hsArmor < p.hsArmorMax, '0.21：沒閃過');
   delete w.rng.float;
   // 幻影：早 1.5 秒開始回
   p.hsArmor = 0;
@@ -327,7 +335,7 @@ test('連線：帶的技能房主照樣檢查（亂送的拿掉）；部署物�
   const z = room.world.hs.van.zone;
   Object.assign(pa, { x: z.x0 + 1.5, px: z.x0 + 1.5, y: z.y0 + 1.5, py: z.y0 + 1.5 });
   for (let i = 0; i < 160; i++) srv.tick();
-  assert.equal(pa.result.xp, 3 * XP.bag + 2 * XP.wave + XP.win.heist_jewelry);
+  assert.equal(pa.result.xp, 3 * XP.bag + 2 * XP.wave + XP.win.heist_jewelry + STEALTH.xp, '沒響警報：多潛入的經驗');
   const end = [...a.inbox].reverse().find((m) => m.t === 's' && m.me?.res);
   applySnapshot(mirror, end);
   assert.equal(mirror.player.result.xp, pa.result.xp);
@@ -340,7 +348,7 @@ test('審查修正：自己爬起來不算搶救；不屈被抓回來不會補�
   const w = heist('heist_bank', cleanSkills(both));
   const p = w.player;
   assert.ok(p.hsMods.saveInvuln && p.hsSelfRev > 0);
-  addPlayer(w, { name: '隊友', heist: STARTER });
+  addP(w, { name: '隊友', heist: STARTER });
   p.hp = 1;
   dealDamage(w, p, 999, cop(w), WEAPONS.pistol_service);
   step(w, secs(3.1));
@@ -390,6 +398,7 @@ test('審查修正：加入的人看得到炸藥專家的提示；部署物的�
   srv.message(link, JSON.stringify({ t: 'start' }));
   const room = srv.rooms.get('heist_bank');
   const pa = link.sess.player;
+  pa.hsMasked = true;
   placeDeploy(room.world, pa);
   for (let i = 0; i < 2; i++) srv.tick();
   const w = inbox.find((m) => m.t === 'w');

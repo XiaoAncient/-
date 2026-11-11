@@ -661,7 +661,7 @@ function heistStart() {
   raidKills = 0;
   heistEndAt = 0;
   heistPaid = false;
-  hud.toast(`搶劫：${HEIST_LAYOUTS[world.mapId]?.name ?? ''}　開槍、被保全看到就會響警報。搬夠 ${world.hs.minBags} 袋到逃亡車旁邊就能走（B 放部署物、E 撿袋子、G 丟袋子）`, '#e8c84a', 6);
+  hud.toast(`搶劫：${HEIST_LAYOUTS[world.mapId]?.name ?? ''}　沒戴面具只是客人，M 戴上面具才能動手（被看到、被拍到、槍聲就會響警報）。搬夠 ${world.hs.minBags} 袋到逃亡車旁邊就能走（B 放部署物、E 撿袋子、G 丟袋子）`, '#e8c84a', 7);
 }
 
 // 安全屋的搶劫準備：職業、武器庫（贓款買槍、防彈衣）
@@ -1741,6 +1741,19 @@ function runAutotest() {
         const e = spawnEnemy(world, ['cop', 'swat', 'heavy'][i % 3], p.x + 3 + (i % 3) * 1.2, p.y - 2 + Math.floor(i / 3) * 1.2, Math.PI);
         if (e) Object.assign(e, { frozen: true, police: true });
       }
+      // 0.66 潛入：hsmask=1 戴著面具、hsseen=比例 被發現到幾成（第一台監視器也是）、hspager=1 身邊一個響著的呼叫器、
+      // hstie=1 最近的平民綁起來、hsloop=1 監視器重播畫面
+      if (params.get('hsmask') === '1') p.hsMasked = true;
+      if (params.has('hsseen')) {
+        p.hsSeen = Math.max(0, Math.min(1, num('hsseen', 0.5)));
+        if (hs.cams[0]) Object.assign(hs.cams[0], { detect: p.hsSeen, target: p.id });
+      }
+      if (params.get('hspager') === '1') hs.pagers.push({ id: -9, x: p.x + 2, y: p.y + 1, t: 8 });
+      if (params.get('hstie') === '1') {
+        const civ = world.entities.filter((e) => e.civ && !e.dead).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+        if (civ) civ.civState = 'tied';
+      }
+      if (params.get('hsloop') === '1') hs.looped = true;
       refillAmmo(world, p, 1);
     }
     if (Number.isFinite(num('rt', NaN)) && !world.safehouse && !world.test && !world.zm) world.time = Math.max(0, num('rt', 0)); // rt=秒（0.62）：這一局已經過了幾秒（看下水道重新計時、直升機飛走）

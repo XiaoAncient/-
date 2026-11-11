@@ -21,7 +21,8 @@ import { SPECIAL_KINDS } from '../data/specials.js';
 import { TRACER_CALS } from '../data/tracers.js';
 import { lampFx } from '../sim/light.js';
 import { HS_PHASES, DEP_KINDS } from '../sim/heist.js';
-import { BAG_KINDS, CLASS_IDS } from '../data/heist.js';
+import { ALARM_WHY } from '../sim/stealth.js';
+import { BAG_KINDS, CLASS_IDS, HOLD_KINDS } from '../data/heist.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
@@ -55,9 +56,9 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
-const ID_EVENTS = new Set(['hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hsSmash', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
+const ID_EVENTS = new Set(['hsMask', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
+const GLOBAL_EVENTS = new Set(['hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const POS_EVENTS = new Set(['hsTie', 'hsScream', 'hsSmash', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -806,11 +807,14 @@ export class GameHost {
       me.hdp = p.hsDep ? DEP_KINDS.indexOf(p.hsDep) : -1;
       me.hdn = p.hsDep ? p.hsDepN ?? 1 : 0; // 0.65：部署物還剩幾個、最多倒地幾次、自己爬起來幾次（不屈）、散佈的倍率（準星）
       me.hdm = p.hsDownMax ?? 3;
+      me.mk = p.hsMasked ? 1 : 0; // 0.66：戴面具了沒、戴到一半（剩幾秒）、被發現到幾成
+      if (p.hsMaskT > 0) me.mt = r3(p.hsMaskT);
+      me.sn = r3(p.hsSeen ?? 0);
       me.hsv = p.hsSelfRev ?? 0;
       me.hsr = r3(p.hsSpread ?? 1);
       if (p.hsMods?.c4) me.hc4 = p.hsMods.c4; // 炸藥專家（門禁門的提示）
       me.hb = p.hsBag ?? -1;
-      if (p.hsHold) me.hh = [p.hsHold.kind === 'hscase' ? 1 : p.hsHold.kind === 'hsc4' ? 2 : 0, r3(Math.min(1, p.hsHold.t / p.hsHold.need))];
+      if (p.hsHold) me.hh = [Math.max(0, HOLD_KINDS.indexOf(p.hsHold.kind)), r3(Math.min(1, p.hsHold.t / p.hsHold.need))];
       me.hv = r3(p.hsSpeed ?? 1);
       if (p.hsNoSprint) me.hn = 1;
     }
@@ -874,6 +878,13 @@ function encodeHeist(world) {
     pk: hs.pickups.slice(0, 32).map((k) => [r3(k.x), r3(k.y)]),
     es: r3(hs.escapeT),
     ov: hs.over ? [hs.over.won ? 1 : 0, hs.over.pay, hs.over.bags] : null,
+    // 0.66 潛入：呼叫器（位置、還剩幾秒）、監視器（面向、打壞了、看到幾成；位置照種子自己算）、重播畫面、金庫密碼、殺了幾個平民、警報為什麼響
+    pg: (hs.pagers ?? []).slice(0, 8).map((g) => [r3(g.x), r3(g.y), r3(Math.max(0, g.t))]),
+    cm: (hs.cams ?? []).map((c) => [r3(c.angle), c.dead ? 1 : 0, r3(c.detect)]),
+    lp: hs.looped ? 1 : 0,
+    kc: hs.code ? 1 : 0,
+    ck: hs.civKilled ?? 0,
+    wy: Math.max(0, ALARM_WHY.indexOf(hs.why ?? '')),
   };
 }
 
@@ -920,6 +931,11 @@ export function encodeEntity(e) {
     if (e.vanish > 0) o.vn = 1; // 消失在霧裡（只畫一點影子）
     if (e.otSkill && !e.otSkill.done) o.os = 1; // 加班回合：AI wang 結巴（準備出招）
     if (e.ot && !e.dead) o.oh = otPct(e); // 加班回合：頭上的血條（0～100）
+    if (e.civ) { // 搶劫模式的平民（0.66）：1 綁起來了、2 趴著；經理（金庫密碼）
+      if (e.civState === 'tied') o.td = 1;
+      else if (e.civState === 'down') o.td = 2;
+      if (e.manager) o.mg = 1;
+    }
   } else {
     o.nm = e.name;
     if (e.crouching) o.cr = 1; // 蹲著（外觀）
@@ -927,6 +943,7 @@ export function encodeEntity(e) {
     o.cl = e.color ?? 0; // 顏色（data/players.js）
     if (e.pinned) o.pn = 1; // 被纏人屍抓住（殭屍模式）
     if (e.hooked) o.hd = 1; // 被勾人屍勾住（殭屍模式）
+    if (e.hsMasked) o.mk = 1; // 搶劫模式：戴著面具
   }
   return o;
 }

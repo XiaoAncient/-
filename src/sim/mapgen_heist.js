@@ -8,7 +8,7 @@ import { HEIST_LAYOUTS } from '../data/heist.js';
 // 回傳的 heist 是這一局的配置（src/sim/heist.js 照這個開局；加入的人用同一個種子算出一模一樣的）
 
 const BLOCKS = {
-  '#': B.WALL, W: B.WINDOW, D: B.DOOR, C: B.COUNTER, k: B.CABINET, J: B.DISPLAY, V: B.VAULT, Z: B.HSAFE, K: B.CARDDOOR,
+  '#': B.WALL, W: B.WINDOW, D: B.DOOR, C: B.COUNTER, k: B.CABINET, J: B.DISPLAY, V: B.VAULT, Z: B.HSAFE, K: B.CARDDOOR, Q: B.CONSOLE, S: B.SHELF,
 };
 export const VAN = { w: 3, h: 2 };
 
@@ -28,7 +28,7 @@ export function generateHeist(id, seed) {
     }
   }
   const b = L.building;
-  const spots = { M: [], G: [], h: [], g: [] };
+  const spots = { M: [], G: [], h: [], g: [], u: [], n: [] }; // u 平民、n 經理（0.66）
   let vault = null;
   let safe = null;
   const cases = [];
@@ -75,6 +75,13 @@ export function generateHeist(id, seed) {
   if (L.gold) for (const s of pickSome(spots.G, rng.int(L.gold[0], L.gold[1]))) loot.push({ kind: 'gold', ...s });
   const card = spots.h.length ? spots.h[rng.int(0, spots.h.length - 1)] : null;
   const guards = pickSome(spots.g, L.guards ?? spots.g.length).map((s) => ({ ...s, type: 'guard', angle: rng.range(-Math.PI, Math.PI) }));
+  // 0.66 潛入：平民（經理身上有金庫密碼）、監視器（牆上那一格、面向）、員工區
+  const civs = [...spots.u.map((s) => ({ ...s })), ...spots.n.map((s) => ({ ...s, manager: true }))];
+  const cams = (L.cameras ?? []).map(([lx, ly, deg]) => {
+    const a = (deg * Math.PI) / 180;
+    return { tx: b.x + lx, ty: b.y + ly, x: b.x + lx + 0.5 + Math.cos(a) * 0.55, y: b.y + ly + 0.5 + Math.sin(a) * 0.55, base: a };
+  });
+  const restricted = (L.restricted ?? []).map(([lx, ly, w, h]) => ({ x0: b.x + lx, y0: b.y + ly, x1: b.x + lx + w, y1: b.y + ly + h }));
   const spawn = free[0] ?? { x: zx0 + 0.5, y: zy0 + 0.5 };
   return {
     map,
@@ -82,7 +89,7 @@ export function generateHeist(id, seed) {
     npcSpawns: guards,
     buildings: [{ x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length, name: L.name }],
     landmarks: [{ name: L.name, x: b.x + b.rows[0].length / 2, y: b.y - 1 }],
-    heist: { van, spawns: free.slice(0, 8), drills, loot, card, cases, building: { x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length } },
+    heist: { van, spawns: free.slice(0, 8), drills, loot, card, cases, civs, cams, restricted, building: { x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length } },
   };
 }
 

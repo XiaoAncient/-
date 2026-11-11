@@ -24,6 +24,7 @@ import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM } from './zombies.js';
 import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave } from './heist.js';
+import { updateCivilian } from './stealth.js';
 import { freeColor } from '../data/players.js';
 
 // 遊戲世界（純邏輯）：只吃「輸入指令」，不碰畫面和鍵盤。
@@ -47,6 +48,7 @@ export function emptyInput() {
     ammoPressed: false, // 切換子彈種類
     healPressed: false, // 快速治療
     placePressed: false, // 殭屍模式：按 B 放機槍塔
+    maskPressed: false, // 搶劫模式（0.66）：按 M 戴面具
     ping: null, // 標記（滑鼠中鍵）：{ k 哪一種, x, y }
     throw: null, // 丟投擲物：'frag' 手榴彈、'smoke' 煙霧彈
     slot: -1, // 切換武器（0 = 主武器，1 = 副武器，2 = 近戰武器）
@@ -294,7 +296,7 @@ const SCAV_KEY_CHANCE = 0.03;
 // 測試房間、搶劫模式的警察（heist.js）：在 (x, y) 叫一個敵人出來（主遊戲的敵人；殭屍模式的殭屍用 zombies.js 的 testZombie）。
 // 身上的東西照平常擲（開局時的額外掉落也是；用測試房間自己的亂數，不動到 world.rng）
 export function spawnEnemy(world, type, x, y, angle = 0) {
-  if (!Object.hasOwn(ENEMIES, type) || ENEMIES[type].horde) return null;
+  if (!Object.hasOwn(ENEMIES, type) || ENEMIES[type].horde || ENEMIES[type].civ) return null;
   const def = ENEMIES[type];
   world.testRng ??= new Rng((world.seed + 2468) >>> 0);
   const rng = world.testRng;
@@ -371,6 +373,7 @@ export function addPlayer(world, opts = {}) {
   if (hs) {
     heistPlayer(p, opts.heist); // 職業、護甲條、部署物
     heistRejoin(world, p); // 離開又回來的：倒地次數、部署物、被抓了照舊
+    if (world.hs.alarm) p.hsMasked = true; // 警報響了才進來：直接戴著面具
   }
   world.players.push(p);
   world.events.push({ type: 'join', id: p.id, name: p.name });
@@ -542,6 +545,7 @@ export function stepWorldMulti(world, inputs) {
   for (const e of world.entities) {
     if (e.kind === 'npc' && !e.frozen) { // frozen：測試房間叫出來「站著不動」的敵人
       if (e.horde) updateZombie(world, e, SIM_DT);
+      else if (e.civ) updateCivilian(world, e, SIM_DT); // 搶劫模式的平民（stealth.js）
       else if (e.beast) updateBeast(world, e, SIM_DT);
       else updateNpc(world, e, SIM_DT);
     }

@@ -37,7 +37,7 @@ test('伺服器：三張地圖、殭屍模式、搶劫模式一起開；查詢�
   const i = q.last('i');
   assert.ok(q.closed, '查詢完就斷線');
   const rooms = cleanRooms(i.rooms);
-  assert.deepEqual(rooms.map((r) => r.id), ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank']);
+  assert.deepEqual(rooms.map((r) => r.id), ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank', 'heist_mall']);
   const lefts = rooms.filter((r) => ['forest', 'mine', 'city'].includes(r.id)).map((r) => Math.round(r.left));
   assert.equal(new Set(lefts).size, 3, `剩餘時間錯開：${lefts}`);
   assert.ok(lefts.every((l) => l >= JOIN_MIN_LEFT), '一開始每一張都進得去');

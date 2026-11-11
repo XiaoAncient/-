@@ -121,7 +121,7 @@ test('敵人：每一種都叫得出來（在面前），無敵時打不死，�
   const p = world.player;
   world.test.god = true;
   const made = TEST_ENEMIES.map((t) => spawnTestEnemy(world, p, t));
-  assert.equal(TEST_ENEMIES.length, Object.values(ENEMIES).filter((d) => !d.horde).length);
+  assert.equal(TEST_ENEMIES.length, Object.values(ENEMIES).filter((d) => !d.horde && !d.civ).length, '平民只有搶劫模式有（0.66）');
   made.forEach((e, i) => {
     assert.ok(e, TEST_ENEMIES[i]);
     assert.equal(e.type, TEST_ENEMIES[i]);

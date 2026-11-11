@@ -184,7 +184,7 @@ export class Menu {
           info.className = 'sv-info';
           const full = r.players >= r.max;
           const go = { action: 'netGo', i: String(i), room: r.id };
-          if (r.id === 'heist_jewelry' || r.id === 'heist_bank') {
+          if (r.id.startsWith('heist_')) {
             // 搶劫模式（0.64）：和殭屍模式一樣，第一個進去的是房長
             info.textContent = `搶劫模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.hw ? `第 ${r.hw} 波突擊` : '警報還沒響'}　${r.players}/${r.max} 人`;
             row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));

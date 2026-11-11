@@ -1,5 +1,5 @@
 import { ITEMS, AMMO, GEAR, MEDS, CALIBERS } from '../data/items.js';
-import { HEIST, CLASSES, CLASS_IDS, DEPLOYS, BAGS, HEIST_LAYOUTS, MAX_LEVEL, TIER_NEED, XP } from '../data/heist.js';
+import { HEIST, CLASSES, CLASS_IDS, DEPLOYS, BAGS, HEIST_LAYOUTS, MAX_LEVEL, TIER_NEED, XP, STEALTH } from '../data/heist.js';
 import { MAPS, MAP_IDS } from '../data/maps.js';
 import { armorResult, BLEED, BACKSTAB, CROUCH, DOWNED, FRACTURE } from '../sim/combat.js';
 import { EXTRACT_HOLD, RAID_TIME } from '../data/raid.js';
@@ -109,11 +109,12 @@ export function guidePage() {
   p('滑鼠中鍵：標記。點一下標記準星指的地方；按住跳出選單，往左「什麼？」、往下「需要支援」、往右「小心」、往上「有好東西」。合作的隊友看得到（地上、畫面邊緣、小地圖），各自為戰只有自己看得到。');
 
   h('搶劫模式');
-  p('像 Payday：2～4 個人一起搶銀樓、銀行，把贓款袋搬上逃亡車。和主遊戲完全分開：錢叫贓款、另外存；出發畫面的「搶劫準備」選職業、用贓款買槍和防彈衣（買了就是你的，死了也不會掉），身上的裝備帶不進去。子彈任務給。');
-  p(`流程：在逃亡車旁邊出生。開槍、被保全看到、裝鑽頭、打破珠寶櫃，警報就響；警察幾秒後到，接著一波一波突擊、中間喘息。銀樓：打破珠寶櫃（按住 E，一櫃一袋）、鑽開後面的保險櫃。銀行：經理辦公室拿門禁卡 → 開金庫走廊的門禁門 → 金庫門裝鑽頭（按住 E），卡住了要按住 E 修。搬夠了（銀樓 ${HEIST_LAYOUTS.heist_jewelry.minBags} 袋、銀行 ${HEIST_LAYOUTS.heist_bank.minBags} 袋），站著的人都在車旁邊 ${HEIST.escapeHold} 秒就出發。`);
+  p('像 Payday：2～4 個人一起搶銀樓、銀行、百貨公司，把贓款袋搬上逃亡車。和主遊戲完全分開：錢叫贓款、另外存；出發畫面的「搶劫準備」選職業、用贓款買槍和防彈衣（買了就是你的，死了也不會掉），身上的裝備帶不進去。子彈任務給。');
+  p(`流程：在逃亡車旁邊出生，一開始沒戴面具（只是客人，可以進去看看）。按 M 戴上面具（${STEALTH.mask} 秒）才能開槍、丟東西、放部署物、碰搶劫的東西。警報響了警察幾秒後到，接著一波一波突擊、中間喘息。銀樓：打破珠寶櫃（按住 E，一櫃一袋）、鑽開後面的保險櫃。銀行：經理辦公室拿門禁卡 → 開金庫走廊的門禁門 → 金庫門裝鑽頭（按住 E），卡住了要按住 E 修。百貨公司：精品區的架子（按住 E，一架一袋名牌包）、珠寶櫃、現金室的保險櫃。搬夠了（銀樓 ${HEIST_LAYOUTS.heist_jewelry.minBags} 袋、銀行 ${HEIST_LAYOUTS.heist_bank.minBags} 袋、百貨公司 ${HEIST_LAYOUTS.heist_mall.minBags} 袋），站著的人都在車旁邊 ${HEIST.escapeHold} 秒就出發。`);
+  p(`潛入（不響警報）：保全、平民、監視器只注意可疑的人（戴了面具、背著袋子、走進員工區），看到了頭上的 ？ 會慢慢變滿（左上角「被發現」）。警報會響：保全發現你、監視器拍到你一陣子、平民跑去報警（尖叫後 ${STEALTH.call} 秒，或跑出去）、聽到沒消音的槍聲、爆炸、保全或平民看到屍體、打壞 ${STEALTH.broken} 台監視器。平民：按住 E 綁起來就不會報警（殺了每個扣 ${Math.round(STEALTH.civPenalty * 100)}% 的錢）。保全死了呼叫器會響，${STEALTH.pager} 秒內到屍體旁邊按住 E 回（一局最多 ${STEALTH.pagers} 次）。保全室的電腦按住 E，監視器整局重播畫面（看不到你們）。銀行：把經理綁起來、按住 E 問出金庫密碼，就不用鑽（很安靜）。打破玻璃、裝鑽頭很大聲：聽到的人會來看、平民會跑。干擾器開著：監視器看不到、呼叫器的時間不會走、平民打不了電話。沒響警報就撤離：錢多 ${Math.round(STEALTH.bonus * 100)}%、經驗多 ${STEALTH.xp}。`);
   p(`贓款袋：E 背起來，走到車旁邊就搬上車；G 丟出去（櫃台、沙包飛得過去）。${Object.values(BAGS).map((b) => `${b.name} ${b.value.toLocaleString()} 元`).join('、')}；金條很重，背著不能跑、丟不遠。每個人都分到搬上車的全部；大家都上了車（沒有人被抓）多 ${Math.round(HEIST.allOut * 100)}%。`);
   p(`生命：被打到先扣藍色的護甲條，${HEIST.regenDelay} 秒沒被打到就回滿；血不會自己回（急救包 H、醫療包）。倒地之後還可以用手槍開槍；倒地 ${HEIST.downs} 次之後再倒就直接被捕（醫療包會把次數歸零）。沒有隊友站著的時候倒地，H 用急救包自己爬起來。被捕的人下一次喘息的時候回來（在隊友旁邊）；大家都被捕就失敗。`);
   p(`職業（B 放部署物，一局一個）：${CLASS_IDS.map((id) => `${CLASSES[id].name}：${DEPLOYS[CLASSES[id].dep].name}，${CLASSES[id].passive}`).join('；')}。`);
-  p(`等級、技能樹：每一場拿經驗值（搬上車一袋 ${XP.bag}、撐過一波 ${XP.wave}、成功再多 ${XP.win.heist_jewelry}～${XP.win.heist_bank}），一級 1 個技能點（最高 ${MAX_LEVEL} 級）。四棵技能樹（指揮官、執法者、技術員、幽靈）點數可以點任何一棵：每棵 3 層、每個技能基本、精通兩級，第 2 層要這棵樹先點 ${TIER_NEED[1]} 點、第 3 層 ${TIER_NEED[2]} 點；學一級要點數加贓款，重置技能錢全退。越好的槍、防彈衣要越高的等級才買得到。`);
+  p(`等級、技能樹：每一場拿經驗值（搬上車一袋 ${XP.bag}、撐過一波 ${XP.wave}、成功再多 ${XP.win.heist_jewelry}～${XP.win.heist_bank}、沒響警報再多 ${STEALTH.xp}），一級 1 個技能點（最高 ${MAX_LEVEL} 級）。四棵技能樹（指揮官、執法者、技術員、幽靈）點數可以點任何一棵：每棵 3 層、每個技能基本、精通兩級，第 2 層要這棵樹先點 ${TIER_NEED[1]} 點、第 3 層 ${TIER_NEED[2]} 點；學一級要點數加贓款，重置技能錢全退。越好的槍、防彈衣要越高的等級才買得到。`);
   return box;
 }

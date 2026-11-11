@@ -64,6 +64,9 @@ const BLOCK_COLOR = {
   [B.DISPLAY_BROKEN]: [90, 110, 120],
   [B.CARDDOOR]: [220, 90, 70],
   [B.VAN]: [90, 170, 255],
+  [B.CONSOLE]: [120, 200, 220],
+  [B.SHELF]: [230, 200, 110],
+  [B.SHELF_EMPTY]: [110, 90, 60],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
 // 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）

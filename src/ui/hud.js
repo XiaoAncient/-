@@ -1,6 +1,7 @@
 import { PLAYER } from '../config.js';
 import { objectives, HS_PHASES, DEP_KINDS } from '../sim/heist.js';
-import { HEIST, DEPLOYS, BAGS } from '../data/heist.js';
+import { HEIST, DEPLOYS, BAGS, STEALTH, HOLD_NAMES } from '../data/heist.js';
+import { maxPagers, inRestricted } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
@@ -101,6 +102,7 @@ export class Hud {
       <div class="hud-tl">
         <div class="bar"><div class="bar-fill stamina"></div></div>
         <span class="stance"></span>
+        <div class="hs-seen" hidden><span class="label">被發現</span><div class="bar seen"><div class="bar-fill seen-fill"></div></div></div>
       </div>
       <div class="hud-team" hidden></div>
       <div class="hud-hp">
@@ -156,7 +158,7 @@ export class Hud {
       <div class="hud-lowhp"></div>
       <div class="hud-blind"></div>
       <div class="hud-toast" hidden></div>
-      <div class="hud-hint">WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　中鍵 標記　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停</div>
+      <div class="hud-hint">${HINT}</div>
       <pre class="hud-debug" hidden></pre>`;
     const $ = (s) => root.querySelector(s);
     this.el = {
@@ -205,6 +207,8 @@ export class Hud {
       bossSubs: $('.boss-subs'),
       zmPerks: $('.zm-perks'),
       hsArmor: $('.hs-armor'),
+      hsSeen: $('.hs-seen'),
+      seenFill: $('.seen-fill'),
       armorFill: $('.armor-fill'),
       armorNum: $('.armor-num'),
       hsPanel: $('.hs-panel'),
@@ -227,6 +231,8 @@ export class Hud {
   // 換了一張地圖（或安全屋）：撤離點清單照這張地圖重做
   setWorld(world) {
     this.minimap.setWorld(world);
+    // 下面的按鍵提示：搶劫模式（0.66）多 M 戴面具、B 部署物，G 也是丟袋子
+    this.el.hint.textContent = world.hs ? `${HINT}　M 戴面具　B 部署物（背著袋子 G 丟袋子）` : HINT;
     this.extractDefs = extractDefs(world);
     this.el.extracts = this.extractDefs.map((e) => {
       const row = document.createElement('div');
@@ -483,11 +489,19 @@ export class Hud {
     const p = world.player;
     const hs = world.hs;
     const who = (id) => world.byId.get(id)?.name ?? '隊友';
-    if (ev.type === 'hsAlarm') this.toast(`警報響了！警察 ${hs.times.alarm} 秒後到`, '#ff4a3a', 3);
+    if (ev.type === 'hsAlarm') this.toast(`警報響了！${ALARM_TEXT[ev.why] ? `（${ALARM_TEXT[ev.why]}）` : ''}警察 ${hs.times.alarm} 秒後到`, '#ff4a3a', 3.5);
+    else if (ev.type === 'hsMask' && ev.id === p.id) this.toast('戴上面具了：現在可以開槍、拿東西，被看到就會被發現', '#e8d070', 2.5);
+    else if (ev.type === 'hsPager') this.toast(`保全的呼叫器響了！${STEALTH.pager} 秒內到屍體旁邊按住 E 回，不然警報會響`, '#ff8a3a', 3.5);
+    else if (ev.type === 'hsPagerOk') this.toast(`呼叫器回好了（這一局回了 ${ev.n} 次，最多 ${ev.max ?? maxPagers(world)} 次）`, '#7af098', 2.5);
+    else if (ev.type === 'hsScream') this.toast(`有平民看到你了！${STEALTH.call} 秒內把他綁起來（按住 E），不然他會報警`, '#ff8a3a', 3);
+    else if (ev.type === 'hsLoop') this.toast('監視器在重播畫面了：這一局監視器都看不到你們', '#7af098', 3);
+    else if (ev.type === 'hsCode') this.toast('問出金庫密碼了：到金庫門按住 E 輸入（不用鑽）', '#7af098', 3);
+    else if (ev.type === 'hsCamDead' && !hs.looped && !hs.alarm) this.toast(`打壞了一台監視器（打壞 ${STEALTH.broken} 台保全室就會發現）`, '#e8d070', 2.5);
+    else if (ev.type === 'hsTie' && ev.id === p.id) this.toast('綁起來了：他不會報警', '#d6cfbf', 1.4);
     else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'assault') this.toast(`第 ${ev.wave} 波突擊！警察衝進來了`, '#ff4a3a', 3);
     else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'break') this.toast(world.players.some((q) => q.dead) || world.team?.some((q) => q.state === 2) ? '喘息：警察退了一下，被抓的人回來了' : '喘息：警察退了一下（等一下還會再來）', '#8ad4f8', 3);
     else if (ev.type === 'hsSecure') this.toast(`${BAGS[ev.kind]?.name ?? '袋子'}搬上車了（一共 ${ev.n} 袋）${ev.n === hs.minBags ? '：可以走了！大家到車旁邊就出發' : ''}`, '#7af098', ev.n === hs.minBags ? 3.5 : 2);
-    else if (ev.type === 'hsOpen') this.toast(world.mapId === 'heist_bank' ? '金庫門鑽開了！把錢袋、金條搬上車' : '保險櫃鑽開了！', '#ffd24a', 3);
+    else if (ev.type === 'hsOpen') this.toast(world.mapId === 'heist_bank' ? '金庫門打開了！把錢袋、金條搬上車' : '保險櫃鑽開了！', '#ffd24a', 3);
     else if (ev.type === 'hsCard') this.toast(ev.id === p.id ? '拿到門禁卡了：去開金庫走廊的門禁門' : `${who(ev.id)} 拿到門禁卡了`, '#8ad4f8', 2.5);
     else if (ev.type === 'hsCardDoor') this.toast('門禁門打開了：金庫在走廊裡面', '#8ad4f8', 2.5);
     else if (ev.type === 'hsJam') this.toast('鑽頭卡住了！過去按住 E 修', '#ff8a4a', 3);
@@ -512,7 +526,8 @@ export class Hud {
     const el = this.el;
     const hs = world.hs;
     const t = Math.ceil(hs.timer);
-    const text = hs.phase === 'calm' ? '警報還沒響：準備好再動手'
+    const me = world.player;
+    const text = hs.phase === 'calm' ? (me.hsMasked ? '潛入中：還沒被發現' : '沒戴面具：M 戴上（戴了才能開槍、拿東西）')
       : hs.phase === 'arrive' ? `警報！警察 ${t} 秒後到`
         : hs.phase === 'assault' ? `第 ${hs.wave} 波突擊　${clock(t)}`
           : hs.phase === 'break' ? `喘息　${clock(t)} 後第 ${hs.wave + 1} 波`
@@ -521,6 +536,7 @@ export class Hud {
       el.time.textContent = text;
       el.time.classList.toggle('low', hs.phase === 'assault' || hs.phase === 'arrive');
       el.time.classList.toggle('zm-round', true);
+      el.time.classList.toggle('hs-calm', hs.phase === 'calm'); // 0.66：還沒響警報不用紅字
     });
     const list = objectives(world);
     this.set('hsPanel', JSON.stringify(list), () => {
@@ -840,7 +856,16 @@ export class Hud {
     const qsig = bar ? JSON.stringify([bar, bar.map((id) => (id ? countOf(p, id) : 0)), p.using?.id ?? null]) : '';
     this.set('quick', qsig, () => this.renderQuick(p, bar));
     const moving = Math.hypot(p.vx, p.vy) > 0.3;
-    const stance = p.dead ? '' : (p.sprinting ? '奔跑' : p.crouching ? '蹲下' : moving ? '行走' : '站立') + (p.aiming ? '・瞄準' : '');
+    const staff = world.hs && !p.hsMasked && inRestricted(world.hs, p.x, p.y) ? '・在員工區（會被懷疑）' : '';
+    const mask = world.hs && !world.hs.alarm && !p.dead ? (p.hsMasked ? '・戴著面具' : p.hsMaskT > 0 ? '・戴面具中…' : `・沒戴面具（M 戴上）${staff}`) : ''; // 搶劫模式（0.66）
+    const stance = p.dead ? '' : (p.sprinting ? '奔跑' : p.crouching ? '蹲下' : moving ? '行走' : '站立') + (p.aiming ? '・瞄準' : '') + mask;
+    // 被發現到幾成（保全、平民、監視器看你）
+    const seen = world.hs && !world.hs.alarm && !p.dead ? Math.round((p.hsSeen ?? 0) * 20) : 0;
+    this.set('hsSeen', seen, (v) => {
+      el.hsSeen.hidden = v <= 0;
+      el.seenFill.style.width = `${v * 5}%`;
+      el.seenFill.classList.toggle('low', v >= 14);
+    });
     this.set('stance', stance, (v) => {
       el.stance.textContent = v;
     });
@@ -956,7 +981,7 @@ export class Hud {
     const hold = !p.using && !reviving && world.hs && p.hsHold ? p.hsHold : null; // 搶劫模式：按住 E 裝鑽頭、修鑽頭、打破珠寶櫃、炸門
     this.set('using', p.using ? p.using.id : reviving ? '#revive' : pulling ? '#breaker' : hold ? `#${hold.kind}` : '', (v) => {
       el.use.hidden = !v;
-      el.useName.textContent = v === '#revive' ? '扶起隊友' : v === '#breaker' ? '拉電閘' : v === '#hscase' ? '打破珠寶櫃' : v === '#hsdrill' ? '鑽頭' : v === '#hsc4' ? '裝炸藥' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
+      el.useName.textContent = v === '#revive' ? '扶起隊友' : v === '#breaker' ? '拉電閘' : v.startsWith('#hs') ? HOLD_NAMES[v.slice(1)] ?? '' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
     });
     if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
     else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / reviveTime(p)) * 100)}%`;
@@ -1009,6 +1034,12 @@ export class Hud {
   }
 }
 
+// 畫面下面的按鍵提示
+const HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　中鍵 標記　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停';
+
+// 警報為什麼響（stealth.js 的 ALARM_WHY 的順序）
+const ALARM_TEXT = ['', '有人聽到槍聲', '保全發現你們', '監視器拍到你們', '平民報警了', '有人發現屍體', '呼叫器沒人回', '監視器壞太多台', '爆炸'];
+
 // 面前可以互動的東西的提示：「E 開門」「E 搜索 木箱」（world：這一局，殭屍模式要看自己身上帶的、誰的砲塔、有沒有停電）
 export function promptText(target, world) {
   if (!target) return '';
@@ -1035,7 +1066,14 @@ export function promptText(target, world) {
   else if (target.kind === 'hscard') text = 'E　拿門禁卡';
   else if (target.kind === 'hscdoor') text = target.has ? 'E　用門禁卡開門' : '門禁門：要門禁卡（在其中一間經理辦公室）';
   else if (target.kind === 'hsc4') text = `按住 E　用炸藥炸開門禁門（${target.t} 秒，很大聲）`;
-  else if (target.kind === 'hsdrill') text = target.state === 'fix' ? '按住 E　修鑽頭' : `按住 E　在${target.drill === 'vault' ? '金庫門' : '保險櫃'}裝鑽頭（很吵：警報會響）`;
+  // 潛入（0.66）
+  else if (target.kind === 'hstie') text = '按住 E　把他綁起來（就不會報警）';
+  else if (target.kind === 'hscode') text = '按住 E　問出金庫密碼';
+  else if (target.kind === 'hspager') text = `按住 E　回呼叫器（剩 ${Math.ceil(target.t)} 秒）`;
+  else if (target.kind === 'hsconsole') text = '按住 E　讓監視器重播畫面（這一局都看不到你們）';
+  else if (target.kind === 'hsshelf') text = '按住 E　拿一袋名牌包';
+  else if (target.kind === 'hsvault') text = '按住 E　輸入金庫密碼（不用鑽，很安靜）';
+  else if (target.kind === 'hsdrill') text = target.state === 'fix' ? '按住 E　修鑽頭' : `按住 E　在${target.drill === 'vault' ? '金庫門' : '保險櫃'}裝鑽頭（很吵：聽到的人會過來看）`;
   else if (target.kind === 'hscase') text = '按住 E　打破珠寶櫃（拿走一袋珠寶）';
   else if (target.kind === 'hsmed') text = `E　用醫療包：生命補滿、倒地次數歸零（還剩 ${target.uses} 次）`;
   else if (target.kind === 'hsammo') text = `E　用彈藥包：子彈補滿（還剩 ${target.uses} 次）`;

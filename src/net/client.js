@@ -19,7 +19,8 @@ import { SPECIAL_KINDS, SPECIALS } from '../data/specials.js';
 import { colorOf } from '../data/players.js';
 import { isNeedle } from '../sim/stims.js';
 import { HS_PHASES, DEP_KINDS } from '../sim/heist.js';
-import { BAG_KINDS, CLASS_IDS, DEPLOYS } from '../data/heist.js';
+import { ALARM_WHY } from '../sim/stealth.js';
+import { BAG_KINDS, CLASS_IDS, DEPLOYS, HOLD_KINDS } from '../data/heist.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 
@@ -125,6 +126,7 @@ function applyEntity(world, e, o) {
   if (e.kind === 'player') e.pinned = o.pn === 1 ? (e.pinned ?? {}) : null; // 被纏人屍抓住（畫面、提示用）
   if (e.kind === 'player') e.color = colorOf(o.cl, 1); // 顏色
   if (e.kind === 'player') e.hooked = o.hd === 1 ? (e.hooked ?? {}) : null; // 被勾人屍勾住
+  if (e.kind === 'player' && e !== world.player) e.hsMasked = o.mk === 1; // 搶劫模式：戴著面具
   const sw = Array.isArray(o.sw) && typeof o.sw[0] === 'string' && Object.hasOwn(MELEE, o.sw[0]) ? { weapon: o.sw[0], t: num(o.sw[1]), struck: true } : null;
   e.swing = sw;
   const dead = o.d === 1;
@@ -157,6 +159,9 @@ function applyEntity(world, e, o) {
     e.vanish = o.vn === 1 ? 1 : 0;
     e.otSkill = o.os === 1 ? {} : null; // AI wang 結巴（準備出招）
     e.otHp = Number.isInteger(o.oh) ? Math.max(0, Math.min(100, o.oh)) / 100 : 1; // 加班回合：頭上的血條
+    e.civ = type === 'civilian'; // 搶劫模式的平民（0.66）：綁起來了、趴著、經理
+    e.civState = o.td === 1 ? 'tied' : o.td === 2 ? 'down' : 'idle';
+    e.manager = o.mg === 1;
   } else if (typeof o.nm === 'string' && e !== world.player) {
     e.name = cleanName(o.nm);
   }
@@ -243,9 +248,12 @@ function applyMe(world, me) {
     p.hsDownMax = Math.max(0, Math.min(9, int(me.hdm, 3)));
     p.hsSelfRev = Math.max(0, Math.min(9, int(me.hsv, 0)));
     p.hsSpread = Math.max(0.5, Math.min(1, num(me.hsr, 1)));
+    p.hsMasked = me.mk === 1; // 0.66：戴面具了沒、戴到一半、被發現到幾成
+    p.hsMaskT = Math.max(0, Math.min(5, num(me.mt, 0)));
+    p.hsSeen = Math.max(0, Math.min(1, num(me.sn, 0)));
     p.hsMods = { c4: isNum(me.hc4) ? Math.max(0.5, Math.min(10, me.hc4)) : 0 }; // 只有提示用（技能的效果都在房主那邊算）
     p.hsBag = Number.isInteger(me.hb) && me.hb >= 0 ? me.hb : null;
-    p.hsHold = Array.isArray(me.hh) ? { kind: me.hh[0] === 1 ? 'hscase' : me.hh[0] === 2 ? 'hsc4' : 'hsdrill', f: Math.max(0, Math.min(1, num(me.hh[1]))) } : null;
+    p.hsHold = Array.isArray(me.hh) ? { kind: HOLD_KINDS[int(me.hh[0], 0)] ?? 'hsdrill', f: Math.max(0, Math.min(1, num(me.hh[1]))) } : null;
     p.hsSpeed = Math.max(0.3, Math.min(1.2, num(me.hv, 1)));
     p.hsNoSprint = me.hn === 1;
   }
@@ -385,6 +393,21 @@ export function applyHeist(world, h) {
   hs.pickups = (Array.isArray(h.pk) ? h.pk : []).filter((k) => Array.isArray(k) && isNum(k[0]) && isNum(k[1])).slice(0, 32).map(([x, y]) => ({ x: pos(x, 0, W), y: pos(y, 0, H) }));
   hs.escapeT = clamp(num(h.es), 0, 10);
   hs.over = Array.isArray(h.ov) ? { won: h.ov[0] === 1, pay: clamp(int(h.ov[1], 0), 0, 1e8), bags: clamp(int(h.ov[2], 0), 0, 999) } : null;
+  // 0.66 潛入：呼叫器（最多 8 個）、監視器（照順序，位置是自己算的）、重播畫面、金庫密碼、殺了幾個平民、警報為什麼響
+  hs.pagers = (Array.isArray(h.pg) ? h.pg : []).filter((g) => Array.isArray(g) && isNum(g[0]) && isNum(g[1])).slice(0, 8).map(([x, y, t], i) => ({ id: -1 - i, x: pos(x, 0, W), y: pos(y, 0, H), t: clamp(num(t), 0, 60) }));
+  if (Array.isArray(h.cm)) {
+    (hs.cams ?? []).forEach((c, i) => {
+      const a = h.cm[i];
+      if (!Array.isArray(a)) return;
+      c.angle = num(a[0], c.angle);
+      c.dead = a[1] === 1;
+      c.detect = clamp(num(a[2]), 0, 1);
+    });
+  }
+  hs.looped = h.lp === 1;
+  hs.code = h.kc === 1;
+  hs.civKilled = clamp(int(h.ck, 0), 0, 99);
+  hs.why = ALARM_WHY[int(h.wy, 0)] ?? '';
 }
 
 // 殭屍模式的狀態（host.js 的 encodeZombies）：一樣先檢查
@@ -711,7 +734,7 @@ export function queryServer(host, port, code, timeout = 3000) {
 }
 
 // 伺服器的房間清單（伺服器送來的：只收認得的地圖，數字都有上限）
-const ROOM_KEYS = ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank'];
+const ROOM_KEYS = ['forest', 'mine', 'city', 'asylum', 'heist_jewelry', 'heist_bank', 'heist_mall'];
 export function cleanRooms(list) {
   const out = [];
   for (const r of list.slice(0, 8)) {

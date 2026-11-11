@@ -24,7 +24,7 @@ const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
 const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
 import { hash2 } from '../sim/rng.js';
 import { securedCount } from '../sim/heist.js';
-import { DEPLOYS } from '../data/heist.js';
+import { DEPLOYS, STEALTH } from '../data/heist.js';
 import { buildSprites, makeCanvas, DECOR_CHANCE } from './sprites.js';
 import { Effects, drawDigits } from './effects.js';
 import { Pings } from './pings.js';
@@ -86,6 +86,7 @@ function lookOf(e) {
   if (e.kind === 'merchant') return 'trader';
   if (e.kind !== 'npc') return `pc${colorOf(e.color, 1)}`;
   if (e.type === 'armored' && (e.vestOff || e.vest === 0)) return 'armoredBare'; // 防彈衣被打壞了
+  if (e.type === 'civilian') return `civ${Math.abs(e.id) % 4}`; // 搶劫模式的平民：四種便服
   return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
 }
 
@@ -472,6 +473,7 @@ export class Renderer {
     for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.pinned && !e.dead) this.drawPinned(e, ox, oy);
     for (const e of [p, ...shown]) if (e && e.kind === 'player' && e.hooked && !e.dead) this.drawPinned(e, ox, oy, '255,150,60'); // 被勾人屍勾住：橘色
     if (world.hs) this.drawCarried([p, ...shown], (e) => (e === p ? [sx, sy, pa] : pos(e))); // 搶劫模式：背在身上的贓款袋
+    if (world.hs) this.drawHeistPeople([p, ...shown], (e) => (e === p ? [sx, sy, pa] : pos(e))); // 面具、綁起來的平民
 
     // 5) 樹與灌木（會蓋住角色邊緣，所以後畫），然後是煙霧（蓋住煙裡面、後面的人）
     this.drawFoliage(ox, oy, px, py);
@@ -1767,6 +1769,36 @@ export class Renderer {
     g.fillRect(X + 12, Y + 9, 2, 1);
   }
 
+  // 保全室的電腦（0.66）：桌上幾台螢幕
+  drawConsole(g, X, Y) {
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X + 1, Y + 11, 15, 5);
+    g.fillStyle = '#4a3a2a';
+    g.fillRect(X, Y + 8, 16, 6);
+    g.fillStyle = '#1a1c20';
+    for (const sx of [1, 6, 11]) g.fillRect(X + sx, Y + 2, 4, 5);
+    g.fillStyle = '#4a8a9a';
+    for (const sx of [2, 7, 12]) g.fillRect(X + sx, Y + 3, 2, 3);
+  }
+
+  // 名牌包的架子（0.66）：木架上幾個顏色不同的包；拿空的只剩架子
+  drawShelf(g, X, Y, full, x, y) {
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X + 1, Y + 12, 15, 4);
+    g.fillStyle = '#6a4a2a';
+    g.fillRect(X + 1, Y + 3, 14, 10);
+    g.fillStyle = '#8a643a';
+    g.fillRect(X + 1, Y + 7, 14, 1);
+    if (!full) return;
+    const cols = ['#c83a3a', '#e8d070', '#3a6ac8', '#2a2a2a', '#e8a0b8', '#5ab070'];
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = cols[Math.floor(hash2(x * 3 + i, y, 77) * cols.length)];
+      g.fillRect(X + 2 + i * 4, Y + 4, 3, 3);
+      g.fillStyle = cols[Math.floor(hash2(x, y * 3 + i, 78) * cols.length)];
+      g.fillRect(X + 2 + i * 4, Y + 9, 3, 3);
+    }
+  }
+
   // 逃亡車（3 × 2 格的廂型車）：看左右、上下是不是車，畫車尾（後門）、車頭（擋風玻璃）、車頂
   drawVan(g, X, Y, map, x, y) {
     const L = map.getBlock(x - 1, y) === B.VAN;
@@ -2089,6 +2121,13 @@ export class Renderer {
             break;
           case B.VAN:
             this.drawVan(g, X, Y, map, x, y);
+            break;
+          case B.CONSOLE:
+            this.drawConsole(g, X, Y);
+            break;
+          case B.SHELF:
+          case B.SHELF_EMPTY:
+            this.drawShelf(g, X, Y, b === B.SHELF, x, y);
             break;
           default:
             break;
@@ -2580,6 +2619,7 @@ export class Renderer {
         ctx.fillRect(x + 2, y - 3, 1, 1);
       }
     }
+    for (const c of hs.cams ?? []) this.drawCam(c, hs, ox, oy);
     for (const d of hs.drills) if (d.placed && !d.done) this.drawDrill(d, ox, oy);
     for (const k of hs.pickups) {
       const x = Math.round(k.x * TILE - ox);
@@ -2595,12 +2635,41 @@ export class Renderer {
     for (const b of hs.bags) if (b.carrier === null) this.drawBag(b.kind, b.x * TILE - ox, b.y * TILE - oy);
   }
 
+  // 監視器（0.66）：牆上的小盒子、紅燈；看得到的時候畫一片淡淡的視野（看到人越久越紅）。重播畫面了是藍燈、打壞了冒煙
+  drawCam(c, hs, ox, oy) {
+    const ctx = this.ctx;
+    const x = Math.round(c.x * TILE - ox);
+    const y = Math.round(c.y * TILE - oy);
+    if (!c.dead && !hs.looped && !hs.alarm) {
+      const C = STEALTH.cam;
+      const half = (C.cone * Math.PI) / 360;
+      ctx.save();
+      ctx.fillStyle = `rgba(${Math.round(200 + 55 * c.detect)},${Math.round(200 - 160 * c.detect)},${Math.round(120 - 100 * c.detect)},${(0.06 + 0.16 * c.detect).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, C.range * TILE, c.angle - half, c.angle + half);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(c.angle);
+    ctx.fillStyle = c.dead ? '#2a2a2a' : '#c8ccd2';
+    ctx.fillRect(-3, -2, 6, 4);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(2, -1, 2, 2);
+    ctx.restore();
+    ctx.fillStyle = c.dead ? '#3a3a3a' : hs.looped || hs.alarm ? '#4a8ad6' : this.frame % 40 < 20 ? '#ff3a2a' : '#7a1a14';
+    ctx.fillRect(x - 1, y - 1, 2, 2);
+  }
+
   // 贓款袋：錢袋（灰）、珠寶袋（深紅）、金條袋（黃）
   drawBag(kind, x, y) {
     const ctx = this.ctx;
     const X = Math.round(x);
     const Y = Math.round(y);
-    const col = kind === 'gold' ? ['#8a6a1a', '#d8b040'] : kind === 'jewel' ? ['#4a1a22', '#8a3040'] : ['#3a3c3a', '#5e625c'];
+    const col = kind === 'gold' ? ['#8a6a1a', '#d8b040'] : kind === 'jewel' ? ['#4a1a22', '#8a3040'] : kind === 'goods' ? ['#2a2a40', '#e8d070'] : ['#3a3c3a', '#5e625c'];
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fillRect(X - 4, Y + 1, 9, 4);
     ctx.fillStyle = col[0];
@@ -2611,6 +2680,27 @@ export class Renderer {
     ctx.fillRect(X - 1, Y - 5, 2, 2);
     ctx.fillStyle = kind === 'gold' ? '#fff0a0' : kind === 'jewel' ? '#ffb0c0' : '#9ae08a';
     ctx.fillRect(X - 1, Y, 2, 2);
+  }
+
+  // 戴著面具的人（臉上一塊白色的面具、兩個黑眼洞）、綁起來（黃色束帶）、趴著的平民
+  drawHeistPeople(list, at) {
+    const ctx = this.ctx;
+    for (const e of list) {
+      if (!e || e.dead) continue;
+      const [x, y, a] = at(e);
+      if (e.kind === 'player' && e.hsMasked) {
+        const hx = x + Math.cos(a) * 2;
+        const hy = y + Math.sin(a) * 2;
+        ctx.fillStyle = '#e8e2d4';
+        ctx.fillRect(Math.round(hx) - 2, Math.round(hy) - 2, 4, 4);
+        ctx.fillStyle = '#1a1a1a';
+        ctx.fillRect(Math.round(hx) - 1, Math.round(hy) - 1, 1, 1);
+        ctx.fillRect(Math.round(hx) + 1, Math.round(hy) - 1, 1, 1);
+      } else if (e.civ && (e.civState === 'tied' || e.civState === 'down')) {
+        ctx.fillStyle = e.civState === 'tied' ? '#f0d040' : 'rgba(255,255,255,0.5)';
+        ctx.fillRect(Math.round(x) - 4, Math.round(y) + 5, 8, 2);
+      }
+    }
   }
 
   // 背在身上的袋子（at(e)：畫面上的位置、面向）
@@ -2737,6 +2827,9 @@ export class Renderer {
       const y = d.y * TILE - oy - 12;
       if (d.jam) label(this.frame % 30 < 15 ? '鑽頭卡住了！' : '按住 E 修', x, y, '#ff6a50');
       else label(`鑽頭 ${Math.floor((d.t / d.need) * 100)}%　${Math.ceil(d.need - d.t)} 秒`, x, y, '#e8d070');
+    }
+    for (const g of hs.pagers ?? []) {
+      if (this.frame % 30 < 22) label(`呼叫器 ${Math.ceil(g.t)}`, g.x * TILE - ox, g.y * TILE - oy - 10, '#ff8a3a');
     }
     if (securedCount(hs) >= hs.minBags && !hs.over) {
       const z = hs.van.zone;

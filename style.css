@@ -255,6 +255,12 @@ body.playing {
   font-size: 1.2em;
 }
 
+/* 搶劫模式還沒響警報（0.66）：淡黃色 */
+.raid-time.zm-round.hs-calm {
+  color: #e8d070;
+  font-size: 1em;
+}
+
 .zm-score {
   font-size: 0.85em;
   text-align: right;
@@ -2505,4 +2511,25 @@ body.ui-open #screen {
 
 .hs-stext.got {
   color: #7af098;
+}
+
+/* 搶劫模式的潛入（0.66）：被發現的進度條 */
+.hs-seen {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-top: 0.3em;
+}
+
+.bar.seen {
+  width: 8em;
+  height: 0.45em;
+}
+
+.seen-fill {
+  background: #e8c84a;
+}
+
+.seen-fill.low {
+  background: #ff4a3a;
 }
