@@ -2422,3 +2422,87 @@ body.ui-open #screen {
   color: #f0dc80;
   font-weight: bold;
 }
+
+/* 搶劫準備的技能樹（0.65） */
+.hs-lvl {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  flex-wrap: wrap;
+}
+
+.hs-lvname {
+  font-size: 1.2em;
+  font-weight: bold;
+  color: #f0dc80;
+}
+
+.bar.hs-xpbar {
+  width: 12em;
+  height: 0.5em;
+}
+
+.hs-xpbar .bar-fill {
+  background: #e8c84a;
+}
+
+.hs-trees {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6em;
+}
+
+.hs-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+}
+
+.hs-tname {
+  font-weight: bold;
+  color: #f0dc80;
+  text-align: center;
+}
+
+.hs-tier {
+  font-size: 0.8em;
+  color: #a8a090;
+  margin-top: 0.3em;
+}
+
+.hs-tier.locked {
+  color: #6a6458;
+}
+
+.hs-skill {
+  border: 1px solid #4a4438;
+  padding: 0.3em 0.45em;
+  background: rgba(30, 28, 24, 0.8);
+  font-size: 0.82em;
+}
+
+.hs-skill.lv1 {
+  border-color: #8a7a40;
+}
+
+.hs-skill.lv2 {
+  border-color: #e8c84a;
+  background: rgba(70, 60, 30, 0.85);
+}
+
+.hs-skill.locked {
+  opacity: 0.5;
+}
+
+.hs-sname {
+  font-weight: bold;
+  color: #e8dcb8;
+}
+
+.hs-stext {
+  color: #a8a090;
+}
+
+.hs-stext.got {
+  color: #7af098;
+}

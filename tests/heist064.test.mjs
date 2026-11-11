@@ -75,6 +75,8 @@ test('存檔：搶劫的贓款、武器庫分開存；壞掉的資料、沒買�
   assert.equal(back.heist.cash, 12345, '存檔讀回來');
   // 買、帶
   const h = cleanHeistSave({ cash: 30000 });
+  assert.match(heistBuy(h, 'primary', 'rifle_ar'), /要 10 級/, '0.65：武器庫要等級');
+  h.xp = 1e6; // 滿級
   assert.match(heistBuy(h, 'primary', 'rifle_mil'), /贓款不夠/);
   assert.equal(heistBuy(h, 'primary', 'rifle_ar'), null);
   assert.equal(h.cash, 30000 - ARMORY.primary.rifle_ar);
@@ -89,7 +91,7 @@ test('存檔：搶劫的贓款、武器庫分開存；壞掉的資料、沒買�
 });
 
 test('帶進去的：武器庫選的兩把槍、任務給的穿甲彈（霰彈槍鹿彈＋獨頭彈）、急救包、手榴彈；職業、護甲條、走路的速度', () => {
-  assert.deepEqual(cleanPick({ primary: 'zw_raygun', armor: 9, cls: 1 }), STARTER);
+  assert.deepEqual(cleanPick({ primary: 'zw_raygun', armor: 9, cls: 1 }), { ...STARTER, skills: {} });
   const w = heist('heist_jewelry', { primary: 'shotgun_police', secondary: 'pistol_45', armor: 4, cls: 'enforcer' });
   const p = w.player;
   assert.deepEqual(p.weapons.map((g) => g.id), ['shotgun_police', 'pistol_45']);

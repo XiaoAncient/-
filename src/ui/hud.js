@@ -864,7 +864,7 @@ export class Hud {
     if (world.hs) {
       const max = p.hsArmorMax ?? 0;
       const a = Math.max(0, Math.ceil(p.hsArmor ?? 0));
-      const downs = Math.max(0, HEIST.downs - (p.hsDowns ?? 0));
+      const downs = Math.max(0, (p.hsDownMax ?? HEIST.downs) - (p.hsDowns ?? 0));
       this.set('hsArmor', `${a}|${max}|${downs}`, () => {
         el.armorFill.style.width = `${max ? (a / max) * 100 : 0}%`;
         el.armorNum.textContent = `${a}　倒地還剩 ${downs} 次`;
@@ -911,7 +911,7 @@ export class Hud {
     const turret = world.zm && p.zturret > 0 ? p.zturret : near && !near.broken ? (near.kind === 'flame' ? 4 : 3) : 0;
     const back = world.zm && p.weapons[2] ? ITEMS[p.weapons[2].id]?.name ?? '' : ''; // 「多帶一把槍」：背上那把
     // 搶劫模式：還沒放的部署物（B）、背著袋子的時候 G 是丟袋子
-    const dep = world.hs && p.hsDep ? `B ${DEPLOYS[p.hsDep]?.name ?? ''}` : '';
+    const dep = world.hs && p.hsDep ? `B ${DEPLOYS[p.hsDep]?.name ?? ''}${(p.hsDepN ?? 1) > 1 ? ` ×${p.hsDepN}` : ''}` : '';
     const bag = world.hs && p.hsBag !== null && p.hsBag !== undefined ? 'G 丟袋子' : '';
     this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}|${dep}|${bag}`, () => {
       el.throws.textContent = [bag, ...THROW_KEYS.filter(([k]) => count[k] && !(bag && k === 'frag')).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), ['', 'B 機槍塔', 'B 火焰塔', 'B 收回機槍塔', 'B 收回火焰塔'][turret] ?? '', back ? `4 換成 ${back}` : '', dep].filter(Boolean).join('　');
@@ -953,10 +953,10 @@ export class Hud {
     // 使用醫療品；扶隊友也用同一條進度條
     const reviving = !p.using && (p.reviveFrac ?? (p.reviving ? p.reviving.t / reviveTime(p) : 0)) > 0;
     const pulling = !p.using && !reviving && world.raid?.pullId === p.id && world.raid.pull > 0; // 拉電閘（0.60）
-    const hold = !p.using && !reviving && world.hs && p.hsHold ? p.hsHold : null; // 搶劫模式：按住 E 裝鑽頭、修鑽頭、打破珠寶櫃
+    const hold = !p.using && !reviving && world.hs && p.hsHold ? p.hsHold : null; // 搶劫模式：按住 E 裝鑽頭、修鑽頭、打破珠寶櫃、炸門
     this.set('using', p.using ? p.using.id : reviving ? '#revive' : pulling ? '#breaker' : hold ? `#${hold.kind}` : '', (v) => {
       el.use.hidden = !v;
-      el.useName.textContent = v === '#revive' ? '扶起隊友' : v === '#breaker' ? '拉電閘' : v === '#hscase' ? '打破珠寶櫃' : v === '#hsdrill' ? '鑽頭' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
+      el.useName.textContent = v === '#revive' ? '扶起隊友' : v === '#breaker' ? '拉電閘' : v === '#hscase' ? '打破珠寶櫃' : v === '#hsdrill' ? '鑽頭' : v === '#hsc4' ? '裝炸藥' : v ? `${ITEMS[v].stim ? '打' : '使用'} ${ITEMS[v].name}` : '';
     });
     if (p.using) el.useFill.style.width = `${Math.round((p.using.t / p.using.total) * 100)}%`;
     else if (reviving) el.useFill.style.width = `${Math.round((p.reviveFrac ?? p.reviving.t / reviveTime(p)) * 100)}%`;
@@ -973,7 +973,7 @@ export class Hud {
       el.downed.hidden = !dn && !zdead && !pinned && !hooked;
       const shoot = world.zm || world.hs ? '　還可以用手槍開槍' : ''; // 殭屍模式的最後一搏（搶劫模式也是）
       if (dn && dn.self) el.downed.textContent = `自救中…（${Math.ceil(dn.t)} 秒後站起來）${shoot}`;
-      else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）${shoot}` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）${shoot}${world.hs ? '　沒有隊友站著：H 用急救包爬起來' : ''}`;
+      else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）${shoot}` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）${shoot}${world.hs ? (p.hsSelfRev > 0 ? `　H 自己爬起來（不屈，還有 ${p.hsSelfRev} 次）` : '　沒有隊友站著：H 用急救包爬起來') : ''}`;
       else if (zdead && world.hs) el.downed.textContent = `你被抓了：下一次喘息的時候回來（在隊友旁邊）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
       else if (zdead) el.downed.textContent = `你死了：下一回合開始時用老舊手槍回來（分數保留）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
       else if (pinned) el.downed.textContent = '被纏人屍抓住了！不能動、不能開槍：等隊友把牠打死';
@@ -1034,6 +1034,7 @@ export function promptText(target, world) {
   else if (target.kind === 'hsbag') text = `E　背起${BAGS[target.bag]?.name ?? '袋子'}${target.bag === 'gold' ? '（很重：走得慢、不能跑）' : ''}`;
   else if (target.kind === 'hscard') text = 'E　拿門禁卡';
   else if (target.kind === 'hscdoor') text = target.has ? 'E　用門禁卡開門' : '門禁門：要門禁卡（在其中一間經理辦公室）';
+  else if (target.kind === 'hsc4') text = `按住 E　用炸藥炸開門禁門（${target.t} 秒，很大聲）`;
   else if (target.kind === 'hsdrill') text = target.state === 'fix' ? '按住 E　修鑽頭' : `按住 E　在${target.drill === 'vault' ? '金庫門' : '保險櫃'}裝鑽頭（很吵：警報會響）`;
   else if (target.kind === 'hscase') text = '按住 E　打破珠寶櫃（拿走一袋珠寶）';
   else if (target.kind === 'hsmed') text = `E　用醫療包：生命補滿、倒地次數歸零（還剩 ${target.uses} 次）`;

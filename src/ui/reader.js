@@ -1,5 +1,5 @@
 import { ITEMS, AMMO, GEAR, MEDS, CALIBERS } from '../data/items.js';
-import { HEIST, CLASSES, CLASS_IDS, DEPLOYS, BAGS, HEIST_LAYOUTS } from '../data/heist.js';
+import { HEIST, CLASSES, CLASS_IDS, DEPLOYS, BAGS, HEIST_LAYOUTS, MAX_LEVEL, TIER_NEED, XP } from '../data/heist.js';
 import { MAPS, MAP_IDS } from '../data/maps.js';
 import { armorResult, BLEED, BACKSTAB, CROUCH, DOWNED, FRACTURE } from '../sim/combat.js';
 import { EXTRACT_HOLD, RAID_TIME } from '../data/raid.js';
@@ -114,5 +114,6 @@ export function guidePage() {
   p(`贓款袋：E 背起來，走到車旁邊就搬上車；G 丟出去（櫃台、沙包飛得過去）。${Object.values(BAGS).map((b) => `${b.name} ${b.value.toLocaleString()} 元`).join('、')}；金條很重，背著不能跑、丟不遠。每個人都分到搬上車的全部；大家都上了車（沒有人被抓）多 ${Math.round(HEIST.allOut * 100)}%。`);
   p(`生命：被打到先扣藍色的護甲條，${HEIST.regenDelay} 秒沒被打到就回滿；血不會自己回（急救包 H、醫療包）。倒地之後還可以用手槍開槍；倒地 ${HEIST.downs} 次之後再倒就直接被捕（醫療包會把次數歸零）。沒有隊友站著的時候倒地，H 用急救包自己爬起來。被捕的人下一次喘息的時候回來（在隊友旁邊）；大家都被捕就失敗。`);
   p(`職業（B 放部署物，一局一個）：${CLASS_IDS.map((id) => `${CLASSES[id].name}：${DEPLOYS[CLASSES[id].dep].name}，${CLASSES[id].passive}`).join('；')}。`);
+  p(`等級、技能樹：每一場拿經驗值（搬上車一袋 ${XP.bag}、撐過一波 ${XP.wave}、成功再多 ${XP.win.heist_jewelry}～${XP.win.heist_bank}），一級 1 個技能點（最高 ${MAX_LEVEL} 級）。四棵技能樹（指揮官、執法者、技術員、幽靈）點數可以點任何一棵：每棵 3 層、每個技能基本、精通兩級，第 2 層要這棵樹先點 ${TIER_NEED[1]} 點、第 3 層 ${TIER_NEED[2]} 點；學一級要點數加贓款，重置技能錢全退。越好的槍、防彈衣要越高的等級才買得到。`);
   return box;
 }

@@ -45,7 +45,7 @@ import { drawTitleArt } from './ui/titleart.js';
 import { inject, isNeedle } from './sim/stims.js';
 import { createTestRoom, createTestZombies, testPassword, respawnTester } from './sim/testroom.js';
 import { soundAlarm, refillAmmo, addBag } from './sim/heist.js';
-import { HEIST_MAPS, HEIST_LAYOUTS, DEPLOYS, CLASSES } from './data/heist.js';
+import { HEIST_MAPS, HEIST_LAYOUTS, DEPLOYS, CLASSES, heistLoadout, levelOf, skillPoints, MAX_LEVEL } from './data/heist.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
@@ -479,7 +479,9 @@ function renderDeploy() {
   const hc = document.querySelector('.heist-cash');
   if (hc && profile) {
     const h = profile.heist;
-    hc.textContent = `搶劫：贓款 ${h.cash.toLocaleString()} 元　職業 ${CLASSES[h.pick.cls]?.name ?? ''}　帶 ${WEAPONS[h.pick.primary]?.name ?? ''}、${WEAPONS[h.pick.secondary]?.name ?? ''}、${h.pick.armor ? `${h.pick.armor} 級防彈衣` : '不穿防彈衣'}　成功 ${h.wins}/${h.runs} 場`;
+    const lv = levelOf(h.xp);
+    const free = lv.level - skillPoints(h.skills);
+    hc.textContent = `搶劫：${lv.level} 級${lv.level < MAX_LEVEL ? `（${lv.into.toLocaleString()}/${lv.need.toLocaleString()}）` : ''}${free > 0 ? `　還有 ${free} 個技能點` : ''}　贓款 ${h.cash.toLocaleString()} 元　職業 ${CLASSES[h.pick.cls]?.name ?? ''}　帶 ${WEAPONS[h.pick.primary]?.name ?? ''}、${WEAPONS[h.pick.secondary]?.name ?? ''}、${h.pick.armor ? `${h.pick.armor} 級防彈衣` : '不穿防彈衣'}　成功 ${h.wins}/${h.runs} 場`;
   }
 }
 
@@ -650,7 +652,7 @@ async function startHeist(mapId) {
   syncProfile(world, profile); // 安全屋裡的東西先存起來
   await saveProfile(true);
   if (net || mode !== 'safe') return;
-  world = createWorld(randomSeed(), null, { map: mapId, heist: profile.heist.pick });
+  world = createWorld(randomSeed(), null, { map: mapId, heist: heistLoadout(profile.heist) });
   heistStart();
   enterRaid('solo');
 }
@@ -691,13 +693,18 @@ function showHeistEnd() {
   if (profile && !heistPaid && !world.test) {
     heistPaid = true;
     const pay = Number.isInteger(o.pay) && o.pay > 0 ? Math.min(o.pay, 1e8) : 0;
+    const xp = Number.isInteger(o.xp) && o.xp > 0 ? Math.min(o.xp, 1e6) : 0; // 0.65：經驗值
     const h = profile.heist;
+    const before = levelOf(h.xp).level;
     h.cash = Math.min(1e9, h.cash + pay);
+    h.xp = Math.min(1e9, h.xp + xp);
     h.runs++;
     if (o.won) h.wins++;
     h.best = Math.max(h.best, pay);
     saveProfile(true);
-    menu.setDeathNote(pay ? `贓款 +${pay.toLocaleString()} 元（現在 ${h.cash.toLocaleString()} 元：到出發畫面的「搶劫準備」買槍、防彈衣）` : `這一場沒有贓款（現在 ${h.cash.toLocaleString()} 元）`, pay ? '#ffd24a' : '#bfb8a6');
+    const lv = levelOf(h.xp);
+    const up = lv.level > before ? `　升到 ${lv.level} 級！多了 ${lv.level - before} 個技能點` : '';
+    menu.setDeathNote(`${pay ? `贓款 +${pay.toLocaleString()} 元（現在 ${h.cash.toLocaleString()} 元）` : `這一場沒有贓款（現在 ${h.cash.toLocaleString()} 元）`}　經驗 +${xp.toLocaleString()}${up}　到出發畫面的「搶劫準備」買槍、學技能`, pay || up ? '#ffd24a' : '#bfb8a6');
   }
   menu.open('death');
   hud.setVisible(false);
@@ -927,7 +934,7 @@ function joinServer(i, room = null, squad = false, back = false) {
   syncProfile(world, profile);
   if (net) net.leave();
   const token = ++joinSeq;
-  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: profile.heist.pick });
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: heistLoadout(profile.heist) });
   net = c;
   menu.setDeployStatus('連線中…');
   c.onReject = (text) => {
@@ -1657,6 +1664,8 @@ function runAutotest() {
       }
       if (params.get('rich') === '1') profile.money = 50000;
       if (params.has('hscash')) profile.heist.cash = num('hscash', 0); // 搶劫準備（0.64）：有多少贓款（shop=heist）
+      if (params.has('hsxp')) profile.heist.xp = num('hsxp', 0); // 0.65：經驗值（看等級、技能樹）
+      if (params.get('hstab') === 'skills') shop.heistTab = 'skills';
       // bigstash=1：倉庫擴建到最高級、塞 150 件東西（看倉庫很大時的畫面）
       if (params.get('bigstash') === '1') {
         profile.upgrades.stash = UPGRADES.stash.levels.length;

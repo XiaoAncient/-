@@ -173,7 +173,7 @@ function explode(world, g, b, def) {
     // 牆、樹、沙包、木箱後面的不會被炸到
     if (!lineClear(world.map, BULLETPROOF, g.x, g.y, e.x, e.y)) continue;
     const k = d < 1.2 ? 1 : 1 - (d - 1.2) / (b.radius - 1.2);
-    applyDamage(world, e, b.damage * k * zombieBlast(world, g, e), b.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name }, def, 2, 0, false, true);
+    applyDamage(world, e, b.damage * k * zombieBlast(world, g, e), b.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name, hsMods: source.hsMods }, def, 2, 0, false, true);
   }
 }
 
@@ -268,7 +268,7 @@ function updateFires(world, dt) {
     const def = THROWABLES[f.item];
     const owner = world.byId.get(f.owner);
     // 受傷的方向：從丟的地方過來（不會一直洩漏丟的人現在在哪裡）
-    const source = { id: f.owner, kind: owner ? owner.kind : 'player', name: owner ? owner.name : f.ownerName || '玩家', x: f.ox, y: f.oy };
+    const source = { id: f.owner, kind: owner ? owner.kind : 'player', name: owner ? owner.name : f.ownerName || '玩家', x: f.ox, y: f.oy, hsMods: owner?.hsMods }; // hsMods：搶劫模式的技能
     for (const e of world.entities.slice()) {
       if (e.dead || e.downed || e.result || e.hp === undefined || e.kind === 'target') continue;
       if (Math.hypot(e.x - f.x, e.y - f.y) > f.radius + (e.radius ?? 0.3) * 0.5) continue;

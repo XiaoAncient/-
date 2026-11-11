@@ -70,9 +70,9 @@ export const ARMORY = {
   primary: {
     smg_worn: 0, shotgun_pump: 8000, rifle_carbine: 12000, smg_compact: 15000, smg_45: 15000, shotgun_police: 20000,
     rifle_ar: 25000, rifle_556: 30000, rifle_marksman: 35000, shotgun_auto: 45000, smg_rapid: 45000,
-    rifle_battle: 60000, rifle_dmr: 60000, lmg_556: 80000, rifle_mil: 120000,
+    rifle_battle: 60000, rifle_dmr: 60000, lmg_556: 80000, rifle_mil: 120000, smg_silenced: 32000, rifle_silenced: 70000,
   },
-  secondary: { pistol_service: 0, pistol_revolver: 6000, pistol_45: 9000, shotgun_short: 12000, pistol_auto: 14000 },
+  secondary: { pistol_service: 0, pistol_revolver: 6000, pistol_45: 9000, pistol_silenced: 10000, shotgun_short: 12000, pistol_auto: 14000 },
   armor: [0, 0, 0, 15000, 35000, 60000, 100000],
 };
 export const STARTER = { primary: 'smg_worn', secondary: 'pistol_service', armor: 2, cls: 'enforcer' };
@@ -201,7 +201,8 @@ export const HEIST_LAYOUTS = {
   },
 };
 
-// 出發前選的（存檔的 heist.pick、連線送來的）：只收認得的；不認得的換成一開始就有的
+// 出發前選的（存檔的 heist.pick、連線送來的）：只收認得的；不認得的換成一開始就有的。
+// skills：學了的技能（0.65；連線送來的照技能樹的規則檢查，最多 MAX_LEVEL 點）
 export function cleanPick(v) {
   const o = v && typeof v === 'object' ? v : {};
   return {
@@ -209,7 +210,13 @@ export function cleanPick(v) {
     secondary: typeof o.secondary === 'string' && Object.hasOwn(ARMORY.secondary, o.secondary) ? o.secondary : STARTER.secondary,
     armor: Number.isInteger(o.armor) && o.armor >= 0 && o.armor <= 6 ? o.armor : STARTER.armor,
     cls: typeof o.cls === 'string' && Object.hasOwn(CLASSES, o.cls) ? o.cls : STARTER.cls,
+    skills: cleanSkills(o.skills),
   };
+}
+
+// 出發帶進去的（送給房主的）：選的裝備、職業，加上學了的技能
+export function heistLoadout(save) {
+  return { ...save.pick, skills: save.skills };
 }
 
 // 存檔裡搶劫的部分（錢、買過的東西、選的裝備、紀錄）：壞掉的換成新的
@@ -220,12 +227,13 @@ export function cleanHeistSave(v) {
   const armor = own(o.armor, (c) => Number.isInteger(c) && c >= 1 && c <= 6);
   for (const [id, price] of [...Object.entries(ARMORY.primary), ...Object.entries(ARMORY.secondary)]) if (!price && !guns.includes(id)) guns.push(id);
   ARMORY.armor.forEach((price, c) => c >= 1 && !price && !armor.includes(c) && armor.push(c));
-  const pick = cleanPick(o.pick);
+  const { skills: _drop, ...pick } = cleanPick(o.pick);
   if (!guns.includes(pick.primary)) pick.primary = STARTER.primary;
   if (!guns.includes(pick.secondary)) pick.secondary = STARTER.secondary;
   if (pick.armor && !armor.includes(pick.armor)) pick.armor = STARTER.armor;
   const n = (x) => (Number.isInteger(x) && x >= 0 ? Math.min(x, 1e9) : 0);
-  return { cash: n(o.cash), guns, armor: armor.sort((a, b) => a - b), pick, runs: n(o.runs), wins: n(o.wins), best: n(o.best) };
+  const xp = n(o.xp);
+  return { cash: n(o.cash), guns, armor: armor.sort((a, b) => a - b), pick, runs: n(o.runs), wins: n(o.wins), best: n(o.best), xp, skills: cleanSkills(o.skills, levelOf(xp).level) };
 }
 
 // 武器庫：買（贓款夠、還沒有）。kind：primary、secondary、armor（key 是等級）。回傳錯誤訊息（成功是 null）
@@ -234,6 +242,8 @@ export function heistBuy(save, kind, key) {
   if (!Number.isInteger(price)) return '武器庫沒有這個';
   const owned = kind === 'armor' ? save.armor.includes(key) : save.guns.includes(key);
   if (owned) return '已經有了';
+  const need = armoryLevel(kind, key);
+  if (levelOf(save.xp).level < need) return `要 ${need} 級才買得到`;
   if (save.cash < price) return `贓款不夠（要 ${price.toLocaleString()} 元）`;
   save.cash -= price;
   if (kind === 'armor') save.armor = [...save.armor, key].sort((a, b) => a - b);
@@ -257,4 +267,146 @@ export function heistEquip(save, kind, key) {
   if (!Object.hasOwn(ARMORY[kind] ?? {}, key) || !save.guns.includes(key)) return '還沒有這把槍';
   save.pick[kind] = key;
   return null;
+}
+
+// ---------- 等級、技能樹（0.65） ----------
+// 經驗值：每一場搬上車一袋 XP.bag、撐過一波 XP.wave、成功再多 XP.win（照地圖）。升到下一級要 xpNeed(等級)。
+// 每一級 1 個技能點（等級 1 就有 1 點，滿級 MAX_LEVEL 點）
+export const MAX_LEVEL = 40;
+export const XP = { bag: 300, wave: 250, win: { heist_jewelry: 1500, heist_bank: 3000 } };
+export function xpNeed(level) {
+  return 1000 + 250 * (level - 1);
+}
+// 經驗值 → 等級、這一級已經有多少、升到下一級要多少
+export function levelOf(xp) {
+  let lv = 1;
+  let left = Math.max(0, Math.floor(xp) || 0);
+  while (lv < MAX_LEVEL && left >= xpNeed(lv)) {
+    left -= xpNeed(lv);
+    lv++;
+  }
+  return { level: lv, into: left, need: lv < MAX_LEVEL ? xpNeed(lv) : 0 };
+}
+
+// 武器庫要幾級才買得到（沒寫的是 1 級）
+export const ARMORY_LEVEL = {
+  shotgun_pump: 1, rifle_carbine: 3, smg_compact: 5, smg_45: 5, shotgun_police: 8, rifle_ar: 10, rifle_556: 12, smg_silenced: 14, rifle_marksman: 15,
+  shotgun_auto: 18, smg_rapid: 18, rifle_battle: 22, rifle_dmr: 22, lmg_556: 26, rifle_silenced: 28, rifle_mil: 32,
+  pistol_revolver: 2, pistol_45: 4, pistol_silenced: 6, shotgun_short: 7, pistol_auto: 9,
+  armor3: 4, armor4: 10, armor5: 18, armor6: 26,
+};
+export function armoryLevel(kind, key) {
+  return (kind === 'armor' ? ARMORY_LEVEL[`armor${key}`] : ARMORY_LEVEL[key]) ?? 1;
+}
+
+// 技能樹：每個職業一棵（點數可以點任何一棵），每棵 3 層 × 3 個技能，每個技能「基本」「精通」兩級，一級 1 點。
+// 第 2 層要這棵樹先點 TIER_NEED[1] 點、第 3 層要 TIER_NEED[2] 點。學一級要點數加贓款（SKILL_COST），重置技能錢全退。
+// mods：基本、精通各自的效果（精通的寫完整的數字，不是再加多少）；效果怎麼算在 src/sim/heist.js 的 skillMods
+export const TIER_NEED = [0, 4, 10];
+export const SKILL_COST = [[2000, 4000], [6000, 10000], [15000, 25000]];
+export const SKILL_TREES = {
+  mastermind: [
+    { id: 'm_aid', tier: 1, name: '急救專家', text: ['急救包 +1', '急救包 +2'], mods: [{ firstAid: 1 }, { firstAid: 2 }] },
+    { id: 'm_bag', tier: 1, name: '戰地醫療', text: ['醫療包多 2 次', '醫療包多 4 次'], mods: [{ medUses: 2 }, { medUses: 4 }] },
+    { id: 'm_rev', tier: 1, name: '鼓舞', text: ['扶人的時間再少 25%', '扶人的時間再少 50%'], mods: [{ reviveFast: 0.25 }, { reviveFast: 0.5 }] },
+    { id: 'm_hold', tier: 2, name: '堅定', text: ['倒地多撐 15 秒', '倒地多撐 30 秒'], mods: [{ downTime: 15 }, { downTime: 30 }] },
+    { id: 'm_save', tier: 2, name: '搶救', text: ['被你扶起來的人 3 秒無敵', '5 秒無敵、護甲回滿'], mods: [{ saveInvuln: 3 }, { saveInvuln: 5, saveArmor: 1 }] },
+    { id: 'm_cmd', tier: 2, name: '戰術指揮', text: ['身邊 8 格的隊友（和你）傷害 +5%', '傷害 +10%'], mods: [{ aura: 0.05 }, { aura: 0.1 }] },
+    { id: 'm_up', tier: 3, name: '不屈', text: ['倒地 3 秒後按 H 自己爬起來（一局 1 次，不用急救包）', '一局 2 次'], mods: [{ selfRev: 1 }, { selfRev: 2 }] },
+    { id: 'm_iron', tier: 3, name: '鐵人', text: ['生命 +20', '生命 +40'], mods: [{ hp: 20 }, { hp: 40 }] },
+    { id: 'm_tough', tier: 3, name: '包紮', text: ['可以多倒地 1 次', '可以多倒地 2 次'], mods: [{ downs: 1 }, { downs: 2 }] },
+  ],
+  enforcer: [
+    { id: 'e_sg', tier: 1, name: '霰彈槍專家', text: ['霰彈槍傷害 +15%', '霰彈槍傷害 +30%'], mods: [{ dmgShotgun: 0.15 }, { dmgShotgun: 0.3 }] },
+    { id: 'e_mule', tier: 1, name: '搬運工', text: ['背袋子變慢的程度減半', '變慢的程度減半、背金條也能跑'], mods: [{ bagEase: 0.5 }, { bagEase: 0.5, bagSprint: 1 }] },
+    { id: 'e_ammo', tier: 1, name: '彈藥充足', text: ['彈藥包多 2 次', '彈藥包多 4 次、任務給的子彈 +25%'], mods: [{ ammoUses: 2 }, { ammoUses: 4, reserve: 0.25 }] },
+    { id: 'e_heavy', tier: 2, name: '重裝', text: ['重的防彈衣走路變慢的程度減半', '穿重的防彈衣走路不會變慢'], mods: [{ armorEase: 0.5 }, { armorEase: 1 }] },
+    { id: 'e_throw', tier: 2, name: '臂力', text: ['袋子丟遠 50%', '袋子丟遠一倍'], mods: [{ throw: 0.5 }, { throw: 1 }] },
+    { id: 'e_plate', tier: 2, name: '堅甲', text: ['護甲條 +15%', '護甲條 +30%'], mods: [{ armor: 0.15 }, { armor: 0.3 }] },
+    { id: 'e_shove', tier: 3, name: '衝撞', text: ['跑步撞到警察把他撞暈 1.5 秒', '撞暈 3 秒、扣 30 生命'], mods: [{ shove: 1.5 }, { shove: 3, shoveDmg: 30 }] },
+    { id: 'e_dozer', tier: 3, name: '破甲專家', text: ['打重裝特警傷害 +50%', '打重裝特警傷害 +100%'], mods: [{ vsHeavy: 0.5 }, { vsHeavy: 1 }] },
+    { id: 'e_steel', tier: 3, name: '鋼鐵意志', text: ['護甲被打光的那一下，多出來的傷害減半', '護甲被打光的那一下不會扣血'], mods: [{ overflow: 0.5 }, { overflow: 1 }] },
+  ],
+  technician: [
+    { id: 't_drill', tier: 1, name: '鑽頭改裝', text: ['鑽頭再快 10%', '鑽頭再快 25%'], mods: [{ drill: 0.1 }, { drill: 0.25 }] },
+    { id: 't_rifle', tier: 1, name: '步槍專家', text: ['步槍、輕機槍、狙擊槍傷害 +10%', '傷害 +20%、散佈小 20%'], mods: [{ dmgRifle: 0.1 }, { dmgRifle: 0.2, spread: 0.2 }] },
+    { id: 't_turret', tier: 1, name: '砲塔改裝', text: ['砲塔子彈 +50%', '砲塔子彈 +100%、傷害 +30%'], mods: [{ sentryAmmo: 0.5 }, { sentryAmmo: 1, sentryDmg: 0.3 }] },
+    { id: 't_fix', tier: 2, name: '自動修復', text: ['鑽頭少卡住 1 次', '少卡住 1 次、卡住 10 秒後自己修好'], mods: [{ jamLess: 1 }, { jamLess: 1, autoFix: 10 }] },
+    { id: 't_two', tier: 2, name: '多帶部署物', text: ['部署物多帶 1 個', '部署物多帶 2 個'], mods: [{ deps: 1 }, { deps: 2 }] },
+    { id: 't_ap', tier: 2, name: '穿甲彈', text: ['步槍、輕機槍、狙擊槍穿甲 +1', '所有的槍穿甲 +1'], mods: [{ penRifle: 1 }, { penAll: 1 }] },
+    { id: 't_c4', tier: 3, name: '炸藥專家', text: ['沒有門禁卡：按住 E 3 秒炸開門禁門（很大聲）', '1.5 秒炸開、手榴彈 +2'], mods: [{ c4: 3 }, { c4: 1.5, grenades: 2 }] },
+    { id: 't_mags', tier: 3, name: '彈藥專家', text: ['任務給的子彈 +50%', '子彈 +50%、換彈的時間少 30%'], mods: [{ reserve: 0.5 }, { reserve: 0.5, reload: 0.3 }] },
+    { id: 't_sentry', tier: 3, name: '哨戒大師', text: ['砲塔轉得快一倍、射程 +30%', '轉得快一倍、射程 +30%、傷害 +50%'], mods: [{ sentryTurn: 1, sentryRange: 0.3 }, { sentryTurn: 1, sentryRange: 0.3, sentryDmg: 0.5 }] },
+  ],
+  ghost: [
+    { id: 'g_dodge', tier: 1, name: '靈巧', text: ['閃過子彈 +5%', '閃過子彈 +10%'], mods: [{ dodge: 0.05 }, { dodge: 0.1 }] },
+    { id: 'g_light', tier: 1, name: '輕裝', text: ['沒穿或穿 1～2 級防彈衣：走路、跑步快 10%', '快 15%、體力 +50%（一樣要穿得輕）'], mods: [{ lightSpeed: 0.1 }, { lightSpeed: 0.15, stamina: 0.5 }] },
+    { id: 'g_sil', tier: 1, name: '消音專家', text: ['消音的槍傷害 +20%', '消音的槍傷害 +40%'], mods: [{ dmgSup: 0.2 }, { dmgSup: 0.4 }] },
+    { id: 'g_run', tier: 2, name: '衝刺', text: ['跑步快 10%', '跑步快 20%'], mods: [{ sprint: 0.1 }, { sprint: 0.2 }] },
+    { id: 'g_knife', tier: 2, name: '刀鋒', text: ['近戰傷害 ×2', '近戰傷害 ×3'], mods: [{ melee: 1 }, { melee: 2 }] },
+    { id: 'g_evade', tier: 2, name: '閃身', text: ['跑步的時候閃過子彈再 +10%', '再 +20%'], mods: [{ runDodge: 0.1 }, { runDodge: 0.2 }] },
+    { id: 'g_phantom', tier: 3, name: '幻影', text: ['護甲早 1 秒開始回', '早 1.5 秒開始回'], mods: [{ regen: 1 }, { regen: 1.5 }] },
+    { id: 'g_ecm', tier: 3, name: '干擾大師', text: ['干擾器多撐 6 秒', '多撐 12 秒、範圍 +50%'], mods: [{ ecmTime: 6 }, { ecmTime: 12, ecmRadius: 0.5 }] },
+    { id: 'g_crit', tier: 3, name: '致命', text: ['爆頭機率 +10%', '爆頭機率 +20%'], mods: [{ headshot: 0.1 }, { headshot: 0.2 }] },
+  ],
+};
+export const SKILLS = Object.fromEntries(Object.entries(SKILL_TREES).flatMap(([tree, list]) => list.map((s) => [s.id, { ...s, tree }])));
+
+// 技能的組合合不合法：只收認得的技能、1～2 級；第 2、3 層要這棵樹先點夠；總點數不超過 max（照層、樹、技能的順序，超過的拿掉）
+export function cleanSkills(v, max = MAX_LEVEL) {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  const out = {};
+  let total = 0;
+  for (const tier of [1, 2, 3]) {
+    for (const list of Object.values(SKILL_TREES)) {
+      const spent = list.filter((s) => s.tier < tier).reduce((n, s) => n + (out[s.id] ?? 0), 0);
+      if (spent < TIER_NEED[tier - 1]) continue;
+      for (const s of list) {
+        if (s.tier !== tier || !Object.hasOwn(o, s.id)) continue;
+        const lv = o[s.id] === 2 ? 2 : o[s.id] === 1 ? 1 : 0;
+        const ok = Math.min(lv, Math.max(0, max - total));
+        if (ok > 0) {
+          out[s.id] = ok;
+          total += ok;
+        }
+      }
+    }
+  }
+  return out;
+}
+export function skillPoints(skills) {
+  return Object.values(skills ?? {}).reduce((n, lv) => n + lv, 0);
+}
+export function treePoints(skills, tree) {
+  return SKILL_TREES[tree].reduce((n, s) => n + (skills?.[s.id] ?? 0), 0);
+}
+export function skillCost(id, level) {
+  const s = SKILLS[id];
+  return s ? SKILL_COST[s.tier - 1][level - 1] : 0;
+}
+
+// 學下一級（技能點、贓款夠、那一層開了）。回傳錯誤訊息（成功是 null）
+export function heistLearn(save, id) {
+  if (typeof id !== 'string' || !Object.hasOwn(SKILLS, id)) return '沒有這個技能';
+  const s = SKILLS[id];
+  const now = save.skills[id] ?? 0;
+  if (now >= 2) return '已經精通了';
+  const { level } = levelOf(save.xp);
+  if (skillPoints(save.skills) >= level) return `技能點不夠（${level} 級有 ${level} 點）`;
+  const spent = SKILL_TREES[s.tree].filter((q) => q.tier < s.tier).reduce((n, q) => n + (save.skills[q.id] ?? 0), 0);
+  if (spent < TIER_NEED[s.tier - 1]) return `第 ${s.tier} 層要這棵樹先點 ${TIER_NEED[s.tier - 1]} 點`;
+  const cost = skillCost(id, now + 1);
+  if (save.cash < cost) return `贓款不夠（要 ${cost.toLocaleString()} 元）`;
+  save.cash -= cost;
+  save.skills = { ...save.skills, [id]: now + 1 };
+  return null;
+}
+
+// 重置技能：全部拿掉，錢全退（照現在的價錢）。回傳退了多少
+export function heistRespec(save) {
+  let back = 0;
+  for (const [id, lv] of Object.entries(save.skills)) for (let k = 1; k <= lv; k++) back += skillCost(id, k);
+  save.cash = Math.min(1e9, save.cash + back);
+  save.skills = {};
+  return back;
 }

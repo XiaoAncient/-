@@ -14,7 +14,7 @@ import { say, SAY } from './voice.js';
 import { otDamage } from './overtime.js';
 import { stimMul, hasStim } from './stims.js';
 import { sameTeam } from './entity.js';
-import { heistAbsorb, heistDowned } from './heist.js';
+import { heistAbsorb, heistDowned, heistOut, heistPen, heistRevived } from './heist.js';
 import { HEIST } from '../data/heist.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
@@ -209,12 +209,13 @@ function gauss(rng) {
 // 蹲下：散佈小 25%、後座力小 20%、蹲著移動時散佈懲罰減半（不疊太多，免得蹲著狙擊變成唯一解）
 export const CROUCH = { spread: 0.75, recoil: 0.8, move: 0.5 };
 
+const RIFLE_TYPES = new Set(['rifle', 'lmg', 'sniper']);
 // 目前的散佈（度），畫面上的準星大小也用這個
 export function currentSpread(e, def, aiming, moving) {
   const c = e.crouching ? CROUCH : null;
   const move = moving ? (aiming ? 1 : 2.5) * (c ? c.move : 1) : 0;
   const arm = e.fracture?.arm && !hasStim(e, 'bone') ? FRACTURE.armSpread : 1; // 手骨折：開槍不準（鎮痛針：沒影響）
-  return ((aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0)) * arm * stimMul(e, 'spread'); // 專注針（準）、鎮痛針的副作用（手抖）
+  return ((aiming ? def.aimSpread : def.spread) * (c ? c.spread : 1) + e.bloom + move + (e.aimError || 0)) * arm * stimMul(e, 'spread') * (e.hsSpread && RIFLE_TYPES.has(def.type) ? e.hsSpread : 1); // 專注針（準）、鎮痛針的副作用（手抖）；搶劫模式的步槍專家（步槍類才有）
 }
 
 // 開火，回傳是否真的射出
@@ -243,7 +244,7 @@ export function fire(world, e, angle, aiming, moving) {
   e.bloom = Math.min(12, e.bloom + def.recoil * (e.crouching ? CROUCH.recoil : 1));
   const ammo = AMMO[inst.ammoId];
   const pellets = ammo.pellets ?? def.pellets;
-  const hs = headshotChance(def, aiming, pellets);
+  const hs = headshotChance(def, aiming, pellets) + (e.hsMods?.headshot ?? 0); // 搶劫模式的技能：致命
   const shot = pellets > 1 ? (world.shotSeq = (world.shotSeq ?? 0) + 1) : 0; // 霰彈：同一槍的彈丸流血只算一次
   const quiet = Boolean(def.sup) || def.noise <= QUIET_SHOT; // 消音槍、弩、裝了滅音器的槍
   if (def.launcher) launchShell(world, e, angle + gauss(world.rng) * spread * 0.5 * DEG, inst, def, ammo);
@@ -255,7 +256,7 @@ export function fire(world, e, angle, aiming, moving) {
       x: e.x, y: e.y, px: e.x, py: e.y,
       dx: Math.cos(a), dy: Math.sin(a),
       speed: def.speed, left: def.range, traveled: 0,
-      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen + (def.penBonus ?? 0), dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet, // penBonus：殭屍模式強化過的槍、反器材狙擊槍
+      shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen + (def.penBonus ?? 0) + (e.hsMods ? heistPen(e, def) : 0), dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet, // penBonus：殭屍模式強化過的槍、反器材狙擊槍
       tier: ammo.tier ?? 0, cal: ammo.caliber, // 曳光（0.61）：顏色照子彈的階級、拖尾照口徑（data/tracers.js）
       pierce: def.pierce ?? 0, // 殭屍模式的幾把槍：打穿殭屍繼續飛
       ox: e.x, oy: e.y, // 從哪裡開的槍（自己身邊的沙袋，子彈從上面飛過去）
@@ -520,6 +521,8 @@ export function dealDamage(world, target, d, source, def, info = {}) {
     if (left === null) return;
     d = left;
   }
+  // 搶劫模式的技能：玩家打警察、保全的傷害（砲塔另外算）
+  if (world.hs && target.kind === 'npc' && source?.kind === 'player' && !source.turret && !info.raw) d *= heistOut(world, source, target, def, info);
   if (info.fire && target.fireImmune && !info.chip) return; // 殭屍模式的焚化爐屍：不怕火（火焰塔的「一下 1 點」除外）
   // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
   if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id && !(world.zm.ot?.ff > 0)) return;
@@ -649,7 +652,7 @@ export const DOWNED = { time: 30, revive: 3, hp: 30, range: 1.4, crawl: 0.3 };
 // 還有隊友能來扶（活著、沒倒地、還在這一局）才會倒地，不然就直接死
 function canDown(world, t) {
   // 搶劫模式：倒地 HEIST.downs 次之後再倒就直接被捕（單人也會倒地：用急救包自己爬起來）
-  if (world.hs) return t.kind === 'player' && !t.downed && (t.hsDowns ?? 0) < HEIST.downs;
+  if (world.hs) return t.kind === 'player' && !t.downed && (t.hsDowns ?? 0) < (t.hsDownMax ?? HEIST.downs);
   // 殭屍模式單人：喝了「自救」就先倒地，幾秒後自己站起來
   if (world.zm && !world.coop && t.kind === 'player' && !t.downed && t.perks?.includes('revive')) return true;
   return t.kind === 'player' && !t.downed && world.players.some((q) => q !== t && sameTeam(world, q, t) && !q.dead && !q.result && !q.downed); // 合作、組隊：有隊友還站著才會倒地
@@ -657,7 +660,7 @@ function canDown(world, t) {
 
 // 扶起一個人要幾秒（殭屍模式：喝了「自救」的人扶隊友快一倍）
 export function reviveTime(p) {
-  if (p && p.hsClass === 'mastermind') return DOWNED.revive * HEIST.revive; // 搶劫模式的指揮官
+  if (p && p.hsClass) return DOWNED.revive * (p.hsClass === 'mastermind' ? HEIST.revive : 1) * (1 - (p.hsMods?.reviveFast ?? 0)); // 搶劫模式：指揮官、鼓舞
   return DOWNED.revive * (p && p.perks?.includes('revive') ? 0.5 : 1);
 }
 export const SELF_REVIVE = 4; // 殭屍模式單人「自救」：倒地幾秒後自己站起來
@@ -677,7 +680,7 @@ function down(world, t, source, def) {
   t.reloadT = 0;
   t.aiming = false;
   if ((world.zm || world.hs) && t.kind === 'player') lastStandGun(world, t); // 搶劫模式也可以用手槍還擊
-  if (world.hs && t.kind === 'player') heistDowned(t);
+  if (world.hs && t.kind === 'player') heistDowned(world, t);
   t.sprinting = false;
   t.looting = null;
   t.extractT = 0;
@@ -728,6 +731,7 @@ export function revive(world, t, by) {
   endLastStand(t);
   t.hp = Math.min(t.maxHp, DOWNED.hp);
   t.bleeding = false;
+  if (world.hs && t.kind === 'player') heistRevived(world, t, by); // 搶劫模式的技能：搶救
   world.events.push({ type: 'revived', id: t.id, by: by.id, x: t.x, y: t.y });
 }
 

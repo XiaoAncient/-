@@ -41,6 +41,7 @@ export class ShopUI {
     this.world = null;
     this.profile = null;
     this.confirm = null; // 賣貴的東西要按兩次：{ uid, until }
+    this.heistTab = 'gear'; // 搶劫準備的分頁（0.65）：gear 職業和武器庫、skills 技能樹
     this.tab = 'repair'; // 工作檯的分頁：repair 修理、affix 改造詞條、attach 配件、ammo 做子彈、dismantle 分解、upgrade 升級
     this.test = new TestPanel(this); // 測試房間的面板
     this.onTest = null; // 測試房間：開始殭屍模式的測試（main.js 設定）
@@ -118,7 +119,7 @@ export class ShopUI {
     // 搶劫準備（0.64）：職業、武器庫有變動才重畫
     if (this.open && this.mode === 'heist') {
       if (!profile || !world.safehouse) return this.close();
-      const sig = JSON.stringify(profile.heist);
+      const sig = JSON.stringify([this.heistTab, profile.heist]);
       if (sig !== this.sig) {
         this.sig = sig;
         this.render();
@@ -184,7 +185,7 @@ export class ShopUI {
     }
     if (this.mode === 'heist') {
       this.hideTip();
-      return renderHeistPrep(E, this.profile.heist);
+      return renderHeistPrep(E, this.profile.heist, this.heistTab);
     }
     const p = this.world.player;
     const stash = this.world.stash;
@@ -660,6 +661,12 @@ export class ShopUI {
       return;
     }
     if (this.mode === 'heist') {
+      if (t.dataset.kind === 'htab') {
+        this.heistTab = t.dataset.tab === 'skills' ? 'skills' : 'gear';
+        this.say('');
+        this.sig = '';
+        return;
+      }
       const r = this.profile ? clickHeistPrep(t, this.profile.heist) : null;
       if (r) this.say(r[0], r[1]);
       this.sig = '';

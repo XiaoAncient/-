@@ -804,8 +804,13 @@ export class GameHost {
       me.hd = p.hsDowns ?? 0;
       me.hk = CLASS_IDS.indexOf(p.hsClass);
       me.hdp = p.hsDep ? DEP_KINDS.indexOf(p.hsDep) : -1;
+      me.hdn = p.hsDep ? p.hsDepN ?? 1 : 0; // 0.65：部署物還剩幾個、最多倒地幾次、自己爬起來幾次（不屈）、散佈的倍率（準星）
+      me.hdm = p.hsDownMax ?? 3;
+      me.hsv = p.hsSelfRev ?? 0;
+      me.hsr = r3(p.hsSpread ?? 1);
+      if (p.hsMods?.c4) me.hc4 = p.hsMods.c4; // 炸藥專家（門禁門的提示）
       me.hb = p.hsBag ?? -1;
-      if (p.hsHold) me.hh = [p.hsHold.kind === 'hscase' ? 1 : 0, r3(Math.min(1, p.hsHold.t / p.hsHold.need))];
+      if (p.hsHold) me.hh = [p.hsHold.kind === 'hscase' ? 1 : p.hsHold.kind === 'hsc4' ? 2 : 0, r3(Math.min(1, p.hsHold.t / p.hsHold.need))];
       me.hv = r3(p.hsSpeed ?? 1);
       if (p.hsNoSprint) me.hn = 1;
     }
@@ -865,7 +870,7 @@ function encodeHeist(world) {
     hc: hs.hasCard ? 1 : 0,
     bg: hs.bags.slice(0, 64).map((b) => [b.id, BAG_KINDS.indexOf(b.kind), r3(b.x), r3(b.y), b.carrier ?? -1, b.fly > 0 ? 1 : 0]), // 最後一個：飛行中
     sc: BAG_KINDS.map((k) => hs.secured[k] ?? 0),
-    dp: hs.deps.slice(0, 16).map((k) => [k.id, DEP_KINDS.indexOf(k.kind), k.owner, r3(k.x), r3(k.y), k.kind === 'sentry' ? k.ammo : k.uses, r3(k.angle), r3(Math.max(0, k.t))]),
+    dp: hs.deps.slice(0, 16).map((k) => [k.id, DEP_KINDS.indexOf(k.kind), k.owner, r3(k.x), r3(k.y), k.kind === 'sentry' ? k.ammo : k.uses, r3(k.angle), r3(Math.max(0, k.t)), k.max ?? 0, r3(k.radius ?? 0)]), // 最後兩個：一開始有多少、干擾器的範圍（技能）
     pk: hs.pickups.slice(0, 32).map((k) => [r3(k.x), r3(k.y)]),
     es: r3(hs.escapeT),
     ov: hs.over ? [hs.over.won ? 1 : 0, hs.over.pay, hs.over.bags] : null,

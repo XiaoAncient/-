@@ -2686,7 +2686,7 @@ export class Renderer {
         ctx.strokeStyle = `rgba(80,200,255,${(0.5 * (1 - f)).toFixed(3)})`;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.arc(x, y, 4 + f * DEPLOYS.ecm.radius * TILE * 0.5, 0, TAU);
+        ctx.arc(x, y, 4 + f * (k.radius || DEPLOYS.ecm.radius) * TILE * 0.5, 0, TAU);
         ctx.stroke();
       }
       return;
@@ -2701,7 +2701,7 @@ export class Renderer {
       ctx.lineTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6);
       ctx.stroke();
     }
-    const frac = Math.max(0, Math.min(1, k.ammo / DEPLOYS.sentry.ammo));
+    const frac = Math.max(0, Math.min(1, k.ammo / (k.max || DEPLOYS.sentry.ammo)));
     ctx.strokeStyle = frac > 0 ? 'rgba(232,200,74,0.7)' : 'rgba(255,80,60,0.6)';
     ctx.beginPath();
     ctx.arc(x, y, 8, -Math.PI / 2, -Math.PI / 2 + (frac > 0 ? frac : 1) * TAU);

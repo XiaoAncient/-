@@ -239,8 +239,13 @@ function applyMe(world, me) {
     p.hsDowns = Math.max(0, Math.min(9, int(me.hd, 0)));
     p.hsClass = CLASS_IDS[int(me.hk)] ?? null;
     p.hsDep = DEP_KINDS[int(me.hdp)] ?? null;
+    p.hsDepN = Math.max(0, Math.min(9, int(me.hdn, p.hsDep ? 1 : 0)));
+    p.hsDownMax = Math.max(0, Math.min(9, int(me.hdm, 3)));
+    p.hsSelfRev = Math.max(0, Math.min(9, int(me.hsv, 0)));
+    p.hsSpread = Math.max(0.5, Math.min(1, num(me.hsr, 1)));
+    p.hsMods = { c4: isNum(me.hc4) ? Math.max(0.5, Math.min(10, me.hc4)) : 0 }; // 只有提示用（技能的效果都在房主那邊算）
     p.hsBag = Number.isInteger(me.hb) && me.hb >= 0 ? me.hb : null;
-    p.hsHold = Array.isArray(me.hh) ? { kind: me.hh[0] === 1 ? 'hscase' : 'hsdrill', f: Math.max(0, Math.min(1, num(me.hh[1]))) } : null;
+    p.hsHold = Array.isArray(me.hh) ? { kind: me.hh[0] === 1 ? 'hscase' : me.hh[0] === 2 ? 'hsc4' : 'hsdrill', f: Math.max(0, Math.min(1, num(me.hh[1]))) } : null;
     p.hsSpeed = Math.max(0.3, Math.min(1.2, num(me.hv, 1)));
     p.hsNoSprint = me.hn === 1;
   }
@@ -333,6 +338,7 @@ function cleanResult(r) {
       out.heist = true;
       out.won = r.won === true;
       out.pay = Math.max(0, Math.min(1e8, int(r.pay, 0)));
+      out.xp = Math.max(0, Math.min(1e6, int(r.xp, 0))); // 0.65：經驗值
     }
   }
   return out;
@@ -366,10 +372,15 @@ export function applyHeist(world, h) {
     .map(([id, k, x, y, c, f]) => ({ id, kind: BAG_KINDS[k], x: pos(x, 0, W), y: pos(y, 0, H), carrier: Number.isInteger(c) && c >= 0 ? c : null, fly: f === 1 ? 1 : 0 })); // 飛行中的撿不起來（不跳提示）
   hs.secured = Object.fromEntries(BAG_KINDS.map((k, i) => [k, clamp(int(Array.isArray(h.sc) ? h.sc[i] : 0, 0), 0, 999)]));
   hs.deps = (Array.isArray(h.dp) ? h.dp : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && idx(k[1], DEP_KINDS) && isNum(k[3]) && isNum(k[4])).slice(0, 16)
-    .map(([id, k, owner, x, y, n, a, t]) => {
+    .map(([id, k, owner, x, y, n, a, t, mx, r]) => {
       const kind = DEP_KINDS[k];
-      const max = kind === 'sentry' ? DEPLOYS.sentry.ammo : DEPLOYS[kind].uses ?? 0;
-      return { id, kind, owner: int(owner), x: pos(x, 0, W), y: pos(y, 0, H), uses: clamp(int(n, 0), 0, max), ammo: clamp(int(n, 0), 0, max), angle: num(a), t: clamp(num(t), 0, DEPLOYS.ecm.dur) };
+      // 技能會多（醫療包、彈藥包最多 8 次、砲塔最多 2 倍子彈、干擾器多 12 秒、範圍 1.5 倍）：上限照最多的算
+      const top = kind === 'sentry' ? DEPLOYS.sentry.ammo * 2 : (DEPLOYS[kind].uses ?? 0) + 4;
+      const max = clamp(int(mx, 0), 0, top);
+      return {
+        id, kind, owner: int(owner), x: pos(x, 0, W), y: pos(y, 0, H), uses: clamp(int(n, 0), 0, top), ammo: clamp(int(n, 0), 0, top), max, angle: num(a),
+        t: clamp(num(t), 0, DEPLOYS.ecm.dur + 12), radius: clamp(num(r, DEPLOYS.ecm.radius), 0, DEPLOYS.ecm.radius * 1.5),
+      };
     });
   hs.pickups = (Array.isArray(h.pk) ? h.pk : []).filter((k) => Array.isArray(k) && isNum(k[0]) && isNum(k[1])).slice(0, 32).map(([x, y]) => ({ x: pos(x, 0, W), y: pos(y, 0, H) }));
   hs.escapeT = clamp(num(h.es), 0, 10);
