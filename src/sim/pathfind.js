@@ -16,7 +16,7 @@ export function passable(map, x, y, noDoors = false) {
 
 function stepCost(map, x, y) {
   const b = map.getBlock(x, y);
-  let c = b === B.BUSH ? 1.6 : b === B.DOOR ? 2 : 1;
+  let c = b === B.BUSH ? 1.6 : b === B.DOOR ? 2 : b === B.WINDOW_BROKEN ? 3 : 1; // 打破的窗戶：翻過去比較慢
   if (map.getFloor(x, y) === F.WATER) c *= 2;
   return c;
 }

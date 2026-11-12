@@ -7,6 +7,7 @@ import { emitNoise } from './noise.js';
 import { applyDamage, dealDamage } from './combat.js';
 import { consumeOne } from './inventory.js';
 import { say } from './voice.js';
+import { glassNear } from './glass.js';
 
 // 投擲物（純邏輯）：破片手榴彈、煙霧彈、閃光彈、汽油彈。
 //   丟出去會飛向滑鼠的位置（最遠 THROW_RANGE 格），碰到牆、樹、關著的門就停下來；
@@ -158,6 +159,7 @@ function explode(world, g, b, def) {
   const source = world.byId.get(g.owner) ?? { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.x, y: g.y };
   const blast = { ...source, x: g.x, y: g.y }; // 受傷的方向是從爆炸點過來
   // 附近的沙袋扣耐久（越近扣越多）
+  if (world.hs && !g.energy) glassNear(world, g.x, g.y, b.radius, g.owner); // 0.70 搶劫模式：附近的窗戶震破
   const r = Math.ceil(b.radius);
   for (let ty = Math.floor(g.y) - r; ty <= Math.floor(g.y) + r; ty++) {
     for (let tx = Math.floor(g.x) - r; tx <= Math.floor(g.x) + r; tx++) {

@@ -1,4 +1,4 @@
-import { coveredFrom } from './cover.js';
+import { coveredFrom, bulletRay } from './cover.js';
 import { throwItem, throwLanding, THROW_RANGE } from './throwables.js';
 import { NPC, NPC_SKILL, NOISE } from '../config.js';
 import { B, F, OPAQUE, OPAQUE_NO_BUSH, FLOOR_INFO, BLOCK_INFO } from './tiles.js';
@@ -450,6 +450,7 @@ function flankSpot(world, e, p) {
     if (!map.inBounds(x, y) || map.isSolid(Math.floor(x), Math.floor(y))) continue;
     if (!lineClear(map, OPAQUE, x, y, p.x, p.y)) continue;
     if (coveredFrom(world, { id: e.id, x, y }, p)) continue;
+    if (world.hs && hardBlocked(world, { id: e.id, x, y }, p)) continue; // 0.70：中間隔著打不壞的花台、櫃台也不行
     const d = Math.hypot(x - e.x, y - e.y);
     if (d < bd) {
       bd = d;
@@ -457,6 +458,16 @@ function flankSpot(world, e, p) {
     }
   }
   return best;
+}
+
+// 0.70 搶劫地圖：從 e 打過去，子彈會先打在打不壞的矮掩體（花台、大理石櫃台）上（自己旁邊的打得過去）
+const HARD_LOW = new Set([B.PLANTER, B.TELLER]);
+const HARD_RETRY = 5; // 一直打不到：幾秒後重新想辦法（丟東西、繞過去）
+function hardBlocked(world, e, p) {
+  const d = Math.hypot(p.x - e.x, p.y - e.y);
+  if (d < 0.5) return false;
+  const r = bulletRay(world, { x: e.x, y: e.y, dx: (p.x - e.x) / d, dy: (p.y - e.y) / d, ox: e.x, oy: e.y, aim: null, shooter: e.id }, d);
+  return r.hit && r.dist < d - (p.radius ?? 0.3) && HARD_LOW.has(world.map.getBlock(r.tx, r.ty));
 }
 
 export function enterCombat(world, e, pos, react) {
@@ -760,7 +771,8 @@ function combat(world, e, p, sees, dt) {
   const at = sees ? e.aimAt : e.lastSeen;
   turnToward(e, Math.atan2(at.y - e.y, at.x - e.x), NPC.turnRate * dt);
   // 你躲在沙袋後面：過一下子決定怎麼辦——丟手榴彈、繞過去找打得到的位置，或繼續打沙袋（打爛它）
-  const covered = sees && coveredFrom(world, e, p);
+  const hard = sees && Boolean(world.hs) && hardBlocked(world, e, p); // 0.70：打不壞的掩體擋住：不浪費子彈，像躲在沙包後面一樣想辦法
+  const covered = sees && (hard || coveredFrom(world, e, p));
   if (covered) e.coverT = (e.coverT ?? 0) + dt;
   else if (sees) {
     e.coverT = 0;
@@ -780,11 +792,15 @@ function combat(world, e, p, sees, dt) {
       }
     }
   }
+  if (hard && e.coverPlan && !e.flank && e.coverT > HARD_RETRY) { // 打不壞：過一陣子再想一次辦法（沙包打得爛，照舊繼續打）
+    e.coverPlan = false;
+    e.coverT = 0;
+  }
   combatMove(world, e, sees, dt);
   if (e.burstCd > 0) e.burstCd -= dt;
   if (sees) {
     e.reactT -= dt;
-    if (e.reactT <= 0 && !(e.flank && covered)) shoot(world, e, p); // 繞路的時候不浪費子彈打沙袋
+    if (e.reactT <= 0 && !(e.flank && covered) && !hard) shoot(world, e, p); // 繞路的時候不浪費子彈打沙袋；打不壞的花台、櫃台不打
   } else if (suppressing(world, e, p)) {
     // 0.54：被遠處打到、看不到人：朝打過來的地方還擊（比較不準；0.55 起小怪也會，更不準）
     e.aimAt = { x: e.hitOrigin.x, y: e.hitOrigin.y };

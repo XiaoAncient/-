@@ -304,7 +304,7 @@ test('贓款袋：撿起來背著（走得慢、金條不能跑）、G 丟出去
   put(p, 40.5, 20.5);
   throwBag(w, p, 40.5, 10);
   step(w, secs(1));
-  assert.equal(w.map.getBlock(40, 18), B.COUNTER);
+  assert.equal(w.map.getBlock(40, 18), B.TELLER); // 0.70 大理石櫃台
   assert.ok(j.y < 18 && !w.map.isSolid(Math.floor(j.x), Math.floor(j.y)), `飛過櫃台：${j.y}`);
   // 錢袋往牆丟：停在牆前面
   const m = addBag(w, 'money', 20.5, 25.5);

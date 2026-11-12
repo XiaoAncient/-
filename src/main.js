@@ -45,6 +45,7 @@ import { drawTitleArt } from './ui/titleart.js';
 import { inject, isNeedle } from './sim/stims.js';
 import { createTestRoom, createTestZombies, testPassword, respawnTester } from './sim/testroom.js';
 import { soundAlarm, refillAmmo, addBag, setHeistDiff, securedCount, heistFinish } from './sim/heist.js';
+import { breakGlass } from './sim/glass.js';
 import { HEIST_MAPS, HEIST_LAYOUTS, DEPLOYS, CLASSES, DIFFS, heistLoadout, levelOf, skillPoints, MAX_LEVEL } from './data/heist.js';
 import { renderHeistStats } from './ui/heiststats.js';
 
@@ -1780,6 +1781,8 @@ function runAutotest() {
       }
       // 0.68：hsfile=1 檔案室已經查過了（標出關鍵證物）、hsend=1 直接結束（成功，看結算的統計；hssec 先決定搬了幾袋）
       if (params.get('hsfile') === '1') hs.fileKnown = true;
+      // 0.70：hsglass=1 玩家附近（12 格內）的窗戶都打破（看打破的窗戶的樣子、翻窗戶）
+      if (params.get('hsglass') === '1') for (let y = Math.floor(p.y) - 12; y <= p.y + 12; y++) for (let x = Math.floor(p.x) - 12; x <= p.x + 12; x++) breakGlass(world, x, y, p.id);
       if (params.get('hsend') === '1') {
         if (!securedCount(hs)) hs.secured.money = hs.minBags;
         p.hsStats = { k: 23, s: 4, b: 3, d: 2, c: 1, r: 1, v: 0 };

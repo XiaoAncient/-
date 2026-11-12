@@ -20,7 +20,7 @@ export function coverHides(map, vx, vy, t) {
   const uy = dy / d;
   for (let s = 0.25; s <= COVER.reach; s += 0.125) {
     const b = map.getBlock(Math.floor(t.x + ux * s), Math.floor(t.y + uy * s));
-    if (b === B.BARRIER || b === B.BARRIER_DMG) return true;
+    if (b === B.BARRIER || b === B.BARRIER_DMG || b === B.PLANTER || b === B.TELLER) return true; // 0.70 搶劫地圖的花台、大理石櫃台也是矮掩體
   }
   return false;
 }

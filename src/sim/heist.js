@@ -9,6 +9,7 @@ import { revive, dealDamage } from './combat.js';
 import { emitNoise, QUIET_SHOT } from './noise.js';
 import { lineClear, angleDiff } from './visibility.js';
 import { setGoal } from './ai.js';
+import { bulletRay } from './cover.js';
 import { spawnEnemy } from './world.js';
 import { setupStealth, stealthTick, stealthTargets, STEALTH_HOLDS, stealthNeed, stealthDo, stealthPayMul, ALARM_WHY } from './stealth.js';
 
@@ -25,8 +26,8 @@ export const HS_PHASES = ['calm', 'arrive', 'assault', 'break', 'over'];
 export const DEP_KINDS = Object.keys(DEPLOYS);
 const ARMOR_ITEM = [null, 'armor_cloth', 'armor_police', 'armor_military', 'armor_heavy', 'armor_assault', 'armor_juggernaut'];
 const DEP_MAX = 24; // 地上最多幾個部署物（有人一直進出也不會越來越多）
-// 背著袋子丟出去會飛過的矮東西（櫃台、沙包、珠寶櫃）
-const LOW = new Set([B.COUNTER, B.BARRIER, B.BARRIER_DMG, B.DISPLAY, B.DISPLAY_BROKEN, B.CABINET, B.CRATE]);
+// 背著袋子丟出去會飛過的矮東西（櫃台、沙包、珠寶櫃、花台）
+const LOW = new Set([B.COUNTER, B.TELLER, B.PLANTER, B.BARRIER, B.BARRIER_DMG, B.DISPLAY, B.DISPLAY_BROKEN, B.CABINET, B.CRATE]);
 const BAG_FLY = 12; // 袋子飛的速度（格/秒）
 const BAG_REACH = 1.4; // 多近撿得到袋子
 // 按住 E 的（執行的時候才看 STEALTH_HOLDS：stealth.js 和這個檔案互相 import，一開始還沒有值）
@@ -1018,7 +1019,7 @@ function sentryTick(world, k, dt) {
   for (const e of world.entities) {
     if (e.kind !== 'npc' || e.dead || !(e.police || e.type === 'guard')) continue;
     const d = Math.hypot(e.x - k.x, e.y - k.y);
-    if (d < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
+    if (d < bd && d > 0.1 && !bulletRay(world, { x: k.x, y: k.y, dx: (e.x - k.x) / d, dy: (e.y - k.y) / d, ox: k.x, oy: k.y, aim: null, shooter: k.owner }, d).hit) { // 0.70：放在花台、沙包後面也打得出去
       bd = d;
       best = e;
     }

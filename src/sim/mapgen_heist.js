@@ -8,8 +8,9 @@ import { HEIST_LAYOUTS } from '../data/heist.js';
 // 回傳的 heist 是這一局的配置（src/sim/heist.js 照這個開局；加入的人用同一個種子算出一模一樣的）
 
 const BLOCKS = {
-  '#': B.WALL, W: B.WINDOW, D: B.DOOR, C: B.COUNTER, k: B.CABINET, J: B.DISPLAY, V: B.VAULT, Z: B.HSAFE, K: B.CARDDOOR, Q: B.CONSOLE, S: B.SHELF,
+  '#': B.WALL, W: B.WINDOW, D: B.DOOR, C: B.TELLER, o: B.PLANTER, k: B.CABINET, J: B.DISPLAY, V: B.VAULT, Z: B.HSAFE, K: B.CARDDOOR, Q: B.CONSOLE, S: B.SHELF,
   L: B.LOCKER, A: B.GUNRACK, R: B.RECORDS, // 0.68 警察局
+  T: B.TREE, x: B.BARRIER, // 0.70 外面的擺設（shops、props）
 };
 export const VAN = { w: 3, h: 2 };
 export const TRUCK = { w: 4, h: 2 }; // 0.68 運鈔車
@@ -49,6 +50,20 @@ export function generateHeist(id, seed) {
       if (ch === 'L') lockers.push({ x, y, bag: null });
     }
   });
+  // 0.70 對街的小店（可以穿過去：前門在大街、側門或後門通巷子）、外面的擺設（花台、樹、沙包；'.' 和空白不動）。不用亂數
+  for (const s of L.shops ?? []) {
+    s.rows.forEach((row, ly) => {
+      for (let lx = 0; lx < row.length; lx++) {
+        map.setFloor(s.x + lx, s.y + ly, s.floor);
+        map.setBlock(s.x + lx, s.y + ly, BLOCKS[row[lx]] ?? B.NONE);
+      }
+    });
+  }
+  for (const [px, py, rows] of L.props ?? []) {
+    (Array.isArray(rows) ? rows : [rows]).forEach((row, ly) => {
+      for (let lx = 0; lx < row.length; lx++) if (BLOCKS[row[lx]]) map.setBlock(px + lx, py + ly, BLOCKS[row[lx]]);
+    });
+  }
   for (const [x, y, k] of L.covers) {
     if (k === 'v') for (let yy = y; yy < y + 2; yy++) for (let xx = x; xx < x + 3; xx++) map.setBlock(xx, yy, B.WRECK);
     else map.setBlock(x, y, k === 'T' ? B.TREE : B.BARRIER);
@@ -110,7 +125,7 @@ export function generateHeist(id, seed) {
     map,
     spawn,
     npcSpawns: guards,
-    buildings: [{ x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length, name: L.name }],
+    buildings: [{ x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length, name: L.name }, ...(L.shops ?? []).map((s) => ({ x: s.x, y: s.y, w: s.rows[0].length, h: s.rows.length, name: s.name }))],
     landmarks: [{ name: L.name, x: b.x + b.rows[0].length / 2, y: b.y - 1 }],
     heist: { van, spawns: free.slice(0, 8), drills, loot, card, cases, civs, cams, restricted, lockers, building: { x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length } },
   };

@@ -75,6 +75,9 @@ const BLOCK_COLOR = {
   [B.GUNRACK]: [200, 150, 90],
   [B.GUNRACK_EMPTY]: [90, 80, 70],
   [B.RECORDS]: [120, 220, 150],
+  [B.PLANTER]: [90, 130, 80], // 0.70
+  [B.TELLER]: [200, 196, 186],
+  [B.WINDOW_BROKEN]: [110, 130, 136],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
 // 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）

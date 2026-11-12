@@ -621,7 +621,7 @@ export class Sound {
       else if (ev.type === 'hsAlarm') this.alarmBell();
       else if (ev.type === 'hsPhase') ev.phase === 2 ? this.siren() : this.roundEnd();
       else if (ev.type === 'hsJam') this.jamBeep(world, ev, p);
-      else if (ev.type === 'hsSmash') this.shatter(world, ev, p);
+      else if (ev.type === 'hsSmash' || ev.type === 'hsGlass') this.shatter(world, ev, p); // 0.70 窗戶被打破：一樣的玻璃聲
       else if (ev.type === 'hsSecure') this.pickupJingle('');
       else if (ev.type === 'hsOpen') this.powerOn();
       else if (ev.type === 'hsCard' || ev.type === 'hsCardDoor' || ev.type === 'hsFix') this.cardBeep();

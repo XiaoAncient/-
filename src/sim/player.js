@@ -19,7 +19,7 @@ import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
 import { heistUse, heistHold, placeDeploy, throwBag, heistSelfRevive } from './heist.js';
 import { maskUp } from './stealth.js';
 import { tasing } from './copspecial.js';
-import { HEIST } from '../data/heist.js';
+import { HEIST, CLIMB } from '../data/heist.js';
 import { cleanPing, doPing } from './ping.js';
 import { hasRoomFor, isFree, slotsLeft } from './stash.js';
 import { stimMul, hasStim, isNeedle, updateStims, staminaCap } from './stims.js';
@@ -266,10 +266,18 @@ export function movePlayer(world, p, input, dt, hooked = false) {
   if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
   if (held && held.def.moveMul) speed *= held.def.moveMul;
   speed *= FLOOR_INFO[floor].speedMul * BLOCK_INFO[block].speedMul;
+  if (block === B.WINDOW_BROKEN) speed = Math.min(speed, CLIMB.speed * (p.hsBag != null ? CLIMB.bag : 1)); // 0.70 翻過打破的窗戶：不能跑，背著袋子更慢
 
   const k = Math.min(1, PLAYER.accel * dt);
   p.vx += (mx * speed - p.vx) * k;
   p.vy += (my * speed - p.vy) * k;
+  if (block === B.WINDOW_BROKEN) { // 翻窗戶：跑過來也要慢下來
+    const v = Math.hypot(p.vx, p.vy);
+    if (v > speed) {
+      p.vx *= speed / v;
+      p.vy *= speed / v;
+    }
+  }
   moveCircle(map, p, p.vx * dt, p.vy * dt, p.radius);
   return moving;
 }

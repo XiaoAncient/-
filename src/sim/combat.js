@@ -1,6 +1,7 @@
 import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../data/items.js';
 import { NOISE, MAX_THROWABLES } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK } from './tiles.js';
+import { glassAlong } from './glass.js';
 import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
 import { emitNoise, QUIET_SHOT, QUIET_FUZZ, DEATH_THUD } from './noise.js';
 import { bulletRay, damageBarrier } from './cover.js';
@@ -401,6 +402,7 @@ function flyBullet(world, b, step) {
       target = o;
     }
   }
+  if (world.hs) glassAlong(world, b.x, b.y, b.dx, b.dy, dist, b.shooter); // 0.70 搶劫模式：飛過的窗戶打破
   b.x += b.dx * dist;
   b.y += b.dy * dist;
   b.traveled += dist;

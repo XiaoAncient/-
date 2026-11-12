@@ -3,7 +3,7 @@ import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF } from '../sim/tiles.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
-const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG ? 0 : v));
+const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG || i === B.PLANTER || i === B.TELLER ? 0 : v));
 import { computeVisibility, inViewShape, pointInPolygon, lineClear, castRay, castRayMask, rayCircle, hasLineOfSight } from '../sim/visibility.js';
 import { TRACER_COLOR, BOLT_HEAD, QUIET_ALPHA, tracerTail } from '../data/tracers.js';
 import { currentWeapon, currentMelee, currentSpread } from '../sim/combat.js';
@@ -2095,6 +2095,15 @@ export class Renderer {
           case B.WINDOW:
             this.drawWindow(g, X, Y, x, y);
             break;
+          case B.WINDOW_BROKEN:
+            this.drawBrokenWindow(g, X, Y, x, y);
+            break;
+          case B.PLANTER:
+            this.drawPlanter(g, X, Y, x, y);
+            break;
+          case B.TELLER:
+            this.drawTeller(g, X, Y, x, y);
+            break;
           case B.DOOR:
             this.drawDoor(g, X, Y, x, y, false);
             break;
@@ -3239,6 +3248,62 @@ export class Renderer {
       g.fillStyle = '#9fbcc3';
       g.fillRect(X + 7, Y + 3, 1, 3);
     }
+  }
+
+  // 0.70 搶劫模式：打破的窗戶（窗框兩頭、矮矮的窗台，地上有碎玻璃：翻得過去）
+  drawBrokenWindow(g, X, Y, x, y) {
+    const h = this.isHorizontal(x, y);
+    const rect = (a, b, w, hh) => (h ? g.fillRect(X + a, Y + b, w, hh) : g.fillRect(X + b, Y + a, hh, w));
+    g.fillStyle = '#1b2327';
+    rect(0, 5, 2, 6);
+    rect(14, 5, 2, 6);
+    g.fillStyle = '#4a4a44';
+    rect(2, 7, 12, 2); // 窗台
+    g.fillStyle = '#9fbcc3';
+    rect(0, 6, 3, 1);
+    rect(13, 9, 3, 1);
+    const n = hash2(x, y, 911);
+    for (let i = 0; i < 5; i++) {
+      const u = (n * (i + 3) * 7.31) % 1;
+      const v = (n * (i + 5) * 3.97) % 1;
+      g.fillStyle = i % 2 ? '#cfe4ea' : '#7fa0aa';
+      rect(1 + Math.floor(u * 14), Math.floor(v * 16), 1, 1);
+    }
+  }
+
+  // 0.70 花台：水泥框、土、一叢綠葉（擋子彈，看得穿）
+  drawPlanter(g, X, Y, x, y) {
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X + 1, Y + 12, 15, 4);
+    g.fillStyle = '#8a8a82';
+    g.fillRect(X, Y + 2, 16, 12);
+    g.fillStyle = '#a6a69c';
+    g.fillRect(X, Y + 2, 16, 2);
+    g.fillStyle = '#3a2c20';
+    g.fillRect(X + 2, Y + 4, 12, 8);
+    const n = hash2(x, y, 733);
+    g.fillStyle = '#2f5a2a';
+    g.fillRect(X + 2, Y + 1, 12, 9);
+    g.fillStyle = '#3f7a36';
+    g.fillRect(X + 3 + Math.floor(n * 3), Y, 6, 6);
+    g.fillRect(X + 8, Y + 3 + Math.floor(n * 3), 5, 5);
+    g.fillStyle = '#5a9a48';
+    g.fillRect(X + 5, Y + 2, 2, 2);
+    g.fillRect(X + 10, Y + 5, 2, 1);
+  }
+
+  // 0.70 搶劫地圖的櫃台：大理石檯面（擋子彈）
+  drawTeller(g, X, Y, x, y) {
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X, Y + 12, 16, 4);
+    g.fillStyle = '#6e6a62';
+    g.fillRect(X, Y + 3, 16, 10);
+    g.fillStyle = '#d6d2c8';
+    g.fillRect(X, Y + 1, 16, 5);
+    g.fillStyle = '#b8b4aa';
+    g.fillRect(X + Math.floor(hash2(x, y, 57) * 10), Y + 2, 5, 1);
+    g.fillStyle = '#efece4';
+    g.fillRect(X, Y + 1, 16, 1);
   }
 
   // 岩壁（坑道、山壁）：粗糙的深灰色石頭，邊緣亮一點

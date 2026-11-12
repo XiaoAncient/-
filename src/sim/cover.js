@@ -10,6 +10,10 @@ export const SANDBAG = { hp: 400, own: 1.6, behind: 1.7, blast: 260 };
 export function isBarrier(b) {
   return b === B.BARRIER || b === B.BARRIER_DMG;
 }
+// 矮掩體（0.70）：沙袋，加上搶劫地圖的花台、大理石櫃台（打不壞）。子彈的規則一樣：躲在後面往外打飛得過去、瞄在後面的人身上也飛得過去
+export function isLowCover(b) {
+  return isBarrier(b) || b === B.PLANTER || b === B.TELLER;
+}
 
 // 子彈打到這格沙袋：要不要飛過去
 export function passesBarrier(world, b, tx, ty) {
@@ -63,7 +67,7 @@ export function bulletRay(world, b, step) {
     if (!w.hit) return { hit: false, dist: step };
     const at = went + w.dist;
     const block = world.map.getBlock(w.tx, w.ty);
-    if (!isBarrier(block)) return { hit: true, dist: at, tx: w.tx, ty: w.ty, barrier: false };
+    if (!isLowCover(block)) return { hit: true, dist: at, tx: w.tx, ty: w.ty, barrier: false };
     if (!passesBarrier(world, b, w.tx, w.ty)) return { hit: true, dist: at, tx: w.tx, ty: w.ty, barrier: true };
     // 飛過這一格沙袋，從另一邊繼續找
     const exit = tileExit(b.x, b.y, b.dx, b.dy, w.tx, w.ty) + 1e-4;

@@ -89,6 +89,10 @@ export const B = {
   GUNRACK: 69, // 槍械架（按住 E 拿一箱武器）
   GUNRACK_EMPTY: 70, // 拿空的槍械架
   RECORDS: 71, // 檔案室的電腦（按住 E 查出關鍵證物在哪一櫃）
+  // 0.70 搶劫地圖的掩體、窗戶
+  PLANTER: 72, // 花台（擋路、擋子彈，看得穿：躲在後面還看得到外面）
+  TELLER: 73, // 大理石櫃台（搶劫地圖的櫃台：擋子彈，看得穿，袋子、投擲物丟得過去）
+  WINDOW_BROKEN: 74, // 打破的窗戶（搶劫模式：子彈、爆炸打破；翻得過去，比較慢）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -160,6 +164,9 @@ export const BLOCK_INFO = [
   { name: '槍械架', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
   { name: '空的槍械架', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
   { name: '檔案室的電腦', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '花台', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '櫃台', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '打破的窗戶', solid: false, opaque: false, bulletproof: false, speedMul: 0.5 }, // 翻過去：NPC 走一半的速度（玩家另外算，player.js）
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）
@@ -182,7 +189,7 @@ export const CIRCLE_R = Float32Array.from(BLOCK_INFO, (_, i) => (i === B.TREE ? 
 
 // 建築結構（牆、窗、門），用來判斷牆面描邊與門窗方向
 export function isStructure(b) {
-  return b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.DOOR_OPEN || b === B.LOCKED || b === B.ENTRANCE || isBoards(b) || b === B.BUYDOOR || b === B.WALLBUY || b === B.TRAP || b === B.VAULT || b === B.CARDDOOR;
+  return b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.DOOR_OPEN || b === B.LOCKED || b === B.ENTRANCE || isBoards(b) || b === B.BUYDOOR || b === B.WALLBUY || b === B.TRAP || b === B.VAULT || b === B.CARDDOOR || b === B.WINDOW_BROKEN;
 }
 
 // 殭屍模式的窗戶：幾片木板（不是窗戶回傳 -1）
