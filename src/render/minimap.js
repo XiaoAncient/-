@@ -257,6 +257,17 @@ export class Minimap {
       this.label(e.id, Math.round(ax - Math.cos(a) * 11), Math.round(ay - Math.sin(a) * 9) + 3, color);
     });
 
+    // 0.72 被標記的敵人：紅色的點（在範圍外就貼在邊緣）
+    if (world.hs || world.zm) for (const e of world.entities) {
+      if (!e.marked || e.dead) continue;
+      const g = nav(e.x, e.y);
+      const x = Math.round(Math.max(2, Math.min(W - 2, (g.x - sx) * PX)));
+      const y = Math.round(Math.max(2, Math.min(H - 2, (g.y - sy) * PX)));
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x - 2, y - 2, 5, 5);
+      ctx.fillStyle = '#ff4632';
+      ctx.fillRect(x - 1, y - 1, 3, 3);
+    }
     // 標記（滑鼠中鍵）：小圓點（在範圍外就貼在邊緣）
     for (const q of pings) {
       const st = PING_STYLE[q.k];

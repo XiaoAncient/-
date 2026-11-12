@@ -22,7 +22,7 @@ import { TRACER_CALS } from '../data/tracers.js';
 import { lampFx } from '../sim/light.js';
 import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
-import { BAG_KINDS, CLASS_IDS, HOLD_KINDS } from '../data/heist.js';
+import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
@@ -58,7 +58,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 
 const ID_EVENTS = new Set(['hsMask', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
+const POS_EVENTS = new Set(['hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -620,7 +620,7 @@ export class GameHost {
   shownTo(sess, p, e) {
     const t = this.world.time;
     sess.seen ??= new Map();
-    if (this.canShow(p, e) || this.teamSees(p, e)) {
+    if ((e.marked && !e.dead) || this.canShow(p, e) || this.teamSees(p, e)) { // 0.72：被標記的敵人全隊都看得到（隔著牆）
       sess.seen.set(e.id, t);
       return true;
     }
@@ -674,7 +674,7 @@ export class GameHost {
     // 被閃光彈閃到（還很亮）：只送貼身的人（改過的遊戲拿掉白畫面也看不到）
     const blinded = view && view.blind && view.blind.t > 1;
     for (const e of world.entities) {
-      if (e === p || !near(e.x, e.y, VIEW_RANGE)) continue;
+      if (e === p || (!near(e.x, e.y, VIEW_RANGE) && !(e.marked && !e.dead))) continue; // 0.72：被標記的敵人再遠也送（小地圖）
       if (blinded && !near(e.x, e.y, VISION.nearRadius)) continue;
       if (view && !this.shownTo(sess, view, e)) continue;
       shown.add(e.id);
@@ -890,7 +890,7 @@ function encodeHeist(world) {
     hc: hs.hasCard ? 1 : 0,
     bg: hs.bags.slice(0, 64).map((b) => [b.id, BAG_KINDS.indexOf(b.kind), r3(b.x), r3(b.y), b.carrier ?? -1, b.fly > 0 ? 1 : 0]), // 最後一個：飛行中
     sc: BAG_KINDS.map((k) => hs.secured[k] ?? 0),
-    dp: hs.deps.slice(0, 16).map((k) => [k.id, DEP_KINDS.indexOf(k.kind), k.owner, r3(k.x), r3(k.y), k.kind === 'sentry' ? k.ammo : k.uses, r3(k.angle), r3(Math.max(0, k.t)), k.max ?? 0, r3(k.radius ?? 0)]), // 最後兩個：一開始有多少、干擾器的範圍（技能）
+    dp: hs.deps.slice(0, 16).map((k) => [k.id, DEP_KINDS.indexOf(k.kind), k.owner, r3(k.x), r3(k.y), k.kind === 'sentry' ? k.ammo : k.uses, r3(k.angle), r3(Math.max(0, k.t)), k.max ?? 0, r3(k.radius ?? 0), k.kind === 'sentry' ? r3(Math.max(0, k.hp ?? 0) / (k.hpMax || DEPLOYS.sentry.hp)) : 1, k.broken ? 1 : 0]), // 一開始有多少、干擾器的範圍（技能）；0.72 砲塔的生命（0～1）、壞了沒
     pk: hs.pickups.slice(0, 32).map((k) => [r3(k.x), r3(k.y), k.item ? 1 : 0]), // 0.71：1 是閃光彈
     es: r3(hs.escapeT),
     ov: hs.over ? [hs.over.won ? 1 : 0, hs.over.pay, hs.over.bags] : null,
@@ -940,6 +940,7 @@ export function encodeEntity(e) {
     if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt' || e.state === 'relocate' || e.state === 'hold') o.s = 'c'; // relocate：狙擊手換位置
     else if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) o.s = 'q';
     if (e.type && e.type !== 'scav') o.t = e.type;
+    if (e.marked) o.tg = 1; // 0.72 被標記了
     if (e.bite || e.tbite) o.bt = r3((e.bite ?? e.tbite).t); // tbite：在打機槍塔（動作一樣）
     if (e.charge) o.cs = { windup: 1, run: 2, stun: 3 }[e.charge.phase] ?? 4; // 巨熊衝撞的階段（畫面用）
     if (e.spitW) o.sp = 1; // 吐酸屍準備吐（畫面用）

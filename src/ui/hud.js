@@ -1,5 +1,5 @@
 import { PLAYER } from '../config.js';
-import { objectives, HS_PHASES, DEP_KINDS } from '../sim/heist.js';
+import { objectives, HS_PHASES, DEP_KINDS, ownSentryNear } from '../sim/heist.js';
 import { HEIST, DEPLOYS, BAGS, BAG_KINDS, STEALTH, HOLD_NAMES, HEIST_LAYOUTS } from '../data/heist.js';
 import { maxPagers, inRestricted } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
@@ -519,6 +519,7 @@ export class Hud {
     else if (ev.type === 'hsBag' && ev.id === p.id) this.toast(`背起${BAGS[ev.kind]?.name ?? '袋子'}：走到逃亡車旁邊就搬上車，G 丟出去${BAGS[ev.kind] && !BAGS[ev.kind].sprint ? '（很重：不能跑）' : ''}`, '#e8d070', 2.5);
     else if (ev.type === 'hsDep') this.toast(ev.id === p.id ? `${DEPLOYS[DEP_KINDS[ev.kind]]?.name ?? '部署物'}放好了` : `${who(ev.id)} 放了${DEPLOYS[DEP_KINDS[ev.kind]]?.name ?? '部署物'}`, '#8ad4a0', 2);
     else if (ev.type === 'hsUse' && ev.id === p.id) this.toast(`${DEP_KINDS[ev.kind] === 'medbag' ? '生命補滿、倒地次數歸零' : '子彈補滿了'}（還剩 ${ev.left} 次）`, '#7af098', 2);
+    else if (ev.type === 'hsSentry' && (ev.id === p.id || ev.kind === 3)) this.toast(['收回砲塔（B 再放下）', '砲塔補好子彈了', '砲塔修好了', ev.id === p.id ? '你的砲塔被打壞了：按住 E 修' : '砲塔被打壞了：按住 E 修'][ev.kind] ?? '', ev.kind === 3 ? '#e07a5a' : '#8ad4a0', 2); // 0.72
     else if (ev.type === 'hsAmmo' && ev.id === p.id) this.toast(ev.kind === 1 ? '撿到閃光彈' : '撿到子彈', '#d6cfbf', 1);
     else if (ev.type === 'hsDodge' && ev.id === p.id) this.toast('閃過了', '#8ad4f8', 0.6);
     else if (ev.type === 'hsOver') this.toast(ev.won ? `搶劫成功！每個人分到 ${ev.pay.toLocaleString()} 元` : '任務失敗：大家都被抓了', ev.won ? '#7af098' : '#e0302a', 3);
@@ -944,7 +945,7 @@ export class Hud {
     const turret = world.zm && p.zturret > 0 ? p.zturret : near && !near.broken ? (near.kind === 'flame' ? 4 : 3) : 0;
     const back = world.zm && p.weapons[2] ? ITEMS[p.weapons[2].id]?.name ?? '' : ''; // 「多帶一把槍」：背上那把
     // 搶劫模式：還沒放的部署物（B）、背著袋子的時候 G 是丟袋子
-    const dep = world.hs && p.hsDep ? `B ${DEPLOYS[p.hsDep]?.name ?? ''}${(p.hsDepN ?? 1) > 1 ? ` ×${p.hsDepN}` : ''}` : '';
+    const dep = world.hs && p.hsDep ? `B ${DEPLOYS[p.hsDep]?.name ?? ''}${(p.hsDepN ?? 1) > 1 ? ` ×${p.hsDepN}` : ''}` : world.hs && ownSentryNear(world, p) ? 'B 收回砲塔' : ''; // 0.72
     const bag = world.hs && p.hsBag !== null && p.hsBag !== undefined ? 'G 丟袋子' : '';
     this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}|${dep}|${bag}`, () => {
       el.throws.textContent = [bag, ...THROW_KEYS.filter(([k]) => count[k] && !(bag && k === 'frag')).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), ['', 'B 機槍塔', 'B 火焰塔', 'B 收回機槍塔', 'B 收回火焰塔'][turret] ?? '', back ? `4 換成 ${back}` : '', dep].filter(Boolean).join('　');
@@ -1090,7 +1091,9 @@ export function promptText(target, world) {
   else if (target.kind === 'hsdrill') text = target.state === 'fix' ? '按住 E　修鑽頭' : `按住 E　在${target.drill === 'vault' ? '金庫門' : target.drill === 'truck' ? '運鈔車的後門' : '保險櫃'}裝鑽頭（很吵：聽到的人會過來看）`;
   else if (target.kind === 'hscase') text = '按住 E　打破珠寶櫃（拿走一袋珠寶）';
   else if (target.kind === 'hsmed') text = `E　用醫療包：生命補滿、倒地次數歸零（還剩 ${target.uses} 次）`;
-  else if (target.kind === 'hsammo') text = `E　用彈藥包：子彈補滿（還剩 ${target.uses} 次）`;
+  else if (target.kind === 'hsammo') text = `E　用彈藥包：子彈、投擲物補滿（還剩 ${target.uses} 次）`;
+  else if (target.kind === 'hsload') text = `按住 E　用手上這把槍的備用子彈補砲塔（${target.ammo}/${target.max}）`; // 0.72
+  else if (target.kind === 'hsfix') text = '按住 E　修好砲塔';
   // 殭屍模式
   else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
   else if (target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;

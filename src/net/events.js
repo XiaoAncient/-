@@ -151,6 +151,7 @@ const S = {
   hsAmmo: { id: 'id', kind: 'n' }, // 自己撿到子彈盒（kind 0）、閃光彈（1，0.71）
   hsSmash: { id: 'id', x: 'pos', y: 'pos' }, // 打破珠寶櫃
   hsGlass: { x: 'pos', y: 'pos' }, // 0.70 窗戶被打破
+  hsSentry: { id: 'id', kind: 'n', x: 'pos', y: 'pos' }, // 0.72 砲塔：0 收回、1 補了子彈、2 修好、3 被打壞（id：誰的）
   hsThrow: { id: 'id', x: 'pos', y: 'pos' }, // 丟袋子
   hsDodge: { id: 'id', x: 'pos', y: 'pos' }, // 幽靈閃過一發子彈
   hsEcm: { x: 'pos', y: 'pos' }, // 干擾器發出一陣干擾
@@ -175,7 +176,7 @@ const S = {
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { hsLocker: 8, hsFile: 1, hsTaseW: 4, hsTase: 4, hsCloak: 4, hsKick: 4, hsShield: 32, hsTrade: 4, hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsGlass: 16, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { hsLocker: 8, hsFile: 1, hsTaseW: 4, hsTase: 4, hsCloak: 4, hsKick: 4, hsShield: 32, hsTrade: 4, hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsGlass: 16, hsSentry: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);

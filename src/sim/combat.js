@@ -2,6 +2,7 @@ import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../da
 import { NOISE, MAX_THROWABLES } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK } from './tiles.js';
 import { glassAlong } from './glass.js';
+import { sentryInPath, damageSentry } from './sentry.js';
 import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
 import { emitNoise, QUIET_SHOT, QUIET_FUZZ, DEATH_THUD } from './noise.js';
 import { bulletRay, damageBarrier } from './cover.js';
@@ -402,10 +403,21 @@ function flyBullet(world, b, step) {
       target = o;
     }
   }
+  const sentry = world.hs ? sentryInPath(world, b, dist, target) : null; // 0.72：警察的子彈打到砲塔
+  if (sentry) {
+    dist = sentry.t;
+    target = null;
+  }
   if (world.hs) glassAlong(world, b.x, b.y, b.dx, b.dy, dist, b.shooter); // 0.70 搶劫模式：飛過的窗戶打破
   b.x += b.dx * dist;
   b.y += b.dy * dist;
   b.traveled += dist;
+  if (sentry) {
+    damageSentry(world, sentry.k, (b.dmg ?? WEAPONS[b.weapon]?.damage ?? 10) * (b.dmgMul ?? 1));
+    emitNoise(world, b.x, b.y, NOISE.impact, 'impact', b.shooter);
+    world.events.push({ type: 'bulletEnd', x: b.x, y: b.y, hit: 'wall' });
+    return false;
+  }
   if (target) {
     if (target.hsSpec === 'shield' && shieldBlocks(target, b)) { // 0.67 盾牌特警：正面打來的子彈擋掉
       world.events.push({ type: 'hsShield', x: b.x, y: b.y });
@@ -594,7 +606,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
       world.events.push({ type: 'fracture', id: target.id, limb: leg ? 'leg' : 'arm' });
     }
   }
-  target.lastHitBy = source.id;
+  target.lastHitBy = source.turret && world.hs ? -1 : source.id; // 0.72 搶劫模式的砲塔打的：警察不會去找放砲塔的人（看得到砲塔就打砲塔）
   target.lastHitTime = world.time;
   target.lastHitFrom = info.quiet ? roughFrom(world, target, source) : { x: source.x, y: source.y };
   target.lastHitArea = Boolean(info.blast || info.fire); // 爆炸、火：lastHitFrom 是爆炸點、火（不是丟的人在哪裡）

@@ -623,7 +623,7 @@ test('審查修正：子彈穿過隊友；倒地清掉按住 E 的進度；狙�
   placeDeploy(d, d.player);
   d.hs.deps[0].ammo = 0;
   step(d, 1);
-  assert.equal(d.hs.deps.length, 0, '砲塔打完子彈：收掉');
+  assert.equal(d.hs.deps.length, 1, '0.72：砲塔打完子彈不會消失（補子彈、B 收回）');
 });
 
 test('審查修正：被抓了離開又回來還是被抓（照名字記，倒地次數、用過的部署物照舊），隊伍沒有「大家都上車」的 10%；加入的人不收亂送的種類', () => {

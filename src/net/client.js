@@ -140,6 +140,7 @@ function applyEntity(world, e, o) {
   }
   if (e.kind === 'npc') {
     e.state = o.s === 'c' ? 'combat' : o.s === 'q' ? 'investigate' : 'idle';
+    e.marked = o.tg === 1; // 0.72 被標記了
     // 敵人的種類（外觀）：只接受認得的種類
     const type = typeof o.t === 'string' && Object.hasOwn(ENEMIES, o.t) ? o.t : 'scav';
     if (type !== e.type) {
@@ -398,7 +399,7 @@ export function applyHeist(world, h) {
     .map(([id, k, x, y, c, f]) => ({ id, kind: BAG_KINDS[k], x: pos(x, 0, W), y: pos(y, 0, H), carrier: Number.isInteger(c) && c >= 0 ? c : null, fly: f === 1 ? 1 : 0 })); // 飛行中的撿不起來（不跳提示）
   hs.secured = Object.fromEntries(BAG_KINDS.map((k, i) => [k, clamp(int(Array.isArray(h.sc) ? h.sc[i] : 0, 0), 0, 999)]));
   hs.deps = (Array.isArray(h.dp) ? h.dp : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && idx(k[1], DEP_KINDS) && isNum(k[3]) && isNum(k[4])).slice(0, 16)
-    .map(([id, k, owner, x, y, n, a, t, mx, r]) => {
+    .map(([id, k, owner, x, y, n, a, t, mx, r, hp, br]) => {
       const kind = DEP_KINDS[k];
       // 技能會多（醫療包、彈藥包最多 8 次、砲塔最多 2 倍子彈、干擾器多 12 秒、範圍 1.5 倍）：上限照最多的算
       const top = kind === 'sentry' ? DEPLOYS.sentry.ammo * 2 : (DEPLOYS[kind].uses ?? 0) + 4;
@@ -406,6 +407,7 @@ export function applyHeist(world, h) {
       return {
         id, kind, owner: int(owner), x: pos(x, 0, W), y: pos(y, 0, H), uses: clamp(int(n, 0), 0, top), ammo: clamp(int(n, 0), 0, top), max, angle: num(a),
         t: clamp(num(t), 0, DEPLOYS.ecm.dur + 12), radius: clamp(num(r, DEPLOYS.ecm.radius), 0, DEPLOYS.ecm.radius * 1.5),
+        hpFrac: clamp(num(hp, 1), 0, 1), broken: br === 1, // 0.72 砲塔
       };
     });
   hs.pickups = (Array.isArray(h.pk) ? h.pk : []).filter((k) => Array.isArray(k) && isNum(k[0]) && isNum(k[1])).slice(0, 32).map(([x, y, f]) => ({ x: pos(x, 0, W), y: pos(y, 0, H), item: f === 1 ? 'throw_flash' : null }));
@@ -640,6 +642,7 @@ export function applySnapshot(world, s, range = 42) {
     }
     // 附近應該看得到、但這次沒送的角色：已經走遠了（或是用種子產生的初始位置，房主那邊早就不在這裡）。
     // 先拿掉，之後再送來時重新加入，不會留下站著不動的殘影
+    for (const e of world.entities) if (e.marked && !seen.has(e.id)) e.marked = false; // 0.72：這次沒送（標記過期、死了）：不畫紅圈的殘影
     const keep = (e) => e === p || seen.has(e.id) || (Math.hypot(e.x - p.x, e.y - p.y) > range - 2 && world.snapSeq - (e.seenTick ?? -Infinity) <= STALE_SNAPS);
     if (!world.entities.every(keep)) {
       world.entities = world.entities.filter((e) => {

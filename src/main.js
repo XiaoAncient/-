@@ -1751,6 +1751,9 @@ function runAutotest() {
         const e = spawnEnemy(world, ['cop', 'swat', 'heavy'][i % 3], p.x + 3 + (i % 3) * 1.2, p.y - 2 + Math.floor(i / 3) * 1.2, Math.PI);
         if (e) Object.assign(e, { frozen: true, police: true });
       }
+      // 0.72：hsbroken=1 身邊的砲塔（hsdeps=1）壞了、沒子彈；hsmark=1 每個警察、保全都標記（看隔著牆的樣子）
+      if (params.get('hsbroken') === '1') for (const k of hs.deps) if (k.kind === 'sentry') Object.assign(k, { broken: true, hp: 0, hpMax: DEPLOYS.sentry.hp, ammo: 0, max: DEPLOYS.sentry.ammo });
+      if (params.get('hsmark') === '1') for (const e of world.entities) if (e.kind === 'npc' && !e.civ) Object.assign(e, { marked: true, markUntil: world.time + 999 }, (world.marks ??= new Set()).add(e.id) && {});
       // 0.66 潛入：hsmask=1 戴著面具、hsseen=比例 被發現到幾成（第一台監視器也是）、hspager=1 身邊一個響著的呼叫器、
       // hstie=1 最近的平民綁起來、hsloop=1 監視器重播畫面
       if (params.get('hsmask') === '1') p.hsMasked = true;

@@ -1,4 +1,5 @@
 import { PLAYER, NPC, SIM_DT } from '../config.js';
+import { tickMarks } from './ping.js';
 import { WEAPONS, defaultAmmo, GEAR } from '../data/items.js';
 import { generateFor } from './mapgen.js';
 import { Rng } from './rng.js';
@@ -531,6 +532,7 @@ export function stepWorldMulti(world, inputs) {
   world.tick++;
   world.time += SIM_DT;
   const ev0 = world.events.length; // 這一步的事件從這裡開始（殭屍模式算分數用）
+  tickMarks(world); // 0.72 標記敵人：時間到了、死了就拿掉
   for (const e of world.entities) {
     e.px = e.x;
     e.py = e.y;

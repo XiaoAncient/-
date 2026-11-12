@@ -5,7 +5,7 @@ import { HEIST, BAGS, BAG_KINDS, CLASSES, DEPLOYS, POLICE, DRILL, SMASH, STEALTH
 import { B, SOLID, BULLETPROOF, REACH_BLOCK } from './tiles.js';
 import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
-import { revive, dealDamage } from './combat.js';
+import { revive, dealDamage, currentWeapon } from './combat.js';
 import { emitNoise, QUIET_SHOT } from './noise.js';
 import { lineClear, angleDiff } from './visibility.js';
 import { setGoal, carriesThrow, pickThrow, throwNade } from './ai.js';
@@ -33,7 +33,7 @@ const BAG_FLY = 12; // 袋子飛的速度（格/秒）
 const BAG_REACH = 1.4; // 多近撿得到袋子
 // 按住 E 的（執行的時候才看 STEALTH_HOLDS：stealth.js 和這個檔案互相 import，一開始還沒有值）
 const EVIDENCE_HOLDS = { hslocker: EVIDENCE.locker, hsrack: EVIDENCE.rack, hsfile: EVIDENCE.records }; // 0.68 警察局
-const holdKind = (k) => k === 'hsdrill' || k === 'hscase' || k === 'hsc4' || Object.hasOwn(EVIDENCE_HOLDS, k) || Boolean(STEALTH_HOLDS[k]);
+const holdKind = (k) => k === 'hsdrill' || k === 'hscase' || k === 'hsc4' || k === 'hsload' || k === 'hsfix' || Object.hasOwn(EVIDENCE_HOLDS, k) || Boolean(STEALTH_HOLDS[k]);
 
 // ---------- 存檔、職業、帶進去的裝備 ----------
 
@@ -195,6 +195,7 @@ export function heistRejoin(world, p) {
   p.hsDowns = Math.min(g.downs, p.hsDownMax);
   p.hsDepN = Math.min(p.hsDepN, g.depLeft);
   if (p.hsDepN <= 0) p.hsDep = null;
+  p.hsSentry = g.sentry && p.hsDep === 'sentry' ? { ...g.sentry } : null; // 0.72：收回來的砲塔照舊（不會變新的）
   p.hsSelfRev = Math.min(p.hsSelfRev, g.selfRev);
   if (g.stats) p.hsStats = { ...g.stats }; // 0.68：結算的統計接著算
   if (g.caught) Object.assign(p, { hp: 0, dead: true, deathTime: world.time, deathAngle: p.angle });
@@ -210,7 +211,7 @@ export function heistLeave(world, p) {
   const caught = Boolean(p.dead || p.downed);
   const stats = p.hsStats ? { ...p.hsStats } : null;
   if (stats && p.downed && !p.dead) stats.c++; // 倒地的時候離開算被抓（統計也算一次）
-  hs.gone.set(p.name, { downs: p.hsDowns ?? 0, depLeft: p.hsDep ? p.hsDepN ?? 1 : 0, selfRev: p.hsSelfRev ?? 0, caught, stats });
+  hs.gone.set(p.name, { downs: p.hsDowns ?? 0, depLeft: p.hsDep ? p.hsDepN ?? 1 : 0, selfRev: p.hsSelfRev ?? 0, caught, stats, sentry: p.hsSentry ? { ...p.hsSentry } : null });
 }
 
 export function armorMax(cls, klass) {
@@ -974,6 +975,11 @@ export function heistTargets(world, p) {
     out.push({ kind: 'hsdrill', i: d.i, drill: d.kind, state: d.jam ? 'fix' : 'place', x: d.x - 0.5, y: d.y - 0.5, cx: d.x, cy: d.y, tx: -9999, ty: -9999, range: 1.6 });
   }
   for (const k of hs.deps) {
+    if (k.kind === 'sentry') { // 0.72 砲塔：壞了修、子彈不滿可以補
+      if (k.broken) out.push({ kind: 'hsfix', id: k.id, x: k.x - 0.5, y: k.y - 0.5, cx: k.x, cy: k.y, tx: -9999, ty: -9999, range: 1.5, bias: 0.4 });
+      else if (k.ammo < k.max) out.push({ kind: 'hsload', id: k.id, ammo: k.ammo, max: k.max, x: k.x - 0.5, y: k.y - 0.5, cx: k.x, cy: k.y, tx: -9999, ty: -9999, range: 1.5, bias: 0.4 });
+      continue;
+    }
     if (k.kind !== 'medbag' && k.kind !== 'ammobag') continue;
     out.push({ kind: k.kind === 'medbag' ? 'hsmed' : 'hsammo', id: k.id, uses: k.uses, x: k.x - 0.5, y: k.y - 0.5, cx: k.x, cy: k.y, tx: -9999, ty: -9999, range: 1.5, bias: 0.4 });
   }
@@ -1034,7 +1040,7 @@ export function heistHold(world, p, held, dt, findTarget) {
     return;
   }
   const key = `${t.kind}${t.id ?? t.i ?? `${t.x},${t.y}`}`;
-  const need = STEALTH_HOLDS[t.kind] ? stealthNeed(p, t) : EVIDENCE_HOLDS[t.kind] ?? (t.kind === 'hscase' ? SMASH : t.kind === 'hsc4' ? t.t : t.state === 'fix' ? DRILL.fix : DRILL.place);
+  const need = STEALTH_HOLDS[t.kind] ? stealthNeed(p, t) : EVIDENCE_HOLDS[t.kind] ?? (t.kind === 'hscase' ? SMASH : t.kind === 'hsc4' ? t.t : t.kind === 'hsfix' ? DEPLOYS.sentry.fix : t.kind === 'hsload' ? DEPLOYS.sentry.load : t.state === 'fix' ? DRILL.fix : DRILL.place);
   if (!p.hsHold || p.hsHold.key !== key) p.hsHold = { key, kind: t.kind, t: 0, need };
   p.hsHold.t += dt;
   if (p.hsHold.t < need) return;
@@ -1044,6 +1050,12 @@ export function heistHold(world, p, held, dt, findTarget) {
   if (t.kind === 'hslocker') return openLocker(world, p, t.x, t.y);
   if (t.kind === 'hsrack') return takeRack(world, p, t.x, t.y);
   if (t.kind === 'hsfile') return readRecords(world, p);
+  if (t.kind === 'hsfix' || t.kind === 'hsload') { // 0.72 砲塔
+    const k = hs.deps.find((q) => q.id === t.id && q.kind === 'sentry');
+    if (!k) return;
+    if (t.kind === 'hsfix') return fixSentry(world, p, k);
+    return loadSentry(world, p, k);
+  }
   if (STEALTH_HOLDS[t.kind]) return stealthDo(world, p, t);
   const d = hs.drills[t.i];
   if (!d || d.done) return;
@@ -1059,6 +1071,9 @@ export function heistHold(world, p, held, dt, findTarget) {
 export function placeDeploy(world, p) {
   const hs = world.hs;
   if (!hs || hs.over) return;
+  // 0.72：手上的部署物放完了，站在自己的砲塔旁邊按 B：收回來（子彈、生命跟著）
+  const mine = p.hsDep ? null : ownSentryNear(world, p);
+  if (mine) return pickUpSentry(world, p, mine);
   if (!p.hsDep) return world.events.push({ type: 'notice', id: p.id, text: '部署物已經放完了' });
   if (hs.deps.length >= DEP_MAX) return world.events.push({ type: 'notice', id: p.id, text: '地上的部署物太多了' });
   const kind = p.hsDep;
@@ -1077,6 +1092,13 @@ export function placeDeploy(world, p) {
     max: kind === 'sentry' ? Math.round((D.ammo ?? 0) * (1 + (m.sentryAmmo ?? 0))) : uses, // 一開始有多少（畫面的圈）
     dmgMul: 1 + (m.sentryDmg ?? 0), turnMul: 1 + (m.sentryTurn ?? 0), rangeMul: 1 + (m.sentryRange ?? 0), radius: (DEPLOYS.ecm.radius ?? 0) * (1 + (m.ecmRadius ?? 0)),
   };
+  if (kind === 'sentry') {
+    k.hp = k.hpMax = DEPLOYS.sentry.hp; // 0.72 警察打得壞
+    if (p.hsSentry) { // 收回來的那一台：子彈、生命照舊
+      Object.assign(k, { ammo: p.hsSentry.ammo, max: p.hsSentry.max, hp: p.hsSentry.hp, broken: p.hsSentry.broken });
+      p.hsSentry = null;
+    }
+  }
   hs.deps.push(k);
   p.hsDepN = Math.max(0, (p.hsDepN ?? 1) - 1); // 多帶部署物：還剩幾個
   if (p.hsDepN <= 0) p.hsDep = null;
@@ -1086,8 +1108,8 @@ export function placeDeploy(world, p) {
 function updateDeps(world, dt) {
   const hs = world.hs;
   for (const k of hs.deps.slice()) {
-    if (k.kind === 'sentry' && k.ammo <= 0) hs.deps.splice(hs.deps.indexOf(k), 1); // 砲塔打完子彈：收掉
-    else if (k.kind === 'sentry') sentryTick(world, k, dt);
+    if (k.kind === 'sentry' && (k.ammo <= 0 || k.broken) && !world.players.some((q) => q.id === k.owner)) hs.deps.splice(hs.deps.indexOf(k), 1); // 0.72：放的人離開了（收不回來）：沒子彈、壞了才收掉
+    else if (k.kind === 'sentry') sentryTick(world, k, dt); // 0.72：打完子彈不會消失（補子彈、B 收回）
     else if (k.kind === 'ecm') {
       k.t -= dt;
       k.pulse -= dt;
@@ -1104,11 +1126,54 @@ function updateDeps(world, dt) {
   }
 }
 
+// 0.72 旁邊（back 格內）自己的砲塔（畫面的提示也用）
+export function ownSentryNear(world, p) {
+  return world.hs?.deps.find((q) => q.kind === 'sentry' && q.owner === p.id && Math.hypot(q.x - p.x, q.y - p.y) <= DEPLOYS.sentry.back) ?? null;
+}
+
+// 0.72 收回自己的砲塔（B）：放回身上，子彈、生命跟著；被抓了就沒了（部署物不會再給）
+function pickUpSentry(world, p, k) {
+  world.hs.deps.splice(world.hs.deps.indexOf(k), 1);
+  p.hsSentry = { ammo: k.ammo, max: k.max, hp: k.hp, broken: Boolean(k.broken) };
+  p.hsDep = 'sentry';
+  p.hsDepN = (p.hsDepN ?? 0) + 1;
+  world.events.push({ type: 'hsSentry', id: p.id, kind: 0, x: k.x, y: k.y });
+}
+// 0.72 修好壞掉的砲塔（按住 E）
+function fixSentry(world, p, k) {
+  if (!k.broken) return;
+  k.broken = false;
+  k.hp = k.hpMax ?? DEPLOYS.sentry.hp;
+  world.events.push({ type: 'hsSentry', id: p.id, kind: 2, x: k.x, y: k.y });
+}
+
+// 0.72 補砲塔的子彈（按住 E）：用手上那把槍的備用子彈（同口徑的都算），一發換一發，霰彈一發換 shell 發
+function loadSentry(world, p, k) {
+  const w = currentWeapon(p);
+  if (!w) return world.events.push({ type: 'notice', id: p.id, text: '拿著槍才能補（用手上那把槍的備用子彈）' });
+  const cal = WEAPONS[w.inst.id]?.caliber;
+  const per = cal === '12g' ? DEPLOYS.sentry.shell : 1;
+  let want = Math.ceil((k.max - k.ammo) / per);
+  let took = 0;
+  for (const it of p.inv) {
+    if (want <= 0) break;
+    if (ITEMS[it.id]?.cat !== 'ammo' || ITEMS[it.id].caliber !== cal || !(it.n > 0)) continue;
+    const n = Math.min(it.n, want);
+    it.n -= n;
+    want -= n;
+    took += n;
+  }
+  p.inv = p.inv.filter((it) => !(ITEMS[it.id]?.cat === 'ammo' && it.n <= 0));
+  if (!took) return world.events.push({ type: 'notice', id: p.id, text: '手上這把槍沒有備用子彈了' });
+  k.ammo = Math.min(k.max, k.ammo + took * per);
+  world.events.push({ type: 'hsSentry', id: p.id, kind: 1, x: k.x, y: k.y });
+}
+
 // 哨戒砲塔：轉向最近的、看得到的警察（保全也算），對準了就打（打完子彈就停）
 function sentryTick(world, k, dt) {
   const S = DEPLOYS.sentry;
   k.cd -= dt;
-  if (k.ammo <= 0) return;
+  if (k.ammo <= 0 || k.broken) return; // 0.72：沒子彈、壞了：停著（不會消失）
   let best = null;
   const range = S.range * (k.rangeMul ?? 1);
   let bd = range;

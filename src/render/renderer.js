@@ -580,6 +580,7 @@ export class Renderer {
     if (world.hs) this.drawTasers(ox, oy); // 0.67 電擊特警的電線
     this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
     this.drawHeistOverlay(ox, oy); // 搶劫模式：鑽頭的進度、逃亡車（隔著牆也看得到）
+    this.drawMarks(npcs, pos); // 0.72 被標記的敵人（隔著牆也看得到）
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
@@ -3061,11 +3062,49 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(k.angle);
-    ctx.fillStyle = '#3a4048';
+    ctx.fillStyle = k.broken ? '#24272b' : '#3a4048';
     ctx.fillRect(-4, -3, 7, 6);
     ctx.fillStyle = '#1d1d20';
     ctx.fillRect(3, -1, 7, 2);
     ctx.restore();
+    // 0.72 生命：被打到了畫一條；壞了冒煙
+    const hp = k.hpFrac ?? (k.hpMax ? Math.max(0, k.hp) / k.hpMax : 1);
+    if (k.broken) {
+      const f = (this.frame % 60) / 60;
+      ctx.fillStyle = `rgba(90,90,90,${(0.55 * (1 - f)).toFixed(3)})`;
+      ctx.fillRect(x - 2 + Math.round(f * 3), y - 6 - Math.round(f * 8), 4, 4);
+      ctx.fillStyle = '#ff6a50';
+      ctx.fillRect(x - 1, y - 1, 2, 2);
+    } else if (hp < 1) {
+      ctx.fillStyle = '#0c0c0e';
+      ctx.fillRect(x - 6, y + 9, 12, 2);
+      ctx.fillStyle = hp > 0.4 ? '#7ad070' : '#e07a5a';
+      ctx.fillRect(x - 6, y + 9, Math.max(1, Math.round(12 * hp)), 2);
+    }
+  }
+
+  // 0.72 被標記的敵人：蓋在黑暗上面（看不到的地方也畫身體），紅圈、頭上紅色的三角形
+  drawMarks(npcs, pos) {
+    const ctx = this.ctx;
+    for (const e of npcs) {
+      if (!e.marked || e.dead) continue;
+      const at = pos(e);
+      if (!this.isVisible(e.x, e.y)) this.drawLiving(e, at);
+      const r = (e.radius ?? 0.34) * TILE + 3;
+      ctx.strokeStyle = 'rgba(255,70,50,0.9)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(at[0], at[1], r, 0, TAU);
+      ctx.stroke();
+      const ty = Math.round(at[1] - r - 4 - (this.frame % 30 < 15 ? 1 : 0));
+      ctx.fillStyle = '#ff4632';
+      ctx.beginPath();
+      ctx.moveTo(at[0] - 3, ty - 3);
+      ctx.lineTo(at[0] + 3, ty - 3);
+      ctx.lineTo(at[0], ty + 1);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   // 鑽頭的進度、卡住了、逃亡車（蓋在黑暗上面：隔著牆也看得到，和 Payday 一樣）
@@ -3083,6 +3122,11 @@ export class Renderer {
       ctx.fillStyle = color;
       ctx.fillText(text, Math.round(x), Math.round(y));
     };
+    // 0.72 砲塔壞了、沒子彈（隔著牆也看得到：要去修、去補）
+    for (const k of hs.deps) {
+      if (k.kind !== 'sentry' || !(k.broken || k.ammo <= 0)) continue;
+      label(k.broken ? '砲塔壞了' : '砲塔沒子彈', k.x * TILE - ox, k.y * TILE - oy - 11, k.broken ? '#ff6a50' : '#e8c84a');
+    }
     for (const d of hs.drills) {
       if (!d.placed || d.done) continue;
       const x = d.x * TILE - ox;

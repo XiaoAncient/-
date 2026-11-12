@@ -18,6 +18,7 @@ import { lightFx } from './light.js';
 import { targetable } from './stealth.js';
 import { diffOf } from './heist.js';
 import { PUSH } from '../data/heist.js';
+import { sentryProxy } from './sentry.js';
 import { copSpecial, copStunned } from './copspecial.js';
 
 // 拾荒者 AI。狀態：
@@ -139,6 +140,17 @@ export function pickTarget(world, e) {
     if (d < bestD && d <= NPC.visionRange && canSee(world, e, q)) {
       bestD = d;
       best = q;
+    }
+  }
+  // 0.72 搶劫模式：警察（特殊警察、狙擊手以外）也會打看得到、還在開槍（有子彈）的砲塔（比較近就先打它）
+  if (world.hs && e.police && !e.hsSpec && !e.sniper) {
+    for (const k of world.hs.deps) {
+      if (k.kind !== 'sentry' || k.broken || k.ammo <= 0) continue; // 沒子彈的砲塔不理（不會變成誘餌）
+      const d = Math.hypot(k.x - e.x, k.y - e.y);
+      if (d < bestD && canSee(world, e, sentryProxy(k))) {
+        bestD = d;
+        best = sentryProxy(k);
+      }
     }
   }
   if (best) return { p: best, sees: true };
@@ -846,7 +858,7 @@ function combat(world, e, p, sees, dt) {
   // 你躲在沙袋後面：過一下子決定怎麼辦——丟手榴彈、繞過去找打得到的位置，或繼續打沙袋（打爛它）
   const hard = sees && Boolean(world.hs) && hardBlocked(world, e, p); // 0.70：打不壞的掩體擋住：不浪費子彈，像躲在沙包後面一樣想辦法
   const covered = sees && (hard || coveredFrom(world, e, p));
-  if (sees && !hard && world.hs && e.police) world.hs.seenAt = world.time; // 0.71：警察看得到、打得到人（推進從頭算）
+  if (sees && !hard && world.hs && e.police && p.kind === 'player') world.hs.seenAt = world.time; // 0.71：警察看得到、打得到人（推進從頭算）
   if (covered) e.coverT = (e.coverT ?? 0) + dt;
   else if (sees) {
     e.coverT = 0;

@@ -223,9 +223,14 @@ test('技術員的樹：鑽頭改裝、步槍、砲塔改裝、自動修復、�
   assert.equal(count(p, 'throw_frag'), HEIST.grenades + 2);
   // 多帶部署物：三台砲塔；砲塔改裝、哨戒大師
   assert.equal(p.hsDepN, 3);
-  for (let i = 0; i < 4; i++) placeDeploy(w, p);
+  for (let i = 0; i < 3; i++) placeDeploy(w, p);
   assert.equal(w.hs.deps.length, 3);
   assert.equal(p.hsDep, null);
+  placeDeploy(w, p); // 0.72：放完了，站在自己的砲塔旁邊按 B 是收回來
+  assert.equal(w.hs.deps.length, 2);
+  assert.equal(p.hsDep, 'sentry');
+  placeDeploy(w, p);
+  assert.equal(w.hs.deps.length, 3);
   const k = w.hs.deps[0];
   assert.equal(k.ammo, DEPLOYS.sentry.ammo * 2);
   assert.equal(k.dmgMul, 1 + 0.3 + 0.5);

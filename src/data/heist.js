@@ -19,11 +19,13 @@ export const CLASS_IDS = Object.keys(CLASSES);
 //   medbag 醫療包：uses 次，按 E 補滿生命、倒地次數歸零
 //   ammobag 彈藥包：uses 次，按 E 把身上每一把槍的備用子彈補滿
 //   sentry 哨戒砲塔：自動打 range 格內看得到的警察，ammo 發打完就停；rpm 每分鐘幾發、dmg 一發的傷害、pen 穿甲、spread 散佈（度）
+//     0.72：不會消失（back 格內按 B 收回來，子彈、生命跟著）；hp 警察打得壞（壞了按住 E fix 秒修好）；
+//     子彈打完了按住 E load 秒用手上那把槍的備用子彈補（一發換一發，霰彈一發換 shell 發）
 //   ecm 干擾器：放下後 dur 秒內，每 every 秒讓 radius 格內的警察暈 stun 秒（站著亂轉、不開槍）
 export const DEPLOYS = {
   medbag: { name: '醫療包', uses: 4 },
   ammobag: { name: '彈藥包', uses: 4 },
-  sentry: { name: '哨戒砲塔', ammo: 180, range: 13, rpm: 420, dmg: 21, pen: 3, spread: 4, speed: 80, turn: 4, weapon: 'lmg_556' },
+  sentry: { name: '哨戒砲塔', ammo: 180, range: 13, rpm: 420, dmg: 21, pen: 3, spread: 4, speed: 80, turn: 4, weapon: 'lmg_556', hp: 300, fix: 5, load: 1.2, shell: 3, back: 1.6 },
   ecm: { name: '干擾器', dur: 12, every: 2, radius: 10, stun: 1.6 },
 };
 
@@ -147,7 +149,7 @@ export const STEALTH = {
 };
 
 // 按住 E 的種類（連線送第幾個）、畫面上的名字
-export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入密碼', hstrade: '交換人質', hslocker: '打開證物櫃', hsrack: '拿武器箱', hsfile: '查檔案' };
+export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入密碼', hstrade: '交換人質', hslocker: '打開證物櫃', hsrack: '拿武器箱', hsfile: '查檔案', hsload: '補砲塔的子彈', hsfix: '修砲塔' };
 export const HOLD_KINDS = Object.keys(HOLD_NAMES);
 
 // 鑽頭：time 鑽幾秒　jams 會卡住幾次（隨機）　fix 卡住了按住 E 幾秒修好　place 按住 E 幾秒裝上去
