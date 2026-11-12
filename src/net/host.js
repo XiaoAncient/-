@@ -609,11 +609,18 @@ export class GameHost {
     return lineClear(map, OPAQUE, p.x, p.y, e.x + nx, e.y + ny) || lineClear(map, OPAQUE, p.x, p.y, e.x - nx, e.y - ny);
   }
 
+  // 搶劫模式（0.69）：隊友的視野共享：活著、還在這一局的隊友看得到也送（畫面上只畫在隊友的視野裡：renderer.js 的 mateLamps）
+  teamSees(p, e) {
+    if (!this.world.hs) return false;
+    for (const q of this.world.players) if (q !== p && q !== e && !q.dead && !q.result && this.canShow(q, e)) return true;
+    return false;
+  }
+
   // 這一步要不要把這個角色送給他：看得到，或是 0.2 秒內看得到過
   shownTo(sess, p, e) {
     const t = this.world.time;
     sess.seen ??= new Map();
-    if (this.canShow(p, e)) {
+    if (this.canShow(p, e) || this.teamSees(p, e)) {
       sess.seen.set(e.id, t);
       return true;
     }

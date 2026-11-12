@@ -43,13 +43,14 @@ export const HEIST = {
   drill: 1.2,
   dodge: 0.1,
   quiet: 0.5,
-  copDmg: 0.5, // 警察、保全打玩家的傷害倍率（Payday 普通難度的感覺；之後的難度分級調這個）
+  copDmg: 0.4, // 警察、保全打玩家的傷害倍率（普通難度；0.69 從 0.5 調低）
+  copHp: 0.6, // 0.69：一般警察（巡警、特警、重裝特警、狙擊手）的生命倍率（像 Payday：警察幾發就倒，人多）；特殊警察不算
   // 子彈（任務供應，不扣倉庫）：每一把槍的備用子彈 = 彈匣 × mags（主武器、副武器各自的上下限）；霰彈槍一半鹿彈一半獨頭彈
-  mags: 4,
-  reserve: { primary: [40, 240], secondary: [30, 120] },
+  mags: 10, // 0.69：4 → 10（以前一波還沒打完子彈就用光了）
+  reserve: { primary: [60, 400], secondary: [30, 160] },
   ammoTier: 2, // 穿甲彈（12 號是獨頭彈，另外給一樣多的鹿彈）
-  pickup: 0.35, // 警察死掉掉一盒子彈的機率（走過去自動撿：每一把槍補上限的 25%）
-  pickupFrac: 0.25,
+  pickup: 0.5, // 警察死掉掉一盒子彈的機率（走過去自動撿：每一把槍補上限的 30%）
+  pickupFrac: 0.3,
   pickupLife: 30,
   allOut: 0.1, // 沒有人被抓（大家都上了車）：多 10%
   escapeHold: 2, // 大家都站在車旁邊幾秒就出發
@@ -86,8 +87,8 @@ export const STARTER = { primary: 'smg_worn', secondary: 'pistol_service', armor
 // 超過表的波數照最後一個。snipers：這一波開始時場上要有幾個狙擊手
 export const POLICE = {
   maxAlive: 20,
-  cap: [10, 13, 16, 18, 20],
-  every: [3.2, 2.4, 2, 1.7, 1.4],
+  cap: [8, 10, 13, 15, 16], // 0.69：少兩成、來得慢 25%（以前 10, 13, 16, 18, 20；3.2, 2.4, 2, 1.7, 1.4 秒）
+  every: [4, 3, 2.5, 2.1, 1.8],
   mix: [{ cop: 80, swat: 20 }, { cop: 50, swat: 40, heavy: 10 }, { cop: 30, swat: 50, heavy: 20 }, { cop: 20, swat: 50, heavy: 30 }],
   snipers: [0, 1, 1, 2],
   far: 12, // 出生的地方離玩家至少幾格（太近的入口不用）

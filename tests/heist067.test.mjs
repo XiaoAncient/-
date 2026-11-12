@@ -6,7 +6,7 @@ import { findPath } from '../src/sim/pathfind.js';
 import { B } from '../src/sim/tiles.js';
 import { WEAPONS } from '../src/data/items.js';
 import { ENEMIES } from '../src/data/enemies.js';
-import { STARTER, STEALTH, XP, DIFFS, SPECIALS, TASER, CLOAKER, HOSTAGE, HEIST_LAYOUTS, HOLD_KINDS, cleanDiff, cleanHeistSave } from '../src/data/heist.js';
+import { STARTER, STEALTH, XP, DIFFS, HEIST, POLICE, SPECIALS, TASER, CLOAKER, HOSTAGE, HEIST_LAYOUTS, HOLD_KINDS, cleanDiff, cleanHeistSave } from '../src/data/heist.js';
 import { soundAlarm, setHeistDiff, policeCap, heistPay, heistTargets, objectives, specialMix } from '../src/sim/heist.js';
 import { shieldBlocks } from '../src/sim/copspecial.js';
 import { TEST_ENEMIES } from '../src/sim/testroom.js';
@@ -82,8 +82,8 @@ test('難度：警察打人更痛、更多血、更多人、來得更快；錢�
   run(c, 1);
   const cop = c.entities.find((e) => e.police && !e.sniper);
   assert.ok(cop, '來了一個警察');
-  assert.equal(cop.maxHp, Math.round(ENEMIES[cop.type].hp * DIFFS[3].hp));
-  assert.ok(Math.abs(c.hs.spawnT - (0.8 * 3.2 * DIFFS[3].every)) < 0.5, '來得比較快');
+  assert.equal(cop.maxHp, Math.round(ENEMIES[cop.type].hp * DIFFS[3].hp * HEIST.copHp)); // 0.69：一般警察的生命 × copHp
+  assert.ok(Math.abs(c.hs.spawnT - POLICE.every[0] * DIFFS[3].every) < 0.5, '來得比較快');
   // 錢、經驗
   const pay = (d) => {
     const v = heist('heist_bank');

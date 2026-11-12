@@ -171,7 +171,7 @@ test('執法者的樹：霰彈槍、搬運工、彈藥包、重裝、臂力、�
   assert.equal(heistOut(w, p, { type: 'heavy' }, WEAPONS.pistol_service, {}), 2, '破甲：打重裝特警 ×2');
   assert.equal(heistOut(w, p, g, WEAPONS.shotgun_pump, { blast: true }), 1, '爆炸不算');
   const need = ammoNeeds(p);
-  assert.equal(need.get('ammo_12g') + need.get('ammo_12g_ap'), Math.round(Math.max(40, WEAPONS.shotgun_pump.mag * HEIST.mags) * 1.25), '子彈 +25%');
+  assert.equal(need.get('ammo_12g') + need.get('ammo_12g_ap'), Math.round(Math.max(HEIST.reserve.primary[0], WEAPONS.shotgun_pump.mag * HEIST.mags) * 1.25), '子彈 +25%');
   placeDeploy(w, p);
   assert.equal(w.hs.deps[0].uses, DEPLOYS.ammobag.uses + 4);
   // 搬運工：金條背著也能跑、變慢減半；臂力：丟遠一倍

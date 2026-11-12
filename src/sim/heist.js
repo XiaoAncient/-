@@ -450,7 +450,7 @@ function addCop(world, type, x, y) {
   const e = spawnEnemy(world, type, x, y, 0);
   if (!e) return null;
   Object.assign(e, { police: true, huntUntil: 1e9, carry: [], noLoot: true });
-  const mul = diffOf(world.hs).hp; // 難度：警察的生命
+  const mul = diffOf(world.hs).hp * (ENEMIES[type]?.special ? 1 : HEIST.copHp); // 難度：警察的生命；0.69：一般警察都少一點（特殊警察不變）
   if (mul !== 1) e.hp = e.maxHp = Math.round(e.maxHp * mul);
   if (!e.sniper) hunt(world, e);
   return e;

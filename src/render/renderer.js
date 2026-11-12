@@ -193,18 +193,29 @@ export class Renderer {
   // 下水道（0.63）：隊友的燈照到、自己也看得到（沒被牆擋住）的地方
   litByMate(x, y) {
     const L = this.lamps;
-    return Boolean(L) && L.list.some((m) => lampLit(m, x, y)) && pointInPolygon(L.far.points, L.far.count, x, y);
+    return Boolean(L) && L.list.some((m) => lampLit(m, x, y)) && (L.share || pointInPolygon(L.far.points, L.far.count, x, y));
   }
 
   // 下水道（0.63）：組隊、合作的隊友開著燈（頭燈、戰術燈）：每一盞燈照得到哪裡，自己這裡看得多遠。沒有就是 null
+  // 搶劫模式（0.69）：隊友的視野共享：每個隊友看得到的地方（平常的視野）都算，隔著牆也看得到（share：不用自己也看得到）
   mateLamps(px, py) {
     const world = this.world;
     const me = world.viewer ?? world.player;
-    if (!world.mates?.length || !inSewer(world, px, py)) return null;
+    const share = Boolean(world.hs);
+    if (!world.mates?.length || (!share && !inSewer(world, px, py))) return null;
     const list = [];
     let far = 0;
     for (const m of world.mates) {
-      if (!m.lamp || m.id === me?.id || !inSewer(world, m.x, m.y)) continue;
+      if (m.id === me?.id) continue;
+      if (share) {
+        const e = world.byId.get(m.id);
+        const x = e && !e.dead ? lerp(e.px, e.x, this.alpha) : m.x;
+        const y = e && !e.dead ? lerp(e.py, e.y, this.alpha) : m.y;
+        if (!this.onScreen(x, y, VISION.range)) continue;
+        list.push({ id: m.id, x, y, angle: e && !e.dead ? lerpAngle(e.pangle, e.angle, this.alpha) : m.angle, range: VISION.range, half: (VISION.coneDeg * Math.PI) / 360 });
+        continue;
+      }
+      if (!m.lamp || !inSewer(world, m.x, m.y)) continue;
       // 看得到的隊友：用畫面上的位置、面向（和畫他的一樣）；看不到的用小地圖的位置
       const e = world.byId.get(m.id);
       const x = e && !e.dead ? lerp(e.px, e.x, this.alpha) : m.x;
@@ -228,6 +239,7 @@ export class Renderer {
       if (!c || c.key !== key) cache.set(m.id, (c = { key, vis: computeVisibility(world.map, Math.round(m.x * 8) / 8, Math.round(m.y * 8) / 8, m.range) }));
       m.vis = c.vis;
     }
+    if (share) return { list, far: null, share: true };
     const fkey = `${Math.round(px * 8)}|${Math.round(py * 8)}|${Math.ceil(far)}|${rev}`;
     if (this.farCache?.key !== fkey) this.farCache = { key: fkey, vis: computeVisibility(world.map, Math.round(px * 8) / 8, Math.round(py * 8) / 8, Math.ceil(far)) };
     this.stats.visMs += (performance.now() - t0) * 0.1; // 除錯畫面的視線時間也算進去
@@ -329,8 +341,10 @@ export class Renderer {
       for (const c of sacks) bags.delete(c);
       ctx.save();
       try {
-        this.polygonPath(ctx, L.far, ox, oy);
-        ctx.clip();
+        if (!L.share) {
+          this.polygonPath(ctx, L.far, ox, oy);
+          ctx.clip();
+        }
         this.polygonPath(ctx, m.vis, ox, oy);
         ctx.clip();
         this.viewShapePath(ctx, m.x * TILE - ox, m.y * TILE - oy, m.angle, m.half, m.range, MATE_GLOW);
@@ -352,14 +366,16 @@ export class Renderer {
       const mx = m.x * TILE - ox;
       const my = m.y * TILE - oy;
       d.save();
-      this.polygonPath(d, L.far, ox, oy);
-      d.clip();
+      if (!L.share) {
+        this.polygonPath(d, L.far, ox, oy);
+        d.clip();
+      }
       this.polygonPath(d, m.vis, ox, oy);
       d.clip();
       const g = d.createRadialGradient(mx, my, 0, mx, my, m.range * TILE);
       g.addColorStop(0, 'rgba(0,0,0,0.95)');
       g.addColorStop(0.6, 'rgba(0,0,0,0.85)');
-      g.addColorStop(1, `rgba(0,0,0,${LIGHT.edgeKeep})`);
+      g.addColorStop(1, `rgba(0,0,0,${L.share ? LIGHT.heistEdge : LIGHT.edgeKeep})`);
       d.fillStyle = g;
       this.viewShapePath(d, mx, my, m.angle, m.half, m.range, MATE_GLOW);
       d.fill();
@@ -368,9 +384,16 @@ export class Renderer {
     const map = this.world.map;
     const w = map.w;
     const { px, py } = this.view;
+    d.fillStyle = `rgba(0,0,0,${(LIGHT.wallLit * 0.75).toFixed(3)})`;
+    if (L.share) { // 搶劫模式：隊友看得到的牆面（不管自己看不看得到）
+      for (const m of L.list) {
+        const hits = m.vis.hits;
+        for (let i = 0; i < hits.length; i += 2) if (inViewShape(m.x, m.y, m.angle, m.half + 0.1, m.range + 1, MATE_GLOW + 0.8, hits[i] + 0.5, hits[i + 1] + 0.5)) d.fillRect(hits[i] * TILE - ox, hits[i + 1] * TILE - oy, TILE, TILE);
+      }
+      return;
+    }
     const seen = new Set();
     for (let i = 0; i < L.far.hits.length; i += 2) seen.add(L.far.hits[i + 1] * w + L.far.hits[i]);
-    d.fillStyle = `rgba(0,0,0,${(LIGHT.wallLit * 0.75).toFixed(3)})`;
     for (const m of L.list) {
       const hits = m.vis.hits;
       for (let i = 0; i < hits.length; i += 2) {
@@ -658,7 +681,9 @@ export class Renderer {
       const n = frames.length;
       return frames[moving ? (((Math.floor(this.frame / 7) + e.id) % n) + n) % n : 0];
     }
-    const inst = e.slot === 2 ? e.melee : e.weapons[e.slot];
+    const hs = this.world.hs;
+    const hidden = hs && e.kind === 'player' && !e.hsMasked && !hs.alarm; // 搶劫模式（0.69）：還沒戴面具的人看不到槍（只是客人）
+    const inst = hidden ? null : e.slot === 2 ? e.melee : e.weapons[e.slot];
     const d = inst ? ITEMS[inst.id] : null;
     const crouchSet = e.crouching ? this.sprites.soldierCrouch?.[kind] : null;
     const set = crouchSet ?? this.sprites.soldier[kind] ?? this.sprites.soldier.npc;
@@ -1064,6 +1089,7 @@ export class Renderer {
     const zm = this.world.zm;
     if (zm?.dark > 0) return 'rgba(2, 2, 5, 0.95)';
     if (zm?.state === 'active' && zm.sp === 'fog') return 'rgba(118, 124, 130, 0.93)';
+    if (this.world.hs) return LIGHT.heistOutside;
     return LIGHT.outside;
   }
 
@@ -1644,7 +1670,7 @@ export class Renderer {
     } else {
       g.addColorStop(0, 'rgba(0,0,0,1)');
       g.addColorStop(0.6, 'rgba(0,0,0,0.92)');
-      g.addColorStop(1, `rgba(0,0,0,${LIGHT.edgeKeep})`);
+      g.addColorStop(1, `rgba(0,0,0,${this.world.hs ? LIGHT.heistEdge : LIGHT.edgeKeep})`); // 搶劫模式：視野的邊緣也亮一點
     }
     d.fillStyle = g;
     this.viewShapePath(d, sx, sy, pa, half, range, VISION.nearRadius);
