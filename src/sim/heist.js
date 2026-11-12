@@ -1,14 +1,15 @@
 import { WEAPONS, ITEMS, GEAR, MELEE, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { PLAYER } from '../config.js';
-import { HEIST, BAGS, BAG_KINDS, CLASSES, DEPLOYS, POLICE, DRILL, SMASH, STEALTH, HEIST_LAYOUTS, SKILLS, XP, SPECIALS, HOSTAGE, DIFFS, EVIDENCE, cleanDiff, cleanPick } from '../data/heist.js';
+import { HEIST, BAGS, BAG_KINDS, CLASSES, DEPLOYS, POLICE, DRILL, SMASH, STEALTH, HEIST_LAYOUTS, SKILLS, XP, SPECIALS, HOSTAGE, DIFFS, EVIDENCE, THROW_KIT, PUSH, cleanDiff, cleanPick } from '../data/heist.js';
 import { B, SOLID, BULLETPROOF, REACH_BLOCK } from './tiles.js';
 import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
 import { revive, dealDamage } from './combat.js';
 import { emitNoise, QUIET_SHOT } from './noise.js';
 import { lineClear, angleDiff } from './visibility.js';
-import { setGoal } from './ai.js';
+import { setGoal, carriesThrow, pickThrow, throwNade } from './ai.js';
+import { say } from './voice.js';
 import { bulletRay } from './cover.js';
 import { spawnEnemy } from './world.js';
 import { setupStealth, stealthTick, stealthTargets, STEALTH_HOLDS, stealthNeed, stealthDo, stealthPayMul, ALARM_WHY } from './stealth.js';
@@ -97,6 +98,32 @@ export function refillAmmo(world, p, frac = 1) {
   return added;
 }
 
+// 0.71 身上有幾個這種投擲物
+export function throwCount(p, id) {
+  return (p.inv ?? []).filter((it) => it.id === id).reduce((s, it) => s + (it.n ?? 1), 0);
+}
+function addThrow(world, p, id, n) {
+  const cap = ITEMS[id].stack ?? 1;
+  for (const it of p.inv) {
+    if (it.id !== id || it.n >= cap || n <= 0) continue;
+    const k = Math.min(cap - it.n, n);
+    it.n += k;
+    n -= k;
+  }
+  if (n > 0) p.inv.push(...stacks(world, id, n));
+}
+// 0.71 補投擲物（喘息、彈藥包）：每一種補 n 個，最多補到帶進來的數量；回傳補了幾個
+export function refillThrows(world, p, n = 1) {
+  let added = 0;
+  for (const [id, max] of Object.entries(p.hsThrowMax ?? {})) {
+    const k = Math.min(n, max - throwCount(p, id));
+    if (k <= 0) continue;
+    addThrow(world, p, id, k);
+    added += k;
+  }
+  return added;
+}
+
 // 帶進去的裝備（出發、被捕回來）：武器庫選的兩把槍（子彈任務給）、小刀、手榴彈、急救包。防彈衣不是物品：護甲條（armorMax）
 export function heistKit(world, pick) {
   const k = cleanPick(pick);
@@ -110,6 +137,7 @@ export function heistKit(world, pick) {
   const p = { weapons: [gun(k.primary), gun(k.secondary)], inv: [], hsMods: m };
   refillAmmo(world, p, 1);
   p.inv.push(...stacks(world, 'throw_frag', HEIST.grenades + (m.grenades ?? 0)), ...stacks(world, 'med_firstaid', HEIST.firstAid + (m.firstAid ?? 0)));
+  if (k.throw) p.inv.push(...stacks(world, k.throw, THROW_KIT[k.throw])); // 0.71 投擲物欄
   return { weapons: p.weapons, melee: makeItem(world, 'melee_knife'), armor: null, helmet: null, backpack: null, inv: p.inv, secure: [] };
 }
 
@@ -129,6 +157,7 @@ export function heistPlayer(p, pick) {
   p.hsDownMax = HEIST.downs + (m.downs ?? 0); // 包紮
   p.hsSelfRev = m.selfRev ?? 0; // 不屈：自己爬起來幾次
   p.hsDepKind = CLASSES[k.cls].dep;
+  p.hsThrowMax = { throw_frag: HEIST.grenades + (m.grenades ?? 0), ...(k.throw ? { [k.throw]: THROW_KIT[k.throw] } : {}) }; // 0.71：補投擲物最多補到帶的數量
   p.hsDepN = 1 + (m.deps ?? 0); // 多帶部署物
   p.hsDep = p.hsDepKind;
   p.reloadMul = 1 - (m.reload ?? 0); // 彈藥專家（combat.js 的換彈）
@@ -361,6 +390,8 @@ export function updateHeistMode(world, dt, ev0) {
   if (world.players.every((p) => p.dead)) return heistFinish(world, false);
   phaseTick(world, dt);
   huntTick(world, dt);
+  pushTick(world, dt);
+  tauntTick(world, dt);
   escapeTick(world, dt);
 }
 
@@ -390,12 +421,18 @@ function phaseTick(world, dt) {
     hs.wave++;
     hs.timer = hs.times.assault;
     hs.spawnT = 0;
+    hs.pushAt = world.time; // 0.71：推進從這一波開始算
+    hs.pushLv = 0;
     placeSnipers(world);
   } else if (hs.phase === 'assault') {
     hs.phase = 'break';
     hs.survived = (hs.survived ?? 0) + 1; // 撐過幾波（經驗值）
     hs.timer = hs.times.rest + Math.min(HOSTAGE.max, hs.hostages * HOSTAGE.bonus); // 0.67：手上的人質讓喘息久一點
     for (const p of world.players) if (p.dead && !p.result) backFromCustody(world, p);
+    for (const p of world.players) { // 0.71：喘息的時候投擲物每一種補 1 個
+      if (p.dead || p.result || !refillThrows(world, p, 1)) continue;
+      world.events.push({ type: 'notice', id: p.id, text: '喘息：投擲物補了一些' });
+    }
   }
   world.events.push({ type: 'hsPhase', phase: HS_PHASES.indexOf(hs.phase), wave: hs.wave });
 }
@@ -489,9 +526,63 @@ function hunt(world, e) {
     }
   }
   if (!best) return;
+  e.targetId = best.id;
+  if (e.state === 'hold' && e.holdFor && Math.hypot(best.x - e.holdFor.x, best.y - e.holdFor.y) < PUSH.drift) return; // 0.71 架槍：你沒走遠就繼續架著
   const r = world.hs.rng;
   setGoal(e, best.x + r.range(-2, 2), best.y + r.range(-2, 2), 'chase', true);
-  e.targetId = best.id;
+}
+
+// 0.71 推進：全場的警察 wait 秒都沒看到人（ai.js 交火時記 hs.seenAt），挑一部分一般警察推進（特殊警察本來就一直衝）。
+// 推進之間看到過人，比例從頭算；一直沒人出來，下一次推得更多
+function pushTick(world, dt) {
+  const hs = world.hs;
+  if (hs.phase !== 'assault') return;
+  const wait = PUSH.wait[Math.min(PUSH.wait.length - 1, cleanDiff(hs.diff))];
+  const last = Math.max(hs.seenAt ?? -1e9, hs.pushAt ?? -1e9);
+  if (world.time - last < wait) return;
+  if ((hs.seenAt ?? -1e9) > (hs.pushAt ?? -1e9)) hs.pushLv = 0;
+  hs.pushAt = world.time;
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  if (!live.length) return;
+  const near = (e) => Math.min(...live.map((p) => Math.hypot(p.x - e.x, p.y - e.y)));
+  const pool = world.entities.filter((e) => e.police && !e.dead && !e.frozen && !e.hsSpec && !e.sniper && !(e.hsPush > world.time)); // frozen：測試叫出來站著不動的
+  if (!pool.length) return;
+  const rank = { heavy: 0, swat: 1 };
+  pool.sort((a, b) => (rank[a.type] ?? 2) - (rank[b.type] ?? 2) || near(a) - near(b));
+  const share = PUSH.share[Math.min(hs.pushLv ?? 0, PUSH.share.length - 1)];
+  hs.pushLv = (hs.pushLv ?? 0) + 1;
+  const group = pool.slice(0, Math.max(1, Math.ceil(pool.length * share)));
+  let flash = false;
+  group.forEach((e, i) => {
+    if (startPush(world, e, live, i === 0)) flash = true;
+  });
+  if (flash) for (const e of group) { // 丟了閃光彈：大家站著等它爆了再衝（不要閃到自己）
+    e.pushGo = world.time + PUSH.flashWait;
+    Object.assign(e, { state: 'hold', holdAt: { x: e.holdFor?.x ?? e.x, y: e.holdFor?.y ?? e.y }, goal: null, path: null });
+  }
+}
+
+function startPush(world, e, live, lead) {
+  let p = live[0];
+  for (const q of live) if (Math.hypot(q.x - e.x, q.y - e.y) < Math.hypot(p.x - e.x, p.y - e.y)) p = q;
+  e.hsPush = world.time + PUSH.commit;
+  if (lead) say(world, e, 'push');
+  const threw = carriesThrow(e, 'flash') && pickThrow(world, e, p.x, p.y, ['flash']) && throwNade(world, e, p.x, p.y, 'flash'); // 先丟閃光彈
+  setGoal(e, p.x, p.y, 'chase', true);
+  e.holdFor = { x: p.x, y: p.y };
+  e.targetId = p.id;
+  return Boolean(threw);
+}
+
+// 0.71 架槍的時候喊話：每隔幾秒，離你們不遠的其中一個
+function tauntTick(world, dt) {
+  const hs = world.hs;
+  hs.tauntT = (hs.tauntT ?? 0) - dt;
+  if (hs.tauntT > 0 || !hs.alarm) return;
+  hs.tauntT = world.rng.range(PUSH.taunt[0], PUSH.taunt[1]);
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  const who = world.entities.filter((e) => e.state === 'hold' && !e.dead && live.some((p) => Math.hypot(p.x - e.x, p.y - e.y) < 25));
+  if (who.length) say(world, who[Math.floor(world.rng.float() * who.length)], 'taunt');
 }
 
 // 警察死了：有機會掉一盒子彈。結算的統計（0.68）：誰打倒的（砲塔算放的人）、殺了平民、玩家被抓
@@ -512,6 +603,7 @@ function policeDeaths(world, ev0) {
       stat(by, 'k');
       if (ENEMIES[e.type]?.special) stat(by, 's');
     }
+    if (e.police && carriesThrow(e, 'flash')) hs.pickups.push({ id: ++hs.pickSeq, x: e.x + 0.35, y: e.y, t: HEIST.pickupLife, item: 'throw_flash' }); // 0.71：還沒丟出去的閃光彈
     if (!e.police || hs.rng.float() >= HEIST.pickup) continue;
     hs.pickups.push({ id: ++hs.pickSeq, x: e.x, y: e.y, t: HEIST.pickupLife });
   }
@@ -922,7 +1014,11 @@ export function heistUse(world, p, t) {
       if (p.hp >= p.maxHp && !p.hsDowns) return world.events.push({ type: 'notice', id: p.id, text: '生命是滿的，也沒有倒地過' });
       p.hp = p.maxHp;
       p.hsDowns = 0;
-    } else if (!refillAmmo(world, p, 1)) return world.events.push({ type: 'notice', id: p.id, text: '子彈是滿的' });
+    } else {
+      const ammo = refillAmmo(world, p, 1);
+      const nades = refillThrows(world, p, 1); // 0.71：彈藥包也補 1 個投擲物
+      if (!ammo && !nades) return world.events.push({ type: 'notice', id: p.id, text: '子彈、投擲物都是滿的' });
+    }
     k.uses--;
     world.events.push({ type: 'hsUse', id: p.id, kind: DEP_KINDS.indexOf(k.kind), left: k.uses });
     if (k.uses <= 0) hs.deps.splice(hs.deps.indexOf(k), 1);
@@ -1049,9 +1145,16 @@ function updatePickups(world, dt) {
   for (const k of hs.pickups.slice()) {
     k.t -= dt;
     const p = world.players.find((q) => !q.dead && !q.result && !q.downed && Math.hypot(q.x - k.x, q.y - k.y) < 0.9);
-    if (p && refillAmmo(world, p, HEIST.pickupFrac) > 0) {
+    if (p && k.item) { // 0.71 地上的閃光彈：最多拿到 3 顆（帶得多的照帶的數量）
+      if (throwCount(p, k.item) < Math.max(THROW_KIT[k.item] ?? 1, p.hsThrowMax?.[k.item] ?? 0)) {
+        addThrow(world, p, k.item, 1);
+        hs.pickups.splice(hs.pickups.indexOf(k), 1);
+        world.events.push({ type: 'hsAmmo', id: p.id, kind: 1 });
+        continue;
+      }
+    } else if (p && refillAmmo(world, p, HEIST.pickupFrac) > 0) {
       hs.pickups.splice(hs.pickups.indexOf(k), 1);
-      world.events.push({ type: 'hsAmmo', id: p.id });
+      world.events.push({ type: 'hsAmmo', id: p.id, kind: 0 });
       continue;
     }
     if (k.t <= 0) hs.pickups.splice(hs.pickups.indexOf(k), 1);

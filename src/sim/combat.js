@@ -195,7 +195,7 @@ function strike(world, e, def) {
 
 // 背刺：敵人（NPC）還沒發現你（不在交戰、追擊中，最近 12 秒也沒發現過人、沒被打），而且你在他背後（面向的後半邊）
 export const BACKSTAB = { mult: 3, boss: 2, calm: 12 };
-const AWARE_STATES = new Set(['combat', 'chase', 'hunt', 'lurk']);
+const AWARE_STATES = new Set(['combat', 'chase', 'hunt', 'lurk', 'hold']); // hold：搶劫模式架槍的警察（0.71）
 export function isBackstab(world, e, t) {
   if (!t || t.kind !== 'npc' || t.dead || e.kind !== 'player') return false;
   if (AWARE_STATES.has(t.state) || (t.awareness ?? 0) >= 1) return false;

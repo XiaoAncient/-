@@ -1,5 +1,5 @@
 import { ITEMS, AMMO, GEAR, MEDS, CALIBERS } from '../data/items.js';
-import { HEIST, CLASSES, CLASS_IDS, DEPLOYS, BAGS, HEIST_LAYOUTS, MAX_LEVEL, TIER_NEED, XP, STEALTH, SHIELD, TASER, CLOAKER, HOSTAGE, DIFFS, CLIMB } from '../data/heist.js';
+import { HEIST, CLASSES, CLASS_IDS, DEPLOYS, BAGS, HEIST_LAYOUTS, MAX_LEVEL, TIER_NEED, XP, STEALTH, SHIELD, TASER, CLOAKER, HOSTAGE, DIFFS, CLIMB, PUSH } from '../data/heist.js';
 import { MAPS, MAP_IDS } from '../data/maps.js';
 import { armorResult, BLEED, BACKSTAB, CROUCH, DOWNED, FRACTURE } from '../sim/combat.js';
 import { EXTRACT_HOLD, RAID_TIME } from '../data/raid.js';
@@ -115,6 +115,8 @@ export function guidePage() {
   p(`贓款袋：E 背起來，走到車旁邊就搬上車；G 丟出去（櫃台、花台、沙包飛得過去）。${Object.values(BAGS).map((b) => `${b.name} ${b.value.toLocaleString()} 元`).join('、')}；金條、武器箱很重，背著不能跑、丟不遠。每個人都分到搬上車的全部；大家都上了車（沒有人被抓）多 ${Math.round(HEIST.allOut * 100)}%。結算畫面寫錢怎麼算的，還有每個人打倒幾個警察、搬了幾袋、倒地、被抓、扶人幾次。`);
   p(`周旋：大廳有花台、大理石櫃台（擋子彈、看得穿：躲在後面往外打子彈飛得過去，對面打過來被擋住；袋子丟得過去；蹲在後面遠處的人看不到你）和柱子（擋視線）。大樓兩邊有側門，對街的小店前門在大街、側門通巷子，可以繞一圈甩開警察。窗戶被子彈、手榴彈打破之後翻得過去（大約 ${(1 / CLIMB.speed).toFixed(1)} 秒，背著袋子 ${(1 / (CLIMB.speed * CLIMB.bag)).toFixed(1)} 秒，不能跑；打破玻璃很大聲），警察也會翻。`);
   p(`生命：被打到先扣藍色的護甲條，${HEIST.regenDelay} 秒沒被打到就回滿；血不會自己回（急救包 H、醫療包）。倒地之後還可以用手槍開槍；倒地 ${HEIST.downs} 次之後再倒就直接被捕（醫療包會把次數歸零）。沒有隊友站著的時候倒地，H 用急救包自己爬起來。被捕的人下一次喘息的時候回來（在隊友旁邊）；大家都被捕就失敗。`);
+  p(`警察架槍：一般警察看不到你就不追，停下來對著你消失的地方、你會走出來的門口轉角架槍（從他瞄著的地方冒出來，他馬上就開槍：換個地方出去），還會喊話叫你出來。全場的警察 ${PUSH.wait[0]} 秒（難度越高越短）都沒看到人，就有一部分推進（特警、重裝特警先，先丟閃光彈），一直沒人出來就推得越來越多。特殊警察一直衝。`);
+  p(`投擲物：手榴彈 ${HEIST.grenades} 顆照樣帶，「搶劫準備」的投擲物欄再選一種（煙霧彈 F、閃光彈 V、汽油彈 X，用贓款買）。每次喘息每一種補 1 個，彈藥包每用一次也補 1 個（最多補到帶的數量）；特警還沒丟出去的閃光彈，打倒他就掉在地上，走過去撿。`);
   p(`特殊警察（第 2、3 波開始，難度越高越早、越多）：盾牌特警（正面打來的子彈都擋掉，穿甲 ${SHIELD.pen} 以上才打得穿：繞到旁邊、後面打，或用手榴彈）、電擊特警（${TASER.range} 格內舉起電擊槍，嗶嗶聲；被電到不能走、護甲一直掉，${TASER.hold} 秒後倒地：隊友打倒他、閃光彈閃到他，或躲到他看不到的地方）、隱形人（黑衣綠色夜視鏡，腳步很輕、不說話，悄悄靠近，${CLOAKER.charge} 格內衝過來一腳把你踢倒：聽到電流的嗡嗡聲就轉身）、推土機（600 生命、5 級防爆裝甲加面罩，走得慢但很痛：集中火力、穿甲高的槍、手榴彈）。`);
   p(`人質：警報響了以後，趴著的平民也可以按住 E 綁起來當人質。手上每個人質讓喘息多 ${HOSTAGE.bonus} 秒（最多 ${HOSTAGE.max} 秒）；有隊友被抓的時候，對人質按住 E ${HOSTAGE.trade} 秒就能換他回來（馬上，在你旁邊）。`);
   p(`難度：${DIFFS.map((d) => `${d.name}（警察的傷害 ×${d.copDmg}、錢 ×${d.pay}、經驗 ×${d.xp}${d.level ? `，${d.level} 級` : ''}）`).join('、')}。越難警察越多、越多血、來得越快、特殊警察越早來，潛入也越容易被發現。伺服器的房間是房長在大廳選，單人在「搶劫準備」選。`);

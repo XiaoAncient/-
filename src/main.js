@@ -1737,7 +1737,7 @@ function runAutotest() {
     if (world.hs) {
       const hs = world.hs;
       if (params.get('hsalarm') === '1' || params.has('hswave')) soundAlarm(world);
-      if (params.has('hswave')) Object.assign(hs, { phase: 'assault', wave: num('hswave', 1), timer: 60 });
+      if (params.has('hswave')) Object.assign(hs, { phase: 'assault', wave: num('hswave', 1), timer: 60, pushAt: world.time }); // 0.71：推進從現在開始算
       if (params.get('hsbags') === '1') {
         ['money', 'jewel', 'gold'].forEach((k, i) => addBag(world, k, p.x - 1.2 + i * 1.2, p.y + 1.5));
         const b = addBag(world, 'money', p.x, p.y);

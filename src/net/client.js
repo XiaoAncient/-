@@ -408,7 +408,7 @@ export function applyHeist(world, h) {
         t: clamp(num(t), 0, DEPLOYS.ecm.dur + 12), radius: clamp(num(r, DEPLOYS.ecm.radius), 0, DEPLOYS.ecm.radius * 1.5),
       };
     });
-  hs.pickups = (Array.isArray(h.pk) ? h.pk : []).filter((k) => Array.isArray(k) && isNum(k[0]) && isNum(k[1])).slice(0, 32).map(([x, y]) => ({ x: pos(x, 0, W), y: pos(y, 0, H) }));
+  hs.pickups = (Array.isArray(h.pk) ? h.pk : []).filter((k) => Array.isArray(k) && isNum(k[0]) && isNum(k[1])).slice(0, 32).map(([x, y, f]) => ({ x: pos(x, 0, W), y: pos(y, 0, H), item: f === 1 ? 'throw_flash' : null }));
   hs.escapeT = clamp(num(h.es), 0, 10);
   hs.over = Array.isArray(h.ov) ? { won: h.ov[0] === 1, pay: clamp(int(h.ov[1], 0), 0, 1e8), bags: clamp(int(h.ov[2], 0), 0, 999) } : null;
   // 0.66 潛入：呼叫器（最多 8 個）、監視器（照順序，位置是自己算的）、重播畫面、金庫密碼、殺了幾個平民、警報為什麼響

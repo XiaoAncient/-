@@ -148,7 +148,7 @@ const S = {
   hsDep: { id: 'id', kind: 'n', x: 'pos', y: 'pos' }, // 放下部署物（kind：heist.js 的 DEP_KINDS 第幾個）
   hsBag: { id: 'id', kind: 'bagKind' }, // 自己撿起一袋
   hsUse: { id: 'id', kind: 'n', left: 'n' }, // 自己用了醫療包、彈藥包（left：還剩幾次）
-  hsAmmo: { id: 'id' }, // 自己撿到子彈盒
+  hsAmmo: { id: 'id', kind: 'n' }, // 自己撿到子彈盒（kind 0）、閃光彈（1，0.71）
   hsSmash: { id: 'id', x: 'pos', y: 'pos' }, // 打破珠寶櫃
   hsGlass: { x: 'pos', y: 'pos' }, // 0.70 窗戶被打破
   hsThrow: { id: 'id', x: 'pos', y: 'pos' }, // 丟袋子

@@ -8,7 +8,7 @@ import { hash2 } from './rng.js';
 
 export const SAY = { cd: 3.5, hurtCd: 2, hurtChance: 0.6 };
 // 這幾句不管剛剛有沒有說過話都說（加班回合：AI wang 出招前的結巴、同事的小巧思也一定說）
-const FORCE = new Set(['die', 'frag', 'flash', 'molotov', 'pie', 'train', 'crash', 'harmony', 'meeting', 'turn', 'leave', 'retire', 'blame', 'dudu', 'lcd', 'cheer', 'shift', 'bye', 'lamp', 'fine', 'redo']);
+const FORCE = new Set(['die', 'frag', 'flash', 'molotov', 'push', 'pie', 'train', 'crash', 'harmony', 'meeting', 'turn', 'leave', 'retire', 'blame', 'dudu', 'lcd', 'cheer', 'shift', 'bye', 'lamp', 'fine', 'redo']);
 
 // chance：這一次說的機率（照誰、什麼時候算，不用遊戲的亂數）
 export function say(world, e, key, chance = 1) {

@@ -17,6 +17,7 @@ import { updateSniper, sniperHear } from './sniper.js';
 import { lightFx } from './light.js';
 import { targetable } from './stealth.js';
 import { diffOf } from './heist.js';
+import { PUSH } from '../data/heist.js';
 import { copSpecial, copStunned } from './copspecial.js';
 
 // 拾荒者 AI。狀態：
@@ -236,7 +237,7 @@ function regular(world, e, p, sees, dt) {
       if (e.state !== 'combat') enterCombat(world, e, hitter, 0.2);
     }
   }
-  if (e.state !== 'combat' && e.state !== 'chase') notice(world, e, p, sees, dt);
+  if (e.state !== 'combat' && e.state !== 'chase' && e.state !== 'hold') notice(world, e, p, sees, dt);
 
   switch (e.state) {
     case 'idle':
@@ -257,15 +258,32 @@ function regular(world, e, p, sees, dt) {
         say(world, e, 'calm', 0.5);
       }
       break;
-    case 'chase':
-      if (sees) enterCombat(world, e, p, 0.15);
-      else if (followPath(world, e, NPC.speedJog, dt, true) !== 'moving') {
+    case 'chase': {
+      if (sees) {
+        enterCombat(world, e, p, 0.15);
+        break;
+      }
+      const r = followPath(world, e, NPC.speedJog, dt, true);
+      // 0.71 搶劫模式的一般警察：照路走到離你 PUSH.stop 格內就停下來，對著你會走出來的門口、轉角架槍
+      if (holdCop(world, e) && e.path?.length && pathLeft(e) <= PUSH.stop) {
+        toHold(e, pathPeek(world, e), e.goal ?? null);
+        break;
+      }
+      if (r !== 'moving') {
         // 0.55：小怪被看不到的人打到、找過來：只找一下（比較笨）
         if (e.blindHunt && !e.boss) toSearch(world, e, MOB_SEARCH[0], MOB_SEARCH[1]);
         else toSearch(world, e, 5, 8);
         e.blindHunt = false;
         say(world, e, 'search', 0.8);
       }
+      break;
+    }
+    case 'hold':
+      // 0.71 架槍：你從瞄著的地方冒出來，他已經瞄好了（反應快很多）；推進了就去找你
+      if (sees) enterCombat(world, e, p, holdReact(world, e, p));
+      else if (!holdCop(world, e) && world.time >= (e.pushGo ?? 0)) setGoal(e, e.holdFor.x, e.holdFor.y, 'chase', true); // 推進
+      else if (!holdCop(world, e)) turnToward(e, Math.atan2(e.y - e.holdAt.y, e.x - e.holdAt.x), NPC.turnRate * dt); // 丟了閃光彈：背對著等它爆了再衝（不要閃到自己）
+      else turnToward(e, Math.atan2(e.holdAt.y - e.y, e.holdAt.x - e.x), NPC.turnRate * dt);
       break;
     case 'combat':
       combat(world, e, p, sees, dt);
@@ -359,6 +377,48 @@ function evadeGrenade(world, e, dt) {
   return true;
 }
 
+// ---------- 0.71 搶劫模式：警察架槍 ----------
+// 架槍的：警報響了的一般警察（特殊警察、狙擊手一直衝；推進中的 hsPush 也是）
+function holdCop(world, e) {
+  return Boolean(world.hs?.alarm) && Boolean(e.police) && !e.hsSpec && !e.sniper && !(e.hsPush > world.time);
+}
+function toHold(e, at, from) {
+  e.state = 'hold';
+  e.awareness = 1; // 知道你在附近（背刺不算偷襲）
+  e.holdAt = { x: at.x, y: at.y };
+  e.holdFor = from ? { x: from.x, y: from.y } : { x: at.x, y: at.y };
+  e.goal = null;
+  e.path = null;
+  e.jogging = false;
+  e.flank = null;
+}
+// 照路還要走多遠
+function pathLeft(e) {
+  let len = 0;
+  let px = e.x;
+  let py = e.y;
+  for (const [x, y] of e.path) {
+    len += Math.hypot(x - px, y - py);
+    px = x;
+    py = y;
+  }
+  return len;
+}
+// 沿著路往前看得到的最遠一點（你會從那裡出來：門口、轉角）
+function pathPeek(world, e) {
+  let last = { x: e.path[0][0], y: e.path[0][1] };
+  for (const [x, y] of e.path) {
+    if (!lineClear(world.map, OPAQUE, e.x, e.y, x, y)) break;
+    last = { x, y };
+  }
+  return last;
+}
+// 剛好從瞄著的地方冒出來：反應很快；不然照平常
+function holdReact(world, e, p) {
+  const a = Math.atan2(p.y - e.y, p.x - e.x);
+  return Math.abs(angleDiff(a, e.angle)) < PUSH.cone ? world.rng.range(PUSH.react[0], PUSH.react[1]) : undefined;
+}
+
 export function setGoal(e, x, y, state, jog) {
   e.state = state;
   e.goal = { x, y };
@@ -444,9 +504,12 @@ function flankSpot(world, e, p) {
   const r = Math.max(6, Math.min(11, Math.hypot(e.x - p.x, e.y - p.y)));
   let best = null;
   let bd = Infinity;
-  for (const off of [1, -1, 1.5, -1.5, 2, -2]) {
-    const x = p.x + Math.cos(base + off) * r;
-    const y = p.y + Math.sin(base + off) * r;
+  // 0.71 搶劫地圖（柱子、花台多）：多試幾個距離、角度
+  const rings = world.hs ? [r, 4.5, 8, 10] : [r];
+  const offs = world.hs ? [0.6, -0.6, 1, -1, 1.5, -1.5, 2, -2] : [1, -1, 1.5, -1.5, 2, -2];
+  for (const rr of rings) for (const off of offs) {
+    const x = p.x + Math.cos(base + off) * rr;
+    const y = p.y + Math.sin(base + off) * rr;
     if (!map.inBounds(x, y) || map.isSolid(Math.floor(x), Math.floor(y))) continue;
     if (!lineClear(map, OPAQUE, x, y, p.x, p.y)) continue;
     if (coveredFrom(world, { id: e.id, x, y }, p)) continue;
@@ -460,14 +523,15 @@ function flankSpot(world, e, p) {
   return best;
 }
 
-// 0.70 搶劫地圖：從 e 打過去，子彈會先打在打不壞的矮掩體（花台、大理石櫃台）上（自己旁邊的打得過去）
-const HARD_LOW = new Set([B.PLANTER, B.TELLER]);
+// 0.70 搶劫地圖：從 e 打過去，子彈會先打在打不壞、看得穿的東西上（花台、大理石櫃台、保險櫃、電腦…；自己旁邊的矮掩體打得過去）。沙包打得爛，照舊
 const HARD_RETRY = 5; // 一直打不到：幾秒後重新想辦法（丟東西、繞過去）
 function hardBlocked(world, e, p) {
   const d = Math.hypot(p.x - e.x, p.y - e.y);
   if (d < 0.5) return false;
   const r = bulletRay(world, { x: e.x, y: e.y, dx: (p.x - e.x) / d, dy: (p.y - e.y) / d, ox: e.x, oy: e.y, aim: null, shooter: e.id }, d);
-  return r.hit && r.dist < d - (p.radius ?? 0.3) && HARD_LOW.has(world.map.getBlock(r.tx, r.ty));
+  if (!r.hit || r.dist >= d - (p.radius ?? 0.3)) return false;
+  const b = world.map.getBlock(r.tx, r.ty);
+  return b !== B.BARRIER && b !== B.BARRIER_DMG;
 }
 
 export function enterCombat(world, e, pos, react) {
@@ -580,6 +644,10 @@ function hear(world, e) {
     if (world.zoneGrid && zoneOf(world, tx, ty) !== (n.zone ?? 0)) {
       tx = n.x;
       ty = n.y;
+    }
+    if (e.state === 'hold') { // 0.71 架槍：不離開，槍口轉向開槍、爆炸的地方
+      if (!ally && (n.kind === 'gun' || n.kind === 'explosion')) e.holdAt = { x: tx, y: ty };
+      continue;
     }
     if (e.state === 'chase') {
       if (!ally && n.kind === 'gun' && (!e.guard || e.huntUntil > world.time)) e.goal = { x: tx, y: ty }; // 哨兵：找人的時間過了就不再跟著槍聲走
@@ -731,7 +799,7 @@ function combat(world, e, p, sees, dt) {
     e.blindHunt = false; // 看到了：照平常的打法
   } else {
     e.lostT += dt;
-    if (e.lostT > 0.8 && !suppressing(world, e, p)) {
+    if (e.lostT > 0.8 && !suppressing(world, e, p) && !(e.flank && holdCop(world, e))) { // 0.71：架槍的警察正在繞過去：先繞完（下面的 combatMove 照路走）
       // 你躲起來了（跑進房子、躲到牆後）：有時候先丟一顆過去
       if (!e.nadeTried) {
         e.nadeTried = true;
@@ -744,6 +812,11 @@ function combat(world, e, p, sees, dt) {
         toSearch(world, e, 4, 7);
         e.look = Math.atan2(e.lastSeen.y - e.y, e.lastSeen.x - e.x);
         say(world, e, 'lost', 0.7);
+        return;
+      }
+      // 0.71 搶劫模式的一般警察：不追，對著你消失的地方架槍（推進交給 heist.js 的 pushTick）
+      if (holdCop(world, e)) {
+        toHold(e, e.lastSeen, e.lastSeen);
         return;
       }
       // 追到最後看到你的地方，再往你跑的方向多追一段（猜你躲去哪）；看到你走進大樓、上下樓，就跟過去
@@ -773,6 +846,7 @@ function combat(world, e, p, sees, dt) {
   // 你躲在沙袋後面：過一下子決定怎麼辦——丟手榴彈、繞過去找打得到的位置，或繼續打沙袋（打爛它）
   const hard = sees && Boolean(world.hs) && hardBlocked(world, e, p); // 0.70：打不壞的掩體擋住：不浪費子彈，像躲在沙包後面一樣想辦法
   const covered = sees && (hard || coveredFrom(world, e, p));
+  if (sees && !hard && world.hs && e.police) world.hs.seenAt = world.time; // 0.71：警察看得到、打得到人（推進從頭算）
   if (covered) e.coverT = (e.coverT ?? 0) + dt;
   else if (sees) {
     e.coverT = 0;
@@ -844,6 +918,7 @@ function combatMove(world, e, sees, dt) {
     return;
   }
   if (guarding(world, e) && (!sees || d > want + 3)) return;
+  if (!sees && holdCop(world, e)) return; // 0.71 架槍的警察：你不見了就站著（不往你消失的地方走）
   if (!sees || d > want + 3) {
     e.goal = { x: e.lastSeen.x, y: e.lastSeen.y };
     followPath(world, e, NPC.speedWalk, dt, false);

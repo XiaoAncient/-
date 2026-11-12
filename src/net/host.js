@@ -891,7 +891,7 @@ function encodeHeist(world) {
     bg: hs.bags.slice(0, 64).map((b) => [b.id, BAG_KINDS.indexOf(b.kind), r3(b.x), r3(b.y), b.carrier ?? -1, b.fly > 0 ? 1 : 0]), // 最後一個：飛行中
     sc: BAG_KINDS.map((k) => hs.secured[k] ?? 0),
     dp: hs.deps.slice(0, 16).map((k) => [k.id, DEP_KINDS.indexOf(k.kind), k.owner, r3(k.x), r3(k.y), k.kind === 'sentry' ? k.ammo : k.uses, r3(k.angle), r3(Math.max(0, k.t)), k.max ?? 0, r3(k.radius ?? 0)]), // 最後兩個：一開始有多少、干擾器的範圍（技能）
-    pk: hs.pickups.slice(0, 32).map((k) => [r3(k.x), r3(k.y)]),
+    pk: hs.pickups.slice(0, 32).map((k) => [r3(k.x), r3(k.y), k.item ? 1 : 0]), // 0.71：1 是閃光彈
     es: r3(hs.escapeT),
     ov: hs.over ? [hs.over.won ? 1 : 0, hs.over.pay, hs.over.bags] : null,
     // 0.66 潛入：呼叫器（位置、還剩幾秒）、監視器（面向、打壞了、看到幾成；位置照種子自己算）、重播畫面、金庫密碼、殺了幾個平民、警報為什麼響
@@ -937,7 +937,7 @@ export function encodeEntity(e) {
     if (e.corpse) o.c = e.corpse;
   }
   if (e.kind === 'npc') {
-    if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt' || e.state === 'relocate') o.s = 'c'; // relocate：狙擊手換位置
+    if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt' || e.state === 'relocate' || e.state === 'hold') o.s = 'c'; // relocate：狙擊手換位置
     else if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) o.s = 'q';
     if (e.type && e.type !== 'scav') o.t = e.type;
     if (e.bite || e.tbite) o.bt = r3((e.bite ?? e.tbite).t); // tbite：在打機槍塔（動作一樣）

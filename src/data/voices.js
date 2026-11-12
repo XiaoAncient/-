@@ -21,6 +21,9 @@ export const LINES = {
   blind: ['我看不到了！', '眼睛…！'],
   burn: ['好燙！', '著火了！'],
   kill: ['解決了。', '倒了！', '搞定。'], // 打倒玩家
+  // 0.71 搶劫模式的警察：架槍的時候喊話、推進
+  taunt: ['出來！你們被包圍了！', '放下武器！', '投降吧，跑不掉的！', '我們有的是時間！', '把手舉起來，慢慢走出來！', '你們已經沒有退路了！'],
+  push: ['上！衝進去！', '破門！', '全部上！', '進攻！進攻！'],
 };
 // 加班回合（殭屍模式的彩蛋，0.41）才有的話：AI wang 的招式（結巴越多次招越大）、同事的小巧思、平常講話（talk）
 export const OT_KEYS = ['talk', 'pie', 'train', 'crash', 'harmony', 'meeting', 'turn', 'leave', 'retire', 'blame', 'dudu', 'lcd', 'cheer', 'shift', 'bye', 'lamp', 'fine', 'redo'];

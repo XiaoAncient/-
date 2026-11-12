@@ -1436,7 +1436,7 @@ export class Renderer {
       return e.state === 'hunt' || e.state === 'combat' ? '!' : e.state === 'investigate' ? '?' : null;
     }
     if (e.charge && e.charge.phase === 'stun') return '?';
-    if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt') return '!';
+    if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt' || e.state === 'hold') return '!'; // hold：搶劫模式的警察在架槍（0.71）
     if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) return '?';
     return null;
   }
@@ -2854,6 +2854,15 @@ export class Renderer {
     for (const k of hs.pickups) {
       const x = Math.round(k.x * TILE - ox);
       const y = Math.round(k.y * TILE - oy);
+      if (k.item) { // 0.71 地上的閃光彈：灰色的小罐子、白色的頭
+        ctx.fillStyle = '#5a6066';
+        ctx.fillRect(x - 2, y - 2, 4, 5);
+        ctx.fillStyle = '#e8ecef';
+        ctx.fillRect(x - 1, y - 3, 2, 1);
+        ctx.fillStyle = '#9aa2a8';
+        ctx.fillRect(x - 2, y, 4, 1);
+        continue;
+      }
       ctx.fillStyle = '#3a4a2a';
       ctx.fillRect(x - 3, y - 2, 6, 4);
       ctx.fillStyle = '#c8b050';

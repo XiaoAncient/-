@@ -1,5 +1,5 @@
 import { WEAPONS, RARITY, CALIBERS, ITEMS, GEAR } from '../data/items.js';
-import { ARMORY, CLASSES, CLASS_IDS, DEPLOYS, HEIST, SKILL_TREES, SKILLS, TIER_NEED, MAX_LEVEL, DIFFS, heistBuy, heistEquip, heistLearn, heistRespec, cleanPick, cleanDiff, levelOf, armoryLevel, skillPoints, treePoints, skillCost } from '../data/heist.js';
+import { ARMORY, THROW_KIT, CLASSES, CLASS_IDS, DEPLOYS, HEIST, SKILL_TREES, SKILLS, TIER_NEED, MAX_LEVEL, DIFFS, heistBuy, heistEquip, heistLearn, heistRespec, cleanPick, cleanDiff, levelOf, armoryLevel, skillPoints, treePoints, skillCost } from '../data/heist.js';
 import { heistAmmo, armorMax } from '../sim/heist.js';
 
 // 安全屋的「搶劫準備」面板（0.64，畫在商人的框裡：shop.js 的 heist 模式）：
@@ -17,6 +17,12 @@ function el(tag, cls, text) {
 const money = (n) => `${n.toLocaleString()} 元`;
 const ARMOR_NAMES = ['不穿', '布質防刺背心', '警用防彈衣', '軍用防彈衣', '重型防彈衣', '突擊插板背心', '重裝護甲'];
 const ARMOR_ITEM = [null, 'armor_cloth', 'armor_police', 'armor_military', 'armor_heavy', 'armor_assault', 'armor_juggernaut'];
+// 0.71 投擲物欄：按哪個鍵、拿來做什麼
+const THROW_TEXT = {
+  throw_smoke: 'F 丟：一大團煙，誰都看不穿（搬袋子過大街、躲狙擊手）',
+  throw_flash: 'V 丟：看得到的人好幾秒什麼都看不到（架槍的警察閃到就打不了你）',
+  throw_molotov: 'X 丟：落地燒 8 秒（擋住門口、走廊，推進的警察過不來）',
+};
 
 export function renderHeistPrep(E, save, tab = 'gear') {
   const lv = levelOf(save.xp);
@@ -37,7 +43,7 @@ export function renderHeistPrep(E, save, tab = 'gear') {
   E.body.replaceChildren(box);
   E.help.textContent = tab === 'skills'
     ? `一級 1 個技能點（${MAX_LEVEL} 級最多 ${MAX_LEVEL} 點），點數可以點任何一棵樹　第 2 層要這棵樹先點 ${TIER_NEED[1]} 點、第 3 層要 ${TIER_NEED[2]} 點　學一級要點數加贓款　重置技能錢全退　ESC 或 E 關閉`
-    : `搶劫的贓款和主遊戲的錢分開　買了就是你的，死了也不會掉　越好的槍要越高的等級　子彈任務給（不用買）　急救包 ${HEIST.firstAid} 個、手榴彈 ${HEIST.grenades} 顆　生命不會自己回（急救包、醫療包）　ESC 或 E 關閉`;
+    : `搶劫的贓款和主遊戲的錢分開　買了就是你的，死了也不會掉　越好的槍要越高的等級　子彈任務給（不用買）　急救包 ${HEIST.firstAid} 個、手榴彈 ${HEIST.grenades} 顆（投擲物欄再選一種）　生命不會自己回（急救包、醫療包）　ESC 或 E 關閉`;
 }
 
 function gearPage(box, save, lv) {
@@ -104,6 +110,21 @@ function gearPage(box, save, lv) {
     row.append(buyBtn('armor', c, price, own, on, '穿著', '穿這件'));
     box.append(row);
   });
+  // 0.71 投擲物欄：手榴彈照樣帶，再選一種
+  box.append(el('h4', '', `投擲物（G 手榴彈 ${HEIST.grenades} 顆照樣帶，再選一種帶進去；喘息、彈藥包每次補 1 個，特警掉的閃光彈撿得到）`));
+  const none = el('div', `hs-row${pick.throw ? '' : ' on'}`);
+  none.append(el('span', 'hs-name', '不帶'), el('span', 'hs-stat', '只帶手榴彈'), buyBtn('throw', '', 0, true, !pick.throw, '選了', '不帶'));
+  box.append(none);
+  for (const [id, price] of Object.entries(ARMORY.throw)) {
+    const own = (save.throws ?? []).includes(id);
+    const on = pick.throw === id;
+    const row = el('div', `hs-row${on ? ' on' : ''}`);
+    const name = el('span', 'hs-name', `${ITEMS[id].name} × ${THROW_KIT[id]}`);
+    name.style.color = RARITY[ITEMS[id].rarity].color;
+    row.append(name, el('span', 'hs-stat', THROW_TEXT[id] ?? ''));
+    row.append(buyBtn('throw', id, price, own, on, '帶著', '帶這種'));
+    box.append(row);
+  }
 }
 
 // 技能樹：上面是等級、經驗值、重置；下面四棵樹並排，每棵三層
@@ -172,9 +193,9 @@ export function clickHeistPrep(t, save) {
   }
   if (k !== 'hbuy' && k !== 'hpick') return null;
   const slot = t.dataset.slot;
-  if (slot !== 'primary' && slot !== 'secondary' && slot !== 'armor') return null;
+  if (slot !== 'primary' && slot !== 'secondary' && slot !== 'armor' && slot !== 'throw') return null;
   const key = slot === 'armor' ? Number(t.dataset.id) : t.dataset.id;
   const err = k === 'hbuy' ? heistBuy(save, slot, key) : heistEquip(save, slot, key);
-  const name = slot === 'armor' ? (key ? `${key} 級防彈衣` : '不穿防彈衣') : WEAPONS[key]?.name ?? '';
+  const name = slot === 'armor' ? (key ? `${key} 級防彈衣` : '不穿防彈衣') : slot === 'throw' ? (key ? ITEMS[key]?.name ?? '' : '只帶手榴彈') : WEAPONS[key]?.name ?? '';
   return [err ?? (k === 'hbuy' ? `買了 ${name}，帶著它` : `帶著 ${name}`), Boolean(err)];
 }

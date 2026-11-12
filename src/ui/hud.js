@@ -519,7 +519,7 @@ export class Hud {
     else if (ev.type === 'hsBag' && ev.id === p.id) this.toast(`背起${BAGS[ev.kind]?.name ?? '袋子'}：走到逃亡車旁邊就搬上車，G 丟出去${BAGS[ev.kind] && !BAGS[ev.kind].sprint ? '（很重：不能跑）' : ''}`, '#e8d070', 2.5);
     else if (ev.type === 'hsDep') this.toast(ev.id === p.id ? `${DEPLOYS[DEP_KINDS[ev.kind]]?.name ?? '部署物'}放好了` : `${who(ev.id)} 放了${DEPLOYS[DEP_KINDS[ev.kind]]?.name ?? '部署物'}`, '#8ad4a0', 2);
     else if (ev.type === 'hsUse' && ev.id === p.id) this.toast(`${DEP_KINDS[ev.kind] === 'medbag' ? '生命補滿、倒地次數歸零' : '子彈補滿了'}（還剩 ${ev.left} 次）`, '#7af098', 2);
-    else if (ev.type === 'hsAmmo' && ev.id === p.id) this.toast('撿到子彈', '#d6cfbf', 1);
+    else if (ev.type === 'hsAmmo' && ev.id === p.id) this.toast(ev.kind === 1 ? '撿到閃光彈' : '撿到子彈', '#d6cfbf', 1);
     else if (ev.type === 'hsDodge' && ev.id === p.id) this.toast('閃過了', '#8ad4f8', 0.6);
     else if (ev.type === 'hsOver') this.toast(ev.won ? `搶劫成功！每個人分到 ${ev.pay.toLocaleString()} 元` : '任務失敗：大家都被抓了', ev.won ? '#7af098' : '#e0302a', 3);
     else if (ev.type === 'downed' && ev.id === p.id) {

@@ -80,8 +80,11 @@ export const ARMORY = {
   },
   secondary: { pistol_service: 0, pistol_revolver: 6000, pistol_45: 9000, pistol_silenced: 10000, shotgun_short: 12000, pistol_auto: 14000 },
   armor: [0, 0, 0, 15000, 35000, 60000, 100000],
+  throw: { throw_smoke: 5000, throw_flash: 7000, throw_molotov: 9000 }, // 0.71：手榴彈照樣帶，再選一種投擲物帶進去
 };
-export const STARTER = { primary: 'smg_worn', secondary: 'pistol_service', armor: 2, cls: 'enforcer' };
+// 0.71 投擲物欄：選的那一種帶幾個（喘息每一種補 1 個、彈藥包每用一次補 1 個，最多補到帶的數量；特警掉的閃光彈撿得到，最多 3 顆）
+export const THROW_KIT = { throw_flash: 3, throw_smoke: 2, throw_molotov: 2 };
+export const STARTER = { primary: 'smg_worn', secondary: 'pistol_service', armor: 2, cls: 'enforcer', throw: '' };
 
 // 警察：每一波（突擊）場上最多幾個（cap，再照人數 × (0.4 + 0.2 × 人數)：單人 6 成、4 個人 1.2 倍，最多 maxAlive）、每隔幾秒來一個（every）、哪一種的權重（mix）。
 // 超過表的波數照最後一個。snipers：這一波開始時場上要有幾個狙擊手
@@ -95,6 +98,13 @@ export const POLICE = {
   hunt: 2.5, // 沒在交戰的警察每隔幾秒重新找一次玩家在哪裡
 };
 export const POLICE_TYPES = ['cop', 'swat', 'heavy', 'hsniper', 'hshield', 'htaser', 'hcloaker', 'hdozer'];
+
+// 0.71 警察架槍、推進（行為在 src/sim/ai.js 的 hold、src/sim/heist.js 的 pushTick；特殊警察、狙擊手不架槍，一直衝）：
+//   一般警察看不到你（交火中你躲起來了，或是找你的時候照路走到離你 stop 格內）就停下來，對著你消失的地方、會走出來的門口轉角架槍；
+//   你剛好從瞄著的地方（cone 弧度內）冒出來：反應時間 react 秒（平常 0.45～0.8）。架槍的時候每隔 taunt 秒有一個喊話。
+//   全場的警察 wait[難度] 秒都沒看到人：挑一部分推進（重裝特警、特警優先；第幾次推進 share 的比例，看到人了就從頭算），
+//   推進的人先丟閃光彈（身上有的話），commit 秒內一直衝。drift：你走開超過幾格，架槍的人才跟過去（還是停在 stop 格外）
+export const PUSH = { stop: 8, cone: 0.45, react: [0.12, 0.25], taunt: [3, 5], wait: [8, 6, 5, 4], share: [1 / 3, 1 / 2, 1], commit: 25, drift: 4, flashWait: 1.9 }; // flashWait：丟了閃光彈，推進的人等幾秒才衝（閃光彈 1.6 秒爆）
 
 // 特殊警察（0.67，行為在 src/sim/copspecial.js）：from 第幾波開始出現（難度的 spec 讓它早幾波）、max 場上最多幾個（超殺多 1 個）、w 抽到的權重（和一般警察的 mix 一起抽）
 export const SPECIALS = {
@@ -690,6 +700,7 @@ export function cleanPick(v) {
     secondary: typeof o.secondary === 'string' && Object.hasOwn(ARMORY.secondary, o.secondary) ? o.secondary : STARTER.secondary,
     armor: Number.isInteger(o.armor) && o.armor >= 0 && o.armor <= 6 ? o.armor : STARTER.armor,
     cls: typeof o.cls === 'string' && Object.hasOwn(CLASSES, o.cls) ? o.cls : STARTER.cls,
+    throw: typeof o.throw === 'string' && Object.hasOwn(ARMORY.throw, o.throw) ? o.throw : '', // 0.71 投擲物欄（'' 是不帶）
     skills: cleanSkills(o.skills),
   };
 }
@@ -709,30 +720,33 @@ export function cleanHeistSave(v) {
   const own = (list, ok) => [...new Set((Array.isArray(list) ? list : []).filter(ok))];
   const guns = own(o.guns, (id) => typeof id === 'string' && (Object.hasOwn(ARMORY.primary, id) || Object.hasOwn(ARMORY.secondary, id)));
   const armor = own(o.armor, (c) => Number.isInteger(c) && c >= 1 && c <= 6);
+  const throws = own(o.throws, (id) => typeof id === 'string' && Object.hasOwn(ARMORY.throw, id)); // 0.71 買過的投擲物
   for (const [id, price] of [...Object.entries(ARMORY.primary), ...Object.entries(ARMORY.secondary)]) if (!price && !guns.includes(id)) guns.push(id);
   ARMORY.armor.forEach((price, c) => c >= 1 && !price && !armor.includes(c) && armor.push(c));
   const { skills: _drop, ...pick } = cleanPick(o.pick);
   if (!guns.includes(pick.primary)) pick.primary = STARTER.primary;
   if (!guns.includes(pick.secondary)) pick.secondary = STARTER.secondary;
   if (pick.armor && !armor.includes(pick.armor)) pick.armor = STARTER.armor;
+  if (pick.throw && !throws.includes(pick.throw)) pick.throw = '';
   const n = (x) => (Number.isInteger(x) && x >= 0 ? Math.min(x, 1e9) : 0);
   const xp = n(o.xp);
   const lv = levelOf(xp).level;
   const diff = cleanDiff(o.diff); // 0.67：單人選的難度（等級不夠的換成普通）
-  return { cash: n(o.cash), guns, armor: armor.sort((a, b) => a - b), pick, runs: n(o.runs), wins: n(o.wins), best: n(o.best), xp, skills: cleanSkills(renameSkills(o.skills), lv), diff: lv >= DIFFS[diff].level ? diff : 0 };
+  return { cash: n(o.cash), guns, armor: armor.sort((a, b) => a - b), throws, pick, runs: n(o.runs), wins: n(o.wins), best: n(o.best), xp, skills: cleanSkills(renameSkills(o.skills), lv), diff: lv >= DIFFS[diff].level ? diff : 0 };
 }
 
 // 武器庫：買（贓款夠、還沒有）。kind：primary、secondary、armor（key 是等級）。回傳錯誤訊息（成功是 null）
 export function heistBuy(save, kind, key) {
   const price = kind === 'armor' ? ARMORY.armor[key] : ARMORY[kind]?.[key];
   if (!Number.isInteger(price)) return '武器庫沒有這個';
-  const owned = kind === 'armor' ? save.armor.includes(key) : save.guns.includes(key);
+  const owned = kind === 'armor' ? save.armor.includes(key) : kind === 'throw' ? (save.throws ?? []).includes(key) : save.guns.includes(key);
   if (owned) return '已經有了';
   const need = armoryLevel(kind, key);
   if (levelOf(save.xp).level < need) return `要 ${need} 級才買得到`;
   if (save.cash < price) return `贓款不夠（要 ${price.toLocaleString()} 元）`;
   save.cash -= price;
   if (kind === 'armor') save.armor = [...save.armor, key].sort((a, b) => a - b);
+  else if (kind === 'throw') save.throws = [...(save.throws ?? []), key];
   else save.guns.push(key);
   heistEquip(save, kind, key);
   return null;
@@ -743,6 +757,11 @@ export function heistEquip(save, kind, key) {
   if (kind === 'cls') {
     if (!Object.hasOwn(CLASSES, key)) return '沒有這個職業';
     save.pick.cls = key;
+    return null;
+  }
+  if (kind === 'throw') { // 0.71：'' 是不帶
+    if (key !== '' && !(save.throws ?? []).includes(key)) return '還沒有這種投擲物';
+    save.pick.throw = key;
     return null;
   }
   if (kind === 'armor') {
@@ -780,6 +799,7 @@ export const ARMORY_LEVEL = {
   shotgun_auto: 18, smg_rapid: 18, rifle_battle: 22, rifle_dmr: 22, lmg_556: 26, rifle_silenced: 28, rifle_mil: 32,
   pistol_revolver: 2, pistol_45: 4, pistol_silenced: 6, shotgun_short: 7, pistol_auto: 9,
   armor3: 4, armor4: 10, armor5: 18, armor6: 26,
+  throw_smoke: 2, throw_flash: 4, throw_molotov: 6,
 };
 export function armoryLevel(kind, key) {
   return (kind === 'armor' ? ARMORY_LEVEL[`armor${key}`] : ARMORY_LEVEL[key]) ?? 1;

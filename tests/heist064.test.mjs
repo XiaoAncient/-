@@ -82,7 +82,7 @@ test('存檔：搶劫的贓款、武器庫分開存；壞掉的資料、沒買�
   assert.equal(bad.cash, 0);
   assert.ok(bad.guns.includes('rifle_mil') && !bad.guns.includes('nope'));
   assert.deepEqual(bad.armor, [1, 2, 6]);
-  assert.deepEqual(bad.pick, { primary: STARTER.primary, secondary: STARTER.secondary, armor: STARTER.armor, cls: STARTER.cls }, '沒買的不能帶');
+  assert.deepEqual(bad.pick, { primary: STARTER.primary, secondary: STARTER.secondary, armor: STARTER.armor, cls: STARTER.cls, throw: '' }, '沒買的不能帶');
   const back = sanitizeProfile(JSON.parse(JSON.stringify({ ...p, heist: { ...p.heist, cash: 12345 } })));
   assert.equal(back.heist.cash, 12345, '存檔讀回來');
   // 買、帶
@@ -227,7 +227,7 @@ test('警報：開槍有人聽到就響（0.66）、保全看到人會響；響�
   const police = w.entities.filter((e) => e.police && !e.dead && e.type !== 'guard');
   assert.ok(police.length >= 3, `警察來了：${police.length}`);
   assert.ok(police.length <= policeCap(1, 2), '不會超過上限');
-  assert.ok(police.every((e) => e.state === 'chase' || e.state === 'combat' || e.state === 'search'), '警察一直找玩家');
+  assert.ok(police.every((e) => e.state === 'chase' || e.state === 'combat' || e.state === 'search' || e.state === 'hold'), '警察一直找玩家（0.71：靠近了就架槍）');
   step(w, secs(40));
   const many = w.entities.filter((e) => e.police && !e.dead && !e.sniper).length; // 上限也算警報響了之後變成警察的保全
   assert.equal(many, policeCap(1, 2), `沒人打警察：補到上限就停（${many}）`);
