@@ -56,7 +56,7 @@ test('兩張地圖：出生在逃亡車旁邊；車走得到大門、警察進�
       for (const [x, y] of L.police) assert.ok(findPath(w.map, Math.floor(x), Math.floor(y), ...from, 40000), `${id} 警察從 ${x},${y} 走得到車`);
       const d = w.hs.drills[0];
       assert.ok(findPath(w.map, ...from, Math.floor(d.x), Math.floor(d.y), 40000) || Boolean(w.hs.card), '銀樓：走得到保險櫃前面');
-      if (w.hs.card) { // 銀行、公司大樓（0.67）：門禁門後面的金庫、資料室
+      if (w.hs.card && !L.lockers) { // 銀行、公司大樓（0.67）：門禁門後面的金庫、資料室（警察局的門禁門後面是證物室：heist068）
         assert.equal(findPath(w.map, ...from, Math.floor(d.x), Math.floor(d.y), 40000), null, '銀行：金庫走廊要門禁卡');
         const k = w.hs.card;
         assert.ok(findPath(w.map, ...from, Math.floor(k.x), Math.floor(k.y), 40000), '走得到門禁卡');

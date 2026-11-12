@@ -5,6 +5,7 @@ import { playerHearMul } from './sim/noise.js';
 import { zoneOf } from './sim/zones.js';
 import { ENEMIES } from './data/enemies.js';
 import { lineText } from './data/voices.js';
+import { BAG_KINDS } from './data/heist.js';
 const OTHER_HITS = 6; // 別人互打的命中聲音：每秒最多幾個（0.61）
 const MEDS_NEEDLE = new Set(Object.keys(MEDS).filter((id) => MEDS[id].stim));
 
@@ -636,7 +637,9 @@ export class Sound {
       else if (ev.type === 'hsTrade') this.cardBeep();
       else if (ev.type === 'hsScream') this.civScream(world, ev, p);
       else if ((ev.type === 'hsTie' || ev.type === 'hsMask') && ev.id === p.id) this.racked();
-      else if (ev.type === 'hsLoop' || ev.type === 'hsCode' || ev.type === 'hsPagerOk') this.cardBeep();
+      else if (ev.type === 'hsLoop' || ev.type === 'hsCode' || ev.type === 'hsPagerOk' || ev.type === 'hsFile') this.cardBeep();
+      else if (ev.type === 'hsLocker' && ev.kind === 1 + BAG_KINDS.indexOf('file')) this.pickupJingle(''); // 0.68 關鍵證物
+      else if (ev.type === 'hsLocker' && ev.id === p.id) this.racked();
       else if (ev.type === 'hsCamDead') this.shatter(world, ev, p);
       else if (ev.type === 'hsOver') ev.won ? this.pickupJingle('double') : this.sadTrombone();
       else if (ev.type === 'zpowerOff') this.powerOff();

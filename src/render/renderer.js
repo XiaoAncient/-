@@ -23,8 +23,8 @@ const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
 // 飛行中的是弩箭還是子彈（連線時房主只送 bolt 旗標）
 const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
 import { hash2 } from '../sim/rng.js';
-import { securedCount } from '../sim/heist.js';
-import { DEPLOYS, STEALTH } from '../data/heist.js';
+import { securedCount, fileLocker } from '../sim/heist.js';
+import { DEPLOYS, STEALTH, HEIST_LAYOUTS } from '../data/heist.js';
 import { buildSprites, makeCanvas, DECOR_CHANCE } from './sprites.js';
 import { Effects, drawDigits } from './effects.js';
 import { Pings } from './pings.js';
@@ -82,11 +82,18 @@ function hasFeet(e) {
   return e.kind === 'player' || (e.kind === 'npc' && (!e.beast || FEET_BEASTS.has(e.type)));
 }
 
-function lookOf(e) {
+// 贓款袋的顏色：袋子、上面那一條、中間的小標籤
+const BAG_COL = {
+  money: ['#3a3c3a', '#5e625c', '#9ae08a'], jewel: ['#4a1a22', '#8a3040', '#ffb0c0'], gold: ['#8a6a1a', '#d8b040', '#fff0a0'], goods: ['#2a2a40', '#e8d070', '#9ae08a'], data: ['#1a2a3a', '#4ac8e8', '#9ae08a'],
+  evidence: ['#6a5a3a', '#a8946a', '#e8e0c8'], file: ['#d8ceb0', '#f0e8d0', '#d83a3a'], guns: ['#24272a', '#4a5248', '#c8a040'],
+};
+
+function lookOf(e, world) {
   if (e.kind === 'merchant') return 'trader';
   if (e.kind !== 'npc') return `pc${colorOf(e.color, 1)}`;
   if (e.type === 'armored' && (e.vestOff || e.vest === 0)) return 'armoredBare'; // 防彈衣被打壞了
   if (e.type === 'civilian') return `civ${Math.abs(e.id) % 4}`; // 搶劫模式的平民：四種便服
+  if (e.type === 'guard' && HEIST_LAYOUTS[world?.mapId]?.officers) return 'cop'; // 0.68 警察局值班的是警察
   return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
 }
 
@@ -241,7 +248,7 @@ export class Renderer {
     const v = this.view;
     if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
     if (e.cloaked) ctx.globalAlpha = this.cloakAlpha(e, v.px, v.py); // 隱形屍：幾乎看不見
-    this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at, !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : e.type === 'hdozer' ? 1.25 : 1, e); // 跳屍在空中、推土機（0.67）：畫大一點
+    this.drawCharacter(this.soldierSprite(e, lookOf(e, this.world)), ...at, !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : e.type === 'hdozer' ? 1.25 : 1, e); // 跳屍在空中、推土機（0.67）：畫大一點
     ctx.globalAlpha = 1;
     if (COP_GEAR.has(e.type)) this.drawCopGear(e, ...at); // 0.67 特殊警察：盾牌、夜視鏡、電擊槍
     if (ENEMIES[e.type]?.ot) this.drawFace(e, ...at); // 加班回合：頭是照片
@@ -329,7 +336,7 @@ export class Renderer {
         this.viewShapePath(ctx, m.x * TILE - ox, m.y * TILE - oy, m.angle, m.half, m.range, MATE_GLOW);
         ctx.clip();
         for (const c of sacks) ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
-        for (const e of here) if (e.dead) this.drawDead(e, lookOf(e), ox, oy);
+        for (const e of here) if (e.dead) this.drawDead(e, lookOf(e, this.world), ox, oy);
         for (const e of here) if (!e.dead) this.drawLiving(e, pos(e));
         if (thrown) this.drawThrowables(alpha, ox, oy);
       } finally {
@@ -484,7 +491,7 @@ export class Renderer {
       ctx.clip();
       this.viewShapePath(ctx, sx, sy, pa, half, range, VISION.nearRadius);
       ctx.clip();
-      for (const e of npcs) if (e.dead) this.drawDead(e, lookOf(e), ox, oy);
+      for (const e of npcs) if (e.dead) this.drawDead(e, lookOf(e, this.world), ox, oy);
       for (const c of world.containers) {
         if (c.kind === 'pile') ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
       }
@@ -504,7 +511,7 @@ export class Renderer {
         // 隱形屍：不算看得到（紅外線穿過去）；貼身躲在灌木裡也只畫淡淡的輪廓
         if (!this.isVisible(e.x, e.y) && this.isNearRevealed(e, px, py)) {
           ctx.globalAlpha = this.cloakAlpha(e, px, py);
-          this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...pos(e), false, 1, e);
+          this.drawCharacter(this.soldierSprite(e, lookOf(e, this.world)), ...pos(e), false, 1, e);
           ctx.globalAlpha = 1;
         }
         continue;
@@ -512,7 +519,7 @@ export class Renderer {
       if (this.isVisible(e.x, e.y)) shown.push(e);
       else if (this.isNearRevealed(e, px, py)) {
         const at = pos(e);
-        this.drawCharacter(this.soldierSprite(e, lookOf(e)), ...at, true, 1, e);
+        this.drawCharacter(this.soldierSprite(e, lookOf(e, this.world)), ...at, true, 1, e);
         if (ENEMIES[e.type]?.ot) this.drawFace(e, ...at);
         if (e.burn) this.drawBurning(at[0], at[1]); // 貼身躲在灌木裡也看得到身上的火
         shown.push(e);
@@ -1888,6 +1895,116 @@ export class Renderer {
     }
   }
 
+  // 運鈔車（0.68，4 × 2 格）：橄欖灰的裝甲車身、黃色的條紋、鉚釘；沒有門的那一頭是車頭（擋風玻璃）；後門：中間一條縫、把手，鑽開了是黑的
+  drawArmored(g, X, Y, map, x, y, b) {
+    const part = (q) => q === B.ARMORED || q === B.TRUCKDOOR || q === B.TRUCKDOOR_OPEN;
+    const L = part(map.getBlock(x - 1, y));
+    const R = part(map.getBlock(x + 1, y));
+    const T = part(map.getBlock(x, y - 1));
+    const D = part(map.getBlock(x, y + 1));
+    const x0 = X + (L ? 0 : 1);
+    const y0 = Y + (T ? 0 : 1);
+    const w = TILE - (L ? 0 : 1) - (R ? 0 : 1);
+    const h = TILE - (T ? 0 : 1) - (D ? 0 : 1);
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    if (!D) g.fillRect(X, Y + 14, TILE, 2);
+    g.fillStyle = '#4e5448';
+    g.fillRect(x0, y0, w, h);
+    if (!T) {
+      g.fillStyle = '#687060';
+      g.fillRect(x0, y0, w, 3);
+    }
+    if (b === B.ARMORED) {
+      g.fillStyle = '#b8902a'; // 黃色的條紋（車身兩側）
+      if (!T) g.fillRect(x0, Y + 6, w, 2);
+      if (!D) g.fillRect(x0, Y + 8, w, 2);
+      g.fillStyle = '#353a30';
+      for (const rx of [3, 12]) g.fillRect(X + rx, Y + (T ? 2 : 4), 1, 1);
+      if (!L || !R) { // 車頭：擋風玻璃在外側
+        g.fillStyle = '#7aa0b8';
+        g.fillRect(L ? X + 11 : X + 2, Y + (T ? 0 : 3), 3, TILE - (T ? 0 : 3) - (D ? 0 : 3));
+      }
+    } else {
+      const open = b === B.TRUCKDOOR_OPEN;
+      g.fillStyle = open ? '#0e0f0c' : '#43483e';
+      g.fillRect(x0 + 2, y0 + (T ? 0 : 2), w - 4, h - (T ? 0 : 2) - (D ? 0 : 2));
+      if (open) {
+        g.fillStyle = '#5e6656'; // 打開的門板（貼在旁邊）
+        g.fillRect(L ? X + 13 : X + 1, Y + (T ? 0 : 2), 2, TILE - (T ? 0 : 2) - (D ? 0 : 2));
+      } else {
+        g.fillStyle = '#2a2e26';
+        if (T) g.fillRect(X + 2, Y, w - 4, 1); // 兩扇門的縫
+        g.fillStyle = '#a8ac9c';
+        g.fillRect(X + 7, Y + (T ? 3 : 10), 2, 2); // 把手
+      }
+    }
+    if (!D) {
+      g.fillStyle = '#121418';
+      g.fillRect(X + 4, Y + 14, 6, 2); // 輪子
+    }
+  }
+
+  // 證物櫃（0.68）：灰綠的鐵櫃、通風孔、白色的標籤；打開的：門開著、裡面黑的
+  drawLocker(g, X, Y, open) {
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X + 2, Y + 13, 14, 3);
+    g.fillStyle = '#4e5a54';
+    g.fillRect(X + 1, Y + 1, 14, 13);
+    g.fillStyle = '#66746c';
+    g.fillRect(X + 1, Y + 1, 14, 2);
+    if (open) {
+      g.fillStyle = '#121412';
+      g.fillRect(X + 3, Y + 4, 10, 9);
+      g.fillStyle = '#7a887e';
+      g.fillRect(X + 12, Y + 3, 3, 11);
+      g.fillStyle = '#c8c0a8';
+      g.fillRect(X + 4, Y + 11, 4, 1); // 剩下的幾張紙
+      return;
+    }
+    g.fillStyle = '#3a443e';
+    for (const vy of [5, 7, 9]) g.fillRect(X + 4, Y + vy, 6, 1);
+    g.fillStyle = '#e8e4d8';
+    g.fillRect(X + 11, Y + 4, 3, 2);
+    g.fillStyle = '#a0a89c';
+    g.fillRect(X + 11, Y + 9, 1, 3);
+  }
+
+  // 槍械架（0.68）：鐵架上直直的三把槍；拿空的只剩架子
+  drawGunRack(g, X, Y, full) {
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X + 1, Y + 13, 15, 3);
+    g.fillStyle = '#3a3e42';
+    g.fillRect(X + 1, Y + 2, 14, 2);
+    g.fillRect(X + 1, Y + 11, 14, 2);
+    g.fillRect(X + 1, Y + 2, 1, 11);
+    g.fillRect(X + 14, Y + 2, 1, 11);
+    if (!full) return;
+    for (const gx of [4, 8, 12]) {
+      g.fillStyle = '#1e2022';
+      g.fillRect(X + gx - 1, Y + 1, 2, 12);
+      g.fillStyle = '#5a4a32';
+      g.fillRect(X + gx - 1, Y + 9, 2, 4); // 槍托
+    }
+  }
+
+  // 檔案室的電腦（0.68）：桌上一台螢幕（綠色的字）、旁邊一疊資料夾
+  drawRecords(g, X, Y) {
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(X + 1, Y + 11, 15, 5);
+    g.fillStyle = '#4a3a2a';
+    g.fillRect(X, Y + 8, 16, 6);
+    g.fillStyle = '#1a1c20';
+    g.fillRect(X + 2, Y + 1, 8, 7);
+    g.fillStyle = '#123a22';
+    g.fillRect(X + 3, Y + 2, 6, 5);
+    g.fillStyle = '#5ae08a';
+    for (const ly of [3, 5]) g.fillRect(X + 4, Y + ly, 4, 1);
+    g.fillStyle = '#d8ceb0';
+    g.fillRect(X + 11, Y + 4, 4, 5);
+    g.fillStyle = '#c84a3a';
+    g.fillRect(X + 11, Y + 6, 4, 1);
+  }
+
   // ---------- 地面與牆的區塊快取 ----------
 
   getChunk(cx, cy) {
@@ -1918,7 +2035,7 @@ export class Renderer {
     const map = this.world.map;
     const S = this.sprites;
     const seed = this.world.seed;
-    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF || (b >= B.BOARDS_0 && b <= B.WALLBUY) || b === B.TRAP || b === B.VAULT || b === B.CARDDOOR || b === B.VAN;
+    const solidStructure = (b) => b === B.WALL || b === B.WINDOW || b === B.DOOR || b === B.WRECK || b === B.LOCKED || b === B.CAVE || b === B.BOARD || b === B.ROOF || (b >= B.BOARDS_0 && b <= B.WALLBUY) || b === B.TRAP || b === B.VAULT || b === B.CARDDOOR || b === B.VAN || b === B.ARMORED || b === B.TRUCKDOOR || b === B.TRUCKDOOR_OPEN;
     for (let ty = 0; ty < CHUNK; ty++) {
       for (let tx = 0; tx < CHUNK; tx++) {
         const x = cx * CHUNK + tx;
@@ -2189,6 +2306,23 @@ export class Renderer {
           case B.SHELF:
           case B.SHELF_EMPTY:
             this.drawShelf(g, X, Y, b === B.SHELF, x, y);
+            break;
+          // 0.68 運鈔車、警察局
+          case B.ARMORED:
+          case B.TRUCKDOOR:
+          case B.TRUCKDOOR_OPEN:
+            this.drawArmored(g, X, Y, map, x, y, b);
+            break;
+          case B.LOCKER:
+          case B.LOCKER_OPEN:
+            this.drawLocker(g, X, Y, b === B.LOCKER_OPEN);
+            break;
+          case B.GUNRACK:
+          case B.GUNRACK_EMPTY:
+            this.drawGunRack(g, X, Y, b === B.GUNRACK);
+            break;
+          case B.RECORDS:
+            this.drawRecords(g, X, Y);
             break;
           default:
             break;
@@ -2725,21 +2859,30 @@ export class Renderer {
     ctx.fillRect(x - 1, y - 1, 2, 2);
   }
 
-  // 贓款袋：錢袋（灰）、珠寶袋（深紅）、金條袋（黃）
+  // 贓款袋：錢袋（灰）、珠寶袋（深紅）、金條袋（黃）、名牌包、硬碟；0.68 證物（土黃）、關鍵證物（米色、紅標籤）、武器箱（長長的黑箱子）
   drawBag(kind, x, y) {
     const ctx = this.ctx;
     const X = Math.round(x);
     const Y = Math.round(y);
-    const col = kind === 'gold' ? ['#8a6a1a', '#d8b040'] : kind === 'jewel' ? ['#4a1a22', '#8a3040'] : kind === 'goods' ? ['#2a2a40', '#e8d070'] : kind === 'data' ? ['#1a2a3a', '#4ac8e8'] : ['#3a3c3a', '#5e625c'];
+    const col = BAG_COL[kind] ?? BAG_COL.money;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fillRect(X - 4, Y + 1, 9, 4);
+    if (kind === 'guns') {
+      ctx.fillStyle = col[0];
+      ctx.fillRect(X - 6, Y - 2, 12, 5);
+      ctx.fillStyle = col[1];
+      ctx.fillRect(X - 5, Y - 2, 10, 1);
+      ctx.fillStyle = col[2];
+      ctx.fillRect(X - 1, Y, 2, 2);
+      return;
+    }
     ctx.fillStyle = col[0];
     ctx.fillRect(X - 4, Y - 3, 8, 7);
     ctx.fillStyle = col[1];
     ctx.fillRect(X - 3, Y - 3, 6, 2);
     ctx.fillStyle = '#1a1a1a';
     ctx.fillRect(X - 1, Y - 5, 2, 2);
-    ctx.fillStyle = kind === 'gold' ? '#fff0a0' : kind === 'jewel' ? '#ffb0c0' : '#9ae08a';
+    ctx.fillStyle = col[2];
     ctx.fillRect(X - 1, Y, 2, 2);
   }
 
@@ -2905,6 +3048,15 @@ export class Renderer {
     }
     for (const g of hs.pagers ?? []) {
       if (this.frame % 30 < 22) label(`呼叫器 ${Math.ceil(g.t)}`, g.x * TILE - ox, g.y * TILE - oy - 10, '#ff8a3a');
+    }
+    const file = hs.fileKnown ? fileLocker(this.world) : null; // 0.68 警察局：查出來的關鍵證物（隔著牆也看得到）
+    if (file) {
+      const fx = (file.x + 0.5) * TILE - ox;
+      const fy = file.y * TILE - oy;
+      label('關鍵證物', fx, fy - 4, '#ffd24a');
+      ctx.strokeStyle = `rgba(255,210,74,${(0.5 + 0.4 * Math.sin(this.frame * 0.15)).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(file.x * TILE - ox) + 0.5, Math.round(fy) + 0.5, TILE - 1, TILE - 1);
     }
     if (securedCount(hs) >= hs.minBags && !hs.over) {
       const z = hs.van.zone;

@@ -44,8 +44,9 @@ import { renderNews } from './ui/news.js';
 import { drawTitleArt } from './ui/titleart.js';
 import { inject, isNeedle } from './sim/stims.js';
 import { createTestRoom, createTestZombies, testPassword, respawnTester } from './sim/testroom.js';
-import { soundAlarm, refillAmmo, addBag, setHeistDiff } from './sim/heist.js';
+import { soundAlarm, refillAmmo, addBag, setHeistDiff, securedCount, heistFinish } from './sim/heist.js';
 import { HEIST_MAPS, HEIST_LAYOUTS, DEPLOYS, CLASSES, DIFFS, heistLoadout, levelOf, skillPoints, MAX_LEVEL } from './data/heist.js';
+import { renderHeistStats } from './ui/heiststats.js';
 
 const params = new URLSearchParams(location.search);
 const seed = Number.parseInt(params.get('seed') ?? '', 10) || DEFAULT_SEED;
@@ -692,6 +693,7 @@ function showHeistEnd() {
   const o = p.result ?? {};
   for (const b of document.querySelectorAll('.spectate-btn')) b.hidden = true;
   menu.setDeath('', '', '', o.title || '搶劫結束', o.reason || '');
+  renderHeistStats(menu.screens.get('death'), o.stats ?? null, o.won === true, Number.isInteger(o.pay) ? o.pay : 0, p.id); // 0.68 結算的統計
   if (profile && !heistPaid && !world.test) {
     heistPaid = true;
     const pay = Number.isInteger(o.pay) && o.pay > 0 ? Math.min(o.pay, 1e8) : 0;
@@ -1775,6 +1777,15 @@ function runAutotest() {
           Object.assign(e, { frozen: true, police: true, tase: { phase: 'zap', t: 0, id: p.id } });
           p.hsTased = { by: e.id };
         }
+      }
+      // 0.68：hsfile=1 檔案室已經查過了（標出關鍵證物）、hsend=1 直接結束（成功，看結算的統計；hssec 先決定搬了幾袋）
+      if (params.get('hsfile') === '1') hs.fileKnown = true;
+      if (params.get('hsend') === '1') {
+        if (!securedCount(hs)) hs.secured.money = hs.minBags;
+        p.hsStats = { k: 23, s: 4, b: 3, d: 2, c: 1, r: 1, v: 0 };
+        heistFinish(world, true);
+        heistPaid = true; // 測試：不存進存檔
+        showHeistEnd();
       }
       refillAmmo(world, p, 1);
     }

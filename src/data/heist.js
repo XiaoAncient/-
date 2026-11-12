@@ -4,7 +4,7 @@ import { F } from '../sim/tiles.js';
 // 錢（贓款）、武器庫、職業都是搶劫自己的，存在存檔的 heist 裡；主遊戲的倉庫、身上的裝備帶不進去。
 // 邏輯在 src/sim/heist.js，地圖在 src/sim/mapgen_heist.js。數值集中在這裡，調平衡只改這個檔案。
 
-export const HEIST_MAPS = ['heist_jewelry', 'heist_bank', 'heist_mall', 'heist_tower'];
+export const HEIST_MAPS = ['heist_jewelry', 'heist_bank', 'heist_mall', 'heist_tower', 'heist_truck', 'heist_police'];
 
 // 職業：出發前選一個。dep：帶的部署物（B 放下）　passive：免費的被動技能（說明）
 export const CLASSES = {
@@ -64,6 +64,9 @@ export const BAGS = {
   gold: { name: '金條袋', value: 12000, speed: 0.65, sprint: false, throw: 3.5 },
   goods: { name: '名牌包', value: 2500, speed: 0.95, sprint: true, throw: 6.5 }, // 0.66 百貨公司
   data: { name: '硬碟', value: 7000, speed: 0.95, sprint: true, throw: 7 }, // 0.67 公司大樓
+  evidence: { name: '證物', value: 4500, speed: 0.95, sprint: true, throw: 6.5 }, // 0.68 警察局：證物櫃
+  file: { name: '關鍵證物', value: 20000, speed: 1, sprint: true, throw: 8 }, // 0.68 警察局：只有一櫃有（檔案室的電腦查得到）
+  guns: { name: '武器箱', value: 8000, speed: 0.75, sprint: false, throw: 4 }, // 0.68 警察局：槍械架（很重）
 };
 export const BAG_KINDS = Object.keys(BAGS);
 
@@ -133,13 +136,15 @@ export const STEALTH = {
 };
 
 // 按住 E 的種類（連線送第幾個）、畫面上的名字
-export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入密碼', hstrade: '交換人質' };
+export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入密碼', hstrade: '交換人質', hslocker: '打開證物櫃', hsrack: '拿武器箱', hsfile: '查檔案' };
 export const HOLD_KINDS = Object.keys(HOLD_NAMES);
 
 // 鑽頭：time 鑽幾秒　jams 會卡住幾次（隨機）　fix 卡住了按住 E 幾秒修好　place 按住 E 幾秒裝上去
 export const DRILL = { place: 1.5, fix: 2, noise: 30 };
 // 珠寶櫃：按住 E 幾秒打破拿走
 export const SMASH = 1.2;
+// 警察局（0.68）：locker 打開證物櫃、rack 拿武器箱、records 檔案室的電腦查出關鍵證物在哪一櫃（按住 E 幾秒）　noise 打開櫃子的聲音（附近的人聽得到）
+export const EVIDENCE = { locker: 1.5, rack: 1.5, records: 4, noise: 6 };
 
 // 每一張搶劫地圖：
 //   w、h：大小　open：從屋頂（擋住一切的區塊）挖出來的空地 [x, y, 寬, 高, 地面]　building：目標建築（模板：x、y 左上角，rows 一個字元一格）
@@ -189,6 +194,7 @@ export const HEIST_LAYOUTS = {
     minBags: 3,
     drill: { time: 45, jams: [1, 2] },
     safeBags: ['jewel', 'jewel', 'money'],
+    safeAt: '後面房間',
     guards: 2,
     // 0.66 潛入：監視器 [x, y, 面向（度）]（牆上，照模板的位置）、員工區 [x, y, 寬, 高]（沒戴面具進去也會被懷疑）
     cameras: [[0, 6, 0], [21, 8, 180], [12, 0, 90]],
@@ -246,6 +252,7 @@ export const HEIST_LAYOUTS = {
     drill: { time: 120, jams: [2, 3] },
     money: [6, 8],
     gold: [2, 3],
+    card: { at: '經理辦公室', to: '金庫走廊', open: '金庫在走廊裡面' }, // 0.68：門禁卡在哪裡、開哪裡（提示用）
     guards: 3,
     cameras: [[0, 14, 15], [33, 14, 165], [33, 10, 180], [7, 12, 270]],
     restricted: [[1, 1, 32, 11]],
@@ -305,6 +312,7 @@ export const HEIST_LAYOUTS = {
     minBags: 5,
     drill: { time: 60, jams: [1, 2] },
     safeBags: ['money', 'money', 'money'],
+    safeAt: '現金室',
     guards: 3,
     cameras: [[0, 12, 0], [39, 12, 180], [24, 25, 270], [39, 6, 180], [9, 3, 0]],
     restricted: [[1, 1, 38, 7]],
@@ -367,9 +375,136 @@ export const HEIST_LAYOUTS = {
     hack: true, // 金庫門（V）是資料室的門：用駭的，不用鑽
     data: [4, 5],
     safeBags: ['money', 'money'],
+    safeAt: ' CEO ',
+    card: { at: '保全室、CEO、秘書', to: '機房', open: '伺服器在機房裡面' },
     guards: 3,
     cameras: [[0, 15, 0], [47, 15, 180], [30, 25, 270], [20, 7, 180], [36, 2, 180]],
     restricted: [[1, 1, 46, 8]],
+  },
+  // 0.68：運鈔車（十字路口；路上停了 2～3 台運鈔車，每台 2 個保全站旁邊。鑽開後門拿錢袋、金條；旁邊是便利商店）
+  //   trucks：運鈔車可能停的地方（x、y 車身左上角，4 × 2 格；rear 後門在左邊 -1、右邊 1；guards 這台的保全站哪裡）
+  //   truckN：這一局幾台（從 trucks 挑）　truckBags：每台裝什麼（每台從裡面隨機挑一種）　walkers：街上的路人（平民）
+  //   運鈔車旁邊（四周 1 格）是員工區：沒戴面具走過去也會被懷疑
+  heist_truck: {
+    name: '運鈔車', w: 64, h: 44,
+    open: [
+      [4, 4, 23, 3, F.CONCRETE], // 便利商店後面的巷子
+      [4, 4, 2, 13, F.CONCRETE], // 西邊的小路
+      [0, 17, 64, 2, F.CONCRETE], // 人行道
+      [0, 19, 64, 8, F.ASPHALT], // 大街
+      [0, 27, 64, 2, F.CONCRETE],
+      [27, 0, 2, 44, F.CONCRETE], // 南北向的路
+      [29, 0, 8, 44, F.ASPHALT],
+      [37, 0, 2, 44, F.CONCRETE],
+      [46, 29, 4, 2, F.ASPHALT], // 停車場的入口
+      [42, 31, 16, 9, F.ASPHALT], // 停車場
+    ],
+    building: {
+      x: 6, y: 7, floor: F.WOOD,
+      rows: [
+        '######D#########',
+        '#..Q..#k.k.k.k.#',
+        '#.....D........#',
+        '#k.k..#.k.k.k..#',
+        '#######........#',
+        '#...u..........#',
+        '#.CCC......u...#',
+        '#..u...........#',
+        '#.....u....k.k.#',
+        '###WWW#DD#WWW###',
+      ],
+    },
+    covers: [[24, 20, 'v'], [13, 23, 'v'], [47, 23, 'v'], [31, 9, 'v'], [32, 34, 'v'], [20, 28, 'T'], [10, 28, 'T'], [44, 17, 'T'], [2, 23, 'x'], [2, 24, 'x'], [61, 20, 'x'], [61, 21, 'x']],
+    vans: [
+      { x: 48, y: 35, zone: [44, 32, 56, 39] },
+      { x: 14, y: 4, zone: [8, 4, 20, 7] },
+    ],
+    trucks: [
+      { x: 8, y: 20, rear: -1, guards: [[7.5, 19.5], [13.5, 22.5]] },
+      { x: 18, y: 23, rear: 1, guards: [[17.5, 25.5], [23.5, 22.5]] },
+      { x: 42, y: 20, rear: -1, guards: [[41.5, 19.5], [47.5, 22.5]] },
+      { x: 52, y: 23, rear: 1, guards: [[51.5, 25.5], [57.5, 22.5]] },
+    ],
+    truckN: [2, 3],
+    truckBags: [['money', 'money'], ['money', 'money', 'money'], ['money', 'gold'], ['money', 'money', 'gold']],
+    walkers: [[16.5, 17.5], [40.5, 28.5], [27.5, 12.5], [52.5, 17.5], [37.5, 35.5]],
+    police: [[0.5, 22.5], [63.5, 22.5], [32.5, 0.5], [32.5, 43.5]],
+    snipers: [[1.5, 28], [62.5, 17.5]],
+    alarm: 20, assault: 80, rest: 25,
+    minBags: 4,
+    drill: { time: 40, jams: [1, 1] },
+    guards: 0, // 保全跟著運鈔車（trucks 的 guards）
+    cameras: [[10, 0, 90], [6, 9, 270]],
+    restricted: [[1, 1, 5, 3]], // 便利商店的倉庫（運鈔車旁邊另外算）
+  },
+  // 0.68：警察局（北邊整排是員工區：門禁卡（局長辦公室、更衣室、值班台）開證物室，證物櫃一櫃一櫃打開（證物、關鍵證物、空的），
+  // 檔案室的電腦查出關鍵證物在哪一櫃；證物室裡的槍械室拿武器箱；局長辦公室的保險櫃。值班的是警察：警報響了警察很快就到）
+  // 字元：L 證物櫃　A 槍械架　R 檔案室的電腦
+  //   lockers：證物櫃裡裝什麼（file 幾櫃關鍵證物、evidence 幾櫃證物，其他是空的；每局隨機）　officers：保全畫成警察、叫值班警察
+  heist_police: {
+    name: '警察局', w: 70, h: 54,
+    open: [
+      [8, 2, 54, 6, F.ASPHALT], // 後面的停車場（警車）
+      [8, 2, 6, 36, F.CONCRETE], // 西邊的小路
+      [56, 2, 6, 36, F.CONCRETE], // 東邊的小路
+      [0, 38, 70, 2, F.CONCRETE], // 人行道
+      [0, 40, 70, 6, F.ASPHALT], // 大街
+      [0, 46, 70, 2, F.CONCRETE],
+      [33, 48, 6, 6, F.ASPHALT], // 南邊的巷子
+    ],
+    building: {
+      x: 14, y: 8, floor: F.CONCRETE,
+      rows: [
+        '##########################################',
+        '#AAA#L.L.L.L.L.#k.k.k.k.k.#Q.....k.#k...Z#',
+        '#...#..........#..........#........#.....#',
+        '#...#..........#...R......#...g....#.h...#',
+        '##D##..........#..........#........#..k..#',
+        '#..............#k.k.......#........#.....#',
+        '#....L.L.L.L...#####D######........#.....#',
+        '#..............#.k.k...k.k#........#.....#',
+        '#..............#.........h#........#.....#',
+        '#.........L.L..#..g.......#........#.....#',
+        '########K###########D########D#######D####',
+        '#........................................D',
+        '#........................................#',
+        '######D###########################D#######',
+        '#..kk..kk..kk..kk......kk..kk..kk..kk....#',
+        '#....g.....................g.............#',
+        '#..kk..kk..kk..kk......kk..kk..kk..kk....#',
+        '#........................................#',
+        '#..............g.........................#',
+        '#..............h.........................#',
+        '###########CCCCCCCCCCCCCCCCCDCC###########',
+        '#........................................#',
+        '#..u.......u..........u..............u...#',
+        '#........................................#',
+        '#..kkkk....kkkk..........kkkk....kkkk....#',
+        '#........................................#',
+        '#......u...................u.............#',
+        '#........................................#',
+        '#........................................#',
+        '###WWW###WWW######DDDD######WWW###WWW#####',
+      ],
+    },
+    covers: [[20, 3, 'v'], [28, 3, 'v'], [36, 3, 'v'], [10, 41, 'v'], [52, 43, 'v'], [25, 47, 'T'], [45, 47, 'T'], [2, 41, 'x'], [2, 42, 'x'], [67, 41, 'x'], [67, 42, 'x']],
+    vans: [
+      { x: 46, y: 3, zone: [44, 2, 55, 8] },
+      { x: 4, y: 42, zone: [2, 41, 10, 46] },
+    ],
+    police: [[0.5, 42.5], [69.5, 42.5], [35.5, 53.5], [10.5, 2.5], [59.5, 2.5]],
+    snipers: [[3.5, 47], [66.5, 47]],
+    alarm: 12, assault: 100, rest: 30, // 在警察局裡響警報：警察很快就到
+    minBags: 4,
+    drill: { time: 60, jams: [1, 2] },
+    safeBags: ['money', 'money'],
+    safeAt: '局長辦公室',
+    card: { at: '局長辦公室、更衣室、值班台', to: '證物室', open: '證物室打開了：關鍵證物在其中一個證物櫃（檔案室的電腦查得到是哪一櫃）' },
+    lockers: { file: 1, evidence: 6 },
+    officers: true,
+    guards: 5,
+    cameras: [[0, 6, 0], [41, 12, 180], [0, 16, 0], [41, 16, 180], [24, 29, 270]],
+    restricted: [[1, 1, 40, 20]],
   },
 };
 
@@ -451,7 +586,7 @@ export function heistEquip(save, kind, key) {
 // 經驗值：每一場搬上車一袋 XP.bag、撐過一波 XP.wave、成功再多 XP.win（照地圖）。升到下一級要 xpNeed(等級)。
 // 每一級 1 個技能點（等級 1 就有 1 點，滿級 MAX_LEVEL 點）
 export const MAX_LEVEL = 40;
-export const XP = { bag: 300, wave: 250, win: { heist_jewelry: 1500, heist_bank: 3000, heist_mall: 2200, heist_tower: 3500 } };
+export const XP = { bag: 300, wave: 250, win: { heist_jewelry: 1500, heist_bank: 3000, heist_mall: 2200, heist_tower: 3500, heist_truck: 1800, heist_police: 4000 } };
 export function xpNeed(level) {
   return 1000 + 250 * (level - 1);
 }

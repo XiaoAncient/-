@@ -2533,3 +2533,55 @@ body.ui-open #screen {
 .seen-fill.low {
   background: #ff4a3a;
 }
+
+/* 0.68 搶劫的結算統計 */
+.heist-stats {
+  margin-top: 0.8em;
+  font-size: 0.9em;
+  max-width: 44em;
+}
+
+.heist-stats .hst-sum {
+  color: #d6cfbf;
+}
+
+.heist-stats .hst-pay {
+  margin-top: 0.35em;
+  color: #e8d070;
+  line-height: 1.5;
+}
+
+.heist-stats .hst-table {
+  margin: 0.6em auto 0;
+  border-collapse: collapse;
+}
+
+.heist-stats th,
+.heist-stats td {
+  padding: 0.15em 0.6em;
+  text-align: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.heist-stats th {
+  color: #9a9484;
+  font-weight: normal;
+  font-size: 0.9em;
+}
+
+.heist-stats td.hst-name {
+  text-align: left;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heist-stats tr.me td {
+  color: #8ad4f8;
+}
+
+.heist-stats td.best {
+  color: #ffd24a;
+  font-weight: bold;
+}

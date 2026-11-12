@@ -59,6 +59,16 @@ MAPS.heist_tower = {
   desc: '搶劫模式（0.67）：科技公司的總部。拿門禁卡進機房，伺服器裝駭客程式打開資料室，搬走硬碟；CEO 辦公室還有保險櫃。後面有員工入口。',
   notes: ['門禁卡在保全室、CEO 辦公室或秘書桌（每一局不一樣）', '伺服器：裝駭客程式駭 90 秒（很安靜，會斷線好幾次，按住 E 重新連線）；潛入：綁起 CEO 問出伺服器密碼就不用駭', 'CEO 辦公室的保險櫃：鑽 45 秒', '搬 4 袋上車就可以走'],
 };
+MAPS.heist_truck = {
+  id: 'heist_truck', name: '搶劫：運鈔車', w: HEIST_LAYOUTS.heist_truck.w, h: HEIST_LAYOUTS.heist_truck.h, spawns: [], extracts: [], raidTime: Infinity, heist: true, scavKeys: [],
+  desc: '搶劫模式（0.68）：十字路口停了 2～3 台運鈔車，每台旁邊站 2 個保全。鑽開後門，裡面是錢袋，有的還有金條。在街上：路人很多、警察來得快。',
+  notes: ['運鈔車幾台、停哪裡、裝什麼每一局不一樣', '後門：裝鑽頭鑽 40 秒（會卡住）；幾台可以一起鑽', '運鈔車旁邊沒戴面具走過去也會被保全懷疑', '搬 4 袋上車就可以走'],
+};
+MAPS.heist_police = {
+  id: 'heist_police', name: '搶劫：警察局', w: HEIST_LAYOUTS.heist_police.w, h: HEIST_LAYOUTS.heist_police.h, spawns: [], extracts: [], raidTime: Infinity, heist: true, scavKeys: [],
+  desc: '搶劫模式（0.68）：市區的警察局。門禁卡開證物室，證物櫃一櫃一櫃打開，其中一櫃是值 2 萬的關鍵證物（檔案室的電腦查得到是哪一櫃）；槍械室的武器箱、局長辦公室的保險櫃。值班的是警察：警報響了 12 秒警察就到。',
+  notes: ['門禁卡在局長辦公室、更衣室或值班台（每一局不一樣）', '證物櫃按住 E 打開：證物、關鍵證物或空的', '檔案室的電腦按住 E 4 秒：標出關鍵證物在哪一櫃', '武器箱很重：背著走得慢、不能跑', '搬 4 袋上車就可以走'],
+};
 
 // 一般的地圖（出發、輪流、地圖桌）：不含殭屍模式、搶劫模式
 export const MAP_IDS = Object.keys(MAPS).filter((id) => !MAPS[id].zombies && !MAPS[id].heist);

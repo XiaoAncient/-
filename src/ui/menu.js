@@ -96,7 +96,7 @@ export class Menu {
     screen.querySelector('h2').textContent = title || '你死了';
     const box = screen.querySelector('.killer');
     box.textContent = '';
-    for (const old of screen.querySelectorAll('.death-note')) old.remove();
+    for (const old of screen.querySelectorAll('.death-note, .heist-stats')) old.remove(); // 0.68：上一場搶劫的統計也拿掉
     if (note) box.after(Object.assign(document.createElement('div'), { className: 'sub death-note', textContent: note }));
     if (reason) {
       box.append(reason);

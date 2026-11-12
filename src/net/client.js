@@ -18,7 +18,7 @@ import { OT, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { SPECIAL_KINDS, SPECIALS } from '../data/specials.js';
 import { colorOf } from '../data/players.js';
 import { isNeedle } from '../sim/stims.js';
-import { HS_PHASES, DEP_KINDS } from '../sim/heist.js';
+import { HS_PHASES, DEP_KINDS, STAT_KEYS } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, DEPLOYS, HOLD_KINDS, HEIST_MAPS, cleanDiff } from '../data/heist.js';
 
@@ -349,9 +349,25 @@ function cleanResult(r) {
       out.won = r.won === true;
       out.pay = Math.max(0, Math.min(1e8, int(r.pay, 0)));
       out.xp = Math.max(0, Math.min(1e6, int(r.xp, 0))); // 0.65：經驗值
+      const st = cleanHeistStats(r.stats); // 0.68：結算的統計
+      if (st) out.stats = st;
     }
   }
   return out;
+}
+
+// 搶劫結算的統計（heist.js 的 endStats）：每個數字都限制範圍，名字照名字的規則，最多 8 個人
+export function cleanHeistStats(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+  const n = (v, max) => Math.max(0, Math.min(max, int(v, 0)));
+  return {
+    t: n(s.t, 99999), w: n(s.w, 999), why: Number.isInteger(s.why) && s.why >= 0 && s.why < ALARM_WHY.length ? s.why : -1,
+    sec: BAG_KINDS.map((_, i) => n(Array.isArray(s.sec) ? s.sec[i] : 0, 999)), base: n(s.base, 1e8), all: s.all === 1 ? 1 : 0, civ: n(s.civ, 99), df: cleanDiff(s.df),
+    pl: (Array.isArray(s.pl) ? s.pl : []).filter((r) => Array.isArray(r)).slice(0, 8).map((r) => {
+      const id = r[STAT_KEYS.length + 1];
+      return [cleanName(r[0]), ...STAT_KEYS.map((_, i) => n(r[i + 1], 9999)), Number.isInteger(id) ? id : -1]; // 最後一個：player id
+    }),
+  };
 }
 
 // 搶劫模式的狀態（host.js 的 encodeHeist）：地圖上固定的東西（逃亡車、鑽頭的位置、門禁卡的位置）用同一個種子自己算，這裡只收會變的
@@ -414,6 +430,7 @@ export function applyHeist(world, h) {
   hs.diff = cleanDiff(h.df);
   hs.hostages = clamp(int(h.hg, 0), 0, 99);
   hs.custody = clamp(int(h.cu, 0), 0, 8);
+  hs.fileKnown = h.fk === 1; // 0.68 警察局
 }
 
 // 殭屍模式的狀態（host.js 的 encodeZombies）：一樣先檢查

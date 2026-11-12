@@ -67,6 +67,14 @@ const BLOCK_COLOR = {
   [B.CONSOLE]: [120, 200, 220],
   [B.SHELF]: [230, 200, 110],
   [B.SHELF_EMPTY]: [110, 90, 60],
+  [B.ARMORED]: [200, 170, 70], // 0.68 運鈔車（黃色：目標）
+  [B.TRUCKDOOR]: [240, 210, 90],
+  [B.TRUCKDOOR_OPEN]: [100, 90, 60],
+  [B.LOCKER]: [150, 200, 170],
+  [B.LOCKER_OPEN]: [70, 90, 80],
+  [B.GUNRACK]: [200, 150, 90],
+  [B.GUNRACK_EMPTY]: [90, 80, 70],
+  [B.RECORDS]: [120, 220, 150],
 };
 const STATE_COLOR = { open: '#5adc78', soon: '#e8c84a' };
 // 情報桌：標出值錢的箱子（1 級保險箱；2 級再加武器箱、藏匿點）

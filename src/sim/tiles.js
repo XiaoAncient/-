@@ -80,6 +80,15 @@ export const B = {
   CONSOLE: 61, // 保全室的電腦（0.66：按住 E 讓監視器重播畫面）
   SHELF: 62, // 名牌包的架子（0.66：按住 E 拿一袋名牌包）
   SHELF_EMPTY: 63, // 拿空的架子
+  // 0.68 運鈔車、警察局
+  ARMORED: 64, // 運鈔車的車身（4 × 2 格）
+  TRUCKDOOR: 65, // 運鈔車的後門（裝鑽頭鑽開）
+  TRUCKDOOR_OPEN: 66, // 鑽開的後門
+  LOCKER: 67, // 證物櫃（按住 E 打開：證物、關鍵證物或空的）
+  LOCKER_OPEN: 68, // 打開的證物櫃
+  GUNRACK: 69, // 槍械架（按住 E 拿一箱武器）
+  GUNRACK_EMPTY: 70, // 拿空的槍械架
+  RECORDS: 71, // 檔案室的電腦（按住 E 查出關鍵證物在哪一櫃）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -143,6 +152,14 @@ export const BLOCK_INFO = [
   { name: '保全室的電腦', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '名牌包的架子', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
   { name: '空的架子', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
+  { name: '運鈔車', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '運鈔車的後門', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '打開的後門', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '證物櫃', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
+  { name: '打開的證物櫃', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
+  { name: '槍械架', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
+  { name: '空的槍械架', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
+  { name: '檔案室的電腦', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）
@@ -157,7 +174,7 @@ export const SOUNDPROOF = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL ||
 // 貼身時灌木藏不住人，但牆和樹還是擋
 export const OPAQUE_NO_BUSH = Uint8Array.from(BLOCK_INFO, (b, i) => (b.opaque && i !== B.BUSH ? 1 : 0));
 // 伸手拿東西、開門時會被什麼擋住（不能隔著牆或窗戶搜刮）
-export const REACH_BLOCK = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.LOCKED || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.BUYDOOR || i === B.WALLBUY || i === B.TRAP || i === B.VAULT || i === B.CARDDOOR || i === B.VAN ? 1 : 0));
+export const REACH_BLOCK = Uint8Array.from(BLOCK_INFO, (_, i) => (i === B.WALL || i === B.WINDOW || i === B.DOOR || i === B.TREE || i === B.ROCK || i === B.LOCKED || i === B.CAVE || i === B.ROOF || i === B.VOID || i === B.ENTRANCE || i === B.BUYDOOR || i === B.WALLBUY || i === B.TRAP || i === B.VAULT || i === B.CARDDOOR || i === B.VAN || i === B.ARMORED || i === B.TRUCKDOOR || i === B.TRUCKDOOR_OPEN ? 1 : 0));
 
 // 圓形地物：只有中間的樹幹／石頭本體擋視線和移動，不是整格。
 // 這樣樹林裡看得到樹與樹之間的縫隙，每棵樹後面拖著一條影子。

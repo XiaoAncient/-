@@ -6,7 +6,7 @@ import { lineClear, angleDiff } from './visibility.js';
 import { canHear, emitNoise, QUIET_SHOT } from './noise.js';
 import { combatant, addEntity } from './entity.js';
 import { followPath, setGoal, turnToward } from './ai.js';
-import { soundAlarm, addBag, tradeHostage, diffOf, DRILL_KINDS } from './heist.js';
+import { soundAlarm, giveBag, tradeHostage, diffOf, DRILL_KINDS } from './heist.js';
 
 // 搶劫模式的潛入（0.66，像 Payday 的 stealth；數值在 data/heist.js 的 STEALTH）。只有開房的那一邊（和單人）跑這裡
 //   面具：一開始沒戴（M 戴上）。沒戴面具不能開槍、丟東西、放部署物、碰搶劫的東西；員工區以外沒人會懷疑你
@@ -425,11 +425,7 @@ export function stealthDo(world, p, t) {
     if (world.map.getBlock(t.x, t.y) !== B.SHELF) return;
     world.map.setBlock(t.x, t.y, B.SHELF_EMPTY);
     emitNoise(world, t.x + 0.5, t.y + 0.5, 5, 'search', p.id);
-    const b = addBag(world, 'goods', p.x, p.y);
-    if (p.hsBag === null) {
-      b.carrier = p.id;
-      p.hsBag = b.id;
-    }
+    giveBag(world, p, 'goods');
     world.events.push({ type: 'hsBag', id: p.id, kind: 'goods' });
   } else if (t.kind === 'hsvault') {
     const d = hs.drills[t.i];

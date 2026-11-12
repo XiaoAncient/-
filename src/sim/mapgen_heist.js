@@ -9,8 +9,10 @@ import { HEIST_LAYOUTS } from '../data/heist.js';
 
 const BLOCKS = {
   '#': B.WALL, W: B.WINDOW, D: B.DOOR, C: B.COUNTER, k: B.CABINET, J: B.DISPLAY, V: B.VAULT, Z: B.HSAFE, K: B.CARDDOOR, Q: B.CONSOLE, S: B.SHELF,
+  L: B.LOCKER, A: B.GUNRACK, R: B.RECORDS, // 0.68 警察局
 };
 export const VAN = { w: 3, h: 2 };
+export const TRUCK = { w: 4, h: 2 }; // 0.68 運鈔車
 
 export function generateHeist(id, seed) {
   const L = HEIST_LAYOUTS[id];
@@ -32,6 +34,7 @@ export function generateHeist(id, seed) {
   let vault = null;
   let safe = null;
   const cases = [];
+  const lockers = []; // 0.68 警察局的證物櫃
   b.rows.forEach((row, ly) => {
     for (let lx = 0; lx < row.length; lx++) {
       const ch = row[lx];
@@ -43,6 +46,7 @@ export function generateHeist(id, seed) {
       if (ch === 'V' && !vault) vault = { x, y, w: row[lx + 1] === 'V' ? 2 : 1 };
       if (ch === 'Z') safe = { x, y };
       if (ch === 'J') cases.push({ x, y });
+      if (ch === 'L') lockers.push({ x, y, bag: null });
     }
   });
   for (const [x, y, k] of L.covers) {
@@ -83,6 +87,24 @@ export function generateHeist(id, seed) {
     return { tx: b.x + lx, ty: b.y + ly, x: b.x + lx + 0.5 + Math.cos(a) * 0.55, y: b.y + ly + 0.5 + Math.sin(a) * 0.55, base: a };
   });
   const restricted = (L.restricted ?? []).map(([lx, ly, w, h]) => ({ x0: b.x + lx, y0: b.y + ly, x1: b.x + lx + w, y1: b.y + ly + h }));
+  // 0.68 運鈔車：挑幾台停在路上（每台裝什麼、保全站旁邊、四周是員工區）；警察局的證物櫃裝什麼。亂數放在最後（其他地圖原本的東西不會變）
+  if (L.trucks) {
+    for (const t of pickSome(L.trucks, rng.int(L.truckN[0], L.truckN[1]))) {
+      const rx = t.rear < 0 ? t.x : t.x + TRUCK.w - 1; // 後門那一排
+      for (let y = t.y; y < t.y + TRUCK.h; y++) for (let x = t.x; x < t.x + TRUCK.w; x++) map.setBlock(x, y, x === rx ? B.TRUCKDOOR : B.ARMORED);
+      const bags = L.truckBags[rng.int(0, L.truckBags.length - 1)];
+      drills.push({ kind: 'truck', tiles: Array.from({ length: TRUCK.h }, (_, i) => ({ x: rx, y: t.y + i })), x: rx + 0.5 + t.rear, y: t.y + TRUCK.h / 2, side: [t.rear, 0], bags: bags.slice(), truck: { x: t.x, y: t.y } });
+      for (const [gx, gy] of t.guards) guards.push({ x: gx, y: gy, type: 'guard', angle: rng.range(-Math.PI, Math.PI) });
+      restricted.push({ x0: t.x - 1, y0: t.y - 1, x1: t.x + TRUCK.w + 1, y1: t.y + TRUCK.h + 1 });
+    }
+  }
+  for (const [x, y] of L.walkers ?? []) civs.push({ x, y }); // 街上的路人
+  if (L.lockers && lockers.length) {
+    const order = pickSome(lockers.map((_, i) => i), lockers.length);
+    order.forEach((i, k) => {
+      lockers[i].bag = k < L.lockers.file ? 'file' : k < L.lockers.file + L.lockers.evidence ? 'evidence' : null;
+    });
+  }
   const spawn = free[0] ?? { x: zx0 + 0.5, y: zy0 + 0.5 };
   return {
     map,
@@ -90,7 +112,7 @@ export function generateHeist(id, seed) {
     npcSpawns: guards,
     buildings: [{ x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length, name: L.name }],
     landmarks: [{ name: L.name, x: b.x + b.rows[0].length / 2, y: b.y - 1 }],
-    heist: { van, spawns: free.slice(0, 8), drills, loot, card, cases, civs, cams, restricted, building: { x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length } },
+    heist: { van, spawns: free.slice(0, 8), drills, loot, card, cases, civs, cams, restricted, lockers, building: { x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length } },
   };
 }
 

@@ -23,7 +23,7 @@ import { lineClear } from './visibility.js';
 import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM } from './zombies.js';
-import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave } from './heist.js';
+import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave, heistNpcs } from './heist.js';
 import { updateCivilian } from './stealth.js';
 import { freeColor } from '../data/players.js';
 
@@ -138,6 +138,7 @@ export function createWorld(seed, custom, opts = {}) {
   }
   // 搶劫模式：只有保全，沒有東西可以搜
   if (world.hs) {
+    heistNpcs(world); // 0.68：警察局值班的是警察
     setupRaid(world);
     return world;
   }
