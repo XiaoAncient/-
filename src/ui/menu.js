@@ -1,8 +1,11 @@
 import { MAPS } from '../data/maps.js';
 import { ipLabel } from '../net/protocol.js';
-import { DIFFS } from '../data/heist.js';
+import { DIFFS, HEIST_MAPS, HEIST_LAYOUTS, XP } from '../data/heist.js';
 
 const MAP_NAME = Object.fromEntries(Object.values(MAPS).map((d) => [d.id, d.name]));
+// 0.73：伺服器的房間屬於哪一個模式（每個模式的畫面只列自己的房間）
+export const roomMode = (id) => (String(id).startsWith('heist_') ? 'heist' : id === 'asylum' ? 'zombie' : 'extract');
+const MODE_NAME = { extract: '搜打撤', heist: '搶劫', zombie: '殭屍模式' };
 // 選單：標題、暫停、設定、操作說明、死亡畫面。
 // 畫面是 index.html 裡的 .screen，用堆疊記錄「從哪裡進來」，返回時回到上一層。
 
@@ -12,6 +15,8 @@ export class Menu {
     this.screens = new Map([...root.querySelectorAll('.screen')].map((el) => [el.dataset.screen, el]));
     this.stack = [];
     this.settings = settings;
+    this.netBox = root.querySelector('.net-box'); // 0.73 連線：三個模式的畫面共用（打開哪一個就搬到那裡）
+    this.mountNet('deploy');
 
     root.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-action]');
@@ -65,8 +70,21 @@ export class Menu {
     this.render();
   }
 
+  // 把連線的區塊搬到這個畫面（有 .net-slot 的：出發、搶劫、殭屍）
+  mountNet(name) {
+    const slot = this.screens.get(name)?.querySelector('.net-slot');
+    if (slot && this.netBox && this.netBox.parentElement !== slot) slot.append(this.netBox);
+  }
+
+  // 現在打開的是哪一個模式的畫面（沒有是 null）
+  get modeScreen() {
+    const cur = this.current;
+    return cur === 'deploy' ? 'extract' : cur === 'heist' || cur === 'zombie' ? cur : null;
+  }
+
   render() {
     const cur = this.current;
+    if (cur) this.mountNet(cur);
     this.root.hidden = !cur;
     for (const [name, el] of this.screens) el.hidden = name !== cur;
     // 讓第一個按鈕取得焦點：按 Enter 就能直接選
@@ -145,11 +163,14 @@ export class Menu {
 
   // 出發畫面：身上帶了什麼、伺服器清單（剩餘時間、人數）
   // back：組隊的回隊證（0.63：同一台伺服器、同一張地圖、同一局才有「回到隊伍」）
-  setDeploy({ gear, intel, servers, statuses, back = null }) {
+  // mode（0.73）：只列這個模式的房間（extract 搜打撤、heist 搶劫、zombie 殭屍）
+  setDeploy({ gear, intel, servers, statuses, back = null, mode = 'extract' }) {
     const s = this.screens.get('deploy');
-    s.querySelector('.deploy-gear').textContent = gear;
-    s.querySelector('.deploy-intel').textContent = intel ?? '';
-    const list = s.querySelector('.server-list');
+    if (gear !== undefined) s.querySelector('.deploy-gear').textContent = gear;
+    if (intel !== undefined) s.querySelector('.deploy-intel').textContent = intel ?? '';
+    const list = this.netBox.querySelector('.server-list');
+    const setup = this.netBox.querySelector('.net-setup');
+    if (setup && !servers.length) setup.open = true; // 還沒有伺服器：連線設定打開
     list.textContent = '';
     if (!servers.length) {
       list.append(Object.assign(document.createElement('div'), { className: 'sub', textContent: '還沒有伺服器：輸入朋友的 IP 和房號加入清單，或是在這台電腦開房' }));
@@ -175,7 +196,9 @@ export class Menu {
         head.append(name);
         if (!sv.own) head.append(button('刪除', { action: 'serverDel', i: String(i) }, false, 'small'));
         list.append(head);
-        for (const r of st.rooms) {
+        const rooms = st.rooms.filter((r) => roomMode(r.id) === mode);
+        if (!rooms.length) list.append(Object.assign(document.createElement('div'), { className: 'server-row room-row sub', textContent: `這台伺服器沒有${MODE_NAME[mode]}的房間` }));
+        for (const r of rooms) {
           const row = document.createElement('div');
           row.className = 'server-row room-row';
           const rn = document.createElement('span');
@@ -200,7 +223,7 @@ export class Menu {
           }
           list.append(row);
           // 組隊死掉了（0.63）：同一台伺服器、同一張地圖、同一局才有「回到隊伍」
-          if (back && back.host === sv.host && back.room === r.id && back.raid === r.raid) {
+          if (mode === 'extract' && back && back.host === sv.host && back.room === r.id && back.raid === r.raid) {
             const again = document.createElement('div');
             again.className = 'server-row room-row';
             const note = Object.assign(document.createElement('span'), { className: 'sv-info', textContent: '組隊死掉了：隊友還活著的話，可以回到這一局（出生在隊友旁邊）' });
@@ -210,6 +233,8 @@ export class Menu {
         }
         return;
       }
+      // 舊版的伺服器（一台一張地圖）：殭屍模式的放在殭屍畫面，其他的放在搜打撤
+      if (st && !st.error && (st.zr !== null && st.zr !== undefined ? 'zombie' : 'extract') !== mode) return;
       const row = document.createElement('div');
       row.className = 'server-row';
       const name = document.createElement('span');
@@ -239,8 +264,7 @@ export class Menu {
   }
 
   get addServerFields() {
-    const s = this.screens.get('deploy');
-    return { host: s.querySelector('.add-host'), code: s.querySelector('.add-code') };
+    return { host: this.netBox.querySelector('.add-host'), code: this.netBox.querySelector('.add-code') };
   }
 
   // 設定畫面：按了「重新顯示新手指引」之後的提示（寫在按鈕下面，不改按鈕的字）
@@ -258,7 +282,7 @@ export class Menu {
   }
 
   setDeployStatus(text, error = false) {
-    const box = this.screens.get('deploy').querySelector('.deploy-status');
+    const box = this.netBox.querySelector('.deploy-status');
     box.textContent = text;
     box.classList.toggle('error', error);
   }
@@ -266,10 +290,9 @@ export class Menu {
   // 房間的大廳：誰在、誰準備好了；準備好、（房主）開始、離開
   // extra：大廳裡多放的東西（組隊房間的裝備保險，main.js 做的）
   setLobby(l, extra = null, heistLevel = 0) {
-    const deploy = this.screens.get('deploy');
-    const box = deploy.querySelector('.lobby-box');
+    const box = this.netBox.querySelector('.lobby-box');
     box.hidden = !l;
-    deploy.classList.toggle('in-lobby', Boolean(l)); // 在大廳：只顯示大廳（其他的連線、開房設定先藏起來）
+    for (const el of this.screens.values()) el.classList.toggle('in-lobby', Boolean(l) && el.contains(this.netBox)); // 在大廳：只顯示大廳（其他的連線、開房設定先藏起來）
     box.textContent = '';
     if (!l) return;
     const add = (tag, cls, text) => {
@@ -330,9 +353,54 @@ export class Menu {
     if (extra) box.append(extra);
   }
 
+  // 0.73 結算畫面的「回到…」按鈕：回到安全屋／回到搶劫／回到殭屍模式
+  setBackLabel(text) {
+    for (const b of this.root.querySelectorAll('[data-action="toSafehouse"]')) b.textContent = text;
+  }
+
+  // 0.73 選擇模式：每一張卡片下面的一行（存款、等級、最高紀錄）
+  setModeStats(stats) {
+    for (const el of this.screens.get('modes').querySelectorAll('[data-stat]')) el.textContent = stats[el.dataset.stat] ?? '';
+  }
+
+  // 0.73 搶劫的畫面：上面一行（等級、贓款、職業、帶的槍）、單人的難度、每一張地圖的卡片（單人練習）
+  setHeist({ text, diff = 0, level = 0 }) {
+    const s = this.screens.get('heist');
+    s.querySelector('.heist-cash').textContent = text;
+    const diffs = s.querySelector('.heist-diffs');
+    diffs.textContent = '';
+    diffs.append(Object.assign(document.createElement('span'), { className: 'hd-label', textContent: '單人的難度：' }));
+    DIFFS.forEach((d, i) => {
+      const b = document.createElement('button');
+      b.className = `small${i === diff ? ' on' : ''}`;
+      b.dataset.action = 'heistDiff';
+      b.dataset.d = String(i);
+      b.textContent = `${d.name}　錢 ×${d.pay}${level < d.level ? `（${d.level} 級）` : ''}`;
+      b.disabled = i === diff || level < d.level;
+      diffs.append(b);
+    });
+    const cards = s.querySelector('.heist-cards');
+    if (cards.childElementCount) return; // 地圖卡片只做一次
+    for (const id of HEIST_MAPS) {
+      const L = HEIST_LAYOUTS[id];
+      const card = document.createElement('div');
+      card.className = 'mode-card';
+      const add = (cls, text) => card.append(Object.assign(document.createElement('div'), { className: cls, textContent: text }));
+      add('mc-name', L.name);
+      add('mc-desc', String(MAPS[id]?.desc ?? '').replace(/^搶劫模式[^：]*：/, ''));
+      add('mc-stat', `搬 ${L.minBags} 袋上車　成功的經驗 ${(XP.win[id] ?? 0).toLocaleString()}`);
+      const b = document.createElement('button');
+      b.dataset.action = 'heistGo';
+      b.dataset.map = id;
+      b.textContent = '單人練習';
+      card.append(b);
+      cards.append(card);
+    }
+  }
+
   // 開房畫面：房號、這台電腦的 IP（給朋友輸入）
   setHostInfo(info) {
-    const box = this.screens.get('deploy').querySelector('.host-info');
+    const box = this.netBox.querySelector('.host-info');
     box.textContent = '';
     if (info === undefined) return;
     const line = (text, cls) => {
@@ -341,15 +409,16 @@ export class Menu {
       if (cls) d.className = cls;
       box.append(d);
     };
-    const deploy = this.screens.get('deploy');
-    const stopBtn = deploy.querySelector('[data-action="hostStop"]');
+    const stopBtn = this.netBox.querySelector('[data-action="hostStop"]');
     const running = Boolean(info && info.running);
     if (stopBtn) stopBtn.hidden = !running;
+    const setup = this.netBox.querySelector('.net-setup');
+    if (setup && running) setup.open = true; // 0.73：自己開著伺服器：打開（房號、IP 要給朋友）
     if (!info) return line('伺服器開啟中…');
     if (info.error) return line(info.error, 'note');
     if (!running) return;
     if (info.note) line(info.note, 'note');
-    line('你的伺服器開著（霧嵐林場、黑石礦場、市區一直開著，剩餘時間錯開；殭屍模式、搶劫模式第一個進去的是房長）。請朋友在安全屋的出發門 →「連線伺服器」輸入：');
+    line('你的伺服器開著（霧嵐林場、黑石礦場、市區一直開著，剩餘時間錯開；殭屍模式、搶劫模式第一個進去的是房長）。請朋友在「連線設定」輸入（搜打撤、搶劫、殭屍的畫面都有）：');
     copyLine(box, '房號', [{ text: info.code, value: info.code }]);
     if (info.ips.length) copyLine(box, 'IP', info.ips.map((ip) => ({ text: ipLabel(ip), value: ip })));
     else line('IP　找不到這台電腦的區網 IP', 'big');

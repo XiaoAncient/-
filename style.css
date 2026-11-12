@@ -1918,8 +1918,11 @@ body.ui-open #screen {
   display: none !important;
 }
 
-/* 房間的大廳（出發畫面） */
-#menu .screen.deploy.in-lobby > :not(h2):not(h3):not(.lobby-box):not(.deploy-status):not(:last-child) {
+/* 房間的大廳（出發、搶劫、殭屍的畫面）：只顯示大廳，其他的先藏起來（0.73：連線的區塊是三個畫面共用的） */
+#menu .screen.in-lobby > :not(h2):not(.net-slot):not(nav:last-child) {
+  display: none !important;
+}
+#menu .screen.in-lobby .net-box > :not(h3):not(.lobby-box):not(.deploy-status) {
   display: none !important;
 }
 
@@ -2584,4 +2587,130 @@ body.ui-open #screen {
 .heist-stats td.best {
   color: #ffd24a;
   font-weight: bold;
+}
+
+/* ---------- 0.73 選擇模式、各模式的畫面 ---------- */
+#menu > .net-box {
+  display: none; /* 還沒搬到畫面裡 */
+}
+
+#menu .net-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2em;
+  width: 100%;
+}
+
+#menu .net-setup {
+  margin: 0.2em 0 0.4em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+#menu .net-setup > summary {
+  cursor: pointer;
+  font-size: 0.85em;
+  color: #bfb8a6;
+  margin-bottom: 0.3em;
+}
+
+#menu .net-setup[open] > summary {
+  color: #e8dcb4;
+}
+
+#menu .mode-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15em, 1fr));
+  gap: 0.6em;
+  width: min(62em, 94%);
+  margin: 0.5em 0;
+}
+
+#menu .mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  padding: 0.7em 0.9em;
+  text-align: left;
+  border: 1px solid #4a4436;
+  background: rgba(20, 20, 18, 0.75);
+  min-width: 0;
+  white-space: normal;
+}
+
+#menu .mode-card .mc-name {
+  font-size: 1.15em;
+  color: #e8dcb4;
+}
+
+#menu .mode-card .mc-desc {
+  font-size: 0.85em;
+  line-height: 1.5;
+  opacity: 0.85;
+  flex: 1;
+}
+
+#menu .mode-card .mc-stat {
+  font-size: 0.8em;
+  color: #e8c84a;
+}
+
+#menu .mode-card > button {
+  min-width: 0;
+  align-self: stretch;
+}
+
+#menu button.mode-card.big {
+  min-height: 9em;
+  padding: 1em 1.1em;
+}
+
+#menu button.mode-card.big .mc-name {
+  font-size: 1.5em;
+}
+
+#menu button.mode-card.heist {
+  border-color: #7a6232;
+}
+
+#menu button.mode-card.heist .mc-name {
+  color: #ffd24a;
+}
+
+#menu button.mode-card.zombie {
+  border-color: #3e6a3a;
+}
+
+#menu button.mode-card.zombie .mc-name {
+  color: #8ad480;
+}
+
+#menu .heist-diffs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0.3em 0;
+}
+
+#menu .heist-diffs .hd-label {
+  font-size: 0.85em;
+  opacity: 0.8;
+}
+
+#menu .heist-diffs button.on {
+  border-color: #e8c84a;
+  color: #ffe08a;
+}
+
+#menu .screen.modes .row-nav {
+  margin-top: 0.6em;
+}
+
+#menu .row-nav {
+  flex-wrap: wrap;
+  justify-content: center;
 }

@@ -50,6 +50,7 @@
           <button data-action="settings">設定</button>
           <button data-action="help">操作說明</button>
           <button data-action="news">更新資訊</button>
+          <button data-action="modes" data-show="safe">選擇模式（搜打撤、搶劫、殭屍）</button>
           <button data-action="title" data-show="safe">回到標題畫面</button>
           <button data-action="giveUp" data-show="raid" hidden>放棄這一局（身上的東西會失去）</button>
           <button data-action="zombieOvertime" data-show="zombie" hidden>彩蛋測試：下一回合加班</button>
@@ -91,28 +92,60 @@
         </div>
         <div class="deploy-gear sub"></div>
         <div class="deploy-intel sub"></div>
+        <div class="mode-cards map-cards">
+          <div class="mode-card"><div class="mc-name">霧嵐林場</div><div class="mc-desc">溪流把地圖切成兩半。Boss：祠主、霧中人。第一次建議先來這裡。</div><button data-action="soloGo" data-map="forest">單人出發</button></div>
+          <div class="mode-card"><div class="mc-name">黑石礦場</div><div class="mc-desc">廢棄礦場的山谷，滿是霧屍的坑道。Boss：工頭、巨熊。</div><button data-action="soloGo" data-map="mine">單人出發</button></div>
+          <div class="mode-card"><div class="mc-name">市區（最難）</div><div class="mc-desc">被封鎖的城市，棋盤式的大街、南邊是河；大樓從大門按 E 進去。好東西最多。</div><button data-action="soloGo" data-map="city">單人出發</button></div>
+        </div>
+        <div class="sub">一局都是 25 分鐘。身上的東西撤離就帶回來，死了就沒了。</div>
+        <div class="net-slot"></div>
+        <nav><button data-action="deployBack">返回安全屋</button></nav>
+      </div>
+
+      <!-- 0.73 選擇模式：開始之後先選搜打撤、搶劫、殭屍 -->
+      <div class="screen modes" data-screen="modes" hidden>
+        <h2>選擇模式</h2>
+        <div class="mode-cards">
+          <button class="mode-card big" data-action="modeGo" data-mode="extract"><span class="mc-name">搜打撤</span><span class="mc-desc">進地圖搜刮、打怪、活著撤離。安全屋、倉庫、商人、工作檯。</span><span class="mc-stat" data-stat="extract"></span></button>
+          <button class="mode-card big heist" data-action="modeGo" data-mode="heist"><span class="mc-name">搶劫</span><span class="mc-desc">像 Payday：2～4 個人搶銀行、搬贓款上車。職業、技能樹、自己的武器庫。</span><span class="mc-stat" data-stat="heist"></span></button>
+          <button class="mode-card big zombie" data-action="modeGo" data-mode="zombie"><span class="mc-name">殭屍</span><span class="mc-desc">療養院一回合一回合守下去，賺分數買槍、開門、喝飲料。</span><span class="mc-stat" data-stat="zombie"></span></button>
+        </div>
+        <div class="sub">三個模式分開：搶劫、殭屍用不到安全屋的裝備，東西也帶不出來（存檔不會變）。</div>
         <nav class="row-nav">
-          <button data-action="soloGo" data-map="forest">單人：霧嵐林場</button>
-          <button data-action="soloGo" data-map="mine">單人：黑石礦場</button>
-          <button data-action="soloGo" data-map="city">單人：市區（最難）</button>
-          <button data-action="zombieGo" class="zombie-btn">殭屍模式：療養院（單人）</button>
-          <button data-action="heistPrep" class="heist-btn">搶劫準備（職業、武器庫）</button>
-          <button data-action="heistGo" data-map="heist_jewelry" class="heist-btn">搶劫：銀樓（單人練習）</button>
-          <button data-action="heistGo" data-map="heist_bank" class="heist-btn">搶劫：銀行（單人練習）</button>
-          <button data-action="heistGo" data-map="heist_mall" class="heist-btn">搶劫：百貨公司（單人練習）</button>
-          <button data-action="heistGo" data-map="heist_tower" class="heist-btn">搶劫：公司大樓（單人練習）</button>
-          <button data-action="heistGo" data-map="heist_truck" class="heist-btn">搶劫：運鈔車（單人練習）</button>
-          <button data-action="heistGo" data-map="heist_police" class="heist-btn">搶劫：警察局（單人練習）</button>
-          <button data-action="testRoom" class="test-room-btn">測試房間（要密碼）</button>
+          <button data-action="testRoom" class="test-room-btn small">測試房間（要密碼）</button>
+          <button data-action="title" class="small">回到標題畫面</button>
         </nav>
-        <div class="sub">殭屍模式：和主遊戲完全分開，裝備帶不進去、東西帶不出來，存檔不會變。從大廳開始，撐越多回合越好（最多 50 回合）。多人一起玩：開房的地圖選「殭屍模式」。</div>
-        <div class="sub zombie-best"></div>
-        <div class="sub">搶劫模式（像 Payday）：2～4 個人一起搶銀樓、銀行、百貨公司、公司大樓，把贓款袋搬上逃亡車。和主遊戲完全分開：用「搶劫準備」選職業、用贓款買槍和防彈衣，身上的裝備帶不進去。多人一起玩：伺服器的「搶劫：銀樓／銀行／百貨公司／公司大樓」（房長選難度）。一開始沒戴面具（M 戴上）：可以先潛入，綁起平民、回保全的呼叫器、讓監視器重播畫面，沒響警報就撤離多 30%。</div>
+      </div>
+
+      <!-- 0.73 搶劫模式 -->
+      <div class="screen deploy heist-screen" data-screen="heist" hidden>
+        <h2>搶劫</h2>
         <div class="sub heist-cash"></div>
-        <div class="sub">霧嵐林場：溪流把地圖切成兩半，Boss 祠主、霧中人。黑石礦場：廢棄礦場的山谷，Boss 工頭、巨熊，滿是霧屍的坑道。市區：被封鎖的城市，棋盤式的大街、南邊是河，最難、好東西最多；大樓從大門按 E 進去。一局都是 25 分鐘。</div>
+        <nav class="row-nav"><button data-action="heistPrep" class="heist-btn">搶劫準備（職業、武器庫、技能樹）</button></nav>
+        <div class="heist-diffs"></div>
+        <div class="mode-cards heist-cards"></div>
+        <div class="sub">一開始沒戴面具（M 戴上）：可以先潛入，綁起平民、回保全的呼叫器、讓監視器重播畫面，沒響警報就撤離多 30%。多人一起玩：連線清單的搶劫房間，第一個進去的是房長（房長選難度）。</div>
+        <div class="net-slot"></div>
+        <nav><button data-action="modes">返回選擇模式</button></nav>
+      </div>
+
+      <!-- 0.73 殭屍模式 -->
+      <div class="screen deploy zombie-screen" data-screen="zombie" hidden>
+        <h2>殭屍模式：療養院</h2>
+        <div class="sub zombie-best"></div>
+        <nav class="row-nav"><button data-action="zombieGo" class="zombie-btn">單人開始</button></nav>
+        <div class="sub">從大廳開始，撐越多回合越好（最多 50 回合）。窗戶按住 E 修，牆上的槍、神秘箱、堵住的門都是花分數。裝備帶不進去、東西帶不出來，存檔不會變。多人一起玩：連線清單的殭屍房間，第一個進去的是房長。</div>
+        <div class="net-slot"></div>
+        <nav><button data-action="modes">返回選擇模式</button></nav>
+      </div>
+
+      <!-- 連線（三個模式的畫面共用：打開哪一個就搬到那裡，清單只列那個模式的房間） -->
+      <div class="net-box">
         <h3>連線伺服器</h3>
         <div class="lobby-box" hidden></div>
         <div class="server-list"></div>
+        <details class="net-setup">
+        <summary>連線設定（名字、伺服器 IP、房號、在這台電腦開伺服器）</summary>
         <div class="form">
           <label class="row"><span class="name">你的名字</span><input type="text" maxlength="12" data-setting="name" placeholder="玩家"></label>
           <label class="row"><span class="name">伺服器 IP</span><input type="text" maxlength="64" class="add-host" placeholder="例如 192.168.1.23"></label>
@@ -125,8 +158,8 @@
           <button data-action="hostStop" hidden>關掉伺服器</button>
         </nav>
         <div class="host-info"></div>
+        </details>
         <div class="join-status deploy-status"></div>
-        <nav><button data-action="deployBack">返回安全屋</button></nav>
       </div>
 
       <div class="screen" data-screen="testpw" hidden>
