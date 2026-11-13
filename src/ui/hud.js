@@ -1,7 +1,7 @@
 import { PLAYER } from '../config.js';
 import { objectives, HS_PHASES, DEP_KINDS, ownSentryNear } from '../sim/heist.js';
 import { HEIST, DEPLOYS, BAGS, BAG_KINDS, STEALTH, HOLD_NAMES, HEIST_LAYOUTS } from '../data/heist.js';
-import { maxPagers, inRestricted } from '../sim/stealth.js';
+import { maxPagers, inRestricted, litAt } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
@@ -498,6 +498,12 @@ export class Hud {
     else if (ev.type === 'hsCode') this.toast('問出金庫密碼了：到金庫門按住 E 輸入（不用鑽）', '#7af098', 3);
     else if (ev.type === 'hsCamDead' && !hs.looped && !hs.alarm) this.toast(`打壞了一台監視器（打壞 ${STEALTH.broken} 台保全室就會發現）`, '#e8d070', 2.5);
     else if (ev.type === 'hsTie' && ev.id === p.id) this.toast('綁起來了：他不會報警', '#d6cfbf', 1.4);
+    // 0.74 潛入改版
+    else if (ev.type === 'hsEscort' && ev.id === p.id) this.toast('保全發現你在員工區：走過來要請你出去（被抓到之前出去就沒事）', '#e8d070', 3);
+    else if (ev.type === 'hsWarn' && ev.id === p.id) this.toast(`保全：「這裡是員工區，請你出去。」${ev.t} 秒內離開；再被抓到一次就會響警報`, '#ff9a5a', 4);
+    else if (ev.type === 'hsCamCall' && ev.id === p.id) this.toast(ev.ok ? '監視器拍到你在員工區：保全室叫保全過來看了' : '監視器拍到你在員工區', '#e8d070', 3);
+    else if (ev.type === 'hsOpDown') this.toast('看監視器的保全倒了：監視器沒人看了（拍到、打壞都不會響）', '#7af098', 3.5);
+    else if (ev.type === 'hsPick' && ev.id === p.id) this.toast('撬開了：門輕輕推開，沒有聲音', '#7af098', 2);
     else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'assault') this.toast(`第 ${ev.wave} 波突擊！警察衝進來了`, '#ff4a3a', 3);
     else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'break') this.toast(world.players.some((q) => q.dead) || world.team?.some((q) => q.state === 2) ? '喘息：警察退了一下，被抓的人回來了' : '喘息：警察退了一下（等一下還會再來）', '#8ad4f8', 3);
     else if (ev.type === 'hsSecure') this.toast(`${BAGS[ev.kind]?.name ?? '袋子'}搬上車了（一共 ${ev.n} 袋）${ev.n === hs.minBags ? '：可以走了！大家到車旁邊就出發' : ''}`, '#7af098', ev.n === hs.minBags ? 3.5 : 2);
@@ -865,8 +871,11 @@ export class Hud {
     const qsig = bar ? JSON.stringify([bar, bar.map((id) => (id ? countOf(p, id) : 0)), p.using?.id ?? null]) : '';
     this.set('quick', qsig, () => this.renderQuick(p, bar));
     const moving = Math.hypot(p.vx, p.vy) > 0.3;
-    const staff = world.hs && !p.hsMasked && inRestricted(world.hs, p.x, p.y) ? '・在員工區（會被懷疑）' : '';
-    const mask = (world.hs && !world.hs.alarm && !p.dead ? (p.hsMasked ? '・戴著面具' : p.hsMaskT > 0 ? '・戴面具中…' : `・沒戴面具（M 戴上）${staff}`) : '') + (p.hsTased && !p.dead ? '・被電擊了！' : ''); // 搶劫模式（0.66；0.67 被電擊）
+    // 0.74 員工區：還沒被請出去過（保全抓到會請你出去）、正在被請出去（幾秒內離開）、被請出去過（會被懷疑）；暗處（保全看不到你）
+    const hsCalm = world.hs && !world.hs.alarm && !p.dead;
+    const staff = hsCalm && !p.hsMasked && inRestricted(world.hs, p.x, p.y) ? (p.hsEscortT > 0 ? `・被請出去：${Math.ceil(p.hsEscortT)} 秒內離開員工區` : p.hsWarned ? '・在員工區（被請出去過：會被懷疑）' : '・在員工區（被保全抓到會請你出去）') : '';
+    const shade = hsCalm && !litAt(world, p.x, p.y) ? '・在暗處' : '';
+    const mask = (hsCalm ? (p.hsMasked ? '・戴著面具' : p.hsMaskT > 0 ? '・戴面具中…' : `・沒戴面具（M 戴上）${staff}`) + shade : '') + (p.hsTased && !p.dead ? '・被電擊了！' : ''); // 搶劫模式（0.66；0.67 被電擊）
     const stance = p.dead ? '' : (p.sprinting ? '奔跑' : p.crouching ? '蹲下' : moving ? '行走' : '站立') + (p.aiming ? '・瞄準' : '') + mask;
     // 被發現到幾成（保全、平民、監視器看你）
     const seen = world.hs && !world.hs.alarm && !p.dead ? Math.round((p.hsSeen ?? 0) * 20) : 0;
@@ -1059,6 +1068,7 @@ export function promptText(target, world) {
   let text = '';
   if (target.kind === 'revive') text = `按住 E　扶起 ${target.name}`;
   else if (target.kind === 'door') text = target.open ? 'E　關門' : 'E　開門';
+  else if (target.kind === 'locked' && world?.hs) text = '員工區的後門鎖著：戴上面具（M）按住 E 撬開'; // 0.74
   else if (target.kind === 'locked') text = target.key ? `E　開鎖（${ITEMS[target.key].name}）` : `鎖住了：要「${lockKeyName(target.lock)}」`;
   else if (target.kind === 'generator') text = target.started ? '發電機運轉中' : 'E　啟動發電機（很吵）';
   else if (target.kind === 'breaker') text = target.on ? '電閘拉下來了（下水道有電）' : '按住 E　拉電閘（3 秒，很大聲）'; // 0.60
@@ -1085,6 +1095,7 @@ export function promptText(target, world) {
   else if (target.kind === 'hstrade') text = '按住 E　用這個人質換回被抓的隊友'; // 0.67
   else if (target.kind === 'hspager') text = `按住 E　回呼叫器（剩 ${Math.ceil(target.t)} 秒）`;
   else if (target.kind === 'hsconsole') text = '按住 E　讓監視器重播畫面（這一局都看不到你們）';
+  else if (target.kind === 'hspick') text = '按住 E　撬鎖（很安靜：不會發出聲音）'; // 0.74 員工區的後門
   else if (target.kind === 'hsshelf') text = '按住 E　拿一袋名牌包';
   else if (target.kind === 'hsvault') text = world?.mapId === 'heist_tower' ? '按住 E　輸入伺服器密碼（不用駭，資料室直接打開）' : '按住 E　輸入金庫密碼（不用鑽，很安靜）';
   else if (target.kind === 'hsdrill' && target.drill === 'hack') text = target.state === 'fix' ? '按住 E　重新連線' : '按住 E　在伺服器裝駭客程式（很安靜，會斷線）'; // 0.67 公司大樓

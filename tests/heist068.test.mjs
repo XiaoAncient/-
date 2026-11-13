@@ -68,7 +68,7 @@ test('運鈔車：路上停 2～3 台（每局不一樣）、每台 2 個保全�
     const trucks = w.hs.drills.filter((d) => d.kind === 'truck');
     counts.add(trucks.length);
     assert.ok(trucks.length >= L.truckN[0] && trucks.length <= L.truckN[1]);
-    assert.equal(w.entities.filter((e) => e.type === 'guard').length, trucks.length * 2, '每台 2 個保全');
+    assert.equal(w.entities.filter((e) => e.type === 'guard').length, trucks.length * 2 + 1, '每台 2 個保全（0.74：+ 便利商店看監視器的）');
     assert.ok(trucks.reduce((n, d) => n + d.safeBags.length, 0) >= L.minBags, '袋子夠搬');
     assert.equal(w.hs.card, null);
     for (const d of trucks) {
@@ -135,7 +135,7 @@ test('警察局：證物室要門禁卡；11 個證物櫃（1 櫃關鍵證物、
     openCardDoors(w);
     assert.ok(ks.every(near) && tiles(w, B.GUNRACK).every(near), '打開門禁門：每一櫃、每一架都走得到');
     const guards = w.entities.filter((e) => e.type === 'guard');
-    assert.equal(guards.length, L.guards);
+    assert.equal(guards.length, L.guards + 1); // 0.74：巡邏的 + 值班室看監視器的
     assert.ok(guards.every((e) => e.name === '值班警察'));
   }
   assert.ok(where.size > 1, '關鍵證物每局在不同櫃');

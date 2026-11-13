@@ -11,6 +11,7 @@ const BLOCKS = {
   '#': B.WALL, W: B.WINDOW, D: B.DOOR, C: B.TELLER, o: B.PLANTER, k: B.CABINET, J: B.DISPLAY, V: B.VAULT, Z: B.HSAFE, K: B.CARDDOOR, Q: B.CONSOLE, S: B.SHELF,
   L: B.LOCKER, A: B.GUNRACK, R: B.RECORDS, // 0.68 警察局
   T: B.TREE, x: B.BARRIER, // 0.70 外面的擺設（shops、props）
+  X: B.LOCKED, // 0.74 員工區的後門（鎖著，戴面具按住 E 撬開）
 };
 export const VAN = { w: 3, h: 2 };
 export const TRUCK = { w: 4, h: 2 }; // 0.68 運鈔車
@@ -94,7 +95,16 @@ export function generateHeist(id, seed) {
   if (L.gold) for (const s of pickSome(spots.G, rng.int(L.gold[0], L.gold[1]))) loot.push({ kind: 'gold', ...s });
   if (L.data) for (const s of pickSome(spots.P, rng.int(L.data[0], L.data[1]))) loot.push({ kind: 'data', ...s });
   const card = spots.h.length ? spots.h[rng.int(0, spots.h.length - 1)] : null;
-  const guards = pickSome(spots.g, L.guards ?? spots.g.length).map((s) => ({ ...s, type: 'guard', angle: rng.range(-Math.PI, Math.PI) }));
+  // 0.74：保全照路線巡邏（從 patrols 挑 guards 條，從路線上隨便一個點開始）；沒有 patrols 的照舊站在 g 的位置
+  const guards = L.patrols
+    ? pickSome(L.patrols, L.guards ?? L.patrols.length).map((r) => patrolGuard(r, rng.int(0, r.length - 1)))
+    : pickSome(spots.g, L.guards ?? spots.g.length).map((s) => ({ ...s, type: 'guard', angle: rng.range(-Math.PI, Math.PI) }));
+  // 看監視器的保全（0.74）：坐在保全室的電腦前面不動（倒了監視器就沒人看）
+  if (L.operator) {
+    const [lx, ly, deg] = L.operator;
+    const a = (deg * Math.PI) / 180;
+    guards.push({ x: b.x + lx + 0.5, y: b.y + ly + 0.5, type: 'guard', angle: a, guard: true, extra: { op: true, lookSpan: 0.3 } });
+  }
   // 0.66 潛入：平民（經理身上有金庫密碼）、監視器（牆上那一格、面向）、員工區
   const civs = [...spots.u.map((s) => ({ ...s })), ...spots.n.map((s) => ({ ...s, manager: true }))];
   const cams = (L.cameras ?? []).map(([lx, ly, deg]) => {
@@ -109,7 +119,12 @@ export function generateHeist(id, seed) {
       for (let y = t.y; y < t.y + TRUCK.h; y++) for (let x = t.x; x < t.x + TRUCK.w; x++) map.setBlock(x, y, x === rx ? B.TRUCKDOOR : B.ARMORED);
       const bags = L.truckBags[rng.int(0, L.truckBags.length - 1)];
       drills.push({ kind: 'truck', tiles: Array.from({ length: TRUCK.h }, (_, i) => ({ x: rx, y: t.y + i })), x: rx + 0.5 + t.rear, y: t.y + TRUCK.h / 2, side: [t.rear, 0], bags: bags.slice(), truck: { x: t.x, y: t.y } });
-      for (const [gx, gy] of t.guards) guards.push({ x: gx, y: gy, type: 'guard', angle: rng.range(-Math.PI, Math.PI) });
+      // 0.74：一個站在旁邊盯著外面，一個繞著車走
+      const [[gx, gy], [hx, hy]] = t.guards;
+      guards.push({ x: gx, y: gy, type: 'guard', angle: Math.atan2(gy - (t.y + TRUCK.h / 2), gx - (t.x + TRUCK.w / 2)), guard: true });
+      const loop = [[t.x - 1, t.y - 1, 2], [t.x + TRUCK.w, t.y - 1, 2], [t.x + TRUCK.w, t.y + TRUCK.h, 2], [t.x - 1, t.y + TRUCK.h, 2]].filter(([x, y]) => x !== Math.floor(gx) || y !== Math.floor(gy)); // 站著的保全那一格不停
+      const near = loop.reduce((bi, q, i) => (Math.hypot(q[0] + 0.5 - hx, q[1] + 0.5 - hy) < Math.hypot(loop[bi][0] + 0.5 - hx, loop[bi][1] + 0.5 - hy) ? i : bi), 0);
+      guards.push(patrolGuard(loop, near));
       restricted.push({ x0: t.x - 1, y0: t.y - 1, x1: t.x + TRUCK.w + 1, y1: t.y + TRUCK.h + 1 });
     }
   }
@@ -127,8 +142,16 @@ export function generateHeist(id, seed) {
     npcSpawns: guards,
     buildings: [{ x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length, name: L.name }, ...(L.shops ?? []).map((s) => ({ x: s.x, y: s.y, w: s.rows[0].length, h: s.rows.length, name: s.name }))],
     landmarks: [{ name: L.name, x: b.x + b.rows[0].length / 2, y: b.y - 1 }],
-    heist: { van, spawns: free.slice(0, 8), drills, loot, card, cases, civs, cams, restricted, lockers, building: { x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length } },
+    heist: { van, spawns: free.slice(0, 8), drills, loot, card, cases, civs, cams, restricted, lockers, building: { x: b.x, y: b.y, w: b.rows[0].length, h: b.rows.length }, dark: (L.dark ?? []).map(([x, y, w, h]) => ({ x0: x, y0: y, x1: x + w, y1: y + h })) },
   };
+}
+
+// 巡邏的保全（0.74）：route 是路線上的點（格子的中間、停幾秒），從第 i 個點開始
+function patrolGuard(r, i) {
+  const route = r.map(([x, y, wait]) => ({ x: x + 0.5, y: y + 0.5, wait: wait ?? 3 }));
+  const at = route[i];
+  const next = route[(i + 1) % route.length];
+  return { x: at.x, y: at.y, type: 'guard', angle: Math.atan2(next.y - at.y, next.x - at.x), extra: { route, routeI: i } };
 }
 
 // 金庫門、保險櫃前面站人（裝鑽頭）的地方：上下左右空著的那一邊（金庫門兩格寬：照門的中間算）

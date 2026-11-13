@@ -135,6 +135,7 @@ export function createWorld(seed, custom, opts = {}) {
     } else {
       const e = addEntity(world, combatant(makeHuman(world, loot, sp, type, throwRng)));
       if (def.sniper) setupSniper(world, e, sp); // 0.56：狙擊點（不用亂數）
+      if (sp.extra) Object.assign(e, sp.extra); // 0.74 搶劫模式的保全：巡邏路線、看監視器的
     }
   }
   // 搶劫模式：只有保全，沒有東西可以搜

@@ -1854,6 +1854,17 @@ function runAutotest() {
         if (civ) civ.civState = 'tied';
       }
       if (params.get('hsloop') === '1') hs.looped = true;
+      // 0.74：hsguard=x,y,角度（度）第一個巡邏的保全站在那裡一直看著那個方向（看暗處、手電筒；hsonly=1 其他的人都拿掉）；hsopdown=1 看監視器的保全倒了
+      if (params.get('hsguard')) {
+        const [gx, gy, gd] = params.get('hsguard').split(',').map(Number);
+        const g = world.entities.find((e) => e.route);
+        if (g && [gx, gy, gd].every(Number.isFinite)) {
+          const a = (gd * Math.PI) / 180;
+          Object.assign(g, { x: gx, y: gy, px: gx, py: gy, angle: a, pangle: a, post: a, guard: true, lookSpan: 0.001, route: null, home: { x: gx, y: gy }, goal: null, path: null, state: 'idle' });
+        }
+        if (g && params.get('hsonly') === '1') world.entities = world.entities.filter((e) => e.kind !== 'npc' || e === g); // hsonly=1：只留這個保全
+      }
+      if (params.get('hsopdown') === '1') for (const e of world.entities) if (e.op) e.dead = true;
       // 0.67：hsdiff=0～3 難度、hsspec=1 面前站著四種特殊警察（不會動）、hstase=1 被電擊特警電著、hsdozer=1 面前一台推土機
       if (params.has('hsdiff')) setHeistDiff(world, num('hsdiff', 0));
       if (params.get('hsspec') === '1') {

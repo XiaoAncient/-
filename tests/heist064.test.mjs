@@ -225,7 +225,7 @@ test('警報：開槍有人聽到就響（0.66）、保全看到人會響；響�
   assert.equal(w.hs.wave, 1);
   step(w, secs(20));
   const police = w.entities.filter((e) => e.police && !e.dead && e.type !== 'guard');
-  assert.ok(police.length >= 3, `警察來了：${police.length}`);
+  assert.ok(police.length >= 2, `警察來了：${police.length}`); // 0.74：保全多一個（看監視器的），上限裡保全占的多一個
   assert.ok(police.length <= policeCap(1, 2), '不會超過上限');
   assert.ok(police.every((e) => e.state === 'chase' || e.state === 'combat' || e.state === 'search' || e.state === 'hold'), '警察一直找玩家（0.71：靠近了就架槍）');
   step(w, secs(40));

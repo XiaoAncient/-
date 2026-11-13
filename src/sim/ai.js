@@ -15,7 +15,7 @@ import { say } from './voice.js';
 import { npcInject, updateStims } from './stims.js';
 import { updateSniper, sniperHear } from './sniper.js';
 import { lightFx } from './light.js';
-import { targetable } from './stealth.js';
+import { targetable, visibleIn, seeRate, trespasser, suspect, startEscort, escortTick } from './stealth.js';
 import { diffOf } from './heist.js';
 import { PUSH } from '../data/heist.js';
 import { sentryProxy } from './sentry.js';
@@ -120,7 +120,7 @@ export function canSee(world, e, t) {
 // 這一步要對付哪個玩家：正在交戰的那個還看得到就繼續打他；不然就是看得到的人裡最近的
 export function pickTarget(world, e) {
   const cur = e.targetId !== null ? world.byId.get(e.targetId) : null;
-  if (cur && !cur.dead && !cur.downed && targetable(world, cur) && canSee(world, e, cur)) return { p: cur, sees: true }; // targetable：搶劫模式警報響之前只看可疑的人
+  if (cur && !cur.dead && !cur.downed && targetable(world, cur) && canSee(world, e, cur) && visibleIn(world, e, cur)) return { p: cur, sees: true }; // targetable：搶劫模式警報響之前只看可疑的人；visibleIn（0.74）：暗處看不到
   // 剛被他打到（例如從背後開槍）：先轉過去找他，不要馬上改打別人
   if (cur && !cur.dead && !cur.downed && e.lastHitBy === cur.id && world.time - e.lastHitTime < 2.5) return { p: cur, sees: false };
   let best = null;
@@ -128,7 +128,7 @@ export function pickTarget(world, e) {
   for (const q of world.players) {
     if (q.dead || q.result || q.downed || !targetable(world, q)) continue; // 倒地的人不打；搶劫模式警報響之前，沒戴面具、不在員工區的人不可疑
     const d = Math.hypot(q.x - e.x, q.y - e.y);
-    if (d < bestD && canSee(world, e, q)) {
+    if (d < bestD && canSee(world, e, q) && visibleIn(world, e, q)) {
       bestD = d;
       best = q;
     }
@@ -249,15 +249,31 @@ function regular(world, e, p, sees, dt) {
       if (e.state !== 'combat') enterCombat(world, e, hitter, 0.2);
     }
   }
-  if (e.state !== 'combat' && e.state !== 'chase' && e.state !== 'hold') notice(world, e, p, sees, dt);
+  if (e.state === 'escort') {
+    // 0.74 搶劫模式：請沒戴面具的人出去（stealth.js）；路上看到別的可疑的人照樣會發現（另外算，和平常一樣慢慢變滿）
+    const s = e.escort;
+    if (s && p && sees && p.id !== s.id && suspect(world, p)) {
+      const keep = e.awareness;
+      e.awareness = s.other ?? 0;
+      notice(world, e, p, sees, dt);
+      if (e.state === 'escort') {
+        s.other = e.awareness;
+        e.awareness = keep;
+        e.targetId = s.id;
+      }
+    } else if (s) s.other = Math.max(0, (s.other ?? 0) - 0.3 * dt);
+  } else if (e.state !== 'combat' && e.state !== 'chase' && e.state !== 'hold') notice(world, e, p, sees, dt);
 
   switch (e.state) {
     case 'idle':
       idle(world, e, dt);
       break;
-    case 'patrol':
-      if (followPath(world, e, NPC.speedWalk, dt, true) !== 'moving') toIdle(world, e);
+    case 'patrol': {
+      const r = followPath(world, e, NPC.speedWalk, dt, true);
+      if (r === 'failed' && e.route) e.routeI = (e.routeI + 1) % e.route.length; // 0.74 巡邏：走不到（逃亡車停在那裡）就換下一個點
+      if (r !== 'moving') toIdle(world, e);
       break;
+    }
     case 'investigate':
       if (followPath(world, e, e.jogging ? NPC.speedJog : NPC.speedWalk, dt, true) !== 'moving') toSearch(world, e, 4, 6);
       break;
@@ -299,6 +315,9 @@ function regular(world, e, p, sees, dt) {
       break;
     case 'combat':
       combat(world, e, p, sees, dt);
+      break;
+    case 'escort':
+      escortTick(world, e, dt);
       break;
     default:
       toIdle(world, e);
@@ -569,6 +588,7 @@ export function enterCombat(world, e, pos, react) {
 }
 
 function idle(world, e, dt) {
+  if (e.route) return routeIdle(world, e, dt); // 0.74 搶劫模式的保全：照路線巡邏
   // 哨兵：站在崗位上，只在負責的方向左右看
   if (guarding(world, e)) {
     if (Math.hypot(e.x - e.home.x, e.y - e.home.y) > 1.2) {
@@ -578,7 +598,7 @@ function idle(world, e, dt) {
     e.lookT -= dt;
     if (e.lookT <= 0) {
       e.lookT = world.rng.range(1.5, 3.5);
-      e.look = e.post + world.rng.range(-0.7, 0.7);
+      e.look = e.post + world.rng.range(-(e.lookSpan ?? 0.7), e.lookSpan ?? 0.7); // lookSpan：看監視器的保全只看螢幕附近（0.74）
     }
     turnToward(e, e.look, 1.8 * dt);
     return;
@@ -589,6 +609,26 @@ function idle(world, e, dt) {
   const pt = randomOpenPoint(world, e.home.x, e.home.y, NPC.homeRadius);
   if (pt) setGoal(e, pt.x, pt.y, 'patrol', false);
   else e.stateT = 3;
+}
+
+// 0.74 巡邏：走到路線上的點，停幾秒左右看，再走下一個點（home 跟著換：去查看、找人之後回到這裡）
+function routeIdle(world, e, dt) {
+  const r = e.route;
+  const pt = r[e.routeI] ?? r[0];
+  if (Math.hypot(e.x - pt.x, e.y - pt.y) > 1.2) {
+    e.home = { x: pt.x, y: pt.y };
+    setGoal(e, pt.x, pt.y, 'patrol', false);
+    return;
+  }
+  if (!(e.routeWait > 0)) e.routeWait = pt.wait * world.rng.range(0.8, 1.25);
+  lookAround(world, e, dt, 1);
+  e.routeWait -= dt;
+  if (e.routeWait > 0) return;
+  e.routeWait = 0;
+  e.routeI = (e.routeI + 1) % r.length;
+  const n = r[e.routeI];
+  e.home = { x: n.x, y: n.y };
+  setGoal(e, n.x, n.y, 'patrol', false);
 }
 
 function lookAround(world, e, dt, mul) {
@@ -620,7 +660,8 @@ function notice(world, e, p, sees, dt) {
   }
   const d = Math.hypot(p.x - e.x, p.y - e.y);
   e.targetId = p.id;
-  let rate = d <= NPC.nearRadius ? 8 : 2.4 * (1 - (0.65 * d) / sightRange(p));
+  // 0.74 搶劫模式警報響之前：亮的地方 5 格 2 秒、10 格 3.5 秒（data/heist.js 的 STEALTH.see；暗處在 pickTarget 就看不到了）
+  let rate = world.hs && !world.hs.alarm ? seeRate(d) : d <= NPC.nearRadius ? 8 : 2.4 * (1 - (0.65 * d) / sightRange(p));
   if (p.crouching) rate *= 0.55;
   if (p.detectMul) rate *= p.detectMul; // 搶劫模式的技能：躲藏
   if (world.hs) rate *= diffOf(world.hs).detect; // 搶劫模式的難度（0.67）
@@ -628,9 +669,14 @@ function notice(world, e, p, sees, dt) {
   else if (Math.hypot(p.vx, p.vy) < 0.3) rate *= 0.75;
   if (e.state === 'investigate' || e.state === 'search') rate *= 1.5;
   e.awareness += rate * dt;
-  if (e.awareness >= 1) enterCombat(world, e, p);
-  else if (e.awareness > 0.35 && (e.state === 'idle' || e.state === 'patrol')) {
-    setGoal(e, p.x, p.y, 'investigate', false);
+  if (e.awareness >= 1) {
+    if (world.hs && !world.hs.alarm && trespasser(world, p)) startEscort(world, e, p); // 0.74 沒戴面具走進員工區：請出去（不會響）
+    else enterCombat(world, e, p);
+  } else if (e.awareness > 0.35 && (e.state === 'idle' || e.state === 'patrol')) {
+    if (e.op) { // 0.74 看監視器的保全：不離開位置，轉過去看
+      e.look = Math.atan2(p.y - e.y, p.x - e.x);
+      toSearch(world, e, 3, 5);
+    } else setGoal(e, p.x, p.y, 'investigate', false);
     say(world, e, 'hear', 0.7);
   }
 }
@@ -640,7 +686,7 @@ function hear(world, e) {
   for (const n of world.noises) {
     if (n.id <= e.lastNoise) continue;
     e.lastNoise = n.id;
-    if (n.sourceId === e.id || e.state === 'combat' || n.crouch) continue; // 蹲著走的腳步聲不理會
+    if (n.sourceId === e.id || e.state === 'combat' || e.state === 'escort' || n.crouch) continue; // 蹲著走的腳步聲不理會；0.74 請人出去的時候不理會
     const src = world.byId.get(n.sourceId);
     const ally = src && src.kind === 'npc';
     if (src && src.kind === 'player' && !targetable(world, src)) continue; // 搶劫模式警報響之前：沒戴面具的客人走路、開門不理會

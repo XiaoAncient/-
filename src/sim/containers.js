@@ -463,7 +463,7 @@ export function findInteractable(world, p) {
     for (let x = cx - 2; x <= cx + 2; x++) {
       const b = map.getBlock(x, y);
       if (b === B.DOOR || b === B.DOOR_OPEN) consider({ kind: 'door', x, y, open: b === B.DOOR_OPEN }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
-      if (b === B.LOCKED) {
+      if (b === B.LOCKED && !(world.hs && (p.hsMasked || world.hs.alarm))) { // 0.74 搶劫模式：戴了面具是撬鎖（heist.js 的 hspick）
         const lock = lockAt(world, x, y);
         consider({ kind: 'locked', x, y, lock, key: keyFor(p, lock)?.id ?? null }, x + 0.5, y + 0.5, x, y, PLAYER.interactRange);
       }

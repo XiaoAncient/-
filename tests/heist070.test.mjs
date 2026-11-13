@@ -223,6 +223,6 @@ test('審查修正：警察不會一直打打不壞的花台（會繞過去）�
   assert.ok(!coverHides(w.map, 22.5, 20.5, p));
   // 運鈔車：便利商店的後門進得去（以前對著牆）
   const t = generateHeist('heist_truck', 4242).map;
-  assert.equal(t.getBlock(8, 7), B.DOOR);
+  assert.equal(t.getBlock(8, 7), B.LOCKED, '0.74：後門鎖著（戴面具撬得開）');
   assert.ok(!t.isSolid(8, 8) && !t.isSolid(8, 6), '後門兩邊都走得過去');
 });

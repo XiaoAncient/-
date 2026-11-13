@@ -640,6 +640,7 @@ export class Sound {
       else if (ev.type === 'hsScream') this.civScream(world, ev, p);
       else if ((ev.type === 'hsTie' || ev.type === 'hsMask') && ev.id === p.id) this.racked();
       else if (ev.type === 'hsLoop' || ev.type === 'hsCode' || ev.type === 'hsPagerOk' || ev.type === 'hsFile') this.cardBeep();
+      else if (ev.type === 'hsPick' && ev.id === p.id) this.racked(); // 0.74 撬開後門（只有自己聽得到）
       else if (ev.type === 'hsLocker' && ev.kind === 1 + BAG_KINDS.indexOf('file')) this.pickupJingle(''); // 0.68 關鍵證物
       else if (ev.type === 'hsLocker' && ev.id === p.id) this.racked();
       else if (ev.type === 'hsCamDead') this.shatter(world, ev, p);

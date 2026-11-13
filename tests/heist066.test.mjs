@@ -6,7 +6,7 @@ import { emitNoise } from '../src/sim/noise.js';
 import { B } from '../src/sim/tiles.js';
 import { STARTER, STEALTH, BAGS, HEIST_LAYOUTS, HOLD_KINDS, SMASH, cleanHeistSave } from '../src/data/heist.js';
 import { soundAlarm, heistTargets, heistPay, placeDeploy, objectives } from '../src/sim/heist.js';
-import { suspect, targetable, heistWallHit, maxPagers, stealthPayMul, inRestricted, ALARM_WHY } from '../src/sim/stealth.js';
+import { suspect, targetable, trespasser, heistWallHit, maxPagers, stealthPayMul, inRestricted, ALARM_WHY } from '../src/sim/stealth.js';
 import { GameServer } from '../src/net/server.js';
 import { createMirror, applySnapshot } from '../src/net/client.js';
 import { encodeEntity } from '../src/net/host.js';
@@ -35,6 +35,8 @@ const only = (w, keep = []) => {
   w.hs.looped = true;
 };
 const guards = (w) => w.entities.filter((e) => e.type === 'guard' && !e.dead);
+// 0.74 起保全照路線巡邏：測試裡站在放的地方
+const stand = (g) => Object.assign(g, { route: null, home: { x: g.x, y: g.y }, goal: null, path: null, state: 'idle', stateT: 99 });
 const civs = (w) => w.entities.filter((e) => e.civ && !e.dead);
 const free = (w, x, y) => !w.map.isSolid(Math.floor(x), Math.floor(y));
 // 銀行大廳（公開的地方）、經理辦公室旁邊的走廊（員工區）
@@ -92,7 +94,13 @@ test('保全只懷疑可疑的人：沒戴面具在大廳走沒事；戴了面�
   assert.ok(free(w, ...LOBBY) && free(w, ...STAFF));
   assert.ok(!suspect(w, p) && !targetable(w, p), '沒戴面具在大廳');
   put(p, ...STAFF);
-  assert.ok(suspect(w, p), '員工區（經理辦公室外面）');
+  assert.ok(!suspect(w, p) && trespasser(w, p) && targetable(w, p), '0.74 員工區（經理辦公室外面）：還沒被請出去過不算可疑，保全會注意');
+  p.hsWarned = 1;
+  assert.ok(suspect(w, p) && !trespasser(w, p), '被請出去過：可疑');
+  p.hsEscortT = 5;
+  assert.ok(!suspect(w, p), '正在被請出去：不算');
+  p.hsWarned = 0;
+  p.hsEscortT = 0;
   put(p, ...LOBBY);
   p.hsBag = 1;
   assert.ok(suspect(w, p), '背著袋子');
@@ -111,8 +119,7 @@ test('保全只懷疑可疑的人：沒戴面具在大廳走沒事；戴了面�
     me.hsMasked = masked;
     put(me, ...at);
     put(g, at[0] - 4, at[1], at[0], at[1]);
-    g.goal = null;
-    g.path = null;
+    stand(g);
     for (let i = 0; i < secs(6) && !v.hs.alarm; i++) run(v, 1);
     return v.hs;
   };
@@ -123,9 +130,7 @@ test('保全只懷疑可疑的人：沒戴面具在大廳走沒事；戴了面�
     const g = guards(v)[0];
     only(v, [g]);
     put(g, LOBBY[0], LOBBY[1] - 3, LOBBY[0], LOBBY[1] - 9); // 背對著
-    g.goal = null;
-    g.path = null;
-    g.state = 'idle';
+    stand(g);
     v.player.hsMasked = masked;
     put(v.player, LOBBY[0] + 1, LOBBY[1]); // 3 格多（腳步聲 8 × 保全的聽力 0.5）
     emitNoise(v, v.player.x, v.player.y, 8, 'step', v.player.id);
@@ -137,7 +142,7 @@ test('保全只懷疑可疑的人：沒戴面具在大廳走沒事；戴了面�
   const a = look(true, LOBBY);
   assert.ok(a.alarm && a.why === 'guard', '戴著面具被保全看到：警報響');
   const b = look(false, STAFF);
-  assert.ok(b.alarm && b.why === 'guard', '沒戴面具走進員工區被看到：警報響');
+  assert.equal(b.alarm, false, '0.74 沒戴面具走進員工區被看到：請出去（不會響，heist074 測）');
 });
 
 test('監視器：看到可疑的人一陣子警報就響；沒戴面具在大廳拍到沒事；重播畫面、干擾器就看不到；躲藏的技能比較慢', () => {
@@ -293,7 +298,7 @@ test('平民：看到戴面具的人尖叫、跑去報警（幾秒後響）；�
   run(a.w, secs(1));
   assert.equal(a.c.civState, 'idle', '沒戴面具的客人：不理');
   a.p.hsMasked = true;
-  const ev = run(a.w, secs(1));
+  const ev = run(a.w, secs(1.5)); // 0.74：2 格大約 1.15 秒
   assert.equal(a.c.civState, 'flee', '看到戴面具的人：跑');
   assert.ok(ev.some((e) => e.type === 'hsScream'));
   for (let i = 0; i < secs(STEALTH.call + 1) && !a.w.hs.alarm; i++) run(a.w, 1);
@@ -303,7 +308,7 @@ test('平民：看到戴面具的人尖叫、跑去報警（幾秒後響）；�
   // 追上去綁起來
   const b = setup();
   b.p.hsMasked = true;
-  run(b.w, secs(1.2));
+  run(b.w, secs(1.5));
   assert.equal(b.c.civState, 'flee');
   const tie = b.w.events.length;
   chase(b.w, b.p, b.c, () => b.c.civState === 'tied');
@@ -317,7 +322,7 @@ test('平民：看到戴面具的人尖叫、跑去報警（幾秒後響）；�
   const d = setup({ cls: 'ghost' });
   d.p.hsMasked = true;
   placeDeploy(d.w, d.p);
-  run(d.w, secs(1.2));
+  run(d.w, secs(1.5));
   assert.equal(d.c.civState, 'flee');
   const t0 = d.c.callT;
   run(d.w, secs(1));
@@ -394,7 +399,7 @@ test('百貨公司：名牌包的架子、保全室的電腦、監視器、員�
     assert.equal(consoles, 1, '保全室的電腦');
     assert.equal(w.hs.cams.length, L.cameras.length);
     for (const c of w.hs.cams) assert.ok(w.map.isSolid(c.tx, c.ty), '監視器在牆上');
-    assert.ok(w.hs.restricted.length && civs(w).length >= 6 && guards(w).length === L.guards);
+    assert.ok(w.hs.restricted.length && civs(w).length >= 6 && guards(w).length === L.guards + 1); // 0.74：巡邏的 + 看監視器的
     const from = [Math.floor(p.x), Math.floor(p.y)];
     for (const [x, y] of shelves) {
       const near = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].some(([nx, ny]) => !w.map.isSolid(nx, ny) && findPath(w.map, ...from, nx, ny, 40000));

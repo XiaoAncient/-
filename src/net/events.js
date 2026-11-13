@@ -164,6 +164,12 @@ const S = {
   hsCamDead: { x: 'pos', y: 'pos' }, // 監視器被打壞
   hsLoop: { id: 'id' }, // 保全室的電腦：監視器重播畫面
   hsCode: { id: 'id' }, // 問出金庫密碼
+  // 0.74 潛入改版
+  hsEscort: { id: 'id', by: 'id' }, // 保全發現你在員工區（沒戴面具）：走過來要請你出去
+  hsWarn: { id: 'id', by: 'id', t: 'n' }, // 被保全抓到：t 秒內離開員工區（第二次就算可疑）
+  hsCamCall: { id: 'id', ok: 'n' }, // 監視器拍到你在員工區：保全室叫保全過來看（ok：有人過來）
+  hsOpDown: {}, // 看監視器的保全倒了：監視器沒人看
+  hsPick: { id: 'id', x: 'pos', y: 'pos' }, // 撬開員工區的後門
   // 0.67 特殊警察、人質
   hsTaseW: { id: 'id', x: 'pos', y: 'pos' }, // 電擊特警舉槍（嗶嗶聲）
   hsTase: { id: 'id', by: 'id', x: 'pos', y: 'pos' }, // 被電到了（id：被電的人）
@@ -176,7 +182,7 @@ const S = {
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { hsLocker: 8, hsFile: 1, hsTaseW: 4, hsTase: 4, hsCloak: 4, hsKick: 4, hsShield: 32, hsTrade: 4, hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsGlass: 16, hsSentry: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { hsEscort: 4, hsWarn: 4, hsCamCall: 4, hsOpDown: 1, hsPick: 4, hsLocker: 8, hsFile: 1, hsTaseW: 4, hsTase: 4, hsCloak: 4, hsKick: 4, hsShield: 32, hsTrade: 4, hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsGlass: 16, hsSentry: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);

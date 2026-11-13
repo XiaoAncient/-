@@ -404,7 +404,11 @@ export function soundAlarm(world, why = '') {
   hs.why = why;
   hs.phase = 'arrive';
   hs.timer = hs.times.alarm;
-  for (const e of world.entities) if (e.type === 'guard' && !e.dead) Object.assign(e, { police: true, huntUntil: 1e9, guard: false });
+  for (const e of world.entities) {
+    if (e.type !== 'guard' || e.dead) continue;
+    Object.assign(e, { police: true, huntUntil: 1e9, guard: false, route: null, escort: null }); // 0.74：不巡邏了
+    if (e.state === 'escort') e.state = 'idle';
+  }
   for (const p of world.players) Object.assign(p, { hsMasked: true, hsMaskT: 0 });
   hs.pagers = [];
   world.events.push({ type: 'hsAlarm', why: Math.max(0, ALARM_WHY.indexOf(why)) });

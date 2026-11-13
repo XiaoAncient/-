@@ -253,6 +253,8 @@ function applyMe(world, me) {
     p.hsMasked = me.mk === 1; // 0.66：戴面具了沒、戴到一半、被發現到幾成
     p.hsMaskT = Math.max(0, Math.min(5, num(me.mt, 0)));
     p.hsSeen = Math.max(0, Math.min(1, num(me.sn, 0)));
+    p.hsWarned = me.hw === 1 ? 1 : 0; // 0.74：被請出去過、還有幾秒要離開員工區
+    p.hsEscortT = Math.max(0, Math.min(30, num(me.he, 0)));
     p.hsTased = me.tz === 1 ? { by: -1 } : null; // 0.67：被電擊
     p.hsMods = { c4: isNum(me.hc4) ? Math.max(0.5, Math.min(10, me.hc4)) : 0 }; // 只有提示用（技能的效果都在房主那邊算）
     p.hsBag = Number.isInteger(me.hb) && me.hb >= 0 ? me.hb : null;
@@ -425,6 +427,7 @@ export function applyHeist(world, h) {
     });
   }
   hs.looped = h.lp === 1;
+  hs.opDown = h.od === 1; // 0.74
   hs.code = h.kc === 1;
   hs.civKilled = clamp(int(h.ck, 0), 0, 99);
   hs.why = ALARM_WHY[int(h.wy, 0)] ?? '';

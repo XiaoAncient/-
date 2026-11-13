@@ -7,7 +7,7 @@ import { ITEMS } from '../data/items.js';
 export function openDoor(world, x, y, by) {
   if (world.map.getBlock(x, y) !== B.DOOR) return false;
   world.map.setBlock(x, y, B.DOOR_OPEN);
-  emitNoise(world, x + 0.5, y + 0.5, NOISE.door, 'door', by.id);
+  doorNoise(world, x, y, by);
   return true;
 }
 
@@ -18,8 +18,15 @@ export function closeDoor(world, x, y, by) {
     if (!e.dead && circleOverlapsTile(e.x, e.y, e.radius, x, y)) return false;
   }
   world.map.setBlock(x, y, B.DOOR);
-  emitNoise(world, x + 0.5, y + 0.5, NOISE.door, 'door', by.id);
+  doorNoise(world, x, y, by);
   return true;
+}
+
+// 開門、關門的聲音。0.74 搶劫模式：蹲著慢慢開關很小聲（保全不理會，和蹲著走一樣）
+function doorNoise(world, x, y, by) {
+  const quiet = Boolean(world.hs) && by?.kind === 'player' && by.crouching;
+  const n = emitNoise(world, x + 0.5, y + 0.5, quiet ? NOISE.door * 0.3 : NOISE.door, 'door', by.id);
+  if (quiet) n.crouch = true;
 }
 
 // 上鎖的門：開哪一扇要哪一把鑰匙（地圖生成時記在 world.locks：格子 → 鎖的名字）

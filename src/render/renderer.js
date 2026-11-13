@@ -570,6 +570,7 @@ export class Renderer {
     this.drawSmoke(ox, oy);
 
     // 6) 黑暗
+    if (world.hs) this.drawHeistShade(ox, oy); // 0.74 搶劫模式的暗處、保全的手電筒
     this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
     ctx.drawImage(this.dark, 0, 0);
     const viewer = world.viewer ?? p;
@@ -2875,12 +2876,101 @@ export class Renderer {
     for (const b of hs.bags) if (b.carrier === null) this.drawBag(b.kind, b.x * TILE - ox, b.y * TILE - oy);
   }
 
+  // 0.74 搶劫模式的暗處（地圖的 dark）：蓋一層藍黑色，保全的手電筒照到的地方挖亮（警報響了燈全開，不畫）。
+  // 手電筒只畫看得到的保全（不然隔著牆就知道他在哪）
+  drawHeistShade(ox, oy) {
+    const world = this.world;
+    const hs = world.hs;
+    if (hs.alarm || !hs.dark?.length) return;
+    if (!this.shade) {
+      this.shade = makeCanvas(VIEW_W, VIEW_H);
+      this.sctx = this.shade.getContext('2d');
+    }
+    const d = this.sctx;
+    d.globalCompositeOperation = 'source-over';
+    d.clearRect(0, 0, VIEW_W, VIEW_H);
+    d.fillStyle = 'rgba(4, 8, 26, 0.55)';
+    const rects = [];
+    for (const r of hs.dark) {
+      const x = Math.round(r.x0 * TILE - ox);
+      const y = Math.round(r.y0 * TILE - oy);
+      const w = (r.x1 - r.x0) * TILE;
+      const h = (r.y1 - r.y0) * TILE;
+      if (x > VIEW_W || y > VIEW_H || x + w < 0 || y + h < 0) continue;
+      d.fillRect(x, y, w, h);
+      rects.push([x, y, w, h]);
+    }
+    if (!rects.length) return;
+    const T = STEALTH.torch;
+    const cones = [];
+    for (const e of world.entities) {
+      if (e.dead || e.kind !== 'npc' || e.type !== 'guard') continue;
+      const ex = lerp(e.px ?? e.x, e.x, this.alpha);
+      const ey = lerp(e.py ?? e.y, e.y, this.alpha);
+      if (!this.isVisible(ex, ey) && !e.marked) continue;
+      cones.push(this.torchShape(ex, ey, lerpAngle(e.pangle ?? e.angle, e.angle, this.alpha), T));
+    }
+    d.globalCompositeOperation = 'destination-out';
+    for (const c of cones) {
+      const g = d.createRadialGradient(c.x, c.y, 0, c.x, c.y, T.range * TILE);
+      g.addColorStop(0, 'rgba(0,0,0,0.95)');
+      g.addColorStop(0.7, 'rgba(0,0,0,0.7)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = g;
+      d.beginPath();
+      d.moveTo(c.x, c.y);
+      for (const [x, y] of c.pts) d.lineTo(x, y);
+      d.closePath();
+      d.fill();
+    }
+    const ctx = this.ctx;
+    ctx.drawImage(this.shade, 0, 0);
+    if (!cones.length) return;
+    // 暗處裡的手電筒光：淡淡的暖黃色
+    ctx.save();
+    ctx.beginPath();
+    for (const [x, y, w, h] of rects) ctx.rect(x, y, w, h);
+    ctx.clip();
+    for (const c of cones) {
+      const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, T.range * TILE);
+      g.addColorStop(0, 'rgba(255,236,170,0.16)');
+      g.addColorStop(1, 'rgba(255,236,170,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      for (const [x, y] of c.pts) ctx.lineTo(x, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 手電筒照到的扇形（螢幕座標）：從保全往前打幾條線，碰到擋視線的格子就停
+  torchShape(ex, ey, a, T) {
+    const map = this.world.map;
+    const half = (T.cone * Math.PI) / 360;
+    const pts = [];
+    const n = 10;
+    for (let i = 0; i <= n; i++) {
+      const ang = a - half + (2 * half * i) / n;
+      const dx = Math.cos(ang);
+      const dy = Math.sin(ang);
+      let r = 0;
+      while (r < T.range) {
+        r = Math.min(T.range, r + 0.2);
+        if (OPAQUE[map.getBlock(Math.floor(ex + dx * r), Math.floor(ey + dy * r))]) break;
+      }
+      pts.push([(ex + dx * r) * TILE - this.ox, (ey + dy * r) * TILE - this.oy]);
+    }
+    return { x: ex * TILE - this.ox, y: ey * TILE - this.oy, pts };
+  }
+
   // 監視器（0.66）：牆上的小盒子、紅燈；看得到的時候畫一片淡淡的視野（看到人越久越紅）。重播畫面了是藍燈、打壞了冒煙
   drawCam(c, hs, ox, oy) {
     const ctx = this.ctx;
     const x = Math.round(c.x * TILE - ox);
     const y = Math.round(c.y * TILE - oy);
-    if (!c.dead && !hs.looped && !hs.alarm) {
+    if (!c.dead && !hs.looped && !hs.alarm && !hs.opDown) { // 0.74 opDown：看監視器的保全倒了，沒人看
       const C = STEALTH.cam;
       const half = (C.cone * Math.PI) / 360;
       ctx.save();
@@ -2900,7 +2990,7 @@ export class Renderer {
     ctx.fillStyle = '#1a1a1a';
     ctx.fillRect(2, -1, 2, 2);
     ctx.restore();
-    ctx.fillStyle = c.dead ? '#3a3a3a' : hs.looped || hs.alarm ? '#4a8ad6' : this.frame % 40 < 20 ? '#ff3a2a' : '#7a1a14';
+    ctx.fillStyle = c.dead ? '#3a3a3a' : hs.looped || hs.alarm ? '#4a8ad6' : hs.opDown ? '#8a8a7a' : this.frame % 40 < 20 ? '#ff3a2a' : '#7a1a14';
     ctx.fillRect(x - 1, y - 1, 2, 2);
   }
 
