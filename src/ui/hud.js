@@ -504,6 +504,10 @@ export class Hud {
     else if (ev.type === 'hsCamCall' && ev.id === p.id) this.toast(ev.ok ? '監視器拍到你在員工區：保全室叫保全過來看了' : '監視器拍到你在員工區', '#e8d070', 3);
     else if (ev.type === 'hsOpDown') this.toast('看監視器的保全倒了：監視器沒人看了（拍到、打壞都不會響）', '#7af098', 3.5);
     else if (ev.type === 'hsPick' && ev.id === p.id) this.toast('撬開了：門輕輕推開，沒有聲音', '#7af098', 2);
+    // 0.75 屍袋、制伏
+    else if (ev.type === 'hsBody' && ev.id === p.id) this.toast(`裝進屍袋了（還有 ${ev.n} 個）：背著很重；丟進垃圾子母車、逃亡車藏好，放在亮的地方被看到一樣會響`, '#e8d070', 3.5);
+    else if (ev.type === 'hsDump' && ev.id === p.id) this.toast('屍袋藏好了', '#7af098', 1.6);
+    else if (ev.type === 'hsSubdue' && ev.id === p.id) this.toast('制伏了：綁起來不會有呼叫器；被別的保全、平民看到一樣會響', '#7af098', 3);
     else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'assault') this.toast(`第 ${ev.wave} 波突擊！警察衝進來了`, '#ff4a3a', 3);
     else if (ev.type === 'hsPhase' && HS_PHASES[ev.phase] === 'break') this.toast(world.players.some((q) => q.dead) || world.team?.some((q) => q.state === 2) ? '喘息：警察退了一下，被抓的人回來了' : '喘息：警察退了一下（等一下還會再來）', '#8ad4f8', 3);
     else if (ev.type === 'hsSecure') this.toast(`${BAGS[ev.kind]?.name ?? '袋子'}搬上車了（一共 ${ev.n} 袋）${ev.n === hs.minBags ? '：可以走了！大家到車旁邊就出發' : ''}`, '#7af098', ev.n === hs.minBags ? 3.5 : 2);
@@ -1056,7 +1060,7 @@ export class Hud {
 const HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　中鍵 標記　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停';
 
 // 警報為什麼響（stealth.js 的 ALARM_WHY 的順序）
-export const ALARM_TEXT = ['', '有人聽到槍聲', '保全發現你們', '監視器拍到你們', '平民報警了', '有人發現屍體', '呼叫器沒人回', '監視器壞太多台', '爆炸'];
+export const ALARM_TEXT = ['', '有人聽到槍聲', '保全發現你們', '監視器拍到你們', '平民報警了', '有人發現屍體', '呼叫器沒人回', '監視器壞太多台', '爆炸', '有人發現被綁起來的保全'];
 
 // 面前可以互動的東西的提示：「E 開門」「E 搜索 木箱」（world：這一局，殭屍模式要看自己身上帶的、誰的砲塔、有沒有停電）
 export function promptText(target, world) {
@@ -1096,6 +1100,9 @@ export function promptText(target, world) {
   else if (target.kind === 'hspager') text = `按住 E　回呼叫器（剩 ${Math.ceil(target.t)} 秒）`;
   else if (target.kind === 'hsconsole') text = '按住 E　讓監視器重播畫面（這一局都看不到你們）';
   else if (target.kind === 'hspick') text = '按住 E　撬鎖（很安靜：不會發出聲音）'; // 0.74 員工區的後門
+  else if (target.kind === 'hsbody') text = target.left > 0 ? `按住 E　裝進屍袋（還有 ${target.left} 個）` : '屍袋用完了：拖不走，別讓人看到'; // 0.75
+  else if (target.kind === 'hsdump') text = '按住 E　把屍袋丟進垃圾子母車（藏好了）';
+  else if (target.kind === 'hssubdue') text = '按住 E　從背後制伏、綁起來（不會有呼叫器；按到一半放開他會反擊）';
   else if (target.kind === 'hsshelf') text = '按住 E　拿一袋名牌包';
   else if (target.kind === 'hsvault') text = world?.mapId === 'heist_tower' ? '按住 E　輸入伺服器密碼（不用駭，資料室直接打開）' : '按住 E　輸入金庫密碼（不用鑽，很安靜）';
   else if (target.kind === 'hsdrill' && target.drill === 'hack') text = target.state === 'fix' ? '按住 E　重新連線' : '按住 E　在伺服器裝駭客程式（很安靜，會斷線）'; // 0.67 公司大樓

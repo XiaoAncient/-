@@ -160,6 +160,24 @@ export function pickTarget(world, e) {
 
 export function updateNpc(world, e, dt) {
   if (e.dead) return;
+  // 0.75 搶劫模式：被綁起來的保全不動、不看、不聽；被從背後抓著（制伏到一半）不能動，放開了就轉過來打抓他的人
+  if (e.tied) {
+    e.moveSpeed = 0;
+    return;
+  }
+  if (e.grab) {
+    if (world.time - e.grab.t <= 0.12) {
+      e.moveSpeed = 0;
+      return;
+    }
+    const g = world.byId.get(e.grab.id);
+    e.grab = null;
+    if (g && !g.dead && !g.downed) {
+      e.targetId = g.id;
+      e.angle = Math.atan2(g.y - e.y, g.x - e.x);
+      enterCombat(world, e, g, 0.2);
+    }
+  }
   updateWeaponTimers(world, e, dt);
   updateStims(world, e, dt); // 針劑的時間：被閃到、躲火的時候也照樣在走
   if (e.nadeCd > 0) e.nadeCd -= dt;

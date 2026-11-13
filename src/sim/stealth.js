@@ -7,7 +7,7 @@ import { canHear, emitNoise, QUIET_SHOT } from './noise.js';
 import { combatant, addEntity } from './entity.js';
 import { followPath, setGoal, turnToward, enterCombat, canSee } from './ai.js';
 import { say } from './voice.js';
-import { soundAlarm, giveBag, tradeHostage, diffOf, DRILL_KINDS } from './heist.js';
+import { soundAlarm, giveBag, tradeHostage, diffOf, DRILL_KINDS, addBag } from './heist.js';
 
 // 搶劫模式的潛入（0.66，像 Payday 的 stealth；數值在 data/heist.js 的 STEALTH）。只有開房的那一邊（和單人）跑這裡
 //   面具：一開始沒戴（M 戴上）。沒戴面具不能開槍、丟東西、放部署物、碰搶劫的東西；員工區以外沒人會懷疑你
@@ -22,9 +22,10 @@ import { soundAlarm, giveBag, tradeHostage, diffOf, DRILL_KINDS } from './heist.
 //   保全照路線巡邏（ai.js 的 routeIdle）；看監視器的保全（op）倒了監視器就沒人看
 //   沒戴面具走進員工區：保全發現了走過來，抓到請你出去（escort）；被請出去過一次，第二次就算可疑。監視器拍到：叫保全過來看
 //   員工區的後門（B.LOCKED）：戴面具按住 E 撬開（不會發出聲音）
+// 0.75：屍袋（屍體裝進去背著走，丟進垃圾子母車、逃亡車就藏好了；放在地上被看到一樣會響）、從背後制伏保全（綁起來，不會有呼叫器；被看到會響）
 
 // 警報為什麼響（hsAlarm 事件的 why、畫面的提示）
-export const ALARM_WHY = ['', 'gun', 'guard', 'camera', 'call', 'body', 'pager', 'cams', 'boom'];
+export const ALARM_WHY = ['', 'gun', 'guard', 'camera', 'call', 'body', 'pager', 'cams', 'boom', 'tied']; // tied（0.75）：有人看到被綁起來的保全
 const CIV = { walk: 1.3, run: 4.2, half: (60 * Math.PI) / 180, wander: 3 };
 const BODY = { range: 9, half: (60 * Math.PI) / 180, every: 0.3 };
 
@@ -94,7 +95,7 @@ export function torchLit(world, x, y) {
   const T = STEALTH.torch;
   const half = (T.cone * Math.PI) / 360;
   for (const e of world.entities) {
-    if (e.dead || e.type !== 'guard' || e.kind !== 'npc') continue;
+    if (e.dead || e.tied || e.type !== 'guard' || e.kind !== 'npc') continue;
     const d = Math.hypot(x - e.x, y - e.y);
     if (d > T.range) continue;
     if (d > 0.3 && Math.abs(angleDiff(Math.atan2(y - e.y, x - e.x), e.angle)) > half) continue;
@@ -127,7 +128,7 @@ function opWatching(world) {
   if (hs.opId === undefined) hs.opId = world.entities.find((e) => e.op)?.id ?? -1;
   if (hs.opId < 0) return true; // 這張地圖沒有（測試）：照以前
   const e = world.byId.get(hs.opId);
-  return Boolean(e) && !e.dead;
+  return Boolean(e) && !e.dead && !e.tied; // 0.75 綁起來也算
 }
 
 // 干擾器開著（監視器看不到、呼叫器不會走、平民打不了電話）
@@ -240,7 +241,7 @@ function scanNoises(world) {
 // 有沒有還能報警的人（活著的保全、沒被綁的平民）聽得到這個聲音
 function heardBy(world, n) {
   for (const e of world.entities) {
-    if (e.dead || e.kind !== 'npc' || !(e.type === 'guard' || (e.civ && e.civState !== 'tied'))) continue;
+    if (e.dead || e.tied || e.kind !== 'npc' || !(e.type === 'guard' || (e.civ && e.civState !== 'tied'))) continue; // 0.75 綁起來的保全聽到也報不了警
     if (canHear(world, n, e.x, e.y, NPC.hearing, NPC.hearingMax)) return true;
   }
   return false;
@@ -284,7 +285,7 @@ function updateCams(world, dt) {
 function callGuard(world, p) {
   let best = null;
   for (const e of world.entities) {
-    if (e.dead || e.type !== 'guard' || e.op || e.guard || !['idle', 'patrol', 'search'].includes(e.state)) continue;
+    if (e.dead || e.tied || e.type !== 'guard' || e.op || e.guard || !['idle', 'patrol', 'search'].includes(e.state)) continue;
     const d = Math.hypot(e.x - p.x, e.y - p.y);
     if (!best || d < best.d) best = { e, d };
   }
@@ -316,14 +317,20 @@ function updatePagers(world, dt) {
   }
 }
 
-// 保全、平民（還沒被綁、還沒趴下）看到屍體：警報響
+// 保全、平民（還沒被綁、還沒趴下）看到屍體、地上的屍袋（0.75）、被綁起來的保全（0.75）：警報響。暗處看不到（0.74：除非貼身、被手電筒照到）
 function watchBodies(world) {
-  const bodies = world.entities.filter((e) => e.kind === 'npc' && e.dead && (e.type === 'guard' || e.civ));
+  const bodies = [];
+  for (const e of world.entities) {
+    if (e.kind !== 'npc' || !(e.type === 'guard' || e.civ)) continue;
+    if (e.dead ? !e.bagged : e.tied) bodies.push(e);
+  }
+  for (const b of world.hs.bags) if (b.kind === 'body' && b.carrier === null) bodies.push(b);
   if (!bodies.length) return;
   for (const w of world.entities) {
-    if (w.dead || w.kind !== 'npc' || !(w.type === 'guard' || (w.civ && (w.civState === 'idle' || w.civState === 'alert')))) continue;
+    if (w.dead || w.tied || w.kind !== 'npc' || !(w.type === 'guard' || (w.civ && (w.civState === 'idle' || w.civState === 'alert')))) continue;
     for (const b of bodies) {
-      if (sees(world, w, w.angle, BODY.half, BODY.range, b.x, b.y)) return soundAlarm(world, 'body');
+      if (b === w || !sees(world, w, w.angle, BODY.half, BODY.range, b.x, b.y) || !visibleIn(world, w, b)) continue;
+      return soundAlarm(world, b.tied && !b.dead ? 'tied' : 'body');
     }
   }
 }
@@ -466,6 +473,16 @@ export function stealthTargets(world, p, out) {
     else if (e.manager && !hs.code && !hs.alarm) out.push({ kind: 'hscode', ...at }); // 警報響了問不到密碼（要鑽、要駭）
     else if (hs.alarm && hs.custody > 0) out.push({ kind: 'hstrade', ...at }); // 0.67：有隊友被抓，用人質換回來
   }
+  // 0.75：屍體裝進屍袋（手上沒袋子；警報響之前）、從背後制伏保全
+  if (!hs.alarm) {
+    for (const e of world.entities) {
+      if (e.kind !== 'npc' || !(e.type === 'guard' || e.civ)) continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      const at = { id: e.id, x: e.x - 0.5, y: e.y - 0.5, cx: e.x, cy: e.y, tx: -9999, ty: -9999 };
+      if (e.dead && !e.bagged && p.hsBag === null && d <= 1.6) out.push({ kind: 'hsbody', left: p.hsBodyBags ?? 0, range: 1.5, bias: p.hsBodyBags > 0 ? 0.2 : 1.2, ...at }); // 屍袋用完了：旁邊有別的東西讓給它
+      else if (!e.dead && e.type === 'guard' && !e.tied && d <= 1.4 && canSubdue(e, p)) out.push({ kind: 'hssubdue', range: 1.3, bias: -0.3, ...at });
+    }
+  }
   for (const g of hs.pagers ?? []) out.push({ kind: 'hspager', id: g.id, t: g.t, x: g.x - 0.5, y: g.y - 0.5, cx: g.x, cy: g.y, tx: -9999, ty: -9999, range: 1.6, bias: -0.5 });
   const cx = Math.floor(p.x);
   const cy = Math.floor(p.y);
@@ -475,12 +492,34 @@ export function stealthTargets(world, p, out) {
       if (blk === B.CONSOLE && !hs.looped) out.push({ kind: 'hsconsole', x, y, cx: x + 0.5, cy: y + 0.5, tx: x, ty: y, range: 1.5 });
       if (blk === B.SHELF) out.push({ kind: 'hsshelf', x, y, cx: x + 0.5, cy: y + 0.5, tx: x, ty: y, range: 1.5 });
       if (blk === B.LOCKED) out.push({ kind: 'hspick', x, y, cx: x + 0.5, cy: y + 0.5, tx: x, ty: y, range: 1.5 }); // 0.74 員工區的後門
+      if (blk === B.DUMPSTER && carryingBody(world, p)) out.push({ kind: 'hsdump', x, y, cx: x + 0.5, cy: y + 0.5, tx: x, ty: y, range: 1.5 }); // 0.75 垃圾子母車
     }
   }
   for (const d of hs.drills) if ((d.kind === 'vault' || d.kind === 'hack') && hs.code && !d.done && !d.placed) out.push({ kind: 'hsvault', i: d.i, x: d.x - 0.5, y: d.y - 0.5, cx: d.x, cy: d.y, tx: -9999, ty: -9999, range: 1.6, bias: -0.2 });
 }
 
-export const STEALTH_HOLDS = { hstie: true, hscode: true, hspager: true, hsconsole: true, hsshelf: true, hsvault: true, hstrade: true, hspick: true };
+export const STEALTH_HOLDS = { hstie: true, hscode: true, hspager: true, hsconsole: true, hsshelf: true, hsvault: true, hstrade: true, hspick: true, hsbody: true, hsdump: true, hssubdue: true };
+
+// 0.75 制伏：從背後（他面向的 behind 度以外）、他沒在交火、找人、請人出去；正在被這個人抓著的照樣算
+export function canSubdue(e, p) {
+  if (e.grab?.id === p.id) return true;
+  if (['combat', 'chase', 'hold', 'escort'].includes(e.state)) return false;
+  return Math.abs(angleDiff(Math.atan2(p.y - e.y, p.x - e.x), e.angle)) > (STEALTH.behind * Math.PI) / 180;
+}
+
+// 0.75：背著屍袋
+function carryingBody(world, p) {
+  return p.hsBag !== null && p.hsBag !== undefined && world.hs.bags.some((b) => b.id === p.hsBag && b.kind === 'body');
+}
+
+// 0.75 屍袋藏好了（垃圾子母車、逃亡車）：袋子拿掉
+export function hideBody(world, b, p) {
+  const hs = world.hs;
+  const i = hs.bags.indexOf(b);
+  if (i >= 0) hs.bags.splice(i, 1);
+  if (p && p.hsBag === b.id) p.hsBag = null;
+  world.events.push({ type: 'hsDump', id: p ? p.id : -1, x: b.x, y: b.y });
+}
 
 // 按住 E 要幾秒（呼叫器的技能：回呼叫器、綁平民快一半）
 export function stealthNeed(p, t) {
@@ -492,6 +531,9 @@ export function stealthNeed(p, t) {
   if (t.kind === 'hsvault') return STEALTH.vault;
   if (t.kind === 'hstrade') return HOSTAGE.trade;
   if (t.kind === 'hspick') return STEALTH.pick;
+  if (t.kind === 'hsbody') return STEALTH.bag;
+  if (t.kind === 'hsdump') return STEALTH.dump;
+  if (t.kind === 'hssubdue') return STEALTH.subdue;
   return SMASH;
 }
 
@@ -519,6 +561,22 @@ export function stealthDo(world, p, t) {
     if (hs.looped || world.map.getBlock(t.x, t.y) !== B.CONSOLE) return;
     hs.looped = true;
     world.events.push({ type: 'hsLoop', id: p.id });
+  } else if (t.kind === 'hsbody') { // 0.75 屍體裝進屍袋：背在身上（屍體不見了）
+    const e = world.byId.get(t.id);
+    if (!e || !e.dead || e.bagged || hs.alarm || p.hsBag !== null || !(p.hsBodyBags > 0)) return;
+    e.bagged = true;
+    p.hsBodyBags--;
+    const b = addBag(world, 'body', e.x, e.y, p.id);
+    p.hsBag = b.id;
+    world.events.push({ type: 'hsBody', id: p.id, x: e.x, y: e.y, n: p.hsBodyBags });
+  } else if (t.kind === 'hsdump') { // 0.75 屍袋丟進垃圾子母車
+    const b = carryingBody(world, p) ? hs.bags.find((q) => q.id === p.hsBag) : null;
+    if (b && world.map.getBlock(t.x, t.y) === B.DUMPSTER) hideBody(world, b, p);
+  } else if (t.kind === 'hssubdue') { // 0.75 從背後制伏保全：綁起來（不會有呼叫器）
+    const e = world.byId.get(t.id);
+    if (!e || e.dead || e.tied || hs.alarm) return;
+    Object.assign(e, { tied: true, grab: null, state: 'idle', route: null, escort: null, goal: null, path: null, awareness: 0, targetId: null, moveSpeed: 0 });
+    world.events.push({ type: 'hsSubdue', id: p.id, x: e.x, y: e.y });
   } else if (t.kind === 'hspick') { // 0.74 撬開員工區的後門：輕輕推開（不會發出聲音）
     if (world.map.getBlock(t.x, t.y) !== B.LOCKED) return;
     world.map.setBlock(t.x, t.y, B.DOOR_OPEN);

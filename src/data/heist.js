@@ -70,6 +70,7 @@ export const BAGS = {
   evidence: { name: '證物', value: 4500, speed: 0.95, sprint: true, throw: 6.5 }, // 0.68 警察局：證物櫃
   file: { name: '關鍵證物', value: 20000, speed: 1, sprint: true, throw: 8 }, // 0.68 警察局：只有一櫃有（檔案室的電腦查得到）
   guns: { name: '武器箱', value: 8000, speed: 0.75, sprint: false, throw: 4 }, // 0.68 警察局：槍械架（很重）
+  body: { name: '屍袋', value: 0, speed: 0.7, sprint: false, throw: 3.5 }, // 0.75 潛入：屍體裝進去（不算錢；丟進垃圾子母車、逃亡車就藏好了）
 };
 export const BAG_KINDS = Object.keys(BAGS);
 
@@ -150,6 +151,10 @@ export const cleanDiff = (d) => (Number.isInteger(d) && d >= 0 && d < DIFFS.leng
 //     監視器拍到：保全室叫最近的保全過來看（camCool 秒內同一台不會再叫）
 //   wait 巡邏的保全每一個點停幾秒（左右看）
 //   op 看監視器的保全倒了，監視器就沒人看（拍到也不會響、打壞也沒人發現）
+// 0.75：
+//   bodyBags 每個人帶幾個屍袋　bag 按住 E 幾秒把屍體裝進屍袋（背著很重）　dump 按住 E 幾秒把屍袋丟進垃圾子母車（藏好了；逃亡車也可以）
+//   subdue 從背後（behind 度以外：他看不到的地方）按住 E 幾秒制伏保全、綁起來（不會有呼叫器；按到一半放開他就轉過來打你）
+//   屍體、屍袋、綁起來的保全被保全、平民看到就響（暗處看不到）
 export const STEALTH = {
   mask: 1, pager: 12, pagerHold: 2.5, pagers: 2, tie: 1.2, call: 8, civSee: 10,
   cam: { range: 11, cone: 70, sweep: 45, speed: 0.4, fill: 1.4 }, broken: 2,
@@ -160,10 +165,11 @@ export const STEALTH = {
   pick: 4,
   escort: { reach: 1.4, grace: 10, camCool: 15 },
   wait: [2.5, 4.5],
+  bodyBags: 2, bag: 2, dump: 1, subdue: 1.5, behind: 70,
 };
 
 // 按住 E 的種類（連線送第幾個）、畫面上的名字
-export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入密碼', hstrade: '交換人質', hslocker: '打開證物櫃', hsrack: '拿武器箱', hsfile: '查檔案', hsload: '補砲塔的子彈', hsfix: '修砲塔', hspick: '撬鎖' };
+export const HOLD_NAMES = { hsdrill: '鑽頭', hscase: '打破珠寶櫃', hsc4: '裝炸藥', hstie: '綁起來', hscode: '問密碼', hspager: '回呼叫器', hsconsole: '讓監視器重播畫面', hsshelf: '拿名牌包', hsvault: '輸入密碼', hstrade: '交換人質', hslocker: '打開證物櫃', hsrack: '拿武器箱', hsfile: '查檔案', hsload: '補砲塔的子彈', hsfix: '修砲塔', hspick: '撬鎖', hsbody: '裝屍袋', hsdump: '藏屍袋', hssubdue: '制伏' };
 export const HOLD_KINDS = Object.keys(HOLD_NAMES);
 
 // 鑽頭：time 鑽幾秒　jams 會卡住幾次（隨機）　fix 卡住了按住 E 幾秒修好　place 按住 E 幾秒裝上去
@@ -186,6 +192,7 @@ export const EVIDENCE = { locker: 1.5, rack: 1.5, records: 4, noise: 6 };
 //   dark：暗處 [x, y, 寬, 高]（地圖的格子；看不到你，除非貼身、被手電筒照到）
 // building 的字元：# 牆　. 地板　W 窗　D 門　C 櫃台　k 櫃子（擺設）　J 珠寶櫃　V 金庫門（兩格）　Z 保險櫃　K 門禁門
 //   M 錢袋的位置　G 金條袋的位置　h 門禁卡可能在的地方　g 保全　X 員工區的後門（鎖著：戴面具按住 E 撬開，0.74）
+//   props 的 U：垃圾子母車（0.75，屍袋丟進去藏起來）
 export const HEIST_LAYOUTS = {
   heist_jewelry: {
     name: '銀樓', w: 56, h: 44,
@@ -268,6 +275,7 @@ export const HEIST_LAYOUTS = {
       [[19, 13, 2], [15, 12, 2], [15, 3, 3], [24, 3, 2], [24, 8, 3]], // 西邊的側門 → 小路 → 後巷 → 後門
     ],
     dark: [[13, 1, 32, 4], [13, 5, 4, 11], [39, 5, 6, 11]],
+    props: [[20, 1, 'U'], [41, 1, 'U']], // 0.75 後巷的垃圾子母車
   },
   heist_bank: {
     name: '銀行', w: 70, h: 52,
@@ -338,7 +346,7 @@ export const HEIST_LAYOUTS = {
         ],
       },
     ],
-    props: [[21, 31, 'oo'], [47, 31, 'oo'], [6, 38, 'ooo'], [60, 38, 'ooo']],
+    props: [[21, 31, 'oo'], [47, 31, 'oo'], [6, 38, 'ooo'], [60, 38, 'ooo'], [24, 2, 'U'], [38, 2, 'U']], // 0.75 後巷的垃圾子母車
     covers: [[12, 33, 'v'], [25, 35, 'v'], [41, 33, 'v'], [59, 35, 'v'], [19, 39, 'T'], [50, 39, 'T'], [12, 38, 'x'], [13, 38, 'x'], [55, 31, 'x'], [56, 31, 'x'], [2, 33, 'x'], [2, 34, 'x'], [67, 35, 'x'], [67, 36, 'x']],
     vans: [
       { x: 4, y: 34, zone: [3, 33, 10, 37] },
@@ -433,7 +441,7 @@ export const HEIST_LAYOUTS = {
         ],
       },
     ],
-    props: [[30, 37, 'oo'], [42, 37, 'oo']],
+    props: [[30, 37, 'oo'], [42, 37, 'oo'], [20, 2, 'U'], [52, 2, 'U']], // 0.75 後巷、卸貨區的垃圾子母車
     covers: [[8, 39, 'v'], [48, 40, 'v'], [60, 38, 'v'], [32, 5, 'x'], [33, 5, 'x'], [31, 45, 'T'], [50, 45, 'T'], [2, 40, 'x'], [2, 41, 'x'], [69, 40, 'x'], [69, 41, 'x']],
     vans: [
       { x: 40, y: 3, zone: [37, 2, 47, 9] },
@@ -528,7 +536,7 @@ export const HEIST_LAYOUTS = {
         ],
       },
     ],
-    props: [[30, 37, 'oo'], [46, 37, 'oo']],
+    props: [[30, 37, 'oo'], [46, 37, 'oo'], [16, 2, 'U'], [60, 2, 'U']], // 0.75 後面的路的垃圾子母車
     covers: [[10, 39, 'v'], [46, 40, 'v'], [60, 38, 'v'], [30, 5, 'x'], [31, 5, 'x'], [33, 45, 'T'], [52, 45, 'T'], [2, 40, 'x'], [2, 41, 'x'], [73, 40, 'x'], [73, 41, 'x']],
     vans: [
       { x: 50, y: 4, zone: [47, 2, 58, 10] },
@@ -620,7 +628,7 @@ export const HEIST_LAYOUTS = {
         ],
       },
     ],
-    props: [[2, 18, 'oo']],
+    props: [[2, 18, 'oo'], [6, 4, 'U'], [22, 4, 'U'], [57, 39, 'U']], // 0.75 後巷、停車場的垃圾子母車
     covers: [[24, 20, 'v'], [13, 23, 'v'], [47, 23, 'v'], [31, 9, 'v'], [32, 34, 'v'], [20, 28, 'T'], [10, 28, 'T'], [44, 17, 'T'], [2, 23, 'x'], [2, 24, 'x'], [61, 20, 'x'], [61, 21, 'x']],
     vans: [
       { x: 48, y: 35, zone: [44, 32, 56, 39] },
@@ -721,7 +729,7 @@ export const HEIST_LAYOUTS = {
         ],
       },
     ],
-    props: [[22, 39, 'oo'], [48, 39, 'oo']],
+    props: [[22, 39, 'oo'], [48, 39, 'oo'], [14, 2, 'U'], [56, 2, 'U']], // 0.75 停車場的垃圾子母車
     covers: [[20, 3, 'v'], [28, 3, 'v'], [36, 3, 'v'], [10, 41, 'v'], [52, 43, 'v'], [31, 47, 'T'], [50, 47, 'T'], [2, 41, 'x'], [2, 42, 'x'], [67, 41, 'x'], [67, 42, 'x']],
     vans: [
       { x: 46, y: 3, zone: [44, 2, 55, 8] },

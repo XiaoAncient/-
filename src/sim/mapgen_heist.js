@@ -12,6 +12,7 @@ const BLOCKS = {
   L: B.LOCKER, A: B.GUNRACK, R: B.RECORDS, // 0.68 警察局
   T: B.TREE, x: B.BARRIER, // 0.70 外面的擺設（shops、props）
   X: B.LOCKED, // 0.74 員工區的後門（鎖著，戴面具按住 E 撬開）
+  U: B.DUMPSTER, // 0.75 垃圾子母車（屍袋丟進去藏起來）
 };
 export const VAN = { w: 3, h: 2 };
 export const TRUCK = { w: 4, h: 2 }; // 0.68 運鈔車

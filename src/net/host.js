@@ -58,7 +58,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 
 const ID_EVENTS = new Set(['hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
-const POS_EVENTS = new Set(['hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
+const POS_EVENTS = new Set(['hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
   // map：哪一張地圖（data/maps.js 的 id），或 'rotate' 每一局換一張
@@ -825,6 +825,7 @@ export class GameHost {
       me.mk = p.hsMasked ? 1 : 0; // 0.66：戴面具了沒、戴到一半（剩幾秒）、被發現到幾成
       if (p.hsMaskT > 0) me.mt = r3(p.hsMaskT);
       me.sn = r3(p.hsSeen ?? 0);
+      me.hbb = p.hsBodyBags ?? 0; // 0.75 還有幾個屍袋
       if (p.hsWarned) me.hw = 1; // 0.74：被請出去過、還有幾秒要離開員工區
       if (p.hsEscortT > 0) me.he = r3(p.hsEscortT);
       if (p.hsTased) me.tz = 1; // 0.67：被電擊（不能走）
@@ -938,6 +939,7 @@ export function encodeEntity(e) {
     o.da = r3(e.deathAngle);
     if (e.gibbed) o.g = 1;
     if (e.corpse) o.c = e.corpse;
+    if (e.bagged) o.bb = 1; // 0.75 裝進屍袋了（不畫屍體）
   }
   if (e.kind === 'npc') {
     if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt' || e.state === 'relocate' || e.state === 'hold') o.s = 'c'; // relocate：狙擊手換位置
@@ -956,6 +958,8 @@ export function encodeEntity(e) {
     if (e.vanish > 0) o.vn = 1; // 消失在霧裡（只畫一點影子）
     if (e.otSkill && !e.otSkill.done) o.os = 1; // 加班回合：AI wang 結巴（準備出招）
     if (e.ot && !e.dead) o.oh = otPct(e); // 加班回合：頭上的血條（0～100）
+    if (e.tied && !e.civ) o.td = 1; // 0.75 被制伏、綁起來的保全
+    if (e.state === 'escort') o.es = 1; // 0.75 正在請人出去（不能從背後制伏）
     if (e.civ) { // 搶劫模式的平民（0.66）：1 綁起來了、2 趴著；經理（金庫密碼）
       if (e.civState === 'tied') o.td = 1;
       else if (e.civState === 'down') o.td = 2;

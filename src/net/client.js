@@ -138,8 +138,9 @@ function applyEntity(world, e, o) {
     e.gibbed = o.g === 1;
     e.corpse = int(o.c, undefined);
   }
+  e.bagged = dead && o.bb === 1; // 0.75 裝進屍袋了
   if (e.kind === 'npc') {
-    e.state = o.s === 'c' ? 'combat' : o.s === 'q' ? 'investigate' : 'idle';
+    e.state = o.es === 1 ? 'escort' : o.s === 'c' ? 'combat' : o.s === 'q' ? 'investigate' : 'idle'; // escort（0.75）：正在請人出去
     e.marked = o.tg === 1; // 0.72 被標記了
     // 敵人的種類（外觀）：只接受認得的種類
     const type = typeof o.t === 'string' && Object.hasOwn(ENEMIES, o.t) ? o.t : 'scav';
@@ -163,6 +164,7 @@ function applyEntity(world, e, o) {
     e.otHp = Number.isInteger(o.oh) ? Math.max(0, Math.min(100, o.oh)) / 100 : 1; // 加班回合：頭上的血條
     e.civ = type === 'civilian'; // 搶劫模式的平民（0.66）：綁起來了、趴著、經理
     e.civState = o.td === 1 ? 'tied' : o.td === 2 ? 'down' : 'idle';
+    e.tied = !e.civ && o.td === 1; // 0.75 被綁起來的保全
     e.manager = o.mg === 1;
   } else if (typeof o.nm === 'string' && e !== world.player) {
     e.name = cleanName(o.nm);
@@ -253,6 +255,7 @@ function applyMe(world, me) {
     p.hsMasked = me.mk === 1; // 0.66：戴面具了沒、戴到一半、被發現到幾成
     p.hsMaskT = Math.max(0, Math.min(5, num(me.mt, 0)));
     p.hsSeen = Math.max(0, Math.min(1, num(me.sn, 0)));
+    p.hsBodyBags = Math.max(0, Math.min(9, int(me.hbb, 0))); // 0.75 屍袋
     p.hsWarned = me.hw === 1 ? 1 : 0; // 0.74：被請出去過、還有幾秒要離開員工區
     p.hsEscortT = Math.max(0, Math.min(30, num(me.he, 0)));
     p.hsTased = me.tz === 1 ? { by: -1 } : null; // 0.67：被電擊

@@ -1865,6 +1865,13 @@ function runAutotest() {
         if (g && params.get('hsonly') === '1') world.entities = world.entities.filter((e) => e.kind !== 'npc' || e === g); // hsonly=1：只留這個保全
       }
       if (params.get('hsopdown') === '1') for (const e of world.entities) if (e.op) e.dead = true;
+      // 0.75：hstied=1 hsguard 那個保全被綁起來；hsbodybag=1 背著一袋屍袋、腳邊再放一袋
+      if (params.get('hstied') === '1') { const g = world.entities.find((e) => e.guard && !e.op && e.type === 'guard'); if (g) g.tied = true; }
+      if (params.get('hsbodybag') === '1') {
+        const b = addBag(world, 'body', p.x, p.y, p.id);
+        p.hsBag = b.id;
+        addBag(world, 'body', p.x + 1.2, p.y + 1);
+      }
       // 0.67：hsdiff=0～3 難度、hsspec=1 面前站著四種特殊警察（不會動）、hstase=1 被電擊特警電著、hsdozer=1 面前一台推土機
       if (params.has('hsdiff')) setHeistDiff(world, num('hsdiff', 0));
       if (params.get('hsspec') === '1') {

@@ -76,6 +76,7 @@ const BLOCK_COLOR = {
   [B.GUNRACK_EMPTY]: [90, 80, 70],
   [B.RECORDS]: [120, 220, 150],
   [B.PLANTER]: [90, 130, 80], // 0.70
+  [B.DUMPSTER]: [50, 90, 60], // 0.75
   [B.TELLER]: [200, 196, 186],
   [B.WINDOW_BROKEN]: [110, 130, 136],
 };

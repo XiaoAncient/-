@@ -12,7 +12,7 @@ import { setGoal, carriesThrow, pickThrow, throwNade } from './ai.js';
 import { say } from './voice.js';
 import { bulletRay } from './cover.js';
 import { spawnEnemy } from './world.js';
-import { setupStealth, stealthTick, stealthTargets, STEALTH_HOLDS, stealthNeed, stealthDo, stealthPayMul, ALARM_WHY } from './stealth.js';
+import { setupStealth, stealthTick, stealthTargets, STEALTH_HOLDS, stealthNeed, stealthDo, stealthPayMul, ALARM_WHY, hideBody } from './stealth.js';
 
 // 搶劫模式（0.64，像 Payday；數值在 data/heist.js，地圖在 mapgen_heist.js）。只有開房的那一邊（和單人）跑這裡；加入的人看房主送來的狀態（net/host.js 的 hs）
 //   一開始：在逃亡車旁邊出生，保全在裡面巡邏。開槍、被保全看到、裝鑽頭、打破珠寶櫃：警報響（calm → arrive）
@@ -159,6 +159,7 @@ export function heistPlayer(p, pick) {
   p.hsDepKind = CLASSES[k.cls].dep;
   p.hsThrowMax = { throw_frag: HEIST.grenades + (m.grenades ?? 0), ...(k.throw ? { [k.throw]: THROW_KIT[k.throw] } : {}) }; // 0.71：補投擲物最多補到帶的數量
   p.hsDepN = 1 + (m.deps ?? 0); // 多帶部署物
+  p.hsBodyBags = STEALTH.bodyBags; // 0.75 屍袋
   p.hsDep = p.hsDepKind;
   p.reloadMul = 1 - (m.reload ?? 0); // 彈藥專家（combat.js 的換彈）
   p.hsSpread = 1 - (m.spread ?? 0); // 步槍專家（combat.js 的散佈）
@@ -197,6 +198,7 @@ export function heistRejoin(world, p) {
   if (p.hsDepN <= 0) p.hsDep = null;
   p.hsSentry = g.sentry && p.hsDep === 'sentry' ? { ...g.sentry } : null; // 0.72：收回來的砲塔照舊（不會變新的）
   p.hsSelfRev = Math.min(p.hsSelfRev, g.selfRev);
+  p.hsBodyBags = Math.min(p.hsBodyBags ?? 0, g.bodyBags ?? STEALTH.bodyBags); // 0.75
   if (g.stats) p.hsStats = { ...g.stats }; // 0.68：結算的統計接著算
   if (g.caught) Object.assign(p, { hp: 0, dead: true, deathTime: world.time, deathAngle: p.angle });
 }
@@ -211,7 +213,7 @@ export function heistLeave(world, p) {
   const caught = Boolean(p.dead || p.downed);
   const stats = p.hsStats ? { ...p.hsStats } : null;
   if (stats && p.downed && !p.dead) stats.c++; // 倒地的時候離開算被抓（統計也算一次）
-  hs.gone.set(p.name, { downs: p.hsDowns ?? 0, depLeft: p.hsDep ? p.hsDepN ?? 1 : 0, selfRev: p.hsSelfRev ?? 0, caught, stats, sentry: p.hsSentry ? { ...p.hsSentry } : null });
+  hs.gone.set(p.name, { downs: p.hsDowns ?? 0, depLeft: p.hsDep ? p.hsDepN ?? 1 : 0, selfRev: p.hsSelfRev ?? 0, caught, stats, sentry: p.hsSentry ? { ...p.hsSentry } : null, bodyBags: p.hsBodyBags ?? 0 });
 }
 
 export function armorMax(cls, klass) {
@@ -405,8 +407,8 @@ export function soundAlarm(world, why = '') {
   hs.phase = 'arrive';
   hs.timer = hs.times.alarm;
   for (const e of world.entities) {
-    if (e.type !== 'guard' || e.dead) continue;
-    Object.assign(e, { police: true, huntUntil: 1e9, guard: false, route: null, escort: null }); // 0.74：不巡邏了
+    if (e.type !== 'guard' || e.dead || e.tied) continue; // 0.75 綁起來的保全：一直綁著
+    Object.assign(e, { police: true, huntUntil: 1e9, guard: false, route: null, escort: null, grab: null }); // 0.74：不巡邏了
     if (e.state === 'escort') e.state = 'idle';
   }
   for (const p of world.players) Object.assign(p, { hsMasked: true, hsMaskT: 0 });
@@ -812,6 +814,7 @@ function flyBag(world, b, dt) {
 
 function secure(world, b, p) {
   const hs = world.hs;
+  if (b.kind === 'body') return hideBody(world, b, p); // 0.75 屍袋：藏進逃亡車（不算錢）
   hs.bags.splice(hs.bags.indexOf(b), 1);
   hs.secured[b.kind] = (hs.secured[b.kind] ?? 0) + 1;
   stat(p ?? world.byId.get(b.by), 'b'); // 結算：背上車的、最後丟的人
@@ -1038,10 +1041,20 @@ export function heistUse(world, p, t) {
 // E 按住：裝鑽頭、修鑽頭、打破珠寶櫃（移動、放開就重來）
 export function heistHold(world, p, held, dt, findTarget) {
   const hs = world.hs;
-  const t = held && !hs.over ? findTarget() : null;
+  // 0.75 制伏到一半：一直抓著同一個人（準星轉到旁邊的門、別的東西不會換目標，不然他被放開就反擊）
+  const grabbed = held && !hs.over && p.hsHold?.kind === 'hssubdue' ? world.entities.find((e) => e.grab?.id === p.id && !e.dead && !e.tied && Math.hypot(e.x - p.x, e.y - p.y) <= 1.6) : null;
+  const t = grabbed ? { kind: 'hssubdue', id: grabbed.id } : held && !hs.over ? findTarget() : null;
   if (!t || !holdKind(t.kind)) {
     p.hsHold = null;
     return;
+  }
+  if (t.kind === 'hsbody' && !(p.hsBodyBags > 0)) { // 0.75 屍袋用完了
+    p.hsHold = null;
+    return;
+  }
+  if (t.kind === 'hssubdue') { // 0.75 制伏：按著的時候抓住他（不能動、不能看；放開就轉過來打你，ai.js）
+    const g = world.byId.get(t.id);
+    if (g && !g.dead) g.grab = { id: p.id, t: world.time };
   }
   const key = `${t.kind}${t.id ?? t.i ?? `${t.x},${t.y}`}`;
   const need = STEALTH_HOLDS[t.kind] ? stealthNeed(p, t) : EVIDENCE_HOLDS[t.kind] ?? (t.kind === 'hscase' ? SMASH : t.kind === 'hsc4' ? t.t : t.kind === 'hsfix' ? DEPLOYS.sentry.fix : t.kind === 'hsload' ? DEPLOYS.sentry.load : t.state === 'fix' ? DRILL.fix : DRILL.place);
@@ -1182,7 +1195,7 @@ function sentryTick(world, k, dt) {
   const range = S.range * (k.rangeMul ?? 1);
   let bd = range;
   for (const e of world.entities) {
-    if (e.kind !== 'npc' || e.dead || !(e.police || e.type === 'guard')) continue;
+    if (e.kind !== 'npc' || e.dead || e.tied || !(e.police || e.type === 'guard')) continue; // 0.75 綁起來的保全不打
     const d = Math.hypot(e.x - k.x, e.y - k.y);
     if (d < bd && d > 0.1 && !bulletRay(world, { x: k.x, y: k.y, dx: (e.x - k.x) / d, dy: (e.y - k.y) / d, ox: k.x, oy: k.y, aim: null, shooter: k.owner }, d).hit) { // 0.70：放在花台、沙包後面也打得出去
       bd = d;

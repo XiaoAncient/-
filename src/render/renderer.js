@@ -86,6 +86,7 @@ function hasFeet(e) {
 const BAG_COL = {
   money: ['#3a3c3a', '#5e625c', '#9ae08a'], jewel: ['#4a1a22', '#8a3040', '#ffb0c0'], gold: ['#8a6a1a', '#d8b040', '#fff0a0'], goods: ['#2a2a40', '#e8d070', '#9ae08a'], data: ['#1a2a3a', '#4ac8e8', '#9ae08a'],
   evidence: ['#6a5a3a', '#a8946a', '#e8e0c8'], file: ['#d8ceb0', '#f0e8d0', '#d83a3a'], guns: ['#24272a', '#4a5248', '#c8a040'],
+  body: ['#16181a', '#3a3e42', '#8a9096'], // 0.75 屍袋：長長的黑袋子、拉鍊
 };
 
 function lookOf(e, world) {
@@ -350,7 +351,7 @@ export class Renderer {
         this.viewShapePath(ctx, m.x * TILE - ox, m.y * TILE - oy, m.angle, m.half, m.range, MATE_GLOW);
         ctx.clip();
         for (const c of sacks) ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
-        for (const e of here) if (e.dead) this.drawDead(e, lookOf(e, this.world), ox, oy);
+        for (const e of here) if (e.dead && !e.bagged) this.drawDead(e, lookOf(e, this.world), ox, oy);
         for (const e of here) if (!e.dead) this.drawLiving(e, pos(e));
         if (thrown) this.drawThrowables(alpha, ox, oy);
       } finally {
@@ -514,7 +515,7 @@ export class Renderer {
       ctx.clip();
       this.viewShapePath(ctx, sx, sy, pa, half, range, VISION.nearRadius);
       ctx.clip();
-      for (const e of npcs) if (e.dead) this.drawDead(e, lookOf(e, this.world), ox, oy);
+      for (const e of npcs) if (e.dead && !e.bagged) this.drawDead(e, lookOf(e, this.world), ox, oy); // 0.75 裝進屍袋的不畫
       for (const c of world.containers) {
         if (c.kind === 'pile') ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
       }
@@ -1439,7 +1440,7 @@ export class Renderer {
     }
     if (e.charge && e.charge.phase === 'stun') return '?';
     if (e.state === 'combat' || e.state === 'chase' || e.state === 'hunt' || e.state === 'hold') return '!'; // hold：搶劫模式的警察在架槍（0.71）
-    if (e.state === 'investigate' || e.state === 'search' || e.awareness > 0.35) return '?';
+    if (e.state === 'investigate' || e.state === 'search' || e.state === 'escort' || e.awareness > 0.35) return '?'; // escort（0.74）：請人出去
     return null;
   }
 
@@ -2105,6 +2106,9 @@ export class Renderer {
             break;
           case B.TELLER:
             this.drawTeller(g, X, Y, x, y);
+            break;
+          case B.DUMPSTER:
+            this.drawDumpster(g, X, Y, x, y);
             break;
           case B.DOOR:
             this.drawDoor(g, X, Y, x, y, false);
@@ -2904,7 +2908,7 @@ export class Renderer {
     const T = STEALTH.torch;
     const cones = [];
     for (const e of world.entities) {
-      if (e.dead || e.kind !== 'npc' || e.type !== 'guard') continue;
+      if (e.dead || e.tied || e.kind !== 'npc' || e.type !== 'guard') continue;
       const ex = lerp(e.px ?? e.x, e.x, this.alpha);
       const ey = lerp(e.py ?? e.y, e.y, this.alpha);
       if (!this.isVisible(ex, ey) && !e.marked) continue;
@@ -3002,6 +3006,16 @@ export class Renderer {
     const col = BAG_COL[kind] ?? BAG_COL.money;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fillRect(X - 4, Y + 1, 9, 4);
+    if (kind === 'body') { // 0.75 屍袋：長長的黑袋子、中間一條拉鍊
+      ctx.fillStyle = col[0];
+      ctx.fillRect(X - 7, Y - 2, 14, 5);
+      ctx.fillRect(X - 6, Y - 3, 12, 1);
+      ctx.fillStyle = col[1];
+      ctx.fillRect(X - 6, Y - 2, 12, 1);
+      ctx.fillStyle = col[2];
+      ctx.fillRect(X - 5, Y, 10, 1);
+      return;
+    }
     if (kind === 'guns') {
       ctx.fillStyle = col[0];
       ctx.fillRect(X - 6, Y - 2, 12, 5);
@@ -3035,6 +3049,10 @@ export class Renderer {
         ctx.fillStyle = '#1a1a1a';
         ctx.fillRect(Math.round(hx) - 1, Math.round(hy) - 1, 1, 1);
         ctx.fillRect(Math.round(hx) + 1, Math.round(hy) - 1, 1, 1);
+      } else if (e.tied && !e.civ) { // 0.75 被制伏、綁起來的保全：坐著，手上黃色的束帶
+        ctx.fillStyle = '#f0d040';
+        ctx.fillRect(Math.round(x) - 4, Math.round(y) + 5, 8, 2);
+        ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 2);
       } else if (e.civ && (e.civState === 'tied' || e.civState === 'down')) {
         ctx.fillStyle = e.civState === 'tied' ? '#f0d040' : 'rgba(255,255,255,0.5)';
         ctx.fillRect(Math.round(x) - 4, Math.round(y) + 5, 8, 2);
@@ -3433,6 +3451,23 @@ export class Renderer {
     g.fillStyle = '#5a9a48';
     g.fillRect(X + 5, Y + 2, 2, 2);
     g.fillRect(X + 10, Y + 5, 2, 1);
+  }
+
+  // 0.75 搶劫地圖的垃圾子母車：綠色的鐵箱子、黑色的蓋子
+  drawDumpster(g, X, Y, x, y) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(X + 1, Y + 13, 15, 3);
+    g.fillStyle = '#2f5a3a';
+    g.fillRect(X, Y + 2, 16, 12);
+    g.fillStyle = '#3e7048';
+    g.fillRect(X + 1, Y + 6, 14, 1);
+    g.fillRect(X + 1, Y + 10, 14, 1);
+    g.fillStyle = '#1c2224';
+    g.fillRect(X, Y, 16, 4);
+    g.fillStyle = '#323a3c';
+    g.fillRect(X + 1, Y + 1, 14, 1);
+    g.fillStyle = '#c8c0a0';
+    g.fillRect(X + 6, Y + 8, 4, 2);
   }
 
   // 0.70 搶劫地圖的櫃台：大理石檯面（擋子彈）

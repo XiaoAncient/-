@@ -93,6 +93,7 @@ export const B = {
   PLANTER: 72, // 花台（擋路、擋子彈，看得穿：躲在後面還看得到外面）
   TELLER: 73, // 大理石櫃台（搶劫地圖的櫃台：擋子彈，看得穿，袋子、投擲物丟得過去）
   WINDOW_BROKEN: 74, // 打破的窗戶（搶劫模式：子彈、爆炸打破；翻得過去，比較慢）
+  DUMPSTER: 75, // 0.75 垃圾子母車（搶劫地圖的後巷：屍袋丟進去藏起來；擋視線、擋子彈）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -167,6 +168,7 @@ export const BLOCK_INFO = [
   { name: '花台', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '櫃台', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '打破的窗戶', solid: false, opaque: false, bulletproof: false, speedMul: 0.5 }, // 翻過去：NPC 走一半的速度（玩家另外算，player.js）
+  { name: '垃圾子母車', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）
