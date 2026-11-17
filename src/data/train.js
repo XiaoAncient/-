@@ -47,6 +47,9 @@ export const TRAIN_PROPS = [
   { kind: 'barrel', x: 22, y: TOP + 4, w: 1, h: 1 },
 ];
 
+// 0.78 平車前面的拉桿（用鋼索連到車頭）：開車的時候按 E 換檔（停車的時候沒用）
+export const LEVER = { x: 34, y: TOP + 2 };
+
 // 玩家出生的地方：生活車廂中間
 export const TRAIN_SPAWNS = [
   { x: 15, y: TOP + 2 }, { x: 18, y: TOP + 3 }, { x: 15, y: TOP + 3 }, { x: 18, y: TOP + 2 }, { x: 20, y: TOP + 2 },
@@ -126,6 +129,36 @@ export const ROUTE = {
   rest: { heal: 0.5 },
   depart: 6,
   misty: { count: 1.3, diff: 1 }, // 被霧追上的那一站：殭屍多 3 成、強一級
+};
+
+// ---------- 0.78 開車（第 3 批）：一站和下一站中間開一段路（火車不動、地面往後捲） ----------
+//   gears：三種檔位（kmh 畫面上寫的速度；speed 每秒走幾格；fuel 燒燃料的倍率；chase 哪幾種殭屍追得上，null：除了 never 都追得上）
+//   crawl：燃料燒完了，只能慢慢開（霧多追近 ROUTE.crawlMist 站，一段路只算一次）
+//   perCost：路線圖上寫「燒 1 燃料」（中速）的路有多長（格）：中速大約 45 秒、燒 2 的 90 秒
+//   gap：每開幾格出一隻殭屍（2 個人；照路程算：開得慢不會比較多，只是追得上的比較多；越後面越密 gapCol；多一個人多 per 成）；
+//   cap：場上最多幾隻；first：開車幾秒之後才開始出
+//   mix：開車時出的殭屍；never：怎麼樣都追不上（爬的）
+//   kick：F 把扒在窗戶上、爬到一半的殭屍踹下去：多遠踹得到、扣多少血、摔下去幾秒才爬起來（這段時間被火車甩在後面）、多久踹一次；heavy：踹不動的
+//   debris：快速的時候每 every 秒有 chance 的機率被路邊的樹枝打掉一片木板
+//   diff：開車時的殭屍強度（殭屍模式第幾回合；跟著第幾欄變強，見 trainrun.js 的 driveOf）
+export const DRIVE = {
+  gears: [
+    { name: '慢', kmh: 8, speed: 3, fuel: 0.5, chase: null, desc: '走路的殭屍也追得上，省燃料' },
+    { name: '中', kmh: 18, speed: 5, fuel: 1, chase: ['runner', 'dog', 'jumper'], desc: '只有跑屍、野狗追得上' },
+    { name: '快', kmh: 30, speed: 8, fuel: 2, chase: [], desc: '都追不上，燃料兩倍，樹枝會打掉木板' },
+  ],
+  crawl: { name: '沒燃料', kmh: 5, speed: 2, fuel: 0, chase: null, desc: '燃料燒完了：慢慢開，走路的殭屍也追得上' },
+  start: 1,
+  perCost: 220,
+  gap: 11,
+  gapCol: 0.03,
+  per: 0.25,
+  cap: 12,
+  first: 4,
+  mix: [['zombie', 0.6], ['runner', 0.25], ['dog', 0.1], ['crawler', 0.05]],
+  never: ['crawler'],
+  kick: { range: 2.2, damage: 15, down: 2.5, cd: 0.7, heavy: ['tank', 'bloater', 'armored'] },
+  debris: { every: 8, chance: 0.3 },
 };
 
 // 站的種類（路線圖上的節點）

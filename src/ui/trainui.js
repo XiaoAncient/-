@@ -5,6 +5,7 @@
 //   一律用 textContent 畫字（名字是別人送來的）
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName } from '../sim/trainrun.js';
+import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { ROUTE, REWARD_INFO } from '../data/train.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
@@ -89,7 +90,7 @@ export class TrainUi {
   // 現在是不是投票、開車的時候
   wanted() {
     const T = this.world?.zm?.train;
-    return Boolean(T) && !this.world.zm.over && (T.phase === 'route' || T.phase === 'rest' || T.phase === 'depart');
+    return Boolean(T) && !this.world.zm.over && (T.phase === 'route' || T.phase === 'rest' || T.phase === 'depart' || T.phase === 'drive'); // 0.78 開車：M 打開看（不會自動打開）
   }
 
   // 這一站有沒有獎勵畫面（守住了、還在選路線的時候）
@@ -107,8 +108,8 @@ export class TrainUi {
     }
     const key = `${T.run.seed}:${T.run.station}:${T.phase}`; // 新的一趟（種子不一樣）也會自動打開
     if (key !== this.autoKey) {
-      this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵）
-      this.open = true;
+      this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵；開車的時候不自動打開）
+      this.open = T.phase !== 'drive';
       this.view = this.hasReward(T) ? 'reward' : 'map';
       this.rewardKey = '';
     }
@@ -128,11 +129,12 @@ export class TrainUi {
     else {
       const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
       drawRouteMap(this.ctx, {
-        run: T.run, choosing: T.phase === 'route', next: T.phase === 'depart' ? T.next : null,
+        run: T.run, choosing: T.phase === 'route', next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,
         votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood,
       });
     }
     const title = showReward ? `守住了${here.name}！選一個獎勵`
+      : T.phase === 'drive' ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'
           : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;
@@ -140,7 +142,10 @@ export class TrainUi {
     this.renderRest(T, color);
     const missing = people.filter((q) => !Number.isInteger(T.votes[q.id]));
     let status;
-    if (T.phase === 'depart') {
+    if (T.phase === 'drive') {
+      const g = gearOf(T);
+      status = `${g.name}${T.drive.crawl ? '' : '速'} ${g.kmh} km/h：${g.desc}　（平車前面的拉桿按 E 換檔）`;
+    } else if (T.phase === 'depart') {
       const to = nextChoices(T.run).find((o) => o.node === T.next);
       status = `決定了：開往 ${to?.name ?? ''}（${nodeName(to?.type)}）　${Math.ceil(T.timer)} 秒後出發`;
     } else if (showReward) {

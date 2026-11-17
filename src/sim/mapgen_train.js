@@ -1,7 +1,7 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { fbm } from './rng.js';
-import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES } from '../data/train.js';
+import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER } from '../data/train.js';
 
 // 火車模式的地圖（0.76）：停在林場站的火車（配置在 data/train.js，畫面在 render/trainart.js）。
 // 這裡只決定每一格是什麼（走不走得過去、擋不擋視線、擋不擋子彈）；看起來的樣子全部是 trainart.js 畫的。
@@ -15,13 +15,15 @@ export function trainWindowCells(w) {
   return w.side === 'n' || w.side === 's' ? [{ x: w.x, y: w.y }, { x: w.x + 1, y: w.y }] : [{ x: w.x, y: w.y }, { x: w.x, y: w.y + 1 }];
 }
 
+const rectOf = (map) => (x0, y0, x1, y1, fn) => {
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (map.inBounds(x, y)) fn(x, y);
+};
+
 export function generateTrainStation(seed) {
   const W = TRAIN_MAP_W;
   const H = TRAIN_MAP_H;
   const map = new GameMap(W, H);
-  const rect = (x0, y0, x1, y1, fn) => {
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (map.inBounds(x, y)) fn(x, y);
-  };
+  const rect = rectOf(map);
 
   // 1) 地面：草地、泥土；鐵軌的碎石；月台的水泥
   rect(0, 0, W - 1, H - 1, (x, y) => map.setFloor(x, y, fbm(x / 8, y / 8, seed + 91) > 0.6 ? F.DIRT : F.GRASS));
@@ -44,7 +46,52 @@ export function generateTrainStation(seed) {
   for (let x = 0; x < W; x++) if (!FIELD.fenceGaps.includes(x)) map.setBlock(x, FIELD.fenceY, B.FENCE);
   for (const t of FIELD.trees) map.setBlock(t.x, t.y, B.ROCK);
 
-  // 4) 火車
+  buildTrain(map);
+  const s = TRAIN_SPAWNS[0];
+  return {
+    map,
+    spawn: { x: s.x + 0.5, y: s.y + 0.5 },
+    npcSpawns: [],
+    buildings: [],
+    landmarks: [{ name: STATION.name, x: (R.x0 + R.x1) / 2, y: R.y1 + 2 }],
+    // 殭屍模式用的窗戶（每一格一個）：外面的方向、哪一邊來的殭屍
+    zwindows: trainWindows(),
+    zsources: ZOMBIE_SOURCES,
+  };
+}
+
+function trainWindows() {
+  return TRAIN_WINDOWS.flatMap((w) => trainWindowCells(w).map((c) => ({ x: c.x, y: c.y, out: OUT[w.side], side: w.side === 'n' ? 'north' : 'south' })));
+}
+
+// 0.78 開車的時候（一站和下一站中間）：一樣的火車（玩家站的地方不變），外面是空曠的野地（沒有擋路的東西：地面是畫面上往後捲的，
+// 地上的東西不會跟著動，所以不放）。殭屍從上下、後面的邊上衝過來（traindrive.js 照位置挑）
+export function generateTrainDrive(seed) {
+  const W = TRAIN_MAP_W;
+  const H = TRAIN_MAP_H;
+  const map = new GameMap(W, H);
+  const rect = rectOf(map);
+  rect(0, 0, W - 1, H - 1, (x, y) => map.setFloor(x, y, fbm(x / 8, y / 8, seed + 91) > 0.6 ? F.DIRT : F.GRASS));
+  rect(0, TOP - 1, W - 1, TOP + 6, (x, y) => map.setFloor(x, y, Math.abs(y + 0.5 - (TOP + 3)) < 1.5 ? F.RAIL : F.GRAVEL));
+  buildTrain(map);
+  const s = TRAIN_SPAWNS[0];
+  return {
+    map,
+    spawn: { x: s.x + 0.5, y: s.y + 0.5 },
+    npcSpawns: [],
+    buildings: [],
+    landmarks: [],
+    zwindows: trainWindows(),
+    zsources: {
+      north: Array.from({ length: 31 }, (_, i) => ({ x: 1 + i * 2, y: 1 })),
+      south: Array.from({ length: 31 }, (_, i) => ({ x: 1 + i * 2, y: H - 2 })),
+    },
+  };
+}
+
+// 火車（車站、開車的時候都一樣，座標也一樣：換世界的時候玩家站在原地）
+function buildTrain(map) {
+  const rect = rectOf(map);
   const L = CARS.living;
   // 生活車廂：四面的牆，右邊的牆中間是門（走道）；裡面是木地板
   rect(L.x0, TOP, L.x1, TOP + 5, (x, y) => {
@@ -71,18 +118,7 @@ export function generateTrainStation(seed) {
 
   // 5) 窗戶、平車的缺口：木板釘滿
   for (const w of TRAIN_WINDOWS) for (const c of trainWindowCells(w)) map.setBlock(c.x, c.y, B.BOARDS_6);
-  // 6) 擺設
+  // 6) 擺設；平車前面的拉桿（0.78）
   for (const p of TRAIN_PROPS) rect(p.x, p.y, p.x + p.w - 1, p.y + p.h - 1, (x, y) => map.setBlock(x, y, B.BED));
-
-  const s = TRAIN_SPAWNS[0];
-  return {
-    map,
-    spawn: { x: s.x + 0.5, y: s.y + 0.5 },
-    npcSpawns: [],
-    buildings: [],
-    landmarks: [{ name: STATION.name, x: (R.x0 + R.x1) / 2, y: R.y1 + 2 }],
-    // 殭屍模式用的窗戶（每一格一個）：外面的方向、哪一邊來的殭屍
-    zwindows: TRAIN_WINDOWS.flatMap((w) => trainWindowCells(w).map((c) => ({ x: c.x, y: c.y, out: OUT[w.side], side: w.side === 'n' ? 'north' : 'south' }))),
-    zsources: ZOMBIE_SOURCES,
-  };
+  map.setBlock(LEVER.x, LEVER.y, B.BED);
 }

@@ -114,7 +114,7 @@ test('投票：要等每個人都投了；一樣就照走；不一樣從大家�
   assert.equal(picks.size, 2, '兩邊都抽得到');
 });
 
-test('開車：燒那一段的燃料、霧也前進一站（差距不變）；燃料不夠就慢慢開（燃料歸零、霧多追近 2 站）；倒數完就換站', () => {
+test('開車：霧也前進一站（差距不變）；燃料在開車的路上才燒（0.78）；倒數完就換世界', () => {
   const w = createWorld(5, null, { map: TRAIN_MAP, players: 1 });
   const T = w.zm.train;
   T.phase = 'route';
@@ -124,20 +124,19 @@ test('開車：燒那一段的燃料、霧也前進一站（差距不變）；�
   const gap = T.run.col - T.run.mist;
   trainVote(w, w.players[0].id, ch.node);
   stepWorldMulti(w, idle(w));
-  assert.equal(T.run.fuel, fuel - ch.cost);
+  assert.equal(T.run.fuel, fuel, '投票的時候還沒燒');
   assert.equal(T.run.col + 1 - T.run.mist, gap, '霧和火車一起前進');
   for (let i = 0; i < SIM_HZ * (ROUTE.depart + 1); i++) stepWorldMulti(w, idle(w));
   assert.equal(T.swap, true);
-  // 沒燃料
+  // 沒燃料：還是開得走（提示燃料不夠），燒燃料、慢慢開在開車的時候算（train078）
   const v = createWorld(5, null, { map: TRAIN_MAP, players: 1 });
   Object.assign(v.zm.train, { phase: 'route' });
   v.zm.state = 'calm';
   v.zm.train.run.fuel = 0;
-  const m0 = v.zm.train.run.mist;
   trainVote(v, v.players[0].id, nextChoices(v.zm.train.run)[0].node);
   stepWorldMulti(v, idle(v));
-  assert.equal(v.zm.train.run.fuel, 0);
-  assert.equal(v.zm.train.run.mist, Math.min(v.zm.train.run.col + 1, m0 + ROUTE.crawlMist + 1));
+  assert.equal(v.zm.train.phase, 'depart');
+  assert.ok(v.events.some((e) => e.type === 'tvoted' && e.crawl === true), '提示燃料不夠');
 });
 
 test('休息站：休息全隊回五成生命；睡覺回滿、霧追近一站；補給站到站就拿燃料、木板', () => {
@@ -257,18 +256,29 @@ test('伺服器換站：守住 → 大家投票 → 開車 → 房主換世界�
     for (const k of [a, b]) k.say({ t: 'p' });
     tick(SIM_HZ);
   }
+  // 0.78：先開車（另一個世界），B 在路上還是死的；開到了才換到下一站
+  const wd = room.world;
+  assert.notEqual(wd, w1, '換到開車的世界');
+  assert.equal(wd.zm.train.phase, 'drive');
+  assert.equal(wd.players.find((p) => p.name === 'B').dead, true, '開車的路上還是死的');
+  wd.zm.train.drive.done = wd.zm.train.drive.dist - 0.01;
+  for (const k of [a, b]) k.say({ t: 'p' });
+  tick(2);
   const w2 = room.world;
-  assert.notEqual(w2, w1, '換了世界');
+  assert.notEqual(w2, wd, '換了世界');
   assert.equal(w2.zm.train.run.station, 1);
   assert.equal(w2.zm.train.run.col, 1);
   assert.equal(w2.zm.train.run.node, ch[0].node);
   assert.equal(room.seed, stationSeed(w2.zm.train.run));
   assert.equal(a.link.sess.stage, 'play', 'A 還在連線上');
   const wa = a.inbox.filter((m) => m.t === 'w');
-  assert.equal(wa.length, 2);
-  assert.equal(wa[1].st, 1, '換站的歡迎訊息');
-  assert.equal(wa[1].run.station, 1);
-  assert.equal(wa[1].id, a.link.sess.id);
+  assert.equal(wa.length, 3);
+  assert.equal(wa[1].st, 1, '開車的歡迎訊息');
+  assert.equal(wa[1].run.drive.to, ch[0].node);
+  assert.equal(wa[2].st, 1, '換站的歡迎訊息');
+  assert.equal(wa[2].run.station, 1);
+  assert.equal(wa[2].run.drive, undefined);
+  assert.equal(wa[2].id, a.link.sess.id);
   const pa2 = w2.players.find((p) => p.name === 'A');
   const pb2 = w2.players.find((p) => p.name === 'B');
   assert.equal(ammo(pa2), aAmmo, 'A 的子彈帶過來了');
@@ -338,8 +348,11 @@ test('審查後：換站之後一定會送身上的東西；不會跳「加入�
     for (const k of [a, b]) k.say({ t: 'p' });
     tick(SIM_HZ);
   }
+  room.world.zm.train.drive.done = room.world.zm.train.drive.dist - 0.01; // 0.78：開車的那一段直接開到
+  tick(2);
   const w2 = room.world;
   assert.notEqual(w2, w1);
+  assert.notEqual(w2.zm.train.phase, 'drive');
   const qa = w2.players.find((p) => p.name === '玩家');
   const qb = w2.players.find((p) => p.name === '玩家2');
   assert.equal(ammo(qa), 28, '活著的人帶自己的子彈');

@@ -2,7 +2,7 @@ import { Rng } from './rng.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE } from '../data/train.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -12,6 +12,8 @@ import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT } from '../data/train.j
 //   一站的流程（zm.train.phase）：fight 打屍群 → route 投票選下一站 → depart 倒數 → 換世界
 //     休息站：rest 投票（休息回五成／睡覺回滿、霧追近）→ route；補給站：到站就拿燃料、木板 → route
 //   投票：要等每個人（連著的、活著或死了的）都投了才會動；一樣就照走，不一樣就從大家的票裡抽一張
+//   0.78 開車：倒數完先換到「開車」的世界（run.drive = { to 開去哪一站, cost 這段路中速燒幾燃料, gear 檔位 }，phase drive），
+//     開到了再換到下一站的世界。燃料在開車的時候照檔位慢慢燒（可以有小數），燒完了只能慢慢開（霧多追近）。見 sim/traindrive.js
 
 export function newRun(seed) {
   return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0 };
@@ -19,7 +21,14 @@ export function newRun(seed) {
 
 // 這一站的世界用的種子
 export function stationSeed(run) {
-  return (Math.imul(run.seed ^ 0x9e3779b9, 31) + run.station * 104729 + run.col * 7919 + run.node * 131) >>> 0 || 1;
+  return (Math.imul(run.seed ^ 0x9e3779b9, 31) + run.station * 104729 + run.col * 7919 + run.node * 131 + (run.drive ? 977 + run.drive.to * 53 : 0)) >>> 0 || 1;
+}
+
+// 開車的那一段（0.78）：路有多長（格）、殭屍的強度、每開幾格出一隻（2 個人）
+export function driveOf(run) {
+  const cost = run.drive?.cost ?? 1;
+  const base = 2 + Math.floor(Math.max(0, run.col) / 3);
+  return { dist: cost * DRIVE.perCost, diff: base + 1, gap: DRIVE.gap * Math.max(0.6, 1 - DRIVE.gapCol * run.col) };
 }
 
 const routeCache = new Map(); // 最多留 16 張（伺服器開很久也不會越來越多）
@@ -125,15 +134,24 @@ export function cleanRun(r) {
   const m = routeMap(seed, 1);
   const node = int(r.node, 0, m.cols[col].length - 1, 0);
   const path = Array.isArray(r.path) ? r.path.slice(0, ROUTE.cols).map((v, c) => int(v, 0, (m.cols[c]?.length ?? 1) - 1, 0)) : [0];
-  return {
+  const fuel = Number.isFinite(r.fuel) ? Math.round(Math.max(0, Math.min(999, r.fuel)) * 10) / 10 : 0; // 0.78：開車的時候慢慢燒，有小數
+  const out = {
     seed, seg: 1, col, node, path: path.length ? path : [0],
-    mist: int(r.mist, -20, ROUTE.cols, col - ROUTE.startGap), fuel: int(r.fuel, 0, 999, 0), wood: int(r.wood, 0, 9999, 0), station: int(r.station, 0, 999, 0),
+    mist: int(r.mist, -20, ROUTE.cols, col - ROUTE.startGap), fuel, wood: int(r.wood, 0, 9999, 0), station: int(r.station, 0, 999, 0),
   };
+  // 0.78 開車的那一段：開去下一欄的第幾站（要是這一站接得到的；不然當成第一個）
+  const d = r.drive;
+  if (d && typeof d === 'object' && col < ROUTE.cols - 1) {
+    const ch = (m.links[col]?.[node] ?? []);
+    const hit = ch.find(([n]) => n === d.to) ?? ch[0];
+    if (hit) out.drive = { to: hit[0], cost: hit[1], gear: int(d.gear, 0, DRIVE.gears.length - 1, DRIVE.start) };
+  }
+  return out;
 }
 
 export function publicRun(run) {
   const { seed, seg, col, node, path, mist, fuel, wood, station } = run;
-  return { seed, seg, col, node, path: [...path], mist, fuel, wood, station };
+  return { seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, ...(run.drive ? { drive: { ...run.drive } } : {}) };
 }
 
 // ---------- 每個人的狀態（照名字；換站、離開又回來都用這個） ----------
@@ -162,7 +180,9 @@ export function uniqueName(world, name) {
 }
 
 // 照記下來的樣子還原（東西的編號重新給：每一站是新的世界，編號從頭算）。wake：換站了，死掉的人在床上醒來（兩成生命）
+// wake：死掉的人醒來（換到下一站；g.wake 是 false 的話不醒：開車的路上還是死的）
 export function applyPerson(world, p, g, wake = false) {
+  if (g.wake === false) wake = false;
   const items = [...g.weapons, g.melee, g.armor, g.helmet, g.backpack, ...g.inv, ...(g.secure ?? [])].filter(Boolean);
   for (const it of items) it.uid = world.nextUid++;
   Object.assign(p, { weapons: g.weapons, melee: g.melee, armor: g.armor, helmet: g.helmet, backpack: g.backpack, inv: g.inv, secure: g.secure ?? [], zkills: g.zkills, bleeding: g.bleeding, fracture: g.fracture, lastGun: g.lastGun ?? null });
@@ -174,7 +194,7 @@ export function applyPerson(world, p, g, wake = false) {
 
 // ---------- 一站的流程（zombies.js 的 tick 在 phase 不是 fight 的時候叫這裡） ----------
 
-const PHASES = ['fight', 'route', 'rest', 'depart', 'done', 'supply'];
+const PHASES = ['fight', 'route', 'rest', 'depart', 'done', 'supply', 'drive']; // 連線送的是第幾個（新的加在後面）
 export { PHASES as TRAIN_PHASES };
 
 function voters(world) {
@@ -227,18 +247,11 @@ export function trainPhaseTick(world, dt) {
   const o = nextChoices(T.run).find((q) => q.node === c);
   const run = T.run;
   T.next = c;
-  // 燒燃料；不夠就慢慢開（霧多追近一點）。開一站霧也前進一站（最多追到火車這一站）
-  let crawl = false;
-  if (run.fuel >= o.cost) run.fuel -= o.cost;
-  else {
-    run.fuel = 0;
-    crawl = true;
-    run.mist += ROUTE.crawlMist;
-  }
+  // 開一站霧也前進一站（最多追到火車這一站）。燃料在開車的時候才燒（0.78：照檔位；crawl：中速開不到，會沒燃料）
   run.mist = Math.min(run.col + 1, run.mist + 1);
   T.phase = 'depart';
   T.timer = ROUTE.depart;
-  world.events.push({ type: 'tvoted', c, u: same, cost: o.cost, crawl });
+  world.events.push({ type: 'tvoted', c, u: same, cost: o.cost, crawl: run.fuel < o.cost });
   autoPick(world); // 0.77.1：還沒選獎勵的自動拿子彈（提示放在「開車了」後面，背包滿了才看得到）
 }
 
@@ -382,7 +395,29 @@ function addStack(world, p, id, n) {
 export function nextRun(world) {
   const T = world.zm.train;
   const run = T.run;
-  return { ...publicRun(run), col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood };
+  const { drive, ...rest } = publicRun(run);
+  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood };
+}
+
+// 0.78 換世界的時候站在原地（火車在每一張地圖的位置都一樣）：活著、沒倒地的人記下位置
+export function keepSpot(p) {
+  return p && !p.dead && !p.downed && !p.result ? { x: p.x, y: p.y, angle: p.angle } : null;
+}
+export function placeAt(world, p, at) {
+  if (!p || !at || p.dead) return;
+  const b = world.map.getBlock(Math.floor(at.x), Math.floor(at.y));
+  if (b !== 0) return; // 擋住了（不應該發生）：照出生點
+  p.x = at.x;
+  p.y = at.y;
+  p.angle = at.angle;
+}
+
+// 0.78 換世界：站 → 開車（還在這一欄，run.drive 是要開去哪裡）；開車 → 下一站（nextRun）
+export function nextWorldRun(world) {
+  const T = world.zm.train;
+  if (T.run.drive) return nextRun(world);
+  const o = nextChoices(T.run).find((q) => q.node === T.next) ?? nextChoices(T.run)[0];
+  return { ...publicRun(T.run), wood: T.wood, drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start } };
 }
 
 // 換站：離開了的人的樣子（照名字；還在的人換站的時候各自帶自己的 personOf）

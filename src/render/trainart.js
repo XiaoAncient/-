@@ -3,7 +3,7 @@
 // 投影、牆腳的陰影、木紋、鉚釘、鏽。窗戶的木板會變（殭屍拆、玩家釘），另外畫在上面（boards）。
 // 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
 import { hash2 } from '../sim/rng.js';
-import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS } from '../data/train.js';
+import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER } from '../data/train.js';
 
 const T16 = 16;
 const OUT = '#0c0c0e';
@@ -1070,11 +1070,30 @@ function trainShadowArt(b) {
   for (const [x, y, w, h] of boxes) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) b.blend(x + 5 + i, y + 6 + j, '#05060a', 0.42);
 }
 
+// 0.78 平車前面的拉桿（換檔）：黃銅的桿子、紅色的握把，鋼索拉到車頭
+function leverArt(b) {
+  const x = lx(LEVER.x);
+  const y = ly(LEVER.y);
+  const right = lx(CARS.flat.x1 + 1) - 3;
+  for (let k = x + 12; k < right; k++) {
+    b.set(k, y + 9, '#1a1b1e');
+    b.set(k, y + 10, hash2(k, 3, 211) < 0.3 ? '#8a8f96' : '#5c6168');
+  }
+  b.rectA(x + 4, y + 7, 12, 8, '#000000', 0.4);
+  b.rect(x + 1, y + 5, 12, 9, OUT);
+  b.bevel(x + 2, y + 6, 10, 7, STEEL, 2);
+  for (const [rx, ry] of [[x + 3, y + 7], [x + 10, y + 7], [x + 3, y + 11], [x + 10, y + 11]]) b.set(rx, ry, STEEL[5]);
+  b.bar(x + 7, y + 9, x + 3, y - 1, 2.4, BRASS);
+  b.shade(x + 3, y - 1, 2.8, 2.8, [OUT]);
+  b.shade(x + 3, y - 1, 2.2, 2.2, ramp('#a8322a', 4));
+}
+
 function trainLayer(b) {
   trainShadowArt(b);
   livingWagon(b);
   gangwayArt(b, lx(CARS.gapA.x), lx(CARS.gapA.x + 1), true);
   flatcarArt(b);
+  leverArt(b);
   gangwayArt(b, lx(CARS.gapB.x), lx(CARS.gapB.x + 1), false);
   tender(b);
   b.rect(480, CY - 13, 9, 26, OUT);
@@ -1123,11 +1142,117 @@ function toCanvas(b) {
   return cv;
 }
 
+// ---------- 0.78 開車：往後捲的地面（可以無縫重複的一條，寬 GW；三種檔位糊的程度不一樣） ----------
+const GW = 1023; // 枕木 11 像素一根：93 根剛好接起來
+
+// 電線桿（上面的路邊）
+function pole(b, x, y) {
+  b.rectA(x + 3, y + 4, 4, 4, '#000000', 0.4);
+  b.bar(x - 9, y, x + 9, y, 2, WOOD);
+  b.shade(x, y, 2.6, 2.6, [OUT]);
+  b.shade(x, y, 2, 2, WOOD);
+}
+
+function bushArt(b, cx, cy, r, seed) {
+  const L = ramp('#243424', 6, 0.7, 0.3);
+  b.shade(cx + 5, cy + 6, r, r * 0.9, ['#0c100b'], 0, 0.5, seed);
+  for (let i = 0; i < 7; i++) {
+    const a = hash2(i, seed, 3) * Math.PI * 2;
+    const d = r * 0.5 * hash2(i, seed, 4);
+    b.shade(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r * 0.6, r * 0.58, L, 0, 0.6, seed + i);
+  }
+}
+
+// 水平方向的模糊（頭尾接起來）：行進方向的東西糊成一條一條
+function blurX(src, r) {
+  const out = new Buf(src.w, src.h);
+  const w = src.w;
+  const n = r * 2 + 1;
+  for (let y = 0; y < src.h; y++) {
+    const row = y * w * 4;
+    for (let c = 0; c < 3; c++) {
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += src.d[row + (((k % w) + w) % w) * 4 + c];
+      for (let x = 0; x < w; x++) {
+        out.d[row + x * 4 + c] = sum / n;
+        sum += src.d[row + ((x + r + 1) % w) * 4 + c] - src.d[row + (((x - r) % w) + w) % w * 4 + c];
+      }
+    }
+    for (let x = 0; x < w; x++) out.d[row + x * 4 + 3] = 255;
+  }
+  return out;
+}
+
+let groundCache = null;
+function driveGround(H) {
+  if (groundCache && groundCache.h === H) return groundCache.list;
+  const P = 120;
+  const raw = new Buf(GW + P, H);
+  const cy = TRACK_Y * T16;
+  grass(raw, 0, 0, GW + P, H);
+  ballast(raw, 0, (TOP - 1) * T16 - 4, GW + P, cy + 62);
+  // 路邊：草叢、樹（畫兩次：x 和 x + GW，頭尾接得起來）
+  for (let i = 0; i < 26; i++) {
+    const x = Math.floor(hash2(i, 1, 301) * GW);
+    const top = hash2(i, 2, 301) < 0.5;
+    const y = top ? 10 + hash2(i, 3, 301) * ((TOP - 4) * T16 - 20) : (TOP + 9) * T16 + hash2(i, 3, 301) * ((H - (TOP + 9) * T16) - 20);
+    const r = hash2(i, 4, 301) < 0.25 ? 14 + hash2(i, 5, 301) * 8 : 5 + hash2(i, 5, 301) * 4;
+    for (const dx of [0, GW]) bushArt(raw, x + dx, y, r, 400 + i);
+  }
+  for (let i = 0; i < 4; i++) for (const dx of [0, GW]) puddle(raw, Math.floor(hash2(i, 6, 301) * GW) + dx, (TOP + 12) * T16 + hash2(i, 7, 301) * 140, 10 + hash2(i, 8, 301) * 8, 4 + hash2(i, 9, 301) * 3);
+  // 頭尾接起來：最前面 P 像素慢慢換成最後面的
+  const base = new Buf(GW, H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < GW; x++) {
+      const i = (y * base.w + x) * 4;
+      const a = (y * raw.w + x) * 4;
+      if (x >= P) {
+        for (let c = 0; c < 4; c++) base.d[i + c] = raw.d[a + c];
+        continue;
+      }
+      const t = x / P;
+      const b2 = (y * raw.w + x + GW) * 4;
+      for (let c = 0; c < 3; c++) base.d[i + c] = raw.d[b2 + c] + (raw.d[a + c] - raw.d[b2 + c]) * t;
+      base.d[i + 3] = 255;
+    }
+  }
+  track(base, 0, GW, cy, true, false);
+  for (let i = 0; i < 6; i++) pole(base, Math.round((i * GW) / 6) + 30, (TOP - 3) * T16);
+  // 三種檔位（慢／中／快）糊的程度；鋼軌、電線跟行進方向平行，不會糊
+  const list = [2, 6, 12].map((r) => {
+    const v = blurX(base, r);
+    track(v, 0, GW, cy, false, true);
+    const wy = (TOP - 3) * T16;
+    for (let x = 0; x < GW; x++) {
+      for (const [dy, c] of [[-8, '#1c1d20'], [8, '#1c1d20']]) {
+        const sag = Math.sin(((((x - 30) % (GW / 6)) + GW / 6) % (GW / 6) / (GW / 6)) * Math.PI) * 5;
+        v.set(x, wy + dy + sag, c);
+        v.blend(x + 2, wy + dy + sag + 4, '#000000', 0.25);
+      }
+    }
+    return toCanvas(v);
+  });
+  groundCache = { h: H, list };
+  return list;
+}
+
 // 整張地圖的圖（renderer.js 的 setWorld 叫一次）：{ canvas, boards: { h: [0～6 片], v: [...] } }
+//   0.78 開車的時候：canvas 只有火車（外面透明），ground 是往後捲的地面（三種檔位）
 export function buildTrainArt(world) {
   const W = world.map.w * T16;
   const H = world.map.h * T16;
   const b = new Buf(W, H);
+  const driving = Boolean(world.zm?.train?.drive);
+  if (driving) {
+    b.ox = TRAIN_DX;
+    b.oy = TRAIN_DY;
+    trainLayer(b);
+    return {
+      canvas: toCanvas(b),
+      ground: driveGround(H),
+      boards: { h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true)) },
+    };
+  }
   stationLayer(b, W, H);
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;

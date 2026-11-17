@@ -93,6 +93,11 @@ const S = {
   tvoted: { c: 'n', u: 'bool', cost: 'n', crawl: 'bool', rest: 'bool' }, // 火車模式（0.77）：投票決定了（u：大家都一樣；不然是抽的）
   treward: { fuel: 'n', wood: 'n', supply: 'bool' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的
   tpick: { ground: 'bool', auto: 'bool', id: 'id', k: 'n', n: 'n' }, // 火車模式（0.77.1）：獎勵畫面誰選了什麼
+  tkick: { id: 'id', x: 'pos', y: 'pos', hit: 'bool', heavy: 'bool' }, // 火車模式（0.78）：F 踹（hit 踹到了；heavy 重屍踹不動）
+  tgear: { g: 'n', by: 'id' }, // 火車模式（0.78）：換檔
+  tfuelOut: {}, // 火車模式（0.78）：開到一半燃料燒完了
+  tdebris: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：開太快，樹枝打掉一片木板
+  tsmash: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：車頭撞飛一隻
   zover: { won: 'n', round: 'n', train: 'bool' },
   zpts: { id: 'id', n: 'pts' },
   zboard: { x: 'pos', y: 'pos', n: 'n', fix: 'bool' },

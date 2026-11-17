@@ -229,7 +229,7 @@ export function drawRouteMap(ctx, view) {
   ctx.fillRect(0, 0, RW, 20);
   const gap = run.col - run.mist;
   text('燃料', 8, 5, '#a89c84');
-  text(String(view.fuel), 34, 5);
+  text(String(Math.round(view.fuel * 10) / 10), 34, 5); // 0.78：開車的時候慢慢燒，有小數
   text('木板', 64, 5, '#a89c84');
   text(String(view.wood), 90, 5);
   text(`第 ${run.station + 1} 站`, 124, 5, '#c8b890');
@@ -285,7 +285,7 @@ export function drawRouteMap(ctx, view) {
           : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]
             : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
               : o.type === 'end' ? [['終點站：四波，守住就通關', '#ff9a70']] : []),
-        [view.fuel >= o.cost ? `燃料 −${o.cost}` : `燃料不夠：慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
+        [view.fuel >= o.cost ? `燃料 −${o.cost}（中速；慢速一半、快速兩倍）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
       ];
       const w = Math.max(...lines.map(([s]) => ctx.measureText(s).width)) + 14;
       const h = lines.length * 13 + 8;

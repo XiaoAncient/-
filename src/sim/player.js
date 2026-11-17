@@ -16,6 +16,7 @@ import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
+import { trainKick } from './traindrive.js';
 import { heistUse, heistHold, placeDeploy, throwBag, heistSelfRevive } from './heist.js';
 import { maskUp } from './stealth.js';
 import { tasing } from './copspecial.js';
@@ -104,7 +105,8 @@ export function updatePlayer(world, p, rawInput, dt) {
   // 搶劫模式（0.64）：背著贓款袋的時候 G 是丟袋子。0.66：沒戴面具不能丟東西、放部署物（M 戴面具）
   const bare = Boolean(world.hs) && !p.hsMasked;
   if (world.hs && input.maskPressed) maskUp(world, p);
-  if (input.throw && world.hs && p.hsBag !== null && input.throw === 'frag') throwBag(world, p, input.aimX, input.aimY);
+  if (input.throw === 'smoke' && world.zm?.train) trainKick(world, p); // 0.78 火車模式：F 是把扒在窗戶上的殭屍踹下去（沒有煙霧彈）
+  else if (input.throw && world.hs && p.hsBag !== null && input.throw === 'frag') throwBag(world, p, input.aimX, input.aimY);
   else if (input.throw && !bare) throwItem(world, p, input.throw, input.aimX, input.aimY);
   if (input.placePressed && world.zm) placeTurret(world, p); // 殭屍模式：B 放機槍塔
   if (input.placePressed && world.hs && !bare) placeDeploy(world, p); // 搶劫模式：B 放部署物（醫療包、彈藥包、砲塔、干擾器）
@@ -196,7 +198,7 @@ export function updatePlayer(world, p, rawInput, dt) {
         startGenerator(world, p);
       } else if (t && t.kind === 'portal') {
         usePortal(world, p, t.portal);
-      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret' || t.kind === 'zfix' || t.kind === 'zfuel' || t.kind === 'zup' || t.kind === 'ztrap' || t.kind === 'zlamp')) {
+      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret' || t.kind === 'zfix' || t.kind === 'zfuel' || t.kind === 'zup' || t.kind === 'ztrap' || t.kind === 'zlamp' || t.kind === 'tlever')) {
         zombieUse(world, p, t);
       } else if (t && t.kind.startsWith('hs')) {
         heistUse(world, p, t); // 搶劫模式：撿袋子、門禁卡、門禁門、醫療包、彈藥包

@@ -1,4 +1,5 @@
 import { ATTACHMENTS, WEAPONS, MELEE, MEDS, ITEMS } from './data/items.js';
+import { gearOf } from './sim/traindrive.js';
 import { SOUNDPROOF, F } from './sim/tiles.js';
 import { angleDiff, lineClear } from './sim/visibility.js';
 import { playerHearMul } from './sim/noise.js';
@@ -635,6 +636,8 @@ export class Sound {
       else if (ev.type === 'hsTase') this.taserZap(world, ev, p);
       else if (ev.type === 'hsCloak') this.cloakerCharge(world, ev, p);
       else if (ev.type === 'hsKick') this.cloakerKick(world, ev, p);
+      else if (ev.type === 'tkick' || ev.type === 'tsmash') this.cloakerKick(world, ev, p); // 0.78 火車模式：踹下車、車頭撞飛
+      else if (ev.type === 'tgear') this.gearShift();
       else if (ev.type === 'hsShield') { if (++shields <= 3) this.shieldPing(world, ev, p); }
       else if (ev.type === 'hsTrade') this.cardBeep();
       else if (ev.type === 'hsScream') this.civScream(world, ev, p);
@@ -1903,6 +1906,18 @@ export class Sound {
         sc.droneLp.frequency.setTargetAtTime(busy ? 420 : 220, t, 2);
       }
     }
+    // 0.78 火車模式開車：車輪「喀噹、喀噹」（越快越密）、隆隆聲和風照檔位
+    if (sc.name === 'trainDrive' && world.zm?.train?.drive) {
+      const T = world.zm.train;
+      const speed = gearOf(T).speed;
+      if (sc.rumble) sc.rumble.g.gain.setTargetAtTime(0.18 + speed * 0.035, this.ctx.currentTime, 0.8);
+      if (sc.wind && !this.indoor) sc.wind.gain.setTargetAtTime(0.12 + speed * 0.04, this.ctx.currentTime, 0.8);
+      this.clackT = (this.clackT ?? 0) - dt;
+      if (this.clackT <= 0 && T.phase === 'drive' && !world.zm.over) {
+        this.clackT = 3.4 / speed;
+        this.railClack(this.indoor ? 0.6 : 1);
+      }
+    }
     // 隨機的遠處聲音
     for (const ev of sc.events) {
       ev.t -= dt;
@@ -2032,6 +2047,11 @@ export class Sound {
         sc.nodes.push(o);
       }
       sc.events.push({ fn: 'farMoan', every: [4, 11], t: 3, busy: true }, { fn: 'thunder', every: [40, 80], t: rnd(20, 40) });
+    } else if (name === 'trainDrive') {
+      // 0.78 火車模式開車：風（開得越快越大）、車底的隆隆聲；車輪壓過鐵軌接縫的「喀噹」在 update 裡照速度打拍子
+      wind(0.3, 900);
+      sc.rumble = loop(this.brown, 'lowpass', 150, 0, 0.3);
+      sc.events.push({ fn: 'farMoan', every: [5, 12], t: 4, busy: true });
     }
     return sc;
   }
@@ -2142,6 +2162,23 @@ export class Sound {
     this.voice(s, { ...set, f0: pick(set.f0), dur: pick(set.dur), vol: set.vol * 0.35 }, 0, this.ambBus);
   }
 
+  // 0.78 火車的車輪壓過鐵軌接縫：「喀噹—喀噹」（前後兩組輪子）
+  railClack(k = 1) {
+    const s = { vol: 1, pan: 0, wet: 0.05 };
+    for (const at of [0, 0.11]) {
+      this.noise2(s, { dur: 0.06, vol: 0.16 * k, filter: 'bandpass', freq: 1800, q: 1.2, at, bus: this.ambBus });
+      this.tone(s, 'sine', 120, 70, 0.08, 0.1 * k, 400, at, this.ambBus);
+    }
+  }
+
+  // 換檔：拉桿「喀」一聲、蒸汽「嘶」
+  gearShift() {
+    const s = { vol: 1, pan: 0, wet: 0.1 };
+    this.noise2(s, { dur: 0.05, vol: 0.4, filter: 'bandpass', freq: 2400, q: 2 });
+    this.tone(s, 'square', 220, 180, 0.06, 0.08, 1200);
+    this.noise2(s, { dur: 0.7, attack: 0.05, vol: 0.18, filter: 'highpass', freq: 3000, at: 0.08 });
+  }
+
   thunder(pan) {
     const s = { ...this.amb(pan, 0.6), cutoff: 700 };
     this.noise2(s, { dur: 3, attack: 0.3, vol: 0.5, freq: 400, buf: this.brown, bus: this.ambBus });
@@ -2158,6 +2195,7 @@ export class Sound {
 // 這個世界用哪一套背景音
 export function sceneOf(world) {
   if (world.safehouse) return 'safe';
+  if (world.zm?.train?.drive) return 'trainDrive'; // 0.78 火車模式開車：車輪、隆隆聲、風
   if (world.zm) return 'zombie';
   return ['forest', 'mine', 'city'].includes(world.mapId) ? world.mapId : 'forest';
 }

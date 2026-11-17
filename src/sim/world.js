@@ -63,7 +63,7 @@ export function emptyInput() {
 // opts.def：不在地圖清單裡的地圖（測試房間，src/sim/testroom.js；配 custom 用）。連線收到的 id 永遠變不成它
 export function createWorld(seed, custom, opts = {}) {
   const mapId = opts.def ? opts.def.id : cleanMapId(opts.map);
-  const gen = custom ?? generateFor(mapId, seed);
+  const gen = custom ?? generateFor(mapId, seed, { run: opts.run ?? null });
   gen.map.trackChanges = true;
   const world = {
     seed,

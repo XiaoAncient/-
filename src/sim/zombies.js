@@ -20,8 +20,9 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS } from '../data/train.js';
-import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin } from './trainrun.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER } from '../data/train.js';
+import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf } from './trainrun.js';
+import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -357,15 +358,28 @@ export function setupZombies(world, gen = null, run = null) {
     train: train ? trainState(world, gen, run) : null,
   };
   if (!train) world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
-  else if (world.zm.train.phase !== 'fight') {
+  else if (world.zm.train.phase === 'drive') {
+    // 0.78 開車：一開車殭屍就追過來（強度照第幾欄）
+    world.zm.state = 'active';
+    world.zm.timer = 0;
+    world.zm.round = driveOf(world.zm.train.run).diff;
+    world.zm.blastMul = blastMul(world.zm.round);
+  } else if (world.zm.train.phase !== 'fight') {
     world.zm.state = 'calm'; // 休息站、補給站：沒有屍群
     world.zm.timer = 0;
   }
 }
 
 function trainState(world, gen, run) {
-  const r = run ? { ...run, path: [...run.path] } : newRun(world.seed);
+  const r = run ? { ...run, path: [...run.path], ...(run.drive ? { drive: { ...run.drive } } : {}) } : newRun(world.seed);
   const station = stationOf(r);
+  // 0.78 開車的世界：還在這一欄（station 是剛離開的那一站），開到了換到 drive.to
+  if (r.drive) {
+    return {
+      wave: 0, waves: 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] },
+      run: r, station, fight: null, misty: false, phase: 'drive', votes: {}, timer: 0, next: r.drive.to, swap: false, gone: null, drive: driveState(r),
+    };
+  }
   const fight = station.type === 'rest' || station.type === 'supply' ? null : fightOf(r);
   return {
     wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] },
@@ -599,6 +613,7 @@ function notice(world, p, text) {
 export function zombieUse(world, p, t) {
   const zm = world.zm;
   if (!zm || zm.over || p.dead || p.downed) return;
+  if (t.kind === 'tlever') return void trainLever(world, p); // 0.78 火車模式：換檔
   if (t.kind === 'zbuy') {
     const wb = WALL_BUYS[t.i];
     if (!wb) return;
@@ -953,9 +968,11 @@ function tick(world, dt) {
     return;
   }
   if (world.players.every((p) => p.dead || p.result)) {
-    if (zm.train && zm.train.phase !== 'fight') return trainPhaseTick(world, dt); // 0.77 火車模式：打完之後只剩死掉的人：不算全滅，照樣投票、開車（下一站醒來）
+    // 0.77 火車模式：打完之後只剩死掉的人：不算全滅，照樣投票、開車（下一站醒來）。0.78：開車的路上全死了就是全滅
+    if (zm.train && zm.train.phase !== 'fight' && zm.train.phase !== 'drive') return trainPhaseTick(world, dt);
     return gameOver(world, false);
   }
+  if (zm.train?.phase === 'drive') return driveTick(world, dt); // 0.78 火車模式：開車（往前開、燒燃料、殭屍追上來）
   if (zm.train && zm.train.phase !== 'fight') return trainPhaseTick(world, dt); // 0.77 火車模式：投票、開車、休息站、補給站
   if (zm.state === 'pre' || zm.state === 'break') {
     zm.timer -= dt;
@@ -1139,7 +1156,7 @@ function gameOver(world, won) {
     p.result = T
       ? {
         killer: '', weapon: '', rarity: 'common', zombies: true, train: true,
-        title: won ? `${T.run.seg === 1 ? '第一段' : '這一段'}通關！開到了${T.station.name}` : `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站、第 ${T.wave} 波）`,
+        title: won ? `${T.run.seg === 1 ? '第一段' : '這一段'}通關！開到了${T.station.name}` : T.drive ? `全隊倒在開往${T.drive.toName}的路上（第 ${T.run.station + 1} 站之後）` : `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站、第 ${T.wave} 波）`,
         reason: won ? `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。下一段（市區線）還在做。` : `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。`,
       }
       : {
@@ -1321,6 +1338,13 @@ function spawnOne(world) {
     sx = c.x + 0.5;
     sy = c.y + 0.5;
   }
+  spawnHordeAt(world, type, w, sx, sy, S);
+  return true;
+}
+
+// 在 (x, y) 出一隻往窗戶 w 走的殭屍（S：特殊回合的倍率）。0.78 火車模式開車的時候也用（traindrive.js）
+export function spawnHordeAt(world, type, w, sx, sy, S = null) {
+  const zm = world.zm;
   const e = addEntity(world, combatant(makeBeast(type, { x: sx, y: sy, angle: Math.atan2(-w.dy, -w.dx) }, zm.rng)));
   const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type] * (S?.hp ?? 1)));
   Object.assign(e, {
@@ -1329,7 +1353,7 @@ function spawnOne(world) {
   });
   traits(e, type);
   e.speed = e.baseSpeed = Math.min(S?.maxSpeed ?? Infinity, speedFor(type, zm.rng, zm.round) * (S?.speed ?? 1)); // 爆屍回合：走得比較快
-  return true;
+  return e;
 }
 
 // 跳屍回合：直接出現在開著的區域裡（離每個人 9 格以上），像從天花板掉下來
@@ -1669,6 +1693,7 @@ function silentWander(world, e, dt) {
 export function updateZombie(world, e, dt) {
   const zm = world.zm;
   if (e.dead || e.despawn || !zm) return;
+  if (zm.train?.phase === 'drive' && driveZombie(world, e, dt)) return; // 0.78 火車模式開車：被踹下去的、追不上的被甩在後面
   const def = ENEMIES[e.type];
   if (def.cloak) e.cloaked = cloaked(world, e, def);
   e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? e.zslowMul ?? FLAME.slow.mul : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢（Boss 少一點）
@@ -2608,6 +2633,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   const zm = world.zm;
   const lamp = zm?.ot?.lamp;
   if (lamp && lamp.cx === x && lamp.cy === y) return { kind: 'zlamp', x, y }; // 加班回合：朱老師的燈
+  if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl) }; // 0.78 火車模式：換檔的拉桿
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0 };
   if (b === B.WALLBUY) {
     const i = WALL_BUYS.findIndex((g) => g.x === x && g.y === y);

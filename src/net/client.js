@@ -11,6 +11,7 @@ import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
 import { cleanRun, TRAIN_PHASES, REWARD_KINDS } from '../sim/trainrun.js';
+import { DRIVE } from '../data/train.js';
 import { ROUTE } from '../data/train.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
@@ -506,7 +507,7 @@ function applyZombies(world, z) {
     T.wood = Math.max(0, Math.min(9999, int(z.tn[2], 0)));
     // 0.77：進行到哪裡、燃料、霧、開車倒數、投票、決定去哪一站
     T.phase = TRAIN_PHASES[int(z.tn[3], -1)] ?? T.phase;
-    T.run.fuel = Math.max(0, Math.min(999, int(z.tn[4], T.run.fuel)));
+    T.run.fuel = Math.round(Math.max(0, Math.min(999, num(z.tn[4], T.run.fuel))) * 10) / 10; // 0.78：開車的時候慢慢燒，有小數
     T.run.mist = Math.max(-20, Math.min(ROUTE.cols, int(z.tn[5], T.run.mist)));
     T.timer = Math.max(0, Math.min(60, num(z.tn[6])));
     T.votes = {};
@@ -520,6 +521,13 @@ function applyZombies(world, z) {
       const opts = (Array.isArray(r[4]) ? r[4].slice(0, 3) : []).filter((o) => Array.isArray(o) && Number.isInteger(o[0]) && REWARD_KINDS[o[0]] && Number.isInteger(o[1])).map((o) => ({ k: REWARD_KINDS[o[0]], n: Math.max(0, Math.min(999, o[1])) }));
       const pick = int(r[3], -1);
       T.rewards[r[0]] = { dead: r[1] === 1, bandage: r[2] === 1, pick: pick >= 0 && pick < opts.length ? pick : null, opts };
+    }
+    // 0.78 開車：檔位、開了多遠、燃料燒完了（開去哪裡、路多長是歡迎訊息的 run.drive 算的）
+    const dv = z.tn[10];
+    if (T.drive && Array.isArray(dv)) {
+      T.drive.gear = Math.max(0, Math.min(DRIVE.gears.length - 1, int(dv[0], T.drive.gear)));
+      T.drive.done = Math.max(0, Math.min(T.drive.dist, num(dv[1], T.drive.done)));
+      T.drive.crawl = dv[2] === 1;
     }
   }
   // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火、等級（不認得：1）

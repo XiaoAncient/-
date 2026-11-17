@@ -21,7 +21,8 @@ import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
 import { TrainUi } from './ui/trainui.js';
-import { trainVote, trainPick, stationWin, nextRun, personOf, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
+import { gearOf, driveLeft } from './sim/traindrive.js';
+import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, personOf, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
 import { buildIcons } from './render/icons.js';
@@ -738,6 +739,12 @@ async function startTrainSolo() {
     for (let c = 0; c < col; c++) run.path.push(m.links[c][run.path[c]][0][0]);
     Object.assign(run, { col, node: run.path[col], station: col, mist: col - (params.has('tgap') ? Number(params.get('tgap')) : 3) });
   }
+  // 0.78 測試網址：tdrive=檔位（0 慢、1 中、2 快）：從開車的那一段開始（開往下一欄的第一站）
+  if (params.has('tdrive')) {
+    run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
+    const to = nextChoices(run)[0];
+    run.drive = { to: to.node, cost: to.cost, gear: Math.max(0, Math.min(2, Number(params.get('tdrive')) || 0)) };
+  }
   world = createWorld(randomSeed(), null, { map: TRAIN_MAP, ...(run ? { run } : {}) });
   zombieStart();
   enterRaid('solo');
@@ -750,16 +757,22 @@ function onTrainStation() {
   hud.reset();
   trainUi.reset();
   const st = world.zm?.train?.station;
-  if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}`, st.misty ? '#ff9a70' : '#f0a070', 4);
+  const D = world.zm?.train?.drive;
+  if (D) {
+    // 0.78 開車了
+    const g = gearOf(world.zm.train);
+    hud.toast(`開車了：開往${D.toName}（${g.name}速，大約 ${Math.ceil(driveLeft(world.zm.train))} 秒）　F 把扒窗戶的殭屍踹下去　平車前面的拉桿按 E 換檔`, '#f0c070', 6);
+  } else if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}`, st.misty ? '#ff9a70' : '#f0a070', 4);
   if (state === 'playing' && !world.player.dead) input.requestLock();
 }
 
 // 單人測試的換站（連線的時候是房主換：net/host.js 的 nextStation）：照名字帶著東西，死掉的人醒來
 function localNextStation() {
   const old = world;
-  const run = nextRun(old);
+  const run = nextWorldRun(old); // 0.78：站 → 開車 → 下一站
   world = createWorld(stationSeed(run), null, { map: TRAIN_MAP, run, players: 0 });
-  world.player = addPlayer(world, { name: old.player.name, trainRec: personOf(old.player) });
+  world.player = addPlayer(world, { name: old.player.name, trainRec: { ...personOf(old.player), wake: !run.drive } });
+  placeAt(world, world.player, keepSpot(old.player)); // 站在原地
   world.events.length = 0;
   onTrainStation();
 }

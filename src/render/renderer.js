@@ -2,6 +2,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt } from './trainart.js';
+import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
 const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG || i === B.PLANTER || i === B.TELLER ? 0 : v));
@@ -147,6 +148,7 @@ export class Renderer {
     // 火車模式（0.76）：整張地圖先畫成一張大圖（render/trainart.js）；窗戶的木板另外畫（直的牆上是橫的木板）
     this.trainArt = world.mapDef?.train ? buildTrainArt(world) : null;
     this.trainVert = new Set((world.mapDef?.train ? world.zm?.windows ?? [] : []).filter((w) => w.dx !== 0).map((w) => w.y * world.map.w + w.x));
+    this.driveScroll = null; // 0.78 開車：地面捲了多少像素（每一幀照速度往前推，再慢慢對齊房主送來的路程）
     this.look = { x: 0, y: 0 };
     this.fx.reset();
     this.pings.reset();
@@ -473,6 +475,7 @@ export class Renderer {
     // 1) 地面與牆
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    if (this.trainArt?.ground) this.drawDriveGround(ox, oy, frameDt); // 0.78 火車模式開車：往後捲的地面（火車畫在上面的區塊裡）
     const cs = CHUNK * TILE;
     for (let cy = Math.floor(oy / cs); cy <= Math.floor((oy + VIEW_H) / cs); cy++) {
       for (let cx = Math.floor(ox / cs); cx <= Math.floor((ox + VIEW_W) / cs); cx++) {
@@ -2087,6 +2090,31 @@ export class Renderer {
     const sx = -(((ox * 0.6 + t * 9) % N) + N) % N;
     const sy = -(((oy * 0.6 + t * 2) % N) + N) % N;
     for (let y = sy; y < VIEW_H; y += N) for (let x = sx; x < VIEW_W; x += N) ctx.drawImage(this.mistTex, x, y, N, N);
+    ctx.restore();
+  }
+
+  // 火車模式開車（0.78）：地面一直往後捲（可以無縫重複的一條；檔位越快越糊）。只畫在地圖的範圍裡
+  drawDriveGround(ox, oy, frameDt) {
+    const world = this.world;
+    const T = world.zm?.train;
+    const D = T?.drive;
+    if (!D) return;
+    const g = gearOf(T);
+    const target = D.done * TILE;
+    if (this.driveScroll === null || Math.abs(target - this.driveScroll) > 48) this.driveScroll = target;
+    else {
+      if (!world.zm.over && T.phase === 'drive') this.driveScroll += g.speed * TILE * Math.min(0.1, frameDt);
+      this.driveScroll += (target - this.driveScroll) * Math.min(1, 3 * frameDt);
+    }
+    const strip = this.trainArt.ground[D.crawl ? 0 : Math.max(0, Math.min(2, D.gear))];
+    const W = strip.width;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-ox, -oy, world.map.w * TILE, world.map.h * TILE);
+    ctx.clip();
+    const s = Math.round(this.driveScroll + ox);
+    for (let x = -(((s % W) + W) % W); x < VIEW_W; x += W) ctx.drawImage(strip, x, -oy);
     ctx.restore();
   }
 
