@@ -20,6 +20,8 @@ import { powerOn } from './sim/power.js';
 import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
+import { TrainUi } from './ui/trainui.js';
+import { trainVote, nextRun, personOf, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
 import { buildIcons } from './render/icons.js';
@@ -178,6 +180,15 @@ let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
 const predictor = new Predictor(); // 連線時自己的角色先動（0.53）
 let predSeq = -1; // 上次對齊的是第幾則畫面狀態
 const shop = new ShopUI(document.getElementById('shop'), icons);
+// 火車模式（0.77）：路線圖、投票（點了就投：連線送給房主，單人測試直接投）
+const trainUi = new TrainUi(stage, {
+  onVote: (c) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendVote(c);
+    else trainVote(world, world.player.id, c);
+    sound.ui('click');
+  },
+});
 shop.onSay = (bad) => sound.ui(bad ? 'err' : 'ok'); // 商人、工作檯做完一件事：成功、不行的聲音
 shop.onField = (a) => inv.queue.push(a); // 野外的裝彈台（0.57）：做子彈的指令跟著這一步的輸入送出去（連線時房主檢查）
 shop.mapImage = mapImage; // 地圖桌：每張地圖的總覽圖
@@ -711,9 +722,39 @@ async function startTrainSolo() {
   if (mode !== 'safe' || !profile) return;
   cancelPendingJoin();
   if (net) return;
-  world = createWorld(randomSeed(), null, { map: TRAIN_MAP });
+  // 測試網址：tcol=第幾欄（tseed 路線圖的種子、tgap 霧還差幾站）：從這一趟的那一站開始（走過的路照第一條連線）
+  let run = null;
+  if (params.has('tcol')) {
+    run = newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
+    const m = routeMap(run.seed);
+    const col = Math.max(0, Math.min(m.cols.length - 1, Number(params.get('tcol')) || 0));
+    for (let c = 0; c < col; c++) run.path.push(m.links[c][run.path[c]][0][0]);
+    Object.assign(run, { col, node: run.path[col], station: col, mist: col - (params.has('tgap') ? Number(params.get('tgap')) : 3) });
+  }
+  world = createWorld(randomSeed(), null, { map: TRAIN_MAP, ...(run ? { run } : {}) });
   zombieStart();
   enterRaid('solo');
+}
+
+// 火車模式（0.77）：開到下一站了（新的世界）：畫面、介面跟著換
+function onTrainStation() {
+  renderer.setWorld(world);
+  hud.setWorld(world);
+  hud.reset();
+  trainUi.reset();
+  const st = world.zm?.train?.station;
+  if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}`, st.misty ? '#ff9a70' : '#f0a070', 4);
+  if (state === 'playing' && !world.player.dead) input.requestLock();
+}
+
+// 單人測試的換站（連線的時候是房主換：net/host.js 的 nextStation）：照名字帶著東西，死掉的人醒來
+function localNextStation() {
+  const old = world;
+  const run = nextRun(old);
+  world = createWorld(stationSeed(run), null, { map: TRAIN_MAP, run, players: 0 });
+  world.player = addPlayer(world, { name: old.player.name, trainRec: personOf(old.player) });
+  world.events.length = 0;
+  onTrainStation();
 }
 
 // 離開殭屍模式：直接回安全屋（存檔本來就沒動）
@@ -1057,11 +1098,17 @@ function joinServer(i, room = null, squad = false, back = false) {
       return;
     }
     menu.setLobby(null);
+    // 火車模式（0.77）：換站（房主換了世界）
+    c.onStation = (w) => {
+      if (net !== c || mode !== 'net') return;
+      world = w;
+      onTrainStation();
+    };
     // 殭屍模式（0.76 火車模式也是）：不算出發（存檔不標記、裝備不會少），安全屋的東西先存起來
     if (w.zm) {
       await saveProfile(true);
       if (net !== c) return;
-      world = w;
+      world = c.world ?? w; // 0.77 火車模式：存檔的時候剛好換站了：用新的那一站
       zombieStart();
       const what = w.zm.train ? `火車模式：${MAPS[w.mapId]?.name ?? ''}` : '殭屍模式';
       enterRaid('net', hosting ? `${what}　你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}` : `${what}：連線中，遊戲不會暫停`);
@@ -1256,15 +1303,15 @@ function giveUp() {
 // 滑鼠鎖定被放開（按 ESC）：遊戲中又不是因為開面板，就暫停
 input.onLockChange = (locked) => {
   // 鎖定晚到（這時已經又開了背包、暫停或死亡）：馬上放開，不然游標不見、點不到介面
-  if (locked && (state !== 'playing' || inv.open || shop.open || world.player.dead)) {
+  if (locked && (state !== 'playing' || inv.open || shop.open || trainUi.open || world.player.dead)) {
     input.releaseLock();
     return;
   }
-  if (!locked && state === 'playing' && !inv.open && !shop.open && !world.player.dead) pause();
+  if (!locked && state === 'playing' && !inv.open && !shop.open && !trainUi.open && !world.player.dead) pause();
 };
 // 遊戲中滑鼠沒鎖住（例如剛關背包時瀏覽器拒絕重鎖）：點一下畫面就重新鎖定，這一下不會開槍
 canvas.addEventListener('mousedown', () => {
-  if (state === 'playing' && !inv.open && !shop.open && !input.locked && !world.player.dead) {
+  if (state === 'playing' && !inv.open && !shop.open && !trainUi.open && !input.locked && !world.player.dead) {
     const usable = input.lockUsable;
     input.requestLock();
     if (usable) input.suppressFireUntilRelease(); // 鎖不起來（不支援或一直被拒絕）時，點擊就直接開槍
@@ -1453,6 +1500,19 @@ window.addEventListener('keydown', (e) => {
     if (state === 'playing') input.requestLock();
     return;
   }
+  // 火車模式（0.77）：M 打開、關掉路線圖（投票、開車的時候）；ESC 先關路線圖
+  if (e.code === 'KeyM' && state === 'playing' && world.zm?.train && !inv.open && !shop.open) {
+    trainUi.toggle();
+    if (trainUi.open) input.releaseLock();
+    else if (!world.player.dead) input.requestLock();
+    input.consume(e.code);
+    return;
+  }
+  if (e.code === 'Escape' && state === 'playing' && trainUi.open) {
+    trainUi.close();
+    if (!world.player.dead) input.requestLock();
+    return;
+  }
   // 背包（沒在搜刮時）：E 也可以關（在搜刮時按 E 是停止搜刮，背包跟著關）
   if (e.code === 'KeyE' && state === 'playing' && inv.open && world.player.looting === null) {
     inv.closeAll();
@@ -1605,8 +1665,8 @@ function startLoop() {
     // 連線中：暫停選單開著時遊戲照樣進行（只是站著不動）
     const running = state === 'playing' || state === 'dead' || state === 'spectate' || (mode === 'net' && state === 'paused');
     if (running) {
-      input.uiOpen = inv.open || shop.open;
-      input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open;
+      input.uiOpen = inv.open || shop.open || trainUi.open;
+      input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open || trainUi.open;
       // 連線：收到新的畫面狀態了，自己的角色從房主算的位置對齊，再把房主還沒處理的輸入走一次（0.53）
       if (mode === 'net' && world.mirror && world.snapSeq !== predSeq) {
         predSeq = world.snapSeq;
@@ -1700,6 +1760,15 @@ function startLoop() {
     world.viewer = (state === 'spectate' || zdead) && world.watch ? world.byId.get(world.watch.id) ?? null : null;
     renderer.pingWheel = state === 'playing' && !uiOpen ? input.pingWheel() : null;
     renderer.render(running ? alpha : 1, running ? dt : 0, mouse, debug);
+    // 火車模式（0.77）：路線圖、投票；單人測試開到下一站（換世界）
+    guard(() => {
+      if (world.zm?.train && state !== 'title') {
+        const wasOpen = trainUi.open;
+        trainUi.update(world);
+        if (trainUi.open && !wasOpen) input.releaseLock(); // 自動打開了：放開滑鼠才點得到
+        if (mode !== 'net' && world.zm.train.swap) localNextStation();
+      } else if (trainUi.autoKey || !trainUi.el.hidden) trainUi.reset(); // 離開火車模式：下一趟的路線圖照樣自動打開
+    });
     if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, ping: mode === 'net' && net && world.mirror ? net.rtt : null, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm && !world.hs ? quickbar() : null, pings: renderer.pings.list }));
     guard(() => updateGuide(dt, uiOpen));
   };
@@ -2013,6 +2082,14 @@ function runAutotest() {
       p.hp = p.maxHp = 100;
       world.events.length = 0; // 先跑的這段不要播（受傷的紅光、聲音）
     }
+    // 0.77 火車模式：tphase=route／rest／depart 直接跳到那個階段（看路線圖、休息站、開車倒數）；tvote=1 自己先投第一個
+    if (world.zm?.train && params.has('tphase')) {
+      const T = world.zm.train;
+      T.phase = params.get('tphase');
+      world.zm.state = 'calm';
+      if (T.phase === 'depart') Object.assign(T, { next: nextChoices(T.run)[0]?.node ?? 0, timer: 4 });
+      if (params.get('tvote') === '1') T.votes[p.id] = T.phase === 'rest' ? 1 : nextChoices(T.run)[0]?.node ?? 0;
+    }
     // 0.76 火車模式：tsec=秒數，先跑這麼多秒（大家打不死），看殭屍走到火車、拆窗、爬進來
     if (world.zm?.train && params.has('tsec')) {
       for (const q of world.players) q.hp = q.maxHp = 1e6;
@@ -2154,6 +2231,7 @@ function runAutotest() {
       }
     }
     hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile ? profile.money : null, quick: profile ? profile.quickbar : null });
+    if (world.zm?.train) trainUi.update(world); // 0.77 火車模式：路線圖、投票（自動測試只畫一幀，這裡直接畫）
     // testpanel=items、enemies、self、zstart（殭屍模式的測試：zombie、zguns）：打開測試面板的那一頁
     if (params.has('testpanel') && world.test) {
       shop.show('test', world);

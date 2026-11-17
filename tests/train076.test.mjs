@@ -77,7 +77,9 @@ test('火車模式的開局：沒有神秘箱、陷阱、堵住的門、分數�
   assert.equal(w.zm.box, null);
   assert.deepEqual(w.zm.traps, []);
   assert.deepEqual(w.zm.doors, []);
-  assert.deepEqual(w.zm.train, { wave: 0, waves: TM.waves, wood: TM.wood, sources: ZOMBIE_SOURCES });
+  const T = w.zm.train;
+  assert.deepEqual({ wave: T.wave, waves: T.waves, wood: T.wood, sources: T.sources, phase: T.phase }, { wave: 0, waves: TM.waves, wood: TM.wood, sources: ZOMBIE_SOURCES, phase: 'fight' });
+  assert.equal(T.station.name, '林場站', '0.77：新的一趟從林場站開始');
   assert.equal(w.zm.state, 'pre');
   assert.equal(w.zm.timer, TM.first);
   for (const p of w.players) {
@@ -125,11 +127,11 @@ test('火車模式的波數：每一波幾隻（2 個人 8、10、12，一共 30
   assert.ok(w.zm.windows.some((z) => boardsAt(w.map.getBlock(z.x, z.y)) < 6), '有窗戶被拆了');
 });
 
-test('火車模式：撐過三波就守住了（全隊都看到結果）；全隊倒下就結束；沒有掉落道具、分數', () => {
+test('火車模式：撐過三波就守住了這一站（0.77：接著投票選下一站，不會結束）；全隊倒下就結束；沒有掉落道具、分數', () => {
   const w = train(2, 9);
   const seen = [];
   let killed = 0;
-  for (let i = 0; i < SIM_HZ * 400 && !w.zm.over; i++) {
+  for (let i = 0; i < SIM_HZ * 400 && !w.zm.over && w.zm.train.phase === 'fight'; i++) {
     stepWorldMulti(w, idle(w));
     for (const e of w.entities) {
       if (e.horde && !e.dead && w.time - (e.bornT ??= w.time) > 2) {
@@ -140,9 +142,10 @@ test('火車模式：撐過三波就守住了（全隊都看到結果）；全�
     const tag = `${w.zm.train.wave}:${w.zm.state}`;
     if (seen[seen.length - 1] !== tag) seen.push(tag);
   }
-  assert.deepEqual(seen, ['0:pre', '1:active', '1:break', '2:active', '2:break', '3:active', '3:over']);
-  assert.equal(w.zm.over.won, true);
-  for (const p of w.players) assert.equal(p.result.title, '守住了林場站！');
+  assert.deepEqual(seen, ['0:pre', '1:active', '1:break', '2:active', '2:break', '3:active', '3:calm']);
+  assert.equal(w.zm.over, null, '不會結束');
+  assert.equal(w.zm.train.phase, 'route', '接著投票選下一站');
+  for (const p of w.players) assert.equal(p.result, null);
   assert.equal(killed, 30, '一站 30 隻（2 個人）');
   assert.equal(w.players[0].pts, 0, '沒有分數');
   assert.equal(w.zm.drops.length, 0, '沒有掉落道具');
@@ -162,7 +165,7 @@ test('火車模式：撐過三波就守住了（全隊都看到結果）；全�
   l.players[0].dead = true;
   stepWorldMulti(l, idle(l));
   assert.equal(l.zm.over.won, false);
-  assert.equal(l.players[0].result.title, '全隊倒在林場站（第 2 波）');
+  assert.equal(l.players[0].result.title, '全隊倒在林場站（第 1 站、第 2 波）');
 });
 
 test('火車模式的窗戶：按住 E 釘一片用一塊木板（全隊共用），沒有分數；木板用完了修不了（提示，兩秒一次）', () => {
@@ -278,7 +281,7 @@ test('火車模式的連線：房主送第幾波、一共幾波、木板；加�
   room.world.zm.state = 'active';
   const sess = a.link.sess;
   const snap = room.snapshot(sess, [], []);
-  assert.deepEqual(snap.zm.tn, [2, 3, 5]);
+  assert.deepEqual(snap.zm.tn.slice(0, 3), [2, 3, 5]);
   assert.equal(snap.zm.b[0], 0, '沒有神秘箱也送得出去');
   const mirror = createMirror(room.seed, sess.id, TRAIN_MAP);
   applySnapshot(mirror, snap);

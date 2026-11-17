@@ -110,7 +110,7 @@ export function createWorld(seed, custom, opts = {}) {
   };
 
   // 殭屍模式（和主遊戲完全分開）：回合、窗戶、分數（zombies.js）
-  if (world.mapDef.zombies) setupZombies(world, gen); // 0.76：火車模式的窗戶在 gen 裡
+  if (world.mapDef.zombies) setupZombies(world, gen, opts.run ?? null); // 0.76：火車模式的窗戶在 gen 裡；0.77：opts.run 一趟旅程的第幾站
   // 搶劫模式（0.64，和主遊戲完全分開）：警報、警察、鑽頭、贓款袋（heist.js）
   if (world.mapDef.heist) setupHeist(world, gen);
   const count = opts.players ?? 1;
@@ -374,7 +374,7 @@ export function addPlayer(world, opts = {}) {
   }));
   if (!p.weapons[0]) p.slot = p.weapons[1] ? 1 : p.melee ? 2 : 0;
   if (zm) Object.assign(p, { pts: world.zm.train ? 0 : ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [], zturret: 0, pinned: null }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
-  if (world.zm?.train) trainRejoin(world, p); // 0.76 火車模式：離開又回來照舊（殺了幾隻也接著算）
+  if (world.zm?.train) trainRejoin(world, p, opts.trainRec ?? null); // 0.76 火車模式：離開又回來照舊（殺了幾隻也接著算）；0.77 換站：opts.trainRec 這個人的樣子
   if (hs) {
     heistPlayer(p, opts.heist); // 職業、護甲條、部署物
     heistRejoin(world, p); // 離開又回來的：倒地次數、部署物、被抓了照舊

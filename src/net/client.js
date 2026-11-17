@@ -10,6 +10,8 @@ import { ENEMIES } from '../data/enemies.js';
 import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
+import { cleanRun, TRAIN_PHASES } from '../sim/trainrun.js';
+import { ROUTE } from '../data/train.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
@@ -22,7 +24,7 @@ import { HS_PHASES, DEP_KINDS, STAT_KEYS } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, DEPLOYS, HOLD_KINDS, HEIST_MAPS, cleanDiff } from '../data/heist.js';
 
-const ZSTATES = ['pre', 'active', 'break', 'over'];
+const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
 
 const MAX_ENTITY_ID = 1e7;
 const STALE_SNAPS = 60; // 這麼多則畫面狀態（伺服器每秒 30 則，約 2 秒）沒收到的角色、地上的東西就拿掉（房主送一堆很遠的東西也不會越積越多）
@@ -45,9 +47,9 @@ const itemId = (v) => (typeof v === 'string' && Object.hasOwn(ITEMS, v) ? v : nu
 // 位置限制在地圖附近：太大的數字會讓畫面的迴圈（視線計算）跑不完
 const pos = (v, d, max) => Math.max(-8, Math.min(max + 8, num(v, d)));
 
-// mapId：房主這一局是哪一張地圖（不認得的當成霧嵐林場）
-export function createMirror(seed, myId, mapId) {
-  const world = createWorld(seed >>> 0, null, { players: 0, map: cleanMapId(mapId) });
+// mapId：房主這一局是哪一張地圖（不認得的當成霧嵐林場）；run：火車模式（0.77）這一趟旅程現在在哪一站（cleanRun 檢查過的）
+export function createMirror(seed, myId, mapId, run = null) {
+  const world = createWorld(seed >>> 0, null, { players: 0, map: cleanMapId(mapId), run });
   world.mirror = true;
   world.events.length = 0;
   for (const c of world.containers) {
@@ -498,9 +500,19 @@ function applyZombies(world, z) {
   applyOvertime(world, z, W, H);
   // 火車模式（0.76）：第幾波、一共幾波、全隊的木板
   if (zm.train && Array.isArray(z.tn)) {
-    zm.train.waves = Math.max(1, Math.min(20, int(z.tn[1], zm.train.waves)));
-    zm.train.wave = Math.max(0, Math.min(zm.train.waves, int(z.tn[0], 0)));
-    zm.train.wood = Math.max(0, Math.min(9999, int(z.tn[2], 0)));
+    const T = zm.train;
+    T.waves = Math.max(0, Math.min(20, int(z.tn[1], T.waves)));
+    T.wave = Math.max(0, Math.min(T.waves, int(z.tn[0], 0)));
+    T.wood = Math.max(0, Math.min(9999, int(z.tn[2], 0)));
+    // 0.77：進行到哪裡、燃料、霧、開車倒數、投票、決定去哪一站
+    T.phase = TRAIN_PHASES[int(z.tn[3], -1)] ?? T.phase;
+    T.run.fuel = Math.max(0, Math.min(999, int(z.tn[4], T.run.fuel)));
+    T.run.mist = Math.max(-20, Math.min(ROUTE.cols, int(z.tn[5], T.run.mist)));
+    T.timer = Math.max(0, Math.min(60, num(z.tn[6])));
+    T.votes = {};
+    for (const v of Array.isArray(z.tn[7]) ? z.tn[7].slice(0, 8) : []) if (Array.isArray(v) && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[1] >= 0 && v[1] < 8) T.votes[v[0]] = v[1];
+    const nx = int(z.tn[8], -1);
+    T.next = nx >= 0 && nx < 8 ? nx : null;
   }
   // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火、等級（不認得：1）
   zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => {
@@ -881,6 +893,7 @@ export class NetClient {
     this.world = null;
     this.ended = false;
     this.onWelcome = null; // (world) 連上了
+    this.onStation = null; // (world) 火車模式（0.77）換站了：新的世界
     this.onReject = null; // (text) 被拒絕（版本、房號…）
     this.onEnd = null; // ({ reason }) 房主結束、斷線
     // 0.53：輸入編號（q）、收到第幾則畫面狀態（sn，下一個輸入告訴房主）、延遲（按下去到房主處理完送回來，毫秒）
@@ -926,9 +939,22 @@ export class NetClient {
   }
 
   handle(msg) {
+    // 火車模式（0.77）：換站（房主換了世界）：換一個新的鏡像世界，連線照舊
+    if (msg.t === 'w' && this.world && msg.st === 1 && this.world.zm?.train) {
+      if (!Number.isInteger(msg.id) || !Number.isInteger(msg.seed)) return;
+      const coop = this.world.coop;
+      this.world = createMirror(msg.seed, msg.id, msg.mapId, cleanRun(msg.run));
+      this.world.time = num(msg.time);
+      this.world.tick = int(msg.tick, 0);
+      this.world.coop = coop;
+      this.world.raidNo = int(msg.raid, 0);
+      if (Array.isArray(msg.map)) applyMapChanges(this.world, msg.map, 1 << 16);
+      if (this.onStation) this.onStation(this.world);
+      return;
+    }
     if (msg.t === 'w' && !this.world) {
       if (!Number.isInteger(msg.id) || !Number.isInteger(msg.seed)) return;
-      this.world = createMirror(msg.seed, msg.id, msg.mapId);
+      this.world = createMirror(msg.seed, msg.id, msg.mapId, cleanRun(msg.run));
       this.world.time = num(msg.time);
       this.world.tick = int(msg.tick, 0);
       this.world.coop = msg.coop === true;
@@ -1017,6 +1043,11 @@ export class NetClient {
     this.sentAt[q % 128] = performance.now();
     this.ws.send(JSON.stringify({ t: 'in', i: cmd, q, a: this.sn }));
     return q;
+  }
+
+  // 火車模式（0.77）：投票（路線：下一欄第幾站；休息站：0 休息、1 睡覺）
+  sendVote(c) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(c)) this.ws.send(JSON.stringify({ t: 'vote', c }));
   }
 
   leave() {

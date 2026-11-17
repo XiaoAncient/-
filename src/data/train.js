@@ -107,3 +107,31 @@ export const TM = {
 
 // 每個人一開始的東西：老舊手槍 + 45 發 9mm、生鏽小刀、繃帶 2、夾板 1、小背包
 export const TRAIN_KIT = { gun: 'pistol_old', ammo: 45, melee: 'melee_knife', backpack: 'bag_small', items: [['med_bandage', 2], ['med_splint', 1]] };
+
+// ---------- 0.77 一趟旅程（第 2 批）：路線圖、投票、換站、霧 ----------
+// 路線圖（像殺戮尖塔，橫著往右走）：cols 欄（第 0 欄是起點、最後一欄是終點站），中間每一欄 2～4 站
+//   startGap：霧一開始在火車後面幾站（每開一站霧也前進一站；睡覺、沒燃料慢慢開會被追近）
+//   fuel：一開始的燃料（每段路燒 1～2；不夠就慢慢開，霧多前進 crawlMist）
+//   win：守住一站之後在站上撿到的（全隊的燃料、木板；每個活著的人一些子彈，用手上那把槍的口徑；有機率多一個繃帶）
+//   supply：補給站拿到的；rest：休息站的「休息」全隊回幾成生命（「睡覺」回滿，霧多前進 sleepMist）
+//   depart：投票決定之後幾秒開車
+export const ROUTE = {
+  cols: 10,
+  startGap: 3,
+  fuel: 8,
+  crawlMist: 2,
+  sleepMist: 1,
+  win: { fuel: 1, wood: 2, ammo: [25, 35], bandage: 0.3 },
+  supply: { fuel: 4, wood: 3 },
+  rest: { heal: 0.5 },
+  depart: 6,
+  misty: { count: 1.3, diff: 1 }, // 被霧追上的那一站：殭屍多 3 成、強一級
+};
+
+// 站的種類（路線圖上的節點）
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站' };
+
+// 第一段：林場線（起點、終點的站名；中間的站從 names 隨機挑）
+export const LINES = [
+  { name: '林場線', start: '林場站', end: '舊礦場站', names: ['北溪站', '黑沼站', '伐木場', '吊橋站', '山腳站', '白石鎮', '紅葉站', '霧谷站', '松嶺站', '石橋站', '老街站', '礦工村', '水壩站', '舊驛站', '竹林站', '鷹嘴站', '雲杉站', '炭窯站', '十字站', '溫泉站', '野薑站', '鐵橋站', '茶園站', '風口站', '梅林站', '杉林站', '磚窯站', '鹽田站', '水車站', '沙洲站', '蘆葦站', '楓橋站'] },
+];

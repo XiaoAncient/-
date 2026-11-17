@@ -214,7 +214,7 @@ export class Menu {
             row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
           } else if (MAPS[r.id]?.train) {
             // 火車模式（0.76）：第一個進去的是房長，2 個人以上才能開始
-            info.textContent = `火車模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等（要 2 個人以上，房長按開始）` : '房間：沒有人（第一個進去的是房長，要 2 個人以上）') : r.left <= 0 ? '這一站結束了' : r.zr ? `第 ${r.zr} 波` : '剛停站'}　${r.players}/${r.max} 人`;
+            info.textContent = `火車模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等（要 2 個人以上，房長按開始）` : '房間：沒有人（第一個進去的是房長，要 2 個人以上）') : r.left <= 0 ? '這一站結束了' : r.zr ? `第 ${r.zr} 站` : '剛開始'}　${r.players}/${r.max} 人`;
             row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
           } else if (r.id === 'asylum') {
             info.textContent = `殭屍模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.zr ? `第 ${r.zr} 回合` : '剛開始'}　${r.players}/${r.max} 人`;

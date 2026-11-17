@@ -43,7 +43,7 @@ test('伺服器：三張地圖、殭屍模式、搶劫模式、火車模式一�
   assert.ok(lefts.every((l) => l >= JOIN_MIN_LEFT), '一開始每一張都進得去');
   assert.equal(rooms[3].phase, 'lobby', '殭屍模式在房間等');
   assert.ok(rooms.slice(4, 10).every((r) => r.phase === 'lobby' && r.max === 4 && r.hw === 0), '搶劫模式（0.64）也在房間等，最多 4 個人，警報還沒響');
-  assert.ok(rooms[10].phase === 'lobby' && rooms[10].max === 5 && rooms[10].zr === 0, '火車模式（0.76）也在房間等，最多 5 個人，還沒開始第 1 波');
+  assert.ok(rooms[10].phase === 'lobby' && rooms[10].max === 5 && rooms[10].zr === 1, '火車模式（0.76）也在房間等，最多 5 個人（0.77：寫第幾站，還在第 1 站）');
   // 房號不對、版本不對
   const bad = open({ t: 'info', v: GAME_VERSION, code: '000000' });
   assert.equal(bad.last('x').text, '房號不對');

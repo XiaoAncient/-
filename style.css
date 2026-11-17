@@ -2731,3 +2731,91 @@ body.ui-open #screen {
 .zm-power.low {
   color: #ff7a60;
 }
+
+/* 0.77 火車模式：路線圖、投票（蓋在遊戲畫面上，#stage 裡面） */
+.train-ui {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 78%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--s) * 3px);
+  padding: calc(var(--s) * 4px) calc(var(--s) * 6px);
+  background: rgba(14, 12, 10, 0.94);
+  border: 1px solid #6a5a3a;
+  color: #e8e0c8;
+  font-size: max(11px, calc(var(--s) * 5px));
+  text-shadow: 0 1px 0 #000;
+  z-index: 5;
+}
+
+.train-ui[hidden],
+.train-ui .tu-rest[hidden] {
+  display: none;
+}
+
+.train-ui .tu-title {
+  color: #ffd060;
+  font-size: 1.1em;
+}
+
+.train-ui .tu-map {
+  width: 100%;
+  image-rendering: pixelated;
+}
+
+.train-ui .tu-status {
+  color: #c8c0a8;
+  font-size: 0.9em;
+  text-align: center;
+}
+
+.train-ui .tu-rest {
+  display: flex;
+  gap: calc(var(--s) * 6px);
+}
+
+.train-ui button {
+  font: inherit;
+  color: #e8e0c8;
+  background: #2a2620;
+  border: 1px solid #6a5a3a;
+  cursor: pointer;
+}
+
+.train-ui button.small {
+  font-size: 0.85em;
+  color: #c8c0a8;
+  padding: 0.2em 0.8em;
+}
+
+.train-ui .tu-opt {
+  min-width: 13em;
+  padding: 0.5em 1em;
+  border-color: #c8a050;
+}
+
+.train-ui .tu-opt:hover {
+  background: #3a3226;
+}
+
+.train-ui .tu-opt-name {
+  font-size: 1.3em;
+  color: #ffd060;
+}
+
+.train-ui .tu-opt-desc {
+  font-size: 0.85em;
+  color: #c8c0a8;
+}
+
+.train-ui .tu-dot {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin: 0.2em;
+  border: 1px solid #000;
+}

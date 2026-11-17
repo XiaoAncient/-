@@ -23,7 +23,7 @@ const BOX_NAMES = Object.keys(BOX_POOL); // 神秘箱轉動時輪流閃過的槍
 
 // 飛行中的是弩箭還是子彈（連線時房主只送 bolt 旗標）
 const isBolt = (b) => b.bolt ?? WEAPONS[b.weapon]?.type === 'bow';
-import { hash2 } from '../sim/rng.js';
+import { hash2, fbm } from '../sim/rng.js';
 import { securedCount, fileLocker } from '../sim/heist.js';
 import { DEPLOYS, STEALTH, HEIST_LAYOUTS } from '../data/heist.js';
 import { buildSprites, makeCanvas, DECOR_CHANCE } from './sprites.js';
@@ -573,6 +573,7 @@ export class Renderer {
     // 5) 樹與灌木（會蓋住角色邊緣，所以後畫），然後是煙霧（蓋住煙裡面、後面的人）
     this.drawFoliage(ox, oy, px, py);
     this.drawSmoke(ox, oy);
+    if (world.zm?.train?.misty) this.drawTrainMist(ox, oy); // 0.77 火車模式：被霧追上的那一站
 
     // 6) 黑暗
     if (world.hs) this.drawHeistShade(ox, oy); // 0.74 搶劫模式的暗處、保全的手電筒
@@ -2052,6 +2053,41 @@ export class Renderer {
       c.dirty = false;
     }
     return c.canvas;
+  }
+
+  // 火車模式（0.77）：被霧追上的那一站，整個畫面飄著一層霧（一張可以重複貼的霧，跟著時間慢慢飄）
+  drawTrainMist(ox, oy) {
+    if (!this.mistTex) {
+      const N = 128;
+      const cv = makeCanvas(N, N);
+      const g = cv.getContext('2d');
+      const img = g.createImageData(N, N);
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          // 可以無縫重複：四個角落的雜訊混在一起
+          const u = x / N;
+          const v = y / N;
+          const f = (a, b) => fbm(a / 22, b / 22, 977);
+          const n = f(x, y) * (1 - u) * (1 - v) + f(x - N, y) * u * (1 - v) + f(x, y - N) * (1 - u) * v + f(x - N, y - N) * u * v;
+          const i = (y * N + x) * 4;
+          img.data[i] = 186;
+          img.data[i + 1] = 192;
+          img.data[i + 2] = 196;
+          img.data[i + 3] = Math.max(0, Math.min(255, (n - 0.25) * 330));
+        }
+      }
+      g.putImageData(img, 0, 0);
+      this.mistTex = cv;
+    }
+    const ctx = this.ctx;
+    const t = this.world.time;
+    const N = this.mistTex.width * 3;
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    const sx = -(((ox * 0.6 + t * 9) % N) + N) % N;
+    const sy = -(((oy * 0.6 + t * 2) % N) + N) % N;
+    for (let y = sy; y < VIEW_H; y += N) for (let x = sx; x < VIEW_W; x += N) ctx.drawImage(this.mistTex, x, y, N, N);
+    ctx.restore();
   }
 
   // 火車模式（0.76）：貼上大圖的這一塊，再畫窗戶的木板（殭屍拆、玩家釘，會變）

@@ -413,7 +413,9 @@ export class Hud {
   zombieEvent(ev, world) {
     const p = world.player;
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
-    else if (ev.type === 'zroundEnd' && ev.train) this.toast(`撐過第 ${ev.round} 波：趁現在補木板、包紮`, '#d6cfbf', 3);
+    else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！在站上撿東西，接著投票選下一站（M 打開路線圖）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
+    else if (ev.type === 'treward') this.toast(`${ev.supply ? '補給站' : '撿到'}：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.ammo ? `、子彈 +${ev.ammo} 左右` : ''}`, '#9ad08a', 3);
+    else if (ev.type === 'tvoted') this.toast(ev.rest ? (ev.c === 1 ? '決定睡覺：全隊回滿，霧追近了一站' : '決定休息：全隊回五成生命') : `${ev.u ? '大家都選一樣的' : '意見不一樣：抽籤決定'}，開車了${ev.crawl ? '（燃料不夠：慢慢開，霧追近了）' : `（燒了 ${ev.cost} 燃料）`}`, ev.crawl ? '#ff9a70' : '#f0a070', 3);
     else if (ev.type === 'zover' && ev.train) this.toast(ev.won ? '守住了！' : '全隊倒下了', ev.won ? '#7af098' : '#e0302a', 3);
     else if (ev.type === 'zround') {
       const S = SPECIALS[ev.sp];
@@ -672,20 +674,26 @@ export class Hud {
     const el = this.el;
     const zm = world.zm;
     const T = zm.train;
-    const text = zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 波（一共 ${T.waves} 波）`
-      : zm.state === 'break' ? `第 ${T.wave + 1} 波　${Math.ceil(zm.timer)} 秒後`
-        : zm.state === 'over' ? `結束：第 ${T.wave} 波`
-          : `第 ${T.wave}／${T.waves} 波　剩 ${zombiesLeft(world)} 隻`;
+    // 0.77：投票、開車、休息站的時候寫這個（M 打開路線圖）
+    const name = T.station?.name ?? '';
+    const text = zm.state === 'over' ? `結束：${name}`
+      : T.phase === 'route' ? `${name}：選下一站（M）`
+        : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
+          : T.phase === 'depart' || T.phase === 'done' ? `開車：${Math.ceil(T.timer)} 秒`
+            : zm.state === 'pre' ? `${name}：${Math.ceil(zm.timer)} 秒後第 1 波（一共 ${T.waves} 波）`
+              : zm.state === 'break' ? `第 ${T.wave + 1} 波　${Math.ceil(zm.timer)} 秒後`
+                : `第 ${T.wave}／${T.waves} 波　剩 ${zombiesLeft(world)} 隻`;
     this.set('time', text, (v) => {
       el.time.textContent = v;
       el.time.classList.toggle('zm-round', true);
     });
     this.minimap.draw(world, this.pings);
-    const wood = `木板 ${T.wood} 塊${T.wood <= 0 ? '（用完了）' : ''}`;
+    const gap = T.run.col - T.run.mist;
+    const wood = `木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${T.run.fuel}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
       el.zmPower.textContent = v;
-      el.zmPower.classList.toggle('low', T.wood <= 2);
+      el.zmPower.classList.toggle('low', T.wood <= 2 || T.misty || gap <= 1);
     });
     el.boss.hidden = true;
     const rows = world.mirror
@@ -1064,7 +1072,7 @@ export class Hud {
       if (dn && dn.self) el.downed.textContent = `自救中…（${Math.ceil(dn.t)} 秒後站起來）${shoot}`;
       else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）${shoot}` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）${shoot}${world.hs ? (p.hsSelfRev > 0 ? `　H 自己爬起來（不屈，還有 ${p.hsSelfRev} 次）` : '　沒有隊友站著：H 用急救包爬起來') : ''}`;
       else if (zdead && world.hs) el.downed.textContent = `你被抓了：下一次喘息的時候回來（在隊友旁邊）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
-      else if (zdead && world.zm?.train) el.downed.textContent = `你死了：這一站回不來了（之後會改成下一站在床上醒來）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`; // 0.76
+      else if (zdead && world.zm?.train) el.downed.textContent = `你死了：守住這一站，下一站在床上醒來（兩成生命）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`; // 0.77
       else if (zdead) el.downed.textContent = `你死了：下一回合開始時用老舊手槍回來（分數保留）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
       else if (pinned) el.downed.textContent = '被纏人屍抓住了！不能動、不能開槍：等隊友把牠打死';
       else if (hooked) el.downed.textContent = '被勾人屍勾住了！不能走：打牠（打夠痛就會鬆開）';

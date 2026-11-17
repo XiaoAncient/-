@@ -24,8 +24,9 @@ import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM } from '../data/train.js';
+import { publicRun, nextRun, nextPeople, stationSeed, trainVote, TRAIN_PHASES, personOf, uniqueName } from '../sim/trainrun.js';
 
-const ZSTATES = ['pre', 'active', 'break', 'over'];
+const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
 const ZOMBIE_MAX_PLAYERS = 4; // 殭屍模式最多 4 個人
 
@@ -59,7 +60,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const GLOBAL_EVENTS = new Set(['tvoted', 'treward', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
@@ -195,6 +196,9 @@ export class GameHost {
     } else if (msg.t === 'p') {
       // 「我還在」：視窗縮小時畫面不更新、不送輸入，但連線還在
       this.gotSnap(sess, msg.a);
+    } else if (msg.t === 'vote') {
+      // 火車模式（0.77）：投票（路線、休息站）。不合規矩的票（不是投票的時候、去不了的站）不理，不算違規
+      if (this.world.zm?.train && sess.id !== null) trainVote(this.world, sess.id, msg.c);
     } else if (msg.t === 'bye') {
       this.disconnect(sess);
       sess.close();
@@ -211,7 +215,7 @@ export class GameHost {
       return this.kick(sess, '房號不對');
     }
     const players = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
-    this.sendTo(sess, { t: 'i', name: this.name, left: r3(joinLeft(this.world)), total: this.world.zm || this.world.hs ? 0 : raidTime(this.world), zr: this.world.zm ? (this.world.zm.train ? this.world.zm.train.wave : this.world.zm.round) : undefined, hw: this.world.hs ? this.world.hs.wave : undefined, players, max: maxPlayers(this.world), raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
+    this.sendTo(sess, { t: 'i', name: this.name, left: r3(joinLeft(this.world)), total: this.world.zm || this.world.hs ? 0 : raidTime(this.world), zr: this.world.zm ? (this.world.zm.train ? this.world.zm.train.run.station + 1 : this.world.zm.round) : undefined, hw: this.world.hs ? this.world.hs.wave : undefined, players, max: maxPlayers(this.world), raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
     this.disconnect(sess);
     sess.close();
   }
@@ -262,8 +266,10 @@ export class GameHost {
 
   // 進這一局：帶進來的裝備由 addPlayer 檢查（沒帶就用起始裝備）。team：組隊（同一隊的一起出生、是隊友）
   // mate：回到隊伍的人出生在這個隊友旁邊（0.63）
-  spawn(sess, join, team = null, mate = null) {
-    const p = addPlayer(this.world, { ...join, team, ...(mate ? { spawn: spawnNear(this.world, mate) } : {}) });
+  // trainRec：火車模式（0.77）換站的時候，這個人的樣子（身上的東西、生命；死掉的醒來）；station：換站（歡迎訊息加上 st，加入的人換世界、不用重新進來）
+  spawn(sess, join, team = null, mate = null, trainRec = null, station = false) {
+    if (this.world.zm?.train && !station) join = { ...join, name: uniqueName(this.world, join.name) }; // 火車模式：名字不重複（換站、離開又回來都是照名字）
+    const p = addPlayer(this.world, { ...join, team, ...(mate ? { spawn: spawnNear(this.world, mate) } : {}), ...(trainRec ? { trainRec } : {}) });
     // 組隊：給他一張回隊證（死掉之後帶著它回到這一局；只有他自己收到）
     let rj;
     if (team !== null && this.squads) {
@@ -279,7 +285,39 @@ export class GameHost {
     const map = this.world.map;
     const diff = [];
     for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
-    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop', sq: p.team !== null ? 1 : 0, raid: this.raidNo, ...(rj ? { rj } : {}) });
+    const run = this.world.zm?.train ? { run: publicRun(this.world.zm.train.run) } : {}; // 火車模式（0.77）：這一趟旅程現在在哪一站
+    this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop', sq: p.team !== null ? 1 : 0, raid: this.raidNo, ...(rj ? { rj } : {}), ...run, ...(station ? { st: 1 } : {}) });
+  }
+
+  // 火車模式（0.77）：換到下一站（新的世界），大家留在連線上。照名字把每個人的樣子帶過去，重新送「歡迎」（st：換站）；
+  // 換站的時候不在的人（斷線了）記下來，下一站回來照舊（死掉的人醒來）
+  nextStation() {
+    const old = this.world;
+    const run = nextRun(old);
+    const gone = nextPeople(old); // 換站的時候不在的人（照名字）
+    this.seed = stationSeed(run);
+    this.world = createWorld(this.seed, null, { players: 0, map: this.mapId, run });
+    this.world.coop = true;
+    this.world.map.changes.length = 0;
+    this.pristine = Uint8Array.from(this.world.map.block);
+    this.evBuf = [];
+    this.mapBuf = new Set();
+    for (const s of this.sessions) {
+      s.evk = [];
+      s.evq = [];
+      s.mpq = new Set();
+      s.seen = new Map();
+      s.watch = null;
+      s.invSig = ''; // 新的世界：身上的東西、搜刮面板一定重新送（不然內容剛好一樣就不送，加入的人手上沒有槍）
+      s.lootSig = '';
+      if (s.stage !== 'play' || !s.player) continue;
+      // 每個人帶自己的樣子（不是照名字找：名字一樣的人不會拿錯）
+      const rec = personOf(s.player);
+      gone.delete(s.player.name);
+      this.spawn(s, { name: s.player.name }, null, null, rec, true);
+    }
+    this.world.events.length = 0; // 重新放進來的「加入」不要每一站都跳提示
+    this.world.zm.train.gone = new Map([...gone].slice(-8).map(([n, g]) => [n, { ...g, wake: true }]));
   }
 
   // 保險：他死了的話，把屍體上還在、他保了險的東西收走，回傳記號（被別人撿走的不在屍體上，就回不來）。只算一次
@@ -407,7 +445,7 @@ export class GameHost {
       id: this.mapId,
       left: r3(joinLeft(world)),
       total: world.zm || world.hs ? 0 : raidTime(world),
-      zr: world.zm ? (world.zm.train ? world.zm.train.wave : world.zm.round) : undefined, // 火車模式：第幾波
+      zr: world.zm ? (world.zm.train ? world.zm.train.run.station + 1 : world.zm.round) : undefined, // 火車模式（0.77）：第幾站
       hw: world.hs ? world.hs.wave : undefined, // 搶劫模式：第幾波（0：警報還沒響）
       hd: world.hs ? world.hs.diff : undefined, // 搶劫模式的難度（0.67）
       players: live.length,
@@ -554,6 +592,7 @@ export class GameHost {
     // 伺服器的地圖（0.52）：裡面沒有人的時候只跑時間（撤離點、火車照時間開關），敵人停著不動，省電腦
     if (this.squads && !world.players.length) idleStep(world);
     else stepWorldMulti(world, inputs);
+    if (world.zm?.train?.swap) return this.nextStation(); // 火車模式（0.77）：開到下一站了
     if (this.squads) this.tickLobby();
     // 換局：時間到之後幾秒，還連著的人（死掉、失蹤、撤離後停在結算畫面）都請他離開，開新的一局。
     // 要先斷線再換世界，不然編號會和新一局的人重複
@@ -889,7 +928,8 @@ function encodeZombies(world) {
     om: ot ? ot.marks.slice(0, 48).map((m) => [OT_MARKS.indexOf(m.k), r3(m.x), r3(m.y), r3(m.x2), r3(m.y2), r3(m.r), r3(m.t), r3(m.dur), r3(m.w)]) : null,
     op: ot ? ot.pies.slice(0, 16).map((q) => [r3(q.x), r3(q.y)]) : null,
     ol: ot && ot.lamp ? [r3(ot.lamp.x), r3(ot.lamp.y), ot.lamp.cx, ot.lamp.cy] : null,
-    tn: zm.train ? [zm.train.wave, zm.train.waves, zm.train.wood] : null, // 火車模式（0.76）：第幾波、一共幾波、全隊的木板
+    // 火車模式（0.76）：第幾波、一共幾波、全隊的木板；0.77：進行到哪裡、燃料、霧在第幾欄、開車倒數、投票（[玩家編號, 選項]）、決定去哪一站
+    tn: zm.train ? [zm.train.wave, zm.train.waves, zm.train.wood, TRAIN_PHASES.indexOf(zm.train.phase), zm.train.run.fuel, zm.train.run.mist, r3(zm.train.timer), Object.entries(zm.train.votes).slice(0, 8).map(([id, c]) => [Number(id), c]), zm.train.next ?? -1] : null,
   };
 }
 

@@ -1140,10 +1140,14 @@ export function buildTrainArt(world) {
   g.font = "11px 'Cubic 11'";
   g.textBaseline = 'top';
   g.fillStyle = '#e8e4d8';
-  const tw = g.measureText(STATION.name).width;
-  g.fillText(STATION.name, Math.round(S.x * T16 + (S.w * T16 - tw) / 2), S.y * T16 + 2);
+  const name = world.zm?.train?.station?.name ?? STATION.name; // 0.77：這一站的站名
+  const tw = g.measureText(name).width;
+  g.fillText(name, Math.round(S.x * T16 + (S.w * T16 - tw) / 2), S.y * T16 + 2);
   return {
     canvas,
     boards: { h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true)) },
   };
 }
+
+// 路線圖（render/routemap.js）共用的畫法
+export { Buf, ramp, mix, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL };

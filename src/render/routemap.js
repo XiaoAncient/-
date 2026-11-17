@@ -1,0 +1,327 @@
+// 火車模式的路線圖（0.77）：像殺戮尖塔的地圖，但橫著走（火車往右開），路線畫成鐵軌，背景是一張舊的地形圖（樣本 tools/artlab/shots/v2_路線圖.png）。
+// 畫在 640 × 360 的畫布上（介面再放大）。背景每一趟畫一次；路線、站、投票變了才重畫。
+//   draw(ctx, view)：view = { run, phase, votes（[{ node, color }]）, hover（滑鼠指著哪一站）, next（決定去哪一站）, timer, fuel, wood, misty }
+//   hit(x, y, run)：畫布座標 → 指到下一欄的哪一站（可以選的才算），沒有是 -1
+import { hash2 } from '../sim/rng.js';
+import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from './trainart.js';
+import { routeMap, nextChoices, nodeName } from '../sim/trainrun.js';
+import { ROUTE } from '../data/train.js';
+
+export const RW = 640;
+export const RH = 360;
+const PAPER = ['#6e5a3c', '#8a7450', '#a48c62', '#b8a274', '#c8b488', '#d6c49c', '#e2d4b0'];
+const INK = '#3a2a1a';
+const FONT = "11px 'Cubic 11'";
+
+const IC = {
+  k: '#2a1e14', w: '#ece2c8', W: '#b8ac90', r: '#b8322a', R: '#6a1e18', y: '#e8b84a', Y: '#a87a28', o: '#e07a2a',
+  n: '#8a5a32', N: '#5a3a1e', b: '#4a7aaa', B: '#2a4a6a', p: '#e6d8b4', G: '#5e6262',
+};
+const ICONS = {
+  fight: ['............', '...kkkkkk...', '..kwwwwwwk..', '.kwwwwwwwWk.', '.kwkkwwkkWk.', '.kwkkwwkkWk.', '.kwwwwwwwWk.', '..kwwkkwWk..', '...kwwwWk...', '...kwkwkk...', '....kkkk....', '............'],
+  end: ['.R........R.', '.Rr.kkkk.rR.', '..rkwwwwkr..', '.kwwwwwwwWk.', '.kwrrwwrrWk.', '.kwrrwwrrWk.', '.kwwwwwwwWk.', '..kwwkkwWk..', '...kwwwWk...', '...kwkwkk...', '....kkkk....', '............'],
+  rest: ['.....k......', '....kok.....', '....kyok....', '...koyyok...', '...kywyyk...', '..koyyyyok..', '...kooook...', '.kNnk..kNnk.', '..kNnnnnNk..', '..knNNNNnk..', '.kNnk..kNnk.', '............'],
+  supply: ['..kkkkkkkk..', '.kbbbbbbbbk.', '.kbBbbbbBbk.', '.kbbbbbbbbk.', '.kkkkkkkkkk.', '..kn....nk..', '..knkkkknk..', '..kn....nkk.', '..knkkkknkbk', '..kn....nk..', '.kkk....kkk.', '............'],
+  start: ['.....kk.....', '....kRRk....', '...kRrrRk...', '..kRrrrrRk..', '.kkkkkkkkkk.', '..kppppppk..', '..kpkkpkkk..', '..kpkkpkpk..', '..kppppppk..', '..kkkkkkkk..', '............', '............'],
+};
+
+const colX = (c) => 40 + c * 62;
+const nodeY = (n) => 40 + n.y * 270;
+
+// 每一站在畫布上的位置（照種子微微錯開，不會每一欄都對齊）
+export function nodePos(run, c, i) {
+  const m = routeMap(run.seed, run.seg);
+  const n = m.cols[c][i];
+  if (c === 0 || c === m.cols.length - 1) return [colX(c), nodeY(n)];
+  return [colX(c) + (hash2(c, i, run.seed & 0xffff) - 0.5) * 12, nodeY(n)];
+}
+
+function icon(b, x, y, rows, s = 1, fade = 0) {
+  rows.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) {
+      const c = IC[row[i]];
+      if (!c) continue;
+      const col = fade ? mix(c, PAPER[5], fade) : c;
+      for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) b.set(x + i * s + dx, y + j * s + dy, col);
+    }
+  });
+}
+
+// ---------- 背景：舊地形圖（每一趟的種子畫一次） ----------
+const paperCache = new Map();
+function paper(seed) {
+  if (paperCache.has(seed)) return paperCache.get(seed);
+  const b = new Buf(RW, RH);
+  const s = seed & 0xffff;
+  for (let y = 0; y < RH; y++) {
+    for (let x = 0; x < RW; x++) {
+      let v = 4.3 + (fbm(x / 50, y / 50, 301 + s) - 0.5) * 2 + (hash2(x, y, 302) - 0.5) * 0.7 + (bayer(x, y) - 0.5) * 0.5;
+      if (fbm(x / 22, y / 22, 304 + s) > 0.7) v -= 1.1; // 污漬
+      const dx = (x - RW / 2) / (RW / 2);
+      const dy = (y - RH / 2) / (RH / 2);
+      v -= Math.max(0, Math.hypot(dx, dy) - 0.75) * 4;
+      if (x === 213 || x === 426 || y === 180) v -= 0.9; // 摺痕
+      else if (x === 214 || x === 427 || y === 181) v += 0.6;
+      b.set(x, y, PAPER[clamp(Math.round(v), 0, 6)]);
+    }
+  }
+  const lv = (x, y) => Math.floor(fbm(x / 70, y / 70, 303 + s) * 11);
+  for (let y = 0; y < RH - 1; y++) for (let x = 0; x < RW - 1; x++) {
+    const a = lv(x, y);
+    if (a !== lv(x + 1, y) || a !== lv(x, y + 1)) b.blend(x, y, '#7a6040', 0.55);
+  }
+  // 河（照種子換位置）
+  const rx = 200 + (s % 240);
+  for (let y = 0; y < RH; y++) {
+    const cx = rx + Math.sin(y / 45 + s) * 22 + Math.sin(y / 17) * 5;
+    for (let k = -2; k <= 2; k++) b.set(cx + k, y, Math.abs(k) === 2 ? '#4a6470' : k === 0 ? '#8aa6b0' : '#6a8894');
+  }
+  // 樹林的符號
+  for (let y = 26; y < RH - 26; y += 7) {
+    for (let x = 6; x < RW - 6; x += 8) {
+      const px = x + Math.floor(hash2(x, y, 308) * 5);
+      const py = y + Math.floor(hash2(x, y, 309) * 4);
+      if (fbm(px / 40, py / 40, 305 + s) < 0.58) continue;
+      b.set(px, py, '#4a5a34');
+      b.set(px - 1, py + 1, '#4a5a34');
+      b.set(px + 1, py + 1, '#4a5a34');
+      b.set(px, py + 2, '#5a4a30');
+    }
+  }
+  const cv = toCanvas(b);
+  paperCache.clear(); // 只留一張（一次只有一趟）
+  paperCache.set(seed, cv);
+  return cv;
+}
+
+function railLine(b, x0, y0, x1, y1, col, tie, w = 1) {
+  const L = Math.hypot(x1 - x0, y1 - y0);
+  const ux = (x1 - x0) / L;
+  const uy = (y1 - y0) / L;
+  for (let t = 0; t <= L; t += 0.5) {
+    const x = x0 + ux * t;
+    const y = y0 + uy * t;
+    for (let k = 0; k < w; k++) b.set(x - uy * k, y + ux * k, col);
+    if (Math.round(t * 2) % 10 === 0) for (let k = -2.5; k <= 2.5; k += 0.5) b.set(x - uy * k, y + ux * k, tie);
+  }
+}
+
+function badge(b, x, y, kind, state) {
+  const big = kind === 'end';
+  const r = big ? 15 : 10;
+  if (state === 'next' || state === 'picked') {
+    const ring = state === 'picked' ? ['#ffe9a0', '#c8a050'] : ['#ffd060', '#a87a28'];
+    for (let a = 0; a < 90; a++) {
+      const t = (a / 90) * Math.PI * 2;
+      for (const rr of [r + 2.5, r + 3.5]) b.set(x + Math.cos(t) * rr, y + Math.sin(t) * rr, rr > r + 3 ? ring[1] : ring[0]);
+    }
+  }
+  b.shade(x + 1.5, y + 2, r, r, ['#5a4630']);
+  b.shade(x, y, r + 0.8, r + 0.8, [INK]);
+  const fill = state === 'past' ? ramp('#b8a882', 4, 0.3, 0.15) : big ? ramp('#c86a50', 4, 0.5, 0.25) : ramp('#e8dcbc', 4, 0.35, 0.15);
+  b.shade(x, y, r, r, fill);
+  const fade = state === 'past' ? 0.45 : state === 'far' ? 0.12 : 0;
+  if (big) icon(b, Math.round(x - 12), Math.round(y - 12), ICONS.end, 2, fade);
+  else icon(b, Math.round(x - 6), Math.round(y - 6), ICONS[kind] ?? ICONS.fight, 1, fade);
+  if (state === 'visited') {
+    for (let a = 0; a < 62; a++) {
+      const t = (a / 70) * Math.PI * 2;
+      const rr = r + 3 + Math.sin(t * 3) * 0.6;
+      b.set(x + Math.cos(t) * rr, y + Math.sin(t) * rr, '#9a2a20');
+    }
+  }
+}
+
+function fog(b, edge) {
+  for (let y = 0; y < RH; y++) {
+    const e = edge + Math.sin(y / 23) * 8 + (fbm(0, y / 18, 313) - 0.5) * 22;
+    for (let x = 0; x < Math.min(RW, e + 18); x++) {
+      const d = e - x;
+      let a = d > 0 ? 0.82 : 0.82 * (1 + d / 18);
+      if (a <= 0) continue;
+      a = Math.floor(a * 5 + bayer(x, y) * 0.999) / 5;
+      const swirl = fbm(x / 14, y / 14, 315);
+      b.blend(x, y, swirl > 0.62 ? '#8a9094' : swirl < 0.35 ? '#d6dadc' : '#b4babc', a);
+    }
+  }
+}
+
+function trainMark(b, x, y) {
+  const rows = ['..kkk.........', '..kGk.........', '.kkkkkkkkkk...', '.kGGGGGGGkrkk.', 'kGGGGGGGGkrrrk', 'kGGyGGGGGkrrrk', 'kkkkkkkkkkkkkk', '.kGk.kGk..kGk.', '..k...k....k..'];
+  const col = { k: OUT, G: '#2e4a3a', r: '#a8322a', y: '#ffe9a0' };
+  rows.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) if (col[row[i]]) b.set(x + i, y + j, col[row[i]]);
+  });
+}
+
+// 路線、站、霧（變了才重畫）
+let layerKey = '';
+let layerCv = null;
+function layer(view) {
+  const { run } = view;
+  const key = JSON.stringify([run.seed, run.col, run.node, run.path, run.mist, view.next, view.choosing]);
+  if (key === layerKey && layerCv) return layerCv;
+  const m = routeMap(run.seed, run.seg);
+  const b = new Buf(RW, RH);
+  const here = [run.col, run.node];
+  const onPath = (c, i) => run.path[c] === i && c <= run.col;
+  const next = new Set(view.choosing ? nextChoices(run).map((o) => o.node) : []);
+  for (let c = 0; c < m.links.length; c++) {
+    m.links[c].forEach((outs, i) => {
+      const [x0, y0] = nodePos(run, c, i);
+      for (const [j] of outs) {
+        const [x1, y1] = nodePos(run, c + 1, j);
+        let col = '#8a7254';
+        let tie = '#9a8464';
+        let w = 1;
+        if (onPath(c, i) && onPath(c + 1, j)) {
+          col = '#8a2a1e';
+          tie = '#8a2a1e';
+          w = 2;
+        } else if (c === here[0] && i === here[1] && (next.has(j) || view.next === j)) {
+          col = INK;
+          tie = view.next === j ? '#ffd060' : '#c88a2a';
+          w = 2;
+        } else if (c < here[0]) {
+          col = '#a8946c';
+          tie = '#b4a07a';
+        }
+        railLine(b, x0, y0, x1, y1, col, tie, w);
+      }
+    });
+  }
+  m.cols.forEach((col, c) => {
+    col.forEach((n, i) => {
+      const [x, y] = nodePos(run, c, i);
+      let state = 'normal';
+      if (onPath(c, i)) state = 'visited';
+      else if (c <= here[0]) state = 'past';
+      else if (view.next === i && c === here[0] + 1) state = 'picked';
+      else if (next.has(i) && c === here[0] + 1) state = 'next';
+      else if (c === here[0] + 1) state = 'far';
+      badge(b, x, y, n.type, state);
+    });
+  });
+  const [hx, hy] = nodePos(run, here[0], here[1]);
+  trainMark(b, Math.round(hx - 7), Math.round(hy - 24));
+  // 霧：蓋住霧追到的那一欄（還沒追到的話在火車後面）
+  fog(b, colX(run.mist) + 30);
+  layerKey = key;
+  layerCv = toCanvas(b);
+  return layerCv;
+}
+
+// 畫在 ctx（640 × 360）上
+export function drawRouteMap(ctx, view) {
+  const { run } = view;
+  const m = routeMap(run.seed, run.seg);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(paper(run.seed), 0, 0);
+  ctx.drawImage(layer(view), 0, 0);
+  ctx.font = FONT;
+  ctx.textBaseline = 'top';
+  const text = (s, x, y, c = '#e8e0c8') => {
+    ctx.fillStyle = c;
+    ctx.fillText(s, x, y);
+  };
+  // 上面：燃料、木板、霧、第幾站
+  ctx.fillStyle = 'rgba(22,20,15,0.92)';
+  ctx.fillRect(0, 0, RW, 20);
+  const gap = run.col - run.mist;
+  text('燃料', 8, 5, '#a89c84');
+  text(String(view.fuel), 34, 5);
+  text('木板', 64, 5, '#a89c84');
+  text(String(view.wood), 90, 5);
+  text(`第 ${run.station + 1} 站`, 124, 5, '#c8b890');
+  text(gap <= 0 ? '霧追上來了！' : `霧：再 ${gap} 站追上`, 180, 5, gap <= 1 ? '#ff8a70' : '#c8c0a8');
+  const seg = `第一段 · ${m.line}　終點：${m.cols[m.cols.length - 1][0].name}`;
+  text(seg, RW - 8 - ctx.measureText(seg).width, 5, '#e8d8a8');
+  // 站名（現在這一站、可以去的站）
+  ctx.globalAlpha = 0.85;
+  m.cols.forEach((col, c) => col.forEach((n, i) => {
+    const [x, y] = nodePos(run, c, i);
+    const w = ctx.measureText(n.name).width;
+    text(n.name, Math.round(x - w / 2), Math.round(y + (n.type === 'end' ? 18 : 13)), '#3a2a1a');
+  }));
+  ctx.globalAlpha = 1;
+  // 投票：每一票一個點（投的人的顏色）
+  const byNode = new Map();
+  for (const v of view.votes) {
+    if (!byNode.has(v.node)) byNode.set(v.node, []);
+    byNode.get(v.node).push(v.color);
+  }
+  for (const [node, cols] of byNode) {
+    if (node < 0 || node >= (m.cols[run.col + 1]?.length ?? 0)) continue;
+    const [x, y] = nodePos(run, run.col + 1, node);
+    cols.forEach((c, k) => {
+      ctx.fillStyle = OUT;
+      ctx.fillRect(Math.round(x - cols.length * 4 + k * 8), Math.round(y - 22), 7, 7);
+      ctx.fillStyle = c;
+      ctx.fillRect(Math.round(x - cols.length * 4 + k * 8 + 1), Math.round(y - 21), 5, 5);
+    });
+  }
+  // 可以選的路：要燒多少燃料
+  if (view.choosing) {
+    const [x0, y0] = nodePos(run, run.col, run.node);
+    for (const o of nextChoices(run)) {
+      const [x1, y1] = nodePos(run, run.col + 1, o.node);
+      const mx = Math.round((x0 + x1) / 2);
+      const my = Math.round((y0 + y1) / 2);
+      ctx.fillStyle = 'rgba(22,20,15,0.85)';
+      ctx.fillRect(mx - 4, my - 7, 24, 13);
+      ctx.fillStyle = '#d8883a';
+      ctx.fillRect(mx - 1, my - 3, 5, 5);
+      text(`−${o.cost}`, mx + 6, my - 6, view.fuel >= o.cost ? '#ffb060' : '#ff6a50');
+    }
+  }
+  // 滑鼠指著的站：說明
+  if (view.hover >= 0 && view.choosing) {
+    const o = nextChoices(run).find((q) => q.node === view.hover);
+    if (o) {
+      const [tx, ty] = nodePos(run, run.col + 1, o.node);
+      const lines = [
+        [`${o.name}（${nodeName(o.type)}）`, '#ffd060'],
+        ...(o.type === 'fight' ? [['停車守住三波屍群', '#d8d0b8'], ['守住了撿燃料、木板、子彈', '#9ad08a']]
+          : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]
+            : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
+              : o.type === 'end' ? [['終點站：四波，守住就通關', '#ff9a70']] : []),
+        [view.fuel >= o.cost ? `燃料 −${o.cost}` : `燃料不夠：慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
+      ];
+      const w = Math.max(...lines.map(([s]) => ctx.measureText(s).width)) + 14;
+      const h = lines.length * 13 + 8;
+      const bx = Math.round(tx + 18 + w > RW ? tx - 18 - w : tx + 18);
+      const by = Math.round(Math.max(24, Math.min(RH - 40 - h, ty - h / 2)));
+      ctx.fillStyle = 'rgba(20,18,14,0.94)';
+      ctx.fillRect(bx, by, w, h);
+      ctx.strokeStyle = '#c8a050';
+      ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
+      lines.forEach(([s, c], k) => text(s, bx + 7, by + 5 + k * 13, c));
+    }
+  }
+  // 下面：圖例
+  ctx.fillStyle = 'rgba(22,20,15,0.9)';
+  ctx.fillRect(0, RH - 22, RW, 22);
+  let lx = 8;
+  for (const k of ['fight', 'rest', 'supply', 'end']) {
+    const b = new Buf(12, 12);
+    icon(b, 0, 0, k === 'end' ? ICONS.end : ICONS[k]);
+    ctx.drawImage(toCanvas(b), lx, RH - 17);
+    text(nodeName(k), lx + 15, RH - 17, '#c8c0a8');
+    lx += 15 + ctx.measureText(nodeName(k)).width + 12;
+  }
+}
+
+// 畫布座標 → 下一欄可以選的哪一站（沒有是 -1）
+export function hitRoute(x, y, run) {
+  let best = -1;
+  let bd = 16;
+  for (const o of nextChoices(run)) {
+    const [nx, ny] = nodePos(run, run.col + 1, o.node);
+    const d = Math.hypot(nx - x, ny - y);
+    if (d < bd) {
+      bd = d;
+      best = o.node;
+    }
+  }
+  return best;
+}
