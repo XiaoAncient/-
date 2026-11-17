@@ -134,7 +134,7 @@ export class TrainUi {
       });
     }
     const title = showReward ? `守住了${here.name}！選一個獎勵`
-      : T.phase === 'drive' ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
+      : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
       : T.loot && T.phase === 'route' ? `搜刮站：${here.name}　${Math.ceil(T.loot.left)} 秒後開車（點路線圖上亮起來的站投票）`
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'
@@ -143,7 +143,7 @@ export class TrainUi {
     this.renderRest(T, color);
     const missing = people.filter((q) => !Number.isInteger(T.votes[q.id]));
     let status;
-    if (T.phase === 'drive') {
+    if (T.phase === 'drive' && T.drive) {
       const g = gearOf(T);
       status = `${g.name}${T.drive.crawl ? '' : '速'} ${g.kmh} km/h：${g.desc}　（平車前面的拉桿按 E 換檔）`;
     } else if (T.phase === 'depart') {

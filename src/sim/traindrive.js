@@ -12,6 +12,7 @@ import { driveOf, nextChoices } from './trainrun.js';
 import { spawnHordeAt, aliveCount } from './zombies.js';
 import { B, boardsAt } from './tiles.js';
 import { dealDamage } from './combat.js';
+import { inTrain } from './trainloot.js';
 
 const KICK = { name: '踹', rarity: 'common' };
 
@@ -52,9 +53,10 @@ export function driveTick(world, dt) {
   const g = gearOf(T);
   const step = Math.min(g.speed * dt, D.dist - D.done);
   D.done += step;
+  if (D.dist - D.done < 1e-6) D.done = D.dist; // 小數的誤差：最後一步就是開到了
   if (!D.crawl && g.fuel > 0) {
     run.fuel = Math.max(0, run.fuel - step * (D.cost / D.dist) * g.fuel);
-    if (run.fuel <= 1e-6 && D.done < D.dist) {
+    if (run.fuel <= 1e-6 && D.dist - D.done > 0.5) { // 燃料剛好夠：最後一點點的誤差不算沒燃料
       run.fuel = 0;
       D.crawl = true;
       run.mist = Math.min(run.col + 1, run.mist + ROUTE.crawlMist);
@@ -78,7 +80,13 @@ export function driveTick(world, dt) {
       if (zm.rng.float() < DRIVE.debris.chance) debris(world);
     }
   }
-  if (D.done >= D.dist - 1e-6) {
+  // 地上的屍體（車外的）也被甩在後面
+  for (const e of world.entities) {
+    if (!e.horde || !e.dead || e.despawn || inTrain(e)) continue;
+    e.x -= g.speed * dt;
+    if (e.x < 0.3) e.despawn = true;
+  }
+  if (D.done >= D.dist) {
     T.phase = 'done';
     T.swap = true;
   }
@@ -97,7 +105,8 @@ function spawnDriver(world) {
   const rng = zm.rng;
   const type = weighted(rng, T.drive.horde ? DRIVE.horde.mix : DRIVE.mix);
   const chase = canChase(T, type);
-  const w = zm.windows[rng.int(0, zm.windows.length - 1)];
+  const wins = chase ? zm.windows : zm.windows.filter((q) => q.dx === 0); // 追不上的不從車尾出（一出來就被甩掉）
+  const w = wins[rng.int(0, wins.length - 1)];
   if (!w) return false;
   const W = world.map.w;
   const H = world.map.h;

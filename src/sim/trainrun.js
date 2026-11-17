@@ -421,6 +421,13 @@ export function nextRun(world) {
   return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood };
 }
 
+// 換世界的時候這個人的樣子（0.78）：開車的那一段死掉的人還是死的（到了站才醒）；出發的時候倒地的人被拖上車（兩成生命）
+export function swapRec(p, run) {
+  const rec = { ...personOf(p), wake: !run.drive };
+  if (run.drive && p.downed && !p.dead && !p.result) Object.assign(rec, { dead: false, hp: Math.max(1, Math.round((p.maxHp || 100) * TM.reviveHp)) });
+  return rec;
+}
+
 // 0.78 換世界的時候站在原地（火車在每一張地圖的位置都一樣）：活著、沒倒地的人記下位置
 export function keepSpot(p) {
   return p && !p.dead && !p.downed && !p.result ? { x: p.x, y: p.y, angle: p.angle } : null;
@@ -439,6 +446,17 @@ export function nextWorldRun(world) {
   const T = world.zm.train;
   if (T.run.drive) return nextRun(world);
   const o = nextChoices(T.run).find((q) => q.node === T.next) ?? nextChoices(T.run)[0];
+  // 出發的時候沒有人站著（只剩死掉的人在投票）：開車的那一段跳過（不然一開車就全滅），燃料照中速扣、不夠就慢慢開
+  if (!world.players.some((p) => !p.dead && !p.downed && !p.result)) {
+    const next = nextRun(world);
+    const cost = o?.cost ?? 1;
+    if (next.fuel >= cost) next.fuel = Math.round((next.fuel - cost) * 10) / 10;
+    else {
+      next.fuel = 0;
+      next.mist = Math.min(T.run.col + 1, next.mist + ROUTE.crawlMist);
+    }
+    return next;
+  }
   return { ...publicRun(T.run), wood: T.wood, drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start } };
 }
 

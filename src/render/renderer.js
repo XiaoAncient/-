@@ -1,7 +1,7 @@
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
-import { buildTrainArt, CHIMNEY } from './trainart.js';
+import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
 import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -149,6 +149,12 @@ export class Renderer {
     this.trainArt = world.mapDef?.train ? buildTrainArt(world) : null;
     this.trainVert = new Set((world.mapDef?.train ? world.zm?.windows ?? [] : []).filter((w) => w.dx !== 0).map((w) => w.y * world.map.w + w.x));
     this.driveScroll = null; // 0.78 開車：地面捲了多少像素（每一幀照速度往前推，再慢慢對齊房主送來的路程）
+    if (this.trainArt && !this.trainArt.ground) {
+      // 在站上：閒的時候先把開車的地面畫好
+      const H = world.map.h * TILE;
+      const idle = globalThis.requestIdleCallback ?? ((fn) => setTimeout(fn, 4000));
+      idle(() => prewarmDriveGround(H), { timeout: 8000 });
+    }
     this.trainPuffs = []; // 0.78 開車：車頭冒的煙
     this.puffT = 0;
     this.look = { x: 0, y: 0 };

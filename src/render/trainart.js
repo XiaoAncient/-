@@ -1245,6 +1245,10 @@ function blurX(src, r) {
 }
 
 let groundCache = null;
+// 開車的地面先畫好（第一次大約要零點幾秒：在站上閒的時候畫，換到開車的時候就不會卡一下）
+export function prewarmDriveGround(H) {
+  if (!groundCache) driveGround(H);
+}
 function driveGround(H) {
   if (groundCache && groundCache.h === H) return groundCache.list;
   const P = 120;

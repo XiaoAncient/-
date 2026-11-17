@@ -364,3 +364,45 @@ test('開往屍潮的站：只能慢慢開（拉桿拉不動）、路比較長�
   assert.ok(r && r.opts.length >= 2, '每個人選一個獎勵');
   assert.equal(trainPick(s, s.players[0].id, 0), true);
 });
+
+// ---------- 審查後（0.79.0） ----------
+import { swapRec } from '../src/sim/trainrun.js';
+import { TM } from '../src/data/train.js';
+
+test('審查後：出發的時候只剩死掉的人：開車的那一段跳過（不會一開車就全滅），燃料照中速扣；倒地的人被拖上車（兩成生命）', () => {
+  const st = createWorld(9, null, { map: TRAIN_MAP, players: 2 });
+  const T = st.zm.train;
+  T.next = nextChoices(T.run)[0].node;
+  for (const p of st.players) p.dead = true;
+  const f0 = T.run.fuel;
+  const run = nextWorldRun(st);
+  assert.equal(run.drive, undefined, '直接到下一站');
+  assert.equal(run.col, 1);
+  assert.equal(run.fuel, f0 - nextChoices(T.run)[0].cost);
+  // 有人倒地、有人站著：開車；倒地的人被拖上車
+  const s2 = createWorld(9, null, { map: TRAIN_MAP, players: 2 });
+  s2.zm.train.next = nextChoices(s2.zm.train.run)[0].node;
+  const [a, b] = s2.players;
+  b.downed = { t: 20, revive: 0 };
+  const r2 = nextWorldRun(s2);
+  assert.ok(r2.drive);
+  const rec = swapRec(b, r2);
+  assert.equal(rec.dead, false);
+  assert.equal(rec.hp, Math.round(b.maxHp * TM.reviveHp));
+  assert.equal(swapRec(a, r2).dead, false);
+});
+
+test('審查後：燃料剛好夠（各種檔位）：開得到、不會變成沒燃料', () => {
+  for (const [gear, mult] of [[0, 0.5], [1, 1], [2, 2]]) {
+    const { w } = driveWorld(gear);
+    tough(w);
+    const T = w.zm.train;
+    T.run.fuel = T.drive.cost * mult;
+    const mist = T.run.mist;
+    runToEnd(w);
+    assert.equal(T.swap, true);
+    assert.equal(T.drive.crawl, false, `${DRIVE.gears[gear].name}：燃料剛好夠`);
+    assert.equal(T.run.mist, mist);
+    assert.ok(T.run.fuel < 0.01);
+  }
+});

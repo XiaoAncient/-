@@ -1911,8 +1911,11 @@ export class Sound {
     if (sc.name === 'trainDrive' && world.zm?.train?.drive) {
       const T = world.zm.train;
       const speed = gearOf(T).speed;
-      if (sc.rumble) sc.rumble.g.gain.setTargetAtTime(0.18 + speed * 0.035, this.ctx.currentTime, 0.8);
-      if (sc.wind && !this.indoor) sc.wind.gain.setTargetAtTime(0.12 + speed * 0.04, this.ctx.currentTime, 0.8);
+      if (this.envT >= 0.49) {
+        // 半秒調一次（上面剛看過在不在室內）
+        if (sc.rumble) sc.rumble.g.gain.setTargetAtTime(0.18 + speed * 0.035, this.ctx.currentTime, 0.8);
+        if (sc.wind && !this.indoor) sc.wind.gain.setTargetAtTime(0.12 + speed * 0.04, this.ctx.currentTime, 0.8);
+      }
       this.clackT = (this.clackT ?? 0) - dt;
       if (this.clackT <= 0 && T.phase === 'drive' && !world.zm.over) {
         this.clackT = 3.4 / speed;

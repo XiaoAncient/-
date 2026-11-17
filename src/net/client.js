@@ -506,7 +506,8 @@ function applyZombies(world, z) {
     T.wave = Math.max(0, Math.min(T.waves, int(z.tn[0], 0)));
     T.wood = Math.max(0, Math.min(9999, int(z.tn[2], 0)));
     // 0.77：進行到哪裡、燃料、霧、開車倒數、投票、決定去哪一站
-    T.phase = TRAIN_PHASES[int(z.tn[3], -1)] ?? T.phase;
+    const ph = TRAIN_PHASES[int(z.tn[3], -1)];
+    if (ph && (ph !== 'drive' || T.drive)) T.phase = ph; // 開車：要有開車的那一段（歡迎訊息的 run.drive）才算
     T.run.fuel = Math.round(Math.max(0, Math.min(999, num(z.tn[4], T.run.fuel))) * 10) / 10; // 0.78：開車的時候慢慢燒，有小數
     T.run.mist = Math.max(-20, Math.min(ROUTE.cols, int(z.tn[5], T.run.mist)));
     T.timer = Math.max(0, Math.min(60, num(z.tn[6])));

@@ -24,7 +24,7 @@ import { TrainUi } from './ui/trainui.js';
 import { LOOT_STATION } from './data/train.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
-import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, personOf, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
+import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
 import { buildIcons } from './render/icons.js';
@@ -763,6 +763,7 @@ async function startTrainSolo() {
 
 // 火車模式（0.77）：開到下一站了（新的世界）：畫面、介面跟著換
 function onTrainStation() {
+  zombieWatching = false; // 換了世界：死掉的人重新請房主讓他看隊友（房主那邊也清掉了）
   renderer.setWorld(world);
   hud.setWorld(world);
   hud.reset();
@@ -786,7 +787,7 @@ function localNextStation() {
   const run = nextWorldRun(old); // 0.78：站 → 開車 → 下一站
   const dropped = leftBehind(old, old.player); // 0.79 搜刮站：開車的時候不在車上
   world = createWorld(stationSeed(run), null, { map: TRAIN_MAP, run, players: 0 });
-  world.player = addPlayer(world, { name: old.player.name, trainRec: { ...personOf(old.player), wake: !run.drive, ...(dropped ? { dead: true } : {}) } });
+  world.player = addPlayer(world, { name: old.player.name, trainRec: { ...swapRec(old.player, run), ...(dropped ? { dead: true } : {}) } });
   placeAt(world, world.player, keepSpot(old.player)); // 站在原地
   world.events.length = 0;
   if (dropped) world.events.push({ type: 'tleft', id: world.player.id });

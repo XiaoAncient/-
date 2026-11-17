@@ -25,7 +25,7 @@ import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM } from '../data/train.js';
 import { leftBehind } from '../sim/trainloot.js';
-import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt } from '../sim/trainrun.js';
+import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec } from '../sim/trainrun.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
@@ -320,7 +320,7 @@ export class GameHost {
       if (s.stage !== 'play' || !s.player) continue;
       // 每個人帶自己的樣子（不是照名字找：名字一樣的人不會拿錯）
       const dropped = leftBehind(old, s.player);
-      const rec = { ...personOf(s.player), wake, ...(dropped ? { dead: true } : {}) };
+      const rec = { ...swapRec(s.player, run), ...(dropped ? { dead: true } : {}) };
       const at = keepSpot(s.player);
       gone.delete(s.player.name);
       this.spawn(s, { name: s.player.name }, null, null, rec, true);
