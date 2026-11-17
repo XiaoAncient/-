@@ -336,6 +336,27 @@ test('審查後：火車模式的波數提示送得到加入的人（train 欄�
   assert.equal(w.players.find((p) => p.name === 'C').inv.filter((it) => it.id === 'ammo_9mm').reduce((s, it) => s + it.n, 0), 45);
 });
 
+test('0.76.1 火車模式：流血流不死，最少剩 10 生命（還在流血，要繃帶才止得住）；殭屍模式以外照舊流到死', async () => {
+  const { bleedTick } = await import('../src/sim/combat.js');
+  const w = train(1);
+  const p = w.players[0];
+  p.hp = 30;
+  p.bleeding = true;
+  for (let i = 0; i < SIM_HZ * 120; i++) bleedTick(w, p, 1 / SIM_HZ);
+  assert.equal(p.hp, TM.bleedFloor);
+  assert.equal(p.dead, false);
+  assert.equal(p.bleeding, true, '還在流血');
+  p.hp = 6; // 被咬到 10 以下：流血不會再扣
+  bleedTick(w, p, 5);
+  assert.equal(p.hp, 6);
+  const f = createWorld(3, null, { players: 1 });
+  const q = f.players[0];
+  q.hp = 5;
+  q.bleeding = true;
+  for (let i = 0; i < SIM_HZ * 30 && !q.dead; i++) bleedTick(f, q, 1 / SIM_HZ);
+  assert.equal(q.dead, true, '搜打撤照舊會流血流死');
+});
+
 test('審查後：火車模式會骨折（夾板用得到；被咬的機率砍半），殭屍模式照舊不會', () => {
   const zombieBite = { name: '咬', rarity: 'common' };
   const count = (map) => {

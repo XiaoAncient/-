@@ -5,6 +5,7 @@ import { maxPagers, inRestricted, litAt } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
+import { TM } from '../data/train.js';
 import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
 import { faceUrl } from '../render/otfaces.js';
 
@@ -1003,8 +1004,9 @@ export class Hud {
     this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}|${dep}|${bag}`, () => {
       el.throws.textContent = [bag, ...THROW_KEYS.filter(([k]) => count[k] && !(bag && k === 'frag')).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), ['', 'B 機槍塔', 'B 火焰塔', 'B 收回機槍塔', 'B 收回火焰塔'][turret] ?? '', back ? `4 換成 ${back}` : '', dep].filter(Boolean).join('　');
     });
-    this.set('bleed', Boolean(p.bleeding), (v) => {
+    this.set('bleed', p.bleeding ? (world.zm?.train ? 2 : 1) : 0, (v) => {
       el.bleed.hidden = !v;
+      el.bleed.textContent = v === 2 ? `流血中（流不死，最少剩 ${TM.bleedFloor}）　按 H 治療` : '流血中　按 H 治療'; // 0.76.1 火車模式
     });
     // 骨折：腳不能跑、手開槍不準
     const fr = p.fracture ? `${p.fracture.leg ? 'L' : ''}${p.fracture.arm ? 'A' : ''}` : '';

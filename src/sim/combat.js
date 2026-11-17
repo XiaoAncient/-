@@ -762,10 +762,14 @@ export function revive(world, t, by) {
   world.events.push({ type: 'revived', id: t.id, by: by.id, x: t.x, y: t.y });
 }
 
-// 流血：每秒掉血，血流光就死
+// 流血：每秒掉血，血流光就死（0.76.1 火車模式的玩家：流不死，最少剩 TM.bleedFloor）
 export function bleedTick(world, e, dt) {
   if (!e.bleeding || e.dead) return;
   if (world.test?.god && e.kind === 'player') return; // 測試房間的「無敵」：流血不扣血
+  if (world.zm?.train && e.kind === 'player') {
+    if (e.hp > TM.bleedFloor) e.hp = Math.max(TM.bleedFloor, e.hp - BLEED_RATE * dt);
+    return;
+  }
   e.hp -= BLEED_RATE * dt;
   if (e.hp <= 0) {
     if (canDown(world, e)) down(world, e, null, null);

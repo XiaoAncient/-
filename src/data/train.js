@@ -90,6 +90,7 @@ export const ZOMBIE_SOURCES = {
 //   break：波和波之間休息幾秒；first：第一波前幾秒
 //   reviveHp：被隊友扶起來剩幾成生命
 //   wood：一開始有幾片木板（全隊共用，補一片窗戶用一片）
+//   bleedFloor：流血流不死，生命最少剩這麼多（0.76.1；要止血還是要繃帶）
 export const TM = {
   waves: 3,
   diff: [2, 3, 4],
@@ -99,6 +100,7 @@ export const TM = {
   break: 15,
   reviveHp: 0.2,
   wood: 8,
+  bleedFloor: 10,
   minPlayers: 2,
   maxPlayers: 5,
 };
