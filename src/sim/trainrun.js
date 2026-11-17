@@ -146,7 +146,7 @@ export function personOf(p) {
   const inv = L ? p.inv.filter((it) => it.uid !== L.ammo) : p.inv;
   return {
     dead: Boolean(p.dead || p.downed), hp: p.hp, weapons, melee: p.melee, armor: p.armor, helmet: p.helmet, backpack: p.backpack,
-    inv, secure: p.secure ?? [], zkills: p.zkills ?? 0, bleeding: Boolean(p.bleeding), fracture: p.fracture ?? null,
+    inv, secure: p.secure ?? [], zkills: p.zkills ?? 0, bleeding: Boolean(p.bleeding), fracture: p.fracture ?? null, lastGun: p.lastGun ?? null,
   };
 }
 
@@ -165,7 +165,7 @@ export function uniqueName(world, name) {
 export function applyPerson(world, p, g, wake = false) {
   const items = [...g.weapons, g.melee, g.armor, g.helmet, g.backpack, ...g.inv, ...(g.secure ?? [])].filter(Boolean);
   for (const it of items) it.uid = world.nextUid++;
-  Object.assign(p, { weapons: g.weapons, melee: g.melee, armor: g.armor, helmet: g.helmet, backpack: g.backpack, inv: g.inv, secure: g.secure ?? [], zkills: g.zkills, bleeding: g.bleeding, fracture: g.fracture });
+  Object.assign(p, { weapons: g.weapons, melee: g.melee, armor: g.armor, helmet: g.helmet, backpack: g.backpack, inv: g.inv, secure: g.secure ?? [], zkills: g.zkills, bleeding: g.bleeding, fracture: g.fracture, lastGun: g.lastGun ?? null });
   p.slot = p.weapons[0] ? 0 : p.weapons[1] ? 1 : p.melee ? 2 : 0;
   if (g.dead && !wake) Object.assign(p, { hp: 0, dead: true, deathTime: world.time, deathAngle: p.angle });
   else if (g.dead) Object.assign(p, { hp: Math.max(1, Math.round(p.maxHp * TM.reviveHp)), bleeding: false });
@@ -277,7 +277,9 @@ export function rollOffer(rng) {
 // 手上那把槍（拿著近戰武器就看副武器、主武器）的子彈
 function gunAmmo(p) {
   const gun = p.weapons[p.slot === 0 || p.slot === 1 ? p.slot : 1] ?? p.weapons[1] ?? p.weapons[0];
-  return defaultAmmo(WEAPONS[gun && WEAPONS[gun.id] ? gun.id : TRAIN_KIT.gun].caliber, 1); // 兩把槍都丟了：拿老舊手槍的子彈
+  // 兩把槍都丟了：拿最後開槍的那把的子彈（一槍都沒開過：老舊手槍的）
+  const id = gun && WEAPONS[gun.id] ? gun.id : WEAPONS[p.lastGun] ? p.lastGun : TRAIN_KIT.gun;
+  return defaultAmmo(WEAPONS[id].caliber, 1);
 }
 
 // 守住一站（0.77.1）：全隊的燃料、木板直接加上去；每個活著的人抽 2～3 個選項（獎勵畫面選一個）；

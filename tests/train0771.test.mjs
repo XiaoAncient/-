@@ -288,7 +288,7 @@ test('審查後：打完時倒地、後來死了 → 獎勵換成死掉的（一
   assert.ok(w.events.some((e) => e.type === 'tpick' && e.id === a.id && e.auto === true));
 });
 
-test('審查後：開車了就不能自己選；開車倒數時才回來的人直接拿子彈；兩把槍都丟了拿老舊手槍的子彈', () => {
+test('審查後：開車了就不能自己選；開車倒數時才回來的人直接拿子彈；兩把槍都丟了拿最後開槍那把的子彈', () => {
   const w = won(22, 2);
   const [a, b] = w.players;
   a.name = '阿明';
@@ -310,7 +310,17 @@ test('審查後：開車了就不能自己選；開車倒數時才回來的人�
   xp.weapons = [null, null];
   stationWin(x);
   x.zm.train.rewards[xp.id].opts = [{ k: 'ammo', n: 30 }, { k: 'bandage', n: 1 }];
-  const before = count(xp, 'ammo_9mm');
+  xp.lastGun = 'shotgun_pump'; // 最後開槍的是霰彈槍
+  const before = count(xp, 'ammo_12g');
   trainPick(x, xp.id, 0);
-  assert.equal(count(xp, 'ammo_9mm'), before + 30, '老舊手槍的 9mm');
+  assert.equal(count(xp, 'ammo_12g'), before + 30, '最後用的那把槍的子彈');
+  // 一槍都沒開過：老舊手槍的 9mm
+  const y = won(24, 2);
+  const yp = y.players[0];
+  yp.weapons = [null, null];
+  stationWin(y);
+  y.zm.train.rewards[yp.id].opts = [{ k: 'ammo', n: 30 }, { k: 'bandage', n: 1 }];
+  const y0 = count(yp, 'ammo_9mm');
+  trainPick(y, yp.id, 0);
+  assert.equal(count(yp, 'ammo_9mm'), y0 + 30);
 });

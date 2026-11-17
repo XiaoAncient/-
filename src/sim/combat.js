@@ -244,6 +244,7 @@ export function fire(world, e, angle, aiming, moving) {
     if (world.throwables.length >= MAX_THROWABLES) return false;
   }
   if (!world.safehouse) inst.mag--; // 安全屋的靶場：不耗子彈
+  e.lastGun = inst.id; // 最後開槍的那把（0.77.1 火車模式：兩把槍都丟了，獎勵的子彈照這把的口徑）
   e.fireCd = (60 / def.rpm) * (e.fireMul ?? 1); // fireMul：殭屍模式的能力飲料「射速快」
   const spread = currentSpread(e, def, aiming, moving) * (AMMO[inst.ammoId].spreadMul ?? 1);
   e.bloom = Math.min(12, e.bloom + def.recoil * (e.crouching ? CROUCH.recoil : 1));
