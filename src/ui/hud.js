@@ -249,6 +249,7 @@ export class Hud {
     this.el.zmScore.hidden = true; // 殭屍模式的分數（updateZombies 才打開）
     this.el.zmGain.classList.remove('show');
     this.el.zmPower.hidden = true;
+    this.el.zmPower.classList.remove('low'); // 0.76 火車模式的木板快用完了（紅字）不要留到下一局
     this.el.zmPerks.hidden = true;
     this.el.hsPanel.hidden = true; // 搶劫模式的目標清單（updateHeist 才打開）
     this.el.hsArmor.hidden = !world.hs;
@@ -410,7 +411,10 @@ export class Hud {
   // 殭屍模式的事件（回合、開門、拿到槍…）。回傳 true：這個事件處理完了（打死殭屍、爆頭不跳提示，不然一直跳）
   zombieEvent(ev, world) {
     const p = world.player;
-    if (ev.type === 'zround') {
+    if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
+    else if (ev.type === 'zroundEnd' && ev.train) this.toast(`撐過第 ${ev.round} 波：趁現在補木板、包紮`, '#d6cfbf', 3);
+    else if (ev.type === 'zover' && ev.train) this.toast(ev.won ? '守住了！' : '全隊倒下了', ev.won ? '#7af098' : '#e0302a', 3);
+    else if (ev.type === 'zround') {
       const S = SPECIALS[ev.sp];
       this.toast(ev.ot ? `第 ${ev.round} 回合：加班` : S ? `第 ${ev.round} 回合：${S.name}！\n${S.hint}` : ev.dogs ? `第 ${ev.round} 回合：野狗！` : `第 ${ev.round} 回合`, '#e0302a', S ? 5 : 3);
       if (ev.ot) this.showInvite();
@@ -662,6 +666,41 @@ export class Hud {
     });
   }
 
+  // 火車模式（0.76）的右上角：第幾波、還剩幾隻（或下一波倒數）、小地圖、全隊的木板；隊友（沒有分數：殺了幾隻）
+  updateTrain(world) {
+    const el = this.el;
+    const zm = world.zm;
+    const T = zm.train;
+    const text = zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 波（一共 ${T.waves} 波）`
+      : zm.state === 'break' ? `第 ${T.wave + 1} 波　${Math.ceil(zm.timer)} 秒後`
+        : zm.state === 'over' ? `結束：第 ${T.wave} 波`
+          : `第 ${T.wave}／${T.waves} 波　剩 ${zombiesLeft(world)} 隻`;
+    this.set('time', text, (v) => {
+      el.time.textContent = v;
+      el.time.classList.toggle('zm-round', true);
+    });
+    this.minimap.draw(world, this.pings);
+    const wood = `木板 ${T.wood} 塊${T.wood <= 0 ? '（用完了）' : ''}`;
+    this.set('zmPower', wood, (v) => {
+      el.zmPower.hidden = false;
+      el.zmPower.textContent = v;
+      el.zmPower.classList.toggle('low', T.wood <= 2);
+    });
+    el.boss.hidden = true;
+    const rows = world.mirror
+      ? zm.players ?? []
+      : world.players.map((q) => ({ id: q.id, name: q.name, kills: q.zkills ?? 0, state: q.dead ? 1 : q.downed ? 2 : 0 }));
+    this.set('zmScore', JSON.stringify(rows.map((q) => [q.name, q.kills, q.state])), () => {
+      el.zmScore.hidden = !rows.length;
+      el.zmScore.replaceChildren(...rows.map((q) => {
+        const row = document.createElement('div');
+        row.className = 'zm-row';
+        row.textContent = `${q.name}　殺了 ${q.kills} 隻${q.state === 1 ? '（死了，這一站結束後回來）' : q.state === 2 ? '（倒地）' : ''}`;
+        return row;
+      }));
+    });
+  }
+
   // 殭屍模式的右上角：第幾回合、還剩幾隻（或下一回合倒數）、小地圖、每個人的分數
   updateZombies(world) {
     const el = this.el;
@@ -763,6 +802,7 @@ export class Hud {
 
   // 右上角：剩餘時間、小地圖、撤離點清單
   updateRaid(world) {
+    if (world.zm?.train) return this.updateTrain(world); // 0.76 火車模式
     if (world.zm) return this.updateZombies(world);
     if (world.hs) return this.updateHeist(world);
     const el = this.el;
@@ -905,7 +945,7 @@ export class Hud {
     this.set('hpWarn', warn, (v) => {
       this.root.classList.toggle('hp-crit', v === 2);
       el.hpRow.classList.toggle('warn', v >= 1);
-      if (v > prevWarn && world.raid) this.toast(v === 2 ? (world.zm ? '生命危險！先躲開（一陣子沒受傷會回血）' : '生命危險！快治療（H）') : '生命低於一半！', '#ff4a3a', 2.2);
+      if (v > prevWarn && world.raid) this.toast(v === 2 ? (world.zm?.train ? '生命危險！快治療（H）：不會自己回血' : world.zm ? '生命危險！先躲開（一陣子沒受傷會回血）' : '生命危險！快治療（H）') : '生命低於一半！', '#ff4a3a', 2.2);
     });
     // 搶劫模式：護甲條（被打到先扣這個，3 秒沒被打到回滿）、還能倒地幾次
     if (world.hs) {
@@ -1022,6 +1062,7 @@ export class Hud {
       if (dn && dn.self) el.downed.textContent = `自救中…（${Math.ceil(dn.t)} 秒後站起來）${shoot}`;
       else if (dn) el.downed.textContent = dn.revive > 0 ? `隊友正在扶你…（剩 ${Math.ceil(dn.t)} 秒）${shoot}` : `你倒地了！等隊友來扶（剩 ${Math.ceil(dn.t)} 秒）${shoot}${world.hs ? (p.hsSelfRev > 0 ? `　H 自己爬起來（不屈，還有 ${p.hsSelfRev} 次）` : '　沒有隊友站著：H 用急救包爬起來') : ''}`;
       else if (zdead && world.hs) el.downed.textContent = `你被抓了：下一次喘息的時候回來（在隊友旁邊）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
+      else if (zdead && world.zm?.train) el.downed.textContent = `你死了：這一站回不來了（之後會改成下一站在床上醒來）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`; // 0.76
       else if (zdead) el.downed.textContent = `你死了：下一回合開始時用老舊手槍回來（分數保留）${zw ? `　觀戰中：${zw}（A、D 換人）` : ''}`;
       else if (pinned) el.downed.textContent = '被纏人屍抓住了！不能動、不能開槍：等隊友把牠打死';
       else if (hooked) el.downed.textContent = '被勾人屍勾住了！不能走：打牠（打夠痛就會鬆開）';
@@ -1113,6 +1154,7 @@ export function promptText(target, world) {
   else if (target.kind === 'hsload') text = `按住 E　用手上這把槍的備用子彈補砲塔（${target.ammo}/${target.max}）`; // 0.72
   else if (target.kind === 'hsfix') text = '按住 E　修好砲塔';
   // 殭屍模式
+  else if (target.kind === 'zwindow' && world?.zm?.train) text = target.boards >= 6 ? '' : world.zm.train.wood > 0 ? `按住 E　釘一片木板（${target.boards}/6 片；全隊還有 ${world.zm.train.wood} 塊）` : `木板用完了（${target.boards}/6 片）`; // 0.76 火車模式
   else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
   else if (target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;
   else if (target.kind === 'zdoor') text = `E　打開門，往${target.area}（${target.price} 分）`;

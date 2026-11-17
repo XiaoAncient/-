@@ -3,6 +3,7 @@ import { MINE_SPAWNS, MINE_EXTRACTS } from './raid_mine.js';
 import { CITY_SPAWNS, CITY_EXTRACTS } from './raid_city.js';
 import { ASYLUM_W, ASYLUM_H, ASYLUM_SPAWNS } from './asylum.js';
 import { HEIST_LAYOUTS } from './heist.js';
+import { TRAIN_MAP_W, TRAIN_MAP_H } from './train.js';
 
 // 地圖清單。每張地圖：名字、大小、出生點、撤離點、一局多久、說明。地圖本身的生成在 src/sim/mapgen*.js
 // id 會存進存檔和連線訊息，永遠不改
@@ -70,9 +71,18 @@ MAPS.heist_police = {
   notes: ['門禁卡在局長辦公室、更衣室或值班台（每一局不一樣）', '證物櫃按住 E 打開：證物、關鍵證物或空的', '檔案室的電腦按住 E 4 秒：標出關鍵證物在哪一櫃', '武器箱很重：背著走得慢、不能跑', '搬 4 袋上車就可以走'],
 };
 
+// 火車模式（0.76，和主遊戲完全分開）：zombies: true + train: true（玩法沿用殭屍模式的窗戶、拆木板，規則在 sim/zombies.js 的 zm.train）。
+// 一定要 2 個人以上才能出發（伺服器的房間）；地圖在 sim/mapgen_train.js、data/train.js
+MAPS.train_station = {
+  id: 'train_station', name: '火車：林場站', w: TRAIN_MAP_W, h: TRAIN_MAP_H, spawns: [], extracts: [], raidTime: Infinity, zombies: true, train: true, scavKeys: [],
+  desc: '火車模式：火車停在林場站，屍群從月台和田裡圍過來。守住生活車廂和平車，撐過三波。',
+  notes: ['窗戶的木板被拆光殭屍就會爬進來：站在窗邊按住 E 釘回去（一片用一塊木板，全隊共用）', '子彈打完就沒了：近戰要用起來', '倒地的隊友按住 E 扶起來（只剩兩成生命）'],
+};
+
 // 一般的地圖（出發、輪流、地圖桌）：不含殭屍模式、搶劫模式
 export const MAP_IDS = Object.keys(MAPS).filter((id) => !MAPS[id].zombies && !MAPS[id].heist);
 export const ZOMBIE_MAP = 'asylum';
+export const TRAIN_MAP = 'train_station'; // 火車模式（0.76）
 
 // 不認得的 id 一律當成霧嵐林場（存檔、連線收到的資料可能是亂的）
 export function mapDef(id) {

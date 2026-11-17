@@ -1,6 +1,7 @@
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
-import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF } from '../sim/tiles.js';
+import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
+import { buildTrainArt } from './trainart.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
 const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG || i === B.PLANTER || i === B.TELLER ? 0 : v));
@@ -143,6 +144,9 @@ export class Renderer {
   setWorld(world) {
     this.world = world;
     this.chunks.clear();
+    // 火車模式（0.76）：整張地圖先畫成一張大圖（render/trainart.js）；窗戶的木板另外畫（直的牆上是橫的木板）
+    this.trainArt = world.mapDef?.train ? buildTrainArt(world) : null;
+    this.trainVert = new Set((world.mapDef?.train ? world.zm?.windows ?? [] : []).filter((w) => w.dx !== 0).map((w) => w.y * world.map.w + w.x));
     this.look = { x: 0, y: 0 };
     this.fx.reset();
     this.pings.reset();
@@ -2050,6 +2054,24 @@ export class Renderer {
     return c.canvas;
   }
 
+  // 火車模式（0.76）：貼上大圖的這一塊，再畫窗戶的木板（殭屍拆、玩家釘，會變）
+  renderTrainChunk(g, cx, cy) {
+    const A = this.trainArt;
+    const map = this.world.map;
+    const size = CHUNK * TILE;
+    g.drawImage(A.canvas, cx * size, cy * size, size, size, 0, 0, size, size);
+    for (let ty = 0; ty < CHUNK; ty++) {
+      for (let tx = 0; tx < CHUNK; tx++) {
+        const x = cx * CHUNK + tx;
+        const y = cy * CHUNK + ty;
+        if (!map.inBounds(x, y)) continue;
+        const n = boardsAt(map.getBlock(x, y));
+        if (n < 0) continue;
+        g.drawImage(A.boards[this.trainVert.has(y * map.w + x) ? 'v' : 'h'][n], tx * TILE, ty * TILE);
+      }
+    }
+  }
+
   invalidateTile(x, y) {
     for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const c = this.chunks.get(Math.floor((y + dy) / CHUNK) * 4096 + Math.floor((x + dx) / CHUNK));
@@ -2061,6 +2083,7 @@ export class Renderer {
     const g = canvas.getContext('2d');
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, canvas.width, canvas.height);
+    if (this.trainArt) return this.renderTrainChunk(g, cx, cy);
     const map = this.world.map;
     const S = this.sprites;
     const seed = this.world.seed;
@@ -3350,7 +3373,7 @@ export class Renderer {
       ctx.fillText(DROP_SHORT[d.kind] ?? '?', cx, cy);
       ctx.restore();
     }
-    if (zm.box.away > 0) return;
+    if (!zm.box || zm.box.away > 0) return; // 火車模式沒有神秘箱
     const s = BOX_SPOTS[zm.box.spot];
     if (!s) return;
     const cx = (s.x + 0.5) * TILE - ox;

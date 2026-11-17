@@ -1,0 +1,107 @@
+// 火車模式（0.76，和主遊戲完全分開；企劃在 docs/火車模式企劃.md）：火車停在車站，全隊守住車廂。
+// 玩法沿用殭屍模式（src/sim/zombies.js 的 zm.train）：窗戶的木板、殭屍拆窗爬進來；
+// 但是沒有分數、牆上的槍、神秘箱、能力飲料、掉落道具、特殊回合、Boss，子彈打完就沒了，補木板要用「木板」材料。
+// 一定要 2 個人以上才能出發（伺服器的房間；單人只有測試網址 ?autotest&train=1）。
+//
+// 地圖（src/sim/mapgen_train.js）：64 × 44 格。上面是車站（屋頂、月台），中間是鐵軌和火車，下面是田。
+// 火車從左到右：生活車廂、平車、煤水車、車頭（車頭朝右）。座標都是格子。
+
+export const TRAIN_MAP_W = 64;
+export const TRAIN_MAP_H = 44;
+
+// 火車：上緣在第 TOP 行，6 格寬（上下兩排是車廂的牆）；鐵軌中線在 TOP + 3
+export const TOP = 19;
+export const TRACK_Y = TOP + 3;
+
+// 每一節的範圍（x0～x1，含）。gap：車廂之間的連接處（中間兩格是走道，上下是連結器，擋路）
+export const CARS = {
+  living: { x0: 10, x1: 23 }, // 生活車廂：左邊是車尾（有一扇窗），右邊的門通到平車
+  gapA: { x: 24 }, // 生活車廂 ↔ 平車：走道
+  flat: { x0: 25, x1: 35 }, // 平車：上面沙包、下面鋼板，各有一個爬得上來的缺口（釘木板）
+  gapB: { x: 36 }, // 平車 ↔ 煤水車：只有連結器（走不過去）
+  tender: { x0: 37, x1: 41 }, // 煤水車（煤堆，進不去）
+  gapC: { x: 42 },
+  loco: { x0: 43, x1: 52 }, // 車頭（這一版進不去；之後開車的時候才進駕駛室）
+};
+
+// 走道（車廂之間、生活車廂的門）的兩行
+export const AISLE = [TOP + 2, TOP + 3];
+
+// 殭屍爬進來的地方（每個兩格；木板一開始釘滿 6 片）：side 是外面在哪一邊（n 北、s 南、w 西）
+export const TRAIN_WINDOWS = [
+  { car: 'living', side: 'n', x: 13, y: TOP },
+  { car: 'living', side: 'n', x: 19, y: TOP },
+  { car: 'living', side: 's', x: 13, y: TOP + 5 },
+  { car: 'living', side: 's', x: 19, y: TOP + 5 },
+  { car: 'living', side: 'w', x: 10, y: TOP + 2 },
+  { car: 'flat', side: 'n', x: 29, y: TOP },
+  { car: 'flat', side: 's', x: 31, y: TOP + 5 },
+];
+
+// 生活車廂裡的擺設（擋路的格子；畫在 render/trainart.js）
+export const TRAIN_PROPS = [
+  { kind: 'bed', x: 11, y: TOP + 1, w: 2, h: 1 },
+  { kind: 'stove', x: 16, y: TOP + 1, w: 1, h: 1 },
+  { kind: 'crates', x: 21, y: TOP + 1, w: 2, h: 1 },
+  { kind: 'bench', x: 16, y: TOP + 4, w: 2, h: 1 },
+  { kind: 'barrel', x: 22, y: TOP + 4, w: 1, h: 1 },
+];
+
+// 玩家出生的地方：生活車廂中間
+export const TRAIN_SPAWNS = [
+  { x: 15, y: TOP + 2 }, { x: 18, y: TOP + 3 }, { x: 15, y: TOP + 3 }, { x: 18, y: TOP + 2 }, { x: 20, y: TOP + 2 },
+];
+
+// 車站：屋頂（擋住）、月台、水塔、月台上的東西
+export const STATION = {
+  roof: { x0: 6, x1: 46, y0: 0, y1: 5 },
+  platform: { x0: 0, x1: 50, y0: 6, y1: TOP - 2 }, // 月台的水泥（含黃線、月台邊）
+  tower: { x: 54, y: 3, r: 2 }, // 水塔（圓的，擋住）
+  lamps: [{ x: 8, y: 15 }, { x: 22, y: 15 }, { x: 36, y: 15 }],
+  benches: [{ x: 12, y: 9, w: 3 }, { x: 30, y: 9, w: 3 }],
+  crates: [{ x: 44, y: 8 }, { x: 45, y: 8 }, { x: 44, y: 9 }],
+  sign: { x: 18, y: 7, w: 5 },
+  name: '林場站',
+};
+
+// 田裡：籬笆（中間有缺口）、枯樹
+export const FIELD = {
+  fenceY: 34,
+  fenceGaps: [8, 9, 21, 22, 23, 38, 39, 52, 53],
+  trees: [{ x: 58, y: 39 }, { x: 4, y: 30 }],
+};
+
+// 殭屍從哪裡走過來（地圖邊上）：外面在北邊的窗戶從 north 挑一個，南邊、西邊的從 south 挑
+export const ZOMBIE_SOURCES = {
+  north: [
+    ...Array.from({ length: 10 }, (_, i) => ({ x: 1, y: 7 + i })),
+    ...Array.from({ length: 10 }, (_, i) => ({ x: 61, y: 6 + i })),
+  ],
+  south: [
+    ...Array.from({ length: 20 }, (_, i) => ({ x: 2 + i * 3, y: 42 })),
+    ...[28, 30, 32, 36, 38, 40, 42].map((y) => ({ x: 1, y })), // 第 34 行是籬笆
+    ...[28, 30, 32, 36, 38, 40, 42].map((y) => ({ x: 62, y })),
+  ],
+};
+
+// 這一站（第一段第一站）的規則
+//   waves：幾波；diff：每一波的殭屍強度（用殭屍模式第幾回合的生命、速度、拆窗速度）；
+//   count：每一波幾隻（2 個人的數字；人越多越多：per 是多一個人多幾成。一站：2 人 30、3 人 38、4 人 45、5 人 53）
+//   break：波和波之間休息幾秒；first：第一波前幾秒
+//   reviveHp：被隊友扶起來剩幾成生命
+//   wood：一開始有幾片木板（全隊共用，補一片窗戶用一片）
+export const TM = {
+  waves: 3,
+  diff: [2, 3, 4],
+  count: [8, 10, 12],
+  per: 0.25,
+  first: 10,
+  break: 15,
+  reviveHp: 0.2,
+  wood: 8,
+  minPlayers: 2,
+  maxPlayers: 5,
+};
+
+// 每個人一開始的東西：老舊手槍 + 45 發 9mm、生鏽小刀、繃帶 2、夾板 1、小背包
+export const TRAIN_KIT = { gun: 'pistol_old', ammo: 45, melee: 'melee_knife', backpack: 'bag_small', items: [['med_bandage', 2], ['med_splint', 1]] };

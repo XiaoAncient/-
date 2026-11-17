@@ -23,7 +23,7 @@ import { buildZoneGrid, zoneOf } from './zones.js';
 import { lineClear } from './visibility.js';
 import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
-import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM } from './zombies.js';
+import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM, trainLeave, trainRejoin } from './zombies.js';
 import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave, heistNpcs } from './heist.js';
 import { updateCivilian } from './stealth.js';
 import { freeColor } from '../data/players.js';
@@ -110,7 +110,7 @@ export function createWorld(seed, custom, opts = {}) {
   };
 
   // 殭屍模式（和主遊戲完全分開）：回合、窗戶、分數（zombies.js）
-  if (world.mapDef.zombies) setupZombies(world);
+  if (world.mapDef.zombies) setupZombies(world, gen); // 0.76：火車模式的窗戶在 gen 裡
   // 搶劫模式（0.64，和主遊戲完全分開）：警報、警察、鑽頭、贓款袋（heist.js）
   if (world.mapDef.heist) setupHeist(world, gen);
   const count = opts.players ?? 1;
@@ -348,7 +348,7 @@ export function addPlayer(world, opts = {}) {
     staminaRegenMul: 1 + perks.staminaRegen, // 健身角：體力回復快幾成（殭屍模式：耐力飲料）
     staminaDelayMul: 1, // 停下來到開始回復體力的時間倍率（殭屍模式：耐力飲料）
     ...kit,
-    canBleed: !zm, // 殭屍模式沒有流血、骨折
+    canBleed: !zm || Boolean(world.zm.train), // 殭屍模式沒有流血、骨折（0.76 火車模式有：繃帶、夾板用得到）
     bleeding: false,
     fracture: null, // 骨折：{ leg, arm }（腳：不能跑、走得慢；手：開槍不準）。用夾板治好
     blind: null, // 被閃光彈閃到：{ t 還剩幾秒, max }
@@ -373,7 +373,8 @@ export function addPlayer(world, opts = {}) {
     boost: null, // 提神中：{ t, free, regen }（腎上腺素、能量飲料）
   }));
   if (!p.weapons[0]) p.slot = p.weapons[1] ? 1 : p.melee ? 2 : 0;
-  if (zm) Object.assign(p, { pts: ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [], zturret: 0, pinned: null }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
+  if (zm) Object.assign(p, { pts: world.zm.train ? 0 : ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [], zturret: 0, pinned: null }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
+  if (world.zm?.train) trainRejoin(world, p); // 0.76 火車模式：離開又回來照舊（殺了幾隻也接著算）
   if (hs) {
     heistPlayer(p, opts.heist); // 職業、護甲條、部署物
     heistRejoin(world, p); // 離開又回來的：倒地次數、部署物、被抓了照舊
@@ -417,6 +418,7 @@ export function removePlayer(world, id) {
   const i = world.players.indexOf(p);
   if (i < 0) return;
   if (world.hs) heistLeave(world, p); // 搶劫模式：記下來（又回來的時候照舊）
+  if (world.zm?.train) trainLeave(world, p); // 0.76 火車模式：一樣（死了回來還是死的）
   world.players.splice(i, 1);
   if (p.result?.extracted) (world.gone ??= []).push({ id, name: p.name, color: p.color ?? 0, team: p.team ?? null }); // 撤離了：合作的隊友欄還要列出來
   if (p.dead && !world.zm && !world.hs) return; // 殭屍模式、搶劫模式沒有屍體可以搜：死掉的人離開就整個拿掉

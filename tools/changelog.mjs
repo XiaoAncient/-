@@ -1,4 +1,5 @@
 // 產生遊戲內的「更新資訊」src/data/changelog.js：從 docs/進度報告.md 的「〇、最新」那一章拆出每一版（每個「### 標題（版本）」一筆）。
+// 0.76：火車模式的進度另外寫在 docs/火車模式進度報告.md（同樣的格式），兩份合在一起照版本排（新的在上面）。
 // 用法：node tools/changelog.mjs（npm run items 也會一起跑）。測試會檢查是不是最新的、最上面那一筆是不是現在的版本。
 // 只留純文字和結構（段落、項目、表格、粗體），遊戲裡一律用 textContent 畫，不會把文字當成 HTML。
 import fs from 'node:fs';
@@ -7,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'docs', '進度報告.md');
+const TRAIN_SRC = path.join(ROOT, 'docs', '火車模式進度報告.md'); // 0.76 火車模式的進度報告（另外一份）
 const OUT = path.join(ROOT, 'src', 'data', 'changelog.js');
 const VER = /\d+\.\d+\.\d+/g;
 
@@ -84,10 +86,24 @@ export function parseChangelog(md) {
   return list.map((e) => ({ ...e, body: body(e.body) }));
 }
 
+// 版本比大小（新的排前面）
+function cmpVersion(a, b) {
+  const x = a.split('.').map(Number);
+  const y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i];
+  return 0;
+}
+
+// 兩份進度報告合在一起：照版本排（同一版兩份都有的話，原本的進度報告在前）
+export function mergeChangelogs(...lists) {
+  return lists.flatMap((l, k) => l.map((e, i) => ({ e, k, i }))).sort((a, b) => cmpVersion(a.e.v, b.e.v) || a.k - b.k || a.i - b.i).map((x) => x.e);
+}
+
 export function buildChangelog() {
-  const list = parseChangelog(fs.readFileSync(SRC, 'utf8'));
+  const train = fs.existsSync(TRAIN_SRC) ? parseChangelog(fs.readFileSync(TRAIN_SRC, 'utf8')) : [];
+  const list = mergeChangelogs(parseChangelog(fs.readFileSync(SRC, 'utf8')), train);
   return [
-    '// 自動產生（node tools/changelog.mjs 從 docs/進度報告.md 拆出來）：不要手動改，改進度報告再重新產生。',
+    '// 自動產生（node tools/changelog.mjs 從 docs/進度報告.md、docs/火車模式進度報告.md 拆出來）：不要手動改，改進度報告再重新產生。',
     '// 每一筆：v 版本、label 標題上寫的版本、title 標題、body 內文（[種類, 縮排, 字或表格]，粗體用 **）',
     'export const CHANGELOG = [',
     ...list.map((e) => `  ${JSON.stringify(e)},`),

@@ -20,6 +20,7 @@ import { heistAbsorb, heistDowned, heistOut, heistPen, heistRevived } from './he
 import { heistWallHit } from './stealth.js';
 import { shieldBlocks } from './copspecial.js';
 import { HEIST, TASER } from '../data/heist.js';
+import { TM } from '../data/train.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -598,8 +599,8 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   }
   // 骨折：只有玩家；霰彈同一槍的彈丸合起來算一次（和流血一樣）
   // 霰彈的彈丸一顆傷害很小：合起來夠了才算（boneRoll 照合計傷害）
-  if (target.kind === 'player' && !world.zm && !world.hs && !info.fire && !headshot && (info.shot || d >= FRACTURE.min)) {
-    const chance = boneRoll(target, d, info);
+  if (target.kind === 'player' && (!world.zm || world.zm.train) && !world.hs && !info.fire && !headshot && (info.shot || d >= FRACTURE.min)) {
+    const chance = boneRoll(target, d, info) * (world.zm?.train ? TRAIN_BONE : 1); // 0.76 火車模式也會骨折（機率砍半）
     if (chance > 0 && world.rng.float() < chance) {
       const leg = world.rng.float() < (info.blast ? FRACTURE.legBlast : FRACTURE.leg);
       target.fracture = { leg: Boolean(target.fracture?.leg) || leg, arm: Boolean(target.fracture?.arm) || !leg };
@@ -663,6 +664,9 @@ function boneRoll(target, d, info) {
   acc.d += d;
   return before >= 1 ? 0 : (fractureChance(acc.d) - before) / (1 - before);
 }
+
+// 火車模式（0.76）的骨折機率倍率（殭屍咬一口 40：大約 10%）
+export const TRAIN_BONE = 0.5;
 
 // 合作模式：打到隊友的傷害倍率
 export const FRIENDLY_FIRE = 0.5;
@@ -752,7 +756,7 @@ export function revive(world, t, by) {
   if (!t.downed || t.dead) return;
   t.downed = null;
   endLastStand(t);
-  t.hp = Math.min(t.maxHp, DOWNED.hp);
+  t.hp = Math.min(t.maxHp, world.zm?.train ? Math.max(1, Math.round(t.maxHp * TM.reviveHp)) : DOWNED.hp); // 0.76 火車模式：扶起來只剩兩成
   t.bleeding = false;
   if (world.hs && t.kind === 'player') heistRevived(world, t, by); // 搶劫模式的技能：搶救
   world.events.push({ type: 'revived', id: t.id, by: by.id, x: t.x, y: t.y });

@@ -1,7 +1,7 @@
 import { GameHost } from './host.js';
 import { GAME_VERSION, SIM_HZ } from '../config.js';
 import { HELLO_TIMEOUT, SNAP_EVERY, cleanCode, cleanName } from './protocol.js';
-import { mapDef, MAP_IDS, ZOMBIE_MAP } from '../data/maps.js';
+import { mapDef, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
 import { HEIST_MAPS } from '../data/heist.js';
 import { raidTime } from '../sim/raid.js';
 
@@ -15,7 +15,7 @@ import { raidTime } from '../sim/raid.js';
 // 一條連線的第一則訊息決定它要做什麼：info 查詢所有房間、reset 重置一張地圖的時間（都是回答完就斷線）、hello 進某一間。
 // 安全：房號、版本照 GameHost 一樣檢查；房間的代號只接受認得的；進了房間之後的訊息全部交給那一間的 GameHost 檢查。
 
-export const ROOM_IDS = [...MAP_IDS, ZOMBIE_MAP, ...HEIST_MAPS];
+export const ROOM_IDS = [...MAP_IDS, ZOMBIE_MAP, ...HEIST_MAPS, TRAIN_MAP];
 
 export class GameServer {
   // stagger：三張地圖的剩餘時間錯開（霧嵐林場剛開始、黑石礦場過了三分之一、市區過了三分之二）
@@ -29,6 +29,8 @@ export class GameServer {
     this.make.set(ZOMBIE_MAP, (n = 0) => new GameHost({ seed: (seed + 31337 + n * 104729) >>> 0, code, name: this.name, map: ZOMBIE_MAP, lobby: true, leader: true, hostKey, snapEvery: SNAP_EVERY }));
     // 搶劫模式（0.64）：和殭屍模式一樣，第一個進來的人是房長
     HEIST_MAPS.forEach((id, i) => this.make.set(id, (n = 0) => new GameHost({ seed: (seed + 64646 + i * 7919 + n * 104729) >>> 0, code, name: this.name, map: id, lobby: true, leader: true, hostKey, snapEvery: SNAP_EVERY })));
+    // 火車模式（0.76）：和殭屍模式一樣，第一個進來的人是房長；2 個人以上才能開始（host.js 的 minPlayers）
+    this.make.set(TRAIN_MAP, (n = 0) => new GameHost({ seed: (seed + 76767 + n * 104729) >>> 0, code, name: this.name, map: TRAIN_MAP, lobby: true, leader: true, hostKey, snapEvery: SNAP_EVERY }));
     this.restarts = 0;
     MAP_IDS.forEach((id, i) => {
       const h = this.make.get(id)();
@@ -37,6 +39,7 @@ export class GameServer {
     });
     this.rooms.set(ZOMBIE_MAP, this.make.get(ZOMBIE_MAP)());
     for (const id of HEIST_MAPS) this.rooms.set(id, this.make.get(id)());
+    this.rooms.set(TRAIN_MAP, this.make.get(TRAIN_MAP)());
     this.links = new Set(); // 還沒決定要做什麼的連線
   }
 

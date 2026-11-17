@@ -23,13 +23,15 @@ import { lampFx } from '../sim/light.js';
 import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
+import { TM } from '../data/train.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over'];
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
 const ZOMBIE_MAX_PLAYERS = 4; // 殭屍模式最多 4 個人
 
-// 這一局最多幾個人（殭屍模式、搶劫模式 4 個）
+// 這一局最多幾個人（殭屍模式、搶劫模式 4 個；0.76 火車模式 5 個）
 function maxPlayers(world) {
+  if (world.zm?.train) return TM.maxPlayers;
   return world.zm || world.hs ? ZOMBIE_MAX_PLAYERS : MAX_PLAYERS;
 }
 
@@ -209,7 +211,7 @@ export class GameHost {
       return this.kick(sess, '房號不對');
     }
     const players = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
-    this.sendTo(sess, { t: 'i', name: this.name, left: r3(joinLeft(this.world)), total: this.world.zm || this.world.hs ? 0 : raidTime(this.world), zr: this.world.zm ? this.world.zm.round : undefined, hw: this.world.hs ? this.world.hs.wave : undefined, players, max: maxPlayers(this.world), raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
+    this.sendTo(sess, { t: 'i', name: this.name, left: r3(joinLeft(this.world)), total: this.world.zm || this.world.hs ? 0 : raidTime(this.world), zr: this.world.zm ? (this.world.zm.train ? this.world.zm.train.wave : this.world.zm.round) : undefined, hw: this.world.hs ? this.world.hs.wave : undefined, players, max: maxPlayers(this.world), raid: this.raidNo, v: GAME_VERSION, map: this.mapId, mapName: mapDef(this.mapId).name, mode: this.mode, phase: this.phase });
     this.disconnect(sess);
     sess.close();
   }
@@ -375,10 +377,16 @@ export class GameHost {
     return this.phase !== 'lobby' && (this.world.zm || this.world.hs ? Boolean(modeOver(this.world)) : timeLeft(this.world) < JOIN_MIN_LEFT);
   }
 
+  // 火車模式（0.76）：大廳裡至少要幾個人才能開始（單人只有測試網址）
+  minPlayers() {
+    return this.world.zm?.train ? TM.minPlayers : 1;
+  }
+
   // 可以開始了嗎：隊長模式是「其他人都準備好了」（隊長自己按開始就算）；房主模式是大家都準備好
   canStart() {
     const lobby = this.lobbySessions();
     if (!lobby.length || this.squadLate()) return false;
+    if (this.phase === 'lobby' && lobby.length < this.minPlayers()) return false; // 火車模式：2 個人以上
     if (!this.leaderMode) return this.allReady();
     return lobby.every((s, i) => i === 0 || s.ready);
   }
@@ -399,7 +407,7 @@ export class GameHost {
       id: this.mapId,
       left: r3(joinLeft(world)),
       total: world.zm || world.hs ? 0 : raidTime(world),
-      zr: world.zm ? world.zm.round : undefined,
+      zr: world.zm ? (world.zm.train ? world.zm.train.wave : world.zm.round) : undefined, // 火車模式：第幾波
       hw: world.hs ? world.hs.wave : undefined, // 搶劫模式：第幾波（0：警報還沒響）
       hd: world.hs ? world.hs.diff : undefined, // 搶劫模式的難度（0.67）
       players: live.length,
@@ -476,6 +484,7 @@ export class GameHost {
         countdown: this.autoT > 0 ? Math.ceil(this.autoT) : 0,
         mode: this.mode,
         diff: this.world.hs ? this.world.hs.diff : undefined, // 搶劫模式的難度（0.67）
+        need: this.minPlayers() > 1 ? this.minPlayers() : undefined, // 火車模式（0.76）：至少要幾個人
         map: this.mapId,
       });
     }
@@ -850,7 +859,7 @@ export class GameHost {
 // 殭屍模式的狀態：回合、還剩幾隻、倒數、神秘箱（轉完才送轉到什麼）、開了哪幾扇門、每個人的分數
 function encodeZombies(world) {
   const zm = world.zm;
-  const box = zm.box;
+  const box = zm.box ?? { spot: 0, away: 0, roll: null }; // 火車模式沒有神秘箱
   const r = box.roll;
   const shown = r && r.t >= rollTime(r) ? (r.teddy ? '!' : r.weapon) : '';
   const ot = zm.ot;
@@ -880,6 +889,7 @@ function encodeZombies(world) {
     om: ot ? ot.marks.slice(0, 48).map((m) => [OT_MARKS.indexOf(m.k), r3(m.x), r3(m.y), r3(m.x2), r3(m.y2), r3(m.r), r3(m.t), r3(m.dur), r3(m.w)]) : null,
     op: ot ? ot.pies.slice(0, 16).map((q) => [r3(q.x), r3(q.y)]) : null,
     ol: ot && ot.lamp ? [r3(ot.lamp.x), r3(ot.lamp.y), ot.lamp.cx, ot.lamp.cy] : null,
+    tn: zm.train ? [zm.train.wave, zm.train.waves, zm.train.wood] : null, // 火車模式（0.76）：第幾波、一共幾波、全隊的木板
   };
 }
 

@@ -20,6 +20,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS } from '../data/train.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -31,6 +32,8 @@ import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 //   0.41：加班回合（彩蛋，src/sim/overtime.js）
 //   0.43：特殊回合（data/specials.js：野狗、跳屍、毒氣、爆屍、濃霧、靜音、屍潮、停電），zm.sp 是這一回合是哪一種
 // 地圖的配置在 data/asylum.js。只有開房的那一邊（和單人）跑這裡；加入的人看房主送來的狀態（net/host.js 的 zm）
+//   0.76 火車模式（zm.train，data/train.js）：同一套窗戶、拆木板、爬進來，但沒有分數、買的東西、掉落道具、特殊回合、Boss、回血；
+//         一站三波（startWave），撐過最後一波就贏；補木板用全隊的木板材料；殭屍從地圖邊上走過來（zm.train.sources）
 
 export const ZM = {
   maxRound: 50, // 撐過這一回合就贏
@@ -288,12 +291,15 @@ function hasten(world) {
 
 // ---------- 開局 ----------
 
-export function setupZombies(world) {
+// gen：地圖產生的結果（火車模式的窗戶、殭屍從哪裡來在裡面）
+export function setupZombies(world, gen = null) {
   const rng = new Rng((world.seed + 3131) >>> 0);
-  const windows = WINDOWS.flatMap((w) => windowPair(w).map((t) => ({ ...t, area: w.area }))).map((w, i) => {
-    const [dx, dy] = windowOut(w);
+  const train = Boolean(world.mapDef.train && gen?.zwindows); // 火車模式（0.76）：窗戶在火車上（mapgen_train.js）
+  const src = train ? gen.zwindows.map((w) => ({ ...w, area: 0 })) : WINDOWS.flatMap((w) => windowPair(w).map((t) => ({ ...t, area: w.area })));
+  const windows = src.map((w, i) => {
+    const [dx, dy] = w.out ?? windowOut(w);
     return {
-      i, area: w.area, x: w.x, y: w.y, dx, dy,
+      i, area: w.area, x: w.x, y: w.y, dx, dy, side: w.side ?? null, // side：火車模式的殭屍從哪一邊來（north、south）
       ax: w.x + 0.5 + dx * APPROACH, ay: w.y + 0.5 + dy * APPROACH, // 窗外：拆木板的地方
       ix: w.x + 0.5 - dx, iy: w.y + 0.5 - dy, // 窗內：爬進來的地方
       sx: w.x + 0.5 + dx * 7, sy: w.y + 0.5 + dy * 7, // 殭屍出現的地方（窗外的路上）
@@ -304,13 +310,13 @@ export function setupZombies(world) {
     rng,
     round: 0,
     state: 'pre', // pre 第 1 回合之前、active 回合中、break 回合之間、over 結束
-    timer: ZM.firstDelay,
+    timer: train ? TM.first : ZM.firstDelay,
     toSpawn: 0, // 這一回合還有幾隻沒出來
     spawnT: 0,
-    areas: AREAS.map((a) => a.id === 0), // 開了哪幾區
-    doors: BUY_DOORS.map(() => false),
+    areas: train ? [true] : AREAS.map((a) => a.id === 0), // 開了哪幾區（火車模式只有一區）
+    doors: train ? [] : BUY_DOORS.map(() => false),
     windows,
-    box: { spot: first, uses: 0, moveAfter: rng.int(4, 9), roll: null, away: 0, next: -1 },
+    box: train ? null : { spot: first, uses: 0, moveAfter: rng.int(4, 9), roll: null, away: 0, next: -1 }, // 火車模式沒有神秘箱
     over: null,
     overAt: null,
     blastMul: 1, // 爆炸打殭屍的倍率（開回合時照回合算）
@@ -339,16 +345,81 @@ export function setupZombies(world) {
     bossType: null, // 這一回合的 Boss 是哪一種（碎塊的血條、獎勵照這個）
     bossBar: null, // 畫面上方的 Boss 血條：{ type, hp, max, x, y, hidden }（加入的人看房主送來的）
     bigOrder: bigOrder(world.seed), // 第 10、20、30、40 回合的大 Boss
-    traps: TRAPS.map(() => ({ left: 0, coolLeft: 0, by: -1, tick: 0 })), // 陷阱：還開著幾秒、還要等幾秒才能再開、誰開的
+    traps: train ? [] : TRAPS.map(() => ({ left: 0, coolLeft: 0, by: -1, tick: 0 })), // 陷阱：還開著幾秒、還要等幾秒才能再開、誰開的
     ot: null, // 加班回合（彩蛋）進行中的狀態（src/sim/overtime.js）
     otDone: false, // 這一場加班過了（一場最多一次）
     otForce: false, // 下一回合一定加班（暫停選單的測試開關）
+    // 火車模式（0.76）：第幾波（0：還沒開始）、一共幾波、全隊的木板、殭屍從哪裡走過來；kills：這一站打死幾隻
+    train: train ? { wave: 0, waves: TM.waves, wood: TM.wood, sources: gen.zsources ?? { north: [], south: [] } } : null,
   };
-  world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
+  if (!train) world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
+}
+
+// 火車模式：這一波有幾隻（2 個人的數字；人越多越多，單人測試照 2 個人算）
+export function trainCount(wave, n = 2) {
+  const base = TM.count[wave - 1] ?? TM.count[TM.count.length - 1];
+  return Math.max(1, Math.round(base * (1 + TM.per * (Math.max(2, n) - 2))));
+}
+
+// 火車模式：下一波開始（強度照 TM.diff：用殭屍模式那一回合的生命、速度、拆窗速度）
+function startWave(world) {
+  const zm = world.zm;
+  const T = zm.train;
+  T.wave++;
+  zm.round = TM.diff[T.wave - 1] ?? TM.diff[TM.diff.length - 1];
+  zm.state = 'active';
+  zm.blastMul = blastMul(zm.round);
+  zm.sp = null;
+  zm.dogs = false;
+  zm.bossPending = null;
+  zm.toSpawn = trainCount(T.wave, world.players.filter((p) => !p.result).length);
+  zm.spawnT = 1.5;
+  for (const p of world.players) p.zrepair = 0;
+  world.events.push({ type: 'zround', round: T.wave, train: true });
+}
+
+// 火車模式：離開這一站（world.js 的 removePlayer）就記下來；同一個名字回來（addPlayer 的 trainRejoin）照舊：
+//   死了（倒地的時候離開也算）還是死的、生命、身上的東西、流血骨折、殺了幾隻。不然斷線重連就能滿血、滿子彈
+const TRAIN_GONE_MAX = 8;
+export function trainLeave(world, p) {
+  const T = world.zm?.train;
+  if (!T || world.zm.over || p.result) return;
+  T.gone ??= new Map();
+  T.gone.delete(p.name);
+  if (T.gone.size >= TRAIN_GONE_MAX) T.gone.delete(T.gone.keys().next().value);
+  T.gone.set(p.name, {
+    dead: Boolean(p.dead || p.downed), hp: p.hp, weapons: p.weapons, melee: p.melee, armor: p.armor, helmet: p.helmet, backpack: p.backpack,
+    inv: p.inv, secure: p.secure ?? [], zkills: p.zkills ?? 0, bleeding: Boolean(p.bleeding), fracture: p.fracture ?? null,
+  });
+}
+export function trainRejoin(world, p) {
+  const T = world.zm?.train;
+  const g = T?.gone?.get(p.name);
+  if (!g) return;
+  T.gone.delete(p.name);
+  Object.assign(p, { weapons: g.weapons, melee: g.melee, armor: g.armor, helmet: g.helmet, backpack: g.backpack, inv: g.inv, secure: g.secure, zkills: g.zkills, bleeding: g.bleeding, fracture: g.fracture });
+  p.slot = p.weapons[0] ? 0 : p.weapons[1] ? 1 : p.melee ? 2 : 0;
+  if (g.dead) Object.assign(p, { hp: 0, dead: true, deathTime: world.time, deathAngle: p.angle });
+  else p.hp = Math.max(1, Math.min(p.maxHp, g.hp));
+}
+
+// 火車模式的開局裝備：老舊手槍＋子彈、生鏽小刀、小背包、繃帶、夾板（data/train.js 的 TRAIN_KIT）
+function trainKit(world) {
+  const K = TRAIN_KIT;
+  return {
+    weapons: [null, makeItem(world, K.gun)],
+    melee: makeItem(world, K.melee),
+    armor: null,
+    helmet: null,
+    backpack: makeItem(world, K.backpack),
+    inv: [...stacks(world, ammoFor(K.gun), K.ammo), ...K.items.flatMap(([id, n]) => stacks(world, id, n))],
+    secure: [],
+  };
 }
 
 // 開局（和重來）的裝備：老舊手槍＋子彈、小刀、2 顆手榴彈
 export function zombieKit(world) {
+  if (world.zm?.train) return trainKit(world);
   const gun = makeItem(world, 'pistol_old');
   return {
     weapons: [null, gun],
@@ -376,12 +447,13 @@ function stacks(world, id, n) {
 
 // 大廳的出生點（旁邊沒有人站著的）
 export function zombieSpawn(world) {
-  for (const s of ASYLUM_SPAWNS) {
+  const list = world.zm?.train ? TRAIN_SPAWNS : ASYLUM_SPAWNS;
+  for (const s of list) {
     const x = s.x + 0.5;
     const y = s.y + 0.5;
     if (!world.players.some((q) => !q.dead && Math.hypot(q.x - x, q.y - y) < 0.9)) return { x, y };
   }
-  return { x: ASYLUM_SPAWNS[0].x + 0.5, y: ASYLUM_SPAWNS[0].y + 0.5 };
+  return { x: list[0].x + 0.5, y: list[0].y + 0.5 };
 }
 
 // ---------- 子彈、槍 ----------
@@ -740,6 +812,7 @@ export function rollBoxWeapon(rng, p) {
 function updateBox(world, dt) {
   const zm = world.zm;
   const box = zm.box;
+  if (!box) return; // 火車模式沒有神秘箱
   if (box.away > 0) {
     box.away -= dt;
     if (box.away <= 0) {
@@ -793,10 +866,27 @@ export function zombieRepair(world, p, held, dt) {
     p.zrepairAt = at;
     p.zrepairT = 0;
   }
+  const T = world.zm.train;
+  if (T && T.wood <= 0) {
+    // 火車模式：木板用完了（兩秒提醒一次，不要每一步都跳）
+    p.zrepairT = 0;
+    if (world.time - (p.zwoodWarn ?? -9) > 2) {
+      p.zwoodWarn = world.time;
+      notice(world, p, '木板用完了：修不了窗戶');
+    }
+    return;
+  }
   p.zrepairT = (p.zrepairT ?? 0) + dt;
   if (p.zrepairT < ZM.repairTime) return;
   p.zrepairT = 0;
   const n = t.boards + 1;
+  if (T) {
+    T.wood--;
+    world.map.setBlock(t.x, t.y, B.BOARDS_0 + n);
+    emitNoise(world, t.x + 0.5, t.y + 0.5, 10, 'impact', p.id);
+    world.events.push({ type: 'zboard', x: t.x + 0.5, y: t.y + 0.5, n, fix: true });
+    return;
+  }
   world.map.setBlock(t.x, t.y, B.BOARDS_0 + n);
   emitNoise(world, t.x + 0.5, t.y + 0.5, 10, 'impact', p.id);
   world.events.push({ type: 'zboard', x: t.x + 0.5, y: t.y + 0.5, n, fix: true });
@@ -842,7 +932,10 @@ function tick(world, dt) {
   if (world.players.every((p) => p.dead || p.result)) return gameOver(world, false);
   if (zm.state === 'pre' || zm.state === 'break') {
     zm.timer -= dt;
-    if (zm.timer <= 0) startRound(world, zm.round + 1);
+    if (zm.timer <= 0) {
+      if (zm.train) startWave(world);
+      else startRound(world, zm.round + 1);
+    }
     return;
   }
   updateOvertime(world, dt);
@@ -964,6 +1057,14 @@ function hordeTick(world, dt) {
 
 function endRound(world) {
   const zm = world.zm;
+  if (zm.train) {
+    // 火車模式：撐過最後一波就守住了這一站
+    if (zm.train.wave >= zm.train.waves) return gameOver(world, true);
+    zm.state = 'break';
+    zm.timer = TM.break;
+    world.events.push({ type: 'zroundEnd', round: zm.train.wave, train: true });
+    return;
+  }
   if (zm.round >= ZM.maxRound) return gameOver(world, true);
   const sp = zm.sp;
   // 特殊回合結束：最後一隻死的地方掉一個彈藥補滿，下一個特殊回合在 4～6 回合後
@@ -996,15 +1097,22 @@ function gameOver(world, won) {
   zm.dark = 0; // 停電也是
   for (const k of zm.turrets) k.firing = false; // 火焰塔不要在結算畫面後面一直噴
   zm.dogs = false;
+  const T = zm.train;
   for (const p of world.players) {
     if (p.result) continue;
-    p.result = {
-      killer: '', weapon: '', rarity: 'common', zombies: true,
-      title: won ? `撐過了第 ${ZM.maxRound} 回合！` : `撐到第 ${zm.round} 回合`,
-      reason: `殺了 ${p.zkills ?? 0} 隻殭屍，一共拿到 ${p.zearned ?? 0} 分。`,
-    };
+    p.result = T
+      ? {
+        killer: '', weapon: '', rarity: 'common', zombies: true, train: true,
+        title: won ? '守住了林場站！' : `全隊倒在林場站（第 ${T.wave} 波）`,
+        reason: won ? `撐過了 ${T.waves} 波，你殺了 ${p.zkills ?? 0} 隻殭屍，木板還剩 ${T.wood} 塊。路線圖和下一站在下一批。` : `撐到第 ${T.wave} 波，你殺了 ${p.zkills ?? 0} 隻殭屍。`,
+      }
+      : {
+        killer: '', weapon: '', rarity: 'common', zombies: true,
+        title: won ? `撐過了第 ${ZM.maxRound} 回合！` : `撐到第 ${zm.round} 回合`,
+        reason: `殺了 ${p.zkills ?? 0} 隻殭屍，一共拿到 ${p.zearned ?? 0} 分。`,
+      };
   }
-  world.events.push({ type: 'zover', won: won ? 1 : 0, round: zm.round });
+  world.events.push({ type: 'zover', won: won ? 1 : 0, round: T ? T.wave : zm.round, ...(T ? { train: true } : {}) });
 }
 
 // 每一回合多 1 顆手榴彈（最多 4 顆）
@@ -1042,6 +1150,7 @@ function respawn(world, p) {
 }
 
 function regen(world, p, dt) {
+  if (world.zm.train) return; // 火車模式：不會自己回血（要用藥）
   if (p.dead || p.downed || p.result || p.hp >= p.maxHp) return;
   if (world.zm.ot) return; // 加班回合：責任制，不會自動回血
   if (world.time - p.lastHitTime < ZM.regenDelay) return;
@@ -1062,6 +1171,7 @@ function scoreEvents(world, ev0) {
       if (!t || !t.horde || !by || by.kind !== 'player') continue;
       lastHit.set(ev.id, ev);
       if (ev.tur && ev.fire) continue; // 火焰塔燒到的（一直在燒）：不算打中的分數，打死照算
+      if (world.zm.train) continue; // 火車模式：沒有分數
       const k = `${ev.id}:${ev.by}`;
       if (!hitOnce.has(k)) {
         hitOnce.add(k);
@@ -1082,10 +1192,11 @@ function scoreEvents(world, ev0) {
       }
       const by = world.byId.get(ev.by);
       if (!by || by.kind !== 'player') continue;
+      by.zkills = (by.zkills ?? 0) + 1;
+      if (world.zm.train) continue; // 火車模式：沒有分數、掉落道具
       maybeDrop(world, at.x, at.y); // 死在窗外：掉在窗戶裡面（不然撿不到）
       const h = lastHit.get(ev.id);
       addPoints(world, by, otPoints(t, ZM.kill + (h && h.melee ? ZM.melee : h && h.headshot ? ZM.head : 0)));
-      by.zkills = (by.zkills ?? 0) + 1;
       // 救了被纏人屍抓住的隊友（死的時候還抓著人；被抓的人可能在這一步已經先放開了）
       const held = t.grab ? world.byId.get(t.grab.id) : null;
       if (held && held !== by && held.kind === 'player') {
@@ -1163,8 +1274,17 @@ function spawnOne(world) {
   }
   const type = S?.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 特殊回合：全部是同一種
   const side = zm.rng.range(-1.2, 1.2);
-  const sx = w.sx + (w.dy ? side : 0);
-  const sy = w.sy + (w.dx ? side : 0);
+  let sx = w.sx + (w.dy ? side : 0);
+  let sy = w.sy + (w.dx ? side : 0);
+  const list = zm.train ? zm.train.sources[w.side] ?? [] : null;
+  if (list?.length) {
+    // 火車模式：從那一邊的地圖邊上走過來（離每個人 8 格以上的；都太近就隨便一個）
+    const live2 = world.players.filter((p) => !p.dead && !p.result);
+    const far = list.filter((c) => !live2.some((p) => Math.hypot(p.x - c.x - 0.5, p.y - c.y - 0.5) < 8));
+    const c = (far.length ? far : list)[zm.rng.int(0, (far.length ? far : list).length - 1)];
+    sx = c.x + 0.5;
+    sy = c.y + 0.5;
+  }
   const e = addEntity(world, combatant(makeBeast(type, { x: sx, y: sy, angle: Math.atan2(-w.dy, -w.dx) }, zm.rng)));
   const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type] * (S?.hp ?? 1)));
   Object.assign(e, {

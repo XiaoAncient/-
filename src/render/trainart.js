@@ -1,0 +1,1149 @@
+// 火車模式的畫面（0.76）：整張地圖（車站、鐵軌、火車、田）先畫成一張大圖，地圖的格子只管碰撞。
+// 畫法來自美術實驗室（tools/artlab/，截圖在 tools/artlab/shots/）：色階（暗的偏冷、亮的偏暖）、光從左上方來、
+// 投影、牆腳的陰影、木紋、鉚釘、鏽。窗戶的木板會變（殭屍拆、玩家釘），另外畫在上面（boards）。
+// 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
+import { hash2 } from '../sim/rng.js';
+import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS } from '../data/train.js';
+
+const T16 = 16;
+const OUT = '#0c0c0e';
+const TRAIN_DX = CARS.living.x0 * T16 + 32; // 實驗室的生活車廂從 x = -32 開始
+const TRAIN_DY = TOP * T16 - 128; // 實驗室的車廂上緣在 y = 128
+
+// 像素緩衝：ox、oy 是原點的平移（畫火車的時候用實驗室的座標）
+class Buf {
+  constructor(w, h) {
+    this.w = w;
+    this.h = h;
+    this.d = new Uint8ClampedArray(w * h * 4);
+    this.ox = 0;
+    this.oy = 0;
+  }
+  set(x, y, c) {
+    x = Math.floor(x) + this.ox;
+    y = Math.floor(y) + this.oy;
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    const v = rgb(c);
+    const i = (y * this.w + x) * 4;
+    this.d[i] = v[0];
+    this.d[i + 1] = v[1];
+    this.d[i + 2] = v[2];
+    this.d[i + 3] = 255;
+  }
+  blend(x, y, c, a) {
+    x = Math.floor(x) + this.ox;
+    y = Math.floor(y) + this.oy;
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h || a <= 0) return;
+    const v = rgb(c);
+    const i = (y * this.w + x) * 4;
+    const d = this.d;
+    if (d[i + 3] === 0) {
+      d[i] = v[0];
+      d[i + 1] = v[1];
+      d[i + 2] = v[2];
+      d[i + 3] = Math.round(a * 255);
+      return;
+    }
+    d[i] = d[i] + (v[0] - d[i]) * a;
+    d[i + 1] = d[i + 1] + (v[1] - d[i + 1]) * a;
+    d[i + 2] = d[i + 2] + (v[2] - d[i + 2]) * a;
+  }
+  rect(x, y, w, h, c) {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c);
+  }
+  rectA(x, y, w, h, c, a) {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.blend(x + i, y + j, c, a);
+  }
+  // 平面的方塊：上、左亮一階，下、右暗一階
+  bevel(x, y, w, h, rm, mid = 2) {
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        let k = mid;
+        if (j === 0 || i === 0) k = mid + 1;
+        if (j === h - 1 || i === w - 1) k = mid - 1;
+        this.set(x + i, y + j, rm[clamp(k, 0, rm.length - 1)]);
+      }
+    }
+  }
+  // 球面打光的橢圓（lump：邊緣毛毛的）
+  shade(cx, cy, rx, ry, rm, bias = 0, lump = 0, seed = 0) {
+    for (let y = Math.floor(cy - ry - 1); y <= Math.ceil(cy + ry + 1); y++) {
+      for (let x = Math.floor(cx - rx - 1); x <= Math.ceil(cx + rx + 1); x++) {
+        const nx = (x + 0.5 - cx) / rx;
+        const ny = (y + 0.5 - cy) / ry;
+        let dd = nx * nx + ny * ny;
+        if (lump) dd += (hash2(x, y, seed) - 0.5) * lump;
+        if (dd > 1) continue;
+        const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+        const l = nx * LX + ny * LY + nz * LZ;
+        const t = clamp((l + 0.35) / 1.35 + bias + (bayer(x, y) - 0.5) * 0.2, 0, 0.999);
+        this.set(x, y, rm[Math.floor(t * rm.length)]);
+      }
+    }
+  }
+  // 有粗細的線段：朝光的那一邊亮
+  bar(x0, y0, x1, y1, wd, rm) {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const L = Math.hypot(dx, dy) || 1;
+    const ux = dx / L;
+    const uy = dy / L;
+    const nx = -uy;
+    const ny = ux;
+    const sign = nx * LX + ny * LY >= 0 ? 1 : -1;
+    const r = wd / 2 + 1;
+    for (let y = Math.floor(Math.min(y0, y1) - r); y <= Math.ceil(Math.max(y0, y1) + r); y++) {
+      for (let x = Math.floor(Math.min(x0, x1) - r); x <= Math.ceil(Math.max(x0, x1) + r); x++) {
+        const px = x + 0.5 - x0;
+        const py = y + 0.5 - y0;
+        const t = px * ux + py * uy;
+        if (t < 0 || t > L) continue;
+        const s = px * nx + py * ny;
+        if (Math.abs(s) > wd / 2) continue;
+        const k = (s / (wd / 2)) * sign;
+        this.set(x, y, rm[clamp(Math.round((rm.length - 1) * (0.5 + k * 0.5) + (bayer(x, y) - 0.5) * 0.6), 0, rm.length - 1)]);
+      }
+    }
+  }
+}
+
+// ---------- 從美術實驗室搬過來的畫法（tools/artlab/art.js） ----------
+const cache = new Map();
+function rgb(c) {
+  let v = cache.get(c);
+  if (!v) {
+    const n = parseInt(c.slice(1), 16);
+    v = [n >> 16, (n >> 8) & 255, n & 255];
+    cache.set(c, v);
+  }
+  return v;
+}
+
+function mix(a, b, t) {
+  const A = rgb(a);
+  const B = rgb(b);
+  return '#' + [0, 1, 2].map((i) => Math.round(A[i] + (B[i] - A[i]) * t).toString(16).padStart(2, '0')).join('');
+}
+
+const COOL = '#161a30';
+
+const WARM = '#f6e6b4';
+
+// 由暗到亮的色階：暗的偏冷（藍紫）、亮的偏暖（黃）
+function ramp(base, n = 5, dark = 0.62, light = 0.4) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const k = (i - (n - 1) / 2) / ((n - 1) / 2);
+    out.push(k < 0 ? mix(base, COOL, -k * dark) : mix(base, WARM, k * light));
+  }
+  return out;
+}
+
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+
+const bayer = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+const LX = -0.48;
+
+const LY = -0.58;
+
+const LZ = 0.66; // 光從左上方來
+
+function vnoise(x, y, s) {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const fx = x - xi;
+  const fy = y - yi;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = hash2(xi, yi, s);
+  const b = hash2(xi + 1, yi, s);
+  const c = hash2(xi, yi + 1, s);
+  const d = hash2(xi + 1, yi + 1, s);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+const fbm = (x, y, s) => vnoise(x, y, s) * 0.6 + vnoise(x * 2.1, y * 2.1, s + 1) * 0.3 + vnoise(x * 4.3, y * 4.3, s + 2) * 0.1;
+
+// ---------- 材質 ----------
+const GRASS = ['#1b2316', '#212a1a', '#262f1e', '#2d3826', '#34402b', '#3c4930', '#465538'];
+
+const DIRT = ['#2a2219', '#332a1f', '#3c3125', '#463a2c', '#524434'];
+
+const BALLAST = ['#22201d', '#2b2925', '#35322d', '#3f3c36', '#4a4640', '#57524b', '#666058'];
+
+const WOOD = ramp('#4a3624', 6);
+
+const PLANK = ramp('#5e4430', 6, 0.6, 0.32);
+
+const OX = ramp('#5c2f25', 6); // 生活車廂：暗紅色的鐵皮
+
+const STEEL = ramp('#4b4f53', 6);
+
+const GREEN = ramp('#22402f', 7, 0.7, 0.32);
+
+const BLACK = ramp('#2a2c30', 6);
+
+const BRASS = ramp('#9a7434', 5);
+
+const BURLAP = ramp('#6a5f48', 5);
+
+const OLIVE = ramp('#4a5230', 5);
+
+const CONC = ramp('#4a4b47', 7);
+
+const ROOF = ramp('#353b44', 6);
+
+const GLASS = ['#121c22', '#1f2e38', '#2f4a56', '#6a8a94'];
+
+const COAL = ['#060607', '#0c0d0f', '#141518', '#1c1e22', '#282b31', '#454a52'];
+
+const BLOOD = ['#2a0a0a', '#4a1212', '#6a1c18'];
+
+// ---------- 地面 ----------
+function grass(b, x0, y0, x1, y1) {
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const dn = fbm(x / 40, y / 40, 77);
+      if (dn > 0.7 || (dn > 0.67 && bayer(x, y) < (dn - 0.67) / 0.03)) {
+        const v = 2 + (fbm(x / 9, y / 9, 79) - 0.5) * 3 + (hash2(x, y, 9) - 0.5) * 1.2;
+        b.set(x, y, DIRT[clamp(Math.round(v), 0, 4)]);
+        continue;
+      }
+      const n = fbm(x / 26, y / 26, 5);
+      const v = 0.6 + n * 4.2 + (hash2(x, y, 9) - 0.5) * 1.3 + (bayer(x, y) - 0.5) * 0.9;
+      b.set(x, y, GRASS[clamp(Math.round(v), 0, 6)]);
+    }
+  }
+  const area = (x1 - x0) * (y1 - y0);
+  for (let i = 0; i < area / 55; i++) {
+    const x = x0 + Math.floor(hash2(i, 1, 31) * (x1 - x0));
+    const y = y0 + 2 + Math.floor(hash2(i, 2, 31) * (y1 - y0 - 2));
+    if (fbm(x / 40, y / 40, 77) > 0.67) continue;
+    b.set(x, y, GRASS[0]);
+    b.set(x + 1, y, GRASS[1]);
+    b.set(x - 1, y - 1, GRASS[5]);
+    b.set(x, y - 2, GRASS[6]);
+    b.set(x + 1, y - 1, GRASS[5]);
+    if (hash2(i, 3, 31) < 0.3) b.set(x + 2, y - 2, GRASS[6]);
+  }
+  for (let i = 0; i < area / 1400; i++) {
+    const x = x0 + Math.floor(hash2(i, 4, 33) * (x1 - x0));
+    const y = y0 + Math.floor(hash2(i, 5, 33) * (y1 - y0));
+    const c = hash2(i, 6, 33) < 0.5 ? '#c8c0a0' : '#c0a04a';
+    b.set(x, y, c);
+    b.set(x + 1, y + 1, GRASS[1]);
+  }
+}
+
+function ballast(b, x0, y0, x1, y1) {
+  for (let y = y0; y < y1; y++) {
+    const dy = Math.min(y - y0, y1 - 1 - y);
+    for (let x = x0; x < x1; x++) {
+      if (dy < 3 && bayer(x, y) < (3 - dy) / 3.5) continue; // 邊緣和草地混在一起
+      let v = 2.4 + (fbm(x / 14, y / 14, 13) - 0.5) * 2 + (hash2(x, y, 17) - 0.5) * 1.6;
+      if (dy < 7) v -= (7 - dy) * 0.25;
+      b.set(x, y, BALLAST[clamp(Math.round(v), 0, 6)]);
+    }
+  }
+  const area = (x1 - x0) * (y1 - y0);
+  for (let i = 0; i < area / 7; i++) {
+    const x = x0 + Math.floor(hash2(i, 1, 19) * (x1 - x0));
+    const y = y0 + 3 + Math.floor(hash2(i, 2, 19) * (y1 - y0 - 6));
+    const s = hash2(i, 3, 19) < 0.5 ? 2 : 3;
+    const tone = 3 + Math.floor(hash2(i, 4, 19) * 3);
+    b.rect(x, y, s, 2, BALLAST[tone]);
+    b.set(x, y, BALLAST[Math.min(6, tone + 1)]);
+    b.set(x + s - 1, y + 1, BALLAST[tone - 2]);
+  }
+}
+
+// ties：枕木（行駛中先畫枕木、糊掉，再畫不會糊的鋼軌）
+function track(b, x0, x1, cy, ties = true, rails = true) {
+  const half = 40;
+  for (let sx = x0; ties && sx < x1; sx += 11) {
+    const tone = hash2(sx, 0, 41) < 0.4 ? 1 : 2;
+    for (let y = cy - half; y < cy + half; y++) {
+      for (let i = 0; i < 4; i++) {
+        let k = tone;
+        if (i === 0) k++;
+        if (i === 3) k--;
+        const g = vnoise(i * 3 + sx, y / 5, 43);
+        if (g > 0.72) k--;
+        else if (g < 0.2) k++;
+        if (y === cy - half || y === cy + half - 1) k = 0;
+        b.set(sx + i, y, WOOD[clamp(k, 0, 5)]);
+      }
+      b.blend(sx + 4, y + 1, '#000000', 0.4);
+    }
+    if (hash2(sx, 1, 41) < 0.45) {
+      const yy = cy - half + 4 + Math.floor(hash2(sx, 2, 41) * 50);
+      for (let k = 0; k < 7; k++) b.set(sx + 1 + (k >> 2), yy + k, WOOD[0]);
+    }
+  }
+  for (const ry of rails ? [cy - 27, cy + 25] : []) {
+    for (let sx = x0; ties && sx < x1; sx += 11) {
+      b.rect(sx - 1, ry - 1, 6, 5, '#34363a');
+      b.set(sx, ry - 1, '#6a6d72');
+      b.set(sx + 3, ry + 3, '#6a6d72');
+    }
+    for (let x = x0; x < x1; x++) {
+      b.set(x, ry, hash2(x, ry, 45) < 0.1 ? '#c2c8ce' : '#a3aab2');
+      b.set(x, ry + 1, '#626870');
+      b.set(x, ry + 2, '#33373c');
+      b.blend(x, ry + 3, '#000000', 0.45);
+    }
+  }
+}
+
+// ---------- 車站 ----------
+function roof(b, x0, y0, x1, y1) {
+  for (let y = y0; y < y1 - 4; y++) {
+    const r = Math.floor((y - y0) / 6);
+    const ry = (y - y0) % 6;
+    for (let x = x0; x < x1; x++) {
+      const ox = x - x0 + (r & 1) * 5;
+      const tx = Math.floor(ox / 10);
+      const rx = ox % 10;
+      let k = 3 + (hash2(tx, r, 71) - 0.5) * 1.5;
+      if (ry === 0) k += 1.2;
+      if (ry >= 4) k -= 1.2;
+      if (rx === 0) k -= 1.5;
+      k += (hash2(x, y, 73) - 0.5) * 0.6;
+      if (fbm(x / 14, y / 14, 75) > 0.7) {
+        b.set(x, y, mix(ROOF[clamp(Math.round(k), 0, 5)], '#3e4a2a', 0.45)); // 青苔
+        continue;
+      }
+      b.set(x, y, ROOF[clamp(Math.round(k), 0, 5)]);
+    }
+  }
+  for (let x = x0; x < x1; x++) {
+    b.set(x, y1 - 4, '#1a1c1f');
+    b.set(x, y1 - 3, '#5a6068');
+    b.set(x, y1 - 2, '#3a3f45');
+    b.set(x, y1 - 1, OUT);
+    for (let i = 0; i < 7; i++) b.blend(x + 3, y1 + i, '#000000', 0.42 * (1 - i / 7));
+  }
+}
+
+function crate(b, x, y, w, h, rm = PLANK) {
+  b.rectA(x + 2, y + 3, w, h, '#000000', 0.4);
+  b.rect(x, y, w, h, OUT);
+  b.bevel(x + 1, y + 1, w - 2, h - 2, rm, 3);
+  for (let j = y + 3; j < y + h - 2; j += 3) for (let i = x + 2; i < x + w - 2; i++) b.set(i, j, rm[1]);
+  b.bar(x + 2, y + h - 3, x + w - 3, y + 2, 2, rm);
+  b.set(x + 2, y + 2, '#9a9a96');
+  b.set(x + w - 3, y + h - 3, '#9a9a96');
+}
+
+function barrel(b, cx, cy, r, rm) {
+  for (let i = 0; i < 4; i++) b.shade(cx + 2 + i * 0, cy + 3, r, r, ['#000000'], 0); // 先畫投影的位置
+  b.shade(cx + 2, cy + 3, r, r, [mix(BALLAST[1], '#000000', 0.5)]);
+  b.shade(cx, cy, r + 0.6, r + 0.6, [OUT]);
+  b.shade(cx, cy, r, r, rm);
+  for (let a = 0; a < 40; a++) {
+    const t = (a / 40) * Math.PI * 2;
+    b.set(cx + Math.cos(t) * (r - 1.2), cy + Math.sin(t) * (r - 1.2), rm[1]);
+    b.set(cx + Math.cos(t) * (r * 0.55), cy + Math.sin(t) * (r * 0.55), rm[1]);
+  }
+  b.set(cx + r * 0.3, cy - r * 0.3, OUT);
+}
+
+function lampPost(b, x, y) {
+  b.rectA(x + 1, y + 1, 9, 2, '#000000', 0.4);
+  b.rect(x - 1, y - 1, 3, 3, OUT);
+  b.set(x, y, STEEL[2]);
+  b.bar(x, y, x + 7, y - 6, 2, BLACK);
+  b.shade(x + 8, y - 7, 3.4, 3.4, [OUT]);
+  b.shade(x + 8, y - 7, 2.6, 2.6, ['#a89a6a', '#d8c890', '#f4e8b8', '#fff6d8']);
+}
+
+function bench(b, x, y, w) {
+  b.rectA(x + 2, y + 3, w, 9, '#000000', 0.35);
+  b.rect(x + 2, y - 1, 2, 11, OUT);
+  b.rect(x + w - 4, y - 1, 2, 11, OUT);
+  for (let s = 0; s < 3; s++) {
+    b.rect(x - 1, y + s * 3 - 1, w + 2, 4, OUT);
+  }
+  for (let s = 0; s < 3; s++) b.bevel(x, y + s * 3, w, 2, PLANK, 3);
+}
+
+function sign(b, x, y, w, h) {
+  b.rectA(x + 3, y + 4, w, h, '#000000', 0.4);
+  b.rect(x - 1, y - 1, w + 2, h + 2, OUT);
+  b.bevel(x, y, w, h, ramp('#2a4a72', 5), 2);
+  b.rect(x + 1, y + h - 2, w - 2, 1, '#e8e4d8');
+}
+
+function waterTower(b, cx, cy, r) {
+  b.shade(cx + 6, cy + 8, r, r, ['#000000'].map((c) => mix(c, GRASS[1], 0.35)));
+  b.shade(cx, cy, r + 1, r + 1, [OUT]);
+  const n = 28;
+  for (let y = Math.floor(cy - r); y <= cy + r; y++) {
+    for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      const d = Math.hypot(dx, dy) / r;
+      if (d > 1) continue;
+      // 圓錐形的屋頂：法線往外斜
+      const nx = (dx / (d * r || 1)) * 0.7;
+      const ny = (dy / (d * r || 1)) * 0.7;
+      const l = nx * LX + ny * LY + 0.72 * LZ;
+      let k = (l + 0.2) * 3.4 + (bayer(x, y) - 0.5) * 0.7;
+      const a = (Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2);
+      const f = (a * n) % 1;
+      if (f < 0.1 && d > 0.15) k -= 1.2;
+      if (d > 0.9) k -= 1;
+      b.set(x, y, WOOD[clamp(Math.round(k), 0, 5)]);
+    }
+  }
+  b.shade(cx, cy, 3.4, 3.4, BLACK);
+  // 出水管（收起來的）
+  b.bar(cx - 4, cy + r - 2, cx - 12, cy + r + 34, 4, STEEL);
+  b.shade(cx - 12, cy + r + 35, 2.4, 2.4, BLACK);
+}
+
+// ---------- 車廂 ----------
+// 橫的牆（車廂的上下兩邊）：一格厚，鐵皮、接縫、鉚釘、鏽；wins：窗戶
+function sideWall(b, x0, x1, y, rm, wins = []) {
+  for (let x = x0; x < x1; x++) {
+    const px = x - x0;
+    for (let r = 0; r < 16; r++) {
+      if (r === 0 || r === 15) {
+        b.set(x, y + r, OUT);
+        continue;
+      }
+      let k = r === 1 ? 5 : r === 2 ? 4 : r >= 13 ? 1 : r === 12 ? 2 : 3;
+      const seam = ((px % 24) + 24) % 24;
+      if (r > 2 && r < 13) {
+        if (seam === 0) k = 1;
+        else if (seam === 1) k = 4;
+        if ((r === 4 || r === 11) && (seam === 4 || seam === 21)) {
+          b.set(x, y + r, rm[5]);
+          continue;
+        }
+        if ((r === 5 || r === 12) && (seam === 4 || seam === 21)) k = 1;
+        if (fbm(x / 6, (y + r) / 6, 81) > 0.66) k -= 1;
+        if (hash2(x, y + r, 83) < 0.05) k -= 1;
+      }
+      b.set(x, y + r, rm[clamp(k, 0, 5)]);
+    }
+  }
+  for (const w of wins) windowAt(b, x0 + w.x, y, w.w, w.kind, rm);
+}
+
+function windowAt(b, x, y, w, kind, rm) {
+  for (let i = 0; i < w; i++) {
+    for (let r = 3; r <= 12; r++) {
+      const edge = i === 0 || i === w - 1 || r === 3 || r === 12;
+      if (edge) {
+        b.set(x + i, y + r, r === 3 || i === 0 ? rm[0] : rm[4]); // 凹進去：上、左暗，下、右亮
+        continue;
+      }
+      let c;
+      if (kind === 'glass') {
+        const diag = (i + r) % 11;
+        c = diag === 0 || diag === 1 ? GLASS[3] : r < 6 ? GLASS[1] : GLASS[2];
+      } else if (kind === 'broken') {
+        c = i < 3 || r > 10 || hash2(x + i, r, 85) < 0.12 ? GLASS[2] : GLASS[0];
+        if (hash2(x + i, r, 86) < 0.06) c = GLASS[3];
+      } else if (kind === 'shutter') {
+        c = r % 2 === 0 ? STEEL[4] : STEEL[1];
+      } else c = GLASS[0];
+      b.set(x + i, y + r, c);
+    }
+  }
+  if (kind === 'boards') {
+    // 釘上去的木板（直的，跨過窗戶）＋一片斜的
+    const n = Math.max(2, Math.floor(w / 7));
+    for (let p = 0; p < n; p++) {
+      const bx = x + 2 + Math.floor((p * (w - 6)) / (n - 1));
+      b.rect(bx - 1, y + 1, 6, 14, OUT);
+      b.bevel(bx, y + 2, 4, 12, PLANK, 3);
+      b.set(bx + 1, y + 3, '#a8a8a2');
+      b.set(bx + 1, y + 12, '#a8a8a2');
+    }
+    b.bar(x + 1, y + 11, x + w - 2, y + 5, 3, PLANK);
+  }
+}
+
+// 直的牆（車廂的頭尾）：door = [y0, y1] 門口
+function endWall(b, x, y0, y1, rm, door = null) {
+  for (let y = y0; y < y1; y++) {
+    if (door && y >= door[0] && y < door[1]) continue;
+    for (let c = 0; c < 16; c++) {
+      if (c === 0 || c === 15 || y === y0 || y === y1 - 1) {
+        b.set(x + c, y, OUT);
+        continue;
+      }
+      let k = c === 1 ? 5 : c === 2 ? 4 : c >= 13 ? 1 : c === 12 ? 2 : 3;
+      if (fbm((x + c) / 6, y / 6, 87) > 0.68) k -= 1;
+      if ((c === 4 || c === 11) && (y - y0) % 10 === 5) k = 5;
+      b.set(x + c, y, rm[clamp(k, 0, 5)]);
+    }
+  }
+  if (door) {
+    for (let c = 0; c < 16; c++) {
+      b.set(x + c, door[0] - 1, OUT);
+      b.set(x + c, door[1], OUT);
+    }
+    diamondPlate(b, x, door[0], 16, door[1] - door[0]);
+    // 滑門收在牆裡面，露出一截
+    b.rect(x + 5, door[0] - 3, 6, 4, OUT);
+    b.bevel(x + 6, door[0] - 2, 4, 3, rm, 2);
+  }
+}
+
+function diamondPlate(b, x, y, w, h) {
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const X = x + i;
+      const Y = y + j;
+      let c = STEEL[2];
+      if ((X + Y * 2) % 6 === 0 && Y % 3 === 0) c = STEEL[5];
+      else if ((X + Y * 2) % 6 === 1 && Y % 3 === 0) c = STEEL[0];
+      else if (hash2(X, Y, 89) < 0.08) c = STEEL[1];
+      b.set(X, Y, c);
+    }
+  }
+}
+
+// 木地板（直的木板：沿著車廂）
+function woodFloor(b, x0, y0, x1, y1, rm, seed) {
+  const mid = (y0 + y1) / 2;
+  for (let y = y0; y < y1; y++) {
+    const row = Math.floor((y - y0) / 4);
+    const ry = (y - y0) % 4;
+    const rowTone = 2 + (hash2(row, 0, seed) < 0.35 ? 1 : 0) - (hash2(row, 1, seed) < 0.2 ? 1 : 0);
+    for (let x = x0; x < x1; x++) {
+      const ox = x + row * 17;
+      const seg = Math.floor(ox / 46);
+      let k = rowTone + (hash2(seg, row, seed + 1) < 0.3 ? -1 : 0);
+      if (ry === 3) k = 0;
+      else if (ox % 46 === 0) k = 0;
+      else {
+        if (ry === 0) k += 1;
+        const g = vnoise(x / 7 + row * 13, y * 0.9, seed + 2);
+        if (g > 0.74) k -= 1;
+        else if (g < 0.16) k += 1;
+        if (Math.abs(y - mid) < 9 && hash2(x, y, seed + 3) < 0.25) k += 1; // 中間被踩得比較亮
+        if (ox % 46 === 1 && ry === 1) {
+          b.set(x, y, '#8a8a86');
+          continue;
+        }
+      }
+      b.set(x, y, rm[clamp(k, 0, 5)]);
+    }
+  }
+}
+
+// 牆腳的陰影（光從左上方來：上面的牆、左邊的牆投在地板上）
+function aoBelow(b, x0, x1, y, n = 5, a = 0.5) {
+  for (let i = 0; i < n; i++) for (let x = x0; x < x1; x++) b.blend(x, y + i, '#05060a', a * (1 - i / n));
+}
+
+function bed(b, x, y, w, h) {
+  b.rectA(x + 2, y + 2, w, h, '#000000', 0.35);
+  b.rect(x - 1, y - 1, w + 2, h + 2, OUT);
+  b.bevel(x, y, w, h, WOOD, 2);
+  b.bevel(x + 1, y + 1, w - 2, h - 2, ramp('#4a5560', 5), 2); // 床墊
+  b.shade(x + 5, y + h / 2, 3.2, h / 2 - 2, ramp('#c8c4b4', 5)); // 枕頭
+  const BL = ramp('#7a2e28', 6);
+  for (let j = 1; j < h - 1; j++) {
+    for (let i = 10; i < w - 1; i++) {
+      let k = 3;
+      if (j === 1) k = 4;
+      if (j === h - 2) k = 1;
+      if ((i + j * 2) % 9 === 0) k -= 1; // 皺褶
+      if (i % 8 === 4 || j === Math.floor(h / 2)) k = Math.max(0, k - 1); // 格子花紋
+      b.set(x + i, y + j, BL[clamp(k, 0, 5)]);
+    }
+  }
+}
+
+function workbench(b, x, y, w, h) {
+  b.rectA(x + 2, y + 3, w, h, '#000000', 0.4);
+  b.rect(x - 1, y - 1, w + 2, h + 2, OUT);
+  b.bevel(x, y, w, h, ramp('#7a5a3a', 6, 0.6, 0.3), 3);
+  for (let i = x + 2; i < x + w - 2; i += 9) for (let j = y + 1; j < y + h - 1; j++) b.set(i, j, WOOD[1]);
+  // 虎鉗
+  b.rect(x + 3, y + 2, 7, 6, OUT);
+  b.bevel(x + 4, y + 3, 5, 4, STEEL, 3);
+  b.set(x + 6, y + 1, STEEL[4]);
+  // 槌子、扳手、釘子
+  b.bar(x + 14, y + 4, x + 22, y + 9, 2, WOOD);
+  b.rect(x + 21, y + 7, 3, 4, STEEL[1]);
+  b.set(x + 21, y + 7, STEEL[4]);
+  b.bar(x + 27, y + 3, x + 34, y + 4, 2, STEEL);
+  for (let i = 0; i < 5; i++) b.set(x + 38 + (i % 3) * 2, y + 3 + i, '#9a9a96');
+  // 工具箱
+  b.rect(x + w - 12, y + 2, 10, 8, OUT);
+  b.bevel(x + w - 11, y + 3, 8, 6, ramp('#8a2a22', 5), 2);
+  b.rect(x + w - 9, y + 4, 4, 1, STEEL[4]);
+}
+
+function stove(b, cx, cy) {
+  b.shade(cx + 2, cy + 3, 7, 7, ['#05060a']);
+  b.shade(cx, cy, 7.6, 7.6, [OUT]);
+  b.shade(cx, cy, 7, 7, BLACK);
+  for (let a = 0; a < 36; a++) {
+    const t = (a / 36) * Math.PI * 2;
+    b.set(cx + Math.cos(t) * 4.6, cy + Math.sin(t) * 4.6, BLACK[0]);
+  }
+  b.shade(cx + 3, cy - 3, 2.4, 2.4, STEEL); // 煙囪
+  b.set(cx + 3, cy - 3, OUT);
+  for (const [i, c] of [[-3, '#ff8a30'], [-2, '#ffc060'], [-1, '#ff8a30'], [0, '#ffc060'], [1, '#ff8a30']]) b.set(cx + i, cy + 5, c);
+}
+
+function rug(b, x, y, w, h) {
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      let c = '#6e3424';
+      const bi = i < 2 || i >= w - 2 || j < 2 || j >= h - 2;
+      if (bi) c = '#3e2018';
+      else if ((Math.abs(i - w / 2) + Math.abs(j - h / 2)) % 6 < 1) c = '#a8743a';
+      else if ((i + j) % 4 === 0) c = '#5a2a1e';
+      if (hash2(x + i, y + j, 91) < 0.06) c = mix(c, '#000000', 0.3);
+      b.set(x + i, y + j, c);
+    }
+  }
+  for (let j = 0; j < h; j += 2) {
+    b.set(x - 1, y + j, '#c8b890');
+    b.set(x + w, y + j, '#c8b890');
+  }
+}
+
+function sandbagRow(b, x0, x1, y) {
+  b.rect(x0, y, x1 - x0, 14, BURLAP[0]);
+  for (let row = 0; row < 2; row++) {
+    for (let x = x0 + 6 + row * 6; x < x1 - 4; x += 12) {
+      b.shade(x, y + 4 + row * 6, 6.8, 3.8, [OUT]);
+      b.shade(x, y + 4 + row * 6, 6.2, 3.3, BURLAP, 0, 0.15, x);
+      b.set(x - 6, y + 4 + row * 6, BURLAP[0]);
+      b.set(x + 5, y + 4 + row * 6, BURLAP[0]);
+    }
+  }
+}
+
+function steelShields(b, x0, x1, y) {
+  for (let x = x0; x < x1; x += 21) {
+    const w = Math.min(20, x1 - x);
+    b.rect(x, y, w, 14, OUT);
+    b.bevel(x + 1, y + 1, w - 2, 12, STEEL, 2);
+    b.rect(x + 7, y + 6, 6, 2, OUT);
+    for (const [i, j] of [[2, 2], [w - 3, 2], [2, 11], [w - 3, 11]]) b.set(x + i, y + j, STEEL[5]);
+    for (let k = 0; k < 6; k++) if (hash2(x, k, 93) < 0.6) b.set(x + 2 + Math.floor(hash2(x, k, 94) * (w - 4)), y + 3 + Math.floor(hash2(x, k, 95) * 8), '#6a3a22');
+  }
+}
+
+function coalPile(b, x0, y0, x1, y1) {
+  b.rect(x0, y0, x1 - x0, y1 - y0, COAL[0]);
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const R = Math.hypot(x1 - x0, y1 - y0) / 2;
+  for (let i = 0; i < ((x1 - x0) * (y1 - y0)) / 11; i++) {
+    const x = x0 + 1 + hash2(i, 1, 97) * (x1 - x0 - 2);
+    const y = y0 + 1 + hash2(i, 2, 97) * (y1 - y0 - 2);
+    const r = 1.8 + hash2(i, 3, 97) * 2.4;
+    const bias = 0.12 * (1 - Math.hypot(x - cx, y - cy) / R) - 0.12;
+    b.shade(x, y, r, r * 0.85, COAL, bias, 0.4, i);
+  }
+}
+
+function buffer(b, cx, cy) {
+  b.shade(cx, cy, 3.6, 3.6, [OUT]);
+  b.shade(cx, cy, 3, 3, STEEL);
+}
+
+// ---------- 火車 ----------
+const CY = 176; // 鐵軌中線
+
+const TY = CY - 48; // 車廂上緣（車廂 6 格寬）
+
+function tender(b) {
+  const x0 = 400;
+  const x1 = 480;
+  const y0 = TY + 4;
+  const y1 = TY + 92;
+  b.rect(x0, y0, x1 - x0, y1 - y0, OUT);
+  b.bevel(x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, GREEN, 3);
+  coalPile(b, x0 + 4, y0 + 4, 452, y1 - 4);
+  aoBelow(b, x0 + 4, 452, y0 + 4, 3, 0.5);
+  // 水箱的蓋子
+  for (let y = y0 + 4; y < y1 - 4; y++) {
+    for (let x = 452; x < x1 - 4; x++) {
+      let k = 3;
+      if ((y - y0) % 12 === 0) k = 1;
+      else if ((y - y0) % 12 === 1) k = 4;
+      if (fbm(x / 7, y / 7, 111) > 0.68) k--;
+      b.set(x, y, GREEN[k]);
+    }
+  }
+  b.rect(452, y0 + 4, 1, y1 - y0 - 8, OUT);
+  b.shade(465, CY, 8.6, 8.6, [OUT]);
+  b.shade(465, CY, 8, 8, GREEN, 0.05);
+  for (let a = 0; a < 40; a++) {
+    const t = (a / 40) * Math.PI * 2;
+    b.set(465 + Math.cos(t) * 6, CY + Math.sin(t) * 6, GREEN[1]);
+  }
+  b.bar(462, CY - 1, 469, CY - 1, 2, BRASS);
+}
+
+function cylinderBand(b, x0, x1, y0, y1, rm) {
+  const h = y1 - y0;
+  for (let y = y0; y < y1; y++) {
+    const n = ((y + 0.5 - y0) / h - 0.5) * 2;
+    const nz = Math.sqrt(Math.max(0, 1 - n * n));
+    const l = n * LY + nz * LZ;
+    for (let x = x0; x < x1; x++) {
+      const t = clamp((l + 0.3) / 1.25 + (bayer(x, y) - 0.5) * 0.16, 0, 0.999);
+      b.set(x, y, rm[Math.floor(t * rm.length)]);
+    }
+  }
+}
+
+function locomotive(b) {
+  // 駕駛室
+  const cx0 = 488;
+  const cx1 = 538;
+  b.rect(cx0, TY + 8, cx1 - cx0, 80, OUT);
+  diamondPlate(b, cx0 + 4, TY + 12, 40, 72);
+  for (const [x, y, w, h] of [[cx0 + 1, TY + 9, cx1 - cx0 - 2, 4], [cx0 + 1, TY + 83, cx1 - cx0 - 2, 4]]) b.bevel(x, y, w, h, GREEN, 3);
+  b.bevel(cx0 + 1, TY + 9, 4, 22, GREEN, 3);
+  b.bevel(cx0 + 1, TY + 65, 4, 22, GREEN, 3);
+  aoBelow(b, cx0 + 5, cx1 - 6, TY + 13, 4, 0.5);
+  // 鍋爐的背面（火室門、壓力錶、汽門桿）
+  b.rect(530, TY + 18, 9, 60, OUT);
+  b.bevel(531, TY + 19, 7, 58, BLACK, 2);
+  b.rect(531, CY - 9, 6, 18, OUT);
+  b.rect(532, CY - 8, 4, 16, '#1a0e08');
+  for (const y of [CY - 5, CY - 1, CY + 3]) {
+    b.set(532, y, '#ff8a30');
+    b.set(533, y, '#ffc060');
+    b.set(534, y, '#ffe6a0');
+    b.set(535, y, '#ff8a30');
+  }
+  for (const gy of [TY + 26, TY + 68]) {
+    b.shade(526, gy, 3.2, 3.2, [OUT]);
+    b.shade(526, gy, 2.6, 2.6, ['#a8a490', '#d8d4c4', '#eeeadc']);
+    b.set(526, gy, OUT);
+    b.set(527, gy - 1, '#8a1a1a');
+  }
+  b.bar(528, CY - 12, 519, CY - 18, 2, BRASS);
+  b.rect(494, TY + 16, 8, 7, OUT);
+  b.bevel(495, TY + 17, 6, 5, ramp('#5a3a24', 5), 2); // 座位
+  b.bar(498, CY + 26, 512, CY + 18, 2, WOOD); // 鏟子
+  b.rect(511, CY + 15, 5, 5, STEEL[2]);
+  for (let i = 0; i < 6; i++) b.shade(495 + i * 3, CY + 30 + (i % 2), 1.4, 1.2, COAL);
+  // 走道（鍋爐兩邊）
+  for (const y of [TY + 14, TY + 72]) {
+    b.rect(538, y - 1, 80, 12, OUT);
+    diamondPlate(b, 538, y, 78, 10);
+    for (let x = 540; x < 616; x += 9) {
+      const ry = y === TY + 14 ? y + 1 : y + 8;
+      b.set(x, ry, STEEL[5]);
+    }
+  }
+  // 汽缸（前面兩邊凸出來）
+  for (const y of [TY + 6, TY + 82]) {
+    b.rect(594, y, 22, 9, OUT);
+    cylinderBand(b, 595, 615, y + 1, y + 8, STEEL);
+  }
+  // 鍋爐
+  b.rect(538, CY - 25, 76, 50, OUT);
+  cylinderBand(b, 538, 613, CY - 24, CY + 24, GREEN);
+  for (const bx of [552, 574, 596]) {
+    for (let y = CY - 24; y < CY + 24; y++) {
+      const n = ((y + 0.5 - (CY - 24)) / 48 - 0.5) * 2;
+      const l = n * LY + Math.sqrt(Math.max(0, 1 - n * n)) * LZ;
+      const t = clamp((l + 0.3) / 1.25, 0, 0.999);
+      b.set(bx, y, BRASS[Math.floor(t * 5)]);
+      b.set(bx + 1, y, BRASS[Math.max(0, Math.floor(t * 5) - 1)]);
+    }
+  }
+  b.shade(564, CY, 7.6, 7.6, [OUT]);
+  b.shade(564, CY, 7, 7, BRASS); // 汽包（黃銅）
+  b.shade(585, CY, 6.2, 6.2, [OUT]);
+  b.shade(585, CY, 5.6, 5.6, GREEN); // 砂箱
+  // 煙囪
+  b.shade(604, CY, 6.6, 6.6, [OUT]);
+  b.shade(604, CY, 6, 6, BLACK);
+  b.shade(604, CY, 3.2, 3.2, ['#030304']);
+  b.set(601, CY - 4, BLACK[5]);
+  b.set(602, CY - 5, BLACK[5]);
+  b.shade(545, CY - 6, 1.6, 1.6, BRASS); // 汽笛
+  // 煙箱（前面）
+  b.rect(613, CY - 23, 9, 46, OUT);
+  cylinderBand(b, 614, 621, CY - 22, CY + 22, BLACK);
+  // 前面的樑（紅）、緩衝器、大燈、排障器
+  b.rect(621, TY + 6, 7, 84, OUT);
+  b.bevel(622, TY + 7, 5, 82, ramp('#8a2a22', 5), 2);
+  buffer(b, 629, TY + 16);
+  buffer(b, 629, TY + 80);
+  b.rect(614, CY - 4, 8, 8, OUT);
+  b.bevel(615, CY - 3, 6, 6, BLACK, 2);
+  b.shade(620, CY, 2.2, 2.2, ['#d8c890', '#fff4c8', '#ffffff']);
+  for (let x = 628; x < 640; x++) {
+    const half = 34 * (1 - (x - 628) / 15);
+    for (let y = Math.floor(CY - half); y <= CY + half; y++) {
+      const edge = y <= CY - half + 1 || y >= CY + half - 1;
+      const slat = Math.floor((Math.abs(y - CY) + (x - 628) * 1.5) / 3) % 2;
+      b.set(x, y, edge ? OUT : slat ? '#7a2620' : '#b03c30');
+    }
+  }
+}
+
+function blood(b, cx, cy, r, seed) {
+  for (let y = Math.floor(cy - r); y <= cy + r; y++) {
+    for (let x = Math.floor(cx - r * 1.4); x <= cx + r * 1.4; x++) {
+      const d = Math.hypot((x - cx) / 1.4, y - cy) / r + (fbm(x / 3, y / 3, seed) - 0.5) * 0.9;
+      if (d < 1) b.blend(x, y, BLOOD[d < 0.5 ? 0 : 1], 0.8);
+    }
+  }
+}
+
+function deadTree(b, cx, cy) {
+  for (let i = 0; i < 7; i++) {
+    const a = hash2(i, 1, 117) * Math.PI * 2;
+    const L = 10 + hash2(i, 2, 117) * 14;
+    b.bar(cx + 2, cy + 3, cx + 2 + Math.cos(a) * L, cy + 3 + Math.sin(a) * L, 2, ['#0e0f0c', '#0e0f0c']);
+  }
+  for (let i = 0; i < 7; i++) {
+    const a = hash2(i, 1, 117) * Math.PI * 2;
+    const L = 10 + hash2(i, 2, 117) * 14;
+    const ex = cx + Math.cos(a) * L;
+    const ey = cy + Math.sin(a) * L;
+    b.bar(cx, cy, ex, ey, 2, WOOD);
+    b.bar(ex, ey, ex + Math.cos(a + 0.7) * 5, ey + Math.sin(a + 0.7) * 5, 1.2, WOOD);
+  }
+  b.shade(cx, cy, 4.4, 4.4, [OUT]);
+  b.shade(cx, cy, 3.8, 3.8, WOOD);
+}
+
+function puddle(b, cx, cy, rx, ry) {
+  for (let y = Math.floor(cy - ry - 2); y <= cy + ry + 2; y++) {
+    for (let x = Math.floor(cx - rx - 2); x <= cx + rx + 2; x++) {
+      const d = Math.hypot((x - cx) / rx, (y - cy) / ry) + (fbm(x / 4, y / 4, 119) - 0.5) * 0.4;
+      if (d > 1) continue;
+      let c = d > 0.86 ? '#1c2420' : '#22303a';
+      if ((x - y) % 9 === 0 && d < 0.7) c = '#4a6470';
+      b.set(x, y, c);
+    }
+  }
+}
+
+
+// ---------- 車站、田（地圖的像素座標） ----------
+
+// 月台：水泥板、黃色導盲磚、月台邊、月台側面的陰影（y1 是月台最下面）
+function platformMap(b, x0, x1, y0, y1) {
+  const c1 = y1 - 24;
+  for (let y = y0; y < c1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const sx = Math.floor((x - x0) / 40);
+      const sy = Math.floor((y - y0) / 24);
+      let k = 3 + (hash2(sx, sy, 61) - 0.5) * 1.2 + (fbm(x / 10, y / 10, 63) - 0.5) * 1.8 + (hash2(x, y, 65) - 0.5) * 0.9 + (bayer(x, y) - 0.5) * 0.6;
+      if (fbm(x / 18, y / 18, 67) > 0.66) k -= 1.3;
+      const mx = (x - x0) % 40;
+      const my = (y - y0) % 24;
+      if (mx === 0 || my === 0) k = 1;
+      else if (mx === 1 || my === 1) k += 0.8;
+      b.set(x, y, CONC[clamp(Math.round(k), 0, 6)]);
+    }
+  }
+  for (let x = x0; x < x1; x++) {
+    for (let j = 0; j < 8; j++) {
+      const dot = (x % 4 === 1 || x % 4 === 2) && (j === 2 || j === 5);
+      b.set(x, c1 + j, dot ? '#d8b448' : j === 0 ? '#8a6c22' : j === 7 ? '#7a5e1c' : '#b8942e');
+    }
+    const curb = [CONC[6], CONC[5], CONC[5], CONC[4], CONC[4], CONC[4], CONC[3], CONC[1]];
+    for (let j = 0; j < 8; j++) b.set(x, c1 + 8 + j, x % 48 === 0 && j > 0 ? CONC[1] : curb[j]);
+    for (let j = 0; j < 8; j++) b.set(x, c1 + 16 + j, mix('#141514', CONC[1], j / 10));
+  }
+  // 月台的尾巴：斜坡
+  for (let y = y0; y < y1; y++) {
+    for (let x = x1; x < x1 + 14; x++) {
+      if (x - x1 > ((y - y0) / (y1 - y0)) * 12 + 2) continue;
+      b.set(x, y, CONC[clamp(2 - Math.floor((x - x1) / 5) + (hash2(x, y, 69) < 0.2 ? 1 : 0), 0, 6)]);
+    }
+  }
+}
+
+// 籬笆（一格一格；缺口不畫）：兩條橫木＋格子邊上的柱子
+function fenceRow(b, row, gaps, w) {
+  const y = row * T16 + 5;
+  for (let tx = 0; tx < w; tx++) {
+    if (gaps.includes(tx)) continue;
+    const x = tx * T16;
+    for (const ry of [y + 1, y + 4]) {
+      b.rect(x, ry - 1, 16, 3, OUT);
+      for (let k = 0; k < 16; k++) {
+        b.set(x + k, ry, PLANK[hash2(x + k, ry, 115) < 0.2 ? 2 : 3]);
+        b.blend(x + k + 1, ry + 2, '#000000', 0.3);
+      }
+    }
+  }
+  for (let tx = 0; tx <= w; tx++) {
+    const has = (k) => k >= 0 && k < w && !gaps.includes(k);
+    if (!has(tx) && !has(tx - 1)) continue;
+    const x = tx * T16 - 3;
+    b.rectA(x + 1, y + 2, 6, 6, '#000000', 0.35);
+    b.rect(x - 1, y - 1, 7, 8, OUT);
+    b.bevel(x, y, 5, 6, WOOD, 3);
+  }
+}
+
+function stationLayer(b, W, H) {
+  grass(b, 0, 0, W, H);
+  const cy = TRACK_Y * T16;
+  const P = STATION.platform;
+  ballast(b, 0, (P.y1 + 1) * T16 - 4, W, cy + 62);
+  track(b, -4, W, cy);
+  const R = STATION.roof;
+  roof(b, R.x0 * T16, R.y0 * T16, (R.x1 + 1) * T16, (R.y1 + 1) * T16);
+  platformMap(b, P.x0 * T16, (P.x1 + 1) * T16, P.y0 * T16, (P.y1 + 1) * T16);
+  // 屋頂投在月台上的影子
+  for (let y = 0; y < 7; y++) for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x++) b.blend(x + 3, (R.y1 + 1) * T16 + y, '#000000', 0.4 * (1 - y / 7));
+  const Tw = STATION.tower;
+  waterTower(b, Tw.x * T16 + 8, Tw.y * T16 + 8, (Tw.r + 0.3) * T16);
+  for (const l of STATION.lamps) lampPost(b, l.x * T16 + 8, l.y * T16 + 11);
+  for (const s of STATION.benches) bench(b, s.x * T16 + 2, s.y * T16 + 4, s.w * T16 - 4);
+  const S = STATION.sign;
+  sign(b, S.x * T16, S.y * T16 + 1, S.w * T16, 14);
+  STATION.crates.forEach((c, i) => crate(b, c.x * T16 + 1, c.y * T16 + 1, 14, 14, i === 1 ? OLIVE : PLANK));
+  // 月台上的血、紙屑、行李箱
+  blood(b, 26 * T16, 12 * T16, 5, 121);
+  for (let i = 0; i < 6; i++) b.rect((4 + i * 7) * T16 + 3, (8 + (i % 3) * 3) * T16 + 5, 5, 3, i % 2 ? '#c8c0a8' : '#d8d0b8');
+  b.rect(27 * T16 + 2, 8 * T16 + 4, 12, 8, OUT);
+  b.bevel(27 * T16 + 3, 8 * T16 + 5, 10, 6, ramp('#6a4a2a', 5), 2);
+  // 田：籬笆、枯樹、水窪、血跡
+  fenceRow(b, FIELD.fenceY, FIELD.fenceGaps, Math.ceil(W / T16));
+  for (const t of FIELD.trees) deadTree(b, t.x * T16 + 8, t.y * T16 + 8);
+  puddle(b, 26 * T16, 30 * T16, 16, 7);
+  puddle(b, 46 * T16, 39 * T16, 12, 5);
+  for (let i = 0; i < 6; i++) blood(b, (6 + i * 9) * T16, (28 + (i % 3) * 4) * T16, 4 + (i % 3) * 2, 140 + i);
+}
+
+// ---------- 火車（實驗室的座標：車廂上緣 TY = 128、鐵軌中線 CY = 176） ----------
+
+// 地圖的格子 → 實驗室的座標
+const lx = (tx) => tx * T16 - TRAIN_DX;
+const ly = (ty) => ty * T16 - TRAIN_DY;
+
+// 直的牆上的窗戶（生活車廂的車尾）：窗框、破掉的玻璃
+function vWindow(b, x, y, h, rm) {
+  for (let j = 0; j < h; j++) {
+    for (let c = 3; c <= 12; c++) {
+      const edge = c === 3 || c === 12 || j === 0 || j === h - 1;
+      let col;
+      if (edge) col = c === 3 || j === 0 ? rm[0] : rm[4];
+      else col = c > 10 || j < 3 || hash2(x + c, y + j, 85) < 0.12 ? GLASS[2] : GLASS[0];
+      b.set(x + c, y + j, col);
+    }
+  }
+}
+
+function livingWagon(b) {
+  const L = CARS.living;
+  const x0 = lx(L.x0);
+  const x1 = lx(L.x1 + 1);
+  woodFloor(b, x0 + 16, TY + 16, x1 - 16, TY + 80, PLANK, 101);
+  aoBelow(b, x0 + 16, x1 - 16, TY + 16, 6, 0.55);
+  for (let i = 0; i < 4; i++) for (let y = TY + 16; y < TY + 80; y++) b.blend(x0 + 16 + i, y, '#05060a', 0.4 * (1 - i / 4));
+  rug(b, lx(15) + 4, CY - 12, 40, 24);
+  for (const p of TRAIN_PROPS) {
+    const x = lx(p.x);
+    const y = ly(p.y);
+    if (p.kind === 'bed') bed(b, x + 1, y + 1, p.w * T16 - 2, p.h * T16 - 2);
+    else if (p.kind === 'stove') {
+      stove(b, x + 8, y + 8);
+    } else if (p.kind === 'crates') {
+      crate(b, x + 1, y + 1, 15, 14);
+      crate(b, x + 16, y + 2, 15, 13, ramp('#56603a', 6, 0.6, 0.3));
+    } else if (p.kind === 'bench') {
+      // 小工作台：桌面、虎鉗、工具箱
+      b.rectA(x + 3, y + 4, p.w * T16 - 2, 12, '#000000', 0.4);
+      b.rect(x, y + 1, p.w * T16, 14, OUT);
+      b.bevel(x + 1, y + 2, p.w * T16 - 2, 12, ramp('#7a5a3a', 6, 0.6, 0.3), 3);
+      b.rect(x + 3, y + 4, 6, 5, OUT);
+      b.bevel(x + 4, y + 5, 4, 3, STEEL, 3);
+      b.bar(x + 12, y + 6, x + 19, y + 10, 2, WOOD);
+      b.rect(x + 22, y + 4, 8, 7, OUT);
+      b.bevel(x + 23, y + 5, 6, 5, ramp('#8a2a22', 5), 2);
+    } else if (p.kind === 'barrel') barrel(b, x + 8, y + 8, 6, ramp('#3a5468', 5));
+  }
+  b.shade(lx(17), CY, 2.2, 2.2, BRASS); // 吊燈（從上面看）
+  b.set(lx(17), CY, '#fff0b0');
+  const wins = (side) => TRAIN_WINDOWS.filter((w) => w.car === 'living' && w.side === side).map((w) => ({ x: lx(w.x) - x0, w: 32, kind: 'broken' }));
+  sideWall(b, x0, x1, TY, OX, wins('n'));
+  sideWall(b, x0, x1, TY + 80, OX, wins('s'));
+  endWall(b, x0, TY, TY + 96, OX);
+  for (const w of TRAIN_WINDOWS.filter((q) => q.car === 'living' && q.side === 'w')) vWindow(b, lx(w.x), ly(w.y), 32, OX);
+  endWall(b, x1 - 16, TY, TY + 96, OX, [CY - 16, CY + 16]);
+}
+
+// 車廂之間的走道（鐵板）、緩衝器
+function gangwayArt(b, x0, x1, walk) {
+  buffer(b, x0 + 2, TY + 12);
+  buffer(b, x1 - 3, TY + 12);
+  buffer(b, x0 + 2, TY + 84);
+  buffer(b, x1 - 3, TY + 84);
+  if (!walk) return;
+  b.rect(x0 - 1, CY - 17, x1 - x0 + 2, 34, OUT);
+  diamondPlate(b, x0, CY - 16, x1 - x0, 32);
+  for (let x = x0; x < x1; x++) {
+    b.set(x, CY - 16, STEEL[4]);
+    b.set(x, CY + 15, STEEL[0]);
+  }
+}
+
+function flatcarArt(b) {
+  const Fl = CARS.flat;
+  const x0 = lx(Fl.x0);
+  const x1 = lx(Fl.x1 + 1);
+  b.rect(x0, TY, x1 - x0, 96, OUT);
+  const DECK = ramp('#504739', 6, 0.6, 0.3);
+  for (let y = TY + 2; y < TY + 94; y++) {
+    const row = Math.floor((y - TY - 2) / 5);
+    const ry = (y - TY - 2) % 5;
+    for (let x = x0 + 2; x < x1 - 2; x++) {
+      let k = 2 + (hash2(row, 7, 103) < 0.3 ? 1 : 0);
+      if (ry === 4) k = 0;
+      else if (ry === 0) k++;
+      if (vnoise(x / 8 + row * 9, y, 105) > 0.75) k--;
+      if (fbm(x / 12, y / 12, 107) > 0.7) k -= 1.5; // 油漬
+      b.set(x, y, DECK[clamp(Math.round(k), 0, 5)]);
+    }
+  }
+  for (let x = x0 + 1; x < x1 - 1; x++) {
+    b.set(x, TY + 1, STEEL[4]);
+    b.set(x, TY + 94, STEEL[0]);
+  }
+  // 上面沙包、下面鋼板（缺口：殭屍爬上來的地方，木板另外畫）
+  const gap = (side) => TRAIN_WINDOWS.find((w) => w.car === 'flat' && w.side === side);
+  const gn = gap('n');
+  const gs = gap('s');
+  sandbagRow(b, x0 + 3, lx(gn.x), TY + 2);
+  sandbagRow(b, lx(gn.x + 2), x1 - 3, TY + 2);
+  for (const x of [lx(gn.x) - 1, lx(gn.x + 2)]) {
+    b.rect(x - 1, TY + 1, 3, 15, OUT);
+    b.set(x, TY + 3, STEEL[4]);
+  }
+  aoBelow(b, x0 + 2, x1 - 2, TY + 16, 5, 0.45);
+  steelShields(b, x0 + 3, lx(gs.x), TY + 80);
+  steelShields(b, lx(gs.x + 2), x1 - 3, TY + 80);
+  // 兩頭的欄杆（左邊中間是走道）
+  for (const [x, open] of [[x0 + 1, true], [x1 - 3, false]]) {
+    for (let y = TY + 16; y < TY + 80; y++) {
+      if (open && y >= CY - 16 && y < CY + 16) continue;
+      b.set(x, y, STEEL[3]);
+      b.set(x + 1, y, STEEL[1]);
+      if ((y - TY) % 8 === 0) {
+        b.rect(x - 1, y - 1, 4, 3, OUT);
+        b.set(x, y, STEEL[5]);
+      }
+    }
+  }
+  // 砲塔座（之後蓋砲塔的地方）
+  const mx = (x0 + x1) / 2;
+  b.shade(mx + 2, CY + 3, 10, 10, ['#05060a']);
+  b.shade(mx, CY, 10.6, 10.6, [OUT]);
+  b.shade(mx, CY, 10, 10, STEEL);
+  b.shade(mx, CY, 5, 5, [OUT]);
+  b.shade(mx, CY, 4.4, 4.4, ramp('#2a2c30', 4));
+  for (let i = 0; i < 8; i++) {
+    const t = (i / 8) * Math.PI * 2 + 0.2;
+    b.set(mx + Math.cos(t) * 8, CY + Math.sin(t) * 8, STEEL[0]);
+    b.set(mx + Math.cos(t) * 8 - 1, CY + Math.sin(t) * 8 - 1, STEEL[5]);
+  }
+}
+
+function trainShadowArt(b) {
+  const L = CARS.living;
+  const boxes = [
+    [lx(L.x0), TY, (L.x1 - L.x0 + 1) * T16, 96],
+    [lx(CARS.flat.x0), TY, (CARS.flat.x1 - CARS.flat.x0 + 1) * T16, 96],
+    [400, TY + 4, 80, 88], [488, TY + 8, 50, 80], [538, TY + 12, 90, 72],
+  ];
+  for (const [x, y, w, h] of boxes) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) b.blend(x + 5 + i, y + 6 + j, '#05060a', 0.42);
+}
+
+function trainLayer(b) {
+  trainShadowArt(b);
+  livingWagon(b);
+  gangwayArt(b, lx(CARS.gapA.x), lx(CARS.gapA.x + 1), true);
+  flatcarArt(b);
+  gangwayArt(b, lx(CARS.gapB.x), lx(CARS.gapB.x + 1), false);
+  tender(b);
+  b.rect(480, CY - 13, 9, 26, OUT);
+  diamondPlate(b, 480, CY - 12, 9, 24);
+  locomotive(b);
+}
+
+// 窗戶的木板（0～6 片）：h 是橫的牆上（直的木板）、v 是直的牆上（橫的木板）
+function boardSprite(n, vertical) {
+  const b = new Buf(16, 16);
+  const k = Math.min(n, 5);
+  for (let i = 0; i < k; i++) {
+    const o = 1 + i * 3;
+    for (let a = 0; a < 3; a++) {
+      for (let s = 0; s < 15; s++) {
+        const c = a === 0 ? PLANK[4] : a === 1 ? PLANK[3] : PLANK[1];
+        const col = s === 0 || s === 14 ? PLANK[0] : hash2(i, s, 171) < 0.12 ? PLANK[2] : c;
+        if (vertical) b.set(s, o + a, col);
+        else b.set(o + a, s, col);
+      }
+    }
+    const nail = '#a8a8a2';
+    if (vertical) {
+      b.set(2, o + 1, nail);
+      b.set(12, o + 1, nail);
+    } else {
+      b.set(o + 1, 2, nail);
+      b.set(o + 1, 12, nail);
+    }
+  }
+  if (n >= 6) {
+    if (vertical) b.bar(2, 1, 13, 14, 2.6, PLANK);
+    else b.bar(1, 13, 14, 2, 2.6, PLANK);
+  }
+  return toCanvas(b);
+}
+
+function toCanvas(b) {
+  const cv = document.createElement('canvas');
+  cv.width = b.w;
+  cv.height = b.h;
+  const g = cv.getContext('2d');
+  const img = g.createImageData(b.w, b.h);
+  img.data.set(b.d);
+  g.putImageData(img, 0, 0);
+  return cv;
+}
+
+// 整張地圖的圖（renderer.js 的 setWorld 叫一次）：{ canvas, boards: { h: [0～6 片], v: [...] } }
+export function buildTrainArt(world) {
+  const W = world.map.w * T16;
+  const H = world.map.h * T16;
+  const b = new Buf(W, H);
+  stationLayer(b, W, H);
+  b.ox = TRAIN_DX;
+  b.oy = TRAIN_DY;
+  trainLayer(b);
+  b.ox = 0;
+  b.oy = 0;
+  const canvas = toCanvas(b);
+  const g = canvas.getContext('2d');
+  const S = STATION.sign;
+  g.font = "11px 'Cubic 11'";
+  g.textBaseline = 'top';
+  g.fillStyle = '#e8e4d8';
+  const tw = g.measureText(STATION.name).width;
+  g.fillText(STATION.name, Math.round(S.x * T16 + (S.w * T16 - tw) / 2), S.y * T16 + 2);
+  return {
+    canvas,
+    boards: { h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true)) },
+  };
+}

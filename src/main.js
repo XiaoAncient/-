@@ -3,7 +3,7 @@ import { DOWNED } from './sim/combat.js';
 import { departInsurance, settleInsurance, clearIns, insure, uninsure, insurable, insuredCount, insMax, premium, carried } from './sim/insurance.js';
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
-import { MAPS, MAP_IDS, ZOMBIE_MAP } from './data/maps.js';
+import { MAPS, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from './data/maps.js';
 import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor, TURRET, FLAME } from './sim/zombies.js';
 import { makeBeast } from './sim/beasts.js';
 import { combatant, addEntity, hasTeam } from './sim/entity.js';
@@ -483,6 +483,7 @@ function openModes() {
     extract: `錢 ${profile.money.toLocaleString()} 元　倉庫 ${profile.stash.length} 件`,
     heist: `${lv.level} 級　贓款 ${h.cash.toLocaleString()} 元　成功 ${h.wins}/${h.runs} 場`,
     zombie: `最高紀錄　單人：${recordText(r.solo)}　合作：${recordText(r.coop)}`,
+    train: '要 2 個人以上：連線清單的火車房間', // 0.76
   });
   setPlaying(false);
   input.releaseLock();
@@ -496,7 +497,7 @@ function openModeScreen(m) {
     hud.toast('搜打撤：整理好裝備，走到出發的門按 E 選地圖', '#e8c84a', 3);
     return;
   }
-  if (m !== 'heist' && m !== 'zombie') return;
+  if (m !== 'heist' && m !== 'zombie' && m !== 'train') return;
   shop.close();
   openNetScreen(m);
 }
@@ -513,7 +514,7 @@ function setSoloHeistDiff(d) {
 
 // 結算畫面的「回到…」：搶劫、殭屍回到自己的畫面，其他的回安全屋
 function afterRun() {
-  const back = world.test ? null : world.hs ? 'heist' : world.zm ? 'zombie' : null;
+  const back = world.test ? null : world.hs ? 'heist' : world.zm?.train ? 'train' : world.zm ? 'zombie' : null; // 0.76 火車模式
   toSafehouse();
   if (back && mode === 'safe') openModeScreen(back);
 }
@@ -701,18 +702,30 @@ function zombieStart() {
   raidKills = 0;
   zombieEndAt = 0;
   zombieRecorded = false;
-  hud.toast('殭屍模式：窗戶按住 E 修，牆上的槍、神秘箱、堵住的門都是花分數', '#e8c84a', 5);
+  if (world.zm?.train) hud.toast('火車模式：守住生活車廂和平車，撐過三波。窗戶按住 E 釘木板（一片用一塊，全隊共用），子彈打完就沒了，刀要用起來', '#f0a070', 7);
+  else hud.toast('殭屍模式：窗戶按住 E 修，牆上的槍、神秘箱、堵住的門都是花分數', '#e8c84a', 5);
+}
+
+// 火車模式（0.76）：一定要 2 個人以上（伺服器的房間）；單人只有測試網址 ?autotest&train=1 會叫這裡
+async function startTrainSolo() {
+  if (mode !== 'safe' || !profile) return;
+  cancelPendingJoin();
+  if (net) return;
+  world = createWorld(randomSeed(), null, { map: TRAIN_MAP });
+  zombieStart();
+  enterRaid('solo');
 }
 
 // 離開殭屍模式：直接回安全屋（存檔本來就沒動）
 function quitZombies() {
   if (!world.zm) return;
+  const train = Boolean(world.zm.train);
   if (net) {
     net.leave();
     net = null;
   }
-  toSafehouse('離開了殭屍模式');
-  openModeScreen('zombie');
+  toSafehouse(train ? '離開了火車模式' : '離開了殭屍模式');
+  openModeScreen(train ? 'train' : 'zombie');
 }
 
 // ---------- 搶劫模式（0.64，和主遊戲完全分開：不標記「在一局裡」、不動身上的裝備；贓款、武器庫存在存檔的 heist） ----------
@@ -881,11 +894,12 @@ function testRespawn() {
 function showZombieEnd() {
   state = 'dead';
   const o = world.over ?? {};
+  const train = Boolean(world.zm?.train); // 0.76 火車模式：沒有最高紀錄
   for (const b of document.querySelectorAll('.spectate-btn')) b.hidden = true;
-  menu.setDeath('', '', '', o.title || '殭屍模式結束', o.reason || '');
-  menu.setBackLabel(world.test ? '回到安全屋' : '回到殭屍模式');
+  menu.setDeath('', '', '', o.title || (train ? '火車模式結束' : '殭屍模式結束'), o.reason || '');
+  menu.setBackLabel(world.test ? '回到安全屋' : train ? '回到火車模式' : '回到殭屍模式');
   const zm = world.zm;
-  if (zm && !zombieRecorded && !world.test) { // 測試房間的殭屍模式不記
+  if (zm && !train && !zombieRecorded && !world.test) { // 測試房間的殭屍模式不記
     zombieRecorded = true;
     const won = zm.over ? zm.over.won === true : zm.overWon === 1;
     const { rec, isNew } = recordZombieGame({ coop: mode === 'net', round: zm.round, kills: world.player.zkills ?? 0, won });
@@ -1043,13 +1057,14 @@ function joinServer(i, room = null, squad = false, back = false) {
       return;
     }
     menu.setLobby(null);
-    // 殭屍模式：不算出發（存檔不標記、裝備不會少），安全屋的東西先存起來
+    // 殭屍模式（0.76 火車模式也是）：不算出發（存檔不標記、裝備不會少），安全屋的東西先存起來
     if (w.zm) {
       await saveProfile(true);
       if (net !== c) return;
       world = w;
       zombieStart();
-      enterRaid('net', hosting ? `殭屍模式　你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}` : '殭屍模式：連線中，遊戲不會暫停');
+      const what = w.zm.train ? `火車模式：${MAPS[w.mapId]?.name ?? ''}` : '殭屍模式';
+      enterRaid('net', hosting ? `${what}　你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}` : `${what}：連線中，遊戲不會暫停`);
       return;
     }
     // 搶劫模式（0.64）：一樣不算出發（存檔不標記、身上的裝備不會少）
@@ -1108,7 +1123,11 @@ function onNetEnd(reason, rejected, insBack) {
   // 殭屍模式：存檔沒動，結束了就顯示撐到第幾回合
   if (world.zm) {
     if (!inGame) return;
-    if (!world.over) world.player.result = { title: reason === 'raid' ? '這一場結束了' : '連線結束了', reason: `撐到第 ${world.zm.round} 回合，殺了 ${world.player.zkills ?? 0} 隻殭屍。殭屍模式不影響存檔。`, zombies: true };
+    if (!world.over) {
+      world.player.result = world.zm.train
+        ? { title: reason === 'raid' ? '這一站結束了' : '連線結束了', reason: `撐到第 ${world.zm.train.wave} 波，殺了 ${world.player.zkills ?? 0} 隻殭屍。火車模式不影響存檔。`, zombies: true, train: true }
+        : { title: reason === 'raid' ? '這一場結束了' : '連線結束了', reason: `撐到第 ${world.zm.round} 回合，殺了 ${world.player.zkills ?? 0} 隻殭屍。殭屍模式不影響存檔。`, zombies: true };
+    }
     showZombieEnd();
     return;
   }
@@ -1207,6 +1226,8 @@ function pause() {
   state = 'paused';
   shop.close();
   menu.open('pause');
+  const zq = document.querySelector('[data-action="zombieQuit"]'); // 0.76：火車模式也用這個按鈕
+  if (zq) zq.textContent = world.zm?.train ? '離開火車模式（存檔不會變）' : '離開殭屍模式（存檔不會變）';
   const otBtn = document.querySelector('[data-action="zombieOvertime"]');
   if (otBtn) otBtn.hidden = !(world.zm && mode === 'test'); // 0.53：測試按鈕只在測試房間（一般的殭屍模式看不到）
   const spBox = document.querySelector('.sp-test');
@@ -1460,7 +1481,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape') return;
   if (state === 'playing' && inv.open) inv.closeAll(); // ESC 先關背包
   else if (state === 'playing') pause();
-  else if (menu.current === 'heist' || menu.current === 'zombie') openModes(); // 0.73
+  else if (menu.current === 'heist' || menu.current === 'zombie' || menu.current === 'train') openModes(); // 0.73（0.76 火車）
   else if (menu.current === 'modes') return;
   else if (!menu.back() && state === 'paused') resume();
 });
@@ -1770,12 +1791,14 @@ function runAutotest() {
       }
       // 0.73 選擇模式、搶劫、殭屍的畫面（safehouse=1&menu=modes／heist／zombie）
       if (params.get('menu') === 'modes') openModes();
-      else if (params.get('menu') === 'heist' || params.get('menu') === 'zombie') openModeScreen(params.get('menu'));
+      else if (params.get('menu') === 'heist' || params.get('menu') === 'zombie' || params.get('menu') === 'train') openModeScreen(params.get('menu'));
+      // 0.76 火車模式：train=1 一個人進去（只有測試網址；遊戲裡一定要 2 個人以上）
+      if (params.get('train') === '1') startTrainSolo();
     }
     // intel=1 或 2：情報桌的等級（小地圖標出保險箱等）；menu=deploy 時出發畫面寫撤離點
     if (params.has('intel')) {
       world.intel = num('intel', 0);
-      if (['deploy', 'heist', 'zombie'].includes(params.get('menu'))) {
+      if (['deploy', 'heist', 'zombie', 'train'].includes(params.get('menu'))) {
         profile = profile ?? newProfile();
         profile.upgrades.intel = world.intel;
         profile.nextSeed = 12345;
@@ -1783,7 +1806,7 @@ function runAutotest() {
         if (params.get('fakesv') === '1') {
           settings.servers = [{ host: '10.0.0.5', code: '123456' }];
           const room = (id, left) => ({ id, left, total: 1500, zr: null, players: 2, max: 8, phase: 'raid', lobby: 0, inside: 2, raid: 3 });
-          serverStatus = [{ name: '測試伺服器', rooms: [room('forest', 1400), room('mine', 900), room('city', 700), { ...room('asylum', 99999), phase: 'lobby' }, { ...room('heist_jewelry', 99999), phase: 'lobby', lobby: 1, max: 4 }, { ...room('heist_bank', 99999), hw: 2, max: 4 }] }];
+          serverStatus = [{ name: '測試伺服器', rooms: [room('forest', 1400), room('mine', 900), room('city', 700), { ...room('asylum', 99999), phase: 'lobby' }, { ...room('heist_jewelry', 99999), phase: 'lobby', lobby: 1, max: 4 }, { ...room('heist_bank', 99999), hw: 2, max: 4 }, { ...room('train_station', 99999), phase: 'lobby', lobby: 1, players: 1, max: 5 }] }];
           squadTicket = { host: '10.0.0.5', room: 'city', raid: 3, key: '0'.repeat(32) };
         }
         renderDeploy();
@@ -1799,8 +1822,8 @@ function runAutotest() {
       menu.setMode('test', '', Boolean(world.zm));
     }
     const p = world.player;
-    p.x = p.px = num('x', world.safehouse || world.test ? p.x : 60.5);
-    p.y = p.py = num('y', world.safehouse || world.test ? p.y : 62.5);
+    p.x = p.px = num('x', world.safehouse || world.test || world.zm?.train ? p.x : 60.5); // 0.76 火車模式：出生在車廂裡
+    p.y = p.py = num('y', world.safehouse || world.test || world.zm?.train ? p.y : 62.5);
     const wid = params.get('weapon');
     if (wid && WEAPONS[wid]) {
       p.weapons[0] = makeItem(world, wid);
@@ -1989,6 +2012,13 @@ function runAutotest() {
       for (let i = 0; i < num('zsec', 20) * 60; i++) stepWorld(world, { ...emptyInput(), aimX: p.x, aimY: p.y - 1 });
       p.hp = p.maxHp = 100;
       world.events.length = 0; // 先跑的這段不要播（受傷的紅光、聲音）
+    }
+    // 0.76 火車模式：tsec=秒數，先跑這麼多秒（大家打不死），看殭屍走到火車、拆窗、爬進來
+    if (world.zm?.train && params.has('tsec')) {
+      for (const q of world.players) q.hp = q.maxHp = 1e6;
+      for (let i = 0; i < num('tsec', 30) * 60; i++) stepWorld(world, { ...emptyInput(), aimX: p.x, aimY: p.y - 1 });
+      for (const q of world.players) q.hp = q.maxHp = 100;
+      world.events.length = 0;
     }
     if (world.zm && params.get('zbox') === '1') world.zm.box.roll = { t: ZM.boxRoll + 1, owner: p.id, teddy: false, weapon: 'rifle_mil' };
     if (world.zm && params.has('zpts')) p.pts = num('zpts', 500);

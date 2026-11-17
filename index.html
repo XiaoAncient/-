@@ -109,8 +109,9 @@
           <button class="mode-card big" data-action="modeGo" data-mode="extract"><span class="mc-name">搜打撤</span><span class="mc-desc">進地圖搜刮、打怪、活著撤離。安全屋、倉庫、商人、工作檯。</span><span class="mc-stat" data-stat="extract"></span></button>
           <button class="mode-card big heist" data-action="modeGo" data-mode="heist"><span class="mc-name">搶劫</span><span class="mc-desc">像 Payday：2～4 個人搶銀行、搬贓款上車。職業、技能樹、自己的武器庫。</span><span class="mc-stat" data-stat="heist"></span></button>
           <button class="mode-card big zombie" data-action="modeGo" data-mode="zombie"><span class="mc-name">殭屍</span><span class="mc-desc">療養院一回合一回合守下去，賺分數買槍、開門、喝飲料。</span><span class="mc-stat" data-stat="zombie"></span></button>
+          <button class="mode-card big train" data-action="modeGo" data-mode="train"><span class="mc-name">火車（製作中）</span><span class="mc-desc">2～5 個人守住一列火車：子彈不多、近戰要用起來，窗戶用木板釘回去。要 2 個人以上才能出發。</span><span class="mc-stat" data-stat="train"></span></button>
         </div>
-        <div class="sub">三個模式分開：搶劫、殭屍用不到安全屋的裝備，東西也帶不出來（存檔不會變）。</div>
+        <div class="sub">四個模式分開：搶劫、殭屍、火車用不到安全屋的裝備，東西也帶不出來（存檔不會變）。</div>
         <nav class="row-nav">
           <button data-action="testRoom" class="test-room-btn small">測試房間（要密碼）</button>
           <button data-action="title" class="small">回到標題畫面</button>
@@ -139,7 +140,17 @@
         <nav><button data-action="modes">返回選擇模式</button></nav>
       </div>
 
-      <!-- 連線（三個模式的畫面共用：打開哪一個就搬到那裡，清單只列那個模式的房間） -->
+      <!-- 0.76 火車模式（製作中）：一定要 2 個人以上，只能進伺服器的房間 -->
+      <div class="screen deploy train-screen" data-screen="train" hidden>
+        <h2>火車模式：霧線列車（製作中）</h2>
+        <div class="sub train-note">霧從林場追過來，火車要一站一站往北開。這一版先做到第一站：火車停在林場站，全隊守住生活車廂和平車，撐過三波屍群。</div>
+        <div class="sub">每個人帶老舊手槍（45 發）、生鏽小刀、小背包、繃帶 2 個、夾板 1 個；子彈打完就沒了，刀砍、補木板都要用上。窗戶的木板全隊共用 8 塊，被拆光殭屍就會爬進來。倒地的隊友按住 E 扶起來（只剩兩成生命），不會自己回血。</div>
+        <div class="sub train-need">要 2 個人以上才能出發：在下面的連線清單進「火車：林場站」的房間，第一個進去的是房長，大家都準備好了房長按開始。</div>
+        <div class="net-slot"></div>
+        <nav><button data-action="modes">返回選擇模式</button></nav>
+      </div>
+
+      <!-- 連線（四個模式的畫面共用：打開哪一個就搬到那裡，清單只列那個模式的房間） -->
       <div class="net-box">
         <h3>連線伺服器</h3>
         <div class="lobby-box" hidden></div>

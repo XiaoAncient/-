@@ -4,8 +4,8 @@ import { DIFFS, HEIST_MAPS, HEIST_LAYOUTS, XP } from '../data/heist.js';
 
 const MAP_NAME = Object.fromEntries(Object.values(MAPS).map((d) => [d.id, d.name]));
 // 0.73：伺服器的房間屬於哪一個模式（每個模式的畫面只列自己的房間）
-export const roomMode = (id) => (String(id).startsWith('heist_') ? 'heist' : id === 'asylum' ? 'zombie' : 'extract');
-const MODE_NAME = { extract: '搜打撤', heist: '搶劫', zombie: '殭屍模式' };
+export const roomMode = (id) => (String(id).startsWith('heist_') ? 'heist' : id === 'asylum' ? 'zombie' : MAPS[id]?.train ? 'train' : 'extract');
+const MODE_NAME = { extract: '搜打撤', heist: '搶劫', zombie: '殭屍模式', train: '火車模式' };
 // 選單：標題、暫停、設定、操作說明、死亡畫面。
 // 畫面是 index.html 裡的 .screen，用堆疊記錄「從哪裡進來」，返回時回到上一層。
 
@@ -79,7 +79,7 @@ export class Menu {
   // 現在打開的是哪一個模式的畫面（沒有是 null）
   get modeScreen() {
     const cur = this.current;
-    return cur === 'deploy' ? 'extract' : cur === 'heist' || cur === 'zombie' ? cur : null;
+    return cur === 'deploy' ? 'extract' : cur === 'heist' || cur === 'zombie' || cur === 'train' ? cur : null;
   }
 
   render() {
@@ -212,6 +212,10 @@ export class Menu {
             // 搶劫模式（0.64）：和殭屍模式一樣，第一個進去的是房長
             info.textContent = `搶劫模式${r.hd ? `（${DIFFS[r.hd].name}）` : ''}　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.hw ? `第 ${r.hw} 波突擊` : '警報還沒響'}　${r.players}/${r.max} 人`;
             row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
+          } else if (MAPS[r.id]?.train) {
+            // 火車模式（0.76）：第一個進去的是房長，2 個人以上才能開始
+            info.textContent = `火車模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等（要 2 個人以上，房長按開始）` : '房間：沒有人（第一個進去的是房長，要 2 個人以上）') : r.left <= 0 ? '這一站結束了' : r.zr ? `第 ${r.zr} 波` : '剛停站'}　${r.players}/${r.max} 人`;
+            row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
           } else if (r.id === 'asylum') {
             info.textContent = `殭屍模式　${r.phase === 'lobby' ? (r.lobby ? `房間：${r.lobby} 個人在等房長按開始` : '房間：沒有人（第一個進去的是房長）') : r.left <= 0 ? '這一場結束了' : r.zr ? `第 ${r.zr} 回合` : '剛開始'}　${r.players}/${r.max} 人`;
             row.append(rn, info, button('進入', { ...go, squad: '0' }, full || (r.phase !== 'lobby' && r.left <= 0)));
@@ -306,6 +310,7 @@ export class Menu {
     const lead = l.squad ? '隊長' : l.lead ? '房長' : '房主';
     if (l.squad) add('div', 'lobby-title', `組隊房間：${MAP_NAME[l.map] ?? ''}　這一局剩 ${clock(l.left)}　同一隊的是隊友，其他人都是敵人`);
     else if (l.lead && /^heist_/.test(l.map)) add('div', 'lobby-title', `${MAP_NAME[l.map] ?? '搶劫'}的房間：第一個進來的是房長，大家都準備好了房長按開始（帶的是搶劫準備選的職業、槍）`);
+    else if (l.lead && MAPS[l.map]?.train) add('div', 'lobby-title', `火車模式的房間：${MAP_NAME[l.map] ?? ''}　第一個進來的是房長，要 ${l.need ?? 2} 個人以上、大家都準備好了房長按開始`);
     else if (l.lead) add('div', 'lobby-title', `殭屍模式的房間：${MAP_NAME[l.map] ?? ''}　第一個進來的是房長，大家都準備好了房長按開始`);
     else add('div', 'lobby-title', `房間的大廳　${MAP_NAME[l.map] ?? ''}　${l.mode === 'coop' ? '合作' : '各自為戰'}`);
     const list = add('div', 'lobby-list');
@@ -319,6 +324,7 @@ export class Menu {
     let status;
     if (l.late) status = l.squad ? '這一局快結束了：等新的一局開始才能進去' : '這一場結束了：等一下回到房間';
     else if (l.auto) status = l.countdown > 0 ? `大家都準備好了，${l.countdown} 秒後開始` : '大家都按「準備好」就會自動開始';
+    else if (!l.squad && l.players.length < (l.need ?? 1)) status = `要 ${l.need} 個人以上才能出發（現在 ${l.players.length} 個）：等朋友進來`; // 火車模式（0.76）
     else if (l.isHost) status = l.canStart ? '大家都準備好了，可以開始' : '等大家都按「準備好」';
     else status = me && me.ready ? `等${lead}按開始` : '準備好了就按「準備好」';
     add('div', 'lobby-note', status);

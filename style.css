@@ -2687,6 +2687,19 @@ body.ui-open #screen {
   color: #8ad480;
 }
 
+/* 0.76 火車模式 */
+#menu button.mode-card.train {
+  border-color: #7a3a2c;
+}
+
+#menu button.mode-card.train .mc-name {
+  color: #f0a070;
+}
+
+#menu .train-need {
+  color: #f0a070;
+}
+
 #menu .heist-diffs {
   display: flex;
   flex-wrap: wrap;
@@ -2713,4 +2726,8 @@ body.ui-open #screen {
 #menu .row-nav {
   flex-wrap: wrap;
   justify-content: center;
+}
+
+.zm-power.low {
+  color: #ff7a60;
 }

@@ -9,7 +9,7 @@ import { cleanName, cleanText, THROW_CODES, SNAP_EVERY } from './protocol.js';
 import { ENEMIES } from '../data/enemies.js';
 import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
-import { cleanMapId, MAP_IDS, ZOMBIE_MAP } from '../data/maps.js';
+import { cleanMapId, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
 import { BLOCK_INFO } from '../sim/tiles.js';
@@ -448,7 +448,7 @@ function applyZombies(world, z) {
   zm.state = ZSTATES[int(z.s)] ?? zm.state;
   zm.left = Math.max(0, Math.min(100000, int(z.l, 0)));
   zm.timer = Math.max(0, Math.min(999, num(z.t)));
-  if (Array.isArray(z.b)) {
+  if (Array.isArray(z.b) && zm.box) {
     const spot = int(z.b[0]);
     if (spot >= 0 && spot < BOX_SPOTS.length) zm.box.spot = spot;
     zm.box.away = Math.max(0, Math.min(60, num(z.b[1])));
@@ -485,7 +485,7 @@ function applyZombies(world, z) {
   });
   // 陷阱：還開著幾秒、還要等幾秒才能再開
   const tr = Array.isArray(z.tr) ? z.tr : [];
-  zm.traps = TRAPS.map((_, i) => {
+  zm.traps = zm.train ? [] : TRAPS.map((_, i) => {
     const t = Array.isArray(tr[i]) ? tr[i] : [];
     return { left: Math.max(0, Math.min(120, num(t[0], 0))), coolLeft: Math.max(0, Math.min(300, num(t[1], 0))) };
   });
@@ -496,6 +496,12 @@ function applyZombies(world, z) {
     : null;
   if (zm.bossBar) zm.bossBar.hp = Math.min(zm.bossBar.hp, zm.bossBar.max);
   applyOvertime(world, z, W, H);
+  // 火車模式（0.76）：第幾波、一共幾波、全隊的木板
+  if (zm.train && Array.isArray(z.tn)) {
+    zm.train.waves = Math.max(1, Math.min(20, int(z.tn[1], zm.train.waves)));
+    zm.train.wave = Math.max(0, Math.min(zm.train.waves, int(z.tn[0], 0)));
+    zm.train.wood = Math.max(0, Math.min(9999, int(z.tn[2], 0)));
+  }
   // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火、等級（不認得：1）
   zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => {
     const flame = k[7] === 1;
@@ -766,7 +772,7 @@ export function queryServer(host, port, code, timeout = 3000) {
 }
 
 // 伺服器的房間清單（伺服器送來的：只收認得的地圖，數字都有上限）
-const ROOM_KEYS = [...MAP_IDS, ZOMBIE_MAP, ...HEIST_MAPS]; // 伺服器的每一間（和 server.js 的 ROOM_IDS 一樣）
+const ROOM_KEYS = [...MAP_IDS, ZOMBIE_MAP, ...HEIST_MAPS, TRAIN_MAP]; // 伺服器的每一間（和 server.js 的 ROOM_IDS 一樣）
 export function cleanRooms(list) {
   const out = [];
   for (const r of list.slice(0, 16)) {
@@ -852,6 +858,7 @@ export function cleanLobby(msg) {
     mode: msg.mode === 'coop' ? 'coop' : 'ffa',
     map: cleanMapId(msg.map),
     diff: cleanDiff(msg.diff), // 搶劫模式的難度（0.67）
+    need: Number.isInteger(msg.need) ? Math.max(1, Math.min(8, msg.need)) : 1, // 火車模式（0.76）：至少要幾個人才能開始
   };
 }
 
