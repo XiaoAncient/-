@@ -24,6 +24,7 @@ import { lineClear } from './visibility.js';
 import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM, trainLeave, trainRejoin } from './zombies.js';
+import { setupTrainLoot } from './trainloot.js';
 import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave, heistNpcs } from './heist.js';
 import { updateCivilian } from './stealth.js';
 import { freeColor } from '../data/players.js';
@@ -118,8 +119,9 @@ export function createWorld(seed, custom, opts = {}) {
     const p = addPlayer(world, { spawn: i === 0 ? gen.spawn : undefined, name: '你', loadout: i === 0 ? opts.loadout : undefined, upgrades: i === 0 ? opts.upgrades : undefined, heist: i === 0 ? opts.heist : undefined });
     if (i === 0) world.player = p;
   }
-  // 殭屍模式：沒有一開始就在的敵人、沒有東西可以搜
+  // 殭屍模式：沒有一開始就在的敵人、沒有東西可以搜（0.79 火車模式的搜刮站有箱子）
   if (world.zm) {
+    if (world.zm.train) setupTrainLoot(world);
     setupRaid(world);
     return world;
   }

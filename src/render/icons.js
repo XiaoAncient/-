@@ -213,6 +213,12 @@ function medIcon(id) {
         E(p, 8, 8, 2, 2, '#b8b4a8');
         R(p, 10, 11, 4, 2, '#e8e4d8');
         break;
+      case 'med_bandage_rough': // 0.79 簡易繃帶：灰灰的、一條一條
+        for (const y of [4, 7, 10]) R(p, 3, y, 10, 2, '#c8c0a8');
+        R(p, 3, 6, 10, 1, '#8a8270');
+        R(p, 3, 9, 10, 1, '#8a8270');
+        R(p, 11, 12, 3, 2, '#c8c0a8');
+        break;
       case 'med_firstaid':
         R(p, 2, 4, 12, 9, '#c8453a');
         cross(8, 8, '#f0ece0');
@@ -294,6 +300,20 @@ function medIcon(id) {
 function lootIcon(id) {
   return draw((p) => {
     switch (ITEMS[id].icon) {
+      case 'coal': // 0.79 火車模式：煤袋
+        E(p, 8, 9, 6, 5, '#6a5a40');
+        R(p, 6, 3, 4, 3, '#8a7450');
+        R(p, 7, 5, 2, 1, '#3a2e20');
+        for (const [x, y] of [[6, 8], [9, 9], [7, 11], [10, 11]]) R(p, x, y, 2, 2, '#1a1a1c');
+        break;
+      case 'planks': // 0.79 火車模式：一捆木板
+        for (const y of [4, 7, 10]) {
+          R(p, 2, y, 12, 2, '#a07a4a');
+          R(p, 2, y + 2, 12, 1, '#5e4430');
+        }
+        R(p, 5, 3, 1, 10, '#3a3020');
+        R(p, 10, 3, 1, 10, '#3a3020');
+        break;
       case 'can':
         R(p, 4, 3, 8, 11, '#8a8a8a');
         R(p, 4, 6, 8, 4, '#b8453a');

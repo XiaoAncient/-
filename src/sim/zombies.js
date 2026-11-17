@@ -23,6 +23,7 @@ import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER } from '../data/train.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
+import { lootState, lootZombie, trainDeposit, trainCraft, isBench } from './trainloot.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -365,6 +366,7 @@ export function setupZombies(world, gen = null, run = null) {
     world.zm.round = driveOf(world.zm.train.run).diff;
     world.zm.blastMul = blastMul(world.zm.round);
   } else if (world.zm.train.phase !== 'fight') {
+    if (world.zm.train.loot) world.zm.round = 2 + Math.floor(world.zm.train.run.col / 3); // 0.79 搜刮站：慢慢走過來的殭屍的強度
     world.zm.state = 'calm'; // 休息站、補給站：沒有屍群
     world.zm.timer = 0;
   }
@@ -380,10 +382,12 @@ function trainState(world, gen, run) {
       run: r, station, fight: null, misty: false, phase: 'drive', votes: {}, timer: 0, next: r.drive.to, swap: false, gone: null, drive: driveState(r),
     };
   }
-  const fight = station.type === 'rest' || station.type === 'supply' ? null : fightOf(r);
+  const fight = station.type === 'rest' || station.type === 'supply' || station.type === 'horde' || station.type === 'loot' ? null : fightOf(r); // 0.78.1 屍潮的站：路上打過了，到站選獎勵
+  const loot = station.type === 'loot'; // 0.79 搜刮站：一到站就可以投票，時間到了火車就走（sim/trainloot.js）
   return {
     wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] },
-    run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null,
+    run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null,
+    ...(loot ? { loot: lootState() } : {}),
   };
 }
 
@@ -614,6 +618,7 @@ export function zombieUse(world, p, t) {
   const zm = world.zm;
   if (!zm || zm.over || p.dead || p.downed) return;
   if (t.kind === 'tlever') return void trainLever(world, p); // 0.78 火車模式：換檔
+  if (t.kind === 'tbench') return void trainCraft(world, p); // 0.79 火車模式：工作台做簡易繃帶
   if (t.kind === 'zbuy') {
     const wb = WALL_BUYS[t.i];
     if (!wb) return;
@@ -967,6 +972,7 @@ function tick(world, dt) {
     if (zm.round > 0) gameOver(world, false); // 大家都走了
     return;
   }
+  if (zm.train) trainDeposit(world); // 0.79 火車模式：煤袋、一捆木板走進車廂就放下
   if (world.players.every((p) => p.dead || p.result)) {
     // 0.77 火車模式：打完之後只剩死掉的人：不算全滅，照樣投票、開車（下一站醒來）。0.78：開車的路上全死了就是全滅
     if (zm.train && zm.train.phase !== 'fight' && zm.train.phase !== 'drive') return trainPhaseTick(world, dt);
@@ -1694,6 +1700,7 @@ export function updateZombie(world, e, dt) {
   const zm = world.zm;
   if (e.dead || e.despawn || !zm) return;
   if (zm.train?.phase === 'drive' && driveZombie(world, e, dt)) return; // 0.78 火車模式開車：被踹下去的、追不上的被甩在後面
+  if (zm.train?.loot) lootZombie(world, e); // 0.79 搜刮站：車外有人就追他，大家都上車了就去拆窗戶
   const def = ENEMIES[e.type];
   if (def.cloak) e.cloaked = cloaked(world, e, def);
   e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? e.zslowMul ?? FLAME.slow.mul : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢（Boss 少一點）
@@ -2633,7 +2640,8 @@ export function zombieTargetAt(world, p, x, y, b) {
   const zm = world.zm;
   const lamp = zm?.ot?.lamp;
   if (lamp && lamp.cx === x && lamp.cy === y) return { kind: 'zlamp', x, y }; // 加班回合：朱老師的燈
-  if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl) }; // 0.78 火車模式：換檔的拉桿
+  if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y, cloth: p.inv.filter((it) => it.id === 'loot_cloth').reduce((s, it) => s + it.n, 0) }; // 0.79 工作台
+  if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) }; // 0.78 火車模式：換檔的拉桿
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0 };
   if (b === B.WALLBUY) {
     const i = WALL_BUYS.findIndex((g) => g.x === x && g.y === y);

@@ -110,7 +110,8 @@ export function updateMedical(world, p, dt) {
   }
   if (p.regen) {
     const k = Math.min(dt, p.regen.t);
-    p.hp = Math.min(p.maxHp, p.hp + p.regen.rate * k);
+    // 0.79 簡易繃帶：最多回到 cap（本來就比較多就不動）
+    p.hp = Math.max(p.hp, Math.min(p.regen.cap ?? p.maxHp, p.maxHp, p.hp + p.regen.rate * k));
     p.regen.t -= dt;
     if (p.regen.t <= 0) p.regen = null;
   }
@@ -127,7 +128,9 @@ function applyMed(world, p, m) {
   if (m.regen) {
     // 前一顆還沒回完的量加進來，不會被蓋掉
     const left = p.regen ? p.regen.rate * p.regen.t : 0;
-    p.regen = { rate: (m.regen + left) / m.regenTime, t: m.regenTime };
+    // 上限（0.79 簡易繃帶）：這一個的 capHp；前一個沒有上限的還在回，就照沒有上限的
+    const cap = m.capHp && !(left > 0 && p.regen.cap === undefined) ? m.capHp : undefined;
+    p.regen = { rate: (m.regen + left) / m.regenTime, t: m.regenTime, ...(cap ? { cap } : {}) };
   }
   if (m.stopBleed && p.bleeding) {
     p.bleeding = false;

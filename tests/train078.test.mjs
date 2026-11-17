@@ -302,3 +302,65 @@ test('連線：歡迎訊息的旅程帶著開車的那一段（亂送的夾掉�
   assert.equal(ev[0].heavy, false);
   assert.equal(ev[1].g, 2);
 });
+
+// ---------- 0.78.1 屍潮（行駛戰）的站 ----------
+import { routeMap, trainPick } from '../src/sim/trainrun.js';
+
+// 找一張有屍潮站的路線圖：回傳 { run（停在屍潮站前一欄、接得到屍潮站的那一站）, to }
+function hordeRun() {
+  for (let seed = 1; seed < 400; seed++) {
+    const m = routeMap(seed);
+    for (let c = 1; c < m.cols.length - 1; c++) {
+      for (let i = 0; i < m.cols[c].length; i++) {
+        const link = m.links[c][i].find(([j]) => m.cols[c + 1][j].type === 'horde');
+        if (!link) continue;
+        const run = { ...newRun(seed), col: c, node: i, path: [...Array(c).fill(0), i], station: c, mist: c - 3 };
+        return { run, to: link[0], cost: link[1] };
+      }
+    }
+  }
+  return null;
+}
+
+test('屍潮的站：第 2 欄開始才有（第 1 欄都是戰鬥）；不是每一張都很多', () => {
+  let total = 0;
+  let nodes = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const m = routeMap(seed);
+    assert.ok(m.cols[1].every((n) => n.type === 'fight'));
+    for (const col of m.cols.slice(2, -2)) for (const n of col) {
+      nodes++;
+      if (n.type === 'horde') total++;
+    }
+  }
+  assert.ok(total > 0, '有屍潮的站');
+  assert.ok(total / nodes > 0.05 && total / nodes < 0.25, `屍潮大約一成（${total}/${nodes}）`);
+});
+
+test('開往屍潮的站：只能慢慢開（拉桿拉不動）、路比較長、殭屍比較密；到站選獎勵', () => {
+  const h = hordeRun();
+  assert.ok(h, '找得到屍潮的站');
+  const run = { ...h.run, drive: { to: h.to, cost: h.cost, gear: 2 } };
+  const w = createWorld(stationSeed(run), null, { map: TRAIN_MAP, players: 2, run });
+  tough(w);
+  const D = w.zm.train.drive;
+  assert.equal(D.horde, true);
+  assert.equal(D.gear, 0, '一定是慢速');
+  assert.equal(D.dist, Math.round(h.cost * DRIVE.perCost * DRIVE.horde.dist));
+  assert.equal(trainLever(w, w.players[0]), false, '拉桿拉不動');
+  assert.equal(D.gear, 0);
+  const normal = driveOf({ ...h.run, drive: { to: h.to, cost: h.cost, gear: 1 } });
+  assert.equal(normal.horde, true);
+  assert.ok(normal.gap < DRIVE.gap, '比較密');
+  // 到站：選獎勵、投票
+  const next = nextWorldRun(Object.assign(w, {}));
+  const s = createWorld(stationSeed({ ...next }), null, { map: TRAIN_MAP, players: 2, run: next });
+  assert.equal(s.zm.train.station.type, 'horde');
+  assert.equal(s.zm.train.phase, 'horde');
+  assert.equal(s.zm.train.fight, null, '到站不用再打');
+  stepWorldMulti(s, idle(s));
+  assert.equal(s.zm.train.phase, 'route');
+  const r = s.zm.train.rewards[s.players[0].id];
+  assert.ok(r && r.opts.length >= 2, '每個人選一個獎勵');
+  assert.equal(trainPick(s, s.players[0].id, 0), true);
+});

@@ -1,0 +1,187 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createWorld, stepWorldMulti, emptyInput } from '../src/sim/world.js';
+import { TRAIN_MAP } from '../src/data/maps.js';
+import { LOOT_STATION, LOOT_SHEDS, LOOT_DOOR, TRAIN_LOOT, CRAFT, TOP, CARS } from '../src/data/train.js';
+import { newRun, routeMap, stationSeed, nextChoices, trainVote } from '../src/sim/trainrun.js';
+import { inTrain, lootBoxes, trainDeposit, trainCraft, leftBehind, lootZombie } from '../src/sim/trainloot.js';
+import { spawnHordeAt } from '../src/sim/zombies.js';
+import { startUse, updateMedical } from '../src/sim/medical.js';
+import { makeItem } from '../src/sim/inventory.js';
+import { B } from '../src/sim/tiles.js';
+import { cleanEvents } from '../src/net/events.js';
+import { SIM_HZ } from '../src/config.js';
+
+// 0.79 火車模式（第 4 批）：搜刮站（下車搜，汽笛響了要回到車上）、煤袋和木板帶回車上、工作台做簡易繃帶、簡易繃帶最多回到 50
+
+const idle = (w) => new Map(w.players.map((p) => [p.id, emptyInput()]));
+const count = (p, id) => p.inv.filter((it) => it.id === id).reduce((s, it) => s + it.n, 0);
+
+// 一個搜刮站（第 2 欄）
+function lootRun() {
+  for (let seed = 1; seed < 999; seed++) {
+    const m = routeMap(seed);
+    const c1 = m.links[0][0][0][0];
+    const hit = m.links[1][c1].find(([j]) => m.cols[2][j].type === 'loot');
+    if (hit) return { ...newRun(seed), col: 2, node: hit[0], path: [0, c1, hit[0]], station: 2, mist: -1 };
+  }
+  return null;
+}
+function lootWorld(players = 2) {
+  const run = lootRun();
+  return createWorld(stationSeed(run), null, { map: TRAIN_MAP, players, run });
+}
+
+test('搜刮站：第 2 欄開始才有；到站就可以投票（不用打）；有小屋、箱子、生活車廂的門；箱子裡是火車模式的東西，房主、加入的人擲出來一樣', () => {
+  let loot = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const m = routeMap(seed);
+    assert.ok(m.cols[1].every((n) => n.type !== 'loot'));
+    loot += m.cols.flat().filter((n) => n.type === 'loot').length;
+  }
+  assert.ok(loot > 10, `有搜刮站（${loot}）`);
+  const w = lootWorld();
+  const T = w.zm.train;
+  assert.equal(T.station.type, 'loot');
+  assert.equal(T.phase, 'route');
+  assert.equal(T.fight, null);
+  assert.equal(T.loot.left, LOOT_STATION.time);
+  assert.equal(w.map.getBlock(LOOT_DOOR.x, LOOT_DOOR.y), B.DOOR, '生活車廂的門');
+  const S = LOOT_SHEDS[0];
+  assert.equal(w.map.getBlock(S.x0, S.y0), B.WALL);
+  assert.equal(w.map.getBlock(S.door[0], S.y0), B.NONE, '小屋的門口');
+  assert.equal(w.containers.length, lootBoxes().length);
+  const allowed = new Set(['train_coal', 'train_planks', 'loot_cloth', 'med_bandage', 'med_splint', 'med_firstaid', 'med_adrenaline', 'ammo_9mm', 'ammo_12g', 'ammo_556', 'melee_machete', 'melee_axe', 'melee_wrench', 'shotgun_pump', 'smg_worn']);
+  const items = w.containers.flatMap((c) => c.items);
+  assert.ok(items.length > 5);
+  for (const it of items) assert.ok(allowed.has(it.id), `${it.id} 不是火車模式的東西`);
+  const mirror = createWorld(w.seed, null, { map: TRAIN_MAP, players: 0, run: T.run });
+  assert.deepEqual(mirror.containers.map((c) => c.items.map((it) => [it.id, it.n])), w.containers.map((c) => c.items.map((it) => [it.id, it.n])), '加入的人擲出來一樣');
+  // 一般的站沒有門、沒有箱子
+  const st = createWorld(9, null, { map: TRAIN_MAP, players: 1 });
+  assert.equal(st.map.getBlock(LOOT_DOOR.x, LOOT_DOOR.y), B.WALL);
+  assert.equal(st.containers.length, 0);
+  assert.ok(TRAIN_LOOT.crate.table.length > 0);
+});
+
+test('時間：剩 30 秒汽笛響；時間到了沒人投也會走（隨便一站），倒數比一般的站久；決定的時候汽笛長鳴', () => {
+  const w = lootWorld(1);
+  const T = w.zm.train;
+  T.loot.left = LOOT_STATION.whistle + 0.05;
+  for (let i = 0; i < 10; i++) stepWorldMulti(w, idle(w));
+  assert.equal(T.loot.whistled, true);
+  assert.ok(w.events.some((e) => e.type === 'twhistle' && !e.go));
+  T.loot.left = 0.01;
+  for (let i = 0; i < 3; i++) stepWorldMulti(w, idle(w));
+  assert.equal(T.phase, 'depart', '沒人投也走了');
+  assert.ok(nextChoices(T.run).some((o) => o.node === T.next));
+  assert.ok(Math.abs(T.timer - LOOT_STATION.depart) < 0.2);
+  assert.ok(w.events.some((e) => e.type === 'twhistle' && e.go === true));
+  // 大家都投了：提早走
+  const v = lootWorld(1);
+  trainVote(v, v.players[0].id, nextChoices(v.zm.train.run)[0].node);
+  stepWorldMulti(v, idle(v));
+  assert.equal(v.zm.train.phase, 'depart');
+});
+
+test('殭屍：到站一陣子之後從地圖邊上過來；車外附近有人就追他，大家都上車了就去拆窗戶', () => {
+  const w = lootWorld(1);
+  const p = w.players[0];
+  p.hp = p.maxHp = 1e6;
+  for (let i = 0; i < SIM_HZ * (LOOT_STATION.first + 10); i++) stepWorldMulti(w, idle(w));
+  assert.ok(w.entities.some((e) => e.horde && !e.dead), '有殭屍過來');
+  const win = w.zm.windows[0];
+  const z = spawnHordeAt(w, 'zombie', win, 30.5, 30.5);
+  p.x = 32.5;
+  p.y = 31.5;
+  assert.equal(inTrain(p), false);
+  lootZombie(w, z);
+  assert.equal(z.zstate, 'in', '追車外的人');
+  p.x = 15.5;
+  p.y = TOP + 2.5;
+  assert.equal(inTrain(p), true);
+  lootZombie(w, z);
+  assert.equal(z.zstate, 'out', '大家都上車了：去拆窗戶');
+});
+
+test('煤袋、一捆木板：走進車廂就放下（全隊燃料 +1、木板 +2）；在車外不會', () => {
+  const w = lootWorld(1);
+  const T = w.zm.train;
+  const p = w.players[0];
+  p.inv.push(makeItem(w, 'train_coal'), makeItem(w, 'train_coal'), makeItem(w, 'train_planks'));
+  p.x = 30.5;
+  p.y = 30.5;
+  const f0 = T.run.fuel;
+  const w0 = T.wood;
+  trainDeposit(w);
+  assert.equal(count(p, 'train_coal'), 2, '在車外不會放下');
+  p.x = CARS.living.x0 + 4.5;
+  p.y = TOP + 2.5;
+  stepWorldMulti(w, idle(w));
+  assert.equal(count(p, 'train_coal'), 0);
+  assert.equal(count(p, 'train_planks'), 0);
+  assert.equal(T.run.fuel, f0 + 2);
+  assert.equal(T.wood, w0 + 2);
+  assert.ok(w.events.some((e) => e.type === 'tdeposit' && e.fuel === 2 && e.wood === 2));
+});
+
+test('被丟在站上：搜刮站開車的時候不在車上的人（一般的站不會）', () => {
+  const w = lootWorld(1);
+  const p = w.players[0];
+  p.x = 30.5;
+  p.y = 32.5;
+  assert.equal(leftBehind(w, p), true);
+  p.x = 15.5;
+  p.y = TOP + 2.5;
+  assert.equal(leftBehind(w, p), false);
+  const st = createWorld(9, null, { map: TRAIN_MAP, players: 1 });
+  const q = st.players[0];
+  q.x = 30.5;
+  q.y = 32.5;
+  assert.equal(leftBehind(st, q), false);
+});
+
+test('工作台：乾淨的布 2 塊做一個簡易繃帶；不夠就做不出來；簡易繃帶止血、最多回到 50（本來就比較多就不回）', () => {
+  const w = lootWorld(1);
+  const p = w.players[0];
+  p.inv = p.inv.filter((it) => it.id !== 'loot_cloth');
+  assert.equal(trainCraft(w, p), false);
+  const cloth = makeItem(w, 'loot_cloth', 3);
+  cloth.n = 3;
+  p.inv.push(cloth);
+  assert.equal(trainCraft(w, p), true);
+  assert.equal(count(p, 'loot_cloth'), 3 - CRAFT.cloth);
+  assert.equal(count(p, 'med_bandage_rough'), 1);
+  // 用：止血、最多回到 50
+  p.hp = 30;
+  p.bleeding = true;
+  const band = p.inv.find((it) => it.id === 'med_bandage_rough');
+  startUse(w, p, band.uid);
+  for (let i = 0; i < SIM_HZ * 15; i++) updateMedical(w, p, 1 / SIM_HZ);
+  assert.equal(p.bleeding, false, '止血');
+  assert.ok(Math.abs(p.hp - 45) < 0.5, `回 15（${p.hp}）`);
+  const b2 = makeItem(w, 'med_bandage_rough', 1);
+  p.inv.push(b2);
+  p.hp = 44;
+  startUse(w, p, b2.uid);
+  for (let i = 0; i < SIM_HZ * 15; i++) updateMedical(w, p, 1 / SIM_HZ);
+  assert.ok(Math.abs(p.hp - 50) < 0.01, `最多回到 50（${p.hp}）`);
+  const b3 = makeItem(w, 'med_bandage_rough', 1);
+  p.inv.push(b3);
+  p.hp = 70;
+  startUse(w, p, b3.uid);
+  for (let i = 0; i < SIM_HZ * 15; i++) updateMedical(w, p, 1 / SIM_HZ);
+  assert.equal(Math.round(p.hp), 70, '本來就比較多：不回、也不扣');
+});
+
+test('事件：汽笛、放下、做繃帶、被丟下的欄位過得了檢查', () => {
+  const ev = cleanEvents([
+    { type: 'twhistle', go: true },
+    { type: 'tdeposit', id: 2, fuel: 1, wood: 2 },
+    { type: 'tcraft', id: 2 },
+    { type: 'tleft', id: 3 },
+  ], 64, 44);
+  assert.equal(ev.length, 4);
+  assert.equal(ev[0].go, true);
+  assert.equal(ev[1].wood, 2);
+});

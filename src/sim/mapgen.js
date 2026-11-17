@@ -30,7 +30,7 @@ const RIVER = [[112, -2], [106, 30], [100, 62], [108, 95], [116, 118], [110, 150
 // 依地圖 id 產生地圖（data/maps.js）
 export function generateFor(mapId, seed, opts = {}) {
   if (mapId === 'asylum') return generateAsylum(seed);
-  if (mapId === 'train_station') return opts.run?.drive ? generateTrainDrive(seed) : generateTrainStation(seed); // 火車模式（0.76）；0.78 開車的時候是另一張（外面是野地）
+  if (mapId === 'train_station') return opts.run?.drive ? generateTrainDrive(seed) : generateTrainStation(seed, opts.run); // 火車模式（0.76）；0.78 開車的時候是另一張（外面是野地）
   if (mapId.startsWith('heist_')) return generateHeist(mapId, seed); // 搶劫模式（0.64；0.66 百貨公司）
   const gen = mapId === 'mine' ? generateMine(seed) : mapId === 'city' ? generateCity(seed) : generateMap(seed);
   placeReloaders(gen, RELOADER_SITES[mapId] ?? []); // 0.57 野外的裝彈台

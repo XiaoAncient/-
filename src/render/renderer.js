@@ -1,7 +1,7 @@
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
-import { buildTrainArt } from './trainart.js';
+import { buildTrainArt, CHIMNEY } from './trainart.js';
 import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -149,6 +149,8 @@ export class Renderer {
     this.trainArt = world.mapDef?.train ? buildTrainArt(world) : null;
     this.trainVert = new Set((world.mapDef?.train ? world.zm?.windows ?? [] : []).filter((w) => w.dx !== 0).map((w) => w.y * world.map.w + w.x));
     this.driveScroll = null; // 0.78 開車：地面捲了多少像素（每一幀照速度往前推，再慢慢對齊房主送來的路程）
+    this.trainPuffs = []; // 0.78 開車：車頭冒的煙
+    this.puffT = 0;
     this.look = { x: 0, y: 0 };
     this.fx.reset();
     this.pings.reset();
@@ -581,6 +583,7 @@ export class Renderer {
     // 6) 黑暗
     if (world.hs) this.drawHeistShade(ox, oy); // 0.74 搶劫模式的暗處、保全的手電筒
     this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
+    if (this.trainArt?.ground) this.drawTrainSmoke(ox, oy, frameDt); // 0.78 火車模式開車：車頭的煙往後飄（在天上：黑暗蓋不住）
     ctx.drawImage(this.dark, 0, 0);
     const viewer = world.viewer ?? p;
     if (!world.viewer && inSewer(world, viewer.x, viewer.y) && lightOf(viewer) === 'nvg') this.drawNightVision(); // 夜視儀（0.60）：綠色的畫面（觀戰中照有燈畫，不畫）
@@ -2118,6 +2121,39 @@ export class Renderer {
     ctx.restore();
   }
 
+  // 火車模式開車（0.78）：煙囪冒煙，一團一團往後飄、變大、變淡（開得越快冒得越密、飄得越快）
+  drawTrainSmoke(ox, oy, frameDt) {
+    const world = this.world;
+    const T = world.zm?.train;
+    if (!T?.drive) return;
+    const dt = Math.min(0.1, frameDt);
+    const g = gearOf(T);
+    const going = T.phase === 'drive' && !world.zm.over;
+    this.puffT -= dt;
+    if (going && this.puffT <= 0 && this.trainPuffs.length < 80) {
+      this.puffT = 0.5 / Math.sqrt(g.speed);
+      this.trainPuffs.push({ x: CHIMNEY.x + Math.random() * 3, y: CHIMNEY.y + (Math.random() - 0.5) * 4, r: 4, age: 0, life: 2.2 + Math.random() * 0.8, vy: (Math.random() - 0.5) * 10, tone: 40 + Math.floor(Math.random() * 30) });
+    }
+    const ctx = this.ctx;
+    const vx = -(going ? g.speed : 0) * TILE * 0.85 - 6;
+    ctx.save();
+    for (const q of this.trainPuffs) {
+      q.age += dt;
+      q.x += vx * dt;
+      q.y += (q.vy - 4) * dt;
+      q.r += 9 * dt;
+      const k = q.age / q.life;
+      if (k >= 1) continue;
+      ctx.globalAlpha = 0.45 * (1 - k) * Math.min(1, q.age * 6);
+      ctx.fillStyle = `rgb(${q.tone},${q.tone},${q.tone + 4})`;
+      ctx.beginPath();
+      ctx.arc(Math.round(q.x - ox), Math.round(q.y - oy), q.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    this.trainPuffs = this.trainPuffs.filter((q) => q.age < q.life);
+  }
+
   // 火車模式（0.76）：貼上大圖的這一塊，再畫窗戶的木板（殭屍拆、玩家釘，會變）
   renderTrainChunk(g, cx, cy) {
     const A = this.trainArt;
@@ -2129,7 +2165,9 @@ export class Renderer {
         const x = cx * CHUNK + tx;
         const y = cy * CHUNK + ty;
         if (!map.inBounds(x, y)) continue;
-        const n = boardsAt(map.getBlock(x, y));
+        const b = map.getBlock(x, y);
+        if (A.door && (b === B.DOOR || b === B.DOOR_OPEN)) g.drawImage(A.door[b === B.DOOR ? 'closed' : 'open'], tx * TILE, ty * TILE); // 0.79 搜刮站的車門
+        const n = boardsAt(b);
         if (n < 0) continue;
         g.drawImage(A.boards[this.trainVert.has(y * map.w + x) ? 'v' : 'h'][n], tx * TILE, ty * TILE);
       }

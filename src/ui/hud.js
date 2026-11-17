@@ -5,7 +5,7 @@ import { maxPagers, inRestricted, litAt } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, CRAFT } from '../data/train.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { REWARD_KINDS } from '../sim/trainrun.js';
 import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
@@ -416,6 +416,12 @@ export class Hud {
     const p = world.player;
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
+    else if (ev.type === 'twhistle') this.toast(ev.go ? '汽笛長鳴：要開車了！快回到車上（不在車上的會被丟下）' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後火車就走，快回來！`, '#ff9a70', 4);
+    else if (ev.type === 'tdeposit') { // 0.79 帶回來的煤袋、木板
+      const what = [ev.fuel ? `燃料 +${ev.fuel}` : '', ev.wood ? `木板 +${ev.wood}` : ''].filter(Boolean).join('、');
+      this.toast(ev.id === p.id ? `放下了：${what}` : `${world.byId.get(ev.id)?.name ?? '隊友'}帶回來：${what}`, '#9ad08a', 2.5);
+    } else if (ev.type === 'tcraft' && ev.id === p.id) this.toast('做好一個簡易繃帶（止血，最多回到 50 生命）', '#9ad08a', 2.5);
+    else if (ev.type === 'tleft') this.toast(ev.id === p.id ? '你被丟在站上了：下一站在床上醒來（東西還在身上）' : `${world.byId.get(ev.id)?.name ?? '隊友'}被丟在站上了（下一站醒來）`, '#ff7a60', 5);
     else if (ev.type === 'tgear') { // 0.78 換檔
       const g = DRIVE.gears[ev.g];
       if (g) this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}換到${g.name}速（${g.kmh} km/h）：${g.desc}`, '#f0c070', 3);
@@ -694,8 +700,11 @@ export class Hud {
     const name = T.station?.name ?? '';
     const D = T.phase === 'drive' ? T.drive : null; // 0.78 開車
     const g = D ? gearOf(T) : null;
+    const L = T.loot; // 0.79 搜刮站
     const text = zm.state === 'over' ? `結束：${D ? `開往${D.toName}的路上` : name}`
-      : D ? `開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
+      : L && T.phase === 'route' ? `搜刮站 ${name}：${Math.ceil(L.left)} 秒後開車（M 投票）`
+      : L && (T.phase === 'depart' || T.phase === 'done') ? `開車：${Math.ceil(T.timer)} 秒！不在車上的會被丟下`
+      : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
       : T.phase === 'route' ? `${name}：選下一站（M）`
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
           : T.phase === 'depart' || T.phase === 'done' ? `開車：${Math.ceil(T.timer)} 秒`
@@ -1188,8 +1197,9 @@ export function promptText(target, world) {
   else if (target.kind === 'tlever') { // 0.78 火車模式：換檔的拉桿
     const now = DRIVE.gears[target.gear] ?? DRIVE.gears[1];
     const next = DRIVE.gears[(target.gear + 1) % DRIVE.gears.length];
-    text = !target.drive ? '換檔的拉桿（開車的時候才能換）' : target.crawl ? '燃料燒完了：只能慢慢開' : `E　換檔：${now.name} → ${next.name}（${next.kmh} km/h：${next.desc}）`;
-  } else if (target.kind === 'zwindow' && world?.zm?.train) text = target.boards >= 6 ? '' : world.zm.train.wood > 0 ? `按住 E　釘一片木板（${target.boards}/6 片；全隊還有 ${world.zm.train.wood} 塊）` : `木板用完了（${target.boards}/6 片）`; // 0.76 火車模式
+    text = !target.drive ? '換檔的拉桿（開車的時候才能換）' : target.crawl ? '燃料燒完了：只能慢慢開' : target.horde ? '屍潮：鐵軌上都是殭屍，只能慢慢開' : `E　換檔：${now.name} → ${next.name}（${next.kmh} km/h：${next.desc}）`;
+  } else if (target.kind === 'tbench') text = target.cloth >= CRAFT.cloth ? `E　做簡易繃帶（乾淨的布 ${CRAFT.cloth} 塊；你有 ${target.cloth} 塊）` : `工作台：要 ${CRAFT.cloth} 塊乾淨的布才做得出簡易繃帶（你有 ${target.cloth} 塊）`; // 0.79
+  else if (target.kind === 'zwindow' && world?.zm?.train) text = target.boards >= 6 ? '' : world.zm.train.wood > 0 ? `按住 E　釘一片木板（${target.boards}/6 片；全隊還有 ${world.zm.train.wood} 塊）` : `木板用完了（${target.boards}/6 片）`; // 0.76 火車模式
   else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
   else if (target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;
   else if (target.kind === 'zdoor') text = `E　打開門，往${target.area}（${target.price} 分）`;

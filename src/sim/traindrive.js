@@ -25,8 +25,8 @@ export function driveState(run) {
   const D = driveOf(run);
   const to = nextChoices(run).find((o) => o.node === run.drive.to);
   return {
-    to: run.drive.to, toName: to?.name ?? '', toType: to?.type ?? 'fight', cost: run.drive.cost, gear: run.drive.gear ?? DRIVE.start,
-    dist: D.dist, done: 0, crawl: false, spawnT: DRIVE.first, spawnD: 0, debrisT: DRIVE.debris.every, gap: D.gap, leverT: 0,
+    to: run.drive.to, toName: to?.name ?? '', toType: to?.type ?? 'fight', cost: run.drive.cost, gear: D.horde ? 0 : run.drive.gear ?? DRIVE.start,
+    dist: D.dist, done: 0, crawl: false, spawnT: DRIVE.first, spawnD: 0, debrisT: DRIVE.debris.every, gap: D.gap, cap: D.cap, horde: D.horde, leverT: 0,
   };
 }
 
@@ -68,7 +68,7 @@ export function driveTick(world, dt) {
     if (D.spawnD <= 0) {
       const n = world.players.filter((p) => !p.result).length;
       D.spawnD = (D.gap / (1 + DRIVE.per * (Math.max(2, n) - 2))) * zm.rng.range(0.7, 1.3);
-      if (aliveCount(world) < DRIVE.cap) spawnDriver(world);
+      if (aliveCount(world) < (D.cap ?? DRIVE.cap)) spawnDriver(world);
     }
   }
   if (D.gear === 2 && !D.crawl) {
@@ -95,7 +95,7 @@ function spawnDriver(world) {
   const zm = world.zm;
   const T = zm.train;
   const rng = zm.rng;
-  const type = weighted(rng, DRIVE.mix);
+  const type = weighted(rng, T.drive.horde ? DRIVE.horde.mix : DRIVE.mix);
   const chase = canChase(T, type);
   const w = zm.windows[rng.int(0, zm.windows.length - 1)];
   if (!w) return false;
@@ -190,6 +190,7 @@ export function trainLever(world, p) {
   const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
   if (T.phase !== 'drive') return say('停車中：開車的時候才能換檔'), false;
   if (T.drive.crawl) return say('燃料燒完了：只能慢慢開'), false;
+  if (T.drive.horde) return say('屍潮：鐵軌上都是殭屍，只能慢慢開'), false;
   if (T.drive.leverT > world.time) return false;
   T.drive.leverT = world.time + 0.4;
   T.drive.gear = (T.drive.gear + 1) % DRIVE.gears.length;

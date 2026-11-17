@@ -1,7 +1,8 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { fbm } from './rng.js';
-import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER } from '../data/train.js';
+import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, LOOT_SHEDS, LOOT_PLATFORM, LOOT_DOOR } from '../data/train.js';
+import { stationOf } from './trainrun.js';
 
 // 火車模式的地圖（0.76）：停在林場站的火車（配置在 data/train.js，畫面在 render/trainart.js）。
 // 這裡只決定每一格是什麼（走不走得過去、擋不擋視線、擋不擋子彈）；看起來的樣子全部是 trainart.js 畫的。
@@ -19,7 +20,8 @@ const rectOf = (map) => (x0, y0, x1, y1, fn) => {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (map.inBounds(x, y)) fn(x, y);
 };
 
-export function generateTrainStation(seed) {
+// run：這一趟旅程（0.79：搜刮站多了田裡的小屋、箱子、生活車廂的門）
+export function generateTrainStation(seed, run = null) {
   const W = TRAIN_MAP_W;
   const H = TRAIN_MAP_H;
   const map = new GameMap(W, H);
@@ -47,6 +49,7 @@ export function generateTrainStation(seed) {
   for (const t of FIELD.trees) map.setBlock(t.x, t.y, B.ROCK);
 
   buildTrain(map);
+  if (run && stationOf(run).type === 'loot') lootStation(map);
   const s = TRAIN_SPAWNS[0];
   return {
     map,
@@ -58,6 +61,21 @@ export function generateTrainStation(seed) {
     zwindows: trainWindows(),
     zsources: ZOMBIE_SOURCES,
   };
+}
+
+// 0.79 搜刮站：田裡的小屋（木頭地板、牆、北邊的門口）、箱子；月台上的木箱；生活車廂的門
+function lootStation(map) {
+  const rect = rectOf(map);
+  for (const S of LOOT_SHEDS) {
+    rect(S.x0, S.y0, S.x1, S.y1, (x, y) => {
+      map.setFloor(x, y, F.WOOD);
+      const edge = x === S.x0 || x === S.x1 || y === S.y0 || y === S.y1;
+      map.setBlock(x, y, edge && !(y === S.y0 && S.door.includes(x)) ? B.WALL : B.NONE);
+    });
+  }
+  const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX };
+  for (const [x, y, kind] of [...LOOT_PLATFORM, ...LOOT_SHEDS.flatMap((s) => s.boxes)]) map.setBlock(x, y, KIND[kind]);
+  map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
 }
 
 function trainWindows() {

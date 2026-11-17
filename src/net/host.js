@@ -24,6 +24,7 @@ import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM } from '../data/train.js';
+import { leftBehind } from '../sim/trainloot.js';
 import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt } from '../sim/trainrun.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
@@ -60,7 +61,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const GLOBAL_EVENTS = new Set(['tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine', 'tkick', 'tdebris', 'tsmash']);
 
 export class GameHost {
@@ -299,6 +300,7 @@ export class GameHost {
     const old = this.world;
     const run = nextWorldRun(old);
     const wake = !run.drive;
+    const left = []; // 0.79 搜刮站：開車的時候不在車上的人（被丟在站上：算死掉，下一站醒來）
     const gone = nextPeople(old); // 換站的時候不在的人（照名字）
     this.seed = stationSeed(run);
     this.world = createWorld(this.seed, null, { players: 0, map: this.mapId, run });
@@ -317,13 +319,16 @@ export class GameHost {
       s.lootSig = '';
       if (s.stage !== 'play' || !s.player) continue;
       // 每個人帶自己的樣子（不是照名字找：名字一樣的人不會拿錯）
-      const rec = { ...personOf(s.player), wake };
+      const dropped = leftBehind(old, s.player);
+      const rec = { ...personOf(s.player), wake, ...(dropped ? { dead: true } : {}) };
       const at = keepSpot(s.player);
       gone.delete(s.player.name);
       this.spawn(s, { name: s.player.name }, null, null, rec, true);
       placeAt(this.world, this.world.byId.get(s.id) ?? s.player, at);
+      if (dropped) left.push(s.id);
     }
     this.world.events.length = 0; // 重新放進來的「加入」不要每一站都跳提示
+    for (const id of left) this.world.events.push({ type: 'tleft', id });
     this.world.zm.train.gone = new Map([...gone].slice(-8).map(([n, g]) => [n, { ...g, wake: wake || g.wake === true }]));
   }
 
@@ -940,7 +945,9 @@ function encodeZombies(world) {
       // 0.77.1 獎勵畫面：[玩家編號, 死了, 多一個繃帶, 選了第幾個（-1 還沒選）, [[種類, 數量], ...]]
       Object.entries(zm.train.rewards ?? {}).slice(0, 8).map(([id, r]) => [Number(id), r.dead ? 1 : 0, r.bandage ? 1 : 0, r.pick ?? -1, r.opts.map((o) => [REWARD_KINDS.indexOf(o.k), o.n])]),
       // 0.78 開車：檔位、開了多遠（格）、燃料燒完了
-      zm.train.drive ? [zm.train.drive.gear, r3(zm.train.drive.done), zm.train.drive.crawl ? 1 : 0] : null] : null,
+      zm.train.drive ? [zm.train.drive.gear, r3(zm.train.drive.done), zm.train.drive.crawl ? 1 : 0] : null,
+      // 0.79 搜刮站：還有幾秒火車就走、汽笛響了沒
+      zm.train.loot ? [r3(zm.train.loot.left), zm.train.loot.whistled ? 1 : 0] : null] : null,
   };
 }
 

@@ -638,6 +638,7 @@ export class Sound {
       else if (ev.type === 'hsKick') this.cloakerKick(world, ev, p);
       else if (ev.type === 'tkick' || ev.type === 'tsmash') this.cloakerKick(world, ev, p); // 0.78 火車模式：踹下車、車頭撞飛
       else if (ev.type === 'tgear') this.gearShift();
+      else if (ev.type === 'twhistle') this.steamWhistle(ev.go ? 2.2 : 1.3); // 0.79 搜刮站的汽笛
       else if (ev.type === 'hsShield') { if (++shields <= 3) this.shieldPing(world, ev, p); }
       else if (ev.type === 'hsTrade') this.cardBeep();
       else if (ev.type === 'hsScream') this.civScream(world, ev, p);
@@ -2169,6 +2170,16 @@ export class Sound {
       this.noise2(s, { dur: 0.06, vol: 0.16 * k, filter: 'bandpass', freq: 1800, q: 1.2, at, bus: this.ambBus });
       this.tone(s, 'sine', 120, 70, 0.08, 0.1 * k, 400, at, this.ambBus);
     }
+  }
+
+  // 0.79 蒸汽汽笛：兩個有點不和的音（和弦）、一點顫音，後面是蒸汽聲
+  steamWhistle(dur = 1.3) {
+    const s = { vol: 1, pan: 0, wet: 0.35 };
+    for (const f of [466, 554, 698]) {
+      this.tone(s, 'sawtooth', f, f * 0.985, dur, 0.035, 2600);
+      this.tone(s, 'triangle', f * 1.003, f * 0.99, dur, 0.05, 3000);
+    }
+    this.noise2(s, { dur: dur + 0.3, attack: 0.05, vol: 0.12, filter: 'highpass', freq: 2500 });
   }
 
   // 換檔：拉桿「喀」一聲、蒸汽「嘶」

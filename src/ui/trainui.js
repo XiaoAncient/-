@@ -109,7 +109,7 @@ export class TrainUi {
     const key = `${T.run.seed}:${T.run.station}:${T.phase}`; // 新的一趟（種子不一樣）也會自動打開
     if (key !== this.autoKey) {
       this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵；開車的時候不自動打開）
-      this.open = T.phase !== 'drive';
+      this.open = T.phase !== 'drive' && !(T.loot && T.phase === 'route'); // 0.79 搜刮站：先去搜（M 打開投票）
       this.view = this.hasReward(T) ? 'reward' : 'map';
       this.rewardKey = '';
     }
@@ -135,6 +135,7 @@ export class TrainUi {
     }
     const title = showReward ? `守住了${here.name}！選一個獎勵`
       : T.phase === 'drive' ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
+      : T.loot && T.phase === 'route' ? `搜刮站：${here.name}　${Math.ceil(T.loot.left)} 秒後開車（點路線圖上亮起來的站投票）`
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'
           : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;

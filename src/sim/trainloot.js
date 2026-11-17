@@ -1,0 +1,183 @@
+// 火車模式的搜刮站（0.79，第 4 批）：下車搜，汽笛響了要回到車上。
+//   一到站就可以投票選下一站；LOOT_STATION.time 秒之後火車一定會走（還沒投完，從投了的票裡抽一張；沒人投就隨便一站）。
+//   剩 whistle 秒汽笛響；決定之後倒數 depart 秒開車；開車的時候不在車上的人被丟在站上（算死掉，下一站在床上醒來）。
+//   箱子（月台上、田裡的小屋）：TRAIN_LOOT 這一套（煤袋、一捆木板、子彈、乾淨的布、一點藥、近戰武器）；房主、加入的人照種子擲一樣的
+//   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
+//   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
+//   工作台（生活車廂的長桌）：E 用乾淨的布做簡易繃帶
+import { LOOT_STATION, LOOT_SHEDS, LOOT_PLATFORM, TRAIN_LOOT, TRAIN_AMMO, TRAIN_MELEE, TRAIN_GUNS, CRAFT, CARS, TOP, TRAIN_PROPS } from '../data/train.js';
+import { Rng } from './rng.js';
+import { makeItem, addItem } from './inventory.js';
+import { addContainer, dropToGround } from './containers.js';
+import { spawnHordeAt, aliveCount, pickType } from './zombies.js';
+
+// 在不在車上（生活車廂、平車的範圍）
+export function inTrain(e) {
+  return e.x >= CARS.living.x0 && e.x < CARS.flat.x1 + 1 && e.y >= TOP && e.y < TOP + 6;
+}
+
+// 搜刮站的箱子：[x, y, 種類]
+export function lootBoxes() {
+  return [...LOOT_PLATFORM, ...LOOT_SHEDS.flatMap((s) => s.boxes)];
+}
+
+// 工作台的格子（生活車廂的長桌）
+const BENCH = TRAIN_PROPS.find((p) => p.kind === 'bench');
+export function isBench(x, y) {
+  return Boolean(BENCH) && x >= BENCH.x && x < BENCH.x + BENCH.w && y >= BENCH.y && y < BENCH.y + BENCH.h;
+}
+
+// 到站的時候（zombies.js 的 trainState）
+export function lootState() {
+  return { left: LOOT_STATION.time, whistled: false, t: 0, spawnT: 0 };
+}
+
+function weighted(rng, table) {
+  let x = rng.float() * table.reduce((s, r) => s + r[1], 0);
+  for (const r of table) if ((x -= r[1]) < 0) return r;
+  return table[table.length - 1];
+}
+
+// 一個箱子裡有什麼
+export function rollTrainLoot(world, rng, kind) {
+  const def = TRAIN_LOOT[kind] ?? TRAIN_LOOT.crate;
+  if (rng.float() < def.empty) return [];
+  const n = rng.int(def.count[0], def.count[1]);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const k = weighted(rng, def.table)[0];
+    if (k === 'ammo') {
+      const [id, , [a, b]] = weighted(rng, TRAIN_AMMO);
+      const it = makeItem(world, id, 1);
+      it.n = rng.int(a, b);
+      out.push(it);
+    } else if (k === 'melee') out.push(makeItem(world, TRAIN_MELEE[rng.int(0, TRAIN_MELEE.length - 1)]));
+    else if (k === 'gun') out.push(makeItem(world, TRAIN_GUNS[rng.int(0, TRAIN_GUNS.length - 1)]));
+    else out.push(makeItem(world, k, 1));
+  }
+  return out;
+}
+
+// 開局（world.js 的 createWorld，房主、加入的人都跑）：搜刮站的箱子
+export function setupTrainLoot(world) {
+  const T = world.zm?.train;
+  if (!T?.loot) return;
+  const rng = new Rng((world.seed + 4243) >>> 0);
+  for (const [x, y, kind] of lootBoxes()) {
+    addContainer(world, { kind, x: x + 0.5, y: y + 0.5, tile: y * world.map.w + x, items: rollTrainLoot(world, rng, kind) });
+  }
+}
+
+// 每一步（trainrun.js 的 trainPhaseTick）：倒數、汽笛、出殭屍
+export function lootTick(world, dt) {
+  const zm = world.zm;
+  const T = zm.train;
+  const L = T.loot;
+  L.t += dt;
+  if (T.phase === 'route') {
+    L.left = Math.max(0, L.left - dt);
+    if (!L.whistled && L.left <= LOOT_STATION.whistle) {
+      L.whistled = true;
+      world.events.push({ type: 'twhistle' });
+    }
+  }
+  if (L.t < LOOT_STATION.first || (T.phase !== 'route' && T.phase !== 'depart')) return;
+  L.spawnT -= dt;
+  if (L.spawnT > 0) return;
+  const k = Math.min(1, L.t / LOOT_STATION.time);
+  const n = world.players.filter((p) => !p.result).length;
+  L.spawnT = (LOOT_STATION.gap[0] + (LOOT_STATION.gap[1] - LOOT_STATION.gap[0]) * k) / (1 + 0.25 * (Math.max(2, n) - 2));
+  if (aliveCount(world) < LOOT_STATION.cap) spawnLooter(world);
+}
+
+// 從地圖邊上出一隻（離每個人 9 格以上），先往最近的窗戶走（看到車外的人就追）
+function spawnLooter(world) {
+  const zm = world.zm;
+  const T = zm.train;
+  const list = [...(T.sources.north ?? []), ...(T.sources.south ?? [])];
+  if (!list.length) return false;
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  const far = list.filter((c) => !live.some((p) => Math.hypot(p.x - c.x - 0.5, p.y - c.y - 0.5) < 9));
+  const pool = far.length ? far : list;
+  const c = pool[zm.rng.int(0, pool.length - 1)];
+  const x = c.x + 0.5;
+  const y = c.y + 0.5;
+  const w = nearestWindow(world, x, y);
+  if (!w) return false;
+  return spawnHordeAt(world, pickType(zm.rng, zm.round, live.length >= 2), w, x, y);
+}
+
+function nearestWindow(world, x, y) {
+  let best = null;
+  let bd = Infinity;
+  for (const w of world.zm.windows) {
+    const d = Math.hypot(w.ax - x, w.ay - y);
+    if (d < bd) {
+      bd = d;
+      best = w;
+    }
+  }
+  return best;
+}
+
+const standing = (q) => q && !q.dead && !q.result && !q.downed;
+
+// 搜刮站的殭屍（zombies.js 的 updateZombie 先叫這裡）：車外附近有人就去追他；大家都上車了，追人的回去拆窗戶
+export function lootZombie(world, e) {
+  if (!e.horde || e.dead || e.despawn || e.zboss) return;
+  if (e.zstate === 'out' || e.zstate === 'tear') {
+    const q = world.players.some((p) => standing(p) && !inTrain(p) && Math.hypot(p.x - e.x, p.y - e.y) < 10);
+    if (q) Object.assign(e, { zstate: 'in', hunt: true, bite: null, tearT: 0, state: 'idle', goal: null, path: null, prog: { x: e.x, y: e.y, t: world.time } });
+  } else if (e.zstate === 'in' && e.hunt && !inTrain(e)) {
+    if (!world.players.some((p) => standing(p) && !inTrain(p))) {
+      const w = nearestWindow(world, e.x, e.y);
+      if (w) Object.assign(e, { zstate: 'out', hunt: false, win: w.i, tearT: 0, climbT: 0, bite: null });
+    }
+  }
+}
+
+// 煤袋、一捆木板：走進車廂就放下（全隊的燃料、木板）
+export function trainDeposit(world) {
+  const T = world.zm.train;
+  for (const p of world.players) {
+    if (p.dead || p.result || !inTrain(p)) continue;
+    let coal = 0;
+    let planks = 0;
+    for (const it of p.inv) {
+      if (it.id === 'train_coal') coal += it.n;
+      else if (it.id === 'train_planks') planks += it.n;
+    }
+    if (!coal && !planks) continue;
+    p.inv = p.inv.filter((it) => it.id !== 'train_coal' && it.id !== 'train_planks');
+    T.run.fuel += coal;
+    T.wood += planks * 2;
+    T.run.wood = T.wood;
+    world.events.push({ type: 'tdeposit', id: p.id, fuel: coal, wood: planks * 2 });
+  }
+}
+
+// 工作台：乾淨的布 CRAFT.cloth 塊 → 一個簡易繃帶
+export function trainCraft(world, p) {
+  const have = p.inv.filter((it) => it.id === 'loot_cloth').reduce((s, it) => s + it.n, 0);
+  if (have < CRAFT.cloth) {
+    world.events.push({ type: 'notice', id: p.id, text: `要 ${CRAFT.cloth} 塊乾淨的布才做得出簡易繃帶（你有 ${have} 塊）` });
+    return false;
+  }
+  let need = CRAFT.cloth;
+  for (const it of p.inv) {
+    if (it.id !== 'loot_cloth' || need <= 0) continue;
+    const k = Math.min(it.n, need);
+    it.n -= k;
+    need -= k;
+  }
+  p.inv = p.inv.filter((it) => it.n > 0);
+  const band = makeItem(world, 'med_bandage_rough', 1);
+  if (addItem(world, p, band) > 0) dropToGround(world, p.x, p.y, band);
+  world.events.push({ type: 'tcraft', id: p.id });
+  return true;
+}
+
+// 開車的時候不在車上的人：被丟在站上（net/host.js 的 nextStation、main.js 的 localNextStation）
+export function leftBehind(world, p) {
+  return Boolean(world.zm?.train?.loot) && !p.dead && !p.result && !inTrain(p);
+}

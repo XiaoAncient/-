@@ -159,10 +159,46 @@ export const DRIVE = {
   never: ['crawler'],
   kick: { range: 2.2, damage: 15, down: 2.5, cd: 0.7, heavy: ['tank', 'bloater', 'armored'] },
   debris: { every: 8, chance: 0.3 },
+  // 0.78.1 屍潮（行駛戰）的站：開過去的路上只能慢慢開（拉桿拉不動）；路長 dist 倍、殭屍密 gap 倍、最多 cap 隻、強 diff 級、跑屍多一點
+  //   撐過去了在那一站選獎勵（跟守住一站一樣）
+  horde: { dist: 1.4, gap: 0.45, cap: 16, diff: 1, mix: [['zombie', 0.5], ['runner', 0.35], ['dog', 0.15]] },
 };
 
 // 站的種類（路線圖上的節點）
-export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站' };
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮' };
+
+// ---------- 0.79 搜刮站（第 4 批）：下車搜，汽笛響了要回到車上 ----------
+//   time：到站之後幾秒火車就要走（一到站就可以投票；時間到了還沒投完，從投了的票裡抽一張，沒人投就隨便一站）
+//   whistle：剩幾秒的時候汽笛響（提醒回車上）；depart：決定之後幾秒開車（比一般的站久）
+//   gap：幾秒出一隻殭屍（[一開始, 最後]，越後面越快）；cap：場上最多幾隻；first：到站幾秒之後才開始出
+//   開車的時候不在車上的人：被丟在站上（算死掉，下一站在床上醒來，身上的東西還在）
+//   煤袋、一捆木板走進車廂（生活車廂、平車）就自動放下，變成全隊的燃料、木板
+// 搜刮站的時候生活車廂下面的牆開一扇門（E 開關；開著殭屍也進得來）。其他的站、開車的時候是牆
+export const LOOT_DOOR = { x: 21, y: TOP + 5 };
+export const LOOT_STATION = { time: 150, whistle: 30, depart: 12, gap: [8, 3], cap: 10, first: 12 };
+
+// 搜刮站的小屋（籬笆南邊的田裡）：x0～x1、y0～y1 是牆（含），door 是北邊牆上開口的兩格 x；boxes 是裡面的箱子 [x, y, 種類]
+export const LOOT_SHEDS = [
+  { x0: 5, x1: 12, y0: 36, y1: 41, door: [8, 9], boxes: [[6, 40, 'crate'], [7, 40, 'crate'], [11, 40, 'cabinet'], [11, 37, 'crate']] },
+  { x0: 18, x1: 26, y0: 36, y1: 41, door: [21, 22], boxes: [[19, 40, 'cabinet'], [20, 40, 'cabinet'], [25, 40, 'medbox'], [25, 37, 'crate']] },
+  { x0: 35, x1: 42, y0: 36, y1: 41, door: [38, 39], boxes: [[36, 40, 'crate'], [37, 40, 'crate'], [41, 40, 'crate'], [36, 37, 'cabinet']] },
+];
+// 月台上的木箱（搜刮站的時候可以搜）
+export const LOOT_PLATFORM = [[44, 8, 'crate'], [45, 8, 'crate'], [44, 9, 'crate'], [3, 10, 'cabinet'], [48, 13, 'crate']];
+
+// 搜刮站的箱子裡有什麼（不是搜打撤的那一套）：count 幾件、empty 空的機率、table 每一件抽什麼 [種類, 比重]
+//   ammo：子彈（9mm 七成五、12 號一成五、5.56 一成；數量見 TRAIN_AMMO）　melee：近戰武器（柴刀、消防斧、巨型管鉗）　gun：槍（很少）
+export const TRAIN_LOOT = {
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 22], ['ammo', 22], ['loot_cloth', 12], ['melee', 4], ['med_bandage', 6], ['med_splint', 3], ['med_firstaid', 1.5], ['med_adrenaline', 0.5], ['gun', 1]] },
+  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 30], ['ammo', 30], ['med_bandage', 12], ['med_splint', 8], ['train_coal', 10], ['train_planks', 8], ['med_firstaid', 2]] },
+  medbox: { count: [1, 2], empty: 0.1, table: [['med_bandage', 45], ['med_splint', 25], ['loot_cloth', 20], ['med_firstaid', 8], ['med_adrenaline', 2]] },
+};
+export const TRAIN_AMMO = [['ammo_9mm', 0.75, [12, 20]], ['ammo_12g', 0.15, [6, 10]], ['ammo_556', 0.1, [10, 20]]];
+export const TRAIN_MELEE = ['melee_machete', 'melee_axe', 'melee_wrench'];
+export const TRAIN_GUNS = ['shotgun_pump', 'smg_worn'];
+
+// 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：乾淨的布 cloth 塊做一個簡易繃帶，要 time 秒（站著不動按住 E）
+export const CRAFT = { cloth: 2, time: 2 };
 
 // 第一段：林場線（起點、終點的站名；中間的站從 names 隨機挑）
 export const LINES = [

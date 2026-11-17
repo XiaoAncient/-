@@ -2,7 +2,8 @@ import { Rng } from './rng.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION } from '../data/train.js';
+import { lootTick } from './trainloot.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -25,10 +26,16 @@ export function stationSeed(run) {
 }
 
 // 開車的那一段（0.78）：路有多長（格）、殭屍的強度、每開幾格出一隻（2 個人）
+//   0.78.1 開往屍潮的站：只能慢慢開、路比較長、殭屍比較密比較強（DRIVE.horde）
 export function driveOf(run) {
   const cost = run.drive?.cost ?? 1;
   const base = 2 + Math.floor(Math.max(0, run.col) / 3);
-  return { dist: cost * DRIVE.perCost, diff: base + 1, gap: DRIVE.gap * Math.max(0.6, 1 - DRIVE.gapCol * run.col) };
+  const horde = routeMap(run.seed, run.seg).cols[run.col + 1]?.[run.drive?.to]?.type === 'horde';
+  const H = horde ? DRIVE.horde : null;
+  return {
+    horde, dist: Math.round(cost * DRIVE.perCost * (H?.dist ?? 1)), diff: base + 1 + (H?.diff ?? 0),
+    gap: DRIVE.gap * Math.max(0.6, 1 - DRIVE.gapCol * run.col) * (H?.gap ?? 1), cap: H?.cap ?? DRIVE.cap,
+  };
 }
 
 const routeCache = new Map(); // 最多留 16 張（伺服器開很久也不會越來越多）
@@ -67,7 +74,8 @@ export function routeMap(seed, seg = 1) {
     }
     links.push(out.map((s) => [...s].sort((x, y) => x - y).map((j) => [j, rng.float() < 0.3 ? 2 : 1])));
   }
-  // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 6 成、補給 2 成多、休息 2 成（上一欄有休息就不放休息）
+  // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 44%、屍潮 12%、搜刮 14%（屍潮、搜刮第 2 欄開始才有，第 1 欄是戰鬥、補給）、
+  //   補給 14%、休息 16%（上一欄有休息就不放休息）
   for (let c = 1; c < C - 1; c++) {
     const prevRest = cols[c - 1].some((n) => n.type === 'rest');
     for (const n of cols[c]) {
@@ -75,7 +83,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.6 ? 'fight' : r < 0.82 || prevRest ? 'supply' : 'rest';
+        n.type = r < 0.44 ? 'fight' : r < 0.56 ? (c >= 2 ? 'horde' : 'fight') : r < 0.7 ? (c >= 2 ? 'loot' : 'supply') : r < 0.84 || prevRest ? 'supply' : 'rest';
       }
     }
     if (c === C - 2) {
@@ -194,7 +202,7 @@ export function applyPerson(world, p, g, wake = false) {
 
 // ---------- 一站的流程（zombies.js 的 tick 在 phase 不是 fight 的時候叫這裡） ----------
 
-const PHASES = ['fight', 'route', 'rest', 'depart', 'done', 'supply', 'drive']; // 連線送的是第幾個（新的加在後面）
+const PHASES = ['fight', 'route', 'rest', 'depart', 'done', 'supply', 'drive', 'horde']; // 連線送的是第幾個（新的加在後面）
 export { PHASES as TRAIN_PHASES };
 
 function voters(world) {
@@ -222,6 +230,11 @@ export function trainPhaseTick(world, dt) {
     T.phase = 'route';
     return;
   }
+  if (T.phase === 'horde') {
+    stationWin(world); // 0.78.1 撐過屍潮了：跟守住一站一樣選獎勵（到站的時候死掉的人已經醒了）
+    T.phase = 'route';
+    return;
+  }
   if (T.phase === 'depart') {
     T.timer = Math.max(0, T.timer - dt);
     if (T.timer <= 0) {
@@ -230,11 +243,19 @@ export function trainPhaseTick(world, dt) {
     }
     return;
   }
+  if (T.loot) lootTick(world, dt); // 0.79 搜刮站：倒數、汽笛、殭屍
   if (T.phase !== 'route' && T.phase !== 'rest') return;
   if (T.phase === 'route') syncRewards(world);
   const vs = voters(world);
-  if (!vs.length || !vs.every((p) => Number.isInteger(T.votes[p.id]))) return;
-  const picks = vs.map((p) => T.votes[p.id]);
+  // 0.79 搜刮站：時間到了火車一定會走（還沒投完：從投了的票裡抽一張；沒人投就隨便一站）
+  const forced = T.phase === 'route' && T.loot && T.loot.left <= 0;
+  if (!forced && (!vs.length || !vs.every((p) => Number.isInteger(T.votes[p.id])))) return;
+  let picks = vs.map((p) => T.votes[p.id]).filter((c) => Number.isInteger(c));
+  if (!picks.length) {
+    const ch = nextChoices(T.run);
+    if (!ch.length) return;
+    picks = [ch[world.zm.rng.int(0, ch.length - 1)].node];
+  }
   const same = picks.every((c) => c === picks[0]);
   const c = same ? picks[0] : picks[world.zm.rng.int(0, picks.length - 1)];
   T.votes = {};
@@ -250,8 +271,9 @@ export function trainPhaseTick(world, dt) {
   // 開一站霧也前進一站（最多追到火車這一站）。燃料在開車的時候才燒（0.78：照檔位；crawl：中速開不到，會沒燃料）
   run.mist = Math.min(run.col + 1, run.mist + 1);
   T.phase = 'depart';
-  T.timer = ROUTE.depart;
-  world.events.push({ type: 'tvoted', c, u: same, cost: o.cost, crawl: run.fuel < o.cost });
+  T.timer = T.loot ? LOOT_STATION.depart : ROUTE.depart;
+  world.events.push({ type: 'tvoted', c, u: same, cost: o.cost, crawl: run.fuel < o.cost, ...(T.loot ? { loot: true } : {}) });
+  if (T.loot) world.events.push({ type: 'twhistle', go: true }); // 搜刮站：汽笛長鳴，快上車
   autoPick(world); // 0.77.1：還沒選獎勵的自動拿子彈（提示放在「開車了」後面，背包滿了才看得到）
 }
 

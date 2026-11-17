@@ -385,6 +385,8 @@ export const MEDS = {
   med_military: { name: '軍用醫療包', rarity: 'rare', stack: 2, use: 4, heal: 70, stopBleed: true, value: 1400, desc: '止血並回復 70 生命。' },
   med_surgery: { name: '手術包', rarity: 'epic', stack: 1, use: 7, heal: 100, stopBleed: true, value: 3200, desc: '完全回復，但要花很久。' },
   med_splint: { name: '夾板', rarity: 'common', stack: 3, use: 4, fixBone: true, noPool: true, value: 120, desc: '把骨折的手腳固定好（腳、手一次都治好）。商人一定有賣，醫療櫃也常常有。' },
+  // 0.79 火車模式：生活車廂的工作台用乾淨的布做的。capHp：回血最多回到這麼多（本來就比較多就不回）
+  med_bandage_rough: { name: '簡易繃帶', rarity: 'common', stack: 5, use: 2, regen: 15, regenTime: 10, stopBleed: true, capHp: 50, noPool: true, value: 20, desc: '用乾淨的布撕成條做的。止血，慢慢回血，但最多回到 50 生命。火車模式的工作台做得出來。' },
   // ---------- 提神 ----------
   med_energy: { name: '能量飲料', rarity: 'uncommon', stack: 3, use: 2.5, stamina: true, boost: { time: 60, regen: 1.6 }, value: 220, desc: '體力馬上回滿，60 秒內體力回復快 60%。' },
   // ---------- 針劑（0.48，取代止痛藥、止血帶）：打一針 0.5 秒（照常走路，開槍會中斷），一段時間的效果，結束後有副作用（src/sim/stims.js） ----------
@@ -467,6 +469,9 @@ export const MATERIALS = {
   loot_powder: { name: '火藥', rarity: 'common', stack: 10, value: 40, icon: 'powder', noPool: true, desc: '一罐無煙火藥。安全屋工作檯的「做子彈」要用（要先蓋裝彈台）。木箱、武器箱偶爾有，炸藥庫、火藥庫裡最多。' },
   loot_core: { name: '碳化鎢彈芯', rarity: 'rare', stack: 5, value: 400, icon: 'core', noPool: true, desc: '一小盒碳化鎢彈芯，做高穿甲彈一定要用（裝彈台 3 級）。傭兵身上偶爾有，祠主、工頭一定有，炸藥庫、火藥庫內室的武器箱也可能有。' },
   // 0.39：做醫療品的素材（工作檯的「做醫療品」分頁，要先蓋醫療站）。noPool：另外擲（loot.js 的 MED_LOOT／MED_SITE／MED_DROPS），原本的掉落不變
+  // 0.79 火車模式的搜刮站才有：帶回火車上（走進車廂）就變成全隊的燃料、木板
+  train_coal: { name: '煤袋', rarity: 'common', stack: 1, value: 10, icon: 'coal', noPool: true, desc: '一袋煤。火車模式：帶回火車上就變成全隊的燃料 +1（很佔位置，一袋一格）。' },
+  train_planks: { name: '一捆木板', rarity: 'common', stack: 1, value: 10, icon: 'planks', noPool: true, desc: '拆下來的木板。火車模式：帶回火車上就變成全隊的木板 +2（一捆一格）。' },
   loot_cloth: { name: '乾淨的布', rarity: 'common', stack: 10, value: 20, icon: 'cloth', noPool: true, desc: '洗過、曬乾的棉布。做繃帶、夾板要用（工作檯的「做醫療品」）。醫療櫃、櫃子、木箱、藏匿點常常有，商人也有賣。' },
   loot_alcohol: { name: '醫用酒精', rarity: 'common', stack: 5, value: 60, icon: 'alcohol', noPool: true, desc: '一瓶 75% 的酒精。做再生針、急救包、軍用醫療包、護體針、手術包要用。醫療櫃、櫃子裡有，醫院、療養院最多，商人偶爾有賣。' },
   loot_herb: { name: '草藥', rarity: 'common', stack: 10, value: 40, icon: 'herb', noPool: true, desc: '山上採的草藥，曬乾綁成一束。做再生針、鎮痛針、能量飲料、專注針要用。野外的藏匿點最多，木箱、櫃子偶爾有。' },

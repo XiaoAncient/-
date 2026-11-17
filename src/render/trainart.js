@@ -3,7 +3,7 @@
 // 投影、牆腳的陰影、木紋、鉚釘、鏽。窗戶的木板會變（殭屍拆、玩家釘），另外畫在上面（boards）。
 // 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
 import { hash2 } from '../sim/rng.js';
-import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER } from '../data/train.js';
+import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, LOOT_SHEDS, LOOT_PLATFORM } from '../data/train.js';
 
 const T16 = 16;
 const OUT = '#0c0c0e';
@@ -926,6 +926,67 @@ function stationLayer(b, W, H) {
   for (let i = 0; i < 6; i++) blood(b, (6 + i * 9) * T16, (28 + (i % 3) * 4) * T16, 4 + (i % 3) * 2, 140 + i);
 }
 
+// ---------- 0.79 搜刮站：田裡的小屋、箱子 ----------
+const SHED = ramp('#4e3a28', 6, 0.62, 0.34);
+function cabinetArt(b, x, y) {
+  b.rectA(x + 2, y + 3, 14, 14, '#000000', 0.4);
+  b.rect(x, y, 14, 14, OUT);
+  b.bevel(x + 1, y + 1, 12, 12, STEEL, 2);
+  b.rect(x + 6, y + 2, 1, 10, STEEL[0]);
+  b.set(x + 5, y + 7, STEEL[5]);
+  b.set(x + 8, y + 7, STEEL[5]);
+}
+function medboxArt(b, x, y) {
+  b.rectA(x + 2, y + 3, 14, 12, '#000000', 0.4);
+  b.rect(x, y + 1, 14, 12, OUT);
+  b.bevel(x + 1, y + 2, 12, 10, ramp('#c8c4b4', 5), 3);
+  b.rect(x + 6, y + 4, 2, 6, '#b8322a');
+  b.rect(x + 4, y + 6, 6, 2, '#b8322a');
+}
+function lootLayer(b) {
+  for (const S of LOOT_SHEDS) {
+    const x0 = S.x0 * T16;
+    const y0 = S.y0 * T16;
+    const x1 = (S.x1 + 1) * T16;
+    const y1 = (S.y1 + 1) * T16;
+    b.rectA(x0 + 5, y0 + 6, x1 - x0, y1 - y0, '#000000', 0.35);
+    woodFloor(b, x0, y0, x1, y1, PLANK, S.x0 * 7 + 3);
+    // 牆：厚木板（北邊的門口空著）
+    for (let ty = S.y0; ty <= S.y1; ty++) {
+      for (let tx = S.x0; tx <= S.x1; tx++) {
+        const edge = tx === S.x0 || tx === S.x1 || ty === S.y0 || ty === S.y1;
+        if (!edge || (ty === S.y0 && S.door.includes(tx))) continue;
+        b.rect(tx * T16, ty * T16, T16, T16, OUT);
+        b.bevel(tx * T16 + 1, ty * T16 + 1, T16 - 2, T16 - 2, SHED, 2 + (hash2(tx, ty, 331) < 0.3 ? 1 : 0));
+        for (let k = 0; k < 3; k++) b.set(tx * T16 + 3 + hash2(tx, k, 333) * 10, ty * T16 + 3 + hash2(ty, k, 335) * 10, SHED[0]);
+      }
+    }
+    aoBelow(b, x0 + T16, x1 - T16, y0 + T16, 5, 0.4);
+  }
+  for (const [x, y, kind] of [...LOOT_PLATFORM, ...LOOT_SHEDS.flatMap((s) => s.boxes)]) {
+    if (STATION.crates.some((c) => c.x === x && c.y === y)) continue; // 本來就畫了
+    if (kind === 'cabinet') cabinetArt(b, x * T16 + 1, y * T16 + 1);
+    else if (kind === 'medbox') medboxArt(b, x * T16 + 1, y * T16 + 1);
+    else crate(b, x * T16 + 1, y * T16 + 1, 14, 14, hash2(x, y, 337) < 0.5 ? PLANK : OLIVE);
+  }
+}
+
+// 生活車廂的門（搜刮站才有，會開關：另外畫在上面）
+function doorSprite(open) {
+  const b = new Buf(16, 16);
+  b.rect(0, 0, 16, 16, OUT);
+  if (open) {
+    b.rect(2, 1, 12, 14, '#141210');
+    b.rect(2, 1, 2, 14, PLANK[1]);
+  } else {
+    b.bevel(2, 1, 12, 14, PLANK, 3);
+    for (const x of [6, 10]) b.rect(x, 2, 1, 12, PLANK[1]);
+    b.set(11, 8, BRASS[4]);
+    b.set(11, 9, BRASS[2]);
+  }
+  return toCanvas(b);
+}
+
 // ---------- 火車（實驗室的座標：車廂上緣 TY = 128、鐵軌中線 CY = 176） ----------
 
 // 地圖的格子 → 實驗室的座標
@@ -1254,6 +1315,7 @@ export function buildTrainArt(world) {
     };
   }
   stationLayer(b, W, H);
+  if (world.zm?.train?.loot) lootLayer(b); // 0.79 搜刮站
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;
   trainLayer(b);
@@ -1271,8 +1333,12 @@ export function buildTrainArt(world) {
   return {
     canvas,
     boards: { h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true)) },
+    door: { closed: doorSprite(false), open: doorSprite(true) }, // 0.79 搜刮站的車門
   };
 }
+
+// 0.78 煙囪在地圖上的位置（像素；開車的時候冒煙，renderer.js）
+export const CHIMNEY = { x: TRAIN_DX + 604, y: TRAIN_DY + CY };
 
 // 路線圖（render/routemap.js）共用的畫法
 export { Buf, ramp, mix, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL };

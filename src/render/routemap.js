@@ -22,6 +22,8 @@ const ICONS = {
   end: ['.R........R.', '.Rr.kkkk.rR.', '..rkwwwwkr..', '.kwwwwwwwWk.', '.kwrrwwrrWk.', '.kwrrwwrrWk.', '.kwwwwwwwWk.', '..kwwkkwWk..', '...kwwwWk...', '...kwkwkk...', '....kkkk....', '............'],
   rest: ['.....k......', '....kok.....', '....kyok....', '...koyyok...', '...kywyyk...', '..koyyyyok..', '...kooook...', '.kNnk..kNnk.', '..kNnnnnNk..', '..knNNNNnk..', '.kNnk..kNnk.', '............'],
   supply: ['..kkkkkkkk..', '.kbbbbbbbbk.', '.kbBbbbbBbk.', '.kbbbbbbbbk.', '.kkkkkkkkkk.', '..kn....nk..', '..knkkkknk..', '..kn....nkk.', '..knkkkknkbk', '..kn....nk..', '.kkk....kkk.', '............'],
+  horde: ['..kkk..kkk..', '.kwwwkkwwwk.', '.kwkwkkwkwk.', '.kwwwkkwwwk.', '..kwk..kwk..', '.....kkk....', 'oo..kwwwk...', '.oo.kwkwk...', 'oo..kwwwk...', '.....kwk....', '.rrrrrrrrrr.', '............'],
+  loot: ['............', '..kkkkkkkk..', '.knnnnnnnnk.', '.knNnnnnNnk.', '.kkkkkkkkkk.', '.knnnnnnnnk.', '.knnnyynnnk.', '.knnnYYnnnk.', '.knnnnnnnnk.', '.kkkkkkkkkk.', '.kk......kk.', '............'],
   start: ['.....kk.....', '....kRRk....', '...kRrrRk...', '..kRrrrrRk..', '.kkkkkkkkkk.', '..kppppppk..', '..kpkkpkkk..', '..kpkkpkpk..', '..kppppppk..', '..kkkkkkkk..', '............', '............'],
 };
 
@@ -281,7 +283,9 @@ export function drawRouteMap(ctx, view) {
       const [tx, ty] = nodePos(run, run.col + 1, o.node);
       const lines = [
         [`${o.name}（${nodeName(o.type)}）`, '#ffd060'],
-        ...(o.type === 'fight' ? [['停車守住三波屍群', '#d8d0b8'], ['守住了撿燃料、木板、子彈', '#9ad08a']]
+        ...(o.type === 'fight' ? [['停車守住三波屍群', '#d8d0b8'], ['守住了選一個獎勵', '#9ad08a']]
+          : o.type === 'horde' ? [['開過去的路上被屍潮追：只能慢慢開', '#ff9a70'], ['撐過去了選一個獎勵', '#9ad08a']]
+            : o.type === 'loot' ? [['下車搜：煤袋、木板、子彈、布、藥', '#9ad08a'], ['汽笛響了要回到車上', '#ff9a70']]
           : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]
             : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
               : o.type === 'end' ? [['終點站：四波，守住就通關', '#ff9a70']] : []),
@@ -302,7 +306,7 @@ export function drawRouteMap(ctx, view) {
   ctx.fillStyle = 'rgba(22,20,15,0.9)';
   ctx.fillRect(0, RH - 22, RW, 22);
   let lx = 8;
-  for (const k of ['fight', 'rest', 'supply', 'end']) {
+  for (const k of ['fight', 'horde', 'loot', 'rest', 'supply', 'end']) {
     const b = new Buf(12, 12);
     icon(b, 0, 0, k === 'end' ? ICONS.end : ICONS[k]);
     ctx.drawImage(toCanvas(b), lx, RH - 17);

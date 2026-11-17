@@ -21,7 +21,9 @@ import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
 import { TrainUi } from './ui/trainui.js';
+import { LOOT_STATION } from './data/train.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
+import { leftBehind } from './sim/trainloot.js';
 import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, personOf, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
@@ -739,6 +741,15 @@ async function startTrainSolo() {
     for (let c = 0; c < col; c++) run.path.push(m.links[c][run.path[c]][0][0]);
     Object.assign(run, { col, node: run.path[col], station: col, mist: col - (params.has('tgap') ? Number(params.get('tgap')) : 3) });
   }
+  // 0.79 測試網址：tloot=1 從一個搜刮站開始（找第一張第 2 欄有搜刮站的路線圖）
+  if (params.get('tloot') === '1') {
+    for (let seed = 1; seed < 999 && !run; seed++) {
+      const m = routeMap(seed);
+      const c1 = m.links[0][0][0][0];
+      const hit = m.links[1][c1].find(([j]) => m.cols[2][j].type === 'loot');
+      if (hit) run = { ...newRun(seed), col: 2, node: hit[0], path: [0, c1, hit[0]], station: 2, mist: -1 };
+    }
+  }
   // 0.78 測試網址：tdrive=檔位（0 慢、1 中、2 快）：從開車的那一段開始（開往下一欄的第一站）
   if (params.has('tdrive')) {
     run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
@@ -761,8 +772,11 @@ function onTrainStation() {
   if (D) {
     // 0.78 開車了
     const g = gearOf(world.zm.train);
-    hud.toast(`開車了：開往${D.toName}（${g.name}速，大約 ${Math.ceil(driveLeft(world.zm.train))} 秒）　F 把扒窗戶的殭屍踹下去　平車前面的拉桿按 E 換檔`, '#f0c070', 6);
-  } else if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}`, st.misty ? '#ff9a70' : '#f0a070', 4);
+    if (D.horde) hud.toast(`屍潮！鐵軌上都是殭屍，只能慢慢開到${D.toName}（大約 ${Math.ceil(driveLeft(world.zm.train))} 秒）　F 把扒窗戶的殭屍踹下去`, '#ff7a60', 6);
+    else hud.toast(`開車了：開往${D.toName}（${g.name}速，大約 ${Math.ceil(driveLeft(world.zm.train))} 秒）　F 把扒窗戶的殭屍踹下去　平車前面的拉桿按 E 換檔`, '#f0c070', 6);
+  } else if (world.zm?.train?.loot) hud.toast(`搜刮站：${st.name}　${LOOT_STATION.time} 秒後火車就走（汽笛響了快回來）。生活車廂下面的門按 E 開；煤袋、木板帶回車上就放下`, '#f0c070', 7);
+  else if (st?.type === 'horde') hud.toast(`撐過屍潮了！在${st.name}喘口氣：每個人選一個獎勵，再投票選下一站`, '#7af098', 5);
+  else if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}`, st.misty ? '#ff9a70' : '#f0a070', 4);
   if (state === 'playing' && !world.player.dead) input.requestLock();
 }
 
@@ -770,10 +784,12 @@ function onTrainStation() {
 function localNextStation() {
   const old = world;
   const run = nextWorldRun(old); // 0.78：站 → 開車 → 下一站
+  const dropped = leftBehind(old, old.player); // 0.79 搜刮站：開車的時候不在車上
   world = createWorld(stationSeed(run), null, { map: TRAIN_MAP, run, players: 0 });
-  world.player = addPlayer(world, { name: old.player.name, trainRec: { ...personOf(old.player), wake: !run.drive } });
+  world.player = addPlayer(world, { name: old.player.name, trainRec: { ...personOf(old.player), wake: !run.drive, ...(dropped ? { dead: true } : {}) } });
   placeAt(world, world.player, keepSpot(old.player)); // 站在原地
   world.events.length = 0;
+  if (dropped) world.events.push({ type: 'tleft', id: world.player.id });
   onTrainStation();
 }
 

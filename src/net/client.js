@@ -529,6 +529,12 @@ function applyZombies(world, z) {
       T.drive.done = Math.max(0, Math.min(T.drive.dist, num(dv[1], T.drive.done)));
       T.drive.crawl = dv[2] === 1;
     }
+    // 0.79 搜刮站：還有幾秒火車就走、汽笛響了沒
+    const lv = z.tn[11];
+    if (T.loot && Array.isArray(lv)) {
+      T.loot.left = Math.max(0, Math.min(999, num(lv[0], T.loot.left)));
+      T.loot.whistled = lv[1] === 1;
+    }
   }
   // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火、等級（不認得：1）
   zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => {
