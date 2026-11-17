@@ -91,7 +91,8 @@ const S = {
   zdog: { x: 'pos', y: 'pos' },
   zroundEnd: { round: 'n', sp: 'spKind', train: 'bool', last: 'bool' }, // sp：剛結束的是哪一種特殊回合　last：火車模式這一站的最後一波（守住了）
   tvoted: { c: 'n', u: 'bool', cost: 'n', crawl: 'bool', rest: 'bool' }, // 火車模式（0.77）：投票決定了（u：大家都一樣；不然是抽的）
-  treward: { fuel: 'n', wood: 'n', ammo: 'n', supply: 'bool' }, // 火車模式（0.77）：守住一站撿到的、補給站拿到的
+  treward: { fuel: 'n', wood: 'n', supply: 'bool' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的
+  tpick: { ground: 'bool', auto: 'bool', id: 'id', k: 'n', n: 'n' }, // 火車模式（0.77.1）：獎勵畫面誰選了什麼
   zover: { won: 'n', round: 'n', train: 'bool' },
   zpts: { id: 'id', n: 'pts' },
   zboard: { x: 'pos', y: 'pos', n: 'n', fix: 'bool' },

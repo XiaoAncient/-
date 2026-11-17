@@ -418,6 +418,12 @@ export function trainRejoin(world, p, rec = null) {
   if (!g) return;
   T.gone.delete(p.name);
   applyPerson(world, p, g, g.wake === true);
+  // 0.77.1：獎勵畫面還沒選的，跟著換到新的編號
+  for (const [id, r] of Object.entries(T.rewards ?? {})) {
+    if (r.name !== p.name || world.players.some((q) => q.id === Number(id) && !q.result)) continue; // 還在的人（名字一樣）的不動
+    T.rewards[p.id] = r;
+    delete T.rewards[id];
+  }
 }
 
 // 火車模式的開局裝備：老舊手槍＋子彈、生鏽小刀、小背包、繃帶、夾板（data/train.js 的 TRAIN_KIT）

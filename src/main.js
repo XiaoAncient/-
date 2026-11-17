@@ -21,7 +21,7 @@ import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
 import { TrainUi } from './ui/trainui.js';
-import { trainVote, nextRun, personOf, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
+import { trainVote, trainPick, stationWin, nextRun, personOf, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
 import { buildIcons } from './render/icons.js';
@@ -187,6 +187,13 @@ const trainUi = new TrainUi(stage, {
     if (mode === 'net' && net) net.sendVote(c);
     else trainVote(world, world.player.id, c);
     sound.ui('click');
+  },
+  // 0.77.1 獎勵畫面：選第幾個
+  onPick: (i) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendPick(i);
+    else trainPick(world, world.player.id, i);
+    sound.ui('ok');
   },
 });
 shop.onSay = (bad) => sound.ui(bad ? 'err' : 'ok'); // 商人、工作檯做完一件事：成功、不行的聲音
@@ -2083,9 +2090,16 @@ function runAutotest() {
       world.events.length = 0; // 先跑的這段不要播（受傷的紅光、聲音）
     }
     // 0.77 火車模式：tphase=route／rest／depart 直接跳到那個階段（看路線圖、休息站、開車倒數）；tvote=1 自己先投第一個
+    //   0.77.1：tphase=reward 剛守住這一站（獎勵畫面）；tpick=第幾個 自己先選
     if (world.zm?.train && params.has('tphase')) {
       const T = world.zm.train;
-      T.phase = params.get('tphase');
+      if (params.get('tphase') === 'reward') {
+        for (const e of world.entities) if (e.horde) e.despawn = true;
+        stationWin(world);
+        T.phase = 'route';
+        world.events.length = 0;
+        if (params.has('tpick')) trainPick(world, p.id, Number(params.get('tpick')));
+      } else T.phase = params.get('tphase');
       world.zm.state = 'calm';
       if (T.phase === 'depart') Object.assign(T, { next: nextChoices(T.run)[0]?.node ?? 0, timer: 4 });
       if (params.get('tvote') === '1') T.votes[p.id] = T.phase === 'rest' ? 1 : nextChoices(T.run)[0]?.node ?? 0;
@@ -2230,7 +2244,7 @@ function runAutotest() {
         steps++;
       }
     }
-    hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile ? profile.money : null, quick: profile ? profile.quickbar : null });
+    hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile && !world.zm ? profile.money : null, quick: profile ? profile.quickbar : null });
     if (world.zm?.train) trainUi.update(world); // 0.77 火車模式：路線圖、投票（自動測試只畫一幀，這裡直接畫）
     // testpanel=items、enemies、self、zstart（殭屍模式的測試：zombie、zguns）：打開測試面板的那一頁
     if (params.has('testpanel') && world.test) {

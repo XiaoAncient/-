@@ -24,7 +24,7 @@ import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM } from '../data/train.js';
-import { publicRun, nextRun, nextPeople, stationSeed, trainVote, TRAIN_PHASES, personOf, uniqueName } from '../sim/trainrun.js';
+import { publicRun, nextRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName } from '../sim/trainrun.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
@@ -60,7 +60,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['tvoted', 'treward', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const GLOBAL_EVENTS = new Set(['tvoted', 'treward', 'tpick', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine']);
 
 export class GameHost {
@@ -199,6 +199,9 @@ export class GameHost {
     } else if (msg.t === 'vote') {
       // 火車模式（0.77）：投票（路線、休息站）。不合規矩的票（不是投票的時候、去不了的站）不理，不算違規
       if (this.world.zm?.train && sess.id !== null) trainVote(this.world, sess.id, msg.c);
+    } else if (msg.t === 'pick') {
+      // 火車模式（0.77.1）：獎勵畫面選一個（不合規矩的不理）
+      if (this.world.zm?.train && sess.id !== null) trainPick(this.world, sess.id, msg.i);
     } else if (msg.t === 'bye') {
       this.disconnect(sess);
       sess.close();
@@ -929,7 +932,9 @@ function encodeZombies(world) {
     op: ot ? ot.pies.slice(0, 16).map((q) => [r3(q.x), r3(q.y)]) : null,
     ol: ot && ot.lamp ? [r3(ot.lamp.x), r3(ot.lamp.y), ot.lamp.cx, ot.lamp.cy] : null,
     // 火車模式（0.76）：第幾波、一共幾波、全隊的木板；0.77：進行到哪裡、燃料、霧在第幾欄、開車倒數、投票（[玩家編號, 選項]）、決定去哪一站
-    tn: zm.train ? [zm.train.wave, zm.train.waves, zm.train.wood, TRAIN_PHASES.indexOf(zm.train.phase), zm.train.run.fuel, zm.train.run.mist, r3(zm.train.timer), Object.entries(zm.train.votes).slice(0, 8).map(([id, c]) => [Number(id), c]), zm.train.next ?? -1] : null,
+    tn: zm.train ? [zm.train.wave, zm.train.waves, zm.train.wood, TRAIN_PHASES.indexOf(zm.train.phase), zm.train.run.fuel, zm.train.run.mist, r3(zm.train.timer), Object.entries(zm.train.votes).slice(0, 8).map(([id, c]) => [Number(id), c]), zm.train.next ?? -1,
+      // 0.77.1 獎勵畫面：[玩家編號, 死了, 多一個繃帶, 選了第幾個（-1 還沒選）, [[種類, 數量], ...]]
+      Object.entries(zm.train.rewards ?? {}).slice(0, 8).map(([id, r]) => [Number(id), r.dead ? 1 : 0, r.bandage ? 1 : 0, r.pick ?? -1, r.opts.map((o) => [REWARD_KINDS.indexOf(o.k), o.n])])] : null,
   };
 }
 

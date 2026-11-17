@@ -112,7 +112,7 @@ export const TRAIN_KIT = { gun: 'pistol_old', ammo: 45, melee: 'melee_knife', ba
 // 路線圖（像殺戮尖塔，橫著往右走）：cols 欄（第 0 欄是起點、最後一欄是終點站），中間每一欄 2～4 站
 //   startGap：霧一開始在火車後面幾站（每開一站霧也前進一站；睡覺、沒燃料慢慢開會被追近）
 //   fuel：一開始的燃料（每段路燒 1～2；不夠就慢慢開，霧多前進 crawlMist）
-//   win：守住一站之後在站上撿到的（全隊的燃料、木板；每個活著的人一些子彈，用手上那把槍的口徑；有機率多一個繃帶）
+//   win：守住一站之後全隊拿到的燃料、木板（0.77.1：每個人另外在獎勵畫面選一個，見 REWARD）
 //   supply：補給站拿到的；rest：休息站的「休息」全隊回幾成生命（「睡覺」回滿，霧多前進 sleepMist）
 //   depart：投票決定之後幾秒開車
 export const ROUTE = {
@@ -121,7 +121,7 @@ export const ROUTE = {
   fuel: 8,
   crawlMist: 2,
   sleepMist: 1,
-  win: { fuel: 1, wood: 2, ammo: [25, 35], bandage: 0.3 },
+  win: { fuel: 1, wood: 2 },
   supply: { fuel: 4, wood: 3 },
   rest: { heal: 0.5 },
   depart: 6,
@@ -135,3 +135,31 @@ export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', su
 export const LINES = [
   { name: '林場線', start: '林場站', end: '舊礦場站', names: ['北溪站', '黑沼站', '伐木場', '吊橋站', '山腳站', '白石鎮', '紅葉站', '霧谷站', '松嶺站', '石橋站', '老街站', '礦工村', '水壩站', '舊驛站', '竹林站', '鷹嘴站', '雲杉站', '炭窯站', '十字站', '溫泉站', '野薑站', '鐵橋站', '茶園站', '風口站', '梅林站', '杉林站', '磚窯站', '鹽田站', '水車站', '沙洲站', '蘆葦站', '楓橋站'] },
 ];
+
+// 0.77.1 獎勵畫面：守住一站之後，每個活著的人選一個（大家看得到誰選了什麼）
+//   第一個一定是子彈 ammo 發（手上那把槍的口徑）；第二個從 second 抽一種（繃帶，或給全隊的木板、燃料）；
+//   third 的機率多一個第三選項（從 thirdPool 抽：夾板、大盒子彈、急救包、腎上腺素）
+//   死掉的人不能選、沒有子彈：deadBandage 的機率醒來時身上多一個繃帶
+//   開車的時候還沒選的：自動拿子彈
+//   兩個人一段（大約 5 場）大約拿到：繃帶 3、夾板 1、急救包 0.75、腎上腺素 0.4（對得上企劃書的稀有度）
+export const REWARD = {
+  ammo: [25, 35],
+  second: [['bandage', 0.4], ['wood', 0.3], ['fuel', 0.3]],
+  wood: 2,
+  fuel: 1,
+  third: 0.3,
+  thirdPool: [['splint', 0.35], ['bigammo', 0.25], ['firstaid', 0.25], ['adrenaline', 0.15]],
+  bigAmmo: [50, 70],
+  deadBandage: 0.5,
+};
+// 獎勵的名字（介面用）：team 是給全隊的
+export const REWARD_INFO = {
+  ammo: { name: '子彈', unit: '發', desc: '手上那把槍的子彈' },
+  bandage: { name: '繃帶', unit: '個', desc: '止血，慢慢回 15 生命' },
+  wood: { name: '全隊木板', unit: '塊', desc: '釘窗戶用（大家共用）', team: true },
+  fuel: { name: '全隊燃料', unit: '', desc: '開車用（大家共用）', team: true },
+  splint: { name: '夾板', unit: '個', desc: '治好骨折' },
+  bigammo: { name: '大盒子彈', unit: '發', desc: '手上那把槍的子彈（很多）' },
+  firstaid: { name: '急救包', unit: '個', desc: '止血，馬上回 35 生命' },
+  adrenaline: { name: '腎上腺素', unit: '個', desc: '回 20 生命、體力回滿，20 秒內跑不累' },
+};

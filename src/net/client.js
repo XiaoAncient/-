@@ -10,7 +10,7 @@ import { ENEMIES } from '../data/enemies.js';
 import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
-import { cleanRun, TRAIN_PHASES } from '../sim/trainrun.js';
+import { cleanRun, TRAIN_PHASES, REWARD_KINDS } from '../sim/trainrun.js';
 import { ROUTE } from '../data/train.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
@@ -513,6 +513,14 @@ function applyZombies(world, z) {
     for (const v of Array.isArray(z.tn[7]) ? z.tn[7].slice(0, 8) : []) if (Array.isArray(v) && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[1] >= 0 && v[1] < 8) T.votes[v[0]] = v[1];
     const nx = int(z.tn[8], -1);
     T.next = nx >= 0 && nx < 8 ? nx : null;
+    // 0.77.1 獎勵畫面：每個人的選項、選了哪一個
+    T.rewards = {};
+    for (const r of Array.isArray(z.tn[9]) ? z.tn[9].slice(0, 8) : []) {
+      if (!Array.isArray(r) || !Number.isInteger(r[0])) continue;
+      const opts = (Array.isArray(r[4]) ? r[4].slice(0, 3) : []).filter((o) => Array.isArray(o) && Number.isInteger(o[0]) && REWARD_KINDS[o[0]] && Number.isInteger(o[1])).map((o) => ({ k: REWARD_KINDS[o[0]], n: Math.max(0, Math.min(999, o[1])) }));
+      const pick = int(r[3], -1);
+      T.rewards[r[0]] = { dead: r[1] === 1, bandage: r[2] === 1, pick: pick >= 0 && pick < opts.length ? pick : null, opts };
+    }
   }
   // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火、等級（不認得：1）
   zm.turrets = (Array.isArray(z.tu) ? z.tu : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0]) && isNum(k[1]) && isNum(k[2])).slice(0, 8).map((k) => {
@@ -1043,6 +1051,11 @@ export class NetClient {
     this.sentAt[q % 128] = performance.now();
     this.ws.send(JSON.stringify({ t: 'in', i: cmd, q, a: this.sn }));
     return q;
+  }
+
+  // 火車模式（0.77.1）：獎勵畫面選第幾個
+  sendPick(i) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(i)) this.ws.send(JSON.stringify({ t: 'pick', i }));
   }
 
   // 火車模式（0.77）：投票（路線：下一欄第幾站；休息站：0 休息、1 睡覺）

@@ -2819,3 +2819,106 @@ body.ui-open #screen {
   margin: 0.2em;
   border: 1px solid #000;
 }
+
+/* 0.77.1 火車模式的獎勵畫面 */
+.train-ui .tu-map[hidden],
+.train-ui .tu-reward[hidden],
+.train-ui .tu-switch[hidden] {
+  display: none;
+}
+
+.train-ui .tu-reward {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--s) * 4px);
+  padding: calc(var(--s) * 4px) 0;
+}
+
+.train-ui .tu-team {
+  color: #9ad08a;
+  font-size: 1.1em;
+}
+
+.train-ui .tu-cards {
+  display: flex;
+  gap: calc(var(--s) * 5px);
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.train-ui .tu-card {
+  position: relative;
+  min-width: 10em;
+  min-height: 5em;
+  padding: 0.6em 1em;
+  border-color: #c8a050;
+  text-align: center;
+}
+
+.train-ui .tu-card.team {
+  border-color: #6aa84a;
+}
+
+.train-ui .tu-card:hover:not(:disabled) {
+  background: #3a3226;
+}
+
+.train-ui .tu-card:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.train-ui .tu-card.picked {
+  opacity: 1;
+  background: #4a3e22;
+  border-color: #ffd060;
+  border-width: 2px;
+}
+
+.train-ui .tu-card-name {
+  font-size: 1.2em;
+  color: #ffd060;
+}
+
+.train-ui .tu-card.team .tu-card-name {
+  color: #9ad08a;
+}
+
+.train-ui .tu-card-desc {
+  font-size: 0.8em;
+  color: #c8c0a8;
+  margin-top: 0.3em;
+}
+
+.train-ui .tu-card-tag {
+  position: absolute;
+  top: -0.7em;
+  right: 0.5em;
+  font-size: 0.75em;
+  padding: 0 0.4em;
+  background: #8a5aa8;
+  color: #fff;
+}
+
+.train-ui .tu-note {
+  color: #ff9a70;
+}
+
+.train-ui .tu-mates {
+  font-size: 0.9em;
+  color: #c8c0a8;
+  text-align: center;
+}
+
+.train-ui .tu-nav {
+  display: flex;
+  gap: calc(var(--s) * 4px);
+}
+
+.train-ui .tu-switch {
+  padding: 0.2em 1em;
+  border-color: #c8a050;
+  color: #ffd060;
+}

@@ -163,7 +163,7 @@ test('休息站：休息全隊回五成生命；睡覺回滿、霧追近一站�
   assert.equal(s.zm.train.phase, 'route');
 });
 
-test('守住一站：撿到燃料、木板（加在打完剩下的木板上）、每個活著的人一些子彈；接著投票；終點站守住就通關', () => {
+test('守住一站：撿到燃料、木板（加在打完剩下的木板上）；每個人的獎勵等獎勵畫面選（0.77.1）；接著投票；終點站守住就通關', () => {
   const w = createWorld(9, null, { map: TRAIN_MAP, players: 2 });
   const [a, b] = w.players;
   const before = ammo(a);
@@ -173,7 +173,9 @@ test('守住一站：撿到燃料、木板（加在打完剩下的木板上）�
   assert.equal(w.zm.train.phase, 'route');
   assert.equal(w.zm.train.wood, 3 + ROUTE.win.wood);
   assert.equal(w.zm.train.run.fuel, ROUTE.fuel + ROUTE.win.fuel);
-  assert.ok(ammo(a) >= before + ROUTE.win.ammo[0] && ammo(a) <= before + ROUTE.win.ammo[1], '活著的人撿到子彈');
+  assert.equal(ammo(a), before, '子彈不是直接給（0.77.1 獎勵畫面自己選）');
+  assert.equal(w.zm.train.rewards[a.id].opts[0].k, 'ammo');
+  assert.equal(w.zm.train.rewards[b.id].dead, true);
   assert.equal(b.dead, true, '死掉的人這一站還是死的（下一站醒來）');
   assert.equal(w.zm.over, null, '有人死了也不是全滅');
   // 終點站
@@ -229,6 +231,15 @@ test('伺服器換站：守住 → 大家投票 → 開車 → 房主換世界�
     for (const e of w1.entities) if (e.horde && !e.dead && w1.time - (e.bornT ??= w1.time) > 2) dealDamage(w1, e, 1e6, pa, { name: '測試', rarity: 'common' }, { bleed: 0 });
   }
   assert.equal(w1.zm.train.phase, 'route');
+  // 0.77.1 獎勵畫面：A 選第一個（子彈）；B 死了沒得選
+  const before = ammo(pa);
+  const offer = w1.zm.train.rewards[pa.id].opts[0];
+  a.say({ t: 'pick', i: 0 });
+  b.say({ t: 'pick', i: 0 });
+  tick();
+  assert.equal(ammo(pa), before + offer.n, 'A 選了子彈');
+  assert.equal(w1.zm.train.rewards[pa.id].pick, 0);
+  assert.equal(w1.zm.train.rewards[pb.id].pick, null, '死掉的人不能選');
   const aAmmo = ammo(pa);
   // 房主送了投票的狀態（tn；畫面狀態每 2 步送一次）
   tick(2);

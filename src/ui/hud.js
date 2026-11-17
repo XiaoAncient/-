@@ -5,7 +5,8 @@ import { maxPagers, inRestricted, litAt } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM } from '../data/train.js';
+import { TM, REWARD_INFO } from '../data/train.js';
+import { REWARD_KINDS } from '../sim/trainrun.js';
 import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
 import { faceUrl } from '../render/otfaces.js';
 
@@ -413,8 +414,14 @@ export class Hud {
   zombieEvent(ev, world) {
     const p = world.player;
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
-    else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！在站上撿東西，接著投票選下一站（M 打開路線圖）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
-    else if (ev.type === 'treward') this.toast(`${ev.supply ? '補給站' : '撿到'}：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.ammo ? `、子彈 +${ev.ammo} 左右` : ''}`, '#9ad08a', 3);
+    else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
+    else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}；每個人選一個獎勵`, '#9ad08a', 3);
+    else if (ev.type === 'tpick' && REWARD_KINDS[ev.k] && (!ev.auto || ev.id === p.id)) { // 0.77.1 獎勵畫面：誰選了什麼（隊友自動拿的不跳）
+      const info = REWARD_INFO[REWARD_KINDS[ev.k]];
+      const what = `${info.name} +${ev.n}${info.unit}`;
+      const who = world.byId.get(ev.id)?.name ?? (world.team ?? []).find((q) => q.id === ev.id)?.name ?? '隊友';
+      this.toast(ev.id === p.id ? `${ev.auto ? '沒選獎勵：自動拿了' : '你拿到'} ${what}${ev.ground ? '（背包滿了：放在腳邊地上）' : ''}` : `${who} 選了 ${what}`, '#9ad08a', 2.5);
+    }
     else if (ev.type === 'tvoted') this.toast(ev.rest ? (ev.c === 1 ? '決定睡覺：全隊回滿，霧追近了一站' : '決定休息：全隊回五成生命') : `${ev.u ? '大家都選一樣的' : '意見不一樣：抽籤決定'}，開車了${ev.crawl ? '（燃料不夠：慢慢開，霧追近了）' : `（燒了 ${ev.cost} 燃料）`}`, ev.crawl ? '#ff9a70' : '#f0a070', 3);
     else if (ev.type === 'zover' && ev.train) this.toast(ev.won ? '守住了！' : '全隊倒下了', ev.won ? '#7af098' : '#e0302a', 3);
     else if (ev.type === 'zround') {

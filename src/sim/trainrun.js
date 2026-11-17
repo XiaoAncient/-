@@ -1,7 +1,8 @@
 import { Rng } from './rng.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
-import { makeItem } from './inventory.js';
-import { TM, ROUTE, LINES, NODE_NAMES } from '../data/train.js';
+import { makeItem, addItem } from './inventory.js';
+import { dropToGround } from './containers.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT } from '../data/train.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -195,6 +196,7 @@ export function trainVote(world, id, c) {
 // 每一步：大家都投了就決定；開車倒數
 export function trainPhaseTick(world, dt) {
   const T = world.zm.train;
+  if (T.phase === 'depart' || T.phase === 'done') autoPick(world); // 開車倒數時才回來的人：沒得選了，直接拿子彈（拿過的不會再拿）
   if (T.phase === 'supply') {
     stationSupply(world); // 補給站：到站就拿（只有房主、單人跑這裡；加入的人看房主送來的數字）
     T.phase = 'route';
@@ -209,6 +211,7 @@ export function trainPhaseTick(world, dt) {
     return;
   }
   if (T.phase !== 'route' && T.phase !== 'rest') return;
+  if (T.phase === 'route') syncRewards(world);
   const vs = voters(world);
   if (!vs.length || !vs.every((p) => Number.isInteger(T.votes[p.id]))) return;
   const picks = vs.map((p) => T.votes[p.id]);
@@ -236,6 +239,7 @@ export function trainPhaseTick(world, dt) {
   T.phase = 'depart';
   T.timer = ROUTE.depart;
   world.events.push({ type: 'tvoted', c, u: same, cost: o.cost, crawl });
+  autoPick(world); // 0.77.1：還沒選獎勵的自動拿子彈（提示放在「開車了」後面，背包滿了才看得到）
 }
 
 // 休息站：0 休息（全隊回五成）、1 睡覺（全隊回滿，霧追近一站）
@@ -248,7 +252,36 @@ function restChoice(world, c) {
   if (c === 1) run.mist = Math.min(run.col, run.mist + ROUTE.sleepMist);
 }
 
-// 守住一站：站上撿到的（全隊的燃料、木板；活著的人一些子彈、有機率多一個繃帶）
+// 獎勵的種類（連線送的是第幾個）
+export const REWARD_KINDS = ['ammo', 'bandage', 'wood', 'fuel', 'splint', 'bigammo', 'firstaid', 'adrenaline'];
+const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline' };
+
+function weighted(rng, pool) {
+  let x = rng.float() * pool.reduce((s, [, w]) => s + w, 0);
+  for (const [k, w] of pool) if ((x -= w) < 0) return k;
+  return pool[pool.length - 1][0];
+}
+
+// 一個人的選項：子彈（一定有）、第二個（繃帶或全隊的木板、燃料）、有機率第三個
+export function rollOffer(rng) {
+  const opts = [{ k: 'ammo', n: rng.int(REWARD.ammo[0], REWARD.ammo[1]) }];
+  const second = weighted(rng, REWARD.second);
+  opts.push({ k: second, n: second === 'wood' ? REWARD.wood : second === 'fuel' ? REWARD.fuel : 1 });
+  if (rng.float() < REWARD.third) {
+    const t = weighted(rng, REWARD.thirdPool);
+    opts.push({ k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 });
+  }
+  return opts;
+}
+
+// 手上那把槍（拿著近戰武器就看副武器、主武器）的子彈
+function gunAmmo(p) {
+  const gun = p.weapons[p.slot === 0 || p.slot === 1 ? p.slot : 1] ?? p.weapons[1] ?? p.weapons[0];
+  return defaultAmmo(WEAPONS[gun && WEAPONS[gun.id] ? gun.id : TRAIN_KIT.gun].caliber, 1); // 兩把槍都丟了：拿老舊手槍的子彈
+}
+
+// 守住一站（0.77.1）：全隊的燃料、木板直接加上去；每個活著的人抽 2～3 個選項（獎勵畫面選一個）；
+// 死掉的人沒有選項，有機率醒來時身上多一個繃帶（現在就放進他身上，換站帶過去）
 export function stationWin(world) {
   const T = world.zm.train;
   const W = ROUTE.win;
@@ -256,22 +289,67 @@ export function stationWin(world) {
   T.wood += W.wood; // 戰鬥中用掉的木板已經扣在 T.wood 了
   T.run.wood = T.wood;
   const rng = world.zm.rng;
-  const got = [];
+  T.rewards = {};
   for (const p of world.players) {
-    if (p.dead || p.result) continue;
-    const gun = p.weapons[p.slot === 0 || p.slot === 1 ? p.slot : 1] ?? p.weapons[1] ?? p.weapons[0];
-    const ammoId = gun && WEAPONS[gun.id] ? defaultAmmo(WEAPONS[gun.id].caliber, 1) : null;
-    if (ammoId) {
-      const n = rng.int(W.ammo[0], W.ammo[1]);
-      addStack(world, p, ammoId, n);
-      got.push([p.id, n]);
-    }
+    if (p.result) continue;
+    T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
+    if (p.dead) deadReward(world, p, T.rewards[p.id]);
+    else T.rewards[p.id].opts = rollOffer(rng);
   }
-  if (rng.float() < W.bandage) {
-    const live = world.players.filter((p) => !p.dead && !p.result);
-    if (live.length) addStack(world, live[rng.int(0, live.length - 1)], 'med_bandage', 1);
+  world.events.push({ type: 'treward', fuel: W.fuel, wood: W.wood });
+}
+
+// 死掉的人的獎勵：沒有選項，一半機率醒來多一個繃帶（現在就放進身上）
+function deadReward(world, p, r) {
+  r.dead = true;
+  r.opts = [];
+  r.pick = null;
+  r.bandage = world.zm.rng.float() < REWARD.deadBandage;
+  if (r.bandage) addStack(world, p, 'med_bandage', 1);
+}
+
+// 打完之後才死掉的人（倒地沒被扶起來、死著回來）：還沒選的獎勵換成死掉的
+function syncRewards(world) {
+  for (const [id, r] of Object.entries(world.zm.train.rewards ?? {})) {
+    if (r.dead || r.pick !== null) continue;
+    const p = world.players.find((q) => q.id === Number(id) && !q.result);
+    if (p?.dead) deadReward(world, p, r);
   }
-  world.events.push({ type: 'treward', fuel: W.fuel, wood: W.wood, ammo: got.length ? got[0][1] : 0 });
+}
+
+// 選一個獎勵（i：第幾個選項）。選過了、死了、倒地、不是自己的、開車了（auto：開車時自動拿的）：不算
+export function trainPick(world, id, i, auto = false) {
+  const T = world.zm?.train;
+  const r = T?.rewards?.[id];
+  if (!r || r.dead || r.pick !== null || !Number.isInteger(i) || i < 0 || i >= r.opts.length) return false;
+  if (!auto && T.phase !== 'route') return false;
+  const p = world.players.find((q) => q.id === id && !q.result && !q.dead);
+  if (!p || (p.downed && !auto)) return false; // 倒地的時候不能選（最後一搏借來的子彈會被疊進去、扶起來就沒了）
+  const o = r.opts[i];
+  let ground = false;
+  if (o.k === 'ammo' || o.k === 'bigammo') {
+    const ammoId = gunAmmo(p);
+    if (ammoId) ground = addStack(world, p, ammoId, o.n);
+  } else if (o.k === 'wood') {
+    T.wood += o.n;
+    T.run.wood = T.wood;
+  } else if (o.k === 'fuel') T.run.fuel += o.n;
+  else ground = addStack(world, p, REWARD_ITEM[o.k], o.n);
+  r.pick = i;
+  world.events.push({ type: 'tpick', id, k: REWARD_KINDS.indexOf(o.k), n: o.n, ground, auto });
+  return true;
+}
+
+// 開車的時候還沒選的：自動拿第一個（子彈）。這時候還倒著的人下一站算死掉醒來：換成死掉的獎勵
+// （開車倒數、換站前才回來的人：trainPhaseTick 每一步都看一次）
+export function autoPick(world) {
+  for (const [id, r] of Object.entries(world.zm.train.rewards ?? {})) {
+    if (r.dead || r.pick !== null) continue;
+    const p = world.players.find((q) => q.id === Number(id) && !q.result);
+    if (!p) continue;
+    if (p.dead || p.downed) deadReward(world, p, r);
+    else trainPick(world, p.id, 0, true);
+  }
 }
 
 // 補給站：到站就拿
@@ -281,25 +359,21 @@ export function stationSupply(world) {
   T.run.fuel += S.fuel;
   T.wood += S.wood;
   T.run.wood = T.wood;
-  world.events.push({ type: 'treward', fuel: S.fuel, wood: S.wood, ammo: 0, supply: true });
+  world.events.push({ type: 'treward', fuel: S.fuel, wood: S.wood, supply: true });
 }
 
+// 放進背包（能疊的先疊）；背包滿了放不下的放在腳邊地上（回傳 true）
 function addStack(world, p, id, n) {
   const max = ITEMS[id].stack ?? 1;
-  for (const it of p.inv) {
-    if (n <= 0) break;
-    if (it.id !== id || it.n >= max) continue;
-    const k = Math.min(max - it.n, n);
-    it.n += k;
-    n -= k;
-  }
+  let dropped = false;
   while (n > 0) {
     const k = Math.min(max, n);
     const it = makeItem(world, id, k);
     it.n = k;
-    p.inv.push(it);
     n -= k;
+    if (addItem(world, p, it) > 0 && dropToGround(world, p.x, p.y, it)) dropped = true;
   }
+  return dropped;
 }
 
 // 換站：下一站的旅程（每個人的東西另外照名字帶過去，見 nextPeople）

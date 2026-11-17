@@ -1,36 +1,49 @@
-// 火車模式的路線圖、投票（0.77）：蓋在遊戲畫面上的面板。
+// 火車模式的路線圖、投票、獎勵畫面（0.77、0.77.1）：蓋在遊戲畫面上的面板。
+//   獎勵畫面（守住一站之後）：全隊拿到的燃料、木板；每個人選一個（2～3 張選項卡）；隊友選了什麼
 //   route：路線圖，點下一欄可以去的站就是投票（要等每個人都投了才會走）；rest：休息站的兩個選項；depart：決定了，開車倒數
-//   每一站進到這些階段時自動打開；M 打開／關掉（ESC 也可以關），關掉之後還是可以在車上走動、補木板、包紮
+//   每一站進到這些階段時自動打開（打完先看獎勵）；M 打開／關掉（ESC 也可以關），關掉之後還是可以在車上走動、補木板、包紮
 //   一律用 textContent 畫字（名字是別人送來的）
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName } from '../sim/trainrun.js';
+import { ROUTE, REWARD_INFO } from '../data/train.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const optText = (o) => `${REWARD_INFO[o.k]?.name ?? ''} +${o.n}${REWARD_INFO[o.k]?.unit ?? ''}`;
+
 export class TrainUi {
-  constructor(root, { onVote }) {
+  constructor(root, { onVote, onPick }) {
     this.onVote = onVote;
-    this.el = document.createElement('div');
-    this.el.className = 'train-ui';
+    this.onPick = onPick;
+    this.el = el('div', 'train-ui');
     this.el.hidden = true;
-    this.title = document.createElement('div');
-    this.title.className = 'tu-title';
-    this.canvas = document.createElement('canvas');
+    this.title = el('div', 'tu-title');
+    this.canvas = el('canvas', 'tu-map');
     this.canvas.width = RW;
     this.canvas.height = RH;
-    this.canvas.className = 'tu-map';
-    this.rest = document.createElement('div');
-    this.rest.className = 'tu-rest';
-    this.status = document.createElement('div');
-    this.status.className = 'tu-status';
-    const close = document.createElement('button');
-    close.className = 'small';
-    close.textContent = '先在車上整理（M 再打開）';
+    this.reward = el('div', 'tu-reward');
+    this.rest = el('div', 'tu-rest');
+    this.status = el('div', 'tu-status');
+    const nav = el('div', 'tu-nav');
+    this.switchBtn = el('button', 'tu-switch');
+    this.switchBtn.addEventListener('click', () => {
+      this.view = this.view === 'reward' ? 'map' : 'reward';
+      this.rewardKey = '';
+    });
+    const close = el('button', 'small', '先在車上整理（M 再打開）');
     close.addEventListener('click', () => this.close());
-    this.el.append(this.title, this.canvas, this.rest, this.status, close);
+    nav.append(this.switchBtn, close);
+    this.el.append(this.title, this.canvas, this.reward, this.rest, this.status, nav);
     root.append(this.el);
     this.ctx = this.canvas.getContext('2d');
     this.open = false;
     this.autoKey = '';
+    this.view = 'map';
     this.hover = -1;
     this.world = null;
     const toMap = (e) => {
@@ -56,6 +69,9 @@ export class TrainUi {
     this.open = false;
     this.autoKey = '';
     this.hover = -1;
+    this.view = 'map';
+    this.rewardKey = '';
+    this.restKey = '';
     this.el.hidden = true;
   }
 
@@ -76,7 +92,12 @@ export class TrainUi {
     return Boolean(T) && !this.world.zm.over && (T.phase === 'route' || T.phase === 'rest' || T.phase === 'depart');
   }
 
-  // 每一幀（main.js）：要不要打開、畫路線圖、投票的狀況
+  // 這一站有沒有獎勵畫面（守住了、還在選路線的時候）
+  hasReward(T) {
+    return T.phase === 'route' && T.rewards && Object.keys(T.rewards).length > 0;
+  }
+
+  // 每一幀（main.js）：要不要打開、畫路線圖、獎勵、投票的狀況
   update(world) {
     this.world = world;
     const T = world.zm?.train;
@@ -86,30 +107,47 @@ export class TrainUi {
     }
     const key = `${T.run.seed}:${T.run.station}:${T.phase}`; // 新的一趟（種子不一樣）也會自動打開
     if (key !== this.autoKey) {
-      this.autoKey = key; // 進到新的階段：自動打開
+      this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵）
       this.open = true;
+      this.view = this.hasReward(T) ? 'reward' : 'map';
+      this.rewardKey = '';
     }
+    if (!this.hasReward(T)) this.view = 'map';
     this.el.hidden = !this.open;
     if (!this.open) return;
     const people = voters(world);
     const color = (id) => PLAYER_COLORS[colorOf(people.find((q) => q.id === id)?.color ?? 0)].css;
-    const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
-    drawRouteMap(this.ctx, {
-      run: T.run, choosing: T.phase === 'route', next: T.phase === 'depart' ? T.next : null,
-      votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood,
-    });
-    // 標題、休息站的兩個選項、投票的狀況
     const here = T.station;
-    const title = T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
-      : T.phase === 'depart' ? '開車了'
-        : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;
+    const showReward = this.view === 'reward';
+    this.canvas.hidden = showReward;
+    this.reward.hidden = !showReward;
+    this.switchBtn.hidden = !this.hasReward(T);
+    const sw = showReward ? '選下一站 →' : '← 看獎勵';
+    if (this.switchBtn.textContent !== sw) this.switchBtn.textContent = sw;
+    if (showReward) this.renderReward(T, people, world.player.id);
+    else {
+      const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
+      drawRouteMap(this.ctx, {
+        run: T.run, choosing: T.phase === 'route', next: T.phase === 'depart' ? T.next : null,
+        votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood,
+      });
+    }
+    const title = showReward ? `守住了${here.name}！選一個獎勵`
+      : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
+        : T.phase === 'depart' ? '開車了'
+          : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;
     if (this.title.textContent !== title) this.title.textContent = title;
-    this.renderRest(T, people, color);
+    this.renderRest(T, color);
     const missing = people.filter((q) => !Number.isInteger(T.votes[q.id]));
     let status;
     if (T.phase === 'depart') {
       const to = nextChoices(T.run).find((o) => o.node === T.next);
       status = `決定了：開往 ${to?.name ?? ''}（${nodeName(to?.type)}）　${Math.ceil(T.timer)} 秒後出發`;
+    } else if (showReward) {
+      const mine = T.rewards[world.player.id];
+      const voted = Number.isInteger(T.votes[world.player.id]);
+      status = mine && !mine.dead && mine.pick === null ? '可以一邊選獎勵、一邊投票選下一站；開車的時候還沒選的自動拿子彈'
+        : voted ? `你投了下一站。${missing.length ? `還有 ${missing.length} 個人沒投` : '大家都投了'}` : '好了！按「選下一站 →」去投票';
     } else {
       const mine = Number.isInteger(T.votes[world.player.id]);
       status = missing.length ? `${mine ? '你投了。' : ''}還有 ${missing.length} 個人沒投：${missing.map((q) => q.name).join('、')}　（意見不一樣就從大家的票裡抽一張）` : '大家都投了';
@@ -117,7 +155,44 @@ export class TrainUi {
     if (this.status.textContent !== status) this.status.textContent = status;
   }
 
-  renderRest(T, people, color) {
+  // 獎勵畫面：全隊拿到的、自己的選項卡、隊友選了什麼（內容變了才重畫）
+  renderReward(T, people, myId) {
+    const me = this.world.player;
+    const key = JSON.stringify([T.rewards, people.map((q) => [q.id, q.name]), myId, Boolean(me.dead), Boolean(me.downed)]);
+    if (key === this.rewardKey) return;
+    this.rewardKey = key;
+    const W = ROUTE.win;
+    const teamPicks = Object.values(T.rewards).filter((r) => r.pick !== null && REWARD_INFO[r.opts[r.pick]?.k]?.team).map((r) => r.opts[r.pick]);
+    const extra = teamPicks.reduce((m, o) => ({ ...m, [o.k]: (m[o.k] ?? 0) + o.n }), {});
+    const team = el('div', 'tu-team', `全隊：燃料 +${W.fuel + (extra.fuel ?? 0)}　木板 +${W.wood + (extra.wood ?? 0)}${teamPicks.length ? '（含隊友選的全隊獎勵）' : ''}`);
+    const mine = T.rewards[myId];
+    const cards = el('div', 'tu-cards');
+    if (!mine) cards.append(el('div', 'tu-note', '你是打完才來的：這一站沒有你的獎勵'));
+    else if (mine.dead) cards.append(el('div', 'tu-note', mine.bandage ? '你死了：沒有子彈，但醒來的時候身上多一個繃帶' : '你死了：這一站沒有獎勵（下一站在床上醒來）'));
+    else if (me.dead && mine.pick === null) cards.append(el('div', 'tu-note', '你死了：這一站的獎勵換成「醒來的時候有機會多一個繃帶」'));
+    else if (me.downed && mine.pick === null) cards.append(el('div', 'tu-note', '你倒地了：被扶起來才能選（開車的時候還倒著，就算死掉、下一站醒來）'));
+    else {
+      mine.opts.forEach((o, i) => {
+        const info = REWARD_INFO[o.k] ?? {};
+        const b = el('button', `tu-card${info.team ? ' team' : ''}${mine.pick === i ? ' picked' : ''}`);
+        b.append(el('div', 'tu-card-name', optText(o)), el('div', 'tu-card-desc', info.desc ?? ''));
+        if (i === 2) b.append(el('div', 'tu-card-tag', '稀有'));
+        b.disabled = mine.pick !== null;
+        b.addEventListener('click', () => this.onPick(i));
+        cards.append(b);
+      });
+    }
+    const list = el('div', 'tu-mates');
+    for (const q of people) {
+      if (q.id === myId) continue;
+      const r = T.rewards[q.id];
+      const s = !r ? '打完才來的' : r.dead ? (r.bandage ? '死了：醒來多一個繃帶' : '死了') : r.pick === null ? '還在選…' : `選了 ${optText(r.opts[r.pick])}`;
+      list.append(el('div', 'tu-mate', `${q.name}　${s}`));
+    }
+    this.reward.replaceChildren(team, cards, list);
+  }
+
+  renderRest(T, color) {
     const show = T.phase === 'rest';
     this.rest.hidden = !show;
     if (!show) return;
@@ -126,31 +201,22 @@ export class TrainUi {
     this.restKey = key;
     const opts = [['休息', '全隊回五成生命'], ['睡覺', '全隊回滿生命，但霧追近一站']];
     this.rest.replaceChildren(...opts.map(([name, desc], c) => {
-      const b = document.createElement('button');
-      b.className = 'tu-opt';
-      const n = document.createElement('div');
-      n.className = 'tu-opt-name';
-      n.textContent = name;
-      const d = document.createElement('div');
-      d.className = 'tu-opt-desc';
-      d.textContent = desc;
-      const dots = document.createElement('div');
-      dots.className = 'tu-dots';
+      const b = el('button', 'tu-opt');
+      const dots = el('div', 'tu-dots');
       for (const [id, v] of Object.entries(T.votes)) {
         if (v !== c) continue;
-        const s = document.createElement('span');
-        s.className = 'tu-dot';
+        const s = el('span', 'tu-dot');
         s.style.background = color(Number(id));
         dots.append(s);
       }
-      b.append(n, d, dots);
+      b.append(el('div', 'tu-opt-name', name), el('div', 'tu-opt-desc', desc), dots);
       b.addEventListener('click', () => this.onVote(c));
       return b;
     }));
   }
 }
 
-// 要投票的人：房主、單人看 world.players；加入的人看隊友欄（每個人都在裡面）
+// 要投票、選獎勵的人：房主、單人看 world.players；加入的人看隊友欄（每個人都在裡面）
 function voters(world) {
   if (world.mirror && world.team?.length) return world.team.filter((q) => q.state !== 3).map((q) => ({ id: q.id, name: q.name, color: q.color }));
   return world.players.filter((p) => !p.result).map((p) => ({ id: p.id, name: p.name, color: p.color ?? 0 }));
