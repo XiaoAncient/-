@@ -1,7 +1,7 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { fbm } from './rng.js';
-import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, LOOT_SHEDS, LOOT_PLATFORM, LOOT_DOOR } from '../data/train.js';
+import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, LOOT_SHEDS, LOOT_PLATFORM, LOOT_DOOR, TRADE } from '../data/train.js';
 import { stationOf } from './trainrun.js';
 
 // 火車模式的地圖（0.76）：停在林場站的火車（配置在 data/train.js，畫面在 render/trainart.js）。
@@ -50,6 +50,7 @@ export function generateTrainStation(seed, run = null) {
 
   buildTrain(map);
   if (run && stationOf(run).type === 'loot') lootStation(map);
+  if (run && stationOf(run).type === 'trade') rectOf(map)(TRADE.cart.x, TRADE.cart.y, TRADE.cart.x + TRADE.cart.w - 1, TRADE.cart.y + TRADE.cart.h - 1, (x, y) => map.setBlock(x, y, B.BED)); // 0.81 商人的攤車
   const s = TRAIN_SPAWNS[0];
   return {
     map,

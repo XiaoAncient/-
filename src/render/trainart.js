@@ -3,7 +3,7 @@
 // 投影、牆腳的陰影、木紋、鉚釘、鏽。窗戶的木板會變（殭屍拆、玩家釘），另外畫在上面（boards）。
 // 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
 import { hash2 } from '../sim/rng.js';
-import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, LOOT_SHEDS, LOOT_PLATFORM } from '../data/train.js';
+import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, LOOT_SHEDS, LOOT_PLATFORM, TRADE } from '../data/train.js';
 
 const T16 = 16;
 const OUT = '#0c0c0e';
@@ -971,6 +971,39 @@ function lootLayer(b) {
   }
 }
 
+// 0.81 商人的攤車：紅白條紋的棚子、木頭車身、輪子、一箱一箱的貨
+function tradeCart(b) {
+  const C = TRADE.cart;
+  const x0 = C.x * T16;
+  const y0 = C.y * T16;
+  const w = C.w * T16;
+  const h = C.h * T16;
+  b.rectA(x0 + 4, y0 + 6, w, h, '#000000', 0.4);
+  // 輪子
+  for (const wx of [x0 + 8, x0 + w - 8]) {
+    b.shade(wx, y0 + h - 2, 5.4, 5.4, [OUT]);
+    b.shade(wx, y0 + h - 2, 4.6, 4.6, WOOD);
+    b.shade(wx, y0 + h - 2, 1.4, 1.4, [OUT]);
+  }
+  b.rect(x0 + 1, y0 + 9, w - 2, h - 12, OUT);
+  b.bevel(x0 + 2, y0 + 10, w - 4, h - 14, PLANK, 3);
+  // 貨：木箱、麻布袋
+  crate(b, x0 + 6, y0 + 4, 10, 9, PLANK);
+  crate(b, x0 + 20, y0 + 5, 9, 8, OLIVE);
+  b.shade(x0 + 38, y0 + 8, 6, 5, BURLAP);
+  b.shade(x0 + 50, y0 + 9, 5, 4, BURLAP);
+  // 棚子（紅白條紋，前面一點點垂下來）
+  for (let x = x0 - 2; x < x0 + w + 2; x++) {
+    const red = Math.floor((x - x0) / 6) % 2 === 0;
+    for (let y = y0 - 6; y < y0 + 2; y++) b.set(x, y, red ? (y < y0 - 3 ? '#b8322a' : '#8a2420') : (y < y0 - 3 ? '#e8e0c8' : '#b8b0a0'));
+    b.set(x, y0 - 7, OUT);
+    b.set(x, y0 + 2, OUT);
+  }
+  // 招牌
+  b.rect(x0 + w / 2 - 9, y0 + h - 9, 18, 7, OUT);
+  b.rect(x0 + w / 2 - 8, y0 + h - 8, 16, 5, '#c8a050');
+}
+
 // 生活車廂的門（搜刮站才有，會開關：另外畫在上面）
 function doorSprite(open) {
   const b = new Buf(16, 16);
@@ -1320,6 +1353,7 @@ export function buildTrainArt(world) {
   }
   stationLayer(b, W, H);
   if (world.zm?.train?.loot) lootLayer(b); // 0.79 搜刮站
+  if (world.zm?.train?.shop) tradeCart(b); // 0.81 商人
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;
   trainLayer(b);

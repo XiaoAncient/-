@@ -171,6 +171,7 @@ export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', su
 //   goods：name 名字、price 幾個零件、n 幾個、stock 每一站有幾個 [最少, 最多]、item 放進背包的東西 / team 全隊的（fuel、wood、tammo）、always 一定有
 //   show：不是一定有的東西，每一站擺出來的機率
 export const TRADE = {
+  cart: { x: 25, y: 11, w: 4, h: 2 }, // 月台上商人的攤車（擋路；畫在 render/trainart.js）
   show: 0.6,
   goods: [
     { name: '9mm 子彈 ×30', item: 'ammo_9mm', n: 30, price: 6, stock: [2, 4], always: true },
