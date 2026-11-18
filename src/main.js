@@ -25,6 +25,7 @@ import { LOOT_STATION } from './data/train.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret } from './sim/trainbuild.js';
+import { trainBuy } from './sim/traintrade.js';
 import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
@@ -191,6 +192,13 @@ const trainUi = new TrainUi(stage, {
     if (mode === 'net' && net) net.sendVote(c);
     else trainVote(world, world.player.id, c);
     sound.ui('click');
+  },
+  // 0.81 商人：買第幾個
+  onBuy: (i) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendBuy(i);
+    else trainBuy(world, world.player.id, i);
+    sound.ui('ok');
   },
   // 0.77.1 獎勵畫面：選第幾個
   onPick: (i) => {
@@ -742,12 +750,13 @@ async function startTrainSolo() {
     for (let c = 0; c < col; c++) run.path.push(m.links[c][run.path[c]][0][0]);
     Object.assign(run, { col, node: run.path[col], station: col, mist: col - (params.has('tgap') ? Number(params.get('tgap')) : 3) });
   }
-  // 0.79 測試網址：tloot=1 從一個搜刮站開始（找第一張第 2 欄有搜刮站的路線圖）
-  if (params.get('tloot') === '1') {
+  // 0.79 測試網址：tloot=1 從一個搜刮站開始（找第一張第 2 欄有搜刮站的路線圖）；0.81 ttrade=1 商人
+  const want = params.get('tloot') === '1' ? 'loot' : params.get('ttrade') === '1' ? 'trade' : null;
+  if (want) {
     for (let seed = 1; seed < 999 && !run; seed++) {
       const m = routeMap(seed);
       const c1 = m.links[0][0][0][0];
-      const hit = m.links[1][c1].find(([j]) => m.cols[2][j].type === 'loot');
+      const hit = m.links[1][c1].find(([j]) => m.cols[2][j].type === want);
       if (hit) run = { ...newRun(seed), col: 2, node: hit[0], path: [0, c1, hit[0]], station: 2, mist: -1 };
     }
   }
@@ -776,7 +785,8 @@ function onTrainStation() {
     const g = gearOf(world.zm.train);
     if (D.horde) hud.toast(`屍潮！鐵軌上都是殭屍，只能慢慢開到${D.toName}（大約 ${Math.ceil(driveLeft(world.zm.train))} 秒）　F 把扒窗戶的殭屍踹下去`, '#ff7a60', 6);
     else hud.toast(`開車了：開往${D.toName}（${g.name}速，大約 ${Math.ceil(driveLeft(world.zm.train))} 秒）　F 把扒窗戶的殭屍踹下去　平車前面的拉桿按 E 換檔`, '#f0c070', 6);
-  } else if (world.zm?.train?.loot) hud.toast(`搜刮站：${st.name}　${LOOT_STATION.time} 秒後火車就走（汽笛響了快回來）。生活車廂下面的門按 E 開；煤袋、木板帶回車上就放下`, '#f0c070', 7);
+  } else if (world.zm?.train?.shop) hud.toast(`商人：${st.name}　流動商人的火車停在旁邊，用零件買東西（M 打開）；買完投票選下一站`, '#f0c070', 5);
+  else if (world.zm?.train?.loot) hud.toast(`搜刮站：${st.name}　${LOOT_STATION.time} 秒後火車就走（汽笛響了快回來）。生活車廂下面的門按 E 開；煤袋、木板帶回車上就放下`, '#f0c070', 7);
   else if (st?.type === 'horde') hud.toast(`撐過屍潮了！在${st.name}喘口氣：每個人選一個獎勵，再投票選下一站`, '#7af098', 5);
   else if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}`, st.misty ? '#ff9a70' : '#f0a070', 4);
   if (state === 'playing' && !world.player.dead) input.requestLock();

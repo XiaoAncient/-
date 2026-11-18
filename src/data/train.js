@@ -165,7 +165,28 @@ export const DRIVE = {
 };
 
 // 站的種類（路線圖上的節點）
-export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮' };
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人' };
+
+// ---------- 0.81 商人（第 5 批）：流動商人的火車，用零件買東西 ----------
+//   goods：name 名字、price 幾個零件、n 幾個、stock 每一站有幾個 [最少, 最多]、item 放進背包的東西 / team 全隊的（fuel、wood、tammo）、always 一定有
+//   show：不是一定有的東西，每一站擺出來的機率
+export const TRADE = {
+  show: 0.6,
+  goods: [
+    { name: '9mm 子彈 ×30', item: 'ammo_9mm', n: 30, price: 6, stock: [2, 4], always: true },
+    { name: '12 號鹿彈 ×12', item: 'ammo_12g', n: 12, price: 8, stock: [1, 2] },
+    { name: '5.56 子彈 ×30', item: 'ammo_556', n: 30, price: 10, stock: [1, 2] },
+    { name: '繃帶', item: 'med_bandage', n: 1, price: 8, stock: [1, 3], always: true },
+    { name: '夾板', item: 'med_splint', n: 1, price: 8, stock: [1, 2] },
+    { name: '急救包', item: 'med_firstaid', n: 1, price: 25, stock: [1, 1] },
+    { name: '乾淨的布 ×2', item: 'loot_cloth', n: 2, price: 4, stock: [1, 3] },
+    { name: '砲塔彈藥箱', team: 'tammo', n: 1, price: 25, stock: [1, 2], always: true },
+    { name: '全隊燃料 +2', team: 'fuel', n: 2, price: 12, stock: [1, 2], always: true },
+    { name: '全隊木板 +4', team: 'wood', n: 4, price: 8, stock: [1, 2] },
+    { name: '消防斧', item: 'melee_axe', n: 1, price: 20, stock: [1, 1] },
+    { name: '泵動霰彈槍', item: 'shotgun_pump', n: 1, price: 60, stock: [1, 1] },
+  ],
+};
 
 // ---------- 0.79 搜刮站（第 4 批）：下車搜，汽笛響了要回到車上 ----------
 //   time：到站之後幾秒火車就要走（一到站就可以投票；時間到了還沒投完，從投了的票裡抽一張，沒人投就隨便一站）

@@ -6,7 +6,7 @@
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName } from '../sim/trainrun.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
-import { ROUTE, REWARD_INFO } from '../data/train.js';
+import { ROUTE, REWARD_INFO, TRADE } from '../data/train.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
 const el = (tag, cls, text) => {
@@ -18,9 +18,10 @@ const el = (tag, cls, text) => {
 const optText = (o) => `${REWARD_INFO[o.k]?.name ?? ''} +${o.n}${REWARD_INFO[o.k]?.unit ?? ''}`;
 
 export class TrainUi {
-  constructor(root, { onVote, onPick }) {
+  constructor(root, { onVote, onPick, onBuy }) {
     this.onVote = onVote;
     this.onPick = onPick;
+    this.onBuy = onBuy; // 0.81 商人
     this.el = el('div', 'train-ui');
     this.el.hidden = true;
     this.title = el('div', 'tu-title');
@@ -28,18 +29,22 @@ export class TrainUi {
     this.canvas.width = RW;
     this.canvas.height = RH;
     this.reward = el('div', 'tu-reward');
+    this.shop = el('div', 'tu-reward tu-shop'); // 0.81 商人的貨架（樣子跟獎勵畫面一樣）
     this.rest = el('div', 'tu-rest');
     this.status = el('div', 'tu-status');
     const nav = el('div', 'tu-nav');
     this.switchBtn = el('button', 'tu-switch');
     this.switchBtn.addEventListener('click', () => {
-      this.view = this.view === 'reward' ? 'map' : 'reward';
+      const T = this.world?.zm?.train;
+      const other = T && this.hasReward(T) ? 'reward' : 'shop'; // 獎勵畫面、商人跟路線圖換來換去
+      this.view = this.view === 'map' ? other : 'map';
       this.rewardKey = '';
+      this.shopKey = '';
     });
     const close = el('button', 'small', '先在車上整理（M 再打開）');
     close.addEventListener('click', () => this.close());
     nav.append(this.switchBtn, close);
-    this.el.append(this.title, this.canvas, this.reward, this.rest, this.status, nav);
+    this.el.append(this.title, this.canvas, this.reward, this.shop, this.rest, this.status, nav);
     root.append(this.el);
     this.ctx = this.canvas.getContext('2d');
     this.open = false;
@@ -93,6 +98,11 @@ export class TrainUi {
     return Boolean(T) && !this.world.zm.over && (T.phase === 'route' || T.phase === 'rest' || T.phase === 'depart' || T.phase === 'drive'); // 0.78 開車：M 打開看（不會自動打開）
   }
 
+  // 這一站有沒有商人（0.81：還在選路線的時候）
+  hasShop(T) {
+    return T.phase === 'route' && Array.isArray(T.shop);
+  }
+
   // 這一站有沒有獎勵畫面（守住了、還在選路線的時候）
   hasReward(T) {
     return T.phase === 'route' && T.rewards && Object.keys(T.rewards).length > 0;
@@ -110,22 +120,26 @@ export class TrainUi {
     if (key !== this.autoKey) {
       this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵；開車的時候不自動打開）
       this.open = T.phase !== 'drive' && !(T.loot && T.phase === 'route'); // 0.79 搜刮站：先去搜（M 打開投票）
-      this.view = this.hasReward(T) ? 'reward' : 'map';
+      this.view = this.hasReward(T) ? 'reward' : this.hasShop(T) ? 'shop' : 'map';
       this.rewardKey = '';
+      this.shopKey = '';
     }
-    if (!this.hasReward(T)) this.view = 'map';
+    if ((this.view === 'reward' && !this.hasReward(T)) || (this.view === 'shop' && !this.hasShop(T))) this.view = 'map';
     this.el.hidden = !this.open;
     if (!this.open) return;
     const people = voters(world);
     const color = (id) => PLAYER_COLORS[colorOf(people.find((q) => q.id === id)?.color ?? 0)].css;
     const here = T.station;
     const showReward = this.view === 'reward';
-    this.canvas.hidden = showReward;
+    const showShop = this.view === 'shop';
+    this.canvas.hidden = showReward || showShop;
     this.reward.hidden = !showReward;
-    this.switchBtn.hidden = !this.hasReward(T);
-    const sw = showReward ? '選下一站 →' : '← 看獎勵';
+    this.shop.hidden = !showShop;
+    this.switchBtn.hidden = !this.hasReward(T) && !this.hasShop(T);
+    const sw = showReward || showShop ? '選下一站 →' : this.hasReward(T) ? '← 看獎勵' : '← 商人';
     if (this.switchBtn.textContent !== sw) this.switchBtn.textContent = sw;
     if (showReward) this.renderReward(T, people, world.player.id);
+    else if (showShop) this.renderShop(T, world);
     else {
       const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
       drawRouteMap(this.ctx, {
@@ -133,7 +147,8 @@ export class TrainUi {
         votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood,
       });
     }
-    const title = showReward ? `守住了${here.name}！選一個獎勵`
+    const title = showShop ? `商人：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件`
+      : showReward ? `守住了${here.name}！選一個獎勵`
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
       : T.loot && T.phase === 'route' ? `搜刮站：${here.name}　${Math.ceil(T.loot.left)} 秒後開車（點路線圖上亮起來的站投票）`
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
@@ -149,6 +164,8 @@ export class TrainUi {
     } else if (T.phase === 'depart') {
       const to = nextChoices(T.run).find((o) => o.node === T.next);
       status = `決定了：開往 ${to?.name ?? ''}（${nodeName(to?.type)}）　${Math.ceil(T.timer)} 秒後出發`;
+    } else if (showShop) {
+      status = '用全隊的零件買（誰買都可以）；買完按「選下一站 →」投票';
     } else if (showReward) {
       const mine = T.rewards[world.player.id];
       const voted = Number.isInteger(T.votes[world.player.id]);
@@ -197,6 +214,27 @@ export class TrainUi {
       list.append(el('div', 'tu-mate', `${q.name}　${s}`));
     }
     this.reward.replaceChildren(team, cards, list);
+  }
+
+  // 0.81 商人的貨架：名字、幾個零件、還有幾個（內容變了才重畫）
+  renderShop(T, world) {
+    const parts = T.run.parts ?? 0;
+    const dead = Boolean(world.player.dead);
+    const key = JSON.stringify([T.shop, parts, dead]);
+    if (key === this.shopKey) return;
+    this.shopKey = key;
+    const cards = el('div', 'tu-cards');
+    T.shop.forEach((s, i) => {
+      const g = TRADE.goods[s.k];
+      if (!g) return;
+      const b = el('button', `tu-card${g.team ? ' team' : ''}`);
+      b.append(el('div', 'tu-card-name', g.name), el('div', 'tu-card-desc', `${g.price} 個零件　${s.left > 0 ? `還有 ${s.left} 個` : '賣完了'}`));
+      b.disabled = dead || s.left <= 0 || parts < g.price;
+      b.addEventListener('click', () => this.onBuy?.(i));
+      cards.append(b);
+    });
+    const note = dead ? [el('div', 'tu-note', '你死了：等下一站醒來再買')] : [];
+    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（蓋砲塔、升級也要用）`), cards, ...note);
   }
 
   renderRest(T, color) {

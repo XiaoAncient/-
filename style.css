@@ -2823,6 +2823,7 @@ body.ui-open #screen {
 /* 0.77.1 火車模式的獎勵畫面 */
 .train-ui .tu-map[hidden],
 .train-ui .tu-reward[hidden],
+.train-ui .tu-shop[hidden],
 .train-ui .tu-switch[hidden] {
   display: none;
 }

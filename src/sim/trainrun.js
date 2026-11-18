@@ -76,8 +76,8 @@ export function routeMap(seed, seg = 1) {
     }
     links.push(out.map((s) => [...s].sort((x, y) => x - y).map((j) => [j, rng.float() < 0.3 ? 2 : 1])));
   }
-  // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 44%、屍潮 12%、搜刮 14%（屍潮、搜刮第 2 欄開始才有，第 1 欄是戰鬥、補給）、
-  //   補給 14%、休息 16%（上一欄有休息就不放休息）
+  // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 40%、屍潮 10%、搜刮 14%、商人 8%（屍潮、搜刮、商人第 2 欄開始才有，
+  //   第 1 欄是戰鬥、補給）、補給 14%、休息 14%（上一欄有休息就不放休息）
   for (let c = 1; c < C - 1; c++) {
     const prevRest = cols[c - 1].some((n) => n.type === 'rest');
     for (const n of cols[c]) {
@@ -85,7 +85,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.44 ? 'fight' : r < 0.56 ? (c >= 2 ? 'horde' : 'fight') : r < 0.7 ? (c >= 2 ? 'loot' : 'supply') : r < 0.84 || prevRest ? 'supply' : 'rest';
+        n.type = r < 0.4 ? 'fight' : r < 0.5 ? (c >= 2 ? 'horde' : 'fight') : r < 0.64 ? (c >= 2 ? 'loot' : 'supply') : r < 0.72 ? (c >= 2 ? 'trade' : 'supply') : r < 0.86 || prevRest ? 'supply' : 'rest';
       }
     }
     if (c === C - 2) {

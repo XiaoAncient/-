@@ -538,6 +538,9 @@ function applyZombies(world, z) {
       T.turretAmmo = Math.max(0, Math.min(TTURRET.cap, int(bv[2], 0)));
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
     }
+    // 0.81 商人：每一樣還有幾個（貨架是照種子擲的）
+    const sv = z.tn[13];
+    if (T.shop && Array.isArray(sv)) T.shop.forEach((s, i) => (s.left = Math.max(0, Math.min(99, int(sv[i], s.left)))));
     // 0.79 搜刮站：還有幾秒火車就走、汽笛響了沒
     const lv = z.tn[11];
     if (T.loot && Array.isArray(lv)) {
@@ -1079,6 +1082,11 @@ export class NetClient {
   }
 
   // 火車模式（0.77.1）：獎勵畫面選第幾個
+  // 火車模式（0.81）：跟商人買第 i 個
+  sendBuy(i) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(i)) this.ws.send(JSON.stringify({ t: 'buy', i }));
+  }
+
   sendPick(i) {
     if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(i)) this.ws.send(JSON.stringify({ t: 'pick', i }));
   }
