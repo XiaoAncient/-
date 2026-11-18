@@ -102,7 +102,7 @@ export const TM = {
   first: 10,
   break: 15,
   reviveHp: 0.2,
-  wood: 8,
+  wood: 10, // 0.88.1：8 → 10
   bleedFloor: 10,
   minPlayers: 2,
   maxPlayers: 5,
@@ -126,8 +126,8 @@ export const ROUTE = {
   fuelCap: 12,
   crawlMist: 2,
   sleepMist: 1,
-  win: { fuel: 1, wood: 2 },
-  supply: { fuel: 3, wood: 3 },
+  win: { fuel: 1, wood: 3 }, // 0.88.1 木板多一點：守住一站 2 → 3、補給站 3 → 4
+  supply: { fuel: 3, wood: 4 },
   rest: { heal: 0.5 },
   depart: 6,
   misty: { count: 1.3, diff: 1 }, // 被霧追上的那一站：殭屍多 3 成、強一級
@@ -232,13 +232,14 @@ export const LOOT_PLATFORM = [[44, 8, 'crate'], [45, 8, 'crate'], [44, 9, 'crate
 //   ammo：子彈（9mm 七成五、12 號一成五、5.56 一成；數量見 TRAIN_AMMO）　melee：近戰武器（柴刀、消防斧、巨型管鉗）　gun：槍（很少）
 export const TRAIN_LOOT = {
   // 0.88 藥只在醫療櫃（一個村子 0～2 個）：木箱、櫃子、武器箱都沒有藥
-  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 22], ['ammo', 22], ['loot_cloth', 12], ['train_parts', 10], ['train_tammo', 4], ['melee', 4], ['gun', 1]] },
-  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 30], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 8]] },
+  // 0.88.1 乾淨的布再少（櫃子 30 → 10、木箱 12 → 5、工具箱 10 → 4），木板多一點（木箱 22 → 28）
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 22], ['loot_cloth', 5], ['train_parts', 10], ['train_tammo', 4], ['melee', 4], ['gun', 1]] },
+  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 10], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 8]] },
   // 醫療櫃：一個藥（三成是空的）
   medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 55], ['med_splint', 25], ['med_firstaid', 15], ['med_adrenaline', 5]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
   coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 5]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
-  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 55], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 10], ['melee', 10]] },
+  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 55], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 4], ['melee', 10]] },
   gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 15], ['melee', 7]] },
 };
 export const TRAIN_AMMO = [['ammo_9mm', 0.75, [12, 20]], ['ammo_12g', 0.15, [6, 10]], ['ammo_556', 0.1, [10, 20]]];
@@ -271,7 +272,7 @@ export const LINES = [
 export const REWARD = {
   ammo: [25, 35],
   second: [['bandage', 0.4], ['wood', 0.3], ['fuel', 0.3]],
-  wood: 2,
+  wood: 3, // 0.88.1：2 → 3
   fuel: 1,
   third: 0.3,
   thirdPool: [['splint', 0.35], ['bigammo', 0.25], ['firstaid', 0.25], ['adrenaline', 0.15]],
