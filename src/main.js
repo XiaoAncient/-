@@ -21,7 +21,8 @@ import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
 import { TrainUi } from './ui/trainui.js';
-import { LOOT_STATION, LOOT_SITES } from './data/train.js';
+import { LOOT_STATION, LOOT_SITES, isNight } from './data/train.js';
+import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret } from './sim/trainbuild.js';
@@ -759,7 +760,7 @@ async function startTrainSolo() {
       const path = [0];
       for (let c = 1; c <= 4 && !run; c++) {
         const hit = m.links[c - 1][path[c - 1]].find(([j]) => m.cols[c][j].type === want);
-        if (hit && c >= 2) run = { ...newRun(seed), col: c, node: hit[0], path: [...path, hit[0]], station: c, mist: c - 3 };
+        if (hit && c >= 2 && !isNight(c, want)) run = { ...newRun(seed), col: c, node: hit[0], path: [...path, hit[0]], station: c, mist: c - 3 }; // 晚上的那幾欄跳過（畫面太暗）
         path.push(m.links[c - 1][path[c - 1]][0][0]);
       }
     }
@@ -770,7 +771,10 @@ async function startTrainSolo() {
     const to = nextChoices(run)[0];
     run.drive = { to: to.node, cost: to.cost, gear: Math.max(0, Math.min(2, Number(params.get('tdrive')) || 0)) };
   }
-  world = createWorld(randomSeed(), null, { map: TRAIN_MAP, ...(run ? { run } : {}) });
+  // 0.86 測試網址：tsite=village／factory／coal／depot 指定哪一種搜刮站（配 tloot=1）
+  let wseed = randomSeed();
+  if (params.has('tsite') && LOOT_SITES.some((q) => q.id === params.get('tsite'))) for (wseed = 1; lootSiteOf(wseed).id !== params.get('tsite'); wseed++);
+  world = createWorld(wseed, null, { map: TRAIN_MAP, ...(run ? { run } : {}) });
   zombieStart();
   enterRaid('solo');
 }
