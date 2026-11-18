@@ -14,7 +14,7 @@ import { lineClear, angleDiff } from './visibility.js';
 import { walkableLine } from './pathfind.js';
 import { moveCircle } from './collision.js';
 import { followPath, turnToward } from './ai.js';
-import { findInteractable } from './containers.js';
+import { findInteractable, dropToGround } from './containers.js';
 import { spawnFire } from './throwables.js';
 import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
@@ -155,9 +155,11 @@ export { DROP_KINDS, DROP_NAMES }; // 掉落道具（data/asylum.js）
 const NUKE = { id: -2, kind: 'env', name: '全場爆炸', x: 0, y: 0 };
 const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
 
-export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2 };
-const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35 }; // 一下咬多少（100 血：被咬 3 下倒地）
-const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3 }; // 爬窗戶要幾秒
+// 0.90 火車模式：霧屍裡面穿制服的有多少（chance），其中軍人佔多少（soldier；其他是警察）
+export const UNIFORM = { chance: 0.1, soldier: 0.3 };
+export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2, zcop: 1, zsoldier: 1.1 };
+const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35, zcop: 40, zsoldier: 40 }; // 一下咬多少（100 血：被咬 3 下倒地）
+const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3, zcop: 1.2, zsoldier: 1.2 }; // 爬窗戶要幾秒
 const LEAP_DEFS = {};
 const GRAB_DEFS = {};
 const HOOK_DEFS = {};
@@ -245,7 +247,7 @@ function walkerSpeed(rng, r) {
 export const SPECIAL_SPEED = 1.1;
 export function speedFor(type, rng, r) {
   const v = baseSpeed(type, rng, r);
-  return type === 'zombie' || type === 'dog' ? v : v * SPECIAL_SPEED;
+  return type === 'zombie' || type === 'dog' || ENEMIES[type]?.uniform ? v : v * SPECIAL_SPEED;
 }
 
 function baseSpeed(type, rng, r) {
@@ -1305,7 +1307,10 @@ function scoreEvents(world, ev0) {
       const by = world.byId.get(ev.by);
       if (!by || by.kind !== 'player') continue;
       by.zkills = (by.zkills ?? 0) + 1;
-      if (world.zm.train) continue; // 火車模式：沒有分數、掉落道具
+      if (world.zm.train) {
+        uniformDrop(world, t, at); // 0.90 穿制服的殭屍：偶爾掉一點子彈
+        continue; // 火車模式：沒有分數、掉落道具
+      }
       maybeDrop(world, at.x, at.y); // 死在窗外：掉在窗戶裡面（不然撿不到）
       const h = lastHit.get(ev.id);
       addPoints(world, by, otPoints(t, ZM.kill + (h && h.melee ? ZM.melee : h && h.headshot ? ZM.head : 0)));
@@ -1401,9 +1406,20 @@ function spawnOne(world) {
   return true;
 }
 
+// 0.90 火車模式：穿制服的殭屍被打倒，偶爾掉一點子彈（死在窗外的掉在窗戶裡面）
+function uniformDrop(world, t, at) {
+  const d = ENEMIES[t.type]?.ammoDrop;
+  if (!d || world.zm.rng.float() >= d.chance) return;
+  const it = makeItem(world, d.id, 1);
+  it.n = world.zm.rng.int(d.n[0], d.n[1]);
+  dropToGround(world, at.x, at.y, it);
+}
+
 // 在 (x, y) 出一隻往窗戶 w 走的殭屍（S：特殊回合的倍率）。0.78 火車模式開車的時候也用（traindrive.js）
 export function spawnHordeAt(world, type, w, sx, sy, S = null) {
   const zm = world.zm;
+  // 0.90 火車模式：有一些霧屍穿著制服（警察、軍人），打倒偶爾掉一點子彈
+  if (zm.train && type === 'zombie' && !S && zm.rng.float() < UNIFORM.chance) type = zm.rng.float() < UNIFORM.soldier ? 'zsoldier' : 'zcop';
   const e = addEntity(world, combatant(makeBeast(type, { x: sx, y: sy, angle: Math.atan2(-w.dy, -w.dx) }, zm.rng)));
   const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type] * (S?.hp ?? 1)));
   Object.assign(e, {

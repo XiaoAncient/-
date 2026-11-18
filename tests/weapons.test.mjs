@@ -19,7 +19,8 @@ function arena(weapon) {
 
 test('36 把槍（含工頭的鎮暴霰彈槍、兩把消音槍、0.25 的 5 把新槍和榴彈發射器、0.56 狙擊手的重型狙擊槍、0.59 下水道的 4 把）＋殭屍模式專用的 9 把（特殊 3 把、一般 6 把）：每把都有子彈可用、有外觀、口徑有名字', () => {
   assert.equal(Object.values(WEAPONS).filter((w) => !w.zombieOnly).length, 36);
-  assert.equal(Object.values(WEAPONS).filter((w) => w.zombieOnly).length, 9);
+  assert.equal(Object.values(WEAPONS).filter((w) => w.zombieOnly && !w.train).length, 9);
+  assert.equal(Object.values(WEAPONS).filter((w) => w.train).length, 2, '0.90 火車模式的槓桿步槍（5.56）、自製十字弩');
   for (const [id, w] of Object.entries(WEAPONS)) {
     assert.ok(defaultAmmo(w.caliber), `${id} 沒有子彈`);
     assert.ok(WEAPON_ART[w.art ?? w.type], `${id} 沒有外觀`);

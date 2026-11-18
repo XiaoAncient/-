@@ -296,6 +296,19 @@ export const WEAPONS = {
     damage: 110, pellets: 1, rpm: 100, auto: false, mag: 10, reload: 3.2,
     spread: 4, aimSpread: 0.9, recoil: 4.5, range: 48, noise: 62, speed: 90, pierce: 2,
   },
+  // ---------- 0.90 火車模式才有的槍（data/train.js 的 FOUND_GUNS；自己做的在 data/trainmelee.js 的 RECIPES） ----------
+  train_lever: {
+    name: '槓桿步槍', type: 'rifle', art: 'leverrifle', rarity: 'rare', noPool: true, zombieOnly: true, train: true, lever: true, caliber: '556', value: 1,
+    desc: '火車模式：老獵人的槓桿步槍，改用 5.56。一發很重，打穿兩隻還有力（窗外排隊的殭屍一槍打穿 3 隻）。很大聲。',
+    damage: 110, pellets: 1, rpm: 100, auto: false, mag: 10, reload: 3.2,
+    spread: 4, aimSpread: 0.9, recoil: 4.5, range: 48, noise: 62, speed: 90, pierce: 2,
+  },
+  train_xbow: {
+    name: '自製十字弩', type: 'bow', art: 'crossbow', rarity: 'uncommon', noPool: true, zombieOnly: true, train: true, crafted: true, caliber: 'bolt', value: 1,
+    desc: '火車模式：自己做的：木板、鐵管、膠帶。比獵弩弱一點，一樣幾乎沒有聲音；射出去的箭大部分撿得回來。',
+    damage: 55, pellets: 1, rpm: 40, auto: false, mag: 1, reload: 2.0,
+    spread: 4, aimSpread: 0.6, recoil: 3, range: 34, noise: 4, speed: 30,
+  },
   zw_drum: {
     name: '彈鼓霰彈槍', type: 'shotgun', art: 'drumshotgun', rarity: 'epic', noPool: true, zombieOnly: true, caliber: '12g', value: 1,
     desc: '殭屍模式：圓形彈鼓裝 20 發的全自動霰彈槍，扣住不放就是一整面鉛彈牆。',

@@ -425,8 +425,9 @@ export class Hud {
       const what = [ev.fuel ? `燃料 +${ev.fuel}` : '', ev.wood ? `木板 +${ev.wood}` : '', ev.parts ? `零件 +${ev.parts}` : '', ev.tammo ? `砲塔彈藥 +${ev.tammo} 箱` : '', ev.mats ? `材料 +${ev.mats}` : ''].filter(Boolean).join('、');
       this.toast(ev.id === p.id ? `放下了：${what}` : `${world.byId.get(ev.id)?.name ?? '隊友'}帶回來：${what}`, '#9ad08a', 2.5);
     } else if (ev.type === 'tcraft' && ev.id === p.id) { // 0.89 工作台做好了（做好的近戰武器拿在手上）
-      const id = RECIPES[ev.r]?.id;
-      this.toast(id ? `做好了：${ITEMS[id].name}${MELEE[id] ? '（拿在手上了，按 3 換近戰武器）' : ''}` : '做好了', '#9ad08a', 2.5);
+      const r = RECIPES[ev.r];
+      const id = r?.id;
+      this.toast(id ? `做好了：${ITEMS[id].name}${r.n > 1 ? ` ×${r.n}` : ''}${MELEE[id] ? '（拿在手上了，按 3 換近戰武器）' : WEAPONS[id] ? '（在背包裡，還沒裝子彈）' : ''}` : '做好了', '#9ad08a', 2.5);
     } else if (ev.type === 'taffix' && ev.id === p.id && AFFIXES[TAFFIX_KEYS[ev.k]]) this.toast(`${ev.off ? '拿掉了' : '加上了'}詞條【${AFFIXES[TAFFIX_KEYS[ev.k]].name}】`, '#9ad08a', 2.5);
     else if (ev.type === 'tleft') this.toast(ev.id === p.id ? '你被丟在站上了：下一站在床上醒來（東西還在身上）' : `${world.byId.get(ev.id)?.name ?? '隊友'}被丟在站上了（下一站醒來）`, '#ff7a60', 5);
     else if (ev.type === 'tevent' && TRAIN_EVENTS[ev.e]) { // 0.82 事件決定了

@@ -18,7 +18,7 @@ test('槍聲：每一把會開槍的槍都有錄音（檔案都在），而且�
   const combos = new Set();
   let n = 0;
   for (const [id, w] of Object.entries(WEAPONS)) {
-    if (w.energy || w.cone || w.chain || w.nail || w.type === 'bow' || w.type === 'launcher') continue; // 殭屍模式的特殊武器、弓、榴彈另外合成
+    if (w.energy || w.cone || w.chain || w.nail || w.type === 'bow' || w.type === 'launcher' || w.train) continue; // 0.90 火車模式的槍（槓桿步槍改 5.56）跟原本那把同一種聲音 // 殭屍模式的特殊武器、弓、榴彈另外合成
     const r = gunRec(id);
     assert.ok(r, `${id} 有錄音`);
     assert.ok(GUN_SOUNDS.includes(r.s), id);

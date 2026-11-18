@@ -49,7 +49,14 @@ export const RECIPES = [
   { id: 'melee_spikehammer', need: { parts: 10, mats: { pipe: 1, spike: 3 } } },
   { id: 'melee_baton', need: { mats: { pipe: 1, battery: 2, tape: 1 } } },
   { id: 'melee_torch', need: { wood: 1, cloth: 1, mats: { oil: 1 } } },
+  // 0.90 安靜的遠程武器（n：一次做幾個）
+  { id: 'train_xbow', need: { wood: 3, mats: { pipe: 1, tape: 1 } } },
+  { id: 'ammo_bolt', n: 5, need: { wood: 1, mats: { nail: 1 } } },
+  { id: 'zw_nail', need: { parts: 10, mats: { pipe: 1, battery: 2 } } },
+  { id: 'ammo_nail', n: 10, need: { mats: { nail: 1 } } },
 ];
+// 0.90 射出去的弩箭：火車模式大約七成撿得回來（掉在箭停下來的地方）
+export const BOLT_BACK = 0.7;
 
 // 詞條的價格（工作台）：零件，有的還要木板、材料（順序就是連線送的編號）
 export const TAFFIX_COST = {

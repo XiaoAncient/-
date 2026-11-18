@@ -3,7 +3,7 @@ import { boardsAt } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -326,8 +326,8 @@ function restChoice(world, c) {
 }
 
 // 獎勵的種類（連線送的是第幾個）
-export const REWARD_KINDS = ['ammo', 'bandage', 'wood', 'fuel', 'splint', 'bigammo', 'firstaid', 'adrenaline', 'frag'];
-const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline', frag: 'throw_frag' };
+export const REWARD_KINDS = ['ammo', 'bandage', 'wood', 'fuel', 'splint', 'bigammo', 'firstaid', 'adrenaline', 'frag', 'rifle'];
+const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline', frag: 'throw_frag', rifle: 'rifle_556' };
 
 function weighted(rng, pool) {
   let x = rng.float() * pool.reduce((s, [, w]) => s + w, 0);
@@ -342,7 +342,7 @@ export function rollOffer(rng, third = false) {
   const second = weighted(rng, REWARD.second);
   opts.push({ k: second, n: second === 'wood' ? REWARD.wood : second === 'fuel' ? REWARD.fuel : 1 });
   if (rng.float() < REWARD.third || third) {
-    const t = weighted(rng, REWARD.thirdPool);
+    const t = weighted(rng, third ? REWARD.elitePool : REWARD.thirdPool); // 0.90 精英的站：另一套（有 5.56 突擊步槍）
     opts.push({ k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 });
   }
   return opts;
@@ -366,18 +366,26 @@ export function addFuel(run, n) {
 
 // 0.82 給一個人子彈（手上那把槍的）、東西（背包滿了放腳邊）：事件用
 export function giveAmmo(world, p, n) {
-  return addStack(world, p, gunAmmo(p), n);
+  const c = ammoCard(p, n); // 0.90 照拿著的槍換算
+  return addStack(world, p, c.ammo, c.n);
 }
 export function giveItem(world, p, id, n) {
   return addStack(world, p, id, n);
 }
 
-// 手上那把槍（拿著近戰武器就看副武器、主武器）的子彈
-function gunAmmo(p) {
+// 子彈卡給哪一把槍的子彈：手上那把槍（拿著近戰武器就看副武器、主武器）
+//   兩把槍都丟了：最後開槍的那把（一槍都沒開過：老舊手槍）
+export function cardGun(p) {
   const gun = p.weapons[p.slot === 0 || p.slot === 1 ? p.slot : 1] ?? p.weapons[1] ?? p.weapons[0];
-  // 兩把槍都丟了：拿最後開槍的那把的子彈（一槍都沒開過：老舊手槍的）
-  const id = gun && WEAPONS[gun.id] ? gun.id : WEAPONS[p.lastGun] ? p.lastGun : TRAIN_KIT.gun;
-  return defaultAmmo(WEAPONS[id].caliber, 1);
+  return gun && WEAPONS[gun.id] ? gun.id : WEAPONS[p.lastGun] ? p.lastGun : TRAIN_KIT.gun;
+}
+
+// 0.90 子彈卡（卡片上是 9mm 的發數）照這一把槍換算：{ gun 哪一把, ammo 哪一種子彈, n 幾發 }（介面也用）
+export function ammoCard(p, n) {
+  const gun = cardGun(p);
+  const cal = WEAPONS[gun].caliber;
+  const mul = AMMO_CARD.by[gun] ?? AMMO_CARD.cal[cal] ?? 1;
+  return { gun, ammo: defaultAmmo(cal, 1), n: Math.max(1, Math.round(n * mul)) };
 }
 
 // 守住一站（0.77.1）：全隊的燃料、木板直接加上去；每個活著的人抽 2～3 個選項（獎勵畫面選一個）；
@@ -437,16 +445,18 @@ export function trainPick(world, id, i, auto = false) {
   if (!p || (p.downed && !auto)) return false; // 倒地的時候不能選（最後一搏借來的子彈會被疊進去、扶起來就沒了）
   const o = r.opts[i];
   let ground = false;
+  let got = o.n;
   if (o.k === 'ammo' || o.k === 'bigammo') {
-    const ammoId = gunAmmo(p);
-    if (ammoId) ground = addStack(world, p, ammoId, o.n);
+    const c = ammoCard(p, o.n); // 0.90 照拿著的槍換算（12 號、槓桿步槍、弩箭比較少）
+    got = c.n;
+    if (c.ammo) ground = addStack(world, p, c.ammo, c.n);
   } else if (o.k === 'wood') {
     T.wood += o.n;
     T.run.wood = T.wood;
   } else if (o.k === 'fuel') addFuel(T.run, o.n);
   else ground = addStack(world, p, REWARD_ITEM[o.k], o.n);
   r.pick = i;
-  world.events.push({ type: 'tpick', id, k: REWARD_KINDS.indexOf(o.k), n: o.n, ground, auto });
+  world.events.push({ type: 'tpick', id, k: REWARD_KINDS.indexOf(o.k), n: got, ground, auto });
   return true;
 }
 

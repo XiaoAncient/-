@@ -4,7 +4,7 @@
 //   詞條：手上那把近戰武器的詞條（✕ 拿掉），可以加的詞條一張卡（價格、效果）
 //   一律用 textContent 畫字
 import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
-import { ITEMS, MELEE } from '../data/items.js';
+import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { AFFIXES, affixText } from '../data/affixes.js';
 import { ZOMBIE_MELEE } from '../sim/combat.js';
 import { meleeStats } from '../sim/stats.js';
@@ -34,7 +34,16 @@ export function meleeLine(def) {
 const OTHER = {
   med_bandage_rough: '止血，慢慢回血（最多回到 50 生命）',
   throw_molotov: 'X 丟出去，落地燒 8 秒（殭屍走過去會著火）',
+  ammo_bolt: '獵弩、自製十字弩的箭（射出去大部分撿得回來）',
+  ammo_nail: '氣動釘槍的子彈',
 };
+
+// 0.90 槍的一行說明：一發多少（打殭屍）、彈匣、聲音
+export function gunLine(def) {
+  const tags = [def.noise <= 10 ? '幾乎沒有聲音' : `聲音 ${def.noise} 格`];
+  if (def.pierce > 0) tags.push(`打穿 ${def.pierce} 隻`);
+  return `一發 ${def.damage}${def.pellets > 1 ? ` × ${def.pellets}` : ''}・彈匣 ${def.mag}・${tags.join('、')}`;
+}
 
 export class CraftUi {
   constructor(root, { onCraft, onAffix }) {
@@ -93,7 +102,7 @@ export class CraftUi {
       const d = ITEMS[r.id];
       const miss = missing(T, p, r.need);
       const b = el('button', 'tu-card');
-      b.append(el('div', 'tu-card-name', d.name), el('div', 'tu-card-desc', costText(r.need)), el('div', 'tc-fx', MELEE[r.id] ? meleeLine(MELEE[r.id]) : OTHER[r.id] ?? ''));
+      b.append(el('div', 'tu-card-name', r.n > 1 ? `${d.name} ×${r.n}` : d.name), el('div', 'tu-card-desc', costText(r.need)), el('div', 'tc-fx', MELEE[r.id] ? meleeLine(MELEE[r.id]) : WEAPONS[r.id] ? gunLine(WEAPONS[r.id]) : OTHER[r.id] ?? ''));
       if (miss.length) b.append(el('div', 'tc-miss', `還缺：${miss.join('、')}`));
       b.disabled = miss.length > 0;
       b.addEventListener('click', () => this.onCraft?.(i));

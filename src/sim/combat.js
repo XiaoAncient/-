@@ -1,7 +1,7 @@
 import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../data/items.js';
 import { NOISE, MAX_THROWABLES } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK, B, BLOCK_INFO } from './tiles.js';
-import { TMELEE_FX } from '../data/trainmelee.js';
+import { TMELEE_FX, BOLT_BACK } from '../data/trainmelee.js';
 import { roundHp } from './zombies.js';
 import { glassAlong } from './glass.js';
 import { sentryInPath, damageSentry } from './sentry.js';
@@ -315,7 +315,7 @@ export function fire(world, e, angle, aiming, moving) {
       dx: Math.cos(a), dy: Math.sin(a),
       speed: def.speed, left: def.range, traveled: 0,
       shooter: e.id, shooterName: e.name, shooterKind: e.kind, weapon: inst.id, pen: ammo.pen + (def.penBonus ?? 0) + (e.hsMods ? heistPen(e, def) : 0), dmgMul: ammo.dmgMul, hs, pellets, dmg: def.damage, shot, quiet, // penBonus：殭屍模式強化過的槍、反器材狙擊槍
-      tier: ammo.tier ?? 0, cal: ammo.caliber, // 曳光（0.61）：顏色照子彈的階級、拖尾照口徑（data/tracers.js）
+      tier: ammo.tier ?? 0, cal: ammo.caliber, ammoId: inst.ammoId, // 曳光（0.61）：顏色照子彈的階級、拖尾照口徑（data/tracers.js）；ammoId：0.90 火車模式撿回弩箭
       pierce: def.pierce ?? 0, // 殭屍模式的幾把槍：打穿殭屍繼續飛
       ox: e.x, oy: e.y, // 從哪裡開的槍（自己身邊的沙袋，子彈從上面飛過去）
       aim: e.kind === 'player' && e.aimPt ? e.aimPt : null, // 玩家的準心（瞄在沙袋後面的人身上，子彈越過他的沙袋）
@@ -431,8 +431,21 @@ export function updateBullets(world, dt) {
     b.px = b.x;
     b.py = b.y;
     if (stepBullet(world, b, dt)) world.bullets[k++] = b;
+    else if (b.cal === 'bolt' && world.zm?.train && ITEMS[b.ammoId] && world.rng.float() < BOLT_BACK) dropBolt(world, b);
   }
   world.bullets.length = k;
+}
+
+// 0.90 火車模式：射出去的弩箭掉在停下來的地方（插在牆上的往回退一點），大約七成撿得回來
+function dropBolt(world, b) {
+  let x = b.x;
+  let y = b.y;
+  for (let i = 0; i < 4 && world.map.getBlock(Math.floor(x), Math.floor(y)) !== 0; i++) {
+    x -= b.dx * 0.35;
+    y -= b.dy * 0.35;
+  }
+  if (world.map.getBlock(Math.floor(x), Math.floor(y)) !== 0) return;
+  dropToGround(world, x, y, makeItem(world, b.ammoId, 1));
 }
 
 function stepBullet(world, b, dt) {

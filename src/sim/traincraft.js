@@ -5,7 +5,7 @@
 //   連線：加入的人送 craft / affix 給房主（net/host.js），房主照這裡檢查
 import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME } from '../data/trainmelee.js';
 import { TRAIN_PROPS } from '../data/train.js';
-import { ITEMS, MELEE } from '../data/items.js';
+import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
 
@@ -107,7 +107,9 @@ export function trainCraftItem(world, id, r) {
     }
   }
   pay(T, p, rec.need);
-  const it = makeItem(world, rec.id, 1);
+  const it = makeItem(world, rec.id, rec.n ?? 1);
+  it.n = rec.n ?? 1; // 0.90 弩箭 ×5、釘條 ×10
+  if (WEAPONS[rec.id]) it.mag = 0; // 0.90 自己做的槍：沒有裝子彈
   if (MELEE[rec.id]) equipMelee(world, p, it);
   else if (addItem(world, p, it) > 0) dropToGround(world, p.x, p.y, it);
   world.events.push({ type: 'tcraft', id: p.id, r });

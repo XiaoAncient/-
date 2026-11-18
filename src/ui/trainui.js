@@ -4,7 +4,8 @@
 //   每一站進到這些階段時自動打開（打完先看獎勵）；M 打開／關掉（ESC 也可以關），關掉之後還是可以在車上走動、補木板、包紮
 //   一律用 textContent 畫字（名字是別人送來的）
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
-import { nextChoices, nodeName } from '../sim/trainrun.js';
+import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
+import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES } from '../data/train.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
@@ -183,14 +184,14 @@ export class TrainUi {
   // 獎勵畫面：全隊拿到的、自己的選項卡、隊友選了什麼（內容變了才重畫）
   renderReward(T, people, myId) {
     const me = this.world.player;
-    const key = JSON.stringify([T.rewards, people.map((q) => [q.id, q.name]), myId, Boolean(me.dead), Boolean(me.downed), T.won ?? null]);
+    const key = JSON.stringify([T.rewards, people.map((q) => [q.id, q.name]), myId, Boolean(me.dead), Boolean(me.downed), T.won ?? null, cardGun(me)]); // 0.90 換槍：子彈卡跟著變
     if (key === this.rewardKey) return;
     this.rewardKey = key;
     const W = ROUTE.win;
     const teamPicks = Object.values(T.rewards).filter((r) => r.pick !== null && REWARD_INFO[r.opts[r.pick]?.k]?.team).map((r) => r.opts[r.pick]);
     const extra = teamPicks.reduce((m, o) => ({ ...m, [o.k]: (m[o.k] ?? 0) + o.n }), {});
     const won = T.won ?? {};
-    const team = el('div', 'tu-team', `全隊：燃料 +${W.fuel + (extra.fuel ?? 0)}　木板 +${W.wood + (extra.wood ?? 0)}${won.parts ? `　零件 +${won.parts}` : ''}${won.tammo ? `　砲塔彈藥 +${won.tammo} 箱` : ''}${teamPicks.length ? '（含隊友選的全隊獎勵）' : ''}`);
+    const team = el('div', 'tu-team', `全隊：燃料 +${W.fuel + (extra.fuel ?? 0)}　木板 +${W.wood + (extra.wood ?? 0)}${won.parts ? `　零件 +${won.parts}` : ''}${won.tammo ? `　砲塔彈藥 +${won.tammo} 箱` : ''}${won.mats ? `　材料 +${won.mats}` : ''}${teamPicks.length ? '（含隊友選的全隊獎勵）' : ''}`);
     const mine = T.rewards[myId];
     const cards = el('div', 'tu-cards');
     if (!mine) cards.append(el('div', 'tu-note', '你是打完才來的：這一站沒有你的獎勵'));
@@ -201,7 +202,8 @@ export class TrainUi {
       mine.opts.forEach((o, i) => {
         const info = REWARD_INFO[o.k] ?? {};
         const b = el('button', `tu-card${info.team ? ' team' : ''}${mine.pick === i ? ' picked' : ''}`);
-        b.append(el('div', 'tu-card-name', optText(o)), el('div', 'tu-card-desc', info.desc ?? ''));
+        const c = o.k === 'ammo' || o.k === 'bigammo' ? ammoCard(me, o.n) : null; // 0.90 子彈卡：照拿著的槍（12 號、槓桿步槍、弩箭比較少）
+        b.append(el('div', 'tu-card-name', c ? `${ITEMS[c.ammo]?.name ?? '子彈'} +${c.n}` : optText(o)), el('div', 'tu-card-desc', c ? `給${ITEMS[c.gun]?.name ?? '手上的槍'}（換槍，這張卡跟著變）` : info.desc ?? ''));
         if (i === 2) b.append(el('div', 'tu-card-tag', '稀有'));
         b.disabled = mine.pick !== null;
         b.addEventListener('click', () => this.onPick(i));
@@ -212,7 +214,8 @@ export class TrainUi {
     for (const q of people) {
       if (q.id === myId) continue;
       const r = T.rewards[q.id];
-      const s = !r ? '打完才來的' : r.dead ? (r.bandage ? '死了：醒來多一個繃帶' : '死了') : r.pick === null ? '還在選…' : `選了 ${optText(r.opts[r.pick])}`;
+      const o = r && r.pick !== null ? r.opts[r.pick] : null;
+      const s = !r ? '打完才來的' : r.dead ? (r.bandage ? '死了：醒來多一個繃帶' : '死了') : r.pick === null ? '還在選…' : o.k === 'ammo' || o.k === 'bigammo' ? '選了 子彈' : `選了 ${optText(o)}`;
       list.append(el('div', 'tu-mate', `${q.name}　${s}`));
     }
     this.reward.replaceChildren(team, cards, list);

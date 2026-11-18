@@ -5,7 +5,7 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
-import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO, TRAIN_GUNS, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
+import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
 import { FOUND_MELEE, FOUND_AFFIX, TMAT_WEIGHT, TMATS, TMAT_OF_ITEM } from '../data/trainmelee.js';
 import { TRAIN_AFFIXES } from '../data/affixes.js';
 import { Rng } from './rng.js';
@@ -51,21 +51,22 @@ export function rollTrainLoot(world, rng, kind) {
   const def = TRAIN_LOOT[kind] ?? TRAIN_LOOT.crate;
   if (rng.float() < def.empty) return [];
   const n = rng.int(def.count[0], def.count[1]);
+  const site = world.zm?.train?.lootMap?.site; // 哪一種搜刮站（村子、工廠…）
   const out = [];
   for (let i = 0; i < n; i++) {
     const k = weighted(rng, def.table)[0];
     if (k === 'ammo') {
-      const [id, , [a, b]] = weighted(rng, TRAIN_AMMO);
+      const [id, , [a, b]] = weighted(rng, TRAIN_AMMO_BY[site] ?? TRAIN_AMMO_BY.default); // 0.90 照搜刮站的種類
       const it = makeItem(world, id, 1);
       it.n = rng.int(a, b);
       out.push(it);
-    } else if (k === 'melee') out.push(foundMelee(world, rng, FOUND_MELEE[world.zm?.train?.lootMap?.site] ?? FOUND_MELEE.default));
+    } else if (k === 'melee') out.push(foundMelee(world, rng, FOUND_MELEE[site] ?? FOUND_MELEE.default));
     else if (k === 'mat') {
       const mk = weighted(rng, TMAT_WEIGHT)[0]; // 0.89 材料（釘子、膠帶、鐵管…）
       out.push(makeItem(world, TMATS.find((m) => m.k === mk).item, 1));
     }
     else if (k === 'frag') out.push(makeItem(world, 'throw_frag', 1)); // 0.89 破片手榴彈
-    else if (k === 'gun') out.push(makeItem(world, TRAIN_GUNS[rng.int(0, TRAIN_GUNS.length - 1)]));
+    else if (k === 'gun') out.push(makeItem(world, weighted(rng, FOUND_GUNS[site] ?? FOUND_GUNS.default)[0])); // 0.90 照搜刮站的種類
     else out.push(makeItem(world, k, 1));
   }
   return out;

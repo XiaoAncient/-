@@ -50,6 +50,7 @@ test('選項：第一個一定是子彈（25～35）；第二個是繃帶或全�
     for (const x of o) seen.add(x.k);
   }
   assert.ok(Math.abs(thirds / N - REWARD.third) < 0.04, `第三個選項大約三成（${thirds / N}）`);
+  for (let i = 0; i < 400; i++) for (const x of rollOffer(rng, true)) seen.add(x.k); // 0.90 精英的站（5.56 突擊步槍）
   for (const k of REWARD_KINDS) {
     assert.ok(seen.has(k), `${k} 抽得到`);
     assert.ok(REWARD_INFO[k]?.name, `${k} 有名字`);
@@ -313,7 +314,7 @@ test('審查後：開車了就不能自己選；開車倒數時才回來的人�
   xp.lastGun = 'shotgun_pump'; // 最後開槍的是霰彈槍
   const before = count(xp, 'ammo_12g');
   trainPick(x, xp.id, 0);
-  assert.equal(count(xp, 'ammo_12g'), before + 30, '最後用的那把槍的子彈');
+  assert.equal(count(xp, 'ammo_12g'), before + Math.round(30 * 0.27), '最後用的那把槍的子彈（0.90：12 號照比例少一點）');
   // 一槍都沒開過：老舊手槍的 9mm
   const y = won(24, 2);
   const yp = y.players[0];

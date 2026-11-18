@@ -269,6 +269,19 @@ export const ENEMIES = {
   },
   // ---- 殭屍模式的小 Boss（zboss: 'mini'：第 5、15、25、35、45 回合隨機一種，可以重複；生命照回合、人數另外算，見 zombies.js 的 BOSS） ----
   // summon：每隔 every 秒叫 n 隻殭屍從地上爬出來，和你保持 keep 格的距離
+  // 0.90 火車模式：穿制服的殭屍（跟霧屍一樣，只是打倒之後身上偶爾有一點子彈：ammoDrop { 子彈, [幾發], 機率 }）
+  zcop: {
+    name: '警察殭屍', beast: true, horde: true, uniform: true, desc: '火車模式：穿著警察制服的殭屍，跟霧屍一樣。打倒之後身上偶爾有幾發 9mm。',
+    hp: 60, radius: 0.34, speed: 2.7, walk: 0.8, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '警察殭屍的撲咬', damage: 18, reach: 0.75, windup: 0.45, recover: 1.1, bleed: 0.4 },
+    ammoDrop: { id: 'ammo_9mm', n: [2, 5], chance: 0.6 },
+  },
+  zsoldier: {
+    name: '軍人殭屍', beast: true, horde: true, uniform: true, desc: '火車模式：穿著迷彩服、戴著鋼盔的殭屍，比霧屍硬一點。打倒之後身上偶爾有幾發 5.56。',
+    hp: 60, radius: 0.34, speed: 2.7, walk: 0.8, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '軍人殭屍的撲咬', damage: 18, reach: 0.75, windup: 0.45, recover: 1.1, bleed: 0.4 },
+    ammoDrop: { id: 'ammo_556', n: [1, 3], chance: 0.5 },
+  },
   butcher: {
     name: '屠夫', beast: true, horde: true, zboss: 'mini', desc: '殭屍模式的小 Boss：很壯，拿著剁肉刀，會蓄力直線衝撞（看到牠低頭就往旁邊閃）。撞到牆會暈 2 秒，暈的時候受到的傷害加倍。',
     hp: 4000, radius: 0.6, speed: 2.6, walk: 1, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.1,

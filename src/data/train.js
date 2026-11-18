@@ -191,7 +191,7 @@ export const TRADE = {
   goods: [
     { name: '9mm 子彈 ×30', item: 'ammo_9mm', n: 30, price: 6, stock: [2, 4], always: true },
     { name: '12 號鹿彈 ×12', item: 'ammo_12g', n: 12, price: 8, stock: [1, 2] },
-    { name: '5.56 子彈 ×30', item: 'ammo_556', n: 30, price: 10, stock: [1, 2] },
+    { name: '5.56 子彈 ×15', item: 'ammo_556', n: 15, price: 10, stock: [1, 2] }, // 0.90 槓桿步槍一發 110：少一點
     { name: '繃帶', item: 'med_bandage', n: 1, price: 8, stock: [1, 3], always: true },
     { name: '夾板', item: 'med_splint', n: 1, price: 8, stock: [1, 2] },
     { name: '急救包', item: 'med_firstaid', n: 1, price: 25, stock: [1, 1] },
@@ -203,6 +203,8 @@ export const TRADE = {
     { name: '破片手榴彈', item: 'throw_frag', n: 1, price: 12, stock: [1, 2], always: true }, // 0.89
     { name: '材料包（隨機 3 個）', team: 'mats', n: 3, price: 10, stock: [1, 2] }, // 0.89 釘子、膠帶、鐵管…
     { name: '泵動霰彈槍', item: 'shotgun_pump', n: 1, price: 60, stock: [1, 1] },
+    { name: '槓桿步槍（5.56）', item: 'train_lever', n: 1, price: 80, stock: [1, 1] }, // 0.90
+    { name: '弩箭 ×6', item: 'ammo_bolt', n: 6, price: 6, stock: [1, 2] }, // 0.90
   ],
 };
 
@@ -247,8 +249,29 @@ export const TRAIN_LOOT = {
   toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 4], ['melee', 10], ['frag', 3]] },
   gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10]] },
 };
-export const TRAIN_AMMO = [['ammo_9mm', 0.75, [12, 20]], ['ammo_12g', 0.15, [6, 10]], ['ammo_556', 0.1, [10, 20]]];
-export const TRAIN_GUNS = ['shotgun_pump', 'smg_worn'];
+// 箱子裡抽到「子彈」的時候是哪一種：[子彈, 比重, [幾發]]（0.90 照搜刮站的種類；default：其他地方）
+const AMMO_N = { ammo_9mm: [12, 20], ammo_12g: [5, 8], ammo_556: [6, 12], ammo_bolt: [3, 6] };
+const ammoTable = (w) => Object.entries(w).map(([id, p]) => [id, p, AMMO_N[id]]);
+export const TRAIN_AMMO_BY = {
+  village: ammoTable({ ammo_9mm: 55, ammo_12g: 35, ammo_556: 5, ammo_bolt: 5 }), // 農家打獵：12 號比較多
+  factory: ammoTable({ ammo_9mm: 75, ammo_12g: 15, ammo_556: 10 }),
+  coal: ammoTable({ ammo_9mm: 70, ammo_12g: 25, ammo_556: 5 }),
+  depot: ammoTable({ ammo_9mm: 55, ammo_12g: 10, ammo_556: 25, ammo_bolt: 10 }), // 保全室的軍火櫃：5.56 比較多
+  default: ammoTable({ ammo_9mm: 75, ammo_12g: 15, ammo_556: 10 }),
+};
+export const TRAIN_AMMO = TRAIN_AMMO_BY.default;
+// 箱子裡抽到「槍」的時候是哪一把（0.90 照搜刮站的種類）
+export const FOUND_GUNS = {
+  village: [['shotgun_double', 35], ['shotgun_pump', 30], ['pistol_service', 20], ['crossbow', 15]],
+  factory: [['pistol_service', 35], ['smg_worn', 30], ['shotgun_pump', 20], ['crossbow', 15]],
+  coal: [['pistol_service', 40], ['shotgun_pump', 30], ['smg_worn', 30]],
+  depot: [['pistol_service', 20], ['smg_worn', 20], ['crossbow', 20], ['pistol_silenced', 15], ['train_lever', 15], ['rifle_556', 10]],
+  default: [['pistol_service', 30], ['smg_worn', 25], ['shotgun_pump', 25], ['shotgun_double', 20]],
+};
+export const TRAIN_GUNS = FOUND_GUNS.default.map(([id]) => id);
+// 0.90 獎勵畫面的子彈卡：卡片上的數字是「9mm 的發數」，照拿著的槍換算（一張卡大約打倒一樣多隻）
+//   by：照槍（同一種子彈、差很多的槍）　cal：照口徑　沒寫的：× 1
+export const AMMO_CARD = { by: { train_lever: 0.23 }, cal: { '12g': 0.27, bolt: 0.23, nail: 0.67 } };
 
 // ---------- 0.80 蓋東西（第 5 批）：零件、平車上的砲塔 ----------
 // 零件：全隊共用（沒有上限），只拿來蓋東西、升級、修。一開始 start 個；守住一站（撐過屍潮）win 個；搜刮站的「一袋零件」帶回車上 bag 個
@@ -279,6 +302,7 @@ export const REWARD = {
   fuel: 1,
   third: 0.3,
   thirdPool: [['splint', 0.3], ['bigammo', 0.22], ['firstaid', 0.22], ['adrenaline', 0.12], ['frag', 0.14]], // 0.89 破片手榴彈
+  elitePool: [['rifle', 0.25], ['bigammo', 0.25], ['firstaid', 0.25], ['frag', 0.25]], // 0.90 精英的站：一定有的第三個選項（5.56 突擊步槍）
   bigAmmo: [50, 70],
   deadBandage: 0.5,
 };
@@ -292,5 +316,6 @@ export const REWARD_INFO = {
   bigammo: { name: '大盒子彈', unit: '發', desc: '手上那把槍的子彈（很多）' },
   firstaid: { name: '急救包', unit: '個', desc: '止血，馬上回 35 生命' },
   adrenaline: { name: '腎上腺素', unit: '個', desc: '回 20 生命、體力回滿，20 秒內跑不累' },
+  rifle: { name: '5.56 突擊步槍', unit: '把', desc: '全自動 30 發（用 5.56，子彈很少）' },
   frag: { name: '破片手榴彈', unit: '顆', desc: 'G 丟出去，3 秒後爆炸（炸不到隊友，會炸到自己）' },
 };
