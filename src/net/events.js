@@ -122,7 +122,7 @@ const S = {
   zturret: { id: 'id', x: 'pos', y: 'pos', flame: 'bool' }, // 放下機槍塔（flame：火焰塔）
   zturretEnd: { x: 'pos', y: 'pos' }, // 機槍塔收掉
   zturretHit: { x: 'pos', y: 'pos' }, // 機槍塔被殭屍打（火花）
-  zturretBreak: { id: 'id', x: 'pos', y: 'pos', flame: 'bool' }, // 機槍塔被打壞了（id：放的人；flame：火焰塔）
+  zturretBreak: { train: 'bool', id: 'id', x: 'pos', y: 'pos', flame: 'bool' }, // 機槍塔被打壞了（id：放的人；flame：火焰塔）
   zturretFix: { id: 'id', x: 'pos', y: 'pos', fuel: 'bool' }, // 機槍塔修好了（id：修的人；fuel：火焰塔加滿燃料）
   zturretUp: { id: 'id', x: 'pos', y: 'pos', level: 'n', flame: 'bool' }, // 升級了（id：升的人；level：升到第幾級）
   zvest: { x: 'pos', y: 'pos' }, // 盔甲屍的防彈衣被打壞了

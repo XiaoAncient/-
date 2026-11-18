@@ -4,7 +4,7 @@ import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
 import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight } from '../data/train.js';
 import { turretState } from './trainbuild.js';
-import { lootTick } from './trainloot.js';
+import { lootTick, inTrain } from './trainloot.js';
 import { eventChoice, optionOk } from './trainevent.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
@@ -247,6 +247,7 @@ export function trainPhaseTick(world, dt) {
     T.phase = 'route';
     return;
   }
+  if (T.loot) lootTick(world, dt); // 0.79 搜刮站：倒數、汽笛、殭屍（開車倒數的時候也一樣出）
   if (T.phase === 'depart') {
     T.timer = Math.max(0, T.timer - dt);
     if (T.timer <= 0) {
@@ -255,7 +256,6 @@ export function trainPhaseTick(world, dt) {
     }
     return;
   }
-  if (T.loot) lootTick(world, dt); // 0.79 搜刮站：倒數、汽笛、殭屍
   if (T.phase !== 'route' && T.phase !== 'rest' && T.phase !== 'event') return;
   if (T.phase === 'route') syncRewards(world);
   const vs = voters(world);
@@ -475,9 +475,11 @@ export function nextWorldRun(world) {
   const T = world.zm.train;
   if (T.run.drive) return nextRun(world);
   const o = nextChoices(T.run).find((q) => q.node === T.next) ?? nextChoices(T.run)[0];
-  // 出發的時候沒有人站著（只剩死掉的人在投票）：開車的那一段跳過（不然一開車就全滅），燃料照中速扣、不夠就慢慢開
-  if (!world.players.some((p) => !p.dead && !p.downed && !p.result)) {
+  // 出發的時候沒有人站著（只剩死掉的人在投票、活著的都被丟在搜刮站）：開車的那一段跳過（不然一開車就全滅），
+  // 燃料照中速扣、不夠就慢慢開；跳過的是屍潮那一段的話，到站沒有獎勵（沒打）
+  if (!world.players.some((p) => !p.dead && !p.downed && !p.result && !(T.loot && !inTrain(p)))) {
     const next = nextRun(world);
+    next.skipped = true;
     const cost = o?.cost ?? 1;
     if (next.fuel >= cost) next.fuel = Math.round((next.fuel - cost) * 10) / 10;
     else {

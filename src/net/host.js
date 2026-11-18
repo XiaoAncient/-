@@ -24,7 +24,7 @@ import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM } from '../data/train.js';
-import { leftBehind } from '../sim/trainloot.js';
+import { leftBehind, inTrain } from '../sim/trainloot.js';
 import { trainBuy } from '../sim/traintrade.js';
 import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec } from '../sim/trainrun.js';
 
@@ -333,7 +333,9 @@ export class GameHost {
     }
     this.world.events.length = 0; // 重新放進來的「加入」不要每一站都跳提示
     for (const id of left) this.world.events.push({ type: 'tleft', id });
-    this.world.zm.train.gone = new Map([...gone].slice(-8).map(([n, g]) => [n, { ...g, wake: wake || g.wake === true }]));
+    // 0.84 審查：離開的位置只在同一站有用；在搜刮站離開的時候人在車外：一樣被丟在站上
+    const lootOld = Boolean(old.zm.train.loot);
+    this.world.zm.train.gone = new Map([...gone].slice(-8).map(([n, g]) => [n, { ...g, at: null, wake: wake || g.wake === true, ...(lootOld && g.at && !inTrain(g.at) ? { dead: true } : {}) }]));
   }
 
   // 保險：他死了的話，把屍體上還在、他保了險的東西收走，回傳記號（被別人撿走的不在屍體上，就回不來）。只算一次

@@ -185,3 +185,55 @@ test('事件：汽笛、放下、做繃帶、被丟下的欄位過得了檢查',
   assert.equal(ev[0].go, true);
   assert.equal(ev[1].wood, 2);
 });
+
+// ---------- 審查後（0.84） ----------
+import { nextWorldRun } from '../src/sim/trainrun.js';
+import { findInteractable } from '../src/sim/containers.js';
+
+test('審查後：大家都被丟在搜刮站：開車的那一段跳過（不會一開車就全滅）；跳過開車到屍潮的站不給獎勵', () => {
+  const w = lootWorld(2);
+  const T = w.zm.train;
+  for (const p of w.players) {
+    p.x = 30.5;
+    p.y = 32.5;
+  }
+  T.next = nextChoices(T.run)[0].node;
+  const run = nextWorldRun(w);
+  assert.equal(run.drive, undefined, '直接到下一站');
+  assert.equal(run.skipped, true);
+  // 有人在車上：照樣開車
+  w.players[0].x = 15.5;
+  w.players[0].y = TOP + 2.5;
+  assert.ok(nextWorldRun(w).drive);
+});
+
+test('審查後：搜刮站的殭屍不會開門、只追車外的人；決定了路線圖也不會自己跳出來', () => {
+  const w = lootWorld(2);
+  const [a, b] = w.players;
+  a.x = 15.5;
+  a.y = TOP + 2.5;
+  b.x = 40.5;
+  b.y = 30.5;
+  for (let i = 0; i < SIM_HZ * (LOOT_STATION.first + 6); i++) stepWorldMulti(w, idle(w));
+  const z = w.entities.find((e) => e.horde && !e.dead);
+  if (z) assert.equal(z.noDoors, true);
+  const win = w.zm.windows[0];
+  const h = spawnHordeAt(w, 'zombie', win, 34.5, 29.5); // 離車外的 B 近、離車上的 A 也不遠
+  h.noDoors = true;
+  lootZombie(w, h);
+  assert.equal(h.zstate, 'in');
+  for (let i = 0; i < 3; i++) stepWorldMulti(w, idle(w));
+  assert.equal(h.rageId, b.id, '追車外的 B，不是車上的 A');
+  assert.equal(w.map.getBlock(LOOT_DOOR.x, LOOT_DOOR.y), B.DOOR, '門還關著');
+});
+
+test('審查後：火車的砲塔不會出現殭屍模式用分數修、升級的提示', () => {
+  const w = lootWorld(1);
+  w.zm.turrets.push({ id: 99, owner: -1, train: true, kind: 'mg', x: 30.5, y: TOP + 3, angle: 0, hp: 0, broken: true, level: 1, ammo: 0 });
+  const p = w.players[0];
+  p.x = 31.6;
+  p.y = TOP + 3;
+  p.angle = Math.PI;
+  const t = findInteractable(w, p);
+  assert.ok(!t || (t.kind !== 'zfix' && t.kind !== 'zup'));
+});

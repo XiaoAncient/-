@@ -48,6 +48,8 @@ export function trainTurretUse(world, p) {
   const zm = world.zm;
   const run = zm.train.run;
   const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
+  const k0 = trainTurret(world);
+  if (k0 && (k0.useAt ?? -9) > world.time) return false; // 0.84 審查：按一下等一秒（裝完子彈不會馬上被下一下升級）
   const a = turretAction(world);
   if (a.act === 'max') return say((trainTurret(world).ammo ?? 0) >= TTURRET.cap ? '砲塔已經是最高級、子彈也是滿的' : '砲塔已經是最高級了（沒有砲塔彈藥箱可以裝）'), false;
   if (run.parts < a.cost) {
@@ -69,6 +71,7 @@ export function trainTurretUse(world, p) {
     run.tammo--;
     k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
   } else k.level = turretLevel(k) + 1;
+  k.useAt = world.time + 1;
   world.events.push({ type: 'tbuild', what: ['build', 'fix', 'load', 'up'].indexOf(a.act), lv: turretLevel(k), by: p.id, x: k.x, y: k.y });
   return true;
 }

@@ -16,6 +16,11 @@ import { SIM_HZ } from '../src/config.js';
 // 0.80 火車模式（第 5 批第一步）：零件、平車上的砲塔（蓋、修、裝子彈、升級；跟著火車走）、砲塔彈藥箱
 
 const idle = (w) => new Map(w.players.map((p) => [p.id, emptyInput()]));
+// 0.84：按一下要等一秒才能再按
+const use = (w, p) => {
+  w.time += 1.1;
+  return trainTurretUse(w, p);
+};
 
 test('零件：一開始 20；守住一站 8～12、三成機率一箱砲塔彈藥；一袋零件、砲塔彈藥箱帶回車上就放進全隊的', () => {
   const run = newRun(1);
@@ -53,7 +58,7 @@ test('砲塔：平車的砲塔座按 E 蓋（30 零件，有彈藥箱就順便�
   assert.equal(t?.kind, 'tturret');
   assert.equal(t.act, 'build');
   T.run.parts = 10;
-  assert.equal(trainTurretUse(w, p), false, '零件不夠');
+  assert.equal(use(w, p), false, '零件不夠');
   assert.equal(trainTurret(w), null);
   T.run.parts = 100;
   T.run.tammo = 2;
@@ -64,18 +69,18 @@ test('砲塔：平車的砲塔座按 E 蓋（30 零件，有彈藥箱就順便�
   assert.equal(k.ammo, TTURRET.box, '順便裝一箱');
   assert.equal(T.run.tammo, 1);
   assert.equal(turretAction(w).act, 'load');
-  trainTurretUse(w, p);
+  use(w, p);
   assert.equal(k.ammo, TTURRET.cap);
   assert.equal(T.run.tammo, 0);
   assert.equal(turretAction(w).act, 'up');
-  trainTurretUse(w, p);
+  use(w, p);
   assert.equal(k.level, 2);
   assert.equal(T.run.parts, 100 - TTURRET.build - TTURRET.up[0]);
   // 壞了：修
   k.broken = true;
   k.hp = 0;
   assert.equal(turretAction(w).act, 'fix');
-  trainTurretUse(w, p);
+  use(w, p);
   assert.equal(k.broken, false);
   assert.equal(k.hp, TURRET.hp);
   // B 不能把它收起來
@@ -89,7 +94,7 @@ test('砲塔會打殭屍、用砲塔彈藥；沒子彈就不打', () => {
   p.hp = p.maxHp = 1e6;
   w.zm.train.run.parts = 100;
   w.zm.train.run.tammo = 1;
-  trainTurretUse(w, p);
+  use(w, p);
   const k = trainTurret(w);
   for (const e of w.entities) if (e.horde) e.despawn = true;
   w.zm.toSpawn = 0;
@@ -110,8 +115,8 @@ test('砲塔跟著火車走：等級、血、子彈帶到開車的那一段、�
   const st = createWorld(7, null, { map: TRAIN_MAP, players: 1 });
   const p = st.players[0];
   st.zm.train.run.parts = 200;
-  trainTurretUse(st, p);
-  trainTurretUse(st, p); // 沒有彈藥箱：直接升級
+  use(st, p);
+  use(st, p); // 沒有彈藥箱：直接升級
   const k = trainTurret(st);
   assert.equal(k.level, 2);
   k.ammo = 33;
@@ -149,4 +154,15 @@ test('事件：蓋砲塔、沒子彈、獎勵的零件過得了檢查', () => {
   assert.equal(ev.length, 4);
   assert.equal(ev[2].parts, 9);
   assert.equal(ev[3].tammo, 1);
+});
+
+test('審查後：砲塔按一下要等一秒才能再按（裝完子彈不會馬上被下一下升級）', () => {
+  const w = createWorld(8, null, { map: TRAIN_MAP, players: 1 });
+  const p = w.players[0];
+  w.zm.train.run.parts = 200;
+  w.zm.train.run.tammo = 1;
+  assert.equal(trainTurretUse(w, p), true);
+  assert.equal(trainTurretUse(w, p), false, '馬上再按：不算');
+  w.time += 1.1;
+  assert.equal(trainTurretUse(w, p), true);
 });

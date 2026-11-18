@@ -498,6 +498,7 @@ export function findInteractable(world, p) {
   // 殭屍模式：壞掉的機槍塔、火焰塔（按 E 修理）；火焰塔燃料不滿（按 E 加燃料）；都好好的、還沒到最高級（按 E 升級）。
   // 旁邊有窗戶、別的東西時讓給它們（修窗戶不會不小心花掉分數）
   for (const k of world.zm?.turrets ?? []) {
+    if (k.train) continue; // 0.84 審查：火車模式的砲塔用零件（砲塔座按 E，trainbuild.js）
     const tkind = k.kind === 'flame' ? 'flame' : 'mg';
     if (k.broken) consider({ kind: 'zfix', id: k.id, x: k.x - 0.5, y: k.y - 0.5, price: tkind === 'flame' ? FLAME_FIX : TURRET_FIX, owner: k.owner, tkind }, k.x, k.y, -9999, -9999, 1.5, 1);
     else if (tkind === 'flame' && fuelPct(k) <= FUEL_ASK) consider({ kind: 'zfuel', id: k.id, x: k.x - 0.5, y: k.y - 0.5, price: FLAME_FUEL, owner: k.owner, fuel: fuelPct(k) / 100 }, k.x, k.y, -9999, -9999, 1.5, 1);

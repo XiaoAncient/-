@@ -239,8 +239,8 @@ export const PARTS = { start: 20, win: [8, 12], bag: 5 };
 //   等級、血、子彈都跟著火車到下一站
 export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 45, cap: 90, winBox: 0.3 };
 
-// 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：乾淨的布 cloth 塊做一個簡易繃帶，要 time 秒（站著不動按住 E）
-export const CRAFT = { cloth: 2, time: 2 };
+// 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：按 E 用乾淨的布 cloth 塊做一個簡易繃帶
+export const CRAFT = { cloth: 2 };
 
 // 第一段：林場線（起點、終點的站名；中間的站從 names 隨機挑）
 export const LINES = [

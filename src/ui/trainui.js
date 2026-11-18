@@ -120,7 +120,7 @@ export class TrainUi {
     const key = `${T.run.seed}:${T.run.station}:${T.phase}`; // 新的一趟（種子不一樣）也會自動打開
     if (key !== this.autoKey) {
       this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵；開車的時候不自動打開）
-      this.open = T.phase !== 'drive' && !(T.loot && T.phase === 'route'); // 0.79 搜刮站：先去搜（M 打開投票）
+      this.open = T.phase !== 'drive' && !T.loot; // 0.79 搜刮站：先去搜（M 打開投票）；0.84 審查：決定了也不自動打開（不然擋住開槍、開門）
       this.view = this.hasReward(T) ? 'reward' : this.hasShop(T) ? 'shop' : 'map';
       this.rewardKey = '';
       this.shopKey = '';

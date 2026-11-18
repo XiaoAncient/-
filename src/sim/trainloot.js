@@ -104,7 +104,9 @@ function spawnLooter(world) {
   const y = c.y + 0.5;
   const w = nearestWindow(world, x, y);
   if (!w) return false;
-  return spawnHordeAt(world, pickType(zm.rng, zm.round, live.length >= 2), w, x, y);
+  const e = spawnHordeAt(world, pickType(zm.rng, zm.round, live.length >= 2), w, x, y);
+  e.noDoors = true; // 0.84 審查：關著的車門擋得住（開著才進得來）
+  return e;
 }
 
 function nearestWindow(world, x, y) {

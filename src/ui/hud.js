@@ -5,7 +5,7 @@ import { maxPagers, inRestricted, litAt } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, CRAFT, TRADE } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, CRAFT, TRADE, TTURRET } from '../data/train.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { REWARD_KINDS } from '../sim/trainrun.js';
@@ -495,6 +495,7 @@ export class Hud {
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       if (ev.id !== p.id) this.toast(`${who} 被勾人屍勾走了！快打那隻勾人屍`, '#ff9a3c', 3); // 自己：畫面中間有提示
     } else if (ev.type === 'zturret' && ev.id === p.id) this.toast(ev.flame ? '火焰塔放好了：會噴火燒附近的殭屍（燃料用完按 E 加）' : '機槍塔放好了：會一直打，被殭屍打壞了按 E 修理', '#8ad4a0', 2.5);
+    else if (ev.type === 'zturretBreak' && ev.train) this.toast(`平車上的砲塔被打壞了！站在旁邊按 E 修（${TTURRET.fix} 個零件）`, '#ff8a5a', 3); // 0.84 審查
     else if (ev.type === 'zturretBreak') {
       // 機槍塔、火焰塔被打壞了：放的人、隊友都要知道（誰都可以修）
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';

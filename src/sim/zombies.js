@@ -21,9 +21,9 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP } from '../data/train.js';
-import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf } from './trainrun.js';
+import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
-import { lootState, lootZombie, trainDeposit, trainCraft, isBench } from './trainloot.js';
+import { lootState, lootZombie, trainDeposit, trainCraft, isBench, inTrain } from './trainloot.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction } from './trainbuild.js';
 import { tradeState } from './traintrade.js';
 import { pickEvent, eventFightWon } from './trainevent.js';
@@ -399,7 +399,7 @@ function trainState(world, gen, run) {
   const trade = station.type === 'trade'; // 0.81 商人：一到站就可以投票、買東西（sim/traintrade.js）
   return {
     wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] },
-    run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null,
+    run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade || (r.skipped && station.type === 'horde') ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null, // 0.84 審查：跳過開車到屍潮的站：沒打，不給獎勵（直接投票）
     ...(loot ? { loot: lootState() } : {}),
     ...(trade ? { shop: tradeState(world.seed) } : {}),
     ...(station.type === 'event' ? { event: { e: pickEvent(world.seed, r), c: null, r: -1 } } : {}), // 0.82 事件
@@ -466,7 +466,7 @@ export function trainLeave(world, p) {
   T.gone ??= new Map();
   T.gone.delete(p.name);
   if (T.gone.size >= TRAIN_GONE_MAX) T.gone.delete(T.gone.keys().next().value);
-  T.gone.set(p.name, personOf(p));
+  T.gone.set(p.name, { ...personOf(p), at: keepSpot(p) }); // 0.84 審查：記下位置（回來站在原地，不會一下子回到車上）
   if (T.votes) delete T.votes[p.id]; // 0.77：離開的人的票拿掉
 }
 // rec：換站時直接給這個人的樣子（wake：死掉的人醒來）；沒給就看這一站有沒有記下這個名字
@@ -477,6 +477,7 @@ export function trainRejoin(world, p, rec = null) {
   if (!g) return;
   T.gone.delete(p.name);
   applyPerson(world, p, g, g.wake === true);
+  if (g.at) placeAt(world, p, g.at);
   // 0.77.1：獎勵畫面還沒選的，跟著換到新的編號
   for (const [id, r] of Object.entries(T.rewards ?? {})) {
     if (r.name !== p.name || world.players.some((q) => q.id === Number(id) && !q.result)) continue; // 還在的人（名字一樣）的不動
@@ -1937,8 +1938,9 @@ function decoyNear(world, e) {
 function nearestStanding(world, e) {
   let best = null;
   let bd = Infinity;
+  const outside = e.hunt && world.zm.train?.loot && !inTrain(e); // 0.84 審查：搜刮站追人的殭屍只追車外的人（追車上的人會卡在車外、或開門進來）
   for (const q of world.players) {
-    if (!standing(q)) continue;
+    if (!standing(q) || (outside && inTrain(q))) continue;
     const d = Math.hypot(q.x - e.x, q.y - e.y);
     if (d < bd) {
       bd = d;
@@ -2303,7 +2305,7 @@ export function hurtTurret(world, k, dmg) {
   k.broken = true;
   k.cd = 0;
   k.firing = false;
-  world.events.push({ type: 'zturretBreak', id: k.owner, x: k.x, y: k.y, flame: k.kind === 'flame' });
+  world.events.push({ type: 'zturretBreak', id: k.owner, x: k.x, y: k.y, flame: k.kind === 'flame', ...(k.train ? { train: true } : {}) });
 }
 
 // 按 E 修理壞掉的機槍塔（誰修都可以，機槍塔還是放的人的）
