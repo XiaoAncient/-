@@ -751,13 +751,17 @@ async function startTrainSolo() {
     Object.assign(run, { col, node: run.path[col], station: col, mist: col - (params.has('tgap') ? Number(params.get('tgap')) : 3) });
   }
   // 0.79 測試網址：tloot=1 從一個搜刮站開始（找第一張第 2 欄有搜刮站的路線圖）；0.81 ttrade=1 商人
-  const want = params.get('tloot') === '1' ? 'loot' : params.get('ttrade') === '1' ? 'trade' : params.get('tevent') === '1' ? 'event' : null; // 0.82 tevent=1 事件
+  const want = params.get('tloot') === '1' ? 'loot' : params.get('ttrade') === '1' ? 'trade' : params.get('tevent') === '1' ? 'event' : params.get('telite') === '1' ? 'elite' : null; // 0.82 tevent=1 事件；0.83 telite=1 精英
   if (want) {
     for (let seed = 1; seed < 999 && !run; seed++) {
       const m = routeMap(seed);
-      const c1 = m.links[0][0][0][0];
-      const hit = m.links[1][c1].find(([j]) => m.cols[2][j].type === want);
-      if (hit) run = { ...newRun(seed), col: 2, node: hit[0], path: [0, c1, hit[0]], station: 2, mist: -1 };
+      // 第 2 欄找不到就往後找（精英第 3 欄才有）：走過的路照每一站的第一條連線
+      const path = [0];
+      for (let c = 1; c <= 4 && !run; c++) {
+        const hit = m.links[c - 1][path[c - 1]].find(([j]) => m.cols[c][j].type === want);
+        if (hit && c >= 2) run = { ...newRun(seed), col: c, node: hit[0], path: [...path, hit[0]], station: c, mist: c - 3 };
+        path.push(m.links[c - 1][path[c - 1]][0][0]);
+      }
     }
   }
   // 0.78 測試網址：tdrive=檔位（0 慢、1 中、2 快）：從開車的那一段開始（開往下一欄的第一站）

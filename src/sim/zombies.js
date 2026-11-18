@@ -20,7 +20,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET } from '../data/train.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE } from '../data/train.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, trainCraft, isBench } from './trainloot.js';
@@ -386,7 +386,8 @@ function trainState(world, gen, run) {
       run: r, station, fight: null, misty: false, phase: 'drive', votes: {}, timer: 0, next: r.drive.to, swap: false, gone: null, drive: driveState(r),
     };
   }
-  const fight = ['rest', 'supply', 'horde', 'loot', 'trade', 'event'].includes(station.type) ? null : fightOf(r); // 0.78.1 屍潮的站：路上打過了，到站選獎勵
+  const fight = ['rest', 'supply', 'horde', 'loot', 'trade', 'event'].includes(station.type) ? null : fightOf(r);
+  if (fight && station.type === 'elite') fight.boss = ELITE.types[new Rng((world.seed + 913) >>> 0).int(0, ELITE.types.length - 1)]; // 0.83 精英：最後一波的小 Boss // 0.78.1 屍潮的站：路上打過了，到站選獎勵
   const loot = station.type === 'loot'; // 0.79 搜刮站：一到站就可以投票，時間到了火車就走（sim/trainloot.js）
   const trade = station.type === 'trade'; // 0.81 商人：一到站就可以投票、買東西（sim/traintrade.js）
   return {
@@ -420,6 +421,32 @@ function startWave(world) {
   zm.spawnT = 1.5;
   for (const p of world.players) p.zrepair = 0;
   world.events.push({ type: 'zround', round: T.wave, train: true });
+  if (F.boss && T.wave === T.waves) trainBoss(world, F.boss); // 0.83 精英的站：最後一波多一隻小 Boss
+}
+
+// 0.83 火車模式的小 Boss：從地圖邊上走過來、拆窗戶爬進來（生命照 ELITE，比殭屍模式少很多：子彈少）
+function trainBoss(world, type) {
+  const zm = world.zm;
+  const T = zm.train;
+  const def = ENEMIES[type];
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  const w = zm.windows[zm.rng.int(0, zm.windows.length - 1)];
+  const list = T.sources[w.side] ?? [];
+  const far = list.filter((c) => !live.some((p) => Math.hypot(p.x - c.x - 0.5, p.y - c.y - 0.5) < 10));
+  const pool = far.length ? far : list;
+  const c = pool.length ? pool[zm.rng.int(0, pool.length - 1)] : { x: w.sx - 0.5, y: w.sy - 0.5 };
+  const e = spawnHordeAt(world, type, w, c.x + 0.5, c.y + 0.5);
+  const n = world.players.filter((p) => !p.result).length;
+  const hp = Math.round(roundHp(zm.round) * ELITE.hpMul * (1 + ELITE.perMate * (Math.max(1, n) - 1)));
+  Object.assign(e, { zboss: def.zboss, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, groanT: 2 });
+  e.speed = e.baseSpeed = def.speed;
+  e.bossGroup = e.id;
+  zm.bossId = e.id;
+  zm.bossParts = [];
+  zm.bossType = type;
+  emitNoise(world, e.x, e.y, 60, 'roar', e.id);
+  world.events.push({ type: 'zboss', kind: type, x: e.x, y: e.y });
+  updateBossBar(world);
 }
 
 // 火車模式：離開這一站（world.js 的 removePlayer）就記下來；同一個名字回來（addPlayer 的 trainRejoin）照舊：
@@ -1485,6 +1512,7 @@ function bossDown(world, type, t, by) {
   const zm = world.zm;
   if (t.bossGroup !== undefined && zm.bossDone === t.bossGroup) return;
   zm.bossDone = t.bossGroup;
+  if (zm.train) return void world.events.push({ type: 'zbossDown', kind: type, by: by ? by.id : -1 }); // 0.83 火車模式：沒有分數、掉落（獎勵在守住一站的時候拿）
   if (ENEMIES[type].ot) return otEnd(world, 'pay'); // 打倒 AI wang：只有薪資單（實領 3 分）
   if (by && by.kind === 'player') addPoints(world, by, BOSS.kill);
   addDrop(world, 'ammo', t.x, t.y);

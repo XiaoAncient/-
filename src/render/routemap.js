@@ -26,6 +26,7 @@ const ICONS = {
   loot: ['............', '..kkkkkkkk..', '.knnnnnnnnk.', '.knNnnnnNnk.', '.kkkkkkkkkk.', '.knnnnnnnnk.', '.knnnyynnnk.', '.knnnYYnnnk.', '.knnnnnnnnk.', '.kkkkkkkkkk.', '.kk......kk.', '............'],
   trade: ['............', '....kkkk....', '...kyyyyk...', '..kyYyyYyk..', '..kyyyyyyk..', '..kykkkkyk..', '..kyyyyyyk..', '..kyYyyYyk..', '...kyyyyk...', '....kkkk....', '............', '............'],
   event: ['............', '...kkkkkk...', '..kwwwwwwk..', '..kwkkkkwk..', '..kkk..kwk..', '.....kkwk...', '....kwwk....', '....kwk.....', '....kkk.....', '....kwk.....', '....kkk.....', '............'],
+  elite: ['.R........R.', '.Rr......rR.', '..rkkkkkkr..', '.kwwwwwwwWk.', '.kwrrwwrrWk.', '.kwrrwwrrWk.', '.kwwwwwwwWk.', '..kwwkkwWk..', '...kwwwWk...', '...kwkwkk...', '....kkkk....', '............'],
   start: ['.....kk.....', '....kRRk....', '...kRrrRk...', '..kRrrrrRk..', '.kkkkkkkkkk.', '..kppppppk..', '..kpkkpkkk..', '..kpkkpkpk..', '..kppppppk..', '..kkkkkkkk..', '............', '............'],
 };
 
@@ -286,6 +287,7 @@ export function drawRouteMap(ctx, view) {
       const lines = [
         [`${o.name}（${nodeName(o.type)}）`, '#ffd060'],
         ...(o.type === 'fight' ? [['停車守住三波屍群', '#d8d0b8'], ['守住了選一個獎勵', '#9ad08a']]
+          : o.type === 'elite' ? [['三波屍群，最後一波有小 Boss', '#ff9a70'], ['零件 20～30、砲塔彈藥、稀有選項', '#9ad08a']]
           : o.type === 'horde' ? [['開過去的路上被屍潮追：只能慢慢開', '#ff9a70'], ['撐過去了選一個獎勵', '#9ad08a']]
             : o.type === 'loot' ? [['下車搜：煤袋、木板、子彈、布、藥', '#9ad08a'], ['汽笛響了要回到車上', '#ff9a70']]
               : o.type === 'trade' ? [['流動商人：用零件買子彈、藥', '#9ad08a'], ['燃料、木板、砲塔彈藥箱', '#9ad08a']]
@@ -310,7 +312,7 @@ export function drawRouteMap(ctx, view) {
   ctx.fillStyle = 'rgba(22,20,15,0.9)';
   ctx.fillRect(0, RH - 22, RW, 22);
   let lx = 8;
-  for (const k of ['fight', 'horde', 'loot', 'trade', 'event', 'rest', 'supply', 'end']) {
+  for (const k of ['fight', 'elite', 'horde', 'loot', 'trade', 'event', 'rest', 'supply', 'end']) {
     const b = new Buf(12, 12);
     icon(b, 0, 0, k === 'end' ? ICONS.end : ICONS[k]);
     ctx.drawImage(toCanvas(b), lx, RH - 17);

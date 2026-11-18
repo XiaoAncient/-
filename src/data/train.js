@@ -165,7 +165,12 @@ export const DRIVE = {
 };
 
 // 站的種類（路線圖上的節點）
-export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件' };
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英' };
+
+// ---------- 0.83 精英的站（第 7 批的第一步）：一樣三波，最後一波多一隻小 Boss（屠夫、毒婦、喚屍者，殭屍模式的） ----------
+//   hpMul：小 Boss 的生命是那一波殭屍的幾倍；perMate：多一個人多幾成
+//   守住了：零件 parts 個（一般的站 8～12）、一定有一箱砲塔彈藥、每個人一定有第三個（稀有）選項
+export const ELITE = { types: ['butcher', 'plague', 'summoner'], hpMul: 8, perMate: 0.5, parts: [20, 30], tammo: 1 };
 
 // ---------- 0.81 商人（第 5 批）：流動商人的火車，用零件買東西 ----------
 //   goods：name 名字、price 幾個零件、n 幾個、stock 每一站有幾個 [最少, 最多]、item 放進背包的東西 / team 全隊的（fuel、wood、tammo）、always 一定有

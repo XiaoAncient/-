@@ -2,7 +2,7 @@ import { Rng } from './rng.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { lootTick } from './trainloot.js';
 import { eventChoice, optionOk } from './trainevent.js';
@@ -77,7 +77,7 @@ export function routeMap(seed, seg = 1) {
     }
     links.push(out.map((s) => [...s].sort((x, y) => x - y).map((j) => [j, rng.float() < 0.3 ? 2 : 1])));
   }
-  // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 36%、屍潮 10%、搜刮 12%、商人 7%、事件 12%（屍潮、搜刮、商人、事件第 2 欄開始才有，
+  // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 30%、精英 6%（第 3 欄開始）、屍潮 10%、搜刮 12%、商人 7%、事件 12%（屍潮、搜刮、商人、事件第 2 欄開始才有，
   //   第 1 欄是戰鬥、補給）、補給 11%、休息 12%（上一欄有休息就不放休息）
   for (let c = 1; c < C - 1; c++) {
     const prevRest = cols[c - 1].some((n) => n.type === 'rest');
@@ -86,7 +86,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.36 ? 'fight' : r < 0.46 ? (c >= 2 ? 'horde' : 'fight') : r < 0.58 ? (c >= 2 ? 'loot' : 'supply') : r < 0.65 ? (c >= 2 ? 'trade' : 'supply') : r < 0.77 ? (c >= 2 ? 'event' : 'fight') : r < 0.88 || prevRest ? 'supply' : 'rest';
+        n.type = r < 0.3 ? 'fight' : r < 0.36 ? (c >= 3 ? 'elite' : 'fight') : r < 0.46 ? (c >= 2 ? 'horde' : 'fight') : r < 0.58 ? (c >= 2 ? 'loot' : 'supply') : r < 0.65 ? (c >= 2 ? 'trade' : 'supply') : r < 0.77 ? (c >= 2 ? 'event' : 'fight') : r < 0.88 || prevRest ? 'supply' : 'rest';
       }
     }
     if (c === C - 2) {
@@ -311,11 +311,12 @@ function weighted(rng, pool) {
 }
 
 // 一個人的選項：子彈（一定有）、第二個（繃帶或全隊的木板、燃料）、有機率第三個
-export function rollOffer(rng) {
+// third：一定有第三個（0.83 精英的站）
+export function rollOffer(rng, third = false) {
   const opts = [{ k: 'ammo', n: rng.int(REWARD.ammo[0], REWARD.ammo[1]) }];
   const second = weighted(rng, REWARD.second);
   opts.push({ k: second, n: second === 'wood' ? REWARD.wood : second === 'fuel' ? REWARD.fuel : 1 });
-  if (rng.float() < REWARD.third) {
+  if (rng.float() < REWARD.third || third) {
     const t = weighted(rng, REWARD.thirdPool);
     opts.push({ k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 });
   }
@@ -347,16 +348,17 @@ export function stationWin(world) {
   T.wood += W.wood; // 戰鬥中用掉的木板已經扣在 T.wood 了
   T.run.wood = T.wood;
   const rng = world.zm.rng;
+  const elite = T.station.type === 'elite';
   T.rewards = {};
   for (const p of world.players) {
     if (p.result) continue;
     T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
     if (p.dead) deadReward(world, p, T.rewards[p.id]);
-    else T.rewards[p.id].opts = rollOffer(rng);
+    else T.rewards[p.id].opts = rollOffer(rng, elite);
   }
-  // 0.80 零件、有機率一箱砲塔彈藥（全隊的）
-  const parts = rng.int(PARTS.win[0], PARTS.win[1]);
-  const box = rng.float() < TTURRET.winBox ? 1 : 0;
+  // 0.80 零件、有機率一箱砲塔彈藥（全隊的）；0.83 精英的站比較多
+  const parts = elite ? rng.int(ELITE.parts[0], ELITE.parts[1]) : rng.int(PARTS.win[0], PARTS.win[1]);
+  const box = elite ? ELITE.tammo : rng.float() < TTURRET.winBox ? 1 : 0;
   T.run.parts = (T.run.parts ?? 0) + parts;
   T.run.tammo = (T.run.tammo ?? 0) + box;
   T.won = { parts, tammo: box };
