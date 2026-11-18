@@ -212,11 +212,16 @@ export const TRADE = {
 export const LOOT_DOOR = { x: 21, y: TOP + 5 };
 export const LOOT_STATION = { time: 150, whistle: 30, depart: 3, gap: [8, 3], cap: 10, first: 12, horde: { gap: 0.6, cap: 24, diff: 2 } };
 
-// 搜刮站的小屋（籬笆南邊的田裡）：x0～x1、y0～y1 是牆（含），door 是北邊牆上開口的兩格 x；boxes 是裡面的箱子 [x, y, 種類]
-export const LOOT_SHEDS = [
-  { x0: 5, x1: 12, y0: 36, y1: 41, door: [8, 9], boxes: [[6, 40, 'crate'], [7, 40, 'crate'], [11, 40, 'cabinet'], [11, 37, 'crate']] },
-  { x0: 18, x1: 26, y0: 36, y1: 41, door: [21, 22], boxes: [[19, 40, 'cabinet'], [20, 40, 'cabinet'], [25, 40, 'medbox'], [25, 37, 'crate']] },
-  { x0: 35, x1: 42, y0: 36, y1: 41, door: [38, 39], boxes: [[36, 40, 'crate'], [37, 40, 'crate'], [41, 40, 'crate'], [36, 37, 'cabinet']] },
+// 0.86 搜刮站的地圖比一般的站大（往東、往南加大；火車、月台的位置跟每一站一樣），四種照種子抽一種
+//   village 村子：很多小房子，藥、布比較多　factory 工廠：一間大廠房（隔成幾間）＋辦公室，工具箱（零件、砲塔彈藥）多
+//   coal 煤場：一堆一堆的煤堆（很多煤袋）＋小屋　depot 倉庫區：一排一排的貨櫃，武器箱（子彈、砲塔彈藥、槍）多
+//   箱子大概 35～50 個：150 秒搜不完，要選先搜哪裡（煤袋、木板一袋一格，背包滿了要跑回車上放）
+export const LOOT_MAP = { w: 120, h: 90 };
+export const LOOT_SITES = [
+  { id: 'village', name: '村子' },
+  { id: 'factory', name: '工廠' },
+  { id: 'coal', name: '煤場' },
+  { id: 'depot', name: '倉庫區' },
 ];
 // 月台上的木箱（搜刮站的時候可以搜）
 export const LOOT_PLATFORM = [[44, 8, 'crate'], [45, 8, 'crate'], [44, 9, 'crate'], [3, 10, 'cabinet'], [48, 13, 'crate']];
@@ -227,6 +232,10 @@ export const TRAIN_LOOT = {
   crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 22], ['ammo', 22], ['loot_cloth', 12], ['train_parts', 10], ['train_tammo', 4], ['melee', 4], ['med_bandage', 6], ['med_splint', 3], ['med_firstaid', 1.5], ['med_adrenaline', 0.5], ['gun', 1]] },
   cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 30], ['ammo', 30], ['med_bandage', 12], ['med_splint', 8], ['train_coal', 10], ['train_planks', 8], ['train_parts', 8], ['med_firstaid', 2]] },
   medbox: { count: [1, 2], empty: 0.1, table: [['med_bandage', 45], ['med_splint', 25], ['loot_cloth', 20], ['med_firstaid', 8], ['med_adrenaline', 2]] },
+  // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
+  coalpile: { count: [2, 4], empty: 0.05, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 5]] },
+  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 55], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 10], ['melee', 10]] },
+  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 15], ['melee', 7], ['med_firstaid', 5]] },
 };
 export const TRAIN_AMMO = [['ammo_9mm', 0.75, [12, 20]], ['ammo_12g', 0.15, [6, 10]], ['ammo_556', 0.1, [10, 20]]];
 export const TRAIN_MELEE = ['melee_machete', 'melee_axe', 'melee_wrench'];

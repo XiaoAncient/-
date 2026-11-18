@@ -94,6 +94,9 @@ export const B = {
   TELLER: 73, // 大理石櫃台（搶劫地圖的櫃台：擋子彈，看得穿，袋子、投擲物丟得過去）
   WINDOW_BROKEN: 74, // 打破的窗戶（搶劫模式：子彈、爆炸打破；翻得過去，比較慢）
   DUMPSTER: 75, // 0.75 垃圾子母車（搶劫地圖的後巷：屍袋丟進去藏起來；擋視線、擋子彈）
+  // 0.86 火車模式的搜刮站
+  COALPILE: 76, // 煤堆（搜得到很多煤袋）
+  TOOLBOX: 77, // 工具箱（零件、砲塔彈藥）
 };
 
 // solid：擋移動　opaque：擋視線　bulletproof：擋子彈
@@ -169,10 +172,12 @@ export const BLOCK_INFO = [
   { name: '櫃台', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
   { name: '打破的窗戶', solid: false, opaque: false, bulletproof: false, speedMul: 0.5 }, // 翻過去：NPC 走一半的速度（玩家另外算，player.js）
   { name: '垃圾子母車', solid: true, opaque: true, bulletproof: true, speedMul: 1 },
+  { name: '煤堆', solid: true, opaque: false, bulletproof: true, speedMul: 1 },
+  { name: '工具箱', solid: true, opaque: false, bulletproof: false, speedMul: 1 },
 ];
 
 // 可以搜刮的地物 → 容器種類（掉落表在 data/loot.js）
-export const CONTAINER_KIND = { [B.CRATE]: 'crate', [B.CABINET]: 'cabinet', [B.MEDBOX]: 'medbox', [B.GUNBOX]: 'gunbox', [B.SAFE]: 'safe', [B.STASH]: 'stash' };
+export const CONTAINER_KIND = { [B.CRATE]: 'crate', [B.CABINET]: 'cabinet', [B.MEDBOX]: 'medbox', [B.GUNBOX]: 'gunbox', [B.SAFE]: 'safe', [B.STASH]: 'stash', [B.COALPILE]: 'coalpile', [B.TOOLBOX]: 'toolbox' };
 
 export const SOLID = Uint8Array.from(BLOCK_INFO, (b) => (b.solid ? 1 : 0));
 export const OPAQUE = Uint8Array.from(BLOCK_INFO, (b) => (b.opaque ? 1 : 0));

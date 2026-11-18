@@ -1,8 +1,9 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { fbm } from './rng.js';
-import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, LOOT_SHEDS, LOOT_PLATFORM, LOOT_DOOR, TRADE } from '../data/train.js';
+import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, TRADE } from '../data/train.js';
 import { stationOf } from './trainrun.js';
+import { generateLootStation } from './mapgen_loot.js';
 
 // 火車模式的地圖（0.76）：停在林場站的火車（配置在 data/train.js，畫面在 render/trainart.js）。
 // 這裡只決定每一格是什麼（走不走得過去、擋不擋視線、擋不擋子彈）；看起來的樣子全部是 trainart.js 畫的。
@@ -22,11 +23,38 @@ const rectOf = (map) => (x0, y0, x1, y1, fn) => {
 
 // run：這一趟旅程（0.79：搜刮站多了田裡的小屋、箱子、生活車廂的門）
 export function generateTrainStation(seed, run = null) {
+  if (run && stationOf(run).type === 'loot') return generateLootStation(seed); // 0.86 搜刮站：比較大的地圖（mapgen_loot.js）
   const W = TRAIN_MAP_W;
   const H = TRAIN_MAP_H;
   const map = new GameMap(W, H);
   const rect = rectOf(map);
+  stationBase(map, seed);
 
+  // 3) 田：籬笆（有缺口）、枯樹
+  for (let x = 0; x < W; x++) if (!FIELD.fenceGaps.includes(x)) map.setBlock(x, FIELD.fenceY, B.FENCE);
+  for (const t of FIELD.trees) map.setBlock(t.x, t.y, B.ROCK);
+
+  buildTrain(map);
+  if (run && stationOf(run).type === 'trade') rect(TRADE.cart.x, TRADE.cart.y, TRADE.cart.x + TRADE.cart.w - 1, TRADE.cart.y + TRADE.cart.h - 1, (x, y) => map.setBlock(x, y, B.BED)); // 0.81 商人的攤車
+  const s = TRAIN_SPAWNS[0];
+  const R = STATION.roof;
+  return {
+    map,
+    spawn: { x: s.x + 0.5, y: s.y + 0.5 },
+    npcSpawns: [],
+    buildings: [],
+    landmarks: [{ name: STATION.name, x: (R.x0 + R.x1) / 2, y: R.y1 + 2 }],
+    // 殭屍模式用的窗戶（每一格一個）：外面的方向、哪一邊來的殭屍
+    zwindows: trainWindows(),
+    zsources: ZOMBIE_SOURCES,
+  };
+}
+
+// 車站（每一站都一樣，0.86 搜刮站的大地圖也是）：地面、鐵軌（整排）、月台、屋頂、水塔、路燈、長椅、木箱
+export function stationBase(map, seed) {
+  const W = map.w;
+  const H = map.h;
+  const rect = rectOf(map);
   // 1) 地面：草地、泥土；鐵軌的碎石；月台的水泥
   rect(0, 0, W - 1, H - 1, (x, y) => map.setFloor(x, y, fbm(x / 8, y / 8, seed + 91) > 0.6 ? F.DIRT : F.GRASS));
   rect(0, TOP - 1, W - 1, TOP + 6, (x, y) => map.setFloor(x, y, Math.abs(y + 0.5 - (TOP + 3)) < 1.5 ? F.RAIL : F.GRAVEL));
@@ -43,43 +71,9 @@ export function generateTrainStation(seed, run = null) {
   for (const l of STATION.lamps) map.setBlock(l.x, l.y, B.BED);
   for (const b of STATION.benches) rect(b.x, b.y, b.x + b.w - 1, b.y, (x, y) => map.setBlock(x, y, B.BED));
   for (const c of STATION.crates) map.setBlock(c.x, c.y, B.BED);
-
-  // 3) 田：籬笆（有缺口）、枯樹
-  for (let x = 0; x < W; x++) if (!FIELD.fenceGaps.includes(x)) map.setBlock(x, FIELD.fenceY, B.FENCE);
-  for (const t of FIELD.trees) map.setBlock(t.x, t.y, B.ROCK);
-
-  buildTrain(map);
-  if (run && stationOf(run).type === 'loot') lootStation(map);
-  if (run && stationOf(run).type === 'trade') rectOf(map)(TRADE.cart.x, TRADE.cart.y, TRADE.cart.x + TRADE.cart.w - 1, TRADE.cart.y + TRADE.cart.h - 1, (x, y) => map.setBlock(x, y, B.BED)); // 0.81 商人的攤車
-  const s = TRAIN_SPAWNS[0];
-  return {
-    map,
-    spawn: { x: s.x + 0.5, y: s.y + 0.5 },
-    npcSpawns: [],
-    buildings: [],
-    landmarks: [{ name: STATION.name, x: (R.x0 + R.x1) / 2, y: R.y1 + 2 }],
-    // 殭屍模式用的窗戶（每一格一個）：外面的方向、哪一邊來的殭屍
-    zwindows: trainWindows(),
-    zsources: ZOMBIE_SOURCES,
-  };
 }
 
-// 0.79 搜刮站：田裡的小屋（木頭地板、牆、北邊的門口）、箱子；月台上的木箱；生活車廂的門
-function lootStation(map) {
-  const rect = rectOf(map);
-  for (const S of LOOT_SHEDS) {
-    rect(S.x0, S.y0, S.x1, S.y1, (x, y) => {
-      map.setFloor(x, y, F.WOOD);
-      const edge = x === S.x0 || x === S.x1 || y === S.y0 || y === S.y1;
-      map.setBlock(x, y, edge && !(y === S.y0 && S.door.includes(x)) ? B.WALL : B.NONE);
-    });
-  }
-  const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX };
-  for (const [x, y, kind] of [...LOOT_PLATFORM, ...LOOT_SHEDS.flatMap((s) => s.boxes)]) map.setBlock(x, y, KIND[kind]);
-  map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
-}
-
-function trainWindows() {
+export function trainWindows() {
   return TRAIN_WINDOWS.flatMap((w) => trainWindowCells(w).map((c) => ({ x: c.x, y: c.y, out: OUT[w.side], side: w.side === 'n' ? 'north' : 'south' })));
 }
 
@@ -109,7 +103,7 @@ export function generateTrainDrive(seed) {
 }
 
 // 火車（車站、開車的時候都一樣，座標也一樣：換世界的時候玩家站在原地）
-function buildTrain(map) {
+export function buildTrain(map) {
   const rect = rectOf(map);
   const L = CARS.living;
   // 生活車廂：四面的牆，右邊的牆中間是門（走道）；裡面是木地板

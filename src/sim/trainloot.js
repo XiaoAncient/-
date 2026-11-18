@@ -5,7 +5,7 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 用乾淨的布做簡易繃帶
-import { LOOT_STATION, LOOT_SHEDS, LOOT_PLATFORM, TRAIN_LOOT, TRAIN_AMMO, TRAIN_MELEE, TRAIN_GUNS, CRAFT, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
+import { LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO, TRAIN_MELEE, TRAIN_GUNS, CRAFT, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
 import { addContainer, dropToGround } from './containers.js';
@@ -16,9 +16,9 @@ export function inTrain(e) {
   return e.x >= CARS.living.x0 && e.x < CARS.flat.x1 + 1 && e.y >= TOP && e.y < TOP + 6;
 }
 
-// 搜刮站的箱子：[x, y, 種類]
-export function lootBoxes() {
-  return [...LOOT_PLATFORM, ...LOOT_SHEDS.flatMap((s) => s.boxes)];
+// 搜刮站的箱子：[x, y, 種類]（0.86：地圖產生的時候決定，mapgen_loot.js）
+export function lootBoxes(world) {
+  return world.zm?.train?.lootMap?.boxes ?? [];
 }
 
 // 工作台的格子（生活車廂的長桌）
@@ -65,11 +65,12 @@ export function rollTrainLoot(world, rng, kind) {
 }
 
 // 開局（world.js 的 createWorld，房主、加入的人都跑）：搜刮站的箱子
-export function setupTrainLoot(world) {
+export function setupTrainLoot(world, gen) {
   const T = world.zm?.train;
-  if (!T?.loot) return;
+  if (!T?.loot || !gen?.loot) return;
+  T.lootMap = gen.loot; // 0.86 哪一種搜刮站、房子、箱子（畫面也用）
   const rng = new Rng((world.seed + 4243) >>> 0);
-  for (const [x, y, kind] of lootBoxes()) {
+  for (const [x, y, kind] of gen.loot.boxes) {
     addContainer(world, { kind, x: x + 0.5, y: y + 0.5, tile: y * world.map.w + x, items: rollTrainLoot(world, rng, kind) });
   }
 }

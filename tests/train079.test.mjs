@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorldMulti, emptyInput } from '../src/sim/world.js';
 import { TRAIN_MAP } from '../src/data/maps.js';
-import { LOOT_STATION, LOOT_SHEDS, LOOT_DOOR, TRAIN_LOOT, CRAFT, TOP, CARS } from '../src/data/train.js';
+import { LOOT_STATION, LOOT_DOOR, TRAIN_LOOT, CRAFT, TOP, CARS, LOOT_MAP, LOOT_SITES } from '../src/data/train.js';
 import { newRun, routeMap, stationSeed, nextChoices, trainVote } from '../src/sim/trainrun.js';
 import { inTrain, lootBoxes, trainDeposit, trainCraft, leftBehind, lootZombie } from '../src/sim/trainloot.js';
 import { spawnHordeAt } from '../src/sim/zombies.js';
@@ -47,10 +47,13 @@ test('搜刮站：第 2 欄開始才有；到站就可以投票（不用打）�
   assert.equal(T.fight, null);
   assert.equal(T.loot.left, LOOT_STATION.time);
   assert.equal(w.map.getBlock(LOOT_DOOR.x, LOOT_DOOR.y), B.DOOR, '生活車廂的門');
-  const S = LOOT_SHEDS[0];
+  const L = w.zm.train.lootMap;
+  assert.ok(L && L.buildings.length > 0, '有房子');
+  const S = L.buildings[0];
   assert.equal(w.map.getBlock(S.x0, S.y0), B.WALL);
-  assert.equal(w.map.getBlock(S.door[0], S.y0), B.NONE, '小屋的門口');
-  assert.equal(w.containers.length, lootBoxes().length);
+  for (const [x, y] of S.doors) assert.equal(w.map.getBlock(x, y), B.NONE, '門口');
+  assert.equal(w.containers.length, lootBoxes(w).length);
+  assert.equal(w.map.w, LOOT_MAP.w, '搜刮站的地圖比較大');
   const allowed = new Set(['train_coal', 'train_planks', 'train_parts', 'train_tammo', 'loot_cloth', 'med_bandage', 'med_splint', 'med_firstaid', 'med_adrenaline', 'ammo_9mm', 'ammo_12g', 'ammo_556', 'melee_machete', 'melee_axe', 'melee_wrench', 'shotgun_pump', 'smg_worn']);
   const items = w.containers.flatMap((c) => c.items);
   assert.ok(items.length > 5);
@@ -283,4 +286,42 @@ test('0.85：決定好了，活著的人都在車上才開；有人在車外就�
   stepWorldMulti(v, idle(v));
   assert.ok(v.zm.over);
   assert.match(v.players[0].result.title, /搜刮的時候/);
+});
+
+// ---------- 0.86 四種搜刮站、比較大的地圖 ----------
+import { generateLootStation, lootSiteOf } from '../src/sim/mapgen_loot.js';
+test('0.86：四種搜刮站（村子、工廠、煤場、倉庫區）照種子抽；地圖比較大、箱子很多（搜不完）；每個箱子都走得到；火車、車站的位置跟一般的站一樣', () => {
+  const seen = new Set();
+  for (let seed = 1; seed <= 80; seed++) {
+    const g = generateLootStation(seed);
+    seen.add(g.loot.site);
+    assert.equal(g.loot.site, lootSiteOf(seed).id);
+    assert.equal(g.map.w, LOOT_MAP.w);
+    assert.ok(g.loot.boxes.length >= 22, g.loot.site + ' 的箱子：' + g.loot.boxes.length);
+    assert.equal(g.map.getBlock(LOOT_DOOR.x, LOOT_DOOR.y), B.DOOR);
+    // 從車門外走得到每一個箱子
+    const m = g.map;
+    const ok = new Uint8Array(m.w * m.h);
+    const q = [[LOOT_DOOR.x, LOOT_DOOR.y + 1]];
+    ok[(LOOT_DOOR.y + 1) * m.w + LOOT_DOOR.x] = 1;
+    while (q.length) {
+      const [x, y] = q.pop();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h || ok[ny * m.w + nx] || m.isSolid(nx, ny)) continue;
+        ok[ny * m.w + nx] = 1;
+        q.push([nx, ny]);
+      }
+    }
+    for (const [x, y] of g.loot.boxes) assert.ok([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => ok[(y + dy) * m.w + x + dx]), g.loot.site + ' ' + x + ',' + y + ' 走得到');
+  }
+  assert.deepEqual([...seen].sort(), LOOT_SITES.map((s) => s.id).sort(), '四種都抽得到');
+  // 火車的格子跟一般的站一樣
+  const st = createWorld(9, null, { map: TRAIN_MAP, players: 1 });
+  const g = generateLootStation(5);
+  for (let y = TOP; y <= TOP + 5; y++) for (let x = CARS.living.x0; x <= CARS.loco.x1; x++) {
+    if (x === LOOT_DOOR.x && y === LOOT_DOOR.y) continue;
+    assert.equal(g.map.getBlock(x, y), st.map.getBlock(x, y));
+  }
 });

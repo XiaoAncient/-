@@ -3,7 +3,7 @@
 // 投影、牆腳的陰影、木紋、鉚釘、鏽。窗戶的木板會變（殭屍拆、玩家釘），另外畫在上面（boards）。
 // 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
 import { hash2 } from '../sim/rng.js';
-import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, LOOT_SHEDS, LOOT_PLATFORM, TRADE } from '../data/train.js';
+import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, TRADE } from '../data/train.js';
 
 const T16 = 16;
 const OUT = '#0c0c0e';
@@ -895,7 +895,7 @@ function fenceRow(b, row, gaps, w) {
   }
 }
 
-function stationLayer(b, W, H) {
+function stationLayer(b, W, H, field = true) {
   grass(b, 0, 0, W, H);
   const cy = TRACK_Y * T16;
   const P = STATION.platform;
@@ -919,8 +919,10 @@ function stationLayer(b, W, H) {
   b.rect(27 * T16 + 2, 8 * T16 + 4, 12, 8, OUT);
   b.bevel(27 * T16 + 3, 8 * T16 + 5, 10, 6, ramp('#6a4a2a', 5), 2);
   // 田：籬笆、枯樹、水窪、血跡
-  fenceRow(b, FIELD.fenceY, FIELD.fenceGaps, Math.ceil(W / T16));
-  for (const t of FIELD.trees) deadTree(b, t.x * T16 + 8, t.y * T16 + 8);
+  if (field) {
+    fenceRow(b, FIELD.fenceY, FIELD.fenceGaps, Math.ceil(W / T16));
+    for (const t of FIELD.trees) deadTree(b, t.x * T16 + 8, t.y * T16 + 8);
+  }
   puddle(b, 26 * T16, 30 * T16, 16, 7);
   puddle(b, 46 * T16, 39 * T16, 12, 5);
   for (let i = 0; i < 6; i++) blood(b, (6 + i * 9) * T16, (28 + (i % 3) * 4) * T16, 4 + (i % 3) * 2, 140 + i);
@@ -943,30 +945,86 @@ function medboxArt(b, x, y) {
   b.rect(x + 6, y + 4, 2, 6, '#b8322a');
   b.rect(x + 4, y + 6, 6, 2, '#b8322a');
 }
-function lootLayer(b) {
-  for (const S of LOOT_SHEDS) {
+// 0.86 搜刮站的房子、地面、箱子（照 mapgen_loot.js 的 lootMap 畫）
+const WALL_MAT = {
+  wood: { wall: SHED, floor: PLANK },
+  brick: { wall: ramp('#6a3a2c', 6, 0.6, 0.3), floor: ramp('#5a4a3a', 6, 0.6, 0.3) },
+  concrete: { wall: ramp('#5c5e60', 6, 0.6, 0.32), floor: CONC },
+  steel: { wall: STEEL, floor: ramp('#3e4246', 6, 0.6, 0.3) },
+};
+const CONTAINER_COLORS = ['#8a3a2a', '#2e4a6a', '#3e5a34', '#8a6a2a'];
+const YARD = { concrete: CONC, asphalt: ramp('#2c2e30', 6, 0.6, 0.25), coal: COAL };
+
+function gunboxArt(b, x, y) {
+  b.rectA(x + 2, y + 3, 14, 12, '#000000', 0.4);
+  b.rect(x, y + 1, 14, 12, OUT);
+  b.bevel(x + 1, y + 2, 12, 10, OLIVE, 2);
+  b.rect(x + 3, y + 5, 8, 1, OLIVE[4]);
+  b.rect(x + 3, y + 8, 8, 1, OLIVE[0]);
+  b.set(x + 6, y + 6, '#e8e0c8');
+  b.set(x + 7, y + 6, '#e8e0c8');
+}
+function toolboxArt(b, x, y) {
+  b.rectA(x + 2, y + 4, 14, 10, '#000000', 0.4);
+  b.rect(x, y + 3, 14, 10, OUT);
+  b.bevel(x + 1, y + 4, 12, 8, ramp('#a8322a', 5), 2);
+  b.rect(x + 4, y + 1, 6, 3, OUT);
+  b.rect(x + 5, y + 2, 4, 1, STEEL[3]);
+  b.rect(x + 1, y + 7, 12, 1, ramp('#a8322a', 5)[0]);
+}
+function coalHeap(b, x, y) {
+  b.shade(x + 18, y + 20, 15, 12, ['#05060a'], 0, 0.5, x + y);
+  b.shade(x + 16, y + 16, 15, 13, COAL, 0.05, 0.6, x * 3 + y);
+  for (let i = 0; i < 18; i++) b.set(x + 4 + hash2(i, x, 341) * 24, y + 4 + hash2(i, y, 343) * 22, COAL[5]);
+}
+
+function lootLayer(b, L) {
+  if (!L) return;
+  for (const Y of L.yards) {
+    const rm = YARD[Y.mat] ?? CONC;
+    for (let y = Y.y0 * T16; y < (Y.y1 + 1) * T16; y++) {
+      for (let x = Y.x0 * T16; x < (Y.x1 + 1) * T16; x++) {
+        if (Y.mat === 'coal') {
+          const cx = ((Y.x0 + Y.x1 + 1) / 2) * T16;
+          const cy = ((Y.y0 + Y.y1 + 1) / 2) * T16;
+          const d = Math.hypot(x - cx, y - cy) / (((Y.x1 - Y.x0 + 1) / 2) * T16);
+          if (d > 1 || (d > 0.75 && bayer(x, y) < (d - 0.75) * 4)) continue;
+        }
+        const v = 2.4 + (fbm(x / 20, y / 20, 351) - 0.5) * 1.6 + (hash2(x, y, 353) - 0.5) * 0.8;
+        b.set(x, y, rm[clamp(Math.round(v), 0, rm.length - 1)]);
+      }
+    }
+  }
+  for (const S of L.buildings) {
+    const M = S.mat === 'container' ? { wall: ramp(CONTAINER_COLORS[S.color ?? 0], 6, 0.6, 0.3), floor: WALL_MAT.steel.floor } : WALL_MAT[S.mat] ?? WALL_MAT.wood;
     const x0 = S.x0 * T16;
     const y0 = S.y0 * T16;
     const x1 = (S.x1 + 1) * T16;
     const y1 = (S.y1 + 1) * T16;
     b.rectA(x0 + 5, y0 + 6, x1 - x0, y1 - y0, '#000000', 0.35);
-    woodFloor(b, x0, y0, x1, y1, PLANK, S.x0 * 7 + 3);
-    // 牆：厚木板（北邊的門口空著）
+    woodFloor(b, x0, y0, x1, y1, M.floor, S.x0 * 7 + S.y0);
+    const door = (tx, ty) => S.doors.some(([dx, dy]) => dx === tx && dy === ty);
+    const wallAt = (tx, ty) => tx === S.x0 || tx === S.x1 || ty === S.y0 || ty === S.y1 || (S.parts ?? []).some((q) => q.x === tx && ty !== q.gy && ty !== q.gy + 1);
     for (let ty = S.y0; ty <= S.y1; ty++) {
       for (let tx = S.x0; tx <= S.x1; tx++) {
-        const edge = tx === S.x0 || tx === S.x1 || ty === S.y0 || ty === S.y1;
-        if (!edge || (ty === S.y0 && S.door.includes(tx))) continue;
+        if (!wallAt(tx, ty) || door(tx, ty)) continue;
         b.rect(tx * T16, ty * T16, T16, T16, OUT);
-        b.bevel(tx * T16 + 1, ty * T16 + 1, T16 - 2, T16 - 2, SHED, 2 + (hash2(tx, ty, 331) < 0.3 ? 1 : 0));
-        for (let k = 0; k < 3; k++) b.set(tx * T16 + 3 + hash2(tx, k, 333) * 10, ty * T16 + 3 + hash2(ty, k, 335) * 10, SHED[0]);
+        b.bevel(tx * T16 + 1, ty * T16 + 1, T16 - 2, T16 - 2, M.wall, 2 + (hash2(tx, ty, 331) < 0.3 ? 1 : 0));
+        if (S.mat === 'container') for (let k = 3; k < 14; k += 3) b.rect(tx * T16 + k, ty * T16 + 2, 1, 12, M.wall[1]); // 貨櫃的浪板
+        else if (S.mat === 'brick') for (let k = 4; k < 16; k += 5) b.rect(tx * T16 + 1, ty * T16 + k, 14, 1, M.wall[0]);
+        else for (let k = 0; k < 3; k++) b.set(tx * T16 + 3 + hash2(tx, k, 333) * 10, ty * T16 + 3 + hash2(ty, k, 335) * 10, M.wall[0]);
       }
     }
     aoBelow(b, x0 + T16, x1 - T16, y0 + T16, 5, 0.4);
   }
-  for (const [x, y, kind] of [...LOOT_PLATFORM, ...LOOT_SHEDS.flatMap((s) => s.boxes)]) {
+  for (const [x, y] of L.heaps) coalHeap(b, x * T16, y * T16);
+  for (const [x, y, kind] of L.boxes) {
     if (STATION.crates.some((c) => c.x === x && c.y === y)) continue; // 本來就畫了
+    if (kind === 'coalpile') continue; // 煤堆另外畫
     if (kind === 'cabinet') cabinetArt(b, x * T16 + 1, y * T16 + 1);
     else if (kind === 'medbox') medboxArt(b, x * T16 + 1, y * T16 + 1);
+    else if (kind === 'gunbox') gunboxArt(b, x * T16 + 1, y * T16 + 1);
+    else if (kind === 'toolbox') toolboxArt(b, x * T16 + 1, y * T16 + 1);
     else crate(b, x * T16 + 1, y * T16 + 1, 14, 14, hash2(x, y, 337) < 0.5 ? PLANK : OLIVE);
   }
 }
@@ -1351,8 +1409,8 @@ export function buildTrainArt(world) {
       boards: { h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true)) },
     };
   }
-  stationLayer(b, W, H);
-  if (world.zm?.train?.loot) lootLayer(b); // 0.79 搜刮站
+  stationLayer(b, W, H, !world.zm?.train?.loot); // 0.86 搜刮站沒有田裡的籬笆
+  if (world.zm?.train?.loot) lootLayer(b, world.zm.train.lootMap); // 0.79 搜刮站（0.86 四種、比較大）
   if (world.zm?.train?.shop) tradeCart(b); // 0.81 商人
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;

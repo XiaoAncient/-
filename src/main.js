@@ -21,7 +21,7 @@ import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
 import { TrainUi } from './ui/trainui.js';
-import { LOOT_STATION } from './data/train.js';
+import { LOOT_STATION, LOOT_SITES } from './data/train.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret } from './sim/trainbuild.js';
@@ -791,7 +791,7 @@ function onTrainStation() {
     else hud.toast(`開車了：開往${D.toName}（${g.name}速，大約 ${Math.ceil(driveLeft(world.zm.train))} 秒）　F 把扒窗戶的殭屍踹下去　平車前面的拉桿按 E 換檔`, '#f0c070', 6);
   } else if (world.zm?.train?.shop) hud.toast(`商人：${st.name}　流動商人的火車停在旁邊，用零件買東西（M 打開）；買完投票選下一站`, '#f0c070', 5);
   else if (world.zm?.train?.event) hud.toast('事件！大家一起投票決定怎麼做（M 打開）', '#f0c070', 4);
-  else if (world.zm?.train?.loot) hud.toast(`搜刮站：${st.name}　${LOOT_STATION.time} 秒後屍潮就來（汽笛響了快回來，大家都上車火車才開）。生活車廂下面的門按 E 開；煤袋、木板帶回車上就放下`, '#f0c070', 7);
+  else if (world.zm?.train?.loot) hud.toast(`搜刮站（${LOOT_SITES.find((q) => q.id === world.zm.train.lootMap?.site)?.name ?? ''}）：${st.name}　${LOOT_STATION.time} 秒後屍潮就來（汽笛響了快回來，大家都上車火車才開）。生活車廂下面的門按 E 開；煤袋、木板帶回車上就放下`, '#f0c070', 7);
   else if (st?.type === 'horde') hud.toast(`撐過屍潮了！在${st.name}喘口氣：每個人選一個獎勵，再投票選下一站`, '#7af098', 5);
   else if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}${st.night ? '　天黑了：看得比較近，殭屍多兩成' : ''}`, st.misty || st.night ? '#ff9a70' : '#f0a070', 4);
   if (state === 'playing' && !world.player.dead) input.requestLock();

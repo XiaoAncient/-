@@ -23,6 +23,9 @@ export const CONTAINERS = {
     rarity: { common: 45, uncommon: 38, rare: 13, epic: 4, legendary: 0 },
   },
   // 武器箱：第一件一定是槍（first），其他照類別抽。稀有度照地圖（GUNBOX_RARITY）：林場好槍少、市區多，子彈也一樣
+  // 0.86 火車模式的搜刮站才有（東西照 data/train.js 的 TRAIN_LOOT；這裡的類別、稀有度用不到）
+  coalpile: { name: '煤堆', count: [2, 4], empty: 0, cats: { material: 100 }, rarity: { common: 100, uncommon: 0, rare: 0, epic: 0, legendary: 0 } },
+  toolbox: { name: '工具箱', count: [1, 3], empty: 0.1, cats: { material: 100 }, rarity: { common: 100, uncommon: 0, rare: 0, epic: 0, legendary: 0 } },
   gunbox: {
     name: '武器箱',
     count: [1, 3],

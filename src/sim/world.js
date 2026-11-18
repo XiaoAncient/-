@@ -121,7 +121,7 @@ export function createWorld(seed, custom, opts = {}) {
   }
   // 殭屍模式：沒有一開始就在的敵人、沒有東西可以搜（0.79 火車模式的搜刮站有箱子）
   if (world.zm) {
-    if (world.zm.train) setupTrainLoot(world);
+    if (world.zm.train) setupTrainLoot(world, gen);
     setupRaid(world);
     return world;
   }
