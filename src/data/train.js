@@ -229,13 +229,15 @@ export const LOOT_PLATFORM = [[44, 8, 'crate'], [45, 8, 'crate'], [44, 9, 'crate
 // 搜刮站的箱子裡有什麼（不是搜打撤的那一套）：count 幾件、empty 空的機率、table 每一件抽什麼 [種類, 比重]
 //   ammo：子彈（9mm 七成五、12 號一成五、5.56 一成；數量見 TRAIN_AMMO）　melee：近戰武器（柴刀、消防斧、巨型管鉗）　gun：槍（很少）
 export const TRAIN_LOOT = {
-  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 22], ['ammo', 22], ['loot_cloth', 12], ['train_parts', 10], ['train_tammo', 4], ['melee', 4], ['med_bandage', 6], ['med_splint', 3], ['med_firstaid', 1.5], ['med_adrenaline', 0.5], ['gun', 1]] },
-  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 30], ['ammo', 30], ['med_bandage', 12], ['med_splint', 8], ['train_coal', 10], ['train_planks', 8], ['train_parts', 8], ['med_firstaid', 2]] },
-  medbox: { count: [1, 2], empty: 0.1, table: [['med_bandage', 45], ['med_splint', 25], ['loot_cloth', 20], ['med_firstaid', 8], ['med_adrenaline', 2]] },
+  // 0.88 藥只在醫療櫃（一個村子 0～2 個）：木箱、櫃子、武器箱都沒有藥
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 22], ['ammo', 22], ['loot_cloth', 12], ['train_parts', 10], ['train_tammo', 4], ['melee', 4], ['gun', 1]] },
+  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 30], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 8]] },
+  // 醫療櫃：一個藥（三成是空的）
+  medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 55], ['med_splint', 25], ['med_firstaid', 15], ['med_adrenaline', 5]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
   coalpile: { count: [2, 4], empty: 0.05, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 5]] },
   toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 55], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 10], ['melee', 10]] },
-  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 15], ['melee', 7], ['med_firstaid', 5]] },
+  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 15], ['melee', 7]] },
 };
 export const TRAIN_AMMO = [['ammo_9mm', 0.75, [12, 20]], ['ammo_12g', 0.15, [6, 10]], ['ammo_556', 0.1, [10, 20]]];
 export const TRAIN_MELEE = ['melee_machete', 'melee_axe', 'melee_wrench'];

@@ -258,7 +258,10 @@ function house(ctx, x0, y0, w, h, front) {
   const bfrom = gap[0];
   furnish(ctx, back, bfrom, { kind: 'bed', w: 2, h: 1 });
   furnish(ctx, back, bfrom, { kind: 'wardrobe', w: 2, h: 1 });
-  if (rng.float() < 0.8) furnish(ctx, back, bfrom, { box: rng.float() < 0.55 ? 'medbox' : 'cabinet' });
+  // 醫療櫃：整個村子只有 1～2 間有（ctx.meds），其他的臥室是櫃子
+  const med = (ctx.meds ?? 0) > 0 && rng.float() < 0.35;
+  if (med) ctx.meds--;
+  if (med || rng.float() < 0.8) furnish(ctx, back, bfrom, { box: med ? 'medbox' : 'cabinet' });
   // 後院的菜園（木籬笆圍起來，角落有時候放著木箱）
   const gd = front === 'n' ? [x0, y1 + 2, x1, y1 + 6] : front === 's' ? [x0, y0 - 6, x1, y0 - 2] : front === 'w' ? [x1 + 2, y0, x1 + 7, y1] : [x0 - 7, y0, x0 - 2, y1];
   if (rng.float() < 0.6 && ctx.free(gd[0], gd[1], gd[2], gd[3])) {
@@ -273,6 +276,7 @@ function house(ctx, x0, y0, w, h, front) {
 const SITES = {
   village(ctx) {
     const { rng, W, H } = ctx;
+    ctx.meds = rng.int(1, 2); // 0.88 整個村子只有 1～2 個醫療櫃（藥很稀有）
     // 路：從車站往南的泥土路（x = rx..rx+2）、一條東西向的路（y = ry..ry+2）
     const rx = 24 + rng.int(0, 6);
     const ry = 46 + rng.int(0, 10);
