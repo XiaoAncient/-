@@ -7,6 +7,7 @@ import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName } from '../sim/trainrun.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { ROUTE, REWARD_INFO, TRADE } from '../data/train.js';
+import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
 const el = (tag, cls, text) => {
@@ -95,7 +96,7 @@ export class TrainUi {
   // 現在是不是投票、開車的時候
   wanted() {
     const T = this.world?.zm?.train;
-    return Boolean(T) && !this.world.zm.over && (T.phase === 'route' || T.phase === 'rest' || T.phase === 'depart' || T.phase === 'drive'); // 0.78 開車：M 打開看（不會自動打開）
+    return Boolean(T) && !this.world.zm.over && (T.phase === 'route' || T.phase === 'rest' || T.phase === 'depart' || T.phase === 'drive' || (T.phase === 'event' && Boolean(T.event))); // 0.78 開車：M 打開看（不會自動打開）；0.82 事件
   }
 
   // 這一站有沒有商人（0.81：還在選路線的時候）
@@ -132,7 +133,7 @@ export class TrainUi {
     const here = T.station;
     const showReward = this.view === 'reward';
     const showShop = this.view === 'shop';
-    this.canvas.hidden = showReward || showShop;
+    this.canvas.hidden = showReward || showShop || T.phase === 'event'; // 0.82 事件：只看事件卡
     this.reward.hidden = !showReward;
     this.shop.hidden = !showShop;
     this.switchBtn.hidden = !this.hasReward(T) && !this.hasShop(T);
@@ -152,6 +153,7 @@ export class TrainUi {
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
       : T.loot && T.phase === 'route' ? `搜刮站：${here.name}　${Math.ceil(T.loot.left)} 秒後開車（點路線圖上亮起來的站投票）`
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
+      : T.phase === 'event' ? `事件：${TRAIN_EVENTS[T.event.e]?.title ?? ''}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'
           : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;
     if (this.title.textContent !== title) this.title.textContent = title;
@@ -237,16 +239,20 @@ export class TrainUi {
     this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（蓋砲塔、升級也要用）`), cards, ...note);
   }
 
+  // 休息站、事件（0.82）的選項：按了就是投票（點的人的顏色標在選項下面）
   renderRest(T, color) {
-    const show = T.phase === 'rest';
+    const ev = T.phase === 'event' ? TRAIN_EVENTS[T.event?.e] : null;
+    const show = T.phase === 'rest' || Boolean(ev);
     this.rest.hidden = !show;
     if (!show) return;
-    const key = JSON.stringify(T.votes);
+    const key = JSON.stringify([T.phase, T.votes, T.event ?? null, T.run.parts ?? 0]);
     if (this.restKey === key) return;
     this.restKey = key;
-    const opts = [['休息', '全隊回五成生命'], ['睡覺', '全隊回滿生命，但霧追近一站']];
-    this.rest.replaceChildren(...opts.map(([name, desc], c) => {
+    const opts = ev ? ev.opts.map((o) => [o.label, o.desc, Boolean(o.req?.parts) && (T.run.parts ?? 0) < o.req.parts]) : [['休息', '全隊回五成生命'], ['睡覺', '全隊回滿生命，但霧追近一站']];
+    const story = ev ? [el('div', 'tu-note tu-story', ev.text)] : [];
+    this.rest.replaceChildren(...story, ...opts.map(([name, desc, off], c) => {
       const b = el('button', 'tu-opt');
+      b.disabled = Boolean(off);
       const dots = el('div', 'tu-dots');
       for (const [id, v] of Object.entries(T.votes)) {
         if (v !== c) continue;

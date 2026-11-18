@@ -7,6 +7,7 @@ import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
 import { TM, REWARD_INFO, DRIVE, CRAFT, TRADE } from '../data/train.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
+import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { REWARD_KINDS } from '../sim/trainrun.js';
 import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
 import { faceUrl } from '../render/otfaces.js';
@@ -422,7 +423,11 @@ export class Hud {
       this.toast(ev.id === p.id ? `放下了：${what}` : `${world.byId.get(ev.id)?.name ?? '隊友'}帶回來：${what}`, '#9ad08a', 2.5);
     } else if (ev.type === 'tcraft' && ev.id === p.id) this.toast('做好一個簡易繃帶（止血，最多回到 50 生命）', '#9ad08a', 2.5);
     else if (ev.type === 'tleft') this.toast(ev.id === p.id ? '你被丟在站上了：下一站在床上醒來（東西還在身上）' : `${world.byId.get(ev.id)?.name ?? '隊友'}被丟在站上了（下一站醒來）`, '#ff7a60', 5);
-    else if (ev.type === 'tbuy' && TRADE.goods[ev.k]) this.toast(`${ev.id === p.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}跟商人買了：${TRADE.goods[ev.k].name}`, '#9ad08a', 2.5); // 0.81
+    else if (ev.type === 'tevent' && TRAIN_EVENTS[ev.e]) { // 0.82 事件決定了
+      const E = TRAIN_EVENTS[ev.e];
+      const o = E.opts[ev.c];
+      if (o) this.toast(`${ev.u ? '大家都選' : '抽籤決定'}：${o.label}${o.say ? `　${o.say[ev.r] ?? ''}` : ''}`, '#f0c070', 4);
+    } else if (ev.type === 'tbuy' && TRADE.goods[ev.k]) this.toast(`${ev.id === p.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}跟商人買了：${TRADE.goods[ev.k].name}`, '#9ad08a', 2.5); // 0.81
     else if (ev.type === 'tbuild') { // 0.80 砲塔
       const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
       this.toast([`${who}在平車上蓋好了砲塔（Lv1）`, `${who}修好了砲塔`, `${who}幫砲塔裝了一箱子彈`, `${who}把砲塔升到 Lv${ev.lv}`][ev.what] ?? '', '#9ad08a', 2.5);
@@ -712,6 +717,7 @@ export class Hud {
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
       : T.phase === 'route' ? `${name}：選下一站（M）`
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
+        : T.phase === 'event' ? `事件：${TRAIN_EVENTS[T.event?.e]?.title ?? ''}（M 投票）`
           : T.phase === 'depart' || T.phase === 'done' ? `開車：${Math.ceil(T.timer)} 秒`
             : zm.state === 'pre' ? `${name}：${Math.ceil(zm.timer)} 秒後第 1 波（一共 ${T.waves} 波）`
               : zm.state === 'break' ? `第 ${T.wave + 1} 波　${Math.ceil(zm.timer)} 秒後`

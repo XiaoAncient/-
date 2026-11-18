@@ -165,7 +165,7 @@ export const DRIVE = {
 };
 
 // 站的種類（路線圖上的節點）
-export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人' };
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件' };
 
 // ---------- 0.81 商人（第 5 批）：流動商人的火車，用零件買東西 ----------
 //   goods：name 名字、price 幾個零件、n 幾個、stock 每一站有幾個 [最少, 最多]、item 放進背包的東西 / team 全隊的（fuel、wood、tammo）、always 一定有

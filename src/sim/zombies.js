@@ -26,6 +26,7 @@ import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js'
 import { lootState, lootZombie, trainDeposit, trainCraft, isBench } from './trainloot.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction } from './trainbuild.js';
 import { tradeState } from './traintrade.js';
+import { pickEvent, eventFightWon } from './trainevent.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -385,7 +386,7 @@ function trainState(world, gen, run) {
       run: r, station, fight: null, misty: false, phase: 'drive', votes: {}, timer: 0, next: r.drive.to, swap: false, gone: null, drive: driveState(r),
     };
   }
-  const fight = ['rest', 'supply', 'horde', 'loot', 'trade'].includes(station.type) ? null : fightOf(r); // 0.78.1 屍潮的站：路上打過了，到站選獎勵
+  const fight = ['rest', 'supply', 'horde', 'loot', 'trade', 'event'].includes(station.type) ? null : fightOf(r); // 0.78.1 屍潮的站：路上打過了，到站選獎勵
   const loot = station.type === 'loot'; // 0.79 搜刮站：一到站就可以投票，時間到了火車就走（sim/trainloot.js）
   const trade = station.type === 'trade'; // 0.81 商人：一到站就可以投票、買東西（sim/traintrade.js）
   return {
@@ -393,6 +394,7 @@ function trainState(world, gen, run) {
     run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null,
     ...(loot ? { loot: lootState() } : {}),
     ...(trade ? { shop: tradeState(world.seed) } : {}),
+    ...(station.type === 'event' ? { event: { e: pickEvent(world.seed, r), c: null, r: -1 } } : {}), // 0.82 事件
   };
 }
 
@@ -1118,7 +1120,8 @@ function endRound(world) {
     const T = zm.train;
     if (T.wave >= T.waves) {
       if (T.station.type === 'end') return gameOver(world, true);
-      stationWin(world);
+      if (T.eventFight) eventFightWon(world); // 0.82 事件的打完了：拿事件說的東西（沒有守住一站的獎勵）
+      else stationWin(world);
       T.phase = 'route';
       T.votes = {};
       zm.state = 'calm';

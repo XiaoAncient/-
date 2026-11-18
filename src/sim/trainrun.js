@@ -5,6 +5,7 @@ import { dropToGround } from './containers.js';
 import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { lootTick } from './trainloot.js';
+import { eventChoice, optionOk } from './trainevent.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -76,8 +77,8 @@ export function routeMap(seed, seg = 1) {
     }
     links.push(out.map((s) => [...s].sort((x, y) => x - y).map((j) => [j, rng.float() < 0.3 ? 2 : 1])));
   }
-  // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 40%、屍潮 10%、搜刮 14%、商人 8%（屍潮、搜刮、商人第 2 欄開始才有，
-  //   第 1 欄是戰鬥、補給）、補給 14%、休息 14%（上一欄有休息就不放休息）
+  // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 36%、屍潮 10%、搜刮 12%、商人 7%、事件 12%（屍潮、搜刮、商人、事件第 2 欄開始才有，
+  //   第 1 欄是戰鬥、補給）、補給 11%、休息 12%（上一欄有休息就不放休息）
   for (let c = 1; c < C - 1; c++) {
     const prevRest = cols[c - 1].some((n) => n.type === 'rest');
     for (const n of cols[c]) {
@@ -85,7 +86,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.4 ? 'fight' : r < 0.5 ? (c >= 2 ? 'horde' : 'fight') : r < 0.64 ? (c >= 2 ? 'loot' : 'supply') : r < 0.72 ? (c >= 2 ? 'trade' : 'supply') : r < 0.86 || prevRest ? 'supply' : 'rest';
+        n.type = r < 0.36 ? 'fight' : r < 0.46 ? (c >= 2 ? 'horde' : 'fight') : r < 0.58 ? (c >= 2 ? 'loot' : 'supply') : r < 0.65 ? (c >= 2 ? 'trade' : 'supply') : r < 0.77 ? (c >= 2 ? 'event' : 'fight') : r < 0.88 || prevRest ? 'supply' : 'rest';
       }
     }
     if (c === C - 2) {
@@ -149,6 +150,7 @@ export function cleanRun(r) {
     seed, seg: 1, col, node, path: path.length ? path : [0],
     mist: int(r.mist, -20, ROUTE.cols, col - ROUTE.startGap), fuel, wood: int(r.wood, 0, 9999, 0), station: int(r.station, 0, 999, 0),
     parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), turret: null,
+    evs: Array.isArray(r.evs) ? r.evs.filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32) : [], // 0.82 這一趟遇過的事件
   };
   // 0.80 平車上的砲塔
   const t = r.turret;
@@ -166,7 +168,7 @@ export function cleanRun(r) {
 export function publicRun(run) {
   const { seed, seg, col, node, path, mist, fuel, wood, station } = run;
   return {
-    seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0,
+    seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, evs: [...(run.evs ?? [])],
     turret: run.turret ? { ...run.turret } : null, ...(run.drive ? { drive: { ...run.drive } } : {}),
   };
 }
@@ -211,7 +213,7 @@ export function applyPerson(world, p, g, wake = false) {
 
 // ---------- 一站的流程（zombies.js 的 tick 在 phase 不是 fight 的時候叫這裡） ----------
 
-const PHASES = ['fight', 'route', 'rest', 'depart', 'done', 'supply', 'drive', 'horde']; // 連線送的是第幾個（新的加在後面）
+const PHASES = ['fight', 'route', 'rest', 'depart', 'done', 'supply', 'drive', 'horde', 'event']; // 連線送的是第幾個（新的加在後面）
 export { PHASES as TRAIN_PHASES };
 
 function voters(world) {
@@ -221,10 +223,11 @@ function voters(world) {
 // 投票：c 是選項（路線：下一欄第幾站；休息站：0 休息、1 睡覺）
 export function trainVote(world, id, c) {
   const T = world.zm?.train;
-  if (!T || world.zm.over || (T.phase !== 'route' && T.phase !== 'rest')) return false;
+  if (!T || world.zm.over || (T.phase !== 'route' && T.phase !== 'rest' && T.phase !== 'event')) return false;
   const p = world.players.find((q) => q.id === id && !q.result);
   if (!p || !Number.isInteger(c)) return false;
-  const ok = T.phase === 'route' ? nextChoices(T.run).some((o) => o.node === c) : c === 0 || c === 1;
+  // 0.82 事件：選得了的選項（零件不夠的不能選）
+  const ok = T.phase === 'route' ? nextChoices(T.run).some((o) => o.node === c) : T.phase === 'event' ? optionOk(T, c) : c === 0 || c === 1;
   if (!ok) return false;
   T.votes[id] = c;
   return true;
@@ -253,7 +256,7 @@ export function trainPhaseTick(world, dt) {
     return;
   }
   if (T.loot) lootTick(world, dt); // 0.79 搜刮站：倒數、汽笛、殭屍
-  if (T.phase !== 'route' && T.phase !== 'rest') return;
+  if (T.phase !== 'route' && T.phase !== 'rest' && T.phase !== 'event') return;
   if (T.phase === 'route') syncRewards(world);
   const vs = voters(world);
   // 0.79 搜刮站：時間到了火車一定會走（還沒投完：從投了的票裡抽一張；沒人投就隨便一站）
@@ -268,6 +271,7 @@ export function trainPhaseTick(world, dt) {
   const same = picks.every((c) => c === picks[0]);
   const c = same ? picks[0] : picks[world.zm.rng.int(0, picks.length - 1)];
   T.votes = {};
+  if (T.phase === 'event') return eventChoice(world, c, same); // 0.82 事件
   if (T.phase === 'rest') {
     restChoice(world, c);
     world.events.push({ type: 'tvoted', c, u: same, rest: true });
@@ -316,6 +320,14 @@ export function rollOffer(rng) {
     opts.push({ k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 });
   }
   return opts;
+}
+
+// 0.82 給一個人子彈（手上那把槍的）、東西（背包滿了放腳邊）：事件用
+export function giveAmmo(world, p, n) {
+  return addStack(world, p, gunAmmo(p), n);
+}
+export function giveItem(world, p, id, n) {
+  return addStack(world, p, id, n);
 }
 
 // 手上那把槍（拿著近戰武器就看副武器、主武器）的子彈

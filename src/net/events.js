@@ -100,6 +100,7 @@ const S = {
   tsmash: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：車頭撞飛一隻
   twhistle: { go: 'bool' }, // 火車模式（0.79）：搜刮站的汽笛（go：決定了，要開車了）
   tdeposit: { id: 'id', fuel: 'n', wood: 'n', parts: 'n', tammo: 'n' }, // 火車模式（0.79）：帶回來的煤袋、木板放下了（0.80：零件、砲塔彈藥箱）
+  tevent: { e: 'n', c: 'n', r: 'n', u: 'bool' }, // 火車模式（0.82）：事件決定了（e 哪一個、c 選了哪一個、r 機率走哪一邊）
   tbuy: { id: 'id', k: 'n' }, // 火車模式（0.81）：跟商人買了第 k 種
   tbuild: { what: 'n', lv: 'n', by: 'id', x: 'pos', y: 'pos' }, // 火車模式（0.80）：砲塔 0 蓋好、1 修好、2 裝了一箱子彈、3 升級
   tturretDry: { x: 'pos', y: 'pos' }, // 火車模式（0.80）：砲塔沒子彈了

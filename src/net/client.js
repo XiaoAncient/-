@@ -538,6 +538,13 @@ function applyZombies(world, z) {
       T.turretAmmo = Math.max(0, Math.min(TTURRET.cap, int(bv[2], 0)));
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
     }
+    // 0.82 事件：選了哪一個（哪一個事件是照種子挑的）
+    const ev = z.tn[14];
+    if (T.event && Array.isArray(ev)) {
+      const c = int(ev[1], -1);
+      T.event.c = c >= 0 && c < 4 ? c : null;
+      T.event.r = Math.max(-1, Math.min(1, int(ev[2], -1)));
+    }
     // 0.81 商人：每一樣還有幾個（貨架是照種子擲的）
     const sv = z.tn[13];
     if (T.shop && Array.isArray(sv)) T.shop.forEach((s, i) => (s.left = Math.max(0, Math.min(99, int(sv[i], s.left)))));

@@ -2776,6 +2776,20 @@ body.ui-open #screen {
 .train-ui .tu-rest {
   display: flex;
   gap: calc(var(--s) * 6px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* 0.82 事件卡：上面一段故事 */
+.train-ui .tu-story {
+  width: 100%;
+  text-align: center;
+  color: #e8e0c8;
+}
+
+.train-ui .tu-opt:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .train-ui button {
