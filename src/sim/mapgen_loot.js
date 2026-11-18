@@ -1,14 +1,23 @@
-// 火車模式的搜刮站地圖（0.86）：比一般的站大（LOOT_MAP，往東、往南加大），火車、月台、車站的位置跟每一站一樣
-// （換世界的時候大家站在原地）。四種照這一站的種子抽一種（LOOT_SITES），房子、箱子的位置也照種子擲（房主、加入的人一樣）：
-//   村子：很多小房子（木頭、磚）　工廠：一間大廠房（隔成三間）＋辦公室＋倉庫　煤場：一堆一堆的煤堆＋小屋　倉庫區：一排一排的貨櫃＋警衛室
-// 回傳的 gen.loot：{ site, buildings（畫面用：牆、門、材質）, boxes（[x, y, 種類]）, heaps（煤堆 2×2 的左上角）, yards（地面：水泥、柏油、煤渣） }
+// 火車模式的搜刮站地圖（0.86、0.87 照真實的樣子重做）：比一般的站大（LOOT_MAP，往東、往南加大），火車、月台、車站的位置跟每一站一樣
+// （換世界的時候大家站在原地）。四種照這一站的種子抽一種（LOOT_SITES），配置照種子擲（房主、加入的人一樣）：
+//   村子：泥土路從車站往南、一條東西向的路；房子沿著路、門朝路（前面是客廳廚房：流理台、爐子、餐桌、櫃子、角落的木箱；
+//         後面是臥室：床、衣櫃、醫療櫃）、後院的菜園；穀倉（乾草、推車、木箱、工具箱）、雜貨店（貨架、櫃子、木箱）、路口的井
+//   工廠：圍牆鐵網、大門對著車站；廠房（輸送帶、機器、工作台旁邊的工具箱、倉儲區的棧板貨架和木箱）、辦公大樓（辦公室的桌子和檔案櫃、
+//         醫務室的病床和醫療櫃）、裝卸區（貨車、棧板）、院子（廢鐵堆、油桶、堆高機）
+//   煤場：側線鐵軌和運煤車、大煤堆（邊緣有煤袋）、裝煤塔、地磅房、機具棚（機器、工具箱）、更衣室（置物櫃、醫療櫃），煤渣地
+//   倉庫區：圍牆鐵網、大門和警衛亭；一區一區的貨櫃（大部分關著，少數打開的裡面有東西）、門式吊車、大倉庫（貨架、堆高機）、
+//         保全室（軍火櫃、醫療櫃）、停著的貨車
+// 回傳的 gen.loot：{ site, buildings（畫面：地板、牆的材質；牆照地圖上的格子畫）, boxes（[x, y, 種類]）, props（擺設：[種類, x, y, w, h, 方向]）,
+//   roads（路）, fences（圍牆鐵網、木籬笆）, yards（地面）, rails（側線鐵軌）, piles（大煤堆）, gardens（菜園）, crane（門式吊車） }
 import { GameMap } from './map.js';
-import { B } from './tiles.js';
+import { B, F } from './tiles.js';
 import { Rng } from './rng.js';
 import { TOP, STATION, TRAIN_SPAWNS, LOOT_MAP, LOOT_SITES, LOOT_PLATFORM, LOOT_DOOR } from '../data/train.js';
 import { stationBase, buildTrain, trainWindows } from './mapgen_train.js';
 
 const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE };
+// 煤堆用 B.WALL（擋視線、擋子彈；B.ROCK 會被畫成石頭）。實心的擺設（擋視線、擋子彈）：貨車、貨櫃、運煤車、裝煤塔、廢鐵堆、警衛亭；家具看得穿
+const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth']);
 
 // 這一站是哪一種搜刮站
 export function lootSiteOf(seed) {
@@ -30,48 +39,21 @@ export function generateLootStation(seed) {
   map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
   const rng = new Rng((seed + 5503) >>> 0);
   const site = lootSiteOf(seed);
-  const L = { site: site.id, buildings: [], boxes: [], heaps: [], yards: [], doors: [] };
+  const L = { site: site.id, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [] };
   // 已經用掉的地方：車站、月台、火車、鐵軌（整排）、水塔
   const used = new Uint8Array(W * H);
   const take = (x0, y0, x1, y1) => {
     for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) used[y * W + x] = 1;
   };
-  take(0, 0, 57, TOP + 8);
-  take(0, TOP - 3, W - 1, TOP + 8);
+  take(0, 0, 57, TOP + 7);
+  take(0, TOP - 2, W - 1, TOP + 7);
   take(STATION.tower.x - 4, 0, STATION.tower.x + 4, STATION.tower.y + 4);
-  const free = (x0, y0, x1, y1, m) => {
-    if (x0 - m < 2 || y0 - m < 2 || x1 + m > W - 3 || y1 + m > H - 3) return false;
-    for (let y = y0 - m; y <= y1 + m; y++) for (let x = x0 - m; x <= x1 + m; x++) if (used[y * W + x]) return false;
+  const free = (x0, y0, x1, y1) => {
+    if (x0 < 1 || y0 < 1 || x1 > W - 2 || y1 > H - 2) return false;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (used[y * W + x]) return false;
     return true;
   };
-  // 找一塊 w × h 的空地（離別的東西 m 格以上）；zone：'south' 鐵軌南邊、'ne' 東北邊、不給就都可以
-  // 散開一點：找 8 個放得下的位置，挑離已經放的東西最遠的那一個
-  const spots = [];
-  const place = (w, h, m = 2, zone = null) => {
-    let best = null;
-    let bd = -1;
-    let found = 0;
-    for (let k = 0; k < 400 && found < 8; k++) {
-      const x0 = rng.int(2, W - 3 - w);
-      const y0 = zone === 'ne' ? rng.int(2, TOP - 4 - h) : zone === 'south' ? rng.int(TOP + 9, H - 3 - h) : rng.int(2, H - 3 - h);
-      const x1 = x0 + w - 1;
-      const y1 = y0 + h - 1;
-      if (!free(x0, y0, x1, y1, m)) continue;
-      found++;
-      const cx = (x0 + x1) / 2;
-      const cy = (y0 + y1) / 2;
-      const d = spots.length ? Math.min(...spots.map(([sx, sy]) => Math.hypot(sx - cx, sy - cy))) : 0;
-      if (d > bd) {
-        bd = d;
-        best = { x0, y0, x1, y1 };
-      }
-    }
-    if (!best) return null;
-    take(best.x0, best.y0, best.x1, best.y1);
-    spots.push([(best.x0 + best.x1) / 2, (best.y0 + best.y1) / 2]);
-    return best;
-  };
-  const ctx = { map, L, rng, place, take, W, H };
+  const ctx = { map, L, rng, take, free, W, H };
   for (const [x, y, k] of LOOT_PLATFORM) addBox(ctx, x, y, k);
   SITES[site.id](ctx);
   const s = TRAIN_SPAWNS[0];
@@ -88,154 +70,507 @@ export function generateLootStation(seed) {
   };
 }
 
+// ---------- 小工具 ----------
+
 function addBox({ map, L }, x, y, kind) {
   map.setBlock(x, y, KIND[kind]);
   L.boxes.push([x, y, kind]);
 }
 
-// 一間房子：四面的牆（材質 mat，畫面用），door 那一邊的牆中間開兩格的門
-function building(ctx, r, mat, door, extra = {}) {
+// 擺設：佔 w × h 格（家具看得穿、擋路；貨車、貨櫃這些實心）；dir：方向或顏色
+function prop(ctx, kind, x, y, w, h, dir = 0) {
+  const b = SOLID_PROPS.has(kind) ? B.WALL : B.BED;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) ctx.map.setBlock(x + i, y + j, b);
+  ctx.take(x, y, x + w - 1, y + h - 1);
+  ctx.L.props.push([kind, x, y, w, h, dir]);
+}
+
+function road(ctx, x0, y0, x1, y1, mat) {
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ctx.map.inBounds(x, y)) ctx.map.setFloor(x, y, mat === 'dirt' ? F.DIRT : F.CONCRETE);
+  ctx.L.roads.push({ x0, y0, x1, y1, mat });
+}
+
+// 一圈圍牆（gates：開口的格子）
+function fence(ctx, x0, y0, x1, y1, gates, mat) {
+  const gate = new Set(gates.map(([x, y]) => `${x},${y}`));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (x !== x0 && x !== x1 && y !== y0 && y !== y1) continue;
+      if (gate.has(`${x},${y}`) || ctx.map.getBlock(x, y) !== B.NONE) continue;
+      ctx.map.setBlock(x, y, B.FENCE);
+    }
+  }
+  ctx.L.fences.push({ x0, y0, x1, y1, mat });
+}
+
+// 一棟房子：外牆（材質 mat），doors 是牆上開口的格子
+function building(ctx, x0, y0, x1, y1, mat, doors) {
   const { map, L } = ctx;
-  const doors = [];
-  for (let y = r.y0; y <= r.y1; y++) {
-    for (let x = r.x0; x <= r.x1; x++) {
-      const edge = x === r.x0 || x === r.x1 || y === r.y0 || y === r.y1;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const edge = x === x0 || x === x1 || y === y0 || y === y1;
       map.setBlock(x, y, edge ? B.WALL : B.NONE);
     }
   }
-  const cx = Math.floor((r.x0 + r.x1) / 2);
-  const cy = Math.floor((r.y0 + r.y1) / 2);
-  const cells = door === 'n' ? [[cx, r.y0], [cx + 1, r.y0]] : door === 's' ? [[cx, r.y1], [cx + 1, r.y1]] : door === 'w' ? [[r.x0, cy], [r.x0, cy + 1]] : [[r.x1, cy], [r.x1, cy + 1]];
-  for (const [x, y] of cells) {
+  for (const [x, y] of doors) {
     map.setBlock(x, y, B.NONE);
-    doors.push([x, y]);
     L.doors.push([x, y]);
   }
-  const b = { ...r, mat, doors, ...extra };
+  ctx.take(x0, y0, x1, y1);
+  const b = { x0, y0, x1, y1, mat };
   L.buildings.push(b);
   return b;
 }
 
-// 牆裡面一間隔間的牆（直的），中間開兩格的門
-function partition(ctx, b, x) {
-  const { map, L, rng } = ctx;
-  const gy = rng.int(b.y0 + 1, b.y1 - 2);
-  for (let y = b.y0 + 1; y < b.y1; y++) {
-    if (y === gy || y === gy + 1) {
-      L.doors.push([x, y]);
-      continue;
-    }
-    map.setBlock(x, y, B.WALL);
-  }
-  (b.parts ??= []).push({ x, gy });
-}
-
-// 沿著牆放 n 個箱子（不擋門：離每一扇門 2 格以上）
-function boxesIn(ctx, b, n, table) {
-  const { map, L, rng } = ctx;
-  const spots = [];
-  for (let y = b.y0 + 1; y < b.y1; y++) {
-    for (let x = b.x0 + 1; x < b.x1; x++) {
-      if (map.getBlock(x, y) !== B.NONE) continue;
-      const wall = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => map.getBlock(x + dx, y + dy) === B.WALL);
-      if (!wall) continue;
-      if (L.doors.some(([dx, dy]) => Math.abs(dx - x) + Math.abs(dy - y) <= 2)) continue;
-      spots.push([x, y]);
-    }
-  }
-  for (let i = spots.length - 1; i > 0; i--) {
-    const j = rng.int(0, i);
-    [spots[i], spots[j]] = [spots[j], spots[i]];
-  }
-  let placed = 0;
-  for (const [x, y] of spots) {
-    if (placed >= n) break;
-    // 兩個箱子不要挨在一起把走道塞住（斜的可以）
-    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => L.boxes.some(([bx, by]) => bx === x + dx && by === y + dy))) continue;
-    addBox(ctx, x, y, weighted(rng, table));
-    placed++;
-  }
-}
-
-const sides = ['n', 's', 'e', 'w'];
-const SITES = {
-  // 村子：9～12 間小房子（木頭、磚），每間 2～4 個箱子；外面幾個木箱
-  village(ctx) {
-    const { rng, place } = ctx;
-    const n = rng.int(9, 12);
-    for (let i = 0; i < n; i++) {
-      const r = place(rng.int(6, 10), rng.int(5, 8), 2, i < 2 ? 'ne' : 'south');
-      if (!r) continue;
-      const b = building(ctx, r, rng.float() < 0.5 ? 'wood' : 'brick', rng.float() < 0.5 ? 'n' : sides[rng.int(0, 3)]);
-      boxesIn(ctx, b, rng.int(2, 4), [['crate', 45], ['cabinet', 40], ['medbox', 15]]);
-    }
-    for (let i = 0; i < 5; i++) {
-      const r = place(1, 1, 2, 'south');
-      if (r) addBox(ctx, r.x0, r.y0, 'crate');
-    }
-  },
-  // 工廠：一間大廠房（隔成三間，北邊兩扇門）、辦公室、東北邊的倉庫；廠房旁邊是水泥地
-  factory(ctx) {
-    const { rng, place, L } = ctx;
-    const r = place(rng.int(38, 46), rng.int(20, 24), 3, 'south');
-    if (r) {
-      L.yards.push({ x0: r.x0 - 3, y0: r.y0 - 3, x1: r.x1 + 3, y1: r.y1 + 3, mat: 'concrete' });
-      const b = building(ctx, r, 'concrete', 'n', { hall: true });
-      // 再開一扇門（東邊或西邊）
-      const side = rng.float() < 0.5 ? r.x0 : r.x1;
-      const gy = Math.floor((r.y0 + r.y1) / 2);
-      for (const y of [gy, gy + 1]) {
-        ctx.map.setBlock(side, y, B.NONE);
-        b.doors.push([side, y]);
-        L.doors.push([side, y]);
+// 房子裡面的隔牆：從 (x0, y0) 到 (x1, y1) 直的或橫的一道牆，gaps 是門的格子
+function innerWall(ctx, x0, y0, x1, y1, gaps) {
+  const gap = new Set(gaps.map(([x, y]) => `${x},${y}`));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (gap.has(`${x},${y}`)) {
+        ctx.L.doors.push([x, y]);
+        continue;
       }
-      const w = r.x1 - r.x0;
-      partition(ctx, b, r.x0 + Math.floor(w / 3));
-      partition(ctx, b, r.x0 + Math.floor((w * 2) / 3));
-      boxesIn(ctx, b, rng.int(18, 24), [['toolbox', 45], ['crate', 35], ['cabinet', 15], ['medbox', 5]]);
+      ctx.map.setBlock(x, y, B.WALL);
     }
-    const o = place(rng.int(8, 10), rng.int(6, 7), 2, 'south');
-    if (o) boxesIn(ctx, building(ctx, o, 'brick', 'n'), 4, [['cabinet', 40], ['medbox', 30], ['toolbox', 30]]);
-    const s = place(rng.int(10, 14), rng.int(6, 8), 2, 'ne');
-    if (s) boxesIn(ctx, building(ctx, s, 'steel', 's'), rng.int(4, 6), [['crate', 50], ['toolbox', 50]]);
+  }
+}
+
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const nearDoor = (L, x, y, r) => L.doors.some(([dx, dy]) => Math.max(Math.abs(dx - x), Math.abs(dy - y)) <= r);
+
+// 房間裡（room：裡面的範圍，含邊）走不走得通：從 from 走得到每一個空格、每一個箱子旁邊
+function roomOk(ctx, room, from) {
+  const { map, W } = ctx;
+  const inRoom = (x, y) => x >= room.x0 && x <= room.x1 && y >= room.y0 && y <= room.y1;
+  const seen = new Set();
+  const q = [from];
+  seen.add(from[1] * W + from[0]);
+  while (q.length) {
+    const [x, y] = q.pop();
+    for (const [dx, dy] of N4) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!inRoom(nx, ny) || seen.has(ny * W + nx) || map.getBlock(nx, ny) !== B.NONE) continue;
+      seen.add(ny * W + nx);
+      q.push([nx, ny]);
+    }
+  }
+  for (let y = room.y0; y <= room.y1; y++) {
+    for (let x = room.x0; x <= room.x1; x++) {
+      const b = map.getBlock(x, y);
+      if (b === B.NONE && !seen.has(y * W + x)) return false;
+      const isBox = ctx.L.boxes.some(([bx, by]) => bx === x && by === y);
+      if (isBox && !N4.some(([dx, dy]) => seen.has((y + dy) * W + x + dx))) return false;
+    }
+  }
+  return true;
+}
+
+// 靠牆（center：放中間）放一個東西（家具 w × h，或 box 一格的箱子）：不擋門、放了之後房間還走得通
+//   from：房間裡一定走得到的格子（門口）
+function furnish(ctx, room, from, item) {
+  const { map, rng, L } = ctx;
+  const sizes = item.box ? [[1, 1]] : item.w === item.h ? [[item.w, item.h]] : [[item.w, item.h], [item.h, item.w]];
+  const cand = [];
+  for (const [w, h] of sizes) {
+    for (let y = room.y0; y <= room.y1 - h + 1; y++) {
+      for (let x = room.x0; x <= room.x1 - w + 1; x++) {
+        const wall = x === room.x0 || x + w - 1 === room.x1 || y === room.y0 || y + h - 1 === room.y1;
+        if (item.center ? wall : !wall) continue;
+        let ok = true;
+        for (let j = 0; j < h && ok; j++) for (let i = 0; i < w && ok; i++) if (map.getBlock(x + i, y + j) !== B.NONE || nearDoor(L, x + i, y + j, 1)) ok = false;
+        if (ok) cand.push([x, y, w, h]);
+      }
+    }
+  }
+  for (let i = cand.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    [cand[i], cand[j]] = [cand[j], cand[i]];
+  }
+  for (const [x, y, w, h] of cand.slice(0, 30)) {
+    if (item.box) {
+      addBox(ctx, x, y, item.box);
+      if (roomOk(ctx, room, from)) return true;
+      map.setBlock(x, y, B.NONE);
+      L.boxes.pop();
+    } else {
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) map.setBlock(x + i, y + j, B.BED);
+      if (roomOk(ctx, room, from)) {
+        L.props.push([item.kind, x, y, w, h, w >= h ? 0 : 1]);
+        return true;
+      }
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) map.setBlock(x + i, y + j, B.NONE);
+    }
+  }
+  return false;
+}
+
+// 在 (x, y) 附近找一塊 w × h 的空地（從近到遠）
+function spot(ctx, x, y, w, h, m = 1) {
+  for (let r = 0; r < 30; r++) {
+    for (let k = 0; k < 16; k++) {
+      const nx = x + ctx.rng.int(-r, r);
+      const ny = y + ctx.rng.int(-r, r);
+      if (ctx.free(nx - m, ny - m, nx + w - 1 + m, ny + h - 1 + m)) return [nx, ny];
+    }
+  }
+  return null;
+}
+
+// ---------- 村子 ----------
+
+// 一間民房：front 是門朝哪一邊（朝路）；前面客廳廚房、後面臥室；有時候後院有菜園
+function house(ctx, x0, y0, w, h, front) {
+  const { rng } = ctx;
+  const x1 = x0 + w - 1;
+  const y1 = y0 + h - 1;
+  const horiz = front === 'n' || front === 's';
+  const cx = Math.floor((x0 + x1) / 2);
+  const cy = Math.floor((y0 + y1) / 2);
+  const door = front === 'n' ? [[cx, y0], [cx + 1, y0]] : front === 's' ? [[cx, y1], [cx + 1, y1]] : front === 'w' ? [[x0, cy], [x0, cy + 1]] : [[x1, cy], [x1, cy + 1]];
+  building(ctx, x0, y0, x1, y1, rng.float() < 0.5 ? 'wood' : 'brick', door);
+  // 隔牆：跟門那一面平行，前面大約六成是客廳，隔牆的門開在一邊
+  let front1;
+  let back;
+  let gap;
+  if (horiz) {
+    const wy = front === 'n' ? y0 + Math.round(h * 0.58) : y1 - Math.round(h * 0.58);
+    gap = [[rng.float() < 0.5 ? x0 + 2 : x1 - 2, wy]];
+    innerWall(ctx, x0 + 1, wy, x1 - 1, wy, gap);
+    front1 = front === 'n' ? { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: wy - 1 } : { x0: x0 + 1, y0: wy + 1, x1: x1 - 1, y1: y1 - 1 };
+    back = front === 'n' ? { x0: x0 + 1, y0: wy + 1, x1: x1 - 1, y1: y1 - 1 } : { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: wy - 1 };
+  } else {
+    const wx = front === 'w' ? x0 + Math.round(w * 0.58) : x1 - Math.round(w * 0.58);
+    gap = [[wx, rng.float() < 0.5 ? y0 + 2 : y1 - 2]];
+    innerWall(ctx, wx, y0 + 1, wx, y1 - 1, gap);
+    front1 = front === 'w' ? { x0: x0 + 1, y0: y0 + 1, x1: wx - 1, y1: y1 - 1 } : { x0: wx + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1 };
+    back = front === 'w' ? { x0: wx + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1 } : { x0: x0 + 1, y0: y0 + 1, x1: wx - 1, y1: y1 - 1 };
+  }
+  const from = [door[0][0] + (front === 'w' ? 1 : front === 'e' ? -1 : 0), door[0][1] + (front === 'n' ? 1 : front === 's' ? -1 : 0)];
+  // 客廳、廚房：流理台、爐子、櫃子、餐桌、角落的木箱
+  furnish(ctx, front1, from, { kind: 'counter', w: 3, h: 1 });
+  furnish(ctx, front1, from, { kind: 'stove', w: 1, h: 1 });
+  if (rng.float() < 0.75) furnish(ctx, front1, from, { box: 'cabinet' });
+  if (!furnish(ctx, front1, from, { kind: 'table', w: 2, h: 2, center: true })) furnish(ctx, front1, from, { kind: 'table', w: 2, h: 1 });
+  if (rng.float() < 0.45) furnish(ctx, front1, from, { box: 'crate' });
+  // 臥室：床、衣櫃、醫療櫃（藥）或櫃子
+  const bfrom = gap[0];
+  furnish(ctx, back, bfrom, { kind: 'bed', w: 2, h: 1 });
+  furnish(ctx, back, bfrom, { kind: 'wardrobe', w: 2, h: 1 });
+  if (rng.float() < 0.8) furnish(ctx, back, bfrom, { box: rng.float() < 0.55 ? 'medbox' : 'cabinet' });
+  // 後院的菜園（木籬笆圍起來，角落有時候放著木箱）
+  const gd = front === 'n' ? [x0, y1 + 2, x1, y1 + 6] : front === 's' ? [x0, y0 - 6, x1, y0 - 2] : front === 'w' ? [x1 + 2, y0, x1 + 7, y1] : [x0 - 7, y0, x0 - 2, y1];
+  if (rng.float() < 0.6 && ctx.free(gd[0], gd[1], gd[2], gd[3])) {
+    const gate = front === 'n' ? [[gd[0] + 2, gd[1]]] : front === 's' ? [[gd[0] + 2, gd[3]]] : front === 'w' ? [[gd[0], gd[1] + 2]] : [[gd[2], gd[1] + 2]];
+    fence(ctx, gd[0], gd[1], gd[2], gd[3], gate, 'wood');
+    ctx.L.gardens.push({ x0: gd[0] + 1, y0: gd[1] + 1, x1: gd[2] - 1, y1: gd[3] - 1, rows: horiz ? 'h' : 'v' });
+    ctx.take(gd[0], gd[1], gd[2], gd[3]);
+    if (rng.float() < 0.35) addBox(ctx, gd[2] - 1, gd[3] - 1, 'crate');
+  }
+}
+
+const SITES = {
+  village(ctx) {
+    const { rng, W, H } = ctx;
+    // 路：從車站往南的泥土路（x = rx..rx+2）、一條東西向的路（y = ry..ry+2）
+    const rx = 24 + rng.int(0, 6);
+    const ry = 46 + rng.int(0, 10);
+    road(ctx, rx, TOP + 7, rx + 2, H - 3, 'dirt');
+    road(ctx, 4, ry, W - 5, ry + 2, 'dirt');
+    ctx.take(rx, TOP + 7, rx + 2, H - 3);
+    ctx.take(4, ry, W - 5, ry + 2);
+    // 路口的井
+    prop(ctx, 'well', rx + 4, ry - 3, 2, 2);
+    // 雜貨店：路口東南（貨架一排一排；櫃子、木箱在貨架之間、櫃台後面）
+    const sx = rx + 4;
+    const sy = ry + 4;
+    if (ctx.free(sx - 1, sy - 1, sx + 13, sy + 9)) {
+      building(ctx, sx, sy, sx + 12, sy + 8, 'brick', [[sx + 5, sy], [sx + 6, sy]]);
+      for (const yy of [sy + 3, sy + 5]) {
+        prop(ctx, 'shelf', sx + 2, yy, 4, 1);
+        prop(ctx, 'shelf', sx + 8, yy, 3, 1);
+      }
+      prop(ctx, 'counter', sx + 1, sy + 1, 3, 1);
+      for (const [x, y, k] of [[sx + 7, sy + 7, 'crate'], [sx + 11, sy + 7, 'crate'], [sx + 7, sy + 4, 'cabinet'], [sx + 1, sy + 7, 'cabinet'], [sx + 11, sy + 1, 'crate']]) addBox(ctx, x, y, k);
+    }
+    // 民房：沿著兩條路，門朝路
+    const tryHouse = (x0, y0, w, h, front) => {
+      if (!ctx.free(x0 - 1, y0 - 1, x0 + w, y0 + h)) return false;
+      house(ctx, x0, y0, w, h, front);
+      return true;
+    };
+    for (let y = TOP + 9; y < H - 10; ) {
+      const w = rng.int(9, 11);
+      const h = rng.int(7, 9);
+      if (rng.float() < 0.8) tryHouse(rx - 2 - w, y, w, h, 'e');
+      if (rng.float() < 0.8) tryHouse(rx + 5, y + rng.int(0, 2), w, h, 'w');
+      y += h + rng.int(3, 6);
+    }
+    for (let x = rx + 20; x < W - 12; ) {
+      const w = rng.int(9, 11);
+      const h = rng.int(7, 9);
+      if (rng.float() < 0.85) tryHouse(x, ry - 2 - h, w, h, 's');
+      if (rng.float() < 0.85) tryHouse(x + rng.int(0, 2), ry + 5, w, h, 'n');
+      x += w + rng.int(3, 6);
+    }
+    // 穀倉：大的木頭房子（乾草、推車、木箱、工具箱）
+    const bp = spot(ctx, rng.int(70, 100), rng.int(66, 76), 16, 10, 2);
+    if (bp) {
+      const [bx, by] = bp;
+      building(ctx, bx, by, bx + 15, by + 9, 'wood', [[bx + 7, by], [bx + 8, by], [bx + 9, by]]);
+      for (let i = 0; i < 6; i++) prop(ctx, 'hay', bx + 2 + (i % 3) * 2, by + 6 + Math.floor(i / 3), 1, 1);
+      prop(ctx, 'cart', bx + 10, by + 6, 3, 2);
+      for (const [x, y, k] of [[bx + 1, by + 1, 'crate'], [bx + 2, by + 1, 'crate'], [bx + 14, by + 1, 'toolbox'], [bx + 14, by + 4, 'crate'], [bx + 1, by + 8, 'crate']]) addBox(ctx, x, y, k);
+    }
+    // 東北邊：沿著小路的幾間房子
+    road(ctx, 60, 12, W - 4, 13, 'dirt');
+    ctx.take(60, 12, W - 4, 13);
+    for (let x = 62; x < W - 12; x += rng.int(12, 15)) tryHouse(x, 3, rng.int(9, 11), 7, 's');
+    // 路邊的木箱
     for (let i = 0; i < 4; i++) {
-      const c = place(1, 1, 2, 'south');
-      if (c) addBox(ctx, c.x0, c.y0, i % 2 ? 'toolbox' : 'crate');
+      const p = spot(ctx, rx + rng.int(-6, 40), ry + rng.int(-6, 20), 1, 1, 1);
+      if (p) addBox(ctx, p[0], p[1], 'crate');
     }
   },
-  // 煤場：10～14 堆煤（2×2，一堆裡面好幾袋）、3～4 間小屋、地磅房；煤堆旁邊是黑黑的煤渣地
+
+  factory(ctx) {
+    const { rng, W, H, L } = ctx;
+    // 圍牆（鐵網）：北邊大門對著車站，柏油路接過去
+    const fx0 = 34 + rng.int(0, 6);
+    const fy0 = TOP + 9;
+    const fx1 = W - 4;
+    const fy1 = H - 4;
+    const gx = fx0 + 6;
+    road(ctx, 28, TOP + 7, gx + 4, TOP + 8, 'asphalt');
+    road(ctx, gx, TOP + 7, gx + 4, fy1 - 1, 'asphalt');
+    L.yards.push({ x0: fx0 + 1, y0: fy0 + 1, x1: fx1 - 1, y1: fy1 - 1, mat: 'concrete' });
+    fence(ctx, fx0, fy0, fx1, fy1, [0, 1, 2, 3, 4].map((i) => [gx + i, fy0]), 'chain');
+    ctx.take(fx0, fy0, fx1, fy0);
+    ctx.take(gx, fy0, gx + 4, fy1);
+    // 廠房：大門的東邊
+    const hx0 = gx + 8;
+    const hy0 = fy0 + 6;
+    const hx1 = Math.min(fx1 - 18, hx0 + 44);
+    const hy1 = hy0 + 22;
+    building(ctx, hx0, hy0, hx1, hy1, 'concrete', [[hx0, hy0 + 4], [hx0, hy0 + 5], [hx0, hy1 - 5], [hx0, hy1 - 4], ...[0, 1, 2, 3].map((i) => [hx0 + 18 + i, hy1])]);
+    // 生產線：兩條輸送帶（中間有缺口走過去）、兩邊的機器
+    const storeX = hx1 - 11; // 東邊是倉儲區
+    const half = Math.floor((storeX - hx0 - 8) / 2);
+    for (const ly of [hy0 + 7, hy0 + 15]) {
+      prop(ctx, 'conveyor', hx0 + 4, ly, half, 1, 0);
+      prop(ctx, 'conveyor', hx0 + 7 + half, ly, half - 3, 1, 0);
+      for (let x = hx0 + 5; x < storeX - 4; x += rng.int(6, 8)) {
+        prop(ctx, 'machine', x, ly - 3, 2, 2);
+        if (rng.float() < 0.6) prop(ctx, 'machine', x + rng.int(-1, 1), ly + 2, 2, 2);
+      }
+    }
+    // 北邊的牆：工作台，旁邊是工具箱
+    for (let x = hx0 + 3; x < storeX - 3; x += rng.int(5, 7)) {
+      prop(ctx, 'workbench', x, hy0 + 1, 2, 1);
+      addBox(ctx, x + 2, hy0 + 1, 'toolbox');
+    }
+    // 南邊的牆：油桶、工具箱
+    for (let x = hx0 + 3; x < hx0 + 16; x += 4) {
+      prop(ctx, 'drum', x, hy1 - 1, 1, 1);
+      if (rng.float() < 0.5) addBox(ctx, x + 1, hy1 - 1, 'toolbox');
+    }
+    // 倉儲區：一排一排的棧板貨架，木箱放在貨架之間
+    innerWall(ctx, storeX - 1, hy0 + 1, storeX - 1, hy1 - 1, [[storeX - 1, hy0 + 9], [storeX - 1, hy0 + 10], [storeX - 1, hy0 + 11]]);
+    for (let x = storeX + 1; x < hx1 - 1; x += 3) {
+      prop(ctx, 'rack', x, hy0 + 2, 1, 7, 1);
+      prop(ctx, 'rack', x, hy0 + 13, 1, 7, 1);
+      if (x + 1 < hx1) {
+        addBox(ctx, x + 1, hy0 + 2 + rng.int(0, 5), 'crate');
+        if (rng.float() < 0.6) addBox(ctx, x + 1, hy0 + 13 + rng.int(1, 5), rng.float() < 0.3 ? 'toolbox' : 'crate');
+      }
+    }
+    // 辦公大樓：廠房東邊（北邊兩張桌子的辦公室、西南小辦公室、東南醫務室）
+    const ox0 = hx1 + 4;
+    const oy0 = hy0;
+    if (ox0 + 12 < fx1) {
+      building(ctx, ox0, oy0, ox0 + 12, oy0 + 14, 'brick', [[ox0, oy0 + 3], [ox0, oy0 + 4]]);
+      innerWall(ctx, ox0 + 1, oy0 + 7, ox0 + 11, oy0 + 7, [[ox0 + 3, oy0 + 7]]);
+      innerWall(ctx, ox0 + 6, oy0 + 8, ox0 + 6, oy0 + 13, [[ox0 + 6, oy0 + 10]]);
+      for (const x of [ox0 + 3, ox0 + 7]) prop(ctx, 'desk', x, oy0 + 2, 2, 1);
+      for (const [x, y] of [[ox0 + 11, oy0 + 1], [ox0 + 11, oy0 + 5], [ox0 + 7, oy0 + 6]]) addBox(ctx, x, y, 'cabinet');
+      prop(ctx, 'desk', ox0 + 2, oy0 + 11, 2, 1);
+      addBox(ctx, ox0 + 1, oy0 + 13, 'cabinet');
+      prop(ctx, 'bed', ox0 + 8, oy0 + 12, 2, 1);
+      addBox(ctx, ox0 + 11, oy0 + 9, 'medbox');
+      addBox(ctx, ox0 + 11, oy0 + 13, 'medbox');
+    }
+    // 裝卸區：廠房南邊（貨車、棧板上的木箱）
+    const dy = hy1 + 3;
+    if (dy + 5 < fy1) {
+      prop(ctx, 'truck', hx0 + 15, dy + 1, 7, 3, 0);
+      for (let i = 0; i < 4; i++) {
+        prop(ctx, 'pallet', hx0 + 25 + i * 3, dy + 1, 2, 2);
+        if (rng.float() < 0.7) addBox(ctx, hx0 + 25 + i * 3, dy + 3, 'crate');
+      }
+    }
+    // 院子：廢鐵堆、堆高機、油桶
+    const sp = spot(ctx, fx0 + 4, fy1 - 8, 4, 3, 1);
+    if (sp) prop(ctx, 'scrap', sp[0], sp[1], 4, 3);
+    const fk = spot(ctx, hx0 + 4, hy1 + 4, 2, 2, 1);
+    if (fk) prop(ctx, 'forklift', fk[0], fk[1], 2, 2);
+    for (let i = 0; i < 5; i++) {
+      const d = spot(ctx, fx0 + rng.int(3, 20), fy0 + rng.int(4, 40), 1, 1, 0);
+      if (d) prop(ctx, 'drum', d[0], d[1], 1, 1);
+    }
+    // 東北邊：材料倉庫（貨架、木箱、工具箱）
+    const wx = 70 + rng.int(0, 20);
+    if (ctx.free(wx - 1, 2, wx + 15, 13)) {
+      building(ctx, wx, 3, wx + 14, 12, 'steel', [[wx + 6, 12], [wx + 7, 12], [wx + 8, 12]]);
+      for (let x = wx + 2; x < wx + 13; x += 3) prop(ctx, 'rack', x, 5, 1, 4, 1);
+      for (const [x, y, k] of [[wx + 3, 5, 'crate'], [wx + 6, 7, 'crate'], [wx + 9, 5, 'toolbox'], [wx + 12, 8, 'crate']]) addBox(ctx, x, y, k);
+    }
+  },
+
   coal(ctx) {
-    const { rng, place, map, L } = ctx;
-    const n = rng.int(10, 14);
-    for (let i = 0; i < n; i++) {
-      const r = place(2, 2, 2, i < 3 ? 'ne' : 'south');
-      if (!r) continue;
-      for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) map.setBlock(x, y, B.BED);
-      addBox(ctx, r.x0, r.y0, 'coalpile');
-      L.heaps.push([r.x0, r.y0]);
-      L.yards.push({ x0: r.x0 - 2, y0: r.y0 - 2, x1: r.x1 + 2, y1: r.y1 + 2, mat: 'coal' });
+    const { rng, W, H, L, map } = ctx;
+    L.yards.push({ x0: 2, y0: TOP + 9, x1: W - 3, y1: H - 3, mat: 'coal' });
+    // 圍牆：大門對著車門（車門出來直直走進去）
+    fence(ctx, 1, TOP + 8, W - 2, H - 2, [19, 20, 21, 22, 23].map((x) => [x, TOP + 8]), 'chain');
+    ctx.take(1, TOP + 8, W - 2, TOP + 8);
+    // 側線鐵軌（y = ty），上面停著運煤車
+    const ty = TOP + 15 + rng.int(0, 3);
+    L.rails.push({ x0: 2, x1: W - 3, y: ty });
+    for (let x = 2; x <= W - 3; x++) for (const y of [ty, ty + 1]) map.setFloor(x, y, F.RAIL);
+    ctx.take(2, ty - 1, W - 3, ty + 2);
+    for (let x = 40 + rng.int(0, 6); x < W - 22; x += rng.int(9, 13)) prop(ctx, 'hopper', x, ty - 1, 7, 3);
+    // 裝煤塔：側線的東邊（運煤車停在下面裝煤）
+    prop(ctx, 'tower', W - 16, ty - 2, 4, 5);
+    // 大煤堆：側線南邊一排（實心的大堆，邊緣有幾袋煤）
+    const py = ty + 5;
+    for (let x = 8 + rng.int(0, 4); x < W - 16; x += rng.int(17, 22)) {
+      const w = rng.int(10, 13);
+      const h = rng.int(7, 9);
+      if (!ctx.free(x - 1, py - 1, x + w, py + h)) continue;
+      const cx = x + w / 2;
+      const cy = py + h / 2;
+      const cells = [];
+      for (let y = py; y < py + h; y++) {
+        for (let xx = x; xx < x + w; xx++) {
+          if (((xx + 0.5 - cx) / (w / 2)) ** 2 + ((y + 0.5 - cy) / (h / 2)) ** 2 > 1) continue;
+          map.setBlock(xx, y, B.WALL);
+          cells.push([xx, y]);
+        }
+      }
+      ctx.take(x - 1, py - 1, x + w, py + h);
+      L.piles.push({ x0: x, y0: py, x1: x + w - 1, y1: py + h - 1 });
+      const edge = cells.filter(([ex, ey]) => N4.some(([dx, dy]) => map.getBlock(ex + dx, ey + dy) === B.NONE));
+      for (let i = 0; i < 3 && edge.length; i++) {
+        const [ex, ey] = edge.splice(rng.int(0, edge.length - 1), 1)[0];
+        addBox(ctx, ex, ey, 'coalpile');
+      }
     }
-    const m = rng.int(3, 4);
-    for (let i = 0; i < m; i++) {
-      const r = place(rng.int(6, 8), rng.int(5, 6), 2, 'south');
-      if (r) boxesIn(ctx, building(ctx, r, 'wood', sides[rng.int(0, 3)]), rng.int(2, 3), [['crate', 50], ['toolbox', 35], ['cabinet', 15]]);
+    // 從大門進來的泥土路、地磅、地磅房（桌子、櫃子、醫療櫃）
+    const wy = py + 13;
+    road(ctx, 19, TOP + 7, 23, H - 4, 'dirt');
+    ctx.take(19, TOP + 7, 23, H - 4);
+    L.roads.push({ x0: 19, y0: wy, x1: 23, y1: wy + 4, mat: 'scale' });
+    if (ctx.free(25, wy - 1, 34, wy + 7)) {
+      building(ctx, 26, wy, 33, wy + 6, 'brick', [[26, wy + 2], [26, wy + 3]]);
+      prop(ctx, 'desk', 29, wy + 1, 2, 1);
+      for (const [x, y, k] of [[32, wy + 1, 'cabinet'], [32, wy + 5, 'medbox'], [27, wy + 5, 'cabinet']]) addBox(ctx, x, y, k);
     }
-    const w = place(7, 6, 2, 'south');
-    if (w) boxesIn(ctx, building(ctx, w, 'brick', 'n'), 3, [['cabinet', 40], ['medbox', 30], ['crate', 30]]);
+    // 機具棚（機器、工作台、工具箱）
+    const ex = spot(ctx, rng.int(50, 80), wy + rng.int(0, 10), 13, 9, 2);
+    if (ex) {
+      const [x, y] = ex;
+      building(ctx, x, y, x + 12, y + 8, 'steel', [[x + 5, y], [x + 6, y], [x + 7, y]]);
+      prop(ctx, 'machine', x + 2, y + 5, 2, 2);
+      prop(ctx, 'machine', x + 9, y + 5, 2, 2);
+      prop(ctx, 'workbench', x + 5, y + 7, 2, 1);
+      for (const [bx, by, k] of [[x + 1, y + 1, 'toolbox'], [x + 11, y + 1, 'toolbox'], [x + 7, y + 7, 'toolbox'], [x + 1, y + 7, 'crate'], [x + 11, y + 7, 'crate']]) addBox(ctx, bx, by, k);
+    }
+    // 更衣室（置物櫃、醫療櫃、櫃子）
+    const cr = spot(ctx, rng.int(40, 70), H - 14, 10, 7, 2);
+    if (cr) {
+      const [x, y] = cr;
+      building(ctx, x, y, x + 9, y + 6, 'wood', [[x + 4, y], [x + 5, y]]);
+      for (let i = 0; i < 4; i++) prop(ctx, 'locker', x + 1 + i, y + 5, 1, 1);
+      for (const [bx, by, k] of [[x + 8, y + 1, 'medbox'], [x + 8, y + 5, 'cabinet'], [x + 1, y + 1, 'cabinet']]) addBox(ctx, bx, by, k);
+    }
+    // 東北邊：小煤堆
+    for (let i = 0; i < 3; i++) {
+      const p = spot(ctx, rng.int(62, 110), rng.int(3, 11), 3, 2, 1);
+      if (!p) continue;
+      for (let y = p[1]; y < p[1] + 2; y++) for (let x = p[0]; x < p[0] + 3; x++) map.setBlock(x, y, B.WALL);
+      addBox(ctx, p[0] + 1, p[1] + 1, 'coalpile');
+      L.piles.push({ x0: p[0], y0: p[1], x1: p[0] + 2, y1: p[1] + 1 });
+      ctx.take(p[0], p[1], p[0] + 2, p[1] + 1);
+    }
+    // 散在地上的木箱
+    for (let i = 0; i < 4; i++) {
+      const p = spot(ctx, rng.int(10, 100), rng.int(py + 10, H - 6), 1, 1, 1);
+      if (p) addBox(ctx, p[0], p[1], 'crate');
+    }
   },
-  // 倉庫區：一排一排的貨櫃（7×4，一頭開門，每個 1～2 個箱子）、警衛室；地上是柏油
+
   depot(ctx) {
-    const { rng, place, L } = ctx;
-    L.yards.push({ x0: 2, y0: TOP + 9, x1: ctx.W - 3, y1: ctx.H - 3, mat: 'asphalt' });
-    const n = rng.int(15, 19);
-    for (let i = 0; i < n; i++) {
-      const r = place(7, 4, 2, i < 3 ? 'ne' : 'south');
-      if (!r) continue;
-      const b = building(ctx, r, 'container', rng.float() < 0.5 ? 'e' : 'w', { color: rng.int(0, 3) });
-      boxesIn(ctx, b, rng.int(1, 2), [['crate', 45], ['gunbox', 35], ['cabinet', 20]]);
+    const { rng, W, H, L } = ctx;
+    L.yards.push({ x0: 2, y0: TOP + 8, x1: W - 3, y1: H - 3, mat: 'asphalt' });
+    const gx = 26;
+    fence(ctx, 1, TOP + 8, W - 2, H - 2, [0, 1, 2, 3, 4].map((i) => [gx + i, TOP + 8]), 'chain');
+    // 大門的警衛亭（裡面有軍火櫃：在亭子旁邊）
+    prop(ctx, 'booth', gx + 6, TOP + 10, 3, 3);
+    addBox(ctx, gx + 9, TOP + 11, 'gunbox');
+    road(ctx, gx, TOP + 8, gx + 4, H - 4, 'asphalt');
+    ctx.take(gx - 1, TOP + 8, gx + 5, H - 4);
+    // 貨櫃區：一區 2 排 × 4 個（7 × 3），走道 3 格；少數打開的（門朝走道那一頭，裡面有箱子）
+    const blocks = [];
+    for (let by = TOP + 12; by + 7 < H - 22; by += 10) {
+      for (let bx = gx + 8; bx + 31 < W - 4; bx += 34) blocks.push([bx, by]);
     }
-    const o = place(8, 6, 2, 'south');
-    if (o) boxesIn(ctx, building(ctx, o, 'brick', 'n'), 3, [['medbox', 35], ['cabinet', 35], ['gunbox', 30]]);
+    for (const [bx, by] of blocks) {
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 4; c++) {
+          const x = bx + c * 8;
+          const y = by + r * 4;
+          if (!ctx.free(x, y, x + 6, y + 2)) continue;
+          if (rng.float() < 0.36) {
+            const doorX = c === 0 ? x : x + 6;
+            const b = building(ctx, x, y, x + 6, y + 2, 'container', [[doorX, y + 1]]);
+            b.color = rng.int(0, 3);
+            addBox(ctx, c === 0 ? x + 5 : x + 1, y + 1, weighted(rng, [['crate', 50], ['gunbox', 30], ['cabinet', 20]])); // 貨櫃裡只有一排：只放最裡面一個（不然裡面那個拿不到）
+          } else prop(ctx, 'ship', x, y, 7, 3, rng.int(0, 3));
+        }
+      }
+    }
+    // 門式吊車：橫跨第一區（兩邊的軌道、上面的橫樑）
+    if (blocks.length) L.crane = { x: blocks[0][0] + 7, x0: blocks[0][0] - 1, x1: blocks[0][0] + 31, y0: blocks[0][1] - 2, y1: blocks[0][1] + 8 }; // 第一區的兩個貨櫃中間（走道那一格）
+    // 大倉庫：南邊（貨架一排一排、木箱在貨架旁邊、堆高機、兩扇裝卸門）
+    const wy = H - 20;
+    const wx0 = gx + 10;
+    const wx1 = Math.min(W - 6, wx0 + 46);
+    building(ctx, wx0, wy, wx1, wy + 15, 'steel', [[wx0 + 10, wy], [wx0 + 11, wy], [wx0 + 12, wy], [wx0 + 30, wy], [wx0 + 31, wy], [wx0 + 32, wy]]);
+    for (let x = wx0 + 3; x < wx1 - 2; x += 4) {
+      prop(ctx, 'rack', x, wy + 4, 1, 8, 1);
+      if (rng.float() < 0.75) addBox(ctx, x + 1, wy + 4 + rng.int(0, 7), weighted(rng, [['crate', 60], ['gunbox', 25], ['toolbox', 15]]));
+    }
+    prop(ctx, 'forklift', wx0 + 20, wy + 2, 2, 2);
+    // 保全室（軍火櫃、醫療櫃、櫃子）：倉庫西邊
+    const sx = 4;
+    const sy = H - 16;
+    building(ctx, sx, sy, sx + 10, sy + 8, 'brick', [[sx + 10, sy + 3], [sx + 10, sy + 4]]);
+    prop(ctx, 'desk', sx + 3, sy + 2, 2, 1);
+    for (const [x, y, k] of [[sx + 1, sy + 1, 'gunbox'], [sx + 1, sy + 2, 'gunbox'], [sx + 1, sy + 7, 'medbox'], [sx + 6, sy + 7, 'cabinet'], [sx + 8, sy + 1, 'cabinet']]) addBox(ctx, x, y, k);
+    // 停著的貨車
+    for (let i = 0; i < 2; i++) {
+      const p = spot(ctx, rng.int(8, 18), TOP + 14 + i * 9, 7, 3, 1);
+      if (p) prop(ctx, 'truck', p[0], p[1], 7, 3);
+    }
+    // 東北邊：一排貨櫃（大部分關著）
+    for (let x = 62; x + 7 < W - 3; x += 9) {
+      if (!ctx.free(x, 4, x + 6, 6)) continue;
+      if (rng.float() < 0.3) {
+        const b = building(ctx, x, 4, x + 6, 6, 'container', [[x, 5]]);
+        b.color = rng.int(0, 3);
+        addBox(ctx, x + 5, 5, weighted(rng, [['crate', 50], ['gunbox', 50]]));
+      } else prop(ctx, 'ship', x, 4, 7, 3, rng.int(0, 3));
+    }
   },
 };
 
@@ -243,9 +578,15 @@ const SITES = {
 function edgeSources(map) {
   const north = [];
   const south = [];
+  // 有圍牆的地方：邊上那一格是籬笆，放在圍牆裡面一格（翻牆進來的）
   const add = (x, y) => {
-    if (map.isSolid(x, y)) return;
-    (y < TOP ? north : south).push({ x, y });
+    for (let k = 0; k < 3; k++) {
+      const nx = x + (x <= 1 ? k : x >= map.w - 2 ? -k : 0);
+      const ny = y + (y <= 1 ? k : y >= map.h - 2 ? -k : 0);
+      if (map.isSolid(nx, ny)) continue;
+      (ny < TOP ? north : south).push({ x: nx, y: ny });
+      return;
+    }
   };
   for (let x = 1; x < map.w - 1; x += 3) {
     add(x, 1);

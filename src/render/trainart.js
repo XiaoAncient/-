@@ -972,29 +972,320 @@ function toolboxArt(b, x, y) {
   b.rect(x + 5, y + 2, 4, 1, STEEL[3]);
   b.rect(x + 1, y + 7, 12, 1, ramp('#a8322a', 5)[0]);
 }
-function coalHeap(b, x, y) {
-  b.shade(x + 18, y + 20, 15, 12, ['#05060a'], 0, 0.5, x + y);
-  b.shade(x + 16, y + 16, 15, 13, COAL, 0.05, 0.6, x * 3 + y);
-  for (let i = 0; i < 18; i++) b.set(x + 4 + hash2(i, x, 341) * 24, y + 4 + hash2(i, y, 343) * 22, COAL[5]);
-}
+// 0.87 搜刮站的擺設（照 mapgen_loot.js 的 props 畫）：每一種一個函式，x、y 是像素，w、h 是格子
+const RED = ramp('#8a3226', 5);
+const YEL = ramp('#c8a030', 6, 0.6, 0.3);
+const ORANGE = ramp('#c8642a', 5);
+const BLUE = ramp('#2e4a6a', 5);
+const WHITE = ramp('#c8c4b4', 5);
+const BED_SHEET = ramp('#6a7a8a', 5);
+const HAY = ramp('#b8963a', 5, 0.6, 0.3);
+const STONE = ramp('#6a6a64', 6);
+const shadow = (b, x, y, w, h) => b.rectA(x + 3, y + 4, w, h, '#000000', 0.35);
+const box3 = (b, x, y, w, h, rm, k = 2) => {
+  b.rect(x, y, w, h, OUT);
+  b.bevel(x + 1, y + 1, w - 2, h - 2, rm, k);
+};
 
-function lootLayer(b, L) {
-  if (!L) return;
-  for (const Y of L.yards) {
-    const rm = YARD[Y.mat] ?? CONC;
-    for (let y = Y.y0 * T16; y < (Y.y1 + 1) * T16; y++) {
-      for (let x = Y.x0 * T16; x < (Y.x1 + 1) * T16; x++) {
-        if (Y.mat === 'coal') {
-          const cx = ((Y.x0 + Y.x1 + 1) / 2) * T16;
-          const cy = ((Y.y0 + Y.y1 + 1) / 2) * T16;
-          const d = Math.hypot(x - cx, y - cy) / (((Y.x1 - Y.x0 + 1) / 2) * T16);
-          if (d > 1 || (d > 0.75 && bayer(x, y) < (d - 0.75) * 4)) continue;
+const PROP_ART = {
+  // 廚房的流理台：木頭的櫃子、上面淺色的檯面、一個水槽
+  counter(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    box3(b, x, y, w * 16, h * 16, PLANK, 2);
+    b.rect(x + 2, y + 2, w * 16 - 4, 4, WHITE[3]);
+    b.rect(x + 6, y + 4, 8, h * 16 - 8, STEEL[1]);
+    b.rect(x + 7, y + 5, 6, h * 16 - 10, STEEL[3]);
+  },
+  stove(b, x, y) {
+    shadow(b, x, y, 16, 16);
+    box3(b, x, y, 16, 16, BLACK, 2);
+    b.shade(x + 5, y + 5, 2.4, 2.4, [BLACK[0], BLACK[4]]);
+    b.shade(x + 11, y + 11, 2.4, 2.4, [BLACK[0], BLACK[4]]);
+    b.rect(x + 11, y + 3, 3, 2, '#c84a2a');
+  },
+  table(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    box3(b, x + 1, y + 1, w * 16 - 2, h * 16 - 2, WOOD, 3);
+    for (let k = 4; k < h * 16 - 4; k += 4) b.rect(x + 2, y + k, w * 16 - 4, 1, WOOD[2]);
+    b.rect(x + w * 8 - 2, y + h * 8 - 2, 4, 4, WHITE[2]); // 碗
+  },
+  bed(b, x, y, w, h, dir) {
+    const W = w * 16;
+    const H = h * 16;
+    shadow(b, x, y, W, H);
+    box3(b, x, y, W, H, WOOD, 2);
+    b.rect(x + 2, y + 2, W - 4, H - 4, WHITE[3]);
+    if (dir === 0) {
+      b.rect(x + 3, y + 3, 7, H - 6, WHITE[4]); // 枕頭
+      b.rect(x + 12, y + 2, W - 14, H - 4, BED_SHEET[2]); // 被子
+    } else {
+      b.rect(x + 3, y + 3, W - 6, 7, WHITE[4]);
+      b.rect(x + 2, y + 12, W - 4, H - 14, BED_SHEET[2]);
+    }
+  },
+  wardrobe(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    box3(b, x, y, w * 16, h * 16, PLANK, 2);
+    if (w > h) b.rect(x + w * 8, y + 2, 1, h * 16 - 4, PLANK[0]);
+    else b.rect(x + 2, y + h * 8, w * 16 - 4, 1, PLANK[0]);
+    b.set(x + w * 8 - 2, y + h * 8 - 1, BRASS[4]);
+    b.set(x + w * 8 + 2, y + h * 8 - 1, BRASS[4]);
+  },
+  // 雜貨店的貨架：木頭架子，上面一格一格的貨（罐頭、紙箱）
+  shelf(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    box3(b, x, y, w * 16, h * 16, WOOD, 1);
+    const cols = ['#b8322a', '#d8c070', '#4a7aaa', '#6a9a4a', '#e8e0c8', '#a87a3a'];
+    for (let i = 2; i < w * 16 - 4; i += 4) b.rect(x + i, y + 3, 3, h * 16 - 6, cols[Math.floor(hash2(x + i, y, 361) * cols.length)]);
+  },
+  well(b, x, y) {
+    b.shade(x + 18, y + 19, 15, 15, ['#000000']);
+    b.shade(x + 16, y + 16, 15.5, 15.5, [OUT]);
+    b.shade(x + 16, y + 16, 15, 15, STONE);
+    b.shade(x + 16, y + 16, 9, 9, [OUT]);
+    b.shade(x + 16, y + 16, 8, 8, ['#0a141a', '#12202a']);
+    b.bar(x + 2, y + 16, x + 30, y + 16, 2, WOOD); // 架子
+  },
+  hay(b, x, y) {
+    shadow(b, x, y, 16, 14);
+    box3(b, x, y + 1, 16, 14, HAY, 2);
+    for (let k = 3; k < 14; k += 3) b.rect(x + 2, y + 1 + k, 12, 1, HAY[1]);
+  },
+  cart(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    for (const wx of [x + 6, x + w * 16 - 6]) for (const wy of [y + 2, y + h * 16 - 2]) b.shade(wx, wy, 3.5, 3.5, [OUT, WOOD[1]]);
+    box3(b, x + 2, y + 3, w * 16 - 4, h * 16 - 6, PLANK, 2);
+    b.bar(x + w * 16 - 2, y + h * 8, x + w * 16 + 8, y + h * 8, 2, WOOD);
+  },
+  // 工廠：輸送帶（鐵框、一條一條的滾輪）
+  conveyor(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    shadow(b, x, y, W, H);
+    box3(b, x, y + 2, W, H - 4, STEEL, 1);
+    b.rect(x + 2, y + 4, W - 4, H - 8, '#26282a');
+    for (let i = 3; i < W - 3; i += 4) b.rect(x + i, y + 4, 1, H - 8, '#3a3c3e');
+  },
+  machine(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    shadow(b, x, y, W, H);
+    box3(b, x, y, W, H, GREEN, 2);
+    b.rect(x + 4, y + 4, W - 8, 8, OUT);
+    b.rect(x + 5, y + 5, W - 10, 6, '#3a5a4a');
+    b.set(x + 6, y + 7, '#7af098');
+    b.set(x + 9, y + 7, '#ffd060');
+    b.shade(x + W / 2, y + H - 9, 4, 4, [OUT, STEEL[2]]);
+  },
+  workbench(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    box3(b, x, y, w * 16, h * 16, WOOD, 3);
+    b.rect(x + 3, y + 4, 5, 6, STEEL[1]); // 虎鉗
+    b.bar(x + 12, y + 6, x + w * 16 - 4, y + 9, 1.5, STEEL); // 扳手
+  },
+  drum(b, x, y, w, h, dir) {
+    b.shade(x + 9, y + 10, 6, 6, ['#000000']);
+    b.shade(x + 8, y + 8, 6.6, 6.6, [OUT]);
+    b.shade(x + 8, y + 8, 6, 6, (x + y) % 3 === 0 ? BLUE : RED);
+    b.shade(x + 8, y + 8, 3, 3, [OUT]);
+  },
+  // 棧板貨架：橘色的柱子、上面一層一層的紙箱
+  rack(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    shadow(b, x, y, W, H);
+    b.rect(x, y, W, H, OUT);
+    b.rect(x + 1, y + 1, W - 2, H - 2, '#2a2a2a');
+    for (let k = 1; k < h; k++) b.rect(x + 1, y + k * 16, W - 2, 1, ORANGE[3]);
+    for (let k = 0; k < h; k++) if (hash2(x, y + k, 371) < 0.75) b.bevel(x + 3, y + k * 16 + 3, W - 6, 10, ramp('#9a7a4a', 5), 2);
+    b.rect(x, y, 2, H, ORANGE[2]);
+    b.rect(x + W - 2, y, 2, H, ORANGE[2]);
+  },
+  desk(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    box3(b, x, y, w * 16, h * 16, PLANK, 3);
+    b.rect(x + 4, y + 4, 8, 6, WHITE[4]); // 紙
+    b.rect(x + w * 16 - 9, y + 3, 5, 5, OUT); // 檯燈
+    b.set(x + w * 16 - 7, y + 5, '#ffd060');
+  },
+  // 貨車（從上面看）：車頭（駕駛座）、後面的貨箱
+  truck(b, x, y, w, h, dir) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 4, y + 6, W, H, '#000000', 0.45);
+    const cab = 24;
+    box3(b, x, y + 4, cab, H - 8, (dir ?? 0) % 2 ? BLUE : RED, 2);
+    b.rect(x + 3, y + 8, 6, H - 16, '#22343e'); // 擋風玻璃
+    box3(b, x + cab, y, W - cab, H, WHITE, 2);
+    for (let i = x + cab + 6; i < x + W - 4; i += 8) b.rect(i, y + 2, 1, H - 4, WHITE[1]);
+  },
+  pallet(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    for (let k = 0; k < h * 16 - 2; k += 5) b.bevel(x + 1, y + 1 + k, w * 16 - 2, 4, PLANK, 2);
+  },
+  scrap(b, x, y, w, h) {
+    b.shade(x + w * 8 + 3, y + h * 8 + 4, w * 8, h * 8, ['#000000'], 0, 0.6, x);
+    b.shade(x + w * 8, y + h * 8, w * 8, h * 8, ramp('#5a4a40', 5), 0, 0.7, y);
+    for (let i = 0; i < 14; i++) {
+      const ax = x + 4 + hash2(i, x, 381) * (w * 16 - 8);
+      const ay = y + 4 + hash2(i, y, 383) * (h * 16 - 8);
+      b.bar(ax, ay, ax + (hash2(i, 1, 385) - 0.5) * 12, ay + (hash2(i, 2, 385) - 0.5) * 10, 1.6, i % 3 ? STEEL : ramp('#8a4a2a', 5));
+    }
+  },
+  forklift(b, x, y) {
+    shadow(b, x, y, 28, 28);
+    box3(b, x + 2, y + 4, 20, 24, YEL, 2);
+    b.rect(x + 6, y + 8, 12, 8, '#26282a');
+    b.rect(x + 22, y + 8, 8, 2, STEEL[3]);
+    b.rect(x + 22, y + 18, 8, 2, STEEL[3]);
+  },
+  // 煤場：運煤車（裝滿煤的鐵車廂）、裝煤塔
+  hopper(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 4, y + 6, W, H, '#000000', 0.45);
+    box3(b, x, y, W, H, BLACK, 2);
+    for (let i = 0; i < W - 8; i++) for (let j = 0; j < H - 8; j++) b.set(x + 4 + i, y + 4 + j, COAL[clamp(Math.floor(fbm((x + i) / 5, (y + j) / 5, 391) * 6), 0, 5)]);
+    for (const k of [W / 3, (W * 2) / 3]) b.rect(x + k, y + 2, 2, H - 4, BLACK[1]);
+  },
+  tower(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 8, y + 10, W, H, '#000000', 0.5);
+    box3(b, x, y, W, H, ramp('#5a4a3a', 6), 2);
+    b.bar(x + 2, y + 2, x + W - 2, y + H - 2, 2, STEEL);
+    b.bar(x + W - 2, y + 2, x + 2, y + H - 2, 2, STEEL);
+    b.rect(x + W / 2 - 5, y + H / 2 - 5, 10, 10, OUT);
+    b.rect(x + W / 2 - 4, y + H / 2 - 4, 8, 8, COAL[2]);
+  },
+  locker(b, x, y) {
+    shadow(b, x, y, 14, 16);
+    box3(b, x + 1, y, 14, 16, STEEL, 2);
+    for (let k = 3; k < 9; k += 2) b.rect(x + 4, y + k, 8, 1, STEEL[1]);
+  },
+  // 倉庫區：警衛亭（從上面看是屋頂）、貨櫃（浪板的頂）
+  booth(b, x, y, w, h) {
+    b.rectA(x + 5, y + 7, w * 16, h * 16, '#000000', 0.5);
+    box3(b, x, y, w * 16, h * 16, WHITE, 3);
+    b.rect(x + 4, y + 4, w * 16 - 8, 3, '#22343e');
+    b.rect(x + 3, y + h * 16 - 6, w * 16 - 6, 2, RED[2]);
+  },
+  ship(b, x, y, w, h, color) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 5, y + 7, W, H, '#000000', 0.5);
+    const rm = ramp(CONTAINER_COLORS[color ?? 0], 6, 0.6, 0.3);
+    box3(b, x, y, W, H, rm, 3);
+    for (let i = 4; i < W - 3; i += 4) b.rect(x + i, y + 2, 1, H - 4, rm[1]);
+    b.rect(x + 2, y + 2, 3, H - 4, rm[5]);
+  },
+};
+
+function fenceArt(b, map, F) {
+  for (let ty = F.y0; ty <= F.y1; ty++) {
+    for (let tx = F.x0; tx <= F.x1; tx++) {
+      if (tx !== F.x0 && tx !== F.x1 && ty !== F.y0 && ty !== F.y1) continue;
+      if (map.getBlock(tx, ty) !== 8) continue; // B.FENCE
+      const x = tx * T16;
+      const y = ty * T16;
+      const horiz = ty === F.y0 || ty === F.y1;
+      if (F.mat === 'chain') {
+        // 鐵網：灰色的柱子、斜斜的網
+        if (horiz) {
+          for (let i = 0; i < 16; i++) {
+            b.set(x + i, y + 7 + ((i % 4 < 2) ? 0 : 1), '#7a7e82');
+            b.blend(x + i, y + 10, '#000000', 0.3);
+          }
+          if (tx % 3 === 0) b.rect(x + 7, y + 4, 2, 7, STEEL[4]);
+        } else {
+          for (let j = 0; j < 16; j++) b.set(x + 7 + ((j % 4 < 2) ? 0 : 1), y + j, '#7a7e82');
+          if (ty % 3 === 0) b.rect(x + 6, y + 6, 4, 3, STEEL[4]);
         }
-        const v = 2.4 + (fbm(x / 20, y / 20, 351) - 0.5) * 1.6 + (hash2(x, y, 353) - 0.5) * 0.8;
-        b.set(x, y, rm[clamp(Math.round(v), 0, rm.length - 1)]);
+      } else if (horiz) {
+        for (let i = 0; i < 16; i += 4) {
+          b.rect(x + i, y + 4, 3, 9, OUT);
+          b.rect(x + i + 1, y + 5, 1, 7, PLANK[3]);
+        }
+        b.rect(x, y + 7, 16, 2, PLANK[1]);
+      } else {
+        for (let j = 0; j < 16; j += 4) {
+          b.rect(x + 4, y + j, 9, 3, OUT);
+          b.rect(x + 5, y + j + 1, 7, 1, PLANK[3]);
+        }
+        b.rect(x + 7, y, 2, 16, PLANK[1]);
       }
     }
   }
+}
+
+function lootLayer(b, L, map) {
+  if (!L) return;
+  // 大片的地面：雜訊每 4 像素算一次（比較快：搜刮站的地圖很大）
+  const fill = (x0, y0, x1, y1, rm, s) => {
+    for (let y = y0 * T16; y < (y1 + 1) * T16; y++) {
+      let n = 0;
+      for (let x = x0 * T16; x < (x1 + 1) * T16; x++) {
+        if ((x & 3) === 0 || x === x0 * T16) n = fbm(x / 20, (y & ~3) / 20, s);
+        const v = 2.4 + (n - 0.5) * 1.6 + (hash2(x, y, s + 2) - 0.5) * 0.8;
+        b.set(x, y, rm[clamp(Math.round(v), 0, rm.length - 1)]);
+      }
+    }
+  };
+  for (const Y of L.yards) fill(Y.x0, Y.y0, Y.x1, Y.y1, YARD[Y.mat] ?? CONC, 351);
+  // 路：泥土路（兩條車轍）、柏油路（中間的虛線）、地磅（鐵板）
+  for (const R of L.roads) {
+    if (R.mat === 'scale') {
+      for (let y = R.y0 * T16 + 2; y < (R.y1 + 1) * T16 - 2; y++) for (let x = R.x0 * T16 + 2; x < (R.x1 + 1) * T16 - 2; x++) b.set(x, y, (x + y) % 6 === 0 ? STEEL[4] : STEEL[2]);
+      continue;
+    }
+    fill(R.x0, R.y0, R.x1, R.y1, R.mat === 'dirt' ? DIRT : ramp('#2c2e30', 6, 0.6, 0.25), R.mat === 'dirt' ? 357 : 359);
+    const vert = R.y1 - R.y0 > R.x1 - R.x0;
+    if (R.mat === 'dirt') {
+      // 車轍
+      if (vert) for (let y = R.y0 * T16; y < (R.y1 + 1) * T16; y++) for (const k of [0.3, 0.7]) b.blend(R.x0 * T16 + (R.x1 - R.x0 + 1) * T16 * k, y, '#1a140e', 0.5);
+      else for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x++) for (const k of [0.3, 0.7]) b.blend(x, R.y0 * T16 + (R.y1 - R.y0 + 1) * T16 * k, '#1a140e', 0.5);
+    } else if (vert) {
+      const cx = ((R.x0 + R.x1 + 1) / 2) * T16;
+      for (let y = R.y0 * T16; y < (R.y1 + 1) * T16; y++) if (y % 16 < 8) b.set(cx, y, '#c8b048');
+    } else {
+      const cy = ((R.y0 + R.y1 + 1) / 2) * T16;
+      for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x++) if (x % 16 < 8) b.set(x, cy, '#c8b048');
+    }
+  }
+  // 菜園：一行一行的土、綠色的苗
+  for (const G of L.gardens) {
+    for (let y = G.y0 * T16; y < (G.y1 + 1) * T16; y++) {
+      for (let x = G.x0 * T16; x < (G.x1 + 1) * T16; x++) {
+        const k = (G.rows === 'h' ? y : x) % 8;
+        b.set(x, y, k < 4 ? DIRT[1] : DIRT[3]);
+        if (k === 1 && hash2(x, y, 401) < 0.35) b.set(x, y, GRASS[5]);
+      }
+    }
+  }
+  // 側線鐵軌：碎石、枕木、兩條鋼軌
+  for (const R of L.rails) {
+    const cy = R.y * T16 + 16;
+    for (let y = cy - 18; y < cy + 18; y++) for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x++) b.set(x, y, BALLAST[clamp(Math.round(2.5 + (hash2(x, y, 405) - 0.5) * 2.5), 0, 6)]);
+    for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x += 9) b.bevel(x, cy - 13, 4, 26, WOOD, 2);
+    for (const ry of [cy - 9, cy + 7]) {
+      for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x++) {
+        b.set(x, ry, '#a3aab2');
+        b.set(x, ry + 1, '#626870');
+        b.blend(x, ry + 2, '#000000', 0.4);
+      }
+    }
+  }
+  // 大煤堆
+  for (const P of L.piles) {
+    const cx = ((P.x0 + P.x1 + 1) / 2) * T16;
+    const cy = ((P.y0 + P.y1 + 1) / 2) * T16;
+    const rx = ((P.x1 - P.x0 + 1) / 2) * T16;
+    const ry = ((P.y1 - P.y0 + 1) / 2) * T16;
+    b.shade(cx + 5, cy + 7, rx, ry, ['#05060a'], 0, 0.4, P.x0);
+    b.shade(cx, cy, rx, ry, COAL, 0.08, 0.5, P.y0);
+    for (let i = 0; i < rx * ry * 0.02; i++) b.set(cx + (hash2(i, P.x0, 411) - 0.5) * rx * 1.6, cy + (hash2(i, P.y0, 413) - 0.5) * ry * 1.6, COAL[5]);
+  }
+  // 房子：地板、牆（照地圖上的牆格子畫：隔牆也畫得到）
   for (const S of L.buildings) {
     const M = S.mat === 'container' ? { wall: ramp(CONTAINER_COLORS[S.color ?? 0], 6, 0.6, 0.3), floor: WALL_MAT.steel.floor } : WALL_MAT[S.mat] ?? WALL_MAT.wood;
     const x0 = S.x0 * T16;
@@ -1003,29 +1294,52 @@ function lootLayer(b, L) {
     const y1 = (S.y1 + 1) * T16;
     b.rectA(x0 + 5, y0 + 6, x1 - x0, y1 - y0, '#000000', 0.35);
     woodFloor(b, x0, y0, x1, y1, M.floor, S.x0 * 7 + S.y0);
-    const door = (tx, ty) => S.doors.some(([dx, dy]) => dx === tx && dy === ty);
-    const wallAt = (tx, ty) => tx === S.x0 || tx === S.x1 || ty === S.y0 || ty === S.y1 || (S.parts ?? []).some((q) => q.x === tx && ty !== q.gy && ty !== q.gy + 1);
     for (let ty = S.y0; ty <= S.y1; ty++) {
       for (let tx = S.x0; tx <= S.x1; tx++) {
-        if (!wallAt(tx, ty) || door(tx, ty)) continue;
+        if (map.getBlock(tx, ty) !== 1) continue; // B.WALL
         b.rect(tx * T16, ty * T16, T16, T16, OUT);
         b.bevel(tx * T16 + 1, ty * T16 + 1, T16 - 2, T16 - 2, M.wall, 2 + (hash2(tx, ty, 331) < 0.3 ? 1 : 0));
-        if (S.mat === 'container') for (let k = 3; k < 14; k += 3) b.rect(tx * T16 + k, ty * T16 + 2, 1, 12, M.wall[1]); // 貨櫃的浪板
+        if (S.mat === 'container') for (let k = 3; k < 14; k += 3) b.rect(tx * T16 + k, ty * T16 + 2, 1, 12, M.wall[1]);
         else if (S.mat === 'brick') for (let k = 4; k < 16; k += 5) b.rect(tx * T16 + 1, ty * T16 + k, 14, 1, M.wall[0]);
         else for (let k = 0; k < 3; k++) b.set(tx * T16 + 3 + hash2(tx, k, 333) * 10, ty * T16 + 3 + hash2(ty, k, 335) * 10, M.wall[0]);
       }
     }
-    aoBelow(b, x0 + T16, x1 - T16, y0 + T16, 5, 0.4);
   }
-  for (const [x, y] of L.heaps) coalHeap(b, x * T16, y * T16);
+  for (const F of L.fences) fenceArt(b, map, F);
+  for (const [kind, x, y, w, h, dir] of L.props) PROP_ART[kind]?.(b, x * T16, y * T16, w, h, dir);
   for (const [x, y, kind] of L.boxes) {
     if (STATION.crates.some((c) => c.x === x && c.y === y)) continue; // 本來就畫了
-    if (kind === 'coalpile') continue; // 煤堆另外畫
-    if (kind === 'cabinet') cabinetArt(b, x * T16 + 1, y * T16 + 1);
-    else if (kind === 'medbox') medboxArt(b, x * T16 + 1, y * T16 + 1);
-    else if (kind === 'gunbox') gunboxArt(b, x * T16 + 1, y * T16 + 1);
-    else if (kind === 'toolbox') toolboxArt(b, x * T16 + 1, y * T16 + 1);
-    else crate(b, x * T16 + 1, y * T16 + 1, 14, 14, hash2(x, y, 337) < 0.5 ? PLANK : OLIVE);
+    const px = x * T16 + 1;
+    const py = y * T16 + 1;
+    if (kind === 'coalpile') {
+      b.shade(px + 7, py + 8, 7, 6, [OUT]);
+      b.shade(px + 7, py + 7, 6.4, 5.6, ramp('#6a5a40', 5)); // 麻布袋（裝滿煤）
+      b.rect(px + 5, py + 2, 4, 2, ramp('#6a5a40', 5)[1]);
+    } else if (kind === 'cabinet') cabinetArt(b, px, py);
+    else if (kind === 'medbox') medboxArt(b, px, py);
+    else if (kind === 'gunbox') gunboxArt(b, px, py);
+    else if (kind === 'toolbox') toolboxArt(b, px, py);
+    else crate(b, px, py, 14, 14, hash2(x, y, 337) < 0.5 ? PLANK : OLIVE);
+  }
+  // 門式吊車：兩邊的軌道、上面黃色的橫樑（蓋在貨櫃上面）
+  if (L.crane) {
+    // 橫跨一整區貨櫃：上下走道上的兩條軌道（橫的），兩隻腳在軌道上，中間直的大樑跨過貨櫃
+    const C = L.crane;
+    const X = C.x * T16 + 8;
+    for (const ry of [C.y0 * T16 + 8, C.y1 * T16 + 8]) {
+      for (let x = C.x0 * T16; x < (C.x1 + 1) * T16; x++) {
+        b.set(x, ry - 3, '#8a8f96');
+        b.set(x, ry + 3, '#8a8f96');
+        b.blend(x, ry + 4, '#000000', 0.4);
+      }
+    }
+    b.rectA(X - 2, C.y0 * T16 + 12, 14, (C.y1 - C.y0) * T16, '#000000', 0.4);
+    b.rect(X - 6, C.y0 * T16 + 2, 12, (C.y1 - C.y0) * T16 + 12, OUT);
+    b.bevel(X - 5, C.y0 * T16 + 3, 10, (C.y1 - C.y0) * T16 + 10, YEL, 3);
+    for (let y = C.y0 * T16 + 6; y < C.y1 * T16 + 8; y += 7) b.bar(X - 4, y, X + 3, y + 5, 1, YEL);
+    for (const ly of [C.y0 * T16, C.y1 * T16]) box3(b, X - 12, ly - 1, 24, 18, YEL, 2);
+    b.rect(X - 4, ((C.y0 + C.y1) / 2) * T16, 8, 10, OUT); // 吊具
+    b.rect(X - 3, ((C.y0 + C.y1) / 2) * T16 + 1, 6, 8, STEEL[2]);
   }
 }
 
@@ -1410,7 +1724,7 @@ export function buildTrainArt(world) {
     };
   }
   stationLayer(b, W, H, !world.zm?.train?.loot); // 0.86 搜刮站沒有田裡的籬笆
-  if (world.zm?.train?.loot) lootLayer(b, world.zm.train.lootMap); // 0.79 搜刮站（0.86 四種、比較大）
+  if (world.zm?.train?.loot) lootLayer(b, world.zm.train.lootMap, world.map); // 0.79 搜刮站（0.86 四種、比較大；0.87 照真實的樣子）
   if (world.zm?.train?.shop) tradeCart(b); // 0.81 商人
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;
