@@ -5,7 +5,7 @@ import { maxPagers, inRestricted, litAt } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS } from '../data/items.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, CRAFT, TRADE, TTURRET } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, CRAFT, TRADE, TTURRET, ROUTE } from '../data/train.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { REWARD_KINDS } from '../sim/trainrun.js';
@@ -732,7 +732,7 @@ export class Hud {
     });
     this.minimap.draw(world, this.pings);
     const gap = T.run.col - T.run.mist;
-    const fuel = Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1);
+    const fuel = `${Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1)}/${ROUTE.fuelCap}`; // 0.88 燃料有上限
     const gear = g ? `${g.name}${D.crawl ? '' : '速'} ${g.kmh} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : '';
     const parts = `　零件 ${T.run.parts ?? 0}${T.run.tammo ? `　砲塔彈藥 ${T.run.tammo} 箱` : ''}`; // 0.80
     const night = T.station?.night ? '　晚上' : ''; // 0.84

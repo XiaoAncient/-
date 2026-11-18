@@ -5,7 +5,7 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 用乾淨的布做簡易繃帶
-import { LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO, TRAIN_MELEE, TRAIN_GUNS, CRAFT, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
+import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO, TRAIN_MELEE, TRAIN_GUNS, CRAFT, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
 import { addContainer, dropToGround } from './containers.js';
@@ -160,9 +160,29 @@ export function trainDeposit(world) {
     if (p.dead || p.result || !inTrain(p)) continue;
     const n = { train_coal: 0, train_planks: 0, train_parts: 0, train_tammo: 0 };
     for (const it of p.inv) if (Object.hasOwn(n, it.id)) n[it.id] += it.n;
-    if (!n.train_coal && !n.train_planks && !n.train_parts && !n.train_tammo) continue;
-    p.inv = p.inv.filter((it) => !Object.hasOwn(n, it.id));
-    T.run.fuel += n.train_coal;
+    // 0.88 煤水車滿了：放得下幾袋就放幾袋，其他的煤袋留在身上（燃料用掉了再放）
+    const room = Math.max(0, Math.floor(ROUTE.fuelCap - T.run.fuel));
+    const coal = Math.min(n.train_coal, room);
+    const keepCoal = n.train_coal - coal;
+    if (!coal && !n.train_planks && !n.train_parts && !n.train_tammo) {
+      if (keepCoal && world.time - (p.coalWarn ?? -9) > 8) {
+        p.coalWarn = world.time;
+        world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${ROUTE.fuelCap}）：煤袋留在身上，燃料用掉了再放` });
+      }
+      continue;
+    }
+    let drop = coal;
+    p.inv = p.inv.filter((it) => {
+      if (it.id === 'train_coal') {
+        if (drop <= 0) return true;
+        drop -= it.n;
+        return false;
+      }
+      return !Object.hasOwn(n, it.id);
+    });
+    T.run.fuel += coal;
+    n.train_coal = coal;
+    if (keepCoal) world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${ROUTE.fuelCap}）：還有 ${keepCoal} 袋煤留在身上` });
     T.wood += n.train_planks * 2;
     T.run.wood = T.wood;
     T.run.parts = (T.run.parts ?? 0) + n.train_parts * PARTS.bag; // 0.80 零件、砲塔彈藥箱

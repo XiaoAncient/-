@@ -326,3 +326,39 @@ test('0.86：四種搜刮站（村子、工廠、煤場、倉庫區）照種子�
     assert.equal(g.map.getBlock(x, y), st.map.getBlock(x, y));
   }
 });
+
+// ---------- 0.88 燃料上限、煤場變少 ----------
+import { ROUTE } from '../src/data/train.js';
+import { addFuel } from '../src/sim/trainrun.js';
+test('0.88：燃料最多 12（煤水車就這麼大）；滿了煤袋留在身上，用掉了再放；一開始 6、補給站 +3', () => {
+  assert.equal(ROUTE.fuelCap, 12);
+  assert.equal(newRun(1).fuel, 6);
+  assert.equal(ROUTE.supply.fuel, 3);
+  const r = { fuel: 11 };
+  assert.equal(addFuel(r, 3), 1);
+  assert.equal(r.fuel, 12);
+  const w = lootWorld(1);
+  const T = w.zm.train;
+  const p = w.players[0];
+  T.run.fuel = 10;
+  for (let i = 0; i < 4; i++) p.inv.push(makeItem(w, 'train_coal'));
+  p.x = CARS.living.x0 + 4.5;
+  p.y = TOP + 2.5;
+  trainDeposit(w);
+  assert.equal(T.run.fuel, 12, '只放得下 2 袋');
+  assert.equal(count(p, 'train_coal'), 2, '另外 2 袋留在身上');
+  T.run.fuel = 11;
+  trainDeposit(w);
+  assert.equal(T.run.fuel, 12);
+  assert.equal(count(p, 'train_coal'), 1, '燃料用掉了再放');
+  // 煤場：整張地圖大約 15～25 袋
+  let bags = 0;
+  let maps = 0;
+  for (let seed = 1; maps < 15; seed++) {
+    if (lootSiteOf(seed).id !== 'coal') continue;
+    const g = createWorld(seed, null, { map: TRAIN_MAP, players: 0, run: T.run });
+    bags += g.containers.flatMap((c) => c.items).filter((it) => it.id === 'train_coal').length;
+    maps++;
+  }
+  assert.ok(bags / maps >= 10 && bags / maps <= 28, `煤場平均 ${bags / maps} 袋`);
+});

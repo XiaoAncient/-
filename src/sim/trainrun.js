@@ -333,6 +333,13 @@ export function rollOffer(rng, third = false) {
   return opts;
 }
 
+// 0.88 加燃料：最多到 ROUTE.fuelCap（煤水車就這麼大），回傳真的加了多少
+export function addFuel(run, n) {
+  const add = Math.max(0, Math.min(n, ROUTE.fuelCap - run.fuel));
+  run.fuel = Math.round((run.fuel + add) * 10) / 10;
+  return add;
+}
+
 // 0.82 給一個人子彈（手上那把槍的）、東西（背包滿了放腳邊）：事件用
 export function giveAmmo(world, p, n) {
   return addStack(world, p, gunAmmo(p), n);
@@ -354,7 +361,7 @@ function gunAmmo(p) {
 export function stationWin(world) {
   const T = world.zm.train;
   const W = ROUTE.win;
-  T.run.fuel += W.fuel;
+  const gotFuel = addFuel(T.run, W.fuel);
   T.wood += W.wood; // 戰鬥中用掉的木板已經扣在 T.wood 了
   T.run.wood = T.wood;
   const rng = world.zm.rng;
@@ -372,7 +379,7 @@ export function stationWin(world) {
   T.run.parts = (T.run.parts ?? 0) + parts;
   T.run.tammo = (T.run.tammo ?? 0) + box;
   T.won = { parts, tammo: box };
-  world.events.push({ type: 'treward', fuel: W.fuel, wood: W.wood, parts, tammo: box });
+  world.events.push({ type: 'treward', fuel: gotFuel, wood: W.wood, parts, tammo: box });
 }
 
 // 死掉的人的獎勵：沒有選項，一半機率醒來多一個繃帶（現在就放進身上）
@@ -409,7 +416,7 @@ export function trainPick(world, id, i, auto = false) {
   } else if (o.k === 'wood') {
     T.wood += o.n;
     T.run.wood = T.wood;
-  } else if (o.k === 'fuel') T.run.fuel += o.n;
+  } else if (o.k === 'fuel') addFuel(T.run, o.n);
   else ground = addStack(world, p, REWARD_ITEM[o.k], o.n);
   r.pick = i;
   world.events.push({ type: 'tpick', id, k: REWARD_KINDS.indexOf(o.k), n: o.n, ground, auto });
@@ -432,10 +439,10 @@ export function autoPick(world) {
 export function stationSupply(world) {
   const T = world.zm.train;
   const S = ROUTE.supply;
-  T.run.fuel += S.fuel;
+  const gotFuel = addFuel(T.run, S.fuel);
   T.wood += S.wood;
   T.run.wood = T.wood;
-  world.events.push({ type: 'treward', fuel: S.fuel, wood: S.wood, supply: true });
+  world.events.push({ type: 'treward', fuel: gotFuel, wood: S.wood, supply: true });
 }
 
 // 放進背包（能疊的先疊）；背包滿了放不下的放在腳邊地上（回傳 true）

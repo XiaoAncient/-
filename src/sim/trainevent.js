@@ -2,7 +2,7 @@
 //   哪一個事件：照這一站的種子挑（這一趟已經遇過的不會再遇到，run.evs；房主、加入的人一樣）
 //   結果：fx 照順序做；有 fight 的：先打（T.eventFight，打完沒有守住一站的獎勵），其他的 fx 打完才拿（T.afterFight）
 import { TRAIN_EVENTS } from '../data/trainevents.js';
-import { TM } from '../data/train.js';
+import { TM, ROUTE } from '../data/train.js';
 import { Rng } from './rng.js';
 import { fightOf, giveAmmo, giveItem } from './trainrun.js';
 
@@ -72,7 +72,7 @@ export function applyFx(world, fx) {
   const run = T.run;
   const live = world.players.filter((p) => !p.dead && !p.result);
   for (const [k, v] of fx) {
-    if (k === 'fuel') run.fuel = Math.max(0, Math.round((run.fuel + v) * 10) / 10);
+    if (k === 'fuel') run.fuel = v > 0 ? Math.min(ROUTE.fuelCap, Math.round((run.fuel + v) * 10) / 10) : Math.max(0, Math.round((run.fuel + v) * 10) / 10);
     else if (k === 'wood') {
       T.wood = Math.max(0, T.wood + v);
       run.wood = T.wood;

@@ -464,7 +464,7 @@ const SITES = {
       ctx.take(x - 1, py - 1, x + w, py + h);
       L.piles.push({ x0: x, y0: py, x1: x + w - 1, y1: py + h - 1 });
       const edge = cells.filter(([ex, ey]) => N4.some(([dx, dy]) => map.getBlock(ex + dx, ey + dy) === B.NONE));
-      for (let i = 0; i < 3 && edge.length; i++) {
+      for (let i = 0; i < 2 && edge.length; i++) {
         const [ex, ey] = edge.splice(rng.int(0, edge.length - 1), 1)[0];
         addBox(ctx, ex, ey, 'coalpile');
       }

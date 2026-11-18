@@ -114,18 +114,20 @@ export const TRAIN_KIT = { gun: 'pistol_old', ammo: 45, melee: 'melee_knife', ba
 // ---------- 0.77 一趟旅程（第 2 批）：路線圖、投票、換站、霧 ----------
 // 路線圖（像殺戮尖塔，橫著往右走）：cols 欄（第 0 欄是起點、最後一欄是終點站），中間每一欄 2～4 站
 //   startGap：霧一開始在火車後面幾站（每開一站霧也前進一站；睡覺、沒燃料慢慢開會被追近）
-//   fuel：一開始的燃料（每段路燒 1～2；不夠就慢慢開，霧多前進 crawlMist）
+//   fuel：一開始的燃料（每段路燒 1～2；不夠就慢慢開，霧多前進 crawlMist）；fuelCap：燃料最多幾個（煤水車就這麼大，0.88）
+//     一整段（9 段路）中速大約燒 12；不靠搜刮站大約拿得到 6 + 守住一站 4 + 補給站 4 = 14 左右（快速開不完，要省著用）
 //   win：守住一站之後全隊拿到的燃料、木板（0.77.1：每個人另外在獎勵畫面選一個，見 REWARD）
 //   supply：補給站拿到的；rest：休息站的「休息」全隊回幾成生命（「睡覺」回滿，霧多前進 sleepMist）
 //   depart：投票決定之後幾秒開車
 export const ROUTE = {
   cols: 10,
   startGap: 3,
-  fuel: 8,
+  fuel: 6,
+  fuelCap: 12,
   crawlMist: 2,
   sleepMist: 1,
   win: { fuel: 1, wood: 2 },
-  supply: { fuel: 4, wood: 3 },
+  supply: { fuel: 3, wood: 3 },
   rest: { heal: 0.5 },
   depart: 6,
   misty: { count: 1.3, diff: 1 }, // 被霧追上的那一站：殭屍多 3 成、強一級
@@ -235,7 +237,7 @@ export const TRAIN_LOOT = {
   // 醫療櫃：一個藥（三成是空的）
   medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 55], ['med_splint', 25], ['med_firstaid', 15], ['med_adrenaline', 5]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
-  coalpile: { count: [2, 4], empty: 0.05, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 5]] },
+  coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 5]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
   toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 55], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 10], ['melee', 10]] },
   gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 15], ['melee', 7]] },
 };
