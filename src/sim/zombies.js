@@ -312,6 +312,13 @@ export function setupZombies(world, gen = null, run = null) {
       sx: w.x + 0.5 + dx * 7, sy: w.y + 0.5 + dy * 7, // 殭屍出現的地方（窗外的路上）
     };
   });
+  // 0.88.2 火車模式：窗戶上的木板跟著火車走（上一站被拆掉的還是拆掉的）
+  if (train && Array.isArray(run?.boards)) {
+    windows.forEach((w, i) => {
+      const n = run.boards[i];
+      if (Number.isInteger(n) && n >= 0 && n <= 6) world.map.setBlock(w.x, w.y, B.BOARDS_0 + n);
+    });
+  }
   const first = rng.int(0, 2); // 一開始在大廳、病房區、車庫院子其中一個
   world.zm = {
     rng,

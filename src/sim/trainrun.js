@@ -1,4 +1,5 @@
 import { Rng } from './rng.js';
+import { boardsAt } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
@@ -152,6 +153,8 @@ export function cleanRun(r) {
     parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), turret: null,
     evs: Array.isArray(r.evs) ? r.evs.filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32) : [], // 0.82 這一趟遇過的事件
   };
+  // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
+  if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
   // 0.80 平車上的砲塔
   const t = r.turret;
   if (t && typeof t === 'object') out.turret = { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0) };
@@ -169,7 +172,7 @@ export function publicRun(run) {
   const { seed, seg, col, node, path, mist, fuel, wood, station } = run;
   return {
     seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, evs: [...(run.evs ?? [])],
-    turret: run.turret ? { ...run.turret } : null, ...(run.drive ? { drive: { ...run.drive } } : {}),
+    turret: run.turret ? { ...run.turret } : null, ...(run.drive ? { drive: { ...run.drive } } : {}), ...(run.boards ? { boards: [...run.boards] } : {}),
   };
 }
 
@@ -464,7 +467,15 @@ export function nextRun(world) {
   const T = world.zm.train;
   const run = T.run;
   const { drive, ...rest } = publicRun(run);
-  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world) };
+  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), boards: boardsOf(world) };
+}
+
+// 0.88.2 窗戶上還有幾片木板（換世界的時候帶過去：被拆掉的到下一站還是拆掉的）
+export function boardsOf(world) {
+  return world.zm.windows.map((w) => {
+    const n = boardsAt(world.map.getBlock(w.x, w.y));
+    return n >= 0 ? n : 6;
+  });
 }
 
 // 換世界的時候這個人的樣子（0.78）：開車的那一段死掉的人還是死的（到了站才醒）；出發的時候倒地的人被拖上車（兩成生命）
@@ -505,7 +516,7 @@ export function nextWorldRun(world) {
     }
     return next;
   }
-  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start } };
+  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start } };
 }
 
 // 換站：離開了的人的樣子（照名字；還在的人換站的時候各自帶自己的 personOf）
