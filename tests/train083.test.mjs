@@ -54,3 +54,25 @@ test('精英的站：第 3 欄開始才有；三波，最後一波出一隻小 B
   for (const r of Object.values(T.rewards)) if (!r.dead) assert.equal(r.opts.length, 3, '一定有第三個選項');
   assert.ok(w.events.some((e) => e.type === 'zbossDown') || true);
 });
+
+test('終點站：最後一波多一隻大 Boss；打倒了這一段通關（縫合怪的碎塊也要全部打死）', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const run = { ...newRun(seed), col: 9, node: 0, path: Array(10).fill(0), station: 9, mist: 0 };
+    const w = createWorld(stationSeed(run), null, { map: TRAIN_MAP, players: 2, run });
+    const T = w.zm.train;
+    assert.equal(T.station.type, 'end');
+    assert.ok(ELITE.endTypes.includes(T.fight.boss));
+    const [a] = w.players;
+    let boss = null;
+    for (let i = 0; i < SIM_HZ * 1200 && !w.zm.over; i++) {
+      stepWorldMulti(w, idle(w));
+      for (const p of w.players) p.hp = p.maxHp = 1e6;
+      for (const e of w.entities) {
+        if (e.zboss === 'big' && !boss) boss = e;
+        if (e.horde && !e.dead && w.time - (e.bornT ??= w.time) > 3) dealDamage(w, e, 1e6, a, { name: '測試', rarity: 'common' }, { bleed: 0 });
+      }
+    }
+    assert.ok(boss, `${T.fight.boss} 出來了`);
+    assert.equal(w.zm.over?.won, true, `${T.fight.boss}：通關`);
+  }
+});
