@@ -29,7 +29,13 @@ export function isBench(x, y) {
 
 // 到站的時候（zombies.js 的 trainState）
 export function lootState() {
-  return { left: LOOT_STATION.time, whistled: false, t: 0, spawnT: 0 };
+  return { left: LOOT_STATION.time, whistled: false, t: 0, spawnT: 0, horde: false, waiting: 0 };
+}
+
+// 活著的人是不是都在車上了（倒地的也要在車上；沒有活著的人：false）
+export function allAboard(world) {
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  return live.length > 0 && live.every((p) => inTrain(p));
 }
 
 function weighted(rng, table) {
@@ -74,11 +80,18 @@ export function lootTick(world, dt) {
   const T = zm.train;
   const L = T.loot;
   L.t += dt;
-  if (T.phase === 'route') {
-    L.left = Math.max(0, L.left - dt);
+  if (T.phase === 'route' || T.phase === 'depart') {
+    L.left = Math.max(0, L.left - dt); // 決定好了、等人上車的時候一樣在倒數
     if (!L.whistled && L.left <= LOOT_STATION.whistle) {
       L.whistled = true;
       world.events.push({ type: 'twhistle' });
+    }
+    // 0.85 時間到了：屍潮（很難，一直出到開車）
+    if (!L.horde && L.left <= 0) {
+      L.horde = true;
+      L.spawnT = 0;
+      zm.round += LOOT_STATION.horde.diff;
+      world.events.push({ type: 'thorde' });
     }
   }
   if (L.t < LOOT_STATION.first || (T.phase !== 'route' && T.phase !== 'depart')) return;
@@ -86,8 +99,9 @@ export function lootTick(world, dt) {
   if (L.spawnT > 0) return;
   const k = Math.min(1, L.t / LOOT_STATION.time);
   const n = world.players.filter((p) => !p.result).length;
-  L.spawnT = (LOOT_STATION.gap[0] + (LOOT_STATION.gap[1] - LOOT_STATION.gap[0]) * k) / (1 + 0.25 * (Math.max(2, n) - 2));
-  if (aliveCount(world) < LOOT_STATION.cap) spawnLooter(world);
+  const per = 1 + 0.25 * (Math.max(2, n) - 2);
+  L.spawnT = (L.horde ? LOOT_STATION.horde.gap : LOOT_STATION.gap[0] + (LOOT_STATION.gap[1] - LOOT_STATION.gap[0]) * k) / per;
+  if (aliveCount(world) < (L.horde ? LOOT_STATION.horde.cap : LOOT_STATION.cap)) spawnLooter(world);
 }
 
 // 從地圖邊上出一隻（離每個人 9 格以上），先往最近的窗戶走（看到車外的人就追）

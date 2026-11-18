@@ -1018,7 +1018,8 @@ function tick(world, dt) {
   if (zm.train) trainDeposit(world); // 0.79 火車模式：煤袋、一捆木板走進車廂就放下
   if (world.players.every((p) => p.dead || p.result)) {
     // 0.77 火車模式：打完之後只剩死掉的人：不算全滅，照樣投票、開車（下一站醒來）。0.78：開車的路上全死了就是全滅
-    if (zm.train && zm.train.phase !== 'fight' && zm.train.phase !== 'drive') return trainPhaseTick(world, dt);
+    // 0.85 搜刮站全部死掉也是全滅（火車要等活著的人上車）
+    if (zm.train && zm.train.phase !== 'fight' && zm.train.phase !== 'drive' && !zm.train.loot) return trainPhaseTick(world, dt);
     return gameOver(world, false);
   }
   if (zm.train?.phase === 'drive') return driveTick(world, dt); // 0.78 火車模式：開車（往前開、燒燃料、殭屍追上來）
@@ -1206,7 +1207,7 @@ function gameOver(world, won) {
     p.result = T
       ? {
         killer: '', weapon: '', rarity: 'common', zombies: true, train: true,
-        title: won ? `${T.run.seg === 1 ? '第一段' : '這一段'}通關！開到了${T.station.name}` : T.drive ? `全隊倒在開往${T.drive.toName}的路上（第 ${T.run.station + 1} 站之後）` : `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站、第 ${T.wave} 波）`,
+        title: won ? `${T.run.seg === 1 ? '第一段' : '這一段'}通關！開到了${T.station.name}` : T.drive ? `全隊倒在開往${T.drive.toName}的路上（第 ${T.run.station + 1} 站之後）` : T.loot ? `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站，搜刮的時候）` : `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站、第 ${T.wave} 波）`,
         reason: won ? `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。下一段（市區線）還在做。` : `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。`,
       }
       : {

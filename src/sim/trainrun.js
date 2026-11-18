@@ -249,6 +249,16 @@ export function trainPhaseTick(world, dt) {
   }
   if (T.loot) lootTick(world, dt); // 0.79 搜刮站：倒數、汽笛、殭屍（開車倒數的時候也一樣出）
   if (T.phase === 'depart') {
+    // 0.85 搜刮站：活著的人都上車了才倒數（有人在車外就一直等；車外的人死了就開）
+    if (T.loot) {
+      const out = world.players.filter((p) => !p.dead && !p.result && !inTrain(p)).length;
+      if (out > 0) {
+        T.loot.waiting = out;
+        T.timer = LOOT_STATION.depart;
+        return;
+      }
+      T.loot.waiting = 0;
+    }
     T.timer = Math.max(0, T.timer - dt);
     if (T.timer <= 0) {
       T.phase = 'done';

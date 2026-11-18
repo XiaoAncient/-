@@ -151,7 +151,7 @@ export class TrainUi {
     const title = showShop ? `商人：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件`
       : showReward ? `守住了${here.name}！選一個獎勵`
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
-      : T.loot && T.phase === 'route' ? `搜刮站：${here.name}　${Math.ceil(T.loot.left)} 秒後開車（點路線圖上亮起來的站投票）`
+      : T.loot && T.phase === 'route' ? (T.loot.horde ? `屍潮來了！選下一站（大家都上車就開）` : `搜刮站：${here.name}　${Math.ceil(T.loot.left)} 秒後屍潮就來（點亮起來的站投票）`)
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
       : T.phase === 'event' ? `事件：${TRAIN_EVENTS[T.event.e]?.title ?? ''}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'

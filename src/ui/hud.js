@@ -417,7 +417,8 @@ export class Hud {
     const p = world.player;
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
-    else if (ev.type === 'twhistle') this.toast(ev.go ? '汽笛長鳴：要開車了！快回到車上（不在車上的會被丟下）' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後火車就走，快回來！`, '#ff9a70', 4);
+    else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
+    else if (ev.type === 'thorde') this.toast('屍潮來了！快回到車上：活著的人都上車火車就開（車外的人死了也會開）', '#ff5a3a', 5); // 0.85
     else if (ev.type === 'tdeposit') { // 0.79 帶回來的煤袋、木板（0.80 零件、砲塔彈藥箱）
       const what = [ev.fuel ? `燃料 +${ev.fuel}` : '', ev.wood ? `木板 +${ev.wood}` : '', ev.parts ? `零件 +${ev.parts}` : '', ev.tammo ? `砲塔彈藥 +${ev.tammo} 箱` : ''].filter(Boolean).join('、');
       this.toast(ev.id === p.id ? `放下了：${what}` : `${world.byId.get(ev.id)?.name ?? '隊友'}帶回來：${what}`, '#9ad08a', 2.5);
@@ -713,8 +714,10 @@ export class Hud {
     const g = D ? gearOf(T) : null;
     const L = T.loot; // 0.79 搜刮站
     const text = zm.state === 'over' ? `結束：${D ? `開往${D.toName}的路上` : name}`
-      : L && T.phase === 'route' ? `搜刮站 ${name}：${Math.ceil(L.left)} 秒後開車（M 投票）`
-      : L && (T.phase === 'depart' || T.phase === 'done') ? `開車：${Math.ceil(T.timer)} 秒！不在車上的會被丟下`
+      : L && L.horde && T.phase === 'route' ? '屍潮來了！快回到車上（M 投票）'
+      : L && T.phase === 'route' ? `搜刮站 ${name}：${Math.ceil(L.left)} 秒後屍潮就來（M 投票）`
+      : L && T.phase === 'depart' && L.waiting > 0 ? `等還沒上車的人（${L.waiting} 個）${L.horde ? '　屍潮來了！' : ''}`
+      : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
       : T.phase === 'route' ? `${name}：選下一站（M）`
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）`

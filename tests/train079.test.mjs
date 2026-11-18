@@ -237,3 +237,50 @@ test('審查後：火車的砲塔不會出現殭屍模式用分數修、升級�
   const t = findInteractable(w, p);
   assert.ok(!t || (t.kind !== 'zfix' && t.kind !== 'zup'));
 });
+
+// ---------- 0.85 時間到了屍潮；活著的人都上車才開 ----------
+test('0.85：時間到了屍潮來（強兩級、出得很快），一直出到開車', () => {
+  const w = lootWorld(1);
+  const T = w.zm.train;
+  w.players[0].hp = w.players[0].maxHp = 1e6;
+  const r0 = w.zm.round;
+  T.loot.t = 100;
+  T.loot.left = 0.01;
+  stepWorldMulti(w, idle(w));
+  assert.equal(T.loot.horde, true);
+  assert.equal(w.zm.round, r0 + LOOT_STATION.horde.diff);
+  assert.ok(w.events.some((e) => e.type === 'thorde'));
+  const n0 = w.entities.filter((e) => e.horde).length;
+  T.votes = {}; // 不要讓它馬上開車：玩家站到車外
+  w.players[0].x = 30.5;
+  w.players[0].y = 32.5;
+  for (let i = 0; i < SIM_HZ * 5; i++) stepWorldMulti(w, idle(w));
+  assert.ok(w.entities.filter((e) => e.horde).length - n0 >= 5, '五秒出好幾隻');
+});
+
+test('0.85：決定好了，活著的人都在車上才開；有人在車外就一直等，車外的人死了就開；全部死掉就結束', () => {
+  const w = lootWorld(2);
+  const T = w.zm.train;
+  const [a, b] = w.players;
+  for (const p of w.players) p.hp = p.maxHp = 1e6;
+  a.x = 15.5;
+  a.y = TOP + 2.5;
+  b.x = 30.5;
+  b.y = 32.5;
+  const ch = nextChoices(T.run)[0].node;
+  trainVote(w, a.id, ch);
+  trainVote(w, b.id, ch);
+  for (let i = 0; i < SIM_HZ * 10; i++) stepWorldMulti(w, idle(w));
+  assert.equal(T.phase, 'depart');
+  assert.equal(T.loot.waiting, 1, '等 B 上車');
+  assert.equal(T.swap, false);
+  b.dead = true; // B 死在車外
+  for (let i = 0; i < SIM_HZ * (LOOT_STATION.depart + 1); i++) stepWorldMulti(w, idle(w));
+  assert.equal(T.swap, true, '車外的人死了：火車開了');
+  // 全部死掉
+  const v = lootWorld(2);
+  for (const p of v.players) p.dead = true;
+  stepWorldMulti(v, idle(v));
+  assert.ok(v.zm.over);
+  assert.match(v.players[0].result.title, /搜刮的時候/);
+});
