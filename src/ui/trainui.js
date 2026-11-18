@@ -7,7 +7,7 @@ import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
-import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES } from '../data/train.js';
+import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES } from '../data/train.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
@@ -121,7 +121,7 @@ export class TrainUi {
     const key = `${T.run.seed}:${T.run.station}:${T.phase}`; // 新的一趟（種子不一樣）也會自動打開
     if (key !== this.autoKey) {
       this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵；開車的時候不自動打開）
-      this.open = T.phase !== 'drive' && !T.loot; // 0.79 搜刮站：先去搜（M 打開投票）；0.84 審查：決定了也不自動打開（不然擋住開槍、開門）
+      this.open = T.phase !== 'drive' && (!T.loot || this.hasReward(T)); // 0.92 審查：車站守住了（同時開始下車搜）照樣先看獎勵 // 0.79 搜刮站：先去搜（M 打開投票）；0.84 審查：決定了也不自動打開（不然擋住開槍、開門）
       this.view = this.hasReward(T) ? 'reward' : this.hasShop(T) ? 'shop' : 'map';
       this.rewardKey = '';
       this.shopKey = '';
@@ -152,7 +152,7 @@ export class TrainUi {
     const title = showShop ? `商人：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件`
       : showReward ? `守住了${here.name}！選一個獎勵`
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
-      : T.loot && T.phase === 'route' ? (T.loot.horde ? `屍潮來了！選下一站（大家都上車就開）` : `搜刮站（${LOOT_SITES.find((q) => q.id === T.lootMap?.site)?.name ?? ''}）：${here.name}　${T.loot.started ? `${Math.ceil(T.loot.left)} 秒後屍潮就來` : `下車才開始倒數（${Math.ceil(T.loot.left)} 秒）`}（點亮起來的站投票）`)
+      : T.loot && T.phase === 'route' ? (T.loot.horde ? `屍潮來了！選下一站（大家都上車就開）` : `${T.lootMap?.station ? '車站' : '搜刮站'}（${[...LOOT_SITES, ...STATION_SITES].find((q) => q.id === T.lootMap?.site)?.name ?? ''}）：${here.name}　${T.loot.started ? `${Math.ceil(T.loot.left)} 秒後屍潮就來` : `下車才開始倒數（${Math.ceil(T.loot.left)} 秒）`}（點亮起來的站投票）`)
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
       : T.phase === 'event' ? `事件：${TRAIN_EVENTS[T.event.e]?.title ?? ''}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'

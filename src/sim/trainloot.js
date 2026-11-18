@@ -5,7 +5,9 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
-import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR } from '../data/train.js';
+import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES } from '../data/train.js';
+import { B } from './tiles.js';
+const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
 import { makeBlind, bigMap } from './trainblind.js';
 import { FOUND_MELEE, FOUND_AFFIX, TMAT_WEIGHT, TMATS, TMAT_OF_ITEM } from '../data/trainmelee.js';
 import { TRAIN_AFFIXES } from '../data/affixes.js';
@@ -32,8 +34,8 @@ export function isBench(x, y) {
 
 // 到站的時候（zombies.js 的 trainState）
 //   0.91：started 有人下車了才開始倒數；placed 外面晃的殭屍放好了沒；extraN、extraCd 開槍引來的；alarm 警報響了
-export function lootState() {
-  return { left: LOOT_STATION.time, whistled: false, t: 0, spawnT: 0, horde: false, waiting: 0, started: false, placed: false, extraN: 0, extraCd: 0, alarm: false };
+export function lootState(time = LOOT_STATION.time) {
+  return { time, left: time, whistled: false, t: 0, spawnT: 0, horde: false, waiting: 0, started: false, placed: false, extraN: 0, extraCd: 0, alarm: false };
 }
 
 // 活著的人是不是都在車上了（倒地的也要在車上；沒有活著的人：false）
@@ -50,7 +52,9 @@ function weighted(rng, table) {
 
 // 一個箱子裡有什麼
 export function rollTrainLoot(world, rng, kind) {
-  const def = TRAIN_LOOT[kind] ?? TRAIN_LOOT.crate;
+  const LM = world.zm?.train?.lootMap;
+  const tables = LM?.station ? STATION_LOOT : TRAIN_LOOT; // 0.92 車站：另一套（材料多、子彈少、沒有藥和煤）
+  const def = tables[kind] ?? tables.crate;
   if (rng.float() < def.empty) return [];
   const n = rng.int(def.count[0], def.count[1]);
   const site = world.zm?.train?.lootMap?.site; // 哪一種搜刮站（村子、工廠…）
@@ -64,7 +68,7 @@ export function rollTrainLoot(world, rng, kind) {
       out.push(it);
     } else if (k === 'melee') out.push(foundMelee(world, rng, FOUND_MELEE[site] ?? FOUND_MELEE.default));
     else if (k === 'mat') {
-      const mk = weighted(rng, TMAT_WEIGHT)[0]; // 0.89 材料（釘子、膠帶、鐵管…）
+      const mk = weighted(rng, (LM?.station && STATION_MATS[LM.site]) || TMAT_WEIGHT)[0]; // 0.89 材料（釘子、膠帶、鐵管…；0.92 車站照種類）
       out.push(makeItem(world, TMATS.find((m) => m.k === mk).item, 1));
     }
     else if (k === 'frag') out.push(makeItem(world, 'throw_frag', 1)); // 0.89 破片手榴彈
@@ -84,7 +88,7 @@ export function foundMelee(world, rng, table) {
 // 開局（world.js 的 createWorld，房主、加入的人都跑）：搜刮站的箱子
 export function setupTrainLoot(world, gen) {
   const T = world.zm?.train;
-  if (!T?.loot || !gen?.loot) return;
+  if (!T || !gen?.loot || (!T.loot && !gen.loot.station)) return; // 0.92 車站：一開始還沒有 T.loot（守住了才下車搜），箱子先放好
   T.lootMap = gen.loot; // 0.86 哪一種搜刮站、房子、箱子（畫面也用）
   const rng = new Rng((world.seed + 4243) >>> 0);
   for (const [x, y, kind] of gen.loot.boxes) {
@@ -123,7 +127,7 @@ export function lootTick(world, dt) {
   if (L.t < LOOT_STATION.first || (T.phase !== 'route' && T.phase !== 'depart')) return;
   L.spawnT -= dt;
   if (L.spawnT > 0) return;
-  const k = Math.min(1, L.t / LOOT_STATION.time);
+  const k = Math.min(1, L.t / (L.time ?? LOOT_STATION.time)); // 0.92 審查：照這一站的時間（小站 120 秒）
   const n = world.players.filter((p) => !p.result).length;
   const per = 1 + 0.25 * (Math.max(2, n) - 2);
   const G = BLIND.stream.gap; // 0.91 屍潮之前：慢慢多出來的（看不到、聽聲音的，走去某個箱子附近）
@@ -289,6 +293,17 @@ export function trainDeposit(world) {
     T.run.tammo = (T.run.tammo ?? 0) + n.train_tammo;
     world.events.push({ type: 'tdeposit', id: p.id, fuel: n.train_coal, wood: n.train_planks * 2, parts: n.train_parts * PARTS.bag, tammo: n.train_tammo, mats: matN });
   }
+}
+
+// 0.92 車站守住了：車門打開，下車偷偷搜（下車才開始倒數：小站 120 秒、大站 180 秒；跟搜刮站一樣，殭屍看不到、聽聲音）
+export function startScavenge(world) {
+  const T = world.zm.train;
+  const site = STATION_SITES.find((s) => s.id === T.lootMap?.site);
+  if (!site) return false;
+  T.loot = lootState(site.time);
+  world.map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
+  world.events.push({ type: 'tscavenge', big: Boolean(site.big), left: site.time });
+  return true;
 }
 
 // 開車的時候不在車上的人：被丟在站上（net/host.js 的 nextStation、main.js 的 localNextStation）

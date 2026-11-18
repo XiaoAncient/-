@@ -420,6 +420,7 @@ export class Hud {
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
+    else if (ev.type === 'tscavenge') this.toast(`清完了！車門打開了：可以下車搜（${ev.big ? '大站' : '小站'}，下車才開始倒數 ${ev.left} 秒）。殭屍看不到人、聽聲音：蹲著走、近戰聽不到`, '#7af098', 6); // 0.92
     else if (ev.type === 'talarm') this.toast(ev.go ? '警報響了！屍潮提早來，快回到車上！' : '警報屍在叫！叫完之前打倒牠就不會響', '#ff5a3a', 4); // 0.91
     else if (ev.type === 'tlootgo') this.toast(`有人下車了：${ev.left} 秒後屍潮就來。殭屍看不到人、聽聲音：蹲著走、近戰聽不到，走路、跑步、開門、開槍聽得到`, '#f0c070', 6); // 0.91
     else if (ev.type === 'thorde') this.toast('屍潮來了！快回到車上：活著的人都上車火車就開（車外的人死了也會開）', '#ff5a3a', 5); // 0.85
@@ -723,8 +724,8 @@ export class Hud {
     const L = T.loot; // 0.79 搜刮站
     const text = zm.state === 'over' ? `結束：${D ? `開往${D.toName}的路上` : name}`
       : L && L.horde && T.phase === 'route' ? '屍潮來了！快回到車上（M 投票）'
-      : L && T.phase === 'route' && !L.started ? `搜刮站 ${name}：下車才開始倒數（${Math.ceil(L.left)} 秒）　蹲著走、近戰殭屍聽不到（M 投票）` // 0.91
-      : L && T.phase === 'route' ? `搜刮站 ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}（M 投票）`
+      : L && T.phase === 'route' && !L.started ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：下車才開始倒數（${Math.ceil(L.left)} 秒）　蹲著走、近戰殭屍聽不到（M 投票）` // 0.91
+      : L && T.phase === 'route' ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}（M 投票）`
       : L && T.phase === 'depart' && L.waiting > 0 ? `等還沒上車的人（${L.waiting} 個）${L.horde ? '　屍潮來了！' : ''}`
       : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`

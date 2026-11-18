@@ -2,8 +2,9 @@ import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { fbm } from './rng.js';
 import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, TRADE } from '../data/train.js';
-import { stationOf } from './trainrun.js';
+import { stationOf, newRun } from './trainrun.js';
 import { generateLootStation } from './mapgen_loot.js';
+import { generateStationMap } from './mapgen_stations.js';
 
 // 火車模式的地圖（0.76）：停在林場站的火車（配置在 data/train.js，畫面在 render/trainart.js）。
 // 這裡只決定每一格是什麼（走不走得過去、擋不擋視線、擋不擋子彈）；看起來的樣子全部是 trainart.js 畫的。
@@ -24,6 +25,7 @@ const rectOf = (map) => (x0, y0, x1, y1, fn) => {
 // run：這一趟旅程（0.79：搜刮站多了田裡的小屋、箱子、生活車廂的門）
 export function generateTrainStation(seed, run = null) {
   if (run && stationOf(run).type === 'loot') return generateLootStation(seed); // 0.86 搜刮站：比較大的地圖（mapgen_loot.js）
+  if (stationOf(run ?? newRun(seed)).type === 'fight') return generateStationMap(seed); // 0.92 車站（mapgen_stations.js）
   const W = TRAIN_MAP_W;
   const H = TRAIN_MAP_H;
   const map = new GameMap(W, H);

@@ -4,7 +4,8 @@
 //   hit(x, y, run)：畫布座標 → 指到下一欄的哪一站（可以選的才算），沒有是 -1
 import { hash2 } from '../sim/rng.js';
 import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from './trainart.js';
-import { routeMap, nextChoices, nodeName } from '../sim/trainrun.js';
+import { routeMap, nextChoices, nodeName, stationSeed } from '../sim/trainrun.js';
+import { stationSiteOf } from '../sim/mapgen_stations.js';
 import { ROUTE, isNight } from '../data/train.js';
 
 export const RW = 640;
@@ -292,12 +293,13 @@ export function drawRouteMap(ctx, view) {
     const o = nextChoices(run).find((q) => q.node === view.hover);
     if (o) {
       const [tx, ty] = nodePos(run, run.col + 1, o.node);
+      const site = o.type === 'fight' ? stationSiteOf(stationSeed({ seed: run.seed, station: run.station + 1, col: run.col + 1, node: o.node })) : null; // 0.92 哪一種車站
       const lines = [
         [`${o.name}（${nodeName(o.type)}）`, '#ffd060'],
-        ...(o.type === 'fight' ? [['停車守住三波屍群', '#d8d0b8'], ['守住了選一個獎勵', '#9ad08a']]
+        ...(site ? [[`${site.name}（${site.big ? '大站' : '小站'}）：進站守一波，守住了選一個獎勵`, '#d8d0b8'], [`清完下車偷偷搜：材料、武器（下車才倒數 ${site.time} 秒）`, '#9ad08a'], ['殭屍看不到、聽聲音；有警報屍', '#ff9a70']]
           : o.type === 'elite' ? [['三波屍群，最後一波有小 Boss', '#ff9a70'], ['零件 20～30、砲塔彈藥、稀有選項', '#9ad08a']]
           : o.type === 'horde' ? [['開過去的路上被屍潮追：只能慢慢開', '#ff9a70'], ['撐過去了選一個獎勵', '#9ad08a']]
-            : o.type === 'loot' ? [['下車搜：煤袋、木板、子彈、布、藥', '#9ad08a'], ['汽笛響了要回到車上', '#ff9a70']]
+            : o.type === 'loot' ? [['下車搜：煤袋、木板、子彈、布、藥', '#9ad08a'], ['殭屍看不到、聽聲音；時間到屍潮', '#ff9a70']]
               : o.type === 'trade' ? [['流動商人：用零件買子彈、藥', '#9ad08a'], ['燃料、木板、砲塔彈藥箱', '#9ad08a']]
                 : o.type === 'event' ? [['到了才知道會遇到什麼', '#d8d0b8'], ['大家投票決定怎麼做', '#d8d0b8']]
           : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]

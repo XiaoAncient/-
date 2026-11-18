@@ -23,6 +23,7 @@ import { Hud } from './ui/hud.js';
 import { TrainUi } from './ui/trainui.js';
 import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
+import { startScavenge } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS } from './data/trainmelee.js';
 import { LOOT_STATION, LOOT_SITES, isNight, TOP } from './data/train.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
@@ -2184,6 +2185,7 @@ function runAutotest() {
       if (params.get('tphase') === 'reward') {
         for (const e of world.entities) if (e.horde) e.despawn = true;
         stationWin(world);
+        if (T.lootMap?.station) startScavenge(world); // 0.92 車站：車門打開，下車搜
         T.phase = 'route';
         world.events.length = 0;
         if (params.has('tpick')) trainPick(world, p.id, Number(params.get('tpick')));

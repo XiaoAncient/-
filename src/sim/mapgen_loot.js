@@ -15,9 +15,9 @@ import { Rng } from './rng.js';
 import { TOP, STATION, TRAIN_SPAWNS, LOOT_MAP, LOOT_SITES, LOOT_PLATFORM, LOOT_DOOR } from '../data/train.js';
 import { stationBase, buildTrain, trainWindows } from './mapgen_train.js';
 
-const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE };
+export const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE };
 // 煤堆用 B.WALL（擋視線、擋子彈；B.ROCK 會被畫成石頭）。實心的擺設（擋視線、擋子彈）：貨車、貨櫃、運煤車、裝煤塔、廢鐵堆、警衛亭；家具看得穿
-const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth']);
+const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs']); // logs：0.92 貯木站的原木堆
 
 // 這一站是哪一種搜刮站
 export function lootSiteOf(seed) {
@@ -31,15 +31,22 @@ function weighted(rng, table) {
 }
 
 export function generateLootStation(seed) {
-  const W = LOOT_MAP.w;
-  const H = LOOT_MAP.h;
+  const site = lootSiteOf(seed);
+  return siteMap(seed, LOOT_MAP.w, LOOT_MAP.h, site.id, (ctx) => {
+    for (const [x, y, k] of LOOT_PLATFORM) addBox(ctx, x, y, k);
+    SITES[site.id](ctx);
+  });
+}
+
+// 0.92 搜刮站、車站共用：W × H 的地圖，車站、月台、火車的位置跟每一站一樣；fill(ctx) 擺房子、箱子
+//   door：生活車廂下面的門一開始就有（搜刮站）；車站要等守住了才打開（mapgen_stations.js）　extra：放進 gen.loot 的其他東西
+export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {} } = {}) {
   const map = new GameMap(W, H);
   stationBase(map, seed);
   buildTrain(map);
-  map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
+  if (door) map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
   const rng = new Rng((seed + 5503) >>> 0);
-  const site = lootSiteOf(seed);
-  const L = { site: site.id, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [] };
+  const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [] };
   // 已經用掉的地方：車站、月台、火車、鐵軌（整排）、水塔
   const used = new Uint8Array(W * H);
   const take = (x0, y0, x1, y1) => {
@@ -54,8 +61,7 @@ export function generateLootStation(seed) {
     return true;
   };
   const ctx = { map, L, rng, take, free, W, H };
-  for (const [x, y, k] of LOOT_PLATFORM) addBox(ctx, x, y, k);
-  SITES[site.id](ctx);
+  fill(ctx);
   const s = TRAIN_SPAWNS[0];
   const R = STATION.roof;
   return {
@@ -72,26 +78,26 @@ export function generateLootStation(seed) {
 
 // ---------- 小工具 ----------
 
-function addBox({ map, L }, x, y, kind) {
+export function addBox({ map, L }, x, y, kind) {
   map.setBlock(x, y, KIND[kind]);
   L.boxes.push([x, y, kind]);
 }
 
 // 擺設：佔 w × h 格（家具看得穿、擋路；貨車、貨櫃這些實心）；dir：方向或顏色
-function prop(ctx, kind, x, y, w, h, dir = 0) {
+export function prop(ctx, kind, x, y, w, h, dir = 0) {
   const b = SOLID_PROPS.has(kind) ? B.WALL : B.BED;
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) ctx.map.setBlock(x + i, y + j, b);
   ctx.take(x, y, x + w - 1, y + h - 1);
   ctx.L.props.push([kind, x, y, w, h, dir]);
 }
 
-function road(ctx, x0, y0, x1, y1, mat) {
+export function road(ctx, x0, y0, x1, y1, mat) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ctx.map.inBounds(x, y)) ctx.map.setFloor(x, y, mat === 'dirt' ? F.DIRT : F.CONCRETE);
   ctx.L.roads.push({ x0, y0, x1, y1, mat });
 }
 
 // 一圈圍牆（gates：開口的格子）
-function fence(ctx, x0, y0, x1, y1, gates, mat) {
+export function fence(ctx, x0, y0, x1, y1, gates, mat) {
   const gate = new Set(gates.map(([x, y]) => `${x},${y}`));
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
@@ -104,7 +110,7 @@ function fence(ctx, x0, y0, x1, y1, gates, mat) {
 }
 
 // 一棟房子：外牆（材質 mat），doors 是牆上開口的格子
-function building(ctx, x0, y0, x1, y1, mat, doors) {
+export function building(ctx, x0, y0, x1, y1, mat, doors) {
   const { map, L } = ctx;
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
@@ -123,7 +129,7 @@ function building(ctx, x0, y0, x1, y1, mat, doors) {
 }
 
 // 房子裡面的隔牆：從 (x0, y0) 到 (x1, y1) 直的或橫的一道牆，gaps 是門的格子
-function innerWall(ctx, x0, y0, x1, y1, gaps) {
+export function innerWall(ctx, x0, y0, x1, y1, gaps) {
   const gap = new Set(gaps.map(([x, y]) => `${x},${y}`));
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
@@ -169,7 +175,7 @@ function roomOk(ctx, room, from) {
 
 // 靠牆（center：放中間）放一個東西（家具 w × h，或 box 一格的箱子）：不擋門、放了之後房間還走得通
 //   from：房間裡一定走得到的格子（門口）
-function furnish(ctx, room, from, item) {
+export function furnish(ctx, room, from, item) {
   const { map, rng, L } = ctx;
   const sizes = item.box ? [[1, 1]] : item.w === item.h ? [[item.w, item.h]] : [[item.w, item.h], [item.h, item.w]];
   const cand = [];
@@ -207,7 +213,7 @@ function furnish(ctx, room, from, item) {
 }
 
 // 在 (x, y) 附近找一塊 w × h 的空地（從近到遠）
-function spot(ctx, x, y, w, h, m = 1) {
+export function spot(ctx, x, y, w, h, m = 1) {
   for (let r = 0; r < 30; r++) {
     for (let k = 0; k < 16; k++) {
       const nx = x + ctx.rng.int(-r, r);
@@ -579,7 +585,7 @@ const SITES = {
 };
 
 // 殭屍從地圖邊上出來的地方（每 3 格一個；鐵軌北邊的、南邊的分開）
-function edgeSources(map) {
+export function edgeSources(map) {
   const north = [];
   const south = [];
   // 有圍牆的地方：邊上那一格是籬笆，放在圍牆裡面一格（翻牆進來的）

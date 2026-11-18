@@ -952,8 +952,8 @@ const WALL_MAT = {
   concrete: { wall: ramp('#5c5e60', 6, 0.6, 0.32), floor: CONC },
   steel: { wall: STEEL, floor: ramp('#3e4246', 6, 0.6, 0.3) },
 };
-const CONTAINER_COLORS = ['#8a3a2a', '#2e4a6a', '#3e5a34', '#8a6a2a'];
-const YARD = { concrete: CONC, asphalt: ramp('#2c2e30', 6, 0.6, 0.25), coal: COAL };
+const CONTAINER_COLORS = ['#8a3a2a', '#2e4a6a', '#3e5a34', '#8a6a2a', '#26282c']; // 0.92 最後一個：機車頭（調車場）
+const YARD = { concrete: CONC, asphalt: ramp('#2c2e30', 6, 0.6, 0.25), coal: COAL, dirt: DIRT };
 
 function gunboxArt(b, x, y) {
   b.rectA(x + 2, y + 3, 14, 12, '#000000', 0.4);
@@ -1169,6 +1169,30 @@ const PROP_ART = {
     box3(b, x, y, w * 16, h * 16, WHITE, 3);
     b.rect(x + 4, y + 4, w * 16 - 8, 3, '#22343e');
     b.rect(x + 3, y + h * 16 - 6, w * 16 - 6, 2, RED[2]);
+  },
+  // 0.92 貯木站的原木堆（橫放的一根根原木，看得到截面的年輪）、候車的長椅
+  logs(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 4, y + 6, W, H, '#000000', 0.5);
+    const bark = ramp('#5a4028', 6);
+    for (let k = 0; k * 5 < H - 2; k++) {
+      const ly = y + 1 + k * 5;
+      box3(b, x + (k % 2) * 3, ly, W - 3, 5, bark, 1);
+      b.shade(x + (k % 2) * 3 + 3, ly + 2.5, 2.4, 2.4, ramp('#b08a58', 4));
+      b.set(x + (k % 2) * 3 + 3, ly + 2, '#6a4a2a');
+    }
+  },
+  bench(b, x, y, w, h) {
+    shadow(b, x, y, w * 16, h * 16);
+    if (h > w) {
+      // 直放的（0.92 審查）
+      box3(b, x + 4, y + 1, 7, h * 16 - 2, PLANK, 1);
+      for (let i = y + 4; i < y + h * 16 - 3; i += 4) b.rect(x + 5, i, 5, 1, PLANK[1]);
+      return;
+    }
+    box3(b, x + 1, y + 4, w * 16 - 2, 7, PLANK, 1);
+    for (let i = x + 4; i < x + w * 16 - 3; i += 4) b.rect(i, y + 5, 1, 5, PLANK[1]);
   },
   ship(b, x, y, w, h, color) {
     const W = w * 16;
@@ -1723,8 +1747,8 @@ export function buildTrainArt(world) {
       boards: { h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true)) },
     };
   }
-  stationLayer(b, W, H, !world.zm?.train?.loot); // 0.86 搜刮站沒有田裡的籬笆
-  if (world.zm?.train?.loot) lootLayer(b, world.zm.train.lootMap, world.map); // 0.79 搜刮站（0.86 四種、比較大；0.87 照真實的樣子）
+  stationLayer(b, W, H, !world.zm?.train?.lootMap); // 0.86 搜刮站沒有田裡的籬笆（0.92 車站也沒有）
+  if (world.zm?.train?.lootMap) lootLayer(b, world.zm.train.lootMap, world.map); // 0.79 搜刮站（0.86 四種、比較大；0.87 照真實的樣子；0.92 車站）
   if (world.zm?.train?.shop) tradeCart(b); // 0.81 商人
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;

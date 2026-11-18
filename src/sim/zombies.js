@@ -23,7 +23,7 @@ import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP } from '../data/train.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
-import { lootState, lootZombie, trainDeposit, isBench, inTrain } from './trainloot.js';
+import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction } from './trainbuild.js';
@@ -1173,6 +1173,7 @@ function endRound(world) {
       T.votes = {};
       zm.state = 'calm';
       world.events.push({ type: 'zroundEnd', round: T.wave, train: true, last: true });
+      if (!T.eventFight && T.lootMap?.station) startScavenge(world); // 0.92 車站：車門打開，下車偷偷搜（提示放在「守住了」後面）
       return;
     }
     zm.state = 'break';
@@ -1398,8 +1399,10 @@ function spawnOne(world) {
   if (list?.length) {
     // 火車模式：從那一邊的地圖邊上走過來（離每個人 8 格以上的；都太近就隨便一個）
     const live2 = world.players.filter((p) => !p.dead && !p.result);
-    const far = list.filter((c) => !live2.some((p) => Math.hypot(p.x - c.x - 0.5, p.y - c.y - 0.5) < 8));
-    const c = (far.length ? far : list)[zm.rng.int(0, (far.length ? far : list).length - 1)];
+    const near = list.filter((c) => Math.hypot(c.x - w.x, c.y - w.y) < 50); // 0.92 審查：大地圖（車站）從比較近的地圖邊上出來
+    const far = (near.length ? near : list).filter((c) => !live2.some((p) => Math.hypot(p.x - c.x - 0.5, p.y - c.y - 0.5) < 8));
+    const pool = far.length ? far : near.length ? near : list;
+    const c = pool[zm.rng.int(0, pool.length - 1)];
     sx = c.x + 0.5;
     sy = c.y + 0.5;
   }

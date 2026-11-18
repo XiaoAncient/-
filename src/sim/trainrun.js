@@ -133,9 +133,10 @@ export function fightOf(run) {
   const end = st.type === 'end';
   const base = 2 + Math.floor(Math.max(0, run.col - 1) / 3);
   const extra = st.misty ? ROUTE.misty.diff : 0;
-  const diff = (end ? [base + 1, base + 2, base + 2, base + 3] : [base, base + 1, base + 2]).map((d) => d + extra);
+  const arrive = st.type === 'fight'; // 0.92 車站：進站的聲音引來一波（清完下車搜）
+  const diff = (end ? [base + 1, base + 2, base + 2, base + 3] : arrive ? [base + 1] : [base, base + 1, base + 2]).map((d) => d + extra);
   const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1) * (isNight(run.col, st.type) ? NIGHT.count : 1); // 0.84 晚上多兩成
-  const count = (end ? [10, 12, 14, 16] : TM.count).map((n) => Math.max(1, Math.round(n * mul)));
+  const count = (end ? [10, 12, 14, 16] : arrive ? [TM.arrive] : TM.count).map((n) => Math.max(1, Math.round(n * mul)));
   return { waves: diff.length, diff, count };
 }
 

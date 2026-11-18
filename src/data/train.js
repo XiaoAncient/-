@@ -99,6 +99,7 @@ export const TM = {
   waves: 3,
   diff: [2, 3, 4],
   count: [8, 10, 12],
+  arrive: 16, // 0.92 車站：進站引來的那一波（2 個人的數字）
   per: 0.25,
   first: 10,
   break: 15,
@@ -218,6 +219,29 @@ export const TRADE = {
 //   煤袋、一捆木板走進車廂（生活車廂、平車）就自動放下，變成全隊的燃料、木板
 // 搜刮站的時候生活車廂下面的牆開一扇門（E 開關；開著殭屍也進得來）。其他的站、開車的時候是牆
 export const LOOT_DOOR = { x: 21, y: TOP + 5 };
+// ---------- 0.92 車站（C 批）：戰鬥站進站先守一波，清完車門打開，下車偷偷搜（sim/mapgen_stations.js、sim/trainloot.js） ----------
+//   六種：小站 84 × 60（time 秒）、大站 120 × 90；mats：這一種車站比較多的材料（箱子裡抽到材料的比重）
+const SMALL = { w: 84, h: 60, time: 120 };
+const BIG = { w: 120, h: 90, time: 180, big: true };
+export const STATION_SITES = [
+  { id: 'halt', name: '鄉間小站', ...SMALL, mats: { tape: 30, nail: 20, oil: 15, pipe: 10, battery: 10, chain: 5, blade: 5, spike: 5 } },
+  { id: 'signal', name: '號誌站', ...SMALL, mats: { pipe: 30, spike: 30, nail: 15, tape: 10, chain: 10, oil: 5 } },
+  { id: 'lumber', name: '貯木站', ...SMALL, mats: { blade: 30, nail: 20, chain: 15, oil: 15, tape: 10, pipe: 10 } },
+  { id: 'mining', name: '礦工村站', ...SMALL, mats: { battery: 30, chain: 25, pipe: 15, oil: 15, spike: 10, nail: 5 } },
+  { id: 'town', name: '縣城車站', ...BIG, mats: { nail: 15, tape: 15, pipe: 15, chain: 10, blade: 10, battery: 15, oil: 10, spike: 10 } },
+  { id: 'yard', name: '調車場', ...BIG, mats: { pipe: 30, spike: 25, oil: 20, chain: 10, nail: 10, blade: 5 } },
+];
+// 車站的箱子（user：做武器的材料、一點零件、很少子彈；武器櫃有時候有近戰武器，沒有就是材料）
+//   一捆木板也算材料（做武器、補窗戶都用得到）。沒有藥、沒有煤袋
+export const STATION_LOOT = {
+  crate: { count: [1, 2], empty: 0.2, table: [['mat', 55], ['train_parts', 12], ['train_planks', 12], ['ammo', 8], ['loot_cloth', 6], ['frag', 2]] },
+  cabinet: { count: [1, 2], empty: 0.25, table: [['mat', 50], ['ammo', 12], ['loot_cloth', 12], ['train_parts', 10], ['train_planks', 6]] },
+  toolbox: { count: [1, 3], empty: 0.1, table: [['mat', 60], ['train_parts', 30], ['melee', 5], ['train_tammo', 5]] },
+  gunbox: { count: [1, 1], empty: 0, table: [['melee', 25], ['mat', 75]] }, // 武器櫃
+  medbox: { count: [1, 1], empty: 1, table: [['med_bandage', 1]] },
+  coalpile: { count: [1, 1], empty: 1, table: [['train_coal', 1]] },
+};
+
 // 0.91 看不到、聽聲音的殭屍（sim/trainblind.js）
 //   roam：一到站就在外面晃的有幾隻（small 小站、big 大地圖：搜刮站、大站）　alarm：警報屍幾隻
 //   gunCap：槍聲最遠聽得到幾格（大約半張地圖多一點）　close：聽到這麼近的聲音就撲過來　touch：碰到（身體邊緣再多幾格）

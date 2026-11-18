@@ -11,6 +11,7 @@ import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
 import { cleanRun, TRAIN_PHASES, REWARD_KINDS } from '../sim/trainrun.js';
+import { lootState } from '../sim/trainloot.js';
 import { DRIVE, TTURRET } from '../data/train.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
 import { ROUTE } from '../data/train.js';
@@ -561,6 +562,7 @@ function applyZombies(world, z) {
     if (T.shop && Array.isArray(sv)) T.shop.forEach((s, i) => (s.left = Math.max(0, Math.min(99, int(sv[i], s.left)))));
     // 0.79 搜刮站：還有幾秒火車就走、汽笛響了沒
     const lv = z.tn[11];
+    if (Array.isArray(lv) && !T.loot && T.lootMap?.station) T.loot = lootState(); // 0.92 車站守住了：開始下車搜（房主那邊也是這時候才有）
     if (T.loot && Array.isArray(lv)) {
       T.loot.left = Math.max(0, Math.min(999, num(lv[0], T.loot.left)));
       T.loot.whistled = lv[1] === 1;
