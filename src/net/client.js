@@ -12,6 +12,7 @@ import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
 import { cleanRun, TRAIN_PHASES, REWARD_KINDS } from '../sim/trainrun.js';
 import { DRIVE, TTURRET } from '../data/train.js';
+import { TMAT_KEYS } from '../data/trainmelee.js';
 import { ROUTE } from '../data/train.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
@@ -284,7 +285,7 @@ function cleanItem(it, cats) {
   if (cats && !cats.includes(d.cat)) return null;
   const out = { uid: int(it.uid), id: it.id, n: Math.max(1, Math.min(d.stack ?? 1, int(it.n, 1))) };
   if (papLevel(it.pap) && d.cat === 'weapon') out.pap = papLevel(it.pap); // 殭屍模式：強化過幾次（1～2）
-  const aff = cleanAffixes(it.aff, d.cat, d.rarity, it.id);
+  const aff = cleanAffixes(it.aff, d.cat, d.rarity, it.id, true); // 0.89 火車模式的近戰詞條也收（房主送來的）
   if (aff) out.aff = aff;
   if (d.cat === 'weapon') {
     const cal = WEAPONS[it.id].caliber;
@@ -537,6 +538,16 @@ function applyZombies(world, z) {
       T.run.tammo = Math.max(0, Math.min(999, int(bv[1], T.run.tammo ?? 0)));
       T.turretAmmo = Math.max(0, Math.min(TTURRET.cap, int(bv[2], 0)));
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
+    }
+    // 0.89 全隊的材料庫、這一站守住拿到幾個材料
+    const mv = z.tn[15];
+    if (Array.isArray(mv) && Array.isArray(mv[0])) {
+      T.run.mats = {};
+      TMAT_KEYS.forEach((k, i) => {
+        const n = Math.max(0, Math.min(999, int(mv[0][i], 0)));
+        if (n) T.run.mats[k] = n;
+      });
+      if (T.won) T.won.mats = Math.max(0, Math.min(99, int(mv[1], 0)));
     }
     // 0.82 事件：選了哪一個（哪一個事件是照種子挑的）
     const ev = z.tn[14];
@@ -1094,6 +1105,15 @@ export class NetClient {
   // 火車模式（0.81）：跟商人買第 i 個
   sendBuy(i) {
     if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(i)) this.ws.send(JSON.stringify({ t: 'buy', i }));
+  }
+
+  // 火車模式（0.89）：工作台做第 r 個配方、幫手上的近戰武器加（off：拿掉）第 k 種詞條
+  sendCraft(r) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(r)) this.ws.send(JSON.stringify({ t: 'craft', r }));
+  }
+
+  sendAffix(k, off) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(k)) this.ws.send(JSON.stringify({ t: 'affix', k, off: off === true }));
   }
 
   sendPick(i) {

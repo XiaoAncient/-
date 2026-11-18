@@ -16,6 +16,10 @@ import { Rng } from '../src/sim/rng.js';
 
 test('詞條資料：每條三階、數值越來越好；每一類都有詞條可以抽', () => {
   for (const [k, a] of Object.entries(AFFIXES)) {
+    if (a.train) {
+      assert.equal(a.values.length, 1, k); // 0.89 火車模式的近戰詞條只有一階
+      continue;
+    }
     assert.equal(a.values.length, 3, k);
     assert.ok(a.values[0] < a.values[1] && a.values[1] < a.values[2], k);
   }

@@ -34,7 +34,7 @@ test('零件：一開始 20；守住一站 8～12、三成機率一箱砲塔彈�
     stationWin(w);
     const got = w.zm.train.run.parts - p0;
     assert.ok(got >= PARTS.win[0] && got <= PARTS.win[1]);
-    assert.deepEqual(w.zm.train.won, { parts: got, tammo: w.zm.train.run.tammo });
+    assert.deepEqual(w.zm.train.won, { parts: got, tammo: w.zm.train.run.tammo, mats: w.zm.train.won.mats }); // 0.89 多 1～2 個材料
     boxes += w.zm.train.run.tammo;
   }
   assert.ok(Math.abs(boxes / 200 - TTURRET.winBox) < 0.1, `彈藥箱大約三成（${boxes / 200}）`);

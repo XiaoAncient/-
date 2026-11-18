@@ -56,6 +56,82 @@ function meleeIcon(id) {
         diag(p, 10, 6, 1, '#6e211b');
         R(p, 12, 2, 2, 5, '#c8cacc');
         break;
+      // 0.89 火車模式的近戰武器
+      case 'bat':
+        diag(p, 2, 14, 4, '#8a6a42');
+        diag(p, 5, 11, 8, '#a8814f');
+        diag(p, 6, 11, 7, '#a8814f');
+        break;
+      case 'nailbat':
+        diag(p, 2, 14, 4, '#8a6a42');
+        diag(p, 5, 11, 8, '#b08a5a');
+        diag(p, 6, 11, 7, '#b08a5a');
+        for (const [x, y] of [[8, 7], [10, 5], [9, 10], [12, 7]]) P(p, x, y, '#d0d2d4');
+        break;
+      case 'shovel':
+        diag(p, 2, 14, 8, '#7d5a3a');
+        R(p, 10, 2, 4, 4, '#7a7e82');
+        R(p, 11, 3, 2, 1, '#9aa0a4');
+        break;
+      case 'crowbar':
+        diag(p, 3, 13, 10, '#4a4e56');
+        P(p, 2, 13, '#4a4e56');
+        P(p, 13, 4, '#5a5e66');
+        P(p, 13, 5, '#6a6e76');
+        break;
+      case 'pickaxe':
+        diag(p, 2, 14, 9, '#7d5a3a');
+        for (let i = 0; i < 7; i++) P(p, 8 + i, 2 + i, i === 0 || i === 6 ? '#9aa0a4' : '#6e7276');
+        break;
+      case 'sledge':
+        diag(p, 2, 14, 8, '#7d5a3a');
+        R(p, 9, 2, 5, 5, '#55595e');
+        R(p, 10, 2, 3, 1, '#7a7e84');
+        break;
+      case 'spikehammer':
+        diag(p, 2, 14, 8, '#5a5e66');
+        R(p, 9, 2, 5, 5, '#4a3e36');
+        for (const [x, y] of [[8, 1], [14, 1], [14, 7], [8, 7]]) P(p, x, y, '#8a6a4a');
+        break;
+      case 'spear':
+        diag(p, 1, 15, 11, '#8a6a42');
+        P(p, 10, 6, '#c8c0a0');
+        diag(p, 12, 4, 3, '#a6aaae');
+        P(p, 13, 2, '#c8cacc');
+        break;
+      case 'pipespear':
+        diag(p, 1, 15, 11, '#6a6e76');
+        diag(p, 12, 4, 3, '#b4b8bc');
+        P(p, 14, 1, '#d0d4d8');
+        P(p, 12, 3, '#8e9296');
+        break;
+      case 'flail':
+        diag(p, 2, 14, 5, '#5a5e66');
+        for (const [x, y] of [[7, 9], [8, 8], [9, 8], [10, 7]]) P(p, x, y, '#8a8e96');
+        R(p, 10, 3, 4, 4, '#55595e');
+        for (const [x, y] of [[12, 2], [14, 4], [9, 5]]) P(p, x, y, '#8a8e96');
+        break;
+      case 'sawaxe':
+        diag(p, 2, 14, 9, '#6a4a2e');
+        E(p, 11, 4, 2.6, 2.6, '#b0b4b8');
+        for (const [x, y] of [[8, 3], [11, 1], [14, 4], [13, 7]]) P(p, x, y, '#d0d4d8');
+        P(p, 11, 4, '#55595e');
+        break;
+      case 'baton':
+        diag(p, 3, 13, 4, '#2a2a30');
+        diag(p, 7, 9, 5, '#3a3a44');
+        P(p, 12, 4, '#7ad0ff');
+        P(p, 13, 3, '#bfe8ff');
+        P(p, 13, 5, '#7ad0ff');
+        break;
+      case 'torch':
+        diag(p, 3, 14, 7, '#7d5a3a');
+        R(p, 9, 5, 2, 2, '#6a5a48');
+        E(p, 12, 4, 2, 2.5, '#ff7a30');
+        P(p, 12, 4, '#ffd060');
+        P(p, 12, 3, '#ffb040');
+        P(p, 13, 2, '#ff9a40');
+        break;
       default:
         diag(p, 2, 14, 3, '#2a1a14');
         P(p, 4, 10, '#c8a24a');
@@ -326,6 +402,34 @@ function lootIcon(id) {
         }
         R(p, 5, 3, 1, 10, '#3a3020');
         R(p, 10, 3, 1, 10, '#3a3020');
+        break;
+      // 0.89 火車模式的材料：鐵管、鏈條、鋸片、一罐油、道釘
+      case 'pipe':
+        for (let i = 0; i < 11; i++) {
+          R(p, 2 + i, 12 - i, 2, 2, '#6a6e76');
+          P(p, 2 + i, 12 - i, '#8a8e96');
+        }
+        break;
+      case 'chain':
+        for (let i = 0; i < 4; i++) {
+          E(p, 4 + i * 3, 12 - i * 3, 1.8, 1.8, '#8a8e96');
+          clear(p, 4 + i * 3, 12 - i * 3, 1, 1);
+        }
+        break;
+      case 'blade':
+        E(p, 8, 8, 6, 6, '#b0b4b8');
+        for (const [x, y] of [[8, 1], [14, 8], [8, 14], [1, 8], [3, 3], [12, 3], [12, 12], [3, 12]]) P(p, x, y, '#d8dce0');
+        E(p, 8, 8, 1.5, 1.5, '#55595e');
+        break;
+      case 'oil':
+        R(p, 4, 4, 8, 10, '#4a6a3a');
+        R(p, 4, 7, 8, 3, '#c8a23a');
+        R(p, 9, 2, 2, 2, '#2a2a2a');
+        break;
+      case 'spike':
+        R(p, 7, 4, 2, 10, '#6a5e56');
+        R(p, 5, 2, 6, 2, '#7a6e64');
+        P(p, 7, 14, '#4a4038');
         break;
       case 'can':
         R(p, 4, 3, 8, 11, '#8a8a8a');

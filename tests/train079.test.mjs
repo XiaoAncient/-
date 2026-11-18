@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorldMulti, emptyInput } from '../src/sim/world.js';
 import { TRAIN_MAP } from '../src/data/maps.js';
-import { LOOT_STATION, LOOT_DOOR, TRAIN_LOOT, CRAFT, TOP, CARS, LOOT_MAP, LOOT_SITES } from '../src/data/train.js';
+import { LOOT_STATION, LOOT_DOOR, TRAIN_LOOT, TOP, CARS, LOOT_MAP, LOOT_SITES } from '../src/data/train.js';
+import { trainCraftItem } from '../src/sim/traincraft.js';
+import { TMATS } from '../src/data/trainmelee.js';
+import { MELEE } from '../src/data/items.js';
 import { newRun, routeMap, stationSeed, nextChoices, trainVote } from '../src/sim/trainrun.js';
-import { inTrain, lootBoxes, trainDeposit, trainCraft, leftBehind, lootZombie } from '../src/sim/trainloot.js';
+import { inTrain, lootBoxes, trainDeposit, leftBehind, lootZombie } from '../src/sim/trainloot.js';
 import { spawnHordeAt } from '../src/sim/zombies.js';
 import { startUse, updateMedical } from '../src/sim/medical.js';
 import { makeItem } from '../src/sim/inventory.js';
@@ -55,7 +58,7 @@ test('搜刮站：第 2 欄開始才有；到站就可以投票（不用打）�
   assert.ok(L.props.length > 0, '有擺設（家具、機器、貨架…）');
   assert.equal(w.containers.length, lootBoxes(w).length);
   assert.equal(w.map.w, LOOT_MAP.w, '搜刮站的地圖比較大');
-  const allowed = new Set(['train_coal', 'train_planks', 'train_parts', 'train_tammo', 'loot_cloth', 'med_bandage', 'med_splint', 'med_firstaid', 'med_adrenaline', 'ammo_9mm', 'ammo_12g', 'ammo_556', 'melee_machete', 'melee_axe', 'melee_wrench', 'shotgun_pump', 'smg_worn']);
+  const allowed = new Set(['train_coal', 'train_planks', 'train_parts', 'train_tammo', 'loot_cloth', 'med_bandage', 'med_splint', 'med_firstaid', 'med_adrenaline', 'ammo_9mm', 'ammo_12g', 'ammo_556', 'melee_machete', 'melee_axe', 'melee_wrench', 'shotgun_pump', 'smg_worn', 'throw_frag', ...Object.keys(MELEE).filter((id) => MELEE[id].train), ...TMATS.map((m) => m.item)]); // 0.89 材料、手榴彈、新的近戰武器
   const items = w.containers.flatMap((c) => c.items);
   assert.ok(items.length > 5);
   for (const it of items) assert.ok(allowed.has(it.id), `${it.id} 不是火車模式的東西`);
@@ -149,12 +152,14 @@ test('工作台：乾淨的布 2 塊做一個簡易繃帶；不夠就做不出�
   const w = lootWorld(1);
   const p = w.players[0];
   p.inv = p.inv.filter((it) => it.id !== 'loot_cloth');
-  assert.equal(trainCraft(w, p), false);
+  p.x = 17; // 0.89：站在工作台旁邊，在製作畫面點「簡易繃帶」（第 0 個配方）
+  p.y = TOP + 3.5;
+  assert.equal(trainCraftItem(w, p.id, 0), false);
   const cloth = makeItem(w, 'loot_cloth', 3);
   cloth.n = 3;
   p.inv.push(cloth);
-  assert.equal(trainCraft(w, p), true);
-  assert.equal(count(p, 'loot_cloth'), 3 - CRAFT.cloth);
+  assert.equal(trainCraftItem(w, p.id, 0), true);
+  assert.equal(count(p, 'loot_cloth'), 3 - 2);
   assert.equal(count(p, 'med_bandage_rough'), 1);
   // 用：止血、最多回到 50
   p.hp = 30;

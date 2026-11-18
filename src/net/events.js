@@ -91,7 +91,7 @@ const S = {
   zdog: { x: 'pos', y: 'pos' },
   zroundEnd: { round: 'n', sp: 'spKind', train: 'bool', last: 'bool' }, // sp：剛結束的是哪一種特殊回合　last：火車模式這一站的最後一波（守住了）
   tvoted: { c: 'n', u: 'bool', cost: 'n', crawl: 'bool', rest: 'bool', loot: 'bool' }, // 火車模式（0.77）：投票決定了（u：大家都一樣；不然是抽的）
-  treward: { fuel: 'n', wood: 'n', supply: 'bool', parts: 'n', tammo: 'n' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的
+  treward: { fuel: 'n', wood: 'n', supply: 'bool', parts: 'n', tammo: 'n', mats: 'n' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的
   tpick: { ground: 'bool', auto: 'bool', id: 'id', k: 'n', n: 'n' }, // 火車模式（0.77.1）：獎勵畫面誰選了什麼
   tkick: { id: 'id', x: 'pos', y: 'pos', hit: 'bool', heavy: 'bool' }, // 火車模式（0.78）：F 踹（hit 踹到了；heavy 重屍踹不動）
   tgear: { g: 'n', by: 'id' }, // 火車模式（0.78）：換檔
@@ -100,12 +100,14 @@ const S = {
   tsmash: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：車頭撞飛一隻
   thorde: {}, // 火車模式（0.85）：搜刮站時間到了，屍潮來了
   twhistle: { go: 'bool' }, // 火車模式（0.79）：搜刮站的汽笛（go：決定了，要開車了）
-  tdeposit: { id: 'id', fuel: 'n', wood: 'n', parts: 'n', tammo: 'n' }, // 火車模式（0.79）：帶回來的煤袋、木板放下了（0.80：零件、砲塔彈藥箱）
+  tdeposit: { id: 'id', fuel: 'n', wood: 'n', parts: 'n', tammo: 'n', mats: 'n' }, // 火車模式（0.79）：帶回來的煤袋、木板放下了（0.80：零件、砲塔彈藥箱）
   tevent: { e: 'n', c: 'n', r: 'n', u: 'bool' }, // 火車模式（0.82）：事件決定了（e 哪一個、c 選了哪一個、r 機率走哪一邊）
   tbuy: { id: 'id', k: 'n' }, // 火車模式（0.81）：跟商人買了第 k 種
   tbuild: { what: 'n', lv: 'n', by: 'id', x: 'pos', y: 'pos' }, // 火車模式（0.80）：砲塔 0 蓋好、1 修好、2 裝了一箱子彈、3 升級
   tturretDry: { x: 'pos', y: 'pos' }, // 火車模式（0.80）：砲塔沒子彈了
-  tcraft: { id: 'id' }, // 火車模式（0.79）：工作台做了一個簡易繃帶
+  tcraft: { id: 'id', r: 'n' }, // 火車模式（0.79）：工作台做了一個簡易繃帶（0.89：r 第幾個配方，data/trainmelee.js 的 RECIPES）
+  taffix: { id: 'id', k: 'n', off: 'bool' }, // 火車模式（0.89）：工作台幫手上的近戰武器加了（off：拿掉了）第 k 種詞條（TAFFIX_KEYS）
+  tbench: { id: 'id' }, // 火車模式（0.89）：在工作台按 E（打開製作畫面）
   tleft: { id: 'id' }, // 火車模式（0.79）：開車的時候不在車上，被丟在站上
   zover: { won: 'n', round: 'n', train: 'bool' },
   zpts: { id: 'id', n: 'pts' },

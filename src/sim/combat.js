@@ -1,6 +1,8 @@
 import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../data/items.js';
 import { NOISE, MAX_THROWABLES } from '../config.js';
-import { BULLETPROOF, REACH_BLOCK } from './tiles.js';
+import { BULLETPROOF, REACH_BLOCK, B, BLOCK_INFO } from './tiles.js';
+import { TMELEE_FX } from '../data/trainmelee.js';
+import { roundHp } from './zombies.js';
 import { glassAlong } from './glass.js';
 import { sentryInPath, damageSentry } from './sentry.js';
 import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
@@ -165,34 +167,84 @@ function updateSwing(world, e, dt) {
   if (s.t >= def.windup + def.recover) e.swing = null;
 }
 
-// 砍下去的那一刻：面前揮砍範圍內最近的一個人。牆、窗、關著的門、樹、石頭後面的砍不到
+// 窗戶的木板（0.89：火車模式隔著窗戶砍得到窗外的殭屍）
+const BOARD_MASK = Uint8Array.from(BLOCK_INFO, (_, i) => (i >= B.BOARDS_0 && i <= B.BOARDS_6 ? 1 : 0));
+function throughBoards(map, e, o) {
+  const dx = o.x - e.x;
+  const dy = o.y - e.y;
+  const d = Math.hypot(dx, dy);
+  return d > 1e-6 && castRayMask(map, BOARD_MASK, e.x, e.y, dx / d, dy / d, d).hit;
+}
+
+// 砍下去的那一刻：面前揮砍範圍內最近的一個人（0.89：cleave 是一下最多打幾個，照遠近）。牆、窗、關著的門、樹、石頭後面的砍不到
+//   殭屍模式：不會砍到隊友（只挑殭屍）；火車模式：隔著窗戶的木板也砍得到窗外的殭屍（窗戶的厚度不算距離）
 function strike(world, e, def) {
   const reach = e.radius + def.reach;
   const half = ((def.arc / 2) * Math.PI) / 180;
-  let target = null;
-  let best = Infinity;
+  const train = Boolean(world.zm?.train);
+  const hits = [];
   for (const o of world.entities) {
     if (o === e || o.dead || o.hp === undefined) continue;
+    if (world.zm && o.kind === 'player') continue;
     const dx = o.x - e.x;
     const dy = o.y - e.y;
     const d = Math.hypot(dx, dy);
-    if (d - o.radius > reach) continue;
+    const dd = train && o.horde && d - o.radius > reach && throughBoards(world.map, e, o) ? d - TMELEE_FX.window : d;
+    if (dd - o.radius > reach) continue;
     // 貼在身上的人，揮砍角度放寬一點（但背後的還是砍不到）
     const limit = d < e.radius + o.radius + 0.3 ? Math.max(half, (75 * Math.PI) / 180) : half;
     if (Math.abs(angleDiff(Math.atan2(dy, dx), e.angle)) > limit) continue;
     if (!lineClear(world.map, REACH_BLOCK, e.x, e.y, o.x, o.y)) continue;
-    if (d < best) {
-      best = d;
-      target = o;
-    }
+    hits.push({ o, d: dd });
   }
-  world.events.push({ type: 'slash', id: e.id, weapon: e.swing.weapon, x: e.x, y: e.y, angle: e.angle, reach, hit: Boolean(target) });
-  if (!target) return;
-  emitNoise(world, target.x, target.y, NOISE.meleeHit, 'meleeHit', e.id);
-  // 背刺：從背後砍沒發現你的敵人，爆擊（Boss 少一點）。只有近戰有，槍沒有
-  const crit = isBackstab(world, e, target);
-  const mult = crit ? (ENEMIES[target.type]?.boss ? BACKSTAB.boss : BACKSTAB.mult) : 1;
-  dealDamage(world, target, def.damage * mult, e, def, { melee: true, bleed: def.bleed, crit });
+  hits.sort((a, b) => a.d - b.d);
+  const targets = hits.slice(0, Math.max(1, def.cleave ?? 1)).map((h) => h.o);
+  world.events.push({ type: 'slash', id: e.id, weapon: e.swing.weapon, x: e.x, y: e.y, angle: e.angle, reach, hit: targets.length > 0 });
+  if (!targets.length) return;
+  emitNoise(world, targets[0].x, targets[0].y, NOISE.meleeHit, 'meleeHit', e.id);
+  for (const target of targets) {
+    if (target.dead) continue;
+    // 背刺：從背後砍沒發現你的敵人，爆擊（Boss 少一點；0.89 暗殺詞條 ×4）。只有近戰有，槍沒有
+    const crit = isBackstab(world, e, target);
+    const mult = crit ? (ENEMIES[target.type]?.boss ? BACKSTAB.boss : def.sneak ?? BACKSTAB.mult) : 1;
+    dealDamage(world, target, def.damage * mult, e, def, { melee: true, bleed: def.bleed, crit });
+    meleeFx(world, e, target, def);
+  }
+}
+
+// 0.89 火車模式的近戰武器打中殭屍的特殊效果（data/items.js 的 knock、stun、burn，詞條的配重、浸油、倒鉤）
+//   打退：往外推（正在爬窗的推回窗外），打斷拆窗、咬人，愣住一下　打暈：停住幾秒　著火：燒幾秒　變慢：幾秒
+//   Boss 不會被打退、打暈（會著火、變慢）
+function meleeFx(world, e, t, def) {
+  if (!world.zm || !t.horde || t.dead) return;
+  const F = TMELEE_FX;
+  const boss = Boolean(t.zboss || t.ot || ENEMIES[t.type]?.boss);
+  const now = world.time;
+  if (def.knock > 0 && !boss) {
+    const dx = t.x - e.x;
+    const dy = t.y - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const w = t.zstate === 'climb' ? world.zm.windows[t.win] : null;
+    if (w) {
+      t.zstate = 'out';
+      t.x = w.ax;
+      t.y = w.ay;
+    }
+    moveCircle(world.map, t, (dx / d) * def.knock, (dy / d) * def.knock, t.radius);
+    t.bite = null;
+    t.zstunUntil = Math.max(t.zstunUntil ?? 0, now + F.knockStun + (def.weight ? F.weightStun : 0));
+  }
+  if (def.stun > 0 && !boss) {
+    t.zstunUntil = Math.max(t.zstunUntil ?? 0, now + def.stun);
+    t.bite = null;
+  }
+  if (def.burn > 0 && !t.fireImmune && world.rng.float() < def.burn) {
+    t.burn = { t: F.burn.t, tick: t.burn?.tick ?? 0, item: null, src: { id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y }, dps: Math.max(F.burn.min, roundHp(world.zm.round) * F.burn.dps) * (boss ? F.burn.boss : 1), def };
+  }
+  if (def.slow > 0) {
+    t.zslowUntil = now + def.slow;
+    t.zslowMul = boss ? F.slow.boss : F.slow.mul;
+  }
 }
 
 // 背刺：敵人（NPC）還沒發現你（不在交戰、追擊中，最近 12 秒也沒發現過人、沒被打），而且你在他背後（面向的後半邊）
@@ -551,6 +603,9 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   if (info.fire && target.fireImmune && !info.chip) return; // 殭屍模式的焚化爐屍：不怕火（火焰塔的「一下 1 點」除外）
   // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
   if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id && !(world.zm.ot?.ff > 0)) return;
+  // 0.89 火車模式：殭屍（Boss、爆屍爆炸、酸液、火彈也算）打玩家只有五分之一（自己的手榴彈、汽油彈照舊）
+  const zmul = world.zm?.train && target.kind === 'player' && source?.kind !== 'player' ? TM.zombieDmg : 1;
+  d *= zmul;
   // 殭屍模式的能力飲料「不怕爆炸」：自己的爆炸炸不到自己，別的爆炸只扣一半
   if (world.zm && info.blast && target.kind === 'player' && target.perks?.includes('phd')) {
     if (source && source.id === target.id) return;
@@ -600,8 +655,9 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   }
   // 骨折：只有玩家；霰彈同一槍的彈丸合起來算一次（和流血一樣）
   // 霰彈的彈丸一顆傷害很小：合起來夠了才算（boneRoll 照合計傷害）
-  if (target.kind === 'player' && (!world.zm || world.zm.train) && !world.hs && !info.fire && !headshot && (info.shot || d >= FRACTURE.min)) {
-    const chance = boneRoll(target, d, info) * (world.zm?.train ? TRAIN_BONE : 1); // 0.76 火車模式也會骨折（機率砍半）
+  if (target.kind === 'player' && (!world.zm || world.zm.train) && !world.hs && !info.fire && !headshot && (info.shot || d / zmul >= FRACTURE.min)) {
+    // 0.89 骨折的機率照殭屍原本的傷害算（d / zmul；不然一下不到 10 點，永遠不會骨折、夾板沒用）
+    const chance = boneRoll(target, d / zmul, info) * (world.zm?.train ? TRAIN_BONE : 1); // 0.76 火車模式也會骨折（機率砍半）
     if (chance > 0 && world.rng.float() < chance) {
       const leg = world.rng.float() < (info.blast ? FRACTURE.legBlast : FRACTURE.leg);
       target.fracture = { leg: Boolean(target.fracture?.leg) || leg, arm: Boolean(target.fracture?.arm) || !leg };

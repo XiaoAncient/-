@@ -21,7 +21,10 @@ import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
 import { TrainUi } from './ui/trainui.js';
-import { LOOT_STATION, LOOT_SITES, isNight } from './data/train.js';
+import { CraftUi } from './ui/traincraft.js';
+import { trainCraftItem, trainAffix } from './sim/traincraft.js';
+import { TAFFIX_KEYS, TMAT_KEYS } from './data/trainmelee.js';
+import { LOOT_STATION, LOOT_SITES, isNight, TOP } from './data/train.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
@@ -206,6 +209,21 @@ const trainUi = new TrainUi(stage, {
     if (!world.zm?.train) return;
     if (mode === 'net' && net) net.sendPick(i);
     else trainPick(world, world.player.id, i);
+    sound.ui('ok');
+  },
+});
+// 火車模式（0.89）：工作台（做東西、近戰武器的詞條）。連線送給房主，單人測試直接做
+const craftUi = new CraftUi(stage, {
+  onCraft: (r) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendCraft(r);
+    else trainCraftItem(world, world.player.id, r);
+    sound.ui('ok');
+  },
+  onAffix: (k, off) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendAffix(k, off);
+    else trainAffix(world, world.player.id, k, off);
     sound.ui('ok');
   },
 });
@@ -1557,6 +1575,13 @@ window.addEventListener('keydown', (e) => {
     if (state === 'playing') input.requestLock();
     return;
   }
+  // 火車模式（0.89）：工作台的畫面開著：E、ESC 關掉（E 不送出去，不然又打開）
+  if ((e.code === 'Escape' || e.code === 'KeyE') && state === 'playing' && craftUi.open) {
+    craftUi.close();
+    if (!world.player.dead) input.requestLock();
+    input.consume(e.code);
+    return;
+  }
   // 火車模式（0.77）：M 打開、關掉路線圖（投票、開車的時候）；ESC 先關路線圖
   if (e.code === 'KeyM' && state === 'playing' && world.zm?.train && !inv.open && !shop.open) {
     trainUi.toggle();
@@ -1627,6 +1652,12 @@ function dispatchEvents() {
   const events = world.events.splice(0);
   for (const ev of events) {
     if (ev.type === 'ui') handleUi(ev);
+    else if (ev.type === 'tbench' && ev.id === world.player.id && state === 'playing') {
+      // 0.89 火車模式：在工作台按了 E，打開製作畫面
+      trainUi.close();
+      craftUi.show();
+      input.releaseLock();
+    }
     else if (ev.type === 'muzzle' && world.safehouse && ev.id === world.player.id) rangeShot = true;
     // 這一局打倒了幾個（戰績）
     else if (ev.type === 'death' && ev.by === world.player.id && ev.id !== world.player.id) raidKills++;
@@ -1722,8 +1753,8 @@ function startLoop() {
     // 連線中：暫停選單開著時遊戲照樣進行（只是站著不動）
     const running = state === 'playing' || state === 'dead' || state === 'spectate' || (mode === 'net' && state === 'paused');
     if (running) {
-      input.uiOpen = inv.open || shop.open || trainUi.open;
-      input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open || trainUi.open;
+      input.uiOpen = inv.open || shop.open || trainUi.open || craftUi.open;
+      input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open || trainUi.open || craftUi.open;
       // 連線：收到新的畫面狀態了，自己的角色從房主算的位置對齊，再把房主還沒處理的輸入走一次（0.53）
       if (mode === 'net' && world.mirror && world.snapSeq !== predSeq) {
         predSeq = world.snapSeq;
@@ -1821,10 +1852,17 @@ function startLoop() {
     guard(() => {
       if (world.zm?.train && state !== 'title') {
         const wasOpen = trainUi.open;
+        const crafting = craftUi.open;
+        craftUi.update(world); // 0.89 工作台：走開了、倒地了自動關
+        if (crafting && !craftUi.open && !world.player.dead && state === 'playing') input.requestLock();
         trainUi.update(world);
+        if (trainUi.open && craftUi.open) craftUi.close(); // 路線圖、獎勵畫面自動打開了：工作台先關（不疊在一起）
         if (trainUi.open && !wasOpen) input.releaseLock(); // 自動打開了：放開滑鼠才點得到
         if (mode !== 'net' && world.zm.train.swap) localNextStation();
-      } else if (trainUi.autoKey || !trainUi.el.hidden) trainUi.reset(); // 離開火車模式：下一趟的路線圖照樣自動打開
+      } else {
+        if (trainUi.autoKey || !trainUi.el.hidden) trainUi.reset(); // 離開火車模式：下一趟的路線圖照樣自動打開
+        if (craftUi.open) craftUi.close();
+      }
     });
     if (state !== 'title') guard(() => hud.update(world, { debug, fps, dt, stats: renderer.stats, ping: mode === 'net' && net && world.mirror ? net.rtt : null, money: mode === 'safe' && profile ? profile.money : null, quick: profile && !inv.open && !shop.open && !world.zm && !world.hs ? quickbar() : null, pings: renderer.pings.list }));
     guard(() => updateGuide(dt, uiOpen));
@@ -2156,6 +2194,22 @@ function runAutotest() {
     }
     // 0.80 火車模式：tturret=等級 平車上先放一座砲塔（子彈滿的）
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90 });
+    // 0.89 火車模式：tmelee=近戰武器 拿在手上（taff=t_sharp,t_long 詞條）；tbench=1 站在工作台旁邊（材料各 3 個、零件 60、布 2），打開製作畫面
+    if (world.zm?.train && MELEE[params.get('tmelee')]) {
+      p.melee = makeItem(world, params.get('tmelee'));
+      if (params.has('taff')) p.melee.aff = params.get('taff').split(',').filter((k) => TAFFIX_KEYS.includes(k)).slice(0, 2).map((k) => ({ k, t: 1 }));
+      p.slot = 2;
+    }
+    if (world.zm?.train && params.get('tbench') === '1') {
+      p.x = 17;
+      p.y = TOP + 3.5;
+      world.zm.train.run.mats = Object.fromEntries(TMAT_KEYS.map((k) => [k, 3]));
+      world.zm.train.run.parts = 60;
+      const cloth = makeItem(world, 'loot_cloth', 2);
+      cloth.n = 2;
+      p.inv.push(cloth);
+      craftUi.show();
+    }
     // 0.76 火車模式：tsec=秒數，先跑這麼多秒（大家打不死），看殭屍走到火車、拆窗、爬進來
     if (world.zm?.train && params.has('tsec')) {
       for (const q of world.players) q.hp = q.maxHp = 1e6;
@@ -2298,6 +2352,7 @@ function runAutotest() {
     }
     hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile && !world.zm ? profile.money : null, quick: profile ? profile.quickbar : null });
     if (world.zm?.train) trainUi.update(world); // 0.77 火車模式：路線圖、投票（自動測試只畫一幀，這裡直接畫）
+    if (world.zm?.train) craftUi.update(world); // 0.89 工作台
     // testpanel=items、enemies、self、zstart（殭屍模式的測試：zombie、zguns）：打開測試面板的那一頁
     if (params.has('testpanel') && world.test) {
       shop.show('test', world);

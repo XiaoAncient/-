@@ -4,8 +4,10 @@
 //   箱子（月台上、田裡的小屋）：TRAIN_LOOT 這一套（煤袋、一捆木板、子彈、乾淨的布、一點藥、近戰武器）；房主、加入的人照種子擲一樣的
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
-//   工作台（生活車廂的長桌）：E 用乾淨的布做簡易繃帶
-import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO, TRAIN_MELEE, TRAIN_GUNS, CRAFT, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
+//   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
+import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO, TRAIN_GUNS, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
+import { FOUND_MELEE, FOUND_AFFIX, TMAT_WEIGHT, TMATS, TMAT_OF_ITEM } from '../data/trainmelee.js';
+import { TRAIN_AFFIXES } from '../data/affixes.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
 import { addContainer, dropToGround } from './containers.js';
@@ -57,11 +59,23 @@ export function rollTrainLoot(world, rng, kind) {
       const it = makeItem(world, id, 1);
       it.n = rng.int(a, b);
       out.push(it);
-    } else if (k === 'melee') out.push(makeItem(world, TRAIN_MELEE[rng.int(0, TRAIN_MELEE.length - 1)]));
+    } else if (k === 'melee') out.push(foundMelee(world, rng, FOUND_MELEE[world.zm?.train?.lootMap?.site] ?? FOUND_MELEE.default));
+    else if (k === 'mat') {
+      const mk = weighted(rng, TMAT_WEIGHT)[0]; // 0.89 材料（釘子、膠帶、鐵管…）
+      out.push(makeItem(world, TMATS.find((m) => m.k === mk).item, 1));
+    }
+    else if (k === 'frag') out.push(makeItem(world, 'throw_frag', 1)); // 0.89 破片手榴彈
     else if (k === 'gun') out.push(makeItem(world, TRAIN_GUNS[rng.int(0, TRAIN_GUNS.length - 1)]));
     else out.push(makeItem(world, k, 1));
   }
   return out;
+}
+
+// 0.89 外面搜到的近戰武器（照這一種搜刮站的比重）：FOUND_AFFIX 的機率自帶一條詞條
+export function foundMelee(world, rng, table) {
+  const it = makeItem(world, weighted(rng, table)[0]);
+  if (rng.float() < FOUND_AFFIX) it.aff = [{ k: TRAIN_AFFIXES[rng.int(0, TRAIN_AFFIXES.length - 1)], t: 1 }];
+  return it;
 }
 
 // 開局（world.js 的 createWorld，房主、加入的人都跑）：搜刮站的箱子
@@ -160,11 +174,20 @@ export function trainDeposit(world) {
     if (p.dead || p.result || !inTrain(p)) continue;
     const n = { train_coal: 0, train_planks: 0, train_parts: 0, train_tammo: 0 };
     for (const it of p.inv) if (Object.hasOwn(n, it.id)) n[it.id] += it.n;
+    // 0.89 材料（釘子、膠帶…）：放進全隊的材料庫
+    const mats = {};
+    let matN = 0;
+    for (const it of p.inv) {
+      const k = TMAT_OF_ITEM[it.id];
+      if (!k) continue;
+      mats[k] = (mats[k] ?? 0) + it.n;
+      matN += it.n;
+    }
     // 0.88 煤水車滿了：放得下幾袋就放幾袋，其他的煤袋留在身上（燃料用掉了再放）
     const room = Math.max(0, Math.floor(ROUTE.fuelCap - T.run.fuel));
     const coal = Math.min(n.train_coal, room);
     const keepCoal = n.train_coal - coal;
-    if (!coal && !n.train_planks && !n.train_parts && !n.train_tammo) {
+    if (!coal && !n.train_planks && !n.train_parts && !n.train_tammo && !matN) {
       if (keepCoal && world.time - (p.coalWarn ?? -9) > 8) {
         p.coalWarn = world.time;
         world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${ROUTE.fuelCap}）：煤袋留在身上，燃料用掉了再放` });
@@ -178,8 +201,10 @@ export function trainDeposit(world) {
         drop -= it.n;
         return false;
       }
-      return !Object.hasOwn(n, it.id);
+      return !Object.hasOwn(n, it.id) && !TMAT_OF_ITEM[it.id];
     });
+    T.run.mats ??= {};
+    for (const [k, v] of Object.entries(mats)) T.run.mats[k] = (T.run.mats[k] ?? 0) + v;
     T.run.fuel += coal;
     n.train_coal = coal;
     if (keepCoal) world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${ROUTE.fuelCap}）：還有 ${keepCoal} 袋煤留在身上` });
@@ -187,29 +212,8 @@ export function trainDeposit(world) {
     T.run.wood = T.wood;
     T.run.parts = (T.run.parts ?? 0) + n.train_parts * PARTS.bag; // 0.80 零件、砲塔彈藥箱
     T.run.tammo = (T.run.tammo ?? 0) + n.train_tammo;
-    world.events.push({ type: 'tdeposit', id: p.id, fuel: n.train_coal, wood: n.train_planks * 2, parts: n.train_parts * PARTS.bag, tammo: n.train_tammo });
+    world.events.push({ type: 'tdeposit', id: p.id, fuel: n.train_coal, wood: n.train_planks * 2, parts: n.train_parts * PARTS.bag, tammo: n.train_tammo, mats: matN });
   }
-}
-
-// 工作台：乾淨的布 CRAFT.cloth 塊 → 一個簡易繃帶
-export function trainCraft(world, p) {
-  const have = p.inv.filter((it) => it.id === 'loot_cloth').reduce((s, it) => s + it.n, 0);
-  if (have < CRAFT.cloth) {
-    world.events.push({ type: 'notice', id: p.id, text: `要 ${CRAFT.cloth} 塊乾淨的布才做得出簡易繃帶（你有 ${have} 塊）` });
-    return false;
-  }
-  let need = CRAFT.cloth;
-  for (const it of p.inv) {
-    if (it.id !== 'loot_cloth' || need <= 0) continue;
-    const k = Math.min(it.n, need);
-    it.n -= k;
-    need -= k;
-  }
-  p.inv = p.inv.filter((it) => it.n > 0);
-  const band = makeItem(world, 'med_bandage_rough', 1);
-  if (addItem(world, p, band) > 0) dropToGround(world, p.x, p.y, band);
-  world.events.push({ type: 'tcraft', id: p.id });
-  return true;
 }
 
 // 開車的時候不在車上的人：被丟在站上（net/host.js 的 nextStation、main.js 的 localNextStation）

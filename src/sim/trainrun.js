@@ -5,6 +5,7 @@ import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
 import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight } from '../data/train.js';
 import { turretState } from './trainbuild.js';
+import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
 import { eventChoice, optionOk } from './trainevent.js';
 
@@ -21,7 +22,8 @@ import { eventChoice, optionOk } from './trainevent.js';
 
 export function newRun(seed) {
   // 0.80：parts 零件、tammo 砲塔彈藥箱、turret 平車上的砲塔（{ lv, hp, ammo }；還沒蓋：null）
-  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null };
+  // 0.89：mats 全隊的材料庫（{ nail: 2, … }，見 data/trainmelee.js）
+  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {} };
 }
 
 // 這一站的世界用的種子
@@ -153,6 +155,8 @@ export function cleanRun(r) {
     parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), turret: null,
     evs: Array.isArray(r.evs) ? r.evs.filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32) : [], // 0.82 這一趟遇過的事件
   };
+  // 0.89 全隊的材料庫
+  out.mats = cleanMats(r.mats);
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
   // 0.80 平車上的砲塔
@@ -168,11 +172,19 @@ export function cleanRun(r) {
   return out;
 }
 
+// 0.89 材料庫：只留認得的材料、0～999 的整數
+export function cleanMats(m) {
+  const out = {};
+  if (!m || typeof m !== 'object') return out;
+  for (const k of TMAT_KEYS) if (Number.isInteger(m[k]) && m[k] > 0) out[k] = Math.min(999, m[k]);
+  return out;
+}
+
 export function publicRun(run) {
   const { seed, seg, col, node, path, mist, fuel, wood, station } = run;
   return {
     seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, evs: [...(run.evs ?? [])],
-    turret: run.turret ? { ...run.turret } : null, ...(run.drive ? { drive: { ...run.drive } } : {}), ...(run.boards ? { boards: [...run.boards] } : {}),
+    turret: run.turret ? { ...run.turret } : null, mats: { ...(run.mats ?? {}) }, ...(run.drive ? { drive: { ...run.drive } } : {}), ...(run.boards ? { boards: [...run.boards] } : {}),
   };
 }
 
@@ -314,8 +326,8 @@ function restChoice(world, c) {
 }
 
 // 獎勵的種類（連線送的是第幾個）
-export const REWARD_KINDS = ['ammo', 'bandage', 'wood', 'fuel', 'splint', 'bigammo', 'firstaid', 'adrenaline'];
-const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline' };
+export const REWARD_KINDS = ['ammo', 'bandage', 'wood', 'fuel', 'splint', 'bigammo', 'firstaid', 'adrenaline', 'frag'];
+const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline', frag: 'throw_frag' };
 
 function weighted(rng, pool) {
   let x = rng.float() * pool.reduce((s, [, w]) => s + w, 0);
@@ -334,6 +346,15 @@ export function rollOffer(rng, third = false) {
     opts.push({ k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 });
   }
   return opts;
+}
+
+// 0.89 全隊的材料庫多 n 個隨機的材料（照 TMAT_WEIGHT 的比重）
+export function addMats(run, rng, n) {
+  run.mats ??= {};
+  for (let i = 0; i < n; i++) {
+    const k = weighted(rng, TMAT_WEIGHT);
+    run.mats[k] = (run.mats[k] ?? 0) + 1;
+  }
 }
 
 // 0.88 加燃料：最多到 ROUTE.fuelCap（煤水車就這麼大），回傳真的加了多少
@@ -381,8 +402,11 @@ export function stationWin(world) {
   const box = elite ? ELITE.tammo : rng.float() < TTURRET.winBox ? 1 : 0;
   T.run.parts = (T.run.parts ?? 0) + parts;
   T.run.tammo = (T.run.tammo ?? 0) + box;
-  T.won = { parts, tammo: box };
-  world.events.push({ type: 'treward', fuel: gotFuel, wood: W.wood, parts, tammo: box });
+  // 0.89 材料（全隊的材料庫）：TMAT_WIN 個
+  const mats = rng.int(TMAT_WIN[0], TMAT_WIN[1]);
+  addMats(T.run, rng, mats);
+  T.won = { parts, tammo: box, mats };
+  world.events.push({ type: 'treward', fuel: gotFuel, wood: W.wood, parts, tammo: box, mats });
 }
 
 // 死掉的人的獎勵：沒有選項，一半機率醒來多一個繃帶（現在就放進身上）

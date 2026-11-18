@@ -26,6 +26,8 @@ import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM } from '../data/train.js';
 import { leftBehind, inTrain } from '../sim/trainloot.js';
 import { trainBuy } from '../sim/traintrade.js';
+import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
+import { TMAT_KEYS } from '../data/trainmelee.js';
 import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec } from '../sim/trainrun.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
@@ -61,7 +63,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
-const ID_EVENTS = new Set(['hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
+const ID_EVENTS = new Set(['tcraft', 'taffix', 'tbench', 'hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['thorde', 'tevent', 'tbuy', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine', 'tkick', 'tdebris', 'tsmash']);
 
@@ -207,6 +209,12 @@ export class GameHost {
     } else if (msg.t === 'buy') {
       // 火車模式（0.81）：跟商人買東西（不合規矩的不理）
       if (this.world.zm?.train && sess.id !== null) trainBuy(this.world, sess.id, msg.i);
+    } else if (msg.t === 'craft') {
+      // 火車模式（0.89）：工作台做第 r 個配方（不合規矩的不理）
+      if (this.world.zm?.train && sess.id !== null) trainCraftItem(this.world, sess.id, msg.r);
+    } else if (msg.t === 'affix') {
+      // 火車模式（0.89）：工作台幫手上的近戰武器加、拿掉詞條
+      if (this.world.zm?.train && sess.id !== null) trainAffix(this.world, sess.id, msg.k, msg.off === true);
     } else if (msg.t === 'bye') {
       this.disconnect(sess);
       sess.close();
@@ -959,7 +967,9 @@ function encodeZombies(world) {
       // 0.81 商人：每一樣還有幾個
       zm.train.shop ? zm.train.shop.map((s) => s.left) : null,
       // 0.82 事件：哪一個、選了哪一個、機率走哪一邊
-      zm.train.event ? [zm.train.event.e, zm.train.event.c ?? -1, zm.train.event.r ?? -1] : null] : null,
+      zm.train.event ? [zm.train.event.e, zm.train.event.c ?? -1, zm.train.event.r ?? -1] : null,
+      // 0.89 全隊的材料庫（照 TMAT_KEYS 的順序）、這一站守住拿到幾個材料
+      [TMAT_KEYS.map((k) => zm.train.run.mats?.[k] ?? 0), zm.train.won?.mats ?? 0]] : null,
   };
 }
 

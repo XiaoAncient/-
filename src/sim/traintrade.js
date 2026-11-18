@@ -3,6 +3,7 @@
 //   這一站有哪些東西、各有幾個：照這一站的種子擲（房主、加入的人一樣）；買掉的數量連線送（tn[13]）
 //   東西：team 的是全隊的（燃料、木板、砲塔彈藥箱），其他的放進買的人的背包（放不下放腳邊）
 import { TRADE, ROUTE } from '../data/train.js';
+import { addMats } from './trainrun.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
@@ -37,6 +38,7 @@ export function trainBuy(world, id, i) {
     T.wood += g.n;
     T.run.wood = T.wood;
   } else if (g.team === 'tammo') T.run.tammo = (T.run.tammo ?? 0) + g.n;
+  else if (g.team === 'mats') addMats(T.run, world.zm.rng, g.n); // 0.89 材料包（隨機 3 個）
   else {
     const it = makeItem(world, g.item, 1);
     it.n = g.n;

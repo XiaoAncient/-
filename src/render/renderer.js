@@ -1100,7 +1100,7 @@ export class Renderer {
     if (!zm) return 1;
     let v = zm.state === 'active' && zm.sp === 'fog' ? SPECIALS.fog.view : 1;
     if (zm.dark > 0) v = Math.min(v, SPECIALS.blackout.view);
-    if (zm.train?.station?.night) v = Math.min(v, NIGHT.view); // 0.84 火車模式的晚上
+    if (zm.train?.station?.night) v = Math.min(v, me && me.slot === 2 && MELEE[me.melee?.id]?.light ? NIGHT.torch : NIGHT.view); // 0.84 火車模式的晚上（0.89 手上拿著火把：看得比較遠）
     return v;
   }
 

@@ -94,6 +94,7 @@ export const ZOMBIE_SOURCES = {
 //   reviveHp：被隊友扶起來剩幾成生命
 //   wood：一開始有幾片木板（全隊共用，補一片窗戶用一片）
 //   bleedFloor：流血流不死，生命最少剩這麼多（0.76.1；要止血還是要繃帶）
+//   zombieDmg：殭屍（Boss、爆屍爆炸、酸液、火彈也算）打玩家的傷害倍率（0.89：太難了，改成原本的五分之一；自己的手榴彈、汽油彈照舊）
 export const TM = {
   waves: 3,
   diff: [2, 3, 4],
@@ -104,6 +105,7 @@ export const TM = {
   reviveHp: 0.2,
   wood: 10, // 0.88.1：8 → 10
   bleedFloor: 10,
+  zombieDmg: 0.2,
   minPlayers: 2,
   maxPlayers: 5,
 };
@@ -174,7 +176,7 @@ export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', su
 //   守住了：零件 parts 個（一般的站 8～12）、一定有一箱砲塔彈藥、每個人一定有第三個（稀有）選項
 //   0.83 終點站（這一段的 Boss 站）：最後一波多一隻大 Boss（巨屍、縫合怪、焚化爐屍、瘋院長），生命是那一波殭屍的 endHpMul 倍
 // 0.84 夜晚（第 7 批）：每三站天黑一次（第 2、5、8 欄；終點站不算）：看得到的範圍剩 view 倍、屍群多 count 倍（開車的那一段也是晚上）
-export const NIGHT = { every: 3, at: 2, view: 0.6, count: 1.2 };
+export const NIGHT = { every: 3, at: 2, view: 0.6, count: 1.2, torch: 0.85 }; // 0.89 torch：手上拿著火把看得到的範圍
 export function isNight(col, type) {
   return col % NIGHT.every === NIGHT.at && type !== 'end';
 }
@@ -198,6 +200,8 @@ export const TRADE = {
     { name: '全隊燃料 +2', team: 'fuel', n: 2, price: 12, stock: [1, 2], always: true },
     { name: '全隊木板 +4', team: 'wood', n: 4, price: 8, stock: [1, 2] },
     { name: '消防斧', item: 'melee_axe', n: 1, price: 20, stock: [1, 1] },
+    { name: '破片手榴彈', item: 'throw_frag', n: 1, price: 12, stock: [1, 2], always: true }, // 0.89
+    { name: '材料包（隨機 3 個）', team: 'mats', n: 3, price: 10, stock: [1, 2] }, // 0.89 釘子、膠帶、鐵管…
     { name: '泵動霰彈槍', item: 'shotgun_pump', n: 1, price: 60, stock: [1, 1] },
   ],
 };
@@ -233,30 +237,29 @@ export const LOOT_PLATFORM = [[44, 8, 'crate'], [45, 8, 'crate'], [44, 9, 'crate
 export const TRAIN_LOOT = {
   // 0.88 藥只在醫療櫃（一個村子 0～2 個）：木箱、櫃子、武器箱都沒有藥
   // 0.88.1 乾淨的布再少（櫃子 30 → 10、木箱 12 → 5、工具箱 10 → 4），木板多一點（木箱 22 → 28）
-  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 22], ['loot_cloth', 5], ['train_parts', 10], ['train_tammo', 4], ['melee', 4], ['gun', 1]] },
-  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 10], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 8]] },
+  // 0.89：材料（mat：釘子、膠帶、鐵管…，見 data/trainmelee.js）、破片手榴彈（frag）；零件多三成
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 22], ['loot_cloth', 5], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1]] },
+  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 10], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5]] },
   // 醫療櫃：一個藥（三成是空的）
   medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 55], ['med_splint', 25], ['med_firstaid', 15], ['med_adrenaline', 5]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
-  coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 5]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
-  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 55], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 4], ['melee', 10]] },
-  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 15], ['melee', 7]] },
+  coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 6]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
+  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 4], ['melee', 10], ['frag', 3]] },
+  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10]] },
 };
 export const TRAIN_AMMO = [['ammo_9mm', 0.75, [12, 20]], ['ammo_12g', 0.15, [6, 10]], ['ammo_556', 0.1, [10, 20]]];
-export const TRAIN_MELEE = ['melee_machete', 'melee_axe', 'melee_wrench'];
 export const TRAIN_GUNS = ['shotgun_pump', 'smg_worn'];
 
 // ---------- 0.80 蓋東西（第 5 批）：零件、平車上的砲塔 ----------
 // 零件：全隊共用（沒有上限），只拿來蓋東西、升級、修。一開始 start 個；守住一站（撐過屍潮）win 個；搜刮站的「一袋零件」帶回車上 bag 個
-export const PARTS = { start: 20, win: [8, 12], bag: 5 };
+export const PARTS = { start: 30, win: [10, 14], bag: 8 }; // 0.89：近戰武器的詞條也要花零件（一開始 20 → 30、守住一站 8～12 → 10～14、一袋 5 → 8）
 // 平車中間的砲塔座（spot）：build 個零件蓋一座 Lv1 機槍塔（殭屍模式的機槍塔，大家的）；up 升級（Lv1→2 … 4→5）；被打壞了 fix 個零件修
 //   砲塔的子彈另外算（砲塔彈藥箱）：一箱 box 發（大約打倒 12～15 隻），砲塔裡最多 cap 發；站在旁邊按 E 裝一箱
 //   砲塔彈藥箱：搜刮站的箱子、守住一站 winBox 的機率（全隊的）
 //   等級、血、子彈都跟著火車到下一站
 export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 45, cap: 90, winBox: 0.3 };
 
-// 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：按 E 用乾淨的布 cloth 塊做一個簡易繃帶
-export const CRAFT = { cloth: 2 };
+// 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：按 E 打開製作畫面（0.89；配方、詞條在 data/trainmelee.js）
 
 // 第一段：林場線（起點、終點的站名；中間的站從 names 隨機挑）
 export const LINES = [
@@ -271,11 +274,11 @@ export const LINES = [
 //   兩個人一段（大約 5 場）大約拿到：繃帶 3、夾板 1、急救包 0.75、腎上腺素 0.4（對得上企劃書的稀有度）
 export const REWARD = {
   ammo: [25, 35],
-  second: [['bandage', 0.4], ['wood', 0.3], ['fuel', 0.3]],
+  second: [['bandage', 0.4], ['wood', 0.3], ['fuel', 0.3], ['frag', 0.15]], // 0.89 破片手榴彈（兩個人一整段大約 3～4 顆，比藥少一點）
   wood: 3, // 0.88.1：2 → 3
   fuel: 1,
   third: 0.3,
-  thirdPool: [['splint', 0.35], ['bigammo', 0.25], ['firstaid', 0.25], ['adrenaline', 0.15]],
+  thirdPool: [['splint', 0.3], ['bigammo', 0.22], ['firstaid', 0.22], ['adrenaline', 0.12], ['frag', 0.14]], // 0.89 破片手榴彈
   bigAmmo: [50, 70],
   deadBandage: 0.5,
 };
@@ -289,4 +292,5 @@ export const REWARD_INFO = {
   bigammo: { name: '大盒子彈', unit: '發', desc: '手上那把槍的子彈（很多）' },
   firstaid: { name: '急救包', unit: '個', desc: '止血，馬上回 35 生命' },
   adrenaline: { name: '腎上腺素', unit: '個', desc: '回 20 生命、體力回滿，20 秒內跑不累' },
+  frag: { name: '破片手榴彈', unit: '顆', desc: 'G 丟出去，3 秒後爆炸（炸不到隊友，會炸到自己）' },
 };

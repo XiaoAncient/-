@@ -1,0 +1,152 @@
+// 火車模式的工作台（0.89，A 批）：生活車廂的長桌按 E 打開製作畫面（ui/traincraft.js），在畫面上點了才做
+//   做東西（RECIPES）：乾淨的布用自己背包的；木板、零件、材料用全隊的；要拿一把近戰武器來改的，先用背包裡的，沒有才用手上的
+//   做好的近戰武器直接拿在手上（原本手上的放進背包，放不下放腳邊）；其他的放進背包
+//   詞條（TAFFIX_COST）：加在手上那把近戰武器上（搜到的 1 格、自己做的 2 格），同一種一把只能一次；拿掉不用錢（不退錢）
+//   連線：加入的人送 craft / affix 給房主（net/host.js），房主照這裡檢查
+import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME } from '../data/trainmelee.js';
+import { TRAIN_PROPS } from '../data/train.js';
+import { ITEMS, MELEE } from '../data/items.js';
+import { makeItem, addItem } from './inventory.js';
+import { dropToGround } from './containers.js';
+
+const BENCH = TRAIN_PROPS.find((q) => q.kind === 'bench');
+const BENCH_REACH = 2.2; // 離工作台幾格內才做得了東西（按 E 的時候是站在旁邊，做的時候走開了就不行）
+
+export function nearBench(p) {
+  if (!BENCH || !p) return false;
+  const cx = Math.max(BENCH.x, Math.min(BENCH.x + BENCH.w, p.x));
+  const cy = Math.max(BENCH.y, Math.min(BENCH.y + BENCH.h, p.y));
+  return Math.hypot(p.x - cx, p.y - cy) <= BENCH_REACH;
+}
+
+// 背包裡有幾塊乾淨的布
+export function clothOf(p) {
+  return p.inv.filter((it) => it.id === 'loot_cloth').reduce((s, it) => s + it.n, 0);
+}
+
+// 這一把近戰武器有幾格詞條
+export function slotsOf(id) {
+  return MELEE[id]?.crafted ? MELEE_SLOTS.crafted : MELEE_SLOTS.found;
+}
+
+function hasItem(p, id) {
+  return p.melee?.id === id || p.inv.some((it) => it.id === id);
+}
+
+// 還缺什麼（介面也用）：回傳缺的東西（空的就是夠了）
+export function missing(T, p, need) {
+  const out = [];
+  if (need.item && !hasItem(p, need.item)) out.push(ITEMS[need.item].name);
+  if (need.cloth && clothOf(p) < need.cloth) out.push(`乾淨的布 ${need.cloth}`);
+  if (need.wood && T.wood < need.wood) out.push(`木板 ${need.wood}`);
+  if (need.parts && (T.run.parts ?? 0) < need.parts) out.push(`零件 ${need.parts}`);
+  for (const [k, n] of Object.entries(need.mats ?? {})) if ((T.run.mats?.[k] ?? 0) < n) out.push(`${TMAT_NAME[k]} ${n}`);
+  return out;
+}
+
+// 價格的文字（介面用）：「鐵管 1、膠帶 1、零件 5」
+export function costText(need) {
+  const out = [];
+  if (need.item) out.push(ITEMS[need.item].name);
+  if (need.cloth) out.push(`乾淨的布 ${need.cloth}`);
+  if (need.wood) out.push(`木板 ${need.wood}`);
+  for (const [k, n] of Object.entries(need.mats ?? {})) out.push(`${TMAT_NAME[k]} ${n}`);
+  if (need.parts) out.push(`零件 ${need.parts}`);
+  return out.join('、');
+}
+
+function pay(T, p, need) {
+  let cloth = need.cloth ?? 0;
+  for (const it of p.inv) {
+    if (it.id !== 'loot_cloth' || cloth <= 0) continue;
+    const k = Math.min(it.n, cloth);
+    it.n -= k;
+    cloth -= k;
+  }
+  p.inv = p.inv.filter((it) => it.n > 0);
+  if (need.wood) {
+    T.wood -= need.wood;
+    T.run.wood = T.wood;
+  }
+  if (need.parts) T.run.parts -= need.parts;
+  for (const [k, n] of Object.entries(need.mats ?? {})) {
+    T.run.mats[k] -= n;
+    if (T.run.mats[k] <= 0) delete T.run.mats[k];
+  }
+}
+
+function usable(world, id) {
+  const T = world.zm?.train;
+  const p = T && world.players.find((q) => q.id === id && !q.result && !q.dead);
+  if (!p || p.downed) return null;
+  return { T, p, say: (text) => world.events.push({ type: 'notice', id: p.id, text }) };
+}
+
+// 在工作台按 E（zombies.js 的 zombieUse）：打開製作畫面
+export function benchUse(world, p) {
+  world.events.push({ type: 'tbench', id: p.id });
+  return true;
+}
+
+// 做第 r 個配方
+export function trainCraftItem(world, id, r) {
+  const u = usable(world, id);
+  const rec = Number.isInteger(r) ? RECIPES[r] : null;
+  if (!u || !rec) return false;
+  const { T, p, say } = u;
+  if (!nearBench(p)) return say('要站在工作台（生活車廂的長桌）旁邊才做得了'), false;
+  const miss = missing(T, p, rec.need);
+  if (miss.length) return say(`不夠：${miss.join('、')}`), false;
+  // 要拿一把近戰武器來改：先用背包裡的，沒有才用手上的（身上的詞條跟著不見）
+  if (rec.need.item) {
+    const i = p.inv.findIndex((it) => it.id === rec.need.item);
+    if (i >= 0) p.inv.splice(i, 1);
+    else {
+      p.melee = null;
+      p.swing = null;
+    }
+  }
+  pay(T, p, rec.need);
+  const it = makeItem(world, rec.id, 1);
+  if (MELEE[rec.id]) equipMelee(world, p, it);
+  else if (addItem(world, p, it) > 0) dropToGround(world, p.x, p.y, it);
+  world.events.push({ type: 'tcraft', id: p.id, r });
+  return true;
+}
+
+// 做好的近戰武器拿在手上：原本手上的放進背包（放不下放腳邊）
+function equipMelee(world, p, it) {
+  const old = p.melee;
+  p.melee = it;
+  p.swing = null;
+  if (old && addItem(world, p, old) > 0) dropToGround(world, p.x, p.y, old);
+}
+
+// 幫手上的近戰武器加（off：拿掉）第 k 種詞條
+export function trainAffix(world, id, k, off = false) {
+  const u = usable(world, id);
+  const key = Number.isInteger(k) ? TAFFIX_KEYS[k] : null;
+  if (!u || !key) return false;
+  const { T, p, say } = u;
+  if (!nearBench(p)) return say('要站在工作台（生活車廂的長桌）旁邊才改得了'), false;
+  const m = p.melee;
+  if (!m || !MELEE[m.id]) return say('手上沒有近戰武器'), false;
+  const list = m.aff ?? [];
+  if (off) {
+    if (!list.some((a) => a.k === key)) return false;
+    m.aff = list.filter((a) => a.k !== key);
+    if (!m.aff.length) delete m.aff;
+    world.events.push({ type: 'taffix', id: p.id, k, off: true });
+    return true;
+  }
+  if (list.some((a) => a.k === key)) return say('這把已經有這個詞條了'), false;
+  const slots = slotsOf(m.id);
+  if (list.length >= slots) return say(`詞條格滿了（${slots} 格）：先拿掉一條`), false;
+  const need = TAFFIX_COST[key];
+  const miss = missing(T, p, need);
+  if (miss.length) return say(`不夠：${miss.join('、')}`), false;
+  pay(T, p, need);
+  m.aff = [...list, { k: key, t: 1 }];
+  world.events.push({ type: 'taffix', id: p.id, k });
+  return true;
+}

@@ -23,7 +23,8 @@ import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP } from '../data/train.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
-import { lootState, lootZombie, trainDeposit, trainCraft, isBench, inTrain } from './trainloot.js';
+import { lootState, lootZombie, trainDeposit, isBench, inTrain } from './trainloot.js';
+import { benchUse } from './traincraft.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction } from './trainbuild.js';
 import { tradeState } from './traintrade.js';
 import { pickEvent, eventFightWon } from './trainevent.js';
@@ -667,7 +668,7 @@ export function zombieUse(world, p, t) {
   const zm = world.zm;
   if (!zm || zm.over || p.dead || p.downed) return;
   if (t.kind === 'tlever') return void trainLever(world, p); // 0.78 火車模式：換檔
-  if (t.kind === 'tbench') return void trainCraft(world, p); // 0.79 火車模式：工作台做簡易繃帶
+  if (t.kind === 'tbench') return void benchUse(world, p); // 0.79 火車模式：工作台（0.89：打開製作畫面）
   if (t.kind === 'tturret') return void trainTurretUse(world, p); // 0.80 火車模式：平車的砲塔
   if (t.kind === 'zbuy') {
     const wb = WALL_BUYS[t.i];
@@ -1756,6 +1757,14 @@ export function updateZombie(world, e, dt) {
   if (zm.train?.phase === 'drive' && driveZombie(world, e, dt)) return; // 0.78 火車模式開車：被踹下去的、追不上的被甩在後面
   if (zm.train?.loot) lootZombie(world, e); // 0.79 搜刮站：車外有人就追他，大家都上車了就去拆窗戶
   const def = ENEMIES[e.type];
+  // 0.89 被電擊棍、道釘大錘打暈，被打退愣住：停住（不能拆窗、不能咬、不能走）
+  if (e.zstunUntil > world.time) {
+    if (e.grab) releaseGrab(world, e, def); // 抓著、勾著人的：放開
+    if (e.hook) releaseHook(world, e, def);
+    e.bite = null;
+    e.moveSpeed = 0;
+    return;
+  }
   if (def.cloak) e.cloaked = cloaked(world, e, def);
   e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? e.zslowMul ?? FLAME.slow.mul : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢（Boss 少一點）
   if (e.zstate === 'in') {
@@ -2706,7 +2715,7 @@ export function zombieTargetAt(world, p, x, y, b) {
     const k = trainTurret(world);
     return { kind: 'tturret', x, y, ...turretAction(world), built: Boolean(k), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? world.zm.train.turretAmmo ?? 0, parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0 };
   }
-  if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y, cloth: p.inv.filter((it) => it.id === 'loot_cloth').reduce((s, it) => s + it.n, 0) }; // 0.79 工作台
+  if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) }; // 0.78 火車模式：換檔的拉桿
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0 };
   if (b === B.WALLBUY) {

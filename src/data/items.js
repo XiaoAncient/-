@@ -356,6 +356,22 @@ export const MELEE = {
     name: '霧神祠的祭刀', type: 'ritual', rarity: 'legendary', value: 9500, special: true, desc: '刀身上有擦不掉的水氣。又快又利。',
     damage: 50, windup: 0.13, recover: 0.36, reach: 1.1, arc: 100, bleed: 0.7, noise: 3,
   },
+  // ---------- 0.89 火車模式才有的近戰武器（data/trainmelee.js）：外面搜到的、自己在工作台做的（crafted） ----------
+  //   cleave：一下最多打幾隻（揮砍範圍內最近的幾隻）　knock：把殭屍打退幾格（會打斷拆窗、爬窗）　stun：打中的殭屍停住幾秒（不能拆窗、不能咬；Boss 不會）
+  //   burn：打中讓殭屍著火的機率　light：晚上照亮身邊（火把）
+  melee_bat: { name: '球棒', type: 'bat', rarity: 'uncommon', train: true, noPool: true, zombieOnly: true, value: 1, desc: '村子裡找得到的木球棒。打得比較遠，打中會把殭屍打退一點。', damage: 38, windup: 0.15, recover: 0.4, reach: 1.0, arc: 110, bleed: 0.1, noise: 5, knock: 0.8 },
+  melee_shovel: { name: '鐵鏟', type: 'shovel', rarity: 'uncommon', train: true, noPool: true, zombieOnly: true, value: 1, desc: '鏟煤、挖土用的大鐵鏟。揮得很寬，一下打得到 2 隻。', damage: 40, windup: 0.2, recover: 0.5, reach: 1.2, arc: 130, bleed: 0.3, noise: 5, cleave: 2 },
+  melee_crowbar: { name: '撬棍', type: 'crowbar', rarity: 'uncommon', train: true, noPool: true, zombieOnly: true, value: 1, desc: '撬箱子、撬門的鐵撬棍。揮得快，打中會把殭屍打退一點。', damage: 42, windup: 0.13, recover: 0.37, reach: 0.9, arc: 85, bleed: 0.3, noise: 4, knock: 0.4 },
+  melee_pickaxe: { name: '十字鎬', type: 'pickaxe', rarity: 'rare', train: true, noPool: true, zombieOnly: true, value: 1, desc: '挖煤用的十字鎬。揮得窄、揮得慢，但一下很痛。', damage: 64, windup: 0.3, recover: 0.7, reach: 1.1, arc: 70, bleed: 0.4, noise: 6 },
+  melee_sledge: { name: '大錘', type: 'sledge', rarity: 'epic', train: true, noPool: true, zombieOnly: true, value: 1, desc: '敲鐵軌用的大鐵錘。很慢，但一下打 3 隻，還會把殭屍打飛。', damage: 80, windup: 0.4, recover: 0.85, reach: 1.2, arc: 120, bleed: 0.1, noise: 7, cleave: 3, knock: 1.5 },
+  melee_nailbat: { name: '釘板棍', type: 'nailbat', rarity: 'uncommon', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：木板釘上一排釘子。便宜，打中會把殭屍打退一點。', damage: 38, windup: 0.15, recover: 0.4, reach: 1.0, arc: 110, bleed: 0.5, noise: 5, knock: 0.6 },
+  melee_spear: { name: '自製長矛', type: 'spear', rarity: 'uncommon', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：小刀用膠帶綁在木棍上。戳得很遠（2 格），可以站離窗戶兩格戳外面的殭屍；揮得很窄。', damage: 36, windup: 0.14, recover: 0.36, reach: 2.0, arc: 30, bleed: 0.4, noise: 3 },
+  melee_pipespear: { name: '鐵管長矛', type: 'pipespear', rarity: 'rare', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：鋸片磨尖綁在鐵管上。戳得很遠（2 格），一下戳穿 2 隻。', damage: 44, windup: 0.15, recover: 0.4, reach: 2.0, arc: 30, bleed: 0.4, noise: 4, cleave: 2 },
+  melee_flail: { name: '鏈條連枷', type: 'flail', rarity: 'rare', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：鐵管一頭綁上鏈條。幾乎繞一圈，一下打 4 隻（被圍住的時候用）。', damage: 34, windup: 0.25, recover: 0.5, reach: 1.5, arc: 200, bleed: 0.2, noise: 6, cleave: 4 },
+  melee_sawaxe: { name: '鋸片斧', type: 'sawaxe', rarity: 'epic', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：消防斧的斧頭換成兩片鋸片。比消防斧痛，一下打 2 隻。', damage: 60, windup: 0.28, recover: 0.57, reach: 1.1, arc: 105, bleed: 0.6, noise: 6, cleave: 2 },
+  melee_spikehammer: { name: '道釘大錘', type: 'spikehammer', rarity: 'epic', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：鐵管頭上焊一團道釘。很慢，一下打 3 隻、把殭屍打飛，打中的殭屍停住 1 秒。', damage: 80, windup: 0.38, recover: 0.82, reach: 1.2, arc: 120, bleed: 0.1, noise: 7, cleave: 3, knock: 1.5, stun: 1 },
+  melee_baton: { name: '電擊棍', type: 'baton', rarity: 'rare', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：鐵管接上電池。不太痛，但打中的殭屍會麻 2 秒（不能拆窗、不能咬）。', damage: 28, windup: 0.13, recover: 0.37, reach: 0.9, arc: 90, bleed: 0, noise: 4, stun: 2 },
+  melee_torch: { name: '火把', type: 'torch', rarity: 'uncommon', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：木棍綁上浸了油的布。打中的殭屍會著火（燒 3 秒）；晚上拿在手上照亮身邊。', damage: 30, windup: 0.14, recover: 0.36, reach: 0.9, arc: 95, bleed: 0, noise: 3, burn: 1, light: true },
 };
 
 // 護甲、頭盔、背包。cls：護甲等級　dur：耐久　slots：背包增加的格數
@@ -474,6 +490,15 @@ export const MATERIALS = {
   train_parts: { name: '一袋零件', rarity: 'common', stack: 1, value: 10, icon: 'parts', noPool: true, desc: '螺絲、彈簧、齒輪。火車模式：帶回火車上就變成全隊的零件 +5（蓋砲塔、升級、修理用）。' },
   train_tammo: { name: '砲塔彈藥箱', rarity: 'uncommon', stack: 1, value: 30, icon: 'tammo', noPool: true, desc: '一箱砲塔用的子彈（45 發）。火車模式：帶回火車上就放進全隊的庫存，站在砲塔旁邊按 E 裝進去。' },
   train_planks: { name: '一捆木板', rarity: 'common', stack: 1, value: 10, icon: 'planks', noPool: true, desc: '拆下來的木板。火車模式：帶回火車上就變成全隊的木板 +2（一捆一格）。' },
+  // 0.89 火車模式的材料：帶回火車上（走進車廂）就放進全隊的材料庫，工作台做武器用（data/trainmelee.js）
+  train_nail: { name: '一包釘子', rarity: 'common', stack: 5, value: 10, icon: 'screws', noPool: true, desc: '一包生鏽的長釘。火車模式：帶回火車上就放進全隊的材料庫（工作台做釘板棍、道釘大錘…）。' },
+  train_tape: { name: '一捲膠帶', rarity: 'common', stack: 5, value: 10, icon: 'tape', noPool: true, desc: '一捲布膠帶。火車模式：帶回火車上就放進全隊的材料庫（綁長矛、電擊棍）。' },
+  train_pipe: { name: '鐵管', rarity: 'common', stack: 3, value: 10, icon: 'pipe', noPool: true, desc: '一截水管。火車模式：帶回火車上就放進全隊的材料庫（很多武器的柄都要用）。' },
+  train_chain: { name: '鏈條', rarity: 'common', stack: 3, value: 10, icon: 'chain', noPool: true, desc: '一段生鏽的鐵鏈。火車模式：帶回火車上就放進全隊的材料庫（做鏈條連枷）。' },
+  train_blade: { name: '鋸片', rarity: 'uncommon', stack: 3, value: 10, icon: 'blade', noPool: true, desc: '圓鋸的鋸片。火車模式：帶回火車上就放進全隊的材料庫（做鐵管長矛、鋸片斧）。' },
+  train_battery: { name: '一組電池', rarity: 'uncommon', stack: 5, value: 10, icon: 'battery', noPool: true, desc: '還有電的電池。火車模式：帶回火車上就放進全隊的材料庫（做電擊棍）。' },
+  train_oil: { name: '一罐油', rarity: 'common', stack: 3, value: 10, icon: 'oil', noPool: true, desc: '一罐機油。火車模式：帶回火車上就放進全隊的材料庫（做火把、汽油彈，浸油詞條）。' },
+  train_spike: { name: '道釘', rarity: 'common', stack: 5, value: 10, icon: 'spike', noPool: true, desc: '釘枕木用的大道釘。火車模式：帶回火車上就放進全隊的材料庫（做道釘大錘）。' },
   loot_cloth: { name: '乾淨的布', rarity: 'common', stack: 10, value: 20, icon: 'cloth', noPool: true, desc: '洗過、曬乾的棉布。做繃帶、夾板要用（工作檯的「做醫療品」）。醫療櫃、櫃子、木箱、藏匿點常常有，商人也有賣。' },
   loot_alcohol: { name: '醫用酒精', rarity: 'common', stack: 5, value: 60, icon: 'alcohol', noPool: true, desc: '一瓶 75% 的酒精。做再生針、急救包、軍用醫療包、護體針、手術包要用。醫療櫃、櫃子裡有，醫院、療養院最多，商人偶爾有賣。' },
   loot_herb: { name: '草藥', rarity: 'common', stack: 10, value: 40, icon: 'herb', noPool: true, desc: '山上採的草藥，曬乾綁成一束。做再生針、鎮痛針、能量飲料、專注針要用。野外的藏匿點最多，木箱、櫃子偶爾有。' },

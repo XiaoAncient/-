@@ -2937,3 +2937,91 @@ body.ui-open #screen {
   border-color: #c8a050;
   color: #ffd060;
 }
+
+/* 0.89 火車模式的工作台（ui/traincraft.js） */
+.train-ui.tcraft {
+  width: 90%;
+  max-height: 94%;
+  overflow-y: auto;
+  gap: calc(var(--s) * 2px);
+}
+
+.train-ui .tc-head {
+  text-align: center;
+}
+
+.train-ui .tc-res {
+  color: #9ad08a;
+}
+
+.train-ui .tc-mats {
+  color: #c8c0a8;
+  font-size: 0.9em;
+}
+
+.train-ui .tc-body {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--s) * 2px);
+}
+
+.train-ui .tc-sec {
+  color: #ffd060;
+  font-size: 1.05em;
+  margin-top: 0.3em;
+}
+
+.train-ui .tc-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: calc(var(--s) * 2px);
+}
+
+.train-ui .tc-grid .tu-card {
+  min-width: 0;
+  min-height: 4em;
+  padding: 0.35em 0.4em;
+}
+
+.train-ui .tc-grid .tu-card-name {
+  font-size: 1em;
+}
+
+.train-ui .tc-fx {
+  font-size: 0.72em;
+  color: #e8e0c8;
+  margin-top: 0.25em;
+}
+
+.train-ui .tc-miss {
+  font-size: 0.72em;
+  color: #ff9a70;
+  margin-top: 0.2em;
+}
+
+.train-ui .tc-affix {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--s) * 2px);
+}
+
+.train-ui .tc-weapon {
+  text-align: center;
+}
+
+.train-ui .tc-cur {
+  display: flex;
+  gap: 0.5em;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.train-ui .tc-none {
+  color: #8a8270;
+  font-size: 0.9em;
+}

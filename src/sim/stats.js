@@ -104,8 +104,23 @@ export function meleeStats(inst) {
   if (!inst.aff || !inst.aff.length) return base;
   return cached(inst, () => {
     const v = (k) => affixValue(inst, k) / 100;
-    const fast = 1 - v('swift');
-    return { ...base, damage: base.damage * (1 + v('sharp')), windup: base.windup * fast, recover: base.recover * fast, bleed: Math.min(1, base.bleed * (1 + v('bleeder'))) };
+    const fast = (1 - v('swift')) * (1 - v('t_light'));
+    const t = (k) => affixValue(inst, k); // 0.89 火車模式的詞條（data/affixes.js 的 t_…）
+    return {
+      ...base,
+      damage: base.damage * (1 + v('sharp')) * (1 + v('t_sharp')),
+      windup: base.windup * fast,
+      recover: base.recover * fast,
+      bleed: Math.min(1, base.bleed * (1 + v('bleeder'))),
+      reach: base.reach + t('t_long'),
+      arc: base.arc + t('t_wide'),
+      cleave: (base.cleave ?? 1) + (t('t_wide') ? 1 : 0),
+      knock: (base.knock ?? 0) + t('t_weight'),
+      weight: t('t_weight') > 0,
+      burn: Math.min(1, (base.burn ?? 0) + v('t_oil')),
+      slow: Math.max(base.slow ?? 0, t('t_hook')),
+      sneak: t('t_assassin') || base.sneak,
+    };
   });
 }
 
