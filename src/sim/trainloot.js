@@ -5,7 +5,7 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 用乾淨的布做簡易繃帶
-import { LOOT_STATION, LOOT_SHEDS, LOOT_PLATFORM, TRAIN_LOOT, TRAIN_AMMO, TRAIN_MELEE, TRAIN_GUNS, CRAFT, CARS, TOP, TRAIN_PROPS } from '../data/train.js';
+import { LOOT_STATION, LOOT_SHEDS, LOOT_PLATFORM, TRAIN_LOOT, TRAIN_AMMO, TRAIN_MELEE, TRAIN_GUNS, CRAFT, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
 import { addContainer, dropToGround } from './containers.js';
@@ -141,18 +141,16 @@ export function trainDeposit(world) {
   const T = world.zm.train;
   for (const p of world.players) {
     if (p.dead || p.result || !inTrain(p)) continue;
-    let coal = 0;
-    let planks = 0;
-    for (const it of p.inv) {
-      if (it.id === 'train_coal') coal += it.n;
-      else if (it.id === 'train_planks') planks += it.n;
-    }
-    if (!coal && !planks) continue;
-    p.inv = p.inv.filter((it) => it.id !== 'train_coal' && it.id !== 'train_planks');
-    T.run.fuel += coal;
-    T.wood += planks * 2;
+    const n = { train_coal: 0, train_planks: 0, train_parts: 0, train_tammo: 0 };
+    for (const it of p.inv) if (Object.hasOwn(n, it.id)) n[it.id] += it.n;
+    if (!n.train_coal && !n.train_planks && !n.train_parts && !n.train_tammo) continue;
+    p.inv = p.inv.filter((it) => !Object.hasOwn(n, it.id));
+    T.run.fuel += n.train_coal;
+    T.wood += n.train_planks * 2;
     T.run.wood = T.wood;
-    world.events.push({ type: 'tdeposit', id: p.id, fuel: coal, wood: planks * 2 });
+    T.run.parts = (T.run.parts ?? 0) + n.train_parts * PARTS.bag; // 0.80 零件、砲塔彈藥箱
+    T.run.tammo = (T.run.tammo ?? 0) + n.train_tammo;
+    world.events.push({ type: 'tdeposit', id: p.id, fuel: n.train_coal, wood: n.train_planks * 2, parts: n.train_parts * PARTS.bag, tammo: n.train_tammo });
   }
 }
 

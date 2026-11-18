@@ -1,0 +1,74 @@
+// 火車模式的蓋東西（0.80，第 5 批的第一步）：零件、平車上的砲塔。
+//   零件（run.parts）：全隊共用，蓋砲塔、升級、修。砲塔彈藥箱（run.tammo）：全隊的庫存，站在砲塔旁邊按 E 裝進去（一箱 TTURRET.box 發）
+//   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
+//     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
+//   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級
+import { TTURRET } from '../data/train.js';
+import { TURRET_MAX_LV } from '../data/asylum.js';
+import { TURRET, turretLevel } from './zombies.js';
+
+export function trainTurret(world) {
+  return world.zm?.turrets?.find((k) => k.train) ?? null;
+}
+
+// 這一站一開始：照 run.turret 放回砲塔座（zombies.js 的 setupZombies）
+export function placeTrainTurret(world, t) {
+  const zm = world.zm;
+  if (!t || trainTurret(world)) return null;
+  const S = TTURRET.spot;
+  const hp = Math.max(0, Math.min(TURRET.hp, Number.isFinite(t.hp) ? t.hp : TURRET.hp));
+  const k = {
+    id: zm.turretSeq++, owner: -1, train: true, kind: 'mg', x: S.x, y: S.y, angle: 0, hp, broken: hp <= 0, cd: 0.6, hitT: -1,
+    level: turretLevel({ level: t.lv }), ammo: Math.max(0, Math.min(TTURRET.cap, Math.round(t.ammo ?? 0))),
+  };
+  zm.turrets.push(k);
+  return k;
+}
+
+// 換世界的時候：砲塔現在的樣子（沒蓋：null）
+export function turretState(world) {
+  const k = trainTurret(world);
+  if (!k) return world.zm?.train?.run?.turret ?? null;
+  return { lv: turretLevel(k), hp: k.broken ? 0 : Math.round(k.hp), ammo: k.ammo ?? 0 };
+}
+
+// E 這一下會做什麼（介面的提示也用）：{ act: 'build'|'fix'|'load'|'up'|'max', cost }
+export function turretAction(world) {
+  const run = world.zm.train.run;
+  const k = trainTurret(world);
+  if (!k) return { act: 'build', cost: TTURRET.build };
+  if (k.broken) return { act: 'fix', cost: TTURRET.fix };
+  if ((k.ammo ?? 0) <= TTURRET.cap - TTURRET.box && run.tammo > 0) return { act: 'load', cost: 0 };
+  const lv = turretLevel(k);
+  if (lv < TURRET_MAX_LV) return { act: 'up', cost: TTURRET.up[lv - 1] };
+  return { act: 'max', cost: 0 };
+}
+
+export function trainTurretUse(world, p) {
+  const zm = world.zm;
+  const run = zm.train.run;
+  const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
+  const a = turretAction(world);
+  if (a.act === 'max') return say((trainTurret(world).ammo ?? 0) >= TTURRET.cap ? '砲塔已經是最高級、子彈也是滿的' : '砲塔已經是最高級了（沒有砲塔彈藥箱可以裝）'), false;
+  if (run.parts < a.cost) {
+    const what = a.act === 'build' ? '蓋砲塔' : a.act === 'fix' ? '修砲塔' : `升到 Lv${turretLevel(trainTurret(world)) + 1}`;
+    return say(`${what}要 ${a.cost} 個零件（全隊有 ${run.parts} 個）`), false;
+  }
+  run.parts -= a.cost;
+  let k = trainTurret(world);
+  if (a.act === 'build') {
+    k = placeTrainTurret(world, { lv: 1, hp: TURRET.hp, ammo: 0 });
+    if (run.tammo > 0) {
+      run.tammo--;
+      k.ammo = TTURRET.box; // 有彈藥箱：蓋好就順便裝一箱
+    }
+  } else if (a.act === 'fix') {
+    k.broken = false;
+    k.hp = TURRET.hp;
+  } else if (a.act === 'load') {
+    run.tammo--;
+    k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
+  } else k.level = turretLevel(k) + 1;
+  world.events.push({ type: 'tbuild', what: ['build', 'fix', 'load', 'up'].indexOf(a.act), lv: turretLevel(k), by: p.id, x: k.x, y: k.y });
+  return true;
+}

@@ -471,6 +471,8 @@ export const MATERIALS = {
   // 0.39：做醫療品的素材（工作檯的「做醫療品」分頁，要先蓋醫療站）。noPool：另外擲（loot.js 的 MED_LOOT／MED_SITE／MED_DROPS），原本的掉落不變
   // 0.79 火車模式的搜刮站才有：帶回火車上（走進車廂）就變成全隊的燃料、木板
   train_coal: { name: '煤袋', rarity: 'common', stack: 1, value: 10, icon: 'coal', noPool: true, desc: '一袋煤。火車模式：帶回火車上就變成全隊的燃料 +1（很佔位置，一袋一格）。' },
+  train_parts: { name: '一袋零件', rarity: 'common', stack: 1, value: 10, icon: 'parts', noPool: true, desc: '螺絲、彈簧、齒輪。火車模式：帶回火車上就變成全隊的零件 +5（蓋砲塔、升級、修理用）。' },
+  train_tammo: { name: '砲塔彈藥箱', rarity: 'uncommon', stack: 1, value: 30, icon: 'tammo', noPool: true, desc: '一箱砲塔用的子彈（45 發）。火車模式：帶回火車上就放進全隊的庫存，站在砲塔旁邊按 E 裝進去。' },
   train_planks: { name: '一捆木板', rarity: 'common', stack: 1, value: 10, icon: 'planks', noPool: true, desc: '拆下來的木板。火車模式：帶回火車上就變成全隊的木板 +2（一捆一格）。' },
   loot_cloth: { name: '乾淨的布', rarity: 'common', stack: 10, value: 20, icon: 'cloth', noPool: true, desc: '洗過、曬乾的棉布。做繃帶、夾板要用（工作檯的「做醫療品」）。醫療櫃、櫃子、木箱、藏匿點常常有，商人也有賣。' },
   loot_alcohol: { name: '醫用酒精', rarity: 'common', stack: 5, value: 60, icon: 'alcohol', noPool: true, desc: '一瓶 75% 的酒精。做再生針、急救包、軍用醫療包、護體針、手術包要用。醫療櫃、櫃子裡有，醫院、療養院最多，商人偶爾有賣。' },

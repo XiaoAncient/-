@@ -20,10 +20,11 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER } from '../data/train.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET } from '../data/train.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, trainCraft, isBench } from './trainloot.js';
+import { placeTrainTurret, trainTurretUse, trainTurret, turretAction } from './trainbuild.js';
 
 // 殭屍模式（和主遊戲完全分開：裝備帶不進來、東西帶不出去，存檔不動）。
 //   回合：每一回合殭屍更多、更硬、更快。殭屍從窗外走過來，一片一片拆窗戶的木板，拆光就爬進來
@@ -358,6 +359,7 @@ export function setupZombies(world, gen = null, run = null) {
     //         votes 投票（玩家編號 → 選項）、timer 開車倒數、next 決定去哪一站、swap 該換到下一站了、gone 離開的人（照名字）
     train: train ? trainState(world, gen, run) : null,
   };
+  if (train) placeTrainTurret(world, world.zm.train.run.turret); // 0.80 平車上的砲塔（跟著火車走）
   if (!train) world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
   else if (world.zm.train.phase === 'drive') {
     // 0.78 開車：一開車殭屍就追過來（強度照第幾欄）
@@ -619,6 +621,7 @@ export function zombieUse(world, p, t) {
   if (!zm || zm.over || p.dead || p.downed) return;
   if (t.kind === 'tlever') return void trainLever(world, p); // 0.78 火車模式：換檔
   if (t.kind === 'tbench') return void trainCraft(world, p); // 0.79 火車模式：工作台做簡易繃帶
+  if (t.kind === 'tturret') return void trainTurretUse(world, p); // 0.80 火車模式：平車的砲塔
   if (t.kind === 'zbuy') {
     const wb = WALL_BUYS[t.i];
     if (!wb) return;
@@ -2182,7 +2185,7 @@ function releaseGrab(world, e, def) {
 // 按 B：把身上的機槍塔放在面前；沒帶著的時候，站在自己的機槍塔旁邊按 B 收回來（壞掉的不行，要先修）
 export function placeTurret(world, p) {
   const zm = world.zm;
-  if (!zm || zm.over || !standing(p)) return;
+  if (!zm || zm.over || !standing(p) || zm.train) return; // 火車模式：砲塔蓋在平車上（不能拿著走）
   if (!((p.zturret ?? 0) > 0)) {
     const mine = ownTurretNear(world, p);
     if (!mine) return notice(world, p, '沒有機槍塔（車庫院子的機槍塔箱、停屍間的火焰塔箱買）');
@@ -2298,11 +2301,12 @@ function updateTurrets(world, dt) {
   const zm = world.zm;
   for (const k of zm.turrets.slice()) {
     const owner = world.byId.get(k.owner);
-    if (!owner || owner.kind !== 'player' || owner.result) {
+    if (!k.train && (!owner || owner.kind !== 'player' || owner.result)) {
       removeTurret(world, k);
       continue;
     }
     if (k.broken) continue;
+    if (k.train && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）
     if (k.kind === 'flame') {
       updateFlame(world, k, owner, dt);
       continue;
@@ -2396,16 +2400,21 @@ function updateFlame(world, k, owner, dt) {
 function fireTurret(world, k, owner) {
   const zm = world.zm;
   const a = k.angle + zm.rng.range(-0.5, 0.5) * TURRET.spread * (Math.PI / 180);
+  if (k.train) {
+    // 0.80 火車模式的砲塔（大家的）：用砲塔彈藥
+    k.ammo = Math.max(0, (k.ammo ?? 0) - 1);
+    if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+  }
   world.bullets.push({
     x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: TURRET.speed, left: TURRET.range + 2, traveled: 0,
-    shooter: owner.id, shooterName: owner.name, shooterKind: 'player', weapon: TURRET.weapon, pen: TURRET.pen, dmgMul: 1, hs: 0.1, pellets: 1,
+    shooter: owner?.id ?? -1, shooterName: owner?.name ?? '砲塔', shooterKind: 'player', weapon: TURRET.weapon, pen: TURRET.pen, dmgMul: 1, hs: 0.1, pellets: 1,
     dmg: turretDamage(zm.round) * turretLv(k).dmg, shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true, bossMul: TURRET.bossMul,
   });
   world.events.push({ type: 'muzzle', id: -1, weapon: TURRET.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.5, y: k.y + Math.sin(k.angle) * 0.5 });
   if (zm.sp === 'silent' && world.time - (k.noiseT ?? -1) > 0.5) {
     // 靜音回合：殭屍聽得到機槍塔的槍聲（每 0.5 秒算一次）
     k.noiseT = world.time;
-    emitNoise(world, k.x, k.y, 40, 'gun', owner.id).turret = true;
+    emitNoise(world, k.x, k.y, 40, 'gun', owner?.id ?? -1).turret = true;
   }
 }
 
@@ -2640,6 +2649,10 @@ export function zombieTargetAt(world, p, x, y, b) {
   const zm = world.zm;
   const lamp = zm?.ot?.lamp;
   if (lamp && lamp.cx === x && lamp.cy === y) return { kind: 'zlamp', x, y }; // 加班回合：朱老師的燈
+  if (zm?.train && x === Math.floor(TTURRET.spot.x) && y === Math.floor(TTURRET.spot.y)) { // 0.80 平車的砲塔座
+    const k = trainTurret(world);
+    return { kind: 'tturret', x, y, ...turretAction(world), built: Boolean(k), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? world.zm.train.turretAmmo ?? 0, parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0 };
+  }
   if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y, cloth: p.inv.filter((it) => it.id === 'loot_cloth').reduce((s, it) => s + it.n, 0) }; // 0.79 工作台
   if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) }; // 0.78 火車模式：換檔的拉桿
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0 };

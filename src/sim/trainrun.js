@@ -2,7 +2,8 @@ import { Rng } from './rng.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET } from '../data/train.js';
+import { turretState } from './trainbuild.js';
 import { lootTick } from './trainloot.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
@@ -17,7 +18,8 @@ import { lootTick } from './trainloot.js';
 //     開到了再換到下一站的世界。燃料在開車的時候照檔位慢慢燒（可以有小數），燒完了只能慢慢開（霧多追近）。見 sim/traindrive.js
 
 export function newRun(seed) {
-  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0 };
+  // 0.80：parts 零件、tammo 砲塔彈藥箱、turret 平車上的砲塔（{ lv, hp, ammo }；還沒蓋：null）
+  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null };
 }
 
 // 這一站的世界用的種子
@@ -146,7 +148,11 @@ export function cleanRun(r) {
   const out = {
     seed, seg: 1, col, node, path: path.length ? path : [0],
     mist: int(r.mist, -20, ROUTE.cols, col - ROUTE.startGap), fuel, wood: int(r.wood, 0, 9999, 0), station: int(r.station, 0, 999, 0),
+    parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), turret: null,
   };
+  // 0.80 平車上的砲塔
+  const t = r.turret;
+  if (t && typeof t === 'object') out.turret = { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0) };
   // 0.78 開車的那一段：開去下一欄的第幾站（要是這一站接得到的；不然當成第一個）
   const d = r.drive;
   if (d && typeof d === 'object' && col < ROUTE.cols - 1) {
@@ -159,7 +165,10 @@ export function cleanRun(r) {
 
 export function publicRun(run) {
   const { seed, seg, col, node, path, mist, fuel, wood, station } = run;
-  return { seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, ...(run.drive ? { drive: { ...run.drive } } : {}) };
+  return {
+    seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0,
+    turret: run.turret ? { ...run.turret } : null, ...(run.drive ? { drive: { ...run.drive } } : {}),
+  };
 }
 
 // ---------- 每個人的狀態（照名字；換站、離開又回來都用這個） ----------
@@ -333,7 +342,13 @@ export function stationWin(world) {
     if (p.dead) deadReward(world, p, T.rewards[p.id]);
     else T.rewards[p.id].opts = rollOffer(rng);
   }
-  world.events.push({ type: 'treward', fuel: W.fuel, wood: W.wood });
+  // 0.80 零件、有機率一箱砲塔彈藥（全隊的）
+  const parts = rng.int(PARTS.win[0], PARTS.win[1]);
+  const box = rng.float() < TTURRET.winBox ? 1 : 0;
+  T.run.parts = (T.run.parts ?? 0) + parts;
+  T.run.tammo = (T.run.tammo ?? 0) + box;
+  T.won = { parts, tammo: box };
+  world.events.push({ type: 'treward', fuel: W.fuel, wood: W.wood, parts, tammo: box });
 }
 
 // 死掉的人的獎勵：沒有選項，一半機率醒來多一個繃帶（現在就放進身上）
@@ -418,7 +433,7 @@ export function nextRun(world) {
   const T = world.zm.train;
   const run = T.run;
   const { drive, ...rest } = publicRun(run);
-  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood };
+  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world) };
 }
 
 // 換世界的時候這個人的樣子（0.78）：開車的那一段死掉的人還是死的（到了站才醒）；出發的時候倒地的人被拖上車（兩成生命）
@@ -457,7 +472,7 @@ export function nextWorldRun(world) {
     }
     return next;
   }
-  return { ...publicRun(T.run), wood: T.wood, drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start } };
+  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start } };
 }
 
 // 換站：離開了的人的樣子（照名字；還在的人換站的時候各自帶自己的 personOf）

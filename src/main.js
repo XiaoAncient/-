@@ -24,6 +24,7 @@ import { TrainUi } from './ui/trainui.js';
 import { LOOT_STATION } from './data/train.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
+import { placeTrainTurret } from './sim/trainbuild.js';
 import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
@@ -2134,6 +2135,8 @@ function runAutotest() {
       if (T.phase === 'depart') Object.assign(T, { next: nextChoices(T.run)[0]?.node ?? 0, timer: 4 });
       if (params.get('tvote') === '1') T.votes[p.id] = T.phase === 'rest' ? 1 : nextChoices(T.run)[0]?.node ?? 0;
     }
+    // 0.80 火車模式：tturret=等級 平車上先放一座砲塔（子彈滿的）
+    if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90 });
     // 0.76 火車模式：tsec=秒數，先跑這麼多秒（大家打不死），看殭屍走到火車、拆窗、爬進來
     if (world.zm?.train && params.has('tsec')) {
       for (const q of world.players) q.hp = q.maxHp = 1e6;

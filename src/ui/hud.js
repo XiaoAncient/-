@@ -417,11 +417,15 @@ export class Hud {
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '汽笛長鳴：要開車了！快回到車上（不在車上的會被丟下）' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後火車就走，快回來！`, '#ff9a70', 4);
-    else if (ev.type === 'tdeposit') { // 0.79 帶回來的煤袋、木板
-      const what = [ev.fuel ? `燃料 +${ev.fuel}` : '', ev.wood ? `木板 +${ev.wood}` : ''].filter(Boolean).join('、');
+    else if (ev.type === 'tdeposit') { // 0.79 帶回來的煤袋、木板（0.80 零件、砲塔彈藥箱）
+      const what = [ev.fuel ? `燃料 +${ev.fuel}` : '', ev.wood ? `木板 +${ev.wood}` : '', ev.parts ? `零件 +${ev.parts}` : '', ev.tammo ? `砲塔彈藥 +${ev.tammo} 箱` : ''].filter(Boolean).join('、');
       this.toast(ev.id === p.id ? `放下了：${what}` : `${world.byId.get(ev.id)?.name ?? '隊友'}帶回來：${what}`, '#9ad08a', 2.5);
     } else if (ev.type === 'tcraft' && ev.id === p.id) this.toast('做好一個簡易繃帶（止血，最多回到 50 生命）', '#9ad08a', 2.5);
     else if (ev.type === 'tleft') this.toast(ev.id === p.id ? '你被丟在站上了：下一站在床上醒來（東西還在身上）' : `${world.byId.get(ev.id)?.name ?? '隊友'}被丟在站上了（下一站醒來）`, '#ff7a60', 5);
+    else if (ev.type === 'tbuild') { // 0.80 砲塔
+      const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
+      this.toast([`${who}在平車上蓋好了砲塔（Lv1）`, `${who}修好了砲塔`, `${who}幫砲塔裝了一箱子彈`, `${who}把砲塔升到 Lv${ev.lv}`][ev.what] ?? '', '#9ad08a', 2.5);
+    } else if (ev.type === 'tturretDry') this.toast('砲塔沒子彈了：有砲塔彈藥箱的話站在旁邊按 E 裝', '#ff9a70', 3);
     else if (ev.type === 'tgear') { // 0.78 換檔
       const g = DRIVE.gears[ev.g];
       if (g) this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}換到${g.name}速（${g.kmh} km/h）：${g.desc}`, '#f0c070', 3);
@@ -430,7 +434,7 @@ export class Hud {
       if (performance.now() - (this.debrisAt ?? -1e9) > 6000) this.toast('開太快：路邊的樹枝打掉了一片木板', '#ff9a70', 2.5);
       this.debrisAt = performance.now();
     } else if (ev.type === 'tkick' && ev.id === p.id && ev.heavy) this.toast('太重了，踹不動！', '#ff9a70', 1.5);
-    else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}；每個人選一個獎勵`, '#9ad08a', 3);
+    else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}；每個人選一個獎勵`, '#9ad08a', 3);
     else if (ev.type === 'tpick' && REWARD_KINDS[ev.k] && (!ev.auto || ev.id === p.id)) { // 0.77.1 獎勵畫面：誰選了什麼（隊友自動拿的不跳）
       const info = REWARD_INFO[REWARD_KINDS[ev.k]];
       const what = `${info.name} +${ev.n}${info.unit}`;
@@ -719,7 +723,8 @@ export class Hud {
     const gap = T.run.col - T.run.mist;
     const fuel = Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1);
     const gear = g ? `${g.name}${D.crawl ? '' : '速'} ${g.kmh} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : '';
-    const wood = `${gear}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}`;
+    const parts = `　零件 ${T.run.parts ?? 0}${T.run.tammo ? `　砲塔彈藥 ${T.run.tammo} 箱` : ''}`; // 0.80
+    const wood = `${gear}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
       el.zmPower.textContent = v;
@@ -1198,6 +1203,13 @@ export function promptText(target, world) {
     const now = DRIVE.gears[target.gear] ?? DRIVE.gears[1];
     const next = DRIVE.gears[(target.gear + 1) % DRIVE.gears.length];
     text = !target.drive ? '換檔的拉桿（開車的時候才能換）' : target.crawl ? '燃料燒完了：只能慢慢開' : target.horde ? '屍潮：鐵軌上都是殭屍，只能慢慢開' : `E　換檔：${now.name} → ${next.name}（${next.kmh} km/h：${next.desc}）`;
+  } else if (target.kind === 'tturret') { // 0.80 平車的砲塔
+    const have = `（全隊零件 ${target.parts}）`;
+    text = target.act === 'build' ? `E　蓋一座砲塔：${target.cost} 個零件${have}`
+      : target.act === 'fix' ? `E　修好砲塔：${target.cost} 個零件${have}`
+        : target.act === 'load' ? `E　裝一箱砲塔子彈（砲塔裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`
+          : target.act === 'up' ? `E　砲塔升到 Lv${target.lv + 1}：${target.cost} 個零件${have}　子彈 ${target.ammo} 發`
+            : `砲塔 Lv${target.lv}（最高）　子彈 ${target.ammo} 發${target.tammo ? '' : '（沒有砲塔彈藥箱）'}`;
   } else if (target.kind === 'tbench') text = target.cloth >= CRAFT.cloth ? `E　做簡易繃帶（乾淨的布 ${CRAFT.cloth} 塊；你有 ${target.cloth} 塊）` : `工作台：要 ${CRAFT.cloth} 塊乾淨的布才做得出簡易繃帶（你有 ${target.cloth} 塊）`; // 0.79
   else if (target.kind === 'zwindow' && world?.zm?.train) text = target.boards >= 6 ? '' : world.zm.train.wood > 0 ? `按住 E　釘一片木板（${target.boards}/6 片；全隊還有 ${world.zm.train.wood} 塊）` : `木板用完了（${target.boards}/6 片）`; // 0.76 火車模式
   else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';

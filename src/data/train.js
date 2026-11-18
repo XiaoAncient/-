@@ -189,13 +189,22 @@ export const LOOT_PLATFORM = [[44, 8, 'crate'], [45, 8, 'crate'], [44, 9, 'crate
 // 搜刮站的箱子裡有什麼（不是搜打撤的那一套）：count 幾件、empty 空的機率、table 每一件抽什麼 [種類, 比重]
 //   ammo：子彈（9mm 七成五、12 號一成五、5.56 一成；數量見 TRAIN_AMMO）　melee：近戰武器（柴刀、消防斧、巨型管鉗）　gun：槍（很少）
 export const TRAIN_LOOT = {
-  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 22], ['ammo', 22], ['loot_cloth', 12], ['melee', 4], ['med_bandage', 6], ['med_splint', 3], ['med_firstaid', 1.5], ['med_adrenaline', 0.5], ['gun', 1]] },
-  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 30], ['ammo', 30], ['med_bandage', 12], ['med_splint', 8], ['train_coal', 10], ['train_planks', 8], ['med_firstaid', 2]] },
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 22], ['ammo', 22], ['loot_cloth', 12], ['train_parts', 10], ['train_tammo', 4], ['melee', 4], ['med_bandage', 6], ['med_splint', 3], ['med_firstaid', 1.5], ['med_adrenaline', 0.5], ['gun', 1]] },
+  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 30], ['ammo', 30], ['med_bandage', 12], ['med_splint', 8], ['train_coal', 10], ['train_planks', 8], ['train_parts', 8], ['med_firstaid', 2]] },
   medbox: { count: [1, 2], empty: 0.1, table: [['med_bandage', 45], ['med_splint', 25], ['loot_cloth', 20], ['med_firstaid', 8], ['med_adrenaline', 2]] },
 };
 export const TRAIN_AMMO = [['ammo_9mm', 0.75, [12, 20]], ['ammo_12g', 0.15, [6, 10]], ['ammo_556', 0.1, [10, 20]]];
 export const TRAIN_MELEE = ['melee_machete', 'melee_axe', 'melee_wrench'];
 export const TRAIN_GUNS = ['shotgun_pump', 'smg_worn'];
+
+// ---------- 0.80 蓋東西（第 5 批）：零件、平車上的砲塔 ----------
+// 零件：全隊共用（沒有上限），只拿來蓋東西、升級、修。一開始 start 個；守住一站（撐過屍潮）win 個；搜刮站的「一袋零件」帶回車上 bag 個
+export const PARTS = { start: 20, win: [8, 12], bag: 5 };
+// 平車中間的砲塔座（spot）：build 個零件蓋一座 Lv1 機槍塔（殭屍模式的機槍塔，大家的）；up 升級（Lv1→2 … 4→5）；被打壞了 fix 個零件修
+//   砲塔的子彈另外算（砲塔彈藥箱）：一箱 box 發（大約打倒 12～15 隻），砲塔裡最多 cap 發；站在旁邊按 E 裝一箱
+//   砲塔彈藥箱：搜刮站的箱子、守住一站 winBox 的機率（全隊的）
+//   等級、血、子彈都跟著火車到下一站
+export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 45, cap: 90, winBox: 0.3 };
 
 // 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：乾淨的布 cloth 塊做一個簡易繃帶，要 time 秒（站著不動按住 E）
 export const CRAFT = { cloth: 2, time: 2 };

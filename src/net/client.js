@@ -11,7 +11,7 @@ import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
 import { cleanRun, TRAIN_PHASES, REWARD_KINDS } from '../sim/trainrun.js';
-import { DRIVE } from '../data/train.js';
+import { DRIVE, TTURRET } from '../data/train.js';
 import { ROUTE } from '../data/train.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
@@ -530,6 +530,14 @@ function applyZombies(world, z) {
       T.drive.done = Math.max(0, Math.min(T.drive.dist, num(dv[1], T.drive.done)));
       T.drive.crawl = dv[2] === 1;
     }
+    // 0.80 零件、砲塔彈藥箱、砲塔裡的子彈、這一站守住拿到的零件和彈藥箱
+    const bv = z.tn[12];
+    if (Array.isArray(bv)) {
+      T.run.parts = Math.max(0, Math.min(99999, int(bv[0], T.run.parts ?? 0)));
+      T.run.tammo = Math.max(0, Math.min(999, int(bv[1], T.run.tammo ?? 0)));
+      T.turretAmmo = Math.max(0, Math.min(TTURRET.cap, int(bv[2], 0)));
+      T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
+    }
     // 0.79 搜刮站：還有幾秒火車就走、汽笛響了沒
     const lv = z.tn[11];
     if (T.loot && Array.isArray(lv)) {
@@ -544,6 +552,8 @@ function applyZombies(world, z) {
     return {
       id: k[0], kind: flame ? 'flame' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
       fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1, level: turretLevel({ level: k[10] }),
+      // 0.80 火車模式：平車上的砲塔（大家的，誰放的是 -1）、砲塔裡的子彈（tn[12]）
+      ...(zm.train && int(k[5], 0) === -1 ? { train: true, ammo: zm.train.turretAmmo ?? 0 } : {}),
     };
   });
 }

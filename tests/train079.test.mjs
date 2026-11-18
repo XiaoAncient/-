@@ -51,7 +51,7 @@ test('搜刮站：第 2 欄開始才有；到站就可以投票（不用打）�
   assert.equal(w.map.getBlock(S.x0, S.y0), B.WALL);
   assert.equal(w.map.getBlock(S.door[0], S.y0), B.NONE, '小屋的門口');
   assert.equal(w.containers.length, lootBoxes().length);
-  const allowed = new Set(['train_coal', 'train_planks', 'loot_cloth', 'med_bandage', 'med_splint', 'med_firstaid', 'med_adrenaline', 'ammo_9mm', 'ammo_12g', 'ammo_556', 'melee_machete', 'melee_axe', 'melee_wrench', 'shotgun_pump', 'smg_worn']);
+  const allowed = new Set(['train_coal', 'train_planks', 'train_parts', 'train_tammo', 'loot_cloth', 'med_bandage', 'med_splint', 'med_firstaid', 'med_adrenaline', 'ammo_9mm', 'ammo_12g', 'ammo_556', 'melee_machete', 'melee_axe', 'melee_wrench', 'shotgun_pump', 'smg_worn']);
   const items = w.containers.flatMap((c) => c.items);
   assert.ok(items.length > 5);
   for (const it of items) assert.ok(allowed.has(it.id), `${it.id} 不是火車模式的東西`);

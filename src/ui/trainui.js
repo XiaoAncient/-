@@ -164,13 +164,14 @@ export class TrainUi {
   // 獎勵畫面：全隊拿到的、自己的選項卡、隊友選了什麼（內容變了才重畫）
   renderReward(T, people, myId) {
     const me = this.world.player;
-    const key = JSON.stringify([T.rewards, people.map((q) => [q.id, q.name]), myId, Boolean(me.dead), Boolean(me.downed)]);
+    const key = JSON.stringify([T.rewards, people.map((q) => [q.id, q.name]), myId, Boolean(me.dead), Boolean(me.downed), T.won ?? null]);
     if (key === this.rewardKey) return;
     this.rewardKey = key;
     const W = ROUTE.win;
     const teamPicks = Object.values(T.rewards).filter((r) => r.pick !== null && REWARD_INFO[r.opts[r.pick]?.k]?.team).map((r) => r.opts[r.pick]);
     const extra = teamPicks.reduce((m, o) => ({ ...m, [o.k]: (m[o.k] ?? 0) + o.n }), {});
-    const team = el('div', 'tu-team', `全隊：燃料 +${W.fuel + (extra.fuel ?? 0)}　木板 +${W.wood + (extra.wood ?? 0)}${teamPicks.length ? '（含隊友選的全隊獎勵）' : ''}`);
+    const won = T.won ?? {};
+    const team = el('div', 'tu-team', `全隊：燃料 +${W.fuel + (extra.fuel ?? 0)}　木板 +${W.wood + (extra.wood ?? 0)}${won.parts ? `　零件 +${won.parts}` : ''}${won.tammo ? `　砲塔彈藥 +${won.tammo} 箱` : ''}${teamPicks.length ? '（含隊友選的全隊獎勵）' : ''}`);
     const mine = T.rewards[myId];
     const cards = el('div', 'tu-cards');
     if (!mine) cards.append(el('div', 'tu-note', '你是打完才來的：這一站沒有你的獎勵'));
