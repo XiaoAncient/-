@@ -3,6 +3,7 @@ import { NOISE, MAX_THROWABLES } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK, B, BLOCK_INFO } from './tiles.js';
 import { TMELEE_FX, BOLT_BACK } from '../data/trainmelee.js';
 import { roundHp } from './zombies.js';
+import { unaware } from './trainblind.js';
 import { glassAlong } from './glass.js';
 import { sentryInPath, damageSentry } from './sentry.js';
 import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
@@ -251,6 +252,7 @@ function meleeFx(world, e, t, def) {
 export const BACKSTAB = { mult: 3, boss: 2, calm: 12 };
 const AWARE_STATES = new Set(['combat', 'chase', 'hunt', 'lurk', 'hold']); // hold：搶劫模式架槍的警察（0.71）
 export function isBackstab(world, e, t) {
+  if (t && !t.dead && e.kind === 'player' && t.horde && unaware(t)) return true; // 0.91 火車模式：看不到的殭屍還沒發現你（從哪邊砍都算）
   if (!t || t.kind !== 'npc' || t.dead || e.kind !== 'player') return false;
   if (AWARE_STATES.has(t.state) || (t.awareness ?? 0) >= 1) return false;
   if ((t.lastHitTime ?? -1) >= 0 && world.time - t.lastHitTime < 2) return false; // 剛被打（還沒被打過是 -1）

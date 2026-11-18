@@ -282,6 +282,12 @@ export const ENEMIES = {
     attack: { name: '軍人殭屍的撲咬', damage: 18, reach: 0.75, windup: 0.45, recover: 1.1, bleed: 0.4 },
     ammoDrop: { id: 'ammo_556', n: [1, 3], chance: 0.5 },
   },
+  // 0.91 火車模式：警報屍（看不到、聽聲音；聽到附近有聲音、被打了沒死、聽到槍聲就張嘴尖叫，叫完屍潮提早來）
+  zalarm: {
+    name: '警報屍', beast: true, horde: true, alarm: true, desc: '火車模式：喉嚨腫得很大、紅紅的殭屍。聽到附近有聲音、被打了沒死、聽到槍聲，就張大嘴尖叫 1.5 秒：叫完屍潮 20 秒後就來。比霧屍硬，要偷偷靠近一下解決牠（偷襲 ×3）。',
+    hp: 60, radius: 0.33, speed: 2.4, walk: 0.8, turn: 4, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '警報屍的抓咬', damage: 18, reach: 0.75, windup: 0.4, recover: 1, bleed: 0.3 },
+  },
   butcher: {
     name: '屠夫', beast: true, horde: true, zboss: 'mini', desc: '殭屍模式的小 Boss：很壯，拿著剁肉刀，會蓄力直線衝撞（看到牠低頭就往旁邊閃）。撞到牆會暈 2 秒，暈的時候受到的傷害加倍。',
     hp: 4000, radius: 0.6, speed: 2.6, walk: 1, turn: 3.5, vision: 30, cone: 360, hearing: 1, hearingMax: 60, doors: false, headWeak: 0.1,

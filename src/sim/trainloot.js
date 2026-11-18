@@ -5,7 +5,8 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
-import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS } from '../data/train.js';
+import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR } from '../data/train.js';
+import { makeBlind, bigMap } from './trainblind.js';
 import { FOUND_MELEE, FOUND_AFFIX, TMAT_WEIGHT, TMATS, TMAT_OF_ITEM } from '../data/trainmelee.js';
 import { TRAIN_AFFIXES } from '../data/affixes.js';
 import { Rng } from './rng.js';
@@ -30,8 +31,9 @@ export function isBench(x, y) {
 }
 
 // 到站的時候（zombies.js 的 trainState）
+//   0.91：started 有人下車了才開始倒數；placed 外面晃的殭屍放好了沒；extraN、extraCd 開槍引來的；alarm 警報響了
 export function lootState() {
-  return { left: LOOT_STATION.time, whistled: false, t: 0, spawnT: 0, horde: false, waiting: 0 };
+  return { left: LOOT_STATION.time, whistled: false, t: 0, spawnT: 0, horde: false, waiting: 0, started: false, placed: false, extraN: 0, extraCd: 0, alarm: false };
 }
 
 // 活著的人是不是都在車上了（倒地的也要在車上；沒有活著的人：false）
@@ -96,7 +98,14 @@ export function lootTick(world, dt) {
   const T = zm.train;
   const L = T.loot;
   L.t += dt;
-  if (T.phase === 'route' || T.phase === 'depart') {
+  if (!L.placed) placeRoamers(world); // 0.91 一到站：外面已經有看不到、聽聲音的殭屍在晃（還有警報屍）
+  // 0.91 有人下車了才開始倒數（在車上整理、做東西不算時間）
+  if (!L.started && world.players.some((p) => !p.dead && !p.result && !inTrain(p))) {
+    L.started = true;
+    world.events.push({ type: 'tlootgo', left: Math.ceil(L.left) });
+  }
+  if (!L.horde) gunExtras(world); // 0.91 開槍：地圖邊上多來幾隻（往槍聲走過去）
+  if ((T.phase === 'route' || T.phase === 'depart') && L.started) {
     L.left = Math.max(0, L.left - dt); // 決定好了、等人上車的時候一樣在倒數
     if (!L.whistled && L.left <= LOOT_STATION.whistle) {
       L.whistled = true;
@@ -106,6 +115,7 @@ export function lootTick(world, dt) {
     if (!L.horde && L.left <= 0) {
       L.horde = true;
       L.spawnT = 0;
+      L.hordeBase = aliveCount(world); // 0.91 外面本來就有一群在晃：屍潮再多 BLIND.hordeMore 隻（最少到 horde.cap）
       zm.round += LOOT_STATION.horde.diff;
       world.events.push({ type: 'thorde' });
     }
@@ -116,12 +126,68 @@ export function lootTick(world, dt) {
   const k = Math.min(1, L.t / LOOT_STATION.time);
   const n = world.players.filter((p) => !p.result).length;
   const per = 1 + 0.25 * (Math.max(2, n) - 2);
-  L.spawnT = (L.horde ? LOOT_STATION.horde.gap : LOOT_STATION.gap[0] + (LOOT_STATION.gap[1] - LOOT_STATION.gap[0]) * k) / per;
-  if (aliveCount(world) < (L.horde ? LOOT_STATION.horde.cap : LOOT_STATION.cap)) spawnLooter(world);
+  const G = BLIND.stream.gap; // 0.91 屍潮之前：慢慢多出來的（看不到、聽聲音的，走去某個箱子附近）
+  L.spawnT = (L.horde ? LOOT_STATION.horde.gap : G[0] + (G[1] - G[0]) * k) / per;
+  if (aliveCount(world) < (L.horde ? Math.max(LOOT_STATION.horde.cap, (L.hordeBase ?? 0) + BLIND.hordeMore) : BLIND.stream.cap)) spawnLooter(world);
 }
 
-// 從地圖邊上出一隻（離每個人 9 格以上），先往最近的窗戶走（看到車外的人就追）
-function spawnLooter(world) {
+// 0.91 一到站：外面已經有殭屍在晃（大多在箱子附近，離火車、離人遠一點），還有警報屍
+function placeRoamers(world) {
+  const zm = world.zm;
+  zm.train.loot.placed = true;
+  const size = bigMap(world) ? 'big' : 'small';
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  const per = 1 + 0.25 * (Math.max(2, live.length) - 2);
+  const n = Math.round(zm.rng.int(BLIND.roam[size][0], BLIND.roam[size][1]) * per);
+  const alarms = BLIND.alarm[size];
+  const boxes = lootBoxes(world);
+  for (let i = 0; i < alarms + n; i++) {
+    const at = roamSpot(world, boxes);
+    const w = at && nearestWindow(world, at.x, at.y);
+    if (!w) continue;
+    const e = spawnHordeAt(world, i < alarms ? 'zalarm' : pickType(zm.rng, zm.round, live.length >= 2), w, at.x, at.y);
+    e.noDoors = true;
+    makeBlind(world, e, 'idle');
+  }
+}
+
+// 放殭屍的地方：七成在某個箱子附近，其他隨便；要是空地、離車門 14 格以上、不在鐵軌月台、離每個人 12 格以上
+function roamSpot(world, boxes) {
+  const rng = world.zm.rng;
+  for (let k = 0; k < 30; k++) {
+    let x;
+    let y;
+    if (boxes.length && rng.float() < 0.7) {
+      const [bx, by] = boxes[rng.int(0, boxes.length - 1)];
+      x = bx + 0.5 + rng.range(-2.5, 2.5);
+      y = by + 0.5 + rng.range(-2.5, 2.5);
+    } else {
+      x = rng.range(2, world.map.w - 2);
+      y = rng.range(2, world.map.h - 2);
+    }
+    if (world.map.getBlock(Math.floor(x), Math.floor(y)) !== 0) continue;
+    if (Math.hypot(x - LOOT_DOOR.x, y - LOOT_DOOR.y) < 14 || (y > TOP - 3 && y < TOP + 9)) continue;
+    if (world.players.some((p) => Math.hypot(p.x - x, p.y - y) < 12)) continue;
+    return { x, y };
+  }
+  return null;
+}
+
+// 0.91 開槍（不是消音的）：地圖邊上多來幾隻，往槍聲走過去（每一槍 per 隻、冷卻 cd 秒、這一站最多 cap 隻）
+function gunExtras(world) {
+  const L = world.zm.train.loot;
+  if (world.time < L.extraCd || L.extraN >= BLIND.extra.cap) return;
+  for (const n of world.noises) {
+    if (n.kind !== 'gun' || n.radius < BLIND.loudGun || world.byId.get(n.sourceId)?.kind !== 'player') continue; // 0.91 審查：釘槍（14 格）不算
+    L.extraCd = world.time + BLIND.extra.cd;
+    for (let i = 0; i < BLIND.extra.per && L.extraN < BLIND.extra.cap; i++) if (spawnLooter(world, n)) L.extraN++;
+    return;
+  }
+}
+
+// 從地圖邊上出一隻（離每個人 9 格以上）。屍潮：往最近的窗戶走（車外有人就追）；
+// 0.91 屍潮之前：看不到、聽聲音的，走去某個箱子附近（to：開槍引來的，走去槍聲那裡）
+function spawnLooter(world, to = null) {
   const zm = world.zm;
   const T = zm.train;
   const list = [...(T.sources.north ?? []), ...(T.sources.south ?? [])];
@@ -136,6 +202,14 @@ function spawnLooter(world) {
   if (!w) return false;
   const e = spawnHordeAt(world, pickType(zm.rng, zm.round, live.length >= 2), w, x, y);
   e.noDoors = true; // 0.84 審查：關著的車門擋得住（開著才進得來）
+  if (!T.loot?.horde) {
+    const boxes = lootBoxes(world);
+    const b = to ?? (boxes.length ? boxes[zm.rng.int(0, boxes.length - 1)].map((v, i) => (i < 2 ? v + 0.5 : v)) : null);
+    const gx = to ? to.x : b ? b[0] : x;
+    const gy = to ? to.y : b ? b[1] : y;
+    makeBlind(world, e, 'go', gx, gy);
+    e.blind.since = world.time;
+  }
   return e;
 }
 
@@ -156,7 +230,7 @@ const standing = (q) => q && !q.dead && !q.result && !q.downed;
 
 // 搜刮站的殭屍（zombies.js 的 updateZombie 先叫這裡）：車外附近有人就去追他；大家都上車了，追人的回去拆窗戶
 export function lootZombie(world, e) {
-  if (!e.horde || e.dead || e.despawn || e.zboss) return;
+  if (!e.horde || e.dead || e.despawn || e.zboss || e.blind) return; // 0.91 看不到的殭屍：trainblind.js
   if (e.zstate === 'out' || e.zstate === 'tear') {
     const q = world.players.some((p) => standing(p) && !inTrain(p) && Math.hypot(p.x - e.x, p.y - e.y) < 10);
     if (q) Object.assign(e, { zstate: 'in', hunt: true, bite: null, tearT: 0, state: 'idle', goal: null, path: null, prog: { x: e.x, y: e.y, t: world.time } });

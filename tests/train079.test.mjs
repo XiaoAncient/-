@@ -75,6 +75,7 @@ test('搜刮站：第 2 欄開始才有；到站就可以投票（不用打）�
 test('時間：剩 30 秒汽笛響；時間到了沒人投也會走（隨便一站），倒數比一般的站久；決定的時候汽笛長鳴', () => {
   const w = lootWorld(1);
   const T = w.zm.train;
+  T.loot.started = true; // 0.91 有人下車了才開始倒數
   T.loot.left = LOOT_STATION.whistle + 0.05;
   for (let i = 0; i < 10; i++) stepWorldMulti(w, idle(w));
   assert.equal(T.loot.whistled, true);
@@ -255,6 +256,7 @@ test('0.85：時間到了屍潮來（強兩級、出得很快），一直出到�
   w.players[0].hp = w.players[0].maxHp = 1e6;
   const r0 = w.zm.round;
   T.loot.t = 100;
+  T.loot.started = true; // 0.91 有人下車了才開始倒數
   T.loot.left = 0.01;
   stepWorldMulti(w, idle(w));
   assert.equal(T.loot.horde, true);

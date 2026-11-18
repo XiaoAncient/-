@@ -218,7 +218,19 @@ export const TRADE = {
 //   煤袋、一捆木板走進車廂（生活車廂、平車）就自動放下，變成全隊的燃料、木板
 // 搜刮站的時候生活車廂下面的牆開一扇門（E 開關；開著殭屍也進得來）。其他的站、開車的時候是牆
 export const LOOT_DOOR = { x: 21, y: TOP + 5 };
-export const LOOT_STATION = { time: 150, whistle: 30, depart: 3, gap: [8, 3], cap: 10, first: 12, horde: { gap: 0.6, cap: 24, diff: 2 } };
+// 0.91 看不到、聽聲音的殭屍（sim/trainblind.js）
+//   roam：一到站就在外面晃的有幾隻（small 小站、big 大地圖：搜刮站、大站）　alarm：警報屍幾隻
+//   gunCap：槍聲最遠聽得到幾格（大約半張地圖多一點）　close：聽到這麼近的聲音就撲過來　touch：碰到（身體邊緣再多幾格）
+//   chase：追人，幾秒沒再聽到就跟丟　look：走到聲音那裡站著聽幾秒　wander：站幾秒就在附近閒晃一小段（wanderDist 格，wanderSpeed 倍速度）
+//   giveUp：走不到，幾秒就放棄　extra：開大聲的槍（槍聲 loudGun 格以上；消音槍、弩、釘槍不算）地圖邊上多來幾隻（每一槍 per 隻、冷卻 cd 秒、這一站最多 cap 隻）
+//   scream：警報屍叫幾秒（叫完之前打倒就不會響）　alarmLeft：警報響了，幾秒後屍潮　alarmHear：警報屍聽到這麼近的聲音就叫（槍聲多遠都叫）
+//   stream：外面慢慢多出來的（幾秒一隻 [一開始, 最後]、最多幾隻）　hordeMore：屍潮來了，再多出幾隻（場上最多：屍潮開始時的數量 + hordeMore，最少 LOOT_STATION.horde.cap）
+export const BLIND = {
+  roam: { small: [8, 12], big: [16, 22] }, alarm: { small: 1, big: 2 }, gunCap: { small: 30, big: 40 },
+  close: 2.5, touch: 0.25, chase: 4, look: [2, 4], wander: [4, 9], wanderDist: [2, 5], wanderSpeed: 0.45, giveUp: 8,
+  extra: { per: 2, cd: 3, cap: 12 }, scream: 1.5, alarmLeft: 20, alarmHear: 6, stream: { gap: [22, 12], cap: 30 }, hordeMore: 12, loudGun: 25,
+};
+export const LOOT_STATION = { time: 180, whistle: 30, depart: 3, gap: [8, 3], cap: 10, first: 12, horde: { gap: 0.6, cap: 24, diff: 2 } };
 
 // 0.86 搜刮站的地圖比一般的站大（往東、往南加大；火車、月台的位置跟每一站一樣），四種照種子抽一種
 //   village 村子：很多小房子，藥、布比較多　factory 工廠：一間大廠房（隔成幾間）＋辦公室，工具箱（零件、砲塔彈藥）多

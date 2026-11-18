@@ -25,6 +25,7 @@ import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stat
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain } from './trainloot.js';
 import { benchUse } from './traincraft.js';
+import { blindZombie, unaware } from './trainblind.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction } from './trainbuild.js';
 import { tradeState } from './traintrade.js';
 import { pickEvent, eventFightWon } from './trainevent.js';
@@ -157,9 +158,9 @@ const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
 
 // 0.90 火車模式：霧屍裡面穿制服的有多少（chance），其中軍人佔多少（soldier；其他是警察）
 export const UNIFORM = { chance: 0.1, soldier: 0.3 };
-export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2, zcop: 1, zsoldier: 1.1 };
-const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35, zcop: 40, zsoldier: 40 }; // 一下咬多少（100 血：被咬 3 下倒地）
-const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3, zcop: 1.2, zsoldier: 1.2 }; // 爬窗戶要幾秒
+export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2, zcop: 1, zsoldier: 1.1, zalarm: 1.5 };
+const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35, zcop: 40, zsoldier: 40, zalarm: 25 }; // 一下咬多少（100 血：被咬 3 下倒地）
+const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3, zcop: 1.2, zsoldier: 1.2, zalarm: 1 }; // 爬窗戶要幾秒
 const LEAP_DEFS = {};
 const GRAB_DEFS = {};
 const HOOK_DEFS = {};
@@ -247,7 +248,7 @@ function walkerSpeed(rng, r) {
 export const SPECIAL_SPEED = 1.1;
 export function speedFor(type, rng, r) {
   const v = baseSpeed(type, rng, r);
-  return type === 'zombie' || type === 'dog' || ENEMIES[type]?.uniform ? v : v * SPECIAL_SPEED;
+  return type === 'zombie' || type === 'dog' || ENEMIES[type]?.uniform || ENEMIES[type]?.alarm ? v : v * SPECIAL_SPEED;
 }
 
 function baseSpeed(type, rng, r) {
@@ -1783,6 +1784,7 @@ export function updateZombie(world, e, dt) {
   }
   if (def.cloak) e.cloaked = cloaked(world, e, def);
   e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? e.zslowMul ?? FLAME.slow.mul : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢（Boss 少一點）
+  if (e.blind && blindZombie(world, e, dt)) return; // 0.91 火車模式：看不到、聽聲音的殭屍（追人的時候交給下面）
   if (e.zstate === 'in') {
     const dec = e.zboss ? null : decoyNear(world, e); // Boss 不理誘餌娃娃
     if (dec) {
@@ -2393,7 +2395,7 @@ function updateTurrets(world, dt) {
     let best = null;
     let bd = TURRET.range;
     for (const e of world.entities) {
-      if (!e.horde || e.dead || e.despawn) continue;
+      if (!e.horde || e.dead || e.despawn || unaware(e)) continue; // 0.91 審查：還沒發現人的殭屍（看不到、聽聲音的）不打
       const d = Math.hypot(e.x - k.x, e.y - k.y);
       if (d < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
         bd = d;
@@ -2422,7 +2424,7 @@ function updateFlame(world, k, owner, dt) {
   const near = [null, null, null]; // 燒得到的小怪、防火屍、Boss
   const nd = [F.range, F.range, F.range];
   for (const e of world.entities) {
-    if (!e.horde || e.dead || e.despawn) continue;
+    if (!e.horde || e.dead || e.despawn || unaware(e)) continue; // 0.91 審查：還沒發現人的殭屍不打
     const d = Math.hypot(e.x - k.x, e.y - k.y);
     const c = e.zboss || e.ot ? 2 : e.fireImmune ? 1 : 0;
     if (d >= nd[c] || !lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;

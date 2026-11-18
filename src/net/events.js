@@ -107,7 +107,9 @@ const S = {
   tturretDry: { x: 'pos', y: 'pos' }, // 火車模式（0.80）：砲塔沒子彈了
   tcraft: { id: 'id', r: 'n' }, // 火車模式（0.79）：工作台做了一個簡易繃帶（0.89：r 第幾個配方，data/trainmelee.js 的 RECIPES）
   taffix: { id: 'id', k: 'n', off: 'bool' }, // 火車模式（0.89）：工作台幫手上的近戰武器加了（off：拿掉了）第 k 種詞條（TAFFIX_KEYS）
-  tbench: { id: 'id' }, // 火車模式（0.89）：在工作台按 E（打開製作畫面）
+  tbench: { id: 'id' },
+  talarm: { go: 'bool', x: 'pos', y: 'pos' }, // 火車模式（0.91）：警報屍開始叫（go：叫完了，屍潮提早來）
+  tlootgo: { left: 'n' }, // 火車模式（0.91）：有人下車了，搜刮站開始倒數 // 火車模式（0.89）：在工作台按 E（打開製作畫面）
   tleft: { id: 'id' }, // 火車模式（0.79）：開車的時候不在車上，被丟在站上
   zover: { won: 'n', round: 'n', train: 'bool' },
   zpts: { id: 'id', n: 'pts' },
