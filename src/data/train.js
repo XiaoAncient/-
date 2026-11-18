@@ -171,6 +171,11 @@ export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', su
 //   hpMul：小 Boss 的生命是那一波殭屍的幾倍；perMate：多一個人多幾成
 //   守住了：零件 parts 個（一般的站 8～12）、一定有一箱砲塔彈藥、每個人一定有第三個（稀有）選項
 //   0.83 終點站（這一段的 Boss 站）：最後一波多一隻大 Boss（巨屍、縫合怪、焚化爐屍、瘋院長），生命是那一波殭屍的 endHpMul 倍
+// 0.84 夜晚（第 7 批）：每三站天黑一次（第 2、5、8 欄；終點站不算）：看得到的範圍剩 view 倍、屍群多 count 倍（開車的那一段也是晚上）
+export const NIGHT = { every: 3, at: 2, view: 0.6, count: 1.2 };
+export function isNight(col, type) {
+  return col % NIGHT.every === NIGHT.at && type !== 'end';
+}
 export const ELITE = { types: ['butcher', 'plague', 'summoner'], hpMul: 8, perMate: 0.5, parts: [20, 30], tammo: 1, endTypes: ['giant', 'stitch', 'burner', 'warden'], endHpMul: 10 };
 
 // ---------- 0.81 商人（第 5 批）：流動商人的火車，用零件買東西 ----------

@@ -2,7 +2,7 @@ import { Rng } from './rng.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { lootTick } from './trainloot.js';
 import { eventChoice, optionOk } from './trainevent.js';
@@ -113,7 +113,7 @@ export function routeMap(seed, seg = 1) {
 export function stationOf(run) {
   const m = routeMap(run.seed, run.seg);
   const n = m.cols[run.col]?.[run.node] ?? m.cols[0][0];
-  return { ...n, col: run.col, node: run.node, misty: run.mist >= run.col };
+  return { ...n, col: run.col, node: run.node, misty: run.mist >= run.col, night: isNight(run.col, n.type) }; // 0.84 夜晚
 }
 
 // 從這一站可以去哪幾站：[{ node, cost, type, name }]
@@ -131,7 +131,7 @@ export function fightOf(run) {
   const base = 2 + Math.floor(Math.max(0, run.col - 1) / 3);
   const extra = st.misty ? ROUTE.misty.diff : 0;
   const diff = (end ? [base + 1, base + 2, base + 2, base + 3] : [base, base + 1, base + 2]).map((d) => d + extra);
-  const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1);
+  const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1) * (isNight(run.col, st.type) ? NIGHT.count : 1); // 0.84 晚上多兩成
   const count = (end ? [10, 12, 14, 16] : TM.count).map((n) => Math.max(1, Math.round(n * mul)));
   return { waves: diff.length, diff, count };
 }

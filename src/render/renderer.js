@@ -2,6 +2,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
+import { NIGHT } from '../data/train.js';
 import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -1099,6 +1100,7 @@ export class Renderer {
     if (!zm) return 1;
     let v = zm.state === 'active' && zm.sp === 'fog' ? SPECIALS.fog.view : 1;
     if (zm.dark > 0) v = Math.min(v, SPECIALS.blackout.view);
+    if (zm.train?.station?.night) v = Math.min(v, NIGHT.view); // 0.84 火車模式的晚上
     return v;
   }
 
@@ -1108,6 +1110,7 @@ export class Renderer {
     if (me && inSewer(this.world, me.x, me.y)) return 'rgba(3, 4, 4, 0.96)'; // 下水道：幾乎全黑
     const zm = this.world.zm;
     if (zm?.dark > 0) return 'rgba(2, 2, 5, 0.95)';
+    if (zm?.train?.station?.night) return 'rgba(2, 3, 9, 0.92)'; // 0.84 火車模式的晚上：很深的藍黑
     if (zm?.state === 'active' && zm.sp === 'fog') return 'rgba(118, 124, 130, 0.93)';
     if (this.world.hs) return LIGHT.heistOutside;
     return LIGHT.outside;

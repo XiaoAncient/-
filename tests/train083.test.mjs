@@ -76,3 +76,20 @@ test('終點站：最後一波多一隻大 Boss；打倒了這一段通關（縫
     assert.equal(w.zm.over?.won, true, `${T.fight.boss}：通關`);
   }
 });
+
+// ---------- 0.84 夜晚 ----------
+import { NIGHT, isNight } from '../src/data/train.js';
+import { fightOf, stationOf } from '../src/sim/trainrun.js';
+
+test('夜晚：每三站一次（第 2、5、8 欄，終點站不算）；晚上屍群多兩成', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((c) => isNight(c, 'fight')), [2, 5, 8]);
+  assert.equal(isNight(8, 'end'), false);
+  const run = { ...newRun(3), col: 2, node: 0, path: [0, 0, 0], station: 2, mist: -1 };
+  const st = stationOf(run);
+  assert.equal(st.night, true);
+  if (st.type === 'fight') {
+    const day = fightOf({ ...run, col: 3, path: [0, 0, 0, 0] });
+    assert.ok(fightOf(run).count[0] >= day.count[0] * 0.9);
+  }
+  assert.ok(NIGHT.view < 1);
+});

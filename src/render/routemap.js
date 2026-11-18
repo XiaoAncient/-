@@ -5,7 +5,7 @@
 import { hash2 } from '../sim/rng.js';
 import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from './trainart.js';
 import { routeMap, nextChoices, nodeName } from '../sim/trainrun.js';
-import { ROUTE } from '../data/train.js';
+import { ROUTE, isNight } from '../data/train.js';
 
 export const RW = 640;
 export const RH = 360;
@@ -206,6 +206,14 @@ function layer(view) {
       else if (c === here[0] + 1) state = 'far';
       badge(b, x, y, n.type, state);
     });
+  });
+  // 0.84 晚上的那幾欄：上面畫一個月亮
+  m.cols.forEach((col, c) => {
+    if (!isNight(c, col[0]?.type)) return;
+    const mx = colX(c);
+    b.shade(mx, 31, 5.2, 5.2, [INK]);
+    b.shade(mx, 31, 4.4, 4.4, ['#e8d890', '#f4e8b0']);
+    b.shade(mx + 2.6, 29.6, 4, 4, [PAPER[4]]);
   });
   const [hx, hy] = nodePos(run, here[0], here[1]);
   trainMark(b, Math.round(hx - 7), Math.round(hy - 24));

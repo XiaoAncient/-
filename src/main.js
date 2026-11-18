@@ -793,7 +793,7 @@ function onTrainStation() {
   else if (world.zm?.train?.event) hud.toast('事件！大家一起投票決定怎麼做（M 打開）', '#f0c070', 4);
   else if (world.zm?.train?.loot) hud.toast(`搜刮站：${st.name}　${LOOT_STATION.time} 秒後火車就走（汽笛響了快回來）。生活車廂下面的門按 E 開；煤袋、木板帶回車上就放下`, '#f0c070', 7);
   else if (st?.type === 'horde') hud.toast(`撐過屍潮了！在${st.name}喘口氣：每個人選一個獎勵，再投票選下一站`, '#7af098', 5);
-  else if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}`, st.misty ? '#ff9a70' : '#f0a070', 4);
+  else if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}${st.night ? '　天黑了：看得比較近，殭屍多兩成' : ''}`, st.misty || st.night ? '#ff9a70' : '#f0a070', 4);
   if (state === 'playing' && !world.player.dead) input.requestLock();
 }
 

@@ -731,7 +731,8 @@ export class Hud {
     const fuel = Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1);
     const gear = g ? `${g.name}${D.crawl ? '' : '速'} ${g.kmh} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : '';
     const parts = `　零件 ${T.run.parts ?? 0}${T.run.tammo ? `　砲塔彈藥 ${T.run.tammo} 箱` : ''}`; // 0.80
-    const wood = `${gear}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}`;
+    const night = T.station?.night ? '　晚上' : ''; // 0.84
+    const wood = `${gear}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
       el.zmPower.textContent = v;
