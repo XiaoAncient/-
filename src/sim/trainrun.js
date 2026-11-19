@@ -8,6 +8,7 @@ import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
 import { eventChoice, optionOk } from './trainevent.js';
+import { passOut, cleanPass, passFuel } from './trainpass.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -158,6 +159,7 @@ export function cleanRun(r) {
   };
   // 0.89 全隊的材料庫
   out.mats = cleanMats(r.mats);
+  out.pass = cleanPass(r.pass); // 0.94 車上的乘客
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
   // 0.80 平車上的砲塔
@@ -186,6 +188,7 @@ export function publicRun(run) {
   return {
     seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, evs: [...(run.evs ?? [])],
     turret: run.turret ? { ...run.turret } : null, mats: { ...(run.mats ?? {}) }, ...(run.drive ? { drive: { ...run.drive } } : {}), ...(run.boards ? { boards: [...run.boards] } : {}),
+    pass: (run.pass ?? []).map((r) => ({ ...r })), // 0.94 車上的乘客
   };
 }
 
@@ -312,7 +315,8 @@ export function trainPhaseTick(world, dt) {
   run.mist = Math.min(run.col + 1, run.mist + 1);
   T.phase = 'depart';
   T.timer = T.loot ? LOOT_STATION.depart : ROUTE.depart;
-  world.events.push({ type: 'tvoted', c, u: same, cost: o.cost, crawl: run.fuel < o.cost, ...(T.loot ? { loot: true } : {}) });
+  const need = Math.round(o.cost * passFuel(world) * 10) / 10; // 0.94 乘客多燒的燃料
+  world.events.push({ type: 'tvoted', c, u: same, cost: need, crawl: run.fuel < need - 1e-6, ...(T.loot ? { loot: true } : {}) });
   if (T.loot) world.events.push({ type: 'twhistle', go: true }); // 搜刮站：汽笛長鳴，快上車
   autoPick(world); // 0.77.1：還沒選獎勵的自動拿子彈（提示放在「開車了」後面，背包滿了才看得到）
 }
@@ -503,7 +507,7 @@ export function nextRun(world) {
   const T = world.zm.train;
   const run = T.run;
   const { drive, ...rest } = publicRun(run);
-  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), boards: boardsOf(world) };
+  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), boards: boardsOf(world), ...passOut(world) };
 }
 
 // 0.88.2 窗戶上還有幾片木板（換世界的時候帶過去：被拆掉的到下一站還是拆掉的）
@@ -544,7 +548,7 @@ export function nextWorldRun(world) {
   if (!world.players.some((p) => !p.dead && !p.downed && !p.result && !(T.loot && !inTrain(p)))) {
     const next = nextRun(world);
     next.skipped = true;
-    const cost = o?.cost ?? 1;
+    const cost = Math.round((o?.cost ?? 1) * passFuel(world) * 10) / 10; // 0.94 乘客多燒的燃料
     if (next.fuel >= cost) next.fuel = Math.round((next.fuel - cost) * 10) / 10;
     else {
       next.fuel = 0;
@@ -552,7 +556,7 @@ export function nextWorldRun(world) {
     }
     return next;
   }
-  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start } };
+  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start }, ...passOut(world) };
 }
 
 // 換站：離開了的人的樣子（照名字；還在的人換站的時候各自帶自己的 personOf）

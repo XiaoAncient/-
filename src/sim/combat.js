@@ -478,7 +478,7 @@ function flyBullet(world, b, step) {
   let dist = wall.hit ? wall.dist : step;
   let target = null;
   for (const o of world.entities) {
-    if (o.id === b.shooter || o.dead || o.hp === undefined || b.through?.includes(o.id)) continue;
+    if (o.id === b.shooter || o.dead || o.hp === undefined || o.tpass || b.through?.includes(o.id)) continue; // 0.94 子彈穿過乘客
     if ((world.zm || world.hs) && o.kind === 'player' && b.shooterKind === 'player' && !(world.zm?.ot?.ff > 0)) continue;
     if (world.hs && o.kind === 'npc' && b.shooterKind === 'npc') continue; // 搶劫模式：警察、保全的子彈穿過其他警察和平民（不會互打、不會打死平民） // 殭屍模式、搶劫模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住；加班回合「公司和諧是不好的」的時候例外）
     // 目標剛好走進子彈所在位置也算命中
@@ -622,6 +622,7 @@ export function fractureChance(d, blast = false) {
 // info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, chip（不怕火的也扣：火焰塔打焚化爐屍）, blast（爆炸）,
 //         ar（命中的結果，見 armorOutcome；近戰、火這些沒有算護甲的是 -1） }
 export function dealDamage(world, target, d, source, def, info = {}) {
+  if (target.tpass) return; // 0.94 火車模式的乘客：只會被殭屍咬（trainpass.js 自己扣）
   if (world.test?.god && target.kind === 'player') d = 0; // 測試房間的「無敵」：照樣算打中（看得到、聽得到），只是不扣血、不流血、不骨折
   // 搶劫模式（0.64）：倒地的人、隊友打不到；幽靈有機會閃過；護甲條先吃掉（heist.js）
   if (world.hs && target.kind === 'player') {
@@ -722,13 +723,13 @@ export function dealDamage(world, target, d, source, def, info = {}) {
     if (target.downed) kill(world, target, source, def, info); // 倒地時再受傷：直接死
     else if (canDown(world, target)) down(world, target, source, def);
     else kill(world, target, source, def, info);
-  } else if (target.kind === 'npc' && d > 0) say(world, target, 'hurt', SAY.hurtChance); // 敵人被打痛了叫一聲
+  } else if (target.kind === 'npc' && d > 0 && !source?.tpass) say(world, target, 'hurt', SAY.hurtChance); // 敵人被打痛了叫一聲
 }
 
 // 敵人打倒了玩家：說一句（解決了！）
 function gloat(world, target, source) {
   const k = source && target.kind === 'player' ? world.byId.get(source.id) : null;
-  if (k && k.kind === 'npc' && !k.dead) say(world, k, 'kill', 0.8);
+  if (k && k.kind === 'npc' && !k.dead && !k.tpass) say(world, k, 'kill', 0.8);
 }
 
 // 很小聲的槍：中彈的人只知道大概從哪裡打來的（方向偏一點、距離不準）

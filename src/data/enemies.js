@@ -434,6 +434,11 @@ export const ENEMIES = {
     name: '平民', civ: true, noLoot: true, hp: 60, radius: 0.3,
     desc: '搶劫模式：銀樓、銀行、百貨公司裡的客人、員工（銀行經理身上有金庫密碼）。看到戴面具的人（或員工區裡的人）會尖叫、跑去報警，幾秒後警報就響；按住 E 把他綁起來就不會報警。殺了要扣錢。',
   },
+  // 0.94 火車模式的避難乘客（不是敵人；AI 在 src/sim/trainpass.js）
+  tpass: {
+    name: '乘客', passenger: true, noLoot: true, hp: 60, radius: 0.3,
+    desc: '火車模式：躲在車站裡的倖存者。按 E 帶他回車上，坐 1～2 站，下車給報酬；在車上的時候有的會幫忙。',
+  },
   // 0.67 特殊警察（第 2、3 波開始，難度越高越早、越多；行為在 src/sim/copspecial.js）。special：哪一種　moveMul：走路速度倍率
   hshield: {
     name: '盾牌特警', human: true, hp: 110, skill: 'normal', noLoot: true, police: true, special: 'shield', moveMul: 0.75,

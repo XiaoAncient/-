@@ -506,6 +506,13 @@ export function findInteractable(world, p) {
   }
   // 搶劫模式（0.64）：贓款袋、門禁卡、鑽頭、珠寶櫃、門禁門、醫療包、彈藥包（heist.js）
   if (world.hs) for (const t of heistTargets(world, p)) consider(t, t.cx, t.cy, t.tx, t.ty, t.range, t.bias ?? 0);
+  // 0.94 火車模式的乘客：躲著的、在等的、跟著人走的（在車上的不用按）
+  if (world.zm?.train) {
+    for (const e of world.entities) {
+      if (!e.tpass || e.dead || e.tpass.s === 'aboard') continue;
+      consider({ kind: 'tpass', id: e.id, x: e.x - 0.5, y: e.y - 0.5, t: e.tpass.t, s: e.tpass.s, lead: e.tpass.lead, dest: e.tpass.dest }, e.x, e.y, -9999, -9999, 1.8);
+    }
+  }
   // 商人：隔著櫃台也能交易
   for (const e of world.entities) {
     if (e.kind === 'merchant') consider({ kind: 'trader', x: e.x - 0.5, y: e.y - 0.5, id: e.id }, e.x, e.y, -9999, -9999, 2.8);

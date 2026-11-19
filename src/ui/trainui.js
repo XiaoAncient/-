@@ -3,6 +3,7 @@
 //   route：路線圖，點下一欄可以去的站就是投票（要等每個人都投了才會走）；rest：休息站的兩個選項；depart：決定了，開車倒數
 //   每一站進到這些階段時自動打開（打完先看獎勵）；M 打開／關掉（ESC 也可以關），關掉之後還是可以在車上走動、補木板、包紮
 //   一律用 textContent 畫字（名字是別人送來的）
+import { passList, passFuel } from '../sim/trainpass.js';
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
 import { ITEMS } from '../data/items.js';
@@ -159,7 +160,7 @@ export class TrainUi {
       const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
       drawRouteMap(this.ctx, {
         run: T.run, choosing: T.phase === 'route' && (!T.loot || T.loot.voteOpen), next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,
-        votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood,
+        votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood, fuelMul: passFuel(world), // 0.94 乘客多燒的燃料
       });
     }
     const title = showShop ? `商人：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件`
@@ -192,7 +193,9 @@ export class TrainUi {
         : voted ? `你投了下一站。${missing.length ? `還有 ${missing.length} 個人沒投` : '大家都投了'}` : '好了！按「選下一站 →」去投票';
     } else {
       const mine = Number.isInteger(T.votes[world.player.id]);
-      status = missing.length ? `${mine ? '你投了。' : ''}還有 ${missing.length} 個人沒投：${missing.map((q) => q.name).join('、')}　（意見不一樣就從大家的票裡抽一張）` : '大家都投了';
+      const pl = passList(world).filter((r) => r.s === 'aboard');
+      const pass = pl.length ? `乘客 ${pl.length} 個：燃料 ×${passFuel(world).toFixed(1)}。` : ''; // 0.94
+      status = pass + (missing.length ? `${mine ? '你投了。' : ''}還有 ${missing.length} 個人沒投：${missing.map((q) => q.name).join('、')}　（意見不一樣就從大家的票裡抽一張）` : '大家都投了');
     }
     if (this.status.textContent !== status) this.status.textContent = status;
   }

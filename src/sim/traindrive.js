@@ -7,6 +7,7 @@
 //   F：把扒在窗戶上、爬到一半的殭屍踹下去（摔在地上幾秒，這段時間被火車甩在後面；重屍踹不動）
 //   燃料：照檔位一邊開一邊燒（有小數）；燒完了只能慢慢開（霧多追近，一段路只算一次）
 //   開到了：phase done、swap（房主、單人測試換到下一站的世界）
+import { passFuel } from './trainpass.js';
 import { DRIVE, ROUTE } from '../data/train.js';
 import { driveOf, nextChoices } from './trainrun.js';
 import { spawnHordeAt, aliveCount } from './zombies.js';
@@ -55,7 +56,7 @@ export function driveTick(world, dt) {
   D.done += step;
   if (D.dist - D.done < 1e-6) D.done = D.dist; // 小數的誤差：最後一步就是開到了
   if (!D.crawl && g.fuel > 0) {
-    run.fuel = Math.max(0, run.fuel - step * (D.cost / D.dist) * g.fuel);
+    run.fuel = Math.max(0, run.fuel - step * (D.cost / D.dist) * g.fuel * passFuel(world)); // 0.94 每一個乘客多燒兩成（司爐反而少一成）
     if (run.fuel <= 1e-6 && D.dist - D.done > 0.5) { // 燃料剛好夠：最後一點點的誤差不算沒燃料
       run.fuel = 0;
       D.crawl = true;

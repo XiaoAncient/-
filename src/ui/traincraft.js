@@ -9,7 +9,8 @@ import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { AFFIXES, affixText } from '../data/affixes.js';
 import { ZOMBIE_MELEE } from '../sim/combat.js';
 import { meleeStats } from '../sim/stats.js';
-import { nearBench, clothOf, slotsOf, missing, costText } from '../sim/traincraft.js';
+import { nearBench, clothOf, slotsOf, missing, costText, affixCost } from '../sim/traincraft.js';
+import { passHas } from '../sim/trainpass.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -85,7 +86,8 @@ export class CraftUi {
       this.close();
       return;
     }
-    const key = JSON.stringify([T.wood, T.run.parts ?? 0, T.run.mats ?? {}, clothOf(p), p.melee?.id ?? null, p.melee?.aff ?? null, p.inv.map((it) => it.id)]);
+    this.smith = passHas(world, 'smith'); // 0.94 鐵匠在車上：詞條便宜三成
+    const key = JSON.stringify([T.wood, T.run.parts ?? 0, T.run.mats ?? {}, clothOf(p), p.melee?.id ?? null, p.melee?.aff ?? null, p.inv.map((it) => it.id), this.smith]);
     if (key === this.key) return;
     this.key = key;
     this.render(T, p);
@@ -130,10 +132,11 @@ export class CraftUi {
       const cards = el('div', 'tc-grid');
       TAFFIX_KEYS.forEach((k, i) => {
         const has = list.some((a) => a.k === k);
-        const miss = missing(T, p, TAFFIX_COST[k]);
+        const need = affixCost(k, this.smith);
+        const miss = missing(T, p, need);
         const full = list.length >= slots;
         const b = el('button', 'tu-card');
-        b.append(el('div', 'tu-card-name', AFFIXES[k].name), el('div', 'tu-card-desc', costText(TAFFIX_COST[k])), el('div', 'tc-fx', AFFIXES[k].text(AFFIXES[k].values[0])));
+        b.append(el('div', 'tu-card-name', AFFIXES[k].name), el('div', 'tu-card-desc', costText(need) + (this.smith ? '（鐵匠便宜三成）' : '')), el('div', 'tc-fx', AFFIXES[k].text(AFFIXES[k].values[0])));
         const why = has ? '已經有了' : full ? '詞條格滿了：先拿掉一條' : miss.length ? `還缺：${miss.join('、')}` : '';
         if (why) b.append(el('div', 'tc-miss', why));
         b.disabled = Boolean(why);

@@ -40,7 +40,7 @@ function heard(world, e) {
   for (const n of world.noises) {
     if (IGNORE.has(n.kind) || n.crouch || n.echo) continue;
     const src = world.byId.get(n.sourceId);
-    if (!src || src.kind !== 'player') continue;
+    if (!src || (src.kind !== 'player' && !(src.tpass && !src.dead))) continue; // 0.94 乘客的腳步、開門聲也聽得到
     const r = n.kind === 'gun' ? Math.min(n.radius, cap) : n.radius;
     const d = Math.hypot(n.x - e.x, n.y - e.y);
     if (d > r) continue;
@@ -56,6 +56,8 @@ function heard(world, e) {
 // 貼在身上的人
 function touching(world, e) {
   for (const p of world.players) if (standing(p) && Math.hypot(p.x - e.x, p.y - e.y) < e.radius + p.radius + BLIND.touch) return p;
+  // 0.94 乘客（躲著的除外）：碰到也會醒
+  for (const q of world.entities) if (q.tpass && !q.dead && q.tpass.s !== 'hide' && Math.hypot(q.x - e.x, q.y - e.y) < e.radius + q.radius + BLIND.touch) return q;
   return null;
 }
 

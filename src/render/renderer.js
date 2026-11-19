@@ -1,3 +1,4 @@
+import { PASS_TYPES } from '../data/trainpass.js';
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
@@ -99,12 +100,16 @@ function lookOf(e, world) {
   if (e.kind !== 'npc') return `pc${colorOf(e.color, 1)}`;
   if (e.type === 'armored' && (e.vestOff || e.vest === 0)) return 'armoredBare'; // 防彈衣被打壞了
   if (e.type === 'civilian') return `civ${Math.abs(e.id) % 4}`; // 搶劫模式的平民：四種便服
+  if (e.type === 'tpass') return `civ${(e.tpass?.t ?? Math.abs(e.id)) % 4}`; // 0.94 火車模式的乘客：便服
   if (e.type === 'guard' && HEIST_LAYOUTS[world?.mapId]?.officers) return 'cop'; // 0.68 警察局值班的是警察
   return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
 }
 
 // 飛行中的投擲物的顏色
 const THROW_COLOR = { frag: '#3e4a2e', smoke: '#8a8c88', flash: '#9a9c8a', molotov: '#4a6a3a', shell: '#5a6a3a', ray: '#9af090', decoy: '#e890b0' };
+
+// 0.94 火車模式的乘客：頭上名字的顏色（照狀態）
+const PASS_TAG = { hide: '#ffd060', wait: '#ffd060', follow: '#9ad08a', aboard: '#d8e4ee' };
 
 // 搶劫模式的特殊警察（0.67）：身上多畫的東西（drawCopGear）
 const COP_GEAR = new Set(['hshield', 'hcloaker', 'htaser']);
@@ -718,6 +723,7 @@ export class Renderer {
 
     // 8) 提示：看得到的 NPC 頭上的 ！／？、聲音漣漪、受擊方向
     for (const e of shown) {
+      if (e.tpass && !e.dead) this.passTag(e, pos(e)); // 0.94 乘客：頭上寫是誰（蓋在黑暗上面，不會被視野裁掉）
       const icon = this.npcIcon(e);
       if (icon) {
         const [x, y] = pos(e);
@@ -2178,6 +2184,11 @@ export class Renderer {
   }
 
   // 火車模式（0.77）：被霧追上的那一站，整個畫面飄著一層霧（一張可以重複貼的霧，跟著時間慢慢飄）
+  // 0.94 火車模式的乘客：頭上寫是誰（躲著、在等：黃；跟著人：綠；車上：白）
+  passTag(e, at) {
+    this.otLabel(PASS_TYPES[e.tpass.t]?.name ?? '乘客', at[0], at[1] - 13, PASS_TAG[e.tpass.s] ?? '#ffd060');
+  }
+
   // 0.93.3 車站、搜刮站：下車的門（生活車廂右下角）門框一閃一閃、門外一個往下的箭頭、上面寫「車門」
   drawTrainDoor(ox, oy) {
     const ctx = this.ctx;

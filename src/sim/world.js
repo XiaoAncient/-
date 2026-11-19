@@ -25,6 +25,7 @@ import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM, trainLeave, trainRejoin } from './zombies.js';
 import { setupTrainLoot } from './trainloot.js';
+import { setupPassengers, updatePassenger } from './trainpass.js';
 import { tmWorld } from './trainmelee.js';
 import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave, heistNpcs } from './heist.js';
 import { updateCivilian } from './stealth.js';
@@ -122,7 +123,10 @@ export function createWorld(seed, custom, opts = {}) {
   }
   // 殭屍模式：沒有一開始就在的敵人、沒有東西可以搜（0.79 火車模式的搜刮站有箱子）
   if (world.zm) {
-    if (world.zm.train) setupTrainLoot(world, gen);
+    if (world.zm.train) {
+      setupTrainLoot(world, gen);
+      setupPassengers(world); // 0.94 車上的乘客、車站裡躲著的人
+    }
     setupRaid(world);
     return world;
   }
@@ -555,6 +559,7 @@ export function stepWorldMulti(world, inputs) {
   for (const e of world.entities) {
     if (e.kind === 'npc' && !e.frozen) { // frozen：測試房間叫出來「站著不動」的敵人
       if (e.horde) updateZombie(world, e, SIM_DT);
+      else if (e.tpass) updatePassenger(world, e, SIM_DT); // 0.94 火車模式的乘客（trainpass.js）
       else if (e.civ) updateCivilian(world, e, SIM_DT); // 搶劫模式的平民（stealth.js）
       else if (e.beast) updateBeast(world, e, SIM_DT);
       else updateNpc(world, e, SIM_DT);

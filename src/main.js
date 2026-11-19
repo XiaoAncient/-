@@ -1,3 +1,4 @@
+import { testPassengers } from './sim/trainpass.js';
 import { createWorld, stepWorld, emptyInput, addPlayer, spawnEnemy } from './sim/world.js';
 import { DOWNED } from './sim/combat.js';
 import { departInsurance, settleInsurance, clearIns, insure, uninsure, insurable, insuredCount, insMax, premium, carried } from './sim/insurance.js';
@@ -2227,6 +2228,7 @@ function runAutotest() {
       if (params.get('tvote') === '1') T.votes[p.id] = T.phase === 'rest' ? 1 : nextChoices(T.run)[0]?.node ?? 0;
     }
     // 0.80 火車模式：tturret=等級 平車上先放一座砲塔（子彈滿的）
+    if (world.zm?.train && (params.get('tpass') || params.get('tpasshide') === '1')) testPassengers(world, (params.get('tpass') ?? '').split(',').filter(Boolean), params.get('tpasshide') === '1'); // 0.94 乘客
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90 });
     // 0.89 火車模式：tmelee=近戰武器 拿在手上（taff=t_sharp,t_long 詞條）；tbench=1 站在工作台旁邊（材料各 3 個、零件 60、布 2），打開製作畫面
     if (world.zm?.train && MELEE[params.get('tmelee')]) {

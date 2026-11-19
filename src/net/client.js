@@ -15,6 +15,7 @@ import { lootState } from '../sim/trainloot.js';
 import { DRIVE, TTURRET } from '../data/train.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
 import { tmDecodeAct, tmDecodeHold, tmDecodeDown } from '../sim/trainmelee.js';
+import { passDecode, passDecodeList } from '../sim/trainpass.js';
 import { ROUTE } from '../data/train.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
@@ -55,6 +56,11 @@ const pos = (v, d, max) => Math.max(-8, Math.min(max + 8, num(v, d)));
 export function createMirror(seed, myId, mapId, run = null) {
   const world = createWorld(seed >>> 0, null, { players: 0, map: cleanMapId(mapId), run });
   world.mirror = true;
+  // 0.94 火車模式的乘客：照房主送來的（自己生的編號跟房主的不一樣）
+  for (const e of world.entities.filter((o) => o.tpass)) {
+    world.entities.splice(world.entities.indexOf(e), 1);
+    world.byId.delete(e.id);
+  }
   world.events.length = 0;
   for (const c of world.containers) {
     c.items = [];
@@ -156,7 +162,6 @@ function applyEntity(world, e, o) {
   }
   e.bagged = dead && o.bb === 1; // 0.75 裝進屍袋了
   if (e.kind === 'npc') {
-    e.horde = Boolean(world.zm); // 殭屍模式、火車模式的敵人都是殭屍（0.93.1：被打倒、被電、往後仰要畫；之前加入的人看不到）
     e.state = o.es === 1 ? 'escort' : o.s === 'c' ? 'combat' : o.s === 'q' ? 'investigate' : 'idle'; // escort（0.75）：正在請人出去
     e.marked = o.tg === 1; // 0.72 被標記了
     // 敵人的種類（外觀）：只接受認得的種類
@@ -167,6 +172,8 @@ function applyEntity(world, e, o) {
       e.beast = Boolean(ENEMIES[type].beast);
       e.radius = ENEMIES[type].radius ?? NPC.radius;
     }
+    e.horde = Boolean(world.zm) && type !== 'tpass'; // 殭屍模式、火車模式的敵人都是殭屍（0.93.1：被打倒、被電、往後仰要畫）；0.94 乘客不是
+    e.tpass = type === 'tpass' ? passDecode(o.tp) : null; // 0.94 火車模式的乘客
     e.bite = o.bt !== undefined ? { t: Math.max(0, num(o.bt)), struck: true } : null;
     e.charge = o.cs === 1 ? { phase: 'windup' } : o.cs === 2 ? { phase: 'run' } : o.cs === 3 ? { phase: 'stun' } : null;
     e.spitW = o.sp === 1 ? {} : null;
@@ -553,6 +560,8 @@ function applyZombies(world, z) {
       T.turretAmmo = Math.max(0, Math.min(TTURRET.cap, int(bv[2], 0)));
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
     }
+    // 0.94 乘客（車上、跟著人、在等的）
+    T.pass = passDecodeList(z.tn[17]);
     // 0.93 開始前的玩法介紹：還有誰沒看完
     const iv = z.tn[16];
     T.intro = Array.isArray(iv) ? { wait: iv.filter((id) => Number.isInteger(id)).slice(0, 8) } : null;

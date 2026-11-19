@@ -285,7 +285,8 @@ export function drawRouteMap(ctx, view) {
       ctx.fillRect(mx - 4, my - 7, 24, 13);
       ctx.fillStyle = '#d8883a';
       ctx.fillRect(mx - 1, my - 3, 5, 5);
-      text(`−${o.cost}`, mx + 6, my - 6, view.fuel >= o.cost ? '#ffb060' : '#ff6a50');
+      const need = Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10; // 0.94 乘客多燒的燃料
+      text(`−${need}`, mx + 6, my - 6, view.fuel >= need ? '#ffb060' : '#ff6a50');
     }
   }
   // 滑鼠指著的站：說明
@@ -305,7 +306,7 @@ export function drawRouteMap(ctx, view) {
           : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]
             : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
               : o.type === 'end' ? [['終點站：四波，守住就通關', '#ff9a70']] : []),
-        [view.fuel >= o.cost ? `燃料 −${o.cost}（中速；慢速一半、快速兩倍）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
+        [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客 ×${view.fuelMul.toFixed(1)}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
       ];
       const w = Math.max(...lines.map(([s]) => ctx.measureText(s).width)) + 14;
       const h = lines.length * 13 + 8;

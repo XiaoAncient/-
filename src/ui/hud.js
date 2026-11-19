@@ -1,3 +1,5 @@
+import { PASS, PASS_TYPES } from '../data/trainpass.js';
+import { passFuel } from '../sim/trainpass.js';
 import { trainIntroWait } from '../sim/trainrun.js';
 import { PLAYER } from '../config.js';
 import { objectives, HS_PHASES, DEP_KINDS, ownSentryNear } from '../sim/heist.js';
@@ -368,6 +370,25 @@ export class Hud {
     apply(value);
   }
 
+  // 0.94 火車模式的乘客：帶走了、在等、上車了、下車了、死了、留在上一站、醫生看病、附近有人喊救命
+  passEvent(ev, world) {
+    const p = world.player;
+    const name = PASS_TYPES[ev.pt]?.name ?? '乘客';
+    const by = world.byId.get(ev.by)?.name ?? '隊友';
+    if (ev.type === 'tpasscry') {
+      if (Math.hypot(ev.x - p.x, ev.y - p.y) > PASS.cry.hint || performance.now() - (this.cryAt ?? -1e9) < 8000) return;
+      this.cryAt = performance.now();
+      this.toast('附近有人小聲喊救命（找到他，按 E 帶他上車）', '#ffd060', 3);
+    } else if (ev.type === 'tpassgo' && ev.by === p.id) this.toast(`${name}跟著你：坐 ${ev.n} 站。你蹲他也蹲（走路殭屍聽得到），帶他回車上`, '#9ad08a', 4);
+    else if (ev.type === 'tpassgo' && ev.first) this.toast(`${by}找到${name}，正帶他回車上`, '#9ad08a', 3);
+    else if (ev.type === 'tpasswait' && ev.by === p.id) this.toast(`${name}在原地等你（再按 E 帶他走）`, '#ffd060', 2.5);
+    else if (ev.type === 'tpasson') this.toast(`${name}上車了（坐 ${ev.n} 站）：${PASS_TYPES[ev.pt]?.help ?? ''}`, '#9ad08a', 4);
+    else if (ev.type === 'tpassoff') this.toast(`${name}在這一站下車：留下${PASS_TYPES[ev.pt]?.giveText ?? '謝禮'}（東西在生活車廂地上）`, '#ffd060', 5);
+    else if (ev.type === 'tpassdie') this.toast(`${name}被殭屍咬死了`, '#ff7a60', 4);
+    else if (ev.type === 'tpasslost') this.toast(`${name}沒上車，留在上一站了`, '#ff9a70', 4);
+    else if (ev.type === 'tpassheal') this.toast(`醫生幫大家看病：回 ${ev.n}% 生命`, '#9ad08a', 3);
+  }
+
   handleEvents(events, world) {
     const p = world.player;
     const crits = new Set(); // 這一批裡被你背刺的人
@@ -453,6 +474,7 @@ export class Hud {
       this.debrisAt = performance.now();
     } else if (ev.type === 'tkick' && ev.id === p.id && ev.heavy) this.toast('太重了，踹不動！', '#ff9a70', 1.5);
     else if (ev.type === 'tintro') this.toast('大家都看完了：第一波快來了，準備守窗戶！', '#9ad08a', 3); // 0.93
+    else if (ev.type.startsWith('tpass')) this.passEvent(ev, world); // 0.94 乘客
     else if (ev.type === 'tmtired' && ev.id === p.id) this.toast('沒力了：揮得慢、不能重擊（停下來喘一下）', '#ff8a70', 1.8); // 0.93 火車模式的近戰
     else if (ev.type === 'tmlost' && ev.id === p.id) this.toast('被打到，蓄力散了', '#ffb070', 0.9);
     else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}${ev.mats ? `、材料 +${ev.mats}` : ''}；每個人選一個獎勵`, '#9ad08a', 3);
@@ -752,7 +774,9 @@ export class Hud {
     const gear = g ? `${g.name}${D.crawl ? '' : '速'} ${g.kmh} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : '';
     const parts = `　零件 ${T.run.parts ?? 0}${T.run.tammo ? `　砲塔彈藥 ${T.run.tammo} 箱` : ''}`; // 0.80
     const night = T.station?.night ? '　晚上' : ''; // 0.84
-    const wood = `${gear}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}`;
+    const pl = (world.mirror ? T.pass : null) ?? world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s !== 'hide').map((o) => o.tpass);
+    const pass = pl.length ? `　乘客：${pl.map((r) => `${PASS_TYPES[r.t]?.name ?? '乘客'}${r.s === 'aboard' ? `（再 ${Math.max(1, r.dest - T.run.station)} 站）` : '（還沒上車）'}`).join('、')}（燃料 ×${passFuel(world).toFixed(1)}）` : ''; // 0.94
+    const wood = `${gear}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
       el.zmPower.textContent = v;
@@ -1229,7 +1253,13 @@ export function promptText(target, world) {
   else if (target.kind === 'hsload') text = `按住 E　用手上這把槍的備用子彈補砲塔（${target.ammo}/${target.max}）`; // 0.72
   else if (target.kind === 'hsfix') text = '按住 E　修好砲塔';
   // 殭屍模式
-  else if (target.kind === 'tlever') { // 0.78 火車模式：換檔的拉桿
+  else if (target.kind === 'tpass') { // 0.94 火車模式的乘客
+    const d = PASS_TYPES[target.t] ?? PASS_TYPES[0];
+    const n = Math.max(1, target.dest - (zm?.train?.run?.station ?? 0));
+    text = target.s === 'follow' && target.lead === p?.id ? `E　叫${d.name}在這裡等（他跟著你走：你蹲他也蹲）`
+      : target.s === 'follow' ? `E　換你帶${d.name}走`
+        : `E　帶${d.name}走：坐 ${n} 站（在車上：${d.help}；下車給：${d.giveText}）`;
+  } else if (target.kind === 'tlever') { // 0.78 火車模式：換檔的拉桿
     const now = DRIVE.gears[target.gear] ?? DRIVE.gears[1];
     const next = DRIVE.gears[(target.gear + 1) % DRIVE.gears.length];
     text = !target.drive ? '換檔的拉桿（開車的時候才能換）' : target.crawl ? '燃料燒完了：只能慢慢開' : target.horde ? '屍潮：鐵軌上都是殭屍，只能慢慢開' : `E　換檔：${now.name} → ${next.name}（${next.kmh} km/h：${next.desc}）`;

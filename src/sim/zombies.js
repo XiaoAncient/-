@@ -1,3 +1,5 @@
+import { passArrive, passHas, passRecHas } from './trainpass.js';
+import { PASS } from '../data/trainpass.js';
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
@@ -319,8 +321,9 @@ export function setupZombies(world, gen = null, run = null) {
   });
   // 0.88.2 火車模式：窗戶上的木板跟著火車走（上一站被拆掉的還是拆掉的）
   if (train && Array.isArray(run?.boards)) {
+    const tech = !run.drive && passRecHas(run, 'tech'); // 0.94 鐵路技師在車上：每到一站木板免費補滿
     windows.forEach((w, i) => {
-      const n = run.boards[i];
+      const n = tech ? 6 : run.boards[i];
       if (Number.isInteger(n) && n >= 0 && n <= 6) world.map.setBlock(w.x, w.y, B.BOARDS_0 + n);
     });
   }
@@ -1010,6 +1013,7 @@ export function updateZombieMode(world, dt, ev0) {
 function tick(world, dt) {
   const zm = world.zm;
   if (zm.over) return;
+  if (zm.train && !zm.train.passIn) passArrive(world); // 0.94 到站：留在上一站的乘客、醫生看病、到了的下車給報酬
   updateBox(world, dt);
   zm.insta = Math.max(0, zm.insta - dt);
   zm.double = Math.max(0, zm.double - dt);
@@ -1910,7 +1914,7 @@ function tear(world, e, def, w, d, dt) {
   const n = boardsAt(world.map.getBlock(w.x, w.y));
   if (n > 0) {
     e.tearT += dt;
-    if (e.tearT >= tearTime(zm.round)) {
+    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1)) { // 0.94 鐵路技師在車上：拆得慢一半
       e.tearT = 0;
       const left = Math.max(0, n - (def.tear ?? 1)); // 重屍一次拆兩片
       world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);

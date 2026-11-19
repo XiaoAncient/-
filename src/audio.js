@@ -605,6 +605,10 @@ export class Sound {
     for (const ev of events) {
       if (ev.type === 'muzzle') this.gunshot(world, ev, p);
       else if (ev.type === 'slash') this.slash(world, ev, p);
+      else if (ev.type === 'tpasscry') this.passVoice(world, ev, p, 'cry'); // 0.94 火車模式的乘客
+      else if (ev.type === 'tpasshurt') this.passVoice(world, ev, p, 'hurt');
+      else if (ev.type === 'tpassdie') this.passVoice(world, ev, p, 'die');
+      else if (ev.type === 'tpasson' || ev.type === 'tpassoff') this.tone({ vol: 1, pan: 0, cutoff: 7000, wet: 0.03 }, 'triangle', 660, 880, 0.18, 0.08, 6000);
       else if (ev.type === 'tmswing') this.tmSwing(world, ev, p); // 0.93 火車模式的近戰
       else if (ev.type === 'tmhit') this.tmHit(world, ev, p);
       else if (ev.type === 'tmshove') this.tmShove(world, ev, p);
@@ -1186,6 +1190,34 @@ export class Sound {
     }
     if (ev.heavy && (ev.cls === 'heavy' || ev.cls === 'massive')) this.tmGrunt(s, ev.cls === 'massive' ? 1.25 : 1);
     else if (ev.cls === 'massive') this.tmGrunt(s, 0.6);
+  }
+
+  // 0.94 乘客的聲音：喊救命（兩個音節，小聲）、被咬（短促）、死掉（拉長往下）。鋸齒波經過兩個共振峰（像人聲）
+  passVoice(world, ev, p, kind) {
+    const s = this.spatial(world, ev.x, ev.y, p, kind === 'cry' ? 12 : 18);
+    if (!s) return;
+    const ctx = this.ctx;
+    const syl = kind === 'cry' ? [[0, 330, 250, 0.22], [0.26, 300, 220, 0.3]] : kind === 'hurt' ? [[0, 420, 300, 0.16]] : [[0, 440, 160, 0.7]];
+    const vol = kind === 'cry' ? 0.07 : kind === 'hurt' ? 0.12 : 0.16;
+    for (const [at, f0, f1, dur] of syl) {
+      const t = ctx.currentTime + at;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      const g = ctx.createGain();
+      this.envelope(g, t, vol * s.vol, 0.03, dur);
+      for (const [f, q] of [[800, 4], [1300, 5]]) {
+        const b = ctx.createBiquadFilter();
+        b.type = 'bandpass';
+        b.frequency.value = f;
+        b.Q.value = q;
+        o.connect(b).connect(g);
+      }
+      g.connect(this.out(s));
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
   }
 
   // 用力的哼聲：鋸齒波（聲帶）經過兩個共振峰，很短

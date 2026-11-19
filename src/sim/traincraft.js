@@ -3,6 +3,8 @@
 //   做好的近戰武器直接拿在手上（原本手上的放進背包，放不下放腳邊）；其他的放進背包
 //   詞條（TAFFIX_COST）：加在手上那把近戰武器上（搜到的 1 格、自己做的 2 格），同一種一把只能一次；拿掉不用錢（不退錢）
 //   連線：加入的人送 craft / affix 給房主（net/host.js），房主照這裡檢查
+import { passHas } from './trainpass.js';
+import { PASS } from '../data/trainpass.js';
 import { tmCancel } from './combat.js';
 import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME } from '../data/trainmelee.js';
 import { TRAIN_PROPS } from '../data/train.js';
@@ -147,11 +149,21 @@ export function trainAffix(world, id, k, off = false) {
   if (list.some((a) => a.k === key)) return say('這把已經有這個詞條了'), false;
   const slots = slotsOf(m.id);
   if (list.length >= slots) return say(`詞條格滿了（${slots} 格）：先拿掉一條`), false;
-  const need = TAFFIX_COST[key];
+  const need = affixNeed(world, key);
   const miss = missing(T, p, need);
   if (miss.length) return say(`不夠：${miss.join('、')}`), false;
   pay(T, p, need);
   m.aff = [...list, { k: key, t: 1 }];
   world.events.push({ type: 'taffix', id: p.id, k });
   return true;
+}
+
+// 0.94 鐵匠在車上：詞條的零件便宜三成（smith：介面照房主送來的乘客名單）
+export function affixCost(key, smith) {
+  const need = TAFFIX_COST[key];
+  if (!need || !smith) return need;
+  return { ...need, parts: Math.ceil((need.parts ?? 0) * PASS.smith) };
+}
+export function affixNeed(world, key) {
+  return affixCost(key, passHas(world, 'smith'));
 }

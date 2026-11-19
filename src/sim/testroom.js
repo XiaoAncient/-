@@ -175,7 +175,7 @@ export function clearBag(p) {
 }
 
 // 主遊戲的敵人（殭屍模式的殭屍另外列）
-export const TEST_ENEMIES = Object.keys(ENEMIES).filter((k) => !ENEMIES[k].horde && !ENEMIES[k].civ); // 平民只有搶劫模式有（AI 在 heist.js）
+export const TEST_ENEMIES = Object.keys(ENEMIES).filter((k) => !ENEMIES[k].horde && !ENEMIES[k].civ && !ENEMIES[k].passenger); // 0.94 火車模式的乘客也不算 // 平民只有搶劫模式有（AI 在 heist.js）
 // 殭屍模式：一般的殭屍、Boss（加班回合的 AI wang 要從「下一回合加班」叫；縫合怪的碎塊是縫合怪打死才有）
 export const TEST_ZOMBIES = Object.keys(HP_MUL);
 export const TEST_BOSSES = [...MINI_BOSSES, ...BIG_BOSSES, FINAL_BOSS];
