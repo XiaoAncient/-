@@ -5,7 +5,10 @@
 //   體力跟跑步同一條：揮刀、重擊、推都花；用完（exhausted）揮得慢、傷害少、不能重擊
 //   打中停一下（頓幀：揮刀的人、被打的殭屍都停）；殭屍被打會愣住（打斷咬人、撲、抓、勾、吐）、往後退；重擊把殭屍打倒在地；Boss 不會愣住、退、倒
 //   武器分輕、中、重、超重（data/trainmelee.js 的 TM_CLASSES、TM_FEEL）：停頓、鏡頭、走路、轉身、揮空、收招都不一樣
-//   只在房主那邊算；加入的人照畫面狀態畫（host.js 的 tm、th、td、tz）
+//   房主那邊算（扣血、推殭屍）；加入的人照畫面狀態畫（host.js 的 tm、th、zd、zp）
+//   0.93.1 加入的人自己的近戰先在自己的電腦上算（tmPredict，net/predict.js）：按下去馬上揮，打中的停頓、刀光、聲音先出來；
+//     扣血、殭屍的反應照樣等房主。房主每一則畫面狀態送自己的完整近戰狀態（tmEncodeFull），收到之後從那裡接著算
+//     每個動作有編號（T.seq）：同一個動作的聲音、刀光只放一次（房主那一份到了就不放）
 import { MELEE } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { TM_MELEE, TM_CLASSES, TM_KINDS, TMELEE_FX, feelOf } from '../data/trainmelee.js';
@@ -25,6 +28,15 @@ const BIG = new Set(['tank']); // 很重的：推不太動、打不倒
 const EZ = ['out', 'inout', 'in'];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const r3 = (v) => Math.round(v * 1000) / 1000;
+const int = (v) => (Number.isInteger(v) ? v : 0);
+
+// 預測（加入的人自己的近戰）：{ time 自己的時鐘, out 預測出來的事件 }；房主那邊是 null
+let G = null;
+const nowOf = (world) => (G ? G.time : world.time);
+function emit(world, ev) {
+  if (G) G.out?.(ev);
+  else world.events.push(ev);
+}
 
 // 刀劃過去的快慢：out 一開始就最快（輕、中）、inout 先慢後快再慢（重）、in 越劃越快（超重、砸地）
 export function easeOf(ez, k) {
@@ -35,8 +47,9 @@ export function easeOf(ez, k) {
 
 // 每個玩家的近戰狀態：act 正在做的動作（揮、推）　hold 按著左鍵（先是輕擊的準備動作，按久了變蓄力）　queued 揮完前按的（揮完接著出）
 //   shoveBuf 剛按了推（等一下下還能推）　shoveCd 推的冷卻　swingDir 下一下從哪邊揮（-1 從右往左）　hs 打中的停頓　lunge 往前踏　rmb 右鍵上一步有沒有按著
+//   seq 動作的編號（每按一下、每揮一下、每推一下 +1；0.93.1 預測用）
 export function tmOf(p) {
-  if (!p.tm) p.tm = { act: null, hold: null, queued: null, shoveBuf: 0, shoveCd: 0, swingDir: -1, lastAct: -9, hs: 0, lunge: null, rmb: false };
+  if (!p.tm) p.tm = { act: null, hold: null, queued: null, shoveBuf: 0, shoveCd: 0, swingDir: -1, lastAct: -9, hs: 0, lunge: null, rmb: false, seq: 0 };
   return p.tm;
 }
 export const tmBoss = (z) => Boolean(z.zboss || z.ot || ENEMIES[z.type]?.boss);
@@ -71,7 +84,7 @@ function spend(world, p, c, delay) {
   p.stamina = Math.max(0, (p.stamina ?? 0) - c);
   p.staminaDelay = Math.max(p.staminaDelay ?? 0, delay * (p.staminaDelayMul ?? 1));
   if (p.stamina <= 0) p.exhausted = true;
-  if (p.exhausted && !was) world.events.push({ type: 'tmtired', id: p.id });
+  if (p.exhausted && !was) emit(world, { type: 'tmtired', id: p.id });
 }
 
 const actLeft = (a) => a.windup + a.strike + a.recover - a.t;
@@ -79,7 +92,7 @@ const actLeft = (a) => a.windup + a.strike + a.recover - a.t;
 // 按下去：馬上開始揮（輕擊的準備動作），按住超過 tap 秒才變成蓄力（不會因為要等放開而慢半拍）
 function beginPress(world, p, t0) {
   const T = tmOf(p);
-  T.hold = { t: t0, c: 0, full: false, release: false, blocked: false, charging: t0 >= TM_MELEE.tap };
+  T.hold = { id: (T.seq = (T.seq ?? 0) + 1), t: t0, c: 0, full: false, release: false, blocked: false, charging: t0 >= TM_MELEE.tap };
   if (t0 < TM_MELEE.tap) startAttack(world, p, false, { pending: true });
 }
 
@@ -90,7 +103,7 @@ function startAttack(world, p, heavy, o = {}) {
   const s = statsOf(p, heavy);
   const type = s.type;
   const tired = Boolean(p.exhausted);
-  if (world.time - T.lastAct > 1.2 && !T.act) T.swingDir = -1; // 停了一陣子：從右往左揮
+  if (nowOf(world) - T.lastAct > 1.2 && !T.act) T.swingDir = -1; // 停了一陣子：從右往左揮
   const dir = T.swingDir;
   if (!o.pending) {
     spend(world, p, s.F.cost * (heavy ? TM_MELEE.heavyCost : 1), s.C.regenDelay * (heavy ? 1.3 : 1));
@@ -102,7 +115,7 @@ function startAttack(world, p, heavy, o = {}) {
   const recover = (s.F.recover ?? s.base.recover) * s.fast * (heavy ? TM_MELEE.heavyRecover : slow);
   const lightArc = (s.F.light === 'thrust' ? s.F.arc ?? s.base.arc : s.base.arc) + s.wideArc;
   T.act = {
-    kind: 'attack', type, heavy, s, t: Math.min(windup, o.elapsed ?? 0), dir, tired, pending: Boolean(o.pending),
+    id: (T.seq = (T.seq ?? 0) + 1), kind: 'attack', type, heavy, s, t: Math.min(windup, o.elapsed ?? 0), dir, tired, pending: Boolean(o.pending),
     windup, strike: strikeTime(type, s.C, heavy, s.H), recover,
     ez: type === 'spin' ? 'inout' : type === 'slam' ? 'in' : type === 'thrust' || type === 'burst' ? 'out' : s.C.ez,
     arc: ((heavy ? (s.H.arc ?? s.base.arc) + s.wideArc : lightArc) * Math.PI) / 180,
@@ -115,6 +128,7 @@ function startAttack(world, p, heavy, o = {}) {
 
 // 揮刀的聲音（很小聲）：蹲著揮跟蹲著走一樣，NPC 不理會
 function swingNoise(world, p, def) {
+  if (G) return; // 預測：聲音（殭屍聽得到的）只在房主那邊
   const n = emitNoise(world, p.x, p.y, def.noise ?? 3, 'swing', p.id);
   if (p.crouching && n) n.crouch = true;
 }
@@ -211,7 +225,7 @@ export function trainMeleeTick(world, p, input, dt) {
       h.c = canFull ? c : Math.min(c, 0.97);
       if (h.c >= 1 && !h.full) {
         h.full = true;
-        world.events.push({ type: 'tmcharged', id: p.id });
+        emit(world, { type: 'tmcharged', id: p.id, hid: h.id ?? 0 });
       }
       if (h.release) {
         T.hold = null;
@@ -235,7 +249,7 @@ function updateAct(world, p, dt) {
       a.a0 = p.angle;
       const L = a.heavy ? a.s.H.lunge ?? 0 : a.s.C.lunge;
       if (L > 0) T.lunge = { vx: (Math.cos(a.a0) * L) / TM_MELEE.lungeTime, vy: (Math.sin(a.a0) * L) / TM_MELEE.lungeTime, t: TM_MELEE.lungeTime };
-      world.events.push({ type: 'tmswing', id: p.id, x: p.x, y: p.y, a0: a.a0, heavy: a.heavy, kind: a.type, cls: a.cls });
+      emit(world, { type: 'tmswing', id: p.id, aid: a.id ?? 0, x: p.x, y: p.y, a0: a.a0, heavy: a.heavy, kind: a.type, cls: a.cls });
     }
     if (a.struck && !a.done) {
       const k = Math.min(1, (a.t - a.windup) / a.strike);
@@ -243,7 +257,7 @@ function updateAct(world, p, dt) {
       a.k = k;
       if (k >= 1) {
         a.done = true;
-        world.events.push({ type: 'tmend', id: p.id, x: p.x, y: p.y, a0: a.a0, dir: a.dir, arc: a.arc, reach: a.reach, kind: a.type, heavy: a.heavy, melee: a.s.inst.id });
+        emit(world, { type: 'tmend', id: p.id, aid: a.id ?? 0, x: p.x, y: p.y, a0: a.a0, dir: a.dir, arc: a.arc, reach: a.reach, kind: a.type, heavy: a.heavy, melee: a.s.inst.id });
         const C = a.s.C;
         if (a.n > 0 && C.hitRecover < 1) a.recover *= C.hitRecover; // 輕的打中：可以馬上接下一下
         if (a.n === 0 && C.missRecover > 1 && a.type !== 'burst') {
@@ -252,7 +266,7 @@ function updateAct(world, p, dt) {
           a.whiff = true;
           const L = Math.min(0.3, 0.5 * (C.missRecover - 1));
           T.lunge = { vx: (Math.cos(a.a0) * L) / 0.18, vy: (Math.sin(a.a0) * L) / 0.18, t: 0.18 };
-          world.events.push({ type: 'tmwhiff', id: p.id, x: p.x, y: p.y, a0: a.a0, cls: a.cls });
+          emit(world, { type: 'tmwhiff', id: p.id, aid: a.id ?? 0, x: p.x, y: p.y, a0: a.a0, cls: a.cls });
         }
       }
     }
@@ -262,7 +276,7 @@ function updateAct(world, p, dt) {
   }
   if (a.t >= a.windup + a.strike + a.recover) {
     T.act = null;
-    T.lastAct = world.time;
+    T.lastAct = nowOf(world);
     const q = T.queued;
     T.queued = null;
     if (q && p.slot === 2 && p.melee) {
@@ -370,7 +384,7 @@ function strikeTick(world, p, a, k0, k1) {
   } else if (a.type === 'slam') {
     const cx = p.x + Math.cos(a.a0) * (H.ahead ?? 1);
     const cy = p.y + Math.sin(a.a0) * (H.ahead ?? 1);
-    world.events.push({ type: 'tmslam', id: p.id, x: cx, y: cy, r: H.radius ?? 1.5 });
+    emit(world, { type: 'tmslam', id: p.id, aid: a.id ?? 0, x: cx, y: cy, r: H.radius ?? 1.5 });
     for (const z of targets(world)) {
       const d = Math.hypot(z.x - cx, z.y - cy);
       if (d - z.radius > (H.radius ?? 1.5)) continue;
@@ -388,7 +402,7 @@ function strikeTick(world, p, a, k0, k1) {
   list.sort((x, y) => x.d - y.d);
   if (a.type === 'burst') {
     const pts = [[r3(p.x), r3(p.y)], ...list.slice(0, Math.min(a.cleave, 8)).map((h) => [r3(h.z.x), r3(h.z.y)])];
-    world.events.push({ type: 'tmburst', id: p.id, x: p.x, y: p.y, a0: a.a0, arc: a.arc, r: p.radius + (H.radius ?? 1.8), pts: pts.length >= 2 ? pts : undefined });
+    emit(world, { type: 'tmburst', id: p.id, aid: a.id ?? 0, x: p.x, y: p.y, a0: a.a0, arc: a.arc, r: p.radius + (H.radius ?? 1.8), pts: pts.length >= 2 ? pts : undefined });
   }
   for (const h of list) {
     if (a.n >= a.cleave) break;
@@ -402,6 +416,14 @@ function applyHit(world, p, z, a, ang, bang) {
   const T = tmOf(p);
   const s = a.s;
   const heavy = a.heavy;
+  if (G) {
+    // 預測：不扣血、殭屍不動；只有停頓、打中幾隻（收招、揮空照這個算），畫面先出來（血、骨頭碎掉的聲音等房主）
+    const hs = (heavy ? s.C.hsHeavy : s.C.hs) * (a.n === 0 ? 1 : a.n === 1 ? 0.5 : 0.25);
+    T.hs = Math.max(T.hs, hs);
+    a.n++;
+    emit(world, { type: 'tmhit', id: z.id, by: p.id, aid: a.id ?? 0, x: z.x, y: z.y, ang, bang, heavy, cls: s.F.cls, snd: s.F.sound, kill: false, gib: false, hs, fl: 0, side: a.dir });
+    return;
+  }
   const crit = isBackstab(world, p, z);
   const mult = crit ? (ENEMIES[z.type]?.boss ? BACKSTAB.boss : s.def.sneak ?? BACKSTAB.mult) : 1;
   const raw = s.def.damage * (heavy ? s.H.mul : 1) * (a.tired && !heavy ? TM_MELEE.tired.dmg : 1) * mult;
@@ -421,7 +443,7 @@ function applyHit(world, p, z, a, ang, bang) {
     z.tmHs = Math.max(z.tmHs ?? 0, hs);
     fl = react(world, p, z, a, ang, hs);
   }
-  world.events.push({ type: 'tmhit', id: z.id, by: p.id, x: z.x, y: z.y, ang, bang, heavy, cls: s.F.cls, snd: s.F.sound, kill, gib: Boolean(z.gibbed), hs, fl, side: a.dir });
+  world.events.push({ type: 'tmhit', id: z.id, by: p.id, aid: a.id ?? 0, x: z.x, y: z.y, ang, bang, heavy, cls: s.F.cls, snd: s.F.sound, kill, gib: Boolean(z.gibbed), hs, fl, side: a.dir });
 }
 
 // 打斷：這一口咬不下去，正要撲、抓、勾、吐的也停下來（等一下才能再來）
@@ -539,7 +561,7 @@ function startShove(world, p) {
   T.hold = null;
   T.queued = null;
   T.lunge = null;
-  T.act = { kind: 'shove', t: 0, windup: S.windup, strike: S.strike, recover: S.recover, a0: p.angle, struck: false, done: false, weak, type: 'sweep', dir: 1, arc: (S.arc * Math.PI) / 180, reach: p.radius + S.reach, ez: 'out', heavy: false, cls: 'medium', k: 0 };
+  T.act = { id: (T.seq = (T.seq ?? 0) + 1), kind: 'shove', t: 0, windup: S.windup, strike: S.strike, recover: S.recover, a0: p.angle, struck: false, done: false, weak, type: 'sweep', dir: 1, arc: (S.arc * Math.PI) / 180, reach: p.radius + S.reach, ez: 'out', heavy: false, cls: 'medium', k: 0 };
   T.shoveCd = S.cd;
   return true;
 }
@@ -554,6 +576,8 @@ function shoveStrike(world, p, a) {
     if (!g) continue;
     if (Math.abs(angleDiff(g.ang, a.a0)) > (S.arc / 2) * DEG && g.d > p.radius + z.radius + 0.3) continue;
     if (tmBoss(z)) continue; // Boss 推不動
+    n++;
+    if (G) continue; // 預測：只算推到幾隻（殭屍等房主推）
     const big = BIG.has(z.type);
     const weak = a.weak ? 0.5 : 1;
     const push = (big ? S.bigPush : S.push) * weak;
@@ -562,11 +586,10 @@ function shoveStrike(world, p, a) {
     z.zstunUntil = Math.max(z.zstunUntil ?? 0, now + 0.03 + st);
     knock(world, z, g.ang, push);
     z.tmHs = Math.max(z.tmHs ?? 0, 0.03);
-    n++;
     if (n <= 8) world.events.push({ type: 'tmpush', x: z.x, y: z.y });
   }
   if (n) T.hs = Math.max(T.hs, 0.03);
-  world.events.push({ type: 'tmshove', id: p.id, x: p.x, y: p.y, a0: a.a0, n, weak: Boolean(a.weak) });
+  emit(world, { type: 'tmshove', id: p.id, aid: a.id ?? 0, x: p.x, y: p.y, a0: a.a0, n, weak: Boolean(a.weak) });
 }
 
 // ---------- 殭屍那邊（zombies.js 的 updateZombie 一開始呼叫；回傳 true：這一步不動） ----------
@@ -690,4 +713,81 @@ export function tmDecodeHold(v) {
 export function tmDecodeDown(v) {
   if (!Array.isArray(v) || v.length < 3) return null;
   return { left: num(v[0], 0, 10), a: num(v[1], -10, 10), up: num(v[2], 0, TM_MELEE.getUp) };
+}
+
+// ---------- 0.93.1 加入的人自己先揮（net/predict.js） ----------
+// 自己的完整近戰狀態（只送給自己）：[編號, 停頓, 下一下的方向, 上一個動作過了幾秒, 推的緩衝, 推的冷卻, 右鍵, 按著左鍵, 揮完接著出, 正在做的動作, 往前踏]
+//   按著左鍵：[編號, 按了幾秒, 蓄了幾成, 旗標（1 滿了、2 體力不夠、4 在蓄力、8 放開了）]　揮完接著出：[按了幾秒, 放開了]
+//   動作：[編號, 推?, 重擊?, 樣子, t, 準備, 劃過去, 收招, 面向, 方向, 角度, 距離, 打幾隻, 旗標（1 還沒放開、2 揮空、4 揮下去了、8 劃完了、16 沒力、32 沒力的推）, 快慢, 劃到哪, 打中幾隻, 打中的殭屍]
+//   往前踏：[vx, vy, 還有幾秒]
+//   時間不四捨五入（只送給自己一個人）：接著算的時候跟自己先算的一步都不差，畫面才不會跳一下
+export function tmEncodeFull(T, now) {
+  const h = T.hold;
+  const q = T.queued;
+  const a = T.act;
+  const L = T.lunge;
+  return [
+    T.seq ?? 0, Math.max(0, T.hs), T.swingDir > 0 ? 1 : -1, r3(clamp(now - T.lastAct, 0, 9)), Math.max(0, T.shoveBuf), Math.max(0, T.shoveCd), T.rmb ? 1 : 0,
+    h ? [h.id ?? 0, h.t, h.c, (h.full ? 1 : 0) | (h.blocked ? 2 : 0) | (h.charging ? 4 : 0) | (h.release ? 8 : 0)] : 0,
+    q ? [q.t, q.released ? 1 : 0] : 0,
+    a
+      ? [
+          a.id ?? 0, a.kind === 'shove' ? 1 : 0, a.heavy ? 1 : 0, Math.max(0, TM_KINDS.indexOf(a.type)), a.t, a.windup, a.strike, a.recover, a.a0, a.dir > 0 ? 1 : -1, a.arc, a.reach, a.cleave ?? 1,
+          (a.pending ? 1 : 0) | (a.whiff ? 2 : 0) | (a.struck ? 4 : 0) | (a.done ? 8 : 0) | (a.tired ? 16 : 0) | (a.weak ? 32 : 0), Math.max(0, EZ.indexOf(a.ez)), a.k ?? 0, a.n ?? 0, a.hit ? [...a.hit].slice(0, 16) : [],
+        ]
+      : 0,
+    L ? [L.vx, L.vy, L.t] : 0,
+  ];
+}
+
+// 收到自己的完整狀態：變回可以接著算的樣子（壞掉的就當沒有）。p：自己（手上那把近戰、詞條：重算這一下的數值）
+export function tmDecodeFull(v, p) {
+  if (!Array.isArray(v) || v.length < 11) return null;
+  const T = {
+    act: null, hold: null, queued: null, shoveBuf: num(v[4], 0, 1), shoveCd: num(v[5], 0, 5), swingDir: v[2] > 0 ? 1 : -1,
+    lastAct: -num(v[3], 0, 9, 9), hs: num(v[1], 0, 2), lunge: null, rmb: v[6] === 1, seq: Math.max(0, int(v[0])),
+  };
+  const h = v[7];
+  if (Array.isArray(h) && h.length >= 4) {
+    const f = num(h[3], 0, 15);
+    T.hold = { id: int(h[0]), t: num(h[1], 0, 60), c: num(h[2], 0, 1), full: (f & 1) !== 0, blocked: (f & 2) !== 0, charging: (f & 4) !== 0, release: (f & 8) !== 0 };
+  }
+  const q = v[8];
+  if (Array.isArray(q) && q.length >= 2) T.queued = { t: num(q[0], 0, 60), released: q[1] === 1 };
+  const a = v[9];
+  if (Array.isArray(a) && a.length >= 18) {
+    const f = num(a[13], 0, 63);
+    const windup = num(a[5], 0, 3);
+    const strike = num(a[6], 0.01, 1, 0.08);
+    const recover = num(a[7], 0, 6);
+    const base = {
+      id: int(a[0]), heavy: a[2] === 1, t: num(a[4], 0, windup + strike + recover), windup, strike, recover, a0: num(a[8], -10, 10), dir: a[9] > 0 ? 1 : -1,
+      arc: num(a[10], 0, TAU), reach: num(a[11], 0, 6, 1), ez: EZ[num(a[14], 0, 2)] ?? 'out', k: num(a[15], 0, 1), struck: (f & 4) !== 0, done: (f & 8) !== 0,
+    };
+    if (a[1] === 1) T.act = { ...base, kind: 'shove', type: 'sweep', weak: (f & 32) !== 0, cls: 'medium', heavy: false };
+    else if (p?.melee && Object.hasOwn(MELEE, p.melee.id)) {
+      const s = statsOf(p, base.heavy);
+      T.act = {
+        ...base, kind: 'attack', type: TM_KINDS[num(a[3], 0, TM_KINDS.length - 1)] ?? 'sweep', s, cls: s.F.cls,
+        cleave: Math.max(1, Math.min(16, int(a[12]) || 1)), pending: (f & 1) !== 0, whiff: (f & 2) !== 0, tired: (f & 16) !== 0,
+        n: Math.max(0, Math.min(64, int(a[16]))), hit: new Set(Array.isArray(a[17]) ? a[17].filter(Number.isInteger).slice(0, 16) : []),
+      };
+    }
+  }
+  const L = v[10];
+  if (Array.isArray(L) && L.length >= 3) T.lunge = { vx: num(L[0], -40, 40), vy: num(L[1], -40, 40), t: num(L[2], 0, 1) };
+  return T;
+}
+
+// 自己的近戰先算一步（加入的人；房主那邊照常用 trainMeleeTick）：不扣血、不推殭屍、殭屍聽不到。out(ev)：算出來的事件（畫面、聲音先放）
+//   p.tmClock：自己的時鐘（收到房主的狀態時從 0 開始，揮完多久從左邊揮回來用）
+export function tmPredict(world, p, input, dt, out) {
+  const g = { time: p.tmClock ?? 0, out };
+  G = g;
+  try {
+    trainMeleeTick(world, p, input, dt);
+  } finally {
+    G = null;
+  }
+  p.tmClock = g.time + dt;
 }

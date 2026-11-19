@@ -31,15 +31,15 @@ const S = {
   swing: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang' },
   hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', fire: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?', tur: 'bool', ar: 'ar', tm: 'bool' }, // ar：命中的結果（0.61）；tm：0.93 火車模式的近戰（血、刀光另外畫）
   // 0.93 火車模式的近戰：揮出去、揮完（刀光）、打中、重的揮空、推、被推的、砸地、放電、蓄滿了、沒力了
-  tmswing: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', heavy: 'bool', kind: 'tmKind', cls: 'tmCls' },
-  tmend: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', dir: 'sign', arc: 'arc', reach: 'len', kind: 'tmKind', heavy: 'bool', melee: 'melee' },
-  tmhit: { id: 'id', by: 'id', x: 'pos', y: 'pos', ang: 'ang', bang: 'ang', heavy: 'bool', cls: 'tmCls', snd: 'tmSnd', kill: 'bool', gib: 'bool', hs: 'secs', fl: 'secs', side: 'sign' },
-  tmwhiff: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', cls: 'tmCls' },
-  tmshove: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', n: 'n', weak: 'bool' },
+  tmswing: { id: 'id', aid: 'seq', x: 'pos', y: 'pos', a0: 'ang', heavy: 'bool', kind: 'tmKind', cls: 'tmCls' },
+  tmend: { id: 'id', aid: 'seq', x: 'pos', y: 'pos', a0: 'ang', dir: 'sign', arc: 'arc', reach: 'len', kind: 'tmKind', heavy: 'bool', melee: 'melee' },
+  tmhit: { id: 'id', by: 'id', aid: 'seq', x: 'pos', y: 'pos', ang: 'ang', bang: 'ang', heavy: 'bool', cls: 'tmCls', snd: 'tmSnd', kill: 'bool', gib: 'bool', hs: 'secs', fl: 'secs', side: 'sign' },
+  tmwhiff: { id: 'id', aid: 'seq', x: 'pos', y: 'pos', a0: 'ang', cls: 'tmCls' },
+  tmshove: { id: 'id', aid: 'seq', x: 'pos', y: 'pos', a0: 'ang', n: 'n', weak: 'bool' },
   tmpush: { x: 'pos', y: 'pos' },
-  tmslam: { id: 'id', x: 'pos', y: 'pos', r: 'len' },
-  tmburst: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', arc: 'arc', r: 'len', pts: 'path?' },
-  tmcharged: { id: 'id' },
+  tmslam: { id: 'id', aid: 'seq', x: 'pos', y: 'pos', r: 'len' },
+  tmburst: { id: 'id', aid: 'seq', x: 'pos', y: 'pos', a0: 'ang', arc: 'arc', r: 'len', pts: 'path?' },
+  tmcharged: { id: 'id', hid: 'seq' }, // hid：第幾次按（0.93.1 自己先算過的不要再放）
   tmtired: { id: 'id' },
   tmlost: { id: 'id' }, // 被殭屍打到，蓄到一半的力散了
   tintro: {}, // 0.93 大家都看完玩法介紹了（第一波開始倒數）
@@ -300,6 +300,8 @@ function field(kind, v, size) {
       return typeof v === 'string' && TM_SOUNDS.includes(v) ? v : 'blunt';
     case 'sign':
       return v === -1 ? -1 : 1;
+    case 'seq':
+      return Number.isInteger(v) && v >= 0 && v < 2 ** 31 ? v : -1; // 0.93.1 近戰動作的編號
     case 'arc':
       return isNum(v) ? clamp(v, 0, Math.PI * 2) : Math.PI / 2;
     case 'len':

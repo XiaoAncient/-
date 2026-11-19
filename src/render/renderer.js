@@ -183,7 +183,7 @@ export class Renderer {
         const quiet = ev.sup || ev.bow || (Number.isFinite(ev.noise) && ev.noise <= QUIET_SHOT); // 消音的槍、弓：沒有火光（和 effects.js 一樣）
         if (!quiet && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 70, r: 3.2, a: 0.45 });
       } else if (ev.type === 'hit' && ev.id > 0 && !ev.fire) this.animState(ev.id).hitAt = now;
-      else if (ev.type === 'tmhit' && ev.id > 0) Object.assign(this.animState(ev.id), { tmHitAt: now, tmFl: ev.fl, tmAng: ev.ang, tmSide: ev.side });
+      else if (ev.type === 'tmhit' && ev.id > 0 && !ev.pred) Object.assign(this.animState(ev.id), { tmHitAt: now, tmFl: ev.fl, tmAng: ev.ang, tmSide: ev.side });
       else if (ev.type === 'explode' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 320, r: Math.max(3, Math.min(10, (ev.radius ?? 3) * 1.5)), a: 0.75 });
     }
     if (this.lights.length > 48) this.lights.splice(0, this.lights.length - 48);

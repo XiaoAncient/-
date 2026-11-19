@@ -198,24 +198,25 @@ export class Effects {
         // ---- 0.93 火車模式的近戰 ----
         case 'tmhit': {
           // 血往打的方向噴（重擊、打死更多）；自己打中的：鏡頭往打的方向推（照武器的輕重），重的畫面震
+          //   0.93.1 加入的人自己先算的（pred）：先推鏡頭、冒火花；房主確認的那一份（dup）：只噴血
           const C = TM_CLASSES[ev.cls] ?? TM_CLASSES.medium;
           const w = { light: 1, medium: 1.6, heavy: 2.2, massive: 3 }[ev.cls] ?? 1.6;
-          if (ev.snd === 'zap') this.sparks(ev.x, ev.y, 10, [160, 220, 255]);
-          if (ev.snd === 'fire') this.sparks(ev.x, ev.y, 8, [255, 160, 60]);
-          if (this.settings.gore) {
+          if (ev.snd === 'zap' && !ev.dup) this.sparks(ev.x, ev.y, 10, [160, 220, 255]);
+          if (ev.snd === 'fire' && !ev.dup) this.sparks(ev.x, ev.y, 8, [255, 160, 60]);
+          if (this.settings.gore && !ev.pred) {
             this.spray(ev.x, ev.y, ev.bang, Math.round((ev.heavy ? 14 : 6) + w * (ev.heavy ? 4 : 3) + (ev.kill ? 10 : 0)), 3.5 + w * 1.2 + (ev.heavy ? 2 : 0), ev.heavy ? 0.45 : 0.6);
             for (let i = 0; i < (ev.heavy ? 3 : 1); i++) {
               const d = rand(0.15, 0.9);
               this.decals.push({ x: ev.x + Math.cos(ev.bang) * d, y: ev.y + Math.sin(ev.bang) * d, r: rand(1.5, 3), a: 0.5 });
             }
           }
-          if (ev.by === p.id && this.settings.shake) {
+          if (ev.by === p.id && this.settings.shake && !ev.dup) {
             const k = (ev.heavy ? C.kickHeavy : C.kick) * (ev.kill ? 1.3 : 1);
             this.kick.x -= Math.cos(ev.ang) * k;
             this.kick.y -= Math.sin(ev.ang) * k;
             if (C.trauma) this.trauma = Math.min(1, this.trauma + C.trauma * (ev.heavy ? 1.5 : 1));
           }
-          if (C.trauma && ev.heavy) this.burst(ev.x, ev.y, 6, [150, 140, 122], 2.5, 0.5);
+          if (C.trauma && ev.heavy && !ev.pred) this.burst(ev.x, ev.y, 6, [150, 140, 122], 2.5, 0.5);
           break;
         }
         case 'tmswing':

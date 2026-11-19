@@ -1212,9 +1212,25 @@ export class Sound {
   }
 
   // 打中：照武器分聲音（刀刃、戳、劈、木頭、鈍器、鐵器、電、火）；重擊比較大聲、比較低；打死多一聲骨頭碎掉；打爛
+  //   0.93.1 加入的人自己先算的（pred）：先放打中的聲音；房主確認的那一份（dup）：只補打死、打爛的聲音
   tmHit(world, ev, p) {
     const s = this.tmS(world, ev.x, ev.y, p, ev.by === p.id || ev.id === p.id, 18);
     if (!s) return;
+    if (!ev.dup) this.tmHitBase(s, ev);
+    if (ev.pred) return;
+    const v = s.vol;
+    if (ev.kill) {
+      this.noise2(s, { dur: 0.06, vol: 0.35, filter: 'bandpass', freq: 1500, q: 2, at: 0.02 });
+      this.tone(s, 'sine', 85, 40, 0.16, 0.4 * v, 400, 0.01);
+    }
+    if (ev.gib) {
+      this.noise2(s, { dur: 0.28, vol: 0.6, filter: 'lowpass', freq: 520, at: 0.01 });
+      for (let i = 0; i < 4; i++) this.noise2(s, { dur: 0.04, vol: 0.25, filter: 'lowpass', freq: 900, at: rnd(0.05, 0.3) });
+    }
+  }
+
+  // 打中的那一聲（照武器）
+  tmHitBase(s, ev) {
     const h = ev.heavy ? 1.35 : 1;
     const low = ev.heavy ? 0.8 : 1;
     const v = s.vol;
@@ -1263,14 +1279,6 @@ export class Sound {
         break;
       default:
         flesh(0.5, 800, 0.1);
-    }
-    if (ev.kill) {
-      this.noise2(s, { dur: 0.06, vol: 0.35, filter: 'bandpass', freq: 1500, q: 2, at: 0.02 });
-      this.tone(s, 'sine', 85, 40, 0.16, 0.4 * v, 400, 0.01);
-    }
-    if (ev.gib) {
-      this.noise2(s, { dur: 0.28, vol: 0.6, filter: 'lowpass', freq: 520, at: 0.01 });
-      for (let i = 0; i < 4; i++) this.noise2(s, { dur: 0.04, vol: 0.25, filter: 'lowpass', freq: 900, at: rnd(0.05, 0.3) });
     }
   }
 

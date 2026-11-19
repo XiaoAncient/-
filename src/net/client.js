@@ -156,6 +156,7 @@ function applyEntity(world, e, o) {
   }
   e.bagged = dead && o.bb === 1; // 0.75 裝進屍袋了
   if (e.kind === 'npc') {
+    e.horde = Boolean(world.zm); // 殭屍模式、火車模式的敵人都是殭屍（0.93.1：被打倒、被電、往後仰要畫；之前加入的人看不到）
     e.state = o.es === 1 ? 'escort' : o.s === 'c' ? 'combat' : o.s === 'q' ? 'investigate' : 'idle'; // escort（0.75）：正在請人出去
     e.marked = o.tg === 1; // 0.72 被標記了
     // 敵人的種類（外觀）：只接受認得的種類
@@ -245,6 +246,7 @@ function applyMe(world, me) {
   p.staminaRegenMul = Math.max(0.1, Math.min(5, num(me.rm, 1)));
   p.staminaDelayMul = Math.max(0, Math.min(3, num(me.dm, 1)));
   p.staminaDelay = Math.max(0, Math.min(10, num(me.sd, 0)));
+  world.tmFull = Array.isArray(me.tmx) ? me.tmx : null; // 0.93.1 火車模式：自己的完整近戰狀態（自己先揮，net/predict.js 從這裡接著算）
   p.looting = Number.isInteger(me.lt) ? me.lt : null;
   p.extractT = num(me.et);
   p.extractId = typeof me.ei === 'string' ? me.ei : null;

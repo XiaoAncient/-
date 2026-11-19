@@ -1672,7 +1672,8 @@ function updateGuide(dt, uiOpen) {
 
 // 畫面、音效、介面各自取用這一幀的遊戲事件
 function dispatchEvents() {
-  const events = world.events.splice(0);
+  let events = world.events.splice(0);
+  if (mode === 'net' && world.mirror && world.zm?.train) events = predictor.filter(world, events); // 0.93.1 自己先揮過的：房主那一份不要再放
   for (const ev of events) {
     if (ev.type === 'ui') handleUi(ev);
     else if (ev.type === 'tbench' && ev.id === world.player.id && state === 'playing') {

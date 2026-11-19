@@ -28,7 +28,7 @@ import { leftBehind, inTrain } from '../sim/trainloot.js';
 import { trainBuy } from '../sim/traintrade.js';
 import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
-import { tmEncodeAct, tmEncodeHold, tmEncodeDown } from '../sim/trainmelee.js';
+import { tmEncodeAct, tmEncodeHold, tmEncodeDown, tmEncodeFull } from '../sim/trainmelee.js';
 import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec, trainIntroStart, trainIntroDone, trainIntroWait } from '../sim/trainrun.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
@@ -855,6 +855,7 @@ export class GameHost {
     };
     if (p.dead) me.dt = r3(p.deathTime);
     if (sess.ackIn >= 0) me.aq = sess.ackIn; // 處理到他的第幾個輸入（他那邊自己的角色先動，靠這個對齊）
+    if (this.world.zm?.train && p.tm) me.tmx = tmEncodeFull(p.tm, this.world.time); // 0.93.1 自己的完整近戰狀態（他那邊自己先揮，收到之後從這裡接著算）
     // 走路、體力的倍率（自己的角色先動要用，和房主同一套才算得準）：踩在酸液裡還剩幾秒、耐力、健身角、體力回復的延遲
     if (p.zslow > this.world.time) me.zs = r3(p.zslow - this.world.time);
     if ((p.sprintMul ?? 1) !== 1) me.sm = p.sprintMul;
