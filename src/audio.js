@@ -582,6 +582,7 @@ export class Sound {
 
   handle(events, world) {
     if (!this.ctx) return;
+    this.tmHits = 0; // 0.93.2 這一幀放了幾個近戰打中的聲音
     const p = world.viewer ?? world.player; // 觀戰中：聽正在看的人聽到的
     if (!p) return;
     if (!world.safehouse) {
@@ -1216,6 +1217,7 @@ export class Sound {
   tmHit(world, ev, p) {
     const s = this.tmS(world, ev.x, ev.y, p, ev.by === p.id || ev.id === p.id, 18);
     if (!s) return;
+    if (++this.tmHits > 5) return; // 0.93.2 同一幀最多 5 個（一下打到一大群：聲音不會爆掉）
     if (!ev.dup) this.tmHitBase(s, ev);
     if (ev.pred) return;
     const v = s.vol;

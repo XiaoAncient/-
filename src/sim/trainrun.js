@@ -578,7 +578,7 @@ export function trainIntroStart(world) {
 // 某個人看完了（按了「開始」）
 export function trainIntroDone(world, id) {
   const T = world.zm?.train;
-  if (!T?.intro || T.intro.done.includes(id) || !world.players.some((p) => p.id === id)) return false;
+  if (!Array.isArray(T?.intro?.done) || T.intro.done.includes(id) || !world.players.some((p) => p.id === id)) return false; // 0.93.2 加入的人的畫面（只有 wait）：不算
   T.intro.done.push(id);
   return true;
 }

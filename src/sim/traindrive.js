@@ -185,16 +185,26 @@ export function trainKick(world, p) {
     return false;
   }
   p.kickAt = world.time + DRIVE.kick.cd;
+  // 0.93.2 踹得動的優先（跟 kickTarget 一樣）；只有重屍的話才是「太重了」
   let best = null;
   let bd = Infinity;
+  let big = null;
+  let bb = Infinity;
   for (const e of world.entities) {
     if (!e.horde || e.dead || e.despawn || (e.zstate !== 'tear' && e.zstate !== 'climb')) continue;
     const d = Math.hypot(e.x - p.x, e.y - p.y);
-    if (d <= DRIVE.kick.range && d < bd) {
+    if (d > DRIVE.kick.range) continue;
+    if (DRIVE.kick.heavy.includes(e.type)) {
+      if (d < bb) {
+        big = e;
+        bb = d;
+      }
+    } else if (d < bd) {
       best = e;
       bd = d;
     }
   }
+  if (!best) best = big;
   const heavy = Boolean(best && DRIVE.kick.heavy.includes(best.type));
   world.events.push({ type: 'tkick', id: p.id, x: p.x, y: p.y, hit: Boolean(best), heavy });
   if (!best || heavy) return false;

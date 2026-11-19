@@ -223,7 +223,7 @@ const trainUi = new TrainUi(stage, {
 const trainIntro = new TrainIntro(stage, {
   onDone: () => {
     if (!world.zm?.train) return;
-    if (mode === 'net' && net) net.sendIntro();
+    if (mode === 'net') net?.sendIntro(); // 0.93.2 斷線了：不用送
     else trainIntroDone(world, world.player.id);
     sound.ui('ok');
     if (!world.player.dead && state === 'playing') input.requestLock();

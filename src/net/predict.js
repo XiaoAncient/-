@@ -52,9 +52,8 @@ function step(world, p, inp, out) {
   p.aiming = inp.aiming && !p.using && !aimIsShove(world, p);
   if (tm) {
     const T = tmOf(p);
-    const rmb = inp.aiming && aimIsShove(world, p);
-    if (rmb && !T.rmb) tmShovePress(p);
-    T.rmb = rmb;
+    if (inp.aiming && !T.rmb && aimIsShove(world, p)) tmShovePress(p);
+    T.rmb = inp.aiming;
   }
   if (inp.crouchPressed) p.crouching = !p.crouching;
   if (tm && inp.throw === 'smoke' && !(world.zm.train.phase === 'drive' && maybeKick(world, p))) tmShovePress(p);

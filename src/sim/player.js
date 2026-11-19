@@ -106,9 +106,8 @@ export function updatePlayer(world, p, rawInput, dt) {
   p.aiming = input.aiming && !p.using && !aimIsShove(world, p);
   if (tmOn) {
     const T = tmOf(p);
-    const rmb = input.aiming && aimIsShove(world, p);
-    if (rmb && !T.rmb) tmShovePress(p); // 拿著近戰按右鍵：推
-    T.rmb = rmb;
+    if (input.aiming && !T.rmb && aimIsShove(world, p)) tmShovePress(p); // 拿著近戰「按下」右鍵：推（0.93.2：按著右鍵換成近戰不算）
+    T.rmb = input.aiming;
   }
   if (input.crouchPressed) p.crouching = !p.crouching;
   if (input.slot === 3) {

@@ -18,8 +18,9 @@ import { lineClear, angleDiff } from './visibility.js';
 import { moveCircle } from './collision.js';
 import { meleeStats } from './stats.js';
 import { dealDamage, isBackstab, BACKSTAB, ZOMBIE_MELEE, throughBoards, tmCancel } from './combat.js';
-import { roundHp } from './zombies.js';
+import { roundHp, releaseGrab, releaseHook } from './zombies.js';
 import { emitNoise } from './noise.js';
+import { cancelUse } from './medical.js';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -47,7 +48,7 @@ export function easeOf(ez, k) {
 
 // 每個玩家的近戰狀態：act 正在做的動作（揮、推）　hold 按著左鍵（先是輕擊的準備動作，按久了變蓄力）　queued 揮完前按的（揮完接著出）
 //   shoveBuf 剛按了推（等一下下還能推）　shoveCd 推的冷卻　swingDir 下一下從哪邊揮（-1 從右往左）　hs 打中的停頓　lunge 往前踏　rmb 右鍵上一步有沒有按著
-//   seq 動作的編號（每按一下、每揮一下、每推一下 +1；0.93.1 預測用）
+//   seq 動作的編號（每按一下、每揮一下、每推一下 +1；0.93.1 預測用）　lock 揮到一半換了武器：還要等幾秒才能再揮（0.93.2）
 export function tmOf(p) {
   if (!p.tm) p.tm = { act: null, hold: null, queued: null, shoveBuf: 0, shoveCd: 0, swingDir: -1, lastAct: -9, hs: 0, lunge: null, rmb: false, seq: 0 };
   return p.tm;
@@ -106,6 +107,7 @@ function startAttack(world, p, heavy, o = {}) {
   if (nowOf(world) - T.lastAct > 1.2 && !T.act) T.swingDir = -1; // 停了一陣子：從右往左揮
   const dir = T.swingDir;
   if (!o.pending) {
+    if (p.using && !G) cancelUse(p); // 0.93.2 揮下去：包紮、用藥中斷（跟其他模式一樣）
     spend(world, p, s.F.cost * (heavy ? TM_MELEE.heavyCost : 1), s.C.regenDelay * (heavy ? 1.3 : 1));
     if (type === 'sweep' || type === 'spin' || type === 'chop') T.swingDir = -dir; // 左右交替
   }
@@ -135,6 +137,7 @@ function swingNoise(world, p, def) {
 
 // 輕擊確定要揮了（放開了）：這時候才花體力、換下一下的方向
 function commitLight(world, p, a) {
+  if (p.using && !G) cancelUse(p); // 0.93.2 揮下去：包紮、用藥中斷
   spend(world, p, a.s.F.cost, a.s.C.regenDelay);
   a.pending = false;
   if (a.type === 'sweep') tmOf(p).swingDir = -a.dir;
@@ -178,6 +181,7 @@ export function tmShovePress(p) {
 
 export function trainMeleeTick(world, p, input, dt) {
   const T = tmOf(p);
+  if (T.lock > 0) T.lock = Math.max(0, T.lock - dt);
   const melee = p.slot === 2 && Boolean(p.melee);
   if (!melee) {
     if (T.act && T.act.kind === 'attack') tmCancel(p); // 換成槍了
@@ -186,7 +190,7 @@ export function trainMeleeTick(world, p, input, dt) {
   } else {
     // 按鍵（停頓的時候也要記下來，不會漏按）
     if (input.firePressed) {
-      if (!T.act && !T.hold) beginPress(world, p, 0);
+      if (!T.act && !T.hold && !(T.lock > 0)) beginPress(world, p, 0);
       else if (T.act && !T.hold && actLeft(T.act) <= TM_MELEE.queue) T.queued = { t: 0, released: false };
     }
     if (input.fireHeld) {
@@ -235,7 +239,7 @@ export function trainMeleeTick(world, p, input, dt) {
   }
   if (T.act) updateAct(world, p, dt);
   // 揮刀的時候按下去一直沒放：揮完直接開始蓄力
-  if (melee && !T.act && !T.hold && input.fireHeld && !input.firePressed) beginPress(world, p, TM_MELEE.tap);
+  if (melee && !T.act && !T.hold && !(T.lock > 0) && input.fireHeld && !input.firePressed) beginPress(world, p, TM_MELEE.tap);
   lungeStep(world, p, dt);
 }
 
@@ -388,7 +392,7 @@ function strikeTick(world, p, a, k0, k1) {
     for (const z of targets(world)) {
       const d = Math.hypot(z.x - cx, z.y - cy);
       if (d - z.radius > (H.radius ?? 1.5)) continue;
-      if (!lineClear(world.map, REACH_BLOCK, p.x, p.y, z.x, z.y) && !throughBoards(world.map, p, z)) continue;
+      if (!lineClear(world.map, REACH_BLOCK, p.x, p.y, z.x, z.y)) continue; // 0.93.2：牆擋住就打不到（木板不擋）
       list.push({ z, d, ang: d > 0.05 ? Math.atan2(z.y - cy, z.x - cx) : a.a0 });
     }
   } else if (a.type === 'burst') {
@@ -507,7 +511,11 @@ function react(world, p, z, a, ang, hs) {
     z.zstunUntil = Math.max(z.zstunUntil ?? 0, now + hs + Math.max(flinch, stun, down > 0 ? down + TM_MELEE.getUp : 0));
   }
   if (stun > 0) z.tmZap = Math.max(z.tmZap ?? 0, now + hs + stun);
-  if (down > 0) z.tmDown = { until: now + hs + down, a: ang };
+  if (down > 0) {
+    z.tmDown = { until: Math.max(z.tmDown?.until ?? 0, now + hs + down), a: ang }; // 0.93.2 短的不會蓋掉長的
+    if (z.grab) releaseGrab(world, z, ENEMIES[z.type]); // 0.93.2 抓著人、勾著人的被打倒：放開
+    if (z.hook) releaseHook(world, z, ENEMIES[z.type]);
+  }
   burnSlow(world, p, z, a, false);
   if (push > 0) knock(world, z, ang, push);
   return flinch;
@@ -555,7 +563,8 @@ function startShove(world, p) {
   const S = TM_MELEE.shove;
   const a = T.act;
   const canCancel = a && a.kind === 'attack' && (a.done || a.pending); // 收招、剛按下去還沒揮：可以推（取消掉）
-  if (T.shoveCd > 0 || (a && !canCancel) || p.reloadT > 0 || p.using || p.downed || p.pinned) return false;
+  if (T.shoveCd > 0 || (a && !canCancel) || p.reloadT > 0 || p.downed || p.pinned) return false;
+  if (p.using && !G) cancelUse(p); // 0.93.2 推：包紮、用藥中斷（跟揮刀一樣）
   const weak = p.stamina < S.cost - 1e-6 || p.exhausted;
   spend(world, p, S.cost, 0.8);
   T.hold = null;
@@ -737,6 +746,7 @@ export function tmEncodeFull(T, now) {
         ]
       : 0,
     L ? [L.vx, L.vy, L.t] : 0,
+    Math.max(0, T.lock ?? 0),
   ];
 }
 
@@ -745,7 +755,7 @@ export function tmDecodeFull(v, p) {
   if (!Array.isArray(v) || v.length < 11) return null;
   const T = {
     act: null, hold: null, queued: null, shoveBuf: num(v[4], 0, 1), shoveCd: num(v[5], 0, 5), swingDir: v[2] > 0 ? 1 : -1,
-    lastAct: -num(v[3], 0, 9, 9), hs: num(v[1], 0, 2), lunge: null, rmb: v[6] === 1, seq: Math.max(0, int(v[0])),
+    lastAct: -num(v[3], 0, 9, 9), hs: num(v[1], 0, 2), lunge: null, rmb: v[6] === 1, seq: Math.max(0, int(v[0])), lock: num(v[11], 0, 5),
   };
   const h = v[7];
   if (Array.isArray(h) && h.length >= 4) {

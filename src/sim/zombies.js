@@ -2216,7 +2216,7 @@ function hook(world, e, def, t, dt) {
 }
 
 // 收回鉤子（勾著人的話放開他）
-function releaseHook(world, e, def) {
+export function releaseHook(world, e, def) {
   const k = e.hook;
   const t = k && k.phase === 'pull' ? world.byId.get(k.id) : null;
   if (t && t.hooked?.by === e.id) t.hooked = null;
@@ -2264,7 +2264,7 @@ function holdGrab(world, e, def, dt) {
 }
 
 // 放開抓著的人
-function releaseGrab(world, e, def) {
+export function releaseGrab(world, e, def) {
   const t = world.byId.get(e.grab.id);
   if (t && t.pinned?.by === e.id) t.pinned = null;
   e.grab = null;

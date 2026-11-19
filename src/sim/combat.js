@@ -151,6 +151,9 @@ export function swapHolster(e) {
 export function tmCancel(e) {
   const T = e.tm;
   if (!T) return;
+  // 0.93.2 揮到一半換武器、倒地：剩下的收招照樣要等完（不然切槍再切回來就能連續揮）
+  const a = T.act;
+  if (a && a.kind === 'attack' && !a.pending) T.lock = Math.max(T.lock ?? 0, a.windup + a.strike + a.recover - a.t);
   T.act = null;
   T.hold = null;
   T.queued = null;
