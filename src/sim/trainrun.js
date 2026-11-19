@@ -3,7 +3,7 @@ import { boardsAt } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -404,6 +404,7 @@ export function stationWin(world) {
   T.run.wood = T.wood;
   const rng = world.zm.rng;
   const elite = T.station.type === 'elite';
+  if (elite) world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('elite'), n: MILES.elite }); // 0.96 里程：守住精英的站
   T.rewards = {};
   for (const p of world.players) {
     if (p.result) continue;
@@ -602,4 +603,12 @@ export function trainIntroTick(world) {
   T.intro = null;
   world.events.push({ type: 'tintro' });
   startBonusVote(world); // 0.95 出發準備：大家投票選一個出發獎勵，選完才開始第一波倒數
+}
+
+// ---------- 0.96 里程：到了新的一站（第一步，zombies.js 的 tick；開車的路上、第一站不算） ----------
+export function mileArrive(world) {
+  const T = world.zm.train;
+  T.mileIn = true;
+  if (T.phase === 'drive' || (T.run.station ?? 0) <= 0) return;
+  world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('station'), n: MILES.station });
 }

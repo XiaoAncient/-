@@ -52,6 +52,7 @@ export function newProfile() {
     insured: [], // 這一局保了險的東西（出發時的樣子）
     insReturn: [], // 保險送回來、還沒領的東西（到商人那裡領）
     heist: cleanHeistSave(null), // 搶劫模式（0.64）：贓款、武器庫買過的、選的裝備和職業、紀錄（和主遊戲的錢分開）
+    train: cleanTrainSave(null), // 0.96 火車模式：里程（之後機務段用）、跑了幾趟、通關幾次
   };
 }
 
@@ -111,7 +112,14 @@ export function sanitizeProfile(raw) {
     insured: (Array.isArray(r.insured) ? r.insured.slice(0, 5) : []).map((d) => cleanItem(d)).filter((d) => d && d.ins),
     insReturn: (Array.isArray(r.insReturn) ? r.insReturn.slice(0, 20) : []).map((d) => cleanItem(d)).filter(Boolean).map(({ ins, ...rest }) => rest),
     heist: cleanHeistSave(r.heist),
+    train: cleanTrainSave(r.train),
   };
+}
+
+// 0.96 火車模式的存檔：里程、跑了幾趟、通關幾次（和主遊戲分開）
+export function cleanTrainSave(t) {
+  const o = isObj(t) ? t : {};
+  return { miles: int(o.miles, 0, 1e7, 0), runs: int(o.runs, 0, 1e7, 0), cleared: int(o.cleared, 0, 1e7, 0) };
 }
 
 // 商人的貨：[{ id, n, price }]

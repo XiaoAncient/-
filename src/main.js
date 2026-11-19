@@ -190,6 +190,8 @@ let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let squadTicket = null; // 組隊的回隊證（0.63）：{ host 哪一台伺服器, room 哪一張地圖, raid 第幾局, key }，死掉之後出發畫面按「回到隊伍」
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
 let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
+let trainMiles = 0; // 0.96 這一趟拿到的里程（結算畫面用）
+let trainMilesSeed = null; // 這一趟的種子（換了一趟就歸零）
 const predictor = new Predictor(); // 連線時自己的角色先動（0.53）
 let predSeq = -1; // 上次對齊的是第幾則畫面狀態
 const shop = new ShopUI(document.getElementById('shop'), icons);
@@ -567,6 +569,7 @@ function openModeScreen(m) {
   }
   if (m !== 'heist' && m !== 'zombie' && m !== 'train') return;
   shop.close();
+  if (m === 'train') showTrainMiles(); // 0.96 自己的里程
   openNetScreen(m);
 }
 
@@ -1034,6 +1037,20 @@ function showZombieEnd() {
   menu.setDeath('', '', '', o.title || (train ? '火車模式結束' : '殭屍模式結束'), o.reason || '');
   menu.setBackLabel(world.test ? '回到安全屋' : train ? '回到火車模式' : '回到殭屍模式');
   const zm = world.zm;
+  // 0.96 火車模式：這一趟拿到的里程、跑了幾趟、通關幾次
+  if (train && !zombieRecorded && !world.test) {
+    zombieRecorded = true;
+    const won = zm.over ? zm.over.won === true : zm.overWon === 1;
+    if (profile && !params.has('autotest')) {
+      profile.train ??= { miles: 0, runs: 0, cleared: 0 };
+      profile.train.runs++;
+      if (won) profile.train.cleared++;
+      saveProfile();
+    }
+    const got = trainMilesSeed === world.zm.train.run?.seed ? trainMiles : 0; // 這一趟的（沒拿到：0）
+    menu.setDeathNote(`這一趟拿到 ${got} 里程（一共 ${profile?.train?.miles ?? got}）：之後在機務段解鎖車頭、車廂、天賦`, '#c8b8ff');
+    showTrainMiles();
+  }
   if (zm && !train && !zombieRecorded && !world.test) { // 測試房間的殭屍模式不記
     zombieRecorded = true;
     const won = zm.over ? zm.over.won === true : zm.overWon === 1;
@@ -1048,6 +1065,14 @@ function showZombieEnd() {
 }
 
 // 出發畫面的殭屍模式按鈕下面：單人、合作的最高紀錄
+// 0.96 火車模式的畫面：自己的里程
+function showTrainMiles() {
+  const el = document.querySelector('.train-miles');
+  if (!el) return;
+  const t = profile?.train ?? { miles: 0, runs: 0, cleared: 0 };
+  el.textContent = `你的里程：${t.miles}　跑了 ${t.runs} 趟、通關 ${t.cleared} 次（里程之後在機務段解鎖車頭、車廂、天賦）`;
+}
+
 function showZombieBest() {
   const el = document.querySelector('.zombie-best');
   if (!el) return;
@@ -1675,6 +1700,20 @@ function updateGuide(dt, uiOpen) {
 // 畫面、音效、介面各自取用這一幀的遊戲事件
 function dispatchEvents() {
   let events = world.events.splice(0);
+  // 0.96 火車模式的里程：加到自己的存檔（測試、自動測試不存）
+  for (const ev of events) {
+    if (ev.type !== 'tmile' || !world.zm?.train || !(ev.n > 0)) continue;
+    if (trainMilesSeed !== world.zm.train.run.seed) {
+      trainMilesSeed = world.zm.train.run.seed; // 新的一趟：從 0 開始算
+      trainMiles = 0;
+    }
+    trainMiles += ev.n;
+    if (profile && !world.test && !params.has('autotest')) {
+      profile.train ??= { miles: 0, runs: 0, cleared: 0 };
+      profile.train.miles += ev.n;
+      saveProfile();
+    }
+  }
   if (mode === 'net' && world.mirror && world.zm?.train) events = predictor.filter(world, events); // 0.93.1 自己先揮過的：房主那一份不要再放
   for (const ev of events) {
     if (ev.type === 'ui') handleUi(ev);

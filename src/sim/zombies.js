@@ -1,3 +1,5 @@
+import { mileArrive } from './trainrun.js';
+import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
 import { PASS } from '../data/trainpass.js';
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
@@ -1014,6 +1016,7 @@ function tick(world, dt) {
   const zm = world.zm;
   if (zm.over) return;
   if (zm.train && !zm.train.passIn) passArrive(world); // 0.94 到站：留在上一站的乘客、醫生看病、到了的下車給報酬
+  if (zm.train && !zm.train.mileIn) mileArrive(world); // 0.96 里程：到站 +1
   updateBox(world, dt);
   zm.insta = Math.max(0, zm.insta - dt);
   zm.double = Math.max(0, zm.double - dt);
@@ -1176,7 +1179,11 @@ function endRound(world) {
     // 火車模式：撐過最後一波就守住了這一站（0.77：終點站守住了這一段就通關；不然撿東西、投票選下一站）
     const T = zm.train;
     if (T.wave >= T.waves) {
-      if (T.station.type === 'end') return gameOver(world, true);
+      if (T.station.type === 'end') {
+        // 0.96 里程：打倒終點站的 Boss、通關
+        world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('boss'), n: MILES.boss }, { type: 'tmile', k: MILE_KINDS.indexOf('clear'), n: MILES.clear });
+        return gameOver(world, true);
+      }
       if (T.eventFight) eventFightWon(world); // 0.82 事件的打完了：拿事件說的東西（沒有守住一站的獎勵）
       else stationWin(world);
       T.phase = 'route';

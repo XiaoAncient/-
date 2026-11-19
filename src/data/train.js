@@ -355,3 +355,9 @@ export const REWARD_INFO = {
   rifle: { name: '5.56 突擊步槍', unit: '把', desc: '全自動 30 發（用 5.56，子彈很少）' },
   frag: { name: '破片手榴彈', unit: '顆', desc: 'G 丟出去，3 秒後爆炸（炸不到隊友，會炸到自己）' },
 };
+
+// 0.96 里程（企劃書「九、永久升級」）：每走一站 +1、守住精英的站 +3、打倒終點站的 Boss +10、乘客平安下車 +2、通關（這一段）+20
+//   全隊一起拿（房主送 tmile 事件，每個人加到自己的存檔 profile.train.miles）；之後機務段用里程解鎖車頭、車廂、天賦
+export const MILES = { station: 1, elite: 3, boss: 10, pass: 2, clear: 20 };
+export const MILE_KINDS = ['station', 'elite', 'boss', 'pass', 'clear']; // 連線送的是第幾個
+export const MILE_NAMES = ['到站', '守住精英的站', '打倒 Boss', '乘客平安下車', '通關'];

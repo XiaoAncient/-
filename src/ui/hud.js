@@ -1,3 +1,4 @@
+import { MILE_NAMES } from '../data/train.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
@@ -444,6 +445,7 @@ export class Hud {
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
+    else if (ev.type === 'tmile' && ev.n > 0) this.toast(`+${ev.n} 里程（${MILE_NAMES[ev.k] ?? '火車'}）`, '#c8b8ff', 2); // 0.96
     else if (ev.type === 'tvoteopen') this.toast('大家都回到車上了：選下一站（M）', '#9ad08a', 3); // 0.93.3
     else if (ev.type === 'tscavenge') this.toast(`清完了！車門（生活車廂右下角）打開了：可以下車搜，搜完大家都回到車上再投票（${ev.big ? '大站' : '小站'}，下車才開始倒數 ${ev.left} 秒）。殭屍看不到人、聽聲音：蹲著走、近戰聽不到`, '#7af098', 6); // 0.92
     else if (ev.type === 'talarm') this.toast(ev.go ? '警報響了！屍潮提早來，快回到車上！' : '警報屍在叫！叫完之前打倒牠就不會響', '#ff5a3a', 4); // 0.91
