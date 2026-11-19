@@ -7,7 +7,7 @@ import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
-import { eventChoice, optionOk } from './trainevent.js';
+import { eventChoice, optionOk, startBonusVote } from './trainevent.js';
 import { passOut, cleanPass, passFuel } from './trainpass.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
@@ -601,4 +601,5 @@ export function trainIntroTick(world) {
   if (!T?.intro || !world.players.length || trainIntroWait(world).length) return;
   T.intro = null;
   world.events.push({ type: 'tintro' });
+  startBonusVote(world); // 0.95 出發準備：大家投票選一個出發獎勵，選完才開始第一波倒數
 }

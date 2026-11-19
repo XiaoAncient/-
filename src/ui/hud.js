@@ -1,3 +1,5 @@
+import { eventDef } from '../sim/trainevent.js';
+import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
 import { passFuel } from '../sim/trainpass.js';
 import { trainIntroWait } from '../sim/trainrun.js';
@@ -456,6 +458,7 @@ export class Hud {
       this.toast(id ? `做好了：${ITEMS[id].name}${r.n > 1 ? ` ×${r.n}` : ''}${MELEE[id] ? '（拿在手上了，按 3 換近戰武器）' : WEAPONS[id] ? '（在背包裡，還沒裝子彈）' : ''}` : '做好了', '#9ad08a', 2.5);
     } else if (ev.type === 'taffix' && ev.id === p.id && AFFIXES[TAFFIX_KEYS[ev.k]]) this.toast(`${ev.off ? '拿掉了' : '加上了'}詞條【${AFFIXES[TAFFIX_KEYS[ev.k]].name}】`, '#9ad08a', 2.5);
     else if (ev.type === 'tleft') this.toast(ev.id === p.id ? '你被丟在站上了：下一站在床上醒來（東西還在身上）' : `${world.byId.get(ev.id)?.name ?? '隊友'}被丟在站上了（下一站醒來）`, '#ff7a60', 5);
+    else if (ev.type === 'tevent' && ev.e === START_EVENT && START_BONUS.pool[ev.c]) this.toast(`${ev.u ? '大家都選' : '抽籤決定'}：${START_BONUS.pool[ev.c].label}（${START_BONUS.pool[ev.c].desc}）　第一波快來了！`, '#f0c070', 5); // 0.95 出發獎勵
     else if (ev.type === 'tevent' && TRAIN_EVENTS[ev.e]) { // 0.82 事件決定了
       const E = TRAIN_EVENTS[ev.e];
       const o = E.opts[ev.c];
@@ -758,7 +761,7 @@ export class Hud {
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
       : T.phase === 'route' ? `${name}：選下一站（M）`
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
-        : T.phase === 'event' ? `事件：${TRAIN_EVENTS[T.event?.e]?.title ?? ''}（M 投票）`
+        : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}（M 投票）`
           : T.phase === 'depart' || T.phase === 'done' ? `開車：${Math.ceil(T.timer)} 秒`
             : zm.state === 'pre' && T.intro ? `${name}：等大家看完玩法介紹（還有 ${(T.intro.wait ?? trainIntroWait(world)).length} 個人）`
             : zm.state === 'pre' ? `${name}：${Math.ceil(zm.timer)} 秒後第 1 波（一共 ${T.waves} 波）`

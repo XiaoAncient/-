@@ -3,6 +3,8 @@
 //   route：路線圖，點下一欄可以去的站就是投票（要等每個人都投了才會走）；rest：休息站的兩個選項；depart：決定了，開車倒數
 //   每一站進到這些階段時自動打開（打完先看獎勵）；M 打開／關掉（ESC 也可以關），關掉之後還是可以在車上走動、補木板、包紮
 //   一律用 textContent 畫字（名字是別人送來的）
+import { eventDef } from '../sim/trainevent.js';
+import { START_EVENT } from '../data/trainevents.js';
 import { passList, passFuel } from '../sim/trainpass.js';
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
@@ -169,7 +171,7 @@ export class TrainUi {
       : T.loot && T.phase === 'route' && !T.loot.voteOpen ? `${T.lootMap?.station ? '車站' : '搜刮站'}：${here.name}　先下車搜刮，搜完大家都回到車上才能投票選下一站`
       : T.loot && T.phase === 'route' ? (T.loot.horde ? `屍潮來了！選下一站（大家都上車就開）` : `${T.lootMap?.station ? '車站' : '搜刮站'}（${[...LOOT_SITES, ...STATION_SITES].find((q) => q.id === T.lootMap?.site)?.name ?? ''}）：${here.name}　${T.loot.started ? `${Math.ceil(T.loot.left)} 秒後屍潮就來` : `下車才開始倒數（${Math.ceil(T.loot.left)} 秒）`}（點亮起來的站投票）`)
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
-      : T.phase === 'event' ? `事件：${TRAIN_EVENTS[T.event.e]?.title ?? ''}　選一個（大家都投了才算）`
+      : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'
           : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;
     if (this.title.textContent !== title) this.title.textContent = title;
@@ -263,7 +265,7 @@ export class TrainUi {
 
   // 休息站、事件（0.82）的選項：按了就是投票（點的人的顏色標在選項下面）
   renderRest(T, color) {
-    const ev = T.phase === 'event' ? TRAIN_EVENTS[T.event?.e] : null;
+    const ev = T.phase === 'event' ? eventDef(T) : null; // 0.95 出發獎勵也是
     const show = T.phase === 'rest' || Boolean(ev);
     this.rest.hidden = !show;
     if (!show) return;

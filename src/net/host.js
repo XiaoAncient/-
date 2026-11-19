@@ -974,7 +974,7 @@ function encodeZombies(world) {
       // 0.81 商人：每一樣還有幾個
       zm.train.shop ? zm.train.shop.map((s) => s.left) : null,
       // 0.82 事件：哪一個、選了哪一個、機率走哪一邊
-      zm.train.event ? [zm.train.event.e, zm.train.event.c ?? -1, zm.train.event.r ?? -1] : null,
+      zm.train.event ? [zm.train.event.e, zm.train.event.c ?? -1, zm.train.event.r ?? -1, ...(zm.train.event.pick ? [zm.train.event.pick] : [])] : null, // 0.95 出發獎勵：抽到哪幾個
       // 0.89 全隊的材料庫（照 TMAT_KEYS 的順序）、這一站守住拿到幾個材料
       [TMAT_KEYS.map((k) => zm.train.run.mats?.[k] ?? 0), zm.train.won?.mats ?? 0],
       // 0.93 開始前的玩法介紹：還有誰沒看完（null：沒有在等）

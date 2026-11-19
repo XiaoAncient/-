@@ -1,3 +1,4 @@
+import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
 import { BREAKER } from '../sim/power.js';
 import { TRACER_CALS } from '../data/tracers.js';
@@ -577,6 +578,11 @@ function applyZombies(world, z) {
     }
     // 0.82 事件：選了哪一個（哪一個事件是照種子挑的）
     const ev = z.tn[14];
+    // 0.95 出發獎勵（房主開始投票的時候才有）：抽到哪幾個；選完了就沒有
+    if (Array.isArray(ev) && int(ev[0], -1) === START_EVENT) {
+      const pick = (Array.isArray(ev[3]) ? ev[3] : []).filter((i) => Number.isInteger(i) && i >= 0 && i < START_BONUS.pool.length).slice(0, START_BONUS.pick);
+      if (T.event?.e !== START_EVENT || JSON.stringify(T.event.pick) !== JSON.stringify(pick)) T.event = { e: START_EVENT, c: null, r: -1, pick };
+    } else if (T.event?.e === START_EVENT) T.event = null;
     if (T.event && Array.isArray(ev)) {
       const c = int(ev[1], -1);
       T.event.c = c >= 0 && c < 4 ? c : null;

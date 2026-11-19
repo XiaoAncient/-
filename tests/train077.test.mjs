@@ -224,6 +224,8 @@ test('伺服器換站：守住 → 大家投票 → 開車 → 房主換世界�
   pc.inv.find((it) => it.id === 'ammo_9mm').n = 20;
   c.say({ t: 'bye' });
   tick();
+  for (const k of [a, b]) k.say({ t: 'vote', c: 0 }); // 0.95 出發準備：看完介紹先投票選出發獎勵（死掉的人也要投）
+  tick();
   for (let i = 0; i < SIM_HZ * 600 && w1.zm.train.phase === 'fight'; i++) {
     if (i % SIM_HZ === 0) for (const k of [a, b]) k.say({ t: 'p' }); // 「我還在」（不然太久沒回應會被踢掉）
     tick();
