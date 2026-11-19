@@ -28,6 +28,7 @@ const ICONS = {
   trade: ['............', '....kkkk....', '...kyyyyk...', '..kyYyyYyk..', '..kyyyyyyk..', '..kykkkkyk..', '..kyyyyyyk..', '..kyYyyYyk..', '...kyyyyk...', '....kkkk....', '............', '............'],
   event: ['............', '...kkkkkk...', '..kwwwwwwk..', '..kwkkkkwk..', '..kkk..kwk..', '.....kkwk...', '....kwwk....', '....kwk.....', '....kkk.....', '....kwk.....', '....kkk.....', '............'],
   elite: ['.R........R.', '.Rr......rR.', '..rkkkkkkr..', '.kwwwwwwwWk.', '.kwrrwwrrWk.', '.kwrrwwrrWk.', '.kwwwwwwwWk.', '..kwwkkwWk..', '...kwwwWk...', '...kwkwkk...', '....kkkk....', '............'],
+  depot: ['............', '.kk.....kk..', '.kWk...kWk..', '..kWkkkWk...', '...kWWWk....', '....kWk.....', '....kGk.....', '....kWk.....', '....kGk.....', '....kWk.....', '....kkk.....', '............'], // 0.97 機廠：扳手
   start: ['.....kk.....', '....kRRk....', '...kRrrRk...', '..kRrrrrRk..', '.kkkkkkkkkk.', '..kppppppk..', '..kpkkpkkk..', '..kpkkpkpk..', '..kppppppk..', '..kkkkkkkk..', '............', '............'],
 };
 
@@ -304,6 +305,7 @@ export function drawRouteMap(ctx, view) {
               : o.type === 'trade' ? [['流動商人：用零件買子彈、藥', '#9ad08a'], ['燃料、木板、砲塔彈藥箱', '#9ad08a']]
                 : o.type === 'event' ? [['到了才知道會遇到什麼', '#d8d0b8'], ['大家投票決定怎麼做', '#d8d0b8']]
           : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]
+            : o.type === 'depot' ? [['鍋爐修好、窗戶的木板補滿', '#9ad08a'], ['用零件升級窗戶、加固鍋爐', '#9ad08a']] // 0.97
             : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
               : o.type === 'end' ? [['終點站：四波，守住就通關', '#ff9a70']] : []),
         [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客 ×${view.fuelMul.toFixed(1)}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
@@ -323,7 +325,7 @@ export function drawRouteMap(ctx, view) {
   ctx.fillStyle = 'rgba(22,20,15,0.9)';
   ctx.fillRect(0, RH - 22, RW, 22);
   let lx = 8;
-  for (const k of ['fight', 'elite', 'horde', 'loot', 'trade', 'event', 'rest', 'supply', 'end']) {
+  for (const k of ['fight', 'elite', 'horde', 'loot', 'trade', 'event', 'depot', 'rest', 'supply', 'end']) {
     const b = new Buf(12, 12);
     icon(b, 0, 0, k === 'end' ? ICONS.end : ICONS[k]);
     ctx.drawImage(toCanvas(b), lx, RH - 17);

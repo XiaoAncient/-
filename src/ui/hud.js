@@ -1,4 +1,4 @@
-import { MILE_NAMES, BOILER } from '../data/train.js';
+import { MILE_NAMES, BOILER, DEPOT, boilerMax } from '../data/train.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
@@ -446,6 +446,9 @@ export class Hud {
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
+    else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固（用零件）', '#9ad08a', 6); // 0.97
+    else if (ev.type === 'twinup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}把窗戶升級成${DEPOT.win.names[ev.lv] ?? ''}`, '#9ad08a', 2.5);
+    else if (ev.type === 'tboilup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加固了鍋爐（第 ${ev.lv} 次）`, '#9ad08a', 2.5);
     else if (ev.type === 'tboom') this.toast('鍋爐爆了！火車動不了了', '#ff5a48', 5);
     else if (ev.type === 'tmile' && ev.n > 0) this.toast(`+${ev.n} 里程（${MILE_NAMES[ev.k] ?? '火車'}）`, '#c8b8ff', 2); // 0.96
     else if (ev.type === 'tvoteopen') this.toast('大家都回到車上了：選下一站（M）', '#9ad08a', 3); // 0.93.3
@@ -765,6 +768,7 @@ export class Hud {
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
       : T.phase === 'route' ? `${name}：選下一站（M）`
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
+        : T.phase === 'route' && T.station?.type === 'depot' ? `機廠 ${name}：窗戶、鍋爐按 E 升級（M 投票）` // 0.97
         : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}（M 投票）`
           : T.phase === 'depart' || T.phase === 'done' ? `開車：${Math.ceil(T.timer)} 秒`
             : zm.state === 'pre' && T.intro ? `${name}：等大家看完玩法介紹（還有 ${(T.intro.wait ?? trainIntroWait(world)).length} 個人）`
@@ -783,7 +787,7 @@ export class Hud {
     const night = T.station?.night ? '　晚上' : ''; // 0.84
     const pl = (world.mirror ? T.pass : null) ?? world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s !== 'hide').map((o) => o.tpass);
     const pass = pl.length ? `　乘客：${pl.map((r) => `${PASS_TYPES[r.t]?.name ?? '乘客'}${r.s === 'aboard' ? `（再 ${Math.max(1, r.dest - T.run.station)} 站）` : '（還沒上車）'}`).join('、')}（燃料 ×${passFuel(world).toFixed(1)}）` : ''; // 0.94
-    const bo = T.run.boiler !== undefined ? `鍋爐 ${Math.round(T.run.boiler)}/${BOILER.hp}　` : ''; // 0.96
+    const bo = T.run.boiler !== undefined ? `鍋爐 ${Math.round(T.run.boiler)}/${boilerMax(T.run)}　` : ''; // 0.96
     const wood = `${gear}${bo}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
@@ -1261,6 +1265,8 @@ export function promptText(target, world) {
   else if (target.kind === 'hsload') text = `按住 E　用手上這把槍的備用子彈補砲塔（${target.ammo}/${target.max}）`; // 0.72
   else if (target.kind === 'hsfix') text = '按住 E　修好砲塔';
   // 殭屍模式
+  else if (target.kind === 'twinup') text = target.lv >= DEPOT.win.tear.length - 1 ? '這扇窗已經是鋼板了' : `E　窗戶升級成${DEPOT.win.names[target.lv + 1]}（${target.cost} 個零件，全隊有 ${target.parts} 個）：殭屍拆得慢 ${DEPOT.win.tear[target.lv + 1]} 倍`; // 0.97 機廠
+  else if (target.kind === 'tboilup') text = target.lv >= DEPOT.boiler.max ? `鍋爐已經加固到最好了（${target.max}）` : `E　加固鍋爐（${target.cost} 個零件，全隊有 ${target.parts} 個）：最大血量 +${DEPOT.boiler.hp}（第 ${target.lv + 1}/${DEPOT.boiler.max} 次）`;
   else if (target.kind === 'tboiler') text = target.hp >= target.max ? `鍋爐（${target.hp}/${target.max}）：好好的` : `按住 E　修鍋爐（${Math.round(target.hp)}/${target.max}；每 ${BOILER.repair.every} 秒 ${BOILER.repair.parts} 個零件 +${BOILER.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 0.96
   else if (target.kind === 'tpass') { // 0.94 火車模式的乘客
     const d = PASS_TYPES[target.t] ?? PASS_TYPES[0];

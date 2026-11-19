@@ -173,6 +173,7 @@ export class TrainUi {
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
       : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'
+          : here.type === 'depot' ? `機廠：${here.name}　窗戶、鍋爐按 E 升級；選下一站（點路線圖上亮起來的站）` // 0.97
           : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;
     if (this.title.textContent !== title) this.title.textContent = title;
     this.renderRest(T, color);

@@ -1,9 +1,9 @@
 import { Rng } from './rng.js';
-import { boardsAt } from './tiles.js';
+import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -24,7 +24,7 @@ import { passOut, cleanPass, passFuel } from './trainpass.js';
 export function newRun(seed) {
   // 0.80：parts 零件、tammo 砲塔彈藥箱、turret 平車上的砲塔（{ lv, hp, ammo }；還沒蓋：null）
   // 0.89：mats 全隊的材料庫（{ nail: 2, … }，見 data/trainmelee.js）
-  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp }; // 0.96 boiler：鍋爐的血量
+  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [] }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
 }
 
 // 這一站的世界用的種子
@@ -90,7 +90,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.3 ? 'fight' : r < 0.36 ? (c >= 3 ? 'elite' : 'fight') : r < 0.46 ? (c >= 2 ? 'horde' : 'fight') : r < 0.58 ? (c >= 2 ? 'loot' : 'supply') : r < 0.65 ? (c >= 2 ? 'trade' : 'supply') : r < 0.77 ? (c >= 2 ? 'event' : 'fight') : r < 0.88 || prevRest ? 'supply' : 'rest';
+        n.type = r < 0.3 ? 'fight' : r < 0.36 ? (c >= 3 ? 'elite' : 'fight') : r < 0.46 ? (c >= 2 ? 'horde' : 'fight') : r < 0.58 ? (c >= 2 ? 'loot' : 'supply') : r < 0.65 ? (c >= 2 ? 'trade' : 'supply') : r < 0.77 ? (c >= 2 ? 'event' : 'fight') : r < 0.83 && c >= 3 ? 'depot' : r < 0.88 || prevRest ? 'supply' : 'rest'; // 0.97 機廠：第 3 欄開始，從補給分出來
       }
     }
     if (c === C - 2) {
@@ -160,7 +160,9 @@ export function cleanRun(r) {
   // 0.89 全隊的材料庫
   out.mats = cleanMats(r.mats);
   out.pass = cleanPass(r.pass); // 0.94 車上的乘客
-  out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(BOILER.hp, Math.round(r.boiler))) : BOILER.hp; // 0.96 鍋爐
+  out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
+  out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 16).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
+  out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
   // 0.80 平車上的砲塔
@@ -191,6 +193,7 @@ export function publicRun(run) {
     turret: run.turret ? { ...run.turret } : null, mats: { ...(run.mats ?? {}) }, ...(run.drive ? { drive: { ...run.drive } } : {}), ...(run.boards ? { boards: [...run.boards] } : {}),
     pass: (run.pass ?? []).map((r) => ({ ...r })), // 0.94 車上的乘客
     boiler: run.boiler ?? BOILER.hp, // 0.96 鍋爐的血量
+    boilerUp: run.boilerUp ?? 0, winLv: [...(run.winLv ?? [])], // 0.97 機廠升級的
   };
 }
 
@@ -234,7 +237,7 @@ export function applyPerson(world, p, g, wake = false) {
 
 // ---------- 一站的流程（zombies.js 的 tick 在 phase 不是 fight 的時候叫這裡） ----------
 
-const PHASES = ['fight', 'route', 'rest', 'depart', 'done', 'supply', 'drive', 'horde', 'event']; // 連線送的是第幾個（新的加在後面）
+const PHASES = ['fight', 'route', 'rest', 'depart', 'done', 'supply', 'drive', 'horde', 'event', 'depot']; // 連線送的是第幾個（新的加在後面）
 export { PHASES as TRAIN_PHASES };
 
 function voters(world) {
@@ -261,6 +264,11 @@ export function trainPhaseTick(world, dt) {
   if (T.phase === 'depart' || T.phase === 'done') autoPick(world); // 開車倒數時才回來的人：沒得選了，直接拿子彈（拿過的不會再拿）
   if (T.phase === 'supply') {
     stationSupply(world); // 補給站：到站就拿（只有房主、單人跑這裡；加入的人看房主送來的數字）
+    T.phase = 'route';
+    return;
+  }
+  if (T.phase === 'depot') {
+    depotArrive(world); // 0.97 機廠：鍋爐修好、木板補滿；窗戶、鍋爐按 E 升級（zombies.js 的 zombieUse）
     T.phase = 'route';
     return;
   }
@@ -331,7 +339,7 @@ function restChoice(world, c) {
     p.hp = c === 1 ? p.maxHp : Math.min(p.maxHp, p.hp + p.maxHp * ROUTE.rest.heal);
   }
   if (c === 1) run.mist = Math.min(run.col, run.mist + ROUTE.sleepMist);
-  run.boiler = Math.min(BOILER.hp, (run.boiler ?? BOILER.hp) + BOILER.hp * BOILER.rest); // 0.96 休息站：鍋爐也修一些
+  run.boiler = Math.min(boilerMax(run), (run.boiler ?? BOILER.hp) + boilerMax(run) * BOILER.rest); // 0.96 休息站：鍋爐也修一些
 }
 
 // 獎勵的種類（連線送的是第幾個）
@@ -614,4 +622,12 @@ export function mileArrive(world) {
   T.mileIn = true;
   if (T.phase === 'drive' || (T.run.station ?? 0) <= 0) return;
   world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('station'), n: MILES.station });
+}
+
+// ---------- 0.97 機廠：到站鍋爐修好、窗戶的木板補滿（免費） ----------
+export function depotArrive(world) {
+  const T = world.zm.train;
+  T.run.boiler = boilerMax(T.run);
+  for (const w of world.zm.windows) world.map.setBlock(w.x, w.y, B.BOARDS_6);
+  world.events.push({ type: 'tdepot' });
 }

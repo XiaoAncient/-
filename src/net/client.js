@@ -1,4 +1,4 @@
-import { BOILER } from '../data/train.js';
+import { BOILER, DEPOT, boilerMax } from '../data/train.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
 import { BREAKER } from '../sim/power.js';
@@ -565,7 +565,12 @@ function applyZombies(world, z) {
     // 0.94 乘客（車上、跟著人、在等的）
     T.pass = passDecodeList(z.tn[17]);
     // 0.96 鍋爐的血量
-    if (Number.isFinite(z.tn[18])) T.run.boiler = Math.max(0, Math.min(BOILER.hp, Math.round(z.tn[18])));
+    const uv = z.tn[19]; // 0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
+    if (Array.isArray(uv)) {
+      T.run.boilerUp = Math.max(0, Math.min(DEPOT.boiler.max, int(uv[0], 0)));
+      T.run.winLv = (Array.isArray(uv[1]) ? uv[1] : []).slice(0, 16).map((v) => Math.max(0, Math.min(DEPOT.win.tear.length - 1, int(v, 0))));
+    }
+    if (Number.isFinite(z.tn[18])) T.run.boiler = Math.max(0, Math.min(boilerMax(T.run), Math.round(z.tn[18])));
     // 0.93 開始前的玩法介紹：還有誰沒看完
     const iv = z.tn[16];
     T.intro = Array.isArray(iv) ? { wait: iv.filter((id) => Number.isInteger(id)).slice(0, 8) } : null;

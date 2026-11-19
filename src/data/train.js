@@ -173,7 +173,7 @@ export const DRIVE = {
 };
 
 // 站的種類（路線圖上的節點）
-export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英' };
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英', depot: '機廠' };
 
 // ---------- 0.83 精英的站（第 7 批的第一步）：一樣三波，最後一波多一隻小 Boss（屠夫、毒婦、喚屍者，殭屍模式的） ----------
 //   hpMul：小 Boss 的生命是那一波殭屍的幾倍；perMate：多一個人多幾成
@@ -371,3 +371,12 @@ export const MILE_NAMES = ['到站', '守住精英的站', '打倒 Boss', '乘�
 //   repair：按住 E 修（每 every 秒花 parts 個零件、修 hp）　rest：休息站修回幾成　doorTear：駕駛室的鐵門拆一片要幾倍時間
 //   warn：被打的提示（每幾秒一次）
 export const BOILER = { hp: 600, x: 45, y0: TOP + 1, y1: TOP + 4, stand: 44.3, aggro: 4, rush: ['tank'], dmg: 1, repair: { every: 0.5, parts: 1, hp: 15 }, rest: 0.35, doorTear: 3, warn: 3 };
+
+// 0.97 機廠（路線圖上的站，第 3 欄開始，大約 6%）：到站鍋爐修好、窗戶的木板補滿（免費）；用全隊的零件：
+//   窗戶按 E 升級：木板 → 鐵網 → 鋼板（cost 每一級的零件；tear 殭屍拆一片的時間倍率；駕駛室的鐵門另外算）
+//   鍋爐按 E 加固：最大血量 +hp（cost 零件，最多 max 次）
+export const DEPOT = { win: { cost: [15, 25], tear: [1, 1.6, 2.5], names: ['木板', '鐵網', '鋼板'] }, boiler: { cost: 30, hp: 100, max: 3 } };
+// 鍋爐的最大血量（加固過的多一點）
+export function boilerMax(run) {
+  return BOILER.hp + Math.max(0, Math.min(DEPOT.boiler.max, run?.boilerUp ?? 0)) * DEPOT.boiler.hp;
+}

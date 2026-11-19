@@ -792,7 +792,7 @@ async function startTrainSolo() {
     Object.assign(run, { col, node: run.path[col], station: col, mist: col - (params.has('tgap') ? Number(params.get('tgap')) : 3) });
   }
   // 0.79 測試網址：tloot=1 從一個搜刮站開始（找第一張第 2 欄有搜刮站的路線圖）；0.81 ttrade=1 商人
-  const want = params.get('tloot') === '1' ? 'loot' : params.get('ttrade') === '1' ? 'trade' : params.get('tevent') === '1' ? 'event' : params.get('telite') === '1' ? 'elite' : null; // 0.82 tevent=1 事件；0.83 telite=1 精英
+  const want = params.get('tloot') === '1' ? 'loot' : params.get('ttrade') === '1' ? 'trade' : params.get('tevent') === '1' ? 'event' : params.get('telite') === '1' ? 'elite' : params.get('tdepot') === '1' ? 'depot' : null; // 0.97 tdepot=1 機廠 // 0.82 tevent=1 事件；0.83 telite=1 精英
   if (want) {
     for (let seed = 1; seed < 999 && !run; seed++) {
       const m = routeMap(seed);
@@ -2270,6 +2270,7 @@ function runAutotest() {
     // 0.80 火車模式：tturret=等級 平車上先放一座砲塔（子彈滿的）
     if (world.zm?.train && (params.get('tpass') || params.get('tpasshide') === '1')) testPassengers(world, (params.get('tpass') ?? '').split(',').filter(Boolean), params.get('tpasshide') === '1'); // 0.94 乘客
     if (world.zm?.train && params.has('tboiler')) world.zm.train.run.boiler = Number(params.get('tboiler')) || 0; // 0.96 鍋爐的血量（看血條）
+    if (world.zm?.train && params.has('twinlv')) world.zm.train.run.winLv = Array(9).fill(Math.max(0, Math.min(2, Number(params.get('twinlv')) || 0))); // 0.97 窗戶都升到第幾級（看鐵網、鋼板）
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90 });
     // 0.89 火車模式：tmelee=近戰武器 拿在手上（taff=t_sharp,t_long 詞條）；tbench=1 站在工作台旁邊（材料各 3 個、零件 60、布 2），打開製作畫面
     if (world.zm?.train && MELEE[params.get('tmelee')]) {

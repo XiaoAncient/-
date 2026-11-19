@@ -76,7 +76,7 @@ export function stationBase(map, seed) {
 }
 
 export function trainWindows() {
-  return TRAIN_WINDOWS.flatMap((w) => trainWindowCells(w).map((c) => ({ x: c.x, y: c.y, out: OUT[w.side], side: w.side === 'n' ? 'north' : 'south', ...(w.steel ? { steel: true } : {}) }))); // 0.96 steel：駕駛室的鐵門
+  return TRAIN_WINDOWS.flatMap((w, wi) => trainWindowCells(w).map((c) => ({ x: c.x, y: c.y, out: OUT[w.side], side: w.side === 'n' ? 'north' : 'south', wi, ...(w.steel ? { steel: true } : {}) }))); // 0.96 steel：駕駛室的鐵門；0.97 wi：第幾扇（機廠升級照扇算）
 }
 
 // 0.78 開車的時候（一站和下一站中間）：一樣的火車（玩家站的地方不變），外面是空曠的野地（沒有擋路的東西：地面是畫面上往後捲的，

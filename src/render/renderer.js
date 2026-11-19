@@ -3,7 +3,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
-import { NIGHT, LOOT_DOOR, BOILER } from '../data/train.js';
+import { NIGHT, LOOT_DOOR, BOILER, boilerMax } from '../data/train.js';
 import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -586,6 +586,7 @@ export class Renderer {
     fx.drawDecals(ctx, ox, oy);
     this.drawExtracts(ox, oy);
     this.drawZombieBits(ox, oy);
+    if (world.zm?.train && this.trainArt) this.drawWindowUpgrades(ox, oy); // 0.97 機廠升級過的窗戶
     this.drawHeistBits(ox, oy); // 搶劫模式（0.64）：車旁邊、地上的袋子、鑽頭、部署物、子彈盒、門禁卡
     this.drawFires(ox, oy); // 汽油彈的火：地面上（角色站在火裡；看不到的地方被黑暗蓋住）
 
@@ -2191,15 +2192,48 @@ export class Renderer {
     this.otLabel(PASS_TYPES[e.tpass.t]?.name ?? '乘客', at[0], at[1] - 13, PASS_TAG[e.tpass.s] ?? '#ffd060');
   }
 
+  // 0.97 機廠升級過的窗戶：鐵網（木板上一層網）、鋼板（木板換成鐵板的樣子）
+  drawWindowUpgrades(ox, oy) {
+    const lvs = this.world.zm.train.run?.winLv;
+    if (!lvs?.some((v) => v > 0)) return;
+    const ctx = this.ctx;
+    const map = this.world.map;
+    const A = this.trainArt;
+    for (const w of this.world.zm.windows) {
+      const lv = lvs[w.wi] ?? 0;
+      if (lv <= 0 || w.steel) continue;
+      const x = Math.round(w.x * TILE - ox);
+      const y = Math.round(w.y * TILE - oy);
+      if (x < -TILE || y < -TILE || x > VIEW_W || y > VIEW_H) continue;
+      const n = boardsAt(map.getBlock(w.x, w.y));
+      const vert = this.trainVert.has(w.y * map.w + w.x);
+      if (lv >= 2 && A.boards.steel && n >= 0) ctx.drawImage(A.boards.steel[vert ? 'v' : 'h'][n], x, y);
+      // 鐵網：細細的格子（鋼板也有一圈鐵框）
+      ctx.strokeStyle = lv >= 2 ? 'rgba(150,156,164,0.9)' : 'rgba(170,176,184,0.75)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (lv === 1) {
+        for (let k = 2; k < TILE; k += 4) {
+          ctx.moveTo(x + k + 0.5, y);
+          ctx.lineTo(x + k + 0.5, y + TILE);
+          ctx.moveTo(x, y + k + 0.5);
+          ctx.lineTo(x + TILE, y + k + 0.5);
+        }
+      } else ctx.rect(x + 0.5, y + 0.5, TILE - 1, TILE - 1);
+      ctx.stroke();
+    }
+  }
+
   // 0.96 鍋爐（車頭駕駛室前面）：被打過（沒滿）就在上面畫一條血條，蓋在黑暗上面（遠遠的也看得到在掉）
   drawBoilerBar(ox, oy) {
     const hp = this.world.zm.train.run?.boiler;
-    if (!Number.isFinite(hp) || hp >= BOILER.hp) return;
+    const max = boilerMax(this.world.zm.train.run);
+    if (!Number.isFinite(hp) || hp >= max) return;
     const ctx = this.ctx;
     const x = Math.round(BOILER.x * TILE - ox - 10);
     const y = Math.round(BOILER.y0 * TILE - oy - 14);
     if (x < -40 || y < -20 || x > VIEW_W + 40 || y > VIEW_H + 20) return;
-    const k = Math.max(0, Math.min(1, hp / BOILER.hp));
+    const k = Math.max(0, Math.min(1, hp / max));
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
     ctx.fillRect(x - 1, y - 1, 38, 5);
     ctx.fillStyle = k > 0.5 ? '#e8b048' : k > 0.25 ? '#e87a38' : this.frame % 20 < 10 ? '#ff3a2a' : '#a01a10';

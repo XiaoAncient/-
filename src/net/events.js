@@ -46,6 +46,9 @@ const S = {
   tboiler: { hp: 'unit' }, // 0.96 鍋爐被打了（剩幾成）
   tboom: { x: 'pos', y: 'pos' }, // 0.96 鍋爐爆了
   tfix: { id: 'id', hp: 'unit' }, // 0.96 有人修鍋爐
+  tdepot: {}, // 0.97 到了機廠（鍋爐修好、木板補滿）
+  twinup: { id: 'id', wi: 'n', lv: 'n' }, // 0.97 誰把哪一扇窗戶升到第幾級
+  tboilup: { id: 'id', lv: 'n' }, // 0.97 誰加固了鍋爐（第幾次）
   // 0.94 火車模式的乘客：喊救命、被咬、帶走了、在等、上車了、下車了、死了、留在上一站、醫生看病
   tpasscry: { id: 'id', x: 'pos', y: 'pos' },
   tpasshurt: { id: 'id', x: 'pos', y: 'pos' },
