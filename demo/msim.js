@@ -1,7 +1,7 @@
 // 近戰手感 Demo 的模擬（不碰畫面，node 也跑得動）：玩家、殭屍、近戰、車廂的窗戶。
 //   新手感（feel: 'new'）：點一下輕擊、按住蓄力重擊、推、體力、打中停一下（頓幀）、打斷、打退、打倒、刀劃到哪才打到哪、往前踏
 //   現在的手感（feel: 'old'）：照遊戲現在的寫法（按住一直揮、準備完一瞬間判定、只有打退、打暈的武器打得斷）
-import { WEAPONS, ZTYPES, MELEE, BUFF, BURN, PLAYER, SWIPE, WINDOW_THICK, ZOMBIE_MELEE, ZOMBIE_DMG, roundHp, tearTime, walkerSpeed, swingMove, lightLunge } from './mdata.js';
+import { WEAPONS, ZTYPES, MELEE, BURN, PLAYER, SWIPE, WINDOW_THICK, ZOMBIE_MELEE, ZOMBIE_DMG, roundHp, tearTime, walkerSpeed, clsOf } from './mdata.js';
 
 export const DT = 1 / 60;
 const TAU = Math.PI * 2;
@@ -15,6 +15,12 @@ export const angDiff = (a, b) => {
 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const ease = (k) => 1 - (1 - k) * (1 - k);
+// 刀劃過去的快慢：out 一開始就最快（輕、中）、inout 先慢後快再慢（重）、in 越劃越快（超重、砸地）
+export function easeOf(ez, k) {
+  if (ez === 'in') return k * k;
+  if (ez === 'inout') return k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+  return 1 - (1 - k) * (1 - k);
+}
 
 function makeRng(seed) {
   let s = seed >>> 0;
@@ -142,7 +148,7 @@ export function reachLine(w, x0, y0, x1, y1) {
 }
 
 // ---------- 世界 ----------
-// opts：{ scene: 'field'|'train', feel: 'new'|'old', buff, diff, count, types: { zombie: true, ... }, god, chargeBreak, tune, weapon, seed }
+// opts：{ scene: 'field'|'train', feel: 'new'|'old', diff, count, types: { zombie: true, ... }, god, chargeBreak, tune, weapon, seed }
 export function createWorld(opts) {
   const map = opts.scene === 'train' ? trainMap() : fieldMap();
   const w = { time: 0, opts, map, rng: makeRng(opts.seed ?? 20261119), zombies: [], corpses: [], events: [], nextId: 1, spawnT: 0.8, kills: 0, scene: opts.scene };
@@ -234,9 +240,20 @@ function updatePlayerNew(w, p, input, dt) {
     p.hs = Math.max(0, p.hs - dt);
     return;
   }
-  // 面向滑鼠（刀揮下去之後就不能轉了）
-  const locked = p.act && (p.act.kind === 'shove' || p.act.struck);
-  if (!locked) p.angle = aimAngle(p, input);
+  // 面向滑鼠（刀揮下去之後就不能轉了；輕的收招做到一成就能轉；重的舉起來、蓄力的時候轉身慢）
+  const C = clsOf(weaponOf(p));
+  const a0 = p.act;
+  let locked = false;
+  if (a0) {
+    if (a0.kind === 'shove') locked = true;
+    else if (a0.struck) locked = !(a0.done && C.aimFree < 1 && (a0.t - a0.windup - a0.strike) / a0.recover >= C.aimFree);
+  }
+  if (!locked) {
+    const target = aimAngle(p, input);
+    const winding = (a0 && a0.kind === 'attack' && !a0.struck) || (p.hold && p.hold.charging);
+    if (winding && C.turn > 0) p.angle += clamp(angDiff(target, p.angle), -C.turn * dt, C.turn * dt);
+    else p.angle = target;
+  }
   // 推（收招、剛按下去還沒揮的時候也可以推）
   if (p.shoveBuf > 0 && startShove(w, p)) p.shoveBuf = 0;
   // 按住：先是輕擊的準備動作，超過 tap 秒變成蓄力；蓄滿放開是重擊，沒蓄滿放開是輕擊（已經舉好了，馬上揮）
@@ -281,15 +298,15 @@ function updatePlayerNew(w, p, input, dt) {
 // 輕擊確定要揮了（放開了）：這時候才花體力、換下一下的方向
 function commitLight(w, p, a) {
   const tired = p.tired;
-  spend(p, a.w.cost * w.opts.tune.cost);
+  spend(p, a.w.cost * w.opts.tune.cost, clsOf(a.w).regenDelay);
   if (p.tired && !tired) w.events.push({ type: 'tired' });
   a.pending = false;
   if (a.type === 'sweep') p.swingDir = -a.dir;
 }
 
-function spend(p, c) {
+function spend(p, c, delay = MELEE.stamina.delay) {
   p.stamina -= c;
-  p.stDelay = MELEE.stamina.delay;
+  p.stDelay = Math.max(p.stDelay, delay);
   if (p.stamina <= 0) {
     p.stamina = 0;
     p.tired = true;
@@ -316,8 +333,9 @@ function startAttack(w, p, heavy, o = {}) {
   const tired = p.tired;
   if (w.time - p.lastAct > 1.2 && !p.act) p.swingDir = -1; // 停了一陣子：從右往左揮
   const dir = p.swingDir;
+  const C = clsOf(wpn);
   if (!o.pending) {
-    spend(p, wpn.cost * (heavy ? MELEE.heavyCost : 1) * T.cost);
+    spend(p, wpn.cost * (heavy ? MELEE.heavyCost : 1) * T.cost, C.regenDelay * (heavy ? 1.3 : 1));
     if (p.tired && !tired) w.events.push({ type: 'tired' });
     if (type === 'sweep' || type === 'spin' || type === 'chop') p.swingDir = -dir; // 左右交替
   }
@@ -326,7 +344,8 @@ function startAttack(w, p, heavy, o = {}) {
   p.act = {
     kind: 'attack', type, heavy, w: wpn, t: Math.min(windup, o.elapsed ?? 0), dir, tired, pending: Boolean(o.pending),
     windup,
-    strike: (heavy && H.dur) || MELEE.strike[type],
+    strike: strikeTime(type, C, heavy, H),
+    ez: type === 'spin' ? 'inout' : type === 'slam' ? 'in' : type === 'thrust' || type === 'burst' ? 'out' : C.ez,
     recover: (heavy ? wpn.recover * MELEE.heavyRecover : wpn.recover) * slow,
     arc: ((heavy ? H.arc ?? wpn.arc : wpn.arc) * Math.PI) / 180,
     reach: p.radius + wpn.reach + (heavy ? H.reach ?? 0 : 0),
@@ -336,6 +355,15 @@ function startAttack(w, p, heavy, o = {}) {
   if (heavy) w.events.push({ type: 'heavyGo', kind: type, weight: wpn.weight });
 }
 
+// 刀劃過去要幾秒：照輕重（重擊再慢一點）；戳快一點、往下劈慢一點
+function strikeTime(type, C, heavy, H) {
+  if (heavy && H.dur) return H.dur;
+  if (type === 'slam') return 0.12;
+  if (type === 'burst') return 0.06;
+  const base = C.strike * (heavy ? 1.15 : 1);
+  return type === 'thrust' ? base * 0.9 : type === 'chop' ? base * 1.1 : base;
+}
+
 function updateAct(w, p, dt) {
   const a = p.act;
   a.t += dt;
@@ -343,9 +371,9 @@ function updateAct(w, p, dt) {
     if (!a.struck && !a.pending && a.t >= a.windup) {
       a.struck = true;
       a.a0 = p.angle;
-      const L = (a.heavy ? a.w.heavy.lunge ?? 0 : lightLunge(a.w)) * w.opts.tune.lunge;
+      const L = (a.heavy ? a.w.heavy.lunge ?? 0 : clsOf(a.w).lunge) * w.opts.tune.lunge;
       if (L > 0) p.lunge = { vx: (Math.cos(a.a0) * L) / MELEE.lungeTime, vy: (Math.sin(a.a0) * L) / MELEE.lungeTime, t: MELEE.lungeTime };
-      w.events.push({ type: 'whoosh', heavy: a.heavy, kind: a.type, weight: a.w.weight, sound: a.w.sound });
+      w.events.push({ type: 'whoosh', heavy: a.heavy, kind: a.type, weight: a.w.weight, sound: a.w.sound, cls: a.w.cls });
     }
     if (a.struck && !a.done) {
       const k = Math.min(1, (a.t - a.windup) / a.strike);
@@ -353,8 +381,20 @@ function updateAct(w, p, dt) {
       a.k = k;
       if (k >= 1) {
         a.done = true;
-        w.events.push({ type: 'strikeEnd', kind: a.type, heavy: a.heavy, a0: a.a0, dir: a.dir, arc: a.arc, reach: a.reach, w: a.w, x: p.x, y: p.y, n: a.n });
-        if (a.n === 0) w.events.push({ type: 'miss', heavy: a.heavy });
+        w.events.push({ type: 'strikeEnd', kind: a.type, heavy: a.heavy, a0: a.a0, dir: a.dir, arc: a.arc, reach: a.reach, w: a.w, ez: a.ez, x: p.x, y: p.y, n: a.n });
+        const C = clsOf(a.w);
+        if (a.n > 0 && C.hitRecover < 1) a.recover *= C.hitRecover; // 輕的打中：可以馬上接下一下
+        if (a.n === 0) {
+          w.events.push({ type: 'miss', heavy: a.heavy });
+          if (C.missRecover > 1 && a.type !== 'burst') {
+            // 重的揮空：被武器帶過去（收招比較久、身體往前滑一點）
+            a.recover *= C.missRecover * (a.heavy ? 1.1 : 1);
+            a.whiff = true;
+            const L = Math.min(0.3, 0.5 * (C.missRecover - 1)) * w.opts.tune.lunge; // 重 0.18 格、超重 0.25 格
+            p.lunge = { vx: (Math.cos(a.a0) * L) / 0.18, vy: (Math.sin(a.a0) * L) / 0.18, t: 0.18 };
+            w.events.push({ type: 'whiff', x: p.x, y: p.y, a0: a.a0, cls: a.w.cls });
+          }
+        }
       }
     }
   } else if (a.kind === 'shove' && !a.struck && a.t >= a.windup) {
@@ -393,8 +433,8 @@ function strikeTick(w, p, a, k0, k1) {
     const spin = a.type === 'spin';
     const span = spin ? TAU : a.arc;
     const start = spin ? 0 : -a.arc / 2;
-    const b0 = start + span * ease(k0) - (first ? 1e-6 : 0);
-    const b1 = start + span * ease(k1) + 1e-6;
+    const b0 = start + span * easeOf(a.ez, k0) - (first ? 1e-6 : 0);
+    const b1 = start + span * easeOf(a.ez, k1) + 1e-6;
     const list = [];
     for (const z of w.zombies) {
       if (z.dead || a.hit.has(z.id)) continue;
@@ -418,7 +458,7 @@ function strikeTick(w, p, a, k0, k1) {
     return;
   }
   if (a.type === 'thrust') {
-    const r1 = a.reach * (0.35 + 0.65 * ease(k1));
+    const r1 = a.reach * (0.35 + 0.65 * easeOf(a.ez, k1));
     const list = [];
     for (const z of w.zombies) {
       if (z.dead || a.hit.has(z.id)) continue;
@@ -492,11 +532,10 @@ function applyHit(w, p, z, a, ang, bang) {
   const maxHp = z.maxHp;
   const dealt = damage(w, z, dmg);
   const kill = z.hp <= 0;
-  const HS = MELEE.hitstop;
-  const hs = Math.min(HS.max, (HS.base + HS.perWeight * wpn.weight) * (heavy ? HS.heavy : 1) + (kill ? HS.kill : 0)) * T.hitstop * (a.n === 0 ? 1 : a.n === 1 ? 0.5 : 0.25);
+  const C = clsOf(wpn);
+  const hs = ((heavy ? C.hsHeavy : C.hs) + (kill ? MELEE.hitstopKill : 0)) * T.hitstop * (a.n === 0 ? 1 : a.n === 1 ? 0.5 : 0.25);
   p.hs = Math.max(p.hs, hs);
   a.n++;
-  let resisted = false;
   let gib = false;
   if (kill) {
     gib = (heavy && Boolean(H.gib)) || (dmg >= maxHp * 2.2 && wpn.weight >= 2);
@@ -504,9 +543,9 @@ function applyHit(w, p, z, a, ang, bang) {
     die(w, z, { ang, fly, gib, hold: hs });
   } else {
     z.hs = Math.max(z.hs, hs);
-    resisted = react(w, p, z, a, ang);
+    react(w, p, z, a, ang);
   }
-  w.events.push({ type: 'hit', id: z.id, x: z.x, y: z.y, ang, bang, dmg: Math.round(dealt), heavy, weight: wpn.weight, sound: wpn.sound, kind: a.type, kill, gib, resisted, big: Boolean(ZTYPES[z.type].big), hs });
+  w.events.push({ type: 'hit', id: z.id, x: z.x, y: z.y, ang, bang, dmg: Math.round(dealt), heavy, weight: wpn.weight, cls: wpn.cls, sound: wpn.sound, kind: a.type, kill, gib, big: Boolean(ZTYPES[z.type].big), hs });
 }
 
 function react(w, p, z, a, ang) {
@@ -514,15 +553,11 @@ function react(w, p, z, a, ang) {
   const H = wpn.heavy;
   const T = w.opts.tune;
   const Z = ZTYPES[z.type];
-  const buff = Boolean(w.opts.buff);
   const big = Boolean(Z.big);
-  const armor = big && buff; // 「加強」：大隻的輕擊打不斷
-  const poised = buff && w.time < z.poiseUntil; // 「加強」：剛被打斷過，輕擊打不斷
   let flinch = 0;
   let push = 0;
   let down = 0;
   let stun = 0;
-  let resisted = false;
   if (a.heavy) {
     push = H.knock ?? 0.5;
     if (H.down) {
@@ -532,13 +567,10 @@ function react(w, p, z, a, ang) {
     if (H.stun) stun = big ? H.stun * 0.5 : H.stun;
   } else {
     push = wpn.push ?? 0.2;
-    if (armor || poised) {
-      resisted = true;
-      push *= 0.5;
-    } else {
-      flinch = wpn.flinch * (a.tired ? MELEE.tired.flinch : 1);
-      if (wpn.stun) stun = big ? wpn.stun * 0.5 : wpn.stun;
-    }
+    flinch = wpn.flinch * (a.tired ? MELEE.tired.flinch : 1);
+    if (wpn.stun) stun = big ? wpn.stun * 0.5 : wpn.stun;
+    const lightDown = clsOf(wpn).lightDown;
+    if (lightDown && !big && !a.tired) down = lightDown; // 超重的輕擊也把一般殭屍打倒
   }
   if (big) push *= 0.4;
   flinch *= T.flinch;
@@ -547,7 +579,6 @@ function react(w, p, z, a, ang) {
   push *= T.knock;
   if (flinch > 0 || down > 0 || stun > 0) {
     z.bite = null; // 打斷：這一口咬不下去
-    if (buff) z.poiseUntil = w.time + MELEE.poise;
     if (z.zstate === 'tear') z.tearT = 0;
   }
   if (flinch > z.flinch) {
@@ -564,7 +595,6 @@ function react(w, p, z, a, ang) {
   if (push > 0) knock(w, z, ang, push);
   z.hitAng = ang;
   z.hitSide = a.dir;
-  return resisted;
 }
 
 // 往後推（窗邊的：推回窗外，爬到一半的掉回去）
@@ -617,7 +647,6 @@ function startShove(w, p) {
 function shoveStrike(w, p, a) {
   const S = MELEE.shove;
   const T = w.opts.tune;
-  const buff = Boolean(w.opts.buff);
   let n = 0;
   for (const z of w.zombies) {
     if (z.dead) continue;
@@ -626,8 +655,8 @@ function shoveStrike(w, p, a) {
     if (Math.abs(angDiff(g.ang, a.a0)) > (S.arc / 2) * DEG && g.d > p.radius + z.radius + 0.3) continue;
     const big = Boolean(ZTYPES[z.type].big);
     const weak = a.weak ? 0.5 : 1;
-    const push = (big ? (buff ? S.bigPush * 0.6 : S.bigPush) : S.push) * weak * T.knock;
-    const st = (big ? (buff ? S.bigStagger * 0.6 : S.bigStagger) : S.stagger) * weak * T.flinch;
+    const push = (big ? S.bigPush : S.push) * weak * T.knock;
+    const st = (big ? S.bigStagger : S.stagger) * weak * T.flinch;
     z.bite = null;
     if (z.zstate === 'tear') z.tearT = 0;
     if (st > z.flinch) {
@@ -658,7 +687,9 @@ function movePlayer(w, p, input, dt) {
   const old = isOld(w);
   const charging = !old && p.hold && p.hold.t > MELEE.tap;
   const busy = !old && Boolean(p.act);
-  const want = input.sprint && moving && !charging && !busy && !(old ? input.down : p.hold);
+  const C = clsOf(weaponOf(p));
+  const swingRun = !old && C.sprint && !(p.act && p.act.kind === 'shove'); // 輕的：揮的時候照樣跑
+  const want = input.sprint && moving && !charging && (!busy || swingRun) && !(old ? input.down : p.hold && !swingRun);
   p.sprinting = want && !p.tired && p.stamina > 0;
   if (p.sprinting) {
     p.stamina = Math.max(0, p.stamina - dt);
@@ -670,7 +701,7 @@ function movePlayer(w, p, input, dt) {
   }
   let speed = (p.sprinting ? PLAYER.sprint : PLAYER.walk) * PLAYER.meleeMove;
   if (charging) speed *= MELEE.chargeMove;
-  if (busy) speed *= p.act.kind === 'shove' ? 0.6 : swingMove(p.act.w) * w.opts.tune.move;
+  if (busy) speed *= p.act.kind === 'shove' ? 0.6 : Math.min(1, C.move * w.opts.tune.move);
   const k = Math.min(1, PLAYER.accel * dt);
   p.vx += (mx * speed - p.vx) * k;
   p.vy += (my * speed - p.vy) * k;
@@ -826,7 +857,7 @@ function makeZombie(w, type, x, y, zstate, win) {
   const Z = ZTYPES[type];
   const r = w.rng;
   const diff = w.opts.diff;
-  const hp = roundHp(diff) * Z.hpMul * (w.opts.buff ? BUFF.hp : 1);
+  const hp = roundHp(diff) * Z.hpMul;
   let speed;
   if (Z.speed) speed = r.range(Z.speed[0], Z.speed[1]);
   else if (type === 'tank') speed = Math.min(1.9, walkerSpeed(r, diff) * 0.75);
@@ -836,12 +867,12 @@ function makeZombie(w, type, x, y, zstate, win) {
   return {
     id: w.nextId++, kind: 'zombie', type, x, y, kx: 0, ky: 0, radius: Z.radius, angle: Math.atan2(w.player.y - y, w.player.x - x),
     hp, maxHp: hp, vest: Z.vest ? hp : 0, speed, turn: Z.turn, bite: null, flinch: 0, flinchMax: 0.3, stun: 0, down: 0, downA: 0, up: 0,
-    poiseUntil: -9, burn: 0, burnDps: 0, hs: 0, zstate, win, tearT: 0, climbT: 0, dead: false, hitAng: 0, hitSide: 0, moveSpeed: 0,
+    burn: 0, burnDps: 0, hs: 0, zstate, win, tearT: 0, climbT: 0, dead: false, hitAng: 0, hitSide: 0, moveSpeed: 0,
   };
 }
 
 function spawnTick(w, dt) {
-  const want = Math.round(w.opts.count * (w.opts.buff ? BUFF.count : 1));
+  const want = w.opts.count;
   w.spawnT -= dt;
   if (w.zombies.length >= want || w.spawnT > 0) return;
   w.spawnT = 0.35;
@@ -1068,7 +1099,7 @@ function windowZombie(w, z, dt) {
   }
   if (wd.boards > 0) {
     z.tearT += dt;
-    if (z.tearT >= tearTime(w.opts.diff) * (w.opts.buff ? BUFF.tear : 1)) {
+    if (z.tearT >= tearTime(w.opts.diff)) {
       z.tearT = 0;
       wd.boards = Math.max(0, wd.boards - (Z.tear ?? 1));
       w.events.push({ type: 'board', x: wd.cx, y: wd.cy, n: wd.boards, fix: false });

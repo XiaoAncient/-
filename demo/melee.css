@@ -99,6 +99,9 @@ button.on { background: #2e4a36; border-color: var(--accent); color: #d8ffe0; }
 .seg button { flex: 1; }
 
 .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+.wclass { color: var(--dim); margin: 8px 0 4px; font-size: 13px; }
+.wclass:first-child { margin-top: 0; }
+.tip .cls { color: var(--warm); margin-bottom: 4px; }
 .grid button { padding: 5px 4px; text-align: left; white-space: nowrap; overflow: hidden; }
 .grid kbd { min-width: 14px; font-size: 11px; margin-right: 3px; }
 

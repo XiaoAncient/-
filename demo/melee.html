@@ -19,14 +19,14 @@
   <section>
     <h2>手感 <kbd>T</kbd></h2>
     <div class="seg" id="feel">
-      <button data-v="new">新的（沉重）</button>
+      <button data-v="new">新的</button>
       <button data-v="old">現在的</button>
     </div>
   </section>
 
   <section>
-    <h2>武器 <kbd>1</kbd>～<kbd>9</kbd></h2>
-    <div id="weapons" class="grid"></div>
+    <h2>武器（分輕、中、重、超重） <span class="dim"><kbd>1</kbd>～<kbd>4</kbd> 選、再按換下一把；滾輪也可以</span></h2>
+    <div id="weapons"></div>
     <p id="wtip" class="tip"></p>
   </section>
 
@@ -40,16 +40,7 @@
 
   <section>
     <h2>殭屍</h2>
-    <div class="seg" id="buff">
-      <button data-v="0">現在</button>
-      <button data-v="1">加強（規劃）</button>
-    </div>
-    <ul class="note" id="buffNote">
-      <li>血量 ×1.25</li>
-      <li>被打斷之後 1 秒內，輕擊打不斷（頭上小灰點）；重擊、推照樣可以</li>
-      <li>重屍、盔甲屍：輕擊打不斷，推不太動</li>
-      <li>數量 ×1.15、拆木板快 15%</li>
-    </ul>
+    <p class="tip">照遊戲現在的殭屍（不加強）。重屍很重：推不太動、打不倒。</p>
     <label class="row">回合（血量） <input type="range" id="diff" min="2" max="9" step="1"> <span id="diffv" class="val"></span></label>
     <label class="row">同時幾隻 <input type="range" id="count" min="1" max="30" step="1"> <span id="countv" class="val"></span></label>
     <div id="types" class="checks"></div>

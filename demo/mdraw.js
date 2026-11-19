@@ -1,7 +1,7 @@
 // 近戰手感 Demo 的畫面：用遊戲本身的角色圖、武器圖（src/render/sprites.js），解析度、格子大小也跟遊戲一樣（640 × 360、1 格 16 像素）
 import { buildSprites } from '/src/render/sprites.js';
-import { WEAPONS, ZTYPES, MELEE } from './mdata.js';
-import { ease } from './msim.js';
+import { WEAPONS, ZTYPES, MELEE, CLASSES, clsOf } from './mdata.js';
+import { ease, easeOf } from './msim.js';
 
 export const TILE = 16;
 export const VW = 640;
@@ -135,15 +135,15 @@ export class Draw {
         const n = Math.round((heavy ? 14 : 6) + ev.weight * (heavy ? 4 : 3) + (ev.kill ? 10 : 0));
         if (ev.sound === 'zap') this.sparks(ev.x, ev.y, 10, [160, 220, 255]);
         if (ev.sound === 'fire') this.sparks(ev.x, ev.y, 8, [255, 160, 60]);
-        if (ev.resisted) this.sparks(ev.x, ev.y, 6, [235, 230, 210]);
-        this.blood(ev.x, ev.y, ev.bang, ev.resisted ? 3 : n, 3.5 + ev.weight * 1.2 + (heavy ? 2 : 0), heavy ? 0.45 : 0.6);
+        this.blood(ev.x, ev.y, ev.bang, n, 3.5 + ev.weight * 1.2 + (heavy ? 2 : 0), heavy ? 0.45 : 0.6);
         this.decal(ev.x, ev.y, ev.bang, heavy ? 3 : 1);
-        const k = (1.1 + 0.9 * ev.weight) * (heavy ? 1.7 : 1) * (ev.kill ? 1.3 : 1) * sh;
+        const C = CLASSES[ev.cls] ?? CLASSES.medium;
+        const k = (heavy ? C.kickHeavy : C.kick) * (ev.kill ? 1.3 : 1) * sh;
         this.kick.x += Math.cos(ev.ang) * k;
         this.kick.y += Math.sin(ev.ang) * k;
-        if (heavy) this.trauma = Math.min(1, this.trauma + 0.12 * ev.weight * sh);
-        this.number(ev.x, ev.y, ev.dmg, ev.kill ? [255, 120, 90] : ev.resisted ? [170, 170, 170] : heavy ? [255, 214, 90] : [240, 236, 220], heavy || ev.kill);
-        if (ev.resisted) this.note(ev.x, ev.y - 0.9, '沒打斷', [200, 200, 200]);
+        if (C.trauma) this.trauma = Math.min(1, this.trauma + C.trauma * (heavy ? 1.5 : 1) * sh);
+        if (C.trauma && heavy) this.dust(ev.x, ev.y, 6, 2.5);
+        this.number(ev.x, ev.y, ev.dmg, ev.kill ? [255, 120, 90] : heavy ? [255, 214, 90] : [240, 236, 220], heavy || ev.kill);
         break;
       }
       case 'death':
@@ -171,12 +171,19 @@ export class Draw {
         break;
       case 'whoosh': {
         const a = p.act?.a0 ?? p.angle;
-        this.kick.x += Math.cos(a) * 0.4 * ev.weight * sh;
-        this.kick.y += Math.sin(a) * 0.4 * ev.weight * sh;
+        const C = clsOf(WEAPONS[p.weapon]);
+        this.kick.x += Math.cos(a) * C.whoosh * (ev.heavy ? 1.4 : 1) * sh;
+        this.kick.y += Math.sin(a) * C.whoosh * (ev.heavy ? 1.4 : 1) * sh;
         break;
       }
-      case 'strikeEnd':
-        this.trails.push({ ...ev, color: ev.w.color, age: 0, life: ev.heavy ? 0.22 : 0.14 });
+      case 'strikeEnd': {
+        const C = clsOf(ev.w);
+        this.trails.push({ ...ev, color: ev.w.color, cls: ev.w.cls, age: 0, life: C.trailLife * (ev.heavy ? 1.4 : 1) });
+        break;
+      }
+      case 'whiff':
+        // 重的揮空：腳下一陣灰（被武器帶過去）
+        this.dust(ev.x + Math.cos(ev.a0) * 0.4, ev.y + Math.sin(ev.a0) * 0.4, ev.cls === 'massive' ? 10 : 6, 2);
         break;
       case 'slam':
         this.rings.push({ x: ev.x, y: ev.y, r0: 0.3, r1: ev.r + 0.3, age: 0, life: 0.28, c: [230, 220, 200], width: 3 });
@@ -583,11 +590,6 @@ export class Draw {
     this.drawSprite(spr, x, y, ang, scale, fl);
     if (z.burn > 0) this.drawFire(x, y);
     if (z.stun > 0 && this.frameNo % 3 === 0) this.drawZap(x, y);
-    // 「加強」：剛被打斷過、輕擊打不斷的時候頭上有個小灰點（Demo 才有，方便看）
-    if (w.opts.buff && w.time < z.poiseUntil && !(z.flinch > 0)) {
-      ctx.fillStyle = 'rgba(210,210,210,0.75)';
-      ctx.fillRect(Math.round(x) - 1, Math.round(y) - 12, 2, 2);
-    }
   }
 
   drawFire(x, y) {
@@ -635,35 +637,36 @@ export class Draw {
       return { base, rot, fwd, scale, jx, jy };
     }
     if (a && a.kind === 'attack') {
-      base = a.struck ? a.a0 : p.angle;
-      const ov = 0.22;
+      const C = clsOf(a.w);
       const wk = clamp(a.t / Math.max(0.01, a.windup), 0, 1);
-      const sk = a.struck ? a.k : 0;
+      const sk = a.struck ? easeOf(a.ez, a.k) : 0;
       const rk = a.done ? clamp((a.t - a.windup - a.strike) / Math.max(0.01, a.recover), 0, 1) : 0;
+      const free = a.done && C.aimFree < 1 && rk >= C.aimFree; // 輕的：收招到一半就可以轉身
+      base = a.struck && !free ? a.a0 : p.angle;
       snap = a.struck && !a.done;
       if (a.type === 'sweep') {
         const half = a.arc / 2;
-        const from = -(half + ov);
-        const to = half + ov;
+        const from = -(half + C.pull);
+        const to = half + C.over;
         if (!a.struck) {
           const k = a.heavy ? 1 : ease(wk);
           rot = from * k;
-          fwd = -1.5 * k;
+          fwd = -1.5 * k * (C.pull / 0.22);
         } else if (!a.done) {
-          rot = from + (to - from) * ease(sk);
+          rot = from + (to - from) * sk;
           fwd = 1.5;
         } else {
-          const k = rk < 0.18 ? 0 : easeInOut((rk - 0.18) / 0.82);
+          const k = rk < C.hold ? 0 : easeInOut((rk - C.hold) / (1 - C.hold));
           rot = to * (1 - k);
-          fwd = 1.5 * (1 - k);
+          fwd = 1.5 * (1 - k) + (a.whiff ? 2.5 * Math.sin(Math.min(1, rk * 2) * Math.PI) : 0);
         }
         rot *= a.dir;
       } else if (a.type === 'spin') {
         if (!a.struck) rot = -0.5 * a.dir;
-        else if (!a.done) rot = a.dir * (-0.5 + (TAU + 0.5) * easeInOut(sk));
+        else if (!a.done) rot = a.dir * (-0.5 + (TAU + 0.5) * sk);
       } else if (a.type === 'thrust') {
         if (!a.struck) fwd = -4 * (a.heavy ? 1 : ease(wk));
-        else if (!a.done) fwd = -4 + 10 * ease(sk);
+        else if (!a.done) fwd = -4 + 10 * sk;
         else fwd = 6 * (1 - easeInOut(rk));
       } else if (a.type === 'chop' || a.type === 'slam') {
         const big = a.type === 'slam' ? 1.2 : 1.13;
@@ -673,14 +676,14 @@ export class Draw {
           fwd = -2.5 * k;
           rot = -a.dir * 0.3 * k;
         } else if (!a.done) {
-          const k = ease(sk);
+          const k = sk;
           scale = big - (big - 0.94) * k;
           fwd = -2.5 + 8 * k;
           rot = a.dir * (-0.3 + 0.4 * k);
         } else {
-          const k = easeInOut(rk);
+          const k = rk < C.hold ? 0 : easeInOut((rk - C.hold) / (1 - C.hold));
           scale = 0.94 + 0.06 * k;
-          fwd = 5.5 * (1 - k);
+          fwd = 5.5 * (1 - k) + (a.whiff ? 2 : 0) * (1 - k);
           rot = a.dir * 0.1 * (1 - k);
         }
       } else if (a.type === 'burst') {
@@ -704,9 +707,10 @@ export class Draw {
       const k = ease(clamp(h.t / Math.max(wpn.windup, MELEE.tap), 0, 1));
       const half = ((H.arc ?? wpn.arc) * Math.PI) / 360;
       const dir = p.swingDir;
+      const C = clsOf(wpn);
       if (H.kind === 'sweep') {
-        rot = -dir * (half + 0.22) * k;
-        fwd = -1.5 * k;
+        rot = -dir * (half + C.pull) * k;
+        fwd = -1.5 * k * (C.pull / 0.22);
       } else if (H.kind === 'spin') rot = -0.5 * dir * k;
       else if (H.kind === 'thrust') fwd = -4 * k;
       else if (H.kind === 'chop' || H.kind === 'slam') {
@@ -761,25 +765,28 @@ export class Draw {
         ctx.stroke();
         continue;
       }
-      this.drawSmear(px, py, t, clamp(t.age / t.life, 0, 1), 1, fade); // 尾巴慢慢追上來、變淡
+      this.drawSmear(px, py, t, clamp(t.age / t.life, 0, 1), 1, fade, true); // 尾巴慢慢追上來、變淡
     }
     const a = p.act;
-    if (a && a.kind === 'attack' && a.struck && !a.done && w.opts.feel !== 'old') this.drawSmear(px, py, { kind: a.type, heavy: a.heavy, a0: a.a0, dir: a.dir, arc: a.arc, reach: a.reach, color: a.w.color, w: a.w }, 0, a.k, 1);
+    if (a && a.kind === 'attack' && a.struck && !a.done && w.opts.feel !== 'old') this.drawSmear(px, py, { kind: a.type, heavy: a.heavy, a0: a.a0, dir: a.dir, arc: a.arc, reach: a.reach, color: a.w.color, w: a.w, cls: a.w.cls, ez: a.ez }, 0, a.k, 1);
   }
 
   // 刀光：k0～k1 是刀劃過的那一段（越新越亮）
-  drawSmear(px, py, t, k0, k1, alpha) {
+  // fading：揮完之後慢慢消失的那一段（k0 是尾巴追上來的進度，照時間算）
+  drawSmear(px, py, t, k0, k1, alpha, fading = false) {
     const ctx = this.ctx;
     const c = t.color;
+    const C = CLASSES[t.cls] ?? CLASSES.medium;
     const R = t.reach * TILE + (t.heavy ? 2 : 1);
+    const ez = (k) => (fading ? ease(k) : easeOf(t.ez, k));
     if (t.kind === 'sweep' || t.kind === 'spin') {
       const spin = t.kind === 'spin';
       const span = spin ? TAU : t.arc;
       const start = spin ? 0 : -t.arc / 2;
-      const b0 = start + span * ease(k0);
-      const b1 = start + span * ease(k1);
+      const b0 = start + span * ez(k0);
+      const b1 = start + span * (fading ? 1 : ez(k1));
       if (b1 - b0 < 0.02) return;
-      const rIn = R * (t.heavy ? 0.3 : 0.5);
+      const rIn = R * Math.max(0.22, C.trail - (t.heavy ? 0.12 : 0));
       const segs = clamp(Math.ceil((b1 - b0) / 0.09), 3, 60);
       for (let i = 0; i < segs; i++) {
         const f0 = b0 + ((b1 - b0) * i) / segs;
@@ -811,7 +818,7 @@ export class Draw {
     }
     if (t.kind === 'thrust') {
       const r0 = 5;
-      const r1 = t.reach * TILE * (0.35 + 0.65 * ease(k1));
+      const r1 = t.reach * TILE * (0.35 + 0.65 * (fading ? 1 : ez(k1)));
       const ca = Math.cos(t.a0);
       const sa = Math.sin(t.a0);
       ctx.strokeStyle = rgba(c, alpha * (t.heavy ? 0.45 : 0.3));
@@ -833,7 +840,7 @@ export class Draw {
     if (t.kind === 'chop' || t.kind === 'slam') {
       const half = t.kind === 'slam' ? 0.3 : 0.2;
       const rIn = R * 0.25;
-      const reachK = 0.3 + 0.7 * ease(k1);
+      const reachK = 0.3 + 0.7 * (fading ? 1 : ez(k1));
       ctx.fillStyle = rgba(c, alpha * 0.5);
       ctx.beginPath();
       ctx.arc(px, py, R * reachK, t.a0 - half, t.a0 + half);
@@ -853,7 +860,7 @@ export class Draw {
       ctx.fillStyle = rgba(c, alpha * 0.25);
       ctx.beginPath();
       ctx.moveTo(px, py);
-      ctx.arc(px, py, r * (0.4 + 0.6 * ease(k1)), t.a0 - t.arc / 2, t.a0 + t.arc / 2);
+      ctx.arc(px, py, r * (0.4 + 0.6 * (fading ? 1 : ez(k1))), t.a0 - t.arc / 2, t.a0 + t.arc / 2);
       ctx.closePath();
       ctx.fill();
     }
@@ -1021,8 +1028,8 @@ export class Draw {
       ctx.fillText(s, x, y);
     };
     const old = w.opts.feel === 'old';
-    text(old ? '現在的手感（遊戲現在的樣子）' : '新的手感（沉重）', 8, 6, old ? '#f0a060' : '#7af098');
-    text(`${wpn.name}　殭屍：${w.opts.buff ? '加強' : '現在'}　回合 ${w.opts.diff}　打死 ${w.kills}`, 8, 20);
+    text(old ? '現在的手感（遊戲現在的樣子）' : '新的手感（照武器輕重）', 8, 6, old ? '#f0a060' : '#7af098');
+    text(`${wpn.name}（${clsOf(wpn).name}）　回合 ${w.opts.diff}　打死 ${w.kills}`, 8, 20);
     // 左下：生命、體力
     const bar = (label, y, v, max, col) => {
       text(label, 8, y - 2);

@@ -1,14 +1,15 @@
 // 近戰手感 Demo：入口（畫面迴圈、鍵盤滑鼠、右邊的面板）
-// 網址參數（測試、截圖用）：?feel=old ?scene=train ?w=3（第幾把武器，1 起算）?buff=1 ?diff=5 ?count=10 ?auto=1（自動打）?freeze=8（第 8 秒停住）?fresh=1（不讀存的設定）
+// 網址參數（測試、截圖用）：?feel=old ?scene=train ?w=melee_bat（武器）?diff=5 ?count=10 ?auto=1（自動打）?freeze=8（第 8 秒停住）?fresh=1（不讀存的設定）
 import { Draw, VW, VH, TILE } from './mdraw.js';
 import { Sfx } from './maudio.js';
 import { createWorld, step, DT, setWeapon, resetHands } from './msim.js';
-import { WEAPONS, ZTYPES, TUNE, TUNE_INFO, MELEE, ZOMBIE_MELEE, BUFF, roundHp } from './mdata.js';
+import { WEAPONS, ZTYPES, TUNE, TUNE_INFO, MELEE, ZOMBIE_MELEE, CLASSES, CLASS_KEYS, clsOf, roundHp } from './mdata.js';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const KEY = 'meleeDemo1';
-const DEFAULTS = { feel: 'new', scene: 'field', buff: false, diff: 4, count: 8, types: { zombie: true, runner: true, armored: true, tank: true }, god: true, chargeBreak: true, showReach: false, slow: false, weapon: 1, tune: { ...TUNE } };
+const DEFAULTS = { feel: 'new', scene: 'field', diff: 4, count: 8, types: { zombie: true, runner: true, armored: true, tank: true }, god: true, chargeBreak: true, showReach: false, slow: false, wid: 'melee_bat', tune: { ...TUNE } };
+const widx = (id) => Math.max(0, WEAPONS.findIndex((x) => x.id === id));
 
 function load() {
   if (!q.has('fresh')) {
@@ -22,10 +23,12 @@ function load() {
   return { ...DEFAULTS, types: { ...DEFAULTS.types }, tune: { ...TUNE }, paused: false };
 }
 const st = load();
+delete st.buff; // 2026-11-19：殭屍不加強（舊的存檔可能還有）
+delete st.weapon;
+if (!WEAPONS.some((x) => x.id === st.wid)) st.wid = DEFAULTS.wid;
 if (q.has('feel')) st.feel = q.get('feel') === 'old' ? 'old' : 'new';
 if (q.has('scene')) st.scene = q.get('scene') === 'train' ? 'train' : 'field';
-if (q.has('w')) st.weapon = Math.max(0, Math.min(WEAPONS.length - 1, Number(q.get('w')) - 1 || 0));
-if (q.has('buff')) st.buff = q.get('buff') === '1';
+if (q.has('w') && WEAPONS.some((x) => x.id === q.get('w'))) st.wid = q.get('w');
 if (q.has('diff')) st.diff = Number(q.get('diff')) || st.diff;
 if (q.has('count')) st.count = Number(q.get('count')) || st.count;
 const AUTO = q.has('auto');
@@ -57,7 +60,7 @@ let draw = null;
 const sfx = new Sfx();
 let world = null;
 
-const opts = () => ({ scene: st.scene, feel: st.feel, buff: st.buff, diff: st.diff, count: st.count, types: st.types, god: st.god, chargeBreak: st.chargeBreak, tune: st.tune, weapon: st.weapon, seed: Number(q.get('seed')) || 20261119 });
+const opts = () => ({ scene: st.scene, feel: st.feel, diff: st.diff, count: st.count, types: st.types, god: st.god, chargeBreak: st.chargeBreak, tune: st.tune, weapon: widx(st.wid), seed: Number(q.get('seed')) || 20261119 });
 
 function restart() {
   world = createWorld(opts());
@@ -78,8 +81,12 @@ window.addEventListener('keydown', (e) => {
   keys.add(k);
   sfx.unlock();
   if (k.startsWith('Digit')) {
-    const i = Number(k.slice(5)) - 1;
-    if (i >= 0 && i < WEAPONS.length) pickWeapon(i);
+    const c = CLASS_KEYS[Number(k.slice(5)) - 1];
+    if (c) {
+      const list = WEAPONS.filter((x) => x.cls === c);
+      const cur = list.findIndex((x) => x.id === st.wid);
+      pickWeapon(widx(list[(cur + 1) % list.length].id));
+    }
   } else if (k === 'KeyT') setFeel(st.feel === 'new' ? 'old' : 'new');
   else if (k === 'KeyR') restart();
   else if (k === 'KeyP') st.paused = !st.paused;
@@ -112,6 +119,15 @@ window.addEventListener('mouseup', (e) => {
   }
 });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
+cv.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    const i = widx(st.wid);
+    pickWeapon((i + (e.deltaY > 0 ? 1 : -1) + WEAPONS.length) % WEAPONS.length);
+  },
+  { passive: false },
+);
 window.addEventListener('mousemove', (e) => {
   const r = cv.getBoundingClientRect();
   mouse.cx = ((e.clientX - r.left) / r.width) * VW;
@@ -208,14 +224,6 @@ function refreshSegs() {
     restart();
     refreshSegs();
   });
-  seg('buff', st.buff ? '1' : '0', (v) => {
-    st.buff = v === '1';
-    save();
-    restart();
-    refreshSegs();
-    refreshTip();
-  });
-  $('buffNote').classList.toggle('off', !st.buff);
 }
 
 function setFeel(v) {
@@ -229,7 +237,7 @@ function setFeel(v) {
 }
 
 function pickWeapon(i) {
-  st.weapon = i;
+  st.wid = WEAPONS[i].id;
   save();
   if (world) setWeapon(world, i);
   for (const b of $('weapons').querySelectorAll('button')) b.classList.toggle('on', Number(b.dataset.i) === i);
@@ -237,21 +245,24 @@ function pickWeapon(i) {
 }
 
 function refreshTip() {
-  const wpn = WEAPONS[st.weapon];
+  const wpn = WEAPONS[widx(st.wid)];
+  const C = clsOf(wpn);
   const H = wpn.heavy;
   const T = st.tune;
-  const hp = roundHp(st.diff) * (st.buff ? BUFF.hp : 1);
+  const hp = roundHp(st.diff);
   const light = wpn.damage * ZOMBIE_MELEE;
   const heavy = light * H.mul;
   const hits = (d) => Math.ceil(hp / d - 1e-9);
-  const per = wpn.windup + MELEE.strike[wpn.light] + wpn.recover;
+  const per = wpn.windup + C.strike + wpn.recover;
   const cost = wpn.cost * T.cost;
   $('wtip').innerHTML = '';
-  const add = (html) => {
+  const add = (text, cls) => {
     const div = document.createElement('div');
-    div.textContent = html;
+    div.textContent = text;
+    if (cls) div.className = cls;
     $('wtip').append(div);
   };
+  add(`【${C.name}】${C.desc}`, 'cls');
   add(wpn.tip);
   add(`輕擊一下 ${Math.round(light)}（${per.toFixed(2)} 秒一下）、重擊 ${Math.round(heavy)}；蓄滿 ${(MELEE.tap + wpn.charge * T.charge).toFixed(2)} 秒`);
   add(`體力：輕擊 ${cost.toFixed(2)}、重擊 ${(cost * MELEE.heavyCost).toFixed(2)}（滿的是 ${MELEE.stamina.max}）`);
@@ -270,19 +281,29 @@ function setCheck(id, v) {
 
 function buildPanel() {
   const wb = $('weapons');
-  WEAPONS.forEach((wpn, i) => {
-    const b = document.createElement('button');
-    b.dataset.i = String(i);
+  CLASS_KEYS.forEach((c, n) => {
+    const head = document.createElement('div');
+    head.className = 'wclass';
     const k = document.createElement('kbd');
-    k.textContent = String(i + 1);
-    b.append(k, wpn.name);
-    b.onclick = () => {
-      pickWeapon(i);
-      b.blur();
-    };
-    wb.append(b);
+    k.textContent = String(n + 1);
+    head.append(k, ` ${CLASSES[c].name}`);
+    wb.append(head);
+    const row = document.createElement('div');
+    row.className = 'grid';
+    WEAPONS.forEach((wpn, i) => {
+      if (wpn.cls !== c) return;
+      const b = document.createElement('button');
+      b.dataset.i = String(i);
+      b.textContent = wpn.name;
+      b.onclick = () => {
+        pickWeapon(i);
+        b.blur();
+      };
+      row.append(b);
+    });
+    wb.append(row);
   });
-  pickWeapon(st.weapon);
+  pickWeapon(widx(st.wid));
   refreshSegs();
   const diff = $('diff');
   diff.value = String(st.diff);
@@ -391,7 +412,7 @@ function buildPanel() {
 function summary() {
   const T = st.tune;
   return [
-    `近戰 Demo：手感 ${st.feel === 'new' ? '新的' : '現在的'}、武器 ${WEAPONS[st.weapon].name}、場景 ${st.scene === 'train' ? '車廂' : '空地'}、殭屍 ${st.buff ? '加強' : '現在'}、回合 ${st.diff}、同時 ${st.count} 隻`,
+    `近戰 Demo：手感 ${st.feel === 'new' ? '新的' : '現在的'}、武器 ${WEAPONS[widx(st.wid)].name}（${clsOf(WEAPONS[widx(st.wid)]).name}）、場景 ${st.scene === 'train' ? '車廂' : '空地'}、回合 ${st.diff}、同時 ${st.count} 隻`,
     TUNE_INFO.filter(([k]) => k !== 'volume').map(([k, name]) => `${name} ×${T[k].toFixed(2)}`).join('、'),
     `被咬會打斷蓄力：${st.chargeBreak ? '開' : '關'}`,
   ].join('\n');

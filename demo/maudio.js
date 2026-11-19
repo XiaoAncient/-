@@ -105,7 +105,14 @@ export class Sfx {
     if (!this.ctx) return;
     switch (ev.type) {
       case 'whoosh':
-        this.whoosh(ev.weight, ev.heavy, ev.kind);
+        this.whoosh(ev.cls, ev.heavy, ev.kind);
+        if (ev.heavy && (ev.cls === 'heavy' || ev.cls === 'massive')) this.grunt(ev.cls === 'massive' ? 1.25 : 1); // 重的重擊：用力哼一聲
+        else if (ev.cls === 'massive') this.grunt(0.6);
+        break;
+      case 'whiff':
+        // 重的揮空：被武器帶過去（腳在地上拖一下）
+        this.noise({ dur: 0.16, attack: 0.02, vol: 0.22, filter: 'lowpass', freq: 380 });
+        this.tone('sine', 95, 60, 0.1, 0.2, 400, 0.05);
         break;
       case 'hit':
         this.hit(ev);
@@ -187,9 +194,10 @@ export class Sfx {
     this.noise({ dur: 0.4, attack: 0.08, vol: 0.1, filter: 'bandpass', freq: 800, q: 1.4, at: at + 0.48 });
   }
 
-  // 破風聲：越重越低、越長；重擊再大聲一點、多一層低音
-  whoosh(weight, heavy, kind) {
-    const k = heavy ? 1.5 : 1;
+  // 破風聲照輕重：輕的短而尖（咻）、中的普通、重的長而低（呼—）、超重的再加一層很低的轟；重擊再大聲、再長一點
+  whoosh(cls, heavy, kind) {
+    const W = { light: { f: 2600, dur: 0.06, vol: 0.18, low: 0 }, medium: { f: 1600, dur: 0.1, vol: 0.26, low: 0 }, heavy: { f: 1000, dur: 0.16, vol: 0.32, low: 0.16 }, massive: { f: 650, dur: 0.22, vol: 0.36, low: 0.28 } }[cls] ?? { f: 1600, dur: 0.1, vol: 0.26, low: 0 };
+    const k = heavy ? 1.4 : 1;
     if (kind === 'thrust') {
       this.noise({ dur: 0.06 * k, vol: 0.25 * k, filter: 'highpass', freq: 2200, freq1: 1400 });
       return;
@@ -199,22 +207,40 @@ export class Sfx {
       this.noise({ dur: 0.4, attack: 0.1, vol: 0.2, filter: 'bandpass', freq: 1800, q: 3, at: 0.05 });
       return;
     }
-    const f0 = 2400 / (0.6 + 0.5 * weight);
-    const dur = (0.07 + 0.04 * weight) * k;
-    this.noise({ dur, attack: dur * 0.35, vol: (0.2 + 0.06 * weight) * k, filter: 'bandpass', freq: f0, freq1: f0 * 0.55, q: 0.9 });
-    if (heavy || weight >= 2) this.noise({ dur: dur * 1.1, attack: dur * 0.4, vol: 0.18 * k, filter: 'lowpass', freq: 380, buf: this.brown });
+    const dur = W.dur * k;
+    this.noise({ dur, attack: dur * 0.35, vol: W.vol * k, filter: 'bandpass', freq: W.f, freq1: W.f * 0.55, q: 0.9 });
+    if (W.low) this.noise({ dur: dur * 1.15, attack: dur * 0.45, vol: W.low * k, filter: 'lowpass', freq: 380, buf: this.brown });
+    if (cls === 'massive') this.tone('sine', 70, 45, dur * 1.2, 0.18 * k, 300);
+  }
+
+  // 用力的哼聲（重擊）：鋸齒波（聲帶）經過兩個共振峰，很短
+  grunt(k = 1) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    const f0 = rnd(105, 125);
+    o.frequency.setValueAtTime(f0 * 1.15, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.85, t + 0.16);
+    const g = ctx.createGain();
+    this.env(g, t, 0.16 * k, 0.015, 0.17);
+    for (const [f, q] of [[650, 5], [1100, 6]]) {
+      const b = ctx.createBiquadFilter();
+      b.type = 'bandpass';
+      b.frequency.value = f;
+      b.Q.value = q;
+      o.connect(b).connect(g);
+    }
+    g.connect(this.master);
+    o.start(t);
+    o.stop(t + 0.22);
+    this.noise({ dur: 0.12, attack: 0.01, vol: 0.06 * k, filter: 'bandpass', freq: 1400, q: 1 });
   }
 
   // 打中：照武器分聲音。heavy 比較大聲、比較低；kill 多一聲骨頭碎掉；gib 打爛
   hit(ev) {
     const h = ev.heavy ? 1.35 : 1;
     const low = ev.heavy ? 0.8 : 1;
-    if (ev.resisted) {
-      // 沒打斷（大隻的、剛被打斷過）：悶悶的一下
-      this.tone('sine', 160 * low, 110, 0.07, 0.35, 900);
-      this.noise({ dur: 0.05, vol: 0.2, filter: 'lowpass', freq: 600 });
-      return;
-    }
     const flesh = (vol, freq = 800, dur = 0.1) => this.noise({ dur, vol, filter: 'lowpass', freq, q: 1 });
     switch (ev.sound) {
       case 'blade':
