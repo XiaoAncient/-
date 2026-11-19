@@ -3,7 +3,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
-import { NIGHT, LOOT_DOOR } from '../data/train.js';
+import { NIGHT, LOOT_DOOR, BOILER } from '../data/train.js';
 import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -156,6 +156,7 @@ export class Renderer {
     // 火車模式（0.76）：整張地圖先畫成一張大圖（render/trainart.js）；窗戶的木板另外畫（直的牆上是橫的木板）
     this.trainArt = world.mapDef?.train ? buildTrainArt(world) : null;
     this.trainVert = new Set((world.mapDef?.train ? world.zm?.windows ?? [] : []).filter((w) => w.dx !== 0).map((w) => w.y * world.map.w + w.x));
+    this.trainSteel = new Set((world.mapDef?.train ? world.zm?.windows ?? [] : []).filter((w) => w.steel).map((w) => w.y * world.map.w + w.x)); // 0.96 駕駛室的鐵門
     this.driveScroll = null; // 0.78 開車：地面捲了多少像素（每一幀照速度往前推，再慢慢對齊房主送來的路程）
     if (this.trainArt && !this.trainArt.ground) {
       // 在站上：閒的時候先把開車的地面畫好
@@ -713,6 +714,7 @@ export class Renderer {
     this.drawHeistOverlay(ox, oy); // 搶劫模式：鑽頭的進度、逃亡車（隔著牆也看得到）
     this.drawMarks(npcs, pos); // 0.72 被標記的敵人（隔著牆也看得到）
     if (world.zm?.train?.loot) this.drawTrainDoor(ox, oy); // 0.93.3 火車模式：下車的門
+    if (world.zm?.train) this.drawBoilerBar(ox, oy); // 0.96 鍋爐被打了：血條
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
@@ -2189,6 +2191,22 @@ export class Renderer {
     this.otLabel(PASS_TYPES[e.tpass.t]?.name ?? '乘客', at[0], at[1] - 13, PASS_TAG[e.tpass.s] ?? '#ffd060');
   }
 
+  // 0.96 鍋爐（車頭駕駛室前面）：被打過（沒滿）就在上面畫一條血條，蓋在黑暗上面（遠遠的也看得到在掉）
+  drawBoilerBar(ox, oy) {
+    const hp = this.world.zm.train.run?.boiler;
+    if (!Number.isFinite(hp) || hp >= BOILER.hp) return;
+    const ctx = this.ctx;
+    const x = Math.round(BOILER.x * TILE - ox - 10);
+    const y = Math.round(BOILER.y0 * TILE - oy - 14);
+    if (x < -40 || y < -20 || x > VIEW_W + 40 || y > VIEW_H + 20) return;
+    const k = Math.max(0, Math.min(1, hp / BOILER.hp));
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(x - 1, y - 1, 38, 5);
+    ctx.fillStyle = k > 0.5 ? '#e8b048' : k > 0.25 ? '#e87a38' : this.frame % 20 < 10 ? '#ff3a2a' : '#a01a10';
+    ctx.fillRect(x, y, Math.round(36 * k), 3);
+    this.otLabel('鍋爐', x + 18, y - 6, '#ffd8a0');
+  }
+
   // 0.93.3 車站、搜刮站：下車的門（生活車廂右下角）門框一閃一閃、門外一個往下的箭頭、上面寫「車門」
   drawTrainDoor(ox, oy) {
     const ctx = this.ctx;
@@ -2321,7 +2339,8 @@ export class Renderer {
         if (A.door && (b === B.DOOR || b === B.DOOR_OPEN)) g.drawImage(A.door[b === B.DOOR ? 'closed' : 'open'], tx * TILE, ty * TILE); // 0.79 搜刮站的車門
         const n = boardsAt(b);
         if (n < 0) continue;
-        g.drawImage(A.boards[this.trainVert.has(y * map.w + x) ? 'v' : 'h'][n], tx * TILE, ty * TILE);
+        const set = A.boards.steel && this.trainSteel?.has(y * map.w + x) ? A.boards.steel : A.boards; // 0.96 鐵門：鐵板
+        g.drawImage(set[this.trainVert.has(y * map.w + x) ? 'v' : 'h'][n], tx * TILE, ty * TILE);
       }
     }
   }

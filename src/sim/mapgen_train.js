@@ -1,7 +1,7 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { fbm } from './rng.js';
-import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, TRADE } from '../data/train.js';
+import { TRAIN_MAP_W, TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_WINDOWS, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, TRADE, BOILER } from '../data/train.js';
 import { stationOf, newRun } from './trainrun.js';
 import { generateLootStation } from './mapgen_loot.js';
 import { generateStationMap } from './mapgen_stations.js';
@@ -9,7 +9,7 @@ import { generateStationMap } from './mapgen_stations.js';
 // 火車模式的地圖（0.76）：停在林場站的火車（配置在 data/train.js，畫面在 render/trainart.js）。
 // 這裡只決定每一格是什麼（走不走得過去、擋不擋視線、擋不擋子彈）；看起來的樣子全部是 trainart.js 畫的。
 //   車廂的牆：B.WALL（擋一切）　窗戶、平車的缺口：B.BOARDS_6（殭屍模式的窗戶）　平車的沙包、鋼板、欄杆、車廂之間的連結器：B.FENCE（擋路，看得穿、子彈打得過去）
-//   煤水車、車頭：B.WALL（這一版進不去）　車站的屋頂：B.ROOF　水塔、枯樹：B.ROCK　擺設：B.BED（擋路）
+//   煤水車：煤堆 B.WALL（0.96 中間兩格是走道）　車頭：駕駛室走得進去（0.96，兩邊的鐵門是窗戶），前面的鍋爐 B.WALL　車站的屋頂：B.ROOF　水塔、枯樹：B.ROCK　擺設：B.BED（擋路）
 
 const OUT = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] };
 
@@ -76,7 +76,7 @@ export function stationBase(map, seed) {
 }
 
 export function trainWindows() {
-  return TRAIN_WINDOWS.flatMap((w) => trainWindowCells(w).map((c) => ({ x: c.x, y: c.y, out: OUT[w.side], side: w.side === 'n' ? 'north' : 'south' })));
+  return TRAIN_WINDOWS.flatMap((w) => trainWindowCells(w).map((c) => ({ x: c.x, y: c.y, out: OUT[w.side], side: w.side === 'n' ? 'north' : 'south', ...(w.steel ? { steel: true } : {}) }))); // 0.96 steel：駕駛室的鐵門
 }
 
 // 0.78 開車的時候（一站和下一站中間）：一樣的火車（玩家站的地方不變），外面是空曠的野地（沒有擋路的東西：地面是畫面上往後捲的，
@@ -114,22 +114,32 @@ export function buildTrain(map) {
     map.setFloor(x, y, F.WOOD);
     if (edge && !(x === L.x1 && AISLE.includes(y))) map.setBlock(x, y, B.WALL);
   });
-  // 車廂之間：中間兩格是走道（鐵板），上下是連結器（擋路）
+  // 車廂之間：中間兩格是走道（鐵板），上下是連結器（擋路）；0.96 平車 → 煤水車 → 車頭也走得過去
   for (const g of [CARS.gapA, CARS.gapB, CARS.gapC]) {
     rect(g.x, TOP, g.x, TOP + 5, (x, y) => {
-      if (g === CARS.gapA && AISLE.includes(y)) map.setFloor(x, y, F.CONCRETE);
+      if (AISLE.includes(y)) map.setFloor(x, y, F.CONCRETE);
       else map.setBlock(x, y, B.FENCE);
     });
   }
-  // 平車：上面沙包、下面鋼板、兩頭欄杆（左邊中間是走道）
+  // 平車：上面沙包、下面鋼板、兩頭欄杆（兩頭中間是走道）
   const Fl = CARS.flat;
   rect(Fl.x0, TOP, Fl.x1, TOP + 5, (x, y) => {
     map.setFloor(x, y, F.WOOD);
     const edge = x === Fl.x0 || x === Fl.x1 || y === TOP || y === TOP + 5;
-    if (edge && !(x === Fl.x0 && AISLE.includes(y))) map.setBlock(x, y, B.FENCE);
+    if (edge && !((x === Fl.x0 || x === Fl.x1) && AISLE.includes(y))) map.setBlock(x, y, B.FENCE);
   });
-  // 煤水車、車頭：整塊（這一版進不去）
-  for (const c of [CARS.tender, CARS.loco]) rect(c.x0, TOP, c.x1, TOP + 5, (x, y) => map.setBlock(x, y, B.WALL));
+  // 煤水車：煤堆（0.96 中間兩格是鐵板走道，走到駕駛室）
+  const Tn = CARS.tender;
+  rect(Tn.x0, TOP, Tn.x1, TOP + 5, (x, y) => {
+    if (AISLE.includes(y)) map.setFloor(x, y, F.CONCRETE);
+    else map.setBlock(x, y, B.WALL);
+  });
+  // 車頭：駕駛室（鍋爐後面那兩格，0.96 走得進去；上下兩邊的鐵門是窗戶），前面的鍋爐、汽缸進不去
+  const Lo = CARS.loco;
+  rect(Lo.x0, TOP, Lo.x1, TOP + 5, (x, y) => {
+    if (x < BOILER.x && y > TOP && y < TOP + 5) map.setFloor(x, y, F.CONCRETE);
+    else map.setBlock(x, y, B.WALL);
+  });
 
   // 5) 窗戶、平車的缺口：木板釘滿
   for (const w of TRAIN_WINDOWS) for (const c of trainWindowCells(w)) map.setBlock(c.x, c.y, B.BOARDS_6);

@@ -17,6 +17,7 @@ import { SIM_HZ } from '../src/config.js';
 const idle = (w) => new Map(w.players.map((p) => [p.id, emptyInput()]));
 const tough = (w) => {
   for (const p of w.players) p.hp = p.maxHp = 1e6;
+  w.zm.train.run.boiler = 1e9; // 0.96 鍋爐打不爛（這裡只看開車、燃料）
 };
 
 // 從第一站開往下一欄第一站的那一段（gear：檔位）

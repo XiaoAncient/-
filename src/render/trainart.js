@@ -689,6 +689,17 @@ function tender(b) {
     b.set(465 + Math.cos(t) * 6, CY + Math.sin(t) * 6, GREEN[1]);
   }
   b.bar(462, CY - 1, 469, CY - 1, 2, BRASS);
+  // 0.96 中間的鐵板走道（從平車走到駕駛室）：兩邊一條暗的邊、低低的欄杆
+  b.rect(x0 + 1, CY - 17, x1 - x0 - 2, 34, OUT);
+  diamondPlate(b, x0 + 2, CY - 16, x1 - x0 - 4, 32);
+  for (let x = x0 + 2; x < x1 - 2; x++) {
+    b.set(x, CY - 16, STEEL[4]);
+    b.set(x, CY + 15, STEEL[0]);
+    if ((x - x0) % 6 === 0) {
+      b.set(x, CY - 17, STEEL[3]);
+      b.set(x, CY + 16, STEEL[1]);
+    }
+  }
 }
 
 function cylinderBand(b, x0, x1, y0, y1, rm) {
@@ -714,6 +725,12 @@ function locomotive(b) {
   b.bevel(cx0 + 1, TY + 9, 4, 22, GREEN, 3);
   b.bevel(cx0 + 1, TY + 65, 4, 22, GREEN, 3);
   aoBelow(b, cx0 + 5, cx1 - 6, TY + 13, 4, 0.5);
+  // 0.96 上下兩邊的鐵門（駕駛室的第 43、44 格）：門框、門洞（鐵板照拆了幾片另外畫）
+  for (const y of [TY + 4, TY + 80]) {
+    b.rect(496, y, 32, 12, OUT);
+    b.rect(498, y + 2, 28, 8, '#08090b');
+    for (const x of [496, 526]) b.bevel(x, y, 2, 12, STEEL, 1);
+  }
   // 鍋爐的背面（火室門、壓力錶、汽門桿）
   b.rect(530, TY + 18, 9, 60, OUT);
   b.bevel(531, TY + 19, 7, 58, BLACK, 2);
@@ -1584,23 +1601,23 @@ function trainLayer(b) {
   gangwayArt(b, lx(CARS.gapA.x), lx(CARS.gapA.x + 1), true);
   flatcarArt(b);
   leverArt(b);
-  gangwayArt(b, lx(CARS.gapB.x), lx(CARS.gapB.x + 1), false);
+  gangwayArt(b, lx(CARS.gapB.x), lx(CARS.gapB.x + 1), true); // 0.96 走得過去
   tender(b);
-  b.rect(480, CY - 13, 9, 26, OUT);
-  diamondPlate(b, 480, CY - 12, 9, 24);
+  gangwayArt(b, lx(CARS.gapC.x), lx(CARS.gapC.x + 1), true); // 0.96 煤水車 → 駕駛室
   locomotive(b);
 }
 
 // 窗戶的木板（0～6 片）：h 是橫的牆上（直的木板）、v 是直的牆上（橫的木板）
-function boardSprite(n, vertical) {
+function boardSprite(n, vertical, steel = false) {
   const b = new Buf(16, 16);
   const k = Math.min(n, 5);
+  const PL = steel ? STEEL : PLANK; // 0.96 駕駛室的鐵門：鐵板
   for (let i = 0; i < k; i++) {
     const o = 1 + i * 3;
     for (let a = 0; a < 3; a++) {
       for (let s = 0; s < 15; s++) {
-        const c = a === 0 ? PLANK[4] : a === 1 ? PLANK[3] : PLANK[1];
-        const col = s === 0 || s === 14 ? PLANK[0] : hash2(i, s, 171) < 0.12 ? PLANK[2] : c;
+        const c = a === 0 ? PL[4] : a === 1 ? PL[3] : PL[1];
+        const col = s === 0 || s === 14 ? PL[0] : hash2(i, s, 171) < 0.12 ? PL[2] : c;
         if (vertical) b.set(s, o + a, col);
         else b.set(o + a, s, col);
       }
@@ -1615,11 +1632,12 @@ function boardSprite(n, vertical) {
     }
   }
   if (n >= 6) {
-    if (vertical) b.bar(2, 1, 13, 14, 2.6, PLANK);
-    else b.bar(1, 13, 14, 2, 2.6, PLANK);
+    if (vertical) b.bar(2, 1, 13, 14, 2.6, PL);
+    else b.bar(1, 13, 14, 2, 2.6, PL);
   }
   return toCanvas(b);
 }
+const boardSet = (steel = false) => ({ h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false, steel)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true, steel)) });
 
 function toCanvas(b) {
   const cv = document.createElement('canvas');
@@ -1744,7 +1762,7 @@ export function buildTrainArt(world) {
     return {
       canvas: toCanvas(b),
       ground: driveGround(H),
-      boards: { h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true)) },
+      boards: { ...boardSet(), steel: boardSet(true) },
     };
   }
   stationLayer(b, W, H, !world.zm?.train?.lootMap); // 0.86 搜刮站沒有田裡的籬笆（0.92 車站也沒有）
@@ -1766,7 +1784,7 @@ export function buildTrainArt(world) {
   g.fillText(name, Math.round(S.x * T16 + (S.w * T16 - tw) / 2), S.y * T16 + 2);
   return {
     canvas,
-    boards: { h: Array.from({ length: 7 }, (_, n) => boardSprite(n, false)), v: Array.from({ length: 7 }, (_, n) => boardSprite(n, true)) },
+    boards: { ...boardSet(), steel: boardSet(true) }, // 0.96 steel：駕駛室的鐵門
     door: { closed: doorSprite(false), open: doorSprite(true) }, // 0.79 搜刮站的車門
   };
 }

@@ -43,6 +43,9 @@ const S = {
   tmcharged: { id: 'id', hid: 'seq' }, // hid：第幾次按（0.93.1 自己先算過的不要再放）
   tvoteopen: {}, // 0.93.3 車站、搜刮站：大家都回到車上了，可以投票選下一站
   tmile: { k: 'n', n: 'n' }, // 0.96 里程：哪一種、幾里
+  tboiler: { hp: 'unit' }, // 0.96 鍋爐被打了（剩幾成）
+  tboom: { x: 'pos', y: 'pos' }, // 0.96 鍋爐爆了
+  tfix: { id: 'id', hp: 'unit' }, // 0.96 有人修鍋爐
   // 0.94 火車模式的乘客：喊救命、被咬、帶走了、在等、上車了、下車了、死了、留在上一站、醫生看病
   tpasscry: { id: 'id', x: 'pos', y: 'pos' },
   tpasshurt: { id: 'id', x: 'pos', y: 'pos' },

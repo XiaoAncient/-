@@ -3,7 +3,7 @@ import { boardsAt } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -24,7 +24,7 @@ import { passOut, cleanPass, passFuel } from './trainpass.js';
 export function newRun(seed) {
   // 0.80：parts 零件、tammo 砲塔彈藥箱、turret 平車上的砲塔（{ lv, hp, ammo }；還沒蓋：null）
   // 0.89：mats 全隊的材料庫（{ nail: 2, … }，見 data/trainmelee.js）
-  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {} };
+  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp }; // 0.96 boiler：鍋爐的血量
 }
 
 // 這一站的世界用的種子
@@ -160,6 +160,7 @@ export function cleanRun(r) {
   // 0.89 全隊的材料庫
   out.mats = cleanMats(r.mats);
   out.pass = cleanPass(r.pass); // 0.94 車上的乘客
+  out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(BOILER.hp, Math.round(r.boiler))) : BOILER.hp; // 0.96 鍋爐
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
   // 0.80 平車上的砲塔
@@ -189,6 +190,7 @@ export function publicRun(run) {
     seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, evs: [...(run.evs ?? [])],
     turret: run.turret ? { ...run.turret } : null, mats: { ...(run.mats ?? {}) }, ...(run.drive ? { drive: { ...run.drive } } : {}), ...(run.boards ? { boards: [...run.boards] } : {}),
     pass: (run.pass ?? []).map((r) => ({ ...r })), // 0.94 車上的乘客
+    boiler: run.boiler ?? BOILER.hp, // 0.96 鍋爐的血量
   };
 }
 
@@ -329,6 +331,7 @@ function restChoice(world, c) {
     p.hp = c === 1 ? p.maxHp : Math.min(p.maxHp, p.hp + p.maxHp * ROUTE.rest.heal);
   }
   if (c === 1) run.mist = Math.min(run.col, run.mist + ROUTE.sleepMist);
+  run.boiler = Math.min(BOILER.hp, (run.boiler ?? BOILER.hp) + BOILER.hp * BOILER.rest); // 0.96 休息站：鍋爐也修一些
 }
 
 // 獎勵的種類（連線送的是第幾個）

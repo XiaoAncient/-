@@ -36,6 +36,9 @@ export const TRAIN_WINDOWS = [
   { car: 'living', side: 'w', x: 10, y: TOP + 2 },
   { car: 'flat', side: 'n', x: 29, y: TOP },
   { car: 'flat', side: 's', x: 31, y: TOP + 5 },
+  // 0.96 駕駛室兩邊的鐵門（殭屍也拆得開，拆一片要 BOILER.doorTear 倍時間）
+  { car: 'loco', side: 'n', x: 43, y: TOP, steel: true },
+  { car: 'loco', side: 's', x: 43, y: TOP + 5, steel: true },
 ];
 
 // 生活車廂裡的擺設（擋路的格子；畫在 render/trainart.js）
@@ -361,3 +364,10 @@ export const REWARD_INFO = {
 export const MILES = { station: 1, elite: 3, boss: 10, pass: 2, clear: 20 };
 export const MILE_KINDS = ['station', 'elite', 'boss', 'pass', 'clear']; // 連線送的是第幾個
 export const MILE_NAMES = ['到站', '守住精英的站', '打倒 Boss', '乘客平安下車', '通關'];
+
+// 0.96 鍋爐（火車的命；2026-11-19 使用者的點子）：車頭駕駛室前面的鍋爐（爐門）。從平車沿著煤水車中間的走道走得到駕駛室。
+//   爬進車上的殭屍：aggro 格內有人就先咬人，不然走去打鍋爐（rush 的種類、Boss 一進來就直衝）；鍋爐打爛了這一趟就結束
+//   x：鍋爐那一排格子（駕駛室的前面，y0～y1 行）　stand：殭屍站著打的地方（x）　dmg：殭屍打鍋爐的倍率
+//   repair：按住 E 修（每 every 秒花 parts 個零件、修 hp）　rest：休息站修回幾成　doorTear：駕駛室的鐵門拆一片要幾倍時間
+//   warn：被打的提示（每幾秒一次）
+export const BOILER = { hp: 600, x: 45, y0: TOP + 1, y1: TOP + 4, stand: 44.3, aggro: 4, rush: ['tank'], dmg: 1, repair: { every: 0.5, parts: 1, hp: 15 }, rest: 0.35, doorTear: 3, warn: 3 };

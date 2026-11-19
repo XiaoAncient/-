@@ -198,6 +198,7 @@ test('Boss：不會愣住、退、倒（只停一下）；著火照樣（燒一�
   zs[0].zboss = true;
   zs[0].zstunUntil = 0;
   zs[0].bite = null;
+  zs[0].frozen = true; // 0.96 Boss 會直衝鍋爐：這裡站著不動，只看被砍的反應
   const x0 = zs[0].x;
   heavy(w, p, 'melee_torch');
   assert.ok(!(zs[0].zstunUntil > w.time) && !zs[0].tmDown, '沒有愣住、倒下');

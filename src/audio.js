@@ -605,7 +605,16 @@ export class Sound {
     for (const ev of events) {
       if (ev.type === 'muzzle') this.gunshot(world, ev, p);
       else if (ev.type === 'slash') this.slash(world, ev, p);
-      else if (ev.type === 'tpasscry') this.passVoice(world, ev, p, 'cry'); // 0.94 火車模式的乘客
+      else if (ev.type === 'tboiler' && ev.hp > 0) { // 0.96 鍋爐被打了：警報（兩個音）
+        const s = { vol: 1, pan: 0, cutoff: 5000, wet: 0.05 };
+        this.tone(s, 'square', 620, 620, 0.16, 0.05, 3000);
+        this.tone(s, 'square', 460, 460, 0.16, 0.05, 3000, 0.18);
+      } else if (ev.type === 'tboom') { // 0.96 鍋爐爆了
+        const s = { vol: 1, pan: 0, cutoff: 4000, wet: 0.2 };
+        this.tone(s, 'sine', 60, 25, 1.2, 0.9, 400);
+        this.noise2(s, { dur: 1.4, vol: 0.9, filter: 'lowpass', freq: 900, freq1: 200, buf: this.brown });
+        this.noise2(s, { dur: 0.8, attack: 0.05, vol: 0.5, filter: 'highpass', freq: 1800, at: 0.1 });
+      } else if (ev.type === 'tpasscry') this.passVoice(world, ev, p, 'cry'); // 0.94 火車模式的乘客
       else if (ev.type === 'tpasshurt') this.passVoice(world, ev, p, 'hurt');
       else if (ev.type === 'tpassdie') this.passVoice(world, ev, p, 'die');
       else if (ev.type === 'tpasson' || ev.type === 'tpassoff') this.tone({ vol: 1, pan: 0, cutoff: 7000, wet: 0.03 }, 'triangle', 660, 880, 0.18, 0.08, 6000);
