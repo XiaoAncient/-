@@ -426,7 +426,7 @@ function fail(world, p, text) {
 // 物品一律用 uid 指定，不用格子編號：同一個遊戲步裡格子可能移動（例如換彈用完一疊子彈）
 export function applyAction(world, p, a) {
   if (!a || typeof a !== 'object' || typeof a.op !== 'string') return;
-  if (world.zm || world.hs) return; // 殭屍模式、搶劫模式沒有背包操作（槍、子彈都是帶進來的）
+  if ((world.zm && !world.zm.train) || world.hs) return; // 殭屍模式、搶劫模式沒有背包操作（槍、子彈都是帶進來的）；0.93.3 火車模式有（搜箱子、撿殭屍掉的、換裝備）
   const looting = p.looting !== null ? world.containerById.get(p.looting) : null;
   // from: 'secure' 表示指的是安全包裡的東西（不然是背包）
   const fromSecure = a.from === 'secure';

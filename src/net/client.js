@@ -586,6 +586,7 @@ function applyZombies(world, z) {
       T.loot.waiting = Math.max(0, Math.min(8, int(lv[3], 0))); // 還有幾個人在車外
       T.loot.started = lv[4] === 1; // 0.91 有人下車了，開始倒數
       T.loot.alarm = lv[5] === 1; // 0.91 警報響了
+      T.loot.voteOpen = lv[6] === 1; // 0.93.3 大家都回到車上了：可以投票
     }
   }
   // 機槍塔、火焰塔：位置、方向、剩幾成血、誰放的、壞了沒、哪一種、燃料、正在噴火、等級（不認得：1）

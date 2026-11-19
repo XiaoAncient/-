@@ -69,7 +69,7 @@ export class TrainUi {
     this.canvas.addEventListener('mouseleave', () => (this.hover = -1));
     this.canvas.addEventListener('click', (e) => {
       const T = this.world?.zm?.train;
-      if (!T || T.phase !== 'route') return;
+      if (!T || T.phase !== 'route' || (T.loot && !T.loot.voteOpen)) return; // 0.93.3 先下車搜：還不能投
       const n = hitRoute(...toMap(e), T.run);
       if (n >= 0) this.onVote(n);
     });
@@ -121,15 +121,25 @@ export class TrainUi {
       if (this.open || !this.el.hidden) this.close();
       return;
     }
-    const key = `${T.run.seed}:${T.run.station}:${T.phase}`; // 新的一趟（種子不一樣）也會自動打開
+    const key = `${T.run.seed}:${T.run.station}:${T.phase}:${T.loot?.voteOpen ? 1 : 0}`; // 新的一趟（種子不一樣）也會自動打開；0.93.3 大家回到車上可以投票了也打開
     if (key !== this.autoKey) {
       this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵；開車的時候不自動打開）
-      this.open = T.phase !== 'drive' && (!T.loot || this.hasReward(T)); // 0.92 審查：車站守住了（同時開始下車搜）照樣先看獎勵 // 0.79 搜刮站：先去搜（M 打開投票）；0.84 審查：決定了也不自動打開（不然擋住開槍、開門）
+      const back = T.loot && T.loot.voteOpen && T.loot.started && !T.loot.horde && !T.loot.alarm && T.loot.left > 0; // 0.93.3 搜完大家都回到車上了（屍潮、警報的時候不自動打開：擋住開槍）
+      this.open = T.phase !== 'drive' && (!T.loot || this.hasReward(T) || back); // 0.92 審查：車站守住了（同時開始下車搜）照樣先看獎勵 // 0.79 搜刮站：先去搜（M 打開投票）；0.84 審查：決定了也不自動打開（不然擋住開槍、開門）
       this.view = this.hasReward(T) ? 'reward' : this.hasShop(T) ? 'shop' : 'map';
       this.rewardKey = '';
       this.shopKey = '';
     }
     if ((this.view === 'reward' && !this.hasReward(T)) || (this.view === 'shop' && !this.hasShop(T))) this.view = 'map';
+    // 0.93.3 車站：選完獎勵還不能投票（要先下車搜）：自動關掉（一站只關一次）
+    if (this.open && this.view === 'reward' && T.loot && !T.loot.voteOpen && this.pickClosed !== key) {
+      const mine = T.rewards?.[world.player.id];
+      if (mine && (mine.dead || mine.pick !== null)) {
+        this.pickClosed = key;
+        this.close();
+        return;
+      }
+    }
     this.el.hidden = !this.open;
     if (!this.open) return;
     const people = voters(world);
@@ -148,13 +158,14 @@ export class TrainUi {
     else {
       const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
       drawRouteMap(this.ctx, {
-        run: T.run, choosing: T.phase === 'route', next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,
+        run: T.run, choosing: T.phase === 'route' && (!T.loot || T.loot.voteOpen), next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,
         votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood,
       });
     }
     const title = showShop ? `商人：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件`
       : showReward ? `守住了${here.name}！選一個獎勵`
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
+      : T.loot && T.phase === 'route' && !T.loot.voteOpen ? `${T.lootMap?.station ? '車站' : '搜刮站'}：${here.name}　先下車搜刮，搜完大家都回到車上才能投票選下一站`
       : T.loot && T.phase === 'route' ? (T.loot.horde ? `屍潮來了！選下一站（大家都上車就開）` : `${T.lootMap?.station ? '車站' : '搜刮站'}（${[...LOOT_SITES, ...STATION_SITES].find((q) => q.id === T.lootMap?.site)?.name ?? ''}）：${here.name}　${T.loot.started ? `${Math.ceil(T.loot.left)} 秒後屍潮就來` : `下車才開始倒數（${Math.ceil(T.loot.left)} 秒）`}（點亮起來的站投票）`)
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
       : T.phase === 'event' ? `事件：${TRAIN_EVENTS[T.event.e]?.title ?? ''}　選一個（大家都投了才算）`
@@ -172,6 +183,8 @@ export class TrainUi {
       status = `決定了：開往 ${to?.name ?? ''}（${nodeName(to?.type)}）　${Math.ceil(T.timer)} 秒後出發`;
     } else if (showShop) {
       status = '用全隊的零件買（誰買都可以）；買完按「選下一站 →」投票';
+    } else if (T.loot && T.phase === 'route' && !T.loot.voteOpen) {
+      status = `車門在生活車廂右下角（E 開門）。${T.loot.started ? '還有人在車外：大家都回到車上就能投票' : '還沒有人下車：下車才開始倒數'}（不想搜：有人走出車門再回來就可以投）`;
     } else if (showReward) {
       const mine = T.rewards[world.player.id];
       const voted = Number.isInteger(T.votes[world.player.id]);

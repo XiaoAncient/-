@@ -86,9 +86,15 @@ test('時間：剩 30 秒汽笛響；時間到了沒人投也會走（隨便一�
   assert.ok(nextChoices(T.run).some((o) => o.node === T.next));
   assert.ok(Math.abs(T.timer - LOOT_STATION.depart) < 0.2);
   assert.ok(w.events.some((e) => e.type === 'twhistle' && e.go === true));
-  // 大家都投了：提早走
+  // 0.93.3 要先下車搜：一到站投不了；有人下過車、大家都回到車上才能投（大家都投了：提早走）
   const v = lootWorld(1);
-  trainVote(v, v.players[0].id, nextChoices(v.zm.train.run)[0].node);
+  const c = nextChoices(v.zm.train.run)[0].node;
+  assert.equal(trainVote(v, v.players[0].id, c), false, '一到站還不能投');
+  v.zm.train.loot.started = true; // 有人下過車（現在大家都在車上）
+  stepWorldMulti(v, idle(v));
+  assert.equal(v.zm.train.loot.voteOpen, true, '大家都回到車上：可以投了');
+  assert.ok(v.events.some((e) => e.type === 'tvoteopen'));
+  assert.equal(trainVote(v, v.players[0].id, c), true);
   stepWorldMulti(v, idle(v));
   assert.equal(v.zm.train.phase, 'depart');
 });
@@ -280,6 +286,8 @@ test('0.85：決定好了，活著的人都在車上才開；有人在車外就�
   b.x = 30.5;
   b.y = 32.5;
   const ch = nextChoices(T.run)[0].node;
+  T.loot.started = true; // 0.93.3 搜過了、大家回到車上投過票（B 又下車了）
+  T.loot.voteOpen = true;
   trainVote(w, a.id, ch);
   trainVote(w, b.id, ch);
   for (let i = 0; i < SIM_HZ * 10; i++) stepWorldMulti(w, idle(w));

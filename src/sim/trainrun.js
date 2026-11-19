@@ -242,6 +242,7 @@ export function trainVote(world, id, c) {
   if (!T || world.zm.over || (T.phase !== 'route' && T.phase !== 'rest' && T.phase !== 'event')) return false;
   const p = world.players.find((q) => q.id === id && !q.result);
   if (!p || !Number.isInteger(c)) return false;
+  if (T.phase === 'route' && T.loot && !T.loot.voteOpen) return false; // 0.93.3 車站、搜刮站：先下車搜，大家都回到車上才能投
   // 0.82 事件：選得了的選項（零件不夠的不能選）
   const ok = T.phase === 'route' ? nextChoices(T.run).some((o) => o.node === c) : T.phase === 'event' ? optionOk(T, c) : c === 0 || c === 1;
   if (!ok) return false;

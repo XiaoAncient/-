@@ -166,7 +166,7 @@ export const DRIVE = {
   debris: { every: 8, chance: 0.3 },
   // 0.78.1 屍潮（行駛戰）的站：開過去的路上只能慢慢開（拉桿拉不動）；路長 dist 倍、殭屍密 gap 倍、最多 cap 隻、強 diff 級、跑屍多一點
   //   撐過去了在那一站選獎勵（跟守住一站一樣）
-  horde: { dist: 1.4, gap: 0.45, cap: 16, diff: 1, mix: [['zombie', 0.5], ['runner', 0.35], ['dog', 0.15]] },
+  horde: { dist: 1.4, gap: 0.38, cap: 22, diff: 1, mix: [['zombie', 0.5], ['runner', 0.35], ['dog', 0.15]] }, // 0.93.3 多一點：0.45、16 → 0.38、22
 };
 
 // 站的種類（路線圖上的節點）
@@ -252,9 +252,9 @@ export const STATION_LOOT = {
 export const BLIND = {
   roam: { small: [8, 12], big: [16, 22] }, alarm: { small: 1, big: 2 }, gunCap: { small: 30, big: 40 },
   close: 2.5, touch: 0.25, chase: 4, look: [2, 4], wander: [4, 9], wanderDist: [2, 5], wanderSpeed: 0.45, giveUp: 8,
-  extra: { per: 2, cd: 3, cap: 12 }, scream: 1.5, alarmLeft: 20, alarmHear: 6, stream: { gap: [22, 12], cap: 30 }, hordeMore: 12, loudGun: 25,
+  extra: { per: 2, cd: 3, cap: 12 }, scream: 1.5, alarmLeft: 20, alarmHear: 6, stream: { gap: [22, 12], cap: 30 }, hordeMore: 18, loudGun: 25, // 0.93.3 hordeMore 12 → 18
 };
-export const LOOT_STATION = { time: 180, whistle: 30, depart: 3, gap: [8, 3], cap: 10, first: 12, horde: { gap: 0.6, cap: 24, diff: 2 } };
+export const LOOT_STATION = { time: 180, whistle: 30, depart: 3, gap: [8, 3], cap: 10, first: 12, horde: { gap: 0.45, cap: 34, diff: 2 } }; // 0.93.3 屍潮多一點：0.6 秒、24 隻 → 0.45 秒、34 隻
 
 // 0.86 搜刮站的地圖比一般的站大（往東、往南加大；火車、月台的位置跟每一站一樣），四種照種子抽一種
 //   village 村子：很多小房子，藥、布比較多　factory 工廠：一間大廠房（隔成幾間）＋辦公室，工具箱（零件、砲塔彈藥）多

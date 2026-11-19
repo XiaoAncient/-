@@ -35,7 +35,7 @@ export function isBench(x, y) {
 // 到站的時候（zombies.js 的 trainState）
 //   0.91：started 有人下車了才開始倒數；placed 外面晃的殭屍放好了沒；extraN、extraCd 開槍引來的；alarm 警報響了
 export function lootState(time = LOOT_STATION.time) {
-  return { time, left: time, whistled: false, t: 0, spawnT: 0, horde: false, waiting: 0, started: false, placed: false, extraN: 0, extraCd: 0, alarm: false };
+  return { time, left: time, whistled: false, t: 0, spawnT: 0, horde: false, waiting: 0, started: false, placed: false, extraN: 0, extraCd: 0, alarm: false, voteOpen: false };
 }
 
 // 活著的人是不是都在車上了（倒地的也要在車上；沒有活著的人：false）
@@ -109,6 +109,11 @@ export function lootTick(world, dt) {
     world.events.push({ type: 'tlootgo', left: Math.ceil(L.left) });
   }
   if (!L.horde) gunExtras(world); // 0.91 開槍：地圖邊上多來幾隻（往槍聲走過去）
+  // 0.93.3 要先下車搜：有人下過車、活著的人都回到車上了才能投票選下一站（打開了就一直開著）；時間到了、屍潮來了、警報響了照樣可以投
+  if (!L.voteOpen && (L.left <= 0 || L.horde || L.alarm || (L.started && world.players.every((p) => p.dead || p.result || inTrain(p))))) {
+    L.voteOpen = true;
+    if (L.started && !L.horde && !L.alarm && L.left > 0) world.events.push({ type: 'tvoteopen' });
+  }
   if ((T.phase === 'route' || T.phase === 'depart') && L.started) {
     L.left = Math.max(0, L.left - dt); // 決定好了、等人上車的時候一樣在倒數
     if (!L.whistled && L.left <= LOOT_STATION.whistle) {

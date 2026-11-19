@@ -2,7 +2,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
-import { NIGHT } from '../data/train.js';
+import { NIGHT, LOOT_DOOR } from '../data/train.js';
 import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -221,11 +221,27 @@ export class Renderer {
     const world = this.world;
     const me = world.viewer ?? world.player;
     const share = Boolean(world.hs);
-    if (!world.mates?.length || (!share && !inSewer(world, px, py))) return null;
+    const night = Boolean(world.zm?.train?.station?.night); // 0.93.3 火車模式的晚上：隊友照得到的地方
+    const mates = night && !world.mirror && !world.mates?.length ? world.players.filter((o) => o !== me && !o.dead && !o.result).map((o) => ({ id: o.id, x: o.x, y: o.y, angle: o.angle })) : world.mates;
+    if (!mates?.length || (!share && !night && !inSewer(world, px, py))) return null;
     const list = [];
     let far = 0;
-    for (const m of world.mates) {
+    for (const m of mates) {
       if (m.id === me?.id) continue;
+      if (night) {
+        // 隊友在晚上看得到的範圍（拿著火把照得遠一點），自己這裡沒被牆擋住就看得到
+        const e = world.byId.get(m.id);
+        const x = e && !e.dead ? lerp(e.px, e.x, this.alpha) : m.x;
+        const y = e && !e.dead ? lerp(e.py, e.y, this.alpha) : m.y;
+        const angle = e && !e.dead ? lerpAngle(e.pangle, e.angle, this.alpha) : m.angle;
+        const torch = Boolean(e && e.slot === 2 && MELEE[e.melee?.id]?.light);
+        const range = VISION.range * (torch ? NIGHT.torch : NIGHT.view);
+        const d = Math.hypot(x - px, y - py);
+        if (d - range > MATE_FAR || !this.onScreen(x, y, range)) continue;
+        far = Math.max(far, Math.min(MATE_FAR, d + range));
+        list.push({ id: m.id, x, y, angle, range, half: (VISION.coneDeg * Math.PI) / 360 });
+        continue;
+      }
       if (share) {
         const e = world.byId.get(m.id);
         const x = e && !e.dead ? lerp(e.px, e.x, this.alpha) : m.x;
@@ -691,6 +707,7 @@ export class Renderer {
     this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
     this.drawHeistOverlay(ox, oy); // 搶劫模式：鑽頭的進度、逃亡車（隔著牆也看得到）
     this.drawMarks(npcs, pos); // 0.72 被標記的敵人（隔著牆也看得到）
+    if (world.zm?.train?.loot) this.drawTrainDoor(ox, oy); // 0.93.3 火車模式：下車的門
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
@@ -2161,6 +2178,31 @@ export class Renderer {
   }
 
   // 火車模式（0.77）：被霧追上的那一站，整個畫面飄著一層霧（一張可以重複貼的霧，跟著時間慢慢飄）
+  // 0.93.3 車站、搜刮站：下車的門（生活車廂右下角）門框一閃一閃、門外一個往下的箭頭、上面寫「車門」
+  drawTrainDoor(ox, oy) {
+    const ctx = this.ctx;
+    const x = Math.round(LOOT_DOOR.x * TILE - ox);
+    const y = Math.round(LOOT_DOOR.y * TILE - oy);
+    if (x < -40 || y < -40 || x > VIEW_W + 40 || y > VIEW_H + 40) return;
+    const open = this.world.map.getBlock(LOOT_DOOR.x, LOOT_DOOR.y) === B.DOOR_OPEN;
+    const k = 0.5 + 0.5 * Math.sin(this.frame * 0.12);
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 208, 96, ${(0.45 + 0.5 * k).toFixed(3)})`;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 1.5, y - 1.5, TILE + 3, TILE + 3);
+    ctx.fillStyle = `rgba(255, 208, 96, ${(0.4 + 0.55 * k).toFixed(3)})`;
+    const ax = x + TILE / 2;
+    const ay = y + TILE + 3 + Math.round(2 * k);
+    ctx.beginPath();
+    ctx.moveTo(ax - 4, ay);
+    ctx.lineTo(ax + 4, ay);
+    ctx.lineTo(ax, ay + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    this.otLabel(open ? '車門' : '車門（E 開）', x + TILE / 2, y - 7, '#ffd060');
+  }
+
   drawTrainMist(ox, oy) {
     if (!this.mistTex) {
       const N = 128;

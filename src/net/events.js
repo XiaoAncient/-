@@ -39,7 +39,8 @@ const S = {
   tmpush: { x: 'pos', y: 'pos' },
   tmslam: { id: 'id', aid: 'seq', x: 'pos', y: 'pos', r: 'len' },
   tmburst: { id: 'id', aid: 'seq', x: 'pos', y: 'pos', a0: 'ang', arc: 'arc', r: 'len', pts: 'path?' },
-  tmcharged: { id: 'id', hid: 'seq' }, // hid：第幾次按（0.93.1 自己先算過的不要再放）
+  tmcharged: { id: 'id', hid: 'seq' },
+  tvoteopen: {}, // 0.93.3 車站、搜刮站：大家都回到車上了，可以投票選下一站 // hid：第幾次按（0.93.1 自己先算過的不要再放）
   tmtired: { id: 'id' },
   tmlost: { id: 'id' }, // 被殭屍打到，蓄到一半的力散了
   tintro: {}, // 0.93 大家都看完玩法介紹了（第一波開始倒數）
