@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>近戰手感 Demo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="melee.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="cv" width="640" height="360"></canvas>
+  <div id="loading">載入中…</div>
+</main>
+<aside id="panel">
+  <h1>近戰手感 Demo <small>火車模式</small></h1>
+  <p class="lead">只有近戰。按 <kbd>T</kbd> 跟現在的手感比一比；數字都可以調，覺得好了按最下面的「複製數字」貼給我。</p>
+
+  <section>
+    <h2>手感 <kbd>T</kbd></h2>
+    <div class="seg" id="feel">
+      <button data-v="new">新的（沉重）</button>
+      <button data-v="old">現在的</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>武器 <kbd>1</kbd>～<kbd>9</kbd></h2>
+    <div id="weapons" class="grid"></div>
+    <p id="wtip" class="tip"></p>
+  </section>
+
+  <section>
+    <h2>場景 <span class="dim">（<kbd>R</kbd> 重來）</span></h2>
+    <div class="seg" id="scene">
+      <button data-v="field">空地</button>
+      <button data-v="train">車廂（窗戶）</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>殭屍</h2>
+    <div class="seg" id="buff">
+      <button data-v="0">現在</button>
+      <button data-v="1">加強（規劃）</button>
+    </div>
+    <ul class="note" id="buffNote">
+      <li>血量 ×1.25</li>
+      <li>被打斷之後 1 秒內，輕擊打不斷（頭上小灰點）；重擊、推照樣可以</li>
+      <li>重屍、盔甲屍：輕擊打不斷，推不太動</li>
+      <li>數量 ×1.15、拆木板快 15%</li>
+    </ul>
+    <label class="row">回合（血量） <input type="range" id="diff" min="2" max="9" step="1"> <span id="diffv" class="val"></span></label>
+    <label class="row">同時幾隻 <input type="range" id="count" min="1" max="30" step="1"> <span id="countv" class="val"></span></label>
+    <div id="types" class="checks"></div>
+  </section>
+
+  <section>
+    <h2>其他</h2>
+    <label class="check"><input type="checkbox" id="god"> 不會死（倒地就補滿生命）</label>
+    <label class="check"><input type="checkbox" id="chargeBreak"> 被咬會打斷蓄力</label>
+    <label class="check"><input type="checkbox" id="showReach"> 顯示重擊範圍（黃色虛線）</label>
+    <label class="check"><input type="checkbox" id="slow"> 慢動作 <kbd>G</kbd></label>
+  </section>
+
+  <section>
+    <h2>調整（倍率，1 = 我設的數字）</h2>
+    <div id="tune"></div>
+    <div class="btns">
+      <button id="copy">複製數字</button>
+      <button id="resetTune">全部還原</button>
+    </div>
+    <textarea id="copied" readonly hidden></textarea>
+  </section>
+
+  <section class="help">
+    <h2>操作</h2>
+    <ul>
+      <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走　<kbd>Shift</kbd> 跑　滑鼠瞄準</li>
+      <li>左鍵<b>點一下</b>：輕擊（左右交替）</li>
+      <li>左鍵<b>按住</b>：蓄力，圈滿了放開是重擊（沒滿放開還是輕擊）</li>
+      <li><kbd>F</kbd> 或右鍵：推</li>
+      <li><kbd>E</kbd>（車廂）：站在窗邊按住釘木板</li>
+      <li><kbd>P</kbd> 暫停　<kbd>H</kbd> 收起／打開這個面板</li>
+    </ul>
+  </section>
+</aside>
+<script type="module" src="melee.js"></script>
+</body>
+</html>

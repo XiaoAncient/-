@@ -1,6 +1,6 @@
 // 本機遊戲伺服器：只提供遊戲檔案，只接受這台電腦自己連線（127.0.0.1），不對區網或網路開放。
 // 按下遊戲裡的「開房」時，才另外開一個區網連線用的連接埠（見 tools/lanhost.mjs），結束就關掉。
-// 用法：node tools/serve.mjs [--open]
+// 用法：node tools/serve.mjs [--open]（--open=/demo/melee.html：打開別的頁面，例如近戰手感 Demo）
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +17,11 @@ const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 8787;
 
 // 只公開遊戲需要的檔案與資料夾
-const PUBLIC = new Set(['index.html', 'style.css', 'src', 'assets']);
+const PUBLIC = new Set(['index.html', 'style.css', 'src', 'assets', 'demo']); // demo：試手感的小網頁（不會打包進遊戲）
+
+// --open 或 --open=/路徑：啟動後用瀏覽器打開（路徑只能是普通的字母、數字、/、.、-）
+const OPEN_ARG = process.argv.find((a) => a === '--open' || a.startsWith('--open='));
+const OPEN_PATH = OPEN_ARG && /^--open=\/[\w./-]*$/.test(OPEN_ARG) ? OPEN_ARG.slice(7) : '/';
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -234,12 +238,12 @@ server.on('error', async (err) => {
     console.error(err);
     process.exit(1);
   }
-  const url = `http://${HOST}:${PORT}/`;
+  const url = `http://${HOST}:${PORT}${OPEN_PATH}`;
   const who = await whoHasPort();
   if (who.game && who.version === GAME_VERSION && who.dir === ROOT) {
     console.log(`遊戲已經開著了（版本 ${GAME_VERSION}），幫你打開瀏覽器：${url}`);
     console.log('這個視窗可以關掉，遊戲用原本的那個黑色視窗。');
-    if (process.argv.includes('--open') && process.platform === 'win32') exec(`start "" "${url}"`);
+    if (OPEN_ARG && process.platform === 'win32') exec(`start "" "${url}"`);
     process.exit(0);
   }
   if (who.game) {
@@ -252,8 +256,8 @@ server.on('error', async (err) => {
 });
 
 server.listen(PORT, HOST, () => {
-  const url = `http://${HOST}:${PORT}/`;
+  const url = `http://${HOST}:${PORT}${OPEN_PATH}`;
   console.log(`遊戲已啟動：${url}`);
   console.log('關閉這個視窗就會停止。');
-  if (process.argv.includes('--open') && process.platform === 'win32') exec(`start "" "${url}"`);
+  if (OPEN_ARG && process.platform === 'win32') exec(`start "" "${url}"`);
 });
