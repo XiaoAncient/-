@@ -1,3 +1,4 @@
+import { tmFeelText } from '../data/trainmelee.js';
 import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, itemSlots, attValue } from '../data/attachments.js';
 import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance, MEDS } from '../data/items.js';
 import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
@@ -46,7 +47,7 @@ function el(tag, cls, text) {
 // 快捷欄可以放的：所有醫療品、針劑
 const QUICK_MEDS = Object.keys(MEDS).filter((id) => !ITEMS[id].zombieOnly);
 
-export function describe(it) {
+export function describe(it, train = false) {
   const d = ITEMS[it.id];
   const lines = [];
   // 詞條放最前面
@@ -84,6 +85,7 @@ export function describe(it) {
     const dmg = Math.round(m.damage * 10) / 10;
     lines.push(`傷害 ${dmg}（無視護甲）　${Math.ceil(100 / m.damage)} 下砍死一個人`);
     lines.push(`攻擊距離 ${d.reach} 格　每 ${(m.windup + m.recover).toFixed(2)} 秒一下　流血機率 ${Math.round(m.bleed * 100)}%`);
+    if (train || d.train) lines.push(tmFeelText(it.id)); // 0.93 火車模式的近戰：輕重、重擊
   } else if (d.cat === 'ammo') {
     lines.push(`口徑 ${CALIBER_NAME[d.caliber]}　穿甲 ${d.pen} 級${d.dmgMul !== 1 ? `　傷害 ×${d.dmgMul}` : ''}`);
   } else if (d.cat === 'armor' || d.cat === 'helmet') {
@@ -710,7 +712,7 @@ export class InventoryUI {
       tip.replaceChildren(
         name,
         el('div', 't-sub', `${RARITY[d.rarity].name}・${CATEGORY_NAME[d.cat]}`),
-        ...describe(it).map((line) => el('div', '', line)),
+        ...describe(it, Boolean(this.world?.zm?.train)).map((line) => el('div', '', line)),
         ...(cell && cell.dataset.kind === 'inv' && canSecure(it.id) ? [el('div', 't-sub', 'Shift＋點：放進安全包')] : []),
         ...(cell && cell.dataset.kind === 'sec' ? [el('div', 't-sub', '在安全包裡：死了也帶得出去。點一下拿回背包')] : []),
         ...(cell && ['inv', 'slot', 'loot'].includes(cell.dataset.kind) && d.cat === 'weapon' && it.mag > 0 ? [el('div', 't-sub', `Ctrl＋點：退彈（${it.mag} 發退到背包）`)] : []),

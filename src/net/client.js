@@ -14,6 +14,7 @@ import { cleanRun, TRAIN_PHASES, REWARD_KINDS } from '../sim/trainrun.js';
 import { lootState } from '../sim/trainloot.js';
 import { DRIVE, TTURRET } from '../data/train.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
+import { tmDecodeAct, tmDecodeHold, tmDecodeDown } from '../sim/trainmelee.js';
 import { ROUTE } from '../data/train.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
@@ -121,6 +122,7 @@ function applyEntity(world, e, o) {
   e.x = x;
   e.y = y;
   if (e !== world.player || !world.localAim) e.angle = a;
+  e.hostAngle = a; // 0.93 火車模式的近戰：重的舉起來轉身慢，畫自己的時候照房主的面向
   if (e !== world.player) {
     setWeapon(e, o);
     if (e.kind === 'player') {
@@ -135,6 +137,15 @@ function applyEntity(world, e, o) {
   e.tase = Array.isArray(o.tz) && Number.isInteger(o.tz[0]) ? { id: o.tz[0], phase: o.tz[1] === 2 ? 'zap' : 'aim' } : null; // 0.67 電擊特警
   const sw = Array.isArray(o.sw) && typeof o.sw[0] === 'string' && Object.hasOwn(MELEE, o.sw[0]) ? { weapon: o.sw[0], t: num(o.sw[1]), struck: true } : null;
   e.swing = sw;
+  // 0.93 火車模式的近戰（畫面用；自己的走路預測也看這個）：rx 收到的時間（兩次之間畫面自己往前推）
+  if (o.tm || o.th) {
+    const act = tmDecodeAct(o.tm, e.melee?.id);
+    const hold = tmDecodeHold(o.th);
+    e.tm = act || hold ? { act, hold, swingDir: hold?.dir ?? -1, rx: performance.now() } : null;
+  } else e.tm = null;
+  const zd = tmDecodeDown(o.zd);
+  e.tmDown = zd ? { ...zd, rx: performance.now() } : null;
+  e.tmZap = o.zp === 1;
   const dead = o.d === 1;
   if (dead && !e.dead) e.deathTime = world.time;
   e.dead = dead;
@@ -540,6 +551,9 @@ function applyZombies(world, z) {
       T.turretAmmo = Math.max(0, Math.min(TTURRET.cap, int(bv[2], 0)));
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
     }
+    // 0.93 開始前的玩法介紹：還有誰沒看完
+    const iv = z.tn[16];
+    T.intro = Array.isArray(iv) ? { wait: iv.filter((id) => Number.isInteger(id)).slice(0, 8) } : null;
     // 0.89 全隊的材料庫、這一站守住拿到幾個材料
     const mv = z.tn[15];
     if (Array.isArray(mv) && Array.isArray(mv[0])) {
@@ -1125,6 +1139,11 @@ export class NetClient {
   }
 
   // 火車模式（0.77）：投票（路線：下一欄第幾站；休息站：0 休息、1 睡覺）
+  // 火車模式（0.93）：玩法介紹看完了
+  sendIntro() {
+    if (this.ws && this.ws.readyState === 1 && this.world) this.ws.send(JSON.stringify({ t: 'intro' }));
+  }
+
   sendVote(c) {
     if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(c)) this.ws.send(JSON.stringify({ t: 'vote', c }));
   }

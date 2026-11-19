@@ -76,3 +76,106 @@ export const TAFFIX_KEYS = Object.keys(TAFFIX_COST);
 //   knockStun：被打退的殭屍愣住幾秒　weightStun：配重詞條多愣住幾秒　bossKnock：Boss 被打退的倍率（0：打不動）
 //   window：火車模式隔著窗戶（木板）砍窗外的殭屍時，窗戶的厚度不算距離（格）
 export const TMELEE_FX = { burn: { t: 3, dps: 0.1, min: 3, boss: 0.5 }, slow: { t: 3, mul: 0.6, boss: 0.85 }, knockStun: 0.3, weightStun: 0.5, bossKnock: 0, window: 1.0 };
+
+// ---------- 0.93 近戰手感（demo/ 試過，2026-11-19 使用者說 OK） ----------
+//   左鍵點一下：輕擊（按下去就開始揮，左右交替，刀劃到哪才打到哪）。按住超過 tap 秒：蓄力，蓄滿放開是重擊（沒蓄滿放開還是輕擊）
+//   F（開車的時候窗邊有殭屍：踹下車）、拿著近戰武器按右鍵：推。體力跟跑步同一條：揮刀、重擊、推都花，用完揮得慢、不能重擊
+//   打中停一下（頓幀）、殭屍被打會愣住（打斷咬人）、往後退；重擊把殭屍打倒在地（Boss 不會）
+//   heavyCost 重擊花的體力是輕擊的幾倍　heavyWindup 蓄滿放開揮下去的準備時間（輕擊的幾倍）　heavyRecover 重擊收招多久（幾倍）
+//   chargeMove 蓄力時走路速度　queue 揮完前幾秒內按的，揮完接著出　tired 體力用完：揮得慢幾倍、傷害、愣住的倍率
+//   shove 推：cost 體力、cd 冷卻、arc 範圍（度）、reach 距離（從身體邊緣算）、push 推幾格、stagger 愣住幾秒（big：重屍）
+//   hitstopKill 打死的那一下多停一點　lungeTime 往前踏一步要幾秒　killFly 打死的屍體往外滑（格/秒）　getUp 被打倒之後爬起來要幾秒
+export const TM_MELEE = {
+  tap: 0.18,
+  heavyCost: 2.2,
+  heavyWindup: 0.6,
+  heavyRecover: 1.35,
+  chargeMove: 0.5,
+  queue: 0.3,
+  tired: { slow: 1.5, dmg: 0.75, flinch: 0.5 },
+  shove: { cost: 1.0, cd: 0.55, windup: 0.07, strike: 0.05, recover: 0.28, arc: 150, reach: 1.0, push: 1.3, stagger: 0.7, bigPush: 0.5, bigStagger: 0.3 },
+  hitstopKill: 0.02,
+  lungeTime: 0.1,
+  killFly: 2.2,
+  getUp: 0.45,
+};
+
+// 武器的輕重（四級）：手感照這個分（demo/mdata.js 的 CLASSES 試過的數字）
+//   move 揮的時候走路速度　sprint 揮的時候照樣跑　lunge 輕擊往前踏幾格　turn 舉起來、蓄力時每秒最多轉幾弧度（0：隨便轉）
+//   strike 刀劃過去幾秒　ez 劃過去的快慢（out 一開始最快、inout 先慢後快再慢、in 越劃越快）　hs、hsHeavy 打中停頓（秒）
+//   kick、kickHeavy 鏡頭往打的方向推幾像素　trauma 畫面震　whoosh 揮出去鏡頭推多少　hitRecover 打中的話收招 × 幾　missRecover 揮空的話收招 × 幾
+//   aimFree 收招做到幾成可以轉身　pull、over、hold 動作（往後舉、揮過頭、揮完停住）　regenDelay 揮完幾秒體力才開始回
+//   trail、trailLife 刀光（內圈越小越粗、留多久）　grunt 重擊用力哼一聲　lightDown 輕擊也把一般殭屍打倒幾秒
+export const TM_CLASSES = {
+  light: { name: '輕', move: 0.95, sprint: true, lunge: 0, turn: 0, strike: 0.05, ez: 'out', hs: 0.016, hsHeavy: 0.045, kick: 0.6, kickHeavy: 1.8, trauma: 0, whoosh: 0.2, hitRecover: 0.75, missRecover: 1, aimFree: 0.3, pull: 0.12, over: 0.1, hold: 0.05, regenDelay: 0.45, trail: 0.66, trailLife: 0.1, grunt: false },
+  medium: { name: '中', move: 0.75, sprint: false, lunge: 0.15, turn: 0, strike: 0.075, ez: 'out', hs: 0.045, hsHeavy: 0.075, kick: 1.6, kickHeavy: 3, trauma: 0, whoosh: 0.6, hitRecover: 1, missRecover: 1, aimFree: 1, pull: 0.22, over: 0.22, hold: 0.18, regenDelay: 0.7, trail: 0.5, trailLife: 0.14, grunt: false },
+  heavy: { name: '重', move: 0.55, sprint: false, lunge: 0.25, turn: 7, strike: 0.1, ez: 'inout', hs: 0.08, hsHeavy: 0.11, kick: 3, kickHeavy: 4.5, trauma: 0.1, whoosh: 1, hitRecover: 1, missRecover: 1.35, aimFree: 1, pull: 0.35, over: 0.35, hold: 0.3, regenDelay: 0.9, trail: 0.35, trailLife: 0.2, grunt: true },
+  massive: { name: '超重', move: 0.4, sprint: false, lunge: 0.3, turn: 3.5, strike: 0.13, ez: 'in', hs: 0.11, hsHeavy: 0.14, kick: 4, kickHeavy: 6, trauma: 0.22, whoosh: 1.5, hitRecover: 1, missRecover: 1.5, aimFree: 1, pull: 0.45, over: 0.45, hold: 0.35, regenDelay: 1.0, trail: 0.28, trailLife: 0.24, grunt: true, lightDown: 0.8 },
+};
+export const TM_CLASS_KEYS = ['light', 'medium', 'heavy', 'massive'];
+export const TM_KINDS = ['sweep', 'thrust', 'chop', 'slam', 'spin', 'burst']; // 揮的樣子（連線送編號，順序不要改）
+export const TM_SOUNDS = ['blade', 'stab', 'chop', 'wood', 'blunt', 'metal', 'zap', 'fire']; // 打中的聲音（順序不要改）
+
+// 每一把近戰武器在火車模式的手感（傷害、距離、角度、一下幾隻照 data/items.js；有寫 windup、recover 的照這裡：輕的比其他模式快一點）
+//   light 輕擊的樣子（sweep 橫揮、thrust 戳；戳的 arc 是戳的角度）　weight 多重（1～3：破風聲、屍體飛多遠）　cost 輕擊花多少體力（重擊 ×2.2）
+//   charge 蓄滿要幾秒　flinch 輕擊讓殭屍愣住幾秒（打斷咬人）　push 輕擊把殭屍往後推幾格　sound 打中的聲音（TM_SOUNDS）　color 刀光的顏色
+//   heavy：kind 重擊的樣子（sweep 全力橫掃、thrust 突刺、chop 往下砍、slam 砸地、spin 轉一圈、burst 放電）　mul 傷害倍率
+//     arc、reach 範圍（reach 是加幾格）　cleave 一下幾隻　knock 打退幾格　down 打倒在地幾秒　stagger 愣住幾秒　stun 麻幾秒　lunge 往前踏幾格
+//     gib 打死會打爛　fire 全部點著　radius、ahead 砸地、放電的範圍（砸地的圓心在前面 ahead 格）　dur 轉一圈要幾秒
+export const TM_FEEL = {
+  melee_knife: { cls: 'light', windup: 0.1, recover: 0.28, light: 'sweep', weight: 1, cost: 0.3, charge: 0.35, flinch: 0.2, push: 0.05, sound: 'blade', color: [235, 240, 245], heavy: { kind: 'thrust', mul: 2.4, arc: 30, reach: 0.35, cleave: 1, lunge: 0.45, stagger: 0.6, knock: 0.25 } },
+  melee_machete: { cls: 'light', windup: 0.12, recover: 0.32, light: 'sweep', weight: 1.1, cost: 0.35, charge: 0.4, flinch: 0.22, push: 0.08, sound: 'blade', color: [228, 234, 240], heavy: { kind: 'sweep', mul: 2.0, arc: 120, reach: 0.1, cleave: 2, lunge: 0.3, stagger: 0.55, knock: 0.3 } },
+  melee_ritual: { cls: 'light', windup: 0.11, recover: 0.3, light: 'sweep', weight: 1.1, cost: 0.35, charge: 0.4, flinch: 0.22, push: 0.08, sound: 'blade', color: [210, 230, 240], heavy: { kind: 'sweep', mul: 2.1, arc: 130, reach: 0.1, cleave: 2, lunge: 0.3, stagger: 0.55, knock: 0.3 } },
+  melee_baton: { cls: 'light', windup: 0.11, recover: 0.3, light: 'sweep', weight: 1.1, cost: 0.35, charge: 0.45, flinch: 0.2, push: 0.05, sound: 'zap', color: [150, 215, 255], heavy: { kind: 'burst', mul: 1.3, radius: 1.8, arc: 220, cleave: 8, stun: 2.5, lunge: 0.15, knock: 0.2 } },
+  melee_torch: { cls: 'light', windup: 0.11, recover: 0.3, light: 'sweep', weight: 1.1, cost: 0.35, charge: 0.45, flinch: 0.2, push: 0.06, sound: 'fire', color: [255, 170, 70], heavy: { kind: 'sweep', mul: 1.4, arc: 170, reach: 0.2, cleave: 4, knock: 0.5, stagger: 0.45, fire: true, lunge: 0.25 } },
+  melee_crowbar: { cls: 'medium', light: 'sweep', weight: 1.4, cost: 0.55, charge: 0.6, flinch: 0.32, push: 0.25, sound: 'metal', color: [205, 210, 220], heavy: { kind: 'chop', mul: 2.2, arc: 50, reach: 0.1, cleave: 1, lunge: 0.25, down: 1.2, knock: 0.5 } },
+  melee_bat: { cls: 'medium', light: 'sweep', weight: 1.6, cost: 0.6, charge: 0.65, flinch: 0.35, push: 0.35, sound: 'wood', color: [225, 212, 185], heavy: { kind: 'sweep', mul: 1.9, arc: 150, reach: 0.15, cleave: 3, knock: 1.4, down: 1.4, lunge: 0.35 } },
+  melee_nailbat: { cls: 'medium', light: 'sweep', weight: 1.6, cost: 0.6, charge: 0.65, flinch: 0.35, push: 0.3, sound: 'wood', color: [225, 205, 180], heavy: { kind: 'sweep', mul: 1.9, arc: 150, reach: 0.15, cleave: 3, knock: 1.2, down: 1.3, lunge: 0.35 } },
+  melee_spear: { cls: 'medium', light: 'thrust', arc: 24, pierce: 2, weight: 1.3, cost: 0.5, charge: 0.6, flinch: 0.3, push: 0.2, sound: 'stab', color: [230, 232, 236], heavy: { kind: 'thrust', mul: 2.0, arc: 20, reach: 0.6, cleave: 3, lunge: 1.0, knock: 0.9, stagger: 0.7 } },
+  melee_pipespear: { cls: 'medium', light: 'thrust', arc: 24, pierce: 2, weight: 1.4, cost: 0.55, charge: 0.65, flinch: 0.32, push: 0.22, sound: 'stab', color: [220, 224, 230], heavy: { kind: 'thrust', mul: 2.0, arc: 20, reach: 0.6, cleave: 3, lunge: 1.0, knock: 0.9, stagger: 0.7 } },
+  melee_shovel: { cls: 'medium', light: 'sweep', weight: 1.8, cost: 0.65, charge: 0.7, flinch: 0.35, push: 0.3, sound: 'metal', color: [215, 220, 228], heavy: { kind: 'sweep', mul: 1.6, arc: 200, reach: 0.2, cleave: 5, knock: 1.2, down: 1.0, lunge: 0.25 } },
+  melee_axe: { cls: 'heavy', light: 'sweep', weight: 2.2, cost: 0.85, charge: 0.85, flinch: 0.45, push: 0.4, sound: 'chop', color: [235, 225, 220], heavy: { kind: 'chop', mul: 2.6, arc: 60, reach: 0.1, cleave: 1, lunge: 0.3, stagger: 0.9, knock: 0.5, gib: true } },
+  melee_sawaxe: { cls: 'heavy', light: 'sweep', weight: 2.2, cost: 0.85, charge: 0.85, flinch: 0.45, push: 0.4, sound: 'chop', color: [232, 228, 222], heavy: { kind: 'chop', mul: 2.3, arc: 70, reach: 0.1, cleave: 2, lunge: 0.3, stagger: 0.9, knock: 0.5, gib: true } },
+  melee_pickaxe: { cls: 'heavy', light: 'sweep', weight: 2.3, cost: 0.9, charge: 0.9, flinch: 0.5, push: 0.35, sound: 'chop', color: [220, 222, 226], heavy: { kind: 'chop', mul: 2.8, arc: 40, reach: 0.1, cleave: 1, lunge: 0.3, stagger: 1.0, knock: 0.4, gib: true } },
+  melee_wrench: { cls: 'heavy', light: 'sweep', weight: 2.4, cost: 1.0, charge: 0.95, flinch: 0.5, push: 0.6, sound: 'blunt', color: [205, 205, 210], heavy: { kind: 'chop', mul: 2.0, arc: 60, reach: 0.1, cleave: 1, lunge: 0.3, down: 1.6, knock: 0.9 } },
+  melee_flail: { cls: 'heavy', light: 'sweep', weight: 2, cost: 0.8, charge: 0.9, flinch: 0.4, push: 0.45, sound: 'metal', color: [210, 214, 222], heavy: { kind: 'spin', mul: 1.7, reach: 0.1, cleave: 10, knock: 1.3, down: 1.0, lunge: 0, dur: 0.38 } },
+  melee_sledge: { cls: 'massive', light: 'sweep', weight: 3, cost: 1.15, charge: 1.1, flinch: 0.6, push: 0.8, sound: 'blunt', color: [205, 205, 210], heavy: { kind: 'slam', mul: 1.8, radius: 1.5, ahead: 1.0, cleave: 8, knock: 1.6, down: 2.0, lunge: 0.2, gib: true } },
+  melee_spikehammer: { cls: 'massive', light: 'sweep', weight: 3, cost: 1.15, charge: 1.1, flinch: 0.6, push: 0.8, sound: 'blunt', color: [210, 200, 190], heavy: { kind: 'slam', mul: 1.8, radius: 1.5, ahead: 1.0, cleave: 8, knock: 1.6, down: 2.0, stun: 1, lunge: 0.2, gib: true } },
+};
+const FEEL_DEFAULT = { cls: 'medium', light: 'sweep', weight: 1.5, cost: 0.6, charge: 0.65, flinch: 0.33, push: 0.3, sound: 'metal', color: [220, 220, 225], heavy: { kind: 'sweep', mul: 1.9, arc: 140, reach: 0.1, cleave: 2, knock: 1.0, down: 1.0, lunge: 0.3 } };
+// 沒寫到的近戰武器（以後新增的）：當成中的，重擊是全力橫掃
+export const feelOf = (id) => (Object.hasOwn(TM_FEEL, id) ? TM_FEEL[id] : FEEL_DEFAULT);
+export const tmClassOf = (id) => TM_CLASSES[feelOf(id).cls] ?? TM_CLASSES.medium;
+
+// 介面的說明：每一把的重擊、每一級輕重的手感（背包、工作台的說明文字）
+export const TM_HEAVY_TEXT = {
+  melee_knife: '往前刺一下（很痛，只刺一隻）',
+  melee_machete: '大力斜劈兩隻',
+  melee_ritual: '大力斜劈兩隻',
+  melee_baton: '前面一大片放電，全部麻 2.5 秒',
+  melee_torch: '一大片火，全部點著',
+  melee_crowbar: '往下砸一隻，打倒在地',
+  melee_bat: '全力橫掃三隻，打倒在地',
+  melee_nailbat: '全力橫掃三隻，打倒在地',
+  melee_spear: '往前衝一步，刺穿三隻',
+  melee_pipespear: '往前衝一步，刺穿三隻',
+  melee_shovel: '一大圈橫掃，打倒五隻',
+  melee_axe: '往下劈，一般殭屍一下劈死',
+  melee_sawaxe: '往下劈兩隻',
+  melee_pickaxe: '鎬尖往下刺，最痛的一下',
+  melee_wrench: '往頭上砸，打倒很久',
+  melee_flail: '轉一整圈，打倒身邊的',
+  melee_sledge: '往地上砸，前面一圈全部打倒',
+  melee_spikehammer: '往地上砸，前面一圈全部打倒',
+};
+export const TM_CLASS_TEXT = {
+  light: '快、打中幾乎不停，揮的時候照樣跑，打中可以一直接',
+  medium: '平衡，重擊把殭屍打倒在地',
+  heavy: '慢、很痛，舉起來轉身慢，揮空會被帶過去',
+  massive: '很慢、很累，要先瞄好；輕擊也會把殭屍打倒',
+};
+// 一行：【中】平衡…　重擊（按住）：全力橫掃三隻…
+export function tmFeelText(id) {
+  const F = feelOf(id);
+  return `【${(TM_CLASSES[F.cls] ?? TM_CLASSES.medium).name}】${TM_CLASS_TEXT[F.cls] ?? ''}　重擊（按住）：${TM_HEAVY_TEXT[id] ?? '全力橫掃'}`;
+}

@@ -3,6 +3,7 @@
 //   做好的近戰武器直接拿在手上（原本手上的放進背包，放不下放腳邊）；其他的放進背包
 //   詞條（TAFFIX_COST）：加在手上那把近戰武器上（搜到的 1 格、自己做的 2 格），同一種一把只能一次；拿掉不用錢（不退錢）
 //   連線：加入的人送 craft / affix 給房主（net/host.js），房主照這裡檢查
+import { tmCancel } from './combat.js';
 import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME } from '../data/trainmelee.js';
 import { TRAIN_PROPS } from '../data/train.js';
 import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
@@ -104,6 +105,7 @@ export function trainCraftItem(world, id, r) {
     else {
       p.melee = null;
       p.swing = null;
+      tmCancel(p);
     }
   }
   pay(T, p, rec.need);
@@ -121,6 +123,7 @@ function equipMelee(world, p, it) {
   const old = p.melee;
   p.melee = it;
   p.swing = null;
+  tmCancel(p);
   if (old && addItem(world, p, old) > 0) dropToGround(world, p.x, p.y, old);
 }
 

@@ -161,7 +161,7 @@ export const WEAPONS = [
     tip: '揮得窄、很痛。重擊：鎬尖往下刺，最痛的一下',
   },
   {
-    id: 'melee_wrench', name: '巨型管鉗', art: 'axe', cls: 'heavy', damage: 70, windup: 0.38, recover: 0.7, reach: 1.1, arc: 110,
+    id: 'melee_wrench', name: '巨型管鉗', art: 'wrench', cls: 'heavy', damage: 70, windup: 0.38, recover: 0.7, reach: 1.1, arc: 110,
     light: 'sweep', weight: 2.4, cost: 1.0, charge: 0.95, flinch: 0.5, push: 0.6, sound: 'blunt', color: [205, 205, 210],
     heavy: { kind: 'chop', mul: 2.0, arc: 60, reach: 0.1, cleave: 1, lunge: 0.3, down: 1.6, knock: 0.9 },
     tip: '很重的鈍器。重擊：往頭上砸，打倒很久',

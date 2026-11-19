@@ -217,6 +217,7 @@ test('伺服器換站：守住 → 大家投票 → 開車 → 房主換世界�
   const w1 = room.world;
   const pa = w1.players.find((p) => p.name === 'A');
   const pb = w1.players.find((p) => p.name === 'B');
+  for (const k of [a, b, c]) k.say({ t: 'intro' }); // 0.93 開始前的玩法介紹：大家都看完了
   // 打的時候：B 死了、C 離開（帶走 20 發）
   pb.dead = true;
   const pc = w1.players.find((p) => p.name === 'C');

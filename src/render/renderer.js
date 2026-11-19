@@ -30,6 +30,8 @@ import { securedCount, fileLocker } from '../sim/heist.js';
 import { DEPLOYS, STEALTH, HEIST_LAYOUTS } from '../data/heist.js';
 import { buildSprites, makeCanvas, DECOR_CHANCE } from './sprites.js';
 import { Effects, drawDigits } from './effects.js';
+import { tmPose, drawLiveSmear, drawChargeUi, downView, zapOn, drawDownStars, drawZap } from './tmfx.js';
+import { TM_MELEE } from '../data/trainmelee.js';
 import { Pings } from './pings.js';
 import { Speech } from './speech.js';
 import { SPECIALS } from '../data/specials.js';
@@ -181,6 +183,7 @@ export class Renderer {
         const quiet = ev.sup || ev.bow || (Number.isFinite(ev.noise) && ev.noise <= QUIET_SHOT); // 消音的槍、弓：沒有火光（和 effects.js 一樣）
         if (!quiet && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 70, r: 3.2, a: 0.45 });
       } else if (ev.type === 'hit' && ev.id > 0 && !ev.fire) this.animState(ev.id).hitAt = now;
+      else if (ev.type === 'tmhit' && ev.id > 0) Object.assign(this.animState(ev.id), { tmHitAt: now, tmFl: ev.fl, tmAng: ev.ang, tmSide: ev.side });
       else if (ev.type === 'explode' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 320, r: Math.max(3, Math.min(10, (ev.radius ?? 3) * 1.5)), a: 0.75 });
     }
     if (this.lights.length > 48) this.lights.splice(0, this.lights.length - 48);
@@ -274,14 +277,80 @@ export class Renderer {
   drawLiving(e, at) {
     const ctx = this.ctx;
     const v = this.view;
+    const train = Boolean(this.world.zm?.train);
+    if (train && e.horde) {
+      const dv = downView(e, this.world);
+      if (dv && dv.left > 0) return this.drawDownZombie(e, at, dv);
+    }
     if (e.vanish) ctx.globalAlpha = 0.14; // 瘋院長、霧之母消失在霧裡：只看得到一點影子
     if (e.cloaked) ctx.globalAlpha = this.cloakAlpha(e, v.px, v.py); // 隱形屍：幾乎看不見
-    this.drawCharacter(this.soldierSprite(e, lookOf(e, this.world)), ...at, !e.vanish && !e.cloaked, e.leapS?.phase === 'air' ? 1.3 : e.type === 'hdozer' ? 1.25 : 1, e); // 跳屍在空中、推土機（0.67）：畫大一點
+    const tmScale = train ? this.tmScaleOf(e) : 1; // 0.93 火車模式的近戰：往下劈、砸地舉起來（大一點）、殭屍爬起來（小一點）
+    this.drawCharacter(this.soldierSprite(e, lookOf(e, this.world)), ...at, !e.vanish && !e.cloaked, (e.leapS?.phase === 'air' ? 1.3 : e.type === 'hdozer' ? 1.25 : 1) * tmScale, e); // 跳屍在空中、推土機（0.67）：畫大一點
     ctx.globalAlpha = 1;
     if (COP_GEAR.has(e.type)) this.drawCopGear(e, ...at); // 0.67 特殊警察：盾牌、夜視鏡、電擊槍
     if (ENEMIES[e.type]?.ot) this.drawFace(e, ...at); // 加班回合：頭是照片
     if (e.burn) this.drawBurning(...at); // 身上著火
     if (e.spitW) this.drawSpitting(...at); // 吐酸屍準備吐：嘴邊發綠光
+    if (train && e.horde && zapOn(e, this.world) && this.frame % 3 === 0) drawZap(ctx, at[0], at[1]); // 被電擊棍電到
+  }
+
+  // 0.93 火車模式的近戰：拿著近戰的人的動作；殭屍被打往後仰、退一點、爬起來。回傳 { dx, dy, ang, scale }（沒有就照原本的畫）
+  tmPoseOf(e, a) {
+    if (!this.world.zm?.train) return null;
+    const now = performance.now();
+    if (e.kind === 'player') {
+      const s = this.animState(e.id);
+      const ps = tmPose(e, a);
+      if (!ps) {
+        s.tmRot = NaN;
+        s.tmPose = null;
+        return null;
+      }
+      const dt = Math.min(0.1, Math.max(0, (now - (s.tmT ?? now)) / 1000));
+      s.tmT = now;
+      if (ps.snap || !Number.isFinite(s.tmRot)) s.tmRot = ps.rot;
+      else s.tmRot += (ps.rot - s.tmRot) * (1 - Math.exp(-28 * dt)); // 不是在揮的時候：動作平滑一點
+      s.tmPose = { dx: Math.cos(ps.base) * ps.fwd + ps.jx, dy: Math.sin(ps.base) * ps.fwd + ps.jy, ang: ps.base + s.tmRot, scale: ps.scale, f: this.frame };
+      return s.tmPose;
+    }
+    if (!e.horde) return null;
+    const s = this.anims.get(e.id);
+    let dx = 0;
+    let dy = 0;
+    let ang = a;
+    let scale = 1;
+    if (s && s.tmHitAt && s.tmFl > 0) {
+      const k = 1 - (now - s.tmHitAt) / 1000 / s.tmFl;
+      if (k > 0) {
+        ang += (s.tmSide || 1) * 0.38 * k;
+        dx = Math.cos(s.tmAng) * 2.5 * k;
+        dy = Math.sin(s.tmAng) * 2.5 * k;
+      }
+    }
+    const dv = downView(e, this.world);
+    if (dv && dv.left <= 0) scale = 0.86 + 0.14 * (1 - dv.up / TM_MELEE.getUp);
+    if (s) s.tmPose = { scale, f: this.frame };
+    if (!dx && !dy && ang === a && scale === 1) return null;
+    return { dx, dy, ang, scale };
+  }
+
+  tmScaleOf(e) {
+    const s = this.anims.get(e.id)?.tmPose;
+    return s && s.f === this.frame ? s.scale : 1;
+  }
+
+  // 被打倒在地的殭屍：屍體的圖（亮一點：還活著）、偶爾抽一下、頭上轉圈的星星
+  drawDownZombie(e, at, dv) {
+    const ctx = this.ctx;
+    const body = this.sprites.corpse[lookOf(e, this.world)] ?? this.sprites.corpse.zombie;
+    ctx.save();
+    ctx.translate(Math.round(at[0]), Math.round(at[1]));
+    ctx.rotate(dv.a + Math.sin(this.frame * 0.6 + e.id) * 0.03);
+    ctx.drawImage(body, -(body.cx ?? 13), -(body.cy ?? 13));
+    ctx.globalAlpha = Math.max(0.22, this.animOf(e).flash);
+    ctx.drawImage(this.whiteOf(body), -(body.cx ?? 13), -(body.cy ?? 13));
+    ctx.restore();
+    drawDownStars(ctx, at[0], at[1], dv.a, this.frame);
   }
 
   // 搶劫模式的特殊警察（0.67）：盾牌特警拿著一面盾牌（前面）、隱形人的綠色夜視鏡、電擊特警舉槍時槍口的藍色電光
@@ -476,8 +545,8 @@ export class Renderer {
     this.look.x += (tx - this.look.x) * s;
     this.look.y += (ty - this.look.y) * s;
     // 玩家位置和鏡頭偏移分開取整數，玩家在畫面上才不會抖動 1 像素；開槍時鏡頭輕微後座
-    const ox = Math.round(px * TILE) + Math.round(this.look.x * TILE + fx.kick.x) - VIEW_W / 2;
-    const oy = Math.round(py * TILE) + Math.round(this.look.y * TILE + fx.kick.y) - VIEW_H / 2;
+    const ox = Math.round(px * TILE) + Math.round(this.look.x * TILE + fx.kick.x + fx.shake.x) - VIEW_W / 2;
+    const oy = Math.round(py * TILE) + Math.round(this.look.y * TILE + fx.kick.y + fx.shake.y) - VIEW_H / 2;
     this.ox = ox;
     this.oy = oy;
 
@@ -522,8 +591,13 @@ export class Renderer {
     const pos = (e) => {
       const a = lerpAngle(e.pangle, e.angle, alpha);
       const lunge = this.biteOffset(e);
-      return [lerp(e.px, e.x, alpha) * TILE - ox + Math.cos(a) * lunge, lerp(e.py, e.y, alpha) * TILE - oy + Math.sin(a) * lunge, a + this.swingAngle(e)];
+      const x = lerp(e.px, e.x, alpha) * TILE - ox + Math.cos(a) * lunge;
+      const y = lerp(e.py, e.y, alpha) * TILE - oy + Math.sin(a) * lunge;
+      const tp = this.tmPoseOf(e, a); // 0.93 火車模式的近戰：揮、戳、劈、推、蓄力；殭屍被打往後仰、爬起來
+      if (tp) return [x + tp.dx, y + tp.dy, tp.ang];
+      return [x, y, a + this.swingAngle(e)];
     };
+    const train = Boolean(world.zm?.train);
     ctx.save();
     // 中間出錯（例如收到壞掉的資料）也一定要還原裁切，不然之後每一幀都畫壞
     try {
@@ -536,7 +610,17 @@ export class Renderer {
         if (c.kind === 'pile') ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
       }
       for (const e of world.entities) if (e.kind === 'target') this.drawRangeTarget(e, ox, oy);
-      for (const e of npcs) if (!e.dead) this.drawLiving(e, pos(e));
+      for (const e of npcs) {
+        if (e.dead) continue;
+        this.drawLiving(e, pos(e));
+        if (train && e.kind === 'player') {
+          // 隊友正在劃過去的刀光、蓄滿了的圈
+          const cx = lerp(e.px, e.x, alpha) * TILE - ox;
+          const cy = lerp(e.py, e.y, alpha) * TILE - oy;
+          drawLiveSmear(ctx, e, cx, cy);
+          drawChargeUi(ctx, e, cx, cy, this.frame, false);
+        }
+      }
       this.drawThrowables(alpha, ox, oy);
       fx.drawInView(ctx, ox, oy);
     } finally {
@@ -569,9 +653,15 @@ export class Renderer {
     // 4) 自己
     if (p.dead) this.drawDead(p, `pc${colorOf(p.color)}`, ox, oy);
     else {
-      this.drawCharacter(this.soldierSprite(p, `pc${colorOf(p.color)}`), sx, sy, pa + this.swingAngle(p), true, 1, p); // 自己：自己的顏色（單人是綠色）
+      const tp = this.tmPoseOf(p, pa); // 0.93 火車模式的近戰
+      if (tp) this.drawCharacter(this.soldierSprite(p, `pc${colorOf(p.color)}`), sx + tp.dx, sy + tp.dy, tp.ang, true, tp.scale, p);
+      else this.drawCharacter(this.soldierSprite(p, `pc${colorOf(p.color)}`), sx, sy, pa + this.swingAngle(p), true, 1, p); // 自己：自己的顏色（單人是綠色）
       if (p.burn) this.drawBurning(sx, sy);
-      this.drawMeleeReach(p, sx, sy, pa);
+      this.drawMeleeReach(p, sx, sy, p.tm?.act?.kind === 'attack' && Number.isFinite(p.tm.act.a0) && p.tm.act.t >= p.tm.act.windup ? p.tm.act.a0 : pa);
+      if (train) {
+        drawLiveSmear(ctx, p, sx, sy);
+        drawChargeUi(ctx, p, sx, sy, this.frame, true);
+      }
     }
 
     // 倒地的人（合作模式）：腳下一圈紅色，被扶的時候變綠

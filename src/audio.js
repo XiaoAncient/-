@@ -178,6 +178,8 @@ const VOICE_OF = { shade: 'jumper', snagger: 'grabber', patient: 'runner', direc
 const voiceSet = (type) => VOICES[type] ?? VOICES[VOICE_OF[type]] ?? null;
 
 const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
+// 0.93 火車模式的近戰：破風聲照武器的輕重（f 頻率、dur 長短、vol 大小、low 低音那一層）
+const TM_WHOOSH = { light: { f: 2600, dur: 0.06, vol: 0.18, low: 0 }, medium: { f: 1600, dur: 0.1, vol: 0.26, low: 0 }, heavy: { f: 1000, dur: 0.16, vol: 0.32, low: 0.16 }, massive: { f: 650, dur: 0.22, vol: 0.36, low: 0.28 } };
 const pick = (r) => (Array.isArray(r) ? rnd(r[0], r[1]) : r);
 
 // 加班回合的人講話的音高（AI wang 低沉）
@@ -421,6 +423,10 @@ export class Sound {
     const f = ctx.createBiquadFilter();
     f.type = type;
     f.frequency.value = type === 'lowpass' ? Math.min(o.freq ?? 20000, s.cutoff ?? 20000) : o.freq;
+    if (o.freq1) {
+      f.frequency.setValueAtTime(f.frequency.value, t);
+      f.frequency.exponentialRampToValueAtTime(Math.max(20, o.freq1), t + o.dur); // 0.93：破風聲越揮越低
+    }
     if (o.q) f.Q.value = o.q;
     let last = f;
     if (type !== 'lowpass' && s.cutoff && s.cutoff < 12000) {
@@ -598,6 +604,15 @@ export class Sound {
     for (const ev of events) {
       if (ev.type === 'muzzle') this.gunshot(world, ev, p);
       else if (ev.type === 'slash') this.slash(world, ev, p);
+      else if (ev.type === 'tmswing') this.tmSwing(world, ev, p); // 0.93 火車模式的近戰
+      else if (ev.type === 'tmhit') this.tmHit(world, ev, p);
+      else if (ev.type === 'tmshove') this.tmShove(world, ev, p);
+      else if (ev.type === 'tmwhiff') this.tmWhiff(world, ev, p);
+      else if (ev.type === 'tmslam') this.tmSlam(world, ev, p);
+      else if (ev.type === 'tmburst') this.tmBurst(world, ev, p);
+      else if (ev.type === 'tmcharged' && ev.id === p.id) this.tmCharged();
+      else if (ev.type === 'tmtired' && ev.id === p.id) this.tmBreath(0);
+      else if (ev.type === 'tmlost' && ev.id === p.id) this.tone({ vol: 1, pan: 0, cutoff: 6000, wet: 0.02 }, 'triangle', 500, 300, 0.12, 0.08, 2000);
       else if (ev.type === 'lunge') this.lunge(world, ev, p);
       else if (ev.type === 'explode') this.explosion(world, ev, p);
       else if (ev.type === 'stun') this.stunThud(world, ev, p);
@@ -702,7 +717,7 @@ export class Sound {
           confirmHead = confirmHead || ev.headshot || ev.crit;
         }
         if (!ev.bounced && ev.id === p.id && ev.ar !== 4) hurt++; // 擦傷（只扣 1 點）只有護甲的聲音
-        if (ev.melee && (ev.by === p.id || ev.id === p.id)) this.chop();
+        if (ev.melee && !ev.tm && (ev.by === p.id || ev.id === p.id)) this.chop(); // 0.93 火車模式的近戰：打中的聲音另外放（tmhit）
         if (ev.ar >= 0 && !ev.melee && !ev.fire && !ev.tur) {
           const prev = armorHits.get(ev.id);
           if (!prev || ev.ar < prev.ar) armorHits.set(ev.id, ev);
@@ -1145,6 +1160,166 @@ export class Sound {
     this.tone(s, 'square', big ? 130 : 280, big ? 55 : 210, big ? 0.3 : 0.07, s.vol * (big ? 0.45 : 0.22), 1600);
     this.noise2({ ...s, vol: s.vol * (big ? 0.5 : 0.28) }, { dur: big ? 0.35 : 0.08, freq: 2400 });
     if (big) this.tone(s, 'sawtooth', 48, 62, 2.6, s.vol * 0.14, 450, 0.2);
+  }
+
+  // ---------- 0.93 火車模式的近戰（demo/maudio.js 試過的聲音） ----------
+  tmS(world, x, y, p, own, r) {
+    return own ? { vol: 1, pan: 0, cutoff: 9000, wet: 0.04 } : this.spatial(world, x, y, p, r);
+  }
+
+  // 揮出去：破風聲照輕重（輕的短而尖、中的普通、重的長而低、超重的再加一層很低的轟）；重的重擊用力哼一聲
+  tmSwing(world, ev, p) {
+    const s = this.tmS(world, ev.x, ev.y, p, ev.id === p.id, 16);
+    if (!s) return;
+    const W = TM_WHOOSH[ev.cls] ?? TM_WHOOSH.medium;
+    const k = ev.heavy ? 1.4 : 1;
+    if (ev.kind === 'thrust') this.noise2(s, { dur: 0.06 * k, vol: 0.25 * k, filter: 'highpass', freq: 2200, freq1: 1400 });
+    else if (ev.kind === 'spin') {
+      this.noise2(s, { dur: 0.4, attack: 0.15, vol: 0.4, filter: 'bandpass', freq: 500, freq1: 1400, q: 0.9 });
+      this.noise2(s, { dur: 0.4, attack: 0.1, vol: 0.2, filter: 'bandpass', freq: 1800, q: 3, at: 0.05 });
+    } else {
+      const dur = W.dur * k;
+      this.noise2(s, { dur, attack: dur * 0.35, vol: W.vol * k, filter: 'bandpass', freq: W.f, freq1: W.f * 0.55, q: 0.9 });
+      if (W.low) this.noise2(s, { dur: dur * 1.15, attack: dur * 0.45, vol: W.low * k, filter: 'lowpass', freq: 380, buf: this.brown });
+      if (ev.cls === 'massive') this.tone(s, 'sine', 70, 45, dur * 1.2, 0.18 * k * s.vol, 300);
+    }
+    if (ev.heavy && (ev.cls === 'heavy' || ev.cls === 'massive')) this.tmGrunt(s, ev.cls === 'massive' ? 1.25 : 1);
+    else if (ev.cls === 'massive') this.tmGrunt(s, 0.6);
+  }
+
+  // 用力的哼聲：鋸齒波（聲帶）經過兩個共振峰，很短
+  tmGrunt(s, k = 1) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    const f0 = rnd(105, 125);
+    o.frequency.setValueAtTime(f0 * 1.15, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.85, t + 0.16);
+    const g = ctx.createGain();
+    this.envelope(g, t, 0.16 * k * s.vol, 0.015, 0.17);
+    for (const [f, q] of [[650, 5], [1100, 6]]) {
+      const b = ctx.createBiquadFilter();
+      b.type = 'bandpass';
+      b.frequency.value = f;
+      b.Q.value = q;
+      o.connect(b).connect(g);
+    }
+    g.connect(this.out(s));
+    o.start(t);
+    o.stop(t + 0.22);
+    this.noise2(s, { dur: 0.12, attack: 0.01, vol: 0.06 * k, filter: 'bandpass', freq: 1400, q: 1 });
+  }
+
+  // 打中：照武器分聲音（刀刃、戳、劈、木頭、鈍器、鐵器、電、火）；重擊比較大聲、比較低；打死多一聲骨頭碎掉；打爛
+  tmHit(world, ev, p) {
+    const s = this.tmS(world, ev.x, ev.y, p, ev.by === p.id || ev.id === p.id, 18);
+    if (!s) return;
+    const h = ev.heavy ? 1.35 : 1;
+    const low = ev.heavy ? 0.8 : 1;
+    const v = s.vol;
+    const flesh = (vol, freq = 800, dur = 0.1) => this.noise2(s, { dur, vol, filter: 'lowpass', freq, q: 1 });
+    switch (ev.snd) {
+      case 'blade':
+        this.noise2(s, { dur: 0.04, vol: 0.4 * h, filter: 'highpass', freq: 2800 });
+        flesh(0.5 * h, 900, 0.09);
+        this.tone(s, 'sine', 190 * low, 90, 0.07, 0.3 * h * v, 900);
+        break;
+      case 'stab':
+        this.noise2(s, { dur: 0.03, vol: 0.35 * h, filter: 'highpass', freq: 3200 });
+        flesh(0.55 * h, 700, 0.1);
+        this.tone(s, 'sine', 160 * low, 80, 0.08, 0.3 * h * v, 800);
+        break;
+      case 'chop':
+        this.tone(s, 'sine', 125 * low, 45, 0.14, 0.65 * h * v, 700);
+        flesh(0.6 * h, 750, 0.13);
+        this.noise2(s, { dur: 0.03, vol: 0.4 * h, filter: 'bandpass', freq: 2100, q: 3, at: 0.008 });
+        break;
+      case 'wood':
+        this.tone(s, 'triangle', 400 * low, 230, 0.05, 0.28 * h * v, 3000);
+        this.tone(s, 'sine', 135 * low, 55, 0.13, 0.6 * h * v, 800);
+        flesh(0.4 * h, 600, 0.1);
+        break;
+      case 'blunt':
+        this.tone(s, 'sine', 95 * low, 35, 0.2, 0.8 * h * v, 500);
+        this.noise2(s, { dur: 0.08, vol: 0.45 * h, filter: 'bandpass', freq: 1200, q: 1 });
+        this.noise2(s, { dur: 0.02, vol: 0.3 * h, filter: 'highpass', freq: 3000, at: 0.015 });
+        break;
+      case 'metal':
+        this.tone(s, 'triangle', 540 * low, 520, 0.22, 0.12 * h * v, 5000);
+        this.tone(s, 'triangle', 810 * low, 790, 0.16, 0.08 * h * v, 6000);
+        this.tone(s, 'sine', 140 * low, 60, 0.11, 0.5 * h * v, 700);
+        flesh(0.35 * h, 700, 0.09);
+        break;
+      case 'zap':
+        for (let i = 0; i < 6; i++) this.noise2(s, { dur: 0.012, vol: 0.3, filter: 'highpass', freq: 4000, at: i * 0.018 + rnd(0, 0.008) });
+        this.tone(s, 'sawtooth', 140, 90, 0.16, 0.12 * h * v, 2500);
+        this.tone(s, 'sine', 150, 70, 0.07, 0.3 * v, 700);
+        break;
+      case 'fire':
+        this.noise2(s, { dur: 0.2, attack: 0.03, vol: 0.35 * h, filter: 'lowpass', freq: 1500, freq1: 600 });
+        for (let i = 0; i < 4; i++) this.noise2(s, { dur: 0.012, vol: 0.2, filter: 'highpass', freq: 3500, at: rnd(0.03, 0.2) });
+        this.tone(s, 'sine', 150, 70, 0.07, 0.3 * v, 700);
+        break;
+      default:
+        flesh(0.5, 800, 0.1);
+    }
+    if (ev.kill) {
+      this.noise2(s, { dur: 0.06, vol: 0.35, filter: 'bandpass', freq: 1500, q: 2, at: 0.02 });
+      this.tone(s, 'sine', 85, 40, 0.16, 0.4 * v, 400, 0.01);
+    }
+    if (ev.gib) {
+      this.noise2(s, { dur: 0.28, vol: 0.6, filter: 'lowpass', freq: 520, at: 0.01 });
+      for (let i = 0; i < 4; i++) this.noise2(s, { dur: 0.04, vol: 0.25, filter: 'lowpass', freq: 900, at: rnd(0.05, 0.3) });
+    }
+  }
+
+  // 推：衣服、身體撞在一起的悶響（推到人多一聲）
+  tmShove(world, ev, p) {
+    const s = this.tmS(world, ev.x, ev.y, p, ev.id === p.id, 14);
+    if (!s) return;
+    this.noise2(s, { dur: 0.09, vol: 0.4, filter: 'lowpass', freq: 420 });
+    this.noise2(s, { dur: 0.1, attack: 0.02, vol: 0.15, filter: 'bandpass', freq: 700, q: 4 });
+    if (ev.n) this.tone(s, 'sine', 115, 60, 0.11, 0.45 * s.vol, 600);
+  }
+
+  // 重的揮空：被武器帶過去（腳在地上拖一下）
+  tmWhiff(world, ev, p) {
+    const s = this.tmS(world, ev.x, ev.y, p, ev.id === p.id, 12);
+    if (!s) return;
+    this.noise2(s, { dur: 0.16, attack: 0.02, vol: 0.22, filter: 'lowpass', freq: 380 });
+    this.tone(s, 'sine', 95, 60, 0.1, 0.2 * s.vol, 400, 0.05);
+  }
+
+  // 砸地：很低的一聲、地在震
+  tmSlam(world, ev, p) {
+    const s = this.tmS(world, ev.x, ev.y, p, ev.id === p.id, 24);
+    if (!s) return;
+    this.tone(s, 'sine', 70, 30, 0.35, 0.8 * s.vol, 300);
+    this.noise2(s, { dur: 0.4, vol: 0.5, filter: 'lowpass', freq: 500, buf: this.brown });
+  }
+
+  // 放電：一串劈啪
+  tmBurst(world, ev, p) {
+    const s = this.tmS(world, ev.x, ev.y, p, ev.id === p.id, 20);
+    if (!s) return;
+    for (let i = 0; i < 8; i++) this.noise2(s, { dur: 0.015, vol: 0.25, filter: 'highpass', freq: 4000, at: i * 0.02 + rnd(0, 0.01) });
+    this.tone(s, 'sawtooth', 120, 80, 0.25, 0.12 * s.vol, 2200);
+  }
+
+  // 蓄滿了：「鏘」一聲
+  tmCharged() {
+    const s = { vol: 1, pan: 0, cutoff: 9000, wet: 0.02 };
+    this.tone(s, 'triangle', 1400, 1500, 0.06, 0.07, 6000);
+    this.tone(s, 'triangle', 2100, 2150, 0.1, 0.05, 7000, 0.035);
+  }
+
+  // 沒力了：喘氣（一直喘到有力氣）
+  tmBreath(at) {
+    const s = { vol: 1, pan: 0, cutoff: 6000, wet: 0.02 };
+    this.noise2(s, { dur: 0.32, attack: 0.12, vol: 0.13, filter: 'bandpass', freq: 1100, q: 1.4, at });
+    this.noise2(s, { dur: 0.4, attack: 0.08, vol: 0.1, filter: 'bandpass', freq: 800, q: 1.4, at: at + 0.48 });
+    this.breathT = 1.1;
   }
 
   // 砍中肉的悶響
@@ -1885,6 +2060,11 @@ export class Sound {
     if (this.ctx.state === 'suspended') return; // 單人暫停：音訊時鐘停住了，計時也停（不然繼續時會一次冒出來）
     const p = world && (world.viewer ?? world.player);
     this.updateMusic(world, p, active);
+    // 0.93 火車模式的近戰：沒力的時候一直喘
+    if (active && p && world.zm?.train && p.exhausted && !p.dead) {
+      this.breathT = (this.breathT ?? 0) - dt;
+      if (this.breathT <= 0) this.tmBreath(0);
+    } else this.breathT = 0;
     const want = active && p ? sceneOf(world) : null;
     if (want !== (this.scene?.name ?? null)) {
       if (this.scene) this.fadeScene(this.scene);

@@ -157,6 +157,22 @@ function drift(world, e, d) {
 }
 
 // F：把扒在窗戶上、爬到一半的殭屍踹下去（最近的那一隻）
+// 0.93 F：開車的時候窗邊（扒著、爬窗）有踹得下去的殭屍（不是太重的）才踹，不然是推
+export function kickTarget(world, p) {
+  if ((p.kickAt ?? -9) > world.time) return null;
+  let best = null;
+  let bd = Infinity;
+  for (const e of world.entities) {
+    if (!e.horde || e.dead || e.despawn || (e.zstate !== 'tear' && e.zstate !== 'climb') || DRIVE.kick.heavy.includes(e.type)) continue;
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d <= DRIVE.kick.range && d < bd) {
+      best = e;
+      bd = d;
+    }
+  }
+  return best;
+}
+
 export function trainKick(world, p) {
   const T = world.zm?.train;
   if (!T || p.dead || p.downed || p.result) return false;

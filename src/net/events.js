@@ -7,6 +7,7 @@ import { LINE_KEYS } from '../data/voices.js';
 import { OT_SKILLS, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
 import { BAG_KINDS } from '../data/heist.js';
+import { TM_KINDS, TM_CLASS_KEYS, TM_SOUNDS } from '../data/trainmelee.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -28,7 +29,20 @@ const S = {
   muzzle: { id: 'id', weapon: 'gun', angle: 'ang', sx: 'pos', sy: 'pos', x: 'pos', y: 'pos', bow: 'bool', noise: 'noiseR', sup: 'bool' },
   slash: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang', reach: 'reach', hit: 'bool' },
   swing: { id: 'id', weapon: 'melee', x: 'pos', y: 'pos', angle: 'ang' },
-  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', fire: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?', tur: 'bool', ar: 'ar' }, // ar：命中的結果（0.61）
+  hit: { id: 'id', by: 'id', damage: 'dmg', headshot: 'bool', bounced: 'bool', melee: 'bool', crit: 'bool', fire: 'bool', x: 'pos', y: 'pos', fromX: 'pos?', fromY: 'pos?', tur: 'bool', ar: 'ar', tm: 'bool' }, // ar：命中的結果（0.61）；tm：0.93 火車模式的近戰（血、刀光另外畫）
+  // 0.93 火車模式的近戰：揮出去、揮完（刀光）、打中、重的揮空、推、被推的、砸地、放電、蓄滿了、沒力了
+  tmswing: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', heavy: 'bool', kind: 'tmKind', cls: 'tmCls' },
+  tmend: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', dir: 'sign', arc: 'arc', reach: 'len', kind: 'tmKind', heavy: 'bool', melee: 'melee' },
+  tmhit: { id: 'id', by: 'id', x: 'pos', y: 'pos', ang: 'ang', bang: 'ang', heavy: 'bool', cls: 'tmCls', snd: 'tmSnd', kill: 'bool', gib: 'bool', hs: 'secs', fl: 'secs', side: 'sign' },
+  tmwhiff: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', cls: 'tmCls' },
+  tmshove: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', n: 'n', weak: 'bool' },
+  tmpush: { x: 'pos', y: 'pos' },
+  tmslam: { id: 'id', x: 'pos', y: 'pos', r: 'len' },
+  tmburst: { id: 'id', x: 'pos', y: 'pos', a0: 'ang', arc: 'arc', r: 'len', pts: 'path?' },
+  tmcharged: { id: 'id' },
+  tmtired: { id: 'id' },
+  tmlost: { id: 'id' }, // 被殭屍打到，蓄到一半的力散了
+  tintro: {}, // 0.93 大家都看完玩法介紹了（第一波開始倒數）
   armorBreak: { id: 'id', head: 'bool', x: 'pos', y: 'pos' }, // 護甲被打壞（0.61）
   death: { id: 'id', by: 'id', x: 'pos', y: 'pos', angle: 'ang', gibbed: 'bool', tur: 'bool' }, // tur：殭屍模式的機槍塔打的
   bulletEnd: { x: 'pos', y: 'pos', hit: 'hitKind' },
@@ -208,7 +222,7 @@ const S = {
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { hsBody: 4, hsDump: 4, hsSubdue: 4, hsEscort: 4, hsWarn: 4, hsCamCall: 4, hsOpDown: 1, hsPick: 4, hsLocker: 8, hsFile: 1, hsTaseW: 4, hsTase: 4, hsCloak: 4, hsKick: 4, hsShield: 32, hsTrade: 4, hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsGlass: 16, hsSentry: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { tmhit: 32, tmpush: 16, tmswing: 16, tmend: 16, tmburst: 4, tmslam: 4, hsBody: 4, hsDump: 4, hsSubdue: 4, hsEscort: 4, hsWarn: 4, hsCamCall: 4, hsOpDown: 1, hsPick: 4, hsLocker: 8, hsFile: 1, hsTaseW: 4, hsTase: 4, hsCloak: 4, hsKick: 4, hsShield: 32, hsTrade: 4, hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsGlass: 16, hsSentry: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -271,12 +285,27 @@ function field(kind, v, size) {
       return typeof v === 'string' && BAG_KINDS.includes(v) ? v : undefined;
     case 'pts':
       return Number.isInteger(v) ? clamp(v, -100000, 100000) : 0;
-    case 'path': {
-      // 雷電槍的電流：最多 12 個點，每個點都是座標
-      if (!Array.isArray(v)) return undefined;
+    case 'path':
+    case 'path?': {
+      // 雷電槍的電流：最多 12 個點，每個點都是座標（path?：沒有也可以）
+      if (!Array.isArray(v)) return kind === 'path' ? undefined : null;
       const pts = v.slice(0, 12).filter((q) => Array.isArray(q) && isNum(q[0]) && isNum(q[1])).map((q) => [clamp(q[0], -8, size + 8), clamp(q[1], -8, size + 8)]);
-      return pts.length >= 2 ? pts : undefined;
+      return pts.length >= 2 ? pts : kind === 'path' ? undefined : null;
     }
+    case 'tmKind':
+      return typeof v === 'string' && TM_KINDS.includes(v) ? v : 'sweep';
+    case 'tmCls':
+      return typeof v === 'string' && TM_CLASS_KEYS.includes(v) ? v : 'medium';
+    case 'tmSnd':
+      return typeof v === 'string' && TM_SOUNDS.includes(v) ? v : 'blunt';
+    case 'sign':
+      return v === -1 ? -1 : 1;
+    case 'arc':
+      return isNum(v) ? clamp(v, 0, Math.PI * 2) : Math.PI / 2;
+    case 'len':
+      return isNum(v) ? clamp(v, 0.1, 6) : 1;
+    case 'secs':
+      return isNum(v) ? clamp(v, 0, 5) : 0;
     case 'papLv':
       return Number.isInteger(v) ? clamp(v, 1, PAP_PRICES.length) : 1;
     case 'perk':

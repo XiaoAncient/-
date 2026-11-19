@@ -20,8 +20,9 @@ const el = (tag, cls, text) => {
 const optText = (o) => `${REWARD_INFO[o.k]?.name ?? ''} +${o.n}${REWARD_INFO[o.k]?.unit ?? ''}`;
 
 export class TrainUi {
-  constructor(root, { onVote, onPick, onBuy }) {
+  constructor(root, { onVote, onPick, onBuy, onHelp }) {
     this.onVote = onVote;
+    this.onHelp = onHelp; // 0.93 玩法說明
     this.onPick = onPick;
     this.onBuy = onBuy; // 0.81 商人
     this.el = el('div', 'train-ui');
@@ -45,7 +46,9 @@ export class TrainUi {
     });
     const close = el('button', 'small', '先在車上整理（M 再打開）');
     close.addEventListener('click', () => this.close());
-    nav.append(this.switchBtn, close);
+    const help = el('button', 'small', '玩法說明');
+    help.addEventListener('click', () => this.onHelp?.());
+    nav.append(this.switchBtn, close, help);
     this.el.append(this.title, this.canvas, this.reward, this.shop, this.rest, this.status, nav);
     root.append(this.el);
     this.ctx = this.canvas.getContext('2d');

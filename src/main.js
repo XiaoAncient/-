@@ -4,7 +4,7 @@ import { departInsurance, settleInsurance, clearIns, insure, uninsure, insurable
 import { previewExtracts } from './sim/raid.js';
 import { upgradeBonus, UPGRADES } from './data/upgrades.js';
 import { MAPS, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from './data/maps.js';
-import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor, TURRET, FLAME } from './sim/zombies.js';
+import { skipToRound, ZM, applyPerks, addDrop, DROP_KINDS, giveWeapon, placeTurret, openBuyDoor, TURRET, FLAME, spawnHordeAt } from './sim/zombies.js';
 import { makeBeast } from './sim/beasts.js';
 import { combatant, addEntity, hasTeam } from './sim/entity.js';
 import { downedMateNear } from './sim/player.js';
@@ -21,17 +21,18 @@ import { Renderer } from './render/renderer.js';
 import { Input } from './input.js';
 import { Hud } from './ui/hud.js';
 import { TrainUi } from './ui/trainui.js';
+import { TrainIntro } from './ui/trainintro.js';
 import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge } from './sim/trainloot.js';
-import { TAFFIX_KEYS, TMAT_KEYS } from './data/trainmelee.js';
+import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
 import { LOOT_STATION, LOOT_SITES, isNight, TOP } from './data/train.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret } from './sim/trainbuild.js';
 import { trainBuy } from './sim/traintrade.js';
-import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices } from './sim/trainrun.js';
+import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices, trainIntroStart, trainIntroDone } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
 import { buildIcons } from './render/icons.js';
@@ -211,6 +212,21 @@ const trainUi = new TrainUi(stage, {
     if (mode === 'net' && net) net.sendPick(i);
     else trainPick(world, world.player.id, i);
     sound.ui('ok');
+  },
+  // 0.93 路線圖的「玩法說明」
+  onHelp: () => {
+    trainUi.close();
+    trainIntro.show();
+  },
+});
+// 火車模式（0.93）：開始前的玩法介紹（大家都按了「開始」第一波才開始倒數）
+const trainIntro = new TrainIntro(stage, {
+  onDone: () => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendIntro();
+    else trainIntroDone(world, world.player.id);
+    sound.ui('ok');
+    if (!world.player.dead && state === 'playing') input.requestLock();
   },
 });
 // 火車模式（0.89）：工作台（做東西、近戰武器的詞條）。連線送給房主，單人測試直接做
@@ -1379,15 +1395,15 @@ function giveUp() {
 // 滑鼠鎖定被放開（按 ESC）：遊戲中又不是因為開面板，就暫停
 input.onLockChange = (locked) => {
   // 鎖定晚到（這時已經又開了背包、暫停或死亡）：馬上放開，不然游標不見、點不到介面
-  if (locked && (state !== 'playing' || inv.open || shop.open || trainUi.open || world.player.dead)) {
+  if (locked && (state !== 'playing' || inv.open || shop.open || trainUi.open || trainIntro.open || world.player.dead)) {
     input.releaseLock();
     return;
   }
-  if (!locked && state === 'playing' && !inv.open && !shop.open && !trainUi.open && !world.player.dead) pause();
+  if (!locked && state === 'playing' && !inv.open && !shop.open && !trainUi.open && !trainIntro.open && !world.player.dead) pause();
 };
 // 遊戲中滑鼠沒鎖住（例如剛關背包時瀏覽器拒絕重鎖）：點一下畫面就重新鎖定，這一下不會開槍
 canvas.addEventListener('mousedown', () => {
-  if (state === 'playing' && !inv.open && !shop.open && !trainUi.open && !input.locked && !world.player.dead) {
+  if (state === 'playing' && !inv.open && !shop.open && !trainUi.open && !trainIntro.open && !input.locked && !world.player.dead) {
     const usable = input.lockUsable;
     input.requestLock();
     if (usable) input.suppressFireUntilRelease(); // 鎖不起來（不支援或一直被拒絕）時，點擊就直接開槍
@@ -1591,6 +1607,12 @@ window.addEventListener('keydown', (e) => {
     input.consume(e.code);
     return;
   }
+  // 0.93 玩法說明（自己打開來看的）：ESC 關掉（開始前一定要看的那一次要按「開始」）
+  if (e.code === 'Escape' && state === 'playing' && trainIntro.open && trainIntro.manual) {
+    trainIntro.close();
+    if (!world.player.dead) input.requestLock();
+    return;
+  }
   if (e.code === 'Escape' && state === 'playing' && trainUi.open) {
     trainUi.close();
     if (!world.player.dead) input.requestLock();
@@ -1754,8 +1776,8 @@ function startLoop() {
     // 連線中：暫停選單開著時遊戲照樣進行（只是站著不動）
     const running = state === 'playing' || state === 'dead' || state === 'spectate' || (mode === 'net' && state === 'paused');
     if (running) {
-      input.uiOpen = inv.open || shop.open || trainUi.open || craftUi.open;
-      input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open || trainUi.open || craftUi.open;
+      input.uiOpen = inv.open || shop.open || trainUi.open || craftUi.open || trainIntro.open;
+      input.uiBlocksInteract = (inv.open && world.player.looting === null) || shop.open || trainUi.open || craftUi.open || trainIntro.open;
       // 連線：收到新的畫面狀態了，自己的角色從房主算的位置對齊，再把房主還沒處理的輸入走一次（0.53）
       if (mode === 'net' && world.mirror && world.snapSeq !== predSeq) {
         predSeq = world.snapSeq;
@@ -1859,9 +1881,18 @@ function startLoop() {
         trainUi.update(world);
         if (trainUi.open && craftUi.open) craftUi.close(); // 路線圖、獎勵畫面自動打開了：工作台先關（不疊在一起）
         if (trainUi.open && !wasOpen) input.releaseLock(); // 自動打開了：放開滑鼠才點得到
+        // 0.93 開始前的玩法介紹：跳出來的時候其他面板先關、放開滑鼠
+        const introWas = trainIntro.open;
+        trainIntro.update(world);
+        if (trainIntro.open && !introWas) {
+          if (trainUi.open) trainUi.close();
+          if (craftUi.open) craftUi.close();
+          input.releaseLock();
+        }
         if (mode !== 'net' && world.zm.train.swap) localNextStation();
       } else {
         if (trainUi.autoKey || !trainUi.el.hidden) trainUi.reset(); // 離開火車模式：下一趟的路線圖照樣自動打開
+        if (trainIntro.open || trainIntro.sent) trainIntro.reset();
         if (craftUi.open) craftUi.close();
       }
     });
@@ -2202,6 +2233,21 @@ function runAutotest() {
       if (params.has('taff')) p.melee.aff = params.get('taff').split(',').filter((k) => TAFFIX_KEYS.includes(k)).slice(0, 2).map((k) => ({ k, t: 1 }));
       p.slot = 2;
     }
+    // 0.93 火車模式的近戰：tfight=light｜heavy｜shove｜down 前面放三隻殭屍（打不死），揮一下；tk：揮出去之後再跑幾步才畫（看刀光、動作）
+    let fight = null;
+    if (world.zm?.train && params.has('tfight') && p.slot === 2 && p.melee) {
+      for (const e of world.entities) if (e.horde) e.despawn = true;
+      const win = world.zm.windows[0];
+      const zs = [[1.1, 0], [0.85, 0.75], [0.85, -0.75]].map(([dx, dy]) => {
+        const z = spawnHordeAt(world, 'zombie', win, p.x + dx, p.y + dy);
+        z.zstate = 'in';
+        z.hp = z.maxHp = 5000;
+        z.zstunUntil = 1e9; // 站著不動、不咬
+        return z;
+      });
+      p.angle = p.pangle = 0;
+      fight = { kind: params.get('tfight'), aim: { x: zs[0].x, y: zs[0].y } };
+    }
     if (world.zm?.train && params.get('tbench') === '1') {
       p.x = 17;
       p.y = TOP + 3.5;
@@ -2332,18 +2378,27 @@ function runAutotest() {
     const aiming = params.get('aim') === '1';
     const firing = params.get('fire') === '1';
     renderer.render(1, 0, mouse, debug); // 先畫一幀，鏡頭位置才正確（第一步就開槍時瞄準點才不會算錯）
-    const plan = [
+    let plan = [
       { n: lineup ? 0 : 40, moveY: -1 },
       { n: lineup ? 0 : 30, moveX: -1, sprint: true },
       { n: num('hold', 60), aiming, fireHeld: firing },
     ];
+    if (fight) {
+      const k = num('tk', 6);
+      const charge = Math.round((TM_MELEE.tap + feelOf(p.melee.id).charge + 0.05) * 60);
+      if (fight.kind === 'heavy' || fight.kind === 'down') plan = [{ n: 1, firePressed: true, fireHeld: true }, { n: charge - 1, fireHeld: true }, { n: fight.kind === 'down' ? 40 : k }];
+      else if (fight.kind === 'charge') plan = [{ n: 1, firePressed: true, fireHeld: true }, { n: charge + 5, fireHeld: true }];
+      else if (fight.kind === 'shove') plan = [{ n: 1, throw: 'smoke' }, { n: k }];
+      else plan = [{ n: 1, firePressed: true, fireHeld: true }, { n: k }];
+    }
     let steps = 0;
     let total = 0;
     for (const { n, ...cmd } of plan) {
       for (let i = 0; i < n; i++) {
-        const m = params.has('tx') ? { x: num('tx', 0), y: num('ty', 0) } : renderer.screenToWorld(mouse.x, mouse.y);
+        const m = fight ? fight.aim : params.has('tx') ? { x: num('tx', 0), y: num('ty', 0) } : renderer.screenToWorld(mouse.x, mouse.y);
         // 開火時每 15 步點一下，半自動武器也會射
-        const tap = cmd.fireHeld && i % 15 === 0;
+        const tap = cmd.firePressed ?? (cmd.fireHeld && i % 15 === 0);
+        if (fight) world.zm.toSpawn = 0;
         stepWorld(world, { ...emptyInput(), ...cmd, firePressed: tap, aimX: m.x, aimY: m.y });
         dispatchEvents();
         const t0 = performance.now();
@@ -2354,6 +2409,10 @@ function runAutotest() {
     }
     hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile && !world.zm ? profile.money : null, quick: profile ? profile.quickbar : null });
     if (world.zm?.train) trainUi.update(world); // 0.77 火車模式：路線圖、投票（自動測試只畫一幀，這裡直接畫）
+    if (world.zm?.train && params.get('tintro') === '1') {
+      trainIntroStart(world); // 0.93 開始前的玩法介紹
+      trainIntro.update(world);
+    }
     if (world.zm?.train) craftUi.update(world); // 0.89 工作台
     // testpanel=items、enemies、self、zstart（殭屍模式的測試：zombie、zguns）：打開測試面板的那一頁
     if (params.has('testpanel') && world.test) {

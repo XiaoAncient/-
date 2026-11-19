@@ -1,3 +1,5 @@
+import { drawSmear } from './tmfx.js';
+import { TM_CLASSES, feelOf } from '../data/trainmelee.js';
 import { VIEW_W, VIEW_H, TILE } from '../config.js';
 import { canHear, playerHearMul, QUIET_SHOT } from '../sim/noise.js';
 
@@ -88,6 +90,10 @@ export class Effects {
     this.blasts = []; // 爆炸的火光（蓋在黑暗上面，遠處也看得到）
     this.numbers = []; // 跳出來的傷害數字
     this.bolts = []; // 雷電槍的電流（一段一段的折線）
+    this.tmTrails = []; // 0.93 火車模式的近戰：揮完的刀光（慢慢消失）
+    this.rings = []; // 推的波、砸地的震波、放電的電圈
+    this.trauma = 0; // 畫面震（重的打中、砸地）
+    this.shake = { x: 0, y: 0 };
   }
 
   // isVisible(x, y)：那個位置現在在不在玩家視野內
@@ -189,6 +195,69 @@ export class Effects {
             this.kick.y -= Math.sin(ev.angle) * 2;
           }
           break;
+        // ---- 0.93 火車模式的近戰 ----
+        case 'tmhit': {
+          // 血往打的方向噴（重擊、打死更多）；自己打中的：鏡頭往打的方向推（照武器的輕重），重的畫面震
+          const C = TM_CLASSES[ev.cls] ?? TM_CLASSES.medium;
+          const w = { light: 1, medium: 1.6, heavy: 2.2, massive: 3 }[ev.cls] ?? 1.6;
+          if (ev.snd === 'zap') this.sparks(ev.x, ev.y, 10, [160, 220, 255]);
+          if (ev.snd === 'fire') this.sparks(ev.x, ev.y, 8, [255, 160, 60]);
+          if (this.settings.gore) {
+            this.spray(ev.x, ev.y, ev.bang, Math.round((ev.heavy ? 14 : 6) + w * (ev.heavy ? 4 : 3) + (ev.kill ? 10 : 0)), 3.5 + w * 1.2 + (ev.heavy ? 2 : 0), ev.heavy ? 0.45 : 0.6);
+            for (let i = 0; i < (ev.heavy ? 3 : 1); i++) {
+              const d = rand(0.15, 0.9);
+              this.decals.push({ x: ev.x + Math.cos(ev.bang) * d, y: ev.y + Math.sin(ev.bang) * d, r: rand(1.5, 3), a: 0.5 });
+            }
+          }
+          if (ev.by === p.id && this.settings.shake) {
+            const k = (ev.heavy ? C.kickHeavy : C.kick) * (ev.kill ? 1.3 : 1);
+            this.kick.x -= Math.cos(ev.ang) * k;
+            this.kick.y -= Math.sin(ev.ang) * k;
+            if (C.trauma) this.trauma = Math.min(1, this.trauma + C.trauma * (ev.heavy ? 1.5 : 1));
+          }
+          if (C.trauma && ev.heavy) this.burst(ev.x, ev.y, 6, [150, 140, 122], 2.5, 0.5);
+          break;
+        }
+        case 'tmswing':
+          if (ev.id === p.id && this.settings.shake) {
+            const C = TM_CLASSES[ev.cls] ?? TM_CLASSES.medium;
+            this.kick.x -= Math.cos(ev.a0) * C.whoosh * (ev.heavy ? 1.4 : 1);
+            this.kick.y -= Math.sin(ev.a0) * C.whoosh * (ev.heavy ? 1.4 : 1);
+          }
+          break;
+        case 'tmend': {
+          const F = feelOf(ev.melee);
+          const C = TM_CLASSES[F.cls] ?? TM_CLASSES.medium;
+          const reach = ev.kind === 'burst' ? (F.heavy.radius ?? 1.8) + 0.34 : ev.reach;
+          this.tmTrails.push({ x: ev.x, y: ev.y, kind: ev.kind, heavy: ev.heavy, a0: ev.a0, dir: ev.dir, arc: ev.arc, reach, cls: F.cls, color: F.color, age: 0, life: C.trailLife * (ev.heavy ? 1.4 : 1) });
+          break;
+        }
+        case 'tmwhiff':
+          this.burst(ev.x + Math.cos(ev.a0) * 0.4, ev.y + Math.sin(ev.a0) * 0.4, ev.cls === 'massive' ? 10 : 6, [150, 140, 122], 2, 0.5); // 重的揮空：腳下一陣灰
+          break;
+        case 'tmshove':
+          this.rings.push({ x: ev.x, y: ev.y, r0: 0.6, r1: 1.4, age: 0, life: 0.16, c: [235, 232, 220], width: 2, a0: ev.a0, arc: (150 * Math.PI) / 180 });
+          if (ev.id === p.id && ev.n && this.settings.shake) {
+            this.kick.x -= Math.cos(ev.a0) * 1.6;
+            this.kick.y -= Math.sin(ev.a0) * 1.6;
+          }
+          break;
+        case 'tmpush':
+          this.burst(ev.x, ev.y, 6, [150, 140, 122], 2, 0.5);
+          break;
+        case 'tmslam': {
+          this.rings.push({ x: ev.x, y: ev.y, r0: 0.3, r1: ev.r + 0.3, age: 0, life: 0.28, c: [230, 220, 200], width: 3 });
+          this.burst(ev.x, ev.y, 34, [150, 140, 122], ev.r * 4, 0.5);
+          this.decals.push({ x: ev.x, y: ev.y, r: ev.r * 6, a: 0.3, scorch: true });
+          const d = Math.hypot(ev.x - p.x, ev.y - p.y);
+          if (d < 10 && this.settings.shake) this.trauma = Math.min(1, this.trauma + 0.45 * (1 - d / 10));
+          break;
+        }
+        case 'tmburst':
+          this.rings.push({ x: ev.x, y: ev.y, r0: 0.4, r1: ev.r, age: 0, life: 0.2, c: [150, 215, 255], width: 2, a0: ev.a0, arc: ev.arc });
+          if (Array.isArray(ev.pts)) for (const q of ev.pts.slice(1)) this.bolts.push({ pts: [ev.pts[0], q], age: 0 });
+          this.sparks(ev.x + Math.cos(ev.a0) * 0.6, ev.y + Math.sin(ev.a0) * 0.6, 16, [170, 225, 255]);
+          break;
         case 'slash':
           // 揮砍的刀光
           this.slashes.push({ x: ev.x, y: ev.y, angle: ev.angle, reach: ev.reach, age: 0 });
@@ -204,7 +273,7 @@ export class Effects {
           } else if (ev.bounced || ev.damage < 1.5) {
             // 彈開、擦傷：只有火花，沒有血
             this.burst(ev.x, ev.y, 5, [220, 220, 200], 3.5, 0.2);
-          } else {
+          } else if (!ev.tm) {
             this.burst(ev.x, ev.y, ev.headshot || ev.melee ? 12 : 6, [140, 18, 18], 2.5, 0.45);
             this.decals.push({ x: ev.x + rand(-0.3, 0.3), y: ev.y + rand(-0.3, 0.3), r: rand(1.5, 3), a: 0.5 });
           }
@@ -339,6 +408,24 @@ export class Effects {
     this.numbers.push({ id: ev.id, x: ev.x + rand(-0.25, 0.25), y: ev.y - 0.5, dmg, head: ev.headshot && !ev.bounced, crit: Boolean(ev.crit), bounced: ev.bounced, age: 0, life: ev.crit ? 1.3 : 0.9 });
   }
 
+  // 往一個方向噴（0.93 火車模式的近戰：血往打的方向）
+  spray(x, y, ang, n, speed, spread) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() < 0.2 ? rand(0, TAU) : ang + rand(-spread, spread);
+      const s = speed * rand(0.35, 1.2);
+      this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: rand(0.22, 0.5), rgb: i % 3 === 0 ? [118, 12, 12] : [150, 20, 18] });
+    }
+  }
+
+  // 火花（電、火、打在鐵上）
+  sparks(x, y, n, rgb) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, TAU);
+      const s = rand(3, 9);
+      this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: rand(0.1, 0.25), rgb });
+    }
+  }
+
   burst(x, y, n, rgb, speed, life) {
     for (let i = 0; i < n; i++) {
       const a = rand(0, TAU);
@@ -360,6 +447,8 @@ export class Effects {
     cap(this.hurtArcs, 8);
     cap(this.numbers, 24);
     cap(this.bolts, 12);
+    cap(this.tmTrails, 16);
+    cap(this.rings, 16);
     const age = (list, life) => {
       let k = 0;
       for (const it of list) {
@@ -376,6 +465,12 @@ export class Effects {
     age(this.blasts, 0.35);
     age(this.numbers);
     age(this.bolts, 0.25);
+    age(this.tmTrails);
+    age(this.rings);
+    // 畫面震：越大震越兇，慢慢停下來
+    const tr = this.trauma * this.trauma * 6;
+    this.shake = { x: rand(-tr, tr), y: rand(-tr, tr) };
+    this.trauma = Math.max(0, this.trauma - dt * 2.6);
     for (const q of this.particles) {
       q.x += q.vx * dt;
       q.y += q.vy * dt;
@@ -417,6 +512,18 @@ export class Effects {
       ctx.fillRect(Math.round(q.x * TILE - ox), Math.round(q.y * TILE - oy), 1, 1);
     }
     for (const f of this.flashes) if (!f.own) this.drawFlash(ctx, f, ox, oy);
+    // 0.93 火車模式的近戰：揮完的刀光（尾巴慢慢追上來、變淡）、推的波、砸地的震波、放電的電圈
+    for (const t of this.tmTrails) drawSmear(ctx, t.x * TILE - ox, t.y * TILE - oy, t, Math.min(1, t.age / t.life), 1, 1 - t.age / t.life, true);
+    for (const r of this.rings) {
+      const k = r.age / r.life;
+      const rad = (r.r0 + (r.r1 - r.r0) * (1 - (1 - k) * (1 - k))) * TILE;
+      ctx.strokeStyle = `rgba(${r.c[0]},${r.c[1]},${r.c[2]},${(0.8 * (1 - k)).toFixed(3)})`;
+      ctx.lineWidth = r.width;
+      ctx.beginPath();
+      if (r.arc) ctx.arc(r.x * TILE - ox, r.y * TILE - oy, rad, r.a0 - r.arc / 2, r.a0 + r.arc / 2);
+      else ctx.arc(r.x * TILE - ox, r.y * TILE - oy, rad, 0, TAU);
+      ctx.stroke();
+    }
     for (const s of this.slashes) {
       const t = s.age / 0.14;
       ctx.strokeStyle = `rgba(235,235,225,${(0.6 * (1 - t)).toFixed(3)})`;

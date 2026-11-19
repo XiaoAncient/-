@@ -362,7 +362,7 @@ export const MELEE = {
     damage: 50, windup: 0.3, recover: 0.6, reach: 1.1, arc: 100, bleed: 0.35, noise: 6,
   },
   melee_wrench: {
-    name: '巨型管鉗', type: 'axe', rarity: 'epic', value: 4800, special: true, desc: '下水道工人留下的大管鉗（0.59，只有下水道有）。比消防斧還重，一下 70，揮得慢；砸下去很少流血。',
+    name: '巨型管鉗', type: 'wrench', rarity: 'epic', value: 4800, special: true, desc: '下水道工人留下的大管鉗（0.59，只有下水道有）。比消防斧還重，一下 70，揮得慢；砸下去很少流血。',
     damage: 70, windup: 0.38, recover: 0.7, reach: 1.1, arc: 110, bleed: 0.25, noise: 5,
   },
   melee_ritual: {

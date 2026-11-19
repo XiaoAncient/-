@@ -9,7 +9,8 @@ import { makeBlind, blindZombie, unaware } from '../src/sim/trainblind.js';
 import { lootTick } from '../src/sim/trainloot.js';
 import { spawnHordeAt } from '../src/sim/zombies.js';
 import { emitNoise } from '../src/sim/noise.js';
-import { startSwing, updateWeaponTimers, ZOMBIE_MELEE } from '../src/sim/combat.js';
+import { ZOMBIE_MELEE } from '../src/sim/combat.js';
+import { trainMeleeTick } from '../src/sim/trainmelee.js';
 import { makeItem } from '../src/sim/inventory.js';
 
 // 0.91 火車模式：看不到、聽聲音的殭屍（搜刮站）、警報屍、開槍引殭屍、偷襲
@@ -133,6 +134,12 @@ test('聽不到：蹲著走（多近都聽不到）、揮刀、砍中、翻箱�
   assert.notEqual(z.blind.mode, 'chase');
 });
 
+// 0.93 火車模式的新近戰：點一下（輕擊），揮完為止
+function tap(w, p) {
+  trainMeleeTick(w, p, { firePressed: true, fireHeld: false }, 1 / 60);
+  for (let i = 0; i < 60 && p.tm.act; i++) trainMeleeTick(w, p, { firePressed: false, fireHeld: false }, 1 / 60);
+}
+
 test('偷襲：還沒發現你的殭屍，從哪邊砍都是 ×3（暗殺詞條 ×4）', () => {
   const { w, p, z } = field();
   p.slot = 2;
@@ -141,9 +148,7 @@ test('偷襲：還沒發現你的殭屍，從哪邊砍都是 ×3（暗殺詞條 
   p.y = z.y;
   p.angle = Math.PI;
   p.crouching = true;
-  p.fireCd = 0;
-  startSwing(w, p);
-  for (let i = 0; i < 30 && p.swing; i++) updateWeaponTimers(w, p, 1 / 60);
+  tap(w, p);
   assert.equal(z.hp, 5000 - MELEE.melee_knife.damage * 3 * ZOMBIE_MELEE);
   const { w: w2, p: p2, z: z2 } = field();
   p2.slot = 2;
@@ -152,9 +157,7 @@ test('偷襲：還沒發現你的殭屍，從哪邊砍都是 ×3（暗殺詞條 
   p2.x = z2.x - 0.9;
   p2.y = z2.y;
   p2.angle = 0;
-  p2.fireCd = 0;
-  startSwing(w2, p2);
-  for (let i = 0; i < 30 && p2.swing; i++) updateWeaponTimers(w2, p2, 1 / 60);
+  tap(w2, p2);
   assert.equal(z2.hp, 5000 - MELEE.melee_knife.damage * 4 * ZOMBIE_MELEE);
 });
 

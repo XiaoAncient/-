@@ -564,3 +564,36 @@ export function nextPeople(world) {
 export function nodeName(type) {
   return NODE_NAMES[type] ?? '';
 }
+
+// ---------- 0.93 開始前的玩法介紹 ----------
+// 新的一趟（第一站、第一波還沒開始）：每個人先看玩法介紹，大家都按了「開始」第一波才開始倒數（沒有時間限制，跟投票一樣等每個人；斷線的人不算）
+//   T.intro.done：按了「開始」的人；後來才加入的人（還在介紹的時候）也要看完
+export function trainIntroStart(world) {
+  const T = world.zm?.train;
+  if (!T || (T.run.station ?? 0) !== 0 || world.zm.state !== 'pre' || T.phase !== 'fight') return false;
+  T.intro = { done: [] };
+  return true;
+}
+
+// 某個人看完了（按了「開始」）
+export function trainIntroDone(world, id) {
+  const T = world.zm?.train;
+  if (!T?.intro || T.intro.done.includes(id) || !world.players.some((p) => p.id === id)) return false;
+  T.intro.done.push(id);
+  return true;
+}
+
+// 還沒看完的人（活著、還在這一局的）
+export function trainIntroWait(world) {
+  const T = world.zm?.train;
+  if (!T?.intro) return [];
+  return world.players.filter((p) => !p.dead && !p.result && !T.intro.done.includes(p.id)).map((p) => p.id);
+}
+
+// 每一步（zombies.js 第一波倒數之前）：大家都看完了就開始倒數
+export function trainIntroTick(world) {
+  const T = world.zm?.train;
+  if (!T?.intro || !world.players.length || trainIntroWait(world).length) return;
+  T.intro = null;
+  world.events.push({ type: 'tintro' });
+}

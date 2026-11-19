@@ -1,5 +1,5 @@
 import { SIM_DT } from '../config.js';
-import { movePlayer, sanitizeInput } from '../sim/player.js';
+import { movePlayer, sanitizeInput, aimIsShove } from '../sim/player.js';
 
 // 自己的角色先動（0.53）：連線時按了方向鍵，不等房主回答，先在這台電腦上照同一套移動規則走（src/sim/player.js 的 movePlayer）。
 // 房主的畫面狀態到了：從房主算的位置開始，把房主還沒處理的輸入（送出去了、還沒收到「處理到第幾個」的）再走一次。
@@ -17,7 +17,7 @@ export function canPredict(p) {
 
 // 走一步（和房主那邊 updatePlayer 裡的順序一樣：瞄準、蹲下、走路）
 function step(world, p, inp) {
-  p.aiming = inp.aiming && !p.using;
+  p.aiming = inp.aiming && !p.using && !aimIsShove(world, p);
   if (inp.crouchPressed) p.crouching = !p.crouching;
   movePlayer(world, p, inp, SIM_DT);
 }

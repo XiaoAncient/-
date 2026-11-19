@@ -1,3 +1,4 @@
+import { trainIntroWait } from '../sim/trainrun.js';
 import { PLAYER } from '../config.js';
 import { objectives, HS_PHASES, DEP_KINDS, ownSentryNear } from '../sim/heist.js';
 import { HEIST, DEPLOYS, BAGS, BAG_KINDS, STEALTH, HOLD_NAMES, HEIST_LAYOUTS } from '../data/heist.js';
@@ -238,7 +239,7 @@ export class Hud {
   setWorld(world) {
     this.minimap.setWorld(world);
     // 下面的按鍵提示：搶劫模式（0.66）多 M 戴面具、B 部署物，G 也是丟袋子
-    this.el.hint.textContent = world.hs ? `${HINT}　M 戴面具　B 部署物（背著袋子 G 丟袋子）` : HINT;
+    this.el.hint.textContent = world.hs ? `${HINT}　M 戴面具　B 部署物（背著袋子 G 丟袋子）` : world.zm?.train ? TRAIN_HINT : HINT; // 0.93 火車模式：近戰點一下、按住、推
     this.extractDefs = extractDefs(world);
     this.el.extracts = this.extractDefs.map((e) => {
       const row = document.createElement('div');
@@ -450,6 +451,9 @@ export class Hud {
       if (performance.now() - (this.debrisAt ?? -1e9) > 6000) this.toast('開太快：路邊的樹枝打掉了一片木板', '#ff9a70', 2.5);
       this.debrisAt = performance.now();
     } else if (ev.type === 'tkick' && ev.id === p.id && ev.heavy) this.toast('太重了，踹不動！', '#ff9a70', 1.5);
+    else if (ev.type === 'tintro') this.toast('大家都看完了：第一波快來了，準備守窗戶！', '#9ad08a', 3); // 0.93
+    else if (ev.type === 'tmtired' && ev.id === p.id) this.toast('沒力了：揮得慢、不能重擊（停下來喘一下）', '#ff8a70', 1.8); // 0.93 火車模式的近戰
+    else if (ev.type === 'tmlost' && ev.id === p.id) this.toast('被打到，蓄力散了', '#ffb070', 0.9);
     else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}${ev.mats ? `、材料 +${ev.mats}` : ''}；每個人選一個獎勵`, '#9ad08a', 3);
     else if (ev.type === 'tpick' && REWARD_KINDS[ev.k] && (!ev.auto || ev.id === p.id)) { // 0.77.1 獎勵畫面：誰選了什麼（隊友自動拿的不跳）
       const info = REWARD_INFO[REWARD_KINDS[ev.k]];
@@ -733,6 +737,7 @@ export class Hud {
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
         : T.phase === 'event' ? `事件：${TRAIN_EVENTS[T.event?.e]?.title ?? ''}（M 投票）`
           : T.phase === 'depart' || T.phase === 'done' ? `開車：${Math.ceil(T.timer)} 秒`
+            : zm.state === 'pre' && T.intro ? `${name}：等大家看完玩法介紹（還有 ${(T.intro.wait ?? trainIntroWait(world)).length} 個人）`
             : zm.state === 'pre' ? `${name}：${Math.ceil(zm.timer)} 秒後第 1 波（一共 ${T.waves} 波）`
               : zm.state === 'break' ? `第 ${T.wave + 1} 波　${Math.ceil(zm.timer)} 秒後`
                 : `第 ${T.wave}／${T.waves} 波　剩 ${zombiesLeft(world)} 隻`;
@@ -1166,6 +1171,8 @@ export class Hud {
 
 // 畫面下面的按鍵提示
 const HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　中鍵 標記　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停';
+// 0.93 火車模式：近戰點一下輕擊、按住蓄力重擊；右鍵（拿著近戰）、F 推（開車的時候窗邊有殭屍：踹下車）
+const TRAIN_HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊（近戰：點一下輕擊、按住蓄力重擊）　右鍵 瞄準（近戰：推）　F 推（開車：踹下車）　中鍵 標記　R 換彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停';
 
 // 警報為什麼響（stealth.js 的 ALARM_WHY 的順序）
 export const ALARM_TEXT = ['', '有人聽到槍聲', '保全發現你們', '監視器拍到你們', '平民報警了', '有人發現屍體', '呼叫器沒人回', '監視器壞太多台', '爆炸', '有人發現被綁起來的保全'];

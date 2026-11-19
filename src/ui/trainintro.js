@@ -1,0 +1,127 @@
+// 火車模式（0.93）：開始前的玩法介紹。新的一趟第一站，每個人先看完按「開始」，大家都按了第一波才開始倒數（sim/trainrun.js 的 trainIntroStart）
+//   之後在路線圖（M）按「玩法說明」也可以再打開來看（不擋遊戲）
+//   一律用 textContent 畫字（隊友的名字是別人送來的）
+import { trainIntroWait } from '../sim/trainrun.js';
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+// 玩法介紹的內容：[標題, [一行一行]]
+export const INTRO = [
+  ['目標', [
+    '霧從林場擴散出來，開著火車往北，到終點站（海港）就安全了。',
+    '一整趟分三段，每一段一張路線圖。霧在後面追：繞遠路、休息太多會被追上。',
+    '全隊都死了，這一趟就結束。',
+  ]],
+  ['守車', [
+    '殭屍從窗外來，先拆木板再爬進來。站在窗邊按住 E 釘木板（木板要省著用）。',
+    '隔著窗戶就砍得到窗外的殭屍；平車上可以放砲塔。',
+    '第一站林場站：守住三波。',
+  ]],
+  ['近戰（主要靠它，子彈很少）', [
+    '左鍵點一下：輕擊。按住：蓄力，圈滿了放開是重擊（打倒、劈死、砸一圈）。',
+    'F（拿著近戰也可以按右鍵）：推開身邊的殭屍。開車的時候 F 把扒在窗戶上的踹下車。',
+    '揮刀、推都花體力（跟跑步同一條），用完了揮得慢、不能重擊。',
+    '武器分輕、中、重、超重；工作台可以做武器、加詞條。',
+  ]],
+  ['路線、開車', [
+    '守住一站：每個人選一個獎勵。按 M 看路線圖，大家都投了才出發。',
+    '開車燒燃料（煤）；燃料不夠只能慢慢開。平車前面的拉桿按 E 換檔。',
+    '站有很多種：車站、搜刮站、補給站、休息站、商人、事件、精英。',
+  ]],
+  ['下車搜刮', [
+    '車站、搜刮站外面的殭屍看不到人，靠聽的：蹲著走聽不到，跑步、開槍會引來一大群。',
+    '警報屍叫完，屍潮就來。有人下車才開始倒數；時間到了大家都上車才開。',
+    '材料帶回車上（走進車廂）就放進全隊的材料庫。',
+  ]],
+  ['受傷、死掉', [
+    '不會自己回血，藥很少：繃帶止血，休息站回血。',
+    '倒地了：隊友按住 E 扶起來。死掉的人，到下一站在床上醒來。',
+    '車上的彈藥箱按 E 補子彈；商人可以換東西。',
+  ]],
+];
+
+export class TrainIntro {
+  // onDone：按了「開始」（送給房主，單人測試直接算）
+  constructor(root, { onDone }) {
+    this.onDone = onDone;
+    this.el = el('div', 'train-ui train-intro');
+    this.el.hidden = true;
+    const title = el('div', 'tu-title', '霧線列車：怎麼玩');
+    const grid = el('div', 'ti-grid');
+    for (const [head, lines] of INTRO) {
+      const card = el('div', 'ti-card');
+      card.append(el('div', 'ti-head', head));
+      const ul = el('ul');
+      for (const line of lines) ul.append(el('li', '', line));
+      card.append(ul);
+      grid.append(card);
+    }
+    this.status = el('div', 'tu-status');
+    this.btn = el('button', 'ti-go', '看完了，開始');
+    this.btn.addEventListener('click', () => {
+      if (this.manual) return this.close();
+      this.sent = true;
+      this.onDone?.();
+      this.sync();
+    });
+    this.el.append(title, grid, this.status, this.btn);
+    root.append(this.el);
+    this.open = false;
+    this.sent = false; // 自己按過「開始」了
+    this.manual = false; // 自己打開來看的（不擋遊戲）
+    this.world = null;
+  }
+
+  // 路線圖的「玩法說明」：打開來看（再按一次、ESC 關掉）
+  show() {
+    this.manual = true;
+    this.sync();
+  }
+
+  close() {
+    this.manual = false;
+    this.sync();
+  }
+
+  reset() {
+    this.sent = false;
+    this.manual = false;
+    this.sync();
+  }
+
+  // 還在等誰看完（房主那邊照模擬算；加入的人照房主送來的名單）
+  waiting(world) {
+    const T = world?.zm?.train;
+    if (!T?.intro) return null;
+    return T.intro.wait ?? trainIntroWait(world);
+  }
+
+  // 每一幀：要不要擋在畫面上（還沒按「開始」的人）、還在等誰
+  update(world) {
+    this.world = world;
+    const wait = this.waiting(world);
+    if (!wait) this.sent = false; // 介紹結束了（下一趟要再看一次）
+    this.sync();
+  }
+
+  sync() {
+    const world = this.world;
+    const wait = world ? this.waiting(world) : null;
+    const me = world?.player?.id;
+    const need = Boolean(wait && wait.includes(me) && !this.sent);
+    const show = need || this.manual;
+    this.el.hidden = !show;
+    this.open = show;
+    if (!show) return;
+    this.btn.textContent = need ? '看完了，開始' : '關掉';
+    if (need) {
+      const others = wait.filter((id) => id !== me).map((id) => world.byId.get(id)?.name ?? '').filter(Boolean);
+      this.status.textContent = `大家都按了「開始」，第一波才會開始倒數${others.length ? `（${others.join('、')} 還在看）` : ''}。之後在路線圖（M）按「玩法說明」可以再看`;
+    } else this.status.textContent = '路線圖（M）的「玩法說明」隨時可以再打開來看';
+  }
+}

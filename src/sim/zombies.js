@@ -8,7 +8,8 @@ import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
 import { combatant, addEntity } from './entity.js';
 import { makeBeast, updateBeast, separate } from './beasts.js';
-import { applyDamage, dealDamage, swapHolster } from './combat.js';
+import { applyDamage, dealDamage, swapHolster, tmCancel } from './combat.js';
+import { tmZombie } from './trainmelee.js';
 import { emitNoise, canHear } from './noise.js';
 import { lineClear, angleDiff } from './visibility.js';
 import { walkableLine } from './pathfind.js';
@@ -21,7 +22,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP } from '../data/train.js';
-import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt } from './trainrun.js';
+import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
 import { benchUse } from './traincraft.js';
@@ -620,6 +621,7 @@ export function giveWeapon(world, p, id) {
   if (p.reloadSlot === slot) p.reloadT = 0;
   p.slot = slot;
   p.swing = null;
+  tmCancel(p);
   p.fireCd = Math.max(p.fireCd, 0.35);
   fillAmmo(world, p, id);
   world.events.push({ type: 'zgun', id: p.id, weapon: id });
@@ -1036,6 +1038,10 @@ function tick(world, dt) {
   if (zm.train?.phase === 'drive') return driveTick(world, dt); // 0.78 火車模式：開車（往前開、燒燃料、殭屍追上來）
   if (zm.train && zm.train.phase !== 'fight') return trainPhaseTick(world, dt); // 0.77 火車模式：投票、開車、休息站、補給站
   if (zm.state === 'pre' || zm.state === 'break') {
+    if (zm.train?.intro) {
+      trainIntroTick(world); // 0.93 大家都看完玩法介紹，第一波才開始倒數
+      if (zm.train.intro) return;
+    }
     zm.timer -= dt;
     if (zm.timer <= 0) {
       if (zm.train) startWave(world);
@@ -1774,6 +1780,7 @@ function silentWander(world, e, dt) {
 export function updateZombie(world, e, dt) {
   const zm = world.zm;
   if (e.dead || e.despawn || !zm) return;
+  if (zm.train && tmZombie(world, e, dt)) return;
   if (zm.train?.phase === 'drive' && driveZombie(world, e, dt)) return; // 0.78 火車模式開車：被踹下去的、追不上的被甩在後面
   if (zm.train?.loot) lootZombie(world, e); // 0.79 搜刮站：車外有人就追他，大家都上車了就去拆窗戶
   const def = ENEMIES[e.type];
@@ -2108,6 +2115,7 @@ function grab(world, e, def, t, dt) {
     tgt.pinned = { by: e.id };
     tgt.sprinting = false;
     tgt.swing = null;
+    tmCancel(tgt);
     tgt.reviving = null;
     world.events.push({ type: 'zgrab', id: tgt.id, by: e.id, x: tgt.x, y: tgt.y });
     return true;

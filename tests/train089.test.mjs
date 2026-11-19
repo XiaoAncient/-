@@ -11,7 +11,8 @@ import { trainCraftItem, trainAffix, slotsOf } from '../src/sim/traincraft.js';
 import { rollTrainLoot, trainDeposit } from '../src/sim/trainloot.js';
 import { trainBuy } from '../src/sim/traintrade.js';
 import { spawnHordeAt, updateZombie } from '../src/sim/zombies.js';
-import { startSwing, updateWeaponTimers } from '../src/sim/combat.js';
+import { trainMeleeTick } from '../src/sim/trainmelee.js';
+import { TM_MELEE, feelOf } from '../src/data/trainmelee.js';
 import { meleeStats } from '../src/sim/stats.js';
 import { makeItem } from '../src/sim/inventory.js';
 import { Rng } from '../src/sim/rng.js';
@@ -130,10 +131,19 @@ function windowFight(weapon, type = 'zombie') {
   z.hp = z.maxHp = 5000;
   return { w, p, z, win };
 }
-function swing(w, p) {
-  p.fireCd = 0;
-  assert.equal(startSwing(w, p), true);
-  for (let i = 0; i < 60 && p.swing; i++) updateWeaponTimers(w, p, 1 / 60);
+// 0.93 火車模式的新近戰：點一下（輕擊）或按住蓄滿（重擊），揮完為止
+function swing(w, p, heavy = false) {
+  const n = heavy ? Math.round((TM_MELEE.tap + feelOf(p.melee.id).charge + 0.05) * 60) : 0;
+  trainMeleeTick(w, p, { firePressed: true, fireHeld: n > 0 }, 1 / 60);
+  for (let i = 1; i < n; i++) trainMeleeTick(w, p, { firePressed: false, fireHeld: true }, 1 / 60);
+  for (let i = 0; i < 240 && (p.tm.act || p.tm.hold); i++) trainMeleeTick(w, p, { firePressed: false, fireHeld: false }, 1 / 60);
+}
+// 殭屍動幾步（被打退的會滑出去）
+function slide(w, z, n = 40) {
+  for (let i = 0; i < n; i++) {
+    w.time += 1 / 60;
+    updateZombie(w, z, 1 / 60);
+  }
 }
 
 test('隔著窗戶砍：車裡的人用小刀砍得到窗外拆木板的殭屍（窗戶的厚度不算）', () => {
@@ -143,13 +153,19 @@ test('隔著窗戶砍：車裡的人用小刀砍得到窗外拆木板的殭屍�
 });
 
 test('打退、打暈、著火、一下打很多隻', () => {
-  // 球棒：打退，正在拆窗的被推開（不能接著拆）
+  // 球棒：打退，正在拆窗的被推開（不能接著拆）；0.93 輕擊推一點、重擊（全力橫掃）推很遠
   {
     const { w, p, z, win } = windowFight('melee_bat');
     const d0 = Math.hypot(z.x - win.ax, z.y - win.ay);
     swing(w, p);
-    assert.ok(Math.hypot(z.x - win.ax, z.y - win.ay) > d0 + 0.5, '被打退');
     assert.ok(z.zstunUntil > w.time);
+    slide(w, z);
+    assert.ok(Math.hypot(z.x - win.ax, z.y - win.ay) > d0 + 0.25, '輕擊：被打退一點');
+    const f = windowFight('melee_bat');
+    const d1 = Math.hypot(f.z.x - f.win.ax, f.z.y - f.win.ay);
+    swing(f.w, f.p, true);
+    slide(f.w, f.z, 60);
+    assert.ok(Math.hypot(f.z.x - f.win.ax, f.z.y - f.win.ay) > d1 + 1, '重擊：被打退很遠');
   }
   // 電擊棍：麻 2 秒，這段時間木板沒有少
   {

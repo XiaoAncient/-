@@ -5,7 +5,7 @@ import { B, BLOCK_INFO, FLOOR_INFO } from './tiles.js';
 import { moveCircle } from './collision.js';
 import { stepNoise, emitNoise } from './noise.js';
 import { openDoor, closeDoor, unlockDoor } from './doors.js';
-import { fire, startReload, switchWeapon, swapHolster, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE, reviveTime, SELF_REVIVE } from './combat.js';
+import { fire, startReload, switchWeapon, swapHolster, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE, reviveTime, SELF_REVIVE, tmCancel } from './combat.js';
 import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems, makeItem } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
 import { craftAtStation } from './reloader.js';
@@ -16,7 +16,8 @@ import { throwItem, THROW_KINDS } from './throwables.js';
 import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
-import { trainKick } from './traindrive.js';
+import { trainKick, kickTarget } from './traindrive.js';
+import { trainMeleeTick, tmAim, tmFrozen, tmShovePress, tmOf, tmMoveMul, tmNoSprint, tmSprintSwing, tmBusy } from './trainmelee.js';
 import { heistUse, heistHold, placeDeploy, throwBag, heistSelfRevive } from './heist.js';
 import { maskUp } from './stealth.js';
 import { tasing } from './copspecial.js';
@@ -57,6 +58,11 @@ export function sanitizeInput(input) {
   };
 }
 
+// 0.93 火車模式拿著近戰：右鍵是推，不是瞄準（不會看得比較遠、走得比較慢）
+export function aimIsShove(world, p) {
+  return Boolean(world.zm?.train) && p.slot === 2 && Boolean(p.melee);
+}
+
 // 安全屋的靶場：只有站在這裡面可以開槍
 export function inRange(world, p) {
   const r = world.range;
@@ -87,14 +93,23 @@ export function updatePlayer(world, p, rawInput, dt) {
   for (const a of input.actions) applyAction(world, p, a);
   updateWeaponTimers(world, p, dt);
 
+  const tmOn = Boolean(world.zm?.train); // 0.93 火車模式的近戰（trainmelee.js）
+  const prevAngle = p.angle;
   if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
     const dx = input.aimX - p.x;
     const dy = input.aimY - p.y;
     if (dx * dx + dy * dy > 0.01) p.angle = Math.atan2(dy, dx);
   }
+  if (tmOn) tmAim(world, p, prevAngle, dt);
   // 準心在地圖上的位置（瞄在沙袋後面的人身上，子彈才會越過他的沙袋）
   p.aimPt = Number.isFinite(input.aimX) && Number.isFinite(input.aimY) ? { x: input.aimX, y: input.aimY } : null;
-  p.aiming = input.aiming && !p.using;
+  p.aiming = input.aiming && !p.using && !aimIsShove(world, p);
+  if (tmOn) {
+    const T = tmOf(p);
+    const rmb = input.aiming && aimIsShove(world, p);
+    if (rmb && !T.rmb) tmShovePress(p); // 拿著近戰按右鍵：推
+    T.rmb = rmb;
+  }
   if (input.crouchPressed) p.crouching = !p.crouching;
   if (input.slot === 3) {
     if (world.zm) swapHolster(p);
@@ -105,7 +120,10 @@ export function updatePlayer(world, p, rawInput, dt) {
   // 搶劫模式（0.64）：背著贓款袋的時候 G 是丟袋子。0.66：沒戴面具不能丟東西、放部署物（M 戴面具）
   const bare = Boolean(world.hs) && !p.hsMasked;
   if (world.hs && input.maskPressed) maskUp(world, p);
-  if (input.throw === 'smoke' && world.zm?.train) trainKick(world, p); // 0.78 火車模式：F 是把扒在窗戶上的殭屍踹下去（沒有煙霧彈）
+  if (input.throw === 'smoke' && world.zm?.train) {
+    // 0.78 火車模式：F 是把扒在窗戶上的殭屍踹下車（開車的時候）；0.93 其他時候是推
+    if (!(world.zm.train.phase === 'drive' && kickTarget(world, p) && trainKick(world, p))) tmShovePress(p);
+  }
   else if (input.throw && world.hs && p.hsBag !== null && input.throw === 'frag') throwBag(world, p, input.aimX, input.aimY);
   else if (input.throw && !bare) throwItem(world, p, input.throw, input.aimX, input.aimY);
   if (input.placePressed && world.zm) placeTurret(world, p); // 殭屍模式：B 放機槍塔
@@ -127,7 +145,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   const block = map.getBlock(tx, ty);
   const bx = p.x;
   const by = p.y;
-  const moving = movePlayer(world, p, input, dt, hooked);
+  const moving = tmOn && tmFrozen(p) ? false : movePlayer(world, p, input, dt, hooked); // 0.93 打中的停頓：站住
 
   // 腳步聲：依實際移動速度、姿勢、地面材質
   const moved = Math.hypot(p.x - bx, p.y - by);
@@ -147,7 +165,12 @@ export function updatePlayer(world, p, rawInput, dt) {
   else if (p.fireBuffer > 0) p.fireBuffer -= dt;
   const cw = currentWeapon(p);
   const cm = currentMelee(p);
-  if ((!world.safehouse || inRange(world, p)) && !bare && (cm || (cw && !p.sprinting))) { // 搶劫模式沒戴面具不能開槍、揮刀
+  if (tmOn) {
+    // 0.93 火車模式的近戰：點一下輕擊、按住蓄力重擊、推（拿著槍也能推）
+    if (p.using && cm && input.firePressed) cancelUse(p);
+    trainMeleeTick(world, p, input, dt);
+  }
+  if (!(tmOn && (cm || p.tm?.act)) && (!world.safehouse || inRange(world, p)) && !bare && (cm || (cw && !p.sprinting))) { // 搶劫模式沒戴面具不能開槍、揮刀
     const want = p.fireBuffer > 0 || (input.fireHeld && (cm !== null || cw.def.auto));
     if (want) {
       if (p.using) cancelUse(p); // 開槍、揮砍會中斷治療
@@ -235,7 +258,9 @@ export function movePlayer(world, p, input, dt, hooked = false) {
 
   // 奔跑與體力。瞄準、開槍、使用醫療品時不能跑
   const bone = hasStim(p, 'bone'); // 鎮痛針：骨折沒有影響
-  const wantSprint = input.sprint && moving && !p.aiming && !input.fireHeld && (!p.using || isNeedle(p.using.id)) && (!p.fracture?.leg || bone) && !p.hsNoSprint; // 腳骨折不能跑；打針可以跑；搶劫模式背著金條不能跑
+  const tmOn = Boolean(world.zm?.train);
+  const fireStops = input.fireHeld && !(tmOn && tmSprintSwing(p)); // 0.93 火車模式：輕的近戰按著左鍵照樣跑
+  const wantSprint = input.sprint && moving && !p.aiming && !fireStops && (!p.using || isNeedle(p.using.id)) && (!p.fracture?.leg || bone) && !p.hsNoSprint && !(tmOn && tmNoSprint(p)); // 腳骨折不能跑；打針可以跑；搶劫模式背著金條不能跑
   p.sprinting = wantSprint && !p.exhausted && p.stamina > 0;
   if (p.sprinting && p.crouching) p.crouching = false; // 真的跑得動才站起來
   const regenMul = p.boost ? p.boost.regen : 1;
@@ -246,7 +271,7 @@ export function movePlayer(world, p, input, dt, hooked = false) {
     if (p.stamina <= 0) p.exhausted = true;
   } else if (p.staminaDelay > 0) {
     p.staminaDelay -= dt;
-  } else {
+  } else if (!(tmOn && tmBusy(p))) {
     p.stamina = Math.min(staminaCap(p), p.stamina + PLAYER.staminaRegen * regenMul * (p.staminaRegenMul ?? 1) * stimMul(p, 'staminaRegen') * dt); // 健身角、耐力：回復比較快；再生針的副作用：慢
     if (p.stamina >= PLAYER.staminaMinToSprint) p.exhausted = false;
   }
@@ -266,6 +291,7 @@ export function movePlayer(world, p, input, dt, hooked = false) {
   if (p.armor) speed *= armorSpeedMul(p.armor);
   if (p.hsSpeed) speed *= p.hsSpeed; // 搶劫模式：重的防彈衣、背著贓款袋
   if (p.slot === 2 && p.melee) speed *= PLAYER.meleeSpeedMul;
+  if (tmOn && p.tm) speed *= tmMoveMul(p); // 0.93 揮刀、蓄力、推的時候走得慢（照武器的輕重）
   if (held && held.def.moveMul) speed *= held.def.moveMul;
   speed *= FLOOR_INFO[floor].speedMul * BLOCK_INFO[block].speedMul;
   if (block === B.WINDOW_BROKEN) speed = Math.min(speed, CLIMB.speed * (p.hsBag != null ? CLIMB.bag : 1)); // 0.70 翻過打破的窗戶：不能跑，背著袋子更慢
@@ -717,6 +743,7 @@ function equipFromInventory(world, p, i, want) {
     else p.inv.splice(i, 1);
     if (p.slot === 2) {
       p.swing = null;
+      tmCancel(p);
       p.fireCd = Math.max(p.fireCd, 0.2);
     }
   } else if (d.cat === 'armor' || d.cat === 'helmet' || d.cat === 'backpack') {
@@ -773,6 +800,7 @@ function attachSlot(p, slot, it) {
     p.melee = it;
     if (p.slot === 2) {
       p.swing = null;
+      tmCancel(p);
       p.fireCd = Math.max(p.fireCd, 0.2);
     }
   } else {
@@ -876,6 +904,7 @@ function detachSlot(p, slot) {
     p.melee = null;
     if (p.slot === 2) {
       p.swing = null;
+      tmCancel(p);
       p.slot = p.weapons[0] ? 0 : p.weapons[1] ? 1 : 0;
     }
   } else {

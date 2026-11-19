@@ -25,6 +25,7 @@ import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM, trainLeave, trainRejoin } from './zombies.js';
 import { setupTrainLoot } from './trainloot.js';
+import { tmWorld } from './trainmelee.js';
 import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave, heistNpcs } from './heist.js';
 import { updateCivilian } from './stealth.js';
 import { freeColor } from '../data/players.js';
@@ -559,6 +560,7 @@ export function stepWorldMulti(world, inputs) {
       else updateNpc(world, e, SIM_DT);
     }
   }
+  if (world.zm?.train) tmWorld(world, SIM_DT); // 0.93 火車模式的近戰：打死的屍體往外滑一下
   world.lasers = sniperLasers(world); // 狙擊手的紅外線
   if (world.zm) updateZombieMode(world, SIM_DT, ev0);
   if (world.hs) updateHeistMode(world, SIM_DT, ev0);

@@ -1,7 +1,7 @@
 import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../data/items.js';
 import { NOISE, MAX_THROWABLES } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK, B, BLOCK_INFO } from './tiles.js';
-import { TMELEE_FX, BOLT_BACK } from '../data/trainmelee.js';
+import { TMELEE_FX, BOLT_BACK, TM_MELEE } from '../data/trainmelee.js';
 import { roundHp } from './zombies.js';
 import { unaware } from './trainblind.js';
 import { glassAlong } from './glass.js';
@@ -126,6 +126,7 @@ export function switchWeapon(e, slot) {
   if (slot === e.slot || !has) return false;
   e.reloadT = 0; // 切槍會中斷換彈
   e.swing = null; // 也會中斷還沒砍下去的揮砍
+  tmCancel(e);
   e.slot = slot;
   e.fireCd = Math.max(e.fireCd, slot === 2 ? 0.2 : 0.35);
   return true;
@@ -141,8 +142,20 @@ export function swapHolster(e) {
   e.slot = i;
   e.reloadT = 0;
   e.swing = null;
+  tmCancel(e);
   e.fireCd = Math.max(e.fireCd, 0.35);
   return true;
+}
+
+// 0.93 火車模式的近戰（trainmelee.js）：取消正在揮的、按著的、往前踏（換武器、倒地、被抓住、做東西）
+export function tmCancel(e) {
+  const T = e.tm;
+  if (!T) return;
+  T.act = null;
+  T.hold = null;
+  T.queued = null;
+  T.lunge = null;
+  T.hs = 0;
 }
 
 // 近戰：按下去先有一小段準備動作（看得到、躲得掉），準備完才判定砍中誰
@@ -170,7 +183,7 @@ function updateSwing(world, e, dt) {
 
 // 窗戶的木板（0.89：火車模式隔著窗戶砍得到窗外的殭屍）
 const BOARD_MASK = Uint8Array.from(BLOCK_INFO, (_, i) => (i >= B.BOARDS_0 && i <= B.BOARDS_6 ? 1 : 0));
-function throughBoards(map, e, o) {
+export function throughBoards(map, e, o) {
   const dx = o.x - e.x;
   const dy = o.y - e.y;
   const d = Math.hypot(dx, dy);
@@ -679,12 +692,20 @@ export function dealDamage(world, target, d, source, def, info = {}) {
       world.events.push({ type: 'fracture', id: target.id, limb: leg ? 'leg' : 'arm' });
     }
   }
+  // 0.93 火車模式的近戰：被殭屍打到，蓄到一半的力散掉（重新蓄）
+  if (world.zm?.train && target.kind === 'player' && source?.horde && d > 0 && target.tm?.hold?.charging) {
+    const h = target.tm.hold;
+    h.t = TM_MELEE.tap;
+    h.c = 0;
+    h.full = false;
+    world.events.push({ type: 'tmlost', id: target.id });
+  }
   target.lastHitBy = source.turret && world.hs ? -1 : source.id; // 0.72 搶劫模式的砲塔打的：警察不會去找放砲塔的人（看得到砲塔就打砲塔）
   target.lastHitTime = world.time;
   target.lastHitFrom = info.quiet ? roughFrom(world, target, source) : { x: source.x, y: source.y };
   target.lastHitArea = Boolean(info.blast || info.fire); // 爆炸、火：lastHitFrom 是爆炸點、火（不是丟的人在哪裡）
   world.events.push({
-    type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true, fire: info.fire === true, ar: info.ar ?? -1,
+    type: 'hit', id: target.id, by: source.id, damage: d, headshot, bounced, melee: Boolean(info.melee), crit: info.crit === true, fire: info.fire === true, ar: info.ar ?? -1, tm: info.tm === true,
     x: target.x, y: target.y, fromX: target.lastHitFrom.x, fromY: target.lastHitFrom.y, tur: source.turret === true,
   });
   if (world.test?.god && target.kind === 'player') return; // 測試房間的無敵：倒地的時候再被打也不會死
@@ -695,9 +716,9 @@ export function dealDamage(world, target, d, source, def, info = {}) {
     return;
   }
   if (target.hp <= 0) {
-    if (target.downed) kill(world, target, source, def); // 倒地時再受傷：直接死
+    if (target.downed) kill(world, target, source, def, info); // 倒地時再受傷：直接死
     else if (canDown(world, target)) down(world, target, source, def);
-    else kill(world, target, source, def);
+    else kill(world, target, source, def, info);
   } else if (target.kind === 'npc' && d > 0) say(world, target, 'hurt', SAY.hurtChance); // 敵人被打痛了叫一聲
 }
 
@@ -774,6 +795,7 @@ function down(world, t, source, def) {
   t.bleeding = false;
   t.using = null;
   t.swing = null;
+  tmCancel(t);
   t.pinned = null; // 殭屍模式：倒地了，纏人屍放開
   t.hooked = null; // 勾人屍也放開
   t.reloadT = 0;
@@ -850,7 +872,7 @@ export function bleedTick(world, e, dt) {
 }
 
 // source、def 是 null 表示失血而死
-function kill(world, target, source, def) {
+function kill(world, target, source, def, info = {}) {
   target.hp = 0;
   target.dead = true;
   target.bleeding = false;
@@ -861,11 +883,12 @@ function kill(world, target, source, def) {
   target.burn = null;
   target.using = null;
   target.swing = null;
+  tmCancel(target);
   target.deathTime = world.time;
   // 往中彈的方向倒下（失血而死就往面向的反方向倒）
   target.deathAngle = source ? Math.atan2(target.y - source.y, target.x - source.x) : target.angle + Math.PI;
   // 0.15 秒內吃到超過最大血量 1.1 倍才變肉塊：近距離霰彈全中、狙擊爆頭；一般步槍爆頭只會倒地
-  target.gibbed = Boolean(source) && target.recentDmg >= target.maxHp * 1.1;
+  target.gibbed = typeof info.gib === 'boolean' ? info.gib : Boolean(source) && target.recentDmg >= target.maxHp * 1.1;
   if (target.kind === 'npc') emitNoise(world, target.x, target.y, DEATH_THUD, 'thud', target.id);
   target.pinned = null; // 殭屍模式：被纏人屍抓著
   target.hooked = null; // 被勾人屍勾著
