@@ -577,6 +577,12 @@ function applyZombies(world, z) {
     // 0.98 加掛的車廂（這一個世界的火車 T.lay 不變：剛買的下一段路才掛上）
     if (Array.isArray(z.tn[20])) T.run.cars = cleanCars(z.tn[20].slice(0, 8).map((i) => CAR_IDS[int(i, -1)]));
     if (Array.isArray(z.tn[21])) T.run.evs = z.tn[21].filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32); // 0.99.1 這一趟遇過的事件
+    // 1.4.0 第幾段、路線圖上的位置（換段的時候改；照 cleanRun 檢查）
+    const sg = z.tn[22];
+    if (Array.isArray(sg) && (sg[0] !== T.run.seg || sg[1] !== T.run.col || sg[2] !== T.run.node)) {
+      const c = cleanRun({ ...T.run, seg: sg[0], col: sg[1], node: sg[2], path: Array.isArray(sg[3]) ? sg[3] : [0] });
+      if (c) Object.assign(T.run, { seg: c.seg, col: c.col, node: c.node, path: c.path });
+    }
     // 0.93 開始前的玩法介紹：還有誰沒看完
     const iv = z.tn[16];
     T.intro = Array.isArray(iv) ? { wait: iv.filter((id) => Number.isInteger(id)).slice(0, 8) } : null;

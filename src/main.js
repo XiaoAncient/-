@@ -832,6 +832,11 @@ async function startTrainSolo() {
     const [k, id] = params.get('tstart').split(':');
     startRun(run, cleanStart({ k, id }));
   }
+  // 1.4.0 測試網址：tseg=第幾段（1～3）
+  if (params.has('tseg')) {
+    run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
+    run.seg = Math.max(1, Math.min(3, Number(params.get('tseg')) || 1));
+  }
   // 1.2.0 測試網址：tfog=霧濃度（0～10）
   if (params.has('tfog')) {
     run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);

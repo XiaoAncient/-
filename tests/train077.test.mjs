@@ -178,10 +178,10 @@ test('守住一站：撿到燃料、木板（加在打完剩下的木板上）�
   assert.equal(b.dead, true, '死掉的人這一站還是死的（下一站醒來）');
   assert.equal(w.zm.over, null, '有人死了也不是全滅');
   // 終點站
-  const end = createWorld(9, null, { map: TRAIN_MAP, players: 1, run: { ...newRun(9), col: ROUTE.cols - 1, node: 0, mist: 0, station: 8 } });
+  const end = createWorld(9, null, { map: TRAIN_MAP, players: 1, run: { ...newRun(9), seg: 3, col: ROUTE.cols - 1, node: 0, mist: 0, station: 8 } }); // 1.4.0 第三段的終點站才通關
   clearFight(end);
   assert.equal(end.zm.over.won, true);
-  assert.match(end.players[0].result.title, /第一段通關！開到了舊礦場站/);
+  assert.match(end.players[0].result.title, /通關！開到了海港站/);
 });
 
 // ---------- 伺服器：整個換站 ----------

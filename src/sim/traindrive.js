@@ -15,7 +15,7 @@ import { B, boardsAt } from './tiles.js';
 import { dealDamage } from './combat.js';
 import { inTrain } from './trainloot.js';
 import { locoOf, FOG, fogLv } from '../data/trainmeta.js';
-import { boilerMax } from '../data/train.js';
+import { boilerMax, segOf } from '../data/train.js';
 
 const KICK = { name: '踹', rarity: 'common' };
 
@@ -79,7 +79,7 @@ export function driveTick(world, dt) {
     D.spawnD -= step;
     if (D.spawnD <= 0) {
       const n = world.players.filter((p) => !p.result).length;
-      D.spawnD = (D.gap / (1 + DRIVE.per * (Math.max(2, n) - 2)) / (L.chase ?? 1) / (fogLv(run) >= 1 ? FOG.count : 1)) * zm.rng.range(0.7, 1.3); // 1.1.0 柴油車頭很吵：追上來的多五成；1.2.0 霧濃度 1 級起多一成
+      D.spawnD = (D.gap / (1 + DRIVE.per * (Math.max(2, n) - 2)) / (L.chase ?? 1) / (fogLv(run) >= 1 ? FOG.count : 1) / segOf(run).drive) * zm.rng.range(0.7, 1.3); // 1.1.0 柴油車頭很吵：追上來的多五成；1.2.0 霧濃度 1 級起多一成
       if (aliveCount(world) < Math.round((D.cap ?? DRIVE.cap) * (L.chase ?? 1))) spawnDriver(world);
     }
   }

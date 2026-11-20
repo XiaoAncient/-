@@ -3,7 +3,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
+import { SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -29,6 +29,20 @@ export function newRun(seed, loco = 'steam') {
   const run = { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [], loco: locoId(loco) }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級；1.1.0 loco：車頭
   run.boiler = boilerMax(run);
   return run;
+}
+
+// 1.4.0 打倒這一段的 Boss（不是最後一段）：換到下一段的路線圖，這一站就是下一段的起點（霧重新在後面）
+export function nextSeg(world) {
+  const T = world.zm.train;
+  const r = T.run;
+  if ((r.seg ?? 1) >= SEGS) return false;
+  r.seg = (r.seg ?? 1) + 1;
+  r.col = 0;
+  r.node = 0;
+  r.path = [0];
+  r.mist = -ROUTE.startGap;
+  world.events.push({ type: 'tseg', seg: r.seg });
+  return true;
 }
 
 // 1.3.0 出發的時候（房長在大廳選、花房長的里程）：加掛一節（一開始就掛著）或升級一節（那一節的窗戶都變鐵網）。
@@ -86,7 +100,7 @@ export function driveOf(run) {
   const horde = routeMap(run.seed, run.seg).cols[run.col + 1]?.[run.drive?.to]?.type === 'horde';
   const H = horde ? DRIVE.horde : null;
   return {
-    horde, dist: Math.round(cost * DRIVE.perCost * (H?.dist ?? 1)), diff: base + 1 + (H?.diff ?? 0) + (fogLv(run) >= 7 ? FOG.diff : 0), // 1.2.0 霧濃度 7 級起再強一級
+    horde, dist: Math.round(cost * DRIVE.perCost * (H?.dist ?? 1)), diff: base + 1 + (H?.diff ?? 0) + (fogLv(run) >= 7 ? FOG.diff : 0) + segOf(run).diff, // 1.2.0 霧濃度 7 級起再強一級；1.4.0 第二、三段更強
     gap: DRIVE.gap * Math.max(0.6, 1 - DRIVE.gapCol * run.col) * (H?.gap ?? 1), cap: H?.cap ?? DRIVE.cap,
   };
 }
@@ -185,10 +199,10 @@ export function fightOf(run) {
   const st = stationOf(run);
   const end = st.type === 'end';
   const base = 2 + Math.floor(Math.max(0, run.col - 1) / 3);
-  const extra = (st.misty ? ROUTE.misty.diff : 0) + (fogLv(run) >= 7 ? FOG.diff : 0); // 1.2.0 霧濃度 7 級起：再強一級
+  const extra = (st.misty ? ROUTE.misty.diff : 0) + (fogLv(run) >= 7 ? FOG.diff : 0) + segOf(run).diff; // 1.2.0 霧濃度 7 級起：再強一級；1.4.0 第二、三段更強
   const arrive = st.type === 'fight'; // 0.92 車站：進站的聲音引來一波（清完下車搜）
   const diff = (end ? [base + 1, base + 2, base + 2, base + 3] : arrive ? [base + 1] : [base, base + 1, base + 2]).map((d) => d + extra);
-  const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1) * (st.night ? NIGHT.count : 1) * (fogLv(run) >= 1 ? FOG.count : 1); // 0.84 晚上多兩成；1.2.0 霧濃度 1 級起多一成
+  const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1) * (st.night ? NIGHT.count : 1) * (fogLv(run) >= 1 ? FOG.count : 1) * segOf(run).count; // 0.84 晚上多兩成；1.2.0 霧濃度 1 級起多一成；1.4.0 第二段 ×1.4、第三段 ×1.8
   const count = (end ? [10, 12, 14, 16] : arrive ? [TM.arrive * (locoOf(run).arrive ?? 1)] : TM.count).map((n) => Math.max(1, Math.round(n * mul))); // 1.1.0 柴油車頭不冒煙：車站引來的少一點
   return { waves: diff.length, diff, count };
 }
@@ -199,12 +213,13 @@ export function cleanRun(r) {
   const int = (v, lo, hi, d) => (Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : d);
   const seed = Number.isInteger(r.seed) && r.seed >= 0 ? r.seed >>> 0 : 1;
   const col = int(r.col, 0, ROUTE.cols - 1, 0);
-  const m = routeMap(seed, 1);
+  const seg = Number.isInteger(r.seg) ? Math.max(1, Math.min(SEGS, r.seg)) : 1; // 1.4.0 第幾段
+  const m = routeMap(seed, seg);
   const node = int(r.node, 0, m.cols[col].length - 1, 0);
   const path = Array.isArray(r.path) ? r.path.slice(0, ROUTE.cols).map((v, c) => int(v, 0, (m.cols[c]?.length ?? 1) - 1, 0)) : [0];
   const fuel = Number.isFinite(r.fuel) ? Math.round(Math.max(0, Math.min(999, r.fuel)) * 10) / 10 : 0; // 0.78：開車的時候慢慢燒，有小數
   const out = {
-    seed, seg: 1, col, node, path: path.length ? path : [0],
+    seed, seg, col, node, path: path.length ? path : [0],
     mist: int(r.mist, -20, ROUTE.cols, col - ROUTE.startGap), fuel, wood: int(r.wood, 0, 9999, 0), station: int(r.station, 0, 999, 0),
     parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), turret: null,
     evs: Array.isArray(r.evs) ? r.evs.filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32) : [], // 0.82 這一趟遇過的事件
@@ -484,8 +499,8 @@ export function stationWin(world) {
   T.wood += W.wood; // 戰鬥中用掉的木板已經扣在 T.wood 了
   T.run.wood = T.wood;
   const rng = world.zm.rng;
-  const elite = T.station.type === 'elite';
-  if (elite) world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('elite'), n: fogMiles(T.run, MILES.elite) }); // 0.96 里程：守住精英的站（1.2.0 照霧濃度多幾成）
+  const elite = T.station.type === 'elite' || T.station.type === 'end'; // 1.4.0 段尾的 Boss 站（不是最後一段）：獎勵跟精英一樣
+  if (T.station.type === 'elite') world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('elite'), n: fogMiles(T.run, MILES.elite) }); // 0.96 里程：守住精英的站（1.2.0 照霧濃度多幾成）
   T.rewards = {};
   for (const p of world.players) {
     if (p.result) continue;
@@ -494,7 +509,7 @@ export function stationWin(world) {
     else T.rewards[p.id].opts = rollOffer(rng, elite);
   }
   // 0.80 零件、有機率一箱砲塔彈藥（全隊的）；0.83 精英的站比較多
-  const parts = elite ? rng.int(ELITE.parts[0], ELITE.parts[1]) : rng.int(PARTS.win[0], PARTS.win[1]);
+  const parts = Math.round((elite ? rng.int(ELITE.parts[0], ELITE.parts[1]) : rng.int(PARTS.win[0], PARTS.win[1])) * segOf(T.run).parts); // 1.4.0 第二段 ×1.2、第三段 ×1.4
   const box = elite ? ELITE.tammo : rng.float() < TTURRET.winBox ? 1 : 0;
   T.run.parts = (T.run.parts ?? 0) + parts;
   T.run.tammo = (T.run.tammo ?? 0) + box;

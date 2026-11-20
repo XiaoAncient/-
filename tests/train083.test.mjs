@@ -57,7 +57,7 @@ test('精英的站：第 3 欄開始才有；三波，最後一波出一隻小 B
 
 test('終點站：最後一波多一隻大 Boss；打倒了這一段通關（縫合怪的碎塊也要全部打死）', () => {
   for (let seed = 1; seed <= 12; seed++) {
-    const run = { ...newRun(seed), col: 9, node: 0, path: Array(10).fill(0), station: 9, mist: 0 };
+    const run = { ...newRun(seed), seg: 3, col: 9, node: 0, path: Array(10).fill(0), station: 9, mist: 0 }; // 1.4.0 第三段的終點站才通關
     const w = createWorld(stationSeed(run), null, { map: TRAIN_MAP, players: 2, run });
     const T = w.zm.train;
     assert.equal(T.station.type, 'end');

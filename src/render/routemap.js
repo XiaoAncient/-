@@ -6,7 +6,7 @@ import { hash2 } from '../sim/rng.js';
 import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from './trainart.js';
 import { routeMap, nextChoices, nodeName, stationSeed } from '../sim/trainrun.js';
 import { stationSiteOf } from '../sim/mapgen_stations.js';
-import { ROUTE, isNight } from '../data/train.js';
+import { ROUTE, isNight, SEG_NAMES, SEGS } from '../data/train.js';
 import { fogLv } from '../data/trainmeta.js';
 import { scoutAt, SCOUT_COLS } from '../sim/trainscout.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -252,7 +252,7 @@ export function drawRouteMap(ctx, view) {
   text(String(view.wood), 90, 5);
   text(`第 ${run.station + 1} 站`, 124, 5, '#c8b890');
   text(gap <= 0 ? '霧追上來了！' : `霧：再 ${gap} 站追上`, 180, 5, gap <= 1 ? '#ff8a70' : '#c8c0a8');
-  const seg = `第一段 · ${m.line}　終點：${m.cols[m.cols.length - 1][0].name}`;
+  const seg = `${SEG_NAMES[(run.seg ?? 1) - 1] ?? '第一段'}（共 ${SEGS} 段）· ${m.line}　終點：${m.cols[m.cols.length - 1][0].name}`; // 1.4.0 三段
   text(seg, RW - 8 - ctx.measureText(seg).width, 5, '#e8d8a8');
   // 站名（現在這一站、可以去的站）
   ctx.globalAlpha = 0.85;

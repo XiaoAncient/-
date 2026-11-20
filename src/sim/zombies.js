@@ -28,8 +28,8 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP } from '../data/train.js';
-import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick } from './trainrun.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf } from '../data/train.js';
+import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
 import { benchUse } from './traincraft.js';
@@ -391,7 +391,7 @@ export function setupZombies(world, gen = null, run = null) {
     world.zm.round = driveOf(world.zm.train.run).diff;
     world.zm.blastMul = blastMul(world.zm.round);
   } else if (world.zm.train.phase !== 'fight') {
-    if (world.zm.train.loot) world.zm.round = 2 + Math.floor(world.zm.train.run.col / 3) + (fogLv(world.zm.train.run) >= 7 ? FOG.diff : 0); // 0.79 搜刮站：慢慢走過來的殭屍的強度（1.2.0 霧濃度 7 級起再強一級）
+    if (world.zm.train.loot) world.zm.round = 2 + Math.floor(world.zm.train.run.col / 3) + (fogLv(world.zm.train.run) >= 7 ? FOG.diff : 0) + segOf(world.zm.train.run).diff; // 0.79 搜刮站：慢慢走過來的殭屍的強度（1.2.0 霧濃度 7 級起再強一級；1.4.0 第二、三段更強）
     world.zm.state = 'calm'; // 休息站、補給站：沒有屍群
     world.zm.timer = 0;
   }
@@ -1192,12 +1192,16 @@ function endRound(world) {
     const T = zm.train;
     if (T.wave >= T.waves) {
       if (T.station.type === 'end') {
-        // 0.96 里程：打倒終點站的 Boss、通關
-        world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('boss'), n: fogMiles(T.run, MILES.boss) }, { type: 'tmile', k: MILE_KINDS.indexOf('clear'), n: fogMiles(T.run, MILES.clear) }); // 1.2.0 照霧濃度多幾成
-        return gameOver(world, true);
+        // 0.96 里程：打倒終點站的 Boss（1.4.0 每一段都有）；最後一段才通關
+        world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('boss'), n: fogMiles(T.run, MILES.boss) }); // 1.2.0 照霧濃度多幾成
+        if ((T.run.seg ?? 1) >= SEGS) {
+          world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('clear'), n: fogMiles(T.run, MILES.clear) });
+          return gameOver(world, true);
+        }
       }
       if (T.eventFight) eventFightWon(world); // 0.82 事件的打完了：拿事件說的東西（沒有守住一站的獎勵）
       else stationWin(world);
+      if (T.station.type === 'end') nextSeg(world); // 1.4.0 這一段打完了：下一段的路線圖（這一站就是起點）
       T.phase = 'route';
       T.votes = {};
       zm.state = 'calm';
@@ -1248,7 +1252,7 @@ function gameOver(world, won) {
     p.result = T
       ? {
         killer: '', weapon: '', rarity: 'common', zombies: true, train: true,
-        title: won ? `${T.run.seg === 1 ? '第一段' : '這一段'}通關！開到了${T.station.name}` : T.boom ? `鍋爐爆了！火車停在${T.drive ? `開往${T.drive.toName}的路上` : T.station.name}（第 ${T.run.station + 1} 站）` : T.drive ? `全隊倒在開往${T.drive.toName}的路上（第 ${T.run.station + 1} 站之後）` : T.loot ? `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站，搜刮的時候）` : `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站、第 ${T.wave} 波）`,
+        title: won ? `通關！開到了${T.station.name}（三段都開完了）` : T.boom ? `鍋爐爆了！火車停在${T.drive ? `開往${T.drive.toName}的路上` : T.station.name}（第 ${T.run.station + 1} 站）` : T.drive ? `全隊倒在開往${T.drive.toName}的路上（第 ${T.run.station + 1} 站之後）` : T.loot ? `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站，搜刮的時候）` : `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站、第 ${T.wave} 波）`,
         reason: won ? `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。下一段（市區線）還在做。` : `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。`,
       }
       : {

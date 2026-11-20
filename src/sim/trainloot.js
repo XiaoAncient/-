@@ -6,7 +6,7 @@
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
 import { FOG, fogLv } from '../data/trainmeta.js';
-import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf } from '../data/train.js';
+import { segOf, ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf } from '../data/train.js';
 import { B } from './tiles.js';
 const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
 import { makeBlind, bigMap } from './trainblind.js';
@@ -148,7 +148,7 @@ function placeRoamers(world) {
   zm.train.loot.placed = true;
   const size = bigMap(world) ? 'big' : 'small';
   const live = world.players.filter((p) => !p.dead && !p.result);
-  const per = (1 + 0.25 * (Math.max(2, live.length) - 2)) * (fogLv(zm.train.run) >= 1 ? FOG.count : 1); // 1.2.0 霧濃度 1 級起多一成
+  const per = (1 + 0.25 * (Math.max(2, live.length) - 2)) * (fogLv(zm.train.run) >= 1 ? FOG.count : 1) * segOf(zm.train.run).drive; // 1.2.0 霧濃度 1 級起多一成；1.4.0 第二、三段多一點
   const n = Math.round(zm.rng.int(BLIND.roam[size][0], BLIND.roam[size][1]) * per);
   const alarms = BLIND.alarm[size];
   const boxes = lootBoxes(world);
@@ -296,9 +296,10 @@ export function trainDeposit(world) {
     if (keepCoal) world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${ROUTE.fuelCap}）：還有 ${keepCoal} 袋煤留在身上` });
     T.wood += n.train_planks * 2;
     T.run.wood = T.wood;
-    T.run.parts = (T.run.parts ?? 0) + n.train_parts * PARTS.bag; // 0.80 零件、砲塔彈藥箱
+    const bag = Math.round(PARTS.bag * segOf(T.run).parts); // 1.4.0 第二段 ×1.2、第三段 ×1.4
+    T.run.parts = (T.run.parts ?? 0) + n.train_parts * bag; // 0.80 零件、砲塔彈藥箱
     T.run.tammo = (T.run.tammo ?? 0) + n.train_tammo;
-    world.events.push({ type: 'tdeposit', id: p.id, fuel: n.train_coal, wood: n.train_planks * 2, parts: n.train_parts * PARTS.bag, tammo: n.train_tammo, mats: matN });
+    world.events.push({ type: 'tdeposit', id: p.id, fuel: n.train_coal, wood: n.train_planks * 2, parts: n.train_parts * bag, tammo: n.train_tammo, mats: matN });
   }
 }
 
