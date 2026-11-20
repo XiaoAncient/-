@@ -27,6 +27,7 @@ export const SECURE_MAX = 5;
 export const SECURE_CATS = ['valuable', 'material', 'key', 'med', 'ammo', 'throw', 'repair'];
 
 export function secureSlots(e) {
+  if (e.noSecure) return 0; // 1.1.1 火車模式沒有安全包
   return Math.min(SECURE_MAX, SECURE_BASE + (e.secureBonus || 0));
 }
 

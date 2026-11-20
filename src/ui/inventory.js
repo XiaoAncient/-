@@ -1,4 +1,5 @@
 import { tmFeelText } from '../data/trainmelee.js';
+import { TRAIN_DESC } from '../data/train.js';
 import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, itemSlots, attValue } from '../data/attachments.js';
 import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance, MEDS } from '../data/items.js';
 import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
@@ -75,19 +76,23 @@ export function describe(it, train = false) {
     if (extra.length) lines.push(extra.join('　'));
     for (const a of attList(it)) lines.push(`◆ ${ATT_SLOT_NAME[a.slot]}：${ITEMS[a.id].name}（${attEffectText(a.id)}）`);
     const free = weaponSlots(it.id).filter((s) => !it.att?.[s]);
-    if (free.length) lines.push(`空的配件格：${free.map((s) => ATT_SLOT_NAME[s]).join('、')}`);
+    if (free.length && !train) lines.push(`空的配件格：${free.map((s) => ATT_SLOT_NAME[s]).join('、')}`); // 1.1.1 火車模式沒有配件
   } else if (d.cat === 'attachment') {
     lines.push(`${ATT_SLOT_NAME[d.slot]}的配件：${attEffectText(it.id)}`);
     lines.push(`裝得上：${attTypesText(it.id)}`);
     lines.push('到安全屋工作檯的「配件」分頁裝上（要先蓋配件台）');
+  } else if (d.cat === 'melee' && train) {
+    // 1.1.1 火車模式的近戰（點一下輕擊、按住重擊）：不寫搜打撤的數字（砍死一個人、每幾秒一下、流血：殭屍不會流血）
+    lines.push(`傷害 ${Math.round(meleeStats(it).damage * 10) / 10}　攻擊距離 ${d.reach} 格`);
+    lines.push(tmFeelText(it.id));
   } else if (d.cat === 'melee') {
     const m = meleeStats(it);
     const dmg = Math.round(m.damage * 10) / 10;
     lines.push(`傷害 ${dmg}（無視護甲）　${Math.ceil(100 / m.damage)} 下砍死一個人`);
     lines.push(`攻擊距離 ${d.reach} 格　每 ${(m.windup + m.recover).toFixed(2)} 秒一下　流血機率 ${Math.round(m.bleed * 100)}%`);
-    if (train || d.train) lines.push(tmFeelText(it.id)); // 0.93 火車模式的近戰：輕重、重擊
+    if (d.train) lines.push(tmFeelText(it.id)); // 0.93 火車模式的近戰：輕重、重擊
   } else if (d.cat === 'ammo') {
-    lines.push(`口徑 ${CALIBER_NAME[d.caliber]}　穿甲 ${d.pen} 級${d.dmgMul !== 1 ? `　傷害 ×${d.dmgMul}` : ''}`);
+    lines.push(`口徑 ${CALIBER_NAME[d.caliber]}${train ? '' : `　穿甲 ${d.pen} 級`}${d.dmgMul !== 1 ? `　傷害 ×${d.dmgMul}` : ''}`); // 1.1.1 火車模式：殭屍的護甲不看穿甲
   } else if (d.cat === 'armor' || d.cat === 'helmet') {
     lines.push(`護甲 ${d.cls} 級　耐久 ${Math.ceil(it.dur ?? d.dur)}/${it.max ?? d.dur}`);
     if (d.speedMul) lines.push(`移動速度 ×${Math.round(armorSpeedMul(it) * 100) / 100}`);
@@ -117,7 +122,7 @@ export function describe(it, train = false) {
     if (d.boost) parts.push(d.boost.free ? `${d.boost.time} 秒內奔跑不耗體力` : `${d.boost.time} 秒內體力回復 ×${d.boost.regen}`);
     lines.push(parts.join('　'));
   } else if (d.cat === 'throw') {
-    if (d.kind === 'frag') lines.push(`G 丟出去，${d.fuse} 秒後爆炸　範圍 ${d.radius} 格　穿甲 ${d.pen} 級`);
+    if (d.kind === 'frag') lines.push(`G 丟出去，${d.fuse} 秒後爆炸　範圍 ${d.radius} 格${train ? '' : `　穿甲 ${d.pen} 級`}`);
     else if (d.kind === 'flash') lines.push(`V 丟出去，${d.fuse} 秒後一陣強光　${d.radius} 格內看得到的人最多 ${d.blind} 秒看不到（背對著比較輕）`);
     else if (d.kind === 'molotov') lines.push(`X 丟出去，落地就燒起來　範圍 ${d.radius} 格、燒 ${d.duration} 秒　每秒 ${d.damage} 傷害（護甲擋不住）`);
     else lines.push(`F 丟出去，${d.fuse} 秒後冒煙　持續 ${d.duration} 秒`);
@@ -125,6 +130,7 @@ export function describe(it, train = false) {
     lines.push(`打開：${d.where}（帶在身上，面向門按 E）`);
     lines.push('用一次就沒了（開門、從那裡撤離的時候用掉）');
   }
+  if (train) return lines; // 1.1.1 火車模式沒有錢（商人收零件）：不寫價值
   const parts = attValue(it);
   lines.push(`價值 ${d.value * it.n + parts}${it.n > 1 ? `（${it.n} × ${d.value}）` : ''}${parts ? `（含配件 ${parts}）` : ''}${it.aff || parts ? `　賣給商人 ${sellPrice(it)} 元` : ''}`);
   return lines;
@@ -145,7 +151,7 @@ export class InventoryUI {
           <div class="equip"></div>
           <h3>背包 <span class="cap"></span> <button class="sort-btn sort-inv">整理</button></h3>
           <div class="grid inv-grid"></div>
-          <h3>安全包 <span class="sec-cap"></span> <span class="sec-note">死了也帶得出去</span></h3>
+          <h3 class="sec-title">安全包 <span class="sec-cap"></span> <span class="sec-note">死了也帶得出去</span></h3>
           <div class="grid sec-grid"></div>
         </section>
         <section class="inv-side">
@@ -173,6 +179,7 @@ export class InventoryUI {
       cap: $('.cap'),
       invGrid: $('.inv-grid'),
       secCap: $('.sec-cap'),
+      secTitle: $('.sec-title'),
       secGrid: $('.sec-grid'),
       quickRow: $('.quick-row'),
       quickGrid: $('.quick-grid'),
@@ -288,6 +295,7 @@ export class InventoryUI {
   }
 
   quickBar() {
+    if (this.world?.zm?.train) return null; // 1.1.1 火車模式沒有快捷欄（H 治療會自己挑藥）
     return this.quick ? this.quick.get() : null;
   }
 
@@ -312,8 +320,9 @@ export class InventoryUI {
   render(p, c) {
     const E = this.el;
     this.hideTip(); // 內容變了，舊的說明可能已經不對
+    const train = Boolean(this.world?.zm?.train); // 1.1.1 火車模式：沒有防彈衣、頭盔、安全包
     E.equip.replaceChildren(
-      ...SLOTS.map(([k, label]) => {
+      ...SLOTS.filter(([k]) => !train || (k !== 'armor' && k !== 'helmet')).map(([k, label]) => {
         const box = el('div', 'slot');
         box.dataset.slot = k; // 拖曳時用來找放到哪一格
         const it = slotItem(p, k);
@@ -327,9 +336,11 @@ export class InventoryUI {
     const cells = [];
     for (let i = 0; i < cap; i++) cells.push(p.inv[i] ? this.cell(p.inv[i], { kind: 'inv', uid: String(p.inv[i].uid) }) : el('div', 'cell empty'));
     E.invGrid.replaceChildren(...cells);
-    // 安全包：死了也帶得出去的格子
+    // 安全包：死了也帶得出去的格子（1.1.1 火車模式沒有）
+    E.secTitle.hidden = train;
+    E.secGrid.hidden = train;
     const secure = p.secure ?? [];
-    const scap = secureSlots(p);
+    const scap = train ? 0 : secureSlots(p);
     E.secCap.textContent = `${secure.length}/${scap}`;
     const scells = [];
     for (let i = 0; i < scap; i++) scells.push(secure[i] ? this.cell(secure[i], { kind: 'sec', uid: String(secure[i].uid) }) : el('div', 'cell empty sec-empty'));
@@ -372,9 +383,10 @@ export class InventoryUI {
       E.sortLoot.hidden = !c.merge; // 倉庫才有整理
     }
     const out = this.world.safehouse ? '放進倉庫' : '丟在地上';
+    const sec = train ? '' : 'Shift：放進安全包、'; // 1.1.1 火車模式沒有安全包
     E.help.textContent = c
-      ? '點箱子的東西拿走（Shift：放進安全包、Ctrl：拿一半；槍：Ctrl 退彈）　背包：左鍵 使用／裝備、右鍵 放進箱子　可以拖曳　E、Tab 或 ESC 關閉'
-      : `左鍵：使用／裝備　右鍵：${out}　Shift＋點：放進／拿出安全包　Ctrl＋點：切一半（槍：退彈）　拖曳：移動（拖到外面：${out}）　E、Tab 或 ESC 關閉`;
+      ? `點箱子的東西拿走（${sec}Ctrl：拿一半；槍：Ctrl 退彈）　背包：左鍵 使用／裝備、右鍵 放進箱子　可以拖曳　E、Tab 或 ESC 關閉`
+      : `左鍵：使用／裝備　右鍵：${out}　${train ? '' : 'Shift＋點：放進／拿出安全包　'}Ctrl＋點：切一半（槍：退彈）　拖曳：移動（拖到外面：${out}）　E、Tab 或 ESC 關閉`;
     if (this.drag) this.markZones(); // 拖曳中畫面重畫了：重新標出可以放的地方
   }
 
@@ -490,7 +502,7 @@ export class InventoryUI {
       if (right || !c || src.c !== c.id) return;
       const it = c.items.find((s) => s && s.uid === uid);
       // Shift：直接放進安全包　Ctrl：只拿一半（槍：退彈，子彈退到背包）
-      if (shift) this.queue.push({ op: 'take', c: c.id, uid, to: 'secure' });
+      if (shift && !this.world.zm?.train) this.queue.push({ op: 'take', c: c.id, uid, to: 'secure' }); // 1.1.1 火車模式沒有安全包
       else if (ctrl && it && ITEMS[it.id].cat === 'weapon') this.queue.push({ op: 'unload', c: c.id, uid });
       else if (ctrl && it && it.n > 1) this.queue.push({ op: 'take', c: c.id, uid, n: Math.ceil(it.n / 2) });
       else this.queue.push({ op: 'take', c: c.id, uid });
@@ -509,7 +521,7 @@ export class InventoryUI {
       const cat = ITEMS[it.id].cat;
       if (ctrl && !right && cat === 'weapon') this.queue.push({ op: 'unload', uid }); // 槍：退彈
       else if (ctrl && !right) this.queue.push({ op: 'split', uid });
-      else if (shift && !right) this.queue.push({ op: 'secure', uid });
+      else if (shift && !right && !this.world.zm?.train) this.queue.push({ op: 'secure', uid });
       else if (right) this.queue.push(c ? { op: 'store', c: c.id, uid } : { op: 'drop', uid });
       else if (USABLE.has(cat)) this.queue.push(cat === 'med' ? { op: 'use', uid } : { op: 'equip', uid });
       else if (c) this.queue.push({ op: 'store', c: c.id, uid });
@@ -713,13 +725,13 @@ export class InventoryUI {
         name,
         el('div', 't-sub', `${RARITY[d.rarity].name}・${CATEGORY_NAME[d.cat]}`),
         ...describe(it, Boolean(this.world?.zm?.train)).map((line) => el('div', '', line)),
-        ...(cell && cell.dataset.kind === 'inv' && canSecure(it.id) ? [el('div', 't-sub', 'Shift＋點：放進安全包')] : []),
+        ...(cell && cell.dataset.kind === 'inv' && canSecure(it.id) && !this.world?.zm?.train ? [el('div', 't-sub', 'Shift＋點：放進安全包')] : []),
         ...(cell && cell.dataset.kind === 'sec' ? [el('div', 't-sub', '在安全包裡：死了也帶得出去。點一下拿回背包')] : []),
         ...(cell && ['inv', 'slot', 'loot'].includes(cell.dataset.kind) && d.cat === 'weapon' && it.mag > 0 ? [el('div', 't-sub', `Ctrl＋點：退彈（${it.mag} 發退到背包）`)] : []),
         ...(it.ins ? [el('div', 't-sub', '已保險（這一局）：死掉、失蹤會送回來，被別人撿走就回不來')] : []),
         ...(cell && cell.dataset.kind === 'quick' ? [el('div', 't-sub', `快捷欄：按 ${Number(cell.dataset.q) + 4} 或點一下使用（用背包裡的），右鍵清掉；按「編輯」換別的`)] : []),
         ...(cell && cell.dataset.kind === 'qpick' && this.qedit !== null ? [el('div', 't-sub', `點一下放進快捷欄第 ${this.qedit + 4} 格`)] : []),
-        el('div', 't-desc', d.desc),
+        el('div', 't-desc', (this.world?.zm?.train && TRAIN_DESC[it.id]) || d.desc), // 1.1.1 火車模式自己的說明（不寫搜打撤的商人、藏匿點）
       );
     }
     tip.hidden = false;

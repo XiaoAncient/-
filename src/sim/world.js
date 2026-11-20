@@ -385,6 +385,7 @@ export function addPlayer(world, opts = {}) {
   if (!p.weapons[0]) p.slot = p.weapons[1] ? 1 : p.melee ? 2 : 0;
   if (zm) Object.assign(p, { pts: world.zm.train ? 0 : ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [], zturret: 0, pinned: null }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
   if (world.zm?.train) {
+    p.noSecure = true; // 1.1.1 火車模式沒有安全包
     applyTalents(p, opts.tal); // 1.0.0 機務段的天賦（生命、體力上限、搜刮、背包）：要在 trainRejoin 之前（帶過來的生命照新的上限算）
     trainRejoin(world, p, opts.trainRec ?? null); // 0.76 火車模式：離開又回來照舊（殺了幾隻也接著算）；0.77 換站：opts.trainRec 這個人的樣子
   }

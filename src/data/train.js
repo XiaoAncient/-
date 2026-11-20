@@ -116,6 +116,11 @@ export const TM = {
 };
 
 // 每個人一開始的東西：老舊手槍 + 45 發 9mm、生鏽小刀、繃帶 2、夾板 1、小背包
+// 1.1.1 火車模式的物品說明（搜打撤的說明寫到這個模式沒有的東西：商人一定有賣、藏匿點、安全屋的工作檯）
+export const TRAIN_DESC = {
+  med_splint: '把骨折的手腳固定好（腳、手一次都治好）。搜刮站的醫療櫃有，商人有時候有賣。',
+  loot_cloth: '洗過、曬乾的棉布。車上的工作台用兩塊做一個簡易繃帶（掛了醫療車廂只要一塊）。櫃子、木箱有，商人也有賣。',
+};
 export const TRAIN_KIT = { gun: 'pistol_old', ammo: 45, melee: 'melee_knife', backpack: 'bag_small', items: [['med_bandage', 2], ['med_splint', 1]] };
 
 // ---------- 0.77 一趟旅程（第 2 批）：路線圖、投票、換站、霧 ----------

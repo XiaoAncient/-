@@ -2512,7 +2512,7 @@ function runAutotest() {
         steps++;
       }
     }
-    hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile && !world.zm ? profile.money : null, quick: profile ? profile.quickbar : null });
+    hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile && !world.zm ? profile.money : null, quick: profile && !world.zm && !world.hs ? profile.quickbar : null });
     if (world.zm?.train && params.get('tbonus') === '1') startBonusVote(world); // 0.95 出發獎勵的投票
     if (world.zm?.train) trainUi.update(world); // 0.77 火車模式：路線圖、投票（自動測試只畫一幀，這裡直接畫）
     if (world.zm?.train && params.get('tintro') === '1') {

@@ -266,7 +266,7 @@ export class Hud {
     this.el.zmPerks.hidden = true;
     this.el.hsPanel.hidden = true; // 搶劫模式的目標清單（updateHeist 才打開）
     this.el.hsArmor.hidden = !world.hs;
-    this.root.querySelector('.gear').hidden = Boolean(world.hs); // 搶劫模式沒有防彈衣、頭盔（護甲條）
+    this.root.querySelector('.gear').hidden = Boolean(world.hs || world.zm?.train); // 搶劫模式沒有防彈衣、頭盔（護甲條）；1.1.1 火車模式也沒有（撿不到）
     this.el.boss.hidden = true;
     delete this.last.boss;
     this.hideOvertime();
@@ -1216,7 +1216,7 @@ export class Hud {
 // 畫面下面的按鍵提示
 const HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　中鍵 標記　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停';
 // 0.93 火車模式：近戰點一下輕擊、按住蓄力重擊；右鍵（拿著近戰）、F 推（開車的時候窗邊有殭屍：踹下車）
-const TRAIN_HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊（近戰：點一下輕擊、按住蓄力重擊）　右鍵 瞄準（近戰：推）　F 推（開車：踹下車）　中鍵 標記　R 換彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停';
+const TRAIN_HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊（近戰：點一下輕擊、按住蓄力重擊）　右鍵 瞄準（近戰：推）　F 推（開車：踹下車）　中鍵 標記　R 換彈　1/2/3/Q 換武器　E 互動　G 手榴彈　X 汽油彈　Tab 背包　H 治療（自己挑藥）　ESC 暫停'; // 1.1.1 火車模式沒有快捷欄
 
 // 警報為什麼響（stealth.js 的 ALARM_WHY 的順序）
 export const ALARM_TEXT = ['', '有人聽到槍聲', '保全發現你們', '監視器拍到你們', '平民報警了', '有人發現屍體', '呼叫器沒人回', '監視器壞太多台', '爆炸', '有人發現被綁起來的保全'];
