@@ -200,8 +200,8 @@ export class GameHost {
       this.sendTo(sess, { t: 'ins', back: this.claimInsurance(sess) }); // 死了、要離開：保險
     } else if (msg.t === 'watch') {
       this.watch(sess, msg.dir); // 觀戰：換下一個（死掉、撤離之後才可以）
-    } else if (msg.t === 'gear') {
-      // 大廳裡改了保險，開始之後才送到：已經進去了，不理（不算違規）
+    } else if (msg.t === 'gear' || msg.t === 'loco' || msg.t === 'fog' || msg.t === 'tstart' || msg.t === 'diff') {
+      // 大廳裡改了保險、選的車頭、霧濃度、出發的時候、難度，開始之後才送到：已經進去了，不理（不算違規；1.6.1 審查）
     } else if (msg.t === 'p') {
       // 「我還在」：視窗縮小時畫面不更新、不送輸入，但連線還在
       this.gotSnap(sess, msg.a);

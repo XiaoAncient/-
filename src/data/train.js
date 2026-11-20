@@ -453,6 +453,13 @@ export function cleanStart(v) {
 export function startCost(opt) {
   return !opt ? 0 : opt.k === 'add' ? START_CAR.add : START_CAR.up;
 }
+// 1.6.1 審查：房長收到「付里程」（tpay）的時候要扣多少。sent：自己在大廳送出去的選擇（沒選：null）；paidSeed：已經扣過的那一趟
+//   只照自己選的那一個的價錢扣（不照房主送來的數字）、一趟只扣一次、第一站（開始的時候）才算；不該扣：0
+export function startPayment(sent, run, paidSeed) {
+  const o = cleanStart(sent);
+  if (!o || !run || (run.station ?? 0) !== 0 || run.seed === paidSeed) return 0;
+  return startCost(o);
+}
 export function startText(opt) {
   if (!opt) return '不加';
   return opt.k === 'add' ? `加掛${CAR_TYPES[opt.id].name}` : `升級${START_CAR.upCars[opt.id]}（窗戶都變鐵網）`;

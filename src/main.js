@@ -28,7 +28,7 @@ import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
-import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart } from './data/train.js';
+import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
@@ -307,7 +307,10 @@ function onAction(action, data = {}) {
   else if (action === 'lobbyDiff' && net) net.setDiff(Number(data.d)); // 搶劫模式的難度（0.67，房長）
   else if (action === 'lobbyLoco' && net) net.setLoco(data.id, cleanLocos(profile?.train?.locos)); // 1.1.0 火車模式的車頭（房長；帶著現在解鎖了哪些）
   else if (action === 'lobbyFog' && net) net.setFog(Number(data.n), cleanFog(profile?.train?.fogMax)); // 1.2.0 火車模式的霧濃度（房長）
-  else if (action === 'lobbyCar' && net) net.setStart(data.k ? { k: data.k, id: data.id } : null, profile?.train?.miles ?? 0); // 1.3.0 出發的時候加掛、升級一節（房長，花他的里程）
+  else if (action === 'lobbyCar' && net) {
+    trainStartSent = data.k ? cleanStart({ k: data.k, id: data.id }) : null; // 1.6.1 審查：記下自己選的（扣里程照這個）
+    net.setStart(trainStartSent, profile?.train?.miles ?? 0); // 1.3.0 出發的時候加掛、升級一節（房長，花他的里程）
+  }
   else if (action === 'lobbyLeave') cancelPendingJoin();
   else if (action === 'lobbyIns' || action === 'lobbyUnins') lobbyInsure(action === 'lobbyIns', Number(data.uid));
   else if (action === 'serverAdd') addServer();
@@ -553,6 +556,8 @@ function openDeploy() {
 
 let prepFromHeist = false; // 搶劫準備是從搶劫畫面打開的：關掉之後回到搶劫畫面
 let prepFromTrain = false; // 1.0.0 機務段是從火車模式的畫面打開的：關掉之後回到火車模式的畫面
+let trainStartSent = null; // 1.6.1 審查：自己（房長）在大廳送出去的「出發的時候」選擇（扣里程照這個算，不照房主送來的數字）
+let trainPaidSeed = -1; // 1.6.1 審查：已經扣過里程的那一趟（一趟只扣一次）
 
 function openModes() {
   if (!profile || mode !== 'safe' || !world.safehouse) return;
@@ -1100,6 +1105,7 @@ function showZombieEnd() {
   if (train && !zombieRecorded && !world.test) {
     zombieRecorded = true;
     const won = zm.over ? zm.over.won === true : zm.overWon === 1;
+    let fogOpened = 0; // 1.6.1 審查：這一趟真的開了下一級的霧濃度才寫
     if (profile && !params.has('autotest')) {
       profile.train ??= { miles: 0, runs: 0, cleared: 0 };
       const seed = world.zm.train.run?.seed ?? -1; // 0.97.1 同一趟只算一次（斷線再回來不會多算）
@@ -1110,14 +1116,16 @@ function showZombieEnd() {
       if (won && profile.train.wonSeed !== seed) {
         profile.train.wonSeed = seed;
         profile.train.cleared++;
-        profile.train.fogMax = Math.max(cleanFog(profile.train.fogMax), Math.min(FOG.max, fogLv(world.zm.train.run) + 1)); // 1.2.0 通關一次開下一級的霧濃度
+        const before = cleanFog(profile.train.fogMax);
+        profile.train.fogMax = Math.max(before, Math.min(FOG.max, fogLv(world.zm.train.run) + 1)); // 1.2.0 通關一次開下一級的霧濃度
+        if (profile.train.fogMax > before) fogOpened = profile.train.fogMax;
       }
       saveProfile();
     }
     const got = trainMilesSeed === world.zm.train.run?.seed ? trainMiles : 0; // 這一趟的（沒拿到：0）
     const fog = fogLv(world.zm.train.run); // 1.2.0 霧濃度
     const fogNote = fog ? `霧濃度 ${fog} 級（里程多 ${fog} 成）` : '';
-    const fogOpen = won && fog < FOG.max && cleanFog(profile?.train?.fogMax) > fog ? `　開了霧濃度 ${fog + 1} 級（房長在大廳選）` : '';
+    const fogOpen = fogOpened ? `　開了霧濃度 ${fogOpened} 級（房長在大廳選）` : '';
     menu.setDeathNote(`這一趟拿到 ${got} 里程${fogNote ? `、${fogNote}` : ''}（一共 ${profile?.train?.miles ?? got}）：在機務段學天賦、解鎖車頭${fogOpen}`, '#c8b8ff');
     showTrainMiles();
   }
@@ -1261,6 +1269,7 @@ function joinServer(i, room = null, squad = false, back = false) {
   }
   syncProfile(world, profile);
   if (net) net.leave();
+  trainStartSent = null; // 1.6.1 審查：換了房間：之前選的不算
   const token = ++joinSeq;
   const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: heistLoadout(profile.heist), ...(room === TRAIN_MAP ? { tal: cleanTal(profile.train?.tal), locos: cleanLocos(profile.train?.locos), fogMax: cleanFog(profile.train?.fogMax), ups: cleanUps(profile.train?.ups), miles: profile.train?.miles ?? 0 } : {}) }); // 1.3.0 ups：出發升級；miles：房長出發的時候花 // 1.0.0 tal：機務段的天賦；1.1.0 locos：解鎖的車頭（房長選車頭）
   net = c;
@@ -1780,10 +1789,16 @@ function dispatchEvents() {
   // 0.96 火車模式的里程：加到自己的存檔（測試、自動測試不存）
   for (const ev of events) {
     // 1.3.0 房長出發的時候花的里程（從自己的存檔扣掉）
-    if (ev.type === 'tpay' && world.zm?.train && ev.id === world.player.id && ev.n > 0 && profile && !world.test && !params.has('autotest')) {
-      profile.train ??= { miles: 0, runs: 0, cleared: 0 };
-      profile.train.miles = Math.max(0, (profile.train.miles ?? 0) - ev.n);
-      saveProfile();
+    //   1.6.1 審查：只扣自己選的那一個的價錢、一趟一次、第一站才算（惡意的房主送一堆假的也扣不光）
+    if (ev.type === 'tpay' && world.zm?.train && ev.id === world.player.id && profile && !world.test && !params.has('autotest')) {
+      const n = startPayment(trainStartSent, world.zm.train.run, trainPaidSeed);
+      if (n > 0) {
+        trainPaidSeed = world.zm.train.run.seed;
+        trainStartSent = null;
+        profile.train ??= { miles: 0, runs: 0, cleared: 0 };
+        profile.train.miles = Math.max(0, (profile.train.miles ?? 0) - n);
+        saveProfile();
+      }
     }
     if (ev.type !== 'tmile' || !world.zm?.train || !(ev.n > 0)) continue;
     if (trainMilesSeed !== world.zm.train.run.seed) {

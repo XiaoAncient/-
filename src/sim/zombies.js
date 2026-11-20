@@ -1567,7 +1567,8 @@ function updateBossBar(world) {
 }
 
 // Boss 死了：縫合怪裂開；碎塊要全部死了才算打倒（一顆手榴彈同時炸死好幾隻也只算一次：照剩幾隻碎塊數）
-function bossDeath(world, t, by) {
+//   1.6.1 export：測試用
+export function bossDeath(world, t, by) {
   const zm = world.zm;
   const def = ENEMIES[t.type];
   if (def.split) return splitBoss(world, t, def);
@@ -1575,7 +1576,7 @@ function bossDeath(world, t, by) {
     zm.partsLeft = Math.max(0, (zm.partsLeft ?? 0) - 1);
     if (zm.partsLeft > 0) return;
   }
-  bossDown(world, zm.bossType ?? t.type, t, by);
+  bossDown(world, t.zboss === 'part' ? zm.bossType ?? t.type : t.type, t, by); // 1.6.1 審查：碎塊才照本體的種類（霧濃度 10 級同時有兩隻 Boss：照自己的）
 }
 
 // 打倒 Boss：打死的人多拿分數，掉一個彈藥補滿；大 Boss、最終 Boss 每個人再拿分數，多掉一個道具。同一隻只算一次
