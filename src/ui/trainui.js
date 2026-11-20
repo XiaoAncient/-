@@ -165,7 +165,7 @@ export class TrainUi {
       const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
       drawRouteMap(this.ctx, {
         run: T.run, choosing: T.phase === 'route' && (!T.loot || T.loot.voteOpen), next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,
-        votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood, fuelMul: fuelMul(world), // 0.94 乘客多燒的燃料
+        votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood, fuelMul: fuelMul(world), parts: T.run.parts ?? 0, // 0.94 乘客多燒的燃料；1.6.0 轉轍器要零件
         scout: layOf(world).cars.some((c) => c.type === 'look'), // 0.99 瞭望車廂（這一段路掛著的）
         riders: passList(world).filter((r) => r.s === 'aboard' || r.s === 'follow').map((r) => r.dest), // 0.99.1 車上坐滿了就沒有人躲著
       });

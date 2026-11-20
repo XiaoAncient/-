@@ -305,12 +305,28 @@ export function drawRouteMap(ctx, view) {
       const [x1, y1] = nodePos(run, run.col + 1, o.node);
       const mx = Math.round((x0 + x1) / 2);
       const my = Math.round((y0 + y1) / 2);
+      if (o.sw) {
+        // 1.6.0 轉轍器：虛線（先畫，標籤蓋在上面）
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = (view.parts ?? 0) >= o.sw ? '#d8a050' : '#8a6a50';
+        ctx.beginPath();
+        ctx.moveTo(x0 + 0.5, y0 + 0.5);
+        ctx.lineTo(x1 + 0.5, y1 + 0.5);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.fillStyle = 'rgba(22,20,15,0.85)';
       ctx.fillRect(mx - 4, my - 7, 24, 13);
       ctx.fillStyle = '#d8883a';
       ctx.fillRect(mx - 1, my - 3, 5, 5);
       const need = Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10; // 0.94 乘客多燒的燃料
       text(`−${need}`, mx + 6, my - 6, view.fuel >= need ? '#ffb060' : '#ff6a50');
+      if (o.sw) {
+        ctx.fillStyle = 'rgba(22,20,15,0.85)';
+        ctx.fillRect(mx - 4, my + 7, Math.ceil(ctx.measureText(`轉轍 ${o.sw} 零件`).width) + 8, 13);
+        text(`轉轍 ${o.sw} 零件`, mx - 1, my + 8, (view.parts ?? 0) >= o.sw ? '#ffd060' : '#ff6a50');
+      }
     }
   }
   // 滑鼠指著的站：說明
@@ -321,6 +337,7 @@ export function drawRouteMap(ctx, view) {
       const site = o.type === 'fight' || o.type === 'fogzone' ? stationSiteOf(stationSeed({ seed: run.seed, station: run.station + 1, col: run.col + 1, node: o.node })) : null; // 0.92 哪一種車站
       const lines = [
         [`${o.name}（${nodeName(o.type)}）`, '#ffd060'],
+        ...(o.sw ? [[`轉轍器：付 ${o.sw} 個零件換軌（全隊有 ${view.parts ?? 0} 個）`, (view.parts ?? 0) >= o.sw ? '#ffd060' : '#ff6a50']] : []), // 1.6.0
         ...(o.type === 'fogzone' ? [['霧區：一定在霧裡（看不清楚、殭屍多三成、強一級）', '#ff9a70'], ['守住了獎勵加倍：零件、材料兩倍，每個人多一張稀有的', '#9ad08a']] : []), // 1.5.0
         ...(o.type === 'mystery' ? [['到了才知道：事件、戰鬥、商人、搜刮、精英，很少是機廠', '#d8d0b8'], ['瞭望車廂看得清楚是什麼', '#a89c84']] : []), // 1.5.0
         ...(site ? [[`${site.name}（${site.big ? '大站' : '小站'}）：進站守一波，守住了選一個獎勵`, '#d8d0b8'], [`清完下車偷偷搜：材料、武器（下車才倒數 ${site.time} 秒）`, '#9ad08a'], ['殭屍看不到、聽聲音；有警報屍', '#ff9a70']]

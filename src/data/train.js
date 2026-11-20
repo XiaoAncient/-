@@ -184,6 +184,8 @@ export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', su
 export const MYSTERY = [['event', 45], ['fight', 20], ['trade', 10], ['loot', 10], ['elite', 10], ['depot', 5]];
 // 1.5.0 霧區（企劃書：看不清楚、殭屍很強，獎勵加倍）：一定在霧裡的車站（殭屍多三成、強一級、看不清楚）；守住了零件、材料兩倍，每個人多一張稀有的選項
 export const FOGZONE = { parts: 2, mats: 2 };
+// 1.6.0 轉轍器（企劃書：付零件換軌）：下一欄沒有連過去、但在旁邊（連過去的站的上一個、下一個）的站，付 parts 個零件也開得過去（燃料照 cost 算）
+export const SWITCH = { parts: 15, cost: 2 };
 
 // ---------- 0.83 精英的站（第 7 批的第一步）：一樣三波，最後一波多一隻小 Boss（屠夫、毒婦、喚屍者，殭屍模式的） ----------
 //   hpMul：小 Boss 的生命是那一波殭屍的幾倍；perMate：多一個人多幾成

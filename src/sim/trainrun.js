@@ -3,7 +3,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
+import { SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -198,10 +198,17 @@ export function mysteryOf(seed) {
 }
 
 // 從這一站可以去哪幾站：[{ node, cost, type, name }]
+// 1.6.0 轉轍器：連過去的站旁邊的站（沒連過去的）也可以選，要付 sw 個零件（連過去的排在前面）
 export function nextChoices(run) {
   const m = routeMap(run.seed, run.seg);
   const links = m.links[run.col]?.[run.node] ?? [];
-  return links.map(([node, cost]) => ({ node, cost, type: m.cols[run.col + 1][node].type, name: m.cols[run.col + 1][node].name }));
+  const col = m.cols[run.col + 1] ?? [];
+  const out = links.map(([node, cost]) => ({ node, cost, type: col[node].type, name: col[node].name }));
+  const near = new Set(links.flatMap(([j]) => [j - 1, j + 1]));
+  col.forEach((n, node) => {
+    if (near.has(node) && !links.some(([j]) => j === node)) out.push({ node, cost: SWITCH.cost, type: n.type, name: n.name, sw: SWITCH.parts });
+  });
+  return out;
 }
 
 // 打屍群的站：幾波、每一波的強度（殭屍模式第幾回合的生命、速度）、每一波幾隻（2 個人的數字）
@@ -256,9 +263,9 @@ export function cleanRun(r) {
   // 0.78 開車的那一段：開去下一欄的第幾站（要是這一站接得到的；不然當成第一個）
   const d = r.drive;
   if (d && typeof d === 'object' && col < ROUTE.cols - 1) {
-    const ch = (m.links[col]?.[node] ?? []);
-    const hit = ch.find(([n]) => n === d.to) ?? ch[0];
-    if (hit) out.drive = { to: hit[0], cost: hit[1], gear: int(d.gear, 0, DRIVE.gears.length - 1, DRIVE.start) };
+    const ch = nextChoices(out); // 1.6.0 轉轍器的也算
+    const hit = ch.find((o) => o.node === d.to) ?? ch[0];
+    if (hit) out.drive = { to: hit.node, cost: hit.cost, gear: int(d.gear, 0, DRIVE.gears.length - 1, DRIVE.start) };
   }
   return out;
 }
@@ -348,7 +355,7 @@ export function trainVote(world, id, c) {
   if (!p || !Number.isInteger(c)) return false;
   if (T.phase === 'route' && T.loot && !T.loot.voteOpen) return false; // 0.93.3 車站、搜刮站：先下車搜，大家都回到車上才能投
   // 0.82 事件：選得了的選項（零件不夠的不能選）
-  const ok = T.phase === 'route' ? nextChoices(T.run).some((o) => o.node === c) : T.phase === 'event' ? optionOk(T, c) : c === 0 || c === 1;
+  const ok = T.phase === 'route' ? nextChoices(T.run).some((o) => o.node === c && (!o.sw || (T.run.parts ?? 0) >= o.sw)) : T.phase === 'event' ? optionOk(T, c) : c === 0 || c === 1; // 1.6.0 轉轍器：零件要夠
   if (!ok) return false;
   T.votes[id] = c;
   return true;
@@ -414,15 +421,21 @@ export function trainPhaseTick(world, dt) {
     T.phase = 'route';
     return;
   }
-  const o = nextChoices(T.run).find((q) => q.node === c);
+  let o = nextChoices(T.run).find((q) => q.node === c);
   const run = T.run;
-  T.next = c;
+  // 1.6.0 轉轍器：付零件換軌（投票之後零件不夠了：走第一條連過去的）
+  if (o?.sw && (run.parts ?? 0) < o.sw) o = nextChoices(run)[0];
+  if (o?.sw) {
+    run.parts -= o.sw;
+    world.events.push({ type: 'tswitch', n: o.sw });
+  }
+  T.next = o?.node ?? c;
   // 開一站霧也前進一站（最多追到火車這一站）。燃料在開車的時候才燒（0.78：照檔位；crawl：中速開不到，會沒燃料）
   run.mist = Math.min(run.col + 1, run.mist + 1);
   T.phase = 'depart';
   T.timer = (T.loot ? LOOT_STATION.depart : ROUTE.depart) * (locoOf(T.run).depart ?? 1); // 1.1.0 柴油車頭起步快：倒數少一半
   const need = Math.round(o.cost * fuelMul(world) * 10) / 10; // 0.94 乘客多燒的燃料
-  world.events.push({ type: 'tvoted', c, u: same, cost: need, crawl: run.fuel < need - 1e-6, ...(T.loot ? { loot: true } : {}) });
+  world.events.push({ type: 'tvoted', c: T.next, u: same, cost: need, crawl: run.fuel < need - 1e-6, ...(T.loot ? { loot: true } : {}) });
   if (T.loot) world.events.push({ type: 'twhistle', go: true }); // 搜刮站：汽笛長鳴，快上車
   autoPick(world); // 0.77.1：還沒選獎勵的自動拿子彈（提示放在「開車了」後面，背包滿了才看得到）
 }

@@ -449,6 +449,7 @@ export class Hud {
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
     else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固，M 加掛車廂（都用零件）', '#9ad08a', 6); // 0.97；0.98 加掛車廂
     else if (ev.type === 'tbed' && ev.id === world.player.id) this.toast(`在醫療床上躺了一下：生命 +${ev.n}（這一站不能再躺了）`, '#9ad08a', 3); // 0.99
+    else if (ev.type === 'tswitch') this.toast(`轉轍器：花了 ${ev.n} 個零件換軌`, '#f0c070', 3); // 1.6.0
     else if (ev.type === 'tseg') { // 1.4.0 打完一段的 Boss
       const L = LINES[(ev.seg - 1) % LINES.length];
       this.toast(`${SEG_NAMES[ev.seg - 2] ?? '這一段'}打完了！下一段：${L?.name ?? ''}（終點：${L?.end ?? ''}）　選獎勵、投票選下一站`, '#7af098', 6);
