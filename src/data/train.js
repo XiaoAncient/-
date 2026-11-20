@@ -179,7 +179,11 @@ export const DRIVE = {
 };
 
 // 站的種類（路線圖上的節點）
-export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英', depot: '機廠' };
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英', depot: '機廠', mystery: '未知', fogzone: '霧區' }; // 1.5.0 未知 ？？、霧區
+// 1.5.0 未知 ？？（企劃書）：到了才知道。照這一站的種子抽（房主、加入的人一樣；瞭望車廂偵察看得清楚）：事件 45%、戰鬥 20%、商人 10%、搜刮 10%、精英 10%、稀有 5%（機廠）
+export const MYSTERY = [['event', 45], ['fight', 20], ['trade', 10], ['loot', 10], ['elite', 10], ['depot', 5]];
+// 1.5.0 霧區（企劃書：看不清楚、殭屍很強，獎勵加倍）：一定在霧裡的車站（殭屍多三成、強一級、看不清楚）；守住了零件、材料兩倍，每個人多一張稀有的選項
+export const FOGZONE = { parts: 2, mats: 2 };
 
 // ---------- 0.83 精英的站（第 7 批的第一步）：一樣三波，最後一波多一隻小 Boss（屠夫、毒婦、喚屍者，殭屍模式的） ----------
 //   hpMul：小 Boss 的生命是那一波殭屍的幾倍；perMate：多一個人多幾成

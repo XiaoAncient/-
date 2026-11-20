@@ -32,6 +32,8 @@ const ICONS = {
   event: ['............', '...kkkkkk...', '..kwwwwwwk..', '..kwkkkkwk..', '..kkk..kwk..', '.....kkwk...', '....kwwk....', '....kwk.....', '....kkk.....', '....kwk.....', '....kkk.....', '............'],
   elite: ['.R........R.', '.Rr......rR.', '..rkkkkkkr..', '.kwwwwwwwWk.', '.kwrrwwrrWk.', '.kwrrwwrrWk.', '.kwwwwwwwWk.', '..kwwkkwWk..', '...kwwwWk...', '...kwkwkk...', '....kkkk....', '............'],
   depot: ['............', '.kk.....kk..', '.kWk...kWk..', '..kWkkkWk...', '...kWWWk....', '....kWk.....', '....kGk.....', '....kWk.....', '....kGk.....', '....kWk.....', '....kkk.....', '............'], // 0.97 機廠：扳手
+  mystery: ['............', '.kkk...kkk..', 'kwwwk.kwwwk.', 'kkkwk.kkkwk.', '..kwk...kwk.', '.kwk...kwk..', '.kwk...kwk..', '.kk....kk...', '.kwk...kwk..', '.kk....kk...', '............', '............'], // 1.5.0 未知 ？？
+  fogzone: ['............', '..kkkk......', '.kwwwwk.kk..', 'kwwGGwwkwwk.', 'kwGkkGwwwGk.', '.kkWWkkwGk..', '..kWWWWkk...', '.kWWkkWWWk..', 'kWWk..kWWWk.', '.kk....kkk..', '............', '............'], // 1.5.0 霧區
   start: ['.....kk.....', '....kRRk....', '...kRrrRk...', '..kRrrrrRk..', '.kkkkkkkkkk.', '..kppppppk..', '..kpkkpkkk..', '..kpkkpkpk..', '..kppppppk..', '..kkkkkkkk..', '............', '............'],
 };
 
@@ -316,9 +318,11 @@ export function drawRouteMap(ctx, view) {
     const o = nextChoices(run).find((q) => q.node === view.hover);
     if (o) {
       const [tx, ty] = nodePos(run, run.col + 1, o.node);
-      const site = o.type === 'fight' ? stationSiteOf(stationSeed({ seed: run.seed, station: run.station + 1, col: run.col + 1, node: o.node })) : null; // 0.92 哪一種車站
+      const site = o.type === 'fight' || o.type === 'fogzone' ? stationSiteOf(stationSeed({ seed: run.seed, station: run.station + 1, col: run.col + 1, node: o.node })) : null; // 0.92 哪一種車站
       const lines = [
         [`${o.name}（${nodeName(o.type)}）`, '#ffd060'],
+        ...(o.type === 'fogzone' ? [['霧區：一定在霧裡（看不清楚、殭屍多三成、強一級）', '#ff9a70'], ['守住了獎勵加倍：零件、材料兩倍，每個人多一張稀有的', '#9ad08a']] : []), // 1.5.0
+        ...(o.type === 'mystery' ? [['到了才知道：事件、戰鬥、商人、搜刮、精英，很少是機廠', '#d8d0b8'], ['瞭望車廂看得清楚是什麼', '#a89c84']] : []), // 1.5.0
         ...(site ? [[`${site.name}（${site.big ? '大站' : '小站'}）：進站守一波，守住了選一個獎勵`, '#d8d0b8'], [`清完下車偷偷搜：材料、武器（下車才倒數 ${site.time} 秒）`, '#9ad08a'], ['殭屍看不到、聽聲音；有警報屍', '#ff9a70']]
           : o.type === 'elite' ? [['三波屍群，最後一波有小 Boss', '#ff9a70'], ['零件 20～30、砲塔彈藥、稀有選項', '#9ad08a']]
           : o.type === 'horde' ? [['開過去的路上被屍潮追：只能慢慢開', '#ff9a70'], ['撐過去了選一個獎勵', '#9ad08a']]
@@ -347,7 +351,7 @@ export function drawRouteMap(ctx, view) {
   ctx.fillStyle = 'rgba(22,20,15,0.9)';
   ctx.fillRect(0, RH - 22, RW, 22);
   let lx = 8;
-  for (const k of ['fight', 'elite', 'horde', 'loot', 'trade', 'event', 'depot', 'rest', 'supply', 'end']) {
+  for (const k of ['fight', 'elite', 'horde', 'loot', 'trade', 'event', 'mystery', 'fogzone', 'depot', 'rest', 'supply', 'end']) {
     const b = new Buf(12, 12);
     icon(b, 0, 0, k === 'end' ? ICONS.end : ICONS[k]);
     ctx.drawImage(toCanvas(b), lx, RH - 17);
@@ -360,6 +364,7 @@ export function drawRouteMap(ctx, view) {
 function scoutLines(s) {
   if (!s) return [];
   const out = [];
+  if (s.reveal) out.push([`偵察：未知的站其實是${nodeName(s.reveal)}`, '#ffd060']); // 1.5.0
   if (s.pass) out.push(['偵察：有人躲在這一站（帶上車有報酬）', '#ffd060']);
   if (s.boss) out.push([`偵察：Boss 是${ENEMIES[s.boss]?.name ?? s.boss}`, '#ff9a70']);
   if (s.site) out.push([`偵察：搜刮站是${s.site}`, '#ffd060']);

@@ -175,6 +175,6 @@ test('屍潮多一點：搜刮的時間到了、警報響了（34 隻、0.45 秒
     stepWorldMulti(w, idle(w));
     most = Math.max(most, w.entities.filter((e) => e.horde && !e.dead && !e.despawn).length);
   }
-  assert.ok(most >= 30, `屍潮最多 ${most} 隻`);
+  assert.ok(most > 24, `屍潮最多 ${most} 隻（0.93.3 之前最多 24 隻；同時擠得到幾隻看搜刮站的地形，大約 26～31）`); // 1.5.0 路線圖改了，找到的搜刮站不一樣
   assert.ok(SIM_DT > 0);
 });

@@ -887,7 +887,7 @@ function onTrainStation() {
   else if (world.zm?.train?.event) hud.toast('事件！大家一起投票決定怎麼做（M 打開）', '#f0c070', 4);
   else if (world.zm?.train?.loot) hud.toast(`搜刮站（${LOOT_SITES.find((q) => q.id === world.zm.train.lootMap?.site)?.name ?? ''}）：${st.name}　下車才開始倒數，${LOOT_STATION.time} 秒後屍潮就來（汽笛響了快回來）。車門在生活車廂右下角（E 開）；搜完大家都回到車上才能投票選下一站。煤袋、木板帶回車上就放下`, '#f0c070', 7);
   else if (st?.type === 'horde') hud.toast(`撐過屍潮了！在${st.name}喘口氣：每個人選一個獎勵，再投票選下一站`, '#7af098', 5);
-  else if (st) hud.toast(`到站了：${st.name}（${nodeName(st.type)}）${st.misty ? '　被霧追上了：殭屍多三成' : ''}${st.night ? '　天黑了：看得比較近，殭屍多兩成' : ''}`, st.misty || st.night ? '#ff9a70' : '#f0a070', 4);
+  else if (st) hud.toast(`到站了：${st.name}（${st.mystery ? `未知：原來是${nodeName(st.type)}` : st.fogzone ? '霧區：守住了獎勵加倍' : nodeName(st.type)}）${st.misty ? '　在霧裡：殭屍多三成' : ''}${st.night ? '　天黑了：看得比較近，殭屍多兩成' : ''}`, st.misty || st.night ? '#ff9a70' : '#f0a070', 4);
   if (state === 'playing' && !world.player.dead) input.requestLock();
 }
 

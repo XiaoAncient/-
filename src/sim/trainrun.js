@@ -3,7 +3,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
+import { MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -141,6 +141,7 @@ export function routeMap(seed, seg = 1) {
     }
     links.push(out.map((s) => [...s].sort((x, y) => x - y).map((j) => [j, rng.float() < 0.3 ? 2 : 1])));
   }
+  // 1.5.0 未知 ？？ 6%、霧區 4%（戰鬥、屍潮、搜刮、商人、事件少一點）
   // 種類：第 1 欄都是戰鬥；終點前一欄是休息、補給；其他的：戰鬥 30%、精英 6%（第 3 欄開始）、屍潮 10%、搜刮 12%、商人 7%、事件 12%（屍潮、搜刮、商人、事件第 2 欄開始才有，
   //   第 1 欄是戰鬥、補給）、補給 11%、休息 12%（上一欄有休息就不放休息）
   for (let c = 1; c < C - 1; c++) {
@@ -150,7 +151,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.3 ? 'fight' : r < 0.36 ? (c >= 3 ? 'elite' : 'fight') : r < 0.46 ? (c >= 2 ? 'horde' : 'fight') : r < 0.58 ? (c >= 2 ? 'loot' : 'supply') : r < 0.65 ? (c >= 2 ? 'trade' : 'supply') : r < 0.76 ? (c >= 2 ? 'event' : 'fight') : r < 0.85 && c >= 3 ? 'depot' : r < 0.89 || prevRest ? 'supply' : 'rest'; // 0.97 機廠：第 3 欄開始，從補給分出來；1.3.0 使用者：多一點（6% → 9%）
+        n.type = r < 0.26 ? 'fight' : r < 0.32 ? (c >= 3 ? 'elite' : 'fight') : r < 0.4 ? (c >= 2 ? 'horde' : 'fight') : r < 0.51 ? (c >= 2 ? 'loot' : 'supply') : r < 0.57 ? (c >= 2 ? 'trade' : 'supply') : r < 0.66 ? (c >= 2 ? 'event' : 'fight') : r < 0.72 ? (c >= 2 ? 'mystery' : 'fight') : r < 0.76 ? (c >= 3 ? 'fogzone' : 'fight') : r < 0.85 && c >= 3 ? 'depot' : r < 0.89 || prevRest ? 'supply' : 'rest'; // 0.97 機廠：第 3 欄開始，從補給分出來；1.3.0 使用者：多一點（6% → 9%）；1.5.0 未知 6%（第 2 欄開始）、霧區 4%（第 3 欄開始）
       }
     }
     if (c === C - 2) {
@@ -183,7 +184,17 @@ export function routeMap(seed, seg = 1) {
 export function stationOf(run) {
   const m = routeMap(run.seed, run.seg);
   const n = m.cols[run.col]?.[run.node] ?? m.cols[0][0];
-  return { ...n, col: run.col, node: run.node, misty: run.mist >= run.col, night: isNight(run.col, n.type, fogLv(run)) }; // 0.84 夜晚（1.2.0 霧濃度 9 級起比較多）
+  // 1.5.0 未知 ？？：照這一站的種子決定（開車的那一段也一樣：不算 drive）；霧區：一定在霧裡的車站
+  const type = n.type === 'mystery' ? mysteryOf(stationSeed({ seed: run.seed, station: run.station, col: run.col, node: run.node })) : n.type === 'fogzone' ? 'fight' : n.type;
+  return { ...n, type, raw: n.type, mystery: n.type === 'mystery', fogzone: n.type === 'fogzone', col: run.col, node: run.node, misty: run.mist >= run.col || n.type === 'fogzone', night: isNight(run.col, type, fogLv(run)) }; // 0.84 夜晚（1.2.0 霧濃度 9 級起比較多）
+}
+
+// 1.5.0 未知 ？？ 是什麼（照這一站的種子；瞭望車廂偵察也用這個）
+export function mysteryOf(seed) {
+  const rng = new Rng(((seed >>> 0) + 7331) >>> 0);
+  let x = rng.float() * MYSTERY.reduce((s, [, w]) => s + w, 0);
+  for (const [k, w] of MYSTERY) if ((x -= w) < 0) return k;
+  return MYSTERY[0][0];
 }
 
 // 從這一站可以去哪幾站：[{ node, cost, type, name }]
@@ -439,11 +450,11 @@ function weighted(rng, pool) {
 
 // 一個人的選項：子彈（一定有）、第二個（繃帶或全隊的木板、燃料）、有機率第三個
 // third：一定有第三個（0.83 精英的站）
-export function rollOffer(rng, third = false) {
+export function rollOffer(rng, third = false, rare = false) { // 1.5.0 rare：一定多一張稀有的（霧區）
   const opts = [{ k: 'ammo', n: rng.int(REWARD.ammo[0], REWARD.ammo[1]) }];
   const second = weighted(rng, REWARD.second);
   opts.push({ k: second, n: second === 'wood' ? REWARD.wood : second === 'fuel' ? REWARD.fuel : 1 });
-  if (rng.float() < REWARD.third || third) {
+  if (rng.float() < REWARD.third || third || rare) {
     const t = weighted(rng, third ? REWARD.elitePool : REWARD.thirdPool); // 0.90 精英的站：另一套（有 5.56 突擊步槍）
     opts.push({ k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 });
   }
@@ -506,15 +517,15 @@ export function stationWin(world) {
     if (p.result) continue;
     T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
     if (p.dead) deadReward(world, p, T.rewards[p.id]);
-    else T.rewards[p.id].opts = rollOffer(rng, elite);
+    else T.rewards[p.id].opts = rollOffer(rng, elite, Boolean(T.station.fogzone)); // 1.5.0 霧區：每個人多一張稀有的
   }
   // 0.80 零件、有機率一箱砲塔彈藥（全隊的）；0.83 精英的站比較多
-  const parts = Math.round((elite ? rng.int(ELITE.parts[0], ELITE.parts[1]) : rng.int(PARTS.win[0], PARTS.win[1])) * segOf(T.run).parts); // 1.4.0 第二段 ×1.2、第三段 ×1.4
+  const parts = Math.round((elite ? rng.int(ELITE.parts[0], ELITE.parts[1]) : rng.int(PARTS.win[0], PARTS.win[1])) * segOf(T.run).parts * (T.station.fogzone ? FOGZONE.parts : 1)); // 1.4.0 第二段 ×1.2、第三段 ×1.4；1.5.0 霧區兩倍
   const box = elite ? ELITE.tammo : rng.float() < TTURRET.winBox ? 1 : 0;
   T.run.parts = (T.run.parts ?? 0) + parts;
   T.run.tammo = (T.run.tammo ?? 0) + box;
   // 0.89 材料（全隊的材料庫）：TMAT_WIN 個
-  const mats = rng.int(TMAT_WIN[0], TMAT_WIN[1]);
+  const mats = rng.int(TMAT_WIN[0], TMAT_WIN[1]) * (T.station.fogzone ? FOGZONE.mats : 1); // 1.5.0 霧區兩倍
   addMats(T.run, rng, mats);
   T.won = { parts, tammo: box, mats };
   world.events.push({ type: 'treward', fuel: gotFuel, wood: W.wood, parts, tammo: box, mats });
