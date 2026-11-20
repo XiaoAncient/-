@@ -2,6 +2,23 @@
 //   G 批：天賦（1.0.0）→ 車頭（房長解鎖、房長選）→ 霧濃度、出發升級、乘客池、情報
 //   原則（企劃書）：多一些選擇，數字加成很小
 //
+// 1.3.0 出發升級（機務段，用自己的里程解鎖；房間裡有人解鎖就算，大家的出發準備一樣）
+//   pick4：出發準備的時候抽 4 張卡（原本 3 張）
+export const UPS = { pick4: { name: '出發獎勵四選一', cost: 60, desc: '出發準備的時候抽 4 張卡（原本 3 張）；房間裡有人解鎖就算' } };
+export const UP_IDS = Object.keys(UPS);
+export function cleanUps(v) {
+  return Array.isArray(v) ? [...new Set(v.filter((id) => typeof id === 'string' && Object.hasOwn(UPS, id)))] : [];
+}
+export function unlockUp(save, id) {
+  if (typeof id !== 'string' || !Object.hasOwn(UPS, id)) return '沒有這個升級';
+  save.ups = cleanUps(save.ups);
+  if (save.ups.includes(id)) return `${UPS[id].name}已經有了`;
+  if ((save.miles ?? 0) < UPS[id].cost) return `要 ${UPS[id].cost} 里程（你有 ${save.miles ?? 0}）`;
+  save.miles -= UPS[id].cost;
+  save.ups.push(id);
+  return null;
+}
+
 // 天賦：每個人自己的（存檔 profile.train.tal），加入火車的房間時帶給房主（hello 的 tal；房主照 cleanTal 檢查），各 TALENT_MAX 級
 //   per：一級加多少（hp 生命上限、stam 體力上限的倍率、loot 搜箱子的速度、bag 背包的格數）
 //   2026-11-20 使用者：原本的「修窗快」換成「耐力」

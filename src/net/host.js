@@ -31,8 +31,9 @@ import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
 import { tmEncodeAct, tmEncodeHold, tmEncodeDown, tmEncodeFull } from '../sim/trainmelee.js';
 import { passEncode, passEncodeList } from '../sim/trainpass.js';
-import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec, trainIntroStart, trainIntroDone, trainIntroWait, setLoco, setFog } from '../sim/trainrun.js';
+import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec, trainIntroStart, trainIntroDone, trainIntroWait, setLoco, setFog, startRun } from '../sim/trainrun.js';
 import { hasLoco, locoId, cleanLocos, cleanFog } from '../data/trainmeta.js';
+import { cleanStart, startCost } from '../data/train.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
@@ -68,7 +69,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['tbed', 'tmcharged', 'tmtired', 'tmlost', 'tcraft', 'taffix', 'tbench', 'hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['tdepot', 'tcar', 'twinup', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const GLOBAL_EVENTS = new Set(['tpay', 'tdepot', 'tcar', 'twinup', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['tpasscry', 'tpasshurt', 'tmswing', 'tmend', 'tmhit', 'tmwhiff', 'tmshove', 'tmpush', 'tmslam', 'tmburst', 'hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine', 'tkick', 'tdebris', 'tsmash']);
 
 export class GameHost {
@@ -257,7 +258,7 @@ export class GameHost {
     }
     const playing = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
     if (playing >= maxPlayers(this.world)) return this.kick(sess, `房間滿了（最多 ${maxPlayers(this.world)} 人）`);
-    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined, tal: msg.tal ?? undefined, locos: msg.locos ?? undefined, fogMax: msg.fogMax ?? undefined }; // 1.2.0 fogMax：霧濃度開到第幾級（房長的才有用） // 1.1.0 locos：解鎖的車頭（房長的才有用：大廳選車頭） // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）；tal：1.0.0 火車模式的天賦（addPlayer → cleanTal 檢查）
+    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined, tal: msg.tal ?? undefined, locos: msg.locos ?? undefined, fogMax: msg.fogMax ?? undefined, ups: msg.ups ?? undefined, miles: msg.miles ?? undefined }; // 1.3.0 ups：出發升級；miles：有多少里程（房長出發的時候花） // 1.2.0 fogMax：霧濃度開到第幾級（房長的才有用） // 1.1.0 locos：解鎖的車頭（房長的才有用：大廳選車頭） // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）；tal：1.0.0 火車模式的天賦（addPlayer → cleanTal 檢查）
     sess.isHost = this.hostKey !== null && msg.hostKey === this.hostKey; // 開房的那台電腦（大廳按開始、殭屍模式的加班測試）
     // 組隊死掉的人回到這一局（0.63）：帶著回隊證，和還活著的隊友同一隊、出生在隊友旁邊
     if (this.squads && this.phase !== 'lobby' && msg.rejoin !== undefined) return this.rejoin(sess, join, msg.rejoin);
@@ -346,7 +347,7 @@ export class GameHost {
       const rec = { ...swapRec(s.player, run), ...(dropped ? { dead: true } : {}) };
       const at = keepSpot(s.player, old); // 0.98 old：加掛了車廂，在駕駛室的跟著往前移
       gone.delete(s.player.name);
-      this.spawn(s, { name: s.player.name, tal: s.player.tal }, null, null, rec, true); // 1.0.0 天賦跟著到下一站
+      this.spawn(s, { name: s.player.name, tal: s.player.tal, ups: s.player.ups }, null, null, rec, true); // 1.0.0 天賦跟著到下一站（1.3.0 出發升級也是）
       placeAt(this.world, this.world.byId.get(s.id) ?? s.player, at);
       if (dropped) left.push(s.id);
     }
@@ -421,6 +422,15 @@ export class GameHost {
         this.loco = locoId(msg.id);
         this.lobbyDirty = true;
       }
+    } else if (msg.t === 'tstart') {
+      // 1.3.0 出發的時候加掛、升級一節（房長選、花房長的里程；里程不夠的不算；null：不加）
+      if (Number.isInteger(msg.miles) && sess.join && this.phase === 'lobby') sess.join.miles = Math.max(0, msg.miles);
+      const o = cleanStart(msg.opt);
+      if (this.world.zm?.train && this.phase === 'lobby' && this.isLeader(sess) && (!o || startCost(o) <= (Number.isInteger(sess.join?.miles) ? sess.join.miles : 0))) {
+        this.startOpt = o;
+        this.startBy = sess;
+        this.lobbyDirty = true;
+      }
     } else if (msg.t === 'fog') {
       // 1.2.0 火車模式的霧濃度：房長在大廳選（他開到的等級以內；開始之後不能改）。fogMax：他現在開到第幾級（跟 hello 一樣是他自己的存檔）
       if (Number.isInteger(msg.fogMax) && sess.join && this.phase === 'lobby') sess.join.fogMax = cleanFog(msg.fogMax);
@@ -459,6 +469,23 @@ export class GameHost {
   // 可以按開始的人：隊長（第一個進來的；leaderMode），或帶著房主密碼的人
   isLeader(sess) {
     return this.leaderMode ? this.lobbySessions()[0] === sess : sess.isHost === true;
+  }
+
+  // 1.3.0 出發的時候加掛、升級一節：房長選的（房長換人了：不算，新房長要自己選、自己付）
+  trainStartOpt() {
+    const lead = this.lobbySessions().find((s) => this.isLeader(s));
+    return lead && this.startBy === lead && this.startOpt && startCost(this.startOpt) <= (Number.isInteger(lead.join?.miles) ? lead.join.miles : 0) ? this.startOpt : null;
+  }
+
+  // 開始的時候照新的旅程重蓋第一站（1.3.0 出發的時候加掛了一節：火車變長）。大廳的時候還沒有人在裡面
+  rebuildStation(run) {
+    this.world = createWorld(this.seed, null, { players: 0, map: this.mapId, run });
+    this.world.coop = true;
+    this.world.map.changes.length = 0;
+    this.pristine = Uint8Array.from(this.world.map.block);
+    this.world.events.length = 0;
+    this.evBuf = [];
+    this.mapBuf = new Set();
   }
 
   // 1.2.0 火車模式這一趟的霧濃度：房長選的（房長換人了，新的房長還沒開到這一級：他開到的最高那一級）
@@ -544,11 +571,20 @@ export class GameHost {
     if (this.phase !== 'lobby') return;
     this.phase = 'raid';
     this.autoT = 0;
-    if (this.world.zm?.train) {
+    const train = Boolean(this.world.zm?.train);
+    const lead = train ? this.lobbySessions().find((s) => this.isLeader(s)) : null;
+    const opt = train ? this.trainStartOpt() : null;
+    if (train) {
+      if (opt) this.rebuildStation(startRun({ ...publicRun(this.world.zm.train.run) }, opt)); // 1.3.0 出發的時候加掛、升級一節（照新的旅程重蓋第一站）
       setLoco(this.world, this.trainLoco()); // 1.1.0 房長選的車頭（鍋爐的血量；歡迎訊息的 run 帶著它，加入的人畫一樣的車頭）
       setFog(this.world, this.trainFog()); // 1.2.0 房長選的霧濃度
     }
     for (const s of this.lobbySessions()) this.spawn(s, s.join);
+    if (opt && lead?.id !== null && lead?.id !== undefined) {
+      // 1.3.0 房長付里程（他自己的存檔：收到這個事件扣掉）；大家看得到出發的時候加了什麼
+      this.world.events.push({ type: 'tpay', id: lead.id, n: startCost(opt), k: opt.k === 'add' ? 0 : 1, t: opt.k === 'add' ? CAR_IDS.indexOf(opt.id) : ['living', 'flat'].indexOf(opt.id) });
+      this.startOpt = null; // 付過了：下一趟要重新選
+    }
     if (this.world.zm?.train) trainIntroStart(this.world); // 0.93 火車模式：先看玩法介紹，大家都看完第一波才開始倒數
   }
 
@@ -592,6 +628,7 @@ export class GameHost {
         diff: this.world.hs ? this.world.hs.diff : undefined, // 搶劫模式的難度（0.67）
         loco: this.world.zm?.train ? this.trainLoco() : undefined, // 1.1.0 火車模式的車頭（房長選的）
         fog: this.world.zm?.train ? this.trainFog() : undefined, // 1.2.0 火車模式的霧濃度（房長選的）
+        start: this.world.zm?.train ? this.trainStartOpt() : undefined, // 1.3.0 出發的時候加掛、升級一節（房長選的）
         need: this.minPlayers() > 1 ? this.minPlayers() : undefined, // 火車模式（0.76）：至少要幾個人
         map: this.mapId,
       });

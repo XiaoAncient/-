@@ -2,7 +2,8 @@
 //   天賦：用自己的里程學（存檔的 profile.train；安全屋每秒存檔），加入火車的房間時帶給房主
 //   1.1.0 車頭：用自己的里程解鎖；你當房長的時候在大廳選這一趟開哪一個
 //   之後（G 批的下一步）：霧濃度、出發升級
-import { TALENTS, TALENT_IDS, TALENT_MAX, TALENT_COST, cleanTal, talentCost, learnTalent, LOCOS, LOCO_IDS, hasLoco, unlockLoco, FOG, cleanFog } from '../data/trainmeta.js';
+import { TALENTS, TALENT_IDS, TALENT_MAX, TALENT_COST, cleanTal, talentCost, learnTalent, LOCOS, LOCO_IDS, hasLoco, unlockLoco, FOG, cleanFog, UPS, UP_IDS, cleanUps, unlockUp } from '../data/trainmeta.js';
+import { START_CAR } from '../data/train.js';
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -19,7 +20,7 @@ export function renderTrainDepot(E, save, tab = 'tal') {
   E.money.textContent = `你的里程：${miles}`;
   const box = el('div', 'hs-prep');
   const tabs = el('div', 'bench-tabs');
-  for (const [id, name] of [['tal', '天賦'], ['loco', '車頭'], ['fog', '霧濃度']]) {
+  for (const [id, name] of [['tal', '天賦'], ['loco', '車頭'], ['start', '出發'], ['fog', '霧濃度']]) {
     const b = el('button', `bench-tab${tab === id ? ' on' : ''}`, name);
     b.dataset.kind = 'ttab';
     b.dataset.tab = id;
@@ -28,9 +29,12 @@ export function renderTrainDepot(E, save, tab = 'tal') {
   box.append(tabs);
   if (tab === 'loco') locoPage(box, save, miles);
   else if (tab === 'fog') fogPage(box, save);
+  else if (tab === 'start') startPage(box, save, miles);
   else talentPage(box, tal, miles);
   E.body.replaceChildren(box);
-  E.help.textContent = tab === 'fog'
+  E.help.textContent = tab === 'start'
+    ? '出發升級是你解鎖的，房間裡有人解鎖就算（大家的出發準備一樣）；加掛、升級一節是房長在大廳選、開始的時候花房長的里程　ESC 或 E 關閉'
+    : tab === 'fog'
     ? '霧濃度不用里程：通關一次開下一級（最多 10 級），你當房長的時候在大廳選；一級一級疊上去，每高一級里程多一成　ESC 或 E 關閉'
     : tab === 'loco'
     ? '車頭照房長解鎖的：你當房長的時候，在大廳按開始之前選這一趟開哪一個（每一種有好處也有壞處）　ESC 或 E 關閉'
@@ -83,6 +87,33 @@ function locoPage(box, save, miles) {
   }
 }
 
+// 1.3.0 出發：出發升級（用里程解鎖，一直有）、出發的時候加掛或升級一節（房長在大廳選，每一趟花一次）
+function startPage(box, save, miles) {
+  box.append(el('h4', '', '出發升級（解鎖了就一直有；房間裡有人解鎖就算）'));
+  const ups = cleanUps(save?.ups);
+  for (const id of UP_IDS) {
+    const U = UPS[id];
+    const own = ups.includes(id);
+    const row = el('div', `hs-row${own ? ' on' : ''}`);
+    row.append(el('span', 'hs-name', U.name), el('span', 'hs-stat', U.desc));
+    if (own) row.append(el('span', 'hs-own', '解鎖了'));
+    else {
+      const b = el('button', 'bench-go small', `解鎖（${U.cost} 里程）`);
+      b.dataset.kind = 'tup';
+      b.dataset.id = id;
+      b.disabled = miles < U.cost;
+      row.append(b);
+    }
+    box.append(row);
+  }
+  box.append(el('h4', '', '出發的時候（你當房長的時候在大廳選，每一趟花一次，二選一，可以不選）'));
+  const r1 = el('div', 'hs-row');
+  r1.append(el('span', 'hs-name', '加掛一節車廂'), el('span', 'hs-stat', `一開始就掛著倉庫、醫療、瞭望、裝甲其中一節（不管什麼車頭，一開始的車廂都一樣；之後照舊在機廠用零件加掛）`), el('span', 'hs-own off', `${START_CAR.add} 里程`));
+  const r2 = el('div', 'hs-row');
+  r2.append(el('span', 'hs-name', '升級一節車廂'), el('span', 'hs-stat', `${Object.values(START_CAR.upCars).join('或')}的窗戶一開始都是鐵網（殭屍拆得慢 1.6 倍）`), el('span', 'hs-own off', `${START_CAR.up} 里程`));
+  box.append(r1, r2);
+}
+
 // 1.2.0 霧濃度：通關一次開下一級（不用里程），房長在大廳選
 function fogPage(box, save) {
   const max = cleanFog(save?.fogMax);
@@ -100,9 +131,13 @@ function fogPage(box, save) {
 export function clickTrainDepot(t, profile) {
   if (t.disabled || !profile) return null;
   const k = t.dataset.kind;
-  if (k !== 'ttal' && k !== 'tloco') return null;
+  if (k !== 'ttal' && k !== 'tloco' && k !== 'tup') return null;
   profile.train ??= { miles: 0, runs: 0, cleared: 0 };
   const id = t.dataset.id;
+  if (k === 'tup') {
+    const err = unlockUp(profile.train, id);
+    return err ? [err, true] : [`解鎖了${UPS[id].name}`, false];
+  }
   if (k === 'tloco') {
     const err = unlockLoco(profile.train, id);
     return err ? [err, true] : [`解鎖了${LOCOS[id].name}：你當房長的時候在大廳選`, false];

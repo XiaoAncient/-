@@ -23,14 +23,21 @@ export function depotCar(world, id, k) {
   const cost = CAR_TYPES[type].cost;
   if (cars.includes(type) || cars.length >= maxCars(run) || (run.parts ?? 0) < cost) return false; // 1.1.0 最多幾節照車頭
   run.parts -= cost;
+  attachCar(run, type);
+  world.events.push({ type: 'tcar', id, k });
+  return true;
+}
+
+// 加掛一節（機廠買的、1.3.0 出發的時候加的）：接在最後面；0.99 裝甲車廂的兩扇窗直接是鋼板（窗戶的編號照加掛的順序接在後面）
+export function attachCar(run, type) {
+  const cars = Array.isArray(run.cars) ? run.cars : (run.cars = []);
+  if (cars.includes(type) || !Object.hasOwn(CAR_TYPES, type)) return false;
   cars.push(type);
   if (type === 'armor') {
-    // 0.99 裝甲車廂：兩扇窗直接是鋼板（機廠升級的最高級；窗戶的編號照加掛的順序接在後面）
     const wl = Array.isArray(run.winLv) ? run.winLv : (run.winLv = []);
     for (let j = 0; j < XCAR.win.length; j++) wl[TRAIN_WINDOWS.length + (cars.length - 1) * XCAR.win.length + j] = DEPOT.win.tear.length - 1;
     for (let i = 0; i < wl.length; i++) wl[i] ??= 0;
   }
-  world.events.push({ type: 'tcar', id, k });
   return true;
 }
 

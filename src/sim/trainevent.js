@@ -18,21 +18,22 @@ export function eventDef(T) {
 }
 
 // 0.95 出發獎勵：照這一趟的種子抽 pick 個（不重複，照原本的順序）
-export function startBonusPick(seed) {
+export function startBonusPick(seed, n = START_BONUS.pick) {
   const rng = new Rng(((seed >>> 0) + 8221) >>> 0);
   const list = START_BONUS.pool.map((_, i) => i);
   for (let i = list.length - 1; i > 0; i--) {
     const j = rng.int(0, i);
     [list[i], list[j]] = [list[j], list[i]];
   }
-  return list.slice(0, START_BONUS.pick).sort((a, b) => a - b);
+  return list.slice(0, Math.max(1, Math.min(START_BONUS.pickMax, n))).sort((a, b) => a - b);
 }
 
 // 0.95 玩法介紹看完了（trainrun.js 的 trainIntroTick）：大家投票選一個出發獎勵，選完才開始第一波倒數
 export function startBonusVote(world) {
   const T = world.zm?.train;
   if (!T || T.phase !== 'fight' || (T.run.station ?? 0) !== 0) return false;
-  T.event = { e: START_EVENT, c: null, r: -1, pick: startBonusPick(T.run.seed) };
+  const four = world.players.some((p) => !p.result && p.ups?.includes('pick4')); // 1.3.0 出發升級：房間裡有人解鎖就抽 4 張
+  T.event = { e: START_EVENT, c: null, r: -1, pick: startBonusPick(T.run.seed, four ? START_BONUS.pickMax : START_BONUS.pick) };
   T.votes = {};
   T.phase = 'event';
   return true;

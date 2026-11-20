@@ -29,6 +29,7 @@ import { setupCars } from './traincars.js';
 import { setupPassengers, updatePassenger } from './trainpass.js';
 import { tmWorld } from './trainmelee.js';
 import { applyTalents } from './traintalent.js';
+import { cleanUps } from '../data/trainmeta.js';
 import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave, heistNpcs } from './heist.js';
 import { updateCivilian } from './stealth.js';
 import { freeColor } from '../data/players.js';
@@ -386,6 +387,7 @@ export function addPlayer(world, opts = {}) {
   if (zm) Object.assign(p, { pts: world.zm.train ? 0 : ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [], zturret: 0, pinned: null }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
   if (world.zm?.train) {
     p.noSecure = true; // 1.1.1 火車模式沒有安全包
+    p.ups = cleanUps(opts.ups); // 1.3.0 出發升級（四選一）
     applyTalents(p, opts.tal); // 1.0.0 機務段的天賦（生命、體力上限、搜刮、背包）：要在 trainRejoin 之前（帶過來的生命照新的上限算）
     trainRejoin(world, p, opts.trainRec ?? null); // 0.76 火車模式：離開又回來照舊（殺了幾隻也接著算）；0.77 換站：opts.trainRec 這個人的樣子
   }

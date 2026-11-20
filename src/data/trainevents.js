@@ -89,6 +89,7 @@ export const START_BONUS = {
   title: '出發之前',
   text: '水加滿了，煤也鏟好了。司爐問大家：這一趟要多帶什麼上路？只能選一樣。',
   pick: 3,
+  pickMax: 4, // 1.3.0 出發升級「四選一」：抽 4 張
   pool: [
     { label: '平車上的砲塔', desc: 'Lv1 機槍塔，裝好一箱子彈', fx: [['turret', 1]] },
     { label: '多帶燃料', desc: '燃料 +4', fx: [['fuel', 4]] },

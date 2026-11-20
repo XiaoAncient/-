@@ -3,13 +3,13 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf } from '../data/train.js';
+import { TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
 import { eventChoice, optionOk, startBonusVote } from './trainevent.js';
 import { passOut, cleanPass, fuelMul } from './trainpass.js';
-import { storeOut } from './traincars.js';
+import { storeOut, attachCar } from './traincars.js';
 import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles } from '../data/trainmeta.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
@@ -28,6 +28,23 @@ export function newRun(seed, loco = 'steam') {
   // 0.89：mats 全隊的材料庫（{ nail: 2, … }，見 data/trainmelee.js）
   const run = { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [], loco: locoId(loco) }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級；1.1.0 loco：車頭
   run.boiler = boilerMax(run);
+  return run;
+}
+
+// 1.3.0 出發的時候（房長在大廳選、花房長的里程）：加掛一節（一開始就掛著）或升級一節（那一節的窗戶都變鐵網）。
+//   改的是旅程（還沒蓋世界：加掛的車廂要照它蓋）；run.start 記下來（右上角、結算寫）
+export function startRun(run, opt) {
+  const o = cleanStart(opt);
+  if (!o || (run.station ?? 0) !== 0) return run;
+  if (o.k === 'add') attachCar(run, o.id);
+  else {
+    const wl = Array.isArray(run.winLv) ? run.winLv : (run.winLv = []);
+    TRAIN_WINDOWS.forEach((w, i) => {
+      if (w.car === o.id) wl[i] = Math.max(1, wl[i] ?? 0);
+    });
+    for (let i = 0; i < wl.length; i++) wl[i] ??= 0;
+  }
+  run.start = o;
   return run;
 }
 
@@ -119,7 +136,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.3 ? 'fight' : r < 0.36 ? (c >= 3 ? 'elite' : 'fight') : r < 0.46 ? (c >= 2 ? 'horde' : 'fight') : r < 0.58 ? (c >= 2 ? 'loot' : 'supply') : r < 0.65 ? (c >= 2 ? 'trade' : 'supply') : r < 0.77 ? (c >= 2 ? 'event' : 'fight') : r < 0.83 && c >= 3 ? 'depot' : r < 0.88 || prevRest ? 'supply' : 'rest'; // 0.97 機廠：第 3 欄開始，從補給分出來
+        n.type = r < 0.3 ? 'fight' : r < 0.36 ? (c >= 3 ? 'elite' : 'fight') : r < 0.46 ? (c >= 2 ? 'horde' : 'fight') : r < 0.58 ? (c >= 2 ? 'loot' : 'supply') : r < 0.65 ? (c >= 2 ? 'trade' : 'supply') : r < 0.76 ? (c >= 2 ? 'event' : 'fight') : r < 0.85 && c >= 3 ? 'depot' : r < 0.89 || prevRest ? 'supply' : 'rest'; // 0.97 機廠：第 3 欄開始，從補給分出來；1.3.0 使用者：多一點（6% → 9%）
       }
     }
     if (c === C - 2) {
@@ -127,6 +144,12 @@ export function routeMap(seed, seg = 1) {
       cols[c][0].type = flip ? 'rest' : 'supply';
       cols[c][1].type = flip ? 'supply' : 'rest';
     }
+  }
+  // 1.3.0 使用者：每一張地圖一定有一個機廠（沒抽到：第 3 欄到終點前兩欄之間，挑一個戰鬥、補給、事件、商人的站改成機廠）
+  if (!cols.some((col) => col.some((n) => n.type === 'depot'))) {
+    const can = [];
+    for (let c = 3; c < C - 2; c++) cols[c].forEach((n) => ['fight', 'supply', 'event', 'trade'].includes(n.type) && can.push(n));
+    if (can.length) can[rng.int(0, can.length - 1)].type = 'depot';
   }
   // 站名：起點、終點固定，中間的從這一段的站名裡挑（不重複）
   const names = [...line.names];
@@ -191,6 +214,7 @@ export function cleanRun(r) {
   out.pass = cleanPass(r.pass); // 0.94 車上的乘客
   out.loco = locoId(r.loco); // 1.1.0 車頭（鍋爐的上限照它算：要在 boiler 前面）
   out.fog = cleanFog(r.fog); // 1.2.0 霧濃度
+  out.start = cleanStart(r.start); // 1.3.0 出發的時候加掛、升級了什麼
   out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
@@ -239,6 +263,7 @@ export function publicRun(run) {
     turret2: run.turret2 ? { ...run.turret2 } : null, // 0.99 裝甲車廂的砲塔
     loco: locoId(run.loco), // 1.1.0 車頭
     fog: fogLv(run), // 1.2.0 霧濃度
+    start: run.start ? { ...run.start } : null, // 1.3.0 出發的時候加掛、升級了什麼
   };
 }
 

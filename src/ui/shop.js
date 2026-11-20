@@ -690,7 +690,7 @@ export class ShopUI {
     }
     if (this.mode === 'tdepot') {
       if (t.dataset.kind === 'ttab') {
-        this.depotTab = t.dataset.tab === 'loco' || t.dataset.tab === 'fog' ? t.dataset.tab : 'tal'; // 1.1.0 機務段的分頁（1.2.0 霧濃度）
+        this.depotTab = ['loco', 'fog', 'start'].includes(t.dataset.tab) ? t.dataset.tab : 'tal'; // 1.1.0 機務段的分頁（1.2.0 霧濃度、1.3.0 出發）
         this.say('');
         this.sig = '';
         return;

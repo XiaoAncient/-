@@ -2,6 +2,7 @@ import { MAPS } from '../data/maps.js';
 import { ipLabel } from '../net/protocol.js';
 import { DIFFS, HEIST_MAPS, HEIST_LAYOUTS, XP } from '../data/heist.js';
 import { LOCOS, LOCO_IDS, hasLoco, FOG } from '../data/trainmeta.js';
+import { CAR_TYPES, CAR_IDS, START_CAR, startCost, startText } from '../data/train.js';
 
 const MAP_NAME = Object.fromEntries(Object.values(MAPS).map((d) => [d.id, d.name]));
 // 0.73：伺服器的房間屬於哪一個模式（每個模式的畫面只列自己的房間）
@@ -294,7 +295,7 @@ export class Menu {
 
   // 房間的大廳：誰在、誰準備好了；準備好、（房主）開始、離開
   // extra：大廳裡多放的東西（組隊房間的裝備保險，main.js 做的）
-  setLobby(l, extra = null, heistLevel = 0, trainLocos = [], fogMax = 0) {
+  setLobby(l, extra = null, heistLevel = 0, trainLocos = [], fogMax = 0, miles = 0) {
     const box = this.netBox.querySelector('.lobby-box');
     box.hidden = !l;
     for (const el of this.screens.values()) el.classList.toggle('in-lobby', Boolean(l) && el.contains(this.netBox)); // 在大廳：只顯示大廳（其他的連線、開房設定先藏起來）
@@ -388,6 +389,25 @@ export class Menu {
           b.disabled = n === fog;
           row.append(b);
         }
+      }
+      // 1.3.0 出發的時候：加掛一節或升級一節（二選一，可以不選；花房長的里程）
+      const opt = l.start ?? null;
+      add('div', 'lobby-note', `出發的時候：${opt ? `${startText(opt)}（房長花 ${startCost(opt)} 里程）` : '不加（房長可以花里程加掛一節或升級一節，二選一）'}${l.isHost ? `　你有 ${miles} 里程：` : ''}`);
+      if (l.isHost) {
+        const row = add('div', 'lobby-diffs');
+        const choice = (k, id, text, cost) => {
+          const b = document.createElement('button');
+          b.className = 'small';
+          b.dataset.action = 'lobbyCar';
+          b.dataset.k = k;
+          b.dataset.id = id;
+          b.textContent = cost ? `${text}（${cost}）` : text;
+          b.disabled = (opt ? opt.k === k && opt.id === id : !k) || cost > miles;
+          row.append(b);
+        };
+        choice('', '', '不加', 0);
+        for (const id of CAR_IDS) choice('add', id, `加掛${CAR_TYPES[id].name.replace('車廂', '')}`, START_CAR.add);
+        for (const [id, name] of Object.entries(START_CAR.upCars)) choice('up', id, `升級${name}`, START_CAR.up);
       }
     }
     if (l.isHost) btn('lobbyStart', '開始', !l.canStart);

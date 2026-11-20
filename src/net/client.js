@@ -1,4 +1,5 @@
-import { locoId, cleanFog } from '../data/trainmeta.js';
+import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
+import { cleanStart } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
@@ -593,7 +594,7 @@ function applyZombies(world, z) {
     const ev = z.tn[14];
     // 0.95 出發獎勵（房主開始投票的時候才有）：抽到哪幾個；選完了就沒有
     if (Array.isArray(ev) && int(ev[0], -1) === START_EVENT) {
-      const pick = (Array.isArray(ev[3]) ? ev[3] : []).filter((i) => Number.isInteger(i) && i >= 0 && i < START_BONUS.pool.length).slice(0, START_BONUS.pick);
+      const pick = (Array.isArray(ev[3]) ? ev[3] : []).filter((i) => Number.isInteger(i) && i >= 0 && i < START_BONUS.pool.length).slice(0, START_BONUS.pickMax); // 1.3.0 四選一
       if (T.event?.e !== START_EVENT || JSON.stringify(T.event.pick) !== JSON.stringify(pick)) T.event = { e: START_EVENT, c: null, r: -1, pick };
     } else if (T.event?.e === START_EVENT) T.event = null;
     if (T.event && Array.isArray(ev)) {
@@ -977,6 +978,7 @@ export function cleanLobby(msg) {
     diff: cleanDiff(msg.diff), // 搶劫模式的難度（0.67）
     loco: locoId(msg.loco), // 1.1.0 火車模式的車頭（房長選的）
     fog: cleanFog(msg.fog), // 1.2.0 火車模式的霧濃度（房長選的）
+    start: cleanStart(msg.start), // 1.3.0 出發的時候加掛、升級一節（房長選的）
     need: Number.isInteger(msg.need) ? Math.max(1, Math.min(8, msg.need)) : 1, // 火車模式（0.76）：至少要幾個人才能開始
   };
 }
@@ -986,7 +988,9 @@ export class NetClient {
   // room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
   // rejoin：組隊死掉之後回到這一局的回隊證（0.63）
   // heist：搶劫模式帶的（武器庫選的槍、防彈衣、職業；房主一樣會檢查）
-  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null, tal = null, locos = null, fogMax = null }) {
+  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null, tal = null, locos = null, fogMax = null, ups = null, miles = null }) {
+    this.ups = Array.isArray(ups) ? cleanUps(ups) : null; // 1.3.0 火車模式：出發升級（四選一）
+    this.miles = Number.isInteger(miles) ? miles : null; // 1.3.0 有多少里程（房長出發的時候花）
     this.fogMax = Number.isInteger(fogMax) ? fogMax : null; // 1.2.0 火車模式：霧濃度開到第幾級（房長的才有用；房主照樣檢查）
     this.locos = Array.isArray(locos) ? locos : null; // 1.1.0 火車模式：解鎖的車頭（房長的才有用；房主照樣檢查）
     this.heist = heist && typeof heist === 'object' ? heist : null;
@@ -1028,7 +1032,7 @@ export class NetClient {
     this.ping = setInterval(() => {
       if (ws.readyState === 1 && (this.world || this.lobby)) ws.send(JSON.stringify({ t: 'p', a: this.sn }));
     }, 1000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.tal ? { tal: this.tal } : {}), ...(this.locos ? { locos: this.locos } : {}), ...(this.fogMax !== null ? { fogMax: this.fogMax } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.tal ? { tal: this.tal } : {}), ...(this.locos ? { locos: this.locos } : {}), ...(this.fogMax !== null ? { fogMax: this.fogMax } : {}), ...(this.ups ? { ups: this.ups } : {}), ...(this.miles !== null ? { miles: this.miles } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
       let msg;
@@ -1126,6 +1130,11 @@ export class NetClient {
   // 搶劫模式的難度（0.67）：房長在大廳選
   setDiff(d) {
     if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'diff', d: cleanDiff(d) }));
+  }
+
+  // 1.3.0 出發的時候加掛、升級一節（房長在大廳選；null：不加；miles：現在有多少里程）
+  setStart(opt, miles = null) {
+    if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'tstart', opt: cleanStart(opt), ...(Number.isInteger(miles) ? { miles } : {}) }));
   }
 
   // 1.2.0 火車模式的霧濃度（房長在大廳選；fogMax：現在開到第幾級）

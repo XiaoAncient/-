@@ -417,6 +417,25 @@ export const CAR_TYPES = {
 };
 export const CAR_IDS = Object.keys(CAR_TYPES); // 連線送的是第幾個（新的加在後面）
 
+// 1.3.0 出發的時候（2026-11-20 使用者：不管什麼車頭，車廂一開始都一樣；開始的時候可以花里程「升級一節車廂」或「加掛一節車廂」，二選一）
+//   房長在大廳選（選車頭的地方），開始的時候花房長的里程；之後照舊在機廠用零件加掛
+//   add：加掛一節（哪一種）要幾個里程　up：升級一節（生活車廂、平車：那一節的窗戶都變鐵網）要幾個里程
+export const START_CAR = { add: 50, up: 30, upCars: { living: '生活車廂', flat: '平車' } };
+// 大廳送來的選擇：{ k: 'add', id: 車廂的種類 } 或 { k: 'up', id: 'living' | 'flat' }；不認得的、不選：null
+export function cleanStart(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  if (v.k === 'add' && typeof v.id === 'string' && Object.hasOwn(CAR_TYPES, v.id)) return { k: 'add', id: v.id };
+  if (v.k === 'up' && typeof v.id === 'string' && Object.hasOwn(START_CAR.upCars, v.id)) return { k: 'up', id: v.id };
+  return null;
+}
+export function startCost(opt) {
+  return !opt ? 0 : opt.k === 'add' ? START_CAR.add : START_CAR.up;
+}
+export function startText(opt) {
+  if (!opt) return '不加';
+  return opt.k === 'add' ? `加掛${CAR_TYPES[opt.id].name}` : `升級${START_CAR.upCars[opt.id]}（窗戶都變鐵網）`;
+}
+
 // 這一趟的火車怎麼排（cars：run.cars，例如 ['store']）。fx：煤水車、車頭往前移了幾格；w：地圖最少要多寬（64 格的站、開車）
 //   cars：每一節 { type, x0, x1（車廂的範圍，含）, gap（前面的連接處） }
 export function trainLay(cars = []) {
