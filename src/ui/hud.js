@@ -1,4 +1,5 @@
 import { MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS } from '../data/train.js';
+import { locoOf } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
@@ -784,7 +785,7 @@ export class Hud {
     this.minimap.draw(world, this.pings);
     const gap = T.run.col - T.run.mist;
     const fuel = `${Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1)}/${ROUTE.fuelCap}`; // 0.88 燃料有上限
-    const gear = g ? `${g.name}${D.crawl ? '' : '速'} ${g.kmh} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : '';
+    const gear = g ? `${g.name}${D.crawl ? '' : '速'} ${Math.round(g.kmh * locoOf(T.run).speed)} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : ''; // 1.1.0 速度照車頭
     const parts = `　零件 ${T.run.parts ?? 0}${T.run.tammo ? `　砲塔彈藥 ${T.run.tammo} 箱` : ''}`; // 0.80
     const night = T.station?.night ? '　晚上' : ''; // 0.84
     const pl = (world.mirror ? T.pass : null) ?? world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s !== 'hide').map((o) => o.tpass);
@@ -793,7 +794,8 @@ export class Hud {
     const fm = fuelMul(world);
     const fmTxt = Math.abs(fm - 1) > 0.001 ? `（燃料 ×${fm.toFixed(1)}）` : '';
     const bo = T.run.boiler !== undefined ? `鍋爐 ${Math.round(T.run.boiler)}/${boilerMax(T.run)}　` : ''; // 0.96
-    const wood = `${gear}${bo}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}${cars}${fmTxt}`;
+    const loco = (T.run.loco ?? 'steam') !== 'steam' ? `${locoOf(T.run).name}　` : ''; // 1.1.0 車頭（舊蒸汽不寫）
+    const wood = `${loco}${gear}${bo}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}${cars}${fmTxt}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
       el.zmPower.textContent = v;
@@ -1272,7 +1274,7 @@ export function promptText(target, world) {
   // 殭屍模式
   else if (target.kind === 'twinup') text = target.lv >= DEPOT.win.tear.length - 1 ? '這扇窗已經是鋼板了' : `E　窗戶升級成${DEPOT.win.names[target.lv + 1]}（${target.cost} 個零件，全隊有 ${target.parts} 個）：殭屍拆得慢 ${DEPOT.win.tear[target.lv + 1]} 倍`; // 0.97 機廠
   else if (target.kind === 'tboilup') text = target.lv >= DEPOT.boiler.max ? `鍋爐已經加固到最好了（${target.max}）` : `E　加固鍋爐（${target.cost} 個零件，全隊有 ${target.parts} 個）：最大血量 +${DEPOT.boiler.hp}（第 ${target.lv + 1}/${DEPOT.boiler.max} 次）`;
-  else if (target.kind === 'tboiler') text = target.hp >= target.max ? `鍋爐（${target.hp}/${target.max}）：好好的` : `按住 E　修鍋爐（${Math.round(target.hp)}/${target.max}；每 ${BOILER.repair.every} 秒 ${BOILER.repair.parts} 個零件 +${BOILER.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 0.96
+  else if (target.kind === 'tboiler') text = target.hp >= target.max ? `鍋爐（${target.hp}/${target.max}）：好好的` : `按住 E　修鍋爐（${Math.round(target.hp)}/${target.max}；每 ${BOILER.repair.every} 秒 ${BOILER.repair.parts} 個零件 +${target.add ?? BOILER.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 0.96；1.1.0 工程車頭一次修兩倍
   else if (target.kind === 'tpass') { // 0.94 火車模式的乘客
     const d = PASS_TYPES[target.t] ?? PASS_TYPES[0];
     const n = Math.max(1, target.dest - (zm?.train?.run?.station ?? 0));

@@ -1,3 +1,4 @@
+import { locoId } from '../data/trainmeta.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
@@ -569,7 +570,7 @@ function applyZombies(world, z) {
     const uv = z.tn[19]; // 0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
     if (Array.isArray(uv)) {
       T.run.boilerUp = Math.max(0, Math.min(DEPOT.boiler.max, int(uv[0], 0)));
-      T.run.winLv = (Array.isArray(uv[1]) ? uv[1] : []).slice(0, 16).map((v) => Math.max(0, Math.min(DEPOT.win.tear.length - 1, int(v, 0))));
+      T.run.winLv = (Array.isArray(uv[1]) ? uv[1] : []).slice(0, 24).map((v) => Math.max(0, Math.min(DEPOT.win.tear.length - 1, int(v, 0))));
     }
     if (Number.isFinite(z.tn[18])) T.run.boiler = Math.max(0, Math.min(boilerMax(T.run), Math.round(z.tn[18])));
     // 0.98 加掛的車廂（這一個世界的火車 T.lay 不變：剛買的下一段路才掛上）
@@ -974,6 +975,7 @@ export function cleanLobby(msg) {
     mode: msg.mode === 'coop' ? 'coop' : 'ffa',
     map: cleanMapId(msg.map),
     diff: cleanDiff(msg.diff), // 搶劫模式的難度（0.67）
+    loco: locoId(msg.loco), // 1.1.0 火車模式的車頭（房長選的）
     need: Number.isInteger(msg.need) ? Math.max(1, Math.min(8, msg.need)) : 1, // 火車模式（0.76）：至少要幾個人才能開始
   };
 }
@@ -983,7 +985,8 @@ export class NetClient {
   // room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
   // rejoin：組隊死掉之後回到這一局的回隊證（0.63）
   // heist：搶劫模式帶的（武器庫選的槍、防彈衣、職業；房主一樣會檢查）
-  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null, tal = null }) {
+  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null, tal = null, locos = null }) {
+    this.locos = Array.isArray(locos) ? locos : null; // 1.1.0 火車模式：解鎖的車頭（房長的才有用；房主照樣檢查）
     this.heist = heist && typeof heist === 'object' ? heist : null;
     this.tal = tal && typeof tal === 'object' ? tal : null; // 1.0.0 火車模式：機務段的天賦（房主照樣檢查）
     this.room = room;
@@ -1023,7 +1026,7 @@ export class NetClient {
     this.ping = setInterval(() => {
       if (ws.readyState === 1 && (this.world || this.lobby)) ws.send(JSON.stringify({ t: 'p', a: this.sn }));
     }, 1000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.tal ? { tal: this.tal } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.tal ? { tal: this.tal } : {}), ...(this.locos ? { locos: this.locos } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
       let msg;
@@ -1121,6 +1124,12 @@ export class NetClient {
   // 搶劫模式的難度（0.67）：房長在大廳選
   setDiff(d) {
     if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'diff', d: cleanDiff(d) }));
+  }
+
+  // 1.1.0 火車模式的車頭（房長在大廳選）
+  //   locos：現在解鎖了哪些（在大廳的時候去機務段解鎖了新的也算）
+  setLoco(id, locos = null) {
+    if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'loco', id: locoId(id), ...(Array.isArray(locos) ? { locos } : {}) }));
   }
 
   // 收到一則畫面狀態：第幾則、平均隔多久一則（畫面內插用）、房主處理到我的第幾個輸入、延遲

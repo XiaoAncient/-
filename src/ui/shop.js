@@ -43,6 +43,7 @@ export class ShopUI {
     this.profile = null;
     this.confirm = null; // 賣貴的東西要按兩次：{ uid, until }
     this.heistTab = 'gear'; // 搶劫準備的分頁（0.65）：gear 職業和武器庫、skills 技能樹
+    this.depotTab = 'tal'; // 1.1.0 機務段的分頁：tal 天賦、loco 車頭
     this.tab = 'repair'; // 工作檯的分頁：repair 修理、affix 改造詞條、attach 配件、ammo 做子彈、dismantle 分解、upgrade 升級
     this.test = new TestPanel(this); // 測試房間的面板
     this.onTest = null; // 測試房間：開始殭屍模式的測試（main.js 設定）
@@ -120,7 +121,7 @@ export class ShopUI {
     // 1.0.0 火車模式的機務段：里程、天賦有變動才重畫
     if (this.open && this.mode === 'tdepot') {
       if (!profile || !world.safehouse) return this.close();
-      const sig = JSON.stringify(profile.train ?? null);
+      const sig = JSON.stringify([this.depotTab, profile.train ?? null]);
       if (sig !== this.sig) {
         this.sig = sig;
         this.render();
@@ -200,7 +201,7 @@ export class ShopUI {
     }
     if (this.mode === 'tdepot') {
       this.hideTip();
-      return renderTrainDepot(E, this.profile.train);
+      return renderTrainDepot(E, this.profile.train, this.depotTab);
     }
     const p = this.world.player;
     const stash = this.world.stash;
@@ -688,6 +689,12 @@ export class ShopUI {
       return;
     }
     if (this.mode === 'tdepot') {
+      if (t.dataset.kind === 'ttab') {
+        this.depotTab = t.dataset.tab === 'loco' ? 'loco' : 'tal'; // 1.1.0 機務段的分頁
+        this.say('');
+        this.sig = '';
+        return;
+      }
       const r = clickTrainDepot(t, this.profile);
       if (r) this.say(r[0], r[1]);
       this.sig = '';

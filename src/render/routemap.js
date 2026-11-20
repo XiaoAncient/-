@@ -329,7 +329,7 @@ export function drawRouteMap(ctx, view) {
             : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
               : o.type === 'end' ? [['終點站：四波，守住就通關', '#ff9a70']] : []),
         ...scoutLines(view.scout ? scoutAt(run, run.col + 1, o.node, view.riders) : null), // 0.99 瞭望車廂的偵察
-        [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客、加掛的車廂 ×${view.fuelMul.toFixed(1)}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
+        [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客、車廂、車頭 ×${view.fuelMul.toFixed(2).replace(/0$/, '')}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
       ];
       const w = Math.max(...lines.map(([s]) => ctx.measureText(s).width)) + 14;
       const h = lines.length * 13 + 8;

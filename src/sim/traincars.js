@@ -3,7 +3,7 @@
 //   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
 //   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
 //     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
-import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT } from '../data/train.js';
+import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars } from '../data/train.js';
 import { addContainer } from './containers.js';
 
 // 有沒有掛這一種（這一個世界的火車；在機廠剛買的要下一段路才掛上）
@@ -21,7 +21,7 @@ export function depotCar(world, id, k) {
   const run = T.run;
   const cars = Array.isArray(run.cars) ? run.cars : (run.cars = []);
   const cost = CAR_TYPES[type].cost;
-  if (cars.includes(type) || cars.length >= XCAR.max || (run.parts ?? 0) < cost) return false;
+  if (cars.includes(type) || cars.length >= maxCars(run) || (run.parts ?? 0) < cost) return false; // 1.1.0 最多幾節照車頭
   run.parts -= cost;
   cars.push(type);
   if (type === 'armor') {

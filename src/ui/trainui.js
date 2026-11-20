@@ -10,7 +10,8 @@ import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
-import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf } from '../data/train.js';
+import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars } from '../data/train.js';
+import { locoOf } from '../data/trainmeta.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
@@ -202,7 +203,7 @@ export class TrainUi {
       const mine = Number.isInteger(T.votes[world.player.id]);
       const pl = passList(world).filter((r) => r.s === 'aboard');
       const nc = T.run.cars?.length ?? 0;
-      const pass = pl.length || nc ? `${pl.length ? `乘客 ${pl.length} 個` : ''}${pl.length && nc ? '、' : ''}${nc ? `加掛 ${nc} 節車廂` : ''}：燃料 ×${fuelMul(world).toFixed(1)}。` : ''; // 0.94；0.98 加掛的車廂
+      const pass = pl.length || nc ? `${pl.length ? `乘客 ${pl.length} 個` : ''}${pl.length && nc ? '、' : ''}${nc ? `加掛 ${nc} 節車廂` : ''}：燃料 ×${fuelMul(world).toFixed(2).replace(/0$/, '')}。` : ''; // 0.94；0.98 加掛的車廂
       status = pass + (missing.length ? `${mine ? '你投了。' : ''}還有 ${missing.length} 個人沒投：${missing.map((q) => q.name).join('、')}　（意見不一樣就從大家的票裡抽一張）` : '大家都投了');
     }
     if (this.status.textContent !== status) this.status.textContent = status;
@@ -274,7 +275,8 @@ export class TrainUi {
     const parts = T.run.parts ?? 0;
     const cars = T.run.cars ?? [];
     const dead = Boolean(world.player.dead);
-    const key = JSON.stringify(['car', cars, parts, dead]);
+    const max = maxCars(T.run); // 1.1.0 照車頭
+    const key = JSON.stringify(['car', cars, parts, dead, max]);
     if (key === this.shopKey) return;
     this.shopKey = key;
     const cards = el('div', 'tu-cards');
@@ -283,11 +285,11 @@ export class TrainUi {
       const have = cars.includes(id);
       const b = el('button', 'tu-card team');
       b.append(el('div', 'tu-card-name', d.name), el('div', 'tu-card-desc', d.desc), el('div', 'tu-card-desc', have ? '已經掛上了' : `${d.cost} 個零件`));
-      b.disabled = dead || have || cars.length >= XCAR.max || parts < d.cost;
+      b.disabled = dead || have || cars.length >= max || parts < d.cost;
       b.addEventListener('click', () => this.onCar?.(k));
       cards.append(b);
     });
-    const now = cars.length ? `加掛了：${cars.map((t) => CAR_TYPES[t]?.name ?? '').join('、')}（${cars.length}/${XCAR.max} 節）` : `還沒有加掛車廂（最多 ${XCAR.max} 節）`;
+    const now = cars.length ? `加掛了：${cars.map((t) => CAR_TYPES[t]?.name ?? '').join('、')}（${cars.length}/${max} 節；${locoOf(T.run).name}最多 ${max} 節）` : `還沒有加掛車廂（${locoOf(T.run).name}最多 ${max} 節）`;
     const note = [el('div', 'tu-note', `${now}。每多一節燃料多燒一成；買了之後，下一段路開始掛在平車前面。`)];
     if (dead) note.push(el('div', 'tu-note', '你死了：等下一站醒來再買'));
     this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（升級窗戶、加固鍋爐也要用）`), cards, ...note);

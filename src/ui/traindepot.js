@@ -1,7 +1,8 @@
 // 1.0.0 機務段的面板（火車模式的畫面按「機務段」打開；畫在商人的框裡：shop.js 的 tdepot 模式，跟搶劫準備一樣）
 //   天賦：用自己的里程學（存檔的 profile.train；安全屋每秒存檔），加入火車的房間時帶給房主
-//   之後（G 批的下一步）：車頭（房長解鎖、房長選）、霧濃度、出發升級
-import { TALENTS, TALENT_IDS, TALENT_MAX, TALENT_COST, cleanTal, talentCost, learnTalent } from '../data/trainmeta.js';
+//   1.1.0 車頭：用自己的里程解鎖；你當房長的時候在大廳選這一趟開哪一個
+//   之後（G 批的下一步）：霧濃度、出發升級
+import { TALENTS, TALENT_IDS, TALENT_MAX, TALENT_COST, cleanTal, talentCost, learnTalent, LOCOS, LOCO_IDS, hasLoco, unlockLoco } from '../data/trainmeta.js';
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -10,12 +11,30 @@ function el(tag, cls, text) {
   return e;
 }
 
-export function renderTrainDepot(E, save) {
+// tab：tal 天賦、loco 車頭（1.1.0 分兩頁：一頁放不下）
+export function renderTrainDepot(E, save, tab = 'tal') {
   const tal = cleanTal(save?.tal);
   const miles = save?.miles ?? 0;
   E.title.textContent = '機務段';
   E.money.textContent = `你的里程：${miles}`;
   const box = el('div', 'hs-prep');
+  const tabs = el('div', 'bench-tabs');
+  for (const [id, name] of [['tal', '天賦'], ['loco', '車頭']]) {
+    const b = el('button', `bench-tab${tab === id ? ' on' : ''}`, name);
+    b.dataset.kind = 'ttab';
+    b.dataset.tab = id;
+    tabs.append(b);
+  }
+  box.append(tabs);
+  if (tab === 'loco') locoPage(box, save, miles);
+  else talentPage(box, tal, miles);
+  E.body.replaceChildren(box);
+  E.help.textContent = tab === 'loco'
+    ? '車頭照房長解鎖的：你當房長的時候，在大廳按開始之前選這一趟開哪一個（每一種有好處也有壞處）　ESC 或 E 關閉'
+    : `里程：每走一站、守住精英的站、打倒 Boss、乘客平安下車、通關都會拿到（每個人自己存）　每一級 ${TALENT_COST.join('／')} 里程，學了就一直有，進火車的房間自動帶著　ESC 或 E 關閉`;
+}
+
+function talentPage(box, tal, miles) {
   box.append(el('h4', '', '天賦（自己的：只加在你身上，每一種 3 級）'));
   const cols = el('div', 'hs-trees');
   for (const id of TALENT_IDS) {
@@ -39,15 +58,39 @@ export function renderTrainDepot(E, save) {
     cols.append(col);
   }
   box.append(cols);
-  E.body.replaceChildren(box);
-  E.help.textContent = `里程：每走一站、守住精英的站、打倒 Boss、乘客平安下車、通關都會拿到（每個人自己存）　每一級 ${TALENT_COST.join('／')} 里程　學了就一直有，進火車的房間自動帶著　ESC 或 E 關閉`;
 }
 
-// 點了面板上的按鈕（學天賦）。回傳給 shop.say 的訊息 [文字, 是不是錯誤]（沒點到東西：null）
+// 1.1.0 車頭：解鎖了的，你當房長的時候在大廳選
+function locoPage(box, save, miles) {
+  box.append(el('h4', '', '車頭（解鎖了的，你當房長的時候在大廳選；每一種有好處也有壞處）'));
+  for (const id of LOCO_IDS) {
+    const L = LOCOS[id];
+    const own = hasLoco(save?.locos, id);
+    const row = el('div', `hs-row${own ? ' on' : ''}`);
+    row.append(el('span', 'hs-name', L.name), el('span', 'hs-stat', `好處：${L.good}　壞處：${L.bad}`));
+    if (own) row.append(el('span', 'hs-own', id === 'steam' ? '一開始就有' : '解鎖了'));
+    else {
+      const b = el('button', 'bench-go small', `解鎖（${L.cost} 里程）`);
+      b.dataset.kind = 'tloco';
+      b.dataset.id = id;
+      b.disabled = miles < L.cost;
+      row.append(b);
+    }
+    box.append(row);
+  }
+}
+
+// 點了面板上的按鈕（學天賦、解鎖車頭）。回傳給 shop.say 的訊息 [文字, 是不是錯誤]（沒點到東西：null）
 export function clickTrainDepot(t, profile) {
-  if (t.disabled || t.dataset.kind !== 'ttal' || !profile) return null;
+  if (t.disabled || !profile) return null;
+  const k = t.dataset.kind;
+  if (k !== 'ttal' && k !== 'tloco') return null;
   profile.train ??= { miles: 0, runs: 0, cleared: 0 };
   const id = t.dataset.id;
+  if (k === 'tloco') {
+    const err = unlockLoco(profile.train, id);
+    return err ? [err, true] : [`解鎖了${LOCOS[id].name}：你當房長的時候在大廳選`, false];
+  }
   const err = learnTalent(profile.train, id);
   if (err) return [err, true];
   const n = profile.train.tal[id];

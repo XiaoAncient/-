@@ -2,6 +2,7 @@
 // 畫法來自美術實驗室（tools/artlab/，截圖在 tools/artlab/shots/）：色階（暗的偏冷、亮的偏暖）、光從左上方來、
 // 投影、牆腳的陰影、木紋、鉚釘、鏽。窗戶的木板會變（殭屍拆、玩家釘），另外畫在上面（boards）。
 // 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
+import { locoId, locoOf } from '../data/trainmeta.js';
 import { hash2 } from '../sim/rng.js';
 import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, TRADE, LAY0, layOf, fieldOf, xcarProps, XCAR } from '../data/train.js';
 
@@ -662,33 +663,61 @@ const CY = 176; // 鐵軌中線
 
 const TY = CY - 48; // 車廂上緣（車廂 6 格寬）
 
-function tender(b) {
+// 1.1.0 六種車頭的顏色（樣子不一樣，佔的格子都一樣）：body 車身、beam 前面的樑、slat 排障器的兩種顏色
+const LOCO_ART = {
+  steam: { body: GREEN, beam: ramp('#8a2a22', 5), slat: ['#7a2620', '#b03c30'] },
+  light: { body: ramp('#2c6464', 7, 0.7, 0.34), beam: ramp('#9a6a2a', 5), slat: ['#7a5420', '#b8862e'] },
+  armored: { body: ramp('#434b38', 7, 0.7, 0.3), beam: ramp('#3a3e34', 5), slat: ['#2e3228', '#555b4a'] },
+  diesel: { body: ramp('#2c4462', 7, 0.7, 0.32), beam: ramp('#2a2c30', 5), slat: ['#1a1a1a', '#d8b02a'] },
+  crane: { body: ramp('#b4642a', 7, 0.66, 0.3), beam: ramp('#2a2c30', 5), slat: ['#1a1a1a', '#d8b02a'] },
+  plow: { body: ramp('#2e3034', 7, 0.7, 0.3), beam: ramp('#8a3a22', 5), slat: ['#6a2a1a', '#a8462a'] },
+};
+const RUST = ramp('#8a4426', 6, 0.62, 0.34);
+const FUEL_TANK = ramp('#30343a', 6, 0.66, 0.36);
+
+function tender(b, id = 'steam') {
+  const P = LOCO_ART[id] ?? LOCO_ART.steam;
   const x0 = 400;
   const x1 = 480;
   const y0 = TY + 4;
   const y1 = TY + 92;
   b.rect(x0, y0, x1 - x0, y1 - y0, OUT);
-  b.bevel(x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, GREEN, 3);
-  coalPile(b, x0 + 4, y0 + 4, 452, y1 - 4);
-  aoBelow(b, x0 + 4, 452, y0 + 4, 3, 0.5);
-  // 水箱的蓋子
-  for (let y = y0 + 4; y < y1 - 4; y++) {
-    for (let x = 452; x < x1 - 4; x++) {
-      let k = 3;
-      if ((y - y0) % 12 === 0) k = 1;
-      else if ((y - y0) % 12 === 1) k = 4;
-      if (fbm(x / 7, y / 7, 111) > 0.68) k--;
-      b.set(x, y, GREEN[k]);
+  b.bevel(x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, P.body, 3);
+  if (id === 'diesel') {
+    // 1.1.0 柴油車頭：油槽（兩邊各一條圓筒，中間是走道）、加油口
+    for (const [ya, yb] of [[y0 + 4, CY - 17], [CY + 17, y1 - 4]]) {
+      b.rect(x0 + 3, ya - 1, x1 - x0 - 6, yb - ya + 2, OUT);
+      cylinderBand(b, x0 + 4, x1 - 4, ya, yb, FUEL_TANK);
+      for (const fx of [x0 + 14, x1 - 16]) {
+        const fy = Math.round((ya + yb) / 2);
+        b.shade(fx, fy, 3.4, 3.4, [OUT]);
+        b.shade(fx, fy, 2.8, 2.8, STEEL);
+      }
+      for (const sx of [x0 + 27, x0 + 53]) b.rect(sx, ya, 1, yb - ya, FUEL_TANK[0]); // 油槽的環
     }
+  } else {
+    coalPile(b, x0 + 4, y0 + 4, 452, y1 - 4);
+    aoBelow(b, x0 + 4, 452, y0 + 4, 3, 0.5);
+    // 水箱的蓋子
+    for (let y = y0 + 4; y < y1 - 4; y++) {
+      for (let x = 452; x < x1 - 4; x++) {
+        let k = 3;
+        if ((y - y0) % 12 === 0) k = 1;
+        else if ((y - y0) % 12 === 1) k = 4;
+        if (fbm(x / 7, y / 7, 111) > 0.68) k--;
+        b.set(x, y, P.body[k]);
+      }
+    }
+    b.rect(452, y0 + 4, 1, y1 - y0 - 8, OUT);
+    b.shade(465, CY, 8.6, 8.6, [OUT]);
+    b.shade(465, CY, 8, 8, P.body, 0.05);
+    for (let a = 0; a < 40; a++) {
+      const t = (a / 40) * Math.PI * 2;
+      b.set(465 + Math.cos(t) * 6, CY + Math.sin(t) * 6, P.body[1]);
+    }
+    b.bar(462, CY - 1, 469, CY - 1, 2, BRASS);
   }
-  b.rect(452, y0 + 4, 1, y1 - y0 - 8, OUT);
-  b.shade(465, CY, 8.6, 8.6, [OUT]);
-  b.shade(465, CY, 8, 8, GREEN, 0.05);
-  for (let a = 0; a < 40; a++) {
-    const t = (a / 40) * Math.PI * 2;
-    b.set(465 + Math.cos(t) * 6, CY + Math.sin(t) * 6, GREEN[1]);
-  }
-  b.bar(462, CY - 1, 469, CY - 1, 2, BRASS);
+  if (id === 'armored') for (const y of [y0 + 2, y1 - 3]) for (let x = x0 + 4; x < x1 - 3; x += 6) b.set(x, y, STEEL[5]); // 鉚釘
   // 0.96 中間的鐵板走道（從平車走到駕駛室）：兩邊一條暗的邊、低低的欄杆
   b.rect(x0 + 1, CY - 17, x1 - x0 - 2, 34, OUT);
   diamondPlate(b, x0 + 2, CY - 16, x1 - x0 - 4, 32);
@@ -715,15 +744,163 @@ function cylinderBand(b, x0, x1, y0, y1, rm) {
   }
 }
 
-function locomotive(b) {
+// 圓筒上的一圈（黃銅的箍）：照圓筒的打光
+function boilerBand(b, bx, r, rm) {
+  for (let y = CY - r; y < CY + r; y++) {
+    const n = ((y + 0.5 - (CY - r)) / (2 * r) - 0.5) * 2;
+    const l = n * LY + Math.sqrt(Math.max(0, 1 - n * n)) * LZ;
+    const t = clamp((l + 0.3) / 1.25, 0, 0.999);
+    b.set(bx, y, rm[Math.floor(t * 5)]);
+    b.set(bx + 1, y, rm[Math.max(0, Math.floor(t * 5) - 1)]);
+  }
+}
+
+// 蒸汽的鍋爐（舊蒸汽、工程、破障；輕便的細一點）：汽缸、鍋爐、汽包、砂箱、煙囪、汽笛、煙箱
+function steamBoiler(b, P, id) {
+  const r = id === 'light' ? 19 : 24;
+  for (const y of [TY + 6, TY + 82]) {
+    b.rect(594, y, 22, 9, OUT);
+    cylinderBand(b, 595, 615, y + 1, y + 8, STEEL);
+  }
+  b.rect(538, CY - r - 1, 76, 2 * r + 2, OUT);
+  cylinderBand(b, 538, 613, CY - r, CY + r, P.body);
+  for (const bx of id === 'light' ? [556, 590] : [552, 574, 596]) boilerBand(b, bx, r, BRASS);
+  b.shade(564, CY, 7.6, 7.6, [OUT]);
+  b.shade(564, CY, 7, 7, BRASS); // 汽包（黃銅）
+  b.shade(585, CY, 6.2, 6.2, [OUT]);
+  b.shade(585, CY, 5.6, 5.6, P.body); // 砂箱
+  if (id === 'light') {
+    // 1.1.0 輕便車頭：大大的漏斗形煙囪（黃銅的邊）
+    b.shade(604, CY, 9.2, 9.2, [OUT]);
+    b.shade(604, CY, 8.6, 8.6, BRASS);
+    b.shade(604, CY, 7, 7, BLACK);
+    b.shade(604, CY, 3.6, 3.6, ['#030304']);
+  } else {
+    b.shade(604, CY, 6.6, 6.6, [OUT]);
+    b.shade(604, CY, 6, 6, BLACK);
+    b.shade(604, CY, 3.2, 3.2, ['#030304']);
+    b.set(601, CY - 4, BLACK[5]);
+    b.set(602, CY - 5, BLACK[5]);
+  }
+  b.shade(545, CY - 6, 1.6, 1.6, BRASS); // 汽笛
+  // 煙箱（前面）
+  b.rect(613, CY - r + 1, 9, 2 * r - 2, OUT);
+  cylinderBand(b, 614, 621, CY - r + 2, CY + r - 2, BLACK);
+}
+
+// 1.1.0 裝甲車頭：鍋爐整個用鋼板包起來（斜的兩面、中間一條稜線），鉚釘、方形的煙囪蓋
+function armoredBoiler(b, P) {
+  const A = P.body;
+  for (const y of [TY + 5, TY + 82]) {
+    b.rect(592, y, 24, 10, OUT);
+    b.bevel(593, y + 1, 22, 8, A, 2);
+  }
+  b.rect(536, CY - 28, 86, 56, OUT);
+  for (let y = CY - 27; y < CY + 27; y++) {
+    for (let x = 537; x < 621; x++) {
+      let k = y < CY - 1 ? 4 : y > CY ? 2 : 5; // 上面朝光、下面背光、中間的稜線
+      if (y === CY - 27 || x === 537) k = 5;
+      if (y === CY + 26 || x === 620) k = 1;
+      if ((x - 537) % 21 === 0) k = 1; // 鋼板的接縫
+      if (fbm(x / 6, y / 6, 77) > 0.72) k = Math.max(0, k - 1); // 斑駁
+      b.set(x, y, A[k]);
+    }
+  }
+  for (let x = 540; x < 619; x += 5) {
+    b.set(x, CY - 25, STEEL[5]);
+    b.set(x, CY + 24, STEEL[4]);
+  }
+  for (let s = 558; s < 621; s += 21) for (let y = CY - 23; y < CY + 23; y += 5) b.set(s + 2, y, y < CY ? STEEL[5] : STEEL[3]);
+  // 方形的煙囪蓋（一條一條的縫）
+  b.rect(598, CY - 7, 14, 14, OUT);
+  b.bevel(599, CY - 6, 12, 12, STEEL, 2);
+  for (let i = 0; i < 3; i++) b.rect(601, CY - 4 + i * 3, 8, 1, '#030304');
+  b.shade(545, CY - 6, 1.6, 1.6, BRASS); // 汽笛
+}
+
+// 1.1.0 柴油車頭：長方形的引擎室（鋼板接縫）、兩個散熱風扇、前面的散熱片、小小的排氣管（不冒煙）、黃黑的警示條紋
+function dieselHood(b, P) {
+  const D = P.body;
+  for (const y of [TY + 6, TY + 82]) {
+    b.rect(594, y, 22, 9, OUT);
+    b.bevel(595, y + 1, 20, 7, BLACK, 2); // 轉向架
+  }
+  b.rect(538, CY - 24, 82, 48, OUT);
+  b.bevel(539, CY - 23, 80, 46, D, 3);
+  for (let y = CY - 22; y < CY + 22; y++) if (y === CY) for (let x = 540; x < 618; x++) b.set(x, y, D[4]); // 屋頂中間的稜
+  for (const sx of [556, 574, 592]) b.rect(sx, CY - 23, 1, 46, D[1]);
+  for (const fx of [565, 583]) {
+    b.shade(fx, CY, 9.2, 9.2, [OUT]);
+    b.shade(fx, CY, 8.4, 8.4, BLACK);
+    for (let a = 0; a < 5; a++) {
+      const t = (a / 5) * Math.PI * 2 + 0.3;
+      b.bar(fx, CY, fx + Math.cos(t) * 7, CY + Math.sin(t) * 7, 2, STEEL);
+    }
+    b.shade(fx, CY, 2.2, 2.2, STEEL);
+  }
+  for (let y = CY - 20; y < CY + 20; y += 3) b.rect(598, y, 16, 1, D[0]); // 散熱片
+  for (const ey of [CY - 13, CY + 13]) {
+    b.shade(548, ey, 3.4, 3.4, [OUT]);
+    b.shade(548, ey, 2.8, 2.8, BLACK);
+    b.set(548, ey, '#030304');
+  }
+  for (let y = CY - 23; y < CY + 23; y++) for (let x = 615; x < 619; x++) b.set(x, y, Math.floor((x + y) / 3) % 2 ? '#d8b02a' : '#1a1a1a');
+}
+
+// 1.1.0 工程車頭：北邊走道上的吊臂（桁架、黃黑條紋的尖端、垂下來的吊鉤）、底座
+function craneBoom(b) {
+  const Y = CY - 31;
+  const x0 = 542;
+  const x1 = 630;
+  b.rect(x0, Y - 5, x1 - x0, 11, OUT);
+  for (let x = x0 + 1; x < x1 - 1; x++) {
+    for (let y = Y - 4; y <= Y + 4; y++) b.set(x, y, '#0c0c0e');
+    b.set(x, Y - 4, YEL[5]);
+    b.set(x, Y - 3, YEL[3]);
+    b.set(x, Y + 3, YEL[2]);
+    b.set(x, Y + 4, YEL[1]);
+    const k = (x - x0) % 8;
+    b.set(x, Y - 3 + Math.round((k * 6) / 8), YEL[3]);
+    if (x1 - x < 10) for (let y = Y - 4; y <= Y + 4; y++) b.set(x, y, Math.floor((x + y) / 2) % 2 ? '#d8b02a' : '#1a1a1a');
+  }
+  b.shade(x0 + 2, Y, 6.6, 6.6, [OUT]);
+  b.shade(x0 + 2, Y, 6, 6, BLACK);
+  b.shade(x0 + 2, Y, 2.4, 2.4, STEEL);
+  b.bar(x1 - 4, Y + 4, x1 - 4, Y + 11, 1, STEEL);
+  b.shade(x1 - 4, Y + 13, 2.4, 2.4, STEEL);
+}
+
+// 1.1.0 破障車頭：前面一把很大的犁（生鏽的鋼板、中間的稜、鉚釘），取代排障器、緩衝器
+function plowArt(b) {
+  for (let x = 624; x < 641; x++) {
+    const half = 45 * (1 - (x - 624) / 18);
+    for (let y = Math.floor(CY - half); y <= CY + half; y++) {
+      const edge = y <= CY - half + 1 || y >= CY + half - 1 || x === 624;
+      let k = y < CY ? 4 : 2;
+      if (Math.abs(y - CY) <= 1) k = 5;
+      if (fbm(x / 4, y / 5, 313) > 0.7) k--;
+      b.set(x, y, edge ? OUT : RUST[k]);
+    }
+  }
+  for (let x = 626; x < 638; x += 3) {
+    const half = 45 * (1 - (x - 624) / 18) - 3;
+    b.set(x, Math.round(CY - half), STEEL[5]);
+    b.set(x, Math.round(CY + half), STEEL[3]);
+  }
+}
+
+function locomotive(b, id = 'steam') {
+  const P = LOCO_ART[id] ?? LOCO_ART.steam;
+  const BODY = P.body;
   // 駕駛室
   const cx0 = 488;
   const cx1 = 538;
   b.rect(cx0, TY + 8, cx1 - cx0, 80, OUT);
   diamondPlate(b, cx0 + 4, TY + 12, 40, 72);
-  for (const [x, y, w, h] of [[cx0 + 1, TY + 9, cx1 - cx0 - 2, 4], [cx0 + 1, TY + 83, cx1 - cx0 - 2, 4]]) b.bevel(x, y, w, h, GREEN, 3);
-  b.bevel(cx0 + 1, TY + 9, 4, 22, GREEN, 3);
-  b.bevel(cx0 + 1, TY + 65, 4, 22, GREEN, 3);
+  for (const [x, y, w, h] of [[cx0 + 1, TY + 9, cx1 - cx0 - 2, 4], [cx0 + 1, TY + 83, cx1 - cx0 - 2, 4]]) b.bevel(x, y, w, h, BODY, 3);
+  b.bevel(cx0 + 1, TY + 9, 4, 22, BODY, 3);
+  b.bevel(cx0 + 1, TY + 65, 4, 22, BODY, 3);
+  if (id === 'armored') for (const y of [TY + 10, TY + 85]) for (let x = cx0 + 3; x < cx1 - 3; x += 5) b.set(x, y, STEEL[5]); // 鉚釘
   aoBelow(b, cx0 + 5, cx1 - 6, TY + 13, 4, 0.5);
   // 0.96 上下兩邊的鐵門（駕駛室的第 43、44 格）：門框、門洞（鐵板照拆了幾片另外畫）
   for (const y of [TY + 4, TY + 80]) {
@@ -751,9 +928,11 @@ function locomotive(b) {
   b.bar(528, CY - 12, 519, CY - 18, 2, BRASS);
   b.rect(494, TY + 16, 8, 7, OUT);
   b.bevel(495, TY + 17, 6, 5, ramp('#5a3a24', 5), 2); // 座位
-  b.bar(498, CY + 26, 512, CY + 18, 2, WOOD); // 鏟子
-  b.rect(511, CY + 15, 5, 5, STEEL[2]);
-  for (let i = 0; i < 6; i++) b.shade(495 + i * 3, CY + 30 + (i % 2), 1.4, 1.2, COAL);
+  if (id !== 'diesel') {
+    b.bar(498, CY + 26, 512, CY + 18, 2, WOOD); // 鏟子
+    b.rect(511, CY + 15, 5, 5, STEEL[2]);
+    for (let i = 0; i < 6; i++) b.shade(495 + i * 3, CY + 30 + (i % 2), 1.4, 1.2, COAL);
+  }
   // 走道（鍋爐兩邊）
   for (const y of [TY + 14, TY + 72]) {
     b.rect(538, y - 1, 80, 12, OUT);
@@ -763,53 +942,32 @@ function locomotive(b) {
       b.set(x, ry, STEEL[5]);
     }
   }
-  // 汽缸（前面兩邊凸出來）
-  for (const y of [TY + 6, TY + 82]) {
-    b.rect(594, y, 22, 9, OUT);
-    cylinderBand(b, 595, 615, y + 1, y + 8, STEEL);
-  }
-  // 鍋爐
-  b.rect(538, CY - 25, 76, 50, OUT);
-  cylinderBand(b, 538, 613, CY - 24, CY + 24, GREEN);
-  for (const bx of [552, 574, 596]) {
-    for (let y = CY - 24; y < CY + 24; y++) {
-      const n = ((y + 0.5 - (CY - 24)) / 48 - 0.5) * 2;
-      const l = n * LY + Math.sqrt(Math.max(0, 1 - n * n)) * LZ;
-      const t = clamp((l + 0.3) / 1.25, 0, 0.999);
-      b.set(bx, y, BRASS[Math.floor(t * 5)]);
-      b.set(bx + 1, y, BRASS[Math.max(0, Math.floor(t * 5) - 1)]);
-    }
-  }
-  b.shade(564, CY, 7.6, 7.6, [OUT]);
-  b.shade(564, CY, 7, 7, BRASS); // 汽包（黃銅）
-  b.shade(585, CY, 6.2, 6.2, [OUT]);
-  b.shade(585, CY, 5.6, 5.6, GREEN); // 砂箱
-  // 煙囪
-  b.shade(604, CY, 6.6, 6.6, [OUT]);
-  b.shade(604, CY, 6, 6, BLACK);
-  b.shade(604, CY, 3.2, 3.2, ['#030304']);
-  b.set(601, CY - 4, BLACK[5]);
-  b.set(602, CY - 5, BLACK[5]);
-  b.shade(545, CY - 6, 1.6, 1.6, BRASS); // 汽笛
-  // 煙箱（前面）
-  b.rect(613, CY - 23, 9, 46, OUT);
-  cylinderBand(b, 614, 621, CY - 22, CY + 22, BLACK);
-  // 前面的樑（紅）、緩衝器、大燈、排障器
+  if (id === 'diesel') dieselHood(b, P);
+  else if (id === 'armored') armoredBoiler(b, P);
+  else steamBoiler(b, P, id);
+  // 前面的樑、緩衝器、大燈、排障器（1.1.0 破障車頭：大犁）
   b.rect(621, TY + 6, 7, 84, OUT);
-  b.bevel(622, TY + 7, 5, 82, ramp('#8a2a22', 5), 2);
-  buffer(b, 629, TY + 16);
-  buffer(b, 629, TY + 80);
+  b.bevel(622, TY + 7, 5, 82, P.beam, 2);
+  if (id === 'diesel') for (let y = TY + 7; y < TY + 89; y++) for (let x = 622; x < 627; x++) if (Math.floor((x + y) / 3) % 2) b.set(x, y, '#d8b02a');
+  if (id !== 'plow') {
+    buffer(b, 629, TY + 16);
+    buffer(b, 629, TY + 80);
+  }
   b.rect(614, CY - 4, 8, 8, OUT);
   b.bevel(615, CY - 3, 6, 6, BLACK, 2);
   b.shade(620, CY, 2.2, 2.2, ['#d8c890', '#fff4c8', '#ffffff']);
-  for (let x = 628; x < 640; x++) {
-    const half = 34 * (1 - (x - 628) / 15);
-    for (let y = Math.floor(CY - half); y <= CY + half; y++) {
-      const edge = y <= CY - half + 1 || y >= CY + half - 1;
-      const slat = Math.floor((Math.abs(y - CY) + (x - 628) * 1.5) / 3) % 2;
-      b.set(x, y, edge ? OUT : slat ? '#7a2620' : '#b03c30');
+  if (id === 'plow') plowArt(b);
+  else {
+    for (let x = 628; x < 640; x++) {
+      const half = 34 * (1 - (x - 628) / 15);
+      for (let y = Math.floor(CY - half); y <= CY + half; y++) {
+        const edge = y <= CY - half + 1 || y >= CY + half - 1;
+        const slat = Math.floor((Math.abs(y - CY) + (x - 628) * 1.5) / 3) % 2;
+        b.set(x, y, edge ? OUT : slat ? P.slat[0] : P.slat[1]);
+      }
     }
   }
+  if (id === 'crane') craneBoom(b);
 }
 
 function blood(b, cx, cy, r, seed) {
@@ -1728,8 +1886,8 @@ function xcarArt(b, c) {
   if (c.type === 'armor') for (const y of [TY + 7, TY + 88]) for (let x = x0 + 6; x < x1 - 4; x += 8) b.set(x, y, STEEL[5]); // 0.99 鉚釘
 }
 
-// lay：這一趟的火車（0.98 加掛的車廂接在平車前面，煤水車、車頭往前移）
-function trainLayer(b, lay = LAY0) {
+// lay：這一趟的火車（0.98 加掛的車廂接在平車前面，煤水車、車頭往前移）；loco：1.1.0 哪一種車頭
+function trainLayer(b, lay = LAY0, loco = 'steam') {
   trainShadowArt(b, lay);
   livingWagon(b);
   gangwayArt(b, lx(CARS.gapA.x), lx(CARS.gapA.x + 1), true);
@@ -1742,9 +1900,9 @@ function trainLayer(b, lay = LAY0) {
   }
   const ox = b.ox;
   b.ox = ox + lay.fx * T16;
-  tender(b);
+  tender(b, loco);
   gangwayArt(b, lx(CARS.gapC.x), lx(CARS.gapC.x + 1), true); // 0.96 煤水車 → 駕駛室
-  locomotive(b);
+  locomotive(b, loco);
   b.ox = ox;
 }
 
@@ -1897,11 +2055,12 @@ export function buildTrainArt(world) {
   const b = new Buf(W, H);
   const driving = Boolean(world.zm?.train?.drive);
   const lay = layOf(world); // 0.98 加掛的車廂
-  const chimney = { x: CHIMNEY.x + lay.fx * T16, y: CHIMNEY.y };
+  const loco = locoId(world.zm?.train?.run?.loco); // 1.1.0 車頭
+  const chimney = locoOf(world.zm?.train?.run).smoke === false ? null : { x: CHIMNEY.x + lay.fx * T16, y: CHIMNEY.y }; // 柴油車頭沒有煙囪
   if (driving) {
     b.ox = TRAIN_DX;
     b.oy = TRAIN_DY;
-    trainLayer(b, lay);
+    trainLayer(b, lay, loco);
     return {
       canvas: toCanvas(b),
       ground: driveGround(H),
@@ -1914,7 +2073,7 @@ export function buildTrainArt(world) {
   if (world.zm?.train?.shop) tradeCart(b); // 0.81 商人
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;
-  trainLayer(b, lay);
+  trainLayer(b, lay, loco);
   b.ox = 0;
   b.oy = 0;
   const canvas = toCanvas(b);

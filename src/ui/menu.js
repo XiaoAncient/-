@@ -1,6 +1,7 @@
 import { MAPS } from '../data/maps.js';
 import { ipLabel } from '../net/protocol.js';
 import { DIFFS, HEIST_MAPS, HEIST_LAYOUTS, XP } from '../data/heist.js';
+import { LOCOS, LOCO_IDS, hasLoco } from '../data/trainmeta.js';
 
 const MAP_NAME = Object.fromEntries(Object.values(MAPS).map((d) => [d.id, d.name]));
 // 0.73：伺服器的房間屬於哪一個模式（每個模式的畫面只列自己的房間）
@@ -293,7 +294,7 @@ export class Menu {
 
   // 房間的大廳：誰在、誰準備好了；準備好、（房主）開始、離開
   // extra：大廳裡多放的東西（組隊房間的裝備保險，main.js 做的）
-  setLobby(l, extra = null, heistLevel = 0) {
+  setLobby(l, extra = null, heistLevel = 0, trainLocos = []) {
     const box = this.netBox.querySelector('.lobby-box');
     box.hidden = !l;
     for (const el of this.screens.values()) el.classList.toggle('in-lobby', Boolean(l) && el.contains(this.netBox)); // 在大廳：只顯示大廳（其他的連線、開房設定先藏起來）
@@ -352,6 +353,25 @@ export class Menu {
           b.disabled = i === l.diff || heistLevel < d.level;
           row.append(b);
         });
+      }
+    }
+    // 1.1.0 火車模式的車頭：房長在大廳選（機務段解鎖的），其他人看得到選了什麼
+    if (l.lead && MAPS[l.map]?.train && !l.squad) {
+      const L = LOCOS[l.loco] ?? LOCOS.steam;
+      add('div', 'lobby-note', `車頭：${L.name}（${L.good}；${L.bad}）${l.isHost ? '　房長可以換（機務段解鎖的）：' : ''}`);
+      if (l.isHost) {
+        const row = add('div', 'lobby-diffs');
+        for (const id of LOCO_IDS) {
+          const b = document.createElement('button');
+          const own = hasLoco(trainLocos, id);
+          b.className = 'small';
+          b.dataset.action = 'lobbyLoco';
+          b.dataset.id = id;
+          b.textContent = own ? LOCOS[id].short : `${LOCOS[id].short}（沒解鎖）`;
+          b.title = `${LOCOS[id].name}：${LOCOS[id].good}；${LOCOS[id].bad}`;
+          b.disabled = id === l.loco || !own;
+          row.append(b);
+        }
       }
     }
     if (l.isHost) btn('lobbyStart', '開始', !l.canStart);

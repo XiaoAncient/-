@@ -1,3 +1,4 @@
+import { locoOf } from './trainmeta.js'; // 1.1.0 車頭（鍋爐的血量、最多加掛幾節）
 // 火車模式（0.76，和主遊戲完全分開；企劃在 docs/火車模式企劃.md）：火車停在車站，全隊守住車廂。
 // 玩法沿用殭屍模式（src/sim/zombies.js 的 zm.train）：窗戶的木板、殭屍拆窗爬進來；
 // 但是沒有分數、牆上的槍、神秘箱、能力飲料、掉落道具、特殊回合、Boss，子彈打完就沒了，補木板要用「木板」材料。
@@ -383,19 +384,23 @@ export const BOILER = { hp: 600, x: 45, y0: TOP + 1, y1: TOP + 4, stand: 44.3, a
 export const DEPOT = { win: { cost: [15, 25], tear: [1, 1.6, 2.5], names: ['木板', '鐵網', '鋼板'] }, boiler: { cost: 30, hp: 100, max: 3 } };
 // 鍋爐的最大血量（加固過的多一點）
 export function boilerMax(run) {
-  return BOILER.hp + Math.max(0, Math.min(DEPOT.boiler.max, run?.boilerUp ?? 0)) * DEPOT.boiler.hp;
+  return Math.round(BOILER.hp * locoOf(run).boiler) + Math.max(0, Math.min(DEPOT.boiler.max, run?.boilerUp ?? 0)) * DEPOT.boiler.hp; // 1.1.0 照車頭（輕便七成、裝甲 1.5 倍…）
 }
 
 // ---------- 0.98 加掛的車廂（F 批，2026-11-20 使用者選了方案 A：火車真的變長） ----------
 // 在機廠用全隊的零件加掛（下一段路開始掛在車上）：一節一節接在平車前面，煤水車、車頭往前（右）移，地圖也跟著加寬。
 // 沒有加掛的時候，地圖、座標跟以前一模一樣。
-//   w：一節佔幾格（車廂 w - 1 格 + 前面的連接處一格）　max：最多掛幾節（舊蒸汽車頭）　fuel：每多一節燃料多燒幾成
+//   w：一節佔幾格（車廂 w - 1 格 + 前面的連接處一格）　max：最多掛幾節（1.1.0 車頭最多的：柴油；每一種見 maxCars）　fuel：每多一節燃料多燒幾成
 //   win：每一節的兩扇窗（dx：從車廂的後牆算第幾格；上面靠後、下面靠前）。一種車廂只能掛一節
 //   store 倉庫：全隊共用的置物櫃（slots 格，同種東西疊在一起），換站不會丟
 //   med 醫療（0.99）：兩張醫療床，每一站（開車的路上算前一站）每個人躺一次回 heal 成生命；工作台的簡易繃帶少用 cloth 塊布
 //   look 瞭望（0.99）：路線圖上看得到前面兩欄的站的細節（偵察：sim/trainscout.js）；晚上的視野多 night（視野的幾成）
 //   armor 裝甲（0.99）：鐵皮車廂，兩扇窗直接是鋼板（機廠升級的最高級）；車廂中間多一個砲塔座（turretSpots）
-export const XCAR = { w: 13, max: 3, fuel: 0.1, win: [{ side: 'n', dx: 3 }, { side: 's', dx: 7 }] };
+export const XCAR = { w: 13, max: 4, fuel: 0.1, win: [{ side: 'n', dx: 3 }, { side: 's', dx: 7 }] }; // 1.1.0 max：車頭最多拉得動的（柴油 4 節）；每一種車頭自己的見 maxCars
+// 1.1.0 這一趟的車頭最多加掛幾節（舊蒸汽 3、輕便 1、裝甲 2、柴油 4、工程 2、破障 3）
+export function maxCars(run) {
+  return Math.min(XCAR.max, locoOf(run).cars);
+}
 export const CAR_TYPES = {
   store: { name: '倉庫車廂', cost: 30, slots: 24, desc: '全隊共用的置物櫃（24 格：槍、藥、材料都放得下），換站不會丟' },
   med: { name: '醫療車廂', cost: 35, heal: 0.2, cloth: 1, desc: '兩張醫療床：每一站每個人可以躺一次，回兩成生命；工作台的簡易繃帶少用一塊布' },

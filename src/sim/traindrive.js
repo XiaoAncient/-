@@ -14,6 +14,8 @@ import { spawnHordeAt, aliveCount } from './zombies.js';
 import { B, boardsAt } from './tiles.js';
 import { dealDamage } from './combat.js';
 import { inTrain } from './trainloot.js';
+import { locoOf } from '../data/trainmeta.js';
+import { boilerMax } from '../data/train.js';
 
 const KICK = { name: '踹', rarity: 'common' };
 
@@ -32,6 +34,11 @@ export function driveState(run) {
   };
 }
 
+// 1.1.0 火車開多快（格/秒）：檔位 × 車頭（輕便快、裝甲和工程慢）。追不追得上還是照檔位
+export function trainSpeed(T) {
+  return gearOf(T).speed * locoOf(T?.run).speed;
+}
+
 // 這一種殭屍追不追得上火車
 export function canChase(T, type) {
   if (DRIVE.never.includes(type)) return false;
@@ -42,7 +49,7 @@ export function canChase(T, type) {
 // 還要開幾秒（照現在的檔位）
 export function driveLeft(T) {
   const D = T.drive;
-  return D ? Math.max(0, (D.dist - D.done) / gearOf(T).speed) : 0;
+  return D ? Math.max(0, (D.dist - D.done) / trainSpeed(T)) : 0;
 }
 
 // 每一步（zombies.js 的 tick）：往前開、燒燃料、出殭屍、樹枝、開到了
@@ -52,7 +59,9 @@ export function driveTick(world, dt) {
   const D = T.drive;
   const run = T.run;
   const g = gearOf(T);
-  const step = Math.min(g.speed * dt, D.dist - D.done);
+  const L = locoOf(run); // 1.1.0 車頭
+  const v = trainSpeed(T);
+  const step = Math.min(v * dt, D.dist - D.done);
   D.done += step;
   if (D.dist - D.done < 1e-6) D.done = D.dist; // 小數的誤差：最後一步就是開到了
   if (!D.crawl && g.fuel > 0) {
@@ -70,11 +79,12 @@ export function driveTick(world, dt) {
     D.spawnD -= step;
     if (D.spawnD <= 0) {
       const n = world.players.filter((p) => !p.result).length;
-      D.spawnD = (D.gap / (1 + DRIVE.per * (Math.max(2, n) - 2))) * zm.rng.range(0.7, 1.3);
-      if (aliveCount(world) < (D.cap ?? DRIVE.cap)) spawnDriver(world);
+      D.spawnD = (D.gap / (1 + DRIVE.per * (Math.max(2, n) - 2)) / (L.chase ?? 1)) * zm.rng.range(0.7, 1.3); // 1.1.0 柴油車頭很吵：追上來的多五成
+      if (aliveCount(world) < Math.round((D.cap ?? DRIVE.cap) * (L.chase ?? 1))) spawnDriver(world);
     }
   }
-  if (D.gear === 2 && !D.crawl) {
+  if (L.selfFix && run.boiler < boilerMax(run)) run.boiler = Math.min(boilerMax(run), run.boiler + L.selfFix * dt); // 1.1.0 工程車頭：開車的時候鍋爐自己慢慢修
+  if (D.gear === 2 && !D.crawl && !L.plow) { // 1.1.0 破障車頭的大犁：樹枝打不到
     D.debrisT -= dt;
     if (D.debrisT <= 0) {
       D.debrisT = DRIVE.debris.every;
@@ -84,7 +94,7 @@ export function driveTick(world, dt) {
   // 地上的屍體（車外的）也被甩在後面
   for (const e of world.entities) {
     if (!e.horde || !e.dead || e.despawn || inTrain(e, world)) continue;
-    e.x -= g.speed * dt;
+    e.x -= v * dt;
     if (e.x < 0.3) e.despawn = true;
   }
   if (D.done >= D.dist) {
@@ -129,7 +139,7 @@ function spawnDriver(world) {
 export function driveZombie(world, e, dt) {
   const T = world.zm.train;
   if (T?.phase !== 'drive' || !e.horde || e.zstate === 'in' || e.zstate === 'climb') return false;
-  const v = gearOf(T).speed;
+  const v = trainSpeed(T);
   if (e.zfall > 0) {
     e.zfall = Math.max(0, e.zfall - dt);
     drift(world, e, v * dt);
@@ -226,7 +236,7 @@ export function trainLever(world, p) {
   const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
   if (T.phase !== 'drive') return say('停車中：開車的時候才能換檔'), false;
   if (T.drive.crawl) return say('燃料燒完了：只能慢慢開'), false;
-  if (T.drive.horde) return say('屍潮：鐵軌上都是殭屍，只能慢慢開'), false;
+  if (T.drive.horde && !locoOf(T.run).plow) return say('屍潮：鐵軌上都是殭屍，只能慢慢開'), false; // 1.1.0 破障車頭的大犁推得開
   if (T.drive.leverT > world.time) return false;
   T.drive.leverT = world.time + 0.4;
   T.drive.gear = (T.drive.gear + 1) % DRIVE.gears.length;

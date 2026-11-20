@@ -2432,6 +2432,14 @@ body.ui-open #screen {
   font-weight: bold;
 }
 
+/* 1.1.0 機務段：解鎖了的車頭 */
+.hs-row .hs-own {
+  font-size: 0.8em;
+  color: #7af098;
+  min-width: 7em;
+  text-align: right;
+}
+
 /* 搶劫準備的技能樹（0.65） */
 .hs-lvl {
   display: flex;

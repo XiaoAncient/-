@@ -4,6 +4,7 @@ import { mileArrive } from './trainrun.js';
 import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
 import { PASS } from '../data/trainpass.js';
+import { locoOf } from '../data/trainmeta.js';
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
@@ -1935,7 +1936,7 @@ function tear(world, e, def, w, d, dt) {
   const n = boardsAt(world.map.getBlock(w.x, w.y));
   if (n > 0) {
     e.tearT += dt;
-    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (w.steel ? BOILER.doorTear : DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.96 駕駛室的鐵門拆得更慢；0.97 機廠升級過的窗戶（鐵網、鋼板）
+    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (w.steel ? BOILER.doorTear * (locoOf(zm.train?.run).door ?? 1) : DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.96 駕駛室的鐵門拆得更慢；0.97 機廠升級過的窗戶（鐵網、鋼板）
       e.tearT = 0;
       const left = Math.max(0, n - (def.tear ?? 1)); // 重屍一次拆兩片
       world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);
@@ -2662,7 +2663,7 @@ function boilerRepair(world, p, dt) {
   if (p.zrepairT < R.every) return;
   p.zrepairT = 0;
   T.run.parts -= R.parts;
-  T.run.boiler = Math.min(boilerMax(T.run), T.run.boiler + R.hp);
+  T.run.boiler = Math.min(boilerMax(T.run), T.run.boiler + R.hp * (locoOf(T.run).fix ?? 1)); // 1.1.0 工程車頭：一次修兩倍
   world.events.push({ type: 'tfix', id: p.id, hp: T.run.boiler / boilerMax(T.run) });
 }
 
@@ -2895,7 +2896,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   const depot = Boolean(zm?.train && zm.train.station?.type === 'depot' && zm.train.phase !== 'drive'); // 0.97 在機廠
   if (zm?.train && x === layOf(world).boiler && y >= BOILER.y0 && y <= BOILER.y1 && zm.train.run.boiler !== undefined) {
     if (depot) return { kind: 'tboilup', x, y, lv: zm.train.run.boilerUp ?? 0, cost: DEPOT.boiler.cost, parts: zm.train.run.parts ?? 0, max: boilerMax(zm.train.run) }; // 0.97 機廠：加固鍋爐
-    return { kind: 'tboiler', x, y, hp: zm.train.run.boiler, max: boilerMax(zm.train.run), parts: zm.train.run.parts ?? 0 }; // 0.96 鍋爐（按住 E 修）
+    return { kind: 'tboiler', x, y, hp: zm.train.run.boiler, max: boilerMax(zm.train.run), parts: zm.train.run.parts ?? 0, add: BOILER.repair.hp * (locoOf(zm.train.run).fix ?? 1) }; // 0.96 鍋爐（按住 E 修）；1.1.0 add：一次修多少（工程車頭兩倍）
   }
   if (depot && b >= B.BOARDS_0 && b <= B.BOARDS_6) {
     const w = zm.windows.find((q) => q.x === x && q.y === y);
@@ -2904,7 +2905,7 @@ export function zombieTargetAt(world, p, x, y, b) {
       return { kind: 'twinup', x, y, wi: w.wi, lv, cost: DEPOT.win.cost[lv] ?? 0, parts: zm.train.run.parts ?? 0 }; // 0.97 機廠：升級窗戶
     }
   }
-  if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) }; // 0.78 火車模式：換檔的拉桿
+  if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) && !locoOf(zm.train.run).plow }; // 0.78 火車模式：換檔的拉桿（1.1.0 破障車頭：屍潮也能換）
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0, steel: Boolean(zm?.train && zm.windows.some((w) => w.steel && w.x === x && w.y === y)) }; // 0.96 steel：駕駛室的鐵門
   if (b === B.WALLBUY) {
     const i = WALL_BUYS.findIndex((g) => g.x === x && g.y === y);

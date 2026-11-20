@@ -10,6 +10,7 @@ import { lootTick, inTrain } from './trainloot.js';
 import { eventChoice, optionOk, startBonusVote } from './trainevent.js';
 import { passOut, cleanPass, fuelMul } from './trainpass.js';
 import { storeOut } from './traincars.js';
+import { locoId, locoOf } from '../data/trainmeta.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -22,10 +23,21 @@ import { storeOut } from './traincars.js';
 //   0.78 開車：倒數完先換到「開車」的世界（run.drive = { to 開去哪一站, cost 這段路中速燒幾燃料, gear 檔位 }，phase drive），
 //     開到了再換到下一站的世界。燃料在開車的時候照檔位慢慢燒（可以有小數），燒完了只能慢慢開（霧多追近）。見 sim/traindrive.js
 
-export function newRun(seed) {
+export function newRun(seed, loco = 'steam') {
   // 0.80：parts 零件、tammo 砲塔彈藥箱、turret 平車上的砲塔（{ lv, hp, ammo }；還沒蓋：null）
   // 0.89：mats 全隊的材料庫（{ nail: 2, … }，見 data/trainmelee.js）
-  return { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [] }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
+  const run = { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [], loco: locoId(loco) }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級；1.1.0 loco：車頭
+  run.boiler = boilerMax(run);
+  return run;
+}
+
+// 1.1.0 這一趟開哪一個車頭（房長在大廳選的；開始的時候、第一站）：鍋爐的血量照車頭算
+export function setLoco(world, id) {
+  const T = world.zm?.train;
+  if (!T || (T.run.station ?? 0) !== 0 || T.run.drive) return false;
+  T.run.loco = locoId(id);
+  T.run.boiler = boilerMax(T.run);
+  return true;
 }
 
 // 這一站的世界用的種子
@@ -138,7 +150,7 @@ export function fightOf(run) {
   const arrive = st.type === 'fight'; // 0.92 車站：進站的聲音引來一波（清完下車搜）
   const diff = (end ? [base + 1, base + 2, base + 2, base + 3] : arrive ? [base + 1] : [base, base + 1, base + 2]).map((d) => d + extra);
   const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1) * (isNight(run.col, st.type) ? NIGHT.count : 1); // 0.84 晚上多兩成
-  const count = (end ? [10, 12, 14, 16] : arrive ? [TM.arrive] : TM.count).map((n) => Math.max(1, Math.round(n * mul)));
+  const count = (end ? [10, 12, 14, 16] : arrive ? [TM.arrive * (locoOf(run).arrive ?? 1)] : TM.count).map((n) => Math.max(1, Math.round(n * mul))); // 1.1.0 柴油車頭不冒煙：車站引來的少一點
   return { waves: diff.length, diff, count };
 }
 
@@ -161,8 +173,9 @@ export function cleanRun(r) {
   // 0.89 全隊的材料庫
   out.mats = cleanMats(r.mats);
   out.pass = cleanPass(r.pass); // 0.94 車上的乘客
+  out.loco = locoId(r.loco); // 1.1.0 車頭（鍋爐的上限照它算：要在 boiler 前面）
   out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
-  out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 16).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
+  out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
   out.cars = cleanCars(r.cars); // 0.98 加掛的車廂
   out.beds = Array.isArray(r.beds) ? r.beds.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 0.99 醫療床躺過的人
@@ -207,6 +220,7 @@ export function publicRun(run) {
     cars: [...(run.cars ?? [])], // 0.98 加掛的車廂（置物櫃裡的東西不送：storeOut 另外帶）
     beds: [...(run.beds ?? [])], // 0.99 醫療床：這一站躺過的人（名字）
     turret2: run.turret2 ? { ...run.turret2 } : null, // 0.99 裝甲車廂的砲塔
+    loco: locoId(run.loco), // 1.1.0 車頭
   };
 }
 
@@ -297,7 +311,7 @@ export function trainPhaseTick(world, dt) {
       const out = world.players.filter((p) => !p.dead && !p.result && !inTrain(p, world)).length;
       if (out > 0) {
         T.loot.waiting = out;
-        T.timer = LOOT_STATION.depart;
+        T.timer = LOOT_STATION.depart * (locoOf(T.run).depart ?? 1);
         return;
       }
       T.loot.waiting = 0;
@@ -337,7 +351,7 @@ export function trainPhaseTick(world, dt) {
   // 開一站霧也前進一站（最多追到火車這一站）。燃料在開車的時候才燒（0.78：照檔位；crawl：中速開不到，會沒燃料）
   run.mist = Math.min(run.col + 1, run.mist + 1);
   T.phase = 'depart';
-  T.timer = T.loot ? LOOT_STATION.depart : ROUTE.depart;
+  T.timer = (T.loot ? LOOT_STATION.depart : ROUTE.depart) * (locoOf(T.run).depart ?? 1); // 1.1.0 柴油車頭起步快：倒數少一半
   const need = Math.round(o.cost * fuelMul(world) * 10) / 10; // 0.94 乘客多燒的燃料
   world.events.push({ type: 'tvoted', c, u: same, cost: need, crawl: run.fuel < need - 1e-6, ...(T.loot ? { loot: true } : {}) });
   if (T.loot) world.events.push({ type: 'twhistle', go: true }); // 搜刮站：汽笛長鳴，快上車

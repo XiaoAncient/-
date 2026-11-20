@@ -31,7 +31,8 @@ import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
 import { tmEncodeAct, tmEncodeHold, tmEncodeDown, tmEncodeFull } from '../sim/trainmelee.js';
 import { passEncode, passEncodeList } from '../sim/trainpass.js';
-import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec, trainIntroStart, trainIntroDone, trainIntroWait } from '../sim/trainrun.js';
+import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec, trainIntroStart, trainIntroDone, trainIntroWait, setLoco } from '../sim/trainrun.js';
+import { hasLoco, locoId, cleanLocos } from '../data/trainmeta.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
@@ -256,7 +257,7 @@ export class GameHost {
     }
     const playing = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
     if (playing >= maxPlayers(this.world)) return this.kick(sess, `房間滿了（最多 ${maxPlayers(this.world)} 人）`);
-    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined, tal: msg.tal ?? undefined }; // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）；tal：1.0.0 火車模式的天賦（addPlayer → cleanTal 檢查）
+    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined, tal: msg.tal ?? undefined, locos: msg.locos ?? undefined }; // 1.1.0 locos：解鎖的車頭（房長的才有用：大廳選車頭） // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）；tal：1.0.0 火車模式的天賦（addPlayer → cleanTal 檢查）
     sess.isHost = this.hostKey !== null && msg.hostKey === this.hostKey; // 開房的那台電腦（大廳按開始、殭屍模式的加班測試）
     // 組隊死掉的人回到這一局（0.63）：帶著回隊證，和還活著的隊友同一隊、出生在隊友旁邊
     if (this.squads && this.phase !== 'lobby' && msg.rejoin !== undefined) return this.rejoin(sess, join, msg.rejoin);
@@ -413,6 +414,13 @@ export class GameHost {
         if (this.phase === 'lobby') this.startRaid();
         else if (sess.squad) this.startSquad();
       }
+    } else if (msg.t === 'loco') {
+      // 1.1.0 火車模式的車頭：房長在大廳選（要是他解鎖了的；開始之後不能改）。locos：在大廳的時候去機務段解鎖了新的（跟 hello 一樣是他自己的存檔）
+      if (Array.isArray(msg.locos) && sess.join && this.phase === 'lobby') sess.join.locos = cleanLocos(msg.locos);
+      if (this.world.zm?.train && this.phase === 'lobby' && this.isLeader(sess) && hasLoco(sess.join?.locos, msg.id)) {
+        this.loco = locoId(msg.id);
+        this.lobbyDirty = true;
+      }
     } else if (msg.t === 'diff') {
       // 搶劫模式的難度（0.67）：房長在大廳選（開始之後不能改）
       if (this.world.hs && this.phase === 'lobby' && this.isLeader(sess)) {
@@ -444,6 +452,12 @@ export class GameHost {
   // 可以按開始的人：隊長（第一個進來的；leaderMode），或帶著房主密碼的人
   isLeader(sess) {
     return this.leaderMode ? this.lobbySessions()[0] === sess : sess.isHost === true;
+  }
+
+  // 1.1.0 火車模式這一趟的車頭：房長選的（房長換人了，新的房長沒解鎖這一個：舊蒸汽）
+  trainLoco() {
+    const lead = this.lobbySessions().find((s) => this.isLeader(s));
+    return lead && hasLoco(lead.join?.locos, this.loco) ? locoId(this.loco) : 'steam';
   }
 
   // 組隊：這一局快結束了，不能開始（等下一局）
@@ -517,6 +531,7 @@ export class GameHost {
     if (this.phase !== 'lobby') return;
     this.phase = 'raid';
     this.autoT = 0;
+    if (this.world.zm?.train) setLoco(this.world, this.trainLoco()); // 1.1.0 房長選的車頭（鍋爐的血量；歡迎訊息的 run 帶著它，加入的人畫一樣的車頭）
     for (const s of this.lobbySessions()) this.spawn(s, s.join);
     if (this.world.zm?.train) trainIntroStart(this.world); // 0.93 火車模式：先看玩法介紹，大家都看完第一波才開始倒數
   }
@@ -559,6 +574,7 @@ export class GameHost {
         countdown: this.autoT > 0 ? Math.ceil(this.autoT) : 0,
         mode: this.mode,
         diff: this.world.hs ? this.world.hs.diff : undefined, // 搶劫模式的難度（0.67）
+        loco: this.world.zm?.train ? this.trainLoco() : undefined, // 1.1.0 火車模式的車頭（房長選的）
         need: this.minPlayers() > 1 ? this.minPlayers() : undefined, // 火車模式（0.76）：至少要幾個人
         map: this.mapId,
       });
@@ -989,7 +1005,7 @@ function encodeZombies(world) {
       // 0.96 鍋爐的血量
       Math.round(zm.train.run.boiler ?? 0),
       // 0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
-      [zm.train.run.boilerUp ?? 0, (zm.train.run.winLv ?? []).slice(0, 16)],
+      [zm.train.run.boilerUp ?? 0, (zm.train.run.winLv ?? []).slice(0, 24)], // 1.1.0 柴油車頭加掛 4 節：17 扇窗
       // 0.98 加掛的車廂（CAR_IDS 的第幾種；在機廠剛買的也在裡面）
       (zm.train.run.cars ?? []).map((t) => CAR_IDS.indexOf(t)),
       // 0.99.1 這一趟遇過的事件（事件站選完才加進去：瞭望車廂偵察下一站的事件）

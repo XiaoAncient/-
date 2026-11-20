@@ -4,7 +4,7 @@ import { makeItem } from './inventory.js';
 import { cleanUpgrades, upgradeBonus } from '../data/upgrades.js';
 import { isFree, FREE_STACKS } from './stash.js';
 import { cleanHeistSave } from '../data/heist.js';
-import { cleanTal } from '../data/trainmeta.js';
+import { cleanTal, cleanLocos } from '../data/trainmeta.js';
 
 // 玩家的存檔（純資料，存在每個人自己電腦的「文件\霧嵐林場\存檔」）：
 //   money 錢、stash 倉庫、loadout 身上的裝備、stats 戰績、trader 商人的貨、inRaid 是不是在一局裡、upgrades 安全屋升級的等級
@@ -120,7 +120,7 @@ export function sanitizeProfile(raw) {
 // 0.96 火車模式的存檔：里程、跑了幾趟、通關幾次（和主遊戲分開）
 export function cleanTrainSave(t) {
   const o = isObj(t) ? t : {};
-  return { miles: int(o.miles, 0, 1e7, 0), runs: int(o.runs, 0, 1e7, 0), cleared: int(o.cleared, 0, 1e7, 0), lastSeed: int(o.lastSeed, -1, 0xffffffff, -1), wonSeed: int(o.wonSeed, -1, 0xffffffff, -1), tal: cleanTal(o.tal) }; // 0.97.1 lastSeed、wonSeed：最後算過的那一趟；1.0.0 tal：機務段的天賦
+  return { miles: int(o.miles, 0, 1e7, 0), runs: int(o.runs, 0, 1e7, 0), cleared: int(o.cleared, 0, 1e7, 0), lastSeed: int(o.lastSeed, -1, 0xffffffff, -1), wonSeed: int(o.wonSeed, -1, 0xffffffff, -1), tal: cleanTal(o.tal), locos: cleanLocos(o.locos) }; // 0.97.1 lastSeed、wonSeed：最後算過的那一趟；1.0.0 tal：機務段的天賦；1.1.0 locos：解鎖的車頭
 }
 
 // 商人的貨：[{ id, n, price }]

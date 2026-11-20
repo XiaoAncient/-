@@ -4,7 +4,8 @@ import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
 import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView } from '../data/train.js';
-import { gearOf } from '../sim/traindrive.js';
+import { trainSpeed } from '../sim/traindrive.js';
+import { locoOf } from '../data/trainmeta.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
 const LASER_STOP = Uint8Array.from(BULLETPROOF, (v, i) => (i === B.BARRIER || i === B.BARRIER_DMG || i === B.PLANTER || i === B.TELLER ? 0 : v));
@@ -2306,11 +2307,10 @@ export class Renderer {
     const T = world.zm?.train;
     const D = T?.drive;
     if (!D) return;
-    const g = gearOf(T);
     const target = D.done * TILE;
     if (this.driveScroll === null || Math.abs(target - this.driveScroll) > 48) this.driveScroll = target;
     else {
-      if (!world.zm.over && T.phase === 'drive') this.driveScroll += g.speed * TILE * Math.min(0.1, frameDt);
+      if (!world.zm.over && T.phase === 'drive') this.driveScroll += trainSpeed(T) * TILE * Math.min(0.1, frameDt); // 1.1.0 照車頭
       this.driveScroll += (target - this.driveScroll) * Math.min(1, 3 * frameDt);
     }
     const strip = this.trainArt.ground[D.crawl ? 0 : Math.max(0, Math.min(2, D.gear))];
@@ -2331,16 +2331,16 @@ export class Renderer {
     const T = world.zm?.train;
     if (!T?.drive) return;
     const dt = Math.min(0.1, frameDt);
-    const g = gearOf(T);
+    const sp = trainSpeed(T); // 1.1.0 照車頭
     const going = T.phase === 'drive' && !world.zm.over;
     this.puffT -= dt;
-    if (going && this.puffT <= 0 && this.trainPuffs.length < 80) {
-      this.puffT = 0.5 / Math.sqrt(g.speed);
+    if (going && this.puffT <= 0 && this.trainPuffs.length < 80 && locoOf(T.run).smoke !== false) { // 1.1.0 柴油車頭不冒煙
+      this.puffT = 0.5 / Math.sqrt(sp);
       const C = this.trainArt.chimney ?? CHIMNEY; // 0.98 加掛了車廂：跟著車頭往前移
       this.trainPuffs.push({ x: C.x + Math.random() * 3, y: C.y + (Math.random() - 0.5) * 4, r: 4, age: 0, life: 2.2 + Math.random() * 0.8, vy: (Math.random() - 0.5) * 10, tone: 40 + Math.floor(Math.random() * 30) });
     }
     const ctx = this.ctx;
-    const vx = -(going ? g.speed : 0) * TILE * 0.85 - 6;
+    const vx = -(going ? sp : 0) * TILE * 0.85 - 6;
     ctx.save();
     for (const q of this.trainPuffs) {
       q.age += dt;
