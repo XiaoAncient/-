@@ -9,7 +9,7 @@
 import { PASS, PASS_TYPES, PASS_IDS, PASS_STATES } from '../data/trainpass.js';
 import { MELEE, WEAPONS } from '../data/items.js';
 import { NOISE } from '../config.js';
-import { ROUTE, LOOT_DOOR, TOP, MILES, MILE_KINDS } from '../data/train.js';
+import { ROUTE, LOOT_DOOR, TOP, MILES, MILE_KINDS, CARS, BOILER } from '../data/train.js';
 import { Rng } from './rng.js';
 import { addEntity, combatant } from './entity.js';
 import { makeItem } from './inventory.js';
@@ -259,8 +259,8 @@ function hunterTick(world, e) {
 
 // 離火車（生活車廂、平車）幾格內
 function nearTrain(z, r) {
-  const x0 = 10 - r;
-  const x1 = 36 + r;
+  const x0 = CARS.living.x0 - r;
+  const x1 = BOILER.x + r; // 0.97.1：到駕駛室
   return z.x >= x0 && z.x <= x1 && z.y >= TOP - r && z.y <= TOP + 6 + r;
 }
 

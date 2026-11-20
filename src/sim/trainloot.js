@@ -5,7 +5,7 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
-import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES } from '../data/train.js';
+import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, BOILER } from '../data/train.js';
 import { B } from './tiles.js';
 const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
 import { makeBlind, bigMap } from './trainblind.js';
@@ -18,7 +18,7 @@ import { spawnHordeAt, aliveCount, pickType } from './zombies.js';
 
 // 在不在車上（生活車廂、平車的範圍）
 export function inTrain(e) {
-  return e.x >= CARS.living.x0 && e.x < CARS.flat.x1 + 1 && e.y >= TOP && e.y < TOP + 6;
+  return e.x >= CARS.living.x0 && e.x < BOILER.x && e.y >= TOP && e.y < TOP + 6; // 0.97.1：煤水車的走道、駕駛室也算（之前到平車為止）
 }
 
 // 搜刮站的箱子：[x, y, 種類]（0.86：地圖產生的時候決定，mapgen_loot.js）

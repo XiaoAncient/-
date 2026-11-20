@@ -455,6 +455,7 @@ function interrupt(world, z) {
   const now = world.time;
   z.bite = null;
   z.tbite = null;
+  z.bbite = null; // 0.97.1 打鍋爐打到一半的也打斷
   if (z.grabW) {
     z.grabW = null;
     z.grabReady = Math.max(z.grabReady ?? 0, now + 1.2);

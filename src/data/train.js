@@ -51,7 +51,7 @@ export const TRAIN_PROPS = [
 ];
 
 // 0.78 平車前面的拉桿（用鋼索連到車頭）：開車的時候按 E 換檔（停車的時候沒用）
-export const LEVER = { x: 34, y: TOP + 2 };
+export const LEVER = { x: 34, y: TOP + 1 }; // 0.97.1：移到上面一格（不擋往煤水車、駕駛室的走道）
 
 // 玩家出生的地方：生活車廂中間
 export const TRAIN_SPAWNS = [

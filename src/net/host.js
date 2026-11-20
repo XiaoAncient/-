@@ -1059,7 +1059,7 @@ export function encodeEntity(e, now = 0) {
     if (e.type && e.type !== 'scav') o.t = e.type;
     if (e.tpass) o.tp = passEncode(e); // 0.94 火車模式的乘客：種類、狀態、帶他的人、到第幾站下車
     if (e.marked) o.tg = 1; // 0.72 被標記了
-    if (e.bite || e.tbite) o.bt = r3((e.bite ?? e.tbite).t); // tbite：在打機槍塔（動作一樣）
+    if (e.bite || e.tbite || e.bbite) o.bt = r3((e.bite ?? e.tbite ?? e.bbite).t); // tbite：在打機槍塔（動作一樣）；0.97.1 bbite：在打鍋爐
     if (e.charge) o.cs = { windup: 1, run: 2, stun: 3 }[e.charge.phase] ?? 4; // 巨熊衝撞的階段（畫面用）
     if (e.spitW) o.sp = 1; // 吐酸屍準備吐（畫面用）
     if (e.leapS) o.lp = e.leapS.phase === 'windup' ? 1 : e.leapS.phase === 'air' ? 2 : 3; // 跳屍：蹲低、在空中、落地

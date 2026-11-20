@@ -1043,8 +1043,15 @@ function showZombieEnd() {
     const won = zm.over ? zm.over.won === true : zm.overWon === 1;
     if (profile && !params.has('autotest')) {
       profile.train ??= { miles: 0, runs: 0, cleared: 0 };
-      profile.train.runs++;
-      if (won) profile.train.cleared++;
+      const seed = world.zm.train.run?.seed ?? -1; // 0.97.1 同一趟只算一次（斷線再回來不會多算）
+      if (profile.train.lastSeed !== seed) {
+        profile.train.lastSeed = seed;
+        profile.train.runs++;
+      }
+      if (won && profile.train.wonSeed !== seed) {
+        profile.train.wonSeed = seed;
+        profile.train.cleared++;
+      }
       saveProfile();
     }
     const got = trainMilesSeed === world.zm.train.run?.seed ? trainMiles : 0; // 這一趟的（沒拿到：0）

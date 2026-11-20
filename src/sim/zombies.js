@@ -455,7 +455,8 @@ function trainBoss(world, type) {
   const T = zm.train;
   const def = ENEMIES[type];
   const live = world.players.filter((p) => !p.dead && !p.result);
-  const w = zm.windows[zm.rng.int(0, zm.windows.length - 1)];
+  const wins = zm.windows.filter((q) => !q.steel); // 0.97.1 Boss 不從駕駛室的鐵門進來
+  const w = wins[zm.rng.int(0, wins.length - 1)];
   const list = T.sources[w.side] ?? [];
   const far = list.filter((c) => !live.some((p) => Math.hypot(p.x - c.x - 0.5, p.y - c.y - 0.5) < 10));
   const pool = far.length ? far : list;
@@ -1803,6 +1804,7 @@ export function updateZombie(world, e, dt) {
     if (e.grab) releaseGrab(world, e, def); // 抓著、勾著人的：放開
     if (e.hook) releaseHook(world, e, def);
     e.bite = null;
+    e.bbite = null; // 0.97.1 打鍋爐打到一半的也停
     e.moveSpeed = 0;
     return;
   }
@@ -1830,6 +1832,7 @@ export function updateZombie(world, e, dt) {
     }
     if (e.grab) return holdGrab(world, e, def, dt);
     let t = nearestStanding(world, e);
+    if (e.bbite && zm.train && hitBoiler(world, e, def, t, dt)) return; // 0.97.1 打鍋爐打到一半：先做完（不會中途撲、抓、吐）
     if (zm.sp === 'silent' && !e.zboss && !e.ot) listen(world, e); // 靜音回合：一直在聽（動作做到一半也聽得到）
     if (zm.sp === 'silent' && !e.zboss && !e.ot && busy(e)) {
       // 靜音回合、動作做到一半（撲、勾、打機槍塔…）：照原本在追的人（沒有就不追人），不會因為動作中就突然看得到最近的人
@@ -1863,8 +1866,9 @@ export function updateZombie(world, e, dt) {
       summon(world, e, def, dt);
       if (def.summon.keep && keepAway(world, e, def, t, dt)) return;
     }
+    const rush = Boolean(zm.train) && BOILER.rush.includes(e.type); // 0.97.1 直衝鍋爐的重屍：不理機槍塔
+    if (!e.zboss && !e.ot && !rush && hitTurret(world, e, def, t, dt)) return; // 旁邊的機槍塔比人近：先打機槍塔（Boss 不理）
     if (zm.train && hitBoiler(world, e, def, t, dt)) return; // 0.96 火車模式：附近沒人就去打鍋爐（重屍、Boss 直衝）
-    if (!e.zboss && !e.ot && hitTurret(world, e, def, t, dt)) return; // 旁邊的機槍塔比人近：先打機槍塔（Boss 不理）
     updateBeast(world, e, dt);
     stuckCheck(world, e);
     return;
@@ -2565,7 +2569,7 @@ function hitTurret(world, e, def, t, dt) {
 // ---------- 0.96 火車模式的鍋爐（火車的命） ----------
 // 在車上（生活車廂、平車、煤水車的走道、駕駛室）
 export function onTrain(e) {
-  return e.x >= CARS.living.x0 && e.x < BOILER.x && e.y >= TOP && e.y < TOP + 6;
+  return inTrain(e);
 }
 // 站在鍋爐前面（打得到）
 export function atBoiler(e) {
@@ -2588,14 +2592,24 @@ function hitBoiler(world, e, def, t, dt) {
     return true;
   }
   if (!T || T.run.boiler === undefined || e.bite || e.charge || e.grab || !onTrain(e) || e.zstate !== 'in') return false;
+  if (e.noBoilerUntil > world.time) return false; // 0.97.1 走不到鍋爐：放棄一陣子（去咬人）
   const rush = BOILER.rush.includes(e.type) || Boolean(e.zboss);
   if (!rush && t && Math.hypot(t.x - e.x, t.y - e.y) <= BOILER.aggro) return false; // 附近有人：先咬人
   const bx = e.x;
   const by = e.y;
   if (!atBoiler(e)) {
+    // 0.97.1 卡住了（6 秒沒有更靠近鍋爐）：放棄 12 秒
+    const d = Math.hypot(BOILER.stand - e.x, (BOILER.y0 + BOILER.y1 + 1) / 2 - e.y);
+    if (!e.bprog || d < e.bprog.d - 0.5) e.bprog = { d, t: world.time };
+    else if (world.time - e.bprog.t > 6) {
+      e.noBoilerUntil = world.time + 12;
+      e.bprog = null;
+      return false;
+    }
     walkTo(world, e, BOILER.stand, BOILER.y0 + 0.5 + (Math.abs(e.id) % (BOILER.y1 - BOILER.y0 + 1)), dt); // 排在爐門前面（照編號分開站）
     separate(world, e);
   } else {
+    e.bprog = null;
     e.bbite = { t: 0, struck: false };
     e.path = null;
     e.goal = null;
