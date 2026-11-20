@@ -34,6 +34,7 @@ import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret } from './sim/trainbuild.js';
 import { trainBuy } from './sim/traintrade.js';
+import { depotCar, lockerOf } from './sim/traincars.js';
 import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices, trainIntroStart, trainIntroDone } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
@@ -208,6 +209,13 @@ const trainUi = new TrainUi(stage, {
     if (!world.zm?.train) return;
     if (mode === 'net' && net) net.sendBuy(i);
     else trainBuy(world, world.player.id, i);
+    sound.ui('ok');
+  },
+  // 0.98 機廠：加掛第 k 種車廂
+  onCar: (k) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendCar(k);
+    else depotCar(world, world.player.id, k);
     sound.ui('ok');
   },
   // 0.77.1 獎勵畫面：選第幾個
@@ -811,10 +819,20 @@ async function startTrainSolo() {
     const to = nextChoices(run)[0];
     run.drive = { to: to.node, cost: to.cost, gear: Math.max(0, Math.min(2, Number(params.get('tdrive')) || 0)) };
   }
+  // 0.98 測試網址：tcars=store（逗號分開）一開始就加掛了這幾節車廂；tstore=1 置物櫃裡先放一些東西
+  if (params.has('tcars')) {
+    run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
+    run.cars = params.get('tcars').split(',');
+  }
   // 0.86 測試網址：tsite=village／factory／coal／depot 指定哪一種搜刮站（配 tloot=1）
   let wseed = randomSeed();
   if (params.has('tsite') && LOOT_SITES.some((q) => q.id === params.get('tsite'))) for (wseed = 1; lootSiteOf(wseed).id !== params.get('tsite'); wseed++);
   world = createWorld(wseed, null, { map: TRAIN_MAP, ...(run ? { run } : {}) });
+  const locker = params.get('tstore') === '1' ? lockerOf(world) : null;
+  if (locker) for (const [id, n] of [['med_bandage', 3], ['shotgun_pump', 1], ['ammo_12g', 24], ['loot_cloth', 4]]) {
+    locker.items.push(makeItem(world, id, n));
+    locker.revealed = locker.items.length;
+  }
   zombieStart();
   enterRaid('solo');
 }
@@ -848,7 +866,7 @@ function localNextStation() {
   const dropped = leftBehind(old, old.player); // 0.79 搜刮站：開車的時候不在車上
   world = createWorld(stationSeed(run), null, { map: TRAIN_MAP, run, players: 0 });
   world.player = addPlayer(world, { name: old.player.name, trainRec: { ...swapRec(old.player, run), ...(dropped ? { dead: true } : {}) } });
-  placeAt(world, world.player, keepSpot(old.player)); // 站在原地
+  placeAt(world, world.player, keepSpot(old.player, old)); // 站在原地（0.98 加掛了車廂：在駕駛室的跟著往前移）
   world.events.length = 0;
   if (dropped) world.events.push({ type: 'tleft', id: world.player.id });
   onTrainStation();

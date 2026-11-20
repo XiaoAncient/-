@@ -1,4 +1,4 @@
-import { BOILER, DEPOT, boilerMax } from '../data/train.js';
+import { BOILER, DEPOT, boilerMax, layOf, trainLay } from '../data/train.js';
 import { mileArrive } from './trainrun.js';
 import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
@@ -394,11 +394,14 @@ export function setupZombies(world, gen = null, run = null) {
   }
 }
 
-// 0.83 火車模式：車廂裡面（openSpot：卡住的 Boss 放回車上的空地）
+// 0.83 火車模式：車廂裡面（openSpot：卡住的 Boss 放回車上的空地；0.98 加掛的車廂也算）
 const TRAIN_INSIDE = [
   { x: CARS.living.x0 + 1, y: TOP + 1, w: CARS.living.x1 - CARS.living.x0 - 1, h: 4 },
   { x: CARS.flat.x0 + 1, y: TOP + 1, w: CARS.flat.x1 - CARS.flat.x0 - 1, h: 4 },
 ];
+function trainInside(world) {
+  return [...TRAIN_INSIDE, ...layOf(world).cars.map((c) => ({ x: c.x0 + 1, y: TOP + 1, w: c.x1 - c.x0 - 1, h: 4 }))];
+}
 
 function trainState(world, gen, run) {
   const r = run ? { ...run, path: [...run.path], ...(run.drive ? { drive: { ...run.drive } } : {}) } : newRun(world.seed);
@@ -406,7 +409,7 @@ function trainState(world, gen, run) {
   // 0.78 開車的世界：還在這一欄（station 是剛離開的那一站），開到了換到 drive.to
   if (r.drive) {
     return {
-      wave: 0, waves: 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] },
+      wave: 0, waves: 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars), // 0.98 lay：這一趟的火車（加掛的車廂）
       run: r, station, fight: null, misty: false, phase: 'drive', votes: {}, timer: 0, next: r.drive.to, swap: false, gone: null, drive: driveState(r),
     };
   }
@@ -416,7 +419,7 @@ function trainState(world, gen, run) {
   const loot = station.type === 'loot'; // 0.79 搜刮站：一到站就可以投票，時間到了火車就走（sim/trainloot.js）
   const trade = station.type === 'trade'; // 0.81 商人：一到站就可以投票、買東西（sim/traintrade.js）
   return {
-    wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] },
+    wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars), // 0.98 lay：這一趟的火車（加掛的車廂）
     run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade || (r.skipped && station.type === 'horde') ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null, // 0.84 審查：跳過開車到屍潮的站：沒打，不給獎勵（直接投票）
     ...(loot ? { loot: lootState() } : {}),
     ...(trade ? { shop: tradeState(world.seed) } : {}),
@@ -485,7 +488,7 @@ export function trainLeave(world, p) {
   T.gone ??= new Map();
   T.gone.delete(p.name);
   if (T.gone.size >= TRAIN_GONE_MAX) T.gone.delete(T.gone.keys().next().value);
-  T.gone.set(p.name, { ...personOf(p), at: keepSpot(p) }); // 0.84 審查：記下位置（回來站在原地，不會一下子回到車上）
+  T.gone.set(p.name, { ...personOf(p), at: keepSpot(p, world) }); // 0.84 審查：記下位置（回來站在原地，不會一下子回到車上）
   if (T.votes) delete T.votes[p.id]; // 0.77：離開的人的票拿掉
 }
 // rec：換站時直接給這個人的樣子（wake：死掉的人醒來）；沒給就看這一站有沒有記下這個名字
@@ -1475,7 +1478,7 @@ export function openSpot(world, far) {
   const zm = world.zm;
   const live = world.players.filter((p) => !p.dead && !p.result);
   // 0.83 火車模式：車廂裡面（生活車廂、平車）的空地
-  const areas = zm.train ? TRAIN_INSIDE : AREAS.filter((a) => zm.areas[a.id]);
+  const areas = zm.train ? trainInside(world) : AREAS.filter((a) => zm.areas[a.id]);
   for (let k = 0; k < 40; k++) {
     const a = areas[zm.rng.int(0, areas.length - 1)];
     const x = zm.rng.int(a.x, a.x + a.w - 1);
@@ -2002,9 +2005,9 @@ function decoyNear(world, e) {
 function nearestStanding(world, e) {
   let best = null;
   let bd = Infinity;
-  const outside = e.hunt && world.zm.train?.loot && !inTrain(e); // 0.84 審查：搜刮站追人的殭屍只追車外的人（追車上的人會卡在車外、或開門進來）
+  const outside = e.hunt && world.zm.train?.loot && !inTrain(e, world); // 0.84 審查：搜刮站追人的殭屍只追車外的人（追車上的人會卡在車外、或開門進來）
   for (const q of world.players) {
-    if (!standing(q) || (outside && inTrain(q))) continue;
+    if (!standing(q) || (outside && inTrain(q, world))) continue;
     const d = Math.hypot(q.x - e.x, q.y - e.y);
     if (d < bd) {
       bd = d;
@@ -2568,12 +2571,13 @@ function hitTurret(world, e, def, t, dt) {
 
 // ---------- 0.96 火車模式的鍋爐（火車的命） ----------
 // 在車上（生活車廂、平車、煤水車的走道、駕駛室）
-export function onTrain(e) {
-  return inTrain(e);
+export function onTrain(e, world) {
+  return inTrain(e, world);
 }
-// 站在鍋爐前面（打得到）
-export function atBoiler(e) {
-  return e.x > BOILER.stand - 0.6 && e.x < BOILER.x && e.y > BOILER.y0 && e.y < BOILER.y1 + 1;
+// 站在鍋爐前面（打得到；0.98 world：加掛了車廂，鍋爐跟著車頭往前移）
+export function atBoiler(e, world = null) {
+  const L = layOf(world);
+  return e.x > L.stand - 0.6 && e.x < L.boiler && e.y > BOILER.y0 && e.y < BOILER.y1 + 1;
 }
 // 爬進車上的殭屍：aggro 格內有人就先咬人，不然走去打鍋爐（重屍、Boss 一進來就直衝）。回傳 true：這一步處理完了
 function hitBoiler(world, e, def, t, dt) {
@@ -2586,27 +2590,28 @@ function hitBoiler(world, e, def, t, dt) {
     if (!e.bbite.struck && e.bbite.t >= a.windup) {
       e.bbite.struck = true;
       world.events.push({ type: 'bite', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle, hit: false });
-      if (atBoiler(e)) hurtBoiler(world, (e.dmg ?? a.damage) * BOILER.dmg);
+      if (atBoiler(e, world)) hurtBoiler(world, (e.dmg ?? a.damage) * BOILER.dmg);
     }
     if (e.bbite.t >= a.windup + a.recover) e.bbite = null;
     return true;
   }
-  if (!T || T.run.boiler === undefined || e.bite || e.charge || e.grab || !onTrain(e) || e.zstate !== 'in') return false;
+  if (!T || T.run.boiler === undefined || e.bite || e.charge || e.grab || !onTrain(e, world) || e.zstate !== 'in') return false;
   if (e.noBoilerUntil > world.time) return false; // 0.97.1 走不到鍋爐：放棄一陣子（去咬人）
   const rush = BOILER.rush.includes(e.type) || Boolean(e.zboss);
   if (!rush && t && Math.hypot(t.x - e.x, t.y - e.y) <= BOILER.aggro) return false; // 附近有人：先咬人
   const bx = e.x;
   const by = e.y;
-  if (!atBoiler(e)) {
+  const L = layOf(world);
+  if (!atBoiler(e, world)) {
     // 0.97.1 卡住了（6 秒沒有更靠近鍋爐）：放棄 12 秒
-    const d = Math.hypot(BOILER.stand - e.x, (BOILER.y0 + BOILER.y1 + 1) / 2 - e.y);
+    const d = Math.hypot(L.stand - e.x, (BOILER.y0 + BOILER.y1 + 1) / 2 - e.y);
     if (!e.bprog || d < e.bprog.d - 0.5) e.bprog = { d, t: world.time };
     else if (world.time - e.bprog.t > 6) {
       e.noBoilerUntil = world.time + 12;
       e.bprog = null;
       return false;
     }
-    walkTo(world, e, BOILER.stand, BOILER.y0 + 0.5 + (Math.abs(e.id) % (BOILER.y1 - BOILER.y0 + 1)), dt); // 排在爐門前面（照編號分開站）
+    walkTo(world, e, L.stand, BOILER.y0 + 0.5 + (Math.abs(e.id) % (BOILER.y1 - BOILER.y0 + 1)), dt); // 排在爐門前面（照編號分開站）
     separate(world, e);
   } else {
     e.bprog = null;
@@ -2631,7 +2636,7 @@ export function hurtBoiler(world, d) {
   }
   if (T.run.boiler > 0) return;
   T.boom = true;
-  world.events.push({ type: 'tboom', x: BOILER.x, y: (BOILER.y0 + BOILER.y1 + 1) / 2 });
+  world.events.push({ type: 'tboom', x: layOf(world).boiler, y: (BOILER.y0 + BOILER.y1 + 1) / 2 });
   gameOver(world, false);
 }
 // 按住 E 修鍋爐：每 every 秒花零件修一點（打的時候也能修，但很慢）
@@ -2883,7 +2888,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   }
   if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   const depot = Boolean(zm?.train && zm.train.station?.type === 'depot' && zm.train.phase !== 'drive'); // 0.97 在機廠
-  if (zm?.train && x === BOILER.x && y >= BOILER.y0 && y <= BOILER.y1 && zm.train.run.boiler !== undefined) {
+  if (zm?.train && x === layOf(world).boiler && y >= BOILER.y0 && y <= BOILER.y1 && zm.train.run.boiler !== undefined) {
     if (depot) return { kind: 'tboilup', x, y, lv: zm.train.run.boilerUp ?? 0, cost: DEPOT.boiler.cost, parts: zm.train.run.parts ?? 0, max: boilerMax(zm.train.run) }; // 0.97 機廠：加固鍋爐
     return { kind: 'tboiler', x, y, hp: zm.train.run.boiler, max: boilerMax(zm.train.run), parts: zm.train.run.parts ?? 0 }; // 0.96 鍋爐（按住 E 修）
   }

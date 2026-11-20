@@ -5,7 +5,7 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
-import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, BOILER } from '../data/train.js';
+import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf } from '../data/train.js';
 import { B } from './tiles.js';
 const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
 import { makeBlind, bigMap } from './trainblind.js';
@@ -16,9 +16,9 @@ import { makeItem, addItem } from './inventory.js';
 import { addContainer, dropToGround } from './containers.js';
 import { spawnHordeAt, aliveCount, pickType } from './zombies.js';
 
-// 在不在車上（生活車廂、平車的範圍）
-export function inTrain(e) {
-  return e.x >= CARS.living.x0 && e.x < BOILER.x && e.y >= TOP && e.y < TOP + 6; // 0.97.1：煤水車的走道、駕駛室也算（之前到平車為止）
+// 在不在車上（生活車廂到駕駛室；0.98 world：照這一趟的火車，加掛了車廂駕駛室往前移）
+export function inTrain(e, world = null) {
+  return e.x >= CARS.living.x0 && e.x < layOf(world).boiler && e.y >= TOP && e.y < TOP + 6; // 0.97.1：煤水車的走道、駕駛室也算（之前到平車為止）
 }
 
 // 搜刮站的箱子：[x, y, 種類]（0.86：地圖產生的時候決定，mapgen_loot.js）
@@ -41,7 +41,7 @@ export function lootState(time = LOOT_STATION.time) {
 // 活著的人是不是都在車上了（倒地的也要在車上；沒有活著的人：false）
 export function allAboard(world) {
   const live = world.players.filter((p) => !p.dead && !p.result);
-  return live.length > 0 && live.every((p) => inTrain(p));
+  return live.length > 0 && live.every((p) => inTrain(p, world));
 }
 
 function weighted(rng, table) {
@@ -104,13 +104,13 @@ export function lootTick(world, dt) {
   L.t += dt;
   if (!L.placed) placeRoamers(world); // 0.91 一到站：外面已經有看不到、聽聲音的殭屍在晃（還有警報屍）
   // 0.91 有人下車了才開始倒數（在車上整理、做東西不算時間）
-  if (!L.started && world.players.some((p) => !p.dead && !p.result && !inTrain(p))) {
+  if (!L.started && world.players.some((p) => !p.dead && !p.result && !inTrain(p, world))) {
     L.started = true;
     world.events.push({ type: 'tlootgo', left: Math.ceil(L.left) });
   }
   if (!L.horde) gunExtras(world); // 0.91 開槍：地圖邊上多來幾隻（往槍聲走過去）
   // 0.93.3 要先下車搜：有人下過車、活著的人都回到車上了才能投票選下一站（打開了就一直開著）；時間到了、屍潮來了、警報響了照樣可以投
-  if (!L.voteOpen && (L.left <= 0 || L.horde || L.alarm || (L.started && world.players.every((p) => p.dead || p.result || inTrain(p))))) {
+  if (!L.voteOpen && (L.left <= 0 || L.horde || L.alarm || (L.started && world.players.every((p) => p.dead || p.result || inTrain(p, world))))) {
     L.voteOpen = true;
     if (L.started && !L.horde && !L.alarm && L.left > 0) world.events.push({ type: 'tvoteopen' });
   }
@@ -241,10 +241,10 @@ const standing = (q) => q && !q.dead && !q.result && !q.downed;
 export function lootZombie(world, e) {
   if (!e.horde || e.dead || e.despawn || e.zboss || e.blind) return; // 0.91 看不到的殭屍：trainblind.js
   if (e.zstate === 'out' || e.zstate === 'tear') {
-    const q = world.players.some((p) => standing(p) && !inTrain(p) && Math.hypot(p.x - e.x, p.y - e.y) < 10);
+    const q = world.players.some((p) => standing(p) && !inTrain(p, world) && Math.hypot(p.x - e.x, p.y - e.y) < 10);
     if (q) Object.assign(e, { zstate: 'in', hunt: true, bite: null, tearT: 0, state: 'idle', goal: null, path: null, prog: { x: e.x, y: e.y, t: world.time } });
-  } else if (e.zstate === 'in' && e.hunt && !inTrain(e)) {
-    if (!world.players.some((p) => standing(p) && !inTrain(p))) {
+  } else if (e.zstate === 'in' && e.hunt && !inTrain(e, world)) {
+    if (!world.players.some((p) => standing(p) && !inTrain(p, world))) {
       const w = nearestWindow(world, e.x, e.y);
       if (w) Object.assign(e, { zstate: 'out', hunt: false, win: w.i, tearT: 0, climbT: 0, bite: null });
     }
@@ -255,7 +255,7 @@ export function lootZombie(world, e) {
 export function trainDeposit(world) {
   const T = world.zm.train;
   for (const p of world.players) {
-    if (p.dead || p.result || !inTrain(p)) continue;
+    if (p.dead || p.result || !inTrain(p, world)) continue;
     const n = { train_coal: 0, train_planks: 0, train_parts: 0, train_tammo: 0 };
     for (const it of p.inv) if (Object.hasOwn(n, it.id)) n[it.id] += it.n;
     // 0.89 材料（釘子、膠帶…）：放進全隊的材料庫
@@ -313,5 +313,5 @@ export function startScavenge(world) {
 
 // 開車的時候不在車上的人：被丟在站上（net/host.js 的 nextStation、main.js 的 localNextStation）
 export function leftBehind(world, p) {
-  return Boolean(world.zm?.train?.loot) && !p.dead && !p.result && !inTrain(p);
+  return Boolean(world.zm?.train?.loot) && !p.dead && !p.result && !inTrain(p, world);
 }

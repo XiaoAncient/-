@@ -18,9 +18,9 @@ export function stationSiteOf(seed) {
   return rng.float() < 0.25 ? big[rng.int(0, big.length - 1)] : small[rng.int(0, small.length - 1)];
 }
 
-export function generateStationMap(seed) {
+export function generateStationMap(seed, lay = undefined) {
   const site = stationSiteOf(seed);
-  return siteMap(seed, site.w, site.h, site.id, (ctx) => LAYOUT[site.id](ctx), { door: false, extra: { station: true, big: Boolean(site.big) } });
+  return siteMap(seed, site.w, site.h, site.id, (ctx) => LAYOUT[site.id](ctx), { door: false, extra: { station: true, big: Boolean(site.big) }, lay }); // 0.98 lay：加掛的車廂
 }
 
 // ---------- 小工具 ----------

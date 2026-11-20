@@ -13,7 +13,7 @@ import { findInteractable } from '../src/sim/containers.js';
 import { dealDamage } from '../src/sim/combat.js';
 import { affixNeed } from '../src/sim/traincraft.js';
 import { B } from '../src/sim/tiles.js';
-import { spawnPassenger, passengerUse, passOut, passFuel, passHas, passEncode, passDecode, passEncodeList, passDecodeList, cleanPass } from '../src/sim/trainpass.js';
+import { spawnPassenger, passengerUse, passOut, fuelMul, passHas, passEncode, passDecode, passEncodeList, passDecodeList, cleanPass } from '../src/sim/trainpass.js';
 import { encodeEntity } from '../src/net/host.js';
 import { cleanEvents } from '../src/net/events.js';
 import { SIM_DT, GAME_VERSION } from '../src/config.js';
@@ -284,10 +284,10 @@ test('在車上的幫忙：鐵路技師（到站木板補滿、拆木板慢一�
   // 燃料：醫生＋獵人 ×1.4；醫生＋司爐 ×1.1
   const f1 = stationRun('fight');
   f1.pass = [{ t: tidx('doctor'), dest: 9 }, { t: tidx('hunter'), dest: 9 }];
-  assert.ok(Math.abs(passFuel(world(f1)) - 1.4) < 1e-9);
+  assert.ok(Math.abs(fuelMul(world(f1)) - 1.4) < 1e-9);
   const f2 = stationRun('fight');
   f2.pass = [{ t: tidx('doctor'), dest: 9 }, { t: tidx('stoker'), dest: 9 }];
-  assert.ok(Math.abs(passFuel(world(f2)) - 1.1) < 1e-9);
+  assert.ok(Math.abs(fuelMul(world(f2)) - 1.1) < 1e-9);
 });
 
 test('開車燒的燃料：兩個乘客多燒四成', () => {

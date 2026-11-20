@@ -9,7 +9,7 @@
 import { PASS, PASS_TYPES, PASS_IDS, PASS_STATES } from '../data/trainpass.js';
 import { MELEE, WEAPONS } from '../data/items.js';
 import { NOISE } from '../config.js';
-import { ROUTE, LOOT_DOOR, TOP, MILES, MILE_KINDS, CARS, BOILER } from '../data/train.js';
+import { ROUTE, LOOT_DOOR, TOP, MILES, MILE_KINDS, CARS, layOf, XCAR } from '../data/train.js';
 import { Rng } from './rng.js';
 import { addEntity, combatant } from './entity.js';
 import { makeItem } from './inventory.js';
@@ -140,7 +140,7 @@ function followTick(world, e, dt) {
     return;
   }
   // 帶他的人上車了，他也進了車廂：接到了
-  if (inTrain(e) && inTrain(L)) {
+  if (inTrain(e, world) && inTrain(L, world)) {
     board(world, e);
     return;
   }
@@ -208,7 +208,7 @@ function vetTick(world, e, dt) {
   let best = null;
   let bd = V.range;
   for (const z of zombies(world)) {
-    if (z.zstate !== 'in' || !inTrain(z) || unaware(z)) continue;
+    if (z.zstate !== 'in' || !inTrain(z, world) || unaware(z)) continue;
     const d = Math.hypot(z.x - e.x, z.y - e.y);
     if (d < bd) {
       bd = d;
@@ -244,7 +244,7 @@ function hunterTick(world, e) {
     if (unaware(z)) continue;
     const d = Math.hypot(z.x - e.x, z.y - e.y);
     if (d >= bd) continue;
-    const near = inTrain(z) || z.zstate === 'tear' || z.zstate === 'climb' || nearTrain(z, 6);
+    const near = inTrain(z, world) || z.zstate === 'tear' || z.zstate === 'climb' || nearTrain(world, z, 6);
     if (!near || !lineClear(world.map, BULLETPROOF, e.x, e.y, z.x, z.y)) continue;
     bd = d;
     best = z;
@@ -257,10 +257,10 @@ function hunterTick(world, e) {
   dealDamage(world, best, H.dmg, e, def, {});
 }
 
-// 離火車（生活車廂、平車）幾格內
-function nearTrain(z, r) {
+// 離火車（生活車廂到駕駛室）幾格內
+function nearTrain(world, z, r) {
   const x0 = CARS.living.x0 - r;
-  const x1 = BOILER.x + r; // 0.97.1：到駕駛室
+  const x1 = layOf(world).boiler + r; // 0.97.1：到駕駛室（0.98 加掛了車廂往前移）
   return z.x >= x0 && z.x <= x1 && z.y >= TOP - r && z.y <= TOP + 6 + r;
 }
 
@@ -397,11 +397,12 @@ export function passList(world) {
 export function passHas(world, id) {
   return passList(world).some((r) => r.s === 'aboard' && idOf(r.t) === id);
 }
-// 燃料的倍率：每一個乘客多燒兩成（司爐反而少一成）
-export function passFuel(world) {
+// 燃料的倍率：每一個乘客多燒兩成（司爐反而少一成）；0.98 每多掛一節車廂多燒一成（在機廠剛買的也算：下一段路就掛上了）
+export function fuelMul(world) {
   let m = 1;
   for (const r of passList(world)) if (r.s === 'aboard') m += (PASS_TYPES[r.t] ?? PASS_TYPES[0]).fuel ?? PASS.fuel;
-  return Math.max(0.5, m);
+  m += XCAR.fuel * Math.min(XCAR.max, world.zm?.train?.run?.cars?.length ?? 0);
+  return Math.max(0.5, Math.round(m * 100) / 100);
 }
 // 這一趟旅程記下來的乘客（還沒開始這一站的世界：鐵路技師到站補木板用）
 export function passRecHas(run, id) {

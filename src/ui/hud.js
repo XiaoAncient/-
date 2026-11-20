@@ -1,8 +1,8 @@
-import { MILE_NAMES, BOILER, DEPOT, boilerMax } from '../data/train.js';
+import { MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS } from '../data/train.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
-import { passFuel } from '../sim/trainpass.js';
+import { fuelMul } from '../sim/trainpass.js';
 import { trainIntroWait } from '../sim/trainrun.js';
 import { PLAYER } from '../config.js';
 import { objectives, HS_PHASES, DEP_KINDS, ownSentryNear } from '../sim/heist.js';
@@ -446,7 +446,8 @@ export class Hud {
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
-    else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固（用零件）', '#9ad08a', 6); // 0.97
+    else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固，M 加掛車廂（都用零件）', '#9ad08a', 6); // 0.97；0.98 加掛車廂
+    else if (ev.type === 'tcar') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加掛了${CAR_TYPES[CAR_IDS[ev.k]]?.name ?? '車廂'}：下一段路開始掛在平車前面`, '#9ad08a', 4); // 0.98
     else if (ev.type === 'twinup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}把窗戶升級成${DEPOT.win.names[ev.lv] ?? ''}`, '#9ad08a', 2.5);
     else if (ev.type === 'tboilup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加固了鍋爐（第 ${ev.lv} 次）`, '#9ad08a', 2.5);
     else if (ev.type === 'tboom') this.toast('鍋爐爆了！火車動不了了', '#ff5a48', 5);
@@ -766,7 +767,7 @@ export class Hud {
       : L && T.phase === 'depart' && L.waiting > 0 ? `等還沒上車的人（${L.waiting} 個）${L.horde ? '　屍潮來了！' : ''}`
       : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
-      : T.phase === 'route' && T.station?.type === 'depot' ? `機廠 ${name}：窗戶、鍋爐按 E 升級（M 投票）` // 0.97（0.97.1：放在前面才會出現）
+      : T.phase === 'route' && T.station?.type === 'depot' ? `機廠 ${name}：窗戶、鍋爐按 E 升級（M 加掛車廂、投票）` // 0.97（0.97.1：放在前面才會出現；0.98 加掛車廂）
       : T.phase === 'route' ? `${name}：選下一站（M）`
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
         : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}（M 投票）`
@@ -786,9 +787,12 @@ export class Hud {
     const parts = `　零件 ${T.run.parts ?? 0}${T.run.tammo ? `　砲塔彈藥 ${T.run.tammo} 箱` : ''}`; // 0.80
     const night = T.station?.night ? '　晚上' : ''; // 0.84
     const pl = (world.mirror ? T.pass : null) ?? world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s !== 'hide').map((o) => o.tpass);
-    const pass = pl.length ? `　乘客：${pl.map((r) => `${PASS_TYPES[r.t]?.name ?? '乘客'}${r.s === 'aboard' ? `（再 ${Math.max(1, r.dest - T.run.station)} 站）` : '（還沒上車）'}`).join('、')}（燃料 ×${passFuel(world).toFixed(1)}）` : ''; // 0.94
+    const pass = pl.length ? `　乘客：${pl.map((r) => `${PASS_TYPES[r.t]?.name ?? '乘客'}${r.s === 'aboard' ? `（再 ${Math.max(1, r.dest - T.run.station)} 站）` : '（還沒上車）'}`).join('、')}` : ''; // 0.94
+    const cars = T.run.cars?.length ? `　車廂：${T.run.cars.map((t) => (CAR_TYPES[t]?.name ?? '').replace('車廂', '')).join('、')}` : ''; // 0.98 加掛的車廂
+    const fm = fuelMul(world);
+    const fmTxt = Math.abs(fm - 1) > 0.001 ? `（燃料 ×${fm.toFixed(1)}）` : '';
     const bo = T.run.boiler !== undefined ? `鍋爐 ${Math.round(T.run.boiler)}/${boilerMax(T.run)}　` : ''; // 0.96
-    const wood = `${gear}${bo}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}`;
+    const wood = `${gear}${bo}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}${cars}${fmTxt}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
       el.zmPower.textContent = v;

@@ -1,4 +1,4 @@
-import { BOILER, DEPOT, boilerMax } from '../data/train.js';
+import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
 import { BREAKER } from '../sim/power.js';
@@ -12,7 +12,7 @@ import { ENEMIES } from '../data/enemies.js';
 import { cleanAffixes } from '../data/affixes.js';
 import { cleanAttachments } from '../data/attachments.js';
 import { cleanMapId, MAP_IDS, ZOMBIE_MAP, TRAIN_MAP } from '../data/maps.js';
-import { cleanRun, TRAIN_PHASES, REWARD_KINDS } from '../sim/trainrun.js';
+import { cleanRun, TRAIN_PHASES, REWARD_KINDS, cleanCars } from '../sim/trainrun.js';
 import { lootState } from '../sim/trainloot.js';
 import { DRIVE, TTURRET } from '../data/train.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
@@ -571,6 +571,8 @@ function applyZombies(world, z) {
       T.run.winLv = (Array.isArray(uv[1]) ? uv[1] : []).slice(0, 16).map((v) => Math.max(0, Math.min(DEPOT.win.tear.length - 1, int(v, 0))));
     }
     if (Number.isFinite(z.tn[18])) T.run.boiler = Math.max(0, Math.min(boilerMax(T.run), Math.round(z.tn[18])));
+    // 0.98 加掛的車廂（這一個世界的火車 T.lay 不變：剛買的下一段路才掛上）
+    if (Array.isArray(z.tn[20])) T.run.cars = cleanCars(z.tn[20].slice(0, 8).map((i) => CAR_IDS[int(i, -1)]));
     // 0.93 開始前的玩法介紹：還有誰沒看完
     const iv = z.tn[16];
     T.intro = Array.isArray(iv) ? { wait: iv.filter((id) => Number.isInteger(id)).slice(0, 8) } : null;
@@ -1158,6 +1160,11 @@ export class NetClient {
 
   sendAffix(k, off) {
     if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(k)) this.ws.send(JSON.stringify({ t: 'affix', k, off: off === true }));
+  }
+
+  // 0.98 機廠：加掛第 k 種車廂
+  sendCar(k) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(k)) this.ws.send(JSON.stringify({ t: 'car', k }));
   }
 
   sendPick(i) {

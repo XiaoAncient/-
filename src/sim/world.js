@@ -25,6 +25,7 @@ import { SOLID } from './tiles.js';
 import { combatant, addEntity, sameTeam } from './entity.js';
 import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, ZM, trainLeave, trainRejoin } from './zombies.js';
 import { setupTrainLoot } from './trainloot.js';
+import { setupCars } from './traincars.js';
 import { setupPassengers, updatePassenger } from './trainpass.js';
 import { tmWorld } from './trainmelee.js';
 import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave, heistNpcs } from './heist.js';
@@ -126,6 +127,7 @@ export function createWorld(seed, custom, opts = {}) {
     if (world.zm.train) {
       setupTrainLoot(world, gen);
       setupPassengers(world); // 0.94 車上的乘客、車站裡躲著的人
+      setupCars(world); // 0.98 加掛的車廂（倉庫車廂的置物櫃）
     }
     setupRaid(world);
     return world;

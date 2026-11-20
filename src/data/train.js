@@ -380,3 +380,61 @@ export const DEPOT = { win: { cost: [15, 25], tear: [1, 1.6, 2.5], names: ['木�
 export function boilerMax(run) {
   return BOILER.hp + Math.max(0, Math.min(DEPOT.boiler.max, run?.boilerUp ?? 0)) * DEPOT.boiler.hp;
 }
+
+// ---------- 0.98 加掛的車廂（F 批，2026-11-20 使用者選了方案 A：火車真的變長） ----------
+// 在機廠用全隊的零件加掛（下一段路開始掛在車上）：一節一節接在平車前面，煤水車、車頭往前（右）移，地圖也跟著加寬。
+// 沒有加掛的時候，地圖、座標跟以前一模一樣。
+//   w：一節佔幾格（車廂 w - 1 格 + 前面的連接處一格）　max：最多掛幾節（舊蒸汽車頭）　fuel：每多一節燃料多燒幾成
+//   win：每一節的兩扇窗（dx：從車廂的後牆算第幾格；上面靠後、下面靠前）。一種車廂只能掛一節
+//   store 倉庫：全隊共用的置物櫃（slots 格，同種東西疊在一起），換站不會丟
+export const XCAR = { w: 13, max: 3, fuel: 0.1, win: [{ side: 'n', dx: 3 }, { side: 's', dx: 7 }] };
+export const CAR_TYPES = {
+  store: { name: '倉庫車廂', cost: 30, slots: 24, desc: '全隊共用的置物櫃（24 格：槍、藥、材料都放得下），換站不會丟' },
+};
+export const CAR_IDS = Object.keys(CAR_TYPES); // 連線送的是第幾個（新的加在後面）
+
+// 這一趟的火車怎麼排（cars：run.cars，例如 ['store']）。fx：煤水車、車頭往前移了幾格；w：地圖最少要多寬（64 格的站、開車）
+//   cars：每一節 { type, x0, x1（車廂的範圍，含）, gap（前面的連接處） }
+export function trainLay(cars = []) {
+  const ids = [...new Set(Array.isArray(cars) ? cars : [])].filter((t) => Object.hasOwn(CAR_TYPES, t)).slice(0, XCAR.max);
+  const at = CARS.gapB.x + 1;
+  const list = ids.map((type, i) => ({ type, x0: at + i * XCAR.w, x1: at + i * XCAR.w + XCAR.w - 2, gap: at + i * XCAR.w + XCAR.w - 1 }));
+  const fx = list.length * XCAR.w;
+  return {
+    fx, cars: list, w: TRAIN_MAP_W + fx,
+    tender: { x0: CARS.tender.x0 + fx, x1: CARS.tender.x1 + fx }, gapC: CARS.gapC.x + fx, loco: { x0: CARS.loco.x0 + fx, x1: CARS.loco.x1 + fx },
+    boiler: BOILER.x + fx, stand: BOILER.stand + fx,
+  };
+}
+export const LAY0 = trainLay([]);
+// 這個世界的火車（沒有火車、還沒開始：沒有加掛的樣子）
+export function layOf(world) {
+  return world?.zm?.train?.lay ?? LAY0;
+}
+// 這一趟的窗戶：原本的（駕駛室的鐵門跟著車頭移）＋每一節加掛的車廂兩扇（加在後面：原本的窗戶編號不變，機廠升級、木板照編號帶過去）
+export function layWindows(lay = LAY0) {
+  const base = TRAIN_WINDOWS.map((w) => (w.car === 'loco' ? { ...w, x: w.x + lay.fx } : w));
+  const extra = lay.cars.flatMap((c, i) => XCAR.win.map((q) => ({ car: c.type, xcar: i, side: q.side, x: c.x0 + q.dx, y: q.side === 'n' ? TOP : TOP + 5 })));
+  return [...base, ...extra];
+}
+// 加寬的時候（加掛了車廂）：車頭那一邊（煤水車以後）的東西跟著往右移 fx 格
+export const shiftX = (lay) => (x) => (x >= CARS.tender.x0 ? x + lay.fx : x);
+// 64 格寬的站：田裡的籬笆缺口、枯樹（沒有加掛：跟以前一樣；加掛的每一節車廂下面也開一個缺口）
+export function fieldOf(lay = LAY0) {
+  const sx = shiftX(lay);
+  const mid = lay.cars.flatMap((c) => [c.x0 + 5, c.x0 + 6]);
+  return { gaps: [...FIELD.fenceGaps.map(sx), ...mid], trees: FIELD.trees.map((t) => ({ x: sx(t.x), y: t.y })) };
+}
+// 加掛的車廂裡的擺設（擋路的格子，一樣畫在 render/trainart.js）：只放在上下兩排（中間兩行是走道，大隻的 Boss 也過得去），窗戶裡面那兩格空著
+//   store：置物櫃（locker，打開就是全隊的倉庫）、貨架
+export function xcarProps(c) {
+  if (c.type === 'store') {
+    return [
+      { kind: 'shelf', x: c.x0 + 1, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'locker', x: c.x0 + 6, y: TOP + 1, w: 4, h: 1 },
+      { kind: 'shelf', x: c.x0 + 1, y: TOP + 4, w: 4, h: 1 },
+      { kind: 'crate', x: c.x0 + 10, y: TOP + 4, w: 1, h: 1 },
+    ];
+  }
+  return [];
+}

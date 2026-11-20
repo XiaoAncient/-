@@ -12,7 +12,7 @@
 import { GameMap } from './map.js';
 import { B, F } from './tiles.js';
 import { Rng } from './rng.js';
-import { TOP, STATION, TRAIN_SPAWNS, LOOT_MAP, LOOT_SITES, LOOT_PLATFORM, LOOT_DOOR } from '../data/train.js';
+import { TOP, STATION, TRAIN_SPAWNS, LOOT_MAP, LOOT_SITES, LOOT_PLATFORM, LOOT_DOOR, LAY0 } from '../data/train.js';
 import { stationBase, buildTrain, trainWindows } from './mapgen_train.js';
 
 export const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE };
@@ -30,20 +30,21 @@ function weighted(rng, table) {
   return table[table.length - 1][0];
 }
 
-export function generateLootStation(seed) {
+export function generateLootStation(seed, lay = LAY0) {
   const site = lootSiteOf(seed);
   return siteMap(seed, LOOT_MAP.w, LOOT_MAP.h, site.id, (ctx) => {
     for (const [x, y, k] of LOOT_PLATFORM) addBox(ctx, x, y, k);
     SITES[site.id](ctx);
-  });
+  }, { lay });
 }
 
 // 0.92 搜刮站、車站共用：W × H 的地圖，車站、月台、火車的位置跟每一站一樣；fill(ctx) 擺房子、箱子
 //   door：生活車廂下面的門一開始就有（搜刮站）；車站要等守住了才打開（mapgen_stations.js）　extra：放進 gen.loot 的其他東西
-export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {} } = {}) {
+export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay = LAY0 } = {}) {
+  W = Math.max(W, lay.w); // 0.98 加掛了車廂：小站不夠寬就往右加寬（房子的位置不變）
   const map = new GameMap(W, H);
   stationBase(map, seed);
-  buildTrain(map);
+  buildTrain(map, lay);
   if (door) map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
   const rng = new Rng((seed + 5503) >>> 0);
   const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [] };
@@ -70,9 +71,10 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {} } = 
     npcSpawns: [],
     buildings: [],
     landmarks: [{ name: STATION.name, x: (R.x0 + R.x1) / 2, y: R.y1 + 2 }],
-    zwindows: trainWindows(),
+    zwindows: trainWindows(lay),
     zsources: edgeSources(map),
     loot: L,
+    lay,
   };
 }
 

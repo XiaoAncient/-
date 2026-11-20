@@ -3,7 +3,7 @@
 // 投影、牆腳的陰影、木紋、鉚釘、鏽。窗戶的木板會變（殭屍拆、玩家釘），另外畫在上面（boards）。
 // 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
 import { hash2 } from '../sim/rng.js';
-import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, TRADE } from '../data/train.js';
+import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, TRADE, LAY0, layOf, fieldOf, xcarProps, XCAR } from '../data/train.js';
 
 const T16 = 16;
 const OUT = '#0c0c0e';
@@ -912,7 +912,7 @@ function fenceRow(b, row, gaps, w) {
   }
 }
 
-function stationLayer(b, W, H, field = true) {
+function stationLayer(b, W, H, field = true, lay = LAY0) {
   grass(b, 0, 0, W, H);
   const cy = TRACK_Y * T16;
   const P = STATION.platform;
@@ -937,8 +937,9 @@ function stationLayer(b, W, H, field = true) {
   b.bevel(27 * T16 + 3, 8 * T16 + 5, 10, 6, ramp('#6a4a2a', 5), 2);
   // 田：籬笆、枯樹、水窪、血跡
   if (field) {
-    fenceRow(b, FIELD.fenceY, FIELD.fenceGaps, Math.ceil(W / T16));
-    for (const t of FIELD.trees) deadTree(b, t.x * T16 + 8, t.y * T16 + 8);
+    const F = fieldOf(lay); // 0.98 加掛了車廂：車頭那一邊的跟著往右移
+    fenceRow(b, FIELD.fenceY, F.gaps, Math.ceil(W / T16));
+    for (const t of F.trees) deadTree(b, t.x * T16 + 8, t.y * T16 + 8);
   }
   puddle(b, 26 * T16, 30 * T16, 16, 7);
   puddle(b, 46 * T16, 39 * T16, 12, 5);
@@ -1567,12 +1568,14 @@ function flatcarArt(b) {
   }
 }
 
-function trainShadowArt(b) {
+function trainShadowArt(b, lay = LAY0) {
   const L = CARS.living;
+  const s = lay.fx * T16; // 0.98 煤水車、車頭往前移
   const boxes = [
     [lx(L.x0), TY, (L.x1 - L.x0 + 1) * T16, 96],
     [lx(CARS.flat.x0), TY, (CARS.flat.x1 - CARS.flat.x0 + 1) * T16, 96],
-    [400, TY + 4, 80, 88], [488, TY + 8, 50, 80], [538, TY + 12, 90, 72],
+    ...lay.cars.map((c) => [lx(c.x0), TY, (c.x1 - c.x0 + 1) * T16, 96]),
+    [400 + s, TY + 4, 80, 88], [488 + s, TY + 8, 50, 80], [538 + s, TY + 12, 90, 72],
   ];
   for (const [x, y, w, h] of boxes) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) b.blend(x + 5 + i, y + 6 + j, '#05060a', 0.42);
 }
@@ -1595,16 +1598,87 @@ function leverArt(b) {
   b.shade(x + 3, y - 1, 2.2, 2.2, ramp('#a8322a', 4));
 }
 
-function trainLayer(b) {
-  trainShadowArt(b);
+// ---------- 0.98 加掛的車廂 ----------
+const BOXCAR = ramp('#4a3a2c', 6, 0.62, 0.3); // 倉庫車廂：舊木頭貨車廂的外板
+const LOCKER = ramp('#46545e', 6); // 置物櫃：藍灰色的鐵櫃
+const SHELF = ramp('#6a4a2e', 6, 0.6, 0.3);
+
+// 置物櫃（一格一個櫃子：通風孔、門縫、把手）
+function lockerArt(b, x, y, w) {
+  b.rectA(x + 3, y + 4, w * T16 - 2, 12, '#000000', 0.4);
+  for (let i = 0; i < w; i++) {
+    const cx = x + i * T16;
+    b.rect(cx, y, 16, 15, OUT);
+    b.bevel(cx + 1, y + 1, 14, 13, LOCKER, 2);
+    for (const vy of [y + 3, y + 5]) for (let k = cx + 4; k < cx + 12; k++) b.set(k, vy, LOCKER[0]);
+    for (let k = y + 8; k < y + 13; k++) b.set(cx + 8, k, LOCKER[1]);
+    b.set(cx + 11, y + 10, BRASS[4]);
+    b.set(cx + 11, y + 11, BRASS[1]);
+    if (hash2(cx, y, 143) < 0.4) b.set(cx + 3, y + 12, '#7a3a22'); // 鏽
+  }
+}
+
+// 貨架：上面擺著小箱子、罐頭、一捆布
+function shelfArt(b, x, y, w) {
+  b.rectA(x + 3, y + 4, w * T16 - 2, 12, '#000000', 0.4);
+  b.rect(x, y + 1, w * T16, 14, OUT);
+  b.bevel(x + 1, y + 2, w * T16 - 2, 12, SHELF, 3);
+  for (let i = 0; i < w * 2; i++) {
+    const bx = x + 2 + i * 8;
+    const k = hash2(i, x, 141);
+    if (k < 0.4) {
+      b.rect(bx, y + 4, 7, 8, OUT);
+      b.bevel(bx + 1, y + 5, 5, 6, PLANK, 2);
+    } else if (k < 0.7) {
+      b.shade(bx + 3.5, y + 8, 3, 3, [OUT]);
+      b.shade(bx + 3.5, y + 8, 2.4, 2.4, STEEL);
+    } else {
+      b.rect(bx, y + 5, 7, 6, OUT);
+      b.bevel(bx + 1, y + 6, 5, 4, OLIVE, 2);
+    }
+  }
+}
+
+function xcarArt(b, c) {
+  const x0 = lx(c.x0);
+  const x1 = lx(c.x1 + 1);
+  woodFloor(b, x0 + 16, TY + 16, x1 - 16, TY + 80, PLANK, 131 + c.x0);
+  aoBelow(b, x0 + 16, x1 - 16, TY + 16, 6, 0.55);
+  for (let i = 0; i < 4; i++) for (let y = TY + 16; y < TY + 80; y++) b.blend(x0 + 16 + i, y, '#05060a', 0.4 * (1 - i / 4));
+  for (const p of xcarProps(c)) {
+    const x = lx(p.x);
+    const y = ly(p.y);
+    if (p.kind === 'locker') lockerArt(b, x, y, p.w);
+    else if (p.kind === 'shelf') shelfArt(b, x, y, p.w);
+    else if (p.kind === 'crate') crate(b, x + 1, y + 1, 14, 14, OLIVE);
+  }
+  b.shade((x0 + x1) / 2, CY, 2.2, 2.2, BRASS); // 吊燈
+  b.set(Math.round((x0 + x1) / 2), CY, '#fff0b0');
+  const wins = (side) => XCAR.win.filter((q) => q.side === side).map((q) => ({ x: q.dx * T16, w: 32, kind: 'broken' }));
+  sideWall(b, x0, x1, TY, BOXCAR, wins('n'));
+  sideWall(b, x0, x1, TY + 80, BOXCAR, wins('s'));
+  endWall(b, x0, TY, TY + 96, BOXCAR, [CY - 16, CY + 16]);
+  endWall(b, x1 - 16, TY, TY + 96, BOXCAR, [CY - 16, CY + 16]);
+}
+
+// lay：這一趟的火車（0.98 加掛的車廂接在平車前面，煤水車、車頭往前移）
+function trainLayer(b, lay = LAY0) {
+  trainShadowArt(b, lay);
   livingWagon(b);
   gangwayArt(b, lx(CARS.gapA.x), lx(CARS.gapA.x + 1), true);
   flatcarArt(b);
   leverArt(b);
   gangwayArt(b, lx(CARS.gapB.x), lx(CARS.gapB.x + 1), true); // 0.96 走得過去
+  for (const c of lay.cars) {
+    xcarArt(b, c);
+    gangwayArt(b, lx(c.gap), lx(c.gap + 1), true);
+  }
+  const ox = b.ox;
+  b.ox = ox + lay.fx * T16;
   tender(b);
   gangwayArt(b, lx(CARS.gapC.x), lx(CARS.gapC.x + 1), true); // 0.96 煤水車 → 駕駛室
   locomotive(b);
+  b.ox = ox;
 }
 
 // 窗戶的木板（0～6 片）：h 是橫的牆上（直的木板）、v 是直的牆上（橫的木板）
@@ -1755,22 +1829,25 @@ export function buildTrainArt(world) {
   const H = world.map.h * T16;
   const b = new Buf(W, H);
   const driving = Boolean(world.zm?.train?.drive);
+  const lay = layOf(world); // 0.98 加掛的車廂
+  const chimney = { x: CHIMNEY.x + lay.fx * T16, y: CHIMNEY.y };
   if (driving) {
     b.ox = TRAIN_DX;
     b.oy = TRAIN_DY;
-    trainLayer(b);
+    trainLayer(b, lay);
     return {
       canvas: toCanvas(b),
       ground: driveGround(H),
       boards: { ...boardSet(), steel: boardSet(true) },
+      chimney,
     };
   }
-  stationLayer(b, W, H, !world.zm?.train?.lootMap); // 0.86 搜刮站沒有田裡的籬笆（0.92 車站也沒有）
+  stationLayer(b, W, H, !world.zm?.train?.lootMap, lay); // 0.86 搜刮站沒有田裡的籬笆（0.92 車站也沒有）
   if (world.zm?.train?.lootMap) lootLayer(b, world.zm.train.lootMap, world.map); // 0.79 搜刮站（0.86 四種、比較大；0.87 照真實的樣子；0.92 車站）
   if (world.zm?.train?.shop) tradeCart(b); // 0.81 商人
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;
-  trainLayer(b);
+  trainLayer(b, lay);
   b.ox = 0;
   b.oy = 0;
   const canvas = toCanvas(b);
@@ -1786,6 +1863,7 @@ export function buildTrainArt(world) {
     canvas,
     boards: { ...boardSet(), steel: boardSet(true) }, // 0.96 steel：駕駛室的鐵門
     door: { closed: doorSprite(false), open: doorSprite(true) }, // 0.79 搜刮站的車門
+    chimney,
   };
 }
 

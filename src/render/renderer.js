@@ -3,7 +3,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
-import { NIGHT, LOOT_DOOR, BOILER, boilerMax } from '../data/train.js';
+import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf } from '../data/train.js';
 import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -2230,7 +2230,7 @@ export class Renderer {
     const max = boilerMax(this.world.zm.train.run);
     if (!Number.isFinite(hp) || hp >= max) return;
     const ctx = this.ctx;
-    const x = Math.round(BOILER.x * TILE - ox - 10);
+    const x = Math.round(layOf(this.world).boiler * TILE - ox - 10); // 0.98 加掛了車廂：跟著車頭往前移
     const y = Math.round(BOILER.y0 * TILE - oy - 14);
     if (x < -40 || y < -20 || x > VIEW_W + 40 || y > VIEW_H + 20) return;
     const k = Math.max(0, Math.min(1, hp / max));
@@ -2336,7 +2336,8 @@ export class Renderer {
     this.puffT -= dt;
     if (going && this.puffT <= 0 && this.trainPuffs.length < 80) {
       this.puffT = 0.5 / Math.sqrt(g.speed);
-      this.trainPuffs.push({ x: CHIMNEY.x + Math.random() * 3, y: CHIMNEY.y + (Math.random() - 0.5) * 4, r: 4, age: 0, life: 2.2 + Math.random() * 0.8, vy: (Math.random() - 0.5) * 10, tone: 40 + Math.floor(Math.random() * 30) });
+      const C = this.trainArt.chimney ?? CHIMNEY; // 0.98 加掛了車廂：跟著車頭往前移
+      this.trainPuffs.push({ x: C.x + Math.random() * 3, y: C.y + (Math.random() - 0.5) * 4, r: 4, age: 0, life: 2.2 + Math.random() * 0.8, vy: (Math.random() - 0.5) * 10, tone: 40 + Math.floor(Math.random() * 30) });
     }
     const ctx = this.ctx;
     const vx = -(going ? g.speed : 0) * TILE * 0.85 - 6;

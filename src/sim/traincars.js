@@ -1,0 +1,56 @@
+// 火車模式的加掛車廂（0.98，F 批；2026-11-20 使用者選了方案 A：火車真的變長）
+//   在機廠用全隊的零件加掛（data/train.js 的 XCAR、CAR_TYPES），下一段路開始掛在車上：接在平車前面，煤水車、車頭往前移（trainLay）。
+//   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
+//   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
+//     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
+import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps } from '../data/train.js';
+import { addContainer } from './containers.js';
+
+// 有沒有掛這一種（這一個世界的火車；在機廠剛買的要下一段路才掛上）
+export function hasCar(world, type) {
+  return layOf(world).cars.some((c) => c.type === type);
+}
+
+// 機廠：k 是 CAR_IDS 的第幾種。不合規矩的（不在機廠、掛過了、滿了、零件不夠、死了）不理
+export function depotCar(world, id, k) {
+  const T = world.zm?.train;
+  const type = CAR_IDS[k];
+  if (!T || world.zm.over || !type || T.station?.type !== 'depot' || (T.phase !== 'route' && T.phase !== 'depart')) return false;
+  const p = world.players.find((q) => q.id === id);
+  if (!p || p.dead || p.result) return false;
+  const run = T.run;
+  const cars = Array.isArray(run.cars) ? run.cars : (run.cars = []);
+  const cost = CAR_TYPES[type].cost;
+  if (cars.includes(type) || cars.length >= XCAR.max || (run.parts ?? 0) < cost) return false;
+  run.parts -= cost;
+  cars.push(type);
+  world.events.push({ type: 'tcar', id, k });
+  return true;
+}
+
+// 開局（world.js 的 createWorld，房主、加入的人都跑：容器的編號要一樣）：倉庫車廂的置物櫃
+export function setupCars(world) {
+  const T = world.zm?.train;
+  if (!T) return;
+  for (const c of layOf(world).cars) {
+    if (c.type !== 'store') continue;
+    const L = xcarProps(c).find((q) => q.kind === 'locker');
+    const items = world.mirror ? [] : (Array.isArray(T.run.store) ? T.run.store : []).filter((it) => it && typeof it.id === 'string');
+    for (const it of items) it.uid = world.nextUid++; // 東西的編號重新給（每一站是新的世界）
+    const k = addContainer(world, { kind: 'tlocker', x: L.x + L.w / 2, y: L.y + 0.9, tile: L.y * world.map.w + L.x + 1, items, revealed: items.length, capacity: CAR_TYPES.store.slots, merge: true });
+    for (let i = 0; i < L.w; i++) world.containerAt.set(L.y * world.map.w + L.x + i, k); // 整排櫃子都按得到（站在走道上，櫃子前面）
+  }
+  delete T.run.store; // 之後照置物櫃裡的（storeOut）
+}
+
+// 置物櫃（沒有倉庫車廂：null）
+export function lockerOf(world) {
+  return world.containers?.find((c) => c.kind === 'tlocker') ?? null;
+}
+
+// 換世界的時候（trainrun.js 的 nextRun、nextWorldRun）：置物櫃裡的東西帶過去（複製一份，舊的世界不會跟著改）
+export function storeOut(world) {
+  const c = lockerOf(world);
+  if (!c) return {};
+  return { store: structuredClone(c.items.filter((it) => it && it.id)) };
+}

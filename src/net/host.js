@@ -23,9 +23,10 @@ import { lampFx } from '../sim/light.js';
 import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
-import { TM } from '../data/train.js';
+import { TM, CAR_IDS } from '../data/train.js';
 import { leftBehind, inTrain } from '../sim/trainloot.js';
 import { trainBuy } from '../sim/traintrade.js';
+import { depotCar } from '../sim/traincars.js';
 import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
 import { tmEncodeAct, tmEncodeHold, tmEncodeDown, tmEncodeFull } from '../sim/trainmelee.js';
@@ -66,7 +67,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
 const ID_EVENTS = new Set(['tmcharged', 'tmtired', 'tmlost', 'tcraft', 'taffix', 'tbench', 'hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
-const GLOBAL_EVENTS = new Set(['tdepot', 'twinup', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const GLOBAL_EVENTS = new Set(['tdepot', 'tcar', 'twinup', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['tpasscry', 'tpasshurt', 'tmswing', 'tmend', 'tmhit', 'tmwhiff', 'tmshove', 'tmpush', 'tmslam', 'tmburst', 'hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine', 'tkick', 'tdebris', 'tsmash']);
 
 export class GameHost {
@@ -214,6 +215,9 @@ export class GameHost {
     } else if (msg.t === 'buy') {
       // 火車模式（0.81）：跟商人買東西（不合規矩的不理）
       if (this.world.zm?.train && sess.id !== null) trainBuy(this.world, sess.id, msg.i);
+    } else if (msg.t === 'car') {
+      // 火車模式（0.98）：機廠加掛車廂（不合規矩的不理）
+      if (this.world.zm?.train && sess.id !== null) depotCar(this.world, sess.id, msg.k);
     } else if (msg.t === 'craft') {
       // 火車模式（0.89）：工作台做第 r 個配方（不合規矩的不理）
       if (this.world.zm?.train && sess.id !== null) trainCraftItem(this.world, sess.id, msg.r);
@@ -338,7 +342,7 @@ export class GameHost {
       // 每個人帶自己的樣子（不是照名字找：名字一樣的人不會拿錯）
       const dropped = leftBehind(old, s.player);
       const rec = { ...swapRec(s.player, run), ...(dropped ? { dead: true } : {}) };
-      const at = keepSpot(s.player);
+      const at = keepSpot(s.player, old); // 0.98 old：加掛了車廂，在駕駛室的跟著往前移
       gone.delete(s.player.name);
       this.spawn(s, { name: s.player.name }, null, null, rec, true);
       placeAt(this.world, this.world.byId.get(s.id) ?? s.player, at);
@@ -348,7 +352,7 @@ export class GameHost {
     for (const id of left) this.world.events.push({ type: 'tleft', id });
     // 0.84 審查：離開的位置只在同一站有用；在搜刮站離開的時候人在車外：一樣被丟在站上
     const lootOld = Boolean(old.zm.train.loot);
-    this.world.zm.train.gone = new Map([...gone].slice(-8).map(([n, g]) => [n, { ...g, at: null, wake: wake || g.wake === true, ...(lootOld && g.at && !inTrain(g.at) ? { dead: true } : {}) }]));
+    this.world.zm.train.gone = new Map([...gone].slice(-8).map(([n, g]) => [n, { ...g, at: null, wake: wake || g.wake === true, ...(lootOld && g.at && !inTrain(g.at, old) ? { dead: true } : {}) }]));
   }
 
   // 保險：他死了的話，把屍體上還在、他保了險的東西收走，回傳記號（被別人撿走的不在屍體上，就回不來）。只算一次
@@ -984,7 +988,9 @@ function encodeZombies(world) {
       // 0.96 鍋爐的血量
       Math.round(zm.train.run.boiler ?? 0),
       // 0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
-      [zm.train.run.boilerUp ?? 0, (zm.train.run.winLv ?? []).slice(0, 16)]] : null,
+      [zm.train.run.boilerUp ?? 0, (zm.train.run.winLv ?? []).slice(0, 16)],
+      // 0.98 加掛的車廂（CAR_IDS 的第幾種；在機廠剛買的也在裡面）
+      (zm.train.run.cars ?? []).map((t) => CAR_IDS.indexOf(t))] : null,
   };
 }
 

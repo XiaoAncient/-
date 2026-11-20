@@ -422,7 +422,8 @@ export function containerName(c) {
   if (c.kind === 'corpse') return `${c.name}的屍體`;
   if (c.kind === 'pile') return '地上的東西';
   if (c.kind === 'stashbox') return '倉庫';
-  return CONTAINERS[c.kind].name;
+  if (c.kind === 'tlocker') return '倉庫車廂的置物櫃'; // 0.98 火車模式（全隊共用，換站不會丟）
+  return CONTAINERS[c.kind]?.name ?? '箱子';
 }
 
 // 手伸不伸得到：中間不能隔著牆、窗、樹（目標格子本身不算）

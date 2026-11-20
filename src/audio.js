@@ -95,7 +95,7 @@ export const HEAVY = {
 // 背包、箱子打開的聲音（容器的種類 → 錄音、音量、速度）
 const INV_OPEN = {
   bag: ['inv_bag_open', 0.55, 1], crate: ['inv_crate', 0.4, 1.05], cabinet: ['inv_cabinet', 0.4, 1.1], medbox: ['inv_latch', 0.35, 1.1], gunbox: ['inv_latch', 0.4, 0.92],
-  safe: ['inv_click', 0.4, 0.8], stash: ['inv_corpse', 0.45, 0.95], stashbox: ['inv_crate', 0.35, 0.9], corpse: ['inv_corpse', 0.5, 1], pile: ['inv_pile', 0.45, 1],
+  safe: ['inv_click', 0.4, 0.8], stash: ['inv_corpse', 0.45, 0.95], stashbox: ['inv_crate', 0.35, 0.9], tlocker: ['inv_cabinet', 0.4, 0.95], corpse: ['inv_corpse', 0.5, 1], pile: ['inv_pile', 0.45, 1],
 };
 
 // 母音的共振峰（F1、F2、F3）：喉嚨的聲音經過這些濾波，聽起來就像在「啊」「喔」「嗚」
