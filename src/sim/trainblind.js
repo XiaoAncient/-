@@ -15,7 +15,10 @@ const IGNORE = new Set(['swing', 'meleeHit', 'search']); // 揮刀、砍中、�
 const standing = (q) => q && !q.dead && !q.result && !q.downed;
 
 // 大地圖（搜刮站、大站）還是小站：槍聲聽得到的距離不一樣
+//   0.99.1 照這一站是哪一種（搜刮站都是大的、車站看 big），不照地圖多寬：掛了車廂的小站會加寬
 export function bigMap(world) {
+  const L = world.zm?.train?.lootMap;
+  if (L) return L.station ? Boolean(L.big) : true;
   return world.map.w >= 100;
 }
 

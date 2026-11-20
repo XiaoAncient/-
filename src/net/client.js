@@ -574,6 +574,7 @@ function applyZombies(world, z) {
     if (Number.isFinite(z.tn[18])) T.run.boiler = Math.max(0, Math.min(boilerMax(T.run), Math.round(z.tn[18])));
     // 0.98 加掛的車廂（這一個世界的火車 T.lay 不變：剛買的下一段路才掛上）
     if (Array.isArray(z.tn[20])) T.run.cars = cleanCars(z.tn[20].slice(0, 8).map((i) => CAR_IDS[int(i, -1)]));
+    if (Array.isArray(z.tn[21])) T.run.evs = z.tn[21].filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32); // 0.99.1 這一趟遇過的事件
     // 0.93 開始前的玩法介紹：還有誰沒看完
     const iv = z.tn[16];
     T.intro = Array.isArray(iv) ? { wait: iv.filter((id) => Number.isInteger(id)).slice(0, 8) } : null;

@@ -11,11 +11,11 @@ export function hasCar(world, type) {
   return layOf(world).cars.some((c) => c.type === type);
 }
 
-// 機廠：k 是 CAR_IDS 的第幾種。不合規矩的（不在機廠、掛過了、滿了、零件不夠、死了）不理
+// 機廠：k 是 CAR_IDS 的第幾種。不合規矩的（不在機廠、不是選路線的時候、掛過了、滿了、零件不夠、死了）不理
 export function depotCar(world, id, k) {
   const T = world.zm?.train;
-  const type = CAR_IDS[k];
-  if (!T || world.zm.over || !type || T.station?.type !== 'depot' || (T.phase !== 'route' && T.phase !== 'depart')) return false;
+  const type = Number.isInteger(k) ? CAR_IDS[k] : undefined; // 0.99.1 審查：'length'、'1' 這種不算
+  if (!T || world.zm.over || !type || !Object.hasOwn(CAR_TYPES, type) || T.station?.type !== 'depot' || T.phase !== 'route') return false; // 0.99.1 決定了（開車倒數）就不能買：燃料已經照原本的算好了
   const p = world.players.find((q) => q.id === id);
   if (!p || p.dead || p.result) return false;
   const run = T.run;

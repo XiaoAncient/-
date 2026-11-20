@@ -166,6 +166,7 @@ export class TrainUi {
         run: T.run, choosing: T.phase === 'route' && (!T.loot || T.loot.voteOpen), next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,
         votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood, fuelMul: fuelMul(world), // 0.94 乘客多燒的燃料
         scout: layOf(world).cars.some((c) => c.type === 'look'), // 0.99 瞭望車廂（這一段路掛著的）
+        riders: passList(world).filter((r) => r.s === 'aboard' || r.s === 'follow').map((r) => r.dest), // 0.99.1 車上坐滿了就沒有人躲著
       });
     }
     const title = showShop ? `${here.type === 'depot' ? '機廠' : '商人'}：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件` // 0.98 機廠：加掛車廂

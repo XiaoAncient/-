@@ -13,13 +13,15 @@ import { TRAIN_EVENTS } from '../data/trainevents.js';
 export const SCOUT_COLS = 2; // 看得到前面幾欄
 
 // 第 col 欄第 node 站（前面 1～SCOUT_COLS 欄）偵察到的；看不到：null
-export function scoutAt(run, col, node) {
+//   riders：車上（跟著人走的也算）的乘客到第幾站下車（0.99.1：到那一站還坐滿了就沒有人躲著，跟 setupPassengers 一樣）
+export function scoutAt(run, col, node, riders = []) {
   const k = col - run.col;
   const n = routeMap(run.seed, run.seg).cols[col]?.[node];
   if (!n || k < 1 || k > SCOUT_COLS) return null;
   const seed = stationSeed({ seed: run.seed, station: run.station + k, col, node });
   const out = { pass: false, boss: null, site: null, event: null };
-  if (n.type === 'fight' || n.type === 'loot') out.pass = new Rng((seed + 9241) >>> 0).float() < PASS.chance; // 跟 trainpass.js 的 setupPassengers 一樣
+  const full = riders.filter((d) => d > run.station + k).length >= PASS.max; // 到了那一站還坐滿了
+  if ((n.type === 'fight' || n.type === 'loot') && !full) out.pass = new Rng((seed + 9241) >>> 0).float() < PASS.chance; // 跟 trainpass.js 的 setupPassengers 一樣
   if (n.type === 'elite') out.boss = ELITE.types[new Rng((seed + 913) >>> 0).int(0, ELITE.types.length - 1)]; // 跟 zombies.js 的 trainState 一樣
   if (n.type === 'end') out.boss = ELITE.endTypes[new Rng((seed + 917) >>> 0).int(0, ELITE.endTypes.length - 1)];
   if (n.type === 'loot') out.site = lootSiteOf(seed).name;

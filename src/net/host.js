@@ -310,7 +310,8 @@ export class GameHost {
     const map = this.world.map;
     const diff = [];
     for (let i = 0; i < map.block.length; i++) if (map.block[i] !== this.pristine[i]) diff.push([i, map.block[i]]);
-    const run = this.world.zm?.train ? { run: publicRun(this.world.zm.train.run) } : {}; // 火車模式（0.77）：這一趟旅程現在在哪一站
+    const T = this.world.zm?.train;
+    const run = T ? { run: { ...publicRun(T.run), cars: T.lay.cars.map((c) => c.type) } } : {}; // 火車模式（0.77）：這一趟旅程現在在哪一站；0.99.1 cars：這一站真的掛著的（在機廠剛買的照 tn[20]，下一段路才掛上）
     this.sendTo(sess, { t: 'w', id: p.id, seed: this.seed, mapId: this.mapId, v: GAME_VERSION, tick: this.world.tick, time: r3(this.world.time), map: diff, coop: this.mode === 'coop', sq: p.team !== null ? 1 : 0, raid: this.raidNo, ...(rj ? { rj } : {}), ...run, ...(station ? { st: 1 } : {}) });
   }
 
@@ -990,7 +991,9 @@ function encodeZombies(world) {
       // 0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
       [zm.train.run.boilerUp ?? 0, (zm.train.run.winLv ?? []).slice(0, 16)],
       // 0.98 加掛的車廂（CAR_IDS 的第幾種；在機廠剛買的也在裡面）
-      (zm.train.run.cars ?? []).map((t) => CAR_IDS.indexOf(t))] : null,
+      (zm.train.run.cars ?? []).map((t) => CAR_IDS.indexOf(t)),
+      // 0.99.1 這一趟遇過的事件（事件站選完才加進去：瞭望車廂偵察下一站的事件）
+      (zm.train.run.evs ?? []).slice(0, 32)] : null,
   };
 }
 
