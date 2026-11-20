@@ -561,6 +561,7 @@ function applyZombies(world, z) {
       T.run.tammo = Math.max(0, Math.min(999, int(bv[1], T.run.tammo ?? 0)));
       T.turretAmmo = Math.max(0, Math.min(TTURRET.cap, int(bv[2], 0)));
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
+      T.turretAmmo2 = Math.max(0, Math.min(TTURRET.cap, int(bv[5], 0))); // 0.99 裝甲車廂的砲塔
     }
     // 0.94 乘客（車上、跟著人、在等的）
     T.pass = passDecodeList(z.tn[17]);
@@ -622,7 +623,7 @@ function applyZombies(world, z) {
       id: k[0], kind: flame ? 'flame' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
       fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1, level: turretLevel({ level: k[10] }),
       // 0.80 火車模式：平車上的砲塔（大家的，誰放的是 -1）、砲塔裡的子彈（tn[12]）
-      ...(zm.train && int(k[5], 0) === -1 ? { train: true, ammo: zm.train.turretAmmo ?? 0 } : {}),
+      ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: k[11] === 1 ? 1 : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : zm.train.turretAmmo) ?? 0 } : {}), // 0.99 slot 1：裝甲車廂的
     };
   });
 }

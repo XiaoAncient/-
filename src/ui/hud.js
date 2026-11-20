@@ -447,6 +447,7 @@ export class Hud {
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
     else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固，M 加掛車廂（都用零件）', '#9ad08a', 6); // 0.97；0.98 加掛車廂
+    else if (ev.type === 'tbed' && ev.id === world.player.id) this.toast(`在醫療床上躺了一下：生命 +${ev.n}（這一站不能再躺了）`, '#9ad08a', 3); // 0.99
     else if (ev.type === 'tcar') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加掛了${CAR_TYPES[CAR_IDS[ev.k]]?.name ?? '車廂'}：下一段路開始掛在平車前面`, '#9ad08a', 4); // 0.98
     else if (ev.type === 'twinup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}把窗戶升級成${DEPOT.win.names[ev.lv] ?? ''}`, '#9ad08a', 2.5);
     else if (ev.type === 'tboilup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加固了鍋爐（第 ${ev.lv} 次）`, '#9ad08a', 2.5);
@@ -1282,13 +1283,15 @@ export function promptText(target, world) {
     const now = DRIVE.gears[target.gear] ?? DRIVE.gears[1];
     const next = DRIVE.gears[(target.gear + 1) % DRIVE.gears.length];
     text = !target.drive ? '換檔的拉桿（開車的時候才能換）' : target.crawl ? '燃料燒完了：只能慢慢開' : target.horde ? '屍潮：鐵軌上都是殭屍，只能慢慢開' : `E　換檔：${now.name} → ${next.name}（${next.kmh} km/h：${next.desc}）`;
-  } else if (target.kind === 'tturret') { // 0.80 平車的砲塔
+  } else if (target.kind === 'tbed') text = target.hp >= target.max ? '醫療床（生命是滿的）' : 'E　躺下休息：回兩成生命（每一站每個人一次）'; // 0.99 醫療車廂
+  else if (target.kind === 'tturret') { // 0.80 平車的砲塔（0.99 slot 1：裝甲車廂的）
     const have = `（全隊零件 ${target.parts}）`;
     text = target.act === 'build' ? `E　蓋一座砲塔：${target.cost} 個零件${have}`
       : target.act === 'fix' ? `E　修好砲塔：${target.cost} 個零件${have}`
         : target.act === 'load' ? `E　裝一箱砲塔子彈（砲塔裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`
           : target.act === 'up' ? `E　砲塔升到 Lv${target.lv + 1}：${target.cost} 個零件${have}　子彈 ${target.ammo} 發`
             : `砲塔 Lv${target.lv}（最高）　子彈 ${target.ammo} 發${target.tammo ? '' : '（沒有砲塔彈藥箱）'}`;
+    if (target.slot === 1) text = `裝甲車廂：${text}`; // 0.99
   } else if (target.kind === 'tbench') text = 'E　工作台：做近戰武器、繃帶、汽油彈，幫近戰武器加詞條'; // 0.79（0.89 打開製作畫面）
   else if (target.kind === 'zwindow' && world?.zm?.train) text = target.boards >= 6 ? '' : world.zm.train.wood > 0 ? `按住 E　${target.steel ? '補鐵門（一片用一塊木板）' : '釘一片木板'}（${target.boards}/6 片；全隊還有 ${world.zm.train.wood} 塊）` : `木板用完了（${target.boards}/6 片）`; // 0.76 火車模式；0.96 駕駛室的鐵門
   else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';

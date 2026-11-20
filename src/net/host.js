@@ -66,7 +66,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 //   - 輸入用 sanitizeInput 整理、裝備用 sanitizeLoadout 檢查、名字用 cleanName 清理
 //   - 送回去的都是數字和固定格式的資料；名字在畫面上只用 textContent 顯示
 
-const ID_EVENTS = new Set(['tmcharged', 'tmtired', 'tmlost', 'tcraft', 'taffix', 'tbench', 'hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
+const ID_EVENTS = new Set(['tbed', 'tmcharged', 'tmtired', 'tmlost', 'tcraft', 'taffix', 'tbench', 'hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const GLOBAL_EVENTS = new Set(['tdepot', 'tcar', 'twinup', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['tpasscry', 'tpasshurt', 'tmswing', 'tmend', 'tmhit', 'tmwhiff', 'tmshove', 'tmpush', 'tmslam', 'tmburst', 'hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine', 'tkick', 'tdebris', 'tsmash']);
 
@@ -955,7 +955,7 @@ function encodeZombies(world) {
     sp: zm.spits.slice(0, 32).map((s) => [r3(s.x), r3(s.y), s.fire ? 1 : 0]), // 1：火彈
     ac: zm.acids.slice(0, 32).map((a) => [r3(a.x), r3(a.y), r3(a.t), a.dur, a.r, a.lcd ? 1 : a.gas ? 2 : 0]), // 1：加班回合的液晶、2：毒氣回合的毒氣
     // 機槍塔、火焰塔：剩幾成血（0～100）、壞了沒、哪一種（1：火焰塔）、燃料剩幾成、正在噴火、等級
-    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), Math.round((Math.max(0, k.hp) / turretMaxHp(k)) * 100), k.owner, k.broken ? 1 : 0, k.kind === 'flame' ? 1 : 0, k.kind === 'flame' ? fuelPct(k) : 0, k.firing ? 1 : 0, turretLevel(k)]),
+    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), Math.round((Math.max(0, k.hp) / turretMaxHp(k)) * 100), k.owner, k.broken ? 1 : 0, k.kind === 'flame' ? 1 : 0, k.kind === 'flame' ? fuelPct(k) : 0, k.firing ? 1 : 0, turretLevel(k), k.slot ?? 0]), // 0.99 最後一個：火車模式的第幾座砲塔（0 平車、1 裝甲車廂）
     tr: zm.traps.map((t) => [r3(t.left), r3(t.coolLeft)]), // 陷阱：還開著幾秒、還要等幾秒
     bs: zm.bossBar ? [zm.bossBar.type, Math.ceil(zm.bossBar.hp), zm.bossBar.max, r3(zm.bossBar.x), r3(zm.bossBar.y), zm.bossBar.hidden ? 1 : 0] : null, // Boss 的血條、位置（小地圖；消失在霧裡就不畫）
     // 加班回合：過了幾秒、第幾階段、隊友互打還剩幾秒、畫面多亮、怎麼結束的；地上的預警、畫的餅、燈
@@ -974,7 +974,7 @@ function encodeZombies(world) {
       // 0.79 搜刮站：還有幾秒火車就走、汽笛響了沒
       zm.train.loot ? [r3(zm.train.loot.left), zm.train.loot.whistled ? 1 : 0, zm.train.loot.horde ? 1 : 0, zm.train.loot.waiting ?? 0, zm.train.loot.started ? 1 : 0, zm.train.loot.alarm ? 1 : 0, zm.train.loot.voteOpen ? 1 : 0] : null, // 0.91 開始倒數了沒、警報響了沒；0.93.3 可以投票了沒
       // 0.80 零件、砲塔彈藥箱、砲塔裡的子彈、這一站守住拿到的零件和彈藥箱
-      [zm.train.run.parts ?? 0, zm.train.run.tammo ?? 0, zm.turrets.find((k) => k.train)?.ammo ?? 0, zm.train.won?.parts ?? 0, zm.train.won?.tammo ?? 0],
+      [zm.train.run.parts ?? 0, zm.train.run.tammo ?? 0, zm.turrets.find((k) => k.train && !k.slot)?.ammo ?? 0, zm.train.won?.parts ?? 0, zm.train.won?.tammo ?? 0, zm.turrets.find((k) => k.train && k.slot === 1)?.ammo ?? 0], // 0.99 最後一個：裝甲車廂的砲塔的子彈
       // 0.81 商人：每一樣還有幾個
       zm.train.shop ? zm.train.shop.map((s) => s.left) : null,
       // 0.82 事件：哪一個、選了哪一個、機率走哪一邊

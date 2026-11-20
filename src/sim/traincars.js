@@ -3,7 +3,7 @@
 //   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
 //   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
 //     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
-import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps } from '../data/train.js';
+import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT } from '../data/train.js';
 import { addContainer } from './containers.js';
 
 // 有沒有掛這一種（這一個世界的火車；在機廠剛買的要下一段路才掛上）
@@ -24,7 +24,33 @@ export function depotCar(world, id, k) {
   if (cars.includes(type) || cars.length >= XCAR.max || (run.parts ?? 0) < cost) return false;
   run.parts -= cost;
   cars.push(type);
+  if (type === 'armor') {
+    // 0.99 裝甲車廂：兩扇窗直接是鋼板（機廠升級的最高級；窗戶的編號照加掛的順序接在後面）
+    const wl = Array.isArray(run.winLv) ? run.winLv : (run.winLv = []);
+    for (let j = 0; j < XCAR.win.length; j++) wl[TRAIN_WINDOWS.length + (cars.length - 1) * XCAR.win.length + j] = DEPOT.win.tear.length - 1;
+    for (let i = 0; i < wl.length; i++) wl[i] ??= 0;
+  }
   world.events.push({ type: 'tcar', id, k });
+  return true;
+}
+
+// 0.99 醫療床的格子（這一個世界的火車）
+export function isMedBed(world, x, y) {
+  return layOf(world).cars.some((c) => c.type === 'med' && xcarProps(c).some((p) => p.kind === 'medbed' && x >= p.x && x < p.x + p.w && y === p.y));
+}
+
+// 0.99 醫療床：按 E 躺一下，回兩成生命。每一站每個人一次（開車的路上算前一站；名字記在 run.beds，到站清掉）
+export function bedUse(world, p) {
+  const T = world.zm?.train;
+  if (!T || world.zm.over || p.dead || p.downed || !hasCar(world, 'med')) return false;
+  const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
+  const beds = Array.isArray(T.run.beds) ? T.run.beds : (T.run.beds = []);
+  if (beds.includes(p.name)) return say('這一站已經躺過了（到下一站再來）'), false;
+  if (p.hp >= p.maxHp) return say('生命是滿的，不用躺'), false;
+  const n = Math.min(p.maxHp - p.hp, Math.round(p.maxHp * CAR_TYPES.med.heal));
+  p.hp += n;
+  beds.push(p.name);
+  world.events.push({ type: 'tbed', id: p.id, n });
   return true;
 }
 
@@ -41,6 +67,7 @@ export function setupCars(world) {
     for (let i = 0; i < L.w; i++) world.containerAt.set(L.y * world.map.w + L.x + i, k); // 整排櫃子都按得到（站在走道上，櫃子前面）
   }
   delete T.run.store; // 之後照置物櫃裡的（storeOut）
+  if (T.phase !== 'drive') T.run.beds = []; // 0.99 醫療床：到了新的一站，每個人又可以躺一次
 }
 
 // 置物櫃（沒有倉庫車廂：null）

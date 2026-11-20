@@ -387,9 +387,15 @@ export function boilerMax(run) {
 //   w：一節佔幾格（車廂 w - 1 格 + 前面的連接處一格）　max：最多掛幾節（舊蒸汽車頭）　fuel：每多一節燃料多燒幾成
 //   win：每一節的兩扇窗（dx：從車廂的後牆算第幾格；上面靠後、下面靠前）。一種車廂只能掛一節
 //   store 倉庫：全隊共用的置物櫃（slots 格，同種東西疊在一起），換站不會丟
+//   med 醫療（0.99）：兩張醫療床，每一站（開車的路上算前一站）每個人躺一次回 heal 成生命；工作台的簡易繃帶少用 cloth 塊布
+//   look 瞭望（0.99）：路線圖上看得到前面兩欄的站的細節（偵察：sim/trainscout.js）；晚上的視野多 night（視野的幾成）
+//   armor 裝甲（0.99）：鐵皮車廂，兩扇窗直接是鋼板（機廠升級的最高級）；車廂中間多一個砲塔座（turretSpots）
 export const XCAR = { w: 13, max: 3, fuel: 0.1, win: [{ side: 'n', dx: 3 }, { side: 's', dx: 7 }] };
 export const CAR_TYPES = {
   store: { name: '倉庫車廂', cost: 30, slots: 24, desc: '全隊共用的置物櫃（24 格：槍、藥、材料都放得下），換站不會丟' },
+  med: { name: '醫療車廂', cost: 35, heal: 0.2, cloth: 1, desc: '兩張醫療床：每一站每個人可以躺一次，回兩成生命；工作台的簡易繃帶少用一塊布' },
+  look: { name: '瞭望車廂', cost: 25, night: 0.15, desc: '車頂的瞭望台：路線圖上看得到前面兩欄哪一站有人躲著、精英是哪一種 Boss、搜刮站是哪一種；晚上看得遠一點' },
+  armor: { name: '裝甲車廂', cost: 45, desc: '鐵皮車廂：兩扇窗直接是鋼板；車廂中間多一個砲塔座（蓋砲塔、升級跟平車的一樣）' },
 };
 export const CAR_IDS = Object.keys(CAR_TYPES); // 連線送的是第幾個（新的加在後面）
 
@@ -426,15 +432,48 @@ export function fieldOf(lay = LAY0) {
   return { gaps: [...FIELD.fenceGaps.map(sx), ...mid], trees: FIELD.trees.map((t) => ({ x: sx(t.x), y: t.y })) };
 }
 // 加掛的車廂裡的擺設（擋路的格子，一樣畫在 render/trainart.js）：只放在上下兩排（中間兩行是走道，大隻的 Boss 也過得去），窗戶裡面那兩格空著
-//   store：置物櫃（locker，打開就是全隊的倉庫）、貨架
+//   store：置物櫃（locker，打開就是全隊的倉庫）、貨架　med：醫療床（medbed，按 E 躺下）、藥櫃　look：上瞭望台的梯子、地圖桌　armor：彈藥箱（砲塔座在中間，不擋路）
 export function xcarProps(c) {
+  const x = c.x0;
   if (c.type === 'store') {
     return [
-      { kind: 'shelf', x: c.x0 + 1, y: TOP + 1, w: 2, h: 1 },
-      { kind: 'locker', x: c.x0 + 6, y: TOP + 1, w: 4, h: 1 },
-      { kind: 'shelf', x: c.x0 + 1, y: TOP + 4, w: 4, h: 1 },
-      { kind: 'crate', x: c.x0 + 10, y: TOP + 4, w: 1, h: 1 },
+      { kind: 'shelf', x: x + 1, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'locker', x: x + 6, y: TOP + 1, w: 4, h: 1 },
+      { kind: 'shelf', x: x + 1, y: TOP + 4, w: 4, h: 1 },
+      { kind: 'crate', x: x + 10, y: TOP + 4, w: 1, h: 1 },
+    ];
+  }
+  if (c.type === 'med') {
+    return [
+      { kind: 'medbed', x: x + 6, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'medcab', x: x + 9, y: TOP + 1, w: 1, h: 1 },
+      { kind: 'medbed', x: x + 2, y: TOP + 4, w: 2, h: 1 },
+      { kind: 'medcab', x: x + 10, y: TOP + 4, w: 1, h: 1 },
+    ];
+  }
+  if (c.type === 'look') {
+    return [
+      { kind: 'ladder', x: x + 6, y: TOP + 1, w: 1, h: 1 },
+      { kind: 'maptable', x: x + 1, y: TOP + 4, w: 2, h: 1 },
+      { kind: 'crate', x: x + 10, y: TOP + 4, w: 1, h: 1 },
+    ];
+  }
+  if (c.type === 'armor') {
+    return [
+      { kind: 'ammo', x: x + 1, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'ammo', x: x + 9, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'ammo', x: x + 1, y: TOP + 4, w: 2, h: 1 },
+      { kind: 'crate', x: x + 10, y: TOP + 4, w: 1, h: 1 },
     ];
   }
   return [];
+}
+// 0.99 砲塔座：第 0 座在平車上（TTURRET.spot），第 1 座在裝甲車廂中間
+export function turretSpots(lay = LAY0) {
+  return [TTURRET.spot, ...lay.cars.filter((c) => c.type === 'armor').map((c) => ({ x: c.x0 + 6.5, y: TOP + 3 }))];
+}
+// 0.99 晚上看得多遠（視野的幾成）：torch 手上拿著火把；掛了瞭望車廂多一點
+export function nightView(world, torch = false) {
+  const look = layOf(world).cars.some((c) => c.type === 'look') ? CAR_TYPES.look.night : 0;
+  return Math.min(1, (torch ? NIGHT.torch : NIGHT.view) + look);
 }

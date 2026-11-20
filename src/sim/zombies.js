@@ -1,4 +1,5 @@
-import { BOILER, DEPOT, boilerMax, layOf, trainLay } from '../data/train.js';
+import { BOILER, DEPOT, boilerMax, layOf, trainLay, turretSpots } from '../data/train.js';
+import { bedUse, isMedBed } from './traincars.js';
 import { mileArrive } from './trainrun.js';
 import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
@@ -380,6 +381,7 @@ export function setupZombies(world, gen = null, run = null) {
     train: train ? trainState(world, gen, run) : null,
   };
   if (train) placeTrainTurret(world, world.zm.train.run.turret); // 0.80 平車上的砲塔（跟著火車走）
+  if (train) placeTrainTurret(world, world.zm.train.run.turret2, 1); // 0.99 裝甲車廂的砲塔（沒掛裝甲車廂：放不了）
   if (!train) world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
   else if (world.zm.train.phase === 'drive') {
     // 0.78 開車：一開車殭屍就追過來（強度照第幾欄）
@@ -684,7 +686,8 @@ export function zombieUse(world, p, t) {
   if (!zm || zm.over || p.dead || p.downed) return;
   if (t.kind === 'tlever') return void trainLever(world, p); // 0.78 火車模式：換檔
   if (t.kind === 'tbench') return void benchUse(world, p); // 0.79 火車模式：工作台（0.89：打開製作畫面）
-  if (t.kind === 'tturret') return void trainTurretUse(world, p); // 0.80 火車模式：平車的砲塔
+  if (t.kind === 'tturret') return void trainTurretUse(world, p, t.slot ?? 0); // 0.80 火車模式：平車的砲塔（0.99 slot 1：裝甲車廂的）
+  if (t.kind === 'tbed') return void bedUse(world, p); // 0.99 醫療床
   if (t.kind === 'twinup' || t.kind === 'tboilup') return void depotUse(world, p, t); // 0.97 機廠：升級窗戶、加固鍋爐
   if (t.kind === 'zbuy') {
     const wb = WALL_BUYS[t.i];
@@ -2882,11 +2885,13 @@ export function zombieTargetAt(world, p, x, y, b) {
   const zm = world.zm;
   const lamp = zm?.ot?.lamp;
   if (lamp && lamp.cx === x && lamp.cy === y) return { kind: 'zlamp', x, y }; // 加班回合：朱老師的燈
-  if (zm?.train && x === Math.floor(TTURRET.spot.x) && y === Math.floor(TTURRET.spot.y)) { // 0.80 平車的砲塔座
-    const k = trainTurret(world);
-    return { kind: 'tturret', x, y, ...turretAction(world), built: Boolean(k), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? world.zm.train.turretAmmo ?? 0, parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0 };
+  const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => x === Math.floor(s.x) && y === Math.floor(s.y)) : -1;
+  if (slot >= 0) { // 0.80 平車的砲塔座（0.99 裝甲車廂的是第 1 座）
+    const k = trainTurret(world, slot);
+    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0 };
   }
   if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
+  if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床
   const depot = Boolean(zm?.train && zm.train.station?.type === 'depot' && zm.train.phase !== 'drive'); // 0.97 在機廠
   if (zm?.train && x === layOf(world).boiler && y >= BOILER.y0 && y <= BOILER.y1 && zm.train.run.boiler !== undefined) {
     if (depot) return { kind: 'tboilup', x, y, lv: zm.train.run.boilerUp ?? 0, cost: DEPOT.boiler.cost, parts: zm.train.run.parts ?? 0, max: boilerMax(zm.train.run) }; // 0.97 機廠：加固鍋爐

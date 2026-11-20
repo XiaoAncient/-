@@ -10,7 +10,7 @@ import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
-import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR } from '../data/train.js';
+import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf } from '../data/train.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
@@ -165,6 +165,7 @@ export class TrainUi {
       drawRouteMap(this.ctx, {
         run: T.run, choosing: T.phase === 'route' && (!T.loot || T.loot.voteOpen), next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,
         votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood, fuelMul: fuelMul(world), // 0.94 乘客多燒的燃料
+        scout: layOf(world).cars.some((c) => c.type === 'look'), // 0.99 瞭望車廂（這一段路掛著的）
       });
     }
     const title = showShop ? `${here.type === 'depot' ? '機廠' : '商人'}：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件` // 0.98 機廠：加掛車廂

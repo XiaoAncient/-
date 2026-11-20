@@ -1554,17 +1554,20 @@ function flatcarArt(b) {
       }
     }
   }
-  // 砲塔座（之後蓋砲塔的地方）
-  const mx = (x0 + x1) / 2;
-  b.shade(mx + 2, CY + 3, 10, 10, ['#05060a']);
-  b.shade(mx, CY, 10.6, 10.6, [OUT]);
-  b.shade(mx, CY, 10, 10, STEEL);
-  b.shade(mx, CY, 5, 5, [OUT]);
-  b.shade(mx, CY, 4.4, 4.4, ramp('#2a2c30', 4));
+  turretMount(b, (x0 + x1) / 2, CY); // 砲塔座（之後蓋砲塔的地方）
+}
+
+// 砲塔座（平車、0.99 裝甲車廂）
+function turretMount(b, mx, cy) {
+  b.shade(mx + 2, cy + 3, 10, 10, ['#05060a']);
+  b.shade(mx, cy, 10.6, 10.6, [OUT]);
+  b.shade(mx, cy, 10, 10, STEEL);
+  b.shade(mx, cy, 5, 5, [OUT]);
+  b.shade(mx, cy, 4.4, 4.4, ramp('#2a2c30', 4));
   for (let i = 0; i < 8; i++) {
     const t = (i / 8) * Math.PI * 2 + 0.2;
-    b.set(mx + Math.cos(t) * 8, CY + Math.sin(t) * 8, STEEL[0]);
-    b.set(mx + Math.cos(t) * 8 - 1, CY + Math.sin(t) * 8 - 1, STEEL[5]);
+    b.set(mx + Math.cos(t) * 8, cy + Math.sin(t) * 8, STEEL[0]);
+    b.set(mx + Math.cos(t) * 8 - 1, cy + Math.sin(t) * 8 - 1, STEEL[5]);
   }
 }
 
@@ -1602,6 +1605,54 @@ function leverArt(b) {
 const BOXCAR = ramp('#4a3a2c', 6, 0.62, 0.3); // 倉庫車廂：舊木頭貨車廂的外板
 const LOCKER = ramp('#46545e', 6); // 置物櫃：藍灰色的鐵櫃
 const SHELF = ramp('#6a4a2e', 6, 0.6, 0.3);
+const MEDW = ramp('#56645e', 6, 0.62, 0.3); // 0.99 醫療車廂：漆成灰綠色的鐵皮
+const LOOKW = ramp('#4c4830', 6, 0.62, 0.3); // 0.99 瞭望車廂：橄欖色的木板
+const ARMORW = ramp('#3c4044', 6); // 0.99 裝甲車廂：鉚了鋼板
+const XWALL = { store: BOXCAR, med: MEDW, look: LOOKW, armor: ARMORW };
+
+// 0.99 醫療床：鐵架、白床單、淡藍的毯子
+function medBedArt(b, x, y, w) {
+  const W = w * T16;
+  b.rectA(x + 3, y + 4, W - 2, 12, '#000000', 0.4);
+  b.rect(x, y + 1, W, 14, OUT);
+  b.bevel(x + 1, y + 2, W - 2, 12, STEEL, 2);
+  b.bevel(x + 2, y + 3, W - 4, 10, ramp('#c4c4bc', 5), 2);
+  b.shade(x + 7, y + 8, 3.4, 3.6, ramp('#e4e4dc', 4)); // 枕頭
+  const BL = ramp('#5a7a92', 5);
+  for (let j = y + 4; j < y + 12; j++) for (let i = x + 13; i < x + W - 3; i++) b.set(i, j, BL[j === y + 4 ? 4 : j === y + 11 ? 1 : (i + j) % 7 === 0 ? 2 : 3]);
+}
+// 0.99 藥櫃：白色的櫃子、紅十字
+function medCabArt(b, x, y) {
+  b.rectA(x + 3, y + 4, 14, 12, '#000000', 0.4);
+  b.rect(x, y, 16, 15, OUT);
+  b.bevel(x + 1, y + 1, 14, 13, ramp('#b4b4ac', 5), 2);
+  b.rect(x + 7, y + 3, 2, 8, '#b83a30');
+  b.rect(x + 4, y + 6, 8, 2, '#b83a30');
+}
+// 0.99 上瞭望台的梯子（車頂開的口）
+function ladderArt(b, x, y) {
+  b.rect(x + 1, y, 14, 15, OUT);
+  b.bevel(x + 2, y + 1, 12, 13, STEEL, 2);
+  b.rect(x + 3, y + 2, 10, 11, '#0a0b0d');
+  for (const rx of [x + 4, x + 11]) for (let k = y + 2; k < y + 13; k++) b.set(rx, k, WOOD[3]);
+  for (let k = y + 3; k < y + 13; k += 3) for (let i = x + 4; i <= x + 11; i++) b.set(i, k, WOOD[4]);
+}
+// 0.99 地圖桌：攤開的地形圖、紅筆畫的路線
+function mapTableArt(b, x, y, w) {
+  const W = w * T16;
+  b.rectA(x + 3, y + 4, W - 2, 12, '#000000', 0.4);
+  b.rect(x, y + 1, W, 14, OUT);
+  b.bevel(x + 1, y + 2, W - 2, 12, SHELF, 3);
+  b.rect(x + 4, y + 4, W - 8, 8, '#c8b890');
+  for (let i = x + 5; i < x + W - 5; i++) b.set(i, y + 8 + Math.round(Math.sin(i / 3) * 1.5), '#8a2a1e');
+  b.set(x + 9, y + 6, '#3a2a1a');
+  b.set(x + W - 9, y + 9, '#3a2a1a');
+}
+// 0.99 彈藥箱：橄欖綠、黃色的字
+function ammoArt(b, x, y, w) {
+  crate(b, x + 1, y + 1, w * T16 - 2, 14, OLIVE);
+  for (let i = 0; i < w; i++) b.rect(x + 5 + i * T16, y + 6, 5, 2, '#c8a030');
+}
 
 // 置物櫃（一格一個櫃子：通風孔、門縫、把手）
 function lockerArt(b, x, y, w) {
@@ -1642,7 +1693,8 @@ function shelfArt(b, x, y, w) {
 function xcarArt(b, c) {
   const x0 = lx(c.x0);
   const x1 = lx(c.x1 + 1);
-  woodFloor(b, x0 + 16, TY + 16, x1 - 16, TY + 80, PLANK, 131 + c.x0);
+  if (c.type === 'armor') diamondPlate(b, x0 + 16, TY + 16, x1 - x0 - 32, 64); // 0.99 裝甲車廂：鐵板地
+  else woodFloor(b, x0 + 16, TY + 16, x1 - 16, TY + 80, PLANK, 131 + c.x0);
   aoBelow(b, x0 + 16, x1 - 16, TY + 16, 6, 0.55);
   for (let i = 0; i < 4; i++) for (let y = TY + 16; y < TY + 80; y++) b.blend(x0 + 16 + i, y, '#05060a', 0.4 * (1 - i / 4));
   for (const p of xcarProps(c)) {
@@ -1651,14 +1703,29 @@ function xcarArt(b, c) {
     if (p.kind === 'locker') lockerArt(b, x, y, p.w);
     else if (p.kind === 'shelf') shelfArt(b, x, y, p.w);
     else if (p.kind === 'crate') crate(b, x + 1, y + 1, 14, 14, OLIVE);
+    else if (p.kind === 'medbed') medBedArt(b, x, y, p.w);
+    else if (p.kind === 'medcab') medCabArt(b, x, y);
+    else if (p.kind === 'ladder') ladderArt(b, x, y);
+    else if (p.kind === 'maptable') mapTableArt(b, x, y, p.w);
+    else if (p.kind === 'ammo') ammoArt(b, x, y, p.w);
   }
-  b.shade((x0 + x1) / 2, CY, 2.2, 2.2, BRASS); // 吊燈
-  b.set(Math.round((x0 + x1) / 2), CY, '#fff0b0');
+  if (c.type === 'armor') turretMount(b, lx(c.x0 + 6) + 8, CY); // 0.99 車廂中間的砲塔座
+  else {
+    b.shade((x0 + x1) / 2, CY, 2.2, 2.2, BRASS); // 吊燈
+    b.set(Math.round((x0 + x1) / 2), CY, '#fff0b0');
+  }
+  const RM = XWALL[c.type] ?? BOXCAR;
   const wins = (side) => XCAR.win.filter((q) => q.side === side).map((q) => ({ x: q.dx * T16, w: 32, kind: 'broken' }));
-  sideWall(b, x0, x1, TY, BOXCAR, wins('n'));
-  sideWall(b, x0, x1, TY + 80, BOXCAR, wins('s'));
-  endWall(b, x0, TY, TY + 96, BOXCAR, [CY - 16, CY + 16]);
-  endWall(b, x1 - 16, TY, TY + 96, BOXCAR, [CY - 16, CY + 16]);
+  sideWall(b, x0, x1, TY, RM, wins('n'));
+  sideWall(b, x0, x1, TY + 80, RM, wins('s'));
+  endWall(b, x0, TY, TY + 96, RM, [CY - 16, CY + 16]);
+  endWall(b, x1 - 16, TY, TY + 96, RM, [CY - 16, CY + 16]);
+  if (c.type === 'med') for (const y of [TY + 5, TY + 85]) { // 0.99 醫療車廂：外牆上的紅十字
+    const cx = lx(c.x0 + 10) + 8;
+    b.rect(cx - 1, y, 3, 7, '#c8443a');
+    b.rect(cx - 3, y + 2, 7, 3, '#c8443a');
+  }
+  if (c.type === 'armor') for (const y of [TY + 7, TY + 88]) for (let x = x0 + 6; x < x1 - 4; x += 8) b.set(x, y, STEEL[5]); // 0.99 鉚釘
 }
 
 // lay：這一趟的火車（0.98 加掛的車廂接在平車前面，煤水車、車頭往前移）

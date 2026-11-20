@@ -3,7 +3,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
-import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf } from '../data/train.js';
+import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView } from '../data/train.js';
 import { gearOf } from '../sim/traindrive.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -241,7 +241,7 @@ export class Renderer {
         const y = e && !e.dead ? lerp(e.py, e.y, this.alpha) : m.y;
         const angle = e && !e.dead ? lerpAngle(e.pangle, e.angle, this.alpha) : m.angle;
         const torch = Boolean(e && e.slot === 2 && MELEE[e.melee?.id]?.light);
-        const range = VISION.range * (torch ? NIGHT.torch : NIGHT.view);
+        const range = VISION.range * nightView(world, torch); // 0.99 瞭望車廂：遠一點
         const d = Math.hypot(x - px, y - py);
         if (d - range > MATE_FAR || !this.onScreen(x, y, range)) continue;
         far = Math.max(far, Math.min(MATE_FAR, d + range));
@@ -1216,7 +1216,7 @@ export class Renderer {
     if (!zm) return 1;
     let v = zm.state === 'active' && zm.sp === 'fog' ? SPECIALS.fog.view : 1;
     if (zm.dark > 0) v = Math.min(v, SPECIALS.blackout.view);
-    if (zm.train?.station?.night) v = Math.min(v, me && me.slot === 2 && MELEE[me.melee?.id]?.light ? NIGHT.torch : NIGHT.view); // 0.84 火車模式的晚上（0.89 手上拿著火把：看得比較遠）
+    if (zm.train?.station?.night) v = Math.min(v, nightView(this.world, Boolean(me && me.slot === 2 && MELEE[me.melee?.id]?.light))); // 0.99 瞭望車廂：遠一點 // 0.84 火車模式的晚上（0.89 手上拿著火把：看得比較遠）
     return v;
   }
 

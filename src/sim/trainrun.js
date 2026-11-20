@@ -165,6 +165,9 @@ export function cleanRun(r) {
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 16).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
   out.cars = cleanCars(r.cars); // 0.98 加掛的車廂
+  out.beds = Array.isArray(r.beds) ? r.beds.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 0.99 醫療床躺過的人
+  const t2 = r.turret2; // 0.99 裝甲車廂的砲塔
+  out.turret2 = t2 && typeof t2 === 'object' ? { lv: int(t2.lv, 1, 5, 1), hp: Number.isFinite(t2.hp) ? Math.max(0, Math.min(1e5, t2.hp)) : 0, ammo: int(t2.ammo, 0, TTURRET.cap, 0) } : null;
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
   // 0.80 平車上的砲塔
@@ -202,6 +205,8 @@ export function publicRun(run) {
     boiler: run.boiler ?? BOILER.hp, // 0.96 鍋爐的血量
     boilerUp: run.boilerUp ?? 0, winLv: [...(run.winLv ?? [])], // 0.97 機廠升級的
     cars: [...(run.cars ?? [])], // 0.98 加掛的車廂（置物櫃裡的東西不送：storeOut 另外帶）
+    beds: [...(run.beds ?? [])], // 0.99 醫療床：這一站躺過的人（名字）
+    turret2: run.turret2 ? { ...run.turret2 } : null, // 0.99 裝甲車廂的砲塔
   };
 }
 
@@ -527,7 +532,7 @@ export function nextRun(world) {
   const T = world.zm.train;
   const run = T.run;
   const { drive, ...rest } = publicRun(run);
-  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), boards: boardsOf(world), ...passOut(world), ...storeOut(world) };
+  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), boards: boardsOf(world), ...passOut(world), ...storeOut(world) };
 }
 
 // 0.88.2 窗戶上還有幾片木板（換世界的時候帶過去：被拆掉的到下一站還是拆掉的）
@@ -580,7 +585,7 @@ export function nextWorldRun(world) {
     }
     return next;
   }
-  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start }, ...passOut(world), ...storeOut(world) };
+  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start }, ...passOut(world), ...storeOut(world) };
 }
 
 // 換站：離開了的人的樣子（照名字；還在的人換站的時候各自帶自己的 personOf）

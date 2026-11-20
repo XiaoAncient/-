@@ -7,6 +7,8 @@ import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from 
 import { routeMap, nextChoices, nodeName, stationSeed } from '../sim/trainrun.js';
 import { stationSiteOf } from '../sim/mapgen_stations.js';
 import { ROUTE, isNight } from '../data/train.js';
+import { scoutAt, SCOUT_COLS } from '../sim/trainscout.js';
+import { ENEMIES } from '../data/enemies.js';
 
 export const RW = 640;
 export const RH = 360;
@@ -275,6 +277,24 @@ export function drawRouteMap(ctx, view) {
       ctx.fillRect(Math.round(x - cols.length * 4 + k * 8 + 1), Math.round(y - 21), 5, 5);
     });
   }
+  // 0.99 瞭望車廂（view.scout）：前面兩欄有人躲著的站，右上角畫一個小人（黃色）
+  if (view.scout) {
+    for (let c = run.col + 1; c <= run.col + SCOUT_COLS && c < m.cols.length; c++) {
+      m.cols[c].forEach((n, i) => {
+        if (!scoutAt(run, c, i)?.pass) return;
+        const [x, y] = nodePos(run, c, i);
+        const px = Math.round(x + 8);
+        const py = Math.round(y - 15);
+        ctx.fillStyle = OUT;
+        ctx.fillRect(px - 1, py - 1, 7, 10);
+        ctx.fillStyle = '#ffd060';
+        ctx.fillRect(px + 1, py, 3, 3); // 頭
+        ctx.fillRect(px, py + 3, 5, 3); // 身體
+        ctx.fillRect(px + 1, py + 6, 1, 2); // 腳
+        ctx.fillRect(px + 3, py + 6, 1, 2);
+      });
+    }
+  }
   // 可以選的路：要燒多少燃料
   if (view.choosing) {
     const [x0, y0] = nodePos(run, run.col, run.node);
@@ -308,7 +328,8 @@ export function drawRouteMap(ctx, view) {
             : o.type === 'depot' ? [['鍋爐修好、窗戶的木板補滿', '#9ad08a'], ['用零件升級窗戶、加固鍋爐', '#9ad08a']] // 0.97
             : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
               : o.type === 'end' ? [['終點站：四波，守住就通關', '#ff9a70']] : []),
-        [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客 ×${view.fuelMul.toFixed(1)}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
+        ...scoutLines(view.scout ? scoutAt(run, run.col + 1, o.node) : null), // 0.99 瞭望車廂的偵察
+        [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客、加掛的車廂 ×${view.fuelMul.toFixed(1)}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
       ];
       const w = Math.max(...lines.map(([s]) => ctx.measureText(s).width)) + 14;
       const h = lines.length * 13 + 8;
@@ -332,6 +353,18 @@ export function drawRouteMap(ctx, view) {
     text(nodeName(k), lx + 15, RH - 17, '#c8c0a8');
     lx += 15 + ctx.measureText(nodeName(k)).width + 12;
   }
+}
+
+// 0.99 偵察到的（說明框多幾行）
+function scoutLines(s) {
+  if (!s) return [];
+  const out = [];
+  if (s.pass) out.push(['偵察：有人躲在這一站（帶上車有報酬）', '#ffd060']);
+  if (s.boss) out.push([`偵察：Boss 是${ENEMIES[s.boss]?.name ?? s.boss}`, '#ff9a70']);
+  if (s.site) out.push([`偵察：搜刮站是${s.site}`, '#ffd060']);
+  if (s.event) out.push([`偵察：事件「${s.event}」`, '#ffd060']);
+  if (!out.length) out.push(['偵察：沒看到什麼特別的', '#a89c84']);
+  return out;
 }
 
 // 畫布座標 → 下一欄可以選的哪一站（沒有是 -1）

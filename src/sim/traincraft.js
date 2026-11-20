@@ -7,7 +7,7 @@ import { passHas } from './trainpass.js';
 import { PASS } from '../data/trainpass.js';
 import { tmCancel } from './combat.js';
 import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME } from '../data/trainmelee.js';
-import { TRAIN_PROPS } from '../data/train.js';
+import { TRAIN_PROPS, CAR_TYPES, layOf } from '../data/train.js';
 import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
@@ -92,13 +92,21 @@ export function benchUse(world, p) {
 }
 
 // 做第 r 個配方
+// 0.99 這個配方要什麼（掛了醫療車廂：簡易繃帶少用一塊布，最少一塊）
+export function recipeNeed(world, rec) {
+  const m = CAR_TYPES.med.cloth;
+  if (rec.id === 'med_bandage_rough' && (rec.need.cloth ?? 0) > 1 && layOf(world).cars.some((c) => c.type === 'med')) return { ...rec.need, cloth: Math.max(1, rec.need.cloth - m) };
+  return rec.need;
+}
+
 export function trainCraftItem(world, id, r) {
   const u = usable(world, id);
   const rec = Number.isInteger(r) ? RECIPES[r] : null;
   if (!u || !rec) return false;
   const { T, p, say } = u;
   if (!nearBench(p)) return say('要站在工作台（生活車廂的長桌）旁邊才做得了'), false;
-  const miss = missing(T, p, rec.need);
+  const need = recipeNeed(world, rec);
+  const miss = missing(T, p, need);
   if (miss.length) return say(`不夠：${miss.join('、')}`), false;
   // 要拿一把近戰武器來改：先用背包裡的，沒有才用手上的（身上的詞條跟著不見）
   if (rec.need.item) {
@@ -110,7 +118,7 @@ export function trainCraftItem(world, id, r) {
       tmCancel(p);
     }
   }
-  pay(T, p, rec.need);
+  pay(T, p, need);
   const it = makeItem(world, rec.id, rec.n ?? 1);
   it.n = rec.n ?? 1; // 0.90 弩箭 ×5、釘條 ×10
   if (WEAPONS[rec.id]) it.mag = 0; // 0.90 自己做的槍：沒有裝子彈

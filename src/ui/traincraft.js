@@ -9,7 +9,7 @@ import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { AFFIXES, affixText } from '../data/affixes.js';
 import { ZOMBIE_MELEE } from '../sim/combat.js';
 import { meleeStats } from '../sim/stats.js';
-import { nearBench, clothOf, slotsOf, missing, costText, affixCost } from '../sim/traincraft.js';
+import { nearBench, clothOf, slotsOf, missing, costText, affixCost, recipeNeed } from '../sim/traincraft.js';
 import { passHas } from '../sim/trainpass.js';
 
 const el = (tag, cls, text) => {
@@ -87,6 +87,7 @@ export class CraftUi {
       return;
     }
     this.smith = passHas(world, 'smith'); // 0.94 鐵匠在車上：詞條便宜三成
+    this.world = world; // 0.99 醫療車廂（繃帶的配方）
     const key = JSON.stringify([T.wood, T.run.parts ?? 0, T.run.mats ?? {}, clothOf(p), p.melee?.id ?? null, p.melee?.aff ?? null, p.inv.map((it) => it.id), this.smith]);
     if (key === this.key) return;
     this.key = key;
@@ -103,9 +104,10 @@ export class CraftUi {
     const grid = el('div', 'tc-grid');
     RECIPES.forEach((r, i) => {
       const d = ITEMS[r.id];
-      const miss = missing(T, p, r.need);
+      const need = recipeNeed(this.world, r); // 0.99 醫療車廂：簡易繃帶少用一塊布
+      const miss = missing(T, p, need);
       const b = el('button', 'tu-card');
-      b.append(el('div', 'tu-card-name', r.n > 1 ? `${d.name} ×${r.n}` : d.name), el('div', 'tu-card-desc', costText(r.need)), el('div', 'tc-fx', MELEE[r.id] ? meleeLine(MELEE[r.id]) : WEAPONS[r.id] ? gunLine(WEAPONS[r.id]) : OTHER[r.id] ?? ''));
+      b.append(el('div', 'tu-card-name', r.n > 1 ? `${d.name} ×${r.n}` : d.name), el('div', 'tu-card-desc', costText(need)), el('div', 'tc-fx', MELEE[r.id] ? meleeLine(MELEE[r.id]) : WEAPONS[r.id] ? gunLine(WEAPONS[r.id]) : OTHER[r.id] ?? ''));
       if (MELEE[r.id]) b.append(el('div', 'tc-fx', tmFeelText(r.id))); // 0.93 輕重、重擊
       if (miss.length) b.append(el('div', 'tc-miss', `還缺：${miss.join('、')}`));
       b.disabled = miss.length > 0;
