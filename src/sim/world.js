@@ -28,6 +28,7 @@ import { setupTrainLoot } from './trainloot.js';
 import { setupCars } from './traincars.js';
 import { setupPassengers, updatePassenger } from './trainpass.js';
 import { tmWorld } from './trainmelee.js';
+import { applyTalents } from './traintalent.js';
 import { setupHeist, updateHeistMode, heistKit, heistSpawn, heistPlayer, heistRejoin, heistLeave, heistNpcs } from './heist.js';
 import { updateCivilian } from './stealth.js';
 import { freeColor } from '../data/players.js';
@@ -119,7 +120,7 @@ export function createWorld(seed, custom, opts = {}) {
   if (world.mapDef.heist) setupHeist(world, gen);
   const count = opts.players ?? 1;
   for (let i = 0; i < count; i++) {
-    const p = addPlayer(world, { spawn: i === 0 ? gen.spawn : undefined, name: '你', loadout: i === 0 ? opts.loadout : undefined, upgrades: i === 0 ? opts.upgrades : undefined, heist: i === 0 ? opts.heist : undefined });
+    const p = addPlayer(world, { spawn: i === 0 ? gen.spawn : undefined, name: '你', loadout: i === 0 ? opts.loadout : undefined, upgrades: i === 0 ? opts.upgrades : undefined, heist: i === 0 ? opts.heist : undefined, tal: i === 0 ? opts.tal : undefined });
     if (i === 0) world.player = p;
   }
   // 殭屍模式：沒有一開始就在的敵人、沒有東西可以搜（0.79 火車模式的搜刮站有箱子）
@@ -383,7 +384,10 @@ export function addPlayer(world, opts = {}) {
   }));
   if (!p.weapons[0]) p.slot = p.weapons[1] ? 1 : p.melee ? 2 : 0;
   if (zm) Object.assign(p, { pts: world.zm.train ? 0 : ZM.startPoints, zkills: 0, zrepair: 0, zrepairT: 0, perks: [], zturret: 0, pinned: null }); // 分數、殺了幾隻、這一回合修窗戶拿了多少分、這一片釘了多久
-  if (world.zm?.train) trainRejoin(world, p, opts.trainRec ?? null); // 0.76 火車模式：離開又回來照舊（殺了幾隻也接著算）；0.77 換站：opts.trainRec 這個人的樣子
+  if (world.zm?.train) {
+    applyTalents(p, opts.tal); // 1.0.0 機務段的天賦（生命、體力上限、搜刮、背包）：要在 trainRejoin 之前（帶過來的生命照新的上限算）
+    trainRejoin(world, p, opts.trainRec ?? null); // 0.76 火車模式：離開又回來照舊（殺了幾隻也接著算）；0.77 換站：opts.trainRec 這個人的樣子
+  }
   if (hs) {
     heistPlayer(p, opts.heist); // 職業、護甲條、部署物
     heistRejoin(world, p); // 離開又回來的：倒地次數、部署物、被抓了照舊

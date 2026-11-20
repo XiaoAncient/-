@@ -983,8 +983,9 @@ export class NetClient {
   // room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
   // rejoin：組隊死掉之後回到這一局的回隊證（0.63）
   // heist：搶劫模式帶的（武器庫選的槍、防彈衣、職業；房主一樣會檢查）
-  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null }) {
+  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null, tal = null }) {
     this.heist = heist && typeof heist === 'object' ? heist : null;
+    this.tal = tal && typeof tal === 'object' ? tal : null; // 1.0.0 火車模式：機務段的天賦（房主照樣檢查）
     this.room = room;
     this.squad = squad === true;
     this.rejoin = typeof rejoin === 'string' ? rejoin : null;
@@ -1022,7 +1023,7 @@ export class NetClient {
     this.ping = setInterval(() => {
       if (ws.readyState === 1 && (this.world || this.lobby)) ws.send(JSON.stringify({ t: 'p', a: this.sn }));
     }, 1000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.tal ? { tal: this.tal } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
       let msg;

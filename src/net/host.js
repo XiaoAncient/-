@@ -256,7 +256,7 @@ export class GameHost {
     }
     const playing = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
     if (playing >= maxPlayers(this.world)) return this.kick(sess, `房間滿了（最多 ${maxPlayers(this.world)} 人）`);
-    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined }; // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）
+    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined, tal: msg.tal ?? undefined }; // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）；tal：1.0.0 火車模式的天賦（addPlayer → cleanTal 檢查）
     sess.isHost = this.hostKey !== null && msg.hostKey === this.hostKey; // 開房的那台電腦（大廳按開始、殭屍模式的加班測試）
     // 組隊死掉的人回到這一局（0.63）：帶著回隊證，和還活著的隊友同一隊、出生在隊友旁邊
     if (this.squads && this.phase !== 'lobby' && msg.rejoin !== undefined) return this.rejoin(sess, join, msg.rejoin);
@@ -345,7 +345,7 @@ export class GameHost {
       const rec = { ...swapRec(s.player, run), ...(dropped ? { dead: true } : {}) };
       const at = keepSpot(s.player, old); // 0.98 old：加掛了車廂，在駕駛室的跟著往前移
       gone.delete(s.player.name);
-      this.spawn(s, { name: s.player.name }, null, null, rec, true);
+      this.spawn(s, { name: s.player.name, tal: s.player.tal }, null, null, rec, true); // 1.0.0 天賦跟著到下一站
       placeAt(this.world, this.world.byId.get(s.id) ?? s.player, at);
       if (dropped) left.push(s.id);
     }

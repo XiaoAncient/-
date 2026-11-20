@@ -13,7 +13,7 @@ export function tradeState(seed) {
   const rng = new Rng((seed + 6161) >>> 0);
   const list = [];
   TRADE.goods.forEach((g, k) => {
-    if (g.always || rng.float() < TRADE.show) list.push({ k, left: rng.int(g.stock[0], g.stock[1]) });
+    if (g.always || rng.float() < (g.show ?? TRADE.show)) list.push({ k, left: rng.int(g.stock[0], g.stock[1]) }); // 1.0.0 背包：照它自己的機率
   });
   return list;
 }

@@ -29,6 +29,7 @@ import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
 import { LOOT_STATION, LOOT_SITES, isNight, TOP } from './data/train.js';
+import { TALENT_IDS, cleanTal } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
@@ -290,6 +291,7 @@ function onAction(action, data = {}) {
   else if (action === 'zombieGo') startZombies();
   else if (action === 'heistGo') startHeist(data.map);
   else if (action === 'heistPrep') openHeistPrep();
+  else if (action === 'trainDepot') openTrainDepot();
   else if (action === 'heistQuit') quitHeist();
   else if (action === 'zombieQuit') quitZombies();
   else if (action === 'zombieOvertime') forceOvertime();
@@ -466,6 +468,7 @@ function toSafehouse(notice = '') {
   refreshTrader(profile);
   saveProfile();
   prepFromHeist = false;
+  prepFromTrain = false;
   menu.setBackLabel('回到安全屋');
   // 每次用不同的種子：工作檯改造詞條的結果才不會每次進來都一樣
   world = createSafehouse(profile, crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff);
@@ -546,6 +549,7 @@ function openDeploy() {
 // ---------- 選擇模式（0.73）：開始之後先選搜打撤、搶劫、殭屍；搶劫、殭屍有自己的畫面（不用走到安全屋的門口） ----------
 
 let prepFromHeist = false; // 搶劫準備是從搶劫畫面打開的：關掉之後回到搶劫畫面
+let prepFromTrain = false; // 1.0.0 機務段是從火車模式的畫面打開的：關掉之後回到火車模式的畫面
 
 function openModes() {
   if (!profile || mode !== 'safe' || !world.safehouse) return;
@@ -827,7 +831,10 @@ async function startTrainSolo() {
   // 0.86 測試網址：tsite=village／factory／coal／depot 指定哪一種搜刮站（配 tloot=1）
   let wseed = randomSeed();
   if (params.has('tsite') && LOOT_SITES.some((q) => q.id === params.get('tsite'))) for (wseed = 1; lootSiteOf(wseed).id !== params.get('tsite'); wseed++);
-  world = createWorld(wseed, null, { map: TRAIN_MAP, ...(run ? { run } : {}) });
+  // 1.0.0 測試網址：ttal=3,3,3,3（生命、耐力、搜刮、背包幾級；沒寫：照存檔）
+  const tl = params.has('ttal') ? params.get('ttal').split(',').map(Number) : null;
+  const tal = tl ? Object.fromEntries(TALENT_IDS.map((id, i) => [id, tl[i] || 0])) : profile?.train?.tal;
+  world = createWorld(wseed, null, { map: TRAIN_MAP, tal, ...(run ? { run } : {}) });
   const locker = params.get('tstore') === '1' ? lockerOf(world) : null;
   if (locker) for (const [id, n] of [['med_bandage', 3], ['shotgun_pump', 1], ['ammo_12g', 24], ['loot_cloth', 4]]) {
     locker.items.push(makeItem(world, id, n));
@@ -865,7 +872,7 @@ function localNextStation() {
   const run = nextWorldRun(old); // 0.78：站 → 開車 → 下一站
   const dropped = leftBehind(old, old.player); // 0.79 搜刮站：開車的時候不在車上
   world = createWorld(stationSeed(run), null, { map: TRAIN_MAP, run, players: 0 });
-  world.player = addPlayer(world, { name: old.player.name, trainRec: { ...swapRec(old.player, run), ...(dropped ? { dead: true } : {}) } });
+  world.player = addPlayer(world, { name: old.player.name, tal: old.player.tal, trainRec: { ...swapRec(old.player, run), ...(dropped ? { dead: true } : {}) } });
   placeAt(world, world.player, keepSpot(old.player, old)); // 站在原地（0.98 加掛了車廂：在駕駛室的跟著往前移）
   world.events.length = 0;
   if (dropped) world.events.push({ type: 'tleft', id: world.player.id });
@@ -912,6 +919,15 @@ function openHeistPrep() {
   prepFromHeist = menu.current === 'heist';
   resume();
   shop.show('heist');
+  shop.update(world, profile);
+}
+
+// 1.0.0 火車模式的機務段：用自己的里程學天賦（改的是存檔的 profile.train，安全屋每秒存檔）
+function openTrainDepot() {
+  if (mode !== 'safe' || !profile) return;
+  prepFromTrain = menu.current === 'train';
+  resume();
+  shop.show('tdepot');
   shop.update(world, profile);
 }
 
@@ -1073,7 +1089,7 @@ function showZombieEnd() {
       saveProfile();
     }
     const got = trainMilesSeed === world.zm.train.run?.seed ? trainMiles : 0; // 這一趟的（沒拿到：0）
-    menu.setDeathNote(`這一趟拿到 ${got} 里程（一共 ${profile?.train?.miles ?? got}）：之後在機務段解鎖車頭、車廂、天賦`, '#c8b8ff');
+    menu.setDeathNote(`這一趟拿到 ${got} 里程（一共 ${profile?.train?.miles ?? got}）：在機務段學天賦（之後還有車頭）`, '#c8b8ff');
     showTrainMiles();
   }
   if (zm && !train && !zombieRecorded && !world.test) { // 測試房間的殭屍模式不記
@@ -1095,7 +1111,7 @@ function showTrainMiles() {
   const el = document.querySelector('.train-miles');
   if (!el) return;
   const t = profile?.train ?? { miles: 0, runs: 0, cleared: 0 };
-  el.textContent = `你的里程：${t.miles}　跑了 ${t.runs} 趟、通關 ${t.cleared} 次（里程之後在機務段解鎖車頭、車廂、天賦）`;
+  el.textContent = `你的里程：${t.miles}　跑了 ${t.runs} 趟、通關 ${t.cleared} 次（里程在機務段學天賦；之後還有車頭）`;
 }
 
 function showZombieBest() {
@@ -1217,7 +1233,7 @@ function joinServer(i, room = null, squad = false, back = false) {
   syncProfile(world, profile);
   if (net) net.leave();
   const token = ++joinSeq;
-  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: heistLoadout(profile.heist) });
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: heistLoadout(profile.heist), ...(room === TRAIN_MAP ? { tal: cleanTal(profile.train?.tal) } : {}) }); // 1.0.0 tal：機務段的天賦
   net = c;
   menu.setDeployStatus('連線中…');
   c.onReject = (text) => {
@@ -1634,11 +1650,18 @@ window.addEventListener('keydown', (e) => {
   // 商人、工作檯的面板：ESC、E、Tab 關閉
   if (shop.open && state === 'playing' && (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Tab')) {
     const back = prepFromHeist && shop.mode === 'heist';
+    const backTrain = prepFromTrain && shop.mode === 'tdepot';
     shop.close();
     input.consume(e.code);
     if (back) {
       prepFromHeist = false;
       openModeScreen('heist'); // 0.73：回到搶劫畫面
+      return;
+    }
+    if (backTrain) {
+      prepFromTrain = false;
+      saveProfile(); // 學了天賦馬上存
+      openModeScreen('train'); // 1.0.0 回到火車模式的畫面
       return;
     }
     if (state === 'playing') input.requestLock();
@@ -1676,7 +1699,7 @@ window.addEventListener('keydown', (e) => {
     input.consume(e.code);
     return;
   }
-  if (e.code === 'Tab' && state === 'playing' && !world.player.dead && !world.zm && !world.hs) { // 殭屍模式、搶劫模式沒有背包
+  if (e.code === 'Tab' && state === 'playing' && !world.player.dead && (!world.zm || world.zm.train) && !world.hs) { // 殭屍模式、搶劫模式沒有背包（1.0.0 火車模式有：之前只有搜箱子的時候看得到，撿到的背包換不上去）
     inv.toggle();
     return;
   }
@@ -2044,6 +2067,9 @@ function runAutotest() {
       if (params.has('hscash')) profile.heist.cash = num('hscash', 0); // 搶劫準備（0.64）：有多少贓款（shop=heist）
       if (params.has('hsxp')) profile.heist.xp = num('hsxp', 0); // 0.65：經驗值（看等級、技能樹）
       if (params.get('hstab') === 'skills') shop.heistTab = 'skills';
+      // 1.0.0 機務段（shop=tdepot）：tmiles=有多少里程、ttal=3,1,0,2（生命、耐力、搜刮、背包學了幾級）
+      if (params.has('tmiles')) profile.train.miles = num('tmiles', 0);
+      if (params.has('ttal')) profile.train.tal = cleanTal(Object.fromEntries(params.get('ttal').split(',').map((v, i) => [TALENT_IDS[i], Number(v)])));
       // bigstash=1：倉庫擴建到最高級、塞 150 件東西（看倉庫很大時的畫面）
       if (params.get('bigstash') === '1') {
         profile.upgrades.stash = UPGRADES.stash.levels.length;

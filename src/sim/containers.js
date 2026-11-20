@@ -526,7 +526,7 @@ export function searchTick(world, p, c, dt) {
   if (c.revealed >= c.items.length) return;
   if (c.searchTick === world.tick) return; // 這一步已經有人搜過了（進度大家共用，先拿先贏）
   c.searchTick = world.tick;
-  c.searchT += dt;
+  c.searchT += dt * (p.searchMul ?? 1); // 1.0.0 火車模式的天賦「搜刮」：搜得比較快
   const it = c.items[c.revealed];
   if (c.searchT < RARITY[ITEMS[it.id].rarity].reveal) return;
   c.searchT = 0;

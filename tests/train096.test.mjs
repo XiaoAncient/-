@@ -79,14 +79,15 @@ test('終點站：打倒 Boss +10、通關 +20', () => {
 });
 
 test('存檔：火車模式的里程、跑了幾趟、通關幾次（壞掉的變 0；舊存檔沒有也可以）', () => {
-  assert.deepEqual(newProfile().train, { miles: 0, runs: 0, cleared: 0, lastSeed: -1, wonSeed: -1 });
-  assert.deepEqual(cleanTrainSave({ miles: 12.6, runs: -3, cleared: 'x' }), { miles: 13, runs: 0, cleared: 0, lastSeed: -1, wonSeed: -1 });
+  const tal = { hp: 0, stam: 0, loot: 0, bag: 0 }; // 1.0.0 機務段的天賦
+  assert.deepEqual(newProfile().train, { miles: 0, runs: 0, cleared: 0, lastSeed: -1, wonSeed: -1, tal });
+  assert.deepEqual(cleanTrainSave({ miles: 12.6, runs: -3, cleared: 'x' }), { miles: 13, runs: 0, cleared: 0, lastSeed: -1, wonSeed: -1, tal });
   const p = newProfile();
   p.train = { miles: 42, runs: 3, cleared: 1, lastSeed: 77, wonSeed: -1 };
-  assert.deepEqual(sanitizeProfile(JSON.parse(JSON.stringify(p))).train, { miles: 42, runs: 3, cleared: 1, lastSeed: 77, wonSeed: -1 });
+  assert.deepEqual(sanitizeProfile(JSON.parse(JSON.stringify(p))).train, { miles: 42, runs: 3, cleared: 1, lastSeed: 77, wonSeed: -1, tal });
   const old = newProfile();
   delete old.train;
-  assert.deepEqual(sanitizeProfile(JSON.parse(JSON.stringify(old))).train, { miles: 0, runs: 0, cleared: 0, lastSeed: -1, wonSeed: -1 }, '舊存檔');
+  assert.deepEqual(sanitizeProfile(JSON.parse(JSON.stringify(old))).train, { miles: 0, runs: 0, cleared: 0, lastSeed: -1, wonSeed: -1, tal }, '舊存檔');
   const evs = cleanEvents([{ type: 'tmile', k: 2, n: 10 }, { type: 'tmile', k: 'x', n: -5 }], 100, 100);
   assert.equal(evs[0].n, 10);
   assert.equal(evs[1].n, 0, '壞掉的：0（不加）');

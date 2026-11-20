@@ -59,7 +59,7 @@ test('搜刮站：第 2 欄開始才有；到站就可以投票（不用打）�
   assert.ok(L.props.length > 0, '有擺設（家具、機器、貨架…）');
   assert.equal(w.containers.length, lootBoxes(w).length);
   assert.equal(w.map.w, LOOT_MAP.w, '搜刮站的地圖比較大');
-  const allowed = new Set(['train_coal', 'train_planks', 'train_parts', 'train_tammo', 'loot_cloth', 'med_bandage', 'med_splint', 'med_firstaid', 'med_adrenaline', 'ammo_9mm', 'ammo_12g', 'ammo_556', 'melee_machete', 'melee_axe', 'melee_wrench', 'shotgun_pump', 'smg_worn', 'throw_frag', ...Object.keys(MELEE).filter((id) => MELEE[id].train), ...TMATS.map((m) => m.item), 'ammo_bolt', ...Object.values(FOUND_GUNS).flat().map(([id]) => id)]); // 0.90 照搜刮站的槍、弩箭 // 0.89 材料、手榴彈、新的近戰武器
+  const allowed = new Set(['train_coal', 'train_planks', 'train_parts', 'train_tammo', 'loot_cloth', 'med_bandage', 'med_splint', 'med_firstaid', 'med_adrenaline', 'ammo_9mm', 'ammo_12g', 'ammo_556', 'melee_machete', 'melee_axe', 'melee_wrench', 'shotgun_pump', 'smg_worn', 'throw_frag', ...Object.keys(MELEE).filter((id) => MELEE[id].train), ...TMATS.map((m) => m.item), 'ammo_bolt', ...Object.values(FOUND_GUNS).flat().map(([id]) => id), 'bag_hiking', 'bag_military']); // 0.90 照搜刮站的槍、弩箭 // 0.89 材料、手榴彈、新的近戰武器 // 1.0.0 大背包
   const items = w.containers.flatMap((c) => c.items);
   assert.ok(items.length > 5);
   for (const it of items) assert.ok(allowed.has(it.id), `${it.id} 不是火車模式的東西`);

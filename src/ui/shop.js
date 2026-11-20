@@ -17,6 +17,7 @@ import { usedSlots } from '../sim/stash.js';
 import { TestPanel } from './testpanel.js';
 import { fieldRecipe, carriedCount, nearReloader, FIELD } from '../sim/reloader.js';
 import { renderHeistPrep, clickHeistPrep } from './heistprep.js';
+import { renderTrainDepot, clickTrainDepot } from './traindepot.js';
 
 // 安全屋的面板：和商人交易（trade）、工作檯（bench：修理、升級安全屋）。
 // 安全屋是這台電腦自己跑的（不連線），面板直接改玩家的背包、倉庫和錢，改完由 main.js 存檔。
@@ -116,6 +117,16 @@ export class ShopUI {
       }
       return;
     }
+    // 1.0.0 火車模式的機務段：里程、天賦有變動才重畫
+    if (this.open && this.mode === 'tdepot') {
+      if (!profile || !world.safehouse) return this.close();
+      const sig = JSON.stringify(profile.train ?? null);
+      if (sig !== this.sig) {
+        this.sig = sig;
+        this.render();
+      }
+      return;
+    }
     // 搶劫準備（0.64）：職業、武器庫有變動才重畫
     if (this.open && this.mode === 'heist') {
       if (!profile || !world.safehouse) return this.close();
@@ -186,6 +197,10 @@ export class ShopUI {
     if (this.mode === 'heist') {
       this.hideTip();
       return renderHeistPrep(E, this.profile.heist, this.heistTab);
+    }
+    if (this.mode === 'tdepot') {
+      this.hideTip();
+      return renderTrainDepot(E, this.profile.train);
     }
     const p = this.world.player;
     const stash = this.world.stash;
@@ -668,6 +683,12 @@ export class ShopUI {
         return;
       }
       const r = this.profile ? clickHeistPrep(t, this.profile.heist) : null;
+      if (r) this.say(r[0], r[1]);
+      this.sig = '';
+      return;
+    }
+    if (this.mode === 'tdepot') {
+      const r = clickTrainDepot(t, this.profile);
       if (r) this.say(r[0], r[1]);
       this.sig = '';
       return;
