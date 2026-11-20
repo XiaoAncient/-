@@ -4,7 +4,7 @@ import { mileArrive } from './trainrun.js';
 import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
 import { PASS } from '../data/trainpass.js';
-import { locoOf } from '../data/trainmeta.js';
+import { locoOf, FOG, fogLv, fogMiles } from '../data/trainmeta.js';
 import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
@@ -391,7 +391,7 @@ export function setupZombies(world, gen = null, run = null) {
     world.zm.round = driveOf(world.zm.train.run).diff;
     world.zm.blastMul = blastMul(world.zm.round);
   } else if (world.zm.train.phase !== 'fight') {
-    if (world.zm.train.loot) world.zm.round = 2 + Math.floor(world.zm.train.run.col / 3); // 0.79 搜刮站：慢慢走過來的殭屍的強度
+    if (world.zm.train.loot) world.zm.round = 2 + Math.floor(world.zm.train.run.col / 3) + (fogLv(world.zm.train.run) >= 7 ? FOG.diff : 0); // 0.79 搜刮站：慢慢走過來的殭屍的強度（1.2.0 霧濃度 7 級起再強一級）
     world.zm.state = 'calm'; // 休息站、補給站：沒有屍群
     world.zm.timer = 0;
   }
@@ -452,6 +452,7 @@ function startWave(world) {
   zm.spawnT = 1.5;
   for (const p of world.players) p.zrepair = 0;
   world.events.push({ type: 'zround', round: T.wave, train: true });
+  if (F.boss && T.wave === T.waves && T.station.type === 'end' && fogLv(T.run) >= 10) trainBoss(world, ELITE.types[new Rng((world.seed + 919) >>> 0).int(0, ELITE.types.length - 1)]); // 1.2.0 霧濃度 10 級：終點站多一隻精英 Boss（先出，大 Boss 的血條照舊）
   if (F.boss && T.wave === T.waves) trainBoss(world, F.boss); // 0.83 精英的站：最後一波多一隻小 Boss
 }
 
@@ -469,7 +470,7 @@ function trainBoss(world, type) {
   const c = pool.length ? pool[zm.rng.int(0, pool.length - 1)] : { x: w.sx - 0.5, y: w.sy - 0.5 };
   const e = spawnHordeAt(world, type, w, c.x + 0.5, c.y + 0.5);
   const n = world.players.filter((p) => !p.result).length;
-  const hp = Math.round(roundHp(zm.round) * (def.zboss === 'big' ? ELITE.endHpMul : ELITE.hpMul) * (1 + ELITE.perMate * (Math.max(1, n) - 1)));
+  const hp = Math.round(roundHp(zm.round) * (def.zboss === 'big' ? ELITE.endHpMul : ELITE.hpMul) * (1 + ELITE.perMate * (Math.max(1, n) - 1)) * (fogLv(T.run) >= 3 ? FOG.bossHp : 1)); // 1.2.0 霧濃度 3 級起血多兩成
   Object.assign(e, { zboss: def.zboss, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, groanT: 2 });
   e.speed = e.baseSpeed = def.speed;
   e.bossGroup = e.id;
@@ -1192,7 +1193,7 @@ function endRound(world) {
     if (T.wave >= T.waves) {
       if (T.station.type === 'end') {
         // 0.96 里程：打倒終點站的 Boss、通關
-        world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('boss'), n: MILES.boss }, { type: 'tmile', k: MILE_KINDS.indexOf('clear'), n: MILES.clear });
+        world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('boss'), n: fogMiles(T.run, MILES.boss) }, { type: 'tmile', k: MILE_KINDS.indexOf('clear'), n: fogMiles(T.run, MILES.clear) }); // 1.2.0 照霧濃度多幾成
         return gameOver(world, true);
       }
       if (T.eventFight) eventFightWon(world); // 0.82 事件的打完了：拿事件說的東西（沒有守住一站的獎勵）
@@ -1936,7 +1937,7 @@ function tear(world, e, def, w, d, dt) {
   const n = boardsAt(world.map.getBlock(w.x, w.y));
   if (n > 0) {
     e.tearT += dt;
-    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (w.steel ? BOILER.doorTear * (locoOf(zm.train?.run).door ?? 1) : DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.96 駕駛室的鐵門拆得更慢；0.97 機廠升級過的窗戶（鐵網、鋼板）
+    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (w.steel ? BOILER.doorTear * (locoOf(zm.train?.run).door ?? 1) : DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.96 駕駛室的鐵門拆得更慢；0.97 機廠升級過的窗戶（鐵網、鋼板）
       e.tearT = 0;
       const left = Math.max(0, n - (def.tear ?? 1)); // 重屍一次拆兩片
       world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);

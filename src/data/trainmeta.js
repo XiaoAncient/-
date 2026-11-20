@@ -93,3 +93,25 @@ export function unlockLoco(save, id) {
   save.locos.push(id);
   return null;
 }
+
+// ---------- 霧濃度（G 批的第三步，1.2.0）：通關一次開下一級（自己的存檔 profile.train.fogMax），房長在大廳選這一趟幾級 ----------
+//   一級一級疊上去（2026-11-20 使用者照這張表）；每高一級，這一趟拿到的里程多 miles（一成）
+//   count：1 級起殭屍多幾成　mist：2 級起霧一開始近幾站　bossHp：3 級起精英、Boss 的血　parts：4 級起一開始零件少幾個
+//   tear：5 級起殭屍拆木板快幾成　fuel：6 級起一開始燃料少多少　diff：7 級起殭屍再強幾級　medEmpty：8 級起醫療櫃空的機率
+//   nightEvery：9 級起幾欄一個晚上　10 級：終點站多一隻精英 Boss
+export const FOG = {
+  max: 10, miles: 0.1, count: 1.1, mist: 1, bossHp: 1.2, parts: 10, tear: 1.1, fuel: 2, diff: 1, medEmpty: 0.5, nightEvery: 2,
+  text: ['殭屍多一成', '霧一開始近一站', '精英、Boss 的血多兩成', '一開始零件少 10 個', '殭屍拆木板快一成', '一開始燃料少 2', '殭屍再強一級（血、速度）', '醫療櫃更常是空的（三成 → 五成）', '晚上比較多（每兩欄一個晚上）', '終點站多一隻精英 Boss'],
+};
+// 霧濃度（不是 0～10 的整數：0）
+export function cleanFog(v) {
+  return Number.isInteger(v) ? Math.max(0, Math.min(FOG.max, v)) : 0;
+}
+// 這一趟的霧濃度（run.fog）
+export function fogLv(run) {
+  return cleanFog(run?.fog);
+}
+// 這一趟拿到的里程（照霧濃度多幾成，四捨五入）
+export function fogMiles(run, n) {
+  return Math.round(n * (1 + FOG.miles * fogLv(run)));
+}

@@ -1,4 +1,4 @@
-import { locoOf } from './trainmeta.js'; // 1.1.0 車頭（鍋爐的血量、最多加掛幾節）
+import { locoOf, FOG } from './trainmeta.js'; // 1.1.0 車頭（鍋爐的血量、最多加掛幾節）；1.2.0 霧濃度
 // 火車模式（0.76，和主遊戲完全分開；企劃在 docs/火車模式企劃.md）：火車停在車站，全隊守住車廂。
 // 玩法沿用殭屍模式（src/sim/zombies.js 的 zm.train）：窗戶的木板、殭屍拆窗爬進來；
 // 但是沒有分數、牆上的槍、神秘箱、能力飲料、掉落道具、特殊回合、Boss，子彈打完就沒了，補木板要用「木板」材料。
@@ -187,7 +187,9 @@ export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', su
 //   0.83 終點站（這一段的 Boss 站）：最後一波多一隻大 Boss（巨屍、縫合怪、焚化爐屍、瘋院長），生命是那一波殭屍的 endHpMul 倍
 // 0.84 夜晚（第 7 批）：每三站天黑一次（第 2、5、8 欄；終點站不算）：看得到的範圍剩 view 倍、屍群多 count 倍（開車的那一段也是晚上）
 export const NIGHT = { every: 3, at: 2, view: 0.6, count: 1.2, torch: 0.85 }; // 0.89 torch：手上拿著火把看得到的範圍
-export function isNight(col, type) {
+// 1.2.0 fog：霧濃度（9 級起每兩欄一個晚上：第 1、3、5、7 欄）
+export function isNight(col, type, fog = 0) {
+  if (fog >= 9) return col % FOG.nightEvery === 1 && type !== 'end';
   return col % NIGHT.every === NIGHT.at && type !== 'end';
 }
 export const ELITE = { types: ['butcher', 'plague', 'summoner'], hpMul: 8, perMate: 0.5, parts: [20, 30], tammo: 1, endTypes: ['giant', 'stitch', 'burner', 'warden'], endHpMul: 10 };

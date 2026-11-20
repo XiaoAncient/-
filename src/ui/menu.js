@@ -1,7 +1,7 @@
 import { MAPS } from '../data/maps.js';
 import { ipLabel } from '../net/protocol.js';
 import { DIFFS, HEIST_MAPS, HEIST_LAYOUTS, XP } from '../data/heist.js';
-import { LOCOS, LOCO_IDS, hasLoco } from '../data/trainmeta.js';
+import { LOCOS, LOCO_IDS, hasLoco, FOG } from '../data/trainmeta.js';
 
 const MAP_NAME = Object.fromEntries(Object.values(MAPS).map((d) => [d.id, d.name]));
 // 0.73：伺服器的房間屬於哪一個模式（每個模式的畫面只列自己的房間）
@@ -294,7 +294,7 @@ export class Menu {
 
   // 房間的大廳：誰在、誰準備好了；準備好、（房主）開始、離開
   // extra：大廳裡多放的東西（組隊房間的裝備保險，main.js 做的）
-  setLobby(l, extra = null, heistLevel = 0, trainLocos = []) {
+  setLobby(l, extra = null, heistLevel = 0, trainLocos = [], fogMax = 0) {
     const box = this.netBox.querySelector('.lobby-box');
     box.hidden = !l;
     for (const el of this.screens.values()) el.classList.toggle('in-lobby', Boolean(l) && el.contains(this.netBox)); // 在大廳：只顯示大廳（其他的連線、開房設定先藏起來）
@@ -370,6 +370,22 @@ export class Menu {
           b.textContent = own ? LOCOS[id].short : `${LOCOS[id].short}（沒解鎖）`;
           b.title = `${LOCOS[id].name}：${LOCOS[id].good}；${LOCOS[id].bad}`;
           b.disabled = id === l.loco || !own;
+          row.append(b);
+        }
+      }
+      // 1.2.0 霧濃度：通關一次開下一級，房長在大廳選（一級一級疊上去，里程多幾成）
+      const fog = l.fog ?? 0;
+      add('div', 'lobby-note', `霧濃度：${fog ? `${fog} 級（里程多 ${fog} 成；這一級多了：${FOG.text[fog - 1]}，前面幾級的也都有）` : '0 級（一般）'}${l.isHost && fogMax > 0 ? '　房長可以換（通關一次開下一級）：' : ''}`);
+      if (l.isHost && fogMax > 0) {
+        const row = add('div', 'lobby-diffs');
+        for (let n = 0; n <= fogMax; n++) {
+          const b = document.createElement('button');
+          b.className = 'small';
+          b.dataset.action = 'lobbyFog';
+          b.dataset.n = String(n);
+          b.textContent = `${n} 級`;
+          b.title = n ? FOG.text.slice(0, n).map((t, i) => `${i + 1}. ${t}`).join('\n') : '一般';
+          b.disabled = n === fog;
           row.append(b);
         }
       }

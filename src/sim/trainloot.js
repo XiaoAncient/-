@@ -5,6 +5,7 @@
 //   殭屍：從地圖邊上走過來（越後面越多）；車外有人就去追他，大家都上車了就去拆窗戶
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
+import { FOG, fogLv } from '../data/trainmeta.js';
 import { ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf } from '../data/train.js';
 import { B } from './tiles.js';
 const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
@@ -55,7 +56,8 @@ export function rollTrainLoot(world, rng, kind) {
   const LM = world.zm?.train?.lootMap;
   const tables = LM?.station ? STATION_LOOT : TRAIN_LOOT; // 0.92 車站：另一套（材料多、子彈少、沒有藥和煤）
   const def = tables[kind] ?? tables.crate;
-  if (rng.float() < def.empty) return [];
+  const fog = fogLv(world.zm?.train?.run); // 1.2.0 霧濃度 8 級起：醫療櫃更常是空的
+  if (rng.float() < (kind === 'medbox' && fog >= 8 ? Math.max(def.empty, FOG.medEmpty) : def.empty)) return [];
   const n = rng.int(def.count[0], def.count[1]);
   const site = world.zm?.train?.lootMap?.site; // 哪一種搜刮站（村子、工廠…）
   const out = [];
@@ -146,7 +148,7 @@ function placeRoamers(world) {
   zm.train.loot.placed = true;
   const size = bigMap(world) ? 'big' : 'small';
   const live = world.players.filter((p) => !p.dead && !p.result);
-  const per = 1 + 0.25 * (Math.max(2, live.length) - 2);
+  const per = (1 + 0.25 * (Math.max(2, live.length) - 2)) * (fogLv(zm.train.run) >= 1 ? FOG.count : 1); // 1.2.0 霧濃度 1 級起多一成
   const n = Math.round(zm.rng.int(BLIND.roam[size][0], BLIND.roam[size][1]) * per);
   const alarms = BLIND.alarm[size];
   const boxes = lootBoxes(world);

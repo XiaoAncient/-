@@ -29,7 +29,7 @@ import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
 import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax } from './data/train.js';
-import { TALENT_IDS, cleanTal, cleanLocos, locoId } from './data/trainmeta.js';
+import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
@@ -306,6 +306,7 @@ function onAction(action, data = {}) {
   else if (action === 'lobbyStart' && net) net.start();
   else if (action === 'lobbyDiff' && net) net.setDiff(Number(data.d)); // 搶劫模式的難度（0.67，房長）
   else if (action === 'lobbyLoco' && net) net.setLoco(data.id, cleanLocos(profile?.train?.locos)); // 1.1.0 火車模式的車頭（房長；帶著現在解鎖了哪些）
+  else if (action === 'lobbyFog' && net) net.setFog(Number(data.n), cleanFog(profile?.train?.fogMax)); // 1.2.0 火車模式的霧濃度（房長）
   else if (action === 'lobbyLeave') cancelPendingJoin();
   else if (action === 'lobbyIns' || action === 'lobbyUnins') lobbyInsure(action === 'lobbyIns', Number(data.uid));
   else if (action === 'serverAdd') addServer();
@@ -824,6 +825,11 @@ async function startTrainSolo() {
     const to = nextChoices(run)[0];
     run.drive = { to: to.node, cost: to.cost, gear: Math.max(0, Math.min(2, Number(params.get('tdrive')) || 0)) };
   }
+  // 1.2.0 測試網址：tfog=霧濃度（0～10）
+  if (params.has('tfog')) {
+    run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
+    run.fog = cleanFog(Number(params.get('tfog')));
+  }
   // 1.1.0 測試網址：tloco=diesel（light、armored、crane、plow）這一趟的車頭
   if (params.has('tloco')) {
     run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
@@ -1092,11 +1098,15 @@ function showZombieEnd() {
       if (won && profile.train.wonSeed !== seed) {
         profile.train.wonSeed = seed;
         profile.train.cleared++;
+        profile.train.fogMax = Math.max(cleanFog(profile.train.fogMax), Math.min(FOG.max, fogLv(world.zm.train.run) + 1)); // 1.2.0 通關一次開下一級的霧濃度
       }
       saveProfile();
     }
     const got = trainMilesSeed === world.zm.train.run?.seed ? trainMiles : 0; // 這一趟的（沒拿到：0）
-    menu.setDeathNote(`這一趟拿到 ${got} 里程（一共 ${profile?.train?.miles ?? got}）：在機務段學天賦、解鎖車頭`, '#c8b8ff');
+    const fog = fogLv(world.zm.train.run); // 1.2.0 霧濃度
+    const fogNote = fog ? `霧濃度 ${fog} 級（里程多 ${fog} 成）` : '';
+    const fogOpen = won && fog < FOG.max && cleanFog(profile?.train?.fogMax) > fog ? `　開了霧濃度 ${fog + 1} 級（房長在大廳選）` : '';
+    menu.setDeathNote(`這一趟拿到 ${got} 里程${fogNote ? `、${fogNote}` : ''}（一共 ${profile?.train?.miles ?? got}）：在機務段學天賦、解鎖車頭${fogOpen}`, '#c8b8ff');
     showTrainMiles();
   }
   if (zm && !train && !zombieRecorded && !world.test) { // 測試房間的殭屍模式不記
@@ -1207,7 +1217,7 @@ function lobbyInsure(on, uid) {
   syncProfile(world, profile);
   saveProfile();
   net.setGear(profile.loadout); // 帶進去的裝備（有保險的記號）
-  menu.setLobby(net.lobby, lobbyInsBox(net.lobby), heistLevel(), cleanLocos(profile?.train?.locos));
+  menu.setLobby(net.lobby, lobbyInsBox(net.lobby), heistLevel(), cleanLocos(profile?.train?.locos), cleanFog(profile?.train?.fogMax));
 }
 
 // 搶劫的等級（大廳裡房長選難度：等級不夠的不能選）
@@ -1240,7 +1250,7 @@ function joinServer(i, room = null, squad = false, back = false) {
   syncProfile(world, profile);
   if (net) net.leave();
   const token = ++joinSeq;
-  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: heistLoadout(profile.heist), ...(room === TRAIN_MAP ? { tal: cleanTal(profile.train?.tal), locos: cleanLocos(profile.train?.locos) } : {}) }); // 1.0.0 tal：機務段的天賦；1.1.0 locos：解鎖的車頭（房長選車頭）
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: heistLoadout(profile.heist), ...(room === TRAIN_MAP ? { tal: cleanTal(profile.train?.tal), locos: cleanLocos(profile.train?.locos), fogMax: cleanFog(profile.train?.fogMax) } : {}) }); // 1.0.0 tal：機務段的天賦；1.1.0 locos：解鎖的車頭（房長選車頭）
   net = c;
   menu.setDeployStatus('連線中…');
   c.onReject = (text) => {
@@ -1256,7 +1266,7 @@ function joinServer(i, room = null, squad = false, back = false) {
     if (net !== c) return;
     if (!c.lobbyShown) menu.setDeployStatus(''); // 第一次進大廳：「連線中…」拿掉（之後的保險訊息留著）
     c.lobbyShown = true;
-    menu.setLobby(l, lobbyInsBox(l), heistLevel(), cleanLocos(profile?.train?.locos));
+    menu.setLobby(l, lobbyInsBox(l), heistLevel(), cleanLocos(profile?.train?.locos), cleanFog(profile?.train?.fogMax));
   };
   c.onWelcome = async (w) => {
     // 已經不在出發畫面了（回安全屋、改玩單人）：不進去
@@ -2078,7 +2088,8 @@ function runAutotest() {
       if (params.has('tmiles')) profile.train.miles = num('tmiles', 0);
       if (params.has('ttal')) profile.train.tal = cleanTal(Object.fromEntries(params.get('ttal').split(',').map((v, i) => [TALENT_IDS[i], Number(v)])));
       if (params.has('tlocos')) profile.train.locos = cleanLocos(params.get('tlocos').split(',')); // 1.1.0 解鎖了哪些車頭
-      if (params.get('ttab') === 'loco') shop.depotTab = 'loco'; // 1.1.0 機務段的車頭分頁
+      if (params.get('ttab') === 'loco' || params.get('ttab') === 'fog') shop.depotTab = params.get('ttab'); // 1.1.0 機務段的車頭分頁（1.2.0 霧濃度）
+      if (params.has('tfogmax')) profile.train.fogMax = cleanFog(Number(params.get('tfogmax'))); // 1.2.0 霧濃度開到第幾級
       // bigstash=1：倉庫擴建到最高級、塞 150 件東西（看倉庫很大時的畫面）
       if (params.get('bigstash') === '1') {
         profile.upgrades.stash = UPGRADES.stash.levels.length;

@@ -10,7 +10,7 @@ import { lootTick, inTrain } from './trainloot.js';
 import { eventChoice, optionOk, startBonusVote } from './trainevent.js';
 import { passOut, cleanPass, fuelMul } from './trainpass.js';
 import { storeOut } from './traincars.js';
-import { locoId, locoOf } from '../data/trainmeta.js';
+import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles } from '../data/trainmeta.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -29,6 +29,22 @@ export function newRun(seed, loco = 'steam') {
   const run = { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [], loco: locoId(loco) }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級；1.1.0 loco：車頭
   run.boiler = boilerMax(run);
   return run;
+}
+
+// 1.2.0 這一趟的霧濃度（房長在大廳選的；開始的時候、第一站）：霧近一站、零件、燃料少一點（照之前的等級補回來再扣：叫兩次也一樣）、第一站的屍群
+export function setFog(world, n) {
+  const T = world.zm?.train;
+  if (!T || (T.run.station ?? 0) !== 0 || T.run.drive) return false;
+  const was = fogLv(T.run);
+  const lv = cleanFog(n);
+  const at = (k, l) => (l >= k ? 1 : 0);
+  T.run.mist += FOG.mist * (at(2, lv) - at(2, was));
+  T.run.parts = Math.max(0, (T.run.parts ?? 0) - FOG.parts * (at(4, lv) - at(4, was)));
+  T.run.fuel = Math.max(0, T.run.fuel - FOG.fuel * (at(6, lv) - at(6, was)));
+  T.run.fog = lv;
+  if (T.fight) Object.assign(T.fight, fightOf(T.run)); // 第一站的屍群（殭屍多一成、強一級）
+  T.misty = T.run.mist >= T.run.col;
+  return true;
 }
 
 // 1.1.0 這一趟開哪一個車頭（房長在大廳選的；開始的時候、第一站）：鍋爐的血量照車頭算
@@ -53,7 +69,7 @@ export function driveOf(run) {
   const horde = routeMap(run.seed, run.seg).cols[run.col + 1]?.[run.drive?.to]?.type === 'horde';
   const H = horde ? DRIVE.horde : null;
   return {
-    horde, dist: Math.round(cost * DRIVE.perCost * (H?.dist ?? 1)), diff: base + 1 + (H?.diff ?? 0),
+    horde, dist: Math.round(cost * DRIVE.perCost * (H?.dist ?? 1)), diff: base + 1 + (H?.diff ?? 0) + (fogLv(run) >= 7 ? FOG.diff : 0), // 1.2.0 霧濃度 7 級起再強一級
     gap: DRIVE.gap * Math.max(0.6, 1 - DRIVE.gapCol * run.col) * (H?.gap ?? 1), cap: H?.cap ?? DRIVE.cap,
   };
 }
@@ -130,7 +146,7 @@ export function routeMap(seed, seg = 1) {
 export function stationOf(run) {
   const m = routeMap(run.seed, run.seg);
   const n = m.cols[run.col]?.[run.node] ?? m.cols[0][0];
-  return { ...n, col: run.col, node: run.node, misty: run.mist >= run.col, night: isNight(run.col, n.type) }; // 0.84 夜晚
+  return { ...n, col: run.col, node: run.node, misty: run.mist >= run.col, night: isNight(run.col, n.type, fogLv(run)) }; // 0.84 夜晚（1.2.0 霧濃度 9 級起比較多）
 }
 
 // 從這一站可以去哪幾站：[{ node, cost, type, name }]
@@ -146,10 +162,10 @@ export function fightOf(run) {
   const st = stationOf(run);
   const end = st.type === 'end';
   const base = 2 + Math.floor(Math.max(0, run.col - 1) / 3);
-  const extra = st.misty ? ROUTE.misty.diff : 0;
+  const extra = (st.misty ? ROUTE.misty.diff : 0) + (fogLv(run) >= 7 ? FOG.diff : 0); // 1.2.0 霧濃度 7 級起：再強一級
   const arrive = st.type === 'fight'; // 0.92 車站：進站的聲音引來一波（清完下車搜）
   const diff = (end ? [base + 1, base + 2, base + 2, base + 3] : arrive ? [base + 1] : [base, base + 1, base + 2]).map((d) => d + extra);
-  const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1) * (isNight(run.col, st.type) ? NIGHT.count : 1); // 0.84 晚上多兩成
+  const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1) * (st.night ? NIGHT.count : 1) * (fogLv(run) >= 1 ? FOG.count : 1); // 0.84 晚上多兩成；1.2.0 霧濃度 1 級起多一成
   const count = (end ? [10, 12, 14, 16] : arrive ? [TM.arrive * (locoOf(run).arrive ?? 1)] : TM.count).map((n) => Math.max(1, Math.round(n * mul))); // 1.1.0 柴油車頭不冒煙：車站引來的少一點
   return { waves: diff.length, diff, count };
 }
@@ -174,6 +190,7 @@ export function cleanRun(r) {
   out.mats = cleanMats(r.mats);
   out.pass = cleanPass(r.pass); // 0.94 車上的乘客
   out.loco = locoId(r.loco); // 1.1.0 車頭（鍋爐的上限照它算：要在 boiler 前面）
+  out.fog = cleanFog(r.fog); // 1.2.0 霧濃度
   out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
@@ -221,6 +238,7 @@ export function publicRun(run) {
     beds: [...(run.beds ?? [])], // 0.99 醫療床：這一站躺過的人（名字）
     turret2: run.turret2 ? { ...run.turret2 } : null, // 0.99 裝甲車廂的砲塔
     loco: locoId(run.loco), // 1.1.0 車頭
+    fog: fogLv(run), // 1.2.0 霧濃度
   };
 }
 
@@ -442,7 +460,7 @@ export function stationWin(world) {
   T.run.wood = T.wood;
   const rng = world.zm.rng;
   const elite = T.station.type === 'elite';
-  if (elite) world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('elite'), n: MILES.elite }); // 0.96 里程：守住精英的站
+  if (elite) world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('elite'), n: fogMiles(T.run, MILES.elite) }); // 0.96 里程：守住精英的站（1.2.0 照霧濃度多幾成）
   T.rewards = {};
   for (const p of world.players) {
     if (p.result) continue;
@@ -652,7 +670,7 @@ export function mileArrive(world) {
   const T = world.zm.train;
   T.mileIn = true;
   if (T.phase === 'drive' || (T.run.station ?? 0) <= 0) return;
-  world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('station'), n: MILES.station });
+  world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('station'), n: fogMiles(T.run, MILES.station) }); // 1.2.0 照霧濃度多幾成
 }
 
 // ---------- 0.97 機廠：到站鍋爐修好、窗戶的木板補滿（免費） ----------

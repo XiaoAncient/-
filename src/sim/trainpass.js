@@ -11,7 +11,7 @@ import { MELEE, WEAPONS } from '../data/items.js';
 import { NOISE } from '../config.js';
 import { ROUTE, LOOT_DOOR, TOP, MILES, MILE_KINDS, CARS, layOf, XCAR } from '../data/train.js';
 import { Rng } from './rng.js';
-import { locoOf } from '../data/trainmeta.js';
+import { locoOf, fogMiles } from '../data/trainmeta.js';
 import { addEntity, combatant } from './entity.js';
 import { makeItem } from './inventory.js';
 import { dropToGround } from './containers.js';
@@ -335,7 +335,7 @@ export function passArrive(world) {
   for (const r of T.passOff ?? []) {
     reward(world, r, rng);
     world.events.push({ type: 'tpassoff', pt: r.t });
-    world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('pass'), n: MILES.pass }); // 0.96 里程：乘客平安下車
+    world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('pass'), n: fogMiles(world.zm.train.run, MILES.pass) }); // 0.96 里程：乘客平安下車（1.2.0 照霧濃度）
   }
   T.passOff = [];
 }

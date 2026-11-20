@@ -2,7 +2,7 @@
 //   天賦：用自己的里程學（存檔的 profile.train；安全屋每秒存檔），加入火車的房間時帶給房主
 //   1.1.0 車頭：用自己的里程解鎖；你當房長的時候在大廳選這一趟開哪一個
 //   之後（G 批的下一步）：霧濃度、出發升級
-import { TALENTS, TALENT_IDS, TALENT_MAX, TALENT_COST, cleanTal, talentCost, learnTalent, LOCOS, LOCO_IDS, hasLoco, unlockLoco } from '../data/trainmeta.js';
+import { TALENTS, TALENT_IDS, TALENT_MAX, TALENT_COST, cleanTal, talentCost, learnTalent, LOCOS, LOCO_IDS, hasLoco, unlockLoco, FOG, cleanFog } from '../data/trainmeta.js';
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -19,7 +19,7 @@ export function renderTrainDepot(E, save, tab = 'tal') {
   E.money.textContent = `你的里程：${miles}`;
   const box = el('div', 'hs-prep');
   const tabs = el('div', 'bench-tabs');
-  for (const [id, name] of [['tal', '天賦'], ['loco', '車頭']]) {
+  for (const [id, name] of [['tal', '天賦'], ['loco', '車頭'], ['fog', '霧濃度']]) {
     const b = el('button', `bench-tab${tab === id ? ' on' : ''}`, name);
     b.dataset.kind = 'ttab';
     b.dataset.tab = id;
@@ -27,9 +27,12 @@ export function renderTrainDepot(E, save, tab = 'tal') {
   }
   box.append(tabs);
   if (tab === 'loco') locoPage(box, save, miles);
+  else if (tab === 'fog') fogPage(box, save);
   else talentPage(box, tal, miles);
   E.body.replaceChildren(box);
-  E.help.textContent = tab === 'loco'
+  E.help.textContent = tab === 'fog'
+    ? '霧濃度不用里程：通關一次開下一級（最多 10 級），你當房長的時候在大廳選；一級一級疊上去，每高一級里程多一成　ESC 或 E 關閉'
+    : tab === 'loco'
     ? '車頭照房長解鎖的：你當房長的時候，在大廳按開始之前選這一趟開哪一個（每一種有好處也有壞處）　ESC 或 E 關閉'
     : `里程：每走一站、守住精英的站、打倒 Boss、乘客平安下車、通關都會拿到（每個人自己存）　每一級 ${TALENT_COST.join('／')} 里程，學了就一直有，進火車的房間自動帶著　ESC 或 E 關閉`;
 }
@@ -76,6 +79,19 @@ function locoPage(box, save, miles) {
       b.disabled = miles < L.cost;
       row.append(b);
     }
+    box.append(row);
+  }
+}
+
+// 1.2.0 霧濃度：通關一次開下一級（不用里程），房長在大廳選
+function fogPage(box, save) {
+  const max = cleanFog(save?.fogMax);
+  box.append(el('h4', '', `霧濃度（你開到 ${max} 級；一級一級疊上去：選 3 級就有 1～3 級的；通關一次開下一級，你當房長的時候在大廳選）`));
+  for (let n = 1; n <= FOG.max; n++) {
+    const open = n <= max;
+    const row = el('div', `hs-row${open ? ' on' : ''}`);
+    row.append(el('span', 'hs-name', `${n} 級`), el('span', 'hs-stat', `多了：${FOG.text[n - 1]}　里程多 ${n} 成`));
+    row.append(el('span', `hs-own${open ? '' : ' off'}`, open ? '開了' : n === max + 1 ? `通關 ${n - 1} 級開` : '還沒開'));
     box.append(row);
   }
 }

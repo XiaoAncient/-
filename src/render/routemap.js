@@ -7,6 +7,7 @@ import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from 
 import { routeMap, nextChoices, nodeName, stationSeed } from '../sim/trainrun.js';
 import { stationSiteOf } from '../sim/mapgen_stations.js';
 import { ROUTE, isNight } from '../data/train.js';
+import { fogLv } from '../data/trainmeta.js';
 import { scoutAt, SCOUT_COLS } from '../sim/trainscout.js';
 import { ENEMIES } from '../data/enemies.js';
 
@@ -168,7 +169,7 @@ let layerKey = '';
 let layerCv = null;
 function layer(view) {
   const { run } = view;
-  const key = JSON.stringify([run.seed, run.col, run.node, run.path, run.mist, view.next, view.choosing]);
+  const key = JSON.stringify([run.seed, run.col, run.node, run.path, run.mist, view.next, view.choosing, run.fog ?? 0]); // 1.2.0 霧濃度（晚上的月亮）
   if (key === layerKey && layerCv) return layerCv;
   const m = routeMap(run.seed, run.seg);
   const b = new Buf(RW, RH);
@@ -213,7 +214,7 @@ function layer(view) {
   });
   // 0.84 晚上的那幾欄：上面畫一個月亮
   m.cols.forEach((col, c) => {
-    if (!isNight(c, col[0]?.type)) return;
+    if (!isNight(c, col[0]?.type, fogLv(run))) return; // 1.2.0 霧濃度 9 級起晚上比較多
     const mx = colX(c);
     b.shade(mx, 31, 5.2, 5.2, [INK]);
     b.shade(mx, 31, 4.4, 4.4, ['#e8d890', '#f4e8b0']);

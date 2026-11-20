@@ -1,5 +1,5 @@
 import { MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS } from '../data/train.js';
-import { locoOf } from '../data/trainmeta.js';
+import { locoOf, fogLv } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
@@ -794,7 +794,7 @@ export class Hud {
     const fm = fuelMul(world);
     const fmTxt = Math.abs(fm - 1) > 0.001 ? `（燃料 ×${fm.toFixed(1)}）` : '';
     const bo = T.run.boiler !== undefined ? `鍋爐 ${Math.round(T.run.boiler)}/${boilerMax(T.run)}　` : ''; // 0.96
-    const loco = (T.run.loco ?? 'steam') !== 'steam' ? `${locoOf(T.run).name}　` : ''; // 1.1.0 車頭（舊蒸汽不寫）
+    const loco = `${fogLv(T.run) ? `霧濃度 ${fogLv(T.run)}　` : ''}${(T.run.loco ?? 'steam') !== 'steam' ? `${locoOf(T.run).name}　` : ''}`; // 1.1.0 車頭（舊蒸汽不寫）；1.2.0 霧濃度（0 級不寫）
     const wood = `${loco}${gear}${bo}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}${cars}${fmTxt}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
