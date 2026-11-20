@@ -165,13 +165,14 @@ test('大背包：搜刮站的木箱、櫃子有登山背包，倉庫區的武�
     for (let i = 0; i < n; i++) for (const it of rollTrainLoot(w, rng, kind)) if (ITEMS[it.id].cat === 'backpack') got[it.id] = (got[it.id] ?? 0) + 1;
     return got;
   };
-  const crate = count('crate', 'village');
-  assert.ok(crate.bag_hiking > 20 && crate.bag_hiking < 120, `木箱 ${crate.bag_hiking}／4000`);
+  const crate = count('crate', 'village', false, 20000);
+  assert.ok(crate.bag_hiking > 40 && crate.bag_hiking < 110, `木箱 ${crate.bag_hiking}／20000`); // 1.2.1 再更稀有（大約 70）
   assert.ok(!crate.bag_military && !crate.bag_gold);
-  assert.ok(count('cabinet', 'village').bag_hiking > 10);
-  const gun = count('gunbox', 'depot');
-  assert.ok(gun.bag_military > 20 && gun.bag_military < 120, `武器箱 ${gun.bag_military}／4000`);
-  assert.ok((count('crate', 'halt', true).bag_hiking ?? 0) > 5, '車站的木箱');
+  assert.ok(count('cabinet', 'village', false, 20000).bag_hiking > 20);
+  const gun = count('gunbox', 'depot', false, 20000);
+  assert.ok(gun.bag_military > 90 && gun.bag_military < 200, `武器箱 ${gun.bag_military}／20000`); // 1.2.1 大約 140
+  const halt = count('crate', 'halt', true, 20000).bag_hiking ?? 0;
+  assert.ok(halt > 15 && halt < 70, `車站的木箱 ${halt}／20000`);
   assert.equal(Object.keys(count('toolbox', 'factory')).length, 0, '工具箱沒有');
   for (const t of [TRAIN_LOOT, STATION_LOOT]) for (const def of Object.values(t)) for (const [k] of def.table) assert.ok(k !== 'bag_gold', '金色的還沒有');
 });
@@ -187,8 +188,8 @@ test('大背包：商人偶爾有（登山 30、軍用 60 個零件）；獎勵�
     if (list.some((x) => x.k === hike)) h++;
     if (list.some((x) => x.k === mil)) m++;
   }
-  assert.ok(h > 550 && h < 850, `登山背包 ${h}／2000`);
-  assert.ok(m > 150 && m < 350, `軍用背包 ${m}／2000`);
+  assert.ok(h > 180 && h < 300, `登山背包 ${h}／2000`); // 1.2.1 大約一成二
+  assert.ok(m > 45 && m < 120, `軍用背包 ${m}／2000`); // 大約 4%
   assert.ok(REWARD.thirdPool.some(([k]) => k === 'hike'));
   assert.ok(REWARD.elitePool.some(([k]) => k === 'milbag'));
   assert.equal(REWARD_KINDS.indexOf('rifle'), 9, '舊的編號不變');

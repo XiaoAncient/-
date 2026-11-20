@@ -217,8 +217,8 @@ export const TRADE = {
     { name: '泵動霰彈槍', item: 'shotgun_pump', n: 1, price: 60, stock: [1, 1] },
     { name: '槓桿步槍（5.56）', item: 'train_lever', n: 1, price: 80, stock: [1, 1] }, // 0.90
     { name: '弩箭 ×6', item: 'ammo_bolt', n: 6, price: 6, stock: [1, 2] }, // 0.90
-    { name: '登山背包（+10 格）', item: 'bag_hiking', n: 1, price: 30, stock: [1, 1], show: 0.35 }, // 1.0.0
-    { name: '軍用背包（+14 格）', item: 'bag_military', n: 1, price: 60, stock: [1, 1], show: 0.12 }, // 1.0.0
+    { name: '登山背包（+10 格）', item: 'bag_hiking', n: 1, price: 30, stock: [1, 1], show: 0.12 }, // 1.0.0（1.2.1 再少：0.35 → 0.12）
+    { name: '軍用背包（+14 格）', item: 'bag_military', n: 1, price: 60, stock: [1, 1], show: 0.04 }, // 1.0.0（1.2.1 再少：0.12 → 0.04）
   ],
 };
 
@@ -247,8 +247,8 @@ export const STATION_SITES = [
 // 車站的箱子（user：做武器的材料、一點零件、很少子彈；武器櫃有時候有近戰武器，沒有就是材料）
 //   一捆木板也算材料（做武器、補窗戶都用得到）。沒有藥、沒有煤袋
 export const STATION_LOOT = {
-  crate: { count: [1, 2], empty: 0.2, table: [['mat', 55], ['train_parts', 12], ['train_planks', 12], ['ammo', 8], ['loot_cloth', 6], ['frag', 2], ['bag_hiking', 0.5]] }, // 1.0.0 很少的登山背包
-  cabinet: { count: [1, 2], empty: 0.25, table: [['mat', 50], ['ammo', 12], ['loot_cloth', 12], ['train_parts', 10], ['train_planks', 6], ['bag_hiking', 0.5]] },
+  crate: { count: [1, 2], empty: 0.2, table: [['mat', 55], ['train_parts', 12], ['train_planks', 12], ['ammo', 8], ['loot_cloth', 6], ['frag', 2], ['bag_hiking', 0.15]] }, // 1.0.0 很少的登山背包（1.2.1 再少：0.5 → 0.15）
+  cabinet: { count: [1, 2], empty: 0.25, table: [['mat', 50], ['ammo', 12], ['loot_cloth', 12], ['train_parts', 10], ['train_planks', 6], ['bag_hiking', 0.15]] },
   toolbox: { count: [1, 3], empty: 0.1, table: [['mat', 60], ['train_parts', 30], ['melee', 5], ['train_tammo', 5]] },
   gunbox: { count: [1, 1], empty: 0, table: [['melee', 25], ['mat', 75]] }, // 武器櫃
   medbox: { count: [1, 1], empty: 1, table: [['med_bandage', 1]] },
@@ -289,15 +289,16 @@ export const TRAIN_LOOT = {
   // 0.88 藥只在醫療櫃（一個村子 0～2 個）：木箱、櫃子、武器箱都沒有藥
   // 0.88.1 乾淨的布再少（櫃子 30 → 10、木箱 12 → 5、工具箱 10 → 4），木板多一點（木箱 22 → 28）
   // 0.89：材料（mat：釘子、膠帶、鐵管…，見 data/trainmelee.js）、破片手榴彈（frag）；零件多三成
-  // 1.0.0 大背包（企劃書「背包升級：撿更大的背包」）：木箱、櫃子有很少的登山背包（村子一趟大約半個），倉庫區的武器箱有很少的軍用背包
-  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 22], ['loot_cloth', 5], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.8]] },
-  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 10], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5], ['bag_hiking', 0.6]] },
+  // 1.0.0 大背包（企劃書「背包升級：撿更大的背包」）：木箱、櫃子有很少的登山背包，倉庫區的武器箱有很少的軍用背包
+  //   1.2.1 使用者：再更稀有（大約剩三分之一：村子一趟大約 0.17 個登山背包）
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 22], ['loot_cloth', 5], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.25]] },
+  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 10], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5], ['bag_hiking', 0.2]] },
   // 醫療櫃：一個藥（三成是空的）
   medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 55], ['med_splint', 25], ['med_firstaid', 15], ['med_adrenaline', 5]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
   coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 6]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
   toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 4], ['melee', 10], ['frag', 3]] },
-  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10], ['bag_military', 1.4]] },
+  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10], ['bag_military', 0.45]] },
 };
 // 箱子裡抽到「子彈」的時候是哪一種：[子彈, 比重, [幾發]]（0.90 照搜刮站的種類；default：其他地方）
 const AMMO_N = { ammo_9mm: [12, 20], ammo_12g: [5, 8], ammo_556: [6, 12], ammo_bolt: [3, 6] };
@@ -351,8 +352,8 @@ export const REWARD = {
   wood: 3, // 0.88.1：2 → 3
   fuel: 1,
   third: 0.3,
-  thirdPool: [['splint', 0.3], ['bigammo', 0.22], ['firstaid', 0.22], ['adrenaline', 0.12], ['frag', 0.14], ['hike', 0.06]], // 0.89 破片手榴彈；1.0.0 登山背包
-  elitePool: [['rifle', 0.25], ['bigammo', 0.25], ['firstaid', 0.25], ['frag', 0.25], ['milbag', 0.2]], // 0.90 精英的站：一定有的第三個選項（5.56 突擊步槍）；1.0.0 軍用背包
+  thirdPool: [['splint', 0.3], ['bigammo', 0.22], ['firstaid', 0.22], ['adrenaline', 0.12], ['frag', 0.14], ['hike', 0.02]], // 0.89 破片手榴彈；1.0.0 登山背包（1.2.1 再少：0.06 → 0.02）
+  elitePool: [['rifle', 0.25], ['bigammo', 0.25], ['firstaid', 0.25], ['frag', 0.25], ['milbag', 0.07]], // 0.90 精英的站：一定有的第三個選項（5.56 突擊步槍）；1.0.0 軍用背包（1.2.1 再少：0.2 → 0.07）
   bigAmmo: [50, 70],
   deadBandage: 0.5,
 };
