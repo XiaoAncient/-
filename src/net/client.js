@@ -1,5 +1,5 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
-import { cleanStart } from '../data/train.js';
+import { cleanStart, cleanLups, LOCO_UP_IDS } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
@@ -577,6 +577,7 @@ function applyZombies(world, z) {
     // 0.98 加掛的車廂（這一個世界的火車 T.lay 不變：剛買的下一段路才掛上）
     if (Array.isArray(z.tn[20])) T.run.cars = cleanCars(z.tn[20].slice(0, 8).map((i) => CAR_IDS[int(i, -1)]));
     if (Array.isArray(z.tn[21])) T.run.evs = z.tn[21].filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32); // 0.99.1 這一趟遇過的事件
+    if (Array.isArray(z.tn[23])) T.run.lups = cleanLups(z.tn[23].slice(0, 8).map((i) => LOCO_UP_IDS[int(i, -1)])); // 1.7.0 車頭升級
     // 1.4.0 第幾段、路線圖上的位置（換段的時候改；照 cleanRun 檢查）
     const sg = z.tn[22];
     if (Array.isArray(sg) && (sg[0] !== T.run.seg || sg[1] !== T.run.col || sg[2] !== T.run.node)) {
@@ -1197,6 +1198,11 @@ export class NetClient {
   }
 
   // 0.98 機廠：加掛第 k 種車廂
+  // 1.7.0 機廠：車頭升級
+  sendLup(k) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(k)) this.ws.send(JSON.stringify({ t: 'lup', k }));
+  }
+
   sendCar(k) {
     if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(k)) this.ws.send(JSON.stringify({ t: 'car', k }));
   }

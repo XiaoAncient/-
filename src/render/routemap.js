@@ -6,7 +6,7 @@ import { hash2 } from '../sim/rng.js';
 import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from './trainart.js';
 import { routeMap, nextChoices, nodeName, stationSeed } from '../sim/trainrun.js';
 import { stationSiteOf } from '../sim/mapgen_stations.js';
-import { ROUTE, isNight, SEG_NAMES, SEGS } from '../data/train.js';
+import { ROUTE, isNight, SEG_NAMES, SEGS, fuelCap } from '../data/train.js';
 import { fogLv } from '../data/trainmeta.js';
 import { scoutAt, SCOUT_COLS } from '../sim/trainscout.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -249,7 +249,7 @@ export function drawRouteMap(ctx, view) {
   ctx.fillRect(0, 0, RW, 20);
   const gap = run.col - run.mist;
   text('燃料', 8, 5, '#a89c84');
-  text(`${Math.round(view.fuel * 10) / 10}/${ROUTE.fuelCap}`, 34, 5); // 0.78：開車的時候慢慢燒，有小數；0.88 有上限
+  text(`${Math.round(view.fuel * 10) / 10}/${fuelCap(run)}`, 34, 5); // 1.7.0 煤水車擴充 // 0.78：開車的時候慢慢燒，有小數；0.88 有上限
   text('木板', 64, 5, '#a89c84');
   text(String(view.wood), 90, 5);
   text(`第 ${run.station + 1} 站`, 124, 5, '#c8b890');

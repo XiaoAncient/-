@@ -1,4 +1,4 @@
-import { MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES } from '../data/train.js';
+import { MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap } from '../data/train.js';
 import { locoOf, fogLv } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
@@ -449,7 +449,10 @@ export class Hud {
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
     else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固，M 加掛車廂（都用零件）', '#9ad08a', 6); // 0.97；0.98 加掛車廂
     else if (ev.type === 'tbed' && ev.id === world.player.id) this.toast(`在醫療床上躺了一下：生命 +${ev.n}（這一站不能再躺了）`, '#9ad08a', 3); // 0.99
-    else if (ev.type === 'tswitch') this.toast(`轉轍器：花了 ${ev.n} 個零件換軌`, '#f0c070', 3); // 1.6.0
+    else if (ev.type === 'tlup') { // 1.7.0 車頭升級
+      const d = LOCO_UPS[LOCO_UP_IDS[ev.k]];
+      if (d) this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}升級了車頭：${d.name}（${d.desc}）`, '#9ad08a', 4);
+    } else if (ev.type === 'tswitch') this.toast(`轉轍器：花了 ${ev.n} 個零件換軌`, '#f0c070', 3); // 1.6.0
     else if (ev.type === 'tseg') { // 1.4.0 打完一段的 Boss
       const L = LINES[(ev.seg - 1) % LINES.length];
       this.toast(`${SEG_NAMES[ev.seg - 2] ?? '這一段'}打完了！下一段：${L?.name ?? ''}（終點：${L?.end ?? ''}）　選獎勵、投票選下一站`, '#7af098', 6);
@@ -791,7 +794,7 @@ export class Hud {
     });
     this.minimap.draw(world, this.pings);
     const gap = T.run.col - T.run.mist;
-    const fuel = `${Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1)}/${ROUTE.fuelCap}`; // 0.88 燃料有上限
+    const fuel = `${Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1)}/${fuelCap(T.run)}`; // 0.88 燃料有上限（1.7.0 煤水車擴充）
     const gear = g ? `${g.name}${D.crawl ? '' : '速'} ${Math.round(g.kmh * locoOf(T.run).speed)} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : ''; // 1.1.0 速度照車頭
     const parts = `　零件 ${T.run.parts ?? 0}${T.run.tammo ? `　砲塔彈藥 ${T.run.tammo} 箱` : ''}`; // 0.80
     const night = T.station?.night ? '　晚上' : ''; // 0.84

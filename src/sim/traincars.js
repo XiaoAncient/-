@@ -3,7 +3,7 @@
 //   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
 //   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
 //     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
-import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars } from '../data/train.js';
+import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars, LOCO_UPS, LOCO_UP_IDS } from '../data/train.js';
 import { addContainer } from './containers.js';
 
 // 有沒有掛這一種（這一個世界的火車；在機廠剛買的要下一段路才掛上）
@@ -25,6 +25,22 @@ export function depotCar(world, id, k) {
   run.parts -= cost;
   attachCar(run, type);
   world.events.push({ type: 'tcar', id, k });
+  return true;
+}
+
+// 1.7.0 機廠：車頭升級（LOCO_UP_IDS 的第 k 種；全隊的零件，一種一次）。不合規矩的不理
+export function depotLup(world, id, k) {
+  const T = world.zm?.train;
+  const up = Number.isInteger(k) ? LOCO_UP_IDS[k] : undefined;
+  if (!T || world.zm.over || !up || !Object.hasOwn(LOCO_UPS, up) || T.station?.type !== 'depot' || T.phase !== 'route') return false;
+  const p = world.players.find((q) => q.id === id);
+  if (!p || p.dead || p.result) return false;
+  const run = T.run;
+  const lups = Array.isArray(run.lups) ? run.lups : (run.lups = []);
+  if (lups.includes(up) || (run.parts ?? 0) < LOCO_UPS[up].cost) return false;
+  run.parts -= LOCO_UPS[up].cost;
+  lups.push(up);
+  world.events.push({ type: 'tlup', id, k });
   return true;
 }
 

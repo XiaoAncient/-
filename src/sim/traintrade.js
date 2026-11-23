@@ -2,7 +2,7 @@
 //   到站就可以投票（跟補給站一樣沒有屍群）；同時打開商人的畫面，用零件買東西（全隊的零件，誰買都可以）。
 //   這一站有哪些東西、各有幾個：照這一站的種子擲（房主、加入的人一樣）；買掉的數量連線送（tn[13]）
 //   東西：team 的是全隊的（燃料、木板、砲塔彈藥箱），其他的放進買的人的背包（放不下放腳邊）
-import { TRADE, ROUTE } from '../data/train.js';
+import { TRADE, ROUTE, fuelCap } from '../data/train.js';
 import { addMats } from './trainrun.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
@@ -30,10 +30,10 @@ export function trainBuy(world, id, i) {
   const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
   if (s.left <= 0) return say('賣完了'), false;
   if ((T.run.parts ?? 0) < g.price) return say(`要 ${g.price} 個零件（全隊有 ${T.run.parts ?? 0} 個）`), false;
-  if (g.team === 'fuel' && T.run.fuel >= ROUTE.fuelCap) return say(`煤水車滿了（燃料 ${ROUTE.fuelCap}）`), false; // 0.88
+  if (g.team === 'fuel' && T.run.fuel >= fuelCap(T.run)) return say(`煤水車滿了（燃料 ${fuelCap(T.run)}）`), false; // 0.88（1.7.0 煤水車擴充）
   T.run.parts -= g.price;
   s.left--;
-  if (g.team === 'fuel') T.run.fuel = Math.min(ROUTE.fuelCap, T.run.fuel + g.n);
+  if (g.team === 'fuel') T.run.fuel = Math.min(fuelCap(T.run), T.run.fuel + g.n);
   else if (g.team === 'wood') {
     T.wood += g.n;
     T.run.wood = T.wood;

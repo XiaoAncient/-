@@ -541,5 +541,27 @@ export function turretSpots(lay = LAY0) {
 // 0.99 晚上看得多遠（視野的幾成）：torch 手上拿著火把；掛了瞭望車廂多一點
 export function nightView(world, torch = false) {
   const look = layOf(world).cars.some((c) => c.type === 'look') ? CAR_TYPES.look.night : 0;
-  return Math.min(1, (torch ? NIGHT.torch : NIGHT.view) + look);
+  const lamp = hasLup(world?.zm?.train?.run, 'lamp') ? LOCO_UPS.lamp.night : 0; // 1.7.0 探照大燈
+  return Math.min(1, (torch ? NIGHT.torch : NIGHT.view) + look + lamp);
+}
+
+// 1.7.0 車頭升級（企劃書：用零件）：機廠用全隊的零件買，一種一次，這一趟都有（跟車頭、車廂一起帶到下一站）
+//   驅屍汽笛、蒸汽噴口要按鍵用：之後再做
+export const LOCO_UPS = {
+  eco: { name: '省煤器', cost: 30, desc: '燃料少燒 15%', fuel: 0.85 },
+  tender: { name: '煤水車擴充', cost: 25, desc: '燃料上限 +4（12 → 16）', cap: 4 },
+  armor: { name: '車頭裝甲', cost: 30, desc: '駕駛室的鐵門難拆 1.5 倍', door: 1.5 },
+  catcher: { name: '排障器', cost: 20, desc: '快檔的時候樹枝打不掉木板' },
+  lamp: { name: '探照大燈', cost: 20, desc: '晚上看得遠一點（多一成五）', night: 0.15 },
+};
+export const LOCO_UP_IDS = Object.keys(LOCO_UPS); // 連線送的是第幾個（新的加在後面）
+export function hasLup(run, id) {
+  return Array.isArray(run?.lups) && run.lups.includes(id);
+}
+export function cleanLups(v) {
+  return Array.isArray(v) ? [...new Set(v.filter((id) => typeof id === 'string' && Object.hasOwn(LOCO_UPS, id)))] : [];
+}
+// 燃料上限（煤水車擴充過的多一點）
+export function fuelCap(run) {
+  return ROUTE.fuelCap + (hasLup(run, 'tender') ? LOCO_UPS.tender.cap : 0);
 }

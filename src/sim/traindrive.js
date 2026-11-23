@@ -15,7 +15,7 @@ import { B, boardsAt } from './tiles.js';
 import { dealDamage } from './combat.js';
 import { inTrain } from './trainloot.js';
 import { locoOf, FOG, fogLv } from '../data/trainmeta.js';
-import { boilerMax, segOf } from '../data/train.js';
+import { boilerMax, segOf, hasLup } from '../data/train.js';
 
 const KICK = { name: '踹', rarity: 'common' };
 
@@ -84,7 +84,7 @@ export function driveTick(world, dt) {
     }
   }
   if (L.selfFix && run.boiler < boilerMax(run)) run.boiler = Math.min(boilerMax(run), run.boiler + L.selfFix * dt); // 1.1.0 工程車頭：開車的時候鍋爐自己慢慢修
-  if (D.gear === 2 && !D.crawl && !L.plow) { // 1.1.0 破障車頭的大犁：樹枝打不到
+  if (D.gear === 2 && !D.crawl && !L.plow && !hasLup(run, 'catcher')) { // 1.1.0 破障車頭的大犁：樹枝打不到（1.7.0 排障器也是）
     D.debrisT -= dt;
     if (D.debrisT <= 0) {
       D.debrisT = DRIVE.debris.every;

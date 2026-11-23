@@ -28,7 +28,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf } from '../data/train.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS } from '../data/train.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
@@ -1942,7 +1942,7 @@ function tear(world, e, def, w, d, dt) {
   const n = boardsAt(world.map.getBlock(w.x, w.y));
   if (n > 0) {
     e.tearT += dt;
-    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (w.steel ? BOILER.doorTear * (locoOf(zm.train?.run).door ?? 1) : DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.96 駕駛室的鐵門拆得更慢；0.97 機廠升級過的窗戶（鐵網、鋼板）
+    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (w.steel ? BOILER.doorTear * (locoOf(zm.train?.run).door ?? 1) * (hasLup(zm.train?.run, 'armor') ? LOCO_UPS.armor.door : 1) : DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.96 駕駛室的鐵門拆得更慢；0.97 機廠升級過的窗戶（鐵網、鋼板）
       e.tearT = 0;
       const left = Math.max(0, n - (def.tear ?? 1)); // 重屍一次拆兩片
       world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);

@@ -3,7 +3,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
+import { fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -247,6 +247,7 @@ export function cleanRun(r) {
   out.pass = cleanPass(r.pass); // 0.94 車上的乘客
   out.loco = locoId(r.loco); // 1.1.0 車頭（鍋爐的上限照它算：要在 boiler 前面）
   out.fog = cleanFog(r.fog); // 1.2.0 霧濃度
+  out.lups = cleanLups(r.lups); // 1.7.0 車頭升級
   out.start = cleanStart(r.start); // 1.3.0 出發的時候加掛、升級了什麼
   out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
@@ -296,6 +297,7 @@ export function publicRun(run) {
     turret2: run.turret2 ? { ...run.turret2 } : null, // 0.99 裝甲車廂的砲塔
     loco: locoId(run.loco), // 1.1.0 車頭
     fog: fogLv(run), // 1.2.0 霧濃度
+    lups: [...(run.lups ?? [])], // 1.7.0 車頭升級
     start: run.start ? { ...run.start } : null, // 1.3.0 出發的時候加掛、升級了什麼
   };
 }
@@ -485,7 +487,7 @@ export function addMats(run, rng, n) {
 
 // 0.88 加燃料：最多到 ROUTE.fuelCap（煤水車就這麼大），回傳真的加了多少
 export function addFuel(run, n) {
-  const add = Math.max(0, Math.min(n, ROUTE.fuelCap - run.fuel));
+  const add = Math.max(0, Math.min(n, fuelCap(run) - run.fuel)); // 1.7.0 煤水車擴充過的多一點
   run.fuel = Math.round((run.fuel + add) * 10) / 10;
   return add;
 }

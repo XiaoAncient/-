@@ -10,7 +10,7 @@ import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
-import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars } from '../data/train.js';
+import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS } from '../data/train.js';
 import { locoOf } from '../data/trainmeta.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
@@ -24,9 +24,10 @@ const el = (tag, cls, text) => {
 const optText = (o) => `${REWARD_INFO[o.k]?.name ?? ''} +${o.n}${REWARD_INFO[o.k]?.unit ?? ''}`;
 
 export class TrainUi {
-  constructor(root, { onVote, onPick, onBuy, onCar, onHelp }) {
+  constructor(root, { onVote, onPick, onBuy, onCar, onLup, onHelp }) {
     this.onVote = onVote;
     this.onCar = onCar; // 0.98 機廠：加掛車廂
+    this.onLup = onLup; // 1.7.0 機廠：車頭升級
     this.onHelp = onHelp; // 0.93 玩法說明
     this.onPick = onPick;
     this.onBuy = onBuy; // 0.81 商人
@@ -276,7 +277,8 @@ export class TrainUi {
     const cars = T.run.cars ?? [];
     const dead = Boolean(world.player.dead);
     const max = maxCars(T.run); // 1.1.0 照車頭
-    const key = JSON.stringify(['car', cars, parts, dead, max]);
+    const lups = T.run.lups ?? []; // 1.7.0 車頭升級
+    const key = JSON.stringify(['car', cars, parts, dead, max, lups]);
     if (key === this.shopKey) return;
     this.shopKey = key;
     const cards = el('div', 'tu-cards');
@@ -292,7 +294,18 @@ export class TrainUi {
     const now = cars.length ? `加掛了：${cars.map((t) => CAR_TYPES[t]?.name ?? '').join('、')}（${cars.length}/${max} 節；${locoOf(T.run).name}最多 ${max} 節）` : `還沒有加掛車廂（${locoOf(T.run).name}最多 ${max} 節）`;
     const note = [el('div', 'tu-note', `${now}。每多一節燃料多燒一成；買了之後，下一段路開始掛在平車前面。`)];
     if (dead) note.push(el('div', 'tu-note', '你死了：等下一站醒來再買'));
-    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（升級窗戶、加固鍋爐也要用）`), cards, ...note);
+    // 1.7.0 車頭升級：一種一次，這一趟都有
+    const ups = el('div', 'tu-cards');
+    LOCO_UP_IDS.forEach((id, k) => {
+      const d = LOCO_UPS[id];
+      const have = lups.includes(id);
+      const b = el('button', 'tu-card team');
+      b.append(el('div', 'tu-card-name', d.name), el('div', 'tu-card-desc', d.desc), el('div', 'tu-card-desc', have ? '已經裝好了' : `${d.cost} 個零件`));
+      b.disabled = dead || have || parts < d.cost;
+      b.addEventListener('click', () => this.onLup?.(k));
+      ups.append(b);
+    });
+    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（升級窗戶、加固鍋爐也要用）`), cards, ...note, el('div', 'tu-team', '車頭升級（一種一次，這一趟都有）'), ups);
   }
 
   // 休息站、事件（0.82）的選項：按了就是投票（點的人的顏色標在選項下面）

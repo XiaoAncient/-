@@ -35,7 +35,7 @@ import { gearOf, driveLeft } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret } from './sim/trainbuild.js';
 import { trainBuy } from './sim/traintrade.js';
-import { depotCar, lockerOf } from './sim/traincars.js';
+import { depotCar, depotLup, lockerOf } from './sim/traincars.js';
 import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices, trainIntroStart, trainIntroDone, startRun } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
@@ -210,6 +210,13 @@ const trainUi = new TrainUi(stage, {
     if (!world.zm?.train) return;
     if (mode === 'net' && net) net.sendBuy(i);
     else trainBuy(world, world.player.id, i);
+    sound.ui('ok');
+  },
+  // 1.7.0 機廠：第 k 種車頭升級
+  onLup: (k) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendLup(k);
+    else depotLup(world, world.player.id, k);
     sound.ui('ok');
   },
   // 0.98 機廠：加掛第 k 種車廂

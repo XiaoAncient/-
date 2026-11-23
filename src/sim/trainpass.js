@@ -9,7 +9,7 @@
 import { PASS, PASS_TYPES, PASS_IDS, PASS_STATES } from '../data/trainpass.js';
 import { MELEE, WEAPONS } from '../data/items.js';
 import { NOISE } from '../config.js';
-import { ROUTE, LOOT_DOOR, TOP, MILES, MILE_KINDS, CARS, layOf, XCAR } from '../data/train.js';
+import { ROUTE, LOOT_DOOR, TOP, MILES, MILE_KINDS, CARS, layOf, XCAR, hasLup, LOCO_UPS } from '../data/train.js';
 import { Rng } from './rng.js';
 import { locoOf, fogMiles } from '../data/trainmeta.js';
 import { addEntity, combatant } from './entity.js';
@@ -404,6 +404,7 @@ export function fuelMul(world) {
   for (const r of passList(world)) if (r.s === 'aboard') m += (PASS_TYPES[r.t] ?? PASS_TYPES[0]).fuel ?? PASS.fuel;
   m += XCAR.fuel * Math.min(XCAR.max, world.zm?.train?.run?.cars?.length ?? 0);
   m *= locoOf(world.zm?.train?.run).fuel; // 1.1.0 車頭（輕便省三成、裝甲多三成…）
+  if (hasLup(world.zm?.train?.run, 'eco')) m *= LOCO_UPS.eco.fuel; // 1.7.0 省煤器
   return Math.max(0.5, Math.round(m * 100) / 100);
 }
 // 這一趟旅程記下來的乘客（還沒開始這一站的世界：鐵路技師到站補木板用）

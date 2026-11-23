@@ -6,7 +6,7 @@
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
 import { FOG, fogLv } from '../data/trainmeta.js';
-import { segOf, ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf } from '../data/train.js';
+import { fuelCap, segOf, ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf } from '../data/train.js';
 import { B } from './tiles.js';
 const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
 import { makeBlind, bigMap } from './trainblind.js';
@@ -270,13 +270,13 @@ export function trainDeposit(world) {
       matN += it.n;
     }
     // 0.88 煤水車滿了：放得下幾袋就放幾袋，其他的煤袋留在身上（燃料用掉了再放）
-    const room = Math.max(0, Math.floor(ROUTE.fuelCap - T.run.fuel));
+    const room = Math.max(0, Math.floor(fuelCap(T.run) - T.run.fuel)); // 1.7.0 煤水車擴充過的多一點
     const coal = Math.min(n.train_coal, room);
     const keepCoal = n.train_coal - coal;
     if (!coal && !n.train_planks && !n.train_parts && !n.train_tammo && !matN) {
       if (keepCoal && world.time - (p.coalWarn ?? -9) > 8) {
         p.coalWarn = world.time;
-        world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${ROUTE.fuelCap}）：煤袋留在身上，燃料用掉了再放` });
+        world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${fuelCap(T.run)}）：煤袋留在身上，燃料用掉了再放` });
       }
       continue;
     }
@@ -293,7 +293,7 @@ export function trainDeposit(world) {
     for (const [k, v] of Object.entries(mats)) T.run.mats[k] = (T.run.mats[k] ?? 0) + v;
     T.run.fuel += coal;
     n.train_coal = coal;
-    if (keepCoal) world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${ROUTE.fuelCap}）：還有 ${keepCoal} 袋煤留在身上` });
+    if (keepCoal) world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${fuelCap(T.run)}）：還有 ${keepCoal} 袋煤留在身上` });
     T.wood += n.train_planks * 2;
     T.run.wood = T.wood;
     const bag = Math.round(PARTS.bag * segOf(T.run).parts); // 1.4.0 第二段 ×1.2、第三段 ×1.4
