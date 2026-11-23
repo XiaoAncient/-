@@ -3,7 +3,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
+import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
@@ -187,8 +187,24 @@ export function stationOf(run) {
   const m = routeMap(run.seed, run.seg);
   const n = m.cols[run.col]?.[run.node] ?? m.cols[0][0];
   // 1.5.0 未知 ？？：照這一站的種子決定（開車的那一段也一樣：不算 drive）；霧區：一定在霧裡的車站
-  const type = n.type === 'mystery' ? mysteryOf(stationSeed({ seed: run.seed, station: run.station, col: run.col, node: run.node })) : n.type === 'fogzone' ? 'fight' : n.type;
-  return { ...n, type, raw: n.type, mystery: n.type === 'mystery', fogzone: n.type === 'fogzone', col: run.col, node: run.node, misty: run.mist >= run.col || n.type === 'fogzone', night: isNight(run.col, type, fogLv(run)) }; // 0.84 夜晚（1.2.0 霧濃度 9 級起比較多）
+  const { type, reward } = resolveNode(n.type, stationSeed({ seed: run.seed, station: run.station, col: run.col, node: run.node }));
+  return { ...n, type, reward, raw: n.type, mystery: n.type === 'mystery', fogzone: n.type === 'fogzone', col: run.col, node: run.node, misty: run.mist >= run.col || n.type === 'fogzone', night: isNight(run.col, type, fogLv(run)) }; // 0.84 夜晚（1.2.0 霧濃度 9 級起比較多）
+}
+
+// 1.8.0 路線圖上的種類 → 真的是什麼（未知照種子開；霧區是車站；獎勵關卡開到「藏著的機廠」就是機廠）。reward：獎勵關卡給哪一種
+export function resolveNode(raw, seed) {
+  if (raw === 'fogzone') return { type: 'fight', reward: null };
+  if (raw !== 'mystery') return { type: raw, reward: null };
+  const t = mysteryOf(seed);
+  if (t !== 'reward') return { type: t, reward: null };
+  const k = rewardKindOf(seed);
+  return k === 'depot' ? { type: 'depot', reward: 'depot' } : { type: 'reward', reward: k };
+}
+export function rewardKindOf(seed) {
+  const rng = new Rng(((seed >>> 0) + 7349) >>> 0);
+  let x = rng.float() * REWARD_STAGE.reduce((s, [, w]) => s + w, 0);
+  for (const [k, w] of REWARD_STAGE) if ((x -= w) < 0) return k;
+  return REWARD_STAGE[0][0];
 }
 
 // 1.5.0 未知 ？？ 是什麼（照這一站的種子；瞭望車廂偵察也用這個）
@@ -387,14 +403,14 @@ export function trainPhaseTick(world, dt) {
   if (T.loot) lootTick(world, dt); // 0.79 搜刮站：倒數、汽笛、殭屍（開車倒數的時候也一樣出）
   if (T.phase === 'depart') {
     // 0.85 搜刮站：活著的人都上車了才倒數（有人在車外就一直等；車外的人死了就開）
-    if (T.loot) {
+    if (T.loot || T.rwd) { // 1.8.0 獎勵關卡也是：下了車的人都回來才開
       const out = world.players.filter((p) => !p.dead && !p.result && !inTrain(p, world)).length;
       if (out > 0) {
-        T.loot.waiting = out;
+        if (T.loot) T.loot.waiting = out;
         T.timer = LOOT_STATION.depart * (locoOf(T.run).depart ?? 1);
         return;
       }
-      T.loot.waiting = 0;
+      if (T.loot) T.loot.waiting = 0;
     }
     T.timer = Math.max(0, T.timer - dt);
     if (T.timer <= 0) {
@@ -627,7 +643,7 @@ export function stationSupply(world) {
 }
 
 // 放進背包（能疊的先疊）；背包滿了放不下的放在腳邊地上（回傳 true）
-function addStack(world, p, id, n) {
+export function addStack(world, p, id, n) {
   const max = ITEMS[id].stack ?? 1;
   let dropped = false;
   while (n > 0) {

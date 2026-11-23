@@ -28,7 +28,8 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE } from '../data/train.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR } from '../data/train.js';
+import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
@@ -418,17 +419,18 @@ function trainState(world, gen, run) {
       run: r, station, fight: null, misty: false, phase: 'drive', votes: {}, timer: 0, next: r.drive.to, swap: false, gone: null, drive: driveState(r),
     };
   }
-  const fight = ['rest', 'supply', 'horde', 'loot', 'trade', 'event', 'depot'].includes(station.type) ? null : fightOf(r); // 0.97 機廠：沒有屍群
+  const fight = ['rest', 'supply', 'horde', 'loot', 'trade', 'event', 'depot', 'reward'].includes(station.type) ? null : fightOf(r); // 1.8.0 獎勵關卡：沒有屍群 // 0.97 機廠：沒有屍群
   if (fight && station.type === 'elite') fight.boss = ELITE.types[new Rng((world.seed + 913) >>> 0).int(0, ELITE.types.length - 1)]; // 0.83 精英：最後一波的小 Boss
   if (fight && station.type === 'end') fight.boss = ELITE.endTypes[new Rng((world.seed + 917) >>> 0).int(0, ELITE.endTypes.length - 1)]; // 0.83 終點站：最後一波的大 Boss // 0.78.1 屍潮的站：路上打過了，到站選獎勵
   const loot = station.type === 'loot'; // 0.79 搜刮站：一到站就可以投票，時間到了火車就走（sim/trainloot.js）
   const trade = station.type === 'trade'; // 0.81 商人：一到站就可以投票、買東西（sim/traintrade.js）
   return {
     wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars), // 0.98 lay：這一趟的火車（加掛的車廂）
-    run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade || (r.skipped && station.type === 'horde') ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null, // 0.84 審查：跳過開車到屍潮的站：沒打，不給獎勵（直接投票）
+    run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade || station.type === 'reward' || (r.skipped && station.type === 'horde') ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null, // 0.84 審查：跳過開車到屍潮的站：沒打，不給獎勵（直接投票）
     ...(loot ? { loot: lootState() } : {}),
     ...(trade ? { shop: tradeState(world.seed) } : {}),
     ...(station.type === 'event' ? { event: { e: pickEvent(world.seed, r), c: null, r: -1 } } : {}), // 0.82 事件
+    ...(station.type === 'reward' ? { rwd: { k: station.reward, open: false } } : {}), // 1.8.0 獎勵關卡
   };
 }
 
@@ -692,6 +694,7 @@ export function zombieUse(world, p, t) {
   if (t.kind === 'tbench') return void benchUse(world, p); // 0.79 火車模式：工作台（0.89：打開製作畫面）
   if (t.kind === 'tturret') return void trainTurretUse(world, p, t.slot ?? 0); // 0.80 火車模式：平車的砲塔（0.99 slot 1：裝甲車廂的）
   if (t.kind === 'tbed') return void bedUse(world, p); // 0.99 醫療床
+  if (t.kind === 'trwd') return void rewardOpen(world, p); // 1.8.0 獎勵關卡：被丟下的車廂
   if (t.kind === 'twinup' || t.kind === 'tboilup') return void depotUse(world, p, t); // 0.97 機廠：升級窗戶、加固鍋爐
   if (t.kind === 'zbuy') {
     const wb = WALL_BUYS[t.i];
@@ -2912,6 +2915,10 @@ export function zombieTargetAt(world, p, x, y, b) {
       const lv = zm.train.run.winLv?.[w.wi] ?? 0;
       return { kind: 'twinup', x, y, wi: w.wi, lv, cost: DEPOT.win.cost[lv] ?? 0, parts: zm.train.run.parts ?? 0 }; // 0.97 機廠：升級窗戶
     }
+  }
+  if (zm?.train?.rwd) {
+    const C = REWARD_CAR; // 1.8.0 獎勵關卡：被丟下的車廂
+    if (x >= C.x && x < C.x + C.w && y >= C.y && y < C.y + C.h) return { kind: 'trwd', x, y, open: zm.train.rwd.open, k: zm.train.rwd.k };
   }
   if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) && !locoOf(zm.train.run).plow }; // 0.78 火車模式：換檔的拉桿（1.1.0 破障車頭：屍潮也能換）
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0, steel: Boolean(zm?.train && zm.windows.some((w) => w.steel && w.x === x && w.y === y)) }; // 0.96 steel：駕駛室的鐵門

@@ -316,5 +316,5 @@ export function startScavenge(world) {
 
 // 開車的時候不在車上的人：被丟在站上（net/host.js 的 nextStation、main.js 的 localNextStation）
 export function leftBehind(world, p) {
-  return Boolean(world.zm?.train?.loot) && !p.dead && !p.result && !inTrain(p, world);
+  return Boolean(world.zm?.train?.loot || world.zm?.train?.rwd) && !p.dead && !p.result && !inTrain(p, world); // 1.8.0 獎勵關卡也是
 }

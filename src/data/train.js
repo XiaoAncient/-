@@ -179,9 +179,26 @@ export const DRIVE = {
 };
 
 // 站的種類（路線圖上的節點）
-export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英', depot: '機廠', mystery: '未知', fogzone: '霧區' }; // 1.5.0 未知 ？？、霧區
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英', depot: '機廠', mystery: '未知', fogzone: '霧區', reward: '獎勵關卡' }; // 1.5.0 未知 ？？、霧區；1.8.0 獎勵關卡（未知開出來的）
 // 1.5.0 未知 ？？（企劃書）：到了才知道。照這一站的種子抽（房主、加入的人一樣；瞭望車廂偵察看得清楚）：事件 45%、戰鬥 20%、商人 10%、搜刮 10%、精英 10%、稀有 5%（機廠）
-export const MYSTERY = [['event', 45], ['fight', 20], ['trade', 10], ['loot', 10], ['elite', 10], ['depot', 5]];
+//   1.8.0 使用者：稀有改成獎勵關卡、多一點（5% → 8%，事件 45% → 42%）
+export const MYSTERY = [['event', 42], ['fight', 20], ['trade', 10], ['loot', 10], ['elite', 10], ['reward', 8]];
+// 1.8.0 獎勵關卡（2026-11-23 使用者定的表）：沒有殭屍；生活車廂車門下面的田裡停著一節被丟下的車廂，按 E 打開（全隊的），只給一種
+//   數量照第幾段（零件的倍率）；藏著的機廠：整站就是機廠（修鍋爐、補木板、升級、加掛車廂）
+export const REWARD_STAGE = [['camp', 15], ['bag', 12], ['ammo', 15], ['med', 10], ['parts', 12], ['coal', 10], ['wood', 8], ['tammo', 8], ['depot', 10]];
+export const REWARD_STAGE_INFO = {
+  camp: { name: '倖存者營地', text: '兩個人在車廂旁邊等，按 E 帶他們上車（車上坐滿了：換成零件）' },
+  bag: { name: '背包寶箱', text: '一個軍用背包（一成的機會是金色戰術背包），放在車廂旁邊' },
+  ammo: { name: '軍火車廂', text: '每個人一大盒子彈（照拿著的槍）' },
+  med: { name: '醫療列車', text: '每個人一個急救包，打開的人多一個軍用醫療包（一成的機會再多一個手術包）' },
+  parts: { name: '零件堆', text: '全隊零件 +50', n: 50 },
+  coal: { name: '煤車', text: '燃料補滿，每個人兩袋煤' },
+  wood: { name: '木材車', text: '全隊木板 +15', n: 15 },
+  tammo: { name: '砲塔彈藥車', text: '砲塔彈藥箱 ×3', n: 3 },
+  depot: { name: '藏著的機廠', text: '機廠：修鍋爐、補木板、升級窗戶、加掛車廂' },
+};
+export const REWARD_CAR = { x: 17, y: 27, w: 6, h: 3 }; // 被丟下的車廂（生活車廂車門下面的田裡；擋路）
+export const REWARD_AMMO = 90; // 軍火車廂一大盒：9mm 的發數（照拿著的槍換算，大約是獎勵畫面子彈卡的三倍）
 // 1.5.0 霧區（企劃書：看不清楚、殭屍很強，獎勵加倍）：一定在霧裡的車站（殭屍多三成、強一級、看不清楚）；守住了零件、材料兩倍，每個人多一張稀有的選項
 export const FOGZONE = { parts: 2, mats: 2 };
 // 1.6.0 轉轍器（企劃書：付零件換軌）：下一欄沒有連過去、但在旁邊（連過去的站的上一個、下一個）的站，付 parts 個零件也開得過去（燃料照 cost 算）

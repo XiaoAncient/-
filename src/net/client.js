@@ -577,6 +577,7 @@ function applyZombies(world, z) {
     // 0.98 加掛的車廂（這一個世界的火車 T.lay 不變：剛買的下一段路才掛上）
     if (Array.isArray(z.tn[20])) T.run.cars = cleanCars(z.tn[20].slice(0, 8).map((i) => CAR_IDS[int(i, -1)]));
     if (Array.isArray(z.tn[21])) T.run.evs = z.tn[21].filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32); // 0.99.1 這一趟遇過的事件
+    if (T.rwd && (z.tn[24] === 0 || z.tn[24] === 1)) T.rwd.open = z.tn[24] === 1; // 1.8.0 獎勵關卡：打開了沒
     if (Array.isArray(z.tn[23])) T.run.lups = cleanLups(z.tn[23].slice(0, 8).map((i) => LOCO_UP_IDS[int(i, -1)])); // 1.7.0 車頭升級
     // 1.4.0 第幾段、路線圖上的位置（換段的時候改；照 cleanRun 檢查）
     const sg = z.tn[22];

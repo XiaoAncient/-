@@ -4,7 +4,7 @@
 // 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
 import { locoId, locoOf } from '../data/trainmeta.js';
 import { hash2 } from '../sim/rng.js';
-import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, TRADE, LAY0, layOf, fieldOf, xcarProps, XCAR } from '../data/train.js';
+import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, TRADE, LAY0, layOf, fieldOf, xcarProps, XCAR, REWARD_CAR } from '../data/train.js';
 
 const T16 = 16;
 const OUT = '#0c0c0e';
@@ -1544,6 +1544,43 @@ function lootLayer(b, L, map) {
 }
 
 // 0.81 商人的攤車：紅白條紋的棚子、木頭車身、輪子、一箱一箱的貨
+// 1.8.0 獎勵關卡：被丟下的舊貨車廂（歪的、木板、生鏽的鐵框、拉門開一半、旁邊一個脫落的輪子）
+function rewardCar(b) {
+  const C = REWARD_CAR;
+  const x0 = C.x * T16;
+  const y0 = C.y * T16;
+  const w = C.w * T16;
+  const h = C.h * T16;
+  b.rectA(x0 + 5, y0 + 7, w, h, '#000000', 0.4); // 影子
+  b.rect(x0, y0, w, h, OUT);
+  // 屋頂（從上面看：木板一條一條，有一塊破洞）
+  for (let y = y0 + 1; y < y0 + h - 1; y++) {
+    for (let x = x0 + 1; x < x0 + w - 1; x++) {
+      let k = 3;
+      if ((x - x0) % 12 === 0) k = 1;
+      else if ((x - x0) % 12 === 1) k = 4;
+      if (fbm(x / 6, y / 6, 517) > 0.66) k--;
+      b.set(x, y, PLANK[Math.max(0, k)]);
+    }
+  }
+  b.rect(x0 + w - 26, y0 + 12, 12, 9, '#0c0a08'); // 破洞
+  // 生鏽的鐵框、鉚釘
+  for (const y of [y0 + 1, y0 + h - 3]) b.rect(x0 + 1, y, w - 2, 2, RUST[2]);
+  for (const x of [x0 + 1, x0 + w - 3]) b.rect(x, y0 + 1, 2, h - 2, RUST[1]);
+  for (let x = x0 + 4; x < x0 + w - 3; x += 8) {
+    b.set(x, y0 + 1, RUST[5]);
+    b.set(x, y0 + h - 2, RUST[4]);
+  }
+  // 拉門（下面那一邊，開了一半：黑黑的門縫）
+  b.rect(x0 + 34, y0 + h - 4, 22, 4, OUT);
+  b.rect(x0 + 36, y0 + h - 3, 10, 2, '#0c0a08');
+  b.bevel(x0 + 46, y0 + h - 3, 10, 3, RUST, 2);
+  // 脫落的輪子（在旁邊的草裡）
+  b.shade(x0 + w + 8, y0 + h - 6, 5.6, 5.6, [OUT]);
+  b.shade(x0 + w + 8, y0 + h - 6, 4.8, 4.8, STEEL);
+  b.shade(x0 + w + 8, y0 + h - 6, 1.6, 1.6, [OUT]);
+}
+
 function tradeCart(b) {
   const C = TRADE.cart;
   const x0 = C.x * T16;
@@ -2071,6 +2108,7 @@ export function buildTrainArt(world) {
   stationLayer(b, W, H, !world.zm?.train?.lootMap, lay); // 0.86 搜刮站沒有田裡的籬笆（0.92 車站也沒有）
   if (world.zm?.train?.lootMap) lootLayer(b, world.zm.train.lootMap, world.map); // 0.79 搜刮站（0.86 四種、比較大；0.87 照真實的樣子；0.92 車站）
   if (world.zm?.train?.shop) tradeCart(b); // 0.81 商人
+  if (world.zm?.train?.rwd) rewardCar(b); // 1.8.0 獎勵關卡：被丟下的車廂
   b.ox = TRAIN_DX;
   b.oy = TRAIN_DY;
   trainLayer(b, lay, loco);

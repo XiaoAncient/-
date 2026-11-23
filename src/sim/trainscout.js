@@ -3,7 +3,7 @@
 //   event：下一欄的事件是哪一個（再後面的照這一趟遇過的事件算，可能會變，所以只看下一欄）
 //   企劃書的「偵察（瞭望車廂、無線電看清楚未知）」：之後有了「？？」的站，瞭望車廂也看得清楚
 import { Rng } from './rng.js';
-import { routeMap, stationSeed, mysteryOf } from './trainrun.js';
+import { routeMap, stationSeed, resolveNode } from './trainrun.js';
 import { lootSiteOf } from './mapgen_loot.js';
 import { pickEvent } from './trainevent.js';
 import { PASS } from '../data/trainpass.js';
@@ -19,10 +19,13 @@ export function scoutAt(run, col, node, riders = []) {
   const n = routeMap(run.seed, run.seg).cols[col]?.[node];
   if (!n || k < 1 || k > SCOUT_COLS) return null;
   const seed = stationSeed({ seed: run.seed, station: run.station + k, col, node });
-  const out = { pass: false, boss: null, site: null, event: null, reveal: null };
-  // 1.5.0 未知 ？？：瞭望車廂看得清楚是什麼（企劃書）；霧區是車站
-  const type = n.type === 'mystery' ? mysteryOf(seed) : n.type === 'fogzone' ? 'fight' : n.type;
-  if (n.type === 'mystery') out.reveal = type;
+  const out = { pass: false, boss: null, site: null, event: null, reveal: null, reward: null };
+  // 1.5.0 未知 ？？：瞭望車廂看得清楚是什麼（企劃書）；霧區是車站；1.8.0 獎勵關卡是哪一種
+  const { type, reward } = resolveNode(n.type, seed);
+  if (n.type === 'mystery') {
+    out.reveal = type;
+    out.reward = reward;
+  }
   const full = riders.filter((d) => d > run.station + k).length >= PASS.max; // 到了那一站還坐滿了
   if ((type === 'fight' || type === 'loot') && !full) out.pass = new Rng((seed + 9241) >>> 0).float() < PASS.chance; // 跟 trainpass.js 的 setupPassengers 一樣
   if (type === 'elite') out.boss = ELITE.types[new Rng((seed + 913) >>> 0).int(0, ELITE.types.length - 1)]; // 跟 zombies.js 的 trainState 一樣

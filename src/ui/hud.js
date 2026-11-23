@@ -1,4 +1,4 @@
-import { MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap } from '../data/train.js';
+import { MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
 import { locoOf, fogLv } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
@@ -449,7 +449,10 @@ export class Hud {
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
     else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固，M 加掛車廂（都用零件）', '#9ad08a', 6); // 0.97；0.98 加掛車廂
     else if (ev.type === 'tbed' && ev.id === world.player.id) this.toast(`在醫療床上躺了一下：生命 +${ev.n}（這一站不能再躺了）`, '#9ad08a', 3); // 0.99
-    else if (ev.type === 'tlup') { // 1.7.0 車頭升級
+    else if (ev.type === 'trwd') { // 1.8.0 獎勵關卡
+      const d = Object.values(REWARD_STAGE_INFO)[ev.k];
+      if (d) this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}打開了被丟下的車廂：${d.name}（${d.text}）`, '#7af098', 6);
+    } else if (ev.type === 'tlup') { // 1.7.0 車頭升級
       const d = LOCO_UPS[LOCO_UP_IDS[ev.k]];
       if (d) this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}升級了車頭：${d.name}（${d.desc}）`, '#9ad08a', 4);
     } else if (ev.type === 'tswitch') this.toast(ev.n > 0 ? `轉轍器：花了 ${ev.n} 個零件換軌` : '轉轍器：零件不夠了，改走還走得了的路', ev.n > 0 ? '#f0c070' : '#ff9a70', 3); // 1.6.0（1.7.1 n 0：零件不夠，沒換軌）
@@ -1295,7 +1298,8 @@ export function promptText(target, world) {
     const now = DRIVE.gears[target.gear] ?? DRIVE.gears[1];
     const next = DRIVE.gears[(target.gear + 1) % DRIVE.gears.length];
     text = !target.drive ? '換檔的拉桿（開車的時候才能換）' : target.crawl ? '燃料燒完了：只能慢慢開' : target.horde ? '屍潮：鐵軌上都是殭屍，只能慢慢開' : `E　換檔：${now.name} → ${next.name}（${next.kmh} km/h：${next.desc}）`;
-  } else if (target.kind === 'tbed') text = target.hp >= target.max ? '醫療床（生命是滿的）' : 'E　躺下休息：回兩成生命（每一站每個人一次）'; // 0.99 醫療車廂
+  } else if (target.kind === 'trwd') text = target.open ? '被丟下的車廂（打開過了）' : `E　打開被丟下的車廂：${REWARD_STAGE_INFO[target.k]?.name ?? ''}（全隊的）`; // 1.8.0 獎勵關卡
+  else if (target.kind === 'tbed') text = target.hp >= target.max ? '醫療床（生命是滿的）' : 'E　躺下休息：回兩成生命（每一站每個人一次）'; // 0.99 醫療車廂
   else if (target.kind === 'tturret') { // 0.80 平車的砲塔（0.99 slot 1：裝甲車廂的）
     const have = `（全隊零件 ${target.parts}）`;
     text = target.act === 'build' ? `E　蓋一座砲塔：${target.cost} 個零件${have}`

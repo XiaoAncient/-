@@ -715,7 +715,7 @@ export class Renderer {
     this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
     this.drawHeistOverlay(ox, oy); // 搶劫模式：鑽頭的進度、逃亡車（隔著牆也看得到）
     this.drawMarks(npcs, pos); // 0.72 被標記的敵人（隔著牆也看得到）
-    if (world.zm?.train?.loot) this.drawTrainDoor(ox, oy); // 0.93.3 火車模式：下車的門
+    if (world.zm?.train?.loot || world.zm?.train?.rwd) this.drawTrainDoor(ox, oy); // 0.93.3 火車模式：下車的門（1.8.0 獎勵關卡也是）
     if (world.zm?.train) this.drawBoilerBar(ox, oy); // 0.96 鍋爐被打了：血條
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);

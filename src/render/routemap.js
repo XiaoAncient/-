@@ -6,7 +6,7 @@ import { hash2 } from '../sim/rng.js';
 import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from './trainart.js';
 import { routeMap, nextChoices, nodeName, stationSeed } from '../sim/trainrun.js';
 import { stationSiteOf } from '../sim/mapgen_stations.js';
-import { ROUTE, isNight, SEG_NAMES, SEGS, fuelCap } from '../data/train.js';
+import { ROUTE, isNight, SEG_NAMES, SEGS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
 import { fogLv } from '../data/trainmeta.js';
 import { scoutAt, SCOUT_COLS } from '../sim/trainscout.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -353,7 +353,7 @@ export function drawRouteMap(ctx, view) {
         [`${o.name}（${nodeName(o.type)}）`, '#ffd060'],
         ...(o.sw ? [[`轉轍器：付 ${o.sw} 個零件換軌（全隊有 ${view.parts ?? 0} 個）`, (view.parts ?? 0) >= o.sw ? '#ffd060' : '#ff6a50']] : []), // 1.6.0
         ...(o.type === 'fogzone' ? [['霧區：一定在霧裡（看不清楚、殭屍多三成、強一級）', '#ff9a70'], ['守住了獎勵加倍：零件、材料兩倍，每個人多一張稀有的', '#9ad08a']] : []), // 1.5.0
-        ...(o.type === 'mystery' ? [['到了才知道：事件、戰鬥、商人、搜刮、精英，很少是機廠', '#d8d0b8'], ['瞭望車廂看得清楚是什麼', '#a89c84']] : []), // 1.5.0
+        ...(o.type === 'mystery' ? [['到了才知道：事件、戰鬥、商人、搜刮、精英，很少是獎勵關卡', '#d8d0b8'], ['瞭望車廂看得清楚是什麼', '#a89c84']] : []), // 1.5.0（1.8.0 獎勵關卡）
         ...(site ? [[`${site.name}（${site.big ? '大站' : '小站'}）：進站守一波，守住了選一個獎勵`, '#d8d0b8'], [`清完下車偷偷搜：材料、武器（下車才倒數 ${site.time} 秒）`, '#9ad08a'], ['殭屍看不到、聽聲音；有警報屍', '#ff9a70']]
           : o.type === 'elite' ? [['三波屍群，最後一波有小 Boss', '#ff9a70'], ['零件 20～30、砲塔彈藥、稀有選項', '#9ad08a']]
           : o.type === 'horde' ? [['開過去的路上被屍潮追：只能慢慢開', '#ff9a70'], ['撐過去了選一個獎勵', '#9ad08a']]
@@ -395,7 +395,7 @@ export function drawRouteMap(ctx, view) {
 function scoutLines(s) {
   if (!s) return [];
   const out = [];
-  if (s.reveal) out.push([`偵察：未知的站其實是${nodeName(s.reveal)}`, '#ffd060']); // 1.5.0
+  if (s.reveal) out.push([`偵察：未知的站其實是${nodeName(s.reveal)}${s.reward && s.reveal === 'reward' ? `（${REWARD_STAGE_INFO[s.reward]?.name ?? ''}）` : ''}`, '#ffd060']); // 1.5.0（1.8.0 獎勵關卡是哪一種）
   if (s.pass) out.push(['偵察：有人躲在這一站（帶上車有報酬）', '#ffd060']);
   if (s.boss) out.push([`偵察：Boss 是${ENEMIES[s.boss]?.name ?? s.boss}`, '#ff9a70']);
   if (s.site) out.push([`偵察：搜刮站是${s.site}`, '#ffd060']);
