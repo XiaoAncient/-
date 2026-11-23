@@ -16,6 +16,7 @@ import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
 import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE } from '../data/train.js';
 import { RECIPES, TAFFIX_KEYS } from '../data/trainmelee.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
+import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { REWARD_KINDS } from '../sim/trainrun.js';
 import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
@@ -780,7 +781,7 @@ export class Hud {
       : L && L.horde && T.phase === 'route' ? '屍潮來了！快回到車上（M 投票）'
       : L && T.phase === 'route' && !L.started ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：下車才開始倒數（${Math.ceil(L.left)} 秒）　車門在右下角` // 0.91；0.93.3 先下車搜
       : L && T.phase === 'route' ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}${L.voteOpen ? '（M 投票）' : '（回到車上才能投票）'}`
-      : L && T.phase === 'depart' && L.waiting > 0 ? `等還沒上車的人（${L.waiting} 個）${L.horde ? '　屍潮來了！' : ''}`
+      : (L || T.rwd) && T.phase === 'depart' && outsideCount(world) > 0 ? `等還沒上車的人（${outsideCount(world)} 個）${L?.horde ? '　屍潮來了！' : ''}` // 1.9.1 審查：獎勵關卡也是
       : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
       : T.phase === 'route' && T.station?.type === 'depot' ? `機廠 ${name}：窗戶、鍋爐按 E 升級（M 加掛車廂、投票）` // 0.97（0.97.1：放在前面才會出現；0.98 加掛車廂）

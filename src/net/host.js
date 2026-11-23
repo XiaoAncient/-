@@ -357,7 +357,7 @@ export class GameHost {
     this.world.events.length = 0; // 重新放進來的「加入」不要每一站都跳提示
     for (const id of left) this.world.events.push({ type: 'tleft', id });
     // 0.84 審查：離開的位置只在同一站有用；在搜刮站離開的時候人在車外：一樣被丟在站上
-    const lootOld = Boolean(old.zm.train.loot);
+    const lootOld = Boolean(old.zm.train.loot || old.zm.train.rwd); // 1.9.1 審查：獎勵關卡也是
     this.world.zm.train.gone = new Map([...gone].slice(-8).map(([n, g]) => [n, { ...g, at: null, wake: wake || g.wake === true, ...(lootOld && g.at && !inTrain(g.at, old) ? { dead: true } : {}) }]));
   }
 

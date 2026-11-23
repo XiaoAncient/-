@@ -10,6 +10,7 @@ import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
+import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
 import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS } from '../data/train.js';
 import { locoOf } from '../data/trainmeta.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
@@ -190,7 +191,8 @@ export class TrainUi {
       status = `${g.name}${T.drive.crawl ? '' : '速'} ${g.kmh} km/h：${g.desc}　（平車前面的拉桿按 E 換檔）`;
     } else if (T.phase === 'depart') {
       const to = nextChoices(T.run).find((o) => o.node === T.next);
-      status = `決定了：開往 ${to?.name ?? ''}（${nodeName(to?.type)}）　${Math.ceil(T.timer)} 秒後出發`;
+      const out = outsideCount(this.world ?? null); // 1.9.1 審查：有人在車外：等他回來
+      status = `決定了：開往 ${to?.name ?? ''}（${nodeName(to?.type)}）　${out > 0 ? `等還沒上車的人（${out} 個）` : `${Math.ceil(T.timer)} 秒後出發`}`;
     } else if (showShop) {
       status = '用全隊的零件買（誰買都可以）；買完按「選下一站 →」投票';
     } else if (T.loot && T.phase === 'route' && !T.loot.voteOpen) {

@@ -18,6 +18,14 @@ import { addContainer, dropToGround } from './containers.js';
 import { spawnHordeAt, aliveCount, pickType } from './zombies.js';
 
 // 在不在車上（生活車廂到駕駛室；0.98 world：照這一趟的火車，加掛了車廂駕駛室往前移）
+// 1.9.1 審查：還有幾個人在車外（搜刮站：房主送來的；獎勵關卡：照大家的位置算，加入的人一樣）
+export function outsideCount(world) {
+  const T = world?.zm?.train;
+  if (T?.loot) return T.loot.waiting ?? 0;
+  if (!T?.rwd) return 0;
+  return world.players.filter((p) => !p.dead && !p.result && !inTrain(p, world)).length;
+}
+
 export function inTrain(e, world = null) {
   return e.x >= CARS.living.x0 && e.x < layOf(world).boiler && e.y >= TOP && e.y < TOP + 6; // 0.97.1：煤水車的走道、駕駛室也算（之前到平車為止）
 }
@@ -274,8 +282,8 @@ export function trainDeposit(world) {
     const coal = Math.min(n.train_coal, room);
     const keepCoal = n.train_coal - coal;
     if (!coal && !n.train_planks && !n.train_parts && !n.train_tammo && !matN) {
-      if (keepCoal && world.time - (p.coalWarn ?? -9) > 8) {
-        p.coalWarn = world.time;
+      if (keepCoal && !p.coalWarned) { // 1.9.1 審查：一站說一次
+        p.coalWarned = true;
         world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${fuelCap(T.run)}）：煤袋留在身上，燃料用掉了再放` });
       }
       continue;

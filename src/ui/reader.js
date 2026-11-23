@@ -76,7 +76,7 @@ export function guidePage() {
   }
   wrap.append(table);
   box.append(wrap);
-  const gear = (cat) => Object.entries(GEAR).filter(([id]) => ITEMS[id].cat === cat).sort((a, b) => a[1].cls - b[1].cls).map(([id, g]) => `${g.cls} 級 ${ITEMS[id].name}`).join('、');
+  const gear = (cat) => Object.entries(GEAR).filter(([id]) => ITEMS[id].cat === cat && !ITEMS[id].zombieOnly).sort((a, b) => a[1].cls - b[1].cls).map(([id, g]) => `${g.cls} 級 ${ITEMS[id].name}`).join('、'); // 1.9.1 審查：火車模式的背心不算
   p(`防彈衣：${gear('armor')}`);
   p(`頭盔：${gear('helmet')}`);
   p(`口徑：${Object.values(CALIBERS).join('、')}。槍只能用自己口徑的子彈，按 T 換子彈種類。`);
