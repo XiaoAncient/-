@@ -683,6 +683,7 @@ export class Sound {
       else if (ev.type === 'zjump' || ev.type === 'troofDrop') this.jumpDrop(world, ev, p); // 1.10.0 車頂的殭屍跳下來
       else if (ev.type === 'troof') this.roofSteps(world, ev, p); // 1.10.0 車頂的腳步聲
       else if (ev.type === 'tsplash') this.splash(world, ev, p); // 1.10.0 掉進河裡
+      else if (ev.type === 'tdevc' && ev.c === 0) this.brake(); // 1.11.0 停車：煞車聲
       else if (ev.type === 'zotCast') this.otCast(world, ev, p);
       else if (ev.type === 'zotHit') this.otImpact(world, ev, p);
       else if (ev.type === 'zotPie' && ev.id === p.id) this.sadBlip();
@@ -1874,6 +1875,14 @@ export class Sound {
     this.tone(s, 'triangle', 150, 70, 0.22, s.vol * 0.18, 900);
     const n = Math.max(2, Math.min(14, Math.round((ev.t ?? 4) * 2.2)));
     for (let i = 1; i <= n; i++) this.tone(s, 'triangle', 120 + (i % 2) * 25, 80, 0.07, s.vol * 0.09, 700, i * 0.42 + Math.random() * 0.06);
+  }
+
+  // 1.11.0 火車煞車：鐵輪磨鐵軌的尖聲
+  brake() {
+    const s = { vol: 0.6, pan: 0, wet: 0.2 };
+    this.tone(s, 'sawtooth', 1900, 1100, 1.6, 0.035, 5000);
+    this.tone(s, 'sawtooth', 2350, 1500, 1.4, 0.025, 6000, 0.1);
+    this.noise2(s, { dur: 1.6, vol: 0.12, filter: 'highpass', freq: 2500 });
   }
 
   // 1.10.0 長橋：殭屍掉進河裡

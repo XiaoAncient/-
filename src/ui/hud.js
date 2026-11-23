@@ -14,6 +14,7 @@ import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
 import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES } from '../data/train.js';
+import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
@@ -501,7 +502,13 @@ export class Hud {
       if (performance.now() - (this.debrisAt ?? -1e9) > 6000) this.toast('開太快：路邊的樹枝打掉了一片木板', '#ff9a70', 2.5);
       this.debrisAt = performance.now();
     } else if (ev.type === 'tkick' && ev.id === p.id && ev.heavy) this.toast('太重了，踹不動！', '#ff9a70', 1.5);
-    else if (ev.type === 'troof' && !this.roofSaid) { // 1.10.0 車頂的殭屍（一段路說一次）
+    else if (ev.type === 'tdev' && DRIVE_EVENTS[ev.e]) this.toast(`路上有狀況：${DRIVE_EVENTS[ev.e].title}！按 M 投票要不要停車（${DRIVE_EV.vote} 秒，沒投、平手就不停）`, '#f0c070', 5); // 1.11.0
+    else if (ev.type === 'tdevc' && DRIVE_EVENTS[ev.e]?.opts[ev.c]) this.toast(`大家決定：${DRIVE_EVENTS[ev.e].opts[ev.c].label}${DRIVE_EVENTS[ev.e].opts[ev.c].halt ? `（停 ${DRIVE_EVENTS[ev.e].opts[ev.c].halt} 秒，守住！）` : ''}`, ev.c === 0 ? '#ff9a70' : '#f0c070', 3.5);
+    else if (ev.type === 'tdevfx' && DRIVE_EVENTS[ev.e]?.opts[ev.c]) {
+      const o = DRIVE_EVENTS[ev.e].opts[ev.c];
+      const text = ev.safe ? o.safe : o.done;
+      if (text) this.toast(`${text}${o.fx?.pass && !ev.pass ? '（車上坐滿了：零件 +10）' : ''}`, ev.c === 0 || ev.safe ? '#9ad08a' : '#ff9a70', 3.5);
+    } else if (ev.type === 'troof' && !this.roofSaid) { // 1.10.0 車頂的殭屍（一段路說一次）
       this.roofSaid = true;
       this.toast('車頂有腳步聲！殭屍會從平車、瞭望車廂的梯口跳下來（紅色箭頭）', '#ff9a70', 4);
     } else if (ev.type === 'tsplash' && ev.kill && performance.now() - (this.splashAt ?? -1e9) > 5000) {
@@ -790,6 +797,8 @@ export class Hud {
       : L && T.phase === 'route' ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}${L.voteOpen ? '（M 投票）' : '（回到車上才能投票）'}`
       : (L || T.rwd) && T.phase === 'depart' && outsideCount(world) > 0 ? `等還沒上車的人（${outsideCount(world)} 個）${L?.horde ? '　屍潮來了！' : ''}` // 1.9.1 審查：獎勵關卡也是
       : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
+      : D && D.evOpen && DRIVE_EVENTS[D.ev?.e] ? `路上有狀況：${DRIVE_EVENTS[D.ev.e].title}　按 M 投票要不要停車（${Math.ceil(T.timer)} 秒）` // 1.11.0
+      : D && D.halt > 0 && DRIVE_EVENTS[D.ev?.e] ? `停車：${DRIVE_EVENTS[D.ev.e].opts[D.evc]?.label ?? ''}（還有 ${Math.ceil(D.halt)} 秒）　殭屍圍過來了！`
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒${secText(T)}` // 1.10.0 隧道、長橋
       : T.phase === 'route' && T.station?.type === 'depot' ? `機廠 ${name}：窗戶、鍋爐按 E 升級（M 加掛車廂、投票）` // 0.97（0.97.1：放在前面才會出現；0.98 加掛車廂）
       : T.phase === 'route' ? `${name}：選下一站（M）`
@@ -818,7 +827,7 @@ export class Hud {
     this.minimap.draw(world, this.pings);
     const gap = T.run.col - T.run.mist;
     const fuel = `${Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1)}/${fuelCap(T.run)}`; // 0.88 燃料有上限（1.7.0 煤水車擴充）
-    const gear = g ? `${g.name}${D.crawl ? '' : '速'} ${Math.round(g.kmh * locoOf(T.run).speed)} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : ''; // 1.1.0 速度照車頭
+    const gear = g && D.halt > 0 ? '停車中　' : g ? `${g.name}${D.crawl ? '' : '速'} ${Math.round(g.kmh * locoOf(T.run).speed)} km/h（${D.crawl ? '燃料燒完了' : g.desc.split('，')[0]}）　` : ''; // 1.1.0 速度照車頭
     const parts = `　零件 ${T.run.parts ?? 0}${T.run.tammo ? `　砲塔彈藥 ${T.run.tammo} 箱` : ''}`; // 0.80
     const night = T.station?.night ? '　晚上' : ''; // 0.84
     const pl = (world.mirror ? T.pass : null) ?? world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s !== 'hide').map((o) => o.tpass);

@@ -2502,7 +2502,8 @@ export class Renderer {
     if (!T?.drive) return;
     const dt = Math.min(0.1, frameDt);
     const sp = trainSpeed(T); // 1.1.0 照車頭
-    const going = T.phase === 'drive' && !world.zm.over;
+    const going = T.phase === 'drive' && !world.zm.over && sp > 0; // 1.11.0 停車：不冒快的煙
+    this.puffT = Math.min(this.puffT, 2); // 1.11.0 停過車：倒數不要卡在很大的數字
     this.puffT -= dt;
     if (going && this.puffT <= 0 && this.trainPuffs.length < 80 && locoOf(T.run).smoke !== false) { // 1.1.0 柴油車頭不冒煙
       this.puffT = 0.5 / Math.sqrt(sp);

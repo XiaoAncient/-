@@ -138,6 +138,9 @@ const S = {
   tfuelOut: {}, // 火車模式（0.78）：開到一半燃料燒完了
   tdebris: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：開太快，樹枝打掉一片木板
   tsmash: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：車頭撞飛一隻
+  tdev: { e: 'n' }, // 1.11.0 路上有狀況（DRIVE_EVENTS 第幾個）：投票要不要停車
+  tdevc: { e: 'n', c: 'n' }, // 1.11.0 決定了（0 停車、1 不停）
+  tdevfx: { e: 'n', c: 'n', safe: 'bool', pass: 'bool' }, // 1.11.0 拿到了、扣了（safe：大犁撞得開；pass：多一個乘客）
   troof: { x: 'pos', y: 'pos', tx: 'pos', ty: 'pos', t: 'n', k: 'n' }, // 1.10.0 一隻殭屍上了車頂（tx、ty：從哪裡下來；t 幾秒後；k 1：跳屍跳上來的）
   troofDrop: { x: 'pos', y: 'pos' }, // 1.10.0 車頂的殭屍跳下來了
   tsplash: { x: 'pos', y: 'pos', kill: 'bool' }, // 1.10.0 長橋：殭屍掉進河裡（kill：被踹下去的）

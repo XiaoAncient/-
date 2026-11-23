@@ -99,3 +99,55 @@ export const START_BONUS = {
     { label: '鐵路技師', desc: '車上多一個乘客（坐 3 站）：每到一站木板補滿、殭屍拆木板慢一半；燃料多燒兩成', fx: [['passenger', 'tech', 3]] },
   ],
 };
+
+// 1.11.0 開車途中的事件（企劃書：一段路大約兩成；2026-11-23 使用者：大家投票要不要停下來處理，開車照樣繼續，投完再處理）
+//   chance：一段路遇到的機率　at：開到這段路的幾成跳出來（不在隧道、長橋上）　vote：投幾秒（沒投、平手：不停）　haltGap：停車的時候每幾秒來一隻（人多一點更多）
+export const DRIVE_EV = { chance: 0.2, at: [0.25, 0.6], vote: 12, haltGap: 2.2 };
+//   opts[0]：停車（halt 秒：火車停下來，殭屍從四面八方過來；停完才拿到）　opts[1]：不停（有的有代價）
+//   fx：wood 木板、parts 零件、fuel 燃料、ammo 每個人一盒子彈（幾發）、bandage 每個人幾個繃帶、pass 多一個乘客（坐滿了：零件 +10）、
+//       extra 一停下來就多幾隻殭屍、boiler 鍋爐扣多少（不會扣到 0）、boards 一扇窗掉幾片木板、plowSafe 破障車頭、排障器不會（撞得開）
+//   done：拿到、扣了之後的提示
+export const DRIVE_EVENTS = [
+  {
+    id: 'tree', title: '鐵軌上倒了一棵樹', text: '前面的鐵軌上橫著一棵枯樹。停下來鋸開，還是直接撞過去？',
+    opts: [
+      { label: '停車鋸開', desc: '停 12 秒（殭屍會圍過來），木板 +4', halt: 12, fx: { wood: 4 }, done: '鋸開了：木板 +4' },
+      { label: '直接撞過去', desc: '鍋爐 −60（破障車頭、排障器撞得開）', fx: { boiler: 60, plowSafe: true }, done: '撞過去了：鍋爐 −60', safe: '大犁把樹推開了：鍋爐沒事' },
+    ],
+  },
+  {
+    id: 'train', title: '旁邊停著一列火車', text: '一列被丟下的貨運列車停在旁邊的鐵軌上，車門開著，裡面黑漆漆的。',
+    opts: [
+      { label: '停車過去搜', desc: '停 15 秒，零件 +15、每個人一盒子彈；裡面跑出幾隻殭屍', halt: 15, fx: { parts: 15, ammo: 30, extra: 4 }, done: '搜完了：零件 +15、每個人一盒子彈' },
+      { label: '不理它', desc: '開過去' },
+    ],
+  },
+  {
+    id: 'wave', title: '有人在鐵軌旁邊招手', text: '一個人站在鐵軌旁邊拚命揮手，後面的樹林裡有東西在動。',
+    opts: [
+      { label: '停車讓他上來', desc: '停 8 秒，多一個乘客（車上坐滿了：零件 +10）', halt: 8, fx: { pass: 1 }, done: '他上車了' },
+      { label: '不停', desc: '開過去' },
+    ],
+  },
+  {
+    id: 'coal', title: '支線上的煤車', text: '支線上停著幾節裝滿煤的貨車。',
+    opts: [
+      { label: '停車搬煤', desc: '停 12 秒，燃料 +3', halt: 12, fx: { fuel: 3 }, done: '搬完了：燃料 +3' },
+      { label: '不停', desc: '開過去' },
+    ],
+  },
+  {
+    id: 'crash', title: '平交道的車禍', text: '平交道上卡著幾輛撞爛的車子。',
+    opts: [
+      { label: '停車推開', desc: '停 10 秒，零件 +8', halt: 10, fx: { parts: 8 }, done: '推開了：零件 +8' },
+      { label: '衝過去', desc: '鍋爐 −40，一扇窗掉 2 片木板（破障車頭、排障器撞得開）', fx: { boiler: 40, boards: 2, plowSafe: true }, done: '衝過去了：鍋爐 −40，一扇窗掉了木板', safe: '大犁把車子推開了：沒事' },
+    ],
+  },
+  {
+    id: 'cache', title: '翻倒的軍用卡車', text: '鐵軌旁邊翻倒了一輛軍用卡車，箱子散了一地。',
+    opts: [
+      { label: '停車去拿', desc: '停 10 秒，每個人一個繃帶、一盒子彈', halt: 10, fx: { bandage: 1, ammo: 30 }, done: '拿到了：每個人一個繃帶、一盒子彈' },
+      { label: '不停', desc: '開過去' },
+    ],
+  },
+];

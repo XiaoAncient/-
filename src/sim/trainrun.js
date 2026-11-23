@@ -373,12 +373,13 @@ function voters(world) {
 // 投票：c 是選項（路線：下一欄第幾站；休息站：0 休息、1 睡覺）
 export function trainVote(world, id, c) {
   const T = world.zm?.train;
-  if (!T || world.zm.over || (T.phase !== 'route' && T.phase !== 'rest' && T.phase !== 'event')) return false;
+  const dev = T?.phase === 'drive' && T.drive?.evOpen === true; // 1.11.0 開車途中的事件
+  if (!T || world.zm.over || (T.phase !== 'route' && T.phase !== 'rest' && T.phase !== 'event' && !dev)) return false;
   const p = world.players.find((q) => q.id === id && !q.result);
   if (!p || !Number.isInteger(c)) return false;
   if (T.phase === 'route' && T.loot && !T.loot.voteOpen) return false; // 0.93.3 車站、搜刮站：先下車搜，大家都回到車上才能投
   // 0.82 事件：選得了的選項（零件不夠的不能選）
-  const ok = T.phase === 'route' ? nextChoices(T.run).some((o) => o.node === c && (!o.sw || (T.run.parts ?? 0) >= o.sw)) : T.phase === 'event' ? optionOk(T, c) : c === 0 || c === 1; // 1.6.0 轉轍器：零件要夠
+  const ok = dev ? c === 0 || c === 1 : T.phase === 'route' ? nextChoices(T.run).some((o) => o.node === c && (!o.sw || (T.run.parts ?? 0) >= o.sw)) : T.phase === 'event' ? optionOk(T, c) : c === 0 || c === 1; // 1.6.0 轉轍器：零件要夠
   if (!ok) return false;
   T.votes[id] = c;
   return true;

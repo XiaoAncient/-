@@ -7,10 +7,12 @@
 //   F：把扒在窗戶上、爬到一半的殭屍踹下去（摔在地上幾秒，這段時間被火車甩在後面；重屍踹不動）
 //   燃料：照檔位一邊開一邊燒（有小數）；燒完了只能慢慢開（霧多追近，一段路只算一次）
 //   開到了：phase done、swap（房主、單人測試換到下一站的世界）
-import { fuelMul } from './trainpass.js';
+import { fuelMul, spawnPassenger, passList } from './trainpass.js';
+import { PASS, PASS_TYPES } from '../data/trainpass.js';
+import { DRIVE_EV, DRIVE_EVENTS } from '../data/trainevents.js';
 import { DRIVE, ROUTE, DRIVE_SECS, ROOF, TOP, CARS } from '../data/train.js';
 import { Rng } from './rng.js';
-import { driveOf, nextChoices } from './trainrun.js';
+import { driveOf, nextChoices, addFuel, giveAmmo, addStack } from './trainrun.js';
 import { spawnHordeAt, aliveCount } from './zombies.js';
 import { B, boardsAt } from './tiles.js';
 import { dealDamage } from './combat.js';
@@ -29,11 +31,35 @@ export function gearOf(T) {
 export function driveState(run) {
   const D = driveOf(run);
   const to = nextChoices(run).find((o) => o.node === run.drive.to);
-  return {
+  return withEvent({
     to: run.drive.to, toName: to?.name ?? '', toType: to?.type ?? 'fight', cost: run.drive.cost, gear: D.horde ? 0 : run.drive.gear ?? DRIVE.start,
     dist: D.dist, done: 0, crawl: false, spawnT: DRIVE.first, spawnD: 0, debrisT: DRIVE.debris.every, gap: D.gap, cap: D.cap, horde: D.horde, leverT: 0,
     secs: legSecs(run.seed, run.seg, run.col, run.node, run.drive.to, D.horde), sec: null, pre: null, roof: [], // 1.10.0 隧道、長橋、車頂的殭屍
-  };
+    ev: null, evc: -1, evOpen: false, halt: 0, haltT: 0, // 1.11.0 路上的事件、停車
+  }, run);
+}
+// 1.11.0 driveState 之後才算（要先知道隧道、長橋在哪裡）
+function withEvent(D, run) {
+  D.ev = legEvent(run.seed, run.seg, run.col, run.node, run.drive.to, D.horde, D.secs);
+  return D;
+}
+
+// 1.11.0 這一段路的事件（大約兩成）：{ e 第幾個（DRIVE_EVENTS）, at 開到這段路的幾成跳出來 }；不在隧道、長橋上；屍潮的路沒有
+//   照種子算（房主、加入的人一樣）
+export function legEvent(seed, seg, col, node, to, horde = false, secs = []) {
+  if (horde || !Number.isInteger(to) || to < 0) return null;
+  const rng = new Rng((Math.imul(((seed >>> 0) + 9157) >>> 0, 37) + (seg ?? 1) * 6113 + col * 1013 + node * 151 + to * 23) >>> 0);
+  if (rng.float() >= DRIVE_EV.chance) return null;
+  const e = rng.int(0, DRIVE_EVENTS.length - 1);
+  let at = rng.range(DRIVE_EV.at[0], DRIVE_EV.at[1]);
+  const inSec = (x) => secs.some((s) => x >= s.a - 0.03 && x < s.b + 0.03);
+  if (inSec(at)) {
+    // 在隧道、長橋上：往後挪到出來之後（太後面就挪到前面）
+    const s = secs.find((q) => at >= q.a - 0.03 && at < q.b + 0.03);
+    at = s.b + 0.05 <= 0.85 && !inSec(s.b + 0.05) ? s.b + 0.05 : s.a - 0.06;
+    if (at < 0.08 || inSec(at)) return null;
+  }
+  return { e, at: Math.round(at * 1000) / 1000 };
 }
 
 // 1.10.0 這一段路（第 col 欄第 node 站開到下一欄第 to 站）的隧道、長橋：[{ k: 'tunnel' | 'bridge', a, b }]（這段路的幾成，0～1）
@@ -77,11 +103,13 @@ export function driveMid(lay) {
 
 // 1.1.0 火車開多快（格/秒）：檔位 × 車頭（輕便快、裝甲和工程慢）。追不追得上還是照檔位
 export function trainSpeed(T) {
+  if ((T?.drive?.halt ?? 0) > 0) return 0; // 1.11.0 停車處理路上的事件
   return gearOf(T).speed * locoOf(T?.run).speed;
 }
 
 // 這一種殭屍追不追得上火車
 export function canChase(T, type) {
+  if ((T?.drive?.halt ?? 0) > 0) return true; // 1.11.0 停車了：都追得上
   if (DRIVE.never.includes(type)) return false;
   const g = gearOf(T);
   return g.chase === null || g.chase.includes(type);
@@ -90,7 +118,7 @@ export function canChase(T, type) {
 // 還要開幾秒（照現在的檔位）
 export function driveLeft(T) {
   const D = T.drive;
-  return D ? Math.max(0, (D.dist - D.done) / trainSpeed(T)) : 0;
+  return D ? Math.max(0, (D.dist - D.done) / (gearOf(T).speed * locoOf(T?.run).speed)) + (D.halt ?? 0) : 0; // 1.11.0 停車的秒數也算
 }
 
 // 每一步（zombies.js 的 tick）：往前開、燒燃料、出殭屍、樹枝、開到了
@@ -132,8 +160,18 @@ export function driveTick(world, dt) {
     }
   }
   roofTick(world, dt); // 1.10.0 車頂的殭屍
+  if (D.halt > 0) {
+    // 1.11.0 停車：照時間出殭屍（四面八方都追得上）
+    D.haltT -= dt;
+    if (D.haltT <= 0) {
+      const n = world.players.filter((p) => !p.result).length;
+      D.haltT = (DRIVE_EV.haltGap / (1 + DRIVE.per * (Math.max(2, n) - 2))) * zm.rng.range(0.8, 1.2);
+      spawnOne(world);
+    }
+  }
+  driveEventTick(world, dt); // 1.11.0 路上的事件
   if (L.selfFix && run.boiler < boilerMax(run)) run.boiler = Math.min(boilerMax(run), run.boiler + L.selfFix * dt); // 1.1.0 工程車頭：開車的時候鍋爐自己慢慢修
-  if (D.gear === 2 && !D.crawl && !L.plow && !hasLup(run, 'catcher')) { // 1.1.0 破障車頭的大犁：樹枝打不到（1.7.0 排障器也是）
+  if (D.gear === 2 && !D.crawl && !(D.halt > 0) && !L.plow && !hasLup(run, 'catcher')) { // 1.11.0 停車的時候沒有樹枝 // 1.1.0 破障車頭的大犁：樹枝打不到（1.7.0 排障器也是）
     D.debrisT -= dt;
     if (D.debrisT <= 0) {
       D.debrisT = DRIVE.debris.every;
@@ -218,6 +256,101 @@ export function driveZombie(world, e, dt) {
   }
   if (!canChase(T, e.type)) drift(world, e, v * dt);
   return e.despawn === true;
+}
+
+// 1.11.0 出一隻（停車的時候、事件的殭屍）：長橋上跳到車頂，其他的照 spawnDriver（隧道裡從縫過來）
+function spawnOne(world) {
+  const T = world.zm.train;
+  const D = T.drive;
+  const cap = Math.round((D.cap ?? DRIVE.cap) * (locoOf(T.run).chase ?? 1));
+  if (aliveCount(world) + (D.roof?.length ?? 0) >= cap) return false;
+  return D.sec === 'bridge' ? roofAdd(world, weighted(world.zm.rng, DRIVE_SECS.bridge.mix), null, null) : spawnDriver(world);
+}
+
+// 1.11.0 路上的事件：開到那裡跳出來 → 大家投票（vote 秒；開車照樣繼續）→ 停車（停完才拿到）或不停（有的有代價）
+function driveEventTick(world, dt) {
+  const T = world.zm.train;
+  const D = T.drive;
+  if (!D.ev) return;
+  if (D.halt > 0) {
+    D.halt = Math.max(0, D.halt - dt);
+    if (D.halt <= 0) driveFx(world, D.evc);
+    return;
+  }
+  if (D.evc >= 0) return;
+  if (!D.evOpen) {
+    if (D.done / D.dist < D.ev.at) return;
+    D.evOpen = true;
+    T.votes = {};
+    T.timer = DRIVE_EV.vote;
+    world.events.push({ type: 'tdev', e: D.ev.e });
+    return;
+  }
+  T.timer = Math.max(0, T.timer - dt);
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  const all = live.length > 0 && live.every((p) => T.votes[p.id] === 0 || T.votes[p.id] === 1);
+  if (!all && T.timer > 0) return;
+  const n0 = live.filter((p) => T.votes[p.id] === 0).length;
+  const n1 = live.filter((p) => T.votes[p.id] === 1).length;
+  const c = n0 > n1 ? 0 : 1; // 沒投、平手：不停
+  D.evc = c;
+  D.evOpen = false;
+  T.votes = {};
+  T.timer = 0;
+  const o = DRIVE_EVENTS[D.ev.e].opts[c];
+  world.events.push({ type: 'tdevc', e: D.ev.e, c });
+  for (let i = 0; i < (o.fx?.extra ?? 0); i++) spawnDriver(world); // 一停下來就跑出來的
+  if (o.halt) {
+    D.halt = o.halt;
+    D.haltT = 1;
+  } else driveFx(world, c);
+}
+
+// 1.11.0 事件的結果（停車的：停完才拿到；不停的：馬上）
+function driveFx(world, c) {
+  const T = world.zm.train;
+  const D = T.drive;
+  const run = T.run;
+  const o = DRIVE_EVENTS[D.ev.e]?.opts[c];
+  const fx = o?.fx ?? {};
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  const safe = fx.plowSafe && (locoOf(run).plow || hasLup(run, 'catcher'));
+  if (fx.wood) {
+    T.wood += fx.wood;
+    run.wood = T.wood;
+  }
+  if (fx.parts) run.parts = (run.parts ?? 0) + fx.parts;
+  if (fx.fuel) addFuel(run, fx.fuel);
+  if (fx.ammo) for (const q of live) giveAmmo(world, q, fx.ammo);
+  if (fx.bandage) for (const q of live) addStack(world, q, 'med_bandage', fx.bandage);
+  let pass = false;
+  if (fx.pass) {
+    // 多一個乘客：坐空的位子（坐滿了：零件 +10）
+    const list = passList(world);
+    const taken = new Set(world.entities.filter((e) => e.tpass && !e.dead).map((e) => e.tpass.seat));
+    const seat = PASS.seats.findIndex((_, i) => i < PASS.max && !taken.has(i));
+    if (seat >= 0 && list.filter((r) => r.s === 'aboard' || r.s === 'follow' || r.s === 'wait').length < PASS.max) {
+      const used = new Set(list.map((r) => r.t));
+      const free = PASS_TYPES.map((_, i) => i).filter((i) => !used.has(i));
+      const t = free[world.zm.rng.int(0, free.length - 1)] ?? 0;
+      const next = run.station + 1;
+      const dest = Math.min(next + (ROUTE.cols - 2 - run.col), next + world.zm.rng.int(PASS.ride[0], PASS.ride[1]));
+      const s = PASS.seats[seat];
+      spawnPassenger(world, { t, dest: Math.max(next, dest) }, s.x, s.y, 'aboard').tpass.seat = seat;
+      pass = true;
+    } else run.parts = (run.parts ?? 0) + 10;
+  }
+  if (fx.boiler && !safe) run.boiler = Math.max(1, run.boiler - fx.boiler);
+  if (fx.boards && !safe) {
+    const list = world.zm.windows.filter((w) => boardsAt(world.map.getBlock(w.x, w.y)) > 0);
+    const w = list.length ? list[world.zm.rng.int(0, list.length - 1)] : null;
+    if (w) {
+      const n = Math.max(0, boardsAt(world.map.getBlock(w.x, w.y)) - fx.boards);
+      world.map.setBlock(w.x, w.y, B.BOARDS_0 + n);
+      world.events.push({ type: 'zboard', x: w.x + 0.5, y: w.y + 0.5, n });
+    }
+  }
+  world.events.push({ type: 'tdevfx', e: D.ev.e, c, safe: Boolean(safe && (fx.boiler || fx.boards)), pass });
 }
 
 // 1.10.0 掉進河裡（長橋）：不見了，水花

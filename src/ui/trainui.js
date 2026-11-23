@@ -13,7 +13,7 @@ import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
 import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS } from '../data/train.js';
 import { locoOf } from '../data/trainmeta.js';
-import { TRAIN_EVENTS } from '../data/trainevents.js';
+import { TRAIN_EVENTS, DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 
 const el = (tag, cls, text) => {
@@ -154,7 +154,7 @@ export class TrainUi {
     const here = T.station;
     const showReward = this.view === 'reward';
     const showShop = this.view === 'shop';
-    this.canvas.hidden = showReward || showShop || T.phase === 'event'; // 0.82 事件：只看事件卡
+    this.canvas.hidden = showReward || showShop || T.phase === 'event' || driveEv(T) !== null; // 0.82 事件：只看事件卡（1.11.0 開車途中的事件也是）
     this.reward.hidden = !showReward;
     this.shop.hidden = !showShop;
     this.switchBtn.hidden = !this.hasReward(T) && !this.hasShop(T);
@@ -174,6 +174,7 @@ export class TrainUi {
     }
     const title = showShop ? `${here.type === 'depot' ? '機廠' : '商人'}：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件` // 0.98 機廠：加掛車廂
       : showReward ? `守住了${here.name}！選一個獎勵`
+      : driveEv(T) ? `路上：${driveEv(T).title}　要不要停車？（還有 ${Math.ceil(T.timer)} 秒；沒投、平手就不停）` // 1.11.0
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
       : T.loot && T.phase === 'route' && !T.loot.voteOpen ? `${T.lootMap?.station ? '車站' : '搜刮站'}：${here.name}　先下車搜刮，搜完大家都回到車上才能投票選下一站`
       : T.loot && T.phase === 'route' ? (T.loot.horde ? `屍潮來了！選下一站（大家都上車就開）` : `${T.lootMap?.station ? '車站' : '搜刮站'}（${[...LOOT_SITES, ...STATION_SITES].find((q) => q.id === T.lootMap?.site)?.name ?? ''}）：${here.name}　${T.loot.started ? `${Math.ceil(T.loot.left)} 秒後屍潮就來` : `下車才開始倒數（${Math.ceil(T.loot.left)} 秒）`}（點亮起來的站投票）`)
@@ -312,11 +313,11 @@ export class TrainUi {
 
   // 休息站、事件（0.82）的選項：按了就是投票（點的人的顏色標在選項下面）
   renderRest(T, color) {
-    const ev = T.phase === 'event' ? eventDef(T) : null; // 0.95 出發獎勵也是
+    const ev = T.phase === 'event' ? eventDef(T) : driveEv(T); // 0.95 出發獎勵也是；1.11.0 開車途中的事件
     const show = T.phase === 'rest' || Boolean(ev);
     this.rest.hidden = !show;
     if (!show) return;
-    const key = JSON.stringify([T.phase, T.votes, T.event ?? null, T.run.parts ?? 0]);
+    const key = JSON.stringify([T.phase, T.votes, T.event ?? null, T.run.parts ?? 0, T.drive?.ev ?? null, T.drive?.evOpen ?? false]);
     if (this.restKey === key) return;
     this.restKey = key;
     const opts = ev ? ev.opts.map((o) => [o.label, o.desc, Boolean(o.req?.parts) && (T.run.parts ?? 0) < o.req.parts]) : [['休息', '全隊回五成生命'], ['睡覺', '全隊回滿生命，但霧追近一站']];
@@ -336,6 +337,11 @@ export class TrainUi {
       return b;
     }));
   }
+}
+
+// 1.11.0 開車途中的事件正在投票：那一張卡（沒有：null）
+function driveEv(T) {
+  return T?.phase === 'drive' && T.drive?.evOpen ? DRIVE_EVENTS[T.drive.ev?.e] ?? null : null;
 }
 
 // 要投票、選獎勵的人：房主、單人看 world.players；加入的人看隊友欄（每個人都在裡面）

@@ -32,6 +32,7 @@ import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPay
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft, roofAdd } from './sim/traindrive.js';
+import { DRIVE_EVENTS } from './data/trainevents.js'; // 1.11.0 測試網址 tdev
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret } from './sim/trainbuild.js';
 import { trainBuy } from './sim/traintrade.js';
@@ -2422,6 +2423,11 @@ function runAutotest() {
       p.angle = p.pangle = 0;
       fight = { kind: params.get('tfight'), aim: { x: zs[0].x, y: zs[0].y } };
     }
+    // 1.11.0 tdev=tree（train、wave、coal、crash、cache）：開車一開始就跳出那個事件（tdevc=0 直接停車）
+    if (world.zm?.train?.drive && params.has('tdev')) {
+      const e = DRIVE_EVENTS.findIndex((q) => q.id === params.get('tdev'));
+      if (e >= 0) world.zm.train.drive.ev = { e, at: 0 };
+    }
     // 1.10.0 tdsec=tunnel（或 bridge）：開車的時候一開始就在隧道、長橋上；troof=N：車頂多 N 隻殭屍
     if (world.zm?.train?.drive && ['tunnel', 'bridge'].includes(params.get('tdsec'))) world.zm.train.drive.secs = [{ k: params.get('tdsec'), a: -0.5, b: 0.95 }];
     if (world.zm?.train?.drive && params.has('troof')) {
@@ -2600,6 +2606,10 @@ function runAutotest() {
     }
     hud.update(world, { debug, fps: 60, dt: SIM_DT, stats: renderer.stats, money: profile && !world.zm ? profile.money : null, quick: profile && !world.zm && !world.hs ? profile.quickbar : null });
     if (world.zm?.train && params.get('tbonus') === '1') startBonusVote(world); // 0.95 出發獎勵的投票
+    if (world.zm?.train && params.get('tmap') === '1') { // 1.11.0 tmap=1：打開路線圖面板（開車的時候不會自己打開）
+      trainUi.update(world);
+      trainUi.open = true;
+    }
     if (world.zm?.train) trainUi.update(world); // 0.77 火車模式：路線圖、投票（自動測試只畫一幀，這裡直接畫）
     if (world.zm?.train && params.get('tintro') === '1') {
       trainIntroStart(world); // 0.93 開始前的玩法介紹

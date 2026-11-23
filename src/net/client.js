@@ -556,6 +556,9 @@ function applyZombies(world, z) {
       T.drive.gear = Math.max(0, Math.min(DRIVE.gears.length - 1, int(dv[0], T.drive.gear)));
       T.drive.done = Math.max(0, Math.min(T.drive.dist, num(dv[1], T.drive.done)));
       T.drive.crawl = dv[2] === 1;
+      T.drive.halt = Math.max(0, Math.min(60, num(dv[3], 0))); // 1.11.0 停車還有幾秒
+      T.drive.evc = T.drive.ev && (dv[4] === 0 || dv[4] === 1) ? dv[4] : -1; // 選了停車（0）、不停（1）
+      T.drive.evOpen = Boolean(T.drive.ev) && dv[5] === 1 && T.drive.evc < 0; // 正在投票
     }
     // 0.80 零件、砲塔彈藥箱、砲塔裡的子彈、這一站守住拿到的零件和彈藥箱
     const bv = z.tn[12];
