@@ -1369,7 +1369,7 @@ function scoreEvents(world, ev0) {
       by.zkills = (by.zkills ?? 0) + 1;
       if (world.zm.train) {
         uniformDrop(world, t, at); // 0.90 穿制服的殭屍：偶爾掉一點子彈
-        trainDrop(world, t, at); // 1.12.0 零件、木板、布、材料、砲塔彈藥、繃帶（走過去就撿到）
+        if (!t.summoned) trainDrop(world, t, at); // 1.12.0 零件、木板、布、材料、砲塔彈藥、繃帶（走過去就撿到）
         continue; // 火車模式：沒有分數
       }
       maybeDrop(world, at.x, at.y); // 死在窗外：掉在窗戶裡面（不然撿不到）
@@ -1806,7 +1806,7 @@ function summon(world, e, def, dt) {
     const type = S.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 瘋院長叫跑屍、霧之母叫野狗
     const m = addEntity(world, combatant(makeBeast(type, { x, y, angle: a }, zm.rng)));
     const hp = typeHp(world, type); // 1.13.0 火車模式：固定的血
-    Object.assign(m, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x, y, t: world.time } });
+    Object.assign(m, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x, y, t: world.time }, summoned: true }); // 1.13.1 審查：summoned 火車模式不掉東西（不然留著 Boss 一直刷）
     traits(m, type);
     m.speed = m.baseSpeed = speedFor(type, zm.rng, zm.round);
     made++;
@@ -2167,9 +2167,9 @@ function stuckCheck(world, e) {
   }
   if (world.time - e.prog.t < ZM.stuck) return;
   if (e.zboss || e.ot) { // 加班回合的同事也是：每個人只出場一次，不能拿掉
-    const w = world.zm.train && e.zstate !== 'in' ? world.zm.windows[e.win] : null; // 0.83 火車模式：在外面卡住的 Boss 放到窗外（接著拆窗戶）
+    const w = world.zm.train && !inTrain(e, world) ? world.zm.windows[e.win] : null; // 0.83 火車模式：在外面卡住的 Boss 放到窗外（接著拆窗戶）；1.13.1 審查：下車追人的 Boss（zstate 'in'）也是在外面
     const s = w ? { x: w.ax, y: w.ay } : openSpot(world, 6);
-    if (s) Object.assign(e, { x: s.x, y: s.y, px: s.x, py: s.y, path: null, goal: null, charge: null, spitW: null });
+    if (s) Object.assign(e, { x: s.x, y: s.y, px: s.x, py: s.y, path: null, goal: null, charge: null, spitW: null }, w ? { zstate: 'out', hunt: false, tearT: 0 } : {});
     e.prog = { x: e.x, y: e.y, t: world.time };
     return;
   }

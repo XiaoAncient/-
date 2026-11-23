@@ -40,24 +40,28 @@ export function driveState(run) {
 }
 // 1.11.0 driveState 之後才算（要先知道隧道、長橋在哪裡）
 function withEvent(D, run) {
-  D.ev = legEvent(run.seed, run.seg, run.col, run.node, run.drive.to, D.horde, D.secs);
+  D.ev = legEvent(run.seed, run.seg, run.col, run.node, run.drive.to, D.horde, D.secs, D.dist);
   return D;
 }
 
 // 1.11.0 這一段路的事件（大約兩成）：{ e 第幾個（DRIVE_EVENTS）, at 開到這段路的幾成跳出來 }；不在隧道、長橋上；屍潮的路沒有
 //   照種子算（房主、加入的人一樣）
-export function legEvent(seed, seg, col, node, to, horde = false, secs = []) {
+//   1.13.1 審查：跳出來的地方前面要留一段路投票（中速 DRIVE_EV.room 秒；進隧道、長橋、到站之前要投完），dist 這段路多長（格）
+export function legEvent(seed, seg, col, node, to, horde = false, secs = [], dist = 440) {
   if (horde || !Number.isInteger(to) || to < 0) return null;
   const rng = new Rng((Math.imul(((seed >>> 0) + 9157) >>> 0, 37) + (seg ?? 1) * 6113 + col * 1013 + node * 151 + to * 23) >>> 0);
   if (rng.float() >= DRIVE_EV.chance) return null;
   const e = rng.int(0, DRIVE_EVENTS.length - 1);
   let at = rng.range(DRIVE_EV.at[0], DRIVE_EV.at[1]);
-  const inSec = (x) => secs.some((s) => x >= s.a - 0.03 && x < s.b + 0.03);
-  if (inSec(at)) {
-    // 在隧道、長橋上：往後挪到出來之後（太後面就挪到前面）
-    const s = secs.find((q) => at >= q.a - 0.03 && at < q.b + 0.03);
-    at = s.b + 0.05 <= 0.85 && !inSec(s.b + 0.05) ? s.b + 0.05 : s.a - 0.06;
-    if (at < 0.08 || inSec(at)) return null;
+  const room = Math.min(0.3, (DRIVE_EV.room * DRIVE.gears[DRIVE.start].speed) / Math.max(1, dist));
+  // 擋到的隧道、長橋：在上面，或是前面不到 room 就到了
+  const hit = (x) => secs.filter((s) => (x >= s.a - 0.03 && x < s.b + 0.03) || (s.a > x && s.a - x < room)).sort((p, q) => p.a - q.a)[0] ?? null;
+  const ok = (x) => x >= 0.08 && 1 - x >= room + 0.03 && !hit(x);
+  if (!ok(at)) {
+    // 往後挪到出來之後（太後面就挪到前面）
+    const s = hit(at);
+    at = s ? [s.b + 0.05, s.a - room - 0.03].find(ok) : undefined;
+    if (at === undefined) return null;
   }
   return { e, at: Math.round(at * 1000) / 1000 };
 }
@@ -184,7 +188,7 @@ export function driveTick(world, dt) {
     e.x -= v * dt;
     if (e.x < 0.3) e.despawn = true;
   }
-  if (D.done >= D.dist) {
+  if (D.done >= D.dist && !(D.halt > 0) && !D.evOpen) { // 1.13.1 審查：停車、投票的時候不會到站（到站之前一定投完）
     T.phase = 'done';
     T.swap = true;
   }
@@ -282,11 +286,11 @@ function driveEventTick(world, dt) {
     if (D.done / D.dist < D.ev.at) return;
     D.evOpen = true;
     T.votes = {};
-    T.timer = DRIVE_EV.vote;
+    T.timer = Math.min(DRIVE_EV.vote, voteRoom(T));
     world.events.push({ type: 'tdev', e: D.ev.e });
     return;
   }
-  T.timer = Math.max(0, T.timer - dt);
+  T.timer = Math.max(0, Math.min(T.timer - dt, voteRoom(T) - dt)); // 1.13.1 審查：進隧道、長橋、到站之前投完（開得快投票的時間短一點；差一步就到也算到了）
   const live = world.players.filter((p) => !p.dead && !p.result);
   const all = live.length > 0 && live.every((p) => T.votes[p.id] === 0 || T.votes[p.id] === 1);
   if (!all && T.timer > 0) return;
@@ -306,6 +310,13 @@ function driveEventTick(world, dt) {
   } else driveFx(world, c);
 }
 
+// 1.13.1 審查：還有幾秒進隧道、長橋或到站（照現在的速度；已經在上面：0）
+function voteRoom(T) {
+  const D = T.drive;
+  if (secAt(T) || D.done >= D.dist) return 0;
+  return Math.min(nextSec(T)?.t ?? Infinity, (D.dist - D.done) / Math.max(0.1, trainSpeed(T)));
+}
+
 // 1.11.0 事件的結果（停車的：停完才拿到；不停的：馬上）
 function driveFx(world, c) {
   const T = world.zm.train;
@@ -321,6 +332,12 @@ function driveFx(world, c) {
   }
   if (fx.parts) run.parts = (run.parts ?? 0) + fx.parts;
   if (fx.fuel) addFuel(run, fx.fuel);
+  if (fx.fuel && D.crawl && run.fuel > 0) {
+    // 1.13.1 審查：燃料燒完了停下來搬煤：不用再慢慢開（換回中速）
+    D.crawl = false;
+    if (D.sec === 'tunnel') D.pre = DRIVE.start;
+    else D.gear = DRIVE.start;
+  }
   if (fx.ammo) for (const q of live) giveAmmo(world, q, fx.ammo);
   if (fx.bandage) for (const q of live) addStack(world, q, 'med_bandage', fx.bandage);
   let pass = false;

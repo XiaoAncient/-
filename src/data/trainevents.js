@@ -102,7 +102,7 @@ export const START_BONUS = {
 
 // 1.11.0 開車途中的事件（企劃書：一段路大約兩成；2026-11-23 使用者：大家投票要不要停下來處理，開車照樣繼續，投完再處理）
 //   chance：一段路遇到的機率　at：開到這段路的幾成跳出來（不在隧道、長橋上）　vote：投幾秒（沒投、平手：不停）　haltGap：停車的時候每幾秒來一隻（人多一點更多）
-export const DRIVE_EV = { chance: 0.2, at: [0.25, 0.6], vote: 12, haltGap: 2.2 };
+export const DRIVE_EV = { chance: 0.2, at: [0.25, 0.6], vote: 12, haltGap: 2.2, room: 8 }; // 1.13.1 審查：room 跳出來的地方前面至少留中速幾秒的路投票（進隧道、長橋、到站之前投完）
 //   opts[0]：停車（halt 秒：火車停下來，殭屍從四面八方過來；停完才拿到）　opts[1]：不停（有的有代價）
 //   fx：wood 木板、parts 零件、fuel 燃料、ammo 每個人一盒子彈（幾發）、bandage 每個人幾個繃帶、pass 多一個乘客（坐滿了：零件 +10）、
 //       extra 一停下來就多幾隻殭屍、boiler 鍋爐扣多少（不會扣到 0）、boards 一扇窗掉幾片木板、plowSafe 破障車頭、排障器不會（撞得開）

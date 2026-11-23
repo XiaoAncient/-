@@ -51,11 +51,17 @@ export class TrainUi {
       this.rewardKey = '';
       this.shopKey = '';
     });
+    this.shopBtn = el('button', 'tu-switch'); // 1.13.1 審查：商人、機廠的站也有這段路的獎勵（1.12.0）：切換鈕只在獎勵、路線圖之間換，另外一個按鈕去商人、機廠
+    this.shopBtn.addEventListener('click', () => {
+      this.view = 'shop';
+      this.rewardKey = '';
+      this.shopKey = '';
+    });
     const close = el('button', 'small', '先在車上整理（M 再打開）');
     close.addEventListener('click', () => this.close());
     const help = el('button', 'small', '玩法說明');
     help.addEventListener('click', () => this.onHelp?.());
-    nav.append(this.switchBtn, close, help);
+    nav.append(this.switchBtn, this.shopBtn, close, help);
     this.el.append(this.title, this.canvas, this.reward, this.shop, this.rest, this.status, nav);
     root.append(this.el);
     this.ctx = this.canvas.getContext('2d');
@@ -173,6 +179,9 @@ export class TrainUi {
     this.switchBtn.hidden = (!this.hasReward(T) && !this.hasShop(T)) || T.phase === 'fight';
     const sw = showReward || showShop ? (T.phase === 'rest' || T.phase === 'event' ? '去投票 →' : '選下一站 →') : this.hasReward(T) ? '← 看獎勵' : T.station?.type === 'depot' ? '← 加掛車廂' : '← 商人';
     if (this.switchBtn.textContent !== sw) this.switchBtn.textContent = sw;
+    this.shopBtn.hidden = !this.hasReward(T) || !this.hasShop(T) || showShop || T.phase === 'fight'; // 1.13.1 審查
+    const sb = T.station?.type === 'depot' ? '← 加掛車廂' : '← 商人';
+    if (this.shopBtn.textContent !== sb) this.shopBtn.textContent = sb;
     if (showReward) this.renderReward(T, people, world.player.id);
     else if (showShop && T.station?.type === 'depot') this.renderCars(T, world);
     else if (showShop) this.renderShop(T, world);
@@ -202,7 +211,8 @@ export class TrainUi {
     let status;
     if (T.phase === 'drive' && T.drive) {
       const g = gearOf(T);
-      status = `${g.name}${T.drive.crawl ? '' : '速'} ${g.kmh} km/h：${g.desc}　（平車前面的拉桿按 E 換檔）`;
+      status = T.drive.halt > 0 ? `停車中：還有 ${Math.ceil(T.drive.halt)} 秒，守住！（停完才拿到東西）` // 1.13.1 審查：停車的時候不寫檔位的速度
+        : `${g.name}${T.drive.crawl ? '' : '速'} ${g.kmh} km/h：${g.desc}　（平車前面的拉桿按 E 換檔）`;
     } else if (T.phase === 'depart') {
       const to = nextChoices(T.run).find((o) => o.node === T.next);
       const out = outsideCount(this.world ?? null); // 1.9.1 審查：有人在車外：等他回來

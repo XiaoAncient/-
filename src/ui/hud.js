@@ -516,7 +516,7 @@ export class Hud {
       if (performance.now() - (this.debrisAt ?? -1e9) > 6000) this.toast('開太快：路邊的樹枝打掉了一片木板', '#ff9a70', 2.5);
       this.debrisAt = performance.now();
     } else if (ev.type === 'tkick' && ev.id === p.id && ev.heavy) this.toast('太重了，踹不動！', '#ff9a70', 1.5);
-    else if (ev.type === 'tdev' && DRIVE_EVENTS[ev.e]) this.toast(`路上有狀況：${DRIVE_EVENTS[ev.e].title}！按 M 投票要不要停車（${DRIVE_EV.vote} 秒，沒投、平手就不停）`, '#f0c070', 5); // 1.11.0
+    else if (ev.type === 'tdev' && DRIVE_EVENTS[ev.e]) this.toast(`路上有狀況：${DRIVE_EVENTS[ev.e].title}！按 M 投票要不要停車（沒投、平手就不停）`, '#f0c070', 5); // 1.11.0
     else if (ev.type === 'tdevc' && DRIVE_EVENTS[ev.e]?.opts[ev.c]) this.toast(`大家決定：${DRIVE_EVENTS[ev.e].opts[ev.c].label}${DRIVE_EVENTS[ev.e].opts[ev.c].halt ? `（停 ${DRIVE_EVENTS[ev.e].opts[ev.c].halt} 秒，守住！）` : ''}`, ev.c === 0 ? '#ff9a70' : '#f0c070', 3.5);
     else if (ev.type === 'tdevfx' && DRIVE_EVENTS[ev.e]?.opts[ev.c]) {
       const o = DRIVE_EVENTS[ev.e].opts[ev.c];

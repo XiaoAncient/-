@@ -59,7 +59,7 @@ test('一段路大約兩成有事件；照種子（房主、加入的人一樣�
   // 開車的世界：加入的人算出來一樣
   const { run, T } = driveWorld();
   const fresh = createWorld(stationSeed(run), null, { map: TRAIN_MAP, players: 0, run: cleanRun(JSON.parse(JSON.stringify(run))) });
-  assert.deepEqual(fresh.zm.train.drive.ev, legEvent(run.seed, run.seg, run.col, run.node, run.drive.to, T.drive.horde, fresh.zm.train.drive.secs));
+  assert.deepEqual(fresh.zm.train.drive.ev, legEvent(run.seed, run.seg, run.col, run.node, run.drive.to, T.drive.horde, fresh.zm.train.drive.secs, fresh.zm.train.drive.dist));
 });
 
 test('開到那裡跳出來，大家投票（開車照樣繼續）；都投停車：停下來，殭屍圍過來，停完才拿到（燃料 +3）', () => {
