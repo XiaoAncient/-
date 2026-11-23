@@ -13,9 +13,9 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES } from '../data/train.js';
 import { RECIPES, TAFFIX_KEYS } from '../data/trainmelee.js';
-import { gearOf, driveLeft } from '../sim/traindrive.js';
+import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { REWARD_KINDS } from '../sim/trainrun.js';
@@ -501,6 +501,13 @@ export class Hud {
       if (performance.now() - (this.debrisAt ?? -1e9) > 6000) this.toast('開太快：路邊的樹枝打掉了一片木板', '#ff9a70', 2.5);
       this.debrisAt = performance.now();
     } else if (ev.type === 'tkick' && ev.id === p.id && ev.heavy) this.toast('太重了，踹不動！', '#ff9a70', 1.5);
+    else if (ev.type === 'troof' && !this.roofSaid) { // 1.10.0 車頂的殭屍（一段路說一次）
+      this.roofSaid = true;
+      this.toast('車頂有腳步聲！殭屍會從平車、瞭望車廂的梯口跳下來（紅色箭頭）', '#ff9a70', 4);
+    } else if (ev.type === 'tsplash' && ev.kill && performance.now() - (this.splashAt ?? -1e9) > 5000) {
+      this.splashAt = performance.now();
+      this.toast('踹下橋了：掉進河裡', '#9ad08a', 2);
+    }
     else if (ev.type === 'tintro') this.toast('大家都看完了：第一波快來了，準備守窗戶！', '#9ad08a', 3); // 0.93
     else if (ev.type.startsWith('tpass')) this.passEvent(ev, world); // 0.94 乘客
     else if (ev.type === 'tmtired' && ev.id === p.id) this.toast('沒力了：揮得慢、不能重擊（停下來喘一下）', '#ff8a70', 1.8); // 0.93 火車模式的近戰
@@ -783,7 +790,7 @@ export class Hud {
       : L && T.phase === 'route' ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}${L.voteOpen ? '（M 投票）' : '（回到車上才能投票）'}`
       : (L || T.rwd) && T.phase === 'depart' && outsideCount(world) > 0 ? `等還沒上車的人（${outsideCount(world)} 個）${L?.horde ? '　屍潮來了！' : ''}` // 1.9.1 審查：獎勵關卡也是
       : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
-      : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒`
+      : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒${secText(T)}` // 1.10.0 隧道、長橋
       : T.phase === 'route' && T.station?.type === 'depot' ? `機廠 ${name}：窗戶、鍋爐按 E 升級（M 加掛車廂、投票）` // 0.97（0.97.1：放在前面才會出現；0.98 加掛車廂）
       : T.phase === 'route' ? `${name}：選下一站（M）`
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
@@ -797,6 +804,17 @@ export class Hud {
       el.time.textContent = v;
       el.time.classList.toggle('zm-round', true);
     });
+    // 1.10.0 進出隧道、長橋（照開了多遠算：加入的人一樣）
+    const sk = D ? secAt(T)?.k ?? null : null;
+    if (!D) {
+      this.secK = null;
+      this.roofSaid = false;
+    } else if (sk !== this.secK) {
+      if (sk === 'tunnel') this.toast('進隧道了：只能慢慢開、很暗；殭屍從前後兩頭、車和牆中間的縫過來', '#f0c070', 4);
+      else if (sk === 'bridge') this.toast('上長橋了：不能換檔；田裡的殭屍追不上來，踹下去的掉進河裡。小心鋼架上跳到車頂的！', '#f0c070', 4.5);
+      else if (this.secK === 'tunnel') this.toast('出隧道了：換回原本的檔位', '#9ad08a', 2.5);
+      this.secK = sk;
+    }
     this.minimap.draw(world, this.pings);
     const gap = T.run.col - T.run.mist;
     const fuel = `${Number.isInteger(T.run.fuel) ? T.run.fuel : T.run.fuel.toFixed(1)}/${fuelCap(T.run)}`; // 0.88 燃料有上限（1.7.0 煤水車擴充）
@@ -1229,6 +1247,14 @@ export class Hud {
 }
 
 // 畫面下面的按鍵提示
+// 1.10.0 開車那一行的後面：在隧道、長橋上；前面 12 秒內有隧道、長橋
+function secText(T) {
+  const s = secAt(T);
+  if (s) return s.k === 'tunnel' ? '　隧道裡' : '　長橋上';
+  const n = nextSec(T);
+  return n && n.t <= 12 ? `　前面有${SEC_NAMES[n.k]}（${Math.ceil(n.t)} 秒）` : '';
+}
+
 const HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊　右鍵 瞄準　中鍵 標記　R 換彈　T 換子彈　1/2/3/Q 換武器　4～8 快捷欄　E 互動　G 手榴彈　F 煙霧彈　V 閃光彈　X 汽油彈　Tab 背包　H 治療　ESC 暫停';
 // 0.93 火車模式：近戰點一下輕擊、按住蓄力重擊；右鍵（拿著近戰）、F 推（開車的時候窗邊有殭屍：踹下車）
 const TRAIN_HINT = 'WASD 移動　Shift 奔跑　C 蹲下　左鍵 射擊（近戰：點一下輕擊、按住蓄力重擊）　右鍵 瞄準（近戰：推）　F 推（開車：踹下車）　中鍵 標記　R 換彈　1/2/3/Q 換武器　E 互動　G 手榴彈　X 汽油彈　Tab 背包　H 治療（自己挑藥）　ESC 暫停'; // 1.1.1 火車模式沒有快捷欄

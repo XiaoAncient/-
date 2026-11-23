@@ -5,6 +5,7 @@
 import { hash2 } from '../sim/rng.js';
 import { Buf, mix, ramp, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL } from './trainart.js';
 import { routeMap, nextChoices, nodeName, stationSeed } from '../sim/trainrun.js';
+import { legSecs } from '../sim/traindrive.js'; // 1.10.0
 import { stationSiteOf } from '../sim/mapgen_stations.js';
 import { ROUTE, isNight, SEG_NAMES, SEGS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
 import { fogLv } from '../data/trainmeta.js';
@@ -34,6 +35,8 @@ const ICONS = {
   depot: ['............', '.kk.....kk..', '.kWk...kWk..', '..kWkkkWk...', '...kWWWk....', '....kWk.....', '....kGk.....', '....kWk.....', '....kGk.....', '....kWk.....', '....kkk.....', '............'], // 0.97 機廠：扳手
   mystery: ['............', '.kkk...kkk..', 'kwwwk.kwwwk.', 'kkkwk.kkkwk.', '..kwk...kwk.', '.kwk...kwk..', '.kwk...kwk..', '.kk....kk...', '.kwk...kwk..', '.kk....kk...', '............', '............'], // 1.5.0 未知 ？？
   fogzone: ['............', '..kkkk......', '.kwwwwk.kk..', 'kwwGGwwkwwk.', 'kwGkkGwwwGk.', '.kkWWkkwGk..', '..kWWWWkk...', '.kWWkkWWWk..', 'kWWk..kWWWk.', '.kk....kkk..', '............', '............'], // 1.5.0 霧區
+  tunnel: ['..kkk..', '.kGGGk.', 'kGkkkGk', 'kGkkkGk', 'kGk.kGk'], // 1.10.0 隧道
+  bridge: ['kkkkkkk', 'k.k.k.k', 'kkkkkkk', 'bBbbBbb', '.bBb.bB'], // 1.10.0 長橋
   start: ['.....kk.....', '....kRRk....', '...kRrrRk...', '..kRrrrrRk..', '.kkkkkkkkkk.', '..kppppppk..', '..kpkkpkkk..', '..kpkkpkpk..', '..kppppppk..', '..kkkkkkkk..', '............', '............'],
 };
 
@@ -215,6 +218,15 @@ function layer(view) {
     const [x0, y0] = nodePos(run, here[0], here[1]);
     const [x1, y1] = nodePos(run, here[0] + 1, view.next);
     railLine(b, x0, y0, x1, y1, INK, '#ffd060', 2);
+  }
+  // 1.10.0 從這一站出去的路上有隧道、長橋：路的中間畫小圖示
+  for (const [j] of m.links[here[0]]?.[here[1]] ?? []) {
+    const [x0, y0] = nodePos(run, here[0], here[1]);
+    const [x1, y1] = nodePos(run, here[0] + 1, j);
+    for (const s of legSecs(run.seed, run.seg, here[0], here[1], j, m.cols[here[0] + 1]?.[j]?.type === 'horde')) {
+      const f = (s.a + s.b) / 2;
+      icon(b, Math.round(x0 + (x1 - x0) * f - 3), Math.round(y0 + (y1 - y0) * f - 7), ICONS[s.k]);
+    }
   }
   m.cols.forEach((col, c) => {
     col.forEach((n, i) => {

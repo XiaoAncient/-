@@ -680,7 +680,9 @@ export class Sound {
       else if (ev.type === 'hsCamDead') this.shatter(world, ev, p);
       else if (ev.type === 'hsOver') ev.won ? this.pickupJingle('double') : this.sadTrombone();
       else if (ev.type === 'zpowerOff') this.powerOff();
-      else if (ev.type === 'zjump') this.jumpDrop(world, ev, p);
+      else if (ev.type === 'zjump' || ev.type === 'troofDrop') this.jumpDrop(world, ev, p); // 1.10.0 車頂的殭屍跳下來
+      else if (ev.type === 'troof') this.roofSteps(world, ev, p); // 1.10.0 車頂的腳步聲
+      else if (ev.type === 'tsplash') this.splash(world, ev, p); // 1.10.0 掉進河裡
       else if (ev.type === 'zotCast') this.otCast(world, ev, p);
       else if (ev.type === 'zotHit') this.otImpact(world, ev, p);
       else if (ev.type === 'zotPie' && ev.id === p.id) this.sadBlip();
@@ -1865,6 +1867,23 @@ export class Sound {
   }
 
   // 跳屍從天花板掉下來：碰一聲＋尖細的嘶吼
+  // 1.10.0 車頂：咚一聲跳上來，接著鐵皮上的腳步聲
+  roofSteps(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 40) ?? { vol: 0.5, pan: 0, wet: 0.1 };
+    this.noise2(s, { dur: 0.16, vol: 0.55, filter: 'lowpass', freq: 380, buf: this.brown });
+    this.tone(s, 'triangle', 150, 70, 0.22, s.vol * 0.18, 900);
+    const n = Math.max(2, Math.min(14, Math.round((ev.t ?? 4) * 2.2)));
+    for (let i = 1; i <= n; i++) this.tone(s, 'triangle', 120 + (i % 2) * 25, 80, 0.07, s.vol * 0.09, 700, i * 0.42 + Math.random() * 0.06);
+  }
+
+  // 1.10.0 長橋：殭屍掉進河裡
+  splash(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 30);
+    if (!s) return;
+    this.noise2(s, { dur: 0.5, vol: 0.45, filter: 'bandpass', freq: 1400, freq1: 500, at: 0.35 });
+    this.noise2(s, { dur: 0.25, vol: 0.25, filter: 'lowpass', freq: 500, buf: this.brown, at: 0.35 });
+  }
+
   jumpDrop(world, ev, p) {
     const s = this.spatial(world, ev.x, ev.y, p, 30);
     if (!s) return;

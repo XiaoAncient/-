@@ -31,7 +31,7 @@ import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
 import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
-import { gearOf, driveLeft } from './sim/traindrive.js';
+import { gearOf, driveLeft, roofAdd } from './sim/traindrive.js';
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret } from './sim/trainbuild.js';
 import { trainBuy } from './sim/traintrade.js';
@@ -838,6 +838,7 @@ async function startTrainSolo() {
     const to = nextChoices(run)[0];
     run.drive = { to: to.node, cost: to.cost, gear: Math.max(0, Math.min(2, Number(params.get('tdrive')) || 0)) };
   }
+  // 1.10.0 測試網址：tdrive=1&tdsec=tunnel（或 bridge）開車的時候一開始就在隧道、長橋上；troof=N 車頂多 N 隻殭屍
   // 1.3.0 測試網址：tstart=add:med（加掛哪一種）或 up:living（升級生活車廂、平車 flat）出發的時候加的
   if (params.has('tstart')) {
     run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
@@ -2420,6 +2421,14 @@ function runAutotest() {
       });
       p.angle = p.pangle = 0;
       fight = { kind: params.get('tfight'), aim: { x: zs[0].x, y: zs[0].y } };
+    }
+    // 1.10.0 tdsec=tunnel（或 bridge）：開車的時候一開始就在隧道、長橋上；troof=N：車頂多 N 隻殭屍
+    if (world.zm?.train?.drive && ['tunnel', 'bridge'].includes(params.get('tdsec'))) world.zm.train.drive.secs = [{ k: params.get('tdsec'), a: -0.5, b: 0.95 }];
+    if (world.zm?.train?.drive && params.has('troof')) {
+      for (let i = 0; i < Math.min(6, num('troof', 1)); i++) roofAdd(world, 'zombie', null, null);
+      for (const r of world.zm.train.drive.roof) r.t += 60; // 自動測試很慢：先不要下來（畫面上的黑影也拉長）
+      for (const ev of world.events) if (ev.type === 'troof') ev.t += 60;
+      dispatchEvents();
     }
     // 1.9.0 tvest=vest_work（或 vest_tactical）：穿上背心、背包裡再放另一件；tsewn=1～2：縫過幾次口袋
     if (world.zm?.train && ITEMS[params.get('tvest')]?.cat === 'armor' && ITEMS[params.get('tvest')].cls === 0) {

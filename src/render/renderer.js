@@ -3,8 +3,8 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
-import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView } from '../data/train.js';
-import { trainSpeed } from '../sim/traindrive.js';
+import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW } from '../data/train.js';
+import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
 import { locoOf } from '../data/trainmeta.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -192,6 +192,7 @@ export class Renderer {
       } else if (ev.type === 'hit' && ev.id > 0 && !ev.fire) this.animState(ev.id).hitAt = now;
       else if (ev.type === 'tmhit' && ev.id > 0 && !ev.pred) Object.assign(this.animState(ev.id), { tmHitAt: now, tmFl: ev.fl, tmAng: ev.ang, tmSide: ev.side });
       else if (ev.type === 'explode' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 320, r: Math.max(3, Math.min(10, (ev.radius ?? 3) * 1.5)), a: 0.75 });
+      else if (ev.type === 'troof' && (this.roofWalk ??= []).length < 12) this.roofWalk.push({ x: ev.x, y: ev.y, tx: ev.tx, ty: ev.ty, t: Math.min(10, ev.t), t0: now }); // 1.10.0 車頂的殭屍
     }
     if (this.lights.length > 48) this.lights.splice(0, this.lights.length - 48);
     this.pings.handle(events, this.world);
@@ -228,7 +229,8 @@ export class Renderer {
     const world = this.world;
     const me = world.viewer ?? world.player;
     const share = Boolean(world.hs);
-    const night = Boolean(world.zm?.train?.station?.night); // 0.93.3 火車模式的晚上：隊友照得到的地方
+    const tunnel = inTunnel(world.zm?.train); // 1.10.0 隧道裡跟晚上一樣
+    const night = Boolean(world.zm?.train?.station?.night) || tunnel; // 0.93.3 火車模式的晚上：隊友照得到的地方
     const mates = night && !world.mirror && !world.mates?.length ? world.players.filter((o) => o !== me && !o.dead && !o.result).map((o) => ({ id: o.id, x: o.x, y: o.y, angle: o.angle })) : world.mates;
     if (!mates?.length || (!share && !night && !inSewer(world, px, py))) return null;
     const list = [];
@@ -242,7 +244,7 @@ export class Renderer {
         const y = e && !e.dead ? lerp(e.py, e.y, this.alpha) : m.y;
         const angle = e && !e.dead ? lerpAngle(e.pangle, e.angle, this.alpha) : m.angle;
         const torch = Boolean(e && e.slot === 2 && MELEE[e.melee?.id]?.light);
-        const range = VISION.range * nightView(world, torch); // 0.99 瞭望車廂：遠一點
+        const range = VISION.range * (tunnel ? tunnelView(world, torch) : nightView(world, torch)); // 0.99 瞭望車廂：遠一點；1.10.0 隧道
         const d = Math.hypot(x - px, y - py);
         if (d - range > MATE_FAR || !this.onScreen(x, y, range)) continue;
         far = Math.max(far, Math.min(MATE_FAR, d + range));
@@ -705,6 +707,7 @@ export class Renderer {
     if (world.hs) this.drawHeistShade(ox, oy); // 0.74 搶劫模式的暗處、保全的手電筒
     this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
     if (this.trainArt?.ground) this.drawTrainSmoke(ox, oy, frameDt); // 0.78 火車模式開車：車頭的煙往後飄（在天上：黑暗蓋不住）
+    if (this.trainArt?.ground) this.drawRoofWalkers(ox, oy); // 1.10.0 車頂的殭屍
     ctx.drawImage(this.dark, 0, 0);
     const viewer = world.viewer ?? p;
     if (!world.viewer && inSewer(world, viewer.x, viewer.y) && lightOf(viewer) === 'nvg') this.drawNightVision(); // 夜視儀（0.60）：綠色的畫面（觀戰中照有燈畫，不畫）
@@ -1218,6 +1221,7 @@ export class Renderer {
     let v = zm.state === 'active' && zm.sp === 'fog' ? SPECIALS.fog.view : 1;
     if (zm.dark > 0) v = Math.min(v, SPECIALS.blackout.view);
     if (zm.train?.station?.night) v = Math.min(v, nightView(this.world, Boolean(me && me.slot === 2 && MELEE[me.melee?.id]?.light))); // 0.99 瞭望車廂：遠一點 // 0.84 火車模式的晚上（0.89 手上拿著火把：看得比較遠）
+    if (inTunnel(zm.train)) v = Math.min(v, tunnelView(this.world, Boolean(me && me.slot === 2 && MELEE[me.melee?.id]?.light))); // 1.10.0 隧道：比晚上暗
     return v;
   }
 
@@ -1227,6 +1231,7 @@ export class Renderer {
     if (me && inSewer(this.world, me.x, me.y)) return 'rgba(3, 4, 4, 0.96)'; // 下水道：幾乎全黑
     const zm = this.world.zm;
     if (zm?.dark > 0) return 'rgba(2, 2, 5, 0.95)';
+    if (inTunnel(zm?.train)) return 'rgba(3, 3, 4, 0.95)'; // 1.10.0 隧道：幾乎全黑
     if (zm?.train?.station?.night) return 'rgba(2, 3, 9, 0.92)'; // 0.84 火車模式的晚上：很深的藍黑
     if (zm?.state === 'active' && zm.sp === 'fog') return 'rgba(118, 124, 130, 0.93)';
     if (this.world.hs) return LIGHT.heistOutside;
@@ -2322,7 +2327,172 @@ export class Renderer {
     ctx.clip();
     const s = Math.round(this.driveScroll + ox);
     for (let x = -(((s % W) + W) % W); x < VIEW_W; x += W) ctx.drawImage(strip, x, -oy);
+    this.drawDriveSecs(ox, oy);
     ctx.restore();
+  }
+
+  // 1.10.0 隧道、長橋：照這段路開了多遠，從前面進來、往後捲（開到 a 的時候隧道口在火車中間）
+  drawDriveSecs(ox, oy) {
+    const world = this.world;
+    const T = world.zm?.train;
+    const D = T?.drive;
+    if (!D?.secs?.length || !(D.dist > 0)) return;
+    const ctx = this.ctx;
+    const W = world.map.w;
+    const H = world.map.h;
+    const mid = driveMid(T.lay ?? layOf(world));
+    const done = this.driveScroll / TILE;
+    const pat = this.secPatterns();
+    const shift = new DOMMatrix([1, 0, 0, 1, -Math.round(this.driveScroll + ox), -oy]);
+    pat.rock.setTransform(shift);
+    pat.water.setTransform(shift);
+    const R = (x0, y0, x1, y1) => ctx.fillRect(Math.round(x0 * TILE - ox), Math.round(y0 * TILE - oy), Math.round((x1 - x0) * TILE), Math.round((y1 - y0) * TILE));
+    for (const s of D.secs) {
+      const x0 = mid + s.a * D.dist - done;
+      const x1 = mid + s.b * D.dist - done;
+      if (x1 < 0 || x0 > W) continue;
+      const a = Math.max(0, x0);
+      const b = Math.min(W, x1);
+      if (s.k === 'tunnel') {
+        const band = DRIVE_SECS.tunnel.band;
+        const top = TOP_ROW - band;
+        const bot = TOP_ROW + 6 + band;
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        R(a, top, b, bot); // 隧道裡的地面比較暗
+        ctx.fillStyle = pat.rock;
+        R(a, 0, b, top);
+        R(a, bot, b, H);
+        ctx.fillStyle = 'rgba(0,0,0,0.5)'; // 牆腳的陰影
+        R(a, top, b, top + 0.35);
+        R(a, bot - 0.35, b, bot);
+        // 牆上的小燈（每 14 格一盞）
+        ctx.fillStyle = 'rgba(255, 196, 96, 0.55)';
+        for (let k = Math.ceil((a - x0) / 14) * 14 + x0 + 3; k < b; k += 14) {
+          R(k, top - 0.5, k + 0.4, top - 0.2);
+          R(k, bot + 0.2, k + 0.4, bot + 0.5);
+        }
+        // 隧道口：水泥的拱
+        for (const [edge, on] of [[x0, x0 >= 0 && x0 <= W], [x1, x1 >= 0 && x1 <= W]]) {
+          if (!on) continue;
+          ctx.fillStyle = '#5a5650';
+          R(edge - 0.6, 0, edge + 0.6, top);
+          R(edge - 0.6, bot, edge + 0.6, H);
+          ctx.fillStyle = '#2a2824';
+          R(edge - 0.6, top - 0.3, edge + 0.6, top);
+          R(edge - 0.6, bot, edge + 0.6, bot + 0.3);
+        }
+      } else {
+        // 長橋：兩邊是河，橋面是枕木，兩邊是鋼架
+        const top = TOP_ROW - 1.4;
+        const bot = TOP_ROW + 7.4;
+        ctx.fillStyle = pat.water;
+        R(a, 0, b, top);
+        R(a, bot, b, H);
+        ctx.fillStyle = '#4a3a2a';
+        R(a, top, b, TOP_ROW - 0.6);
+        R(a, TOP_ROW + 6.6, b, bot);
+        ctx.fillStyle = '#6a2e22'; // 鋼架（生鏽的紅）
+        R(a, top - 0.25, b, top + 0.1);
+        R(a, bot - 0.1, b, bot + 0.25);
+        ctx.strokeStyle = '#7a3628';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let k = Math.ceil((a - x0) / 2) * 2 + x0; k < b - 2; k += 2) {
+          for (const [y0, y1] of [[top - 0.1, top - 1.1], [bot + 0.1, bot + 1.1]]) {
+            ctx.moveTo(Math.round(k * TILE - ox), Math.round(y0 * TILE - oy));
+            ctx.lineTo(Math.round((k + 1) * TILE - ox), Math.round(y1 * TILE - oy));
+            ctx.lineTo(Math.round((k + 2) * TILE - ox), Math.round(y0 * TILE - oy));
+          }
+        }
+        ctx.stroke();
+        // 橋頭：石頭的橋墩
+        ctx.fillStyle = '#6a665e';
+        for (const edge of [x0, x1]) if (edge >= -1 && edge <= W + 1) {
+          R(edge - 0.8, top - 1.2, edge + 0.8, top + 0.4);
+          R(edge - 0.8, bot - 0.4, edge + 0.8, bot + 1.2);
+        }
+      }
+    }
+  }
+
+  // 1.10.0 隧道的石壁、河水（重複的小圖：做一次）
+  secPatterns() {
+    if (this.secPat) return this.secPat;
+    const mk = (w, h, paint) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      paint(c.getContext('2d'), w, h);
+      return this.ctx.createPattern(c, 'repeat');
+    };
+    const hash = (x, y, s) => {
+      let n = Math.imul(x * 374761393 + y * 668265263 + s * 2147483647, 1274126177);
+      n ^= n >>> 13;
+      return ((Math.imul(n, 1103515245) >>> 0) % 1000) / 1000;
+    };
+    const rock = mk(64, 64, (g, w, h) => {
+      for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+        const v = 34 + Math.floor(hash(x >> 3, y >> 3, 3) * 14 + hash(x, y, 7) * 8);
+        g.fillStyle = `rgb(${v},${v - 2},${v - 5})`;
+        g.fillRect(x, y, 2, 2);
+      }
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      for (let i = 0; i < 9; i++) g.fillRect(Math.floor(hash(i, 1, 9) * w), Math.floor(hash(i, 2, 9) * h), 2 + Math.floor(hash(i, 3, 9) * 8), 2);
+    });
+    const water = mk(64, 32, (g, w, h) => {
+      g.fillStyle = '#1e3440';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (hash(x, y, 5) < 0.12) {
+        g.fillStyle = 'rgba(120, 160, 176, 0.25)';
+        g.fillRect(x, y, 4, 1);
+      }
+      g.fillStyle = 'rgba(160, 196, 206, 0.18)';
+      for (let i = 0; i < 6; i++) g.fillRect(Math.floor(hash(i, 4, 11) * w), Math.floor(hash(i, 5, 11) * h), 6 + Math.floor(hash(i, 6, 11) * 8), 1);
+    });
+    this.secPat = { rock, water };
+    return this.secPat;
+  }
+
+  // 1.10.0 車頂的殭屍：黑影在車頂上走向梯口、平車（黑暗蓋不住：聽得到腳步聲），快下來的時候梯口閃紅色的箭頭
+  drawRoofWalkers(ox, oy) {
+    if (!this.roofWalk?.length) return;
+    const now = performance.now();
+    const ctx = this.ctx;
+    ctx.save();
+    for (const r of this.roofWalk) {
+      const k = Math.min(1, (now - r.t0) / 1000 / Math.max(0.5, r.t));
+      const mid = TOP_ROW + 2.5;
+      // 先爬到車頂中間，再沿著車頂走到梯口上面
+      const x = k < 0.2 ? r.x : r.x + (r.tx - r.x) * Math.min(1, (k - 0.2) / 0.75);
+      const y = k < 0.2 ? r.y + (mid - r.y) * (k / 0.2) : mid + (r.ty - mid) * Math.max(0, (k - 0.95) / 0.05);
+      const bob = Math.sin(now / 90 + r.x) * 1.5;
+      ctx.globalAlpha = 0.7;
+      ctx.fillStyle = '#0a0a08';
+      ctx.strokeStyle = 'rgba(210, 200, 180, 0.5)'; // 灰白的邊：踩在車頂上的影子
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(x * TILE - ox), Math.round(y * TILE - oy + bob), 9, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(Math.round(x * TILE - ox + 6), Math.round(y * TILE - oy + bob), 4, 0, Math.PI * 2);
+      ctx.fill();
+      if (k > 0.6) {
+        // 梯口、平車：紅色的箭頭（快下來了）
+        ctx.globalAlpha = 0.5 + 0.4 * Math.sin(now / 120);
+        ctx.fillStyle = '#e04030';
+        const ax = Math.round(r.tx * TILE - ox);
+        const ay = Math.round(r.ty * TILE - oy - 14);
+        ctx.beginPath();
+        ctx.moveTo(ax - 6, ay - 6);
+        ctx.lineTo(ax + 6, ay - 6);
+        ctx.lineTo(ax, ay + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    this.roofWalk = this.roofWalk.filter((r) => now - r.t0 < (r.t + 0.3) * 1000);
   }
 
   // 火車模式開車（0.78）：煙囪冒煙，一團一團往後飄、變大、變淡（開得越快冒得越密、飄得越快）

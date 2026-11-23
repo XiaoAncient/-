@@ -170,7 +170,7 @@ export const DRIVE = {
   per: 0.25,
   cap: 12,
   first: 4,
-  mix: [['zombie', 0.6], ['runner', 0.25], ['dog', 0.1], ['crawler', 0.05]],
+  mix: [['zombie', 0.6], ['runner', 0.25], ['dog', 0.1], ['crawler', 0.05], ['jumper', 0.06]], // 1.10.0 跳屍：追到窗邊就跳上車頂
   never: ['crawler'],
   kick: { range: 2.2, damage: 15, down: 2.5, cd: 0.7, heavy: ['tank', 'bloater', 'armored'] },
   debris: { every: 8, chance: 0.3 },
@@ -178,6 +178,22 @@ export const DRIVE = {
   //   撐過去了在那一站選獎勵（跟守住一站一樣）
   horde: { dist: 1.4, gap: 0.38, cap: 22, diff: 1, mix: [['zombie', 0.5], ['runner', 0.35], ['dog', 0.15]] }, // 0.93.3 多一點：0.45、16 → 0.38、22
 };
+
+// 1.10.0 開車途中的隧道、長橋（2026-11-23 使用者：照提案；橋上照樣踹得下去，踹下橋的殭屍掉進河裡直接死）
+//   一段路最多一個隧道、一個長橋（照這段路的種子算：房主、加入的人、路線圖一樣；屍潮的路沒有）
+//   chance：第幾段（林場線、市區線、海港線）有隧道、長橋的機率　len：多長（這段路的幾成）
+//   tunnel：拉桿拉不動、只能慢慢開（出了隧道換回原本的檔位）；很暗（view：看得到的範圍，瞭望車廂、探照大燈、火把照樣加）；
+//           殭屍只從車和隧道牆中間的縫（band 格寬）、前後兩頭過來，比較密（gap 倍）；田裡的被擋在隧道外面
+//   bridge：拉桿拉不動；兩邊是河：還在跑的殭屍掉下去；踹下去的直接死；殭屍從橋上的鋼架跳到車頂（slow：比平常少幾倍），再從平車、瞭望車廂的梯口下來
+export const DRIVE_SECS = {
+  chance: { tunnel: [0.3, 0.25, 0.2], bridge: [0.25, 0.3, 0.4] },
+  len: { tunnel: [0.22, 0.36], bridge: [0.18, 0.28] },
+  tunnel: { view: 0.45, gap: 0.65, band: 2.4 },
+  bridge: { slow: 1.6, mix: [['zombie', 0.55], ['runner', 0.3], ['jumper', 0.15]] },
+};
+export const SEC_NAMES = { tunnel: '隧道', bridge: '長橋' };
+// 1.10.0 車頂的殭屍：跳屍追到窗邊 jump 格內就跳上車頂（開車的時候，長橋上不會），在上面走 walk 秒，從平車或瞭望車廂的梯口跳下來；車頂上最多 max 隻
+export const ROOF = { jump: 2.6, walk: [3, 5], max: 6 };
 
 // 站的種類（路線圖上的節點）
 export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英', depot: '機廠', mystery: '未知', fogzone: '霧區', reward: '獎勵關卡' }; // 1.5.0 未知 ？？、霧區；1.8.0 獎勵關卡（未知開出來的）
@@ -565,6 +581,12 @@ export function turretSpots(lay = LAY0) {
   return [TTURRET.spot, ...lay.cars.filter((c) => c.type === 'armor').map((c) => ({ x: c.x0 + 6.5, y: TOP + 3 }))];
 }
 // 0.99 晚上看得多遠（視野的幾成）：torch 手上拿著火把；掛了瞭望車廂多一點
+// 1.10.0 隧道裡：比晚上暗（瞭望車廂、探照大燈、火把照樣加）
+export function tunnelView(world, torch = false) {
+  const look = layOf(world).cars.some((c) => c.type === 'look') ? CAR_TYPES.look.night : 0;
+  const lamp = hasLup(world?.zm?.train?.run, 'lamp') ? LOCO_UPS.lamp.night : 0;
+  return Math.min(1, DRIVE_SECS.tunnel.view + (torch ? NIGHT.torch - NIGHT.view : 0) + look + lamp);
+}
 export function nightView(world, torch = false) {
   const look = layOf(world).cars.some((c) => c.type === 'look') ? CAR_TYPES.look.night : 0;
   const lamp = hasLup(world?.zm?.train?.run, 'lamp') ? LOCO_UPS.lamp.night : 0; // 1.7.0 探照大燈

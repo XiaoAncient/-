@@ -138,6 +138,9 @@ const S = {
   tfuelOut: {}, // 火車模式（0.78）：開到一半燃料燒完了
   tdebris: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：開太快，樹枝打掉一片木板
   tsmash: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：車頭撞飛一隻
+  troof: { x: 'pos', y: 'pos', tx: 'pos', ty: 'pos', t: 'n', k: 'n' }, // 1.10.0 一隻殭屍上了車頂（tx、ty：從哪裡下來；t 幾秒後；k 1：跳屍跳上來的）
+  troofDrop: { x: 'pos', y: 'pos' }, // 1.10.0 車頂的殭屍跳下來了
+  tsplash: { x: 'pos', y: 'pos', kill: 'bool' }, // 1.10.0 長橋：殭屍掉進河裡（kill：被踹下去的）
   thorde: {}, // 火車模式（0.85）：搜刮站時間到了，屍潮來了
   twhistle: { go: 'bool' }, // 火車模式（0.79）：搜刮站的汽笛（go：決定了，要開車了）
   tdeposit: { id: 'id', fuel: 'n', wood: 'n', parts: 'n', tammo: 'n', mats: 'n' }, // 火車模式（0.79）：帶回來的煤袋、木板放下了（0.80：零件、砲塔彈藥箱）
