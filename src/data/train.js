@@ -397,6 +397,21 @@ export const TDROP_NAMES = { tparts: '零件', ttammo: '砲塔彈藥箱', twood:
 //   火車要等大家都回到車上才開
 export const TBOSS = { hold: 2.5, forget: 10, aggro: 14, see: 14 };
 
+// 1.13.0 殭屍的血固定（使用者：不跟著站、段變；用近戰的輕擊來想：小刀輕擊 85，兩下就死）：hp 一般殭屍，其他種類照 HP_MUL 的倍率
+//   （跑屍 104、野狗 56、盔甲屍 224、爆屍 272、重屍 640…）；alarm 警報屍一下就死；Boss 照舊跟著段落升
+export const TZ = { hp: 160, alarm: 20 };
+// 1.13.0 槍的秒殺（使用者同意的表）：玩家的槍打到一般殭屍，有機率一發打死（頭打爛）。[平常, 按住右鍵瞄準]
+//   霰彈槍：一槍算一次（不是每一顆），near 格內 chance[0]、遠一點 chance[1]；other：表上沒有的槍
+//   tough 的種類（盔甲屍、重屍）不會秒殺，改成傷害 × toughMul；Boss 不會秒殺（爆頭照舊 ×2）；砲塔不會秒殺
+//   原本的爆頭（殭屍的頭是弱點：傷害 ×2）照舊
+export const TGUN = {
+  oneShot: { pistol_old: [0.12, 0.2], pistol_service: [0.15, 0.25], pistol_silenced: [0.2, 0.3], smg_worn: [0.05, 0.08], zw_nail: [0.05, 0.08], rifle_556: [0.08, 0.12], train_lever: [0.4, 0.6], crossbow: [0.35, 0.5], train_xbow: [0.35, 0.5] },
+  shotgun: { near: 3, chance: [0.3, 0.08] },
+  other: [0.1, 0.15],
+  tough: ['armored', 'tank'],
+  toughMul: 3,
+};
+
 // 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：按 E 打開製作畫面（0.89；配方、詞條在 data/trainmelee.js）
 
 // 第一段：林場線（起點、終點的站名；中間的站從 names 隨機挑）

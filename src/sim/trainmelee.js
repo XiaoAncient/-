@@ -18,7 +18,7 @@ import { lineClear, angleDiff } from './visibility.js';
 import { moveCircle } from './collision.js';
 import { meleeStats } from './stats.js';
 import { dealDamage, isBackstab, BACKSTAB, ZOMBIE_MELEE, throughBoards, tmCancel } from './combat.js';
-import { roundHp, releaseGrab, releaseHook } from './zombies.js';
+import { hordeHp, releaseGrab, releaseHook } from './zombies.js';
 import { emitNoise } from './noise.js';
 import { cancelUse } from './medical.js';
 
@@ -527,7 +527,7 @@ function burnSlow(world, p, z, a, boss) {
   const def = a.s.def;
   const F = TMELEE_FX;
   if (!z.fireImmune && ((a.heavy && a.s.H.fire) || ((def.burn ?? 0) > 0 && world.rng.float() < def.burn))) {
-    z.burn = { t: F.burn.t, tick: z.burn?.tick ?? 0, item: null, src: { id: p.id, kind: p.kind, name: p.name, x: p.x, y: p.y }, dps: Math.max(F.burn.min, roundHp(world.zm.round) * F.burn.dps) * (boss ? F.burn.boss : 1), def };
+    z.burn = { t: F.burn.t, tick: z.burn?.tick ?? 0, item: null, src: { id: p.id, kind: p.kind, name: p.name, x: p.x, y: p.y }, dps: Math.max(F.burn.min, hordeHp(world) * F.burn.dps) * (boss ? F.burn.boss : 1), def };
   }
   if (def.slow > 0) {
     z.zslowUntil = world.time + def.slow;

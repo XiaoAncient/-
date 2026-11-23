@@ -2,7 +2,7 @@ import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../da
 import { NOISE, MAX_THROWABLES } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK, B, BLOCK_INFO } from './tiles.js';
 import { TMELEE_FX, BOLT_BACK, TM_MELEE } from '../data/trainmelee.js';
-import { roundHp } from './zombies.js';
+import { hordeHp } from './zombies.js';
 import { unaware } from './trainblind.js';
 import { glassAlong } from './glass.js';
 import { sentryInPath, damageSentry } from './sentry.js';
@@ -23,7 +23,7 @@ import { heistAbsorb, heistDowned, heistOut, heistPen, heistRevived } from './he
 import { heistWallHit } from './stealth.js';
 import { shieldBlocks } from './copspecial.js';
 import { HEIST, TASER } from '../data/heist.js';
-import { TM } from '../data/train.js';
+import { TM, TGUN } from '../data/train.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -256,7 +256,7 @@ function meleeFx(world, e, t, def) {
     t.bite = null;
   }
   if (def.burn > 0 && !t.fireImmune && world.rng.float() < def.burn) {
-    t.burn = { t: F.burn.t, tick: t.burn?.tick ?? 0, item: null, src: { id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y }, dps: Math.max(F.burn.min, roundHp(world.zm.round) * F.burn.dps) * (boss ? F.burn.boss : 1), def };
+    t.burn = { t: F.burn.t, tick: t.burn?.tick ?? 0, item: null, src: { id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y }, dps: Math.max(F.burn.min, hordeHp(world) * F.burn.dps) * (boss ? F.burn.boss : 1), def };
   }
   if (def.slow > 0) {
     t.zslowUntil = now + def.slow;
@@ -337,6 +337,7 @@ export function fire(world, e, angle, aiming, moving) {
       pierce: def.pierce ?? 0, // 殭屍模式的幾把槍：打穿殭屍繼續飛
       ox: e.x, oy: e.y, // 從哪裡開的槍（自己身邊的沙袋，子彈從上面飛過去）
       aim: e.kind === 'player' && e.aimPt ? e.aimPt : null, // 玩家的準心（瞄在沙袋後面的人身上，子彈越過他的沙袋）
+      aimed: Boolean(aiming), // 1.13.0 火車模式的秒殺：按住右鍵瞄準的機率比較高
     });
   }
   emitNoise(world, e.x, e.y, def.noise, 'gun', e.id);
@@ -535,15 +536,38 @@ function hitWithBullet(world, b, target) {
   // 霰彈超過一半射程後傷害遞減，射程盡頭剩一半
   if (b.pellets > 1 && b.traveled > def.range * 0.5) dmg *= 1 - 0.5 * ((b.traveled - def.range * 0.5) / (def.range * 0.5));
   // 霧屍的頭是弱點：比較容易爆頭（headWeak）
-  const headshot = !target.noHead && world.rng.float() < b.hs + (target.headWeak || 0); // 靶場的靶只算身體
+  let headshot = !target.noHead && world.rng.float() < b.hs + (target.headWeak || 0); // 靶場的靶只算身體
   // 開槍的人可能已經死了、甚至已經離開這一局（撤離、斷線），但子彈還在飛
   const live = world.byId.get(b.shooter);
   const from = { x: b.ox ?? b.x - b.dx, y: b.oy ?? b.y - b.dy }; // 開槍的位置
   const source = live ? { ...live, ...from } : { id: b.shooter, kind: b.shooterKind ?? 'player', name: b.shooterName || '玩家', ...from };
   if (b.turret) source.turret = true; // 殭屍模式的機槍塔打的（算放的人的，但不會有命中提示）
   if (b.bossMul && (target.zboss || target.ot)) dmg *= b.bossMul; // 機槍塔打 Boss：傷害一半
+  let mult = headshot ? headshotMult(def) : 1;
+  // 1.13.0 火車模式：玩家的槍有機率一發秒殺一般殭屍（盔甲屍、重屍 × 3；Boss 不會）
+  if (world.zm?.train && target.horde && !b.turret && (b.shooterKind ?? 'player') === 'player' && trainOneShot(world, b, target, def)) {
+    headshot = true;
+    if (TGUN.tough.includes(target.type)) mult = TGUN.toughMul;
+    else {
+      dmg = Math.max(target.hp + 1, target.maxHp * 1.2); // 頭打爛
+      mult = 1;
+    }
+  }
   // 霰彈的每顆彈丸只分攤一份基本磨損，不然一發鹿彈會比其他子彈多磨好幾倍
-  applyDamage(world, target, dmg, b.pen, headshot, headshot ? headshotMult(def) : 1, source, def, 1 / (b.pellets || 1), b.shot || 0, b.quiet === true);
+  applyDamage(world, target, dmg, b.pen, headshot, mult, source, def, 1 / (b.pellets || 1), b.shot || 0, b.quiet === true);
+}
+
+// 1.13.0 火車模式：這一發有沒有秒殺（Boss 不會；霰彈槍同一槍打同一隻只擲一次，照距離）
+export function trainOneShot(world, b, target, def) {
+  if (target.zboss || target.ot || target.dead || !def) return false;
+  let c;
+  if ((b.pellets ?? 1) > 1) {
+    if (b.shot && target.tOneShot === b.shot) return false; // 這一槍擲過了
+    target.tOneShot = b.shot;
+    const d = Math.hypot((b.ox ?? b.x) - target.x, (b.oy ?? b.y) - target.y);
+    c = TGUN.shotgun.chance[d <= TGUN.shotgun.near ? 0 : 1];
+  } else c = (TGUN.oneShot[b.weapon] ?? TGUN.other)[b.aimed ? 1 : 0];
+  return world.rng.float() < c;
 }
 
 // 穿甲等級 − 護甲等級 → 傷害（固定規則，不擲骰）

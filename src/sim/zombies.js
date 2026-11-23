@@ -29,7 +29,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR } from '../data/train.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
@@ -210,9 +210,23 @@ export function roundHp(r) {
   return r <= 9 ? 60 + 25 * (r - 1) : 260 * 1.03 ** (r - 9);
 }
 
+// 1.13.0 火車模式（使用者）：殭屍的血固定，不跟著站、段變（TZ.hp；Boss 另外算，照段落升）。其他模式照回合
+export function hordeHp(world, r = world?.zm?.round ?? 1) {
+  return world?.zm?.train ? TZ.hp : roundHp(r);
+}
+// 這一種殭屍的血（火車模式：固定的 × 種類的倍率；警報屍一下就死）
+export function typeHp(world, type, r = world?.zm?.round ?? 1) {
+  if (world?.zm?.train && type === 'zalarm') return TZ.alarm;
+  return Math.max(1, Math.round(hordeHp(world, r) * (HP_MUL[type] ?? 1)));
+}
+
 // 手榴彈、榴彈、誘餌娃娃打殭屍的倍率：正中央大約炸死一隻同回合的霧屍（第 1 回合 ×1）
 export function blastMul(r) {
   return Math.max(1, (roundHp(r) / roundHp(1)) * 0.55);
+}
+// 1.13.0 火車模式：殭屍的血固定，爆炸的倍率也固定
+function blastMulOf(world, r) {
+  return world.zm?.train ? Math.max(1, (TZ.hp / roundHp(1)) * 0.55) : blastMul(r);
 }
 
 // 這一隻是哪一種：爬屍第 3 回合、跑屍第 4、爆屍第 5、跳屍第 7、吐酸屍第 8、隱形屍第 8、防火屍第 8、盔甲屍第 9、尖叫者第 10、
@@ -392,7 +406,7 @@ export function setupZombies(world, gen = null, run = null) {
     world.zm.state = 'active';
     world.zm.timer = 0;
     world.zm.round = driveOf(world.zm.train.run).diff;
-    world.zm.blastMul = blastMul(world.zm.round);
+    world.zm.blastMul = blastMulOf(world, world.zm.round);
   } else if (world.zm.train.phase !== 'fight') {
     if (world.zm.train.loot) world.zm.round = 2 + Math.floor(world.zm.train.run.col / 3) + (fogLv(world.zm.train.run) >= 7 ? FOG.diff : 0) + segOf(world.zm.train.run).diff; // 0.79 搜刮站：慢慢走過來的殭屍的強度（1.2.0 霧濃度 7 級起再強一級；1.4.0 第二、三段更強）
     world.zm.state = 'calm'; // 休息站、補給站：沒有屍群
@@ -451,7 +465,7 @@ function startWave(world) {
   const F = T.fight;
   zm.round = F.diff[T.wave - 1] ?? F.diff[F.diff.length - 1];
   zm.state = 'active';
-  zm.blastMul = blastMul(zm.round);
+  zm.blastMul = blastMulOf(world, zm.round);
   zm.sp = null;
   zm.dogs = false;
   zm.bossPending = null;
@@ -817,7 +831,7 @@ function updateTraps(world, dt) {
     t.tick += dt;
     if (t.tick >= TRAP.tick) {
       t.tick -= TRAP.tick;
-      const hp = roundHp(zm.round);
+      const hp = hordeHp(world);
       for (const e of world.entities.slice()) {
         if (e.dead || e.despawn || !inZone(e)) continue;
         if (e.horde && !e.zboss && !e.ot) dealDamage(world, e, hp * TRAP.dps * TRAP.tick, src, TRAP_DEFS[def.kind], info); // 一般殭屍：這一回合霧屍生命的 dps 倍／秒
@@ -1389,7 +1403,7 @@ function explode(world, z, killerId) {
   const killer = world.byId.get(killerId);
   const credit = killer && killer.kind === 'player' ? { id: killer.id, kind: 'player', name: killer.name, x: z.x, y: z.y } : { id: z.id, kind: 'npc', name: z.name, type: z.type, x: z.x, y: z.y };
   const blame = { id: z.id, kind: 'npc', name: z.name, type: z.type, x: z.x, y: z.y };
-  const zdmg = roundHp(world.zm.round) * 0.6;
+  const zdmg = hordeHp(world) * 0.6;
   for (const e of world.entities.slice()) {
     if (e === z || e.dead || e.despawn || (e.kind !== 'player' && !e.horde)) continue;
     const d = Math.hypot(e.x - z.x, e.y - z.y);
@@ -1545,7 +1559,7 @@ export function spawnHordeAt(world, type, w, sx, sy, S = null) {
   // 0.90 火車模式：有一些霧屍穿著制服（警察、軍人），打倒偶爾掉一點子彈
   if (zm.train && type === 'zombie' && !S && zm.rng.float() < UNIFORM.chance) type = zm.rng.float() < UNIFORM.soldier ? 'zsoldier' : 'zcop';
   const e = addEntity(world, combatant(makeBeast(type, { x: sx, y: sy, angle: Math.atan2(-w.dy, -w.dx) }, zm.rng)));
-  const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type] * (S?.hp ?? 1)));
+  const hp = Math.max(1, Math.round(typeHp(world, type) * (S?.hp ?? 1))); // 1.13.0 火車模式：固定的血
   Object.assign(e, {
     horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type],
     zstate: 'out', win: w.i, tearT: 0, climbT: 0, groanT: zm.rng.range(1, 6), prog: { x: sx, y: sy, t: world.time },
@@ -1562,7 +1576,7 @@ function spawnInside(world, type) {
   const spot = openSpot(world, 9);
   if (!spot) return false;
   const e = addEntity(world, combatant(makeBeast(type, { x: spot.x, y: spot.y, angle: zm.rng.range(0, Math.PI * 2) }, zm.rng)));
-  const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
+  const hp = typeHp(world, type);
   Object.assign(e, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x: spot.x, y: spot.y, t: world.time } });
   traits(e, type);
   e.speed = e.baseSpeed = speedFor(type, zm.rng, zm.round);
@@ -1594,7 +1608,7 @@ function spawnDog(world) {
   const spot = openSpot(world, 9);
   if (!spot) return false;
   const e = addEntity(world, combatant(makeBeast('dog', { x: spot.x, y: spot.y, angle: 0 }, zm.rng)));
-  const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL.dog));
+  const hp = typeHp(world, 'dog');
   Object.assign(e, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG.dog, zstate: 'in', win: -1, groanT: 99, prog: { x: spot.x, y: spot.y, t: world.time } });
   e.speed = e.baseSpeed = speedFor('dog', zm.rng, zm.round);
   world.events.push({ type: 'zdog', x: spot.x, y: spot.y });
@@ -1791,7 +1805,7 @@ function summon(world, e, def, dt) {
     if (world.map.isSolid(Math.floor(x), Math.floor(y)) || !walkableLine(world.map, e.x, e.y, x, y, 0.3)) continue;
     const type = S.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 瘋院長叫跑屍、霧之母叫野狗
     const m = addEntity(world, combatant(makeBeast(type, { x, y, angle: a }, zm.rng)));
-    const hp = Math.max(1, Math.round(roundHp(zm.round) * HP_MUL[type]));
+    const hp = typeHp(world, type); // 1.13.0 火車模式：固定的血
     Object.assign(m, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x, y, t: world.time } });
     traits(m, type);
     m.speed = m.baseSpeed = speedFor(type, zm.rng, zm.round);
@@ -2586,7 +2600,7 @@ function updateFlame(world, k, owner, dt) {
   k.tickT = (k.tickT ?? 0) - dt;
   if (k.tickT > 0) return;
   k.tickT = F.tick / L.rate;
-  const base = roundHp(zm.round);
+  const base = hordeHp(world);
   const src = { id: owner.id, kind: 'player', name: owner.name, x: k.x, y: k.y, turret: true };
   const half = (F.cone * Math.PI) / 180;
   for (const e of world.entities.slice()) {
@@ -3070,7 +3084,7 @@ export function testZombie(world, type, x, y) {
   if (!zm || !Object.hasOwn(HP_MUL, type)) return null;
   const r = Math.max(1, zm.round);
   const e = addEntity(world, combatant(makeBeast(type, { x, y, angle: 0 }, zm.rng)));
-  const hp = Math.max(1, Math.round(roundHp(r) * HP_MUL[type]));
+  const hp = typeHp(world, type, r);
   Object.assign(e, { horde: true, hp, maxHp: hp, lastHp: hp, dmg: DMG[type], zstate: 'in', win: -1, groanT: zm.rng.range(1, 6), prog: { x, y, t: world.time } });
   traits(e, type);
   e.speed = e.baseSpeed = speedFor(type, zm.rng, r);
