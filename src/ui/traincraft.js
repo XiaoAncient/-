@@ -4,7 +4,7 @@
 //   詞條：手上那把近戰武器的詞條（✕ 拿掉），可以加的詞條一張卡（價格、效果）
 //   一律用 textContent 畫字
 import { tmFeelText } from '../data/trainmelee.js';
-import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
+import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, TMATS, SEW } from '../data/trainmelee.js';
 import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { AFFIXES, affixText } from '../data/affixes.js';
 import { ZOMBIE_MELEE } from '../sim/combat.js';
@@ -38,6 +38,7 @@ const OTHER = {
   throw_molotov: 'X 丟出去，落地燒 8 秒（殭屍走過去會著火）',
   ammo_bolt: '獵弩、自製十字弩的箭（射出去大部分撿得回來）',
   ammo_nail: '氣動釘槍的子彈',
+  sew_pocket: '自己的背包 +2 格（每個人最多縫兩次）', // 1.9.0
 };
 
 // 0.90 槍的一行說明：一發多少（打殭屍）、彈匣、聲音
@@ -88,7 +89,7 @@ export class CraftUi {
     }
     this.smith = passHas(world, 'smith'); // 0.94 鐵匠在車上：詞條便宜三成
     this.world = world; // 0.99 醫療車廂（繃帶的配方）
-    const key = JSON.stringify([T.wood, T.run.parts ?? 0, T.run.mats ?? {}, clothOf(p), p.melee?.id ?? null, p.melee?.aff ?? null, p.inv.map((it) => it.id), this.smith]);
+    const key = JSON.stringify([T.wood, T.run.parts ?? 0, T.run.mats ?? {}, clothOf(p), p.melee?.id ?? null, p.melee?.aff ?? null, p.inv.map((it) => it.id), this.smith, p.sewn ?? 0]); // 1.9.0 縫過幾次
     if (key === this.key) return;
     this.key = key;
     this.render(T, p);
@@ -103,14 +104,16 @@ export class CraftUi {
     // 做東西
     const grid = el('div', 'tc-grid');
     RECIPES.forEach((r, i) => {
-      const d = ITEMS[r.id];
+      const d = ITEMS[r.id] ?? { name: r.name }; // 1.9.0 縫口袋不是東西
       const need = recipeNeed(this.world, r); // 0.99 醫療車廂：簡易繃帶少用一塊布
       const miss = missing(T, p, need);
       const b = el('button', 'tu-card');
       b.append(el('div', 'tu-card-name', r.n > 1 ? `${d.name} ×${r.n}` : d.name), el('div', 'tu-card-desc', costText(need)), el('div', 'tc-fx', MELEE[r.id] ? meleeLine(MELEE[r.id]) : WEAPONS[r.id] ? gunLine(WEAPONS[r.id]) : OTHER[r.id] ?? ''));
       if (MELEE[r.id]) b.append(el('div', 'tc-fx', tmFeelText(r.id))); // 0.93 輕重、重擊
-      if (miss.length) b.append(el('div', 'tc-miss', `還缺：${miss.join('、')}`));
-      b.disabled = miss.length > 0;
+      const full = r.sew && (p.sewn ?? 0) >= SEW.max; // 1.9.0 縫滿了
+      if (full) b.append(el('div', 'tc-miss', `縫滿了（${SEW.max} 次）`));
+      else if (miss.length) b.append(el('div', 'tc-miss', `還缺：${miss.join('、')}`));
+      b.disabled = miss.length > 0 || full;
       b.addEventListener('click', () => this.onCraft?.(i));
       grid.append(b);
     });

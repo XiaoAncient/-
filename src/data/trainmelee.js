@@ -54,7 +54,10 @@ export const RECIPES = [
   { id: 'ammo_bolt', n: 5, need: { wood: 1, mats: { nail: 1 } } },
   { id: 'zw_nail', need: { parts: 10, mats: { pipe: 1, battery: 2 } } },
   { id: 'ammo_nail', n: 10, need: { mats: { nail: 1 } } },
+  { id: 'sew_pocket', name: '縫口袋', sew: true, need: { cloth: 2, parts: 10 } }, // 1.9.0 不是東西：自己的背包 +2 格（SEW）
 ];
+// 1.9.0 縫口袋：每縫一次背包多 slots 格，每個人最多 max 次
+export const SEW = { slots: 2, max: 2 };
 // 0.90 射出去的弩箭：火車模式大約七成撿得回來（掉在箭停下來的地方）
 export const BOLT_BACK = 0.7;
 

@@ -72,7 +72,7 @@ test('火車模式的地圖：不在一般地圖的清單裡；窗戶 7 扇（14
   assert.deepEqual(trainWindowCells({ side: 'w', x: 3, y: 4 }), [{ x: 3, y: 4 }, { x: 3, y: 5 }]);
 });
 
-test('火車模式的開局：沒有神秘箱、陷阱、堵住的門、分數；每個人帶老舊手槍 + 45 發、生鏽小刀、小背包、繃帶 2、夾板 1；會流血', () => {
+test('火車模式的開局：沒有神秘箱、陷阱、堵住的門、分數；每個人帶老舊手槍 + 45 發、生鏽小刀、繃帶 2、夾板 1（1.9.0 沒有背包）；會流血', () => {
   const w = train(2);
   assert.equal(w.zm.box, null);
   assert.deepEqual(w.zm.traps, []);
@@ -85,7 +85,7 @@ test('火車模式的開局：沒有神秘箱、陷阱、堵住的門、分數�
   for (const p of w.players) {
     assert.equal(p.weapons[1].id, 'pistol_old');
     assert.equal(p.melee.id, 'melee_knife');
-    assert.equal(p.backpack.id, 'bag_small');
+    assert.equal(p.backpack, null, '1.9.0 開局沒有背包');
     const n = (id) => p.inv.filter((it) => it.id === id).reduce((s, it) => s + it.n, 0);
     assert.equal(n('ammo_9mm'), 45);
     assert.equal(n('med_bandage'), 2);

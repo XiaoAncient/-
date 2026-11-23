@@ -516,7 +516,7 @@ export function trainRejoin(world, p, rec = null) {
   }
 }
 
-// 火車模式的開局裝備：老舊手槍＋子彈、生鏽小刀、小背包、繃帶、夾板（data/train.js 的 TRAIN_KIT）
+// 火車模式的開局裝備：老舊手槍＋子彈、生鏽小刀、繃帶、夾板（data/train.js 的 TRAIN_KIT；1.9.0 沒有背包）
 function trainKit(world) {
   const K = TRAIN_KIT;
   return {
@@ -524,7 +524,7 @@ function trainKit(world) {
     melee: makeItem(world, K.melee),
     armor: null,
     helmet: null,
-    backpack: makeItem(world, K.backpack),
+    backpack: K.backpack ? makeItem(world, K.backpack) : null, // 1.9.0 開局沒有背包
     inv: [...stacks(world, ammoFor(K.gun), K.ammo), ...K.items.flatMap(([id, n]) => stacks(world, id, n))],
     secure: [],
   };

@@ -6,7 +6,7 @@
 import { passHas } from './trainpass.js';
 import { PASS } from '../data/trainpass.js';
 import { tmCancel } from './combat.js';
-import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME } from '../data/trainmelee.js';
+import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME, SEW } from '../data/trainmelee.js';
 import { TRAIN_PROPS, CAR_TYPES, layOf } from '../data/train.js';
 import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
@@ -108,6 +108,15 @@ export function trainCraftItem(world, id, r) {
   const need = recipeNeed(world, rec);
   const miss = missing(T, p, need);
   if (miss.length) return say(`不夠：${miss.join('、')}`), false;
+  if (rec.sew) {
+    // 1.9.0 縫口袋：自己的背包 +2 格（最多兩次）
+    if ((p.sewn ?? 0) >= SEW.max) return say(`口袋縫滿了（最多 ${SEW.max} 次）`), false;
+    pay(T, p, need);
+    p.sewn = (p.sewn ?? 0) + 1;
+    p.pocketBonus = (p.pocketBonus ?? 0) + SEW.slots;
+    world.events.push({ type: 'tcraft', id: p.id, r });
+    return true;
+  }
   // 要拿一把近戰武器來改：先用背包裡的，沒有才用手上的（身上的詞條跟著不見）
   if (rec.need.item) {
     const i = p.inv.findIndex((it) => it.id === rec.need.item);

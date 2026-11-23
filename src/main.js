@@ -2354,7 +2354,7 @@ function runAutotest() {
       }
     }
     // walk=0：站在原地不走（靶場試槍用）；tx、ty：瞄準地圖上的這一格；secure=1：安全包裡放一件東西
-    const lineup = params.get('lineup') === '1' || params.get('lineup') === 'enemies' || params.get('lineup') === 'sniper' || params.get('walk') === '0';
+    const lineup = params.get('lineup') === '1' || params.get('lineup') === 'enemies' || params.get('lineup') === 'sniper' || params.get('walk') === '0' || params.get('tbench') === '1'; // 1.9.0 tbench：站在工作台旁邊不要走開（不然工作台的畫面自己關掉）
     if (params.get('secure') === '1') (p.secure ??= []).push(makeItem(world, 'loot_goldbar', 2));
     // 殭屍模式（map=asylum）：zround=第幾回合（先跑 zsec 秒讓殭屍走過來；玩家不會死）、zbox=1 神秘箱轉出一把槍、zpts=分數
     // mates=數字：合作模式，旁邊站幾個隊友（看每個人的顏色、左上角的隊友欄；第二個倒地、第三個血很少）
@@ -2420,6 +2420,15 @@ function runAutotest() {
       });
       p.angle = p.pangle = 0;
       fight = { kind: params.get('tfight'), aim: { x: zs[0].x, y: zs[0].y } };
+    }
+    // 1.9.0 tvest=vest_work（或 vest_tactical）：穿上背心、背包裡再放另一件；tsewn=1～2：縫過幾次口袋
+    if (world.zm?.train && ITEMS[params.get('tvest')]?.cat === 'armor' && ITEMS[params.get('tvest')].cls === 0) {
+      p.armor = makeItem(world, params.get('tvest'));
+      p.inv.push(makeItem(world, params.get('tvest') === 'vest_work' ? 'vest_tactical' : 'vest_work'));
+    }
+    if (world.zm?.train && params.has('tsewn')) {
+      p.sewn = Math.max(0, Math.min(2, num('tsewn', 0)));
+      p.pocketBonus = (p.pocketBonus ?? 0) + p.sewn * 2;
     }
     if (world.zm?.train && params.get('tbench') === '1') {
       p.x = 17;

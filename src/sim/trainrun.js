@@ -5,12 +5,12 @@ import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
 import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
-import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN } from '../data/trainmelee.js';
+import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN, SEW } from '../data/trainmelee.js';
 import { lootTick, inTrain } from './trainloot.js';
 import { eventChoice, optionOk, startBonusVote } from './trainevent.js';
 import { passOut, cleanPass, fuelMul } from './trainpass.js';
 import { storeOut, attachCar } from './traincars.js';
-import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles } from '../data/trainmeta.js';
+import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles, talentStats } from '../data/trainmeta.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -330,7 +330,7 @@ export function personOf(p) {
   const inv = L ? p.inv.filter((it) => it.uid !== L.ammo) : p.inv;
   return {
     dead: Boolean(p.dead || p.downed), hp: p.hp, weapons, melee: p.melee, armor: p.armor, helmet: p.helmet, backpack: p.backpack,
-    inv, secure: p.secure ?? [], zkills: p.zkills ?? 0, bleeding: Boolean(p.bleeding), fracture: p.fracture ?? null, lastGun: p.lastGun ?? null,
+    inv, secure: p.secure ?? [], zkills: p.zkills ?? 0, bleeding: Boolean(p.bleeding), fracture: p.fracture ?? null, lastGun: p.lastGun ?? null, sewn: p.sewn ?? 0, // 1.9.0 縫過幾次口袋
   };
 }
 
@@ -353,6 +353,9 @@ export function applyPerson(world, p, g, wake = false) {
   for (const it of items) it.uid = world.nextUid++;
   Object.assign(p, { weapons: g.weapons, melee: g.melee, armor: g.armor, helmet: g.helmet, backpack: g.backpack, inv: g.inv, secure: g.secure ?? [], zkills: g.zkills, bleeding: g.bleeding, fracture: g.fracture, lastGun: g.lastGun ?? null });
   p.slot = p.weapons[0] ? 0 : p.weapons[1] ? 1 : p.melee ? 2 : 0;
+  // 1.9.0 縫過的口袋（天賦的格子照 applyTalents 算過的）
+  p.sewn = Number.isInteger(g.sewn) ? Math.max(0, Math.min(SEW.max, g.sewn)) : 0;
+  p.pocketBonus = talentStats(p.tal).slots + p.sewn * SEW.slots;
   if (g.dead && !wake) Object.assign(p, { hp: 0, dead: true, deathTime: world.time, deathAngle: p.angle });
   else if (g.dead) Object.assign(p, { hp: Math.max(1, Math.round(p.maxHp * TM.reviveHp)), bleeding: false });
   else p.hp = Math.max(1, Math.min(p.maxHp, g.hp));
@@ -476,8 +479,8 @@ function restChoice(world, c) {
 }
 
 // 獎勵的種類（連線送的是第幾個）
-export const REWARD_KINDS = ['ammo', 'bandage', 'wood', 'fuel', 'splint', 'bigammo', 'firstaid', 'adrenaline', 'frag', 'rifle', 'hike', 'milbag']; // 1.0.0 背包（新的加在後面）
-const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline', frag: 'throw_frag', rifle: 'rifle_556', hike: 'bag_hiking', milbag: 'bag_military' };
+export const REWARD_KINDS = ['ammo', 'bandage', 'wood', 'fuel', 'splint', 'bigammo', 'firstaid', 'adrenaline', 'frag', 'rifle', 'hike', 'milbag', 'tvest']; // 1.0.0 背包（新的加在後面）；1.9.0 戰術背心
+const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline', frag: 'throw_frag', rifle: 'rifle_556', hike: 'bag_hiking', milbag: 'bag_military', tvest: 'vest_tactical' };
 
 function weighted(rng, pool) {
   let x = rng.float() * pool.reduce((s, [, w]) => s + w, 0);

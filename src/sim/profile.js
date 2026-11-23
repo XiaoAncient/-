@@ -18,7 +18,7 @@ import { cleanTal, cleanLocos, cleanFog, cleanUps } from '../data/trainmeta.js';
 export const SAVE_VERSION = 1;
 
 // 靶子能穿的防彈衣（照等級排）：沒有、1～6 級
-export const RANGE_ARMORS = [null, ...Object.keys(ITEMS).filter((id) => ITEMS[id].cat === 'armor').sort((a, b) => ITEMS[a].cls - ITEMS[b].cls)];
+export const RANGE_ARMORS = [null, ...Object.keys(ITEMS).filter((id) => ITEMS[id].cat === 'armor' && !ITEMS[id].zombieOnly).sort((a, b) => ITEMS[a].cls - ITEMS[b].cls)];
 // 0.61 拿掉了「靶場升級」（靶場直接有每一級的假人）：蓋過的存檔讀進來時退錢
 export const RANGE_REFUND = 3000;
 export const START_MONEY = 1500;

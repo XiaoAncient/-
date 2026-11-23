@@ -478,7 +478,8 @@ export class Hud {
     } else if (ev.type === 'tcraft' && ev.id === p.id) { // 0.89 工作台做好了（做好的近戰武器拿在手上）
       const r = RECIPES[ev.r];
       const id = r?.id;
-      this.toast(id ? `做好了：${ITEMS[id].name}${r.n > 1 ? ` ×${r.n}` : ''}${MELEE[id] ? '（拿在手上了，按 3 換近戰武器）' : WEAPONS[id] ? '（在背包裡，還沒裝子彈）' : ''}` : '做好了', '#9ad08a', 2.5);
+      if (r?.sew) this.toast(`縫好了：背包 +2 格（每個人最多縫兩次）`, '#9ad08a', 2.5); // 1.9.0
+      else this.toast(id ? `做好了：${ITEMS[id].name}${r.n > 1 ? ` ×${r.n}` : ''}${MELEE[id] ? '（拿在手上了，按 3 換近戰武器）' : WEAPONS[id] ? '（在背包裡，還沒裝子彈）' : ''}` : '做好了', '#9ad08a', 2.5);
     } else if (ev.type === 'taffix' && ev.id === p.id && AFFIXES[TAFFIX_KEYS[ev.k]]) this.toast(`${ev.off ? '拿掉了' : '加上了'}詞條【${AFFIXES[TAFFIX_KEYS[ev.k]].name}】`, '#9ad08a', 2.5);
     else if (ev.type === 'tleft') this.toast(ev.id === p.id ? '你被丟在站上了：下一站在床上醒來（東西還在身上）' : `${world.byId.get(ev.id)?.name ?? '隊友'}被丟在站上了（下一站醒來）`, '#ff7a60', 5);
     else if (ev.type === 'tevent' && ev.e === START_EVENT && START_BONUS.pool[ev.c]) this.toast(`${ev.u ? '大家都選' : '抽籤決定'}：${START_BONUS.pool[ev.c].label}（${START_BONUS.pool[ev.c].desc}）　第一波快來了！`, '#f0c070', 5); // 0.95 出發獎勵

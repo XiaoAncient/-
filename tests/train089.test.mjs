@@ -275,7 +275,7 @@ test('新的近戰武器：火車模式才有（搜打撤的箱子沒有、帶�
     assert.ok(d.noPool && d.zombieOnly, id);
     assert.equal(ITEMS[id].cat, 'melee');
   }
-  for (const r of RECIPES) assert.ok(ITEMS[r.id], r.id);
+  for (const r of RECIPES) assert.ok(r.sew || ITEMS[r.id], r.id); // 1.9.0 縫口袋不是東西
 });
 
 test('殭屍打人：火車模式只有五分之一（Boss、爆屍爆炸也是）；自己的手榴彈照舊；一般的殭屍模式照舊', async () => {

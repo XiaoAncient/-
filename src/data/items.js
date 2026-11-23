@@ -389,6 +389,9 @@ export const MELEE = {
 
 // 護甲、頭盔、背包。cls：護甲等級　dur：耐久　slots：背包增加的格數
 export const GEAR = {
+  // 1.9.0 火車模式的背心（只加格子，不擋子彈：耐久 0，打中的時候跳過）
+  vest_work: { name: '工作背心', cat: 'armor', rarity: 'uncommon', cls: 0, dur: 0, pouch: 3, value: 200, noPool: true, zombieOnly: true, desc: '口袋很多的帆布背心：背包 +3 格。不擋子彈。' },
+  vest_tactical: { name: '戰術背心', cat: 'armor', rarity: 'rare', cls: 0, dur: 0, pouch: 5, value: 800, noPool: true, zombieOnly: true, desc: '一排一排的彈匣袋、雜物袋：背包 +5 格。不擋子彈。' },
   armor_cloth: { name: '布質防刺背心', cat: 'armor', rarity: 'common', cls: 1, dur: 30, pouch: 1, value: 250, desc: '擋得住刀，擋不太住子彈。前面有 1 個小口袋。' },
   armor_police: { name: '警用防彈衣', cat: 'armor', rarity: 'uncommon', cls: 2, dur: 50, pouch: 2, value: 900, desc: '擋得住手槍彈。有 2 個插袋。' },
   armor_military: { name: '軍用防彈衣', cat: 'armor', rarity: 'rare', cls: 3, dur: 60, pouch: 2, value: 2600, desc: '插板式，擋得住步槍彈。有 2 個插袋。' },

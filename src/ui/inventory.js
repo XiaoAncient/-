@@ -93,6 +93,8 @@ export function describe(it, train = false) {
     if (d.train) lines.push(tmFeelText(it.id)); // 0.93 火車模式的近戰：輕重、重擊
   } else if (d.cat === 'ammo') {
     lines.push(`口徑 ${CALIBER_NAME[d.caliber]}${train ? '' : `　穿甲 ${d.pen} 級`}${d.dmgMul !== 1 ? `　傷害 ×${d.dmgMul}` : ''}`); // 1.1.1 火車模式：殭屍的護甲不看穿甲
+  } else if (d.cat === 'armor' && d.cls === 0) {
+    lines.push(`背心：背包 +${d.pouch} 格（不擋子彈；穿在背心那一格）`); // 1.9.0
   } else if (d.cat === 'armor' || d.cat === 'helmet') {
     lines.push(`護甲 ${d.cls} 級　耐久 ${Math.ceil(it.dur ?? d.dur)}/${it.max ?? d.dur}`);
     if (d.speedMul) lines.push(`移動速度 ×${Math.round(armorSpeedMul(it) * 100) / 100}`);
@@ -322,7 +324,8 @@ export class InventoryUI {
     this.hideTip(); // 內容變了，舊的說明可能已經不對
     const train = Boolean(this.world?.zm?.train); // 1.1.1 火車模式：沒有防彈衣、頭盔、安全包
     E.equip.replaceChildren(
-      ...SLOTS.filter(([k]) => !train || (k !== 'armor' && k !== 'helmet')).map(([k, label]) => {
+      ...SLOTS.filter(([k]) => !train || k !== 'helmet').map(([k, label0]) => {
+        const label = train && k === 'armor' ? '背心' : label0; // 1.9.0 火車模式：防彈衣那一格放背心
         const box = el('div', 'slot');
         box.dataset.slot = k; // 拖曳時用來找放到哪一格
         const it = slotItem(p, k);

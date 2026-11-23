@@ -227,6 +227,7 @@ function applyMe(world, me) {
   p.stamina = num(me.st, p.stamina);
   p.staminaMax = Math.max(1, Math.min(60, num(me.sx, p.staminaMax ?? PLAYER.staminaMax)));
   p.pocketBonus = Math.max(0, Math.min(20, int(me.pk, 0)));
+  p.sewn = Math.max(0, Math.min(2, int(me.sw, 0))); // 1.9.0 縫過幾次口袋
   p.secureBonus = Math.max(0, Math.min(SECURE_MAX - SECURE_BASE, int(me.sb, 0)));
   p.exhausted = me.ex === true;
   p.crouching = me.cr === true;

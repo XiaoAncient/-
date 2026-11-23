@@ -61,7 +61,7 @@ test('天賦加在身上：生命上限、體力上限、背包的格數、搜�
   assert.equal(p.staminaMax, 7.8);
   assert.equal(p.stamina, 7.8);
   assert.equal(p.pocketBonus, 3);
-  assert.equal(capacity(p), BASE_SLOTS + 3 + ITEMS.bag_small.slots, '小背包 +6、天賦 +3');
+  assert.equal(capacity(p), BASE_SLOTS + 3, '1.9.0 沒有背包、天賦 +3');
   assert.equal(p.searchMul, 1.3);
   const none = trainWorld(undefined).player;
   assert.equal(none.maxHp, PLAYER.hp);
@@ -210,6 +210,10 @@ test('火車模式換上撿到的背包（背包操作照樣送給房主）：�
   p.inv.push(bag);
   applyAction(w, p, { op: 'equip', uid: bag.uid });
   assert.equal(p.backpack.id, 'bag_hiking');
-  assert.equal(capacity(p), before - ITEMS.bag_small.slots + ITEMS.bag_hiking.slots);
-  assert.ok(p.inv.some((it) => it.id === 'bag_small'), '舊的小背包放回背包裡');
+  assert.equal(capacity(p), before + ITEMS.bag_hiking.slots, '1.9.0 開局沒有背包');
+  const mil = makeItem(w, 'bag_military', 1);
+  p.inv.push(mil);
+  applyAction(w, p, { op: 'equip', uid: mil.uid });
+  assert.equal(capacity(p), before + ITEMS.bag_military.slots);
+  assert.ok(p.inv.some((it) => it.id === 'bag_hiking'), '舊的登山背包放回背包裡');
 });

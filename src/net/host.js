@@ -926,7 +926,7 @@ export class GameHost {
   encodeMe(sess, p) {
     const me = {
       ...encodeEntity(p, this.world.time),
-      hp: r3(p.hp), mh: p.maxHp, st: r3(p.stamina), sx: p.staminaMax, pk: p.pocketBonus, sb: p.secureBonus, ex: p.exhausted, cr: p.crouching, sp: p.sprinting, am: p.aiming,
+      hp: r3(p.hp), mh: p.maxHp, st: r3(p.stamina), sx: p.staminaMax, pk: p.pocketBonus, sw: p.sewn ?? 0, sb: p.secureBonus, ex: p.exhausted, cr: p.crouching, sp: p.sprinting, am: p.aiming,
       sl: p.slot, rl: r3(p.reloadT), bl: p.bleeding, bm: r3(p.bloom), mv: Boolean(p.moving), fc: r3(p.fireCd),
       us: p.using ? { uid: p.using.uid, id: p.using.id, t: r3(p.using.t), total: p.using.total } : null,
       rg: p.regen ? 1 : 0, lt: p.looting, et: r3(p.extractT), ei: p.extractId, res: p.result,

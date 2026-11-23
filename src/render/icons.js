@@ -252,7 +252,7 @@ function ammoIcon(id) {
   });
 }
 
-const VEST = { armor_cloth: '#6a6a60', armor_police: '#2e3a52', armor_military: '#4b5a34', armor_heavy: '#2e302e', armor_assault: '#5a5040', armor_juggernaut: '#1e2024' };
+const VEST = { vest_work: '#8a7448', vest_tactical: '#4a5838', armor_cloth: '#6a6a60', armor_police: '#2e3a52', armor_military: '#4b5a34', armor_heavy: '#2e302e', armor_assault: '#5a5040', armor_juggernaut: '#1e2024' };
 const HELMET = { helmet_hard: '#c9a23a', helmet_police: '#2e3a52', helmet_military: '#4b5a34', helmet_visor: '#2a2c30' };
 const BAG = { bag_small: '#6a4a2e', bag_hiking: '#a8452e', bag_military: '#4b5a34', bag_gold: '#c89a2a' };
 
@@ -263,6 +263,12 @@ function gearIcon(id) {
       R(p, 3, 3, 10, 11, VEST[id]);
       clear(p, 6, 3, 4, 2);
       R(p, 4, 9, 8, 1, id === 'armor_police' ? '#c8c8c8' : '#1f231c');
+      if (g.cls === 0) { // 1.9.0 背心：口袋
+        R(p, 4, 6, 3, 2, '#2a2418');
+        R(p, 9, 6, 3, 2, '#2a2418');
+        R(p, 4, 11, 3, 2, '#2a2418');
+        R(p, 9, 11, 3, 2, '#2a2418');
+      }
       if (g.cls >= 3) {
         R(p, 4, 11, 3, 2, '#1f231c');
         R(p, 9, 11, 3, 2, '#1f231c');
