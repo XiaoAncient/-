@@ -1,6 +1,7 @@
 import { BOILER, DEPOT, boilerMax, layOf, trainLay, turretSpots } from '../data/train.js';
 import { bedUse, isMedBed } from './traincars.js';
-import { mileArrive } from './trainrun.js';
+import { mileArrive, legArrive, addStack } from './trainrun.js';
+import { TMAT_WEIGHT } from '../data/trainmelee.js';
 import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
 import { PASS } from '../data/trainpass.js';
@@ -28,7 +29,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR } from '../data/train.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
@@ -384,6 +385,7 @@ export function setupZombies(world, gen = null, run = null) {
   };
   if (train) placeTrainTurret(world, world.zm.train.run.turret); // 0.80 平車上的砲塔（跟著火車走）
   if (train) placeTrainTurret(world, world.zm.train.run.turret2, 1); // 0.99 裝甲車廂的砲塔（沒掛裝甲車廂：放不了）
+  if (train && world.zm.train.exit) world.map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR); // 1.12.0 精英站、終點站：生活車廂的門打得開（房主、加入的人都在這裡放：打完一段才加入的也一樣）
   if (!train) world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
   else if (world.zm.train.phase === 'drive') {
     // 0.78 開車：一開車殭屍就追過來（強度照第幾欄）
@@ -431,6 +433,7 @@ function trainState(world, gen, run) {
     ...(trade ? { shop: tradeState(world.seed) } : {}),
     ...(station.type === 'event' ? { event: { e: pickEvent(world.seed, r), c: null, r: -1 } } : {}), // 0.82 事件
     ...(station.type === 'reward' ? { rwd: { k: station.reward, open: false } } : {}), // 1.8.0 獎勵關卡
+    ...(station.type === 'elite' || station.type === 'end' ? { exit: true } : {}), // 1.12.0 精英站、終點站：車門打得開（mapgen_train.js），下車把 Boss 引開
   };
 }
 
@@ -473,6 +476,7 @@ function trainBoss(world, type) {
   const pool = far.length ? far : list;
   const c = pool.length ? pool[zm.rng.int(0, pool.length - 1)] : { x: w.sx - 0.5, y: w.sy - 0.5 };
   const e = spawnHordeAt(world, type, w, c.x + 0.5, c.y + 0.5);
+  e.noDoors = false; // 1.12.0 Boss 會開車門（下車把它引開，它照樣追出來、追進去）
   const n = world.players.filter((p) => !p.result).length;
   const hp = Math.round(roundHp(zm.round) * (def.zboss === 'big' ? ELITE.endHpMul : ELITE.hpMul) * (1 + ELITE.perMate * (Math.max(1, n) - 1)) * (fogLv(T.run) >= 3 ? FOG.bossHp : 1)); // 1.2.0 霧濃度 3 級起血多兩成
   Object.assign(e, { zboss: def.zboss, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, groanT: 2 });
@@ -1034,6 +1038,7 @@ function tick(world, dt) {
   if (zm.over) return;
   if (zm.train && !zm.train.passIn) passArrive(world); // 0.94 到站：留在上一站的乘客、醫生看病、到了的下車給報酬
   if (zm.train && !zm.train.mileIn) mileArrive(world); // 0.96 里程：到站 +1
+  if (zm.train && !zm.train.legIn) legArrive(world); // 1.12.0 撐過這一段路：每個人選一個獎勵
   updateBox(world, dt);
   zm.insta = Math.max(0, zm.insta - dt);
   zm.double = Math.max(0, zm.double - dt);
@@ -1325,6 +1330,7 @@ function scoreEvents(world, ev0) {
       if (!t || !t.horde || !by || by.kind !== 'player') continue;
       lastHit.set(ev.id, ev);
       if (ev.tur && ev.fire) continue; // 火焰塔燒到的（一直在燒）：不算打中的分數，打死照算
+      if (world.zm.train && t.zboss) bossAggro(world, t, by); // 1.12.0 火車模式的 Boss：誰打它就追誰
       if (world.zm.train) continue; // 火車模式：沒有分數
       const k = `${ev.id}:${ev.by}`;
       if (!hitOnce.has(k)) {
@@ -1349,7 +1355,8 @@ function scoreEvents(world, ev0) {
       by.zkills = (by.zkills ?? 0) + 1;
       if (world.zm.train) {
         uniformDrop(world, t, at); // 0.90 穿制服的殭屍：偶爾掉一點子彈
-        continue; // 火車模式：沒有分數、掉落道具
+        trainDrop(world, t, at); // 1.12.0 零件、木板、布、材料、砲塔彈藥、繃帶（走過去就撿到）
+        continue; // 火車模式：沒有分數
       }
       maybeDrop(world, at.x, at.y); // 死在窗外：掉在窗戶裡面（不然撿不到）
       const h = lastHit.get(ev.id);
@@ -1457,6 +1464,81 @@ function uniformDrop(world, t, at) {
   dropToGround(world, at.x, at.y, it);
 }
 
+// 1.12.0 火車模式：打死殭屍掉東西（TDROP 每一種分開擲）。掉在 at（死在窗外的：窗戶裡面）；
+//   搜刮站、車站在外面晃的（看不到的、下車追人的）掉在死掉的地方
+function trainDrop(world, t, at) {
+  const zm = world.zm;
+  const out = (t.blind || t.hunt) && !world.map.isSolid(Math.floor(t.x), Math.floor(t.y));
+  const x0 = out ? t.x : at.x;
+  const y0 = out ? t.y : at.y;
+  let k = 0;
+  for (const [kind, chance, n] of TDROP.table) {
+    if (zm.rng.float() >= chance) continue;
+    // 好幾樣：排開一點（不疊在一起），擋住了就放在原地
+    const a = k * 2.2 + zm.rng.range(0, 0.6);
+    const r = k ? 0.35 : 0;
+    const x = world.map.isSolid(Math.floor(x0 + Math.cos(a) * r), Math.floor(y0 + Math.sin(a) * r)) ? x0 : x0 + Math.cos(a) * r;
+    const y = x === x0 ? y0 : y0 + Math.sin(a) * r;
+    k++;
+    const d = { kind: `t${kind}`, x, y, t: TDROP.life, n: zm.rng.int(n[0], n[1]) };
+    if (kind === 'mat') d.mat = weightedKey(zm.rng, TMAT_WEIGHT);
+    zm.drops.push(d);
+    while (zm.drops.filter((q) => TDROP_KINDS.includes(q.kind)).length > TDROP.max) zm.drops.splice(zm.drops.findIndex((q) => TDROP_KINDS.includes(q.kind)), 1); // 太多了：最舊的先不見
+    world.events.push({ type: 'zdrop', kind: d.kind, x, y, quiet: true });
+  }
+}
+function weightedKey(rng, pool) {
+  let x = rng.float() * pool.reduce((s, [, w]) => s + w, 0);
+  for (const [k, w] of pool) if ((x -= w) < 0) return k;
+  return pool[pool.length - 1][0];
+}
+
+// 1.12.0 撿到火車模式的掉落：零件、木板、砲塔彈藥箱、材料進全隊；布、繃帶放進撿的人的背包（滿了放腳邊）
+function pickTrainDrop(world, d, by) {
+  const T = world.zm.train;
+  const n = Math.max(1, d.n ?? 1);
+  if (d.kind === 'tparts') T.run.parts = (T.run.parts ?? 0) + n;
+  else if (d.kind === 'ttammo') T.run.tammo = (T.run.tammo ?? 0) + n;
+  else if (d.kind === 'twood') {
+    T.wood += n;
+    T.run.wood = T.wood;
+  } else if (d.kind === 'tmat') {
+    T.run.mats ??= {};
+    const k = d.mat ?? TMAT_WEIGHT[0][0];
+    T.run.mats[k] = (T.run.mats[k] ?? 0) + n;
+  } else if (d.kind === 'tcloth') addStack(world, by, 'loot_cloth', n);
+  else if (d.kind === 'tband') addStack(world, by, 'med_bandage', n);
+  world.events.push({ type: 'tloot', id: by.id, k: TDROP_KINDS.indexOf(d.kind), n, x: d.x, y: d.y, ...(d.mat ? { m: d.mat } : {}) });
+}
+
+// 1.12.0 火車模式的 Boss：誰打它就追誰（hold 秒內不換人；被追的人再打一下就繼續追他）
+function bossAggro(world, t, by) {
+  const cur = world.byId.get(t.aggroId);
+  const ok = cur && standing(cur);
+  if (ok && cur.id === by.id) {
+    t.aggroHit = world.time;
+    return;
+  }
+  if (ok && world.time - (t.aggroAt ?? -99) < TBOSS.hold) return;
+  t.aggroId = by.id;
+  t.aggroAt = world.time;
+  t.aggroHit = world.time;
+}
+// Boss 要追的人：打它的人（還站著、forget 秒內打過）；沒有：最近的人
+function bossTarget(world, e) {
+  const q = world.byId.get(e.aggroId);
+  if (q && standing(q) && world.time - (e.aggroHit ?? -99) < TBOSS.forget) return q;
+  return null;
+}
+// 精英站、終點站（車門打得開）：Boss 在外面往窗戶走的時候，車外 see 格內有人（或打它的人在車外）就去追他（會開門）
+function bossOut(world, e) {
+  if (e.zstate !== 'out' && e.zstate !== 'tear') return;
+  const tgt = bossTarget(world, e);
+  const near = world.players.some((q) => standing(q) && !inTrain(q, world) && Math.hypot(q.x - e.x, q.y - e.y) < TBOSS.see);
+  if (!near && !(tgt && !inTrain(tgt, world))) return;
+  Object.assign(e, { zstate: 'in', hunt: true, bite: null, tearT: 0, state: 'idle', goal: null, path: null, prog: { x: e.x, y: e.y, t: world.time } });
+}
+
 // 在 (x, y) 出一隻往窗戶 w 走的殭屍（S：特殊回合的倍率）。0.78 火車模式開車的時候也用（traindrive.js）
 export function spawnHordeAt(world, type, w, sx, sy, S = null) {
   const zm = world.zm;
@@ -1470,6 +1552,7 @@ export function spawnHordeAt(world, type, w, sx, sy, S = null) {
   });
   traits(e, type);
   e.speed = e.baseSpeed = Math.min(S?.maxSpeed ?? Infinity, speedFor(type, zm.rng, zm.round) * (S?.speed ?? 1)); // 爆屍回合：走得比較快
+  if (zm.train) e.noDoors = true; // 1.12.0 火車模式：關著的車門擋得住（精英站、終點站的車門；Boss 另外算）
   return e;
 }
 
@@ -1815,7 +1898,8 @@ export function updateZombie(world, e, dt) {
   if (e.dead || e.despawn || !zm) return;
   if (zm.train && tmZombie(world, e, dt)) return;
   if (zm.train?.phase === 'drive' && driveZombie(world, e, dt)) return; // 0.78 火車模式開車：被踹下去的、追不上的被甩在後面
-  if (zm.train?.loot) lootZombie(world, e); // 0.79 搜刮站：車外有人就追他，大家都上車了就去拆窗戶
+  if (zm.train?.loot || zm.train?.exit) lootZombie(world, e); // 0.79 搜刮站：車外有人就追他，大家都上車了就去拆窗戶（1.12.0 精英站、終點站的車門打得開：也是）
+  if (zm.train?.exit && e.zboss) bossOut(world, e); // 1.12.0 Boss：車外有人就下來追（可以下車把它引開）
   const def = ENEMIES[e.type];
   // 0.89 被電擊棍、道釘大錘打暈，被打退愣住：停住（不能拆窗、不能咬、不能走）
   if (e.zstunUntil > world.time) {
@@ -1849,7 +1933,7 @@ export function updateZombie(world, e, dt) {
       return;
     }
     if (e.grab) return holdGrab(world, e, def, dt);
-    let t = nearestStanding(world, e);
+    let t = (zm.train && e.zboss && bossTarget(world, e)) || nearestStanding(world, e); // 1.12.0 火車模式的 Boss：追打它的人
     if (e.bbite && zm.train && hitBoiler(world, e, def, t, dt)) return; // 0.97.1 打鍋爐打到一半：先做完（不會中途撲、抓、吐）
     if (zm.sp === 'silent' && !e.zboss && !e.ot) listen(world, e); // 靜音回合：一直在聽（動作做到一半也聽得到）
     if (zm.sp === 'silent' && !e.zboss && !e.ot && busy(e)) {
@@ -1947,7 +2031,7 @@ function tear(world, e, def, w, d, dt) {
   const n = boardsAt(world.map.getBlock(w.x, w.y));
   if (n > 0) {
     e.tearT += dt;
-    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (w.steel ? BOILER.doorTear * (locoOf(zm.train?.run).door ?? 1) * (hasLup(zm.train?.run, 'armor') ? LOCO_UPS.armor.door : 1) : DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.96 駕駛室的鐵門拆得更慢；0.97 機廠升級過的窗戶（鐵網、鋼板）
+    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.97 機廠升級過的窗戶（鐵網、鋼板）；1.12.0 駕駛室的鐵門拿掉了
       e.tearT = 0;
       const left = Math.max(0, n - (def.tear ?? 1)); // 重屍一次拆兩片
       world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);
@@ -2020,7 +2104,7 @@ function decoyNear(world, e) {
 function nearestStanding(world, e) {
   let best = null;
   let bd = Infinity;
-  const outside = e.hunt && world.zm.train?.loot && !inTrain(e, world); // 0.84 審查：搜刮站追人的殭屍只追車外的人（追車上的人會卡在車外、或開門進來）
+  const outside = e.hunt && !e.zboss && (world.zm.train?.loot || world.zm.train?.exit) && !inTrain(e, world); // 0.84 審查：搜刮站追人的殭屍只追車外的人（追車上的人會卡在車外、或開門進來）；1.12.0 精英站、終點站也是（Boss 會開門，誰都追）
   for (const q of world.players) {
     if (!standing(q) || (outside && inTrain(q, world))) continue;
     const d = Math.hypot(q.x - e.x, q.y - e.y);
@@ -2435,6 +2519,7 @@ function updateTurrets(world, dt) {
     }
     if (k.broken) continue;
     if (k.train && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）
+    if (k.train && k.off) continue; // 1.12.0 關掉了（B）：不開火
     if (k.kind === 'flame') {
       updateFlame(world, k, owner, dt);
       continue;
@@ -2612,8 +2697,9 @@ function hitBoiler(world, e, def, t, dt) {
   }
   if (!T || T.run.boiler === undefined || e.bite || e.charge || e.grab || !onTrain(e, world) || e.zstate !== 'in') return false;
   if (e.noBoilerUntil > world.time) return false; // 0.97.1 走不到鍋爐：放棄一陣子（去咬人）
-  const rush = BOILER.rush.includes(e.type) || Boolean(e.zboss);
-  if (!rush && t && Math.hypot(t.x - e.x, t.y - e.y) <= BOILER.aggro) return false; // 附近有人：先咬人
+  const rush = BOILER.rush.includes(e.type); // 1.12.0 使用者：Boss 不直衝鍋爐了（擋不住），照人追
+  if (e.zboss && bossTarget(world, e)) return false; // 1.12.0 有人打它（forget 秒內）：多遠都追那個人（遠遠打一槍就引得走）
+  if (!rush && t && Math.hypot(t.x - e.x, t.y - e.y) <= (e.zboss ? TBOSS.aggro : BOILER.aggro)) return false; // 附近有人：先咬人（Boss：TBOSS.aggro 格內有人就追人）
   const bx = e.x;
   const by = e.y;
   const L = layOf(world);
@@ -2644,6 +2730,7 @@ function hitBoiler(world, e, def, t, dt) {
 export function hurtBoiler(world, d) {
   const T = world.zm.train;
   if (!T || world.zm.over || !(d > 0)) return;
+  d *= (locoOf(T.run).bdmg ?? 1) * (hasLup(T.run, 'armor') ? LOCO_UPS.armor.bdmg : 1); // 1.12.0 裝甲車頭、車頭裝甲：鍋爐少扣一點
   T.run.boiler = Math.max(0, (T.run.boiler ?? BOILER.hp) - d);
   if (world.time - (T.boilerWarn ?? -99) >= BOILER.warn || T.run.boiler <= 0) {
     T.boilerWarn = world.time;
@@ -2853,7 +2940,8 @@ function updateDrops(world, dt) {
     const by = world.players.find((p) => standing(p) && Math.hypot(p.x - d.x, p.y - d.y) <= 0.9);
     if (by) {
       zm.drops.splice(i, 1);
-      pickDrop(world, d.kind, by);
+      if (zm.train && TDROP_KINDS.includes(d.kind)) pickTrainDrop(world, d, by); // 1.12.0 火車模式的掉落
+      else pickDrop(world, d.kind, by);
     } else if (d.t <= 0) zm.drops.splice(i, 1);
   }
 }
@@ -2900,7 +2988,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => x === Math.floor(s.x) && y === Math.floor(s.y)) : -1;
   if (slot >= 0) { // 0.80 平車的砲塔座（0.99 裝甲車廂的是第 1 座）
     const k = trainTurret(world, slot);
-    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0 };
+    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0 };
   }
   if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床

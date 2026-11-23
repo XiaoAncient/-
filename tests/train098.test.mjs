@@ -71,8 +71,8 @@ test('地圖：64 格的站加寬、車廂的牆和門、兩扇窗、置物櫃�
   const extra = w.zm.windows.filter((q) => q.wi >= TRAIN_WINDOWS.length);
   assert.deepEqual([...new Set(extra.map((q) => q.side))].sort(), ['north', 'south']);
   assert.ok(extra.every((q) => q.x > c.x0 && q.x < c.x1 && w.map.getBlock(q.x, q.y) === B.BOARDS_6));
-  const steel = w.zm.windows.filter((q) => q.steel);
-  assert.ok(steel.length === 4 && steel.every((q) => q.x >= L.loco.x0 && q.x < L.boiler), '駕駛室的鐵門跟著車頭移');
+  assert.equal(w.zm.windows.filter((q) => q.steel).length, 0, '1.12.0 駕駛室沒有鐵門了');
+  for (const x of [L.loco.x0, L.loco.x0 + 1]) assert.equal(w.map.getBlock(x, TOP), B.WALL, '往前移的駕駛室上面是牆');
   assert.equal(w.map.getBlock(L.boiler, BOILER.y0), B.WALL, '鍋爐');
   assert.equal(w.map.getBlock(c.x0 + 7, TOP + 1), B.BED, '置物櫃');
   const k = lockerOf(w);

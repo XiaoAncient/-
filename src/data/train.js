@@ -37,9 +37,7 @@ export const TRAIN_WINDOWS = [
   { car: 'living', side: 'w', x: 10, y: TOP + 2 },
   { car: 'flat', side: 'n', x: 29, y: TOP },
   { car: 'flat', side: 's', x: 31, y: TOP + 5 },
-  // 0.96 駕駛室兩邊的鐵門（殭屍也拆得開，拆一片要 BOILER.doorTear 倍時間）
-  { car: 'loco', side: 'n', x: 43, y: TOP, steel: true },
-  { car: 'loco', side: 's', x: 43, y: TOP + 5, steel: true },
+  // 0.96 駕駛室兩邊原本有鐵門（殭屍拆得開）。1.12.0 使用者：拿掉，駕駛室只能從煤水車的走道進去
 ];
 
 // 生活車廂裡的擺設（擋路的格子；畫在 render/trainart.js）
@@ -99,10 +97,16 @@ export const ZOMBIE_SOURCES = {
 //   wood：一開始有幾片木板（全隊共用，補一片窗戶用一片）
 //   bleedFloor：流血流不死，生命最少剩這麼多（0.76.1；要止血還是要繃帶）
 //   zombieDmg：殭屍（Boss、爆屍爆炸、酸液、火彈也算）打玩家的傷害倍率（0.89：太難了，改成原本的五分之一；自己的手榴彈、汽油彈照舊）
+//   1.12.0 使用者：一開始的站三波改一波（一次多一點沒關係）：start 這一波幾隻（原本三波 8 + 10 + 12）
+//   crouch：蹲著走的速度（格／秒；走路 3.2，只慢一點；其他模式還是 1.6）
+//   bleed：流血（使用者：流 5 秒、每秒扣 1，時間到自己停；繃帶照樣止血、回血）
 export const TM = {
   waves: 3,
   diff: [2, 3, 4],
   count: [8, 10, 12],
+  start: 30,
+  crouch: 2.8,
+  bleed: { secs: 5, rate: 1 },
   arrive: 16, // 0.92 車站：進站引來的那一波（2 個人的數字）
   per: 0.25,
   first: 10,
@@ -115,14 +119,14 @@ export const TM = {
   maxPlayers: 5,
 };
 
-// 每個人一開始的東西：老舊手槍 + 45 發 9mm、生鏽小刀、繃帶 2、夾板 1（1.9.0 沒有背包）
+// 每個人一開始的東西：老舊手槍 + 45 發 9mm、生鏽小刀、繃帶 2（1.9.0 沒有背包；1.12.0 沒有骨折、夾板）
 // 1.1.1 火車模式的物品說明（搜打撤的說明寫到這個模式沒有的東西：商人一定有賣、藏匿點、安全屋的工作檯）
 export const TRAIN_DESC = {
-  med_splint: '把骨折的手腳固定好（腳、手一次都治好）。搜刮站的醫療櫃有，商人有時候有賣。',
-  loot_cloth: '洗過、曬乾的棉布。車上的工作台用兩塊做一個簡易繃帶（掛了醫療車廂只要一塊）。櫃子、木箱有，商人也有賣。',
+  loot_cloth: '洗過、曬乾的棉布。車上的工作台用兩塊做一個簡易繃帶（掛了醫療車廂只要一塊）。櫃子、木箱有，商人也有賣，打死殭屍偶爾掉。',
 };
 // 1.9.0 使用者：開局沒有背包（口袋 8 格），前期靠縫口袋、背心，撿到背包才大
-export const TRAIN_KIT = { gun: 'pistol_old', ammo: 45, melee: 'melee_knife', backpack: null, items: [['med_bandage', 2], ['med_splint', 1]] };
+// 1.12.0 使用者：拿掉夾板（火車模式不會骨折）：口袋 8 格，子彈、繃帶用掉 2 格，剩 6 格
+export const TRAIN_KIT = { gun: 'pistol_old', ammo: 45, melee: 'melee_knife', backpack: null, items: [['med_bandage', 2]] };
 
 // ---------- 0.77 一趟旅程（第 2 批）：路線圖、投票、換站、霧 ----------
 // 路線圖（像殺戮尖塔，橫著往右走）：cols 欄（第 0 欄是起點、最後一欄是終點站），中間每一欄 2～4 站
@@ -233,6 +237,8 @@ export function isNight(col, type, fog = 0) {
   return col % NIGHT.every === NIGHT.at && type !== 'end';
 }
 export const ELITE = { types: ['butcher', 'plague', 'summoner'], hpMul: 8, perMate: 0.5, parts: [20, 30], tammo: 1, endTypes: ['giant', 'stitch', 'burner', 'warden'], endHpMul: 10 };
+// 1.12.0 使用者：終點站（Boss）四波改兩波，殭屍總數不變（10 + 12 + 14 + 16 = 52 → 22 + 30）；diff：強幾級（照那一欄的 base 加；平均跟以前差不多）
+export const END_FIGHT = { diff: [1, 3], count: [22, 30] };
 
 // ---------- 0.81 商人（第 5 批）：流動商人的火車，用零件買東西 ----------
 //   goods：name 名字、price 幾個零件、n 幾個、stock 每一站有幾個 [最少, 最多]、item 放進背包的東西 / team 全隊的（fuel、wood、tammo）、always 一定有
@@ -245,7 +251,6 @@ export const TRADE = {
     { name: '12 號鹿彈 ×12', item: 'ammo_12g', n: 12, price: 8, stock: [1, 2] },
     { name: '5.56 子彈 ×15', item: 'ammo_556', n: 15, price: 10, stock: [1, 2] }, // 0.90 槓桿步槍一發 110：少一點
     { name: '繃帶', item: 'med_bandage', n: 1, price: 8, stock: [1, 3], always: true },
-    { name: '夾板', item: 'med_splint', n: 1, price: 8, stock: [1, 2] },
     { name: '急救包', item: 'med_firstaid', n: 1, price: 25, stock: [1, 1] },
     { name: '乾淨的布 ×2', item: 'loot_cloth', n: 2, price: 4, stock: [1, 3] },
     { name: '砲塔彈藥箱', team: 'tammo', n: 1, price: 25, stock: [1, 2], always: true },
@@ -334,8 +339,8 @@ export const TRAIN_LOOT = {
   //   1.2.1 使用者：再更稀有（大約剩三分之一：村子一趟大約 0.17 個登山背包）
   crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 22], ['loot_cloth', 5], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.25]] },
   cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 10], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5], ['bag_hiking', 0.2], ['vest_work', 0.8]] }, // 1.9.0 工作背心
-  // 醫療櫃：一個藥（三成是空的）
-  medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 55], ['med_splint', 25], ['med_firstaid', 15], ['med_adrenaline', 5]] },
+  // 醫療櫃：一個藥（三成是空的；1.12.0 沒有夾板了：繃帶 69%、急救包 23%、腎上腺素 8%）
+  medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 60], ['med_firstaid', 20], ['med_adrenaline', 7]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
   coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 6]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
   toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 4], ['melee', 10], ['frag', 3]] },
@@ -372,7 +377,25 @@ export const PARTS = { start: 30, win: [10, 14], bag: 8 }; // 0.89：近戰武�
 //   砲塔的子彈另外算（砲塔彈藥箱）：一箱 box 發（大約打倒 12～15 隻），砲塔裡最多 cap 發；站在旁邊按 E 裝一箱
 //   砲塔彈藥箱：搜刮站的箱子、守住一站 winBox 的機率（全隊的）
 //   等級、血、子彈都跟著火車到下一站
-export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 45, cap: 90, winBox: 0.3 };
+//   1.12.0 使用者：一箱多 15 發（45 → 60；最多裝兩箱：90 → 120）；看著砲塔按 B 開關（關著不開火，省子彈）
+export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 60, cap: 120, winBox: 0.3, switchRange: 2.2 };
+
+// 1.12.0 打死殭屍掉東西（使用者定的機率；每一種分開擲，一隻可能掉好幾種）：掉在死掉的地方（死在窗外的掉在窗戶裡面），走過去就撿到
+//   life：在地上留幾秒　k：連線送的種類（新的加在後面）
+//   parts 零件（全隊）、tammo 砲塔彈藥箱（全隊）、wood 木板（全隊）、cloth 乾淨的布（撿的人的背包）、mat 材料（全隊的材料庫，隨機一種）、band 繃帶（撿的人的背包）
+export const TDROP = {
+  life: 40,
+  max: 24,
+  table: [['parts', 0.5, [1, 2]], ['tammo', 0.03, [1, 1]], ['wood', 0.1, [1, 1]], ['cloth', 0.05, [1, 1]], ['mat', 0.04, [1, 1]], ['band', 0.01, [1, 1]]],
+};
+export const TDROP_KINDS = ['tparts', 'ttammo', 'twood', 'tcloth', 'tmat', 'tband'];
+export const TDROP_NAMES = { tparts: '零件', ttammo: '砲塔彈藥箱', twood: '木板', tcloth: '乾淨的布', tmat: '材料', tband: '繃帶' };
+
+// 1.12.0 Boss 戰（使用者：Boss 直衝鍋爐擋不住，要能周旋、下車引開）：
+//   Boss 不再直衝鍋爐：誰打它就追誰（hold 秒內不換人；forget 秒沒再打就照最近的人追）；aggro 格內有人就不去打鍋爐
+//   精英站、終點站：生活車廂右下角的車門打得開（E），可以下車把 Boss 引開；Boss 看到車外 see 格內有人就下來追（會開門）
+//   火車要等大家都回到車上才開
+export const TBOSS = { hold: 2.5, forget: 10, aggro: 14, see: 14 };
 
 // 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：按 E 打開製作畫面（0.89；配方、詞條在 data/trainmelee.js）
 
@@ -399,7 +422,9 @@ export const LINES = [
 
 // 0.77.1 獎勵畫面：守住一站之後，每個活著的人選一個（大家看得到誰選了什麼）
 //   第一個一定是子彈 ammo 發（手上那把槍的口徑）；第二個從 second 抽一種（繃帶，或給全隊的木板、燃料）；
-//   third 的機率多一個第三選項（從 thirdPool 抽：夾板、大盒子彈、急救包、腎上腺素）
+//   third 的機率多一個第三選項（從 thirdPool 抽：大盒子彈、急救包、腎上腺素…；1.12.0 拿掉夾板）
+//   1.12.0 使用者：選卡改成「每撐過一段路」（開到下一站）都能選；戰鬥站守住了只拿全隊的（燃料、木板、零件、材料），不再選卡
+//     精英站、終點站、霧區、屍潮：到站先不選，守住了（屍潮：一到站）照舊選（精英、終點站、霧區多稀有的）
 //   死掉的人不能選、沒有子彈：deadBandage 的機率醒來時身上多一個繃帶
 //   開車的時候還沒選的：自動拿子彈
 //   兩個人一段（大約 5 場）大約拿到：繃帶 3、夾板 1、急救包 0.75、腎上腺素 0.4（對得上企劃書的稀有度）
@@ -409,7 +434,7 @@ export const REWARD = {
   wood: 3, // 0.88.1：2 → 3
   fuel: 1,
   third: 0.3,
-  thirdPool: [['splint', 0.3], ['bigammo', 0.22], ['firstaid', 0.22], ['adrenaline', 0.12], ['frag', 0.14], ['hike', 0.02]], // 0.89 破片手榴彈；1.0.0 登山背包（1.2.1 再少：0.06 → 0.02）
+  thirdPool: [['bigammo', 0.22], ['firstaid', 0.22], ['adrenaline', 0.12], ['frag', 0.14], ['hike', 0.02]], // 0.89 破片手榴彈；1.0.0 登山背包（1.2.1 再少：0.06 → 0.02）
   elitePool: [['rifle', 0.25], ['bigammo', 0.25], ['firstaid', 0.25], ['frag', 0.25], ['milbag', 0.07], ['tvest', 0.15]], // 1.9.0 戰術背心；0.90 精英的站：一定有的第三個選項（5.56 突擊步槍）；1.0.0 軍用背包（1.2.1 再少：0.2 → 0.07）
   bigAmmo: [50, 70],
   deadBandage: 0.5,
@@ -438,11 +463,12 @@ export const MILE_KINDS = ['station', 'elite', 'boss', 'pass', 'clear']; // 連�
 export const MILE_NAMES = ['到站', '守住精英的站', '打倒 Boss', '乘客平安下車', '通關'];
 
 // 0.96 鍋爐（火車的命；2026-11-19 使用者的點子）：車頭駕駛室前面的鍋爐（爐門）。從平車沿著煤水車中間的走道走得到駕駛室。
-//   爬進車上的殭屍：aggro 格內有人就先咬人，不然走去打鍋爐（rush 的種類、Boss 一進來就直衝）；鍋爐打爛了這一趟就結束
+//   爬進車上的殭屍：aggro 格內有人就先咬人，不然走去打鍋爐（rush 的種類一進來就直衝；1.12.0 Boss 不直衝了，見 TBOSS）；鍋爐打爛了這一趟就結束
 //   x：鍋爐那一排格子（駕駛室的前面，y0～y1 行）　stand：殭屍站著打的地方（x）　dmg：殭屍打鍋爐的倍率
-//   repair：按住 E 修（每 every 秒花 parts 個零件、修 hp）　rest：休息站修回幾成　doorTear：駕駛室的鐵門拆一片要幾倍時間
+//   repair：按住 E 修（每 every 秒花 parts 個零件、修 hp）　rest：休息站修回幾成
 //   warn：被打的提示（每幾秒一次）
-export const BOILER = { hp: 600, x: 45, y0: TOP + 1, y1: TOP + 4, stand: 44.3, aggro: 4, rush: ['tank'], dmg: 1, repair: { every: 0.5, parts: 1, hp: 15 }, rest: 0.35, doorTear: 3, warn: 3 };
+//   1.12.0 駕駛室的鐵門拿掉了（只能從煤水車的走道進去）
+export const BOILER = { hp: 600, x: 45, y0: TOP + 1, y1: TOP + 4, stand: 44.3, aggro: 4, rush: ['tank'], dmg: 1, repair: { every: 0.5, parts: 1, hp: 15 }, rest: 0.35, warn: 3 };
 
 // 0.97 機廠（路線圖上的站，第 3 欄開始，大約 6%）：到站鍋爐修好、窗戶的木板補滿（免費）；用全隊的零件：
 //   窗戶按 E 升級：木板 → 鐵網 → 鋼板（cost 每一級的零件；tear 殭屍拆一片的時間倍率；駕駛室的鐵門另外算）
@@ -598,7 +624,7 @@ export function nightView(world, torch = false) {
 export const LOCO_UPS = {
   eco: { name: '省煤器', cost: 30, desc: '燃料少燒 15%', fuel: 0.85 },
   tender: { name: '煤水車擴充', cost: 25, desc: '燃料上限 +4（12 → 16）', cap: 4 },
-  armor: { name: '車頭裝甲', cost: 30, desc: '駕駛室的鐵門難拆 1.5 倍', door: 1.5 },
+  armor: { name: '車頭裝甲', cost: 30, desc: '鍋爐被殭屍打少兩成五', bdmg: 0.75 }, // 1.12.0 駕駛室的鐵門拿掉了：改成鍋爐少扣血
   catcher: { name: '排障器', cost: 20, desc: '快檔的時候樹枝打不掉木板' },
   lamp: { name: '探照大燈', cost: 20, desc: '晚上看得遠一點（多一成五）', night: 0.15 },
 };

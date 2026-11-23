@@ -72,13 +72,13 @@ test('火車模式的地圖：不在一般地圖的清單裡；窗戶 7 扇（14
   assert.deepEqual(trainWindowCells({ side: 'w', x: 3, y: 4 }), [{ x: 3, y: 4 }, { x: 3, y: 5 }]);
 });
 
-test('火車模式的開局：沒有神秘箱、陷阱、堵住的門、分數；每個人帶老舊手槍 + 45 發、生鏽小刀、繃帶 2、夾板 1（1.9.0 沒有背包）；會流血', () => {
+test('火車模式的開局：沒有神秘箱、陷阱、堵住的門、分數；每個人帶老舊手槍 + 45 發、生鏽小刀、繃帶 2（1.9.0 沒有背包；1.12.0 沒有夾板）；會流血', () => {
   const w = train(2);
   assert.equal(w.zm.box, null);
   assert.deepEqual(w.zm.traps, []);
   assert.deepEqual(w.zm.doors, []);
   const T = w.zm.train;
-  assert.deepEqual({ wave: T.wave, waves: T.waves, wood: T.wood, sources: T.sources, phase: T.phase }, { wave: 0, waves: TM.waves, wood: TM.wood, sources: ZOMBIE_SOURCES, phase: 'fight' });
+  assert.deepEqual({ wave: T.wave, waves: T.waves, wood: T.wood, sources: T.sources, phase: T.phase }, { wave: 0, waves: 1, wood: TM.wood, sources: ZOMBIE_SOURCES, phase: 'fight' }); // 1.12.0 一開始的站一波
   assert.equal(T.station.name, '林場站', '0.77：新的一趟從林場站開始');
   assert.equal(w.zm.state, 'pre');
   assert.equal(w.zm.timer, TM.first);
@@ -89,10 +89,10 @@ test('火車模式的開局：沒有神秘箱、陷阱、堵住的門、分數�
     const n = (id) => p.inv.filter((it) => it.id === id).reduce((s, it) => s + it.n, 0);
     assert.equal(n('ammo_9mm'), 45);
     assert.equal(n('med_bandage'), 2);
-    assert.equal(n('med_splint'), 1);
+    assert.equal(n('med_splint'), 0, '1.12.0 沒有夾板');
     assert.equal(n('throw_frag'), 0, '沒有手榴彈');
     assert.equal(p.pts, 0);
-    assert.equal(p.canBleed, true, '火車模式有流血、骨折（繃帶、夾板用得到）');
+    assert.equal(p.canBleed, true, '火車模式有流血（繃帶用得到）');
     assert.ok(TRAIN_SPAWNS.some((s) => Math.hypot(s.x + 0.5 - p.x, s.y + 0.5 - p.y) < 0.01), '出生在生活車廂裡');
   }
   // 殭屍模式照舊
@@ -127,7 +127,7 @@ test('火車模式的波數：每一波幾隻（2 個人 8、10、12，一共 30
   assert.ok(w.zm.windows.some((z) => boardsAt(w.map.getBlock(z.x, z.y)) < 6), '有窗戶被拆了');
 });
 
-test('火車模式：撐過三波就守住了這一站（0.77：接著投票選下一站，不會結束）；全隊倒下就結束；沒有掉落道具、分數', () => {
+test('火車模式：撐過那一波就守住了這一站（1.12.0 第一站一波 30 隻；0.77：接著投票選下一站，不會結束）；全隊倒下就結束；沒有殭屍模式的掉落道具、分數', () => {
   const w = train(2, 9);
   const seen = [];
   let killed = 0;
@@ -142,13 +142,13 @@ test('火車模式：撐過三波就守住了這一站（0.77：接著投票選�
     const tag = `${w.zm.train.wave}:${w.zm.state}`;
     if (seen[seen.length - 1] !== tag) seen.push(tag);
   }
-  assert.deepEqual(seen, ['0:pre', '1:active', '1:break', '2:active', '2:break', '3:active', '3:calm']);
+  assert.deepEqual(seen, ['0:pre', '1:active', '1:calm']);
   assert.equal(w.zm.over, null, '不會結束');
   assert.equal(w.zm.train.phase, 'route', '接著投票選下一站');
   for (const p of w.players) assert.equal(p.result, null);
   assert.equal(killed, 30, '一站 30 隻（2 個人）');
   assert.equal(w.players[0].pts, 0, '沒有分數');
-  assert.equal(w.zm.drops.length, 0, '沒有掉落道具');
+  assert.ok(w.zm.drops.every((d) => d.kind[0] === 't'), '沒有殭屍模式的掉落道具（1.12.0 火車模式的零件、木板…照掉）');
   // 打死殭屍：算殺了幾隻，沒有分數（這一步的事件）
   const k = train(1, 4);
   const e0 = k.events.length;
@@ -276,16 +276,16 @@ test('火車模式的連線：房主送第幾波、一共幾波、木板；加�
   b.say({ t: 'ready', on: true });
   tick();
   a.say({ t: 'start' });
-  room.world.zm.train.wave = 2;
+  room.world.zm.train.wave = 1;
   room.world.zm.train.wood = 5;
   room.world.zm.state = 'active';
   const sess = a.link.sess;
   const snap = room.snapshot(sess, [], []);
-  assert.deepEqual(snap.zm.tn.slice(0, 3), [2, 3, 5]);
+  assert.deepEqual(snap.zm.tn.slice(0, 3), [1, 1, 5]); // 1.12.0 第一站一波
   assert.equal(snap.zm.b[0], 0, '沒有神秘箱也送得出去');
   const mirror = createMirror(room.seed, sess.id, TRAIN_MAP);
   applySnapshot(mirror, snap);
-  assert.equal(mirror.zm.train.wave, 2);
+  assert.equal(mirror.zm.train.wave, 1);
   assert.equal(mirror.zm.train.wood, 5);
   assert.equal(mirror.zm.box, null);
   assert.deepEqual(mirror.zm.traps, []);
@@ -360,7 +360,7 @@ test('0.76.1 火車模式：流血流不死，最少剩 10 生命（還在流血
   assert.equal(q.dead, true, '搜打撤照舊會流血流死');
 });
 
-test('審查後：火車模式會骨折（夾板用得到；被咬的機率砍半），殭屍模式照舊不會', () => {
+test('1.12.0 火車模式不會骨折了（使用者：拿掉夾板），殭屍模式照舊不會', () => {
   const zombieBite = { name: '咬', rarity: 'common' };
   const count = (map) => {
     const w = createWorld(13, null, { map, players: 1 });
@@ -375,7 +375,6 @@ test('審查後：火車模式會骨折（夾板用得到；被咬的機率砍�
     }
     return n;
   };
-  const t = count(TRAIN_MAP);
-  assert.ok(t > 5 && t < 45, `火車模式 200 口裡大約 1 成會骨折（${t}）`);
+  assert.equal(count(TRAIN_MAP), 0, '火車模式不會骨折');
   assert.equal(count('asylum'), 0, '殭屍模式不會骨折');
 });

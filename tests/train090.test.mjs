@@ -45,7 +45,8 @@ test('子彈卡：照拿著的槍換算（9mm 一樣、12 號、槓桿步槍、�
   p.weapons[1] = makeItem(w, 'shotgun_double');
   p.slot = 2;
   assert.equal(ammoCard(p, 30).ammo, 'ammo_12g');
-  // 選了：拿到換算過的數量
+  // 選了：拿到換算過的數量（1.12.0 一般的站守住了不選卡：用屍潮的站）
+  w.zm.train.station = { ...w.zm.train.station, type: 'horde' };
   stationWin(w);
   const T = w.zm.train;
   T.phase = 'route';

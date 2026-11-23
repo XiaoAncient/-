@@ -698,7 +698,10 @@ export class Sound {
       else if (ev.type === 'zdoor') this.buyDoor(world, ev, p);
       else if (ev.type === 'zperk' && ev.id === p.id) this.drink();
       else if (ev.type === 'zpower') this.powerOn();
+      else if (ev.type === 'zdrop' && ev.quiet) this.tdropAppear(world, ev, p); // 1.12.0 火車模式的掉落：小小一聲
       else if (ev.type === 'zdrop') this.dropAppear(world, ev, p);
+      else if (ev.type === 'tloot' && ev.id === p.id) this.tlootPick(); // 1.12.0 撿到殭屍掉的
+      else if (ev.type === 'tturretOff') this.lampClick(ev.on); // 1.12.0 砲塔的開關
       else if (ev.type === 'zpickup') this.pickupJingle(ev.kind);
       else if (ev.type === 'zdog') this.dogSpawn(world, ev, p);
       else if (ev.type === 'zspit') this.spitHork(world, ev, p);
@@ -1911,6 +1914,18 @@ export class Sound {
     const s = this.spatial(world, ev.x, ev.y, p, 25);
     if (!s) return;
     for (const [f, at] of [[1319, 0], [1760, 0.08], [2093, 0.16]]) this.tone(s, 'sine', f, f, 0.3, s.vol * 0.06, 8000, at);
+  }
+
+  // 1.12.0 火車模式：殭屍掉東西（很常掉，小聲一點）、撿到（叮一聲）
+  tdropAppear(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 18);
+    if (!s) return;
+    this.tone(s, 'sine', 1568, 1568, 0.12, s.vol * 0.025, 8000);
+  }
+
+  tlootPick() {
+    const s = { vol: 1, pan: 0, wet: 0.2 };
+    [988, 1319].forEach((f, i) => this.tone(s, 'triangle', f, f, 0.12, 0.05, 6000, i * 0.06));
   }
 
   // 撿到掉落道具：每一種不一樣的提示音（全場爆炸是一聲巨響）

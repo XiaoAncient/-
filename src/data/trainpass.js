@@ -25,7 +25,7 @@ export const PASS = {
   // 車上的位子（生活車廂的地上）
   seats: [{ x: 11.6, y: 23.5 }, { x: 14.5, y: 20.5 }],
   // 小孩、老奶奶的報酬：稀有的東西（抽 3 個）
-  rare: [['med_firstaid', 0.24], ['med_adrenaline', 0.2], ['med_splint', 0.2], ['bigammo', 0.18], ['throw_frag', 0.18]],
+  rare: [['med_firstaid', 0.24], ['med_adrenaline', 0.2], ['bigammo', 0.18], ['throw_frag', 0.18], ['loot_cloth', 0.2]], // 1.12.0 拿掉夾板（火車模式不會骨折）：換成乾淨的布
 };
 
 // 乘客的種類（連線送的是第幾個：新的加在後面）

@@ -7,7 +7,7 @@ import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT } from '../data/trainevents.js';
 import { passList, fuelMul } from '../sim/trainpass.js';
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
-import { nextChoices, nodeName, ammoCard, cardGun } from '../sim/trainrun.js';
+import { nextChoices, nodeName, ammoCard, cardGun, winCards } from '../sim/trainrun.js';
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
@@ -107,7 +107,7 @@ export class TrainUi {
   // 現在是不是投票、開車的時候
   wanted() {
     const T = this.world?.zm?.train;
-    return Boolean(T) && !this.world.zm.over && (T.phase === 'route' || T.phase === 'rest' || T.phase === 'depart' || T.phase === 'drive' || (T.phase === 'event' && Boolean(T.event))); // 0.78 開車：M 打開看（不會自動打開）；0.82 事件
+    return Boolean(T) && !this.world.zm.over && (T.phase === 'route' || T.phase === 'rest' || T.phase === 'depart' || T.phase === 'drive' || (T.phase === 'event' && Boolean(T.event)) || (T.phase === 'fight' && this.pending(T))); // 0.78 開車：M 打開看（不會自動打開）；0.82 事件；1.12.0 打那一波的時候：還沒選這段路的獎勵（M 打開）
   }
 
   // 這一站有沒有商人（0.81：還在選路線的時候；0.98 機廠：加掛車廂也用這一頁）
@@ -115,9 +115,16 @@ export class TrainUi {
     return T.phase === 'route' && (Array.isArray(T.shop) || T.station?.type === 'depot');
   }
 
-  // 這一站有沒有獎勵畫面（守住了、還在選路線的時候）
+  // 這一站有沒有獎勵畫面（1.12.0 撐過這段路的：到站就有；守住了才選的：守住了才有）
   hasReward(T) {
-    return T.phase === 'route' && T.rewards && Object.keys(T.rewards).length > 0;
+    return T.phase !== 'drive' && T.phase !== 'depart' && T.phase !== 'done' && Boolean(T.rewards) && Object.keys(T.rewards).length > 0;
+  }
+
+  // 1.12.0 自己的獎勵還沒選（活著、沒倒地）
+  pending(T) {
+    const me = this.world?.player;
+    const mine = me ? T.rewards?.[me.id] : null;
+    return Boolean(mine) && !mine.dead && mine.pick === null && !me.dead && !me.downed;
   }
 
   // 每一幀（main.js）：要不要打開、畫路線圖、獎勵、投票的狀況
@@ -132,12 +139,18 @@ export class TrainUi {
     if (key !== this.autoKey) {
       this.autoKey = key; // 進到新的階段：自動打開（打完先看獎勵；開車的時候不自動打開）
       const back = T.loot && T.loot.voteOpen && T.loot.started && !T.loot.horde && !T.loot.alarm && T.loot.left > 0; // 0.93.3 搜完大家都回到車上了（屍潮、警報的時候不自動打開：擋住開槍）
-      this.open = T.phase !== 'drive' && (!T.loot || this.hasReward(T) || back); // 0.92 審查：車站守住了（同時開始下車搜）照樣先看獎勵 // 0.79 搜刮站：先去搜（M 打開投票）；0.84 審查：決定了也不自動打開（不然擋住開槍、開門）
-      this.view = this.hasReward(T) ? 'reward' : this.hasShop(T) ? 'shop' : 'map';
+      this.open = T.phase !== 'drive' && T.phase !== 'fight' && (!T.loot || this.pending(T) || back); // 0.92 審查：車站守住了（同時開始下車搜）照樣先看獎勵 // 0.79 搜刮站：先去搜（M 打開投票）；0.84 審查：決定了也不自動打開（不然擋住開槍、開門）；1.12.0 打那一波的時候不自動打開（M 打開選）
+      this.view = this.pending(T) ? 'reward' : this.hasShop(T) ? 'shop' : 'map'; // 1.12.0 選過了（打那一波的時候選的）：直接看路線圖
       this.rewardKey = '';
       this.shopKey = '';
     }
     if ((this.view === 'reward' && !this.hasReward(T)) || (this.view === 'shop' && !this.hasShop(T))) this.view = 'map';
+    if (T.phase === 'fight') this.view = 'reward'; // 1.12.0 打那一波的時候只看得到選獎勵
+    // 1.12.0 打那一波的時候選完了：自動關掉（回去守車廂）
+    if (this.open && T.phase === 'fight' && !this.pending(T)) {
+      this.close();
+      return;
+    }
     // 0.93.3 車站：選完獎勵還不能投票（要先下車搜）：自動關掉（一站只關一次）
     if (this.open && this.view === 'reward' && T.loot && !T.loot.voteOpen && this.pickClosed !== key) {
       const mine = T.rewards?.[world.player.id];
@@ -157,8 +170,8 @@ export class TrainUi {
     this.canvas.hidden = showReward || showShop || T.phase === 'event' || driveEv(T) !== null; // 0.82 事件：只看事件卡（1.11.0 開車途中的事件也是）
     this.reward.hidden = !showReward;
     this.shop.hidden = !showShop;
-    this.switchBtn.hidden = !this.hasReward(T) && !this.hasShop(T);
-    const sw = showReward || showShop ? '選下一站 →' : this.hasReward(T) ? '← 看獎勵' : T.station?.type === 'depot' ? '← 加掛車廂' : '← 商人';
+    this.switchBtn.hidden = (!this.hasReward(T) && !this.hasShop(T)) || T.phase === 'fight';
+    const sw = showReward || showShop ? (T.phase === 'rest' || T.phase === 'event' ? '去投票 →' : '選下一站 →') : this.hasReward(T) ? '← 看獎勵' : T.station?.type === 'depot' ? '← 加掛車廂' : '← 商人';
     if (this.switchBtn.textContent !== sw) this.switchBtn.textContent = sw;
     if (showReward) this.renderReward(T, people, world.player.id);
     else if (showShop && T.station?.type === 'depot') this.renderCars(T, world);
@@ -173,7 +186,7 @@ export class TrainUi {
       });
     }
     const title = showShop ? `${here.type === 'depot' ? '機廠' : '商人'}：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件` // 0.98 機廠：加掛車廂
-      : showReward ? `守住了${here.name}！選一個獎勵`
+      : showReward ? (winCards(here) ? `守住了${here.name}！選一個獎勵` : `撐過這段路，到了${here.name}！選一個獎勵`) // 1.12.0
       : driveEv(T) ? `路上：${driveEv(T).title}　要不要停車？（還有 ${Math.ceil(T.timer)} 秒；沒投、平手就不停）` // 1.11.0
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
       : T.loot && T.phase === 'route' && !T.loot.voteOpen ? `${T.lootMap?.station ? '車站' : '搜刮站'}：${here.name}　先下車搜刮，搜完大家都回到車上才能投票選下一站`
@@ -184,7 +197,7 @@ export class TrainUi {
           : here.type === 'depot' ? `機廠：${here.name}　窗戶、鍋爐按 E 升級；選下一站（點路線圖上亮起來的站）` // 0.97
           : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;
     if (this.title.textContent !== title) this.title.textContent = title;
-    this.renderRest(T, color);
+    this.renderRest(T, color, showReward);
     const missing = people.filter((q) => !Number.isInteger(T.votes[q.id]));
     let status;
     if (T.phase === 'drive' && T.drive) {
@@ -198,6 +211,8 @@ export class TrainUi {
       status = '用全隊的零件買（誰買都可以）；買完按「選下一站 →」投票';
     } else if (T.loot && T.phase === 'route' && !T.loot.voteOpen) {
       status = `車門在生活車廂右下角（E 開門）。${T.loot.started ? '還有人在車外：大家都回到車上就能投票' : '還沒有人下車：下車才開始倒數'}（不想搜：有人走出車門再回來就可以投）`;
+    } else if (showReward && T.phase === 'fight') {
+      status = '選完自動關掉；M 關掉，打完這一波再選也可以（開車的時候還沒選的自動拿子彈）'; // 1.12.0
     } else if (showReward) {
       const mine = T.rewards[world.player.id];
       const voted = Number.isInteger(T.votes[world.player.id]);
@@ -216,17 +231,21 @@ export class TrainUi {
   // 獎勵畫面：全隊拿到的、自己的選項卡、隊友選了什麼（內容變了才重畫）
   renderReward(T, people, myId) {
     const me = this.world.player;
-    const key = JSON.stringify([T.rewards, people.map((q) => [q.id, q.name]), myId, Boolean(me.dead), Boolean(me.downed), T.won ?? null, cardGun(me)]); // 0.90 換槍：子彈卡跟著變
+    const key = JSON.stringify([T.rewards, people.map((q) => [q.id, q.name]), myId, Boolean(me.dead), Boolean(me.downed), T.won ?? null, cardGun(me), T.station?.type ?? '']); // 0.90 換槍：子彈卡跟著變
     if (key === this.rewardKey) return;
     this.rewardKey = key;
     const W = ROUTE.win;
     const teamPicks = Object.values(T.rewards).filter((r) => r.pick !== null && REWARD_INFO[r.opts[r.pick]?.k]?.team).map((r) => r.opts[r.pick]);
     const extra = teamPicks.reduce((m, o) => ({ ...m, [o.k]: (m[o.k] ?? 0) + o.n }), {});
     const won = T.won ?? {};
-    const team = el('div', 'tu-team', `全隊：燃料 +${W.fuel + (extra.fuel ?? 0)}　木板 +${W.wood + (extra.wood ?? 0)}${won.parts ? `　零件 +${won.parts}` : ''}${won.tammo ? `　砲塔彈藥 +${won.tammo} 箱` : ''}${won.mats ? `　材料 +${won.mats}` : ''}${teamPicks.length ? '（含隊友選的全隊獎勵）' : ''}`);
+    const leg = !winCards(T.station); // 1.12.0 撐過這段路的選卡：全隊那一行只寫隊友選的全隊獎勵
+    const team = leg
+      ? el('div', 'tu-team', `撐過這段路：每個人選一個${extra.fuel || extra.wood ? `（隊友選的全隊獎勵：${extra.fuel ? `燃料 +${extra.fuel}` : ''}${extra.fuel && extra.wood ? '　' : ''}${extra.wood ? `木板 +${extra.wood}` : ''}）` : ''}`)
+      : el('div', 'tu-team', `全隊：燃料 +${W.fuel + (extra.fuel ?? 0)}　木板 +${W.wood + (extra.wood ?? 0)}${won.parts ? `　零件 +${won.parts}` : ''}${won.tammo ? `　砲塔彈藥 +${won.tammo} 箱` : ''}${won.mats ? `　材料 +${won.mats}` : ''}${teamPicks.length ? '（含隊友選的全隊獎勵）' : ''}`);
     const mine = T.rewards[myId];
     const cards = el('div', 'tu-cards');
-    if (!mine) cards.append(el('div', 'tu-note', '你是打完才來的：這一站沒有你的獎勵'));
+    if (!mine) cards.append(el('div', 'tu-note', leg ? '你是到站之後才來的：這一段路沒有你的獎勵' : '你是打完才來的：這一站沒有你的獎勵'));
+    else if (mine.dead && leg && !me.dead) cards.append(el('div', 'tu-note', mine.bandage ? '你在路上死了（在床上醒來）：沒有選項，但身上多了一個繃帶' : '你在路上死了（在床上醒來）：這一段路沒有獎勵')); // 1.12.0
     else if (mine.dead) cards.append(el('div', 'tu-note', mine.bandage ? '你死了：沒有子彈，但醒來的時候身上多一個繃帶' : '你死了：這一站沒有獎勵（下一站在床上醒來）'));
     else if (me.dead && mine.pick === null) cards.append(el('div', 'tu-note', '你死了：這一站的獎勵換成「醒來的時候有機會多一個繃帶」'));
     else if (me.downed && mine.pick === null) cards.append(el('div', 'tu-note', '你倒地了：被扶起來才能選（開車的時候還倒著，就算死掉、下一站醒來）'));
@@ -247,7 +266,7 @@ export class TrainUi {
       if (q.id === myId) continue;
       const r = T.rewards[q.id];
       const o = r && r.pick !== null ? r.opts[r.pick] : null;
-      const s = !r ? '打完才來的' : r.dead ? (r.bandage ? '死了：醒來多一個繃帶' : '死了') : r.pick === null ? '還在選…' : o.k === 'ammo' || o.k === 'bigammo' ? '選了 子彈' : `選了 ${optText(o)}`;
+      const s = !r ? (leg ? '到站之後才來的' : '打完才來的') : r.dead ? (r.bandage ? '死了：醒來多一個繃帶' : '死了') : r.pick === null ? '還在選…' : o.k === 'ammo' || o.k === 'bigammo' ? '選了 子彈' : `選了 ${optText(o)}`;
       list.append(el('div', 'tu-mate', `${q.name}　${s}`));
     }
     this.reward.replaceChildren(team, cards, list);
@@ -312,9 +331,9 @@ export class TrainUi {
   }
 
   // 休息站、事件（0.82）的選項：按了就是投票（點的人的顏色標在選項下面）
-  renderRest(T, color) {
+  renderRest(T, color, hide = false) {
     const ev = T.phase === 'event' ? eventDef(T) : driveEv(T); // 0.95 出發獎勵也是；1.11.0 開車途中的事件
-    const show = T.phase === 'rest' || Boolean(ev);
+    const show = !hide && (T.phase === 'rest' || Boolean(ev)); // 1.12.0 看獎勵的時候不疊在一起（按「選下一站 →」回來投）
     this.rest.hidden = !show;
     if (!show) return;
     const key = JSON.stringify([T.phase, T.votes, T.event ?? null, T.run.parts ?? 0, T.drive?.ev ?? null, T.drive?.evOpen ?? false]);

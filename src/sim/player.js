@@ -18,6 +18,8 @@ import { armorSpeedMul } from './stats.js';
 import { usePortal } from './portals.js';
 import { zombieUse, zombieRepair, placeTurret, hooking } from './zombies.js';
 import { trainKick, kickTarget } from './traindrive.js';
+import { trainTurretSwitch } from './trainbuild.js';
+import { TM } from '../data/train.js';
 import { trainMeleeTick, tmAim, tmFrozen, tmShovePress, tmOf, tmMoveMul, tmNoSprint, tmSprintSwing, tmBusy } from './trainmelee.js';
 import { heistUse, heistHold, placeDeploy, throwBag, heistSelfRevive } from './heist.js';
 import { maskUp } from './stealth.js';
@@ -126,7 +128,8 @@ export function updatePlayer(world, p, rawInput, dt) {
   }
   else if (input.throw && world.hs && p.hsBag !== null && input.throw === 'frag') throwBag(world, p, input.aimX, input.aimY);
   else if (input.throw && !bare) throwItem(world, p, input.throw, input.aimX, input.aimY);
-  if (input.placePressed && world.zm) placeTurret(world, p); // 殭屍模式：B 放機槍塔
+  if (input.placePressed && world.zm?.train) trainTurretSwitch(world, p); // 1.12.0 火車模式：B 砲塔開火、停火
+  else if (input.placePressed && world.zm) placeTurret(world, p); // 殭屍模式：B 放機槍塔
   if (input.placePressed && world.hs && !bare) placeDeploy(world, p); // 搶劫模式：B 放部署物（醫療包、彈藥包、砲塔、干擾器）
   if (bare && (input.throw || input.placePressed || input.firePressed)) world.events.push({ type: 'notice', id: p.id, text: '還沒戴面具：按 M 戴上（戴了就是搶匪）' });
   if (input.healPressed) {
@@ -284,7 +287,7 @@ export function movePlayer(world, p, input, dt, hooked = false) {
   const floor = map.getFloor(tx, ty);
   const block = map.getBlock(tx, ty);
   const held = currentWeapon(p);
-  let speed = p.sprinting ? PLAYER.speedSprint * (p.sprintMul ?? 1) : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk; // sprintMul：殭屍模式的「耐力」
+  let speed = p.sprinting ? PLAYER.speedSprint * (p.sprintMul ?? 1) : p.crouching ? (world.zm?.train ? TM.crouch : PLAYER.speedCrouch) : PLAYER.speedWalk; // sprintMul：殭屍模式的「耐力」；1.12.0 火車模式蹲著走只比走路慢一點
   if (p.zslow > world.time) speed *= 0.6; // 殭屍模式：踩在酸液裡
   if (p.aiming) speed *= PLAYER.aimSpeedMul * (held?.def.aimMoveMul ?? 1); // 狙擊鏡：瞄準時走得更慢
   if (p.fracture?.leg && !bone) speed *= FRACTURE.legSpeed; // 腳骨折：走得慢（也不能跑）

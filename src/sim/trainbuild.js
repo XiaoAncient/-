@@ -20,7 +20,7 @@ export function placeTrainTurret(world, t, slot = 0) {
   const hp = Math.max(0, Math.min(TURRET.hp, Number.isFinite(t.hp) ? t.hp : TURRET.hp));
   const k = {
     id: zm.turretSeq++, owner: -1, train: true, slot, kind: 'mg', x: S.x, y: S.y, angle: 0, hp, broken: hp <= 0, cd: 0.6, hitT: -1,
-    level: turretLevel({ level: t.lv }), ammo: Math.max(0, Math.min(TTURRET.cap, Math.round(t.ammo ?? 0))),
+    level: turretLevel({ level: t.lv }), ammo: Math.max(0, Math.min(TTURRET.cap, Math.round(t.ammo ?? 0))), off: t.off === true, // 1.12.0 off：關掉了（不開火）
   };
   zm.turrets.push(k);
   return k;
@@ -30,7 +30,7 @@ export function placeTrainTurret(world, t, slot = 0) {
 export function turretState(world, slot = 0) {
   const k = trainTurret(world, slot);
   if (!k) return (slot ? world.zm?.train?.run?.turret2 : world.zm?.train?.run?.turret) ?? null;
-  return { lv: turretLevel(k), hp: k.broken ? 0 : Math.round(k.hp), ammo: k.ammo ?? 0 };
+  return { lv: turretLevel(k), hp: k.broken ? 0 : Math.round(k.hp), ammo: k.ammo ?? 0, ...(k.off ? { off: true } : {}) };
 }
 
 // E 這一下會做什麼（介面的提示也用）：{ act: 'build'|'fix'|'load'|'up'|'max', cost }
@@ -75,5 +75,25 @@ export function trainTurretUse(world, p, slot = 0) {
   } else k.level = turretLevel(k) + 1;
   k.useAt = world.time + 1;
   world.events.push({ type: 'tbuild', what: ['build', 'fix', 'load', 'up'].indexOf(a.act), lv: turretLevel(k), by: p.id, x: k.x, y: k.y });
+  return true;
+}
+
+// 1.12.0 使用者：砲塔的開關（B）：站在砲塔旁邊（switchRange 格內，最近的那一座）按 B，開火 ↔ 停火（停火的時候不打，省子彈）
+export function trainTurretSwitch(world, p) {
+  const zm = world.zm;
+  if (!zm?.train || zm.over || !p || p.dead || p.downed || p.result) return false;
+  let best = null;
+  let bd = TTURRET.switchRange;
+  for (const k of zm.turrets ?? []) {
+    if (!k.train) continue;
+    const d = Math.hypot(k.x - p.x, k.y - p.y);
+    if (d <= bd) {
+      bd = d;
+      best = k;
+    }
+  }
+  if (!best) return false;
+  best.off = !best.off;
+  world.events.push({ type: 'tturretOff', on: !best.off, by: p.id, x: best.x, y: best.y });
   return true;
 }

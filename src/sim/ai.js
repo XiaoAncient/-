@@ -838,7 +838,9 @@ export function followPath(world, e, speed, dt, faceMove) {
   const ox = e.x;
   const oy = e.y;
   // 0.54：大隻的（巨熊、變異體）卡住的時候縮起身子：1 格寬的樹縫、門也擠得過去（路是照格子找的，沒算身體的大小）
-  const r = e.squeezeT > world.time && !nearDoor(map, e.x, e.y) ? Math.min(e.radius, SQUEEZE_R) : e.radius;
+  // 1.12.0 火車模式的 Boss：生活車廂的車門（1 格寬）擠得過去（下車把它引開，它要追得出來、追得回去）
+  const doorBoss = Boolean(e.zboss && world.zm?.train) && nearDoor(map, e.x, e.y);
+  const r = (e.squeezeT > world.time && !nearDoor(map, e.x, e.y)) || doorBoss ? Math.min(e.radius, SQUEEZE_R) : e.radius;
   moveCircle(map, e, (dx / len) * sp, (dy / len) * sp, r);
   if (faceMove) turnToward(e, Math.atan2(dy, dx), (e.turnRate ?? NPC.turnRate) * dt);
 

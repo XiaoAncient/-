@@ -22,8 +22,13 @@ import { spawnHordeAt, aliveCount, pickType } from './zombies.js';
 export function outsideCount(world) {
   const T = world?.zm?.train;
   if (T?.loot) return T.loot.waiting ?? 0;
-  if (!T?.rwd) return 0;
+  if (!T?.rwd && !T?.exit) return 0; // 1.12.0 精英站、終點站的車門也是
   return world.players.filter((p) => !p.dead && !p.result && !inTrain(p, world)).length;
+}
+
+// 1.12.0 這一站下得了車（搜刮站、車站下車搜、獎勵關卡、精英站和終點站的車門）：開車要等大家都回到車上，不在車上的算被丟下
+export function doorStation(T) {
+  return Boolean(T?.loot || T?.rwd || T?.exit);
 }
 
 export function inTrain(e, world = null) {
@@ -324,5 +329,5 @@ export function startScavenge(world) {
 
 // 開車的時候不在車上的人：被丟在站上（net/host.js 的 nextStation、main.js 的 localNextStation）
 export function leftBehind(world, p) {
-  return Boolean(world.zm?.train?.loot || world.zm?.train?.rwd) && !p.dead && !p.result && !inTrain(p, world); // 1.8.0 獎勵關卡也是
+  return doorStation(world.zm?.train) && !p.dead && !p.result && !inTrain(p, world); // 1.8.0 獎勵關卡也是（1.12.0 精英站、終點站的車門也是）
 }

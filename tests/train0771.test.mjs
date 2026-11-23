@@ -26,6 +26,7 @@ function won(seed = 9, players = 2) {
   for (const e of w.entities) if (e.horde) e.despawn = true;
   w.zm.train.phase = 'route';
   w.zm.state = 'calm';
+  w.zm.train.station = { ...w.zm.train.station, type: 'horde' }; // 1.12.0 一般的站守住了不選卡（改成每一段路）：用屍潮的站（撐過去照舊選）
   return w;
 }
 
@@ -52,6 +53,7 @@ test('選項：第一個一定是子彈（25～35）；第二個是繃帶或全�
   assert.ok(Math.abs(thirds / N - REWARD.third) < 0.04, `第三個選項大約三成（${thirds / N}）`);
   for (let i = 0; i < 400; i++) for (const x of rollOffer(rng, true)) seen.add(x.k); // 0.90 精英的站（5.56 突擊步槍）
   for (const k of REWARD_KINDS) {
+    if (k === 'splint') continue; // 1.12.0 拿掉夾板（火車模式不會骨折）
     assert.ok(seen.has(k), `${k} 抽得到`);
     assert.ok(REWARD_INFO[k]?.name, `${k} 有名字`);
   }
@@ -221,6 +223,7 @@ test('連線：房主送每個人的選項；加入的人選了（pick）房主�
   for (const e of w.entities) if (e.horde) e.despawn = true;
   w.zm.train.phase = 'route';
   w.zm.state = 'calm';
+  w.zm.train.station = { ...w.zm.train.station, type: 'horde' }; // 1.12.0 屍潮的站：撐過去照舊選卡
   stationWin(w);
   const pa = w.players.find((p) => p.name === 'A');
   const pb = w.players.find((p) => p.name === 'B');

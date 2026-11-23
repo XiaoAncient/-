@@ -28,13 +28,13 @@ import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
-import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO } from './data/train.js';
+import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft, roofAdd } from './sim/traindrive.js';
 import { DRIVE_EVENTS } from './data/trainevents.js'; // 1.11.0 測試網址 tdev
 import { leftBehind } from './sim/trainloot.js';
-import { placeTrainTurret } from './sim/trainbuild.js';
+import { placeTrainTurret, trainTurret } from './sim/trainbuild.js';
 import { trainBuy } from './sim/traintrade.js';
 import { depotCar, depotLup, lockerOf } from './sim/traincars.js';
 import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices, trainIntroStart, trainIntroDone, startRun, stationOf } from './sim/trainrun.js';
@@ -800,7 +800,7 @@ function zombieStart() {
   raidKills = 0;
   zombieEndAt = 0;
   zombieRecorded = false;
-  if (world.zm?.train) hud.toast('火車模式：守住生活車廂和平車，撐過三波。窗戶按住 E 釘木板（一片用一塊，全隊共用），子彈打完就沒了，刀要用起來', '#f0a070', 7);
+  if (world.zm?.train) hud.toast('火車模式：守住生活車廂和平車，撐過這一大波。窗戶按住 E 釘木板（一片用一塊，全隊共用），子彈打完就沒了，刀要用起來', '#f0a070', 7);
   else hud.toast('殭屍模式：窗戶按住 E 修，牆上的槍、神秘箱、堵住的門都是花分數', '#e8c84a', 5);
 }
 
@@ -1523,18 +1523,23 @@ function giveUp() {
   showDeath();
 }
 
+// 1.12.0 有沒有開著要用滑鼠點的面板（背包、商店、火車的路線圖／獎勵、工作台、玩法說明）
+function panelOpen() {
+  return inv.open || shop.open || trainUi.open || craftUi.open || trainIntro.open;
+}
+
 // 滑鼠鎖定被放開（按 ESC）：遊戲中又不是因為開面板，就暫停
 input.onLockChange = (locked) => {
   // 鎖定晚到（這時已經又開了背包、暫停或死亡）：馬上放開，不然游標不見、點不到介面
-  if (locked && (state !== 'playing' || inv.open || shop.open || trainUi.open || trainIntro.open || world.player.dead)) {
+  if (locked && (state !== 'playing' || panelOpen() || world.player.dead)) { // 1.12.0 工作台（craftUi）也算：之前漏了，點到面板旁邊滑鼠就被鎖住、游標不見
     input.releaseLock();
     return;
   }
-  if (!locked && state === 'playing' && !inv.open && !shop.open && !trainUi.open && !trainIntro.open && !world.player.dead) pause();
+  if (!locked && state === 'playing' && !panelOpen() && !world.player.dead) pause();
 };
 // 遊戲中滑鼠沒鎖住（例如剛關背包時瀏覽器拒絕重鎖）：點一下畫面就重新鎖定，這一下不會開槍
 canvas.addEventListener('mousedown', () => {
-  if (state === 'playing' && !inv.open && !shop.open && !trainUi.open && !trainIntro.open && !input.locked && !world.player.dead) {
+  if (state === 'playing' && !panelOpen() && !input.locked && !world.player.dead) {
     const usable = input.lockUsable;
     input.requestLock();
     if (usable) input.suppressFireUntilRelease(); // 鎖不起來（不支援或一直被拒絕）時，點擊就直接開槍
@@ -2011,7 +2016,7 @@ function startLoop() {
       input.suppressFireUntilRelease();
       if (state === 'playing' && !world.player.dead) input.requestLock();
     }
-    document.body.classList.toggle('ui-open', uiOpen);
+    document.body.classList.toggle('ui-open', uiOpen || panelOpen()); // 1.12.0 火車的路線圖、獎勵畫面、工作台、玩法說明也要看得到游標（之前只有按鈕上看得到）
     // 面前可以互動的東西：畫框線、顯示「E 搜索」提示
     const p = world.player;
     let target = null;
@@ -2046,6 +2051,10 @@ function startLoop() {
         trainUi.update(world);
         if (trainUi.open && craftUi.open) craftUi.close(); // 路線圖、獎勵畫面自動打開了：工作台先關（不疊在一起）
         if (trainUi.open && !wasOpen) input.releaseLock(); // 自動打開了：放開滑鼠才點得到
+        else if (wasOpen && !trainUi.open && state === 'playing' && !world.player.dead && !panelOpen()) { // 1.12.0 選完獎勵自動關掉了：鎖回去（不用再點一下畫面）
+          input.suppressFireUntilRelease();
+          input.requestLock();
+        }
         // 0.93 開始前的玩法介紹：跳出來的時候其他面板先關、放開滑鼠
         const introWas = trainIntro.open;
         trainIntro.update(world);
@@ -2402,6 +2411,13 @@ function runAutotest() {
     if (world.zm?.train && params.has('tboiler')) world.zm.train.run.boiler = Number(params.get('tboiler')) || 0; // 0.96 鍋爐的血量（看血條）
     if (world.zm?.train && params.has('twinlv')) world.zm.train.run.winLv = Array(9).fill(Math.max(0, Math.min(2, Number(params.get('twinlv')) || 0))); // 0.97 窗戶都升到第幾級（看鐵網、鋼板）
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90 });
+    // 1.12.0 tleg=1：撐過這段路到站（選卡；打那一波的時候加 tmap=1 打開面板看）；tdrops=1 前面放一排殭屍掉的東西；toff=1 砲塔關著（配 tturret）
+    if (world.zm?.train && params.get('tleg') === '1') {
+      world.zm.train.run.leg = world.players.map((q) => q.name);
+      world.zm.train.legIn = false;
+    }
+    if (world.zm?.train && params.get('tdrops') === '1') TDROP_KINDS.forEach((k, i) => world.zm.drops.push({ kind: k, x: p.x - 2.5 + i, y: p.y - 1, t: 30, n: 1, ...(k === 'tmat' ? { mat: 'nail' } : {}) }));
+    if (world.zm?.train && params.get('toff') === '1' && trainTurret(world)) trainTurret(world).off = true;
     // 0.89 火車模式：tmelee=近戰武器 拿在手上（taff=t_sharp,t_long 詞條）；tbench=1 站在工作台旁邊（材料各 3 個、零件 60、布 2），打開製作畫面
     if (world.zm?.train && MELEE[params.get('tmelee')]) {
       p.melee = makeItem(world, params.get('tmelee'));

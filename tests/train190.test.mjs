@@ -27,15 +27,15 @@ function station(tal) {
 }
 const cloth = (w, p, n) => p.inv.push(makeItem(w, 'loot_cloth', n));
 
-test('開局沒有背包：口袋 8 格，子彈、繃帶、夾板用掉 3 格，還剩 5 格', () => {
+test('開局沒有背包：口袋 8 格，子彈、繃帶用掉 2 格，還剩 6 格（1.12.0 沒有夾板）', () => {
   assert.equal(TRAIN_KIT.backpack, null);
   const { w } = station();
   for (const p of w.players) {
     assert.equal(p.backpack, null);
     assert.equal(capacity(p), BASE_SLOTS);
     assert.equal(BASE_SLOTS, 8);
-    assert.equal(p.inv.length, 3, '子彈一疊、繃帶一疊、夾板');
-    assert.equal(capacity(p) - p.inv.length, 5);
+    assert.equal(p.inv.length, 2, '子彈一疊、繃帶一疊');
+    assert.equal(capacity(p) - p.inv.length, 6);
   }
 });
 

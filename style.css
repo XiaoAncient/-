@@ -2747,6 +2747,7 @@ body.ui-open #screen {
 
 /* 0.77 火車模式：路線圖、投票（蓋在遊戲畫面上，#stage 裡面） */
 .train-ui {
+  cursor: default; /* 1.12.0 遊戲中整個畫面不顯示游標：面板上要看得到 */
   position: absolute;
   left: 50%;
   top: 50%;

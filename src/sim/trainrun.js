@@ -3,10 +3,10 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
+import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, END_FIGHT, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN, SEW } from '../data/trainmelee.js';
-import { lootTick, inTrain } from './trainloot.js';
+import { lootTick, inTrain, doorStation } from './trainloot.js';
 import { eventChoice, optionOk, startBonusVote } from './trainevent.js';
 import { passOut, cleanPass, fuelMul } from './trainpass.js';
 import { storeOut, attachCar } from './traincars.js';
@@ -230,16 +230,18 @@ export function nextChoices(run) {
 }
 
 // 打屍群的站：幾波、每一波的強度（殭屍模式第幾回合的生命、速度）、每一波幾隻（2 個人的數字）
-//   越後面越強；終點站 4 波；被霧追上的站多 3 成、強一級
+//   越後面越強；被霧追上的站多 3 成、強一級
+//   1.12.0 使用者：一開始的站一波（三波的殭屍一次來）；終點站兩波（總數不變，END_FIGHT）；精英站照舊三波
 export function fightOf(run) {
   const st = stationOf(run);
   const end = st.type === 'end';
+  const start = st.type === 'start';
   const base = 2 + Math.floor(Math.max(0, run.col - 1) / 3);
   const extra = (st.misty ? ROUTE.misty.diff : 0) + (fogLv(run) >= 7 ? FOG.diff : 0) + segOf(run).diff; // 1.2.0 霧濃度 7 級起：再強一級；1.4.0 第二、三段更強
   const arrive = st.type === 'fight'; // 0.92 車站：進站的聲音引來一波（清完下車搜）
-  const diff = (end ? [base + 1, base + 2, base + 2, base + 3] : arrive ? [base + 1] : [base, base + 1, base + 2]).map((d) => d + extra);
+  const diff = (end ? END_FIGHT.diff.map((d) => base + d) : arrive || start ? [base + 1] : [base, base + 1, base + 2]).map((d) => d + extra);
   const mul = (1 + 0.04 * Math.max(0, run.col - 1)) * (st.misty ? ROUTE.misty.count : 1) * (st.night ? NIGHT.count : 1) * (fogLv(run) >= 1 ? FOG.count : 1) * segOf(run).count; // 0.84 晚上多兩成；1.2.0 霧濃度 1 級起多一成；1.4.0 第二段 ×1.4、第三段 ×1.8
-  const count = (end ? [10, 12, 14, 16] : arrive ? [TM.arrive * (locoOf(run).arrive ?? 1)] : TM.count).map((n) => Math.max(1, Math.round(n * mul))); // 1.1.0 柴油車頭不冒煙：車站引來的少一點
+  const count = (end ? END_FIGHT.count : arrive ? [TM.arrive * (locoOf(run).arrive ?? 1)] : start ? [TM.start] : TM.count).map((n) => Math.max(1, Math.round(n * mul))); // 1.1.0 柴油車頭不冒煙：車站引來的少一點
   return { waves: diff.length, diff, count };
 }
 
@@ -273,12 +275,12 @@ export function cleanRun(r) {
   out.cars = cleanCars(r.cars); // 0.98 加掛的車廂
   out.beds = Array.isArray(r.beds) ? r.beds.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 0.99 醫療床躺過的人
   const t2 = r.turret2; // 0.99 裝甲車廂的砲塔
-  out.turret2 = t2 && typeof t2 === 'object' ? { lv: int(t2.lv, 1, 5, 1), hp: Number.isFinite(t2.hp) ? Math.max(0, Math.min(1e5, t2.hp)) : 0, ammo: int(t2.ammo, 0, TTURRET.cap, 0) } : null;
+  out.turret2 = t2 && typeof t2 === 'object' ? { lv: int(t2.lv, 1, 5, 1), hp: Number.isFinite(t2.hp) ? Math.max(0, Math.min(1e5, t2.hp)) : 0, ammo: int(t2.ammo, 0, TTURRET.cap, 0), ...(t2.off === true ? { off: true } : {}) } : null; // 1.12.0 off：關掉了
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
   // 0.80 平車上的砲塔
   const t = r.turret;
-  if (t && typeof t === 'object') out.turret = { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0) };
+  if (t && typeof t === 'object') out.turret = { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0), ...(t.off === true ? { off: true } : {}) };
   // 0.78 開車的那一段：開去下一欄的第幾站（要是這一站接得到的；不然當成第一個）
   const d = r.drive;
   if (d && typeof d === 'object' && col < ROUTE.cols - 1) {
@@ -407,7 +409,7 @@ export function trainPhaseTick(world, dt) {
   if (T.loot) lootTick(world, dt); // 0.79 搜刮站：倒數、汽笛、殭屍（開車倒數的時候也一樣出）
   if (T.phase === 'depart') {
     // 0.85 搜刮站：活著的人都上車了才倒數（有人在車外就一直等；車外的人死了就開）
-    if (T.loot || T.rwd) { // 1.8.0 獎勵關卡也是：下了車的人都回來才開
+    if (doorStation(T)) { // 1.8.0 獎勵關卡也是：下了車的人都回來才開（1.12.0 精英站、終點站的車門也是）
       const out = world.players.filter((p) => !p.dead && !p.result && !inTrain(p, world)).length;
       if (out > 0) {
         if (T.loot) T.loot.waiting = out;
@@ -548,8 +550,39 @@ export function ammoCard(p, n) {
   return { gun, ammo: defaultAmmo(cal, 1), n: Math.max(1, Math.round(n * mul)) };
 }
 
+// 1.12.0 這一站的選卡是不是守住了才選（精英站、終點站、霧區守住了、屍潮撐過去了）；不是的話：撐過那一段路就選（legArrive）
+export function winCards(st) {
+  return Boolean(st) && (st.type === 'elite' || st.type === 'end' || st.type === 'horde' || Boolean(st.fogzone));
+}
+
+// 1.12.0 每撐過一段路（開車到了這一站，第一步：zombies.js 的 tick）：每個人選一個（跟以前守住一站的選卡一樣，2～3 張）
+//   run.leg：開到的時候還站著的人（名字；nextWorldRun 記的）。在路上死掉、倒地的人醒來了，沒有選項（一半機會多一個繃帶）
+//   精英站、終點站、霧區、屍潮的站：守住了才一起選（stationWin）；沒開車就到的（大家都死了跳過那一段）：沒有
+export function legArrive(world) {
+  const T = world.zm.train;
+  T.legIn = true;
+  const names = T.run.leg;
+  if (!Array.isArray(names) || T.phase === 'drive' || winCards(T.station)) return false;
+  const rng = world.zm.rng;
+  T.rewards = {};
+  for (const p of world.players) {
+    if (p.result) continue;
+    T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
+    if (p.dead || !names.includes(p.name)) deadReward(world, p, T.rewards[p.id]);
+    else T.rewards[p.id].opts = rollOffer(rng);
+  }
+  world.events.push({ type: 'tleg', fight: T.phase === 'fight' });
+  return true;
+}
+
+// 開到下一站的時候還站著的人（名字）
+function legNames(world) {
+  return world.players.filter((p) => !p.dead && !p.downed && !p.result).map((p) => p.name);
+}
+
 // 守住一站（0.77.1）：全隊的燃料、木板直接加上去；每個活著的人抽 2～3 個選項（獎勵畫面選一個）；
 // 死掉的人沒有選項，有機率醒來時身上多一個繃帶（現在就放進他身上，換站帶過去）
+// 1.12.0 一般的戰鬥站：只拿全隊的（選卡改到每一段路，T.rewards 是到站的時候抽的，不動）
 export function stationWin(world) {
   const T = world.zm.train;
   const W = ROUTE.win;
@@ -559,14 +592,17 @@ export function stationWin(world) {
   const rng = world.zm.rng;
   const elite = T.station.type === 'elite' || T.station.type === 'end'; // 1.4.0 段尾的 Boss 站（不是最後一段）：獎勵跟精英一樣
   if (T.station.type === 'elite') world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('elite'), n: fogMiles(T.run, MILES.elite) }); // 0.96 里程：守住精英的站（1.2.0 照霧濃度多幾成）
-  T.rewards = {};
-  for (const p of world.players) {
-    if (p.result) continue;
-    T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
-    if (p.dead) deadReward(world, p, T.rewards[p.id]);
-    else {
-      T.rewards[p.id].opts = rollOffer(rng, elite);
-      if (T.station.fogzone) T.rewards[p.id].opts.push(rareCard(rng)); // 1.5.0 霧區：每個人多一張稀有的（1.7.1 審查：真的多一張，照精英的那一套抽）
+  const cards = winCards(T.station);
+  if (cards) {
+    T.rewards = {};
+    for (const p of world.players) {
+      if (p.result) continue;
+      T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
+      if (p.dead) deadReward(world, p, T.rewards[p.id]);
+      else {
+        T.rewards[p.id].opts = rollOffer(rng, elite);
+        if (T.station.fogzone) T.rewards[p.id].opts.push(rareCard(rng)); // 1.5.0 霧區：每個人多一張稀有的（1.7.1 審查：真的多一張，照精英的那一套抽）
+      }
     }
   }
   // 0.80 零件、有機率一箱砲塔彈藥（全隊的）；0.83 精英的站比較多
@@ -578,7 +614,7 @@ export function stationWin(world) {
   const mats = rng.int(TMAT_WIN[0], TMAT_WIN[1]) * (T.station.fogzone ? FOGZONE.mats : 1); // 1.5.0 霧區兩倍
   addMats(T.run, rng, mats);
   T.won = { parts, tammo: box, mats };
-  world.events.push({ type: 'treward', fuel: gotFuel, wood: W.wood, parts, tammo: box, mats });
+  world.events.push({ type: 'treward', fuel: gotFuel, wood: W.wood, parts, tammo: box, mats, ...(cards ? {} : { noCard: true }) });
 }
 
 // 死掉的人的獎勵：沒有選項，一半機率醒來多一個繃帶（現在就放進身上）
@@ -604,7 +640,7 @@ export function trainPick(world, id, i, auto = false) {
   const T = world.zm?.train;
   const r = T?.rewards?.[id];
   if (!r || r.dead || r.pick !== null || !Number.isInteger(i) || i < 0 || i >= r.opts.length) return false;
-  if (!auto && T.phase !== 'route') return false;
+  if (!auto && (T.phase === 'drive' || T.phase === 'depart' || T.phase === 'done')) return false; // 1.12.0 撐過一段路的選卡：到站的時候（打那一波的時候也可以）就能選
   const p = world.players.find((q) => q.id === id && !q.result && !q.dead);
   if (!p || (p.downed && !auto)) return false; // 倒地的時候不能選（最後一搏借來的子彈會被疊進去、扶起來就沒了）
   const o = r.opts[i];
@@ -703,11 +739,11 @@ export function placeAt(world, p, at) {
 // 0.78 換世界：站 → 開車（還在這一欄，run.drive 是要開去哪裡）；開車 → 下一站（nextRun）
 export function nextWorldRun(world) {
   const T = world.zm.train;
-  if (T.run.drive) return nextRun(world);
+  if (T.run.drive) return { ...nextRun(world), leg: legNames(world) }; // 1.12.0 撐過這一段路的人（到站選獎勵）
   const o = nextChoices(T.run).find((q) => q.node === T.next) ?? nextChoices(T.run)[0];
   // 出發的時候沒有人站著（只剩死掉的人在投票、活著的都被丟在搜刮站）：開車的那一段跳過（不然一開車就全滅），
   // 燃料照中速扣、不夠就慢慢開；跳過的是屍潮那一段的話，到站沒有獎勵（沒打）
-  if (!world.players.some((p) => !p.dead && !p.downed && !p.result && !(T.loot && !inTrain(p, world)))) {
+  if (!world.players.some((p) => !p.dead && !p.downed && !p.result && !(doorStation(T) && !inTrain(p, world)))) {
     const next = nextRun(world);
     next.skipped = true;
     const cost = Math.round((o?.cost ?? 1) * fuelMul(world) * 10) / 10; // 0.94 乘客多燒的燃料

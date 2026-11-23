@@ -902,12 +902,7 @@ function locomotive(b, id = 'steam') {
   b.bevel(cx0 + 1, TY + 65, 4, 22, BODY, 3);
   if (id === 'armored') for (const y of [TY + 10, TY + 85]) for (let x = cx0 + 3; x < cx1 - 3; x += 5) b.set(x, y, STEEL[5]); // 鉚釘
   aoBelow(b, cx0 + 5, cx1 - 6, TY + 13, 4, 0.5);
-  // 0.96 上下兩邊的鐵門（駕駛室的第 43、44 格）：門框、門洞（鐵板照拆了幾片另外畫）
-  for (const y of [TY + 4, TY + 80]) {
-    b.rect(496, y, 32, 12, OUT);
-    b.rect(498, y + 2, 28, 8, '#08090b');
-    for (const x of [496, 526]) b.bevel(x, y, 2, 12, STEEL, 1);
-  }
+  // 0.96 上下兩邊原本有鐵門（殭屍拆得開）；1.12.0 拿掉了：駕駛室只能從煤水車的走道進去（牆照樣是完整的）
   // 鍋爐的背面（火室門、壓力錶、汽門桿）
   b.rect(530, TY + 18, 9, 60, OUT);
   b.bevel(531, TY + 19, 7, 58, BLACK, 2);

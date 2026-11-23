@@ -54,15 +54,19 @@ test('路線圖：照種子算（一樣的種子一樣）；10 欄；連線不�
   assert.notDeepEqual(routeMap(1), routeMap(2), '不一樣的種子不一樣');
 });
 
-test('每一站的屍群：越後面越強；終點站 4 波；被霧追上的站多 3 成、強一級；休息站、補給站沒有屍群', () => {
+test('每一站的屍群：越後面越強；終點站 2 波（1.12.0）；被霧追上的站多 3 成、強一級；休息站、補給站沒有屍群', () => {
   const run = newRun(7);
-  assert.deepEqual(fightOf(run), { waves: 3, diff: [2, 3, 4], count: [8, 10, 12] });
+  assert.deepEqual(fightOf(run), { waves: 1, diff: [3], count: [30] }); // 1.12.0 一開始的站：一波 30 隻（原本三波 8 + 10 + 12）
   const m = routeMap(7);
   const late = { ...run, col: 7, node: 0, mist: 0 };
   assert.ok(fightOf(late).diff[0] > 2);
   const end = { ...run, col: ROUTE.cols - 1, node: 0, mist: 0 };
   assert.equal(stationOf(end).type, 'end');
-  assert.equal(fightOf(end).waves, 4);
+  assert.equal(fightOf(end).waves, 2);
+  const endBase = 2 + Math.floor((ROUTE.cols - 2) / 3);
+  assert.deepEqual(fightOf(end).diff, [endBase + 1, endBase + 3], '強度平均跟以前（四波）差不多');
+  const mulEnd = 1 + 0.04 * (ROUTE.cols - 2);
+  assert.deepEqual(fightOf(end).count, [22, 30].map((n) => Math.round(n * mulEnd)), '總數跟以前一樣（52 隻 × 那一欄的倍率）');
   const misty = { ...run, col: 2, node: 0, mist: 2 };
   assert.equal(stationOf(misty).misty, true);
   const clear = { ...misty, mist: 0 };
@@ -173,8 +177,7 @@ test('守住一站：撿到燃料、木板（加在打完剩下的木板上）�
   assert.equal(w.zm.train.wood, 3 + ROUTE.win.wood);
   assert.equal(w.zm.train.run.fuel, ROUTE.fuel + ROUTE.win.fuel);
   assert.equal(ammo(a), before, '子彈不是直接給（0.77.1 獎勵畫面自己選）');
-  assert.equal(w.zm.train.rewards[a.id].opts[0].k, 'ammo');
-  assert.equal(w.zm.train.rewards[b.id].dead, true);
+  assert.equal(Object.keys(w.zm.train.rewards ?? {}).length, 0, '1.12.0 一般的站守住了不選卡（每撐過一段路才選）');
   assert.equal(b.dead, true, '死掉的人這一站還是死的（下一站醒來）');
   assert.equal(w.zm.over, null, '有人死了也不是全滅');
   // 終點站
@@ -233,15 +236,8 @@ test('伺服器換站：守住 → 大家投票 → 開車 → 房主換世界�
     for (const e of w1.entities) if (e.horde && !e.dead && w1.time - (e.bornT ??= w1.time) > 2) dealDamage(w1, e, 1e6, pa, { name: '測試', rarity: 'common' }, { bleed: 0 });
   }
   assert.equal(w1.zm.train.phase, 'route');
-  // 0.77.1 獎勵畫面：A 選第一個（子彈）；B 死了沒得選
-  const before = ammo(pa);
-  const offer = w1.zm.train.rewards[pa.id].opts[0];
-  a.say({ t: 'pick', i: 0 });
-  b.say({ t: 'pick', i: 0 });
-  tick();
-  assert.equal(ammo(pa), before + offer.n, 'A 選了子彈');
-  assert.equal(w1.zm.train.rewards[pa.id].pick, 0);
-  assert.equal(w1.zm.train.rewards[pb.id].pick, null, '死掉的人不能選');
+  // 1.12.0 第一站守住了不選卡（選卡改到每撐過一段路，見下面到站的時候）
+  assert.equal(Object.keys(w1.zm.train.rewards ?? {}).length, 0, '第一站守住了：不選卡');
   const aAmmo = ammo(pa);
   // 房主送了投票的狀態（tn；畫面狀態每 2 步送一次）
   tick(2);
@@ -288,6 +284,16 @@ test('伺服器換站：守住 → 大家投票 → 開車 → 房主換世界�
   assert.equal(pb2.dead, false, 'B 在下一站醒來');
   assert.equal(pb2.hp, Math.round(pb2.maxHp * TM.reviveHp));
   assert.equal(w2.zm.train.phase, w2.zm.train.station.type === 'fight' ? 'fight' : w2.zm.train.station.type);
+  // 1.12.0 撐過這段路：到站每個人選一個（B 在路上是死的：沒有選項）；到站在打殭屍的時候也可以選
+  const legA = w2.zm.train.rewards?.[pa2.id];
+  assert.ok(legA && legA.opts[0].k === 'ammo', 'A 撐過這段路：有選項');
+  assert.equal(w2.zm.train.rewards[pb2.id].dead, true, 'B 在路上是死的：沒有選項');
+  a.say({ t: 'pick', i: 0 });
+  b.say({ t: 'pick', i: 0 });
+  tick();
+  assert.equal(w2.zm.train.rewards[pa2.id].pick, 0, 'A 選了子彈');
+  assert.ok(ammo(pa2) > aAmmo);
+  assert.equal(w2.zm.train.rewards[pb2.id].pick, null, '死掉的人不能選');
   // 換站之後的畫面狀態是新的世界
   tick(2);
   assert.equal(a.last('s').me !== undefined, true);

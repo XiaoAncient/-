@@ -9,7 +9,7 @@ import { newRun, nextChoices, nextWorldRun, cleanRun, publicRun, stationSeed, tr
 import { trainSpeed, driveLeft, trainLever } from '../src/sim/traindrive.js';
 import { fuelMul } from '../src/sim/trainpass.js';
 import { depotCar } from '../src/sim/traincars.js';
-import { spawnHordeAt, atBoiler } from '../src/sim/zombies.js';
+import { spawnHordeAt, atBoiler, hurtBoiler } from '../src/sim/zombies.js';
 import { findInteractable } from '../src/sim/containers.js';
 import { findPath } from '../src/sim/pathfind.js';
 import { B, boardsAt } from '../src/sim/tiles.js';
@@ -129,30 +129,18 @@ test('最多加掛幾節照車頭：輕便 1 節、柴油 4 節（地圖再加�
   assert.equal(trainLay(['store', 'med', 'look', 'armor', 'store']).cars.length, 4);
 });
 
-test('裝甲車頭：駕駛室的鐵門難拆 1.5 倍', () => {
-  const tear = (loco) => {
+test('裝甲車頭：鍋爐被打少兩成；車頭裝甲（機廠）少兩成五，一起裝相乘（1.12.0 駕駛室的鐵門拿掉了）', () => {
+  const hit = (loco, lups = []) => {
     const w = worldOf(runOf(loco));
-    for (const e of w.entities) if (e.horde) e.dead = true;
-    w.zm.toSpawn = 0;
-    w.zm.state = 'active';
-    for (const p of w.players) {
-      p.x = 30.5;
-      p.y = 2.5;
-      p.hp = p.maxHp = 1e9;
-    }
-    const win = w.zm.windows.find((q) => q.steel && q.dy !== 0);
-    const z = spawnHordeAt(w, 'zombie', win, win.ax, win.ay);
-    z.zstate = 'tear';
-    for (let i = 1; i < 8000; i++) {
-      w.zm.toSpawn = 0;
-      stepWorldMulti(w, idle(w));
-      if (w.map.getBlock(win.x, win.y) !== B.BOARDS_6) return i;
-    }
-    return Infinity;
+    w.zm.train.run.lups = lups;
+    const b0 = w.zm.train.run.boiler;
+    hurtBoiler(w, 100);
+    return Math.round((b0 - w.zm.train.run.boiler) * 100) / 100;
   };
-  const a = tear('steam');
-  const b = tear('armored');
-  assert.ok(b > a * 1.35 && b < a * 1.65, `舊蒸汽 ${a} 步、裝甲 ${b} 步`);
+  assert.equal(hit('steam'), 100);
+  assert.equal(hit('armored'), 80);
+  assert.equal(hit('steam', ['armor']), 75);
+  assert.equal(hit('armored', ['armor']), 60);
 });
 
 test('柴油車頭：開車的時候追上來的多五成；車站引來的第一波少兩成；開車倒數少一半；不冒煙', () => {

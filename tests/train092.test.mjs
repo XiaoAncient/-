@@ -46,7 +46,7 @@ test('六種車站：小站 84 × 60、大站 120 × 90；大站大約兩成五�
   }
 });
 
-test('戰鬥站：進站一波（第一站「起點」照舊三波）；守住了：獎勵、車門打開、開始下車搜（小站 120 秒、下車才倒數）', () => {
+test('戰鬥站：進站一波（1.12.0 第一站「起點」也是一波）；守住了：全隊的獎勵（不選卡）、車門打開、開始下車搜（小站 120 秒、下車才倒數）', () => {
   const w = station('halt');
   const T = w.zm.train;
   assert.equal(T.phase, 'fight');
@@ -55,7 +55,7 @@ test('戰鬥站：進站一波（第一站「起點」照舊三波）；守住�
   assert.equal(T.loot, undefined);
   assert.ok(w.containers.length > 0, '箱子一開始就放好了');
   const first = createWorld(7, null, { map: TRAIN_MAP, players: 2 });
-  assert.equal(first.zm.train.waves, 3, '第一站照舊');
+  assert.equal(first.zm.train.waves, 1, '1.12.0 第一站一波');
   // 打完這一波
   for (const p of w.players) p.hp = p.maxHp = 1e9;
   for (let i = 0; i < SIM_HZ * 600 && T.phase === 'fight'; i++) {
@@ -63,7 +63,8 @@ test('戰鬥站：進站一波（第一站「起點」照舊三波）；守住�
     for (const e of w.entities) if (e.horde && !e.dead && (e.zstate === 'tear' || e.zstate === 'climb' || e.zstate === 'in')) dealDamage(w, e, 1e9, w.players[0], { name: 't', rarity: 'common' }, { bleed: 0 });
   }
   assert.equal(T.phase, 'route');
-  assert.ok(T.rewards && Object.keys(T.rewards).length === 2, '獎勵');
+  assert.equal(Object.keys(T.rewards ?? {}).length, 0, '1.12.0 戰鬥站守住了不選卡（選卡在到站的時候）');
+  assert.ok(w.events.some((e) => e.type === 'treward' && e.noCard && e.parts > 0), '全隊的照拿');
   assert.ok(T.loot, '開始下車搜');
   assert.equal(T.loot.left, 120);
   assert.equal(T.loot.started, false);

@@ -1,5 +1,5 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
-import { cleanStart, cleanLups, LOCO_UP_IDS } from '../data/train.js';
+import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
@@ -507,7 +507,8 @@ function applyZombies(world, z) {
   zm.double = Array.isArray(z.pu) ? Math.max(0, Math.min(60, num(z.pu[1]))) : 0;
   const W = world.map.w;
   const H = world.map.h;
-  zm.drops = (Array.isArray(z.dr) ? z.dr : []).filter((d) => Array.isArray(d) && Number.isInteger(d[0]) && DROP_KINDS[d[0]]).slice(0, 16).map((d) => ({ kind: DROP_KINDS[d[0]], x: pos(d[1], 0, W), y: pos(d[2], 0, H), t: Math.max(0, Math.min(60, num(d[3]))) }));
+  const ALL_DROPS = [...DROP_KINDS, ...TDROP_KINDS]; // 1.12.0 火車模式的掉落也在這裡（新的加在後面）
+  zm.drops = (Array.isArray(z.dr) ? z.dr : []).filter((d) => Array.isArray(d) && Number.isInteger(d[0]) && ALL_DROPS[d[0]]).slice(0, 24).map((d) => ({ kind: ALL_DROPS[d[0]], x: pos(d[1], 0, W), y: pos(d[2], 0, H), t: Math.max(0, Math.min(60, num(d[3]))) }));
   zm.spits = (Array.isArray(z.sp) ? z.sp : []).filter((s) => Array.isArray(s) && isNum(s[0]) && isNum(s[1])).slice(0, 32).map((s) => ({ x: pos(s[0], 0, W), y: pos(s[1], 0, H), fire: s[2] === 1 }));
   zm.acids = (Array.isArray(z.ac) ? z.ac : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 32).map((a) => {
     const dur = Math.max(1, Math.min(20, num(a[3], 6)));
@@ -638,7 +639,7 @@ function applyZombies(world, z) {
       id: k[0], kind: flame ? 'flame' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
       fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1, level: turretLevel({ level: k[10] }),
       // 0.80 火車模式：平車上的砲塔（大家的，誰放的是 -1）、砲塔裡的子彈（tn[12]）
-      ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: k[11] === 1 ? 1 : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : zm.train.turretAmmo) ?? 0 } : {}), // 0.99 slot 1：裝甲車廂的
+      ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: k[11] === 1 ? 1 : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : zm.train.turretAmmo) ?? 0, off: k[12] === 1 } : {}), // 0.99 slot 1：裝甲車廂的；1.12.0 off：關掉了
     };
   });
 }

@@ -18,7 +18,7 @@ import { smokeRadius, smokeBlocks } from '../sim/throwables.js';
 import { extractDefs, extractStatus } from '../sim/raid.js';
 import { BOX_SPOTS, PERKS, PERK_SPOTS, BUY_DOORS, TRAPS, trapZone } from '../data/asylum.js';
 
-const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修' }; // 地上的掉落道具
+const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修', tparts: '零', ttammo: '砲', twood: '木', tcloth: '布', tmat: '材', tband: '繃' }; // 地上的掉落道具（1.12.0 t…：火車模式打死殭屍掉的）
 import { ZM, BOX_POOL, TURRET, rollTime, FLAME, turretMaxHp, turretLevel } from '../sim/zombies.js';
 import { OT } from '../data/overtime.js';
 import { faceOf } from './otfaces.js';
@@ -718,7 +718,7 @@ export class Renderer {
     this.drawSniperLasers(ox, oy); // 狙擊手的紅外線：一樣蓋在黑暗上面（從看不到的地方瞄過來也看得到）
     this.drawHeistOverlay(ox, oy); // 搶劫模式：鑽頭的進度、逃亡車（隔著牆也看得到）
     this.drawMarks(npcs, pos); // 0.72 被標記的敵人（隔著牆也看得到）
-    if (world.zm?.train?.loot || world.zm?.train?.rwd) this.drawTrainDoor(ox, oy); // 0.93.3 火車模式：下車的門（1.8.0 獎勵關卡也是）
+    if (world.zm?.train?.loot || world.zm?.train?.rwd || (world.zm?.train?.exit && world.zm.bossBar)) this.drawTrainDoor(ox, oy); // 0.93.3 火車模式：下車的門（1.8.0 獎勵關卡也是；1.12.0 精英站、終點站 Boss 出來的時候也是）
     if (world.zm?.train) this.drawBoilerBar(ox, oy); // 0.96 鍋爐被打了：血條
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
@@ -3278,6 +3278,17 @@ export class Renderer {
       ctx.restore();
       return;
     }
+    if (k.train && k.off) {
+      // 1.12.0 火車模式的砲塔關掉了（B）：頭上寫「停火」
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.strokeText('停火', 0, -13);
+      ctx.fillStyle = '#d8c890';
+      ctx.fillText('停火', 0, -13);
+    }
     const frac = Math.max(0, Math.min(1, k.hp / turretMaxHp(k)));
     ctx.strokeStyle = frac < 0.3 ? 'rgba(255,90,70,0.85)' : 'rgba(140,220,150,0.6)';
     ctx.lineWidth = 1.5;
@@ -3837,9 +3848,10 @@ export class Renderer {
       if (d.t < 6 && Math.floor(this.frame / 6) % 2) continue; // 快消失了：閃爍
       const cx = Math.round(d.x * TILE - ox);
       const cy = Math.round(d.y * TILE - oy + Math.sin(this.frame * 0.1) * 1.5);
-      ctx.fillStyle = 'rgba(120,255,140,0.25)';
+      const tr = d.kind[0] === 't'; // 1.12.0 火車模式的掉落：小一點、黃色
+      ctx.fillStyle = tr ? 'rgba(255,200,90,0.28)' : 'rgba(120,255,140,0.25)';
       ctx.beginPath();
-      ctx.arc(cx, cy, 9, 0, TAU);
+      ctx.arc(cx, cy, tr ? 6.5 : 9, 0, TAU);
       ctx.fill();
       ctx.save();
       ctx.font = 'bold 10px sans-serif';
@@ -3848,7 +3860,7 @@ export class Renderer {
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)';
       ctx.strokeText(DROP_SHORT[d.kind] ?? '?', cx, cy);
-      ctx.fillStyle = '#9af0a8';
+      ctx.fillStyle = tr ? '#ffd890' : '#9af0a8';
       ctx.fillText(DROP_SHORT[d.kind] ?? '?', cx, cy);
       ctx.restore();
     }

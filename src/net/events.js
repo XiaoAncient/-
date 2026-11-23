@@ -8,7 +8,8 @@ import { LINE_KEYS } from '../data/voices.js';
 import { OT_SKILLS, OT_MARKS, OT_ENDS, OT_STAFF } from '../data/overtime.js';
 import { SPECIAL_KINDS } from '../data/specials.js';
 import { BAG_KINDS } from '../data/heist.js';
-import { TM_KINDS, TM_CLASS_KEYS, TM_SOUNDS } from '../data/trainmelee.js';
+import { TM_KINDS, TM_CLASS_KEYS, TM_SOUNDS, TMAT_KEYS } from '../data/trainmelee.js';
+import { TDROP_KINDS } from '../data/train.js';
 
 // 房主送來的遊戲事件（槍口火光、命中、爆炸、聲音…）：加入的那一邊只相信檢查過的欄位。
 // 畫面、音效、介面直接讀這些欄位，壞掉的數字（NaN、字串、物件）會讓 canvas、Web Audio 丟例外，
@@ -83,7 +84,7 @@ const S = {
   equip: { id: 'id' },
   moved: { id: 'id' },
   bleedStart: { id: 'id' },
-  bleedStop: { id: 'id' },
+  bleedStop: { id: 'id', self: 'bool' }, // 1.12.0 self：火車模式流 5 秒自己停
   dryfire: { id: 'id' },
   downed: { id: 'id', by: 'id', x: 'pos', y: 'pos' },
   barrierBreak: { x: 'pos', y: 'pos' },
@@ -123,7 +124,7 @@ const S = {
   zblast: { id: 'id', x: 'pos', y: 'pos', angle: 'ang' },
   zchain: { id: 'id', pts: 'path' },
   zpower: { by: 'id', back: 'bool', on: 'bool' }, // back：停電結束自己恢復（on：有沒有電）
-  zdrop: { kind: 'drop', x: 'pos', y: 'pos' },
+  zdrop: { kind: 'drop', x: 'pos', y: 'pos', quiet: 'bool' }, // 1.12.0 quiet：火車模式打死殭屍掉的（小聲）
   zpickup: { kind: 'drop', by: 'id' },
   zspit: { id: 'id', x: 'pos', y: 'pos' },
   zacid: { x: 'pos', y: 'pos' },
@@ -131,7 +132,10 @@ const S = {
   zdog: { x: 'pos', y: 'pos' },
   zroundEnd: { round: 'n', sp: 'spKind', train: 'bool', last: 'bool' }, // sp：剛結束的是哪一種特殊回合　last：火車模式這一站的最後一波（守住了）
   tvoted: { c: 'n', u: 'bool', cost: 'n', crawl: 'bool', rest: 'bool', loot: 'bool' }, // 火車模式（0.77）：投票決定了（u：大家都一樣；不然是抽的）
-  treward: { fuel: 'n', wood: 'n', supply: 'bool', parts: 'n', tammo: 'n', mats: 'n' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的
+  treward: { fuel: 'n', wood: 'n', supply: 'bool', parts: 'n', tammo: 'n', mats: 'n', noCard: 'bool' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的（1.12.0 noCard：一般的戰鬥站不選卡）
+  tleg: { fight: 'bool' }, // 1.12.0 撐過這一段路：每個人選一個獎勵（fight：到站在打殭屍）
+  tturretOff: { on: 'bool', by: 'id', x: 'pos', y: 'pos' }, // 1.12.0 砲塔的開關（B）
+  tloot: { id: 'id', k: 'n', n: 'n', x: 'pos', y: 'pos', m: 'tmat' }, // 1.12.0 撿到殭屍掉的東西（k：TDROP_KINDS 第幾個；m：哪一種材料）
   tpick: { ground: 'bool', auto: 'bool', id: 'id', k: 'n', n: 'n' }, // 火車模式（0.77.1）：獎勵畫面誰選了什麼
   tkick: { id: 'id', x: 'pos', y: 'pos', hit: 'bool', heavy: 'bool' }, // 火車模式（0.78）：F 踹（hit 踹到了；heavy 重屍踹不動）
   tgear: { g: 'n', by: 'id' }, // 火車模式（0.78）：換檔
@@ -347,7 +351,9 @@ function field(kind, v, size) {
     case 'perk':
       return typeof v === 'string' && Object.hasOwn(PERKS, v) ? v : undefined;
     case 'drop':
-      return typeof v === 'string' && DROP_KINDS.includes(v) ? v : undefined;
+      return typeof v === 'string' && (DROP_KINDS.includes(v) || TDROP_KINDS.includes(v)) ? v : undefined; // 1.12.0 火車模式的掉落也算
+    case 'tmat':
+      return typeof v === 'string' && TMAT_KEYS.includes(v) ? v : null; // 沒有（不是材料）、不認得：不送這一欄
     case 'sayKey':
       return typeof v === 'string' && LINE_KEYS.includes(v) ? v : undefined;
     case 'otStaff':

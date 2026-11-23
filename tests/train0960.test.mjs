@@ -48,15 +48,15 @@ const away = (w) => {
   }
 };
 
-test('地圖：生活車廂走得到駕駛室（平車 → 煤水車的走道）；鍋爐那一排擋住；駕駛室兩邊是鐵門（殭屍的窗戶）', () => {
+test('地圖：生活車廂走得到駕駛室（平車 → 煤水車的走道）；鍋爐那一排擋住；1.12.0 駕駛室兩邊是牆（鐵門拿掉了）', () => {
   const w = trainWorld();
   const m = w.map;
   assert.ok(findPath(m, 15, TOP + 2, 44, TOP + 3, 20000, false), '走得到駕駛室');
   for (let y = BOILER.y0; y <= BOILER.y1; y++) assert.equal(m.getBlock(BOILER.x, y), B.WALL, '鍋爐擋住');
   for (const x of [43, 44]) for (let y = TOP + 1; y <= TOP + 4; y++) assert.equal(m.getBlock(x, y), 0, '駕駛室裡面空的');
-  const steel = w.zm.windows.filter((q) => q.steel);
-  assert.equal(steel.length, 4, '上下兩扇門，各兩格');
-  for (const q of steel) assert.equal(m.getBlock(q.x, q.y), B.BOARDS_6);
+  assert.equal(w.zm.windows.filter((q) => q.steel).length, 0, '沒有鐵門');
+  for (const x of [43, 44]) for (const y of [TOP, TOP + 5]) assert.equal(m.getBlock(x, y), B.WALL, '駕駛室上下是牆');
+  assert.ok(w.zm.windows.every((q) => q.x < 43), '殭屍的窗戶都不在駕駛室');
   assert.equal(w.zm.train.run.boiler, BOILER.hp);
 });
 
@@ -124,25 +124,6 @@ test('按住 E 修鍋爐：每 0.5 秒 1 個零件 +15；零件不夠修不了�
   const ev = steps(w, 64, hold);
   assert.equal(w.zm.train.run.boiler, 330, '沒零件：修不了');
   assert.ok(ev.some((e) => e.type === 'notice' && /零件不夠/.test(e.text)));
-});
-
-test('駕駛室的鐵門：拆一片要三倍時間', () => {
-  const tear = (steel) => {
-    const w = trainWorld();
-    away(w);
-    const win = w.zm.windows.find((q) => Boolean(q.steel) === steel && q.dy !== 0);
-    const z = spawnHordeAt(w, 'zombie', win, win.ax, win.ay);
-    z.zstate = 'tear';
-    for (let i = 1; i < 5000; i++) {
-      w.zm.toSpawn = 0;
-      stepWorldMulti(w, idle(w));
-      if (w.map.getBlock(win.x, win.y) !== B.BOARDS_6) return i;
-    }
-    return Infinity;
-  };
-  const a = tear(false);
-  const b = tear(true);
-  assert.ok(b > a * 2.6 && b < a * 3.4, `木板 ${a} 步、鐵門 ${b} 步`);
 });
 
 test('鍋爐的血量帶到下一站；休息站修三成五；加入的人的旅程也有（壞掉的當滿的）', () => {

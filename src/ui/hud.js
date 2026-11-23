@@ -4,7 +4,7 @@ import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
 import { fuelMul } from '../sim/trainpass.js';
-import { trainIntroWait } from '../sim/trainrun.js';
+import { trainIntroWait, winCards } from '../sim/trainrun.js';
 import { PLAYER } from '../config.js';
 import { objectives, HS_PHASES, DEP_KINDS, ownSentryNear } from '../sim/heist.js';
 import { HEIST, DEPLOYS, BAGS, BAG_KINDS, STEALTH, HOLD_NAMES, HEIST_LAYOUTS } from '../data/heist.js';
@@ -13,9 +13,9 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
-import { RECIPES, TAFFIX_KEYS } from '../data/trainmelee.js';
+import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
 import { TRAIN_EVENTS } from '../data/trainevents.js';
@@ -409,7 +409,8 @@ export class Hud {
       else if (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id && ev.crit) this.toast('背刺！', '#ff8a3a', 1.2);
       else if (ev.type === 'hit' && ev.by === p.id && ev.id !== p.id && ev.headshot) this.toast('爆頭！', '#e0a53a');
       else if (ev.type === 'hit' && ev.id === p.id && ev.headshot) this.toast('頭部中彈', '#c04a3a');
-      else if (ev.type === 'bleedStart' && ev.id === p.id) this.toast('開始流血', '#c04a3a');
+      else if (ev.type === 'bleedStart' && ev.id === p.id) this.toast(world.zm?.train ? '開始流血（流 5 秒）' : '開始流血', '#c04a3a');
+      else if (ev.type === 'bleedStop' && ev.self && ev.id === p.id) this.toast('血止住了', '#9ad08a', 1.5); // 1.12.0 火車模式：流 5 秒自己停
       else if (ev.type === 'fracture' && ev.id === p.id) this.toast(ev.limb === 'arm' ? '手骨折了！開槍會不準（用夾板治）' : '腳骨折了！不能跑（用夾板治）', '#e0a040', 2.2);
       else if (ev.type === 'boneFixed' && ev.id === p.id) this.toast('骨折固定好了', '#7af098', 1.6);
       else if (ev.type === 'burnStart' && ev.id === p.id) this.toast('身上著火了！', '#ff7a20', 1.6);
@@ -431,6 +432,19 @@ export class Hud {
   }
 
   // 殭屍模式：分數下面跳「+60」（很快連續拿到的分數加在一起）
+  // 1.12.0 火車模式：撿到殭屍掉的東西（同一種一下子撿好幾個：加起來）
+  tgain(name, n) {
+    const el = this.el.zmGain;
+    const now = performance.now();
+    if (now - (this.tgainAt ?? 0) > 1400) this.tgainSum = {};
+    this.tgainAt = now;
+    this.tgainSum[name] = (this.tgainSum[name] ?? 0) + n;
+    el.textContent = Object.entries(this.tgainSum).map(([k, v]) => `${k} +${v}`).join('　');
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+  }
+
   gain(n) {
     const el = this.el.zmGain;
     const now = performance.now();
@@ -446,7 +460,7 @@ export class Hud {
   zombieEvent(ev, world) {
     const p = world.player;
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
-    else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
+    else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? (winCards(world.zm?.train?.station) ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : '守住了！') : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
     else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固，M 加掛車廂（都用零件）', '#9ad08a', 6); // 0.97；0.98 加掛車廂
@@ -519,7 +533,10 @@ export class Hud {
     else if (ev.type.startsWith('tpass')) this.passEvent(ev, world); // 0.94 乘客
     else if (ev.type === 'tmtired' && ev.id === p.id) this.toast('沒力了：揮得慢、不能重擊（停下來喘一下）', '#ff8a70', 1.8); // 0.93 火車模式的近戰
     else if (ev.type === 'tmlost' && ev.id === p.id) this.toast('被打到，蓄力散了', '#ffb070', 0.9);
-    else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}${ev.mats ? `、材料 +${ev.mats}` : ''}；每個人選一個獎勵`, '#9ad08a', 3);
+    else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}${ev.mats ? `、材料 +${ev.mats}` : ''}${ev.noCard ? '' : '；每個人選一個獎勵'}`, '#9ad08a', 3); // 1.12.0 一般的戰鬥站：只拿全隊的（選卡在到站的時候）
+    else if (ev.type === 'tleg') this.toast(ev.fight ? '撐過這段路了！按 M 選一個獎勵（打完這一波再選也可以）' : '撐過這段路了！每個人選一個獎勵', '#9ad08a', 3.5); // 1.12.0
+    else if (ev.type === 'tturretOff') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}把砲塔${ev.on ? '打開了：會開火' : '關掉了：不開火（省子彈）'}`, ev.on ? '#9ad08a' : '#f0c070', 2.5); // 1.12.0 B 開關
+    else if (ev.type === 'tloot' && ev.id === p.id && TDROP_KINDS[ev.k]) this.tgain(TDROP_KINDS[ev.k] === 'tmat' ? TMATS.find((m) => m.k === ev.m)?.name ?? TDROP_NAMES.tmat : TDROP_NAMES[TDROP_KINDS[ev.k]], ev.n ?? 1); // 1.12.0 撿到殭屍掉的
     else if (ev.type === 'tpick' && REWARD_KINDS[ev.k] && (!ev.auto || ev.id === p.id)) { // 0.77.1 獎勵畫面：誰選了什麼（隊友自動拿的不跳）
       const info = REWARD_INFO[REWARD_KINDS[ev.k]];
       const what = `${info.name} +${ev.n}${info.unit}`;
@@ -589,6 +606,7 @@ export class Hud {
       this.toast(`${ITEMS[ev.item].name}的藥效過了：${f.name} ${f.time} 秒`, '#e0a040', 2.5);
     } else if (ev.type === 'zturretFix' && ev.id === p.id) this.toast(ev.fuel ? '燃料加滿了' : '修好了', '#8ad4a0', 2);
     else if (ev.type === 'zturretUp' && ev.id === p.id) this.toast(`${ev.flame ? '火焰塔' : '機槍塔'}升到 Lv${ev.level}${ev.level >= TURRET_MAX_LV ? '（最高了）' : ''}`, '#e8c84a', 2.5);
+    else if (ev.type === 'zboss' && ENEMIES[ev.kind] && world.zm?.train) this.toast(`${bossLabel(ev.kind)} 出現了：${ENEMIES[ev.kind].name}！誰打它就追誰；車門打得開，可以下車把它引開`, '#ff4a3a', 5); // 1.12.0
     else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${bossLabel(ev.kind)} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
     else if (ev.type === 'zbossDown' && ENEMIES[ev.kind]) {
       const team = ENEMIES[ev.kind].zboss !== 'mini' ? BOSS.team : 0; // 大 Boss：每個人都有
@@ -795,7 +813,7 @@ export class Hud {
       : L && L.horde && T.phase === 'route' ? '屍潮來了！快回到車上（M 投票）'
       : L && T.phase === 'route' && !L.started ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：下車才開始倒數（${Math.ceil(L.left)} 秒）　車門在右下角` // 0.91；0.93.3 先下車搜
       : L && T.phase === 'route' ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}${L.voteOpen ? '（M 投票）' : '（回到車上才能投票）'}`
-      : (L || T.rwd) && T.phase === 'depart' && outsideCount(world) > 0 ? `等還沒上車的人（${outsideCount(world)} 個）${L?.horde ? '　屍潮來了！' : ''}` // 1.9.1 審查：獎勵關卡也是
+      : (L || T.rwd || T.exit) && T.phase === 'depart' && outsideCount(world) > 0 ? `等還沒上車的人（${outsideCount(world)} 個）${L?.horde ? '　屍潮來了！' : ''}` // 1.9.1 審查：獎勵關卡也是（1.12.0 審查：精英站、終點站的車門也是）
       : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
       : D && D.evOpen && DRIVE_EVENTS[D.ev?.e] ? `路上有狀況：${DRIVE_EVENTS[D.ev.e].title}　按 M 投票要不要停車（${Math.ceil(T.timer)} 秒）` // 1.11.0
       : D && D.halt > 0 && DRIVE_EVENTS[D.ev?.e] ? `停車：${DRIVE_EVENTS[D.ev.e].opts[D.evc]?.label ?? ''}（還有 ${Math.ceil(D.halt)} 秒）　殭屍圍過來了！`
@@ -1344,6 +1362,7 @@ export function promptText(target, world) {
         : target.act === 'load' ? `E　裝一箱砲塔子彈（砲塔裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`
           : target.act === 'up' ? `E　砲塔升到 Lv${target.lv + 1}：${target.cost} 個零件${have}　子彈 ${target.ammo} 發`
             : `砲塔 Lv${target.lv}（最高）　子彈 ${target.ammo} 發${target.tammo ? '' : '（沒有砲塔彈藥箱）'}`;
+    if (target.built) text += target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關
     if (target.slot === 1) text = `裝甲車廂：${text}`; // 0.99
   } else if (target.kind === 'tbench') text = 'E　工作台：做近戰武器、繃帶、汽油彈，幫近戰武器加詞條'; // 0.79（0.89 打開製作畫面）
   else if (target.kind === 'zwindow' && world?.zm?.train) text = target.boards >= 6 ? '' : world.zm.train.wood > 0 ? `按住 E　${target.steel ? '補鐵門（一片用一塊木板）' : '釘一片木板'}（${target.boards}/6 片；全隊還有 ${world.zm.train.wood} 塊）` : `木板用完了（${target.boards}/6 片）`; // 0.76 火車模式；0.96 駕駛室的鐵門

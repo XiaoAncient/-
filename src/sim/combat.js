@@ -683,13 +683,13 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   const pad = target.canBleed ? bleedMul(headshot ? target.helmet : target.armor) : 1; // 緩衝詞條：比較不會流血
   if (target.canBleed && !info.fire && !target.bleeding && !hasStim(target, 'noBleed') && d >= BLEED.min && world.rng.float() < bleedRoll(target, d, info) * pad) {
     target.bleeding = true;
+    if (world.zm?.train && target.kind === 'player') target.bleedUntil = world.time + TM.bleed.secs; // 1.12.0 火車模式：流 5 秒就自己停
     world.events.push({ type: 'bleedStart', id: target.id });
   }
   // 骨折：只有玩家；霰彈同一槍的彈丸合起來算一次（和流血一樣）
   // 霰彈的彈丸一顆傷害很小：合起來夠了才算（boneRoll 照合計傷害）
-  if (target.kind === 'player' && (!world.zm || world.zm.train) && !world.hs && !info.fire && !headshot && (info.shot || d / zmul >= FRACTURE.min)) {
-    // 0.89 骨折的機率照殭屍原本的傷害算（d / zmul；不然一下不到 10 點，永遠不會骨折、夾板沒用）
-    const chance = boneRoll(target, d / zmul, info) * (world.zm?.train ? TRAIN_BONE : 1); // 0.76 火車模式也會骨折（機率砍半）
+  if (target.kind === 'player' && !world.zm && !world.hs && !info.fire && !headshot && (info.shot || d / zmul >= FRACTURE.min)) { // 1.12.0 使用者：火車模式拿掉骨折、夾板（0.76～1.11 火車模式也會骨折）
+    const chance = boneRoll(target, d / zmul, info);
     if (chance > 0 && world.rng.float() < chance) {
       const leg = world.rng.float() < (info.blast ? FRACTURE.legBlast : FRACTURE.leg);
       target.fracture = { leg: Boolean(target.fracture?.leg) || leg, arm: Boolean(target.fracture?.arm) || !leg };
@@ -865,7 +865,14 @@ export function bleedTick(world, e, dt) {
   if (!e.bleeding || e.dead) return;
   if (world.test?.god && e.kind === 'player') return; // 測試房間的「無敵」：流血不扣血
   if (world.zm?.train && e.kind === 'player') {
-    if (e.hp > TM.bleedFloor) e.hp = Math.max(TM.bleedFloor, e.hp - BLEED_RATE * dt);
+    // 1.12.0 使用者：流血 5 秒、每秒扣 1（時間到自己停；繃帶照樣止血）。一樣流不死（最少剩 TM.bleedFloor）
+    if (!Number.isFinite(e.bleedUntil)) e.bleedUntil = world.time + TM.bleed.secs; // 換站帶過來的、舊的流血
+    if (e.hp > TM.bleedFloor) e.hp = Math.max(TM.bleedFloor, e.hp - TM.bleed.rate * dt);
+    if (world.time >= e.bleedUntil) {
+      e.bleeding = false;
+      e.bleedUntil = null;
+      world.events.push({ type: 'bleedStop', id: e.id, self: true });
+    }
     return;
   }
   e.hp -= BLEED_RATE * dt;
