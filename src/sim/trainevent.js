@@ -133,7 +133,7 @@ export function applyFx(world, fx) {
       const t = PASS_IDS.indexOf(v);
       const taken = new Set(world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s === 'aboard').map((o) => o.tpass.seat));
       const seat = PASS.seats.findIndex((_, i) => !taken.has(i));
-      if (t >= 0 && seat >= 0) spawnPassenger(world, { t, dest: Math.min(ROUTE.cols - 1, run.station + (n ?? 2)) }, PASS.seats[seat].x, PASS.seats[seat].y, 'aboard').tpass.seat = seat;
+      if (t >= 0 && seat >= 0) spawnPassenger(world, { t, dest: Math.min(run.station + (ROUTE.cols - 1 - run.col), run.station + (n ?? 2)) }, PASS.seats[seat].x, PASS.seats[seat].y, 'aboard').tpass.seat = seat;
     }
   }
 }

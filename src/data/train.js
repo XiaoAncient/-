@@ -460,6 +460,12 @@ export function startPayment(sent, run, paidSeed) {
   if (!o || !run || (run.station ?? 0) !== 0 || run.seed === paidSeed) return 0;
   return startCost(o);
 }
+// 1.7.1 審查：付里程的事件（k 0 加掛、1 升級；t 第幾種）寫的是不是這一個選擇
+export function startMatches(opt, ev) {
+  const o = cleanStart(opt);
+  if (!o || !ev) return false;
+  return o.k === 'add' ? ev.k === 0 && ev.t === CAR_IDS.indexOf(o.id) : ev.k === 1 && ev.t === Object.keys(START_CAR.upCars).indexOf(o.id);
+}
 export function startText(opt) {
   if (!opt) return '不加';
   return opt.k === 'add' ? `加掛${CAR_TYPES[opt.id].name}` : `升級${START_CAR.upCars[opt.id]}（窗戶都變鐵網）`;

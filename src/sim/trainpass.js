@@ -80,7 +80,7 @@ export function setupPassengers(world) {
   const used = new Set(stay.map((r) => r.t));
   const free = PASS_TYPES.map((_, i) => i).filter((i) => !used.has(i));
   const t = free[rng.int(0, free.length - 1)] ?? 0;
-  const dest = Math.min(ROUTE.cols - 1, run.station + rng.int(PASS.ride[0], PASS.ride[1]));
+  const dest = Math.min(run.station + (ROUTE.cols - 1 - run.col), run.station + rng.int(PASS.ride[0], PASS.ride[1])); // 1.7.1 審查：最多到這一段的終點站（之前夾成第 9 站：第二、三段沒有人躲著）
   if (dest <= run.station) return; // 終點站：沒有下一站了
   spawn(world, { t, dest }, spot.x, spot.y, 'hide');
 }

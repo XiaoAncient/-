@@ -63,7 +63,7 @@ test('守住精英的站 +3；乘客平安下車 +2', () => {
 });
 
 test('終點站：打倒 Boss +10、通關 +20', () => {
-  const run = { ...newRun(3), seg: 3, col: 9, node: 0, path: Array(10).fill(0), station: 9, mist: 0 }; // 1.4.0 第三段的終點站才通關
+  const run = { ...newRun(3), seg: 3, col: 9, node: 0, path: Array(10).fill(0), station: 29, mist: 0 }; // 1.4.0 第三段的終點站才通關
   const w = createWorld(stationSeed(run), null, { map: TRAIN_MAP, players: 2, run });
   const [a] = w.players;
   const ev = [];

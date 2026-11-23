@@ -28,7 +28,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS } from '../data/train.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE } from '../data/train.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
@@ -408,7 +408,9 @@ function trainInside(world) {
 
 function trainState(world, gen, run) {
   const r = run ? { ...run, path: [...run.path], ...(run.drive ? { drive: { ...run.drive } } : {}) } : newRun(world.seed);
-  const station = stationOf(r);
+  // 1.7.1 審查：打完一段的 Boss 之後才加入的人（第二段以後、第 0 欄、不是第一站）：這一站其實是上一段的終點站（霧重新在後面）
+  const segEnd = (r.seg ?? 1) > 1 && r.col === 0 && (r.station ?? 0) > 0 && !r.drive;
+  const station = segEnd ? { ...stationOf({ ...r, seg: r.seg - 1, col: ROUTE.cols - 1, node: 0 }), misty: false } : stationOf(r);
   // 0.78 開車的世界：還在這一欄（station 是剛離開的那一站），開到了換到 drive.to
   if (r.drive) {
     return {
@@ -1253,7 +1255,7 @@ function gameOver(world, won) {
       ? {
         killer: '', weapon: '', rarity: 'common', zombies: true, train: true,
         title: won ? `通關！開到了${T.station.name}（三段都開完了）` : T.boom ? `鍋爐爆了！火車停在${T.drive ? `開往${T.drive.toName}的路上` : T.station.name}（第 ${T.run.station + 1} 站）` : T.drive ? `全隊倒在開往${T.drive.toName}的路上（第 ${T.run.station + 1} 站之後）` : T.loot ? `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站，搜刮的時候）` : `全隊倒在${T.station.name}（第 ${T.run.station + 1} 站、第 ${T.wave} 波）`,
-        reason: won ? `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。下一段（市區線）還在做。` : `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。`,
+        reason: won ? `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。` : `一路開了 ${T.run.station + 1} 站，你殺了 ${p.zkills ?? 0} 隻殭屍。`,
       }
       : {
         killer: '', weapon: '', rarity: 'common', zombies: true,

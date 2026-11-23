@@ -40,7 +40,9 @@ export function nextSeg(world) {
   r.col = 0;
   r.node = 0;
   r.path = [0];
-  r.mist = -ROUTE.startGap;
+  r.mist = -ROUTE.startGap + (fogLv(r) >= 2 ? FOG.mist : 0); // 1.7.1 審查：霧濃度 2 級起照樣近一站
+  T.misty = false; // 霧重新在後面：這一站不算在霧裡了（加入的人也是這樣算）
+  if (T.station) T.station = { ...T.station, misty: false };
   world.events.push({ type: 'tseg', seg: r.seg });
   return true;
 }
@@ -409,7 +411,7 @@ export function trainPhaseTick(world, dt) {
   if (!forced && (!vs.length || !vs.every((p) => Number.isInteger(T.votes[p.id])))) return;
   let picks = vs.map((p) => T.votes[p.id]).filter((c) => Number.isInteger(c));
   if (!picks.length) {
-    const ch = nextChoices(T.run);
+    const ch = T.phase === 'route' ? nextChoices(T.run).filter((o) => !o.sw) : nextChoices(T.run); // 1.7.1 審查：沒人投的時候不會自己花零件走轉轍器
     if (!ch.length) return;
     picks = [ch[world.zm.rng.int(0, ch.length - 1)].node];
   }
@@ -425,8 +427,12 @@ export function trainPhaseTick(world, dt) {
   }
   let o = nextChoices(T.run).find((q) => q.node === c);
   const run = T.run;
-  // 1.6.0 轉轍器：付零件換軌（投票之後零件不夠了：走第一條連過去的）
-  if (o?.sw && (run.parts ?? 0) < o.sw) o = nextChoices(run)[0];
+  // 1.6.0 轉轍器：付零件換軌（1.7.1 審查：投票之後零件不夠了，從其他還走得了的票裡重抽；都不行才走第一條連過去的，並且說一聲）
+  if (o?.sw && (run.parts ?? 0) < o.sw) {
+    const ok = picks.map((v) => nextChoices(run).find((q) => q.node === v)).filter((q) => q && (!q.sw || (run.parts ?? 0) >= q.sw));
+    o = ok.length ? ok[world.zm.rng.int(0, ok.length - 1)] : nextChoices(run)[0];
+    world.events.push({ type: 'tswitch', n: 0 });
+  }
   if (o?.sw) {
     run.parts -= o.sw;
     world.events.push({ type: 'tswitch', n: o.sw });
@@ -465,15 +471,21 @@ function weighted(rng, pool) {
 
 // 一個人的選項：子彈（一定有）、第二個（繃帶或全隊的木板、燃料）、有機率第三個
 // third：一定有第三個（0.83 精英的站）
-export function rollOffer(rng, third = false, rare = false) { // 1.5.0 rare：一定多一張稀有的（霧區）
+export function rollOffer(rng, third = false) {
   const opts = [{ k: 'ammo', n: rng.int(REWARD.ammo[0], REWARD.ammo[1]) }];
   const second = weighted(rng, REWARD.second);
   opts.push({ k: second, n: second === 'wood' ? REWARD.wood : second === 'fuel' ? REWARD.fuel : 1 });
-  if (rng.float() < REWARD.third || third || rare) {
+  if (rng.float() < REWARD.third || third) {
     const t = weighted(rng, third ? REWARD.elitePool : REWARD.thirdPool); // 0.90 精英的站：另一套（有 5.56 突擊步槍）
     opts.push({ k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 });
   }
   return opts;
+}
+
+// 1.7.1 霧區多的那一張：照精英站的稀有選項抽
+export function rareCard(rng) {
+  const t = weighted(rng, REWARD.elitePool);
+  return { k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 };
 }
 
 // 0.89 全隊的材料庫多 n 個隨機的材料（照 TMAT_WEIGHT 的比重）
@@ -532,7 +544,10 @@ export function stationWin(world) {
     if (p.result) continue;
     T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
     if (p.dead) deadReward(world, p, T.rewards[p.id]);
-    else T.rewards[p.id].opts = rollOffer(rng, elite, Boolean(T.station.fogzone)); // 1.5.0 霧區：每個人多一張稀有的
+    else {
+      T.rewards[p.id].opts = rollOffer(rng, elite);
+      if (T.station.fogzone) T.rewards[p.id].opts.push(rareCard(rng)); // 1.5.0 霧區：每個人多一張稀有的（1.7.1 審查：真的多一張，照精英的那一套抽）
+    }
   }
   // 0.80 零件、有機率一箱砲塔彈藥（全隊的）；0.83 精英的站比較多
   const parts = Math.round((elite ? rng.int(ELITE.parts[0], ELITE.parts[1]) : rng.int(PARTS.win[0], PARTS.win[1])) * segOf(T.run).parts * (T.station.fogzone ? FOGZONE.parts : 1)); // 1.4.0 第二段 ×1.2、第三段 ×1.4；1.5.0 霧區兩倍

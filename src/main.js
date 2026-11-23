@@ -28,7 +28,7 @@ import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
-import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment } from './data/train.js';
+import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft } from './sim/traindrive.js';
@@ -315,8 +315,7 @@ function onAction(action, data = {}) {
   else if (action === 'lobbyLoco' && net) net.setLoco(data.id, cleanLocos(profile?.train?.locos)); // 1.1.0 火車模式的車頭（房長；帶著現在解鎖了哪些）
   else if (action === 'lobbyFog' && net) net.setFog(Number(data.n), cleanFog(profile?.train?.fogMax)); // 1.2.0 火車模式的霧濃度（房長）
   else if (action === 'lobbyCar' && net) {
-    trainStartSent = data.k ? cleanStart({ k: data.k, id: data.id }) : null; // 1.6.1 審查：記下自己選的（扣里程照這個）
-    net.setStart(trainStartSent, profile?.train?.miles ?? 0); // 1.3.0 出發的時候加掛、升級一節（房長，花他的里程）
+    net.setStart(data.k ? cleanStart({ k: data.k, id: data.id }) : null, profile?.train?.miles ?? 0); // 1.3.0 出發的時候加掛、升級一節（房長，花他的里程；1.7.1 審查：扣里程照房主送回來的大廳狀態）
   }
   else if (action === 'lobbyLeave') cancelPendingJoin();
   else if (action === 'lobbyIns' || action === 'lobbyUnins') lobbyInsure(action === 'lobbyIns', Number(data.uid));
@@ -813,7 +812,8 @@ async function startTrainSolo() {
   let run = null;
   if (params.has('tcol')) {
     run = newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
-    const m = routeMap(run.seed);
+    run.seg = params.has('tseg') ? Math.max(1, Math.min(3, Number(params.get('tseg')) || 1)) : 1; // 1.7.1 照 tseg 的那一段
+    const m = routeMap(run.seed, run.seg);
     const col = Math.max(0, Math.min(m.cols.length - 1, Number(params.get('tcol')) || 0));
     for (let c = 0; c < col; c++) run.path.push(m.links[c][run.path[c]][0][0]);
     Object.assign(run, { col, node: run.path[col], station: col, mist: col - (params.has('tgap') ? Number(params.get('tgap')) : 3) });
@@ -1294,6 +1294,7 @@ function joinServer(i, room = null, squad = false, back = false) {
     if (net !== c) return;
     if (!c.lobbyShown) menu.setDeployStatus(''); // 第一次進大廳：「連線中…」拿掉（之後的保險訊息留著）
     c.lobbyShown = true;
+    if (l.lead && l.isHost) trainStartSent = l.start ?? null; // 1.7.1 審查：自己是房長、房主確認過的選擇（扣里程照這個）
     menu.setLobby(l, lobbyInsBox(l), heistLevel(), cleanLocos(profile?.train?.locos), cleanFog(profile?.train?.fogMax), profile?.train?.miles ?? 0);
   };
   c.onWelcome = async (w) => {
@@ -1798,7 +1799,7 @@ function dispatchEvents() {
     // 1.3.0 房長出發的時候花的里程（從自己的存檔扣掉）
     //   1.6.1 審查：只扣自己選的那一個的價錢、一趟一次、第一站才算（惡意的房主送一堆假的也扣不光）
     if (ev.type === 'tpay' && world.zm?.train && ev.id === world.player.id && profile && !world.test && !params.has('autotest')) {
-      const n = startPayment(trainStartSent, world.zm.train.run, trainPaidSeed);
+      const n = startMatches(trainStartSent, ev) ? startPayment(trainStartSent, world.zm.train.run, trainPaidSeed) : 0; // 1.7.1 審查：事件寫的跟自己確認過的一樣才扣
       if (n > 0) {
         trainPaidSeed = world.zm.train.run.seed;
         trainStartSent = null;

@@ -545,7 +545,7 @@ function applyZombies(world, z) {
     T.rewards = {};
     for (const r of Array.isArray(z.tn[9]) ? z.tn[9].slice(0, 8) : []) {
       if (!Array.isArray(r) || !Number.isInteger(r[0])) continue;
-      const opts = (Array.isArray(r[4]) ? r[4].slice(0, 3) : []).filter((o) => Array.isArray(o) && Number.isInteger(o[0]) && REWARD_KINDS[o[0]] && Number.isInteger(o[1])).map((o) => ({ k: REWARD_KINDS[o[0]], n: Math.max(0, Math.min(999, o[1])) }));
+      const opts = (Array.isArray(r[4]) ? r[4].slice(0, 4) : []).filter((o) => Array.isArray(o) && Number.isInteger(o[0]) && REWARD_KINDS[o[0]] && Number.isInteger(o[1])).map((o) => ({ k: REWARD_KINDS[o[0]], n: Math.max(0, Math.min(999, o[1])) })); // 1.7.1 霧區最多 4 張
       const pick = int(r[3], -1);
       T.rewards[r[0]] = { dead: r[1] === 1, bandage: r[2] === 1, pick: pick >= 0 && pick < opts.length ? pick : null, opts };
     }

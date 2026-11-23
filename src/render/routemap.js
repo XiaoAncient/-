@@ -171,7 +171,7 @@ let layerKey = '';
 let layerCv = null;
 function layer(view) {
   const { run } = view;
-  const key = JSON.stringify([run.seed, run.col, run.node, run.path, run.mist, view.next, view.choosing, run.fog ?? 0]); // 1.2.0 霧濃度（晚上的月亮）
+  const key = JSON.stringify([run.seed, run.seg ?? 1, run.col, run.node, run.path, run.mist, view.next, view.choosing, run.fog ?? 0]); // 1.7.1 審查：段數 // 1.2.0 霧濃度（晚上的月亮）
   if (key === layerKey && layerCv) return layerCv;
   const m = routeMap(run.seed, run.seg);
   const b = new Buf(RW, RH);
@@ -201,6 +201,20 @@ function layer(view) {
         railLine(b, x0, y0, x1, y1, col, tie, w);
       }
     });
+  }
+  // 1.7.1 審查：轉轍器走過的那一段（沒有連線）照樣畫成走過的路；選好要走轉轍器的時候也畫出來
+  for (let c = 0; c < run.col; c++) {
+    const i = run.path[c];
+    const j = run.path[c + 1];
+    if (i === undefined || j === undefined || (m.links[c]?.[i] ?? []).some(([k]) => k === j)) continue;
+    const [x0, y0] = nodePos(run, c, i);
+    const [x1, y1] = nodePos(run, c + 1, j);
+    railLine(b, x0, y0, x1, y1, '#8a2a1e', '#8a2a1e', 2);
+  }
+  if (Number.isInteger(view.next) && !(m.links[here[0]]?.[here[1]] ?? []).some(([k]) => k === view.next) && m.cols[here[0] + 1]?.[view.next]) {
+    const [x0, y0] = nodePos(run, here[0], here[1]);
+    const [x1, y1] = nodePos(run, here[0] + 1, view.next);
+    railLine(b, x0, y0, x1, y1, INK, '#ffd060', 2);
   }
   m.cols.forEach((col, c) => {
     col.forEach((n, i) => {
@@ -236,7 +250,7 @@ export function drawRouteMap(ctx, view) {
   const { run } = view;
   const m = routeMap(run.seed, run.seg);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(paper(run.seed), 0, 0);
+  ctx.drawImage(paper(((run.seed >>> 0) + ((run.seg ?? 1) - 1) * 7919) >>> 0), 0, 0); // 1.7.1 每一段的紙不一樣
   ctx.drawImage(layer(view), 0, 0);
   ctx.font = FONT;
   ctx.textBaseline = 'top';
@@ -349,7 +363,7 @@ export function drawRouteMap(ctx, view) {
           : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]
             : o.type === 'depot' ? [['鍋爐修好、窗戶的木板補滿', '#9ad08a'], ['用零件升級窗戶、加固鍋爐', '#9ad08a']] // 0.97
             : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
-              : o.type === 'end' ? [['終點站：四波，守住就通關', '#ff9a70']] : []),
+              : o.type === 'end' ? [[(run.seg ?? 1) < SEGS ? '終點站：四波，最後有 Boss；守住了換到下一段' : '終點站：四波，最後有大 Boss；守住就通關', '#ff9a70']] : []), // 1.7.1 三段
         ...scoutLines(view.scout ? scoutAt(run, run.col + 1, o.node, view.riders) : null), // 0.99 瞭望車廂的偵察
         [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客、車廂、車頭 ×${view.fuelMul.toFixed(2).replace(/0$/, '')}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
       ];

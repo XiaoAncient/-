@@ -452,7 +452,7 @@ export class Hud {
     else if (ev.type === 'tlup') { // 1.7.0 車頭升級
       const d = LOCO_UPS[LOCO_UP_IDS[ev.k]];
       if (d) this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}升級了車頭：${d.name}（${d.desc}）`, '#9ad08a', 4);
-    } else if (ev.type === 'tswitch') this.toast(`轉轍器：花了 ${ev.n} 個零件換軌`, '#f0c070', 3); // 1.6.0
+    } else if (ev.type === 'tswitch') this.toast(ev.n > 0 ? `轉轍器：花了 ${ev.n} 個零件換軌` : '轉轍器：零件不夠了，改走還走得了的路', ev.n > 0 ? '#f0c070' : '#ff9a70', 3); // 1.6.0（1.7.1 n 0：零件不夠，沒換軌）
     else if (ev.type === 'tseg') { // 1.4.0 打完一段的 Boss
       const L = LINES[(ev.seg - 1) % LINES.length];
       this.toast(`${SEG_NAMES[ev.seg - 2] ?? '這一段'}打完了！下一段：${L?.name ?? ''}（終點：${L?.end ?? ''}）　選獎勵、投票選下一站`, '#7af098', 6);
