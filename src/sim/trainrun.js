@@ -333,6 +333,7 @@ export function personOf(p) {
   return {
     dead: Boolean(p.dead || p.downed), hp: p.hp, weapons, melee: p.melee, armor: p.armor, helmet: p.helmet, backpack: p.backpack,
     inv, secure: p.secure ?? [], zkills: p.zkills ?? 0, bleeding: Boolean(p.bleeding), fracture: p.fracture ?? null, lastGun: p.lastGun ?? null, sewn: p.sewn ?? 0, // 1.9.0 縫過幾次口袋
+    bleedLeft: p.bleeding && Number.isFinite(p.bleedLeft) ? p.bleedLeft : null, // 1.13.2 流血還剩幾秒（回來接著算）
   };
 }
 
@@ -361,6 +362,9 @@ export function applyPerson(world, p, g, wake = false) {
   if (g.dead && !wake) Object.assign(p, { hp: 0, dead: true, deathTime: world.time, deathAngle: p.angle });
   else if (g.dead) Object.assign(p, { hp: Math.max(1, Math.round(p.maxHp * TM.reviveHp)), bleeding: false });
   else p.hp = Math.max(1, Math.min(p.maxHp, g.hp));
+  // 1.13.2 流血接著剩下的秒數（沒記下來的：combat.js 的 bleedTick 重新算 5 秒）
+  const left = p.bleeding && Number.isFinite(g.bleedLeft) ? Math.max(0, Math.min(TM.bleed.secs, g.bleedLeft)) : null;
+  Object.assign(p, { bleedUntil: left === null ? null : world.time + left, bleedLeft: left });
 }
 
 // ---------- 一站的流程（zombies.js 的 tick 在 phase 不是 fight 的時候叫這裡） ----------

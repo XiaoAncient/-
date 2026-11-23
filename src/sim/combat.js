@@ -707,7 +707,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   const pad = target.canBleed ? bleedMul(headshot ? target.helmet : target.armor) : 1; // 緩衝詞條：比較不會流血
   if (target.canBleed && !info.fire && !target.bleeding && !hasStim(target, 'noBleed') && d >= BLEED.min && world.rng.float() < bleedRoll(target, d, info) * pad) {
     target.bleeding = true;
-    if (world.zm?.train && target.kind === 'player') target.bleedUntil = world.time + TM.bleed.secs; // 1.12.0 火車模式：流 5 秒就自己停
+    if (world.zm?.train && target.kind === 'player') Object.assign(target, { bleedUntil: world.time + TM.bleed.secs, bleedLeft: TM.bleed.secs }); // 1.12.0 火車模式：流 5 秒就自己停
     world.events.push({ type: 'bleedStart', id: target.id });
   }
   // 骨折：只有玩家；霰彈同一槍的彈丸合起來算一次（和流血一樣）
@@ -892,9 +892,11 @@ export function bleedTick(world, e, dt) {
     // 1.12.0 使用者：流血 5 秒、每秒扣 1（時間到自己停；繃帶照樣止血）。一樣流不死（最少剩 TM.bleedFloor）
     if (!Number.isFinite(e.bleedUntil)) e.bleedUntil = world.time + TM.bleed.secs; // 換站帶過來的、舊的流血
     if (e.hp > TM.bleedFloor) e.hp = Math.max(TM.bleedFloor, e.hp - TM.bleed.rate * dt);
+    e.bleedLeft = Math.max(0, e.bleedUntil - world.time); // 1.13.2 還剩幾秒（斷線重連、換站帶過去：trainrun.js 的 personOf）
     if (world.time >= e.bleedUntil) {
       e.bleeding = false;
       e.bleedUntil = null;
+      e.bleedLeft = null;
       world.events.push({ type: 'bleedStop', id: e.id, self: true });
     }
     return;

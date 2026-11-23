@@ -1365,8 +1365,9 @@ function scoreEvents(world, ev0) {
         explode(world, t, ev.by); // 會再推進新的事件（被炸死的殭屍），這個迴圈接著處理
       }
       const by = world.byId.get(ev.by);
-      if (!by || by.kind !== 'player') continue;
-      by.zkills = (by.zkills ?? 0) + 1;
+      const mine = by?.kind === 'player';
+      if (!mine && !(world.zm.train && ev.tur)) continue; // 1.13.2 使用者：火車模式砲塔（大家的）打死的也掉東西（不算誰的擊殺）
+      if (mine) by.zkills = (by.zkills ?? 0) + 1;
       if (world.zm.train) {
         uniformDrop(world, t, at); // 0.90 穿制服的殭屍：偶爾掉一點子彈
         if (!t.summoned) trainDrop(world, t, at); // 1.12.0 零件、木板、布、材料、砲塔彈藥、繃帶（走過去就撿到）
@@ -2635,7 +2636,7 @@ function fireTurret(world, k, owner) {
   world.bullets.push({
     x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: TURRET.speed, left: TURRET.range + 2, traveled: 0,
     shooter: owner?.id ?? -1, shooterName: owner?.name ?? '砲塔', shooterKind: 'player', weapon: TURRET.weapon, pen: TURRET.pen, dmgMul: 1, hs: 0.1, pellets: 1,
-    dmg: turretDamage(zm.round) * turretLv(k).dmg, shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true, bossMul: TURRET.bossMul,
+    dmg: (k.train ? TTURRET.dmg : turretDamage(zm.round)) * turretLv(k).dmg, shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true, bossMul: TURRET.bossMul,
   });
   world.events.push({ type: 'muzzle', id: -1, weapon: TURRET.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.5, y: k.y + Math.sin(k.angle) * 0.5 });
   if (zm.sp === 'silent' && world.time - (k.noiseT ?? -1) > 0.5) {
