@@ -29,6 +29,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
+import { CULT } from '../data/train.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
@@ -439,6 +440,16 @@ function trainState(world, gen, run) {
   }
   const fight = ['rest', 'supply', 'horde', 'loot', 'trade', 'event', 'depot', 'reward'].includes(station.type) ? null : fightOf(r); // 1.8.0 獎勵關卡：沒有屍群 // 0.97 機廠：沒有屍群
   if (fight && station.type === 'elite') fight.boss = ELITE.types[new Rng((world.seed + 913) >>> 0).int(0, ELITE.types.length - 1)]; // 0.83 精英：最後一波的小 Boss
+  // 1.20.0 霧之教團：霧的祝福（下一個有殭屍的站，每一波少一些；用掉）；拒絕的：那一站以後的第一個戰鬥站，教徒跟著第一波來報復
+  if (fight && r.bless) {
+    fight.count = fight.count.map((c) => Math.max(1, Math.round(c * CULT.bless)));
+    fight.blessed = true;
+    r.bless = false;
+  }
+  if (fight && station.type === 'fight' && Number.isInteger(r.cult) && r.cult >= 0 && (r.station ?? 0) >= r.cult) {
+    fight.raidMix = 'cult';
+    r.cult = -1;
+  }
   if (fight && station.type === 'end') fight.boss = ELITE.endTypes[new Rng((world.seed + 917) >>> 0).int(0, ELITE.endTypes.length - 1)]; // 0.83 終點站：最後一波的大 Boss // 0.78.1 屍潮的站：路上打過了，到站選獎勵
   const loot = station.type === 'loot'; // 0.79 搜刮站：一到站就可以投票，時間到了火車就走（sim/trainloot.js）
   const trade = station.type === 'trade'; // 0.81 商人：一到站就可以投票、買東西（sim/traintrade.js）
@@ -481,6 +492,7 @@ function startWave(world) {
     return;
   }
   world.events.push({ type: 'zround', round: T.wave, train: true });
+  if (F.raidMix && T.wave === 1) startRaid(world, F.raidMix, true); // 1.20.0 霧之教團的報復：跟著第一波屍群來（兩種都倒下才打完）
   if (F.boss && T.wave === T.waves && T.station.type === 'end' && fogLv(T.run) >= 10) trainBoss(world, ELITE.types[new Rng((world.seed + 919) >>> 0).int(0, ELITE.types.length - 1)]); // 1.2.0 霧濃度 10 級：終點站多一隻精英 Boss（先出，大 Boss 的血條照舊）
   if (F.boss && T.wave === T.waves) trainBoss(world, F.boss); // 0.83 精英的站：最後一波多一隻小 Boss
 }

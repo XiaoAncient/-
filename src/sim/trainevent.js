@@ -126,6 +126,8 @@ export function applyFx(world, fx) {
       T.wood = Math.max(0, T.wood + v);
       run.wood = T.wood;
     } else if (k === 'parts') run.parts = Math.max(0, (run.parts ?? 0) + v);
+    else if (k === 'bless') run.bless = true; // 1.20.0 霧的祝福：下一個有殭屍的站少一些（zombies.js 的 trainState）
+    else if (k === 'cult') run.cult = (run.station ?? 0) + v; // 1.20.0 霧之教團記住你們了：第幾站以後的第一個戰鬥站來報復
     else if (k === 'tammo') run.tammo = Math.max(0, (run.tammo ?? 0) + v);
     else if (k === 'mist') run.mist = Math.min(run.col + 1, run.mist + v);
     else if (k === 'heal') for (const p of live) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * v);

@@ -424,12 +424,19 @@ export const THUMAN = {
   groups: {
     bandit: { type: 'tbandit', n: 4, name: '搶匪' },
     caravan: { type: 'tmerc', n: 3, name: '商隊護衛' },
+    cult: { type: 'tcult', n: 4, name: '霧之教徒' }, // 1.20.0
+    crew: { type: 'tcrew', n: 4, name: '別的車隊' },
   },
   loot: {
     tbandit: { ammo: [10, 20], count: [1, 2], table: [['train_coal', 25], ['train_parts', 25], ['med_bandage', 20], ['loot_cloth', 15], ['throw_frag', 10], ['med_firstaid', 5]] },
     tmerc: { ammo: [15, 30], count: [2, 3], table: [['train_parts', 25], ['med_bandage', 20], ['med_firstaid', 15], ['train_tammo', 15], ['throw_frag', 15], ['train_coal', 10]] },
+    tcult: { ammo: [8, 16], count: [1, 2], table: [['med_bandage', 30], ['loot_cloth', 25], ['train_coal', 20], ['throw_frag', 15], ['med_firstaid', 10]] },
+    tcrew: { ammo: [12, 24], count: [1, 3], table: [['train_coal', 30], ['train_parts', 25], ['train_tammo', 15], ['med_bandage', 15], ['throw_frag', 10], ['med_firstaid', 5]] },
   },
 };
+// 1.20.0 霧之教團（企劃書 25）：bless 獻上物資的「霧的祝福」：下一個有殭屍的站，每一波的殭屍 ×bless；
+//   拒絕：after 站以後的第一個戰鬥站，教徒（THUMAN.groups.cult）跟著第一波屍群一起來報復
+export const CULT = { bless: 0.6, after: 2 };
 export const RAID_KINDS = Object.keys(THUMAN.groups); // 連線送第幾種（新的加在後面）
 export const RAID_TYPES = new Set(Object.values(THUMAN.groups).map((g) => g.type));
 export const isRaider = (e) => e?.kind === 'npc' && RAID_TYPES.has(e.type); // 加入的人那邊也認得（照種類）

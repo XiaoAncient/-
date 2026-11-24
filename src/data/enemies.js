@@ -448,6 +448,18 @@ export const ENEMIES = {
     armor: { none: 1 }, helmet: { none: 1 }, ammoTier: { 1: 1 }, grenades: 1,
     desc: '火車模式：武裝商隊的護衛（硬闖平交道的時候）。比搶匪準、血多，拿步槍、衝鋒槍、霰彈槍，帶一顆手榴彈；打玩家的傷害打五折。屍體上的東西比搶匪好（急救包、砲塔彈藥）。',
   },
+  tcult: {
+    name: '霧之教徒', human: true, hp: 55, skill: 'normal', train: true,
+    weapons: { pistol_old: 35, shotgun_double: 30, smg_worn: 20, pistol_service: 15 },
+    armor: { none: 1 }, helmet: { none: 1 }, ammoTier: { 1: 1 }, grenades: 0,
+    desc: '火車模式（1.20.0）：霧之教團。拒絕獻上物資的話，兩站以後跟著屍群一起來報復；也可以當場趕走他們。拿舊槍、霰彈槍，打玩家的傷害打五折。屍體上常有繃帶、布。',
+  },
+  tcrew: {
+    name: '別的車隊', human: true, hp: 70, skill: 'normal', train: true,
+    weapons: { rifle_556: 25, shotgun_pump: 25, pistol_service: 25, smg_worn: 25 },
+    armor: { none: 1 }, helmet: { none: 1 }, ammoTier: { 1: 1 }, grenades: 0,
+    desc: '火車模式（1.20.0）：並排的火車上的人（選了「搶他們」）。槍比較雜，打玩家的傷害打五折。屍體上常有煤袋、零件、砲塔彈藥箱。',
+  },
   // 0.94 火車模式的避難乘客（不是敵人；AI 在 src/sim/trainpass.js）
   tpass: {
     name: '乘客', passenger: true, noLoot: true, hp: 60, radius: 0.3,

@@ -19,8 +19,8 @@ export function raidCount(kind, players) {
 }
 
 // 事件選了要打人的（還沒來）：右上角先寫誰要來了
-export function pendingRaid(kind) {
-  return { k: kind, n: 0, left: 0, t: 0, on: false, hunt: THUMAN.hunt };
+export function pendingRaid(kind, mix = false) {
+  return { k: kind, n: 0, left: 0, t: 0, on: false, hunt: THUMAN.hunt, mix };
 }
 
 // 場上還有幾個（倒下、撤退的不算）
@@ -98,7 +98,8 @@ function goAfter(world, e, p, react) {
 }
 
 // 來了（zombies.js 的 startWave）：從地圖兩邊（殭屍出來的地方）輪流出來，離玩家遠一點、彼此分開一點；一出來就往最近的人過去
-export function startRaid(world, kind) {
+//   mix：跟著屍群一起來（1.20.0 霧之教團的報復）
+export function startRaid(world, kind, mix = false) {
   const zm = world.zm;
   const T = zm.train;
   const G = THUMAN.groups[kind];
@@ -127,8 +128,8 @@ export function startRaid(world, kind) {
     if (tgt) goAfter(world, e, tgt, zm.rng.range(0.8, 1.6));
     made++;
   }
-  T.raid = { ...pendingRaid(kind), n: made, left: made, on: true };
-  world.events.push({ type: 'traid', k: RAID_KINDS.indexOf(kind), n: made });
+  T.raid = { ...pendingRaid(kind, mix), n: made, left: made, on: true };
+  world.events.push({ type: 'traid', k: RAID_KINDS.indexOf(kind), n: made, mix });
   return made;
 }
 

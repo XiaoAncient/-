@@ -73,7 +73,7 @@ test('人類敵人的資料：火車模式撿得到的槍、沒有防彈衣；�
   assert.equal(raidCount('caravan', 2), 3);
   assert.equal(isRaider({ kind: 'npc', type: 'tbandit' }), true);
   assert.equal(isRaider({ kind: 'npc', type: 'scav' }), false);
-  assert.deepEqual(RAID_KINDS, ['bandit', 'caravan']);
+  assert.deepEqual(RAID_KINDS.slice(0, 2), ['bandit', 'caravan'], '連線送第幾種：新的加在後面');
 });
 
 test('搶匪的路障：交出一半燃料；開打：不出殭屍，4 個搶匪從兩邊過來；全部倒下才打完，打完燃料 +2；屍體搜得到（槍、子彈）', () => {
@@ -271,7 +271,7 @@ test('連線：還剩幾個、哪一群照 tn[25]；事件過得了檢查；加�
   const tn = Array(26).fill(null);
   Object.assign(tn, { 0: 1, 1: 1, 2: 10, 3: 0, 4: 5, 5: -1, 6: 0, 7: [], 8: -1, 25: [1, 2, 3, 1] });
   c.handle({ t: 's', sn: 1, k: 1, tm: 0, zm: { tn } });
-  assert.deepEqual(c.world.zm.train.raid, { k: 'caravan', left: 2, n: 3, on: true });
+  assert.deepEqual(c.world.zm.train.raid, { k: 'caravan', left: 2, n: 3, on: true, mix: false });
   tn[25] = [9, 2, 3, 1];
   c.handle({ t: 's', sn: 2, k: 1, tm: 0, zm: { tn } });
   assert.equal(c.world.zm.train.raid, null, '亂送的不算');

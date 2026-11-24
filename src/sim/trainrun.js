@@ -265,6 +265,8 @@ export function cleanRun(r) {
   out.fog = cleanFog(r.fog); // 1.2.0 霧濃度
   out.lups = cleanLups(r.lups); // 1.7.0 車頭升級
   out.start = cleanStart(r.start); // 1.3.0 出發的時候加掛、升級了什麼
+  out.bless = r.bless === true; // 1.20.0 霧之教團
+  out.cult = Number.isInteger(r.cult) && r.cult >= 0 ? Math.min(999, r.cult) : -1;
   out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
@@ -315,6 +317,7 @@ export function publicRun(run) {
     fog: fogLv(run), // 1.2.0 霧濃度
     lups: [...(run.lups ?? [])], // 1.7.0 車頭升級
     start: run.start ? { ...run.start } : null, // 1.3.0 出發的時候加掛、升級了什麼
+    bless: run.bless === true, cult: Number.isInteger(run.cult) ? run.cult : -1, // 1.20.0 霧之教團：霧的祝福、第幾站以後來報復（-1：沒有）
   };
 }
 

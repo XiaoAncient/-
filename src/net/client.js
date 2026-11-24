@@ -588,7 +588,7 @@ function applyZombies(world, z) {
     // 1.19.0 人類敵人：哪一群、還剩幾個、來了幾個、來了沒
     const rv = z.tn[25];
     const rk = Array.isArray(rv) ? RAID_KINDS[int(rv[0], -1)] : undefined;
-    T.raid = rk ? { k: rk, left: Math.max(0, Math.min(20, int(rv[1], 0))), n: Math.max(0, Math.min(20, int(rv[2], 0))), on: rv[3] === 1 } : null;
+    T.raid = rk ? { k: rk, left: Math.max(0, Math.min(20, int(rv[1], 0))), n: Math.max(0, Math.min(20, int(rv[2], 0))), on: rv[3] === 1, mix: rv[4] === 1 } : null; // 1.20.0 mix
     if (Array.isArray(z.tn[23])) T.run.lups = cleanLups(z.tn[23].slice(0, 8).map((i) => LOCO_UP_IDS[int(i, -1)])); // 1.7.0 車頭升級
     // 1.4.0 第幾段、路線圖上的位置（換段的時候改；照 cleanRun 檢查）
     const sg = z.tn[22];
