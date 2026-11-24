@@ -242,7 +242,7 @@ function whereFound(d) {
   for (const [mapId, kinds] of Object.entries(MAP_FINDS)) for (const [kind, list] of Object.entries(kinds)) for (const r of list) if (r.id === d.id) out.push(`${MAPS[mapId].name}地上的${CONTAINERS[kind].name}（${pct(r.chance)}）`);
   for (const [type, list] of [...Object.entries(EXTRA_DROPS), ...Object.entries(FIND_DROPS), ...Object.entries(MED_DROPS)]) for (const r of list) if (r.id === d.id) out.push(`${ENEMIES[type].name}身上（${r.chance >= 1 ? '一定有' : pct(r.chance)}）`);
   for (const [type, e] of Object.entries(ENEMIES)) {
-    if (e.noLoot) continue; // 搶劫模式的保全、警察：沒有屍體可以搜
+    if (e.noLoot || e.train) continue; // 搶劫模式的保全、警察：沒有屍體可以搜；1.18.0 火車模式的人類敵人不算搜打撤的
     const gear = [e.weapons, e.armor, e.helmet].some((t) => t && t[d.id] > 0);
     const drop = (e.drops ?? []).find((x) => x.id === d.id);
     const carry = e.carry && rollChance(d, CARRY[e.carry].cats, CARRY[e.carry].rarity) > 0;
@@ -479,7 +479,7 @@ export function buildItemList() { // 搜打撤（1.18.0 只列搜打撤的；名
   L.push('');
   L.push(table(['物品', '會出現在'], Object.values(ITEMS).filter((d) => inExtraction(d.id)).map((d) => [d.name, whereFound(d)])));
 
-  h2(`敵人（${Object.values(ENEMIES).filter((e) => (e.human && !e.noLoot) || (e.beast && !e.horde)).length} 種）`); // 1.18.0 只算搜打撤的（殭屍在殭屍模式、警察在搶劫模式的清單）
+  h2(`敵人（${Object.values(ENEMIES).filter((e) => (e.human && !e.noLoot && !e.train) || (e.beast && !e.horde)).length} 種）`); // 1.18.0 只算搜打撤的（殭屍在殭屍模式、警察在搶劫模式、火車模式的人類敵人在火車模式）
   L.push('敵人的數值在 `src/data/enemies.js`。打倒之後都可以搜屍體：身上的裝備、雜物，加上「一定有」的東西。');
   L.push('');
   const w = (t) => (t ? Object.keys(t).filter((k) => k !== 'none').map((k) => ITEMS[k].name).join('、') : '—');
@@ -491,7 +491,7 @@ export function buildItemList() { // 搜打撤（1.18.0 只列搜打撤的；名
   const capNote = (e) => (e.boss ? '' : Object.values(MAPS).filter((m) => m.gearMax).map((m) => `（${m.name}最多 ${m.gearMax} 級）`).join(''));
   L.push(`「地圖上幾個」：霧嵐林場／黑石礦場／市區（預設種子 ${DEFAULT_SEED}）。`);
   L.push('');
-  L.push(table(['名稱', '地圖上幾個', '生命', '準度', '武器', '防彈衣', '頭盔', '一定有', '說明'], Object.entries(ENEMIES).filter(([, e]) => e.human && !e.noLoot).map(([type, e]) => [
+  L.push(table(['名稱', '地圖上幾個', '生命', '準度', '武器', '防彈衣', '頭盔', '一定有', '說明'], Object.entries(ENEMIES).filter(([, e]) => e.human && !e.noLoot && !e.train).map(([type, e]) => [
     e.name, count(type), e.hp, e.skill ? NPC_SKILL[e.skill].name : '依裝備（弱～強）',
     type === 'scav' ? '老舊手槍、磨損衝鋒槍、泵動霰彈槍、雙管獵槍' : w(e.weapons), type === 'scav' ? '布質防刺背心、警用防彈衣（一半的人沒有）' : w(e.armor) + capNote(e),
     type === 'scav' ? '工地安全帽（四分之一）' : w(e.helmet) + (e.helmet && e.helmet.none ? '（有的沒有）' : '') + capNote(e), drops(e), e.desc,
