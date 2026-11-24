@@ -9,7 +9,7 @@ import { sentryInPath, damageSentry } from './sentry.js';
 import { castRayMask, rayCircle, lineClear, angleDiff } from './visibility.js';
 import { emitNoise, QUIET_SHOT, QUIET_FUZZ, DEATH_THUD } from './noise.js';
 import { bulletRay, damageBarrier } from './cover.js';
-import { makeItem, addItem, pickAmmoType, takeAmmo, capacity, roomCount } from './inventory.js';
+import { makeItem, addItem, pickAmmoType, takeAmmo, roomCount, bagRoom } from './inventory.js';
 import { dropToGround, makeCorpseContainer, putInStash } from './containers.js';
 import { BLEED_RATE } from './medical.js';
 import { moveCircle } from './collision.js';
@@ -115,7 +115,7 @@ function finishReload(world, e) {
 
 // 背包＋倉庫（安全屋）還放得下幾發這把槍彈匣裡的子彈
 function magRoom(world, e, inst) {
-  let room = roomCount(e.inv, capacity(e), inst.ammoId);
+  let room = bagRoom(e, inst.ammoId); // 1.16.0 搬運工：子彈不佔格
   if (world.stash) room += roomCount(world.stash.items, world.stash.capacity, inst.ammoId);
   return room;
 }

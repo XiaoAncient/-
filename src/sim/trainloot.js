@@ -40,6 +40,23 @@ export function lootBoxes(world) {
   return world.zm?.train?.lootMap?.boxes ?? [];
 }
 
+// 1.16.0 天賦「搜刮」的最終升級（眼尖）：空的箱子（搜刮站、車站地上的箱子；雜物箱、置物櫃不算）的編號
+export function emptyBoxIds(world) {
+  const boxes = lootBoxes(world);
+  if (!boxes.length) return [];
+  const out = [];
+  for (const [x, y] of boxes) {
+    const c = world.containerAt.get(y * world.map.w + x);
+    if (c && c.items.length === 0) out.push(c.id);
+  }
+  return out.slice(0, 200);
+}
+// 畫面上這個箱子算不算空的：加入的人照房主一秒送一次的（T.emptyBoxes；還沒收到：照自己這邊擲的）
+export function boxLooksEmpty(world, c) {
+  const set = world.mirror ? world.zm?.train?.emptyBoxes : null;
+  return set ? set.has(c.id) : c.items.length === 0;
+}
+
 // 工作台的格子（生活車廂的長桌）
 const BENCH = TRAIN_PROPS.find((p) => p.kind === 'bench');
 export function isBench(x, y) {

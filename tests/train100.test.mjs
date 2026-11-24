@@ -22,9 +22,9 @@ import { NetClient } from '../src/net/client.js';
 const FULL = { hp: 3, stam: 3, loot: 3, bag: 3 };
 const trainWorld = (tal, players = 1) => createWorld(stationSeed(newRun(5)), null, { map: TRAIN_MAP, players, run: newRun(5), tal });
 
-test('天賦的存檔：每一種 0～3 級，奇怪的值變 0；舊存檔沒有也可以', () => {
+test('天賦的存檔：每一種 0～4 級（1.16.0 第 4 級是最終升級），奇怪的值變 0；舊存檔沒有也可以', () => {
   assert.deepEqual(cleanTal(null), { hp: 0, stam: 0, loot: 0, bag: 0 });
-  assert.deepEqual(cleanTal({ hp: 9, stam: -2, loot: 1.5, bag: '3', x: 3 }), { hp: 3, stam: 0, loot: 0, bag: 0 });
+  assert.deepEqual(cleanTal({ hp: 9, stam: -2, loot: 1.5, bag: '3', x: 3 }), { hp: 4, stam: 0, loot: 0, bag: 0 });
   assert.deepEqual(cleanTal([1, 2, 3]), { hp: 0, stam: 0, loot: 0, bag: 0 });
   assert.deepEqual(cleanTal(JSON.parse('{"__proto__": {"hp": 3}, "bag": 2}')), { hp: 0, stam: 0, loot: 0, bag: 2 });
   assert.deepEqual(cleanTrainSave({ miles: 5, tal: { hp: 2 } }).tal, { hp: 2, stam: 0, loot: 0, bag: 0 });
@@ -32,16 +32,17 @@ test('天賦的存檔：每一種 0～3 級，奇怪的值變 0；舊存檔沒�
   assert.deepEqual(TALENT_IDS, ['hp', 'stam', 'loot', 'bag'], '修窗快換成耐力（使用者 2026-11-20）');
 });
 
-test('機務段：用里程學下一級（15／30／60），學滿了、里程不夠、沒有這一種都不行', () => {
-  const save = { miles: 200 };
+test('機務段：用里程學下一級（15／30／60，最終升級 120），學滿了、里程不夠、沒有這一種都不行', () => {
+  const save = { miles: 300 };
   assert.equal(talentCost(save.tal, 'hp'), TALENT_COST[0]);
   assert.equal(learnTalent(save, 'hp'), null);
-  assert.equal(save.miles, 200 - TALENT_COST[0]);
+  assert.equal(save.miles, 300 - TALENT_COST[0]);
   assert.equal(save.tal.hp, 1);
   assert.equal(learnTalent(save, 'hp'), null);
   assert.equal(learnTalent(save, 'hp'), null);
+  assert.equal(learnTalent(save, 'hp'), null);
   assert.equal(save.tal.hp, TALENT_MAX);
-  assert.equal(save.miles, 200 - TALENT_COST.reduce((a, b) => a + b, 0));
+  assert.equal(save.miles, 300 - TALENT_COST.reduce((a, b) => a + b, 0));
   assert.match(learnTalent(save, 'hp'), /學滿/);
   assert.equal(talentCost(save.tal, 'hp'), null);
   const poor = { miles: TALENT_COST[0] - 1 };
@@ -125,7 +126,7 @@ test('連線：加入的時候帶天賦（房主檢查），換站還在；加�
   const byName = (n) => R.host.world.players.find((p) => p.name === n);
   assert.equal(byName('A').maxHp, PLAYER.hp + 15);
   assert.equal(byName('A').pocketBonus, 3);
-  assert.deepEqual(byName('B').tal, { hp: 0, stam: 0, loot: 0, bag: 3 }, '奇怪的值不算、太大的變 3');
+  assert.deepEqual(byName('B').tal, { hp: 0, stam: 0, loot: 0, bag: 4 }, '奇怪的值不算、太大的變 4（1.16.0 最終升級）');
   const mir = new NetClient({ host: 'x', port: 1, code: '0', name: 'A' });
   const k = R.ks[0];
   mir.handle(k.inbox.find((m) => m.t === 'w'));

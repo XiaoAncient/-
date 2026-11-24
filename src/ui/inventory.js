@@ -2,7 +2,7 @@ import { tmFeelText } from '../data/trainmelee.js';
 import { TRAIN_DESC } from '../data/train.js';
 import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, itemSlots, attValue } from '../data/attachments.js';
 import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance, MEDS } from '../data/items.js';
-import { capacity, secureSlots, canSecure } from '../sim/inventory.js';
+import { capacity, secureSlots, canSecure, bagUsed, bagFree } from '../sim/inventory.js';
 import { containerName } from '../sim/containers.js';
 import { usedSlots } from '../sim/stash.js';
 import { weaponStats, meleeStats, armorSpeedMul } from '../sim/stats.js';
@@ -335,9 +335,22 @@ export class InventoryUI {
       }),
     );
     const cap = capacity(p);
-    E.cap.textContent = `${p.inv.length}/${cap}`;
+    // 1.16.0 天賦「背包」的最終升級（搬運工）：只有材料佔格子；不佔格的東西接在後面（格子數照材料算）
+    const porter = train && ((p.tfin ?? 0) & 8) !== 0;
+    const used = porter ? bagUsed(p) : p.inv.length;
+    E.cap.textContent = porter ? `${used}/${cap}（只有材料佔格）` : `${p.inv.length}/${cap}`;
     const cells = [];
-    for (let i = 0; i < cap; i++) cells.push(p.inv[i] ? this.cell(p.inv[i], { kind: 'inv', uid: String(p.inv[i].uid) }) : el('div', 'cell empty'));
+    const total = porter ? p.inv.length + Math.max(0, cap - used) : cap;
+    for (let i = 0; i < total; i++) {
+      const it = p.inv[i];
+      if (!it) {
+        cells.push(el('div', 'cell empty'));
+        continue;
+      }
+      const d = this.cell(it, { kind: 'inv', uid: String(it.uid) });
+      if (porter && bagFree(p, it.id)) d.classList.add('free-slot'); // 不佔格的：淡淡的框
+      cells.push(d);
+    }
     E.invGrid.replaceChildren(...cells);
     // 安全包：死了也帶得出去的格子（1.1.1 火車模式沒有）
     E.secTitle.hidden = train;

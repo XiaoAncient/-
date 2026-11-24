@@ -527,6 +527,15 @@ export function searchTick(world, p, c, dt) {
   if (c.revealed >= c.items.length) return;
   if (c.searchTick === world.tick) return; // 這一步已經有人搜過了（進度大家共用，先拿先贏）
   c.searchTick = world.tick;
+  if (world.zm?.train && ((p.tfin ?? 0) & 4)) {
+    // 1.16.0 天賦「搜刮」的最終升級（眼尖）：一打開，裡面的東西馬上全部看到（響一聲，照最好的那一件）
+    const best = c.items.slice(c.revealed).reduce((b, it) => (RARITY[ITEMS[it.id].rarity].reveal > RARITY[ITEMS[b.id].rarity].reveal ? it : b));
+    c.revealed = c.items.length;
+    c.searchT = 0;
+    emitNoise(world, c.x, c.y, 5, 'search', p.id);
+    world.events.push({ type: 'reveal', id: p.id, rarity: ITEMS[best.id].rarity });
+    return;
+  }
   c.searchT += dt * (p.searchMul ?? 1); // 1.0.0 火車模式的天賦「搜刮」：搜得比較快
   const it = c.items[c.revealed];
   if (c.searchT < RARITY[ITEMS[it.id].rarity].reveal) return;

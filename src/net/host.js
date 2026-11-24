@@ -25,7 +25,7 @@ import { HS_PHASES, DEP_KINDS, setHeistDiff } from '../sim/heist.js';
 import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM, CAR_IDS, LOCO_UP_IDS } from '../data/train.js';
-import { leftBehind, inTrain, doorStation } from '../sim/trainloot.js';
+import { leftBehind, inTrain, doorStation, emptyBoxIds } from '../sim/trainloot.js';
 import { trainBuy } from '../sim/traintrade.js';
 import { depotCar, depotLup } from '../sim/traincars.js';
 import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
@@ -943,6 +943,16 @@ export class GameHost {
     if ((p.staminaRegenMul ?? 1) !== 1) me.rm = p.staminaRegenMul;
     if ((p.staminaDelayMul ?? 1) !== 1) me.dm = p.staminaDelayMul;
     if (p.staminaDelay > 0) me.sd = r3(p.staminaDelay);
+    if (p.tfin) me.tf = p.tfin; // 1.16.0 天賦的最終升級（搬運工的格子、眼尖的空箱子）
+    if ((p.tfin & 4) && this.world.zm?.train?.lootMap) {
+      // 1.16.0 眼尖：空的箱子（有變動才送）
+      const te = emptyBoxIds(this.world);
+      const tsig = te.join(',');
+      if (tsig !== sess.teSig) {
+        sess.teSig = tsig;
+        me.te = te;
+      }
+    }
     // 背包、裝備：有變動才送
     const inv = { weapons: p.weapons, melee: p.melee, armor: p.armor, helmet: p.helmet, backpack: p.backpack, inv: p.inv, secure: p.secure ?? [] };
     const sig = JSON.stringify(inv);

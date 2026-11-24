@@ -4,6 +4,7 @@ import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
 import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW } from '../data/train.js';
+import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
 import { locoOf } from '../data/trainmeta.js';
 
@@ -590,6 +591,7 @@ export class Renderer {
     this.drawExtracts(ox, oy);
     this.drawZombieBits(ox, oy);
     if (world.zm?.train && this.trainArt) this.drawWindowUpgrades(ox, oy); // 0.97 機廠升級過的窗戶
+    if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, false); // 1.16.0 眼尖：空的箱子變暗（叉畫在黑暗上面）
     this.drawHeistBits(ox, oy); // 搶劫模式（0.64）：車旁邊、地上的袋子、鑽頭、部署物、子彈盒、門禁卡
     this.drawFires(ox, oy); // 汽油彈的火：地面上（角色站在火裡；看不到的地方被黑暗蓋住）
 
@@ -709,6 +711,7 @@ export class Renderer {
     if (this.trainArt?.ground) this.drawTrainSmoke(ox, oy, frameDt); // 0.78 火車模式開車：車頭的煙往後飄（在天上：黑暗蓋不住）
     if (this.trainArt?.ground) this.drawRoofWalkers(ox, oy); // 1.10.0 車頂的殭屍
     ctx.drawImage(this.dark, 0, 0);
+    if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, true); // 1.16.0 眼尖：空的箱子的叉（黑暗蓋不住：遠遠就看得出來）
     const viewer = world.viewer ?? p;
     if (!world.viewer && inSewer(world, viewer.x, viewer.y) && lightOf(viewer) === 'nvg') this.drawNightVision(); // 夜視儀（0.60）：綠色的畫面（觀戰中照有燈畫，不畫）
     this.drawOvertime(ox, oy, frameDt);
@@ -2199,6 +2202,34 @@ export class Renderer {
   }
 
   // 0.97 機廠升級過的窗戶：鐵網（木板上一層網）、鋼板（木板換成鐵板的樣子）
+  // 1.16.0 天賦「搜刮」的最終升級（眼尖）：空的箱子蓋一層暗色（mark false，地圖那一層）、畫一個叉（mark true，蓋在黑暗上面：遠遠就看得出來）
+  drawEmptyBoxes(ox, oy, mark) {
+    const world = this.world;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    for (const [x, y] of lootBoxes(world)) {
+      const c = world.containerAt.get(y * world.map.w + x);
+      if (!c || !boxLooksEmpty(world, c)) continue;
+      const sx = Math.round(x * TILE - ox);
+      const sy = Math.round(y * TILE - oy);
+      if (sx < -TILE || sy < -TILE || sx > VIEW_W || sy > VIEW_H) continue;
+      if (!mark) {
+        ctx.fillStyle = 'rgba(8, 8, 12, 0.55)';
+        ctx.fillRect(sx, sy, TILE, TILE);
+        continue;
+      }
+      ctx.strokeStyle = 'rgba(210, 200, 180, 0.6)';
+      ctx.beginPath();
+      ctx.moveTo(sx + 5, sy + 5);
+      ctx.lineTo(sx + TILE - 5, sy + TILE - 5);
+      ctx.moveTo(sx + TILE - 5, sy + 5);
+      ctx.lineTo(sx + 5, sy + TILE - 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   drawWindowUpgrades(ox, oy) {
     const lvs = this.world.zm.train.run?.winLv;
     if (!lvs?.some((v) => v > 0)) return;

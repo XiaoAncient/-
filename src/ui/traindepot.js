@@ -38,11 +38,11 @@ export function renderTrainDepot(E, save, tab = 'tal') {
     ? '霧濃度不用里程：通關一次開下一級（最多 10 級），你當房長的時候在大廳選；一級一級疊上去，每高一級里程多一成　ESC 或 E 關閉'
     : tab === 'loco'
     ? '車頭照房長解鎖的：你當房長的時候，在大廳按開始之前選這一趟開哪一個（每一種有好處也有壞處）　ESC 或 E 關閉'
-    : `里程：每走一站、守住精英的站、打倒 Boss、乘客平安下車、通關都會拿到（每個人自己存）　每一級 ${TALENT_COST.join('／')} 里程，學了就一直有，進火車的房間自動帶著　ESC 或 E 關閉`;
+    : `里程：每走一站、守住精英的站、打倒 Boss、乘客平安下車、通關都會拿到（每個人自己存）　第 1～${TALENT_MAX - 1} 級 ${TALENT_COST.slice(0, -1).join('／')} 里程、最終升級 ${TALENT_COST[TALENT_COST.length - 1]} 里程，學了就一直有，進火車的房間自動帶著　ESC 或 E 關閉`;
 }
 
 function talentPage(box, tal, miles) {
-  box.append(el('h4', '', '天賦（自己的：只加在你身上，每一種 3 級）'));
+  box.append(el('h4', '', `天賦（自己的：只加在你身上，每一種 ${TALENT_MAX - 1} 級＋最終升級；最終升級要先學滿前面 ${TALENT_MAX - 1} 級）`));
   const cols = el('div', 'hs-trees');
   for (const id of TALENT_IDS) {
     const T = TALENTS[id];
@@ -50,8 +50,9 @@ function talentPage(box, tal, miles) {
     const col = el('div', 'hs-tree');
     col.append(el('div', 'hs-tname', `${T.name}（${now} / ${TALENT_MAX} 級）`));
     for (let n = 1; n <= TALENT_MAX; n++) {
-      const card = el('div', `hs-skill${now >= n ? ' lv2' : n === now + 1 ? ' lv1' : ''}`);
-      card.append(el('div', 'hs-sname', `第 ${n} 級${now >= n ? '（學了）' : ''}`), el('div', `hs-stext${now >= n ? ' got' : ''}`, T.text(n)));
+      const fin = n === TALENT_MAX; // 1.16.0 最終升級：金色的框
+      const card = el('div', `hs-skill${now >= n ? ' lv2' : n === now + 1 ? ' lv1' : ''}${fin ? ' final' : ''}`);
+      card.append(el('div', 'hs-sname', `${fin ? `最終升級「${T.final}」` : `第 ${n} 級`}${now >= n ? '（學了）' : ''}`), el('div', `hs-stext${now >= n ? ' got' : ''}`, fin ? T.finalText : T.text(n)));
       if (n === now + 1) {
         const cost = talentCost(tal, id);
         const b = el('button', 'bench-go small', `學（${cost} 里程）`);
@@ -145,5 +146,5 @@ export function clickTrainDepot(t, profile) {
   const err = learnTalent(profile.train, id);
   if (err) return [err, true];
   const n = profile.train.tal[id];
-  return [`${TALENTS[id].name}：第 ${n} 級（${TALENTS[id].text(n)}）`, false];
+  return [n >= TALENT_MAX ? `${TALENTS[id].name}：學會了最終升級「${TALENTS[id].final}」（${TALENTS[id].finalText}）` : `${TALENTS[id].name}：第 ${n} 級（${TALENTS[id].text(n)}）`, false];
 }

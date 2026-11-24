@@ -7,7 +7,7 @@ import { moveCircle } from './collision.js';
 import { stepNoise, emitNoise } from './noise.js';
 import { openDoor, closeDoor, unlockDoor } from './doors.js';
 import { fire, startReload, switchWeapon, swapHolster, currentWeapon, currentMelee, startSwing, updateWeaponTimers, bleedTick, DOWNED, finishDowned, revive, FRACTURE, reviveTime, SELF_REVIVE, tmCancel } from './combat.js';
-import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems, makeItem } from './inventory.js';
+import { addItem, capacity, ammoTypes, findByUid, BASE_SLOTS, addToList, secureSlots, canSecure, sameStack, extraSlots, sortItems, makeItem, bagUsed, bagCost, bagFree, bagSlotsLeft } from './inventory.js';
 import { findInteractable, searchTick, dropToGround, canReach, MAX_CONTAINER_ITEMS, putInStash } from './containers.js';
 import { craftAtStation } from './reloader.js';
 import { startUse, cancelUse, updateMedical, quickHealChoice } from './medical.js';
@@ -478,8 +478,7 @@ export function applyAction(world, p, a) {
     case 'split': {
       // 切開一疊：分一半出來放在旁邊的空格
       if (!it || it.n < 2) return;
-      const cap = fromSecure ? secureSlots(p) : capacity(p);
-      if (list.length >= cap) return fail(world, p, fromSecure ? '安全包沒有空格了' : '背包沒有空格了');
+      if (fromSecure ? list.length >= secureSlots(p) : bagSlotsLeft(p, it.id) <= 0) return fail(world, p, fromSecure ? '安全包沒有空格了' : '背包沒有空格了'); // 1.16.0 搬運工：不佔格的另外算
       if (p.using && p.using.uid === it.uid) cancelUse(p);
       const k = Math.floor(it.n / 2);
       it.n -= k;
@@ -755,7 +754,7 @@ function equipFromInventory(world, p, i, want) {
     const old = p[d.cat];
     // 換成格子比較少的背包、插袋比較少的防彈衣時，東西要放得下
     const cap = capacity(p) - extraSlots(old) + extraSlots(it);
-    if (p.inv.length - 1 + (old ? 1 : 0) > cap) return fail(world, p, d.cat === 'armor' ? '換了之後插袋放不下這麼多東西' : '新背包放不下這麼多東西');
+    if (bagUsed(p) - bagCost(p, it) + bagCost(p, old) > cap) return fail(world, p, d.cat === 'armor' ? '換了之後插袋放不下這麼多東西' : '新背包放不下這麼多東西');
     p[d.cat] = it;
     if (old) p.inv[i] = old;
     else p.inv.splice(i, 1);
@@ -781,7 +780,7 @@ function equipFromLoot(world, p, c, uid, slot) {
   if (cat !== SLOT_CAT[slot]) return;
   const old = slotGet(p, slot);
   // 換成格子比較少的背包、插袋比較少的防彈衣：背包裡的東西要放得下
-  if (p.inv.length > capacity(p) - extraSlots(old) + extraSlots(it)) return fail(world, p, cat === 'armor' ? '換了之後插袋放不下這麼多東西' : '新背包放不下這麼多東西');
+  if (bagUsed(p) > capacity(p) - extraSlots(old) + extraSlots(it)) return fail(world, p, cat === 'armor' ? '換了之後插袋放不下這麼多東西' : '新背包放不下這麼多東西');
   if (old) {
     detachSlot(p, slot);
     c.items[i] = old;
@@ -868,7 +867,7 @@ function unequip(world, p, slot) {
   if (!it) return;
   // 卸下背包、防彈衣後，剩下的格子要放得下原本的東西加上卸下來的那件
   const cap = capacity(p) - extraSlots(it);
-  if (p.inv.length + 1 > cap) return fail(world, p, '背包滿了');
+  if (bagUsed(p) + bagCost(p, it) > cap || (bagFree(p, it.id) && bagSlotsLeft(p, it.id) <= 0)) return fail(world, p, '背包滿了'); // 1.16.0 搬運工
   detachSlot(p, slot);
   p.inv.push(it);
   world.events.push({ type: 'equip', id: p.id, item: it.id });
@@ -878,7 +877,7 @@ function unequip(world, p, slot) {
 function slotTo(world, p, a, looting) {
   const it = typeof a.slot === 'string' ? slotGet(p, a.slot) : null;
   if (!it) return;
-  if (p.inv.length > capacity(p) - extraSlots(it)) return fail(world, p, '拿掉之後背包放不下這麼多東西');
+  if (bagUsed(p) > capacity(p) - extraSlots(it)) return fail(world, p, '拿掉之後背包放不下這麼多東西');
   if (a.to === 'store') {
     if (!looting || a.c !== looting.id) return;
     if (!hasRoomFor(looting, it.id, looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : looting.kind === 'tlocker' ? '置物櫃滿了' : looting.kind === 'tbox' ? '雜物箱滿了' : '放不下了');

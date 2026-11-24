@@ -26,7 +26,7 @@ import { TrainUi } from './ui/trainui.js';
 import { TrainIntro } from './ui/trainintro.js';
 import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
-import { startScavenge } from './sim/trainloot.js';
+import { startScavenge, lootBoxes } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
 import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
@@ -2418,6 +2418,8 @@ function runAutotest() {
     }
     if (world.zm?.train && params.get('tdrops') === '1') TDROP_KINDS.forEach((k, i) => world.zm.drops.push({ kind: k, x: p.x - 2.5 + i, y: p.y - 1, t: 30, n: 1, ...(k === 'tmat' ? { mat: 'nail' } : {}) }));
     if (world.zm?.train && params.get('toff') === '1' && trainTurret(world)) trainTurret(world).off = true;
+    // 1.16.0 tempty=1：地上的箱子都清空（配 ttal=0,0,4,0 看眼尖的空箱子）
+    if (world.zm?.train && params.get('tempty') === '1') lootBoxes(world).forEach(([x, y]) => { const c = world.containerAt.get(y * world.map.w + x); if (c) c.items.length = 0; });
     // 0.89 火車模式：tmelee=近戰武器 拿在手上（taff=t_sharp,t_long 詞條）；tbench=1 站在工作台旁邊（材料各 3 個、零件 60、布 2），打開製作畫面
     if (world.zm?.train && MELEE[params.get('tmelee')]) {
       p.melee = makeItem(world, params.get('tmelee'));

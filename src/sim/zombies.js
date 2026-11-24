@@ -37,6 +37,7 @@ import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } 
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto } from './trainbuild.js';
+import { talentTick, talentKill } from './traintalent.js';
 import { tradeState } from './traintrade.js';
 import { pickEvent, eventFightWon } from './trainevent.js';
 
@@ -1053,6 +1054,7 @@ function tick(world, dt) {
   if (zm.train && !zm.train.passIn) passArrive(world); // 0.94 到站：留在上一站的乘客、醫生看病、到了的下車給報酬
   if (zm.train && !zm.train.mileIn) mileArrive(world); // 0.96 里程：到站 +1
   if (zm.train && !zm.train.legIn) legArrive(world); // 1.12.0 撐過這一段路：每個人選一個獎勵
+  if (zm.train) talentTick(world, dt); // 1.16.0 天賦的最終升級「自癒」
   updateBox(world, dt);
   zm.insta = Math.max(0, zm.insta - dt);
   zm.double = Math.max(0, zm.double - dt);
@@ -1369,6 +1371,7 @@ function scoreEvents(world, ev0) {
       if (!mine && !(world.zm.train && ev.tur)) continue; // 1.13.2 使用者：火車模式砲塔（大家的）打死的也掉東西（不算誰的擊殺）
       if (mine) by.zkills = (by.zkills ?? 0) + 1;
       if (world.zm.train) {
+        if (mine) talentKill(by); // 1.16.0 天賦的最終升級「越打越有力」：體力回一成
         uniformDrop(world, t, at); // 0.90 穿制服的殭屍：偶爾掉一點子彈
         if (!t.summoned) trainDrop(world, t, at); // 1.12.0 零件、木板、布、材料、砲塔彈藥、繃帶（走過去就撿到）
         continue; // 火車模式：沒有分數

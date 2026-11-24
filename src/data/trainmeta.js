@@ -22,15 +22,30 @@ export function unlockUp(save, id) {
 // 天賦：每個人自己的（存檔 profile.train.tal），加入火車的房間時帶給房主（hello 的 tal；房主照 cleanTal 檢查），各 TALENT_MAX 級
 //   per：一級加多少（hp 生命上限、stam 體力上限的倍率、loot 搜箱子的速度、bag 背包的格數）
 //   2026-11-20 使用者：原本的「修窗快」換成「耐力」
-export const TALENTS = {
-  hp: { name: '生命', per: 5, text: (n) => `生命上限 +${n * 5}` },
-  stam: { name: '耐力', per: 0.1, text: (n) => `體力上限 +${n * 10}%（跑得久、多揮幾下）` },
-  loot: { name: '搜刮', per: 0.1, text: (n) => `搜箱子快 ${n * 10}%` },
-  bag: { name: '背包', per: 1, text: (n) => `背包 +${n} 格` },
+//   1.16.0 使用者：第 4 級是最終升級（要先學滿 1～3 級）：不再加數字（照第 3 級），多一個新的能力（final 的名字、說明；TAL_FINAL 的數字）
+//     生命「自癒」、耐力「越打越有力」、搜刮「眼尖」、背包「搬運工」（2026-11-24 使用者定的）
+export const TALENT_NUM = 3; // 加數字的級數（第 TALENT_NUM + 1 級是最終升級）
+export const TAL_FINAL = {
+  regen: { wait: 3, every: 3, hp: 1 }, // 自癒：沒在流血、wait 秒沒被打，每 every 秒回 hp 生命（回到滿）
+  stam: 0.1, // 越打越有力：打死一隻殭屍，體力回上限的幾成
+  freeBag: 24, // 搬運工：不佔格的東西最多幾疊（連線、畫面不會無限變大）
 };
+export const TALENTS = {
+  hp: { name: '生命', per: 5, bit: 1, final: '自癒', finalText: `沒在流血、${TAL_FINAL.regen.wait} 秒沒被打，每 ${TAL_FINAL.regen.every} 秒回 ${TAL_FINAL.regen.hp} 生命（一分鐘 20），回到滿為止` },
+  stam: { name: '耐力', per: 0.1, bit: 2, final: '越打越有力', finalText: `打死一隻殭屍，體力回 ${Math.round(TAL_FINAL.stam * 100)}%` },
+  loot: { name: '搜刮', per: 0.1, bit: 4, final: '眼尖', finalText: '空的箱子遠遠就看得出來（變暗）；箱子一打開，裡面的東西馬上全部看到' },
+  bag: { name: '背包', per: 1, bit: 8, final: '搬運工', finalText: `背包只有材料（煤袋、木板、零件、砲塔彈藥箱、布、釘子…）佔格子；子彈、藥、武器、手榴彈不佔（最多 ${TAL_FINAL.freeBag} 疊）` },
+};
+const NUM_TEXT = {
+  hp: (n) => `生命上限 +${n * 5}`,
+  stam: (n) => `體力上限 +${n * 10}%（跑得久、多揮幾下）`,
+  loot: (n) => `搜箱子快 ${n * 10}%`,
+  bag: (n) => `背包 +${n} 格`,
+};
+for (const [id, T] of Object.entries(TALENTS)) T.text = (n) => (n > TALENT_NUM ? `最終升級「${T.final}」：${T.finalText}` : NUM_TEXT[id](n));
 export const TALENT_IDS = Object.keys(TALENTS);
-export const TALENT_MAX = 3;
-export const TALENT_COST = [15, 30, 60]; // 學第 1、2、3 級各要幾個里程（四種全滿 420：大約通關 9 次）
+export const TALENT_MAX = TALENT_NUM + 1;
+export const TALENT_COST = [15, 30, 60, 120]; // 學第 1、2、3 級、最終升級各要幾個里程（一整趟三段全通大約 85 里程；1.16.0 最終升級 120）
 
 // 存檔、連線送來的天賦：每一種 0～TALENT_MAX 的整數（不認得的、奇怪的值：0）
 export function cleanTal(t) {
@@ -58,13 +73,16 @@ export function learnTalent(save, id) {
 }
 
 // 天賦的數字（sim/traintalent.js 的 applyTalents 用）
+//   fin：學了哪些最終升級（TALENTS 的 bit 加起來：1 自癒、2 越打越有力、4 眼尖、8 搬運工）
 export function talentStats(tal) {
   const t = cleanTal(tal);
+  const n = (id) => Math.min(TALENT_NUM, t[id]); // 1.16.0 最終升級不再加數字
   return {
-    hp: TALENTS.hp.per * t.hp,
-    stam: Math.round((1 + TALENTS.stam.per * t.stam) * 100) / 100,
-    search: Math.round((1 + TALENTS.loot.per * t.loot) * 100) / 100,
-    slots: TALENTS.bag.per * t.bag,
+    hp: TALENTS.hp.per * n('hp'),
+    stam: Math.round((1 + TALENTS.stam.per * n('stam')) * 100) / 100,
+    search: Math.round((1 + TALENTS.loot.per * n('loot')) * 100) / 100,
+    slots: TALENTS.bag.per * n('bag'),
+    fin: TALENT_IDS.reduce((s, id) => s | (t[id] > TALENT_NUM ? TALENTS[id].bit : 0), 0),
   };
 }
 

@@ -227,6 +227,8 @@ function applyMe(world, me) {
   p.stamina = num(me.st, p.stamina);
   p.staminaMax = Math.max(1, Math.min(60, num(me.sx, p.staminaMax ?? PLAYER.staminaMax)));
   p.pocketBonus = Math.max(0, Math.min(20, int(me.pk, 0)));
+  p.tfin = int(me.tf, 0) & 15; // 1.16.0 天賦的最終升級
+  if (Array.isArray(me.te) && world.zm?.train) world.zm.train.emptyBoxes = new Set(me.te.slice(0, 200).filter((v) => Number.isInteger(v))); // 1.16.0 眼尖：空的箱子
   p.sewn = Math.max(0, Math.min(2, int(me.sw, 0))); // 1.9.0 縫過幾次口袋
   p.secureBonus = Math.max(0, Math.min(SECURE_MAX - SECURE_BASE, int(me.sb, 0)));
   p.exhausted = me.ex === true;

@@ -1,4 +1,5 @@
 import { ITEMS, AMMO, GEAR, itemDef, defaultAmmo } from '../data/items.js';
+import { TAL_FINAL } from '../data/trainmeta.js';
 
 // 背包與裝備（純邏輯）。背包是一串格子，每格一疊同種物品；裝備另外放在身上的欄位。
 // 物品實體：{ uid, id, n }；武器多了 mag、ammoId；護甲多了 cls、dur、max
@@ -122,6 +123,34 @@ export function capacity(e) {
   return BASE_SLOTS + (e.pocketBonus || 0) + extraSlots(e.backpack) + extraSlots(e.armor);
 }
 
+// 1.16.0 火車模式的天賦「背包」最終升級（搬運工，e.tfin 的 8）：只有材料（cat material：煤袋、木板、零件、砲塔彈藥箱、布、釘子…）佔背包的格子；
+//   其他（子彈、藥、武器、手榴彈、背包、背心…）不佔，另外最多 TAL_FINAL.freeBag 疊。沒學的人：每一疊都佔一格（跟以前一樣）
+export function bagFree(e, id) {
+  return ((e?.tfin ?? 0) & 8) !== 0 && Object.hasOwn(ITEMS, id) && ITEMS[id].cat !== 'material';
+}
+// 佔了幾格（不佔格的不算）
+export function bagUsed(e) {
+  let n = 0;
+  for (const s of e.inv) if (!bagFree(e, s.id)) n++;
+  return n;
+}
+// 還能多開幾疊這種東西
+export function bagSlotsLeft(e, id) {
+  if (!bagFree(e, id)) return capacity(e) - bagUsed(e);
+  return TAL_FINAL.freeBag - (e.inv.length - bagUsed(e));
+}
+// 背包還放得下幾個這種東西（同種沒疊滿的空位＋還能開的新疊）
+export function bagRoom(e, id) {
+  const max = ITEMS[id].stack ?? 1;
+  let room = Math.max(0, bagSlotsLeft(e, id)) * max;
+  if (max > 1) for (const s of e.inv) if (s.id === id) room += Math.max(0, max - s.n);
+  return room;
+}
+// 一件東西放在背包裡佔幾格（0 或 1）
+export function bagCost(e, it) {
+  return it && !bagFree(e, it.id) ? 1 : 0;
+}
+
 // 放進背包：能疊的先疊上去，剩下的開新格子。回傳沒放進去的數量（0 = 全部放進去了）
 export function addItem(world, e, it) {
   const d = ITEMS[it.id];
@@ -136,7 +165,7 @@ export function addItem(world, e, it) {
     }
   }
   let first = true;
-  while (left > 0 && e.inv.length < capacity(e)) {
+  while (left > 0 && bagSlotsLeft(e, it.id) > 0) { // 1.16.0 搬運工：不佔格的另外算
     const k = Math.min(d.stack, left);
     if (first && k === it.n) {
       // 整疊放得進去：直接把原本的物品放進背包（保留 uid），它的數量不能再改
