@@ -3,6 +3,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
+import { CURSE } from '../data/train.js';
 import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, END_FIGHT, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN, SEW } from '../data/trainmelee.js';
@@ -267,6 +268,7 @@ export function cleanRun(r) {
   out.start = cleanStart(r.start); // 1.3.0 出發的時候加掛、升級了什麼
   out.bless = r.bless === true; // 1.20.0 霧之教團
   out.cult = Number.isInteger(r.cult) && r.cult >= 0 ? Math.min(999, r.cult) : -1;
+  out.curse = int(r.curse, 0, 9, 0); // 1.23.0
   out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
@@ -318,6 +320,7 @@ export function publicRun(run) {
     lups: [...(run.lups ?? [])], // 1.7.0 車頭升級
     start: run.start ? { ...run.start } : null, // 1.3.0 出發的時候加掛、升級了什麼
     bless: run.bless === true, cult: Number.isInteger(run.cult) ? run.cult : -1, // 1.20.0 霧之教團：霧的祝福、第幾站以後來報復（-1：沒有）
+    curse: Number.isInteger(run.curse) ? run.curse : 0, // 1.23.0 霧之母的詛咒：還有幾站
   };
 }
 
@@ -622,7 +625,7 @@ export function stationWin(world) {
     }
   }
   // 0.80 零件、有機率一箱砲塔彈藥（全隊的）；0.83 精英的站比較多
-  const parts = Math.round((elite ? rng.int(ELITE.parts[0], ELITE.parts[1]) : rng.int(PARTS.win[0], PARTS.win[1])) * segOf(T.run).parts * (T.station.fogzone ? FOGZONE.parts : 1)); // 1.4.0 第二段 ×1.2、第三段 ×1.4；1.5.0 霧區兩倍
+  const parts = Math.round((elite ? rng.int(ELITE.parts[0], ELITE.parts[1]) : rng.int(PARTS.win[0], PARTS.win[1])) * segOf(T.run).parts * (T.station.fogzone ? FOGZONE.parts : 1) * (T.fight?.cursed ? CURSE.parts : 1)); // 1.23.0 詛咒的站：零件多三成 // 1.4.0 第二段 ×1.2、第三段 ×1.4；1.5.0 霧區兩倍
   const box = elite ? ELITE.tammo : rng.float() < TTURRET.winBox ? 1 : 0;
   T.run.parts = (T.run.parts ?? 0) + parts;
   T.run.tammo = (T.run.tammo ?? 0) + box;

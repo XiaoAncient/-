@@ -437,6 +437,8 @@ export const THUMAN = {
 // 1.20.0 霧之教團（企劃書 25）：bless 獻上物資的「霧的祝福」：下一個有殭屍的站，每一波的殭屍 ×bless；
 //   拒絕：after 站以後的第一個戰鬥站，教徒（THUMAN.groups.cult）跟著第一波屍群一起來報復
 export const CULT = { bless: 0.6, after: 2 };
+// 1.23.0 霧之母的叫聲、霧中人（企劃書 38、34）：接下來幾個有殭屍的站（run.curse），每一波的殭屍 ×count、守住了零件 ×parts
+export const CURSE = { count: 1.2, parts: 1.3 };
 export const RAID_KINDS = Object.keys(THUMAN.groups); // 連線送第幾種（新的加在後面）
 export const RAID_TYPES = new Set(Object.values(THUMAN.groups).map((g) => g.type));
 export const isRaider = (e) => e?.kind === 'npc' && RAID_TYPES.has(e.type); // 加入的人那邊也認得（照種類）

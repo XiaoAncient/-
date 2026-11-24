@@ -29,7 +29,7 @@ import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
-import { CULT } from '../data/train.js';
+import { CULT, CURSE } from '../data/train.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
@@ -446,6 +446,12 @@ function trainState(world, gen, run) {
     fight.blessed = true;
     r.bless = false;
   }
+  if (fight && (r.curse ?? 0) > 0) {
+    // 1.23.0 霧之母的詛咒、霧中人跟著：這一站每一波多兩成（守住了零件多三成：trainrun.js 的 stationWin）
+    fight.count = fight.count.map((c) => Math.max(1, Math.round(c * CURSE.count)));
+    fight.cursed = true;
+    r.curse -= 1;
+  }
   if (fight && station.type === 'fight' && Number.isInteger(r.cult) && r.cult >= 0 && (r.station ?? 0) >= r.cult) {
     fight.raidMix = 'cult';
     r.cult = -1;
@@ -491,7 +497,7 @@ function startWave(world) {
     startRaid(world, F.raid.k);
     return;
   }
-  world.events.push({ type: 'zround', round: T.wave, train: true, ...(F.blessed && T.wave === 1 ? { bless: true } : {}) }); // 1.20.1 審查：霧的祝福（加入的人那邊算不出來）
+  world.events.push({ type: 'zround', round: T.wave, train: true, ...(F.blessed && T.wave === 1 ? { bless: true } : {}), ...(F.cursed && T.wave === 1 ? { curse: true } : {}) }); // 1.23.0 詛咒 // 1.20.1 審查：霧的祝福（加入的人那邊算不出來）
   if (F.raidMix && T.wave === 1) startRaid(world, F.raidMix, true); // 1.20.0 霧之教團的報復：跟著第一波屍群來（兩種都倒下才打完）
   if (F.boss && T.wave === T.waves && T.station.type === 'end' && fogLv(T.run) >= 10) trainBoss(world, ELITE.types[new Rng((world.seed + 919) >>> 0).int(0, ELITE.types.length - 1)]); // 1.2.0 霧濃度 10 級：終點站多一隻精英 Boss（先出，大 Boss 的血條照舊）
   if (F.boss && T.wave === T.waves) trainBoss(world, F.boss); // 0.83 精英的站：最後一波多一隻小 Boss

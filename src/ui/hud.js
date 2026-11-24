@@ -459,8 +459,9 @@ export class Hud {
   // 殭屍模式的事件（回合、開門、拿到槍…）。回傳 true：這個事件處理完了（打死殭屍、爆頭不跳提示，不然一直跳）
   zombieEvent(ev, world) {
     const p = world.player;
-    if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了${ev.bless ? '（霧的祝福：這一站殭屍少一些）' : ''}`, '#f0a070', 3); // 0.76 火車模式；1.20.0 霧的祝福
+    if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了${ev.bless ? '（霧的祝福：這一站殭屍少一些）' : ''}${ev.curse ? '（霧之母的詛咒：殭屍多兩成，守住了零件多三成）' : ''}`, '#f0a070', 3); // 0.76 火車模式；1.20.0 霧的祝福
     else if (ev.type === 'tswap' && CAR_TYPES[CAR_IDS[ev.a]] && CAR_TYPES[CAR_IDS[ev.b]]) this.toast(`換好了：${CAR_TYPES[CAR_IDS[ev.a]].name} → ${CAR_TYPES[CAR_IDS[ev.b]].name}（下一段路才掛上）`, '#9ad08a', 4); // 1.22.0
+    else if (ev.type === 'tcarNew') this.toast(CAR_TYPES[CAR_IDS[ev.b]] ? `拆了一節${CAR_TYPES[CAR_IDS[ev.b]].name}接上（下一段路才掛上）` : '車廂掛滿了：拆下來的換成零件 +30', '#9ad08a', 4); // 1.23.0
     else if (ev.type === 'tpassGone' && PASS_TYPES[ev.t]) this.toast(`少了一個乘客：${PASS_TYPES[ev.t].name}`, '#ff9a70', 3); // 1.22.0
     else if (ev.type === 'traid' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(ev.mix ? `${THUMAN.groups[RAID_KINDS[ev.k]].name}來報復了！${ev.n} 個跟著屍群一起過來，會開槍` : `${THUMAN.groups[RAID_KINDS[ev.k]].name}來了！${ev.n} 個，會開槍、會躲：躲在車廂裡從窗戶打，打倒了可以搜屍體`, '#ff9a70', 4.5); // 1.19.0；1.20.0 霧之教團的報復
     else if (ev.type === 'traidGone' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(`打太久了：剩下的 ${ev.n} 個${THUMAN.groups[RAID_KINDS[ev.k]].name}撤退了${world.zm?.train?.raid?.mix ? '' : '，事件說的東西被他們帶走了'}`, '#d6cfbf', 3.5); // 1.20.1 審查
