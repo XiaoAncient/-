@@ -104,12 +104,12 @@ test('火車模式射出去的弩箭大約七成撿得回來（掉在停下來�
   for (let i = 0; i < 100; i++) shoot(w, 'bolt', 'ammo_bolt');
   const back = piles(w);
   assert.ok(back > 55 && back < 85, `撿得回來 ${back}/100`);
-  for (const c of w.containers) assert.equal(w.map.getBlock(Math.floor(c.x), Math.floor(c.y)), 0, '掉在走得到的地方');
+  for (const c of w.containers.filter((q) => q.kind === 'pile')) assert.equal(w.map.getBlock(Math.floor(c.x), Math.floor(c.y)), 0, '掉在走得到的地方');
   const { w: w2, p: p2 } = station();
   p2.x = 30;
   p2.y = TOP + 8.5;
   for (let i = 0; i < 20; i++) shoot(w2, '9mm', 'ammo_9mm');
-  assert.equal(w2.containers.length, 0);
+  assert.equal(w2.containers.filter((c) => c.kind === 'pile').length, 0); // 1.14.0 生活車廂的雜物箱不算
 });
 
 test('穿制服的殭屍：火車模式的霧屍大約一成（軍人三成、警察七成），打倒偶爾掉一點子彈；一般的殭屍模式沒有', () => {

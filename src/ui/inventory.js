@@ -369,7 +369,7 @@ export class InventoryUI {
     if (c) {
       const searching = c.revealed < c.items.length;
       // 倉庫：寫用了幾格（子彈、貴重品不佔格）
-      const room = c.kind === 'stashbox' ? `（${usedSlots(c.items)}/${c.capacity ?? 60} 格，子彈、貴重品、醫療品不佔格）` : c.kind === 'tlocker' ? `（${c.items.length}/${c.capacity} 格，全隊共用，換站不會丟）` : ''; // 0.98 火車模式的置物櫃
+      const room = c.kind === 'stashbox' ? `（${usedSlots(c.items)}/${c.capacity ?? 60} 格，子彈、貴重品、醫療品不佔格）` : c.kind === 'tlocker' || c.kind === 'tbox' ? `（${c.items.length}/${c.capacity} 格，全隊共用，換站不會丟）` : ''; // 1.14.0 雜物箱也是 // 0.98 火車模式的置物櫃
       E.otherTitle.textContent = containerName(c) + (searching ? '（搜索中…）' : room || (c.items.length ? '' : '（空的）'));
       const loot = c.items.map((it, i) => {
         if (i < c.revealed && it && Object.hasOwn(ITEMS, it.id)) return this.cell(it, { kind: 'loot', c: String(c.id), uid: String(it.uid) });

@@ -167,7 +167,7 @@ test('換世界：加掛的車廂下一段路掛上（站在駕駛室的跟著�
   assert.equal(uids.size, s.players.flatMap((q) => [...q.inv, q.melee, ...q.weapons]).filter(Boolean).length + 2, '東西的編號重新給（不會跟身上的重複）');
   k2.items[0].n = 1;
   assert.equal(k.items[0].n, 3, '舊的世界不會跟著改');
-  assert.deepEqual(storeOut(worldOf(newRun(7))), {}, '沒有倉庫車廂：不帶');
+  assert.equal(storeOut(worldOf(newRun(7))).store, undefined, '沒有倉庫車廂：不帶（1.14.0 生活車廂的雜物箱另外帶）');
 });
 
 test('置物櫃：放進去、同種東西疊在一起、滿了放不下', () => {

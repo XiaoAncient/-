@@ -512,7 +512,7 @@ export function applyAction(world, p, a) {
           return;
         }
       }
-      if (!hasRoomFor(looting, it.id, looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : looting.kind === 'tlocker' ? '置物櫃滿了' : '放不下了');
+      if (!hasRoomFor(looting, it.id, looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : looting.kind === 'tlocker' ? '置物櫃滿了' : looting.kind === 'tbox' ? '雜物箱滿了' : '放不下了');
       list.splice(invIndex, 1);
       looting.items.splice(looting.revealed, 0, it); // 放進去的東西不用再搜
       looting.revealed++;
@@ -881,7 +881,7 @@ function slotTo(world, p, a, looting) {
   if (p.inv.length > capacity(p) - extraSlots(it)) return fail(world, p, '拿掉之後背包放不下這麼多東西');
   if (a.to === 'store') {
     if (!looting || a.c !== looting.id) return;
-    if (!hasRoomFor(looting, it.id, looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : looting.kind === 'tlocker' ? '置物櫃滿了' : '放不下了');
+    if (!hasRoomFor(looting, it.id, looting.capacity ?? MAX_CONTAINER_ITEMS)) return fail(world, p, looting.kind === 'stashbox' ? '倉庫滿了' : looting.kind === 'tlocker' ? '置物櫃滿了' : looting.kind === 'tbox' ? '雜物箱滿了' : '放不下了');
     detachSlot(p, a.slot);
     looting.items.splice(looting.revealed, 0, it);
     looting.revealed++;

@@ -3,7 +3,7 @@
 //   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
 //   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
 //     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
-import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars, LOCO_UPS, LOCO_UP_IDS } from '../data/train.js';
+import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars, LOCO_UPS, LOCO_UP_IDS, TRAIN_PROPS, TBOX } from '../data/train.js';
 import { addContainer } from './containers.js';
 
 // 有沒有掛這一種（這一個世界的火車；在機廠剛買的要下一段路才掛上）
@@ -89,7 +89,16 @@ export function setupCars(world) {
     const k = addContainer(world, { kind: 'tlocker', x: L.x + L.w / 2, y: L.y + 0.9, tile: L.y * world.map.w + L.x + 1, items, revealed: items.length, capacity: CAR_TYPES.store.slots, merge: true });
     for (let i = 0; i < L.w; i++) world.containerAt.set(L.y * world.map.w + L.x + i, k); // 整排櫃子都按得到（站在走道上，櫃子前面）
   }
+  // 1.14.0 生活車廂的雜物箱（每一站、開車的時候都有；全隊共用，跟置物櫃一樣帶過去：run.box）
+  const B = TRAIN_PROPS.find((q) => q.kind === 'crates');
+  if (B) {
+    const items = world.mirror ? [] : (Array.isArray(T.run.box) ? T.run.box : []).filter((it) => it && typeof it.id === 'string');
+    for (const it of items) it.uid = world.nextUid++;
+    const k = addContainer(world, { kind: 'tbox', x: B.x + B.w / 2, y: B.y + 0.9, tile: B.y * world.map.w + B.x, items, revealed: items.length, capacity: TBOX.slots, merge: true });
+    for (let i = 0; i < B.w; i++) world.containerAt.set(B.y * world.map.w + B.x + i, k);
+  }
   delete T.run.store; // 之後照置物櫃裡的（storeOut）
+  delete T.run.box;
   if (T.phase !== 'drive') T.run.beds = []; // 0.99 醫療床：到了新的一站，每個人又可以躺一次
 }
 
@@ -101,6 +110,14 @@ export function lockerOf(world) {
 // 換世界的時候（trainrun.js 的 nextRun、nextWorldRun）：置物櫃裡的東西帶過去（複製一份，舊的世界不會跟著改）
 export function storeOut(world) {
   const c = lockerOf(world);
-  if (!c) return {};
-  return { store: structuredClone(c.items.filter((it) => it && it.id)) };
+  const b = boxOf(world); // 1.14.0 生活車廂的雜物箱
+  return {
+    ...(c ? { store: structuredClone(c.items.filter((it) => it && it.id)) } : {}),
+    ...(b ? { box: structuredClone(b.items.filter((it) => it && it.id)) } : {}),
+  };
+}
+
+// 1.14.0 生活車廂的雜物箱
+export function boxOf(world) {
+  return world.containers?.find((c) => c.kind === 'tbox') ?? null;
 }
