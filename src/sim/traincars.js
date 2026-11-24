@@ -3,7 +3,7 @@
 //   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
 //   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
 //     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
-import { XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars, LOCO_UPS, LOCO_UP_IDS, TRAIN_PROPS, TBOX } from '../data/train.js';
+import { depotAt, XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars, LOCO_UPS, LOCO_UP_IDS, TRAIN_PROPS, TBOX } from '../data/train.js';
 import { addContainer } from './containers.js';
 
 // 有沒有掛這一種（這一個世界的火車；在機廠剛買的要下一段路才掛上）
@@ -15,7 +15,7 @@ export function hasCar(world, type) {
 export function depotCar(world, id, k) {
   const T = world.zm?.train;
   const type = Number.isInteger(k) ? CAR_IDS[k] : undefined; // 0.99.1 審查：'length'、'1' 這種不算
-  if (!T || world.zm.over || !type || !Object.hasOwn(CAR_TYPES, type) || T.station?.type !== 'depot' || T.phase !== 'route') return false; // 0.99.1 決定了（開車倒數）就不能買：燃料已經照原本的算好了
+  if (!T || world.zm.over || !type || !Object.hasOwn(CAR_TYPES, type) || !depotAt(T.station) || T.phase !== 'route') return false; // 1.17.0 終點前一站也有機廠；0.99.1 決定了（開車倒數）就不能買：燃料已經照原本的算好了
   const p = world.players.find((q) => q.id === id);
   if (!p || p.dead || p.result) return false;
   const run = T.run;
@@ -32,7 +32,7 @@ export function depotCar(world, id, k) {
 export function depotLup(world, id, k) {
   const T = world.zm?.train;
   const up = Number.isInteger(k) ? LOCO_UP_IDS[k] : undefined;
-  if (!T || world.zm.over || !up || !Object.hasOwn(LOCO_UPS, up) || T.station?.type !== 'depot' || T.phase !== 'route') return false;
+  if (!T || world.zm.over || !up || !Object.hasOwn(LOCO_UPS, up) || !depotAt(T.station) || T.phase !== 'route') return false; // 1.17.0
   const p = world.players.find((q) => q.id === id);
   if (!p || p.dead || p.result) return false;
   const run = T.run;

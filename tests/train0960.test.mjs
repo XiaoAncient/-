@@ -144,7 +144,7 @@ test('鍋爐的血量帶到下一站；休息站修三成五；加入的人的�
     const m = routeMap(seed);
     const path = [0];
     for (let c = 1; c < m.cols.length && !r; c++) {
-      const hit = m.links[c - 1][path[c - 1]].find(([j]) => m.cols[c][j].type === 'rest');
+      const hit = c < m.cols.length - 2 && m.links[c - 1][path[c - 1]].find(([j]) => m.cols[c][j].type === 'rest'); // 1.17.0 終點前一欄的休息站也是機廠（到站鍋爐修好）
       if (hit) r = { ...newRun(seed), col: c, node: hit[0], path: [...path, hit[0]], station: c, mist: c - 3 };
       path.push(m.links[c - 1][path[c - 1]][0][0]);
     }

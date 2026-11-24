@@ -153,7 +153,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.26 ? 'fight' : r < 0.32 ? (c >= 3 ? 'elite' : 'fight') : r < 0.4 ? (c >= 2 ? 'horde' : 'fight') : r < 0.51 ? (c >= 2 ? 'loot' : 'supply') : r < 0.57 ? (c >= 2 ? 'trade' : 'supply') : r < 0.66 ? (c >= 2 ? 'event' : 'fight') : r < 0.72 ? (c >= 2 ? 'mystery' : 'fight') : r < 0.76 ? (c >= 3 ? 'fogzone' : 'fight') : r < 0.85 && c >= 3 ? 'depot' : r < 0.89 || prevRest ? 'supply' : 'rest'; // 0.97 機廠：第 3 欄開始，從補給分出來；1.3.0 使用者：多一點（6% → 9%）；1.5.0 未知 6%（第 2 欄開始）、霧區 4%（第 3 欄開始）
+        n.type = r < 0.26 ? 'fight' : r < 0.32 ? (c >= 3 ? 'elite' : 'fight') : r < 0.4 ? (c >= 2 ? 'horde' : 'fight') : r < 0.51 ? (c >= 2 ? 'loot' : 'supply') : r < 0.57 ? (c >= 2 ? 'trade' : 'supply') : r < 0.66 ? (c >= 2 ? 'event' : 'fight') : r < 0.72 ? (c >= 2 ? 'mystery' : 'fight') : r < 0.76 ? (c >= 3 ? 'fogzone' : 'fight') : r < 0.89 || prevRest ? 'supply' : 'rest'; // 1.5.0 未知 6%（第 2 欄開始）、霧區 4%（第 3 欄開始）；1.17.0 使用者：中間不再有機廠（原本的 9% 還給補給，0.97 就是從補給分出來的）
       }
     }
     if (c === C - 2) {
@@ -162,12 +162,7 @@ export function routeMap(seed, seg = 1) {
       cols[c][1].type = flip ? 'supply' : 'rest';
     }
   }
-  // 1.3.0 使用者：每一張地圖一定有一個機廠（沒抽到：第 3 欄到終點前兩欄之間，挑一個戰鬥、補給、事件、商人的站改成機廠）
-  if (!cols.some((col) => col.some((n) => n.type === 'depot'))) {
-    const can = [];
-    for (let c = 3; c < C - 2; c++) cols[c].forEach((n) => ['fight', 'supply', 'event', 'trade'].includes(n.type) && can.push(n));
-    if (can.length) can[rng.int(0, can.length - 1)].type = 'depot';
-  }
+  // 1.17.0 使用者：機廠改成終點前一欄（休息、補給）順便有（stationOf 的 depot），中間不再放（1.3.0 的「每一張地圖一定有一個機廠」拿掉）
   // 站名：起點、終點固定，中間的從這一段的站名裡挑（不重複）
   const names = [...line.names];
   for (let i = names.length - 1; i > 0; i--) {
@@ -188,7 +183,8 @@ export function stationOf(run) {
   const n = m.cols[run.col]?.[run.node] ?? m.cols[0][0];
   // 1.5.0 未知 ？？：照這一站的種子決定（開車的那一段也一樣：不算 drive）；霧區：一定在霧裡的車站
   const { type, reward } = resolveNode(n.type, stationSeed({ seed: run.seed, station: run.station, col: run.col, node: run.node }));
-  return { ...n, type, reward, raw: n.type, mystery: n.type === 'mystery', fogzone: n.type === 'fogzone', col: run.col, node: run.node, misty: run.mist >= run.col || n.type === 'fogzone', night: isNight(run.col, type, fogLv(run)) }; // 0.84 夜晚（1.2.0 霧濃度 9 級起比較多）
+  return { ...n, type, reward, raw: n.type, mystery: n.type === 'mystery', fogzone: n.type === 'fogzone', col: run.col, node: run.node, depot: type === 'depot' || run.col === ROUTE.cols - 2, // 1.17.0 終點前一欄（休息、補給）順便有機廠
+    misty: run.mist >= run.col || n.type === 'fogzone', night: isNight(run.col, type, fogLv(run)) }; // 0.84 夜晚（1.2.0 霧濃度 9 級起比較多）
 }
 
 // 1.8.0 路線圖上的種類 → 真的是什麼（未知照種子開；霧區是車站；獎勵關卡開到「藏著的機廠」就是機廠）。reward：獎勵關卡給哪一種
@@ -198,7 +194,7 @@ export function resolveNode(raw, seed) {
   const t = mysteryOf(seed);
   if (t !== 'reward') return { type: t, reward: null };
   const k = rewardKindOf(seed);
-  return k === 'depot' ? { type: 'depot', reward: 'depot' } : { type: 'reward', reward: k };
+  return { type: 'reward', reward: k }; // 1.17.0 拿掉「藏著的機廠」
 }
 export function rewardKindOf(seed) {
   const rng = new Rng(((seed >>> 0) + 7349) >>> 0);
@@ -394,6 +390,10 @@ export function trainVote(world, id, c) {
 // 每一步：大家都投了就決定；開車倒數
 export function trainPhaseTick(world, dt) {
   const T = world.zm.train;
+  if (!T.drive && !T.depotIn && T.station?.depot && T.station.type !== 'depot') {
+    T.depotIn = true; // 1.17.0 終點前一站（休息、補給）的機廠：到站鍋爐修好、窗戶的木板補滿（跟機廠一樣）
+    depotArrive(world);
+  }
   if (T.phase === 'depart' || T.phase === 'done') autoPick(world); // 開車倒數時才回來的人：沒得選了，直接拿子彈（拿過的不會再拿）
   if (T.phase === 'supply') {
     stationSupply(world); // 補給站：到站就拿（只有房主、單人跑這裡；加入的人看房主送來的數字）

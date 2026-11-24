@@ -30,7 +30,7 @@ function runAt(type) {
     const m = routeMap(seed);
     const path = [0];
     for (let c = 1; c < m.cols.length; c++) {
-      const hit = m.links[c - 1][path[c - 1]].find(([j]) => m.cols[c][j].type === type);
+      const hit = m.links[c - 1][path[c - 1]].find(([j]) => (type === 'depot' ? c === m.cols.length - 2 && m.cols[c][j].type === 'supply' : m.cols[c][j].type === type)); // 1.17.0 機廠：終點前一欄的補給站
       if (hit) return { ...newRun(seed), col: c, node: hit[0], path: [...path, hit[0]], station: c, mist: c - 3 };
       path.push(m.links[c - 1][path[c - 1]][0][0]);
     }
@@ -110,7 +110,7 @@ test('機廠：用全隊的零件加掛（一種一節、零件不夠、不在�
   run.parts = 100;
   const w = worldOf(run);
   steps(w, 2);
-  assert.equal(stationOf(w.zm.train.run).type, 'depot');
+  assert.equal(stationOf(w.zm.train.run).depot, true, '1.17.0 終點前一欄的補給站有機廠');
   assert.equal(w.zm.train.phase, 'route');
   const [a, b] = w.players;
   w.events.length = 0;

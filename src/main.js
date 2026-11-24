@@ -28,7 +28,7 @@ import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge, lootBoxes } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
-import { LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS } from './data/train.js';
+import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft, roofAdd } from './sim/traindrive.js';
@@ -821,7 +821,13 @@ async function startTrainSolo() {
   }
   // 0.79 測試網址：tloot=1 從一個搜刮站開始（找第一張第 2 欄有搜刮站的路線圖）；0.81 ttrade=1 商人
   const want = params.get('tloot') === '1' ? 'loot' : params.get('ttrade') === '1' ? 'trade' : params.get('tevent') === '1' ? 'event' : params.get('telite') === '1' ? 'elite' : params.get('tdepot') === '1' ? 'depot' : null; // 0.97 tdepot=1 機廠 // 0.82 tevent=1 事件；0.83 telite=1 精英
-  if (want) {
+  if (want === 'depot') {
+    // 1.17.0 機廠：終點前一欄的補給站
+    const m = routeMap(7);
+    const col = ROUTE.cols - 2;
+    const node = Math.max(0, m.cols[col].findIndex((n) => n.type === 'supply'));
+    run = { ...newRun(7), col, node, path: [...Array(col).fill(0), node], station: col, mist: col - 3 };
+  } else if (want) {
     for (let seed = 1; seed < 999 && !run; seed++) {
       const m = routeMap(seed);
       // 第 2 欄找不到就往後找（精英第 3 欄才有）：走過的路照每一站的第一條連線

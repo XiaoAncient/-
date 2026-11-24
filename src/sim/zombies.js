@@ -1,4 +1,4 @@
-import { BOILER, DEPOT, boilerMax, layOf, trainLay, turretSpots } from '../data/train.js';
+import { depotAt, BOILER, DEPOT, boilerMax, layOf, trainLay, turretSpots } from '../data/train.js';
 import { bedUse, isMedBed } from './traincars.js';
 import { mileArrive, legArrive, addStack } from './trainrun.js';
 import { TMAT_WEIGHT } from '../data/trainmelee.js';
@@ -2791,7 +2791,7 @@ function boilerRepair(world, p, dt) {
 // 0.97 機廠：升級窗戶（木板 → 鐵網 → 鋼板）、加固鍋爐（最大血量 +100，最多三次），用全隊的零件
 function depotUse(world, p, t) {
   const T = world.zm.train;
-  if (!T || T.station?.type !== 'depot') return;
+  if (!T || !depotAt(T.station)) return; // 1.17.0 終點前一站也有機廠
   const run = T.run;
   if (t.kind === 'twinup') {
     const lv = run.winLv?.[t.wi] ?? 0;
@@ -3015,7 +3015,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   }
   if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床
-  const depot = Boolean(zm?.train && zm.train.station?.type === 'depot' && zm.train.phase !== 'drive'); // 0.97 在機廠
+  const depot = Boolean(zm?.train && depotAt(zm.train.station) && zm.train.phase !== 'drive'); // 0.97 在機廠（1.17.0 終點前一站也是）
   if (zm?.train && x === layOf(world).boiler && y >= BOILER.y0 && y <= BOILER.y1 && zm.train.run.boiler !== undefined) {
     if (depot) return { kind: 'tboilup', x, y, lv: zm.train.run.boilerUp ?? 0, cost: DEPOT.boiler.cost, parts: zm.train.run.parts ?? 0, max: boilerMax(zm.train.run) }; // 0.97 機廠：加固鍋爐
     return { kind: 'tboiler', x, y, hp: zm.train.run.boiler, max: boilerMax(zm.train.run), parts: zm.train.run.parts ?? 0, add: BOILER.repair.hp * (locoOf(zm.train.run).fix ?? 1) }; // 0.96 鍋爐（按住 E 修）；1.1.0 add：一次修多少（工程車頭兩倍）

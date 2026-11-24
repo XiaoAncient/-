@@ -196,7 +196,7 @@ test('審查：商人、機廠的站也有這段路的獎勵：獎勵、路線�
       let seed, col, node;
       outer: for (seed = 1; seed < 500; seed++) {
         const m = routeMap(seed, 1);
-        for (col = 2; col < m.cols.length - 1; col++) for (node = 0; node < m.cols[col].length; node++) if (m.cols[col][node].type === want) break outer;
+        for (col = 2; col < m.cols.length - 1; col++) for (node = 0; node < m.cols[col].length; node++) if (want === 'depot' ? col === m.cols.length - 2 && m.cols[col][node].type === 'supply' : m.cols[col][node].type === want) break outer; // 1.17.0 機廠：終點前一欄的補給站
       }
       const run = { ...newRun(seed), col, node, path: [0, ...Array(col - 1).fill(0), node], station: col };
       const w = createWorld(seed * 7 + 1, null, { map: TRAIN_MAP, players: 2, run });
@@ -207,7 +207,7 @@ test('審查：商人、機廠的站也有這段路的獎勵：獎勵、路線�
       w.player = w.players[0];
       const ui = new TrainUi(new E('div'), {});
       ui.update(w);
-      assert.equal(T.station.type, want);
+      assert.ok(want === 'depot' ? T.station.depot === true : T.station.type === want, want); // 1.17.0 機廠：終點前一欄的補給站
       assert.ok(ui.hasReward(T) && ui.hasShop(T), want);
       assert.equal(ui.view, 'reward', '先看獎勵');
       assert.equal(ui.shopBtn.hidden, false, '另外一個按鈕');

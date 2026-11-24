@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createWorld, stepWorldMulti, emptyInput } from '../src/sim/world.js';
 import { TRAIN_MAP } from '../src/data/maps.js';
 import { TOP, BOILER, DEPOT, boilerMax } from '../src/data/train.js';
-import { newRun, routeMap, stationSeed, nextChoices, nextWorldRun, cleanRun, publicRun } from '../src/sim/trainrun.js';
+import { newRun, routeMap, stationSeed, nextChoices, nextWorldRun, cleanRun, publicRun, stationOf } from '../src/sim/trainrun.js';
+import { depotAt } from '../src/data/train.js';
 import { zombieTargetAt, zombieUse, spawnHordeAt } from '../src/sim/zombies.js';
 import { B } from '../src/sim/tiles.js';
 import { cleanEvents } from '../src/net/events.js';
@@ -19,7 +20,7 @@ function runAt(type) {
     const m = routeMap(seed);
     const path = [0];
     for (let c = 1; c < m.cols.length; c++) {
-      const hit = m.links[c - 1][path[c - 1]].find(([j]) => m.cols[c][j].type === type);
+      const hit = m.links[c - 1][path[c - 1]].find(([j]) => (type === 'depot' ? c === m.cols.length - 2 && m.cols[c][j].type === 'supply' : m.cols[c][j].type === type)); // 1.17.0 機廠：終點前一欄的補給站
       if (hit) return { ...newRun(seed), col: c, node: hit[0], path: [...path, hit[0]], station: c, mist: c - 3 };
       path.push(m.links[c - 1][path[c - 1]][0][0]);
     }
@@ -28,30 +29,28 @@ function runAt(type) {
 }
 const world = (run, players = 2) => createWorld(stationSeed(run), null, { map: TRAIN_MAP, players, run });
 
-test('路線圖：機廠第 3 欄開始才有（大約 6%）', () => {
-  let n = 0;
-  let total = 0;
+test('路線圖：1.17.0 中間沒有機廠；終點前一欄（休息、補給）都是機廠', () => {
   for (let seed = 1; seed <= 300; seed++) {
-    const m = routeMap(seed);
-    m.cols.forEach((col, c) => {
-      for (const node of col) {
-        if (c >= 1 && c < m.cols.length - 2) total++;
-        if (node.type !== 'depot') continue;
-        n++;
-        assert.ok(c >= 3, `第 ${c} 欄有機廠`);
-      }
-    });
+    for (let seg = 1; seg <= 3; seg++) {
+      const m = routeMap(seed, seg);
+      const C = m.cols.length;
+      m.cols.forEach((col, c) => col.forEach((node, j) => {
+        assert.notEqual(node.type, 'depot', `第 ${c} 欄有機廠`);
+        const st = stationOf({ ...newRun(seed), seg, col: c, node: j });
+        assert.equal(depotAt(st), c === C - 2, `第 ${c} 欄`);
+      }));
+      assert.deepEqual(m.cols[C - 2].map((n) => n.type).sort(), ['rest', 'supply']);
+    }
   }
-  assert.ok(n / total > 0.03 && n / total < 0.09, `${n}/${total}`);
 });
 
-test('到機廠：鍋爐修好、窗戶的木板補滿（免費），然後選下一站', () => {
+test('到機廠（1.17.0 終點前一欄的補給站）：鍋爐修好、窗戶的木板補滿（免費），補給照拿，然後選下一站', () => {
   const run = runAt('depot');
   run.boiler = 100;
   run.boards = Array(18).fill(1);
   const w = world(run);
   const T = w.zm.train;
-  assert.equal(T.phase, 'depot');
+  assert.equal(T.phase, 'supply');
   stepWorldMulti(w, idle(w));
   assert.equal(T.phase, 'route');
   assert.equal(T.run.boiler, BOILER.hp, '鍋爐修好了');

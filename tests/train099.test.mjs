@@ -30,7 +30,7 @@ function runAt(type, from = 1) {
     const m = routeMap(seed);
     const path = [0];
     for (let c = 1; c < m.cols.length; c++) {
-      const hit = m.links[c - 1][path[c - 1]].find(([j]) => m.cols[c][j].type === type);
+      const hit = m.links[c - 1][path[c - 1]].find(([j]) => (type === 'depot' ? c === m.cols.length - 2 && m.cols[c][j].type === 'supply' : m.cols[c][j].type === type)); // 1.17.0 機廠：終點前一欄的補給站
       if (hit) return { ...newRun(seed), col: c, node: hit[0], path: [...path, hit[0]], station: c, mist: c - 3 };
       path.push(m.links[c - 1][path[c - 1]][0][0]);
     }

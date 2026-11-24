@@ -206,7 +206,8 @@ export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', su
 export const MYSTERY = [['event', 42], ['fight', 20], ['trade', 10], ['loot', 10], ['elite', 10], ['reward', 8]];
 // 1.8.0 獎勵關卡（2026-11-23 使用者定的表）：沒有殭屍；生活車廂車門下面的田裡停著一節被丟下的車廂，按 E 打開（全隊的），只給一種
 //   數量照第幾段（零件的倍率）；藏著的機廠：整站就是機廠（修鍋爐、補木板、升級、加掛車廂）
-export const REWARD_STAGE = [['camp', 15], ['bag', 12], ['ammo', 15], ['med', 10], ['parts', 12], ['coal', 10], ['wood', 8], ['tammo', 8], ['depot', 10]];
+// 1.17.0 使用者：路線圖中間不再有機廠：拿掉「藏著的機廠」（原本 10）
+export const REWARD_STAGE = [['camp', 15], ['bag', 12], ['ammo', 15], ['med', 10], ['parts', 12], ['coal', 10], ['wood', 8], ['tammo', 8]];
 export const REWARD_STAGE_INFO = {
   camp: { name: '倖存者營地', text: '兩個人在車廂旁邊等，按 E 帶他們上車（車上坐滿了：換成零件）' },
   bag: { name: '背包寶箱', text: '一個軍用背包（一成的機會是金色戰術背包），放在車廂旁邊' },
@@ -216,7 +217,6 @@ export const REWARD_STAGE_INFO = {
   coal: { name: '煤車', text: '燃料補滿，每個人兩袋煤' },
   wood: { name: '木材車', text: '全隊木板 +15', n: 15 },
   tammo: { name: '砲塔彈藥車', text: '砲塔彈藥箱 ×3', n: 3 },
-  depot: { name: '藏著的機廠', text: '機廠：修鍋爐、補木板、升級窗戶、加掛車廂' },
 };
 export const REWARD_CAR = { x: 17, y: 27, w: 6, h: 3 }; // 被丟下的車廂（生活車廂車門下面的田裡；擋路）
 export const REWARD_AMMO = 90; // 軍火車廂一大盒：9mm 的發數（照拿著的槍換算；很少開到，1.15.0 選卡的子彈少了，這個不動）
@@ -494,6 +494,11 @@ export const BOILER = { hp: 600, x: 45, y0: TOP + 1, y1: TOP + 4, stand: 44.3, a
 //   窗戶按 E 升級：木板 → 鐵網 → 鋼板（cost 每一級的零件；tear 殭屍拆一片的時間倍率；駕駛室的鐵門另外算）
 //   鍋爐按 E 加固：最大血量 +hp（cost 零件，最多 max 次）
 export const DEPOT = { win: { cost: [15, 25], tear: [1, 1.6, 2.5], names: ['木板', '鐵網', '鋼板'] }, boiler: { cost: 30, hp: 100, max: 3 } };
+// 1.17.0 使用者：路線圖中間不再有機廠；每一段終點前一欄（休息、補給，一定會經過其中一站）都順便有機廠：
+//   到站鍋爐修好、窗戶的木板補滿；窗戶、鍋爐按 E 升級；加掛車廂、車頭升級（trainrun.js 的 stationOf 標 depot）
+export function depotAt(st) {
+  return Boolean(st) && (st.type === 'depot' || st.depot === true);
+}
 // 鍋爐的最大血量（加固過的多一點）
 export function boilerMax(run) {
   return Math.round(BOILER.hp * locoOf(run).boiler) + Math.max(0, Math.min(DEPOT.boiler.max, run?.boilerUp ?? 0)) * DEPOT.boiler.hp; // 1.1.0 照車頭（輕便七成、裝甲 1.5 倍…）

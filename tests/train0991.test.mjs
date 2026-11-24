@@ -20,7 +20,7 @@ function runAt(type, from = 1, pick = () => true) {
     const m = routeMap(seed);
     const path = [0];
     for (let c = 1; c < m.cols.length; c++) {
-      const hits = m.links[c - 1][path[c - 1]].filter(([j]) => m.cols[c][j].type === type);
+      const hits = m.links[c - 1][path[c - 1]].filter(([j]) => (type === 'depot' ? c === m.cols.length - 2 && m.cols[c][j].type === 'supply' : m.cols[c][j].type === type)); // 1.17.0 機廠：終點前一欄的補給站
       for (const [j] of hits) {
         const run = { ...newRun(seed), col: c, node: j, path: [...path, j], station: c, mist: c - 3 };
         if (pick(run)) return run;

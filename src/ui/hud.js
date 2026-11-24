@@ -1,4 +1,4 @@
-import { MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
+import { depotAt, MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
 import { locoOf, fogLv } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
@@ -818,9 +818,9 @@ export class Hud {
       : D && D.evOpen && DRIVE_EVENTS[D.ev?.e] ? `路上有狀況：${DRIVE_EVENTS[D.ev.e].title}　按 M 投票要不要停車（${Math.ceil(T.timer)} 秒）` // 1.11.0
       : D && D.halt > 0 && DRIVE_EVENTS[D.ev?.e] ? `停車：${DRIVE_EVENTS[D.ev.e].opts[D.evc]?.label ?? ''}（還有 ${Math.ceil(D.halt)} 秒）　殭屍圍過來了！`
       : D ? `${D.horde ? '屍潮！' : ''}開往 ${D.toName}：還有 ${Math.ceil(driveLeft(T))} 秒${secText(T)}` // 1.10.0 隧道、長橋
-      : T.phase === 'route' && T.station?.type === 'depot' ? `機廠 ${name}：窗戶、鍋爐按 E 升級（M 加掛車廂、投票）` // 0.97（0.97.1：放在前面才會出現；0.98 加掛車廂）
+      : T.phase === 'route' && depotAt(T.station) ? `機廠 ${name}：窗戶、鍋爐按 E 升級（M 加掛車廂、投票）` // 0.97（0.97.1：放在前面才會出現；0.98 加掛車廂）
       : T.phase === 'route' ? `${name}：選下一站（M）`
-        : T.phase === 'rest' ? `休息站 ${name}：投票（M）`
+        : T.phase === 'rest' ? `休息站 ${name}：投票（M）${depotAt(T.station) ? '　投完可以用機廠' : ''}`
         : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}（M 投票）`
           : T.phase === 'depart' || T.phase === 'done' ? `開車：${Math.ceil(T.timer)} 秒`
             : zm.state === 'pre' && T.intro ? `${name}：等大家看完玩法介紹（還有 ${(T.intro.wait ?? trainIntroWait(world)).length} 個人）`

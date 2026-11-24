@@ -11,7 +11,7 @@ import { nextChoices, nodeName, ammoCard, cardGun, winCards } from '../sim/train
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
-import { ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS } from '../data/train.js';
+import { depotAt, ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS } from '../data/train.js';
 import { locoOf } from '../data/trainmeta.js';
 import { TRAIN_EVENTS, DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
@@ -118,7 +118,7 @@ export class TrainUi {
 
   // 這一站有沒有商人（0.81：還在選路線的時候；0.98 機廠：加掛車廂也用這一頁）
   hasShop(T) {
-    return T.phase === 'route' && (Array.isArray(T.shop) || T.station?.type === 'depot');
+    return T.phase === 'route' && (Array.isArray(T.shop) || depotAt(T.station)); // 1.17.0 終點前一站也有機廠
   }
 
   // 這一站有沒有獎勵畫面（1.12.0 撐過這段路的：到站就有；守住了才選的：守住了才有）
@@ -177,13 +177,13 @@ export class TrainUi {
     this.reward.hidden = !showReward;
     this.shop.hidden = !showShop;
     this.switchBtn.hidden = (!this.hasReward(T) && !this.hasShop(T)) || T.phase === 'fight';
-    const sw = showReward || showShop ? (T.phase === 'rest' || T.phase === 'event' ? '去投票 →' : '選下一站 →') : this.hasReward(T) ? '← 看獎勵' : T.station?.type === 'depot' ? '← 加掛車廂' : '← 商人';
+    const sw = showReward || showShop ? (T.phase === 'rest' || T.phase === 'event' ? '去投票 →' : '選下一站 →') : this.hasReward(T) ? '← 看獎勵' : depotAt(T.station) ? '← 加掛車廂' : '← 商人';
     if (this.switchBtn.textContent !== sw) this.switchBtn.textContent = sw;
     this.shopBtn.hidden = !this.hasReward(T) || !this.hasShop(T) || showShop || T.phase === 'fight'; // 1.13.1 審查
-    const sb = T.station?.type === 'depot' ? '← 加掛車廂' : '← 商人';
+    const sb = depotAt(T.station) ? '← 加掛車廂' : '← 商人';
     if (this.shopBtn.textContent !== sb) this.shopBtn.textContent = sb;
     if (showReward) this.renderReward(T, people, world.player.id);
-    else if (showShop && T.station?.type === 'depot') this.renderCars(T, world);
+    else if (showShop && depotAt(T.station)) this.renderCars(T, world);
     else if (showShop) this.renderShop(T, world);
     else {
       const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
@@ -194,7 +194,7 @@ export class TrainUi {
         riders: passList(world).filter((r) => r.s === 'aboard' || r.s === 'follow').map((r) => r.dest), // 0.99.1 車上坐滿了就沒有人躲著
       });
     }
-    const title = showShop ? `${here.type === 'depot' ? '機廠' : '商人'}：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件` // 0.98 機廠：加掛車廂
+    const title = showShop ? `${depotAt(here) ? '機廠' : '商人'}：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件` // 0.98 機廠：加掛車廂
       : showReward ? (winCards(here) ? `守住了${here.name}！選一個獎勵` : `撐過這段路，到了${here.name}！選一個獎勵`) // 1.12.0
       : driveEv(T) ? `路上：${driveEv(T).title}　要不要停車？（還有 ${Math.ceil(T.timer)} 秒；沒投、平手就不停）` // 1.11.0
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
@@ -203,7 +203,7 @@ export class TrainUi {
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
       : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'
-          : here.type === 'depot' ? `機廠：${here.name}　窗戶、鍋爐按 E 升級；選下一站（點路線圖上亮起來的站）` // 0.97
+          : depotAt(here) ? `${here.type === 'depot' ? '機廠' : `${here.type === 'rest' ? '休息站' : '補給站'}＋機廠`}：${here.name}　窗戶、鍋爐按 E 升級，上面「← 加掛車廂」加掛車廂、車頭升級；選下一站（點路線圖上亮起來的站）` // 0.97（1.17.0 終點前一站）
           : here.type === 'rest' || here.type === 'supply' ? `${here.name}：選下一站（點路線圖上亮起來的站）` : `守住了${here.name}！選下一站（點路線圖上亮起來的站）`;
     if (this.title.textContent !== title) this.title.textContent = title;
     this.renderRest(T, color, showReward);

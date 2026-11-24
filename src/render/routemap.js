@@ -238,6 +238,7 @@ function layer(view) {
       else if (next.has(i) && c === here[0] + 1) state = 'next';
       else if (c === here[0] + 1) state = 'far';
       badge(b, x, y, n.type, state);
+      if (c === ROUTE.cols - 2 && state !== 'past') icon(b, Math.round(x + 4), Math.round(y - 1), ICONS.depot, 1, state === 'far' ? 0.12 : 0); // 1.17.0 終點前一欄順便有機廠：右下角一個扳手
     });
   });
   // 0.84 晚上的那幾欄：上面畫一個月亮
@@ -375,7 +376,8 @@ export function drawRouteMap(ctx, view) {
           : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]
             : o.type === 'depot' ? [['鍋爐修好、窗戶的木板補滿', '#9ad08a'], ['用零件升級窗戶、加固鍋爐', '#9ad08a']] // 0.97
             : o.type === 'supply' ? [[`拿燃料 +${ROUTE.supply.fuel}、木板 +${ROUTE.supply.wood}`, '#9ad08a']]
-              : o.type === 'end' ? [[(run.seg ?? 1) < SEGS ? '終點站：四波，最後有 Boss；守住了換到下一段' : '終點站：四波，最後有大 Boss；守住就通關', '#ff9a70']] : []), // 1.7.1 三段
+              : o.type === 'end' ? [[(run.seg ?? 1) < SEGS ? '終點站：兩波，最後有 Boss；守住了換到下一段' : '終點站：兩波，最後有大 Boss；守住就通關', '#ff9a70']] : []), // 1.7.1 三段
+        ...(run.col + 1 === ROUTE.cols - 2 ? [['＋機廠：鍋爐修好、窗戶的木板補滿；升級窗戶、加固鍋爐、加掛車廂、車頭升級（零件）', '#9ad08a']] : []), // 1.17.0
         ...scoutLines(view.scout ? scoutAt(run, run.col + 1, o.node, view.riders) : null), // 0.99 瞭望車廂的偵察
         [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客、車廂、車頭 ×${view.fuelMul.toFixed(2).replace(/0$/, '')}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
       ];
@@ -394,7 +396,7 @@ export function drawRouteMap(ctx, view) {
   ctx.fillStyle = 'rgba(22,20,15,0.9)';
   ctx.fillRect(0, RH - 22, RW, 22);
   let lx = 8;
-  for (const k of ['fight', 'elite', 'horde', 'loot', 'trade', 'event', 'mystery', 'fogzone', 'depot', 'rest', 'supply', 'end']) {
+  for (const k of ['fight', 'elite', 'horde', 'loot', 'trade', 'event', 'mystery', 'fogzone', 'rest', 'supply', 'depot', 'end']) { // 1.17.0 機廠：終點前一站（休息、補給上的扳手）
     const b = new Buf(12, 12);
     icon(b, 0, 0, k === 'end' ? ICONS.end : ICONS[k]);
     ctx.drawImage(toCanvas(b), lx, RH - 17);

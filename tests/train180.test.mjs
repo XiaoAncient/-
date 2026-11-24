@@ -28,7 +28,7 @@ function rewardRun(want) {
   return null;
 }
 
-test('未知開出獎勵關卡 8%；獎勵照使用者的表；藏著的機廠就是機廠', () => {
+test('未知開出獎勵關卡 8%；獎勵照使用者的表；1.17.0 沒有藏著的機廠了', () => {
   assert.equal(MYSTERY.find(([k]) => k === 'reward')[1], 8);
   assert.equal(MYSTERY.reduce((s, [, w]) => s + w, 0), 100);
   const n = {};
@@ -37,15 +37,8 @@ test('未知開出獎勵關卡 8%；獎勵照使用者的表；藏著的機廠�
   for (const [k, w] of REWARD_STAGE) assert.ok(Math.abs((n[k] ?? 0) / 8000 - w / total) < 0.02, `${k} ${n[k]}`);
   assert.deepEqual(resolveNode('fight', 3), { type: 'fight', reward: null });
   assert.equal(resolveNode('fogzone', 3).type, 'fight');
-  const dep = rewardRun('depot');
-  assert.equal(stationOf(dep).type, 'depot', '藏著的機廠：整站就是機廠（不是獎勵關卡）');
-  for (let s = 1; s < 3000; s++) {
-    const r = resolveNode('mystery', s);
-    if (r.reward === 'depot') {
-      assert.equal(r.type, 'depot');
-      break;
-    }
-  }
+  assert.ok(!REWARD_STAGE.some(([k]) => k === 'depot'));
+  for (let s = 1; s < 3000; s++) assert.notEqual(resolveNode('mystery', s).type, 'depot');
 });
 
 test('獎勵關卡的站：沒有屍群、可以投票；車門打得開；被丟下的車廂擋路、按 E 打得開；瞭望車廂看得到是哪一種', () => {

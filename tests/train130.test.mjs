@@ -18,20 +18,8 @@ import { NetClient } from '../src/net/client.js';
 const worldOf = (run, players = 2) => createWorld(stationSeed(run), null, { map: TRAIN_MAP, players, run });
 const C = 10;
 
-test('路線圖：每一張都有機廠（第 3 欄到終點前兩欄），比以前多', () => {
-  let total = 0;
-  for (let seed = 1; seed <= 600; seed++) {
-    const m = routeMap(seed);
-    let n = 0;
-    m.cols.forEach((col, c) => col.forEach((node) => {
-      if (node.type !== 'depot') return;
-      n++;
-      assert.ok(c >= 3 && c < m.cols.length - 2, `第 ${c} 欄`);
-    }));
-    assert.ok(n >= 1, `種子 ${seed} 沒有機廠`);
-    total += n;
-  }
-  assert.ok(total / 600 > 1.5, `平均 ${(total / 600).toFixed(2)} 個（以前大約 1.3）`); // 1.3.0 機會 6% → 9%
+test('路線圖：1.17.0 機廠不在中間了（終點前一欄的休息、補給順便有，見 train097）', () => {
+  for (let seed = 1; seed <= 600; seed++) assert.ok(!routeMap(seed).cols.some((col) => col.some((n) => n.type === 'depot')), `種子 ${seed}`);
   assert.equal(routeMap(5).cols.length, C);
 });
 

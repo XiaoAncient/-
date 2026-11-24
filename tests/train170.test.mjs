@@ -15,7 +15,7 @@ function depotWorld(parts = 200) {
   for (let seed = 1; seed < 500; seed++) {
     const m = routeMap(seed);
     for (let c = 3; c < m.cols.length - 1; c++) {
-      const j = m.cols[c].findIndex((n) => n.type === 'depot');
+      const j = c === m.cols.length - 2 ? m.cols[c].findIndex((n) => n.type === 'supply') : -1; // 1.17.0 機廠：終點前一欄的補給站
       if (j < 0) continue;
       const w = worldOf({ ...newRun(seed), col: c, node: j, path: [...Array(c).fill(0), j], station: c, mist: c - 3, parts });
       w.zm.train.phase = 'route';
