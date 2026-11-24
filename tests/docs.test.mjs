@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildItemList } from '../tools/itemlist.mjs';
+import { buildItemLists } from '../tools/itemlist.mjs';
 
 // 物品、掉落表、工作檯價格改了之後，要重新產生物品清單（npm run items）
 test('遊戲內的更新資訊 src/data/changelog.js 是最新的；最上面那一筆是現在的版本（改版一定要寫進度報告）', async () => {
@@ -48,7 +48,11 @@ test('更新資訊：版本比較', async () => {
   assert.equal(newerVersion('0.46.0', '0.47.0'), false);
 });
 
-test('物品清單 docs/items.md 是最新的', () => {
-  const file = fs.readFileSync(new URL('../docs/items.md', import.meta.url), 'utf8');
-  assert.ok(file === buildItemList(), '物品清單過期了：請執行 npm run items 重新產生 docs/items.md');
+test('物品清單是最新的（1.18.0 照模式分開：docs/items.md 是目錄，每個模式一份）', () => {
+  const lists = buildItemLists();
+  assert.deepEqual(Object.keys(lists), ['items.md', '物品清單-搜打撤.md', '物品清單-搶劫.md', '物品清單-殭屍.md', '物品清單-火車.md']);
+  for (const [name, text] of Object.entries(lists)) {
+    const file = fs.readFileSync(new URL(`../docs/${name}`, import.meta.url), 'utf8');
+    assert.ok(file === text, `物品清單過期了：請執行 npm run items 重新產生 docs/${name}`);
+  }
 });

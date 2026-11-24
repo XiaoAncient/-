@@ -1,0 +1,273 @@
+// 物品清單：搶劫模式、火車模式（1.18.0 使用者：物品清單照模式分開；tools/itemlist.mjs 叫這裡）
+// 直接讀遊戲資料，數字永遠和遊戲一致。用法：npm run items
+import { ITEMS, RARITY, WEAPONS, WEAPON_TYPES, CALIBER_NAME, MELEE, AMMO, MEDS, GEAR, THROWABLES } from '../src/data/items.js';
+import { ENEMIES } from '../src/data/enemies.js';
+import { AFFIXES } from '../src/data/affixes.js';
+import { GAME_VERSION } from '../src/config.js';
+import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES, SKILL_COST, TIER_NEED, STEALTH, DIFFS, armoryLevel } from '../src/data/heist.js';
+import {
+  TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
+  REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
+} from '../src/data/train.js';
+import { TMATS, TMAT_WEIGHT, TMAT_PACK, FOUND_MELEE, FOUND_AFFIX, MELEE_SLOTS, RECIPES, SEW, BOLT_BACK, TAFFIX_COST, TM_CLASSES, TM_HEAVY_TEXT, feelOf } from '../src/data/trainmelee.js';
+import { HP_MUL, TURRET_LV } from '../src/sim/zombies.js';
+import { TURRET_MAX_LV } from '../src/data/asylum.js';
+import { ZOMBIE_MELEE } from '../src/sim/combat.js';
+import { REWARD_ITEM } from '../src/sim/trainrun.js';
+import { BASE_SLOTS } from '../src/sim/inventory.js';
+
+const pct = (v) => `${Math.round(v * 100)}%`;
+const pct1 = (v) => `${Math.round(v * 1000) / 10}%`;
+const cell = (s) => String(s).replace(/\|/g, '｜');
+const table = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`)].join('\n');
+const name = (id) => ITEMS[id]?.name ?? id;
+const money = (n) => n.toLocaleString();
+const header = (title, src) => [
+  `# 霧嵐林場 物品清單：${title}`,
+  '',
+  `> 這份清單是從遊戲資料自動產生的（\`npm run items\`），請不要手動修改。遊戲版本 ${GAME_VERSION}。`,
+  `> 資料來源：${src}。其他模式的清單見 [items.md](items.md)。`,
+];
+
+// ---------------- 搶劫模式 ----------------
+export function buildHeist() {
+  const L = header('搶劫模式', '`src/data/heist.js`（武器庫、職業、技能、袋子）、`src/data/items.js`（槍的數值）');
+  const h2 = (t) => L.push('', `## ${t}`, '');
+  L.push('');
+  L.push('搶劫模式的東西和其他模式分開：用贓款在武器庫買槍、防彈衣、投擲物（買了就是你的），任務給子彈；局裡搶到的是贓款袋，不是物品。');
+
+  h2('開局');
+  L.push(`一開始就有：主武器${name(STARTER.primary)}、副武器${name(STARTER.secondary)}、${STARTER.armor} 級防彈衣、職業${CLASSES[STARTER.cls].name}。每一局另外帶 ${HEIST.grenades} 顆${name('throw_frag')}、${HEIST.firstAid} 個急救包（H：回血；沒有隊友站著的時候倒地也能自己爬起來），可以倒地 ${HEIST.downs} 次（再倒一次就被捕）。`);
+
+  h2('職業和部署物');
+  L.push('出發前選一個職業：帶的部署物（B 放在面前，一局一個）和一個被動技能。');
+  L.push('');
+  const depText = {
+    medbag: (d) => `${d.uses} 次，按 E 補滿生命、倒地次數歸零`,
+    ammobag: (d) => `${d.uses} 次，按 E 把身上每一把槍的備用子彈補滿`,
+    sentry: (d) => `自動打 ${d.range} 格內看得到的警察：${d.ammo} 發、每分鐘 ${d.rpm} 發、一發 ${d.dmg}（穿甲 ${d.pen}）；生命 ${d.hp}，壞了按住 E ${d.fix} 秒修好；子彈打完按住 E 用手上那把槍的備用子彈補；${d.back} 格內按 B 收回來`,
+    ecm: (d) => `放下後 ${d.dur} 秒內，每 ${d.every} 秒讓 ${d.radius} 格內的警察暈 ${d.stun} 秒`,
+  };
+  L.push(table(['職業', '部署物', '部署物做什麼', '被動技能', '說明'], Object.values(CLASSES).map((c) => [c.name, DEPLOYS[c.dep].name, depText[c.dep](DEPLOYS[c.dep]), c.passive, c.desc])));
+
+  h2('武器庫：槍');
+  L.push('用贓款買，買了就是你的；要先升到幾級才買得到。價錢 0 的是一開始就有的。子彈是任務給的（見下面）。');
+  const gunRows = (list) => Object.entries(list).sort((a, b) => armoryLevel('gun', a[0]) - armoryLevel('gun', b[0]) || a[1] - b[1]).map(([id, price]) => {
+    const w = WEAPONS[id];
+    return [w.name, WEAPON_TYPES[w.type].name, CALIBER_NAME[w.caliber], w.pellets > 1 ? `${w.damage} × ${w.pellets}` : w.damage, `${w.rpm}${w.auto ? '（全自動）' : ''}`, w.mag, `${w.reload} 秒`, `${w.noise} 格`, price ? money(price) : '一開始就有', `${armoryLevel('gun', id)} 級`];
+  });
+  const gh = ['名稱', '類型', '口徑', '傷害', '射速（發/分）', '彈匣', '換彈', '槍聲', '贓款', '要幾級'];
+  L.push('', '**主武器**', '', table(gh, gunRows(ARMORY.primary)), '', '**副武器**', '', table(gh, gunRows(ARMORY.secondary)));
+
+  h2('武器庫：防彈衣、投擲物');
+  L.push(`防彈衣是一條護甲條：被打先扣護甲，${HEIST.regenDelay} 秒沒被打到開始回，${HEIST.regenTime} 秒回滿。執法者的護甲條 ×${HEIST.enforcer}。`);
+  L.push('');
+  L.push(table(['防彈衣', '護甲條', '贓款', '要幾級'], HEIST.armor.map((a, i) => [i ? `${i} 級` : '不穿', a, ARMORY.armor[i] ? money(ARMORY.armor[i]) : '一開始就有', `${armoryLevel('armor', i)} 級`])));
+  L.push('');
+  L.push(`投擲物：${name('throw_frag')}每一局都帶 ${HEIST.grenades} 顆；另外選一種帶進去（喘息的時候每一種補 1 個、彈藥包每用一次補 1 個，最多補到帶的數量）。`);
+  L.push('');
+  L.push(table(['投擲物', '帶幾個', '贓款', '要幾級', '說明'], Object.entries(ARMORY.throw).map(([id, price]) => [name(id), THROW_KIT[id], money(price), `${armoryLevel('throw', id)} 級`, ITEMS[id].desc])));
+
+  h2('子彈');
+  L.push(`子彈是任務給的，不扣倉庫：每一把槍的備用子彈 = 彈匣 × ${HEIST.mags}（主武器 ${HEIST.reserve.primary[0]}～${HEIST.reserve.primary[1]} 發、副武器 ${HEIST.reserve.secondary[0]}～${HEIST.reserve.secondary[1]} 發），給的是${HEIST.ammoTier}階的穿甲彈（12 號給獨頭彈，另外給一樣多的鹿彈）。警察死掉 ${pct(HEIST.pickup)} 掉一盒子彈（走過去自動撿：每一把槍補上限的 ${pct(HEIST.pickupFrac)}，${HEIST.pickupLife} 秒沒撿就不見）。`);
+
+  h2('贓款袋');
+  L.push(`局裡搶到的東西都裝成袋子：背著走得慢，可以丟（G），丟上逃亡車才算。拿到的錢 = 上車的袋子加起來 × 沒有人被抓多 ${pct(HEIST.allOut)} × 沒響警報多 ${pct(STEALTH.bonus)}（殺一個平民扣 ${pct(STEALTH.civPenalty)}，最多扣 ${pct(STEALTH.civMax)}）× 難度（${DIFFS.map((d) => `${d.name} ×${d.pay}`).join('、')}）。`);
+  L.push('');
+  L.push(table(['袋子', '一袋多少', '背著走的速度', '背著能跑', '丟多遠'], Object.values(BAGS).map((b) => [b.name, b.value ? money(b.value) : '不算錢', `×${b.speed}`, b.sprint ? '能' : '不能', `${b.throw} 格`])));
+
+  h2('技能');
+  L.push(`每個職業一棵技能樹（點數可以點任何一棵），每棵 3 層 × 3 個技能，每個技能「基本」「精通」兩級，一級 1 點。第 2 層要這棵樹先點 ${TIER_NEED[1]} 點、第 3 層要 ${TIER_NEED[2]} 點。學一級要點數加贓款，重置技能錢全退。`);
+  for (const [tree, list] of Object.entries(SKILL_TREES)) {
+    L.push('', `**${CLASSES[tree].name}**`, '');
+    L.push(table(['層', '技能', '基本', '精通', '贓款（基本／精通）'], list.map((s) => [s.tier, s.name, s.text[0], s.text[1], SKILL_COST[s.tier - 1].map(money).join('／')])));
+  }
+
+  h2('保全、警察');
+  L.push('都沒有屍體可以搜（noLoot）。數值在 `src/data/enemies.js`。');
+  L.push('');
+  L.push(table(['名稱', '生命', '說明'], Object.values(ENEMIES).filter((e) => e.noLoot && e.human).map((e) => [e.name, e.hp, e.desc])));
+  L.push('');
+  return L.join('\n');
+}
+
+// ---------------- 火車模式 ----------------
+const BOX_NAME = { crate: '木箱', cabinet: '櫃子', medbox: '醫療櫃', coalpile: '煤堆', toolbox: '工具箱', gunbox: '武器箱' }; // 搜刮站（倉庫區的武器箱）
+const STATION_BOX = { ...BOX_NAME, gunbox: '武器櫃' }; // 車站
+const PICK_NAME = { mat: '材料（隨機一種）', ammo: '子彈', melee: '近戰武器', gun: '槍', frag: name('throw_frag') };
+const SITE = Object.fromEntries(LOOT_SITES.map((s) => [s.id, s.name]));
+const share = (list, id) => {
+  const total = list.reduce((s, r) => s + r[1], 0);
+  const w = list.filter((r) => r[0] === id).reduce((s, r) => s + r[1], 0);
+  return w ? w / total : 0;
+};
+const tradeOf = (id) => TRADE.goods.find((g) => g.item === id);
+const recipeOf = (id) => RECIPES.find((r) => r.id === id);
+const rewardKeys = (id) => Object.entries(REWARD_ITEM).filter(([, v]) => v === id).map(([k]) => k).filter((k) => Object.hasOwn(REWARD_INFO, k));
+const needText = (n) => [
+  n.item ? `拿一把${name(n.item)}來改` : '',
+  n.cloth ? `乾淨的布 ${n.cloth}` : '',
+  n.wood ? `全隊木板 ${n.wood}` : '',
+  n.parts ? `全隊零件 ${n.parts}` : '',
+  ...Object.entries(n.mats ?? {}).map(([k, v]) => `${TMATS.find((m) => m.k === k)?.name ?? k} ${v}`),
+].filter(Boolean).join('、');
+
+// 這件東西在火車模式哪裡拿得到
+function trainWhere(id) {
+  const out = [];
+  if (id === TRAIN_KIT.gun || id === TRAIN_KIT.melee || TRAIN_KIT.items.some(([i]) => i === id)) out.push('開局');
+  for (const [site, list] of Object.entries(FOUND_GUNS)) if (site !== 'default' && share(list, id)) out.push(`${SITE[site]}的槍 ${pct(share(list, id))}`);
+  for (const [site, list] of Object.entries(FOUND_MELEE)) if (site !== 'default' && share(list, id)) out.push(`${SITE[site]}的近戰 ${pct(share(list, id))}`);
+  if (share(FOUND_MELEE.default, id)) out.push(`車站的武器櫃、工具箱的近戰 ${pct(share(FOUND_MELEE.default, id))}`);
+  for (const [kind, d] of Object.entries(TRAIN_LOOT)) if (share(d.table, id)) out.push(`搜刮站的${BOX_NAME[kind]}`);
+  for (const [kind, d] of Object.entries(STATION_LOOT)) if (share(d.table, id) && !(d.empty >= 1)) out.push(`車站的${STATION_BOX[kind]}`);
+  const t = tradeOf(id);
+  if (t) out.push(`商人 ${t.price} 零件${t.n > 1 ? `（${t.n} 個）` : ''}`);
+  const r = recipeOf(id);
+  if (r) out.push(`工作台（${needText(r.need)}${r.n > 1 ? `，一次 ${r.n} 個` : ''}）`);
+  for (const k of rewardKeys(id)) out.push(`獎勵卡「${REWARD_INFO[k].name}」`);
+  for (const [k, , n] of TDROP.table) if ({ cloth: 'loot_cloth', band: 'med_bandage' }[k] === id) out.push(`打死殭屍掉（${pct1(TDROP.table.find((r) => r[0] === k)[1])}）`);
+  if (id.startsWith('train_') && TMATS.some((m) => m.item === id)) out.push('箱子裡的「材料」');
+  return out.join('、') || '—';
+}
+
+export function buildTrain() {
+  const L = header('火車模式', '`src/data/train.js`（箱子、商人、獎勵、掉落、砲塔）、`src/data/trainmelee.js`（近戰、材料、工作台）、`src/data/items.js`（數值）');
+  const h2 = (t) => L.push('', `## ${t}`, '');
+  L.push('');
+  L.push('火車模式的東西和其他模式分開：帶不進來、帶不出去。煤袋、木板、零件、砲塔彈藥箱、材料帶回車上（走進車廂）就變成全隊的，不佔背包。');
+
+  h2('開局');
+  L.push(`每個人：${name(TRAIN_KIT.gun)}＋${TRAIN_KIT.ammo} 發 ${name(`ammo_${WEAPONS[TRAIN_KIT.gun].caliber}`)}、${name(TRAIN_KIT.melee)}、${TRAIN_KIT.items.map(([id, n]) => `${name(id)} ${n}`).join('、')}；口袋 ${BASE_SLOTS} 格（沒有背包）。全隊：零件 ${PARTS.start}、木板 ${TM.wood}、燃料 ${ROUTE.fuel}（最多 ${ROUTE.fuelCap}）。`);
+
+  h2('殭屍的血（看要打幾下）');
+  L.push(`一般殭屍固定 ${TZ.hp}（每一站、每一段都一樣），其他種類照倍率，警報屍 ${TZ.alarm}（一下就死）；Boss 照段落變強（不在表上）。近戰打殭屍的傷害 ×${ZOMBIE_MELEE}。`);
+  L.push('');
+  L.push(table(['殭屍', '生命'], Object.entries(HP_MUL).filter(([t]) => ENEMIES[t]).map(([t, m]) => [ENEMIES[t].name, t === 'zalarm' ? TZ.alarm : Math.round(TZ.hp * m)])));
+
+  // 火車模式用得到的東西
+  const guns = [...new Set([TRAIN_KIT.gun, ...Object.entries(FOUND_GUNS).filter(([s]) => s !== 'default').flatMap(([, l]) => l.map(([id]) => id)), ...TRADE.goods.filter((g) => WEAPONS[g.item]).map((g) => g.item), REWARD_ITEM.rifle, ...RECIPES.filter((r) => WEAPONS[r.id]).map((r) => r.id)])];
+  h2(`槍（${guns.length}）`);
+  L.push('秒殺：玩家的槍打到一般殭屍，有機率一發打死（平常／按住右鍵瞄準）；盔甲屍、重屍改成那一發 ×' + TGUN.toughMul + '，Boss、砲塔不會。霰彈槍一槍算一次，照距離。');
+  L.push(`「一般殭屍幾發」：每發都打中身體、不算爆頭和秒殺（殭屍的頭是弱點，實際上常常更少）。`);
+  L.push('');
+  const oneShot = (id) => {
+    const w = WEAPONS[id];
+    if (w.pellets > 1) return `${TGUN.shotgun.near} 格內 ${pct(TGUN.shotgun.chance[0])}、遠一點 ${pct(TGUN.shotgun.chance[1])}`;
+    const [a, b] = TGUN.oneShot[id] ?? TGUN.other;
+    return `${pct(a)}／${pct(b)}`;
+  };
+  L.push(table(['名稱', '類型', '口徑', '傷害', '射速（發/分）', '彈匣', '換彈', '槍聲', '秒殺', '一般殭屍幾發', '哪裡有', '說明'], guns.map((id) => {
+    const w = WEAPONS[id];
+    return [w.name, WEAPON_TYPES[w.type].name, CALIBER_NAME[w.caliber], w.pellets > 1 ? `${w.damage} × ${w.pellets}` : w.damage, `${w.rpm}${w.auto ? '（全自動）' : ''}`, w.mag, `${w.reload} 秒`, `${w.noise} 格`, oneShot(id), Math.ceil(TZ.hp / (w.damage * (w.pellets || 1))), trainWhere(id), w.desc];
+  })));
+
+  const ammo = [...new Set(Object.values(TRAIN_AMMO_BY).flatMap((l) => l.map(([id]) => id)).concat(RECIPES.filter((r) => AMMO[r.id]).map((r) => r.id)))];
+  h2(`子彈（${ammo.length}）`);
+  const cardMul = (id) => {
+    const a = AMMO[id];
+    const by = Object.entries(AMMO_CARD.by).filter(([g]) => WEAPONS[g].caliber === a.caliber).map(([g, m]) => `${WEAPONS[g].name} ×${m}`);
+    return [`×${AMMO_CARD.cal[a.caliber] ?? 1}`, ...by].join('；');
+  };
+  L.push(`搜刮站、車站的箱子抽到「子彈」時是哪一種、幾發（照搜刮站的種類）。獎勵卡的子彈是 9mm 的發數（第一段 ${REWARD.ammo[0]}～${REWARD.ammo[1]}，大盒 ${REWARD.bigAmmo[0]}～${REWARD.bigAmmo[1]}；第二段 ×${SEG[1].ammo}、第三段 ×${SEG[2].ammo}），照手上那把槍換算。弩箭射出去大約 ${pct(BOLT_BACK)} 撿得回來。`);
+  L.push('');
+  const sites = Object.keys(TRAIN_AMMO_BY).filter((s) => s !== 'default');
+  L.push(table(['子彈', '一次幾發', ...sites.map((s) => SITE[s]), '車站', '獎勵卡換算', '商人', '工作台'], ammo.map((id) => {
+    const row = Object.values(TRAIN_AMMO_BY).flatMap((l) => l).find((r) => r[0] === id);
+    const t = tradeOf(id);
+    const r = recipeOf(id);
+    return [name(id), row ? `${row[2][0]}～${row[2][1]}` : '—', ...sites.map((s) => (share(TRAIN_AMMO_BY[s], id) ? pct(share(TRAIN_AMMO_BY[s], id)) : '—')), share(TRAIN_AMMO_BY.default, id) ? pct(share(TRAIN_AMMO_BY.default, id)) : '—', cardMul(id), t ? `${t.n} 發 ${t.price} 零件` : '—', r ? `${r.n ?? 1} 個：${needText(r.need)}` : '—'];
+  })));
+
+  const crafted = new Set(RECIPES.filter((r) => MELEE[r.id]).map((r) => r.id));
+  const melee = [...new Set([TRAIN_KIT.melee, ...Object.values(FOUND_MELEE).flatMap((l) => l.map(([id]) => id)), ...TRADE.goods.filter((g) => MELEE[g.item]).map((g) => g.item), ...crafted])];
+  h2(`近戰武器（${melee.length}）`);
+  L.push(`輕擊（點一下）、重擊（按住蓄力）、推（右鍵）。外面搜到的詞條 ${MELEE_SLOTS.found} 格（${pct(FOUND_AFFIX)} 自帶一條），工作台做的 ${MELEE_SLOTS.crafted} 格。隔著窗戶就砍得到窗外的殭屍。`);
+  L.push(`「打殭屍」是輕擊的傷害（×${ZOMBIE_MELEE}）；重擊 = 輕擊 × 倍率。體力：輕擊花表上的數字，重擊 ×${2.2}。`);
+  L.push('');
+  L.push(table(['名稱', '輕重', '打殭屍（輕擊）', `一般殭屍幾下`, '重擊', '重擊倍率', '輕擊體力', '詞條格', '哪裡有', '說明'], melee.map((id) => {
+    const m = MELEE[id];
+    const f = feelOf(id);
+    const hit = m.damage * ZOMBIE_MELEE;
+    return [m.name, TM_CLASSES[f.cls].name, Math.round(hit), Math.ceil(TZ.hp / hit), TM_HEAVY_TEXT[id] ?? '—', `×${f.heavy.mul}`, f.cost, crafted.has(id) ? MELEE_SLOTS.crafted : MELEE_SLOTS.found, trainWhere(id), m.desc];
+  })));
+
+  h2('工作台');
+  L.push('生活車廂的長桌（E）：做東西、幫近戰武器加詞條、縫口袋。布用自己背包的，木板、零件、材料用全隊的。');
+  L.push('');
+  L.push(table(['做出來的', '一次幾個', '要什麼'], RECIPES.map((r) => [r.sew ? `${r.name}（背包 +${SEW.slots} 格，每個人最多 ${SEW.max} 次）` : name(r.id), r.n ?? 1, needText(r.need)])));
+  L.push('');
+  L.push('**近戰武器的詞條**（加在手上那把；一把同一種詞條只能一次，格子滿了先拿掉一條，拿掉不用錢）');
+  L.push('');
+  L.push(table(['詞條', '效果', '要什麼'], Object.entries(TAFFIX_COST).map(([k, c]) => [AFFIXES[k].name, AFFIXES[k].text(AFFIXES[k].values[0]), needText(c)])));
+
+  const meds = ['med_bandage', 'med_bandage_rough', 'med_firstaid', 'med_adrenaline'];
+  const throws = ['throw_frag', 'throw_molotov'];
+  h2('藥、投擲物');
+  L.push('火車模式不會自己回血（天賦「自癒」除外），會流血（5 秒，每秒扣 1；繃帶止血）。');
+  L.push('');
+  const medFx = (m) => [m.heal ? `回復 ${m.heal}` : '', m.regen ? `${m.regenTime} 秒內回復 ${m.regen}${m.capHp ? `（最多回到 ${m.capHp}）` : ''}` : '', m.stopBleed ? '止血' : '', m.stamina ? '體力回滿' : '', m.stim?.free ? `${m.stim.time} 秒內跑不累` : ''].filter(Boolean).join('、');
+  L.push(table(['名稱', '效果', '一疊', '哪裡有'], [
+    ...meds.map((id) => [name(id), medFx(MEDS[id]), ITEMS[id].stack, trainWhere(id)]),
+    ...throws.map((id) => [name(id), ITEMS[id].desc, ITEMS[id].stack, trainWhere(id)]),
+  ]));
+
+  const res = ['train_coal', 'train_planks', 'train_parts', 'train_tammo', 'loot_cloth'];
+  h2('資源、材料');
+  L.push(`材料箱子裡抽到「材料」時是哪一種的比重：${TMAT_WEIGHT.map(([k, w]) => `${TMATS.find((m) => m.k === k).name} ${w}`).join('、')}（車站照車站的種類，見下面）；商人的材料包一次 ${TMAT_PACK} 個。`);
+  L.push('');
+  L.push(table(['名稱', '一疊', '說明', '哪裡有'], [...res, ...TMATS.map((m) => m.item)].map((id) => [name(id), ITEMS[id].stack, TRAIN_DESC[id] ?? ITEMS[id].desc, trainWhere(id)])));
+  L.push('');
+  L.push(table(['車站', '大小', '下車搜幾秒', '材料比較多的（比重）'], STATION_SITES.map((s) => [s.name, s.big ? '大站' : '小站', s.time, Object.entries(s.mats).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${TMATS.find((m) => m.k === k)?.name ?? k} ${w}`).join('、')])));
+
+  const bags = ['bag_hiking', 'bag_military', 'vest_work', 'vest_tactical'];
+  h2('背包、背心');
+  L.push(`開局沒有背包（口袋 ${BASE_SLOTS} 格）。工作台縫口袋 +${SEW.slots} 格（最多 ${SEW.max} 次）；背心穿在背心那一格（不擋子彈）；天賦「背包」+1～+3 格，最終升級「搬運工」只有材料佔格子。生活車廂的雜物箱 ${TBOX.slots} 格（全隊共用）。`);
+  L.push('');
+  L.push(table(['名稱', '多幾格', '哪裡有', '說明'], bags.map((id) => [name(id), `+${GEAR[id].slots ?? GEAR[id].pouch ?? 0}`, trainWhere(id), ITEMS[id].desc])));
+
+  h2('箱子裡有什麼');
+  L.push('每一件照比重抽（「子彈」「材料」「槍」「近戰武器」再照搜刮站的種類抽是哪一種，見上面）。比重是這個箱子裡每一件抽到的機率。');
+  const boxTable = (tables, names) => table(['箱子', '每個幾件', '空的機率', '裡面（每一件的機率）'], Object.entries(tables).filter(([, d]) => !(d.empty >= 1)).map(([kind, d]) => {
+    const total = d.table.reduce((s, r) => s + r[1], 0);
+    return [names[kind] ?? kind, `${d.count[0]}～${d.count[1]}`, pct(d.empty), [...d.table].sort((a, b) => b[1] - a[1]).map(([k, w]) => `${PICK_NAME[k] ?? name(k)} ${pct1(w / total)}`).join('、')];
+  }));
+  L.push('', '**搜刮站**（村子、工廠、煤場、倉庫區；一站 35～50 個箱子）', '', boxTable(TRAIN_LOOT, BOX_NAME), '', '**車站**（戰鬥站守住了下車搜）', '', boxTable(STATION_LOOT, STATION_BOX));
+
+  h2('商人');
+  L.push(`用全隊的零件買。「一定有」的每一站都有，其他的每一站 ${pct(TRADE.show)} 的機會擺出來（有寫機會的照自己的）。`);
+  L.push('');
+  L.push(table(['東西', '零件', '每一站幾個', '有沒有'], TRADE.goods.map((g) => [g.name, g.price, `${g.stock[0]}～${g.stock[1]}`, g.always ? '一定有' : pct(g.show ?? TRADE.show)])));
+
+  h2('獎勵卡');
+  L.push('每撐過一段路，到站的時候每個人選一張（精英站、終點站、霧區守住了才選；屍潮一到站就選）。開車的時候還沒選的自動拿子彈。');
+  L.push('');
+  const poolText = (pool) => {
+    const total = pool.reduce((s, r) => s + r[1], 0);
+    return pool.map(([k, w]) => `${REWARD_INFO[k]?.name ?? k} ${pct(w / total)}`).join('、');
+  };
+  L.push(table(['選項', '內容'], [
+    ['第一張（一定有）', `${REWARD_INFO.ammo.name} ${REWARD.ammo[0]}～${REWARD.ammo[1]} 發（第二段 ×${SEG[1].ammo}、第三段 ×${SEG[2].ammo}）`],
+    ['第二張（一定有）', `${poolText(REWARD.second)}（木板 ${REWARD.wood} 塊、燃料 ${REWARD.fuel} 給全隊）`],
+    ['第三張', `${pct(REWARD.third)} 機會：${poolText(REWARD.thirdPool)}（大盒子彈 ${REWARD.bigAmmo[0]}～${REWARD.bigAmmo[1]} 發）`],
+    ['精英站、終點站的第三張（一定有）', poolText(REWARD.elitePool)],
+    ['死掉的人', `沒有卡，${pct(REWARD.deadBandage)} 機會醒來身上多一個繃帶`],
+  ]));
+  L.push('');
+  L.push('**獎勵關卡**（未知 ？？ 開出來的；田裡被丟下的車廂，按 E 打開，全隊的）');
+  L.push('');
+  const stTotal = REWARD_STAGE.reduce((s, r) => s + r[1], 0);
+  L.push(table(['車廂', '機率', '內容'], REWARD_STAGE.map(([k, w]) => [REWARD_STAGE_INFO[k].name, pct(w / stTotal), k === 'ammo' ? `${REWARD_STAGE_INFO[k].text}（9mm ${REWARD_AMMO} 發，照拿著的槍換算）` : REWARD_STAGE_INFO[k].text])));
+
+  h2('打死殭屍掉的');
+  L.push(`自己打死的、砲塔打死的都會掉（Boss 叫出來的不掉）；每一種分開擲，一隻可能掉好幾種。掉在死掉的地方（死在窗外的掉在窗戶裡面），走過去就撿到，${TDROP.life} 秒沒撿就不見（地上最多 ${TDROP.max} 個）。零件、木板、材料、砲塔彈藥箱是全隊的；布、繃帶進撿的人的背包。`);
+  L.push('');
+  L.push(table(['掉什麼', '機率', '幾個'], TDROP.table.map(([k, c, [a, b]]) => [TDROP_NAMES[`t${k}`] ?? k, pct1(c), a === b ? a : `${a}～${b}`])));
+
+  h2('砲塔');
+  L.push(`平車中間的砲塔座（掛了裝甲車廂多一座）：站在旁邊按 E。蓋 ${TTURRET.build} 零件（Lv1），壞了修 ${TTURRET.fix} 零件；B 開火／停火。子彈要用砲塔彈藥箱：一箱 ${TTURRET.box} 發，砲塔裡最多 ${TTURRET.cap} 發；Lv${TURRET_MAX_LV} 打完一箱會自己從全隊的彈藥箱裝下一箱。一發 ${TTURRET.dmg} × 等級的倍率（打 Boss 一半，不會秒殺）。等級、血、子彈都跟著火車到下一站。`);
+  L.push('');
+  L.push(table(['等級', '升到這一級', '一發傷害', '射速', '轉速'], TURRET_LV.dmg.map((d, i) => [`Lv${i + 1}`, i ? `${TTURRET.up[i - 1]} 零件` : `蓋 ${TTURRET.build} 零件`, Math.round(TTURRET.dmg * d * 100) / 100, `×${TURRET_LV.rate[i]}`, `×${TURRET_LV.turn[i]}`])));
+  L.push('');
+  return L.join('\n');
+}

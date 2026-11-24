@@ -434,6 +434,20 @@ export const ENEMIES = {
     name: '平民', civ: true, noLoot: true, hp: 60, radius: 0.3,
     desc: '搶劫模式：銀樓、銀行、百貨公司裡的客人、員工（銀行經理身上有金庫密碼）。看到戴面具的人（或員工區裡的人）會尖叫、跑去報警，幾秒後警報就響；按住 E 把他綁起來就不會報警。殺了要扣錢。',
   },
+  // 1.18.0 火車模式的人類敵人（只從事件出現；data/train.js 的 THUMAN、sim/trainraid.js）：用拾荒者的 AI（會開槍、會躲），
+  //   拿火車模式撿得到的槍（子彈無限），沒有防彈衣、頭盔；打玩家的傷害打五折。打倒了搜屍體：他的槍、子彈、身上的東西（比殭屍掉的好）
+  tbandit: {
+    name: '搶匪', human: true, hp: 60, skill: 'normal', train: true,
+    weapons: { pistol_service: 35, smg_worn: 25, shotgun_double: 25, shotgun_pump: 15 },
+    armor: { none: 1 }, helmet: { none: 1 }, ammoTier: { 1: 1 }, grenades: 0,
+    desc: '火車模式：搶匪的路障、遠處照明彈的陷阱。拿手槍、衝鋒槍、霰彈槍，會躲、會繞過來；打玩家的傷害打五折。打倒了搜屍體：他的槍、子彈，常常有燃料、零件。',
+  },
+  tmerc: {
+    name: '商隊護衛', human: true, hp: 80, skill: 'strong', train: true,
+    weapons: { rifle_556: 40, smg_worn: 30, shotgun_pump: 30 },
+    armor: { none: 1 }, helmet: { none: 1 }, ammoTier: { 1: 1 }, grenades: 1,
+    desc: '火車模式：武裝商隊的護衛（硬闖平交道的時候）。比搶匪準、血多，拿步槍、衝鋒槍、霰彈槍，帶一顆手榴彈；打玩家的傷害打五折。屍體上的東西比搶匪好（急救包、砲塔彈藥）。',
+  },
   // 0.94 火車模式的避難乘客（不是敵人；AI 在 src/sim/trainpass.js）
   tpass: {
     name: '乘客', passenger: true, noLoot: true, hp: 60, radius: 0.3,

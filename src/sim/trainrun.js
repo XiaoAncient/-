@@ -487,7 +487,7 @@ function restChoice(world, c) {
 
 // 獎勵的種類（連線送的是第幾個）
 export const REWARD_KINDS = ['ammo', 'bandage', 'wood', 'fuel', 'splint', 'bigammo', 'firstaid', 'adrenaline', 'frag', 'rifle', 'hike', 'milbag', 'tvest']; // 1.0.0 背包（新的加在後面）；1.9.0 戰術背心
-const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline', frag: 'throw_frag', rifle: 'rifle_556', hike: 'bag_hiking', milbag: 'bag_military', tvest: 'vest_tactical' };
+export const REWARD_ITEM = { bandage: 'med_bandage', splint: 'med_splint', firstaid: 'med_firstaid', adrenaline: 'med_adrenaline', frag: 'throw_frag', rifle: 'rifle_556', hike: 'bag_hiking', milbag: 'bag_military', tvest: 'vest_tactical' };
 
 function weighted(rng, pool) {
   let x = rng.float() * pool.reduce((s, [, w]) => s + w, 0);

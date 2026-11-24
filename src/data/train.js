@@ -414,6 +414,26 @@ export const TGUN = {
   toughMul: 3,
 };
 
+// 1.18.0 人類敵人（企劃書：只從事件出現；2026-11-23 使用者：比殭屍難一點、掉的東西比較好、打人的傷害打五折）
+//   dmg：打玩家的傷害倍率（殭屍是 TM.zombieDmg）　per：2 個人以上每多一個人多幾個　max：最多幾個　far：出生點離玩家至少幾格
+//   hunt：幾秒看一次（沒在打的：往最近的人過去）　give：打了幾秒還沒打完，剩下的撤退（不會一直卡著）
+//   groups：哪一群（事件的 ['raid', 群]）：type 種類、n 2 個人的時候幾個、name 名字
+//   loot：屍體上除了槍、子彈之外的東西：count 幾樣、table [東西, 比重]；ammo 子彈幾發（照他的槍）
+export const THUMAN = {
+  dmg: 0.5, per: 1, max: 6, far: 14, hunt: 2, give: 150,
+  groups: {
+    bandit: { type: 'tbandit', n: 4, name: '搶匪' },
+    caravan: { type: 'tmerc', n: 3, name: '商隊護衛' },
+  },
+  loot: {
+    tbandit: { ammo: [10, 20], count: [1, 2], table: [['train_coal', 25], ['train_parts', 25], ['med_bandage', 20], ['loot_cloth', 15], ['throw_frag', 10], ['med_firstaid', 5]] },
+    tmerc: { ammo: [15, 30], count: [2, 3], table: [['train_parts', 25], ['med_bandage', 20], ['med_firstaid', 15], ['train_tammo', 15], ['throw_frag', 15], ['train_coal', 10]] },
+  },
+};
+export const RAID_KINDS = Object.keys(THUMAN.groups); // 連線送第幾種（新的加在後面）
+export const RAID_TYPES = new Set(Object.values(THUMAN.groups).map((g) => g.type));
+export const isRaider = (e) => e?.kind === 'npc' && RAID_TYPES.has(e.type); // 加入的人那邊也認得（照種類）
+
 // 工作台（生活車廂的長桌，TRAIN_PROPS 的 bench）：按 E 打開製作畫面（0.89；配方、詞條在 data/trainmelee.js）
 // 1.14.0 使用者：生活車廂（有工作台的那一節）的木箱（TRAIN_PROPS 的 crates）是全隊共用的雜物箱：slots 格（同種東西疊在一起），換站不會丟
 export const TBOX = { slots: 10 };
