@@ -23,7 +23,7 @@ import { heistAbsorb, heistDowned, heistOut, heistPen, heistRevived } from './he
 import { heistWallHit } from './stealth.js';
 import { shieldBlocks } from './copspecial.js';
 import { HEIST, TASER } from '../data/heist.js';
-import { TM, TGUN } from '../data/train.js';
+import { TM, TGUN, THUMAN } from '../data/train.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -660,7 +660,7 @@ export function dealDamage(world, target, d, source, def, info = {}) {
   // 殭屍模式：打不到隊友（自己的手榴彈還是會炸到自己）；刀砍殭屍很痛
   if (world.zm && target.kind === 'player' && source && source.kind === 'player' && source.id !== target.id && !(world.zm.ot?.ff > 0)) return;
   // 0.89 火車模式：殭屍（Boss、爆屍爆炸、酸液、火彈也算）打玩家只有五分之一（自己的手榴彈、汽油彈照舊）
-  const zmul = world.zm?.train && target.kind === 'player' && source?.kind !== 'player' ? TM.zombieDmg : 1;
+  const zmul = world.zm?.train && target.kind === 'player' && source?.kind !== 'player' ? (source?.traid ? THUMAN.dmg : TM.zombieDmg) : 1; // 1.19.0 人類敵人：打五折（殭屍兩折）
   d *= zmul;
   // 殭屍模式的能力飲料「不怕爆炸」：自己的爆炸炸不到自己，別的爆炸只扣一半
   if (world.zm && info.blast && target.kind === 'player' && target.perks?.includes('phd')) {
@@ -936,6 +936,7 @@ function kill(world, target, source, def, info = {}) {
   if (target.kind === 'npc') say(world, target, 'die');
   gloat(world, target, source);
   // 殭屍模式：沒有屍體可以搜，玩家死了等下一回合重來（結局由 zombies.js 決定）；搶劫模式也是（被捕的人下一次喘息回來，heist.js）
+  if (world.zm?.train && target.traid) target.corpse = makeCorpseContainer(world, target).id; // 1.19.0 火車模式的人類敵人：屍體搜得到（他的槍、子彈、身上的東西）
   if (world.zm || world.hs) return;
   // 倒下的人（拾荒者、玩家、野獸）都變成可以搜的屍體：身上的東西誰都能拿
   target.corpse = makeCorpseContainer(world, target).id;

@@ -1,5 +1,5 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
-import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS } from '../data/train.js';
+import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
@@ -585,6 +585,10 @@ function applyZombies(world, z) {
     if (Array.isArray(z.tn[20])) T.run.cars = cleanCars(z.tn[20].slice(0, 8).map((i) => CAR_IDS[int(i, -1)]));
     if (Array.isArray(z.tn[21])) T.run.evs = z.tn[21].filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32); // 0.99.1 這一趟遇過的事件
     if (T.rwd && (z.tn[24] === 0 || z.tn[24] === 1)) T.rwd.open = z.tn[24] === 1; // 1.8.0 獎勵關卡：打開了沒
+    // 1.19.0 人類敵人：哪一群、還剩幾個、來了幾個、來了沒
+    const rv = z.tn[25];
+    const rk = Array.isArray(rv) ? RAID_KINDS[int(rv[0], -1)] : undefined;
+    T.raid = rk ? { k: rk, left: Math.max(0, Math.min(20, int(rv[1], 0))), n: Math.max(0, Math.min(20, int(rv[2], 0))), on: rv[3] === 1 } : null;
     if (Array.isArray(z.tn[23])) T.run.lups = cleanLups(z.tn[23].slice(0, 8).map((i) => LOCO_UP_IDS[int(i, -1)])); // 1.7.0 車頭升級
     // 1.4.0 第幾段、路線圖上的位置（換段的時候改；照 cleanRun 檢查）
     const sg = z.tn[22];

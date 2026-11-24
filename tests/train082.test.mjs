@@ -62,22 +62,22 @@ test('投票：大家選一樣就照做（倒車繞路：燃料 −2），選完
 });
 
 test('要打的：先打那幾波（沒有守住一站的獎勵），打完才拿事件說的東西', () => {
-  const w = eventWorld('flare', 1);
+  const w = eventWorld('checkpoint', 1); // 1.19.0 照明彈改成求救或搶匪的陷阱：改用檢查哨的硬闖（兩波）
   const T = w.zm.train;
   const p = w.players[0];
   p.hp = p.maxHp = 1e6;
-  const tammo0 = T.run.tammo;
-  trainVote(w, p.id, 0);
+  const parts0 = T.run.parts;
+  trainVote(w, p.id, 1);
   stepWorldMulti(w, idle(w));
   assert.equal(T.phase, 'fight');
-  assert.equal(T.waves, 1);
-  assert.equal(T.run.tammo, tammo0, '打完才拿');
+  assert.equal(T.waves, 2);
+  assert.equal(T.run.parts, parts0, '打完才拿');
   for (let i = 0; i < SIM_HZ * 300 && T.phase === 'fight'; i++) {
     stepWorldMulti(w, idle(w));
     for (const e of w.entities) if (e.horde && !e.dead && w.time - (e.bornT ??= w.time) > 2) dealDamage(w, e, 1e6, p, { name: '測試', rarity: 'common' }, { bleed: 0 });
   }
   assert.equal(T.phase, 'route');
-  assert.equal(T.run.tammo, tammo0 + 1, '打完拿到砲塔彈藥');
+  assert.equal(T.run.parts, parts0 + 10, '打完拿到零件');
   assert.equal(T.rewards, undefined, '沒有守住一站的獎勵畫面');
 });
 

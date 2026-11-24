@@ -178,6 +178,10 @@ export function updateNpc(world, e, dt) {
       enterCombat(world, e, g, 0.2);
     }
   }
+  if (e.traid && (e.zstunUntil ?? 0) > world.time) {
+    e.moveSpeed = 0; // 1.19.0 火車模式的人類敵人：被刀砍到愣一下（trainmelee.js 的 react）
+    return;
+  }
   updateWeaponTimers(world, e, dt);
   updateStims(world, e, dt); // 針劑的時間：被閃到、躲火的時候也照樣在走
   if (e.nadeCd > 0) e.nadeCd -= dt;
@@ -998,7 +1002,8 @@ function combatMove(world, e, sees, dt) {
   if (guarding(world, e) && (!sees || d > want + 3)) return;
   if (!sees && holdCop(world, e)) return; // 0.71 架槍的警察：你不見了就站著（不往你消失的地方走）
   if (!sees || d > want + 3) {
-    e.goal = { x: e.lastSeen.x, y: e.lastSeen.y };
+    const g = e.traid && e.raidSpot ? e.raidSpot : e.lastSeen; // 1.19.0 火車模式的人類敵人：人在車廂裡走不進去，往窗外開槍的位置靠近（sim/trainraid.js）
+    e.goal = { x: g.x, y: g.y };
     followPath(world, e, NPC.speedWalk, dt, false);
     return;
   }

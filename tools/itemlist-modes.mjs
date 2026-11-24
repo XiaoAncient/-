@@ -8,8 +8,9 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
-  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER,
+  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS,
 } from '../src/data/train.js';
+import { TRAIN_EVENTS } from '../src/data/trainevents.js';
 import { LOCOS } from '../src/data/trainmeta.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
 import { TMATS, TMAT_WEIGHT, TMAT_PACK, FOUND_MELEE, FOUND_AFFIX, MELEE_SLOTS, RECIPES, SEW, BOLT_BACK, TAFFIX_COST, TM_CLASSES, TM_HEAVY_TEXT, feelOf } from '../src/data/trainmelee.js';
@@ -306,6 +307,24 @@ export function buildTrain() {
   L.push('');
   const rareTotal = PASS.rare.reduce((s, r) => s + r[1], 0);
   L.push(`小孩、老奶奶的「稀有的東西」每一樣從這裡抽：${PASS.rare.map(([k, w]) => `${REWARD_INFO[k]?.name ?? name(k)} ${pct(w / rareTotal)}`).join('、')}。`);
+
+  // 1.19.0 人類敵人（只從事件出現）
+  h2('人類敵人（事件才會遇到）');
+  L.push(`有的事件選了「開打」會打一場人類敵人（這一場不出殭屍）：從地圖兩邊過來，跑到窗外開槍、會躲、會換位置；打玩家的傷害 ×${THUMAN.dmg}（殭屍 ×${TM.zombieDmg}）。2 個人的時候來幾個寫在表上，多一個人 +${THUMAN.per}，最多 ${THUMAN.max} 個；全部倒下才打完，打了 ${THUMAN.give} 秒還沒打完剩下的撤退。刀砍得到（不乘打殭屍的 ×${ZOMBIE_MELEE}，打不倒、只會愣一下），平車的砲塔也打他們。不算殺了幾隻殭屍，也不掉殭屍掉的東西；打倒了搜屍體：他的槍、子彈（槍的子彈無限，屍體上照下面的發數），加上下面擲到的東西。`);
+  L.push('');
+  const fxOf = (o) => o.fx.flatMap((f) => (f[0] === 'chance' ? [...f[2], ...f[3]] : [f]));
+  const where = (k) => TRAIN_EVENTS.filter((e) => e.opts.some((o) => fxOf(o).some((f) => f[0] === 'raid' && f[1] === k))).map((e) => e.title).join('、');
+  const weights = (tbl) => {
+    const total = Object.values(tbl).reduce((s, w) => s + w, 0);
+    return Object.entries(tbl).map(([id, w]) => `${name(id)} ${pct(w / total)}`).join('、');
+  };
+  L.push(table(['敵人', '哪個事件', '幾個（2 個人）', '生命', '槍', '屍體上'], RAID_KINDS.map((k) => {
+    const g = THUMAN.groups[k];
+    const def = ENEMIES[g.type];
+    const lt = THUMAN.loot[g.type];
+    const total = lt.table.reduce((s, r) => s + r[1], 0);
+    return [def.name, where(k), g.n, def.hp, weights(def.weapons) + (def.grenades ? `；手榴彈 ${def.grenades}` : ''), `子彈 ${lt.ammo[0]}～${lt.ammo[1]} 發；再擲 ${lt.count[0]}～${lt.count[1]} 樣：${lt.table.map(([id, w]) => `${name(id)} ${pct(w / total)}`).join('、')}`];
+  })));
   L.push('');
   return L.join('\n');
 }

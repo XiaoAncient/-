@@ -13,6 +13,7 @@ import { MELEE } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { TM_MELEE, TM_CLASSES, TM_KINDS, TMELEE_FX, feelOf } from '../data/trainmelee.js';
 import { NOISE } from '../config.js';
+import { isRaider } from '../data/train.js'; // 1.19.0
 import { REACH_BLOCK } from './tiles.js';
 import { lineClear, angleDiff } from './visibility.js';
 import { moveCircle } from './collision.js';
@@ -319,7 +320,7 @@ function geom(world, p, z, reach) {
   return { d, dd, ang: Math.atan2(dy, dx) };
 }
 
-const targets = (world) => world.entities.filter((o) => o.horde && !o.dead && !o.despawn && o.hp !== undefined);
+const targets = (world) => world.entities.filter((o) => (o.horde || isRaider(o)) && !o.dead && !o.despawn && o.hp !== undefined); // 1.19.0 人類敵人（加入的人那邊照種類認）
 
 // 刀劃過去：這一步從 k0 劃到 k1，劃過的殭屍才打到（照劃過去的順序）
 function strikeTick(world, p, a, k0, k1) {
@@ -483,7 +484,7 @@ function react(world, p, z, a, ang, hs) {
     return 0;
   }
   const H = s.H;
-  const big = BIG.has(z.type);
+  const big = BIG.has(z.type) || isRaider(z); // 1.19.0 人類敵人：跟很重的一樣（打不倒，愣一下、退一點）
   const low = Boolean(ENEMIES[z.type]?.low); // 爬屍：本來就趴著，打不倒
   let flinch = 0;
   let push = 0;

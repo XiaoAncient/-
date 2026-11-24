@@ -1,4 +1,4 @@
-import { startBonusVote } from './sim/trainevent.js';
+import { startBonusVote, eventChoice } from './sim/trainevent.js';
 import { testPassengers } from './sim/trainpass.js';
 import { createWorld, stepWorld, emptyInput, addPlayer, spawnEnemy } from './sim/world.js';
 import { DOWNED } from './sim/combat.js';
@@ -32,7 +32,7 @@ import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, s
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { gearOf, driveLeft, roofAdd } from './sim/traindrive.js';
-import { DRIVE_EVENTS } from './data/trainevents.js'; // 1.11.0 測試網址 tdev
+import { DRIVE_EVENTS, TRAIN_EVENTS } from './data/trainevents.js'; // 1.11.0 測試網址 tdev；1.19.0 tev
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret, trainTurret } from './sim/trainbuild.js';
 import { trainBuy } from './sim/traintrade.js';
@@ -2417,6 +2417,12 @@ function runAutotest() {
     if (world.zm?.train && params.has('tboiler')) world.zm.train.run.boiler = Number(params.get('tboiler')) || 0; // 0.96 鍋爐的血量（看血條）
     if (world.zm?.train && params.has('twinlv')) world.zm.train.run.winLv = Array(9).fill(Math.max(0, Math.min(2, Number(params.get('twinlv')) || 0))); // 0.97 窗戶都升到第幾級（看鐵網、鋼板）
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90 });
+    // 1.19.0 tevent=1&tev=事件（roadblock、caravan、flare…）：這一站是那個事件；tevc=第幾個選項：一開始就選好（看人類敵人）
+    if (world.zm?.train?.event && params.has('tev')) {
+      const i = TRAIN_EVENTS.findIndex((q) => q.id === params.get('tev'));
+      if (i >= 0) world.zm.train.event.e = i;
+      if (i >= 0 && params.has('tevc')) eventChoice(world, num('tevc', 0), true);
+    }
     // 1.12.0 tleg=1：撐過這段路到站（選卡；打那一波的時候加 tmap=1 打開面板看）；tdrops=1 前面放一排殭屍掉的東西；toff=1 砲塔關著（配 tturret）
     if (world.zm?.train && params.get('tleg') === '1') {
       world.zm.train.run.leg = world.players.map((q) => q.name);

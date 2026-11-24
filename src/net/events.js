@@ -142,6 +142,8 @@ const S = {
   tfuelOut: {}, // 火車模式（0.78）：開到一半燃料燒完了
   tdebris: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：開太快，樹枝打掉一片木板
   tsmash: { x: 'pos', y: 'pos' }, // 火車模式（0.78）：車頭撞飛一隻
+  traid: { k: 'n', n: 'n' }, // 1.19.0 人類敵人來了（RAID_KINDS 第幾群、幾個）
+  traidGone: { k: 'n', n: 'n' }, // 1.19.0 打太久：剩下的撤退了
   tdev: { e: 'n' }, // 1.11.0 路上有狀況（DRIVE_EVENTS 第幾個）：投票要不要停車
   tdevc: { e: 'n', c: 'n' }, // 1.11.0 決定了（0 停車、1 不停）
   tdevfx: { e: 'n', c: 'n', safe: 'bool', pass: 'bool' }, // 1.11.0 拿到了、扣了（safe：大犁撞得開；pass：多一個乘客）

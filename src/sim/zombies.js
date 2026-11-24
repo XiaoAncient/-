@@ -38,6 +38,7 @@ import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto } from './trainbuild.js';
 import { talentTick, talentKill } from './traintalent.js';
+import { startRaid, raidTick, raidersLeft } from './trainraid.js';
 import { tradeState } from './traintrade.js';
 import { pickEvent, eventFightWon } from './trainevent.js';
 
@@ -473,6 +474,12 @@ function startWave(world) {
   zm.toSpawn = trainCount(T.wave, world.players.filter((p) => !p.result).length, F.count);
   zm.spawnT = 1.5;
   for (const p of world.players) p.zrepair = 0;
+  if (F.raid) {
+    // 1.19.0 事件的人類敵人：這一場不出殭屍
+    zm.toSpawn = 0;
+    startRaid(world, F.raid.k);
+    return;
+  }
   world.events.push({ type: 'zround', round: T.wave, train: true });
   if (F.boss && T.wave === T.waves && T.station.type === 'end' && fogLv(T.run) >= 10) trainBoss(world, ELITE.types[new Rng((world.seed + 919) >>> 0).int(0, ELITE.types.length - 1)]); // 1.2.0 霧濃度 10 級：終點站多一隻精英 Boss（先出，大 Boss 的血條照舊）
   if (F.boss && T.wave === T.waves) trainBoss(world, F.boss); // 0.83 精英的站：最後一波多一隻小 Boss
@@ -1096,6 +1103,7 @@ function tick(world, dt) {
   }
   updateOvertime(world, dt);
   hordeTick(world, dt);
+  if (zm.train) raidTick(world, dt); // 1.19.0 人類敵人
   if (zm.bossPending) {
     // 找不到地方出來：1 秒後再試；試了 3 次還不行，哪裡空著就出來（不然這一回合永遠結束不了）
     const bp = zm.bossPending;
@@ -1113,7 +1121,7 @@ function tick(world, dt) {
       const full = zm.ot ? normalAlive(world) >= OT.zombieCap : aliveCount(world) >= ZM.maxAlive; // 加班回合：一般殭屍最多 20 隻
       if (!full && spawnOne(world)) zm.toSpawn--;
     }
-  } else if (aliveCount(world) === 0 && !zm.bossPending && !(zm.ot?.end && zm.ot.endT > 0)) endRound(world); // 加班結束：等大家消失（發薪水、下班）
+  } else if (aliveCount(world) === 0 && !(zm.train && raidersLeft(world) > 0) && !zm.bossPending && !(zm.ot?.end && zm.ot.endT > 0)) endRound(world); // 1.19.0 人類敵人也要全部倒下 // 加班結束：等大家消失（發薪水、下班）
 }
 
 // 場上的一般殭屍（不算加班回合的 AI wang、同事）
@@ -1426,7 +1434,7 @@ function explode(world, z, killerId) {
 
 // 屍體過一陣子就消失；卡住換掉的殭屍拿掉
 function cleanup(world) {
-  const gone = (e) => e.horde && (e.despawn || (e.dead && world.time - e.deathTime > ZM.bodies));
+  const gone = (e) => (e.horde && (e.despawn || (e.dead && world.time - e.deathTime > ZM.bodies))) || (e.traid && e.despawn); // 1.19.0 撤退的人類敵人（屍體留著給人搜）
   if (!world.entities.some(gone)) return;
   world.entities = world.entities.filter((e) => {
     if (!gone(e)) return true;
@@ -2551,7 +2559,7 @@ function updateTurrets(world, dt) {
     let best = null;
     let bd = TURRET.range;
     for (const e of world.entities) {
-      if (!e.horde || e.dead || e.despawn || unaware(e)) continue; // 0.91 審查：還沒發現人的殭屍（看不到、聽聲音的）不打
+      if (!(e.horde || e.traid) || e.dead || e.despawn || (e.horde && unaware(e))) continue; // 0.91 審查：還沒發現人的殭屍（看不到、聽聲音的）不打；1.19.0 人類敵人也打
       const d = Math.hypot(e.x - k.x, e.y - k.y);
       if (d < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
         bd = d;
@@ -2580,7 +2588,7 @@ function updateFlame(world, k, owner, dt) {
   const near = [null, null, null]; // 燒得到的小怪、防火屍、Boss
   const nd = [F.range, F.range, F.range];
   for (const e of world.entities) {
-    if (!e.horde || e.dead || e.despawn || unaware(e)) continue; // 0.91 審查：還沒發現人的殭屍不打
+    if (!(e.horde || e.traid) || e.dead || e.despawn || (e.horde && unaware(e))) continue; // 0.91 審查：還沒發現人的殭屍不打；1.19.0 人類敵人也燒
     const d = Math.hypot(e.x - k.x, e.y - k.y);
     const c = e.zboss || e.ot ? 2 : e.fireImmune ? 1 : 0;
     if (d >= nd[c] || !lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;

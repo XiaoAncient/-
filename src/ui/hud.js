@@ -13,7 +13,7 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -460,6 +460,9 @@ export class Hud {
   zombieEvent(ev, world) {
     const p = world.player;
     if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了`, '#f0a070', 3); // 0.76 火車模式
+    else if (ev.type === 'traid' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(`${THUMAN.groups[RAID_KINDS[ev.k]].name}來了！${ev.n} 個，會開槍、會躲：躲在車廂裡從窗戶打，打倒了可以搜屍體`, '#ff9a70', 4.5); // 1.19.0
+    else if (ev.type === 'traidGone' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(`打太久了：剩下的 ${ev.n} 個${THUMAN.groups[RAID_KINDS[ev.k]].name}撤退了`, '#d6cfbf', 3.5);
+    else if (ev.type === 'zroundEnd' && ev.train && ev.last && world.zm?.train?.raid?.on) this.toast('打退他們了！屍體上有他們的槍、子彈（走過去按 E 搜）', '#7af098', 4); // 1.19.0 人類敵人
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? (winCards(world.zm?.train?.station) ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : '守住了！') : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
@@ -823,6 +826,8 @@ export class Hud {
         : T.phase === 'rest' ? `休息站 ${name}：投票（M）${depotAt(T.station) ? '　投完可以用機廠' : ''}`
         : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}（M 投票）`
           : T.phase === 'depart' || T.phase === 'done' ? `開車：${Math.ceil(T.timer)} 秒`
+            : T.phase === 'fight' && T.raid && !T.raid.on && zm.state === 'pre' ? `${THUMAN.groups[T.raid.k]?.name ?? ''}${Math.ceil(zm.timer)} 秒後過來：躲在車廂裡從窗戶打` // 1.19.0 人類敵人
+            : T.phase === 'fight' && T.raid?.on && zm.state === 'active' ? `${THUMAN.groups[T.raid.k]?.name ?? ''}：還剩 ${T.raid.left} 個（打倒了可以搜屍體）`
             : zm.state === 'pre' && T.intro ? `${name}：等大家看完玩法介紹（還有 ${(T.intro.wait ?? trainIntroWait(world)).length} 個人）`
             : zm.state === 'pre' ? `${name}：${Math.ceil(zm.timer)} 秒後第 1 波（一共 ${T.waves} 波）`
               : zm.state === 'break' ? `第 ${T.wave + 1} 波　${Math.ceil(zm.timer)} 秒後`
