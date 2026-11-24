@@ -36,7 +36,7 @@ import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js'
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
-import { placeTrainTurret, trainTurretUse, trainTurret, turretAction } from './trainbuild.js';
+import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto } from './trainbuild.js';
 import { tradeState } from './traintrade.js';
 import { pickEvent, eventFightWon } from './trainevent.js';
 
@@ -2029,8 +2029,8 @@ function tear(world, e, def, w, d, dt) {
   const zm = world.zm;
   if (!e.bite) turnToward(e, Math.atan2(-w.dy, -w.dx), e.turnRate * dt);
   if (e.bite) return;
-  // 窗邊有人：先抓他
-  const p = playerAtWindow(world, e);
+  // 窗邊有人：先抓他（1.15.0 使用者：火車模式窗戶還有木板就抓不到，要拆光了才抓得到）
+  const p = !boardedTrain(world, w) && playerAtWindow(world, e);
   if (p) {
     e.targetId = p.id;
     e.bite = { t: 0, struck: false };
@@ -2069,7 +2069,7 @@ function updateSwipe(world, e, def, w, dt) {
   if (!e.bite.struck && e.bite.t >= a.windup) {
     e.bite.struck = true;
     const t = world.byId.get(e.targetId);
-    const hit = t && standing(t) && Math.hypot(t.x - e.x, t.y - e.y) <= SWIPE_REACH + 0.1 && lineClear(world.map, REACH_BLOCK, e.x, e.y, t.x, t.y);
+    const hit = t && standing(t) && !boardedTrain(world, w) && Math.hypot(t.x - e.x, t.y - e.y) <= SWIPE_REACH + 0.1 && lineClear(world.map, REACH_BLOCK, e.x, e.y, t.x, t.y); // 1.15.0 抓到一半被釘回木板：抓不到
     world.events.push({ type: 'bite', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle, hit: Boolean(hit) });
     if (hit) {
       const atk = (SWIPE_DEFS[e.type] ??= { name: a.name, rarity: 'common' });
@@ -2080,6 +2080,10 @@ function updateSwipe(world, e, def, w, dt) {
 }
 
 const standing = (q) => q && q.kind === 'player' && !q.dead && !q.result && !q.downed;
+// 1.15.0 使用者：火車模式的窗戶還有木板（鐵網、鋼板也是）：窗外的殭屍抓不到窗內的人（人隔著窗戶砍得到殭屍）
+export function boardedTrain(world, w) {
+  return Boolean(world.zm?.train && w) && boardsAt(world.map.getBlock(w.x, w.y)) > 0;
+}
 
 function playerAtWindow(world, e) {
   for (const q of world.players) {
@@ -2533,6 +2537,7 @@ function updateTurrets(world, dt) {
       continue;
     }
     if (k.broken) continue;
+    if (k.train) trainTurretAuto(world, k); // 1.15.0 使用者：Lv5 的砲塔打完一箱自己裝下一箱
     if (k.train && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）
     if (k.train && k.off) continue; // 1.12.0 關掉了（B）：不開火
     if (k.kind === 'flame') {

@@ -504,7 +504,7 @@ export const MATERIALS = {
   // 0.79 火車模式的搜刮站才有：帶回火車上（走進車廂）就變成全隊的燃料、木板
   train_coal: { name: '煤袋', rarity: 'common', stack: 1, value: 10, icon: 'coal', noPool: true, desc: '一袋煤。火車模式：帶回火車上就變成全隊的燃料 +1（很佔位置，一袋一格）。' },
   train_parts: { name: '一袋零件', rarity: 'common', stack: 3, value: 10, icon: 'parts', noPool: true, desc: '螺絲、彈簧、齒輪。火車模式：帶回火車上就變成全隊的零件 +8（第二段 +10、第三段 +11；蓋砲塔、升級、修理用）。三袋疊成一格。' }, // 1.14.0 使用者：疊 3 個
-  train_tammo: { name: '砲塔彈藥箱', rarity: 'uncommon', stack: 1, value: 30, icon: 'tammo', noPool: true, desc: '一箱砲塔用的子彈（45 發）。火車模式：帶回火車上就放進全隊的庫存，站在砲塔旁邊按 E 裝進去。' },
+  train_tammo: { name: '砲塔彈藥箱', rarity: 'uncommon', stack: 1, value: 30, icon: 'tammo', noPool: true, desc: '一箱砲塔用的子彈（60 發）。火車模式：帶回火車上就放進全隊的庫存，站在砲塔旁邊按 E 裝進去（砲塔裡最多裝 120 發；升到 Lv5 的砲塔打完一箱會自己裝下一箱）。' }, // 1.15.0 改正：1.12.0 之後一箱 60 發
   train_planks: { name: '一捆木板', rarity: 'common', stack: 1, value: 10, icon: 'planks', noPool: true, desc: '拆下來的木板。火車模式：帶回火車上就變成全隊的木板 +2（一捆一格）。' },
   // 0.89 火車模式的材料：帶回火車上（走進車廂）就放進全隊的材料庫，工作台做武器用（data/trainmelee.js）
   train_nail: { name: '一包釘子', rarity: 'common', stack: 5, value: 10, icon: 'screws', noPool: true, desc: '一包生鏽的長釘。火車模式：帶回火車上就放進全隊的材料庫（工作台做釘板棍、道釘大錘…）。' },

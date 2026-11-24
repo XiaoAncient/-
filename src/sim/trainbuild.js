@@ -2,7 +2,7 @@
 //   零件（run.parts）：全隊共用，蓋砲塔、升級、修。砲塔彈藥箱（run.tammo）：全隊的庫存，站在砲塔旁邊按 E 裝進去（一箱 TTURRET.box 發）
 //   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
 //     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
-//   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級
+//   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級（1.15.0 Lv5：自己裝，trainTurretAuto）
 import { TTURRET, turretSpots, layOf } from '../data/train.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, turretLevel } from './zombies.js';
@@ -75,6 +75,18 @@ export function trainTurretUse(world, p, slot = 0) {
   } else k.level = turretLevel(k) + 1;
   k.useAt = world.time + 1;
   world.events.push({ type: 'tbuild', what: ['build', 'fix', 'load', 'up'].indexOf(a.act), lv: turretLevel(k), by: p.id, x: k.x, y: k.y });
+  return true;
+}
+
+// 1.15.0 使用者：升到最滿（Lv5）的砲塔：打完一箱（砲塔裡空出一箱的位置，跟按 E 裝一樣）自己從全隊的砲塔彈藥箱裝下一箱，不用按 E
+//   沒有彈藥箱就不裝；壞了不裝（修好了再裝）
+export function trainTurretAuto(world, k) {
+  const run = world.zm?.train?.run;
+  if (!run || !k?.train || k.broken || turretLevel(k) < TURRET_MAX_LV) return false;
+  if ((k.ammo ?? 0) > TTURRET.cap - TTURRET.box || !(run.tammo > 0)) return false;
+  run.tammo--;
+  k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
+  world.events.push({ type: 'tbuild', what: 4, lv: turretLevel(k), by: -1, x: k.x, y: k.y });
   return true;
 }
 

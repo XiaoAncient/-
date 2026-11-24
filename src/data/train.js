@@ -219,7 +219,7 @@ export const REWARD_STAGE_INFO = {
   depot: { name: '藏著的機廠', text: '機廠：修鍋爐、補木板、升級窗戶、加掛車廂' },
 };
 export const REWARD_CAR = { x: 17, y: 27, w: 6, h: 3 }; // 被丟下的車廂（生活車廂車門下面的田裡；擋路）
-export const REWARD_AMMO = 90; // 軍火車廂一大盒：9mm 的發數（照拿著的槍換算，大約是獎勵畫面子彈卡的三倍）
+export const REWARD_AMMO = 90; // 軍火車廂一大盒：9mm 的發數（照拿著的槍換算；很少開到，1.15.0 選卡的子彈少了，這個不動）
 // 1.5.0 霧區（企劃書：看不清楚、殭屍很強，獎勵加倍）：一定在霧裡的車站（殭屍多三成、強一級、看不清楚）；守住了零件、材料兩倍，每個人多一張稀有的選項
 export const FOGZONE = { parts: 2, mats: 2 };
 // 1.6.0 轉轍器（企劃書：付零件換軌）：下一欄沒有連過去、但在旁邊（連過去的站的上一個、下一個）的站，付 parts 個零件也開得過去（燃料照 cost 算）
@@ -293,8 +293,8 @@ export const STATION_SITES = [
 // 車站的箱子（user：做武器的材料、一點零件、很少子彈；武器櫃有時候有近戰武器，沒有就是材料）
 //   一捆木板也算材料（做武器、補窗戶都用得到）。沒有藥、沒有煤袋
 export const STATION_LOOT = {
-  crate: { count: [1, 2], empty: 0.2, table: [['mat', 55], ['train_parts', 12], ['train_planks', 12], ['ammo', 8], ['loot_cloth', 9], ['frag', 2], ['bag_hiking', 0.15]] }, // 1.0.0 很少的登山背包（1.2.1 再少：0.5 → 0.15）；1.14.0 布多一點 6 → 9
-  cabinet: { count: [1, 2], empty: 0.25, table: [['mat', 50], ['ammo', 12], ['loot_cloth', 18], ['train_parts', 10], ['train_planks', 6], ['bag_hiking', 0.15], ['vest_work', 1.2]] }, // 1.9.0 工作背心；1.14.0 布 12 → 18
+  crate: { count: [1, 2], empty: 0.2, table: [['mat', 55], ['train_parts', 12], ['train_planks', 12], ['ammo', 4], ['loot_cloth', 9], ['frag', 2], ['bag_hiking', 0.15]] }, // 1.0.0 很少的登山背包（1.2.1 再少：0.5 → 0.15）；1.14.0 布多一點 6 → 9
+  cabinet: { count: [1, 2], empty: 0.25, table: [['mat', 50], ['ammo', 6], ['loot_cloth', 18], ['train_parts', 10], ['train_planks', 6], ['bag_hiking', 0.15], ['vest_work', 1.2]] }, // 1.9.0 工作背心；1.14.0 布 12 → 18
   toolbox: { count: [1, 3], empty: 0.1, table: [['mat', 60], ['train_parts', 30], ['melee', 5], ['train_tammo', 5]] },
   gunbox: { count: [1, 1], empty: 0, table: [['melee', 25], ['mat', 75]] }, // 武器櫃
   medbox: { count: [1, 1], empty: 1, table: [['med_bandage', 1]] },
@@ -338,14 +338,15 @@ export const TRAIN_LOOT = {
   // 1.0.0 大背包（企劃書「背包升級：撿更大的背包」）：木箱、櫃子有很少的登山背包，倉庫區的武器箱有很少的軍用背包
   //   1.2.1 使用者：再更稀有（大約剩三分之一：村子一趟大約 0.17 個登山背包）
   // 1.14.0 使用者：乾淨的布稍微多一點（大約五成：木箱 5 → 8、櫃子 10 → 15、工具箱 4 → 6；車站的木箱 6 → 9、櫃子 12 → 18）
-  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 22], ['loot_cloth', 8], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.25]] },
-  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 15], ['ammo', 30], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5], ['bag_hiking', 0.2], ['vest_work', 0.8]] }, // 1.9.0 工作背心
+// 1.15.0 使用者：子彈砍一半（木箱 22 → 11、櫃子 30 → 15、武器箱 45 → 22；車站的木箱 8 → 4、櫃子 12 → 6）
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 11], ['loot_cloth', 8], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.25]] },
+  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 15], ['ammo', 15], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5], ['bag_hiking', 0.2], ['vest_work', 0.8]] }, // 1.9.0 工作背心
   // 醫療櫃：一個藥（三成是空的；1.12.0 沒有夾板了：繃帶 69%、急救包 23%、腎上腺素 8%）
   medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 60], ['med_firstaid', 20], ['med_adrenaline', 7]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
   coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 6]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
   toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 6], ['melee', 10], ['frag', 3]] },
-  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 45], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10], ['bag_military', 0.45], ['vest_tactical', 0.6]] }, // 1.9.0 戰術背心
+  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 22], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10], ['bag_military', 0.45], ['vest_tactical', 0.6]] }, // 1.9.0 戰術背心
 };
 // 箱子裡抽到「子彈」的時候是哪一種：[子彈, 比重, [幾發]]（0.90 照搜刮站的種類；default：其他地方）
 const AMMO_N = { ammo_9mm: [12, 20], ammo_12g: [5, 8], ammo_556: [6, 12], ammo_bolt: [3, 6] };
@@ -379,7 +380,7 @@ export const PARTS = { start: 30, win: [10, 14], bag: 8 }; // 0.89：近戰武�
 //   砲塔彈藥箱：搜刮站的箱子、守住一站 winBox 的機率（全隊的）
 //   等級、血、子彈都跟著火車到下一站
 //   1.12.0 使用者：一箱多 15 發（45 → 60；最多裝兩箱：90 → 120）；看著砲塔按 B 開關（關著不開火，省子彈）
-export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 60, cap: 120, winBox: 0.3, switchRange: 2.2, dmg: 30 }; // 1.13.2 使用者：dmg 一發的傷害固定（殭屍的血固定了；之前跟著第幾站 30～41），再乘等級的倍率
+export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 60, cap: 120, winBox: 0.3, switchRange: 2.2, dmg: 30 }; // 1.15.0 使用者：升到最滿（Lv5）打完一箱自己從全隊的砲塔彈藥箱裝下一箱（trainbuild.js 的 trainTurretAuto）；1.13.2 使用者：dmg 一發的傷害固定（殭屍的血固定了；之前跟著第幾站 30～41），再乘等級的倍率
 
 // 1.12.0 打死殭屍掉東西（使用者定的機率；每一種分開擲，一隻可能掉好幾種）：掉在死掉的地方（死在窗外的掉在窗戶裡面），走過去就撿到
 //   life：在地上留幾秒　k：連線送的種類（新的加在後面）
@@ -421,11 +422,11 @@ export const TBOX = { slots: 10 };
 // 1.4.0 一整趟分三段（企劃書：林場線 → 市區線 → 礦山／海港線）：每一段一張路線圖、段尾是 Boss 站；打倒最後一段的 Boss 才通關
 //   上一段的終點就是下一段的起點（舊礦場站、中央車站）
 export const SEGS = 3;
-// 每一段的難度（企劃書：一站的殭屍第二段 ×1.4、第三段 ×1.8；零件 ×1.2、×1.4）：count 殭屍幾倍　diff 強幾級　parts 零件幾倍　drive 開車追上來的幾倍
+// 每一段的難度（企劃書：一站的殭屍第二段 ×1.4、第三段 ×1.8；零件 ×1.2、×1.4）：count 殭屍幾倍　diff 強幾級　parts 零件幾倍　drive 開車追上來的幾倍　ammo 選卡的子彈幾倍（1.15.0）
 export const SEG = [
-  { count: 1, diff: 0, parts: 1, drive: 1 },
-  { count: 1.4, diff: 2, parts: 1.2, drive: 1.2 },
-  { count: 1.8, diff: 4, parts: 1.4, drive: 1.4 },
+  { count: 1, diff: 0, parts: 1, drive: 1, ammo: 1 },
+  { count: 1.4, diff: 2, parts: 1.2, drive: 1.2, ammo: 1.2 },
+  { count: 1.8, diff: 4, parts: 1.4, drive: 1.4, ammo: 1.4 },
 ];
 export function segOf(run) {
   return SEG[Math.max(1, Math.min(SEGS, Number.isInteger(run?.seg) ? run.seg : 1)) - 1];
@@ -445,16 +446,17 @@ export const LINES = [
 //     精英站、終點站、霧區、屍潮：到站先不選，守住了（屍潮：一到站）照舊選（精英、終點站、霧區多稀有的）
 //   死掉的人不能選、沒有子彈：deadBandage 的機率醒來時身上多一個繃帶
 //   開車的時候還沒選的：自動拿子彈
+//   1.15.0 子彈（ammo、bigAmmo）照第幾段多（SEG 的 ammo：第二段 ×1.2、第三段 ×1.4，跟零件一樣；後面的 Boss 比較硬）
 //   兩個人一段（大約 5 場）大約拿到：繃帶 3、夾板 1、急救包 0.75、腎上腺素 0.4（對得上企劃書的稀有度）
 export const REWARD = {
-  ammo: [25, 35],
+  ammo: [12, 16], // 1.15.0 使用者：子彈太多（選卡改成每一段路之後一段 9 次；平常都用刀，只有車上、Boss 戰用槍）：25～35 → 12～16
   second: [['bandage', 0.4], ['wood', 0.3], ['fuel', 0.3], ['frag', 0.15]], // 0.89 破片手榴彈（兩個人一整段大約 3～4 顆，比藥少一點）
   wood: 3, // 0.88.1：2 → 3
   fuel: 1,
   third: 0.3,
   thirdPool: [['bigammo', 0.22], ['firstaid', 0.22], ['adrenaline', 0.12], ['frag', 0.14], ['hike', 0.02]], // 0.89 破片手榴彈；1.0.0 登山背包（1.2.1 再少：0.06 → 0.02）
   elitePool: [['rifle', 0.25], ['bigammo', 0.25], ['firstaid', 0.25], ['frag', 0.25], ['milbag', 0.07], ['tvest', 0.15]], // 1.9.0 戰術背心；0.90 精英的站：一定有的第三個選項（5.56 突擊步槍）；1.0.0 軍用背包（1.2.1 再少：0.2 → 0.07）
-  bigAmmo: [50, 70],
+  bigAmmo: [30, 40], // 1.15.0：50～70 → 30～40
   deadBandage: 0.5,
 };
 // 獎勵的名字（介面用）：team 是給全隊的

@@ -496,22 +496,22 @@ function weighted(rng, pool) {
 }
 
 // 一個人的選項：子彈（一定有）、第二個（繃帶或全隊的木板、燃料）、有機率第三個
-// third：一定有第三個（0.83 精英的站）
-export function rollOffer(rng, third = false) {
-  const opts = [{ k: 'ammo', n: rng.int(REWARD.ammo[0], REWARD.ammo[1]) }];
+// third：一定有第三個（0.83 精英的站）；mul：子彈的倍率（1.15.0 照第幾段，SEG 的 ammo）
+export function rollOffer(rng, third = false, mul = 1) {
+  const opts = [{ k: 'ammo', n: Math.round(rng.int(REWARD.ammo[0], REWARD.ammo[1]) * mul) }];
   const second = weighted(rng, REWARD.second);
   opts.push({ k: second, n: second === 'wood' ? REWARD.wood : second === 'fuel' ? REWARD.fuel : 1 });
   if (rng.float() < REWARD.third || third) {
     const t = weighted(rng, third ? REWARD.elitePool : REWARD.thirdPool); // 0.90 精英的站：另一套（有 5.56 突擊步槍）
-    opts.push({ k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 });
+    opts.push({ k: t, n: t === 'bigammo' ? Math.round(rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) * mul) : 1 });
   }
   return opts;
 }
 
 // 1.7.1 霧區多的那一張：照精英站的稀有選項抽
-export function rareCard(rng) {
+export function rareCard(rng, mul = 1) {
   const t = weighted(rng, REWARD.elitePool);
-  return { k: t, n: t === 'bigammo' ? rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) : 1 };
+  return { k: t, n: t === 'bigammo' ? Math.round(rng.int(REWARD.bigAmmo[0], REWARD.bigAmmo[1]) * mul) : 1 };
 }
 
 // 0.89 全隊的材料庫多 n 個隨機的材料（照 TMAT_WEIGHT 的比重）
@@ -573,7 +573,7 @@ export function legArrive(world) {
     if (p.result) continue;
     T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
     if (p.dead || !names.includes(p.name)) deadReward(world, p, T.rewards[p.id]);
-    else T.rewards[p.id].opts = rollOffer(rng);
+    else T.rewards[p.id].opts = rollOffer(rng, false, segOf(T.run).ammo ?? 1); // 1.15.0 子彈照第幾段
   }
   world.events.push({ type: 'tleg', fight: T.phase === 'fight' });
   return true;
@@ -604,8 +604,8 @@ export function stationWin(world) {
       T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
       if (p.dead) deadReward(world, p, T.rewards[p.id]);
       else {
-        T.rewards[p.id].opts = rollOffer(rng, elite);
-        if (T.station.fogzone) T.rewards[p.id].opts.push(rareCard(rng)); // 1.5.0 霧區：每個人多一張稀有的（1.7.1 審查：真的多一張，照精英的那一套抽）
+        T.rewards[p.id].opts = rollOffer(rng, elite, segOf(T.run).ammo ?? 1); // 1.15.0 子彈照第幾段
+        if (T.station.fogzone) T.rewards[p.id].opts.push(rareCard(rng, segOf(T.run).ammo ?? 1)); // 1.5.0 霧區：每個人多一張稀有的（1.7.1 審查：真的多一張，照精英的那一套抽）
       }
     }
   }

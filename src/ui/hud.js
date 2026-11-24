@@ -506,7 +506,7 @@ export class Hud {
     } else if (ev.type === 'tbuy' && TRADE.goods[ev.k]) this.toast(`${ev.id === p.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}跟商人買了：${TRADE.goods[ev.k].name}`, '#9ad08a', 2.5); // 0.81
     else if (ev.type === 'tbuild') { // 0.80 砲塔
       const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
-      this.toast([`${who}在平車上蓋好了砲塔（Lv1）`, `${who}修好了砲塔`, `${who}幫砲塔裝了一箱子彈`, `${who}把砲塔升到 Lv${ev.lv}`][ev.what] ?? '', '#9ad08a', 2.5);
+      this.toast([`${who}在平車上蓋好了砲塔（Lv1）`, `${who}修好了砲塔`, `${who}幫砲塔裝了一箱子彈`, `${who}把砲塔升到 Lv${ev.lv}`, '砲塔打完一箱，自己裝上了下一箱'][ev.what] ?? '', '#9ad08a', 2.5);
     } else if (ev.type === 'tturretDry') this.toast('砲塔沒子彈了：有砲塔彈藥箱的話站在旁邊按 E 裝', '#ff9a70', 3);
     else if (ev.type === 'tgear') { // 0.78 換檔
       const g = DRIVE.gears[ev.g];
@@ -1360,8 +1360,8 @@ export function promptText(target, world) {
     text = target.act === 'build' ? `E　蓋一座砲塔：${target.cost} 個零件${have}`
       : target.act === 'fix' ? `E　修好砲塔：${target.cost} 個零件${have}`
         : target.act === 'load' ? `E　裝一箱砲塔子彈（砲塔裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`
-          : target.act === 'up' ? `E　砲塔升到 Lv${target.lv + 1}：${target.cost} 個零件${have}　子彈 ${target.ammo} 發`
-            : `砲塔 Lv${target.lv}（最高）　子彈 ${target.ammo} 發${target.tammo ? '' : '（沒有砲塔彈藥箱）'}`;
+          : target.act === 'up' ? `E　砲塔升到 Lv${target.lv + 1}${target.lv + 1 >= 5 ? '（最高：打完一箱自己裝下一箱）' : ''}：${target.cost} 個零件${have}　子彈 ${target.ammo} 發`
+            : `砲塔 Lv${target.lv}（最高）　子彈 ${target.ammo} 發${target.tammo ? '（打完一箱自己裝下一箱）' : '（沒有砲塔彈藥箱）'}`;
     if (target.built) text += target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關
     if (target.slot === 1) text = `裝甲車廂：${text}`; // 0.99
   } else if (target.kind === 'tbench') text = 'E　工作台：做近戰武器、繃帶、汽油彈，幫近戰武器加詞條'; // 0.79（0.89 打開製作畫面）
