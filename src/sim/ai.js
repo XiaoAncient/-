@@ -1,6 +1,7 @@
 import { coveredFrom, bulletRay } from './cover.js';
 import { throwItem, throwLanding, THROW_RANGE } from './throwables.js';
 import { NPC, NPC_SKILL, NOISE } from '../config.js';
+import { tmZombie } from './trainmelee.js'; // 1.20.1
 import { B, F, OPAQUE, OPAQUE_NO_BUSH, FLOOR_INFO, BLOCK_INFO } from './tiles.js';
 import { lineClear, angleDiff, coverHides } from './visibility.js';
 import { moveCircle } from './collision.js';
@@ -178,8 +179,8 @@ export function updateNpc(world, e, dt) {
       enterCombat(world, e, g, 0.2);
     }
   }
-  if (e.traid && (e.zstunUntil ?? 0) > world.time) {
-    e.moveSpeed = 0; // 1.19.0 火車模式的人類敵人：被刀砍到愣一下（trainmelee.js 的 react）
+  if (e.traid && (tmZombie(world, e, dt) || (e.zstunUntil ?? 0) > world.time)) {
+    e.moveSpeed = 0; // 1.19.0 火車模式的人類敵人：被刀砍到愣一下（trainmelee.js 的 react）；1.20.1 審查：打退、停頓也照殭屍的算
     return;
   }
   updateWeaponTimers(world, e, dt);
@@ -1040,6 +1041,7 @@ export function allyInLine(world, e, dist, widen = 0) {
   const dy = Math.sin(e.angle);
   for (const o of world.entities) {
     if (o === e || o.dead || o.kind !== 'npc' || o.feral) continue; // 下水道的怪物不是同伴
+    if (e.traid && !o.traid) continue; // 1.20.1 審查：火車模式的人類敵人：殭屍、乘客不是同伴（子彈也穿過乘客）
     const ox = o.x - e.x;
     const oy = o.y - e.y;
     const along = ox * dx + oy * dy;

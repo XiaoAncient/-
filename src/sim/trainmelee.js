@@ -589,7 +589,7 @@ function shoveStrike(world, p, a) {
     if (tmBoss(z)) continue; // Boss 推不動
     n++;
     if (G) continue; // 預測：只算推到幾隻（殭屍等房主推）
-    const big = BIG.has(z.type);
+    const big = BIG.has(z.type) || isRaider(z); // 1.20.1 審查：人類敵人也推不太動
     const weak = a.weak ? 0.5 : 1;
     const push = (big ? S.bigPush : S.push) * weak;
     const st = (big ? S.bigStagger : S.stagger) * weak;
@@ -646,6 +646,10 @@ export function tmWorld(world, dt) {
       continue;
     }
     moveCircle(world.map, e, s.vx * dt, s.vy * dt, Math.min(0.3, e.radius));
+    if (e.corpse !== undefined) {
+      const c = world.containers.find((k) => k.id === e.corpse); // 1.20.1 審查：火車模式的人類敵人的屍體：搜的位置跟著滑
+      if (c) Object.assign(c, { x: e.x, y: e.y });
+    }
     const f = Math.exp(-7 * dt);
     s.vx *= f;
     s.vy *= f;

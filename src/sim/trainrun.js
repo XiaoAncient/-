@@ -7,7 +7,7 @@ import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN, SEW } from '../data/trainmelee.js';
 import { lootTick, inTrain, doorStation } from './trainloot.js';
-import { eventChoice, optionOk, startBonusVote } from './trainevent.js';
+import { eventChoice, optionOk, startBonusVote, eventDef } from './trainevent.js';
 import { passOut, cleanPass, fuelMul } from './trainpass.js';
 import { storeOut, attachCar } from './traincars.js';
 import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles, talentStats } from '../data/trainmeta.js';
@@ -443,6 +443,15 @@ export function trainPhaseTick(world, dt) {
     const ch = T.phase === 'route' ? nextChoices(T.run).filter((o) => !o.sw) : nextChoices(T.run); // 1.7.1 審查：沒人投的時候不會自己花零件走轉轍器
     if (!ch.length) return;
     picks = [ch[world.zm.rng.int(0, ch.length - 1)].node];
+  }
+  if (T.phase === 'event') {
+    // 1.20.1 審查：投完之後零件變少了（投票的時候還夠）：買不起的票不算；都買不起就選第一個買得起的
+    const ok = picks.filter((v) => optionOk(T, v));
+    if (ok.length) picks = ok;
+    else {
+      const i = (eventDef(T)?.opts ?? []).findIndex((_, j) => optionOk(T, j));
+      picks = [i >= 0 ? i : picks[0]];
+    }
   }
   const same = picks.every((c) => c === picks[0]);
   const c = same ? picks[0] : picks[world.zm.rng.int(0, picks.length - 1)];

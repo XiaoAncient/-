@@ -1087,7 +1087,7 @@ function encodeZombies(world) {
       // 1.8.0 獎勵關卡：被丟下的車廂打開了沒（不是獎勵關卡：-1）
       zm.train.rwd ? (zm.train.rwd.open ? 1 : 0) : -1,
       // 1.19.0 人類敵人：[哪一群, 還剩幾個, 來了幾個, 來了沒, 跟著屍群一起（1.20.0）]
-      zm.train.raid ? [RAID_KINDS.indexOf(zm.train.raid.k), zm.train.raid.left ?? 0, zm.train.raid.n ?? 0, zm.train.raid.on ? 1 : 0, zm.train.raid.mix ? 1 : 0] : null] : null,
+      zm.train.raid ? [RAID_KINDS.indexOf(zm.train.raid.k), zm.train.raid.left ?? 0, zm.train.raid.n ?? 0, zm.train.raid.on ? 1 : 0, zm.train.raid.mix ? 1 : 0, zm.train.exit ? 1 : 0] : null] : null, // 1.20.1 審查：事件站打完開了車門
   };
 }
 

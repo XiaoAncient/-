@@ -445,7 +445,7 @@ export const ENEMIES = {
   tmerc: {
     name: '商隊護衛', human: true, hp: 80, skill: 'strong', train: true,
     weapons: { rifle_556: 40, smg_worn: 30, shotgun_pump: 30 },
-    armor: { none: 1 }, helmet: { none: 1 }, ammoTier: { 1: 1 }, grenades: 1,
+    armor: { none: 1 }, helmet: { none: 1 }, ammoTier: { 1: 1 }, grenades: 0, kit: { throw_frag: 1 }, // 1.20.1 審查：一定是破片手榴彈（隨機的會抽到閃光彈、汽油彈）
     desc: '火車模式：武裝商隊的護衛（硬闖平交道的時候）。比搶匪準、血多，拿步槍、衝鋒槍、霰彈槍，帶一顆手榴彈；打玩家的傷害打五折。屍體上的東西比搶匪好（急救包、砲塔彈藥）。',
   },
   tcult: {

@@ -145,6 +145,7 @@ export function raidTick(world, dt) {
   if (R.t >= THUMAN.give) {
     for (const e of list) e.despawn = true;
     R.left = 0;
+    R.fled = true; // 1.20.1 審查：帶著東西撤退了（事件說的東西不給：trainevent.js 的 eventFightWon）
     world.events.push({ type: 'traidGone', k: RAID_KINDS.indexOf(R.k), n: list.length });
     return;
   }

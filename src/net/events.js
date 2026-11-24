@@ -113,7 +113,7 @@ const S = {
   alerted: { id: 'id', by: 'id', beast: 'beast' },
   reloaded: { id: 'id' },
   // 殭屍模式
-  zround: { round: 'n', dogs: 'bool', ot: 'bool', sp: 'spKind', train: 'bool' }, // ot：加班回合（彩蛋）　sp：特殊回合（不認得：null）　train：火車模式的第幾波（0.76）
+  zround: { round: 'n', dogs: 'bool', ot: 'bool', sp: 'spKind', train: 'bool', bless: 'bool' }, // 1.20.1 bless：霧的祝福（火車模式） // ot：加班回合（彩蛋）　sp：特殊回合（不認得：null）　train：火車模式的第幾波（0.76）
   zpowerOff: {}, // 停電回合：停電了
   zretreat: { x: 'pos', y: 'pos' }, // 屍潮結束：一隻殭屍退回霧裡
   zjump: { x: 'pos', y: 'pos' }, // 跳屍回合：一隻跳屍從天花板掉下來

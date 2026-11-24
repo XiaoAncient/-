@@ -6,6 +6,8 @@ import { fuelCap } from '../data/train.js'; // 1.7.0 煤水車擴充
 import { TRAIN_EVENTS, START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { TM, ROUTE, TTURRET } from '../data/train.js';
 import { pendingRaid } from './trainraid.js';
+import { LOOT_DOOR, CULT } from '../data/train.js';
+import { B } from './tiles.js';
 import { PASS, PASS_IDS } from '../data/trainpass.js';
 import { Rng } from './rng.js';
 import { fightOf, giveAmmo, giveItem } from './trainrun.js';
@@ -93,6 +95,12 @@ export function eventChoice(world, c, same) {
     const F = fightOf(T.run);
     const n = raid ? 1 : Math.max(1, Math.min(F.waves, fight[1]));
     T.fight = { waves: n, diff: F.diff.slice(0, n), count: F.count.slice(0, n), ...(raid ? { raid: { k: raid[1] } } : {}) };
+    if (!raid && T.run.bless) {
+      // 1.20.1 審查：霧的祝福也用在事件的屍群（下一個有殭屍的站）
+      T.fight.count = T.fight.count.map((v) => Math.max(1, Math.round(v * CULT.bless)));
+      T.fight.blessed = true;
+      T.run.bless = false;
+    }
     if (raid) T.raid = pendingRaid(raid[1]);
     T.waves = n;
     T.wave = 0;
@@ -110,9 +118,14 @@ export function eventChoice(world, c, same) {
 // 事件的打完了（zombies.js 的 endRound）：拿事件說的東西，接著投票
 export function eventFightWon(world) {
   const T = world.zm.train;
-  applyFx(world, T.afterFight ?? []);
+  if (!T.raid?.fled) applyFx(world, T.afterFight ?? []); // 1.20.1 審查：打太久、剩下的帶著東西撤退了：事件說的東西不給
   T.afterFight = null;
   T.eventFight = false;
+  // 1.20.1 審查：事件站打完人類敵人（屍體在車外）：生活車廂的車門打開，下車搜屍體（開車要等大家回到車上：doorStation）
+  if (T.raid?.on && !T.exit && !T.loot && world.entities.some((e) => e.traid && e.dead)) {
+    world.map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
+    T.exit = true;
+  }
 }
 
 export function applyFx(world, fx) {

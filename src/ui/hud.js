@@ -459,10 +459,10 @@ export class Hud {
   // 殭屍模式的事件（回合、開門、拿到槍…）。回傳 true：這個事件處理完了（打死殭屍、爆頭不跳提示，不然一直跳）
   zombieEvent(ev, world) {
     const p = world.player;
-    if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了${ev.round === 1 && world.zm?.train?.fight?.blessed ? '（霧的祝福：這一站殭屍少一些）' : ''}`, '#f0a070', 3); // 0.76 火車模式；1.20.0 霧的祝福
+    if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了${ev.bless ? '（霧的祝福：這一站殭屍少一些）' : ''}`, '#f0a070', 3); // 0.76 火車模式；1.20.0 霧的祝福
     else if (ev.type === 'traid' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(ev.mix ? `${THUMAN.groups[RAID_KINDS[ev.k]].name}來報復了！${ev.n} 個跟著屍群一起過來，會開槍` : `${THUMAN.groups[RAID_KINDS[ev.k]].name}來了！${ev.n} 個，會開槍、會躲：躲在車廂裡從窗戶打，打倒了可以搜屍體`, '#ff9a70', 4.5); // 1.19.0；1.20.0 霧之教團的報復
-    else if (ev.type === 'traidGone' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(`打太久了：剩下的 ${ev.n} 個${THUMAN.groups[RAID_KINDS[ev.k]].name}撤退了`, '#d6cfbf', 3.5);
-    else if (ev.type === 'zroundEnd' && ev.train && ev.last && world.zm?.train?.raid?.on) this.toast('打退他們了！屍體上有他們的槍、子彈（走過去按 E 搜）', '#7af098', 4); // 1.19.0 人類敵人
+    else if (ev.type === 'traidGone' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(`打太久了：剩下的 ${ev.n} 個${THUMAN.groups[RAID_KINDS[ev.k]].name}撤退了${world.zm?.train?.raid?.mix ? '' : '，事件說的東西被他們帶走了'}`, '#d6cfbf', 3.5); // 1.20.1 審查
+    else if (ev.type === 'zroundEnd' && ev.train && ev.last && world.zm?.train?.raid?.on && !world.zm.train.raid.mix && world.zm.train.event) this.toast(world.zm.train.exit ? '打退他們了！生活車廂的車門打開了（右下角）：下車搜屍體（他們的槍、子彈），大家回到車上才開車' : '他們走了', '#7af098', 4.5); // 1.19.0 人類敵人；1.20.1 審查：事件站開車門
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? (winCards(world.zm?.train?.station) ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : '守住了！') : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
