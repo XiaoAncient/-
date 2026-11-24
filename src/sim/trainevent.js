@@ -6,7 +6,8 @@ import { fuelCap } from '../data/train.js'; // 1.7.0 煤水車擴充
 import { TRAIN_EVENTS, START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { TM, ROUTE, TTURRET } from '../data/train.js';
 import { pendingRaid } from './trainraid.js';
-import { LOOT_DOOR, CULT } from '../data/train.js';
+import { LOOT_DOOR, CULT, boilerMax } from '../data/train.js';
+import { boardsAt } from './tiles.js';
 import { B } from './tiles.js';
 import { PASS, PASS_IDS } from '../data/trainpass.js';
 import { Rng } from './rng.js';
@@ -44,13 +45,20 @@ export function startBonusVote(world) {
   return true;
 }
 
-// 這一站是哪一個事件（第幾個）
+// 這一站是哪一個事件（第幾個）。1.21.0 照這一段的比重（w）挑；這一趟遇過的不會再遇到（都遇過了才重來）
+export function eventWeight(i, run) {
+  const w = TRAIN_EVENTS[i]?.w;
+  return Array.isArray(w) ? Math.max(0, w[Math.max(0, Math.min(2, (run.seg ?? 1) - 1))] ?? 1) : 1;
+}
 export function pickEvent(seed, run) {
   const rng = new Rng((seed + 8117) >>> 0);
   const seen = new Set(run.evs ?? []);
-  const pool = TRAIN_EVENTS.map((_, i) => i).filter((i) => !seen.has(i));
-  const list = pool.length ? pool : TRAIN_EVENTS.map((_, i) => i);
-  return list[rng.int(0, list.length - 1)];
+  const all = TRAIN_EVENTS.map((_, i) => i).filter((i) => eventWeight(i, run) > 0);
+  const pool = all.filter((i) => !seen.has(i));
+  const list = pool.length ? pool : all;
+  let x = rng.float() * list.reduce((s, i) => s + eventWeight(i, run), 0);
+  for (const i of list) if ((x -= eventWeight(i, run)) < 0) return i;
+  return list[list.length - 1];
 }
 
 // 這個選項選得了嗎（全隊的零件夠不夠）
@@ -58,6 +66,7 @@ export function optionOk(T, c) {
   const ev = eventDef(T);
   const o = ev?.opts[c];
   if (!o) return false;
+  if (o.req?.fuel && (T.run.fuel ?? 0) < o.req.fuel) return false; // 1.21.0 燃料
   return !o.req?.parts || (T.run.parts ?? 0) >= o.req.parts;
 }
 
@@ -105,7 +114,9 @@ export function eventChoice(world, c, same) {
     T.waves = n;
     T.wave = 0;
     T.eventFight = true;
-    T.afterFight = fx.filter((f) => f[0] !== 'fight' && f[0] !== 'raid');
+    const cost = (f) => ['parts', 'fuel', 'wood', 'tammo'].includes(f[0]) && f[1] < 0; // 1.21.0 代價（零件、燃料、木板）先付，好處打完才拿
+    applyFx(world, fx.filter(cost));
+    T.afterFight = fx.filter((f) => f[0] !== 'fight' && f[0] !== 'raid' && !cost(f));
     T.phase = 'fight';
     world.zm.state = 'pre';
     world.zm.timer = 8;
@@ -128,6 +139,17 @@ export function eventFightWon(world) {
   }
 }
 
+// 1.21.0 n 扇有木板的窗戶（隨機），每一扇掉 v 片
+function loseBoards(world, v, n) {
+  const list = world.zm.windows.filter((w) => boardsAt(world.map.getBlock(w.x, w.y)) > 0);
+  for (let k = 0; k < n && list.length; k++) {
+    const w = list.splice(world.zm.rng.int(0, list.length - 1), 1)[0];
+    const left = Math.max(0, boardsAt(world.map.getBlock(w.x, w.y)) - v);
+    world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);
+    world.events.push({ type: 'zboard', x: w.x + 0.5, y: w.y + 0.5, n: left });
+  }
+}
+
 export function applyFx(world, fx) {
   const T = world.zm.train;
   const run = T.run;
@@ -139,6 +161,8 @@ export function applyFx(world, fx) {
       T.wood = Math.max(0, T.wood + v);
       run.wood = T.wood;
     } else if (k === 'parts') run.parts = Math.max(0, (run.parts ?? 0) + v);
+    else if (k === 'boiler') run.boiler = v < 0 ? Math.max(Math.min(run.boiler ?? 1, 1), (run.boiler ?? 0) + v) : Math.min(boilerMax(run), (run.boiler ?? 0) + v); // 1.21.0 鍋爐：扣不到 0、修到滿
+    else if (k === 'boards') loseBoards(world, v, n ?? 1); // 1.21.0 窗戶掉木板
     else if (k === 'bless') run.bless = true; // 1.20.0 霧的祝福：下一個有殭屍的站少一些（zombies.js 的 trainState）
     else if (k === 'cult') run.cult = (run.station ?? 0) + v; // 1.20.0 霧之教團記住你們了：第幾站以後的第一個戰鬥站來報復
     else if (k === 'tammo') run.tammo = Math.max(0, (run.tammo ?? 0) + v);

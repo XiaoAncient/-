@@ -3,7 +3,7 @@
 //   route：路線圖，點下一欄可以去的站就是投票（要等每個人都投了才會走）；rest：休息站的兩個選項；depart：決定了，開車倒數
 //   每一站進到這些階段時自動打開（打完先看獎勵）；M 打開／關掉（ESC 也可以關），關掉之後還是可以在車上走動、補木板、包紮
 //   一律用 textContent 畫字（名字是別人送來的）
-import { eventDef } from '../sim/trainevent.js';
+import { eventDef, optionOk } from '../sim/trainevent.js';
 import { START_EVENT } from '../data/trainevents.js';
 import { passList, fuelMul } from '../sim/trainpass.js';
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
@@ -346,10 +346,10 @@ export class TrainUi {
     const show = !hide && (T.phase === 'rest' || Boolean(ev)); // 1.12.0 看獎勵的時候不疊在一起（按「選下一站 →」回來投）
     this.rest.hidden = !show;
     if (!show) return;
-    const key = JSON.stringify([T.phase, T.votes, T.event ?? null, T.run.parts ?? 0, T.drive?.ev ?? null, T.drive?.evOpen ?? false]);
+    const key = JSON.stringify([T.phase, T.votes, T.event ?? null, T.run.parts ?? 0, T.run.fuel ?? 0, T.drive?.ev ?? null, T.drive?.evOpen ?? false]); // 1.21.0 燃料（選項要燃料）
     if (this.restKey === key) return;
     this.restKey = key;
-    const opts = ev ? ev.opts.map((o) => [o.label, o.desc, Boolean(o.req?.parts) && (T.run.parts ?? 0) < o.req.parts]) : [['休息', '全隊回五成生命'], ['睡覺', '全隊回滿生命，但霧追近一站']];
+    const opts = ev ? ev.opts.map((o, i) => [o.label, o.desc, T.phase === 'event' && !optionOk(T, i)]) : [['休息', '全隊回五成生命'], ['睡覺', '全隊回滿生命，但霧追近一站']];
     const story = ev ? [el('div', 'tu-note tu-story', ev.text)] : [];
     this.rest.replaceChildren(...story, ...opts.map(([name, desc, off], c) => {
       const b = el('button', 'tu-opt');
