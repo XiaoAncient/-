@@ -11,7 +11,8 @@ import { boardsAt } from './tiles.js';
 import { B } from './tiles.js';
 import { PASS, PASS_IDS } from '../data/trainpass.js';
 import { Rng } from './rng.js';
-import { fightOf, giveAmmo, giveItem } from './trainrun.js';
+import { fightOf, giveAmmo, giveItem, stationOf } from './trainrun.js';
+import { CAR_IDS, DEPOT } from '../data/train.js';
 import { placeTrainTurret } from './trainbuild.js';
 import { spawnPassenger } from './trainpass.js';
 
@@ -50,10 +51,27 @@ export function eventWeight(i, run) {
   const w = TRAIN_EVENTS[i]?.w;
   return Array.isArray(w) ? Math.max(0, w[Math.max(0, Math.min(2, (run.seg ?? 1) - 1))] ?? 1) : 1;
 }
+// 1.22.0 要這樣才會遇到（照旅程算：房主、加入的人、瞭望車廂一樣）
+export function eventCond(i, run) {
+  const c = TRAIN_EVENTS[i]?.cond;
+  if (!c) return true;
+  if (c === 'pass') return (run.pass ?? []).length > 0; // 車上有乘客
+  if (c === 'night') return Boolean(stationOf(run).night); // 晚上的站
+  if (c === 'swap') return swapPair(run.cars ?? [], 0) !== null; // 有倉庫車廂以外的加掛車廂，還有沒掛過的種類
+  return false;
+}
+// 1.22.0 換車廂：[第幾節, 換成哪一種]（倉庫車廂不換；換成還沒掛的、不是倉庫車廂的）；r：0～1 的亂數
+export function swapPair(cars, r) {
+  const from = cars.map((t, i) => [t, i]).filter(([t]) => t !== 'store');
+  const to = CAR_IDS.filter((t) => t !== 'store' && !cars.includes(t));
+  if (!from.length || !to.length) return null;
+  const k = Math.min(from.length * to.length - 1, Math.floor(r * from.length * to.length));
+  return [from[Math.floor(k / to.length)][1], to[k % to.length]];
+}
 export function pickEvent(seed, run) {
   const rng = new Rng((seed + 8117) >>> 0);
   const seen = new Set(run.evs ?? []);
-  const all = TRAIN_EVENTS.map((_, i) => i).filter((i) => eventWeight(i, run) > 0);
+  const all = TRAIN_EVENTS.map((_, i) => i).filter((i) => eventWeight(i, run) > 0 && eventCond(i, run));
   const pool = all.filter((i) => !seen.has(i));
   const list = pool.length ? pool : all;
   let x = rng.float() * list.reduce((s, i) => s + eventWeight(i, run), 0);
@@ -114,7 +132,7 @@ export function eventChoice(world, c, same) {
     T.waves = n;
     T.wave = 0;
     T.eventFight = true;
-    const cost = (f) => ['parts', 'fuel', 'wood', 'tammo'].includes(f[0]) && f[1] < 0; // 1.21.0 代價（零件、燃料、木板）先付，好處打完才拿
+    const cost = (f) => (['parts', 'fuel', 'wood', 'tammo'].includes(f[0]) && f[1] < 0) || f[0] === 'losePass'; // 1.21.0 代價（零件、燃料、木板）先付，好處打完才拿；1.22.0 屍變的乘客先沒了
     applyFx(world, fx.filter(cost));
     T.afterFight = fx.filter((f) => f[0] !== 'fight' && f[0] !== 'raid' && !cost(f));
     T.phase = 'fight';
@@ -139,6 +157,38 @@ export function eventFightWon(world) {
   }
 }
 
+// 1.22.0 少一個車上的乘客（隨機）：拿掉（下車了、屍變了）
+function losePass(world) {
+  const list = world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s === 'aboard');
+  if (!list.length) return;
+  const e = list[world.zm.rng.int(0, list.length - 1)];
+  world.entities = world.entities.filter((o) => o !== e);
+  world.byId.delete(e.id);
+  world.passCache = null;
+  world.events.push({ type: 'tpassGone', t: e.tpass.t });
+}
+// 1.22.0 n 扇窗戶升一級（還沒到鋼板的、鐵皮車廂以外；隨機）
+function winUp(world, n) {
+  const run = world.zm.train.run;
+  const top = DEPOT.win.tear.length - 1;
+  const wis = [...new Set(world.zm.windows.filter((w) => !w.steel).map((w) => w.wi))].filter((wi) => (run.winLv?.[wi] ?? 0) < top);
+  run.winLv = [...(run.winLv ?? [])];
+  for (let k = 0; k < n && wis.length; k++) {
+    const wi = wis.splice(world.zm.rng.int(0, wis.length - 1), 1)[0];
+    while (run.winLv.length <= wi) run.winLv.push(0);
+    run.winLv[wi] += 1;
+  }
+}
+// 1.22.0 一節加掛的車廂換成另一種（下一段路才掛上：這一站的火車不變）
+function swapCar(world) {
+  const run = world.zm.train.run;
+  const s = swapPair(run.cars ?? [], world.zm.rng.float());
+  if (!s) return;
+  const from = run.cars[s[0]];
+  run.cars = run.cars.map((t, i) => (i === s[0] ? s[1] : t));
+  world.events.push({ type: 'tswap', a: CAR_IDS.indexOf(from), b: CAR_IDS.indexOf(s[1]) });
+}
+
 // 1.21.0 n 扇有木板的窗戶（隨機），每一扇掉 v 片
 function loseBoards(world, v, n) {
   const list = world.zm.windows.filter((w) => boardsAt(world.map.getBlock(w.x, w.y)) > 0);
@@ -154,6 +204,7 @@ export function applyFx(world, fx) {
   const T = world.zm.train;
   const run = T.run;
   const live = world.players.filter((p) => !p.dead && !p.result);
+  let one = null; // 1.22.0 one：同一個選項裡的都給同一個人
   for (const [k, v, n] of fx) {
     if (k === 'fuelHalf') run.fuel = Math.floor(run.fuel * 5) / 10; // 1.19.0 搶匪的路障：燃料交出一半（小數一位，捨去）
     else if (k === 'fuel') run.fuel = v > 0 ? Math.min(fuelCap(run), Math.round((run.fuel + v) * 10) / 10) : Math.max(0, Math.round((run.fuel + v) * 10) / 10);
@@ -163,6 +214,12 @@ export function applyFx(world, fx) {
     } else if (k === 'parts') run.parts = Math.max(0, (run.parts ?? 0) + v);
     else if (k === 'boiler') run.boiler = v < 0 ? Math.max(Math.min(run.boiler ?? 1, 1), (run.boiler ?? 0) + v) : Math.min(boilerMax(run), (run.boiler ?? 0) + v); // 1.21.0 鍋爐：扣不到 0、修到滿
     else if (k === 'boards') loseBoards(world, v, n ?? 1); // 1.21.0 窗戶掉木板
+    else if (k === 'losePass') losePass(world); // 1.22.0
+    else if (k === 'one') {
+      one ??= live.length ? live[world.zm.rng.int(0, live.length - 1)] : null;
+      if (one) giveItem(world, one, v, n ?? 1);
+    } else if (k === 'winUp') winUp(world, v);
+    else if (k === 'swapCar') swapCar(world);
     else if (k === 'bless') run.bless = true; // 1.20.0 霧的祝福：下一個有殭屍的站少一些（zombies.js 的 trainState）
     else if (k === 'cult') run.cult = (run.station ?? 0) + v; // 1.20.0 霧之教團記住你們了：第幾站以後的第一個戰鬥站來報復
     else if (k === 'tammo') run.tammo = Math.max(0, (run.tammo ?? 0) + v);

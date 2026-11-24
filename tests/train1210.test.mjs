@@ -56,7 +56,7 @@ function winFight(w) {
   }
 }
 
-const FX = new Set(['fuel', 'fuelHalf', 'wood', 'parts', 'tammo', 'mist', 'heal', 'hurt', 'ammo', 'item', 'fight', 'raid', 'chance', 'passenger', 'bless', 'cult', 'boiler', 'boards', 'turret']);
+const FX = new Set(['fuel', 'fuelHalf', 'wood', 'parts', 'tammo', 'mist', 'heal', 'hurt', 'ammo', 'item', 'fight', 'raid', 'chance', 'passenger', 'bless', 'cult', 'boiler', 'boards', 'turret', 'losePass', 'one', 'winUp', 'swapCar']); // 1.22.0 加的
 test('每一個事件的資料都認得（效果、比重、要先有的、機率的提示）；id 不重複；最多 4 個選項', () => {
   const ids = new Set();
   for (const ev of TRAIN_EVENTS) {
@@ -65,12 +65,13 @@ test('每一個事件的資料都認得（效果、比重、要先有的、機�
     assert.ok(ev.title && ev.text, ev.id);
     assert.ok(ev.opts.length >= 2 && ev.opts.length <= 4, ev.id);
     if (ev.w) assert.ok(ev.w.length === 3 && ev.w.every((v) => v >= 0) && ev.w.some((v) => v > 0), ev.id);
+    if (ev.cond) assert.ok(['pass', 'night', 'swap'].includes(ev.cond), ev.id);
     for (const o of ev.opts) {
       assert.ok(o.label && o.desc, ev.id);
       for (const k of Object.keys(o.req ?? {})) assert.ok(['parts', 'fuel'].includes(k), `${ev.id} req ${k}`);
       const all = o.fx.flatMap((f) => (f[0] === 'chance' ? [f, ...f[2], ...f[3]] : [f]));
       for (const f of all) assert.ok(FX.has(f[0]), `${ev.id} ${f[0]}`);
-      for (const f of all) if (f[0] === 'item') assert.ok(ITEMS[f[1]], f[1]);
+      for (const f of all) if (f[0] === 'item' || f[0] === 'one') assert.ok(ITEMS[f[1]], f[1]);
       for (const f of all) if (f[0] === 'raid') assert.ok(RAID_KINDS.includes(f[1]), f[1]);
       for (const f of all) if (f[0] === 'passenger' && f[1]) assert.ok(PASS_IDS.includes(f[1]), f[1]);
       if (o.fx.some((f) => f[0] === 'chance')) assert.equal(o.say?.length, 2, `${ev.id} 機率的兩種提示`);
