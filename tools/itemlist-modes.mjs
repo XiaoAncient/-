@@ -8,7 +8,10 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
+  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER,
 } from '../src/data/train.js';
+import { LOCOS } from '../src/data/trainmeta.js';
+import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
 import { TMATS, TMAT_WEIGHT, TMAT_PACK, FOUND_MELEE, FOUND_AFFIX, MELEE_SLOTS, RECIPES, SEW, BOLT_BACK, TAFFIX_COST, TM_CLASSES, TM_HEAVY_TEXT, feelOf } from '../src/data/trainmelee.js';
 import { HP_MUL, TURRET_LV } from '../src/sim/zombies.js';
 import { TURRET_MAX_LV } from '../src/data/asylum.js';
@@ -268,6 +271,41 @@ export function buildTrain() {
   L.push(`平車中間的砲塔座（掛了裝甲車廂多一座）：站在旁邊按 E。蓋 ${TTURRET.build} 零件（Lv1），壞了修 ${TTURRET.fix} 零件；B 開火／停火。子彈要用砲塔彈藥箱：一箱 ${TTURRET.box} 發，砲塔裡最多 ${TTURRET.cap} 發；Lv${TURRET_MAX_LV} 打完一箱會自己從全隊的彈藥箱裝下一箱。一發 ${TTURRET.dmg} × 等級的倍率（打 Boss 一半，不會秒殺）。等級、血、子彈都跟著火車到下一站。`);
   L.push('');
   L.push(table(['等級', '升到這一級', '一發傷害', '射速', '轉速'], TURRET_LV.dmg.map((d, i) => [`Lv${i + 1}`, i ? `${TTURRET.up[i - 1]} 零件` : `蓋 ${TTURRET.build} 零件`, Math.round(TTURRET.dmg * d * 100) / 100, `×${TURRET_LV.rate[i]}`, `×${TURRET_LV.turn[i]}`])));
+
+  // 2026-11-24 使用者：火車清單也要有車頭的種類和作用、乘客（倖存者）的功用
+  h2(`車頭（${Object.keys(LOCOS).length}）`);
+  L.push('在機務段用自己的里程解鎖；你當房長的時候，在大廳按開始之前選這一趟開哪一個。速度、燃料是跟舊蒸汽車頭比的倍率。');
+  L.push('');
+  L.push(table(['車頭', '解鎖', '速度', '燃料', '鍋爐的血', '最多加掛', '好處', '壞處'], Object.values(LOCOS).map((l) => [
+    l.name, l.cost ? `${l.cost} 里程` : '一開始就有', `×${l.speed}`, `×${l.fuel}`, Math.round(BOILER.hp * l.boiler), `${l.cars} 節`, l.good, l.bad,
+  ])));
+
+  h2('機廠（每一段終點前一站）');
+  L.push('每一段打 Boss 前一站（休息、補給都有）順便有機廠：到站鍋爐修好、窗戶的木板補滿（免費）；下面這些用全隊的零件。');
+  L.push('');
+  L.push(table(['項目', '零件', '效果'], [
+    ...DEPOT.win.cost.map((c, i) => [`窗戶：${DEPOT.win.names[i]} → ${DEPOT.win.names[i + 1]}`, c, `殭屍拆一片木板的時間 ×${DEPOT.win.tear[i + 1]}（一扇一扇升，帶到下一站）`]),
+    ['加固鍋爐', DEPOT.boiler.cost, `鍋爐的最大血量 +${DEPOT.boiler.hp}（最多 ${DEPOT.boiler.max} 次）`],
+  ]));
+  L.push('', '**車頭升級**（一種一次，這一趟都有）', '');
+  L.push(table(['升級', '零件', '效果'], Object.values(LOCO_UPS).map((u) => [u.name, u.cost, u.desc])));
+  L.push('', `**加掛車廂**（接在平車前面，一種一節；每多一節燃料多燒 ${pct(XCAR.fuel)}；最多幾節看車頭，見上面）`, '');
+  L.push(table(['車廂', '零件', '作用'], Object.values(CAR_TYPES).map((c) => [c.name, c.cost, c.desc])));
+  L.push('');
+  L.push(`出發的時候（房長在大廳選，花房長的里程，二選一，可以不選）：加掛一節車廂 ${START_CAR.add} 里程；或升級一節（${Object.values(START_CAR.upCars).join('或')}的窗戶一開始都是鐵網）${START_CAR.up} 里程。`);
+
+  h2(`乘客（${PASS_TYPES.length} 種）`);
+  const stoker = PASS_TYPES.find((t) => t.id === 'stoker');
+  L.push(`大約 ${pct(PASS.chance)} 的車站（戰鬥站下車搜的時候、搜刮站）有人躲在房子裡，靠近會聽到小聲喊救命（殭屍聽不到）。按 E 帶他走（他跟著你，你蹲他也蹲），安全帶回車上才算接到。車上最多 ${PASS.max} 個，坐 ${PASS.ride[0]}～${PASS.ride[1]} 站，到了下車給報酬，平安下車全隊里程 +${MILES.pass}。每一個乘客燃料多燒 ${pct(PASS.fuel)}${stoker ? `（${stoker.name}反而少 ${pct(-stoker.fuel)}）` : ''}。乘客生命 ${PASS.hp}，爬進車廂的殭屍會咬他，死了就沒有報酬；開車的時候還沒上車的，留在那一站。獎勵關卡的「倖存者營地」也是兩個乘客（車上坐滿了換成零件）。`);
+  L.push('');
+  const helpMore = {
+    hunter: `（每 ${PASS.hunter.every} 秒一槍，${PASS.hunter.range} 格內，一發 ${PASS.hunter.dmg}）`,
+    veteran: `（每 ${PASS.vet.every} 秒一刀，一刀 ${Math.round(PASS.vet.dmg * ZOMBIE_MELEE)}）`,
+  };
+  L.push(table(['乘客', '在車上的時候', '下車給的'], PASS_TYPES.map((t) => [t.name, t.help + (helpMore[t.id] ?? ''), t.giveText])));
+  L.push('');
+  const rareTotal = PASS.rare.reduce((s, r) => s + r[1], 0);
+  L.push(`小孩、老奶奶的「稀有的東西」每一樣從這裡抽：${PASS.rare.map(([k, w]) => `${REWARD_INFO[k]?.name ?? name(k)} ${pct(w / rareTotal)}`).join('、')}。`);
   L.push('');
   return L.join('\n');
 }
