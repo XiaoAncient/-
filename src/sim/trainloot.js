@@ -51,10 +51,10 @@ export function emptyBoxIds(world) {
   }
   return out.slice(0, 200);
 }
-// 畫面上這個箱子算不算空的：加入的人照房主一秒送一次的（T.emptyBoxes；還沒收到：照自己這邊擲的）
+// 畫面上這個箱子算不算空的：加入的人照房主送的（T.emptyBoxes，有變動才送）；還沒收到：都不算（加入的人這邊箱子的東西是清空的，不能照自己的算）
 export function boxLooksEmpty(world, c) {
-  const set = world.mirror ? world.zm?.train?.emptyBoxes : null;
-  return set ? set.has(c.id) : c.items.length === 0;
+  if (world.mirror) return Boolean(world.zm?.train?.emptyBoxes?.has(c.id));
+  return c.items.length === 0;
 }
 
 // 工作台的格子（生活車廂的長桌）

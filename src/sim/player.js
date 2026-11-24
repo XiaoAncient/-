@@ -489,7 +489,15 @@ export function applyAction(world, p, a) {
     case 'takeAll': {
       if (!looting || a.c !== looting.id) return;
       // 背包滿了就停（不要每件都再試一次、每件都跳提示）
-      for (let i = looting.revealed - 1; i >= 0; i--) if (!takeFrom(world, p, looting, i)) break;
+      // 1.16.1 審查：搬運工（只有材料佔格）：材料放不下就跳過，不佔格的照樣拿；最後只跳一次提示
+      const porter = ((p.tfin ?? 0) & 8) !== 0;
+      let full = false;
+      for (let i = looting.revealed - 1; i >= 0; i--) {
+        if (takeFrom(world, p, looting, i, false, porter)) continue;
+        full = true;
+        if (!porter) break;
+      }
+      if (full && porter) fail(world, p, '背包滿了（放不下的留在箱子裡）');
       return;
     }
     case 'store': {
@@ -653,7 +661,8 @@ function giveAmmo(world, p, id, n) {
 
 // 回傳 true：拿到了（或這一格本來就拿不了，不用停）；false：背包滿了
 // bagOnly：只放進背包，不自動裝上武器欄
-function takeFrom(world, p, c, i, bagOnly = false) {
+// quiet：放不下的時候不跳提示（1.16.1 搬運工的全部拿：最後才說一次）
+function takeFrom(world, p, c, i, bagOnly = false, quiet = false) {
   if (!Number.isInteger(i) || i < 0 || i >= c.revealed || i >= c.items.length) return true; // 還沒搜到的拿不到
   const it = c.items[i];
   const d = ITEMS[it.id];
@@ -680,7 +689,7 @@ function takeFrom(world, p, c, i, bagOnly = false) {
     world.events.push({ type: 'pickup', id: p.id, item: it.id });
     return true;
   }
-  fail(world, p, '背包滿了');
+  if (!quiet) fail(world, p, '背包滿了');
   return false;
 }
 
@@ -846,6 +855,12 @@ function swapItems(world, p, a, looting) {
       const into = la === box ? y : x;
       const out = la === box ? x : y;
       if (isFree(into.id) !== isFree(out.id) && slotsLeft(looting, into.id) <= 0) return fail(world, p, '倉庫滿了');
+    }
+    // 1.16.1 審查：搬運工（只有材料佔背包的格子）：背包和箱子互換，一種佔格、一種不佔格時，換進背包的那種要還有空位
+    if ((la === p.inv) !== (lb === p.inv)) {
+      const into = lb === p.inv ? x : y;
+      const out = lb === p.inv ? y : x;
+      if (bagFree(p, into.id) !== bagFree(p, out.id) && bagSlotsLeft(p, into.id) <= 0) return fail(world, p, '背包滿了');
     }
     if (p.using && (p.using.uid === x.uid || p.using.uid === y.uid)) cancelUse(p);
     la[i] = y;

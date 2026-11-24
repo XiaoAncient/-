@@ -346,6 +346,7 @@ export class GameHost {
       s.watch = null;
       s.invSig = ''; // 新的世界：身上的東西、搜刮面板一定重新送（不然內容剛好一樣就不送，加入的人手上沒有槍）
       s.lootSig = '';
+      s.teSig = ''; // 1.16.1 審查：眼尖的空箱子清單也重新送（新的車站剛好跟上一站一樣就不送，加入的人每個箱子都畫叉）
       if (s.stage !== 'play' || !s.player) continue;
       // 每個人帶自己的樣子（不是照名字找：名字一樣的人不會拿錯）
       const dropped = leftBehind(old, s.player);

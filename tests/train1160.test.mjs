@@ -224,3 +224,56 @@ test('連線：加入的人收到自己的最終升級（背包的格子）和�
   assert.ok(mir.world.zm.train.emptyBoxes?.has(box.id), '空箱子的清單');
   srv.stop?.();
 });
+
+// 1.16.1 審查找到的
+test('搬運工：背包和箱子互換（拖到別的東西上），換進來的材料要有空位；全部拿：材料放不下就跳過，子彈、藥照樣拿', () => {
+  const w = trainWorld({ bag: 4 });
+  const p = w.player;
+  p.inv.length = 0;
+  const cap = capacity(p);
+  for (let i = 0; i < cap; i++) addItem(w, p, makeItem(w, 'train_coal', 1));
+  const ammo = makeItem(w, 'ammo_9mm', 30);
+  addItem(w, p, ammo);
+  const coal = makeItem(w, 'train_coal', 1);
+  const c = addContainer(w, { kind: 'crate', x: p.x, y: p.y, items: [coal] });
+  c.revealed = 1;
+  p.looting = c.id;
+  applyAction(w, p, { op: 'swap', from: 'inv', to: 'loot', uid: ammo.uid, with: coal.uid, c: c.id });
+  assert.equal(bagUsed(p), cap, '材料滿了：換不進來');
+  assert.ok(p.inv.includes(ammo));
+  // 材料換材料（格子不變）：照樣換
+  const planks = makeItem(w, 'train_planks', 1);
+  c.items.push(planks);
+  c.revealed = c.items.length;
+  const myCoal = p.inv.find((it) => it.id === 'train_coal');
+  applyAction(w, p, { op: 'swap', from: 'inv', to: 'loot', uid: myCoal.uid, with: planks.uid, c: c.id });
+  assert.ok(p.inv.includes(planks));
+  // 全部拿
+  const v = trainWorld({ bag: 4 });
+  const q = v.player;
+  q.inv.length = 0;
+  for (let i = 0; i < capacity(q); i++) addItem(v, q, makeItem(v, 'train_coal', 1));
+  const box = addContainer(v, { kind: 'crate', x: q.x, y: q.y, items: [makeItem(v, 'ammo_9mm', 20), makeItem(v, 'train_planks', 1), makeItem(v, 'med_bandage', 1)] });
+  box.revealed = 3;
+  q.looting = box.id;
+  applyAction(v, q, { op: 'takeAll', c: box.id });
+  assert.deepEqual(box.items.map((it) => it.id), ['train_planks'], '只留下放不下的材料');
+  // 沒學的：照舊滿了就停
+  const u = trainWorld({ bag: 3 });
+  const r = u.player;
+  r.inv.length = 0;
+  for (let i = 0; i < capacity(r); i++) addItem(u, r, makeItem(u, 'train_coal', 1));
+  const b2 = addContainer(u, { kind: 'crate', x: r.x, y: r.y, items: [makeItem(u, 'ammo_9mm', 20), makeItem(u, 'med_bandage', 1)] });
+  b2.revealed = 2;
+  r.looting = b2.id;
+  applyAction(u, r, { op: 'takeAll', c: b2.id });
+  assert.equal(b2.items.length, 2);
+});
+
+test('眼尖：加入的人還沒收到空箱子的清單，不畫叉（他那邊箱子的東西是清空的）', () => {
+  const w = trainWorld({ loot: 4 });
+  const c = addContainer(w, { kind: 'crate', x: 10.5, y: 3.5, tile: 3 * w.map.w + 10, items: [] });
+  w.mirror = true;
+  delete w.zm.train.emptyBoxes;
+  assert.equal(boxLooksEmpty(w, c), false);
+});
