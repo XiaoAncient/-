@@ -673,6 +673,7 @@ const LOCO_ART = {
   plow: { body: ramp('#2e3034', 7, 0.7, 0.3), beam: ramp('#8a3a22', 5), slat: ['#6a2a1a', '#a8462a'] },
 };
 const RUST = ramp('#8a4426', 6, 0.62, 0.34);
+const SEA = ramp('#1e4650', 6, 0.6, 0.32); // 1.31.0 海
 const FUEL_TANK = ramp('#30343a', 6, 0.66, 0.36);
 
 function tender(b, id = 'steam') {
@@ -1295,6 +1296,50 @@ const PROP_ART = {
     shadow(b, x, y, w * 16, h * 16);
     for (let k = 0; k < h * 16 - 2; k += 5) b.bevel(x + 1, y + 1 + k, w * 16 - 2, 4, PLANK, 2);
   },
+  // 1.31.0 海港：漁船、渡輪、貨輪、造船廠蓋到一半的船殼（都停在水上）
+  boat(b, x, y, w, h, dir) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 4, y + 6, W, H, '#000000', 0.35);
+    const hull = [BLUE, RED, OLIVE][(dir ?? 0) % 3];
+    b.shade(x + W / 2, y + H / 2, W / 2 - 1, H / 2 - 2, hull, 0.1, 0.9, x); // 船身（兩頭尖）
+    b.shade(x + W / 2, y + H / 2, W / 2 - 5, H / 2 - 6, PLANK, 0.1, 0.9, y); // 甲板
+    box3(b, x + W * 0.55, y + H / 2 - 8, 22, 16, WHITE, 2); // 駕駛艙
+    b.rect(x + W * 0.55 + 4, y + H / 2 - 5, 14, 4, '#1e2a32');
+    b.bar(x + 10, y + H / 2, x + W * 0.5, y + H / 2, 1, STEEL); // 漁網的桿子
+  },
+  ferry(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 6, y + 8, W, H, '#000000', 0.4);
+    box3(b, x, y, W, H, WHITE, 2);
+    b.rect(x, y + H - 8, W, 4, BLUE[2]); // 吃水線
+    box3(b, x + W * 0.2, y + 8, W * 0.55, H - 22, WHITE, 2); // 客艙
+    for (let i = x + W * 0.2 + 8; i < x + W * 0.75 - 8; i += 14) b.rect(i, y + 14, 8, 6, '#1e2a32');
+    b.rect(x + W * 0.8, y + 10, 10, 18, RED[2]); // 煙囪
+  },
+  freighter(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 8, y + 10, W, H, '#000000', 0.45);
+    box3(b, x, y, W, H, ramp('#5a2a26', 6), 2); // 紅色的船身
+    b.rect(x + 4, y + 4, W - 8, H - 8, STEEL[1]); // 甲板
+    for (let i = 0; i < 6; i++) { // 甲板上的貨櫃
+      const cx = x + 10 + i * ((W - 70) / 6);
+      box3(b, cx, y + 10, (W - 80) / 6, H - 20, ramp(CONTAINER_COLORS[i % 4], 6, 0.6, 0.3), 2);
+    }
+    box3(b, x + W - 52, y + 6, 40, H - 12, WHITE, 2); // 船橋
+    b.rect(x + W - 46, y + 12, 28, 6, '#1e2a32');
+  },
+  hull(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 6, y + 8, W, H, '#000000', 0.45);
+    b.shade(x + W / 2, y + H / 2, W / 2 - 1, H / 2 - 1, RUST, 0.1, 0.9, x); // 蓋到一半的船殼（鏽）
+    b.shade(x + W / 2, y + H / 2, W / 2 - 8, H / 2 - 8, STEEL, 0.1, 0.9, y);
+    for (let i = x + 14; i < x + W - 14; i += 12) b.rect(i, y + 6, 2, H - 12, RUST[1]); // 一根一根的肋骨
+    for (const k of [0.25, 0.5, 0.75]) b.bar(x + W * k, y - 4, x + W * k, y + H + 4, 2, YEL); // 鷹架
+  },
   // 1.30.0 市區：路邊停的車（dir：顏色）、公車、市場的攤位（條紋的遮陽布）
   car(b, x, y, w, h, dir) {
     const W = w * 16;
@@ -1485,8 +1530,26 @@ function lootLayer(b, L, map) {
     }
   };
   for (const Y of L.yards) fill(Y.x0, Y.y0, Y.x1, Y.y1, YARD[Y.mat] ?? CONC, 351);
+  // 1.31.0 海：深藍綠色的水、一道一道的浪；靠岸的那一排有白色的浪花，岸邊一條水泥的碼頭邊
+  for (const Sx of L.sea ?? []) {
+    fill(Sx.x0, Sx.y0, Sx.x1, Sx.y1, SEA, 361);
+    for (let y = Sx.y0 * T16 + 6; y < (Sx.y1 + 1) * T16; y += 7) {
+      for (let x = Sx.x0 * T16; x < (Sx.x1 + 1) * T16; x++) if (Math.sin(x * 0.35 + y * 0.9) > 0.82) b.set(x, y + Math.round(Math.sin(x * 0.12 + y) * 1.5), SEA[4]);
+    }
+    for (let x = Sx.x0 * T16; x < (Sx.x1 + 1) * T16; x++) {
+      if (hash2(x, Sx.y0, 363) < 0.5) b.set(x, Sx.y0 * T16 + 1, '#b8c8c8');
+      b.set(x, Sx.y0 * T16 - 1, CONC[5]);
+      b.set(x, Sx.y0 * T16 - 2, CONC[4]);
+    }
+  }
   // 路：泥土路（兩條車轍）、柏油路（中間的虛線）、地磅（鐵板）
   for (const R of L.roads) {
+    if (R.mat === 'pier') {
+      // 1.31.0 碼頭：木棧道（一條一條的木板、兩邊的柱子）
+      for (let y = R.y0 * T16; y < (R.y1 + 1) * T16; y++) for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x++) b.set(x, y, (y % 5 === 0 ? PLANK[1] : PLANK[3 + ((x >> 3) & 1)]));
+      for (let y = R.y0 * T16 + 4; y < (R.y1 + 1) * T16; y += 12) for (const x of [R.x0 * T16, (R.x1 + 1) * T16 - 3]) b.rect(x, y, 3, 3, WOOD[0]);
+      continue;
+    }
     if (R.mat === 'scale') {
       for (let y = R.y0 * T16 + 2; y < (R.y1 + 1) * T16 - 2; y++) for (let x = R.x0 * T16 + 2; x < (R.x1 + 1) * T16 - 2; x++) b.set(x, y, (x + y) % 6 === 0 ? STEEL[4] : STEEL[2]);
       continue;

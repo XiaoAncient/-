@@ -6,7 +6,7 @@
 import { F } from './tiles.js';
 import { TOP, STATION_SITES } from '../data/train.js';
 import { Rng } from './rng.js';
-import { siteMap, addBox, prop, road, building, innerWall, furnish, spot, shop, parkCars, L_YARD } from './mapgen_loot.js';
+import { siteMap, addBox, prop, road, building, innerWall, furnish, spot, shop, parkCars, L_YARD, sea, boat, pier } from './mapgen_loot.js';
 
 const S = TOP + 9; // 鐵軌南邊可以蓋房子的第一排
 
@@ -238,6 +238,76 @@ const LAYOUT = {
     for (const [x, kind] of [[6, 'conv'], [20, 'pharm'], [34, 'eat'], [48, 'cloth'], [62, 'hardware'], [76, 'eat'], [90, 'home']]) shop(ctx, x, S + 39, 12, 10, 'n', kind);
     looseBox(ctx, 108, S + 20, 'crate');
     looseBox(ctx, 110, S + 44, 'toolbox');
+  },
+  // 1.31.0 漁港站（海港線）：魚市場（一排一排的攤位、木箱當冰箱）、漁具間（工具箱）、漁民的房子；南邊是海，碼頭邊停著漁船
+  fishery(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'concrete');
+    sea(ctx, H - 12);
+    road(ctx, 19, TOP + 8, 23, H - 13, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 13);
+    building(ctx, 26, S, 64, S + 13, 'concrete', [[44, S + 13], [45, S + 13], [26, S + 6]]);
+    for (let x = 29; x < 60; x += 7) {
+      for (const y of [S + 3, S + 8]) {
+        if (rng.float() < 0.2) continue;
+        prop(ctx, 'stall', x, y, 3, 2, 1);
+        if (rng.float() < 0.5) addBox(ctx, x + 3, y, 'crate');
+      }
+    }
+    fill(ctx, { x0: 27, y0: S + 1, x1: 63, y1: S + 12 }, [44, S + 12], [{ box: 'cabinet' }, { box: 'gunbox' }]);
+    const net = house(ctx, 66, S, 78, S + 9, 'wood', [[66, S + 5]]);
+    fill(ctx, net.room, net.from, [{ kind: 'rack', w: 3, h: 1 }, { kind: 'drum', w: 1, h: 1 }, { box: 'toolbox' }, { box: 'toolbox' }, { box: 'crate' }]);
+    for (const [x, y, h, side] of [[4, S, 10, 's'], [4, S + 11, 8, 'n'], [66, S + 11, 8, 'n']]) shop(ctx, x, y, 12, h, side, 'home'); // 漁民的房子（南邊就是海：放在東、西兩邊）
+    for (const x of [8, 34, 60]) boat(ctx, 'boat', x + rng.int(0, 4), H - 10, 9, 4, rng.int(0, 2));
+    pier(ctx, 30, H - 12, 32, H - 6);
+    looseBox(ctx, 70, S + 13, 'crate');
+  },
+  // 1.31.0 渡輪站（海港線）：候船大廳（售票口、長椅、小賣部、站長室）、伸進海裡的碼頭、停著的渡輪、停車場
+  ferry(ctx) {
+    const { W, H } = ctx;
+    L_YARD(ctx, 'concrete');
+    sea(ctx, H - 14);
+    road(ctx, 19, TOP + 8, 23, S + 2, 'asphalt');
+    ctx.take(19, TOP + 8, 23, S + 2);
+    building(ctx, 14, S + 3, 66, S + 17, 'concrete', [[21, S + 3], [22, S + 3], [44, S + 17], [45, S + 17]]);
+    innerWall(ctx, 54, S + 4, 54, S + 16, [[54, S + 10]]);
+    fill(ctx, { x0: 15, y0: S + 4, x1: 53, y1: S + 16 }, [21, S + 4], [{ kind: 'counter', w: 4, h: 1 }, ...Array.from({ length: 6 }, () => ({ kind: 'bench', w: 4, h: 1, center: true })), { kind: 'shelf', w: 3, h: 1 }, { box: 'cabinet' }, { box: 'cabinet' }, { box: 'crate' }, { box: 'medbox' }]);
+    fill(ctx, { x0: 55, y0: S + 4, x1: 65, y1: S + 16 }, [55, S + 10], [{ kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'gunbox' }, { box: 'crate' }]);
+    pier(ctx, 43, H - 14, 46, H - 8);
+    boat(ctx, 'ferry', 30, H - 7, 30, 5);
+    parkCars(ctx, 66, S, W - 3, 2); // 南邊是海：停車場在東邊
+    const store = house(ctx, 2, S + 3, 12, S + 13, 'wood', [[12, S + 8]]); // 貨物倉庫
+    fill(ctx, store.room, store.from, [{ kind: 'rack', w: 2, h: 1 }, { box: 'crate' }, { box: 'crate' }, { box: 'toolbox' }, { box: 'cabinet', chance: 0.6 }]);
+    looseBox(ctx, 72, S + 8, 'crate');
+  },
+  // 1.31.0 貨櫃碼頭（海港線的大站）：一區一區疊著的貨櫃（門式吊車跨過第一區）、碼頭倉庫（貨架、堆高機、工具箱、武器箱）、
+  //   港務辦公室、警衛亭；南邊是海，岸邊停著一艘貨輪
+  docks(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'asphalt');
+    sea(ctx, H - 16);
+    road(ctx, 19, TOP + 8, 23, H - 18, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 18);
+    const blocks = [];
+    for (const y of [S + 2, S + 14]) {
+      for (let x = 28; x + 16 < W - 4; x += 20) {
+        if (!ctx.free(x - 1, y - 1, x + 17, y + 8)) continue;
+        for (const [dx, dy] of [[0, 0], [8, 0], [0, 4], [8, 4]]) if (rng.float() < 0.85) prop(ctx, 'ship', x + dx, y + dy, 8, 3, rng.int(0, 3));
+        if (rng.float() < 0.5) looseBox(ctx, x + rng.int(0, 15), y + 8, 'crate');
+        blocks.push([x, y]);
+      }
+    }
+    if (blocks.length) ctx.L.crane = { x: blocks[0][0] + 7, x0: blocks[0][0] - 1, x1: blocks[0][0] + 17, y0: blocks[0][1] - 2, y1: blocks[0][1] + 8 };
+    const wh = house(ctx, 28, S + 28, 66, S + 44, 'steel', [[47, S + 28], [48, S + 28]]);
+    fill(ctx, wh.room, wh.from, [{ kind: 'rack', w: 5, h: 1, center: true }, { kind: 'rack', w: 5, h: 1, center: true }, { kind: 'pallet', w: 2, h: 2 }, { kind: 'forklift', w: 2, h: 2 }, { box: 'crate' }, { box: 'crate' }, { box: 'toolbox' }, { box: 'toolbox' }, { box: 'gunbox' }]);
+    const office = house(ctx, 72, S + 30, 90, S + 40, 'concrete', [[81, S + 30]]);
+    fill(ctx, office.room, office.from, [{ kind: 'desk', w: 2, h: 1 }, { kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'cabinet' }, { box: 'medbox' }, { box: 'gunbox' }]);
+    prop(ctx, 'booth', 6, S + 4, 4, 2);
+    boat(ctx, 'freighter', 34, H - 13, 46, 9);
+    looseBox(ctx, 100, S + 34, 'toolbox');
+    looseBox(ctx, 8, S + 8, 'gunbox'); // 警衛亭旁邊
+    looseBox(ctx, 104, S + 12, 'crate');
+    looseBox(ctx, 10, S + 40, 'crate');
   },
   // 調車場（大站）：三條側線停滿貨車廂（可以鑽、可以躲；旁邊有木箱）、機車庫（機車頭、工作台、工具箱）、修車工廠、員工宿舍、辦公室
   yard(ctx) {

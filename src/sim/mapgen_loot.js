@@ -17,7 +17,7 @@ import { stationBase, buildTrain, trainWindows } from './mapgen_train.js';
 
 export const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE, cargo: B.CRATE }; // 1.29.0 cargo：殘骸的貨物箱
 // 煤堆用 B.WALL（擋視線、擋子彈；B.ROCK 會被畫成石頭）。實心的擺設（擋視線、擋子彈）：貨車、貨櫃、運煤車、裝煤塔、廢鐵堆、警衛亭；家具看得穿
-const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs', 'locowreck', 'bogie', 'car', 'bus']); // 1.30.0 停著的車、公車 // 1.29.0 翻倒的車頭、轉向架 // logs：0.92 貯木站的原木堆
+const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs', 'locowreck', 'bogie', 'car', 'bus', 'boat', 'ferry', 'freighter', 'hull']); // 1.31.0 船 // 1.30.0 停著的車、公車 // 1.29.0 翻倒的車頭、轉向架 // logs：0.92 貯木站的原木堆
 
 // 這一站是哪一種搜刮站
 // 1.30.0 seg：第幾段（每一段有自己的搜刮站；第一段的跟以前一樣）
@@ -49,7 +49,7 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay
   buildTrain(map, lay);
   if (door) map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
   const rng = new Rng((seed + 5503) >>> 0);
-  const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [], traps: [] }; // 1.29.0 traps：殘骸躲著殭屍的車廂
+  const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [], traps: [], sea: [] }; // 1.29.0 traps：殘骸躲著殭屍的車廂；1.31.0 sea：海
   // 已經用掉的地方：車站、月台、火車、鐵軌（整排）、水塔
   const used = new Uint8Array(W * H);
   const take = (x0, y0, x1, y1) => {
@@ -83,6 +83,34 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay
 // ---------- 小工具 ----------
 
 // 1.30.0 整片地面（市區：柏油、水泥）
+// 1.31.0 海：y0 以南全部是深水（過不去，看得穿、子彈打得過去），岸邊那一排是碼頭（水泥）
+export function sea(ctx, y0) {
+  const { map, W, H, L } = ctx;
+  for (let y = y0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      map.setBlock(x, y, B.DEEP);
+      map.setFloor(x, y, F.WATER);
+    }
+  }
+  ctx.take(0, y0, W - 1, H - 1);
+  L.sea.push({ x0: 0, y0, x1: W - 1, y1: H - 1 });
+}
+// 1.31.0 船停在海上（實心；不檢查空地：海本來就佔掉了）
+export function boat(ctx, kind, x, y, w, h, dir = 0) {
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) ctx.map.setBlock(x + i, y + j, B.WALL);
+  ctx.L.props.push([kind, x, y, w, h, dir]);
+}
+// 1.31.0 碼頭（木棧道）：從岸邊伸進海裡，走得上去
+export function pier(ctx, x0, y0, x1, y1) {
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      ctx.map.setBlock(x, y, B.NONE);
+      ctx.map.setFloor(x, y, F.PLANK);
+    }
+  }
+  ctx.L.roads.push({ x0, y0, x1, y1, mat: 'pier' });
+}
+
 export function L_YARD(ctx, mat) {
   ctx.L.yards.push({ x0: 2, y0: TOP + 8, x1: ctx.W - 3, y1: ctx.H - 3, mat });
   // 地板也是水泥（小地圖、腳步聲跟著；不然還是田）
@@ -643,6 +671,64 @@ const SITES = {
     }
     road(ctx, 26, H - 14, W - 4, H - 8, 'asphalt');
     parkCars(ctx, 26, H - 14, W - 4, 7);
+  },
+  // 1.31.0 碼頭倉庫（海港線）：岸邊三、四座鐵皮大倉庫（一排一排的貨架、棧板、木箱、工具箱、武器箱）、堆高機、停著的貨車；南邊是海，碼頭邊停一艘漁船
+  warehouse(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'concrete');
+    sea(ctx, H - 16);
+    road(ctx, 19, TOP + 8, 23, H - 18, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 18);
+    for (const [x0, y0] of [[28, TOP + 10], [70, TOP + 10], [28, TOP + 32], [70, TOP + 32]]) {
+      const x1 = x0 + 34;
+      const y1 = y0 + 18;
+      if (!ctx.free(x0, y0, x1, y1)) continue;
+      building(ctx, x0, y0, x1, y1, 'steel', [[x0 + 16, y1], [x0 + 17, y1], [x0, y0 + 9]]);
+      const room = { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1 };
+      const from = [x0 + 16, y1 - 1];
+      for (const it of [{ kind: 'rack', w: 6, h: 1, center: true }, { kind: 'rack', w: 6, h: 1, center: true }, { kind: 'rack', w: 6, h: 1, center: true }, { kind: 'pallet', w: 2, h: 2 }, { kind: 'pallet', w: 2, h: 2 }, { kind: 'forklift', w: 2, h: 2 }, { box: 'crate' }, { box: 'crate' }, { box: 'crate' }, { box: 'toolbox' }, { box: rng.float() < 0.5 ? 'gunbox' : 'crate' }, { box: 'cabinet' }]) furnish(ctx, room, from, it);
+    }
+    for (let x = 30 + rng.int(0, 6); x < W - 12; x += rng.int(16, 22)) if (ctx.free(x, H - 20, x + 6, H - 18)) prop(ctx, 'truck', x, H - 20, 6, 3, rng.int(0, 1));
+    boat(ctx, 'boat', 40 + rng.int(0, 20), H - 13, 9, 4, rng.int(0, 2));
+  },
+  // 1.31.0 造船廠（海港線）：海邊挖進來的船塢（裡面一艘蓋到一半的船殼，實心）、兩旁的工廠（機器、工作台、工具箱多，鐵板多）、
+  //   鋼板堆（木箱）、辦公室（醫療櫃、武器箱）
+  shipyard(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'concrete');
+    sea(ctx, H - 12);
+    road(ctx, 19, TOP + 8, 23, H - 14, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 14);
+    // 船塢：從海往北挖進來一塊水，裡面停著船殼
+    const dx0 = 50;
+    const dx1 = 80;
+    const dy0 = TOP + 26;
+    for (let y = dy0; y < H - 12; y++) {
+      for (let x = dx0; x <= dx1; x++) {
+        ctx.map.setBlock(x, y, B.DEEP);
+        ctx.map.setFloor(x, y, F.WATER);
+      }
+    }
+    ctx.take(dx0 - 1, dy0 - 1, dx1 + 1, H - 1);
+    ctx.L.sea.push({ x0: dx0, y0: dy0, x1: dx1, y1: H - 13 });
+    boat(ctx, 'hull', dx0 + 4, dy0 + 4, 22, 9);
+    for (const [x0, y0, x1, y1] of [[26, TOP + 12, 46, TOP + 30], [86, TOP + 12, 112, TOP + 30], [86, TOP + 36, 112, TOP + 52]]) {
+      if (!ctx.free(x0, y0, x1, y1)) continue;
+      building(ctx, x0, y0, x1, y1, 'brick', [[Math.floor((x0 + x1) / 2), y1], [Math.floor((x0 + x1) / 2) + 1, y1], [x0, Math.floor((y0 + y1) / 2)]]);
+      const room = { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1 };
+      const from = [Math.floor((x0 + x1) / 2), y1 - 1];
+      for (const it of [{ kind: 'machine', w: 3, h: 2, center: true }, { kind: 'workbench', w: 3, h: 1 }, { kind: 'workbench', w: 3, h: 1 }, { kind: 'rack', w: 3, h: 1 }, { kind: 'drum', w: 1, h: 1 }, { box: 'toolbox' }, { box: 'toolbox' }, { box: 'toolbox' }, { box: 'crate' }, { box: 'crate', chance: 0.6 }]) furnish(ctx, room, from, it);
+    }
+    const office = { x0: 26, y0: TOP + 36, x1: 40, y1: TOP + 46 };
+    if (ctx.free(office.x0, office.y0, office.x1, office.y1)) {
+      building(ctx, office.x0, office.y0, office.x1, office.y1, 'concrete', [[33, office.y0]]);
+      for (const it of [{ kind: 'desk', w: 2, h: 1 }, { kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'medbox' }, { box: 'gunbox' }]) furnish(ctx, { x0: 27, y0: office.y0 + 1, x1: 39, y1: office.y1 - 1 }, [33, office.y0 + 1], it);
+    }
+    for (let k = 0; k < 6; k++) {
+      const x = rng.int(26, 46);
+      const y = rng.int(TOP + 50, H - 16);
+      if (ctx.free(x - 1, y - 1, x + 3, y + 2)) prop(ctx, k % 2 ? 'scrap' : 'pallet', x, y, 3, 2);
+    }
   },
   // 1.29.0 殘骸：出軌的列車倒在鐵軌南邊。一節一節生鏽的車廂（rust）照一條折來折去的線往東排（橫的、直的交錯），車頭翻倒在最前面；
   //   車廂的門都關著（只有兩頭的門：畫在橫的牆上），裡面是貨物箱（cargo）、工具箱、武器箱、醫療櫃；WRECK.trap 的車廂門後面躲著殭屍（L.traps）

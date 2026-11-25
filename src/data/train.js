@@ -272,7 +272,7 @@ export const TRADE = {
 
 // 1.25.0 鐵板（使用者 2026-11-23：車站的工具箱，工廠、調車場比較多；商人；獎勵關卡）：全隊的數量（run.steel），帶回車上就放下
 //   more：這幾種站的工具箱抽到鐵板的比重 × 幾（工廠是搜刮站、調車場是大站）
-export const STEEL = { more: { factory: 2, yard: 2 } };
+export const STEEL = { more: { factory: 2, yard: 2, shipyard: 3, docks: 2 } }; // 1.31.0 造船廠、貨櫃碼頭也多
 // 1.25.0 貴重品（使用者：只拿來跟商人換東西）：搜打撤的那幾樣，火車模式的商人用零件收（[一個幾個零件, 箱子裡抽到「貴重品」的時候的比重]）
 //   箱子的 'val'：從這裡抽一樣。放在背包裡（佔格子），商人站的「賣貴重品」一次賣掉同一種的全部
 export const TVAL = {
@@ -296,16 +296,20 @@ const SMALL = { w: 84, h: 60, time: 120 };
 const BIG = { w: 120, h: 90, time: 180, big: true };
 export const STATION_SITES = [
   // 1.30.0 seg：哪幾段會出現（第一段照舊；第二段市區線：街角小站、市場站、中央車站，還有縣城車站、調車場）
-  { id: 'halt', name: '鄉間小站', ...SMALL, seg: [1, 3], mats: { tape: 30, nail: 20, oil: 15, pipe: 10, battery: 10, chain: 5, blade: 5, spike: 5 } },
-  { id: 'signal', name: '號誌站', ...SMALL, seg: [1, 3], mats: { pipe: 30, spike: 30, nail: 15, tape: 10, chain: 10, oil: 5 } },
-  { id: 'lumber', name: '貯木站', ...SMALL, seg: [1, 3], mats: { blade: 30, nail: 20, chain: 15, oil: 15, tape: 10, pipe: 10 } },
-  { id: 'mining', name: '礦工村站', ...SMALL, seg: [1, 3], mats: { battery: 30, chain: 25, pipe: 15, oil: 15, spike: 10, nail: 5 } },
-  { id: 'town', name: '縣城車站', ...BIG, seg: [1, 2, 3], mats: { nail: 15, tape: 15, pipe: 15, chain: 10, blade: 10, battery: 15, oil: 10, spike: 10 } },
+  { id: 'halt', name: '鄉間小站', ...SMALL, seg: [1], mats: { tape: 30, nail: 20, oil: 15, pipe: 10, battery: 10, chain: 5, blade: 5, spike: 5 } },
+  { id: 'signal', name: '號誌站', ...SMALL, seg: [1], mats: { pipe: 30, spike: 30, nail: 15, tape: 10, chain: 10, oil: 5 } },
+  { id: 'lumber', name: '貯木站', ...SMALL, seg: [1], mats: { blade: 30, nail: 20, chain: 15, oil: 15, tape: 10, pipe: 10 } },
+  { id: 'mining', name: '礦工村站', ...SMALL, seg: [1], mats: { battery: 30, chain: 25, pipe: 15, oil: 15, spike: 10, nail: 5 } },
+  { id: 'town', name: '縣城車站', ...BIG, seg: [1, 2], mats: { nail: 15, tape: 15, pipe: 15, chain: 10, blade: 10, battery: 15, oil: 10, spike: 10 } },
   { id: 'yard', name: '調車場', ...BIG, seg: [1, 2, 3], mats: { pipe: 30, spike: 25, oil: 20, chain: 10, nail: 10, blade: 5 } },
   // 1.30.0 市區線（第二段）自己的車站
   { id: 'street', name: '街角小站', ...SMALL, seg: [2], mats: { tape: 25, battery: 25, nail: 15, pipe: 10, oil: 10, chain: 5, blade: 5, spike: 5 } },
   { id: 'market', name: '市場站', ...SMALL, seg: [2], mats: { tape: 25, nail: 20, blade: 15, oil: 15, battery: 10, pipe: 10, chain: 5 } },
   { id: 'central', name: '中央車站', ...BIG, seg: [2], mats: { battery: 20, tape: 20, nail: 15, pipe: 15, chain: 10, oil: 10, blade: 5, spike: 5 } },
+  // 1.31.0 海港線（第三段）自己的車站（南邊是海）
+  { id: 'fishery', name: '漁港站', ...SMALL, seg: [3], mats: { oil: 25, chain: 20, tape: 15, nail: 15, blade: 10, pipe: 10, spike: 5 } },
+  { id: 'ferry', name: '渡輪站', ...SMALL, seg: [3], mats: { tape: 20, battery: 20, chain: 15, oil: 15, pipe: 15, nail: 10, spike: 5 } },
+  { id: 'docks', name: '貨櫃碼頭', ...BIG, seg: [3], mats: { chain: 25, pipe: 20, oil: 20, spike: 15, nail: 10, blade: 5, battery: 5 } },
 ];
 // 車站的箱子（user：做武器的材料、一點零件、很少子彈；武器櫃有時候有近戰武器，沒有就是材料）
 //   一捆木板也算材料（做武器、補窗戶都用得到）。沒有藥、沒有煤袋
@@ -338,12 +342,14 @@ export const LOOT_STATION = { time: 180, whistle: 30, depart: 3, gap: [8, 3], ca
 //   箱子大概 35～50 個：150 秒搜不完，要選先搜哪裡（煤袋、木板一袋一格，背包滿了要跑回車上放）
 export const LOOT_MAP = { w: 120, h: 90 };
 export const LOOT_SITES = [
-  { id: 'village', name: '村子', seg: [1, 3] },
+  { id: 'village', name: '村子', seg: [1] },
   { id: 'factory', name: '工廠', seg: [1, 2, 3] },
-  { id: 'coal', name: '煤場', seg: [1, 3] },
+  { id: 'coal', name: '煤場', seg: [1] },
   { id: 'depot', name: '倉庫區', seg: [1, 2, 3] },
   { id: 'mall', name: '商店街', seg: [2] }, // 1.30.0 市區線
   { id: 'apartment', name: '公寓社區', seg: [2] }, // 1.30.0 市區線
+  { id: 'warehouse', name: '碼頭倉庫', seg: [3] }, // 1.31.0 海港線
+  { id: 'shipyard', name: '造船廠', seg: [3] }, // 1.31.0 海港線
 ];
 // 月台上的木箱（搜刮站的時候可以搜）
 export const LOOT_PLATFORM = [[44, 8, 'crate'], [45, 8, 'crate'], [44, 9, 'crate'], [3, 10, 'cabinet'], [48, 13, 'crate']];
