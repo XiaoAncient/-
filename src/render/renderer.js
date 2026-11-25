@@ -3,7 +3,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
-import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW } from '../data/train.js';
+import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE } from '../data/train.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
 import { locoOf } from '../data/trainmeta.js';
@@ -233,10 +233,18 @@ export class Renderer {
     const tunnel = inTunnel(world.zm?.train); // 1.10.0 隧道裡跟晚上一樣
     const night = Boolean(world.zm?.train?.station?.night) || tunnel; // 0.93.3 火車模式的晚上：隊友照得到的地方
     const mates = night && !world.mirror && !world.mates?.length ? world.players.filter((o) => o !== me && !o.dead && !o.result).map((o) => ({ id: o.id, x: o.x, y: o.y, angle: o.angle })) : world.mates;
-    if (!mates?.length || (!share && !night && !inSewer(world, px, py))) return null;
+    // 1.27.0 火車模式的探照燈（亮著的：沒壞、沒關）：晚上、隧道裡照得到的地方
+    const beams = night ? (world.zm?.turrets ?? []).filter((k) => k.train && k.kind === 'lamp' && !k.broken && !k.off) : [];
+    if ((!mates?.length && !beams.length) || (!share && !night && !inSewer(world, px, py))) return null;
     const list = [];
     let far = 0;
-    for (const m of mates) {
+    for (const k of beams) {
+      const d = Math.hypot(k.x - px, k.y - py);
+      if (d - TLAMP.range > MATE_FAR || !this.onScreen(k.x, k.y, TLAMP.range)) continue;
+      far = Math.max(far, Math.min(MATE_FAR, d + TLAMP.range));
+      list.push({ id: `lamp${k.id}`, x: k.x, y: k.y, angle: k.angle, range: TLAMP.range, half: TLAMP.half });
+    }
+    for (const m of mates ?? []) {
       if (m.id === me?.id) continue;
       if (night) {
         // 隊友在晚上看得到的範圍（拿著火把照得遠一點），自己這裡沒被牆擋住就看得到
@@ -591,6 +599,7 @@ export class Renderer {
     this.drawExtracts(ox, oy);
     this.drawZombieBits(ox, oy);
     if (world.zm?.train && this.trainArt) this.drawWindowUpgrades(ox, oy); // 0.97 機廠升級過的窗戶
+    if (world.zm?.train) this.drawSpikes(ox, oy); // 1.27.0 窗外的尖刺護欄
     if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, false); // 1.16.0 眼尖：空的箱子變暗（叉畫在黑暗上面）
     this.drawHeistBits(ox, oy); // 搶劫模式（0.64）：車旁邊、地上的袋子、鑽頭、部署物、子彈盒、門禁卡
     this.drawFires(ox, oy); // 汽油彈的火：地面上（角色站在火裡；看不到的地方被黑暗蓋住）
@@ -2230,6 +2239,35 @@ export class Renderer {
     ctx.restore();
   }
 
+  // 1.27.0 窗外的尖刺護欄：窗戶外面那一格畫一排往外的鐵刺（快磨壞了變紅）
+  drawSpikes(ox, oy) {
+    const sp = this.world.zm.train.run?.spikes;
+    if (!sp?.some((v) => v > 0)) return;
+    const ctx = this.ctx;
+    for (const w of this.world.zm.windows) {
+      const left = (sp[w.wi] ?? 0) / TSPIKE.hp;
+      if (left <= 0) continue;
+      const cx = (w.x + 0.5 + w.dx * 0.85) * TILE - ox;
+      const cy = (w.y + 0.5 + w.dy * 0.85) * TILE - oy;
+      if (cx < -TILE || cy < -TILE || cx > VIEW_W + TILE || cy > VIEW_H + TILE) continue;
+      const tx = -w.dy; // 沿著牆的方向
+      const ty = w.dx;
+      ctx.fillStyle = 'rgba(40,36,30,0.85)';
+      ctx.fillRect(Math.round(cx - Math.abs(tx) * 7 - Math.abs(w.dx) * 1), Math.round(cy - Math.abs(ty) * 7 - Math.abs(w.dy) * 1), Math.abs(tx) * 14 + Math.abs(w.dx) * 2 + 1, Math.abs(ty) * 14 + Math.abs(w.dy) * 2 + 1);
+      ctx.fillStyle = left < TSPIKE.low ? '#e0846a' : '#dfe3e6';
+      for (let i = -2; i <= 2; i++) {
+        const bx = cx + tx * i * 3;
+        const by = cy + ty * i * 3;
+        ctx.beginPath();
+        ctx.moveTo(bx - tx * 1.2, by - ty * 1.2);
+        ctx.lineTo(bx + tx * 1.2, by + ty * 1.2);
+        ctx.lineTo(bx + w.dx * 7, by + w.dy * 7);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
   drawWindowUpgrades(ox, oy) {
     const lvs = this.world.zm.train.run?.winLv;
     if (!lvs?.some((v) => v > 0)) return;
@@ -3316,9 +3354,10 @@ export class Renderer {
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-      ctx.strokeText('停火', 0, -13);
+      const off = k.kind === 'lamp' ? '關掉' : '停火'; // 1.27.0 探照燈
+      ctx.strokeText(off, 0, -13);
       ctx.fillStyle = '#d8c890';
-      ctx.fillText('停火', 0, -13);
+      ctx.fillText(off, 0, -13);
     }
     const frac = Math.max(0, Math.min(1, k.hp / turretMaxHp(k)));
     ctx.strokeStyle = frac < 0.3 ? 'rgba(255,90,70,0.85)' : 'rgba(140,220,150,0.6)';
@@ -3347,6 +3386,30 @@ export class Renderer {
       return;
     }
     ctx.rotate(k.angle);
+    if (k.kind === 'lamp') {
+      // 1.27.0 探照燈：亮著的時候往前一道淡淡的光（晚上照到的地方另外算），燈頭是一個大圓燈罩
+      if (!k.off) {
+        const len = TLAMP.range * TILE;
+        const g = ctx.createLinearGradient(0, 0, len, 0);
+        g.addColorStop(0, 'rgba(255,244,190,0.16)');
+        g.addColorStop(1, 'rgba(255,244,190,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(4, 0);
+        ctx.lineTo(len, Math.tan(TLAMP.half) * len);
+        ctx.lineTo(len, -Math.tan(TLAMP.half) * len);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = '#3a3e44';
+      ctx.fillRect(-4, -3, 5, 6);
+      ctx.fillStyle = '#5a6068';
+      ctx.fillRect(0, -5, 4, 10);
+      ctx.fillStyle = k.off ? '#6a6450' : '#fff2b0';
+      ctx.fillRect(4, -4, 2, 8);
+      ctx.restore();
+      return;
+    }
     if (k.kind === 'shot') {
       // 1.26.0 火車模式的霰彈塔：矮胖的機身、兩根粗短的槍管
       ctx.fillStyle = '#4a3e30';

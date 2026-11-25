@@ -3,9 +3,10 @@
 //   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
 //     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
 //   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級（1.15.0 Lv5：自己裝，trainTurretAuto）
-import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME } from '../data/train.js';
+import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE } from '../data/train.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
+import { dealDamage } from './combat.js';
 
 // slot：第幾座（0 平車上的、1 裝甲車廂的，0.99）
 export function trainTurret(world, slot = 0) {
@@ -21,7 +22,7 @@ export function placeTrainTurret(world, t, slot = 0) {
   const kind = TKINDS.includes(t.kind) ? t.kind : 'mg'; // 1.26.0 霰彈塔、火焰塔
   const k = {
     id: zm.turretSeq++, owner: -1, train: true, slot, kind, x: S.x, y: S.y, angle: 0, hp, broken: hp <= 0, cd: 0.6, hitT: -1,
-    level: turretLevel({ level: t.lv }), ammo: kind === 'flame' ? 0 : Math.max(0, Math.min(TTURRET.cap, Math.round(t.ammo ?? 0))), off: t.off === true, // 1.12.0 off：關掉了（不開火）
+    level: kind === 'lamp' ? 1 : turretLevel({ level: t.lv }), ammo: kind === 'flame' || kind === 'lamp' ? 0 : Math.max(0, Math.min(TTURRET.cap, Math.round(t.ammo ?? 0))), off: t.off === true, // 1.12.0 off：關掉了（不開火）
     ...(kind === 'flame' ? { fuel: Math.max(0, Math.min(FLAME.fuel, Number.isFinite(t.fuel) ? t.fuel : 0)), tickT: 0, firing: false } : {}), // 1.26.0 火焰塔：燃料罐（秒）
   };
   zm.turrets.push(k);
@@ -47,6 +48,7 @@ export function turretAction(world, slot = 0) {
   const k = trainTurret(world, slot);
   if (!k) return { act: 'build', cost: TBUILD[turretPlan(world, slot)], tk: turretPlan(world, slot) }; // 1.26.0 照 B 選的種類
   if (k.broken) return { act: 'fix', cost: TTURRET.fix, tk: k.kind };
+  if (k.kind === 'lamp') return { act: 'max', cost: 0, tk: k.kind }; // 1.27.0 探照燈：不用子彈、不能升級
   if (k.kind === 'flame') {
     if ((k.fuel ?? 0) < FLAME.fuel * TFLAME.low && (run.fuel ?? 0) >= TFLAME.fuel) return { act: 'fuel', cost: 0, tk: k.kind }; // 1.26.0 火焰塔：燒火車的燃料
   } else if ((k.ammo ?? 0) <= TTURRET.cap - TTURRET.box && run.tammo > 0) return { act: 'load', cost: 0, tk: k.kind };
@@ -66,6 +68,7 @@ export function trainTurretUse(world, p, slot = 0) {
   const name = TKIND_NAME[a.tk] ?? '砲塔';
   if (a.act === 'max') {
     const k = trainTurret(world, slot);
+    if (k.kind === 'lamp') return say('探照燈不用子彈，也不能升級'), false; // 1.27.0
     if (k.kind === 'flame') return say((k.fuel ?? 0) >= FLAME.fuel * TFLAME.low ? '火焰塔已經是最高級了（燃料罐還有一半以上）' : '火焰塔已經是最高級了（全隊沒有燃料可以加）'), false; // 1.26.0
     return say((k.ammo ?? 0) >= TTURRET.cap ? `${name}已經是最高級、子彈也是滿的` : `${name}已經是最高級了（沒有砲塔彈藥箱可以裝）`), false;
   }
@@ -101,11 +104,72 @@ export function trainTurretUse(world, p, slot = 0) {
   return true;
 }
 
+// ---------- 1.27.0 尖刺護欄（窗外的陷阱；run.spikes[wi] = 還剩多少，0：沒有） ----------
+
+export function spikeAt(world, wi) {
+  return Math.max(0, world.zm?.train?.run?.spikes?.[wi] ?? 0);
+}
+
+// 站在窗戶旁邊（TSPIKE.reach 格內，最近的那一扇）：B 這一下會做什麼。null：旁邊沒有窗戶
+//   { act: 'new'（裝）| 'renew'（剩不到一半：換新的）| 'ok'（還好好的）, w, left（剩幾成） }
+export function spikeAction(world, p) {
+  const zm = world.zm;
+  if (!zm?.train) return null;
+  let w = null;
+  let bd = TSPIKE.reach;
+  for (const q of zm.windows) {
+    const d = Math.hypot(q.x + 0.5 - p.x, q.y + 0.5 - p.y);
+    if (d < bd) {
+      bd = d;
+      w = q;
+    }
+  }
+  if (!w) return null;
+  const left = spikeAt(world, w.wi) / TSPIKE.hp;
+  return { act: left <= 0 ? 'new' : left < TSPIKE.low ? 'renew' : 'ok', w, left };
+}
+
+export function trainSpikeUse(world, p) {
+  const zm = world.zm;
+  const run = zm?.train?.run;
+  const a = spikeAction(world, p);
+  if (!run || !a) return false;
+  const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
+  if (a.act === 'ok') return say(`這扇窗外的尖刺護欄還好好的（還剩 ${Math.round(a.left * 100)}%）`), false;
+  if ((run.parts ?? 0) < TSPIKE.cost) return say(`尖刺護欄要 ${TSPIKE.cost} 個零件（全隊有 ${run.parts ?? 0} 個）`), false;
+  run.parts -= TSPIKE.cost;
+  run.spikes = [...(run.spikes ?? [])];
+  while (run.spikes.length <= a.w.wi) run.spikes.push(0);
+  run.spikes[a.w.wi] = TSPIKE.hp;
+  world.events.push({ type: 'tspike', by: p.id, wi: a.w.wi, renew: a.act === 'renew', x: a.w.x + 0.5, y: a.w.y + 0.5 });
+  return true;
+}
+
+// 窗外拆窗戶的殭屍被刺到（zombies.js 的 tear 呼叫）：每 TSPIKE.tick 秒扣一次；護欄跟著磨損，磨完就壞了
+export function spikeTick(world, e, w, dt) {
+  const run = world.zm?.train?.run;
+  const left = spikeAt(world, w.wi);
+  if (!run || left <= 0) return;
+  e.spikeT = (e.spikeT ?? 0) + dt;
+  if (e.spikeT < TSPIKE.tick) return;
+  e.spikeT = 0;
+  const d = Math.min(left, TSPIKE.dps * TSPIKE.tick * (e.zboss ? TSPIKE.boss : 1));
+  run.spikes = [...run.spikes];
+  run.spikes[w.wi] = left - d;
+  dealDamage(world, e, d, SPIKE_SRC, SPIKE_DEF, { bleed: 0 });
+  if (run.spikes[w.wi] <= 0) {
+    run.spikes[w.wi] = 0;
+    world.events.push({ type: 'tspikeBreak', wi: w.wi, x: w.x + 0.5, y: w.y + 0.5 });
+  }
+}
+const SPIKE_DEF = { name: '尖刺護欄', rarity: 'common' };
+const SPIKE_SRC = { id: -1, kind: 'trap', name: '尖刺護欄', turret: true }; // 算砲塔打死的（掉東西、不算誰的擊殺）
+
 // 1.15.0 使用者：升到最滿（Lv5）的砲塔：打完一箱（砲塔裡空出一箱的位置，跟按 E 裝一樣）自己從全隊的砲塔彈藥箱裝下一箱，不用按 E
 //   沒有彈藥箱就不裝；壞了不裝（修好了再裝）
 export function trainTurretAuto(world, k) {
   const run = world.zm?.train?.run;
-  if (!run || !k?.train || k.kind === 'flame' || k.broken || turretLevel(k) < TURRET_MAX_LV) return false; // 1.26.0 火焰塔不會自己加燃料
+  if (!run || !k?.train || k.kind === 'flame' || k.kind === 'lamp' || k.broken || turretLevel(k) < TURRET_MAX_LV) return false; // 1.26.0 火焰塔不會自己加燃料；1.27.0 探照燈不用子彈
   if ((k.ammo ?? 0) > TTURRET.cap - TTURRET.box || !(run.tammo > 0)) return false;
   run.tammo--;
   k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
@@ -131,7 +195,7 @@ export function trainTurretSwitch(world, p) {
     // 1.26.0 旁邊是空的砲塔座：換要蓋哪一種（機槍塔 → 霰彈塔 → 火焰塔）
     const spots = turretSpots(layOf(world));
     const slot = spots.findIndex((s, i) => !trainTurret(world, i) && Math.hypot(s.x - p.x, s.y - p.y) <= TTURRET.switchRange);
-    if (slot < 0) return false;
+    if (slot < 0) return trainSpikeUse(world, p); // 1.27.0 旁邊是窗戶：裝尖刺護欄
     const T = zm.train;
     const next = TKINDS[(TKINDS.indexOf(turretPlan(world, slot)) + 1) % TKINDS.length];
     T.plan = [...(T.plan ?? [])];

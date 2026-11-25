@@ -13,7 +13,7 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS, FLAME } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -518,7 +518,9 @@ export class Hud {
       const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
       const name = TKIND_NAME[TKINDS[ev.k]] ?? '砲塔'; // 1.26.0 霰彈塔、火焰塔
       this.toast([`${who}蓋好了${name}（Lv1）`, `${who}修好了${name}`, `${who}幫${name}裝了一箱子彈`, `${who}把${name}升到 Lv${ev.lv}`, `${name}打完一箱，自己裝上了下一箱`, `${who}幫火焰塔加滿了燃料（全隊燃料 -${TFLAME.fuel}）`][ev.what] ?? '', '#9ad08a', 2.5);
-    } else if (ev.type === 'tplan' && TKINDS[ev.k]) this.toast(`砲塔座：按 E 會蓋${TKIND_NAME[TKINDS[ev.k]]}（${TBUILD[TKINDS[ev.k]]} 個零件；B 再換一種）`, '#f0c070', 2.5); // 1.26.0
+    } else if (ev.type === 'tspike') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在窗外${ev.renew ? '換了新的' : '裝了'}尖刺護欄（零件 -${TSPIKE.cost}）：殭屍拆窗戶的時候會被刺到`, '#9ad08a', 2.5); // 1.27.0
+    else if (ev.type === 'tspikeBreak') this.toast('有一扇窗外的尖刺護欄磨壞了（站在窗邊按 B 再裝一個）', '#ff9a70', 2.5); // 1.27.0
+    else if (ev.type === 'tplan' && TKINDS[ev.k]) this.toast(`砲塔座：按 E 會蓋${TKIND_NAME[TKINDS[ev.k]]}（${TBUILD[TKINDS[ev.k]]} 個零件；B 再換一種）`, '#f0c070', 2.5); // 1.26.0
     else if (ev.type === 'tturretDry') this.toast('砲塔沒子彈了：有砲塔彈藥箱的話站在旁邊按 E 裝', '#ff9a70', 3);
     else if (ev.type === 'tgear') { // 0.78 換檔
       const g = DRIVE.gears[ev.g];
@@ -1391,12 +1393,20 @@ export function promptText(target, world) {
       : target.act === 'fix' ? `E　修好${name}：${target.cost} 個零件${have}`
         : target.act === 'load' ? `E　裝一箱砲塔子彈（${name}裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`
           : target.act === 'fuel' ? `E　火焰塔加滿燃料：全隊燃料 -${TFLAME.fuel}（現在 ${target.teamFuel}）　${left}`
+            : target.tk === 'lamp' ? '探照燈：照到的殭屍走得慢、隱形屍現形，晚上照得到一大塊（不用子彈、不能升級）' // 1.27.0
             : target.act === 'up' ? `E　${name}升到 Lv${target.lv + 1}${target.lv + 1 >= 5 && !flame ? '（最高：打完一箱自己裝下一箱）' : ''}：${target.cost} 個零件${have}　${left}`
               : `${name} Lv${target.lv}（最高）　${left}${flame ? '（燃料剩一半以下按 E 加滿）' : target.tammo ? '（打完一箱自己裝下一箱）' : '（沒有砲塔彈藥箱）'}`;
-    if (target.built) text += target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關
+    if (target.built) text += target.tk === 'lamp' ? (target.off ? '　B 打開（現在關著）' : '　B 關掉') : target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關；1.27.0 探照燈
     if (target.slot === 1) text = `裝甲車廂：${text}`; // 0.99
   } else if (target.kind === 'tbench') text = 'E　工作台：做近戰武器、繃帶、汽油彈，幫近戰武器加詞條'; // 0.79（0.89 打開製作畫面）
-  else if (target.kind === 'zwindow' && world?.zm?.train) text = target.boards >= 6 ? '' : world.zm.train.wood > 0 ? `按住 E　${target.steel ? '補鐵門（一片用一塊木板）' : '釘一片木板'}（${target.boards}/6 片；全隊還有 ${world.zm.train.wood} 塊）` : `木板用完了（${target.boards}/6 片）`; // 0.76 火車模式；0.96 駕駛室的鐵門
+  else if (target.kind === 'zwindow' && world?.zm?.train) {
+    text = target.boards >= 6 ? '' : world.zm.train.wood > 0 ? `按住 E　${target.steel ? '補鐵門（一片用一塊木板）' : '釘一片木板'}（${target.boards}/6 片；全隊還有 ${world.zm.train.wood} 塊）` : `木板用完了（${target.boards}/6 片）`; // 0.76 火車模式；0.96 駕駛室的鐵門
+    // 1.27.0 窗外的尖刺護欄（B）
+    const sp = target.spikeAct === 'new' ? `B　窗外裝尖刺護欄（${TSPIKE.cost} 個零件，全隊有 ${target.parts ?? 0} 個）`
+      : target.spikeAct === 'renew' ? `B　尖刺護欄快磨壞了（${Math.round((target.spike ?? 0) * 100)}%）：換新的（${TSPIKE.cost} 個零件）`
+        : target.spike > 0 ? `窗外有尖刺護欄（${Math.round(target.spike * 100)}%）` : '';
+    text = [text, sp].filter(Boolean).join('　');
+  }
   else if (target.kind === 'zwindow') text = target.boards < 6 ? `按住 E　修窗戶（${target.boards}/6 片木板）` : '';
   else if (target.kind === 'zbuy') text = target.has ? `E　補子彈：${WEAPONS[target.weapon].name}（${target.price} 分）` : `E　買 ${WEAPONS[target.weapon].name}（${target.price} 分）`;
   else if (target.kind === 'zdoor') text = `E　打開門，往${target.area}（${target.price} 分）`;

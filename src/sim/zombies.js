@@ -30,7 +30,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE } from '../data/train.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
@@ -38,7 +38,7 @@ import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js'
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
-import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto } from './trainbuild.js';
+import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeAt, spikeAction } from './trainbuild.js';
 import { talentTick, talentKill } from './traintalent.js';
 import { startRaid, raidTick, raidersLeft } from './trainraid.js';
 import { tradeState } from './traintrade.js';
@@ -1970,7 +1970,7 @@ export function updateZombie(world, e, dt) {
     return;
   }
   if (def.cloak) e.cloaked = cloaked(world, e, def);
-  e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? e.zslowMul ?? FLAME.slow.mul : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢（Boss 少一點）
+  e.speed = (e.baseSpeed ?? e.speed) * (e.rushUntil > world.time ? RUSH : 1) * (e.zslowUntil > world.time ? e.zslowMul ?? FLAME.slow.mul : 1) * (e.lampUntil > world.time ? (e.zboss || e.ot ? TLAMP.boss : TLAMP.slow) : 1); // 尖叫者叫過：跑得更快；被火焰塔燒到：變慢（Boss 少一點）；1.27.0 被探照燈照到：走得慢
   if (e.blind && blindZombie(world, e, dt)) return; // 0.91 火車模式：看不到、聽聲音的殭屍（追人的時候交給下面）
   if (e.zstate === 'in') {
     const dec = e.zboss ? null : decoyNear(world, e); // Boss 不理誘餌娃娃
@@ -2089,6 +2089,10 @@ function tear(world, e, def, w, d, dt) {
   }
   const n = boardsAt(world.map.getBlock(w.x, w.y));
   if (n > 0) {
+    if (zm.train) {
+      spikeTick(world, e, w, dt); // 1.27.0 窗外的尖刺護欄：拆窗戶的時候被刺到
+      if (e.dead) return;
+    }
     e.tearT += dt;
     if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.97 機廠升級過的窗戶（鐵網、鋼板）；1.12.0 駕駛室的鐵門拿掉了
       e.tearT = 0;
@@ -2315,7 +2319,7 @@ function grab(world, e, def, t, dt) {
 
 // 隱形屍：現在看不看得見（被打到之後一下子、撲咬的時候、爬窗戶的時候現形）
 function cloaked(world, e, def) {
-  if (e.bite || e.tbite || e.zstate === 'climb') return false;
+  if (e.bite || e.tbite || e.zstate === 'climb' || e.lampUntil > world.time) return false; // 1.27.0 探照燈照到：現形
   return !((e.lastHitTime ?? -1) >= 0 && world.time - e.lastHitTime < def.cloak.reveal);
 }
 
@@ -2582,8 +2586,12 @@ function updateTurrets(world, dt) {
     }
     if (k.broken) continue;
     if (k.train) trainTurretAuto(world, k); // 1.15.0 使用者：Lv5 的砲塔打完一箱自己裝下一箱
-    if (k.train && k.kind !== 'flame' && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料
+    if (k.train && (k.kind === 'mg' || k.kind === 'shot') && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料；1.27.0 探照燈不用子彈
     if (k.train && k.off) continue; // 1.12.0 關掉了（B）：不開火
+    if (k.kind === 'lamp') { // 1.27.0 探照燈（B 關掉的時候不亮：上面的 off 已經跳過）
+      updateSearchlight(world, k, dt);
+      continue;
+    }
     if (k.kind === 'flame') {
       updateFlame(world, k, owner, dt);
       continue;
@@ -2694,6 +2702,34 @@ function fireTurret(world, k, owner) {
     // 靜音回合：殭屍聽得到機槍塔的槍聲（每 0.5 秒算一次）
     k.noiseT = world.time;
     emitNoise(world, k.x, k.y, 40, 'gun', owner?.id ?? -1).turret = true;
+  }
+}
+
+// 1.27.0 探照燈：轉向最近的殭屍（沒有就慢慢掃），照到的走得慢、隱形屍現形（e.lampUntil；晚上看得到是畫面的事）
+function updateSearchlight(world, k, dt) {
+  let best = null;
+  let bd = TLAMP.range;
+  for (const e of world.entities) {
+    if (!(e.horde || e.traid) || e.dead || e.despawn || (e.horde && unaware(e))) continue;
+    const d = Math.hypot(e.x - k.x, e.y - k.y);
+    if (d < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
+      bd = d;
+      best = e;
+    }
+  }
+  if (best) {
+    const diff = angleDiff(Math.atan2(best.y - k.y, best.x - k.x), k.angle);
+    const step = TLAMP.turn * dt;
+    k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
+  } else k.angle += TLAMP.sweep * dt;
+  k.angle = Math.atan2(Math.sin(k.angle), Math.cos(k.angle));
+  for (const e of world.entities) {
+    if (!e.horde || e.dead || e.despawn) continue;
+    const d = Math.hypot(e.x - k.x, e.y - k.y);
+    if (d > TLAMP.range + (e.radius ?? 0.3)) continue;
+    if (d > 0.5 && Math.abs(angleDiff(Math.atan2(e.y - k.y, e.x - k.x), k.angle)) > TLAMP.half) continue;
+    if (!lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
+    e.lampUntil = world.time + 0.25;
   }
 }
 
@@ -3096,7 +3132,11 @@ export function zombieTargetAt(world, p, x, y, b) {
     if (x >= C.x && x < C.x + C.w && y >= C.y && y < C.y + C.h) return { kind: 'trwd', x, y, open: zm.train.rwd.open, k: zm.train.rwd.k };
   }
   if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) && !locoOf(zm.train.run).plow }; // 0.78 火車模式：換檔的拉桿（1.1.0 破障車頭：屍潮也能換）
-  if (b >= B.BOARDS_0 && b <= B.BOARDS_6) return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0, steel: Boolean(zm?.train && zm.windows.some((w) => w.steel && w.x === x && w.y === y)) }; // 0.96 steel：駕駛室的鐵門
+  if (b >= B.BOARDS_0 && b <= B.BOARDS_6) {
+    const w = zm?.train ? zm.windows.find((q) => q.x === x && q.y === y) : null;
+    const sp = w && p ? spikeAction(world, p) : null; // 1.27.0 尖刺護欄（B）
+    return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0, steel: Boolean(w?.steel), ...(w ? { spike: spikeAt(world, w.wi) / TSPIKE.hp, ...(sp?.w === w ? { spikeAct: sp.act } : {}), parts: zm.train.run.parts ?? 0 } : {}) }; // 0.96 steel：駕駛室的鐵門
+  }
   if (b === B.WALLBUY) {
     const i = WALL_BUYS.findIndex((g) => g.x === x && g.y === y);
     if (i < 0) return null;

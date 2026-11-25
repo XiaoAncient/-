@@ -1,5 +1,5 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
-import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS } from '../data/train.js';
+import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
 import { START_EVENT, START_BONUS, TRAIN_EVENTS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
@@ -588,6 +588,7 @@ function applyZombies(world, z) {
     if (T.rwd && (z.tn[24] === 0 || z.tn[24] === 1)) T.rwd.open = z.tn[24] === 1; // 1.8.0 獎勵關卡：打開了沒
     // 1.19.0 人類敵人：哪一群、還剩幾個、來了幾個、來了沒
     if (Array.isArray(z.tn[26])) T.plan = z.tn[26].slice(0, 4).map((i) => TKINDS[int(i, 0)] ?? 'mg'); // 1.26.0 空的砲塔座會蓋哪一種
+    if (Array.isArray(z.tn[27])) T.run.spikes = z.tn[27].slice(0, 24).map((v) => (Math.max(0, Math.min(100, int(v, 0))) / 100) * TSPIKE.hp); // 1.27.0 尖刺護欄
     const rv = z.tn[25];
     const rk = Array.isArray(rv) ? RAID_KINDS[int(rv[0], -1)] : undefined;
     T.raid = rk ? { k: rk, left: Math.max(0, Math.min(20, int(rv[1], 0))), n: Math.max(0, Math.min(20, int(rv[2], 0))), on: rv[3] === 1, mix: rv[4] === 1 } : null; // 1.20.0 mix
@@ -647,8 +648,8 @@ function applyZombies(world, z) {
     const flame = k[7] === 1;
     const pct = (i) => Math.max(0, Math.min(100, num(k[i], 100))) / 100;
     return {
-      // 1.26.0 kind 2：火車模式的霰彈塔
-      id: k[0], kind: flame ? 'flame' : k[7] === 2 ? 'shot' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
+      // 1.26.0 kind 2：火車模式的霰彈塔；1.27.0 3：探照燈
+      id: k[0], kind: flame ? 'flame' : k[7] === 2 ? 'shot' : k[7] === 3 ? 'lamp' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
       fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1, level: turretLevel({ level: k[10] }),
       // 0.80 火車模式：平車上的砲塔（大家的，誰放的是 -1）、砲塔裡的子彈（tn[12]）
       ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: k[11] === 1 ? 1 : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : zm.train.turretAmmo) ?? 0, off: k[12] === 1 } : {}), // 0.99 slot 1：裝甲車廂的；1.12.0 off：關掉了

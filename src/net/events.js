@@ -160,7 +160,9 @@ const S = {
   tbuy: { id: 'id', k: 'n' }, // 火車模式（0.81）：跟商人買了第 k 種
   tsell: { id: 'id', k: 'n', n: 'n', parts: 'n' }, // 1.25.0 賣了幾個第 k 種貴重品（TVAL_IDS），換到幾個零件
   tbuild: { what: 'n', lv: 'n', by: 'id', x: 'pos', y: 'pos', k: 'n' }, // 1.26.0 k：哪一種（TKINDS）；what 5：火焰塔加滿燃料
-  tplan: { slot: 'n', k: 'n', by: 'id', x: 'pos', y: 'pos' }, // 1.26.0 空的砲塔座換成要蓋第 k 種（B） // 火車模式（0.80）：砲塔 0 蓋好、1 修好、2 裝了一箱子彈、3 升級、4 自己裝了一箱（1.15.0 Lv5，by -1）
+  tplan: { slot: 'n', k: 'n', by: 'id', x: 'pos', y: 'pos' }, // 1.26.0 空的砲塔座換成要蓋第 k 種（B）
+  tspike: { by: 'id', wi: 'n', renew: 'bool', x: 'pos', y: 'pos' }, // 1.27.0 誰在第 wi 扇窗外裝了尖刺護欄（renew：換新的）
+  tspikeBreak: { wi: 'n', x: 'pos', y: 'pos' }, // 1.27.0 尖刺護欄磨壞了 // 火車模式（0.80）：砲塔 0 蓋好、1 修好、2 裝了一箱子彈、3 升級、4 自己裝了一箱（1.15.0 Lv5，by -1）
   tturretDry: { x: 'pos', y: 'pos' }, // 火車模式（0.80）：砲塔沒子彈了
   tcraft: { id: 'id', r: 'n' }, // 火車模式（0.79）：工作台做了一個簡易繃帶（0.89：r 第幾個配方，data/trainmelee.js 的 RECIPES）
   taffix: { id: 'id', k: 'n', off: 'bool' }, // 火車模式（0.89）：工作台幫手上的近戰武器加了（off：拿掉了）第 k 種詞條（TAFFIX_KEYS）

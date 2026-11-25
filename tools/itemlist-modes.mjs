@@ -8,7 +8,7 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
-  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME,
+  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME, TLAMP, TSPIKE,
 } from '../src/data/train.js';
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
@@ -286,10 +286,12 @@ export function buildTrain() {
     [TKIND_NAME.mg, `${TBUILD.mg} 零件`, `${TURRET.range} 格`, `一發 ${TTURRET.dmg}，每分鐘 ${TURRET.rpm} 發`, `砲塔彈藥箱：一箱 ${TTURRET.box} 發，最多裝 ${TTURRET.cap} 發；Lv${TURRET_MAX_LV} 打完一箱自己裝下一箱`],
     [TKIND_NAME.shot, `${TBUILD.shot} 零件`, `${TSHOT.range} 格（近）`, `一槍 ${TSHOT.pellets} 顆 × ${TSHOT.dmg}，散開 ${TSHOT.spread} 度，每分鐘 ${TSHOT.rpm} 槍`, `砲塔彈藥箱，一槍用 ${TSHOT.ammo} 發（一箱 ${TTURRET.box / TSHOT.ammo} 槍）；Lv${TURRET_MAX_LV} 一樣自己裝`],
     [TKIND_NAME.flame, `${TBUILD.flame} 零件`, `${FLAME.range} 格（扇形，左右各 ${FLAME.cone} 度）`, `每 ${FLAME.tick} 秒燒一次 ${Math.round(TZ.hp * FLAME.dmg * 10) / 10}，著火 ${FLAME.burn.t} 秒（每秒 ${Math.round(TZ.hp * FLAME.burn.dps * 10) / 10}）、變慢 ${FLAME.slow.t} 秒`, `燃料罐 ${FLAME.fuel} 秒（噴火的時候才用）：剩不到 ${pct(TFLAME.low)} 按 E 加滿，全隊燃料 −${TFLAME.fuel}；蓋好的時候全隊燃料 ${TFLAME.keep} 以上順便加滿；不會自己加`],
+    [TKIND_NAME.lamp, `${TBUILD.lamp} 零件`, `${TLAMP.range} 格（左右各 ${Math.round((TLAMP.half * 180) / Math.PI)} 度）`, `不打人：轉向最近的殭屍（沒有就慢慢掃）；照到的走得慢 ×${TLAMP.slow}（Boss ×${TLAMP.boss}）、隱形屍現形；晚上、隧道裡照得到的地方看得見`, '不用子彈，不能升級（B 關掉就不照）'],
   ]));
   L.push('');
   L.push(table(['等級', '升到這一級', '機槍一發', '霰彈一顆', '射速（火焰塔：多久燒一次）', '轉速'], TURRET_LV.dmg.map((d, i) => [`Lv${i + 1}`, i ? `${TTURRET.up[i - 1]} 零件` : '蓋好', Math.round(TTURRET.dmg * d * 100) / 100, Math.round(TSHOT.dmg * d * 100) / 100, `×${TURRET_LV.rate[i]}`, `×${TURRET_LV.turn[i]}`])));
   L.push('', '火焰塔的傷害、著火也乘「機槍一發」那一欄的倍率。');
+  L.push('', `**尖刺護欄**（陷阱）：站在窗戶旁邊（車廂裡面）按 B 裝在窗外，${TSPIKE.cost} 個零件。殭屍在窗外拆窗戶的時候每秒扣 ${TSPIKE.dps}（Boss 一半），刺死的算砲塔打死的（照樣掉東西）；每扣一點護欄就磨損一點，總共 ${TSPIKE.hp} 點，磨完就壞了。剩不到 ${pct(TSPIKE.low)} 按 B 換新的（照樣 ${TSPIKE.cost} 個零件）。每一扇窗一個，跟著火車到下一站。`);
 
   // 2026-11-24 使用者：火車清單也要有車頭的種類和作用、乘客（倖存者）的功用
   h2(`車頭（${Object.keys(LOCOS).length}）`);
