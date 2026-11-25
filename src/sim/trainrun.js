@@ -27,7 +27,7 @@ import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles, talentStats } from '../
 export function newRun(seed, loco = 'steam') {
   // 0.80：parts 零件、tammo 砲塔彈藥箱、turret 平車上的砲塔（{ lv, hp, ammo }；還沒蓋：null）
   // 0.89：mats 全隊的材料庫（{ nail: 2, … }，見 data/trainmelee.js）
-  const run = { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [], loco: locoId(loco) }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級；1.1.0 loco：車頭
+  const run = { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, steel: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [], loco: locoId(loco) }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級；1.1.0 loco：車頭
   run.boiler = boilerMax(run);
   return run;
 }
@@ -256,7 +256,7 @@ export function cleanRun(r) {
   const out = {
     seed, seg, col, node, path: path.length ? path : [0],
     mist: int(r.mist, -20, ROUTE.cols, col - ROUTE.startGap), fuel, wood: int(r.wood, 0, 9999, 0), station: int(r.station, 0, 999, 0),
-    parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), turret: null,
+    parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), steel: int(r.steel, 0, 999, 0), turret: null, // 1.25.0 鐵板
     evs: Array.isArray(r.evs) ? r.evs.filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32) : [], // 0.82 這一趟遇過的事件
   };
   // 0.89 全隊的材料庫
@@ -307,7 +307,7 @@ export function cleanMats(m) {
 export function publicRun(run) {
   const { seed, seg, col, node, path, mist, fuel, wood, station } = run;
   return {
-    seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, evs: [...(run.evs ?? [])],
+    seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, steel: run.steel ?? 0, evs: [...(run.evs ?? [])],
     turret: run.turret ? { ...run.turret } : null, mats: { ...(run.mats ?? {}) }, ...(run.drive ? { drive: { ...run.drive } } : {}), ...(run.boards ? { boards: [...run.boards] } : {}),
     pass: (run.pass ?? []).map((r) => ({ ...r })), // 0.94 車上的乘客
     boiler: run.boiler ?? BOILER.hp, // 0.96 鍋爐的血量

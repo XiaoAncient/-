@@ -571,6 +571,7 @@ function applyZombies(world, z) {
       T.turretAmmo = Math.max(0, Math.min(TTURRET.cap, int(bv[2], 0)));
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
       T.turretAmmo2 = Math.max(0, Math.min(TTURRET.cap, int(bv[5], 0))); // 0.99 裝甲車廂的砲塔
+      T.run.steel = Math.max(0, Math.min(999, int(bv[6], T.run.steel ?? 0))); // 1.25.0 全隊的鐵板
     }
     // 0.94 乘客（車上、跟著人、在等的）
     T.pass = passDecodeList(z.tn[17]);
@@ -1201,6 +1202,11 @@ export class NetClient {
   // 火車模式（0.81）：跟商人買第 i 個
   sendBuy(i) {
     if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(i)) this.ws.send(JSON.stringify({ t: 'buy', i }));
+  }
+
+  // 1.25.0 火車模式：賣第 k 種貴重品（TVAL_IDS）給商人
+  sendSell(k) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(k)) this.ws.send(JSON.stringify({ t: 'sell', k }));
   }
 
   // 火車模式（0.89）：工作台做第 r 個配方、幫手上的近戰武器加（off：拿掉）第 k 種詞條

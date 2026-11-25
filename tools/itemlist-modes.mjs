@@ -8,7 +8,7 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
-  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE,
+  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL,
 } from '../src/data/train.js';
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
@@ -99,7 +99,7 @@ export function buildHeist() {
 // ---------------- 火車模式 ----------------
 const BOX_NAME = { crate: '木箱', cabinet: '櫃子', medbox: '醫療櫃', coalpile: '煤堆', toolbox: '工具箱', gunbox: '武器箱' }; // 搜刮站（倉庫區的武器箱）
 const STATION_BOX = { ...BOX_NAME, gunbox: '武器櫃' }; // 車站
-const PICK_NAME = { mat: '材料（隨機一種）', ammo: '子彈', melee: '近戰武器', gun: '槍', frag: name('throw_frag') };
+const PICK_NAME = { mat: '材料（隨機一種）', ammo: '子彈', melee: '近戰武器', gun: '槍', frag: name('throw_frag'), val: '貴重品（隨機一種）' };
 const SITE = Object.fromEntries(LOOT_SITES.map((s) => [s.id, s.name]));
 const share = (list, id) => {
   const total = list.reduce((s, r) => s + r[1], 0);
@@ -238,6 +238,16 @@ export function buildTrain() {
     return [names[kind] ?? kind, `${d.count[0]}～${d.count[1]}`, pct(d.empty), [...d.table].sort((a, b) => b[1] - a[1]).map(([k, w]) => `${PICK_NAME[k] ?? name(k)} ${pct1(w / total)}`).join('、')];
   }));
   L.push('', '**搜刮站**（村子、工廠、煤場、倉庫區；一站 35～50 個箱子）', '', boxTable(TRAIN_LOOT, BOX_NAME), '', '**車站**（戰鬥站守住了下車搜）', '', boxTable(STATION_LOOT, STATION_BOX));
+
+  // 1.25.0 鐵板、貴重品
+  h2('鐵板、貴重品');
+  const steelAt = Object.entries(STEEL.more).map(([s, m]) => `${[...LOOT_SITES, ...STATION_SITES].find((x) => x.id === s)?.name ?? s} ×${m}`).join('、');
+  L.push(`**鐵板**：全隊的數量（跟木板一樣，帶回車上就放下，不佔背包；HUD 寫「鐵板」）。機廠把窗戶從鐵網升成鋼板要鐵板 ${DEPOT.win.steel[1]} 片 + 零件 ${DEPOT.win.cost[1]} 個（升到鐵網照舊零件 ${DEPOT.win.cost[0]} 個）。哪裡有：搜刮站、車站的工具箱（${steelAt}）、商人（全隊鐵板 +2）、獎勵關卡的鐵板車（+${REWARD_STAGE_INFO.steel.n}）。一格疊 ${ITEMS.train_steel.stack} 片。`);
+  L.push('');
+  const valTotal = Object.values(TVAL).reduce((s, v) => s + v[1], 0);
+  L.push('**貴重品**：只拿來跟商人換零件（商人站的「賣貴重品」，同一種一次全部賣掉）。放在背包裡佔格子，要不要帶回來自己決定。箱子抽到「貴重品」的時候照下面的比重抽一樣：');
+  L.push('');
+  L.push(table(['貴重品', '商人收（一個）', '一格疊幾個', '抽到的機率'], Object.entries(TVAL).map(([id, [price, w]]) => [name(id), `${price} 個零件`, ITEMS[id].stack ?? 1, pct(w / valTotal)])));
 
   h2('商人');
   L.push(`用全隊的零件買。「一定有」的每一站都有，其他的每一站 ${pct(TRADE.show)} 的機會擺出來（有寫機會的照自己的）。`);

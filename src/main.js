@@ -35,7 +35,7 @@ import { gearOf, driveLeft, roofAdd } from './sim/traindrive.js';
 import { DRIVE_EVENTS, TRAIN_EVENTS } from './data/trainevents.js'; // 1.11.0 測試網址 tdev；1.19.0 tev
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret, trainTurret } from './sim/trainbuild.js';
-import { trainBuy } from './sim/traintrade.js';
+import { trainBuy, trainSell } from './sim/traintrade.js';
 import { depotCar, depotLup, lockerOf } from './sim/traincars.js';
 import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices, trainIntroStart, trainIntroDone, startRun, stationOf } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
@@ -211,6 +211,13 @@ const trainUi = new TrainUi(stage, {
     if (!world.zm?.train) return;
     if (mode === 'net' && net) net.sendBuy(i);
     else trainBuy(world, world.player.id, i);
+    sound.ui('ok');
+  },
+  // 1.25.0 商人：賣第 k 種貴重品
+  onSell: (k) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendSell(k);
+    else trainSell(world, world.player.id, k);
     sound.ui('ok');
   },
   // 1.7.0 機廠：第 k 種車頭升級
@@ -2470,6 +2477,13 @@ function runAutotest() {
     if (world.zm?.train && ITEMS[params.get('tvest')]?.cat === 'armor' && ITEMS[params.get('tvest')].cls === 0) {
       p.armor = makeItem(world, params.get('tvest'));
       p.inv.push(makeItem(world, params.get('tvest') === 'vest_work' ? 'vest_tactical' : 'vest_work'));
+    }
+    // 1.25.0 tval=1：背包裡放幾個貴重品（看商人的「賣貴重品」），全隊鐵板 3 片（看 HUD）
+    if (world.zm?.train && params.get('tval') === '1') {
+      const coins = makeItem(world, 'loot_coins', 1);
+      coins.n = 3;
+      p.inv.push(coins, makeItem(world, 'loot_pocketwatch', 1));
+      world.zm.train.run.steel = 3;
     }
     if (world.zm?.train && params.has('tsewn')) {
       p.sewn = Math.max(0, Math.min(2, num('tsewn', 0)));

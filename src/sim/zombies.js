@@ -2837,8 +2837,11 @@ function depotUse(world, p, t) {
     const lv = run.winLv?.[t.wi] ?? 0;
     if (lv >= DEPOT.win.tear.length - 1) return notice(world, p, '這扇窗已經是鋼板了');
     const cost = DEPOT.win.cost[lv];
+    const steel = DEPOT.win.steel[lv] ?? 0; // 1.25.0 鋼板要鐵板
+    if ((run.steel ?? 0) < steel) return notice(world, p, `鐵板不夠：要 ${steel} 片（全隊有 ${run.steel ?? 0} 片）`);
     if ((run.parts ?? 0) < cost) return notice(world, p, `零件不夠：要 ${cost} 個`);
     run.parts -= cost;
+    run.steel = (run.steel ?? 0) - steel;
     run.winLv = [...(run.winLv ?? [])];
     while (run.winLv.length <= t.wi) run.winLv.push(0);
     run.winLv[t.wi] = lv + 1;
@@ -3064,7 +3067,7 @@ export function zombieTargetAt(world, p, x, y, b) {
     const w = zm.windows.find((q) => q.x === x && q.y === y);
     if (w && !w.steel) {
       const lv = zm.train.run.winLv?.[w.wi] ?? 0;
-      return { kind: 'twinup', x, y, wi: w.wi, lv, cost: DEPOT.win.cost[lv] ?? 0, parts: zm.train.run.parts ?? 0 }; // 0.97 機廠：升級窗戶
+      return { kind: 'twinup', x, y, wi: w.wi, lv, cost: DEPOT.win.cost[lv] ?? 0, parts: zm.train.run.parts ?? 0, steel: DEPOT.win.steel[lv] ?? 0, has: zm.train.run.steel ?? 0 }; // 0.97 機廠：升級窗戶（1.25.0 鋼板要鐵板）
     }
   }
   if (zm?.train?.rwd) {

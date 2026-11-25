@@ -11,7 +11,7 @@ import { nextChoices, nodeName, ammoCard, cardGun, winCards } from '../sim/train
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
-import { depotAt, ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS } from '../data/train.js';
+import { depotAt, ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS, TVAL, TVAL_IDS } from '../data/train.js';
 import { locoOf } from '../data/trainmeta.js';
 import { TRAIN_EVENTS, DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
@@ -25,13 +25,14 @@ const el = (tag, cls, text) => {
 const optText = (o) => `${REWARD_INFO[o.k]?.name ?? ''} +${o.n}${REWARD_INFO[o.k]?.unit ?? ''}`;
 
 export class TrainUi {
-  constructor(root, { onVote, onPick, onBuy, onCar, onLup, onHelp }) {
+  constructor(root, { onVote, onPick, onBuy, onSell, onCar, onLup, onHelp }) {
     this.onVote = onVote;
     this.onCar = onCar; // 0.98 機廠：加掛車廂
     this.onLup = onLup; // 1.7.0 機廠：車頭升級
     this.onHelp = onHelp; // 0.93 玩法說明
     this.onPick = onPick;
     this.onBuy = onBuy; // 0.81 商人
+    this.onSell = onSell; // 1.25.0 賣貴重品
     this.el = el('div', 'train-ui');
     this.el.hidden = true;
     this.title = el('div', 'tu-title');
@@ -286,7 +287,9 @@ export class TrainUi {
   renderShop(T, world) {
     const parts = T.run.parts ?? 0;
     const dead = Boolean(world.player.dead);
-    const key = JSON.stringify([T.shop, parts, dead]);
+    // 1.25.0 身上的貴重品（每一種幾個）
+    const vals = TVAL_IDS.map((id, k) => [k, id, world.player.inv.filter((it) => it.id === id).reduce((s, it) => s + it.n, 0)]).filter((v) => v[2] > 0);
+    const key = JSON.stringify([T.shop, parts, dead, vals]);
     if (key === this.shopKey) return;
     this.shopKey = key;
     const cards = el('div', 'tu-cards');
@@ -300,7 +303,17 @@ export class TrainUi {
       cards.append(b);
     });
     const note = dead ? [el('div', 'tu-note', '你死了：等下一站醒來再買')] : [];
-    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（蓋砲塔、升級也要用）`), cards, ...note);
+    // 1.25.0 賣貴重品：身上有的才列出來（同一種一次全部賣掉）
+    const sell = el('div', 'tu-cards');
+    for (const [k, id, n] of vals) {
+      const b = el('button', 'tu-card team');
+      b.append(el('div', 'tu-card-name', `賣 ${ITEMS[id].name} ×${n}`), el('div', 'tu-card-desc', `全隊零件 +${n * TVAL[id][0]}（一個 ${TVAL[id][0]} 個）`));
+      b.disabled = dead;
+      b.addEventListener('click', () => this.onSell?.(k));
+      sell.append(b);
+    }
+    const sellPart = vals.length ? [el('div', 'tu-team', '賣貴重品（商人用零件收）'), sell] : [];
+    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（蓋砲塔、升級也要用）`), cards, ...note, ...sellPart);
   }
 
   // 0.98 機廠：加掛車廂（全隊的零件；買了下一段路開始掛在車上，接在平車前面）

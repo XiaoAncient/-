@@ -66,6 +66,8 @@ export function rewardOpen(world, p) {
     run.wood = T.wood;
   } else if (k === 'tammo') {
     run.tammo = (run.tammo ?? 0) + REWARD_STAGE_INFO.tammo.n;
+  } else if (k === 'steel') {
+    run.steel = (run.steel ?? 0) + REWARD_STAGE_INFO.steel.n; // 1.25.0 鐵板車
   }
   world.events.push({ type: 'trwd', id: p.id, k: Object.keys(REWARD_STAGE_INFO).indexOf(k) });
   return true;

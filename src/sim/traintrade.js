@@ -2,7 +2,7 @@
 //   到站就可以投票（跟補給站一樣沒有屍群）；同時打開商人的畫面，用零件買東西（全隊的零件，誰買都可以）。
 //   這一站有哪些東西、各有幾個：照這一站的種子擲（房主、加入的人一樣）；買掉的數量連線送（tn[13]）
 //   東西：team 的是全隊的（燃料、木板、砲塔彈藥箱），其他的放進買的人的背包（放不下放腳邊）
-import { TRADE, ROUTE, fuelCap } from '../data/train.js';
+import { TRADE, ROUTE, fuelCap, TVAL, TVAL_IDS } from '../data/train.js';
 import { addMats } from './trainrun.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
@@ -39,11 +39,29 @@ export function trainBuy(world, id, i) {
     T.run.wood = T.wood;
   } else if (g.team === 'tammo') T.run.tammo = (T.run.tammo ?? 0) + g.n;
   else if (g.team === 'mats') addMats(T.run, world.zm.rng, g.n); // 0.89 材料包（隨機 3 個）
+  else if (g.team === 'steel') T.run.steel = (T.run.steel ?? 0) + g.n; // 1.25.0 鐵板
   else {
     const it = makeItem(world, g.item, 1);
     it.n = g.n;
     if (addItem(world, p, it) > 0) dropToGround(world, p.x, p.y, it);
   }
   world.events.push({ type: 'tbuy', id: p.id, k: s.k });
+  return true;
+}
+
+// 1.25.0 賣貴重品（使用者：貴重品只拿來跟商人換東西）：背包裡同一種的全部賣掉，換全隊的零件（一個 TVAL[id][0] 個）
+//   k：TVAL_IDS 的第幾種。不是商人站、身上沒有、死了：不算
+export function trainSell(world, id, k) {
+  const T = world.zm?.train;
+  if (!T?.shop || T.phase !== 'route' || !Number.isInteger(k) || !TVAL_IDS[k]) return false;
+  const p = world.players.find((q) => q.id === id && !q.result && !q.dead);
+  if (!p) return false;
+  const item = TVAL_IDS[k];
+  const n = p.inv.filter((it) => it.id === item).reduce((s, it) => s + it.n, 0);
+  if (n <= 0) return false;
+  p.inv = p.inv.filter((it) => it.id !== item);
+  const parts = n * TVAL[item][0];
+  T.run.parts = (T.run.parts ?? 0) + parts;
+  world.events.push({ type: 'tsell', id: p.id, k, n, parts });
   return true;
 }

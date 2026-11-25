@@ -411,6 +411,13 @@ function lootIcon(id) {
         R(p, 6, 7, 4, 2, '#2a3020');
         for (const x of [4, 7, 10]) R(p, x, 2, 2, 3, '#c8a050');
         break;
+      case 'steel': // 1.25.0 火車模式：鐵板（兩片疊著，有鉚釘）
+        R(p, 2, 5, 12, 7, '#6a7078');
+        R(p, 2, 5, 12, 1, '#9aa2aa');
+        R(p, 3, 3, 11, 2, '#7e868e');
+        R(p, 2, 12, 12, 1, '#3a3e44');
+        for (const [x, y] of [[3, 6], [12, 6], [3, 10], [12, 10]]) P(p, x, y, '#c8ccd0');
+        break;
       case 'planks': // 0.79 火車模式：一捆木板
         for (const y of [4, 7, 10]) {
           R(p, 2, y, 12, 2, '#a07a4a');

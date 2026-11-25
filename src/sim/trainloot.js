@@ -6,7 +6,7 @@
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
 import { FOG, fogLv } from '../data/trainmeta.js';
-import { fuelCap, segOf, ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf } from '../data/train.js';
+import { fuelCap, segOf, ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf, STEEL, TVAL } from '../data/train.js';
 import { B } from './tiles.js';
 const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
 import { makeBlind, bigMap } from './trainblind.js';
@@ -90,9 +90,11 @@ export function rollTrainLoot(world, rng, kind) {
   if (rng.float() < (kind === 'medbox' && fog >= 8 ? Math.max(def.empty, FOG.medEmpty) : def.empty)) return [];
   const n = rng.int(def.count[0], def.count[1]);
   const site = world.zm?.train?.lootMap?.site; // 哪一種搜刮站（村子、工廠…）
+  const sm = STEEL.more[site] ?? 1; // 1.25.0 工廠、調車場的工具箱鐵板多一點
+  const table = sm === 1 ? def.table : def.table.map((r) => (r[0] === 'train_steel' ? [r[0], r[1] * sm] : r));
   const out = [];
   for (let i = 0; i < n; i++) {
-    const k = weighted(rng, def.table)[0];
+    const k = weighted(rng, table)[0];
     if (k === 'ammo') {
       const [id, , [a, b]] = weighted(rng, TRAIN_AMMO_BY[site] ?? TRAIN_AMMO_BY.default); // 0.90 照搜刮站的種類
       const it = makeItem(world, id, 1);
@@ -104,6 +106,7 @@ export function rollTrainLoot(world, rng, kind) {
       out.push(makeItem(world, TMATS.find((m) => m.k === mk).item, 1));
     }
     else if (k === 'frag') out.push(makeItem(world, 'throw_frag', 1)); // 0.89 破片手榴彈
+    else if (k === 'val') out.push(makeItem(world, weighted(rng, Object.entries(TVAL).map(([id, [, w]]) => [id, w]))[0], 1)); // 1.25.0 貴重品
     else if (k === 'gun') out.push(makeItem(world, weighted(rng, FOUND_GUNS[site] ?? FOUND_GUNS.default)[0])); // 0.90 照搜刮站的種類
     else out.push(makeItem(world, k, 1));
   }
@@ -288,7 +291,7 @@ export function trainDeposit(world) {
   const T = world.zm.train;
   for (const p of world.players) {
     if (p.dead || p.result || !inTrain(p, world)) continue;
-    const n = { train_coal: 0, train_planks: 0, train_parts: 0, train_tammo: 0 };
+    const n = { train_coal: 0, train_planks: 0, train_parts: 0, train_tammo: 0, train_steel: 0 }; // 1.25.0 鐵板
     for (const it of p.inv) if (Object.hasOwn(n, it.id)) n[it.id] += it.n;
     // 0.89 材料（釘子、膠帶…）：放進全隊的材料庫
     const mats = {};
@@ -303,7 +306,7 @@ export function trainDeposit(world) {
     const room = Math.max(0, Math.floor(fuelCap(T.run) - T.run.fuel)); // 1.7.0 煤水車擴充過的多一點
     const coal = Math.min(n.train_coal, room);
     const keepCoal = n.train_coal - coal;
-    if (!coal && !n.train_planks && !n.train_parts && !n.train_tammo && !matN) {
+    if (!coal && !n.train_planks && !n.train_parts && !n.train_tammo && !n.train_steel && !matN) {
       if (keepCoal && !p.coalWarned) { // 1.9.1 審查：一站說一次
         p.coalWarned = true;
         world.events.push({ type: 'notice', id: p.id, text: `煤水車滿了（燃料 ${fuelCap(T.run)}）：煤袋留在身上，燃料用掉了再放` });
@@ -329,7 +332,8 @@ export function trainDeposit(world) {
     const bag = Math.round(PARTS.bag * segOf(T.run).parts); // 1.4.0 第二段 ×1.2、第三段 ×1.4
     T.run.parts = (T.run.parts ?? 0) + n.train_parts * bag; // 0.80 零件、砲塔彈藥箱
     T.run.tammo = (T.run.tammo ?? 0) + n.train_tammo;
-    world.events.push({ type: 'tdeposit', id: p.id, fuel: n.train_coal, wood: n.train_planks * 2, parts: n.train_parts * bag, tammo: n.train_tammo, mats: matN });
+    T.run.steel = (T.run.steel ?? 0) + n.train_steel; // 1.25.0
+    world.events.push({ type: 'tdeposit', id: p.id, fuel: n.train_coal, wood: n.train_planks * 2, parts: n.train_parts * bag, tammo: n.train_tammo, mats: matN, steel: n.train_steel });
   }
 }
 

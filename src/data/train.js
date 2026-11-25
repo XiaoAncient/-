@@ -207,7 +207,7 @@ export const MYSTERY = [['event', 42], ['fight', 20], ['trade', 10], ['loot', 10
 // 1.8.0 獎勵關卡（2026-11-23 使用者定的表）：沒有殭屍；生活車廂車門下面的田裡停著一節被丟下的車廂，按 E 打開（全隊的），只給一種
 //   數量照第幾段（零件的倍率）；藏著的機廠：整站就是機廠（修鍋爐、補木板、升級、加掛車廂）
 // 1.17.0 使用者：路線圖中間不再有機廠：拿掉「藏著的機廠」（原本 10）
-export const REWARD_STAGE = [['camp', 15], ['bag', 12], ['ammo', 15], ['med', 10], ['parts', 12], ['coal', 10], ['wood', 8], ['tammo', 8]];
+export const REWARD_STAGE = [['camp', 15], ['bag', 12], ['ammo', 15], ['med', 10], ['parts', 12], ['coal', 10], ['wood', 8], ['tammo', 8], ['steel', 8]]; // 1.25.0 鐵板車
 export const REWARD_STAGE_INFO = {
   camp: { name: '倖存者營地', text: '兩個人在車廂旁邊等，按 E 帶他們上車（車上坐滿了：換成零件）' },
   bag: { name: '背包寶箱', text: '一個軍用背包（一成的機會是金色戰術背包），放在車廂旁邊' },
@@ -217,6 +217,7 @@ export const REWARD_STAGE_INFO = {
   coal: { name: '煤車', text: '燃料補滿，每個人兩袋煤' },
   wood: { name: '木材車', text: '全隊木板 +15', n: 15 },
   tammo: { name: '砲塔彈藥車', text: '砲塔彈藥箱 ×3', n: 3 },
+  steel: { name: '鐵板車', text: '全隊鐵板 +6', n: 6 }, // 1.25.0（加在最後：連線送第幾種）
 };
 export const REWARD_CAR = { x: 17, y: 27, w: 6, h: 3 }; // 被丟下的車廂（生活車廂車門下面的田裡；擋路）
 export const REWARD_AMMO = 90; // 軍火車廂一大盒：9mm 的發數（照拿著的槍換算；很少開到，1.15.0 選卡的子彈少了，這個不動）
@@ -265,8 +266,19 @@ export const TRADE = {
     { name: '登山背包（+10 格）', item: 'bag_hiking', n: 1, price: 30, stock: [1, 1], show: 0.12 }, // 1.0.0（1.2.1 再少：0.35 → 0.12）
     { name: '軍用背包（+14 格）', item: 'bag_military', n: 1, price: 60, stock: [1, 1], show: 0.04 }, // 1.0.0（1.2.1 再少：0.12 → 0.04）
     { name: '工作背心（+3 格）', item: 'vest_work', n: 1, price: 15, stock: [1, 1], show: 0.3 }, // 1.9.0
+    { name: '全隊鐵板 +2', team: 'steel', n: 2, price: 18, stock: [1, 2], show: 0.6 }, // 1.25.0
   ],
 };
+
+// 1.25.0 鐵板（使用者 2026-11-23：車站的工具箱，工廠、調車場比較多；商人；獎勵關卡）：全隊的數量（run.steel），帶回車上就放下
+//   more：這幾種站的工具箱抽到鐵板的比重 × 幾（工廠是搜刮站、調車場是大站）
+export const STEEL = { more: { factory: 2, yard: 2 } };
+// 1.25.0 貴重品（使用者：只拿來跟商人換東西）：搜打撤的那幾樣，火車模式的商人用零件收（[一個幾個零件, 箱子裡抽到「貴重品」的時候的比重]）
+//   箱子的 'val'：從這裡抽一樣。放在背包裡（佔格子），商人站的「賣貴重品」一次賣掉同一種的全部
+export const TVAL = {
+  loot_coins: [2, 25], loot_cigs: [3, 25], loot_lighter: [4, 18], loot_liquor: [8, 10], loot_spoon: [9, 9], loot_pocketwatch: [14, 7], loot_ring: [24, 4], loot_goldbar: [40, 2],
+};
+export const TVAL_IDS = Object.keys(TVAL);
 
 // ---------- 0.79 搜刮站（第 4 批）：下車搜，汽笛響了要回到車上 ----------
 //   time：到站之後幾秒屍潮就來（0.85）；一到站就可以投票，時間到了還沒投完，從投了的票裡抽一張（沒人投就隨便一站）
@@ -294,8 +306,8 @@ export const STATION_SITES = [
 //   一捆木板也算材料（做武器、補窗戶都用得到）。沒有藥、沒有煤袋
 export const STATION_LOOT = {
   crate: { count: [1, 2], empty: 0.2, table: [['mat', 55], ['train_parts', 12], ['train_planks', 12], ['ammo', 4], ['loot_cloth', 9], ['frag', 2], ['bag_hiking', 0.15]] }, // 1.0.0 很少的登山背包（1.2.1 再少：0.5 → 0.15）；1.14.0 布多一點 6 → 9
-  cabinet: { count: [1, 2], empty: 0.25, table: [['mat', 50], ['ammo', 6], ['loot_cloth', 18], ['train_parts', 10], ['train_planks', 6], ['bag_hiking', 0.15], ['vest_work', 1.2]] }, // 1.9.0 工作背心；1.14.0 布 12 → 18
-  toolbox: { count: [1, 3], empty: 0.1, table: [['mat', 60], ['train_parts', 30], ['melee', 5], ['train_tammo', 5]] },
+  cabinet: { count: [1, 2], empty: 0.25, table: [['mat', 50], ['ammo', 6], ['loot_cloth', 18], ['train_parts', 10], ['train_planks', 6], ['bag_hiking', 0.15], ['vest_work', 1.2], ['val', 6]] }, // 1.25.0 貴重品（TVAL） // 1.9.0 工作背心；1.14.0 布 12 → 18
+  toolbox: { count: [1, 3], empty: 0.1, table: [['mat', 60], ['train_parts', 30], ['melee', 5], ['train_tammo', 5], ['train_steel', 12]] }, // 1.25.0 鐵板（調車場多一倍：STEEL.more）
   gunbox: { count: [1, 1], empty: 0, table: [['melee', 25], ['mat', 75]] }, // 武器櫃
   medbox: { count: [1, 1], empty: 1, table: [['med_bandage', 1]] },
   coalpile: { count: [1, 1], empty: 1, table: [['train_coal', 1]] },
@@ -339,13 +351,13 @@ export const TRAIN_LOOT = {
   //   1.2.1 使用者：再更稀有（大約剩三分之一：村子一趟大約 0.17 個登山背包）
   // 1.14.0 使用者：乾淨的布稍微多一點（大約五成：木箱 5 → 8、櫃子 10 → 15、工具箱 4 → 6；車站的木箱 6 → 9、櫃子 12 → 18）
 // 1.15.0 使用者：子彈砍一半（木箱 22 → 11、櫃子 30 → 15、武器箱 45 → 22；車站的木箱 8 → 4、櫃子 12 → 6）
-  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 11], ['loot_cloth', 8], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.25]] },
-  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 15], ['ammo', 15], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5], ['bag_hiking', 0.2], ['vest_work', 0.8]] }, // 1.9.0 工作背心
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 11], ['loot_cloth', 8], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.25], ['val', 3]] }, // 1.25.0 貴重品
+  cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 15], ['ammo', 15], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5], ['bag_hiking', 0.2], ['vest_work', 0.8], ['val', 6]] }, // 1.9.0 工作背心；1.25.0 貴重品
   // 醫療櫃：一個藥（三成是空的；1.12.0 沒有夾板了：繃帶 69%、急救包 23%、腎上腺素 8%）
   medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 60], ['med_firstaid', 20], ['med_adrenaline', 7]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
   coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 6]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
-  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 6], ['melee', 10], ['frag', 3]] },
+  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 6], ['melee', 10], ['frag', 3], ['train_steel', 12]] }, // 1.25.0 鐵板（工廠多一倍：STEEL.more）
   gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 22], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10], ['bag_military', 0.45], ['vest_tactical', 0.6]] }, // 1.9.0 戰術背心
 };
 // 箱子裡抽到「子彈」的時候是哪一種：[子彈, 比重, [幾發]]（0.90 照搜刮站的種類；default：其他地方）
@@ -522,7 +534,8 @@ export const BOILER = { hp: 600, x: 45, y0: TOP + 1, y1: TOP + 4, stand: 44.3, a
 // 0.97 機廠（路線圖上的站，第 3 欄開始，大約 6%）：到站鍋爐修好、窗戶的木板補滿（免費）；用全隊的零件：
 //   窗戶按 E 升級：木板 → 鐵網 → 鋼板（cost 每一級的零件；tear 殭屍拆一片的時間倍率；駕駛室的鐵門另外算）
 //   鍋爐按 E 加固：最大血量 +hp（cost 零件，最多 max 次）
-export const DEPOT = { win: { cost: [15, 25], tear: [1, 1.6, 2.5], names: ['木板', '鐵網', '鋼板'] }, boiler: { cost: 30, hp: 100, max: 3 } };
+//   1.25.0 使用者：鋼板要鐵板 2 片（steel）+ 零件 10（之前零件 25）
+export const DEPOT = { win: { cost: [15, 10], steel: [0, 2], tear: [1, 1.6, 2.5], names: ['木板', '鐵網', '鋼板'] }, boiler: { cost: 30, hp: 100, max: 3 } };
 // 1.17.0 使用者：路線圖中間不再有機廠；每一段終點前一欄（休息、補給，一定會經過其中一站）都順便有機廠：
 //   到站鍋爐修好、窗戶的木板補滿；窗戶、鍋爐按 E 升級；加掛車廂、車頭升級（trainrun.js 的 stationOf 標 depot）
 export function depotAt(st) {

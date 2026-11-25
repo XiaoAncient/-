@@ -13,7 +13,7 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -498,7 +498,7 @@ export class Hud {
     else if (ev.type === 'tlootgo') this.toast(`有人下車了：${ev.left} 秒後屍潮就來。殭屍看不到人、聽聲音：蹲著走、近戰聽不到，走路、跑步、開門、開槍聽得到`, '#f0c070', 6); // 0.91
     else if (ev.type === 'thorde') this.toast('屍潮來了！快回到車上：活著的人都上車火車就開（車外的人死了也會開）', '#ff5a3a', 5); // 0.85
     else if (ev.type === 'tdeposit') { // 0.79 帶回來的煤袋、木板（0.80 零件、砲塔彈藥箱）
-      const what = [ev.fuel ? `燃料 +${ev.fuel}` : '', ev.wood ? `木板 +${ev.wood}` : '', ev.parts ? `零件 +${ev.parts}` : '', ev.tammo ? `砲塔彈藥 +${ev.tammo} 箱` : '', ev.mats ? `材料 +${ev.mats}` : ''].filter(Boolean).join('、');
+      const what = [ev.fuel ? `燃料 +${ev.fuel}` : '', ev.wood ? `木板 +${ev.wood}` : '', ev.parts ? `零件 +${ev.parts}` : '', ev.tammo ? `砲塔彈藥 +${ev.tammo} 箱` : '', ev.mats ? `材料 +${ev.mats}` : '', ev.steel ? `鐵板 +${ev.steel}` : ''].filter(Boolean).join('、'); // 1.25.0 鐵板
       this.toast(ev.id === p.id ? `放下了：${what}` : `${world.byId.get(ev.id)?.name ?? '隊友'}帶回來：${what}`, '#9ad08a', 2.5);
     } else if (ev.type === 'tcraft' && ev.id === p.id) { // 0.89 工作台做好了（做好的近戰武器拿在手上）
       const r = RECIPES[ev.r];
@@ -512,7 +512,8 @@ export class Hud {
       const E = TRAIN_EVENTS[ev.e];
       const o = E.opts[ev.c];
       if (o) this.toast(`${ev.u ? '大家都選' : '抽籤決定'}：${o.label}${o.say ? `　${o.say[ev.r] ?? ''}` : ''}`, '#f0c070', 4);
-    } else if (ev.type === 'tbuy' && TRADE.goods[ev.k]) this.toast(`${ev.id === p.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}跟商人買了：${TRADE.goods[ev.k].name}`, '#9ad08a', 2.5); // 0.81
+    } else if (ev.type === 'tsell' && TVAL_IDS[ev.k]) this.toast(`${ev.id === p.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}把 ${ev.n} 個${ITEMS[TVAL_IDS[ev.k]]?.name ?? ''}賣給商人：全隊零件 +${ev.parts}`, '#9ad08a', 2.5); // 1.25.0
+    else if (ev.type === 'tbuy' && TRADE.goods[ev.k]) this.toast(`${ev.id === p.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}跟商人買了：${TRADE.goods[ev.k].name}`, '#9ad08a', 2.5); // 0.81
     else if (ev.type === 'tbuild') { // 0.80 砲塔
       const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
       this.toast([`${who}在平車上蓋好了砲塔（Lv1）`, `${who}修好了砲塔`, `${who}幫砲塔裝了一箱子彈`, `${who}把砲塔升到 Lv${ev.lv}`, '砲塔打完一箱，自己裝上了下一箱'][ev.what] ?? '', '#9ad08a', 2.5);
@@ -868,7 +869,7 @@ export class Hud {
     const fmTxt = Math.abs(fm - 1) > 0.001 ? `（燃料 ×${fm.toFixed(1)}）` : '';
     const bo = T.run.boiler !== undefined ? `鍋爐 ${Math.round(T.run.boiler)}/${boilerMax(T.run)}　` : ''; // 0.96
     const loco = `${fogLv(T.run) ? `霧濃度 ${fogLv(T.run)}　` : ''}${(T.run.loco ?? 'steam') !== 'steam' ? `${locoOf(T.run).name}　` : ''}`; // 1.1.0 車頭（舊蒸汽不寫）；1.2.0 霧濃度（0 級不寫）
-    const wood = `${loco}${gear}${bo}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}${cars}${fmTxt}`;
+    const wood = `${loco}${gear}${bo}木板 ${T.wood}${T.wood <= 0 ? '（用完了）' : ''}${T.run.steel ? `　鐵板 ${T.run.steel}` : ''}　燃料 ${fuel}${parts}　${T.misty ? '在霧裡：殭屍多三成' : gap <= 0 ? '霧追上來了' : `霧：再 ${gap} 站`}${night}${pass}${cars}${fmTxt}`;
     this.set('zmPower', wood, (v) => {
       el.zmPower.hidden = false;
       el.zmPower.textContent = v;
@@ -1363,7 +1364,7 @@ export function promptText(target, world) {
   else if (target.kind === 'hsload') text = `按住 E　用手上這把槍的備用子彈補砲塔（${target.ammo}/${target.max}）`; // 0.72
   else if (target.kind === 'hsfix') text = '按住 E　修好砲塔';
   // 殭屍模式
-  else if (target.kind === 'twinup') text = target.lv >= DEPOT.win.tear.length - 1 ? '這扇窗已經是鋼板了' : `E　窗戶升級成${DEPOT.win.names[target.lv + 1]}（${target.cost} 個零件，全隊有 ${target.parts} 個）：殭屍拆得慢 ${DEPOT.win.tear[target.lv + 1]} 倍`; // 0.97 機廠
+  else if (target.kind === 'twinup') text = target.lv >= DEPOT.win.tear.length - 1 ? '這扇窗已經是鋼板了' : `E　窗戶升級成${DEPOT.win.names[target.lv + 1]}（${target.steel ? `鐵板 ${target.steel} 片（全隊有 ${target.has ?? 0} 片）＋` : ''}${target.cost} 個零件，全隊有 ${target.parts} 個）：殭屍拆得慢 ${DEPOT.win.tear[target.lv + 1]} 倍`; // 0.97 機廠；1.25.0 鋼板要鐵板
   else if (target.kind === 'tboilup') text = target.lv >= DEPOT.boiler.max ? `鍋爐已經加固到最好了（${target.max}）` : `E　加固鍋爐（${target.cost} 個零件，全隊有 ${target.parts} 個）：最大血量 +${DEPOT.boiler.hp}（第 ${target.lv + 1}/${DEPOT.boiler.max} 次）`;
   else if (target.kind === 'tboiler') text = target.hp >= target.max ? `鍋爐（${target.hp}/${target.max}）：好好的` : `按住 E　修鍋爐（${Math.round(target.hp)}/${target.max}；每 ${BOILER.repair.every} 秒 ${BOILER.repair.parts} 個零件 +${target.add ?? BOILER.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 0.96；1.1.0 工程車頭一次修兩倍
   else if (target.kind === 'tpass') { // 0.94 火車模式的乘客

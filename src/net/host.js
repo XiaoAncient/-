@@ -26,7 +26,7 @@ import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM, CAR_IDS, LOCO_UP_IDS, RAID_KINDS } from '../data/train.js';
 import { leftBehind, inTrain, doorStation, emptyBoxIds } from '../sim/trainloot.js';
-import { trainBuy } from '../sim/traintrade.js';
+import { trainBuy, trainSell } from '../sim/traintrade.js';
 import { depotCar, depotLup } from '../sim/traincars.js';
 import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
@@ -71,7 +71,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 
 const ID_EVENTS = new Set(['tbed', 'tmcharged', 'tmtired', 'tmlost', 'tcraft', 'taffix', 'tbench', 'hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const ALL_DROPS = [...DROP_KINDS, ...TDROP_KINDS]; // 1.12.0 地上的掉落：殭屍模式的、火車模式的（連線送第幾個）
-const GLOBAL_EVENTS = new Set(['tcarNew', 'tswap', 'tpassGone', 'traid', 'traidGone', 'tleg', 'tturretOff', 'tdev', 'tdevc', 'tdevfx', 'troof', 'trwd', 'tlup', 'tswitch', 'tseg', 'tpay', 'tdepot', 'tcar', 'twinup', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const GLOBAL_EVENTS = new Set(['tcarNew', 'tswap', 'tpassGone', 'traid', 'traidGone', 'tleg', 'tturretOff', 'tdev', 'tdevc', 'tdevfx', 'troof', 'trwd', 'tlup', 'tswitch', 'tseg', 'tpay', 'tdepot', 'tcar', 'twinup', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tsell', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['tloot', 'tpasscry', 'tpasshurt', 'tmswing', 'tmend', 'tmhit', 'tmwhiff', 'tmshove', 'tmpush', 'tmslam', 'tmburst', 'hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine', 'tkick', 'tdebris', 'tsmash', 'troofDrop', 'tsplash']);
 
 export class GameHost {
@@ -219,6 +219,9 @@ export class GameHost {
     } else if (msg.t === 'buy') {
       // 火車模式（0.81）：跟商人買東西（不合規矩的不理）
       if (this.world.zm?.train && sess.id !== null) trainBuy(this.world, sess.id, msg.i);
+    } else if (msg.t === 'sell') {
+      // 1.25.0 火車模式：賣貴重品給商人（不合規矩的不理）
+      if (this.world.zm?.train && sess.id !== null) trainSell(this.world, sess.id, msg.k);
     } else if (msg.t === 'lup') {
       // 1.7.0 機廠：車頭升級（不合規矩的不理）
       if (this.world.zm?.train && sess.id !== null) depotLup(this.world, sess.id, msg.k);
@@ -1061,7 +1064,7 @@ function encodeZombies(world) {
       // 0.79 搜刮站：還有幾秒火車就走、汽笛響了沒
       zm.train.loot ? [r3(zm.train.loot.left), zm.train.loot.whistled ? 1 : 0, zm.train.loot.horde ? 1 : 0, zm.train.loot.waiting ?? 0, zm.train.loot.started ? 1 : 0, zm.train.loot.alarm ? 1 : 0, zm.train.loot.voteOpen ? 1 : 0] : null, // 0.91 開始倒數了沒、警報響了沒；0.93.3 可以投票了沒
       // 0.80 零件、砲塔彈藥箱、砲塔裡的子彈、這一站守住拿到的零件和彈藥箱
-      [zm.train.run.parts ?? 0, zm.train.run.tammo ?? 0, zm.turrets.find((k) => k.train && !k.slot)?.ammo ?? 0, zm.train.won?.parts ?? 0, zm.train.won?.tammo ?? 0, zm.turrets.find((k) => k.train && k.slot === 1)?.ammo ?? 0], // 0.99 最後一個：裝甲車廂的砲塔的子彈
+      [zm.train.run.parts ?? 0, zm.train.run.tammo ?? 0, zm.turrets.find((k) => k.train && !k.slot)?.ammo ?? 0, zm.train.won?.parts ?? 0, zm.train.won?.tammo ?? 0, zm.turrets.find((k) => k.train && k.slot === 1)?.ammo ?? 0, zm.train.run.steel ?? 0], // 0.99：裝甲車廂的砲塔的子彈；1.25.0 最後一個：全隊的鐵板
       // 0.81 商人：每一樣還有幾個
       zm.train.shop ? zm.train.shop.map((s) => s.left) : null,
       // 0.82 事件：哪一個、選了哪一個、機率走哪一邊

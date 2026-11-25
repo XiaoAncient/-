@@ -58,9 +58,10 @@ test('到機廠（1.17.0 終點前一欄的補給站）：鍋爐修好、窗戶�
   assert.ok(w.events.some((e) => e.type === 'tdepot'));
 });
 
-test('機廠：窗戶按 E 升級（鐵網 15、鋼板 25 個零件）；鍋爐按 E 加固（30 個零件，最大血量 +100，最多三次）；不是機廠的時候照舊修', () => {
+test('機廠：窗戶按 E 升級（鐵網 15 個零件、鋼板鐵板 2 片 + 10 個零件（1.25.0））；鍋爐按 E 加固（30 個零件，最大血量 +100，最多三次）；不是機廠的時候照舊修', () => {
   const run = runAt('depot');
   run.parts = 200;
+  run.steel = 2; // 1.25.0 鋼板要鐵板
   const w = world(run);
   stepWorldMulti(w, idle(w));
   const p = w.players[0];
@@ -74,6 +75,7 @@ test('機廠：窗戶按 E 升級（鐵網 15、鋼板 25 個零件）；鍋爐�
   zombieUse(w, p, t);
   assert.equal(w.zm.train.run.winLv[win.wi], 2, '鋼板');
   assert.equal(w.zm.train.run.parts, 200 - DEPOT.win.cost[0] - DEPOT.win.cost[1]);
+  assert.equal(w.zm.train.run.steel, 0, '鐵板用掉了');
   zombieUse(w, p, zombieTargetAt(w, p, win.x, win.y, w.map.getBlock(win.x, win.y)));
   assert.equal(w.zm.train.run.winLv[win.wi], 2, '鋼板是最好的');
   // 同一扇的另一格：一起升級了

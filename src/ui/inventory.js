@@ -1,5 +1,5 @@
 import { tmFeelText } from '../data/trainmelee.js';
-import { TRAIN_DESC } from '../data/train.js';
+import { TRAIN_DESC, TVAL } from '../data/train.js';
 import { ATT_SLOT_NAME, attList, attEffectText, attTypesText, weaponSlots, itemSlots, attValue } from '../data/attachments.js';
 import { ITEMS, RARITY, CATEGORY_NAME, CALIBER_NAME, REPAIR_MAX_LOSS, headshotChance, MEDS } from '../data/items.js';
 import { capacity, secureSlots, canSecure, bagUsed, bagFree } from '../sim/inventory.js';
@@ -132,6 +132,7 @@ export function describe(it, train = false) {
     lines.push(`打開：${d.where}（帶在身上，面向門按 E）`);
     lines.push('用一次就沒了（開門、從那裡撤離的時候用掉）');
   }
+  if (train && TVAL[it.id]) lines.push(`商人收：一個 ${TVAL[it.id][0]} 個零件（商人站的「賣貴重品」）`); // 1.25.0
   if (train) return lines; // 1.1.1 火車模式沒有錢（商人收零件）：不寫價值
   const parts = attValue(it);
   lines.push(`價值 ${d.value * it.n + parts}${it.n > 1 ? `（${it.n} × ${d.value}）` : ''}${parts ? `（含配件 ${parts}）` : ''}${it.aff || parts ? `　賣給商人 ${sellPrice(it)} 元` : ''}`);
@@ -739,7 +740,7 @@ export class InventoryUI {
       name.style.color = RARITY[d.rarity].color;
       tip.replaceChildren(
         name,
-        el('div', 't-sub', `${RARITY[d.rarity].name}・${CATEGORY_NAME[d.cat]}`),
+        el('div', 't-sub', `${RARITY[d.rarity].name}・${this.world?.zm?.train && d.cat === 'valuable' ? '貴重品（跟商人換零件）' : CATEGORY_NAME[d.cat]}`), // 1.25.0 火車模式沒有錢
         ...describe(it, Boolean(this.world?.zm?.train)).map((line) => el('div', '', line)),
         ...(cell && cell.dataset.kind === 'inv' && canSecure(it.id) && !this.world?.zm?.train ? [el('div', 't-sub', 'Shift＋點：放進安全包')] : []),
         ...(cell && cell.dataset.kind === 'sec' ? [el('div', 't-sub', '在安全包裡：死了也帶得出去。點一下拿回背包')] : []),

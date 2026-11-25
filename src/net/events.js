@@ -155,9 +155,10 @@ const S = {
   tsplash: { x: 'pos', y: 'pos', kill: 'bool' }, // 1.10.0 長橋：殭屍掉進河裡（kill：被踹下去的）
   thorde: {}, // 火車模式（0.85）：搜刮站時間到了，屍潮來了
   twhistle: { go: 'bool' }, // 火車模式（0.79）：搜刮站的汽笛（go：決定了，要開車了）
-  tdeposit: { id: 'id', fuel: 'n', wood: 'n', parts: 'n', tammo: 'n', mats: 'n' }, // 火車模式（0.79）：帶回來的煤袋、木板放下了（0.80：零件、砲塔彈藥箱）
+  tdeposit: { id: 'id', fuel: 'n', wood: 'n', parts: 'n', tammo: 'n', mats: 'n', steel: 'n' }, // 1.25.0 steel：鐵板 // 火車模式（0.79）：帶回來的煤袋、木板放下了（0.80：零件、砲塔彈藥箱）
   tevent: { e: 'n', c: 'n', r: 'n', u: 'bool' }, // 火車模式（0.82）：事件決定了（e 哪一個、c 選了哪一個、r 機率走哪一邊）
   tbuy: { id: 'id', k: 'n' }, // 火車模式（0.81）：跟商人買了第 k 種
+  tsell: { id: 'id', k: 'n', n: 'n', parts: 'n' }, // 1.25.0 賣了幾個第 k 種貴重品（TVAL_IDS），換到幾個零件
   tbuild: { what: 'n', lv: 'n', by: 'id', x: 'pos', y: 'pos' }, // 火車模式（0.80）：砲塔 0 蓋好、1 修好、2 裝了一箱子彈、3 升級、4 自己裝了一箱（1.15.0 Lv5，by -1）
   tturretDry: { x: 'pos', y: 'pos' }, // 火車模式（0.80）：砲塔沒子彈了
   tcraft: { id: 'id', r: 'n' }, // 火車模式（0.79）：工作台做了一個簡易繃帶（0.89：r 第幾個配方，data/trainmelee.js 的 RECIPES）
