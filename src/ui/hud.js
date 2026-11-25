@@ -12,8 +12,8 @@ import { maxPagers, inRestricted, litAt } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
-import { zombiesLeft, ownTurretNear, BOSS } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS } from '../data/train.js';
+import { zombiesLeft, ownTurretNear, BOSS, FLAME } from '../sim/zombies.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -516,8 +516,10 @@ export class Hud {
     else if (ev.type === 'tbuy' && TRADE.goods[ev.k]) this.toast(`${ev.id === p.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}跟商人買了：${TRADE.goods[ev.k].name}`, '#9ad08a', 2.5); // 0.81
     else if (ev.type === 'tbuild') { // 0.80 砲塔
       const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
-      this.toast([`${who}在平車上蓋好了砲塔（Lv1）`, `${who}修好了砲塔`, `${who}幫砲塔裝了一箱子彈`, `${who}把砲塔升到 Lv${ev.lv}`, '砲塔打完一箱，自己裝上了下一箱'][ev.what] ?? '', '#9ad08a', 2.5);
-    } else if (ev.type === 'tturretDry') this.toast('砲塔沒子彈了：有砲塔彈藥箱的話站在旁邊按 E 裝', '#ff9a70', 3);
+      const name = TKIND_NAME[TKINDS[ev.k]] ?? '砲塔'; // 1.26.0 霰彈塔、火焰塔
+      this.toast([`${who}蓋好了${name}（Lv1）`, `${who}修好了${name}`, `${who}幫${name}裝了一箱子彈`, `${who}把${name}升到 Lv${ev.lv}`, `${name}打完一箱，自己裝上了下一箱`, `${who}幫火焰塔加滿了燃料（全隊燃料 -${TFLAME.fuel}）`][ev.what] ?? '', '#9ad08a', 2.5);
+    } else if (ev.type === 'tplan' && TKINDS[ev.k]) this.toast(`砲塔座：按 E 會蓋${TKIND_NAME[TKINDS[ev.k]]}（${TBUILD[TKINDS[ev.k]]} 個零件；B 再換一種）`, '#f0c070', 2.5); // 1.26.0
+    else if (ev.type === 'tturretDry') this.toast('砲塔沒子彈了：有砲塔彈藥箱的話站在旁邊按 E 裝', '#ff9a70', 3);
     else if (ev.type === 'tgear') { // 0.78 換檔
       const g = DRIVE.gears[ev.g];
       if (g) this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}換到${g.name}速（${g.kmh} km/h）：${g.desc}`, '#f0c070', 3);
@@ -601,14 +603,15 @@ export class Hud {
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       if (ev.id !== p.id) this.toast(`${who} 被勾人屍勾走了！快打那隻勾人屍`, '#ff9a3c', 3); // 自己：畫面中間有提示
     } else if (ev.type === 'zturret' && ev.id === p.id) this.toast(ev.flame ? '火焰塔放好了：會噴火燒附近的殭屍（燃料用完按 E 加）' : '機槍塔放好了：會一直打，被殭屍打壞了按 E 修理', '#8ad4a0', 2.5);
-    else if (ev.type === 'zturretBreak' && ev.train) this.toast(`平車上的砲塔被打壞了！站在旁邊按 E 修（${TTURRET.fix} 個零件）`, '#ff8a5a', 3); // 0.84 審查
+    else if (ev.type === 'zturretBreak' && ev.train) this.toast(`${ev.flame ? '火焰塔' : '砲塔'}被打壞了！站在旁邊按 E 修（${TTURRET.fix} 個零件）`, '#ff8a5a', 3); // 0.84 審查
     else if (ev.type === 'zturretBreak') {
       // 機槍塔、火焰塔被打壞了：放的人、隊友都要知道（誰都可以修）
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       const name = ev.flame ? '火焰塔' : '機槍塔';
       const fix = ev.flame ? FLAME_FIX : TURRET_FIX;
       this.toast(ev.id === p.id ? `你的${name}被打壞了！走過去按 E 修理（${fix} 分）` : `${who} 的${name}被打壞了（按 E 修理 ${fix} 分）`, '#ff8a5a', 3);
-    } else if (ev.type === 'zfuelOut') {
+    } else if (ev.type === 'zfuelOut' && world.zm?.train) this.toast(`火焰塔沒燃料了：站在旁邊按 E 加滿（全隊燃料 -${TFLAME.fuel}）`, '#ffb050', 3); // 1.26.0
+    else if (ev.type === 'zfuelOut') {
       const who = world.byId.get(ev.id)?.name ?? world.zm.players?.find((q) => q.id === ev.id)?.name ?? '隊友';
       this.toast(ev.id === p.id ? `你的火焰塔沒燃料了：走過去按 E 加燃料（${FLAME_FUEL} 分）` : `${who} 的火焰塔沒燃料了（按 E 加燃料 ${FLAME_FUEL} 分）`, '#ffb050', 3);
     } else if (ev.type === 'stimEnd' && ev.id === p.id && MEDS[ev.item]?.side) {
@@ -1381,11 +1384,15 @@ export function promptText(target, world) {
   else if (target.kind === 'tbed') text = target.hp >= target.max ? '醫療床（生命是滿的）' : 'E　躺下休息：回兩成生命（每一站每個人一次）'; // 0.99 醫療車廂
   else if (target.kind === 'tturret') { // 0.80 平車的砲塔（0.99 slot 1：裝甲車廂的）
     const have = `（全隊零件 ${target.parts}）`;
-    text = target.act === 'build' ? `E　蓋一座砲塔：${target.cost} 個零件${have}`
-      : target.act === 'fix' ? `E　修好砲塔：${target.cost} 個零件${have}`
-        : target.act === 'load' ? `E　裝一箱砲塔子彈（砲塔裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`
-          : target.act === 'up' ? `E　砲塔升到 Lv${target.lv + 1}${target.lv + 1 >= 5 ? '（最高：打完一箱自己裝下一箱）' : ''}：${target.cost} 個零件${have}　子彈 ${target.ammo} 發`
-            : `砲塔 Lv${target.lv}（最高）　子彈 ${target.ammo} 發${target.tammo ? '（打完一箱自己裝下一箱）' : '（沒有砲塔彈藥箱）'}`;
+    const name = TKIND_NAME[target.tk] ?? '砲塔'; // 1.26.0 霰彈塔、火焰塔
+    const flame = target.tk === 'flame';
+    const left = flame ? `燃料 ${Math.round(((target.fuel ?? 0) / FLAME.fuel) * 100)}%` : `子彈 ${target.ammo} 發`;
+    text = target.act === 'build' ? `E　蓋一座${name}：${target.cost} 個零件${have}　B 換一種（${TKINDS.map((k) => TKIND_NAME[k].replace('塔', '')).join('／')}）`
+      : target.act === 'fix' ? `E　修好${name}：${target.cost} 個零件${have}`
+        : target.act === 'load' ? `E　裝一箱砲塔子彈（${name}裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`
+          : target.act === 'fuel' ? `E　火焰塔加滿燃料：全隊燃料 -${TFLAME.fuel}（現在 ${target.teamFuel}）　${left}`
+            : target.act === 'up' ? `E　${name}升到 Lv${target.lv + 1}${target.lv + 1 >= 5 && !flame ? '（最高：打完一箱自己裝下一箱）' : ''}：${target.cost} 個零件${have}　${left}`
+              : `${name} Lv${target.lv}（最高）　${left}${flame ? '（燃料剩一半以下按 E 加滿）' : target.tammo ? '（打完一箱自己裝下一箱）' : '（沒有砲塔彈藥箱）'}`;
     if (target.built) text += target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關
     if (target.slot === 1) text = `裝甲車廂：${text}`; // 0.99
   } else if (target.kind === 'tbench') text = 'E　工作台：做近戰武器、繃帶、汽油彈，幫近戰武器加詞條'; // 0.79（0.89 打開製作畫面）

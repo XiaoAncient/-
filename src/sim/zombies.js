@@ -30,6 +30,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
+import { TSHOT } from '../data/train.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
@@ -2581,15 +2582,16 @@ function updateTurrets(world, dt) {
     }
     if (k.broken) continue;
     if (k.train) trainTurretAuto(world, k); // 1.15.0 使用者：Lv5 的砲塔打完一箱自己裝下一箱
-    if (k.train && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）
+    if (k.train && k.kind !== 'flame' && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料
     if (k.train && k.off) continue; // 1.12.0 關掉了（B）：不開火
     if (k.kind === 'flame') {
       updateFlame(world, k, owner, dt);
       continue;
     }
     k.cd -= dt;
+    const shot = k.kind === 'shot'; // 1.26.0 火車模式的霰彈塔：近、範圍大
     let best = null;
-    let bd = TURRET.range;
+    let bd = shot ? TSHOT.range : TURRET.range;
     for (const e of world.entities) {
       if (!(e.horde || e.traid) || e.dead || e.despawn || (e.horde && unaware(e))) continue; // 0.91 審查：還沒發現人的殭屍（看不到、聽聲音的）不打；1.19.0 人類敵人也打
       const d = Math.hypot(e.x - k.x, e.y - k.y);
@@ -2605,8 +2607,9 @@ function updateTurrets(world, dt) {
     const step = TURRET.turn * L.turn * dt;
     k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
     if (k.cd > 0 || Math.abs(angleDiff(want, k.angle)) > 0.12) continue;
-    k.cd = 60 / (TURRET.rpm * L.rate);
-    fireTurret(world, k, owner);
+    k.cd = 60 / ((shot ? TSHOT.rpm : TURRET.rpm) * L.rate);
+    if (shot) fireShot(world, k);
+    else fireTurret(world, k, owner);
   }
 }
 
@@ -2644,13 +2647,13 @@ function updateFlame(world, k, owner, dt) {
   }
   if (zm.sp === 'silent' && world.time - (k.noiseT ?? -1) > 0.5) {
     k.noiseT = world.time; // 靜音回合：殭屍聽得到
-    emitNoise(world, k.x, k.y, 30, 'gun', owner.id).turret = true;
+    emitNoise(world, k.x, k.y, 30, 'gun', owner?.id ?? -1).turret = true;
   }
   k.tickT = (k.tickT ?? 0) - dt;
   if (k.tickT > 0) return;
   k.tickT = F.tick / L.rate;
   const base = hordeHp(world);
-  const src = { id: owner.id, kind: 'player', name: owner.name, x: k.x, y: k.y, turret: true };
+  const src = { id: owner?.id ?? -1, kind: 'player', name: owner?.name ?? '火焰塔', x: k.x, y: k.y, turret: true }; // 1.26.0 火車模式的火焰塔（大家的）：沒有放的人
   const half = (F.cone * Math.PI) / 180;
   for (const e of world.entities.slice()) {
     if (!e.horde || e.dead || e.despawn) continue;
@@ -2692,6 +2695,24 @@ function fireTurret(world, k, owner) {
     k.noiseT = world.time;
     emitNoise(world, k.x, k.y, 40, 'gun', owner?.id ?? -1).turret = true;
   }
+}
+
+// 1.26.0 火車模式的霰彈塔開一槍：一槍 TSHOT.pellets 顆散開（一顆一顆算），用 TSHOT.ammo 發砲塔子彈（剩一發也打得出去）
+function fireShot(world, k) {
+  const zm = world.zm;
+  k.ammo = Math.max(0, (k.ammo ?? 0) - TSHOT.ammo);
+  if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+  const spread = (TSHOT.spread * Math.PI) / 180;
+  const dmg = TSHOT.dmg * turretLv(k).dmg;
+  for (let i = 0; i < TSHOT.pellets; i++) {
+    const a = k.angle + ((i + 0.5) / TSHOT.pellets - 0.5) * spread + zm.rng.range(-0.5, 0.5) * (spread / TSHOT.pellets);
+    world.bullets.push({
+      x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: TURRET.speed, left: TSHOT.range + 1, traveled: 0,
+      shooter: -1, shooterName: '霰彈塔', shooterKind: 'player', weapon: TSHOT.weapon, pen: TURRET.pen, dmgMul: 1, hs: 0.1, pellets: TSHOT.pellets,
+      dmg, shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: 0, turret: true, bossMul: TURRET.bossMul,
+    });
+  }
+  world.events.push({ type: 'muzzle', id: -1, weapon: TSHOT.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.5, y: k.y + Math.sin(k.angle) * 0.5 });
 }
 
 // 殭屍打機槍塔：機槍塔在 aggro 格內、比最近的人還近，就走過去打它（和咬人一樣有準備動作）。回傳 true：這一步在打機槍塔
@@ -3054,7 +3075,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => x === Math.floor(s.x) && y === Math.floor(s.y)) : -1;
   if (slot >= 0) { // 0.80 平車的砲塔座（0.99 裝甲車廂的是第 1 座）
     const k = trainTurret(world, slot);
-    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0 };
+    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, fuel: k?.fuel ?? 0, teamFuel: zm.train.run.fuel ?? 0 }; // 1.26.0 火焰塔的燃料、全隊的燃料
   }
   if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床

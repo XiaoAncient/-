@@ -3347,6 +3347,21 @@ export class Renderer {
       return;
     }
     ctx.rotate(k.angle);
+    if (k.kind === 'shot') {
+      // 1.26.0 火車模式的霰彈塔：矮胖的機身、兩根粗短的槍管
+      ctx.fillStyle = '#4a3e30';
+      ctx.fillRect(-5, -4, 8, 8);
+      ctx.fillStyle = '#6e5a40';
+      ctx.fillRect(-4, -3, 3, 3);
+      ctx.fillStyle = '#1d1d20';
+      ctx.fillRect(3, -3, 5, 2);
+      ctx.fillRect(3, 1, 5, 2);
+      ctx.fillStyle = '#a07a3a';
+      ctx.fillRect(7, -3, 1, 2);
+      ctx.fillRect(7, 1, 1, 2);
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = '#3e4636';
     ctx.fillRect(-4, -3, 7, 6);
     ctx.fillStyle = '#1d1d20';

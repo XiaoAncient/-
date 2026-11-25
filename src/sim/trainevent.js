@@ -15,7 +15,7 @@ import { fightOf, giveAmmo, giveItem, stationOf } from './trainrun.js';
 import { CAR_IDS, DEPOT, CURSE, ELITE, TRAIN_WINDOWS, XCAR, maxCars } from '../data/train.js';
 import { attachCar } from './traincars.js';
 import { trainTurret } from './trainbuild.js';
-import { turretLevel, TURRET } from './zombies.js';
+import { turretLevel, TURRET, FLAME } from './zombies.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { placeTrainTurret } from './trainbuild.js';
 import { spawnPassenger } from './trainpass.js';
@@ -232,6 +232,7 @@ function turretUp(world) {
     return;
   }
   if (turretLevel(k) < TURRET_MAX_LV) k.level = turretLevel(k) + 1;
+  else if (k.kind === 'flame') k.fuel = FLAME.fuel; // 1.26.0 火焰塔：燃料加滿
   else k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
   if (k.broken || !(k.hp > 0)) k.hp = TURRET.hp; // 1.23.1 審查：壞掉的修好（血補滿：換站照血算壞了沒）
   k.broken = false;

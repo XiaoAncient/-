@@ -392,6 +392,16 @@ export const PARTS = { start: 30, win: [10, 14], bag: 8 }; // 0.89：近戰武�
 //   砲塔彈藥箱：搜刮站的箱子、守住一站 winBox 的機率（全隊的）
 //   等級、血、子彈都跟著火車到下一站
 //   1.12.0 使用者：一箱多 15 發（45 → 60；最多裝兩箱：90 → 120）；看著砲塔按 B 開關（關著不開火，省子彈）
+// 1.26.0 砲塔的種類（企劃書的第一批：霰彈塔、火焰塔；砲塔座空著的時候按 B 換要蓋哪一種、E 蓋）。連線送第幾種（新的加在後面）
+//   build：蓋一座要幾個零件（升級、修照 TTURRET）
+export const TKINDS = ['mg', 'shot', 'flame'];
+export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔' };
+export const TBUILD = { mg: 30, shot: 35, flame: 40 };
+// 1.26.0 霰彈塔（近、範圍大）：一槍 pellets 顆（一顆 dmg × 等級的倍率），散開 spread 度，射程 range 格，每分鐘 rpm 槍（× 等級的射速），一槍用 ammo 發砲塔子彈
+export const TSHOT = { range: 9, rpm: 100, pellets: 6, spread: 26, dmg: 14, ammo: 2, weapon: 'shotgun_pump' };
+// 1.26.0 火焰塔（殭屍模式的那一座：噴 5.5 格、燒到著火、變慢；火車模式殭屍的血固定，傷害也固定）：燒火車的燃料
+//   E 加滿燃料罐（全隊燃料 −fuel），罐子剩不到 low 成才加得了；蓋好的時候全隊燃料還有 keep 以上就順便加滿。不會自己加（Lv5 也不會）
+export const TFLAME = { fuel: 1, low: 0.5, keep: 2 };
 export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 60, cap: 120, winBox: 0.3, switchRange: 2.2, dmg: 30 }; // 1.15.0 使用者：升到最滿（Lv5）打完一箱自己從全隊的砲塔彈藥箱裝下一箱（trainbuild.js 的 trainTurretAuto）；1.13.2 使用者：dmg 一發的傷害固定（殭屍的血固定了；之前跟著第幾站 30～41），再乘等級的倍率
 
 // 1.12.0 打死殭屍掉東西（使用者定的機率；每一種分開擲，一隻可能掉好幾種）：掉在死掉的地方（死在窗外的掉在窗戶裡面），走過去就撿到

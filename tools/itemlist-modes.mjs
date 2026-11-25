@@ -8,14 +8,14 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
-  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL,
+  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME,
 } from '../src/data/train.js';
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
 import { LOCOS } from '../src/data/trainmeta.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
 import { TMATS, TMAT_WEIGHT, TMAT_PACK, FOUND_MELEE, FOUND_AFFIX, MELEE_SLOTS, RECIPES, SEW, BOLT_BACK, TAFFIX_COST, TM_CLASSES, TM_HEAVY_TEXT, feelOf } from '../src/data/trainmelee.js';
-import { HP_MUL, TURRET_LV } from '../src/sim/zombies.js';
+import { HP_MUL, TURRET_LV, TURRET, FLAME } from '../src/sim/zombies.js';
 import { TURRET_MAX_LV } from '../src/data/asylum.js';
 import { ZOMBIE_MELEE } from '../src/sim/combat.js';
 import { REWARD_ITEM } from '../src/sim/trainrun.js';
@@ -280,9 +280,16 @@ export function buildTrain() {
   L.push(table(['掉什麼', '機率', '幾個'], TDROP.table.map(([k, c, [a, b]]) => [TDROP_NAMES[`t${k}`] ?? k, pct1(c), a === b ? a : `${a}～${b}`])));
 
   h2('砲塔');
-  L.push(`平車中間的砲塔座（掛了裝甲車廂多一座）：站在旁邊按 E。蓋 ${TTURRET.build} 零件（Lv1），壞了修 ${TTURRET.fix} 零件；B 開火／停火。子彈要用砲塔彈藥箱：一箱 ${TTURRET.box} 發，砲塔裡最多 ${TTURRET.cap} 發；Lv${TURRET_MAX_LV} 打完一箱會自己從全隊的彈藥箱裝下一箱。一發 ${TTURRET.dmg} × 等級的倍率（打 Boss 一半，不會秒殺）。等級、血、子彈都跟著火車到下一站。`);
+  L.push(`平車中間的砲塔座（掛了裝甲車廂多一座）：站在旁邊按 E。空的砲塔座按 B 換要蓋哪一種（${TKINDS.map((k) => TKIND_NAME[k]).join(' → ')}），E 蓋；蓋好了 B 是開火／停火。壞了修 ${TTURRET.fix} 零件，升級的零件每一種一樣。等級、血、子彈（燃料）、種類都跟著火車到下一站。打 Boss 一半，不會秒殺。`);
   L.push('');
-  L.push(table(['等級', '升到這一級', '一發傷害', '射速', '轉速'], TURRET_LV.dmg.map((d, i) => [`Lv${i + 1}`, i ? `${TTURRET.up[i - 1]} 零件` : `蓋 ${TTURRET.build} 零件`, Math.round(TTURRET.dmg * d * 100) / 100, `×${TURRET_LV.rate[i]}`, `×${TURRET_LV.turn[i]}`])));
+  L.push(table(['種類', '蓋', '射程', '一下', '子彈'], [
+    [TKIND_NAME.mg, `${TBUILD.mg} 零件`, `${TURRET.range} 格`, `一發 ${TTURRET.dmg}，每分鐘 ${TURRET.rpm} 發`, `砲塔彈藥箱：一箱 ${TTURRET.box} 發，最多裝 ${TTURRET.cap} 發；Lv${TURRET_MAX_LV} 打完一箱自己裝下一箱`],
+    [TKIND_NAME.shot, `${TBUILD.shot} 零件`, `${TSHOT.range} 格（近）`, `一槍 ${TSHOT.pellets} 顆 × ${TSHOT.dmg}，散開 ${TSHOT.spread} 度，每分鐘 ${TSHOT.rpm} 槍`, `砲塔彈藥箱，一槍用 ${TSHOT.ammo} 發（一箱 ${TTURRET.box / TSHOT.ammo} 槍）；Lv${TURRET_MAX_LV} 一樣自己裝`],
+    [TKIND_NAME.flame, `${TBUILD.flame} 零件`, `${FLAME.range} 格（扇形，左右各 ${FLAME.cone} 度）`, `每 ${FLAME.tick} 秒燒一次 ${Math.round(TZ.hp * FLAME.dmg * 10) / 10}，著火 ${FLAME.burn.t} 秒（每秒 ${Math.round(TZ.hp * FLAME.burn.dps * 10) / 10}）、變慢 ${FLAME.slow.t} 秒`, `燃料罐 ${FLAME.fuel} 秒（噴火的時候才用）：剩不到 ${pct(TFLAME.low)} 按 E 加滿，全隊燃料 −${TFLAME.fuel}；蓋好的時候全隊燃料 ${TFLAME.keep} 以上順便加滿；不會自己加`],
+  ]));
+  L.push('');
+  L.push(table(['等級', '升到這一級', '機槍一發', '霰彈一顆', '射速（火焰塔：多久燒一次）', '轉速'], TURRET_LV.dmg.map((d, i) => [`Lv${i + 1}`, i ? `${TTURRET.up[i - 1]} 零件` : '蓋好', Math.round(TTURRET.dmg * d * 100) / 100, Math.round(TSHOT.dmg * d * 100) / 100, `×${TURRET_LV.rate[i]}`, `×${TURRET_LV.turn[i]}`])));
+  L.push('', '火焰塔的傷害、著火也乘「機槍一發」那一欄的倍率。');
 
   // 2026-11-24 使用者：火車清單也要有車頭的種類和作用、乘客（倖存者）的功用
   h2(`車頭（${Object.keys(LOCOS).length}）`);
