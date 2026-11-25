@@ -44,6 +44,13 @@ export const OT = {
   boxMul: 3, // 神秘箱「簽核中」：轉幾倍久
 };
 
+// 1.24.0 火車模式的「加班列車」事件（使用者：Boss 換成 AI wang 和同事，技能保留、燈拿掉、不要太難）：
+//   選「守住」打一波屍群（殭屍 × count），AI wang 從窗戶爬進車廂，進來了才開始出招、叫同事（一次一個，跟殭屍模式一樣）
+//   生命照火車模式的精英 Boss 算：這一站的強度 × boss（多一個人多 ELITE.perMate；霧濃度 3 級起多兩成），同事是 STAFF_HP × staff
+//   招式打到人 × skill（殭屍咬人是 TM.zombieDmg）；市值崩盤：打到一個人全隊零件 −parts（火車模式沒有分數）；朱老師不叫你關燈
+//   打倒 AI wang：加班費（全隊零件 +pay、每人 ammo 發子彈）；撐到 00:00 他下班了：加班費沒有（責任制）
+export const OT_TRAIN = { boss: 8, staff: 0.25, skill: 0.5, count: 0.6, parts: 2, pay: 30, ammo: 30 };
+
 // 同事（小 Boss，AI wang 叫出來的）：種類、生命是霧屍的幾倍（至少照第 10 回合；多一個人多 BOSS.perMate）
 export const OT_STAFF = ['ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss'];
 export const STAFF_HP = { ot_ccw: 8, ot_cto: 8, ot_maran: 7, ot_sch: 8, ot_zhu: 6, ot_boss: 9 };
@@ -73,16 +80,17 @@ export function otValue(hp, max) {
   return Math.max(0, (OT.value * hp) / Math.max(1, max));
 }
 
-// 薪資單（down：這一回合有人倒地 → 全勤獎金沒了）。實領一定是 OT.pay
-export function payslip(down) {
+// 薪資單（down：這一回合有人倒地 → 全勤獎金沒了）。實領一定是 OT.pay（1.24.0 火車模式的加班列車：OT_TRAIN.pay 個零件）
+export function payslip(down, train = false) {
+  const pay = train ? OT_TRAIN.pay : OT.pay;
   const rows = [
-    ['本薪', 22],
+    ['本薪', pay + 19],
     ['加班費（責任制）', 0],
     ['勞健保', -6],
     ['福委會', -2],
     [down ? '全勤獎金（因為你有請假）' : '全勤獎金（下個月再說）', down ? -10 : 0],
   ];
   const sum = rows.reduce((s, [, n]) => s + n, 0);
-  rows.push(['其他扣款（明細不公開）', OT.pay - sum]);
-  return { rows, note: '年終：明年營運轉正再發', total: OT.pay, gift: '附贈：大餅一個（看起來很好吃，沒有任何效果）' };
+  rows.push(['其他扣款（明細不公開）', pay - sum]);
+  return { rows, note: '年終：明年營運轉正再發', total: pay, totalText: train ? `實領　零件 ${pay}` : `實領　${pay} 分`, gift: train ? `另外發：每人 ${OT_TRAIN.ammo} 發子彈` : '附贈：大餅一個（看起來很好吃，沒有任何效果）' };
 }

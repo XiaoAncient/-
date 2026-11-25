@@ -18,6 +18,9 @@
 //   1.23.0 car：多一節沒掛過的車廂（掛滿了：零件 +30）　turretUp：平車的砲塔升一級（沒有：蓋一座 Lv1）　boilerUp：鍋爐加固一次（加固滿了：修好）
 //     curse：接下來幾個有殭屍的站殭屍多、零件多（data/train.js 的 CURSE）　boss：這一場最後一波多一隻精英 Boss
 //     chance：['chance', 機率, [成功的 fx…], [失敗的 fx…]]（say：成功、失敗的時候跳的字）
+//   1.24.0 ot：這一場最後一波是加班（AI wang 和同事，sim/overtime.js；殭屍少一點）。打倒 AI wang 才拿得到打完的東西
+import { OT_TRAIN } from './overtime.js';
+
 export const TRAIN_EVENTS = [
   {
     id: 'tree', w: [2, 1, 1], title: '倒在鐵軌上的樹', text: '一棵大樹倒在鐵軌上，擋住了去路。',
@@ -325,9 +328,9 @@ export const TRAIN_EVENTS = [
     ],
   },
   {
-    id: 'overtime', title: '加班列車', text: '後面追上來一列亮著燈的通勤電車，車廂裡擠滿了穿西裝、打領帶的殭屍，有的還在看手錶。',
+    id: 'overtime', title: '加班列車', text: '後面追上來一列亮著燈的通勤電車，車廂裡擠滿了穿西裝、打領帶的殭屍，有的還在看手錶。最後一節車廂的窗戶後面，AI wang 正在對你們揮手。',
     opts: [
-      { label: '守住', desc: '要打兩波屍群；打完拿到「加班費」：零件 +20、每人 20 發子彈', fx: [['fight', 2], ['parts', 20], ['ammo', 20]] },
+      { label: '守住', desc: `一波屍群，AI wang 帶著同事爬進車廂來加班（他的招式、同事都跟殭屍模式一樣）。打倒他拿到「加班費」：零件 +${OT_TRAIN.pay}、每人 ${OT_TRAIN.ammo} 發子彈；撐到 00:00 他就下班了，加班費沒有`, fx: [['fight', 1], ['ot'], ['parts', OT_TRAIN.pay], ['ammo', OT_TRAIN.ammo]] }, // 1.24.0 使用者：Boss 換成 AI wang 和同事
       { label: '加速甩掉', desc: '燃料 −2', req: { fuel: 2 }, fx: [['fuel', -2]] },
     ],
   },

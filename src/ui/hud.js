@@ -20,7 +20,7 @@ import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 import { REWARD_KINDS } from '../sim/trainrun.js';
-import { OT, OT_STAFF, otClock, otValue, payslip } from '../data/overtime.js';
+import { OT, OT_STAFF, OT_TRAIN, otClock, otValue, payslip } from '../data/overtime.js';
 import { faceUrl } from '../render/otfaces.js';
 
 // Boss 的稱呼：小 Boss、Boss、最終 Boss
@@ -299,12 +299,12 @@ export class Hud {
   }
 
   // 打倒 AI wang：薪資單（實領 3 分）。字都是 data/overtime.js 的，down 只決定全勤獎金那一行
-  showPayslip(down) {
-    const slip = payslip(down);
+  showPayslip(down, train = false) {
+    const slip = payslip(down, train);
     const box = this.el.otPay;
     const title = document.createElement('div');
     title.className = 'ot-pay-title';
-    title.textContent = '薪資單（加班）';
+    title.textContent = train ? '薪資單（加班列車）' : '薪資單（加班）';
     const table = document.createElement('div');
     table.className = 'ot-pay-rows';
     for (const [label, n] of slip.rows) {
@@ -316,7 +316,7 @@ export class Hud {
     }
     const total = document.createElement('div');
     total.className = 'ot-pay-total';
-    total.textContent = `實領　${slip.total} 分`;
+    total.textContent = slip.totalText;
     const note = document.createElement('div');
     note.className = 'ot-pay-note';
     note.textContent = slip.note;
@@ -459,7 +459,10 @@ export class Hud {
   // 殭屍模式的事件（回合、開門、拿到槍…）。回傳 true：這個事件處理完了（打死殭屍、爆頭不跳提示，不然一直跳）
   zombieEvent(ev, world) {
     const p = world.player;
-    if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了${ev.bless ? '（霧的祝福：這一站殭屍少一些）' : ''}${ev.curse ? '（詛咒：殭屍多兩成，守住了零件多三成）' : ''}`, '#f0a070', 3); // 0.76 火車模式；1.20.0 霧的祝福
+    if (ev.type === 'zround' && ev.train && ev.ot) {
+      this.toast('加班列車：AI wang 帶著同事來加班了（打倒他拿加班費，撐到 00:00 他就下班）', '#ffd24a', 4); // 1.24.0
+      this.showInvite();
+    } else if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了${ev.bless ? '（霧的祝福：這一站殭屍少一些）' : ''}${ev.curse ? '（詛咒：殭屍多兩成，守住了零件多三成）' : ''}`, '#f0a070', 3); // 0.76 火車模式；1.20.0 霧的祝福
     else if (ev.type === 'tswap' && CAR_TYPES[CAR_IDS[ev.a]] && CAR_TYPES[CAR_IDS[ev.b]]) this.toast(`換好了：${CAR_TYPES[CAR_IDS[ev.a]].name} → ${CAR_TYPES[CAR_IDS[ev.b]].name}（下一段路才掛上）`, '#9ad08a', 4); // 1.22.0
     else if (ev.type === 'tcarNew') this.toast(CAR_TYPES[CAR_IDS[ev.b]] ? `拆了一節${CAR_TYPES[CAR_IDS[ev.b]].name}接上（下一段路才掛上）` : '車廂掛滿了：拆下來的換成零件 +30', '#9ad08a', 4); // 1.23.0
     else if (ev.type === 'tpassGone' && PASS_TYPES[ev.t]) this.toast(`少了一個乘客：${PASS_TYPES[ev.t].name}`, '#ff9a70', 3); // 1.22.0
@@ -559,7 +562,7 @@ export class Hud {
       const text = {
         pie: ['畫大餅！別被砸到（掉在地上的餅是畫的）', '#f0c060'],
         train: ['高鐵來了！快離開橘色的線', '#ff8a3a'],
-        crash: ['市值崩盤！躲開綠色的圈（會扣分）', '#5adc78'],
+        crash: [world.zm?.train ? '市值崩盤！躲開綠色的圈（打到一個人全隊零件 -' + OT_TRAIN.parts + '）' : '市值崩盤！躲開綠色的圈（會扣分）', '#5adc78'], // 1.24.0 火車模式沒有分數
         harmony: ev.ff ? [`公司和諧是不好的：${OT.harmony.dur} 秒內隊友的子彈會打到彼此！`, '#ff5a4a'] : ['公司和諧是不好的：同事們一起撲過來了！', '#ff5a4a'],
         meeting: ['臨時會議！快離開藍色的圈', '#8ab0ff'],
         turn: ['明年營運一定轉正：AI wang 回了一半的血（出招變快）', '#ffd24a'],
@@ -570,9 +573,9 @@ export class Hud {
     else if (ev.type === 'zotCall' && ENEMIES[ev.kind]) this.toast(`AI wang 叫 ${ENEMIES[ev.kind].name} 來加班了`, '#ffb070', 2.5);
     else if (ev.type === 'zotPie' && ev.id === p.id) this.toast('餅是畫的', '#f0c860', 2);
     else if (ev.type === 'zotEnd') {
-      if (ev.how === 'pay') this.showPayslip(ev.down);
-      else this.toast('00:00 AI wang 下班了：明、明天繼續（這一回合什麼都沒有）', '#d6cfbf', 4);
-    } else if (ev.type === 'zboss' && ENEMIES[ev.kind]?.ot) this.toast('AI wang 進來了：開始加班', '#ffd24a', 3);
+      if (ev.how === 'pay') this.showPayslip(ev.down, Boolean(world.zm?.train));
+      else this.toast(world.zm?.train ? '00:00 AI wang 下班了：明、明天繼續（加班費沒有，責任制）' : '00:00 AI wang 下班了：明、明天繼續（這一回合什麼都沒有）', '#d6cfbf', 4);
+    } else if (ev.type === 'zboss' && ENEMIES[ev.kind]?.ot) this.toast(world.zm?.train ? 'AI wang 下車了：他爬進車廂才開始出招、叫同事' : 'AI wang 進來了：開始加班', '#ffd24a', 3);
     else if (ev.type === 'zperk' && ev.id === p.id && PERKS[ev.perk]) this.toast(`喝了${PERKS[ev.perk].name}：${PERKS[ev.perk].desc}`, PERKS[ev.perk].color, 3);
     else if (ev.type === 'downed' && ev.id === p.id && world.zm && !world.coop) this.toast('倒下了：自救中…（能力飲料都沒了）', '#ff5a3a', 2.5);
     else if (ev.type === 'zammo' && ev.id === p.id && WEAPONS[ev.weapon]) this.toast(`${WEAPONS[ev.weapon].name}：子彈補滿了`, '#d6cfbf', 2);
@@ -832,6 +835,7 @@ export class Hud {
             : T.phase === 'fight' && T.raid && !T.raid.on && zm.state === 'pre' ? `${THUMAN.groups[T.raid.k]?.name ?? ''}${Math.ceil(zm.timer)} 秒後過來：躲在車廂裡從窗戶打` // 1.19.0 人類敵人
             : T.phase === 'fight' && T.raid?.on && T.raid.mix && zm.state === 'active' ? `第 ${T.wave}／${T.waves} 波　剩 ${zombiesLeft(world)} 隻${T.raid.left > 0 ? `　${THUMAN.groups[T.raid.k]?.name ?? ''}還剩 ${T.raid.left} 個` : ''}` // 1.20.0 跟著屍群一起來
             : T.phase === 'fight' && T.raid?.on && zm.state === 'active' ? `${THUMAN.groups[T.raid.k]?.name ?? ''}：還剩 ${T.raid.left} 個（打倒了可以搜屍體）`
+            : T.phase === 'fight' && zm.ot && !zm.ot.end && zm.state === 'active' ? `加班列車　${otClock(zm.ot.t)}　剩 ${zombiesLeft(world)} 隻` // 1.24.0
             : zm.state === 'pre' && T.intro ? `${name}：等大家看完玩法介紹（還有 ${(T.intro.wait ?? trainIntroWait(world)).length} 個人）`
             : zm.state === 'pre' ? `${name}：${Math.ceil(zm.timer)} 秒後第 1 波（一共 ${T.waves} 波）`
               : zm.state === 'break' ? `第 ${T.wave + 1} 波　${Math.ceil(zm.timer)} 秒後`
@@ -870,7 +874,11 @@ export class Hud {
       el.zmPower.textContent = v;
       el.zmPower.classList.toggle('low', T.wood <= 2 || T.misty || gap <= 1 || Boolean(D?.crawl));
     });
-    el.boss.hidden = true;
+    if (zm.ot) this.bossBars(world); // 1.24.0 加班列車：AI wang、同事的血條
+    else {
+      el.boss.hidden = true;
+      this.last.boss = null;
+    }
     const rows = world.mirror
       ? zm.players ?? []
       : world.players.map((q) => ({ id: q.id, name: q.name, kills: q.zkills ?? 0, state: q.dead ? 1 : q.downed ? 2 : 0 }));
@@ -885,28 +893,10 @@ export class Hud {
     });
   }
 
-  // 殭屍模式的右上角：第幾回合、還剩幾隻（或下一回合倒數）、小地圖、每個人的分數
-  updateZombies(world) {
+  // Boss：畫面上方的名字和血條（殭屍模式；1.24.0 火車模式的加班列車也用）
+  bossBars(world) {
     const el = this.el;
     const zm = world.zm;
-    const text = zm.ot && !zm.ot.end && zm.state === 'active' ? `第 ${zm.round} 回合：加班　${otClock(zm.ot.t)}　剩 ${zombiesLeft(world)} 隻`
-      : zm.sp === 'horde' && zm.state === 'active' ? `第 ${zm.round} 回合：屍潮　撐過 ${Math.ceil(zm.hordeT)} 秒`
-      : SPECIALS[zm.sp] && zm.state === 'active' ? `第 ${zm.round} 回合：${SPECIALS[zm.sp].name.replace('回合', '')}　剩 ${zombiesLeft(world)} 隻`
-      : zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 回合`
-      : zm.state === 'break' ? `第 ${zm.round + 1} 回合　${Math.ceil(zm.timer)} 秒後開始`
-        : zm.state === 'over' ? `結束：第 ${zm.round} 回合`
-          : `第 ${zm.round} 回合　剩 ${zombiesLeft(world)} 隻`;
-    this.set('time', text, (v) => {
-      el.time.textContent = v;
-      el.time.classList.toggle('zm-round', true);
-    });
-    this.minimap.draw(world, this.pings);
-    const power = [zm.dark > 0 ? `停電：還要撐 ${zm.dark} 回合` : '', zm.insta > 0 ? `一擊必殺 ${Math.ceil(zm.insta)}` : '', zm.double > 0 ? `雙倍分數 ${Math.ceil(zm.double)}` : ''].filter(Boolean).join('　');
-    this.set('zmPower', power, (v) => {
-      el.zmPower.hidden = !v;
-      el.zmPower.textContent = v;
-    });
-    // Boss：畫面上方的名字和血條
     const bb = zm.bossBar;
     const ot = ENEMIES[bb?.type]?.ot === true;
     this.set('boss', bb ? `${bb.type}|${Math.ceil((bb.hp / bb.max) * 200)}|${ot ? otValue(bb.hp, bb.max).toFixed(1) : ''}` : '', () => {
@@ -942,6 +932,30 @@ export class Hud {
       }
       el.bossSubs.replaceChildren(...rows);
     });
+  }
+
+  // 殭屍模式的右上角：第幾回合、還剩幾隻（或下一回合倒數）、小地圖、每個人的分數
+  updateZombies(world) {
+    const el = this.el;
+    const zm = world.zm;
+    const text = zm.ot && !zm.ot.end && zm.state === 'active' ? `第 ${zm.round} 回合：加班　${otClock(zm.ot.t)}　剩 ${zombiesLeft(world)} 隻`
+      : zm.sp === 'horde' && zm.state === 'active' ? `第 ${zm.round} 回合：屍潮　撐過 ${Math.ceil(zm.hordeT)} 秒`
+      : SPECIALS[zm.sp] && zm.state === 'active' ? `第 ${zm.round} 回合：${SPECIALS[zm.sp].name.replace('回合', '')}　剩 ${zombiesLeft(world)} 隻`
+      : zm.state === 'pre' ? `${Math.ceil(zm.timer)} 秒後第 1 回合`
+      : zm.state === 'break' ? `第 ${zm.round + 1} 回合　${Math.ceil(zm.timer)} 秒後開始`
+        : zm.state === 'over' ? `結束：第 ${zm.round} 回合`
+          : `第 ${zm.round} 回合　剩 ${zombiesLeft(world)} 隻`;
+    this.set('time', text, (v) => {
+      el.time.textContent = v;
+      el.time.classList.toggle('zm-round', true);
+    });
+    this.minimap.draw(world, this.pings);
+    const power = [zm.dark > 0 ? `停電：還要撐 ${zm.dark} 回合` : '', zm.insta > 0 ? `一擊必殺 ${Math.ceil(zm.insta)}` : '', zm.double > 0 ? `雙倍分數 ${Math.ceil(zm.double)}` : ''].filter(Boolean).join('　');
+    this.set('zmPower', power, (v) => {
+      el.zmPower.hidden = !v;
+      el.zmPower.textContent = v;
+    });
+    this.bossBars(world);
     const perks = (world.player.perks ?? []).filter((k) => PERKS[k]);
     const pies = world.player.otPies ?? 0; // 加班回合拿到的大餅（沒有任何效果）
     this.set('zmPerks', `${perks.join(',')}|${pies}`, () => {

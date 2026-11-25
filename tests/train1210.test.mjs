@@ -56,7 +56,7 @@ function winFight(w) {
   }
 }
 
-const FX = new Set(['fuel', 'fuelHalf', 'wood', 'parts', 'tammo', 'mist', 'heal', 'hurt', 'ammo', 'item', 'fight', 'raid', 'chance', 'passenger', 'bless', 'cult', 'boiler', 'boards', 'turret', 'losePass', 'one', 'winUp', 'swapCar', 'car', 'turretUp', 'boilerUp', 'curse', 'boss']); // 1.22.0、1.23.0 加的
+const FX = new Set(['fuel', 'fuelHalf', 'wood', 'parts', 'tammo', 'mist', 'heal', 'hurt', 'ammo', 'item', 'fight', 'raid', 'chance', 'passenger', 'bless', 'cult', 'boiler', 'boards', 'turret', 'losePass', 'one', 'winUp', 'swapCar', 'car', 'turretUp', 'boilerUp', 'curse', 'boss', 'ot']); // 1.22.0、1.23.0 加的；1.24.0 ot：加班列車
 test('每一個事件的資料都認得（效果、比重、要先有的、機率的提示）；id 不重複；最多 4 個選項', () => {
   const ids = new Set();
   for (const ev of TRAIN_EVENTS) {

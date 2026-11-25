@@ -1,5 +1,6 @@
 import { ENEMIES } from '../data/enemies.js';
-import { OT, OT_STAFF, STAFF_HP, MARAN_HOP, LCD, STUTTER } from '../data/overtime.js';
+import { OT, OT_STAFF, STAFF_HP, MARAN_HOP, LCD, STUTTER, OT_TRAIN } from '../data/overtime.js';
+import { TM } from '../data/train.js';
 import { ITEMS } from '../data/items.js';
 import { hash2 } from './rng.js';
 import { combatant, addEntity } from './entity.js';
@@ -11,17 +12,21 @@ import { turnToward } from './ai.js';
 import { makeItem } from './inventory.js';
 import { emitNoise } from './noise.js';
 import { say } from './voice.js';
-import { ZM, BOSS, roundHp, openSpot, addPoints, aliveCount, walkTo } from './zombies.js';
+import { ZM, BOSS, roundHp, openSpot, addPoints, aliveCount, walkTo, trainBossHp } from './zombies.js';
 
 // 加班回合（殭屍模式的彩蛋，0.41）。數值在 data/overtime.js。zombies.js 在這些地方呼叫：
 //   startRound → otRoll／startOvertime　tick → updateOvertime　updateZombie → otBoss／otStaff　leap → otLeap／otLanded
 //   scoreEvents → otEvent（同事咬到人、倒地、同事倒下）　bossDown → otEnd　combat.js 的 dealDamage → otDamage
 // 只有開房的那一邊（和單人）跑這裡；加入的人看房主送來的 zm.ot（net/host.js）
+// 1.24.0 火車模式的「加班列車」事件也用這裡（數字在 data/overtime.js 的 OT_TRAIN）：AI wang 爬進車廂才開始出招、叫同事；沒有燈；
+//   招式的傷害、生命照火車模式算；市值崩盤扣全隊零件；打倒他的加班費在 sim/trainevent.js 的 eventFightWon 發
 
 const TAU = Math.PI * 2;
 const standing = (q) => q && q.kind === 'player' && !q.dead && !q.result && !q.downed;
 const liveOf = (world) => world.players.filter(standing);
 const rangeOf = (rng, [a, b]) => rng.range(a, b);
+// 招式打到人的傷害：火車模式照 OT_TRAIN.skill（combat.js 打玩家會再乘 TM.zombieDmg，先除掉）
+const skillDmg = (world, d) => (world.zm.train ? (d * OT_TRAIN.skill) / TM.zombieDmg : d);
 
 // 招式的名字（被打倒時的「被誰用什麼」）
 const PIE_DEF = { name: '大餅', rarity: 'legendary' };
@@ -86,8 +91,8 @@ export function updateOvertime(world, dt) {
   updatePies(world, dt);
   updateLamp(ot, dt);
   const b = boss(world);
-  if (b) {
-    // 叫同事：一次一個，每個人只出場一次（找不到地方站：下一步再試）
+  if (b && (!zm.train || b.zstate === 'in')) {
+    // 叫同事：一次一個，每個人只出場一次（找不到地方站：下一步再試）；1.24.0 火車模式：AI wang 爬進車廂才開始叫
     ot.callT -= dt;
     if (ot.callT <= 0 && ot.called < staffDue(ot, b) && callStaff(world, b, ot.order[ot.called])) {
       ot.called++;
@@ -117,7 +122,7 @@ export function otEnd(world, how) {
     e.bite = null;
     e.otSkill = null;
   }
-  if (how === 'pay') {
+  if (how === 'pay' && !zm.train) { // 1.24.0 火車模式：加班費是零件、子彈（trainevent.js 的 eventFightWon）
     for (const p of world.players) {
       if (p.result) continue;
       addPoints(world, p, OT.pay, false);
@@ -168,12 +173,15 @@ export function spawnStaff(world, type, x, y, a = 0, hpMul = 1) {
   const def = ENEMIES[type];
   const m = addEntity(world, combatant(makeBeast(type, { x, y, angle: a }, zm.rng)));
   const n = world.players.filter((p) => !p.result).length;
-  const hp = Math.max(1, Math.round(roundHp(Math.max(zm.round, OT.hpRound)) * STAFF_HP[type] * hpMul * (1 + BOSS.perMate * (Math.max(1, n) - 1))));
+  const hp = zm.train
+    ? Math.max(1, Math.round(trainBossHp(world, STAFF_HP[type] * OT_TRAIN.staff) * hpMul)) // 1.24.0 火車模式：照精英 Boss 的算法
+    : Math.max(1, Math.round(roundHp(Math.max(zm.round, OT.hpRound)) * STAFF_HP[type] * hpMul * (1 + BOSS.perMate * (Math.max(1, n) - 1))));
   Object.assign(m, {
     horde: true, ot: true, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, zstate: 'in', win: -1, groanT: 99,
     prog: { x, y, t: world.time }, otTalkT: rangeOf(zm.rng, OT.talk), lastHitTime: world.time,
   });
   m.speed = m.baseSpeed = def.speed * zm.rng.range(0.95, 1.05);
+  if (zm.train) m.noDoors = true; // 1.24.0 火車模式：跟殭屍一樣，關著的車門擋得住
   return m;
 }
 
@@ -187,7 +195,7 @@ export function otStaff(world, e, def, t, dt) {
   }
   chatter(world, e, dt);
   if (e.type === 'ot_zhu') {
-    lampTimer(world, e, dt);
+    if (!zm.train) lampTimer(world, e, dt); // 1.24.0 火車模式沒有燈（使用者：拿掉）
     // 同學再見：咬了一口往後跳開
     if (t && e.otFlee > world.time && !e.leapS) {
       const bx = e.x;
@@ -436,9 +444,17 @@ function impact(world, m) {
   const src = blame(world, m);
   for (const p of world.players) {
     if (!standing(p) || Math.hypot(p.x - m.x, p.y - m.y) > m.r + p.radius) continue;
-    if (m.k === 'pie') dealDamage(world, p, OT.pie.dmg, src, PIE_DEF, { bleed: 0 });
+    if (m.k === 'pie') dealDamage(world, p, skillDmg(world, OT.pie.dmg), src, PIE_DEF, { bleed: 0 });
     else {
-      dealDamage(world, p, OT.crash.dmg, src, CRASH_DEF, { bleed: 0 });
+      dealDamage(world, p, skillDmg(world, OT.crash.dmg), src, CRASH_DEF, { bleed: 0 });
+      const run = world.zm.train?.run;
+      if (run) {
+        // 1.24.0 火車模式沒有分數：全隊的零件蒸發
+        const lose = Math.min(OT_TRAIN.parts, run.parts ?? 0);
+        run.parts = (run.parts ?? 0) - lose;
+        if (lose > 0) world.events.push({ type: 'notice', id: p.id, text: `市值蒸發了（全隊零件 -${lose}）` });
+        continue;
+      }
       const lose = Math.min(OT.crash.pts, p.pts ?? 0);
       if (lose > 0) {
         addPoints(world, p, -lose);
@@ -469,7 +485,7 @@ function trainStep(world, m) {
     const side = -rx * uy + ry * ux;
     if (Math.abs(side) > m.r + p.radius || along < -1 || along > front) continue;
     m.hits.push(p.id);
-    dealDamage(world, p, OT.train.dmg, blame(world, m), TRAIN_DEF, { bleed: 0 });
+    dealDamage(world, p, skillDmg(world, OT.train.dmg), blame(world, m), TRAIN_DEF, { bleed: 0 });
     if (!p.dead && !p.downed) {
       const s = side >= 0 ? 1 : -1;
       moveCircle(world.map, p, -uy * s * OT.train.push, ux * s * OT.train.push, p.radius);

@@ -19,6 +19,7 @@ import { turretLevel, TURRET } from './zombies.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { placeTrainTurret } from './trainbuild.js';
 import { spawnPassenger } from './trainpass.js';
+import { OT_TRAIN } from '../data/overtime.js';
 
 // 這一站的事件卡（0.95：出發獎勵是 START_EVENT，選項是照種子抽的 pick 個）
 export function eventDef(T) {
@@ -127,6 +128,11 @@ export function eventChoice(world, c, same) {
     const n = raid ? 1 : Math.max(1, Math.min(F.waves, fight[1]));
     T.fight = { waves: n, diff: F.diff.slice(0, n), count: F.count.slice(0, n), ...(raid ? { raid: { k: raid[1] } } : {}) };
     if (fx.some((f) => f[0] === 'boss')) T.fight.boss = ELITE.types[world.zm.rng.int(0, ELITE.types.length - 1)]; // 1.23.0 奇怪的鐘聲：最後一波多一隻精英 Boss
+    if (fx.some((f) => f[0] === 'ot')) {
+      // 1.24.0 加班列車：最後一波 AI wang 帶同事來加班（殭屍少一點）
+      T.fight.ot = true;
+      T.fight.count = T.fight.count.map((v) => Math.max(1, Math.round(v * OT_TRAIN.count)));
+    }
     if (!raid && T.run.bless) {
       // 1.20.1 審查：霧的祝福也用在事件的屍群（下一個有殭屍的站）
       T.fight.count = T.fight.count.map((v) => Math.max(1, Math.round(v * CULT.bless)));
@@ -139,7 +145,7 @@ export function eventChoice(world, c, same) {
     T.eventFight = true;
     const cost = (f) => (['parts', 'fuel', 'wood', 'tammo', 'boiler'].includes(f[0]) && f[1] < 0) || (f[0] === 'mist' && f[1] > 0) || ['losePass', 'hurt', 'boards', 'curse', 'fuelHalf'].includes(f[0]); // 1.23.1 審查：霧、受傷、窗戶、詛咒也是代價（人類敵人撤退了照樣扣） // 1.21.0 代價（零件、燃料、木板）先付，好處打完才拿；1.22.0 屍變的乘客先沒了
     applyFx(world, fx.filter(cost));
-    T.afterFight = fx.filter((f) => f[0] !== 'fight' && f[0] !== 'raid' && f[0] !== 'boss' && !cost(f));
+    T.afterFight = fx.filter((f) => f[0] !== 'fight' && f[0] !== 'raid' && f[0] !== 'boss' && f[0] !== 'ot' && !cost(f));
     T.phase = 'fight';
     world.zm.state = 'pre';
     world.zm.timer = 8;
@@ -152,7 +158,8 @@ export function eventChoice(world, c, same) {
 // 事件的打完了（zombies.js 的 endRound）：拿事件說的東西，接著投票
 export function eventFightWon(world) {
   const T = world.zm.train;
-  if (!T.raid?.fled) applyFx(world, T.afterFight ?? []); // 1.20.1 審查：打太久、剩下的帶著東西撤退了：事件說的東西不給
+  const unpaid = world.zm.ot && world.zm.ot.end !== 'pay'; // 1.24.0 加班列車：撐到 00:00 AI wang 下班了，加班費沒有（責任制）
+  if (!T.raid?.fled && !unpaid) applyFx(world, T.afterFight ?? []); // 1.20.1 審查：打太久、剩下的帶著東西撤退了：事件說的東西不給
   T.afterFight = null;
   T.eventFight = false;
   // 1.20.1 審查：事件站打完人類敵人（屍體在車外）：生活車廂的車門打開，下車搜屍體（開車要等大家回到車上：doorStation）

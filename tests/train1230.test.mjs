@@ -220,13 +220,11 @@ test('奇怪的鐘聲：一半寶物；一半是 Boss（最後一波多一隻精
   assert.equal(b.zm.train.run.mist, mist + 1);
 });
 
-test('加班列車：守住（打兩波，加班費：零件 +20、每人 20 發子彈）；加速甩掉（燃料 −2）', () => {
+test('加班列車：守住（1.24.0 改成 AI wang 和同事：tests/train1240.test.mjs）；加速甩掉（燃料 −2）', () => {
   const a = eventWorld('overtime');
-  const p0 = a.zm.train.run.parts;
   vote(a, 0);
-  assert.equal(a.zm.train.waves, 2);
-  winFight(a);
-  assert.equal(a.zm.train.run.parts, p0 + 20);
+  assert.equal(a.zm.train.waves, 1);
+  assert.ok(a.zm.train.fight.ot);
   const b = eventWorld('overtime');
   vote(b, 1);
   assert.equal(b.zm.train.run.fuel, 4);

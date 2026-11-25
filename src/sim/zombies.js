@@ -27,7 +27,7 @@ import { findInteractable, dropToGround } from './containers.js';
 import { spawnFire } from './throwables.js';
 import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
-import { OT } from '../data/overtime.js';
+import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
@@ -498,10 +498,22 @@ function startWave(world) {
     if (F.boss) trainBoss(world, F.boss); // 1.23.1 審查：人類敵人那一場也有 Boss 的話照樣出
     return;
   }
-  world.events.push({ type: 'zround', round: T.wave, train: true, ...(F.blessed && T.wave === 1 ? { bless: true } : {}), ...(F.cursed && T.wave === 1 ? { curse: true } : {}) }); // 1.23.0 詛咒 // 1.20.1 審查：霧的祝福（加入的人那邊算不出來）
+  world.events.push({ type: 'zround', round: T.wave, train: true, ...(F.ot && T.wave === T.waves ? { ot: true } : {}), ...(F.blessed && T.wave === 1 ? { bless: true } : {}), ...(F.cursed && T.wave === 1 ? { curse: true } : {}) }); // 1.23.0 詛咒 // 1.20.1 審查：霧的祝福（加入的人那邊算不出來）
   if (F.raidMix && T.wave === 1) startRaid(world, F.raidMix, true); // 1.20.0 霧之教團的報復：跟著第一波屍群來（兩種都倒下才打完）
   if (F.boss && T.wave === T.waves && T.station.type === 'end' && fogLv(T.run) >= 10) trainBoss(world, ELITE.types[new Rng((world.seed + 919) >>> 0).int(0, ELITE.types.length - 1)]); // 1.2.0 霧濃度 10 級：終點站多一隻精英 Boss（先出，大 Boss 的血條照舊）
   if (F.boss && T.wave === T.waves) trainBoss(world, F.boss); // 0.83 精英的站：最後一波多一隻小 Boss
+  if (F.ot && T.wave === T.waves) {
+    // 1.24.0 加班列車（事件）：AI wang 從窗戶爬進來，進來了才開始出招、叫同事（sim/overtime.js）
+    startOvertime(world);
+    trainBoss(world, 'aiwang');
+  }
+}
+
+// 1.24.0 火車模式的 Boss 的生命：這一站的強度 × mul（多一個人多 ELITE.perMate；霧濃度 3 級起多兩成）。加班列車的同事也照這個算
+export function trainBossHp(world, mul) {
+  const zm = world.zm;
+  const n = world.players.filter((p) => !p.result).length;
+  return Math.round(roundHp(zm.round) * mul * (1 + ELITE.perMate * (Math.max(1, n) - 1)) * (fogLv(zm.train.run) >= 3 ? FOG.bossHp : 1));
 }
 
 // 0.83 火車模式的小 Boss：從地圖邊上走過來、拆窗戶爬進來（生命照 ELITE，比殭屍模式少很多：子彈少）
@@ -518,9 +530,9 @@ function trainBoss(world, type) {
   const c = pool.length ? pool[zm.rng.int(0, pool.length - 1)] : { x: w.sx - 0.5, y: w.sy - 0.5 };
   const e = spawnHordeAt(world, type, w, c.x + 0.5, c.y + 0.5);
   e.noDoors = false; // 1.12.0 Boss 會開車門（下車把它引開，它照樣追出來、追進去）
-  const n = world.players.filter((p) => !p.result).length;
-  const hp = Math.round(roundHp(zm.round) * (def.zboss === 'big' ? ELITE.endHpMul : ELITE.hpMul) * (1 + ELITE.perMate * (Math.max(1, n) - 1)) * (fogLv(T.run) >= 3 ? FOG.bossHp : 1)); // 1.2.0 霧濃度 3 級起血多兩成
+  const hp = trainBossHp(world, def.ot ? OT_TRAIN.boss : def.zboss === 'big' ? ELITE.endHpMul : ELITE.hpMul); // 1.2.0 霧濃度 3 級起血多兩成；1.24.0 AI wang
   Object.assign(e, { zboss: def.zboss, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, groanT: 2 });
+  if (def.ot) Object.assign(e, { ot: true, otGuard: true, groanT: 99, lastHitTime: world.time }); // 1.24.0 AI wang：第一次血打光不會死（轉正）
   e.speed = e.baseSpeed = def.speed;
   e.bossGroup = e.id;
   zm.bossId = e.id;
@@ -1254,6 +1266,7 @@ function endRound(world) {
       }
       if (T.eventFight) eventFightWon(world); // 0.82 事件的打完了：拿事件說的東西（沒有守住一站的獎勵）
       else stationWin(world);
+      zm.ot = null; // 1.24.0 加班列車打完了（加班費在 eventFightWon 照 zm.ot.end 發）
       if (T.station.type === 'end') nextSeg(world); // 1.4.0 這一段打完了：下一段的路線圖（這一站就是起點）
       T.phase = 'route';
       T.votes = {};
@@ -1717,8 +1730,8 @@ function bossDown(world, type, t, by) {
   const zm = world.zm;
   if (t.bossGroup !== undefined && zm.bossDone === t.bossGroup) return;
   zm.bossDone = t.bossGroup;
+  if (ENEMIES[type].ot) return otEnd(world, 'pay'); // 打倒 AI wang：只有薪資單（實領 3 分；1.24.0 火車模式：加班費）
   if (zm.train) return void world.events.push({ type: 'zbossDown', kind: type, by: by ? by.id : -1 }); // 0.83 火車模式：沒有分數、掉落（獎勵在守住一站的時候拿）
-  if (ENEMIES[type].ot) return otEnd(world, 'pay'); // 打倒 AI wang：只有薪資單（實領 3 分）
   if (by && by.kind === 'player') addPoints(world, by, BOSS.kill);
   addDrop(world, 'ammo', t.x, t.y);
   if (ENEMIES[type].zboss !== 'mini') {

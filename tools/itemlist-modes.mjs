@@ -8,8 +8,9 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
-  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS,
+  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE,
 } from '../src/data/train.js';
+import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
 import { LOCOS } from '../src/data/trainmeta.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
@@ -325,6 +326,18 @@ export function buildTrain() {
     const total = lt.table.reduce((s, r) => s + r[1], 0);
     return [def.name, where(k), g.n, def.hp, weights(def.weapons) + (def.grenades ? `；手榴彈 ${def.grenades}` : ''), `子彈 ${lt.ammo[0]}～${lt.ammo[1]} 發；再擲 ${lt.count[0]}～${lt.count[1]} 樣：${lt.table.map(([id, w]) => `${name(id)} ${pct(w / total)}`).join('、')}`];
   })));
+  L.push('');
+
+  // 1.24.0 加班列車（事件）：AI wang 和同事（殭屍模式的加班回合搬過來）
+  h2('加班列車：AI wang 和同事（事件才會遇到）');
+  L.push(`「加班列車」選「守住」：一波屍群（殭屍 × ${OT_TRAIN.count}），AI wang 從窗戶爬進車廂，**爬進來了才開始出招、叫同事**（一次一個，他的血每掉 1/${OT_STAFF.length} 叫下一個，每個人只出場一次；轉正之後還沒來的都會來）。招式、同事的小巧思、CCW 回聘、公司和諧是不好的（隊友的子彈互相打得到 ${OT.harmony.dur} 秒）都跟殭屍模式的加班回合一樣；朱老師不叫你關燈。`);
+  L.push('');
+  L.push(`- 生命照精英 Boss 的算法（這一站的強度；2 個人以上每多一個人 +${pct(ELITE.perMate)}）：AI wang 是 ${OT_TRAIN.boss} 倍（跟精英 Boss 一樣；第一次血打光說「明年營運一定轉正」回 ${pct(OT.turn)}），同事是下表的倍數。`);
+  L.push(`- 招式打到人是殭屍模式的 ${pct(OT_TRAIN.skill)}（畫大餅 ${OT.pie.dmg * OT_TRAIN.skill}、高鐵 ${OT.train.dmg * OT_TRAIN.skill}、市值崩盤 ${OT.crash.dmg * OT_TRAIN.skill}）；同事咬人跟殭屍一樣 × ${TM.zombieDmg}。市值崩盤沒有分數可以扣：打到一個人全隊零件 −${OT_TRAIN.parts}。`);
+  L.push(`- 打倒 AI wang：跳薪資單，加班費全隊零件 +${OT_TRAIN.pay}、每人 ${OT_TRAIN.ammo} 發子彈（照手上那把槍換算，跟其他事件一樣）。撐到 00:00（${OT.dur} 秒）他和同事下班了：加班費沒有（責任制），剩下的殭屍打完照樣開車。`);
+  L.push('');
+  const zhu = '咬一口就跳開（同學再見）。火車模式不叫你關燈。';
+  L.push(table(['同事', '生命（這一站強度的幾倍）', '小巧思'], OT_STAFF.map((t) => [ENEMIES[t].name, Math.round(STAFF_HP[t] * OT_TRAIN.staff * 100) / 100, t === 'ot_zhu' ? zhu : ENEMIES[t].desc.replace('加班回合：', '')])));
   L.push('');
   return L.join('\n');
 }
