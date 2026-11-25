@@ -223,7 +223,8 @@ export function buildTrain() {
   L.push('');
   L.push(table(['名稱', '一疊', '說明', '哪裡有'], [...res, ...TMATS.map((m) => m.item)].map((id) => [name(id), ITEMS[id].stack, TRAIN_DESC[id] ?? ITEMS[id].desc, trainWhere(id)])));
   L.push('');
-  L.push(table(['車站', '大小', '下車搜幾秒', '材料比較多的（比重）'], STATION_SITES.map((s) => [s.name, s.big ? '大站' : '小站', s.time, Object.entries(s.mats).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${TMATS.find((m) => m.k === k)?.name ?? k} ${w}`).join('、')])));
+  const segText = (q) => (q.seg ?? [1, 2, 3]).map((k) => ['', '林場線', '市區線', '海港線'][k]).join('、'); // 1.30.0 每一段自己的
+  L.push(table(['車站', '大小', '哪幾段', '下車搜幾秒', '材料比較多的（比重）'], STATION_SITES.map((s) => [s.name, s.big ? '大站' : '小站', segText(s), s.time, Object.entries(s.mats).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${TMATS.find((m) => m.k === k)?.name ?? k} ${w}`).join('、')])));
 
   const bags = ['bag_hiking', 'bag_military', 'vest_work', 'vest_tactical'];
   h2('背包、背心');
@@ -238,7 +239,7 @@ export function buildTrain() {
     return [names[kind] ?? kind, `${d.count[0]}～${d.count[1]}`, pct(d.empty), [...d.table].sort((a, b) => b[1] - a[1]).map(([k, w]) => `${PICK_NAME[k] ?? name(k)} ${pct1(w / total)}`).join('、')];
   }));
   L.push('', `**殘骸**（1.29.0，路線圖第 3 欄開始；照搜刮站的規則）：出軌的列車，${WRECK.cars[0]}～${WRECK.cars[1]} 節生鏽的車廂倒在鐵軌南邊。車廂的門都關著，裡面 2～3 個箱子（貨物箱比較多，也有工具箱、武器箱、醫療櫃）；車廂外面散著掉出來的木箱、貨物箱。每一節車廂有 ${pct(WRECK.trap)} 的機會門後面躲著 ${WRECK.trapN[0]}～${WRECK.trapN[1]} 隻殭屍：關著的門牠們出不來，開門的聲音會吵醒牠們。`);
-  L.push('', '**搜刮站**（村子、工廠、煤場、倉庫區；一站 35～50 個箱子）', '', boxTable(TRAIN_LOOT, BOX_NAME), '', '**車站**（戰鬥站守住了下車搜）', '', boxTable(STATION_LOOT, STATION_BOX));
+  L.push('', `**搜刮站**（${LOOT_SITES.map((q) => `${q.name}（${(q.seg ?? [1, 2, 3]).map((k) => ['', '林場線', '市區線', '海港線'][k]).join('、')}）`).join('、')}；一站 35～60 個箱子）`, '', boxTable(TRAIN_LOOT, BOX_NAME), '', '**車站**（戰鬥站守住了下車搜）', '', boxTable(STATION_LOOT, STATION_BOX));
 
   // 1.25.0 鐵板、貴重品
   h2('鐵板、貴重品');

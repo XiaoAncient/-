@@ -6,20 +6,21 @@
 import { F } from './tiles.js';
 import { TOP, STATION_SITES } from '../data/train.js';
 import { Rng } from './rng.js';
-import { siteMap, addBox, prop, road, building, innerWall, furnish, spot } from './mapgen_loot.js';
+import { siteMap, addBox, prop, road, building, innerWall, furnish, spot, shop, parkCars, L_YARD } from './mapgen_loot.js';
 
 const S = TOP + 9; // 鐵軌南邊可以蓋房子的第一排
 
-// 這一站是哪一種車站（大站兩成五）
-export function stationSiteOf(seed) {
+// 這一站是哪一種車站（大站兩成五）；1.30.0 seg：第幾段（每一段有自己的車站）
+export function stationSiteOf(seed, seg = 1) {
   const rng = new Rng((seed + 5521) >>> 0);
-  const big = STATION_SITES.filter((s) => s.big);
-  const small = STATION_SITES.filter((s) => !s.big);
+  const here = STATION_SITES.filter((s) => (s.seg ?? [1, 2, 3]).includes(seg));
+  const big = here.filter((s) => s.big);
+  const small = here.filter((s) => !s.big);
   return rng.float() < 0.25 ? big[rng.int(0, big.length - 1)] : small[rng.int(0, small.length - 1)];
 }
 
-export function generateStationMap(seed, lay = undefined) {
-  const site = stationSiteOf(seed);
+export function generateStationMap(seed, lay = undefined, seg = 1) {
+  const site = stationSiteOf(seed, seg);
   return siteMap(seed, site.w, site.h, site.id, (ctx) => LAYOUT[site.id](ctx), { door: false, extra: { station: true, big: Boolean(site.big) }, lay }); // 0.98 lay：加掛的車廂
 }
 
@@ -171,6 +172,72 @@ const LAYOUT = {
     for (const [x, y] of [[70, S + 24], [86, S + 24], [102, S + 24], [10, S + 42], [50, S + 42], [70, S + 44], [90, S + 44]]) if (ctx.free(x - 1, y - 1, x + 12, y + 10)) home(ctx, x, y, 12, 10);
     looseBox(ctx, 32, S + 40, 'crate');
     looseBox(ctx, 96, S + 8, 'crate');
+  },
+  // 1.30.0 街角小站（市區線）：柏油路、騎樓下一排店面（便利商店、藥局、機車行、小吃店、五金行），路邊停的車、公車站
+  street(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'asphalt');
+    road(ctx, 19, TOP + 8, 23, H - 3, 'asphalt');
+    road(ctx, 2, S + 12, W - 3, S + 16, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 3);
+    ctx.take(2, S + 12, W - 3, S + 16);
+    const north = ['conv', 'pharm', 'bike', 'eat'];
+    for (let i = north.length - 1; i > 0; i--) {
+      const j = rng.int(0, i);
+      [north[i], north[j]] = [north[j], north[i]];
+    }
+    for (const [k, x] of [[0, 4], [1, 26], [2, 40], [3, 54]]) shop(ctx, x, S, 12, 10, 's', north[k]);
+    for (const [x, kind] of [[4, 'hardware'], [26, 'cloth'], [40, 'home'], [54, 'eat']]) shop(ctx, x, S + 19, 12, 10, 'n', kind);
+    parkCars(ctx, 2, S + 12, W - 3, 4);
+    prop(ctx, 'booth', 68, S + 2, 4, 2);
+    prop(ctx, 'bench', 69, S + 5, 3, 1);
+    looseBox(ctx, 72, S + 22, 'crate');
+  },
+  // 1.30.0 市場站（市區線）：一座有屋頂的大市場（一排一排的攤位、木箱）、旁邊的停車場、管理室
+  market(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'concrete');
+    road(ctx, 19, TOP + 8, 23, S + 2, 'asphalt');
+    ctx.take(19, TOP + 8, 23, S + 2);
+    building(ctx, 10, S + 3, 62, S + 24, 'concrete', [[21, S + 3], [22, S + 3], [62, S + 13], [62, S + 14]]);
+    for (let row = 0; row < 3; row++) {
+      for (let x = 13; x < 58; x += 7) {
+        const y = S + 6 + row * 6;
+        if (rng.float() < 0.15) continue;
+        prop(ctx, 'stall', x, y, 3, 2, rng.int(0, 3));
+        if (rng.float() < 0.55) addBox(ctx, x + 3, y + rng.int(0, 1), rng.float() < 0.8 ? 'crate' : 'cabinet');
+      }
+    }
+    fill(ctx, { x0: 11, y0: S + 4, x1: 61, y1: S + 23 }, [21, S + 4], [{ box: 'cabinet' }, { box: 'medbox', chance: 0.6 }, { box: 'toolbox' }]);
+    const office = house(ctx, 66, S + 4, 78, S + 12, 'brick', [[66, S + 8]]);
+    fill(ctx, office.room, office.from, [{ kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'gunbox' }, { box: 'crate', chance: 0.5 }]);
+    parkCars(ctx, 4, S + 27, W - 4, 3);
+    looseBox(ctx, 70, S + 18, 'crate');
+  },
+  // 1.30.0 中央車站（市區線的大站）：挑高的大廳（售票口、一排一排的長椅、服務台）、旁邊的便利商店、站務室、行李房、
+  //   站前廣場（計程車排班、公車總站）、對面一排店面
+  central(ctx) {
+    const { W, H } = ctx;
+    L_YARD(ctx, 'concrete');
+    road(ctx, 19, TOP + 8, 23, S + 1, 'asphalt');
+    ctx.take(19, TOP + 8, 23, S + 1);
+    building(ctx, 14, S + 2, 100, S + 24, 'concrete', [[21, S + 2], [22, S + 2], [55, S + 24], [56, S + 24], [57, S + 24]]);
+    innerWall(ctx, 30, S + 3, 30, S + 23, [[30, S + 12]]);
+    innerWall(ctx, 82, S + 3, 82, S + 23, [[82, S + 12]]);
+    innerWall(ctx, 83, S + 13, 99, S + 13, [[90, S + 13]]);
+    const hall = { x0: 31, y0: S + 3, x1: 81, y1: S + 23 };
+    fill(ctx, hall, [56, S + 23], [{ kind: 'counter', w: 4, h: 1 }, { kind: 'counter', w: 4, h: 1 }, { kind: 'booth', w: 3, h: 2, center: true }, ...Array.from({ length: 8 }, () => ({ kind: 'bench', w: 4, h: 1, center: true })), { box: 'cabinet' }, { box: 'crate' }, { box: 'crate' }]);
+    fill(ctx, { x0: 15, y0: S + 3, x1: 29, y1: S + 23 }, [29, S + 12], [{ kind: 'shelf', w: 4, h: 1, center: true }, { kind: 'shelf', w: 4, h: 1, center: true }, { kind: 'counter', w: 3, h: 1 }, { box: 'cabinet' }, { box: 'cabinet' }, { box: 'medbox' }, { box: 'crate' }]);
+    fill(ctx, { x0: 83, y0: S + 3, x1: 99, y1: S + 12 }, [83, S + 12], [{ kind: 'desk', w: 2, h: 1 }, { kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'gunbox' }, { box: 'gunbox' }]);
+    fill(ctx, { x0: 83, y0: S + 14, x1: 99, y1: S + 23 }, [90, S + 14], [{ kind: 'rack', w: 3, h: 1 }, { kind: 'rack', w: 3, h: 1 }, { kind: 'cart', w: 2, h: 1 }, { box: 'crate' }, { box: 'crate' }, { box: 'toolbox' }]);
+    road(ctx, 2, S + 30, W - 3, S + 36, 'asphalt');
+    ctx.take(2, S + 30, W - 3, S + 36);
+    for (let x = 20; x < 50; x += 5) if (ctx.free(x - 1, S + 26, x + 3, S + 28)) prop(ctx, 'car', x, S + 26, 3, 2, 3); // 計程車排班（黃色）
+    for (const x of [64, 78, 92]) if (ctx.free(x - 1, S + 25, x + 9, S + 29)) prop(ctx, 'bus', x, S + 26, 9, 3, 0);
+    parkCars(ctx, 2, S + 30, W - 3, 6);
+    for (const [x, kind] of [[6, 'conv'], [20, 'pharm'], [34, 'eat'], [48, 'cloth'], [62, 'hardware'], [76, 'eat'], [90, 'home']]) shop(ctx, x, S + 39, 12, 10, 'n', kind);
+    looseBox(ctx, 108, S + 20, 'crate');
+    looseBox(ctx, 110, S + 44, 'toolbox');
   },
   // 調車場（大站）：三條側線停滿貨車廂（可以鑽、可以躲；旁邊有木箱）、機車庫（機車頭、工作台、工具箱）、修車工廠、員工宿舍、辦公室
   yard(ctx) {

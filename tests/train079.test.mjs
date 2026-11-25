@@ -333,7 +333,7 @@ test('0.86：四種搜刮站（村子、工廠、煤場、倉庫區）照種子�
     }
     for (const [x, y] of g.loot.boxes) assert.ok([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => ok[(y + dy) * m.w + x + dx]), g.loot.site + ' ' + x + ',' + y + ' 走得到');
   }
-  assert.deepEqual([...seen].sort(), LOOT_SITES.map((s) => s.id).sort(), '四種都抽得到');
+  assert.deepEqual([...seen].sort(), LOOT_SITES.filter((s) => (s.seg ?? [1, 2, 3]).includes(1)).map((s) => s.id).sort(), '四種都抽得到（1.30.0 第一段的）');
   // 火車的格子跟一般的站一樣
   const st = createWorld(9, null, { map: TRAIN_MAP, players: 1 });
   const g = generateLootStation(5);

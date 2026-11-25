@@ -32,13 +32,15 @@ const station = (site, players = 2) => {
 test('六種車站：小站 84 × 60、大站 120 × 90；大站大約兩成五；每一種都有房子、箱子，車門一開始是關的（牆）', () => {
   const n = {};
   for (let s = 1; s <= 800; s++) n[stationSiteOf(s).id] = (n[stationSiteOf(s).id] ?? 0) + 1;
-  for (const site of STATION_SITES) assert.ok(n[site.id] > 40, `${site.name} ${n[site.id]}`);
-  const big = STATION_SITES.filter((s) => s.big).reduce((a, s) => a + n[s.id], 0) / 800;
+  const SEG1 = STATION_SITES.filter((s) => (s.seg ?? [1, 2, 3]).includes(1)); // 1.30.0 第一段的（市區線的在第二段）
+  for (const site of SEG1) assert.ok(n[site.id] > 40, `${site.name} ${n[site.id]}`);
+  const big = SEG1.filter((s) => s.big).reduce((a, s) => a + n[s.id], 0) / 800;
   assert.ok(big > 0.18 && big < 0.32, `大站 ${big}`);
   for (const site of STATION_SITES) {
+    const seg = (site.seg ?? [1])[0];
     let seed = 1;
-    while (stationSiteOf(seed).id !== site.id) seed++;
-    const g = generateStationMap(seed);
+    while (stationSiteOf(seed, seg).id !== site.id) seed++;
+    const g = generateStationMap(seed, undefined, seg);
     assert.equal(g.map.w, site.w);
     assert.equal(g.map.h, site.h);
     assert.ok(g.loot.station && g.loot.buildings.length >= 2 && g.loot.boxes.length >= 8, site.id);

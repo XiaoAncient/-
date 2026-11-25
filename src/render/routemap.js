@@ -362,7 +362,7 @@ export function drawRouteMap(ctx, view) {
     const o = nextChoices(run).find((q) => q.node === view.hover);
     if (o) {
       const [tx, ty] = nodePos(run, run.col + 1, o.node);
-      const site = o.type === 'fight' || o.type === 'fogzone' ? stationSiteOf(stationSeed({ seed: run.seed, station: run.station + 1, col: run.col + 1, node: o.node })) : null; // 0.92 哪一種車站
+      const site = o.type === 'fight' || o.type === 'fogzone' ? stationSiteOf(stationSeed({ seed: run.seed, station: run.station + 1, col: run.col + 1, node: o.node }), run.seg ?? 1) : null; // 0.92 哪一種車站
       const lines = [
         [`${o.name}（${nodeName(o.type)}）`, '#ffd060'],
         ...(o.sw ? [[`轉轍器：付 ${o.sw} 個零件換軌（全隊有 ${view.parts ?? 0} 個）`, (view.parts ?? 0) >= o.sw ? '#ffd060' : '#ff6a50']] : []), // 1.6.0

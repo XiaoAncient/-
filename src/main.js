@@ -28,9 +28,10 @@ import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge, lootBoxes } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
-import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS, TSPIKE, cleanLups } from './data/train.js';
+import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS, TSPIKE, cleanLups, STATION_SITES } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
+import { stationSiteOf } from './sim/mapgen_stations.js';
 import { gearOf, driveLeft, roofAdd } from './sim/traindrive.js';
 import { DRIVE_EVENTS, TRAIN_EVENTS } from './data/trainevents.js'; // 1.11.0 測試網址 tdev；1.19.0 tev
 import { leftBehind } from './sim/trainloot.js';
@@ -896,7 +897,9 @@ async function startTrainSolo() {
   }
   // 0.86 測試網址：tsite=village／factory／coal／depot 指定哪一種搜刮站（配 tloot=1）
   let wseed = randomSeed();
-  if (params.has('tsite') && LOOT_SITES.some((q) => q.id === params.get('tsite'))) for (wseed = 1; lootSiteOf(wseed).id !== params.get('tsite'); wseed++);
+  if (params.has('tsite') && LOOT_SITES.some((q) => q.id === params.get('tsite'))) for (wseed = 1; lootSiteOf(wseed, run?.seg ?? 1).id !== params.get('tsite') && wseed < 5000; wseed++); // 1.30.0 照這一段（配 tseg）
+  // 1.30.0 tstation=street（車站的種類，配 tcol 到戰鬥站、tseg=2 市區線）
+  if (params.has('tstation') && STATION_SITES.some((q) => q.id === params.get('tstation'))) for (wseed = 1; stationSiteOf(wseed, run?.seg ?? 1).id !== params.get('tstation') && wseed < 5000; wseed++);
   // 1.0.0 測試網址：ttal=3,3,3,3（生命、耐力、搜刮、背包幾級；沒寫：照存檔）
   const tl = params.has('ttal') ? params.get('ttal').split(',').map(Number) : null;
   const tal = tl ? Object.fromEntries(TALENT_IDS.map((id, i) => [id, tl[i] || 0])) : profile?.train?.tal;

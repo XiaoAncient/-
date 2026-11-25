@@ -17,11 +17,13 @@ import { stationBase, buildTrain, trainWindows } from './mapgen_train.js';
 
 export const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE, cargo: B.CRATE }; // 1.29.0 cargo：殘骸的貨物箱
 // 煤堆用 B.WALL（擋視線、擋子彈；B.ROCK 會被畫成石頭）。實心的擺設（擋視線、擋子彈）：貨車、貨櫃、運煤車、裝煤塔、廢鐵堆、警衛亭；家具看得穿
-const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs', 'locowreck', 'bogie']); // 1.29.0 翻倒的車頭、轉向架 // logs：0.92 貯木站的原木堆
+const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs', 'locowreck', 'bogie', 'car', 'bus']); // 1.30.0 停著的車、公車 // 1.29.0 翻倒的車頭、轉向架 // logs：0.92 貯木站的原木堆
 
 // 這一站是哪一種搜刮站
-export function lootSiteOf(seed) {
-  return LOOT_SITES[new Rng((seed + 5501) >>> 0).int(0, LOOT_SITES.length - 1)];
+// 1.30.0 seg：第幾段（每一段有自己的搜刮站；第一段的跟以前一樣）
+export function lootSiteOf(seed, seg = 1) {
+  const list = LOOT_SITES.filter((s) => (s.seg ?? [1, 2, 3]).includes(seg));
+  return list[new Rng((seed + 5501) >>> 0).int(0, list.length - 1)];
 }
 
 function weighted(rng, table) {
@@ -30,8 +32,8 @@ function weighted(rng, table) {
   return table[table.length - 1][0];
 }
 
-export function generateLootStation(seed, lay = LAY0, wreck = false) {
-  const site = wreck ? WRECK_SITE : lootSiteOf(seed); // 1.29.0 殘骸：出軌的列車
+export function generateLootStation(seed, lay = LAY0, wreck = false, seg = 1) {
+  const site = wreck ? WRECK_SITE : lootSiteOf(seed, seg); // 1.29.0 殘骸：出軌的列車；1.30.0 每一段自己的
   return siteMap(seed, LOOT_MAP.w, LOOT_MAP.h, site.id, (ctx) => {
     for (const [x, y, k] of LOOT_PLATFORM) addBox(ctx, x, y, k);
     SITES[site.id](ctx);
@@ -79,6 +81,52 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay
 }
 
 // ---------- 小工具 ----------
+
+// 1.30.0 整片地面（市區：柏油、水泥）
+export function L_YARD(ctx, mat) {
+  ctx.L.yards.push({ x0: 2, y0: TOP + 8, x1: ctx.W - 3, y1: ctx.H - 3, mat });
+  // 地板也是水泥（小地圖、腳步聲跟著；不然還是田）
+  for (let y = TOP + 8; y <= ctx.H - 3; y++) for (let x = 2; x <= ctx.W - 3; x++) ctx.map.setFloor(x, y, F.CONCRETE);
+}
+
+// 1.30.0 市區的一間店面（車站、搜刮站共用）：w × h，門開在 side（'n' 北、's' 南）的中間；kind 照店的種類擺東西
+//   conv 便利商店、pharm 藥局、bike 機車行、eat 小吃店、hardware 五金行、cloth 服飾店、home 住家
+const SHOP_ITEMS = {
+  conv: [{ kind: 'shelf', w: 3, h: 1, center: true }, { kind: 'shelf', w: 3, h: 1 }, { kind: 'counter', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'crate' }, { box: 'crate', chance: 0.5 }],
+  pharm: [{ kind: 'shelf', w: 3, h: 1 }, { kind: 'counter', w: 2, h: 1 }, { box: 'medbox' }, { box: 'medbox', chance: 0.5 }, { box: 'cabinet' }],
+  bike: [{ kind: 'workbench', w: 3, h: 1 }, { kind: 'rack', w: 2, h: 1 }, { kind: 'drum', w: 1, h: 1 }, { box: 'toolbox' }, { box: 'toolbox', chance: 0.5 }, { box: 'crate' }],
+  eat: [{ kind: 'table', w: 2, h: 1, center: true }, { kind: 'table', w: 2, h: 1, center: true }, { kind: 'counter', w: 3, h: 1 }, { kind: 'stove', w: 1, h: 1 }, { box: 'cabinet' }, { box: 'crate', chance: 0.6 }],
+  hardware: [{ kind: 'shelf', w: 3, h: 1 }, { kind: 'shelf', w: 3, h: 1, center: true }, { kind: 'counter', w: 2, h: 1 }, { box: 'toolbox' }, { box: 'toolbox' }, { box: 'crate' }],
+  cloth: [{ kind: 'wardrobe', w: 2, h: 1 }, { kind: 'wardrobe', w: 2, h: 1 }, { kind: 'counter', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'cabinet', chance: 0.5 }],
+  home: [{ kind: 'bed', w: 2, h: 1 }, { kind: 'wardrobe', w: 2, h: 1 }, { kind: 'table', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'medbox', chance: 0.3 }, { box: 'crate', chance: 0.5 }],
+};
+export function shop(ctx, x0, y0, w, h, side, kind) {
+  const x1 = x0 + w - 1;
+  const y1 = y0 + h - 1;
+  if (!ctx.free(x0, y0, x1, y1)) return null;
+  const dx = x0 + Math.floor(w / 2);
+  const dy = side === 'n' ? y0 : y1;
+  building(ctx, x0, y0, x1, y1, ctx.rng.float() < 0.5 ? 'concrete' : 'brick', [[dx, dy], [dx - 1, dy]]);
+  const room = { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1 };
+  const from = [dx, side === 'n' ? y0 + 1 : y1 - 1];
+  for (const it of SHOP_ITEMS[kind] ?? SHOP_ITEMS.home) {
+    if (it.chance !== undefined && ctx.rng.float() >= it.chance) continue;
+    furnish(ctx, room, from, it);
+  }
+  return room;
+}
+// 1.30.0 路邊停的車：沿著 y0 那一排（路的上面一格）往東，隔幾格停一台（顏色照種子）；n 台
+export function parkCars(ctx, x0, y0, x1, n) {
+  let x = x0 + ctx.rng.int(2, 8);
+  for (let k = 0; k < n && x < x1 - 4; x += ctx.rng.int(6, 12)) {
+    if (x + 3 >= 17 && x <= 25) continue; // 通往車門的那條路（x 19～23）不擋
+    let ok = true;
+    for (let y = y0; y <= y0 + 3 && ok; y++) for (let xx = x - 1; xx <= x + 3 && ok; xx++) if (ctx.map.getBlock(xx, y) !== B.NONE) ok = false; // 停在路邊（路是空地；旁邊不能是牆、門口）
+    if (!ok) continue;
+    prop(ctx, 'car', x, y0 + 1, 3, 2, ctx.rng.int(0, 4));
+    k++;
+  }
+}
 
 // 1.29.0 殘骸的一節車廂：生鏽的鐵皮（rust），只有兩頭的門（橫的牆上，關著：B.DOOR），裡面靠牆放箱子；有的門後面躲著殭屍（L.traps）
 function wreckCar(ctx, x0, y0, x1, y1, horiz) {
@@ -547,6 +595,55 @@ const SITES = {
     }
   },
 
+  // 1.30.0 商店街（市區線）：兩條東西向的商店街，兩邊一排店面（各種店），路邊停的車；中間一條南北的路接到車門
+  mall(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'asphalt');
+    road(ctx, 19, TOP + 8, 23, H - 3, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 3);
+    const kinds = ['conv', 'pharm', 'bike', 'eat', 'hardware', 'cloth', 'home', 'eat', 'conv', 'home'];
+    for (const ry of [TOP + 22, TOP + 50]) {
+      road(ctx, 2, ry, W - 3, ry + 4, 'asphalt');
+      ctx.take(2, ry, W - 3, ry + 4);
+      for (let x = 4; x + 11 < W - 2; x += rng.int(13, 15)) {
+        if (x <= 24 && x + 11 >= 18) continue; // 中間那一條路
+        shop(ctx, x, ry - 11, 12, 10, 's', kinds[rng.int(0, kinds.length - 1)]);
+        shop(ctx, x, ry + 6, 12, 10, 'n', kinds[rng.int(0, kinds.length - 1)]);
+      }
+      parkCars(ctx, 2, ry, W - 3, 5);
+    }
+  },
+  // 1.30.0 公寓社區（市區線）：幾棟水泥公寓（一棟分四戶：床、衣櫃、桌子、櫃子，有的有醫療櫃）、中間的中庭（長椅）、停車場、管理室
+  apartment(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'concrete');
+    road(ctx, 19, TOP + 8, 23, H - 3, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 3);
+    for (const [x0, y0] of [[28, TOP + 12], [64, TOP + 12], [28, TOP + 42], [64, TOP + 42], [92, TOP + 27]]) {
+      const x1 = x0 + 23;
+      const y1 = y0 + 13;
+      if (!ctx.free(x0, y0, x1, y1)) continue;
+      building(ctx, x0, y0, x1, y1, 'concrete', [[x0 + 6, y0], [x0 + 17, y0], [x0 + 6, y1], [x0 + 17, y1]]);
+      const mx = x0 + 12;
+      const my = y0 + 7;
+      innerWall(ctx, mx, y0 + 1, mx, y1 - 1, []);
+      innerWall(ctx, x0 + 1, my, x1 - 1, my, []);
+      for (const [rx0, ry0, rx1, ry1, door] of [[x0 + 1, y0 + 1, mx - 1, my - 1, [x0 + 6, y0 + 1]], [mx + 1, y0 + 1, x1 - 1, my - 1, [x0 + 17, y0 + 1]], [x0 + 1, my + 1, mx - 1, y1 - 1, [x0 + 6, y1 - 1]], [mx + 1, my + 1, x1 - 1, y1 - 1, [x0 + 17, y1 - 1]]]) {
+        for (const it of SHOP_ITEMS.home) {
+          if (it.chance !== undefined && rng.float() >= it.chance) continue;
+          furnish(ctx, { x0: rx0, y0: ry0, x1: rx1, y1: ry1 }, door, it);
+        }
+      }
+    }
+    for (const [x, y] of [[56, TOP + 33], [60, TOP + 33], [56, TOP + 37]]) if (ctx.free(x, y, x + 2, y)) prop(ctx, 'bench', x, y, 3, 1);
+    const mgr = { x0: 4, y0: TOP + 30, x1: 14, y1: TOP + 37 };
+    if (ctx.free(mgr.x0, mgr.y0, mgr.x1, mgr.y1)) {
+      building(ctx, mgr.x0, mgr.y0, mgr.x1, mgr.y1, 'brick', [[14, TOP + 33]]);
+      for (const it of [{ kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'gunbox' }, { box: 'toolbox' }]) furnish(ctx, { x0: 5, y0: TOP + 31, x1: 13, y1: TOP + 36 }, [13, TOP + 33], it);
+    }
+    road(ctx, 26, H - 14, W - 4, H - 8, 'asphalt');
+    parkCars(ctx, 26, H - 14, W - 4, 7);
+  },
   // 1.29.0 殘骸：出軌的列車倒在鐵軌南邊。一節一節生鏽的車廂（rust）照一條折來折去的線往東排（橫的、直的交錯），車頭翻倒在最前面；
   //   車廂的門都關著（只有兩頭的門：畫在橫的牆上），裡面是貨物箱（cargo）、工具箱、武器箱、醫療櫃；WRECK.trap 的車廂門後面躲著殭屍（L.traps）
   //   車廂外面：扭掉的鐵軌、掉出來的木箱和貨物箱、轉向架、廢鐵

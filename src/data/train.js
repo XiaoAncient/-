@@ -295,12 +295,17 @@ export const LOOT_DOOR = { x: 21, y: TOP + 5 };
 const SMALL = { w: 84, h: 60, time: 120 };
 const BIG = { w: 120, h: 90, time: 180, big: true };
 export const STATION_SITES = [
-  { id: 'halt', name: '鄉間小站', ...SMALL, mats: { tape: 30, nail: 20, oil: 15, pipe: 10, battery: 10, chain: 5, blade: 5, spike: 5 } },
-  { id: 'signal', name: '號誌站', ...SMALL, mats: { pipe: 30, spike: 30, nail: 15, tape: 10, chain: 10, oil: 5 } },
-  { id: 'lumber', name: '貯木站', ...SMALL, mats: { blade: 30, nail: 20, chain: 15, oil: 15, tape: 10, pipe: 10 } },
-  { id: 'mining', name: '礦工村站', ...SMALL, mats: { battery: 30, chain: 25, pipe: 15, oil: 15, spike: 10, nail: 5 } },
-  { id: 'town', name: '縣城車站', ...BIG, mats: { nail: 15, tape: 15, pipe: 15, chain: 10, blade: 10, battery: 15, oil: 10, spike: 10 } },
-  { id: 'yard', name: '調車場', ...BIG, mats: { pipe: 30, spike: 25, oil: 20, chain: 10, nail: 10, blade: 5 } },
+  // 1.30.0 seg：哪幾段會出現（第一段照舊；第二段市區線：街角小站、市場站、中央車站，還有縣城車站、調車場）
+  { id: 'halt', name: '鄉間小站', ...SMALL, seg: [1, 3], mats: { tape: 30, nail: 20, oil: 15, pipe: 10, battery: 10, chain: 5, blade: 5, spike: 5 } },
+  { id: 'signal', name: '號誌站', ...SMALL, seg: [1, 3], mats: { pipe: 30, spike: 30, nail: 15, tape: 10, chain: 10, oil: 5 } },
+  { id: 'lumber', name: '貯木站', ...SMALL, seg: [1, 3], mats: { blade: 30, nail: 20, chain: 15, oil: 15, tape: 10, pipe: 10 } },
+  { id: 'mining', name: '礦工村站', ...SMALL, seg: [1, 3], mats: { battery: 30, chain: 25, pipe: 15, oil: 15, spike: 10, nail: 5 } },
+  { id: 'town', name: '縣城車站', ...BIG, seg: [1, 2, 3], mats: { nail: 15, tape: 15, pipe: 15, chain: 10, blade: 10, battery: 15, oil: 10, spike: 10 } },
+  { id: 'yard', name: '調車場', ...BIG, seg: [1, 2, 3], mats: { pipe: 30, spike: 25, oil: 20, chain: 10, nail: 10, blade: 5 } },
+  // 1.30.0 市區線（第二段）自己的車站
+  { id: 'street', name: '街角小站', ...SMALL, seg: [2], mats: { tape: 25, battery: 25, nail: 15, pipe: 10, oil: 10, chain: 5, blade: 5, spike: 5 } },
+  { id: 'market', name: '市場站', ...SMALL, seg: [2], mats: { tape: 25, nail: 20, blade: 15, oil: 15, battery: 10, pipe: 10, chain: 5 } },
+  { id: 'central', name: '中央車站', ...BIG, seg: [2], mats: { battery: 20, tape: 20, nail: 15, pipe: 15, chain: 10, oil: 10, blade: 5, spike: 5 } },
 ];
 // 車站的箱子（user：做武器的材料、一點零件、很少子彈；武器櫃有時候有近戰武器，沒有就是材料）
 //   一捆木板也算材料（做武器、補窗戶都用得到）。沒有藥、沒有煤袋
@@ -333,10 +338,12 @@ export const LOOT_STATION = { time: 180, whistle: 30, depart: 3, gap: [8, 3], ca
 //   箱子大概 35～50 個：150 秒搜不完，要選先搜哪裡（煤袋、木板一袋一格，背包滿了要跑回車上放）
 export const LOOT_MAP = { w: 120, h: 90 };
 export const LOOT_SITES = [
-  { id: 'village', name: '村子' },
-  { id: 'factory', name: '工廠' },
-  { id: 'coal', name: '煤場' },
-  { id: 'depot', name: '倉庫區' },
+  { id: 'village', name: '村子', seg: [1, 3] },
+  { id: 'factory', name: '工廠', seg: [1, 2, 3] },
+  { id: 'coal', name: '煤場', seg: [1, 3] },
+  { id: 'depot', name: '倉庫區', seg: [1, 2, 3] },
+  { id: 'mall', name: '商店街', seg: [2] }, // 1.30.0 市區線
+  { id: 'apartment', name: '公寓社區', seg: [2] }, // 1.30.0 市區線
 ];
 // 月台上的木箱（搜刮站的時候可以搜）
 export const LOOT_PLATFORM = [[44, 8, 'crate'], [45, 8, 'crate'], [44, 9, 'crate'], [3, 10, 'cabinet'], [48, 13, 'crate']];

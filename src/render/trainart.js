@@ -1295,6 +1295,38 @@ const PROP_ART = {
     shadow(b, x, y, w * 16, h * 16);
     for (let k = 0; k < h * 16 - 2; k += 5) b.bevel(x + 1, y + 1 + k, w * 16 - 2, 4, PLANK, 2);
   },
+  // 1.30.0 市區：路邊停的車（dir：顏色）、公車、市場的攤位（條紋的遮陽布）
+  car(b, x, y, w, h, dir) {
+    const W = w * 16;
+    const H = h * 16;
+    const C = [RED, BLUE, WHITE, YEL, BLACK][(dir ?? 0) % 5];
+    b.rectA(x + 4, y + 5, W, H, '#000000', 0.45);
+    box3(b, x + 2, y + 3, W - 4, H - 6, C, 2);
+    b.rect(x + W * 0.3, y + 6, W * 0.4, H - 12, '#1e2a32'); // 車窗
+    b.rect(x + W * 0.3 + 2, y + 8, W * 0.4 - 4, H - 16, C[3]); // 車頂
+    for (const wx of [x + 7, x + W - 9]) {
+      b.rect(wx, y + 1, 4, 3, OUT);
+      b.rect(wx, y + H - 4, 4, 3, OUT);
+    }
+  },
+  bus(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 5, y + 6, W, H, '#000000', 0.45);
+    box3(b, x, y + 2, W, H - 4, ramp('#3e6a4a', 5), 2);
+    for (let i = x + 8; i < x + W - 10; i += 12) b.rect(i, y + 5, 9, H - 10, '#1e2a32');
+    b.rect(x + W - 8, y + 6, 5, H - 12, WHITE[3]);
+  },
+  stall(b, x, y, w, h, dir) {
+    const W = w * 16;
+    const H = h * 16;
+    shadow(b, x, y, W, H);
+    box3(b, x + 2, y + H / 2, W - 4, H / 2 - 2, PLANK, 2); // 攤子的檯面
+    const C = [RED, BLUE, ORANGE, OLIVE][(dir ?? 0) % 4];
+    for (let i = 0; i < W - 2; i += 6) b.rect(x + 1 + i, y + 1, 3, H / 2 - 2, C[2]); // 條紋的遮陽布
+    for (let i = 3; i < W - 2; i += 6) b.rect(x + 1 + i, y + 1, 3, H / 2 - 2, WHITE[3]);
+    for (let k = 0; k < 4; k++) b.shade(x + 6 + k * (W - 12) / 3, y + H * 0.7, 2, 2, k % 2 ? ORANGE : OLIVE); // 菜、水果
+  },
   // 1.29.0 殘骸：翻倒的車頭（側躺：鍋爐的圓筒、駕駛室、輪子朝外）
   locowreck(b, x, y, w, h) {
     const W = w * 16;
