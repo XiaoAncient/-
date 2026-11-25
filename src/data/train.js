@@ -200,7 +200,7 @@ export const SEC_NAMES = { tunnel: '隧道', bridge: '長橋' };
 export const ROOF = { jump: 2.6, walk: [3, 5], max: 6 };
 
 // 站的種類（路線圖上的節點）
-export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英', depot: '機廠', mystery: '未知', fogzone: '霧區', reward: '獎勵關卡' }; // 1.5.0 未知 ？？、霧區；1.8.0 獎勵關卡（未知開出來的）
+export const NODE_NAMES = { start: '起點', fight: '戰鬥', rest: '休息', supply: '補給', end: '終點站', horde: '屍潮', loot: '搜刮', trade: '商人', event: '事件', elite: '精英', depot: '機廠', mystery: '未知', fogzone: '霧區', reward: '獎勵關卡', wreck: '殘骸' }; // 1.29.0 殘骸 // 1.5.0 未知 ？？、霧區；1.8.0 獎勵關卡（未知開出來的）
 // 1.5.0 未知 ？？（企劃書）：到了才知道。照這一站的種子抽（房主、加入的人一樣；瞭望車廂偵察看得清楚）：事件 45%、戰鬥 20%、商人 10%、搜刮 10%、精英 10%、稀有 5%（機廠）
 //   1.8.0 使用者：稀有改成獎勵關卡、多一點（5% → 8%，事件 45% → 42%）
 export const MYSTERY = [['event', 42], ['fight', 20], ['trade', 10], ['loot', 10], ['elite', 10], ['reward', 8]];
@@ -359,7 +359,13 @@ export const TRAIN_LOOT = {
   coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 6]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
   toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 6], ['melee', 10], ['frag', 3], ['train_steel', 12]] }, // 1.25.0 鐵板（工廠多一倍：STEEL.more）
   gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 22], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10], ['bag_military', 0.45], ['vest_tactical', 0.6]] }, // 1.9.0 戰術背心
+  // 1.29.0 殘骸的貨物箱（出軌的列車車廂裡）：比一般的箱子好（零件、鐵板、砲塔彈藥、藥、槍、貴重品）
+  cargo: { count: [2, 3], empty: 0.05, table: [['train_parts', 30], ['train_steel', 14], ['train_tammo', 12], ['ammo', 12], ['mat', 10], ['med_bandage', 7], ['med_firstaid', 4], ['val', 6], ['gun', 3], ['frag', 4], ['bag_hiking', 0.3]] },
 };
+// 1.29.0 殘骸（企劃書：出軌的列車，有好東西也有陷阱）：路線圖上的一種站（第 3 欄開始，從搜刮站分出來），到站照搜刮站的規則（下車搜、倒數、看不到人的殭屍）
+//   cars：倒在鐵軌南邊的車廂幾節；trap：一節車廂門後面躲著殭屍的機率，trapN 隻（開門的聲音吵醒牠們）
+export const WRECK = { cars: [5, 6], trap: 0.35, trapN: [3, 4] };
+export const WRECK_SITE = { id: 'wreck', name: '出軌的列車' };
 // 箱子裡抽到「子彈」的時候是哪一種：[子彈, 比重, [幾發]]（0.90 照搜刮站的種類；default：其他地方）
 const AMMO_N = { ammo_9mm: [12, 20], ammo_12g: [5, 8], ammo_556: [6, 12], ammo_bolt: [3, 6] };
 const ammoTable = (w) => Object.entries(w).map(([id, p]) => [id, p, AMMO_N[id]]);

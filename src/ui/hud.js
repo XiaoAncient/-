@@ -828,8 +828,8 @@ export class Hud {
     const L = T.loot; // 0.79 搜刮站
     const text = zm.state === 'over' ? `結束：${D ? `開往${D.toName}的路上` : name}`
       : L && L.horde && T.phase === 'route' ? '屍潮來了！快回到車上（M 投票）'
-      : L && T.phase === 'route' && !L.started ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：下車才開始倒數（${Math.ceil(L.left)} 秒）　車門在右下角` // 0.91；0.93.3 先下車搜
-      : L && T.phase === 'route' ? `${T.lootMap?.station ? '車站' : '搜刮站'} ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}${L.voteOpen ? '（M 投票）' : '（回到車上才能投票）'}`
+      : L && T.phase === 'route' && !L.started ? `${T.lootMap?.station ? '車站' : T.station?.wreck ? '殘骸' : '搜刮站'} ${name}：下車才開始倒數（${Math.ceil(L.left)} 秒）　車門在右下角` // 0.91；0.93.3 先下車搜
+      : L && T.phase === 'route' ? `${T.lootMap?.station ? '車站' : T.station?.wreck ? '殘骸' : '搜刮站'} ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}${L.voteOpen ? '（M 投票）' : '（回到車上才能投票）'}`
       : (L || T.rwd || T.exit) && T.phase === 'depart' && outsideCount(world) > 0 ? `等還沒上車的人（${outsideCount(world)} 個）${L?.horde ? '　屍潮來了！' : ''}` // 1.9.1 審查：獎勵關卡也是（1.12.0 審查：精英站、終點站的車門也是）
       : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
       : D && D.evOpen && DRIVE_EVENTS[D.ev?.e] ? `路上有狀況：${DRIVE_EVENTS[D.ev.e].title}　按 M 投票要不要停車（${Math.ceil(T.timer)} 秒）` // 1.11.0

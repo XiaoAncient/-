@@ -7,7 +7,7 @@ import { routeMap, stationSeed, resolveNode } from './trainrun.js';
 import { lootSiteOf } from './mapgen_loot.js';
 import { pickEvent } from './trainevent.js';
 import { PASS } from '../data/trainpass.js';
-import { ELITE } from '../data/train.js';
+import { ELITE, WRECK_SITE } from '../data/train.js';
 import { TRAIN_EVENTS } from '../data/trainevents.js';
 
 export const SCOUT_COLS = 2; // 看得到前面幾欄
@@ -30,7 +30,7 @@ export function scoutAt(run, col, node, riders = []) {
   if ((type === 'fight' || type === 'loot') && !full) out.pass = new Rng((seed + 9241) >>> 0).float() < PASS.chance; // 跟 trainpass.js 的 setupPassengers 一樣
   if (type === 'elite') out.boss = ELITE.types[new Rng((seed + 913) >>> 0).int(0, ELITE.types.length - 1)]; // 跟 zombies.js 的 trainState 一樣
   if (type === 'end') out.boss = ELITE.endTypes[new Rng((seed + 917) >>> 0).int(0, ELITE.endTypes.length - 1)];
-  if (type === 'loot') out.site = lootSiteOf(seed).name;
+  if (type === 'loot') out.site = n.type === 'wreck' ? WRECK_SITE.name : lootSiteOf(seed).name; // 1.29.0 殘骸
   if (type === 'event' && k === 1) out.event = TRAIN_EVENTS[pickEvent(seed, { ...run, col, node, station: run.station + k, path: [...run.path, node], pass: riders.filter((d) => d > run.station + k).map((d) => ({ t: 0, dest: d })) })]?.title ?? null; // 1.22.0 照那一站算（晚上才有的事件）
   return out;
 }

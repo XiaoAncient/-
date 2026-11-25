@@ -424,6 +424,7 @@ export function containerName(c) {
   if (c.kind === 'stashbox') return '倉庫';
   if (c.kind === 'tlocker') return '倉庫車廂的置物櫃'; // 0.98 火車模式（全隊共用，換站不會丟）
   if (c.kind === 'tbox') return '雜物箱'; // 1.14.0 火車模式：生活車廂的（全隊共用，換站不會丟）
+  if (c.kind === 'cargo') return '貨物箱'; // 1.29.0 火車模式：殘骸的車廂裡
   return CONTAINERS[c.kind]?.name ?? '箱子';
 }
 

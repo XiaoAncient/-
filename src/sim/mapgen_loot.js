@@ -12,12 +12,12 @@
 import { GameMap } from './map.js';
 import { B, F } from './tiles.js';
 import { Rng } from './rng.js';
-import { TOP, STATION, TRAIN_SPAWNS, LOOT_MAP, LOOT_SITES, LOOT_PLATFORM, LOOT_DOOR, LAY0 } from '../data/train.js';
+import { TOP, STATION, TRAIN_SPAWNS, LOOT_MAP, LOOT_SITES, LOOT_PLATFORM, LOOT_DOOR, LAY0, WRECK, WRECK_SITE } from '../data/train.js';
 import { stationBase, buildTrain, trainWindows } from './mapgen_train.js';
 
-export const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE };
+export const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE, cargo: B.CRATE }; // 1.29.0 cargo：殘骸的貨物箱
 // 煤堆用 B.WALL（擋視線、擋子彈；B.ROCK 會被畫成石頭）。實心的擺設（擋視線、擋子彈）：貨車、貨櫃、運煤車、裝煤塔、廢鐵堆、警衛亭；家具看得穿
-const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs']); // logs：0.92 貯木站的原木堆
+const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs', 'locowreck', 'bogie']); // 1.29.0 翻倒的車頭、轉向架 // logs：0.92 貯木站的原木堆
 
 // 這一站是哪一種搜刮站
 export function lootSiteOf(seed) {
@@ -30,8 +30,8 @@ function weighted(rng, table) {
   return table[table.length - 1][0];
 }
 
-export function generateLootStation(seed, lay = LAY0) {
-  const site = lootSiteOf(seed);
+export function generateLootStation(seed, lay = LAY0, wreck = false) {
+  const site = wreck ? WRECK_SITE : lootSiteOf(seed); // 1.29.0 殘骸：出軌的列車
   return siteMap(seed, LOOT_MAP.w, LOOT_MAP.h, site.id, (ctx) => {
     for (const [x, y, k] of LOOT_PLATFORM) addBox(ctx, x, y, k);
     SITES[site.id](ctx);
@@ -47,7 +47,7 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay
   buildTrain(map, lay);
   if (door) map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
   const rng = new Rng((seed + 5503) >>> 0);
-  const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [] };
+  const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [], traps: [] }; // 1.29.0 traps：殘骸躲著殭屍的車廂
   // 已經用掉的地方：車站、月台、火車、鐵軌（整排）、水塔
   const used = new Uint8Array(W * H);
   const take = (x0, y0, x1, y1) => {
@@ -79,6 +79,32 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay
 }
 
 // ---------- 小工具 ----------
+
+// 1.29.0 殘骸的一節車廂：生鏽的鐵皮（rust），只有兩頭的門（橫的牆上，關著：B.DOOR），裡面靠牆放箱子；有的門後面躲著殭屍（L.traps）
+function wreckCar(ctx, x0, y0, x1, y1, horiz) {
+  const { map, L, rng } = ctx;
+  // 門：橫的車廂開在上面或下面那一道長牆的中間，直的開在上面或下面那一頭
+  const dx = horiz ? Math.floor((x0 + x1) / 2) + rng.int(-2, 2) : Math.floor((x0 + x1) / 2);
+  const dy = rng.float() < 0.5 ? y0 : y1;
+  building(ctx, x0, y0, x1, y1, 'rust', [[dx, dy]]);
+  map.setBlock(dx, dy, B.DOOR);
+  // 箱子：沿著裡面的牆（門口那一格前面空著）
+  const spots = [];
+  for (let y = y0 + 1; y < y1; y++) {
+    for (let x = x0 + 1; x < x1; x++) {
+      const edge = x === x0 + 1 || x === x1 - 1 || y === y0 + 1 || y === y1 - 1;
+      if (!edge || Math.abs(x - dx) + Math.abs(y - dy) <= 2) continue;
+      spots.push([x, y]);
+    }
+  }
+  const kinds = ['cargo', 'cargo', 'cargo', 'toolbox', 'gunbox', 'medbox'];
+  const nBox = rng.int(2, 3);
+  for (let k = 0; k < nBox && spots.length; k++) {
+    const [bx, by] = spots.splice(rng.int(0, spots.length - 1), 1)[0];
+    addBox(ctx, bx, by, kinds[rng.int(0, kinds.length - 1)]);
+  }
+  if (rng.float() < WRECK.trap) L.traps.push({ x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1, n: rng.int(WRECK.trapN[0], WRECK.trapN[1]) });
+}
 
 export function addBox({ map, L }, x, y, kind) {
   map.setBlock(x, y, KIND[kind]);
@@ -521,6 +547,52 @@ const SITES = {
     }
   },
 
+  // 1.29.0 殘骸：出軌的列車倒在鐵軌南邊。一節一節生鏽的車廂（rust）照一條折來折去的線往東排（橫的、直的交錯），車頭翻倒在最前面；
+  //   車廂的門都關著（只有兩頭的門：畫在橫的牆上），裡面是貨物箱（cargo）、工具箱、武器箱、醫療櫃；WRECK.trap 的車廂門後面躲著殭屍（L.traps）
+  //   車廂外面：扭掉的鐵軌、掉出來的木箱和貨物箱、轉向架、廢鐵
+  wreck(ctx) {
+    const { rng, W, H, L, map } = ctx;
+    L.yards.push({ x0: 2, y0: TOP + 9, x1: W - 3, y1: H - 3, mat: 'dirt' });
+    // 扭掉的鐵軌：一段一段往東南斜
+    let ry = TOP + 11 + rng.int(0, 3);
+    for (let x = 4; x < W - 8; x += 14) {
+      const len = rng.int(8, 12);
+      L.rails.push({ x0: x, x1: Math.min(W - 4, x + len), y: ry });
+      for (let xx = x; xx <= Math.min(W - 4, x + len); xx++) for (const y of [ry, ry + 1]) map.setFloor(xx, y, F.RAIL);
+      ry = Math.max(TOP + 10, Math.min(H - 6, ry + rng.int(-1, 3)));
+    }
+    // 車廂
+    const want = rng.int(WRECK.cars[0], WRECK.cars[1]);
+    let x = 8 + rng.int(0, 5);
+    let baseY = TOP + 14 + rng.int(0, 4);
+    let n = 0;
+    for (let i = 0; n < want && x < W - 30 && i < 12; i++) {
+      const horiz = i % 2 === 0;
+      const w = horiz ? rng.int(11, 13) : rng.int(5, 6);
+      const h = horiz ? rng.int(5, 6) : rng.int(10, 12);
+      const y = Math.max(TOP + 10, Math.min(H - h - 5, baseY + rng.int(-3, 7)));
+      if (ctx.free(x - 1, y - 1, x + w, y + h)) {
+        wreckCar(ctx, x, y, x + w - 1, y + h - 1, horiz);
+        n++;
+        baseY = y;
+        x += w + rng.int(3, 6);
+      } else x += 4;
+    }
+    // 車頭：翻倒在最前面（實心）
+    const ly = Math.max(TOP + 10, Math.min(H - 10, baseY + rng.int(-2, 4)));
+    if (ctx.free(x - 1, ly - 1, x + 15, ly + 6)) prop(ctx, 'locowreck', x, ly, 15, 6);
+    // 掉出來的東西：木箱、貨物箱、轉向架、廢鐵
+    for (let k = 0; k < 40; k++) {
+      const bx = rng.int(4, Math.min(W - 6, x + 18));
+      const by = rng.int(TOP + 10, Math.min(H - 6, TOP + 46)); // 掉在殘骸附近
+      const r = rng.float();
+      if (r < 0.35 && ctx.free(bx - 1, by - 1, bx + 1, by + 1)) {
+        addBox(ctx, bx, by, rng.float() < 0.3 ? 'cargo' : 'crate');
+        ctx.take(bx - 1, by - 1, bx + 1, by + 1);
+      } else if (r < 0.6 && ctx.free(bx - 1, by - 1, bx + 2, by + 1)) prop(ctx, 'bogie', bx, by, 2, 1);
+      else if (r < 0.8 && ctx.free(bx - 1, by - 1, bx + 3, by + 3)) prop(ctx, 'scrap', bx, by, 3, 2);
+    }
+  },
   depot(ctx) {
     const { rng, W, H, L } = ctx;
     L.yards.push({ x0: 2, y0: TOP + 8, x1: W - 3, y1: H - 3, mat: 'asphalt' });

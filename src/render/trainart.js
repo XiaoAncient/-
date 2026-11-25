@@ -1122,6 +1122,7 @@ const WALL_MAT = {
   brick: { wall: ramp('#6a3a2c', 6, 0.6, 0.3), floor: ramp('#5a4a3a', 6, 0.6, 0.3) },
   concrete: { wall: ramp('#5c5e60', 6, 0.6, 0.32), floor: CONC },
   steel: { wall: STEEL, floor: ramp('#3e4246', 6, 0.6, 0.3) },
+  rust: { wall: ramp('#7a4028', 6, 0.62, 0.34), floor: ramp('#3a3230', 6, 0.6, 0.3) }, // 1.29.0 殘骸：生鏽的車廂鐵皮
 };
 const CONTAINER_COLORS = ['#8a3a2a', '#2e4a6a', '#3e5a34', '#8a6a2a', '#26282c']; // 0.92 最後一個：機車頭（調車場）
 const YARD = { concrete: CONC, asphalt: ramp('#2c2e30', 6, 0.6, 0.25), coal: COAL, dirt: DIRT };
@@ -1293,6 +1294,31 @@ const PROP_ART = {
   pallet(b, x, y, w, h) {
     shadow(b, x, y, w * 16, h * 16);
     for (let k = 0; k < h * 16 - 2; k += 5) b.bevel(x + 1, y + 1 + k, w * 16 - 2, 4, PLANK, 2);
+  },
+  // 1.29.0 殘骸：翻倒的車頭（側躺：鍋爐的圓筒、駕駛室、輪子朝外）
+  locowreck(b, x, y, w, h) {
+    const W = w * 16;
+    const H = h * 16;
+    b.rectA(x + 6, y + 8, W, H, '#000000', 0.5);
+    box3(b, x, y + 6, W - 20, H - 12, BLACK, 2); // 鍋爐
+    for (let i = x + 10; i < x + W - 28; i += 14) b.rect(i, y + 8, 2, H - 16, BLACK[3]);
+    box3(b, x + W - 24, y, 24, H, ramp('#3a4a34', 6), 2); // 駕駛室
+    b.rect(x + W - 18, y + 6, 10, 8, '#1a2228');
+    for (let i = x + 8; i < x + W - 26; i += 18) {
+      b.shade(i + 6, y + H - 4, 6, 6, STEEL); // 輪子
+      b.shade(i + 6, y + H - 4, 2, 2, [OUT]);
+    }
+    b.shade(x + 14, y + 4, 5, 3, RUST); // 鏽
+  },
+  // 1.29.0 殘骸：掉出來的轉向架（兩個輪子、一根軸）
+  bogie(b, x, y, w, h) {
+    const W = w * 16;
+    b.rectA(x + 3, y + 5, W, h * 16, '#000000', 0.45);
+    b.rect(x + 4, y + 6, W - 8, 4, STEEL[1]);
+    b.shade(x + 7, y + 8, 6, 6, BLACK);
+    b.shade(x + W - 7, y + 8, 6, 6, BLACK);
+    b.shade(x + 7, y + 8, 2, 2, STEEL);
+    b.shade(x + W - 7, y + 8, 2, 2, STEEL);
   },
   scrap(b, x, y, w, h) {
     b.shade(x + w * 8 + 3, y + h * 8 + 4, w * 8, h * 8, ['#000000'], 0, 0.6, x);
@@ -1492,12 +1518,27 @@ function lootLayer(b, L, map) {
     for (let ty = S.y0; ty <= S.y1; ty++) {
       for (let tx = S.x0; tx <= S.x1; tx++) {
         if (map.getBlock(tx, ty) !== 1) continue; // B.WALL
+        if (S.mat === 'rust') {
+          // 1.29.0 殘骸的車廂：一整片生鏽的鐵皮（不是一塊一塊的），一排鉚釘、幾塊鏽斑
+          b.rect(tx * T16, ty * T16, T16, T16, M.wall[2]);
+          b.rect(tx * T16, ty * T16 + 7, T16, 1, M.wall[1]);
+          for (let k = 2; k < 16; k += 5) b.set(tx * T16 + k, ty * T16 + 3, M.wall[4]);
+          if (hash2(tx, ty, 341) < 0.4) b.shade(tx * T16 + 8, ty * T16 + 10, 4, 3, RUST);
+          continue;
+        }
         b.rect(tx * T16, ty * T16, T16, T16, OUT);
         b.bevel(tx * T16 + 1, ty * T16 + 1, T16 - 2, T16 - 2, M.wall, 2 + (hash2(tx, ty, 331) < 0.3 ? 1 : 0));
         if (S.mat === 'container') for (let k = 3; k < 14; k += 3) b.rect(tx * T16 + k, ty * T16 + 2, 1, 12, M.wall[1]);
         else if (S.mat === 'brick') for (let k = 4; k < 16; k += 5) b.rect(tx * T16 + 1, ty * T16 + k, 14, 1, M.wall[0]);
         else for (let k = 0; k < 3; k++) b.set(tx * T16 + 3 + hash2(tx, k, 333) * 10, ty * T16 + 3 + hash2(ty, k, 335) * 10, M.wall[0]);
       }
+    }
+    if (S.mat === 'rust') {
+      // 1.29.0 殘骸的車廂：外框一圈深色的邊
+      b.rect(x0, y0, x1 - x0, 1, OUT);
+      b.rect(x0, y1 - 1, x1 - x0, 1, OUT);
+      b.rect(x0, y0, 1, y1 - y0, OUT);
+      b.rect(x1 - 1, y0, 1, y1 - y0, OUT);
     }
   }
   for (const F of L.fences) fenceArt(b, map, F);
@@ -1514,6 +1555,7 @@ function lootLayer(b, L, map) {
     else if (kind === 'medbox') medboxArt(b, px, py);
     else if (kind === 'gunbox') gunboxArt(b, px, py);
     else if (kind === 'toolbox') toolboxArt(b, px, py);
+    else if (kind === 'cargo') crate(b, px, py, 14, 14, ramp('#3a5a6a', 5)); // 1.29.0 殘骸的貨物箱：藍灰色的鐵箱
     else crate(b, px, py, 14, 14, hash2(x, y, 337) < 0.5 ? PLANK : OLIVE);
   }
   // 門式吊車：兩邊的軌道、上面黃色的橫樑（蓋在貨櫃上面）

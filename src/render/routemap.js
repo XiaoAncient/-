@@ -34,6 +34,7 @@ const ICONS = {
   elite: ['.R........R.', '.Rr......rR.', '..rkkkkkkr..', '.kwwwwwwwWk.', '.kwrrwwrrWk.', '.kwrrwwrrWk.', '.kwwwwwwwWk.', '..kwwkkwWk..', '...kwwwWk...', '...kwkwkk...', '....kkkk....', '............'],
   depot: ['............', '.kk.....kk..', '.kWk...kWk..', '..kWkkkWk...', '...kWWWk....', '....kWk.....', '....kGk.....', '....kWk.....', '....kGk.....', '....kWk.....', '....kkk.....', '............'], // 0.97 機廠：扳手
   mystery: ['............', '.kkk...kkk..', 'kwwwk.kwwwk.', 'kkkwk.kkkwk.', '..kwk...kwk.', '.kwk...kwk..', '.kwk...kwk..', '.kk....kk...', '.kwk...kwk..', '.kk....kk...', '............', '............'], // 1.5.0 未知 ？？
+  wreck: ['............', '.......kk...', '......knnk..', '.....knNnnk.', '....knnnNk..', '...knNnnk...', '..knnnNk.r..', '.knnnnk..r..', '.kkkkk......', '..kk.kk..r..', '............', '............'], // 1.29.0 殘骸：歪倒的車廂
   fogzone: ['............', '..kkkk......', '.kwwwwk.kk..', 'kwwGGwwkwwk.', 'kwGkkGwwwGk.', '.kkWWkkwGk..', '..kWWWWkk...', '.kWWkkWWWk..', 'kWWk..kWWWk.', '.kk....kkk..', '............', '............'], // 1.5.0 霧區
   tunnel: ['..kkk..', '.kGGGk.', 'kGkkkGk', 'kGkkkGk', 'kGk.kGk'], // 1.10.0 隧道
   bridge: ['kkkkkkk', 'k.k.k.k', 'kkkkkkk', 'bBbbBbb', '.bBb.bB'], // 1.10.0 長橋
@@ -371,6 +372,7 @@ export function drawRouteMap(ctx, view) {
           : o.type === 'elite' ? [['三波屍群，最後一波有小 Boss', '#ff9a70'], ['零件 20～30、砲塔彈藥、稀有選項', '#9ad08a']]
           : o.type === 'horde' ? [['開過去的路上被屍潮追：只能慢慢開', '#ff9a70'], ['撐過去了選一個獎勵', '#9ad08a']]
             : o.type === 'loot' ? [['下車搜：煤袋、木板、子彈、布、藥', '#9ad08a'], ['殭屍看不到、聽聲音；時間到屍潮', '#ff9a70']]
+            : o.type === 'wreck' ? [['出軌的列車：車廂裡的貨物箱比一般的箱子好（零件、鐵板、砲塔彈藥、藥）', '#9ad08a'], ['有的車廂門後面躲著殭屍；跟搜刮站一樣，時間到屍潮', '#ff9a70']] // 1.29.0
               : o.type === 'trade' ? [['流動商人：用零件買子彈、藥', '#9ad08a'], ['燃料、木板、砲塔彈藥箱', '#9ad08a']]
                 : o.type === 'event' ? [['到了才知道會遇到什麼', '#d8d0b8'], ['大家投票決定怎麼做', '#d8d0b8']]
           : o.type === 'rest' ? [['休息：全隊回五成生命', '#d8d0b8'], ['睡覺：回滿，霧追近一站', '#d8d0b8']]
@@ -396,12 +398,12 @@ export function drawRouteMap(ctx, view) {
   ctx.fillStyle = 'rgba(22,20,15,0.9)';
   ctx.fillRect(0, RH - 22, RW, 22);
   let lx = 8;
-  for (const k of ['fight', 'elite', 'horde', 'loot', 'trade', 'event', 'mystery', 'fogzone', 'rest', 'supply', 'depot', 'end']) { // 1.17.0 機廠：終點前一站（休息、補給上的扳手）
+  for (const k of ['fight', 'elite', 'horde', 'loot', 'wreck', 'trade', 'event', 'mystery', 'fogzone', 'rest', 'supply', 'depot', 'end']) { // 1.29.0 殘骸 // 1.17.0 機廠：終點前一站（休息、補給上的扳手）
     const b = new Buf(12, 12);
     icon(b, 0, 0, k === 'end' ? ICONS.end : ICONS[k]);
     ctx.drawImage(toCanvas(b), lx, RH - 17);
     text(nodeName(k), lx + 15, RH - 17, '#c8c0a8');
-    lx += 15 + ctx.measureText(nodeName(k)).width + 12;
+    lx += 15 + ctx.measureText(nodeName(k)).width + 7; // 1.29.0 多了殘骸：間距小一點（不然最後一個「終點站」被切掉）
   }
 }
 

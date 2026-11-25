@@ -25,7 +25,7 @@ const rectOf = (map) => (x0, y0, x1, y1, fn) => {
 // run：這一趟旅程（0.79：搜刮站多了田裡的小屋、箱子、生活車廂的門；0.98 加掛的車廂 run.cars）
 export function generateTrainStation(seed, run = null) {
   const lay = trainLay(run?.cars);
-  if (run && stationOf(run).type === 'loot') return generateLootStation(seed, lay); // 0.86 搜刮站：比較大的地圖（mapgen_loot.js）
+  if (run && stationOf(run).type === 'loot') return generateLootStation(seed, lay, stationOf(run).wreck); // 0.86 搜刮站：比較大的地圖（mapgen_loot.js）；1.29.0 殘骸
   if (stationOf(run ?? newRun(seed)).type === 'fight') return generateStationMap(seed, lay); // 0.92 車站（mapgen_stations.js）
   const W = lay.w; // 0.98 加掛了車廂：往右加寬
   const H = TRAIN_MAP_H;

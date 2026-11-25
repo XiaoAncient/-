@@ -11,6 +11,7 @@ import { nextChoices, nodeName, ammoCard, cardGun, winCards } from '../sim/train
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
+import { WRECK_SITE } from '../data/train.js';
 import { depotAt, ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS, TVAL, TVAL_IDS } from '../data/train.js';
 import { locoOf } from '../data/trainmeta.js';
 import { TRAIN_EVENTS, DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js';
@@ -199,8 +200,8 @@ export class TrainUi {
       : showReward ? (winCards(here) ? `守住了${here.name}！選一個獎勵` : `撐過這段路，到了${here.name}！選一個獎勵`) // 1.12.0
       : driveEv(T) ? `路上：${driveEv(T).title}　要不要停車？（還有 ${Math.ceil(T.timer)} 秒；沒投、平手就不停）` // 1.11.0
       : T.phase === 'drive' && T.drive ? `開往${T.drive.toName}（還有 ${Math.ceil(driveLeft(T))} 秒）`
-      : T.loot && T.phase === 'route' && !T.loot.voteOpen ? `${T.lootMap?.station ? '車站' : '搜刮站'}：${here.name}　先下車搜刮，搜完大家都回到車上才能投票選下一站`
-      : T.loot && T.phase === 'route' ? (T.loot.horde ? `屍潮來了！選下一站（大家都上車就開）` : `${T.lootMap?.station ? '車站' : '搜刮站'}（${[...LOOT_SITES, ...STATION_SITES].find((q) => q.id === T.lootMap?.site)?.name ?? ''}）：${here.name}　${T.loot.started ? `${Math.ceil(T.loot.left)} 秒後屍潮就來` : `下車才開始倒數（${Math.ceil(T.loot.left)} 秒）`}（點亮起來的站投票）`)
+      : T.loot && T.phase === 'route' && !T.loot.voteOpen ? `${T.lootMap?.station ? '車站' : T.station?.wreck ? '殘骸' : '搜刮站'}：${here.name}　先下車搜刮，搜完大家都回到車上才能投票選下一站`
+      : T.loot && T.phase === 'route' ? (T.loot.horde ? `屍潮來了！選下一站（大家都上車就開）` : `${T.lootMap?.station ? '車站' : T.station?.wreck ? '殘骸' : '搜刮站'}（${[...LOOT_SITES, ...STATION_SITES, WRECK_SITE].find((q) => q.id === T.lootMap?.site)?.name ?? ''}）：${here.name}　${T.loot.started ? `${Math.ceil(T.loot.left)} 秒後屍潮就來` : `下車才開始倒數（${Math.ceil(T.loot.left)} 秒）`}（點亮起來的站投票）`)
       : T.phase === 'rest' ? `休息站：${here.name}　選一個（大家都投了才算）`
       : T.phase === 'event' ? `${T.event?.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}　選一個（大家都投了才算）`
         : T.phase === 'depart' ? '開車了'

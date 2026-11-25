@@ -193,6 +193,23 @@ function placeRoamers(world) {
     e.noDoors = true;
     makeBlind(world, e, 'idle');
   }
+  // 1.29.0 殘骸：有的車廂門後面躲著殭屍（關著的門出不來；開門的聲音吵醒牠們）
+  for (const R of zm.train.lootMap?.traps ?? []) {
+    for (let i = 0; i < R.n; i++) {
+      let at = null;
+      for (let k = 0; k < 20 && !at; k++) {
+        const x = zm.rng.int(R.x0, R.x1);
+        const y = zm.rng.int(R.y0, R.y1);
+        if (world.map.getBlock(x, y) === B.NONE) at = { x: x + 0.5, y: y + 0.5 };
+      }
+      const w = at && nearestWindow(world, at.x, at.y);
+      if (!w) continue;
+      const e = spawnHordeAt(world, pickType(zm.rng, zm.round, live.length >= 2), w, at.x, at.y);
+      e.noDoors = true;
+      e.wreckTrap = true;
+      makeBlind(world, e, 'idle', at.x, at.y);
+    }
+  }
 }
 
 // 放殭屍的地方：七成在某個箱子附近，其他隨便；要是空地、離車門 14 格以上、不在鐵軌月台、離每個人 12 格以上

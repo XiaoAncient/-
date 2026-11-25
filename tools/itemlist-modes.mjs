@@ -8,7 +8,7 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
-  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME, TLAMP, TSPIKE,
+  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME, TLAMP, TSPIKE, WRECK,
 } from '../src/data/train.js';
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
@@ -97,7 +97,7 @@ export function buildHeist() {
 }
 
 // ---------------- 火車模式 ----------------
-const BOX_NAME = { crate: '木箱', cabinet: '櫃子', medbox: '醫療櫃', coalpile: '煤堆', toolbox: '工具箱', gunbox: '武器箱' }; // 搜刮站（倉庫區的武器箱）
+const BOX_NAME = { crate: '木箱', cabinet: '櫃子', medbox: '醫療櫃', coalpile: '煤堆', toolbox: '工具箱', gunbox: '武器箱', cargo: '貨物箱（殘骸）' }; // 1.29.0 cargo // 搜刮站（倉庫區的武器箱）
 const STATION_BOX = { ...BOX_NAME, gunbox: '武器櫃' }; // 車站
 const PICK_NAME = { mat: '材料（隨機一種）', ammo: '子彈', melee: '近戰武器', gun: '槍', frag: name('throw_frag'), val: '貴重品（隨機一種）' };
 const SITE = Object.fromEntries(LOOT_SITES.map((s) => [s.id, s.name]));
@@ -237,6 +237,7 @@ export function buildTrain() {
     const total = d.table.reduce((s, r) => s + r[1], 0);
     return [names[kind] ?? kind, `${d.count[0]}～${d.count[1]}`, pct(d.empty), [...d.table].sort((a, b) => b[1] - a[1]).map(([k, w]) => `${PICK_NAME[k] ?? name(k)} ${pct1(w / total)}`).join('、')];
   }));
+  L.push('', `**殘骸**（1.29.0，路線圖第 3 欄開始；照搜刮站的規則）：出軌的列車，${WRECK.cars[0]}～${WRECK.cars[1]} 節生鏽的車廂倒在鐵軌南邊。車廂的門都關著，裡面 2～3 個箱子（貨物箱比較多，也有工具箱、武器箱、醫療櫃）；車廂外面散著掉出來的木箱、貨物箱。每一節車廂有 ${pct(WRECK.trap)} 的機會門後面躲著 ${WRECK.trapN[0]}～${WRECK.trapN[1]} 隻殭屍：關著的門牠們出不來，開門的聲音會吵醒牠們。`);
   L.push('', '**搜刮站**（村子、工廠、煤場、倉庫區；一站 35～50 個箱子）', '', boxTable(TRAIN_LOOT, BOX_NAME), '', '**車站**（戰鬥站守住了下車搜）', '', boxTable(STATION_LOOT, STATION_BOX));
 
   // 1.25.0 鐵板、貴重品

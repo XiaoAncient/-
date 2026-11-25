@@ -827,7 +827,7 @@ async function startTrainSolo() {
     Object.assign(run, { col, node: run.path[col], station: col, mist: col - (params.has('tgap') ? Number(params.get('tgap')) : 3) });
   }
   // 0.79 測試網址：tloot=1 從一個搜刮站開始（找第一張第 2 欄有搜刮站的路線圖）；0.81 ttrade=1 商人
-  const want = params.get('tloot') === '1' ? 'loot' : params.get('ttrade') === '1' ? 'trade' : params.get('tevent') === '1' ? 'event' : params.get('telite') === '1' ? 'elite' : params.get('tdepot') === '1' ? 'depot' : null; // 0.97 tdepot=1 機廠 // 0.82 tevent=1 事件；0.83 telite=1 精英
+  const want = params.get('tloot') === '1' ? 'loot' : params.get('ttrade') === '1' ? 'trade' : params.get('tevent') === '1' ? 'event' : params.get('telite') === '1' ? 'elite' : params.get('tdepot') === '1' ? 'depot' : params.get('twreck') === '1' ? 'wreck' : null; // 1.29.0 twreck=1 殘骸 // 0.97 tdepot=1 機廠 // 0.82 tevent=1 事件；0.83 telite=1 精英
   if (want === 'depot') {
     // 1.17.0 機廠：終點前一欄的補給站
     const m = routeMap(7);

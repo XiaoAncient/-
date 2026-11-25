@@ -154,7 +154,7 @@ export function routeMap(seed, seg = 1) {
       else if (c === C - 2) n.type = null;
       else {
         const r = rng.float();
-        n.type = r < 0.26 ? 'fight' : r < 0.32 ? (c >= 3 ? 'elite' : 'fight') : r < 0.4 ? (c >= 2 ? 'horde' : 'fight') : r < 0.51 ? (c >= 2 ? 'loot' : 'supply') : r < 0.57 ? (c >= 2 ? 'trade' : 'supply') : r < 0.66 ? (c >= 2 ? 'event' : 'fight') : r < 0.72 ? (c >= 2 ? 'mystery' : 'fight') : r < 0.76 ? (c >= 3 ? 'fogzone' : 'fight') : r < 0.89 || prevRest ? 'supply' : 'rest'; // 1.5.0 未知 6%（第 2 欄開始）、霧區 4%（第 3 欄開始）；1.17.0 使用者：中間不再有機廠（原本的 9% 還給補給，0.97 就是從補給分出來的）
+        n.type = r < 0.26 ? 'fight' : r < 0.32 ? (c >= 3 ? 'elite' : 'fight') : r < 0.4 ? (c >= 2 ? 'horde' : 'fight') : r < 0.45 ? (c >= 2 ? 'loot' : 'supply') : r < 0.51 ? (c >= 3 ? 'wreck' : c >= 2 ? 'loot' : 'supply') : r < 0.57 ? (c >= 2 ? 'trade' : 'supply') : r < 0.66 ? (c >= 2 ? 'event' : 'fight') : r < 0.72 ? (c >= 2 ? 'mystery' : 'fight') : r < 0.76 ? (c >= 3 ? 'fogzone' : 'fight') : r < 0.89 || prevRest ? 'supply' : 'rest'; // 1.5.0 未知 6%（第 2 欄開始）、霧區 4%（第 3 欄開始）；1.17.0 使用者：中間不再有機廠（原本的 9% 還給補給，0.97 就是從補給分出來的）
       }
     }
     if (c === C - 2) {
@@ -184,13 +184,14 @@ export function stationOf(run) {
   const n = m.cols[run.col]?.[run.node] ?? m.cols[0][0];
   // 1.5.0 未知 ？？：照這一站的種子決定（開車的那一段也一樣：不算 drive）；霧區：一定在霧裡的車站
   const { type, reward } = resolveNode(n.type, stationSeed({ seed: run.seed, station: run.station, col: run.col, node: run.node }));
-  return { ...n, type, reward, raw: n.type, mystery: n.type === 'mystery', fogzone: n.type === 'fogzone', col: run.col, node: run.node, depot: type === 'depot' || run.col === ROUTE.cols - 2, // 1.17.0 終點前一欄（休息、補給）順便有機廠
+  return { ...n, type, reward, raw: n.type, mystery: n.type === 'mystery', fogzone: n.type === 'fogzone', wreck: n.type === 'wreck', col: run.col, node: run.node, depot: type === 'depot' || run.col === ROUTE.cols - 2, // 1.17.0 終點前一欄（休息、補給）順便有機廠
     misty: run.mist >= run.col || n.type === 'fogzone', night: isNight(run.col, type, fogLv(run)) }; // 0.84 夜晚（1.2.0 霧濃度 9 級起比較多）
 }
 
 // 1.8.0 路線圖上的種類 → 真的是什麼（未知照種子開；霧區是車站；獎勵關卡開到「藏著的機廠」就是機廠）。reward：獎勵關卡給哪一種
 export function resolveNode(raw, seed) {
   if (raw === 'fogzone') return { type: 'fight', reward: null };
+  if (raw === 'wreck') return { type: 'loot', reward: null }; // 1.29.0 殘骸：照搜刮站的規則（地圖是出軌的列車）
   if (raw !== 'mystery') return { type: raw, reward: null };
   const t = mysteryOf(seed);
   if (t !== 'reward') return { type: t, reward: null };
