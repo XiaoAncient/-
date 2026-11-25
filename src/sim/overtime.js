@@ -13,6 +13,7 @@ import { makeItem } from './inventory.js';
 import { emitNoise } from './noise.js';
 import { say } from './voice.js';
 import { ZM, BOSS, roundHp, openSpot, addPoints, aliveCount, walkTo, trainBossHp } from './zombies.js';
+import { giveItem } from './trainrun.js';
 
 // 加班回合（殭屍模式的彩蛋，0.41）。數值在 data/overtime.js。zombies.js 在這些地方呼叫：
 //   startRound → otRoll／startOvertime　tick → updateOvertime　updateZombie → otBoss／otStaff　leap → otLeap／otLanded
@@ -329,6 +330,8 @@ export function otBoss(world, e, def, t, dt) {
     return true;
   }
   e.otNext ??= world.time + 3;
+  // 1.24.1 審查：有人貼著他的時候一直在揮（揮完同一步又開始下一下），招式永遠出不來。該出招了：這一下打出去之後（收手的時候）就換出招
+  if (t && e.bite?.struck && world.time >= e.otNext) e.bite = null;
   if (t && !e.bite && world.time >= e.otNext) {
     const k = pickSkill(world, e);
     e.otLast = k;
@@ -561,7 +564,7 @@ function bitten(world, by, p) {
     // 這個我們之前做過都可以啊：退件重做，手上那把的彈匣清空（子彈退回身上）
     const inst = p.slot === 0 || p.slot === 1 ? p.weapons[p.slot] : null;
     if (!inst || !(inst.mag > 0)) return;
-    if (inst.ammoId && ITEMS[inst.ammoId]) giveAmmo(world, p, inst.ammoId, inst.mag);
+    if (inst.ammoId && ITEMS[inst.ammoId]) (world.zm.train ? giveItem : giveAmmo)(world, p, inst.ammoId, inst.mag); // 1.24.1 審查：火車模式照背包的格數（放不下的掉在腳邊）
     inst.mag = 0;
     say(world, by, 'redo');
     world.events.push({ type: 'notice', id: p.id, text: '退件重做：彈匣清空了（子彈退回身上）' });

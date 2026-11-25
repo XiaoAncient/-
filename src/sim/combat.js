@@ -480,7 +480,7 @@ function flyBullet(world, b, step) {
   let target = null;
   for (const o of world.entities) {
     if (o.id === b.shooter || o.dead || o.hp === undefined || o.tpass || b.through?.includes(o.id)) continue; // 0.94 子彈穿過乘客
-    if ((world.zm || world.hs) && o.kind === 'player' && b.shooterKind === 'player' && !(world.zm?.ot?.ff > 0)) continue;
+    if ((world.zm || world.hs) && o.kind === 'player' && b.shooterKind === 'player' && (!(world.zm?.ot?.ff > 0) || (b.turret && world.zm?.train))) continue; // 1.24.1 審查：火車模式的砲塔（大家的）在公司和諧的時候也不打人
     if (world.hs && o.kind === 'npc' && b.shooterKind === 'npc') continue;
     if (world.zm?.train && o.traid && b.shooterKind === 'npc') continue; // 1.20.1 審查：火車模式的人類敵人：子彈穿過其他人類敵人（兩邊隔著車廂對著同一個人開槍，不會打到對面的同伴） // 搶劫模式：警察、保全的子彈穿過其他警察和平民（不會互打、不會打死平民） // 殭屍模式、搶劫模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住；加班回合「公司和諧是不好的」的時候例外）
     // 目標剛好走進子彈所在位置也算命中

@@ -460,7 +460,7 @@ export class Hud {
   zombieEvent(ev, world) {
     const p = world.player;
     if (ev.type === 'zround' && ev.train && ev.ot) {
-      this.toast('加班列車：AI wang 帶著同事來加班了（打倒他拿加班費，撐到 00:00 他就下班）', '#ffd24a', 4); // 1.24.0
+      this.toast(`加班列車：AI wang 帶著同事來加班了（打倒他拿加班費，撐到 00:00 他就下班）${ev.bless ? '（霧的祝福：這一站殭屍少一些）' : ''}`, '#ffd24a', 4); // 1.24.0；1.24.1 審查：霧的祝福也寫
       this.showInvite();
     } else if (ev.type === 'zround' && ev.train) this.toast(`第 ${ev.round} 波：屍群來了${ev.bless ? '（霧的祝福：這一站殭屍少一些）' : ''}${ev.curse ? '（詛咒：殭屍多兩成，守住了零件多三成）' : ''}`, '#f0a070', 3); // 0.76 火車模式；1.20.0 霧的祝福
     else if (ev.type === 'tswap' && CAR_TYPES[CAR_IDS[ev.a]] && CAR_TYPES[CAR_IDS[ev.b]]) this.toast(`換好了：${CAR_TYPES[CAR_IDS[ev.a]].name} → ${CAR_TYPES[CAR_IDS[ev.b]].name}（下一段路才掛上）`, '#9ad08a', 4); // 1.22.0
