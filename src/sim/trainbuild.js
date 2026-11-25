@@ -7,6 +7,7 @@ import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
+import { findInteractable } from './containers.js';
 
 // slot：第幾座（0 平車上的、1 裝甲車廂的，0.99）
 export function trainTurret(world, slot = 0) {
@@ -110,29 +111,17 @@ export function spikeAt(world, wi) {
   return Math.max(0, world.zm?.train?.run?.spikes?.[wi] ?? 0);
 }
 
-// 站在窗戶旁邊（TSPIKE.reach 格內，最近的那一扇）：B 這一下會做什麼。null：旁邊沒有窗戶
-//   { act: 'new'（裝）| 'renew'（剩不到一半：換新的）| 'ok'（還好好的）, w, left（剩幾成） }
-export function spikeAction(world, p) {
-  const zm = world.zm;
-  if (!zm?.train) return null;
-  let w = null;
-  let bd = TSPIKE.reach;
-  for (const q of zm.windows) {
-    const d = Math.hypot(q.x + 0.5 - p.x, q.y + 0.5 - p.y);
-    if (d < bd) {
-      bd = d;
-      w = q;
-    }
-  }
-  if (!w) return null;
+// 這一扇窗（w：zm.windows 的一格）按 B 會做什麼：{ act: 'new'（裝）| 'renew'（剩不到一半：換新的）| 'ok'（還好好的）, w, left（剩幾成） }
+//   1.27.1 審查：B 照現在對著的窗戶（E 的提示那一扇；trainTurretSwitch），不是最近的
+export function spikeInfo(world, w) {
   const left = spikeAt(world, w.wi) / TSPIKE.hp;
   return { act: left <= 0 ? 'new' : left < TSPIKE.low ? 'renew' : 'ok', w, left };
 }
 
-export function trainSpikeUse(world, p) {
+export function trainSpikeUse(world, p, w) {
   const zm = world.zm;
   const run = zm?.train?.run;
-  const a = spikeAction(world, p);
+  const a = w ? spikeInfo(world, w) : null;
   if (!run || !a) return false;
   const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
   if (a.act === 'ok') return say(`這扇窗外的尖刺護欄還好好的（還剩 ${Math.round(a.left * 100)}%）`), false;
@@ -156,7 +145,7 @@ export function spikeTick(world, e, w, dt) {
   const d = Math.min(left, TSPIKE.dps * TSPIKE.tick * (e.zboss ? TSPIKE.boss : 1));
   run.spikes = [...run.spikes];
   run.spikes[w.wi] = left - d;
-  dealDamage(world, e, d, SPIKE_SRC, SPIKE_DEF, { bleed: 0 });
+  dealDamage(world, e, d, { ...SPIKE_SRC, x: w.x + 0.5 + w.dx, y: w.y + 0.5 + w.dy }, SPIKE_DEF, { bleed: 0 }); // 1.27.1 審查：從窗外刺（之前沒有位置：倒下的方向是 NaN）
   if (run.spikes[w.wi] <= 0) {
     run.spikes[w.wi] = 0;
     world.events.push({ type: 'tspikeBreak', wi: w.wi, x: w.x + 0.5, y: w.y + 0.5 });
@@ -181,6 +170,10 @@ export function trainTurretAuto(world, k) {
 export function trainTurretSwitch(world, p) {
   const zm = world.zm;
   if (!zm?.train || zm.over || !p || p.dead || p.downed || p.result) return false;
+  // 1.27.1 審查：對著窗戶（E 的提示是那一扇窗）：尖刺護欄。之前旁邊有砲塔就先開關砲塔，提示寫的跟按下去的不一樣
+  const t = findInteractable(world, p);
+  const tw = t?.kind === 'zwindow' ? zm.windows.find((q) => q.x === t.x && q.y === t.y) : null;
+  if (tw) return trainSpikeUse(world, p, tw);
   let best = null;
   let bd = TTURRET.switchRange;
   for (const k of zm.turrets ?? []) {
@@ -195,7 +188,7 @@ export function trainTurretSwitch(world, p) {
     // 1.26.0 旁邊是空的砲塔座：換要蓋哪一種（機槍塔 → 霰彈塔 → 火焰塔）
     const spots = turretSpots(layOf(world));
     const slot = spots.findIndex((s, i) => !trainTurret(world, i) && Math.hypot(s.x - p.x, s.y - p.y) <= TTURRET.switchRange);
-    if (slot < 0) return trainSpikeUse(world, p); // 1.27.0 旁邊是窗戶：裝尖刺護欄
+    if (slot < 0) return false;
     const T = zm.train;
     const next = TKINDS[(TKINDS.indexOf(turretPlan(world, slot)) + 1) % TKINDS.length];
     T.plan = [...(T.plan ?? [])];

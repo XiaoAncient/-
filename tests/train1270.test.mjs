@@ -98,7 +98,7 @@ test('尖刺護欄：窗戶旁邊按 B 裝在窗外（12 個零件）；殭屍�
   assert.equal(w.zm.train.run.parts, 200 - TSPIKE.cost);
   const ev = cleanEvents(w.events.filter((e) => e.type === 'tspike'), 64, 44)[0];
   assert.equal(ev.wi, win.wi);
-  assert.equal(trainSpikeUse(w, p), false, '還好好的：不用換');
+  assert.equal(trainSpikeUse(w, p, win), false, '還好好的：不用換');
   assert.equal(w.zm.train.run.parts, 200 - TSPIKE.cost);
   // 殭屍來拆（人走遠一點）
   p.x = 3;
@@ -119,7 +119,7 @@ test('尖刺護欄：窗戶旁邊按 B 裝在窗外（12 個零件）；殭屍�
   Object.assign(p, { x: win.x + 0.5 - win.dx * 0.9, y: win.y + 0.5 - win.dy * 0.9 });
   assert.equal(zombieTargetAt(w, p, win.x, win.y, w.map.getBlock(win.x, win.y)).spikeAct, 'renew');
   const parts = w.zm.train.run.parts;
-  assert.equal(trainSpikeUse(w, p), true);
+  assert.equal(trainSpikeUse(w, p, win), true);
   assert.equal(spikeAt(w, win.wi), TSPIKE.hp);
   assert.equal(w.zm.train.run.parts, parts - TSPIKE.cost);
   // 磨完：壞了

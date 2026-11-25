@@ -38,7 +38,7 @@ import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js'
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
-import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeAt, spikeAction } from './trainbuild.js';
+import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeInfo } from './trainbuild.js';
 import { talentTick, talentKill } from './traintalent.js';
 import { startRaid, raidTick, raidersLeft } from './trainraid.js';
 import { tradeState } from './traintrade.js';
@@ -2587,7 +2587,10 @@ function updateTurrets(world, dt) {
     if (k.broken) continue;
     if (k.train) trainTurretAuto(world, k); // 1.15.0 使用者：Lv5 的砲塔打完一箱自己裝下一箱
     if (k.train && (k.kind === 'mg' || k.kind === 'shot') && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料；1.27.0 探照燈不用子彈
-    if (k.train && k.off) continue; // 1.12.0 關掉了（B）：不開火
+    if (k.train && k.off) {
+      k.firing = false; // 1.27.1 審查：噴到一半被關掉的火焰塔不要一直畫噴火
+      continue; // 1.12.0 關掉了（B）：不開火
+    }
     if (k.kind === 'lamp') { // 1.27.0 探照燈（B 關掉的時候不亮：上面的 off 已經跳過）
       updateSearchlight(world, k, dt);
       continue;
@@ -2664,7 +2667,7 @@ function updateFlame(world, k, owner, dt) {
   const src = { id: owner?.id ?? -1, kind: 'player', name: owner?.name ?? '火焰塔', x: k.x, y: k.y, turret: true }; // 1.26.0 火車模式的火焰塔（大家的）：沒有放的人
   const half = (F.cone * Math.PI) / 180;
   for (const e of world.entities.slice()) {
-    if (!e.horde || e.dead || e.despawn) continue;
+    if (!(e.horde || e.traid) || e.dead || e.despawn) continue; // 1.27.1 審查：人類敵人也燒得到（之前瞄準他們、用燃料，卻燒不到）
     const d = Math.hypot(e.x - k.x, e.y - k.y);
     if (d > F.range + (e.radius ?? 0.3)) continue;
     if (d > 0.5 && Math.abs(angleDiff(Math.atan2(e.y - k.y, e.x - k.x), k.angle)) > half) continue;
@@ -3134,8 +3137,8 @@ export function zombieTargetAt(world, p, x, y, b) {
   if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) && !locoOf(zm.train.run).plow }; // 0.78 火車模式：換檔的拉桿（1.1.0 破障車頭：屍潮也能換）
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) {
     const w = zm?.train ? zm.windows.find((q) => q.x === x && q.y === y) : null;
-    const sp = w && p ? spikeAction(world, p) : null; // 1.27.0 尖刺護欄（B）
-    return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0, steel: Boolean(w?.steel), ...(w ? { spike: spikeAt(world, w.wi) / TSPIKE.hp, ...(sp?.w === w ? { spikeAct: sp.act } : {}), parts: zm.train.run.parts ?? 0 } : {}) }; // 0.96 steel：駕駛室的鐵門
+    const sp = w ? spikeInfo(world, w) : null; // 1.27.0 尖刺護欄（B）；1.27.1 審查：照這一扇窗（兩格都一樣）
+    return { kind: 'zwindow', x, y, boards: b - B.BOARDS_0, steel: Boolean(w?.steel), ...(w ? { spike: sp.left, spikeAct: sp.act, parts: zm.train.run.parts ?? 0 } : {}) }; // 0.96 steel：駕駛室的鐵門
   }
   if (b === B.WALLBUY) {
     const i = WALL_BUYS.findIndex((g) => g.x === x && g.y === y);

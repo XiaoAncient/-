@@ -291,7 +291,7 @@ export function buildTrain() {
   L.push('');
   L.push(table(['等級', '升到這一級', '機槍一發', '霰彈一顆', '射速（火焰塔：多久燒一次）', '轉速'], TURRET_LV.dmg.map((d, i) => [`Lv${i + 1}`, i ? `${TTURRET.up[i - 1]} 零件` : '蓋好', Math.round(TTURRET.dmg * d * 100) / 100, Math.round(TSHOT.dmg * d * 100) / 100, `×${TURRET_LV.rate[i]}`, `×${TURRET_LV.turn[i]}`])));
   L.push('', '火焰塔的傷害、著火也乘「機槍一發」那一欄的倍率。');
-  L.push('', `**尖刺護欄**（陷阱）：站在窗戶旁邊（車廂裡面）按 B 裝在窗外，${TSPIKE.cost} 個零件。殭屍在窗外拆窗戶的時候每秒扣 ${TSPIKE.dps}（Boss 一半），刺死的算砲塔打死的（照樣掉東西）；每扣一點護欄就磨損一點，總共 ${TSPIKE.hp} 點，磨完就壞了。剩不到 ${pct(TSPIKE.low)} 按 B 換新的（照樣 ${TSPIKE.cost} 個零件）。每一扇窗一個，跟著火車到下一站。`);
+  L.push('', `**尖刺護欄**（陷阱）：在車廂裡面對著窗戶（E 的提示是那一扇窗）按 B 裝在窗外，${TSPIKE.cost} 個零件。殭屍在窗外拆窗戶的時候每秒扣 ${TSPIKE.dps}（Boss 一半），刺死的算砲塔打死的（照樣掉東西）；每扣一點護欄就磨損一點，總共 ${TSPIKE.hp} 點，磨完就壞了。剩不到 ${pct(TSPIKE.low)} 按 B 換新的（照樣 ${TSPIKE.cost} 個零件）。每一扇窗一個，跟著火車到下一站。`);
 
   // 2026-11-24 使用者：火車清單也要有車頭的種類和作用、乘客（倖存者）的功用
   h2(`車頭（${Object.keys(LOCOS).length}）`);

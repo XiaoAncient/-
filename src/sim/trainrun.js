@@ -3,7 +3,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { CURSE, TSPIKE } from '../data/train.js';
+import { CURSE, TSPIKE, TKINDS } from '../data/train.js';
 import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, END_FIGHT, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN, SEW } from '../data/trainmelee.js';
@@ -276,12 +276,12 @@ export function cleanRun(r) {
   out.cars = cleanCars(r.cars); // 0.98 加掛的車廂
   out.beds = Array.isArray(r.beds) ? r.beds.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 0.99 醫療床躺過的人
   const t2 = r.turret2; // 0.99 裝甲車廂的砲塔
-  out.turret2 = t2 && typeof t2 === 'object' ? { lv: int(t2.lv, 1, 5, 1), hp: Number.isFinite(t2.hp) ? Math.max(0, Math.min(1e5, t2.hp)) : 0, ammo: int(t2.ammo, 0, TTURRET.cap, 0), ...(t2.off === true ? { off: true } : {}) } : null; // 1.12.0 off：關掉了
+  out.turret2 = t2 && typeof t2 === 'object' ? { lv: int(t2.lv, 1, 5, 1), hp: Number.isFinite(t2.hp) ? Math.max(0, Math.min(1e5, t2.hp)) : 0, ammo: int(t2.ammo, 0, TTURRET.cap, 0), ...(t2.off === true ? { off: true } : {}), ...turretKind(t2) } : null; // 1.12.0 off：關掉了
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
   // 0.80 平車上的砲塔
   const t = r.turret;
-  if (t && typeof t === 'object') out.turret = { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0), ...(t.off === true ? { off: true } : {}) };
+  if (t && typeof t === 'object') out.turret = { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0), ...(t.off === true ? { off: true } : {}), ...turretKind(t) };
   // 0.78 開車的那一段：開去下一欄的第幾站（要是這一站接得到的；不然當成第一個）
   const d = r.drive;
   if (d && typeof d === 'object' && col < ROUTE.cols - 1) {
@@ -303,6 +303,13 @@ export function cleanMats(m) {
   if (!m || typeof m !== 'object') return out;
   for (const k of TMAT_KEYS) if (Number.isInteger(m[k]) && m[k] > 0) out[k] = Math.min(999, m[k]);
   return out;
+}
+
+// 1.27.1 審查：cleanRun 留著砲塔的種類、火焰塔的燃料（之前丟掉了：加入的人第一個畫面是機槍塔）
+function turretKind(t) {
+  const kind = TKINDS.includes(t.kind) && t.kind !== 'mg' ? t.kind : null;
+  if (!kind) return {};
+  return { kind, ...(kind === 'flame' && Number.isFinite(t.fuel) ? { fuel: Math.max(0, Math.min(999, Math.round(t.fuel * 10) / 10)) } : {}) };
 }
 
 export function publicRun(run) {
