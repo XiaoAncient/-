@@ -710,7 +710,13 @@ export const LOCO_UPS = {
   armor: { name: '車頭裝甲', cost: 30, desc: '鍋爐被殭屍打少兩成五', bdmg: 0.75 }, // 1.12.0 駕駛室的鐵門拿掉了：改成鍋爐少扣血
   catcher: { name: '排障器', cost: 20, desc: '快檔的時候樹枝打不掉木板' },
   lamp: { name: '探照大燈', cost: 20, desc: '晚上看得遠一點（多一成五）', night: 0.15 },
+  horn: { name: '驅屍汽笛', cost: 30, desc: '駕駛室拉汽笛（E）：窗外的殭屍嚇跑 6 秒，冷卻 60 秒；但會引來更多殭屍' }, // 1.28.0（sim/trainloco.js）
+  vent: { name: '蒸汽噴口', cost: 30, desc: '駕駛室開蒸汽閥（E）：燙傷煤水車、駕駛室、車頭附近的殭屍；每噴一次燃料 -0.5' }, // 1.28.0
 };
+// 1.28.0 驅屍汽笛（sim/trainloco.js）：窗外的殭屍嚇跑 t 秒（退到窗外 away 格），冷卻 cd 秒；打這一波的時候多 more 隻，noise 格內聽得到
+export const THORN = { t: 6, away: 7, cd: 60, more: 6, noise: 80 };
+// 1.28.0 蒸汽噴口：一下扣 dmg（Boss × boss），走得慢 slow 秒；每噴一次全隊燃料 −fuel，冷卻 cd 秒
+export const TVENT = { dmg: 80, boss: 0.5, fuel: 0.5, cd: 8, slow: 3 };
 export const LOCO_UP_IDS = Object.keys(LOCO_UPS); // 連線送的是第幾個（新的加在後面）
 export function hasLup(run, id) {
   return Array.isArray(run?.lups) && run.lups.includes(id);

@@ -13,7 +13,7 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS, FLAME } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -519,6 +519,8 @@ export class Hud {
       const name = TKIND_NAME[TKINDS[ev.k]] ?? '砲塔'; // 1.26.0 霰彈塔、火焰塔
       this.toast([`${who}蓋好了${name}（Lv1）`, `${who}修好了${name}`, `${who}幫${name}裝了一箱子彈`, `${who}把${name}升到 Lv${ev.lv}`, `${name}打完一箱，自己裝上了下一箱`, `${who}幫火焰塔加滿了燃料（全隊燃料 -${TFLAME.fuel}）`][ev.what] ?? '', '#9ad08a', 2.5);
     } else if (ev.type === 'tspike') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在窗外${ev.renew ? '換了新的' : '裝了'}尖刺護欄（零件 -${TSPIKE.cost}）：殭屍拆窗戶的時候會被刺到`, '#9ad08a', 2.5); // 1.27.0
+    else if (ev.type === 'thorn') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}拉了驅屍汽笛：窗外的 ${ev.n} 隻殭屍嚇跑了（${THORN.t} 秒），但遠處的聽到了`, '#f0c070', 3); // 1.28.0
+    else if (ev.type === 'tvent') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}開了蒸汽噴口：燙到 ${ev.n} 隻（全隊燃料 -${TVENT.fuel}）`, '#f0c070', 2.5); // 1.28.0
     else if (ev.type === 'tspikeBreak') this.toast('有一扇窗外的尖刺護欄磨壞了（站在窗邊按 B 再裝一個）', '#ff9a70', 2.5); // 1.27.0
     else if (ev.type === 'tplan' && TKINDS[ev.k]) this.toast(`砲塔座：按 E 會蓋${TKIND_NAME[TKINDS[ev.k]]}（${TBUILD[TKINDS[ev.k]]} 個零件；B 再換一種）`, '#f0c070', 2.5); // 1.26.0
     else if (ev.type === 'tturretDry') this.toast('砲塔沒子彈了：有砲塔彈藥箱的話站在旁邊按 E 裝', '#ff9a70', 3);
@@ -1378,6 +1380,10 @@ export function promptText(target, world) {
     text = target.s === 'follow' && target.lead === p?.id ? `E　叫${d.name}在這裡等（他跟著你走：你蹲他也蹲）`
       : target.s === 'follow' ? `E　換你帶${d.name}走`
         : `E　帶${d.name}走：坐 ${n} 站（在車上：${d.help}；下車給：${d.giveText}）`;
+  } else if (target.kind === 'thorn') { // 1.28.0 驅屍汽笛
+    text = target.wait > 0 ? `驅屍汽笛：還要等 ${Math.ceil(target.wait)} 秒` : `E　拉驅屍汽笛：窗外的殭屍嚇跑 ${THORN.t} 秒（但會引來更多殭屍）`;
+  } else if (target.kind === 'tvent') { // 1.28.0 蒸汽噴口
+    text = target.wait > 0 ? `蒸汽噴口：還要等 ${Math.ceil(target.wait)} 秒` : target.fuel < TVENT.fuel ? `蒸汽噴口：燃料不夠（噴一次要 ${TVENT.fuel}）` : `E　開蒸汽閥：燙傷煤水車、駕駛室、車頭附近的殭屍（全隊燃料 -${TVENT.fuel}，現在 ${target.fuel}）`;
   } else if (target.kind === 'tlever') { // 0.78 火車模式：換檔的拉桿
     const now = DRIVE.gears[target.gear] ?? DRIVE.gears[1];
     const next = DRIVE.gears[(target.gear + 1) % DRIVE.gears.length];

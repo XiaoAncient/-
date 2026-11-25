@@ -668,6 +668,8 @@ export class Sound {
       else if (ev.type === 'tkick' || ev.type === 'tsmash') this.cloakerKick(world, ev, p); // 0.78 火車模式：踹下車、車頭撞飛
       else if (ev.type === 'tgear') this.gearShift();
       else if (ev.type === 'twhistle') this.steamWhistle(ev.go ? 2.2 : 1.3); // 0.79 搜刮站的汽笛
+      else if (ev.type === 'thorn') this.steamWhistle(2.4); // 1.28.0 驅屍汽笛（長長的一聲）
+      else if (ev.type === 'tvent') this.hiss(world, ev, p); // 1.28.0 蒸汽噴口
       else if (ev.type === 'hsShield') { if (++shields <= 3) this.shieldPing(world, ev, p); }
       else if (ev.type === 'hsTrade') this.cardBeep();
       else if (ev.type === 'hsScream') this.civScream(world, ev, p);

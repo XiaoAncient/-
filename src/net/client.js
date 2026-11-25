@@ -588,6 +588,11 @@ function applyZombies(world, z) {
     if (T.rwd && (z.tn[24] === 0 || z.tn[24] === 1)) T.rwd.open = z.tn[24] === 1; // 1.8.0 獎勵關卡：打開了沒
     // 1.19.0 人類敵人：哪一群、還剩幾個、來了幾個、來了沒
     if (Array.isArray(z.tn[26])) T.plan = z.tn[26].slice(0, 4).map((i) => TKINDS[int(i, 0)] ?? 'mg'); // 1.26.0 空的砲塔座會蓋哪一種
+    if (Array.isArray(z.tn[28])) {
+      // 1.28.0 驅屍汽笛、蒸汽噴口還要等幾秒（照自己的時間算什麼時候好）
+      T.hornAt = world.time + Math.max(0, Math.min(999, num(z.tn[28][0], 0)));
+      T.ventAt = world.time + Math.max(0, Math.min(999, num(z.tn[28][1], 0)));
+    }
     if (Array.isArray(z.tn[27])) T.run.spikes = z.tn[27].slice(0, 24).map((v) => (Math.max(0, Math.min(100, int(v, 0))) / 100) * TSPIKE.hp); // 1.27.0 尖刺護欄
     const rv = z.tn[25];
     const rk = Array.isArray(rv) ? RAID_KINDS[int(rv[0], -1)] : undefined;

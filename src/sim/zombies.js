@@ -30,7 +30,8 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN } from '../data/train.js';
+import { cabTools, hornUse, ventUse, hornWait, ventWait } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
@@ -754,6 +755,8 @@ export function zombieUse(world, p, t) {
   if (t.kind === 'tbed') return void bedUse(world, p); // 0.99 醫療床
   if (t.kind === 'trwd') return void rewardOpen(world, p); // 1.8.0 獎勵關卡：被丟下的車廂
   if (t.kind === 'twinup' || t.kind === 'tboilup') return void depotUse(world, p, t); // 0.97 機廠：升級窗戶、加固鍋爐
+  if (t.kind === 'thorn') return void hornUse(world, p); // 1.28.0 驅屍汽笛
+  if (t.kind === 'tvent') return void ventUse(world, p); // 1.28.0 蒸汽噴口
   if (t.kind === 'zbuy') {
     const wb = WALL_BUYS[t.i];
     if (!wb) return;
@@ -2037,6 +2040,16 @@ export function updateZombie(world, e, dt) {
   const w = zm.windows[e.win];
   const bx = e.x;
   const by = e.y;
+  if (e.fleeUntil > world.time && e.zstate !== 'climb') {
+    // 1.28.0 被驅屍汽笛嚇到：離開窗戶，退到外面（時間到了再回來拆）
+    e.zstate = 'out';
+    e.bite = null;
+    e.tearT = 0;
+    walkTo(world, e, w.ax + w.dx * THORN.away, w.ay + w.dy * THORN.away, dt);
+    separate(world, e);
+    e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
+    return;
+  }
   if (e.bite) updateSwipe(world, e, def, w, dt);
   if (e.zstate === 'climb') {
     e.climbT += dt;
@@ -3133,6 +3146,12 @@ export function zombieTargetAt(world, p, x, y, b) {
   if (zm?.train?.rwd) {
     const C = REWARD_CAR; // 1.8.0 獎勵關卡：被丟下的車廂
     if (x >= C.x && x < C.x + C.w && y >= C.y && y < C.y + C.h) return { kind: 'trwd', x, y, open: zm.train.rwd.open, k: zm.train.rwd.k };
+  }
+  if (zm?.train) {
+    // 1.28.0 駕駛室牆上的驅屍汽笛拉繩、蒸汽閥門（機廠裝了才有）
+    const C = cabTools(world);
+    if (x === C.horn.x && y === C.horn.y && hasLup(zm.train.run, 'horn')) return { kind: 'thorn', x, y, wait: hornWait(world) };
+    if (x === C.vent.x && y === C.vent.y && hasLup(zm.train.run, 'vent')) return { kind: 'tvent', x, y, wait: ventWait(world), fuel: zm.train.run.fuel ?? 0 };
   }
   if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) && !locoOf(zm.train.run).plow }; // 0.78 火車模式：換檔的拉桿（1.1.0 破障車頭：屍潮也能換）
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) {

@@ -3,7 +3,8 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
-import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE } from '../data/train.js';
+import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup } from '../data/train.js';
+import { cabTools } from '../sim/trainloco.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
 import { locoOf } from '../data/trainmeta.js';
@@ -600,6 +601,7 @@ export class Renderer {
     this.drawZombieBits(ox, oy);
     if (world.zm?.train && this.trainArt) this.drawWindowUpgrades(ox, oy); // 0.97 機廠升級過的窗戶
     if (world.zm?.train) this.drawSpikes(ox, oy); // 1.27.0 窗外的尖刺護欄
+    if (world.zm?.train) this.drawCabTools(ox, oy); // 1.28.0 駕駛室的汽笛拉繩、蒸汽閥門
     if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, false); // 1.16.0 眼尖：空的箱子變暗（叉畫在黑暗上面）
     this.drawHeistBits(ox, oy); // 搶劫模式（0.64）：車旁邊、地上的袋子、鑽頭、部署物、子彈盒、門禁卡
     this.drawFires(ox, oy); // 汽油彈的火：地面上（角色站在火裡；看不到的地方被黑暗蓋住）
@@ -2237,6 +2239,32 @@ export class Renderer {
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // 1.28.0 駕駛室牆上的驅屍汽笛拉繩（北邊）、蒸汽閥門（南邊）：機廠裝了才畫
+  drawCabTools(ox, oy) {
+    const run = this.world.zm.train.run;
+    const C = cabTools(this.world);
+    const ctx = this.ctx;
+    if (hasLup(run, 'horn')) {
+      const x = Math.round((C.horn.x + 0.5) * TILE - ox);
+      const y = Math.round((C.horn.y + 1) * TILE - oy);
+      ctx.fillStyle = '#c8b48a'; // 拉繩
+      ctx.fillRect(x, y - 2, 1, 7);
+      ctx.fillStyle = '#b8402a'; // 拉環
+      ctx.fillRect(x - 2, y + 5, 5, 2);
+    }
+    if (hasLup(run, 'vent')) {
+      const x = Math.round((C.vent.x + 0.5) * TILE - ox);
+      const y = Math.round(C.vent.y * TILE - oy);
+      ctx.strokeStyle = '#c83a2a'; // 閥門的紅色手輪
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y - 3, 3, 0, TAU);
+      ctx.moveTo(x - 3, y - 3);
+      ctx.lineTo(x + 3, y - 3);
+      ctx.stroke();
+    }
   }
 
   // 1.27.0 窗外的尖刺護欄：窗戶外面那一格畫一排往外的鐵刺（快磨壞了變紅）
