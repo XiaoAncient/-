@@ -1,7 +1,7 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
-import { START_EVENT, START_BONUS } from '../data/trainevents.js';
+import { START_EVENT, START_BONUS, TRAIN_EVENTS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
 import { BREAKER } from '../sim/power.js';
 import { TRACER_CALS } from '../data/tracers.js';
@@ -618,6 +618,8 @@ function applyZombies(world, z) {
       if (T.event?.e !== START_EVENT || JSON.stringify(T.event.pick) !== JSON.stringify(pick)) T.event = { e: START_EVENT, c: null, r: -1, pick };
     } else if (T.event?.e === START_EVENT) T.event = null;
     if (T.event && Array.isArray(ev)) {
+      const e = int(ev[0], -1);
+      if (T.event.e !== START_EVENT && e >= 0 && e < TRAIN_EVENTS.length) T.event.e = e; // 1.23.1 審查：哪一個事件照房主送的（選完才加入的人自己算會算成別的）
       const c = int(ev[1], -1);
       T.event.c = c >= 0 && c < 4 ? c : null;
       T.event.r = Math.max(-1, Math.min(1, int(ev[2], -1)));

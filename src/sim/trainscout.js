@@ -31,6 +31,6 @@ export function scoutAt(run, col, node, riders = []) {
   if (type === 'elite') out.boss = ELITE.types[new Rng((seed + 913) >>> 0).int(0, ELITE.types.length - 1)]; // 跟 zombies.js 的 trainState 一樣
   if (type === 'end') out.boss = ELITE.endTypes[new Rng((seed + 917) >>> 0).int(0, ELITE.endTypes.length - 1)];
   if (type === 'loot') out.site = lootSiteOf(seed).name;
-  if (type === 'event' && k === 1) out.event = TRAIN_EVENTS[pickEvent(seed, { ...run, col, node, station: run.station + k, path: [...run.path, node] })]?.title ?? null; // 1.22.0 照那一站算（晚上才有的事件）
+  if (type === 'event' && k === 1) out.event = TRAIN_EVENTS[pickEvent(seed, { ...run, col, node, station: run.station + k, path: [...run.path, node], pass: riders.filter((d) => d > run.station + k).map((d) => ({ t: 0, dest: d })) })]?.title ?? null; // 1.22.0 照那一站算（晚上才有的事件）
   return out;
 }

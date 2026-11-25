@@ -495,6 +495,7 @@ function startWave(world) {
     // 1.19.0 事件的人類敵人：這一場不出殭屍
     zm.toSpawn = 0;
     startRaid(world, F.raid.k);
+    if (F.boss) trainBoss(world, F.boss); // 1.23.1 審查：人類敵人那一場也有 Boss 的話照樣出
     return;
   }
   world.events.push({ type: 'zround', round: T.wave, train: true, ...(F.blessed && T.wave === 1 ? { bless: true } : {}), ...(F.cursed && T.wave === 1 ? { curse: true } : {}) }); // 1.23.0 詛咒 // 1.20.1 審查：霧的祝福（加入的人那邊算不出來）

@@ -15,7 +15,7 @@ import { fightOf, giveAmmo, giveItem, stationOf } from './trainrun.js';
 import { CAR_IDS, DEPOT, CURSE, ELITE, TRAIN_WINDOWS, XCAR, maxCars } from '../data/train.js';
 import { attachCar } from './traincars.js';
 import { trainTurret } from './trainbuild.js';
-import { turretLevel } from './zombies.js';
+import { turretLevel, TURRET } from './zombies.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { placeTrainTurret } from './trainbuild.js';
 import { spawnPassenger } from './trainpass.js';
@@ -59,7 +59,7 @@ export function eventWeight(i, run) {
 export function eventCond(i, run) {
   const c = TRAIN_EVENTS[i]?.cond;
   if (!c) return true;
-  if (c === 'pass') return (run.pass ?? []).length > 0; // 車上有乘客
+  if (c === 'pass') return (run.pass ?? []).some((r) => r.dest > (run.station ?? 0)); // 車上有乘客（1.23.1 審查：這一站下車的不算）
   if (c === 'night') return Boolean(stationOf(run).night); // 晚上的站
   if (c === 'swap') return swapPair(run.cars ?? [], 0) !== null; // 有倉庫車廂以外的加掛車廂，還有沒掛過的種類
   return false;
@@ -127,12 +127,6 @@ export function eventChoice(world, c, same) {
     const n = raid ? 1 : Math.max(1, Math.min(F.waves, fight[1]));
     T.fight = { waves: n, diff: F.diff.slice(0, n), count: F.count.slice(0, n), ...(raid ? { raid: { k: raid[1] } } : {}) };
     if (fx.some((f) => f[0] === 'boss')) T.fight.boss = ELITE.types[world.zm.rng.int(0, ELITE.types.length - 1)]; // 1.23.0 奇怪的鐘聲：最後一波多一隻精英 Boss
-    if (!raid && (T.run.curse ?? 0) > 0) {
-      // 1.23.0 霧之母的詛咒、霧中人跟著：事件的屍群也算
-      T.fight.count = T.fight.count.map((v) => Math.max(1, Math.round(v * CURSE.count)));
-      T.fight.cursed = true;
-      T.run.curse -= 1;
-    }
     if (!raid && T.run.bless) {
       // 1.20.1 審查：霧的祝福也用在事件的屍群（下一個有殭屍的站）
       T.fight.count = T.fight.count.map((v) => Math.max(1, Math.round(v * CULT.bless)));
@@ -143,7 +137,7 @@ export function eventChoice(world, c, same) {
     T.waves = n;
     T.wave = 0;
     T.eventFight = true;
-    const cost = (f) => (['parts', 'fuel', 'wood', 'tammo'].includes(f[0]) && f[1] < 0) || f[0] === 'losePass'; // 1.21.0 代價（零件、燃料、木板）先付，好處打完才拿；1.22.0 屍變的乘客先沒了
+    const cost = (f) => (['parts', 'fuel', 'wood', 'tammo', 'boiler'].includes(f[0]) && f[1] < 0) || (f[0] === 'mist' && f[1] > 0) || ['losePass', 'hurt', 'boards', 'curse', 'fuelHalf'].includes(f[0]); // 1.23.1 審查：霧、受傷、窗戶、詛咒也是代價（人類敵人撤退了照樣扣） // 1.21.0 代價（零件、燃料、木板）先付，好處打完才拿；1.22.0 屍變的乘客先沒了
     applyFx(world, fx.filter(cost));
     T.afterFight = fx.filter((f) => f[0] !== 'fight' && f[0] !== 'raid' && f[0] !== 'boss' && !cost(f));
     T.phase = 'fight';
@@ -216,7 +210,7 @@ function addCar(world) {
   const free = CAR_IDS.filter((t) => !cars.includes(t));
   if (cars.length >= maxCars(run) || !free.length) {
     run.parts = (run.parts ?? 0) + 30;
-    world.events.push({ type: 'tcarNew', b: -1 });
+    world.events.push({ type: 'tcarNew', b: CAR_IDS.length }); // 1.23.1 審查：掛滿了（-1 連線會被夾成 0，加入的人看到「倉庫車廂」）
     return;
   }
   const t = free[world.zm.rng.int(0, free.length - 1)];
@@ -232,6 +226,7 @@ function turretUp(world) {
   }
   if (turretLevel(k) < TURRET_MAX_LV) k.level = turretLevel(k) + 1;
   else k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
+  if (k.broken || !(k.hp > 0)) k.hp = TURRET.hp; // 1.23.1 審查：壞掉的修好（血補滿：換站照血算壞了沒）
   k.broken = false;
 }
 
@@ -269,8 +264,10 @@ export function applyFx(world, fx) {
     else if (k === 'car') addCar(world); // 1.23.0
     else if (k === 'turretUp') turretUp(world);
     else if (k === 'boilerUp') {
-      if ((run.boilerUp ?? 0) < DEPOT.boiler.max) run.boilerUp = (run.boilerUp ?? 0) + 1;
-      run.boiler = Math.min(boilerMax(run), (run.boiler ?? 0) + DEPOT.boiler.hp); // 跟機廠的一樣（加固滿了：修好）
+      if ((run.boilerUp ?? 0) < DEPOT.boiler.max) {
+        run.boilerUp = (run.boilerUp ?? 0) + 1;
+        run.boiler = Math.min(boilerMax(run), (run.boiler ?? 0) + DEPOT.boiler.hp); // 跟機廠的一樣
+      } else run.boiler = boilerMax(run); // 1.23.1 審查：加固滿了就是修好
     } else if (k === 'curse') run.curse = Math.min(9, (run.curse ?? 0) + v);
     else if (k === 'bless') run.bless = true; // 1.20.0 霧的祝福：下一個有殭屍的站少一些（zombies.js 的 trainState）
     else if (k === 'cult') run.cult = (run.station ?? 0) + v; // 1.20.0 霧之教團記住你們了：第幾站以後的第一個戰鬥站來報復

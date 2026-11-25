@@ -447,16 +447,20 @@ export function trainPhaseTick(world, dt) {
     if (!ch.length) return;
     picks = [ch[world.zm.rng.int(0, ch.length - 1)].node];
   }
+  let fell = false;
   if (T.phase === 'event') {
-    // 1.20.1 審查：投完之後零件變少了（投票的時候還夠）：買不起的票不算；都買不起就選第一個買得起的
+    // 1.20.1 審查：投完之後零件變少了（投票的時候還夠）：買不起的票不算；1.23.1 審查：都買不起就選不用付的（不算大家都選）
     const ok = picks.filter((v) => optionOk(T, v));
     if (ok.length) picks = ok;
     else {
-      const i = (eventDef(T)?.opts ?? []).findIndex((_, j) => optionOk(T, j));
+      const opts = eventDef(T)?.opts ?? [];
+      const free = opts.findIndex((o) => !o.req);
+      const i = free >= 0 ? free : opts.findIndex((_, j) => optionOk(T, j));
       picks = [i >= 0 ? i : picks[0]];
+      fell = true;
     }
   }
-  const same = picks.every((c) => c === picks[0]);
+  const same = !fell && picks.every((c) => c === picks[0]);
   const c = same ? picks[0] : picks[world.zm.rng.int(0, picks.length - 1)];
   T.votes = {};
   if (T.phase === 'event') return eventChoice(world, c, same); // 0.82 事件

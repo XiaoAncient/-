@@ -162,7 +162,7 @@ test('舊倉庫的藍圖：砲塔升一級（沒有就蓋一座、滿級裝一�
   const e = eventWorld('blueprint', { boilerUp: DEPOT.boiler.max, boiler: 10 });
   vote(e, 1);
   assert.equal(e.zm.train.run.boilerUp, DEPOT.boiler.max);
-  assert.equal(e.zm.train.run.boiler, Math.min(boilerMax(e.zm.train.run), 10 + DEPOT.boiler.hp));
+  assert.equal(e.zm.train.run.boiler, boilerMax(e.zm.train.run), '加固滿了就是修好（1.23.1）');
   const f = eventWorld('blueprint', { winLv: [] });
   vote(f, 2);
   assert.equal(f.zm.train.run.winLv.filter((v) => v === 1).length, 3);

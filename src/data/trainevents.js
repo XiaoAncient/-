@@ -23,7 +23,7 @@ export const TRAIN_EVENTS = [
     id: 'tree', w: [2, 1, 1], title: '倒在鐵軌上的樹', text: '一棵大樹倒在鐵軌上，擋住了去路。',
     opts: [
       { label: '下車鋸開', desc: '鋸子很吵：要打一波屍群', fx: [['fight', 1]] },
-      { label: '倒車繞路', desc: '燃料 −2', fx: [['fuel', -2]] },
+      { label: '倒車繞路', desc: '燃料 −2', req: { fuel: 2 }, fx: [['fuel', -2]] },
     ],
   },
   {
@@ -43,7 +43,7 @@ export const TRAIN_EVENTS = [
   {
     id: 'boiler', title: '鍋爐壓力太高', text: '壓力表的指針一直往紅色那邊爬，鍋爐發出嘶嘶的聲音。',
     opts: [
-      { label: '放掉蒸汽', desc: '燃料 −1', fx: [['fuel', -1]] },
+      { label: '放掉蒸汽', desc: '燃料 −1', req: { fuel: 1 }, fx: [['fuel', -1]] },
       { label: '硬撐', desc: '一半機率開得特別快（霧退後一站）；一半爆管（零件 −10，大家被燙到 −15 生命）', fx: [['chance', 0.5, [['mist', -1]], [['parts', -10], ['hurt', 15]]]], say: ['撐過去了，開得特別快', '爆管了！'] },
     ],
   },
@@ -79,7 +79,7 @@ export const TRAIN_EVENTS = [
   {
     id: 'fog', w: [2, 1, 1], title: '霧變濃了', text: '前面的霧突然變得很濃，連鐵軌都看不清楚。',
     opts: [
-      { label: '全速衝過去', desc: '燃料 −2', fx: [['fuel', -2]] },
+      { label: '全速衝過去', desc: '燃料 −2', req: { fuel: 2 }, fx: [['fuel', -2]] },
       { label: '慢慢開', desc: '霧追近一站', fx: [['mist', 1]] },
     ],
   },
@@ -110,7 +110,7 @@ export const TRAIN_EVENTS = [
   {
     id: 'cult', w: [2, 1, 1], title: '霧之教團', text: '月台上站著一群披著灰布的人，臉上抹著灰。帶頭的說：「霧是祝福。獻上一點東西，霧會讓你們好過一點。」',
     opts: [
-      { label: '獻上物資', desc: '零件 −10、燃料 −1：霧的祝福（下一個有殭屍的站，殭屍少四成），但霧追近一站', req: { parts: 10 }, fx: [['parts', -10], ['fuel', -1], ['bless'], ['mist', 1]] },
+      { label: '獻上物資', desc: '零件 −10、燃料 −1：霧的祝福（下一個有殭屍的站，殭屍少四成），但霧追近一站', req: { parts: 10, fuel: 1 }, fx: [['parts', -10], ['fuel', -1], ['bless'], ['mist', 1]] },
       { label: '拒絕', desc: '他們記住你們了：兩站以後的第一個戰鬥站，4 個教徒跟著屍群一起來報復', fx: [['cult', 2]] },
       { label: '趕走他們', desc: '現在就打：4 個教徒。打倒了搜屍體（他們的槍、子彈、繃帶、布）', fx: [['raid', 'cult']] },
     ],
@@ -129,7 +129,7 @@ export const TRAIN_EVENTS = [
     opts: [
       { label: '下車扳開', desc: '敲敲打打很吵：要打一波屍群', fx: [['fight', 1]] },
       { label: '花零件修', desc: '零件 −12', req: { parts: 12 }, fx: [['parts', -12]] },
-      { label: '繞另一條線', desc: '燃料 −1，霧追近一站', fx: [['fuel', -1], ['mist', 1]] },
+      { label: '繞另一條線', desc: '燃料 −1，霧追近一站', req: { fuel: 1 }, fx: [['fuel', -1], ['mist', 1]] },
     ],
   },
   {
@@ -163,7 +163,7 @@ export const TRAIN_EVENTS = [
   {
     id: 'migration', w: [1, 1, 2], title: '屍潮遷徙', text: '遠處一大片黑影慢慢移動，是一整群殭屍在過鐵軌，一眼看不到尾巴。',
     opts: [
-      { label: '等牠們過去', desc: '鍋爐一直燒著：燃料 −1，霧追近一站', fx: [['fuel', -1], ['mist', 1]] },
+      { label: '等牠們過去', desc: '鍋爐一直燒著：燃料 −1，霧追近一站', req: { fuel: 1 }, fx: [['fuel', -1], ['mist', 1]] },
       { label: '衝過去', desc: '要打三波屍群；打完撿牠們身上掉的：零件 +15', fx: [['fight', 3], ['parts', 15]] },
     ],
   },
@@ -307,13 +307,13 @@ export const TRAIN_EVENTS = [
     id: 'mistman', w: [2, 1, 1], title: '霧中人', text: '鐵軌邊的霧裡站著一個很高的人影，一動也不動，一直看著火車。',
     opts: [
       { label: '停車開槍趕走牠', desc: '霧裡跑出一群：要打一波屍群', fx: [['fight', 1]] },
-      { label: '不理它，開過去', desc: '牠一路跟著火車：下一個有殭屍的站，殭屍多兩成（守住了零件也多三成）', fx: [['curse', 1]] },
+      { label: '不理它，開過去', desc: '牠一路跟著火車：下一個要守住的站，殭屍多兩成（守住了零件也多三成）', fx: [['curse', 1]] },
     ],
   },
   {
     id: 'mothercry', w: [2, 1, 1], title: '霧之母的叫聲', text: '霧的深處傳來一聲很長的尖叫，整列火車的玻璃都在震，殭屍好像都抬起頭來了。',
     opts: [
-      { label: '硬撐過去', desc: '接下來兩個有殭屍的站，殭屍多兩成；守住了零件也多三成', fx: [['curse', 2]] },
+      { label: '硬撐過去', desc: '接下來兩個要守住的站，殭屍多兩成；守住了零件也多三成', fx: [['curse', 2]] },
       { label: '燒霧草驅散', desc: '燃料 −2：什麼都不會發生', req: { fuel: 2 }, fx: [['fuel', -2]] },
     ],
   },
