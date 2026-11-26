@@ -66,6 +66,11 @@ export class TrainUi {
     nav.append(this.switchBtn, this.shopBtn, close, help);
     this.el.append(this.title, this.canvas, this.reward, this.shop, this.rest, this.status, nav);
     root.append(this.el);
+    // 1.31.4 還有事要自己決定、面板關著：畫面上方一直閃的提示（nudge）
+    this.nag = el('div', 'tu-nag');
+    this.nag.hidden = true;
+    root.append(this.nag);
+    this.nagged = ''; // 自動打開過的那一件事（一件事只自動打開一次；自己關掉的不會再跳）
     this.ctx = this.canvas.getContext('2d');
     this.open = false;
     this.autoKey = '';
@@ -94,6 +99,8 @@ export class TrainUi {
   reset() {
     this.open = false;
     this.autoKey = '';
+    this.nagged = '';
+    this.nag.hidden = true;
     this.hover = -1;
     this.view = 'map';
     this.rewardKey = '';
@@ -101,9 +108,11 @@ export class TrainUi {
     this.el.hidden = true;
   }
 
-  close() {
+  // sys：不是自己關的（1.31.4 玩法介紹蓋上來）：那一件事之後還會自動打開
+  close(sys = false) {
     this.open = false;
     this.el.hidden = true;
+    if (sys) this.nagged = '';
   }
 
   toggle() {
@@ -135,13 +144,56 @@ export class TrainUi {
     return Boolean(mine) && !mine.dead && mine.pick === null && !me.dead && !me.downed;
   }
 
+  // 1.31.4 使用者：事件、獎勵的視窗有時候不會跳出來，很容易漏選
+  //   以前：打那一波的時候、開車的時候（路上的狀況）不自動打開；換階段的那一刻倒地、死掉、玩法介紹蓋著，錯過了就不會再跳
+  //   現在：自己還有要決定的事（下面這幾種）→ ① 面板關著：畫面上方一直閃提示；② 身邊 6 格內沒有敵人（打那一波的時候不算）、
+  //         沒開著背包、工作台…：自動打開一次（一件事一次；打開過、自己關掉的不會再跳，提示照樣閃）
+  //   回傳 { key 哪一件事, text 提示 }，沒有：null
+  decision(T) {
+    const me = this.world?.player;
+    if (!T || !me || me.dead || me.downed || this.world.zm.over) return null;
+    const at = `${T.run.seed}:${T.run.station}`;
+    const voted = Number.isInteger(T.votes?.[me.id]);
+    const dev = driveEv(T);
+    if (dev && !voted) return { key: `dev:${at}:${T.drive.ev?.e}`, text: `路上有狀況：${dev.title}　按 M 投票要不要停車（還有 ${Math.ceil(T.timer)} 秒）` };
+    if (T.phase === 'event' && T.event && !voted) return { key: `ev:${at}:${T.event.e}`, text: `${T.event.e === START_EVENT ? '出發準備' : '事件'}：${eventDef(T)?.title ?? ''}　按 M 投票` };
+    if (this.pending(T)) return { key: `rwd:${at}`, text: '還沒選獎勵：按 M 選一個（開車的時候還沒選的自動拿子彈）' };
+    if (T.phase === 'rest' && !voted) return { key: `rest:${at}`, text: '休息站：按 M 投票（休息或睡覺）' };
+    return null;
+  }
+
+  // 身邊沒有敵人、不是打那一波的時候：可以自動打開
+  calm(world) {
+    const p = world.player;
+    const zm = world.zm;
+    if (zm.train.phase === 'fight' && zm.state === 'active') return false;
+    for (const e of world.entities) if ((e.horde || e.traid) && !e.dead && !e.despawn && Math.abs(e.x - p.x) < 6 && Math.abs(e.y - p.y) < 6 && Math.hypot(e.x - p.x, e.y - p.y) < 6) return false;
+    return true;
+  }
+
+  // 提示（內容變了才改）
+  showNag(text) {
+    const hide = !text;
+    if (this.nag.hidden !== hide) this.nag.hidden = hide;
+    if (text && this.nag.textContent !== text) this.nag.textContent = text;
+  }
+
   // 每一幀（main.js）：要不要打開、畫路線圖、獎勵、投票的狀況
-  update(world) {
+  //   busy：開著背包、工作台、商店、玩法介紹（不自動打開、不閃提示）
+  update(world, busy = false) {
     this.world = world;
     const T = world.zm?.train;
     if (!this.wanted()) {
       if (this.open || !this.el.hidden) this.close();
+      this.showNag(null);
       return;
+    }
+    const need = this.decision(T);
+    if (need && !this.open && !busy && this.nagged !== need.key && this.calm(world)) {
+      this.open = true; // 1.31.4 還沒打開過的事：身邊沒有敵人就自動打開
+      this.view = need.key.startsWith('rwd:') ? 'reward' : 'map';
+      this.rewardKey = '';
+      this.shopKey = '';
     }
     const key = `${T.run.seed}:${T.run.station}:${T.phase}:${T.loot?.voteOpen ? 1 : 0}`; // 新的一趟（種子不一樣）也會自動打開；0.93.3 大家回到車上可以投票了也打開
     if (key !== this.autoKey) {
@@ -157,6 +209,7 @@ export class TrainUi {
     // 1.12.0 打那一波的時候選完了：自動關掉（回去守車廂）
     if (this.open && T.phase === 'fight' && !this.pending(T)) {
       this.close();
+      this.showNag(need && !busy ? need.text : null);
       return;
     }
     // 0.93.3 車站：選完獎勵還不能投票（要先下車搜）：自動關掉（一站只關一次）
@@ -165,9 +218,12 @@ export class TrainUi {
       if (mine && (mine.dead || mine.pick !== null)) {
         this.pickClosed = key;
         this.close();
+        this.showNag(need && !busy ? need.text : null);
         return;
       }
     }
+    if (this.open && need) this.nagged = need.key; // 1.31.4 打開過了：不再自動打開（提示照樣閃）
+    this.showNag(need && !this.open && !busy ? need.text : null);
     this.el.hidden = !this.open;
     if (!this.open) return;
     const people = voters(world);
@@ -187,7 +243,7 @@ export class TrainUi {
     if (showReward) this.renderReward(T, people, world.player.id);
     else if (showShop && depotAt(T.station)) this.renderCars(T, world);
     else if (showShop) this.renderShop(T, world);
-    else {
+    else if (!this.canvas.hidden) { // 1.31.4 事件卡、路上的狀況：路線圖藏起來了，不用畫
       const votes = Object.entries(T.votes).map(([id, c]) => ({ node: c, color: color(Number(id)) }));
       drawRouteMap(this.ctx, {
         run: T.run, choosing: T.phase === 'route' && (!T.loot || T.loot.voteOpen), next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,

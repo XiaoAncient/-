@@ -383,15 +383,20 @@ export function drawRouteMap(ctx, view) {
         ...scoutLines(view.scout ? scoutAt(run, run.col + 1, o.node, view.riders) : null), // 0.99 瞭望車廂的偵察
         [view.fuel >= Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10 ? `燃料 −${Math.round(o.cost * (view.fuelMul ?? 1) * 10) / 10}（中速；慢速一半、快速兩倍${(view.fuelMul ?? 1) !== 1 ? `；乘客、車廂、車頭 ×${view.fuelMul.toFixed(2).replace(/0$/, '')}` : ''}）` : `燃料不夠：開到一半會燒完，只能慢慢開（霧多追近 ${ROUTE.crawlMist} 站）`, '#ff9a70'],
       ];
-      const w = Math.max(...lines.map(([s]) => ctx.measureText(s).width)) + 14;
-      const h = lines.length * 13 + 8;
-      const bx = Math.round(tx + 18 + w > RW ? tx - 18 - w : tx + 18);
-      const by = Math.round(Math.max(24, Math.min(RH - 40 - h, ty - h / 2)));
+      // 1.31.4 使用者：說明會超出畫面看不到。太長的一行折成好幾行（最寬 TIP_W），放在站的右邊或左邊（哪邊放得下），上下左右都夾在畫面裡
+      const rows = lines.flatMap(([s, c]) => wrapText(ctx, s, TIP_W).map((t) => [t, c]));
+      const w = Math.ceil(Math.max(...rows.map(([s]) => ctx.measureText(s).width))) + 14;
+      const h = rows.length * 13 + 8;
+      const top = 24; // 上面的標題列
+      const bottom = RH - 26; // 下面的圖例
+      const side = tx + 18 + w <= RW - 4 ? tx + 18 : tx - 18 - w >= 4 ? tx - 18 - w : RW - 4 - w;
+      const bx = Math.round(Math.max(4, Math.min(RW - 4 - w, side)));
+      const by = Math.round(Math.max(top, Math.min(bottom - h, ty - h / 2)));
       ctx.fillStyle = 'rgba(20,18,14,0.94)';
       ctx.fillRect(bx, by, w, h);
       ctx.strokeStyle = '#c8a050';
       ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
-      lines.forEach(([s, c], k) => text(s, bx + 7, by + 5 + k * 13, c));
+      rows.forEach(([s, c], k) => text(s, bx + 7, by + 5 + k * 13, c));
     }
   }
   // 下面：圖例
@@ -408,6 +413,29 @@ export function drawRouteMap(ctx, view) {
 }
 
 // 0.99 偵察到的（說明框多幾行）
+// 1.31.4 滑鼠指著的站的說明：一行最寬幾像素（太長的折行）
+export const TIP_W = 300;
+const BREAK_AFTER = '、，；：。）)　 ';
+
+// 太長的一行折成好幾行（盡量折在標點後面；折下來的那一行前面空一格）
+export function wrapText(ctx, s, max) {
+  const out = [];
+  let rest = s;
+  while (ctx.measureText(rest).width > max) {
+    let n = 1;
+    while (n < rest.length && ctx.measureText(rest.slice(0, n + 1)).width <= max) n++;
+    let cut = n;
+    for (let i = n; i > n * 0.5; i--) if (BREAK_AFTER.includes(rest[i - 1])) {
+      cut = i;
+      break;
+    }
+    out.push(rest.slice(0, cut));
+    rest = `　${rest.slice(cut).replace(/^[ 　]+/, '')}`;
+  }
+  out.push(rest);
+  return out;
+}
+
 function scoutLines(s) {
   if (!s) return [];
   const out = [];

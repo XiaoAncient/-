@@ -244,7 +244,7 @@ const trainUi = new TrainUi(stage, {
   },
   // 0.93 路線圖的「玩法說明」
   onHelp: () => {
-    trainUi.close();
+    trainUi.close(true); // 1.31.4 看完說明還沒決定的：再自動打開
     trainIntro.show();
   },
 });
@@ -1863,7 +1863,7 @@ function dispatchEvents() {
     if (ev.type === 'ui') handleUi(ev);
     else if (ev.type === 'tbench' && ev.id === world.player.id && state === 'playing') {
       // 0.89 火車模式：在工作台按了 E，打開製作畫面
-      trainUi.close();
+      trainUi.close(true); // 1.31.4 做完東西還沒決定的：再自動打開
       craftUi.show();
       input.releaseLock();
     }
@@ -2064,7 +2064,7 @@ function startLoop() {
         const crafting = craftUi.open;
         craftUi.update(world); // 0.89 工作台：走開了、倒地了自動關
         if (crafting && !craftUi.open && !world.player.dead && state === 'playing') input.requestLock();
-        trainUi.update(world);
+        trainUi.update(world, inv.open || shop.open || craftUi.open || trainIntro.open); // 1.31.4 開著別的面板：不自動打開、不閃提示
         if (trainUi.open && craftUi.open) craftUi.close(); // 路線圖、獎勵畫面自動打開了：工作台先關（不疊在一起）
         if (trainUi.open && !wasOpen) input.releaseLock(); // 自動打開了：放開滑鼠才點得到
         else if (wasOpen && !trainUi.open && state === 'playing' && !world.player.dead && !panelOpen()) { // 1.12.0 選完獎勵自動關掉了：鎖回去（不用再點一下畫面）
@@ -2075,7 +2075,7 @@ function startLoop() {
         const introWas = trainIntro.open;
         trainIntro.update(world);
         if (trainIntro.open && !introWas) {
-          if (trainUi.open) trainUi.close();
+          if (trainUi.open) trainUi.close(true); // 1.31.4 看完介紹還沒決定的：再自動打開
           if (craftUi.open) craftUi.close();
           input.releaseLock();
         }
@@ -2429,6 +2429,7 @@ function runAutotest() {
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90, kind: params.get('tkind'), fuel: 999 }); // 1.26.0 tkind=shot（霰彈塔）、flame（火焰塔，燃料滿的）；1.27.0 lamp（探照燈）
     if (world.zm?.train && params.has('tlups')) world.zm.train.run.lups = cleanLups(params.get('tlups').split(',')); // 1.28.0 tlups=horn,vent：裝好的車頭升級（看駕駛室的汽笛、蒸汽）
     if (world.zm?.train && params.get('tspike') === '1') world.zm.train.run.spikes = world.zm.windows.map(() => TSPIKE.hp); // 1.27.0 每一扇窗外都有尖刺護欄
+    if (world.zm?.train && params.get('tspike') === 'wear') world.zm.train.run.spikes = world.zm.windows.map((w, i) => TSPIKE.hp * [1, 0.7, 0.4, 0.15][i % 4]); // 1.31.4 磨損不一樣的（看四種樣子）
     // 1.19.0 tevent=1&tev=事件（roadblock、caravan、flare…）：這一站是那個事件；tevc=第幾個選項：一開始就選好（看人類敵人）
     if (world.zm?.train?.event && params.has('tev')) {
       const i = TRAIN_EVENTS.findIndex((q) => q.id === params.get('tev'));
@@ -2658,6 +2659,11 @@ function runAutotest() {
     if (world.zm?.train && params.get('tmap') === '1') { // 1.11.0 tmap=1：打開路線圖面板（開車的時候不會自己打開）
       trainUi.update(world);
       trainUi.open = true;
+    }
+    if (world.zm?.train && params.has('thover')) { // 1.31.4 thover=第幾個選項：滑鼠指著下一欄那一站（看說明會不會超出畫面）
+      const ch = nextChoices(world.zm.train.run);
+      trainUi.view = 'map';
+      trainUi.hover = ch[Math.max(0, Math.min(ch.length - 1, Number(params.get('thover')) || 0))]?.node ?? -1;
     }
     if (world.zm?.train) trainUi.update(world); // 0.77 火車模式：路線圖、投票（自動測試只畫一幀，這裡直接畫）
     if (world.zm?.train && params.get('tintro') === '1') {

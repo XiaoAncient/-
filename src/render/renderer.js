@@ -2,12 +2,12 @@ import { PASS_TYPES } from '../data/trainpass.js';
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
-import { buildTrainArt, CHIMNEY, prewarmDriveGround } from './trainart.js';
+import { buildTrainArt, CHIMNEY, prewarmDriveGround, spikeSprite } from './trainart.js';
 import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup } from '../data/train.js';
 import { cabTools } from '../sim/trainloco.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
-import { trainDay, hiddenRects } from '../sim/trainsight.js';
+import { trainDay, hiddenRects, trainRooms } from '../sim/trainsight.js';
 import { locoOf } from '../data/trainmeta.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -172,6 +172,8 @@ export class Renderer {
       idle(() => prewarmDriveGround(H), { timeout: 8000 });
     }
     this.trainPuffs = []; // 0.78 開車：車頭冒的煙
+    this.spikeSeen = []; // 1.31.4 尖刺護欄：上一幀每一扇窗還剩多少（變少了：刺到殭屍，晃一下）
+    this.spikeJab = [];
     this.puffT = 0;
     this.look = { x: 0, y: 0 };
     this.fx.reset();
@@ -606,7 +608,7 @@ export class Renderer {
         ctx.drawImage(this.getChunk(cx, cy), cx * cs - ox, cy * cs - oy);
       }
     }
-    fx.drawDecals(ctx, ox, oy);
+    fx.drawDecals(ctx, ox, oy, this.driveDecals(world)); // 1.31.4 開車：火車外面的血跡跟著地面往後捲
     this.drawExtracts(ox, oy);
     this.drawZombieBits(ox, oy);
     if (world.zm?.train && this.trainArt) this.drawWindowUpgrades(ox, oy); // 0.97 機廠升級過的窗戶
@@ -2299,27 +2301,26 @@ export class Renderer {
     const sp = this.world.zm.train.run?.spikes;
     if (!sp?.some((v) => v > 0)) return;
     const ctx = this.ctx;
+    // 1.31.4 使用者：做得更細緻（trainart.js 的 spikeSprite：橫木、削尖包鐵的木樁、刺鐵絲；刺過的尖上有血，剩不到一半斷一根）
+    //   刺到殭屍（還剩的變少了）：晃一下
+    const now = performance.now();
+    sp.forEach((v, wi) => {
+      if (v < (this.spikeSeen[wi] ?? 0) - 1e-6) this.spikeJab[wi] = now;
+      this.spikeSeen[wi] = v;
+    });
+    this.spikeArt ??= new Map();
     for (const w of this.world.zm.windows) {
       const left = (sp[w.wi] ?? 0) / TSPIKE.hp;
       if (left <= 0) continue;
-      const cx = (w.x + 0.5 + w.dx * 0.85) * TILE - ox;
-      const cy = (w.y + 0.5 + w.dy * 0.85) * TILE - oy;
-      if (cx < -TILE || cy < -TILE || cx > VIEW_W + TILE || cy > VIEW_H + TILE) continue;
-      const tx = -w.dy; // 沿著牆的方向
-      const ty = w.dx;
-      ctx.fillStyle = 'rgba(40,36,30,0.85)';
-      ctx.fillRect(Math.round(cx - Math.abs(tx) * 7 - Math.abs(w.dx) * 1), Math.round(cy - Math.abs(ty) * 7 - Math.abs(w.dy) * 1), Math.abs(tx) * 14 + Math.abs(w.dx) * 2 + 1, Math.abs(ty) * 14 + Math.abs(w.dy) * 2 + 1);
-      ctx.fillStyle = left < TSPIKE.low ? '#e0846a' : '#dfe3e6';
-      for (let i = -2; i <= 2; i++) {
-        const bx = cx + tx * i * 3;
-        const by = cy + ty * i * 3;
-        ctx.beginPath();
-        ctx.moveTo(bx - tx * 1.2, by - ty * 1.2);
-        ctx.lineTo(bx + tx * 1.2, by + ty * 1.2);
-        ctx.lineTo(bx + w.dx * 7, by + w.dy * 7);
-        ctx.closePath();
-        ctx.fill();
-      }
+      const ex = (w.x + 0.5 + w.dx * 0.5) * TILE - ox; // 牆外緣
+      const ey = (w.y + 0.5 + w.dy * 0.5) * TILE - oy;
+      if (ex < -TILE * 2 || ey < -TILE * 2 || ex > VIEW_W + TILE * 2 || ey > VIEW_H + TILE * 2) continue;
+      const wear = left >= 0.75 ? 0 : left >= TSPIKE.low ? 1 : left >= 0.25 ? 2 : 3;
+      const key = `${w.dx},${w.dy},${wear}`;
+      let art = this.spikeArt.get(key);
+      if (!art) this.spikeArt.set(key, (art = spikeSprite(w.dx, w.dy, wear)));
+      const jab = now - (this.spikeJab[w.wi] ?? -1e9) < 140 ? (Math.floor(now / 35) % 2 ? 1 : -1) : 0;
+      ctx.drawImage(art.cv, Math.round(ex - art.ax - w.dy * jab), Math.round(ey - art.ay + w.dx * jab));
     }
   }
 
@@ -2453,6 +2454,14 @@ export class Renderer {
     for (let x = -(((s % W) + W) % W); x < VIEW_W; x += W) ctx.drawImage(strip, x, -oy);
     this.drawDriveSecs(ox, oy);
     ctx.restore();
+  }
+
+  // 1.31.4 使用者：開車的時候地上的血跡一直黏在畫面上（地面往後捲，血跡畫在固定的位置）
+  //   開車的世界：火車外面的血跡記下噴出來的時候地面捲到哪裡（s0），之後跟著地面往後捲，捲出地圖就拿掉；車上的照舊
+  driveDecals(world) {
+    if (!world.zm?.train?.drive || this.driveScroll === null) return null;
+    const box = trainRooms(world)[0]?.inside;
+    return { scroll: this.driveScroll, onTrain: (x, y) => Boolean(box) && x >= box.x0 && x < box.x1 && y >= box.y0 && y < box.y1 };
   }
 
   // 1.10.0 隧道、長橋：照這段路開了多遠，從前面進來、往後捲（開到 a 的時候隧道口在火車中間）

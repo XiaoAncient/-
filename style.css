@@ -2791,6 +2791,34 @@ body.ui-open #screen {
   display: none;
 }
 
+/* 1.31.4 還有事要自己決定（獎勵、事件、休息站、路上的狀況）、面板關著：畫面上方一直閃的提示 */
+.tu-nag {
+  position: absolute;
+  left: 50%;
+  top: 11%;
+  transform: translateX(-50%);
+  max-width: 80%;
+  padding: calc(var(--s) * 1.5px) calc(var(--s) * 5px);
+  background: rgba(40, 28, 8, 0.88);
+  border: 1px solid #ffd060;
+  color: #ffd060;
+  font-size: max(11px, calc(var(--s) * 5.5px));
+  text-align: center;
+  text-shadow: 0 1px 0 #000;
+  pointer-events: none;
+  z-index: 4;
+  animation: tu-nag 0.9s ease-in-out infinite alternate;
+}
+
+.tu-nag[hidden] {
+  display: none;
+}
+
+@keyframes tu-nag {
+  from { opacity: 1; box-shadow: 0 0 calc(var(--s) * 3px) rgba(255, 208, 96, 0.55); }
+  to { opacity: 0.55; box-shadow: none; }
+}
+
 .train-ui .tu-title {
   color: #ffd060;
   font-size: 1.1em;

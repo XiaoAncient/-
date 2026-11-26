@@ -71,7 +71,7 @@ test('資料：八種乘客；下車給的東西都認得；在車上的幫忙�
   assert.equal(PASS.fuel, 0.2);
 });
 
-test('躲著的人：車站、搜刮站大約三成；躲在離火車遠的房子裡（從車門走得到）；開車的時候、車上已經 2 個就沒有', () => {
+test('躲著的人：車站、搜刮站大約一半（1.31.4 之前三成）；躲在離火車遠的房子裡（從車門走得到）；開車的時候、車上已經 2 個就沒有', () => {
   let n = 0;
   let has = 0;
   for (let s = 1; n < 60 && s < 4000; s++) {
@@ -91,7 +91,7 @@ test('躲著的人：車站、搜刮站大約三成；躲在離火車遠的房�
     assert.ok(e.tpass.dest > run.station && e.tpass.dest <= run.station + PASS.ride[1], '坐 1～2 站');
   }
   assert.ok(n >= 40, `試了 ${n} 站`);
-  assert.ok(has / n > 0.15 && has / n < 0.45, `${has}/${n} 站有人躲著`);
+  assert.ok(has / n > PASS.chance - 0.2 && has / n < PASS.chance + 0.15, `${has}/${n} 站有人躲著`);
   // 車上已經 2 個：不會再有人躲著
   for (let s = 1, k = 0; k < 40 && s < 4000; s++, k++) {
     const run = stationRun('loot', s);

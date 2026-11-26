@@ -502,11 +502,22 @@ export class Effects {
   }
 
   // 地上的血跡（畫在黑暗之前，所以視野外會變暗）
-  drawDecals(ctx, ox, oy) {
+  //   drive（1.31.4 火車模式開車）：{ scroll 地面捲了多少像素, onTrain(x, y) 在不在車上 }：車外的血跡跟著地面往後捲，捲出地圖就拿掉
+  drawDecals(ctx, ox, oy, drive = null) {
+    if (drive) {
+      let k = 0;
+      for (const d of this.decals) {
+        if (d.s0 === undefined) d.s0 = drive.onTrain(d.x, d.y) ? null : drive.scroll;
+        if (d.s0 !== null && d.x * TILE - (drive.scroll - d.s0) < -d.r - 2) continue;
+        this.decals[k++] = d;
+      }
+      this.decals.length = k;
+    }
     for (const d of this.decals) {
+      const sx = drive && d.s0 != null ? drive.scroll - d.s0 : 0;
       ctx.fillStyle = d.scorch ? `rgba(18,16,14,${d.a})` : `rgba(62,6,6,${d.a})`;
       ctx.beginPath();
-      ctx.ellipse(d.x * TILE - ox, d.y * TILE - oy, d.r, d.r * 0.75, 0, 0, TAU);
+      ctx.ellipse(d.x * TILE - ox - sx, d.y * TILE - oy, d.r, d.r * 0.75, 0, 0, TAU);
       ctx.fill();
     }
   }

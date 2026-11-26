@@ -2266,5 +2266,100 @@ export function buildTrainArt(world) {
 // 0.78 煙囪在地圖上的位置（像素；開車的時候冒煙，renderer.js）
 export const CHIMNEY = { x: TRAIN_DX + 604, y: TRAIN_DY + CY };
 
+// ---------- 1.31.4 尖刺護欄（使用者：做得更細緻；renderer.js 的 drawSpikes） ----------
+//   釘在車廂外牆上的一根橫木，四根削尖的木樁（尖端包鐵、左右交叉斜出去），中間繞一圈刺鐵絲；投影、外框
+//   dx、dy：往外的方向。wear：0 新的、1 刺過幾隻（尖上有血）、2 斷了一根（剩不到一半，可以換新的）、3 斷兩根、鐵絲斷了
+//   回傳 { cv, ax, ay }：(ax, ay) 是牆外緣（窗戶那一格往外半格）的中點在圖上的位置
+const SPIKE_TIP = ramp('#8a9298', 5, 0.62, 0.5);
+const STAKE = ramp('#7a5a3a', 5, 0.62, 0.34);
+const GORE = ['#5a1210', '#8a1c16', '#a8281c']; // 刺尖上的血（比地上的血鮮一點）
+export function spikeSprite(dx, dy, wear) {
+  const tx = -dy; // 沿著牆
+  const ty = dx;
+  const xs = [];
+  const ys = [];
+  for (const u of [-2, 18]) for (const v of [-1, 15]) {
+    xs.push(tx * (u - 8) + dx * v);
+    ys.push(ty * (u - 8) + dy * v);
+  }
+  const minX = Math.floor(Math.min(...xs));
+  const minY = Math.floor(Math.min(...ys));
+  const b = new Buf(Math.ceil(Math.max(...xs)) - minX + 1, Math.ceil(Math.max(...ys)) - minY + 1);
+  const ax = -minX;
+  const ay = -minY;
+  // (u 沿著牆 0～16, v 往外) → 圖上的位置
+  const P = (u, v) => [ax + tx * (u - 8) + dx * v, ay + ty * (u - 8) + dy * v];
+  const bar = (u0, v0, u1, v1, wd, rm) => b.bar(...P(u0, v0), ...P(u1, v1), wd, rm);
+  const dot = (u, v, c) => b.set(...P(u, v), c);
+  const stain = (u, v, a) => b.blend(...P(u, v), BLOOD[1 + (Math.round(u * 7 + v * 3) & 1)], a);
+  const gore = (u, v, k) => b.set(...P(u, v), GORE[k]);
+  // 地上的血（磨損越多越大片）
+  if (wear >= 2) for (let u = 1; u < 15; u += 0.5) for (let v = 8; v < 14; v += 0.5) {
+    const d = Math.hypot((u - 8) / 7, (v - 11) / 3) + (hash2(Math.round(u * 2), Math.round(v * 2), 31) - 0.5) * 0.6;
+    if (d < (wear >= 3 ? 0.95 : 0.6)) stain(u, v, 0.55);
+  }
+  // 橫木、鐵片、螺栓
+  bar(-1, 1.8, 17, 1.8, 3.1, WOOD);
+  for (const u of [0.5, 15.5]) {
+    bar(u - 0.9, 0.2, u - 0.9, 3.4, 1.2, STEEL);
+    dot(u - 0.9, 1.6, STEEL[4]);
+  }
+  // 木樁：左右交叉斜出去，尖端包鐵（斷了的：剩半截、木頭碎片）
+  const broken = wear >= 3 ? [0, 2] : wear >= 2 ? [2] : [];
+  const bloody = wear >= 2 ? [0, 1, 2, 3] : wear >= 1 ? [1, 3] : [];
+  [2, 6, 10, 14].forEach((u, i) => {
+    const lean = i % 2 ? 2.3 : -2.3; // 中間兩根交叉成 X，兩邊的往外撇
+    if (broken.includes(i)) {
+      bar(u, 2, u + lean * 0.3, 5.6, 2.2, STAKE);
+      dot(u + lean * 0.3 - 0.6, 5.9, STAKE[4]);
+      dot(u + lean * 0.3 + 0.6, 6.4, STAKE[3]);
+      dot(u + lean * 1.6, 12.2, SPIKE_TIP[1]); // 斷掉的尖頭掉在地上
+      dot(u + lean * 1.9, 11.6, SPIKE_TIP[2]);
+      return;
+    }
+    bar(u, 2, u + lean * 0.5, 8.2, 2.2, STAKE);
+    bar(u + lean * 0.5, 8.0, u + lean * 0.75, 10.6, 2.0, SPIKE_TIP);
+    bar(u + lean * 0.75, 10.4, u + lean, 13.6, 1.1, SPIKE_TIP);
+    dot(u + lean, 13.6, SPIKE_TIP[4]);
+    dot(u + lean * 0.9, 12.4, SPIKE_TIP[4]);
+    bar(u - 0.9, 3.3, u + 0.9, 3.3, 0.9, BURLAP); // 綁在橫木上的繩子
+    if (bloody.includes(i)) {
+      gore(u + lean, 13.6, 2);
+      gore(u + lean * 0.9, 12.4, 1);
+      gore(u + lean * 0.8, 11.2, wear >= 2 ? 1 : 0);
+      if (wear >= 2) gore(u + lean * 0.65, 9.6, 0);
+      if (wear >= 2) stain(u + lean * 1.1, 14.4, 0.8);
+    }
+  });
+  // 刺鐵絲：微微下垂，每四格一個刺（斷了的：中間一段沒有，兩頭捲起來）
+  for (let u = -1; u <= 17; u += 0.5) {
+    if (wear >= 3 && u > 7 && u < 10.5) continue;
+    dot(u, 6.6 + Math.sin(u * 0.8) * 0.55, STEEL[1]);
+  }
+  for (let u = 0.5; u < 17; u += 4) {
+    if (wear >= 3 && u > 7 && u < 10.5) continue;
+    const v = 6.6 + Math.sin(u * 0.8) * 0.55;
+    dot(u - 0.7, v - 0.8, STEEL[3]);
+    dot(u + 0.7, v + 0.8, STEEL[3]);
+    dot(u + 0.7, v - 0.8, STEEL[2]);
+    dot(u - 0.7, v + 0.8, STEEL[2]);
+  }
+  if (wear >= 3) {
+    dot(7.2, 7.6, STEEL[1]);
+    dot(10.4, 7.8, STEEL[1]);
+  }
+  if (wear >= 2) for (const u of [3.5, 11.5]) stain(u, 6.8, 0.7);
+  // 外框（半透明）、往右下的投影
+  const solid = new Uint8Array(b.w * b.h);
+  for (let i = 0; i < b.w * b.h; i++) solid[i] = b.d[i * 4 + 3] === 255 ? 1 : 0; // 地上半透明的血不算
+  const on = (x, y) => x >= 0 && y >= 0 && x < b.w && y < b.h && solid[y * b.w + x] === 1;
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+    if (on(x, y)) continue;
+    if (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) b.blend(x, y, OUT, 0.55);
+    else if (on(x - 1, y - 2) || on(x - 1, y - 1)) b.blend(x, y, '#000000', 0.3);
+  }
+  return { cv: toCanvas(b), ax, ay };
+}
+
 // 路線圖（render/routemap.js）共用的畫法
 export { Buf, ramp, mix, bayer, clamp, fbm, vnoise, toCanvas, OUT, STEEL };
