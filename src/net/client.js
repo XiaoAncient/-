@@ -572,13 +572,14 @@ function applyZombies(world, z) {
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
       T.turretAmmo2 = Math.max(0, Math.min(TTURRET.cap, int(bv[5], 0))); // 0.99 裝甲車廂的砲塔
       T.run.steel = Math.max(0, Math.min(999, int(bv[6], T.run.steel ?? 0))); // 1.25.0 全隊的鐵板
+      T.turretAmmoX = [7, 8].map((i) => Math.max(0, Math.min(TTURRET.cap, int(bv[i], 0)))); // 1.34.0 平車擴充的兩座
     }
     // 0.94 乘客（車上、跟著人、在等的）
     T.pass = passDecodeList(z.tn[17]);
     // 0.96 鍋爐的血量
     const uv = z.tn[19]; // 0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
     if (Array.isArray(uv)) {
-      T.run.boilerUp = Math.max(0, Math.min(DEPOT.boiler.max, int(uv[0], 0)));
+      T.run.boilerUp = Math.max(0, Math.min(DEPOT.boiler.max + DEPOT.boiler.more, int(uv[0], 0))); // 1.34.0 第三段多兩次
       T.run.winLv = (Array.isArray(uv[1]) ? uv[1] : []).slice(0, 24).map((v) => Math.max(0, Math.min(DEPOT.win.tear.length - 1, int(v, 0))));
       T.run.winX = (Array.isArray(uv[2]) ? uv[2] : []).slice(0, 24).map((v) => (v === 1 ? 1 : 0)); // 1.32.0 窗戶的最後一級
       T.run.winBr = WINX.kinds[int(uv[3], -1)] ?? null;
@@ -663,7 +664,7 @@ function applyZombies(world, z) {
       id: k[0], kind: flame ? 'flame' : k[7] === 2 ? 'shot' : k[7] === 3 ? 'lamp' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
       fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1, level: turretLevel({ level: k[10] }),
       // 0.80 火車模式：平車上的砲塔（大家的，誰放的是 -1）、砲塔裡的子彈（tn[12]）
-      ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: k[11] === 1 ? 1 : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : zm.train.turretAmmo) ?? 0, off: k[12] === 1 } : {}), // 0.99 slot 1：裝甲車廂的；1.12.0 off：關掉了
+      ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: [1, 2, 3].includes(k[11]) ? k[11] : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : k[11] === 2 || k[11] === 3 ? zm.train.turretAmmoX?.[k[11] - 2] : zm.train.turretAmmo) ?? 0, off: k[12] === 1 } : {}), // 1.34.0 第 2、3 座：平車擴充 // 0.99 slot 1：裝甲車廂的；1.12.0 off：關掉了
     };
   });
 }

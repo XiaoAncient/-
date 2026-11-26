@@ -137,7 +137,7 @@ test('升級過的窗戶殭屍拆得慢（鐵網 1.6 倍、鋼板 2.5 倍）；�
   assert.equal(next.boilerUp, 2);
   const cl = cleanRun(publicRun({ ...next, winLv: [5, -1, 'x', 2], boilerUp: 9, boiler: 1e9 }));
   assert.deepEqual(cl.winLv, [2, 0, 0, 2]);
-  assert.equal(cl.boilerUp, DEPOT.boiler.max);
+  assert.equal(cl.boilerUp, DEPOT.boiler.max + DEPOT.boiler.more); // 1.34.0 第三段的機廠多加固兩次
   assert.equal(cl.boiler, boilerMax(cl));
 });
 

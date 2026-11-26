@@ -3,7 +3,7 @@
 //   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
 //   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
 //     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
-import { WINX, carOpen, TSPEC } from '../data/train.js';
+import { WINX, carOpen, TSPEC, lupOpen } from '../data/train.js';
 import { ammoCard, addStack } from './trainrun.js';
 import { depotAt, XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars, LOCO_UPS, LOCO_UP_IDS, TRAIN_PROPS, TBOX } from '../data/train.js';
 import { addContainer } from './containers.js';
@@ -67,7 +67,7 @@ export function depotLup(world, id, k) {
   if (!p || p.dead || p.result) return false;
   const run = T.run;
   const lups = Array.isArray(run.lups) ? run.lups : (run.lups = []);
-  if (lups.includes(up) || (run.parts ?? 0) < LOCO_UPS[up].cost) return false;
+  if (lups.includes(up) || !lupOpen(run, up) || (run.parts ?? 0) < LOCO_UPS[up].cost) return false; // 1.34.0 第三段才開放的、要先裝前一級的
   run.parts -= LOCO_UPS[up].cost;
   lups.push(up);
   world.events.push({ type: 'tlup', id, k });

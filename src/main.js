@@ -909,6 +909,11 @@ async function startTrainSolo() {
     run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
     run.cars = params.get('tcars').split(',');
   }
+  // 1.34.0 測試網址：tflatx=1 一開始就裝了平車擴充（多兩個砲塔座：要在蓋世界之前，tlups 是蓋好之後才改）
+  if (params.get('tflatx') === '1') {
+    run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
+    run.lups = [...new Set([...(run.lups ?? []), 'flatx'])];
+  }
   // 0.86 測試網址：tsite=village／factory／coal／depot 指定哪一種搜刮站（配 tloot=1）
   let wseed = randomSeed();
   if (params.has('tsite') && LOOT_SITES.some((q) => q.id === params.get('tsite'))) for (wseed = 1; lootSiteOf(wseed, run?.seg ?? 1).id !== params.get('tsite') && wseed < 5000; wseed++); // 1.30.0 照這一段（配 tseg）

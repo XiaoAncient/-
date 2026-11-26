@@ -11,7 +11,7 @@ import { nextChoices, nodeName, ammoCard, cardGun, winCards } from '../sim/train
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
-import { WRECK_SITE, WINX, TSPEC, carOpen, SEG_NAMES } from '../data/train.js';
+import { WRECK_SITE, WINX, TSPEC, carOpen, lupOpen, SEG_NAMES } from '../data/train.js';
 import { depotAt, ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS, TVAL, TVAL_IDS } from '../data/train.js';
 import { locoOf } from '../data/trainmeta.js';
 import { TRAIN_EVENTS, DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js';
@@ -405,8 +405,10 @@ export class TrainUi {
       const d = LOCO_UPS[id];
       const have = lups.includes(id);
       const b = el('button', 'tu-card team');
-      b.append(el('div', 'tu-card-name', d.name), el('div', 'tu-card-desc', d.desc), el('div', 'tu-card-desc', have ? '已經裝好了' : `${d.cost} 個零件`));
-      b.disabled = dead || have || parts < d.cost;
+      const open = lupOpen(T.run, id); // 1.34.0 第三段才開放、要先裝前一級的
+      const why = (T.run.seg ?? 1) < (d.seg ?? 1) ? `${SEG_NAMES[(d.seg ?? 1) - 1] ?? ''}的機廠開始有` : `要先裝${LOCO_UPS[d.need]?.name ?? ''}`;
+      b.append(el('div', 'tu-card-name', d.name), el('div', 'tu-card-desc', d.desc), el('div', 'tu-card-desc', have ? '已經裝好了' : !open ? why : `${d.cost} 個零件`));
+      b.disabled = dead || have || !open || parts < d.cost;
       b.addEventListener('click', () => this.onLup?.(k));
       ups.append(b);
     });

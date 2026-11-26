@@ -2784,6 +2784,9 @@ body.ui-open #screen {
   font-size: max(11px, calc(var(--s) * 5px));
   text-shadow: 0 1px 0 #000;
   z-index: 5;
+  max-height: 94%; /* 1.34.0 機廠的東西越來越多：太高的時候捲動，不會超出畫面 */
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 
 .train-ui[hidden],

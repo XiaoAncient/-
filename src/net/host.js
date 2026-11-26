@@ -1073,7 +1073,7 @@ function encodeZombies(world) {
       // 0.79 搜刮站：還有幾秒火車就走、汽笛響了沒
       zm.train.loot ? [r3(zm.train.loot.left), zm.train.loot.whistled ? 1 : 0, zm.train.loot.horde ? 1 : 0, zm.train.loot.waiting ?? 0, zm.train.loot.started ? 1 : 0, zm.train.loot.alarm ? 1 : 0, zm.train.loot.voteOpen ? 1 : 0] : null, // 0.91 開始倒數了沒、警報響了沒；0.93.3 可以投票了沒
       // 0.80 零件、砲塔彈藥箱、砲塔裡的子彈、這一站守住拿到的零件和彈藥箱
-      [zm.train.run.parts ?? 0, zm.train.run.tammo ?? 0, zm.turrets.find((k) => k.train && !k.slot)?.ammo ?? 0, zm.train.won?.parts ?? 0, zm.train.won?.tammo ?? 0, zm.turrets.find((k) => k.train && k.slot === 1)?.ammo ?? 0, zm.train.run.steel ?? 0], // 0.99：裝甲車廂的砲塔的子彈；1.25.0 最後一個：全隊的鐵板
+      [zm.train.run.parts ?? 0, zm.train.run.tammo ?? 0, zm.turrets.find((k) => k.train && !k.slot)?.ammo ?? 0, zm.train.won?.parts ?? 0, zm.train.won?.tammo ?? 0, zm.turrets.find((k) => k.train && k.slot === 1)?.ammo ?? 0, zm.train.run.steel ?? 0, zm.turrets.find((k) => k.train && k.slot === 2)?.ammo ?? 0, zm.turrets.find((k) => k.train && k.slot === 3)?.ammo ?? 0], // 1.34.0 平車擴充的兩座的子彈 // 0.99：裝甲車廂的砲塔的子彈；1.25.0 最後一個：全隊的鐵板
       // 0.81 商人：每一樣還有幾個
       zm.train.shop ? zm.train.shop.map((s) => s.left) : null,
       // 0.82 事件：哪一個、選了哪一個、機率走哪一邊

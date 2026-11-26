@@ -573,7 +573,11 @@ export const CABDOOR = { cost: 20, hp: 300, repair: { every: 0.5, parts: 1, hp: 
 //   窗戶按 E 升級：木板 → 鐵網 → 鋼板（cost 每一級的零件；tear 殭屍拆一片的時間倍率；駕駛室的鐵門另外算）
 //   鍋爐按 E 加固：最大血量 +hp（cost 零件，最多 max 次）
 //   1.25.0 使用者：鋼板要鐵板 2 片（steel）+ 零件 10（之前零件 25）
-export const DEPOT = { win: { cost: [15, 10], steel: [0, 2], tear: [1, 1.6, 2.5], names: ['木板', '鐵網', '鋼板'] }, boiler: { cost: 30, hp: 100, max: 3 } };
+export const DEPOT = { win: { cost: [15, 10], steel: [0, 2], tear: [1, 1.6, 2.5], names: ['木板', '鐵網', '鋼板'] }, boiler: { cost: 30, hp: 100, max: 3, more: 2, moreSeg: 3 } }; // 1.34.0 more：第 moreSeg 段的機廠開始多加固幾次
+// 1.34.0 這一段鍋爐最多加固幾次
+export function boilerUps(run) {
+  return DEPOT.boiler.max + ((Number.isInteger(run?.seg) ? run.seg : 1) >= DEPOT.boiler.moreSeg ? DEPOT.boiler.more : 0);
+}
 // 1.32.0 窗戶的最後一級（2026-11-26 使用者：後段可玩性，升到頂要選方向、不能全部蓋滿）：第 seg 段的機廠開始，
 //   機廠的面板先選一種（整列火車都一樣，選了這一趟不能換：run.winBr），鋼板的窗戶再按 E 升級（cost 零件 + steel 鐵板，run.winX 每一扇窗 0／1）
 //   elec 電網：拆窗戶的殭屍每 every 秒被電一下（dmg，Boss × boss），停 stun 秒
@@ -604,7 +608,7 @@ export function depotAt(st) {
 }
 // 鍋爐的最大血量（加固過的多一點）
 export function boilerMax(run) {
-  return Math.round(BOILER.hp * locoOf(run).boiler) + Math.max(0, Math.min(DEPOT.boiler.max, run?.boilerUp ?? 0)) * DEPOT.boiler.hp; // 1.1.0 照車頭（輕便七成、裝甲 1.5 倍…）
+  return Math.round(BOILER.hp * locoOf(run).boiler) + Math.max(0, Math.min(DEPOT.boiler.max + DEPOT.boiler.more, run?.boilerUp ?? 0)) * DEPOT.boiler.hp; // 1.34.0 第三段多兩次 // 1.1.0 照車頭（輕便七成、裝甲 1.5 倍…）
 }
 
 // ---------- 0.98 加掛的車廂（F 批，2026-11-20 使用者選了方案 A：火車真的變長） ----------
@@ -693,13 +697,13 @@ export function startText(opt) {
 
 // 這一趟的火車怎麼排（cars：run.cars，例如 ['store']）。fx：煤水車、車頭往前移了幾格；w：地圖最少要多寬（64 格的站、開車）
 //   cars：每一節 { type, x0, x1（車廂的範圍，含）, gap（前面的連接處） }
-export function trainLay(cars = []) {
+export function trainLay(cars = [], flatX = false) {
   const ids = [...new Set(Array.isArray(cars) ? cars : [])].filter((t) => Object.hasOwn(CAR_TYPES, t)).slice(0, XCAR.max);
   const at = CARS.gapB.x + 1;
   const list = ids.map((type, i) => ({ type, x0: at + i * XCAR.w, x1: at + i * XCAR.w + XCAR.w - 2, gap: at + i * XCAR.w + XCAR.w - 1 }));
   const fx = list.length * XCAR.w;
   return {
-    fx, cars: list, w: TRAIN_MAP_W + fx,
+    flatX: Boolean(flatX), fx, cars: list, w: TRAIN_MAP_W + fx, // 1.34.0 flatX：平車擴充過（多兩個砲塔座）
     tender: { x0: CARS.tender.x0 + fx, x1: CARS.tender.x1 + fx }, gapC: CARS.gapC.x + fx, loco: { x0: CARS.loco.x0 + fx, x1: CARS.loco.x1 + fx },
     boiler: BOILER.x + fx, stand: BOILER.stand + fx,
   };
@@ -806,7 +810,9 @@ export function xcarProps(c) {
 }
 // 0.99 砲塔座：第 0 座在平車上（TTURRET.spot），第 1 座在裝甲車廂中間
 export function turretSpots(lay = LAY0) {
-  return [TTURRET.spot, ...lay.cars.filter((c) => c.type === 'armor').map((c) => ({ x: c.x0 + 6.5, y: TOP + 3 }))];
+  const armor = lay.cars.find((c) => c.type === 'armor');
+  // 1.34.0 編號固定：0 平車中間、1 裝甲車廂（沒掛：null）、2、3 平車擴充（沒裝：沒有）
+  return [TTURRET.spot, armor ? { x: armor.x0 + 6.5, y: TOP + 3 } : null, ...(lay.flatX ? FLATX.spots : [])];
 }
 // 0.99 晚上看得多遠（視野的幾成）：torch 手上拿著火把；掛了瞭望車廂多一點
 // 1.10.0 隧道裡：比晚上暗（瞭望車廂、探照大燈、火把照樣加）
@@ -831,7 +837,25 @@ export const LOCO_UPS = {
   lamp: { name: '探照大燈', cost: 20, desc: '晚上看得遠一點（多一成五）', night: 0.15 },
   horn: { name: '驅屍汽笛', cost: 30, desc: '駕駛室拉汽笛（E）：窗外的殭屍嚇跑 6 秒，冷卻 60 秒；但會引來更多殭屍' }, // 1.28.0（sim/trainloco.js）
   vent: { name: '蒸汽噴口', cost: 30, desc: '駕駛室開蒸汽閥（E）：燙傷煤水車、駕駛室、車頭附近的殭屍；每噴一次燃料 -0.5' }, // 1.28.0
+  // 1.34.0 第三段的機廠才開放（seg）；need：要先裝哪一樣
+  flatx: { name: '平車擴充', cost: 40, seg: 3, desc: '平車多兩個砲塔座（下一段路開始；蓋、升級跟原本的一樣）' },
+  blr1: { name: '鍋爐 Lv1', cost: 25, seg: 3, speed: 0.08, desc: '開車快 8%（追上來的殭屍少一點、早一點到站）' },
+  blr2: { name: '鍋爐 Lv2', cost: 35, seg: 3, need: 'blr1', speed: 0.08, desc: '再快 8%（要先裝 Lv1）' },
+  blr3: { name: '鍋爐 Lv3', cost: 45, seg: 3, need: 'blr2', speed: 0.08, desc: '再快 8%（要先裝 Lv2）' },
 };
+// 1.34.0 這一段的機廠買得到這一樣車頭升級嗎（seg：第幾段開始；need：要先裝的）
+export function lupOpen(run, id) {
+  const u = LOCO_UPS[id];
+  if (!u) return false;
+  if ((Number.isInteger(run?.seg) ? run.seg : 1) < (u.seg ?? 1)) return false;
+  return !u.need || hasLup(run, u.need);
+}
+// 1.34.0 鍋爐 Lv1～3：開車快幾成（檔位、車頭的速度再乘這個）
+export function locoSpeedMul(run) {
+  return 1 + ['blr1', 'blr2', 'blr3'].reduce((s, id) => s + (hasLup(run, id) ? LOCO_UPS[id].speed : 0), 0);
+}
+// 1.34.0 平車擴充：多的兩個砲塔座（第 2、3 座；砲塔座的編號：0 平車中間、1 裝甲車廂、2 平車左邊、3 平車右邊）
+export const FLATX = { spots: [{ x: 27.5, y: TOP + 3 }, { x: 33.5, y: TOP + 3 }] };
 // 1.28.0 驅屍汽笛（sim/trainloco.js）：窗外的殭屍嚇跑 t 秒（退到窗外 away 格），冷卻 cd 秒；打這一波的時候多 more 隻，noise 格內聽得到
 //   1.31.2 審查：離窗戶 near 格以內的才算「窗外」（還在地圖邊上走過來的不算、不會被嚇到）
 export const THORN = { t: 6, away: 7, cd: 60, more: 6, noise: 80, near: 12 };

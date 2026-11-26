@@ -51,7 +51,8 @@ export function turretPlan(world, slot = 0) {
 // 換世界的時候：砲塔現在的樣子（沒蓋：null）
 export function turretState(world, slot = 0) {
   const k = trainTurret(world, slot);
-  if (!k) return (slot ? world.zm?.train?.run?.turret2 : world.zm?.train?.run?.turret) ?? null;
+  const R = world.zm?.train?.run;
+  if (!k) return (slot >= 2 ? R?.tx?.[slot - 2] : slot ? R?.turret2 : R?.turret) ?? null; // 1.34.0 平車擴充的兩座：run.tx
   return { lv: turretLevel(k), hp: k.broken ? 0 : Math.round(k.hp), ammo: k.ammo ?? 0, ...(k.off ? { off: true } : {}), ...(k.kind !== 'mg' ? { kind: k.kind } : {}), ...(k.kind === 'flame' ? { fuel: Math.round((k.fuel ?? 0) * 10) / 10 } : {}) }; // 1.26.0 種類、火焰塔的燃料
 }
 
@@ -226,7 +227,7 @@ export function trainTurretSwitch(world, p) {
   if (!best) {
     // 1.26.0 旁邊是空的砲塔座：換要蓋哪一種（機槍塔 → 霰彈塔 → 火焰塔）
     const spots = turretSpots(layOf(world));
-    const slot = spots.findIndex((s, i) => !trainTurret(world, i) && Math.hypot(s.x - p.x, s.y - p.y) <= TTURRET.switchRange);
+    const slot = spots.findIndex((s, i) => s && !trainTurret(world, i) && Math.hypot(s.x - p.x, s.y - p.y) <= TTURRET.switchRange); // 1.34.0 第 1 座可能是 null
     if (slot < 0) return false;
     const T = zm.train;
     const next = TKINDS[(TKINDS.indexOf(turretPlan(world, slot)) + 1) % TKINDS.length];

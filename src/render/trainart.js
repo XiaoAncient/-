@@ -4,7 +4,7 @@
 // 座標：車站、田用地圖的像素；火車用實驗室的座標（車頭朝右，生活車廂從 x = -32 開始），畫的時候整個平移 TRAIN_DX、TRAIN_DY
 import { locoId, locoOf } from '../data/trainmeta.js';
 import { hash2 } from '../sim/rng.js';
-import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, TRADE, LAY0, layOf, fieldOf, xcarProps, XCAR, REWARD_CAR } from '../data/train.js';
+import { TOP, TRACK_Y, TRAIN_PROPS, TRAIN_WINDOWS, STATION, FIELD, CARS, LEVER, TRADE, LAY0, layOf, fieldOf, xcarProps, XCAR, REWARD_CAR, FLATX } from '../data/train.js';
 
 const T16 = 16;
 const OUT = '#0c0c0e';
@@ -2119,6 +2119,7 @@ function trainLayer(b, lay = LAY0, loco = 'steam') {
   livingWagon(b);
   gangwayArt(b, lx(CARS.gapA.x), lx(CARS.gapA.x + 1), true);
   flatcarArt(b);
+  if (lay.flatX) for (const s of FLATX.spots) turretMount(b, lx(Math.floor(s.x)) + 8, CY); // 1.34.0 平車擴充
   leverArt(b);
   gangwayArt(b, lx(CARS.gapB.x), lx(CARS.gapB.x + 1), true); // 0.96 走得過去
   for (const c of lay.cars) {

@@ -31,7 +31,7 @@ function base(lups = ['horn', 'vent']) {
 const at = (w, p, c) => zombieTargetAt(w, p, c.x, c.y, w.map.getBlock(c.x, c.y));
 
 test('機廠買得到（車頭升級加在後面：連線的編號不變）；沒裝的時候駕駛室牆上沒有東西，裝了才按得到', () => {
-  assert.deepEqual(LOCO_UP_IDS.slice(-2), ['horn', 'vent']);
+  assert.deepEqual(LOCO_UP_IDS.slice(5, 7), ['horn', 'vent']); // 1.34.0 後面加了平車擴充、鍋爐 Lv1～3
   assert.ok(LOCO_UPS.horn.cost > 0 && LOCO_UPS.vent.cost > 0);
   const { w, p } = base([]);
   const C = cabTools(w);

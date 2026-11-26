@@ -1,6 +1,7 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { fbm } from './rng.js';
+import { hasLup } from '../data/train.js';
 import { TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, TRADE, BOILER, trainLay, LAY0, layWindows, xcarProps, shiftX, fieldOf, REWARD_CAR, trainDoors } from '../data/train.js';
 import { stationOf, newRun } from './trainrun.js';
 import { generateLootStation } from './mapgen_loot.js';
@@ -24,7 +25,7 @@ const rectOf = (map) => (x0, y0, x1, y1, fn) => {
 
 // run：這一趟旅程（0.79：搜刮站多了田裡的小屋、箱子、生活車廂的門；0.98 加掛的車廂 run.cars）
 export function generateTrainStation(seed, run = null) {
-  const lay = trainLay(run?.cars);
+  const lay = trainLay(run?.cars, hasLup(run, 'flatx')); // 1.34.0 平車擴充
   if (run && stationOf(run).type === 'loot') return generateLootStation(seed, lay, stationOf(run).wreck, run.seg ?? 1); // 0.86 搜刮站：比較大的地圖（mapgen_loot.js）；1.29.0 殘骸；1.30.0 每一段自己的
   if (stationOf(run ?? newRun(seed)).type === 'fight') return generateStationMap(seed, lay, run?.seg ?? 1); // 0.92 車站（mapgen_stations.js）；1.30.0 每一段自己的
   const W = lay.w; // 0.98 加掛了車廂：往右加寬
@@ -102,7 +103,7 @@ export function trainWindows(lay = LAY0) {
 // 0.78 開車的時候（一站和下一站中間）：一樣的火車（玩家站的地方不變），外面是空曠的野地（沒有擋路的東西：地面是畫面上往後捲的，
 // 地上的東西不會跟著動，所以不放）。殭屍從上下、後面的邊上衝過來（traindrive.js 照位置挑）
 export function generateTrainDrive(seed, run = null) {
-  const lay = trainLay(run?.cars); // 0.98 加掛的車廂
+  const lay = trainLay(run?.cars, hasLup(run, 'flatx')); // 0.98 加掛的車廂；1.34.0 平車擴充
   const W = lay.w;
   const H = TRAIN_MAP_H;
   const map = new GameMap(W, H);

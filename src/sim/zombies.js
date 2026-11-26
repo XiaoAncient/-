@@ -1,4 +1,4 @@
-import { depotAt, BOILER, DEPOT, boilerMax, layOf, trainLay, turretSpots } from '../data/train.js';
+import { depotAt, BOILER, DEPOT, boilerMax, boilerUps, layOf, trainLay, turretSpots } from '../data/train.js';
 import { bedUse, isMedBed, rackUse, isAmmoRack } from './traincars.js';
 import { ammoCarBlast } from './trainammo.js';
 import { mileArrive, legArrive, addStack } from './trainrun.js';
@@ -407,6 +407,7 @@ export function setupZombies(world, gen = null, run = null) {
   };
   if (train) placeTrainTurret(world, world.zm.train.run.turret); // 0.80 平車上的砲塔（跟著火車走）
   if (train) placeTrainTurret(world, world.zm.train.run.turret2, 1); // 0.99 裝甲車廂的砲塔（沒掛裝甲車廂：放不了）
+  if (train) for (const i of [0, 1]) placeTrainTurret(world, world.zm.train.run.tx?.[i], 2 + i); // 1.34.0 平車擴充的兩座（沒裝：放不了）
   if (train && Array.isArray(run?.locoCd)) { // 1.31.2 審查：驅屍汽笛、蒸汽噴口的冷卻接著算（房主換世界的時候帶過來；加入的人看快照）
     world.zm.train.hornAt = world.time + Math.max(0, Math.min(THORN.cd, Number(run.locoCd[0]) || 0));
     world.zm.train.ventAt = world.time + Math.max(0, Math.min(TVENT.cd, Number(run.locoCd[1]) || 0));
@@ -443,7 +444,7 @@ function trainState(world, gen, run) {
   // 0.78 開車的世界：還在這一欄（station 是剛離開的那一站），開到了換到 drive.to
   if (r.drive) {
     return {
-      wave: 0, waves: 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars), // 0.98 lay：這一趟的火車（加掛的車廂）
+      wave: 0, waves: 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars, hasLup(r, 'flatx')), // 0.98 lay：這一趟的火車（加掛的車廂）
       run: r, station, fight: null, misty: false, phase: 'drive', votes: {}, timer: 0, next: r.drive.to, swap: false, gone: null, drive: driveState(r),
     };
   }
@@ -469,7 +470,7 @@ function trainState(world, gen, run) {
   const loot = station.type === 'loot'; // 0.79 搜刮站：一到站就可以投票，時間到了火車就走（sim/trainloot.js）
   const trade = station.type === 'trade'; // 0.81 商人：一到站就可以投票、買東西（sim/traintrade.js）
   return {
-    wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars), // 0.98 lay：這一趟的火車（加掛的車廂）
+    wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars, hasLup(r, 'flatx')), // 0.98 lay：這一趟的火車（加掛的車廂）
     run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade || station.type === 'reward' || (r.skipped && station.type === 'horde') ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null, // 0.84 審查：跳過開車到屍潮的站：沒打，不給獎勵（直接投票）
     ...(loot ? { loot: lootState() } : {}),
     ...(trade ? { shop: tradeState(world.seed) } : {}),
@@ -3018,7 +3019,7 @@ function depotUse(world, p, t) {
     return;
   }
   const up = run.boilerUp ?? 0;
-  if (up >= DEPOT.boiler.max) return notice(world, p, '鍋爐已經加固到最好了');
+  if (up >= boilerUps(run)) return notice(world, p, up < DEPOT.boiler.max + DEPOT.boiler.more ? '鍋爐已經加固到最好了（第三段的機廠可以再加固兩次）' : '鍋爐已經加固到最好了'); // 1.34.0
   if ((run.parts ?? 0) < DEPOT.boiler.cost) return notice(world, p, `零件不夠：要 ${DEPOT.boiler.cost} 個`);
   run.parts -= DEPOT.boiler.cost;
   run.boilerUp = up + 1;
@@ -3220,7 +3221,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   const zm = world.zm;
   const lamp = zm?.ot?.lamp;
   if (lamp && lamp.cx === x && lamp.cy === y) return { kind: 'zlamp', x, y }; // 加班回合：朱老師的燈
-  const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => x === Math.floor(s.x) && y === Math.floor(s.y)) : -1;
+  const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => s && x === Math.floor(s.x) && y === Math.floor(s.y)) : -1; // 1.34.0 沒掛裝甲車廂：第 1 座是 null
   if (slot >= 0) { // 0.80 平車的砲塔座（0.99 裝甲車廂的是第 1 座）
     const k = trainTurret(world, slot);
     return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, fuel: k?.fuel ?? 0, teamFuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10, spec: tspecOf(world, k) }; // 1.33.0 專精 // 1.26.0 火焰塔的燃料、全隊的燃料
@@ -3230,7 +3231,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   if (zm?.train && isAmmoRack(world, x, y)) return { kind: 'tammoRack', x, y, took: Boolean(p && zm.train.run.racks?.includes(p.name)) }; // 1.32.0 彈藥架
   const depot = Boolean(zm?.train && depotAt(zm.train.station) && zm.train.phase !== 'drive'); // 0.97 在機廠（1.17.0 終點前一站也是）
   if (zm?.train && x === layOf(world).boiler && y >= BOILER.y0 && y <= BOILER.y1 && zm.train.run.boiler !== undefined) {
-    if (depot) return { kind: 'tboilup', x, y, lv: zm.train.run.boilerUp ?? 0, cost: DEPOT.boiler.cost, parts: zm.train.run.parts ?? 0, max: boilerMax(zm.train.run) }; // 0.97 機廠：加固鍋爐
+    if (depot) return { kind: 'tboilup', x, y, lv: zm.train.run.boilerUp ?? 0, cap: boilerUps(zm.train.run), cost: DEPOT.boiler.cost, parts: zm.train.run.parts ?? 0, max: boilerMax(zm.train.run) }; // 0.97 機廠：加固鍋爐
     return { kind: 'tboiler', x, y, hp: zm.train.run.boiler, max: boilerMax(zm.train.run), parts: zm.train.run.parts ?? 0, add: BOILER.repair.hp * (locoOf(zm.train.run).fix ?? 1) }; // 0.96 鍋爐（按住 E 修）；1.1.0 add：一次修多少（工程車頭兩倍）
   }
   if (depot && b >= B.BOARDS_0 && b <= B.BOARDS_6) {

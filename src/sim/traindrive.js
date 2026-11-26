@@ -18,7 +18,7 @@ import { B, boardsAt } from './tiles.js';
 import { dealDamage } from './combat.js';
 import { inTrain } from './trainloot.js';
 import { locoOf, FOG, fogLv } from '../data/trainmeta.js';
-import { boilerMax, segOf, hasLup } from '../data/train.js';
+import { boilerMax, segOf, hasLup, locoSpeedMul } from '../data/train.js';
 
 const KICK = { name: '踹', rarity: 'common' };
 
@@ -108,7 +108,7 @@ export function driveMid(lay) {
 // 1.1.0 火車開多快（格/秒）：檔位 × 車頭（輕便快、裝甲和工程慢）。追不追得上還是照檔位
 export function trainSpeed(T) {
   if ((T?.drive?.halt ?? 0) > 0) return 0; // 1.11.0 停車處理路上的事件
-  return gearOf(T).speed * locoOf(T?.run).speed;
+  return gearOf(T).speed * locoOf(T?.run).speed * locoSpeedMul(T?.run); // 1.34.0 鍋爐 Lv1～3
 }
 
 // 這一種殭屍追不追得上火車
@@ -122,7 +122,7 @@ export function canChase(T, type) {
 // 還要開幾秒（照現在的檔位）
 export function driveLeft(T) {
   const D = T.drive;
-  return D ? Math.max(0, (D.dist - D.done) / (gearOf(T).speed * locoOf(T?.run).speed)) + (D.halt ?? 0) : 0; // 1.11.0 停車的秒數也算
+  return D ? Math.max(0, (D.dist - D.done) / (gearOf(T).speed * locoOf(T?.run).speed * locoSpeedMul(T?.run))) + (D.halt ?? 0) : 0; // 1.11.0 停車的秒數也算
 }
 
 // 每一步（zombies.js 的 tick）：往前開、燒燃料、出殭屍、樹枝、開到了

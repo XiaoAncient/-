@@ -271,7 +271,7 @@ export function cleanRun(r) {
   out.bless = r.bless === true; // 1.20.0 霧之教團
   out.cult = Number.isInteger(r.cult) && r.cult >= 0 ? Math.min(999, r.cult) : -1;
   out.curse = int(r.curse, 0, 9, 0); // 1.23.0
-  out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
+  out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max + DEPOT.boiler.more, 0); // 1.34.0 第三段多兩次 // 0.97 機廠：鍋爐加固了幾次
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : [];
   out.winX = Array.isArray(r.winX) ? r.winX.slice(0, 24).map((v) => (v === 1 ? 1 : 0)) : []; // 1.32.0 窗戶的最後一級（哪幾扇升過了）
   out.winBr = cleanWinBr(r.winBr); // 1.32.0 選了哪一種（整列火車都一樣）
@@ -284,6 +284,7 @@ export function cleanRun(r) {
   out.beds = Array.isArray(r.beds) ? r.beds.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 0.99 醫療床躺過的人
   out.racks = Array.isArray(r.racks) ? r.racks.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 1.32.0 彈藥架拿過的人
   const t2 = r.turret2; // 0.99 裝甲車廂的砲塔
+  out.tx = (Array.isArray(r.tx) ? r.tx.slice(0, 2) : []).map((t) => (t && typeof t === 'object' ? { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0), ...(t.off === true ? { off: true } : {}), ...turretKind(t) } : null)); // 1.34.0 平車擴充的兩座
   out.turret2 = t2 && typeof t2 === 'object' ? { lv: int(t2.lv, 1, 5, 1), hp: Number.isFinite(t2.hp) ? Math.max(0, Math.min(1e5, t2.hp)) : 0, ammo: int(t2.ammo, 0, TTURRET.cap, 0), ...(t2.off === true ? { off: true } : {}), ...turretKind(t2) } : null; // 1.12.0 off：關掉了
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
@@ -337,6 +338,7 @@ export function publicRun(run) {
     beds: [...(run.beds ?? [])], // 0.99 醫療床：這一站躺過的人（名字）
     racks: [...(run.racks ?? [])], // 1.32.0 彈藥架：這一站拿過的人（名字）
     turret2: run.turret2 ? { ...run.turret2 } : null, // 0.99 裝甲車廂的砲塔
+    tx: (run.tx ?? []).slice(0, 2).map((t) => (t ? { ...t } : null)), // 1.34.0 平車擴充的兩座
     loco: locoId(run.loco), // 1.1.0 車頭
     fog: fogLv(run), // 1.2.0 霧濃度
     lups: [...(run.lups ?? [])], // 1.7.0 車頭升級
@@ -746,7 +748,7 @@ export function nextRun(world) {
   const T = world.zm.train;
   const run = T.run;
   const { drive, ...rest } = publicRun(run);
-  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), boards: boardsOf(world), ...passOut(world), ...storeOut(world) };
+  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), tx: [turretState(world, 2), turretState(world, 3)], boards: boardsOf(world), ...passOut(world), ...storeOut(world) };
 }
 
 // 0.88.2 窗戶上還有幾片木板（換世界的時候帶過去：被拆掉的到下一站還是拆掉的）
@@ -807,7 +809,7 @@ function nextWorldRun0(world) {
     }
     return next;
   }
-  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start }, ...passOut(world), ...storeOut(world) };
+  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), tx: [turretState(world, 2), turretState(world, 3)], boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start }, ...passOut(world), ...storeOut(world) };
 }
 
 // 換站：離開了的人的樣子（照名字；還在的人換站的時候各自帶自己的 personOf）
