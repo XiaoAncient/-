@@ -28,7 +28,7 @@ import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge, lootBoxes } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
-import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS, TSPIKE, WINX, cleanLups, STATION_SITES, WRECK_SITE } from './data/train.js';
+import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS, TSPIKE, WINX, TSPEC, cleanLups, STATION_SITES, WRECK_SITE } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { stationSiteOf } from './sim/mapgen_stations.js';
@@ -37,7 +37,7 @@ import { DRIVE_EVENTS, TRAIN_EVENTS } from './data/trainevents.js'; // 1.11.0 �
 import { leftBehind } from './sim/trainloot.js';
 import { placeTrainTurret, trainTurret } from './sim/trainbuild.js';
 import { trainBuy, trainSell } from './sim/traintrade.js';
-import { depotCar, depotLup, depotWinBr, lockerOf } from './sim/traincars.js';
+import { depotCar, depotLup, depotWinBr, depotTspec, lockerOf } from './sim/traincars.js';
 import { trainVote, trainPick, stationWin, nextWorldRun, keepSpot, placeAt, swapRec, stationSeed, nodeName, newRun, routeMap, nextChoices, trainIntroStart, trainIntroDone, startRun, stationOf } from './sim/trainrun.js';
 import { Menu } from './ui/menu.js';
 import { InventoryUI } from './ui/inventory.js';
@@ -219,6 +219,13 @@ const trainUi = new TrainUi(stage, {
     if (!world.zm?.train) return;
     if (mode === 'net' && net) net.sendSell(k);
     else trainSell(world, world.player.id, k);
+    sound.ui('ok');
+  },
+  // 1.33.0 機廠：砲塔的專精選第 k 種
+  onTspec: (k) => {
+    if (!world.zm?.train) return;
+    if (mode === 'net' && net) net.sendTspec(k);
+    else depotTspec(world, world.player.id, k);
     sound.ui('ok');
   },
   // 1.32.0 機廠：窗戶的最後一級選第 k 種
@@ -2435,6 +2442,7 @@ function runAutotest() {
     if (world.zm?.train && params.has('twinlv')) world.zm.train.run.winLv = Array(9).fill(Math.max(0, Math.min(2, Number(params.get('twinlv')) || 0))); // 0.97 窗戶都升到第幾級（看鐵網、鋼板）
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90, kind: params.get('tkind'), fuel: 999 }); // 1.26.0 tkind=shot（霰彈塔）、flame（火焰塔，燃料滿的）；1.27.0 lamp（探照燈）
     if (world.zm?.train && params.has('tlups')) world.zm.train.run.lups = cleanLups(params.get('tlups').split(',')); // 1.28.0 tlups=horn,vent：裝好的車頭升級（看駕駛室的汽笛、蒸汽）
+    if (world.zm?.train && TSPEC.kinds.includes(params.get('ttspec'))) world.zm.train.run.tspec = params.get('ttspec'); // 1.33.0 ttspec=ap（rapid、fire）：砲塔的專精（配 tturret=5）
     if (world.zm?.train && WINX.kinds.includes(params.get('twinx'))) { // 1.32.0 twinx=elec（spike、thick）：每一扇窗都升到最後一級
       const R = world.zm.train.run;
       R.winBr = params.get('twinx');

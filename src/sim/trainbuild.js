@@ -3,12 +3,23 @@
 //   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
 //     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
 //   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級（1.15.0 Lv5：自己裝，trainTurretAuto）
-import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX } from '../data/train.js';
+import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec } from '../data/train.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
 import { findInteractable } from './containers.js';
 import { cabDoorBuild } from './traincab.js';
+
+// 1.33.0 這一個世界的火車掛著這一種車廂（機廠剛買的下一段路才算）
+function carOn(world, type) {
+  return layOf(world).cars.some((c) => c.type === type);
+}
+
+// 1.33.0 這一座砲塔的專精（Lv5 的機槍塔、霰彈塔；機廠選的那一種）：沒有 null
+export function tspecOf(world, k) {
+  if (!k?.train || (k.kind !== 'mg' && k.kind !== 'shot') || turretLevel(k) < TURRET_MAX_LV) return null;
+  return cleanTspec(world.zm?.train?.run?.tspec);
+}
 
 // slot：第幾座（0 平車上的、1 裝甲車廂的，0.99）
 export function trainTurret(world, slot = 0) {
@@ -52,7 +63,7 @@ export function turretAction(world, slot = 0) {
   if (k.broken) return { act: 'fix', cost: TTURRET.fix, tk: k.kind };
   if (k.kind === 'lamp') return { act: 'max', cost: 0, tk: k.kind }; // 1.27.0 探照燈：不用子彈、不能升級
   if (k.kind === 'flame') {
-    if ((k.fuel ?? 0) < FLAME.fuel * TFLAME.low && (run.fuel ?? 0) >= TFLAME.fuel) return { act: 'fuel', cost: 0, tk: k.kind }; // 1.26.0 火焰塔：燒火車的燃料
+    if ((k.fuel ?? 0) < FLAME.fuel * TFLAME.low && ((run.fuel ?? 0) >= TFLAME.fuel || carOn(world, 'oil'))) return { act: 'fuel', cost: 0, tk: k.kind }; // 1.33.0 油罐車廂：從油罐抽 // 1.26.0 火焰塔：燒火車的燃料
   } else if ((k.ammo ?? 0) <= TTURRET.cap - TTURRET.box && run.tammo > 0) return { act: 'load', cost: 0, tk: k.kind };
   const lv = turretLevel(k);
   if (lv < TURRET_MAX_LV) return { act: 'up', cost: TTURRET.up[lv - 1], tk: k.kind };
@@ -83,7 +94,8 @@ export function trainTurretUse(world, p, slot = 0) {
   if (a.act === 'build') {
     k = placeTrainTurret(world, { lv: 1, hp: TURRET.hp, ammo: 0, kind: a.tk }, slot);
     if (k.kind === 'flame') {
-      if ((run.fuel ?? 0) >= TFLAME.keep) {
+      if (carOn(world, 'oil')) k.fuel = FLAME.fuel; // 1.33.0 油罐車廂：從油罐抽（不用全隊的燃料）
+      else if ((run.fuel ?? 0) >= TFLAME.keep) {
         run.fuel = Math.round((run.fuel - TFLAME.fuel) * 10) / 10;
         k.fuel = FLAME.fuel; // 1.26.0 全隊燃料夠：蓋好就順便加滿
       }
@@ -92,7 +104,7 @@ export function trainTurretUse(world, p, slot = 0) {
       k.ammo = TTURRET.box; // 有彈藥箱：蓋好就順便裝一箱
     }
   } else if (a.act === 'fuel') {
-    run.fuel = Math.round((run.fuel - TFLAME.fuel) * 10) / 10; // 1.26.0 火焰塔加滿：全隊燃料 −1
+    if (!carOn(world, 'oil')) run.fuel = Math.round((run.fuel - TFLAME.fuel) * 10) / 10; // 1.26.0 火焰塔加滿：全隊燃料 −1（1.33.0 油罐車廂：從油罐抽）
     k.fuel = FLAME.fuel;
   } else if (a.act === 'fix') {
     k.broken = false;
@@ -164,7 +176,7 @@ export function winxTick(world, e, w, dt) {
     e.elecT = (e.elecT ?? 0) + dt;
     if (e.elecT < E.every) return;
     e.elecT = 0;
-    dealDamage(world, e, E.dmg * (e.zboss || e.ot ? E.boss : 1), { ...WINX_SRC, name: '電網', ...at }, ELEC_DEF, { bleed: 0 });
+    dealDamage(world, e, E.dmg * (e.zboss || e.ot ? E.boss : 1) * (carOn(world, 'power') ? CAR_TYPES.power.elec : 1), { ...WINX_SRC, name: '電網', ...at }, ELEC_DEF, { bleed: 0 }); // 1.33.0 發電車廂：電得更痛
     if (!e.dead && !e.zboss && !e.ot) e.zstunUntil = Math.max(e.zstunUntil ?? 0, world.time + E.stun);
     world.events.push({ type: 'twinzap', x: w.x + 0.5, y: w.y + 0.5 });
   } else if (run.winBr === 'spike') {

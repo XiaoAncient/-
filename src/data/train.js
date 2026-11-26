@@ -631,7 +631,28 @@ export const CAR_TYPES = {
   //   每一座砲塔（不只 Lv5）打完一箱都自己裝下一箱。會爆：爆炸炸到車廂裡面 → 彈藥架連環爆（boom：半徑、傷害、冷卻）
   ammo: { name: '彈藥車廂', cost: 35, seg: 2, box: 1, rack: 10, boom: { radius: 3.5, dmg: 60, cd: 20 },
     desc: '彈藥架：每一站每個人拿一次子彈（手上那把槍的）；到站全隊多一箱砲塔彈藥；每一座砲塔打完一箱都自己裝下一箱。會爆：炸到車廂裡面會連環爆' },
+  // 1.33.0 工作車廂：第二張工作台（兩個人可以同時做）；工作台的土製炸彈、鐵皮護臂、砲塔彈藥箱、乘客的防咬護具要它（1.32.1 的配方，data/trainmelee.js 的 RECIPE_CAR）
+  work: { name: '工作車廂', cost: 30, seg: 2, desc: '第二張工作台（兩個人可以同時做東西）；工作台的土製炸彈、鐵皮護臂、砲塔彈藥箱、乘客的防咬護具要它' },
+  // 1.33.0 油罐車廂：燃料上限 +fuel；火焰塔加燃料不用全隊的燃料（從油罐抽）。會爆：爆炸炸到車廂裡面 → 燒起來（boom.burn 秒，每秒 boom.dps）
+  oil: { name: '油罐車廂', cost: 30, seg: 2, fuel: 6, boom: { radius: 4, dmg: 40, cd: 20, burn: 4, dps: 15 },
+    desc: '燃料上限 +6；火焰塔加燃料從油罐抽（不用全隊的燃料）。會爆：炸到車廂裡面會燒起來' },
+  // 1.33.0 發電車廂：電網（窗戶的最後一級）電得更痛（× elec）；探照燈照得更遠（+ lamp 格）；車廂的燈：晚上、隧道裡看得遠一點（+ night）
+  power: { name: '發電車廂', cost: 35, seg: 2, elec: 1.5, lamp: 6, night: 0.1, desc: '電網電得更痛（1.5 倍）；探照燈照得遠 6 格；車廂的燈：晚上、隧道裡看得遠一點' },
 };
+// 1.33.0 砲塔 Lv5 的專精（第 seg 段的機廠開始，面板選一種，整列火車都一樣、這一趟不能換；cost 個零件）：
+//   Lv5 的機槍塔、霰彈塔都會變（火焰塔、探照燈不算）。連線送的是 kinds 的第幾種（新的加在後面）
+//   ap 穿甲彈：傷害 × dmg，打 Boss 不再減半、穿得多（pen）　rapid 速射：射速 × rate（子彈用得快）　fire 燃燒彈：打到的殭屍著火（t 秒、每秒 dps，Boss × boss）
+export const TSPEC = {
+  seg: 2, cost: 40,
+  kinds: ['ap', 'rapid', 'fire'],
+  names: { ap: '穿甲彈', rapid: '速射', fire: '燃燒彈' },
+  desc: { ap: '傷害 1.3 倍，打 Boss 不再減半', rapid: '射速 1.6 倍（子彈用得快）', fire: '打到的殭屍著火（3 秒、每秒 20）' },
+  ap: { dmg: 1.3, pen: 6 }, rapid: { rate: 1.6 }, fire: { t: 3, dps: 20, boss: 0.5 },
+};
+export function cleanTspec(v) {
+  return TSPEC.kinds.includes(v) ? v : null;
+}
+
 // 1.32.0 這一段的機廠買得到這一種車廂嗎（seg：第幾段開始）
 export function carOpen(run, id) {
   return Object.hasOwn(CAR_TYPES, id) && (Number.isInteger(run?.seg) ? run.seg : 1) >= (CAR_TYPES[id].seg ?? 1);
@@ -743,6 +764,28 @@ export function xcarProps(c) {
       { kind: 'crate', x: x + 10, y: TOP + 4, w: 1, h: 1 },
     ];
   }
+  if (c.type === 'work') { // 1.33.0 工作車廂：第二張工作台、工具架、木箱（不擋窗戶、車門）
+    return [
+      { kind: 'bench', x: x + 8, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'shelf', x: x + 1, y: TOP + 4, w: 3, h: 1 },
+      { kind: 'crate', x: x + 10, y: TOP + 4, w: 1, h: 1 },
+    ];
+  }
+  if (c.type === 'oil') { // 1.33.0 油罐車廂：兩個大油罐、油桶
+    return [
+      { kind: 'tank', x: x + 1, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'tank', x: x + 8, y: TOP + 1, w: 3, h: 1 },
+      { kind: 'barrel', x: x + 1, y: TOP + 4, w: 1, h: 1 },
+      { kind: 'barrel', x: x + 10, y: TOP + 4, w: 1, h: 1 },
+    ];
+  }
+  if (c.type === 'power') { // 1.33.0 發電車廂：發電機、配電箱
+    return [
+      { kind: 'gen', x: x + 8, y: TOP + 1, w: 3, h: 1 },
+      { kind: 'fusebox', x: x + 1, y: TOP + 1, w: 1, h: 1 },
+      { kind: 'gen', x: x + 1, y: TOP + 4, w: 2, h: 1 },
+    ];
+  }
   if (c.type === 'ammo') { // 1.32.0 彈藥車廂：三排彈藥架（按 E 拿子彈）、一個木箱（擺法跟裝甲車廂一樣：不擋窗戶、車門）
     return [
       { kind: 'ammo', x: x + 1, y: TOP + 1, w: 2, h: 1 },
@@ -768,12 +811,12 @@ export function turretSpots(lay = LAY0) {
 // 0.99 晚上看得多遠（視野的幾成）：torch 手上拿著火把；掛了瞭望車廂多一點
 // 1.10.0 隧道裡：比晚上暗（瞭望車廂、探照大燈、火把照樣加）
 export function tunnelView(world, torch = false) {
-  const look = layOf(world).cars.some((c) => c.type === 'look') ? CAR_TYPES.look.night : 0;
+  const look = (layOf(world).cars.some((c) => c.type === 'look') ? CAR_TYPES.look.night : 0) + (layOf(world).cars.some((c) => c.type === 'power') ? CAR_TYPES.power.night : 0); // 1.33.0 發電車廂的燈
   const lamp = hasLup(world?.zm?.train?.run, 'lamp') ? LOCO_UPS.lamp.night : 0;
   return Math.min(1, DRIVE_SECS.tunnel.view + (torch ? NIGHT.torch - NIGHT.view : 0) + look + lamp);
 }
 export function nightView(world, torch = false) {
-  const look = layOf(world).cars.some((c) => c.type === 'look') ? CAR_TYPES.look.night : 0;
+  const look = (layOf(world).cars.some((c) => c.type === 'look') ? CAR_TYPES.look.night : 0) + (layOf(world).cars.some((c) => c.type === 'power') ? CAR_TYPES.power.night : 0); // 1.33.0 發電車廂的燈
   const lamp = hasLup(world?.zm?.train?.run, 'lamp') ? LOCO_UPS.lamp.night : 0; // 1.7.0 探照大燈
   return Math.min(1, (torch ? NIGHT.torch : NIGHT.view) + look + lamp);
 }
@@ -803,5 +846,5 @@ export function cleanLups(v) {
 }
 // 燃料上限（煤水車擴充過的多一點）
 export function fuelCap(run) {
-  return ROUTE.fuelCap + (hasLup(run, 'tender') ? LOCO_UPS.tender.cap : 0);
+  return ROUTE.fuelCap + (hasLup(run, 'tender') ? LOCO_UPS.tender.cap : 0) + ((run?.cars ?? []).includes('oil') ? CAR_TYPES.oil.fuel : 0); // 1.33.0 油罐車廂
 }

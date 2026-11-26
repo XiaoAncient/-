@@ -556,7 +556,13 @@ function hitWithBullet(world, b, target) {
   }
   // 霰彈的每顆彈丸只分攤一份基本磨損，不然一發鹿彈會比其他子彈多磨好幾倍
   applyDamage(world, target, dmg, b.pen, headshot, mult, source, def, 1 / (b.pellets || 1), b.shot || 0, b.quiet === true);
+  // 1.33.0 砲塔的燃燒彈：打到的殭屍著火（防火屍不會；Boss 燒得少）
+  if (b.ignite && target.horde && !target.dead && !target.fireImmune) {
+    const I = b.ignite;
+    target.burn = { t: I.t, tick: target.burn?.tick ?? 0, item: null, src: source, dps: I.dps * (target.zboss || target.ot ? I.boss : 1), def: IGNITE_DEF };
+  }
 }
+const IGNITE_DEF = { name: '燃燒彈', rarity: 'common' };
 
 // 1.13.0 火車模式：這一發有沒有秒殺（Boss 不會；霰彈槍同一槍打同一隻只擲一次，照距離）
 export function trainOneShot(world, b, target, def) {

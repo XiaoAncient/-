@@ -1,4 +1,4 @@
-import { WINX } from '../data/train.js';
+import { WINX, TSPEC } from '../data/train.js';
 import { depotAt, MILE_NAMES, BOILER, CABDOOR, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
 import { locoOf, fogLv } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
@@ -476,7 +476,7 @@ export class Hud {
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
     else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固，M 加掛車廂（都用零件）', '#9ad08a', 6); // 0.97；0.98 加掛車廂
     else if (ev.type === 'tammoRack' && ev.id === world.player.id) this.toast(`從彈藥架拿了 ${ev.n} 發${ITEMS[ev.ammo]?.name ?? '子彈'}（這一站不能再拿）`, '#9ad08a', 2.5); // 1.32.0
-    else if (ev.type === 'tammoBoom') this.toast('彈藥車廂被炸到了：彈藥架連環爆！', '#ff7a5a', 3); // 1.32.0
+    else if (ev.type === 'tammoBoom') this.toast(ev.oil ? '油罐車廂被炸到了：燒起來了！' : '彈藥車廂被炸到了：彈藥架連環爆！', '#ff7a5a', 3); // 1.32.0（1.33.0 油罐）
     else if (ev.type === 'tbed' && ev.id === world.player.id) this.toast(`在醫療床上躺了一下：生命 +${ev.n}（這一站不能再躺了）`, '#9ad08a', 3); // 0.99
     else if (ev.type === 'trwd') { // 1.8.0 獎勵關卡
       const d = Object.values(REWARD_STAGE_INFO)[ev.k];
@@ -494,6 +494,7 @@ export class Hud {
     } else if (ev.type === 'tcar') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加掛了${CAR_TYPES[CAR_IDS[ev.k]]?.name ?? '車廂'}：下一段路開始掛在平車前面`, '#9ad08a', 4); // 0.98
     else if (ev.type === 'twinup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}把窗戶升級成${DEPOT.win.names[ev.lv] ?? ''}`, '#9ad08a', 2.5);
     else if (ev.type === 'twinbr' && WINX.kinds[ev.k]) this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}選了窗戶的最後一級：${WINX.names[WINX.kinds[ev.k]]}（鋼板的窗戶按 E 升級）`, '#9ad08a', 3.5); // 1.32.0
+    else if (ev.type === 'ttspec' && TSPEC.kinds[ev.k]) this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}選了砲塔的專精：${TSPEC.names[TSPEC.kinds[ev.k]]}（Lv5 的機槍塔、霰彈塔都會變）`, '#9ad08a', 3.5); // 1.33.0
     else if (ev.type === 'twinx') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}把窗戶升級成${WINX.names[world.zm?.train?.run?.winBr] ?? '最後一級'}`, '#9ad08a', 2.5); // 1.32.0
     else if (ev.type === 'tboilup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加固了鍋爐（第 ${ev.lv} 次）`, '#9ad08a', 2.5);
     else if (ev.type === 'tboom') this.toast('鍋爐爆了！火車動不了了', '#ff5a48', 5);
@@ -1423,7 +1424,7 @@ export function promptText(target, world) {
           : target.act === 'fuel' ? `E　火焰塔加滿燃料：全隊燃料 -${TFLAME.fuel}（現在 ${target.teamFuel}）　${left}`
             : target.tk === 'lamp' ? '探照燈：照到的殭屍走得慢、隱形屍現形，晚上照得到一大塊（不用子彈、不能升級）' // 1.27.0
             : target.act === 'up' ? `E　${name}升到 Lv${target.lv + 1}${target.lv + 1 >= 5 && !flame ? '（最高：打完一箱自己裝下一箱）' : ''}：${target.cost} 個零件${have}　${left}`
-              : `${name} Lv${target.lv}（最高）　${left}${flame ? '（燃料剩一半以下按 E 加滿）' : target.tammo ? '（打完一箱自己裝下一箱）' : '（沒有砲塔彈藥箱）'}`;
+              : `${name} Lv${target.lv}（最高${target.spec ? `・${TSPEC.names[target.spec]}` : ''}）　${left}${flame ? '（燃料剩一半以下按 E 加滿）' : target.tammo ? '（打完一箱自己裝下一箱）' : '（沒有砲塔彈藥箱）'}`; // 1.33.0 專精
     if (target.built) text += target.tk === 'lamp' ? (target.off ? '　B 打開（現在關著）' : '　B 關掉') : target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關；1.27.0 探照燈
     if (target.slot === 1) text = `裝甲車廂：${text}`; // 0.99
   } else if (target.kind === 'tbench') text = 'E　工作台：做近戰武器、繃帶、汽油彈，幫近戰武器加詞條'; // 0.79（0.89 打開製作畫面）

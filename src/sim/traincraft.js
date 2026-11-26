@@ -14,15 +14,15 @@ import { TRAIN_PROPS, CAR_TYPES, layOf } from '../data/train.js';
 import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
+import { workBenches } from './trainloot.js';
 
 const BENCH = TRAIN_PROPS.find((q) => q.kind === 'bench');
 const BENCH_REACH = 2.2; // 離工作台幾格內才做得了東西（按 E 的時候是站在旁邊，做的時候走開了就不行）
 
-export function nearBench(p) {
-  if (!BENCH || !p) return false;
-  const cx = Math.max(BENCH.x, Math.min(BENCH.x + BENCH.w, p.x));
-  const cy = Math.max(BENCH.y, Math.min(BENCH.y + BENCH.h, p.y));
-  return Math.hypot(p.x - cx, p.y - cy) <= BENCH_REACH;
+export function nearBench(p, world = null) {
+  if (!p) return false;
+  const near = (q) => Math.hypot(p.x - Math.max(q.x, Math.min(q.x + q.w, p.x)), p.y - Math.max(q.y, Math.min(q.y + q.h, p.y))) <= BENCH_REACH;
+  return (Boolean(BENCH) && near(BENCH)) || (world ? workBenches(world).some(near) : false); // 1.33.0 工作車廂的工作台也算
 }
 
 // 背包裡有幾塊乾淨的布
@@ -117,7 +117,7 @@ export function trainCraftItem(world, id, r) {
   const rec = Number.isInteger(r) ? RECIPES[r] : null;
   if (!u || !rec) return false;
   const { T, p, say } = u;
-  if (!nearBench(p)) return say('要站在工作台（生活車廂的長桌）旁邊才做得了'), false;
+  if (!nearBench(p, world)) return say('要站在工作台（生活車廂的長桌、工作車廂）旁邊才做得了'), false;
   const lock = recipeLock(world, rec);
   if (lock) return say(lock), false;
   const need = recipeNeed(world, rec);
@@ -176,7 +176,7 @@ export function trainAffix(world, id, k, off = false) {
   const key = Number.isInteger(k) ? TAFFIX_KEYS[k] : null;
   if (!u || !key) return false;
   const { T, p, say } = u;
-  if (!nearBench(p)) return say('要站在工作台（生活車廂的長桌）旁邊才改得了'), false;
+  if (!nearBench(p, world)) return say('要站在工作台（生活車廂的長桌、工作車廂）旁邊才改得了'), false;
   const m = p.melee;
   if (!m || !MELEE[m.id]) return say('手上沒有近戰武器'), false;
   const list = m.aff ?? [];

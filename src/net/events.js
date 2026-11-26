@@ -49,7 +49,8 @@ const S = {
   tfix: { id: 'id', hp: 'unit' }, // 0.96 有人修鍋爐
   tdepot: {}, // 0.97 到了機廠（鍋爐修好、木板補滿）
   twinup: { id: 'id', wi: 'n', lv: 'n' }, // 0.97 誰把哪一扇窗戶升到第幾級
-  twinbr: { id: 'id', k: 'n' }, // 1.32.0 誰選了窗戶的最後一級（WINX.kinds 的第幾種）
+  twinbr: { id: 'id', k: 'n' },
+  ttspec: { id: 'id', k: 'n' }, // 1.33.0 誰選了砲塔的專精（TSPEC.kinds 的第幾種） // 1.32.0 誰選了窗戶的最後一級（WINX.kinds 的第幾種）
   twinx: { id: 'id', wi: 'n' }, // 1.32.0 誰把哪一扇窗戶升到最後一級
   twinzap: { x: 'pos', y: 'pos' }, // 1.32.0 電網電到拆窗戶的殭屍
   tboilup: { id: 'id', lv: 'n' }, // 0.97 誰加固了鍋爐（第幾次）
@@ -61,7 +62,7 @@ const S = {
   tpay: { id: 'id', n: 'n', k: 'n', t: 'n' }, // 1.3.0 房長花里程：出發的時候加掛（k 0，t 車廂的第幾種）、升級（k 1，t 0 生活車廂、1 平車）
   tbed: { id: 'id', n: 'n' }, // 0.99 在醫療床上躺了一下（回了幾點生命）
   tammoRack: { id: 'id', n: 'n', ammo: 'item' }, // 1.32.0 從彈藥架拿了幾發什麼子彈
-  tammoBoom: { x: 'pos', y: 'pos' }, // 1.32.0 彈藥車廂被炸到，連環爆
+  tammoBoom: { x: 'pos', y: 'pos', oil: 'bool' }, // 1.32.0 彈藥車廂被炸到，連環爆
   // 0.94 火車模式的乘客：喊救命、被咬、帶走了、在等、上車了、下車了、死了、留在上一站、醫生看病
   tpasscry: { id: 'id', x: 'pos', y: 'pos' },
   tpasshurt: { id: 'id', x: 'pos', y: 'pos' },

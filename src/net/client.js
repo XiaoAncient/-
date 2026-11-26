@@ -1,6 +1,6 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
-import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX } from '../data/train.js';
+import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX, TSPEC } from '../data/train.js';
 import { START_EVENT, START_BONUS, TRAIN_EVENTS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
 import { BREAKER } from '../sim/power.js';
@@ -582,6 +582,7 @@ function applyZombies(world, z) {
       T.run.winLv = (Array.isArray(uv[1]) ? uv[1] : []).slice(0, 24).map((v) => Math.max(0, Math.min(DEPOT.win.tear.length - 1, int(v, 0))));
       T.run.winX = (Array.isArray(uv[2]) ? uv[2] : []).slice(0, 24).map((v) => (v === 1 ? 1 : 0)); // 1.32.0 窗戶的最後一級
       T.run.winBr = WINX.kinds[int(uv[3], -1)] ?? null;
+      T.run.tspec = TSPEC.kinds[int(uv[4], -1)] ?? null; // 1.33.0 砲塔的專精
     }
     if (Number.isFinite(z.tn[18])) T.run.boiler = Math.max(0, Math.min(boilerMax(T.run), Math.round(z.tn[18])));
     // 0.98 加掛的車廂（這一個世界的火車 T.lay 不變：剛買的下一段路才掛上）
@@ -1232,6 +1233,11 @@ export class NetClient {
   }
 
   // 0.98 機廠：加掛第 k 種車廂
+  // 1.33.0 機廠：砲塔的專精選哪一種
+  sendTspec(k) {
+    if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(k)) this.ws.send(JSON.stringify({ t: 'tspec', k }));
+  }
+
   // 1.32.0 機廠：窗戶的最後一級選哪一種
   sendWinBr(k) {
     if (this.ws && this.ws.readyState === 1 && this.world && Number.isInteger(k)) this.ws.send(JSON.stringify({ t: 'winbr', k }));

@@ -3586,7 +3586,8 @@ export class Renderer {
     const lv = turretLevel(k);
     ctx.fillStyle = '#0c0c0e';
     ctx.fillRect(-lv * 1.5 - 1, 12, lv * 3 + 1, 4);
-    ctx.fillStyle = '#e8c84a';
+    const sp = k.train && lv >= 5 && (k.kind === 'mg' || k.kind === 'shot') ? this.world.zm?.train?.run?.tspec : null; // 1.33.0 專精：等級的點換顏色（穿甲銀、速射藍、燃燒橘）
+    ctx.fillStyle = { ap: '#e6ecf4', rapid: '#7ad0ff', fire: '#ff8a3a' }[sp] ?? '#e8c84a';
     for (let i = 0; i < lv; i++) ctx.fillRect(-lv * 1.5 + i * 3, 13, 2, 2);
     if (k.broken) {
       ctx.strokeStyle = `rgba(255,70,50,${(0.35 + 0.4 * (0.5 + 0.5 * Math.sin(this.frame * 0.15))).toFixed(3)})`;

@@ -6,6 +6,7 @@
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
 import { FOG, fogLv } from '../data/trainmeta.js';
+import { xcarProps } from '../data/train.js';
 import { fuelCap, segOf, ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf, STEEL, TVAL, trainDoors } from '../data/train.js';
 import { B } from './tiles.js';
 const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
@@ -69,8 +70,13 @@ export function boxLooksEmpty(world, c) {
 
 // 工作台的格子（生活車廂的長桌）
 const BENCH = TRAIN_PROPS.find((p) => p.kind === 'bench');
-export function isBench(x, y) {
-  return Boolean(BENCH) && x >= BENCH.x && x < BENCH.x + BENCH.w && y >= BENCH.y && y < BENCH.y + BENCH.h;
+export function isBench(x, y, world = null) {
+  const at = (q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h;
+  return (Boolean(BENCH) && at(BENCH)) || (world ? workBenches(world).some(at) : false); // 1.33.0 工作車廂的工作台
+}
+// 1.33.0 工作車廂的工作台（這一個世界的火車）
+export function workBenches(world) {
+  return layOf(world).cars.filter((c) => c.type === 'work').flatMap((c) => xcarProps(c).filter((p) => p.kind === 'bench'));
 }
 
 // 到站的時候（zombies.js 的 trainState）

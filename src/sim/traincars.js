@@ -3,7 +3,7 @@
 //   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
 //   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
 //     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
-import { WINX, carOpen } from '../data/train.js';
+import { WINX, carOpen, TSPEC } from '../data/train.js';
 import { ammoCard, addStack } from './trainrun.js';
 import { depotAt, XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars, LOCO_UPS, LOCO_UP_IDS, TRAIN_PROPS, TBOX } from '../data/train.js';
 import { addContainer } from './containers.js';
@@ -41,6 +41,20 @@ export function depotWinBr(world, id, k) {
   if ((T.run.seg ?? 1) < WINX.seg || T.run.winBr) return false;
   T.run.winBr = br;
   world.events.push({ type: 'twinbr', id, k });
+  return true;
+}
+
+// 1.33.0 機廠：砲塔 Lv5 的專精選哪一種（TSPEC.kinds 的第 k 種；整列火車都一樣，這一趟不能換；第二段的機廠開始，TSPEC.cost 個零件）。不合規矩的不理
+export function depotTspec(world, id, k) {
+  const T = world.zm?.train;
+  const sp = Number.isInteger(k) ? TSPEC.kinds[k] : undefined;
+  if (!T || world.zm.over || !sp || !depotAt(T.station) || T.phase !== 'route') return false;
+  const p = world.players.find((q) => q.id === id);
+  if (!p || p.dead || p.result) return false;
+  if ((T.run.seg ?? 1) < TSPEC.seg || T.run.tspec || (T.run.parts ?? 0) < TSPEC.cost) return false;
+  T.run.parts -= TSPEC.cost;
+  T.run.tspec = sp;
+  world.events.push({ type: 'ttspec', id, k });
   return true;
 }
 

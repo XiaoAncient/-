@@ -2017,6 +2017,45 @@ function shelfArt(b, x, y, w) {
   }
 }
 
+// 1.33.0 工作車廂的工作台（跟生活車廂的長桌一樣：桌面、虎鉗、工具箱）
+function workBenchArt(b, x, y, w) {
+  b.rectA(x + 3, y + 4, w * T16 - 2, 12, '#000000', 0.4);
+  b.rect(x, y + 1, w * T16, 14, OUT);
+  b.bevel(x + 1, y + 2, w * T16 - 2, 12, ramp('#7a5a3a', 6, 0.6, 0.3), 3);
+  b.rect(x + 3, y + 4, 6, 5, OUT);
+  b.bevel(x + 4, y + 5, 4, 3, STEEL, 3);
+  b.bar(x + 12, y + 6, x + 19, y + 10, 2, WOOD);
+  b.rect(x + 22, y + 4, 8, 7, OUT);
+  b.bevel(x + 23, y + 5, 6, 5, ramp('#8a2a22', 5), 2);
+}
+// 1.33.0 油罐：橫放的大油罐（深灰、兩道箍）
+function tankArt(b, x, y, w) {
+  const W = w * T16;
+  b.rectA(x + 3, y + 4, W - 2, 12, '#000000', 0.4);
+  b.rect(x, y + 1, W, 14, OUT);
+  b.bevel(x + 1, y + 2, W - 2, 12, ramp('#4a5058', 6, 0.7, 0.35), 4);
+  for (const k of [0.25, 0.75]) b.rect(x + Math.round(W * k), y + 2, 2, 12, '#2a2e34');
+  b.rect(x + Math.round(W / 2) - 2, y + 3, 4, 3, '#c89030'); // 黃色的蓋子
+}
+// 1.33.0 發電機：綠色的機身、散熱片、紅色的燈
+function genArt(b, x, y, w) {
+  const W = w * T16;
+  b.rectA(x + 3, y + 4, W - 2, 12, '#000000', 0.4);
+  b.rect(x, y + 1, W, 14, OUT);
+  b.bevel(x + 1, y + 2, W - 2, 12, ramp('#4e6a3e', 6, 0.7, 0.35), 3);
+  for (let k = x + 4; k < x + W - 6; k += 3) b.rect(k, y + 4, 1, 8, '#2e3e24');
+  b.set(x + W - 4, y + 4, '#ff5040');
+  b.set(x + W - 4, y + 7, '#60e060');
+}
+// 1.33.0 配電箱
+function fuseboxArt(b, x, y) {
+  b.rect(x + 3, y + 2, 10, 12, OUT);
+  b.bevel(x + 4, y + 3, 8, 10, ramp('#8a8e94', 5, 0.7, 0.3), 2);
+  b.rect(x + 6, y + 5, 4, 1, '#2a2a2a');
+  b.rect(x + 6, y + 8, 4, 1, '#2a2a2a');
+  b.set(x + 10, y + 11, '#ffd23a');
+}
+
 function xcarArt(b, c) {
   const x0 = lx(c.x0);
   const x1 = lx(c.x1 + 1);
@@ -2035,6 +2074,11 @@ function xcarArt(b, c) {
     else if (p.kind === 'ladder') ladderArt(b, x, y);
     else if (p.kind === 'maptable') mapTableArt(b, x, y, p.w);
     else if (p.kind === 'ammo') ammoArt(b, x, y, p.w);
+    else if (p.kind === 'bench') workBenchArt(b, x, y, p.w); // 1.33.0 工作車廂
+    else if (p.kind === 'tank') tankArt(b, x, y, p.w); // 1.33.0 油罐車廂
+    else if (p.kind === 'barrel') barrel(b, x + 8, y + 8, 6, ramp('#3a3e44', 5));
+    else if (p.kind === 'gen') genArt(b, x, y, p.w); // 1.33.0 發電車廂
+    else if (p.kind === 'fusebox') fuseboxArt(b, x, y);
   }
   if (c.type === 'armor') turretMount(b, lx(c.x0 + 6) + 8, CY); // 0.99 車廂中間的砲塔座
   else {
@@ -2053,6 +2097,13 @@ function xcarArt(b, c) {
     b.rect(cx - 3, y + 2, 7, 3, '#c8443a');
   }
   if (c.type === 'armor') for (const y of [TY + 7, TY + 88]) for (let x = x0 + 6; x < x1 - 4; x += 8) b.set(x, y, STEEL[5]); // 0.99 鉚釘
+  if (c.type === 'oil') for (const y of [TY + 5, TY + 86]) { // 1.33.0 油罐車廂：外牆上一條黑黃的警告條
+    for (let x = lx(c.x0 + 7); x < lx(c.x0 + 10); x++) b.rect(x, y, 1, 5, Math.floor((x - y) / 3) % 2 ? '#1a1610' : '#e0b020');
+  }
+  if (c.type === 'power') for (const y of [TY + 4, TY + 84]) { // 1.33.0 發電車廂：外牆上黃色的閃電
+    const cx = lx(c.x0 + 8) + 8;
+    for (const [dx, dy] of [[1, 0], [0, 1], [0, 2], [-1, 3], [0, 3], [1, 3], [0, 4], [-1, 5], [-1, 6]]) b.set(cx + dx, y + dy, '#ffd23a');
+  }
   if (c.type === 'ammo') for (const y of [TY + 4, TY + 84]) { // 1.32.0 彈藥車廂：外牆上的危險標誌（橘色菱形、黑色的驚嘆號）
     const cx = lx(c.x0 + 8) + 8;
     for (let d = 0; d <= 4; d++) b.rect(cx - d, y + d, d * 2 + 1, 1, '#e8902a');

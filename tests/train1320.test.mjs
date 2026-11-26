@@ -124,7 +124,7 @@ test('電網：拆窗戶的殭屍每 2.5 秒被電一下、停住；尖刺窗：
 });
 
 test('彈藥車廂：第二段的機廠才買得到（出發、事件不會給第一段的）；彈藥架每一站每個人一次；到站多一箱；每一座砲塔都自己裝', () => {
-  assert.equal(CAR_IDS.at(-1), 'ammo', '新的加在後面');
+  assert.equal(CAR_IDS.indexOf('ammo'), 4, '新的加在後面（原本的四種後面）');
   assert.equal(carOpen({ seg: 1 }, 'ammo'), false);
   assert.equal(carOpen({ seg: 2 }, 'ammo'), true);
   assert.equal(carOpen({ seg: 1 }, 'med'), true);
