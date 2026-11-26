@@ -771,6 +771,14 @@ export function placeAt(world, p, at) {
 
 // 0.78 換世界：站 → 開車（還在這一欄，run.drive 是要開去哪裡）；開車 → 下一站（nextRun）
 export function nextWorldRun(world) {
+  const out = nextWorldRun0(world);
+  // 1.31.2 審查：驅屍汽笛、蒸汽噴口還要等幾秒，帶到下一個世界（以前一換世界就好了：60 秒的冷卻變成每一站都能拉一次）
+  const T = world.zm.train;
+  out.locoCd = [T.hornAt, T.ventAt].map((at) => Math.round(Math.max(0, (at ?? 0) - world.time) * 10) / 10);
+  return out;
+}
+
+function nextWorldRun0(world) {
   const T = world.zm.train;
   if (T.run.drive) return { ...nextRun(world), leg: legNames(world) }; // 1.12.0 撐過這一段路的人（到站選獎勵）
   const o = nextChoices(T.run).find((q) => q.node === T.next) ?? nextChoices(T.run)[0];

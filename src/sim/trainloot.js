@@ -40,6 +40,16 @@ export function lootBoxes(world) {
   return world.zm?.train?.lootMap?.boxes ?? [];
 }
 
+// 1.31.2 審查：殘骸關著門的車廂（rust）裡面。外面晃的殭屍不放在裡面、不往裡面的箱子走（門關著出不來、進不去：
+//   以前一半的車廂裡關著殭屍，有的是警報屍，開槍吵醒了在車廂裡叫、打不到）；躲在車廂裡的只有 traps 那幾節
+function inWreckCar(world, x, y) {
+  for (const b of world.zm.train.lootMap?.buildings ?? []) if (b.mat === 'rust' && x >= b.x0 && x < b.x1 + 1 && y >= b.y0 && y < b.y1 + 1) return true;
+  return false;
+}
+function openBoxes(world) {
+  return lootBoxes(world).filter(([x, y]) => !inWreckCar(world, x + 0.5, y + 0.5));
+}
+
 // 1.16.0 天賦「搜刮」的最終升級（眼尖）：空的箱子（搜刮站、車站地上的箱子；雜物箱、置物櫃不算）的編號
 export function emptyBoxIds(world) {
   const boxes = lootBoxes(world);
@@ -184,7 +194,7 @@ function placeRoamers(world) {
   const per = (1 + 0.25 * (Math.max(2, live.length) - 2)) * (fogLv(zm.train.run) >= 1 ? FOG.count : 1) * segOf(zm.train.run).drive; // 1.2.0 霧濃度 1 級起多一成；1.4.0 第二、三段多一點
   const n = Math.round(zm.rng.int(BLIND.roam[size][0], BLIND.roam[size][1]) * per);
   const alarms = BLIND.alarm[size];
-  const boxes = lootBoxes(world);
+  const boxes = openBoxes(world);
   for (let i = 0; i < alarms + n; i++) {
     const at = roamSpot(world, boxes);
     const w = at && nearestWindow(world, at.x, at.y);
@@ -226,7 +236,7 @@ function roamSpot(world, boxes) {
       x = rng.range(2, world.map.w - 2);
       y = rng.range(2, world.map.h - 2);
     }
-    if (world.map.getBlock(Math.floor(x), Math.floor(y)) !== 0) continue;
+    if (world.map.getBlock(Math.floor(x), Math.floor(y)) !== 0 || inWreckCar(world, x, y)) continue;
     if (Math.hypot(x - LOOT_DOOR.x, y - LOOT_DOOR.y) < 14 || (y > TOP - 3 && y < TOP + 9)) continue;
     if (world.players.some((p) => Math.hypot(p.x - x, p.y - y) < 12)) continue;
     return { x, y };
@@ -264,7 +274,7 @@ function spawnLooter(world, to = null) {
   const e = spawnHordeAt(world, pickType(zm.rng, zm.round, live.length >= 2), w, x, y);
   e.noDoors = true; // 0.84 審查：關著的車門擋得住（開著才進得來）
   if (!T.loot?.horde) {
-    const boxes = lootBoxes(world);
+    const boxes = openBoxes(world);
     const b = to ?? (boxes.length ? boxes[zm.rng.int(0, boxes.length - 1)].map((v, i) => (i < 2 ? v + 0.5 : v)) : null);
     const gx = to ? to.x : b ? b[0] : x;
     const gy = to ? to.y : b ? b[1] : y;

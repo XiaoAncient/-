@@ -30,8 +30,8 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN } from '../data/train.js';
-import { cabTools, hornUse, ventUse, hornWait, ventWait } from './trainloco.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT } from '../data/train.js';
+import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
@@ -404,6 +404,10 @@ export function setupZombies(world, gen = null, run = null) {
   };
   if (train) placeTrainTurret(world, world.zm.train.run.turret); // 0.80 平車上的砲塔（跟著火車走）
   if (train) placeTrainTurret(world, world.zm.train.run.turret2, 1); // 0.99 裝甲車廂的砲塔（沒掛裝甲車廂：放不了）
+  if (train && Array.isArray(run?.locoCd)) { // 1.31.2 審查：驅屍汽笛、蒸汽噴口的冷卻接著算（房主換世界的時候帶過來；加入的人看快照）
+    world.zm.train.hornAt = world.time + Math.max(0, Math.min(THORN.cd, Number(run.locoCd[0]) || 0));
+    world.zm.train.ventAt = world.time + Math.max(0, Math.min(TVENT.cd, Number(run.locoCd[1]) || 0));
+  }
   if (train && world.zm.train.exit) world.map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR); // 1.12.0 精英站、終點站：生活車廂的門打得開（房主、加入的人都在這裡放：打完一段才加入的也一樣）
   if (!train) world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
   else if (world.zm.train.phase === 'drive') {
@@ -3127,7 +3131,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => x === Math.floor(s.x) && y === Math.floor(s.y)) : -1;
   if (slot >= 0) { // 0.80 平車的砲塔座（0.99 裝甲車廂的是第 1 座）
     const k = trainTurret(world, slot);
-    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, fuel: k?.fuel ?? 0, teamFuel: zm.train.run.fuel ?? 0 }; // 1.26.0 火焰塔的燃料、全隊的燃料
+    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, fuel: k?.fuel ?? 0, teamFuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10 }; // 1.26.0 火焰塔的燃料、全隊的燃料
   }
   if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床
@@ -3150,8 +3154,8 @@ export function zombieTargetAt(world, p, x, y, b) {
   if (zm?.train) {
     // 1.28.0 駕駛室牆上的驅屍汽笛拉繩、蒸汽閥門（機廠裝了才有）
     const C = cabTools(world);
-    if (x === C.horn.x && y === C.horn.y && hasLup(zm.train.run, 'horn')) return { kind: 'thorn', x, y, wait: hornWait(world) };
-    if (x === C.vent.x && y === C.vent.y && hasLup(zm.train.run, 'vent')) return { kind: 'tvent', x, y, wait: ventWait(world), fuel: zm.train.run.fuel ?? 0 };
+    if (x === C.horn.x && y === C.horn.y && hasLup(zm.train.run, 'horn')) return { kind: 'thorn', x, y, wait: hornWait(world), calm: hornCalm(world) }; // 1.31.2 審查：屍潮還沒來拉不了
+    if (x === C.vent.x && y === C.vent.y && hasLup(zm.train.run, 'vent')) return { kind: 'tvent', x, y, wait: ventWait(world), fuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10 }; // 1.31.2 審查：開車的時候房主那邊是一直在扣的原始數字（4.7382…）
   }
   if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) && !locoOf(zm.train.run).plow }; // 0.78 火車模式：換檔的拉桿（1.1.0 破障車頭：屍潮也能換）
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) {

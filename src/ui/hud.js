@@ -1381,7 +1381,7 @@ export function promptText(target, world) {
       : target.s === 'follow' ? `E　換你帶${d.name}走`
         : `E　帶${d.name}走：坐 ${n} 站（在車上：${d.help}；下車給：${d.giveText}）`;
   } else if (target.kind === 'thorn') { // 1.28.0 驅屍汽笛
-    text = target.wait > 0 ? `驅屍汽笛：還要等 ${Math.ceil(target.wait)} 秒` : `E　拉驅屍汽笛：窗外的殭屍嚇跑 ${THORN.t} 秒（但會引來更多殭屍）`;
+    text = target.wait > 0 ? `驅屍汽笛：還要等 ${Math.ceil(target.wait)} 秒` : target.calm ? '驅屍汽笛：外面的殭屍還沒圍過來（現在拉只會把牠們叫過來）' : `E　拉驅屍汽笛：窗外的殭屍嚇跑 ${THORN.t} 秒（但會引來更多殭屍）`;
   } else if (target.kind === 'tvent') { // 1.28.0 蒸汽噴口
     text = target.wait > 0 ? `蒸汽噴口：還要等 ${Math.ceil(target.wait)} 秒` : target.fuel < TVENT.fuel ? `蒸汽噴口：燃料不夠（噴一次要 ${TVENT.fuel}）` : `E　開蒸汽閥：燙傷煤水車、駕駛室、車頭附近的殭屍（全隊燃料 -${TVENT.fuel}，現在 ${target.fuel}）`;
   } else if (target.kind === 'tlever') { // 0.78 火車模式：換檔的拉桿

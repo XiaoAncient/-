@@ -28,6 +28,13 @@ export function ventWait(world) {
   return Math.max(0, (world.zm?.train?.ventAt ?? 0) - world.time);
 }
 
+// 1.31.2 審查：搜刮站、車站下車搜的時候（屍潮還沒來）外面的殭屍都看不到人、不會拆窗戶，汽笛嚇不到誰，
+//   只會引來更多（槍聲那樣）、吵醒警報屍（屍潮 20 秒後就來）：這時候拉不了
+export function hornCalm(world) {
+  const L = world.zm?.train?.loot;
+  return Boolean(L && !L.horde);
+}
+
 const notice = (world, p, text) => world.events.push({ type: 'notice', id: p.id, text });
 
 export function hornUse(world, p) {
@@ -35,18 +42,21 @@ export function hornUse(world, p) {
   const T = zm?.train;
   if (!T || !hasLup(T.run, 'horn')) return false;
   if (hornWait(world) > 0) return notice(world, p, `驅屍汽笛還要等 ${Math.ceil(hornWait(world))} 秒`), false;
+  if (hornCalm(world)) return notice(world, p, '外面的殭屍還沒圍過來：現在拉汽笛只會把牠們叫過來'), false;
   T.hornAt = world.time + THORN.cd;
   let n = 0;
   for (const e of world.entities) {
     if (!e.horde || e.dead || e.despawn || e.zboss || e.ot) continue;
     if (e.zstate !== 'out' && e.zstate !== 'tear') continue; // 窗外的（走過來、正在拆窗戶的）
+    const w = zm.windows[e.win];
+    if (!w || Math.hypot(e.x - w.ax, e.y - w.ay) > THORN.near) continue; // 1.31.2 審查：還在遠處走過來的不算（以前整張地圖的都算進「嚇跑了幾隻」）
     e.fleeUntil = world.time + THORN.t;
     e.bite = null;
     n++;
   }
   const at = cabTools(world).horn;
   emitNoise(world, at.x + 0.5, at.y + 0.5, THORN.noise, 'gun', p.id); // 很大聲：遠處的也聽得到
-  if (T.phase === 'fight' && zm.state === 'active') zm.toSpawn += THORN.more; // 會引來遠處的
+  if (T.phase === 'fight' && zm.state === 'active' && !T.fight?.raid) zm.toSpawn += THORN.more; // 會引來遠處的（1.31.2 審查：人類敵人那一場不出殭屍，也不多）
   world.events.push({ type: 'thorn', by: p.id, n, x: at.x + 0.5, y: at.y + 0.5 });
   return true;
 }
