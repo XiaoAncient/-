@@ -231,7 +231,7 @@ export const SWITCH = { parts: 15, cost: 2 };
 //   守住了：零件 parts 個（一般的站 8～12）、一定有一箱砲塔彈藥、每個人一定有第三個（稀有）選項
 //   0.83 終點站（這一段的 Boss 站）：最後一波多一隻大 Boss（巨屍、縫合怪、焚化爐屍、瘋院長），生命是那一波殭屍的 endHpMul 倍
 // 0.84 夜晚（第 7 批）：每三站天黑一次（第 2、5、8 欄；終點站不算）：看得到的範圍剩 view 倍、屍群多 count 倍（開車的那一段也是晚上）
-export const NIGHT = { every: 3, at: 2, view: 0.6, count: 1.2, torch: 0.85 }; // 0.89 torch：手上拿著火把看得到的範圍
+export const NIGHT = { every: 3, at: 2, view: 0.6, count: 1.2, torch: 0.95 }; // 0.89 torch：手上拿著火把看得到的範圍（1.31.3 使用者：晚上像停電回合，火把加遠一點 0.85 → 0.95）
 // 1.2.0 fog：霧濃度（9 級起每兩欄一個晚上：第 1、3、5、7 欄）
 export function isNight(col, type, fog = 0) {
   if (fog >= 9) return col % FOG.nightEvery === 1 && type !== 'end';
@@ -598,7 +598,8 @@ export function maxCars(run) {
 export const CAR_TYPES = {
   store: { name: '倉庫車廂', cost: 30, slots: 24, desc: '全隊共用的置物櫃（24 格：槍、藥、材料都放得下），換站不會丟' },
   med: { name: '醫療車廂', cost: 35, heal: 0.2, cloth: 1, desc: '兩張醫療床：每一站每個人可以躺一次，回兩成生命；工作台的簡易繃帶少用一塊布' },
-  look: { name: '瞭望車廂', cost: 25, night: 0.15, desc: '車頂的瞭望台：路線圖上看得到前面兩欄哪一站有人躲著、精英是哪一種 Boss、搜刮站是哪一種；晚上看得遠一點' },
+  look: { name: '瞭望車廂', cost: 25, night: 0.25, // 1.31.3 使用者：晚上加遠一點 0.15 → 0.25
+    desc: '車頂的瞭望台：路線圖上看得到前面兩欄哪一站有人躲著、精英是哪一種 Boss、搜刮站是哪一種；晚上看得遠一點' },
   armor: { name: '裝甲車廂', cost: 45, desc: '鐵皮車廂：兩扇窗直接是鋼板；車廂中間多一個砲塔座（蓋砲塔、升級跟平車的一樣）' },
 };
 export const CAR_IDS = Object.keys(CAR_TYPES); // 連線送的是第幾個（新的加在後面）

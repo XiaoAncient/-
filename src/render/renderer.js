@@ -7,6 +7,7 @@ import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIV
 import { cabTools } from '../sim/trainloco.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
+import { trainDay, hiddenRects } from '../sim/trainsight.js';
 import { locoOf } from '../data/trainmeta.js';
 
 // 紅外線停在哪些格子上：擋子彈的（沙袋除外：子彈會從自己的沙袋上面飛過去）
@@ -45,6 +46,9 @@ import { stimMul } from '../sim/stims.js';
 import { zoneOf, inSewer } from '../sim/zones.js';
 import { lightOf, lightFx } from '../sim/light.js';
 import { sewerView } from '../sim/power.js';
+
+// 1.31.3 火車模式白天看不到的室內：蓋這個顏色（幾乎全黑）
+const DAY_INDOOR = 'rgba(4, 4, 8, 0.93)';
 
 const CHUNK = 32; // 地面與牆每 32×32 格快取成一張圖
 const TAU = Math.PI * 2;
@@ -212,6 +216,12 @@ export class Renderer {
   isVisible(x, y, own = false) {
     const v = this.view;
     if (!v) return false;
+    if (v.day) {
+      // 1.31.3 火車模式的白天：外面全亮，別的室內看不到（煙照樣擋）
+      if (v.day.some((r) => x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1)) return false;
+      const sm = this.world.smokes;
+      return !(sm && sm.length && Math.hypot(x - v.px, y - v.py) > VISION.nearRadius && smokeBlocks(this.world, v.px, v.py, x, y));
+    }
     const mine = inViewShape(v.px, v.py, v.pa, v.half, v.range, VISION.nearRadius, x, y) && pointInPolygon(v.vis.points, v.vis.count, x, y);
     if (!mine && (own || !this.litByMate(x, y))) return false;
     // 煙後面、煙裡面：看不到（貼身的除外）
@@ -619,7 +629,9 @@ export class Renderer {
     this.stats.rays = vis.count;
     const sx = px * TILE - ox;
     const sy = py * TILE - oy;
-    this.view = { px, py, pa, half, range, vis };
+    // 1.31.3 火車模式的白天：沒有扇形，外面全亮；day 是看不到的室內（不是自己那一間）
+    const day = !open && trainDay(world) ? hiddenRects(world, px, py) : null;
+    this.view = { px, py, pa, half, range, vis, day };
     this.lamps = this.mateLamps(px, py); // 下水道（0.63）：隊友的燈
 
     // 3) 其他角色與彈道：只畫在「看得到」的範圍內，視野外的人直接消失
@@ -640,10 +652,18 @@ export class Renderer {
     ctx.save();
     // 中間出錯（例如收到壞掉的資料）也一定要還原裁切，不然之後每一幀都畫壞
     try {
-      this.polygonPath(ctx, vis, ox, oy);
-      ctx.clip();
-      this.viewShapePath(ctx, sx, sy, pa, half, range, VISION.nearRadius);
-      ctx.clip();
+      if (day) {
+        // 1.31.3 白天：整個畫面，挖掉看不到的室內
+        ctx.beginPath();
+        ctx.rect(0, 0, VIEW_W, VIEW_H);
+        for (const r of day) ctx.rect(r.x0 * TILE - ox, r.y0 * TILE - oy, (r.x1 - r.x0) * TILE, (r.y1 - r.y0) * TILE);
+        ctx.clip('evenodd');
+      } else {
+        this.polygonPath(ctx, vis, ox, oy);
+        ctx.clip();
+        this.viewShapePath(ctx, sx, sy, pa, half, range, VISION.nearRadius);
+        ctx.clip();
+      }
       for (const e of npcs) if (e.dead && !e.bagged) this.drawDead(e, lookOf(e, this.world), ox, oy); // 0.75 裝進屍袋的不畫
       for (const c of world.containers) {
         if (c.kind === 'pile') ctx.drawImage(this.sprites.sack, Math.round(c.x * TILE - ox) - 6, Math.round(c.y * TILE - oy) - 6);
@@ -1246,7 +1266,7 @@ export class Renderer {
     const zm = this.world.zm;
     if (zm?.dark > 0) return 'rgba(2, 2, 5, 0.95)';
     if (inTunnel(zm?.train)) return 'rgba(3, 3, 4, 0.95)'; // 1.10.0 隧道：幾乎全黑
-    if (zm?.train?.station?.night) return 'rgba(2, 3, 9, 0.92)'; // 0.84 火車模式的晚上：很深的藍黑
+    if (zm?.train?.station?.night) return 'rgba(2, 2, 5, 0.95)'; // 0.84 火車模式的晚上（1.31.3 使用者：跟停電回合一樣幾乎全黑；之前 0.92 很深的藍黑）
     if (zm?.state === 'active' && zm.sp === 'fog') return 'rgba(118, 124, 130, 0.93)';
     if (this.world.hs) return LIGHT.heistOutside;
     return LIGHT.outside;
@@ -1812,6 +1832,13 @@ export class Renderer {
     const sy = py * TILE - oy;
     d.globalCompositeOperation = 'source-over';
     d.clearRect(0, 0, VIEW_W, VIEW_H);
+    const day = this.view?.day;
+    if (day) {
+      // 1.31.3 火車模式的白天：只有看不到的室內是暗的（看得到屋頂的牆，看不到裡面）
+      d.fillStyle = DAY_INDOOR;
+      for (const r of day) d.fillRect(r.x0 * TILE - ox, r.y0 * TILE - oy, (r.x1 - r.x0) * TILE, (r.y1 - r.y0) * TILE);
+      return;
+    }
     d.fillStyle = this.world.safehouse ? 'rgba(24, 14, 6, 0.42)' : this.outsideColor();
     d.fillRect(0, 0, VIEW_W, VIEW_H);
 

@@ -26,6 +26,7 @@ import { ALARM_WHY } from '../sim/stealth.js';
 import { BAG_KINDS, CLASS_IDS, HOLD_KINDS, DEPLOYS } from '../data/heist.js';
 import { TM, CAR_IDS, LOCO_UP_IDS, RAID_KINDS, TKINDS, TSPIKE } from '../data/train.js';
 import { leftBehind, inTrain, doorStation, emptyBoxIds } from '../sim/trainloot.js';
+import { trainDay, daySend } from '../sim/trainsight.js';
 import { trainBuy, trainSell } from '../sim/traintrade.js';
 import { depotCar, depotLup } from '../sim/traincars.js';
 import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
@@ -784,7 +785,8 @@ export class GameHost {
   shownTo(sess, p, e) {
     const t = this.world.time;
     sess.seen ??= new Map();
-    if ((e.marked && !e.dead) || this.canShow(p, e) || this.teamSees(p, e)) { // 0.72：被標記的敵人全隊都看得到（隔著牆）
+    // 1.31.3 火車模式的白天：外面全亮（隔著牆也看得到）、自己那一間室內也是（sim/trainsight.js；只送畫面附近的）
+    if ((e.marked && !e.dead) || this.canShow(p, e) || this.teamSees(p, e) || (this.day && daySend(this.world, p, e))) { // 0.72：被標記的敵人全隊都看得到（隔著牆）
       sess.seen.set(e.id, t);
       return true;
     }
@@ -833,6 +835,7 @@ export class GameHost {
     // 大樓（市區）：只送同一個 zone（同一層、同樣在外面）的東西
     const vz = view ? zoneOf(world, cx, cy) : 0;
     const near = (x, y, r) => Math.hypot(x - cx, y - cy) <= r && (!world.zoneGrid || zoneOf(world, x, y) === vz);
+    this.day = trainDay(world); // 1.31.3 火車模式的白天（shownTo 用）
     const ents = [];
     const shown = new Set(); // 這一步送給他的角色（看得到的）
     // 被閃光彈閃到（還很亮）：只送貼身的人（改過的遊戲拿掉白畫面也看不到）
