@@ -164,21 +164,14 @@ function wreckCar(ctx, x0, y0, x1, y1, horiz) {
   const dy = rng.float() < 0.5 ? y0 : y1;
   building(ctx, x0, y0, x1, y1, 'rust', [[dx, dy]]);
   map.setBlock(dx, dy, B.DOOR);
-  // 箱子：沿著裡面的牆（門口那一格前面空著）
-  const spots = [];
-  for (let y = y0 + 1; y < y1; y++) {
-    for (let x = x0 + 1; x < x1; x++) {
-      const edge = x === x0 + 1 || x === x1 - 1 || y === y0 + 1 || y === y1 - 1;
-      if (!edge || Math.abs(x - dx) + Math.abs(y - dy) <= 2) continue;
-      spots.push([x, y]);
-    }
-  }
+  const outY = dy === y0 ? y0 - 1 : y1 + 1;
+  ctx.take(dx - 1, Math.min(outY, dy === y0 ? outY - 1 : outY), dx + 1, Math.max(outY, dy === y0 ? outY : outY + 1)); // 1.31.1 門口外面留空（掉出來的東西不會擋門）
+  // 箱子：沿著裡面的牆（照其他房子的擺法：不擋門、放了之後每一個箱子都走得到；1.31.1 之前自己擺，角落的箱子會被兩旁的圍住）
+  const room = { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1 };
+  const from = [dx, dy === y0 ? y0 + 1 : y1 - 1];
   const kinds = ['cargo', 'cargo', 'cargo', 'toolbox', 'gunbox', 'medbox'];
   const nBox = rng.int(2, 3);
-  for (let k = 0; k < nBox && spots.length; k++) {
-    const [bx, by] = spots.splice(rng.int(0, spots.length - 1), 1)[0];
-    addBox(ctx, bx, by, kinds[rng.int(0, kinds.length - 1)]);
-  }
+  for (let k = 0; k < nBox; k++) furnish(ctx, room, from, { box: kinds[rng.int(0, kinds.length - 1)] });
   if (rng.float() < WRECK.trap) L.traps.push({ x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1, n: rng.int(WRECK.trapN[0], WRECK.trapN[1]) });
 }
 

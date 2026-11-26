@@ -28,7 +28,7 @@ import { CraftUi } from './ui/traincraft.js';
 import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge, lootBoxes } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
-import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS, TSPIKE, cleanLups, STATION_SITES } from './data/train.js';
+import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS, TSPIKE, cleanLups, STATION_SITES, WRECK_SITE } from './data/train.js';
 import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
 import { lootSiteOf } from './sim/mapgen_loot.js';
 import { stationSiteOf } from './sim/mapgen_stations.js';
@@ -930,7 +930,7 @@ function onTrainStation() {
   } else if (world.zm?.train?.shop) hud.toast(`商人：${st.name}　流動商人的火車停在旁邊，用零件買東西（M 打開）；買完投票選下一站`, '#f0c070', 5);
   else if (world.zm?.train?.event) hud.toast('事件！大家一起投票決定怎麼做（M 打開）', '#f0c070', 4);
   else if (world.zm?.train?.rwd) hud.toast(`未知：原來是獎勵關卡（${REWARD_STAGE_INFO[world.zm.train.rwd.k]?.name ?? ''}）！這裡沒有殭屍：從生活車廂右下角的車門下車，打開門下面那節被丟下的車廂（E）。大家都回到車上才開車`, '#7af098', 7); // 1.8.0
-  else if (world.zm?.train?.loot) hud.toast(`搜刮站（${LOOT_SITES.find((q) => q.id === world.zm.train.lootMap?.site)?.name ?? ''}）：${st.name}　下車才開始倒數，${LOOT_STATION.time} 秒後屍潮就來（汽笛響了快回來）。車門在生活車廂右下角（E 開）；搜完大家都回到車上才能投票選下一站。煤袋、木板帶回車上就放下`, '#f0c070', 7);
+  else if (world.zm?.train?.loot) hud.toast(`${world.zm.train.station?.wreck ? '殘骸' : '搜刮站'}（${[...LOOT_SITES, WRECK_SITE].find((q) => q.id === world.zm.train.lootMap?.site)?.name ?? ''}）：${st.name}　下車才開始倒數，${LOOT_STATION.time} 秒後屍潮就來（汽笛響了快回來）。車門在生活車廂右下角（E 開）；搜完大家都回到車上才能投票選下一站。煤袋、木板帶回車上就放下`, '#f0c070', 7);
   else if (st?.type === 'horde') hud.toast(`撐過屍潮了！在${st.name}喘口氣：每個人選一個獎勵，再投票選下一站`, '#7af098', 5);
   else if (st) hud.toast(`到站了：${st.name}（${st.mystery ? `未知：原來是${nodeName(st.type)}` : st.fogzone ? '霧區：守住了獎勵加倍' : nodeName(st.type)}）${st.misty ? '　在霧裡：殭屍多三成' : ''}${st.night ? '　天黑了：看得比較近，殭屍多兩成' : ''}`, st.misty || st.night ? '#ff9a70' : '#f0a070', 4);
   if (state === 'playing' && !world.player.dead) input.requestLock();
