@@ -7,7 +7,7 @@ import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
 import { PASS } from '../data/trainpass.js';
 import { locoOf, FOG, fogLv, fogMiles } from '../data/trainmeta.js';
-import { WEAPONS, ITEMS, defaultAmmo } from '../data/items.js';
+import { WEAPONS, ITEMS, THROWABLES, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
 import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, STAMINA_PERK, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, FLAME_PRICE, FLAME_FIX, FLAME_FUEL, TRAP, TRAPS, trapZone, TURRET_MAX_LV, TURRET_UP, FLAME_UP } from '../data/asylum.js';
@@ -39,6 +39,7 @@ import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stat
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
 import { cabDoorTick, cabDoorFront, atCabDoor, cabDoorShut, hurtCabDoor, cabDoorRepair, cabDoorHp } from './traincab.js'; // 1.31.5 鍋爐房前面的安全門
+import { trapTick, braceMul, armMul } from './traintools.js'; // 1.32.1 工作台做的工具
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeInfo, winxTick } from './trainbuild.js';
@@ -1125,6 +1126,7 @@ function tick(world, dt) {
   }
   if (zm.train) trainDeposit(world); // 0.79 火車模式：煤袋、一捆木板走進車廂就放下
   if (zm.train) cabDoorTick(world); // 1.31.5 鍋爐房前面的安全門：人靠近自己開、走開自己關
+  if (zm.train) trapTick(world); // 1.32.1 殭屍踩到釘板陷阱
   if (world.players.every((p) => p.dead || p.result)) {
     // 0.77 火車模式：打完之後只剩死掉的人：不算全滅，照樣投票、開車（下一站醒來）。0.78：開車的路上全死了就是全滅
     // 0.85 搜刮站全部死掉也是全滅（火車要等活著的人上車）
@@ -2060,6 +2062,17 @@ export function updateZombie(world, e, dt) {
     e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
     return;
   }
+  // 1.32.1 噪音罐：窗外附近（lure.near 格內）的殭屍離開窗戶跑過去圍著它（Boss 不理；響完了再回來拆）
+  const lure = zm.train && !e.zboss && e.zstate !== 'climb' ? lureNear(world, e) : null;
+  if (lure) {
+    e.zstate = 'out';
+    e.bite = null;
+    e.tearT = 0;
+    walkTo(world, e, lure.x, lure.y, dt);
+    separate(world, e);
+    e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
+    return;
+  }
   if (e.bite) updateSwipe(world, e, def, w, dt);
   if (e.zstate === 'climb') {
     e.climbT += dt;
@@ -2119,7 +2132,7 @@ function tear(world, e, def, w, d, dt) {
       if (e.dead || e.zstunUntil > world.time) return;
     }
     e.tearT += dt;
-    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (zm.train ? winTear(zm.train.run, w.wi) : 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.97 機廠升級過的窗戶（鐵網、鋼板）；1.12.0 駕駛室的鐵門拿掉了
+    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (zm.train ? winTear(zm.train.run, w.wi) * braceMul(world, w.wi) : 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.97 機廠升級過的窗戶（鐵網、鋼板）；1.12.0 駕駛室的鐵門拿掉了
       e.tearT = 0;
       const left = Math.max(0, n - (def.tear ?? 1)); // 重屍一次拆兩片
       world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);
@@ -2146,7 +2159,7 @@ function updateSwipe(world, e, def, w, dt) {
     world.events.push({ type: 'bite', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle, hit: Boolean(hit) });
     if (hit) {
       const atk = (SWIPE_DEFS[e.type] ??= { name: a.name, rarity: 'common' });
-      dealDamage(world, t, e.dmg ?? a.damage, e, atk, { melee: true, bleed: 0 });
+      dealDamage(world, t, (e.dmg ?? a.damage) * armMul(world, t), e, atk, { melee: true, bleed: 0 }); // 1.32.1 鐵皮護臂
     }
   }
   if (e.bite.t >= a.windup + a.recover) e.bite = null;
@@ -2176,6 +2189,22 @@ function frontOf(world, e, w) {
     if (d < de || (d === de && o.id < e.id)) return false;
   }
   return true;
+}
+
+// 1.32.1 最近的、落地還在響的噪音罐（窗外的殭屍：LURE_NEAR 格內）
+const LURE_NEAR = 12;
+function lureNear(world, e) {
+  let best = null;
+  let bd = LURE_NEAR;
+  for (const g of world.throwables) {
+    if (!g.landed || g.done || !THROWABLES[g.item]?.lure) continue;
+    const d = Math.hypot(g.x - e.x, g.y - e.y);
+    if (d < bd) {
+      bd = d;
+      best = g;
+    }
+  }
+  return best;
 }
 
 // 最近的、已經落地還沒爆的誘餌娃娃（25 格內）
@@ -2407,7 +2436,7 @@ function hook(world, e, def, t, dt) {
     if (d <= reach + 0.05) {
       // 拉到身邊了：咬一口，放開
       world.events.push({ type: 'bite', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle, hit: true });
-      dealDamage(world, tgt, H.damage, e, (HOOK_DEFS[e.type] ??= { name: H.name, rarity: 'common' }), { melee: true, bleed: 0 });
+      dealDamage(world, tgt, H.damage * armMul(world, tgt), e, (HOOK_DEFS[e.type] ??= { name: H.name, rarity: 'common' }), { melee: true, bleed: 0 });
       releaseHook(world, e, def);
       return true;
     }
@@ -2473,7 +2502,7 @@ function holdGrab(world, e, def, dt) {
   e.grabTick += dt;
   if (e.grabTick < 0.5) return;
   e.grabTick -= 0.5;
-  dealDamage(world, t, G.dps * 0.5, e, (GRAB_DEFS[e.type] ??= { name: G.name, rarity: 'common' }), { melee: true, bleed: 0 });
+  dealDamage(world, t, G.dps * 0.5 * armMul(world, t), e, (GRAB_DEFS[e.type] ??= { name: G.name, rarity: 'common' }), { melee: true, bleed: 0 });
 }
 
 // 放開抓著的人

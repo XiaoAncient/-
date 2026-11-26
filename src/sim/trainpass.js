@@ -7,6 +7,7 @@
 //   換世界：在車上的跟著火車走（run.pass：[{ t 種類, dest 到第幾站下車 }]），沒上車的（跟著你、在等你的）留在這一站
 //   只在房主那邊算；加入的人照畫面狀態畫（host.js 的 tp、tn[17]）
 import { PASS, PASS_TYPES, PASS_IDS, PASS_STATES } from '../data/trainpass.js';
+import { TTOOL } from '../data/trainmelee.js';
 import { MELEE, WEAPONS } from '../data/items.js';
 import { NOISE } from '../config.js';
 import { ROUTE, LOOT_DOOR, TOP, MILES, MILE_KINDS, CARS, layOf, XCAR, hasLup, LOCO_UPS } from '../data/train.js';
@@ -46,7 +47,7 @@ function spawn(world, rec, x, y, s) {
     kind: 'npc', type: 'tpass', name: def.name, x, y, angle: Math.PI / 2, radius: 0.3, hp: PASS.hp, maxHp: PASS.hp,
     weapons: [null, null], state: 'idle', awareness: 0, noLoot: true, crouching: s !== 'aboard', speed: PASS.follow.speed, turnRate: 9,
     goal: null, path: null, repathT: 0, stuckT: 0, stuckCount: 0, pathFailT: 0, moveSpeed: 0,
-    tpass: { t: rec.t, s, lead: -1, dest: rec.dest, cryT: 1 + (world.seed % 3), noiseT: 0, hurtT: 0, atkT: 0, seat: -1 },
+    tpass: { t: rec.t, s, lead: -1, dest: rec.dest, cryT: 1 + (world.seed % 3), noiseT: 0, hurtT: 0, atkT: 0, seat: -1, ...(rec.g === 1 ? { guard: true } : {}) }, // 1.32.1 guard：穿了防咬護具
   }));
   // 獵人拿著槓桿步槍、退伍軍人拿著柴刀（畫面上看得到）
   if (def.id === 'hunter') e.weapons = [makeItem(world, PASS.hunter.weapon), null];
@@ -275,7 +276,7 @@ function bitten(world, e, dt) {
   }
   if (!n) return;
   const P = e.tpass;
-  e.hp -= PASS.bite.dps * n * dt;
+  e.hp -= PASS.bite.dps * n * dt * (e.tpass.guard ? TTOOL.passguard : 1); // 1.32.1 穿了防咬護具：扣一半
   P.hurtT -= dt;
   if (P.hurtT <= 0) {
     P.hurtT = PASS.bite.cry;
@@ -372,7 +373,7 @@ function reward(world, r, rng) {
 export function passOut(world) {
   const list = world.entities.filter((o) => o.tpass && !o.dead);
   return {
-    pass: list.filter((o) => o.tpass.s === 'aboard').slice(0, PASS.max).map((o) => ({ t: o.tpass.t, dest: o.tpass.dest })),
+    pass: list.filter((o) => o.tpass.s === 'aboard').slice(0, PASS.max).map((o) => ({ t: o.tpass.t, dest: o.tpass.dest, ...(o.tpass.guard ? { g: 1 } : {}) })), // 1.32.1 g：穿了防咬護具
     passLost: list.filter((o) => o.tpass.s === 'follow' || o.tpass.s === 'wait').map((o) => o.tpass.t),
   };
 }
@@ -380,7 +381,7 @@ export function passOut(world) {
 // 送給加入的人的旅程：檢查過的乘客
 export function cleanPass(v) {
   if (!Array.isArray(v)) return [];
-  return v.slice(0, PASS.max).filter((r) => r && Number.isInteger(r.t) && r.t >= 0 && r.t < PASS_TYPES.length && Number.isInteger(r.dest) && r.dest >= 0 && r.dest < 999).map((r) => ({ t: r.t, dest: r.dest }));
+  return v.slice(0, PASS.max).filter((r) => r && Number.isInteger(r.t) && r.t >= 0 && r.t < PASS_TYPES.length && Number.isInteger(r.dest) && r.dest >= 0 && r.dest < 999).map((r) => ({ t: r.t, dest: r.dest, ...(r.g === 1 ? { g: 1 } : {}) })); // 1.32.1 g：穿了防咬護具
 }
 
 // ---------- 乘客的效果（房主照場上的人；加入的人照房主送來的名單 T.pass） ----------

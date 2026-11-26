@@ -4,6 +4,7 @@ import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
 import { CURSE, TSPIKE, TKINDS, CABDOOR, cleanWinBr } from '../data/train.js';
+import { cleanTraps } from './traintools.js';
 import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, END_FIGHT, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN, SEW } from '../data/trainmelee.js';
@@ -278,6 +279,7 @@ export function cleanRun(r) {
   out.cabDoor = Number.isFinite(r.cabDoor) ? Math.max(0, Math.min(CABDOOR.hp, Math.round(r.cabDoor))) : 0; // 1.31.5 鍋爐房前面的安全門還剩多少（0：沒有）
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
   out.cars = cleanCars(r.cars); // 0.98 加掛的車廂
+  out.ntraps = cleanTraps(r.ntraps, out.cars); // 1.32.1 車上的釘板陷阱
   out.beds = Array.isArray(r.beds) ? r.beds.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 0.99 醫療床躺過的人
   out.racks = Array.isArray(r.racks) ? r.racks.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 1.32.0 彈藥架拿過的人
   const t2 = r.turret2; // 0.99 裝甲車廂的砲塔
@@ -327,6 +329,8 @@ export function publicRun(run) {
     boilerUp: run.boilerUp ?? 0, winLv: [...(run.winLv ?? [])], // 0.97 機廠升級的
     winX: [...(run.winX ?? [])], winBr: run.winBr ?? null, // 1.32.0 窗戶的最後一級
     spikes: [...(run.spikes ?? [])], // 1.27.0 尖刺護欄
+    cabDoor: run.cabDoor ?? 0, // 1.31.5 鍋爐房前面的安全門（1.32.1：之前忘了帶到下一站，換站就不見了）
+    ntraps: cleanTraps(run.ntraps, run.cars), // 1.32.1 車上的釘板陷阱（車外的留在這一站）
     cars: [...(run.cars ?? [])], // 0.98 加掛的車廂（置物櫃裡的東西不送：storeOut 另外帶）
     beds: [...(run.beds ?? [])], // 0.99 醫療床：這一站躺過的人（名字）
     racks: [...(run.racks ?? [])], // 1.32.0 彈藥架：這一站拿過的人（名字）

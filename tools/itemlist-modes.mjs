@@ -1,6 +1,6 @@
 // 物品清單：搶劫模式、火車模式（1.18.0 使用者：物品清單照模式分開；tools/itemlist.mjs 叫這裡）
 // 直接讀遊戲資料，數字永遠和遊戲一致。用法：npm run items
-import { ITEMS, RARITY, WEAPONS, WEAPON_TYPES, CALIBER_NAME, MELEE, AMMO, MEDS, GEAR, THROWABLES } from '../src/data/items.js';
+import { ITEMS, RARITY, WEAPONS, WEAPON_TYPES, CALIBER_NAME, MELEE, AMMO, MEDS, GEAR, THROWABLES, TTOOLS } from '../src/data/items.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { AFFIXES } from '../src/data/affixes.js';
 import { GAME_VERSION } from '../src/config.js';
@@ -14,6 +14,7 @@ import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
 import { LOCOS } from '../src/data/trainmeta.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
+import { RECIPE_CAR } from '../src/data/trainmelee.js';
 import { TMATS, TMAT_WEIGHT, TMAT_PACK, FOUND_MELEE, FOUND_AFFIX, MELEE_SLOTS, RECIPES, SEW, BOLT_BACK, TAFFIX_COST, TM_CLASSES, TM_HEAVY_TEXT, feelOf } from '../src/data/trainmelee.js';
 import { HP_MUL, TURRET_LV, TURRET, FLAME } from '../src/sim/zombies.js';
 import { TURRET_MAX_LV } from '../src/data/asylum.js';
@@ -114,6 +115,7 @@ const needText = (n) => [
   n.cloth ? `乾淨的布 ${n.cloth}` : '',
   n.wood ? `全隊木板 ${n.wood}` : '',
   n.parts ? `全隊零件 ${n.parts}` : '',
+  n.steel ? `全隊鐵板 ${n.steel}` : '', // 1.32.1
   ...Object.entries(n.mats ?? {}).map(([k, v]) => `${TMATS.find((m) => m.k === k)?.name ?? k} ${v}`),
 ].filter(Boolean).join('、');
 
@@ -129,7 +131,7 @@ function trainWhere(id) {
   const t = tradeOf(id);
   if (t) out.push(`商人 ${t.price} 零件${t.n > 1 ? `（${t.n} 個）` : ''}`);
   const r = recipeOf(id);
-  if (r) out.push(`工作台（${needText(r.need)}${r.n > 1 ? `，一次 ${r.n} 個` : ''}）`);
+  if (r) out.push(`工作台（${needText(r.need)}${r.n > 1 ? `，一次 ${r.n} 個` : ''}${r.car ? `；要${RECIPE_CAR[r.car].name}` : ''}）`); // 1.32.1 car
   for (const k of rewardKeys(id)) out.push(`獎勵卡「${REWARD_INFO[k].name}」`);
   for (const [k, , n] of TDROP.table) if ({ cloth: 'loot_cloth', band: 'med_bandage' }[k] === id) out.push(`打死殭屍掉（${pct1(TDROP.table.find((r) => r[0] === k)[1])}）`);
   if (id.startsWith('train_') && TMATS.some((m) => m.item === id)) out.push('箱子裡的「材料」');
@@ -200,14 +202,14 @@ export function buildTrain() {
   h2('工作台');
   L.push('生活車廂的長桌（E）：做東西、幫近戰武器加詞條、縫口袋。布用自己背包的，木板、零件、材料用全隊的。');
   L.push('');
-  L.push(table(['做出來的', '一次幾個', '要什麼'], RECIPES.map((r) => [r.sew ? `${r.name}（背包 +${SEW.slots} 格，每個人最多 ${SEW.max} 次）` : name(r.id), r.n ?? 1, needText(r.need)])));
+  L.push(table(['做出來的', '一次幾個', '要什麼'], RECIPES.map((r) => [(r.sew ? `${r.name}（背包 +${SEW.slots} 格，每個人最多 ${SEW.max} 次）` : r.team ? `${r.name}（${r.team.fuel ? `全隊燃料 +${r.team.fuel}` : `全隊砲塔彈藥 +${r.team.tammo} 箱`}）` : name(r.id)) + (r.car ? `（要${RECIPE_CAR[r.car].name}）` : ''), r.n ?? 1, needText(r.need)]))); // 1.32.1 team、car
   L.push('');
   L.push('**近戰武器的詞條**（加在手上那把；一把同一種詞條只能一次，格子滿了先拿掉一條，拿掉不用錢）');
   L.push('');
   L.push(table(['詞條', '效果', '要什麼'], Object.entries(TAFFIX_COST).map(([k, c]) => [AFFIXES[k].name, AFFIXES[k].text(AFFIXES[k].values[0]), needText(c)])));
 
   const meds = ['med_bandage', 'med_bandage_rough', 'med_firstaid', 'med_adrenaline'];
-  const throws = ['throw_frag', 'throw_molotov'];
+  const throws = ['throw_frag', 'throw_molotov', 'throw_noise', 'throw_pipebomb']; // 1.32.1 噪音罐、土製炸彈
   h2('藥、投擲物');
   L.push('火車模式不會自己回血（天賦「自癒」除外），會流血（5 秒，每秒扣 1；繃帶止血）。');
   L.push('');
@@ -216,6 +218,11 @@ export function buildTrain() {
     ...meds.map((id) => [name(id), medFx(MEDS[id]), ITEMS[id].stack, trainWhere(id)]),
     ...throws.map((id) => [name(id), ITEMS[id].desc, ITEMS[id].stack, trainWhere(id)]),
   ]));
+  // 1.32.1 工作台做的工具（在背包點一下用）
+  L.push('');
+  L.push('**工具**（工作台做的；在背包點一下用，跟藥一樣要花一點時間；鐵皮護臂放在背包裡就有效）');
+  L.push('');
+  L.push(table(['名稱', '效果', '一疊', '哪裡有'], Object.keys(TTOOLS).map((id) => [name(id), ITEMS[id].desc, ITEMS[id].stack, trainWhere(id)])));
 
   const res = ['train_coal', 'train_planks', 'train_parts', 'train_tammo', 'loot_cloth'];
   h2('資源、材料');

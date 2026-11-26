@@ -597,7 +597,7 @@ export function applyAction(world, p, a) {
       unloadWeapon(world, p, a, looting);
       return;
     case 'use':
-      if (it && !fromSecure && (ITEMS[it.id].cat === 'med' || ITEMS[it.id].cat === 'repair')) startUse(world, p, it.uid);
+      if (it && !fromSecure && (ITEMS[it.id].cat === 'med' || ITEMS[it.id].cat === 'repair' || ITEMS[it.id].cat === 'ttool')) startUse(world, p, it.uid); // 1.32.1 火車模式的工具
       return;
     case 'closeLoot':
       p.looting = null;

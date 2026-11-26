@@ -1,4 +1,5 @@
-import { MEDS, REPAIR, REPAIR_MAX_LOSS, ITEMS } from '../data/items.js';
+import { MEDS, REPAIR, REPAIR_MAX_LOSS, ITEMS, TTOOLS } from '../data/items.js';
+import { toolBlock, applyTool } from './traintools.js';
 import { findByUid, consumeOne } from './inventory.js';
 import { PLAYER } from '../config.js';
 import { inject } from './stims.js';
@@ -12,8 +13,13 @@ export function startUse(world, p, uid) {
   const i = findByUid(p, uid);
   if (i < 0 || p.using) return false;
   const id = p.inv[i].id;
-  const m = MEDS[id] ?? REPAIR[id];
+  const m = MEDS[id] ?? REPAIR[id] ?? TTOOLS[id];
   if (!m) return false;
+  if (TTOOLS[id]) {
+    // 1.32.1 火車模式的工具：先看能不能用（不能就不開始，不會白白用掉）
+    const why = toolBlock(world, p, id);
+    if (why) return notice(world, p, why);
+  }
   if (REPAIR[id]) {
     const gear = p[m.target];
     const what = m.target === 'armor' ? '防彈衣' : '頭盔';
@@ -92,7 +98,11 @@ export function updateMedical(world, p, dt) {
       const m = MEDS[p.using.id];
       const r = REPAIR[p.using.id];
       // 修理：用完時身上的裝備還是壞的才消耗（中途換掉就不扣）
-      if (r) {
+      if (TTOOLS[p.using.id]) {
+        // 1.32.1 火車模式的工具：用完的時候還用得了才扣（走開了、別人先補好了：不扣）
+        if (findByUid(p, p.using.uid) >= 0 && applyTool(world, p, p.using.id)) consumeOne(p, p.using.uid);
+        p.using = null;
+      } else if (r) {
         const gear = p[r.target];
         if (gear && gear.dur < gear.max && findByUid(p, p.using.uid) >= 0 && consumeOne(p, p.using.uid)) repairGear(world, p, r);
         p.using = null;

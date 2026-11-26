@@ -55,7 +55,24 @@ export const RECIPES = [
   { id: 'zw_nail', need: { parts: 10, mats: { pipe: 1, battery: 2 } } },
   { id: 'ammo_nail', n: 10, need: { mats: { nail: 1 } } },
   { id: 'sew_pocket', name: '縫口袋', sew: true, need: { cloth: 2, parts: 10 } }, // 1.9.0 不是東西：自己的背包 +2 格（SEW）
+  // 1.32.1 使用者（2026-11-26）：工作台新增的。need.steel 全隊的鐵板；team：不是東西，做完直接加到全隊（燃料、砲塔彈藥箱）
+  //   car：要掛著那一種車廂才做得出來（工作車廂 work：第二段的機廠，1.33.0）
+  { id: 'train_nailtrap', need: { wood: 2, mats: { nail: 2 } } },
+  { id: 'train_brace', need: { steel: 1, mats: { nail: 2 } } },
+  { id: 'train_patch', need: { steel: 1, parts: 5 } },
+  { id: 'throw_noise', need: { mats: { battery: 1, nail: 1, tape: 1 } } },
+  { id: 'coal_brick', name: '煤磚', team: { fuel: 0.5 }, need: { wood: 3, mats: { oil: 1 } } },
+  { id: 'throw_pipebomb', car: 'work', need: { mats: { pipe: 1, nail: 3, oil: 1, battery: 1 } } },
+  { id: 'train_armguard', car: 'work', need: { steel: 2, cloth: 1, mats: { tape: 2 } } },
+  { id: 'tammo_box', name: '砲塔彈藥箱', car: 'work', team: { tammo: 1 }, need: { parts: 10, mats: { nail: 3, oil: 1 } } },
+  { id: 'train_passguard', car: 'work', need: { cloth: 2, mats: { tape: 1 } } },
 ];
+// 1.32.1 工具的數字（sim/traintools.js）
+//   trap 釘板陷阱：扎一下 dmg（Boss 乘 boss）、變慢 slow 秒（速度 ×slowMul）、踩 uses 次就壞、全隊最多放 max 個、離中心 reach 格內算踩到、同一隻 gap 秒扎一次
+//   brace 加固過的窗戶拆木板要幾倍時間　patch 鍋爐 +多少　passguard 穿了護具的乘客被咬扣幾倍　armguard 帶著鐵皮護臂被咬、抓扣幾倍　reach 乘客離幾格內穿得到
+export const TTOOL = { trap: { dmg: 35, boss: 0.5, slow: 2, slowMul: 0.5, uses: 5, max: 8, reach: 0.6, gap: 1 }, brace: 2, patch: 60, passguard: 0.5, armguard: 0.8, reach: 1.8 };
+// 1.32.1 要掛著那一種車廂才做得出來的配方：還沒有的時候寫哪裡拿得到
+export const RECIPE_CAR = { work: { name: '工作車廂', where: '第二段的機廠' } };
 // 1.9.0 縫口袋：每縫一次背包多 slots 格，每個人最多 max 次
 export const SEW = { slots: 2, max: 2 };
 // 0.90 射出去的弩箭：火車模式大約七成撿得回來（掉在箭停下來的地方）

@@ -595,6 +595,8 @@ function applyZombies(world, z) {
       T.hornAt = world.time + Math.max(0, Math.min(999, num(z.tn[28][0], 0)));
       T.ventAt = world.time + Math.max(0, Math.min(999, num(z.tn[28][1], 0)));
     }
+    if (Array.isArray(z.tn[30])) T.run.ntraps = z.tn[30].slice(0, 12).filter(Array.isArray).map((k) => ({ x: num(k[0], 0) / 10, y: num(k[1], 0) / 10, n: int(k[2], 0) })); // 1.32.1 釘板陷阱
+    if (Array.isArray(z.tn[31])) T.brace = z.tn[31].slice(0, 32).map((v) => int(v, -1)).filter((v) => v >= 0); // 1.32.1 加固過的窗戶
     if (z.tn[29] !== undefined) T.run.cabDoor = (Math.max(0, Math.min(100, int(z.tn[29], 0))) / 100) * CABDOOR.hp; // 1.31.5 鍋爐房前面的安全門
     if (Array.isArray(z.tn[27])) T.run.spikes = z.tn[27].slice(0, 24).map((v) => (Math.max(0, Math.min(100, int(v, 0))) / 100) * TSPIKE.hp); // 1.27.0 尖刺護欄
     const rv = z.tn[25];

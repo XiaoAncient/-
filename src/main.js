@@ -2442,6 +2442,10 @@ function runAutotest() {
       R.winX = world.zm.windows.map(() => 1);
     }
     if (world.zm?.train && params.get('tspike') === '1') world.zm.train.run.spikes = world.zm.windows.map(() => TSPIKE.hp); // 1.27.0 每一扇窗外都有尖刺護欄
+    if (world.zm?.train && params.get('ttool') === '1') { // 1.32.1 看工具的樣子：地上兩個釘板（一個踩過）、兩扇窗加固過
+      world.zm.train.run.ntraps = [{ x: 15.5, y: TOP + 3.2, n: 5 }, { x: 19.5, y: TOP + 3.2, n: 2 }];
+      world.zm.train.brace = world.zm.windows.slice(0, 2).map((w) => w.wi);
+    }
     if (world.zm?.train && params.has('tcabdoor')) world.zm.train.run.cabDoor = Number(params.get('tcabdoor')) || 0; // 1.31.5 鍋爐房前面的安全門還剩多少（300 滿）
     if (world.zm?.train && params.has('tpos')) { // 1.31.5 tpos=x,y：自己站到那裡（看駕駛室、安全門）
       const [x, y] = params.get('tpos').split(',').map(Number);

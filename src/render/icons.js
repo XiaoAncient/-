@@ -418,6 +418,40 @@ function lootIcon(id) {
         R(p, 2, 12, 12, 1, '#3a3e44');
         for (const [x, y] of [[3, 6], [12, 6], [3, 10], [12, 10]]) P(p, x, y, '#c8ccd0');
         break;
+      // 1.32.1 火車模式工作台做的工具
+      case 'nailtrap': // 釘板陷阱：木板上一排排長釘
+        R(p, 2, 6, 12, 7, '#6a4a2e');
+        R(p, 2, 6, 12, 1, '#8a6440');
+        R(p, 2, 12, 12, 1, '#3a2a1a');
+        for (const x of [3, 6, 9, 12]) for (const y of [4, 8]) {
+          R(p, x, y, 1, 3, '#c8ccd0');
+          P(p, x, y, '#f0f2f4');
+        }
+        break;
+      case 'brace': // 臨時加固板：一片鐵板、四角的長釘
+        R(p, 2, 3, 12, 10, '#5e646c');
+        R(p, 2, 3, 12, 1, '#8a9098');
+        R(p, 2, 12, 12, 1, '#2e3236');
+        for (const [x, y] of [[3, 4], [12, 4], [3, 11], [12, 11]]) P(p, x, y, '#e0e4e8');
+        R(p, 6, 7, 4, 2, '#4a4e54');
+        break;
+      case 'patch': // 鍋爐修補片：一片彎鐵、一圈鐵絲
+        E(p, 8, 8, 6, 5, '#6a7078');
+        E(p, 7, 7, 4, 3, '#8a9098');
+        for (let i = 0; i < 12; i++) P(p, 2 + i, 13 - (i % 3), '#b0886a');
+        P(p, 8, 8, '#3a3e44');
+        break;
+      case 'passguard': // 乘客的防咬護具：纏了膠帶的厚布護臂
+        R(p, 4, 3, 8, 11, '#8a7a5a');
+        R(p, 4, 3, 1, 11, '#a8987a');
+        for (const y of [5, 9, 12]) R(p, 4, y, 8, 1, '#c8c8c0');
+        break;
+      case 'armguard': // 鐵皮護臂：彎成弧形的鐵皮、兩條綁帶
+        R(p, 4, 2, 8, 12, '#6a7078');
+        R(p, 4, 2, 2, 12, '#9aa2aa');
+        R(p, 11, 2, 1, 12, '#3a3e44');
+        for (const y of [5, 10]) R(p, 3, y, 10, 2, '#5a3e28');
+        break;
       case 'planks': // 0.79 火車模式：一捆木板
         for (const y of [4, 7, 10]) {
           R(p, 2, y, 12, 2, '#a07a4a');
@@ -741,6 +775,21 @@ function throwIcon(id) {
       R(p, 6, 1, 4, 3, '#d8c8a0');
       P(p, 8, 0, '#f08030');
       P(p, 7, 9, '#7a9a5a');
+    } else if (id === 'throw_noise') {
+      // 1.32.1 噪音罐：鐵罐、上面一個鬧鐘的鈴
+      R(p, 4, 6, 8, 8, '#7a7e84');
+      R(p, 4, 6, 8, 1, '#9aa0a6');
+      R(p, 4, 9, 8, 2, '#c8a050');
+      E(p, 6, 4, 1.8, 1.8, '#d8d0b0');
+      E(p, 10, 4, 1.8, 1.8, '#d8d0b0');
+      P(p, 8, 3, '#3a3e44');
+    } else if (id === 'throw_pipebomb') {
+      // 1.32.1 土製炸彈：鐵管、兩頭的蓋子、一條引線
+      for (let i = 0; i < 8; i++) R(p, 3 + i, 11 - i, 3, 3, '#5a5e64');
+      R(p, 2, 11, 3, 3, '#3a3e44');
+      R(p, 10, 3, 3, 3, '#3a3e44');
+      P(p, 13, 2, '#d8c8a0');
+      P(p, 14, 1, '#f08030');
     } else if (id === 'throw_frag') {
       E(p, 8, 9.5, 4.5, 5, '#3e4a2e');
       R(p, 6, 3, 4, 3, '#5a5e58');
@@ -848,7 +897,7 @@ export function iconPix(d) {
   if (d.cat === 'med') return medIcon(d.id);
   if (d.cat === 'repair') return repairIcon(d.id);
   if (d.cat === 'throw') return throwIcon(d.id);
-  if (d.cat === 'valuable' || d.cat === 'material' || d.cat === 'key') return lootIcon(d.id);
+  if (d.cat === 'valuable' || d.cat === 'material' || d.cat === 'key' || d.cat === 'ttool') return lootIcon(d.id); // 1.32.1 ttool：火車模式的工具
   if (d.cat === 'attachment') return attachmentIcon(d.id);
   return gearIcon(d.id);
 }

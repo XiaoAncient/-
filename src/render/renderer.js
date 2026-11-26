@@ -36,7 +36,7 @@ import { DEPLOYS, STEALTH, HEIST_LAYOUTS } from '../data/heist.js';
 import { buildSprites, makeCanvas, DECOR_CHANCE } from './sprites.js';
 import { Effects, drawDigits } from './effects.js';
 import { tmPose, drawLiveSmear, drawChargeUi, downView, zapOn, drawDownStars, drawZap } from './tmfx.js';
-import { TM_MELEE } from '../data/trainmelee.js';
+import { TM_MELEE, TTOOL } from '../data/trainmelee.js';
 import { Pings } from './pings.js';
 import { Speech } from './speech.js';
 import { SPECIALS } from '../data/specials.js';
@@ -614,6 +614,8 @@ export class Renderer {
     if (world.zm?.train && this.trainArt) this.drawWindowUpgrades(ox, oy); // 0.97 機廠升級過的窗戶
     if (world.zm?.train) this.drawSpikes(ox, oy); // 1.27.0 窗外的尖刺護欄
     if (world.zm?.train) this.drawCabDoor(ox, oy); // 1.31.5 鍋爐房前面的安全門
+    if (world.zm?.train) this.drawBraces(ox, oy); // 1.32.1 臨時加固板
+    if (world.zm?.train) this.drawNailTraps(ox, oy); // 1.32.1 釘板陷阱
     if (world.zm?.train) this.drawCabTools(ox, oy); // 1.28.0 駕駛室的汽笛拉繩、蒸汽閥門
     if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, false); // 1.16.0 眼尖：空的箱子變暗（叉畫在黑暗上面）
     this.drawHeistBits(ox, oy); // 搶劫模式（0.64）：車旁邊、地上的袋子、鑽頭、部署物、子彈盒、門禁卡
@@ -2432,6 +2434,62 @@ export class Renderer {
     ctx.fillStyle = k > 0.5 ? '#e8b048' : k > 0.25 ? '#e87a38' : this.frame % 20 < 10 ? '#ff3a2a' : '#a01a10';
     ctx.fillRect(x, y, Math.round(36 * k), 3);
     this.otLabel('鍋爐', x + 18, y - 6, '#ffd8a0');
+  }
+
+  // 1.32.1 釘板陷阱（sim/traintools.js）：一塊木板上釘滿長釘；踩過的釘子沾血
+  drawNailTraps(ox, oy) {
+    const list = this.world.zm.train.run?.ntraps;
+    if (!list?.length) return;
+    const ctx = this.ctx;
+    for (const k of list) {
+      const x = Math.round(k.x * TILE - ox);
+      const y = Math.round(k.y * TILE - oy);
+      if (x < -16 || y < -16 || x > VIEW_W + 16 || y > VIEW_H + 16) continue;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(x - 5, y - 2, 12, 7);
+      ctx.fillStyle = '#6a4a2e';
+      ctx.fillRect(x - 6, y - 4, 12, 7);
+      ctx.fillStyle = '#8a6440';
+      ctx.fillRect(x - 6, y - 4, 12, 1);
+      ctx.fillStyle = '#3a2a1a';
+      ctx.fillRect(x - 6, y + 2, 12, 1);
+      ctx.fillRect(x - 1, y - 3, 1, 5); // 兩塊木板的縫
+      const bloody = Math.round(((TTOOL.trap.uses - k.n) / TTOOL.trap.uses) * 8);
+      for (let i = 0; i < 8; i++) {
+        const nx = x - 5 + (i % 4) * 3 + (i >= 4 ? 1 : 0);
+        const ny = y - 3 + Math.floor(i / 4) * 3;
+        ctx.fillStyle = i < bloody ? '#9a2018' : '#d8dce0';
+        ctx.fillRect(nx, ny, 1, 1);
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillRect(nx + 1, ny + 1, 1, 1);
+      }
+    }
+  }
+
+  // 1.32.1 臨時加固板：釘在窗戶上的一片鐵板（四角的釘子）；撐到離開這一站
+  drawBraces(ox, oy) {
+    const br = this.world.zm.train.brace;
+    if (!br?.length) return;
+    const ctx = this.ctx;
+    for (const w of this.world.zm.windows) {
+      if (!br.includes(w.wi)) continue;
+      const x = Math.round(w.x * TILE - ox);
+      const y = Math.round(w.y * TILE - oy);
+      if (x < -TILE || y < -TILE || x > VIEW_W || y > VIEW_H) continue;
+      const vert = w.dx !== 0;
+      const [rx, ry, rw, rh] = vert ? [x + 4, y + 1, 8, 14] : [x + 1, y + 4, 14, 8];
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(rx + 1, ry + 1, rw, rh);
+      ctx.fillStyle = '#5e646c';
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.fillStyle = '#8a9098';
+      ctx.fillRect(rx, ry, rw, 1);
+      ctx.fillRect(rx, ry, 1, rh);
+      ctx.fillStyle = '#2e3236';
+      ctx.fillRect(rx, ry + rh - 1, rw, 1);
+      ctx.fillStyle = '#c8ccd0';
+      for (const [px, py] of [[rx + 1, ry + 1], [rx + rw - 2, ry + 1], [rx + 1, ry + rh - 2], [rx + rw - 2, ry + rh - 2]]) ctx.fillRect(px, py, 1, 1);
+    }
   }
 
   // 1.31.5 鍋爐房前面的安全門（sim/traincab.js）：關著：一片鐵柵（中間黃黑的警示條，被打得越兇缺越多根）；開著：縮到上下兩頭

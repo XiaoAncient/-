@@ -9,7 +9,7 @@ import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { AFFIXES, affixText } from '../data/affixes.js';
 import { ZOMBIE_MELEE } from '../sim/combat.js';
 import { meleeStats } from '../sim/stats.js';
-import { nearBench, clothOf, slotsOf, missing, costText, affixCost, recipeNeed } from '../sim/traincraft.js';
+import { nearBench, clothOf, slotsOf, missing, costText, affixCost, recipeNeed, recipeLock } from '../sim/traincraft.js';
 import { passHas } from '../sim/trainpass.js';
 
 const el = (tag, cls, text) => {
@@ -39,6 +39,16 @@ const OTHER = {
   ammo_bolt: '獵弩、自製十字弩的箭（射出去大部分撿得回來）',
   ammo_nail: '氣動釘槍的子彈',
   sew_pocket: '自己的背包 +2 格（每個人最多縫兩次）', // 1.9.0
+  // 1.32.1 工作台新增的
+  train_nailtrap: '背包點一下放在腳下：殭屍踩到受傷、變慢（踩 5 次就壞）',
+  train_brace: '對著一扇窗在背包點一下：殭屍拆這扇要兩倍時間，撐到離開這一站',
+  train_patch: '站在鍋爐旁邊在背包點一下：鍋爐 +60',
+  throw_noise: 'Z 丟出去，響 8 秒把附近的殭屍引過去（不會爆炸）',
+  coal_brick: '全隊燃料 +0.5（多的木板換燃料）',
+  throw_pipebomb: 'G 丟出去，2.5 秒後爆炸（一般的殭屍炸得死）',
+  train_armguard: '放在背包裡就有效：被咬、被抓少扣兩成',
+  tammo_box: '全隊砲塔彈藥 +1 箱（60 發）',
+  train_passguard: '站在乘客旁邊在背包點一下：他被咬只扣一半（穿到他下車）',
 };
 
 // 0.90 槍的一行說明：一發多少（打殭屍）、彈匣、聲音
@@ -89,7 +99,7 @@ export class CraftUi {
     }
     this.smith = passHas(world, 'smith'); // 0.94 鐵匠在車上：詞條便宜三成
     this.world = world; // 0.99 醫療車廂（繃帶的配方）
-    const key = JSON.stringify([T.wood, T.run.parts ?? 0, T.run.mats ?? {}, clothOf(p), p.melee?.id ?? null, p.melee?.aff ?? null, p.inv.map((it) => it.id), this.smith, p.sewn ?? 0]); // 1.9.0 縫過幾次
+    const key = JSON.stringify([T.run.steel ?? 0, T.run.fuel ?? 0, (T.lay ?? null)?.cars?.map((c) => c.type) ?? [], T.wood, T.run.parts ?? 0, T.run.mats ?? {}, clothOf(p), p.melee?.id ?? null, p.melee?.aff ?? null, p.inv.map((it) => it.id), this.smith, p.sewn ?? 0]); // 1.9.0 縫過幾次
     if (key === this.key) return;
     this.key = key;
     this.render(T, p);
@@ -98,7 +108,7 @@ export class CraftUi {
   render(T, p) {
     const mats = TMATS.map((m) => `${m.name} ${T.run.mats?.[m.k] ?? 0}`).join('　');
     this.head.replaceChildren(
-      el('div', 'tc-res', `全隊：木板 ${T.wood}　零件 ${T.run.parts ?? 0}　｜　你的乾淨的布 ${clothOf(p)}`),
+      el('div', 'tc-res', `全隊：木板 ${T.wood}　零件 ${T.run.parts ?? 0}　鐵板 ${T.run.steel ?? 0}　｜　你的乾淨的布 ${clothOf(p)}`), // 1.32.1 鐵板
       el('div', 'tc-mats', `材料：${mats}`),
     );
     // 做東西
@@ -111,9 +121,11 @@ export class CraftUi {
       b.append(el('div', 'tu-card-name', r.n > 1 ? `${d.name} ×${r.n}` : d.name), el('div', 'tu-card-desc', costText(need)), el('div', 'tc-fx', MELEE[r.id] ? meleeLine(MELEE[r.id]) : WEAPONS[r.id] ? gunLine(WEAPONS[r.id]) : OTHER[r.id] ?? ''));
       if (MELEE[r.id]) b.append(el('div', 'tc-fx', tmFeelText(r.id))); // 0.93 輕重、重擊
       const full = r.sew && (p.sewn ?? 0) >= SEW.max; // 1.9.0 縫滿了
-      if (full) b.append(el('div', 'tc-miss', `縫滿了（${SEW.max} 次）`));
+      const lock = recipeLock(this.world, r); // 1.32.1 要掛著工作車廂
+      if (lock) b.append(el('div', 'tc-miss', lock));
+      else if (full) b.append(el('div', 'tc-miss', `縫滿了（${SEW.max} 次）`));
       else if (miss.length) b.append(el('div', 'tc-miss', `還缺：${miss.join('、')}`));
-      b.disabled = miss.length > 0 || full;
+      b.disabled = miss.length > 0 || full || Boolean(lock);
       b.addEventListener('click', () => this.onCraft?.(i));
       grid.append(b);
     });

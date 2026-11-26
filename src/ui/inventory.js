@@ -20,7 +20,7 @@ const SLOTS = [
   ['helmet', '頭盔'],
   ['backpack', '背包'],
 ];
-const USABLE = new Set(['weapon', 'melee', 'armor', 'helmet', 'backpack', 'med', 'repair']);
+const USABLE = new Set(['weapon', 'melee', 'armor', 'helmet', 'backpack', 'med', 'repair', 'ttool']); // 1.32.1 ttool：火車模式的工具（點一下用）
 const DRAG_PX = 5; // 按著移動超過這麼多像素才算拖曳
 const GUN_SLOTS = new Set(['w0', 'w1']);
 const LIST_OF = { inv: 'inv', sec: 'secure', loot: 'loot' }; // 介面的格子 → 互換指令的名稱
@@ -540,7 +540,7 @@ export class InventoryUI {
       else if (ctrl && !right) this.queue.push({ op: 'split', uid });
       else if (shift && !right && !this.world.zm?.train) this.queue.push({ op: 'secure', uid });
       else if (right) this.queue.push(c ? { op: 'store', c: c.id, uid } : { op: 'drop', uid });
-      else if (USABLE.has(cat)) this.queue.push(cat === 'med' ? { op: 'use', uid } : { op: 'equip', uid });
+      else if (USABLE.has(cat)) this.queue.push(cat === 'med' || cat === 'ttool' ? { op: 'use', uid } : { op: 'equip', uid });
       else if (c) this.queue.push({ op: 'store', c: c.id, uid });
     }
     this.hideTip();

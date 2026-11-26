@@ -28,7 +28,7 @@ export const BURN = { time: 3, dmg: 5 };
 
 // 投擲物的種類（輸入只認這幾個）；沒有這種東西時的提示
 export const THROW_KINDS = ['frag', 'smoke', 'flash', 'molotov', 'decoy'];
-const NONE_LEFT = { frag: '沒有手榴彈', smoke: '沒有煙霧彈', flash: '沒有閃光彈', molotov: '沒有汽油彈', decoy: '沒有誘餌娃娃' };
+const NONE_LEFT = { frag: '沒有手榴彈', smoke: '沒有煙霧彈', flash: '沒有閃光彈', molotov: '沒有汽油彈', decoy: '沒有誘餌娃娃、噪音罐' };
 
 // 會擋住投擲物的：牆、窗、門、樹、岩石、廢車…（圍籬、沙包、木箱、灌木丟得過去）
 const THROW_BLOCK = Uint8Array.from(BLOCK_INFO, (b, i) => (
@@ -124,6 +124,11 @@ export function updateThrowables(world, dt) {
         }
       }
     }
+    // 1.32.1 噪音罐：落地之後每秒響一次（看不到人、靠聽的殭屍也會過來）
+    if (g.landed && !g.done && THROWABLES[g.item]?.lure && world.time >= (g.lureT ?? 0)) {
+      g.lureT = world.time + 1;
+      emitNoise(world, g.x, g.y, THROWABLES[g.item].noise, 'decoy', g.owner);
+    }
     if (g.shell) {
       if (g.landed || g.t >= g.fuse) shellHit(world, g);
     } else if (g.t >= g.fuse || (g.landed && THROWABLES[g.item].impact)) detonate(world, g);
@@ -138,6 +143,7 @@ export function updateThrowables(world, dt) {
 function detonate(world, g) {
   g.done = true;
   const def = THROWABLES[g.item];
+  if (def.lure) return; // 1.32.1 噪音罐：響完就停了（不會爆）
   if (def.kind === 'flash') return flashBang(world, g, def);
   if (def.kind === 'molotov') return ignite(world, g, def);
   if (def.kind === 'smoke') {

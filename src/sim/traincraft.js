@@ -6,7 +6,10 @@
 import { passHas } from './trainpass.js';
 import { PASS } from '../data/trainpass.js';
 import { tmCancel } from './combat.js';
-import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME, SEW } from '../data/trainmelee.js';
+import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, MELEE_SLOTS, TMAT_NAME, SEW, RECIPE_CAR } from '../data/trainmelee.js';
+import { hasCar } from './traincars.js';
+import { addFuel } from './trainrun.js';
+import { fuelCap } from '../data/train.js';
 import { TRAIN_PROPS, CAR_TYPES, layOf } from '../data/train.js';
 import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
@@ -43,6 +46,7 @@ export function missing(T, p, need) {
   if (need.cloth && clothOf(p) < need.cloth) out.push(`乾淨的布 ${need.cloth}`);
   if (need.wood && T.wood < need.wood) out.push(`木板 ${need.wood}`);
   if (need.parts && (T.run.parts ?? 0) < need.parts) out.push(`零件 ${need.parts}`);
+  if (need.steel && (T.run.steel ?? 0) < need.steel) out.push(`鐵板 ${need.steel}`); // 1.32.1
   for (const [k, n] of Object.entries(need.mats ?? {})) if ((T.run.mats?.[k] ?? 0) < n) out.push(`${TMAT_NAME[k]} ${n}`);
   return out;
 }
@@ -54,6 +58,7 @@ export function costText(need) {
   if (need.cloth) out.push(`乾淨的布 ${need.cloth}`);
   if (need.wood) out.push(`木板 ${need.wood}`);
   for (const [k, n] of Object.entries(need.mats ?? {})) out.push(`${TMAT_NAME[k]} ${n}`);
+  if (need.steel) out.push(`鐵板 ${need.steel}`); // 1.32.1
   if (need.parts) out.push(`零件 ${need.parts}`);
   return out.join('、');
 }
@@ -72,6 +77,7 @@ function pay(T, p, need) {
     T.run.wood = T.wood;
   }
   if (need.parts) T.run.parts -= need.parts;
+  if (need.steel) T.run.steel -= need.steel; // 1.32.1
   for (const [k, n] of Object.entries(need.mats ?? {})) {
     T.run.mats[k] -= n;
     if (T.run.mats[k] <= 0) delete T.run.mats[k];
@@ -99,15 +105,33 @@ export function recipeNeed(world, rec) {
   return rec.need;
 }
 
+// 1.32.1 這個配方現在做不做得出來（要掛著哪一種車廂）：做得出來 null，不然是為什麼
+export function recipeLock(world, rec) {
+  const c = RECIPE_CAR[rec.car];
+  if (rec.car && !hasCar(world, rec.car)) return `要${c?.name ?? '車廂'}（${c?.where ?? '機廠'}）才做得出來`;
+  return null;
+}
+
 export function trainCraftItem(world, id, r) {
   const u = usable(world, id);
   const rec = Number.isInteger(r) ? RECIPES[r] : null;
   if (!u || !rec) return false;
   const { T, p, say } = u;
   if (!nearBench(p)) return say('要站在工作台（生活車廂的長桌）旁邊才做得了'), false;
+  const lock = recipeLock(world, rec);
+  if (lock) return say(lock), false;
   const need = recipeNeed(world, rec);
   const miss = missing(T, p, need);
   if (miss.length) return say(`不夠：${miss.join('、')}`), false;
+  if (rec.team) {
+    // 1.32.1 不是東西：做完直接加到全隊（煤磚 → 燃料、砲塔彈藥箱）
+    if (rec.team.fuel && (T.run.fuel ?? 0) >= fuelCap(T.run)) return say('燃料滿了'), false;
+    pay(T, p, need);
+    if (rec.team.fuel) addFuel(T.run, rec.team.fuel);
+    if (rec.team.tammo) T.run.tammo = (T.run.tammo ?? 0) + rec.team.tammo;
+    world.events.push({ type: 'tcraft', id: p.id, r });
+    return true;
+  }
   if (rec.sew) {
     // 1.9.0 縫口袋：自己的背包 +2 格（最多兩次）
     if ((p.sewn ?? 0) >= SEW.max) return say(`口袋縫滿了（最多 ${SEW.max} 次）`), false;

@@ -442,7 +442,21 @@ export const THROWABLES = {
   throw_frag: { name: '破片手榴彈', kind: 'frag', rarity: 'rare', stack: 3, fuse: 3, radius: 6, damage: 110, pen: 3, noise: 75, value: 800, desc: '丟出去 3 秒後爆炸。躲在牆後面、沙包後面的炸不到。很大聲。' },
   throw_flash: { name: '閃光彈', kind: 'flash', rarity: 'uncommon', stack: 3, fuse: 1.6, radius: 9, blind: 4.5, noise: 60, noPool: true, value: 450, desc: '丟出去 1.6 秒後一陣強光。看得到它的人（自己也是）會好幾秒什麼都看不到，背對著比較輕。' },
   throw_decoy: { name: '誘餌娃娃', kind: 'decoy', rarity: 'legendary', stack: 3, fuse: 6, radius: 5, damage: 120, pen: 3, noise: 60, noPool: true, zombieOnly: true, value: 1, desc: '殭屍模式：丟出去之後一直放音樂，附近的殭屍都會跑過去圍著它，6 秒後爆炸。按 Z 丟。' },
+  // 1.32.1 火車模式的工作台做的（使用者 2026-11-26）：噪音罐（Z，跟誘餌娃娃同一個鍵，lure：不會爆，一直響把殭屍引過去）、土製炸彈（G，跟手榴彈同一個鍵）
+  throw_noise: { name: '噪音罐', kind: 'decoy', lure: true, rarity: 'common', stack: 3, fuse: 8, radius: 0, damage: 0, noise: 22, noPool: true, zombieOnly: true, train: true, value: 10, desc: '鐵罐裡塞了一個上好發條的鬧鐘。火車模式：按 Z 丟出去，落地之後一直響 8 秒，附近的殭屍（看不到人、靠聽的也會）都跑過去圍著它，不會爆炸。用來引開屍群、讓隊友脫身。' },
+  throw_pipebomb: { name: '土製炸彈', kind: 'frag', rarity: 'uncommon', stack: 2, fuse: 2.5, radius: 5, damage: 170, pen: 2, noise: 85, noPool: true, zombieOnly: true, train: true, value: 10, desc: '鐵管塞滿火藥和釘子。火車模式：按 G 丟（跟手榴彈同一個鍵），2.5 秒後爆炸，一般的殭屍炸得死；牆後面的炸不到。工作台要有工作車廂才做得出來。' },
   throw_molotov: { name: '汽油彈', kind: 'molotov', rarity: 'uncommon', stack: 2, fuse: 6, impact: true, radius: 2.5, duration: 8, damage: 12, noise: 25, noPool: true, value: 420, desc: '落地就燒起來，燒 8 秒。站在火裡每秒受傷（護甲擋不住）。掉在水裡就熄了。' },
+};
+
+// 1.32.1 火車模式的工具（工作台做的；使用者 2026-11-26）：在背包點一下用（跟醫療品一樣要花 use 秒，開槍、揮刀會打斷）
+//   tool：trap 放在腳下的釘板（sim/traintools.js）、brace 釘在面前那一扇窗（殭屍拆這扇要兩倍時間，撐到離開這一站）、
+//         patch 站在鍋爐旁邊補鍋爐、passguard 給旁邊的乘客穿（被咬扣一半）、armguard 放在背包裡就有效（被咬、被抓少扣兩成，不用點）
+export const TTOOLS = {
+  train_nailtrap: { name: '釘板陷阱', tool: 'trap', rarity: 'common', stack: 3, use: 1.2, icon: 'nailtrap', noPool: true, zombieOnly: true, value: 10, desc: '木板上釘滿長釘。火車模式：在背包點一下放在腳下（車廂裡、車外都可以），殭屍踩到受傷、走得慢；踩幾次就壞了。放在窗戶裡面，爬進來的就踩到。' },
+  train_brace: { name: '臨時加固板', tool: 'brace', rarity: 'common', stack: 2, use: 2, icon: 'brace', noPool: true, zombieOnly: true, value: 10, desc: '一片鐵板和幾根長釘。火車模式：對著一扇窗（車廂裡面）在背包點一下釘上去，殭屍拆這扇窗的木板要兩倍時間，撐到離開這一站。' },
+  train_patch: { name: '鍋爐修補片', tool: 'patch', rarity: 'common', stack: 3, use: 1.5, icon: 'patch', noPool: true, zombieOnly: true, value: 10, desc: '鐵片和一圈鐵絲。火車模式：站在鍋爐旁邊在背包點一下，鍋爐馬上 +60（不用一直按住 E）。' },
+  train_passguard: { name: '乘客的防咬護具', tool: 'passguard', rarity: 'uncommon', stack: 2, use: 1.5, icon: 'passguard', noPool: true, zombieOnly: true, value: 10, desc: '厚布和膠帶纏成的護臂、護頸。火車模式：站在車上的乘客旁邊在背包點一下幫他穿上，他被殭屍咬只扣一半（穿到他下車）。工作台要有工作車廂才做得出來。' },
+  train_armguard: { name: '鐵皮護臂', tool: 'armguard', rarity: 'uncommon', stack: 1, icon: 'armguard', noPool: true, zombieOnly: true, value: 10, desc: '鐵皮綁在前臂上。火車模式：放在背包裡就有效（不用點），被殭屍咬、抓少扣兩成（帶幾個都一樣）。工作台要有工作車廂才做得出來。' },
 };
 
 // 修理工具：修防彈衣或頭盔的耐久。跟醫療品一樣要花時間使用，會被開槍、揮砍打斷。
@@ -578,13 +592,14 @@ for (const [id, a] of Object.entries(AMMO)) ITEMS[id] = { id, cat: 'ammo', stack
 for (const [id, g] of Object.entries(GEAR)) ITEMS[id] = { id, stack: 1, ...g };
 for (const [id, m] of Object.entries(MEDS)) ITEMS[id] = { id, cat: 'med', ...m };
 for (const [id, r] of Object.entries(REPAIR)) ITEMS[id] = { id, cat: 'repair', ...r };
+for (const [id, t] of Object.entries(TTOOLS)) ITEMS[id] = { id, cat: 'ttool', ...t }; // 1.32.1
 for (const [id, t] of Object.entries(THROWABLES)) ITEMS[id] = { id, cat: 'throw', ...t };
 for (const [id, l] of Object.entries(VALUABLES)) ITEMS[id] = { id, cat: 'valuable', ...l };
 for (const [id, l] of Object.entries(MATERIALS)) ITEMS[id] = { id, cat: 'material', ...l };
 for (const [id, k] of Object.entries(KEYS)) ITEMS[id] = { id, cat: 'key', stack: 1, special: true, ...k };
 for (const [id, a] of Object.entries(ATTACHMENTS)) ITEMS[id] = { id, cat: 'attachment', stack: 1, ...a };
 
-export const CATEGORY_NAME = { weapon: '武器', melee: '近戰武器', ammo: '彈藥', armor: '防彈衣', helmet: '頭盔', backpack: '背包', med: '醫療', throw: '投擲物', repair: '修理工具', valuable: '貴重品（賣錢用）', material: '素材', key: '鑰匙', attachment: '配件' };
+export const CATEGORY_NAME = { weapon: '武器', melee: '近戰武器', ammo: '彈藥', armor: '防彈衣', helmet: '頭盔', backpack: '背包', med: '醫療', throw: '投擲物', repair: '修理工具', ttool: '工具', valuable: '貴重品（賣錢用）', material: '素材', key: '鑰匙', attachment: '配件' };
 
 export function itemDef(id) {
   const d = ITEMS[id];

@@ -108,6 +108,7 @@ function countOf(p, id) {
 }
 
 // 投擲物的按鍵和名稱（右下角顯示身上還有幾個）
+const ALT_THROW = { throw_pipebomb: '土製炸彈', throw_noise: '噪音罐' }; // 1.32.1 火車模式工作台做的（跟手榴彈、誘餌娃娃同一個鍵）
 const THROW_KEYS = [['frag', 'G', '手榴彈'], ['smoke', 'F', '煙霧彈'], ['flash', 'V', '閃光彈'], ['molotov', 'X', '汽油彈'], ['decoy', 'Z', '誘餌娃娃']];
 
 export class Hud {
@@ -526,6 +527,11 @@ export class Hud {
     } else if (ev.type === 'tspike') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在窗外${ev.renew ? '換了新的' : '裝了'}尖刺護欄（零件 -${TSPIKE.cost}）：殭屍拆窗戶的時候會被刺到`, '#9ad08a', 2.5); // 1.27.0
     else if (ev.type === 'thorn') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}拉了驅屍汽笛：窗外的 ${ev.n} 隻殭屍嚇跑了（${THORN.t} 秒），但遠處的聽到了`, '#f0c070', 3); // 1.28.0
     else if (ev.type === 'tvent') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}開了蒸汽噴口：燙到 ${ev.n} 隻（全隊燃料 -${TVENT.fuel}）`, '#f0c070', 2.5); // 1.28.0
+    else if (ev.type === 'ttool' && ev.what <= 3) { // 1.32.1 工作台做的工具
+      const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
+      const text = ['', `${who}加固了一扇窗（殭屍拆它要兩倍時間，撐到離開這一站）`, `${who}補了鍋爐（+60）`, `${who}幫乘客穿上了防咬護具（被咬扣一半）`][ev.what] || (ev.by === p.id ? '釘板陷阱放好了：殭屍踩到受傷、變慢（踩 5 次就壞）' : ''); // 隊友放釘板：不跳
+      if (text) this.toast(text, '#9ad08a', 2.5);
+    }
     else if (ev.type === 'tcabdoor' && ev.what === 0) this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在鍋爐房前面裝了安全門（零件 -${CABDOOR.cost}）：殭屍要先打爛它才進得去`, '#9ad08a', 3); // 1.31.5
     else if (ev.type === 'tcabdoor' && ev.what === 1) this.toast(`殭屍在打鍋爐房的安全門！（剩 ${ev.hp}%，站在門前按住 E 修）`, '#ff9a70', 2.5); // 1.31.5
     else if (ev.type === 'tcabdoor' && ev.what === 2) this.toast('鍋爐房的安全門被打爛了！殭屍要衝進駕駛室了（站在門前按 B 再裝一個）', '#ff5a48', 3.5); // 1.31.5
@@ -1203,9 +1209,13 @@ export class Hud {
     });
     // 身上的投擲物：G 手榴彈 ×2　F 煙霧彈 ×1　V 閃光彈　X 汽油彈
     const count = { frag: 0, smoke: 0, flash: 0, molotov: 0, decoy: 0 };
+    const alt = {}; // 1.32.1 同一個鍵的另一種（土製炸彈、噪音罐）：照第一個丟得出去的寫名字
     for (const it of p.inv ?? []) {
       const d = ITEMS[it.id];
-      if (d && d.cat === 'throw' && Object.hasOwn(count, d.kind)) count[d.kind] += it.n || 1;
+      if (d && d.cat === 'throw' && Object.hasOwn(count, d.kind)) {
+        if (!count[d.kind]) alt[d.kind] = ALT_THROW[it.id] ?? null;
+        count[d.kind] += it.n || 1;
+      }
     }
     const near = world.zm && !(p.zturret > 0) ? ownTurretNear(world, p) : null;
     // 殭屍模式：身上帶著機槍塔（1）、火焰塔（2）；站在自己的機槍塔（3）、火焰塔（4）旁邊（可以收回）
@@ -1214,8 +1224,8 @@ export class Hud {
     // 搶劫模式：還沒放的部署物（B）、背著袋子的時候 G 是丟袋子
     const dep = world.hs && p.hsDep ? `B ${DEPLOYS[p.hsDep]?.name ?? ''}${(p.hsDepN ?? 1) > 1 ? ` ×${p.hsDepN}` : ''}` : world.hs && ownSentryNear(world, p) ? 'B 收回砲塔' : ''; // 0.72
     const bag = world.hs && p.hsBag !== null && p.hsBag !== undefined ? 'G 丟袋子' : '';
-    this.set('throws', `${THROW_KEYS.map(([k]) => count[k]).join('|')}|${turret}|${back}|${dep}|${bag}`, () => {
-      el.throws.textContent = [bag, ...THROW_KEYS.filter(([k]) => count[k] && !(bag && k === 'frag')).map(([k, key, name]) => `${key} ${name} ×${count[k]}`), ['', 'B 機槍塔', 'B 火焰塔', 'B 收回機槍塔', 'B 收回火焰塔'][turret] ?? '', back ? `4 換成 ${back}` : '', dep].filter(Boolean).join('　');
+    this.set('throws', `${THROW_KEYS.map(([k]) => `${count[k]}${alt[k] ?? ''}`).join('|')}|${turret}|${back}|${dep}|${bag}`, () => {
+      el.throws.textContent = [bag, ...THROW_KEYS.filter(([k]) => count[k] && !(bag && k === 'frag')).map(([k, key, name]) => `${key} ${alt[k] ?? name} ×${count[k]}`), ['', 'B 機槍塔', 'B 火焰塔', 'B 收回機槍塔', 'B 收回火焰塔'][turret] ?? '', back ? `4 換成 ${back}` : '', dep].filter(Boolean).join('　');
     });
     this.set('bleed', p.bleeding ? (world.zm?.train ? 2 : 1) : 0, (v) => {
       el.bleed.hidden = !v;

@@ -41,7 +41,7 @@ test('開局沒有背包：口袋 8 格，子彈、繃帶用掉 2 格，還剩 6
 
 test('縫口袋：工作台，布 2、零件 10，背包 +2 格，每個人最多兩次；不夠、縫滿了都不行', () => {
   assert.ok(SEW_R >= 0);
-  assert.equal(SEW_R, RECIPES.length - 1, '加在最後面（之前的配方編號不變）');
+  assert.equal(SEW_R, 14, '編號不變（連線送的是第幾個；1.32.1 新的配方加在它後面）');
   assert.deepEqual(RECIPES[SEW_R].need, { cloth: 2, parts: 10 });
   assert.deepEqual(SEW, { slots: 2, max: 2 });
   const { w, p, T } = station();

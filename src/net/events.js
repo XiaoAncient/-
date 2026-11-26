@@ -168,6 +168,7 @@ const S = {
   tplan: { slot: 'n', k: 'n', by: 'id', x: 'pos', y: 'pos' }, // 1.26.0 空的砲塔座換成要蓋第 k 種（B）
   tspike: { by: 'id', wi: 'n', renew: 'bool', x: 'pos', y: 'pos' }, // 1.27.0 誰在第 wi 扇窗外裝了尖刺護欄（renew：換新的）
   tspikeBreak: { wi: 'n', x: 'pos', y: 'pos' }, // 1.27.0 尖刺護欄磨壞了
+  ttool: { what: 'n', by: 'id', x: 'pos', y: 'pos' }, // 1.32.1 工作台做的工具：what 0 放了釘板、1 加固了窗戶、2 補了鍋爐、3 幫乘客穿了護具、4 釘板踩壞了
   tcabdoor: { what: 'n', by: 'id', hp: 'n', x: 'pos', y: 'pos' }, // 1.31.5 鍋爐房前面的安全門：what 0 裝了、1 被打（hp 剩幾成）、2 打爛了、3 修了一點
   thorn: { by: 'id', n: 'n', x: 'pos', y: 'pos' }, // 1.28.0 誰拉了驅屍汽笛、嚇跑幾隻
   tvent: { by: 'id', n: 'n', x: 'pos', y: 'pos' }, // 1.28.0 誰開了蒸汽噴口、燙到幾隻 // 火車模式（0.80）：砲塔 0 蓋好、1 修好、2 裝了一箱子彈、3 升級、4 自己裝了一箱（1.15.0 Lv5，by -1）
