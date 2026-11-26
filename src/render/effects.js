@@ -177,6 +177,9 @@ export class Effects {
         case 'zturretUp':
           this.burst(ev.x, ev.y, 18, [240, 210, 90], 3.5, 0.7); // 升級了：金色
           break;
+        case 'twinzap': // 1.32.0 電網：藍白色的火花
+          this.sparks(ev.x, ev.y, 8, [170, 225, 255]);
+          break;
         case 'tvent': // 1.28.0 蒸汽噴口：一大片白色的蒸汽從車頭兩邊噴出來
           for (let k = -6; k <= 6; k += 2) {
             this.burst(ev.x + k, ev.y - 3, 10, [235, 238, 240], 4, 1.1);

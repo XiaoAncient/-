@@ -11,7 +11,7 @@ import { nextChoices, nodeName, ammoCard, cardGun, winCards } from '../sim/train
 import { ITEMS } from '../data/items.js';
 import { gearOf, driveLeft } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
-import { WRECK_SITE } from '../data/train.js';
+import { WRECK_SITE, WINX, carOpen, SEG_NAMES } from '../data/train.js';
 import { depotAt, ROUTE, REWARD_INFO, TRADE, LOOT_SITES, STATION_SITES, CAR_TYPES, CAR_IDS, XCAR, layOf, maxCars, LOCO_UPS, LOCO_UP_IDS, TVAL, TVAL_IDS } from '../data/train.js';
 import { locoOf } from '../data/trainmeta.js';
 import { TRAIN_EVENTS, DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js';
@@ -26,8 +26,9 @@ const el = (tag, cls, text) => {
 const optText = (o) => `${REWARD_INFO[o.k]?.name ?? ''} +${o.n}${REWARD_INFO[o.k]?.unit ?? ''}`;
 
 export class TrainUi {
-  constructor(root, { onVote, onPick, onBuy, onSell, onCar, onLup, onHelp }) {
+  constructor(root, { onVote, onPick, onBuy, onSell, onCar, onLup, onWinBr, onHelp }) {
     this.onVote = onVote;
+    this.onWinBr = onWinBr; // 1.32.0 機廠：窗戶的最後一級
     this.onCar = onCar; // 0.98 機廠：加掛車廂
     this.onLup = onLup; // 1.7.0 機廠：車頭升級
     this.onHelp = onHelp; // 0.93 玩法說明
@@ -380,7 +381,7 @@ export class TrainUi {
     const dead = Boolean(world.player.dead);
     const max = maxCars(T.run); // 1.1.0 照車頭
     const lups = T.run.lups ?? []; // 1.7.0 車頭升級
-    const key = JSON.stringify(['car', cars, parts, dead, max, lups]);
+    const key = JSON.stringify(['car', cars, parts, dead, max, lups, T.run.seg ?? 1, T.run.winBr ?? null]);
     if (key === this.shopKey) return;
     this.shopKey = key;
     const cards = el('div', 'tu-cards');
@@ -388,8 +389,9 @@ export class TrainUi {
       const d = CAR_TYPES[id];
       const have = cars.includes(id);
       const b = el('button', 'tu-card team');
-      b.append(el('div', 'tu-card-name', d.name), el('div', 'tu-card-desc', d.desc), el('div', 'tu-card-desc', have ? '已經掛上了' : `${d.cost} 個零件`));
-      b.disabled = dead || have || cars.length >= max || parts < d.cost;
+      const open = carOpen(T.run, id); // 1.32.0 後面幾段才開放的
+      b.append(el('div', 'tu-card-name', d.name), el('div', 'tu-card-desc', d.desc), el('div', 'tu-card-desc', have ? '已經掛上了' : !open ? `${SEG_NAMES[(d.seg ?? 1) - 1] ?? ''}的機廠開始有` : `${d.cost} 個零件`));
+      b.disabled = dead || have || !open || cars.length >= max || parts < d.cost;
       b.addEventListener('click', () => this.onCar?.(k));
       cards.append(b);
     });
@@ -407,7 +409,20 @@ export class TrainUi {
       b.addEventListener('click', () => this.onLup?.(k));
       ups.append(b);
     });
-    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（升級窗戶、加固鍋爐也要用）`), cards, ...note, el('div', 'tu-team', '車頭升級（一種一次，這一趟都有）'), ups);
+    // 1.32.0 窗戶的最後一級：第二段的機廠開始，三選一（整列火車都一樣，這一趟不能換）；選了之後鋼板的窗戶按 E 升級
+    const wx = el('div', 'tu-cards');
+    const segOk = (T.run.seg ?? 1) >= WINX.seg;
+    WINX.kinds.forEach((id, k) => {
+      const b = el('button', 'tu-card team');
+      const mine = T.run.winBr === id;
+      b.append(el('div', 'tu-card-name', WINX.names[id]), el('div', 'tu-card-desc', WINX.desc[id]), el('div', 'tu-card-desc', mine ? '選了這一種' : T.run.winBr ? '' : `每一扇 ${WINX.cost} 零件 + ${WINX.steel} 鐵板`));
+      b.disabled = dead || !segOk || Boolean(T.run.winBr);
+      if (mine) b.classList.add('picked');
+      b.addEventListener('click', () => this.onWinBr?.(k));
+      wx.append(b);
+    });
+    const wxNote = el('div', 'tu-note', !segOk ? '第二段的機廠開始開放。' : T.run.winBr ? `選好了：鋼板的窗戶按 E 升級成${WINX.names[T.run.winBr]}。` : '選一種（整列火車都一樣，這一趟不能換），之後鋼板的窗戶按 E 升級。');
+    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（升級窗戶、加固鍋爐也要用）`), cards, ...note, el('div', 'tu-team', '車頭升級（一種一次，這一趟都有）'), ups, el('div', 'tu-team', '窗戶的最後一級（鋼板之後，三選一）'), wx, wxNote);
   }
 
   // 休息站、事件（0.82）的選項：按了就是投票（點的人的顏色標在選項下面）

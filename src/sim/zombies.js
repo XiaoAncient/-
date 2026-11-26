@@ -1,5 +1,6 @@
 import { depotAt, BOILER, DEPOT, boilerMax, layOf, trainLay, turretSpots } from '../data/train.js';
-import { bedUse, isMedBed } from './traincars.js';
+import { bedUse, isMedBed, rackUse, isAmmoRack } from './traincars.js';
+import { ammoCarBlast } from './trainammo.js';
 import { mileArrive, legArrive, addStack } from './trainrun.js';
 import { TMAT_WEIGHT } from '../data/trainmelee.js';
 import { MILES, MILE_KINDS } from '../data/train.js';
@@ -30,7 +31,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr } from '../data/train.js';
 import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
@@ -40,7 +41,7 @@ import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } 
 import { cabDoorTick, cabDoorFront, atCabDoor, cabDoorShut, hurtCabDoor, cabDoorRepair, cabDoorHp } from './traincab.js'; // 1.31.5 鍋爐房前面的安全門
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
-import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeInfo } from './trainbuild.js';
+import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeInfo, winxTick } from './trainbuild.js';
 import { talentTick, talentKill } from './traintalent.js';
 import { startRaid, raidTick, raidersLeft } from './trainraid.js';
 import { tradeState } from './traintrade.js';
@@ -758,6 +759,7 @@ export function zombieUse(world, p, t) {
   if (t.kind === 'tbench') return void benchUse(world, p); // 0.79 火車模式：工作台（0.89：打開製作畫面）
   if (t.kind === 'tturret') return void trainTurretUse(world, p, t.slot ?? 0); // 0.80 火車模式：平車的砲塔（0.99 slot 1：裝甲車廂的）
   if (t.kind === 'tbed') return void bedUse(world, p); // 0.99 醫療床
+  if (t.kind === 'tammoRack') return void rackUse(world, p); // 1.32.0 彈藥車廂的彈藥架
   if (t.kind === 'trwd') return void rewardOpen(world, p); // 1.8.0 獎勵關卡：被丟下的車廂
   if (t.kind === 'twinup' || t.kind === 'tboilup') return void depotUse(world, p, t); // 0.97 機廠：升級窗戶、加固鍋爐
   if (t.kind === 'thorn') return void hornUse(world, p); // 1.28.0 驅屍汽笛
@@ -1473,6 +1475,7 @@ function explode(world, z, killerId) {
     if (d > ex.radius || !lineClear(world.map, BULLETPROOF, z.x, z.y, t.x, t.y)) continue;
     hurtTurret(world, t, ex.damage * TURRET.blast * (d < 1 ? 1 : 1 - ((d - 1) / (ex.radius - 1)) * 0.6));
   }
+  if (world.zm.train) ammoCarBlast(world, z.x, z.y); // 1.32.0 炸到彈藥車廂：連環爆
 }
 
 // 屍體過一陣子就消失；卡住換掉的殭屍拿掉
@@ -2112,9 +2115,11 @@ function tear(world, e, def, w, d, dt) {
     if (zm.train) {
       spikeTick(world, e, w, dt); // 1.27.0 窗外的尖刺護欄：拆窗戶的時候被刺到
       if (e.dead) return;
+      winxTick(world, e, w, dt); // 1.32.0 窗戶的最後一級：電網、尖刺窗
+      if (e.dead || e.zstunUntil > world.time) return;
     }
     e.tearT += dt;
-    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (DEPOT.win.tear[zm.train?.run.winLv?.[w.wi] ?? 0] ?? 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.97 機廠升級過的窗戶（鐵網、鋼板）；1.12.0 駕駛室的鐵門拿掉了
+    if (e.tearT >= tearTime(zm.round) * (zm.train && passHas(world, 'tech') ? PASS.tear : 1) * (zm.train && fogLv(zm.train.run) >= 5 ? 1 / FOG.tear : 1) * (zm.train ? winTear(zm.train.run, w.wi) : 1)) { // 0.94 鐵路技師在車上：拆得慢一半；0.97 機廠升級過的窗戶（鐵網、鋼板）；1.12.0 駕駛室的鐵門拿掉了
       e.tearT = 0;
       const left = Math.max(0, n - (def.tear ?? 1)); // 重屍一次拆兩片
       world.map.setBlock(w.x, w.y, B.BOARDS_0 + left);
@@ -2935,6 +2940,23 @@ function boilerRepair(world, p, dt) {
   world.events.push({ type: 'tfix', id: p.id, hp: T.run.boiler / boilerMax(T.run) });
 }
 
+// 1.32.0 機廠：鋼板的窗戶升到最後一級（機廠的面板選好的那一種；第二段的機廠開始）
+function winxUp(world, p, wi) {
+  const run = world.zm.train.run;
+  if ((run.seg ?? 1) < WINX.seg) return notice(world, p, '這扇窗已經是鋼板了（第二段的機廠開始可以再升一級）');
+  const br = cleanWinBr(run.winBr);
+  if (run.winX?.[wi]) return notice(world, p, `這扇窗已經是${WINX.names[br] ?? '最後一級'}了`);
+  if (!br) return notice(world, p, '先在機廠的面板（路線圖那一頁）選窗戶的最後一級要哪一種');
+  if ((run.steel ?? 0) < WINX.steel) return notice(world, p, `鐵板不夠：要 ${WINX.steel} 片（全隊有 ${run.steel ?? 0} 片）`);
+  if ((run.parts ?? 0) < WINX.cost) return notice(world, p, `零件不夠：要 ${WINX.cost} 個`);
+  run.parts -= WINX.cost;
+  run.steel -= WINX.steel;
+  run.winX = [...(run.winX ?? [])];
+  while (run.winX.length <= wi) run.winX.push(0);
+  run.winX[wi] = 1;
+  world.events.push({ type: 'twinx', id: p.id, wi });
+}
+
 // 0.97 機廠：升級窗戶（木板 → 鐵網 → 鋼板）、加固鍋爐（最大血量 +100，最多三次），用全隊的零件
 function depotUse(world, p, t) {
   const T = world.zm.train;
@@ -2942,7 +2964,7 @@ function depotUse(world, p, t) {
   const run = T.run;
   if (t.kind === 'twinup') {
     const lv = run.winLv?.[t.wi] ?? 0;
-    if (lv >= DEPOT.win.tear.length - 1) return notice(world, p, '這扇窗已經是鋼板了');
+    if (lv >= DEPOT.win.tear.length - 1) return winxUp(world, p, t.wi); // 1.32.0 最後一級
     const cost = DEPOT.win.cost[lv];
     const steel = DEPOT.win.steel[lv] ?? 0; // 1.25.0 鋼板要鐵板
     if ((run.steel ?? 0) < steel) return notice(world, p, `鐵板不夠：要 ${steel} 片（全隊有 ${run.steel ?? 0} 片）`);
@@ -3165,6 +3187,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   }
   if (zm?.train && isBench(x, y)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床
+  if (zm?.train && isAmmoRack(world, x, y)) return { kind: 'tammoRack', x, y, took: Boolean(p && zm.train.run.racks?.includes(p.name)) }; // 1.32.0 彈藥架
   const depot = Boolean(zm?.train && depotAt(zm.train.station) && zm.train.phase !== 'drive'); // 0.97 在機廠（1.17.0 終點前一站也是）
   if (zm?.train && x === layOf(world).boiler && y >= BOILER.y0 && y <= BOILER.y1 && zm.train.run.boiler !== undefined) {
     if (depot) return { kind: 'tboilup', x, y, lv: zm.train.run.boilerUp ?? 0, cost: DEPOT.boiler.cost, parts: zm.train.run.parts ?? 0, max: boilerMax(zm.train.run) }; // 0.97 機廠：加固鍋爐
@@ -3174,7 +3197,9 @@ export function zombieTargetAt(world, p, x, y, b) {
     const w = zm.windows.find((q) => q.x === x && q.y === y);
     if (w && !w.steel) {
       const lv = zm.train.run.winLv?.[w.wi] ?? 0;
-      return { kind: 'twinup', x, y, wi: w.wi, lv, cost: DEPOT.win.cost[lv] ?? 0, parts: zm.train.run.parts ?? 0, steel: DEPOT.win.steel[lv] ?? 0, has: zm.train.run.steel ?? 0 }; // 0.97 機廠：升級窗戶（1.25.0 鋼板要鐵板）
+      const R = zm.train.run;
+      const top = lv >= DEPOT.win.tear.length - 1; // 1.32.0 鋼板：再升是最後一級（fin 升過了、ok 這一段開放了、br 選了哪一種）
+      return { kind: 'twinup', x, y, wi: w.wi, lv, cost: top ? WINX.cost : DEPOT.win.cost[lv] ?? 0, parts: R.parts ?? 0, steel: top ? WINX.steel : DEPOT.win.steel[lv] ?? 0, has: R.steel ?? 0, fin: R.winX?.[w.wi] ? 1 : 0, ok: (R.seg ?? 1) >= WINX.seg, br: WINX.kinds.indexOf(cleanWinBr(R.winBr)) }; // 0.97 機廠：升級窗戶（1.25.0 鋼板要鐵板）
     }
   }
   if (zm?.train?.rwd) {

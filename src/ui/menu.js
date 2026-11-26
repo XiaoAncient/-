@@ -406,7 +406,7 @@ export class Menu {
           row.append(b);
         };
         choice('', '', '不加', 0);
-        for (const id of CAR_IDS) choice('add', id, `加掛${CAR_TYPES[id].name.replace('車廂', '')}`, START_CAR.add);
+        for (const id of CAR_IDS.filter((q) => !((CAR_TYPES[q].seg ?? 1) > 1))) choice('add', id, `加掛${CAR_TYPES[id].name.replace('車廂', '')}`, START_CAR.add);
         for (const [id, name] of Object.entries(START_CAR.upCars)) choice('up', id, `升級${name}`, START_CAR.up);
       }
     }

@@ -8,6 +8,7 @@ import { applyDamage, dealDamage } from './combat.js';
 import { consumeOne } from './inventory.js';
 import { say } from './voice.js';
 import { glassNear } from './glass.js';
+import { ammoCarBlast } from './trainammo.js';
 
 // 投擲物（純邏輯）：破片手榴彈、煙霧彈、閃光彈、汽油彈。
 //   丟出去會飛向滑鼠的位置（最遠 THROW_RANGE 格），碰到牆、樹、關著的門就停下來；
@@ -155,6 +156,7 @@ function detonate(world, g) {
 function explode(world, g, b, def) {
   emitNoise(world, g.x, g.y, b.noise, g.energy ? 'impact' : 'explosion', g.owner);
   world.events.push({ type: g.energy ? 'zap' : 'explode', x: g.x, y: g.y, radius: b.radius });
+  if (world.zm?.train && !g.energy) ammoCarBlast(world, g.x, g.y); // 1.32.0 炸到彈藥車廂：連環爆
   // 丟的人可能已經死了、離開了：一樣算他的
   const source = world.byId.get(g.owner) ?? { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.x, y: g.y };
   const blast = { ...source, x: g.x, y: g.y }; // 受傷的方向是從爆炸點過來

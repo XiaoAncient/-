@@ -12,7 +12,7 @@ import { B } from './tiles.js';
 import { PASS, PASS_IDS } from '../data/trainpass.js';
 import { Rng } from './rng.js';
 import { fightOf, giveAmmo, giveItem, stationOf } from './trainrun.js';
-import { CAR_IDS, DEPOT, CURSE, ELITE, TRAIN_WINDOWS, XCAR, maxCars } from '../data/train.js';
+import { CAR_IDS, DEPOT, CURSE, ELITE, TRAIN_WINDOWS, XCAR, maxCars, carOpen } from '../data/train.js';
 import { attachCar } from './traincars.js';
 import { trainTurret } from './trainbuild.js';
 import { turretLevel, TURRET, FLAME } from './zombies.js';
@@ -62,13 +62,13 @@ export function eventCond(i, run) {
   if (!c) return true;
   if (c === 'pass') return (run.pass ?? []).some((r) => r.dest > (run.station ?? 0)); // 車上有乘客（1.23.1 審查：這一站下車的不算）
   if (c === 'night') return Boolean(stationOf(run).night); // 晚上的站
-  if (c === 'swap') return swapPair(run.cars ?? [], 0) !== null; // 有倉庫車廂以外的加掛車廂，還有沒掛過的種類
+  if (c === 'swap') return swapPair(run.cars ?? [], 0, run.seg) !== null; // 有倉庫車廂以外的加掛車廂，還有沒掛過的種類
   return false;
 }
 // 1.22.0 換車廂：[第幾節, 換成哪一種]（倉庫車廂不換；換成還沒掛的、不是倉庫車廂的）；r：0～1 的亂數
-export function swapPair(cars, r) {
+export function swapPair(cars, r, seg = 1) {
   const from = cars.map((t, i) => [t, i]).filter(([t]) => t !== 'store');
-  const to = CAR_IDS.filter((t) => t !== 'store' && !cars.includes(t));
+  const to = CAR_IDS.filter((t) => t !== 'store' && !cars.includes(t) && carOpen({ seg }, t)); // 1.32.0 後面幾段才開放的
   if (!from.length || !to.length) return null;
   const k = Math.min(from.length * to.length - 1, Math.floor(r * from.length * to.length));
   return [from[Math.floor(k / to.length)][1], to[k % to.length]];
@@ -194,7 +194,7 @@ function winUp(world, n) {
 // 1.22.0 一節加掛的車廂換成另一種（下一段路才掛上：這一站的火車不變）
 function swapCar(world) {
   const run = world.zm.train.run;
-  const s = swapPair(run.cars ?? [], world.zm.rng.float());
+  const s = swapPair(run.cars ?? [], world.zm.rng.float(), run.seg);
   if (!s) return;
   const from = run.cars[s[0]];
   run.cars = run.cars.map((t, i) => (i === s[0] ? s[1] : t));
@@ -214,7 +214,7 @@ function swapCar(world) {
 function addCar(world) {
   const run = world.zm.train.run;
   const cars = run.cars ?? [];
-  const free = CAR_IDS.filter((t) => !cars.includes(t));
+  const free = CAR_IDS.filter((t) => !cars.includes(t) && carOpen(run, t)); // 1.32.0
   if (cars.length >= maxCars(run) || !free.length) {
     run.parts = (run.parts ?? 0) + 30;
     world.events.push({ type: 'tcarNew', b: CAR_IDS.length }); // 1.23.1 審查：掛滿了（-1 連線會被夾成 0，加入的人看到「倉庫車廂」）

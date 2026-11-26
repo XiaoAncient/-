@@ -2328,6 +2328,7 @@ export class Renderer {
 
   drawWindowUpgrades(ox, oy) {
     const lvs = this.world.zm.train.run?.winLv;
+    const xs = this.world.zm.train.run?.winX; // 1.32.0 窗戶的最後一級
     if (!lvs?.some((v) => v > 0)) return;
     const ctx = this.ctx;
     const map = this.world.map;
@@ -2354,6 +2355,65 @@ export class Renderer {
         }
       } else ctx.rect(x + 0.5, y + 0.5, TILE - 1, TILE - 1);
       ctx.stroke();
+      if (xs?.[w.wi]) this.drawWinX(x, y, w, vert);
+    }
+  }
+
+  // 1.32.0 窗戶的最後一級：電網（藍色的電線，偶爾閃一下）、尖刺窗（往外的鐵刺）、厚鋼板（更暗、粗框、鉚釘）
+  drawWinX(x, y, w, vert) {
+    const ctx = this.ctx;
+    const br = this.world.zm.train.run?.winBr;
+    const T = TILE;
+    if (br === 'thick') {
+      ctx.fillStyle = 'rgba(40,44,50,0.45)';
+      ctx.fillRect(x, y, T, T);
+      ctx.strokeStyle = 'rgba(90,96,106,1)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, T - 2, T - 2);
+      ctx.fillStyle = '#b8bec6';
+      for (const [rx, ry] of [[3, 3], [T - 4, 3], [3, T - 4], [T - 4, T - 4]]) ctx.fillRect(x + rx - 0.5, y + ry - 0.5, 1.5, 1.5);
+    } else if (br === 'elec') {
+      const lit = (Math.floor(this.world.time * 6 + w.wi * 3) % 9) === 0;
+      ctx.strokeStyle = lit ? 'rgba(200,240,255,1)' : 'rgba(110,170,230,0.9)';
+      ctx.lineWidth = lit ? 1.5 : 1;
+      ctx.beginPath();
+      for (const k of [T * 0.3, T * 0.55, T * 0.8]) {
+        if (vert) {
+          ctx.moveTo(x + k, y);
+          ctx.lineTo(x + k, y + T);
+        } else {
+          ctx.moveTo(x, y + k);
+          ctx.lineTo(x + T, y + k);
+        }
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#e8e0c8'; // 絕緣子
+      for (const k of [T * 0.3, T * 0.55, T * 0.8]) {
+        if (vert) ctx.fillRect(x + k - 1, y, 2, 2);
+        else ctx.fillRect(x, y + k - 1, 2, 2);
+      }
+    } else if (br === 'spike') {
+      ctx.fillStyle = '#d4dae2';
+      ctx.strokeStyle = 'rgba(30,32,38,0.85)';
+      ctx.lineWidth = 1;
+      const out = 6; // 往外刺出來幾像素
+      for (let k = 3; k < T; k += 5) {
+        ctx.beginPath();
+        if (w.dy) {
+          const ey = w.dy < 0 ? y : y + T;
+          ctx.moveTo(x + k - 2, ey);
+          ctx.lineTo(x + k + 2, ey);
+          ctx.lineTo(x + k, ey + w.dy * out);
+        } else {
+          const ex = w.dx < 0 ? x : x + T;
+          ctx.moveTo(ex, y + k - 2);
+          ctx.lineTo(ex, y + k + 2);
+          ctx.lineTo(ex + w.dx * out, y + k);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
     }
   }
 

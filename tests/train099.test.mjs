@@ -41,7 +41,7 @@ const worldOf = (run, players = 2) => createWorld(stationSeed(run), null, { map:
 const three = { ...newRun(7), cars: ['med', 'look', 'armor'] };
 
 test('資料：四種車廂；三節的火車最長（地圖 64 + 39 格）', () => {
-  assert.deepEqual(CAR_IDS, ['store', 'med', 'look', 'armor']);
+  assert.deepEqual(CAR_IDS.slice(0, 4), ['store', 'med', 'look', 'armor']); // 1.32.0 後面加了彈藥車廂（連線送第幾種：新的加在後面）
   for (const id of CAR_IDS) assert.ok(CAR_TYPES[id].cost > 0 && CAR_TYPES[id].desc, id);
   const w = worldOf(three);
   const L = layOf(w);

@@ -670,6 +670,7 @@ export class Sound {
       else if (ev.type === 'twhistle') this.steamWhistle(ev.go ? 2.2 : 1.3); // 0.79 搜刮站的汽笛
       else if (ev.type === 'thorn') this.steamWhistle(2.4); // 1.28.0 驅屍汽笛（長長的一聲）
       else if (ev.type === 'tvent') this.hiss(world, ev, p); // 1.28.0 蒸汽噴口
+      else if (ev.type === 'twinzap') this.elecZap(world, ev, p); // 1.32.0 電網
       else if (ev.type === 'hsShield') { if (++shields <= 3) this.shieldPing(world, ev, p); }
       else if (ev.type === 'hsTrade') this.cardBeep();
       else if (ev.type === 'hsScream') this.civScream(world, ev, p);
@@ -1076,6 +1077,14 @@ export class Sound {
   }
 
   // 煙霧彈噴出來的嘶嘶聲
+  // 1.32.0 電網電到殭屍：劈哩啪啦的一小串
+  elecZap(world, ev, p) {
+    const s = this.spatial(world, ev.x, ev.y, p, 22);
+    if (!s) return;
+    for (let i = 0; i < 5; i++) this.noise2(s, { dur: 0.014, vol: 0.28, filter: 'highpass', freq: 4200, at: i * 0.02 + Math.random() * 0.008 });
+    this.tone(s, 'sawtooth', 120, 80, 0.18, s.vol * 0.12, 2400);
+  }
+
   hiss(world, ev, p) {
     const s = this.spatial(world, ev.x, ev.y, p, 20);
     if (!s) return;

@@ -3,6 +3,8 @@
 //   每多一節燃料多燒 XCAR.fuel（trainpass.js 的 fuelMul）；一種只能掛一節，最多 XCAR.max 節。
 //   倉庫車廂：全隊共用的置物櫃（容器 tlocker：同種東西疊在一起，CAR_TYPES.store.slots 疊），
 //     裡面的東西跟著火車走：換世界的時候 storeOut 收進 run.store，新的世界照 run.store 放回去（房主才有；加入的人搜的時候房主送）
+import { WINX, carOpen } from '../data/train.js';
+import { ammoCard, addStack } from './trainrun.js';
 import { depotAt, XCAR, CAR_TYPES, CAR_IDS, layOf, xcarProps, TRAIN_WINDOWS, DEPOT, maxCars, LOCO_UPS, LOCO_UP_IDS, TRAIN_PROPS, TBOX } from '../data/train.js';
 import { addContainer } from './containers.js';
 
@@ -20,11 +22,25 @@ export function depotCar(world, id, k) {
   if (!p || p.dead || p.result) return false;
   const run = T.run;
   const cars = Array.isArray(run.cars) ? run.cars : (run.cars = []);
+  if (!carOpen(run, type)) return false; // 1.32.0 後面幾段才開放的
   const cost = CAR_TYPES[type].cost;
   if (cars.includes(type) || cars.length >= maxCars(run) || (run.parts ?? 0) < cost) return false; // 1.1.0 最多幾節照車頭
   run.parts -= cost;
   attachCar(run, type);
   world.events.push({ type: 'tcar', id, k });
+  return true;
+}
+
+// 1.32.0 機廠：窗戶的最後一級選哪一種（WINX.kinds 的第 k 種；整列火車都一樣，這一趟不能換；第二段的機廠開始）。不合規矩的不理
+export function depotWinBr(world, id, k) {
+  const T = world.zm?.train;
+  const br = Number.isInteger(k) ? WINX.kinds[k] : undefined;
+  if (!T || world.zm.over || !br || !depotAt(T.station) || T.phase !== 'route') return false;
+  const p = world.players.find((q) => q.id === id);
+  if (!p || p.dead || p.result) return false;
+  if ((T.run.seg ?? 1) < WINX.seg || T.run.winBr) return false;
+  T.run.winBr = br;
+  world.events.push({ type: 'twinbr', id, k });
   return true;
 }
 
@@ -77,6 +93,26 @@ export function bedUse(world, p) {
   return true;
 }
 
+// 1.32.0 彈藥車廂的彈藥架（這一個世界的火車）
+export function isAmmoRack(world, x, y) {
+  return layOf(world).cars.some((c) => c.type === 'ammo' && xcarProps(c).some((p) => p.kind === 'ammo' && x >= p.x && x < p.x + p.w && y === p.y));
+}
+
+// 1.32.0 彈藥架：按 E 拿手上那把槍的子彈（CAR_TYPES.ammo.rack 發 9mm 換算）。每一站每個人一次（名字記在 run.racks，到站清掉，跟醫療床一樣）
+export function rackUse(world, p) {
+  const T = world.zm?.train;
+  if (!T || world.zm.over || p.dead || p.downed || !hasCar(world, 'ammo')) return false;
+  const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
+  const racks = Array.isArray(T.run.racks) ? T.run.racks : (T.run.racks = []);
+  if (racks.includes(p.name)) return say('這一站已經拿過了（到下一站再來）'), false;
+  const c = ammoCard(p, CAR_TYPES.ammo.rack);
+  if (!c.ammo) return say('手上拿著槍才拿得到子彈'), false;
+  addStack(world, p, c.ammo, c.n);
+  racks.push(p.name);
+  world.events.push({ type: 'tammoRack', id: p.id, n: c.n, ammo: c.ammo });
+  return true;
+}
+
 // 開局（world.js 的 createWorld，房主、加入的人都跑：容器的編號要一樣）：倉庫車廂的置物櫃
 export function setupCars(world) {
   const T = world.zm?.train;
@@ -100,6 +136,9 @@ export function setupCars(world) {
   delete T.run.store; // 之後照置物櫃裡的（storeOut）
   delete T.run.box;
   if (T.phase !== 'drive') T.run.beds = []; // 0.99 醫療床：到了新的一站，每個人又可以躺一次
+  if (T.phase !== 'drive') T.run.racks = []; // 1.32.0 彈藥架也是
+  // 1.32.0 彈藥車廂：到站全隊多一箱砲塔彈藥（房主算；加入的人看快照）
+  if (!world.mirror && T.phase !== 'drive' && layOf(world).cars.some((c) => c.type === 'ammo')) T.run.tammo = (T.run.tammo ?? 0) + CAR_TYPES.ammo.box;
 }
 
 // 置物櫃（沒有倉庫車廂：null）

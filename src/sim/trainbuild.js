@@ -3,7 +3,7 @@
 //   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
 //     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
 //   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級（1.15.0 Lv5：自己裝，trainTurretAuto）
-import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE } from '../data/train.js';
+import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX } from '../data/train.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
@@ -153,13 +153,38 @@ export function spikeTick(world, e, w, dt) {
   }
 }
 const SPIKE_DEF = { name: '尖刺護欄', rarity: 'common' };
+
+// 1.32.0 窗戶的最後一級（機廠，第二段開始）：電網、尖刺窗打正在拆這扇窗的殭屍（厚鋼板只是拆得慢：data/train.js 的 winTear）
+export function winxTick(world, e, w, dt) {
+  const run = world.zm?.train?.run;
+  if (!run?.winX?.[w.wi]) return;
+  const at = { x: w.x + 0.5 + w.dx, y: w.y + 0.5 + w.dy };
+  if (run.winBr === 'elec') {
+    const E = WINX.elec;
+    e.elecT = (e.elecT ?? 0) + dt;
+    if (e.elecT < E.every) return;
+    e.elecT = 0;
+    dealDamage(world, e, E.dmg * (e.zboss || e.ot ? E.boss : 1), { ...WINX_SRC, name: '電網', ...at }, ELEC_DEF, { bleed: 0 });
+    if (!e.dead && !e.zboss && !e.ot) e.zstunUntil = Math.max(e.zstunUntil ?? 0, world.time + E.stun);
+    world.events.push({ type: 'twinzap', x: w.x + 0.5, y: w.y + 0.5 });
+  } else if (run.winBr === 'spike') {
+    const S = WINX.spike;
+    e.winSpikeT = (e.winSpikeT ?? 0) + dt;
+    if (e.winSpikeT < S.tick) return;
+    e.winSpikeT = 0;
+    dealDamage(world, e, S.dps * S.tick * (e.zboss || e.ot ? S.boss : 1), { ...WINX_SRC, name: '尖刺窗', ...at }, WSPIKE_DEF, { bleed: 0 });
+  }
+}
+const ELEC_DEF = { name: '電網', rarity: 'common' };
+const WSPIKE_DEF = { name: '尖刺窗', rarity: 'common' };
+const WINX_SRC = { id: -1, kind: 'trap', turret: true }; // 算砲塔打死的（掉東西、不算誰的擊殺）
 const SPIKE_SRC = { id: -1, kind: 'trap', name: '尖刺護欄', turret: true }; // 算砲塔打死的（掉東西、不算誰的擊殺）
 
 // 1.15.0 使用者：升到最滿（Lv5）的砲塔：打完一箱（砲塔裡空出一箱的位置，跟按 E 裝一樣）自己從全隊的砲塔彈藥箱裝下一箱，不用按 E
 //   沒有彈藥箱就不裝；壞了不裝（修好了再裝）
 export function trainTurretAuto(world, k) {
   const run = world.zm?.train?.run;
-  if (!run || !k?.train || k.kind === 'flame' || k.kind === 'lamp' || k.broken || turretLevel(k) < TURRET_MAX_LV) return false; // 1.26.0 火焰塔不會自己加燃料；1.27.0 探照燈不用子彈
+  if (!run || !k?.train || k.kind === 'flame' || k.kind === 'lamp' || k.broken || (turretLevel(k) < TURRET_MAX_LV && !layOf(world).cars.some((c) => c.type === 'ammo'))) return false; // 1.32.0 掛著彈藥車廂（機廠剛買的下一段路才算）：每一座都自己裝 // 1.26.0 火焰塔不會自己加燃料；1.27.0 探照燈不用子彈
   if ((k.ammo ?? 0) > TTURRET.cap - TTURRET.box || !(run.tammo > 0)) return false;
   run.tammo--;
   k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);

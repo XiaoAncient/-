@@ -574,6 +574,29 @@ export const CABDOOR = { cost: 20, hp: 300, repair: { every: 0.5, parts: 1, hp: 
 //   鍋爐按 E 加固：最大血量 +hp（cost 零件，最多 max 次）
 //   1.25.0 使用者：鋼板要鐵板 2 片（steel）+ 零件 10（之前零件 25）
 export const DEPOT = { win: { cost: [15, 10], steel: [0, 2], tear: [1, 1.6, 2.5], names: ['木板', '鐵網', '鋼板'] }, boiler: { cost: 30, hp: 100, max: 3 } };
+// 1.32.0 窗戶的最後一級（2026-11-26 使用者：後段可玩性，升到頂要選方向、不能全部蓋滿）：第 seg 段的機廠開始，
+//   機廠的面板先選一種（整列火車都一樣，選了這一趟不能換：run.winBr），鋼板的窗戶再按 E 升級（cost 零件 + steel 鐵板，run.winX 每一扇窗 0／1）
+//   elec 電網：拆窗戶的殭屍每 every 秒被電一下（dmg，Boss × boss），停 stun 秒
+//   spike 尖刺窗：拆窗戶的殭屍每秒扣 dps（Boss × boss）；不會磨損（窗外的尖刺護欄另外算，兩個一起刺）
+//   thick 厚鋼板：拆一片的時間 × tear（鋼板 × 2.5）
+//   連線送的是 kinds 的第幾種（新的加在後面）
+export const WINX = {
+  seg: 2, cost: 20, steel: 3,
+  kinds: ['elec', 'spike', 'thick'],
+  names: { elec: '電網', spike: '尖刺窗', thick: '厚鋼板' },
+  desc: { elec: '拆窗戶的殭屍每 2.5 秒被電一下（45 傷害，停一下）', spike: '拆窗戶的殭屍一直被刺（每秒 15）；不會磨損', thick: '拆一片的時間 4 倍（鋼板 2.5 倍）' },
+  elec: { every: 2.5, dmg: 45, boss: 0.5, stun: 0.6 },
+  spike: { dps: 15, boss: 0.5, tick: 0.5 },
+  thick: { tear: 4 },
+};
+export function cleanWinBr(v) {
+  return WINX.kinds.includes(v) ? v : null;
+}
+// 這一扇窗拆一片的時間倍率（機廠升級過的）
+export function winTear(run, wi) {
+  if (run?.winX?.[wi] && run.winBr === 'thick') return WINX.thick.tear;
+  return DEPOT.win.tear[run?.winLv?.[wi] ?? 0] ?? 1;
+}
 // 1.17.0 使用者：路線圖中間不再有機廠；每一段終點前一欄（休息、補給，一定會經過其中一站）都順便有機廠：
 //   到站鍋爐修好、窗戶的木板補滿；窗戶、鍋爐按 E 升級；加掛車廂、車頭升級（trainrun.js 的 stationOf 標 depot）
 export function depotAt(st) {
@@ -604,7 +627,15 @@ export const CAR_TYPES = {
   look: { name: '瞭望車廂', cost: 25, night: 0.25, // 1.31.3 使用者：晚上加遠一點 0.15 → 0.25
     desc: '車頂的瞭望台：路線圖上看得到前面兩欄哪一站有人躲著、精英是哪一種 Boss、搜刮站是哪一種；晚上看得遠一點' },
   armor: { name: '裝甲車廂', cost: 45, desc: '鐵皮車廂：兩扇窗直接是鋼板；車廂中間多一個砲塔座（蓋砲塔、升級跟平車的一樣）' },
+  // 1.32.0 彈藥車廂（第 seg 段的機廠開始）：彈藥架（每一站每個人按 E 拿一次手上那把槍的子彈：rack 發 9mm 換算）；到站全隊砲塔彈藥箱 +box；
+  //   每一座砲塔（不只 Lv5）打完一箱都自己裝下一箱。會爆：爆炸炸到車廂裡面 → 彈藥架連環爆（boom：半徑、傷害、冷卻）
+  ammo: { name: '彈藥車廂', cost: 35, seg: 2, box: 1, rack: 10, boom: { radius: 3.5, dmg: 60, cd: 20 },
+    desc: '彈藥架：每一站每個人拿一次子彈（手上那把槍的）；到站全隊多一箱砲塔彈藥；每一座砲塔打完一箱都自己裝下一箱。會爆：炸到車廂裡面會連環爆' },
 };
+// 1.32.0 這一段的機廠買得到這一種車廂嗎（seg：第幾段開始）
+export function carOpen(run, id) {
+  return Object.hasOwn(CAR_TYPES, id) && (Number.isInteger(run?.seg) ? run.seg : 1) >= (CAR_TYPES[id].seg ?? 1);
+}
 export const CAR_IDS = Object.keys(CAR_TYPES); // 連線送的是第幾個（新的加在後面）
 
 // 1.3.0 出發的時候（2026-11-20 使用者：不管什麼車頭，車廂一開始都一樣；開始的時候可以花里程「升級一節車廂」或「加掛一節車廂」，二選一）
@@ -614,7 +645,7 @@ export const START_CAR = { add: 50, up: 30, upCars: { living: '生活車廂', fl
 // 大廳送來的選擇：{ k: 'add', id: 車廂的種類 } 或 { k: 'up', id: 'living' | 'flat' }；不認得的、不選：null
 export function cleanStart(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-  if (v.k === 'add' && typeof v.id === 'string' && Object.hasOwn(CAR_TYPES, v.id)) return { k: 'add', id: v.id };
+  if (v.k === 'add' && typeof v.id === 'string' && Object.hasOwn(CAR_TYPES, v.id) && !((CAR_TYPES[v.id].seg ?? 1) > 1)) return { k: 'add', id: v.id }; // 1.32.0 後面幾段才開放的車廂不能一開始就掛
   if (v.k === 'up' && typeof v.id === 'string' && Object.hasOwn(START_CAR.upCars, v.id)) return { k: 'up', id: v.id };
   return null;
 }
@@ -709,6 +740,14 @@ export function xcarProps(c) {
     return [
       { kind: 'ladder', x: x + 6, y: TOP + 1, w: 1, h: 1 },
       { kind: 'maptable', x: x + 1, y: TOP + 4, w: 2, h: 1 },
+      { kind: 'crate', x: x + 10, y: TOP + 4, w: 1, h: 1 },
+    ];
+  }
+  if (c.type === 'ammo') { // 1.32.0 彈藥車廂：三排彈藥架（按 E 拿子彈）、一個木箱（擺法跟裝甲車廂一樣：不擋窗戶、車門）
+    return [
+      { kind: 'ammo', x: x + 1, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'ammo', x: x + 9, y: TOP + 1, w: 2, h: 1 },
+      { kind: 'ammo', x: x + 1, y: TOP + 4, w: 2, h: 1 },
       { kind: 'crate', x: x + 10, y: TOP + 4, w: 1, h: 1 },
     ];
   }

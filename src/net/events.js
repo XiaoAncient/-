@@ -49,6 +49,9 @@ const S = {
   tfix: { id: 'id', hp: 'unit' }, // 0.96 有人修鍋爐
   tdepot: {}, // 0.97 到了機廠（鍋爐修好、木板補滿）
   twinup: { id: 'id', wi: 'n', lv: 'n' }, // 0.97 誰把哪一扇窗戶升到第幾級
+  twinbr: { id: 'id', k: 'n' }, // 1.32.0 誰選了窗戶的最後一級（WINX.kinds 的第幾種）
+  twinx: { id: 'id', wi: 'n' }, // 1.32.0 誰把哪一扇窗戶升到最後一級
+  twinzap: { x: 'pos', y: 'pos' }, // 1.32.0 電網電到拆窗戶的殭屍
   tboilup: { id: 'id', lv: 'n' }, // 0.97 誰加固了鍋爐（第幾次）
   tcar: { id: 'id', k: 'n' }, // 0.98 誰在機廠加掛了第 k 種車廂
   tseg: { seg: 'n' }, // 1.4.0 打完一段的 Boss：換到第幾段
@@ -57,6 +60,8 @@ const S = {
   trwd: { id: 'id', k: 'n' }, // 1.8.0 誰打開了獎勵關卡的車廂（REWARD_STAGE_INFO 的第幾種）
   tpay: { id: 'id', n: 'n', k: 'n', t: 'n' }, // 1.3.0 房長花里程：出發的時候加掛（k 0，t 車廂的第幾種）、升級（k 1，t 0 生活車廂、1 平車）
   tbed: { id: 'id', n: 'n' }, // 0.99 在醫療床上躺了一下（回了幾點生命）
+  tammoRack: { id: 'id', n: 'n', ammo: 'item' }, // 1.32.0 從彈藥架拿了幾發什麼子彈
+  tammoBoom: { x: 'pos', y: 'pos' }, // 1.32.0 彈藥車廂被炸到，連環爆
   // 0.94 火車模式的乘客：喊救命、被咬、帶走了、在等、上車了、下車了、死了、留在上一站、醫生看病
   tpasscry: { id: 'id', x: 'pos', y: 'pos' },
   tpasshurt: { id: 'id', x: 'pos', y: 'pos' },
@@ -270,7 +275,7 @@ const S = {
 };
 
 // 一則畫面狀態裡，每一種事件最多收幾個（房主送一大堆爆炸也不會把畫面卡住）
-const CAP = { tmhit: 32, tmpush: 16, tmswing: 16, tmend: 16, tmburst: 4, tmslam: 4, hsBody: 4, hsDump: 4, hsSubdue: 4, hsEscort: 4, hsWarn: 4, hsCamCall: 4, hsOpDown: 1, hsPick: 4, hsLocker: 8, hsFile: 1, hsTaseW: 4, hsTase: 4, hsCloak: 4, hsKick: 4, hsShield: 32, hsTrade: 4, hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsGlass: 16, hsSentry: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
+const CAP = { tmhit: 32, tmpush: 16, tmswing: 16, tmend: 16, tmburst: 4, tmslam: 4, hsBody: 4, hsDump: 4, hsSubdue: 4, hsEscort: 4, hsWarn: 4, hsCamCall: 4, hsOpDown: 1, hsPick: 4, hsLocker: 8, hsFile: 1, hsTaseW: 4, hsTase: 4, hsCloak: 4, hsKick: 4, hsShield: 32, hsTrade: 4, hsMask: 4, hsPager: 4, hsPagerOk: 4, hsTie: 8, hsScream: 8, hsCamDead: 4, hsLoop: 1, hsCode: 1, hsAlarm: 1, hsPhase: 2, hsOver: 1, hsOpen: 2, hsCard: 2, hsCardDoor: 2, hsDrill: 2, hsJam: 4, hsFix: 4, hsBack: 4, hsDep: 4, hsUse: 4, hsAmmo: 4, hsBag: 4, hsEcm: 4, hsSecure: 8, hsSmash: 8, hsGlass: 16, hsSentry: 8, hsThrow: 8, hsDodge: 8, zflame: 8, zretreat: 48, ping: 10, say: 16, zpts: 64, zboard: 32, zap: 16, twinzap: 8, zchain: 8, zblast: 8, explode: 4, smoke: 4, flash: 4, ignite: 4, blinded: 4, fracture: 4, charge: 4, stun: 4, throw: 8, land: 8, join: 8, leave: 8, muzzle: 64, hit: 64, bulletEnd: 64, noise: 96, death: 32 };
 const DEFAULT_CAP = 24;
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);

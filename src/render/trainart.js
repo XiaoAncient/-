@@ -2053,6 +2053,13 @@ function xcarArt(b, c) {
     b.rect(cx - 3, y + 2, 7, 3, '#c8443a');
   }
   if (c.type === 'armor') for (const y of [TY + 7, TY + 88]) for (let x = x0 + 6; x < x1 - 4; x += 8) b.set(x, y, STEEL[5]); // 0.99 鉚釘
+  if (c.type === 'ammo') for (const y of [TY + 4, TY + 84]) { // 1.32.0 彈藥車廂：外牆上的危險標誌（橘色菱形、黑色的驚嘆號）
+    const cx = lx(c.x0 + 8) + 8;
+    for (let d = 0; d <= 4; d++) b.rect(cx - d, y + d, d * 2 + 1, 1, '#e8902a');
+    for (let d = 3; d >= 0; d--) b.rect(cx - d, y + 8 - d, d * 2 + 1, 1, '#e8902a');
+    b.rect(cx, y + 2, 1, 3, '#1a1410');
+    b.set(cx, y + 6, '#1a1410');
+  }
 }
 
 // lay：這一趟的火車（0.98 加掛的車廂接在平車前面，煤水車、車頭往前移）；loco：1.1.0 哪一種車頭

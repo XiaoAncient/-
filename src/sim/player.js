@@ -224,7 +224,7 @@ export function updatePlayer(world, p, rawInput, dt) {
         startGenerator(world, p);
       } else if (t && t.kind === 'portal') {
         usePortal(world, p, t.portal);
-      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret' || t.kind === 'zfix' || t.kind === 'zfuel' || t.kind === 'zup' || t.kind === 'ztrap' || t.kind === 'zlamp' || t.kind === 'tlever' || t.kind === 'tbench' || t.kind === 'tturret' || t.kind === 'twinup' || t.kind === 'tboilup' || t.kind === 'tbed' || t.kind === 'trwd' || t.kind === 'thorn' || t.kind === 'tvent')) { // 0.97 機廠；0.99 醫療床；1.8.0 獎勵關卡；1.28.0 驅屍汽笛、蒸汽噴口
+      } else if (t && (t.kind === 'zbuy' || t.kind === 'zdoor' || t.kind === 'zbox' || t.kind === 'zperk' || t.kind === 'zpower' || t.kind === 'zammo' || t.kind === 'zpap' || t.kind === 'zturret' || t.kind === 'zfix' || t.kind === 'zfuel' || t.kind === 'zup' || t.kind === 'ztrap' || t.kind === 'zlamp' || t.kind === 'tlever' || t.kind === 'tbench' || t.kind === 'tturret' || t.kind === 'twinup' || t.kind === 'tboilup' || t.kind === 'tbed' || t.kind === 'tammoRack' || t.kind === 'trwd' || t.kind === 'thorn' || t.kind === 'tvent')) { // 0.97 機廠；0.99 醫療床；1.8.0 獎勵關卡；1.28.0 驅屍汽笛、蒸汽噴口
         zombieUse(world, p, t);
       } else if (t && t.kind === 'tpass') {
         passengerUse(world, p, t.id); // 0.94 火車模式的乘客：帶走、叫他等

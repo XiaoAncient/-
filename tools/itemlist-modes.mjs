@@ -8,7 +8,7 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
-  LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME, TLAMP, TSPIKE, WRECK,
+  WINX, LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME, TLAMP, TSPIKE, WRECK,
 } from '../src/data/train.js';
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
@@ -310,6 +310,9 @@ export function buildTrain() {
     ...DEPOT.win.cost.map((c, i) => [`窗戶：${DEPOT.win.names[i]} → ${DEPOT.win.names[i + 1]}`, c, `殭屍拆一片木板的時間 ×${DEPOT.win.tear[i + 1]}（一扇一扇升，帶到下一站）`]),
     ['加固鍋爐', DEPOT.boiler.cost, `鍋爐的最大血量 +${DEPOT.boiler.hp}（最多 ${DEPOT.boiler.max} 次）`],
   ]));
+  // 1.32.0 窗戶的最後一級
+  L.push('', `**窗戶的最後一級**（1.32.0，第 ${WINX.seg} 段的機廠開始）：機廠的面板先選一種（整列火車都一樣，這一趟不能換），鋼板的窗戶再按 E 升級，每一扇 ${WINX.cost} 個零件 + ${WINX.steel} 片鐵板。`, '');
+  L.push(table(['種類', '效果'], WINX.kinds.map((k) => [WINX.names[k], WINX.desc[k]])));
   L.push('', '**車頭升級**（一種一次，這一趟都有）', '');
   L.push(table(['升級', '零件', '效果'], Object.values(LOCO_UPS).map((u) => [u.name, u.cost, u.desc])));
   L.push('', `**加掛車廂**（接在平車前面，一種一節；每多一節燃料多燒 ${pct(XCAR.fuel)}；最多幾節看車頭，見上面）`, '');

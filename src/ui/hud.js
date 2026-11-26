@@ -1,3 +1,4 @@
+import { WINX } from '../data/train.js';
 import { depotAt, MILE_NAMES, BOILER, CABDOOR, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
 import { locoOf, fogLv } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
@@ -473,6 +474,8 @@ export class Hud {
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
     else if (ev.type === 'tdepot') this.toast('機廠：鍋爐修好了、窗戶的木板補滿了。窗戶按 E 升級（鐵網、鋼板），鍋爐按 E 加固，M 加掛車廂（都用零件）', '#9ad08a', 6); // 0.97；0.98 加掛車廂
+    else if (ev.type === 'tammoRack' && ev.id === world.player.id) this.toast(`從彈藥架拿了 ${ev.n} 發${ITEMS[ev.ammo]?.name ?? '子彈'}（這一站不能再拿）`, '#9ad08a', 2.5); // 1.32.0
+    else if (ev.type === 'tammoBoom') this.toast('彈藥車廂被炸到了：彈藥架連環爆！', '#ff7a5a', 3); // 1.32.0
     else if (ev.type === 'tbed' && ev.id === world.player.id) this.toast(`在醫療床上躺了一下：生命 +${ev.n}（這一站不能再躺了）`, '#9ad08a', 3); // 0.99
     else if (ev.type === 'trwd') { // 1.8.0 獎勵關卡
       const d = Object.values(REWARD_STAGE_INFO)[ev.k];
@@ -489,6 +492,8 @@ export class Hud {
       this.toast(ev.id === world.player.id ? `出發：花了你 ${ev.n} 里程，${what}` : `出發：房長花了 ${ev.n} 里程，${what}`, '#c8b8ff', 5);
     } else if (ev.type === 'tcar') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加掛了${CAR_TYPES[CAR_IDS[ev.k]]?.name ?? '車廂'}：下一段路開始掛在平車前面`, '#9ad08a', 4); // 0.98
     else if (ev.type === 'twinup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}把窗戶升級成${DEPOT.win.names[ev.lv] ?? ''}`, '#9ad08a', 2.5);
+    else if (ev.type === 'twinbr' && WINX.kinds[ev.k]) this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}選了窗戶的最後一級：${WINX.names[WINX.kinds[ev.k]]}（鋼板的窗戶按 E 升級）`, '#9ad08a', 3.5); // 1.32.0
+    else if (ev.type === 'twinx') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}把窗戶升級成${WINX.names[world.zm?.train?.run?.winBr] ?? '最後一級'}`, '#9ad08a', 2.5); // 1.32.0
     else if (ev.type === 'tboilup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加固了鍋爐（第 ${ev.lv} 次）`, '#9ad08a', 2.5);
     else if (ev.type === 'tboom') this.toast('鍋爐爆了！火車動不了了', '#ff5a48', 5);
     else if (ev.type === 'tmile' && ev.n > 0) this.toast(`+${ev.n} 里程（${MILE_NAMES[ev.k] ?? '火車'}）`, '#c8b8ff', 2); // 0.96
@@ -1374,7 +1379,7 @@ export function promptText(target, world) {
   else if (target.kind === 'hsload') text = `按住 E　用手上這把槍的備用子彈補砲塔（${target.ammo}/${target.max}）`; // 0.72
   else if (target.kind === 'hsfix') text = '按住 E　修好砲塔';
   // 殭屍模式
-  else if (target.kind === 'twinup') text = target.lv >= DEPOT.win.tear.length - 1 ? '這扇窗已經是鋼板了' : `E　窗戶升級成${DEPOT.win.names[target.lv + 1]}（${target.steel ? `鐵板 ${target.steel} 片（全隊有 ${target.has ?? 0} 片）＋` : ''}${target.cost} 個零件，全隊有 ${target.parts} 個）：殭屍拆得慢 ${DEPOT.win.tear[target.lv + 1]} 倍`; // 0.97 機廠；1.25.0 鋼板要鐵板
+  else if (target.kind === 'twinup') text = target.lv >= DEPOT.win.tear.length - 1 ? winxPrompt(target) : `E　窗戶升級成${DEPOT.win.names[target.lv + 1]}（${target.steel ? `鐵板 ${target.steel} 片（全隊有 ${target.has ?? 0} 片）＋` : ''}${target.cost} 個零件，全隊有 ${target.parts} 個）：殭屍拆得慢 ${DEPOT.win.tear[target.lv + 1]} 倍`; // 0.97 機廠；1.25.0 鋼板要鐵板
   else if (target.kind === 'tboilup') text = target.lv >= DEPOT.boiler.max ? `鍋爐已經加固到最好了（${target.max}）` : `E　加固鍋爐（${target.cost} 個零件，全隊有 ${target.parts} 個）：最大血量 +${DEPOT.boiler.hp}（第 ${target.lv + 1}/${DEPOT.boiler.max} 次）`;
   else if (target.kind === 'tcabdoor') text = target.hp <= 0 ? `B　在鍋爐房前面裝安全門（${target.cost} 個零件，全隊有 ${target.parts} 個）：人走過去自己開，殭屍要先打爛它`
     : target.hp >= target.max ? `安全門（${target.hp}/${target.max}）：好好的（人走過去自己開）`
@@ -1395,6 +1400,7 @@ export function promptText(target, world) {
     const next = DRIVE.gears[(target.gear + 1) % DRIVE.gears.length];
     text = !target.drive ? '換檔的拉桿（開車的時候才能換）' : target.crawl ? '燃料燒完了：只能慢慢開' : target.horde ? '屍潮：鐵軌上都是殭屍，只能慢慢開' : `E　換檔：${now.name} → ${next.name}（${next.kmh} km/h：${next.desc}）`;
   } else if (target.kind === 'trwd') text = target.open ? '被丟下的車廂（打開過了）' : `E　打開被丟下的車廂：${REWARD_STAGE_INFO[target.k]?.name ?? ''}（全隊的）`; // 1.8.0 獎勵關卡
+  else if (target.kind === 'tammoRack') text = target.took ? '彈藥架（這一站拿過了）' : `E　從彈藥架拿子彈（手上那把槍的，大約 ${CAR_TYPES.ammo.rack} 發 9mm 的量；每一站一次）`; // 1.32.0
   else if (target.kind === 'tbed') text = target.hp >= target.max ? '醫療床（生命是滿的）' : 'E　躺下休息：回兩成生命（每一站每個人一次）'; // 0.99 醫療車廂
   else if (target.kind === 'tturret') { // 0.80 平車的砲塔（0.99 slot 1：裝甲車廂的）
     const have = `（全隊零件 ${target.parts}）`;
@@ -1456,4 +1462,13 @@ export function promptText(target, world) {
     else text = target.signing ? '神秘箱：簽核中…（加班回合要等主管簽）' : '神秘箱轉動中…';
   }
   return text;
+}
+
+// 1.32.0 機廠：鋼板的窗戶（最後一級）
+function winxPrompt(t) {
+  if (!t.ok) return '這扇窗已經是鋼板了（第二段的機廠開始可以再升一級）';
+  const br = WINX.kinds[t.br];
+  if (t.fin) return `這扇窗已經是${WINX.names[br] ?? '最後一級'}了`;
+  if (!br) return '鋼板：窗戶的最後一級（電網、尖刺窗、厚鋼板）先在機廠的面板（路線圖那一頁）選一種';
+  return `E　窗戶升級成${WINX.names[br]}（鐵板 ${t.steel} 片（全隊有 ${t.has ?? 0} 片）＋${t.cost} 個零件，全隊有 ${t.parts} 個）：${WINX.desc[br]}`;
 }
