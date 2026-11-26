@@ -1,4 +1,4 @@
-import { depotAt, MILE_NAMES, BOILER, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
+import { depotAt, MILE_NAMES, BOILER, CABDOOR, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
 import { locoOf, fogLv } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
 import { START_EVENT, START_BONUS } from '../data/trainevents.js';
@@ -468,7 +468,7 @@ export class Hud {
     else if (ev.type === 'tpassGone' && PASS_TYPES[ev.t]) this.toast(`少了一個乘客：${PASS_TYPES[ev.t].name}`, '#ff9a70', 3); // 1.22.0
     else if (ev.type === 'traid' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(ev.mix ? `${THUMAN.groups[RAID_KINDS[ev.k]].name}來報復了！${ev.n} 個跟著屍群一起過來，會開槍` : `${THUMAN.groups[RAID_KINDS[ev.k]].name}來了！${ev.n} 個，會開槍、會躲：躲在車廂裡從窗戶打，打倒了可以搜屍體`, '#ff9a70', 4.5); // 1.19.0；1.20.0 霧之教團的報復
     else if (ev.type === 'traidGone' && THUMAN.groups[RAID_KINDS[ev.k]]) this.toast(`打太久了：剩下的 ${ev.n} 個${THUMAN.groups[RAID_KINDS[ev.k]].name}撤退了${world.zm?.train?.raid?.mix ? '' : '，事件說的東西被他們帶走了'}`, '#d6cfbf', 3.5); // 1.20.1 審查
-    else if (ev.type === 'zroundEnd' && ev.train && ev.last && world.zm?.train?.raid?.on && !world.zm.train.raid.mix && world.zm.train.event) this.toast(world.zm.train.exit ? '打退他們了！生活車廂的車門打開了（右下角）：下車搜屍體（他們的槍、子彈），大家回到車上才開車' : '他們走了', '#7af098', 4.5); // 1.19.0 人類敵人；1.20.1 審查：事件站開車門
+    else if (ev.type === 'zroundEnd' && ev.train && ev.last && world.zm?.train?.raid?.on && !world.zm.train.raid.mix && world.zm.train.event) this.toast(world.zm.train.exit ? '打退他們了！車門打開了（每一節車廂上下各一扇）：下車搜屍體（他們的槍、子彈），大家回到車上才開車' : '他們走了', '#7af098', 4.5); // 1.19.0 人類敵人；1.20.1 審查：事件站開車門
     else if (ev.type === 'zroundEnd' && ev.train) this.toast(ev.last ? (winCards(world.zm?.train?.station) ? '守住了！每個人選一個獎勵，接著投票選下一站（M 打開）' : '守住了！') : `撐過第 ${ev.round} 波：趁現在補木板、包紮`, ev.last ? '#7af098' : '#d6cfbf', 3.5);
     else if (ev.type === 'twhistle') this.toast(ev.go ? '決定好下一站了：活著的人都上車火車就開' : `汽笛響了：${Math.ceil(world.zm.train?.loot?.left ?? 30)} 秒後屍潮就來，快回到車上！`, '#ff9a70', 4);
     else if (ev.type === 'tboiler') this.toast(ev.hp > 0 ? `殭屍在打鍋爐！（車頭的駕駛室，剩 ${Math.round(ev.hp * 100)}%）` : '鍋爐爆了！', '#ff5a48', 3); // 0.96
@@ -493,7 +493,7 @@ export class Hud {
     else if (ev.type === 'tboom') this.toast('鍋爐爆了！火車動不了了', '#ff5a48', 5);
     else if (ev.type === 'tmile' && ev.n > 0) this.toast(`+${ev.n} 里程（${MILE_NAMES[ev.k] ?? '火車'}）`, '#c8b8ff', 2); // 0.96
     else if (ev.type === 'tvoteopen') this.toast('大家都回到車上了：選下一站（M）', '#9ad08a', 3); // 0.93.3
-    else if (ev.type === 'tscavenge') this.toast(`清完了！車門（生活車廂右下角）打開了：可以下車搜，搜完大家都回到車上再投票（${ev.big ? '大站' : '小站'}，下車才開始倒數 ${ev.left} 秒）。殭屍看不到人、聽聲音：蹲著走、近戰聽不到`, '#7af098', 6); // 0.92
+    else if (ev.type === 'tscavenge') this.toast(`清完了！車門打開了（每一節車廂上下各一扇）：可以下車搜，搜完大家都回到車上再投票（${ev.big ? '大站' : '小站'}，下車才開始倒數 ${ev.left} 秒）。殭屍看不到人、聽聲音：蹲著走、近戰聽不到`, '#7af098', 6); // 0.92
     else if (ev.type === 'talarm') this.toast(ev.go ? '警報響了！屍潮提早來，快回到車上！' : '警報屍在叫！叫完之前打倒牠就不會響', '#ff5a3a', 4); // 0.91
     else if (ev.type === 'tlootgo') this.toast(`有人下車了：${ev.left} 秒後屍潮就來。殭屍看不到人、聽聲音：蹲著走、近戰聽不到，走路、跑步、開門、開槍聽得到`, '#f0c070', 6); // 0.91
     else if (ev.type === 'thorde') this.toast('屍潮來了！快回到車上：活著的人都上車火車就開（車外的人死了也會開）', '#ff5a3a', 5); // 0.85
@@ -521,6 +521,9 @@ export class Hud {
     } else if (ev.type === 'tspike') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在窗外${ev.renew ? '換了新的' : '裝了'}尖刺護欄（零件 -${TSPIKE.cost}）：殭屍拆窗戶的時候會被刺到`, '#9ad08a', 2.5); // 1.27.0
     else if (ev.type === 'thorn') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}拉了驅屍汽笛：窗外的 ${ev.n} 隻殭屍嚇跑了（${THORN.t} 秒），但遠處的聽到了`, '#f0c070', 3); // 1.28.0
     else if (ev.type === 'tvent') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}開了蒸汽噴口：燙到 ${ev.n} 隻（全隊燃料 -${TVENT.fuel}）`, '#f0c070', 2.5); // 1.28.0
+    else if (ev.type === 'tcabdoor' && ev.what === 0) this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在鍋爐房前面裝了安全門（零件 -${CABDOOR.cost}）：殭屍要先打爛它才進得去`, '#9ad08a', 3); // 1.31.5
+    else if (ev.type === 'tcabdoor' && ev.what === 1) this.toast(`殭屍在打鍋爐房的安全門！（剩 ${ev.hp}%，站在門前按住 E 修）`, '#ff9a70', 2.5); // 1.31.5
+    else if (ev.type === 'tcabdoor' && ev.what === 2) this.toast('鍋爐房的安全門被打爛了！殭屍要衝進駕駛室了（站在門前按 B 再裝一個）', '#ff5a48', 3.5); // 1.31.5
     else if (ev.type === 'tspikeBreak') this.toast('有一扇窗外的尖刺護欄磨壞了（站在窗邊按 B 再裝一個）', '#ff9a70', 2.5); // 1.27.0
     else if (ev.type === 'tplan' && TKINDS[ev.k]) this.toast(`砲塔座：按 E 會蓋${TKIND_NAME[TKINDS[ev.k]]}（${TBUILD[TKINDS[ev.k]]} 個零件；B 再換一種）`, '#f0c070', 2.5); // 1.26.0
     else if (ev.type === 'tturretDry') this.toast('砲塔沒子彈了：有砲塔彈藥箱的話站在旁邊按 E 裝', '#ff9a70', 3);
@@ -828,7 +831,7 @@ export class Hud {
     const L = T.loot; // 0.79 搜刮站
     const text = zm.state === 'over' ? `結束：${D ? `開往${D.toName}的路上` : name}`
       : L && L.horde && T.phase === 'route' ? '屍潮來了！快回到車上（M 投票）'
-      : L && T.phase === 'route' && !L.started ? `${T.lootMap?.station ? '車站' : T.station?.wreck ? '殘骸' : '搜刮站'} ${name}：下車才開始倒數（${Math.ceil(L.left)} 秒）　車門在右下角` // 0.91；0.93.3 先下車搜
+      : L && T.phase === 'route' && !L.started ? `${T.lootMap?.station ? '車站' : T.station?.wreck ? '殘骸' : '搜刮站'} ${name}：下車才開始倒數（${Math.ceil(L.left)} 秒）　車門在每一節車廂上下兩邊` // 0.91；0.93.3 先下車搜
       : L && T.phase === 'route' ? `${T.lootMap?.station ? '車站' : T.station?.wreck ? '殘骸' : '搜刮站'} ${name}：${Math.ceil(L.left)} 秒後屍潮就來${L.alarm ? '（警報響了！）' : ''}${L.voteOpen ? '（M 投票）' : '（回到車上才能投票）'}`
       : (L || T.rwd || T.exit) && T.phase === 'depart' && outsideCount(world) > 0 ? `等還沒上車的人（${outsideCount(world)} 個）${L?.horde ? '　屍潮來了！' : ''}` // 1.9.1 審查：獎勵關卡也是（1.12.0 審查：精英站、終點站的車門也是）
       : L && (T.phase === 'depart' || T.phase === 'done') ? `大家都上車了：${Math.ceil(T.timer)} 秒後開車`
@@ -1373,6 +1376,9 @@ export function promptText(target, world) {
   // 殭屍模式
   else if (target.kind === 'twinup') text = target.lv >= DEPOT.win.tear.length - 1 ? '這扇窗已經是鋼板了' : `E　窗戶升級成${DEPOT.win.names[target.lv + 1]}（${target.steel ? `鐵板 ${target.steel} 片（全隊有 ${target.has ?? 0} 片）＋` : ''}${target.cost} 個零件，全隊有 ${target.parts} 個）：殭屍拆得慢 ${DEPOT.win.tear[target.lv + 1]} 倍`; // 0.97 機廠；1.25.0 鋼板要鐵板
   else if (target.kind === 'tboilup') text = target.lv >= DEPOT.boiler.max ? `鍋爐已經加固到最好了（${target.max}）` : `E　加固鍋爐（${target.cost} 個零件，全隊有 ${target.parts} 個）：最大血量 +${DEPOT.boiler.hp}（第 ${target.lv + 1}/${DEPOT.boiler.max} 次）`;
+  else if (target.kind === 'tcabdoor') text = target.hp <= 0 ? `B　在鍋爐房前面裝安全門（${target.cost} 個零件，全隊有 ${target.parts} 個）：人走過去自己開，殭屍要先打爛它`
+    : target.hp >= target.max ? `安全門（${target.hp}/${target.max}）：好好的（人走過去自己開）`
+      : `按住 E　修安全門（${target.hp}/${target.max}；每 ${CABDOOR.repair.every} 秒 ${CABDOOR.repair.parts} 個零件 +${CABDOOR.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 1.31.5
   else if (target.kind === 'tboiler') text = target.hp >= target.max ? `鍋爐（${target.hp}/${target.max}）：好好的` : `按住 E　修鍋爐（${Math.round(target.hp)}/${target.max}；每 ${BOILER.repair.every} 秒 ${BOILER.repair.parts} 個零件 +${target.add ?? BOILER.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 0.96；1.1.0 工程車頭一次修兩倍
   else if (target.kind === 'tpass') { // 0.94 火車模式的乘客
     const d = PASS_TYPES[target.t] ?? PASS_TYPES[0];

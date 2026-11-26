@@ -1,5 +1,5 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
-import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE } from '../data/train.js';
+import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS } from '../data/train.js';
 import { START_EVENT, START_BONUS, TRAIN_EVENTS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
@@ -593,6 +593,7 @@ function applyZombies(world, z) {
       T.hornAt = world.time + Math.max(0, Math.min(999, num(z.tn[28][0], 0)));
       T.ventAt = world.time + Math.max(0, Math.min(999, num(z.tn[28][1], 0)));
     }
+    if (z.tn[29] !== undefined) T.run.cabDoor = (Math.max(0, Math.min(100, int(z.tn[29], 0))) / 100) * CABDOOR.hp; // 1.31.5 鍋爐房前面的安全門
     if (Array.isArray(z.tn[27])) T.run.spikes = z.tn[27].slice(0, 24).map((v) => (Math.max(0, Math.min(100, int(v, 0))) / 100) * TSPIKE.hp); // 1.27.0 尖刺護欄
     const rv = z.tn[25];
     const rk = Array.isArray(rv) ? RAID_KINDS[int(rv[0], -1)] : undefined;

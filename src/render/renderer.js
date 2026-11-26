@@ -3,7 +3,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround, spikeSprite } from './trainart.js';
-import { NIGHT, LOOT_DOOR, BOILER, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup } from '../data/train.js';
+import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup } from '../data/train.js';
 import { cabTools } from '../sim/trainloco.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
@@ -613,6 +613,7 @@ export class Renderer {
     this.drawZombieBits(ox, oy);
     if (world.zm?.train && this.trainArt) this.drawWindowUpgrades(ox, oy); // 0.97 機廠升級過的窗戶
     if (world.zm?.train) this.drawSpikes(ox, oy); // 1.27.0 窗外的尖刺護欄
+    if (world.zm?.train) this.drawCabDoor(ox, oy); // 1.31.5 鍋爐房前面的安全門
     if (world.zm?.train) this.drawCabTools(ox, oy); // 1.28.0 駕駛室的汽笛拉繩、蒸汽閥門
     if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, false); // 1.16.0 眼尖：空的箱子變暗（叉畫在黑暗上面）
     this.drawHeistBits(ox, oy); // 搶劫模式（0.64）：車旁邊、地上的袋子、鑽頭、部署物、子彈盒、門禁卡
@@ -756,6 +757,7 @@ export class Renderer {
     this.drawMarks(npcs, pos); // 0.72 被標記的敵人（隔著牆也看得到）
     if (world.zm?.train?.loot || world.zm?.train?.rwd || (world.zm?.train?.exit && world.zm.bossBar)) this.drawTrainDoor(ox, oy); // 0.93.3 火車模式：下車的門（1.8.0 獎勵關卡也是；1.12.0 精英站、終點站 Boss 出來的時候也是）
     if (world.zm?.train) this.drawBoilerBar(ox, oy); // 0.96 鍋爐被打了：血條
+    if (world.zm?.train) this.drawCabDoorBar(ox, oy); // 1.31.5 安全門被打了：血條
     // 紅外線：只有自己看得到（觀戰時不畫別人的）
     if (p === world.player && !world.viewer && !p.dead && !p.downed && gun?.laser) this.drawLaser(px, py, pa, range, shown, ox, oy);
 
@@ -2372,29 +2374,117 @@ export class Renderer {
     this.otLabel('鍋爐', x + 18, y - 6, '#ffd8a0');
   }
 
-  // 0.93.3 車站、搜刮站：下車的門（生活車廂右下角）門框一閃一閃、門外一個往下的箭頭、上面寫「車門」
+  // 1.31.5 鍋爐房前面的安全門（sim/traincab.js）：關著：一片鐵柵（中間黃黑的警示條，被打得越兇缺越多根）；開著：縮到上下兩頭
+  drawCabDoor(ox, oy) {
+    const run = this.world.zm.train.run;
+    const hp = Math.max(0, run?.cabDoor ?? 0);
+    if (hp <= 0) return;
+    const ctx = this.ctx;
+    const gx = layOf(this.world).gapC;
+    const x = Math.round(gx * TILE - ox);
+    const y = Math.round((TOP_ROW + 2) * TILE - oy);
+    if (x < -TILE || y < -TILE * 2 || x > VIEW_W || y > VIEW_H) return;
+    const shut = this.world.map.getBlock(gx, TOP_ROW + 2) === B.FENCE;
+    const k = hp / CABDOOR.hp;
+    const H = TILE * 2;
+    const px = x + TILE / 2 - 3; // 鐵柵 6 像素寬，在走道中間
+    // 上下的門框（軌道）
+    ctx.fillStyle = '#2a2c30';
+    ctx.fillRect(px - 1, y - 2, 8, 3);
+    ctx.fillRect(px - 1, y + H - 1, 8, 3);
+    if (!shut) {
+      ctx.fillStyle = '#6a7078';
+      ctx.fillRect(px, y, 6, 3);
+      ctx.fillRect(px, y + H - 3, 6, 3);
+      return;
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; // 影子
+    ctx.fillRect(px + 1, y + 1, 6, H);
+    ctx.fillStyle = '#4b5056';
+    ctx.fillRect(px, y, 6, H);
+    ctx.fillStyle = '#7c848c'; // 左邊、上面亮一點（光從左上來）
+    ctx.fillRect(px, y, 1, H);
+    // 橫的鐵條：被打得越兇缺越多根
+    const gone = Math.round((1 - k) * 6);
+    ctx.fillStyle = '#9aa2aa';
+    for (let i = 0; i < 9; i++) {
+      if (i % 3 === 1 && Math.floor(i / 3) < gone / 2) continue;
+      ctx.fillRect(px + 1, y + 2 + i * 3.4, 4, 1);
+    }
+    // 中間黃黑的警示條
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i % 2 ? '#1a1a1a' : '#e0b030';
+      ctx.fillRect(px, y + H / 2 - 3 + i * 2, 6, 2);
+    }
+    // 被打過：鏽、凹痕
+    if (k < 0.6) {
+      ctx.fillStyle = 'rgba(138,68,38,0.8)';
+      ctx.fillRect(px + 2, y + 5, 2, 2);
+      ctx.fillRect(px + 3, y + H - 8, 2, 2);
+    }
+    if (k < 0.3) {
+      ctx.fillStyle = '#1a1a1a';
+      ctx.fillRect(px + 1, y + 9, 3, 2);
+      ctx.fillRect(px + 2, y + H - 13, 3, 2);
+    }
+  }
+
+  // 1.31.5 安全門被打了（沒滿）：門上面一條血條（蓋在黑暗上面）
+  drawCabDoorBar(ox, oy) {
+    const hp = Math.max(0, this.world.zm.train.run?.cabDoor ?? 0);
+    if (hp <= 0 || hp >= CABDOOR.hp) return;
+    const ctx = this.ctx;
+    const x = Math.round(layOf(this.world).gapC * TILE - ox - 6);
+    const y = Math.round(TOP_ROW * TILE - oy - 22);
+    if (x < -40 || y < -20 || x > VIEW_W + 40 || y > VIEW_H + 20) return;
+    const k = Math.max(0, Math.min(1, hp / CABDOOR.hp));
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(x - 1, y - 1, 30, 5);
+    ctx.fillStyle = k > 0.5 ? '#a8b0b8' : k > 0.25 ? '#e87a38' : this.frame % 20 < 10 ? '#ff3a2a' : '#a01a10';
+    ctx.fillRect(x, y, Math.round(28 * k), 3);
+    this.otLabel('安全門', x + 14, y - 6, '#d0d8e0');
+  }
+
+  // 0.93.3 車站、搜刮站：下車的門門框一閃一閃、門外一個往外的箭頭
+  //   1.31.5 每一節車廂上下各一扇（trainDoors）；「車門」的字只寫在離自己最近的那一扇
   drawTrainDoor(ox, oy) {
     const ctx = this.ctx;
-    const x = Math.round(LOOT_DOOR.x * TILE - ox);
-    const y = Math.round(LOOT_DOOR.y * TILE - oy);
-    if (x < -40 || y < -40 || x > VIEW_W + 40 || y > VIEW_H + 40) return;
-    const open = this.world.map.getBlock(LOOT_DOOR.x, LOOT_DOOR.y) === B.DOOR_OPEN;
+    const map = this.world.map;
+    const me = this.world.player;
     const k = 0.5 + 0.5 * Math.sin(this.frame * 0.12);
+    const doors = trainDoors(layOf(this.world)).filter((d) => {
+      const b = map.getBlock(d.x, d.y);
+      return b === B.DOOR || b === B.DOOR_OPEN;
+    });
+    const dist = (d) => Math.hypot(d.x + 0.5 - me.x, d.y + 0.5 - me.y);
+    let near = null;
+    for (const d of doors) if (!near || dist(d) < dist(near)) near = d;
     ctx.save();
-    ctx.strokeStyle = `rgba(255, 208, 96, ${(0.45 + 0.5 * k).toFixed(3)})`;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x - 1.5, y - 1.5, TILE + 3, TILE + 3);
-    ctx.fillStyle = `rgba(255, 208, 96, ${(0.4 + 0.55 * k).toFixed(3)})`;
-    const ax = x + TILE / 2;
-    const ay = y + TILE + 3 + Math.round(2 * k);
-    ctx.beginPath();
-    ctx.moveTo(ax - 4, ay);
-    ctx.lineTo(ax + 4, ay);
-    ctx.lineTo(ax, ay + 4);
-    ctx.closePath();
-    ctx.fill();
+    for (const d of doors) {
+      const x = Math.round(d.x * TILE - ox);
+      const y = Math.round(d.y * TILE - oy);
+      if (x < -40 || y < -40 || x > VIEW_W + 40 || y > VIEW_H + 40) continue;
+      ctx.strokeStyle = `rgba(255, 208, 96, ${(0.45 + 0.5 * k).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 1.5, y - 1.5, TILE + 3, TILE + 3);
+      ctx.fillStyle = `rgba(255, 208, 96, ${(0.4 + 0.55 * k).toFixed(3)})`;
+      const up = d.side === 'n'; // 上面那一扇：箭頭往上
+      const ax = x + TILE / 2;
+      const ay = up ? y - 3 - Math.round(2 * k) : y + TILE + 3 + Math.round(2 * k);
+      ctx.beginPath();
+      ctx.moveTo(ax - 4, ay);
+      ctx.lineTo(ax + 4, ay);
+      ctx.lineTo(ax, ay + (up ? -4 : 4));
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
-    this.otLabel(open ? '車門' : '車門（E 開）', x + TILE / 2, y - 7, '#ffd060');
+    if (!near) return;
+    const x = Math.round(near.x * TILE - ox);
+    const y = Math.round(near.y * TILE - oy);
+    if (x < -40 || y < -40 || x > VIEW_W + 40 || y > VIEW_H + 40) return;
+    const open = map.getBlock(near.x, near.y) === B.DOOR_OPEN;
+    this.otLabel(open ? '車門' : '車門（E 開）', x + TILE / 2, near.side === 'n' ? y - 14 : y - 7, '#ffd060');
   }
 
   drawTrainMist(ox, oy) {

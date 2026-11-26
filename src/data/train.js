@@ -442,7 +442,7 @@ export const TDROP_NAMES = { tparts: '零件', ttammo: '砲塔彈藥箱', twood:
 
 // 1.12.0 Boss 戰（使用者：Boss 直衝鍋爐擋不住，要能周旋、下車引開）：
 //   Boss 不再直衝鍋爐：誰打它就追誰（hold 秒內不換人；forget 秒沒再打就照最近的人追）；aggro 格內有人就不去打鍋爐
-//   精英站、終點站：生活車廂右下角的車門打得開（E），可以下車把 Boss 引開；Boss 看到車外 see 格內有人就下來追（會開門）
+//   精英站、終點站：車門打得開（E；1.31.5 每一節車廂上下各一扇），可以下車把 Boss 引開；Boss 看到車外 see 格內有人就下來追（會開門）
 //   火車要等大家都回到車上才開
 export const TBOSS = { hold: 2.5, forget: 10, aggro: 14, see: 14 };
 
@@ -565,6 +565,9 @@ export const MILE_NAMES = ['到站', '守住精英的站', '打倒 Boss', '乘�
 //   warn：被打的提示（每幾秒一次）
 //   1.12.0 駕駛室的鐵門拿掉了（只能從煤水車的走道進去）
 export const BOILER = { hp: 600, x: 45, y0: TOP + 1, y1: TOP + 4, stand: 44.3, aggro: 4, rush: ['tank'], dmg: 1, repair: { every: 0.5, parts: 1, hp: 15 }, rest: 0.35, warn: 3 };
+// 1.31.5 使用者：鍋爐房（駕駛室）前面的安全門（sim/traincab.js）：站在門前按 B 用 cost 個零件裝；hp 殭屍要打多少才打爛（鍋爐 600）；
+//   repair 按住 E 每 every 秒花 parts 個零件修 hp；near 人離門幾格內自己打開；warn 被打的提示幾秒一次
+export const CABDOOR = { cost: 20, hp: 300, repair: { every: 0.5, parts: 1, hp: 15 }, near: 1.6, warn: 3 };
 
 // 0.97 機廠（路線圖上的站，第 3 欄開始，大約 6%）：到站鍋爐修好、窗戶的木板補滿（免費）；用全隊的零件：
 //   窗戶按 E 升級：木板 → 鐵網 → 鋼板（cost 每一級的零件；tear 殭屍拆一片的時間倍率；駕駛室的鐵門另外算）
@@ -659,6 +662,20 @@ export function layWindows(lay = LAY0) {
   const base = TRAIN_WINDOWS.map((w) => (w.car === 'loco' ? { ...w, x: w.x + lay.fx } : w));
   const extra = lay.cars.flatMap((c, i) => XCAR.win.map((q) => ({ car: c.type, xcar: i, side: q.side, x: c.x0 + q.dx, y: q.side === 'n' ? TOP : TOP + 5 })));
   return [...base, ...extra];
+}
+// 1.31.5 使用者：每一節車廂都有車門，上下各一扇（生活車廂、加掛的車廂、平車；煤水車是煤堆、駕駛室要守住：沒有）
+//   位置避開窗戶、門裡面那一格沒有擺設。什麼時候打得開照以前生活車廂那一扇（LOOT_DOOR）：搜刮站、車站守住了、
+//   精英站和終點站、事件打完人類敵人、獎勵關卡；其他時候是牆（開著殭屍也進得來）
+//   LOOT_DOOR 是生活車廂下面那一扇（乘客躲在離它遠的地方、殭屍不從它附近出來照舊照它算）
+export function trainDoors(lay = LAY0) {
+  const F = CARS.flat;
+  return [
+    { car: 'living', side: 'n', x: 17, y: TOP },
+    { car: 'living', side: 's', x: LOOT_DOOR.x, y: TOP + 5 },
+    ...lay.cars.flatMap((c) => [{ car: c.type, side: 'n', x: c.x0 + 5, y: TOP }, { car: c.type, side: 's', x: c.x0 + 5, y: TOP + 5 }]),
+    { car: 'flat', side: 'n', x: F.x0 + 1, y: TOP },
+    { car: 'flat', side: 's', x: F.x1 - 1, y: TOP + 5 },
+  ];
 }
 // 加寬的時候（加掛了車廂）：車頭那一邊（煤水車以後）的東西跟著往右移 fx 格
 export const shiftX = (lay) => (x) => (x >= CARS.tender.x0 ? x + lay.fx : x);

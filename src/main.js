@@ -929,8 +929,8 @@ function onTrainStation() {
     else hud.toast(`開車了：開往${D.toName}（${g.name}速，大約 ${Math.ceil(driveLeft(world.zm.train))} 秒）　F 把扒窗戶的殭屍踹下去　平車前面的拉桿按 E 換檔`, '#f0c070', 6);
   } else if (world.zm?.train?.shop) hud.toast(`商人：${st.name}　流動商人的火車停在旁邊，用零件買東西（M 打開）；買完投票選下一站`, '#f0c070', 5);
   else if (world.zm?.train?.event) hud.toast('事件！大家一起投票決定怎麼做（M 打開）', '#f0c070', 4);
-  else if (world.zm?.train?.rwd) hud.toast(`未知：原來是獎勵關卡（${REWARD_STAGE_INFO[world.zm.train.rwd.k]?.name ?? ''}）！這裡沒有殭屍：從生活車廂右下角的車門下車，打開門下面那節被丟下的車廂（E）。大家都回到車上才開車`, '#7af098', 7); // 1.8.0
-  else if (world.zm?.train?.loot) hud.toast(`${world.zm.train.station?.wreck ? '殘骸' : '搜刮站'}（${[...LOOT_SITES, WRECK_SITE].find((q) => q.id === world.zm.train.lootMap?.site)?.name ?? ''}）：${st.name}　下車才開始倒數，${LOOT_STATION.time} 秒後屍潮就來（汽笛響了快回來）。車門在生活車廂右下角（E 開）；搜完大家都回到車上才能投票選下一站。煤袋、木板帶回車上就放下`, '#f0c070', 7);
+  else if (world.zm?.train?.rwd) hud.toast(`未知：原來是獎勵關卡（${REWARD_STAGE_INFO[world.zm.train.rwd.k]?.name ?? ''}）！這裡沒有殭屍：從車門下車（每一節車廂上下各一扇），打開生活車廂下面那節被丟下的車廂（E）。大家都回到車上才開車`, '#7af098', 7); // 1.8.0
+  else if (world.zm?.train?.loot) hud.toast(`${world.zm.train.station?.wreck ? '殘骸' : '搜刮站'}（${[...LOOT_SITES, WRECK_SITE].find((q) => q.id === world.zm.train.lootMap?.site)?.name ?? ''}）：${st.name}　下車才開始倒數，${LOOT_STATION.time} 秒後屍潮就來（汽笛響了快回來）。車門在每一節車廂的上下兩邊（E 開）；搜完大家都回到車上才能投票選下一站。煤袋、木板帶回車上就放下`, '#f0c070', 7);
   else if (st?.type === 'horde') hud.toast(`撐過屍潮了！在${st.name}喘口氣：每個人選一個獎勵，再投票選下一站`, '#7af098', 5);
   else if (st) hud.toast(`到站了：${st.name}（${st.mystery ? `未知：原來是${nodeName(st.type)}` : st.fogzone ? '霧區：守住了獎勵加倍' : nodeName(st.type)}）${st.misty ? '　在霧裡：殭屍多三成' : ''}${st.night ? '　天黑了：看得比較近，殭屍多兩成' : ''}`, st.misty || st.night ? '#ff9a70' : '#f0a070', 4);
   if (state === 'playing' && !world.player.dead) input.requestLock();
@@ -2429,6 +2429,11 @@ function runAutotest() {
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90, kind: params.get('tkind'), fuel: 999 }); // 1.26.0 tkind=shot（霰彈塔）、flame（火焰塔，燃料滿的）；1.27.0 lamp（探照燈）
     if (world.zm?.train && params.has('tlups')) world.zm.train.run.lups = cleanLups(params.get('tlups').split(',')); // 1.28.0 tlups=horn,vent：裝好的車頭升級（看駕駛室的汽笛、蒸汽）
     if (world.zm?.train && params.get('tspike') === '1') world.zm.train.run.spikes = world.zm.windows.map(() => TSPIKE.hp); // 1.27.0 每一扇窗外都有尖刺護欄
+    if (world.zm?.train && params.has('tcabdoor')) world.zm.train.run.cabDoor = Number(params.get('tcabdoor')) || 0; // 1.31.5 鍋爐房前面的安全門還剩多少（300 滿）
+    if (world.zm?.train && params.has('tpos')) { // 1.31.5 tpos=x,y：自己站到那裡（看駕駛室、安全門）
+      const [x, y] = params.get('tpos').split(',').map(Number);
+      if (Number.isFinite(x) && Number.isFinite(y)) Object.assign(p, { x, y });
+    }
     if (world.zm?.train && params.get('tspike') === 'wear') world.zm.train.run.spikes = world.zm.windows.map((w, i) => TSPIKE.hp * [1, 0.7, 0.4, 0.15][i % 4]); // 1.31.4 磨損不一樣的（看四種樣子）
     // 1.19.0 tevent=1&tev=事件（roadblock、caravan、flare…）：這一站是那個事件；tevc=第幾個選項：一開始就選好（看人類敵人）
     if (world.zm?.train?.event && params.has('tev')) {

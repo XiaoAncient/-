@@ -6,7 +6,7 @@ import { fuelCap } from '../data/train.js'; // 1.7.0 煤水車擴充
 import { TRAIN_EVENTS, START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { TM, ROUTE, TTURRET } from '../data/train.js';
 import { pendingRaid } from './trainraid.js';
-import { LOOT_DOOR, CULT, boilerMax } from '../data/train.js';
+import { CULT, boilerMax, trainDoors, layOf } from '../data/train.js';
 import { boardsAt } from './tiles.js';
 import { B } from './tiles.js';
 import { PASS, PASS_IDS } from '../data/trainpass.js';
@@ -164,7 +164,7 @@ export function eventFightWon(world) {
   T.eventFight = false;
   // 1.20.1 審查：事件站打完人類敵人（屍體在車外）：生活車廂的車門打開，下車搜屍體（開車要等大家回到車上：doorStation）
   if (T.raid?.on && !T.exit && !T.loot && world.entities.some((e) => e.traid && e.dead)) {
-    world.map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
+    for (const d of trainDoors(layOf(world))) world.map.setBlock(d.x, d.y, B.DOOR); // 1.31.5 每一節車廂上下各一扇
     T.exit = true;
   }
 }

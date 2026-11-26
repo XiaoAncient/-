@@ -5,7 +5,7 @@ import { TRAIN_MAP } from '../src/data/maps.js';
 import { LOOT_STATION, LOOT_DOOR, TRAIN_LOOT, TOP, CARS, LOOT_MAP, LOOT_SITES, TVAL_IDS } from '../src/data/train.js';
 import { trainCraftItem } from '../src/sim/traincraft.js';
 import { TMATS } from '../src/data/trainmelee.js';
-import { FOUND_GUNS } from '../src/data/train.js';
+import { FOUND_GUNS, trainDoors } from '../src/data/train.js';
 import { MELEE } from '../src/data/items.js';
 import { newRun, routeMap, stationSeed, nextChoices, trainVote } from '../src/sim/trainrun.js';
 import { inTrain, lootBoxes, trainDeposit, leftBehind, lootZombie } from '../src/sim/trainloot.js';
@@ -338,7 +338,10 @@ test('0.86：四種搜刮站（村子、工廠、煤場、倉庫區）照種子�
   const st = createWorld(9, null, { map: TRAIN_MAP, players: 1 });
   const g = generateLootStation(5);
   for (let y = TOP; y <= TOP + 5; y++) for (let x = CARS.living.x0; x <= CARS.loco.x1; x++) {
-    if (x === LOOT_DOOR.x && y === LOOT_DOOR.y) continue;
+    if (trainDoors().some((d) => d.x === x && d.y === y)) { // 1.31.5 每一節車廂上下各一扇車門
+      assert.equal(g.map.getBlock(x, y), B.DOOR);
+      continue;
+    }
     assert.equal(g.map.getBlock(x, y), st.map.getBlock(x, y));
   }
 });

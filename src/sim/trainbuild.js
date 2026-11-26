@@ -8,6 +8,7 @@ import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
 import { findInteractable } from './containers.js';
+import { cabDoorBuild } from './traincab.js';
 
 // slot：第幾座（0 平車上的、1 裝甲車廂的，0.99）
 export function trainTurret(world, slot = 0) {
@@ -172,6 +173,7 @@ export function trainTurretSwitch(world, p) {
   if (!zm?.train || zm.over || !p || p.dead || p.downed || p.result) return false;
   // 1.27.1 審查：對著窗戶（E 的提示是那一扇窗）：尖刺護欄。之前旁邊有砲塔就先開關砲塔，提示寫的跟按下去的不一樣
   const t = findInteractable(world, p);
+  if (t?.kind === 'tcabdoor') return cabDoorBuild(world, p); // 1.31.5 鍋爐房前面的安全門
   const tw = t?.kind === 'zwindow' ? zm.windows.find((q) => q.x === t.x && q.y === t.y) : null;
   if (tw) return trainSpikeUse(world, p, tw);
   let best = null;

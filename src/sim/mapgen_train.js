@@ -1,7 +1,7 @@
 import { GameMap } from './map.js';
 import { F, B } from './tiles.js';
 import { fbm } from './rng.js';
-import { TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, TRADE, BOILER, trainLay, LAY0, layWindows, xcarProps, shiftX, fieldOf, LOOT_DOOR, REWARD_CAR } from '../data/train.js';
+import { TRAIN_MAP_H, TOP, CARS, AISLE, TRAIN_PROPS, TRAIN_SPAWNS, STATION, FIELD, ZOMBIE_SOURCES, LEVER, TRADE, BOILER, trainLay, LAY0, layWindows, xcarProps, shiftX, fieldOf, REWARD_CAR, trainDoors } from '../data/train.js';
 import { stationOf, newRun } from './trainrun.js';
 import { generateLootStation } from './mapgen_loot.js';
 import { generateStationMap } from './mapgen_stations.js';
@@ -42,7 +42,7 @@ export function generateTrainStation(seed, run = null) {
   if (run && stationOf(run).type === 'trade') rect(TRADE.cart.x, TRADE.cart.y, TRADE.cart.x + TRADE.cart.w - 1, TRADE.cart.y + TRADE.cart.h - 1, (x, y) => map.setBlock(x, y, B.BED)); // 0.81 商人的攤車
   if (run && stationOf(run).type === 'reward') {
     // 1.8.0 獎勵關卡：生活車廂的門打得開，門下面的田裡停著一節被丟下的車廂（擋路）
-    map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
+    for (const d of trainDoors(lay)) map.setBlock(d.x, d.y, B.DOOR); // 1.31.5 每一節車廂上下各一扇
     const C = REWARD_CAR;
     rect(C.x, C.y, C.x + C.w - 1, C.y + C.h - 1, (x, y) => map.setBlock(x, y, B.BED));
   }

@@ -3,7 +3,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { CURSE, TSPIKE, TKINDS } from '../data/train.js';
+import { CURSE, TSPIKE, TKINDS, CABDOOR } from '../data/train.js';
 import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, END_FIGHT, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
 import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN, SEW } from '../data/trainmelee.js';
@@ -273,6 +273,7 @@ export function cleanRun(r) {
   out.boilerUp = int(r.boilerUp, 0, DEPOT.boiler.max, 0); // 0.97 機廠：鍋爐加固了幾次
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : []; // 每一扇窗戶升到第幾級
   out.spikes = Array.isArray(r.spikes) ? r.spikes.slice(0, 24).map((v) => (Number.isFinite(v) ? Math.max(0, Math.min(TSPIKE.hp, Math.round(v))) : 0)) : []; // 1.27.0 每一扇窗外的尖刺護欄還剩多少
+  out.cabDoor = Number.isFinite(r.cabDoor) ? Math.max(0, Math.min(CABDOOR.hp, Math.round(r.cabDoor))) : 0; // 1.31.5 鍋爐房前面的安全門還剩多少（0：沒有）
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
   out.cars = cleanCars(r.cars); // 0.98 加掛的車廂
   out.beds = Array.isArray(r.beds) ? r.beds.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 0.99 醫療床躺過的人

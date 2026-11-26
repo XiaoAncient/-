@@ -30,13 +30,14 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN, TVENT } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE } from '../data/train.js';
 import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
-import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, LOOT_DOOR, TZ } from '../data/train.js';
+import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
 import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
+import { cabDoorTick, cabDoorFront, atCabDoor, cabDoorShut, hurtCabDoor, cabDoorRepair, cabDoorHp } from './traincab.js'; // 1.31.5 鍋爐房前面的安全門
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
 import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeInfo } from './trainbuild.js';
@@ -408,7 +409,7 @@ export function setupZombies(world, gen = null, run = null) {
     world.zm.train.hornAt = world.time + Math.max(0, Math.min(THORN.cd, Number(run.locoCd[0]) || 0));
     world.zm.train.ventAt = world.time + Math.max(0, Math.min(TVENT.cd, Number(run.locoCd[1]) || 0));
   }
-  if (train && world.zm.train.exit) world.map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR); // 1.12.0 精英站、終點站：生活車廂的門打得開（房主、加入的人都在這裡放：打完一段才加入的也一樣）
+  if (train && world.zm.train.exit) for (const d of trainDoors(layOf(world))) world.map.setBlock(d.x, d.y, B.DOOR); // 1.31.5 每一節車廂上下各一扇 // 1.12.0 精英站、終點站：生活車廂的門打得開（房主、加入的人都在這裡放：打完一段才加入的也一樣）
   if (!train) world.map.setBlock(BOX_SPOTS[first].x, BOX_SPOTS[first].y, B.MYSTERYBOX);
   else if (world.zm.train.phase === 'drive') {
     // 0.78 開車：一開車殭屍就追過來（強度照第幾欄）
@@ -1042,6 +1043,7 @@ export function zombieRepair(world, p, held, dt) {
   }
   const t = findInteractable(world, p);
   if (t && t.kind === 'tboiler') return boilerRepair(world, p, dt); // 0.96 修鍋爐
+  if (t && t.kind === 'tcabdoor') return cabDoorRepair(world, p, dt); // 1.31.5 修安全門
   if (!t || t.kind !== 'zwindow' || t.boards >= 6) {
     p.zrepairT = 0;
     return;
@@ -1120,6 +1122,7 @@ function tick(world, dt) {
     return;
   }
   if (zm.train) trainDeposit(world); // 0.79 火車模式：煤袋、一捆木板走進車廂就放下
+  if (zm.train) cabDoorTick(world); // 1.31.5 鍋爐房前面的安全門：人靠近自己開、走開自己關
   if (world.players.every((p) => p.dead || p.result)) {
     // 0.77 火車模式：打完之後只剩死掉的人：不算全滅，照樣投票、開車（下一站醒來）。0.78：開車的路上全死了就是全滅
     // 0.85 搜刮站全部死掉也是全滅（火車要等活著的人上車）
@@ -2830,7 +2833,9 @@ function hitBoiler(world, e, def, t, dt) {
     if (!e.bbite.struck && e.bbite.t >= a.windup) {
       e.bbite.struck = true;
       world.events.push({ type: 'bite', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle, hit: false });
-      if (atBoiler(e, world)) hurtBoiler(world, (e.dmg ?? a.damage) * BOILER.dmg);
+      if (e.bbite.gate) {
+        if (atCabDoor(world, e) && cabDoorShut(world)) hurtCabDoor(world, (e.dmg ?? a.damage) * BOILER.dmg); // 1.31.5 打的是安全門
+      } else if (atBoiler(e, world)) hurtBoiler(world, (e.dmg ?? a.damage) * BOILER.dmg);
     }
     if (e.bbite.t >= a.windup + a.recover) e.bbite = null;
     return true;
@@ -2843,6 +2848,31 @@ function hitBoiler(world, e, def, t, dt) {
   const bx = e.x;
   const by = e.y;
   const L = layOf(world);
+  // 1.31.5 鍋爐房前面的安全門關著、牠在門外：先打門（門前排好，照編號分上下兩格）
+  const gate = cabDoorFront(world, e);
+  if (gate) {
+    if (!atCabDoor(world, e)) {
+      const d = Math.hypot(gate.x - e.x, gate.y - e.y);
+      if (!e.bprog || d < e.bprog.d - 0.5) e.bprog = { d, t: world.time };
+      else if (world.time - e.bprog.t > 6) {
+        e.noBoilerUntil = world.time + 12;
+        e.bprog = null;
+        return false;
+      }
+      walkTo(world, e, gate.x, gate.y, dt);
+      separate(world, e);
+    } else {
+      e.bprog = null;
+      e.bbite = { t: 0, struck: false, gate: true };
+      e.path = null;
+      e.goal = null;
+      e.prog = { x: e.x, y: e.y, t: world.time }; // 在打門：不是卡住了
+      world.events.push({ type: 'lunge', id: e.id, beast: e.type, x: e.x, y: e.y, angle: e.angle });
+    }
+    e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
+    stuckCheck(world, e);
+    return true;
+  }
   if (!atBoiler(e, world)) {
     // 0.97.1 卡住了（6 秒沒有更靠近鍋爐）：放棄 12 秒
     const d = Math.hypot(L.stand - e.x, (BOILER.y0 + BOILER.y1 + 1) / 2 - e.y);
@@ -3157,6 +3187,7 @@ export function zombieTargetAt(world, p, x, y, b) {
     if (x === C.horn.x && y === C.horn.y && hasLup(zm.train.run, 'horn')) return { kind: 'thorn', x, y, wait: hornWait(world), calm: hornCalm(world) }; // 1.31.2 審查：屍潮還沒來拉不了
     if (x === C.vent.x && y === C.vent.y && hasLup(zm.train.run, 'vent')) return { kind: 'tvent', x, y, wait: ventWait(world), fuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10 }; // 1.31.2 審查：開車的時候房主那邊是一直在扣的原始數字（4.7382…）
   }
+  if (zm?.train && x === layOf(world).gapC && AISLE.includes(y) && zm.train.run.boiler !== undefined) return { kind: 'tcabdoor', x, y, hp: Math.round(cabDoorHp(world)), max: CABDOOR.hp, cost: CABDOOR.cost, parts: zm.train.run.parts ?? 0 }; // 1.31.5 鍋爐房前面的安全門（B 裝、按住 E 修）
   if (zm?.train && x === LEVER.x && y === LEVER.y) return { kind: 'tlever', x, y, drive: zm.train.phase === 'drive', gear: zm.train.drive?.gear ?? 1, crawl: Boolean(zm.train.drive?.crawl), horde: Boolean(zm.train.drive?.horde) && !locoOf(zm.train.run).plow }; // 0.78 火車模式：換檔的拉桿（1.1.0 破障車頭：屍潮也能換）
   if (b >= B.BOARDS_0 && b <= B.BOARDS_6) {
     const w = zm?.train ? zm.windows.find((q) => q.x === x && q.y === y) : null;

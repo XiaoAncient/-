@@ -278,7 +278,7 @@ export class TrainUi {
     } else if (showShop) {
       status = '用全隊的零件買（誰買都可以）；買完按「選下一站 →」投票';
     } else if (T.loot && T.phase === 'route' && !T.loot.voteOpen) {
-      status = `車門在生活車廂右下角（E 開門）。${T.loot.started ? '還有人在車外：大家都回到車上就能投票' : '還沒有人下車：下車才開始倒數'}（不想搜：有人走出車門再回來就可以投）`;
+      status = `每一節車廂上下都有車門（E 開門）。${T.loot.started ? '還有人在車外：大家都回到車上就能投票' : '還沒有人下車：下車才開始倒數'}（不想搜：有人走出車門再回來就可以投）`;
     } else if (showReward && T.phase === 'fight') {
       status = '選完自動關掉；M 關掉，打完這一波再選也可以（開車的時候還沒選的自動拿子彈）'; // 1.12.0
     } else if (showReward) {

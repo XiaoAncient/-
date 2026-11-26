@@ -12,7 +12,7 @@
 import { GameMap } from './map.js';
 import { B, F } from './tiles.js';
 import { Rng } from './rng.js';
-import { TOP, STATION, TRAIN_SPAWNS, LOOT_MAP, LOOT_SITES, LOOT_PLATFORM, LOOT_DOOR, LAY0, WRECK, WRECK_SITE } from '../data/train.js';
+import { TOP, STATION, TRAIN_SPAWNS, LOOT_MAP, LOOT_SITES, LOOT_PLATFORM, LOOT_DOOR, LAY0, WRECK, WRECK_SITE, trainDoors } from '../data/train.js';
 import { stationBase, buildTrain, trainWindows } from './mapgen_train.js';
 
 export const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE, cargo: B.CRATE }; // 1.29.0 cargo：殘骸的貨物箱
@@ -47,7 +47,7 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay
   const map = new GameMap(W, H);
   stationBase(map, seed);
   buildTrain(map, lay);
-  if (door) map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
+  if (door) for (const d of trainDoors(lay)) map.setBlock(d.x, d.y, B.DOOR); // 1.31.5 每一節車廂上下各一扇
   const rng = new Rng((seed + 5503) >>> 0);
   const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [], traps: [], sea: [] }; // 1.29.0 traps：殘骸躲著殭屍的車廂；1.31.0 sea：海
   // 已經用掉的地方：車站、月台、火車、鐵軌（整排）、水塔

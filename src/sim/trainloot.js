@@ -6,7 +6,7 @@
 //   煤袋、一捆木板：走進車廂就放下（全隊的燃料 +1、木板 +2；每一站都算，不只搜刮站）
 //   工作台（生活車廂的長桌）：E 打開製作畫面（0.89，sim/traincraft.js）
 import { FOG, fogLv } from '../data/trainmeta.js';
-import { fuelCap, segOf, ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf, STEEL, TVAL } from '../data/train.js';
+import { fuelCap, segOf, ROUTE, LOOT_STATION, TRAIN_LOOT, TRAIN_AMMO_BY, FOUND_GUNS, CARS, TOP, TRAIN_PROPS, PARTS, BLIND, LOOT_DOOR, STATION_LOOT, STATION_SITES, layOf, STEEL, TVAL, trainDoors } from '../data/train.js';
 import { B } from './tiles.js';
 const STATION_MATS = Object.fromEntries(STATION_SITES.map((s) => [s.id, Object.entries(s.mats)]));
 import { makeBlind, bigMap } from './trainblind.js';
@@ -370,7 +370,7 @@ export function startScavenge(world) {
   const site = STATION_SITES.find((s) => s.id === T.lootMap?.site);
   if (!site) return false;
   T.loot = lootState(site.time);
-  world.map.setBlock(LOOT_DOOR.x, LOOT_DOOR.y, B.DOOR);
+  for (const d of trainDoors(layOf(world))) world.map.setBlock(d.x, d.y, B.DOOR); // 1.31.5 每一節車廂上下各一扇
   world.events.push({ type: 'tscavenge', big: Boolean(site.big), left: site.time });
   return true;
 }
