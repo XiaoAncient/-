@@ -282,6 +282,21 @@ export const ENEMIES = {
     attack: { name: '軍人殭屍的撲咬', damage: 18, reach: 0.75, windup: 0.45, recover: 1.1, bleed: 0.4 },
     ammoDrop: { id: 'ammo_556', n: [1, 3], chance: 0.5 },
   },
+  // 1.35.0 火車模式市區線（第二段）的殭屍：
+  //   腐蝕屍：走到離窗戶 acid.min～max 格就停下來，對著窗戶吐腐蝕液（蓄力 windup 秒），一口融掉一片木板，冷卻 cd 秒；木板沒了才走過來爬
+  //   防暴屍：拿著防暴盾，正面 shield.arc 度打來的子彈只剩 shield.front（霰彈、穿甲彈、火、爆炸、近戰照常）；從旁邊、後面打照常
+  zacid: {
+    name: '腐蝕屍', beast: true, horde: true, desc: '火車模式市區線：綠色、喉嚨腫起來的殭屍。站在幾格外對著窗戶吐腐蝕液，一口融掉一片木板（尖刺、電網碰不到牠）；木板沒了才走過來爬。要先打死牠。',
+    hp: 60, radius: 0.33, speed: 2.3, walk: 0.8, turn: 4, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.35,
+    attack: { name: '腐蝕屍的抓咬', damage: 20, reach: 0.75, windup: 0.4, recover: 1, bleed: 0 },
+    acid: { min: 2, max: 6.5, windup: 0.9, cd: 3.5 },
+  },
+  zriot: {
+    name: '防暴屍', beast: true, horde: true, desc: '火車模式市區線：穿著防暴裝、拿著盾牌的殭屍。正面打來的子彈只剩兩成（機槍、手槍幾乎打不動）；霰彈、穿甲彈、火、爆炸、近戰照常，從旁邊、後面打也照常。',
+    hp: 60, radius: 0.36, speed: 2.1, walk: 0.75, turn: 3, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.15,
+    attack: { name: '防暴屍的盾撞', damage: 25, reach: 0.8, windup: 0.5, recover: 1.2, bleed: 0 },
+    shield: { arc: 120, front: 0.2, pen: 6 },
+  },
   // 0.91 火車模式：警報屍（看不到、聽聲音；聽到附近有聲音、被打了沒死、聽到槍聲就張嘴尖叫，叫完屍潮提早來）
   zalarm: {
     name: '警報屍', beast: true, horde: true, alarm: true, desc: '火車模式：喉嚨腫得很大、紅紅的殭屍。聽到附近有聲音、被打了沒死、聽到槍聲，就張大嘴尖叫 1.5 秒：叫完屍潮 20 秒後就來。比霧屍硬，要偷偷靠近一下解決牠（偷襲 ×3）。',

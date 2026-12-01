@@ -531,6 +531,13 @@ function flyBullet(world, b, step) {
   return b.left > 1e-6;
 }
 
+// 1.35.0 防暴屍的盾牌：正面（shield.arc 度）打來、不是霰彈（一槍好幾顆）、穿甲不夠（pen）的子彈：回傳盾牌的資料；不然 null
+export function riotShield(target, b) {
+  const S = target.type === 'zriot' && !target.dead ? ENEMIES.zriot.shield : null;
+  if (!S || (b.pellets ?? 1) > 1 || (b.pen ?? 0) >= S.pen) return null;
+  return Math.abs(angleDiff(Math.atan2(-b.dy, -b.dx), target.angle)) <= (S.arc * Math.PI) / 360 ? S : null;
+}
+
 function hitWithBullet(world, b, target) {
   const def = WEAPONS[b.weapon];
   let dmg = (b.dmg ?? def.damage) * b.dmgMul; // b.dmg：開槍那一刻的傷害（有重擊詞條會比較高）
@@ -544,9 +551,16 @@ function hitWithBullet(world, b, target) {
   const source = live ? { ...live, ...from } : { id: b.shooter, kind: b.shooterKind ?? 'player', name: b.shooterName || '玩家', ...from };
   if (b.turret) source.turret = true; // 殭屍模式的機槍塔打的（算放的人的，但不會有命中提示）
   if (b.bossMul && (target.zboss || target.ot)) dmg *= b.bossMul; // 機槍塔打 Boss：傷害一半
+  // 1.35.0 防暴屍：正面打來的子彈打在盾牌上（霰彈、穿甲彈照常；不會爆頭、不會一發秒殺）
+  const riot = riotShield(target, b);
+  if (riot) {
+    dmg *= riot.front;
+    headshot = false;
+    world.events.push({ type: 'hsShield', x: target.x + Math.cos(target.angle) * 0.4, y: target.y + Math.sin(target.angle) * 0.4 });
+  }
   let mult = headshot ? headshotMult(def) : 1;
   // 1.13.0 火車模式：玩家的槍有機率一發秒殺一般殭屍（盔甲屍、重屍 × 3；Boss 不會）
-  if (world.zm?.train && target.horde && !b.turret && (b.shooterKind ?? 'player') === 'player' && trainOneShot(world, b, target, def)) {
+  if (world.zm?.train && target.horde && !riot && !b.turret && (b.shooterKind ?? 'player') === 'player' && trainOneShot(world, b, target, def)) {
     headshot = true;
     if (TGUN.tough.includes(target.type)) mult = TGUN.toughMul;
     else {

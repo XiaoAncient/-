@@ -31,7 +31,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z } from '../data/train.js';
 import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
@@ -176,9 +176,9 @@ const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
 
 // 0.90 火車模式：霧屍裡面穿制服的有多少（chance），其中軍人佔多少（soldier；其他是警察）
 export const UNIFORM = { chance: 0.1, soldier: 0.3 };
-export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2, zcop: 1, zsoldier: 1.1, zalarm: 1.5 };
-const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35, zcop: 40, zsoldier: 40, zalarm: 25 }; // 一下咬多少（100 血：被咬 3 下倒地）
-const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3, zcop: 1.2, zsoldier: 1.2, zalarm: 1 }; // 爬窗戶要幾秒
+export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2, zcop: 1, zsoldier: 1.1, zalarm: 1.5, zacid: 0.8, zriot: 1.6 };
+const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35, zcop: 40, zsoldier: 40, zalarm: 25, zacid: 25, zriot: 40 }; // 一下咬多少（100 血：被咬 3 下倒地）
+const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3, zcop: 1.2, zsoldier: 1.2, zalarm: 1, zacid: 1.2, zriot: 1.7 }; // 爬窗戶要幾秒
 const LEAP_DEFS = {};
 const GRAB_DEFS = {};
 const HOOK_DEFS = {};
@@ -1618,6 +1618,8 @@ function bossOut(world, e) {
 export function spawnHordeAt(world, type, w, sx, sy, S = null) {
   const zm = world.zm;
   // 0.90 火車模式：有一些霧屍穿著制服（警察、軍人），打倒偶爾掉一點子彈
+  const LZ = zm.train ? LINE_Z[zm.train.run?.seg ?? 1] : null; // 1.35.0 這一條線自己的殭屍（市區線：腐蝕屍、防暴屍）
+  if (LZ && type === 'zombie' && !S && zm.rng.float() < LZ.chance) type = LZ.types[zm.rng.int(0, LZ.types.length - 1)];
   if (zm.train && type === 'zombie' && !S && zm.rng.float() < UNIFORM.chance) type = zm.rng.float() < UNIFORM.soldier ? 'zsoldier' : 'zcop';
   const e = addEntity(world, combatant(makeBeast(type, { x: sx, y: sy, angle: Math.atan2(-w.dy, -w.dx) }, zm.rng)));
   const hp = Math.max(1, Math.round(typeHp(world, type) * (S?.hp ?? 1))); // 1.13.0 火車模式：固定的血
@@ -2095,7 +2097,8 @@ export function updateZombie(world, e, dt) {
   groan(world, e, dt);
   const d = Math.hypot(w.ax - e.x, w.ay - e.y);
   if (e.zstate === 'out') {
-    if (d < 0.45) e.zstate = 'tear';
+    if (def.acid && acidSpit(world, e, def, w, d, dt)) e.moveSpeed = 0; // 1.35.0 腐蝕屍：站在幾格外吐窗戶
+    else if (d < 0.45) e.zstate = 'tear';
     else walkTo(world, e, w.ax, w.ay, dt);
     separate(world, e);
   } else if (e.zstate === 'tear') {
@@ -2104,6 +2107,30 @@ export function updateZombie(world, e, dt) {
   }
   e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
   stuckCheck(world, e);
+}
+
+// 1.35.0 腐蝕屍：窗戶還有木板、離窗戶 min～max 格、中間沒擋：停下來對著窗戶蓄力，吐一口融掉一片木板（回傳 true：這一步在吐）
+function acidSpit(world, e, def, w, d, dt) {
+  const A = def.acid;
+  const n = boardsAt(world.map.getBlock(w.x, w.y));
+  if (n <= 0 || d < A.min || d > A.max || !lineClear(world.map, BULLETPROOF, e.x, e.y, w.ax, w.ay)) {
+    e.acidT = Math.min(e.acidT ?? 0, 0);
+    return false;
+  }
+  turnToward(e, Math.atan2(w.ay - e.y, w.ax - e.x), e.turnRate * dt);
+  e.acidT = (e.acidT ?? 0) + dt;
+  if (e.acidT >= 0 && !e.acidCharge) {
+    e.acidCharge = true;
+    world.events.push({ type: 'zspit', id: e.id, x: e.x, y: e.y }); // 蓄力的聲音（吐酸屍的那一聲）
+  }
+  if (e.acidT < A.windup) return true;
+  e.acidT = -A.cd;
+  e.acidCharge = false;
+  world.map.setBlock(w.x, w.y, B.BOARDS_0 + n - 1);
+  world.events.push({ type: 'zacid', x: e.x, y: e.y, tx: w.x + 0.5, ty: w.y + 0.5 });
+  world.events.push({ type: 'zboard', x: w.x + 0.5, y: w.y + 0.5, n: n - 1 });
+  emitNoise(world, w.x + 0.5, w.y + 0.5, 14, 'impact', e.id);
+  return true;
 }
 
 function tear(world, e, def, w, d, dt) {

@@ -2486,6 +2486,14 @@ function runAutotest() {
       if (params.has('taff')) p.melee.aff = params.get('taff').split(',').filter((k) => TAFFIX_KEYS.includes(k)).slice(0, 2).map((k) => ({ k, t: 1 }));
       p.slot = 2;
     }
+    // 1.35.0 tzt=zacid,zriot：北邊的窗外放這幾隻（看每一條線自己的殭屍）
+    if (world.zm?.train && params.has('tzt')) {
+      const wins = world.zm.windows.filter((w) => w.dy === -1 && !w.steel);
+      params.get('tzt').split(',').filter((t) => ENEMIES[t]?.horde).forEach((t, i) => {
+        const w = wins[(i * 2) % wins.length];
+        spawnHordeAt(world, t, w, w.ax, w.ay - 3 - (i % 2)).zstate = 'out';
+      });
+    }
     // 0.93 火車模式的近戰：tfight=light｜heavy｜shove｜down 前面放三隻殭屍（打不死），揮一下；tk：揮出去之後再跑幾步才畫（看刀光、動作）
     let fight = null;
     if (world.zm?.train && params.has('tfight') && p.slot === 2 && p.melee) {

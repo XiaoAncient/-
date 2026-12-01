@@ -133,6 +133,7 @@ const S = {
   zdrop: { kind: 'drop', x: 'pos', y: 'pos', quiet: 'bool' }, // 1.12.0 quiet：火車模式打死殭屍掉的（小聲）
   zpickup: { kind: 'drop', by: 'id' },
   zspit: { id: 'id', x: 'pos', y: 'pos' },
+  zacid: { x: 'pos', y: 'pos', tx: 'pos', ty: 'pos' }, // 1.35.0 腐蝕屍吐窗戶（從哪裡吐到哪一扇窗）
   zacid: { x: 'pos', y: 'pos' },
   zscream: { id: 'id', x: 'pos', y: 'pos' },
   zdog: { x: 'pos', y: 'pos' },

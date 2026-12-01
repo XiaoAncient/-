@@ -508,6 +508,8 @@ export function segOf(run) {
   return SEG[Math.max(1, Math.min(SEGS, Number.isInteger(run?.seg) ? run.seg : 1)) - 1];
 }
 export const SEG_NAMES = ['第一段', '第二段', '第三段'];
+// 1.35.0 每一條線自己的殭屍（2026-11-26 使用者：後段可玩性）：這一段一般的霧屍有 chance 的機會換成 types 裡的一種（平分）
+export const LINE_Z = { 2: { chance: 0.14, types: ['zacid', 'zriot'] } };
 export const LINES = [
   { name: '林場線', start: '林場站', end: '舊礦場站', names: ['北溪站', '黑沼站', '伐木場', '吊橋站', '山腳站', '白石鎮', '紅葉站', '霧谷站', '松嶺站', '石橋站', '老街站', '礦工村', '水壩站', '舊驛站', '竹林站', '鷹嘴站', '雲杉站', '炭窯站', '十字站', '溫泉站', '野薑站', '鐵橋站', '茶園站', '風口站', '梅林站', '杉林站', '磚窯站', '鹽田站', '水車站', '沙洲站', '蘆葦站', '楓橋站'] },
   // 1.4.0 第二段、第三段

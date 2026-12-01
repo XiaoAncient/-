@@ -8,7 +8,7 @@ import { CLASSES, DEPLOYS, HEIST, BAGS, ARMORY, THROW_KIT, STARTER, SKILL_TREES,
 import {
   TM, ROUTE, TRAIN_KIT, TRAIN_DESC, TRAIN_LOOT, STATION_LOOT, STATION_SITES, LOOT_SITES, TRAIN_AMMO_BY, FOUND_GUNS, TRADE, REWARD, REWARD_INFO,
   REWARD_STAGE, REWARD_STAGE_INFO, REWARD_AMMO, AMMO_CARD, TDROP, TDROP_NAMES, TTURRET, TZ, TGUN, PARTS, SEG, TBOX,
-  WINX, TSPEC, LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME, TLAMP, TSPIKE, WRECK,
+  WINX, TSPEC, LINE_Z, LINES, LOCO_UPS, CAR_TYPES, XCAR, START_CAR, DEPOT, MILES, BOILER, THUMAN, RAID_KINDS, ELITE, STEEL, TVAL, TKINDS, TKIND_NAME, TBUILD, TSHOT, TFLAME, TLAMP, TSPIKE, WRECK,
 } from '../src/data/train.js';
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
@@ -151,6 +151,8 @@ export function buildTrain() {
   L.push(`一般殭屍固定 ${TZ.hp}（每一站、每一段都一樣），其他種類照倍率，警報屍 ${TZ.alarm}（一下就死）；Boss 照段落變強（不在表上）。近戰打殭屍的傷害 ×${ZOMBIE_MELEE}。`);
   L.push('');
   L.push(table(['殭屍', '生命'], Object.entries(HP_MUL).filter(([t]) => ENEMIES[t]).map(([t, m]) => [ENEMIES[t].name, t === 'zalarm' ? TZ.alarm : Math.round(TZ.hp * m)])));
+  // 1.35.0 每一條線自己的殭屍
+  for (const [seg, Z] of Object.entries(LINE_Z)) L.push('', `**${LINES[seg - 1].name}（第 ${seg} 段）自己的殭屍**：一般的霧屍有 ${Math.round(Z.chance * 100)}% 換成${Z.types.map((t) => ENEMIES[t].name).join('或')}（平分）。`, ...Z.types.map((t) => `- ${ENEMIES[t].name}：${ENEMIES[t].desc.replace(/^火車模式[^：]*：/, '')}`));
 
   // 火車模式用得到的東西
   const guns = [...new Set([TRAIN_KIT.gun, ...Object.entries(FOUND_GUNS).filter(([s]) => s !== 'default').flatMap(([, l]) => l.map(([id]) => id)), ...TRADE.goods.filter((g) => WEAPONS[g.item]).map((g) => g.item), REWARD_ITEM.rifle, ...RECIPES.filter((r) => WEAPONS[r.id]).map((r) => r.id)])];

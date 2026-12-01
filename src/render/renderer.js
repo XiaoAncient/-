@@ -90,7 +90,7 @@ function makePuffs() {
 
 // 角色用哪一套圖：拾荒者 npc、玩家照自己的顏色 pc0～pc5、商人 trader，其他敵人用種類（merc、dog…）
 // 有腳的（人、走路的殭屍）：走路時畫兩隻腳。野狗、爬屍、大隻的殭屍、Boss 的圖本身就會動
-const FEET_BEASTS = new Set(['zombie', 'patient', 'director', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'runner', 'bloater', 'spitter', 'armored', 'screamer', 'jumper', 'grabber', 'shade', 'snagger', 'fireman', 'zcop', 'zsoldier', 'zalarm', 'ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss']);
+const FEET_BEASTS = new Set(['zacid', 'zriot', 'zombie', 'patient', 'director', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'runner', 'bloater', 'spitter', 'armored', 'screamer', 'jumper', 'grabber', 'shade', 'snagger', 'fireman', 'zcop', 'zsoldier', 'zalarm', 'ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss']);
 function hasFeet(e) {
   return e.kind === 'player' || (e.kind === 'npc' && (!e.beast || FEET_BEASTS.has(e.type)));
 }
@@ -119,7 +119,7 @@ const THROW_COLOR = { frag: '#3e4a2e', smoke: '#8a8c88', flash: '#9a9c8a', molot
 const PASS_TAG = { hide: '#ffd060', wait: '#ffd060', follow: '#9ad08a', aboard: '#d8e4ee' };
 
 // 搶劫模式的特殊警察（0.67）：身上多畫的東西（drawCopGear）
-const COP_GEAR = new Set(['hshield', 'hcloaker', 'htaser']);
+const COP_GEAR = new Set(['hshield', 'hcloaker', 'htaser', 'zriot']); // 1.35.0 防暴屍的盾牌
 
 export class Renderer {
   constructor(canvas) {
@@ -406,7 +406,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     ctx.rotate(a);
-    if (e.type === 'hshield') {
+    if (e.type === 'hshield' || e.type === 'zriot') {
       ctx.fillStyle = '#1e242c';
       ctx.fillRect(5, -9, 4, 18);
       ctx.fillStyle = '#8a9aaa';
