@@ -479,7 +479,7 @@ function flyBullet(world, b, step) {
   let dist = wall.hit ? wall.dist : step;
   let target = null;
   for (const o of world.entities) {
-    if (o.id === b.shooter || o.dead || o.hp === undefined || o.tpass || b.through?.includes(o.id)) continue; // 0.94 子彈穿過乘客
+    if (o.id === b.shooter || o.dead || o.hp === undefined || o.tpass || o.tally || b.through?.includes(o.id)) continue; // 0.94 子彈穿過乘客（1.39.0 盟友也是）
     if ((world.zm || world.hs) && o.kind === 'player' && b.shooterKind === 'player' && (!(world.zm?.ot?.ff > 0) || (b.turret && world.zm?.train))) continue; // 1.24.1 審查：火車模式的砲塔（大家的）在公司和諧的時候也不打人
     if (world.hs && o.kind === 'npc' && b.shooterKind === 'npc') continue;
     if (world.zm?.train && o.traid && b.shooterKind === 'npc') continue; // 1.20.1 審查：火車模式的人類敵人：子彈穿過其他人類敵人（兩邊隔著車廂對著同一個人開槍，不會打到對面的同伴） // 搶劫模式：警察、保全的子彈穿過其他警察和平民（不會互打、不會打死平民） // 殭屍模式、搶劫模式：子彈穿過隊友（打不到隊友，也不會被隊友擋住；加班回合「公司和諧是不好的」的時候例外）
@@ -667,7 +667,7 @@ export function fractureChance(d, blast = false) {
 // info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, chip（不怕火的也扣：火焰塔打焚化爐屍）, blast（爆炸）,
 //         ar（命中的結果，見 armorOutcome；近戰、火這些沒有算護甲的是 -1） }
 export function dealDamage(world, target, d, source, def, info = {}) {
-  if (target.tpass) return; // 0.94 火車模式的乘客：只會被殭屍咬（trainpass.js 自己扣）
+  if (target.tpass || target.tally) return; // 0.94 火車模式的乘客：只會被殭屍咬（trainpass.js 自己扣）；1.39.0 幫忙的盟友打不到
   if (world.test?.god && target.kind === 'player') d = 0; // 測試房間的「無敵」：照樣算打中（看得到、聽得到），只是不扣血、不流血、不骨折
   // 搶劫模式（0.64）：倒地的人、隊友打不到；幽靈有機會閃過；護甲條先吃掉（heist.js）
   if (world.hs && target.kind === 'player') {

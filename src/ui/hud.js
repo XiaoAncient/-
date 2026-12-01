@@ -571,6 +571,10 @@ export class Hud {
     }
     else if (ev.type === 'tintro') this.toast('大家都看完了：第一波快來了，準備守窗戶！', '#9ad08a', 3); // 0.93
     else if (ev.type.startsWith('tpass')) this.passEvent(ev, world); // 0.94 乘客
+    else if (ev.type === 'tquarrel') this.toast(`${PASS_TYPES[ev.a]?.name ?? '乘客'}和${PASS_TYPES[ev.b]?.name ?? '乘客'}吵起來了！大家投票（M）`, '#ffb060', 5); // 1.39.0
+    else if (ev.type === 'tquarrelEnd') this.toast(ev.c === 2 ? '花了零件調解，大家都冷靜下來了' : `挺${PASS_TYPES[ev.c === 0 ? ev.a : ev.b]?.name ?? '乘客'}${ev.off >= 0 ? `：${PASS_TYPES[ev.off]?.name ?? '乘客'}氣得提早下車（留下一半的報酬）` : ''}`, '#ffb060', 5);
+    else if (ev.type === 'tallyhelp' && FACTIONS[ev.f]) this.toast(`盟友：${FACTIONS[ev.f].name}的人上車幫忙守這一波！`, FACTIONS[ev.f].color, 5);
+    else if (ev.type === 'tallybye') this.toast('幫忙的盟友下車了', '#c8c0a8', 3);
     else if (ev.type === 'tprank' && PASS_TYPES[ev.pt]) this.toast(`${PASS_TYPES[ev.pt].name}${PRANK_TEXT[ev.k] ?? '在搗蛋'}`, '#ff9a70', 3.5); // 1.38.0 搗蛋乘客
     else if (ev.type === 'ttroubleoff' && PASS_TYPES[ev.pt]) this.toast(`${PASS_TYPES[ev.pt].name}終於下車了：${PASS_TYPES[ev.pt].giveText.replace(/^沒有（|）$/g, '')}`, '#ff9a70', 5);
     else if (ev.type === 'tsteal' && PASS_TYPES[ev.pt]) this.toast(`${PASS_TYPES[ev.pt].name}下車順手拿走了${ITEMS[ev.item]?.name ?? '一樣東西'}`, '#ff9a70', 4);

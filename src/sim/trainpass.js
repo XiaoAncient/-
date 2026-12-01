@@ -33,6 +33,7 @@ import { AFF, FAC_NAME, tierFor } from '../data/trainfaction.js';
 import { addAff, factionGifts } from './trainfaction.js';
 import { troubleSpawn, troubleTick, troubleOff, troubleFollowLead } from './traintrouble.js';
 import { boxOf } from './traincars.js';
+import { quarrelCheck } from './trainquarrel.js';
 
 const typeOf = (e) => PASS_TYPES[e.tpass.t] ?? PASS_TYPES[0];
 const idOf = (t) => PASS_IDS[t] ?? PASS_IDS[0];
@@ -628,6 +629,17 @@ export function passArrive(world) {
   }
   T.passOff = [];
   factionGifts(world); // 1.37.0 盟友：有機會送東西
+  quarrelCheck(world); // 1.39.0 乘客吵架
+}
+
+// 1.39.0 提早下車（吵架吵輸了）：給 k 倍的報酬（坐了幾站照到這一站算），人不見了
+export function passLeave(world, e, rng, k = 0.5) {
+  const run = world.zm.train.run;
+  const r = { t: e.tpass.t, dest: run.station, from: e.tpass.from };
+  reward(world, r, rng, k);
+  world.events.push({ type: 'tpassoff', pt: r.t, n: rideOf(r), half: true });
+  world.entities = world.entities.filter((o) => o !== e);
+  world.byId.delete(e.id);
 }
 // 坐了幾站（上車的那一站到下車的那一站）
 export function rideOf(r) {
@@ -652,10 +664,10 @@ export function stealBox(world, t, rng, filter = () => true) {
 
 // 下車給的：東西放在生活車廂的地上（門邊）；零件、燃料、材料是全隊的；子彈給每個活著的人
 //   1.38.0 坐越久給越多（rideMul）
-function reward(world, r, rng) {
+function reward(world, r, rng, share = 1) {
   const g = (PASS_TYPES[r.t] ?? PASS_TYPES[0]).give;
   const run = world.zm.train.run;
-  const mul = rideMul(r);
+  const mul = rideMul(r) * share; // 1.39.0 share：吵架提早下車只給一半
   const n = (v) => Math.max(1, Math.round(v * mul));
   let k = 0;
   const drop = (id, c = 1) => {

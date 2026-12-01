@@ -1,4 +1,5 @@
 import { PASS_TYPES, PASS_IDS } from '../data/trainpass.js';
+import { AFF, FAC_IDS, FACTIONS } from '../data/trainfaction.js';
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
@@ -107,7 +108,8 @@ function lookOf(e, world) {
   if (e.kind !== 'npc') return `pc${colorOf(e.color, 1)}`;
   if (e.type === 'armored' && (e.vestOff || e.vest === 0)) return 'armoredBare'; // 防彈衣被打壞了
   if (e.type === 'civilian') return `civ${Math.abs(e.id) % 4}`; // 搶劫模式的平民：四種便服
-  if (e.type === 'tpass') return PASS_IDS[e.tpass?.t] ? `pass_${PASS_IDS[e.tpass.t]}` : 'civ0'; // 0.94 火車模式的乘客（1.38.0 每一種長得不一樣：sprites.js 的 PASS_LOOKS）
+  if (e.type === 'tpass') return PASS_IDS[e.tpass?.t] ? `pass_${PASS_IDS[e.tpass.t]}` : 'civ0';
+  if (e.type === 'tally') return AFF.help.look[FAC_IDS[e.tally?.f]] ?? 'pass_police'; // 1.39.0 來幫忙的盟友（照陣營） // 0.94 火車模式的乘客（1.38.0 每一種長得不一樣：sprites.js 的 PASS_LOOKS）
   if (e.type === 'guard' && HEIST_LAYOUTS[world?.mapId]?.officers) return 'cop'; // 0.68 警察局值班的是警察
   return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
 }
@@ -770,6 +772,7 @@ export class Renderer {
 
     // 8) 提示：看得到的 NPC 頭上的 ！／？、聲音漣漪、受擊方向
     for (const e of shown) {
+      if (e.tally && !e.dead) this.otLabel(`盟友・${FACTIONS[e.tally.f]?.name ?? ''}`, pos(e)[0], pos(e)[1] - 13, FACTIONS[e.tally.f]?.color ?? '#9ad08a'); // 1.39.0
       if (e.tpass && !e.dead) this.passTag(e, pos(e)); // 0.94 乘客：頭上寫是誰（蓋在黑暗上面，不會被視野裁掉）
       const icon = this.npcIcon(e);
       if (icon) {

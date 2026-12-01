@@ -1,8 +1,8 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX, TSPEC } from '../data/train.js';
-import { cleanAff } from '../data/trainfaction.js';
-import { START_EVENT, START_BONUS, TRAIN_EVENTS } from '../data/trainevents.js';
+import { cleanAff, FAC_IDS } from '../data/trainfaction.js';
+import { START_EVENT, START_BONUS, TRAIN_EVENTS, QUARREL_EVENT } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
 import { BREAKER } from '../sim/power.js';
 import { TRACER_CALS } from '../data/tracers.js';
@@ -178,7 +178,8 @@ function applyEntity(world, e, o) {
       e.beast = Boolean(ENEMIES[type].beast);
       e.radius = ENEMIES[type].radius ?? NPC.radius;
     }
-    e.horde = Boolean(world.zm) && type !== 'tpass'; // 殭屍模式、火車模式的敵人都是殭屍（0.93.1：被打倒、被電、往後仰要畫）；0.94 乘客不是
+    e.horde = Boolean(world.zm) && type !== 'tpass' && type !== 'tally'; // 殭屍模式、火車模式的敵人都是殭屍（0.93.1：被打倒、被電、往後仰要畫）；0.94 乘客不是；1.39.0 盟友也不是
+    e.tally = type === 'tally' && Number.isInteger(o.ta) && o.ta >= 0 && o.ta < FAC_IDS.length ? { f: o.ta } : null; // 1.39.0
     e.tpass = type === 'tpass' ? passDecode(o.tp) : null; // 0.94 火車模式的乘客
     e.bite = o.bt !== undefined ? { t: Math.max(0, num(o.bt)), struck: true } : null;
     e.charge = o.cs === 1 ? { phase: 'windup' } : o.cs === 2 ? { phase: 'run' } : o.cs === 3 ? { phase: 'stun' } : null;
@@ -635,7 +636,10 @@ function applyZombies(world, z) {
     if (Array.isArray(ev) && int(ev[0], -1) === START_EVENT) {
       const pick = (Array.isArray(ev[3]) ? ev[3] : []).filter((i) => Number.isInteger(i) && i >= 0 && i < START_BONUS.pool.length).slice(0, START_BONUS.pickMax); // 1.3.0 四選一
       if (T.event?.e !== START_EVENT || JSON.stringify(T.event.pick) !== JSON.stringify(pick)) T.event = { e: START_EVENT, c: null, r: -1, pick };
-    } else if (T.event?.e === START_EVENT) T.event = null;
+    } else if (Array.isArray(ev) && int(ev[0], -1) === QUARREL_EVENT) { // 1.39.0 乘客吵架：A、B 是哪一種乘客
+      const pick = (Array.isArray(ev[3]) ? ev[3] : []).filter((i) => Number.isInteger(i) && i >= 0 && i < PASS_IDS.length).slice(0, 2);
+      if (T.event?.e !== QUARREL_EVENT || JSON.stringify(T.event.pick) !== JSON.stringify(pick)) T.event = { e: QUARREL_EVENT, c: null, r: -1, pick };
+    } else if (T.event?.e === START_EVENT || T.event?.e === QUARREL_EVENT) T.event = null;
     if (T.event && Array.isArray(ev)) {
       const e = int(ev[0], -1);
       if (T.event.e !== START_EVENT && e >= 0 && e < TRAIN_EVENTS.length) T.event.e = e; // 1.23.1 審查：哪一個事件照房主送的（選完才加入的人自己算會算成別的）

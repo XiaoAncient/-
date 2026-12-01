@@ -5,6 +5,7 @@ import { mileArrive, legArrive, addStack } from './trainrun.js';
 import { TMAT_WEIGHT } from '../data/trainmelee.js';
 import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
+import { allyHelp, allyBye } from './trainfaction.js';
 import { PASS } from '../data/trainpass.js';
 import { locoOf, FOG, fogLv, fogMiles } from '../data/trainmeta.js';
 import { WEAPONS, ITEMS, THROWABLES, defaultAmmo } from '../data/items.js';
@@ -514,6 +515,7 @@ function startWave(world) {
   if (F.raidMix && T.wave === 1) startRaid(world, F.raidMix, true); // 1.20.0 霧之教團的報復：跟著第一波屍群來（兩種都倒下才打完）
   if (F.boss && T.wave === T.waves && T.station.type === 'end' && fogLv(T.run) >= 10) trainBoss(world, ELITE.types[new Rng((world.seed + 919) >>> 0).int(0, ELITE.types.length - 1)]); // 1.2.0 霧濃度 10 級：終點站多一隻精英 Boss（先出，大 Boss 的血條照舊）
   if (F.boss && T.wave === T.waves) trainBoss(world, F.boss); // 0.83 精英的站：最後一波多一隻小 Boss
+  if (T.wave === T.waves) allyHelp(world); // 1.39.0 盟友派人來幫忙守最後一波
   if (F.ot && T.wave === T.waves) {
     // 1.24.0 加班列車（事件）：AI wang 從窗戶爬進來，進來了才開始出招、叫同事（sim/overtime.js）
     startOvertime(world);
@@ -1276,6 +1278,7 @@ function endRound(world) {
     // 火車模式：撐過最後一波就守住了這一站（0.77：終點站守住了這一段就通關；不然撿東西、投票選下一站）
     const T = zm.train;
     if (T.wave >= T.waves) {
+      allyBye(world); // 1.39.0 幫忙的盟友下車
       if (T.station.type === 'end') {
         // 0.96 里程：打倒終點站的 Boss（1.4.0 每一段都有）；最後一段才通關
         world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('boss'), n: fogMiles(T.run, MILES.boss) }); // 1.2.0 照霧濃度多幾成

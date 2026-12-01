@@ -69,7 +69,11 @@ const S = {
   tpassgo: { id: 'id', by: 'id', pt: 'ptype', n: 'n', first: 'bool' },
   tpasswait: { id: 'id', by: 'id', pt: 'ptype' },
   tpasson: { id: 'id', by: 'id', pt: 'ptype', n: 'n' },
-  tpassoff: { pt: 'ptype', n: 'n' }, // 1.38.0 n：坐了幾站
+  tpassoff: { pt: 'ptype', n: 'n', half: 'bool' }, // 1.38.0 n：坐了幾站；1.39.0 half：吵架吵輸提早下車（一半的報酬）
+  tquarrel: { a: 'ptype', b: 'ptype' }, // 1.39.0 乘客吵起來了
+  tquarrelEnd: { c: 'n', a: 'ptype', b: 'ptype', off: 'pts' }, // 1.39.0 吵架怎麼收場（c 選了哪一個；off 誰氣得下車：-1 沒有）
+  tallyhelp: { f: 'n' }, // 1.39.0 盟友派人來幫忙守一波
+  tallybye: {}, // 1.39.0 幫忙的人下車了
   tpsay: { id: 'id', pt: 'ptype', line: 'n', v: 'n', x: 'pos', y: 'pos' }, // 1.38.0 乘客說話（字在 data/trainpass.js：只送哪一種話、第幾句）
   tprank: { id: 'id', pt: 'ptype', k: 'n', x: 'pos', y: 'pos' }, // 1.38.0 搗蛋乘客搞事（k：traintrouble.js 的 PRANKS）
   ttroubleoff: { pt: 'ptype' }, // 1.38.0 搗蛋乘客下車

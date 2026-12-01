@@ -3,7 +3,7 @@
 //   route：路線圖，點下一欄可以去的站就是投票（要等每個人都投了才會走）；rest：休息站的兩個選項；depart：決定了，開車倒數
 //   每一站進到這些階段時自動打開（打完先看獎勵）；M 打開／關掉（ESC 也可以關），關掉之後還是可以在車上走動、補木板、包紮
 //   一律用 textContent 畫字（名字是別人送來的）
-import { eventDef, optionOk, reqParts } from '../sim/trainevent.js';
+import { eventDef, optionOk, reqParts, hostileOnly, fightOpt } from '../sim/trainevent.js';
 import { FACTIONS, FAC_NAME, AFF, TIER_NAMES, affOf, tierOf, tierFor, priceMul, priceOf, friendlyTo } from '../data/trainfaction.js';
 import { START_EVENT } from '../data/trainevents.js';
 import { passList, fuelMul, passHas } from '../sim/trainpass.js';
@@ -492,6 +492,7 @@ export class TrainUi {
       if (!fac) return [o.label, o.desc];
       const t = TIER_NAMES[tierFor(T.run, fac)];
       const price = o.req?.parts && priceMul(T.run, fac) !== 1 ? `（${FAC_NAME[fac]}${t}：零件 ${priceMul(T.run, fac) > 1 ? '貴兩成' : '九折'}，要 ${reqParts(T.run, ev, o)} 個）` : '';
+      if (hostileOnly(T.run, ev) && !fightOpt(o)) return [o.label, `（${FAC_NAME[fac]}敵對：他們一看到你們就開打）${o.desc}`]; // 1.39.0
       if (!o.fr) return [o.label, o.desc + price];
       return [`★ ${o.label}`, `${friendlyTo(T.run, fac) ? '' : `（${FAC_NAME[fac]}友好才選得了）`}${o.desc}${price}`];
     };

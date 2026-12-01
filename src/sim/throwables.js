@@ -227,7 +227,7 @@ function flashBang(world, g, def) {
   emitNoise(world, g.x, g.y, def.noise, 'explosion', g.owner);
   world.events.push({ type: 'flash', x: g.x, y: g.y, radius: def.radius });
   for (const e of world.entities) {
-    if (e.dead || (e.kind !== 'player' && e.kind !== 'npc') || e.tpass) continue; // 0.94 火車模式的乘客：閃不到
+    if (e.dead || (e.kind !== 'player' && e.kind !== 'npc') || e.tpass || e.tally) continue; // 0.94 火車模式的乘客：閃不到（1.39.0 盟友也是）
     const d = Math.hypot(e.x - g.x, e.y - g.y);
     if (d > def.radius) continue;
     if (d > 0.8 && (!lineClear(world.map, OPAQUE, g.x, g.y, e.x, e.y) || smokeBlocks(world, g.x, g.y, e.x, e.y))) continue;
@@ -284,7 +284,7 @@ function updateFires(world, dt) {
       if (Math.hypot(e.x - f.x, e.y - f.y) > f.radius + (e.radius ?? 0.3) * 0.5) continue;
       if (!lineClear(world.map, BULLETPROOF, f.x, f.y, e.x, e.y)) continue;
       dealDamage(world, e, def.damage, source, def, { fire: true, bleed: 0 });
-      if (!e.dead && !e.downed && !e.fireImmune && !e.tpass) setBurn(world, e, f.item, source); // 0.94 乘客：點不著 // 這一下被燒倒的不會再著火；不怕火的（焚化爐屍、防火屍）點不著
+      if (!e.dead && !e.downed && !e.fireImmune && !e.tpass && !e.tally) setBurn(world, e, f.item, source); // 0.94 乘客：點不著 // 這一下被燒倒的不會再著火；不怕火的（焚化爐屍、防火屍）點不著
     }
   }
   world.fires = world.fires.filter((f) => f.t < f.dur);

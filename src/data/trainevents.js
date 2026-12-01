@@ -355,6 +355,7 @@ export const TRAIN_EVENTS = [
 //   跟事件一樣投票（一樣就照做，不一樣從大家的票裡抽一張）；fx 跟事件一樣，多了：
 //     turret：平車上放一座那一級的機槍塔（裝好一箱子彈）　passenger：車上多一個乘客 [種類, 坐幾站]　item：[東西, 每個人幾個]
 export const START_EVENT = 99; // 出發獎勵的「事件編號」（不是 TRAIN_EVENTS 裡的）
+export const QUARREL_EVENT = 98; // 1.39.0 乘客吵架的「事件編號」（sim/trainquarrel.js）
 export const START_BONUS = {
   title: '出發之前',
   text: '水加滿了，煤也鏟好了。司爐問大家：這一趟要多帶什麼上路？只能選一樣。',

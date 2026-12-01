@@ -3,7 +3,8 @@
 //   結果：fx 照順序做；有 fight 的：先打（T.eventFight，打完沒有守住一站的獎勵），其他的 fx 打完才拿（T.afterFight）
 //   1.19.0 raid：打一場人類敵人（sim/trainraid.js；跟 fight 一樣先打，打完才拿其他的）
 import { fuelCap } from '../data/train.js'; // 1.7.0 煤水車擴充
-import { TRAIN_EVENTS, START_EVENT, START_BONUS } from '../data/trainevents.js';
+import { TRAIN_EVENTS, START_EVENT, START_BONUS, QUARREL_EVENT } from '../data/trainevents.js';
+import { quarrelDef, quarrelChoice } from './trainquarrel.js';
 import { TM, ROUTE, TTURRET } from '../data/train.js';
 import { pendingRaid } from './trainraid.js';
 import { CULT, boilerMax, boilerUps, trainDoors, layOf } from '../data/train.js';
@@ -20,7 +21,7 @@ import { TURRET_MAX_LV } from '../data/asylum.js';
 import { placeTrainTurret } from './trainbuild.js';
 import { addAboard, seatsLeft, freePassType } from './trainpass.js';
 import { OT_TRAIN } from '../data/overtime.js';
-import { friendlyTo, priceMul } from '../data/trainfaction.js';
+import { friendlyTo, priceMul, tierFor } from '../data/trainfaction.js';
 import { addAff } from './trainfaction.js';
 
 // 這一站的事件卡（0.95：出發獎勵是 START_EVENT，選項是照種子抽的 pick 個）
@@ -28,6 +29,7 @@ export function eventDef(T) {
   const ev = T?.event;
   if (!ev) return null;
   if (ev.e === START_EVENT) return { id: 'start', title: START_BONUS.title, text: START_BONUS.text, opts: (ev.pick ?? []).map((i) => START_BONUS.pool[i]).filter(Boolean) };
+  if (ev.e === QUARREL_EVENT) return quarrelDef(ev.pick); // 1.39.0 乘客吵架
   return TRAIN_EVENTS[ev.e] ?? null;
 }
 
@@ -92,8 +94,14 @@ export function optionOk(T, c) {
   const o = ev?.opts[c];
   if (!o) return false;
   if (o.fr && !friendlyTo(T.run, ev.fac)) return false; // 1.37.0 這個陣營友好才選得了
+  if (hostileOnly(T.run, ev) && !fightOpt(o)) return false; // 1.39.0 敵對的陣營：一看到你們就開打（只能選要打的）
   if (o.req?.fuel && (T.run.fuel ?? 0) < o.req.fuel) return false; // 1.21.0 燃料
   return !o.req?.parts || (T.run.parts ?? 0) >= reqParts(T.run, ev, o);
+}
+// 1.39.0 敵對的陣營：這個事件有要打的選項就只能選那些（沒有要打的選項：照常）
+export const fightOpt = (o) => o.fx.some((f) => f[0] === 'raid' || f[0] === 'fight');
+export function hostileOnly(run, ev) {
+  return Boolean(ev?.fac) && tierFor(run, ev.fac) === 'hostile' && ev.opts.some(fightOpt);
 }
 // 1.37.0 事件裡付零件的選項：照那個事件的陣營的好感度（冷淡貴兩成、友好九折）
 export function reqParts(run, ev, o) {
@@ -108,6 +116,7 @@ export function costFx(fx, mul) {
 export function eventChoice(world, c, same) {
   const T = world.zm.train;
   const ev = eventDef(T);
+  if (T.event.e === QUARREL_EVENT) return quarrelChoice(world, c, same); // 1.39.0 乘客吵架
   const o = ev.opts[c] ?? ev.opts[ev.opts.length - 1];
   let fx = costFx(o.fx, priceMul(T.run, ev.fac)); // 1.37.0 照陣營的好感度：付的零件貴兩成、九折
   let r = -1;

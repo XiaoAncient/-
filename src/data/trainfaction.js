@@ -34,6 +34,15 @@ export const AFF = {
   ally: 50,
   price: { cold: 1.2, friendly: 0.9 },
   gift: 0.35, // 盟友：每到一站送東西的機會（每一個盟友各擲一次）
+  // 1.39.0 吵架（sim/trainquarrel.js）：兩個不同陣營的乘客每一站 chance 會吵（有搗蛋乘客一定吵）；挺誰：他的陣營 +side、另一個 −side，
+  //   另一個 leave 的機會提早下車（一半的報酬）；調解：零件 mediate
+  quarrel: { chance: 0.5, side: 15, leave: 0.5, mediate: 15 },
+  // 1.39.0 盟友幫忙守一波：戰鬥站的最後一波，每一個盟友陣營（最多 max 個）派 n 個人上車幫忙開槍（打不到、不會被咬），打完就走
+  help: {
+    n: 2, max: 2, every: 1.2, range: 13, dmg: 30, weapon: 'pistol_old',
+    look: { rail: 'pass_tech', caravan: 'tmerc', militia: 'pass_hunter', shelter: 'pass_nurse', cult: 'tcult' },
+    spots: [{ x: 26.5, y: 20.5 }, { x: 33.5, y: 23.5 }, { x: 19.5, y: 21.5 }, { x: 13.5, y: 22.5 }],
+  },
   gifts: {
     rail: { text: '鐵道工會的人送來一箱零件和一袋煤', parts: 12, fuel: 1 },
     caravan: { text: '商隊送來一袋零件', parts: 20 },

@@ -27,6 +27,7 @@ import { setupZombies, updateZombieMode, updateZombie, zombieKit, zombieSpawn, Z
 import { setupTrainLoot } from './trainloot.js';
 import { setupCars } from './traincars.js';
 import { setupPassengers, updatePassenger } from './trainpass.js';
+import { allyTick } from './trainfaction.js';
 import { tmWorld } from './trainmelee.js';
 import { applyTalents } from './traintalent.js';
 import { cleanUps } from '../data/trainmeta.js';
@@ -569,6 +570,7 @@ export function stepWorldMulti(world, inputs) {
     if (e.kind === 'npc' && !e.frozen) { // frozen：測試房間叫出來「站著不動」的敵人
       if (e.horde) updateZombie(world, e, SIM_DT);
       else if (e.tpass) updatePassenger(world, e, SIM_DT); // 0.94 火車模式的乘客（trainpass.js）
+      else if (e.tally) allyTick(world, e, SIM_DT); // 1.39.0 來幫忙守一波的盟友（trainfaction.js）
       else if (e.civ) updateCivilian(world, e, SIM_DT); // 搶劫模式的平民（stealth.js）
       else if (e.beast) updateBeast(world, e, SIM_DT);
       else updateNpc(world, e, SIM_DT);

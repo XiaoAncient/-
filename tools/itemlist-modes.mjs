@@ -360,14 +360,16 @@ export function buildTrain() {
   L.push(table(['陣營', '誰'], FACTIONS.map((x) => [x.name, x.who])));
   L.push('');
   L.push(table(['等級', '好感度', '效果'], [
-    [TIER_NAMES.hostile, `≤ ${AFF.hostile}`, `他們的人不肯上車；跟他們交易貴 ${Math.round((AFF.price.cold - 1) * 100)}%`],
+    [TIER_NAMES.hostile, `≤ ${AFF.hostile}`, `他們的人不肯上車；跟他們交易貴 ${Math.round((AFF.price.cold - 1) * 100)}%；他們的事件一看到你們就開打（只能選要打的選項）`],
     [TIER_NAMES.cold, `≤ ${AFF.cold}`, `跟他們交易貴 ${Math.round((AFF.price.cold - 1) * 100)}%（商人站：商隊；事件裡付零件的選項：那個事件的陣營）`],
     [TIER_NAMES.neutral, `${AFF.cold + 1}～${AFF.friendly - 1}`, '沒有'],
     [TIER_NAMES.friendly, `≥ ${AFF.friendly}`, `交易 ${Math.round(AFF.price.friendly * 10)} 折；他們的事件多一個好選項（★）`],
-    [TIER_NAMES.ally, `≥ ${AFF.ally}`, `友好的效果，加上：選獎勵的時候每個人多一張稀有卡；每到一站 ${pct(AFF.gift)} 的機會送東西`],
+    [TIER_NAMES.ally, `≥ ${AFF.ally}`, `友好的效果，加上：選獎勵的時候每個人多一張稀有卡；每到一站 ${pct(AFF.gift)} 的機會送東西；戰鬥站的最後一波派 ${AFF.help.n} 個人上車幫忙開槍（最多 ${AFF.help.max} 個陣營；打不到、不會被咬，打完就走）`],
   ]));
   L.push('');
   L.push(table(['盟友送的東西', '內容'], FACTIONS.map((x) => [x.name, AFF.gifts[x.id].text])));
+  L.push('');
+  L.push(`**乘客吵架**（1.39.0）：到站的時候車上有兩個不同陣營的乘客，${pct(AFF.quarrel.chance)} 會吵起來（有搗蛋乘客一定吵）。大家投票：挺 A（A 的陣營 +${AFF.quarrel.side}、B 的陣營 −${AFF.quarrel.side}，B ${pct(AFF.quarrel.leave)} 的機會氣得提早下車、只給一半的報酬；搗蛋乘客趕不走）、挺 B（反過來）、花 ${AFF.quarrel.mediate} 個零件調解（不加不減）。`);
   L.push('');
   L.push(table(['有陣營的事件', '陣營', '★ 友好才有的選項'], FAC_EVENTS.filter((e) => e.fac).map((e) => [e.title, FAC_NAME[e.fac], e.opts.filter((o) => o.fr).map((o) => `${o.label}：${o.desc}`).join('')])));
   L.push('');
