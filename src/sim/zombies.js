@@ -6,11 +6,12 @@ import { TMAT_WEIGHT } from '../data/trainmelee.js';
 import { MILES, MILE_KINDS } from '../data/train.js';
 import { passArrive, passHas, passRecHas } from './trainpass.js';
 import { allyHelp, allyBye } from './trainfaction.js';
+import { mapFxTick } from './trainmapfx.js';
 import { PASS } from '../data/trainpass.js';
 import { locoOf, FOG, fogLv, fogMiles } from '../data/trainmeta.js';
 import { WEAPONS, ITEMS, THROWABLES, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
-import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt } from './tiles.js';
+import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt, FLOOR_INFO } from './tiles.js';
 import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, STAMINA_PERK, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, FLAME_PRICE, FLAME_FIX, FLAME_FUEL, TRAP, TRAPS, trapZone, TURRET_MAX_LV, TURRET_UP, FLAME_UP } from '../data/asylum.js';
 import { PLAYER } from '../config.js';
 import { windowOut, windowPair } from './mapgen_asylum.js';
@@ -1139,6 +1140,7 @@ function tick(world, dt) {
     if (zm.train && zm.train.phase !== 'fight' && zm.train.phase !== 'drive' && !zm.train.loot) return trainPhaseTick(world, dt);
     return gameOver(world, false);
   }
+  if (zm.train?.lootMap && zm.train.phase !== 'drive') mapFxTick(world, dt); // 1.42.0 地圖機制（汽車警報、吊車、漲潮）
   if (zm.train?.roof?.length && zm.train.phase !== 'drive') roofTick(world, dt); // 1.36.0 停在站上：車頂的水鬼走完了跳進來
   if (zm.train?.phase === 'drive') return driveTick(world, dt); // 0.78 火車模式：開車（往前開、燒燃料、殭屍追上來）
   if (zm.train && zm.train.phase !== 'fight') return trainPhaseTick(world, dt); // 0.77 火車模式：投票、開車、休息站、補給站
@@ -2322,7 +2324,7 @@ export function walkTo(world, e, x, y, dt) {
     const len = Math.hypot(dx, dy);
     if (len < 1e-3) return;
     turnToward(e, Math.atan2(dy, dx), e.turnRate * dt);
-    const step = Math.min(len, e.speed * dt);
+    const step = Math.min(len, e.speed * dt * FLOOR_INFO[world.map.getFloor(Math.floor(e.x), Math.floor(e.y))].speedMul); // 1.42.0 淺水（漲潮）走得慢（跟 followPath 一樣）
     moveCircle(world.map, e, (dx / len) * step, (dy / len) * step, e.radius);
     e.path = null;
     e.goal = null;

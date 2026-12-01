@@ -571,6 +571,9 @@ export class Hud {
     }
     else if (ev.type === 'tintro') this.toast('大家都看完了：第一波快來了，準備守窗戶！', '#9ad08a', 3); // 0.93
     else if (ev.type.startsWith('tpass')) this.passEvent(ev, world); // 0.94 乘客
+    else if (ev.type === 'tcaralarm') this.toast('汽車警報響了！附近的殭屍都聽到了', '#ffb060', 3); // 1.42.0
+    else if (ev.type === 'tcrane') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}開了吊車：貨櫃 ${ev.t} 秒後砸下來（別站在紅框裡）`, '#ffb060', 3);
+    else if (ev.type === 'ttide') this.toast(ev.up ? '漲潮了：岸邊變成淺水（人、殭屍都走得慢）' : '退潮了', '#8ac8d8', 3);
     else if (ev.type === 'tquarrel') this.toast(`${PASS_TYPES[ev.a]?.name ?? '乘客'}和${PASS_TYPES[ev.b]?.name ?? '乘客'}吵起來了！大家投票（M）`, '#ffb060', 5); // 1.39.0
     else if (ev.type === 'tquarrelEnd') this.toast(ev.c === 2 ? '花了零件調解，大家都冷靜下來了' : `挺${PASS_TYPES[ev.c === 0 ? ev.a : ev.b]?.name ?? '乘客'}${ev.off >= 0 ? `：${PASS_TYPES[ev.off]?.name ?? '乘客'}氣得提早下車（留下一半的報酬）` : ''}`, '#ffb060', 5);
     else if (ev.type === 'tallyhelp' && FACTIONS[ev.f]) this.toast(`盟友：${FACTIONS[ev.f].name}的人上車幫忙守這一波！`, FACTIONS[ev.f].color, 5);
@@ -1413,6 +1416,8 @@ export function promptText(target, world) {
     : target.hp >= target.max ? `安全門（${target.hp}/${target.max}）：好好的（人走過去自己開）`
       : `按住 E　修安全門（${target.hp}/${target.max}；每 ${CABDOOR.repair.every} 秒 ${CABDOOR.repair.parts} 個零件 +${CABDOOR.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 1.31.5
   else if (target.kind === 'tboiler') text = target.hp >= target.max ? `鍋爐（${target.hp}/${target.max}）：好好的` : `按住 E　修鍋爐（${Math.round(target.hp)}/${target.max}；每 ${BOILER.repair.every} 秒 ${BOILER.repair.parts} 個零件 +${target.add ?? BOILER.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 0.96；1.1.0 工程車頭一次修兩倍
+  else if (target.kind === 'tclimb') text = 'E　翻過矮牆（殭屍翻不過去，要繞路）'; // 1.42.0
+  else if (target.kind === 'tcrane') text = 'E　開吊車：吊著的貨櫃砸在吊臂下面殭屍最多的地方（2 秒後砸下來，自己別站在下面；一站一次）'; // 1.42.0
   else if (target.kind === 'tsit') text = `E　叫${PASS_TYPES[target.t]?.name ?? '乘客'}坐這裡`; // 1.38.0 換位子
   else if (target.kind === 'tpass') { // 0.94 火車模式的乘客
     const d = PASS_TYPES[target.t] ?? PASS_TYPES[0];

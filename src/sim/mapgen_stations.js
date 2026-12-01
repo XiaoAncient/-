@@ -6,7 +6,7 @@
 import { F } from './tiles.js';
 import { TOP, STATION_SITES } from '../data/train.js';
 import { Rng } from './rng.js';
-import { siteMap, addBox, prop, road, building, innerWall, furnish, spot, shop, shopBack, alley, parkCars, L_YARD, sea, boat, pier } from './mapgen_loot.js';
+import { siteMap, addBox, prop, road, building, innerWall, furnish, spot, shop, shopBack, alley, containerMaze, parkCars, L_YARD, sea, boat, pier } from './mapgen_loot.js';
 
 const S = TOP + 9; // 鐵軌南邊可以蓋房子的第一排
 
@@ -236,7 +236,7 @@ const LAYOUT_B = {
       if (i < 2) alley(ctx, x1 + 1, S + 2, x1 + 3, S + 16);
     }
     const blocks = [];
-    for (const y of [S + 22, S + 34]) {
+    for (const y of [S + 22]) { // 1.42.0 第二排換成貨櫃迷宮（下面）
       for (let x = 28; x + 16 < W - 4; x += 22) {
         if (!ctx.free(x - 1, y - 1, x + 17, y + 8)) continue;
         for (const [dx, dy] of [[0, 0], [8, 0], [0, 4], [8, 4]]) if (rng.float() < 0.85) prop(ctx, 'ship', x + dx, y + dy, 8, 3, rng.int(0, 3));
@@ -245,6 +245,7 @@ const LAYOUT_B = {
       }
     }
     if (blocks.length > 1) ctx.L.crane = { x: blocks[1][0] + 7, x0: blocks[1][0] - 1, x1: blocks[1][0] + 17, y0: blocks[1][1] - 2, y1: blocks[1][1] + 8 };
+    for (const [mx, my] of [[28, S + 33], [34, S + 33], [28, S + 34], [40, S + 34]]) if (containerMaze(ctx, mx, my, 12, 2)) break; // 1.42.0 貨櫃迷宮（第一排旁邊的木箱擋到：換個位置）
     prop(ctx, 'booth', 6, S + 4, 4, 2);
     boat(ctx, 'freighter', 50, H - 13, 46, 9);
     looseBox(ctx, 8, S + 8, 'gunbox');
@@ -472,7 +473,7 @@ const LAYOUT = {
     road(ctx, 19, TOP + 8, 23, H - 18, 'asphalt');
     ctx.take(19, TOP + 8, 23, H - 18);
     const blocks = [];
-    for (const y of [S + 2, S + 14]) {
+    for (const y of [S + 2]) { // 1.42.0 第二排換成貨櫃迷宮（下面）
       for (let x = 28; x + 16 < W - 4; x += 20) {
         if (!ctx.free(x - 1, y - 1, x + 17, y + 8)) continue;
         for (const [dx, dy] of [[0, 0], [8, 0], [0, 4], [8, 4]]) if (rng.float() < 0.85) prop(ctx, 'ship', x + dx, y + dy, 8, 3, rng.int(0, 3));
@@ -481,6 +482,7 @@ const LAYOUT = {
       }
     }
     if (blocks.length) ctx.L.crane = { x: blocks[0][0] + 7, x0: blocks[0][0] - 1, x1: blocks[0][0] + 17, y0: blocks[0][1] - 2, y1: blocks[0][1] + 8 };
+    containerMaze(ctx, 28, S + 13, 12, 2); // 1.42.0 貨櫃迷宮
     const wh = house(ctx, 28, S + 28, 66, S + 44, 'steel', [[47, S + 28], [48, S + 28]]);
     fill(ctx, wh.room, wh.from, [{ kind: 'rack', w: 5, h: 1, center: true }, { kind: 'rack', w: 5, h: 1, center: true }, { kind: 'pallet', w: 2, h: 2 }, { kind: 'forklift', w: 2, h: 2 }, { box: 'crate' }, { box: 'crate' }, { box: 'toolbox' }, { box: 'toolbox' }, { box: 'gunbox' }]);
     const office = house(ctx, 72, S + 30, 90, S + 40, 'concrete', [[81, S + 30]]);

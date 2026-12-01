@@ -1,4 +1,5 @@
 import { PLAYER } from '../config.js';
+import { climbTarget, craneTarget } from './trainmapfx.js';
 import { ITEMS, RARITY, AMMO } from '../data/items.js';
 import { CONTAINERS, NPC_CARRY, AMMO_ROLL, EXTRA_LOOT, SITE_LOOT, EXTRA_DROPS, ATT_LOOSE, ATT_FOUND_GUN, ATT_NPC, ATT_RARITY, EXTRA_GEAR, FIND_LOOT, FIND_SITE, FIND_DROPS, SITE_REPLACE, GUNBOX_RARITY, FIND_WEAPON_MUL, MED_LOOT, MED_SITE, MED_DROPS, NEEDLE_MIX, NEEDLE_DROPS, NEEDLE_LOOT, NEEDLE_SITE, SEWER_LOOT, MAP_FINDS, SEWER_FINDS, GOLD_FINDS, GOLD_AMMO, GOLD_AMMO_N } from '../data/loot.js';
 import { ENEMIES } from '../data/enemies.js';
@@ -521,6 +522,11 @@ export function findInteractable(world, p) {
       // 換位子跟著你：E「坐這裡」（你站的地方；旁邊有別的東西時讓給它）
       if (P.move && P.lead === p.id && inTrain(p, world)) consider({ kind: 'tsit', id: e.id, x: p.x - 0.5, y: p.y - 0.5, t: P.t }, p.x, p.y, -9999, -9999, 1, 1.6);
     }
+    // 1.42.0 地圖機制：矮牆（翻過去）、吊車的操作亭
+    const cl = climbTarget(world, p);
+    if (cl) consider({ kind: 'tclimb', ...cl }, cl.x + 0.5, cl.y + 0.5, -9999, -9999, 1.6, 0.4);
+    const K = craneTarget(world, p);
+    if (K) consider({ kind: 'tcrane', x: K.booth.x, y: K.booth.y }, K.booth.x + 0.5, K.booth.y + 0.5, -9999, -9999, 1.8);
   }
   // 商人：隔著櫃台也能交易
   for (const e of world.entities) {

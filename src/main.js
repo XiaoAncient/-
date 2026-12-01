@@ -19,6 +19,7 @@ import { loadRecords, recordZombieGame, recordText } from './zrecords.js';
 import { PERKS, BUY_DOORS } from './data/asylum.js';
 import { ENEMIES } from './data/enemies.js';
 import { FAC_IDS, cleanAff } from './data/trainfaction.js';
+import { MAPFX } from './sim/trainmapfx.js';
 import { cleanAttachments } from './data/attachments.js';
 import { powerOn } from './sim/power.js';
 import { Renderer } from './render/renderer.js';
@@ -2458,6 +2459,8 @@ function runAutotest() {
     if (world.zm?.train && params.has('twinlv')) world.zm.train.run.winLv = Array(9).fill(Math.max(0, Math.min(2, Number(params.get('twinlv')) || 0))); // 0.97 窗戶都升到第幾級（看鐵網、鋼板）
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90, kind: params.get('tkind'), fuel: 999 }); // 1.26.0 tkind=shot（霰彈塔）、flame（火焰塔，燃料滿的）；1.27.0 lamp（探照燈）
     if (world.zm?.train && params.has('tlups')) world.zm.train.run.lups = cleanLups(params.get('tlups').split(',')); // 1.28.0 tlups=horn,vent：裝好的車頭升級（看駕駛室的汽笛、蒸汽）
+    // 1.42.0 ttide=1：海港的站直接滿潮（看淹水的岸邊）
+    if (world.zm?.train?.tide && params.get('ttide') === '1') world.zm.train.tide.t = MAPFX.tide.low + MAPFX.tide.rise + 1;
     // 1.37.0 taff=rail:30,cult:-60：陣營的好感度（看路線圖下面的好感條、事件的好選項、商人的價錢）
     if (world.zm?.train && params.has('taff')) {
       const v = Object.fromEntries(params.get('taff').split(',').map((kv) => kv.split(':')).map(([k, n]) => [k, Number(n)]));

@@ -1,4 +1,5 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
+import { setTide, MAPFX } from '../sim/trainmapfx.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX, TSPEC } from '../data/train.js';
 import { cleanAff, FAC_IDS } from '../data/trainfaction.js';
@@ -603,6 +604,10 @@ function applyZombies(world, z) {
     }
     if (Array.isArray(z.tn[30])) T.run.ntraps = z.tn[30].slice(0, 12).filter(Array.isArray).map((k) => ({ x: num(k[0], 0) / 10, y: num(k[1], 0) / 10, n: int(k[2], 0) })); // 1.32.1 釘板陷阱
     if (Array.isArray(z.tn[32])) T.run.aff = cleanAff(z.tn[32]); // 1.37.0 陣營的好感度
+    if (Array.isArray(z.tn[33])) { // 1.42.0 漲潮的水位（淹水的格子自己算）、吊車用過了沒
+      setTide(world, Math.max(0, Math.min(MAPFX.tide.rows, int(z.tn[33][0], 0))));
+      if (T.crane) T.crane.used = z.tn[33][1] === 1;
+    }
     if (Array.isArray(z.tn[31])) T.brace = z.tn[31].slice(0, 32).map((v) => int(v, -1)).filter((v) => v >= 0); // 1.32.1 加固過的窗戶
     if (z.tn[29] !== undefined) T.run.cabDoor = (Math.max(0, Math.min(100, int(z.tn[29], 0))) / 100) * CABDOOR.hp; // 1.31.5 鍋爐房前面的安全門
     if (Array.isArray(z.tn[27])) T.run.spikes = z.tn[27].slice(0, 24).map((v) => (Math.max(0, Math.min(100, int(v, 0))) / 100) * TSPIKE.hp); // 1.27.0 尖刺護欄

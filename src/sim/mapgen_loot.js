@@ -187,6 +187,69 @@ export function shopBack(ctx, x0, y0, w, h, side, kind) {
   }
   return { front, back };
 }
+// 1.42.0 貨櫃迷宮（貨櫃碼頭）：cols × rows 格（每一格 3×3 的走道、2 格厚的貨櫃牆），從北邊、南邊各一個入口；死巷底下放木箱（偶爾武器箱）
+//   亂數的深度優先打通；牆照一排一排、一段一段合成大的貨櫃（實心）。回傳 true：放好了
+export function containerMaze(ctx, x0, y0, cols, rows) {
+  const { rng, L } = ctx;
+  const w = cols * 5 + 2;
+  const h = rows * 5 + 2;
+  if (!ctx.free(x0 - 1, y0 - 1, x0 + w, y0 + h)) return false;
+  const wall = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => x % 5 < 2 || y % 5 < 2));
+  const open = Array.from({ length: rows }, () => Array.from({ length: cols }, () => []));
+  const seen = Array.from({ length: rows }, () => Array(cols).fill(false));
+  const stack = [[rng.int(0, cols - 1), 0]];
+  seen[0][stack[0][0]] = true;
+  while (stack.length) {
+    const [cx, cy] = stack[stack.length - 1];
+    const next = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [cx + dx, cy + dy, dx, dy]).filter(([nx, ny]) => nx >= 0 && ny >= 0 && nx < cols && ny < rows && !seen[ny][nx]);
+    if (!next.length) {
+      stack.pop();
+      continue;
+    }
+    const [nx, ny, dx, dy] = next[rng.int(0, next.length - 1)];
+    seen[ny][nx] = true;
+    open[cy][cx].push([dx, dy]);
+    open[ny][nx].push([-dx, -dy]);
+    if (dx) for (let y = 2; y <= 4; y++) for (const k of [0, 1]) wall[cy * 5 + y][Math.max(cx, nx) * 5 + k] = false;
+    else for (let x = 2; x <= 4; x++) for (const k of [0, 1]) wall[Math.max(cy, ny) * 5 + k][cx * 5 + x] = false;
+    stack.push([nx, ny]);
+  }
+  // 入口：北邊、南邊各一個
+  for (const [cy, yy] of [[0, 0], [rows - 1, rows * 5]]) {
+    const cx = rng.int(0, cols - 1);
+    for (let x = 2; x <= 4; x++) for (const k of [0, 1]) wall[yy + k][cx * 5 + x] = false;
+    open[cy][cx].push([0, cy ? 1 : -1]);
+  }
+  // 牆 → 貨櫃：橫的一排一排（2 格厚），直的一段一段（2 × 3）
+  for (let ry = 0; ry < h; ry += 5) {
+    let x = 0;
+    while (x < w) {
+      if (!wall[ry][x]) {
+        x++;
+        continue;
+      }
+      let e = x;
+      while (e < w && wall[ry][e] && wall[ry + 1][e]) e++;
+      if (e === x) {
+        x++;
+        continue;
+      }
+      prop(ctx, 'ship', x0 + x, y0 + ry, e - x, 2, rng.int(0, 3));
+      x = e;
+    }
+  }
+  for (let cy = 0; cy < rows; cy++) for (let rx = 0; rx < w; rx += 5) if (wall[cy * 5 + 2][rx]) prop(ctx, 'ship', x0 + rx, y0 + cy * 5 + 2, 2, 3, rng.int(0, 3));
+  // 死巷：只有一個出口的那一格
+  for (let cy = 0; cy < rows; cy++) {
+    for (let cx = 0; cx < cols; cx++) {
+      if (open[cy][cx].length !== 1) continue;
+      addBox(ctx, x0 + cx * 5 + 3, y0 + cy * 5 + 3, rng.float() < 0.18 ? 'gunbox' : rng.float() < 0.5 ? 'crate' : 'toolbox');
+    }
+  }
+  L.mazes = [...(L.mazes ?? []), { x0, y0, x1: x0 + w - 1, y1: y0 + h - 1 }];
+  ctx.take(x0, y0, x0 + w - 1, y0 + h - 1);
+  return true;
+}
 // 1.41.0 小巷：兩排房子中間留下來的窄路（x0～x1、y0～y1），路邊丟著垃圾、一個木箱
 export function alley(ctx, x0, y0, x1, y1) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ctx.map.getBlock(x, y) !== B.NONE) return false;
@@ -273,6 +336,16 @@ function dressCity(ctx) {
       if (n >= 2) break; // 一條路拉一邊就好
     }
   }
+  // 1.42.0 爬得上去的矮牆：小巷的另一頭（把小巷堵起來：翻過去才拿得到後面的東西）、空地上一兩段
+  L.climb = [];
+  for (const A of L.alleys ?? []) if (rng.float() < 0.6) lowWall(ctx, A.x0, A.y0, A.x1, A.y0);
+  for (let k = 0, n = rng.int(1, 3), tries = 0; k < n && tries < 80; tries++) {
+    const len = rng.int(4, 6);
+    const horiz = rng.float() < 0.6;
+    const x = rng.int(3, W - 4 - len);
+    const y = rng.int(TOP + 9, H - 4 - len);
+    if (lowWall(ctx, x, y, horiz ? x + len - 1 : x, horiz ? y : y + len - 1)) k++;
+  }
   // 招牌：水泥、磚造的房子（店面）的牆外面（掛在牆上、伸出來一點：牆是另外畫在上面的，所以畫在牆外那一格）
   for (const S of L.buildings) {
     if (S.mat !== 'brick' && S.mat !== 'concrete') continue;
@@ -285,6 +358,49 @@ function dressCity(ctx) {
     for (let xx = x; xx < x + w && ok; xx++) if (ctx.map.getBlock(xx, y) !== B.NONE) ok = false;
     if (ok) L.decor.push(['sign', x, y, w, rng.int(0, 5), north ? 1 : -1]);
   }
+}
+// 1.42.0 從車門（下面那一格）走得到的格子（BFS；矮牆、廢車放了之後檢查箱子還走不走得到）
+function reachSet(ctx) {
+  const { map, W, H } = ctx;
+  const seen = new Uint8Array(W * H);
+  const q = [[LOOT_DOOR.x, LOOT_DOOR.y + 1]];
+  seen[(LOOT_DOOR.y + 1) * W + LOOT_DOOR.x] = 1;
+  while (q.length) {
+    const [x, y] = q.pop();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H || seen[ny * W + nx] || map.isSolid(nx, ny)) continue;
+      seen[ny * W + nx] = 1;
+      q.push([nx, ny]);
+    }
+  }
+  return seen;
+}
+function boxesReachable(ctx) {
+  const seen = reachSet(ctx);
+  return ctx.L.boxes.every(([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen[(y + dy) * ctx.W + x + dx]));
+}
+// 1.42.0 矮牆（爬得上去：玩家按 E 翻過去，殭屍要繞路；sim/trainmapfx.js）：x0～x1、y0～y1 一格寬；兩邊要空著（翻得過去），放了箱子都還走得到才留著
+function lowWall(ctx, x0, y0, x1, y1) {
+  const { map, L } = ctx;
+  const horiz = y0 === y1;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (!openAt(ctx, x, y) || (x >= 17 && x <= 25)) return false;
+      const [ax, ay, bx, by] = horiz ? [x, y - 1, x, y + 1] : [x - 1, y, x + 1, y];
+      if (!openAt(ctx, ax, ay) || !openAt(ctx, bx, by)) return false;
+    }
+  }
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) map.setBlock(x, y, B.FENCE);
+  if (!boxesReachable(ctx)) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) map.setBlock(x, y, B.NONE);
+    return false;
+  }
+  L.climb.push({ x0, y0, x1, y1 });
+  L.fences.push({ x0, y0, x1, y1, mat: 'low' });
+  ctx.take(x0, y0, x1, y1);
+  return true;
 }
 function dressHarbor(ctx) {
   const { L, rng, W, H } = ctx;

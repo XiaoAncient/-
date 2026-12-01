@@ -1,4 +1,5 @@
 import { passengerUse, passengerSit } from './trainpass.js';
+import { startClimb, craneStart, climbTick } from './trainmapfx.js';
 import { PLAYER, NOISE } from '../config.js';
 import { sameTeam, hasTeam } from './entity.js';
 import { ITEMS, GEAR, MEDS } from '../data/items.js';
@@ -91,6 +92,7 @@ export function updatePlayer(world, p, rawInput, dt) {
     if (!g || g.dead || g.despawn || g.grab?.id !== p.id) p.pinned = null;
     else return updatePinned(world, p, input, dt);
   }
+  if (p.climb) return climbTick(world, p, dt); // 1.42.0 翻矮牆中：不能動
 
   // 背包、搜刮的操作（由介面送來的指令）。先處理，才會作用在玩家剛剛看到的狀態上
   for (const a of input.actions) applyAction(world, p, a);
@@ -230,6 +232,10 @@ export function updatePlayer(world, p, rawInput, dt) {
         passengerUse(world, p, t.id); // 0.94 火車模式的乘客：帶走、叫他等
       } else if (t && t.kind === 'tsit') {
         passengerSit(world, p, t.id); // 1.38.0 換位子：坐這裡
+      } else if (t && t.kind === 'tclimb') {
+        startClimb(world, p, t); // 1.42.0 翻過矮牆
+      } else if (t && t.kind === 'tcrane') {
+        craneStart(world, p); // 1.42.0 開吊車
       } else if (t && t.kind.startsWith('hs')) {
         heistUse(world, p, t); // 搶劫模式：撿袋子、門禁卡、門禁門、醫療包、彈藥包
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {

@@ -736,6 +736,7 @@ export class Sound {
       else if (ev.type === 'ping') this.pingBeep(ev.k);
       else if (ev.type === 'say') this.babble(world, ev, p);
       else if (ev.type === 'tpsay') this.passBabble(world, ev, p); // 1.38.0 火車模式的乘客說話
+      else if (ev.type === 'tcaralarm' || ev.type === 'tcrane' || ev.type === 'tcranedrop' || ev.type === 'tclimb') this.mapFxSound(world, ev, p); // 1.42.0
       else if (ev.type === 'zover') this.tone(flat, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
       else if (ev.type === 'hit') {
         if (!ev.bounced && ev.by === p.id && ev.id !== p.id && !ev.fire && !ev.tur) { // 機槍塔打中的不算（一直響會很吵）
@@ -1520,6 +1521,29 @@ export class Sound {
 
   // 敵人說話（用槍的人）：一串短短的音節（母音隨機，音高照誰說的、喊叫比較高），聽起來像在講話但聽不懂。
   // 受傷是短短一聲、死掉是往下掉的長音。野獸不用（原本的叫聲就有）。一秒內最多 4 個人一起講
+  // 1.42.0 地圖機制的聲音：汽車警報（兩個音一直交替）、吊車的警告喇叭、貨櫃砸下來、翻矮牆
+  mapFxSound(world, ev, p) {
+    if (ev.type === 'tcaralarm') {
+      const s = this.spatial(world, ev.x, ev.y, p, 50);
+      if (!s) return;
+      for (let i = 0; i < 18; i++) this.tone(s, 'square', i % 2 ? 920 : 720, i % 2 ? 920 : 720, 0.36, 0.09, 2600, i * 0.44);
+    } else if (ev.type === 'tcrane') {
+      const s = this.spatial(world, ev.x, ev.y, p, 60);
+      if (!s) return;
+      for (let i = 0; i < 3; i++) this.tone(s, 'sawtooth', 240, 220, 0.4, 0.16, 1400, i * 0.6);
+    } else if (ev.type === 'tcranedrop') {
+      const s = this.spatial(world, ev.x, ev.y, p, 70);
+      if (!s) return;
+      this.noise2(s, { dur: 0.7, vol: 0.8, filter: 'lowpass', freq: 260, buf: this.brown });
+      this.tone(s, 'square', 140, 60, 0.5, 0.25, 900);
+      this.tone(s, 'triangle', 620, 540, 0.9, 0.08, 3000, 0.05);
+    } else if (ev.type === 'tclimb') {
+      const s = this.spatial(world, ev.x, ev.y, p, 16);
+      if (!s) return;
+      this.noise2(s, { dur: 0.25, vol: 0.2, filter: 'bandpass', freq: 900 });
+    }
+  }
+
   // 1.38.0 火車模式的乘客說話：一段像講話的聲音，每一種音高、快慢不一樣（老奶奶慢、小孩又高又快、退伍軍人低沉）
   passBabble(world, ev, p) {
     const V = PASS_VOICE[PASS_IDS[ev.pt]];

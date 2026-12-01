@@ -1638,6 +1638,19 @@ function fenceArt(b, map, F) {
       const x = tx * T16;
       const y = ty * T16;
       const horiz = ty === F.y0 || ty === F.y1;
+      if (F.mat === 'low') {
+        // 1.42.0 矮牆（爬得上去）：一段低低的磚牆、上面一排水泥壓頂
+        const lh = F.y0 === F.y1; // 一整段是橫的還是直的（兩頭那一格也照這個）
+        const bx = lh ? x : x + 4;
+        const by = lh ? y + 4 : y;
+        const bw = lh ? 16 : 8;
+        const bh = lh ? 8 : 16;
+        b.rectA(bx + 2, by + 3, bw, bh, '#000000', 0.35);
+        b.rect(bx, by, bw, bh, '#6a3a2a');
+        for (let j = 0; j < bh; j += 4) for (let i = (j / 4) % 2 ? 2 : 0; i < bw; i += 5) b.set(bx + i, by + j, '#3a2016');
+        b.rect(bx, by, bw, 1, '#b8b0a0');
+        continue;
+      }
       if (F.mat === 'chain') {
         // 鐵網：灰色的柱子、斜斜的網
         if (horiz) {

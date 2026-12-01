@@ -1,4 +1,5 @@
 import { WEAPONS, MELEE, AMMO, ITEMS, headshotChance, headshotMult } from '../data/items.js';
+import { carAlarmHit } from './trainmapfx.js';
 import { NOISE, MAX_THROWABLES } from '../config.js';
 import { BULLETPROOF, REACH_BLOCK, B, BLOCK_INFO } from './tiles.js';
 import { TMELEE_FX, BOLT_BACK, TM_MELEE } from '../data/trainmelee.js';
@@ -523,6 +524,7 @@ function flyBullet(world, b, step) {
   if (wall.hit) {
     if (world.hs) heistWallHit(world, wall.tx, wall.ty, b.dx, b.dy); // 搶劫模式：打到監視器（牆上那一格；從背面打不到）
     if (wall.barrier) damageBarrier(world, wall.tx, wall.ty, (b.dmg ?? 10) * (b.dmgMul ?? 1)); // 打在沙袋上：扣耐久
+    if (world.zm?.train) carAlarmHit(world, wall.tx, wall.ty); // 1.42.0 打到路邊停的車：汽車警報
     emitNoise(world, b.x, b.y, NOISE.impact, 'impact', b.shooter);
     world.events.push({ type: 'bulletEnd', x: b.x, y: b.y, hit: 'wall' });
     return false;

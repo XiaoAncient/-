@@ -1,4 +1,5 @@
 import { PASS_TYPES, PASS_IDS } from '../data/trainpass.js';
+import { MAPFX, tideTiles } from '../sim/trainmapfx.js';
 import { AFF, FAC_IDS, FACTIONS } from '../data/trainfaction.js';
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
@@ -181,6 +182,9 @@ export class Renderer {
     this.fx.reset();
     this.pings.reset();
     this.speech.reset();
+    this.craneDrops = []; // 1.42.0 換站：吊車砸下來的貨櫃、警報、影子清掉
+    this.carAlarms = [];
+    this.craneWarn = null;
     this.otHit.clear();
     this.otTexts = [];
     this.view = null;
@@ -202,7 +206,12 @@ export class Renderer {
       } else if (ev.type === 'hit' && ev.id > 0 && !ev.fire) this.animState(ev.id).hitAt = now;
       else if (ev.type === 'tmhit' && ev.id > 0 && !ev.pred) Object.assign(this.animState(ev.id), { tmHitAt: now, tmFl: ev.fl, tmAng: ev.ang, tmSide: ev.side });
       else if (ev.type === 'explode' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 320, r: Math.max(3, Math.min(10, (ev.radius ?? 3) * 1.5)), a: 0.75 });
-      else if (ev.type === 'troof' && (this.roofWalk ??= []).length < 12) this.roofWalk.push({ x: ev.x, y: ev.y, tx: ev.tx, ty: ev.ty, t: Math.min(10, ev.t), t0: now }); // 1.10.0 車頂的殭屍
+      else if (ev.type === 'tcaralarm') (this.carAlarms ??= []).push({ x: ev.x, y: ev.y, w: ev.w, h: ev.h, until: now + MAPFX.alarm.dur * 1000 }); // 1.42.0
+      else if (ev.type === 'tcrane') this.craneWarn = { x: ev.x, y: ev.y, t0: now, until: now + ev.t * 1000 }; // 1.42.0
+      else if (ev.type === 'tcranedrop') {
+        (this.craneDrops ??= []).push({ x: ev.x, y: ev.y });
+        this.craneWarn = null;
+      } else if (ev.type === 'troof' && (this.roofWalk ??= []).length < 12) this.roofWalk.push({ x: ev.x, y: ev.y, tx: ev.tx, ty: ev.ty, t: Math.min(10, ev.t), t0: now }); // 1.10.0 車頂的殭屍
     }
     if (this.lights.length > 48) this.lights.splice(0, this.lights.length - 48);
     this.pings.handle(events, this.world);
@@ -618,6 +627,7 @@ export class Renderer {
     if (world.zm?.train) this.drawCabDoor(ox, oy); // 1.31.5 鍋爐房前面的安全門
     if (world.zm?.train) this.drawBraces(ox, oy); // 1.32.1 臨時加固板
     if (world.zm?.train) this.drawNailTraps(ox, oy); // 1.32.1 釘板陷阱
+    if (world.zm?.train?.lootMap) this.drawMapFx(ox, oy, world); // 1.42.0 漲潮、吊車、汽車警報
     if (world.zm?.train) this.drawCabTools(ox, oy); // 1.28.0 駕駛室的汽笛拉繩、蒸汽閥門
     if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, false); // 1.16.0 眼尖：空的箱子變暗（叉畫在黑暗上面）
     this.drawHeistBits(ox, oy); // 搶劫模式（0.64）：車旁邊、地上的袋子、鑽頭、部署物、子彈盒、門禁卡
@@ -2795,6 +2805,59 @@ export class Renderer {
     });
     this.secPat = { rock, water };
     return this.secPat;
+  }
+
+  // 1.42.0 地圖機制：淹水的格子（漲潮）、吊車要砸下來的影子、砸下來的貨櫃、汽車警報的閃燈
+  drawMapFx(ox, oy, world) {
+    const ctx = this.ctx;
+    const now = performance.now();
+    const tiles = tideTiles(world);
+    if (tiles.length) {
+      ctx.save();
+      for (const [x, y] of tiles) {
+        const sx = x * TILE - ox;
+        const sy = y * TILE - oy;
+        if (sx < -TILE || sy < -TILE || sx > VIEW_W || sy > VIEW_H) continue;
+        ctx.fillStyle = 'rgba(30, 80, 92, 0.55)';
+        ctx.fillRect(sx, sy, TILE, TILE);
+        ctx.fillStyle = 'rgba(170, 220, 216, 0.35)';
+        const w = Math.sin(now / 500 + x * 0.9 + y * 1.7);
+        ctx.fillRect(sx + 3 + w * 3, sy + 8 + Math.cos(now / 700 + x) * 3, 8, 1);
+      }
+      ctx.restore();
+    }
+    for (const d of this.craneDrops ?? []) {
+      const sx = (d.x - MAPFX.crane.w / 2) * TILE - ox;
+      const sy = (d.y - MAPFX.crane.h / 2) * TILE - oy;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillRect(sx + 4, sy + 6, MAPFX.crane.w * TILE, MAPFX.crane.h * TILE);
+      ctx.fillStyle = '#8a3a2a';
+      ctx.fillRect(sx, sy, MAPFX.crane.w * TILE, MAPFX.crane.h * TILE);
+      ctx.fillStyle = '#6a2c20';
+      for (let i = 6; i < MAPFX.crane.w * TILE; i += 6) ctx.fillRect(sx + i, sy + 2, 1, MAPFX.crane.h * TILE - 4);
+      ctx.strokeStyle = '#0c0c0e';
+      ctx.strokeRect(sx + 0.5, sy + 0.5, MAPFX.crane.w * TILE - 1, MAPFX.crane.h * TILE - 1);
+    }
+    const W = this.craneWarn;
+    if (W && now < W.until) {
+      const k = Math.min(1, (now - W.t0) / (W.until - W.t0));
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.2 + k * 0.45})`;
+      ctx.beginPath();
+      ctx.ellipse(W.x * TILE - ox, W.y * TILE - oy, TILE * (1.2 + k * 0.6), TILE * (0.8 + k * 0.4), 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (Math.floor(now / 150) % 2) {
+        ctx.strokeStyle = '#ff5a3a';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(W.x * TILE - ox - TILE * 1.5, W.y * TILE - oy - TILE, TILE * 3, TILE * 2);
+        ctx.lineWidth = 1;
+      }
+    }
+    this.carAlarms = (this.carAlarms ?? []).filter((a) => now < a.until);
+    for (const a of this.carAlarms) {
+      if (Math.floor(now / 250) % 2) continue;
+      ctx.fillStyle = 'rgba(255, 170, 40, 0.9)';
+      for (const [dx, dy] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) ctx.fillRect((a.x + dx * a.w) * TILE - ox - 2, (a.y + dy * a.h) * TILE - oy - 2, 4, 4);
+    }
   }
 
   // 1.10.0 車頂的殭屍：黑影在車頂上走向梯口、平車（黑暗蓋不住：聽得到腳步聲），快下來的時候梯口閃紅色的箭頭

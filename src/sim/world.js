@@ -28,6 +28,7 @@ import { setupTrainLoot } from './trainloot.js';
 import { setupCars } from './traincars.js';
 import { setupPassengers, updatePassenger } from './trainpass.js';
 import { allyTick } from './trainfaction.js';
+import { setupMapFx } from './trainmapfx.js';
 import { tmWorld } from './trainmelee.js';
 import { applyTalents } from './traintalent.js';
 import { cleanUps } from '../data/trainmeta.js';
@@ -130,6 +131,7 @@ export function createWorld(seed, custom, opts = {}) {
     if (world.zm.train) {
       setupTrainLoot(world, gen);
       setupPassengers(world); // 0.94 車上的乘客、車站裡躲著的人
+      setupMapFx(world, seed); // 1.42.0 地圖機制（汽車警報、吊車、漲潮）
       setupCars(world); // 0.98 加掛的車廂（倉庫車廂的置物櫃）
     }
     setupRaid(world);
