@@ -5,7 +5,7 @@
 //   吊車（貨櫃碼頭，L.crane）：操作亭按 E，吊車把吊著的貨櫃砸在吊臂下面殭屍最多的地方（warn 秒前地上看得到影子）；一站一次
 //   漲潮（海港：有海的站）：tide 秒一輪，退潮 → 漲潮（岸邊 rows 排一排一排變成淺水：人、殭屍走得慢）→ 滿潮 → 退潮
 //   只在房主那邊算（漲潮的格子加入的人照 tn[33] 的水位自己算）
-import { TOP } from '../data/train.js';
+import { TOP, TM } from '../data/train.js';
 import { B, F } from './tiles.js';
 import { Rng } from './rng.js';
 import { emitNoise } from './noise.js';
@@ -28,8 +28,8 @@ export function setupMapFx(world, seed) {
   const rng = new Rng((seed + 9401) >>> 0);
   // 汽車警報：路邊停的車
   T.cars = (L.props ?? []).filter((p) => p[0] === 'car').map(([, x, y, w, h]) => ({ x0: x, y0: y, w, h, armed: rng.float() < MAPFX.alarm.armed, on: 0, done: false, noiseT: 0 }));
-  // 吊車：操作亭在下面那隻腳旁邊（找空地）
-  if (L.crane) {
+  // 吊車：操作亭在下面那隻腳旁邊（找空地）；1.42.1 審查：只有海港線（第一段的倉庫區也有吊車，只是擺設）
+  if (L.crane && (T.run?.seg ?? 1) >= 3) {
     const C = L.crane;
     let booth = null;
     for (let r = 1; r < 6 && !booth; r++) {
@@ -69,7 +69,7 @@ export function mapFxTick(world, dt) {
     c.noiseT -= dt;
     if (c.noiseT <= 0) {
       c.noiseT = MAPFX.alarm.every;
-      emitNoise(world, c.x0 + c.w / 2, c.y0 + c.h / 2, MAPFX.alarm.noise, 'shout', -1);
+      emitNoise(world, c.x0 + c.w / 2, c.y0 + c.h / 2, MAPFX.alarm.noise, 'alarm', -1); // 1.42.1 審查：自己一種聲音（看不到的殭屍不管是誰發的都會過去；不是人喊的聲音）
     }
   }
   if (T.tide) tideTick(world, T.tide, dt);
@@ -126,6 +126,13 @@ export function startClimb(world, p, t) {
   world.events.push({ type: 'tclimb', id: p.id, x: t.x + 0.5, y: t.y + 0.5 });
   return true;
 }
+// 1.42.1 審查：翻到一半倒地、被抓住：回到原本那一邊（不然倒在牆裡、扶起來又被拉回去）
+export function cancelClimb(p) {
+  if (!p.climb) return;
+  p.x = p.climb.from.x;
+  p.y = p.climb.from.y;
+  p.climb = null;
+}
 // 翻牆中（player.js 的 updatePlayer）：站著不動（慢慢移過去），時間到了落地
 export function climbTick(world, p, dt) {
   const C = p.climb;
@@ -154,7 +161,7 @@ export function craneStart(world, p) {
   const K = world.zm?.train?.crane;
   if (!K || K.used) return false;
   K.used = true;
-  let best = { x: K.x - 1, y: Math.floor((K.y0 + K.y1) / 2), n: -1 };
+  let best = { x: K.x - 1, y: Math.floor((K.y0 + K.y1) / 2) - 1, n: 0 }; // 1.42.1 審查：沒有殭屍：砸在中間（之前是最上面那一排）
   for (let y = K.y0; y <= K.y1 - 1; y++) {
     let n = 0;
     for (const z of world.entities) if (z.horde && !z.dead && !z.despawn && z.x >= K.x - 1.5 && z.x <= K.x + 2.5 && z.y >= y - 0.5 && z.y <= y + 2.5) n++;
@@ -174,7 +181,7 @@ function craneHit(world, K) {
   }
   for (const p of world.players) {
     if (p.dead || p.result || p.x < x - 0.3 || p.x > x + C.w + 0.3 || p.y < y - 0.3 || p.y > y + C.h + 0.3) continue;
-    dealDamage(world, p, C.hurt, { ...CRANE_SRC, x: x + C.w / 2, y: y - 1 }, CRANE_DEF, { bleed: 0 });
+    dealDamage(world, p, C.hurt / TM.zombieDmg, { ...CRANE_SRC, x: x + C.w / 2, y: y - 1 }, CRANE_DEF, { bleed: 0 }); // 1.42.1 審查：陷阱一類的打玩家只有兩成（combat.js）：除回去，真的扣 hurt
   }
   K.dropped = { x, y };
   K.drop = null;

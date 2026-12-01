@@ -55,7 +55,7 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay
   buildTrain(map, lay);
   if (door) for (const d of trainDoors(lay)) map.setBlock(d.x, d.y, B.DOOR); // 1.31.5 每一節車廂上下各一扇
   const rng = new Rng((seed + 5503) >>> 0);
-  const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [], traps: [], sea: [], decor: [] }; // 1.40.0 decor：只畫不擋路的細節 // 1.29.0 traps：殘骸躲著殭屍的車廂；1.31.0 sea：海
+  const L = { site: siteId, dress, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [], traps: [], sea: [], decor: [] }; // 1.40.0 decor：只畫不擋路的細節 // 1.29.0 traps：殘骸躲著殭屍的車廂；1.31.0 sea：海
   // 已經用掉的地方：車站、月台、火車、鐵軌（整排）、水塔
   const used = new Uint8Array(W * H);
   const take = (x0, y0, x1, y1) => {
@@ -264,7 +264,7 @@ export function alley(ctx, x0, y0, x1, y1) {
 const openAt = (ctx, x, y) => ctx.map.inBounds(x, y) && ctx.map.getBlock(x, y) === B.NONE && y > TOP + 7;
 // 電線桿：立在路面最外側那一排（路夠寬，佔一格不擋路）；旁邊一格內有門就不放（不擋店門）
 function freePole(ctx, x, y) {
-  if (!openAt(ctx, x, y) || (x >= 17 && x <= 25)) return false;
+  if (!openAt(ctx, x, y) || (x >= 17 && x <= 25) || nearDoor(ctx.L, x, y, 1)) return false; // 1.42.1 審查：門是空的格子（L.doors），不是 B.DOOR
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       const b = ctx.map.getBlock(x + dx, y + dy);
@@ -276,6 +276,7 @@ function freePole(ctx, x, y) {
 function freeSolid(ctx, x, y, w, h) {
   if (!ctx.free(x - 1, y - 1, x + w, y + h)) return false;
   for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) if (!openAt(ctx, xx, yy)) return false;
+  for (let yy = y - 1; yy <= y + h; yy++) for (let xx = x - 1; xx <= x + w; xx++) if (nearDoor(ctx.L, xx, yy, 0)) return false; // 1.42.1 審查：門口不擋
   return !(x + w >= 17 && x <= 25); // 通往車門的那條路（x 19～23）不擋
 }
 function dressCity(ctx) {
@@ -344,7 +345,7 @@ function dressCity(ctx) {
     const horiz = rng.float() < 0.6;
     const x = rng.int(3, W - 4 - len);
     const y = rng.int(TOP + 9, H - 4 - len);
-    if (lowWall(ctx, x, y, horiz ? x + len - 1 : x, horiz ? y : y + len - 1)) k++;
+    if (lowWall(ctx, x, y, horiz ? x + len - 1 : x, horiz ? y : y + len - 1, true)) k++;
   }
   // 招牌：水泥、磚造的房子（店面）的牆外面（掛在牆上、伸出來一點：牆是另外畫在上面的，所以畫在牆外那一格）
   for (const S of L.buildings) {
@@ -382,9 +383,12 @@ function boxesReachable(ctx) {
   return ctx.L.boxes.every(([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen[(y + dy) * ctx.W + x + dx]));
 }
 // 1.42.0 矮牆（爬得上去：玩家按 E 翻過去，殭屍要繞路；sim/trainmapfx.js）：x0～x1、y0～y1 一格寬；兩邊要空著（翻得過去），放了箱子都還走得到才留著
-function lowWall(ctx, x0, y0, x1, y1) {
+function lowWall(ctx, x0, y0, x1, y1, open = false) {
   const { map, L } = ctx;
   const horiz = y0 === y1;
+  // 1.42.1 審查：空地上的（open）不放在房子、別的東西裡面；都不放在門口
+  if (open && (!ctx.free(x0 - 1, y0 - 1, x1 + 1, y1 + 1) || L.buildings.some((S) => x1 >= S.x0 && x0 <= S.x1 && y1 >= S.y0 && y0 <= S.y1))) return false;
+  for (let y = y0 - 1; y <= y1 + 1; y++) for (let x = x0 - 1; x <= x1 + 1; x++) if (nearDoor(L, x, y, 0)) return false;
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       if (!openAt(ctx, x, y) || (x >= 17 && x <= 25)) return false;
@@ -393,7 +397,12 @@ function lowWall(ctx, x0, y0, x1, y1) {
     }
   }
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) map.setBlock(x, y, B.FENCE);
-  if (!boxesReachable(ctx)) {
+  // 1.42.1 審查：牆的兩邊都要從車門走得到（不然翻過去是一個殭屍、乘客進不去的死角）
+  const seen = reachSet(ctx);
+  const mx = Math.floor((x0 + x1) / 2);
+  const my = Math.floor((y0 + y1) / 2);
+  const sides = horiz ? [[mx, my - 1], [mx, my + 1]] : [[mx - 1, my], [mx + 1, my]];
+  if (!sides.every(([sx, sy]) => seen[sy * ctx.W + sx]) || !boxesReachable(ctx)) {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) map.setBlock(x, y, B.NONE);
     return false;
   }

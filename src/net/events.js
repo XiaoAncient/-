@@ -18,7 +18,7 @@ import { TDROP_KINDS } from '../data/train.js';
 
 const NOISE_KINDS = new Set([
   'step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 'swing', 'whistle', 'generator', 'meleeHit',
-  'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud', 'breaker',
+  'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud', 'breaker', 'alarm', // 1.42.1 汽車警報
 ]);
 const EXTRACT_KINDS = new Set(['always', 'random', 'train', 'generator', 'key', 'timed', 'power']);
 const THROW_KINDS = new Set(['frag', 'smoke', 'flash', 'molotov', 'shell', 'ray', 'decoy']);

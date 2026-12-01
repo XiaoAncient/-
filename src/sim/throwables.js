@@ -161,7 +161,7 @@ function detonate(world, g) {
 // 霧光槍的能量彈（g.energy）：綠色的小爆開、不會傷到自己、不會打壞沙袋。
 // 殭屍模式：爆炸打殭屍跟著回合變強（world.zm.blastMul；霧光槍不算）
 function explode(world, g, b, def) {
-  if (world.zm?.train) carAlarmBlast(world, g.x, g.y, def.radius ?? 4); // 1.42.0 炸到路邊停的車：汽車警報
+  if (world.zm?.train && !g.energy) carAlarmBlast(world, g.x, g.y, b.radius ?? 4); // 1.42.0 炸到路邊停的車：汽車警報（1.42.1 審查：照這一顆的爆炸範圍；霧光槍不算）
   emitNoise(world, g.x, g.y, b.noise, g.energy ? 'impact' : 'explosion', g.owner);
   world.events.push({ type: g.energy ? 'zap' : 'explode', x: g.x, y: g.y, radius: b.radius });
   if (world.zm?.train && !g.energy) ammoCarBlast(world, g.x, g.y); // 1.32.0 炸到彈藥車廂：連環爆

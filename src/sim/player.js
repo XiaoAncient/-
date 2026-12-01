@@ -1,5 +1,5 @@
 import { passengerUse, passengerSit } from './trainpass.js';
-import { startClimb, craneStart, climbTick } from './trainmapfx.js';
+import { startClimb, craneStart, climbTick, cancelClimb } from './trainmapfx.js';
 import { PLAYER, NOISE } from '../config.js';
 import { sameTeam, hasTeam } from './entity.js';
 import { ITEMS, GEAR, MEDS } from '../data/items.js';
@@ -85,6 +85,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   const input = sanitizeInput(rawInput);
   blindTick(p, dt); // 閃光彈：倒地的時候也照樣恢復
   if (input.ping) doPing(world, p, input.ping); // 倒地、被抓住也可以標記（叫人來救）
+  if (p.climb && (p.downed || p.pinned)) cancelClimb(p); // 1.42.1 審查：翻到一半倒地、被抓住：回到原本那一邊
   if (p.downed) return updateDowned(world, p, input, dt);
   // 殭屍模式：被纏人屍抓住了（牠死了、放開了就沒事）
   if (p.pinned) {

@@ -43,7 +43,7 @@ function heard(world, e) {
   for (const n of world.noises) {
     if (IGNORE.has(n.kind) || n.crouch || n.echo) continue;
     const src = world.byId.get(n.sourceId);
-    if (!src || (src.kind !== 'player' && !(src.tpass && !src.dead))) continue; // 0.94 乘客的腳步、開門聲也聽得到
+    if (n.kind !== 'alarm' && (!src || (src.kind !== 'player' && !(src.tpass && !src.dead)))) continue; // 0.94 乘客的腳步、開門聲也聽得到；1.42.1 汽車警報（沒有人發的）也聽得到
     const r = n.kind === 'gun' ? Math.min(n.radius, cap) : n.radius;
     const d = Math.hypot(n.x - e.x, n.y - e.y);
     if (d > r) continue;

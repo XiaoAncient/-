@@ -46,7 +46,7 @@ test('汽車警報：打到、炸到裝了警報的車就響（一直出聲，�
   carAlarmHit(w, a.x0, a.y0);
   const ev = steps(w, SIM_HZ * 3);
   assert.ok(ev.some((e) => e.type === 'tcaralarm'));
-  assert.ok(ev.filter((e) => e.type === 'noise' && e.noise?.kind === 'shout' && Math.abs(e.noise.x - (a.x0 + a.w / 2)) < 0.1).length >= 3, '一直響');
+  assert.ok(ev.filter((e) => e.type === 'noise' && e.noise?.kind === 'alarm' && Math.abs(e.noise.x - (a.x0 + a.w / 2)) < 0.1).length >= 3, '一直響');
   carAlarmHit(w, a.x0, a.y0);
   assert.ok(!w.events.some((e) => e.type === 'tcaralarm'), '響過了');
   carAlarmBlast(w, b.x0 + 1, b.y0 + 1, 4);

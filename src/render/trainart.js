@@ -1477,7 +1477,7 @@ const PROP_ART = {
     for (let i = 4; i < W - 3; i += 4) b.rect(x + i, y + 2, 1, H - 4, rm[1]);
     b.rect(x + 2, y + 2, 3, H - 4, rm[5]);
     // 1.40.0 貨櫃編號（白色的字：四個英文字母＋六個數字，照位置）
-    if (W >= 64) {
+    if (W >= 64 && NUMBERS) {
       const pre = ['MSKU', 'TGHU', 'CMAU', 'HLXU', 'OOLU', 'TCKU'][Math.floor(hash2(x, y, 381) * 6)];
       const num = String(100000 + Math.floor(hash2(y, x, 383) * 899999));
       pixText(b, x + 7, y + 5, `${pre} ${num}`, '#e8e4d8', 0.85);
@@ -1515,6 +1515,7 @@ const PROP_ART = {
 };
 
 // ---------- 1.40.0 後兩段的細節 ----------
+let NUMBERS = false; // 這一張地圖的貨櫃要不要畫編號（後兩段）
 // 3×5 的小字（貨櫃編號）
 const GLYPH = {
   0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111',
@@ -1742,7 +1743,7 @@ function lootLayer(b, L, map) {
       const cy = ((R.y0 + R.y1 + 1) / 2) * T16;
       for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x++) if (x % 16 < 8) b.set(x, cy, '#c8b048');
     }
-    if (R.mat === 'asphalt') roadMarks(b, R, vert); // 1.40.0 市區的標線
+    if (R.mat === 'asphalt' && (L.dress ?? 1) >= 2) roadMarks(b, R, vert); // 1.40.0 市區的標線（1.42.1 審查：只有後兩段）
   }
   // 菜園：一行一行的土、綠色的苗
   for (const G of L.gardens) {
@@ -1813,6 +1814,7 @@ function lootLayer(b, L, map) {
     }
   }
   for (const F of L.fences) fenceArt(b, map, F);
+  NUMBERS = (L.dress ?? 1) >= 2; // 1.42.1 審查：貨櫃編號只有後兩段
   for (const [kind, x, y, w, h, dir] of L.props) PROP_ART[kind]?.(b, x * T16, y * T16, w, h, dir);
   for (const [x, y, kind] of L.boxes) {
     if (STATION.crates.some((c) => c.x === x && c.y === y)) continue; // 本來就畫了

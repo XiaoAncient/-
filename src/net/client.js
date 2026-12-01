@@ -882,6 +882,7 @@ export function applySnapshot(world, s, range = 42) {
   if (Array.isArray(s.ev)) {
     // 每一種事件照表檢查（src/net/events.js）：壞掉的、不認得的不要
     for (const ev of cleanEvents(s.ev, world.map.w, world.map.h)) {
+      if (ev.type === 'tclimb' && p && ev.id === p.id) p.climbUntil = performance.now() + MAPFX.climb.t * 1000 + 150; // 1.42.1 審查：自己翻矮牆：這段時間不預測（照房主的位置）
       // 有人離開：他的角色從鏡像世界拿掉（屍體留著）
       if (ev.type === 'leave' && Number.isInteger(ev.id)) {
         const e = world.byId.get(ev.id);
