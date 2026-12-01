@@ -1,6 +1,7 @@
 import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX, TSPEC } from '../data/train.js';
+import { cleanAff } from '../data/trainfaction.js';
 import { START_EVENT, START_BONUS, TRAIN_EVENTS } from '../data/trainevents.js';
 import { createWorld } from '../sim/world.js';
 import { BREAKER } from '../sim/power.js';
@@ -549,7 +550,7 @@ function applyZombies(world, z) {
     T.rewards = {};
     for (const r of Array.isArray(z.tn[9]) ? z.tn[9].slice(0, 8) : []) {
       if (!Array.isArray(r) || !Number.isInteger(r[0])) continue;
-      const opts = (Array.isArray(r[4]) ? r[4].slice(0, 4) : []).filter((o) => Array.isArray(o) && Number.isInteger(o[0]) && REWARD_KINDS[o[0]] && Number.isInteger(o[1])).map((o) => ({ k: REWARD_KINDS[o[0]], n: Math.max(0, Math.min(999, o[1])) })); // 1.7.1 霧區最多 4 張
+      const opts = (Array.isArray(r[4]) ? r[4].slice(0, 5) : []).filter((o) => Array.isArray(o) && Number.isInteger(o[0]) && REWARD_KINDS[o[0]] && Number.isInteger(o[1])).map((o) => ({ k: REWARD_KINDS[o[0]], n: Math.max(0, Math.min(999, o[1])) })); // 1.7.1 霧區最多 4 張
       const pick = int(r[3], -1);
       T.rewards[r[0]] = { dead: r[1] === 1, bandage: r[2] === 1, pick: pick >= 0 && pick < opts.length ? pick : null, opts };
     }
@@ -598,6 +599,7 @@ function applyZombies(world, z) {
       T.ventAt = world.time + Math.max(0, Math.min(999, num(z.tn[28][1], 0)));
     }
     if (Array.isArray(z.tn[30])) T.run.ntraps = z.tn[30].slice(0, 12).filter(Array.isArray).map((k) => ({ x: num(k[0], 0) / 10, y: num(k[1], 0) / 10, n: int(k[2], 0) })); // 1.32.1 釘板陷阱
+    if (Array.isArray(z.tn[32])) T.run.aff = cleanAff(z.tn[32]); // 1.37.0 陣營的好感度
     if (Array.isArray(z.tn[31])) T.brace = z.tn[31].slice(0, 32).map((v) => int(v, -1)).filter((v) => v >= 0); // 1.32.1 加固過的窗戶
     if (z.tn[29] !== undefined) T.run.cabDoor = (Math.max(0, Math.min(100, int(z.tn[29], 0))) / 100) * CABDOOR.hp; // 1.31.5 鍋爐房前面的安全門
     if (Array.isArray(z.tn[27])) T.run.spikes = z.tn[27].slice(0, 24).map((v) => (Math.max(0, Math.min(100, int(v, 0))) / 100) * TSPIKE.hp); // 1.27.0 尖刺護欄

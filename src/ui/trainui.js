@@ -3,7 +3,8 @@
 //   route：路線圖，點下一欄可以去的站就是投票（要等每個人都投了才會走）；rest：休息站的兩個選項；depart：決定了，開車倒數
 //   每一站進到這些階段時自動打開（打完先看獎勵）；M 打開／關掉（ESC 也可以關），關掉之後還是可以在車上走動、補木板、包紮
 //   一律用 textContent 畫字（名字是別人送來的）
-import { eventDef, optionOk } from '../sim/trainevent.js';
+import { eventDef, optionOk, reqParts } from '../sim/trainevent.js';
+import { FACTIONS, FAC_NAME, AFF, TIER_NAMES, affOf, tierOf, tierFor, priceMul, priceOf, friendlyTo } from '../data/trainfaction.js';
 import { START_EVENT } from '../data/trainevents.js';
 import { passList, fuelMul } from '../sim/trainpass.js';
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
@@ -42,6 +43,7 @@ export class TrainUi {
     this.canvas = el('canvas', 'tu-map');
     this.canvas.width = RW;
     this.canvas.height = RH;
+    this.aff = el('div', 'tu-aff'); // 1.37.0 陣營的好感度（路線圖下面）
     this.reward = el('div', 'tu-reward');
     this.shop = el('div', 'tu-reward tu-shop'); // 0.81 商人的貨架（樣子跟獎勵畫面一樣）
     this.rest = el('div', 'tu-rest');
@@ -66,7 +68,7 @@ export class TrainUi {
     const help = el('button', 'small', '玩法說明');
     help.addEventListener('click', () => this.onHelp?.());
     nav.append(this.switchBtn, this.shopBtn, close, help);
-    this.el.append(this.title, this.canvas, this.reward, this.shop, this.rest, this.status, nav);
+    this.el.append(this.title, this.canvas, this.aff, this.reward, this.shop, this.rest, this.status, nav);
     root.append(this.el);
     // 1.31.4 還有事要自己決定、面板關著：畫面上方一直閃的提示（nudge）
     this.nag = el('div', 'tu-nag');
@@ -236,6 +238,8 @@ export class TrainUi {
     this.canvas.hidden = showReward || showShop || T.phase === 'event' || driveEv(T) !== null; // 0.82 事件：只看事件卡（1.11.0 開車途中的事件也是）
     this.reward.hidden = !showReward;
     this.shop.hidden = !showShop;
+    this.aff.hidden = this.canvas.hidden; // 1.37.0 跟路線圖一起
+    if (!this.aff.hidden) this.renderAff(T);
     this.switchBtn.hidden = (!this.hasReward(T) && !this.hasShop(T)) || T.phase === 'fight';
     const sw = showReward || showShop ? (T.phase === 'rest' || T.phase === 'event' ? '去投票 →' : '選下一站 →') : this.hasReward(T) ? '← 看獎勵' : depotAt(T.station) ? '← 加掛車廂' : '← 商人';
     if (this.switchBtn.textContent !== sw) this.switchBtn.textContent = sw;
@@ -348,7 +352,7 @@ export class TrainUi {
     const dead = Boolean(world.player.dead);
     // 1.25.0 身上的貴重品（每一種幾個）
     const vals = TVAL_IDS.map((id, k) => [k, id, world.player.inv.filter((it) => it.id === id).reduce((s, it) => s + it.n, 0)]).filter((v) => v[2] > 0);
-    const key = JSON.stringify([T.shop, parts, dead, vals]);
+    const key = JSON.stringify([T.shop, parts, dead, vals, T.run.aff ?? null]); // 1.37.0 商隊的好感度
     if (key === this.shopKey) return;
     this.shopKey = key;
     const cards = el('div', 'tu-cards');
@@ -356,8 +360,9 @@ export class TrainUi {
       const g = TRADE.goods[s.k];
       if (!g) return;
       const b = el('button', `tu-card${g.team ? ' team' : ''}`);
-      b.append(el('div', 'tu-card-name', g.name), el('div', 'tu-card-desc', `${g.price} 個零件　${s.left > 0 ? `還有 ${s.left} 個` : '賣完了'}`));
-      b.disabled = dead || s.left <= 0 || parts < g.price;
+      const price = priceOf(T.run, 'caravan', g.price); // 1.37.0 商隊冷淡貴兩成、友好九折
+      b.append(el('div', 'tu-card-name', g.name), el('div', 'tu-card-desc', `${price} 個零件${price !== g.price ? `（原價 ${g.price}）` : ''}　${s.left > 0 ? `還有 ${s.left} 個` : '賣完了'}`));
+      b.disabled = dead || s.left <= 0 || parts < price;
       b.addEventListener('click', () => this.onBuy?.(i));
       cards.append(b);
     });
@@ -372,7 +377,9 @@ export class TrainUi {
       sell.append(b);
     }
     const sellPart = vals.length ? [el('div', 'tu-team', '賣貴重品（商人用零件收）'), sell] : [];
-    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（蓋砲塔、升級也要用）`), cards, ...note, ...sellPart);
+    const cv = tierFor(T.run, 'caravan');
+    const cNote = el('div', 'tu-note', `商隊 好感 ${affOf(T.run, 'caravan')}（${TIER_NAMES[cv]}）：${priceMul(T.run, 'caravan') > 1 ? '價錢貴兩成' : priceMul(T.run, 'caravan') < 1 ? '價錢九折' : '照原價'}；買一樣商隊好感 +${AFF.buy}`); // 1.37.0
+    this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（蓋砲塔、升級也要用）`), cNote, cards, ...note, ...sellPart);
   }
 
   // 0.98 機廠：加掛車廂（全隊的零件；買了下一段路開始掛在車上，接在平車前面）
@@ -441,17 +448,54 @@ export class TrainUi {
     this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（升級窗戶、加固鍋爐也要用）`), cards, ...note, el('div', 'tu-team', '車頭升級（一種一次，這一趟都有）'), ups, el('div', 'tu-team', '窗戶的最後一級（鋼板之後，三選一）'), wx, wxNote, el('div', 'tu-team', '砲塔 Lv5 的專精（三選一）'), sp, spNote);
   }
 
+  // 1.37.0 陣營的好感度：每一個陣營一條（−100～+100，中間是 0），寫等級
+  renderAff(T) {
+    const key = JSON.stringify(T.run.aff ?? null);
+    if (this.affKey === key) return;
+    this.affKey = key;
+    const rows = FACTIONS.map((f) => {
+      const v = affOf(T.run, f.id);
+      const t = tierOf(v);
+      const row = el('div', `tu-aff-row ${t}`);
+      row.title = `${f.name}：${f.who}`;
+      const bar = el('div', 'tu-aff-bar');
+      const fill = el('div', 'tu-aff-fill');
+      fill.style.background = f.color;
+      fill.style.left = `${50 + Math.min(0, v) / 2}%`;
+      fill.style.width = `${Math.abs(v) / 2}%`;
+      bar.append(fill);
+      const top = el('div', 'tu-aff-top');
+      top.append(el('span', 'tu-aff-name', f.name), el('span', 'tu-aff-v', `${v > 0 ? '+' : ''}${v} ${TIER_NAMES[t]}`));
+      row.append(top, bar);
+      return row;
+    });
+    const head = el('div', 'tu-aff-head', `陣營好感（這一趟）：冷淡 ≤ ${AFF.cold} 交易貴兩成・友好 ≥ ${AFF.friendly} 九折＋事件好選項・盟友 ≥ ${AFF.ally} 多一張稀有卡、送東西・敵對 ≤ ${AFF.hostile} 不上車`);
+    head.title = `送到一個乘客 +${AFF.deliver}、乘客死在車上 ${AFF.die}、在商人買一樣東西商隊 +${AFF.buy}；事件的選項也會加減。拉攏霧之教團，其他陣營都會降`;
+    const grid = el('div', 'tu-aff-grid');
+    grid.append(...rows);
+    this.aff.replaceChildren(head, grid);
+  }
+
   // 休息站、事件（0.82）的選項：按了就是投票（點的人的顏色標在選項下面）
   renderRest(T, color, hide = false) {
     const ev = T.phase === 'event' ? eventDef(T) : driveEv(T); // 0.95 出發獎勵也是；1.11.0 開車途中的事件
     const show = !hide && (T.phase === 'rest' || Boolean(ev)); // 1.12.0 看獎勵的時候不疊在一起（按「選下一站 →」回來投）
     this.rest.hidden = !show;
     if (!show) return;
-    const key = JSON.stringify([T.phase, T.votes, T.event ?? null, T.run.parts ?? 0, T.run.fuel ?? 0, T.drive?.ev ?? null, T.drive?.evOpen ?? false]); // 1.21.0 燃料（選項要燃料）
+    const key = JSON.stringify([T.phase, T.votes, T.event ?? null, T.run.parts ?? 0, T.run.fuel ?? 0, T.drive?.ev ?? null, T.drive?.evOpen ?? false, T.run.aff ?? null]); // 1.37.0 好感度 // 1.21.0 燃料（選項要燃料）
     if (this.restKey === key) return;
     this.restKey = key;
-    const opts = ev ? ev.opts.map((o, i) => [o.label, o.desc, T.phase === 'event' && !optionOk(T, i)]) : [['休息', '全隊回五成生命'], ['睡覺', '全隊回滿生命，但霧追近一站']];
-    const story = ev ? [el('div', 'tu-note tu-story', ev.text)] : [];
+    const fac = T.phase === 'event' ? ev?.fac : null; // 1.37.0 這個事件是哪一個陣營的
+    const optText = (o) => {
+      if (!fac) return [o.label, o.desc];
+      const t = TIER_NAMES[tierFor(T.run, fac)];
+      const price = o.req?.parts && priceMul(T.run, fac) !== 1 ? `（${FAC_NAME[fac]}${t}：零件 ${priceMul(T.run, fac) > 1 ? '貴兩成' : '九折'}，要 ${reqParts(T.run, ev, o)} 個）` : '';
+      if (!o.fr) return [o.label, o.desc + price];
+      return [`★ ${o.label}`, `${friendlyTo(T.run, fac) ? '' : `（${FAC_NAME[fac]}友好才選得了）`}${o.desc}${price}`];
+    };
+    const opts = ev ? ev.opts.map((o, i) => [...optText(o), T.phase === 'event' && !optionOk(T, i)]) : [['休息', '全隊回五成生命'], ['睡覺', '全隊回滿生命，但霧追近一站']];
+    const facNote = fac ? [el('div', `tu-note tu-facnote ${tierFor(T.run, fac)}`, `${FAC_NAME[fac]}的事件　好感 ${affOf(T.run, fac)}（${TIER_NAMES[tierFor(T.run, fac)]}）　★ 友好才選得了；付零件的選項：冷淡貴兩成、友好九折`)] : [];
+    const story = ev ? [el('div', 'tu-note tu-story', ev.text), ...facNote] : [];
     this.rest.replaceChildren(...story, ...opts.map(([name, desc, off], c) => {
       const b = el('button', 'tu-opt');
       b.disabled = Boolean(off);

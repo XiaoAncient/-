@@ -70,6 +70,8 @@ const S = {
   tpasswait: { id: 'id', by: 'id', pt: 'ptype' },
   tpasson: { id: 'id', by: 'id', pt: 'ptype', n: 'n' },
   tpassoff: { pt: 'ptype' },
+  taff: { f: 'n', n: 'pts', v: 'pts', s: 'pts' }, // 1.37.0 陣營的好感度變了（f 第幾個陣營、n 加了多少、v 現在、s 拉攏教團其他陣營降了多少）
+  tgift: { f: 'n' }, // 1.37.0 盟友送東西來了
   tpassdie: { id: 'id', pt: 'ptype', x: 'pos', y: 'pos' },
   tpasslost: { pt: 'ptype' },
   tpassheal: { n: 'n' },

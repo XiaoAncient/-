@@ -1,4 +1,5 @@
 import { WINX, TSPEC, locoSpeedMul } from '../data/train.js';
+import { FACTIONS, AFF, TIER_NAMES, tierOf } from '../data/trainfaction.js';
 import { depotAt, MILE_NAMES, BOILER, CABDOOR, DEPOT, boilerMax, CAR_TYPES, CAR_IDS, START_CAR, LINES, SEG_NAMES, LOCO_UPS, LOCO_UP_IDS, fuelCap, REWARD_STAGE_INFO } from '../data/train.js';
 import { locoOf, fogLv } from '../data/trainmeta.js';
 import { eventDef } from '../sim/trainevent.js';
@@ -391,6 +392,11 @@ export class Hud {
     else if (ev.type === 'tpassgo' && ev.first) this.toast(`${by}找到${name}，正帶他回車上`, '#9ad08a', 3);
     else if (ev.type === 'tpasswait' && ev.by === p.id) this.toast(`${name}在原地等你（再按 E 帶他走）`, '#ffd060', 2.5);
     else if (ev.type === 'tpasson') this.toast(`${name}上車了（坐 ${ev.n} 站）：${PASS_TYPES[ev.pt]?.help ?? ''}`, '#9ad08a', 4);
+    else if (ev.type === 'taff' && FACTIONS[ev.f]) { // 1.37.0 陣營的好感度
+      const t = tierOf(ev.v);
+      const was = tierOf(ev.v - ev.n);
+      this.toast(`${FACTIONS[ev.f].name} 好感 ${ev.n >= 0 ? '+' : '−'}${Math.abs(ev.n)}（現在 ${ev.v}${t !== was ? `，變成${TIER_NAMES[t]}` : ''}）${ev.s ? `；其他陣營各 −${ev.s}` : ''}`, ev.n >= 0 ? FACTIONS[ev.f].color : '#e07a5a', t !== was ? 5 : 3);
+    } else if (ev.type === 'tgift' && FACTIONS[ev.f]) this.toast(`盟友：${AFF.gifts[FACTIONS[ev.f].id].text}`, FACTIONS[ev.f].color, 6); // 1.37.0
     else if (ev.type === 'tpassoff') this.toast(`${name}在這一站下車：留下${PASS_TYPES[ev.pt]?.giveText ?? '謝禮'}（東西在生活車廂地上）`, '#ffd060', 5);
     else if (ev.type === 'tpassdie') this.toast(`${name}被殭屍咬死了`, '#ff7a60', 4);
     else if (ev.type === 'tpasslost') this.toast(`${name}沒上車，留在上一站了`, '#ff9a70', 4);

@@ -20,6 +20,8 @@ import { TURRET_MAX_LV } from '../data/asylum.js';
 import { placeTrainTurret } from './trainbuild.js';
 import { spawnPassenger } from './trainpass.js';
 import { OT_TRAIN } from '../data/overtime.js';
+import { friendlyTo, priceMul } from '../data/trainfaction.js';
+import { addAff } from './trainfaction.js';
 
 // 這一站的事件卡（0.95：出發獎勵是 START_EVENT，選項是照種子抽的 pick 個）
 export function eventDef(T) {
@@ -89,8 +91,17 @@ export function optionOk(T, c) {
   const ev = eventDef(T);
   const o = ev?.opts[c];
   if (!o) return false;
+  if (o.fr && !friendlyTo(T.run, ev.fac)) return false; // 1.37.0 這個陣營友好才選得了
   if (o.req?.fuel && (T.run.fuel ?? 0) < o.req.fuel) return false; // 1.21.0 燃料
-  return !o.req?.parts || (T.run.parts ?? 0) >= o.req.parts;
+  return !o.req?.parts || (T.run.parts ?? 0) >= reqParts(T.run, ev, o);
+}
+// 1.37.0 事件裡付零件的選項：照那個事件的陣營的好感度（冷淡貴兩成、友好九折）
+export function reqParts(run, ev, o) {
+  return Math.round((o.req?.parts ?? 0) * priceMul(run, ev?.fac));
+}
+export function costFx(fx, mul) {
+  if (mul === 1) return fx;
+  return fx.map((f) => (f[0] === 'parts' && f[1] < 0 ? ['parts', -Math.round(-f[1] * mul)] : f[0] === 'chance' ? [f[0], f[1], costFx(f[2], mul), costFx(f[3], mul)] : f));
 }
 
 // 投票決定了：照選的做（same：大家都一樣）
@@ -98,7 +109,7 @@ export function eventChoice(world, c, same) {
   const T = world.zm.train;
   const ev = eventDef(T);
   const o = ev.opts[c] ?? ev.opts[ev.opts.length - 1];
-  let fx = o.fx;
+  let fx = costFx(o.fx, priceMul(T.run, ev.fac)); // 1.37.0 照陣營的好感度：付的零件貴兩成、九折
   let r = -1;
   // 機率：擲一次決定走哪一邊
   const ch = fx.find((f) => f[0] === 'chance');
@@ -143,7 +154,7 @@ export function eventChoice(world, c, same) {
     T.waves = n;
     T.wave = 0;
     T.eventFight = true;
-    const cost = (f) => (['parts', 'fuel', 'wood', 'tammo', 'boiler'].includes(f[0]) && f[1] < 0) || (f[0] === 'mist' && f[1] > 0) || ['losePass', 'hurt', 'boards', 'curse', 'fuelHalf'].includes(f[0]); // 1.23.1 審查：霧、受傷、窗戶、詛咒也是代價（人類敵人撤退了照樣扣） // 1.21.0 代價（零件、燃料、木板）先付，好處打完才拿；1.22.0 屍變的乘客先沒了
+    const cost = (f) => (['parts', 'fuel', 'wood', 'tammo', 'boiler'].includes(f[0]) && f[1] < 0) || (f[0] === 'mist' && f[1] > 0) || ['losePass', 'hurt', 'boards', 'curse', 'fuelHalf', 'aff'].includes(f[0]); // 1.37.0 好感度：選了就算（不用打完） // 1.23.1 審查：霧、受傷、窗戶、詛咒也是代價（人類敵人撤退了照樣扣） // 1.21.0 代價（零件、燃料、木板）先付，好處打完才拿；1.22.0 屍變的乘客先沒了
     applyFx(world, fx.filter(cost));
     T.afterFight = fx.filter((f) => f[0] !== 'fight' && f[0] !== 'raid' && f[0] !== 'boss' && f[0] !== 'ot' && !cost(f));
     T.phase = 'fight';
@@ -257,7 +268,8 @@ export function applyFx(world, fx) {
   const live = world.players.filter((p) => !p.dead && !p.result);
   let one = null; // 1.22.0 one：同一個選項裡的都給同一個人
   for (const [k, v, n] of fx) {
-    if (k === 'fuelHalf') run.fuel = Math.floor(run.fuel * 5) / 10; // 1.19.0 搶匪的路障：燃料交出一半（小數一位，捨去）
+    if (k === 'aff') addAff(world, v, n); // 1.37.0 陣營的好感度
+    else if (k === 'fuelHalf') run.fuel = Math.floor(run.fuel * 5) / 10; // 1.19.0 搶匪的路障：燃料交出一半（小數一位，捨去）
     else if (k === 'fuel') run.fuel = v > 0 ? Math.min(fuelCap(run), Math.round((run.fuel + v) * 10) / 10) : Math.max(0, Math.round((run.fuel + v) * 10) / 10);
     else if (k === 'wood') {
       T.wood = Math.max(0, T.wood + v);

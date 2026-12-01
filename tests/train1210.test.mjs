@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { FAC_IDS } from '../src/data/trainfaction.js';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorldMulti, emptyInput } from '../src/sim/world.js';
 import { TRAIN_MAP } from '../src/data/maps.js';
@@ -56,7 +57,7 @@ function winFight(w) {
   }
 }
 
-const FX = new Set(['fuel', 'fuelHalf', 'wood', 'parts', 'tammo', 'mist', 'heal', 'hurt', 'ammo', 'item', 'fight', 'raid', 'chance', 'passenger', 'bless', 'cult', 'boiler', 'boards', 'turret', 'losePass', 'one', 'winUp', 'swapCar', 'car', 'turretUp', 'boilerUp', 'curse', 'boss', 'ot']); // 1.22.0、1.23.0 加的；1.24.0 ot：加班列車
+const FX = new Set(['aff', 'fuel', 'fuelHalf', 'wood', 'parts', 'tammo', 'mist', 'heal', 'hurt', 'ammo', 'item', 'fight', 'raid', 'chance', 'passenger', 'bless', 'cult', 'boiler', 'boards', 'turret', 'losePass', 'one', 'winUp', 'swapCar', 'car', 'turretUp', 'boilerUp', 'curse', 'boss', 'ot']); // 1.22.0、1.23.0 加的；1.24.0 ot：加班列車
 test('每一個事件的資料都認得（效果、比重、要先有的、機率的提示）；id 不重複；最多 4 個選項', () => {
   const ids = new Set();
   for (const ev of TRAIN_EVENTS) {
@@ -73,6 +74,8 @@ test('每一個事件的資料都認得（效果、比重、要先有的、機�
       for (const f of all) assert.ok(FX.has(f[0]), `${ev.id} ${f[0]}`);
       for (const f of all) if (f[0] === 'item' || f[0] === 'one') assert.ok(ITEMS[f[1]], f[1]);
       for (const f of all) if (f[0] === 'raid') assert.ok(RAID_KINDS.includes(f[1]), f[1]);
+      for (const f of all) if (f[0] === 'aff') assert.ok(FAC_IDS.includes(f[1]) && Number.isInteger(f[2]), `${ev.id} aff ${f[1]}`); // 1.37.0
+      if (o.fr) assert.ok(FAC_IDS.includes(ev.fac), `${ev.id} 友好的選項要有陣營`);
       for (const f of all) if (f[0] === 'passenger' && f[1]) assert.ok(PASS_IDS.includes(f[1]), f[1]);
       if (o.fx.some((f) => f[0] === 'chance')) assert.equal(o.say?.length, 2, `${ev.id} 機率的兩種提示`);
     }

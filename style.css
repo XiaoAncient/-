@@ -3125,3 +3125,21 @@ body.ui-open #screen {
   color: #ffe9a0;
   border-color: #c8a040;
 }
+
+/* 1.37.0 火車模式：陣營的好感度（路線圖下面：五個排成一列） */
+.tu-aff { margin: 4px 0 2px; font-size: 12px; }
+.tu-aff-head { color: #a8a290; font-size: 11px; line-height: 1.35; margin-bottom: 3px; }
+.tu-aff-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px 12px; }
+.tu-aff-row { color: #d8d2c0; min-width: 0; }
+.tu-aff-top { display: flex; justify-content: space-between; gap: 4px; white-space: nowrap; }
+.tu-aff-row.hostile .tu-aff-v { color: #e0604a; }
+.tu-aff-row.cold .tu-aff-v { color: #d09a6a; }
+.tu-aff-row.friendly .tu-aff-v { color: #a8d88a; }
+.tu-aff-row.ally .tu-aff-v { color: #ffd060; font-weight: bold; }
+.tu-aff-bar { position: relative; height: 6px; margin-top: 2px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; overflow: hidden; }
+.tu-aff-bar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.35); }
+.tu-aff-fill { position: absolute; top: 0; bottom: 0; }
+.tu-aff-v { font-variant-numeric: tabular-nums; }
+.train-ui .tu-facnote { width: 100%; text-align: center; color: #c8c0a8; }
+.train-ui .tu-facnote.friendly, .train-ui .tu-facnote.ally { color: #a8d88a; }
+.train-ui .tu-facnote.cold, .train-ui .tu-facnote.hostile { color: #e08a6a; }

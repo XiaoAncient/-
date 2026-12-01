@@ -4,6 +4,8 @@
 //   東西：team 的是全隊的（燃料、木板、砲塔彈藥箱），其他的放進買的人的背包（放不下放腳邊）
 import { TRADE, ROUTE, fuelCap, TVAL, TVAL_IDS } from '../data/train.js';
 import { addMats } from './trainrun.js';
+import { AFF, priceOf } from '../data/trainfaction.js';
+import { addAff } from './trainfaction.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
@@ -29,9 +31,11 @@ export function trainBuy(world, id, i) {
   const g = TRADE.goods[s.k];
   const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
   if (s.left <= 0) return say('賣完了'), false;
-  if ((T.run.parts ?? 0) < g.price) return say(`要 ${g.price} 個零件（全隊有 ${T.run.parts ?? 0} 個）`), false;
+  const price = priceOf(T.run, 'caravan', g.price); // 1.37.0 商隊的好感度
+  if ((T.run.parts ?? 0) < price) return say(`要 ${price} 個零件（全隊有 ${T.run.parts ?? 0} 個）`), false;
   if (g.team === 'fuel' && T.run.fuel >= fuelCap(T.run)) return say(`煤水車滿了（燃料 ${fuelCap(T.run)}）`), false; // 0.88（1.7.0 煤水車擴充）
-  T.run.parts -= g.price;
+  T.run.parts -= price;
+  addAff(world, 'caravan', AFF.buy); // 1.37.0 跟商隊做生意
   s.left--;
   if (g.team === 'fuel') T.run.fuel = Math.min(fuelCap(T.run), T.run.fuel + g.n);
   else if (g.team === 'wood') {

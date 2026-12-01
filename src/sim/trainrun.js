@@ -1,4 +1,5 @@
 import { Rng } from './rng.js';
+import { cleanAff, allyCount } from '../data/trainfaction.js';
 import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
@@ -275,6 +276,7 @@ export function cleanRun(r) {
   out.winLv = Array.isArray(r.winLv) ? r.winLv.slice(0, 24).map((v) => int(v, 0, DEPOT.win.tear.length - 1, 0)) : [];
   out.winX = Array.isArray(r.winX) ? r.winX.slice(0, 24).map((v) => (v === 1 ? 1 : 0)) : []; // 1.32.0 窗戶的最後一級（哪幾扇升過了）
   out.winBr = cleanWinBr(r.winBr); // 1.32.0 選了哪一種（整列火車都一樣）
+  out.aff = cleanAff(r.aff); // 1.37.0 陣營的好感度
   out.tspec = cleanTspec(r.tspec); // 1.33.0 砲塔 Lv5 的專精 // 每一扇窗戶升到第幾級
   out.spikes = Array.isArray(r.spikes) ? r.spikes.slice(0, 24).map((v) => (Number.isFinite(v) ? Math.max(0, Math.min(TSPIKE.hp, Math.round(v))) : 0)) : []; // 1.27.0 每一扇窗外的尖刺護欄還剩多少
   out.cabDoor = Number.isFinite(r.cabDoor) ? Math.max(0, Math.min(CABDOOR.hp, Math.round(r.cabDoor))) : 0; // 1.31.5 鍋爐房前面的安全門還剩多少（0：沒有）
@@ -331,6 +333,7 @@ export function publicRun(run) {
     boilerUp: run.boilerUp ?? 0, winLv: [...(run.winLv ?? [])], // 0.97 機廠升級的
     winX: [...(run.winX ?? [])], winBr: run.winBr ?? null, // 1.32.0 窗戶的最後一級
     tspec: run.tspec ?? null, // 1.33.0 砲塔 Lv5 的專精
+    aff: cleanAff(run.aff), // 1.37.0 陣營的好感度
     spikes: [...(run.spikes ?? [])], // 1.27.0 尖刺護欄
     cabDoor: run.cabDoor ?? 0, // 1.31.5 鍋爐房前面的安全門（1.32.1：之前忘了帶到下一站，換站就不見了）
     ntraps: cleanTraps(run.ntraps, run.cars), // 1.32.1 車上的釘板陷阱（車外的留在這一站）
@@ -616,7 +619,10 @@ export function legArrive(world) {
     if (p.result) continue;
     T.rewards[p.id] = { name: p.name, dead: false, bandage: false, opts: [], pick: null };
     if (p.dead || !names.includes(p.name)) deadReward(world, p, T.rewards[p.id]);
-    else T.rewards[p.id].opts = rollOffer(rng, false, segOf(T.run).ammo ?? 1); // 1.15.0 子彈照第幾段
+    else {
+      T.rewards[p.id].opts = rollOffer(rng, false, segOf(T.run).ammo ?? 1); // 1.15.0 子彈照第幾段
+      if (allyCount(T.run) > 0) T.rewards[p.id].opts.push(rareCard(rng, segOf(T.run).ammo ?? 1)); // 1.37.0 有盟友：每個人多一張稀有的
+    }
   }
   world.events.push({ type: 'tleg', fight: T.phase === 'fight' });
   return true;
@@ -648,7 +654,8 @@ export function stationWin(world) {
       if (p.dead) deadReward(world, p, T.rewards[p.id]);
       else {
         T.rewards[p.id].opts = rollOffer(rng, elite, segOf(T.run).ammo ?? 1); // 1.15.0 子彈照第幾段
-        if (T.station.fogzone) T.rewards[p.id].opts.push(rareCard(rng, segOf(T.run).ammo ?? 1)); // 1.5.0 霧區：每個人多一張稀有的（1.7.1 審查：真的多一張，照精英的那一套抽）
+        if (T.station.fogzone) T.rewards[p.id].opts.push(rareCard(rng, segOf(T.run).ammo ?? 1));
+        if (allyCount(T.run) > 0) T.rewards[p.id].opts.push(rareCard(rng, segOf(T.run).ammo ?? 1)); // 1.37.0 有盟友：每個人多一張稀有的 // 1.5.0 霧區：每個人多一張稀有的（1.7.1 審查：真的多一張，照精英的那一套抽）
       }
     }
   }

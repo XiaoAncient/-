@@ -14,6 +14,8 @@ import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
 import { LOCOS } from '../src/data/trainmeta.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
+import { FACTIONS, FAC_NAME, AFF, TIER_NAMES } from '../src/data/trainfaction.js';
+import { TRAIN_EVENTS as FAC_EVENTS } from '../src/data/trainevents.js';
 import { RECIPE_CAR } from '../src/data/trainmelee.js';
 import { TMATS, TMAT_WEIGHT, TMAT_PACK, FOUND_MELEE, FOUND_AFFIX, MELEE_SLOTS, RECIPES, SEW, BOLT_BACK, TAFFIX_COST, TM_CLASSES, TM_HEAVY_TEXT, feelOf } from '../src/data/trainmelee.js';
 import { HP_MUL, TURRET_LV, TURRET, FLAME } from '../src/sim/zombies.js';
@@ -340,10 +342,29 @@ export function buildTrain() {
     hunter: `（每 ${PASS.hunter.every} 秒一槍，${PASS.hunter.range} 格內，一發 ${PASS.hunter.dmg}）`,
     veteran: `（每 ${PASS.vet.every} 秒一刀，一刀 ${Math.round(PASS.vet.dmg * ZOMBIE_MELEE)}）`,
   };
-  L.push(table(['乘客', '在車上的時候', '下車給的'], PASS_TYPES.map((t) => [t.name, t.help + (helpMore[t.id] ?? ''), t.giveText])));
+  L.push(table(['乘客', '陣營', '在車上的時候', '下車給的'], PASS_TYPES.map((t) => [t.name, FAC_NAME[t.fac] ?? '', t.help + (helpMore[t.id] ?? ''), t.giveText])));
   L.push('');
   const rareTotal = PASS.rare.reduce((s, r) => s + r[1], 0);
   L.push(`小孩、老奶奶的「稀有的東西」每一樣從這裡抽：${PASS.rare.map(([k, w]) => `${REWARD_INFO[k]?.name ?? name(k)} ${pct(w / rareTotal)}`).join('、')}。`);
+
+  // 1.37.0 陣營的好感度
+  h2('陣營的好感度');
+  L.push(`好感度只算這一趟，每個陣營 ${AFF.min}～+${AFF.max}，開始都是 0（路線圖 M 下面看得到）。送到一個乘客 +${AFF.deliver}、乘客死在車上 ${AFF.die}、在商人買一樣東西商隊 +${AFF.buy}；事件的選項也會加減（寫在選項上）。拉攏霧之教團：教團每多 1 點，其他四個陣營各降 ${AFF.cultSpill} 點（四捨五入）。`);
+  L.push('');
+  L.push(table(['陣營', '誰'], FACTIONS.map((x) => [x.name, x.who])));
+  L.push('');
+  L.push(table(['等級', '好感度', '效果'], [
+    [TIER_NAMES.hostile, `≤ ${AFF.hostile}`, `他們的人不肯上車；跟他們交易貴 ${Math.round((AFF.price.cold - 1) * 100)}%`],
+    [TIER_NAMES.cold, `≤ ${AFF.cold}`, `跟他們交易貴 ${Math.round((AFF.price.cold - 1) * 100)}%（商人站：商隊；事件裡付零件的選項：那個事件的陣營）`],
+    [TIER_NAMES.neutral, `${AFF.cold + 1}～${AFF.friendly - 1}`, '沒有'],
+    [TIER_NAMES.friendly, `≥ ${AFF.friendly}`, `交易 ${Math.round(AFF.price.friendly * 10)} 折；他們的事件多一個好選項（★）`],
+    [TIER_NAMES.ally, `≥ ${AFF.ally}`, `友好的效果，加上：選獎勵的時候每個人多一張稀有卡；每到一站 ${pct(AFF.gift)} 的機會送東西`],
+  ]));
+  L.push('');
+  L.push(table(['盟友送的東西', '內容'], FACTIONS.map((x) => [x.name, AFF.gifts[x.id].text])));
+  L.push('');
+  L.push(table(['有陣營的事件', '陣營', '★ 友好才有的選項'], FAC_EVENTS.filter((e) => e.fac).map((e) => [e.title, FAC_NAME[e.fac], e.opts.filter((o) => o.fr).map((o) => `${o.label}：${o.desc}`).join('')])));
+  L.push('');
 
   // 1.19.0 人類敵人（只從事件出現）
   h2('人類敵人（事件才會遇到）');

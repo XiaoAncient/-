@@ -17,6 +17,7 @@ import { PAP } from './sim/stats.js';
 import { loadRecords, recordZombieGame, recordText } from './zrecords.js';
 import { PERKS, BUY_DOORS } from './data/asylum.js';
 import { ENEMIES } from './data/enemies.js';
+import { FAC_IDS, cleanAff } from './data/trainfaction.js';
 import { cleanAttachments } from './data/attachments.js';
 import { powerOn } from './sim/power.js';
 import { Renderer } from './render/renderer.js';
@@ -2447,6 +2448,11 @@ function runAutotest() {
     if (world.zm?.train && params.has('twinlv')) world.zm.train.run.winLv = Array(9).fill(Math.max(0, Math.min(2, Number(params.get('twinlv')) || 0))); // 0.97 窗戶都升到第幾級（看鐵網、鋼板）
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90, kind: params.get('tkind'), fuel: 999 }); // 1.26.0 tkind=shot（霰彈塔）、flame（火焰塔，燃料滿的）；1.27.0 lamp（探照燈）
     if (world.zm?.train && params.has('tlups')) world.zm.train.run.lups = cleanLups(params.get('tlups').split(',')); // 1.28.0 tlups=horn,vent：裝好的車頭升級（看駕駛室的汽笛、蒸汽）
+    // 1.37.0 taff=rail:30,cult:-60：陣營的好感度（看路線圖下面的好感條、事件的好選項、商人的價錢）
+    if (world.zm?.train && params.has('taff')) {
+      const v = Object.fromEntries(params.get('taff').split(',').map((kv) => kv.split(':')).map(([k, n]) => [k, Number(n)]));
+      world.zm.train.run.aff = cleanAff(FAC_IDS.map((k) => v[k] ?? 0));
+    }
     if (world.zm?.train && TSPEC.kinds.includes(params.get('ttspec'))) world.zm.train.run.tspec = params.get('ttspec'); // 1.33.0 ttspec=ap（rapid、fire）：砲塔的專精（配 tturret=5）
     if (world.zm?.train && WINX.kinds.includes(params.get('twinx'))) { // 1.32.0 twinx=elec（spike、thick）：每一扇窗都升到最後一級
       const R = world.zm.train.run;

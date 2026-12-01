@@ -25,6 +25,8 @@ import { inTrain } from './trainloot.js';
 import { unaware } from './trainblind.js';
 import { walkTo } from './zombies.js';
 import { stationSeed, addFuel, addMats, giveAmmo } from './trainrun.js';
+import { AFF, FAC_NAME, tierFor } from '../data/trainfaction.js';
+import { addAff, factionGifts } from './trainfaction.js';
 
 const typeOf = (e) => PASS_TYPES[e.tpass.t] ?? PASS_TYPES[0];
 const idOf = (t) => PASS_IDS[t] ?? PASS_IDS[0];
@@ -288,6 +290,7 @@ function bitten(world, e, dt) {
   e.deathTime = world.time;
   e.deathAngle = e.angle;
   world.events.push({ type: 'tpassdie', id: e.id, pt: P.t, x: e.x, y: e.y });
+  if (P.s === 'aboard') addAff(world, typeOf(e).fac, AFF.die); // 1.37.0 死在車上：那個陣營的好感度
 }
 
 // ---------- 按 E（player.js） ----------
@@ -302,6 +305,12 @@ export function passengerUse(world, p, id) {
     return;
   }
   const first = P.s === 'hide';
+  const fac = typeOf(e).fac;
+  if (first && fac && tierFor(world.zm.train.run, fac) === 'hostile') {
+    // 1.37.0 敵對的陣營：他們的人不肯跟你走
+    world.events.push({ type: 'notice', id: p.id, text: `${typeOf(e).name}是${FAC_NAME[fac]}的人：「你們這種人，我才不上你們的車！」（${FAC_NAME[fac]}敵對）` });
+    return;
+  }
   if (first && carried(world) >= PASS.max) {
     world.events.push({ type: 'notice', id: p.id, text: `車上最多 ${PASS.max} 個乘客` });
     return;
@@ -336,9 +345,11 @@ export function passArrive(world) {
   for (const r of T.passOff ?? []) {
     reward(world, r, rng);
     world.events.push({ type: 'tpassoff', pt: r.t });
+    addAff(world, (PASS_TYPES[r.t] ?? PASS_TYPES[0]).fac, AFF.deliver); // 1.37.0 送到了：那個陣營的好感度
     world.events.push({ type: 'tmile', k: MILE_KINDS.indexOf('pass'), n: fogMiles(world.zm.train.run, MILES.pass) }); // 0.96 里程：乘客平安下車（1.2.0 照霧濃度）
   }
   T.passOff = [];
+  factionGifts(world); // 1.37.0 盟友：有機會送東西
 }
 
 // 下車給的：東西放在生活車廂的地上（門邊）；零件、燃料、材料是全隊的；子彈給每個活著的人
