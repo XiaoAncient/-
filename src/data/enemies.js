@@ -297,6 +297,21 @@ export const ENEMIES = {
     attack: { name: '防暴屍的盾撞', damage: 25, reach: 0.8, windup: 0.5, recover: 1.2, bleed: 0 },
     shield: { arc: 120, front: 0.2, pen: 6 },
   },
+  // 1.36.0 火車模式海港線（第三段）的殭屍：
+  //   水鬼：站上南邊是海的時候從海裡爬上岸；走到車邊（窗戶還有木板）不拆窗戶，站著爬 roof.climb 秒（離窗戶 roof.reach 格內）上車頂，
+  //         在車頂走幾秒，從平車、瞭望車廂的梯口跳進來（跟 1.10.0 車頂的殭屍一樣）；車頂滿了、窗戶沒木板：照常爬窗
+  //   浸水屍：不怕火（fireproof）；身上濕的，電網電牠 wet 倍
+  zwater: {
+    name: '水鬼', beast: true, horde: true, desc: '火車模式海港線：從海裡爬上來、全身濕透、掛著海草的殭屍。走到車邊不拆窗戶，直接爬上車頂（爬的時候貼在車邊不動，打得到），在車頂走幾秒，從平車或瞭望車廂的梯口跳進車裡。窗戶的木板沒了就直接爬窗。',
+    hp: 60, radius: 0.33, speed: 2.8, walk: 0.8, turn: 4.5, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '水鬼的抓咬', damage: 20, reach: 0.75, windup: 0.4, recover: 1, bleed: 0.3 },
+    roof: { reach: 1, climb: 1.5 },
+  },
+  zsoak: {
+    name: '浸水屍', beast: true, horde: true, fireproof: true, wet: 2, desc: '火車模式海港線：在海水裡泡得腫腫的、一直滴水的殭屍。不怕火（火焰塔只扣 1 點，燃燒彈、汽油彈、油罐都點不著）；身上濕的，電網電牠兩倍痛。血多、走得慢。',
+    hp: 60, radius: 0.4, speed: 2, walk: 0.7, turn: 3, vision: 30, cone: 360, hearing: 1, hearingMax: 45, doors: false, headWeak: 0.3,
+    attack: { name: '浸水屍的撲咬', damage: 30, reach: 0.8, windup: 0.5, recover: 1.2, bleed: 0.2 },
+  },
   // 0.91 火車模式：警報屍（看不到、聽聲音；聽到附近有聲音、被打了沒死、聽到槍聲就張嘴尖叫，叫完屍潮提早來）
   zalarm: {
     name: '警報屍', beast: true, horde: true, alarm: true, desc: '火車模式：喉嚨腫得很大、紅紅的殭屍。聽到附近有聲音、被打了沒死、聽到槍聲，就張大嘴尖叫 1.5 秒：叫完屍潮 20 秒後就來。比霧屍硬，要偷偷靠近一下解決牠（偷襲 ×3）。',

@@ -90,7 +90,7 @@ function makePuffs() {
 
 // 角色用哪一套圖：拾荒者 npc、玩家照自己的顏色 pc0～pc5、商人 trader，其他敵人用種類（merc、dog…）
 // 有腳的（人、走路的殭屍）：走路時畫兩隻腳。野狗、爬屍、大隻的殭屍、Boss 的圖本身就會動
-const FEET_BEASTS = new Set(['zacid', 'zriot', 'zombie', 'patient', 'director', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'runner', 'bloater', 'spitter', 'armored', 'screamer', 'jumper', 'grabber', 'shade', 'snagger', 'fireman', 'zcop', 'zsoldier', 'zalarm', 'ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss']);
+const FEET_BEASTS = new Set(['zacid', 'zriot', 'zwater', 'zsoak', 'zombie', 'patient', 'director', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'runner', 'bloater', 'spitter', 'armored', 'screamer', 'jumper', 'grabber', 'shade', 'snagger', 'fireman', 'zcop', 'zsoldier', 'zalarm', 'ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss']);
 function hasFeet(e) {
   return e.kind === 'player' || (e.kind === 'npc' && (!e.beast || FEET_BEASTS.has(e.type)));
 }

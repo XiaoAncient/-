@@ -36,7 +36,7 @@ import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trai
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
 import { newRun, stationOf, fightOf, personOf, applyPerson, trainPhaseTick, stationWin, driveOf, keepSpot, placeAt, trainIntroTick, nextSeg } from './trainrun.js';
-import { driveState, driveTick, driveZombie, trainLever } from './traindrive.js';
+import { driveState, driveTick, driveZombie, trainLever, roofAdd, roofTick } from './traindrive.js';
 import { lootState, lootZombie, trainDeposit, isBench, inTrain, startScavenge } from './trainloot.js';
 import { cabDoorTick, cabDoorFront, atCabDoor, cabDoorShut, hurtCabDoor, cabDoorRepair, cabDoorHp } from './traincab.js'; // 1.31.5 鍋爐房前面的安全門
 import { trapTick, braceMul, armMul } from './traintools.js'; // 1.32.1 工作台做的工具
@@ -176,9 +176,9 @@ const NUKE_DEF = { name: '全場爆炸', rarity: 'common' };
 
 // 0.90 火車模式：霧屍裡面穿制服的有多少（chance），其中軍人佔多少（soldier；其他是警察）
 export const UNIFORM = { chance: 0.1, soldier: 0.3 };
-export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2, zcop: 1, zsoldier: 1.1, zalarm: 1.5, zacid: 0.8, zriot: 1.6 };
-const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35, zcop: 40, zsoldier: 40, zalarm: 25, zacid: 25, zriot: 40 }; // 一下咬多少（100 血：被咬 3 下倒地）
-const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3, zcop: 1.2, zsoldier: 1.2, zalarm: 1, zacid: 1.2, zriot: 1.7 }; // 爬窗戶要幾秒
+export const HP_MUL = { zombie: 1, runner: 0.65, crawler: 0.8, bloater: 1.7, spitter: 0.8, armored: 1.4, screamer: 0.8, dog: 0.35, tank: 4, jumper: 0.75, grabber: 1.1, shade: 0.8, snagger: 1.1, fireman: 1.2, zcop: 1, zsoldier: 1.1, zalarm: 1.5, zacid: 0.8, zriot: 1.6, zwater: 0.9, zsoak: 1.5 };
+const DMG = { zombie: 40, runner: 30, crawler: 25, bloater: 40, spitter: 25, armored: 40, screamer: 25, dog: 20, tank: 55, jumper: 25, grabber: 20, shade: 30, snagger: 25, fireman: 35, zcop: 40, zsoldier: 40, zalarm: 25, zacid: 25, zriot: 40, zwater: 30, zsoak: 40 }; // 一下咬多少（100 血：被咬 3 下倒地）
+const CLIMB = { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3, zcop: 1.2, zsoldier: 1.2, zalarm: 1, zacid: 1.2, zriot: 1.7, zwater: 1, zsoak: 1.5 }; // 爬窗戶要幾秒
 const LEAP_DEFS = {};
 const GRAB_DEFS = {};
 const HOOK_DEFS = {};
@@ -298,6 +298,8 @@ function baseSpeed(type, rng, r) {
   if (type === 'spitter') return Math.min(2.6, w * 0.9);
   if (type === 'armored') return Math.min(3, w);
   if (type === 'fireman') return Math.min(2.8, w);
+  if (type === 'zriot' || type === 'zsoak') return Math.min(2.1, w * 0.8); // 1.36.0 防暴屍（1.35.0 漏了，原本比霧屍還快）、浸水屍：走得慢
+  if (type === 'zwater') return Math.max(w, rng.range(2.5, 2.9)); // 1.36.0 水鬼：至少小跑
   return w;
 }
 
@@ -1134,6 +1136,7 @@ function tick(world, dt) {
     if (zm.train && zm.train.phase !== 'fight' && zm.train.phase !== 'drive' && !zm.train.loot) return trainPhaseTick(world, dt);
     return gameOver(world, false);
   }
+  if (zm.train?.roof?.length && zm.train.phase !== 'drive') roofTick(world, dt); // 1.36.0 停在站上：車頂的水鬼走完了跳進來
   if (zm.train?.phase === 'drive') return driveTick(world, dt); // 0.78 火車模式：開車（往前開、燒燃料、殭屍追上來）
   if (zm.train && zm.train.phase !== 'fight') return trainPhaseTick(world, dt); // 0.77 火車模式：投票、開車、休息站、補給站
   if (zm.state === 'pre' || zm.state === 'break') {
@@ -1179,7 +1182,7 @@ function normalAlive(world) {
 }
 
 export function aliveCount(world) {
-  let n = 0;
+  let n = world.zm?.train?.drive ? 0 : world.zm?.train?.roof?.length ?? 0; // 1.36.0 停在站上爬到車頂的水鬼也算（開車的時候 traindrive.js 另外加）
   for (const e of world.entities) if (e.horde && !e.dead && !e.despawn) n++;
   return n;
 }
@@ -1526,8 +1529,34 @@ function spawnOne(world) {
     sx = c.x + 0.5;
     sy = c.y + 0.5;
   }
-  spawnHordeAt(world, type, w, sx, sy, S);
+  fromSea(world, spawnHordeAt(world, type, w, sx, sy, S)); // 1.36.0 水鬼：從海裡爬上岸
   return true;
+}
+
+// 1.36.0 水鬼：這張地圖南邊是海（海港線的站、搜刮站）：改從海裡爬上岸（離每個人 8 格以上的岸邊），往離岸邊最近的窗戶走；開車的時候不算
+export function fromSea(world, e) {
+  const zm = world.zm;
+  const T = zm.train;
+  if (!T || T.drive || !e || !ENEMIES[e.type]?.roof) return;
+  const shore = (T.shore ??= shoreOf(world.map));
+  if (!shore.length) return;
+  const live = world.players.filter((p) => !p.dead && !p.result);
+  const far = shore.filter((c) => !live.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < 8));
+  const pool = far.length ? far : shore;
+  const c = pool[zm.rng.int(0, pool.length - 1)];
+  let w = null;
+  for (const q of zm.windows) if (!q.steel && (!w || Math.hypot(q.ax - c.x, q.ay - c.y) < Math.hypot(w.ax - c.x, w.ay - c.y))) w = q;
+  if (!w) return;
+  Object.assign(e, { x: c.x, y: c.y, win: w.i, angle: Math.atan2(w.ay - c.y, w.ax - c.x), prog: { x: c.x, y: c.y, t: world.time } });
+  world.events.push({ type: 'tsplash', x: c.x, y: c.y + 0.6 });
+}
+// 岸邊：鐵軌南邊、空地、南邊一格是深水（碼頭的木棧道最前面也算）
+export function shoreOf(map) {
+  const out = [];
+  for (let y = TOP + 7; y < map.h - 1; y++) {
+    for (let x = 1; x < map.w - 1; x++) if (map.getBlock(x, y) === B.NONE && map.getBlock(x, y + 1) === B.DEEP) out.push({ x: x + 0.5, y: y + 0.5 });
+  }
+  return out;
 }
 
 // 0.90 火車模式：穿制服的殭屍被打倒，偶爾掉一點子彈（死在窗外的掉在窗戶裡面）
@@ -2098,6 +2127,7 @@ export function updateZombie(world, e, dt) {
   const d = Math.hypot(w.ax - e.x, w.ay - e.y);
   if (e.zstate === 'out') {
     if (def.acid && acidSpit(world, e, def, w, d, dt)) e.moveSpeed = 0; // 1.35.0 腐蝕屍：站在幾格外吐窗戶
+    else if (def.roof && roofClimb(world, e, def, w, d, dt)) e.moveSpeed = 0; // 1.36.0 水鬼：爬上車頂
     else if (d < 0.45) e.zstate = 'tear';
     else walkTo(world, e, w.ax, w.ay, dt);
     separate(world, e);
@@ -2107,6 +2137,21 @@ export function updateZombie(world, e, dt) {
   }
   e.moveSpeed = Math.hypot(e.x - bx, e.y - by) / dt;
   stuckCheck(world, e);
+}
+
+// 1.36.0 水鬼：走到車邊（離窗戶 roof.reach 格內、窗戶還有木板）不拆窗戶，貼在車邊爬 roof.climb 秒上車頂（回傳 true：這一步在爬）
+//   上了車頂就不在場上（D.roof：開車的時候在 T.drive，停在站上在 T），走幾秒從梯口跳進來，血照爬上去的時候；車頂滿了：照常拆窗戶
+function roofClimb(world, e, def, w, d, dt) {
+  if (!world.zm.train || e.noRoof || e.bite || d > def.roof.reach || boardsAt(world.map.getBlock(w.x, w.y)) <= 0) {
+    e.roofT = 0;
+    return false;
+  }
+  turnToward(e, Math.atan2(-w.dy, -w.dx), e.turnRate * dt);
+  e.roofT = (e.roofT ?? 0) + dt;
+  if (e.roofT < def.roof.climb) return true;
+  if (roofAdd(world, e.type, e.x, e.y, e.hp)) e.despawn = true;
+  else e.noRoof = true;
+  return true;
 }
 
 // 1.35.0 腐蝕屍：窗戶還有木板、離窗戶 min～max 格、中間沒擋：停下來對著窗戶蓄力，吐一口融掉一片木板（回傳 true：這一步在吐）

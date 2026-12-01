@@ -575,7 +575,7 @@ function zombie(pal, frame, shape = '') {
   p.set(9, 9, hex(pal.hair));
   p.set(10, 11, hex(pal.hair));
   p.set(12, 9, hex('#2a0e0c'));
-  if (fat) for (const [x, y] of [[7, 5], [6, 13], [9, 16], [8, 3], [12, 15]]) p.set(x, y, hex('#b8c040')); // 膿包
+  if (fat) for (const [x, y] of [[7, 5], [6, 13], [9, 16], [8, 3], [12, 15]]) p.set(x, y, hex(pal.blister ?? '#b8c040')); // 膿包（1.36.0 浸水屍：泡出來的水泡）
   if (pal.helmet) for (let y = 9; y <= 11; y++) p.set(12, y, hex('#9ab0c0')); // 面罩
   if (pal.tie) {
     // 白襯衫的領口、領帶（往前垂）
@@ -598,6 +598,8 @@ function zombie(pal, frame, shape = '') {
     }
     p.set(5, 8, hex('#d8d8d0'));
   }
+  if (pal.weed) for (const [x, y] of [[8, 6], [9, 7], [8, 13], [9, 14], [11, 6], [14, 6], [12, 14]]) p.set(x, y + (x > 12 ? a : 0), hex(pal.weed)); // 1.36.0 水鬼：身上、手上掛著海草
+  if (pal.drip) for (const [x, y] of [[6, 7], [7, 14], [12, 4], [13, 15]]) p.set(x, y, hex(pal.drip)); // 1.36.0 浸水屍：一直在滴水（亮亮的水）
   if (pal.drool) {
     p.set(13, 10, hex(pal.drool));
     p.set(14, 10, hex(pal.drool));
@@ -1170,6 +1172,8 @@ export function buildSprites() {
     armored: { body: '#2a3448', bodyDark: '#1e2636', pack: '#14181f', hair: '#1a1e26', hairHi: '#2a303a', skin: '#7f8f6c', helmet: '#3a4458' }, // 盔甲屍（防暴裝甲、頭盔）
     armoredBare: { body: '#5c6052', bodyDark: '#45483d', pack: '#14181f', hair: '#1a1e26', hairHi: '#2a303a', skin: '#7f8f6c', helmet: '#3a4458' }, // 盔甲屍：防彈衣被打壞了（裡面破破的灰色上衣）
     zalarm: { body: '#8a8456', bodyDark: '#6a6440', pack: '#2e2a24', hair: '#3a3628', hairHi: '#4a4634', skin: '#c8b890', tie: '#d0302a' }, // 0.91 警報屍（灰黃色、紅色腫起來的喉嚨）
+    zwater: { body: '#2e4a4c', bodyDark: '#203638', pack: '#1a2422', hair: '#1e2e2a', hairHi: '#2c403a', skin: '#8fa8a8', weed: '#3c6e2c' }, // 1.36.0 水鬼（破布濕透、青灰色的皮膚、掛著海草）
+    zsoak: { body: '#6a7a80', bodyDark: '#52606a', pack: '#2e3438', hair: '#3a4648', hairHi: '#4a5658', skin: '#a8b8b8', blister: '#c8dce4', drip: '#9ad4f4' }, // 1.36.0 浸水屍（泡得腫腫的灰藍色、水泡、滴水）
     zacid: { body: '#5a7a2e', bodyDark: '#42601e', pack: '#2e2a24', hair: '#2a3a14', hairHi: '#3a4c1e', skin: '#9ab860', drool: '#c8ff50' }, // 1.35.0 腐蝕屍（黃綠色、嘴邊滴著腐蝕液）
     zriot: { body: '#1e2632', bodyDark: '#141a24', pack: '#0c1018', hair: '#1a1e26', hairHi: '#2a303a', skin: '#7f8f6c', helmet: '#2a3240' }, // 1.35.0 防暴屍（黑色防暴裝、頭盔；盾牌另外畫）
     zcop: { body: '#2c3a5c', bodyDark: '#202a44', pack: '#151b2a', hair: '#1a2236', hairHi: '#2c3854', skin: '#7f8f6c', tie: '#c8a23a' }, // 0.90 警察殭屍（深藍制服、金色的徽章）
@@ -1237,7 +1241,7 @@ export function buildSprites() {
       spitter: [zombie(PAL.spitter, 0), zombie(PAL.spitter, 1)], armored: [zombie(PAL.armored, 0), zombie(PAL.armored, 1)], screamer: [zombie(PAL.screamer, 0, 'thin'), zombie(PAL.screamer, 1, 'thin')],
       tank: [bigZombie(PAL.tank, 0, 1.4), bigZombie(PAL.tank, 1, 1.4)], jumper: [zombie(PAL.jumper, 0, 'thin'), zombie(PAL.jumper, 1, 'thin')], grabber: [zombie(PAL.grabber, 0, 'long'), zombie(PAL.grabber, 1, 'long')],
       shade: [zombie(PAL.shade, 0, 'thin'), zombie(PAL.shade, 1, 'thin')], snagger: [zombie(PAL.snagger, 0), zombie(PAL.snagger, 1)],
-      armoredBare: [zombie(PAL.armoredBare, 0), zombie(PAL.armoredBare, 1)], fireman: [zombie(PAL.fireman, 0), zombie(PAL.fireman, 1)], zcop: [zombie(PAL.zcop, 0), zombie(PAL.zcop, 1)], zacid: [zombie(PAL.zacid, 0), zombie(PAL.zacid, 1)], zriot: [zombie(PAL.zriot, 0), zombie(PAL.zriot, 1)], zalarm: [zombie(PAL.zalarm, 0, 'thin'), zombie(PAL.zalarm, 1, 'thin')], zsoldier: [zombie(PAL.zsoldier, 0), zombie(PAL.zsoldier, 1)],
+      armoredBare: [zombie(PAL.armoredBare, 0), zombie(PAL.armoredBare, 1)], fireman: [zombie(PAL.fireman, 0), zombie(PAL.fireman, 1)], zcop: [zombie(PAL.zcop, 0), zombie(PAL.zcop, 1)], zacid: [zombie(PAL.zacid, 0), zombie(PAL.zacid, 1)], zwater: [zombie(PAL.zwater, 0, 'thin'), zombie(PAL.zwater, 1, 'thin')], zsoak: [zombie(PAL.zsoak, 0, 'fat'), zombie(PAL.zsoak, 1, 'fat')], zriot: [zombie(PAL.zriot, 0), zombie(PAL.zriot, 1)], zalarm: [zombie(PAL.zalarm, 0, 'thin'), zombie(PAL.zalarm, 1, 'thin')], zsoldier: [zombie(PAL.zsoldier, 0), zombie(PAL.zsoldier, 1)],
       butcher: [bigZombie(PAL.butcher, 0, 1.55, butcherDeco), bigZombie(PAL.butcher, 1, 1.55, butcherDeco)],
       plague: [bigZombie(PAL.plague, 0, 1.4, plagueDeco), bigZombie(PAL.plague, 1, 1.4, plagueDeco)],
       summoner: [bigZombie(PAL.summoner, 0, 1.3, summonerDeco), bigZombie(PAL.summoner, 1, 1.3, summonerDeco)],
@@ -1261,7 +1265,7 @@ export function buildSprites() {
       runner: corpse(PAL.runner), crawler: corpse(PAL.crawler), bloater: corpse(PAL.bloater),
       spitter: corpse(PAL.spitter), armored: corpse(PAL.armored), screamer: corpse(PAL.screamer),
       tank: corpse(PAL.tank), jumper: corpse(PAL.jumper), grabber: corpse(PAL.grabber), shade: corpse(PAL.shade), snagger: corpse(PAL.snagger),
-      armoredBare: corpse(PAL.armoredBare), fireman: corpse(PAL.fireman), zcop: corpse(PAL.zcop), zacid: corpse(PAL.zacid), zriot: corpse(PAL.zriot), zalarm: corpse(PAL.zalarm), zsoldier: corpse(PAL.zsoldier),
+      armoredBare: corpse(PAL.armoredBare), fireman: corpse(PAL.fireman), zcop: corpse(PAL.zcop), zacid: corpse(PAL.zacid), zwater: corpse(PAL.zwater), zsoak: corpse(PAL.zsoak), zriot: corpse(PAL.zriot), zalarm: corpse(PAL.zalarm), zsoldier: corpse(PAL.zsoldier),
       butcher: corpse(PAL.butcher), plague: corpse(PAL.plague), summoner: corpse(PAL.summoner),
       giant: corpse(PAL.giant), stitch: corpse(PAL.stitch), stitchling: corpse(PAL.stitch), burner: corpse(PAL.burner), warden: corpse(PAL.warden), mistmother: corpse(PAL.mistmother),
       aiwang: corpse(PAL.aiwang), ...Object.fromEntries(OT_STAFF.map((k) => [k, corpse(PAL[k])])),

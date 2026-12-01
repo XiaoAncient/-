@@ -27,7 +27,8 @@ test('殭屍的血固定：一般 160（第一站、第三段後面都一樣）�
     assert.equal(typeHp(x, 'tank'), 640);
     assert.equal(typeHp(x, 'zalarm'), TZ.alarm);
     const win = x.zm.windows[0];
-    const z = spawnHordeAt(x, 'zombie', win, win.ax, win.ay - 3);
+    // 1.36.0 霧屍有機會換成穿制服的、這一條線自己的殭屍（亂數）：多出幾隻，挑真的是霧屍的那一隻
+    const z = Array.from({ length: 30 }, () => spawnHordeAt(x, 'zombie', win, win.ax, win.ay - 3)).find((q) => q.type === 'zombie');
     assert.equal(z.maxHp, 160, '照固定的血出來');
   }
   // 小刀輕擊兩下（34 × 2.5 = 85）；警報屍：老舊手槍一發（24）

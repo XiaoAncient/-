@@ -7,6 +7,7 @@ import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
+import { ENEMIES } from '../data/enemies.js';
 import { findInteractable } from './containers.js';
 import { cabDoorBuild } from './traincab.js';
 
@@ -177,7 +178,7 @@ export function winxTick(world, e, w, dt) {
     e.elecT = (e.elecT ?? 0) + dt;
     if (e.elecT < E.every) return;
     e.elecT = 0;
-    dealDamage(world, e, E.dmg * (e.zboss || e.ot ? E.boss : 1) * (carOn(world, 'power') ? CAR_TYPES.power.elec : 1), { ...WINX_SRC, name: '電網', ...at }, ELEC_DEF, { bleed: 0 }); // 1.33.0 發電車廂：電得更痛
+    dealDamage(world, e, E.dmg * (e.zboss || e.ot ? E.boss : 1) * (carOn(world, 'power') ? CAR_TYPES.power.elec : 1) * (ENEMIES[e.type]?.wet ?? 1), { ...WINX_SRC, name: '電網', ...at }, ELEC_DEF, { bleed: 0 }); // 1.33.0 發電車廂：電得更痛
     if (!e.dead && !e.zboss && !e.ot) e.zstunUntil = Math.max(e.zstunUntil ?? 0, world.time + E.stun);
     world.events.push({ type: 'twinzap', x: w.x + 0.5, y: w.y + 0.5 });
   } else if (run.winBr === 'spike') {

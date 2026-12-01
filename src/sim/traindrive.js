@@ -408,9 +408,10 @@ export function roofDropFor(world, x) {
 }
 
 // 1.10.0 一隻殭屍上了車頂（x、y：從哪裡上來的；沒有：隨便一節車廂上面）
-export function roofAdd(world, type, x, y) {
+//   1.36.0 停在站上也可以（水鬼：放在 T.roof）；hp：爬上去的時候還剩多少血（跳下來照這個）
+export function roofAdd(world, type, x, y, hp = null) {
   const zm = world.zm;
-  const D = zm.train?.drive;
+  const D = zm.train ? zm.train.drive ?? zm.train : null;
   if (!D || (D.roof ??= []).length >= ROOF.max) return false;
   const lay = zm.train.lay;
   const sx = x ?? zm.rng.range(CARS.living.x0 + 1, (lay?.loco.x0 ?? CARS.loco.x0) - 1);
@@ -418,20 +419,21 @@ export function roofAdd(world, type, x, y) {
   const to = roofDropFor(world, sx);
   if (!to) return false;
   const t = zm.rng.range(ROOF.walk[0], ROOF.walk[1]);
-  D.roof.push({ type, t, to });
+  D.roof.push({ type, t, to, hp });
   world.events.push({ type: 'troof', x: sx, y: sy, tx: to.x, ty: to.y, t, k: type === 'jumper' ? 1 : 0 });
   return true;
 }
 
 // 每一步：走完了就從梯口、平車跳下來（在車裡面，直接找人）
-function roofTick(world, dt) {
-  const D = world.zm.train.drive;
+export function roofTick(world, dt) {
+  const D = world.zm.train.drive ?? world.zm.train;
   if (!D.roof?.length) return;
   for (const r of D.roof) {
     r.t -= dt;
     if (r.t > 0) continue;
     const e = spawnHordeAt(world, r.type, { i: -1, dx: 0, dy: -1 }, r.to.x, r.to.y);
     Object.assign(e, { zstate: 'in', win: -1 });
+    if (r.hp > 0) e.hp = e.lastHp = Math.min(e.maxHp, r.hp); // 1.36.0 水鬼：爬上去之前被打掉的血不會回來
     world.events.push({ type: 'troofDrop', x: r.to.x, y: r.to.y });
   }
   D.roof = D.roof.filter((r) => r.t > 0);

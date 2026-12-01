@@ -16,7 +16,7 @@ import { TRAIN_AFFIXES } from '../data/affixes.js';
 import { Rng } from './rng.js';
 import { makeItem, addItem } from './inventory.js';
 import { addContainer, dropToGround } from './containers.js';
-import { spawnHordeAt, aliveCount, pickType } from './zombies.js';
+import { spawnHordeAt, aliveCount, pickType, fromSea } from './zombies.js';
 
 // 在不在車上（生活車廂到駕駛室；0.98 world：照這一趟的火車，加掛了車廂駕駛室往前移）
 // 1.9.1 審查：還有幾個人在車外（搜刮站：房主送來的；獎勵關卡：照大家的位置算，加入的人一樣）
@@ -278,6 +278,7 @@ function spawnLooter(world, to = null) {
   const w = nearestWindow(world, x, y);
   if (!w) return false;
   const e = spawnHordeAt(world, pickType(zm.rng, zm.round, live.length >= 2), w, x, y);
+  fromSea(world, e); // 1.36.0 水鬼：從海裡爬上岸
   e.noDoors = true; // 0.84 審查：關著的車門擋得住（開著才進得來）
   if (!T.loot?.horde) {
     const boxes = openBoxes(world);
