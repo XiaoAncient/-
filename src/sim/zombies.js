@@ -475,7 +475,7 @@ function trainState(world, gen, run) {
     wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars, hasLup(r, 'flatx')), // 0.98 lay：這一趟的火車（加掛的車廂）
     run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade || station.type === 'reward' || (r.skipped && station.type === 'horde') ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null, // 0.84 審查：跳過開車到屍潮的站：沒打，不給獎勵（直接投票）
     ...(loot ? { loot: lootState() } : {}),
-    ...(trade ? { shop: tradeState(world.seed) } : {}),
+    ...(trade ? { shop: tradeState(world.seed, passRecHas(r, 'smuggler')) } : {}), // 1.38.0 走私販在車上：多一樣貨
     ...(station.type === 'event' ? { event: { e: pickEvent(world.seed, r), c: null, r: -1 } } : {}), // 0.82 事件
     ...(station.type === 'reward' ? { rwd: { k: station.reward, open: false } } : {}), // 1.8.0 獎勵關卡
     ...(station.type === 'elite' || station.type === 'end' ? { exit: true } : {}), // 1.12.0 精英站、終點站：車門打得開（mapgen_train.js），下車把 Boss 引開
@@ -1127,6 +1127,7 @@ function tick(world, dt) {
     if (zm.round > 0) gameOver(world, false); // 大家都走了
     return;
   }
+  if (zm.train) zm.train.run.dispatch = passHas(world, 'dispatcher'); // 1.38.0 調度員：轉轍器便宜一半
   if (zm.train) trainDeposit(world); // 0.79 火車模式：煤袋、一捆木板走進車廂就放下
   if (zm.train) cabDoorTick(world); // 1.31.5 鍋爐房前面的安全門：人靠近自己開、走開自己關
   if (zm.train) trapTick(world); // 1.32.1 殭屍踩到釘板陷阱

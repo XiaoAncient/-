@@ -7,7 +7,7 @@ import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
 import { dropToGround } from './containers.js';
 import { addFuel, giveAmmo, addStack } from './trainrun.js';
-import { spawnPassenger, passList } from './trainpass.js';
+import { spawnPassenger, seatsLeft, freePassType } from './trainpass.js';
 
 // 車廂旁邊（下面）站得到的格子
 function besideCar(world, k) {
@@ -32,14 +32,11 @@ export function rewardOpen(world, p) {
   let k = R.k;
   if (k === 'camp') {
     // 兩個人在等（車上坐滿了：換成零件堆）
-    const n = Math.min(2, PASS.max - passList(world).filter((r) => r.s === 'aboard' || r.s === 'follow' || r.s === 'wait').length);
+    const n = Math.min(2, seatsLeft(world)); // 1.38.0 搗蛋乘客不算
     if (n <= 0) k = 'parts';
     else {
-      const used = new Set(passList(world).map((r) => r.t));
       for (let i = 0; i < n; i++) {
-        const free = PASS_TYPES.map((_, j) => j).filter((j) => !used.has(j));
-        const t = free[rng.int(0, free.length - 1)] ?? 0;
-        used.add(t);
+        const t = freePassType(world, rng); // 1.38.0 不會是搗蛋乘客（生出來的那一個也算「車上有了」）
         const dest = Math.min(run.station + (ROUTE.cols - 1 - run.col), run.station + rng.int(PASS.ride[0], PASS.ride[1]));
         if (dest <= run.station) continue;
         const s = besideCar(world, i * 3);

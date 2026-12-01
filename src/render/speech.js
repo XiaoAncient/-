@@ -1,6 +1,7 @@
 import { VIEW_W, VIEW_H, TILE } from '../config.js';
 import { ENEMIES } from '../data/enemies.js';
 import { lineText } from '../data/voices.js';
+import { passLineText, PASS_TYPES } from '../data/trainpass.js';
 
 // 敵人說話的字（0.40）：看得到的人頭上跳一個對話框；看不到（牆後面）但聽得到的，在大概的位置淡淡地寫出來。
 // 只用來「看」，不影響遊戲（字是照 data/voices.js 的表找的）
@@ -23,10 +24,11 @@ export class Speech {
     const p = world.viewer ?? world.player;
     if (!p) return;
     for (const ev of events) {
-      if (ev.type !== 'say' || !Object.hasOwn(ENEMIES, ev.kind)) continue;
-      const beast = ENEMIES[ev.kind].beast === true;
-      const ot = ENEMIES[ev.kind].ot === true; // 加班回合（彩蛋）：講人話，頭是照片（比較高）
-      const text = lineText(ev.kind, ev.line, ev.v ?? 0, beast);
+      const pass = ev.type === 'tpsay' && PASS_TYPES[ev.pt]; // 1.38.0 火車模式的乘客說話（字在 data/trainpass.js）
+      if (!pass && (ev.type !== 'say' || !Object.hasOwn(ENEMIES, ev.kind))) continue;
+      const beast = !pass && ENEMIES[ev.kind].beast === true;
+      const ot = !pass && ENEMIES[ev.kind].ot === true; // 加班回合（彩蛋）：講人話，頭是照片（比較高）
+      const text = pass ? passLineText(ev.pt, ev.line ?? 0, ev.v ?? 0) : lineText(ev.kind, ev.line, ev.v ?? 0, beast);
       const d = Math.hypot(ev.x - p.x, ev.y - p.y);
       if (!text || d > HEAR) continue;
       let { x, y } = ev;
@@ -36,7 +38,7 @@ export class Speech {
       }
       if (ev.id >= 0) this.list = this.list.filter((b) => b.id !== ev.id); // 同一個人：換成新的這句
       const life = Math.min(3.2, 1.3 + [...text].length * 0.12);
-      this.list.push({ id: ev.id, text, x, y, age: 0, life, beast: beast && !ot, ot, lift: ev.kind === 'aiwang' ? 17 : ot ? 6 : 0, line: ev.line });
+      this.list.push({ id: ev.id, text, x, y, age: 0, life, beast: beast && !ot, ot, lift: ev.kind === 'aiwang' ? 17 : ot ? 6 : pass ? 8 : 0, line: ev.line }); // 1.38.0 乘客：頭上有名字，字再高一點
     }
     if (this.list.length > 16) this.list.splice(0, this.list.length - 16);
   }

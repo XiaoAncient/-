@@ -6,6 +6,7 @@ import { playerHearMul } from './sim/noise.js';
 import { zoneOf } from './sim/zones.js';
 import { ENEMIES } from './data/enemies.js';
 import { lineText } from './data/voices.js';
+import { PASS_IDS, PASS_VOICE, PASS_LINE_KEYS, passLineText } from './data/trainpass.js';
 import { BAG_KINDS } from './data/heist.js';
 const OTHER_HITS = 6; // 別人互打的命中聲音：每秒最多幾個（0.61）
 const MEDS_NEEDLE = new Set(Object.keys(MEDS).filter((id) => MEDS[id].stim));
@@ -734,6 +735,7 @@ export class Sound {
       else if (ev.type === 'zscream') this.scream(world, ev, p);
       else if (ev.type === 'ping') this.pingBeep(ev.k);
       else if (ev.type === 'say') this.babble(world, ev, p);
+      else if (ev.type === 'tpsay') this.passBabble(world, ev, p); // 1.38.0 火車模式的乘客說話
       else if (ev.type === 'zover') this.tone(flat, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
       else if (ev.type === 'hit') {
         if (!ev.bounced && ev.by === p.id && ev.id !== p.id && !ev.fire && !ev.tur) { // 機槍塔打中的不算（一直響會很吵）
@@ -1518,6 +1520,32 @@ export class Sound {
 
   // 敵人說話（用槍的人）：一串短短的音節（母音隨機，音高照誰說的、喊叫比較高），聽起來像在講話但聽不懂。
   // 受傷是短短一聲、死掉是往下掉的長音。野獸不用（原本的叫聲就有）。一秒內最多 4 個人一起講
+  // 1.38.0 火車模式的乘客說話：一段像講話的聲音，每一種音高、快慢不一樣（老奶奶慢、小孩又高又快、退伍軍人低沉）
+  passBabble(world, ev, p) {
+    const V = PASS_VOICE[PASS_IDS[ev.pt]];
+    if (!V) return;
+    const s = this.spatial(world, ev.x, ev.y, p, 24);
+    if (!s) return;
+    const now = this.ctx.currentTime;
+    this.talks = (this.talks ?? []).filter((t) => now - t < 1);
+    if (this.talks.length >= 4) return;
+    this.talks.push(now);
+    const key = PASS_LINE_KEYS[ev.line] ?? '';
+    const loud = key === 'near' || key === 'bitten' || key === 'talk' || key === 'quarrel';
+    const text = passLineText(ev.pt, ev.line, ev.v ?? 0).replace(/[！？…。，、—~（）\s]/gu, '');
+    const n = Math.max(1, Math.min(7, [...text].length));
+    const vowels = ['a', 'e', 'i', 'o', 'u', 'a', 'o', 'er'];
+    const base = V.f0 * (0.95 + Math.random() * 0.1);
+    let t = 0;
+    for (let i = 0; i < n; i++) {
+      const dur = (rnd(0.07, 0.11) / V.rate) * (loud ? 0.9 : 1.1);
+      const last = i === n - 1;
+      const f1 = last ? (key === 'found' || key === 'idle' ? 1.15 : 0.85) : rnd(0.95, 1.08);
+      this.voice(s, { f0: base * (loud ? 1.2 : 1) * rnd(0.94, 1.08), f1, dur, v: vowels[Math.floor(Math.random() * vowels.length)], v2: vowels[Math.floor(Math.random() * vowels.length)], rat: 0, vib: 4, br: 0.18, lp: loud ? 3400 : 2600, vol: loud ? 0.26 : 0.16 }, t);
+      t += dur + rnd(0.015, 0.04) / V.rate;
+    }
+  }
+
   babble(world, ev, p) {
     const def = ENEMIES[ev.kind];
     if (!def || !(def.human || def.ot)) return;

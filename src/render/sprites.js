@@ -1,6 +1,7 @@
 import { VIEW_W, VIEW_H } from '../config.js';
 import { hash2 } from '../sim/rng.js';
 import { PLAYER_COLORS } from '../data/players.js';
+import { PASS_IDS } from '../data/trainpass.js';
 
 // 所有像素圖都在這裡用程式畫出來，不需要外部圖檔。
 // 之後要換成手繪或素材包，只要替換這個檔案回傳的圖。
@@ -512,6 +513,135 @@ function soldier(pal, weaponType, crouch = false) {
   }
   p.outline(hex('#0c0c0e'));
   return p.toCanvas();
+}
+
+// ---------- 1.38.0 火車模式的乘客：14 種一般的＋4 種搗蛋的，每一種長得不一樣（面向右，中心在 (10,10)） ----------
+//   body 衣服（深的那一半自己算）、skin、hair、size：small 小孩／big 壯、hat：帽子（hard 安全帽、cap 鴨舌帽、beret 貝雷帽、chef 廚師帽、bun 髮髻、
+//   bald 光頭、hood 兜帽、prop 竹蜻蜓帽、nurse 護士帽）、hatC 帽子的顏色、apron 圍裙、stripe 反光條、glasses 眼鏡（顏色）、shades 墨鏡、soot 臉上的煤灰、
+//   nose 紅鼻子、tie 領帶、pack 背在後面的（包包的顏色）、item 手上的（bag 藥箱、shovel 鏟子、lamp 號誌燈、ledger 帳本、cane 柺杖、rifle 長槍、pistol 手槍、
+//   machete 柴刀、selfie 自拍棒、bottle 酒瓶、dbag 名牌包）
+export const PASS_LOOKS = {
+  doctor: { body: '#e6e4dc', skin: '#d0a888', hair: '#3a2e24', glasses: '#bcd8e8', item: 'bag' },
+  tech: { body: '#e07a20', skin: '#c89a78', hair: '#2a221a', hat: 'hard', hatC: '#f0c020', stripe: '#f0f0a0' },
+  hunter: { body: '#5a6a3a', skin: '#c08a68', hair: '#3a2a1a', hat: 'cap', hatC: '#4a5a2e', item: 'rifle', camo: '#3a4626' },
+  veteran: { body: '#5a6040', skin: '#b88a6a', hair: '#2a2a22', hat: 'beret', hatC: '#3a4a1e', item: 'machete' },
+  smith: { body: '#7a5a3a', skin: '#c08868', hair: '#c08868', hat: 'bald', size: 'big', apron: '#3e2a1a' },
+  stoker: { body: '#3a3a3c', skin: '#a07a60', hair: '#1e1a16', soot: '#1e1a18', item: 'shovel' },
+  child: { body: '#c83a30', skin: '#e0b090', hair: '#3a2a1e', size: 'small' },
+  granny: { body: '#7a4a8a', skin: '#d8b8a0', hair: '#c8c8c4', hat: 'bun', hatC: '#c8c8c4', item: 'cane' },
+  dispatcher: { body: '#2a3a6a', skin: '#c89a78', hair: '#2a2218', hat: 'cap', hatC: '#1e2a50', item: 'lamp' },
+  smuggler: { body: '#1e1e22', skin: '#a8846a', hair: '#141416', hat: 'hood', hatC: '#26262c', pack: '#4a3a2a' },
+  accountant: { body: '#2a2e3a', skin: '#d0a888', hair: '#2a2420', glasses: '#bcd8e8', tie: '#a02a2a', item: 'ledger' },
+  cook: { body: '#e6e4dc', skin: '#c89a78', hair: '#2a221a', hat: 'chef', hatC: '#f4f4f0', apron: '#c8c4b8' },
+  police: { body: '#2a4a8a', skin: '#c89a78', hair: '#1e1a16', hat: 'cap', hatC: '#1a2a5a', badge: '#e8c040', item: 'pistol' },
+  nurse: { body: '#8ac8e8', skin: '#e0b898', hair: '#3a2a20', hat: 'nurse', hatC: '#f4f4f0' },
+  influencer: { body: '#30e0c8', skin: '#e0b898', hair: '#e8508a', item: 'selfie' },
+  brat: { body: '#3a8ad8', skin: '#e8b890', hair: '#3a2a1a', size: 'small', hat: 'prop', hatC: '#d83a3a' },
+  drunk: { body: '#6a5a46', skin: '#c89070', hair: '#8a8478', nose: '#e04040', item: 'bottle' },
+  karen: { body: '#d8a8b8', skin: '#e0b898', hair: '#e0c070', shades: true, item: 'dbag' },
+};
+
+function passenger(L, crouch = false) {
+  const p = new Pix(25, 20);
+  const k = L.size === 'small' ? 0.78 : L.size === 'big' ? 1.18 : 1;
+  const body = hex(L.body);
+  const dark = hex(shade(L.body, -0.25));
+  if (L.pack) p.rect(4, 6, 4, 8, hex(L.pack)); // 背在後面的大包包（走私販）
+  if (crouch) p.ellipse(9.6, 10, 3.5 * k, 4.4 * k, body); // 坐著：縮起來
+  else p.ellipse(10, 10, 3.2 * k, 5.4 * k, body);
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 25; x++) if (p.get(x, y) === body && x - 10 + (y - 10) > 2.5) p.set(x, y, dark);
+  if (L.camo) for (const [x, y] of [[8, 7], [9, 12], [11, 6], [8, 13], [11, 14]]) if (p.get(x, y)) p.set(x, y, hex(L.camo)); // 迷彩
+  if (L.stripe) for (let y = 5; y <= 15; y++) if (p.get(10, y)) p.set(10, y, hex(L.stripe)); // 反光背心
+  if (L.apron) for (let y = 7; y <= 13; y++) for (const x of [12, 13]) if (p.get(x, y)) p.set(x, y, hex(L.apron)); // 圍裙（前面）
+  // 手臂、手
+  const arms = [[12, 7], [13, 8], [14, 9], [12, 13], [13, 12], [14, 11]];
+  for (const [x, y] of arms) p.set(x, y, body);
+  const skin = hex(L.skin);
+  p.set(14, 9, skin);
+  p.set(14, 11, skin);
+  // 手上的東西
+  const I = {
+    bag: [[15, 11, '#e8e6de'], [16, 11, '#e8e6de'], [17, 11, '#e8e6de'], [15, 12, '#e8e6de'], [16, 12, '#c83030'], [17, 12, '#e8e6de']],
+    shovel: [[15, 10, '#6a5a44'], [16, 10, '#6a5a44'], [17, 10, '#6a5a44'], [18, 10, '#6a5a44'], [19, 9, '#8a8e92'], [19, 10, '#8a8e92'], [19, 11, '#8a8e92'], [20, 10, '#8a8e92']],
+    lamp: [[15, 9, '#3a3a3a'], [16, 9, '#e04030'], [16, 8, '#f0d040']],
+    ledger: [[15, 10, '#6a4a2a'], [16, 10, '#6a4a2a'], [15, 11, '#6a4a2a'], [16, 11, '#e8e0c8']],
+    cane: [[15, 12, '#7a5a3a'], [16, 12, '#7a5a3a'], [17, 13, '#7a5a3a'], [18, 13, '#7a5a3a'], [19, 14, '#7a5a3a']],
+    rifle: [[14, 10, '#4a3420'], [15, 10, '#4a3420'], [16, 10, '#2a2a2a'], [17, 10, '#2a2a2a'], [18, 10, '#2a2a2a'], [19, 10, '#2a2a2a'], [20, 10, '#2a2a2a']],
+    pistol: [[15, 10, '#2a2a2e'], [16, 10, '#2a2a2e']],
+    machete: [[15, 11, '#5a4030'], [16, 11, '#b8bcc0'], [17, 12, '#b8bcc0'], [18, 12, '#b8bcc0']],
+    selfie: [[15, 9, '#9a9a9a'], [16, 8, '#9a9a9a'], [17, 7, '#9a9a9a'], [18, 6, '#9a9a9a'], [19, 5, '#1a1a1e'], [19, 4, '#60c8ff']],
+    bottle: [[15, 11, '#2e7a3a'], [16, 11, '#2e7a3a'], [17, 11, '#9ad0a0']],
+    dbag: [[15, 12, '#e070a0'], [16, 12, '#e070a0'], [17, 12, '#e070a0'], [15, 13, '#e070a0'], [16, 13, '#f0d060'], [17, 13, '#e070a0']],
+  }[L.item];
+  for (const [x, y, c] of I ?? []) p.set(x, y, hex(c));
+  // 頭（坐著：低頭往前）
+  const hx = crouch ? 11 : 10.5;
+  const hr = (crouch ? 2.2 : 2.4) * (L.size === 'small' ? 0.85 : 1);
+  const hair = hex(L.hair);
+  const hat = L.hatC ? hex(L.hatC) : hair;
+  if (L.hat === 'chef') {
+    p.ellipse(hx - 0.5, 10, hr + 0.6, hr + 0.6, hat); // 高高的廚師帽（從上面看是一團白的）
+    p.set(Math.round(hx) - 2, 9, hex('#d8d8d0'));
+    p.set(Math.round(hx) - 2, 11, hex('#d8d8d0'));
+  } else if (L.hat === 'hood') {
+    p.ellipse(hx - 0.3, 10, hr + 0.4, hr + 0.4, hat); // 兜帽
+    p.set(Math.round(hx) + 2, 10, skin); // 臉從兜帽前面露出來
+  } else {
+    p.ellipse(hx, 10, hr, hr, L.hat === 'bald' ? skin : hair);
+    if (L.hat === 'bald') p.set(Math.round(hx) - 1, 9, hex(shade(L.skin, 0.25))); // 光頭的反光
+    if (L.hat === 'hard') {
+      p.ellipse(hx, 10, hr, hr, hat);
+      p.set(Math.round(hx) + 2, 9, hat);
+      p.set(Math.round(hx) + 3, 10, hat); // 帽緣
+      p.set(Math.round(hx) + 2, 11, hat);
+      p.set(Math.round(hx) - 1, 9, hex(shade(L.hatC, 0.3)));
+    } else if (L.hat === 'cap') {
+      p.ellipse(hx - 0.2, 10, hr - 0.3, hr - 0.3, hat);
+      for (const y of [9, 10, 11]) p.set(Math.round(hx) + 2, y, hat); // 帽舌往前
+      if (L.badge) p.set(Math.round(hx), 10, hex(L.badge)); // 警徽
+    } else if (L.hat === 'beret') {
+      p.ellipse(hx - 0.6, 9.5, hr - 0.2, hr - 0.4, hat); // 歪一邊的貝雷帽
+    } else if (L.hat === 'bun') {
+      p.ellipse(hx - 2.2, 10, 1.2, 1.2, hat); // 後面的髮髻
+    } else if (L.hat === 'prop') {
+      p.ellipse(hx, 10, hr - 0.2, hr - 0.2, hat);
+      for (const [x, y] of [[0, -2], [0, 2], [-1, -2], [-1, 2]]) p.set(Math.round(hx) + x, 10 + y, hex('#f0d040')); // 竹蜻蜓
+      p.set(Math.round(hx), 10, hex('#3a8ad8'));
+    } else if (L.hat === 'nurse') {
+      p.set(Math.round(hx) - 1, 9, hat);
+      p.set(Math.round(hx), 9, hat);
+      p.set(Math.round(hx), 10, hex('#e04040')); // 紅十字
+    }
+  }
+  const fx = Math.round(hx) + 2; // 臉（前面那一排）
+  if (L.glasses) {
+    p.set(fx, 9, hex(L.glasses));
+    p.set(fx, 11, hex(L.glasses));
+  }
+  if (L.shades) {
+    p.set(fx, 9, hex('#101014'));
+    p.set(fx, 10, hex('#101014'));
+    p.set(fx, 11, hex('#101014'));
+  }
+  if (L.soot) {
+    p.set(fx, 10, hex(L.soot));
+    p.set(9, 7, hex(L.soot));
+    p.set(11, 13, hex(L.soot));
+  }
+  if (L.nose) p.set(fx + 1, 10, hex(L.nose));
+  if (L.tie) {
+    p.set(12, 9, hex('#e8e4dc'));
+    p.set(12, 11, hex('#e8e4dc'));
+    p.set(13, 10, hex(L.tie));
+  }
+  p.outline(hex('#0c0c0e'));
+  return p.toCanvas();
+}
+// 顏色變亮（k > 0）、變暗（k < 0）
+function shade(c, k) {
+  const n = parseInt(c.slice(1), 16);
+  const f = (v) => Math.max(0, Math.min(255, Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k))));
+  return `#${[f(n >> 16), f((n >> 8) & 255), f(n & 255)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
 // ---------- 野獸（面向右，中心在 (10,10)，和角色一樣大） ----------
@@ -1225,6 +1355,7 @@ export function buildSprites() {
       tcrew: byType((t) => soldier(PAL.tcrew, t)),
       ...Object.fromEntries(['guard', 'cop', 'swat', 'heavy', 'hsniper', 'hshield', 'htaser', 'hcloaker', 'hdozer'].map((k) => [k, byType((t) => soldier(PAL[k], t))])),
       ...Object.fromEntries(['civ0', 'civ1', 'civ2', 'civ3'].map((k) => [k, { unarmed: soldier(PAL[k], 'unarmed') }])),
+      ...Object.fromEntries(PASS_IDS.map((id) => [`pass_${id}`, { unarmed: passenger(PASS_LOOKS[id]) }])), // 1.38.0 火車模式的乘客
       sniper: byType((t) => soldier(PAL.sniper, t)),
       sniperboss: byType((t) => soldier(PAL.sniperboss, t)),
       trader: { unarmed: soldier(PAL.trader, 'unarmed') },
@@ -1232,6 +1363,7 @@ export function buildSprites() {
     // 蹲下的玩家（自己、別的玩家）
     soldierCrouch: {
       ...Object.fromEntries(PC.map(([k, pal]) => [k, byType((t) => soldier(pal, t, true))])),
+      ...Object.fromEntries(PASS_IDS.map((id) => [`pass_${id}`, { unarmed: passenger(PASS_LOOKS[id], true) }])), // 1.38.0 乘客坐著
     },
     // 野獸：每種兩格（走路、跑步時輪流）
     beast: { dog: [dog(0), dog(1)], zombie: [zombie(PAL.zombie, 0), zombie(PAL.zombie, 1)], mistman: [mistman(0), mistman(1)], bear: [bear(0), bear(1)], director: [zombie(PAL.director, 0), zombie(PAL.director, 1)], patient: [zombie(PAL.patient, 0), zombie(PAL.patient, 1)], mutant: [bear(0, MUTANT_COL), bear(1, MUTANT_COL)],
@@ -1256,6 +1388,7 @@ export function buildSprites() {
     dropped: Object.fromEntries(types.filter((t) => t !== 'unarmed').map((t) => [t, droppedWeapon(t)])),
     corpse: {
       ...Object.fromEntries(PC.map(([k, pal]) => [k, corpse(pal)])),
+      ...Object.fromEntries(PASS_IDS.map((id) => [`pass_${id}`, corpse({ body: PASS_LOOKS[id].body, skin: PASS_LOOKS[id].skin, hair: PASS_LOOKS[id].hatC ?? PASS_LOOKS[id].hair })])), // 1.38.0
       player: corpse(PAL.player), npc: corpse(PAL.npc), rival: corpse(PAL.rival), merc: corpse(PAL.merc), boss: corpse(PAL.boss),
       zombie: corpse(PAL.zombie), dog: dogCorpse(), mistman: mistmanCorpse(), bear: bearCorpse(), foreman: corpse(PAL.foreman),
       ...Object.fromEntries(['guard', 'cop', 'swat', 'heavy', 'hsniper', 'hshield', 'htaser', 'hcloaker', 'hdozer', 'civ0', 'civ1', 'civ2', 'civ3'].map((k) => [k, corpse(PAL[k])])),

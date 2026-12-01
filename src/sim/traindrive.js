@@ -7,7 +7,7 @@
 //   F：把扒在窗戶上、爬到一半的殭屍踹下去（摔在地上幾秒，這段時間被火車甩在後面；重屍踹不動）
 //   燃料：照檔位一邊開一邊燒（有小數）；燒完了只能慢慢開（霧多追近，一段路只算一次）
 //   開到了：phase done、swap（房主、單人測試換到下一站的世界）
-import { fuelMul, spawnPassenger, passList } from './trainpass.js';
+import { fuelMul, passList, addAboard, seatsLeft, freePassType, passChatter } from './trainpass.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
 import { DRIVE_EV, DRIVE_EVENTS } from '../data/trainevents.js';
 import { DRIVE, ROUTE, DRIVE_SECS, ROOF, TOP, CARS } from '../data/train.js';
@@ -164,6 +164,7 @@ export function driveTick(world, dt) {
     }
   }
   roofTick(world, dt); // 1.10.0 車頂的殭屍
+  passChatter(world, dt); // 1.38.0 車上的乘客偶爾聊天
   if (D.halt > 0) {
     // 1.11.0 停車：照時間出殭屍（四面八方都追得上）
     D.haltT -= dt;
@@ -343,17 +344,12 @@ function driveFx(world, c) {
   let pass = false;
   if (fx.pass) {
     // 多一個乘客：坐空的位子（坐滿了：零件 +10）
-    const list = passList(world);
-    const taken = new Set(world.entities.filter((e) => e.tpass && !e.dead).map((e) => e.tpass.seat));
-    const seat = PASS.seats.findIndex((_, i) => i < PASS.max && !taken.has(i));
-    if (seat >= 0 && list.filter((r) => r.s === 'aboard' || r.s === 'follow' || r.s === 'wait').length < PASS.max) {
-      const used = new Set(list.map((r) => r.t));
-      const free = PASS_TYPES.map((_, i) => i).filter((i) => !used.has(i));
-      const t = free[world.zm.rng.int(0, free.length - 1)] ?? 0;
+    // 1.38.0 搗蛋乘客不算、不會是搗蛋乘客；位子照 assignSeat
+    if (seatsLeft(world) > 0) {
+      const t = freePassType(world, world.zm.rng);
       const next = run.station + 1;
       const dest = Math.min(next + (ROUTE.cols - 2 - run.col), next + world.zm.rng.int(PASS.ride[0], PASS.ride[1]));
-      const s = PASS.seats[seat];
-      spawnPassenger(world, { t, dest: Math.max(next, dest) }, s.x, s.y, 'aboard').tpass.seat = seat;
+      addAboard(world, { t, dest: Math.max(next, dest), from: next });
       pass = true;
     } else run.parts = (run.parts ?? 0) + 10;
   }

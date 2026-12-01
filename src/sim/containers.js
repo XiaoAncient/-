@@ -14,6 +14,7 @@ import { AFFIX_CATS, FOUND_AFFIX_CHANCE, rollAffixes } from '../data/affixes.js'
 import { weaponStats } from './stats.js';
 import { zombieTargetAt, fuelPct, FUEL_ASK, upgradePrice, turretLevel } from './zombies.js';
 import { heistTargets } from './heist.js';
+import { inTrain } from './trainloot.js';
 import { TURRET_FIX, FLAME_FIX, FLAME_FUEL, TURRET_MAX_LV } from '../data/asylum.js';
 import { slotsLeft } from './stash.js';
 
@@ -509,11 +510,14 @@ export function findInteractable(world, p) {
   }
   // 搶劫模式（0.64）：贓款袋、門禁卡、鑽頭、珠寶櫃、門禁門、醫療包、彈藥包（heist.js）
   if (world.hs) for (const t of heistTargets(world, p)) consider(t, t.cx, t.cy, t.tx, t.ty, t.range, t.bias ?? 0);
-  // 0.94 火車模式的乘客：躲著的、在等的、跟著人走的（在車上的不用按）
+  // 0.94 火車模式的乘客：躲著的、在等的、跟著人走的；1.38.0 在車上的（叫他換位子，比較不優先）、搗蛋乘客（趕不走）
   if (world.zm?.train) {
     for (const e of world.entities) {
-      if (!e.tpass || e.dead || e.tpass.s === 'aboard') continue;
-      consider({ kind: 'tpass', id: e.id, x: e.x - 0.5, y: e.y - 0.5, t: e.tpass.t, s: e.tpass.s, lead: e.tpass.lead, dest: e.tpass.dest }, e.x, e.y, -9999, -9999, 1.8);
+      if (!e.tpass || e.dead) continue;
+      const P = e.tpass;
+      consider({ kind: 'tpass', id: e.id, x: e.x - 0.5, y: e.y - 0.5, t: P.t, s: P.s, lead: P.lead, dest: P.dest, move: Boolean(P.move) }, e.x, e.y, -9999, -9999, 1.8, P.s === 'aboard' ? 0.6 : 0);
+      // 換位子跟著你：E「坐這裡」（你站的地方；旁邊有別的東西時讓給它）
+      if (P.move && P.lead === p.id && inTrain(p, world)) consider({ kind: 'tsit', id: e.id, x: p.x - 0.5, y: p.y - 0.5, t: P.t }, p.x, p.y, -9999, -9999, 1, 1.6);
     }
   }
   // 商人：隔著櫃台也能交易

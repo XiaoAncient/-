@@ -12,6 +12,7 @@ import { TMAT_KEYS, TMAT_WEIGHT, TMAT_WIN, SEW } from '../data/trainmelee.js';
 import { lootTick, inTrain, doorStation } from './trainloot.js';
 import { eventChoice, optionOk, startBonusVote, eventDef } from './trainevent.js';
 import { passOut, cleanPass, fuelMul } from './trainpass.js';
+import { PASS, PASS_TYPES } from '../data/trainpass.js';
 import { storeOut, attachCar } from './traincars.js';
 import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles, talentStats } from '../data/trainmeta.js';
 
@@ -224,7 +225,7 @@ export function nextChoices(run) {
   const out = links.map(([node, cost]) => ({ node, cost, type: col[node].type, name: col[node].name }));
   const near = new Set(links.flatMap(([j]) => [j - 1, j + 1]));
   col.forEach((n, node) => {
-    if (near.has(node) && !links.some(([j]) => j === node)) out.push({ node, cost: SWITCH.cost, type: n.type, name: n.name, sw: SWITCH.parts });
+    if (near.has(node) && !links.some(([j]) => j === node)) out.push({ node, cost: SWITCH.cost, type: n.type, name: n.name, sw: run.dispatch ? Math.ceil(SWITCH.parts * PASS.dispatch) : SWITCH.parts }); // 1.38.0 調度員在車上：便宜一半
   });
   return out;
 }

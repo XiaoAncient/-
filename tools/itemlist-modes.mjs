@@ -334,7 +334,7 @@ export function buildTrain() {
   L.push('');
   L.push(`出發的時候（房長在大廳選，花房長的里程，二選一，可以不選）：加掛一節車廂 ${START_CAR.add} 里程；或升級一節（${Object.values(START_CAR.upCars).join('或')}的窗戶一開始都是鐵網）${START_CAR.up} 里程。`);
 
-  h2(`乘客（${PASS_TYPES.length} 種）`);
+  h2(`乘客（${PASS_TYPES.filter((t) => !t.trouble).length} 種，還有 ${PASS_TYPES.filter((t) => t.trouble).length} 種搗蛋乘客）`);
   const stoker = PASS_TYPES.find((t) => t.id === 'stoker');
   L.push(`大約 ${pct(PASS.chance)} 的車站（戰鬥站下車搜的時候、搜刮站）有人躲在房子裡，靠近會聽到小聲喊救命（殭屍聽不到）。按 E 帶他走（他跟著你，你蹲他也蹲），安全帶回車上才算接到。車上最多 ${PASS.max} 個，坐 ${PASS.ride[0]}～${PASS.ride[1]} 站，到了下車給報酬，平安下車全隊里程 +${MILES.pass}。每一個乘客燃料多燒 ${pct(PASS.fuel)}${stoker ? `（${stoker.name}反而少 ${pct(-stoker.fuel)}）` : ''}。乘客生命 ${PASS.hp}，爬進車廂的殭屍會咬他，死了就沒有報酬；開車的時候還沒上車的，留在那一站。獎勵關卡的「倖存者營地」也是兩個乘客（車上坐滿了換成零件）。`);
   L.push('');
@@ -342,7 +342,13 @@ export function buildTrain() {
     hunter: `（每 ${PASS.hunter.every} 秒一槍，${PASS.hunter.range} 格內，一發 ${PASS.hunter.dmg}）`,
     veteran: `（每 ${PASS.vet.every} 秒一刀，一刀 ${Math.round(PASS.vet.dmg * ZOMBIE_MELEE)}）`,
   };
-  L.push(table(['乘客', '陣營', '在車上的時候', '下車給的'], PASS_TYPES.map((t) => [t.name, FAC_NAME[t.fac] ?? '', t.help + (helpMore[t.id] ?? ''), t.giveText])));
+  L.push(`1.38.0：生活車廂有 ${PASS.seats.length} 個位子（床邊、火爐旁邊、長桌旁邊、角落）；在車上按 E 叫乘客跟你走，走到車上想讓他坐的地方（駕駛室、加掛的車廂也可以）再按 E「坐這裡」。爬進來的殭屍靠近 ${PASS.flee.near} 格內，乘客會自己躲到離牠遠的地方。坐越久給越多：坐 ${PASS.ride[0]} 站照表上的，之後每多一站多 ${pct(PASS.rideMul)}。開車的時候乘客偶爾會聊天（頭上的字＋一段像講話的聲音）。`);
+  L.push('');
+  L.push(table(['乘客', '陣營', '在車上的時候', '特性', '下車給的'], PASS_TYPES.filter((t) => !t.trouble).map((t) => [t.name, FAC_NAME[t.fac] ?? '', t.help + (helpMore[t.id] ?? ''), t.quirk ?? '', t.giveText])));
+  L.push('');
+  L.push(`**搗蛋乘客**：大約 ${pct(PASS.trouble.chance)} 的車站（下車搜的時候）站在外面，一定會跑過來黏著你、大聲講話（殭屍聽得到 ${PASS.trouble.noise} 格）；按 E 沒用、趕不走，你上車他就跟著上車；不佔位子，坐 ${PASS.trouble.ride[0]}～${PASS.trouble.ride[1]} 站，沒有報酬（車上已經有一個就不會再來）。`);
+  L.push('');
+  L.push(table(['搗蛋乘客', '在車上的時候', '下車的時候'], PASS_TYPES.filter((t) => t.trouble).map((t) => [t.name, t.help, t.giveText.replace(/^沒有（|）$/g, '')])));
   L.push('');
   const rareTotal = PASS.rare.reduce((s, r) => s + r[1], 0);
   L.push(`小孩、老奶奶的「稀有的東西」每一樣從這裡抽：${PASS.rare.map(([k, w]) => `${REWARD_INFO[k]?.name ?? name(k)} ${pct(w / rareTotal)}`).join('、')}。`);

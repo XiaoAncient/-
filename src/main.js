@@ -1,5 +1,6 @@
 import { startBonusVote, eventChoice } from './sim/trainevent.js';
-import { testPassengers } from './sim/trainpass.js';
+import { testPassengers, spawnPassenger } from './sim/trainpass.js';
+import { PASS_IDS } from './data/trainpass.js';
 import { createWorld, stepWorld, emptyInput, addPlayer, spawnEnemy } from './sim/world.js';
 import { DOWNED } from './sim/combat.js';
 import { departInsurance, settleInsurance, clearIns, insure, uninsure, insurable, insuredCount, insMax, premium, carried } from './sim/insurance.js';
@@ -2443,6 +2444,14 @@ function runAutotest() {
       if (params.get('tvote') === '1') T.votes[p.id] = T.phase === 'rest' ? 1 : nextChoices(T.run)[0]?.node ?? 0;
     }
     // 0.80 火車模式：tturret=等級 平車上先放一座砲塔（子彈滿的）
+    // 1.38.0 tpasslook=1：18 種乘客排成兩排站在月台上（看每一種長什麼樣子；tpasslook=sit 坐著）
+    if (world.zm?.train && params.has('tpasslook')) {
+      PASS_IDS.forEach((_, i) => {
+        const e = spawnPassenger(world, { t: i, dest: world.zm.train.run.station + 2 }, 12.5 + (i % 9) * 1.6, TOP - 4.5 + Math.floor(i / 9) * 1.8, 'hide');
+        e.crouching = params.get('tpasslook') === 'sit';
+        e.angle = Math.PI / 2;
+      });
+    }
     if (world.zm?.train && (params.get('tpass') || params.get('tpasshide') === '1')) testPassengers(world, (params.get('tpass') ?? '').split(',').filter(Boolean), params.get('tpasshide') === '1'); // 0.94 乘客
     if (world.zm?.train && params.has('tboiler')) world.zm.train.run.boiler = Number(params.get('tboiler')) || 0; // 0.96 鍋爐的血量（看血條）
     if (world.zm?.train && params.has('twinlv')) world.zm.train.run.winLv = Array(9).fill(Math.max(0, Math.min(2, Number(params.get('twinlv')) || 0))); // 0.97 窗戶都升到第幾級（看鐵網、鋼板）

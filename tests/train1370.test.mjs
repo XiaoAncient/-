@@ -29,7 +29,7 @@ const affArr = (o) => FAC_IDS.map((f) => o[f] ?? 0);
 
 test('五個陣營；每一種乘客都有陣營；等級、價錢的倍率', () => {
   assert.deepEqual(FAC_IDS, ['rail', 'caravan', 'militia', 'shelter', 'cult']);
-  for (const t of PASS_TYPES) assert.ok(FAC_IDS.includes(t.fac), t.id);
+  for (const t of PASS_TYPES) assert.ok(t.trouble ? !t.fac : FAC_IDS.includes(t.fac), t.id); // 1.38.0 搗蛋乘客沒有陣營
   assert.equal(PASS_TYPES[PASS_IDS.indexOf('doctor')].fac, 'shelter');
   assert.equal(PASS_TYPES[PASS_IDS.indexOf('stoker')].fac, 'rail');
   assert.equal(PASS_TYPES[PASS_IDS.indexOf('hunter')].fac, 'militia');

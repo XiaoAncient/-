@@ -112,6 +112,9 @@ function countOf(p, id) {
 const ALT_THROW = { throw_pipebomb: '土製炸彈', throw_noise: '噪音罐' }; // 1.32.1 火車模式工作台做的（跟手榴彈、誘餌娃娃同一個鍵）
 const THROW_KEYS = [['frag', 'G', '手榴彈'], ['smoke', 'F', '煙霧彈'], ['flash', 'V', '閃光彈'], ['molotov', 'X', '汽油彈'], ['decoy', 'Z', '誘餌娃娃']];
 
+// 1.38.0 搗蛋乘客做了什麼（sim/traintrouble.js 的 PRANKS 的順序）
+const PRANK_TEXT = ['把車門打開了！', '亂拉汽笛（殭屍都聽到了）', '亂扳檔位！', '拔掉了一片窗戶的木板', '偷喝了燃料', '直播太大聲，又引來一隻殭屍', '霸佔了床邊的位子，一直抱怨'];
+
 export class Hud {
   constructor(root, icons) {
     this.icons = icons;
@@ -397,10 +400,10 @@ export class Hud {
       const was = tierOf(ev.v - ev.n);
       this.toast(`${FACTIONS[ev.f].name} 好感 ${ev.n >= 0 ? '+' : '−'}${Math.abs(ev.n)}（現在 ${ev.v}${t !== was ? `，變成${TIER_NAMES[t]}` : ''}）${ev.s ? `；其他陣營各 −${ev.s}` : ''}`, ev.n >= 0 ? FACTIONS[ev.f].color : '#e07a5a', t !== was ? 5 : 3);
     } else if (ev.type === 'tgift' && FACTIONS[ev.f]) this.toast(`盟友：${AFF.gifts[FACTIONS[ev.f].id].text}`, FACTIONS[ev.f].color, 6); // 1.37.0
-    else if (ev.type === 'tpassoff') this.toast(`${name}在這一站下車：留下${PASS_TYPES[ev.pt]?.giveText ?? '謝禮'}（東西在生活車廂地上）`, '#ffd060', 5);
+    else if (ev.type === 'tpassoff') this.toast(`${name}在這一站下車：留下${PASS_TYPES[ev.pt]?.giveText ?? '謝禮'}${ev.n > PASS.ride[0] ? `（坐了 ${ev.n} 站：多給 ${Math.round(PASS.rideMul * (ev.n - PASS.ride[0]) * 100)}%）` : ''}（東西在生活車廂地上）`, '#ffd060', 5);
     else if (ev.type === 'tpassdie') this.toast(`${name}被殭屍咬死了`, '#ff7a60', 4);
     else if (ev.type === 'tpasslost') this.toast(`${name}沒上車，留在上一站了`, '#ff9a70', 4);
-    else if (ev.type === 'tpassheal') this.toast(`醫生幫大家看病：回 ${ev.n}% 生命`, '#9ad08a', 3);
+    else if (ev.type === 'tpassheal') this.toast(`乘客幫大家看病、煮東西：回 ${ev.n}% 生命`, '#9ad08a', 3);
   }
 
   handleEvents(events, world) {
@@ -568,6 +571,10 @@ export class Hud {
     }
     else if (ev.type === 'tintro') this.toast('大家都看完了：第一波快來了，準備守窗戶！', '#9ad08a', 3); // 0.93
     else if (ev.type.startsWith('tpass')) this.passEvent(ev, world); // 0.94 乘客
+    else if (ev.type === 'tprank' && PASS_TYPES[ev.pt]) this.toast(`${PASS_TYPES[ev.pt].name}${PRANK_TEXT[ev.k] ?? '在搗蛋'}`, '#ff9a70', 3.5); // 1.38.0 搗蛋乘客
+    else if (ev.type === 'ttroubleoff' && PASS_TYPES[ev.pt]) this.toast(`${PASS_TYPES[ev.pt].name}終於下車了：${PASS_TYPES[ev.pt].giveText.replace(/^沒有（|）$/g, '')}`, '#ff9a70', 5);
+    else if (ev.type === 'tsteal' && PASS_TYPES[ev.pt]) this.toast(`${PASS_TYPES[ev.pt].name}下車順手拿走了${ITEMS[ev.item]?.name ?? '一樣東西'}`, '#ff9a70', 4);
+    else if (ev.type === 'tnurse') this.toast(`護士幫${ev.id === p.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}止血、回 ${ev.n}% 生命`, '#9ad08a', 3);
     else if (ev.type === 'tmtired' && ev.id === p.id) this.toast('沒力了：揮得慢、不能重擊（停下來喘一下）', '#ff8a70', 1.8); // 0.93 火車模式的近戰
     else if (ev.type === 'tmlost' && ev.id === p.id) this.toast('被打到，蓄力散了', '#ffb070', 0.9);
     else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}${ev.mats ? `、材料 +${ev.mats}` : ''}${ev.noCard ? '' : '；每個人選一個獎勵'}`, '#9ad08a', 3); // 1.12.0 一般的戰鬥站：只拿全隊的（選卡在到站的時候）
@@ -1402,10 +1409,14 @@ export function promptText(target, world) {
     : target.hp >= target.max ? `安全門（${target.hp}/${target.max}）：好好的（人走過去自己開）`
       : `按住 E　修安全門（${target.hp}/${target.max}；每 ${CABDOOR.repair.every} 秒 ${CABDOOR.repair.parts} 個零件 +${CABDOOR.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 1.31.5
   else if (target.kind === 'tboiler') text = target.hp >= target.max ? `鍋爐（${target.hp}/${target.max}）：好好的` : `按住 E　修鍋爐（${Math.round(target.hp)}/${target.max}；每 ${BOILER.repair.every} 秒 ${BOILER.repair.parts} 個零件 +${target.add ?? BOILER.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 0.96；1.1.0 工程車頭一次修兩倍
+  else if (target.kind === 'tsit') text = `E　叫${PASS_TYPES[target.t]?.name ?? '乘客'}坐這裡`; // 1.38.0 換位子
   else if (target.kind === 'tpass') { // 0.94 火車模式的乘客
     const d = PASS_TYPES[target.t] ?? PASS_TYPES[0];
     const n = Math.max(1, target.dest - (zm?.train?.run?.station ?? 0));
-    text = target.s === 'follow' && target.lead === p?.id ? `E　叫${d.name}在這裡等（他跟著你走：你蹲他也蹲）`
+    text = d.trouble ? `${d.name}（搗蛋乘客）：趕不走，到站才會下車。${d.help}` // 1.38.0
+      : target.s === 'aboard' ? `E　叫${d.name}跟你走（換位子：走到想讓他坐的地方再按 E）　還坐 ${n} 站${d.quirk ? `；${d.quirk}` : ''}` // 1.38.0
+      : target.move && target.lead === p?.id ? `E　叫${d.name}坐在他站的地方`
+      : target.s === 'follow' && target.lead === p?.id ? `E　叫${d.name}在這裡等（他跟著你走：你蹲他也蹲）`
       : target.s === 'follow' ? `E　換你帶${d.name}走`
         : `E　帶${d.name}走：坐 ${n} 站（在車上：${d.help}；下車給：${d.giveText}）`;
   } else if (target.kind === 'thorn') { // 1.28.0 驅屍汽笛

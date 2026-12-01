@@ -1,4 +1,4 @@
-import { passengerUse } from './trainpass.js';
+import { passengerUse, passengerSit } from './trainpass.js';
 import { PLAYER, NOISE } from '../config.js';
 import { sameTeam, hasTeam } from './entity.js';
 import { ITEMS, GEAR, MEDS } from '../data/items.js';
@@ -228,6 +228,8 @@ export function updatePlayer(world, p, rawInput, dt) {
         zombieUse(world, p, t);
       } else if (t && t.kind === 'tpass') {
         passengerUse(world, p, t.id); // 0.94 火車模式的乘客：帶走、叫他等
+      } else if (t && t.kind === 'tsit') {
+        passengerSit(world, p, t.id); // 1.38.0 換位子：坐這裡
       } else if (t && t.kind.startsWith('hs')) {
         heistUse(world, p, t); // 搶劫模式：撿袋子、門禁卡、門禁門、醫療包、彈藥包
       } else if (t && (t.kind === 'trader' || t.kind === 'bench' || t.kind === 'exit')) {

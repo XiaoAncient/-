@@ -4,6 +4,8 @@
 //   東西：team 的是全隊的（燃料、木板、砲塔彈藥箱），其他的放進買的人的背包（放不下放腳邊）
 import { TRADE, ROUTE, fuelCap, TVAL, TVAL_IDS } from '../data/train.js';
 import { addMats } from './trainrun.js';
+import { passHas } from './trainpass.js';
+import { PASS } from '../data/trainpass.js';
 import { AFF, priceOf } from '../data/trainfaction.js';
 import { addAff } from './trainfaction.js';
 import { Rng } from './rng.js';
@@ -11,12 +13,20 @@ import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
 
 // 這一站的貨（zombies.js 的 trainState）：[{ k（TRADE.goods 第幾個）, left 還有幾個 }]
-export function tradeState(seed) {
+export function tradeState(seed, smuggler = false) {
   const rng = new Rng((seed + 6161) >>> 0);
   const list = [];
   TRADE.goods.forEach((g, k) => {
     if (g.always || rng.float() < (g.show ?? TRADE.show)) list.push({ k, left: rng.int(g.stock[0], g.stock[1]) }); // 1.0.0 背包：照它自己的機率
   });
+  // 1.38.0 走私販在車上：多一樣這一站本來沒有的貨（照種子：房主、加入的人一樣）
+  if (smuggler) {
+    const more = TRADE.goods.map((_, k) => k).filter((k) => !list.some((s) => s.k === k));
+    if (more.length) {
+      const k = more[rng.int(0, more.length - 1)];
+      list.push({ k, left: rng.int(TRADE.goods[k].stock[0], TRADE.goods[k].stock[1]), smug: true });
+    }
+  }
   return list;
 }
 
@@ -64,7 +74,7 @@ export function trainSell(world, id, k) {
   const n = p.inv.filter((it) => it.id === item).reduce((s, it) => s + it.n, 0);
   if (n <= 0) return false;
   p.inv = p.inv.filter((it) => it.id !== item);
-  const parts = n * TVAL[item][0];
+  const parts = Math.round(n * TVAL[item][0] * (passHas(world, 'accountant') ? PASS.accountant : 1)); // 1.38.0 帳房在車上：多兩成
   T.run.parts = (T.run.parts ?? 0) + parts;
   world.events.push({ type: 'tsell', id: p.id, k, n, parts });
   return true;

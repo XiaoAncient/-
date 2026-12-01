@@ -1,4 +1,4 @@
-import { PASS_TYPES } from '../data/trainpass.js';
+import { PASS_TYPES, PASS_IDS } from '../data/trainpass.js';
 import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
@@ -107,7 +107,7 @@ function lookOf(e, world) {
   if (e.kind !== 'npc') return `pc${colorOf(e.color, 1)}`;
   if (e.type === 'armored' && (e.vestOff || e.vest === 0)) return 'armoredBare'; // 防彈衣被打壞了
   if (e.type === 'civilian') return `civ${Math.abs(e.id) % 4}`; // 搶劫模式的平民：四種便服
-  if (e.type === 'tpass') return `civ${(e.tpass?.t ?? Math.abs(e.id)) % 4}`; // 0.94 火車模式的乘客：便服
+  if (e.type === 'tpass') return PASS_IDS[e.tpass?.t] ? `pass_${PASS_IDS[e.tpass.t]}` : 'civ0'; // 0.94 火車模式的乘客（1.38.0 每一種長得不一樣：sprites.js 的 PASS_LOOKS）
   if (e.type === 'guard' && HEIST_LAYOUTS[world?.mapId]?.officers) return 'cop'; // 0.68 警察局值班的是警察
   return e.type && e.type !== 'scav' && ENEMIES[e.type] ? e.type : 'npc';
 }

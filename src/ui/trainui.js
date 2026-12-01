@@ -6,7 +6,8 @@
 import { eventDef, optionOk, reqParts } from '../sim/trainevent.js';
 import { FACTIONS, FAC_NAME, AFF, TIER_NAMES, affOf, tierOf, tierFor, priceMul, priceOf, friendlyTo } from '../data/trainfaction.js';
 import { START_EVENT } from '../data/trainevents.js';
-import { passList, fuelMul } from '../sim/trainpass.js';
+import { passList, fuelMul, passHas } from '../sim/trainpass.js';
+import { PASS, PASS_TYPES } from '../data/trainpass.js';
 import { drawRouteMap, hitRoute, RW, RH } from '../render/routemap.js';
 import { nextChoices, nodeName, ammoCard, cardGun, winCards } from '../sim/trainrun.js';
 import { ITEMS } from '../data/items.js';
@@ -255,7 +256,7 @@ export class TrainUi {
         run: T.run, choosing: T.phase === 'route' && (!T.loot || T.loot.voteOpen), next: T.phase === 'depart' || T.phase === 'drive' ? T.next : null,
         votes: T.phase === 'route' ? votes : [], hover: this.hover, fuel: T.run.fuel, wood: T.wood, fuelMul: fuelMul(world), parts: T.run.parts ?? 0, // 0.94 乘客多燒的燃料；1.6.0 轉轍器要零件
         scout: layOf(world).cars.some((c) => c.type === 'look'), // 0.99 瞭望車廂（這一段路掛著的）
-        riders: passList(world).filter((r) => r.s === 'aboard' || r.s === 'follow').map((r) => r.dest), // 0.99.1 車上坐滿了就沒有人躲著
+        riders: passList(world).filter((r) => (r.s === 'aboard' || r.s === 'follow') && !PASS_TYPES[r.t]?.trouble).map((r) => r.dest), // 1.38.0 搗蛋乘客不算 // 0.99.1 車上坐滿了就沒有人躲著
       });
     }
     const title = showShop ? `${depotAt(here) ? '機廠' : '商人'}：${here.name}　全隊有 ${T.run.parts ?? 0} 個零件` // 0.98 機廠：加掛車廂
@@ -352,7 +353,7 @@ export class TrainUi {
     const dead = Boolean(world.player.dead);
     // 1.25.0 身上的貴重品（每一種幾個）
     const vals = TVAL_IDS.map((id, k) => [k, id, world.player.inv.filter((it) => it.id === id).reduce((s, it) => s + it.n, 0)]).filter((v) => v[2] > 0);
-    const key = JSON.stringify([T.shop, parts, dead, vals, T.run.aff ?? null]); // 1.37.0 商隊的好感度
+    const key = JSON.stringify([T.shop, parts, dead, vals, T.run.aff ?? null, passHas(world, 'accountant')]); // 1.38.0 帳房 // 1.37.0 商隊的好感度
     if (key === this.shopKey) return;
     this.shopKey = key;
     const cards = el('div', 'tu-cards');
@@ -371,7 +372,8 @@ export class TrainUi {
     const sell = el('div', 'tu-cards');
     for (const [k, id, n] of vals) {
       const b = el('button', 'tu-card team');
-      b.append(el('div', 'tu-card-name', `賣 ${ITEMS[id].name} ×${n}`), el('div', 'tu-card-desc', `全隊零件 +${n * TVAL[id][0]}（一個 ${TVAL[id][0]} 個）`));
+      const acc = passHas(world, 'accountant') ? PASS.accountant : 1; // 1.38.0 帳房在車上：多兩成
+      b.append(el('div', 'tu-card-name', `賣 ${ITEMS[id].name} ×${n}`), el('div', 'tu-card-desc', `全隊零件 +${Math.round(n * TVAL[id][0] * acc)}（一個 ${TVAL[id][0]} 個${acc > 1 ? '，帳房幫你談：多兩成' : ''}）`));
       b.disabled = dead;
       b.addEventListener('click', () => this.onSell?.(k));
       sell.append(b);

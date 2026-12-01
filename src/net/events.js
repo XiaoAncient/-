@@ -69,7 +69,12 @@ const S = {
   tpassgo: { id: 'id', by: 'id', pt: 'ptype', n: 'n', first: 'bool' },
   tpasswait: { id: 'id', by: 'id', pt: 'ptype' },
   tpasson: { id: 'id', by: 'id', pt: 'ptype', n: 'n' },
-  tpassoff: { pt: 'ptype' },
+  tpassoff: { pt: 'ptype', n: 'n' }, // 1.38.0 n：坐了幾站
+  tpsay: { id: 'id', pt: 'ptype', line: 'n', v: 'n', x: 'pos', y: 'pos' }, // 1.38.0 乘客說話（字在 data/trainpass.js：只送哪一種話、第幾句）
+  tprank: { id: 'id', pt: 'ptype', k: 'n', x: 'pos', y: 'pos' }, // 1.38.0 搗蛋乘客搞事（k：traintrouble.js 的 PRANKS）
+  ttroubleoff: { pt: 'ptype' }, // 1.38.0 搗蛋乘客下車
+  tsteal: { pt: 'ptype', item: 'item' }, // 1.38.0 乘客下車順手拿走一樣東西
+  tnurse: { id: 'id', n: 'n' }, // 1.38.0 護士幫一個人止血
   taff: { f: 'n', n: 'pts', v: 'pts', s: 'pts' }, // 1.37.0 陣營的好感度變了（f 第幾個陣營、n 加了多少、v 現在、s 拉攏教團其他陣營降了多少）
   tgift: { f: 'n' }, // 1.37.0 盟友送東西來了
   tpassdie: { id: 'id', pt: 'ptype', x: 'pos', y: 'pos' },

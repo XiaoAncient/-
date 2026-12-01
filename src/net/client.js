@@ -21,6 +21,7 @@ import { DRIVE, TTURRET } from '../data/train.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
 import { tmDecodeAct, tmDecodeHold, tmDecodeDown } from '../sim/trainmelee.js';
 import { passDecode, passDecodeList } from '../sim/trainpass.js';
+import { PASS_IDS } from '../data/trainpass.js';
 import { ROUTE } from '../data/train.js';
 import { cleanEvents } from './events.js';
 import { papLevel } from '../sim/stats.js';
@@ -577,6 +578,7 @@ function applyZombies(world, z) {
     }
     // 0.94 乘客（車上、跟著人、在等的）
     T.pass = passDecodeList(z.tn[17]);
+    T.run.dispatch = T.pass.some((r) => r.s === 'aboard' && PASS_IDS[r.t] === 'dispatcher'); // 1.38.0 調度員：轉轍器便宜一半
     // 0.96 鍋爐的血量
     const uv = z.tn[19]; // 0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級
     if (Array.isArray(uv)) {

@@ -125,7 +125,7 @@ test('機廠買車廂：k 不是整數、奇怪的值不理（不會出錯）；
   assert.ok(XCAR.max >= 1);
 });
 
-test('偵察：車上坐滿了（兩個乘客到那一站還沒下車）就沒有人躲著；有一個先下車就照舊', () => {
+test('偵察：車上坐滿了（1.38.0：四個乘客到那一站還沒下車）就沒有人躲著；有一個先下車就照舊', () => {
   let found = null;
   for (let seed = 1; seed < 300 && !found; seed++) {
     const run = newRun(seed);
@@ -134,11 +134,11 @@ test('偵察：車上坐滿了（兩個乘客到那一站還沒下車）就沒�
   }
   assert.ok(found);
   const { run, i } = found;
-  assert.equal(scoutAt(run, 1, i, [5, 6]).pass, false, '兩個都還沒下車：坐滿了');
-  assert.equal(scoutAt(run, 1, i, [run.station + 1, 6]).pass, true, '一個在那一站下車：有空位');
+  assert.equal(scoutAt(run, 1, i, [5, 6, 6, 7]).pass, false, '四個都還沒下車：坐滿了');
+  assert.equal(scoutAt(run, 1, i, [run.station + 1, 6, 6, 7]).pass, true, '一個在那一站下車：有空位');
   assert.equal(scoutAt(run, 1, i, [6]).pass, true, '只有一個');
   // 真的到站：坐滿了就沒有人躲著（跟偵察一樣）
-  const at = { ...run, col: 1, node: i, path: [0, i], station: 1, mist: -2, pass: [{ t: 0, dest: 5 }, { t: 1, dest: 6 }] };
+  const at = { ...run, col: 1, node: i, path: [0, i], station: 1, mist: -2, pass: [{ t: 0, dest: 5 }, { t: 1, dest: 6 }, { t: 2, dest: 6 }, { t: 3, dest: 7 }] };
   const v = worldOf(at);
   assert.equal(v.entities.some((e) => e.tpass && e.tpass.s === 'hide'), false);
 });

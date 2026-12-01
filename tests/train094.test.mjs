@@ -59,15 +59,16 @@ function freeNear(w, x, y) {
 const living = (w) => w.entities.filter((e) => e.tpass && !e.dead);
 
 test('資料：八種乘客；下車給的東西都認得；在車上的幫忙、報酬都有寫', () => {
-  assert.equal(PASS_TYPES.length, 8);
-  assert.deepEqual(PASS_IDS, ['doctor', 'tech', 'hunter', 'veteran', 'smith', 'stoker', 'child', 'granny']);
+  // 1.38.0：14 種一般的＋4 種搗蛋的（新的加在後面：連線送的是第幾個）
+  assert.equal(PASS_TYPES.length, 18);
+  assert.deepEqual(PASS_IDS.slice(0, 8), ['doctor', 'tech', 'hunter', 'veteran', 'smith', 'stoker', 'child', 'granny']);
   for (const t of PASS_TYPES) {
     assert.ok(t.name && t.help && t.giveText, t.id);
     for (const [id] of t.give.items ?? []) assert.ok(ITEMS[id], id);
     for (const id of t.give.melee ?? []) assert.ok(MELEE[id], id);
   }
   for (const [id] of PASS.rare) assert.ok(id === 'bigammo' || ITEMS[id], id);
-  assert.equal(PASS.max, 2);
+  assert.equal(PASS.max, 4); // 1.38.0（2026-11-26 使用者：2 → 4）
   assert.equal(PASS.fuel, 0.2);
 });
 
@@ -92,14 +93,14 @@ test('躲著的人：車站、搜刮站大約一半（1.31.4 之前三成）；�
   }
   assert.ok(n >= 40, `試了 ${n} 站`);
   assert.ok(has / n > PASS.chance - 0.2 && has / n < PASS.chance + 0.15, `${has}/${n} 站有人躲著`);
-  // 車上已經 2 個：不會再有人躲著
+  // 車上已經坐滿（1.38.0：4 個）：不會再有人躲著
   for (let s = 1, k = 0; k < 40 && s < 4000; s++, k++) {
     const run = stationRun('loot', s);
     s = run.seed;
-    run.pass = [{ t: 0, dest: 9 }, { t: 1, dest: 9 }];
+    run.pass = [{ t: 0, dest: 9 }, { t: 1, dest: 9 }, { t: 2, dest: 9 }, { t: 3, dest: 9 }];
     const w = world(run);
     assert.equal(living(w).filter((e) => e.tpass.s === 'hide').length, 0);
-    assert.equal(living(w).filter((e) => e.tpass.s === 'aboard').length, 2, '車上的坐回位子');
+    assert.equal(living(w).filter((e) => e.tpass.s === 'aboard').length, 4, '車上的坐回位子');
   }
 });
 
@@ -153,17 +154,19 @@ test('按 E：帶他走（跟著你走，靠近就停）；你蹲他也蹲（蹲
   assert.ok(ev.some((q) => q.type === 'tpasswait'));
 });
 
-test('車上最多 2 個（跟著人走的也算）', () => {
+test('車上最多 4 個（跟著人走的也算；1.38.0：2 → 4）', () => {
   const run = stationRun('loot');
   const w = world(run);
   const a = w.players[0];
   for (const e of living(w)) e.dead = true;
   spawnPassenger(w, { t: 0, dest: 9 }, 15.5, TOP + 2.5, 'aboard');
+  spawnPassenger(w, { t: 3, dest: 9 }, 13.5, TOP + 2.5, 'aboard');
+  spawnPassenger(w, { t: 4, dest: 9 }, 12.5, TOP + 2.5, 'aboard');
   spawnPassenger(w, { t: 1, dest: 9 }, a.x + 1, a.y, 'follow');
   const e = spawnPassenger(w, { t: 2, dest: 9 }, a.x - 1, a.y, 'hide');
   passengerUse(w, a, e.id);
   assert.equal(e.tpass.s, 'hide');
-  assert.ok(w.events.some((ev) => ev.type === 'notice' && /最多 2 個/.test(ev.text)));
+  assert.ok(w.events.some((ev) => ev.type === 'notice' && /最多 4 個/.test(ev.text)));
 });
 
 test('帶回車上：走進車廂就算接到（坐到位子上）；開車的時候還沒上車的留在這一站', () => {
@@ -189,7 +192,7 @@ test('帶回車上：走進車廂就算接到（坐到位子上）；開車的�
   passengerUse(w, b, f.id);
   w.zm.train.next = nextChoices(w.zm.train.run)[0].node;
   const next = nextWorldRun(w);
-  assert.deepEqual(next.pass, [{ t: tidx('hunter'), dest: run.station + 1 }], '在車上的跟著火車走');
+  assert.deepEqual(next.pass.map(({ t, dest }) => ({ t, dest })), [{ t: tidx('hunter'), dest: run.station + 1 }], '在車上的跟著火車走（1.38.0 也記得上車的站、位子）');
   assert.deepEqual(next.passLost, [tidx('child')], '還沒上車的留在這一站');
   // 開車的世界：坐在位子上；一開始說一聲誰留在上一站
   const d = createWorld(stationSeed(next), null, { map: TRAIN_MAP, players: 2, run: next });
@@ -333,7 +336,7 @@ test('獵人打車上的殭屍、退伍軍人拿刀砍爬進來的；殭屍貼�
   assert.ok(ev.some((q) => q.type === 'swing' && q.id === vet.id), '退伍軍人揮刀');
   // 咬：貼著乘客的殭屍（沒暈）
   const r = stationRun('fight');
-  r.pass = [{ t: tidx('child'), dest: 9 }];
+  r.pass = [{ t: tidx('granny'), dest: 9 }]; // 1.38.0 小孩看到殭屍會躲開；老奶奶跑不動
   const v = world(r);
   for (const e of v.entities) if (e.horde) e.despawn = true;
   const kid = living(v)[0];
@@ -361,11 +364,11 @@ test('連線：乘客的狀態送得到（不是殭屍）；火車上的乘客�
   const w = world(run);
   const e = spawnPassenger(w, { t: tidx('smith'), dest: 4 }, 15.5, TOP + 2.5, 'aboard');
   const o = encodeEntity(e, w.time);
-  assert.deepEqual(o.tp, [tidx('smith'), 3, -1, 4]);
-  assert.deepEqual(passDecode(passEncode(e)), { t: tidx('smith'), s: 'aboard', lead: -1, dest: 4 });
+  assert.deepEqual(o.tp, [tidx('smith'), 3, -1, 4, 0]); // 1.38.0 最後一個：換位子中
+  assert.deepEqual(passDecode(passEncode(e)), { t: tidx('smith'), s: 'aboard', lead: -1, dest: 4, move: false });
   assert.equal(passDecode([99, 99, 'x', -5]).t, 0, '壞掉的：當成第一種');
   assert.deepEqual(passDecodeList(passEncodeList(w)).map((r) => r.s), living(w).filter((x) => x.tpass.s !== 'hide').map((x) => x.tpass.s));
-  assert.deepEqual(cleanPass([{ t: 1, dest: 3 }, { t: 99, dest: 3 }, { t: 2, dest: 'x' }, { t: 0, dest: 5 }]), [{ t: 1, dest: 3 }]);
+  assert.deepEqual(cleanPass([{ t: 1, dest: 3 }, { t: 99, dest: 3 }, { t: 2, dest: 'x' }, { t: 0, dest: 5 }]), [{ t: 1, dest: 3 }, { t: 0, dest: 5 }]); // 1.38.0 最多 4 個
   const c = cleanRun({ ...publicRun({ ...run, pass: [{ t: 2, dest: 4 }] }) });
   assert.deepEqual(c.pass, [{ t: 2, dest: 4 }]);
   const evs = cleanEvents([{ type: 'tpassgo', id: 5, by: 2, pt: 3, n: 2, first: true }, { type: 'tpasson', id: 5, by: 2, pt: 99, n: 1 }], 100, 100);
@@ -408,7 +411,7 @@ test('連線：乘客的狀態送得到（不是殭屍）；火車上的乘客�
   assert.ok(mq, '加入的人看得到');
   assert.equal(mq.type, 'tpass');
   assert.equal(mq.horde, false, '不是殭屍');
-  assert.deepEqual(mq.tpass, { t: tidx('granny'), s: 'hide', lead: -1, dest: q.tpass.dest });
+  assert.deepEqual(mq.tpass, { t: tidx('granny'), s: 'hide', lead: -1, dest: q.tpass.dest, move: false }); // 1.38.0 move：換位子中
   const me = mir.world.player;
   me.angle = 0;
   assert.equal(findInteractable(mir.world, me)?.kind, 'tpass', '面前按 E：乘客');

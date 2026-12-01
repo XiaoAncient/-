@@ -18,7 +18,7 @@ import { trainTurret } from './trainbuild.js';
 import { turretLevel, TURRET, FLAME } from './zombies.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { placeTrainTurret } from './trainbuild.js';
-import { spawnPassenger } from './trainpass.js';
+import { addAboard, seatsLeft, freePassType } from './trainpass.js';
 import { OT_TRAIN } from '../data/overtime.js';
 import { friendlyTo, priceMul } from '../data/trainfaction.js';
 import { addAff } from './trainfaction.js';
@@ -302,13 +302,10 @@ export function applyFx(world, fx) {
     else if (k === 'item') for (const p of live) giveItem(world, p, v, n ?? 1); // 0.95：第三個數字是幾個
     else if (k === 'turret') placeTrainTurret(world, { lv: v, ammo: TTURRET.box }); // 0.95 出發獎勵：平車上的砲塔（已經有就不放）
     else if (k === 'passenger') { // 0.95 出發獎勵：車上多一個乘客（坐 n 站）；1.19.0 沒寫種類：車上沒有的隨機一種（坐滿了：零件 +10）
-      const onboard = new Set(world.entities.filter((o) => o.tpass && !o.dead).map((o) => o.tpass.t));
-      const free = PASS_IDS.map((_, i) => i).filter((i) => !onboard.has(i));
-      const t = v ? PASS_IDS.indexOf(v) : free.length ? free[world.zm.rng.int(0, free.length - 1)] : -1;
-      const taken = new Set(world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s === 'aboard').map((o) => o.tpass.seat));
-      const seat = PASS.seats.findIndex((_, i) => !taken.has(i));
-      if (!v && (t < 0 || seat < 0)) run.parts = (run.parts ?? 0) + 10;
-      if (t >= 0 && seat >= 0) spawnPassenger(world, { t, dest: Math.min(run.station + (ROUTE.cols - 1 - run.col), run.station + (n ?? 2)) }, PASS.seats[seat].x, PASS.seats[seat].y, 'aboard').tpass.seat = seat;
+      // 1.38.0 不會是搗蛋乘客；位子照 assignSeat（司爐去駕駛室…）
+      const t = v ? PASS_IDS.indexOf(v) : freePassType(world, world.zm.rng);
+      if (t < 0 || seatsLeft(world) <= 0) run.parts = (run.parts ?? 0) + 10;
+      else addAboard(world, { t, dest: Math.min(run.station + (ROUTE.cols - 1 - run.col), run.station + (n ?? 2)), from: run.station });
     }
   }
 }
