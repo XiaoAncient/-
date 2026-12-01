@@ -93,7 +93,7 @@ export class CraftUi {
     if (!this.open) return;
     const T = world.zm?.train;
     const p = world.player;
-    if (!T || !p || p.dead || p.downed || !nearBench(p)) {
+    if (!T || !p || p.dead || p.downed || !nearBench(p, world)) { // 1.36.1 審查：沒傳 world 只認得生活車廂那一台（工作車廂的打開下一步就關掉）
       this.close();
       return;
     }

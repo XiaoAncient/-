@@ -708,7 +708,7 @@ export class Sound {
       else if (ev.type === 'zpickup') this.pickupJingle(ev.kind);
       else if (ev.type === 'zdog') this.dogSpawn(world, ev, p);
       else if (ev.type === 'zspit') this.spitHork(world, ev, p);
-      else if (ev.type === 'zacid') this.hiss(world, { x: ev.tx, y: ev.ty }, p); // 1.35.0 腐蝕液融木板：滋滋的聲音
+      else if (ev.type === 'zacidw') this.hiss(world, { x: ev.tx, y: ev.ty }, p); // 1.35.0 腐蝕液融木板：滋滋的聲音
       else if (ev.type === 'zleap') this.leapCrouch(world, ev, p);
       else if (ev.type === 'zboss') this.bossArrive(world, ev, p);
       else if (ev.type === 'zbossDown') this.bossDown();

@@ -2172,7 +2172,8 @@ function acidSpit(world, e, def, w, d, dt) {
   e.acidT = -A.cd;
   e.acidCharge = false;
   world.map.setBlock(w.x, w.y, B.BOARDS_0 + n - 1);
-  world.events.push({ type: 'zacid', x: e.x, y: e.y, tx: w.x + 0.5, ty: w.y + 0.5 });
+  e.prog = { x: e.x, y: e.y, t: world.time }; // 1.36.1 審查：吐掉一片算有進展（stuckCheck：站著吐 25 秒會被當成卡住換掉）
+  world.events.push({ type: 'zacidw', x: e.x, y: e.y, tx: w.x + 0.5, ty: w.y + 0.5 }); // 1.36.1 審查：之前叫 zacid，跟吐酸屍的撞名（加入的人收不到 tx、ty，吐酸屍沒聲音）
   world.events.push({ type: 'zboard', x: w.x + 0.5, y: w.y + 0.5, n: n - 1 });
   emitNoise(world, w.x + 0.5, w.y + 0.5, 14, 'impact', e.id);
   return true;

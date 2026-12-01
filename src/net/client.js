@@ -605,7 +605,7 @@ function applyZombies(world, z) {
     const rk = Array.isArray(rv) ? RAID_KINDS[int(rv[0], -1)] : undefined;
     T.raid = rk ? { k: rk, left: Math.max(0, Math.min(20, int(rv[1], 0))), n: Math.max(0, Math.min(20, int(rv[2], 0))), on: rv[3] === 1, mix: rv[4] === 1 } : null; // 1.20.0 mix
     if (rk && rv[5] === 1) T.exit = true; // 1.20.1 審查：事件站打完人類敵人，車門打開了（開車要等大家上車）
-    if (Array.isArray(z.tn[23])) T.run.lups = cleanLups(z.tn[23].slice(0, 8).map((i) => LOCO_UP_IDS[int(i, -1)])); // 1.7.0 車頭升級
+    if (Array.isArray(z.tn[23])) T.run.lups = cleanLups(z.tn[23].slice(0, LOCO_UP_IDS.length).map((i) => LOCO_UP_IDS[int(i, -1)])); // 1.7.0 車頭升級
     // 1.4.0 第幾段、路線圖上的位置（換段的時候改；照 cleanRun 檢查）
     const sg = z.tn[22];
     if (Array.isArray(sg) && (sg[0] !== T.run.seg || sg[1] !== T.run.col || sg[2] !== T.run.node)) {

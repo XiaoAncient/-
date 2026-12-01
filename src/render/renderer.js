@@ -745,7 +745,7 @@ export class Renderer {
     if (world.hs) this.drawHeistShade(ox, oy); // 0.74 搶劫模式的暗處、保全的手電筒
     this.drawDarkness(vis, px, py, pa, half, range, ox, oy);
     if (this.trainArt?.ground) this.drawTrainSmoke(ox, oy, frameDt); // 0.78 火車模式開車：車頭的煙往後飄（在天上：黑暗蓋不住）
-    if (this.trainArt?.ground) this.drawRoofWalkers(ox, oy); // 1.10.0 車頂的殭屍
+    if (world.zm?.train) this.drawRoofWalkers(ox, oy); // 1.10.0 車頂的殭屍（1.36.1 審查：停在站上的水鬼也畫；之前只有開車的時候）
     ctx.drawImage(this.dark, 0, 0);
     if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, true); // 1.16.0 眼尖：空的箱子的叉（黑暗蓋不住：遠遠就看得出來）
     const viewer = world.viewer ?? p;

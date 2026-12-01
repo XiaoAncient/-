@@ -54,14 +54,16 @@ test('腐蝕屍：停在幾格外對著窗戶吐，一口融掉一片木板（�
   const n1 = boardsAt(w.map.getBlock(win.x, win.y));
   assert.equal(n1, n0 - 1, '一口融掉一片');
   assert.ok(Math.abs(e.y - y0) < 0.5, '站著吐，沒有走過去');
-  assert.ok(w.events.some((q) => q.type === 'zacid'));
+  assert.ok(w.events.some((q) => q.type === 'zacidw'));
   for (let i = 0; i < SIM_HZ * 2; i++) stepWorldMulti(w, idle(w));
   assert.equal(boardsAt(w.map.getBlock(win.x, win.y)), n1, '冷卻：3.5 秒才吐下一口');
   // 木板沒了：走過來爬
   w.map.setBlock(win.x, win.y, w.map.getBlock(win.x, win.y) - boardsAt(w.map.getBlock(win.x, win.y)));
   for (let i = 0; i < SIM_HZ * 3; i++) stepWorldMulti(w, idle(w));
   assert.ok(Math.hypot(e.x - win.ax, e.y - win.ay) < 1 || e.zstate === 'climb' || e.zstate === 'in', '走過來了');
-  assert.equal(cleanEvents([{ type: 'zacid', x: 1, y: 2, tx: 3, ty: 4 }], 100, 100).length, 1);
+  const ce = cleanEvents([{ type: 'zacidw', x: 1, y: 2, tx: 3, ty: 4 }], 100, 100);
+  assert.equal(ce.length, 1);
+  assert.equal(ce[0].tx, 3, '加入的人收得到吐到哪一扇窗（1.36.1 審查）');
 });
 
 test('防暴屍：正面打來的子彈只剩兩成（不會爆頭、不會秒殺）；霰彈、穿甲彈、從後面打照常', () => {

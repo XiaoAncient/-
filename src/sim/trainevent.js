@@ -6,7 +6,7 @@ import { fuelCap } from '../data/train.js'; // 1.7.0 煤水車擴充
 import { TRAIN_EVENTS, START_EVENT, START_BONUS } from '../data/trainevents.js';
 import { TM, ROUTE, TTURRET } from '../data/train.js';
 import { pendingRaid } from './trainraid.js';
-import { CULT, boilerMax, trainDoors, layOf } from '../data/train.js';
+import { CULT, boilerMax, boilerUps, trainDoors, layOf } from '../data/train.js';
 import { boardsAt } from './tiles.js';
 import { B } from './tiles.js';
 import { PASS, PASS_IDS } from '../data/trainpass.js';
@@ -207,6 +207,7 @@ function swapCar(world) {
       run.winLv[i] = s[1] === 'armor' ? DEPOT.win.tear.length - 1 : 0;
     }
   }
+  run.fuel = Math.min(run.fuel ?? 0, fuelCap(run)); // 1.36.1 審查：換掉油罐車廂，燃料不能超過新的上限
   world.events.push({ type: 'tswap', a: CAR_IDS.indexOf(from), b: CAR_IDS.indexOf(s[1]) });
 }
 
@@ -273,7 +274,7 @@ export function applyFx(world, fx) {
     else if (k === 'car') addCar(world); // 1.23.0
     else if (k === 'turretUp') turretUp(world);
     else if (k === 'boilerUp') {
-      if ((run.boilerUp ?? 0) < DEPOT.boiler.max) {
+      if ((run.boilerUp ?? 0) < boilerUps(run)) { // 1.36.1 審查：第三段可以加固 5 次（跟機廠的一樣）
         run.boilerUp = (run.boilerUp ?? 0) + 1;
         run.boiler = Math.min(boilerMax(run), (run.boiler ?? 0) + DEPOT.boiler.hp); // 跟機廠的一樣
       } else run.boiler = boilerMax(run); // 1.23.1 審查：加固滿了就是修好

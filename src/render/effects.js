@@ -180,7 +180,7 @@ export class Effects {
         case 'tsplash': // 1.36.0 水花（掉進河裡、水鬼從海裡爬上來；原本只有聲音）
           this.burst(ev.x, ev.y, 12, [170, 214, 240], 3, 0.5);
           break;
-        case 'zacid': // 1.35.0 腐蝕屍吐窗戶：一團黃綠色的液體濺在窗戶上
+        case 'zacidw': // 1.35.0 腐蝕屍吐窗戶：一團黃綠色的液體濺在窗戶上
           this.burst(ev.tx, ev.ty, 14, [180, 240, 70], 3, 0.6);
           this.burst((ev.x + ev.tx) / 2, (ev.y + ev.ty) / 2, 5, [150, 210, 60], 2, 0.3);
           break;

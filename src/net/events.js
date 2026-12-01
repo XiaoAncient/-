@@ -133,8 +133,8 @@ const S = {
   zdrop: { kind: 'drop', x: 'pos', y: 'pos', quiet: 'bool' }, // 1.12.0 quiet：火車模式打死殭屍掉的（小聲）
   zpickup: { kind: 'drop', by: 'id' },
   zspit: { id: 'id', x: 'pos', y: 'pos' },
-  zacid: { x: 'pos', y: 'pos', tx: 'pos', ty: 'pos' }, // 1.35.0 腐蝕屍吐窗戶（從哪裡吐到哪一扇窗）
   zacid: { x: 'pos', y: 'pos' },
+  zacidw: { x: 'pos', y: 'pos', tx: 'pos', ty: 'pos' }, // 1.35.0 腐蝕屍吐窗戶（從哪裡吐到哪一扇窗；1.36.1 審查：之前叫 zacid，跟吐酸屍的撞名）
   zscream: { id: 'id', x: 'pos', y: 'pos' },
   zdog: { x: 'pos', y: 'pos' },
   zroundEnd: { round: 'n', sp: 'spKind', train: 'bool', last: 'bool' }, // sp：剛結束的是哪一種特殊回合　last：火車模式這一站的最後一波（守住了）

@@ -1391,7 +1391,7 @@ export function promptText(target, world) {
   else if (target.kind === 'hsfix') text = '按住 E　修好砲塔';
   // 殭屍模式
   else if (target.kind === 'twinup') text = target.lv >= DEPOT.win.tear.length - 1 ? winxPrompt(target) : `E　窗戶升級成${DEPOT.win.names[target.lv + 1]}（${target.steel ? `鐵板 ${target.steel} 片（全隊有 ${target.has ?? 0} 片）＋` : ''}${target.cost} 個零件，全隊有 ${target.parts} 個）：殭屍拆得慢 ${DEPOT.win.tear[target.lv + 1]} 倍`; // 0.97 機廠；1.25.0 鋼板要鐵板
-  else if (target.kind === 'tboilup') text = target.lv >= (target.cap ?? DEPOT.boiler.max) ? `鍋爐已經加固到最好了（${target.max}${target.lv < DEPOT.boiler.max + DEPOT.boiler.more ? '；第三段的機廠可以再加固兩次' : ''}）` : `E　加固鍋爐（${target.cost} 個零件，全隊有 ${target.parts} 個）：最大血量 +${DEPOT.boiler.hp}（第 ${target.lv + 1}/${DEPOT.boiler.max} 次）`;
+  else if (target.kind === 'tboilup') text = target.lv >= (target.cap ?? DEPOT.boiler.max) ? `鍋爐已經加固到最好了（${target.max}${target.lv < DEPOT.boiler.max + DEPOT.boiler.more ? '；第三段的機廠可以再加固兩次' : ''}）` : `E　加固鍋爐（${target.cost} 個零件，全隊有 ${target.parts} 個）：最大血量 +${DEPOT.boiler.hp}（第 ${target.lv + 1}/${target.cap ?? DEPOT.boiler.max} 次）`; // 1.36.1 審查：第三段 5 次
   else if (target.kind === 'tcabdoor') text = target.hp <= 0 ? `B　在鍋爐房前面裝安全門（${target.cost} 個零件，全隊有 ${target.parts} 個）：人走過去自己開，殭屍要先打爛它`
     : target.hp >= target.max ? `安全門（${target.hp}/${target.max}）：好好的（人走過去自己開）`
       : `按住 E　修安全門（${target.hp}/${target.max}；每 ${CABDOOR.repair.every} 秒 ${CABDOOR.repair.parts} 個零件 +${CABDOOR.repair.hp}，全隊還有 ${target.parts} 個零件）`; // 1.31.5
