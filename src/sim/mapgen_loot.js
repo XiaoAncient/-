@@ -17,7 +17,7 @@ import { stationBase, buildTrain, trainWindows } from './mapgen_train.js';
 
 export const KIND = { crate: B.CRATE, cabinet: B.CABINET, medbox: B.MEDBOX, gunbox: B.GUNBOX, toolbox: B.TOOLBOX, coalpile: B.COALPILE, cargo: B.CRATE }; // 1.29.0 cargo：殘骸的貨物箱
 // 煤堆用 B.WALL（擋視線、擋子彈；B.ROCK 會被畫成石頭）。實心的擺設（擋視線、擋子彈）：貨車、貨櫃、運煤車、裝煤塔、廢鐵堆、警衛亭；家具看得穿
-const SOLID_PROPS = new Set(['truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs', 'locowreck', 'bogie', 'car', 'bus', 'boat', 'ferry', 'freighter', 'hull']); // 1.31.0 船 // 1.30.0 停著的車、公車 // 1.29.0 翻倒的車頭、轉向架 // logs：0.92 貯木站的原木堆
+const SOLID_PROPS = new Set(['wreckcar', 'pole', 'truck', 'ship', 'hopper', 'tower', 'scrap', 'booth', 'logs', 'locowreck', 'bogie', 'car', 'bus', 'boat', 'ferry', 'freighter', 'hull']); // 1.31.0 船 // 1.30.0 停著的車、公車 // 1.29.0 翻倒的車頭、轉向架 // logs：0.92 貯木站的原木堆
 
 // 這一站是哪一種搜刮站
 // 1.30.0 seg：第幾段（每一段有自己的搜刮站；第一段的跟以前一樣）
@@ -37,19 +37,19 @@ export function generateLootStation(seed, lay = LAY0, wreck = false, seg = 1) {
   return siteMap(seed, LOOT_MAP.w, LOOT_MAP.h, site.id, (ctx) => {
     for (const [x, y, k] of LOOT_PLATFORM) addBox(ctx, x, y, k);
     SITES[site.id](ctx);
-  }, { lay });
+  }, { lay, dress: wreck ? 1 : seg }); // 1.40.0 照第幾段佈置（殘骸在野外：不佈置）
 }
 
 // 0.92 搜刮站、車站共用：W × H 的地圖，車站、月台、火車的位置跟每一站一樣；fill(ctx) 擺房子、箱子
 //   door：生活車廂下面的門一開始就有（搜刮站）；車站要等守住了才打開（mapgen_stations.js）　extra：放進 gen.loot 的其他東西
-export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay = LAY0 } = {}) {
+export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay = LAY0, dress = 1 } = {}) {
   W = Math.max(W, lay.w); // 0.98 加掛了車廂：小站不夠寬就往右加寬（房子的位置不變）
   const map = new GameMap(W, H);
   stationBase(map, seed);
   buildTrain(map, lay);
   if (door) for (const d of trainDoors(lay)) map.setBlock(d.x, d.y, B.DOOR); // 1.31.5 每一節車廂上下各一扇
   const rng = new Rng((seed + 5503) >>> 0);
-  const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [], traps: [], sea: [] }; // 1.29.0 traps：殘骸躲著殭屍的車廂；1.31.0 sea：海
+  const L = { site: siteId, ...extra, buildings: [], boxes: [], props: [], roads: [], fences: [], yards: [], rails: [], piles: [], gardens: [], crane: null, doors: [], traps: [], sea: [], decor: [] }; // 1.40.0 decor：只畫不擋路的細節 // 1.29.0 traps：殘骸躲著殭屍的車廂；1.31.0 sea：海
   // 已經用掉的地方：車站、月台、火車、鐵軌（整排）、水塔
   const used = new Uint8Array(W * H);
   const take = (x0, y0, x1, y1) => {
@@ -65,6 +65,9 @@ export function siteMap(seed, W, H, siteId, fill, { door = true, extra = {}, lay
   };
   const ctx = { map, L, rng, take, free, W, H };
   fill(ctx);
+  // 1.40.0 後兩段的佈置（另外的亂數：原本的擺設不會變）
+  if (dress === 2) dressCity({ ...ctx, rng: new Rng((seed + 5611) >>> 0) });
+  if (dress === 3) dressHarbor({ ...ctx, rng: new Rng((seed + 5613) >>> 0) });
   const s = TRAIN_SPAWNS[0];
   const R = STATION.roof;
   return {
@@ -143,6 +146,117 @@ export function shop(ctx, x0, y0, w, h, side, kind) {
   }
   return room;
 }
+// ---------- 1.40.0 後兩段的佈置（第 12 批的第一步，2026-11-26 使用者：市區、海港的地圖做細） ----------
+//   市區：柏油路的人孔蓋、路邊的垃圾、廢車（實心）、電線桿（實心）和電線、店面的招牌（標線在 render/trainart.js 照柏油路畫）
+//   海港：岸邊、碼頭的繫船柱、地上的油漬（貨櫃編號、水面反光在 render/trainart.js）
+//   L.decor：[種類, x, y, …]（格子；只畫、不擋路）　實心的照 prop() 放在空地（旁邊留一格：不會擋住門、路）
+const openAt = (ctx, x, y) => ctx.map.inBounds(x, y) && ctx.map.getBlock(x, y) === B.NONE && y > TOP + 7;
+// 電線桿：立在路面最外側那一排（路夠寬，佔一格不擋路）；旁邊一格內有門就不放（不擋店門）
+function freePole(ctx, x, y) {
+  if (!openAt(ctx, x, y) || (x >= 17 && x <= 25)) return false;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const b = ctx.map.getBlock(x + dx, y + dy);
+      if (b === B.DOOR || b === B.DOOR_OPEN || b === B.LOCKED) return false;
+    }
+  }
+  return true;
+}
+function freeSolid(ctx, x, y, w, h) {
+  if (!ctx.free(x - 1, y - 1, x + w, y + h)) return false;
+  for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) if (!openAt(ctx, xx, yy)) return false;
+  return !(x + w >= 17 && x <= 25); // 通往車門的那條路（x 19～23）不擋
+}
+function dressCity(ctx) {
+  const { L, rng, W, H } = ctx;
+  const asphalt = L.roads.filter((R) => R.mat === 'asphalt');
+  // 人孔蓋：柏油路上，每十幾格一個
+  for (const R of asphalt) {
+    const vert = R.y1 - R.y0 > R.x1 - R.x0;
+    const len = vert ? R.y1 - R.y0 : R.x1 - R.x0;
+    for (let k = rng.int(3, 8); k < len; k += rng.int(10, 16)) {
+      const x = vert ? R.x0 + rng.int(0, R.x1 - R.x0) : R.x0 + k;
+      const y = vert ? R.y0 + k : R.y0 + rng.int(0, R.y1 - R.y0);
+      L.decor.push(['manhole', x + 0.5, y + 0.5]);
+    }
+  }
+  // 垃圾：一袋一袋的、散掉的紙（貼著房子比較多）
+  for (let k = 0, n = rng.int(10, 18), tries = 0; k < n && tries < 400; tries++) {
+    const x = rng.int(2, W - 3);
+    const y = rng.int(TOP + 8, H - 3);
+    if (!openAt(ctx, x, y)) continue;
+    const wall = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => ctx.map.getBlock(x + dx, y + dy) === B.WALL);
+    if (!wall && rng.float() < 0.6) continue;
+    L.decor.push(['trash', x + rng.range(0.2, 0.8), y + rng.range(0.2, 0.8), rng.int(0, 3)]);
+    k++;
+  }
+  // 廢車：燒過、生鏽的（實心）
+  for (let k = 0, n = rng.int(1, 3), tries = 0; k < n && tries < 200; tries++) {
+    const flip = rng.float() < 0.5;
+    const w = flip ? 2 : 3;
+    const h = flip ? 3 : 2;
+    const x = rng.int(2, W - 2 - w);
+    const y = rng.int(TOP + 9, H - 3 - h);
+    if (!freeSolid(ctx, x, y, w, h)) continue;
+    prop(ctx, 'wreckcar', x, y, w, h, rng.int(0, 3) + (flip ? 4 : 0));
+    ctx.take(x, y, x + w - 1, y + h - 1);
+    k++;
+  }
+  // 電線桿：沿著柏油路（通往車門的那條以外；路面最外側那一排，兩邊都試；路要 4 格寬以上），每 8 格一根，中間拉電線
+  const roads = asphalt.filter((R) => !(R.x0 >= 17 && R.x1 <= 25) && Math.min(R.x1 - R.x0, R.y1 - R.y0) >= 3).sort((a, b) => Math.max(b.x1 - b.x0, b.y1 - b.y0) - Math.max(a.x1 - a.x0, a.y1 - a.y0));
+  for (const R of roads.slice(0, 2)) {
+    const vert = R.y1 - R.y0 > R.x1 - R.x0;
+    for (const side of [1, -1]) {
+      let last = null;
+      let n = 0;
+      for (let k = 2; k <= (vert ? R.y1 - R.y0 : R.x1 - R.x0); k += 8) {
+        const x = vert ? (side > 0 ? R.x1 : R.x0) : R.x0 + k;
+        const y = vert ? R.y0 + k : side > 0 ? R.y1 : R.y0;
+        if (!freePole(ctx, x, y)) {
+          last = null;
+          continue;
+        }
+        prop(ctx, 'pole', x, y, 1, 1, 0);
+        ctx.take(x, y, x, y);
+        if (last) L.decor.push(['wire', last.x + 0.5, last.y + 0.3, x + 0.5, y + 0.3]);
+        last = { x, y };
+        n++;
+      }
+      if (n >= 2) break; // 一條路拉一邊就好
+    }
+  }
+  // 招牌：水泥、磚造的房子（店面）的牆外面（掛在牆上、伸出來一點：牆是另外畫在上面的，所以畫在牆外那一格）
+  for (const S of L.buildings) {
+    if (S.mat !== 'brick' && S.mat !== 'concrete') continue;
+    if (S.x1 - S.x0 < 4 || rng.float() < 0.25) continue;
+    const w = Math.min(4, S.x1 - S.x0 - 2);
+    const x = S.x0 + 1 + rng.int(0, S.x1 - S.x0 - 1 - w);
+    const north = rng.float() < 0.5;
+    const y = north ? S.y0 - 1 : S.y1 + 1;
+    let ok = y > TOP + 7;
+    for (let xx = x; xx < x + w && ok; xx++) if (ctx.map.getBlock(xx, y) !== B.NONE) ok = false;
+    if (ok) L.decor.push(['sign', x, y, w, rng.int(0, 5), north ? 1 : -1]);
+  }
+}
+function dressHarbor(ctx) {
+  const { L, rng, W, H } = ctx;
+  // 繫船柱：岸邊（海的上面那一排）每 5、6 格一根；碼頭的木棧道兩邊
+  for (const S of L.sea) {
+    for (let x = S.x0 + rng.int(1, 4); x <= S.x1; x += rng.int(5, 7)) if (openAt(ctx, x, S.y0 - 1)) L.decor.push(['bollard', x + 0.5, S.y0 - 0.35]);
+  }
+  for (const R of L.roads.filter((q) => q.mat === 'pier')) {
+    for (let y = R.y0 + 1; y <= R.y1; y += 3) for (const x of [R.x0, R.x1]) L.decor.push(['bollard', x + (x === R.x0 ? 0.2 : 0.8), y + 0.5]);
+  }
+  // 油漬：地上一灘一灘的（貨櫃區、倉庫外面）
+  for (let k = 0, n = rng.int(6, 12), tries = 0; k < n && tries < 300; tries++) {
+    const x = rng.int(2, W - 3);
+    const y = rng.int(TOP + 8, H - 3);
+    if (!openAt(ctx, x, y) || ctx.map.getFloor(x, y) === F.WATER) continue;
+    L.decor.push(['oil', x + rng.range(0.2, 0.8), y + rng.range(0.2, 0.8), rng.range(0.6, 1.4)]);
+    k++;
+  }
+}
+
 // 1.30.0 路邊停的車：沿著 y0 那一排（路的上面一格）往東，隔幾格停一台（顏色照種子）；n 台
 export function parkCars(ctx, x0, y0, x1, n) {
   let x = x0 + ctx.rng.int(2, 8);

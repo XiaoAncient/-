@@ -1476,8 +1476,159 @@ const PROP_ART = {
     box3(b, x, y, W, H, rm, 3);
     for (let i = 4; i < W - 3; i += 4) b.rect(x + i, y + 2, 1, H - 4, rm[1]);
     b.rect(x + 2, y + 2, 3, H - 4, rm[5]);
+    // 1.40.0 貨櫃編號（白色的字：四個英文字母＋六個數字，照位置）
+    if (W >= 64) {
+      const pre = ['MSKU', 'TGHU', 'CMAU', 'HLXU', 'OOLU', 'TCKU'][Math.floor(hash2(x, y, 381) * 6)];
+      const num = String(100000 + Math.floor(hash2(y, x, 383) * 899999));
+      pixText(b, x + 7, y + 5, `${pre} ${num}`, '#e8e4d8', 0.85);
+    }
+  },
+  // 1.40.0 廢車：燒過、生鏽（dir 0～3 顏色，+4 直的）
+  wreckcar(b, x, y, w, h, dir) {
+    const W = w * 16;
+    const H = h * 16;
+    const vert = (dir ?? 0) >= 4;
+    b.rectA(x + 4, y + 5, W, H, '#000000', 0.4);
+    const C = ramp(['#4a3a30', '#3a3430', '#5a4030', '#2e2a28'][(dir ?? 0) % 4], 6, 0.6, 0.3);
+    if (vert) box3(b, x + 3, y + 2, W - 6, H - 4, C, 2);
+    else box3(b, x + 2, y + 3, W - 4, H - 6, C, 2);
+    // 燒黑、鏽斑、碎掉的窗戶
+    for (let k = 0; k < 6; k++) b.shade(x + 4 + hash2(k, x, 385) * (W - 8), y + 4 + hash2(k, y, 387) * (H - 8), 2 + hash2(k, 3, 389) * 3, 2, k % 2 ? RUST : ['#141210', '#1e1a18']);
+    if (vert) b.rect(x + 6, y + H * 0.3, W - 12, H * 0.4, '#0e0c0c');
+    else b.rect(x + W * 0.3, y + 6, W * 0.4, H - 12, '#0e0c0c');
+    for (let k = 0; k < 5; k++) b.set(x + W * 0.3 + hash2(k, 1, 391) * W * 0.4, y + 6 + hash2(k, 2, 393) * (H - 12), '#8aa0a8'); // 玻璃碎片
+    // 掉了一個輪子
+    if (vert) for (const wy of [y + 7, y + H - 9]) b.rect(x + 1, wy, 3, 4, OUT);
+    else for (const wx of [x + 7, x + W - 9]) b.rect(wx, y + 1, 4, 3, OUT);
+  },
+  // 1.40.0 電線桿：木頭的柱子（從上面看）、橫擔、白色的礙子
+  pole(b, x, y) {
+    b.rectA(x + 9, y + 9, 6, 6, '#000000', 0.45);
+    b.shade(x + 8, y + 8, 3.2, 3.2, WOOD);
+    b.rect(x + 1, y + 7, 14, 2, WOOD[1]);
+    b.rect(x + 1, y + 7, 14, 1, WOOD[3]);
+    for (const k of [2, 13]) {
+      b.set(x + k, y + 6, '#e8e8e0');
+      b.set(x + k, y + 9, '#9a9a90');
+    }
   },
 };
+
+// ---------- 1.40.0 後兩段的細節 ----------
+// 3×5 的小字（貨櫃編號）
+const GLYPH = {
+  0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111',
+  6: '111100111101111', 7: '111001010010010', 8: '111101111101111', 9: '111101111001111', A: '010101111101101', C: '111100100100111',
+  G: '111100101101111', H: '101101111101101', K: '101110100110101', L: '100100100100111', M: '101111111101101', O: '111101101101111',
+  S: '111100111001111', T: '111010010010010', U: '101101101101111', X: '101101010101101',
+};
+function pixText(b, x, y, text, c, a) {
+  let cx = x;
+  for (const ch of text) {
+    const g = GLYPH[ch];
+    if (g) for (let i = 0; i < 15; i++) if (g[i] === '1') b.blend(cx + (i % 3), y + Math.floor(i / 3), c, a);
+    cx += 4;
+  }
+}
+// 柏油路的標線：兩邊的白線（虛線）、兩頭的斑馬線（夠長的路）
+function roadMarks(b, R, vert) {
+  const W = '#c8c8c0';
+  const x0 = R.x0 * T16;
+  const y0 = R.y0 * T16;
+  const x1 = (R.x1 + 1) * T16;
+  const y1 = (R.y1 + 1) * T16;
+  if (vert) {
+    for (let y = y0; y < y1; y++) if (y % 12 < 9) for (const x of [x0 + 2, x1 - 3]) b.blend(x, y, W, 0.55);
+  } else {
+    for (let x = x0; x < x1; x++) if (x % 12 < 9) for (const y of [y0 + 2, y1 - 3]) b.blend(x, y, W, 0.55);
+  }
+  const len = vert ? R.y1 - R.y0 : R.x1 - R.x0;
+  if (len < 10) return;
+  for (const end of [0, 1]) {
+    if (vert) {
+      const zy = end ? y1 - 22 : y0 + 6;
+      for (let x = x0 + 5; x < x1 - 5; x++) if ((x - x0) % 6 < 3) for (let y = zy; y < zy + 14; y++) b.blend(x, y, W, 0.6);
+    } else {
+      const zx = end ? x1 - 22 : x0 + 6;
+      for (let y = y0 + 5; y < y1 - 5; y++) if ((y - y0) % 6 < 3) for (let x = zx; x < zx + 14; x++) b.blend(x, y, W, 0.6);
+    }
+  }
+}
+// 只畫、不擋路的細節（mapgen_loot.js 的 L.decor）
+function decorArt(b, list) {
+  const wires = [];
+  for (const d of list) {
+    const [k, x, y] = d;
+    const px = Math.round(x * T16);
+    const py = Math.round(y * T16);
+    if (k === 'manhole') {
+      // 人孔蓋：圓的鐵蓋、格子紋
+      for (let yy = -6; yy <= 6; yy++) {
+        for (let xx = -6; xx <= 6; xx++) {
+          const r = Math.hypot(xx, yy);
+          if (r > 6.2) continue;
+          b.set(px + xx, py + yy, r > 5.2 ? '#1a1c1e' : (xx + yy) % 3 === 0 ? '#4a4e52' : '#3a3e42');
+        }
+      }
+      b.set(px - 2, py - 3, '#6a6e72');
+    } else if (k === 'trash') {
+      const v = d[3] ?? 0;
+      if (v < 2) {
+        // 黑色的垃圾袋（打了結）
+        b.shade(px + 1, py + 2, 4, 3.4, ['#050506'], 0, 0.3, px);
+        b.shade(px, py, 3.6, 3.2, ramp(v ? '#2a2c30' : '#3a3a2a', 5), 0, 0.4, py);
+        b.set(px, py - 3, '#5a5a50');
+      } else {
+        // 散掉的紙、罐子
+        for (let i = 0; i < 6; i++) b.set(px + Math.round((hash2(i, px, 395) - 0.5) * 10), py + Math.round((hash2(i, py, 397) - 0.5) * 8), i % 3 ? '#c8c0a8' : '#a83a2a');
+      }
+    } else if (k === 'oil') {
+      // 油漬：一灘深色的（邊緣淡一點、有一點彩虹的反光）
+      const r = (d[3] ?? 1) * 6;
+      for (let yy = -r; yy <= r; yy++) {
+        for (let xx = -r * 1.4; xx <= r * 1.4; xx++) {
+          const dd = Math.hypot(xx / 1.4, yy) / r + (hash2(px + xx, py + yy, 399) - 0.5) * 0.25;
+          if (dd > 1) continue;
+          b.blend(px + xx, py + yy, '#0a0a0c', 0.55 * (1 - dd * 0.6));
+        }
+      }
+      b.blend(px - 2, py - 1, '#5a4a8a', 0.35);
+      b.blend(px + 1, py - 1, '#3a7a6a', 0.35);
+    } else if (k === 'bollard') {
+      // 繫船柱：短短的鐵柱（香菇頭）、一圈繩子
+      b.rectA(px - 1, py + 1, 6, 4, '#000000', 0.4);
+      b.shade(px, py, 3, 3, ramp('#3a3e44', 5));
+      b.set(px - 1, py - 1, '#8a9098');
+      if (hash2(px, py, 401) < 0.4) for (let i = 2; i < 7; i++) b.set(px + i, py + 1 + (i % 2), '#a89068');
+    } else if (k === 'sign') {
+      // 招牌：牆上一塊有顏色的板子（白字）
+      const [, sx, sy, w, c, side] = d;
+      const C = ramp(['#a83a2a', '#2e5a8a', '#3a7a4a', '#c8902a', '#6a3a7a', '#2a2e34'][(c ?? 0) % 6], 5);
+      const X = sx * T16 + 2;
+      const Y = sy * T16 + (side > 0 ? 5 : 1); // 貼著牆的那一邊
+      box3(b, X, Y, w * T16 - 4, 10, C, 2);
+      for (let i = X + 4; i < X + w * T16 - 8; i += 5) b.rect(i, Y + 3, 3, 4, '#f0ece0');
+    } else if (k === 'wire') wires.push(d);
+  }
+  // 電線：兩根電線桿之間，垂下來一點（最後畫：在上面）
+  for (const [, ax, ay, bx, by] of wires) {
+    const x0 = ax * T16;
+    const y0 = ay * T16;
+    const x1 = bx * T16;
+    const y1 = by * T16;
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0));
+    for (const off of [-4, 4]) {
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const sag = Math.sin(t * Math.PI) * 5;
+        const vx = y1 - y0 === 0 ? 0 : off;
+        const vy = y1 - y0 === 0 ? off : 0;
+        b.set(Math.round(x0 + (x1 - x0) * t + vx), Math.round(y0 + (y1 - y0) * t + vy + sag), '#141414');
+        b.blend(Math.round(x0 + (x1 - x0) * t + vx + 3), Math.round(y0 + (y1 - y0) * t + vy + sag + 4), '#000000', 0.15); // 影子
+      }
+    }
+  }
+}
 
 function fenceArt(b, map, F) {
   for (let ty = F.y0; ty <= F.y1; ty++) {
@@ -1536,6 +1687,17 @@ function lootLayer(b, L, map) {
     for (let y = Sx.y0 * T16 + 6; y < (Sx.y1 + 1) * T16; y += 7) {
       for (let x = Sx.x0 * T16; x < (Sx.x1 + 1) * T16; x++) if (Math.sin(x * 0.35 + y * 0.9) > 0.82) b.set(x, y + Math.round(Math.sin(x * 0.12 + y) * 1.5), SEA[4]);
     }
+    // 1.40.0 水面反光：短短的亮線、幾個太陽的光點（離岸越遠越少）
+    for (let k = 0; k < (Sx.x1 - Sx.x0 + 1) * (Sx.y1 - Sx.y0 + 1) * 1.2; k++) {
+      const gx = Sx.x0 * T16 + Math.floor(hash2(k, Sx.y0, 371) * (Sx.x1 - Sx.x0 + 1) * T16);
+      const gy = Sx.y0 * T16 + 4 + Math.floor(hash2(k, Sx.x0, 373) * ((Sx.y1 - Sx.y0 + 1) * T16 - 6));
+      const len = 2 + Math.floor(hash2(k, 7, 375) * 5);
+      for (let i = 0; i < len; i++) b.blend(gx + i, gy, '#a8dcd8', 0.45 - (i / len) * 0.3);
+      if (hash2(k, 9, 377) < 0.08) {
+        b.blend(gx + 1, gy - 1, '#f0fff8', 0.7);
+        b.blend(gx + 1, gy, '#f0fff8', 0.9);
+      }
+    }
     for (let x = Sx.x0 * T16; x < (Sx.x1 + 1) * T16; x++) {
       if (hash2(x, Sx.y0, 363) < 0.5) b.set(x, Sx.y0 * T16 + 1, '#b8c8c8');
       b.set(x, Sx.y0 * T16 - 1, CONC[5]);
@@ -1567,6 +1729,7 @@ function lootLayer(b, L, map) {
       const cy = ((R.y0 + R.y1 + 1) / 2) * T16;
       for (let x = R.x0 * T16; x < (R.x1 + 1) * T16; x++) if (x % 16 < 8) b.set(x, cy, '#c8b048');
     }
+    if (R.mat === 'asphalt') roadMarks(b, R, vert); // 1.40.0 市區的標線
   }
   // 菜園：一行一行的土、綠色的苗
   for (const G of L.gardens) {
@@ -1653,6 +1816,7 @@ function lootLayer(b, L, map) {
     else if (kind === 'cargo') crate(b, px, py, 14, 14, ramp('#3a5a6a', 5)); // 1.29.0 殘骸的貨物箱：藍灰色的鐵箱
     else crate(b, px, py, 14, 14, hash2(x, y, 337) < 0.5 ? PLANK : OLIVE);
   }
+  decorArt(b, L.decor ?? []); // 1.40.0 後兩段的細節（人孔蓋、垃圾、油漬、繫船柱、招牌、電線）
   // 門式吊車：兩邊的軌道、上面黃色的橫樑（蓋在貨櫃上面）
   if (L.crane) {
     // 橫跨一整區貨櫃：上下走道上的兩條軌道（橫的），兩隻腳在軌道上，中間直的大樑跨過貨櫃

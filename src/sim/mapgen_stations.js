@@ -21,7 +21,7 @@ export function stationSiteOf(seed, seg = 1) {
 
 export function generateStationMap(seed, lay = undefined, seg = 1) {
   const site = stationSiteOf(seed, seg);
-  return siteMap(seed, site.w, site.h, site.id, (ctx) => LAYOUT[site.id](ctx), { door: false, extra: { station: true, big: Boolean(site.big) }, lay }); // 0.98 lay：加掛的車廂
+  return siteMap(seed, site.w, site.h, site.id, (ctx) => LAYOUT[site.id](ctx), { door: false, extra: { station: true, big: Boolean(site.big) }, lay, dress: seg }); // 0.98 lay：加掛的車廂；1.40.0 照第幾段佈置
 }
 
 // ---------- 小工具 ----------
