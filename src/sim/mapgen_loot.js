@@ -34,10 +34,16 @@ function weighted(rng, table) {
 
 export function generateLootStation(seed, lay = LAY0, wreck = false, seg = 1) {
   const site = wreck ? WRECK_SITE : lootSiteOf(seed, seg); // 1.29.0 殘骸：出軌的列車；1.30.0 每一段自己的
+  const v = wreck ? 0 : lootVariantOf(seed, site.id); // 1.41.0 第幾種擺法
   return siteMap(seed, LOOT_MAP.w, LOOT_MAP.h, site.id, (ctx) => {
     for (const [x, y, k] of LOOT_PLATFORM) addBox(ctx, x, y, k);
-    SITES[site.id](ctx);
-  }, { lay, dress: wreck ? 1 : seg }); // 1.40.0 照第幾段佈置（殘骸在野外：不佈置）
+    (v ? SITES_B : SITES)[site.id](ctx);
+  }, { lay, dress: wreck ? 1 : seg, extra: { variant: v } }); // 1.40.0 照第幾段佈置（殘骸在野外：不佈置）
+}
+// 1.41.0 搜刮站也有好幾種擺法（市區、海港的：SITES_B），照種子挑（另外的亂數）
+export function lootVariantOf(seed, siteId) {
+  if (!Object.hasOwn(SITES_B, siteId)) return 0;
+  return new Rng((seed + 5627) >>> 0).float() < 0.5 ? 1 : 0;
 }
 
 // 0.92 搜刮站、車站共用：W × H 的地圖，車站、月台、火車的位置跟每一站一樣；fill(ctx) 擺房子、箱子
@@ -145,6 +151,48 @@ export function shop(ctx, x0, y0, w, h, side, kind) {
     furnish(ctx, room, from, it);
   }
   return room;
+}
+
+// 房間裡照順序擺東西（擺不下的跳過；跟 mapgen_stations.js 的 fill 一樣）
+function fill(ctx, room, from, items) {
+  for (const it of items) {
+    if (it.chance !== undefined && ctx.rng.float() >= it.chance) continue;
+    furnish(ctx, room, from, it);
+  }
+}
+// 1.41.0 有後場的店面（有隔間）：前面是店（照 kind 擺），後面隔一道牆是倉庫（從店裡的內門進去：一、兩個箱子，偶爾有武器箱）
+const BACK_BOX = { conv: 'crate', pharm: 'medbox', bike: 'toolbox', eat: 'cabinet', hardware: 'toolbox', cloth: 'cabinet', home: 'cabinet' };
+export function shopBack(ctx, x0, y0, w, h, side, kind) {
+  const x1 = x0 + w - 1;
+  const y1 = y0 + h - 1;
+  if (h < 9 || !ctx.free(x0, y0, x1, y1)) return null;
+  const dx = x0 + Math.floor(w / 2);
+  const dy = side === 'n' ? y0 : y1;
+  building(ctx, x0, y0, x1, y1, ctx.rng.float() < 0.5 ? 'concrete' : 'brick', [[dx, dy], [dx - 1, dy]]);
+  const depth = Math.round((h - 2) * 0.6);
+  const wy = side === 'n' ? y0 + depth : y1 - depth;
+  const gx = ctx.rng.float() < 0.5 ? x0 + 2 : x1 - 2;
+  innerWall(ctx, x0 + 1, wy, x1 - 1, wy, [[gx, wy]]);
+  const front = side === 'n' ? { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: wy - 1 } : { x0: x0 + 1, y0: wy + 1, x1: x1 - 1, y1: y1 - 1 };
+  const back = side === 'n' ? { x0: x0 + 1, y0: wy + 1, x1: x1 - 1, y1: y1 - 1 } : { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: wy - 1 };
+  const from = [dx, side === 'n' ? y0 + 1 : y1 - 1];
+  for (const it of SHOP_ITEMS[kind] ?? SHOP_ITEMS.home) {
+    if (it.chance !== undefined && ctx.rng.float() >= it.chance) continue;
+    furnish(ctx, front, from, it);
+  }
+  const bfrom = [gx, side === 'n' ? wy + 1 : wy - 1];
+  for (const it of [{ box: BACK_BOX[kind] ?? 'crate' }, { kind: 'rack', w: 2, h: 1 }, { box: 'crate', chance: 0.4 }, { box: 'gunbox', chance: 0.12 }]) { // 箱子不要太多（店面本身已經有了）
+    if (it.chance !== undefined && ctx.rng.float() >= it.chance) continue;
+    furnish(ctx, back, bfrom, it);
+  }
+  return { front, back };
+}
+// 1.41.0 小巷：兩排房子中間留下來的窄路（x0～x1、y0～y1），路邊丟著垃圾、一個木箱
+export function alley(ctx, x0, y0, x1, y1) {
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (ctx.map.getBlock(x, y) !== B.NONE) return false;
+  ctx.L.alleys = [...(ctx.L.alleys ?? []), { x0, y0, x1, y1 }];
+  ctx.take(x0, y0, x1, y1);
+  return true;
 }
 // ---------- 1.40.0 後兩段的佈置（第 12 批的第一步，2026-11-26 使用者：市區、海港的地圖做細） ----------
 //   市區：柏油路的人孔蓋、路邊的垃圾、廢車（實心）、電線桿（實心）和電線、店面的招牌（標線在 render/trainart.js 照柏油路畫）
@@ -489,6 +537,147 @@ function house(ctx, x0, y0, w, h, front) {
     if (rng.float() < 0.35) addBox(ctx, gd[2] - 1, gd[3] - 1, 'crate');
   }
 }
+
+// ---------- 1.41.0 搜刮站的 B 擺法（第 12 批的第二步） ----------
+const SITES_B = {
+  // 商店街 B：小巷商圈。一條大馬路，兩邊一排有後場的店（店跟店中間是小巷，通到後面的窄巷：垃圾、木箱），南邊停車場
+  mall(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'asphalt');
+    road(ctx, 19, TOP + 8, 23, H - 3, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 3);
+    road(ctx, 2, TOP + 34, W - 3, TOP + 38, 'asphalt');
+    ctx.take(2, TOP + 34, W - 3, TOP + 38);
+    const kinds = ['conv', 'pharm', 'bike', 'eat', 'hardware', 'cloth', 'home'];
+    for (let x = 4; x + 11 < W - 2; x += 15) {
+      if (x <= 24 && x + 11 >= 18) continue; // 中間那一條路
+      shopBack(ctx, x, TOP + 21, 12, 13, 's', kinds[rng.int(0, kinds.length - 1)]);
+      shopBack(ctx, x, TOP + 39, 12, 13, 'n', kinds[rng.int(0, kinds.length - 1)]);
+      alley(ctx, x + 12, TOP + 21, x + 13, TOP + 33);
+      alley(ctx, x + 12, TOP + 39, x + 13, TOP + 51);
+    }
+    parkCars(ctx, 2, TOP + 34, W - 3, 4);
+    // 後面的窄巷（北邊那一排店的後面、南邊那一排店的後面）：木箱
+    for (const [x, y, k] of [[34, TOP + 17, 'crate'], [78, TOP + 18, 'cabinet'], [50, TOP + 54, 'crate'], [96, TOP + 55, 'toolbox']]) {
+      if (ctx.map.getBlock(x, y) === B.NONE && ctx.free(x, y, x, y)) {
+        addBox(ctx, x, y, k);
+        ctx.take(x - 1, y - 1, x + 1, y + 1);
+      }
+    }
+    road(ctx, 26, H - 14, W - 4, H - 9, 'asphalt');
+    parkCars(ctx, 26, H - 14, W - 4, 6);
+  },
+  // 公寓社區 B：老公寓。每一棟中間一條走廊（兩頭有門），走廊兩邊各三戶（每一戶一個門）；中庭、管理室、停車場
+  apartment(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'concrete');
+    road(ctx, 19, TOP + 8, 23, H - 3, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 3);
+    for (const [x0, y0] of [[28, TOP + 12], [72, TOP + 12], [28, TOP + 44], [72, TOP + 44]]) {
+      const x1 = x0 + 32;
+      const y1 = y0 + 16;
+      if (!ctx.free(x0, y0, x1, y1)) continue;
+      building(ctx, x0, y0, x1, y1, 'concrete', [[x0, y0 + 8], [x1, y0 + 8]]);
+      const ya = y0 + 6;
+      const yb = y0 + 10;
+      const units = [];
+      for (const k of [0, 1, 2]) {
+        const ux0 = x0 + 1 + k * 10 + (k ? 1 : 0);
+        const ux1 = k === 2 ? x1 - 1 : x0 + (k + 1) * 10 + (k ? 1 : 0) - 1;
+        const dx = Math.floor((ux0 + ux1) / 2);
+        units.push([{ x0: ux0, y0: y0 + 1, x1: ux1, y1: ya - 1 }, [dx, ya], [dx, ya - 1]]);
+        units.push([{ x0: ux0, y0: yb + 1, x1: ux1, y1: y1 - 1 }, [dx, yb], [dx, yb + 1]]);
+      }
+      innerWall(ctx, x0 + 1, ya, x1 - 1, ya, units.filter((_, i) => i % 2 === 0).map((u) => u[1]));
+      innerWall(ctx, x0 + 1, yb, x1 - 1, yb, units.filter((_, i) => i % 2 === 1).map((u) => u[1]));
+      for (const wx of [x0 + 11, x0 + 22]) {
+        innerWall(ctx, wx, y0 + 1, wx, ya - 1, []);
+        innerWall(ctx, wx, yb + 1, wx, y1 - 1, []);
+      }
+      for (const [room, , from] of units) {
+        for (const it of [{ kind: 'bed', w: 2, h: 1 }, { kind: 'table', w: 2, h: 1 }, { box: 'cabinet' }, { box: rng.float() < 0.25 ? 'medbox' : 'crate', chance: 0.6 }]) {
+          if (it.chance !== undefined && rng.float() >= it.chance) continue;
+          furnish(ctx, room, from, it);
+        }
+      }
+    }
+    for (const [x, y] of [[62, TOP + 34], [66, TOP + 34], [62, TOP + 38]]) if (ctx.free(x, y, x + 2, y)) prop(ctx, 'bench', x, y, 3, 1);
+    const mgr = { x0: 4, y0: TOP + 30, x1: 14, y1: TOP + 37 };
+    if (ctx.free(mgr.x0, mgr.y0, mgr.x1, mgr.y1)) {
+      building(ctx, mgr.x0, mgr.y0, mgr.x1, mgr.y1, 'brick', [[14, TOP + 33]]);
+      for (const it of [{ kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'gunbox' }, { box: 'toolbox' }]) furnish(ctx, { x0: 5, y0: TOP + 31, x1: 13, y1: TOP + 36 }, [13, TOP + 33], it);
+    }
+    road(ctx, 26, H - 13, W - 4, H - 8, 'asphalt');
+    parkCars(ctx, 26, H - 13, W - 4, 6);
+  },
+  // 碼頭倉庫 B：一排五座比較小的鐵皮倉庫（每一座隔出一間小辦公室），倉庫中間是小巷；南邊停著貨車、碼頭邊一艘船
+  warehouse(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'concrete');
+    sea(ctx, H - 16);
+    road(ctx, 19, TOP + 8, 23, H - 18, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 18);
+    for (const row of [TOP + 10, TOP + 36]) {
+      for (const [i, x0] of [28, 46, 64, 82, 100].entries()) {
+        const x1 = x0 + 15;
+        const y1 = row + 20;
+        if (x1 > W - 3 || !ctx.free(x0, row, x1, y1)) continue;
+        building(ctx, x0, row, x1, y1, 'steel', [[x0 + 7, y1], [x0 + 8, y1]]);
+        const oy = row + 6;
+        innerWall(ctx, x0 + 1, oy, x1 - 1, oy, [[i % 2 ? x0 + 3 : x1 - 3, oy]]);
+        fill(ctx, { x0: x0 + 1, y0: oy + 1, x1: x1 - 1, y1: y1 - 1 }, [x0 + 7, y1 - 1], [{ kind: 'rack', w: 5, h: 1, center: true }, { kind: 'rack', w: 5, h: 1, center: true }, { kind: 'pallet', w: 2, h: 2 }, { box: 'crate' }, { box: 'crate' }, { box: 'toolbox', chance: 0.7 }]);
+        fill(ctx, { x0: x0 + 1, y0: row + 1, x1: x1 - 1, y1: oy - 1 }, [i % 2 ? x0 + 3 : x1 - 3, oy - 1], [{ kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'gunbox', chance: 0.4 }]);
+        if (x1 + 3 < W - 3) alley(ctx, x1 + 1, row, x1 + 2, y1);
+      }
+    }
+    for (let x = 30 + rng.int(0, 6); x < W - 12; x += rng.int(16, 22)) if (ctx.free(x, H - 20, x + 6, H - 18)) prop(ctx, 'truck', x, H - 20, 6, 3, rng.int(0, 1));
+    boat(ctx, 'boat', 40 + rng.int(0, 20), H - 13, 9, 4, rng.int(0, 2));
+  },
+  // 造船廠 B：船塢在西邊；東邊兩座工廠（隔成機器間、工具間），鋼板堆、辦公室
+  shipyard(ctx) {
+    const { W, H, rng } = ctx;
+    L_YARD(ctx, 'concrete');
+    sea(ctx, H - 12);
+    road(ctx, 19, TOP + 8, 23, H - 14, 'asphalt');
+    ctx.take(19, TOP + 8, 23, H - 14);
+    const dx0 = 28;
+    const dx1 = 56;
+    const dy0 = TOP + 30;
+    for (let y = dy0; y < H - 12; y++) {
+      for (let x = dx0; x <= dx1; x++) {
+        ctx.map.setBlock(x, y, B.DEEP);
+        ctx.map.setFloor(x, y, F.WATER);
+      }
+    }
+    ctx.take(dx0 - 1, dy0 - 1, dx1 + 1, H - 1);
+    ctx.L.sea.push({ x0: dx0, y0: dy0, x1: dx1, y1: H - 13 });
+    boat(ctx, 'hull', dx0 + 4, dy0 + 4, 20, 9);
+    for (const [x0, y0, x1, y1] of [[64, TOP + 12, 92, TOP + 32], [64, TOP + 40, 92, TOP + 58]]) {
+      if (!ctx.free(x0, y0, x1, y1)) continue;
+      building(ctx, x0, y0, x1, y1, 'brick', [[x0, Math.floor((y0 + y1) / 2)], [x1, Math.floor((y0 + y1) / 2)]]);
+      const wx = x0 + 18;
+      innerWall(ctx, wx, y0 + 1, wx, y1 - 1, [[wx, Math.floor((y0 + y1) / 2)]]);
+      fill(ctx, { x0: x0 + 1, y0: y0 + 1, x1: wx - 1, y1: y1 - 1 }, [x0 + 1, Math.floor((y0 + y1) / 2)], [{ kind: 'machine', w: 3, h: 2, center: true }, { kind: 'machine', w: 3, h: 2, center: true }, { kind: 'workbench', w: 3, h: 1 }, { box: 'crate' }, { box: 'toolbox', chance: 0.6 }]);
+      fill(ctx, { x0: wx + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1 }, [x1 - 1, Math.floor((y0 + y1) / 2)], [{ kind: 'rack', w: 3, h: 1 }, { kind: 'workbench', w: 3, h: 1 }, { box: 'toolbox' }, { box: 'toolbox' }, { box: 'crate', chance: 0.6 }]);
+    }
+    const office = { x0: 98, y0: TOP + 14, x1: 112, y1: TOP + 24 };
+    if (ctx.free(office.x0, office.y0, office.x1, office.y1)) {
+      building(ctx, office.x0, office.y0, office.x1, office.y1, 'concrete', [[office.x0, office.y0 + 5]]);
+      for (const it of [{ kind: 'desk', w: 2, h: 1 }, { box: 'cabinet' }, { box: 'medbox' }, { box: 'gunbox' }]) furnish(ctx, { x0: office.x0 + 1, y0: office.y0 + 1, x1: office.x1 - 1, y1: office.y1 - 1 }, [office.x0 + 1, office.y0 + 5], it);
+    }
+    // 材料倉庫（鋼板、木箱）
+    const store = { x0: 98, y0: TOP + 30, x1: 112, y1: TOP + 44 };
+    if (ctx.free(store.x0, store.y0, store.x1, store.y1)) {
+      building(ctx, store.x0, store.y0, store.x1, store.y1, 'steel', [[store.x0, store.y0 + 7]]);
+      fill(ctx, { x0: store.x0 + 1, y0: store.y0 + 1, x1: store.x1 - 1, y1: store.y1 - 1 }, [store.x0 + 1, store.y0 + 7], [{ kind: 'rack', w: 3, h: 1 }, { box: 'crate' }, { box: 'crate' }, { box: 'crate' }, { box: 'toolbox' }, { box: 'crate', chance: 0.5 }]);
+    }
+    for (let k = 0; k < 6; k++) {
+      const x = rng.int(98, 112);
+      const y = rng.int(TOP + 46, H - 16);
+      if (ctx.free(x - 1, y - 1, x + 3, y + 2)) prop(ctx, k % 2 ? 'scrap' : 'pallet', x, y, 3, 2);
+    }
+  },
+};
 
 const SITES = {
   village(ctx) {
