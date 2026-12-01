@@ -46,7 +46,7 @@ function markable(world, p, x, y) {
   let best = null;
   let bd = MARK.pick;
   for (const e of world.entities) {
-    if (e.kind !== 'npc' || e.dead || e.civ || e.tpass || hidden(e)) continue; // 0.94 火車模式的乘客不是敵人
+    if (e.kind !== 'npc' || e.dead || e.civ || e.tpass || e.tally || hidden(e)) continue; // 0.94 火車模式的乘客不是敵人（1.39.1 審查：來幫忙的盟友也不是）
     const d = Math.hypot(e.x - x, e.y - y);
     if (d >= bd || Math.hypot(e.x - p.x, e.y - p.y) > MARK.range || !lineClear(world.map, OPAQUE, p.x, p.y, e.x, e.y) || smokeBlocks(world, p.x, p.y, e.x, e.y)) continue;
     bd = d;

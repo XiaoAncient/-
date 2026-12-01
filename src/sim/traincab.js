@@ -35,6 +35,7 @@ export function cabDoorTick(world) {
   const y1 = cells[cells.length - 1].y + 1;
   let open = cabDoorHp(world) <= 0;
   if (!open) open = world.players.some((p) => live(p) && Math.abs(p.x - cx) < CABDOOR.near && p.y > y0 - 0.6 && p.y < y1 + 0.6);
+  if (!open) open = world.entities.some((e) => e.tpass && !e.dead && e.x < cx + 0.5 + e.radius && cx - e.x < CABDOOR.near && e.y > y0 - 0.6 && e.y < y1 + 0.6); // 1.39.1 乘客也是人：從煤水車那一邊走過來會開（司爐要進駕駛室），身體完全進去了才關；坐在駕駛室裡的不會讓門一直開著
   if (!open) open = world.entities.some((e) => !e.dead && !e.despawn && Math.abs(e.x - cx) < 0.5 && e.y > y0 && e.y < y1); // 有東西卡在門口（身體的中間在門那一格）：不關（不會夾住）；貼在門外打門的不算
   const want = open ? B.NONE : B.FENCE;
   for (const c of cells) if (world.map.getBlock(c.x, c.y) !== want) world.map.setBlock(c.x, c.y, want);

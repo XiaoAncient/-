@@ -33,6 +33,7 @@ import { AFF, FAC_NAME, tierFor } from '../data/trainfaction.js';
 import { addAff, factionGifts } from './trainfaction.js';
 import { troubleSpawn, troubleTick, troubleOff, troubleFollowLead } from './traintrouble.js';
 import { boxOf } from './traincars.js';
+import { cabDoorShut } from './traincab.js';
 import { quarrelCheck } from './trainquarrel.js';
 
 const typeOf = (e) => PASS_TYPES[e.tpass.t] ?? PASS_TYPES[0];
@@ -76,7 +77,7 @@ function spawn(world, rec, x, y, s) {
     goal: null, path: null, repathT: 0, stuckT: 0, stuckCount: 0, pathFailT: 0, moveSpeed: 0,
     tpass: {
       t: rec.t, s, lead: -1, dest: rec.dest, from: Number.isInteger(rec.from) ? rec.from : world.zm?.train?.run?.station ?? 0, cryT: 1 + (world.seed % 3), noiseT: 0, hurtT: 0, atkT: 0,
-      seat: Number.isInteger(rec.seat) ? rec.seat : -1, spot: Number.isFinite(rec.x) && Number.isFinite(rec.y) ? { x: rec.x, y: rec.y } : null,
+      seat: Number.isInteger(rec.seat) ? rec.seat : -1, spot: Number.isFinite(rec.x) && Number.isFinite(rec.y) ? { x: rec.x, y: rec.y } : null, own: Number.isFinite(rec.x) && Number.isFinite(rec.y),
       talkT: 4 + (Math.abs(world.seed + rec.t * 7) % 5), prankT: 12 + (Math.abs(world.seed + rec.t * 3) % 8), // 1.38.0 搗蛋乘客
       ...(rec.g === 1 ? { guard: true } : {}), // 1.32.1 guard：穿了防咬護具
     },
@@ -99,7 +100,7 @@ function takenSeats(world, self = null) {
 // 駕駛室（司爐上車就走過去）：鍋爐後面那兩格
 export function cabSpot(world) {
   const lay = layOf(world);
-  return { x: lay.boiler - 1.5, y: TOP + 2.5 };
+  return { x: lay.boiler - 1.2, y: TOP + 2.5 }; // 1.39.1 審查：靠鍋爐那一邊（坐下的時候身體完全離開安全門那一格，門才關得起來）
 }
 // 幫他找位子：自己挑過的地方（還走得到）→ 司爐：駕駛室 → 奧客：床邊（搶過來）→ 廚師：火爐旁邊 → 空的位子 → 站在走道上
 export function assignSeat(world, e) {
@@ -107,11 +108,12 @@ export function assignSeat(world, e) {
   const id = idOf(P.t);
   const taken = takenSeats(world, e);
   const karen = world.entities.some((o) => o !== e && o.tpass && !o.dead && idOf(o.tpass.t) === 'karen' && o.tpass.s === 'aboard');
-  if (P.spot && inTrain(P.spot, world) && !world.map.isSolid(Math.floor(P.spot.x), Math.floor(P.spot.y))) {
+  if (P.spot && P.own && inTrain(P.spot, world) && !world.map.isSolid(Math.floor(P.spot.x), Math.floor(P.spot.y))) { // 1.39.1 審查：只有自己挑的（own）
     P.seat = -1;
     return;
   }
   P.spot = null;
+  P.own = false;
   if (id === 'stoker') {
     P.spot = cabSpot(world);
     P.seat = -1;
@@ -148,7 +150,9 @@ export function seatsLeft(world) {
 }
 export function freePassType(world, rng) {
   const used = new Set(world.entities.filter((o) => o.tpass && !o.dead).map((o) => o.tpass.t));
-  const free = PASS_NORMAL.filter((i) => !used.has(i));
+  const run = world.zm?.train?.run;
+  const ok = PASS_NORMAL.filter((i) => tierFor(run, PASS_TYPES[i].fac) !== 'hostile'); // 1.39.1 審查：敵對的陣營的人不上車（事件、營地、路上也是）
+  const free = (ok.length ? ok : PASS_NORMAL).filter((i) => !used.has(i));
   return free.length ? free[rng.int(0, free.length - 1)] : PASS_NORMAL[rng.int(0, PASS_NORMAL.length - 1)];
 }
 // 直接坐上車（事件、開車途中的事件）
@@ -256,7 +260,7 @@ function followTick(world, e, dt) {
   const L = world.byId.get(P.lead);
   const d = L ? Math.hypot(L.x - e.x, L.y - e.y) : Infinity;
   const id = idOf(P.t);
-  if (!L || L.kind !== 'player' || L.dead || L.downed || L.result || d > F.lost || (P.move && !inTrain(L, world))) {
+  if (!L || L.kind !== 'player' || L.dead || L.downed || L.result || (d > F.lost && !isTrouble(P.t)) || (P.move && !inTrain(L, world))) { // 1.39.1 審查：搗蛋乘客多遠都會追過去
     if (P.move) return sitBack(world, e);
     if (isTrouble(P.t)) return troubleFollowLead(world, e);
     stopWait(world, e, L);
@@ -332,7 +336,9 @@ function aboardTick(world, e, dt) {
   if (id === 'child') childCry(world, e, dt);
   if (isTrouble(P.t) && id !== 'karen') return; // 搗蛋乘客：traintrouble.js 自己走來走去
   if (fleeTick(world, e, dt)) return;
-  const s = seatOf(e);
+  let s = seatOf(e);
+  const gx = layOf(world).gapC;
+  if (s.x > gx && e.x < gx - 0.4 && cabDoorShut(world)) s = { x: gx - 0.7, y: TOP + 2.5 }; // 1.39.1 審查：駕駛室的安全門關著：先走到門前（traincab.js：人走近自己開）
   if (Math.hypot(s.x - e.x, s.y - e.y) > 0.25) {
     e.speed = PASS.follow.speed * (id === 'granny' ? PASS.grannySpeed : 1);
     e.crouching = false;
@@ -571,6 +577,7 @@ export function passengerSit(world, p, id, x = p.x, y = p.y) {
   const taken = takenSeats(world, e);
   P.seat = seat >= 0 && !taken.has(seat) ? seat : -1;
   P.spot = P.seat >= 0 ? null : { x: tx, y: ty };
+  P.own = P.seat < 0; // 1.39.1 審查：自己挑的地方（下一站還坐那裡）
   P.s = 'aboard';
   P.move = false;
   P.lead = -1;
@@ -640,6 +647,7 @@ export function passLeave(world, e, rng, k = 0.5) {
   world.events.push({ type: 'tpassoff', pt: r.t, n: rideOf(r), half: true });
   world.entities = world.entities.filter((o) => o !== e);
   world.byId.delete(e.id);
+  world.passCache = null; // 1.39.1 審查：這一步送出去的乘客名單不要還有他
 }
 // 坐了幾站（上車的那一站到下車的那一站）
 export function rideOf(r) {
@@ -710,7 +718,7 @@ export function passOut(world) {
   const list = world.entities.filter((o) => o.tpass && !o.dead);
   const on = list.filter((o) => o.tpass.s === 'aboard' || o.tpass.move);
   const rec = (o) => ({
-    t: o.tpass.t, dest: o.tpass.dest, from: o.tpass.from, ...(o.tpass.seat >= 0 ? { seat: o.tpass.seat } : {}), ...(o.tpass.spot && !o.tpass.move ? { x: o.tpass.spot.x, y: o.tpass.spot.y } : {}),
+    t: o.tpass.t, dest: o.tpass.dest, from: o.tpass.from, ...(o.tpass.seat >= 0 ? { seat: o.tpass.seat } : {}), ...(o.tpass.spot && o.tpass.own && !o.tpass.move ? { x: o.tpass.spot.x, y: o.tpass.spot.y } : {}), // 1.39.1 審查：只記自己挑的
     ...(o.tpass.guard ? { g: 1 } : {}), // 1.32.1 g：穿了防咬護具
   });
   return {

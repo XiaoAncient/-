@@ -1420,6 +1420,7 @@ export function promptText(target, world) {
     text = d.trouble ? `${d.name}（搗蛋乘客）：趕不走，到站才會下車。${d.help}` // 1.38.0
       : target.s === 'aboard' ? `E　叫${d.name}跟你走（換位子：走到想讓他坐的地方再按 E）　還坐 ${n} 站${d.quirk ? `；${d.quirk}` : ''}` // 1.38.0
       : target.move && target.lead === p?.id ? `E　叫${d.name}坐在他站的地方`
+      : target.move ? `${d.name}正跟著隊友換位子` // 1.39.1 審查
       : target.s === 'follow' && target.lead === p?.id ? `E　叫${d.name}在這裡等（他跟著你走：你蹲他也蹲）`
       : target.s === 'follow' ? `E　換你帶${d.name}走`
         : `E　帶${d.name}走：坐 ${n} 站（在車上：${d.help}；下車給：${d.giveText}）`;

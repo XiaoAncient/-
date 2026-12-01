@@ -10,7 +10,7 @@ import { pendingRaid } from './trainraid.js';
 import { CULT, boilerMax, boilerUps, trainDoors, layOf } from '../data/train.js';
 import { boardsAt } from './tiles.js';
 import { B } from './tiles.js';
-import { PASS, PASS_IDS } from '../data/trainpass.js';
+import { PASS, PASS_IDS, PASS_TYPES } from '../data/trainpass.js';
 import { Rng } from './rng.js';
 import { fightOf, giveAmmo, giveItem, stationOf } from './trainrun.js';
 import { CAR_IDS, DEPOT, CURSE, ELITE, TRAIN_WINDOWS, XCAR, maxCars, carOpen } from '../data/train.js';
@@ -64,7 +64,7 @@ export function eventWeight(i, run) {
 export function eventCond(i, run) {
   const c = TRAIN_EVENTS[i]?.cond;
   if (!c) return true;
-  if (c === 'pass') return (run.pass ?? []).some((r) => r.dest > (run.station ?? 0)); // 車上有乘客（1.23.1 審查：這一站下車的不算）
+  if (c === 'pass') return (run.pass ?? []).some((r) => r.dest > (run.station ?? 0) && !PASS_TYPES[r.t]?.trouble); // 車上有乘客（1.23.1 審查：這一站下車的不算；1.39.1 審查：搗蛋乘客不算，跟瞭望車廂的預測一樣）
   if (c === 'night') return Boolean(stationOf(run).night); // 晚上的站
   if (c === 'swap') return swapPair(run.cars ?? [], 0, run.seg) !== null; // 有倉庫車廂以外的加掛車廂，還有沒掛過的種類
   return false;
@@ -191,7 +191,7 @@ export function eventFightWon(world) {
 
 // 1.22.0 少一個車上的乘客（隨機）：拿掉（下車了、屍變了）
 function losePass(world) {
-  const list = world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s === 'aboard');
+  const list = world.entities.filter((o) => o.tpass && !o.dead && o.tpass.s === 'aboard' && !PASS_TYPES[o.tpass.t]?.trouble); // 1.39.1 審查：搗蛋乘客趕不走
   if (!list.length) return;
   const e = list[world.zm.rng.int(0, list.length - 1)];
   world.entities = world.entities.filter((o) => o !== e);

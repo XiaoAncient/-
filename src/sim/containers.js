@@ -15,6 +15,7 @@ import { weaponStats } from './stats.js';
 import { zombieTargetAt, fuelPct, FUEL_ASK, upgradePrice, turretLevel } from './zombies.js';
 import { heistTargets } from './heist.js';
 import { inTrain } from './trainloot.js';
+import { PASS_TYPES } from '../data/trainpass.js';
 import { TURRET_FIX, FLAME_FIX, FLAME_FUEL, TURRET_MAX_LV } from '../data/asylum.js';
 import { slotsLeft } from './stash.js';
 
@@ -515,7 +516,8 @@ export function findInteractable(world, p) {
     for (const e of world.entities) {
       if (!e.tpass || e.dead) continue;
       const P = e.tpass;
-      consider({ kind: 'tpass', id: e.id, x: e.x - 0.5, y: e.y - 0.5, t: P.t, s: P.s, lead: P.lead, dest: P.dest, move: Boolean(P.move) }, e.x, e.y, -9999, -9999, 1.8, P.s === 'aboard' ? 0.6 : 0);
+      if (PASS_TYPES[P.t]?.trouble) continue; // 1.39.1 審查：搗蛋乘客按 E 沒用（在車廂裡晃來晃去會擋住門、雜物箱、工作台）
+      consider({ kind: 'tpass', id: e.id, x: e.x - 0.5, y: e.y - 0.5, t: P.t, s: P.s, lead: P.lead, dest: P.dest, move: Boolean(P.move) }, e.x, e.y, -9999, -9999, 1.8, P.s === 'aboard' ? 1.2 : 0); // 1.39.1 審查：在車上的讓給旁邊的工作台、雜物箱（0.6 → 1.2）
       // 換位子跟著你：E「坐這裡」（你站的地方；旁邊有別的東西時讓給它）
       if (P.move && P.lead === p.id && inTrain(p, world)) consider({ kind: 'tsit', id: e.id, x: p.x - 0.5, y: p.y - 0.5, t: P.t }, p.x, p.y, -9999, -9999, 1, 1.6);
     }

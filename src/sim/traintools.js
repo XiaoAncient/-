@@ -8,6 +8,7 @@
 //   只在房主（單人）那邊算；加入的人照快照畫（tn[30] 釘板、tn[31] 加固過的窗戶）
 import { TTOOLS } from '../data/items.js';
 import { TTOOL } from '../data/trainmelee.js';
+import { PASS_TYPES } from '../data/trainpass.js';
 import { BOILER, TOP, CARS, boilerMax, layOf, trainLay } from '../data/train.js';
 import { dealDamage } from './combat.js';
 import { findInteractable } from './containers.js';
@@ -29,7 +30,7 @@ function nearPass(world, p) {
   let best = null;
   let bd = TTOOL.reach;
   for (const e of world.entities) {
-    if (!e.tpass || e.dead || e.tpass.s !== 'aboard') continue;
+    if (!e.tpass || e.dead || e.tpass.s !== 'aboard' || PASS_TYPES[e.tpass.t]?.trouble) continue; // 1.39.1 審查（進度那邊）：搗蛋乘客不給（浪費）
     const d = Math.hypot(e.x - p.x, e.y - p.y);
     if (d < bd) {
       bd = d;

@@ -493,7 +493,12 @@ export const ENEMIES = {
   // 0.94 火車模式的避難乘客（不是敵人；AI 在 src/sim/trainpass.js）
   tpass: {
     name: '乘客', passenger: true, noLoot: true, hp: 60, radius: 0.3,
-    desc: '火車模式：躲在車站裡的倖存者。按 E 帶他回車上，坐 1～2 站，下車給報酬；在車上的時候有的會幫忙。',
+    desc: '火車模式：躲在車站裡的倖存者。按 E 帶他回車上，坐 2～4 站，下車給報酬；在車上的時候有的會幫忙。',
+  },
+  // 1.39.1 審查：來幫忙守一波的盟友（sim/trainfaction.js）。要在這裡：加入的人只認得這張表裡的種類（不然當成一般的敵人）
+  tally: {
+    name: '盟友', passenger: true, noLoot: true, hp: 999, radius: 0.3,
+    desc: '火車模式：陣營變成盟友之後，戰鬥站的最後一波派來車上幫忙開槍的人（打不到、不會被咬，打完就走）。',
   },
   // 0.67 特殊警察（第 2、3 波開始，難度越高越早、越多；行為在 src/sim/copspecial.js）。special：哪一種　moveMul：走路速度倍率
   hshield: {
