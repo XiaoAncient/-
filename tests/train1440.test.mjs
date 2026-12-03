@@ -59,7 +59,7 @@ test('藍圖：榴彈塔 50、迫擊砲 60 里程；有其中一張這一趟才�
   assert.equal(BLUEPRINTS.mortar.cost, 60);
   assert.equal(shellsOn({ bps: ['hmg', 'sniper'] }), false);
   assert.equal(shellsOn({ bps: ['mortar'] }), true);
-  assert.deepEqual(buildKinds({ bps: ['gren'] }), ['mg', 'shot', 'flame', 'lamp', 'gren', 'ballista', 'nail', 'manual']);
+  assert.deepEqual(buildKinds({ bps: ['gren'] }), ['mg', 'shot', 'flame', 'lamp', 'gren', 'ballista', 'nail', 'manual', 'lure', 'rack']);
   assert.deepEqual(TU_KINDS.slice(6, 8), ['gren', 'mortar']);
 });
 

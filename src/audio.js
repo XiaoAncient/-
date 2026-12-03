@@ -736,7 +736,7 @@ export class Sound {
       else if (ev.type === 'ping') this.pingBeep(ev.k);
       else if (ev.type === 'say') this.babble(world, ev, p);
       else if (ev.type === 'tpsay') this.passBabble(world, ev, p); // 1.38.0 火車模式的乘客說話
-      else if (ev.type === 'tcaralarm' || ev.type === 'tcrane' || ev.type === 'tcranedrop' || ev.type === 'tclimb' || ev.type === 'tmortar' || ev.type === 'tman') this.mapFxSound(world, ev, p); // 1.45.0 坐上、離開手動機槍座（喀一聲） // 1.44.0 迫擊砲的砲彈落下來的哨音 // 1.42.0
+      else if (ev.type === 'tcaralarm' || ev.type === 'tcrane' || ev.type === 'tcranedrop' || ev.type === 'tclimb' || ev.type === 'tmortar' || ev.type === 'tman' || ev.type === 'tlure') this.mapFxSound(world, ev, p); // 1.47.0 誘餌喇叭 // 1.45.0 坐上、離開手動機槍座（喀一聲） // 1.44.0 迫擊砲的砲彈落下來的哨音 // 1.42.0
       else if (ev.type === 'zover') this.tone(flat, 'sine', ev.won ? 440 : 110, ev.won ? 880 : 55, 2.5, 0.2, 1500);
       else if (ev.type === 'hit') {
         if (!ev.bounced && ev.by === p.id && ev.id !== p.id && !ev.fire && !ev.tur) { // 機槍塔打中的不算（一直響會很吵）
@@ -1537,6 +1537,12 @@ export class Sound {
       this.noise2(s, { dur: 0.7, vol: 0.8, filter: 'lowpass', freq: 260, buf: this.brown });
       this.tone(s, 'square', 140, 60, 0.5, 0.25, 900);
       this.tone(s, 'triangle', 620, 540, 0.9, 0.08, 3000, 0.05);
+    } else if (ev.type === 'tlure') {
+      // 誘餌喇叭：從那一點傳來的、一高一低的警報聲（響 t 秒）
+      const s = this.spatial(world, ev.x, ev.y, p, 45);
+      if (!s) return;
+      const n = Math.max(2, Math.min(12, Math.round((ev.t ?? 6) / 0.5)));
+      for (let i = 0; i < n; i++) this.tone(s, 'sawtooth', i % 2 ? 520 : 680, i % 2 ? 520 : 680, 0.42, 0.07, 2200, i * 0.5);
     } else if (ev.type === 'tman') {
       const s = this.spatial(world, ev.x, ev.y, p, 14);
       if (!s) return;

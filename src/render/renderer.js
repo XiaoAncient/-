@@ -5,7 +5,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround, spikeSprite } from './trainart.js';
-import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup, TGUN_KINDS, turretSpots } from '../data/train.js';
+import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup, TGUN_KINDS, turretSpots, TSUPPORT } from '../data/train.js';
 import { cabTools } from '../sim/trainloco.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
@@ -208,6 +208,7 @@ export class Renderer {
       else if (ev.type === 'explode' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 320, r: Math.max(3, Math.min(10, (ev.radius ?? 3) * 1.5)), a: 0.75 });
       else if (ev.type === 'tcaralarm') (this.carAlarms ??= []).push({ x: ev.x, y: ev.y, w: ev.w, h: ev.h, until: now + MAPFX.alarm.dur * 1000 }); // 1.42.0
       else if (ev.type === 'tcrane') this.craneWarn = { x: ev.x, y: ev.y, t0: now, until: now + ev.t * 1000 }; // 1.42.0
+      else if (ev.type === 'tlure' && (this.lureMarks ??= []).length < 8) this.lureMarks.push({ x: ev.x, y: ev.y, hx: ev.hx, hy: ev.hy, t0: now, until: now + ev.t * 1000 }); // 1.47.0 誘餌喇叭
       else if (ev.type === 'tmortar' && (this.mortarMarks ??= []).length < 16) this.mortarMarks.push({ x: ev.x, y: ev.y, r: ev.r || 3, t0: now, until: now + ev.t * 1000 }); // 1.44.0 迫擊砲的落點
       else if (ev.type === 'tcranedrop') {
         (this.craneDrops ??= []).push({ x: ev.x, y: ev.y });
@@ -754,6 +755,7 @@ export class Renderer {
     this.drawFoliage(ox, oy, px, py);
     this.drawSmoke(ox, oy);
     if (this.mortarMarks?.length) this.drawMortarMarks(ox, oy); // 1.44.0 迫擊砲的落點（紅圈）
+    if (this.lureMarks?.length) this.drawLureMarks(ox, oy); // 1.47.0 誘餌喇叭響的那一點（一圈一圈的聲波）
     if (world.zm?.train?.misty) this.drawTrainMist(ox, oy); // 0.77 火車模式：被霧追上的那一站
 
     // 6) 黑暗
@@ -2918,6 +2920,34 @@ export class Renderer {
     ctx.restore();
   }
 
+  // 1.47.0 誘餌喇叭：誘餌的那一點一圈一圈往外擴的黃色聲波，喇叭到那一點一條淡淡的虛線
+  drawLureMarks(ox, oy) {
+    const now = performance.now();
+    this.lureMarks = this.lureMarks.filter((m) => now < m.until);
+    const ctx = this.ctx;
+    ctx.save();
+    for (const m of this.lureMarks) {
+      const cx = m.x * TILE - ox;
+      const cy = m.y * TILE - oy;
+      for (let i = 0; i < 3; i++) {
+        const k = ((now - m.t0) / 900 + i / 3) % 1;
+        ctx.strokeStyle = `rgba(255, 210, 90, ${(0.55 * (1 - k)).toFixed(3)})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4 + k * TILE * 2.2, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255, 210, 90, 0.25)';
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath();
+      ctx.moveTo(m.hx * TILE - ox, m.hy * TILE - oy);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
   // 1.10.0 車頂的殭屍：黑影在車頂上走向梯口、平車（黑暗蓋不住：聽得到腳步聲），快下來的時候梯口閃紅色的箭頭
   drawRoofWalkers(ox, oy) {
     if (!this.roofWalk?.length) return;
@@ -3760,7 +3790,7 @@ export class Renderer {
       ctx.fillStyle = '#f0c070';
       ctx.fillText(t, 0, -13);
     }
-    if (k.train && lv >= 5 && k.kind !== 'lamp' && !k.broken) {
+    if (k.train && lv >= 5 && !TSUPPORT.includes(k.kind) && !k.broken) {
       // 1.46.0 Lv5 裝甲護盾：前面一片弧形的鋼板（跟著砲口轉）
       ctx.save();
       ctx.rotate(k.angle);
@@ -3783,7 +3813,7 @@ export class Renderer {
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-      const off = k.kind === 'lamp' ? '關掉' : '停火'; // 1.27.0 探照燈
+      const off = TSUPPORT.includes(k.kind) ? '關掉' : '停火'; // 1.27.0 探照燈（1.47.0 輔助都是）
       ctx.strokeText(off, 0, -13);
       ctx.fillStyle = '#d8c890';
       ctx.fillText(off, 0, -13);
@@ -3836,6 +3866,42 @@ export class Renderer {
       ctx.fillRect(0, -5, 4, 10);
       ctx.fillStyle = k.off ? '#6a6450' : '#fff2b0';
       ctx.fillRect(4, -4, 2, 8);
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'lure') {
+      // 1.47.0 誘餌喇叭：一根短柱、上面兩個喇叭口（朝前、朝後），響的時候喇叭口亮黃色
+      const on = (this.lureMarks ?? []).some((m) => Math.abs(m.hx - k.x) < 0.1 && Math.abs(m.hy - k.y) < 0.1 && performance.now() < m.until);
+      ctx.fillStyle = '#4a4e56'; // 柱子
+      ctx.fillRect(-2, -2, 4, 4);
+      for (const s of [1, -1]) {
+        ctx.fillStyle = '#7a8088'; // 喇叭
+        ctx.beginPath();
+        ctx.moveTo(0, s * 1.5);
+        ctx.lineTo(-5, s * 7);
+        ctx.lineTo(5, s * 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = on && (this.frame >> 3) % 2 ? '#ffd860' : '#2a2c30'; // 喇叭口
+        ctx.fillRect(-5, s > 0 ? 6 : -7, 10, 1);
+      }
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'rack') {
+      // 1.47.0 彈藥架：木頭的架子、兩層綠色的彈藥箱、掛著一條彈鏈
+      ctx.fillStyle = '#6a4c2c';
+      ctx.fillRect(-7, -6, 14, 12);
+      ctx.fillStyle = '#86603a';
+      ctx.fillRect(-7, -1, 14, 1.5);
+      ctx.fillStyle = '#4b5a34'; // 彈藥箱
+      ctx.fillRect(-6, -5, 5, 3.5);
+      ctx.fillRect(1, -5, 5, 3.5);
+      ctx.fillRect(-6, 1, 5, 3.5);
+      ctx.fillStyle = k.off ? '#3a3a3a' : '#5e6e44';
+      ctx.fillRect(1, 1, 5, 3.5);
+      ctx.fillStyle = '#c8a050'; // 彈鏈
+      for (let i = 0; i < 4; i++) ctx.fillRect(-6 + i * 3, 5, 1.5, 2);
       ctx.restore();
       return;
     }

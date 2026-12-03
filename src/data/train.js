@@ -414,9 +414,17 @@ export const PARTS = { start: 30, win: [10, 14], bag: 8 }; // 0.89：近戰武�
 //   1.12.0 使用者：一箱多 15 發（45 → 60；最多裝兩箱：90 → 120）；看著砲塔按 B 開關（關著不開火，省子彈）
 // 1.26.0 砲塔的種類（企劃書的第一批：霰彈塔、火焰塔；砲塔座空著的時候按 B 換要蓋哪一種、E 蓋）。連線送第幾種（新的加在後面）
 //   build：蓋一座要幾個零件（升級、修照 TTURRET）
-export const TKINDS = ['mg', 'shot', 'flame', 'lamp', 'hmg', 'sniper', 'gren', 'mortar', 'ballista', 'nail', 'manual']; // 1.27.0 lamp：探照燈；1.43.0 hmg 重機槍塔、sniper 狙擊塔（要藍圖）；1.44.0 gren 榴彈塔、mortar 迫擊砲（要藍圖，用砲彈箱）；1.45.0 ballista 弩砲、nail 釘槍塔、manual 手動機槍座（不用藍圖）
-export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔', lamp: '探照燈', hmg: '重機槍塔', sniper: '狙擊塔', gren: '榴彈塔', mortar: '迫擊砲', ballista: '弩砲', nail: '釘槍塔', manual: '手動機槍座' };
-export const TBUILD = { mg: 30, shot: 35, flame: 40, lamp: 25, hmg: 45, sniper: 45, gren: 50, mortar: 60, ballista: 40, nail: 35, manual: 30 };
+export const TKINDS = ['mg', 'shot', 'flame', 'lamp', 'hmg', 'sniper', 'gren', 'mortar', 'ballista', 'nail', 'manual', 'lure', 'rack']; // 1.47.0 lure 誘餌喇叭、rack 彈藥架（輔助） // 1.27.0 lamp：探照燈；1.43.0 hmg 重機槍塔、sniper 狙擊塔（要藍圖）；1.44.0 gren 榴彈塔、mortar 迫擊砲（要藍圖，用砲彈箱）；1.45.0 ballista 弩砲、nail 釘槍塔、manual 手動機槍座（不用藍圖）
+export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔', lamp: '探照燈', hmg: '重機槍塔', sniper: '狙擊塔', gren: '榴彈塔', mortar: '迫擊砲', ballista: '弩砲', nail: '釘槍塔', manual: '手動機槍座', lure: '誘餌喇叭', rack: '彈藥架' };
+export const TBUILD = { mg: 30, shot: 35, flame: 40, lamp: 25, hmg: 45, sniper: 45, gren: 50, mortar: 60, ballista: 40, nail: 35, manual: 30, lure: 30, rack: 25 };
+// 1.47.0 輔助（探照燈、誘餌喇叭、彈藥架）：不用子彈、不能升級（一直是 Lv1）、沒有改裝；B 開、關
+export const TSUPPORT = ['lamp', 'lure', 'rack'];
+// 1.47.0 誘餌喇叭：每 every 秒響 on 秒（一開始等 first 秒）。響的時候，車外 dist 格的地方（北邊、南邊挑殭屍多的那一邊；車頭前面的：再往前）
+//   變成誘餌：那一點 near 格內、在窗外的殭屍離開窗戶跑過去（跟噪音罐一樣；Boss 不理、爬到一半的不理）；每秒一聲 noise 格的大聲（看不到的殭屍也過來）
+export const TLURE = { every: 20, on: 6, first: 3, dist: 6, near: 14, noise: 40 };
+// 1.47.0 彈藥架（佔砲塔座）：near 格內的砲塔打完一箱自己裝下一箱（跟 Lv5 一樣，從全隊的砲塔彈藥箱、砲彈箱拿）；
+//   站在旁邊按 E 拿手上那把槍的子彈（跟彈藥車廂的彈藥架一樣，每一站每個人一次，兩個彈藥架算一次）
+export const TRACK = { near: 8 };
 // 1.44.0 砲彈箱（榴彈塔、迫擊砲的彈藥；跟砲塔彈藥箱分開，全隊的 run.shells）：一箱 box 顆，砲塔裡最多 cap 顆
 //   哪裡拿（企劃書）：搜刮站、車站的箱子（工具箱、武器箱、貨物箱）、守住一站 win 的機率一箱、精英站 elite 箱、商人（25 零件）、殭屍偶爾掉
 //   這一趟沒有榴彈塔、迫擊砲的藍圖：都不會出現（shellsOn）
@@ -440,7 +448,7 @@ export function buildKinds(run) {
   return TKINDS.filter((k) => !Object.hasOwn(BLUEPRINTS, k) || bps.includes(k));
 }
 // 1.43.0 連線（快照的 tu）送的種類編號：0 機槍塔、1 火焰塔（殭屍模式也用）、2 霰彈塔、3 探照燈，新的加在後面
-export const TU_KINDS = ['mg', 'flame', 'shot', 'lamp', 'hmg', 'sniper', 'gren', 'mortar', 'ballista', 'nail', 'manual'];
+export const TU_KINDS = ['mg', 'flame', 'shot', 'lamp', 'hmg', 'sniper', 'gren', 'mortar', 'ballista', 'nail', 'manual', 'lure', 'rack'];
 // 1.43.0 重機槍塔、狙擊塔（藍圖）：range 射程（格）　rpm 每分鐘幾槍（× 等級的射速）　dmg 一發（× 等級的傷害）　ammo 一槍用幾發砲塔子彈
 //   pierce 打穿幾隻（後面的也打得到）　pen 穿甲　spread 散佈（度）　turn 轉速（機槍塔的幾倍）　boss 打 Boss 的倍率（機槍塔 0.5）
 //   speed 子彈速度　weapon 聲音、槍口火光　狙擊塔（tough）：先打最硬的（Boss、精英、血多的；一樣硬打最近的）

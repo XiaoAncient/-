@@ -33,7 +33,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME, shellsOn, TSHELL_KINDS, TGREN, TMORTAR, TBOLT, TMOD, TSHIELD } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME, shellsOn, TSHELL_KINDS, TGREN, TMORTAR, TBOLT, TMOD, TSHIELD, TLURE } from '../data/train.js';
 import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
@@ -2279,7 +2279,7 @@ function frontOf(world, e, w) {
   return true;
 }
 
-// 1.32.1 最近的、落地還在響的噪音罐（窗外的殭屍：LURE_NEAR 格內）
+// 1.32.1 最近的、落地還在響的噪音罐（窗外的殭屍：LURE_NEAR 格內）；1.47.0 誘餌喇叭正在響的那一點（TLURE.near 格內）
 const LURE_NEAR = 12;
 function lureNear(world, e) {
   let best = null;
@@ -2292,7 +2292,54 @@ function lureNear(world, e) {
       best = g;
     }
   }
+  for (const L of world.zm.train?.lures ?? []) {
+    const d = Math.hypot(L.x - e.x, L.y - e.y);
+    if (d < TLURE.near && (!best || d < bd)) {
+      bd = d;
+      best = L;
+    }
+  }
   return best;
+}
+
+// 1.47.0 誘餌喇叭：每 TLURE.every 秒響 on 秒；響的時候把車外 dist 格的那一點變成誘餌（窗外的殭屍跑過去，見 lureNear），每秒一聲（看不到的殭屍也過來）
+//   北邊、南邊挑那一點附近窗外的殭屍多的那一邊（一樣多：輪流）；車頭前面的：再往前。那一點是牆、房子：往回找空地
+function updateLure(world, k, dt) {
+  const T = world.zm.train;
+  k.lureT = (k.lureT ?? TLURE.every - TLURE.first) + dt;
+  const L = (T.lures ?? []).find((q) => q.id === k.id);
+  if (L) {
+    if (world.time >= (L.beep ?? 0)) {
+      L.beep = world.time + 1;
+      emitNoise(world, L.x, L.y, TLURE.noise, 'alarm', -1);
+    }
+    return;
+  }
+  if (k.lureT < TLURE.every) return;
+  k.lureT = 0;
+  const front = turretSpots(layOf(world))[k.slot ?? 0]?.front;
+  const sides = front ? [[1, 0]] : [[0, -1], [0, 1]];
+  let pick = null;
+  let pn = -1;
+  sides.forEach(([sx, sy], i) => {
+    let at = null;
+    for (let d = TLURE.dist; d >= 3 && !at; d--) {
+      const x = k.x + sx * d;
+      const y = k.y + sy * d;
+      if (!world.map.isSolid(Math.floor(x), Math.floor(y))) at = { x, y };
+    }
+    if (!at) return;
+    const n = world.entities.filter((e) => e.horde && !e.dead && !e.despawn && !e.zboss && (e.zstate === 'out' || e.zstate === 'tear') && Math.hypot(e.x - at.x, e.y - at.y) < TLURE.near).length + (i === (k.lureSide ?? 0) ? 0.5 : 0); // 一樣多：輪到的那一邊
+    if (n > pn) {
+      pn = n;
+      pick = { ...at, side: i };
+    }
+  });
+  if (!pick) return;
+  k.lureSide = sides.length > 1 ? 1 - pick.side : 0; // 下次一樣多的時候換另一邊
+  (T.lures ??= []).push({ id: k.id, x: pick.x, y: pick.y, until: world.time + TLURE.on, beep: world.time + 1 });
+  emitNoise(world, pick.x, pick.y, TLURE.noise, 'alarm', -1);
+  world.events.push({ type: 'tlure', x: pick.x, y: pick.y, t: TLURE.on, hx: k.x, hy: k.y });
 }
 
 // 最近的、已經落地還沒爆的誘餌娃娃（25 格內）
@@ -2722,6 +2769,7 @@ function upgradeTurret(world, p, id) {
 function updateTurrets(world, dt) {
   const zm = world.zm;
   if (zm.train?.mortars?.length) tickMortars(world, dt); // 1.44.0 迫擊砲打出去還在飛的砲彈（砲塔壞了照樣落地）
+  if (zm.train?.lures?.length) zm.train.lures = zm.train.lures.filter((L) => L.until > world.time && zm.turrets.some((k) => k.id === L.id && !k.broken && !k.off)); // 1.47.0 誘餌喇叭：響完了、關掉了、壞了
   for (const k of zm.turrets.slice()) {
     const owner = world.byId.get(k.owner);
     if (!k.train && (!owner || owner.kind !== 'player' || owner.result)) {
@@ -2739,6 +2787,11 @@ function updateTurrets(world, dt) {
       k.firing = false; // 1.27.1 審查：噴到一半被關掉的火焰塔不要一直畫噴火
       continue; // 1.12.0 關掉了（B）：不開火
     }
+    if (k.kind === 'lure') { // 1.47.0 誘餌喇叭
+      updateLure(world, k, dt);
+      continue;
+    }
+    if (k.kind === 'rack') continue; // 1.47.0 彈藥架：旁邊的砲塔自己裝（trainbuild.js 的 rackNear）
     if (k.kind === 'lamp') { // 1.27.0 探照燈（B 關掉的時候不亮：上面的 off 已經跳過）
       updateSearchlight(world, k, dt);
       continue;
@@ -3474,7 +3527,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => s && (s.use ? x === s.use.x && y === s.use.y : x === Math.floor(s.x) && y === Math.floor(s.y))) : -1; // 1.34.0 沒掛裝甲車廂：第 1 座是 null；1.46.0 車頭前面的：駕駛室的操作盤
   if (slot >= 0) { // 0.80 平車的砲塔座（0.99 裝甲車廂的是第 1 座）
     const k = trainTurret(world, slot);
-    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, shells: zm.train.run.shells ?? 0, mod: k?.mod ?? null, aim: k?.aim ?? 'auto', fuel: k?.fuel ?? 0, teamFuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10, spec: tspecOf(world, k) }; // 1.33.0 專精 // 1.26.0 火焰塔的燃料、全隊的燃料
+    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, shells: zm.train.run.shells ?? 0, took: Boolean(p && zm.train.run.racks?.includes(p.name)), mod: k?.mod ?? null, aim: k?.aim ?? 'auto', fuel: k?.fuel ?? 0, teamFuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10, spec: tspecOf(world, k) }; // 1.33.0 專精 // 1.26.0 火焰塔的燃料、全隊的燃料
   }
   if (zm?.train && isBench(x, y, world)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床

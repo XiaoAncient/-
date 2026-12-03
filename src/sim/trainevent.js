@@ -2,7 +2,7 @@
 //   哪一個事件：照這一站的種子挑（這一趟已經遇過的不會再遇到，run.evs；房主、加入的人一樣）
 //   結果：fx 照順序做；有 fight 的：先打（T.eventFight，打完沒有守住一站的獎勵），其他的 fx 打完才拿（T.afterFight）
 //   1.19.0 raid：打一場人類敵人（sim/trainraid.js；跟 fight 一樣先打，打完才拿其他的）
-import { fuelCap } from '../data/train.js'; // 1.7.0 煤水車擴充
+import { fuelCap, TSUPPORT } from '../data/train.js'; // 1.7.0 煤水車擴充
 import { TRAIN_EVENTS, START_EVENT, START_BONUS, QUARREL_EVENT } from '../data/trainevents.js';
 import { quarrelDef, quarrelChoice } from './trainquarrel.js';
 import { TM, ROUTE, TTURRET } from '../data/train.js';
@@ -252,7 +252,7 @@ function turretUp(world) {
     placeTrainTurret(world, { lv: 1, ammo: TTURRET.box });
     return;
   }
-  if (k.kind === 'lamp') world.zm.train.run.parts = (world.zm.train.run.parts ?? 0) + TTURRET.up[0]; // 1.27.1 審查：探照燈不能升級：換成零件（升到 Lv2 的錢）
+  if (TSUPPORT.includes(k.kind)) world.zm.train.run.parts = (world.zm.train.run.parts ?? 0) + TTURRET.up[0]; // 1.47.0 誘餌喇叭、彈藥架也是 // 1.27.1 審查：探照燈不能升級：換成零件（升到 Lv2 的錢）
   else if (turretLevel(k) < TURRET_MAX_LV) k.level = turretLevel(k) + 1;
   else if (k.kind === 'flame') k.fuel = FLAME.fuel; // 1.26.0 火焰塔：燃料加滿
   else if (ammoOf(k.kind)) k.ammo = Math.min(ammoOf(k.kind).cap, (k.ammo ?? 0) + ammoOf(k.kind).box); // 1.44.0 榴彈塔、迫擊砲：一箱砲彈

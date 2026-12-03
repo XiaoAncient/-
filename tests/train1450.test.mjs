@@ -48,8 +48,8 @@ function still(w, k, dx, dy) {
 }
 
 test('三種新砲塔不用藍圖：空的砲塔座按 B 換得到；連線的編號在後面', () => {
-  assert.deepEqual(buildKinds({ bps: [] }), ['mg', 'shot', 'flame', 'lamp', 'ballista', 'nail', 'manual']);
-  assert.deepEqual(TU_KINDS.slice(-3), ['ballista', 'nail', 'manual']);
+  assert.deepEqual(buildKinds({ bps: [] }), ['mg', 'shot', 'flame', 'lamp', 'ballista', 'nail', 'manual', 'lure', 'rack']);
+  assert.deepEqual(TU_KINDS.slice(8, 11), ['ballista', 'nail', 'manual']);
   assert.equal(TBUILD.ballista, 40);
   assert.equal(ammoOf('ballista').box, TBOLT.box);
   assert.equal(ammoOf('nail').key, 'parts');

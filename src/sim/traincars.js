@@ -113,9 +113,10 @@ export function isAmmoRack(world, x, y) {
 }
 
 // 1.32.0 彈藥架：按 E 拿手上那把槍的子彈（CAR_TYPES.ammo.rack 發 9mm 換算）。每一站每個人一次（名字記在 run.racks，到站清掉，跟醫療床一樣）
-export function rackUse(world, p) {
+// 1.47.0 any：砲塔座上的彈藥架（不用彈藥車廂）
+export function rackUse(world, p, any = false) {
   const T = world.zm?.train;
-  if (!T || world.zm.over || p.dead || p.downed || !hasCar(world, 'ammo')) return false;
+  if (!T || world.zm.over || p.dead || p.downed || (!any && !hasCar(world, 'ammo'))) return false;
   const say = (text) => world.events.push({ type: 'notice', id: p.id, text });
   const racks = Array.isArray(T.run.racks) ? T.run.racks : (T.run.racks = []);
   if (racks.includes(p.name)) return say('這一站已經拿過了（到下一站再來）'), false;

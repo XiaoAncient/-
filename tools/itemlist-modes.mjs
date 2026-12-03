@@ -13,7 +13,7 @@ import {
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
 import { LOCOS, BLUEPRINTS } from '../src/data/trainmeta.js';
-import { TGUNS, TGREN, TMORTAR, TSHELL, TBOLT, TNAIL, TMOD, TSHIELD, TAIM } from '../src/data/train.js';
+import { TGUNS, TGREN, TMORTAR, TSHELL, TBOLT, TNAIL, TMOD, TSHIELD, TAIM, TLURE, TRACK } from '../src/data/train.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
 import { FACTIONS, FAC_NAME, AFF, TIER_NAMES } from '../src/data/trainfaction.js';
 import { TRAIN_EVENTS as FAC_EVENTS } from '../src/data/trainevents.js';
@@ -306,6 +306,8 @@ export function buildTrain() {
     [`${TKIND_NAME.mortar}（藍圖）`, `${TBUILD.mortar} 零件`, `${TMORTAR.min}～${TMORTAR.range} 格（越過牆、房子）`, `砲彈 ${TMORTAR.fly} 秒後落在殭屍最擠的地方（地上先出現紅圈）：中心 ${TMORTAR.dmg}、範圍 ${TMORTAR.radius} 格；每分鐘 ${TMORTAR.rpm} 發；打 Boss ${TMORTAR.boss} 倍`, `砲彈箱，一發用 ${TMORTAR.ammo} 顆（一箱 ${TSHELL.box / TMORTAR.ammo} 發）`],
     [TKIND_NAME.flame, `${TBUILD.flame} 零件`, `${FLAME.range} 格（扇形，左右各 ${FLAME.cone} 度）`, `每 ${FLAME.tick} 秒燒一次 ${Math.round(TZ.hp * FLAME.dmg * 10) / 10}，著火 ${FLAME.burn.t} 秒（每秒 ${Math.round(TZ.hp * FLAME.burn.dps * 10) / 10}）、變慢 ${FLAME.slow.t} 秒`, `燃料罐 ${FLAME.fuel} 秒（噴火的時候才用）：剩不到 ${pct(TFLAME.low)} 按 E 加滿，全隊燃料 −${TFLAME.fuel}；蓋好的時候全隊燃料 ${TFLAME.keep} 以上順便加滿；不會自己加`],
     [TKIND_NAME.lamp, `${TBUILD.lamp} 零件`, `${TLAMP.range} 格（左右各 ${Math.round((TLAMP.half * 180) / Math.PI)} 度）`, `不打人：轉向最近的殭屍（沒有就慢慢掃）；照到的走得慢 ×${TLAMP.slow}（Boss ×${TLAMP.boss}）、隱形屍現形；晚上、隧道裡照得到的地方看得見`, '不用子彈，不能升級（B 關掉就不照）'],
+    [TKIND_NAME.lure, `${TBUILD.lure} 零件`, `車外 ${TLURE.dist} 格的一點（那一點 ${TLURE.near} 格內）`, `不打人：每 ${TLURE.every} 秒響 ${TLURE.on} 秒，窗外的殭屍離開窗戶跑到那一點（北邊、南邊挑殭屍多的；車頭前面的：再往前；Boss 不理）；每秒一聲 ${TLURE.noise} 格（看不到的殭屍也過來）`, '不用子彈，不能升級（B 開、關）'],
+    [TKIND_NAME.rack, `${TBUILD.rack} 零件`, `${TRACK.near} 格內的砲塔`, `不打人：旁邊的砲塔打完一箱自己裝下一箱（跟 Lv5 一樣）；站在旁邊按 E 拿手上那把槍的子彈（每一站每個人一次，跟彈藥車廂的彈藥架算同一次）`, '不用子彈，不能升級（B 開、關）'],
   ]));
   L.push('');
   L.push(table(['等級', '升到這一級', '機槍一發', '霰彈一顆', '射速（火焰塔：多久燒一次）', '轉速'], TURRET_LV.dmg.map((d, i) => [`Lv${i + 1}`, i ? `${TTURRET.up[i - 1]} 零件` : '蓋好', Math.round(TTURRET.dmg * d * 100) / 100, Math.round(TSHOT.dmg * d * 100) / 100, `×${TURRET_LV.rate[i]}`, `×${TURRET_LV.turn[i]}`])));
