@@ -478,7 +478,8 @@ function ballistaBolt(world, b) {
     y -= b.dy * 0.35;
   }
   const drops = world.zm.drops;
-  if (world.map.isSolid(Math.floor(x), Math.floor(y)) || drops.filter((d) => d.kind === 'tbolt').length >= TBOLT.max) return;
+  if (world.map.isSolid(Math.floor(x), Math.floor(y))) return;
+  if (drops.filter((d) => d.kind === 'tbolt').length >= TBOLT.max) drops.splice(drops.findIndex((d) => d.kind === 'tbolt'), 1); // 1.46.1 審查：滿了：最舊的那一支不見（新的照樣掉）
   drops.push({ kind: 'tbolt', x, y, t: TBOLT.life, n: 1 });
   world.events.push({ type: 'zdrop', kind: 'tbolt', x, y, quiet: true });
 }

@@ -1,5 +1,5 @@
 import { locoId, cleanFog, cleanUps, cleanBps } from '../data/trainmeta.js';
-import { TU_KINDS, TMOD, TAIM } from '../data/train.js';
+import { TU_KINDS, TMOD, TAIM, TDROP, TBOLT } from '../data/train.js';
 import { setTide, MAPFX } from '../sim/trainmapfx.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX, TSPEC } from '../data/train.js';
@@ -265,6 +265,7 @@ function applyMe(world, me) {
   p.staminaRegenMul = Math.max(0.1, Math.min(5, num(me.rm, 1)));
   p.staminaDelayMul = Math.max(0, Math.min(3, num(me.dm, 1)));
   p.staminaDelay = Math.max(0, Math.min(10, num(me.sd, 0)));
+  if (world.zm?.train) p.manning = me.mn === 1; // 1.46.1 審查：坐在手動機槍座上（照快照，不只看 tman 事件）
   world.tmFull = Array.isArray(me.tmx) ? me.tmx : null; // 0.93.1 火車模式：自己的完整近戰狀態（自己先揮，net/predict.js 從這裡接著算）
   p.looting = Number.isInteger(me.lt) ? me.lt : null;
   p.extractT = num(me.et);
@@ -515,7 +516,7 @@ function applyZombies(world, z) {
   const W = world.map.w;
   const H = world.map.h;
   const ALL_DROPS = [...DROP_KINDS, ...TDROP_KINDS]; // 1.12.0 火車模式的掉落也在這裡（新的加在後面）
-  zm.drops = (Array.isArray(z.dr) ? z.dr : []).filter((d) => Array.isArray(d) && Number.isInteger(d[0]) && ALL_DROPS[d[0]]).slice(0, 24).map((d) => ({ kind: ALL_DROPS[d[0]], x: pos(d[1], 0, W), y: pos(d[2], 0, H), t: Math.max(0, Math.min(60, num(d[3]))) }));
+  zm.drops = (Array.isArray(z.dr) ? z.dr : []).filter((d) => Array.isArray(d) && Number.isInteger(d[0]) && ALL_DROPS[d[0]]).slice(0, TDROP.max + TBOLT.max).map((d) => ({ kind: ALL_DROPS[d[0]], x: pos(d[1], 0, W), y: pos(d[2], 0, H), t: Math.max(0, Math.min(60, num(d[3]))) }));
   zm.spits = (Array.isArray(z.sp) ? z.sp : []).filter((s) => Array.isArray(s) && isNum(s[0]) && isNum(s[1])).slice(0, 32).map((s) => ({ x: pos(s[0], 0, W), y: pos(s[1], 0, H), fire: s[2] === 1 }));
   zm.acids = (Array.isArray(z.ac) ? z.ac : []).filter((a) => Array.isArray(a) && isNum(a[0]) && isNum(a[1])).slice(0, 32).map((a) => {
     const dur = Math.max(1, Math.min(20, num(a[3], 6)));
@@ -598,7 +599,7 @@ function applyZombies(world, z) {
     if (Array.isArray(z.tn[21])) T.run.evs = z.tn[21].filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32); // 0.99.1 這一趟遇過的事件
     if (T.rwd && (z.tn[24] === 0 || z.tn[24] === 1)) T.rwd.open = z.tn[24] === 1; // 1.8.0 獎勵關卡：打開了沒
     // 1.19.0 人類敵人：哪一群、還剩幾個、來了幾個、來了沒
-    if (Array.isArray(z.tn[26])) T.plan = z.tn[26].slice(0, 4).map((i) => TKINDS[int(i, 0)] ?? 'mg'); // 1.26.0 空的砲塔座會蓋哪一種
+    if (Array.isArray(z.tn[26])) T.plan = z.tn[26].slice(0, 5).map((i) => TKINDS[int(i, 0)] ?? 'mg'); // 1.26.0 空的砲塔座會蓋哪一種
     if (Array.isArray(z.tn[28])) {
       // 1.28.0 驅屍汽笛、蒸汽噴口還要等幾秒（照自己的時間算什麼時候好）
       T.hornAt = world.time + Math.max(0, Math.min(999, num(z.tn[28][0], 0)));

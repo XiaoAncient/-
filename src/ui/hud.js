@@ -535,7 +535,7 @@ export class Hud {
     else if (ev.type === 'tbuild') { // 0.80 砲塔
       const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
       const name = TKIND_NAME[TKINDS[ev.k]] ?? '砲塔'; // 1.26.0 霰彈塔、火焰塔
-      this.toast([`${who}蓋好了${name}（Lv1）`, `${who}修好了${name}`, `${who}幫${name}裝了一箱子彈`, `${who}把${name}升到 Lv${ev.lv}`, `${name}打完一箱，自己裝上了下一箱`, `${who}幫火焰塔加滿了燃料（全隊燃料 -${TFLAME.fuel}）`, `${who}幫${name}改裝了：${TMOD.names[TMOD.kinds[ev.m]] ?? ''}（${TMOD.desc[TMOD.kinds[ev.m]] ?? ''}）`][ev.what] ?? '', '#9ad08a', 2.5);
+      this.toast([`${who}蓋好了${name}（Lv1）`, `${who}修好了${name}`, `${who}幫${name}${ev.k === TKINDS.indexOf('ballista') ? '做了一箱箭' : TSHELL_KINDS.includes(TKINDS[ev.k]) ? '裝了一箱砲彈' : '裝了一箱子彈'}`, `${who}把${name}升到 Lv${ev.lv}`, `${name}打完一箱，自己裝上了下一箱`, `${who}幫火焰塔加滿了燃料（全隊燃料 -${TFLAME.fuel}）`, `${who}幫${name}改裝了：${TMOD.names[TMOD.kinds[ev.m]] ?? ''}（${TMOD.desc[TMOD.kinds[ev.m]] ?? ''}）`][ev.what] ?? '', '#9ad08a', 2.5);
     } else if (ev.type === 'tspike') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在窗外${ev.renew ? '換了新的' : '裝了'}尖刺護欄（零件 -${TSPIKE.cost}）：殭屍拆窗戶的時候會被刺到`, '#9ad08a', 2.5); // 1.27.0
     else if (ev.type === 'thorn') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}拉了驅屍汽笛：窗外的 ${ev.n} 隻殭屍嚇跑了（${THORN.t} 秒），但遠處的聽到了`, '#f0c070', 3); // 1.28.0
     else if (ev.type === 'tvent') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}開了蒸汽噴口：燙到 ${ev.n} 隻（全隊燃料 -${TVENT.fuel}）`, '#f0c070', 2.5); // 1.28.0
@@ -1367,7 +1367,8 @@ export function promptText(target, world) {
   // 1.45.0 坐在手動機槍座上：怎麼打、還有幾發
   if (world?.player?.manning && world.zm?.train) {
     const me = world.player;
-    const k = (world.zm.turrets ?? []).filter((q) => q.kind === 'manual').sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
+    const at = (q) => Math.hypot((q.ux ?? q.x) - me.x, (q.uy ?? q.y) - me.y); // 1.46.1 審查：車頭前面的照操作盤
+    const k = (world.zm.turrets ?? []).filter((q) => q.kind === 'manual').sort((a, b) => at(a) - at(b))[0];
     return `手動機槍座：滑鼠瞄準、按著左鍵開火（子彈 ${k?.ammo ?? 0} 發）　B 下來`;
   }
   if (!target) return '';

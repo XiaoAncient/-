@@ -96,7 +96,13 @@ export function updatePlayer(world, p, rawInput, dt) {
     else return updatePinned(world, p, input, dt);
   }
   if (p.climb) return climbTick(world, p, dt); // 1.42.0 翻矮牆中：不能動
-  if (p.man !== undefined && p.man !== null) return manTick(world, p, input, dt); // 1.45.0 坐在手動機槍座上：滑鼠瞄準、左鍵開火、不能走（B 下來）
+  if (p.man !== undefined && p.man !== null) { // 1.45.0 坐在手動機槍座上：滑鼠瞄準、左鍵開火、不能走（B 下來）
+    manTick(world, p, input, dt);
+    updateMedical(world, p, dt); // 1.46.1 審查：坐著照樣流血、針劑照算
+    updateStims(world, p, dt);
+    bleedTick(world, p, dt);
+    return;
+  }
 
   // 背包、搜刮的操作（由介面送來的指令）。先處理，才會作用在玩家剛剛看到的狀態上
   for (const a of input.actions) applyAction(world, p, a);

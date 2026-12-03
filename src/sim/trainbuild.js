@@ -98,6 +98,7 @@ export function trainTurretUse(world, p, slot = 0) {
     if (k.kind === 'lamp') return say('探照燈不用子彈，也不能升級'), false; // 1.27.0
     if (k.kind === 'flame') return say((k.fuel ?? 0) >= FLAME.fuel * TFLAME.low ? '火焰塔已經是最高級了（燃料罐還有一半以上）' : '火焰塔已經是最高級了（全隊沒有燃料可以加）'), false; // 1.26.0
     const A = ammoOf(k.kind); // 1.44.0 砲彈箱
+    if (A?.auto) return say(`${name}已經是最高級了（釘子用完自己拿全隊的零件）`), false; // 1.46.1 審查
     return say((k.ammo ?? 0) >= A.cap ? `${name}已經是最高級、${A.key === 'shells' ? '砲彈' : '子彈'}也是滿的` : `${name}已經是最高級了（沒有${A.name}可以裝）`), false;
   }
   if (run.parts < a.cost) {
@@ -266,7 +267,7 @@ export function manOff(world, p) {
 //   機槍座壞了、不見了、離太遠：下來
 export function manTick(world, p, input, dt) {
   const k = world.zm?.turrets?.find((q) => q.id === p.man);
-  if (!k || k.broken || k.kind !== 'manual' || Math.hypot(k.x - p.x, k.y - p.y) > TTURRET.switchRange + 0.5 || input.placePressed) return void manOff(world, p);
+  if (!k || k.broken || k.kind !== 'manual' || Math.hypot((k.ux ?? k.x) - p.x, (k.uy ?? k.y) - p.y) > TTURRET.switchRange + 0.5 || input.placePressed) return void manOff(world, p); // 1.46.1 審查：車頭前面的照操作盤量距離
   p.moving = false;
   p.vx = 0;
   p.vy = 0;
@@ -317,7 +318,7 @@ export function trainTurretSwitch(world, p) {
     world.events.push({ type: 'tplan', slot, k: TKINDS.indexOf(next), by: p.id, x: at(spots[slot]).x, y: at(spots[slot]).y });
     return true;
   }
-  if (best.kind !== 'lamp' && best.kind !== 'manual' && !best.broken && turretLevel(best) >= 3 && !best.mod) { // 1.46.0 改裝還沒選：B 換另一種
+  if (best.kind !== 'lamp' && !best.broken && turretLevel(best) >= 3 && !best.mod) { // 1.46.0 改裝還沒選：B 換另一種（1.46.1 審查：手動機槍座也是，選好了 B 才是坐上去）
     best.modPick = ((best.modPick ?? 0) + 1) % TMOD.kinds.length;
     world.events.push({ type: 'tmodpick', m: best.modPick, by: p.id, x: best.x, y: best.y });
     return true;

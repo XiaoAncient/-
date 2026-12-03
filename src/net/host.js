@@ -36,7 +36,7 @@ import { tmEncodeAct, tmEncodeHold, tmEncodeDown, tmEncodeFull } from '../sim/tr
 import { passEncode, passEncodeList } from '../sim/trainpass.js';
 import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec, trainIntroStart, trainIntroDone, trainIntroWait, setLoco, setFog, startRun, setBps } from '../sim/trainrun.js';
 import { hasLoco, locoId, cleanLocos, cleanFog, cleanBps } from '../data/trainmeta.js';
-import { TU_KINDS, TMOD, TAIM } from '../data/train.js';
+import { TU_KINDS, TMOD, TAIM, TDROP, TBOLT } from '../data/train.js';
 import { cleanStart, startCost } from '../data/train.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
@@ -74,6 +74,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 
 const ID_EVENTS = new Set(['tbed', 'tammoRack', 'tmcharged', 'tmtired', 'tmlost', 'tcraft', 'taffix', 'tbench', 'hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const ALL_DROPS = [...DROP_KINDS, ...TDROP_KINDS]; // 1.12.0 地上的掉落：殭屍模式的、火車模式的（連線送第幾個）
+const DROP_SEND = TDROP.max + TBOLT.max; // 1.46.1 審查：弩砲的箭另外算（不擠掉零件、砲塔彈藥箱）
 const GLOBAL_EVENTS = new Set(['tmodpick', 'tman', 'tmortar', 'tcrane', 'tcranedrop', 'ttide', 'tquarrel', 'tquarrelEnd', 'tallyhelp', 'tallybye', 'taff', 'tgift', 'tprank', 'ttroubleoff', 'tsteal', 'tnurse', 'tcarNew', 'tswap', 'tpassGone', 'traid', 'traidGone', 'tleg', 'tturretOff', 'tdev', 'tdevc', 'tdevfx', 'troof', 'trwd', 'tlup', 'tswitch', 'tseg', 'tpay', 'tdepot', 'tcar', 'twinup', 'twinbr', 'twinx', 'ttspec', 'tammoBoom', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tsell', 'tplan', 'tspike', 'tspikeBreak', 'tcabdoor', 'ttool', 'thorn', 'tvent', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['tcaralarm', 'tclimb', 'tpsay', 'tloot', 'twinzap', 'zacidw', 'tpasscry', 'tpasshurt', 'tmswing', 'tmend', 'tmhit', 'tmwhiff', 'tmshove', 'tmpush', 'tmslam', 'tmburst', 'hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine', 'tkick', 'tdebris', 'tsmash', 'troofDrop', 'tsplash']);
 
@@ -953,7 +954,8 @@ export class GameHost {
     };
     if (p.dead) me.dt = r3(p.deathTime);
     if (sess.ackIn >= 0) me.aq = sess.ackIn; // 處理到他的第幾個輸入（他那邊自己的角色先動，靠這個對齊）
-    if (this.world.zm?.train && p.tm) me.tmx = tmEncodeFull(p.tm, this.world.time); // 0.93.1 自己的完整近戰狀態（他那邊自己先揮，收到之後從這裡接著算）
+    if (this.world.zm?.train && p.tm) me.tmx = tmEncodeFull(p.tm, this.world.time);
+    if (this.world.zm?.train && p.man !== undefined && p.man !== null) me.mn = 1; // 1.46.1 審查：坐在手動機槍座上（tman 事件掉了也對得上） // 0.93.1 自己的完整近戰狀態（他那邊自己先揮，收到之後從這裡接著算）
     // 走路、體力的倍率（自己的角色先動要用，和房主同一套才算得準）：踩在酸液裡還剩幾秒、耐力、健身角、體力回復的延遲
     if (p.zslow > this.world.time) me.zs = r3(p.zslow - this.world.time);
     if ((p.sprintMul ?? 1) !== 1) me.sm = p.sprintMul;
@@ -1054,7 +1056,7 @@ function encodeZombies(world) {
     dg: zm.dogs ? 1 : 0,
     sk: zm.sp ? SPECIAL_KINDS.indexOf(zm.sp) : -1, // 特殊回合（data/specials.js 的第幾個）
     ht: zm.sp === 'horde' ? r3(zm.hordeT) : 0, // 屍潮回合還要撐幾秒
-    dr: zm.drops.slice(-24).map((d) => [ALL_DROPS.indexOf(d.kind), r3(d.x), r3(d.y), r3(d.t)]), // 1.12.0 火車模式的掉落也送（最新的 24 個）
+    dr: zm.drops.slice(-DROP_SEND).map((d) => [ALL_DROPS.indexOf(d.kind), r3(d.x), r3(d.y), r3(d.t)]), // 1.12.0 火車模式的掉落也送（最新的 24 個）
     sp: zm.spits.slice(0, 32).map((s) => [r3(s.x), r3(s.y), s.fire ? 1 : 0]), // 1：火彈
     ac: zm.acids.slice(0, 32).map((a) => [r3(a.x), r3(a.y), r3(a.t), a.dur, a.r, a.lcd ? 1 : a.gas ? 2 : 0]), // 1：加班回合的液晶、2：毒氣回合的毒氣
     // 機槍塔、火焰塔：剩幾成血（0～100）、壞了沒、哪一種（1：火焰塔）、燃料剩幾成、正在噴火、等級
@@ -1105,7 +1107,7 @@ function encodeZombies(world) {
       // 1.19.0 人類敵人：[哪一群, 還剩幾個, 來了幾個, 來了沒, 跟著屍群一起（1.20.0）]
       zm.train.raid ? [RAID_KINDS.indexOf(zm.train.raid.k), zm.train.raid.left ?? 0, zm.train.raid.n ?? 0, zm.train.raid.on ? 1 : 0, zm.train.raid.mix ? 1 : 0, zm.train.exit ? 1 : 0] : null,
       // 1.26.0 空的砲塔座按 E 會蓋哪一種（TKINDS 的第幾種）
-      (zm.train.plan ?? []).slice(0, 4).map((k) => Math.max(0, TKINDS.indexOf(k))),
+      (zm.train.plan ?? []).slice(0, 5).map((k) => Math.max(0, TKINDS.indexOf(k))), // 1.46.1 審查：第 5 個是車頭前面的
       // 1.27.0 每一扇窗外的尖刺護欄還剩幾成（0～100）
       (zm.train.run.spikes ?? []).slice(0, 24).map((v) => Math.round((Math.max(0, v) / TSPIKE.hp) * 100)),
       // 1.28.0 驅屍汽笛、蒸汽噴口還要等幾秒
