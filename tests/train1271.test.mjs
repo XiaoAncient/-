@@ -80,7 +80,10 @@ test('B 照現在對著的東西（跟提示一樣）：平車上對著窗戶是
   p.angle = Math.PI;
   assert.equal(findInteractable(w, p)?.kind, 'tturret');
   trainTurretSwitch(w, p);
-  assert.equal(k.off, true, '對著砲塔：關掉');
+  assert.equal(k.aim, 'tough', '對著砲塔：換攻擊目標（1.46.0；不是裝尖刺護欄）');
+  trainTurretSwitch(w, p);
+  trainTurretSwitch(w, p);
+  assert.equal(k.off, true, '第三下停火');
   // 一扇窗的兩格：提示一樣
   const pair = w.zm.windows.filter((q) => q.wi === win.wi);
   assert.equal(pair.length, 2);

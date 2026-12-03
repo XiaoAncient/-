@@ -3,7 +3,7 @@
 //   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
 //     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
 //   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級（1.15.0 Lv5：自己裝，trainTurretAuto）
-import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec, TGUN_KINDS, buildKinds, TSHELL, TSHELL_KINDS, TBOLT, TNAIL, TGUNS } from '../data/train.js';
+import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec, TGUN_KINDS, buildKinds, TSHELL, TSHELL_KINDS, TBOLT, TNAIL, TGUNS, TMOD, TAIM, cleanAim, cleanMod } from '../data/train.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
@@ -47,6 +47,8 @@ export function placeTrainTurret(world, t, slot = 0) {
     id: zm.turretSeq++, owner: -1, train: true, slot, kind, x: S.x, y: S.y, angle: 0, hp, broken: hp <= 0, cd: 0.6, hitT: -1,
     level: kind === 'lamp' ? 1 : turretLevel({ level: t.lv }), ammo: ammoOf(kind) ? Math.max(0, Math.min(ammoOf(kind).cap, Math.round(t.ammo ?? 0))) : 0, off: t.off === true, // 1.12.0 off：關掉了（不開火）；1.44.0 榴彈塔、迫擊砲：砲彈（最多 TSHELL.cap）
     ...(kind === 'flame' ? { fuel: Math.max(0, Math.min(FLAME.fuel, Number.isFinite(t.fuel) ? t.fuel : 0)), tickT: 0, firing: false } : {}), // 1.26.0 火焰塔：燃料罐（秒）
+    mod: cleanMod(t.mod), aim: cleanAim(t.aim), modPick: 0, // 1.46.0 Lv3 改裝、攻擊目標
+    ...(S.use ? { ux: S.use.x + 0.5, uy: S.use.y + 0.5 } : {}), // 1.46.0 車頭前面的：操作盤的位置（B 量距離用這裡）
   };
   zm.turrets.push(k);
   return k;
@@ -63,7 +65,7 @@ export function turretState(world, slot = 0) {
   const k = trainTurret(world, slot);
   const R = world.zm?.train?.run;
   if (!k) return (slot >= 2 ? R?.tx?.[slot - 2] : slot ? R?.turret2 : R?.turret) ?? null; // 1.34.0 平車擴充的兩座：run.tx
-  return { lv: turretLevel(k), hp: k.broken ? 0 : Math.round(k.hp), ammo: k.ammo ?? 0, ...(k.off ? { off: true } : {}), ...(k.kind !== 'mg' ? { kind: k.kind } : {}), ...(k.kind === 'flame' ? { fuel: Math.round((k.fuel ?? 0) * 10) / 10 } : {}) }; // 1.26.0 種類、火焰塔的燃料
+  return { lv: turretLevel(k), hp: k.broken ? 0 : Math.round(k.hp), ammo: k.ammo ?? 0, ...(k.off ? { off: true } : {}), ...(k.mod ? { mod: k.mod } : {}), ...(k.aim && k.aim !== 'auto' ? { aim: k.aim } : {}), ...(k.kind !== 'mg' ? { kind: k.kind } : {}), ...(k.kind === 'flame' ? { fuel: Math.round((k.fuel ?? 0) * 10) / 10 } : {}) }; // 1.26.0 種類、火焰塔的燃料；1.46.0 改裝、攻擊目標
 }
 
 // E 這一下會做什麼（介面的提示也用）：{ act: 'build'|'fix'|'load'|'fuel'|'up'|'max', cost, tk: 哪一種 }
@@ -73,6 +75,7 @@ export function turretAction(world, slot = 0) {
   if (!k) return { act: 'build', cost: TBUILD[turretPlan(world, slot)], tk: turretPlan(world, slot) }; // 1.26.0 照 B 選的種類
   if (k.broken) return { act: 'fix', cost: TTURRET.fix, tk: k.kind };
   if (k.kind === 'lamp') return { act: 'max', cost: 0, tk: k.kind }; // 1.27.0 探照燈：不用子彈、不能升級
+  if (turretLevel(k) >= 3 && !k.mod) return { act: 'mod', cost: 0, tk: k.kind, pick: TMOD.kinds[k.modPick ?? 0] }; // 1.46.0 Lv3 改裝二選一（E 選，B 換另一種）
   if (k.kind === 'flame') {
     if ((k.fuel ?? 0) < FLAME.fuel * TFLAME.low && ((run.fuel ?? 0) >= TFLAME.fuel || carOn(world, 'oil'))) return { act: 'fuel', cost: 0, tk: k.kind }; // 1.33.0 油罐車廂：從油罐抽 // 1.26.0 火焰塔：燒火車的燃料
   } else if (ammoOf(k.kind) && !ammoOf(k.kind).auto && (k.ammo ?? 0) <= ammoOf(k.kind).cap - ammoOf(k.kind).box && run[ammoOf(k.kind).key] > 0) return { act: 'load', cost: 0, tk: k.kind }; // 1.45.0 釘槍塔：自己拿零件（不用 E） // 1.44.0 榴彈塔、迫擊砲裝砲彈箱
@@ -121,13 +124,15 @@ export function trainTurretUse(world, p, slot = 0) {
   } else if (a.act === 'fix') {
     k.broken = false;
     k.hp = TURRET.hp;
+  } else if (a.act === 'mod') {
+    k.mod = a.pick; // 1.46.0 Lv3 改裝
   } else if (a.act === 'load') {
     const A = ammoOf(k.kind); // 1.44.0 砲彈箱
     run[A.key]--;
     k.ammo = Math.min(A.cap, (k.ammo ?? 0) + A.box);
   } else k.level = turretLevel(k) + 1;
   k.useAt = world.time + 1;
-  world.events.push({ type: 'tbuild', what: ['build', 'fix', 'load', 'up', 'auto', 'fuel'].indexOf(a.act), lv: turretLevel(k), by: p.id, x: k.x, y: k.y, k: TKINDS.indexOf(k.kind) });
+  world.events.push({ type: 'tbuild', what: ['build', 'fix', 'load', 'up', 'auto', 'fuel', 'mod'].indexOf(a.act), lv: turretLevel(k), by: p.id, x: k.x, y: k.y, k: TKINDS.indexOf(k.kind), ...(a.act === 'mod' ? { m: TMOD.kinds.indexOf(k.mod) } : {}) }); // 1.46.0 what 6：改裝（m：哪一種）
   return true;
 }
 
@@ -291,7 +296,7 @@ export function trainTurretSwitch(world, p) {
   let bd = TTURRET.switchRange;
   for (const k of zm.turrets ?? []) {
     if (!k.train) continue;
-    const d = Math.hypot(k.x - p.x, k.y - p.y);
+    const d = Math.hypot((k.ux ?? k.x) - p.x, (k.uy ?? k.y) - p.y); // 1.46.0 車頭前面的：照駕駛室的操作盤
     if (d <= bd) {
       bd = d;
       best = k;
@@ -300,7 +305,8 @@ export function trainTurretSwitch(world, p) {
   if (!best) {
     // 1.26.0 旁邊是空的砲塔座：換要蓋哪一種（機槍塔 → 霰彈塔 → 火焰塔 → 探照燈 → 1.43.0 有藍圖的）
     const spots = turretSpots(layOf(world));
-    const slot = spots.findIndex((s, i) => s && !trainTurret(world, i) && Math.hypot(s.x - p.x, s.y - p.y) <= TTURRET.switchRange); // 1.34.0 第 1 座可能是 null
+    const at = (s) => (s.use ? { x: s.use.x + 0.5, y: s.use.y + 0.5 } : s); // 1.46.0 車頭前面的：照駕駛室的操作盤
+    const slot = spots.findIndex((s, i) => s && !trainTurret(world, i) && Math.hypot(at(s).x - p.x, at(s).y - p.y) <= TTURRET.switchRange); // 1.34.0 第 1 座可能是 null
     if (slot < 0) return false;
     const T = zm.train;
     const kinds = buildKinds(T.run);
@@ -308,11 +314,25 @@ export function trainTurretSwitch(world, p) {
     T.plan = [...(T.plan ?? [])];
     while (T.plan.length <= slot) T.plan.push('mg');
     T.plan[slot] = next;
-    world.events.push({ type: 'tplan', slot, k: TKINDS.indexOf(next), by: p.id, x: spots[slot].x, y: spots[slot].y });
+    world.events.push({ type: 'tplan', slot, k: TKINDS.indexOf(next), by: p.id, x: at(spots[slot]).x, y: at(spots[slot]).y });
+    return true;
+  }
+  if (best.kind !== 'lamp' && best.kind !== 'manual' && !best.broken && turretLevel(best) >= 3 && !best.mod) { // 1.46.0 改裝還沒選：B 換另一種
+    best.modPick = ((best.modPick ?? 0) + 1) % TMOD.kinds.length;
+    world.events.push({ type: 'tmodpick', m: best.modPick, by: p.id, x: best.x, y: best.y });
     return true;
   }
   if (best.kind === 'manual') return manOn(world, p, best); // 1.45.0 手動機槍座：B 坐上去（下來：manTick）
-  best.off = !best.off;
-  world.events.push({ type: 'tturretOff', on: !best.off, by: p.id, x: best.x, y: best.y });
+  // 1.46.0 攻擊目標：自動 → 先打硬的 → 先打窗邊的 → 停火 → 自動（探照燈：開、關）
+  if (best.kind === 'lamp') best.off = !best.off;
+  else if (best.off) {
+    best.off = false;
+    best.aim = 'auto';
+  } else {
+    const i = TAIM.kinds.indexOf(cleanAim(best.aim)) + 1;
+    if (i < TAIM.kinds.length) best.aim = TAIM.kinds[i];
+    else Object.assign(best, { off: true, aim: 'auto' }); // 停火（再按一下：自動）
+  }
+  world.events.push({ type: 'tturretOff', on: !best.off, by: p.id, x: best.x, y: best.y, a: TAIM.kinds.indexOf(cleanAim(best.aim)) });
   return true;
 }

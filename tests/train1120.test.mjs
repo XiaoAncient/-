@@ -168,6 +168,8 @@ test('砲塔：一箱 60 發、最多 120；B 開關（關著不開火、不花�
   p.x = k.x + 1;
   p.y = k.y;
   assert.equal(trainTurretSwitch(w, p), true);
+  trainTurretSwitch(w, p); // 1.46.0 B 先換攻擊目標（先打硬的、先打窗邊的），第三下才停火
+  trainTurretSwitch(w, p);
   assert.equal(k.off, true);
   assert.ok(w.events.some((e) => e.type === 'tturretOff' && e.on === false));
   // 前面放一隻殭屍：關著不打

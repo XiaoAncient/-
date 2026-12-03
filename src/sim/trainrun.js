@@ -4,7 +4,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { CURSE, TSPIKE, TKINDS, CABDOOR, cleanWinBr, cleanTspec, shellsOn, TSHELL } from '../data/train.js';
+import { CURSE, TSPIKE, TKINDS, CABDOOR, cleanWinBr, cleanTspec, shellsOn, TSHELL, cleanMod, cleanAim } from '../data/train.js';
 import { cleanTraps } from './traintools.js';
 import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, END_FIGHT, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
@@ -296,7 +296,7 @@ export function cleanRun(r) {
   out.beds = Array.isArray(r.beds) ? r.beds.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 0.99 醫療床躺過的人
   out.racks = Array.isArray(r.racks) ? r.racks.filter((s) => typeof s === 'string').slice(0, 8).map((s) => s.slice(0, 24)) : []; // 1.32.0 彈藥架拿過的人
   const t2 = r.turret2; // 0.99 裝甲車廂的砲塔
-  out.tx = (Array.isArray(r.tx) ? r.tx.slice(0, 2) : []).map((t) => (t && typeof t === 'object' ? { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0), ...(t.off === true ? { off: true } : {}), ...turretKind(t) } : null)); // 1.34.0 平車擴充的兩座
+  out.tx = (Array.isArray(r.tx) ? r.tx.slice(0, 3) : []).map((t) => (t && typeof t === 'object' ? { lv: int(t.lv, 1, 5, 1), hp: Number.isFinite(t.hp) ? Math.max(0, Math.min(1e5, t.hp)) : 0, ammo: int(t.ammo, 0, TTURRET.cap, 0), ...(t.off === true ? { off: true } : {}), ...turretKind(t) } : null)); // 1.34.0 平車擴充的兩座
   out.turret2 = t2 && typeof t2 === 'object' ? { lv: int(t2.lv, 1, 5, 1), hp: Number.isFinite(t2.hp) ? Math.max(0, Math.min(1e5, t2.hp)) : 0, ammo: int(t2.ammo, 0, TTURRET.cap, 0), ...(t2.off === true ? { off: true } : {}), ...turretKind(t2) } : null; // 1.12.0 off：關掉了
   // 0.88.2 窗戶上還有幾片木板（跟著火車走；每一格 0～6）
   if (Array.isArray(r.boards)) out.boards = r.boards.slice(0, 64).map((v) => int(v, 0, 6, 6));
@@ -328,9 +328,10 @@ export function cleanMats(m) {
 
 // 1.27.1 審查：cleanRun 留著砲塔的種類、火焰塔的燃料（之前丟掉了：加入的人第一個畫面是機槍塔）
 function turretKind(t) {
+  const extra = { ...(cleanMod(t.mod) ? { mod: cleanMod(t.mod) } : {}), ...(cleanAim(t.aim) !== 'auto' ? { aim: cleanAim(t.aim) } : {}) }; // 1.46.0 改裝、攻擊目標
   const kind = TKINDS.includes(t.kind) && t.kind !== 'mg' ? t.kind : null;
-  if (!kind) return {};
-  return { kind, ...(kind === 'flame' && Number.isFinite(t.fuel) ? { fuel: Math.max(0, Math.min(999, Math.round(t.fuel * 10) / 10)) } : {}) };
+  if (!kind) return extra;
+  return { kind, ...extra, ...(kind === 'flame' && Number.isFinite(t.fuel) ? { fuel: Math.max(0, Math.min(999, Math.round(t.fuel * 10) / 10)) } : {}) };
 }
 
 export function publicRun(run) {
@@ -352,7 +353,7 @@ export function publicRun(run) {
     beds: [...(run.beds ?? [])], // 0.99 醫療床：這一站躺過的人（名字）
     racks: [...(run.racks ?? [])], // 1.32.0 彈藥架：這一站拿過的人（名字）
     turret2: run.turret2 ? { ...run.turret2 } : null, // 0.99 裝甲車廂的砲塔
-    tx: (run.tx ?? []).slice(0, 2).map((t) => (t ? { ...t } : null)), // 1.34.0 平車擴充的兩座
+    tx: (run.tx ?? []).slice(0, 3).map((t) => (t ? { ...t } : null)), // 1.34.0 平車擴充的兩座（1.46.0 第 3 個：車頭前面的）
     loco: locoId(run.loco), // 1.1.0 車頭
     fog: fogLv(run), // 1.2.0 霧濃度
     lups: [...(run.lups ?? [])], // 1.7.0 車頭升級
@@ -768,7 +769,7 @@ export function nextRun(world) {
   const T = world.zm.train;
   const run = T.run;
   const { drive, ...rest } = publicRun(run);
-  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), tx: [turretState(world, 2), turretState(world, 3)], boards: boardsOf(world), ...passOut(world), ...storeOut(world) };
+  return { ...rest, col: run.col + 1, node: T.next, path: [...run.path, T.next], station: run.station + 1, wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), tx: [turretState(world, 2), turretState(world, 3), turretState(world, 4)], boards: boardsOf(world), ...passOut(world), ...storeOut(world) };
 }
 
 // 0.88.2 窗戶上還有幾片木板（換世界的時候帶過去：被拆掉的到下一站還是拆掉的）
@@ -829,7 +830,7 @@ function nextWorldRun0(world) {
     }
     return next;
   }
-  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), tx: [turretState(world, 2), turretState(world, 3)], boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start }, ...passOut(world), ...storeOut(world) };
+  return { ...publicRun(T.run), wood: T.wood, turret: turretState(world), turret2: turretState(world, 1), tx: [turretState(world, 2), turretState(world, 3), turretState(world, 4)], boards: boardsOf(world), drive: { to: o?.node ?? 0, cost: o?.cost ?? 1, gear: DRIVE.start }, ...passOut(world), ...storeOut(world) };
 }
 
 // 換站：離開了的人的樣子（照名字；還在的人換站的時候各自帶自己的 personOf）

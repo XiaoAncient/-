@@ -73,7 +73,8 @@ test('鍋爐加固：第三段的機廠多兩次（3 → 5）；之前的機廠�
 
 test('平車擴充：下一段路開始平車多兩個砲塔座（第 2、3 座），蓋、換種類、帶到下一站都跟原本的一樣；沒裝的時候沒有', () => {
   const w0 = worldOf(fightRun({ parts: 200 }));
-  assert.equal(turretSpots(layOf(w0)).length, 2, '沒裝：平車中間 + 裝甲車廂（null）');
+  assert.equal(turretSpots(layOf(w0)).filter(Boolean).length, 2, '沒裝：平車中間 + 車頭前面（1.46.0；裝甲車廂、平車擴充是 null）');
+  assert.equal(turretSpots(layOf(w0))[2], null);
   assert.equal(turretSpots(layOf(w0))[1], null);
   assert.equal(trainTurretUse(w0, w0.players[0], 2), false, '沒有第 2 座');
   // 這一站放不出來（沒有砲塔座）：照 run 記的帶到下一站（跟裝甲車廂的那一座一樣）
@@ -81,7 +82,7 @@ test('平車擴充：下一段路開始平車多兩個砲塔座（第 2、3 座�
   assert.equal(nextWorldRun(w0).tx[0].kind, 'shot');
   const w = worldOf(fightRun({ parts: 200, tammo: 3, lups: ['flatx'] }));
   const S = turretSpots(layOf(w));
-  assert.deepEqual(S.slice(2), FLATX.spots);
+  assert.deepEqual(S.slice(2, 4), FLATX.spots); // 1.46.0 第 4 座是車頭前面的
   const p = w.players[0];
   // 站在第 2 座旁邊：B 換成霰彈塔，E 蓋
   p.x = S[2].x;
@@ -107,7 +108,7 @@ test('平車擴充：下一段路開始平車多兩個砲塔座（第 2、3 座�
   assert.equal(trainTurret(w2, 2)?.kind, 'shot', '下一站照樣在第 2 座');
   assert.ok(trainTurret(w2, 3));
   assert.deepEqual(turretState(w2, 2).kind, 'shot');
-  assert.equal(cleanRun({ ...publicRun(w.zm.train.run), tx: [{ lv: 99, ammo: 1e9, kind: 'laser' }, 'x', 5] }).tx.length, 2, '亂寫的夾住');
+  assert.equal(cleanRun({ ...publicRun(w.zm.train.run), tx: [{ lv: 99, ammo: 1e9, kind: 'laser' }, 'x', 5, 6] }).tx.length, 3, '亂寫的夾住（1.46.0 第 3 個是車頭前面的）');
   assert.ok(TTURRET.cap >= cleanRun({ ...publicRun(w.zm.train.run), tx: [{ lv: 99, ammo: 1e9 }] }).tx[0].ammo);
 });
 

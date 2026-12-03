@@ -33,7 +33,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME, shellsOn, TSHELL_KINDS, TGREN, TMORTAR, TBOLT } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME, shellsOn, TSHELL_KINDS, TGREN, TMORTAR, TBOLT, TMOD, TSHIELD } from '../data/train.js';
 import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
@@ -124,7 +124,7 @@ export function turretLevel(k) {
 }
 export function turretLv(k) {
   const i = turretLevel(k) - 1;
-  return { turn: TURRET_LV.turn[i], rate: TURRET_LV.rate[i], dmg: TURRET_LV.dmg[i] };
+  return { turn: TURRET_LV.turn[i], rate: TURRET_LV.rate[i], dmg: TURRET_LV.dmg[i] * (k?.mod === 'power' ? TMOD.power.dmg : 1) }; // 1.46.0 火車模式的 Lv3 強化改裝
 }
 // 升到下一級要多少分（已經最高：0）
 export function upgradePrice(k) {
@@ -411,7 +411,7 @@ export function setupZombies(world, gen = null, run = null) {
   };
   if (train) placeTrainTurret(world, world.zm.train.run.turret); // 0.80 平車上的砲塔（跟著火車走）
   if (train) placeTrainTurret(world, world.zm.train.run.turret2, 1); // 0.99 裝甲車廂的砲塔（沒掛裝甲車廂：放不了）
-  if (train) for (const i of [0, 1]) placeTrainTurret(world, world.zm.train.run.tx?.[i], 2 + i); // 1.34.0 平車擴充的兩座（沒裝：放不了）
+  if (train) for (const i of [0, 1, 2]) placeTrainTurret(world, world.zm.train.run.tx?.[i], 2 + i); // 1.34.0 平車擴充的兩座（沒裝：放不了）；1.46.0 第 4 座：車頭前面的
   if (train && Array.isArray(run?.locoCd)) { // 1.31.2 審查：驅屍汽笛、蒸汽噴口的冷卻接著算（房主換世界的時候帶過來；加入的人看快照）
     world.zm.train.hornAt = world.time + Math.max(0, Math.min(THORN.cd, Number(run.locoCd[0]) || 0));
     world.zm.train.ventAt = world.time + Math.max(0, Math.min(TVENT.cd, Number(run.locoCd[1]) || 0));
@@ -2672,6 +2672,7 @@ function removeTurret(world, k) {
 // 機槍塔被殭屍打（爆屍炸到也算）：血扣光就壞掉（不會動，等人來修）
 export function hurtTurret(world, k, dmg) {
   if (k.broken || !(dmg > 0)) return;
+  if (k.train && turretLevel(k) >= TURRET_MAX_LV) dmg *= TSHIELD.mul; // 1.46.0 Lv5 裝甲護盾
   k.hp = Math.max(0, k.hp - dmg);
   if (world.time - (k.hitT ?? -1) > 0.2) {
     world.events.push({ type: 'zturretHit', x: k.x, y: k.y }); // 火花、敲到鐵的聲音（同一座一下子被很多隻打，每 0.2 秒最多一次）
@@ -2756,13 +2757,17 @@ function updateTurrets(world, dt) {
     let best = null;
     let bd = G ? G.range : shot ? TSHOT.range : TURRET.range;
     let bt = -1; // 1.43.0 狙擊塔：先打最硬的（血的上限最多的；一樣硬打最近的）
+    const aim = k.train ? k.aim ?? 'auto' : 'auto'; // 1.46.0 攻擊目標（B）
+    const tough = aim === 'tough' || (aim === 'auto' && G?.tough);
+    const win = aim === 'window' && world.entities.some((e) => atWindowFoe(e) && Math.hypot(e.x - k.x, e.y - k.y) < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)); // 先打窗邊的（沒有：照自動）
     for (const e of world.entities) {
       if (!(e.horde || e.traid) || e.dead || e.despawn || (e.horde && unaware(e))) continue; // 0.91 審查：還沒發現人的殭屍（看不到、聽聲音的）不打；1.19.0 人類敵人也打
+      if (win && !atWindowFoe(e)) continue;
       const d = Math.hypot(e.x - k.x, e.y - k.y);
-      if (G?.tough) {
-        const tough = (e.zboss || e.ot ? 1e6 : 0) + (e.maxHp ?? e.hp ?? 0);
-        if (d < G.range && (tough > bt || (tough === bt && d < bd)) && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
-          bt = tough;
+      if (tough) {
+        const hard = (e.zboss || e.ot ? 1e6 : 0) + (e.maxHp ?? e.hp ?? 0);
+        if (d < (G?.range ?? (shot ? TSHOT.range : TURRET.range)) && (hard > bt || (hard === bt && d < bd)) && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
+          bt = hard;
           bd = d;
           best = e;
         }
@@ -2799,7 +2804,7 @@ function updateFlame(world, k, owner, dt) {
   for (const e of world.entities) {
     if (!(e.horde || e.traid) || e.dead || e.despawn || (e.horde && unaware(e))) continue; // 0.91 審查：還沒發現人的殭屍不打；1.19.0 人類敵人也燒
     const d = Math.hypot(e.x - k.x, e.y - k.y);
-    const c = e.zboss || e.ot ? 2 : e.fireImmune ? 1 : 0;
+    const c = k.aim === 'window' && !atWindowFoe(e) ? 2 : k.aim === 'tough' && (e.zboss || e.ot) ? 0 : e.zboss || e.ot ? 2 : e.fireImmune ? 1 : 0; // 1.46.0 攻擊目標：先打窗邊的、先打硬的
     if (d >= nd[c] || !lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
     nd[c] = d;
     near[c] = e;
@@ -2813,7 +2818,7 @@ function updateFlame(world, k, owner, dt) {
   k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
   if (Math.abs(angleDiff(want, k.angle)) > F.aim) return;
   k.firing = true;
-  k.fuel = Math.max(0, k.fuel - dt);
+  k.fuel = Math.max(0, k.fuel - dt * (k.mod === 'eco' ? TMOD.eco.fuel : 1)); // 1.46.0 省彈改裝：燃料用得少
   if (k.fuel <= 0) world.events.push({ type: 'zfuelOut', id: k.owner, x: k.x, y: k.y });
   if (world.time - (k.sndT ?? -1) > 0.3) {
     k.sndT = world.time;
@@ -2855,8 +2860,7 @@ function fireTurret(world, k, owner) {
   const a = k.angle + zm.rng.range(-0.5, 0.5) * TURRET.spread * (Math.PI / 180);
   if (k.train) {
     // 0.80 火車模式的砲塔（大家的）：用砲塔彈藥
-    k.ammo = Math.max(0, (k.ammo ?? 0) - 1);
-    if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+    useAmmo(world, k, 1); // 1.46.0 省彈改裝
   }
   world.bullets.push({
     x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: TURRET.speed, left: TURRET.range + 2, traveled: 0,
@@ -2922,14 +2926,19 @@ function updateShellTurret(world, k, dt) {
     k.scanT = 0.25;
     k.tgt = null;
     const foes = world.entities.filter((e) => (e.horde || e.traid) && !e.dead && !e.despawn && !(e.horde && unaware(e)));
+    const aim = k.aim ?? 'auto'; // 1.46.0 攻擊目標：先打硬的（Boss、精英算 10 隻、血多的算多一點）、先打窗邊的（只瞄窗邊的；沒有：照自動）
+    const ok = (e) => {
+      const d = Math.hypot(e.x - k.x, e.y - k.y);
+      return d >= (M ? S.min : S.arm) && d <= S.range && (M || lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y));
+    };
+    const win = aim === 'window' && foes.some((e) => atWindowFoe(e) && ok(e));
     let bn = 0;
     let bd = Infinity;
     for (const e of foes) {
       const d = Math.hypot(e.x - k.x, e.y - k.y);
-      if (d < (M ? S.min : S.arm) || d > S.range) continue;
-      if (!M && !lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
+      if ((win && !atWindowFoe(e)) || !ok(e)) continue;
       let n = 0;
-      for (const o of foes) if (Math.hypot(o.x - e.x, o.y - e.y) <= S.radius) n += o.zboss || o.ot ? 3 : 1;
+      for (const o of foes) if (Math.hypot(o.x - e.x, o.y - e.y) <= S.radius) n += o.zboss || o.ot ? (aim === 'tough' ? 10 : 3) : aim === 'tough' ? Math.max(1, (o.maxHp ?? 160) / 160) : 1;
       if (n > bn || (n === bn && d < bd)) {
         bn = n;
         bd = d;
@@ -2947,8 +2956,7 @@ function updateShellTurret(world, k, dt) {
   if (k.cd > 0 || Math.abs(angleDiff(want, k.angle)) > (M ? 0.3 : 0.08)) return;
   if (!M && world.throwables.length >= MAX_THROWABLES) return; // 地上、空中的東西太多了：等一下
   k.cd = 60 / (S.rpm * L.rate);
-  k.ammo = Math.max(0, (k.ammo ?? 0) - S.ammo);
-  if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+  useAmmo(world, k, S.ammo); // 1.46.0 省彈改裝
   const blast = { radius: S.radius, damage: S.dmg * L.dmg, pen: S.pen, noise: S.noise, boss: S.boss };
   const name = TKIND_NAME[k.kind];
   world.events.push({ type: 'muzzle', id: -1, weapon: 'launcher_40', angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 45, sup: false, x: k.x + Math.cos(k.angle) * 0.6, y: k.y + Math.sin(k.angle) * 0.6 });
@@ -2973,6 +2981,11 @@ function updateShellTurret(world, k, dt) {
     x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(k.angle), dy: Math.sin(k.angle),
     left: d + 0.3, traveled: 0, speed: S.speed, arm: S.arm, direct: S.direct * L.dmg, t: 0, fuse: 10, landed: false, ox: k.x, oy: k.y, blast,
   });
+}
+
+// 1.46.0 窗戶外面拆木板、正在爬進來的殭屍（攻擊目標「先打窗邊的」）
+function atWindowFoe(e) {
+  return Boolean(e.horde) && !e.dead && !e.despawn && (e.zstate === 'tear' || e.zstate === 'climb');
 }
 
 // 1.45.0 手動機槍座：坐著的人（p.man）的準心：砲塔轉過去（很快），按著左鍵、有子彈就開火；沒人坐：不動
@@ -3012,10 +3025,16 @@ function tickMortars(world, dt) {
 }
 
 // 1.43.0 重機槍塔、狙擊塔開一槍（火車模式，大家的）：一槍用 G.ammo 發砲塔子彈（剩不夠也打得出去）；打穿 G.pierce 隻
+// 1.46.0 開一槍花子彈（省彈改裝：有機率不花）；花完了：tturretDry
+function useAmmo(world, k, n) {
+  if (k.mod === 'eco' && world.zm.rng.float() < TMOD.eco.save) return;
+  k.ammo = Math.max(0, (k.ammo ?? 0) - n);
+  if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+}
+
 function fireGunT(world, k, G) {
   const zm = world.zm;
-  k.ammo = Math.max(0, (k.ammo ?? 0) - G.ammo);
-  if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+  useAmmo(world, k, G.ammo); // 1.46.0 省彈改裝
   const a = k.angle + zm.rng.range(-0.5, 0.5) * G.spread * (Math.PI / 180);
   const dmg = G.dmg * turretLv(k).dmg;
   const sp = specBullet(world, k, dmg); // 1.33.0 專精
@@ -3034,8 +3053,7 @@ function fireGunT(world, k, G) {
 // 1.26.0 火車模式的霰彈塔開一槍：一槍 TSHOT.pellets 顆散開（一顆一顆算），用 TSHOT.ammo 發砲塔子彈（剩一發也打得出去）
 function fireShot(world, k) {
   const zm = world.zm;
-  k.ammo = Math.max(0, (k.ammo ?? 0) - TSHOT.ammo);
-  if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+  useAmmo(world, k, TSHOT.ammo); // 1.46.0 省彈改裝
   const spread = (TSHOT.spread * Math.PI) / 180;
   const dmg = TSHOT.dmg * turretLv(k).dmg;
   for (let i = 0; i < TSHOT.pellets; i++) {
@@ -3453,10 +3471,10 @@ export function zombieTargetAt(world, p, x, y, b) {
   const zm = world.zm;
   const lamp = zm?.ot?.lamp;
   if (lamp && lamp.cx === x && lamp.cy === y) return { kind: 'zlamp', x, y }; // 加班回合：朱老師的燈
-  const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => s && x === Math.floor(s.x) && y === Math.floor(s.y)) : -1; // 1.34.0 沒掛裝甲車廂：第 1 座是 null
+  const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => s && (s.use ? x === s.use.x && y === s.use.y : x === Math.floor(s.x) && y === Math.floor(s.y))) : -1; // 1.34.0 沒掛裝甲車廂：第 1 座是 null；1.46.0 車頭前面的：駕駛室的操作盤
   if (slot >= 0) { // 0.80 平車的砲塔座（0.99 裝甲車廂的是第 1 座）
     const k = trainTurret(world, slot);
-    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, shells: zm.train.run.shells ?? 0, fuel: k?.fuel ?? 0, teamFuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10, spec: tspecOf(world, k) }; // 1.33.0 專精 // 1.26.0 火焰塔的燃料、全隊的燃料
+    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, shells: zm.train.run.shells ?? 0, mod: k?.mod ?? null, aim: k?.aim ?? 'auto', fuel: k?.fuel ?? 0, teamFuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10, spec: tspecOf(world, k) }; // 1.33.0 專精 // 1.26.0 火焰塔的燃料、全隊的燃料
   }
   if (zm?.train && isBench(x, y, world)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床

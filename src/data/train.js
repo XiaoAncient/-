@@ -454,6 +454,26 @@ export const TGUNS = {
   // 1.45.0 手動機槍座：不會自己打，玩家坐上去（B）用滑鼠瞄準、左鍵開火；射得快、射得遠
   manual: { range: 22, rpm: 600, dmg: 32, ammo: 1, pierce: 0, pen: 3, spread: 2.5, turn: 1, boss: 0.5, speed: 85, weapon: 'lmg_556', manual: true },
 };
+// 1.46.0 Lv3 改裝（二選一，每一座自己選；升到 Lv3 之後按 E 選、B 換另一種；不用零件）：
+//   eco 省彈：每一發有 save 的機率不花子彈（砲彈、箭、釘子也是）；火焰塔燃料用得少（× fuel）　power 強化：傷害 × dmg
+export const TMOD = {
+  kinds: ['eco', 'power'], names: { eco: '省彈改裝', power: '強化改裝' },
+  desc: { eco: '四發有一發不花子彈（火焰塔：燃料省兩成五）', power: '傷害 1.2 倍' },
+  eco: { save: 0.25, fuel: 0.75 }, power: { dmg: 1.2 },
+};
+// 1.46.0 Lv5 裝甲護盾：殭屍打、爆屍炸到只扣 mul
+export const TSHIELD = { mul: 0.5 };
+// 1.46.0 攻擊目標：站在砲塔旁邊按 B 輪流換（自動 → 先打硬的 → 先打窗邊的 → 停火 → 自動）。連線送第幾種
+//   auto：照種類（狙擊塔先打硬的、榴彈塔和迫擊砲打最擠的、其他打最近的）　tough：血最多的先打（Boss、精英）
+//   window：在窗戶外面拆木板的先打（沒有：照自動）
+export const TAIM = { kinds: ['auto', 'tough', 'window'], names: { auto: '自動', tough: '先打硬的', window: '先打窗邊的' } };
+export function cleanAim(v) {
+  return TAIM.kinds.includes(v) ? v : 'auto';
+}
+export function cleanMod(v) {
+  return TMOD.kinds.includes(v) ? v : null;
+}
+
 // 1.45.0 弩砲的箭：一箱砲塔彈藥箱裝 box 支、最多 cap 支；撿回來的箭在地上留 life 秒（最多 max 支），放回箭最少的那一座弩砲（都滿了就留在地上）
 export const TBOLT = { box: 15, cap: 30, life: 300, max: 30 };
 // 1.45.0 釘槍塔的釘子：沒釘子了自己從全隊的零件拿 parts 個裝 per 根（最多 cap 根）；全隊零件剩 keep 個以下就不拿（留著修東西）
@@ -855,8 +875,9 @@ export function xcarProps(c) {
 // 0.99 砲塔座：第 0 座在平車上（TTURRET.spot），第 1 座在裝甲車廂中間
 export function turretSpots(lay = LAY0) {
   const armor = lay.cars.find((c) => c.type === 'armor');
-  // 1.34.0 編號固定：0 平車中間、1 裝甲車廂（沒掛：null）、2、3 平車擴充（沒裝：沒有）
-  return [TTURRET.spot, armor ? { x: armor.x0 + 6.5, y: TOP + 3 } : null, ...(lay.flatX ? FLATX.spots : [])];
+  // 1.34.0 編號固定：0 平車中間、1 裝甲車廂（沒掛：null）、2、3 平車擴充（沒裝：null）
+  // 1.46.0 第 4 座：車頭前面（車外的那一格；use：操作盤在駕駛室上面的牆，汽笛的左邊：站在駕駛室按 E、B）
+  return [TTURRET.spot, armor ? { x: armor.x0 + 6.5, y: TOP + 3 } : null, lay.flatX ? FLATX.spots[0] : null, lay.flatX ? FLATX.spots[1] : null, { x: lay.loco.x1 + 1.5, y: TOP + 3, use: { x: lay.boiler - 2, y: TOP }, front: true }];
 }
 // 0.99 晚上看得多遠（視野的幾成）：torch 手上拿著火把；掛了瞭望車廂多一點
 // 1.10.0 隧道裡：比晚上暗（瞭望車廂、探照大燈、火把照樣加）

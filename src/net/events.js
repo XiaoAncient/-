@@ -159,7 +159,8 @@ const S = {
   tvoted: { c: 'n', u: 'bool', cost: 'n', crawl: 'bool', rest: 'bool', loot: 'bool' }, // 火車模式（0.77）：投票決定了（u：大家都一樣；不然是抽的）
   treward: { fuel: 'n', wood: 'n', supply: 'bool', parts: 'n', tammo: 'n', shells: 'n', mats: 'n', noCard: 'bool' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的（1.12.0 noCard：一般的戰鬥站不選卡）
   tleg: { fight: 'bool' }, // 1.12.0 撐過這一段路：每個人選一個獎勵（fight：到站在打殭屍）
-  tturretOff: { on: 'bool', by: 'id', x: 'pos', y: 'pos' }, // 1.12.0 砲塔的開關（B）
+  tturretOff: { on: 'bool', by: 'id', x: 'pos', y: 'pos', a: 'n' }, // 1.46.0 a：攻擊目標（TAIM 的第幾種）
+  tmodpick: { m: 'n', by: 'id', x: 'pos', y: 'pos' }, // 1.46.0 Lv3 改裝：B 換成另一種（m：TMOD 的第幾種） // 1.12.0 砲塔的開關（B）
   tloot: { id: 'id', k: 'n', n: 'n', x: 'pos', y: 'pos', m: 'tmat' }, // 1.12.0 撿到殭屍掉的東西（k：TDROP_KINDS 第幾個；m：哪一種材料）
   tpick: { ground: 'bool', auto: 'bool', id: 'id', k: 'n', n: 'n' }, // 火車模式（0.77.1）：獎勵畫面誰選了什麼
   tkick: { id: 'id', x: 'pos', y: 'pos', hit: 'bool', heavy: 'bool' }, // 火車模式（0.78）：F 踹（hit 踹到了；heavy 重屍踹不動）
@@ -184,7 +185,7 @@ const S = {
   tevent: { e: 'n', c: 'n', r: 'n', u: 'bool' }, // 火車模式（0.82）：事件決定了（e 哪一個、c 選了哪一個、r 機率走哪一邊）
   tbuy: { id: 'id', k: 'n' }, // 火車模式（0.81）：跟商人買了第 k 種
   tsell: { id: 'id', k: 'n', n: 'n', parts: 'n' }, // 1.25.0 賣了幾個第 k 種貴重品（TVAL_IDS），換到幾個零件
-  tbuild: { what: 'n', lv: 'n', by: 'id', x: 'pos', y: 'pos', k: 'n' }, // 1.26.0 k：哪一種（TKINDS）；what 5：火焰塔加滿燃料
+  tbuild: { what: 'n', lv: 'n', by: 'id', x: 'pos', y: 'pos', k: 'n', m: 'n' }, // 1.46.0 what 6：改裝（m：TMOD 的第幾種） // 1.26.0 k：哪一種（TKINDS）；what 5：火焰塔加滿燃料
   tplan: { slot: 'n', k: 'n', by: 'id', x: 'pos', y: 'pos' }, // 1.26.0 空的砲塔座換成要蓋第 k 種（B）
   tspike: { by: 'id', wi: 'n', renew: 'bool', x: 'pos', y: 'pos' }, // 1.27.0 誰在第 wi 扇窗外裝了尖刺護欄（renew：換新的）
   tspikeBreak: { wi: 'n', x: 'pos', y: 'pos' }, // 1.27.0 尖刺護欄磨壞了

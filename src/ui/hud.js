@@ -15,7 +15,7 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS, FLAME } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS, TSHELL_KINDS, TNAIL } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS, TSHELL_KINDS, TNAIL, TMOD, TAIM } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -535,7 +535,7 @@ export class Hud {
     else if (ev.type === 'tbuild') { // 0.80 砲塔
       const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
       const name = TKIND_NAME[TKINDS[ev.k]] ?? '砲塔'; // 1.26.0 霰彈塔、火焰塔
-      this.toast([`${who}蓋好了${name}（Lv1）`, `${who}修好了${name}`, `${who}幫${name}裝了一箱子彈`, `${who}把${name}升到 Lv${ev.lv}`, `${name}打完一箱，自己裝上了下一箱`, `${who}幫火焰塔加滿了燃料（全隊燃料 -${TFLAME.fuel}）`][ev.what] ?? '', '#9ad08a', 2.5);
+      this.toast([`${who}蓋好了${name}（Lv1）`, `${who}修好了${name}`, `${who}幫${name}裝了一箱子彈`, `${who}把${name}升到 Lv${ev.lv}`, `${name}打完一箱，自己裝上了下一箱`, `${who}幫火焰塔加滿了燃料（全隊燃料 -${TFLAME.fuel}）`, `${who}幫${name}改裝了：${TMOD.names[TMOD.kinds[ev.m]] ?? ''}（${TMOD.desc[TMOD.kinds[ev.m]] ?? ''}）`][ev.what] ?? '', '#9ad08a', 2.5);
     } else if (ev.type === 'tspike') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在窗外${ev.renew ? '換了新的' : '裝了'}尖刺護欄（零件 -${TSPIKE.cost}）：殭屍拆窗戶的時候會被刺到`, '#9ad08a', 2.5); // 1.27.0
     else if (ev.type === 'thorn') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}拉了驅屍汽笛：窗外的 ${ev.n} 隻殭屍嚇跑了（${THORN.t} 秒），但遠處的聽到了`, '#f0c070', 3); // 1.28.0
     else if (ev.type === 'tvent') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}開了蒸汽噴口：燙到 ${ev.n} 隻（全隊燃料 -${TVENT.fuel}）`, '#f0c070', 2.5); // 1.28.0
@@ -588,7 +588,8 @@ export class Hud {
     else if (ev.type === 'tmlost' && ev.id === p.id) this.toast('被打到，蓄力散了', '#ffb070', 0.9);
     else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}${ev.shells ? `、砲彈 +${ev.shells} 箱` : ''}${ev.mats ? `、材料 +${ev.mats}` : ''}${ev.noCard ? '' : '；每個人選一個獎勵'}`, '#9ad08a', 3); // 1.12.0 一般的戰鬥站：只拿全隊的（選卡在到站的時候）
     else if (ev.type === 'tleg') this.toast(ev.fight ? '撐過這段路了！按 M 選一個獎勵（打完這一波再選也可以）' : '撐過這段路了！每個人選一個獎勵', '#9ad08a', 3.5); // 1.12.0
-    else if (ev.type === 'tturretOff') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}把砲塔${ev.on ? '打開了：會開火' : '關掉了：不開火（省子彈）'}`, ev.on ? '#9ad08a' : '#f0c070', 2.5); // 1.12.0 B 開關
+    else if (ev.type === 'tturretOff') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}把砲塔${ev.on ? `換成：${TAIM.names[TAIM.kinds[ev.a]] ?? '自動'}` : '關掉了：不開火（省子彈）'}`, ev.on ? '#9ad08a' : '#f0c070', 2.5); // 1.12.0 B 開關；1.46.0 攻擊目標
+    else if (ev.type === 'tmodpick' && ev.by === p.id) this.toast(`改裝選「${TMOD.names[TMOD.kinds[ev.m]] ?? ''}」：${TMOD.desc[TMOD.kinds[ev.m]] ?? ''}（按 E 決定）`, '#f0c070', 2.5); // 1.46.0
     else if (ev.type === 'tloot' && ev.id === p.id && TDROP_KINDS[ev.k]) this.tgain(TDROP_KINDS[ev.k] === 'tmat' ? TMATS.find((m) => m.k === ev.m)?.name ?? TDROP_NAMES.tmat : TDROP_NAMES[TDROP_KINDS[ev.k]], ev.n ?? 1); // 1.12.0 撿到殭屍掉的
     else if (ev.type === 'tpick' && REWARD_KINDS[ev.k] && (!ev.auto || ev.id === p.id)) { // 0.77.1 獎勵畫面：誰選了什麼（隊友自動拿的不跳）
       const info = REWARD_INFO[REWARD_KINDS[ev.k]];
@@ -1459,12 +1460,17 @@ export function promptText(target, world) {
     text = target.act === 'build' ? `E　蓋一座${name}：${target.cost} 個零件${have}　B 換一種（${buildKinds(world?.zm?.train?.run).map((k) => TKIND_NAME[k].replace('塔', '')).join('／')}）${TKIND_DESC[target.tk] ? `　${TKIND_DESC[target.tk]}` : ''}` // 1.43.0 有藍圖的才換得到；重機槍塔、狙擊塔寫一句說明
       : target.act === 'fix' ? `E　修好${name}：${target.cost} 個零件${have}`
         : target.act === 'load' ? (shellT ? `E　裝一箱砲彈（${name}裡 ${target.ammo} 顆；還有 ${target.shells} 箱）` : target.tk === 'ballista' ? `E　拆一箱砲塔彈藥做成 15 支箭（弩砲裡 ${target.ammo} 支；還有 ${target.tammo} 箱）` : `E　裝一箱砲塔子彈（${name}裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`)
+          : target.act === 'mod' ? `Lv3 改裝二選一：E 選「${TMOD.names[target.pick]}」（${TMOD.desc[target.pick]}）　B 換「${TMOD.names[TMOD.kinds.find((m) => m !== target.pick)]}」` // 1.46.0
           : target.act === 'fuel' ? `E　火焰塔加滿燃料：全隊燃料 -${TFLAME.fuel}（現在 ${target.teamFuel}）　${left}`
             : target.tk === 'lamp' ? '探照燈：照到的殭屍走得慢、隱形屍現形，晚上照得到一大塊（不用子彈、不能升級）' // 1.27.0
             : target.act === 'up' ? `E　${name}升到 Lv${target.lv + 1}${target.lv + 1 >= 5 && !flame ? '（最高：打完一箱自己裝下一箱）' : ''}：${target.cost} 個零件${have}　${left}`
               : `${name} Lv${target.lv}（最高${target.spec ? `・${TSPEC.names[target.spec]}` : ''}）　${left}${flame ? '（燃料剩一半以下按 E 加滿）' : nailT ? '（釘子用完自己拿零件）' : (shellT ? target.shells : target.tammo) ? '（打完一箱自己裝下一箱）' : shellT ? '（沒有砲彈箱）' : '（沒有砲塔彈藥箱）'}`; // 1.33.0 專精；1.45.0 釘槍塔
     if (target.built && nailT && target.act !== 'fix') text += `（全隊零件剩 ${TNAIL.keep} 個以下就不拿）`;
-    if (target.built) text += target.tk === 'manual' ? '　B 坐上去自己打（滑鼠瞄準、左鍵開火）' : target.tk === 'lamp' ? (target.off ? '　B 打開（現在關著）' : '　B 關掉') : target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關；1.27.0 探照燈；1.45.0 手動機槍座
+    const nextAim = TAIM.kinds[TAIM.kinds.indexOf(target.aim ?? 'auto') + 1]; // 1.46.0 攻擊目標：B 輪流換（最後是停火）
+    if (target.built && target.act !== 'mod') text += target.tk === 'manual' ? '　B 坐上去自己打（滑鼠瞄準、左鍵開火）' : target.tk === 'lamp' ? (target.off ? '　B 打開（現在關著）' : '　B 關掉') : target.off ? '　B 打開（現在停火）' : `　${TAIM.names[target.aim ?? 'auto']}（B ${nextAim ? `換「${TAIM.names[nextAim]}」` : '停火'}）`;
+    if (target.built && target.lv >= 5 && target.tk !== 'lamp') text += '　裝甲護盾：被打只扣一半'; // 1.46.0 Lv5
+    if (target.mod) text += `　${TMOD.names[target.mod]}`; // 1.46.0
+    if (target.slot === 4) text = `車頭前面的砲塔座：${text}`; // 1.46.0 // 1.12.0 開關；1.27.0 探照燈；1.45.0 手動機槍座
     if (target.slot === 1) text = `裝甲車廂：${text}`; // 0.99
   } else if (target.kind === 'tbench') text = 'E　工作台：做近戰武器、繃帶、汽油彈，幫近戰武器加詞條'; // 0.79（0.89 打開製作畫面）
   else if (target.kind === 'zwindow' && world?.zm?.train) {

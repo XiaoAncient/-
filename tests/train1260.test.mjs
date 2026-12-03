@@ -54,7 +54,10 @@ test('空的砲塔座按 B：機槍塔 → 霰彈塔 → 火焰塔 →（1.27.0 
   assert.equal(w.zm.train.run.parts, 200 - TBUILD.shot);
   assert.equal(k.ammo, TTURRET.box, '蓋好順便裝一箱');
   trainTurretSwitch(w, p);
-  assert.equal(k.off, true, '蓋好了：B 是開關');
+  assert.equal(k.aim, 'tough', '蓋好了：B 換攻擊目標（1.46.0；第三下停火）');
+  trainTurretSwitch(w, p);
+  trainTurretSwitch(w, p);
+  assert.equal(k.off, true, '停火');
   assert.equal(turretPlan(w, 0), 'shot', '不會換種類');
 });
 

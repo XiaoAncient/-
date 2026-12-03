@@ -5,7 +5,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround, spikeSprite } from './trainart.js';
-import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup, TGUN_KINDS } from '../data/train.js';
+import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup, TGUN_KINDS, turretSpots } from '../data/train.js';
 import { cabTools } from '../sim/trainloco.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
@@ -622,6 +622,7 @@ export class Renderer {
     }
     fx.drawDecals(ctx, ox, oy, this.driveDecals(world)); // 1.31.4 開車：火車外面的血跡跟著地面往後捲
     this.drawExtracts(ox, oy);
+    if (world.zm?.train && this.trainArt) this.drawFrontMount(ox, oy); // 1.46.0 車頭前面的砲塔座（底座、駕駛室的操作盤；畫在砲塔下面）
     this.drawZombieBits(ox, oy);
     if (world.zm?.train && this.trainArt) this.drawWindowUpgrades(ox, oy); // 0.97 機廠升級過的窗戶
     if (world.zm?.train) this.drawSpikes(ox, oy); // 1.27.0 窗外的尖刺護欄
@@ -2343,6 +2344,31 @@ export class Renderer {
     }
   }
 
+  // 1.46.0 車頭前面的砲塔座：車頭前面地上一塊有鉚釘的鐵板（砲塔蓋在上面），駕駛室上面的牆一個操作盤（小螢幕、兩個按鈕）
+  drawFrontMount(ox, oy) {
+    const S = turretSpots(layOf(this.world))[4];
+    if (!S) return;
+    const ctx = this.ctx;
+    const bx = S.x * TILE - ox;
+    const by = S.y * TILE - oy;
+    ctx.fillStyle = '#3a3e44';
+    ctx.fillRect(bx - 9, by - 9, 18, 18);
+    ctx.fillStyle = '#50565e';
+    ctx.fillRect(bx - 8, by - 8, 16, 16);
+    ctx.fillStyle = '#7a8088';
+    for (const [dx, dy] of [[-6, -6], [5, -6], [-6, 5], [5, 5]]) ctx.fillRect(bx + dx, by + dy, 1.5, 1.5);
+    const px = S.use.x * TILE - ox;
+    const py = S.use.y * TILE - oy;
+    ctx.fillStyle = '#2a2c30';
+    ctx.fillRect(px + 3, py + TILE - 9, TILE - 6, 7);
+    ctx.fillStyle = (this.frame >> 5) % 2 ? '#7ad07a' : '#4a9a4a'; // 小螢幕
+    ctx.fillRect(px + 5, py + TILE - 8, 6, 4);
+    ctx.fillStyle = '#e8c84a';
+    ctx.fillRect(px + 13, py + TILE - 7, 2, 2);
+    ctx.fillStyle = '#e86a4a';
+    ctx.fillRect(px + 16, py + TILE - 7, 2, 2);
+  }
+
   drawWindowUpgrades(ox, oy) {
     const lvs = this.world.zm.train.run?.winLv;
     const xs = this.world.zm.train.run?.winX; // 1.32.0 窗戶的最後一級
@@ -3684,7 +3710,11 @@ export class Renderer {
     const lv = turretLevel(k);
     ctx.fillStyle = '#0c0c0e';
     ctx.fillRect(-lv * 1.5 - 1, 12, lv * 3 + 1, 4);
-    const sp = k.train && lv >= 5 && TGUN_KINDS.includes(k.kind) ? this.world.zm?.train?.run?.tspec : null; // 1.43.0 重機槍塔、狙擊塔也算 // 1.33.0 專精：等級的點換顏色（穿甲銀、速射藍、燃燒橘）
+    const sp = k.train && lv >= 5 && TGUN_KINDS.includes(k.kind) ? this.world.zm?.train?.run?.tspec : null; // 1.43.0 重機槍塔、狙擊塔也算
+    if (k.train && k.mod) { // 1.46.0 Lv3 改裝：等級的點旁邊一個小方塊（省彈綠、強化紅）
+      ctx.fillStyle = k.mod === 'eco' ? '#7ad07a' : '#e86a4a';
+      ctx.fillRect(lv * 1.5 + 1, 12, 3, 4);
+    } // 1.33.0 專精：等級的點換顏色（穿甲銀、速射藍、燃燒橘）
     ctx.fillStyle = { ap: '#e6ecf4', rapid: '#7ad0ff', fire: '#ff8a3a' }[sp] ?? '#e8c84a';
     for (let i = 0; i < lv; i++) ctx.fillRect(-lv * 1.5 + i * 3, 13, 2, 2);
     if (k.broken) {
@@ -3717,6 +3747,34 @@ export class Renderer {
       ctx.fillRect(3, 0, 6, 2);
       ctx.restore();
       return;
+    }
+    if (k.train && !k.off && k.aim && k.aim !== 'auto' && !k.broken) {
+      // 1.46.0 攻擊目標：頭上一個小字（硬：先打硬的、窗：先打窗邊的）
+      ctx.font = 'bold 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      const t = k.aim === 'tough' ? '硬' : '窗';
+      ctx.strokeText(t, 0, -13);
+      ctx.fillStyle = '#f0c070';
+      ctx.fillText(t, 0, -13);
+    }
+    if (k.train && lv >= 5 && k.kind !== 'lamp' && !k.broken) {
+      // 1.46.0 Lv5 裝甲護盾：前面一片弧形的鋼板（跟著砲口轉）
+      ctx.save();
+      ctx.rotate(k.angle);
+      ctx.strokeStyle = '#8a929c';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.5, -0.9, 0.9);
+      ctx.stroke();
+      ctx.strokeStyle = '#c8d0d8';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10.3, -0.8, 0.8);
+      ctx.stroke();
+      ctx.restore();
     }
     if (k.train && k.off) {
       // 1.12.0 火車模式的砲塔關掉了（B）：頭上寫「停火」

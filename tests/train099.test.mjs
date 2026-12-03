@@ -95,7 +95,8 @@ test('裝甲車廂：買了之後兩扇窗直接是鋼板；車廂中間多一�
   assert.equal(d.zm.train.run.winLv[base], DEPOT.win.tear.length - 1);
   // 砲塔座
   const spots = turretSpots(layOf(d));
-  assert.equal(spots.length, 2);
+  assert.equal(spots.length, 5); // 1.46.0 編號固定：0 平車、1 裝甲車廂、2、3 平車擴充（沒裝：null）、4 車頭前面
+  assert.equal(spots[2], null);
   assert.ok(spots[1].x > c.x0 && spots[1].x < c.x1);
   const q = d.players[0];
   Object.assign(q, { x: spots[1].x, y: spots[1].y + 0.6 });

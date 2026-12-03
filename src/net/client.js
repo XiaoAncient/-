@@ -1,5 +1,5 @@
 import { locoId, cleanFog, cleanUps, cleanBps } from '../data/trainmeta.js';
-import { TU_KINDS } from '../data/train.js';
+import { TU_KINDS, TMOD, TAIM } from '../data/train.js';
 import { setTide, MAPFX } from '../sim/trainmapfx.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX, TSPEC } from '../data/train.js';
@@ -577,7 +577,7 @@ function applyZombies(world, z) {
       T.won = { parts: Math.max(0, Math.min(99, int(bv[3], 0))), tammo: Math.max(0, Math.min(9, int(bv[4], 0))) };
       T.turretAmmo2 = Math.max(0, Math.min(TTURRET.cap, int(bv[5], 0))); // 0.99 裝甲車廂的砲塔
       T.run.steel = Math.max(0, Math.min(999, int(bv[6], T.run.steel ?? 0))); // 1.25.0 全隊的鐵板
-      T.turretAmmoX = [7, 8].map((i) => Math.max(0, Math.min(TTURRET.cap, int(bv[i], 0)))); // 1.34.0 平車擴充的兩座
+      T.turretAmmoX = [7, 8, 10].map((i) => Math.max(0, Math.min(TTURRET.cap, int(bv[i], 0)))); // 1.34.0 平車擴充的兩座（1.46.0 第三個：車頭前面的）
       T.run.shells = Math.max(0, Math.min(999, int(bv[9], T.run.shells ?? 0))); // 1.44.0 全隊的砲彈箱
     }
     // 0.94 乘客（車上、跟著人、在等的）
@@ -679,7 +679,7 @@ function applyZombies(world, z) {
       id: k[0], kind: (Number.isInteger(k[7]) && TU_KINDS[k[7]]) || 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
       fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1, level: turretLevel({ level: k[10] }),
       // 0.80 火車模式：平車上的砲塔（大家的，誰放的是 -1）、砲塔裡的子彈（tn[12]）
-      ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: [1, 2, 3].includes(k[11]) ? k[11] : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : k[11] === 2 || k[11] === 3 ? zm.train.turretAmmoX?.[k[11] - 2] : zm.train.turretAmmo) ?? 0, off: k[12] === 1 } : {}), // 1.34.0 第 2、3 座：平車擴充 // 0.99 slot 1：裝甲車廂的；1.12.0 off：關掉了
+      ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: [1, 2, 3, 4].includes(k[11]) ? k[11] : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : k[11] >= 2 && k[11] <= 4 ? zm.train.turretAmmoX?.[k[11] - 2] : zm.train.turretAmmo) ?? 0, off: k[12] === 1, mod: TMOD.kinds[int(k[13], 0) - 1] ?? null, modPick: k[14] === 1 ? 1 : 0, aim: TAIM.kinds[int(k[15], 0)] ?? 'auto' } : {}), // 1.34.0 第 2、3 座：平車擴充 // 0.99 slot 1：裝甲車廂的；1.12.0 off：關掉了
     };
   });
 }

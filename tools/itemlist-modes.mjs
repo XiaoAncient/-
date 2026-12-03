@@ -13,7 +13,7 @@ import {
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
 import { LOCOS, BLUEPRINTS } from '../src/data/trainmeta.js';
-import { TGUNS, TGREN, TMORTAR, TSHELL, TBOLT, TNAIL } from '../src/data/train.js';
+import { TGUNS, TGREN, TMORTAR, TSHELL, TBOLT, TNAIL, TMOD, TSHIELD, TAIM } from '../src/data/train.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
 import { FACTIONS, FAC_NAME, AFF, TIER_NAMES } from '../src/data/trainfaction.js';
 import { TRAIN_EVENTS as FAC_EVENTS } from '../src/data/trainevents.js';
@@ -295,6 +295,8 @@ export function buildTrain() {
 
   h2('砲塔');
   L.push(`平車中間的砲塔座（掛了裝甲車廂多一座）：站在旁邊按 E。空的砲塔座按 B 換要蓋哪一種（${TKINDS.map((k) => TKIND_NAME[k]).join(' → ')}），E 蓋；蓋好了 B 是開火／停火。壞了修 ${TTURRET.fix} 零件，升級的零件每一種一樣。等級、血、子彈（燃料）、種類都跟著火車到下一站。打 Boss 一半（重機槍塔 ${TGUNS.hmg.boss} 倍、狙擊塔不減半），不會秒殺。${Object.keys(BLUEPRINTS).map((k) => TKIND_NAME[k]).join('、')}要藍圖：機務段用里程解鎖（${Object.entries(BLUEPRINTS).map(([k, b]) => `${TKIND_NAME[k]} ${b.cost}`).join('、')} 里程），你當房長的時候這一趟全隊都能蓋（1.43.0）。榴彈塔、迫擊砲用砲彈箱（跟砲塔彈藥箱分開；這一趟有它們的藍圖才撿得到、買得到：箱子、守住一站 ${Math.round(TSHELL.win * 100)}% 一箱、精英站 ${TSHELL.elite} 箱、商人、殭屍偶爾掉，1.44.0）；自己的榴彈、迫擊砲不會炸到人、不會炸到彈藥車廂。`);
+  L.push('');
+  L.push(`砲塔座：平車中間、裝甲車廂、平車擴充兩座（第三段的機廠），還有**車頭前面**一座（1.46.0：砲塔在車頭前面那一格，站在駕駛室對著上面的牆（操作盤）按 E、B）。Lv3 改裝二選一（升到 Lv3 之後按 E 選、B 換，不用零件）：${TMOD.kinds.map((k) => `${TMOD.names[k]}（${TMOD.desc[k]}）`).join('、')}。Lv${TURRET_MAX_LV} 裝甲護盾：被殭屍打只扣 ${TSHIELD.mul * 100}%。攻擊目標：站在砲塔旁邊按 B 輪流換 ${TAIM.kinds.map((k) => TAIM.names[k]).join(' → ')} → 停火（探照燈只有開關；手動機槍座是坐上去）。`);
   L.push('');
   L.push(table(['種類', '蓋', '射程', '一下', '子彈'], [
     [TKIND_NAME.mg, `${TBUILD.mg} 零件`, `${TURRET.range} 格`, `一發 ${TTURRET.dmg}，每分鐘 ${TURRET.rpm} 發`, `砲塔彈藥箱：一箱 ${TTURRET.box} 發，最多裝 ${TTURRET.cap} 發；Lv${TURRET_MAX_LV} 打完一箱自己裝下一箱`],
