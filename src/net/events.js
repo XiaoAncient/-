@@ -78,6 +78,7 @@ const S = {
   tclimb: { id: 'id', x: 'pos', y: 'pos' }, // 1.42.0 翻矮牆
   tcrane: { x: 'pos', y: 'pos', t: 'n', by: 'id' }, // 1.42.0 開吊車（t 秒後砸下來）
   tcranedrop: { x: 'pos', y: 'pos' }, // 1.42.0 吊車的貨櫃砸下來了
+  tmortar: { x: 'pos', y: 'pos', t: 'n', r: 'n' }, // 1.44.0 迫擊砲的砲彈 t 秒後落在這裡（r：爆炸範圍）
   ttide: { up: 'bool' }, // 1.42.0 漲潮、退潮
   tpsay: { id: 'id', pt: 'ptype', line: 'n', v: 'n', x: 'pos', y: 'pos' }, // 1.38.0 乘客說話（字在 data/trainpass.js：只送哪一種話、第幾句）
   tprank: { id: 'id', pt: 'ptype', k: 'n', x: 'pos', y: 'pos' }, // 1.38.0 搗蛋乘客搞事（k：traintrouble.js 的 PRANKS）
@@ -155,7 +156,7 @@ const S = {
   zdog: { x: 'pos', y: 'pos' },
   zroundEnd: { round: 'n', sp: 'spKind', train: 'bool', last: 'bool' }, // sp：剛結束的是哪一種特殊回合　last：火車模式這一站的最後一波（守住了）
   tvoted: { c: 'n', u: 'bool', cost: 'n', crawl: 'bool', rest: 'bool', loot: 'bool' }, // 火車模式（0.77）：投票決定了（u：大家都一樣；不然是抽的）
-  treward: { fuel: 'n', wood: 'n', supply: 'bool', parts: 'n', tammo: 'n', mats: 'n', noCard: 'bool' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的（1.12.0 noCard：一般的戰鬥站不選卡）
+  treward: { fuel: 'n', wood: 'n', supply: 'bool', parts: 'n', tammo: 'n', shells: 'n', mats: 'n', noCard: 'bool' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的（1.12.0 noCard：一般的戰鬥站不選卡）
   tleg: { fight: 'bool' }, // 1.12.0 撐過這一段路：每個人選一個獎勵（fight：到站在打殭屍）
   tturretOff: { on: 'bool', by: 'id', x: 'pos', y: 'pos' }, // 1.12.0 砲塔的開關（B）
   tloot: { id: 'id', k: 'n', n: 'n', x: 'pos', y: 'pos', m: 'tmat' }, // 1.12.0 撿到殭屍掉的東西（k：TDROP_KINDS 第幾個；m：哪一種材料）
@@ -178,7 +179,7 @@ const S = {
   tsplash: { x: 'pos', y: 'pos', kill: 'bool' }, // 1.10.0 長橋：殭屍掉進河裡（kill：被踹下去的）
   thorde: {}, // 火車模式（0.85）：搜刮站時間到了，屍潮來了
   twhistle: { go: 'bool' }, // 火車模式（0.79）：搜刮站的汽笛（go：決定了，要開車了）
-  tdeposit: { id: 'id', fuel: 'n', wood: 'n', parts: 'n', tammo: 'n', mats: 'n', steel: 'n' }, // 1.25.0 steel：鐵板 // 火車模式（0.79）：帶回來的煤袋、木板放下了（0.80：零件、砲塔彈藥箱）
+  tdeposit: { id: 'id', fuel: 'n', wood: 'n', parts: 'n', tammo: 'n', shells: 'n', mats: 'n', steel: 'n' }, // 1.25.0 steel：鐵板 // 火車模式（0.79）：帶回來的煤袋、木板放下了（0.80：零件、砲塔彈藥箱）
   tevent: { e: 'n', c: 'n', r: 'n', u: 'bool' }, // 火車模式（0.82）：事件決定了（e 哪一個、c 選了哪一個、r 機率走哪一邊）
   tbuy: { id: 'id', k: 'n' }, // 火車模式（0.81）：跟商人買了第 k 種
   tsell: { id: 'id', k: 'n', n: 'n', parts: 'n' }, // 1.25.0 賣了幾個第 k 種貴重品（TVAL_IDS），換到幾個零件

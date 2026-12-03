@@ -23,7 +23,7 @@ import { smokeRadius, smokeBlocks } from '../sim/throwables.js';
 import { extractDefs, extractStatus } from '../sim/raid.js';
 import { BOX_SPOTS, PERKS, PERK_SPOTS, BUY_DOORS, TRAPS, trapZone } from '../data/asylum.js';
 
-const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修', tparts: '零', ttammo: '砲', twood: '木', tcloth: '布', tmat: '材', tband: '繃' }; // 地上的掉落道具（1.12.0 t…：火車模式打死殭屍掉的）
+const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修', tparts: '零', ttammo: '砲', tshell: '榴', twood: '木', tcloth: '布', tmat: '材', tband: '繃' }; // 地上的掉落道具（1.12.0 t…：火車模式打死殭屍掉的）
 import { ZM, BOX_POOL, TURRET, rollTime, FLAME, turretMaxHp, turretLevel } from '../sim/zombies.js';
 import { OT } from '../data/overtime.js';
 import { faceOf } from './otfaces.js';
@@ -208,6 +208,7 @@ export class Renderer {
       else if (ev.type === 'explode' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 320, r: Math.max(3, Math.min(10, (ev.radius ?? 3) * 1.5)), a: 0.75 });
       else if (ev.type === 'tcaralarm') (this.carAlarms ??= []).push({ x: ev.x, y: ev.y, w: ev.w, h: ev.h, until: now + MAPFX.alarm.dur * 1000 }); // 1.42.0
       else if (ev.type === 'tcrane') this.craneWarn = { x: ev.x, y: ev.y, t0: now, until: now + ev.t * 1000 }; // 1.42.0
+      else if (ev.type === 'tmortar' && (this.mortarMarks ??= []).length < 16) this.mortarMarks.push({ x: ev.x, y: ev.y, r: ev.r || 3, t0: now, until: now + ev.t * 1000 }); // 1.44.0 迫擊砲的落點
       else if (ev.type === 'tcranedrop') {
         (this.craneDrops ??= []).push({ x: ev.x, y: ev.y });
         this.craneWarn = null;
@@ -751,6 +752,7 @@ export class Renderer {
     // 5) 樹與灌木（會蓋住角色邊緣，所以後畫），然後是煙霧（蓋住煙裡面、後面的人）
     this.drawFoliage(ox, oy, px, py);
     this.drawSmoke(ox, oy);
+    if (this.mortarMarks?.length) this.drawMortarMarks(ox, oy); // 1.44.0 迫擊砲的落點（紅圈）
     if (world.zm?.train?.misty) this.drawTrainMist(ox, oy); // 0.77 火車模式：被霧追上的那一站
 
     // 6) 黑暗
@@ -2860,6 +2862,36 @@ export class Renderer {
     }
   }
 
+  // 1.44.0 迫擊砲的落點：地上一個紅色的虛線圈（爆炸範圍），裡面一圈慢慢縮到中間（快落地了），中間的影子越來越大
+  drawMortarMarks(ox, oy) {
+    const now = performance.now();
+    this.mortarMarks = this.mortarMarks.filter((m) => now < m.until);
+    const ctx = this.ctx;
+    ctx.save();
+    for (const m of this.mortarMarks) {
+      const k = Math.min(1, (now - m.t0) / Math.max(1, m.until - m.t0));
+      const cx = m.x * TILE - ox;
+      const cy = m.y * TILE - oy;
+      const R = m.r * TILE;
+      ctx.fillStyle = `rgba(0, 0, 0, ${(0.1 + k * 0.35).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, TILE * (0.3 + k * 0.5), 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 80, 50, ${(0.45 + 0.35 * (Math.floor(now / 120) % 2)).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(255, 120, 60, 0.7)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(2, R * (1 - k)), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // 1.10.0 車頂的殭屍：黑影在車頂上走向梯口、平車（黑暗蓋不住：聽得到腳步聲），快下來的時候梯口閃紅色的箭頭
   drawRoofWalkers(ox, oy) {
     if (!this.roofWalk?.length) return;
@@ -3746,6 +3778,54 @@ export class Renderer {
       ctx.fillRect(0, -5, 4, 10);
       ctx.fillStyle = k.off ? '#6a6450' : '#fff2b0';
       ctx.fillRect(4, -4, 2, 8);
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'gren') {
+      // 1.44.0 榴彈塔：圓鼓鼓的彈鼓、一根短短的粗管子（管口黑洞）、旁邊一顆待發的榴彈
+      ctx.fillStyle = '#4e5638'; // 機身
+      ctx.fillRect(-5, -4, 8, 8);
+      ctx.fillStyle = '#3a4028'; // 彈鼓
+      ctx.beginPath();
+      ctx.arc(-2, 0, 3.5, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#6a7250';
+      ctx.fillRect(-3, -1, 2, 2);
+      ctx.fillStyle = '#7a8088'; // 粗管子（亮一點：底座是黑的）
+      ctx.fillRect(2, -2.5, 9, 5);
+      ctx.fillStyle = '#a0a6ae';
+      ctx.fillRect(2, -2.5, 9, 1);
+      ctx.fillStyle = '#101012'; // 管口
+      ctx.fillRect(10, -1.5, 1, 3);
+      ctx.fillStyle = '#c8a050'; // 待發的榴彈
+      ctx.fillRect(-6, 4, 3, 2);
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'mortar') {
+      // 1.44.0 迫擊砲：底板、斜斜往上的砲管（從上面看是一個短短的筒，管口一個圓）、兩腳架、旁邊一箱砲彈
+      ctx.fillStyle = '#3e3a30'; // 底板
+      ctx.fillRect(-6, -5, 6, 10);
+      ctx.fillStyle = '#5a5444';
+      ctx.fillRect(-5, -4, 4, 8);
+      ctx.strokeStyle = '#2a2c30'; // 兩腳架
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(4, 0);
+      ctx.lineTo(1, 5);
+      ctx.moveTo(4, 0);
+      ctx.lineTo(1, -5);
+      ctx.stroke();
+      ctx.fillStyle = '#7c8070'; // 砲管
+      ctx.fillRect(-3, -2, 10, 4);
+      ctx.fillStyle = '#9aa08c';
+      ctx.fillRect(-3, -2, 10, 1);
+      ctx.fillStyle = '#121214'; // 管口
+      ctx.beginPath();
+      ctx.arc(7, 0, 2, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#6a4a2a'; // 砲彈箱
+      ctx.fillRect(-7, 5, 4, 3);
       ctx.restore();
       return;
     }

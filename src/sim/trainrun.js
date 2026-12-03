@@ -4,7 +4,7 @@ import { boardsAt, B } from './tiles.js';
 import { ITEMS, WEAPONS, defaultAmmo } from '../data/items.js';
 import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
-import { CURSE, TSPIKE, TKINDS, CABDOOR, cleanWinBr, cleanTspec } from '../data/train.js';
+import { CURSE, TSPIKE, TKINDS, CABDOOR, cleanWinBr, cleanTspec, shellsOn, TSHELL } from '../data/train.js';
 import { cleanTraps } from './traintools.js';
 import { REWARD_STAGE, fuelCap, cleanLups, SWITCH, MYSTERY, FOGZONE, SEGS, segOf, TM, ROUTE, LINES, NODE_NAMES, REWARD, TRAIN_KIT, AMMO_CARD, DRIVE, LOOT_STATION, PARTS, TTURRET, ELITE, END_FIGHT, NIGHT, isNight, MILES, MILE_KINDS, BOILER, DEPOT, boilerMax, CAR_IDS, XCAR, CARS, TOP, layOf, TRAIN_WINDOWS, cleanStart } from '../data/train.js';
 import { turretState } from './trainbuild.js';
@@ -30,7 +30,7 @@ import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles, talentStats, cleanBps }
 export function newRun(seed, loco = 'steam') {
   // 0.80：parts 零件、tammo 砲塔彈藥箱、turret 平車上的砲塔（{ lv, hp, ammo }；還沒蓋：null）
   // 0.89：mats 全隊的材料庫（{ nail: 2, … }，見 data/trainmelee.js）
-  const run = { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, steel: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [], loco: locoId(loco) }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級；1.1.0 loco：車頭
+  const run = { seed: seed >>> 0, seg: 1, col: 0, node: 0, path: [0], mist: -ROUTE.startGap, fuel: ROUTE.fuel, wood: TM.wood, station: 0, parts: PARTS.start, tammo: 0, shells: 0, steel: 0, turret: null, mats: {}, boiler: BOILER.hp, boilerUp: 0, winLv: [], loco: locoId(loco) }; // 0.96 boiler：鍋爐的血量；0.97 機廠：鍋爐加固了幾次、每一扇窗戶升到第幾級；1.1.0 loco：車頭
   run.boiler = boilerMax(run);
   return run;
 }
@@ -268,7 +268,7 @@ export function cleanRun(r) {
   const out = {
     seed, seg, col, node, path: path.length ? path : [0],
     mist: int(r.mist, -20, ROUTE.cols, col - ROUTE.startGap), fuel, wood: int(r.wood, 0, 9999, 0), station: int(r.station, 0, 999, 0),
-    parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), steel: int(r.steel, 0, 999, 0), turret: null, // 1.25.0 鐵板
+    parts: int(r.parts, 0, 99999, 0), tammo: int(r.tammo, 0, 999, 0), shells: int(r.shells, 0, 999, 0), steel: int(r.steel, 0, 999, 0), turret: null, // 1.25.0 鐵板；1.44.0 砲彈箱
     evs: Array.isArray(r.evs) ? r.evs.filter((v) => Number.isInteger(v) && v >= 0 && v < 64).slice(0, 32) : [], // 0.82 這一趟遇過的事件
   };
   // 0.89 全隊的材料庫
@@ -336,7 +336,7 @@ function turretKind(t) {
 export function publicRun(run) {
   const { seed, seg, col, node, path, mist, fuel, wood, station } = run;
   return {
-    seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, steel: run.steel ?? 0, evs: [...(run.evs ?? [])],
+    seed, seg, col, node, path: [...path], mist, fuel: Math.round(fuel * 10) / 10, wood, station, parts: run.parts ?? 0, tammo: run.tammo ?? 0, shells: run.shells ?? 0, steel: run.steel ?? 0, evs: [...(run.evs ?? [])],
     turret: run.turret ? { ...run.turret } : null, mats: { ...(run.mats ?? {}) }, ...(run.drive ? { drive: { ...run.drive } } : {}), ...(run.boards ? { boards: [...run.boards] } : {}),
     pass: (run.pass ?? []).map((r) => ({ ...r })), // 0.94 車上的乘客
     boiler: run.boiler ?? BOILER.hp, // 0.96 鍋爐的血量
@@ -675,11 +675,13 @@ export function stationWin(world) {
   const box = elite ? ELITE.tammo : rng.float() < TTURRET.winBox ? 1 : 0;
   T.run.parts = (T.run.parts ?? 0) + parts;
   T.run.tammo = (T.run.tammo ?? 0) + box;
+  const shells = !shellsOn(T.run) ? 0 : elite ? TSHELL.elite : rng.float() < TSHELL.win ? 1 : 0; // 1.44.0 砲彈箱（這一趟有藍圖才有；沒有：不多擲一次）
+  T.run.shells = (T.run.shells ?? 0) + shells;
   // 0.89 材料（全隊的材料庫）：TMAT_WIN 個
   const mats = rng.int(TMAT_WIN[0], TMAT_WIN[1]) * (T.station.fogzone ? FOGZONE.mats : 1); // 1.5.0 霧區兩倍
   addMats(T.run, rng, mats);
   T.won = { parts, tammo: box, mats };
-  world.events.push({ type: 'treward', fuel: gotFuel, wood: W.wood, parts, tammo: box, mats, ...(cards ? {} : { noCard: true }) });
+  world.events.push({ type: 'treward', fuel: gotFuel, wood: W.wood, parts, tammo: box, mats, shells, ...(cards ? {} : { noCard: true }) });
 }
 
 // 死掉的人的獎勵：沒有選項，一半機率醒來多一個繃帶（現在就放進身上）

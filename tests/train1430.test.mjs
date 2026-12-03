@@ -53,7 +53,7 @@ function still(w, type, k, dx, dy) {
 
 test('藍圖：用自己的里程解鎖（一直有、不能重複買）；存檔留著', () => {
   const save = { miles: 100 };
-  assert.deepEqual(BP_IDS, ['hmg', 'sniper']);
+  assert.deepEqual(BP_IDS.slice(0, 2), ['hmg', 'sniper']); // 1.44.0 後面還有榴彈塔、迫擊砲
   assert.equal(unlockBp(save, 'hmg'), null);
   assert.equal(save.miles, 100 - BLUEPRINTS.hmg.cost);
   assert.deepEqual(save.bps, ['hmg']);

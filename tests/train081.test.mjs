@@ -32,7 +32,8 @@ test('商人：第 2 欄開始才有；到站就可以投票（沒有屍群）�
   assert.equal(T.phase, 'route');
   assert.equal(T.fight, null);
   assert.ok(Array.isArray(T.shop));
-  for (const g of TRADE.goods.filter((x) => x.always)) assert.ok(T.shop.some((s) => TRADE.goods[s.k] === g), `${g.name} 一定有`);
+  for (const g of TRADE.goods.filter((x) => x.always && !x.shells)) // 1.44.0 砲彈箱：有藍圖才賣（train1440）
+    assert.ok(T.shop.some((s) => TRADE.goods[s.k] === g), `${g.name} 一定有`);
   assert.deepEqual(tradeState(w.seed), T.shop, '照種子擲（加入的人一樣）');
 });
 

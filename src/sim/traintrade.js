@@ -13,15 +13,17 @@ import { makeItem, addItem } from './inventory.js';
 import { dropToGround } from './containers.js';
 
 // 這一站的貨（zombies.js 的 trainState）：[{ k（TRADE.goods 第幾個）, left 還有幾個 }]
-export function tradeState(seed, smuggler = false) {
+// 1.44.0 shells：這一趟有榴彈塔、迫擊砲的藍圖（才賣砲彈箱；沒有的話不擲，其他的貨跟以前一樣）
+export function tradeState(seed, smuggler = false, shells = false) {
   const rng = new Rng((seed + 6161) >>> 0);
   const list = [];
   TRADE.goods.forEach((g, k) => {
+    if (g.shells && !shells) return;
     if (g.always || rng.float() < (g.show ?? TRADE.show)) list.push({ k, left: rng.int(g.stock[0], g.stock[1]) }); // 1.0.0 背包：照它自己的機率
   });
   // 1.38.0 走私販在車上：多一樣這一站本來沒有的貨（照種子：房主、加入的人一樣）
   if (smuggler) {
-    const more = TRADE.goods.map((_, k) => k).filter((k) => !list.some((s) => s.k === k));
+    const more = TRADE.goods.map((_, k) => k).filter((k) => !list.some((s) => s.k === k) && (shells || !TRADE.goods[k].shells));
     if (more.length) {
       const k = more[rng.int(0, more.length - 1)];
       list.push({ k, left: rng.int(TRADE.goods[k].stock[0], TRADE.goods[k].stock[1]), smug: true });
@@ -52,6 +54,7 @@ export function trainBuy(world, id, i) {
     T.wood += g.n;
     T.run.wood = T.wood;
   } else if (g.team === 'tammo') T.run.tammo = (T.run.tammo ?? 0) + g.n;
+  else if (g.team === 'shells') T.run.shells = (T.run.shells ?? 0) + g.n; // 1.44.0 砲彈箱
   else if (g.team === 'mats') addMats(T.run, world.zm.rng, g.n); // 0.89 材料包（隨機 3 個）
   else if (g.team === 'steel') T.run.steel = (T.run.steel ?? 0) + g.n; // 1.25.0 鐵板
   else {

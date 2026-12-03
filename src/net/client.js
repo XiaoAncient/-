@@ -578,6 +578,7 @@ function applyZombies(world, z) {
       T.turretAmmo2 = Math.max(0, Math.min(TTURRET.cap, int(bv[5], 0))); // 0.99 裝甲車廂的砲塔
       T.run.steel = Math.max(0, Math.min(999, int(bv[6], T.run.steel ?? 0))); // 1.25.0 全隊的鐵板
       T.turretAmmoX = [7, 8].map((i) => Math.max(0, Math.min(TTURRET.cap, int(bv[i], 0)))); // 1.34.0 平車擴充的兩座
+      T.run.shells = Math.max(0, Math.min(999, int(bv[9], T.run.shells ?? 0))); // 1.44.0 全隊的砲彈箱
     }
     // 0.94 乘客（車上、跟著人、在等的）
     T.pass = passDecodeList(z.tn[17]);

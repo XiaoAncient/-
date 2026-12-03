@@ -18,7 +18,7 @@ import { attachCar } from './traincars.js';
 import { trainTurret } from './trainbuild.js';
 import { turretLevel, TURRET, FLAME } from './zombies.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
-import { placeTrainTurret } from './trainbuild.js';
+import { placeTrainTurret, ammoOf } from './trainbuild.js';
 import { addAboard, seatsLeft, freePassType } from './trainpass.js';
 import { OT_TRAIN } from '../data/overtime.js';
 import { friendlyTo, priceMul, tierFor } from '../data/trainfaction.js';
@@ -255,7 +255,7 @@ function turretUp(world) {
   if (k.kind === 'lamp') world.zm.train.run.parts = (world.zm.train.run.parts ?? 0) + TTURRET.up[0]; // 1.27.1 審查：探照燈不能升級：換成零件（升到 Lv2 的錢）
   else if (turretLevel(k) < TURRET_MAX_LV) k.level = turretLevel(k) + 1;
   else if (k.kind === 'flame') k.fuel = FLAME.fuel; // 1.26.0 火焰塔：燃料加滿
-  else k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
+  else if (ammoOf(k.kind)) k.ammo = Math.min(ammoOf(k.kind).cap, (k.ammo ?? 0) + ammoOf(k.kind).box); // 1.44.0 榴彈塔、迫擊砲：一箱砲彈
   if (k.broken || !(k.hp > 0)) k.hp = TURRET.hp; // 1.23.1 審查：壞掉的修好（血補滿：換站照血算壞了沒）
   k.broken = false;
 }

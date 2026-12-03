@@ -3,7 +3,7 @@
 //   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
 //     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
 //   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級（1.15.0 Lv5：自己裝，trainTurretAuto）
-import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec, TGUN_KINDS, buildKinds } from '../data/train.js';
+import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec, TGUN_KINDS, buildKinds, TSHELL, TSHELL_KINDS } from '../data/train.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
@@ -14,6 +14,13 @@ import { cabDoorBuild } from './traincab.js';
 // 1.33.0 這一個世界的火車掛著這一種車廂（機廠剛買的下一段路才算）
 function carOn(world, type) {
   return layOf(world).cars.some((c) => c.type === type);
+}
+
+// 1.44.0 這一種砲塔用哪一種彈藥：key（run 裡的庫存：tammo 砲塔彈藥箱、shells 砲彈箱）、box 一箱幾發、cap 最多裝幾發、name；火焰塔、探照燈：null
+export function ammoOf(kind) {
+  if (TSHELL_KINDS.includes(kind)) return { key: 'shells', box: TSHELL.box, cap: TSHELL.cap, name: '砲彈箱', unit: '顆' };
+  if (TGUN_KINDS.includes(kind)) return { key: 'tammo', box: TTURRET.box, cap: TTURRET.cap, name: '砲塔彈藥箱', unit: '發' };
+  return null;
 }
 
 // 1.33.0 這一座砲塔的專精（Lv5 的機槍塔、霰彈塔；機廠選的那一種）：沒有 null
@@ -36,7 +43,7 @@ export function placeTrainTurret(world, t, slot = 0) {
   const kind = TKINDS.includes(t.kind) ? t.kind : 'mg'; // 1.26.0 霰彈塔、火焰塔
   const k = {
     id: zm.turretSeq++, owner: -1, train: true, slot, kind, x: S.x, y: S.y, angle: 0, hp, broken: hp <= 0, cd: 0.6, hitT: -1,
-    level: kind === 'lamp' ? 1 : turretLevel({ level: t.lv }), ammo: kind === 'flame' || kind === 'lamp' ? 0 : Math.max(0, Math.min(TTURRET.cap, Math.round(t.ammo ?? 0))), off: t.off === true, // 1.12.0 off：關掉了（不開火）
+    level: kind === 'lamp' ? 1 : turretLevel({ level: t.lv }), ammo: ammoOf(kind) ? Math.max(0, Math.min(ammoOf(kind).cap, Math.round(t.ammo ?? 0))) : 0, off: t.off === true, // 1.12.0 off：關掉了（不開火）；1.44.0 榴彈塔、迫擊砲：砲彈（最多 TSHELL.cap）
     ...(kind === 'flame' ? { fuel: Math.max(0, Math.min(FLAME.fuel, Number.isFinite(t.fuel) ? t.fuel : 0)), tickT: 0, firing: false } : {}), // 1.26.0 火焰塔：燃料罐（秒）
   };
   zm.turrets.push(k);
@@ -66,7 +73,7 @@ export function turretAction(world, slot = 0) {
   if (k.kind === 'lamp') return { act: 'max', cost: 0, tk: k.kind }; // 1.27.0 探照燈：不用子彈、不能升級
   if (k.kind === 'flame') {
     if ((k.fuel ?? 0) < FLAME.fuel * TFLAME.low && ((run.fuel ?? 0) >= TFLAME.fuel || carOn(world, 'oil'))) return { act: 'fuel', cost: 0, tk: k.kind }; // 1.33.0 油罐車廂：從油罐抽 // 1.26.0 火焰塔：燒火車的燃料
-  } else if ((k.ammo ?? 0) <= TTURRET.cap - TTURRET.box && run.tammo > 0) return { act: 'load', cost: 0, tk: k.kind };
+  } else if (ammoOf(k.kind) && (k.ammo ?? 0) <= ammoOf(k.kind).cap - ammoOf(k.kind).box && run[ammoOf(k.kind).key] > 0) return { act: 'load', cost: 0, tk: k.kind }; // 1.44.0 榴彈塔、迫擊砲裝砲彈箱
   const lv = turretLevel(k);
   if (lv < TURRET_MAX_LV) return { act: 'up', cost: TTURRET.up[lv - 1], tk: k.kind };
   return { act: 'max', cost: 0, tk: k.kind };
@@ -85,7 +92,8 @@ export function trainTurretUse(world, p, slot = 0) {
     const k = trainTurret(world, slot);
     if (k.kind === 'lamp') return say('探照燈不用子彈，也不能升級'), false; // 1.27.0
     if (k.kind === 'flame') return say((k.fuel ?? 0) >= FLAME.fuel * TFLAME.low ? '火焰塔已經是最高級了（燃料罐還有一半以上）' : '火焰塔已經是最高級了（全隊沒有燃料可以加）'), false; // 1.26.0
-    return say((k.ammo ?? 0) >= TTURRET.cap ? `${name}已經是最高級、子彈也是滿的` : `${name}已經是最高級了（沒有砲塔彈藥箱可以裝）`), false;
+    const A = ammoOf(k.kind); // 1.44.0 砲彈箱
+    return say((k.ammo ?? 0) >= A.cap ? `${name}已經是最高級、${A.key === 'shells' ? '砲彈' : '子彈'}也是滿的` : `${name}已經是最高級了（沒有${A.name}可以裝）`), false;
   }
   if (run.parts < a.cost) {
     const what = a.act === 'build' ? `蓋${name}` : a.act === 'fix' ? `修${name}` : `升到 Lv${turretLevel(trainTurret(world, slot)) + 1}`;
@@ -101,9 +109,9 @@ export function trainTurretUse(world, p, slot = 0) {
         run.fuel = Math.round((run.fuel - TFLAME.fuel) * 10) / 10;
         k.fuel = FLAME.fuel; // 1.26.0 全隊燃料夠：蓋好就順便加滿
       }
-    } else if (run.tammo > 0) {
-      run.tammo--;
-      k.ammo = TTURRET.box; // 有彈藥箱：蓋好就順便裝一箱
+    } else if (ammoOf(k.kind) && run[ammoOf(k.kind).key] > 0) {
+      run[ammoOf(k.kind).key]--;
+      k.ammo = ammoOf(k.kind).box; // 有彈藥箱：蓋好就順便裝一箱（1.44.0 榴彈塔、迫擊砲：砲彈箱）
     }
   } else if (a.act === 'fuel') {
     if (!carOn(world, 'oil')) run.fuel = Math.round((run.fuel - TFLAME.fuel) * 10) / 10; // 1.26.0 火焰塔加滿：全隊燃料 −1（1.33.0 油罐車廂：從油罐抽）
@@ -112,8 +120,9 @@ export function trainTurretUse(world, p, slot = 0) {
     k.broken = false;
     k.hp = TURRET.hp;
   } else if (a.act === 'load') {
-    run.tammo--;
-    k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
+    const A = ammoOf(k.kind); // 1.44.0 砲彈箱
+    run[A.key]--;
+    k.ammo = Math.min(A.cap, (k.ammo ?? 0) + A.box);
   } else k.level = turretLevel(k) + 1;
   k.useAt = world.time + 1;
   world.events.push({ type: 'tbuild', what: ['build', 'fix', 'load', 'up', 'auto', 'fuel'].indexOf(a.act), lv: turretLevel(k), by: p.id, x: k.x, y: k.y, k: TKINDS.indexOf(k.kind) });
@@ -198,10 +207,11 @@ const SPIKE_SRC = { id: -1, kind: 'trap', name: '尖刺護欄', turret: true }; 
 //   沒有彈藥箱就不裝；壞了不裝（修好了再裝）
 export function trainTurretAuto(world, k) {
   const run = world.zm?.train?.run;
-  if (!run || !k?.train || k.kind === 'flame' || k.kind === 'lamp' || k.broken || (turretLevel(k) < TURRET_MAX_LV && !layOf(world).cars.some((c) => c.type === 'ammo'))) return false; // 1.32.0 掛著彈藥車廂（機廠剛買的下一段路才算）：每一座都自己裝 // 1.26.0 火焰塔不會自己加燃料；1.27.0 探照燈不用子彈
-  if ((k.ammo ?? 0) > TTURRET.cap - TTURRET.box || !(run.tammo > 0)) return false;
-  run.tammo--;
-  k.ammo = Math.min(TTURRET.cap, (k.ammo ?? 0) + TTURRET.box);
+  const A = ammoOf(k?.kind); // 1.44.0 榴彈塔、迫擊砲：砲彈箱
+  if (!run || !k?.train || !A || k.broken || (turretLevel(k) < TURRET_MAX_LV && !layOf(world).cars.some((c) => c.type === 'ammo'))) return false; // 1.32.0 掛著彈藥車廂（機廠剛買的下一段路才算）：每一座都自己裝 // 1.26.0 火焰塔不會自己加燃料；1.27.0 探照燈不用子彈
+  if ((k.ammo ?? 0) > A.cap - A.box || !(run[A.key] > 0)) return false;
+  run[A.key]--;
+  k.ammo = Math.min(A.cap, (k.ammo ?? 0) + A.box);
   world.events.push({ type: 'tbuild', what: 4, lv: turretLevel(k), by: -1, x: k.x, y: k.y, k: TKINDS.indexOf(k.kind) });
   return true;
 }

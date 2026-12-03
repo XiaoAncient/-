@@ -237,7 +237,7 @@ export function isNight(col, type, fog = 0) {
   if (fog >= 9) return col % FOG.nightEvery === 1 && type !== 'end';
   return col % NIGHT.every === NIGHT.at && type !== 'end';
 }
-export const ELITE = { types: ['butcher', 'plague', 'summoner'], hpMul: 8, perMate: 0.5, parts: [20, 30], tammo: 1, endTypes: ['giant', 'stitch', 'burner', 'warden'], endHpMul: 10 };
+export const ELITE = { types: ['butcher', 'plague', 'summoner'], hpMul: 8, perMate: 0.5, parts: [20, 30], tammo: 1, shells: 1, endTypes: ['giant', 'stitch', 'burner', 'warden'], endHpMul: 10 };
 // 1.12.0 使用者：終點站（Boss）四波改兩波，殭屍總數不變（10 + 12 + 14 + 16 = 52 → 22 + 30）；diff：強幾級（照那一欄的 base 加；平均跟以前差不多）
 export const END_FIGHT = { diff: [1, 3], count: [22, 30] };
 
@@ -267,6 +267,7 @@ export const TRADE = {
     { name: '軍用背包（+14 格）', item: 'bag_military', n: 1, price: 60, stock: [1, 1], show: 0.04 }, // 1.0.0（1.2.1 再少：0.12 → 0.04）
     { name: '工作背心（+3 格）', item: 'vest_work', n: 1, price: 15, stock: [1, 1], show: 0.3 }, // 1.9.0
     { name: '全隊鐵板 +2', team: 'steel', n: 2, price: 18, stock: [1, 2], show: 0.6 }, // 1.25.0
+    { name: '砲彈箱', team: 'shells', n: 1, price: 25, stock: [1, 2], always: true, shells: true }, // 1.44.0 這一趟有榴彈塔、迫擊砲的藍圖才賣
   ],
 };
 
@@ -316,7 +317,7 @@ export const STATION_SITES = [
 export const STATION_LOOT = {
   crate: { count: [1, 2], empty: 0.2, table: [['mat', 55], ['train_parts', 12], ['train_planks', 12], ['ammo', 4], ['loot_cloth', 9], ['frag', 2], ['bag_hiking', 0.15]] }, // 1.0.0 很少的登山背包（1.2.1 再少：0.5 → 0.15）；1.14.0 布多一點 6 → 9
   cabinet: { count: [1, 2], empty: 0.25, table: [['mat', 50], ['ammo', 6], ['loot_cloth', 18], ['train_parts', 10], ['train_planks', 6], ['bag_hiking', 0.15], ['vest_work', 1.2], ['val', 6]] }, // 1.25.0 貴重品（TVAL） // 1.9.0 工作背心；1.14.0 布 12 → 18
-  toolbox: { count: [1, 3], empty: 0.1, table: [['mat', 60], ['train_parts', 30], ['melee', 5], ['train_tammo', 5], ['train_steel', 12]] }, // 1.25.0 鐵板（調車場多一倍：STEEL.more）
+  toolbox: { count: [1, 3], empty: 0.1, table: [['mat', 60], ['train_parts', 30], ['melee', 5], ['train_tammo', 5], ['train_steel', 12], ['train_shell', 4]] }, // 1.25.0 鐵板（調車場多一倍：STEEL.more）
   gunbox: { count: [1, 1], empty: 0, table: [['melee', 25], ['mat', 75]] }, // 武器櫃
   medbox: { count: [1, 1], empty: 1, table: [['med_bandage', 1]] },
   coalpile: { count: [1, 1], empty: 1, table: [['train_coal', 1]] },
@@ -364,16 +365,16 @@ export const TRAIN_LOOT = {
   //   1.2.1 使用者：再更稀有（大約剩三分之一：村子一趟大約 0.17 個登山背包）
   // 1.14.0 使用者：乾淨的布稍微多一點（大約五成：木箱 5 → 8、櫃子 10 → 15、工具箱 4 → 6；車站的木箱 6 → 9、櫃子 12 → 18）
 // 1.15.0 使用者：子彈砍一半（木箱 22 → 11、櫃子 30 → 15、武器箱 45 → 22；車站的木箱 8 → 4、櫃子 12 → 6）
-  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 11], ['loot_cloth', 8], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.25], ['val', 3]] }, // 1.25.0 貴重品
+  crate: { count: [1, 3], empty: 0.15, table: [['train_coal', 28], ['train_planks', 28], ['ammo', 11], ['loot_cloth', 8], ['train_parts', 13], ['mat', 14], ['train_tammo', 4], ['melee', 4], ['frag', 3], ['gun', 1], ['bag_hiking', 0.25], ['val', 3], ['train_shell', 3]] }, // 1.25.0 貴重品
   cabinet: { count: [1, 2], empty: 0.2, table: [['loot_cloth', 15], ['ammo', 15], ['train_coal', 10], ['train_planks', 8], ['train_parts', 10], ['mat', 10], ['frag', 1.5], ['bag_hiking', 0.2], ['vest_work', 0.8], ['val', 6]] }, // 1.9.0 工作背心；1.25.0 貴重品
   // 醫療櫃：一個藥（三成是空的；1.12.0 沒有夾板了：繃帶 69%、急救包 23%、腎上腺素 8%）
   medbox: { count: [1, 1], empty: 0.3, table: [['med_bandage', 60], ['med_firstaid', 20], ['med_adrenaline', 7]] },
   // 0.86 煤場的煤堆、工廠的工具箱、倉庫區的武器箱
   coalpile: { count: [1, 2], empty: 0.1, table: [['train_coal', 85], ['train_planks', 10], ['train_parts', 6]] }, // 0.88：一個煤堆 1～2 袋（整張煤場大約 15～20 袋）
-  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 6], ['melee', 10], ['frag', 3], ['train_steel', 12]] }, // 1.25.0 鐵板（工廠多一倍：STEEL.more）
-  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 22], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10], ['bag_military', 0.45], ['vest_tactical', 0.6]] }, // 1.9.0 戰術背心
+  toolbox: { count: [1, 3], empty: 0.1, table: [['train_parts', 60], ['mat', 25], ['train_tammo', 10], ['train_planks', 15], ['loot_cloth', 6], ['melee', 10], ['frag', 3], ['train_steel', 12], ['train_shell', 7]] }, // 1.25.0 鐵板（工廠多一倍：STEEL.more）
+  gunbox: { count: [1, 3], empty: 0.05, table: [['ammo', 22], ['train_tammo', 20], ['gun', 8], ['train_parts', 19], ['mat', 6], ['melee', 7], ['frag', 10], ['bag_military', 0.45], ['vest_tactical', 0.6], ['train_shell', 14]] }, // 1.9.0 戰術背心
   // 1.29.0 殘骸的貨物箱（出軌的列車車廂裡）：比一般的箱子好（零件、鐵板、砲塔彈藥、藥、槍、貴重品）
-  cargo: { count: [2, 3], empty: 0.05, table: [['train_parts', 30], ['train_steel', 14], ['train_tammo', 12], ['ammo', 12], ['mat', 10], ['med_bandage', 7], ['med_firstaid', 4], ['val', 6], ['gun', 3], ['frag', 4], ['bag_hiking', 0.3]] },
+  cargo: { count: [2, 3], empty: 0.05, table: [['train_parts', 30], ['train_steel', 14], ['train_tammo', 12], ['ammo', 12], ['mat', 10], ['med_bandage', 7], ['med_firstaid', 4], ['val', 6], ['gun', 3], ['frag', 4], ['bag_hiking', 0.3], ['train_shell', 8]] },
 };
 // 1.29.0 殘骸（企劃書：出軌的列車，有好東西也有陷阱）：路線圖上的一種站（第 3 欄開始，從搜刮站分出來），到站照搜刮站的規則（下車搜、倒數、看不到人的殭屍）
 //   cars：倒在鐵軌南邊的車廂幾節；trap：一節車廂門後面躲著殭屍的機率，trapN 隻（開門的聲音吵醒牠們）
@@ -413,9 +414,24 @@ export const PARTS = { start: 30, win: [10, 14], bag: 8 }; // 0.89：近戰武�
 //   1.12.0 使用者：一箱多 15 發（45 → 60；最多裝兩箱：90 → 120）；看著砲塔按 B 開關（關著不開火，省子彈）
 // 1.26.0 砲塔的種類（企劃書的第一批：霰彈塔、火焰塔；砲塔座空著的時候按 B 換要蓋哪一種、E 蓋）。連線送第幾種（新的加在後面）
 //   build：蓋一座要幾個零件（升級、修照 TTURRET）
-export const TKINDS = ['mg', 'shot', 'flame', 'lamp', 'hmg', 'sniper']; // 1.27.0 lamp：探照燈；1.43.0 hmg 重機槍塔、sniper 狙擊塔（要藍圖）
-export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔', lamp: '探照燈', hmg: '重機槍塔', sniper: '狙擊塔' };
-export const TBUILD = { mg: 30, shot: 35, flame: 40, lamp: 25, hmg: 45, sniper: 45 };
+export const TKINDS = ['mg', 'shot', 'flame', 'lamp', 'hmg', 'sniper', 'gren', 'mortar']; // 1.27.0 lamp：探照燈；1.43.0 hmg 重機槍塔、sniper 狙擊塔（要藍圖）；1.44.0 gren 榴彈塔、mortar 迫擊砲（要藍圖，用砲彈箱）
+export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔', lamp: '探照燈', hmg: '重機槍塔', sniper: '狙擊塔', gren: '榴彈塔', mortar: '迫擊砲' };
+export const TBUILD = { mg: 30, shot: 35, flame: 40, lamp: 25, hmg: 45, sniper: 45, gren: 50, mortar: 60 };
+// 1.44.0 砲彈箱（榴彈塔、迫擊砲的彈藥；跟砲塔彈藥箱分開，全隊的 run.shells）：一箱 box 顆，砲塔裡最多 cap 顆
+//   哪裡拿（企劃書）：搜刮站、車站的箱子（工具箱、武器箱、貨物箱）、守住一站 win 的機率一箱、精英站 elite 箱、商人（25 零件）、殭屍偶爾掉
+//   這一趟沒有榴彈塔、迫擊砲的藍圖：都不會出現（shellsOn）
+export const TSHELL = { box: 12, cap: 24, win: 0.3, elite: 1 };
+export const TSHELL_KINDS = ['gren', 'mortar'];
+export function shellsOn(run) {
+  return cleanBps(run?.bps).some((k) => TSHELL_KINDS.includes(k));
+}
+// 1.44.0 榴彈塔（直射：榴彈撞到殭屍、牆就爆）：range 最遠、arm 太近不打（格）　rpm 每分鐘幾發（× 等級的射速）　speed 榴彈飛多快（格/秒）
+//   radius 爆炸範圍　dmg 中心的傷害（× 等級的傷害；1.2 格以外越遠越少）　direct 直接打中多扣　ammo 一發用幾顆砲彈　turn 轉速（機槍塔的幾倍）　boss 打 Boss 的倍率
+//   瞄準：爆炸範圍裡殭屍最多的那一隻（Boss 算 3 隻；一樣多打最近的）
+export const TGREN = { range: 15, arm: 3, rpm: 30, speed: 24, radius: 2.8, dmg: 150, direct: 40, ammo: 1, turn: 0.7, boss: 0.5, pen: 3, noise: 70 };
+// 1.44.0 迫擊砲（曲射：越過牆、房子）：min 最近、range 最遠（格）　rpm　fly 砲彈飛幾秒（落點先出現紅圈）　spread 落點偏多少（格）
+//   radius、dmg、ammo、boss 同上。瞄準：範圍裡殭屍最擠的地方（不用看得到）
+export const TMORTAR = { min: 7, range: 32, rpm: 15, fly: 1.6, spread: 0.8, radius: 3.6, dmg: 240, ammo: 2, boss: 0.5, pen: 3, noise: 90 };
 // 1.43.0 用砲塔彈藥箱的（槍塔）：Lv5 的專精（TSPEC）、Lv5 自己裝下一箱都照這個
 export const TGUN_KINDS = ['mg', 'shot', 'hmg', 'sniper'];
 // 1.43.0 這一趟的砲塔座蓋得了哪幾種（B 換的順序）：要藍圖的（data/trainmeta.js 的 BLUEPRINTS）要房長解鎖了（run.bps）
@@ -424,7 +440,7 @@ export function buildKinds(run) {
   return TKINDS.filter((k) => !Object.hasOwn(BLUEPRINTS, k) || bps.includes(k));
 }
 // 1.43.0 連線（快照的 tu）送的種類編號：0 機槍塔、1 火焰塔（殭屍模式也用）、2 霰彈塔、3 探照燈，新的加在後面
-export const TU_KINDS = ['mg', 'flame', 'shot', 'lamp', 'hmg', 'sniper'];
+export const TU_KINDS = ['mg', 'flame', 'shot', 'lamp', 'hmg', 'sniper', 'gren', 'mortar'];
 // 1.43.0 重機槍塔、狙擊塔（藍圖）：range 射程（格）　rpm 每分鐘幾槍（× 等級的射速）　dmg 一發（× 等級的傷害）　ammo 一槍用幾發砲塔子彈
 //   pierce 打穿幾隻（後面的也打得到）　pen 穿甲　spread 散佈（度）　turn 轉速（機槍塔的幾倍）　boss 打 Boss 的倍率（機槍塔 0.5）
 //   speed 子彈速度　weapon 聲音、槍口火光　狙擊塔（tough）：先打最硬的（Boss、精英、血多的；一樣硬打最近的）
@@ -451,10 +467,10 @@ export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 
 export const TDROP = {
   life: 40,
   max: 24,
-  table: [['parts', 0.5, [1, 2]], ['tammo', 0.03, [1, 1]], ['wood', 0.1, [1, 1]], ['cloth', 0.05, [1, 1]], ['mat', 0.04, [1, 1]], ['band', 0.01, [1, 1]]],
+  table: [['parts', 0.5, [1, 2]], ['tammo', 0.03, [1, 1]], ['wood', 0.1, [1, 1]], ['cloth', 0.05, [1, 1]], ['mat', 0.04, [1, 1]], ['band', 0.01, [1, 1]], ['shell', 0.015, [1, 1]]], // 1.44.0 shell 砲彈箱（這一趟有藍圖才擲：shellsOn）
 };
-export const TDROP_KINDS = ['tparts', 'ttammo', 'twood', 'tcloth', 'tmat', 'tband'];
-export const TDROP_NAMES = { tparts: '零件', ttammo: '砲塔彈藥箱', twood: '木板', tcloth: '乾淨的布', tmat: '材料', tband: '繃帶' };
+export const TDROP_KINDS = ['tparts', 'ttammo', 'twood', 'tcloth', 'tmat', 'tband', 'tshell'];
+export const TDROP_NAMES = { tparts: '零件', ttammo: '砲塔彈藥箱', twood: '木板', tcloth: '乾淨的布', tmat: '材料', tband: '繃帶', tshell: '砲彈箱' };
 
 // 1.12.0 Boss 戰（使用者：Boss 直衝鍋爐擋不住，要能周旋、下車引開）：
 //   Boss 不再直衝鍋爐：誰打它就追誰（hold 秒內不換人；forget 秒沒再打就照最近的人追）；aggro 格內有人就不去打鍋爐

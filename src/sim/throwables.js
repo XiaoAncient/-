@@ -160,32 +160,39 @@ function detonate(world, g) {
 // 爆炸（破片手榴彈、榴彈）：b 是範圍、中心傷害、穿甲、聲音；def 是算在誰頭上的武器（死亡畫面寫的名字）
 // 霧光槍的能量彈（g.energy）：綠色的小爆開、不會傷到自己、不會打壞沙袋。
 // 殭屍模式：爆炸打殭屍跟著回合變強（world.zm.blastMul；霧光槍不算）
+// 1.44.0 火車模式的榴彈塔、迫擊砲（大家的）在 (x, y) 爆炸：b = { radius, damage, pen, noise, boss }，name：死亡畫面寫的名字
+export function turretBlast(world, x, y, b, name) {
+  explode(world, { x, y, owner: -1, ownerName: name, ownerKind: 'player', turret: true }, b, { name, rarity: 'common' });
+}
+
 function explode(world, g, b, def) {
   if (world.zm?.train && !g.energy) carAlarmBlast(world, g.x, g.y, b.radius ?? 4); // 1.42.0 炸到路邊停的車：汽車警報（1.42.1 審查：照這一顆的爆炸範圍；霧光槍不算）
   emitNoise(world, g.x, g.y, b.noise, g.energy ? 'impact' : 'explosion', g.owner);
   world.events.push({ type: g.energy ? 'zap' : 'explode', x: g.x, y: g.y, radius: b.radius });
-  if (world.zm?.train && !g.energy) ammoCarBlast(world, g.x, g.y); // 1.32.0 炸到彈藥車廂：連環爆
+  if (world.zm?.train && !g.energy && !g.turret) ammoCarBlast(world, g.x, g.y); // 1.32.0 炸到彈藥車廂：連環爆（1.44.0 自己的榴彈塔、迫擊砲不會）
   // 丟的人可能已經死了、離開了：一樣算他的
   const source = world.byId.get(g.owner) ?? { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.x, y: g.y };
-  const blast = { ...source, x: g.x, y: g.y }; // 受傷的方向是從爆炸點過來
+  const blast = { ...source, x: g.x, y: g.y, ...(g.turret ? { turret: true } : {}) }; // 受傷的方向是從爆炸點過來；1.44.0 砲塔打死的（掉東西）
   // 附近的沙袋扣耐久（越近扣越多）
   if (world.hs && !g.energy) glassNear(world, g.x, g.y, b.radius, g.owner); // 0.70 搶劫模式：附近的窗戶震破
   const r = Math.ceil(b.radius);
   for (let ty = Math.floor(g.y) - r; ty <= Math.floor(g.y) + r; ty++) {
     for (let tx = Math.floor(g.x) - r; tx <= Math.floor(g.x) + r; tx++) {
       const d = Math.hypot(tx + 0.5 - g.x, ty + 0.5 - g.y);
-      if (d <= b.radius && !g.energy) damageBarrier(world, tx, ty, SANDBAG.blast * (1 - d / (b.radius + 1)));
+      if (d <= b.radius && !g.energy && !g.turret) damageBarrier(world, tx, ty, SANDBAG.blast * (1 - d / (b.radius + 1)));
     }
   }
   for (const e of world.entities.slice()) {
     if (e.dead || e.hp === undefined) continue;
     if (g.energy && e.id === g.owner) continue;
+    if (g.turret && e.kind === 'player') continue; // 1.44.0 自己的砲塔不炸人（公司和諧的時候也是）
     const d = Math.hypot(e.x - g.x, e.y - g.y);
     if (d > b.radius) continue;
     // 牆、樹、沙包、木箱後面的不會被炸到
     if (!lineClear(world.map, BULLETPROOF, g.x, g.y, e.x, e.y)) continue;
     const k = d < 1.2 ? 1 : 1 - (d - 1.2) / (b.radius - 1.2);
-    applyDamage(world, e, b.damage * k * zombieBlast(world, g, e), b.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name, hsMods: source.hsMods }, def, 2, 0, false, true);
+    const boss = b.boss !== undefined && (e.zboss || e.ot) ? b.boss : 1; // 1.44.0 砲塔的爆炸打 Boss 的倍率
+    applyDamage(world, e, b.damage * k * zombieBlast(world, g, e) * boss, b.pen, false, 1, { ...blast, id: source.id, kind: source.kind, name: source.name, hsMods: source.hsMods }, def, 2, 0, false, true);
   }
 }
 
@@ -199,6 +206,7 @@ function shellBody(world, g, maxD) {
   let best = null;
   for (const o of world.entities) {
     if (o.id === g.owner || o.dead || o.hp === undefined) continue;
+    if (g.turret && (o.kind === 'player' || o.tpass || o.tally)) continue; // 1.44.0 榴彈塔的榴彈穿過自己人（不會在隊友身上爆）
     const r = o.radius ?? 0.3;
     const t = Math.hypot(o.x - g.x, o.y - g.y) < r ? 0 : rayCircle(g.x, g.y, g.dx, g.dy, o.x, o.y, r);
     if (t >= 0 && t <= maxD && (!best || t < best.dist)) best = { e: o, dist: t };
@@ -212,15 +220,15 @@ function shellHit(world, g) {
   g.done = true;
   const def = WEAPONS[g.weapon];
   const live = world.byId.get(g.owner);
-  const source = live ? { ...live, x: g.ox, y: g.oy } : { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.ox, y: g.oy }; // 直接打中：方向從發射的位置來
+  const source = live ? { ...live, x: g.ox, y: g.oy } : { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.ox, y: g.oy, ...(g.turret ? { turret: true } : {}) }; // 直接打中：方向從發射的位置來（1.44.0 榴彈塔：算砲塔打死的）
   const hit = g.hitId !== undefined ? world.byId.get(g.hitId) : null;
   const armed = g.traveled >= g.arm;
-  if (hit && !hit.dead) applyDamage(world, hit, g.direct * (armed ? 1 : 0.5) * zombieBlast(world, g, hit), g.blast.pen, false, 1, source, def);
+  if (hit && !hit.dead) applyDamage(world, hit, g.direct * (armed ? 1 : 0.5) * zombieBlast(world, g, hit) * (g.blast.boss !== undefined && (hit.zboss || hit.ot) ? g.blast.boss : 1), g.blast.pen, false, 1, source, g.turret ? { name: g.ownerName, rarity: 'common' } : def);
   if (!armed) {
     world.events.push({ type: 'land', x: g.x, y: g.y, kind: 'shell' });
     return;
   }
-  explode(world, g, g.blast, def);
+  explode(world, g, g.blast, g.turret ? { name: g.ownerName, rarity: 'common' } : def);
 }
 
 // 閃光彈：看得到它的人（範圍內、中間沒有擋視線的東西和煙）看不到東西。

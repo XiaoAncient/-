@@ -124,6 +124,7 @@ test('打死殭屍掉東西：零件 50%（1～2）、木板 10%、布 5%、材�
     for (const d of w.zm.drops) assert.ok(Math.hypot(d.x - win.ix, d.y - win.iy) < 0.5, '掉在窗戶裡面');
   }
   for (const [kind, chance] of TDROP.table) {
+    if (kind === 'shell') continue; // 1.44.0 砲彈箱：有藍圖才擲（train1440）
     const r = got[`t${kind}`] / N;
     assert.ok(Math.abs(r - chance) < Math.max(0.006, chance * 0.25), `${kind} ${r}`);
   }

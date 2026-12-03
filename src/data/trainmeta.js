@@ -25,6 +25,8 @@ export function unlockUp(save, id) {
 export const BLUEPRINTS = {
   hmg: { name: '重機槍塔', cost: 40, desc: '射得慢、一發很重，子彈穿過兩三隻殭屍、射得遠；轉得慢（一槍用 2 發砲塔子彈）' },
   sniper: { name: '狙擊塔', cost: 40, desc: '射程最遠，先打最硬的（Boss、精英、大隻的），打 Boss 不減半；一槍很慢（一槍用 3 發砲塔子彈）' },
+  gren: { name: '榴彈塔', cost: 50, desc: '朝殭屍最擠的地方打榴彈（撞到就爆，一炸一片）；太近的不打。用砲彈箱（一發 1 顆），解鎖了這一趟才撿得到砲彈箱' }, // 1.44.0
+  mortar: { name: '迫擊砲', cost: 60, desc: '越過牆、房子，砲彈落在殭屍最多的地方（地上先出現紅圈）；很遠也打得到，7 格內不打。用砲彈箱（一發 2 顆）' }, // 1.44.0
 };
 export const BP_IDS = Object.keys(BLUEPRINTS);
 export function cleanBps(v) {

@@ -13,7 +13,7 @@ import { WEAPONS, ITEMS, THROWABLES, defaultAmmo } from '../data/items.js';
 import { ENEMIES } from '../data/enemies.js';
 import { B, BULLETPROOF, REACH_BLOCK, OPAQUE, boardsAt, FLOOR_INFO } from './tiles.js';
 import { AREAS, WINDOWS, BUY_DOORS, WALL_BUYS, BOX_SPOTS, BOX_PRICE, ASYLUM_SPAWNS, PERKS, PERK_SPOTS, PERK_MAX, STAMINA_PERK, GENERATOR, DROP_KINDS, DROP_NAMES, AMMO_SPOTS, AMMO_BOX, PAP_SPOT, PAP_PRICES, TURRET_SPOT, TURRET_PRICE, TURRET_FIX, FLAME_PRICE, FLAME_FIX, FLAME_FUEL, TRAP, TRAPS, trapZone, TURRET_MAX_LV, TURRET_UP, FLAME_UP } from '../data/asylum.js';
-import { PLAYER } from '../config.js';
+import { PLAYER, MAX_THROWABLES } from '../config.js';
 import { windowOut, windowPair } from './mapgen_asylum.js';
 import { Rng } from './rng.js';
 import { makeItem } from './inventory.js';
@@ -27,13 +27,13 @@ import { walkableLine } from './pathfind.js';
 import { moveCircle } from './collision.js';
 import { followPath, turnToward } from './ai.js';
 import { findInteractable, dropToGround } from './containers.js';
-import { spawnFire } from './throwables.js';
+import { spawnFire, turretBlast } from './throwables.js';
 import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME, shellsOn, TSHELL_KINDS, TGREN, TMORTAR } from '../data/train.js';
 import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
@@ -477,7 +477,7 @@ function trainState(world, gen, run) {
     wave: 0, waves: fight ? fight.waves : 0, wood: r.wood, sources: gen.zsources ?? { north: [], south: [] }, lay: gen.lay ?? trainLay(r.cars, hasLup(r, 'flatx')), // 0.98 lay：這一趟的火車（加掛的車廂）
     run: r, station, fight, misty: station.misty, phase: fight ? 'fight' : loot || trade || station.type === 'reward' || (r.skipped && station.type === 'horde') ? 'route' : station.type, votes: {}, timer: 0, next: null, swap: false, gone: null, // 0.84 審查：跳過開車到屍潮的站：沒打，不給獎勵（直接投票）
     ...(loot ? { loot: lootState() } : {}),
-    ...(trade ? { shop: tradeState(world.seed, passRecHas(r, 'smuggler')) } : {}), // 1.38.0 走私販在車上：多一樣貨
+    ...(trade ? { shop: tradeState(world.seed, passRecHas(r, 'smuggler'), shellsOn(r)) } : {}), // 1.38.0 走私販在車上：多一樣貨；1.44.0 有藍圖才賣砲彈箱
     ...(station.type === 'event' ? { event: { e: pickEvent(world.seed, r), c: null, r: -1 } } : {}), // 0.82 事件
     ...(station.type === 'reward' ? { rwd: { k: station.reward, open: false } } : {}), // 1.8.0 獎勵關卡
     ...(station.type === 'elite' || station.type === 'end' ? { exit: true } : {}), // 1.12.0 精英站、終點站：車門打得開（mapgen_train.js），下車把 Boss 引開
@@ -1582,7 +1582,9 @@ function trainDrop(world, t, at) {
   const x0 = out ? t.x : at.x;
   const y0 = out ? t.y : at.y;
   let k = 0;
+  const shells = shellsOn(zm.train?.run); // 1.44.0 砲彈箱：這一趟有藍圖才擲（沒有：亂數跟以前一樣）
   for (const [kind, chance, n] of TDROP.table) {
+    if (kind === 'shell' && !shells) continue;
     if (zm.rng.float() >= chance) continue;
     // 好幾樣：排開一點（不疊在一起），擋住了就放在原地
     const a = k * 2.2 + zm.rng.range(0, 0.6);
@@ -1609,6 +1611,7 @@ function pickTrainDrop(world, d, by) {
   const n = Math.max(1, d.n ?? 1);
   if (d.kind === 'tparts') T.run.parts = (T.run.parts ?? 0) + n;
   else if (d.kind === 'ttammo') T.run.tammo = (T.run.tammo ?? 0) + n;
+  else if (d.kind === 'tshell') T.run.shells = (T.run.shells ?? 0) + n; // 1.44.0 砲彈箱
   else if (d.kind === 'twood') {
     T.wood += n;
     T.run.wood = T.wood;
@@ -2712,6 +2715,7 @@ function upgradeTurret(world, p, id) {
 // 每一座：放的人離開了就收掉；壞掉的不會動；轉向最近的、看得到的殭屍，對準了就開槍（轉速、射速照等級）
 function updateTurrets(world, dt) {
   const zm = world.zm;
+  if (zm.train?.mortars?.length) tickMortars(world, dt); // 1.44.0 迫擊砲打出去還在飛的砲彈（砲塔壞了照樣落地）
   for (const k of zm.turrets.slice()) {
     const owner = world.byId.get(k.owner);
     if (!k.train && (!owner || owner.kind !== 'player' || owner.result)) {
@@ -2720,7 +2724,7 @@ function updateTurrets(world, dt) {
     }
     if (k.broken) continue;
     if (k.train) trainTurretAuto(world, k); // 1.15.0 使用者：Lv5 的砲塔打完一箱自己裝下一箱
-    if (k.train && TGUN_KINDS.includes(k.kind) && !(k.ammo > 0)) continue; // 1.43.0 重機槍塔、狙擊塔也用砲塔子彈 // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料；1.27.0 探照燈不用子彈
+    if (k.train && (TGUN_KINDS.includes(k.kind) || TSHELL_KINDS.includes(k.kind)) && !(k.ammo > 0)) continue; // 1.43.0 重機槍塔、狙擊塔也用砲塔子彈；1.44.0 榴彈塔、迫擊砲看砲彈 // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料；1.27.0 探照燈不用子彈
     if (k.train && k.off) {
       k.firing = false; // 1.27.1 審查：噴到一半被關掉的火焰塔不要一直畫噴火
       continue; // 1.12.0 關掉了（B）：不開火
@@ -2731,6 +2735,10 @@ function updateTurrets(world, dt) {
     }
     if (k.kind === 'flame') {
       updateFlame(world, k, owner, dt);
+      continue;
+    }
+    if (k.train && TSHELL_KINDS.includes(k.kind)) { // 1.44.0 榴彈塔、迫擊砲
+      updateShellTurret(world, k, dt);
       continue;
     }
     k.cd -= dt;
@@ -2890,6 +2898,82 @@ function specBullet(world, k, base = null) {
   if (sp === 'ap') return { dmg: (base ?? TTURRET.dmg * turretLv(k).dmg) * TSPEC.ap.dmg, bossMul: 1, pen: TSPEC.ap.pen };
   if (sp === 'fire') return { ignite: { t: TSPEC.fire.t, dps: TSPEC.fire.dps, boss: TSPEC.fire.boss } };
   return {};
+}
+
+// 1.44.0 榴彈塔、迫擊砲：瞄準爆炸範圍裡殭屍最多的地方（Boss 算 3 隻；一樣多打最近的），每 0.25 秒重新找一次
+//   榴彈塔：要看得到、太近（arm 格）不打，榴彈直直飛過去（撞到殭屍、牆就爆：throwables.js 的榴彈）
+//   迫擊砲：不用看得到（越過牆、房子），min 格內不打；砲彈飛 fly 秒（落點先出現紅圈：事件 tmortar），落點偏一點
+function updateShellTurret(world, k, dt) {
+  const M = k.kind === 'mortar';
+  const S = M ? TMORTAR : TGREN;
+  const zm = world.zm;
+  k.cd -= dt;
+  k.scanT = (k.scanT ?? 0) - dt;
+  if (k.scanT <= 0 || (k.tgt && (k.tgt.dead || k.tgt.despawn))) {
+    k.scanT = 0.25;
+    k.tgt = null;
+    const foes = world.entities.filter((e) => (e.horde || e.traid) && !e.dead && !e.despawn && !(e.horde && unaware(e)));
+    let bn = 0;
+    let bd = Infinity;
+    for (const e of foes) {
+      const d = Math.hypot(e.x - k.x, e.y - k.y);
+      if (d < (M ? S.min : S.arm) || d > S.range) continue;
+      if (!M && !lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) continue;
+      let n = 0;
+      for (const o of foes) if (Math.hypot(o.x - e.x, o.y - e.y) <= S.radius) n += o.zboss || o.ot ? 3 : 1;
+      if (n > bn || (n === bn && d < bd)) {
+        bn = n;
+        bd = d;
+        k.tgt = e;
+      }
+    }
+  }
+  const best = k.tgt;
+  if (!best) return;
+  const L = turretLv(k);
+  const want = Math.atan2(best.y - k.y, best.x - k.x);
+  const diff = angleDiff(want, k.angle);
+  const step = TURRET.turn * L.turn * (S.turn ?? 1) * dt;
+  k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
+  if (k.cd > 0 || Math.abs(angleDiff(want, k.angle)) > (M ? 0.3 : 0.08)) return;
+  if (!M && world.throwables.length >= MAX_THROWABLES) return; // 地上、空中的東西太多了：等一下
+  k.cd = 60 / (S.rpm * L.rate);
+  k.ammo = Math.max(0, (k.ammo ?? 0) - S.ammo);
+  if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+  const blast = { radius: S.radius, damage: S.dmg * L.dmg, pen: S.pen, noise: S.noise, boss: S.boss };
+  const name = TKIND_NAME[k.kind];
+  world.events.push({ type: 'muzzle', id: -1, weapon: 'launcher_40', angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 45, sup: false, x: k.x + Math.cos(k.angle) * 0.6, y: k.y + Math.sin(k.angle) * 0.6 });
+  if (M) {
+    // 落點：目標附近偏一點（不會落在牆裡：落在牆裡就照目標的位置）
+    const a = zm.rng.range(0, Math.PI * 2);
+    const r = zm.rng.range(0, S.spread);
+    let x = best.x + Math.cos(a) * r;
+    let y = best.y + Math.sin(a) * r;
+    if (world.map.isSolid(Math.floor(x), Math.floor(y))) {
+      x = best.x;
+      y = best.y;
+    }
+    (zm.train.mortars ??= []).push({ x, y, t: S.fly, blast, name });
+    world.events.push({ type: 'tmortar', x, y, t: S.fly, r: S.radius });
+    return;
+  }
+  const d = Math.hypot(best.x - k.x, best.y - k.y);
+  world.throwables.push({
+    id: world.nextThrowId++, shell: true, kind: 'shell', item: 'ammo_40mm', weapon: 'launcher_40', turret: true,
+    owner: -1, ownerName: name, ownerKind: 'player',
+    x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(k.angle), dy: Math.sin(k.angle),
+    left: d + 0.3, traveled: 0, speed: S.speed, arm: S.arm, direct: S.direct * L.dmg, t: 0, fuse: 10, landed: false, ox: k.x, oy: k.y, blast,
+  });
+}
+
+// 1.44.0 迫擊砲的砲彈：時間到了落地爆炸
+function tickMortars(world, dt) {
+  const T = world.zm.train;
+  for (const m of T.mortars) {
+    m.t -= dt;
+    if (m.t <= 0) turretBlast(world, m.x, m.y, m.blast, m.name);
+  }
+  T.mortars = T.mortars.filter((m) => m.t > 0);
 }
 
 // 1.43.0 重機槍塔、狙擊塔開一槍（火車模式，大家的）：一槍用 G.ammo 發砲塔子彈（剩不夠也打得出去）；打穿 G.pierce 隻
@@ -3334,7 +3418,7 @@ export function zombieTargetAt(world, p, x, y, b) {
   const slot = zm?.train ? turretSpots(layOf(world)).findIndex((s) => s && x === Math.floor(s.x) && y === Math.floor(s.y)) : -1; // 1.34.0 沒掛裝甲車廂：第 1 座是 null
   if (slot >= 0) { // 0.80 平車的砲塔座（0.99 裝甲車廂的是第 1 座）
     const k = trainTurret(world, slot);
-    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, fuel: k?.fuel ?? 0, teamFuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10, spec: tspecOf(world, k) }; // 1.33.0 專精 // 1.26.0 火焰塔的燃料、全隊的燃料
+    return { kind: 'tturret', slot, x, y, ...turretAction(world, slot), built: Boolean(k), off: Boolean(k?.off), lv: k ? turretLevel(k) : 0, ammo: k?.ammo ?? (slot ? 0 : world.zm.train.turretAmmo ?? 0), parts: zm.train.run.parts ?? 0, tammo: zm.train.run.tammo ?? 0, shells: zm.train.run.shells ?? 0, fuel: k?.fuel ?? 0, teamFuel: Math.round((zm.train.run.fuel ?? 0) * 10) / 10, spec: tspecOf(world, k) }; // 1.33.0 專精 // 1.26.0 火焰塔的燃料、全隊的燃料
   }
   if (zm?.train && isBench(x, y, world)) return { kind: 'tbench', x, y }; // 0.79 工作台（0.89：E 打開製作畫面）
   if (zm?.train && isMedBed(world, x, y)) return { kind: 'tbed', x, y, hp: p?.hp ?? 0, max: p?.maxHp ?? 100 }; // 0.99 醫療床
