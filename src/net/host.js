@@ -34,8 +34,9 @@ import { trainCraftItem, trainAffix } from '../sim/traincraft.js';
 import { TMAT_KEYS } from '../data/trainmelee.js';
 import { tmEncodeAct, tmEncodeHold, tmEncodeDown, tmEncodeFull } from '../sim/trainmelee.js';
 import { passEncode, passEncodeList } from '../sim/trainpass.js';
-import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec, trainIntroStart, trainIntroDone, trainIntroWait, setLoco, setFog, startRun } from '../sim/trainrun.js';
-import { hasLoco, locoId, cleanLocos, cleanFog } from '../data/trainmeta.js';
+import { publicRun, nextWorldRun, nextPeople, stationSeed, trainVote, trainPick, TRAIN_PHASES, REWARD_KINDS, personOf, uniqueName, keepSpot, placeAt, swapRec, trainIntroStart, trainIntroDone, trainIntroWait, setLoco, setFog, startRun, setBps } from '../sim/trainrun.js';
+import { hasLoco, locoId, cleanLocos, cleanFog, cleanBps } from '../data/trainmeta.js';
+import { TU_KINDS } from '../data/train.js';
 import { cleanStart, startCost } from '../data/train.js';
 
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
@@ -274,7 +275,7 @@ export class GameHost {
     }
     const playing = [...this.sessions].filter((s) => s.stage === 'play' || s.stage === 'lobby').length;
     if (playing >= maxPlayers(this.world)) return this.kick(sess, `房間滿了（最多 ${maxPlayers(this.world)} 人）`);
-    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined, tal: msg.tal ?? undefined, locos: msg.locos ?? undefined, fogMax: msg.fogMax ?? undefined, ups: msg.ups ?? undefined, miles: msg.miles ?? undefined }; // 1.3.0 ups：出發升級；miles：有多少里程（房長出發的時候花） // 1.2.0 fogMax：霧濃度開到第幾級（房長的才有用） // 1.1.0 locos：解鎖的車頭（房長的才有用：大廳選車頭） // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）；tal：1.0.0 火車模式的天賦（addPlayer → cleanTal 檢查）
+    const join = { name: cleanName(msg.name), loadout: msg.loadout ?? undefined, upgrades: msg.upgrades ?? undefined, heist: msg.heist ?? undefined, tal: msg.tal ?? undefined, locos: msg.locos ?? undefined, fogMax: msg.fogMax ?? undefined, ups: msg.ups ?? undefined, miles: msg.miles ?? undefined, bps: msg.bps ?? undefined }; // 1.43.0 bps：解鎖的藍圖（房長的才有用） // 1.3.0 ups：出發升級；miles：有多少里程（房長出發的時候花） // 1.2.0 fogMax：霧濃度開到第幾級（房長的才有用） // 1.1.0 locos：解鎖的車頭（房長的才有用：大廳選車頭） // heist：搶劫模式帶的（addPlayer → heist.js 的 cleanPick 檢查）；tal：1.0.0 火車模式的天賦（addPlayer → cleanTal 檢查）
     sess.isHost = this.hostKey !== null && msg.hostKey === this.hostKey; // 開房的那台電腦（大廳按開始、殭屍模式的加班測試）
     // 組隊死掉的人回到這一局（0.63）：帶著回隊證，和還活著的隊友同一隊、出生在隊友旁邊
     if (this.squads && this.phase !== 'lobby' && msg.rejoin !== undefined) return this.rejoin(sess, join, msg.rejoin);
@@ -428,6 +429,7 @@ export class GameHost {
       sess.ready = msg.on === true;
       this.lobbyDirty = true;
     } else if (msg.t === 'start') {
+      if (Array.isArray(msg.bps) && sess.join && this.phase === 'lobby') sess.join.bps = cleanBps(msg.bps); // 1.43.0 房長現在解鎖了哪些藍圖（跟 hello 一樣是他自己的存檔）
       if (this.isLeader(sess) && this.canStart()) {
         if (this.phase === 'lobby') this.startRaid();
         else if (sess.squad) this.startSquad();
@@ -595,6 +597,7 @@ export class GameHost {
       if (opt) this.rebuildStation(startRun({ ...publicRun(this.world.zm.train.run) }, opt)); // 1.3.0 出發的時候加掛、升級一節（照新的旅程重蓋第一站）
       setLoco(this.world, this.trainLoco()); // 1.1.0 房長選的車頭（鍋爐的血量；歡迎訊息的 run 帶著它，加入的人畫一樣的車頭）
       setFog(this.world, this.trainFog()); // 1.2.0 房長選的霧濃度
+      setBps(this.world, lead?.join?.bps); // 1.43.0 房長解鎖的藍圖：這一趟全隊都能蓋
     }
     for (const s of this.lobbySessions()) this.spawn(s, s.join);
     if (opt && lead?.id !== null && lead?.id !== undefined) {
@@ -1055,7 +1058,7 @@ function encodeZombies(world) {
     sp: zm.spits.slice(0, 32).map((s) => [r3(s.x), r3(s.y), s.fire ? 1 : 0]), // 1：火彈
     ac: zm.acids.slice(0, 32).map((a) => [r3(a.x), r3(a.y), r3(a.t), a.dur, a.r, a.lcd ? 1 : a.gas ? 2 : 0]), // 1：加班回合的液晶、2：毒氣回合的毒氣
     // 機槍塔、火焰塔：剩幾成血（0～100）、壞了沒、哪一種（1：火焰塔）、燃料剩幾成、正在噴火、等級
-    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), Math.round((Math.max(0, k.hp) / turretMaxHp(k)) * 100), k.owner, k.broken ? 1 : 0, k.kind === 'flame' ? 1 : k.kind === 'shot' ? 2 : k.kind === 'lamp' ? 3 : 0, k.kind === 'flame' ? fuelPct(k) : 0, k.firing ? 1 : 0, turretLevel(k), k.slot ?? 0, k.off ? 1 : 0]), // 0.99：火車模式的第幾座砲塔（0 平車、1 裝甲車廂）；1.12.0 最後一個：關掉了（不開火）
+    tu: zm.turrets.slice(0, 8).map((k) => [k.id, r3(k.x), r3(k.y), r3(k.angle), Math.round((Math.max(0, k.hp) / turretMaxHp(k)) * 100), k.owner, k.broken ? 1 : 0, Math.max(0, TU_KINDS.indexOf(k.kind)), k.kind === 'flame' ? fuelPct(k) : 0, k.firing ? 1 : 0, turretLevel(k), k.slot ?? 0, k.off ? 1 : 0]), // 0.99：火車模式的第幾座砲塔（0 平車、1 裝甲車廂）；1.12.0 最後一個：關掉了（不開火）
     tr: zm.traps.map((t) => [r3(t.left), r3(t.coolLeft)]), // 陷阱：還開著幾秒、還要等幾秒
     bs: zm.bossBar ? [zm.bossBar.type, Math.ceil(zm.bossBar.hp), zm.bossBar.max, r3(zm.bossBar.x), r3(zm.bossBar.y), zm.bossBar.hidden ? 1 : 0] : null, // Boss 的血條、位置（小地圖；消失在霧裡就不畫）
     // 加班回合：過了幾秒、第幾階段、隊友互打還剩幾秒、畫面多亮、怎麼結束的；地上的預警、畫的餅、燈

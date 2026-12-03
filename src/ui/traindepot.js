@@ -2,7 +2,7 @@
 //   天賦：用自己的里程學（存檔的 profile.train；安全屋每秒存檔），加入火車的房間時帶給房主
 //   1.1.0 車頭：用自己的里程解鎖；你當房長的時候在大廳選這一趟開哪一個
 //   之後（G 批的下一步）：霧濃度、出發升級
-import { TALENTS, TALENT_IDS, TALENT_MAX, TALENT_COST, cleanTal, talentCost, learnTalent, LOCOS, LOCO_IDS, hasLoco, unlockLoco, FOG, cleanFog, UPS, UP_IDS, cleanUps, unlockUp } from '../data/trainmeta.js';
+import { TALENTS, TALENT_IDS, TALENT_MAX, TALENT_COST, cleanTal, talentCost, learnTalent, LOCOS, LOCO_IDS, hasLoco, unlockLoco, FOG, cleanFog, UPS, UP_IDS, cleanUps, unlockUp, BLUEPRINTS, BP_IDS, cleanBps, unlockBp } from '../data/trainmeta.js';
 import { START_CAR } from '../data/train.js';
 
 function el(tag, cls, text) {
@@ -20,7 +20,7 @@ export function renderTrainDepot(E, save, tab = 'tal') {
   E.money.textContent = `你的里程：${miles}`;
   const box = el('div', 'hs-prep');
   const tabs = el('div', 'bench-tabs');
-  for (const [id, name] of [['tal', '天賦'], ['loco', '車頭'], ['start', '出發'], ['fog', '霧濃度']]) {
+  for (const [id, name] of [['tal', '天賦'], ['loco', '車頭'], ['bp', '藍圖'], ['start', '出發'], ['fog', '霧濃度']]) {
     const b = el('button', `bench-tab${tab === id ? ' on' : ''}`, name);
     b.dataset.kind = 'ttab';
     b.dataset.tab = id;
@@ -28,6 +28,7 @@ export function renderTrainDepot(E, save, tab = 'tal') {
   }
   box.append(tabs);
   if (tab === 'loco') locoPage(box, save, miles);
+  else if (tab === 'bp') bpPage(box, save, miles); // 1.43.0
   else if (tab === 'fog') fogPage(box, save);
   else if (tab === 'start') startPage(box, save, miles);
   else talentPage(box, tal, miles);
@@ -36,6 +37,8 @@ export function renderTrainDepot(E, save, tab = 'tal') {
     ? '出發升級是你解鎖的，房間裡有人解鎖就算（大家的出發準備一樣）；加掛、升級一節是房長在大廳選、開始的時候花房長的里程　ESC 或 E 關閉'
     : tab === 'fog'
     ? '霧濃度不用里程：通關一次開下一級（最多 10 級），你當房長的時候在大廳選；一級一級疊上去，每高一級里程多一成　ESC 或 E 關閉'
+    : tab === 'bp'
+    ? '藍圖照房長解鎖的：你當房長的時候，這一趟全隊都能蓋（空的砲塔座按 B 換種類）；解鎖了就一直有　ESC 或 E 關閉'
     : tab === 'loco'
     ? '車頭照房長解鎖的：你當房長的時候，在大廳按開始之前選這一趟開哪一個（每一種有好處也有壞處）　ESC 或 E 關閉'
     : `里程：每走一站、守住精英的站、打倒 Boss、乘客平安下車、通關都會拿到（每個人自己存）　第 1～${TALENT_MAX - 1} 級 ${TALENT_COST.slice(0, -1).join('／')} 里程、最終升級 ${TALENT_COST[TALENT_COST.length - 1]} 里程，學了就一直有，進火車的房間自動帶著　ESC 或 E 關閉`;
@@ -88,6 +91,27 @@ function locoPage(box, save, miles) {
   }
 }
 
+// 1.43.0 藍圖：解鎖了的，你當房長的時候這一趟全隊都能蓋
+function bpPage(box, save, miles) {
+  box.append(el('h4', '', '砲塔的藍圖（解鎖了就一直有；你當房長的時候，這一趟全隊都能蓋：空的砲塔座按 B 換種類）'));
+  const own = cleanBps(save?.bps);
+  for (const id of BP_IDS) {
+    const P = BLUEPRINTS[id];
+    const has = own.includes(id);
+    const row = el('div', `hs-row${has ? ' on' : ''}`);
+    row.append(el('span', 'hs-name', P.name), el('span', 'hs-stat', P.desc));
+    if (has) row.append(el('span', 'hs-own', '解鎖了'));
+    else {
+      const b = el('button', 'bench-go small', `解鎖（${P.cost} 里程）`);
+      b.dataset.kind = 'tbp';
+      b.dataset.id = id;
+      b.disabled = miles < P.cost;
+      row.append(b);
+    }
+    box.append(row);
+  }
+}
+
 // 1.3.0 出發：出發升級（用里程解鎖，一直有）、出發的時候加掛或升級一節（房長在大廳選，每一趟花一次）
 function startPage(box, save, miles) {
   box.append(el('h4', '', '出發升級（解鎖了就一直有；房間裡有人解鎖就算）'));
@@ -132,9 +156,13 @@ function fogPage(box, save) {
 export function clickTrainDepot(t, profile) {
   if (t.disabled || !profile) return null;
   const k = t.dataset.kind;
-  if (k !== 'ttal' && k !== 'tloco' && k !== 'tup') return null;
+  if (k !== 'ttal' && k !== 'tloco' && k !== 'tup' && k !== 'tbp') return null;
   profile.train ??= { miles: 0, runs: 0, cleared: 0 };
   const id = t.dataset.id;
+  if (k === 'tbp') {
+    const err = unlockBp(profile.train, id); // 1.43.0
+    return err ? [err, true] : [`解鎖了${BLUEPRINTS[id].name}的藍圖：你當房長的時候，這一趟全隊都能蓋`, false];
+  }
   if (k === 'tup') {
     const err = unlockUp(profile.train, id);
     return err ? [err, true] : [`解鎖了${UPS[id].name}`, false];

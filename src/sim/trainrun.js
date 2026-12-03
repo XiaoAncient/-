@@ -14,7 +14,7 @@ import { eventChoice, optionOk, startBonusVote, eventDef } from './trainevent.js
 import { passOut, cleanPass, fuelMul } from './trainpass.js';
 import { PASS, PASS_TYPES } from '../data/trainpass.js';
 import { storeOut, attachCar } from './traincars.js';
-import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles, talentStats } from '../data/trainmeta.js';
+import { locoId, locoOf, FOG, fogLv, cleanFog, fogMiles, talentStats, cleanBps } from '../data/trainmeta.js';
 
 // 火車模式的一趟旅程（0.77，第 2 批）：路線圖、現在在哪一站、霧、燃料、木板，每一站之間要帶著走的東西。
 //   run（一趟旅程，可以送給加入的人的部分）：{ seed, seg, col, node, path, mist, fuel, wood, station }
@@ -81,6 +81,14 @@ export function setFog(world, n) {
   T.run.fog = lv;
   if (T.fight) Object.assign(T.fight, fightOf(T.run)); // 第一站的屍群（殭屍多一成、強一級）
   T.misty = T.run.mist >= T.run.col;
+  return true;
+}
+
+// 1.43.0 這一趟蓋得了的藍圖（房長解鎖的；開始的時候、第一站）
+export function setBps(world, bps) {
+  const T = world.zm?.train;
+  if (!T || (T.run.station ?? 0) !== 0 || T.run.drive) return false;
+  T.run.bps = cleanBps(bps);
   return true;
 }
 
@@ -279,6 +287,7 @@ export function cleanRun(r) {
   out.winBr = cleanWinBr(r.winBr); // 1.32.0 選了哪一種（整列火車都一樣）
   out.aff = cleanAff(r.aff); // 1.37.0 陣營的好感度
   out.tspec = cleanTspec(r.tspec); // 1.33.0 砲塔 Lv5 的專精 // 每一扇窗戶升到第幾級
+  out.bps = cleanBps(r.bps); // 1.43.0 這一趟蓋得了的藍圖（房長解鎖的）
   out.spikes = Array.isArray(r.spikes) ? r.spikes.slice(0, 24).map((v) => (Number.isFinite(v) ? Math.max(0, Math.min(TSPIKE.hp, Math.round(v))) : 0)) : []; // 1.27.0 每一扇窗外的尖刺護欄還剩多少
   out.cabDoor = Number.isFinite(r.cabDoor) ? Math.max(0, Math.min(CABDOOR.hp, Math.round(r.cabDoor))) : 0; // 1.31.5 鍋爐房前面的安全門還剩多少（0：沒有）
   out.boiler = Number.isFinite(r.boiler) ? Math.max(0, Math.min(boilerMax(out), Math.round(r.boiler))) : boilerMax(out); // 0.96 鍋爐
@@ -334,6 +343,7 @@ export function publicRun(run) {
     boilerUp: run.boilerUp ?? 0, winLv: [...(run.winLv ?? [])], // 0.97 機廠升級的
     winX: [...(run.winX ?? [])], winBr: run.winBr ?? null, // 1.32.0 窗戶的最後一級
     tspec: run.tspec ?? null, // 1.33.0 砲塔 Lv5 的專精
+    bps: cleanBps(run.bps), // 1.43.0 這一趟蓋得了的藍圖（房長解鎖的）
     aff: cleanAff(run.aff), // 1.37.0 陣營的好感度
     spikes: [...(run.spikes ?? [])], // 1.27.0 尖刺護欄
     cabDoor: run.cabDoor ?? 0, // 1.31.5 鍋爐房前面的安全門（1.32.1：之前忘了帶到下一站，換站就不見了）

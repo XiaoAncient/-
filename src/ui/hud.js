@@ -15,7 +15,7 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS, FLAME } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -49,6 +49,8 @@ import { SPECIALS } from '../data/specials.js';
 import { PLAYER_COLORS, colorOf } from '../data/players.js';
 import { teamList } from '../sim/world.js';
 import { OVERDOSE } from '../sim/stims.js';
+// 1.43.0 要藍圖的砲塔：蓋之前的說明（一句）
+const TKIND_DESC = { hmg: '一發很重、打穿兩三隻、射得遠（一槍 2 發子彈）', sniper: '射程最遠、先打最硬的、打 Boss 不減半（一槍 3 發子彈）' };
 
 // 撤離點的名字（這張地圖的）
 const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
@@ -1445,7 +1447,7 @@ export function promptText(target, world) {
     const name = TKIND_NAME[target.tk] ?? '砲塔'; // 1.26.0 霰彈塔、火焰塔
     const flame = target.tk === 'flame';
     const left = flame ? `燃料 ${Math.round(((target.fuel ?? 0) / FLAME.fuel) * 100)}%` : `子彈 ${target.ammo} 發`;
-    text = target.act === 'build' ? `E　蓋一座${name}：${target.cost} 個零件${have}　B 換一種（${TKINDS.map((k) => TKIND_NAME[k].replace('塔', '')).join('／')}）`
+    text = target.act === 'build' ? `E　蓋一座${name}：${target.cost} 個零件${have}　B 換一種（${buildKinds(world?.zm?.train?.run).map((k) => TKIND_NAME[k].replace('塔', '')).join('／')}）${TGUNS[target.tk] ? `　${TKIND_DESC[target.tk]}` : ''}` // 1.43.0 有藍圖的才換得到；重機槍塔、狙擊塔寫一句說明
       : target.act === 'fix' ? `E　修好${name}：${target.cost} 個零件${have}`
         : target.act === 'load' ? `E　裝一箱砲塔子彈（${name}裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`
           : target.act === 'fuel' ? `E　火焰塔加滿燃料：全隊燃料 -${TFLAME.fuel}（現在 ${target.teamFuel}）　${left}`

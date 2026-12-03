@@ -5,7 +5,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround, spikeSprite } from './trainart.js';
-import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup } from '../data/train.js';
+import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup, TGUN_KINDS } from '../data/train.js';
 import { cabTools } from '../sim/trainloco.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
@@ -3652,7 +3652,7 @@ export class Renderer {
     const lv = turretLevel(k);
     ctx.fillStyle = '#0c0c0e';
     ctx.fillRect(-lv * 1.5 - 1, 12, lv * 3 + 1, 4);
-    const sp = k.train && lv >= 5 && (k.kind === 'mg' || k.kind === 'shot') ? this.world.zm?.train?.run?.tspec : null; // 1.33.0 專精：等級的點換顏色（穿甲銀、速射藍、燃燒橘）
+    const sp = k.train && lv >= 5 && TGUN_KINDS.includes(k.kind) ? this.world.zm?.train?.run?.tspec : null; // 1.43.0 重機槍塔、狙擊塔也算 // 1.33.0 專精：等級的點換顏色（穿甲銀、速射藍、燃燒橘）
     ctx.fillStyle = { ap: '#e6ecf4', rapid: '#7ad0ff', fire: '#ff8a3a' }[sp] ?? '#e8c84a';
     for (let i = 0; i < lv; i++) ctx.fillRect(-lv * 1.5 + i * 3, 13, 2, 2);
     if (k.broken) {
@@ -3746,6 +3746,51 @@ export class Renderer {
       ctx.fillRect(0, -5, 4, 10);
       ctx.fillStyle = k.off ? '#6a6450' : '#fff2b0';
       ctx.fillRect(4, -4, 2, 8);
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'hmg') {
+      // 1.43.0 重機槍塔：方方的防彈板、一根很粗的長槍管（前面有散熱孔）、旁邊掛著彈鏈箱
+      ctx.fillStyle = '#2e3428'; // 彈鏈箱
+      ctx.fillRect(-6, 3, 5, 4);
+      ctx.fillStyle = '#4a5240'; // 機身
+      ctx.fillRect(-5, -3, 9, 6);
+      ctx.fillStyle = '#5e6852'; // 防彈板
+      ctx.fillRect(3, -6, 2, 12);
+      ctx.fillStyle = '#555a60'; // 槍管（亮一點：底座是黑的）
+      ctx.fillRect(4, -1.5, 11, 3);
+      ctx.fillStyle = '#8a9098';
+      ctx.fillRect(4, -1.5, 11, 1);
+      ctx.fillStyle = '#26282c'; // 散熱孔
+      for (let i = 0; i < 3; i++) ctx.fillRect(6 + i * 2, -0.5, 1, 2);
+      ctx.fillStyle = '#2e3034'; // 槍口制退器
+      ctx.fillRect(14, -2.5, 2, 5);
+      ctx.fillStyle = '#c8a050'; // 彈鏈
+      ctx.fillRect(-2, 3, 1, 2);
+      ctx.fillRect(0, 3, 1, 2);
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'sniper') {
+      // 1.43.0 狙擊塔：細長的槍管、上面一支瞄準鏡（鏡片反光）、兩腳架
+      ctx.fillStyle = '#5a4a32'; // 槍身（木頭色）
+      ctx.fillRect(-5, -2, 8, 4);
+      ctx.fillStyle = '#6a6e76'; // 細長的槍管（亮一點：底座是黑的）
+      ctx.fillRect(3, -0.75, 14, 1.5);
+      ctx.fillStyle = '#2a2c30'; // 槍口
+      ctx.fillRect(16, -1.25, 2, 2.5);
+      ctx.fillStyle = '#2a2c30'; // 瞄準鏡
+      ctx.fillRect(-2, -4, 6, 2);
+      ctx.fillStyle = (this.frame >> 4) % 4 === 0 ? '#e8f4ff' : '#6ab0e0'; // 鏡片反光
+      ctx.fillRect(4, -4, 1, 2);
+      ctx.strokeStyle = '#3a3a3c'; // 兩腳架
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.lineTo(6, 4);
+      ctx.moveTo(8, 0);
+      ctx.lineTo(6, -4);
+      ctx.stroke();
       ctx.restore();
       return;
     }

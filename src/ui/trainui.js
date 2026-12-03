@@ -446,7 +446,7 @@ export class TrainUi {
       b.addEventListener('click', () => this.onTspec?.(k));
       sp.append(b);
     });
-    const spNote = el('div', 'tu-note', !spOk ? '第二段的機廠開始開放。' : T.run.tspec ? `選好了：Lv5 的機槍塔、霰彈塔都是${TSPEC.names[T.run.tspec]}。` : '選一種（整列火車都一樣，這一趟不能換）：Lv5 的機槍塔、霰彈塔都會變（火焰塔、探照燈不算）。');
+    const spNote = el('div', 'tu-note', !spOk ? '第二段的機廠開始開放。' : T.run.tspec ? `選好了：Lv5 的機槍塔、霰彈塔、重機槍塔、狙擊塔都是${TSPEC.names[T.run.tspec]}。` : '選一種（整列火車都一樣，這一趟不能換）：Lv5 的機槍塔、霰彈塔都會變（火焰塔、探照燈不算）。');
     this.shop.replaceChildren(el('div', 'tu-team', `全隊零件：${parts} 個（升級窗戶、加固鍋爐也要用）`), cards, ...note, el('div', 'tu-team', '車頭升級（一種一次，這一趟都有）'), ups, el('div', 'tu-team', '窗戶的最後一級（鋼板之後，三選一）'), wx, wxNote, el('div', 'tu-team', '砲塔 Lv5 的專精（三選一）'), sp, spNote);
   }
 

@@ -12,7 +12,8 @@ import {
 } from '../src/data/train.js';
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
-import { LOCOS } from '../src/data/trainmeta.js';
+import { LOCOS, BLUEPRINTS } from '../src/data/trainmeta.js';
+import { TGUNS } from '../src/data/train.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
 import { FACTIONS, FAC_NAME, AFF, TIER_NAMES } from '../src/data/trainfaction.js';
 import { TRAIN_EVENTS as FAC_EVENTS } from '../src/data/trainevents.js';
@@ -293,11 +294,12 @@ export function buildTrain() {
   L.push(table(['掉什麼', '機率', '幾個'], TDROP.table.map(([k, c, [a, b]]) => [TDROP_NAMES[`t${k}`] ?? k, pct1(c), a === b ? a : `${a}～${b}`])));
 
   h2('砲塔');
-  L.push(`平車中間的砲塔座（掛了裝甲車廂多一座）：站在旁邊按 E。空的砲塔座按 B 換要蓋哪一種（${TKINDS.map((k) => TKIND_NAME[k]).join(' → ')}），E 蓋；蓋好了 B 是開火／停火。壞了修 ${TTURRET.fix} 零件，升級的零件每一種一樣。等級、血、子彈（燃料）、種類都跟著火車到下一站。打 Boss 一半，不會秒殺。`);
+  L.push(`平車中間的砲塔座（掛了裝甲車廂多一座）：站在旁邊按 E。空的砲塔座按 B 換要蓋哪一種（${TKINDS.map((k) => TKIND_NAME[k]).join(' → ')}），E 蓋；蓋好了 B 是開火／停火。壞了修 ${TTURRET.fix} 零件，升級的零件每一種一樣。等級、血、子彈（燃料）、種類都跟著火車到下一站。打 Boss 一半（重機槍塔 ${TGUNS.hmg.boss} 倍、狙擊塔不減半），不會秒殺。${Object.keys(BLUEPRINTS).map((k) => TKIND_NAME[k]).join('、')}要藍圖：機務段用里程解鎖（${Object.entries(BLUEPRINTS).map(([k, b]) => `${TKIND_NAME[k]} ${b.cost}`).join('、')} 里程），你當房長的時候這一趟全隊都能蓋（1.43.0）。`);
   L.push('');
   L.push(table(['種類', '蓋', '射程', '一下', '子彈'], [
     [TKIND_NAME.mg, `${TBUILD.mg} 零件`, `${TURRET.range} 格`, `一發 ${TTURRET.dmg}，每分鐘 ${TURRET.rpm} 發`, `砲塔彈藥箱：一箱 ${TTURRET.box} 發，最多裝 ${TTURRET.cap} 發；Lv${TURRET_MAX_LV} 打完一箱自己裝下一箱`],
     [TKIND_NAME.shot, `${TBUILD.shot} 零件`, `${TSHOT.range} 格（近）`, `一槍 ${TSHOT.pellets} 顆 × ${TSHOT.dmg}，散開 ${TSHOT.spread} 度，每分鐘 ${TSHOT.rpm} 槍`, `砲塔彈藥箱，一槍用 ${TSHOT.ammo} 發（一箱 ${TTURRET.box / TSHOT.ammo} 槍）；Lv${TURRET_MAX_LV} 一樣自己裝`],
+    ...Object.entries(TGUNS).map(([k, G]) => [`${TKIND_NAME[k]}（藍圖）`, `${TBUILD[k]} 零件`, `${G.range} 格`, `一發 ${G.dmg}，每分鐘 ${G.rpm} 槍，打穿 ${G.pierce} 隻${G.tough ? '；先打最硬的（Boss、精英、血多的）' : ''}；轉得${G.turn < 1 ? `慢（${G.turn} 倍）` : '一樣快'}`, `砲塔彈藥箱，一槍用 ${G.ammo} 發（一箱 ${Math.floor(TTURRET.box / G.ammo)} 槍）；Lv${TURRET_MAX_LV} 一樣自己裝`]),
     [TKIND_NAME.flame, `${TBUILD.flame} 零件`, `${FLAME.range} 格（扇形，左右各 ${FLAME.cone} 度）`, `每 ${FLAME.tick} 秒燒一次 ${Math.round(TZ.hp * FLAME.dmg * 10) / 10}，著火 ${FLAME.burn.t} 秒（每秒 ${Math.round(TZ.hp * FLAME.burn.dps * 10) / 10}）、變慢 ${FLAME.slow.t} 秒`, `燃料罐 ${FLAME.fuel} 秒（噴火的時候才用）：剩不到 ${pct(TFLAME.low)} 按 E 加滿，全隊燃料 −${TFLAME.fuel}；蓋好的時候全隊燃料 ${TFLAME.keep} 以上順便加滿；不會自己加`],
     [TKIND_NAME.lamp, `${TBUILD.lamp} 零件`, `${TLAMP.range} 格（左右各 ${Math.round((TLAMP.half * 180) / Math.PI)} 度）`, `不打人：轉向最近的殭屍（沒有就慢慢掃）；照到的走得慢 ×${TLAMP.slow}（Boss ×${TLAMP.boss}）、隱形屍現形；晚上、隧道裡照得到的地方看得見`, '不用子彈，不能升級（B 關掉就不照）'],
   ]));

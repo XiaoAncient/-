@@ -1,4 +1,4 @@
-import { locoOf, FOG } from './trainmeta.js'; // 1.1.0 車頭（鍋爐的血量、最多加掛幾節）；1.2.0 霧濃度
+import { locoOf, FOG, cleanBps, BLUEPRINTS } from './trainmeta.js'; // 1.1.0 車頭（鍋爐的血量、最多加掛幾節）；1.2.0 霧濃度
 // 火車模式（0.76，和主遊戲完全分開；企劃在 docs/火車模式企劃.md）：火車停在車站，全隊守住車廂。
 // 玩法沿用殭屍模式（src/sim/zombies.js 的 zm.train）：窗戶的木板、殭屍拆窗爬進來；
 // 但是沒有分數、牆上的槍、神秘箱、能力飲料、掉落道具、特殊回合、Boss，子彈打完就沒了，補木板要用「木板」材料。
@@ -413,9 +413,25 @@ export const PARTS = { start: 30, win: [10, 14], bag: 8 }; // 0.89：近戰武�
 //   1.12.0 使用者：一箱多 15 發（45 → 60；最多裝兩箱：90 → 120）；看著砲塔按 B 開關（關著不開火，省子彈）
 // 1.26.0 砲塔的種類（企劃書的第一批：霰彈塔、火焰塔；砲塔座空著的時候按 B 換要蓋哪一種、E 蓋）。連線送第幾種（新的加在後面）
 //   build：蓋一座要幾個零件（升級、修照 TTURRET）
-export const TKINDS = ['mg', 'shot', 'flame', 'lamp']; // 1.27.0 lamp：探照燈
-export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔', lamp: '探照燈' };
-export const TBUILD = { mg: 30, shot: 35, flame: 40, lamp: 25 };
+export const TKINDS = ['mg', 'shot', 'flame', 'lamp', 'hmg', 'sniper']; // 1.27.0 lamp：探照燈；1.43.0 hmg 重機槍塔、sniper 狙擊塔（要藍圖）
+export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔', lamp: '探照燈', hmg: '重機槍塔', sniper: '狙擊塔' };
+export const TBUILD = { mg: 30, shot: 35, flame: 40, lamp: 25, hmg: 45, sniper: 45 };
+// 1.43.0 用砲塔彈藥箱的（槍塔）：Lv5 的專精（TSPEC）、Lv5 自己裝下一箱都照這個
+export const TGUN_KINDS = ['mg', 'shot', 'hmg', 'sniper'];
+// 1.43.0 這一趟的砲塔座蓋得了哪幾種（B 換的順序）：要藍圖的（data/trainmeta.js 的 BLUEPRINTS）要房長解鎖了（run.bps）
+export function buildKinds(run) {
+  const bps = cleanBps(run?.bps);
+  return TKINDS.filter((k) => !Object.hasOwn(BLUEPRINTS, k) || bps.includes(k));
+}
+// 1.43.0 連線（快照的 tu）送的種類編號：0 機槍塔、1 火焰塔（殭屍模式也用）、2 霰彈塔、3 探照燈，新的加在後面
+export const TU_KINDS = ['mg', 'flame', 'shot', 'lamp', 'hmg', 'sniper'];
+// 1.43.0 重機槍塔、狙擊塔（藍圖）：range 射程（格）　rpm 每分鐘幾槍（× 等級的射速）　dmg 一發（× 等級的傷害）　ammo 一槍用幾發砲塔子彈
+//   pierce 打穿幾隻（後面的也打得到）　pen 穿甲　spread 散佈（度）　turn 轉速（機槍塔的幾倍）　boss 打 Boss 的倍率（機槍塔 0.5）
+//   speed 子彈速度　weapon 聲音、槍口火光　狙擊塔（tough）：先打最硬的（Boss、精英、血多的；一樣硬打最近的）
+export const TGUNS = {
+  hmg: { range: 17, rpm: 180, dmg: 85, ammo: 2, pierce: 2, pen: 8, spread: 2, turn: 0.6, boss: 0.75, speed: 90, weapon: 'rifle_battle' },
+  sniper: { range: 26, rpm: 40, dmg: 260, ammo: 3, pierce: 1, pen: 6, spread: 0.4, turn: 0.8, boss: 1, speed: 130, weapon: 'sniper_bolt', tough: true },
+};
 // 1.26.0 霰彈塔（近、範圍大）：一槍 pellets 顆（一顆 dmg × 等級的倍率），散開 spread 度，射程 range 格，每分鐘 rpm 槍（× 等級的射速），一槍用 ammo 發砲塔子彈
 export const TSHOT = { range: 9, rpm: 100, pellets: 6, spread: 26, dmg: 14, ammo: 2, weapon: 'shotgun_pump' };
 // 1.26.0 火焰塔（殭屍模式的那一座：噴 5.5 格、燒到著火、變慢；火車模式殭屍的血固定，傷害也固定）：燒火車的燃料
@@ -646,7 +662,7 @@ export const CAR_TYPES = {
   power: { name: '發電車廂', cost: 35, seg: 2, elec: 1.5, lamp: 6, night: 0.1, desc: '電網電得更痛（1.5 倍）；探照燈照得遠 6 格；車廂的燈：晚上、隧道裡看得遠一點' },
 };
 // 1.33.0 砲塔 Lv5 的專精（第 seg 段的機廠開始，面板選一種，整列火車都一樣、這一趟不能換；cost 個零件）：
-//   Lv5 的機槍塔、霰彈塔都會變（火焰塔、探照燈不算）。連線送的是 kinds 的第幾種（新的加在後面）
+//   Lv5 的機槍塔、霰彈塔都會變（火焰塔、探照燈不算；1.43.0 重機槍塔、狙擊塔也會變：TGUN_KINDS）。連線送的是 kinds 的第幾種（新的加在後面）
 //   ap 穿甲彈：傷害 × dmg，打 Boss 不再減半、穿得多（pen）　rapid 速射：射速 × rate（子彈用得快）　fire 燃燒彈：打到的殭屍著火（t 秒、每秒 dps，Boss × boss）
 export const TSPEC = {
   seg: 2, cost: 40,

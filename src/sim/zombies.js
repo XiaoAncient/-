@@ -33,7 +33,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME } from '../data/train.js';
 import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
@@ -2720,7 +2720,7 @@ function updateTurrets(world, dt) {
     }
     if (k.broken) continue;
     if (k.train) trainTurretAuto(world, k); // 1.15.0 使用者：Lv5 的砲塔打完一箱自己裝下一箱
-    if (k.train && (k.kind === 'mg' || k.kind === 'shot') && !(k.ammo > 0)) continue; // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料；1.27.0 探照燈不用子彈
+    if (k.train && TGUN_KINDS.includes(k.kind) && !(k.ammo > 0)) continue; // 1.43.0 重機槍塔、狙擊塔也用砲塔子彈 // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料；1.27.0 探照燈不用子彈
     if (k.train && k.off) {
       k.firing = false; // 1.27.1 審查：噴到一半被關掉的火焰塔不要一直畫噴火
       continue; // 1.12.0 關掉了（B）：不開火
@@ -2735,11 +2735,22 @@ function updateTurrets(world, dt) {
     }
     k.cd -= dt;
     const shot = k.kind === 'shot'; // 1.26.0 火車模式的霰彈塔：近、範圍大
+    const G = k.train ? TGUNS[k.kind] : null; // 1.43.0 重機槍塔、狙擊塔
     let best = null;
-    let bd = shot ? TSHOT.range : TURRET.range;
+    let bd = G ? G.range : shot ? TSHOT.range : TURRET.range;
+    let bt = -1; // 1.43.0 狙擊塔：先打最硬的（血的上限最多的；一樣硬打最近的）
     for (const e of world.entities) {
       if (!(e.horde || e.traid) || e.dead || e.despawn || (e.horde && unaware(e))) continue; // 0.91 審查：還沒發現人的殭屍（看不到、聽聲音的）不打；1.19.0 人類敵人也打
       const d = Math.hypot(e.x - k.x, e.y - k.y);
+      if (G?.tough) {
+        const tough = (e.zboss || e.ot ? 1e6 : 0) + (e.maxHp ?? e.hp ?? 0);
+        if (d < G.range && (tough > bt || (tough === bt && d < bd)) && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
+          bt = tough;
+          bd = d;
+          best = e;
+        }
+        continue;
+      }
       if (d < bd && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)) {
         bd = d;
         best = e;
@@ -2749,11 +2760,12 @@ function updateTurrets(world, dt) {
     const L = turretLv(k);
     const want = Math.atan2(best.y - k.y, best.x - k.x);
     const diff = angleDiff(want, k.angle);
-    const step = TURRET.turn * L.turn * dt;
+    const step = TURRET.turn * L.turn * (G?.turn ?? 1) * dt;
     k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
-    if (k.cd > 0 || Math.abs(angleDiff(want, k.angle)) > 0.12) continue;
-    k.cd = 60 / ((shot ? TSHOT.rpm : TURRET.rpm) * L.rate * (tspecOf(world, k) === 'rapid' ? TSPEC.rapid.rate : 1)); // 1.33.0 專精：速射
-    if (shot) fireShot(world, k);
+    if (k.cd > 0 || Math.abs(angleDiff(want, k.angle)) > (G ? Math.min(0.12, 0.5 / Math.max(1, bd)) : 0.12)) continue; // 1.43.0 射得遠的：對得準一點才開槍
+    k.cd = 60 / ((G ? G.rpm : shot ? TSHOT.rpm : TURRET.rpm) * L.rate * (tspecOf(world, k) === 'rapid' ? TSPEC.rapid.rate : 1)); // 1.33.0 專精：速射
+    if (G) fireGunT(world, k, G);
+    else if (shot) fireShot(world, k);
     else fireTurret(world, k, owner);
   }
 }
@@ -2878,6 +2890,25 @@ function specBullet(world, k, base = null) {
   if (sp === 'ap') return { dmg: (base ?? TTURRET.dmg * turretLv(k).dmg) * TSPEC.ap.dmg, bossMul: 1, pen: TSPEC.ap.pen };
   if (sp === 'fire') return { ignite: { t: TSPEC.fire.t, dps: TSPEC.fire.dps, boss: TSPEC.fire.boss } };
   return {};
+}
+
+// 1.43.0 重機槍塔、狙擊塔開一槍（火車模式，大家的）：一槍用 G.ammo 發砲塔子彈（剩不夠也打得出去）；打穿 G.pierce 隻
+function fireGunT(world, k, G) {
+  const zm = world.zm;
+  k.ammo = Math.max(0, (k.ammo ?? 0) - G.ammo);
+  if (k.ammo === 0) world.events.push({ type: 'tturretDry', x: k.x, y: k.y });
+  const a = k.angle + zm.rng.range(-0.5, 0.5) * G.spread * (Math.PI / 180);
+  const dmg = G.dmg * turretLv(k).dmg;
+  const sp = specBullet(world, k, dmg); // 1.33.0 專精
+  if (sp.pen) sp.pen = Math.max(sp.pen, G.pen);
+  if (sp.bossMul) sp.bossMul = Math.max(sp.bossMul, G.boss);
+  world.bullets.push({
+    x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: G.speed, left: G.range + 2, traveled: 0,
+    shooter: -1, shooterName: TKIND_NAME[k.kind] ?? '砲塔', shooterKind: 'player', weapon: G.weapon, pen: G.pen, dmgMul: 1, hs: 0.1, pellets: 1,
+    dmg, shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: G.pierce, turret: true, bossMul: G.boss,
+    ...sp,
+  });
+  world.events.push({ type: 'muzzle', id: -1, weapon: G.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.7, y: k.y + Math.sin(k.angle) * 0.7 });
 }
 
 // 1.26.0 火車模式的霰彈塔開一槍：一槍 TSHOT.pellets 顆散開（一顆一顆算），用 TSHOT.ammo 發砲塔子彈（剩一發也打得出去）

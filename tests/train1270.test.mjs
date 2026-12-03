@@ -43,7 +43,7 @@ function spikeWindow(w) {
 }
 
 test('探照燈：砲塔座的第四種（25 個零件），不用子彈、不能升級；照到的殭屍走得慢（Boss 少一點）、隱形屍現形；關掉就不照', () => {
-  assert.deepEqual(TKINDS, ['mg', 'shot', 'flame', 'lamp']);
+  assert.deepEqual(TKINDS.slice(0, 4), ['mg', 'shot', 'flame', 'lamp']); // 1.43.0 後面多了要藍圖的（重機槍塔、狙擊塔）
   const { w, p, k } = lampWorld();
   assert.equal(k.kind, 'lamp');
   assert.equal(w.zm.train.run.parts, 200 - TBUILD.lamp);

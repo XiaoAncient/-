@@ -1,4 +1,5 @@
-import { locoId, cleanFog, cleanUps } from '../data/trainmeta.js';
+import { locoId, cleanFog, cleanUps, cleanBps } from '../data/trainmeta.js';
+import { TU_KINDS } from '../data/train.js';
 import { setTide, MAPFX } from '../sim/trainmapfx.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX, TSPEC } from '../data/train.js';
@@ -673,8 +674,8 @@ function applyZombies(world, z) {
     const flame = k[7] === 1;
     const pct = (i) => Math.max(0, Math.min(100, num(k[i], 100))) / 100;
     return {
-      // 1.26.0 kind 2：火車模式的霰彈塔；1.27.0 3：探照燈
-      id: k[0], kind: flame ? 'flame' : k[7] === 2 ? 'shot' : k[7] === 3 ? 'lamp' : 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
+      // 1.26.0 kind 2：火車模式的霰彈塔；1.27.0 3：探照燈；1.43.0 照 TU_KINDS（4 重機槍塔、5 狙擊塔）
+      id: k[0], kind: (Number.isInteger(k[7]) && TU_KINDS[k[7]]) || 'mg', x: pos(k[1], 0, W), y: pos(k[2], 0, H), angle: num(k[3]), hp: pct(4) * (flame ? FLAME.hp : TURRET.hp), owner: int(k[5], -1), broken: k[6] === 1,
       fuel: flame ? pct(8) * FLAME.fuel : 0, firing: flame && k[9] === 1 && k[6] !== 1, level: turretLevel({ level: k[10] }),
       // 0.80 火車模式：平車上的砲塔（大家的，誰放的是 -1）、砲塔裡的子彈（tn[12]）
       ...(zm.train && int(k[5], 0) === -1 ? { train: true, slot: [1, 2, 3].includes(k[11]) ? k[11] : 0, ammo: (k[11] === 1 ? zm.train.turretAmmo2 : k[11] === 2 || k[11] === 3 ? zm.train.turretAmmoX?.[k[11] - 2] : zm.train.turretAmmo) ?? 0, off: k[12] === 1 } : {}), // 1.34.0 第 2、3 座：平車擴充 // 0.99 slot 1：裝甲車廂的；1.12.0 off：關掉了
@@ -1040,10 +1041,11 @@ export class NetClient {
   // room：伺服器的哪一間（forest、mine、city、asylum）；squad：一般地圖選「組隊」（先進組隊房間）
   // rejoin：組隊死掉之後回到這一局的回隊證（0.63）
   // heist：搶劫模式帶的（武器庫選的槍、防彈衣、職業；房主一樣會檢查）
-  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null, tal = null, locos = null, fogMax = null, ups = null, miles = null }) {
+  constructor({ host, port, code, name, loadout, upgrades, hostKey, room = null, squad = false, rejoin = null, heist = null, tal = null, locos = null, fogMax = null, ups = null, miles = null, bps = null }) {
     this.ups = Array.isArray(ups) ? cleanUps(ups) : null; // 1.3.0 火車模式：出發升級（四選一）
     this.miles = Number.isInteger(miles) ? miles : null; // 1.3.0 有多少里程（房長出發的時候花）
     this.fogMax = Number.isInteger(fogMax) ? fogMax : null; // 1.2.0 火車模式：霧濃度開到第幾級（房長的才有用；房主照樣檢查）
+    this.bps = Array.isArray(bps) ? cleanBps(bps) : null; // 1.43.0 火車模式：解鎖的藍圖（房長的才有用）
     this.locos = Array.isArray(locos) ? locos : null; // 1.1.0 火車模式：解鎖的車頭（房長的才有用；房主照樣檢查）
     this.heist = heist && typeof heist === 'object' ? heist : null;
     this.tal = tal && typeof tal === 'object' ? tal : null; // 1.0.0 火車模式：機務段的天賦（房主照樣檢查）
@@ -1084,7 +1086,7 @@ export class NetClient {
     this.ping = setInterval(() => {
       if (ws.readyState === 1 && (this.world || this.lobby)) ws.send(JSON.stringify({ t: 'p', a: this.sn }));
     }, 1000);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.tal ? { tal: this.tal } : {}), ...(this.locos ? { locos: this.locos } : {}), ...(this.fogMax !== null ? { fogMax: this.fogMax } : {}), ...(this.ups ? { ups: this.ups } : {}), ...(this.miles !== null ? { miles: this.miles } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: GAME_VERSION, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, ...(this.room ? { room: this.room } : {}), ...(this.squad ? { squad: true } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}), ...(this.heist ? { heist: this.heist } : {}), ...(this.tal ? { tal: this.tal } : {}), ...(this.locos ? { locos: this.locos } : {}), ...(this.bps ? { bps: this.bps } : {}), ...(this.fogMax !== null ? { fogMax: this.fogMax } : {}), ...(this.ups ? { ups: this.ups } : {}), ...(this.miles !== null ? { miles: this.miles } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}) }));
     ws.onmessage = (m) => {
       if (typeof m.data !== 'string' || m.data.length > 4 << 20) return;
       let msg;
@@ -1175,8 +1177,9 @@ export class NetClient {
     if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'ready', on: on === true }));
   }
 
-  start() {
-    if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send('{"t":"start"}');
+  // 1.43.0 bps：房長現在解鎖了哪些藍圖（在大廳的時候去機務段解鎖了新的也算）
+  start(bps = null) {
+    if (this.ws && this.ws.readyState === 1 && this.lobby && !this.world) this.ws.send(JSON.stringify({ t: 'start', ...(Array.isArray(bps) ? { bps: cleanBps(bps) } : {}) }));
   }
 
   // 搶劫模式的難度（0.67）：房長在大廳選

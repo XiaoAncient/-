@@ -3,7 +3,7 @@
 //   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
 //     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
 //   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級（1.15.0 Lv5：自己裝，trainTurretAuto）
-import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec } from '../data/train.js';
+import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec, TGUN_KINDS, buildKinds } from '../data/train.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
@@ -18,7 +18,7 @@ function carOn(world, type) {
 
 // 1.33.0 這一座砲塔的專精（Lv5 的機槍塔、霰彈塔；機廠選的那一種）：沒有 null
 export function tspecOf(world, k) {
-  if (!k?.train || (k.kind !== 'mg' && k.kind !== 'shot') || turretLevel(k) < TURRET_MAX_LV) return null;
+  if (!k?.train || !TGUN_KINDS.includes(k.kind) || turretLevel(k) < TURRET_MAX_LV) return null; // 1.43.0 重機槍塔、狙擊塔也算
   return cleanTspec(world.zm?.train?.run?.tspec);
 }
 
@@ -46,7 +46,7 @@ export function placeTrainTurret(world, t, slot = 0) {
 // 1.26.0 空的砲塔座按 E 會蓋哪一種（B 換）
 export function turretPlan(world, slot = 0) {
   const k = world.zm?.train?.plan?.[slot];
-  return TKINDS.includes(k) ? k : 'mg';
+  return buildKinds(world.zm?.train?.run).includes(k) ? k : 'mg'; // 1.43.0 要藍圖的：房長沒解鎖就是機槍塔
 }
 
 // 換世界的時候：砲塔現在的樣子（沒蓋：null）
@@ -226,12 +226,13 @@ export function trainTurretSwitch(world, p) {
     }
   }
   if (!best) {
-    // 1.26.0 旁邊是空的砲塔座：換要蓋哪一種（機槍塔 → 霰彈塔 → 火焰塔）
+    // 1.26.0 旁邊是空的砲塔座：換要蓋哪一種（機槍塔 → 霰彈塔 → 火焰塔 → 探照燈 → 1.43.0 有藍圖的）
     const spots = turretSpots(layOf(world));
     const slot = spots.findIndex((s, i) => s && !trainTurret(world, i) && Math.hypot(s.x - p.x, s.y - p.y) <= TTURRET.switchRange); // 1.34.0 第 1 座可能是 null
     if (slot < 0) return false;
     const T = zm.train;
-    const next = TKINDS[(TKINDS.indexOf(turretPlan(world, slot)) + 1) % TKINDS.length];
+    const kinds = buildKinds(T.run);
+    const next = kinds[(kinds.indexOf(turretPlan(world, slot)) + 1) % kinds.length];
     T.plan = [...(T.plan ?? [])];
     while (T.plan.length <= slot) T.plan.push('mg');
     T.plan[slot] = next;

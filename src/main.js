@@ -32,7 +32,7 @@ import { trainCraftItem, trainAffix } from './sim/traincraft.js';
 import { startScavenge, lootBoxes } from './sim/trainloot.js';
 import { TAFFIX_KEYS, TMAT_KEYS, TM_MELEE, feelOf } from './data/trainmelee.js';
 import { ROUTE, LOOT_STATION, LOOT_SITES, isNight, TOP, boilerMax, cleanStart, startPayment, startMatches, REWARD_STAGE_INFO, TDROP_KINDS, TSPIKE, WINX, TSPEC, cleanLups, STATION_SITES, WRECK_SITE } from './data/train.js';
-import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps } from './data/trainmeta.js';
+import { TALENT_IDS, cleanTal, cleanLocos, locoId, cleanFog, fogLv, FOG, cleanUps, cleanBps } from './data/trainmeta.js';
 import { lootSiteOf, lootVariantOf } from './sim/mapgen_loot.js';
 import { stationSiteOf, variantOf } from './sim/mapgen_stations.js';
 import { gearOf, driveLeft, roofAdd } from './sim/traindrive.js';
@@ -336,7 +336,7 @@ function onAction(action, data = {}) {
   else if (action === 'netGo') joinServer(Number(data.i), data.room, data.squad === '1', data.squad === 'back');
   else if (action === 'netReset') resetServerRoom(Number(data.i), data.room);
   else if (action === 'lobbyReady' && net && net.lobby) net.setReady(!net.lobby.players.find((q) => q.you)?.ready);
-  else if (action === 'lobbyStart' && net) net.start();
+  else if (action === 'lobbyStart' && net) net.start(cleanBps(profile?.train?.bps)); // 1.43.0 帶著現在解鎖了哪些藍圖（房長的才有用）
   else if (action === 'lobbyDiff' && net) net.setDiff(Number(data.d)); // 搶劫模式的難度（0.67，房長）
   else if (action === 'lobbyLoco' && net) net.setLoco(data.id, cleanLocos(profile?.train?.locos)); // 1.1.0 火車模式的車頭（房長；帶著現在解鎖了哪些）
   else if (action === 'lobbyFog' && net) net.setFog(Number(data.n), cleanFog(profile?.train?.fogMax)); // 1.2.0 火車模式的霧濃度（房長）
@@ -897,6 +897,11 @@ async function startTrainSolo() {
     run.seg = Math.max(1, Math.min(3, Number(params.get('tseg')) || 1));
   }
   // 1.2.0 測試網址：tfog=霧濃度（0～10）
+  // 1.43.0 測試網址：tbps=hmg,sniper 這一趟蓋得了的藍圖
+  if (params.has('tbps')) {
+    run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
+    run.bps = cleanBps(params.get('tbps').split(','));
+  }
   if (params.has('tfog')) {
     run ??= newRun(params.has('tseed') ? Number(params.get('tseed')) : 7);
     run.fog = cleanFog(Number(params.get('tfog')));
@@ -1334,7 +1339,7 @@ function joinServer(i, room = null, squad = false, back = false) {
   if (net) net.leave();
   trainStartSent = null; // 1.6.1 審查：換了房間：之前選的不算
   const token = ++joinSeq;
-  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: heistLoadout(profile.heist), ...(room === TRAIN_MAP ? { tal: cleanTal(profile.train?.tal), locos: cleanLocos(profile.train?.locos), fogMax: cleanFog(profile.train?.fogMax), ups: cleanUps(profile.train?.ups), miles: profile.train?.miles ?? 0 } : {}) }); // 1.3.0 ups：出發升級；miles：房長出發的時候花 // 1.0.0 tal：機務段的天賦；1.1.0 locos：解鎖的車頭（房長選車頭）
+  const c = new NetClient({ host: s.host, port: NET_PORT, code: s.code, name: settings.name || '玩家', loadout: profile.loadout, upgrades: profile.upgrades, hostKey: s.own && hosting ? hosting.hostKey : undefined, room: typeof room === 'string' ? room : null, squad, rejoin, heist: heistLoadout(profile.heist), ...(room === TRAIN_MAP ? { tal: cleanTal(profile.train?.tal), locos: cleanLocos(profile.train?.locos), bps: cleanBps(profile.train?.bps), fogMax: cleanFog(profile.train?.fogMax), ups: cleanUps(profile.train?.ups), miles: profile.train?.miles ?? 0 } : {}) }); // 1.3.0 ups：出發升級；miles：房長出發的時候花 // 1.0.0 tal：機務段的天賦；1.1.0 locos：解鎖的車頭（房長選車頭）
   net = c;
   menu.setDeployStatus('連線中…');
   c.onReject = (text) => {
@@ -2197,6 +2202,8 @@ function runAutotest() {
       if (params.get('ttab') === 'loco' || params.get('ttab') === 'fog') shop.depotTab = params.get('ttab'); // 1.1.0 機務段的車頭分頁（1.2.0 霧濃度）
       if (params.has('tfogmax')) profile.train.fogMax = cleanFog(Number(params.get('tfogmax'))); // 1.2.0 霧濃度開到第幾級
       if (params.get('ttab') === 'start') shop.depotTab = 'start'; // 1.3.0 機務段的出發分頁
+      if (params.get('ttab') === 'bp') shop.depotTab = 'bp'; // 1.43.0 機務段的藍圖分頁
+      if (params.has('tbpown')) profile.train.bps = cleanBps(params.get('tbpown').split(',')); // 1.43.0 解鎖了哪些藍圖
       // bigstash=1：倉庫擴建到最高級、塞 150 件東西（看倉庫很大時的畫面）
       if (params.get('bigstash') === '1') {
         profile.upgrades.stash = UPGRADES.stash.levels.length;

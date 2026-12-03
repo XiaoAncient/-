@@ -19,6 +19,27 @@ export function unlockUp(save, id) {
   return null;
 }
 
+// 1.43.0 藍圖（第 13 批，2026-12-03 使用者選的）：用自己的里程解鎖（存檔 profile.train.bps，一直有）；
+//   你當房長的時候，這一趟全隊都能蓋（空的砲塔座按 B 換得到）。房長沒解鎖的：這一趟蓋不了
+//   id 就是砲塔的種類（data/train.js 的 TKINDS）；cost：幾里程（我自己定的，還沒試玩）
+export const BLUEPRINTS = {
+  hmg: { name: '重機槍塔', cost: 40, desc: '射得慢、一發很重，子彈穿過兩三隻殭屍、射得遠；轉得慢（一槍用 2 發砲塔子彈）' },
+  sniper: { name: '狙擊塔', cost: 40, desc: '射程最遠，先打最硬的（Boss、精英、大隻的），打 Boss 不減半；一槍很慢（一槍用 3 發砲塔子彈）' },
+};
+export const BP_IDS = Object.keys(BLUEPRINTS);
+export function cleanBps(v) {
+  return Array.isArray(v) ? [...new Set(v.filter((id) => typeof id === 'string' && Object.hasOwn(BLUEPRINTS, id)))] : [];
+}
+export function unlockBp(save, id) {
+  if (typeof id !== 'string' || !Object.hasOwn(BLUEPRINTS, id)) return '沒有這張藍圖';
+  save.bps = cleanBps(save.bps);
+  if (save.bps.includes(id)) return `${BLUEPRINTS[id].name}的藍圖已經有了`;
+  if ((save.miles ?? 0) < BLUEPRINTS[id].cost) return `要 ${BLUEPRINTS[id].cost} 里程（你有 ${save.miles ?? 0}）`;
+  save.miles -= BLUEPRINTS[id].cost;
+  save.bps.push(id);
+  return null;
+}
+
 // 天賦：每個人自己的（存檔 profile.train.tal），加入火車的房間時帶給房主（hello 的 tal；房主照 cleanTal 檢查），各 TALENT_MAX 級
 //   per：一級加多少（hp 生命上限、stam 體力上限的倍率、loot 搜箱子的速度、bag 背包的格數）
 //   2026-11-20 使用者：原本的「修窗快」換成「耐力」
