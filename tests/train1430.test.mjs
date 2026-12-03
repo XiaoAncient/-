@@ -68,23 +68,23 @@ test('藍圖：用自己的里程解鎖（一直有、不能重複買）；存�
 
 test('沒有藍圖：B 換不到重機槍塔、狙擊塔；有藍圖：照順序換得到，E 照種類花零件', () => {
   const a = base(6, []);
-  assert.deepEqual(buildKinds(a.w.zm.train.run), ['mg', 'shot', 'flame', 'lamp']);
+  assert.deepEqual(buildKinds(a.w.zm.train.run), ['mg', 'shot', 'flame', 'lamp', 'ballista', 'nail', 'manual']); // 1.45.0 不用藍圖的三種
   const seen = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 7; i++) {
     trainTurretSwitch(a.w, a.p);
     seen.push(turretPlan(a.w, 0));
   }
-  assert.deepEqual(seen, ['shot', 'flame', 'lamp', 'mg']);
+  assert.deepEqual(seen, ['shot', 'flame', 'lamp', 'ballista', 'nail', 'manual', 'mg']);
   // 計畫裡寫著狙擊塔，但這一趟沒有藍圖（例如亂送的）：照機槍塔蓋
   a.w.zm.train.plan = ['sniper'];
   assert.equal(turretPlan(a.w, 0), 'mg');
   const b = base(6, ['sniper', 'hmg']);
   const kinds = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 9; i++) {
     trainTurretSwitch(b.w, b.p);
     kinds.push(turretPlan(b.w, 0));
   }
-  assert.deepEqual(kinds, ['shot', 'flame', 'lamp', 'hmg', 'sniper', 'mg'], '照 TKINDS 的順序');
+  assert.deepEqual(kinds, ['shot', 'flame', 'lamp', 'hmg', 'sniper', 'ballista', 'nail', 'manual', 'mg'], '照 TKINDS 的順序');
   const k = build(b.w, b.p, 'hmg');
   assert.equal(b.w.zm.train.run.parts, 300 - TBUILD.hmg);
   assert.equal(k.ammo, TTURRET.box, '蓋好順便裝一箱');

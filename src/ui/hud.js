@@ -15,7 +15,7 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS, FLAME } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS, TSHELL_KINDS } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS, TSHELL_KINDS, TNAIL } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -50,7 +50,7 @@ import { PLAYER_COLORS, colorOf } from '../data/players.js';
 import { teamList } from '../sim/world.js';
 import { OVERDOSE } from '../sim/stims.js';
 // 1.43.0 要藍圖的砲塔：蓋之前的說明（一句）
-const TKIND_DESC = { hmg: '一發很重、打穿兩三隻、射得遠（一槍 2 發子彈）', sniper: '射程最遠、先打最硬的、打 Boss 不減半（一槍 3 發子彈）', gren: '榴彈打殭屍最擠的地方、一炸一片（用砲彈箱）', mortar: '越過牆打很遠、落在殭屍最多的地方，7 格內不打（用砲彈箱，一發 2 顆）' }; // 1.44.0
+const TKIND_DESC = { hmg: '一發很重、打穿兩三隻、射得遠（一槍 2 發子彈）', sniper: '射程最遠、先打最硬的、打 Boss 不減半（一槍 3 發子彈）', gren: '榴彈打殭屍最擠的地方、一炸一片（用砲彈箱）', mortar: '越過牆打很遠、落在殭屍最多的地方，7 格內不打（用砲彈箱，一發 2 顆）', ballista: '一支大箭打穿一排、沒有聲音；箭七成撿得回來（一箱砲塔彈藥做 15 支）', nail: '近、射得快；釘子自己拿全隊的零件做（一個零件 8 根）', manual: '不會自己打：B 坐上去，滑鼠瞄準、左鍵開火（射得快、射得遠）' }; // 1.44.0；1.45.0
 
 // 撤離點的名字（這張地圖的）
 const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
@@ -1363,6 +1363,12 @@ export const ALARM_TEXT = ['', '有人聽到槍聲', '保全發現你們', '監�
 
 // 面前可以互動的東西的提示：「E 開門」「E 搜索 木箱」（world：這一局，殭屍模式要看自己身上帶的、誰的砲塔、有沒有停電）
 export function promptText(target, world) {
+  // 1.45.0 坐在手動機槍座上：怎麼打、還有幾發
+  if (world?.player?.manning && world.zm?.train) {
+    const me = world.player;
+    const k = (world.zm.turrets ?? []).filter((q) => q.kind === 'manual').sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
+    return `手動機槍座：滑鼠瞄準、按著左鍵開火（子彈 ${k?.ammo ?? 0} 發）　B 下來`;
+  }
   if (!target) return '';
   const p = world?.player ?? null;
   const zm = world?.zm ?? null;
@@ -1447,15 +1453,18 @@ export function promptText(target, world) {
     const name = TKIND_NAME[target.tk] ?? '砲塔'; // 1.26.0 霰彈塔、火焰塔
     const flame = target.tk === 'flame';
     const shellT = TSHELL_KINDS.includes(target.tk); // 1.44.0 榴彈塔、迫擊砲：砲彈箱
-    const left = flame ? `燃料 ${Math.round(((target.fuel ?? 0) / FLAME.fuel) * 100)}%` : shellT ? `砲彈 ${target.ammo} 顆` : `子彈 ${target.ammo} 發`;
+    const nailT = target.tk === 'nail'; // 1.45.0 釘槍塔：零件做的釘子（自己裝）
+    const [noun, cls] = target.tk === 'ballista' ? ['箭', '支'] : nailT ? ['釘子', '根'] : shellT ? ['砲彈', '顆'] : ['子彈', '發'];
+    const left = flame ? `燃料 ${Math.round(((target.fuel ?? 0) / FLAME.fuel) * 100)}%` : `${noun} ${target.ammo} ${cls}`;
     text = target.act === 'build' ? `E　蓋一座${name}：${target.cost} 個零件${have}　B 換一種（${buildKinds(world?.zm?.train?.run).map((k) => TKIND_NAME[k].replace('塔', '')).join('／')}）${TKIND_DESC[target.tk] ? `　${TKIND_DESC[target.tk]}` : ''}` // 1.43.0 有藍圖的才換得到；重機槍塔、狙擊塔寫一句說明
       : target.act === 'fix' ? `E　修好${name}：${target.cost} 個零件${have}`
-        : target.act === 'load' ? (shellT ? `E　裝一箱砲彈（${name}裡 ${target.ammo} 顆；還有 ${target.shells} 箱）` : `E　裝一箱砲塔子彈（${name}裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`)
+        : target.act === 'load' ? (shellT ? `E　裝一箱砲彈（${name}裡 ${target.ammo} 顆；還有 ${target.shells} 箱）` : target.tk === 'ballista' ? `E　拆一箱砲塔彈藥做成 15 支箭（弩砲裡 ${target.ammo} 支；還有 ${target.tammo} 箱）` : `E　裝一箱砲塔子彈（${name}裡 ${target.ammo} 發；還有 ${target.tammo} 箱）`)
           : target.act === 'fuel' ? `E　火焰塔加滿燃料：全隊燃料 -${TFLAME.fuel}（現在 ${target.teamFuel}）　${left}`
             : target.tk === 'lamp' ? '探照燈：照到的殭屍走得慢、隱形屍現形，晚上照得到一大塊（不用子彈、不能升級）' // 1.27.0
             : target.act === 'up' ? `E　${name}升到 Lv${target.lv + 1}${target.lv + 1 >= 5 && !flame ? '（最高：打完一箱自己裝下一箱）' : ''}：${target.cost} 個零件${have}　${left}`
-              : `${name} Lv${target.lv}（最高${target.spec ? `・${TSPEC.names[target.spec]}` : ''}）　${left}${flame ? '（燃料剩一半以下按 E 加滿）' : (shellT ? target.shells : target.tammo) ? '（打完一箱自己裝下一箱）' : shellT ? '（沒有砲彈箱）' : '（沒有砲塔彈藥箱）'}`; // 1.33.0 專精
-    if (target.built) text += target.tk === 'lamp' ? (target.off ? '　B 打開（現在關著）' : '　B 關掉') : target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關；1.27.0 探照燈
+              : `${name} Lv${target.lv}（最高${target.spec ? `・${TSPEC.names[target.spec]}` : ''}）　${left}${flame ? '（燃料剩一半以下按 E 加滿）' : nailT ? '（釘子用完自己拿零件）' : (shellT ? target.shells : target.tammo) ? '（打完一箱自己裝下一箱）' : shellT ? '（沒有砲彈箱）' : '（沒有砲塔彈藥箱）'}`; // 1.33.0 專精；1.45.0 釘槍塔
+    if (target.built && nailT && target.act !== 'fix') text += `（全隊零件剩 ${TNAIL.keep} 個以下就不拿）`;
+    if (target.built) text += target.tk === 'manual' ? '　B 坐上去自己打（滑鼠瞄準、左鍵開火）' : target.tk === 'lamp' ? (target.off ? '　B 打開（現在關著）' : '　B 關掉') : target.off ? '　B 打開（現在停火）' : '　B 停火'; // 1.12.0 開關；1.27.0 探照燈；1.45.0 手動機槍座
     if (target.slot === 1) text = `裝甲車廂：${text}`; // 0.99
   } else if (target.kind === 'tbench') text = 'E　工作台：做近戰武器、繃帶、汽油彈，幫近戰武器加詞條'; // 0.79（0.89 打開製作畫面）
   else if (target.kind === 'zwindow' && world?.zm?.train) {

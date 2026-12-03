@@ -1,5 +1,6 @@
 import { passengerUse, passengerSit } from './trainpass.js';
 import { startClimb, craneStart, climbTick, cancelClimb } from './trainmapfx.js';
+import { manTick, manOff } from './trainbuild.js';
 import { PLAYER, NOISE } from '../config.js';
 import { sameTeam, hasTeam } from './entity.js';
 import { ITEMS, GEAR, MEDS } from '../data/items.js';
@@ -86,6 +87,7 @@ export function updatePlayer(world, p, rawInput, dt) {
   blindTick(p, dt); // 閃光彈：倒地的時候也照樣恢復
   if (input.ping) doPing(world, p, input.ping); // 倒地、被抓住也可以標記（叫人來救）
   if (p.climb && (p.downed || p.pinned)) cancelClimb(p); // 1.42.1 審查：翻到一半倒地、被抓住：回到原本那一邊
+  if (p.man !== undefined && p.man !== null && (p.downed || p.pinned)) manOff(world, p); // 1.45.0 坐在手動機槍座上倒地、被抓住：下來
   if (p.downed) return updateDowned(world, p, input, dt);
   // 殭屍模式：被纏人屍抓住了（牠死了、放開了就沒事）
   if (p.pinned) {
@@ -94,6 +96,7 @@ export function updatePlayer(world, p, rawInput, dt) {
     else return updatePinned(world, p, input, dt);
   }
   if (p.climb) return climbTick(world, p, dt); // 1.42.0 翻矮牆中：不能動
+  if (p.man !== undefined && p.man !== null) return manTick(world, p, input, dt); // 1.45.0 坐在手動機槍座上：滑鼠瞄準、左鍵開火、不能走（B 下來）
 
   // 背包、搜刮的操作（由介面送來的指令）。先處理，才會作用在玩家剛剛看到的狀態上
   for (const a of input.actions) applyAction(world, p, a);

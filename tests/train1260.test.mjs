@@ -34,14 +34,14 @@ test('空的砲塔座按 B：機槍塔 → 霰彈塔 → 火焰塔 →（1.27.0 
   const { w, p } = base();
   assert.equal(turretPlan(w, 0), 'mg');
   const seen = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 7; i++) {
     w.events.length = 0;
     assert.equal(trainTurretSwitch(w, p), true);
     seen.push(turretPlan(w, 0));
     const ev = cleanEvents(w.events.filter((e) => e.type === 'tplan'), 64, 44)[0];
     assert.equal(TKINDS[ev.k], turretPlan(w, 0));
   }
-  assert.deepEqual(seen, ['shot', 'flame', 'lamp', 'mg']);
+  assert.deepEqual(seen, ['shot', 'flame', 'lamp', 'ballista', 'nail', 'manual', 'mg']); // 1.45.0 弩砲、釘槍塔、手動機槍座
   trainTurretSwitch(w, p); // 霰彈塔
   const t = zombieTargetAt(w, p, Math.floor(TTURRET.spot.x), Math.floor(TTURRET.spot.y), w.map.getBlock(Math.floor(TTURRET.spot.x), Math.floor(TTURRET.spot.y)));
   assert.equal(t.act, 'build');

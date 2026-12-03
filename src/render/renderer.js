@@ -23,7 +23,7 @@ import { smokeRadius, smokeBlocks } from '../sim/throwables.js';
 import { extractDefs, extractStatus } from '../sim/raid.js';
 import { BOX_SPOTS, PERKS, PERK_SPOTS, BUY_DOORS, TRAPS, trapZone } from '../data/asylum.js';
 
-const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修', tparts: '零', ttammo: '砲', tshell: '榴', twood: '木', tcloth: '布', tmat: '材', tband: '繃' }; // 地上的掉落道具（1.12.0 t…：火車模式打死殭屍掉的）
+const DROP_SHORT = { ammo: '彈', insta: '殺', double: '倍', nuke: '爆', carpenter: '修', tparts: '零', ttammo: '砲', tshell: '榴', tbolt: '箭', twood: '木', tcloth: '布', tmat: '材', tband: '繃' }; // 地上的掉落道具（1.12.0 t…：火車模式打死殭屍掉的）
 import { ZM, BOX_POOL, TURRET, rollTime, FLAME, turretMaxHp, turretLevel } from '../sim/zombies.js';
 import { OT } from '../data/overtime.js';
 import { faceOf } from './otfaces.js';
@@ -3778,6 +3778,68 @@ export class Renderer {
       ctx.fillRect(0, -5, 4, 10);
       ctx.fillStyle = k.off ? '#6a6450' : '#fff2b0';
       ctx.fillRect(4, -4, 2, 8);
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'ballista') {
+      // 1.45.0 弩砲：木頭的十字架、兩邊彎彎的弓臂和弦、中間架著一支大箭
+      ctx.fillStyle = '#6a4c2c'; // 木頭的架子
+      ctx.fillRect(-6, -1.5, 12, 3);
+      ctx.fillStyle = '#8a6a40';
+      ctx.fillRect(-6, -1.5, 12, 1);
+      ctx.strokeStyle = '#4a3420'; // 弓臂
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-1, -7);
+      ctx.quadraticCurveTo(4, 0, -1, 7);
+      ctx.stroke();
+      ctx.strokeStyle = '#d8d0b0'; // 弦
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(-1, -7);
+      ctx.lineTo(-4, 0);
+      ctx.lineTo(-1, 7);
+      ctx.stroke();
+      if ((k.ammo ?? 0) > 0) {
+        ctx.fillStyle = '#b8b8b0'; // 大箭
+        ctx.fillRect(-4, -0.5, 14, 1);
+        ctx.fillStyle = '#d0d4d8';
+        ctx.fillRect(9, -1, 3, 2);
+      }
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'nail') {
+      // 1.45.0 釘槍塔：黃黑條紋的工具機身、上面一排釘子彈匣、短短的槍口
+      ctx.fillStyle = '#c8a030'; // 黃色機身
+      ctx.fillRect(-5, -3, 9, 6);
+      ctx.fillStyle = '#1e1e20'; // 黑條紋
+      for (let i = 0; i < 3; i++) ctx.fillRect(-4 + i * 3, -3, 1, 6);
+      ctx.fillStyle = '#8a9098'; // 釘子彈匣
+      ctx.fillRect(-3, -5.5, 6, 2);
+      ctx.fillStyle = '#d0d4d8';
+      for (let i = 0; i < 3; i++) ctx.fillRect(-2 + i * 2, -5.5, 1, 1);
+      ctx.fillStyle = '#6a6e76'; // 槍口
+      ctx.fillRect(4, -1.5, 6, 3);
+      ctx.fillStyle = '#26282c';
+      ctx.fillRect(9, -1, 1, 2);
+      ctx.restore();
+      return;
+    }
+    if (k.kind === 'manual') {
+      // 1.45.0 手動機槍座：長長的槍管、後面兩個握把（坐的人拉著）、旁邊的彈鏈
+      ctx.fillStyle = '#3e4636'; // 機身
+      ctx.fillRect(-4, -2.5, 8, 5);
+      ctx.fillStyle = '#5a6068'; // 槍管
+      ctx.fillRect(4, -1, 12, 2);
+      ctx.fillStyle = '#8a9098';
+      ctx.fillRect(4, -1, 12, 0.7);
+      ctx.fillStyle = '#26282c'; // 握把
+      ctx.fillRect(-7, -3.5, 3, 1.5);
+      ctx.fillRect(-7, 2, 3, 1.5);
+      ctx.fillStyle = '#c8a050'; // 彈鏈
+      ctx.fillRect(-1, 2.5, 1, 2);
+      ctx.fillRect(1, 2.5, 1, 2);
       ctx.restore();
       return;
     }

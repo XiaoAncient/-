@@ -24,7 +24,7 @@ import { heistAbsorb, heistDowned, heistOut, heistPen, heistRevived } from './he
 import { heistWallHit } from './stealth.js';
 import { shieldBlocks } from './copspecial.js';
 import { HEIST, TASER } from '../data/heist.js';
-import { TM, TGUN, THUMAN } from '../data/train.js';
+import { TM, TGUN, THUMAN, TBOLT } from '../data/train.js';
 
 // 射擊與傷害（純邏輯）。子彈會飛：每把槍的子彈速度不同，飛行途中先碰到牆就停、先碰到人就命中。
 // 目標在子彈飛行期間移動就可能閃掉，所以打遠處移動中的目標要提前量。
@@ -452,6 +452,7 @@ export function updateBullets(world, dt) {
     b.py = b.y;
     if (stepBullet(world, b, dt)) world.bullets[k++] = b;
     else if (b.cal === 'bolt' && world.zm?.train && ITEMS[b.ammoId] && world.rng.float() < BOLT_BACK) dropBolt(world, b);
+    else if (b.tbolt && world.zm?.train && world.rng.float() < BOLT_BACK) ballistaBolt(world, b); // 1.45.0 弩砲的箭：一樣七成撿得回來
   }
   world.bullets.length = k;
 }
@@ -466,6 +467,20 @@ function dropBolt(world, b) {
   }
   if (world.map.getBlock(Math.floor(x), Math.floor(y)) !== 0) return;
   dropToGround(world, x, y, makeItem(world, b.ammoId, 1));
+}
+
+// 1.45.0 弩砲的箭停下來的地方（卡在牆裡：往回退一點）掉一支（zombies.js 的掉落：走過去撿，放回弩砲）；地上最多 TBOLT.max 支
+function ballistaBolt(world, b) {
+  let x = b.x;
+  let y = b.y;
+  for (let i = 0; i < 4 && world.map.isSolid(Math.floor(x), Math.floor(y)); i++) {
+    x -= b.dx * 0.35;
+    y -= b.dy * 0.35;
+  }
+  const drops = world.zm.drops;
+  if (world.map.isSolid(Math.floor(x), Math.floor(y)) || drops.filter((d) => d.kind === 'tbolt').length >= TBOLT.max) return;
+  drops.push({ kind: 'tbolt', x, y, t: TBOLT.life, n: 1 });
+  world.events.push({ type: 'zdrop', kind: 'tbolt', x, y, quiet: true });
 }
 
 function stepBullet(world, b, dt) {

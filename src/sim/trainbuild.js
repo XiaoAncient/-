@@ -3,7 +3,7 @@
 //   砲塔（run.turret = { lv, hp, ammo }）：用殭屍模式的機槍塔（zm.turrets 裡 train: true、owner -1 的那一座），每一站照 run.turret 放回砲塔座；
 //     換世界的時候把現在的樣子記回 run.turret（trainrun.js 的 nextRun、nextWorldRun）
 //   E（站在砲塔座旁邊）：還沒蓋 → 蓋；壞了 → 修；子彈不滿一箱的空間、有彈藥箱 → 裝一箱；不然 → 升級（1.15.0 Lv5：自己裝，trainTurretAuto）
-import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec, TGUN_KINDS, buildKinds, TSHELL, TSHELL_KINDS } from '../data/train.js';
+import { TTURRET, turretSpots, layOf, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, WINX, CAR_TYPES, cleanTspec, TGUN_KINDS, buildKinds, TSHELL, TSHELL_KINDS, TBOLT, TNAIL, TGUNS } from '../data/train.js';
 import { TURRET_MAX_LV } from '../data/asylum.js';
 import { TURRET, FLAME, turretLevel } from './zombies.js';
 import { dealDamage } from './combat.js';
@@ -19,6 +19,8 @@ function carOn(world, type) {
 // 1.44.0 這一種砲塔用哪一種彈藥：key（run 裡的庫存：tammo 砲塔彈藥箱、shells 砲彈箱）、box 一箱幾發、cap 最多裝幾發、name；火焰塔、探照燈：null
 export function ammoOf(kind) {
   if (TSHELL_KINDS.includes(kind)) return { key: 'shells', box: TSHELL.box, cap: TSHELL.cap, name: '砲彈箱', unit: '顆' };
+  if (kind === 'ballista') return { key: 'tammo', box: TBOLT.box, cap: TBOLT.cap, name: '砲塔彈藥箱', unit: '支' }; // 1.45.0 一箱做成 15 支大箭
+  if (kind === 'nail') return { key: 'parts', box: TNAIL.per * TNAIL.parts, cap: TNAIL.cap, name: '零件', unit: '根', auto: true }; // 1.45.0 釘子：自己拿零件裝（不用按 E）
   if (TGUN_KINDS.includes(kind)) return { key: 'tammo', box: TTURRET.box, cap: TTURRET.cap, name: '砲塔彈藥箱', unit: '發' };
   return null;
 }
@@ -73,7 +75,7 @@ export function turretAction(world, slot = 0) {
   if (k.kind === 'lamp') return { act: 'max', cost: 0, tk: k.kind }; // 1.27.0 探照燈：不用子彈、不能升級
   if (k.kind === 'flame') {
     if ((k.fuel ?? 0) < FLAME.fuel * TFLAME.low && ((run.fuel ?? 0) >= TFLAME.fuel || carOn(world, 'oil'))) return { act: 'fuel', cost: 0, tk: k.kind }; // 1.33.0 油罐車廂：從油罐抽 // 1.26.0 火焰塔：燒火車的燃料
-  } else if (ammoOf(k.kind) && (k.ammo ?? 0) <= ammoOf(k.kind).cap - ammoOf(k.kind).box && run[ammoOf(k.kind).key] > 0) return { act: 'load', cost: 0, tk: k.kind }; // 1.44.0 榴彈塔、迫擊砲裝砲彈箱
+  } else if (ammoOf(k.kind) && !ammoOf(k.kind).auto && (k.ammo ?? 0) <= ammoOf(k.kind).cap - ammoOf(k.kind).box && run[ammoOf(k.kind).key] > 0) return { act: 'load', cost: 0, tk: k.kind }; // 1.45.0 釘槍塔：自己拿零件（不用 E） // 1.44.0 榴彈塔、迫擊砲裝砲彈箱
   const lv = turretLevel(k);
   if (lv < TURRET_MAX_LV) return { act: 'up', cost: TTURRET.up[lv - 1], tk: k.kind };
   return { act: 'max', cost: 0, tk: k.kind };
@@ -109,7 +111,7 @@ export function trainTurretUse(world, p, slot = 0) {
         run.fuel = Math.round((run.fuel - TFLAME.fuel) * 10) / 10;
         k.fuel = FLAME.fuel; // 1.26.0 全隊燃料夠：蓋好就順便加滿
       }
-    } else if (ammoOf(k.kind) && run[ammoOf(k.kind).key] > 0) {
+    } else if (ammoOf(k.kind) && !ammoOf(k.kind).auto && run[ammoOf(k.kind).key] > 0) {
       run[ammoOf(k.kind).key]--;
       k.ammo = ammoOf(k.kind).box; // 有彈藥箱：蓋好就順便裝一箱（1.44.0 榴彈塔、迫擊砲：砲彈箱）
     }
@@ -208,12 +210,72 @@ const SPIKE_SRC = { id: -1, kind: 'trap', name: '尖刺護欄', turret: true }; 
 export function trainTurretAuto(world, k) {
   const run = world.zm?.train?.run;
   const A = ammoOf(k?.kind); // 1.44.0 榴彈塔、迫擊砲：砲彈箱
+  if (A?.auto) return nailFeed(world, k); // 1.45.0 釘槍塔：沒釘子了自己拿零件
   if (!run || !k?.train || !A || k.broken || (turretLevel(k) < TURRET_MAX_LV && !layOf(world).cars.some((c) => c.type === 'ammo'))) return false; // 1.32.0 掛著彈藥車廂（機廠剛買的下一段路才算）：每一座都自己裝 // 1.26.0 火焰塔不會自己加燃料；1.27.0 探照燈不用子彈
   if ((k.ammo ?? 0) > A.cap - A.box || !(run[A.key] > 0)) return false;
   run[A.key]--;
   k.ammo = Math.min(A.cap, (k.ammo ?? 0) + A.box);
   world.events.push({ type: 'tbuild', what: 4, lv: turretLevel(k), by: -1, x: k.x, y: k.y, k: TKINDS.indexOf(k.kind) });
   return true;
+}
+
+// 1.45.0 釘槍塔：釘子不到一次的量了，從全隊的零件拿 TNAIL.parts 個裝 TNAIL.per 根（全隊零件剩 keep 個以下不拿；壞了、關著不拿）
+function nailFeed(world, k) {
+  const run = world.zm?.train?.run;
+  if (!run || k.broken || k.off || (k.ammo ?? 0) >= TNAIL.per || (run.parts ?? 0) - TNAIL.parts < TNAIL.keep) return false;
+  run.parts -= TNAIL.parts;
+  k.ammo = Math.min(TNAIL.cap, (k.ammo ?? 0) + TNAIL.per * TNAIL.parts);
+  return true;
+}
+
+// 1.45.0 弩砲的箭撿回來（zombies.js 的掉落）：放回箭最少、還裝得下的那一座弩砲；都滿了（或沒有弩砲）：null（箭留在地上）
+export function boltHome(world) {
+  let best = null;
+  for (const k of world.zm?.turrets ?? []) if (k.train && k.kind === 'ballista' && (k.ammo ?? 0) < TBOLT.cap && (!best || k.ammo < best.ammo)) best = k;
+  return best;
+}
+
+// 1.45.0 手動機槍座：坐上去（p.man = 砲塔的 id）、下來
+export function manOn(world, p, k) {
+  const other = world.players.find((q) => q !== p && q.man === k.id && !q.dead && !q.result);
+  if (other) return world.events.push({ type: 'notice', id: p.id, text: `${other.name} 在用這座機槍座` }), false;
+  if (k.broken) return world.events.push({ type: 'notice', id: p.id, text: '機槍座壞了：按 E 修好才能用' }), false;
+  p.man = k.id;
+  p.manning = true; // 畫面、提示用（加入的人照 tman 事件設）
+  p.using = null;
+  p.reloadT = 0;
+  k.manFire = false;
+  world.events.push({ type: 'tman', id: p.id, on: true, x: k.x, y: k.y });
+  return true;
+}
+export function manOff(world, p) {
+  if (p.man === undefined || p.man === null) return false;
+  const k = world.zm?.turrets?.find((q) => q.id === p.man);
+  if (k) k.manFire = false;
+  p.man = null;
+  p.manning = false;
+  world.events.push({ type: 'tman', id: p.id, on: false, x: p.x, y: p.y });
+  return true;
+}
+// 坐在機槍座上（player.js 的 updatePlayer，倒地、被抓住之前已經下來了）：不能走；滑鼠瞄準（砲塔轉過去），按著左鍵開火（zombies.js 的 updateTurrets）；B 下來
+//   機槍座壞了、不見了、離太遠：下來
+export function manTick(world, p, input, dt) {
+  const k = world.zm?.turrets?.find((q) => q.id === p.man);
+  if (!k || k.broken || k.kind !== 'manual' || Math.hypot(k.x - p.x, k.y - p.y) > TTURRET.switchRange + 0.5 || input.placePressed) return void manOff(world, p);
+  p.moving = false;
+  p.vx = 0;
+  p.vy = 0;
+  if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
+    const dx = input.aimX - p.x;
+    const dy = input.aimY - p.y;
+    if (dx * dx + dy * dy > 0.01) p.angle = Math.atan2(dy, dx);
+    const kx = input.aimX - k.x;
+    const ky = input.aimY - k.y;
+    if (kx * kx + ky * ky > 0.25) k.aimTo = Math.atan2(ky, kx);
+  }
+  k.manFire = Boolean(input.fireHeld);
+  k.manT = world.time;
+  void dt;
 }
 
 // 1.12.0 使用者：砲塔的開關（B）：站在砲塔旁邊（switchRange 格內，最近的那一座）按 B，開火 ↔ 停火（停火的時候不打，省子彈）
@@ -249,6 +311,7 @@ export function trainTurretSwitch(world, p) {
     world.events.push({ type: 'tplan', slot, k: TKINDS.indexOf(next), by: p.id, x: spots[slot].x, y: spots[slot].y });
     return true;
   }
+  if (best.kind === 'manual') return manOn(world, p, best); // 1.45.0 手動機槍座：B 坐上去（下來：manTick）
   best.off = !best.off;
   world.events.push({ type: 'tturretOff', on: !best.off, by: p.id, x: best.x, y: best.y });
   return true;

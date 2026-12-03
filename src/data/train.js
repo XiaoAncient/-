@@ -414,9 +414,9 @@ export const PARTS = { start: 30, win: [10, 14], bag: 8 }; // 0.89：近戰武�
 //   1.12.0 使用者：一箱多 15 發（45 → 60；最多裝兩箱：90 → 120）；看著砲塔按 B 開關（關著不開火，省子彈）
 // 1.26.0 砲塔的種類（企劃書的第一批：霰彈塔、火焰塔；砲塔座空著的時候按 B 換要蓋哪一種、E 蓋）。連線送第幾種（新的加在後面）
 //   build：蓋一座要幾個零件（升級、修照 TTURRET）
-export const TKINDS = ['mg', 'shot', 'flame', 'lamp', 'hmg', 'sniper', 'gren', 'mortar']; // 1.27.0 lamp：探照燈；1.43.0 hmg 重機槍塔、sniper 狙擊塔（要藍圖）；1.44.0 gren 榴彈塔、mortar 迫擊砲（要藍圖，用砲彈箱）
-export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔', lamp: '探照燈', hmg: '重機槍塔', sniper: '狙擊塔', gren: '榴彈塔', mortar: '迫擊砲' };
-export const TBUILD = { mg: 30, shot: 35, flame: 40, lamp: 25, hmg: 45, sniper: 45, gren: 50, mortar: 60 };
+export const TKINDS = ['mg', 'shot', 'flame', 'lamp', 'hmg', 'sniper', 'gren', 'mortar', 'ballista', 'nail', 'manual']; // 1.27.0 lamp：探照燈；1.43.0 hmg 重機槍塔、sniper 狙擊塔（要藍圖）；1.44.0 gren 榴彈塔、mortar 迫擊砲（要藍圖，用砲彈箱）；1.45.0 ballista 弩砲、nail 釘槍塔、manual 手動機槍座（不用藍圖）
+export const TKIND_NAME = { mg: '機槍塔', shot: '霰彈塔', flame: '火焰塔', lamp: '探照燈', hmg: '重機槍塔', sniper: '狙擊塔', gren: '榴彈塔', mortar: '迫擊砲', ballista: '弩砲', nail: '釘槍塔', manual: '手動機槍座' };
+export const TBUILD = { mg: 30, shot: 35, flame: 40, lamp: 25, hmg: 45, sniper: 45, gren: 50, mortar: 60, ballista: 40, nail: 35, manual: 30 };
 // 1.44.0 砲彈箱（榴彈塔、迫擊砲的彈藥；跟砲塔彈藥箱分開，全隊的 run.shells）：一箱 box 顆，砲塔裡最多 cap 顆
 //   哪裡拿（企劃書）：搜刮站、車站的箱子（工具箱、武器箱、貨物箱）、守住一站 win 的機率一箱、精英站 elite 箱、商人（25 零件）、殭屍偶爾掉
 //   這一趟沒有榴彈塔、迫擊砲的藍圖：都不會出現（shellsOn）
@@ -433,21 +433,31 @@ export const TGREN = { range: 15, arm: 3, rpm: 30, speed: 24, radius: 2.8, dmg: 
 //   radius、dmg、ammo、boss 同上。瞄準：範圍裡殭屍最擠的地方（不用看得到）
 export const TMORTAR = { min: 7, range: 32, rpm: 15, fly: 1.6, spread: 0.8, radius: 3.6, dmg: 240, ammo: 2, boss: 0.5, pen: 3, noise: 90 };
 // 1.43.0 用砲塔彈藥箱的（槍塔）：Lv5 的專精（TSPEC）、Lv5 自己裝下一箱都照這個
-export const TGUN_KINDS = ['mg', 'shot', 'hmg', 'sniper'];
+export const TGUN_KINDS = ['mg', 'shot', 'hmg', 'sniper', 'ballista', 'nail', 'manual']; // 1.45.0 弩砲、釘槍塔、手動機槍座也算（彈藥：trainbuild.js 的 ammoOf）
 // 1.43.0 這一趟的砲塔座蓋得了哪幾種（B 換的順序）：要藍圖的（data/trainmeta.js 的 BLUEPRINTS）要房長解鎖了（run.bps）
 export function buildKinds(run) {
   const bps = cleanBps(run?.bps);
   return TKINDS.filter((k) => !Object.hasOwn(BLUEPRINTS, k) || bps.includes(k));
 }
 // 1.43.0 連線（快照的 tu）送的種類編號：0 機槍塔、1 火焰塔（殭屍模式也用）、2 霰彈塔、3 探照燈，新的加在後面
-export const TU_KINDS = ['mg', 'flame', 'shot', 'lamp', 'hmg', 'sniper', 'gren', 'mortar'];
+export const TU_KINDS = ['mg', 'flame', 'shot', 'lamp', 'hmg', 'sniper', 'gren', 'mortar', 'ballista', 'nail', 'manual'];
 // 1.43.0 重機槍塔、狙擊塔（藍圖）：range 射程（格）　rpm 每分鐘幾槍（× 等級的射速）　dmg 一發（× 等級的傷害）　ammo 一槍用幾發砲塔子彈
 //   pierce 打穿幾隻（後面的也打得到）　pen 穿甲　spread 散佈（度）　turn 轉速（機槍塔的幾倍）　boss 打 Boss 的倍率（機槍塔 0.5）
 //   speed 子彈速度　weapon 聲音、槍口火光　狙擊塔（tough）：先打最硬的（Boss、精英、血多的；一樣硬打最近的）
 export const TGUNS = {
   hmg: { range: 17, rpm: 180, dmg: 85, ammo: 2, pierce: 2, pen: 8, spread: 2, turn: 0.6, boss: 0.75, speed: 90, weapon: 'rifle_battle' },
   sniper: { range: 26, rpm: 40, dmg: 260, ammo: 3, pierce: 1, pen: 6, spread: 0.4, turn: 0.8, boss: 1, speed: 130, weapon: 'sniper_bolt', tough: true },
+  // 1.45.0 弩砲：一支大箭打穿一排（pierce），幾乎沒有聲音；箭停下來的地方七成掉一支（走過去撿，放回弩砲：TBOLT）
+  ballista: { range: 18, rpm: 40, dmg: 170, ammo: 1, pierce: 3, pen: 4, spread: 0.6, turn: 0.8, boss: 0.5, speed: 50, weapon: 'train_xbow', bolt: true, quiet: true },
+  // 1.45.0 釘槍塔：近、射得快、一根不痛；釘子是全隊的零件做的（TNAIL：沒釘子了自己拿一個零件裝 per 根）
+  nail: { range: 10, rpm: 200, dmg: 24, ammo: 1, pierce: 0, pen: 1, spread: 7, turn: 1.2, boss: 0.5, speed: 60, weapon: 'smg_silenced', quiet: true },
+  // 1.45.0 手動機槍座：不會自己打，玩家坐上去（B）用滑鼠瞄準、左鍵開火；射得快、射得遠
+  manual: { range: 22, rpm: 600, dmg: 32, ammo: 1, pierce: 0, pen: 3, spread: 2.5, turn: 1, boss: 0.5, speed: 85, weapon: 'lmg_556', manual: true },
 };
+// 1.45.0 弩砲的箭：一箱砲塔彈藥箱裝 box 支、最多 cap 支；撿回來的箭在地上留 life 秒（最多 max 支），放回箭最少的那一座弩砲（都滿了就留在地上）
+export const TBOLT = { box: 15, cap: 30, life: 300, max: 30 };
+// 1.45.0 釘槍塔的釘子：沒釘子了自己從全隊的零件拿 parts 個裝 per 根（最多 cap 根）；全隊零件剩 keep 個以下就不拿（留著修東西）
+export const TNAIL = { per: 8, parts: 1, cap: 16, keep: 10 };
 // 1.26.0 霰彈塔（近、範圍大）：一槍 pellets 顆（一顆 dmg × 等級的倍率），散開 spread 度，射程 range 格，每分鐘 rpm 槍（× 等級的射速），一槍用 ammo 發砲塔子彈
 export const TSHOT = { range: 9, rpm: 100, pellets: 6, spread: 26, dmg: 14, ammo: 2, weapon: 'shotgun_pump' };
 // 1.26.0 火焰塔（殭屍模式的那一座：噴 5.5 格、燒到著火、變慢；火車模式殭屍的血固定，傷害也固定）：燒火車的燃料
@@ -467,10 +477,10 @@ export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 
 export const TDROP = {
   life: 40,
   max: 24,
-  table: [['parts', 0.5, [1, 2]], ['tammo', 0.03, [1, 1]], ['wood', 0.1, [1, 1]], ['cloth', 0.05, [1, 1]], ['mat', 0.04, [1, 1]], ['band', 0.01, [1, 1]], ['shell', 0.015, [1, 1]]], // 1.44.0 shell 砲彈箱（這一趟有藍圖才擲：shellsOn）
+  table: [['parts', 0.5, [1, 2]], ['tammo', 0.03, [1, 1]], ['wood', 0.1, [1, 1]], ['cloth', 0.05, [1, 1]], ['mat', 0.04, [1, 1]], ['band', 0.01, [1, 1]], ['shell', 0.015, [1, 1]]], // 1.45.0 弩砲的箭（tbolt）不在這裡擲：combat.js 箭停下來的時候 // 1.44.0 shell 砲彈箱（這一趟有藍圖才擲：shellsOn）
 };
-export const TDROP_KINDS = ['tparts', 'ttammo', 'twood', 'tcloth', 'tmat', 'tband', 'tshell'];
-export const TDROP_NAMES = { tparts: '零件', ttammo: '砲塔彈藥箱', twood: '木板', tcloth: '乾淨的布', tmat: '材料', tband: '繃帶', tshell: '砲彈箱' };
+export const TDROP_KINDS = ['tparts', 'ttammo', 'twood', 'tcloth', 'tmat', 'tband', 'tshell', 'tbolt'];
+export const TDROP_NAMES = { tparts: '零件', ttammo: '砲塔彈藥箱', twood: '木板', tcloth: '乾淨的布', tmat: '材料', tband: '繃帶', tshell: '砲彈箱', tbolt: '弩砲的箭' };
 
 // 1.12.0 Boss 戰（使用者：Boss 直衝鍋爐擋不住，要能周旋、下車引開）：
 //   Boss 不再直衝鍋爐：誰打它就追誰（hold 秒內不換人；forget 秒沒再打就照最近的人追）；aggro 格內有人就不去打鍋爐

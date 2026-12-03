@@ -33,7 +33,7 @@ import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapS
 import { OT, OT_TRAIN } from '../data/overtime.js';
 import { SPECIALS, SPECIAL_KINDS, SILENT } from '../data/specials.js';
 import { CULT, CURSE } from '../data/train.js';
-import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME, shellsOn, TSHELL_KINDS, TGREN, TMORTAR } from '../data/train.js';
+import { TSHOT, TLAMP, TSPIKE, THORN, TVENT, CABDOOR, AISLE, WINX, winTear, cleanWinBr, TSPEC, CAR_TYPES, LINE_Z, TGUN_KINDS, TGUNS, TKIND_NAME, shellsOn, TSHELL_KINDS, TGREN, TMORTAR, TBOLT } from '../data/train.js';
 import { cabTools, hornUse, ventUse, hornWait, ventWait, hornCalm } from './trainloco.js';
 import { TM, TRAIN_KIT, TRAIN_SPAWNS, LEVER, TTURRET, ELITE, CARS, TOP, SEGS, segOf, hasLup, LOCO_UPS, ROUTE, REWARD_CAR, TDROP, TDROP_KINDS, TBOSS, TZ, trainDoors } from '../data/train.js';
 import { rewardOpen } from './trainreward.js';
@@ -44,7 +44,7 @@ import { cabDoorTick, cabDoorFront, atCabDoor, cabDoorShut, hurtCabDoor, cabDoor
 import { trapTick, braceMul, armMul } from './traintools.js'; // 1.32.1 工作台做的工具
 import { benchUse } from './traincraft.js';
 import { blindZombie, unaware } from './trainblind.js';
-import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeInfo, winxTick, tspecOf } from './trainbuild.js';
+import { placeTrainTurret, trainTurretUse, trainTurret, turretAction, trainTurretAuto, spikeTick, spikeInfo, winxTick, tspecOf, boltHome } from './trainbuild.js';
 import { talentTick, talentKill } from './traintalent.js';
 import { startRaid, raidTick, raidersLeft } from './trainraid.js';
 import { tradeState } from './traintrade.js';
@@ -1595,7 +1595,8 @@ function trainDrop(world, t, at) {
     const d = { kind: `t${kind}`, x, y, t: TDROP.life, n: zm.rng.int(n[0], n[1]) };
     if (kind === 'mat') d.mat = weightedKey(zm.rng, TMAT_WEIGHT);
     zm.drops.push(d);
-    while (zm.drops.filter((q) => TDROP_KINDS.includes(q.kind)).length > TDROP.max) zm.drops.splice(zm.drops.findIndex((q) => TDROP_KINDS.includes(q.kind)), 1); // 太多了：最舊的先不見
+    const capped = (q) => TDROP_KINDS.includes(q.kind) && q.kind !== 'tbolt'; // 1.45.0 弩砲的箭另外算（TBOLT.max）
+    while (zm.drops.filter(capped).length > TDROP.max) zm.drops.splice(zm.drops.findIndex(capped), 1); // 太多了：最舊的先不見
     world.events.push({ type: 'zdrop', kind: d.kind, x, y, quiet: true });
   }
 }
@@ -1612,6 +1613,10 @@ function pickTrainDrop(world, d, by) {
   if (d.kind === 'tparts') T.run.parts = (T.run.parts ?? 0) + n;
   else if (d.kind === 'ttammo') T.run.tammo = (T.run.tammo ?? 0) + n;
   else if (d.kind === 'tshell') T.run.shells = (T.run.shells ?? 0) + n; // 1.44.0 砲彈箱
+  else if (d.kind === 'tbolt') { // 1.45.0 弩砲的箭：放回箭最少的那一座
+    const k = boltHome(world);
+    if (k) k.ammo = Math.min(TBOLT.cap, (k.ammo ?? 0) + n);
+  }
   else if (d.kind === 'twood') {
     T.wood += n;
     T.run.wood = T.wood;
@@ -2724,6 +2729,10 @@ function updateTurrets(world, dt) {
     }
     if (k.broken) continue;
     if (k.train) trainTurretAuto(world, k); // 1.15.0 使用者：Lv5 的砲塔打完一箱自己裝下一箱
+    if (k.train && k.kind === 'manual') { // 1.45.0 手動機槍座：有人坐著才打（瞄準、左鍵照那個人的：trainbuild.js 的 manTick）
+      manualTurret(world, k, dt);
+      continue;
+    }
     if (k.train && (TGUN_KINDS.includes(k.kind) || TSHELL_KINDS.includes(k.kind)) && !(k.ammo > 0)) continue; // 1.43.0 重機槍塔、狙擊塔也用砲塔子彈；1.44.0 榴彈塔、迫擊砲看砲彈 // 0.80 火車模式的砲塔：沒子彈就不打（砲塔彈藥箱另外裝）；1.26.0 火焰塔看燃料；1.27.0 探照燈不用子彈
     if (k.train && k.off) {
       k.firing = false; // 1.27.1 審查：噴到一半被關掉的火焰塔不要一直畫噴火
@@ -2966,6 +2975,32 @@ function updateShellTurret(world, k, dt) {
   });
 }
 
+// 1.45.0 手動機槍座：坐著的人（p.man）的準心：砲塔轉過去（很快），按著左鍵、有子彈就開火；沒人坐：不動
+function manualTurret(world, k, dt) {
+  const G = TGUNS.manual;
+  k.cd -= dt;
+  const by = world.players.find((p) => p.man === k.id && !p.dead && !p.downed && !p.result);
+  if (!by) {
+    k.manFire = false;
+    return;
+  }
+  if (Number.isFinite(k.aimTo)) {
+    const diff = angleDiff(k.aimTo, k.angle);
+    const step = TURRET.turn * 2 * G.turn * dt;
+    k.angle += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
+  }
+  if (!k.manFire || k.cd > 0) return;
+  if (!(k.ammo > 0)) {
+    if (world.time - (k.dryT ?? -9) > 1) {
+      k.dryT = world.time;
+      world.events.push({ type: 'notice', id: by.id, text: '機槍座沒子彈了：下來（B）按 E 裝一箱砲塔彈藥' });
+    }
+    return;
+  }
+  k.cd = 60 / (G.rpm * turretLv(k).rate * (tspecOf(world, k) === 'rapid' ? TSPEC.rapid.rate : 1));
+  fireGunT(world, k, G);
+}
+
 // 1.44.0 迫擊砲的砲彈：時間到了落地爆炸
 function tickMortars(world, dt) {
   const T = world.zm.train;
@@ -2989,10 +3024,11 @@ function fireGunT(world, k, G) {
   world.bullets.push({
     x: k.x, y: k.y, px: k.x, py: k.y, dx: Math.cos(a), dy: Math.sin(a), speed: G.speed, left: G.range + 2, traveled: 0,
     shooter: -1, shooterName: TKIND_NAME[k.kind] ?? '砲塔', shooterKind: 'player', weapon: G.weapon, pen: G.pen, dmgMul: 1, hs: 0.1, pellets: 1,
-    dmg, shot: 0, quiet: false, ox: k.x, oy: k.y, aim: null, pierce: G.pierce, turret: true, bossMul: G.boss,
+    dmg, shot: 0, quiet: Boolean(G.quiet), ox: k.x, oy: k.y, aim: null, pierce: G.pierce, turret: true, bossMul: G.boss,
+    ...(G.bolt ? { tbolt: true } : {}), // 1.45.0 弩砲的箭：停下來的地方七成掉一支（combat.js）
     ...sp,
   });
-  world.events.push({ type: 'muzzle', id: -1, weapon: G.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: false, noise: 40, sup: false, x: k.x + Math.cos(k.angle) * 0.7, y: k.y + Math.sin(k.angle) * 0.7 });
+  world.events.push({ type: 'muzzle', id: -1, weapon: G.weapon, angle: k.angle, sx: k.x, sy: k.y, bow: Boolean(G.bolt), noise: G.quiet ? 4 : 40, sup: Boolean(G.quiet && !G.bolt), x: k.x + Math.cos(k.angle) * 0.7, y: k.y + Math.sin(k.angle) * 0.7 }); // 1.45.0 弩砲、釘槍塔：沒有火光、很小聲
 }
 
 // 1.26.0 火車模式的霰彈塔開一槍：一槍 TSHOT.pellets 顆散開（一顆一顆算），用 TSHOT.ammo 發砲塔子彈（剩一發也打得出去）
@@ -3368,7 +3404,9 @@ function updateDrops(world, dt) {
     const d = zm.drops[i];
     d.t -= dt;
     const by = world.players.find((p) => standing(p) && Math.hypot(p.x - d.x, p.y - d.y) <= 0.9);
-    if (by) {
+    if (by && d.kind === 'tbolt' && !boltHome(world)) {
+      if (d.t <= 0) zm.drops.splice(i, 1); // 1.45.0 弩砲的箭：弩砲都滿了（或拆掉了）就留在地上
+    } else if (by) {
       zm.drops.splice(i, 1);
       if (zm.train && TDROP_KINDS.includes(d.kind)) pickTrainDrop(world, d, by); // 1.12.0 火車模式的掉落
       else pickDrop(world, d.kind, by);

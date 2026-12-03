@@ -13,7 +13,7 @@ import {
 import { OT, OT_TRAIN, OT_STAFF, STAFF_HP } from '../src/data/overtime.js';
 import { TRAIN_EVENTS } from '../src/data/trainevents.js';
 import { LOCOS, BLUEPRINTS } from '../src/data/trainmeta.js';
-import { TGUNS, TGREN, TMORTAR, TSHELL } from '../src/data/train.js';
+import { TGUNS, TGREN, TMORTAR, TSHELL, TBOLT, TNAIL } from '../src/data/train.js';
 import { PASS, PASS_TYPES } from '../src/data/trainpass.js';
 import { FACTIONS, FAC_NAME, AFF, TIER_NAMES } from '../src/data/trainfaction.js';
 import { TRAIN_EVENTS as FAC_EVENTS } from '../src/data/trainevents.js';
@@ -299,7 +299,7 @@ export function buildTrain() {
   L.push(table(['種類', '蓋', '射程', '一下', '子彈'], [
     [TKIND_NAME.mg, `${TBUILD.mg} 零件`, `${TURRET.range} 格`, `一發 ${TTURRET.dmg}，每分鐘 ${TURRET.rpm} 發`, `砲塔彈藥箱：一箱 ${TTURRET.box} 發，最多裝 ${TTURRET.cap} 發；Lv${TURRET_MAX_LV} 打完一箱自己裝下一箱`],
     [TKIND_NAME.shot, `${TBUILD.shot} 零件`, `${TSHOT.range} 格（近）`, `一槍 ${TSHOT.pellets} 顆 × ${TSHOT.dmg}，散開 ${TSHOT.spread} 度，每分鐘 ${TSHOT.rpm} 槍`, `砲塔彈藥箱，一槍用 ${TSHOT.ammo} 發（一箱 ${TTURRET.box / TSHOT.ammo} 槍）；Lv${TURRET_MAX_LV} 一樣自己裝`],
-    ...Object.entries(TGUNS).map(([k, G]) => [`${TKIND_NAME[k]}（藍圖）`, `${TBUILD[k]} 零件`, `${G.range} 格`, `一發 ${G.dmg}，每分鐘 ${G.rpm} 槍，打穿 ${G.pierce} 隻${G.tough ? '；先打最硬的（Boss、精英、血多的）' : ''}；轉得${G.turn < 1 ? `慢（${G.turn} 倍）` : '一樣快'}`, `砲塔彈藥箱，一槍用 ${G.ammo} 發（一箱 ${Math.floor(TTURRET.box / G.ammo)} 槍）；Lv${TURRET_MAX_LV} 一樣自己裝`]),
+    ...Object.entries(TGUNS).map(([k, G]) => [`${TKIND_NAME[k]}${BLUEPRINTS[k] ? '（藍圖）' : ''}`, `${TBUILD[k]} 零件`, `${G.range} 格`, `一發 ${G.dmg}，每分鐘 ${G.rpm} 槍${G.pierce ? `，打穿 ${G.pierce} 隻` : ''}${G.tough ? '；先打最硬的（Boss、精英、血多的）' : ''}${G.manual ? '；不會自己打：B 坐上去，滑鼠瞄準、按著左鍵開火' : ''}${G.quiet ? '；沒有聲音' : ''}；轉得${G.turn < 1 ? `慢（${G.turn} 倍）` : G.turn > 1 ? `快（${G.turn} 倍）` : '一樣快'}`, k === 'ballista' ? `一箱砲塔彈藥做成 ${TBOLT.box} 支箭（最多 ${TBOLT.cap} 支）；箭停下來的地方 ${Math.round(BOLT_BACK * 100)}% 掉一支，走過去撿放回弩砲（地上留 ${TBOLT.life} 秒）` : k === 'nail' ? `釘子：沒釘子了自己拿全隊 ${TNAIL.parts} 個零件做 ${TNAIL.per} 根（不用按 E）；全隊零件剩 ${TNAIL.keep} 個以下不拿` : `砲塔彈藥箱，一槍用 ${G.ammo} 發（一箱 ${Math.floor(TTURRET.box / G.ammo)} 槍）；Lv${TURRET_MAX_LV} 一樣自己裝`]),
     [`${TKIND_NAME.gren}（藍圖）`, `${TBUILD.gren} 零件`, `${TGREN.arm}～${TGREN.range} 格（要看得到）`, `榴彈打爆炸範圍裡殭屍最多的地方：中心 ${TGREN.dmg}、範圍 ${TGREN.radius} 格、直接打中多 ${TGREN.direct}；每分鐘 ${TGREN.rpm} 發；打 Boss ${TGREN.boss} 倍`, `砲彈箱：一箱 ${TSHELL.box} 顆、最多裝 ${TSHELL.cap} 顆，一發用 ${TGREN.ammo} 顆；Lv${TURRET_MAX_LV} 一樣自己裝`],
     [`${TKIND_NAME.mortar}（藍圖）`, `${TBUILD.mortar} 零件`, `${TMORTAR.min}～${TMORTAR.range} 格（越過牆、房子）`, `砲彈 ${TMORTAR.fly} 秒後落在殭屍最擠的地方（地上先出現紅圈）：中心 ${TMORTAR.dmg}、範圍 ${TMORTAR.radius} 格；每分鐘 ${TMORTAR.rpm} 發；打 Boss ${TMORTAR.boss} 倍`, `砲彈箱，一發用 ${TMORTAR.ammo} 顆（一箱 ${TSHELL.box / TMORTAR.ammo} 發）`],
     [TKIND_NAME.flame, `${TBUILD.flame} 零件`, `${FLAME.range} 格（扇形，左右各 ${FLAME.cone} 度）`, `每 ${FLAME.tick} 秒燒一次 ${Math.round(TZ.hp * FLAME.dmg * 10) / 10}，著火 ${FLAME.burn.t} 秒（每秒 ${Math.round(TZ.hp * FLAME.burn.dps * 10) / 10}）、變慢 ${FLAME.slow.t} 秒`, `燃料罐 ${FLAME.fuel} 秒（噴火的時候才用）：剩不到 ${pct(TFLAME.low)} 按 E 加滿，全隊燃料 −${TFLAME.fuel}；蓋好的時候全隊燃料 ${TFLAME.keep} 以上順便加滿；不會自己加`],
