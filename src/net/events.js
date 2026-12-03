@@ -161,7 +161,7 @@ const S = {
   tvoted: { c: 'n', u: 'bool', cost: 'n', crawl: 'bool', rest: 'bool', loot: 'bool' }, // 火車模式（0.77）：投票決定了（u：大家都一樣；不然是抽的）
   treward: { fuel: 'n', wood: 'n', supply: 'bool', parts: 'n', tammo: 'n', shells: 'n', mats: 'n', noCard: 'bool' }, // 火車模式（0.77）：守住一站全隊拿到的、補給站拿到的（1.12.0 noCard：一般的戰鬥站不選卡）
   tleg: { fight: 'bool' }, // 1.12.0 撐過這一段路：每個人選一個獎勵（fight：到站在打殭屍）
-  tturretOff: { on: 'bool', by: 'id', x: 'pos', y: 'pos', a: 'n' }, // 1.46.0 a：攻擊目標（TAIM 的第幾種）
+  tturretOff: { on: 'bool', by: 'id', x: 'pos', y: 'pos', a: 'n', k: 'n' }, // 1.48.1 k：哪一種（TKINDS） // 1.46.0 a：攻擊目標（TAIM 的第幾種）
   tmodpick: { m: 'n', by: 'id', x: 'pos', y: 'pos' }, // 1.46.0 Lv3 改裝：B 換成另一種（m：TMOD 的第幾種） // 1.12.0 砲塔的開關（B）
   tloot: { id: 'id', k: 'n', n: 'n', x: 'pos', y: 'pos', m: 'tmat' }, // 1.12.0 撿到殭屍掉的東西（k：TDROP_KINDS 第幾個；m：哪一種材料）
   tpick: { ground: 'bool', auto: 'bool', id: 'id', k: 'n', n: 'n' }, // 火車模式（0.77.1）：獎勵畫面誰選了什麼

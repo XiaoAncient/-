@@ -348,6 +348,6 @@ export function trainTurretSwitch(world, p) {
     if (i < TAIM.kinds.length) best.aim = TAIM.kinds[i];
     else Object.assign(best, { off: true, aim: 'auto' }); // 停火（再按一下：自動）
   }
-  world.events.push({ type: 'tturretOff', on: !best.off, by: p.id, x: best.x, y: best.y, a: TAIM.kinds.indexOf(cleanAim(best.aim)) });
+  world.events.push({ type: 'tturretOff', on: !best.off, by: p.id, x: best.x, y: best.y, a: TAIM.kinds.indexOf(cleanAim(best.aim)), k: TKINDS.indexOf(best.kind) }); // 1.48.1 k：哪一種（輔助的提示寫開、關）
   return true;
 }

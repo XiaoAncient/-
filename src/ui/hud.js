@@ -588,7 +588,7 @@ export class Hud {
     else if (ev.type === 'tmlost' && ev.id === p.id) this.toast('被打到，蓄力散了', '#ffb070', 0.9);
     else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}${ev.shells ? `、砲彈 +${ev.shells} 箱` : ''}${ev.mats ? `、材料 +${ev.mats}` : ''}${ev.noCard ? '' : '；每個人選一個獎勵'}`, '#9ad08a', 3); // 1.12.0 一般的戰鬥站：只拿全隊的（選卡在到站的時候）
     else if (ev.type === 'tleg') this.toast(ev.fight ? '撐過這段路了！按 M 選一個獎勵（打完這一波再選也可以）' : '撐過這段路了！每個人選一個獎勵', '#9ad08a', 3.5); // 1.12.0
-    else if (ev.type === 'tturretOff') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}把砲塔${ev.on ? `換成：${TAIM.names[TAIM.kinds[ev.a]] ?? '自動'}` : '關掉了：不開火（省子彈）'}`, ev.on ? '#9ad08a' : '#f0c070', 2.5); // 1.12.0 B 開關；1.46.0 攻擊目標
+    else if (ev.type === 'tturretOff') this.toast(TSUPPORT.includes(TKINDS[ev.k]) ? `${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}把${TKIND_NAME[TKINDS[ev.k]]}${ev.on ? '打開了' : '關掉了'}` : `${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}把砲塔${ev.on ? `換成：${TAIM.names[TAIM.kinds[ev.a]] ?? '自動'}` : '關掉了：不開火（省子彈）'}`, ev.on ? '#9ad08a' : '#f0c070', 2.5); // 1.48.1 審查：探照燈、誘餌喇叭、彈藥架寫開、關 // 1.12.0 B 開關；1.46.0 攻擊目標
     else if (ev.type === 'txtrap' && (ev.what === 0 ? ev.by === p.id : ev.what === 1 && Math.hypot(ev.x - p.x, ev.y - p.y) < 25)) { // 1.48.0 陷阱：放好了（自己）、壞了（附近）
       const k = TRAP_KINDS[ev.k];
       const what = { wire: '殭屍拆這扇窗的時候會被電', cheval: '殭屍擠過去很慢、一直被刺', mine: '殭屍靠近就爆（炸不到人）', barrel: '殭屍撞倒、被炸到就燒起來（燒不到人）' }[k];

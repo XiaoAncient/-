@@ -208,6 +208,7 @@ export class Renderer {
       else if (ev.type === 'explode' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) this.lights.push({ x: ev.x, y: ev.y, t: now, dur: 320, r: Math.max(3, Math.min(10, (ev.radius ?? 3) * 1.5)), a: 0.75 });
       else if (ev.type === 'tcaralarm') (this.carAlarms ??= []).push({ x: ev.x, y: ev.y, w: ev.w, h: ev.h, until: now + MAPFX.alarm.dur * 1000 }); // 1.42.0
       else if (ev.type === 'tcrane') this.craneWarn = { x: ev.x, y: ev.y, t0: now, until: now + ev.t * 1000 }; // 1.42.0
+      else if (ev.type === 'tturretOff' && !ev.on && this.lureMarks?.length) this.lureMarks = this.lureMarks.filter((m) => Math.hypot(m.hx - ev.x, m.hy - ev.y) > 0.2); // 1.48.1 審查：誘餌喇叭關掉了：聲波也停
       else if (ev.type === 'tlure' && (this.lureMarks ??= []).length < 8) this.lureMarks.push({ x: ev.x, y: ev.y, hx: ev.hx, hy: ev.hy, t0: now, until: now + ev.t * 1000 }); // 1.47.0 誘餌喇叭
       else if (ev.type === 'tmortar' && (this.mortarMarks ??= []).length < 16) this.mortarMarks.push({ x: ev.x, y: ev.y, r: ev.r || 3, t0: now, until: now + ev.t * 1000 }); // 1.44.0 迫擊砲的落點
       else if (ev.type === 'tcranedrop') {

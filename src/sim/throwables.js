@@ -272,10 +272,11 @@ function ignite(world, g, def) {
 }
 
 // 殭屍模式（焚化爐屍）：直接在地上點一團火（和汽油彈的火一樣燒人）。loud：有「轟」的一聲（火彈落地）
-export function spawnFire(world, x, y, { radius, dur, owner, ownerName = '', loud = false }) {
+// 1.48.1 trap：火車模式的陷阱（油桶）點的火：燒不到人、燒死的算砲塔打死的（掉東西）
+export function spawnFire(world, x, y, { radius, dur, owner, ownerName = '', loud = false, trap = false }) {
   if (world.map.getFloor(Math.floor(x), Math.floor(y)) === F.WATER) return;
   if (world.fires.length >= MAX_FIRES) world.fires.shift();
-  world.fires.push({ x, y, t: 0, dur, radius, tick: 0, item: 'throw_molotov', owner, ownerName, ox: x, oy: y });
+  world.fires.push({ x, y, t: 0, dur, radius, tick: 0, item: 'throw_molotov', owner, ownerName, ox: x, oy: y, ...(trap ? { trap: true } : {}) });
   if (loud) world.events.push({ type: 'ignite', x, y, radius });
 }
 
@@ -290,9 +291,10 @@ function updateFires(world, dt) {
     const def = THROWABLES[f.item];
     const owner = world.byId.get(f.owner);
     // 受傷的方向：從丟的地方過來（不會一直洩漏丟的人現在在哪裡）
-    const source = { id: f.owner, kind: owner ? owner.kind : 'player', name: owner ? owner.name : f.ownerName || '玩家', x: f.ox, y: f.oy, hsMods: owner?.hsMods }; // hsMods：搶劫模式的技能
+    const source = { id: f.owner, kind: owner ? owner.kind : 'player', name: owner ? owner.name : f.ownerName || '玩家', x: f.ox, y: f.oy, hsMods: owner?.hsMods, ...(f.trap ? { turret: true } : {}) }; // 1.48.1 陷阱的火：算砲塔打死的 // hsMods：搶劫模式的技能
     for (const e of world.entities.slice()) {
       if (e.dead || e.downed || e.result || e.hp === undefined || e.kind === 'target') continue;
+      if (f.trap && e.kind === 'player') continue; // 1.48.1 審查：陷阱的火燒不到人（也不會著火）
       if (Math.hypot(e.x - f.x, e.y - f.y) > f.radius + (e.radius ?? 0.3) * 0.5) continue;
       if (!lineClear(world.map, BULLETPROOF, f.x, f.y, e.x, e.y)) continue;
       dealDamage(world, e, def.damage, source, def, { fire: true, bleed: 0 });

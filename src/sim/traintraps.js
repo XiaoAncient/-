@@ -12,6 +12,8 @@ import { dealDamage } from './combat.js';
 import { findInteractable } from './containers.js';
 import { turretBlast, spawnFire } from './throwables.js';
 import { inTrainRect } from './traintools.js';
+import { lineClear } from './visibility.js';
+import { BULLETPROOF } from './tiles.js';
 
 const say = (world, p, text) => world.events.push({ type: 'notice', id: p.id, text });
 const SRC = { id: -1, kind: 'trap', turret: true }; // 算砲塔打死的（照樣掉東西，不算誰的擊殺）
@@ -64,7 +66,7 @@ export function trapApply(world, p, tool) {
 export function wireTick(world, e, w, dt) {
   const run = world.zm?.train?.run;
   const left = wireAt(world, w.wi);
-  if (!run || left <= 0) return;
+  if (!run || left <= 0 || e.dead) return; // 1.48.1 審查：死掉的不電
   const W = TTRAP.wire;
   e.wireT = (e.wireT ?? 0) + dt;
   if (e.wireT < W.zap) return;
@@ -93,11 +95,11 @@ export function trapBlast(world, x, y, radius) {
 function burst(world, k) {
   const B = TTRAP.barrel;
   k.n = 0;
-  spawnFire(world, k.x, k.y, { radius: B.radius, dur: B.dur, owner: -1, ownerName: '油桶', loud: true });
+  spawnFire(world, k.x, k.y, { radius: B.radius, dur: B.dur, owner: -1, ownerName: '油桶', loud: true, trap: true }); // 1.48.1 審查：trap：燒不到人、燒死的算砲塔打死的（掉東西）
   world.events.push({ type: 'txtrap', what: 2, k: TRAP_KINDS.indexOf('barrel'), by: -1, x: k.x, y: k.y });
 }
 
-const foe = (e) => e.horde && !e.dead && !e.despawn && !e.tpass && !e.tally;
+const foe = (e) => (e.horde || e.traid) && !e.dead && !e.despawn && !e.tpass && !e.tally; // 1.48.1 審查：人類敵人也會踩到
 
 // 每一步（房主、單人）：拒馬刺、擋；詭雷、油桶有殭屍靠近
 export function xtrapTick(world, dt) {
@@ -118,7 +120,7 @@ export function xtrapTick(world, dt) {
       }
       continue;
     }
-    const near = world.entities.filter((e) => foe(e) && Math.abs(e.x - k.x) <= R.r + 0.4 && Math.abs(e.y - k.y) <= R.r + 0.4 && Math.hypot(e.x - k.x, e.y - k.y) <= R.r + (e.radius ?? 0.3));
+    const near = world.entities.filter((e) => foe(e) && Math.abs(e.x - k.x) <= R.r + 0.4 && Math.abs(e.y - k.y) <= R.r + 0.4 && Math.hypot(e.x - k.x, e.y - k.y) <= R.r + (e.radius ?? 0.3) && lineClear(world.map, BULLETPROOF, k.x, k.y, e.x, e.y)); // 1.48.1 審查：隔著車廂的牆不算
     if (!near.length) continue;
     if (k.k === 'mine') {
       k.fuse = R.delay; // 喀一聲，等一下才爆

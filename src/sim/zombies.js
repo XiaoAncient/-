@@ -2217,7 +2217,7 @@ function tear(world, e, def, w, d, dt) {
   if (n > 0) {
     if (zm.train) {
       spikeTick(world, e, w, dt); // 1.27.0 窗外的尖刺護欄：拆窗戶的時候被刺到
-      if (zm.train) wireTick(world, e, w, dt); // 1.48.0 窗外的通電鐵網
+      if (!e.dead) wireTick(world, e, w, dt); // 1.48.0 窗外的通電鐵網（1.48.1 審查：尖刺護欄刺死了就不電）
       if (e.dead) return;
       winxTick(world, e, w, dt); // 1.32.0 窗戶的最後一級：電網、尖刺窗
       if (e.dead || e.zstunUntil > world.time) return;
@@ -2295,7 +2295,9 @@ function lureNear(world, e) {
       best = g;
     }
   }
+  const side = Math.sign(world.zm.windows[e.win]?.dy ?? 0);
   for (const L of world.zm.train?.lures ?? []) {
+    if (L.sy && side !== L.sy) continue; // 1.48.1 審查：北邊的誘餌只引北邊的窗（車頭前面的：都可以）
     const d = Math.hypot(L.x - e.x, L.y - e.y);
     if (d < TLURE.near && (!best || d < bd)) {
       bd = d;
@@ -2309,6 +2311,7 @@ function lureNear(world, e) {
 //   北邊、南邊挑那一點附近窗外的殭屍多的那一邊（一樣多：輪流）；車頭前面的：再往前。那一點是牆、房子：往回找空地
 function updateLure(world, k, dt) {
   const T = world.zm.train;
+  if (T.loot && !T.loot.horde) return; // 1.48.1 審查：搜刮的時候不響（屍潮來了才響）
   k.lureT = (k.lureT ?? TLURE.every - TLURE.first) + dt;
   const L = (T.lures ?? []).find((q) => q.id === k.id);
   if (L) {
@@ -2332,15 +2335,15 @@ function updateLure(world, k, dt) {
       if (!world.map.isSolid(Math.floor(x), Math.floor(y))) at = { x, y };
     }
     if (!at) return;
-    const n = world.entities.filter((e) => e.horde && !e.dead && !e.despawn && !e.zboss && (e.zstate === 'out' || e.zstate === 'tear') && Math.hypot(e.x - at.x, e.y - at.y) < TLURE.near).length + (i === (k.lureSide ?? 0) ? 0.5 : 0); // 一樣多：輪到的那一邊
+    const n = world.entities.filter((e) => e.horde && !e.dead && !e.despawn && !e.zboss && (e.zstate === 'out' || e.zstate === 'tear') && (sy === 0 || Math.sign(world.zm.windows[e.win]?.dy ?? 0) === sy) && Math.hypot(e.x - at.x, e.y - at.y) < TLURE.near).length + (i === (k.lureSide ?? 0) ? 0.5 : 0); // 一樣多：輪到的那一邊（1.48.1 審查：只算這一邊的窗）
     if (n > pn) {
       pn = n;
-      pick = { ...at, side: i };
+      pick = { ...at, side: i, sy };
     }
   });
   if (!pick) return;
   k.lureSide = sides.length > 1 ? 1 - pick.side : 0; // 下次一樣多的時候換另一邊
-  (T.lures ??= []).push({ id: k.id, x: pick.x, y: pick.y, until: world.time + TLURE.on, beep: world.time + 1 });
+  (T.lures ??= []).push({ id: k.id, x: pick.x, y: pick.y, sy: pick.sy, until: world.time + TLURE.on, beep: world.time + 1 });
   emitNoise(world, pick.x, pick.y, TLURE.noise, 'alarm', -1);
   world.events.push({ type: 'tlure', x: pick.x, y: pick.y, t: TLURE.on, hx: k.x, hy: k.y });
 }
