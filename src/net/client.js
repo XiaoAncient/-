@@ -1,5 +1,5 @@
 import { locoId, cleanFog, cleanUps, cleanBps } from '../data/trainmeta.js';
-import { TU_KINDS, TMOD, TAIM, TDROP, TBOLT } from '../data/train.js';
+import { TU_KINDS, TMOD, TAIM, TDROP, TBOLT, TRAP_KINDS } from '../data/train.js';
 import { setTide, MAPFX } from '../sim/trainmapfx.js';
 import { cleanStart, cleanLups, LOCO_UP_IDS, TDROP_KINDS, RAID_KINDS, TKINDS, TSPIKE, CABDOOR } from '../data/train.js';
 import { BOILER, DEPOT, boilerMax, CAR_IDS, WINX, TSPEC } from '../data/train.js';
@@ -611,6 +611,8 @@ function applyZombies(world, z) {
       setTide(world, Math.max(0, Math.min(MAPFX.tide.rows, int(z.tn[33][0], 0))));
       if (T.crane) T.crane.used = z.tn[33][1] === 1;
     }
+    if (Array.isArray(z.tn[34])) T.run.xtraps = z.tn[34].slice(0, 24).filter((k) => Array.isArray(k) && TRAP_KINDS[k[0]] && TRAP_KINDS[k[0]] !== 'wire').map((k) => ({ k: TRAP_KINDS[k[0]], x: num(k[1], 0) / 10, y: num(k[2], 0) / 10, n: Math.max(0, num(k[3], 0)) / 10 })); // 1.48.0 陷阱
+    if (Array.isArray(z.tn[35])) T.run.wires = z.tn[35].slice(0, 24).map((v) => Math.max(0, Math.min(99, int(v, 0)))); // 1.48.0 通電鐵網
     if (Array.isArray(z.tn[31])) T.brace = z.tn[31].slice(0, 32).map((v) => int(v, -1)).filter((v) => v >= 0); // 1.32.1 加固過的窗戶
     if (z.tn[29] !== undefined) T.run.cabDoor = (Math.max(0, Math.min(100, int(z.tn[29], 0))) / 100) * CABDOOR.hp; // 1.31.5 鍋爐房前面的安全門
     if (Array.isArray(z.tn[27])) T.run.spikes = z.tn[27].slice(0, 24).map((v) => (Math.max(0, Math.min(100, int(v, 0))) / 100) * TSPIKE.hp); // 1.27.0 尖刺護欄

@@ -2465,6 +2465,12 @@ function runAutotest() {
     if (world.zm?.train && params.has('tboiler')) world.zm.train.run.boiler = Number(params.get('tboiler')) || 0; // 0.96 鍋爐的血量（看血條）
     if (world.zm?.train && params.has('twinlv')) world.zm.train.run.winLv = Array(9).fill(Math.max(0, Math.min(2, Number(params.get('twinlv')) || 0))); // 0.97 窗戶都升到第幾級（看鐵網、鋼板）
     if (world.zm?.train && params.has('tturret')) placeTrainTurret(world, { lv: num('tturret', 1), hp: 1e9, ammo: 90, kind: params.get('tkind'), fuel: 999, mod: params.get('tmod'), aim: params.get('taim') }, num('tslot', 0)); // 1.46.0 tslot=4（車頭前面的）、tmod=eco|power、taim=tough|window // 1.26.0 tkind=shot（霰彈塔）、flame（火焰塔，燃料滿的）；1.27.0 lamp（探照燈）
+    // 1.48.0 txtraps=1：平車北邊的月台上放拒馬、詭雷、油桶，平車北邊的窗外裝通電鐵網（看陷阱的樣子）
+    if (world.zm?.train && params.get('txtraps') === '1') {
+      world.zm.train.run.xtraps = [{ k: 'cheval', x: 27.5, y: 17.5, n: 40 }, { k: 'mine', x: 30.5, y: 17.5, n: 1 }, { k: 'barrel', x: 33.5, y: 17.5, n: 1 }];
+      const wi = world.zm.windows.find((q) => q.dy < 0 && q.x >= 29)?.wi;
+      if (Number.isInteger(wi)) world.zm.train.run.wires = Object.assign(Array(wi + 1).fill(0), { [wi]: 24 });
+    }
     if (world.zm?.train && params.has('tshells')) world.zm.train.run.shells = num('tshells', 0); // 1.44.0 tshells=3：全隊的砲彈箱
     if (world.zm?.train && params.has('tlups')) world.zm.train.run.lups = cleanLups(params.get('tlups').split(',')); // 1.28.0 tlups=horn,vent：裝好的車頭升級（看駕駛室的汽笛、蒸汽）
     // 1.42.0 ttide=1：海港的站直接滿潮（看淹水的岸邊）

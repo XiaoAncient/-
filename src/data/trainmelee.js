@@ -66,6 +66,11 @@ export const RECIPES = [
   { id: 'train_armguard', car: 'work', need: { steel: 2, cloth: 1, mats: { tape: 2 } } },
   { id: 'tammo_box', name: '砲塔彈藥箱', car: 'work', team: { tammo: 1 }, need: { parts: 10, mats: { nail: 3, oil: 1 } } },
   { id: 'train_passguard', car: 'work', need: { cloth: 2, mats: { tape: 1 } } },
+  // 1.48.0 陷阱（sim/traintraps.js）
+  { id: 'train_wire', need: { parts: 6, mats: { battery: 1, chain: 1 } } },
+  { id: 'train_cheval', need: { wood: 3, mats: { spike: 2 } } },
+  { id: 'train_mine', need: { parts: 6, mats: { battery: 1, nail: 2, oil: 1 } } },
+  { id: 'train_barrel', need: { mats: { oil: 2, pipe: 1 } } },
 ];
 // 1.32.1 工具的數字（sim/traintools.js）
 //   trap 釘板陷阱：扎一下 dmg（Boss 乘 boss）、變慢 slow 秒（速度 ×slowMul）、踩 uses 次就壞、全隊最多放 max 個、離中心 reach 格內算踩到、同一隻 gap 秒扎一次

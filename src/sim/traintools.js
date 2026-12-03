@@ -12,6 +12,8 @@ import { PASS_TYPES } from '../data/trainpass.js';
 import { BOILER, TOP, CARS, boilerMax, layOf, trainLay } from '../data/train.js';
 import { dealDamage } from './combat.js';
 import { findInteractable } from './containers.js';
+import { TRAP_KINDS } from '../data/train.js';
+import { trapBlock, trapApply } from './traintraps.js'; // 1.48.0 陷阱（通電鐵網、拒馬、詭雷、油桶）
 
 const say = (world, p, text) => world.events.push({ type: 'notice', id: p.id, text });
 
@@ -53,6 +55,7 @@ export function toolBlock(world, p, id) {
   if (!t) return null;
   if (!T) return '只有火車模式用得到';
   if (t.tool === 'armguard') return '放在背包裡就有效（不用點）';
+  if (TRAP_KINDS.includes(t.tool)) return trapBlock(world, p, t.tool); // 1.48.0
   if (t.tool === 'trap') {
     if ((T.run.ntraps?.length ?? 0) >= TTOOL.trap.max) return `釘板陷阱最多放 ${TTOOL.trap.max} 個（先等舊的踩壞）`;
     if (world.map.isSolid(Math.floor(p.x), Math.floor(p.y))) return '這裡放不了';
@@ -87,6 +90,7 @@ export function applyTool(world, p, id) {
     if (why) say(world, p, why);
     return false;
   }
+  if (TRAP_KINDS.includes(t.tool)) return trapApply(world, p, t.tool); // 1.48.0
   if (t.tool === 'trap') {
     T.run.ntraps = [...(T.run.ntraps ?? []), { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, n: TTOOL.trap.uses }];
     world.events.push({ type: 'ttool', what: 0, by: p.id, x: p.x, y: p.y });

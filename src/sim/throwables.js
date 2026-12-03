@@ -10,6 +10,7 @@ import { consumeOne } from './inventory.js';
 import { say } from './voice.js';
 import { glassNear } from './glass.js';
 import { ammoCarBlast } from './trainammo.js';
+import { trapBlast } from './traintraps.js';
 
 // 投擲物（純邏輯）：破片手榴彈、煙霧彈、閃光彈、汽油彈。
 //   丟出去會飛向滑鼠的位置（最遠 THROW_RANGE 格），碰到牆、樹、關著的門就停下來；
@@ -169,6 +170,7 @@ function explode(world, g, b, def) {
   if (world.zm?.train && !g.energy) carAlarmBlast(world, g.x, g.y, b.radius ?? 4); // 1.42.0 炸到路邊停的車：汽車警報（1.42.1 審查：照這一顆的爆炸範圍；霧光槍不算）
   emitNoise(world, g.x, g.y, b.noise, g.energy ? 'impact' : 'explosion', g.owner);
   world.events.push({ type: g.energy ? 'zap' : 'explode', x: g.x, y: g.y, radius: b.radius });
+  if (world.zm?.train && !g.energy) trapBlast(world, g.x, g.y, b.radius ?? 3); // 1.48.0 炸到詭雷（跟著爆）、油桶（破掉）
   if (world.zm?.train && !g.energy && !g.turret) ammoCarBlast(world, g.x, g.y); // 1.32.0 炸到彈藥車廂：連環爆（1.44.0 自己的榴彈塔、迫擊砲不會）
   // 丟的人可能已經死了、離開了：一樣算他的
   const source = world.byId.get(g.owner) ?? { id: g.owner, kind: g.ownerKind ?? 'player', name: g.ownerName || '玩家', x: g.x, y: g.y };

@@ -15,7 +15,7 @@ import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS, FLAME } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS, TSHELL_KINDS, TNAIL, TMOD, TAIM, TSUPPORT, TLURE, TRACK } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS, TSHELL_KINDS, TNAIL, TMOD, TAIM, TSUPPORT, TLURE, TRACK, TRAP_KINDS, TTRAP } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
 import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
@@ -589,6 +589,11 @@ export class Hud {
     else if (ev.type === 'treward') this.toast(ev.supply ? `補給站：燃料 +${ev.fuel}、木板 +${ev.wood}` : `全隊：燃料 +${ev.fuel}、木板 +${ev.wood}${ev.parts ? `、零件 +${ev.parts}` : ''}${ev.tammo ? `、砲塔彈藥 +${ev.tammo} 箱` : ''}${ev.shells ? `、砲彈 +${ev.shells} 箱` : ''}${ev.mats ? `、材料 +${ev.mats}` : ''}${ev.noCard ? '' : '；每個人選一個獎勵'}`, '#9ad08a', 3); // 1.12.0 一般的戰鬥站：只拿全隊的（選卡在到站的時候）
     else if (ev.type === 'tleg') this.toast(ev.fight ? '撐過這段路了！按 M 選一個獎勵（打完這一波再選也可以）' : '撐過這段路了！每個人選一個獎勵', '#9ad08a', 3.5); // 1.12.0
     else if (ev.type === 'tturretOff') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}把砲塔${ev.on ? `換成：${TAIM.names[TAIM.kinds[ev.a]] ?? '自動'}` : '關掉了：不開火（省子彈）'}`, ev.on ? '#9ad08a' : '#f0c070', 2.5); // 1.12.0 B 開關；1.46.0 攻擊目標
+    else if (ev.type === 'txtrap' && (ev.what === 0 ? ev.by === p.id : ev.what === 1 && Math.hypot(ev.x - p.x, ev.y - p.y) < 25)) { // 1.48.0 陷阱：放好了（自己）、壞了（附近）
+      const k = TRAP_KINDS[ev.k];
+      const what = { wire: '殭屍拆這扇窗的時候會被電', cheval: '殭屍擠過去很慢、一直被刺', mine: '殭屍靠近就爆（炸不到人）', barrel: '殭屍撞倒、被炸到就燒起來（燒不到人）' }[k];
+      if (k) this.toast(ev.what === 0 ? `放好了：${TTRAP[k].name}（${what}）` : `${TTRAP[k].name}壞了`, ev.what === 0 ? '#9ad08a' : '#f0c070', 2.5);
+    }
     else if (ev.type === 'tlure' && world.zm?.train && Math.hypot(ev.hx - p.x, ev.hy - p.y) < 30 && (this.lureToastT ?? 0) < performance.now()) { // 1.47.0 誘餌喇叭（30 秒說一次）
       this.lureToastT = performance.now() + 30000;
       this.toast('誘餌喇叭響了：附近窗外的殭屍被引到車外', '#f0c070', 2);

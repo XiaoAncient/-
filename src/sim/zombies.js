@@ -28,6 +28,7 @@ import { moveCircle } from './collision.js';
 import { followPath, turnToward } from './ai.js';
 import { findInteractable, dropToGround } from './containers.js';
 import { spawnFire, turretBlast } from './throwables.js';
+import { xtrapTick, wireTick } from './traintraps.js';
 import { weaponStats, PAP, papLevel, papOf } from './stats.js';
 import { otRoll, startOvertime, updateOvertime, otBoss, otStaff, otLeap, otLeapStart, otLanded, otEvent, otEnd, otBossHp, otPoints, lampOff } from './overtime.js';
 import { OT, OT_TRAIN } from '../data/overtime.js';
@@ -1134,6 +1135,7 @@ function tick(world, dt) {
   if (zm.train) trainDeposit(world); // 0.79 火車模式：煤袋、一捆木板走進車廂就放下
   if (zm.train) cabDoorTick(world); // 1.31.5 鍋爐房前面的安全門：人靠近自己開、走開自己關
   if (zm.train) trapTick(world); // 1.32.1 殭屍踩到釘板陷阱
+  if (zm.train) xtrapTick(world, dt); // 1.48.0 拒馬、詭雷、油桶
   if (world.players.every((p) => p.dead || p.result)) {
     // 0.77 火車模式：打完之後只剩死掉的人：不算全滅，照樣投票、開車（下一站醒來）。0.78：開車的路上全死了就是全滅
     // 0.85 搜刮站全部死掉也是全滅（火車要等活著的人上車）
@@ -2215,6 +2217,7 @@ function tear(world, e, def, w, d, dt) {
   if (n > 0) {
     if (zm.train) {
       spikeTick(world, e, w, dt); // 1.27.0 窗外的尖刺護欄：拆窗戶的時候被刺到
+      if (zm.train) wireTick(world, e, w, dt); // 1.48.0 窗外的通電鐵網
       if (e.dead) return;
       winxTick(world, e, w, dt); // 1.32.0 窗戶的最後一級：電網、尖刺窗
       if (e.dead || e.zstunUntil > world.time) return;

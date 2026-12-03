@@ -5,7 +5,7 @@ import { VIEW_W, VIEW_H, TILE, VISION, CAMERA, LIGHT } from '../config.js';
 import { carries } from '../sim/inventory.js';
 import { B, OPAQUE, OPAQUE_NO_BUSH, CONTAINER_KIND, isStructure, BULLETPROOF, boardsAt } from '../sim/tiles.js';
 import { buildTrainArt, CHIMNEY, prewarmDriveGround, spikeSprite } from './trainart.js';
-import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup, TGUN_KINDS, turretSpots, TSUPPORT } from '../data/train.js';
+import { NIGHT, BOILER, CABDOOR, trainDoors, boilerMax, layOf, nightView, tunnelView, DRIVE_SECS, TOP as TOP_ROW, TLAMP, TSPIKE, hasLup, TGUN_KINDS, turretSpots, TSUPPORT, TTRAP } from '../data/train.js';
 import { cabTools } from '../sim/trainloco.js';
 import { lootBoxes, boxLooksEmpty } from '../sim/trainloot.js';
 import { trainSpeed, inTunnel, driveMid } from '../sim/traindrive.js';
@@ -630,6 +630,7 @@ export class Renderer {
     if (world.zm?.train) this.drawCabDoor(ox, oy); // 1.31.5 鍋爐房前面的安全門
     if (world.zm?.train) this.drawBraces(ox, oy); // 1.32.1 臨時加固板
     if (world.zm?.train) this.drawNailTraps(ox, oy); // 1.32.1 釘板陷阱
+    if (world.zm?.train) this.drawXTraps(ox, oy); // 1.48.0 拒馬、詭雷、油桶、窗外的通電鐵網
     if (world.zm?.train?.lootMap) this.drawMapFx(ox, oy, world); // 1.42.0 漲潮、吊車、汽車警報
     if (world.zm?.train) this.drawCabTools(ox, oy); // 1.28.0 駕駛室的汽笛拉繩、蒸汽閥門
     if (world.zm?.train?.lootMap && ((world.player?.tfin ?? 0) & 4)) this.drawEmptyBoxes(ox, oy, false); // 1.16.0 眼尖：空的箱子變暗（叉畫在黑暗上面）
@@ -2480,6 +2481,90 @@ export class Renderer {
   }
 
   // 1.32.1 釘板陷阱（sim/traintools.js）：一塊木板上釘滿長釘；踩過的釘子沾血
+  // 1.48.0 陷阱：拒馬（交叉的木頭、道釘）、詭雷（綠罐子、閃紅燈、兩條絆線）、油桶（紅色鐵桶）；窗外的通電鐵網（尖刺護欄再外面一點：鐵絲網＋偶爾的電光）
+  drawXTraps(ox, oy) {
+    const T = this.world.zm.train;
+    const ctx = this.ctx;
+    for (const k of T.run?.xtraps ?? []) {
+      const x = Math.round(k.x * TILE - ox);
+      const y = Math.round(k.y * TILE - oy);
+      if (x < -16 || y < -16 || x > VIEW_W + 16 || y > VIEW_H + 16) continue;
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(x - 6, y + 2, 13, 4);
+      if (k.k === 'cheval') {
+        ctx.strokeStyle = '#6a4c2c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (const dx of [-4, 0, 4]) {
+          ctx.moveTo(x + dx - 3, y - 4);
+          ctx.lineTo(x + dx + 3, y + 3);
+          ctx.moveTo(x + dx + 3, y - 4);
+          ctx.lineTo(x + dx - 3, y + 3);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#86603a';
+        ctx.fillRect(x - 8, y - 1, 16, 1.5);
+        ctx.fillStyle = k.n < TTRAP.cheval.n / 2 ? '#9a2018' : '#d8dce0'; // 道釘的尖（刺過很多：沾血）
+        for (const dx of [-7, -3, 1, 5]) ctx.fillRect(x + dx, y - 5, 1, 1.5);
+      } else if (k.k === 'mine') {
+        ctx.strokeStyle = 'rgba(210,200,160,0.7)'; // 絆線
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(x - 8, y + 1);
+        ctx.lineTo(x + 8, y + 1);
+        ctx.stroke();
+        ctx.fillStyle = '#4b5a34';
+        ctx.fillRect(x - 3, y - 3, 6, 6);
+        ctx.fillStyle = '#5e6e44';
+        ctx.fillRect(x - 3, y - 3, 6, 1);
+        ctx.fillStyle = (this.frame >> 4) % 3 === 0 ? '#ff5a3a' : '#6a1a12';
+        ctx.fillRect(x - 0.5, y - 2, 1.5, 1.5);
+      } else if (k.k === 'barrel') {
+        ctx.fillStyle = '#a83a2a';
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = '#e8c84a';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5, 0, TAU);
+        ctx.stroke();
+        ctx.fillStyle = '#3a1a12';
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+      }
+    }
+    const wires = T.run?.wires;
+    if (!wires?.some((v) => v > 0)) return;
+    for (const w of this.world.zm.windows) {
+      if (!(wires[w.wi] > 0)) continue;
+      const cx = (w.x + 0.5 + w.dx * 1.35) * TILE - ox; // 窗外 1.35 格（尖刺護欄在 1 格左右：兩個疊得開）
+      const cy = (w.y + 0.5 + w.dy * 1.35) * TILE - oy;
+      const along = w.dy !== 0; // 窗戶在上下：鐵絲網橫的
+      ctx.strokeStyle = 'rgba(170,176,186,0.85)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      for (let i = -2; i <= 2; i++) {
+        const o = i * 3;
+        if (along) {
+          ctx.moveTo(cx - 8, cy + o * 0.4);
+          ctx.lineTo(cx + 8, cy + o * 0.4);
+        } else {
+          ctx.moveTo(cx + o * 0.4, cy - 8);
+          ctx.lineTo(cx + o * 0.4, cy + 8);
+        }
+      }
+      ctx.stroke();
+      if ((this.frame + w.wi * 7) % 40 < 3) { // 偶爾一道電光
+        ctx.strokeStyle = 'rgba(150,220,255,0.9)';
+        ctx.beginPath();
+        ctx.moveTo(cx - (along ? 7 : 0), cy - (along ? 0 : 7));
+        ctx.lineTo(cx + (along ? -1 : 2), cy + (along ? 2 : -1));
+        ctx.lineTo(cx + (along ? 7 : 0), cy + (along ? 0 : 7));
+        ctx.stroke();
+      }
+    }
+  }
+
   drawNailTraps(ox, oy) {
     const list = this.world.zm.train.run?.ntraps;
     if (!list?.length) return;

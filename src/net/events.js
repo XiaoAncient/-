@@ -79,7 +79,8 @@ const S = {
   tcrane: { x: 'pos', y: 'pos', t: 'n', by: 'id' }, // 1.42.0 開吊車（t 秒後砸下來）
   tcranedrop: { x: 'pos', y: 'pos' }, // 1.42.0 吊車的貨櫃砸下來了
   tman: { id: 'id', on: 'bool', x: 'pos', y: 'pos' },
-  tlure: { x: 'pos', y: 'pos', t: 'n', hx: 'pos', hy: 'pos' }, // 1.47.0 誘餌喇叭響了：(x, y) 是誘餌的那一點，t 秒；(hx, hy) 是喇叭 // 1.45.0 坐上、離開手動機槍座
+  tlure: { x: 'pos', y: 'pos', t: 'n', hx: 'pos', hy: 'pos' },
+  txtrap: { what: 'n', k: 'n', by: 'id', x: 'pos', y: 'pos' }, // 1.48.0 陷阱：what 0 放好、1 壞了、2 爆了／破了、3 詭雷喀一聲；k：TRAP_KINDS 的第幾種 // 1.47.0 誘餌喇叭響了：(x, y) 是誘餌的那一點，t 秒；(hx, hy) 是喇叭 // 1.45.0 坐上、離開手動機槍座
   tmortar: { x: 'pos', y: 'pos', t: 'n', r: 'n' }, // 1.44.0 迫擊砲的砲彈 t 秒後落在這裡（r：爆炸範圍）
   ttide: { up: 'bool' }, // 1.42.0 漲潮、退潮
   tpsay: { id: 'id', pt: 'ptype', line: 'n', v: 'n', x: 'pos', y: 'pos' }, // 1.38.0 乘客說話（字在 data/trainpass.js：只送哪一種話、第幾句）

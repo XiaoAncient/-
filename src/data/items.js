@@ -456,6 +456,11 @@ export const TTOOLS = {
   train_brace: { name: '臨時加固板', tool: 'brace', rarity: 'common', stack: 2, use: 2, icon: 'brace', noPool: true, zombieOnly: true, value: 10, desc: '一片鐵板和幾根長釘。火車模式：對著一扇窗（車廂裡面）在背包點一下釘上去，殭屍拆這扇窗的木板要兩倍時間，撐到離開這一站。' },
   train_patch: { name: '鍋爐修補片', tool: 'patch', rarity: 'common', stack: 3, use: 1.5, icon: 'patch', noPool: true, zombieOnly: true, value: 10, desc: '鐵片和一圈鐵絲。火車模式：站在鍋爐旁邊在背包點一下，鍋爐馬上 +60（不用一直按住 E）。' },
   train_passguard: { name: '乘客的防咬護具', tool: 'passguard', rarity: 'uncommon', stack: 2, use: 1.5, icon: 'passguard', noPool: true, zombieOnly: true, value: 10, desc: '厚布和膠帶纏成的護臂、護頸。火車模式：站在車上的乘客旁邊在背包點一下幫他穿上，他被殭屍咬只扣一半（穿到他下車）。工作台要有工作車廂才做得出來。' },
+  // 1.48.0 陷阱（sim/traintraps.js）
+  train_wire: { name: '通電鐵網', tool: 'wire', rarity: 'uncommon', stack: 2, use: 2, icon: 'wire', noPool: true, zombieOnly: true, value: 10, desc: '一捲鐵絲網接著電池。火車模式：對著一扇窗（車廂裡面）在背包點一下裝在窗外，正在拆這扇窗的殭屍每 1.5 秒被電一下、停一下（電 24 下就壞；浸水屍電兩倍、掛發電車廂更痛）。跟著火車走。工作台做的。' },
+  train_cheval: { name: '拒馬', tool: 'cheval', rarity: 'common', stack: 2, use: 1.5, icon: 'cheval', noPool: true, zombieOnly: true, value: 10, desc: '木頭交叉釘成、綁著道釘的架子。火車模式：在背包點一下放在腳下，殭屍擠過去走得很慢、一直被刺（擠久了就壞）。車上的跟著火車走。工作台做的。' },
+  train_mine: { name: '詭雷', tool: 'mine', rarity: 'uncommon', stack: 2, use: 1.2, icon: 'mine', noPool: true, zombieOnly: true, value: 10, desc: '絆線、電池和一罐釘子火藥。火車模式：在背包點一下放在腳下，殭屍靠近就爆（炸不到人；被炸到也會跟著爆）。工作台做的。' },
+  train_barrel: { name: '油桶', tool: 'barrel', rarity: 'common', stack: 1, use: 1, icon: 'barrel', noPool: true, zombieOnly: true, value: 10, desc: '裝滿油的鐵桶。火車模式：在背包點一下放在腳下，殭屍撞倒、被炸到就破，地上燒一大片火 10 秒（燒不到人）。工作台做的。' },
   train_armguard: { name: '鐵皮護臂', tool: 'armguard', rarity: 'uncommon', stack: 1, icon: 'armguard', noPool: true, zombieOnly: true, value: 10, desc: '鐵皮綁在前臂上。火車模式：放在背包裡就有效（不用點），被殭屍咬、抓少扣兩成（帶幾個都一樣）。工作台要有工作車廂才做得出來。' },
 };
 

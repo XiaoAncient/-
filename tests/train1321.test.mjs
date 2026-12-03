@@ -52,7 +52,7 @@ function use(w, p, id) {
 
 test('配方：9 樣加在縫口袋後面（之前的編號不變）；工作車廂的 4 樣沒掛工作車廂做不出來', () => {
   const ids = ['train_nailtrap', 'train_brace', 'train_patch', 'throw_noise', 'coal_brick', 'throw_pipebomb', 'train_armguard', 'tammo_box', 'train_passguard'];
-  assert.deepEqual(RECIPES.slice(15).map((r) => r.id), ids);
+  assert.deepEqual(RECIPES.slice(15, 24).map((r) => r.id), ids); // 1.48.0 後面多了四種陷阱（編號照舊不變）
   assert.equal(RECIPES[14].id, 'sew_pocket');
   const w = trainWorld();
   for (const id of ids) {

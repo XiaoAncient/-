@@ -425,6 +425,18 @@ export const TLURE = { every: 20, on: 6, first: 3, dist: 6, near: 14, noise: 40 
 // 1.47.0 彈藥架（佔砲塔座）：near 格內的砲塔打完一箱自己裝下一箱（跟 Lv5 一樣，從全隊的砲塔彈藥箱、砲彈箱拿）；
 //   站在旁邊按 E 拿手上那把槍的子彈（跟彈藥車廂的彈藥架一樣，每一站每個人一次，兩個彈藥架算一次）
 export const TRACK = { near: 8 };
+// 1.48.0 陷阱（工作台做的工具，sim/traintraps.js）。連線送的是 TRAP_KINDS 的第幾種
+//   wire 通電鐵網（裝在窗外）：拆這扇窗的殭屍每 zap 秒電一下（dmg，Boss × boss；停 stun 秒），電 uses 下就壞
+//   cheval 拒馬：r 格內的殭屍走得很慢（× slowMul，Boss × bossSlow），每 every 秒刺一下（每秒 dps）；耐久 n（一隻殭屍擠一秒扣 1）
+//   mine 詭雷：殭屍靠近 r 格，delay 秒後爆（範圍 radius、中心 dmg；不炸人）　barrel 油桶：殭屍撞到、被炸到就破，地上 radius 格的火燒 dur 秒
+//   max：全隊最多放幾個（車外、車上一起算）
+export const TRAP_KINDS = ['wire', 'cheval', 'mine', 'barrel'];
+export const TTRAP = {
+  wire: { name: '通電鐵網', zap: 1.5, dmg: 30, stun: 0.6, boss: 0.5, uses: 24 },
+  cheval: { name: '拒馬', max: 6, n: 40, r: 0.9, slowMul: 0.3, bossSlow: 0.7, dps: 14, every: 0.5, boss: 0.5 },
+  mine: { name: '詭雷', max: 6, n: 1, r: 0.9, delay: 0.35, radius: 3, dmg: 220, boss: 0.5 },
+  barrel: { name: '油桶', max: 4, n: 1, r: 0.8, radius: 2.6, dur: 10 },
+};
 // 1.44.0 砲彈箱（榴彈塔、迫擊砲的彈藥；跟砲塔彈藥箱分開，全隊的 run.shells）：一箱 box 顆，砲塔裡最多 cap 顆
 //   哪裡拿（企劃書）：搜刮站、車站的箱子（工具箱、武器箱、貨物箱）、守住一站 win 的機率一箱、精英站 elite 箱、商人（25 零件）、殭屍偶爾掉
 //   這一趟沒有榴彈塔、迫擊砲的藍圖：都不會出現（shellsOn）
