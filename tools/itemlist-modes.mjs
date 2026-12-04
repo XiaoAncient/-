@@ -289,7 +289,7 @@ export function buildTrain() {
   L.push(table(['車廂', '機率', '內容'], REWARD_STAGE.map(([k, w]) => [REWARD_STAGE_INFO[k].name, pct(w / stTotal), k === 'ammo' ? `${REWARD_STAGE_INFO[k].text}（9mm ${REWARD_AMMO} 發，照拿著的槍換算）` : REWARD_STAGE_INFO[k].text])));
 
   h2('打死殭屍掉的');
-  L.push(`自己打死的、砲塔打死的都會掉（Boss 叫出來的不掉）；每一種分開擲，一隻可能掉好幾種。掉在死掉的地方（死在窗外的掉在窗戶裡面），走過去就撿到，${TDROP.life} 秒沒撿就不見（地上最多 ${TDROP.max} 個）。零件、木板、材料、砲塔彈藥箱是全隊的；布、繃帶進撿的人的背包。`);
+  L.push(`自己打死的、砲塔打死的、乘客和盟友打死的（1.48.3）都會掉（Boss 叫出來的不掉）；每一種分開擲，一隻可能掉好幾種。掉在死掉的地方（死在窗外的掉在窗戶裡面），走過去就撿到，${TDROP.life} 秒沒撿就不見（地上最多 ${TDROP.max} 個）。零件、木板、材料、砲塔彈藥箱是全隊的；布、繃帶進撿的人的背包。`);
   L.push('');
   L.push(table(['掉什麼', '機率', '幾個'], TDROP.table.map(([k, c, [a, b]]) => [TDROP_NAMES[`t${k}`] ?? k, pct1(c), a === b ? a : `${a}～${b}`])));
 

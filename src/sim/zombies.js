@@ -1436,7 +1436,8 @@ function scoreEvents(world, ev0) {
       }
       const by = world.byId.get(ev.by);
       const mine = by?.kind === 'player';
-      if (!mine && !(world.zm.train && ev.tur)) continue; // 1.13.2 使用者：火車模式砲塔（大家的）打死的也掉東西（不算誰的擊殺）
+      const helper = Boolean(world.zm.train && (by?.tpass || by?.tally)); // 1.48.3 使用者：乘客（獵人、退伍軍人、警察…）、盟友打死的也照常掉東西（跟砲塔一樣，不算誰的擊殺）
+      if (!mine && !(world.zm.train && ev.tur) && !helper) continue; // 1.13.2 使用者：火車模式砲塔（大家的）打死的也掉東西（不算誰的擊殺）
       if (mine) by.zkills = (by.zkills ?? 0) + 1;
       if (world.zm.train) {
         if (mine) talentKill(by); // 1.16.0 天賦的最終升級「越打越有力」：體力回一成
