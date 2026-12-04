@@ -39,6 +39,14 @@ import { hasLoco, locoId, cleanLocos, cleanFog, cleanBps } from '../data/trainme
 import { TU_KINDS, TMOD, TAIM, TDROP, TBOLT, TRAP_KINDS } from '../data/train.js';
 import { cleanStart, startCost } from '../data/train.js';
 
+// 1.48.2 全面審查：身上的東西（失蹤的保險用）、這一局結束時他的結果（'x' 撤離、'd' 死了／失蹤、'' 還在）
+function carried(p) {
+  return [...(p.weapons ?? []), p.melee, p.armor, p.helmet, p.backpack, ...(p.inv ?? [])].filter(Boolean);
+}
+function endRes(p) {
+  return p?.result?.extracted ? 'x' : p?.dead || p?.result ? 'd' : '';
+}
+
 const ZSTATES = ['pre', 'active', 'break', 'over', 'calm']; // calm：火車模式（0.77）打完了、休息站、補給站
 const RESET_COOLDOWN = 30; // 同一張地圖重置時間之後，幾秒內不能再重置
 const ZOMBIE_MAX_PLAYERS = 4; // 殭屍模式最多 4 個人
@@ -75,7 +83,7 @@ const EVENT_RADIUS = { say: 26, zap: 30, zblast: 30, zchain: 40, throw: 12, land
 const ID_EVENTS = new Set(['tbed', 'tammoRack', 'tmcharged', 'tmtired', 'tmlost', 'tcraft', 'taffix', 'tbench', 'hsMask', 'hsEscort', 'hsWarn', 'hsCamCall', 'hsBag', 'hsUse', 'hsAmmo', 'zpts', 'zgun', 'zbuy', 'zperk', 'zammo', 'zpap', 'notice', 'reveal', 'pickup', 'equip', 'moved', 'useStart', 'healed', 'bleedStart', 'bleedStop', 'stimEnd', 'dryfire', 'repaired', 'extracted', 'alerted', 'reloaded', 'fracture', 'boneFixed', 'blinded', 'burnStart', 'extinguish']);
 const ALL_DROPS = [...DROP_KINDS, ...TDROP_KINDS]; // 1.12.0 地上的掉落：殭屍模式的、火車模式的（連線送第幾個）
 const DROP_SEND = TDROP.max + TBOLT.max; // 1.46.1 審查：弩砲的箭另外算（不擠掉零件、砲塔彈藥箱）
-const GLOBAL_EVENTS = new Set(['txtrap', 'tlure', 'tmodpick', 'tman', 'tmortar', 'tcrane', 'tcranedrop', 'ttide', 'tquarrel', 'tquarrelEnd', 'tallyhelp', 'tallybye', 'taff', 'tgift', 'tprank', 'ttroubleoff', 'tsteal', 'tnurse', 'tcarNew', 'tswap', 'tpassGone', 'traid', 'traidGone', 'tleg', 'tturretOff', 'tdev', 'tdevc', 'tdevfx', 'troof', 'trwd', 'tlup', 'tswitch', 'tseg', 'tpay', 'tdepot', 'tcar', 'twinup', 'twinbr', 'twinx', 'ttspec', 'tammoBoom', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tsell', 'tplan', 'tspike', 'tspikeBreak', 'tcabdoor', 'ttool', 'thorn', 'tvent', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
+const GLOBAL_EVENTS = new Set(['powerOn', 'txtrap', 'tlure', 'tmodpick', 'tman', 'tmortar', 'tcrane', 'tcranedrop', 'ttide', 'tquarrel', 'tquarrelEnd', 'tallyhelp', 'tallybye', 'taff', 'tgift', 'tprank', 'ttroubleoff', 'tsteal', 'tnurse', 'tcarNew', 'tswap', 'tpassGone', 'traid', 'traidGone', 'tleg', 'tturretOff', 'tdev', 'tdevc', 'tdevfx', 'troof', 'trwd', 'tlup', 'tswitch', 'tseg', 'tpay', 'tdepot', 'tcar', 'twinup', 'twinbr', 'twinx', 'ttspec', 'tammoBoom', 'tboilup', 'tboiler', 'tboom', 'tfix', 'tmile', 'tvoteopen', 'tpassgo', 'tpasswait', 'tpasson', 'tpassoff', 'tpassdie', 'tpasslost', 'tpassheal', 'tintro', 'tscavenge', 'talarm', 'tlootgo', 'thorde', 'tevent', 'tbuy', 'tsell', 'tplan', 'tspike', 'tspikeBreak', 'tcabdoor', 'ttool', 'thorn', 'tvent', 'tvoted', 'treward', 'tpick', 'tgear', 'tfuelOut', 'twhistle', 'tdeposit', 'tleft', 'tbuild', 'tturretDry', 'hsOpDown', 'hsPick', 'hsLocker', 'hsFile', 'hsTrade', 'hsPager', 'hsPagerOk', 'hsCamDead', 'hsLoop', 'hsCode', 'hsAlarm', 'hsPhase', 'hsSecure', 'hsOpen', 'hsCard', 'hsCardDoor', 'hsBack', 'hsOver', 'hsJam', 'hsDrill', 'hsFix', 'hsDep', 'zpowerOff', 'extractOpen', 'extractClose', 'join', 'leave', 'downed', 'revived', 'zround', 'zroundEnd', 'zover', 'zdoor', 'zrespawn', 'zpower', 'zpickup', 'zgrab', 'zhook', 'zboss', 'zbossDown', 'ztrap', 'zotCast', 'zotLamp', 'zotRehire', 'zotEnd', 'zotCall']); // z…：殭屍模式（回合、開門、重來）大家都要知道 // 倒地、扶起：只有合作模式有，隊友都要知道
 const POS_EVENTS = new Set(['tcaralarm', 'tclimb', 'tpsay', 'tloot', 'twinzap', 'zacidw', 'tpasscry', 'tpasshurt', 'tmswing', 'tmend', 'tmhit', 'tmwhiff', 'tmshove', 'tmpush', 'tmslam', 'tmburst', 'hsBody', 'hsDump', 'hsSubdue', 'hsTaseW', 'hsTase', 'hsCloak', 'hsKick', 'hsShield', 'hsTie', 'hsScream', 'hsSmash', 'hsGlass', 'hsSentry', 'hsThrow', 'hsDodge', 'hsEcm', 'hit', 'armorBreak', 'death', 'slash', 'swing', 'bulletEnd', 'generatorStart', 'lunge', 'bite', 'throw', 'land', 'smoke', 'charge', 'stun', 'barrierBreak', 'ignite', 'zboard', 'zbox', 'zdrop', 'zspit', 'zacid', 'zscream', 'zdog', 'zap', 'zblast', 'zchain', 'zleap', 'zturret', 'zturretEnd', 'zturretHit', 'zturretBreak', 'zturretFix', 'zturretUp', 'zvest', 'inject', 'zfuelOut', 'zflame', 'zhookW', 'zhookFly', 'zretreat', 'zjump', 'zsummon', 'zsplit', 'zslamW', 'zslam', 'zvanish', 'say', 'zotHit', 'zotPie', 'zotFine', 'tkick', 'tdebris', 'tsmash', 'troofDrop', 'tsplash']);
 
 export class GameHost {
@@ -378,13 +386,15 @@ export class GameHost {
   }
 
   // 保險：他死了的話，把屍體上還在、他保了險的東西收走，回傳記號（被別人撿走的不在屍體上，就回不來）。只算一次
+  //   1.48.2 全面審查：失蹤的只算還在他身上的（之前全部送回來：先丟給隊友再等時間到，會變成兩份）
   claimInsurance(sess) {
     const p = this.world.byId.get(sess.id) ?? sess.player;
     const back = [];
     if (!p || !p.dead || !sess.insTokens || !sess.insTokens.size) return back;
     const c = this.world.containers.find((k) => k.kind === 'corpse' && k.entityId === sess.id);
-    if (p.corpse === undefined) back.push(...sess.insTokens); // 失蹤（時間到）：沒有屍體，別人拿不走，全部送回來（和單人一樣）
-    else if (c) {
+    if (p.corpse === undefined) {
+      for (const it of carried(p)) if (it.ins && sess.insTokens.has(it.ins)) back.push(it.ins); // 失蹤（時間到）：沒有屍體，身上的跟著消失
+    } else if (c) {
       for (let i = c.items.length - 1; i >= 0; i--) {
         const it = c.items[i];
         if (!it || !it.ins || !sess.insTokens.has(it.ins)) continue;
@@ -730,7 +740,7 @@ export class GameHost {
     if (world.time >= endAt + NEXT_RAID_DELAY) {
       for (const s of [...this.sessions]) {
         if (s.stage !== 'play') continue;
-        this.sendTo(s, { t: 'end', reason: 'raid', ins: this.claimInsurance(s) });
+        this.sendTo(s, { t: 'end', reason: 'raid', ins: this.claimInsurance(s), res: endRes(s.player) }); // 1.48.2 res：這一局他是撤離了、還是死了／失蹤（快照卡住沒收到的時候照這個算）
         this.disconnect(s);
         s.close();
       }

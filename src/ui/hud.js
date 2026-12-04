@@ -674,7 +674,7 @@ export class Hud {
     else if (ev.type === 'zboss' && ENEMIES[ev.kind]) this.toast(`${bossLabel(ev.kind)} 出現了：${ENEMIES[ev.kind].name}！`, '#ff4a3a', 3.5);
     else if (ev.type === 'zbossDown' && ENEMIES[ev.kind]) {
       const team = ENEMIES[ev.kind].zboss !== 'mini' ? BOSS.team : 0; // 大 Boss：每個人都有
-      const mine = (ev.by === p.id ? BOSS.kill : 0) + team;
+      const mine = world.zm?.train ? 0 : (ev.by === p.id ? BOSS.kill : 0) + team; // 1.48.2 全面審查：火車模式沒有分數
       this.toast(`打倒了${ENEMIES[ev.kind].name}！${mine ? `（+${mine}）` : ''}`, '#ffd24a', 3.5);
     } else if (ev.type === 'zsplit') this.toast('縫合怪裂開了！3 隻碎塊全部打死才算', '#ff8a5a', 2.5);
     else if (ev.type === 'ztrap' && ev.on && TRAPS[ev.i]) this.toast(`${TRAP_NAME[TRAPS[ev.i].kind]}開了（${TRAP.dur} 秒）`, '#e8c84a', 2);

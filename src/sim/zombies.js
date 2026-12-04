@@ -549,6 +549,7 @@ function trainBoss(world, type) {
   const hp = trainBossHp(world, def.ot ? OT_TRAIN.boss : def.zboss === 'big' ? ELITE.endHpMul : ELITE.hpMul); // 1.2.0 霧濃度 3 級起血多兩成；1.24.0 AI wang
   Object.assign(e, { zboss: def.zboss, hp, maxHp: hp, lastHp: hp, dmg: def.attack.damage, groanT: 2 });
   if (def.ot) Object.assign(e, { ot: true, otGuard: true, groanT: 99, lastHitTime: world.time }); // 1.24.0 AI wang：第一次血打光不會死（轉正）
+  if (def.fireImmune) Object.assign(e, { fireImmune: true, aflame: true }); // 1.48.2 全面審查：焚化爐屍不怕火、身上一直著火（跟殭屍模式一樣）
   e.speed = e.baseSpeed = def.speed;
   e.bossGroup = e.id;
   zm.bossId = e.id;
@@ -1811,6 +1812,9 @@ function splitBoss(world, t, def) {
   const S = def.split;
   const pdef = ENEMIES[S.into];
   zm.bossParts = [];
+  // 1.48.2 全面審查：火車模式死在車外（從窗外打死、被狙擊塔、迫擊砲打死）：碎塊照一般殭屍從車外拆窗戶、會開車門（之前當成在車裡：卡在外面不動）
+  const outside = Boolean(zm.train) && !inTrain(t, world);
+  const win = outside ? (zm.windows[t.win] && !zm.windows[t.win].steel ? t.win : nearestWindow(zm, t.x, t.y)) : -1;
   for (let k = 0; k < S.n; k++) {
     const a = (k / S.n) * Math.PI * 2;
     let x = t.x + Math.cos(a) * 0.8;
@@ -1821,13 +1825,29 @@ function splitBoss(world, t, def) {
     }
     const e = addEntity(world, combatant(makeBeast(S.into, { x, y, angle: a }, zm.rng)));
     const hp = Math.max(1, Math.round(t.maxHp * S.hp));
-    Object.assign(e, { horde: true, zboss: 'part', bossGroup: t.bossGroup, hp, maxHp: hp, lastHp: hp, dmg: pdef.attack.damage, zstate: 'in', win: -1, groanT: 2, prog: { x, y, t: world.time } });
+    Object.assign(e, { horde: true, zboss: 'part', bossGroup: t.bossGroup, hp, maxHp: hp, lastHp: hp, dmg: pdef.attack.damage, zstate: outside && win >= 0 ? 'out' : 'in', win: outside ? win : -1, groanT: 2, prog: { x, y, t: world.time } });
+    if (zm.train) e.noDoors = false; // 1.48.2 跟 Boss 一樣會開車門
     e.speed = e.baseSpeed = pdef.speed;
     zm.bossParts.push(e.id);
   }
   zm.partsLeft = zm.bossParts.length;
   emitNoise(world, t.x, t.y, 40, 'roar', t.id);
   world.events.push({ type: 'zsplit', id: t.id, x: t.x, y: t.y });
+}
+
+// 1.48.2 離 (x, y) 最近的窗戶（駕駛室的鐵門不算）：zm.windows 的第幾格；沒有：-1
+function nearestWindow(zm, x, y) {
+  let best = -1;
+  let bd = Infinity;
+  zm.windows.forEach((w, i) => {
+    if (w.steel) return;
+    const d = Math.hypot(w.ax - x, w.ay - y);
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  });
+  return best;
 }
 
 // 巨屍跺地、霧之母尖叫：準備 windup 秒（地上一圈紅色越來越滿），時間到圈裡的人扣血（邊緣一半）、被推開、（尖叫）走得慢。

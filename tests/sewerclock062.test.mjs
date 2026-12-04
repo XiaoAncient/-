@@ -10,6 +10,7 @@ import { WEAPONS } from '../src/data/items.js';
 import { createMirror, applySnapshot } from '../src/net/client.js';
 import { NEXT_RAID_DELAY, JOIN_MIN_LEFT } from '../src/net/protocol.js';
 import { GAME_VERSION, SIM_HZ } from '../src/config.js';
+import { carried as carriedOf } from '../src/sim/insurance.js'; // 1.48.2
 
 // 0.62：這一局第一次有人進城市下水道，整局的時間一起重新計算（再一整局；船、直升機也照新的時間），一局只算一次
 
@@ -174,7 +175,7 @@ test('連線：加入的人收到這一局的時間從什麼時候算起（壞�
   }
 });
 
-test('倒地的人時間到也算失蹤（以前會等到換局被當成撤離）；失蹤的人保了險的全部送回來，被打死的只拿回屍體上還在的', () => {
+test('倒地的人時間到也算失蹤（以前會等到換局被當成撤離）；失蹤的人身上還在的保險品送回來（1.48.2），被打死的只拿回屍體上還在的', () => {
   const host = new GameHost({ seed: 7, code: '123456', map: 'city', mode: 'coop' });
   const sess = (name) => {
     const s = host.connect(() => {}, () => {});
@@ -193,8 +194,12 @@ test('倒地的人時間到也算失蹤（以前會等到換局被當成撤離�
   host.tick();
   assert.ok(a.player.dead && !a.player.downed, '倒地也失蹤');
   assert.match(a.player.result.title, /失蹤/);
-  // 保險：失蹤的沒有屍體，全部送回來
-  a.insTokens = new Set(['t1', 't2']);
+  // 保險：失蹤的沒有屍體，身上還在的送回來（1.48.2 全面審查：先丟給隊友的 t3 不送：不會變成兩份）
+  a.insTokens = new Set(['t1', 't2', 't3']);
+  const its = carriedOf(a.player).slice(0, 2);
+  assert.equal(its.length, 2, '身上有兩樣保了險的東西');
+  its[0].ins = 't1';
+  its[1].ins = 't2';
   assert.deepEqual(host.claimInsurance(a).sort(), ['t1', 't2']);
   assert.deepEqual(host.claimInsurance(a), [], '只算一次');
   // 被打死的（有屍體）：只拿回屍體上還在的

@@ -650,7 +650,7 @@ export class Sound {
       else if (ev.type === 'zround') ev.ot ? this.officeRing() : this.roundBell(ev.dogs, ev.sp);
       // 搶劫模式（0.64）：警報、警笛、鑽頭卡住、打破玻璃、搬上車、門禁卡、干擾器
       else if (ev.type === 'hsAlarm') this.alarmBell();
-      else if (ev.type === 'hsPhase') ev.phase === 2 ? this.siren() : this.roundEnd();
+      else if (ev.type === 'hsPhase') ev.phase === 2 ? this.assaultSiren() : this.roundEnd();
       else if (ev.type === 'hsJam') this.jamBeep(world, ev, p);
       else if (ev.type === 'hsSmash' || ev.type === 'hsGlass') this.shatter(world, ev, p); // 0.70 窗戶被打破：一樣的玻璃聲
       else if (ev.type === 'hsSentry' && ev.kind === 3) this.turretBreak(world, ev, p); // 0.72 砲塔被打壞
@@ -1808,8 +1808,8 @@ export class Sound {
     for (let i = 0; i < 8; i++) this.tone(s, 'square', i % 2 ? 740 : 980, i % 2 ? 740 : 980, 0.24, 0.05, 3000, i * 0.25);
   }
 
-  // 警笛：突擊開始（上上下下兩次）
-  siren() {
+  // 警笛：突擊開始（上上下下兩次）。1.48.2 全面審查：改名（之前跟後面環境音的 siren(pan) 同名，被蓋掉：突擊開始只聽到很小聲的遠方警笛）
+  assaultSiren() {
     const s = { vol: 1, pan: 0, wet: 0.5 };
     for (let i = 0; i < 2; i++) {
       this.tone(s, 'sawtooth', 600, 1150, 0.9, 0.05, 2200, i * 1.8);

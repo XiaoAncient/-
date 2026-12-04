@@ -423,7 +423,7 @@ function chainZap(world, e, angle, def, ammo) {
     }
     cur = next;
   }
-  world.events.push({ type: 'zchain', id: e.id, pts });
+  world.events.push({ type: 'zchain', id: e.id, pts, x: e.x, y: e.y }); // 1.48.2 全面審查：位置（附近的隊友收得到）
 }
 
 // 追蹤一發子彈會打到哪裡（NPC 開槍前也用它確認不會打到自己人）

@@ -443,7 +443,7 @@ export function removePlayer(world, id) {
   if (p.dead && !world.zm && !world.hs) return; // 殭屍模式、搶劫模式沒有屍體可以搜：死掉的人離開就整個拿掉
   world.entities.splice(world.entities.indexOf(p), 1);
   world.byId.delete(id);
-  world.events.push({ type: 'leave', id, x: p.x, y: p.y });
+  world.events.push({ type: 'leave', id }); // 1.48.2 全面審查：不送位置（各自為戰的時候會洩漏他在哪裡；加入的人也沒用到）
 }
 
 // 中途加入：挑離其他活著的玩家最遠的出生點（開局時彼此看不到）

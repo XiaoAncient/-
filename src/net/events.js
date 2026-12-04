@@ -148,7 +148,7 @@ const S = {
   zpap: { id: 'id', weapon: 'gun', level: 'papLv' },
   zap: { x: 'pos', y: 'pos', radius: 'blast' },
   zblast: { id: 'id', x: 'pos', y: 'pos', angle: 'ang' },
-  zchain: { id: 'id', pts: 'path' },
+  zchain: { id: 'id', pts: 'path', x: 'pos?', y: 'pos?' }, // 1.48.2 位置
   zpower: { by: 'id', back: 'bool', on: 'bool' }, // back：停電結束自己恢復（on：有沒有電）
   zdrop: { kind: 'drop', x: 'pos', y: 'pos', quiet: 'bool' }, // 1.12.0 quiet：火車模式打死殭屍掉的（小聲）
   zpickup: { kind: 'drop', by: 'id' },

@@ -314,9 +314,9 @@ export class Renderer {
     const cache = (this.lampCache ??= new Map());
     if (cache.size > 16) cache.clear();
     for (const m of list) {
-      const key = `${m.id}|${Math.round(m.x * 8)}|${Math.round(m.y * 8)}|${m.range.toFixed(2)}|${rev}`;
+      const key = `${m.id}|${Math.round(m.x * 4)}|${Math.round(m.y * 4)}|${m.range.toFixed(2)}|${rev}`; // 1.48.2 全面審查：1/4 格才重算（之前 1/8 格：走路幾乎每兩格畫面就重算一次）
       let c = cache.get(m.id);
-      if (!c || c.key !== key) cache.set(m.id, (c = { key, vis: computeVisibility(world.map, Math.round(m.x * 8) / 8, Math.round(m.y * 8) / 8, m.range) }));
+      if (!c || c.key !== key) cache.set(m.id, (c = { key, vis: computeVisibility(world.map, Math.round(m.x * 4) / 4, Math.round(m.y * 4) / 4, m.range) }));
       m.vis = c.vis;
     }
     if (share) return { list, far: null, share: true };

@@ -195,6 +195,7 @@ let heistPaid = false; // 這一場的贓款已經存進存檔了（只算一次
 let raidStartMs = 0;
 let medbayNote = ''; // 醫療站修了護甲：回安全屋時說一聲
 let squadTicket = null; // 組隊的回隊證（0.63）：{ host 哪一台伺服器, room 哪一張地圖, raid 第幾局, key }，死掉之後出發畫面按「回到隊伍」
+let netEndIns = null; // 1.48.2 全面審查：連線結束時房主告訴你的保險結果（還沒顯示死亡畫面就斷線的時候用）
 let pendingClaim = false; // 連線時死了：離開這一局時要問房主保險（屍體上還在的才回得來） // 這一局開始的時間（免費補給：放棄、斷線要待滿 3 分鐘才算）
 let serverStatus = []; // 出發畫面：每個伺服器的查詢結果
 let trainMiles = 0; // 0.96 這一趟拿到的里程（結算畫面用）
@@ -1407,14 +1408,15 @@ function joinServer(i, room = null, squad = false, back = false) {
     enterRaid('net', hosting ? `你是房主　房號 ${hosting.code}　IP ${hosting.ips.join(' 或 ')}　連線中遊戲不會暫停` : '連線中：遊戲不會暫停');
   };
   c.onEnd = ({ reason, rejected, insBack }) => {
-    if (net === c) onNetEnd(reason, rejected, insBack);
+    if (net === c) onNetEnd(reason, rejected, insBack, c.endRes ?? null);
   };
   c.connect();
 }
 
 // 連線結束：還沒進遊戲就顯示原因；遊戲中被房主結束或斷線，算撤離成功（身上的東西保留）
-function onNetEnd(reason, rejected, insBack) {
+function onNetEnd(reason, rejected, insBack, endRes = null) {
   net = null;
+  netEndIns = Array.isArray(insBack) ? insBack : null; // 1.48.2 全面審查：房主最後告訴你的保險結果（死亡畫面還沒顯示就斷線的時候用）
   // 死了還連著的時候這一局結束（或房主關房）：房主順便告訴你保險的結果
   if (pendingClaim) {
     pendingClaim = false;
@@ -1455,7 +1457,11 @@ function onNetEnd(reason, rejected, insBack) {
   }
   if (inGame && world.over && !world.over.extracted) showDeath(); // 倒地動畫還沒播完就斷線：直接顯示死亡畫面
   else if (inGame && world.over && world.over.extracted) showExtract();
-  else if (inGame && !world.over && reason === 'lost') {
+  else if (inGame && !world.over && reason === 'raid' && endRes === 'd') {
+    // 1.48.2 全面審查：最後幾秒快照卡住、沒收到自己的結果：房主說你死了或失蹤了（之前當成撤離，東西全帶回來）
+    world.player.result = { killer: '', weapon: '', rarity: 'common', title: '這一局結束了', reason: '你在最後幾秒死了或失蹤了（連線卡住，畫面沒來得及顯示）：身上的東西都沒了。' };
+    showDeath();
+  } else if (inGame && !world.over && reason === 'lost') {
     // 連線斷了：算失蹤（和單人時關掉遊戲一樣，不能用斷線保住裝備）
     world.player.result = { killer: '', weapon: '', rarity: 'common', title: '連線中斷了', reason: '和房主的連線斷了，這一局算失蹤：身上的東西都沒了。' };
     showDeath();
@@ -1559,7 +1565,7 @@ function giveUp() {
   if (mode !== 'solo' && mode !== 'net') return;
   if (world.over && world.over.extracted) return showExtract();
   if (net) {
-    net.leave();
+    net.leave(); // 斷線：房主那邊人拿掉、身上的東西跟著消失（1.48.2：保險照斷線前身上還在的算，showDeath）
     net = null;
   }
   const p = world.player;
@@ -1721,8 +1727,10 @@ function showDeath() {
     profile.stats.deaths++;
     profile.stats.kills += raidKills;
     // 保險：連線時被打死 → 離開這一局時問房主（被撿走的回不來）；單人、失蹤、放棄 → 全部送回來
-    if (mode === 'net' && world.player.dead && net && net.world) pendingClaim = true;
+    if (mode === 'net' && world.player.dead && net && net.world) pendingClaim = true; // 死了還連著：離開時問房主（屍體上還在的）
+    else if (mode === 'net') settleInsurance(profile, netEndIns ?? (world.player.dead ? [] : carried(world.player).map((it) => it.ins).filter(Boolean))); // 1.48.2 全面審查：連線斷了、放棄了：房主最後說的；沒有的話活著＝身上還在的（人拿掉了，東西跟著消失）、死了＝沒有（之前全部送回來：先丟給隊友再放棄、斷線會變成兩份）
     else settleInsurance(profile, 'all');
+    netEndIns = null;
     clearIns(profile);
     aidAfterRaid(profile, { died: world.player.dead === true, seconds: raidSeconds() });
     saveProfile(true);

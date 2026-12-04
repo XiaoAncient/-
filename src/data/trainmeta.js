@@ -159,7 +159,7 @@ export function unlockLoco(save, id) {
 //   nightEvery：9 級起幾欄一個晚上　10 級：終點站多一隻精英 Boss
 export const FOG = {
   max: 10, miles: 0.1, count: 1.1, mist: 1, bossHp: 1.2, parts: 10, tear: 1.1, fuel: 2, diff: 1, medEmpty: 0.5, nightEvery: 2,
-  text: ['殭屍多一成', '霧一開始近一站', '精英、Boss 的血多兩成', '一開始零件少 10 個', '殭屍拆木板快一成', '一開始燃料少 2', '殭屍再強一級（血、速度）', '醫療櫃更常是空的（三成 → 五成）', '晚上比較多（每兩欄一個晚上）', '終點站多一隻精英 Boss'],
+  text: ['殭屍多一成', '霧一開始近一站', '精英、Boss 的血多兩成', '一開始零件少 10 個', '殭屍拆木板快一成', '一開始燃料少 2', '殭屍再強一級（走得快、拆木板快）', '醫療櫃更常是空的（三成 → 五成）', '晚上比較多（每兩欄一個晚上）', '終點站多一隻精英 Boss'],
 };
 // 霧濃度（不是 0～10 的整數：0）
 export function cleanFog(v) {

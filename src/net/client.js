@@ -332,6 +332,7 @@ function cleanItem(it, cats) {
     const att = cleanAttachments(it.att, it.id); // 頭盔的配件（0.60）
     if (att) out.att = att;
   }
+  if (typeof it.ins === 'string' && /^[\w-]{1,32}$/.test(it.ins)) out.ins = it.ins; // 1.48.2 全面審查：保險的記號（斷線的時候照身上還在的算）
   if (it.dur !== undefined) out.dur = num(it.dur);
   if (it.max !== undefined) out.max = num(it.max, 1);
   if (it.cls !== undefined) out.cls = int(it.cls, 0);
@@ -625,6 +626,10 @@ function applyZombies(world, z) {
     const sg = z.tn[22];
     if (Array.isArray(sg) && (sg[0] !== T.run.seg || sg[1] !== T.run.col || sg[2] !== T.run.node)) {
       const c = cleanRun({ ...T.run, seg: sg[0], col: sg[1], node: sg[2], path: Array.isArray(sg[3]) ? sg[3] : [0] });
+      if (c && c.seg !== T.run.seg) {
+        T.misty = false; // 1.48.2 全面審查：換段了：霧重新在後面（房主的 nextSeg 也是這樣；之前加入的人一直在霧裡）
+        if (T.station) T.station = { ...T.station, misty: false };
+      }
       if (c) Object.assign(T.run, { seg: c.seg, col: c.col, node: c.node, path: c.path });
     }
     // 0.93 開始前的玩法介紹：還有誰沒看完
@@ -1148,6 +1153,7 @@ export class NetClient {
       if (this.claimDone) this.claimDone(cleanTokens(msg.back));
     } else if (msg.t === 'end') {
       this.insBack = cleanTokens(msg.ins);
+      this.endRes = msg.res === 'x' || msg.res === 'd' ? msg.res : null; // 1.48.2 這一局他的結果（撤離、死了／失蹤）
       this.finish(str(msg.reason, 'host'));
     }
   }

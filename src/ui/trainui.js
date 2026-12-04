@@ -330,7 +330,7 @@ export class TrainUi {
         const b = el('button', `tu-card${info.team ? ' team' : ''}${mine.pick === i ? ' picked' : ''}`);
         const c = o.k === 'ammo' || o.k === 'bigammo' ? ammoCard(me, o.n) : null; // 0.90 子彈卡：照拿著的槍（12 號、槓桿步槍、弩箭比較少）
         b.append(el('div', 'tu-card-name', c ? `${ITEMS[c.ammo]?.name ?? '子彈'} +${c.n}` : optText(o)), el('div', 'tu-card-desc', c ? `給${ITEMS[c.gun]?.name ?? '手上的槍'}（換槍，這張卡跟著變）` : info.desc ?? ''));
-        if (i === 2) b.append(el('div', 'tu-card-tag', '稀有'));
+        if (i >= 2) b.append(el('div', 'tu-card-tag', '稀有')); // 1.48.2 全面審查：霧區、盟友多給的也是稀有的
         b.disabled = mine.pick !== null;
         b.addEventListener('click', () => this.onPick(i));
         cards.append(b);
