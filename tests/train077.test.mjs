@@ -66,7 +66,7 @@ test('每一站的屍群：越後面越強；終點站 2 波（1.12.0）；被�
   const endBase = 2 + Math.floor((ROUTE.cols - 2) / 3);
   assert.deepEqual(fightOf(end).diff, [endBase + 1, endBase + 3], '強度平均跟以前（四波）差不多');
   const mulEnd = 1 + 0.04 * (ROUTE.cols - 2);
-  assert.deepEqual(fightOf(end).count, [22, 30].map((n) => Math.round(n * mulEnd)), '總數跟以前一樣（52 隻 × 那一欄的倍率）');
+  assert.deepEqual(fightOf(end).count, [16, 22].map((n) => Math.round(n * mulEnd)), '1.49.0 試玩：16 + 22 隻 × 那一欄的倍率（之前 22 + 30）');
   const misty = { ...run, col: 2, node: 0, mist: 2 };
   assert.equal(stationOf(misty).misty, true);
   const clear = { ...misty, mist: 0 };

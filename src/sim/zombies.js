@@ -150,10 +150,11 @@ export function turretDamage(r) {
 export const MINI_BOSSES = ['butcher', 'plague', 'summoner'];
 export const BIG_BOSSES = ['giant', 'stitch', 'burner', 'warden'];
 export const FINAL_BOSS = 'mistmother';
-export const BOSS = { delay: 5, miniHp: 25, bigHp: 60, finalHp: 75, perMate: 0.6, kill: 500, team: 1000 };
+export const BOSS = { delay: 5, miniHp: 25, mini5: 16, bigHp: 45, finalHp: 75, perMate: 0.6, kill: 500, team: 1000 };
 const BIG_DROPS = ['insta', 'double', 'carpenter'];
+// 1.49.0 試玩：第 5 回合的小 Boss 25 → 16 倍（要打第 4 回合整波的 2.4 倍）、大 Boss 60 → 45 倍（40 次死掉有 28 次在 Boss 回合）
 export function bossHp(r, n = 1, kind = 'mini') {
-  const mul = kind === 'final' ? BOSS.finalHp : kind === 'big' ? BOSS.bigHp : BOSS.miniHp;
+  const mul = kind === 'final' ? BOSS.finalHp : kind === 'big' ? BOSS.bigHp : r === 5 ? BOSS.mini5 : BOSS.miniHp;
   return Math.round(roundHp(r) * mul * (1 + BOSS.perMate * (Math.max(1, n) - 1)));
 }
 // 這一回合有沒有 Boss：'mini' 小 Boss、'big' 大 Boss、'final' 最終 Boss，沒有：null
@@ -650,7 +651,7 @@ export function ammoFor(id) {
 }
 
 // 買槍時給多少備用子彈
-//   牆上的槍、開局的手槍：彈匣 × 5（30～300）　神秘箱的槍：彈匣 × 8（霰彈槍、狙擊槍至少 50，最多 400）
+//   牆上的槍、開局的手槍：彈匣 × 7（30～300；1.49.0 試玩：× 5 → × 7，卡賓槍只有 50 發，第 5 回合前就要補 5～10 次）　神秘箱的槍：彈匣 × 8（霰彈槍、狙擊槍至少 50，最多 400）
 //   強化過的（pap：強化了幾次）照強化台的倍率（第一次 × 1.5、第二次 × 2）
 export function reserveFor(id, pap = 0) {
   const base = baseReserve(id);
@@ -663,7 +664,7 @@ function baseReserve(id) {
   if (d.launcher) return 8;
   if (d.type === 'bow') return 20;
   if (Object.hasOwn(BOX_POOL, id) && !WALL_GUNS.has(id)) return Math.min(400, Math.max(d.type === 'shotgun' || d.type === 'sniper' ? 50 : 30, d.mag * 8));
-  return Math.min(300, Math.max(30, d.mag * 5));
+  return Math.min(300, Math.max(30, d.mag * 7));
 }
 // 彈匣滿的時候有幾發（強化過的比較多）
 function fullMag(inst) {
@@ -1925,8 +1926,9 @@ function summon(world, e, def, dt) {
   if (e.summonT > 0) return;
   e.summonT = zm.rng.range(S.every[0], S.every[1]);
   const room = Math.max(0, ZM.maxAlive - aliveCount(world));
+  const cap = zm.train ? Math.max(0, ELITE.summonCap - world.entities.filter((m) => m.summoned && !m.dead && !m.despawn).length) : Infinity; // 1.49.0 試玩：火車模式叫出來的同時最多幾隻（喚屍者進得了車廂了，在車廂裡一直叫）
   let made = 0;
-  for (let k = 0; k < 16 && made < Math.min(S.n, room); k++) {
+  for (let k = 0; k < 16 && made < Math.min(S.n, room, cap); k++) {
     const a = zm.rng.range(0, Math.PI * 2);
     const r = zm.rng.range(1.4, 2.6);
     const x = e.x + Math.cos(a) * r;
@@ -2161,12 +2163,13 @@ export function updateZombie(world, e, dt) {
     return;
   }
   groan(world, e, dt);
-  const d = Math.hypot(w.ax - e.x, w.ay - e.y);
+  const s = standAt(w, e); // 1.49.0 試玩：照體型往外站
+  const d = Math.hypot(s.x - e.x, s.y - e.y);
   if (e.zstate === 'out') {
     if (def.acid && acidSpit(world, e, def, w, d, dt)) e.moveSpeed = 0; // 1.35.0 腐蝕屍：站在幾格外吐窗戶
     else if (def.roof && roofClimb(world, e, def, w, d, dt)) e.moveSpeed = 0; // 1.36.0 水鬼：爬上車頂
     else if (d < 0.45) e.zstate = 'tear';
-    else walkTo(world, e, w.ax, w.ay, dt);
+    else walkTo(world, e, s.x, s.y, dt);
     separate(world, e);
   } else if (e.zstate === 'tear') {
     if (d > 0.9) e.zstate = 'out'; // 被擠開了
@@ -2230,7 +2233,10 @@ function tear(world, e, def, w, d, dt) {
   }
   if (!frontOf(world, e, w)) {
     // 前面有別隻在拆：往前擠一點
-    if (d > 0.3) walkTo(world, e, w.ax, w.ay, dt);
+    if (d > 0.3) {
+      const s = standAt(w, e);
+      walkTo(world, e, s.x, s.y, dt);
+    }
     separate(world, e);
     return;
   }
@@ -2289,6 +2295,13 @@ function playerAtWindow(world, e) {
     if (lineClear(world.map, REACH_BLOCK, e.x, e.y, q.x, q.y)) return q;
   }
   return null;
+}
+
+// 1.49.0 試玩：拆窗戶站的地方。w.ax 離牆只有 0.42 格，身體比這個大的（臃腫屍、坦克屍、巨屍、屠夫、所有的 Boss）站不到，
+//   之前永遠在窗外不拆（火車模式 14 扇窗全部；殭屍模式要走很久，有的窗戶卡到被拿掉）：照身體半徑往外移
+function standAt(w, e) {
+  const k = Math.max(0, (e.radius ?? 0) - 0.38);
+  return k > 0 ? { x: w.ax + w.dx * k, y: w.ay + w.dy * k } : { x: w.ax, y: w.ay };
 }
 
 // 這扇窗前面最靠近窗戶的那一隻（只有牠在拆，其他的排隊）
@@ -2437,7 +2450,7 @@ function stuckCheck(world, e) {
   if (world.time - e.prog.t < ZM.stuck) return;
   if (e.zboss || e.ot) { // 加班回合的同事也是：每個人只出場一次，不能拿掉
     const w = world.zm.train && !inTrain(e, world) ? world.zm.windows[e.win] : null; // 0.83 火車模式：在外面卡住的 Boss 放到窗外（接著拆窗戶）；1.13.1 審查：下車追人的 Boss（zstate 'in'）也是在外面
-    const s = w ? { x: w.ax, y: w.ay } : openSpot(world, 6);
+    const s = w ? standAt(w, e) : openSpot(world, 6); // 1.49.0 照體型往外站（不然大隻的卡進車廂的牆）
     if (s) Object.assign(e, { x: s.x, y: s.y, px: s.x, py: s.y, path: null, goal: null, charge: null, spitW: null }, w ? { zstate: 'out', hunt: false, tearT: 0 } : {});
     e.prog = { x: e.x, y: e.y, t: world.time };
     return;

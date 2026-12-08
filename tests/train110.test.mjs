@@ -56,9 +56,9 @@ test('機務段：用里程解鎖車頭（舊蒸汽不用）；解鎖過、里�
   assert.deepEqual(cleanTrainSave({ locos: ['diesel', 'nope'] }).locos, ['diesel']);
 });
 
-test('鍋爐的血量照車頭（輕便七成、裝甲 1.5 倍、工程八成），機廠加固照樣加；旅程帶著車頭（加入的人檢查）', () => {
+test('鍋爐的血量照車頭（輕便八成（1.49.0 試玩：七成 → 八成）、裝甲 1.5 倍、工程八成），機廠加固照樣加；旅程帶著車頭（加入的人檢查）', () => {
   assert.equal(boilerMax(runOf('steam')), BOILER.hp);
-  assert.equal(boilerMax(runOf('light')), Math.round(BOILER.hp * 0.7));
+  assert.equal(boilerMax(runOf('light')), Math.round(BOILER.hp * 0.8));
   assert.equal(boilerMax(runOf('armored')), Math.round(BOILER.hp * 1.5));
   assert.equal(boilerMax(runOf('crane')), Math.round(BOILER.hp * 0.8));
   assert.equal(boilerMax({ ...runOf('armored'), boilerUp: 1 }), Math.round(BOILER.hp * 1.5) + 100);

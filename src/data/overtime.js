@@ -49,7 +49,7 @@ export const OT = {
 //   生命照火車模式的精英 Boss 算：這一站的強度 × boss（多一個人多 ELITE.perMate；霧濃度 3 級起多兩成），同事是 STAFF_HP × staff
 //   招式打到人 × skill（殭屍咬人是 TM.zombieDmg）；市值崩盤：打到一個人全隊零件 −parts（火車模式沒有分數）；朱老師不叫你關燈
 //   打倒 AI wang：加班費（全隊零件 +pay、每人 ammo 發子彈）；撐到 00:00 他下班了：加班費沒有（責任制）
-export const OT_TRAIN = { boss: 8, staff: 0.25, skill: 0.5, count: 0.6, parts: 2, pay: 30, ammo: 30 };
+export const OT_TRAIN = { boss: 6, staff: 0.25, skill: 0.5, count: 0.6, parts: 2, pay: 30, ammo: 30 }; // 1.49.0 試玩：boss 8 → 6（跟精英 Boss 一樣；AI wang 身體大，之前也卡在窗外）
 
 // 同事（小 Boss，AI wang 叫出來的）：種類、生命是霧屍的幾倍（至少照第 10 回合；多一個人多 BOSS.perMate）
 export const OT_STAFF = ['ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss'];

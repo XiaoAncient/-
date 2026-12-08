@@ -157,12 +157,12 @@ test('車站、搜刮站：先下車搜，大家都回到車上才能投票；�
   }
 });
 
-test('屍潮多一點：搜刮的時間到了、警報響了（34 隻、0.45 秒一隻、多 18 隻）；開車的屍潮站（22 隻、0.38）', () => {
+test('屍潮多一點：搜刮的時間到了、警報響了（34 隻、0.45 秒一隻、多 18 隻）；開車的屍潮站（1.49.0 試玩：18 隻、0.45）', () => {
   assert.equal(LOOT_STATION.horde.cap, 34);
   assert.equal(LOOT_STATION.horde.gap, 0.45);
   assert.equal(BLIND.hordeMore, 18);
-  assert.equal(DRIVE.horde.cap, 22);
-  assert.equal(DRIVE.horde.gap, 0.38);
+  assert.equal(DRIVE.horde.cap, 18);
+  assert.equal(DRIVE.horde.gap, 0.45);
   const w = lootWorld(2);
   const L = w.zm.train.loot;
   for (const p of w.players) p.hp = p.maxHp = 1e9;

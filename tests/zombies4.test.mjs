@@ -222,7 +222,7 @@ test('強化的次數：舊的 true 算 1 次，最多 2 次，亂七八糟的�
   assert.deepEqual(out.map((e) => e.level), [2, 2, 1]);
 });
 
-test('牆上買釘槍：1500 分，給 200 根釘條；補子彈半價；槓桿步槍 2000 分', () => {
+test('牆上買釘槍：1500 分，給 280 根釘條（1.49.0 試玩：彈匣 × 7）；補子彈半價；槓桿步槍 2000 分', () => {
   const world = calm();
   const p = world.player;
   p.pts = 10000;
@@ -239,7 +239,7 @@ test('牆上買釘槍：1500 分，給 200 根釘條；補子彈半價；槓桿�
   assert.equal(gun.mag, 40);
   const nails = () => p.inv.filter((it) => it.id === 'ammo_nail').reduce((n, it) => n + it.n, 0);
   assert.equal(nails(), reserveFor('zw_nail'));
-  assert.equal(reserveFor('zw_nail'), 200);
+  assert.equal(reserveFor('zw_nail'), 280);
   gun.mag = 5;
   pressE(world);
   assert.equal(p.pts, 10000 - 1500 - 750, '補子彈半價');

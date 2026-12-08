@@ -86,14 +86,14 @@ test('療養院：發電機和每一台能力飲料機都摸得到（開了門�
   }
 });
 
-test('平衡（0.31）：第 9 回合之後生命每回合 ×1.03、數量 1.5 倍、場上沒有上限（0.47）；神秘箱的槍備彈是彈匣 × 8，牆上的槍、開局的手槍照舊', () => {
+test('平衡（0.31）：第 9 回合之後生命每回合 ×1.03、數量 1.5 倍、場上沒有上限（0.47）；神秘箱的槍備彈是彈匣 × 8，牆上的槍、開局的手槍 × 7（1.49.0 試玩：之前 × 5）', () => {
   assert.equal(roundHp(9), 260);
   assert.ok(Math.abs(roundHp(30) - 260 * 1.03 ** 21) < 1e-9);
   assert.equal(roundCount(10), 54);
   assert.equal(ZM.maxAlive, Infinity);
-  assert.equal(reserveFor('pistol_old'), 40);
-  assert.equal(reserveFor('rifle_carbine'), 50, '牆上的槍：彈匣 × 5');
-  assert.equal(reserveFor('pistol_revolver'), 30, '牆上買得到的（神秘箱也有）照牆上的');
+  assert.equal(reserveFor('pistol_old'), 56);
+  assert.equal(reserveFor('rifle_carbine'), 70, '牆上的槍：彈匣 × 7');
+  assert.equal(reserveFor('pistol_revolver'), 42, '牆上買得到的（神秘箱也有）照牆上的');
   assert.equal(reserveFor('rifle_ar'), 240);
   assert.equal(reserveFor('lmg_556'), 400, '最多 400');
   assert.equal(reserveFor('sniper_bolt'), 50, '狙擊槍至少 50');
@@ -118,7 +118,7 @@ test('彈藥箱：補滿手上那把槍（神秘箱的槍 1500、牆上的槍半
   pressE(world);
   assert.equal(p.pts, 10000 - AMMO_BOX.starter);
   assert.equal(p.weapons[1].mag, 8);
-  assert.equal(p.inv.filter((s) => s.id === 'ammo_9mm').reduce((n, s) => n + s.n, 0), 40);
+  assert.equal(p.inv.filter((s) => s.id === 'ammo_9mm').reduce((n, s) => n + s.n, 0), reserveFor('pistol_old'));
   // 同一回合不能再用
   p.weapons[1].mag = 0;
   const pts = p.pts;
@@ -294,7 +294,7 @@ test('掉落道具：一擊必殺、雙倍分數、全場爆炸（不算分數�
   p.inv = p.inv.filter((s) => s.id !== 'ammo_9mm' && s.id !== 'throw_frag');
   at('ammo');
   assert.equal(p.weapons[1].mag, 8);
-  assert.equal(p.inv.filter((s) => s.id === 'ammo_9mm').reduce((n, s) => n + s.n, 0), 40);
+  assert.equal(p.inv.filter((s) => s.id === 'ammo_9mm').reduce((n, s) => n + s.n, 0), reserveFor('pistol_old'));
   assert.equal(p.inv.filter((s) => s.id === 'throw_frag').reduce((n, s) => n + s.n, 0), ZM.grenadesMax);
   // 沒撿：時間到就消失
   addDrop(world, 'double', p.x + 8, p.y);

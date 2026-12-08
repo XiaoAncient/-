@@ -8,16 +8,16 @@ import { PASS, PASS_TYPES } from '../data/trainpass.js';
 import { fuelMul } from '../sim/trainpass.js';
 import { trainIntroWait, winCards } from '../sim/trainrun.js';
 import { PLAYER } from '../config.js';
-import { objectives, HS_PHASES, DEP_KINDS, ownSentryNear } from '../sim/heist.js';
+import { objectives, HS_PHASES, DEP_KINDS, ownSentryNear, alarmTime } from '../sim/heist.js';
 import { HEIST, DEPLOYS, BAGS, BAG_KINDS, STEALTH, HOLD_NAMES, HEIST_LAYOUTS } from '../data/heist.js';
 import { maxPagers, inRestricted, litAt } from '../sim/stealth.js';
 import { FLOOR_INFO, BLOCK_INFO } from '../sim/tiles.js';
 import { RARITY, ITEMS, WEAPONS, MEDS, MELEE } from '../data/items.js';
 import { AFFIXES } from '../data/affixes.js';
 import { zombiesLeft, ownTurretNear, BOSS, FLAME } from '../sim/zombies.js';
-import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS, TSHELL_KINDS, TNAIL, TMOD, TAIM, TSUPPORT, TLURE, TRACK, TRAP_KINDS, TTRAP } from '../data/train.js';
+import { TM, REWARD_INFO, DRIVE, TRADE, TTURRET, ROUTE, SEC_NAMES, TDROP_KINDS, TDROP_NAMES, THUMAN, RAID_KINDS, TVAL_IDS, TKINDS, TKIND_NAME, TBUILD, TFLAME, TSPIKE, THORN, TVENT, buildKinds, TGUNS, TSHELL_KINDS, TNAIL, TMOD, TAIM, TSUPPORT, TLURE, TRACK, TRAP_KINDS, TTRAP, TMORTAR } from '../data/train.js';
 import { DRIVE_EVENTS, DRIVE_EV } from '../data/trainevents.js'; // 1.11.0
-import { RECIPES, TAFFIX_KEYS, TMATS } from '../data/trainmelee.js';
+import { RECIPES, TAFFIX_KEYS, TMATS, TTOOL } from '../data/trainmelee.js';
 import { gearOf, driveLeft, secAt, nextSec } from '../sim/traindrive.js';
 import { outsideCount } from '../sim/trainloot.js'; // 1.9.1
 import { TRAIN_EVENTS } from '../data/trainevents.js';
@@ -50,7 +50,7 @@ import { PLAYER_COLORS, colorOf } from '../data/players.js';
 import { teamList } from '../sim/world.js';
 import { OVERDOSE } from '../sim/stims.js';
 // 1.43.0 要藍圖的砲塔：蓋之前的說明（一句）
-const TKIND_DESC = { hmg: '一發很重、打穿兩三隻、射得遠（一槍 2 發子彈）', sniper: '射程最遠、先打最硬的、打 Boss 不減半（一槍 3 發子彈）', gren: '榴彈打殭屍最擠的地方、一炸一片（用砲彈箱）', mortar: '越過牆打很遠、落在殭屍最多的地方，7 格內不打（用砲彈箱，一發 2 顆）', ballista: '一支大箭打穿一排、沒有聲音；箭七成撿得回來（一箱砲塔彈藥做 15 支）', nail: '近、射得快；釘子自己拿全隊的零件做（一個零件 8 根）', manual: '不會自己打：B 坐上去，滑鼠瞄準、左鍵開火（射得快、射得遠）', lure: '每 20 秒響 6 秒，把附近窗外的殭屍引到車外的一點（給別的砲塔打）', rack: '旁邊 8 格內的砲塔打完一箱自己裝下一箱；E 拿子彈' }; // 1.44.0；1.45.0；1.47.0
+const TKIND_DESC = { hmg: '一發很重、打穿兩三隻、射得遠（一槍 2 發子彈）', sniper: '射程最遠、先打最硬的、打 Boss 不減半（一槍 3 發子彈）', gren: '榴彈打殭屍最擠的地方、一炸一片（用砲彈箱）', mortar: `越過牆打很遠、落在殭屍最多的地方，${TMORTAR.min} 格內不打（用砲彈箱，一發 ${TMORTAR.ammo} 顆）`, ballista: '一支大箭打穿一排、沒有聲音；箭七成撿得回來（一箱砲塔彈藥做 15 支）', nail: `近、射得快；釘子自己拿全隊的零件做（一個零件 ${TNAIL.per} 根）`, manual: '不會自己打：B 坐上去，滑鼠瞄準、左鍵開火（射得快、射得遠）', lure: '每 20 秒響 6 秒，把附近窗外的殭屍引到車外的一點（給別的砲塔打）', rack: '旁邊 8 格內的砲塔打完一箱自己裝下一箱；E 拿子彈' }; // 1.44.0；1.45.0；1.47.0
 
 // 撤離點的名字（這張地圖的）
 const extractName = (world, id) => extractDefs(world).find((e) => e.id === id)?.name ?? '火車';
@@ -510,7 +510,7 @@ export class Hud {
     else if (ev.type === 'tboilup') this.toast(`${ev.id === world.player.id ? '你' : world.byId.get(ev.id)?.name ?? '隊友'}加固了鍋爐（第 ${ev.lv} 次）`, '#9ad08a', 2.5);
     else if (ev.type === 'tboom') this.toast('鍋爐爆了！火車動不了了', '#ff5a48', 5);
     else if (ev.type === 'tmile' && ev.n > 0) this.toast(`+${ev.n} 里程（${MILE_NAMES[ev.k] ?? '火車'}）`, '#c8b8ff', 2); // 0.96
-    else if (ev.type === 'tvoteopen') this.toast('大家都回到車上了：選下一站（M）', '#9ad08a', 3); // 0.93.3
+    else if (ev.type === 'tvoteopen') this.toast(ev.skip ? '不想下車搜的話，也可以直接選下一站（M）' : '大家都回到車上了：選下一站（M）', '#9ad08a', 3); // 0.93.3；1.49.0 skip
     else if (ev.type === 'tscavenge') this.toast(`清完了！車門打開了（每一節車廂上下各一扇）：可以下車搜，搜完大家都回到車上再投票（${ev.big ? '大站' : '小站'}，下車才開始倒數 ${ev.left} 秒）。殭屍看不到人、聽聲音：蹲著走、近戰聽不到`, '#7af098', 6); // 0.92
     else if (ev.type === 'talarm') this.toast(ev.go ? '警報響了！屍潮提早來，快回到車上！' : '警報屍在叫！叫完之前打倒牠就不會響', '#ff5a3a', 4); // 0.91
     else if (ev.type === 'tlootgo') this.toast(`有人下車了：${ev.left} 秒後屍潮就來。殭屍看不到人、聽聲音：蹲著走、近戰聽不到，走路、跑步、開門、開槍聽得到`, '#f0c070', 6); // 0.91
@@ -541,7 +541,7 @@ export class Hud {
     else if (ev.type === 'tvent') this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}開了蒸汽噴口：燙到 ${ev.n} 隻（全隊燃料 -${TVENT.fuel}）`, '#f0c070', 2.5); // 1.28.0
     else if (ev.type === 'ttool' && ev.what <= 3) { // 1.32.1 工作台做的工具
       const who = ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友';
-      const text = ['', `${who}加固了一扇窗（殭屍拆它要兩倍時間，撐到離開這一站）`, `${who}補了鍋爐（+60）`, `${who}幫乘客穿上了防咬護具（被咬扣一半）`][ev.what] || (ev.by === p.id ? '釘板陷阱放好了：殭屍踩到受傷、變慢（踩 5 次就壞）' : ''); // 隊友放釘板：不跳
+      const text = ['', `${who}加固了一扇窗（殭屍拆它要兩倍時間，撐到離開這一站）`, `${who}補了鍋爐（+60）`, `${who}幫乘客穿上了防咬護具（被咬扣一半）`][ev.what] || (ev.by === p.id ? `釘板陷阱放好了：殭屍踩到受傷、變慢（踩 ${TTOOL.trap.uses} 次就壞）` : ''); // 隊友放釘板：不跳
       if (text) this.toast(text, '#9ad08a', 2.5);
     }
     else if (ev.type === 'tcabdoor' && ev.what === 0) this.toast(`${ev.by === p.id ? '你' : world.byId.get(ev.by)?.name ?? '隊友'}在鍋爐房前面裝了安全門（零件 -${CABDOOR.cost}）：殭屍要先打爛它才進得去`, '#9ad08a', 3); // 1.31.5
@@ -690,7 +690,7 @@ export class Hud {
     const p = world.player;
     const hs = world.hs;
     const who = (id) => world.byId.get(id)?.name ?? '隊友';
-    if (ev.type === 'hsAlarm') this.toast(`警報響了！${ALARM_TEXT[ev.why] ? `（${ALARM_TEXT[ev.why]}）` : ''}警察 ${hs.times.alarm} 秒後到`, '#ff4a3a', 3.5);
+    if (ev.type === 'hsAlarm') this.toast(`警報響了！${ALARM_TEXT[ev.why] ? `（${ALARM_TEXT[ev.why]}）` : ''}警察 ${alarmTime(hs)} 秒後到`, '#ff4a3a', 3.5);
     else if (ev.type === 'hsMask' && ev.id === p.id) this.toast('戴上面具了：現在可以開槍、拿東西，被看到就會被發現', '#e8d070', 2.5);
     else if (ev.type === 'hsPager') this.toast(`保全的呼叫器響了！${STEALTH.pager} 秒內到屍體旁邊按住 E 回，不然警報會響`, '#ff8a3a', 3.5);
     else if (ev.type === 'hsPagerOk') this.toast(`呼叫器回好了（這一局回了 ${ev.n} 次，最多 ${ev.max ?? maxPagers(world)} 次）`, '#7af098', 2.5);

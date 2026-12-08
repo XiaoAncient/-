@@ -10,6 +10,7 @@ import { makeItem, BASE_SLOTS, SECURE_BASE, SECURE_MAX, SECURE_CATS } from './in
 // 區網連線時這份資料是別人的電腦送來的，所以一律先用 sanitizeLoadout 檢查：
 // 不認得的物品丟掉、數量和耐久限制在合理範圍、放錯欄位的丟掉。不會因為資料壞掉而出錯。
 
+// 1.49.0 試玩：衝鋒槍的 60 發換成穿甲彈（之前一次打 3 個拾荒者只贏 30%、近距離打傭兵 13～17%；穿甲彈 47%、57～73%）
 // 起始裝備（新存檔、測試用；剛起步的拾荒者等級）。平常帶進一局的是存檔裡的裝備
 export const STARTER_LOADOUT = {
   weapons: [{ id: 'smg_worn' }, { id: 'pistol_old' }],
@@ -17,7 +18,7 @@ export const STARTER_LOADOUT = {
   armor: { id: 'armor_cloth' },
   helmet: null,
   backpack: { id: 'bag_small' },
-  inv: [{ id: 'ammo_9mm', n: 60 }, { id: 'ammo_9mm', n: 20 }, { id: 'med_bandage', n: 2 }, { id: 'med_firstaid', n: 1 }],
+  inv: [{ id: 'ammo_9mm_ap', n: 60 }, { id: 'ammo_9mm', n: 20 }, { id: 'med_bandage', n: 2 }, { id: 'med_firstaid', n: 1 }],
   secure: [],
 };
 

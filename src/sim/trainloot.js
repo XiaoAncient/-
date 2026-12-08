@@ -162,9 +162,11 @@ export function lootTick(world, dt) {
   }
   if (!L.horde) gunExtras(world); // 0.91 開槍：地圖邊上多來幾隻（往槍聲走過去）
   // 0.93.3 要先下車搜：有人下過車、活著的人都回到車上了才能投票選下一站（打開了就一直開著）；時間到了、屍潮來了、警報響了照樣可以投
-  if (!L.voteOpen && (L.left <= 0 || L.horde || L.alarm || (L.started && world.players.every((p) => p.dead || p.result || inTrain(p, world))))) {
+  const skip = !L.started && L.t >= LOOT_STATION.skip; // 1.49.0 試玩：沒人下車：也可以不搜直接走（之前一直等到有人下車；要大家都投才會開，下了車的人照舊等他上車）
+  if (!L.voteOpen && (L.left <= 0 || L.horde || L.alarm || skip || (L.started && world.players.every((p) => p.dead || p.result || inTrain(p, world))))) {
     L.voteOpen = true;
-    if (L.started && !L.horde && !L.alarm && L.left > 0) world.events.push({ type: 'tvoteopen' });
+    if (skip) world.events.push({ type: 'tvoteopen', skip: true });
+    else if (L.started && !L.horde && !L.alarm && L.left > 0) world.events.push({ type: 'tvoteopen' });
   }
   if ((T.phase === 'route' || T.phase === 'depart') && L.started) {
     L.left = Math.max(0, L.left - dt); // 決定好了、等人上車的時候一樣在倒數

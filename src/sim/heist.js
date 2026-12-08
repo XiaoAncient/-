@@ -405,7 +405,12 @@ export function soundAlarm(world, why = '') {
   hs.alarm = true;
   hs.why = why;
   hs.phase = 'arrive';
-  hs.timer = hs.times.alarm;
+  hs.timer = alarmTime(hs);
+  const solo = world.players.filter((p) => !p.result);
+  if (solo.length === 1 && HEIST.soloAid > 0) { // 1.49.0 試玩：一個人搶多給急救包
+    solo[0].inv.push(...stacks(world, 'med_firstaid', HEIST.soloAid));
+    world.events.push({ type: 'notice', id: solo[0].id, text: `一個人搶：多給 ${HEIST.soloAid} 個急救包` });
+  }
   for (const e of world.entities) {
     if (e.type !== 'guard' || e.dead || e.tied) continue; // 0.75 綁起來的保全：一直綁著
     Object.assign(e, { police: true, huntUntil: 1e9, guard: false, route: null, escort: null, grab: null }); // 0.74：不巡邏了
@@ -414,6 +419,11 @@ export function soundAlarm(world, why = '') {
   for (const p of world.players) Object.assign(p, { hsMasked: true, hsMaskT: 0 });
   hs.pagers = [];
   world.events.push({ type: 'hsAlarm', why: Math.max(0, ALARM_WHY.indexOf(why)) });
+}
+
+// 1.49.0 試玩：警報響了警察幾秒到（照難度：超殺快一倍）
+export function alarmTime(hs) {
+  return Math.round(hs.times.alarm * (DIFFS[cleanDiff(hs.diff)].alarm ?? 1));
 }
 
 // 突擊、喘息輪流
@@ -988,7 +998,8 @@ export function heistTargets(world, p) {
       continue;
     }
     if (k.kind !== 'medbag' && k.kind !== 'ammobag') continue;
-    out.push({ kind: k.kind === 'medbag' ? 'hsmed' : 'hsammo', id: k.id, uses: k.uses, x: k.x - 0.5, y: k.y - 0.5, cx: k.x, cy: k.y, tx: -9999, ty: -9999, range: 1.5, bias: 0.4 });
+    if (!depUseful(p, k.kind)) continue; // 1.49.0 試玩：用了沒效果的不當目標（之前放在腳下，站在珠寶櫃、鑽頭前面按住 E 一直選到它）
+    out.push({ kind: k.kind === 'medbag' ? 'hsmed' : 'hsammo', id: k.id, uses: k.uses, x: k.x - 0.5, y: k.y - 0.5, cx: k.x, cy: k.y, tx: -9999, ty: -9999, range: 1.5, bias: DEP_BIAS });
   }
   const cx = Math.floor(p.x);
   const cy = Math.floor(p.y);
@@ -1005,6 +1016,14 @@ export function heistTargets(world, p) {
   }
   return out;
 }
+
+// 1.49.0 試玩：醫療包、彈藥包用了有沒有效果（血不滿、倒地過；子彈、投擲物不滿）
+function depUseful(p, kind) {
+  if (kind === 'medbag') return p.hp < p.maxHp || Boolean(p.hsDowns);
+  return [...ammoNeeds(p)].some(([id, max]) => countOf(p, id) < max) || Object.entries(p.hsThrowMax ?? {}).some(([id, max]) => throwCount(p, id) < max);
+}
+// 1.49.0 試玩：醫療包、彈藥包比正對著的珠寶櫃、鑽頭、袋子後面（放在腳下的時候分數 0.4，比正前方一格的 0.5 還優先）
+const DEP_BIAS = 0.7;
 
 // E 按一下：撿袋子、拿門禁卡、開門禁門、用醫療包、彈藥包（鑽頭、珠寶櫃是按住：heistHold）
 export function heistUse(world, p, t) {

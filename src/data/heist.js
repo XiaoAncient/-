@@ -39,6 +39,7 @@ export const HEIST = {
   regenTime: 1.5,
   downs: 3,
   firstAid: 2,
+  soloAid: 1, // 1.49.0 試玩：一個人搶，警報響的時候多給幾個急救包（急救包又是補血、又是自己爬起來：用來補血就爬不起來，72 局只贏 2 局）
   grenades: 2,
   enforcer: 1.2,
   revive: 0.5,
@@ -129,10 +130,10 @@ export const HOSTAGE = { trade: 2, bonus: 5, max: 15 };
 //   copDmg 警察打玩家的傷害　hp 警察的生命　cap 場上最多幾個警察　every 多久來一個（越小越快）　spec 特殊警察早幾波（2：還多一個）
 //   detect 潛入被發現的速度　pay 錢　xp 經驗　level 幾級才能選
 export const DIFFS = [
-  { name: '普通', copDmg: HEIST.copDmg, hp: 1, cap: 1, every: 1, spec: 0, detect: 1, pay: 1, xp: 1, level: 0 },
-  { name: '困難', copDmg: 0.7, hp: 1.15, cap: 1.15, every: 0.9, spec: 1, detect: 1.15, pay: 1.6, xp: 1.4, level: 0 },
-  { name: '非常困難', copDmg: 0.9, hp: 1.3, cap: 1.3, every: 0.8, spec: 1, detect: 1.3, pay: 2.4, xp: 1.9, level: 12 },
-  { name: '超殺', copDmg: 1.1, hp: 1.5, cap: 1.45, every: 0.7, spec: 2, detect: 1.5, pay: 3.5, xp: 2.6, level: 24 },
+  { name: '普通', copDmg: HEIST.copDmg, hp: 1, cap: 1, every: 1, spec: 0, detect: 1, pay: 1, xp: 1, level: 0, alarm: 1 },
+  { name: '困難', copDmg: 0.7, hp: 1.15, cap: 1.15, every: 0.9, spec: 1, detect: 1.15, pay: 1.6, xp: 1.4, level: 0, alarm: 0.8 },
+  { name: '非常困難', copDmg: 0.9, hp: 1.3, cap: 1.3, every: 0.8, spec: 1, detect: 1.3, pay: 2.4, xp: 1.9, level: 12, alarm: 0.6 },
+  { name: '超殺', copDmg: 1.1, hp: 1.5, cap: 1.45, every: 0.7, spec: 2, detect: 1.5, pay: 3.5, xp: 2.6, level: 24, alarm: 0.5 }, // 1.49.0 試玩 alarm：警報響了警察幾倍時間到（之前每一種難度一樣：銀樓、百貨 2～4 個人 25～60 秒搶完，警察還沒來，難度沒有差別）
 ];
 export const cleanDiff = (d) => (Number.isInteger(d) && d >= 0 && d < DIFFS.length ? d : 0);
 
@@ -258,7 +259,7 @@ export const HEIST_LAYOUTS = {
     ],
     police: [[0.5, 20.5], [55.5, 20.5], [27.5, 43.5], [13.5, 2.5]],
     snipers: [[3.5, 25], [52.5, 25]],
-    alarm: 25, assault: 80, rest: 25,
+    alarm: 18, assault: 80, rest: 25, // 1.49.0 試玩：警察 25 → 18 秒到
     minBags: 3,
     drill: { time: 45, jams: [1, 2] },
     safeBags: ['jewel', 'jewel', 'money'],
@@ -356,7 +357,7 @@ export const HEIST_LAYOUTS = {
     snipers: [[2.5, 39], [67.5, 39]],
     alarm: 35, assault: 110, rest: 30,
     minBags: 4,
-    drill: { time: 120, jams: [2, 3] },
+    drill: { time: 90, jams: [1, 2] }, // 1.49.0 試玩：120 秒、卡 2～3 次 → 90 秒、1～2 次（4 個人 36 局只贏 1 局）
     money: [6, 8],
     gold: [2, 3],
     card: { at: '經理辦公室', to: '金庫走廊', open: '金庫在走廊裡面' }, // 0.68：門禁卡在哪裡、開哪裡（提示用）
@@ -449,7 +450,7 @@ export const HEIST_LAYOUTS = {
     ],
     police: [[0.5, 40.5], [71.5, 40.5], [35.5, 51.5], [12.5, 2.5]],
     snipers: [[3.5, 45], [68.5, 45]],
-    alarm: 30, assault: 95, rest: 28,
+    alarm: 22, assault: 95, rest: 28, // 1.49.0 試玩：30 → 22
     minBags: 5,
     drill: { time: 60, jams: [1, 2] },
     safeBags: ['money', 'money', 'money'],

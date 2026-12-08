@@ -153,6 +153,27 @@ export function spikeInfo(world, w) {
   return { act: left <= 0 ? 'new' : left < TSPIKE.low ? 'renew' : 'ok', w, left };
 }
 
+// 1.49.0 試玩：旁邊有砲塔（或空的砲塔座），按 B 會花零件買尖刺護欄：第一下只提示，SPIKE_CONFIRM 秒內對著同一扇窗再按一次才買。回傳 true：這一下是提示
+const SPIKE_CONFIRM = 2.5;
+function spikeConfirm(world, p, w) {
+  const a = spikeInfo(world, w);
+  const run = world.zm.train.run;
+  if (!a || a.act === 'ok' || (run.parts ?? 0) < TSPIKE.cost || !turretClose(world, p)) return false;
+  if (p.spikeArm && p.spikeArm.wi === w.wi && world.time - p.spikeArm.t <= SPIKE_CONFIRM) {
+    p.spikeArm = null;
+    return false;
+  }
+  p.spikeArm = { wi: w.wi, t: world.time };
+  world.events.push({ type: 'notice', id: p.id, text: `再按一次 B：在這扇窗外裝尖刺護欄（${TSPIKE.cost} 個零件）。要換砲塔：轉過去對著砲塔再按 B` });
+  return true;
+}
+function turretClose(world, p) {
+  const R = TTURRET.switchRange;
+  if ((world.zm.turrets ?? []).some((k) => k.train && Math.hypot((k.ux ?? k.x) - p.x, (k.uy ?? k.y) - p.y) <= R)) return true;
+  const at = (s) => (s.use ? { x: s.use.x + 0.5, y: s.use.y + 0.5 } : s);
+  return turretSpots(layOf(world)).some((s) => s && Math.hypot(at(s).x - p.x, at(s).y - p.y) <= R);
+}
+
 export function trainSpikeUse(world, p, w) {
   const zm = world.zm;
   const run = zm?.train?.run;
@@ -306,6 +327,7 @@ export function trainTurretSwitch(world, p) {
   const t = findInteractable(world, p);
   if (t?.kind === 'tcabdoor') return cabDoorBuild(world, p); // 1.31.5 鍋爐房前面的安全門
   const tw = t?.kind === 'zwindow' ? zm.windows.find((q) => q.x === t.x && q.y === t.y) : null;
+  if (tw && spikeConfirm(world, p, tw)) return false; // 1.49.0 試玩：旁邊有砲塔的時候要再按一次（之前想換砲塔，剛好對著窗戶就花了 12 零件）
   if (tw) return trainSpikeUse(world, p, tw);
   let best = null;
   let bd = TTURRET.switchRange;

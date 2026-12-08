@@ -26,7 +26,7 @@ export const BLUEPRINTS = {
   hmg: { name: '重機槍塔', cost: 40, desc: '射得慢、一發很重，子彈穿過兩三隻殭屍、射得遠；轉得慢（一槍用 2 發砲塔子彈）' },
   sniper: { name: '狙擊塔', cost: 40, desc: '射程最遠，先打最硬的（Boss、精英、大隻的），打 Boss 不減半；一槍很慢（一槍用 3 發砲塔子彈）' },
   gren: { name: '榴彈塔', cost: 50, desc: '朝殭屍最擠的地方打榴彈（撞到就爆，一炸一片）；太近的不打。用砲彈箱（一發 1 顆），解鎖了這一趟才撿得到砲彈箱' }, // 1.44.0
-  mortar: { name: '迫擊砲', cost: 60, desc: '越過牆、房子，砲彈落在殭屍最多的地方（地上先出現紅圈）；很遠也打得到，7 格內不打。用砲彈箱（一發 2 顆）' }, // 1.44.0
+  mortar: { name: '迫擊砲', cost: 60, desc: '越過牆、房子，砲彈落在殭屍最多的地方（地上先出現紅圈）；很遠也打得到，4 格內不打。用砲彈箱（一發 1 顆）' }, // 1.44.0；1.49.0 試玩：7 格、2 顆 → 4 格、1 顆（照 train.js 的 TMORTAR）
 };
 export const BP_IDS = Object.keys(BLUEPRINTS);
 export function cleanBps(v) {
@@ -117,7 +117,7 @@ export function talentStats(tal) {
 //   plow：前面的大犁（破障：屍潮那一段也能換檔、快檔的樹枝打不掉木板）
 export const LOCOS = {
   steam: { name: '舊蒸汽車頭', short: '舊蒸汽', cost: 0, speed: 1, fuel: 1, boiler: 1, cars: 3, good: '一開始就有、最多加掛 3 節', bad: '沒有特別的' },
-  light: { name: '輕便車頭', short: '輕便', cost: 30, speed: 1.25, fuel: 0.7, boiler: 0.7, cars: 1, good: '開得快（1.25 倍）、燃料省三成', bad: '鍋爐只有七成、只能加掛 1 節' },
+  light: { name: '輕便車頭', short: '輕便', cost: 30, speed: 1.25, fuel: 0.7, boiler: 0.8, cars: 1, good: '開得快（1.25 倍）、燃料省三成', bad: '鍋爐只有八成、只能加掛 1 節' }, // 1.49.0 試玩：鍋爐 0.7 → 0.8（第二段的終點每一局都死，6 局有 4 局是鍋爐被打爆）
   armored: { name: '裝甲車頭', short: '裝甲', cost: 50, speed: 0.85, fuel: 1.3, boiler: 1.5, cars: 2, bdmg: 0.8, good: '鍋爐 1.5 倍、鍋爐被打少兩成', bad: '開得慢（0.85 倍）、燃料多三成、最多 2 節' },
   diesel: { name: '柴油車頭', short: '柴油', cost: 60, speed: 1, fuel: 1, boiler: 1, cars: 4, chase: 1.5, arrive: 0.8, depart: 0.5, smoke: false, good: '不冒煙（車站引來的第一波少兩成）、起步快（開車倒數少一半）、最多加掛 4 節', bad: '很吵：開車的時候追上來的殭屍多五成' },
   crane: { name: '工程車頭', short: '工程', cost: 40, speed: 0.85, fuel: 1, boiler: 0.8, cars: 2, selfFix: 2, fix: 2, good: '開車的時候鍋爐自己慢慢修（每秒 2）、按 E 修鍋爐一次修兩倍（零件省一半）', bad: '開得慢（0.85 倍）、鍋爐只有八成、最多 2 節' },

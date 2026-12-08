@@ -138,7 +138,7 @@ export const TRAIN_KIT = { gun: 'pistol_old', ammo: 45, melee: 'melee_knife', ba
 //   depart：投票決定之後幾秒開車
 export const ROUTE = {
   cols: 10,
-  startGap: 3,
+  startGap: 2, // 1.49.0 試玩：3 → 2（74% 的時候霧還在 3 站後面，只有 3.8% 追得上）
   fuel: 6,
   fuelCap: 12,
   crawlMist: 2,
@@ -180,7 +180,7 @@ export const DRIVE = {
   debris: { every: 8, chance: 0.3 },
   // 0.78.1 屍潮（行駛戰）的站：開過去的路上只能慢慢開（拉桿拉不動）；路長 dist 倍、殭屍密 gap 倍、最多 cap 隻、強 diff 級、跑屍多一點
   //   撐過去了在那一站選獎勵（跟守住一站一樣）
-  horde: { dist: 1.4, gap: 0.38, cap: 22, diff: 1, mix: [['zombie', 0.5], ['runner', 0.35], ['dog', 0.15]] }, // 0.93.3 多一點：0.45、16 → 0.38、22
+  horde: { dist: 1.4, gap: 0.45, cap: 18, diff: 1, mix: [['zombie', 0.5], ['runner', 0.35], ['dog', 0.15]] }, // 0.93.3 多一點：0.45、16 → 0.38、22；1.49.0 試玩：第二個難關（傷害是一般站的 50 倍）：0.45、18
 };
 
 // 1.10.0 開車途中的隧道、長橋（2026-11-23 使用者：照提案；橋上照樣踹得下去，踹下橋的殭屍掉進河裡直接死）
@@ -237,9 +237,9 @@ export function isNight(col, type, fog = 0) {
   if (fog >= 9) return col % FOG.nightEvery === 1 && type !== 'end';
   return col % NIGHT.every === NIGHT.at && type !== 'end';
 }
-export const ELITE = { types: ['butcher', 'plague', 'summoner'], hpMul: 8, perMate: 0.5, parts: [20, 30], tammo: 1, shells: 1, endTypes: ['giant', 'stitch', 'burner', 'warden'], endHpMul: 10 };
+export const ELITE = { types: ['butcher', 'plague', 'summoner'], hpMul: 6, perMate: 0.5, parts: [20, 30], tammo: 1, shells: 1, endTypes: ['giant', 'stitch', 'burner', 'warden'], endHpMul: 10, summonCap: 8 }; // 1.49.0 試玩 summonCap：喚屍者叫出來的同時最多 8 隻；hpMul 8 → 6：精英站的小 Boss 會拆窗戶進來了（之前卡在窗外），砲塔、近戰打法 11 局有 3 局死在第一段的精英站（之前 20 局一局都沒有）
 // 1.12.0 使用者：終點站（Boss）四波改兩波，殭屍總數不變（10 + 12 + 14 + 16 = 52 → 22 + 30）；diff：強幾級（照那一欄的 base 加；平均跟以前差不多）
-export const END_FIGHT = { diff: [1, 3], count: [22, 30] };
+export const END_FIGHT = { diff: [1, 3], count: [16, 22] }; // 1.49.0 試玩：22～30 → 16～22（大隻的、Boss 會拆窗戶進來了；之前終點站是一般站的 3～4 倍，80 局有 63 局死在這裡）
 
 // ---------- 0.81 商人（第 5 批）：流動商人的火車，用零件買東西 ----------
 //   goods：name 名字、price 幾個零件、n 幾個、stock 每一站有幾個 [最少, 最多]、item 放進背包的東西 / team 全隊的（fuel、wood、tammo）、always 一定有
@@ -335,7 +335,9 @@ export const BLIND = {
   close: 2.5, touch: 0.25, chase: 4, look: [2, 4], wander: [4, 9], wanderDist: [2, 5], wanderSpeed: 0.45, giveUp: 8,
   extra: { per: 2, cd: 3, cap: 12 }, scream: 1.5, alarmLeft: 20, alarmHear: 6, stream: { gap: [22, 12], cap: 30 }, hordeMore: 18, loudGun: 25, // 0.93.3 hordeMore 12 → 18
 };
-export const LOOT_STATION = { time: 180, whistle: 30, depart: 3, gap: [8, 3], cap: 10, first: 12, horde: { gap: 0.45, cap: 34, diff: 2 } }; // 0.93.3 屍潮多一點：0.6 秒、24 隻 → 0.45 秒、34 隻
+export const LOOT_STATION = { skip: 15, time: 180, whistle: 30, depart: 3, gap: [8, 3], cap: 10, first: 12, horde: { gap: 0.45, cap: 34, diff: 2 } }; // 0.93.3 屍潮多一點：0.6 秒、24 隻 → 0.45 秒、34 隻
+
+// 1.49.0 skip：到站幾秒都沒人下車，就可以投票直接走（不搜）
 
 // 0.86 搜刮站的地圖比一般的站大（往東、往南加大；火車、月台的位置跟每一站一樣），四種照種子抽一種
 //   village 村子：很多小房子，藥、布比較多　factory 工廠：一間大廠房（隔成幾間）＋辦公室，工具箱（零件、砲塔彈藥）多
@@ -435,7 +437,7 @@ export const TTRAP = {
   wire: { name: '通電鐵網', zap: 1.5, dmg: 30, stun: 0.6, boss: 0.5, uses: 24 },
   cheval: { name: '拒馬', max: 6, n: 40, r: 0.9, slowMul: 0.3, bossSlow: 0.7, dps: 14, every: 0.5, boss: 0.5 },
   mine: { name: '詭雷', max: 6, n: 1, r: 0.9, delay: 0.35, radius: 3, dmg: 220, boss: 0.5 },
-  barrel: { name: '油桶', max: 4, n: 1, r: 0.8, radius: 2.6, dur: 10 },
+  barrel: { name: '油桶', max: 4, n: 1, r: 0.8, radius: 3, dur: 16 }, // 1.49.0 試玩：火 2.6 → 3 格、10 → 16 秒（一個只燒死 0.05～0.1 隻）
 };
 // 1.44.0 砲彈箱（榴彈塔、迫擊砲的彈藥；跟砲塔彈藥箱分開，全隊的 run.shells）：一箱 box 顆，砲塔裡最多 cap 顆
 //   哪裡拿（企劃書）：搜刮站、車站的箱子（工具箱、武器箱、貨物箱）、守住一站 win 的機率一箱、精英站 elite 箱、商人（25 零件）、殭屍偶爾掉
@@ -449,9 +451,10 @@ export function shellsOn(run) {
 //   radius 爆炸範圍　dmg 中心的傷害（× 等級的傷害；1.2 格以外越遠越少）　direct 直接打中多扣　ammo 一發用幾顆砲彈　turn 轉速（機槍塔的幾倍）　boss 打 Boss 的倍率
 //   瞄準：爆炸範圍裡殭屍最多的那一隻（Boss 算 3 隻；一樣多打最近的）
 export const TGREN = { range: 15, arm: 3, rpm: 30, speed: 24, radius: 2.8, dmg: 150, direct: 40, ammo: 1, turn: 0.7, boss: 0.5, pen: 3, noise: 70 };
+// 1.49.0 試玩：min 7 → 4（打不到窗邊的殭屍：一箱只打死 5 隻）、ammo 一發 2 → 1 顆
 // 1.44.0 迫擊砲（曲射：越過牆、房子）：min 最近、range 最遠（格）　rpm　fly 砲彈飛幾秒（落點先出現紅圈）　spread 落點偏多少（格）
 //   radius、dmg、ammo、boss 同上。瞄準：範圍裡殭屍最擠的地方（不用看得到）
-export const TMORTAR = { min: 7, range: 32, rpm: 15, fly: 1.6, spread: 0.8, radius: 3.6, dmg: 240, ammo: 2, boss: 0.5, pen: 3, noise: 90 };
+export const TMORTAR = { min: 4, range: 32, rpm: 15, fly: 1.6, spread: 0.8, radius: 3.6, dmg: 240, ammo: 1, boss: 0.5, pen: 3, noise: 90 };
 // 1.43.0 用砲塔彈藥箱的（槍塔）：Lv5 的專精（TSPEC）、Lv5 自己裝下一箱都照這個
 export const TGUN_KINDS = ['mg', 'shot', 'hmg', 'sniper', 'ballista', 'nail', 'manual']; // 1.45.0 弩砲、釘槍塔、手動機槍座也算（彈藥：trainbuild.js 的 ammoOf）
 // 1.43.0 這一趟的砲塔座蓋得了哪幾種（B 換的順序）：要藍圖的（data/trainmeta.js 的 BLUEPRINTS）要房長解鎖了（run.bps）
@@ -497,7 +500,7 @@ export function cleanMod(v) {
 // 1.45.0 弩砲的箭：一箱砲塔彈藥箱裝 box 支、最多 cap 支；撿回來的箭在地上留 life 秒（最多 max 支），放回箭最少的那一座弩砲（都滿了就留在地上）
 export const TBOLT = { box: 15, cap: 30, life: 300, max: 30 };
 // 1.45.0 釘槍塔的釘子：沒釘子了自己從全隊的零件拿 parts 個裝 per 根（最多 cap 根）；全隊零件剩 keep 個以下就不拿（留著修東西）
-export const TNAIL = { per: 8, parts: 1, cap: 16, keep: 10 };
+export const TNAIL = { per: 5, parts: 1, cap: 16, keep: 10 }; // 1.49.0 試玩：一個零件 8 → 5 根（Lv5 打死一隻花 0.7 零件，殭屍掉的比這個多：自己養自己）
 // 1.26.0 霰彈塔（近、範圍大）：一槍 pellets 顆（一顆 dmg × 等級的倍率），散開 spread 度，射程 range 格，每分鐘 rpm 槍（× 等級的射速），一槍用 ammo 發砲塔子彈
 export const TSHOT = { range: 9, rpm: 100, pellets: 6, spread: 26, dmg: 14, ammo: 2, weapon: 'shotgun_pump' };
 // 1.26.0 火焰塔（殭屍模式的那一座：噴 5.5 格、燒到著火、變慢；火車模式殭屍的血固定，傷害也固定）：燒火車的燃料
@@ -509,15 +512,16 @@ export const TLAMP = { range: 16, half: 0.32, turn: 1.6, sweep: 0.5, slow: 0.75,
 // 1.27.0 尖刺護欄（陷阱）：站在窗戶旁邊（裡面）按 B 裝在窗外，cost 個零件；殭屍在窗外拆窗戶的時候每秒扣 dps（Boss × boss，每 tick 秒算一次）
 //   每扣一點護欄就磨損一點，磨完 hp 就壞了（不見）；剩不到 low 成按 B 換新的（照樣 cost 個零件）。跟著火車到下一站（run.spikes，每一扇窗一個）
 export const TSPIKE = { cost: 12, dps: 20, hp: 600, boss: 0.5, tick: 0.5, low: 0.5, reach: 1.6 };
-export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 60, cap: 120, winBox: 0.3, switchRange: 2.2, dmg: 30 }; // 1.15.0 使用者：升到最滿（Lv5）打完一箱自己從全隊的砲塔彈藥箱裝下一箱（trainbuild.js 的 trainTurretAuto）；1.13.2 使用者：dmg 一發的傷害固定（殭屍的血固定了；之前跟著第幾站 30～41），再乘等級的倍率
+export const TTURRET = { spot: { x: 30.5, y: TOP + 3 }, build: 30, up: [25, 35, 45, 60], fix: 10, box: 60, cap: 120, winBox: 0.3, switchRange: 2.2, dmg: 36 }; // 1.49.0 試玩：dmg 30 → 36（一箱打死 6.7～11 隻，企劃要 12～15） // 1.15.0 使用者：升到最滿（Lv5）打完一箱自己從全隊的砲塔彈藥箱裝下一箱（trainbuild.js 的 trainTurretAuto）；1.13.2 使用者：dmg 一發的傷害固定（殭屍的血固定了；之前跟著第幾站 30～41），再乘等級的倍率
 
+// 1.49.0 試玩：零件 0.5 → 0.25（整趟零件是企劃的 2 倍：約 1,100，企劃 450～550）、砲塔彈藥箱 0.03 → 0.02（機槍塔一發 30 → 36 補回來）
 // 1.12.0 打死殭屍掉東西（使用者定的機率；每一種分開擲，一隻可能掉好幾種）：掉在死掉的地方（死在窗外的掉在窗戶裡面），走過去就撿到
 //   life：在地上留幾秒　k：連線送的種類（新的加在後面）
 //   parts 零件（全隊）、tammo 砲塔彈藥箱（全隊）、wood 木板（全隊）、cloth 乾淨的布（撿的人的背包）、mat 材料（全隊的材料庫，隨機一種）、band 繃帶（撿的人的背包）
 export const TDROP = {
   life: 40,
   max: 24,
-  table: [['parts', 0.5, [1, 2]], ['tammo', 0.03, [1, 1]], ['wood', 0.1, [1, 1]], ['cloth', 0.05, [1, 1]], ['mat', 0.04, [1, 1]], ['band', 0.01, [1, 1]], ['shell', 0.015, [1, 1]]], // 1.45.0 弩砲的箭（tbolt）不在這裡擲：combat.js 箭停下來的時候 // 1.44.0 shell 砲彈箱（這一趟有藍圖才擲：shellsOn）
+  table: [['parts', 0.25, [1, 2]], ['tammo', 0.02, [1, 1]], ['wood', 0.1, [1, 1]], ['cloth', 0.05, [1, 1]], ['mat', 0.04, [1, 1]], ['band', 0.01, [1, 1]], ['shell', 0.015, [1, 1]]], // 1.45.0 弩砲的箭（tbolt）不在這裡擲：combat.js 箭停下來的時候 // 1.44.0 shell 砲彈箱（這一趟有藍圖才擲：shellsOn）
 };
 export const TDROP_KINDS = ['tparts', 'ttammo', 'twood', 'tcloth', 'tmat', 'tband', 'tshell', 'tbolt'];
 export const TDROP_NAMES = { tparts: '零件', ttammo: '砲塔彈藥箱', twood: '木板', tcloth: '乾淨的布', tmat: '材料', tband: '繃帶', tshell: '砲彈箱', tbolt: '弩砲的箭' };
@@ -669,11 +673,11 @@ export function boilerUps(run) {
 //   thick 厚鋼板：拆一片的時間 × tear（鋼板 × 2.5）
 //   連線送的是 kinds 的第幾種（新的加在後面）
 export const WINX = {
-  seg: 2, cost: 20, steel: 3,
+  seg: 2, cost: 30, steel: 3, // 1.49.0 試玩：零件 20 → 30（電網、尖刺窗不會壞，每一站每扇窗穩穩打死 2～3 隻）
   kinds: ['elec', 'spike', 'thick'],
   names: { elec: '電網', spike: '尖刺窗', thick: '厚鋼板' },
-  desc: { elec: '拆窗戶的殭屍每 2.5 秒被電一下（45 傷害，停一下）', spike: '拆窗戶的殭屍一直被刺（每秒 15）；不會磨損', thick: '拆一片的時間 4 倍（鋼板 2.5 倍）' },
-  elec: { every: 2.5, dmg: 45, boss: 0.5, stun: 0.6 },
+  desc: { elec: '拆窗戶的殭屍每 2.5 秒被電一下（35 傷害，停一下）', spike: '拆窗戶的殭屍一直被刺（每秒 15）；不會磨損', thick: '拆一片的時間 4 倍（鋼板 2.5 倍）' },
+  elec: { every: 2.5, dmg: 35, boss: 0.5, stun: 0.6 }, // 1.49.0 試玩：45 → 35
   spike: { dps: 15, boss: 0.5, tick: 0.5 },
   thick: { tear: 4 },
 };

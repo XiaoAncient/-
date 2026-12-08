@@ -71,7 +71,13 @@ test('B 照現在對著的東西（跟提示一樣）：平車上對著窗戶是
   const t = findInteractable(w, p);
   assert.equal(t?.kind, 'zwindow', '對著窗戶');
   assert.equal(t.spikeAct, 'new', '提示：B 裝尖刺護欄');
-  assert.equal(trainTurretSwitch(w, p), true);
+  const parts = w.zm.train.run.parts;
+  assert.equal(trainTurretSwitch(w, p), false, '1.49.0 試玩：旁邊有砲塔，第一下只提示');
+  assert.equal(w.zm.train.run.parts, parts, '還沒花零件');
+  assert.equal(spikeAt(w, win.wi), 0);
+  assert.ok(w.events.some((e) => e.type === 'notice' && e.id === p.id && e.text.includes('再按一次 B')));
+  w.time += 1;
+  assert.equal(trainTurretSwitch(w, p), true, '再按一次：裝');
   assert.equal(spikeAt(w, win.wi), TSPIKE.hp, '裝好了');
   assert.ok(!k.off, '砲塔沒有被關掉');
   // 對著砲塔：開關

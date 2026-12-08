@@ -4,7 +4,7 @@
 //   詞條：手上那把近戰武器的詞條（✕ 拿掉），可以加的詞條一張卡（價格、效果）
 //   一律用 textContent 畫字
 import { tmFeelText } from '../data/trainmelee.js';
-import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, TMATS, SEW } from '../data/trainmelee.js';
+import { RECIPES, TAFFIX_COST, TAFFIX_KEYS, TMATS, SEW, TTOOL } from '../data/trainmelee.js';
 import { ITEMS, MELEE, WEAPONS } from '../data/items.js';
 import { AFFIXES, affixText } from '../data/affixes.js';
 import { ZOMBIE_MELEE } from '../sim/combat.js';
@@ -40,7 +40,7 @@ const OTHER = {
   ammo_nail: '氣動釘槍的子彈',
   sew_pocket: '自己的背包 +2 格（每個人最多縫兩次）', // 1.9.0
   // 1.32.1 工作台新增的
-  train_nailtrap: '背包點一下放在腳下：殭屍踩到受傷、變慢（踩 5 次就壞）',
+  train_nailtrap: `背包點一下放在腳下：殭屍踩到受傷、變慢（踩 ${TTOOL.trap.uses} 次就壞）`, // 1.49.0 照 TTOOL（試玩：5 → 8 次）
   train_brace: '對著一扇窗在背包點一下：殭屍拆這扇要兩倍時間，撐到離開這一站',
   train_patch: '站在鍋爐旁邊在背包點一下：鍋爐 +60',
   throw_noise: 'Z 丟出去，響 8 秒把附近的殭屍引過去（不會爆炸）',

@@ -9,7 +9,7 @@ import { attValue } from '../data/attachments.js';
 // 死掉、失蹤時保了險的東西會送回來（到商人那裡領，槍的彈匣是空的）；但被別人撿走的就回不來了。
 //   單人：沒有人會撿，一定回得來
 //   連線：離開這一局時，房主把屍體上還在的收回來送給你（已經被撿走的不會回來，也就不會變成兩份）
-export const INSURANCE = { max: 3, rate: 0.15, min: 50 };
+export const INSURANCE = { max: 3, rate: 0.15, min: 50, wear: 0.8 }; // 1.49.0 試玩 wear：送回來的護甲、頭盔耐久剩幾成（之前照出發的時候：死掉拿回好好的，撤離反而帶回打壞的）
 // 保險顧問（安全屋升級）0、1、2 級：最多保幾件、保費幾成。cap：存檔、連線最多認幾件（最高級的件數）
 export const BROKER = [{ max: 3, rate: 0.15 }, { max: 4, rate: 0.12 }, { max: 5, rate: 0.1 }];
 export const INS_CAP = 5;
@@ -85,7 +85,10 @@ export function departInsurance(profile) {
 export function settleInsurance(profile, tokens) {
   const list = profile.insured ?? [];
   const back = tokens === 'all' ? list : list.filter((d) => Array.isArray(tokens) && tokens.includes(d.ins));
-  const empty = ({ ins, ...rest }) => (rest.mag !== undefined ? { ...rest, mag: 0 } : rest);
+  const empty = ({ ins, ...rest }) => {
+    const out = rest.mag !== undefined ? { ...rest, mag: 0 } : rest;
+    return out.dur > 0 ? { ...out, dur: Math.max(0.1, Math.round(out.dur * INSURANCE.wear * 10) / 10) } : out; // 1.49.0 磨損
+  };
   profile.insReturn = [...(profile.insReturn ?? []), ...back.map(empty)].slice(0, 20);
   profile.insured = [];
   return back.length;

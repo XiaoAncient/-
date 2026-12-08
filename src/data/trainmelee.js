@@ -75,7 +75,7 @@ export const RECIPES = [
 // 1.32.1 工具的數字（sim/traintools.js）
 //   trap 釘板陷阱：扎一下 dmg（Boss 乘 boss）、變慢 slow 秒（速度 ×slowMul）、踩 uses 次就壞、全隊最多放 max 個、離中心 reach 格內算踩到、同一隻 gap 秒扎一次
 //   brace 加固過的窗戶拆木板要幾倍時間　patch 鍋爐 +多少　passguard 穿了護具的乘客被咬扣幾倍　armguard 帶著鐵皮護臂被咬、抓扣幾倍　reach 乘客離幾格內穿得到
-export const TTOOL = { trap: { dmg: 35, boss: 0.5, slow: 2, slowMul: 0.5, uses: 5, max: 8, reach: 0.6, gap: 1 }, brace: 2, patch: 60, passguard: 0.5, armguard: 0.8, reach: 1.8 };
+export const TTOOL = { trap: { dmg: 35, boss: 0.5, slow: 2, slowMul: 0.5, uses: 8, max: 8, reach: 0.6, gap: 1 }, brace: 2, patch: 60, passguard: 0.5, armguard: 0.8, reach: 1.8 };
 // 1.32.1 要掛著那一種車廂才做得出來的配方：還沒有的時候寫哪裡拿得到
 export const RECIPE_CAR = { work: { name: '工作車廂', where: '第二段的機廠' } };
 // 1.9.0 縫口袋：每縫一次背包多 slots 格，每個人最多 max 次
