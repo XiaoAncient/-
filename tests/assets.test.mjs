@@ -33,5 +33,5 @@ test('外部素材：伺服器認得這些副檔名、打包會帶上 assets', (
   for (const ext of exts) assert.ok(serve.includes(`'${ext}':`), `serve.mjs 認得 ${ext}`);
   assert.match(serve, /PUBLIC = new Set\(\[[^\]]*'assets'/);
   assert.match(read('tools/pack.mjs'), /DIRS = \[[^\]]*'assets'/);
-  assert.match(read('tools/pack.mjs'), /filter: .*path\.join\('assets', 'fps'\)/, '第一人稱原型的素材不打包給朋友');
+  assert.match(read('tools/pack.mjs'), /PROTO = \[path\.join\('assets', 'fps'\), path\.join\('assets', 'fps-audio'\)\][\s\S]*filter: .*!PROTO\.includes/, '第一人稱原型的素材不打包給朋友');
 });

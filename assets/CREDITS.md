@@ -78,3 +78,14 @@
 | `models.json` | 手槍、狙擊槍、軍用木箱的 3D 模型（合成一個檔案） | https://polyhaven.com/a/service_pistol、https://polyhaven.com/a/bolt_action_rifle_7_62、https://polyhaven.com/a/old_military_crate |
 
 步槍、霰彈槍、衝鋒槍、士兵、房子、車子都是程式做的模型。
+
+## 第一人稱原型的聲音（`assets/fps-audio/`，只有 `demo/fps.html` 用，不打包進遊戲）
+
+| 檔案 | 內容 | 來源 | 授權 |
+|---|---|---|---|
+| `me_*`、`near_*`、`far_*` | 槍聲：自己開的、敵人近的、敵人遠的。Walther PPQ、AK-47、Winchester Model 12、Mosin Nagant、Bersa、Carl Gustav M45、SKS、Mossberg 190；把貼近槍口、射手旁邊、遠處的錄音混在一起，加強尾音、調過高低音，自己開的槍加了一點合成的低音 | The Free Firearm Sound Library（Ben Jaszczak 等人，Still North Media） | CC0（https://opengameart.org/content/the-free-firearm-sound-library ，檔案從 https://github.com/buddingmonkey/freefirearmssfxlibrary 下載） |
+| `m_*` | 換彈匣、拉槍機、拉槍栓、塞霰彈、保險的聲音（同一套錄音裡剪出來的） | 同上 | CC0 |
+| `v1_*`～`v4_*` | 拾荒者說的話，四個人聲。字和原版的對話框一樣 | 不是素材：用語音模型 Kokoro-82M v1.1-zh（https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh）產生，再調高低音、音量 | 模型是 Apache License 2.0，模型本身沒有放進專案 |
+| `cloth_1`（cloth4）、`cloth_2`（handleSmallLeather） | 衣服、背帶摩擦 | Kenney（www.kenney.nl）「RPG Audio」 | CC0（https://kenney.nl/assets/rpg-audio） |
+
+腳步、子彈飛過、彈殼、打到東西的聲音是程式合成的。

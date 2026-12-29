@@ -77,7 +77,8 @@ export const TUNE_INFO = {
 };
 
 // 滑鼠：擋掉瀏覽器偶爾送來的假移動量（fmouse.js）。most：一筆超過視窗的幾成；big：多大才算可疑（點）；moving：每毫秒幾點算在移動；burst：突然快幾倍；memory：看最近幾毫秒
-export const MOUSE = { most: 0.5, big: 70, moving: 0.6, burst: 8, memory: 40 };
+// 沒辦法鎖滑鼠的時候：edge：畫面邊邊幾成算在邊邊；turn：一秒往左右、上下轉幾弧度
+export const MOUSE = { most: 0.5, big: 70, moving: 0.6, burst: 8, memory: 40, edge: 0.04, turn: [2.4, 1.1] };
 
 // 畫質。scale：畫面解析度的倍率、msaa：邊緣平滑、shadow：影子貼圖的大小和幾層、rays：光束（0 不做）、near：多近的樹畫細的、grass：草長到幾公尺外
 export const QUALITY = {
@@ -168,5 +169,33 @@ export const SCAV = {
   sleep: 70, // 比這個遠、又沒事的敵人不用算
   forget: 9, // 看不到你之後還會找幾秒
 };
+
+// 慢慢被發現（0～1，數字照原版 src/sim/ai.js 的 notice）：越近、你動得越多，漲得越快；到 look 會走過來看，到 1 就是發現了
+export const AWARE = {
+  near: NPC.nearRadius, nearRate: 8, // 貼著他：馬上發現
+  rate: 2.4, far: 0.65, // 一秒漲多少、最遠的地方少掉幾成
+  stance: [1, 0.55, 0.35], run: 1.3, still: 0.75, head: 0.6, // 站蹲趴、跑步、不動、只露出頭
+  search: 1.5, // 他正在找你
+  decay: 0.3, look: 0.35, lost: 0.6, // 看不到之後一秒退多少、多少會過來看、追丟的時候剩多少
+  quiet: 0.25, loud: 0.45, max: 0.9, // 聽到腳步和開門、槍聲加多少，光聽聲音最多到多少
+};
+
+// 敵人說的話：和原版一樣（src/data/voices.js），每一句都有錄音（assets/fps-audio/v誰_哪一種_第幾句.mp3），改了字要重錄
+export const LINES = {
+  spot: ['在那裡！', '發現目標！', '有人！', '找到你了！'],
+  hear: ['嗯？', '什麼聲音？', '誰在那裡？', '有動靜…'],
+  lost: ['躲哪去了？', '別跑！', '追！'],
+  search: ['人呢？', '出來啊！', '我知道你在附近…'],
+  calm: ['大概是聽錯了。', '算了，回去守著。', '沒事了。'],
+  reload: ['換彈！', '掩護我，換彈！', '彈匣空了！'],
+  hurt: ['啊！', '可惡！', '我中彈了！', '呃！'],
+  die: ['呃啊…', '不…', '啊——'],
+  kill: ['解決了。', '倒了！', '搞定。'],
+};
+// 說話：幾個人的聲音、同一個人隔幾秒、叫痛隔幾秒、兩個人之間隔幾秒、多遠聽得到（公尺，喊的、平常講的）、字幕多遠還看得到
+export const SAY = { voices: 4, cd: 3.5, hurtCd: 2, gap: 0.7, shout: 55, talk: 22, text: 26, calm: ['hear', 'search', 'calm', 'kill'] };
+
+// 子彈從旁邊幾公尺內飛過去，聽得到
+export const WHIZ = 1.8;
 
 export const SPAWN_FIGHT = { id: 'V', name: '村莊外圍（馬上有敵人）', x: 148, y: 130 };

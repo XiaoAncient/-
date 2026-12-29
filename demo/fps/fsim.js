@@ -4,10 +4,10 @@ import { B, FLOOR_INFO, BLOCK_INFO, SOUNDPROOF } from '../../src/sim/tiles.js';
 import { moveCircle, circleOverlapsTile } from '../../src/sim/collision.js';
 import { findPath, walkableLine } from '../../src/sim/pathfind.js';
 import { lineClear } from '../../src/sim/visibility.js';
-import { Rng } from '../../src/sim/rng.js';
+import { Rng, hash2 } from '../../src/sim/rng.js';
 import { WEAPONS, headshotMult } from '../../src/data/items.js';
 import { PLAYER, NOISE, NPC, NPC_SKILL } from '../../src/config.js';
-import { DT, BODY, GORE, GUNPLAY, IMPULSE, LOADOUT, MOVES, PLAYER_FP, RECOIL, RELOAD, SCAV, SPAWN_FIGHT, TUNE } from './fdata.js';
+import { AWARE, DT, BODY, GORE, GUNPLAY, IMPULSE, LOADOUT, MOVES, LINES, PLAYER_FP, RECOIL, RELOAD, SAY, SCAV, SPAWN_FIGHT, TUNE, WHIZ } from './fdata.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
 
 const RAD = Math.PI / 180;
@@ -72,7 +72,7 @@ export function makeScav(w, id, n) {
     id, x: n.x, y: n.y, px: n.x, py: n.y, yaw: n.angle ?? 0, pyaw: n.angle ?? 0, radius: NPC.radius, hp: NPC.hp, maxHp: NPC.hp, crouching: false,
     home: { x: n.x, y: n.y }, guard: Boolean(n.guard), gun: newGun(gun[0]), look: n.look ?? n.angle ?? 0,
     state: 'idle', path: null, pathT: 0, waitT: w.rng.range(0, 4), reactT: 0, burst: 0, fireCd: 0, reloadT: 0, reloadDur: 1, seen: null, lostT: 0, thereT: 0,
-    strafe: 1, strafeT: 0, walk: 0, pwalk: 0, step: 0, speed: 0, flinch: 0, hitN: 0, hitDir: 0, hitPow: 0, shotN: 0, dead: false, deadT: 0, ai: w.rng.int(0, 5),
+    strafe: 1, strafeT: 0, walk: 0, pwalk: 0, step: 0, speed: 0, flinch: 0, hitN: 0, hitDir: 0, hitPow: 0, shotN: 0, dead: false, deadT: 0, ai: w.rng.int(0, 5), aware: 0, sayAt: -99, hurtSayAt: -99,
   };
 }
 
@@ -395,6 +395,7 @@ function flyBullet(w, b) {
       who = { e, head: h.head };
     }
   }
+  if (b.by !== 0 && !who && !b.near) passBy(w, b, best);
   b.x += b.d.x * best;
   b.y += b.d.y * best;
   b.z += b.d.z * best;
@@ -409,6 +410,17 @@ function flyBullet(w, b) {
     return false;
   }
   return b.left > 0.01;
+}
+
+// 敵人的子彈從耳朵旁邊飛過去（只是聲音）
+function passBy(w, b, len) {
+  const h = headOf(w.player);
+  const t = (h.x - b.x) * b.d.x + (h.y - b.y) * b.d.y + (h.z - b.z) * b.d.z;
+  if (w.player.dead || t < 0 || t > len || b.gone + t < 3) return;
+  const at = { x: b.x + b.d.x * t, y: b.y + b.d.y * t, z: b.z + b.d.z * t };
+  if (Math.hypot(at.x - h.x, at.y - h.y, at.z - h.z) > WHIZ) return;
+  b.near = true;
+  w.events.push({ type: 'whiz', gun: b.gun, ...at });
 }
 
 export function hitBody(w, b, e, head) {
@@ -431,6 +443,7 @@ export function hitBody(w, b, e, head) {
       e.hp = 0;
       e.dead = true;
       w.events.push({ type: 'lose' });
+      if (s) say(w, s, 'kill', 0.8);
     }
     return;
   }
@@ -444,8 +457,12 @@ export function hitBody(w, b, e, head) {
     w.kills++;
     if (head) w.heads++;
     w.events.push({ type: 'kill', id: e.id, x: e.x, y: e.y, death: e.death.type, gone: e.death.gone, dir: { ...b.d }, head, gun: b.gun, dist: Math.hypot(e.x - w.player.x, e.y - w.player.y) });
+    if (!head) say(w, e, 'die'); // 打中頭：來不及叫
     noise(w, e.x, e.y, 6);
-  } else alert(w, e, { x: w.player.x, y: w.player.y });
+  } else {
+    alert(w, e, { x: w.player.x, y: w.player.y }, true);
+    say(w, e, 'hurt', 0.6);
+  }
 }
 
 // 怎麼倒下去：看打到哪裡、從哪一邊打、用什麼槍、他是不是在跑。動作在 fbody.js 的 DEATHS
@@ -505,6 +522,20 @@ export function goneOf(w, b, part) {
 
 // ---------- 敵人 ----------
 
+// 說話（和原版 src/sim/voice.js 一樣）：哪一種話、第幾句；不用遊戲的亂數。發現你、死掉一定會叫
+export function say(w, e, line, chance = 1) {
+  if (e.dead && line !== 'die') return false;
+  const tick = Math.round(w.time / DT);
+  if (chance < 1 && hash2(e.id, tick, line.length * 131 + line.charCodeAt(0)) >= chance) return false;
+  if (line === 'hurt') {
+    if (w.time - e.hurtSayAt < SAY.hurtCd) return false;
+    e.hurtSayAt = w.time;
+  } else if (line !== 'die' && line !== 'spot' && (w.time - e.sayAt < SAY.cd || w.time - (w.sayAt ?? -99) < SAY.gap)) return false;
+  e.sayAt = w.sayAt = w.time;
+  w.events.push({ type: 'say', id: e.id, line, v: Math.floor(hash2(tick, e.id, 77) * LINES[line].length), x: e.x, y: e.y });
+  return true;
+}
+
 // 聲音：聽得到的拾荒者過去看看。隔著牆、關著的門剩一半
 function noise(w, x, y, r, from = null) {
   if (from && from.id !== 0) return; // 敵人自己的槍聲不會互相吵醒（不然全村一次衝過來）
@@ -514,7 +545,10 @@ function noise(w, x, y, r, from = null) {
     let hear = Math.min(r * NPC.hearing, NPC.hearingMax);
     if (d > hear) continue;
     if (!lineClear(w.map, SOUNDPROOF, x, y, e.x, e.y)) hear *= 0.5;
-    if (d <= hear) investigate(w, e, x + (w.rng.float() - 0.5) * d * 0.3, y + (w.rng.float() - 0.5) * d * 0.3);
+    if (d > hear) continue;
+    e.aware = Math.max(e.aware, Math.min(AWARE.max, e.aware + (r < NOISE.shout ? AWARE.quiet : AWARE.loud)));
+    if (e.state === 'idle') say(w, e, 'hear', 0.6);
+    investigate(w, e, x + (w.rng.float() - 0.5) * d * 0.3, y + (w.rng.float() - 0.5) * d * 0.3);
   }
 }
 
@@ -527,9 +561,11 @@ function investigate(w, e, x, y) {
   e.pathT = 0;
 }
 
-function alert(w, e, at) {
+function alert(w, e, at, hit = false) {
   if (e.state === 'fight') return;
   e.state = 'fight';
+  e.aware = 1;
+  w.events.push({ type: 'spot', id: e.id, gun: e.gun.id, x: e.x, y: e.y, hit });
   e.seen = { ...at };
   e.lostT = 0;
   e.path = null;
@@ -551,6 +587,27 @@ export function seesPlayer(w, e) {
   const eye = eyeOf(e);
   if (canSee(w, eye, { x: p.x, y: p.y, z: poseOf(p).top * 0.7 })) return 2;
   return canSee(w, eye, headOf(p)) ? 1 : 0;
+}
+
+// 被發現到幾成（畫面上的弧線、聲音都看 e.aware）
+function notice(w, e, d) {
+  const p = w.player;
+  if (!e.sees) {
+    e.aware = Math.max(0, e.aware - AWARE.decay * DT);
+    return;
+  }
+  let rate = d <= AWARE.near ? AWARE.nearRate : AWARE.rate * (1 - (AWARE.far * d) / SCAV.sight);
+  rate *= AWARE.stance[stanceOf(p)];
+  if (p.sprinting) rate *= AWARE.run;
+  else if (!p.moving) rate *= AWARE.still;
+  if (e.sees === 1) rate *= AWARE.head;
+  if (e.state === 'search') rate *= AWARE.search;
+  e.aware = Math.min(1, e.aware + rate * DT);
+  if (e.aware < AWARE.look) return;
+  if (e.state === 'idle') {
+    investigate(w, e, p.x, p.y);
+    say(w, e, 'hear', 0.7);
+  } else if (e.state === 'search') e.seen = { x: p.x, y: p.y };
 }
 
 function turnTo(e, a, rate = NPC.turnRate) {
@@ -628,10 +685,12 @@ function updateScav(w, e) {
   if (p.dead && e.state === 'fight') {
     e.state = 'idle';
     e.sees = 0;
+    e.aware = 0;
   }
-  if (e.sees && e.state !== 'fight') {
+  if (e.state !== 'fight') notice(w, e, d);
+  if (e.aware >= 1 && e.state !== 'fight') {
     alert(w, e, p);
-    w.events.push({ type: 'spot', id: e.id, x: e.x, y: e.y });
+    say(w, e, 'spot');
     // 大喊：附近的同伴一起過來
     for (const q of w.enemies) if (q !== e && !q.dead && q.state === 'idle' && Math.hypot(q.x - e.x, q.y - e.y) < NOISE.shout) investigate(w, q, p.x, p.y);
   }
@@ -672,10 +731,12 @@ function search(w, e) {
   e.lostT += DT;
   const there = Math.hypot(e.seen.x - e.x, e.seen.y - e.y) < 1.5 || goTo(w, e, e.seen.x, e.seen.y, NPC.speedJog);
   if (there) {
+    if (e.thereT === 0) say(w, e, 'search', 0.8);
     turnTo(e, e.yaw + 1.2, 1.6); // 到了：轉一圈看看
     e.thereT += DT;
   }
   if (e.thereT < SCAV.forget * 0.6 && e.lostT < 30) return;
+  say(w, e, 'calm', 0.5);
   e.state = 'idle';
   e.path = null;
   e.goal = null;
@@ -692,7 +753,11 @@ function fight(w, e, d) {
     e.lostT = 0;
   } else {
     e.lostT += DT;
-    if (e.lostT > 1.2) return investigate(w, e, e.seen.x, e.seen.y);
+    if (e.lostT > 1.2) {
+      e.aware = AWARE.lost;
+      say(w, e, 'lost', 0.7);
+      return investigate(w, e, e.seen.x, e.seen.y);
+    }
   }
   const off = turnTo(e, Math.atan2(e.seen.y - e.y, e.seen.x - e.x), NPC.turnRate * 1.3);
   // 走位：左右閃；太遠（霰彈、手槍）就靠近
@@ -709,7 +774,10 @@ function fight(w, e, d) {
     return;
   }
   if (!e.sees || off > 0.25 || e.reloadT > 0 || e.fireCd > 0 || e.flinch > 0) return;
-  if (e.gun.mag <= 0) return startReload(w, e, e.gun);
+  if (e.gun.mag <= 0) {
+    say(w, e, 'reload', 0.6);
+    return startReload(w, e, e.gun);
+  }
   // 瞄準點慢慢跟上：你橫著跑，子彈會落在你身後
   const S = NPC_SKILL.normal;
   const at = e.sees === 1 ? headOf(p) : { x: p.x, y: p.y, z: poseOf(p).top * 0.75 }; // 只看得到頭就打頭（探頭、躲在沙包後面）

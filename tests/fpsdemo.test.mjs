@@ -6,12 +6,15 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, STUBS } from '../tools/webdemo.mjs';
-import { MouseFilter } from '../demo/fps/fmouse.js';
+import { MouseFilter, edgeOf, lockMouse } from '../demo/fps/fmouse.js';
+import { Watch, bearing, marks } from '../demo/fps/fwatch.js';
+import { REC, hearing, soundFiles } from '../demo/fps/faudio.js';
+import { linesOf } from '../src/data/voices.js';
 import { HOLDS, buildHand, drawHand } from '../demo/fps/fhand.js';
 import { LOOK } from '../demo/fps/fshader.js';
-import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf, partOf, goneOf } from '../demo/fps/fsim.js';
+import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf, partOf, goneOf, say } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, SCAV, RECOIL, RELOAD, LOADOUT, GORE, SMOKE, GUNPLAY, DT, NIGHT } from '../demo/fps/fdata.js';
+import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, SCAV, RECOIL, RELOAD, LOADOUT, GORE, SMOKE, GUNPLAY, DT, NIGHT, AWARE, LINES, SAY } from '../demo/fps/fdata.js';
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
 import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
@@ -918,4 +921,165 @@ test('第一人稱：晚上的燈照原版的視野規則；敵人看得到你�
   const far = arena(19);
   far.e.yaw = Math.PI;
   assert.equal(seesPlayer(far.w, far.e), 0);
+});
+
+// 一個空曠的地方，前面 d 公尺站一個面對你的拾荒者（AI 會動，但不會走開）
+function watched(d, set = {}) {
+  const { w, e } = arena(d);
+  Object.assign(e, { state: 'idle', guard: true, yaw: Math.PI, look: Math.PI, home: { x: e.x, y: e.y }, reactT: 0 });
+  Object.assign(w.player, set);
+  return { w, e };
+}
+const spotTime = (d, set, cmd = {}) => {
+  const { w, e } = watched(d, set);
+  let t = 0;
+  while (e.state !== 'fight' && t < 20) {
+    step(w, { ...emptyCmd(), yaw: 0, pitch: 0, ...cmd });
+    e.yaw = Math.PI; // 一直看著你
+    e.x = e.home.x;
+    e.y = e.home.y;
+    t += 1 / 60;
+  }
+  return t;
+};
+
+test('第一人稱：慢慢被發現，越遠、越低、不動越慢；貼著他馬上被發現', () => {
+  const near = spotTime(6);
+  const far = spotTime(14);
+  assert.ok(near > 0.3 && near < 1.5, `6 公尺 ${near.toFixed(2)} 秒`);
+  assert.ok(far > near * 1.3, `14 公尺 ${far.toFixed(2)} 秒`);
+  assert.ok(spotTime(6, { crouching: true }) > near * 1.4, '蹲著比較慢');
+  assert.ok(spotTime(6, { prone: true }) > spotTime(6, { crouching: true }), '趴著更慢');
+  assert.ok(spotTime(1.4) < 0.4, '貼著他');
+});
+
+test('第一人稱：起疑會走過來看，看不到就慢慢忘記；被打到馬上知道', () => {
+  const { w, e } = watched(12, { crouching: true });
+  for (let i = 0; i < 600 && e.state === 'idle'; i++) step(w, { ...emptyCmd(), yaw: 0, pitch: 0 });
+  assert.equal(e.state, 'search');
+  assert.ok(e.aware >= AWARE.look && e.aware < 1, `${e.aware}`);
+  w.player.x += 60; // 躲到看不到的地方
+  const was = e.aware;
+  for (let i = 0; i < 60; i++) step(w, { ...emptyCmd(), yaw: 0, pitch: 0 });
+  assert.ok(e.aware < was, '看不到就退回去');
+  const b = watched(12);
+  hitBody(b.w, { by: 0, gun: 'pistol_service', d: EAST, gone: 5, x: b.e.x, y: b.e.y, z: 1 }, b.e, false);
+  assert.equal(b.e.state, 'fight');
+  assert.equal(b.e.aware, 1);
+  assert.ok(b.w.events.some((v) => v.type === 'spot' && v.hit));
+});
+
+test('第一人稱：被發現的提示指對方向，白、黃、紅；發現之後一下子就收掉', () => {
+  const foe = (id, a, aware, state = 'idle') => ({ id, x: Math.cos(a) * 9, y: Math.sin(a) * 9, aware, state });
+  const w = { player: { x: 0, y: 0 }, enemies: [foe(1, 0, 0.2), foe(2, Math.PI / 2, 0.6, 'search'), foe(3, Math.PI, 1, 'fight'), foe(4, 1, 0), { ...foe(5, 1, 0.9), dead: true }] };
+  const list = marks(w, 0);
+  assert.deepEqual(list.map((m) => [m.id, m.level]), [[2, 1], [1, 0]], '最快發現你的排前面，沒事的、死掉的、已經在打的不畫');
+  assert.ok(Math.abs(list[0].a - Math.PI / 2) < 1e-9, '在右邊');
+  assert.deepEqual([0, 1, 2, 3, -1].map((q) => bearing((q * Math.PI) / 2)), ['前面', '右邊', '後面', '左邊', '左邊']);
+  assert.ok(Math.abs(marks(w, Math.PI / 2)[0].a) < 1e-9, '轉過去就在正前方');
+  const h = new Watch(null);
+  h.spotted(3);
+  h.update(w, 0, 0.1);
+  assert.equal(marks(w, 0, h.red)[0].level, 2);
+  assert.ok(Math.abs(h.top - 0.6) < 1e-9, '聲音看最快發現你的人');
+  for (let i = 0; i < 20; i++) h.update(w, 0, 0.1);
+  assert.equal(marks(w, 0, h.red).length, 2);
+});
+
+test('第一人稱：敵人說的話和原版一樣，不會一直講、不會搶話；打中頭來不及叫', () => {
+  for (const [k, list] of Object.entries(LINES)) assert.deepEqual(list, linesOf('scav', k, false), `${k} 和原版不一樣：改了要重錄`);
+  const { w, e } = watched(8);
+  assert.ok(say(w, e, 'hear'));
+  assert.equal(say(w, e, 'search'), false, '剛講過');
+  assert.ok(say(w, e, 'spot'), '發現你一定會喊');
+  const s = w.events.filter((v) => v.type === 'say').at(-1);
+  assert.ok(LINES[s.line][s.v]);
+  const die = (head) => {
+    const a = watched(8);
+    a.e.hp = 1;
+    hitBody(a.w, { by: 0, gun: 'pistol_service', d: EAST, gone: 5, x: a.e.x, y: a.e.y, z: 1 }, a.e, head);
+    return a.w.events.some((v) => v.type === 'say' && v.line === 'die');
+  };
+  assert.equal(die(false), true);
+  assert.equal(die(true), false);
+  // 打一場：會喊「發現了」，同一個人叫痛隔兩秒以上
+  const f = watched(8);
+  f.e.hp = 1e9;
+  let last = -9;
+  const said = new Set();
+  for (let i = 0; i < 900; i++) {
+    f.w.player.hp = 100;
+    step(f.w, { ...emptyCmd(), yaw: 0, pitch: 0 });
+    if (i % 20 === 0) hitBody(f.w, { by: 0, gun: 'pistol_service', d: EAST, gone: 5, x: f.e.x, y: f.e.y, z: 1 }, f.e, false);
+    for (const v of f.w.events.splice(0)) if (v.type === 'say') {
+      said.add(v.line);
+      if (v.line === 'hurt') {
+        assert.ok(f.w.time - last > SAY.hurtCd - 0.02);
+        last = f.w.time;
+      }
+    }
+  }
+  assert.ok(said.has('hurt'));
+});
+
+test('第一人稱：子彈從耳朵旁邊飛過去聽得到，離很遠的、你自己開的不算', () => {
+  const pass = (off, by) => {
+    const { w, e } = arena(20);
+    e.x += 40;
+    const p = w.player;
+    w.bullets.push({ x: p.x + 10, y: p.y + off, z: 1.6, px: 0, py: 0, pz: 0, d: { x: -1, y: 0, z: 0 }, speed: 300, left: 60, gone: 0, by, gun: 'rifle_carbine', shot: 1 });
+    const out = [];
+    for (let i = 0; i < 12; i++) {
+      step(w, { ...emptyCmd(), yaw: 0, pitch: 0 });
+      out.push(...w.events.splice(0).filter((v) => v.type === 'whiz'));
+    }
+    return out;
+  };
+  const near = pass(1, 9);
+  assert.equal(near.length, 1);
+  assert.ok(Math.abs(near[0].y - 1) > 0 && near[0].gun === 'rifle_carbine');
+  assert.equal(pass(5, 9).length, 0);
+  assert.equal(pass(1, 0).length, 0);
+});
+
+test('第一人稱：聲音檔都在、沒有多的、出處有寫；越遠越小聲、越悶、越晚聽到，隔牆更悶', () => {
+  const dir = new URL('../assets/fps-audio/', import.meta.url);
+  const list = soundFiles().map((f) => `${f}.mp3`);
+  assert.equal(new Set(list).size, list.length);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [...list].sort());
+  for (const f of list) assert.ok(fs.statSync(new URL(f, dir)).size > 400, f);
+  assert.match(fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8'), /assets\/fps-audio\//);
+  for (const g of [...LOADOUT, ...SCAV.guns.map((v) => v[0])]) assert.ok(REC[g], g);
+  const [a, b, wall] = [hearing(5, 190, false), hearing(80, 190, false), hearing(5, 190, true)];
+  assert.ok(a.vol > b.vol * 2 && a.lp > b.lp * 2 && b.wet > a.wet);
+  assert.ok(Math.abs(b.delay - 80 / 343) < 1e-9);
+  assert.ok(wall.vol < a.vol && wall.lp < a.lp / 5);
+  assert.equal(hearing(200, 190, false).vol, 0);
+});
+
+test('第一人稱：鎖滑鼠被拒絕會自己再試；真的不給鎖就講原因；滑出畫面往那一邊繼續轉', async () => {
+  const wait = () => Promise.resolve();
+  const make = (fails, msg) => {
+    const doc = { pointerLockElement: null, addEventListener() {}, removeEventListener() {} };
+    const el = { n: 0, async requestPointerLock() {
+      if (this.n++ < fails) throw new Error(msg);
+      doc.pointerLockElement = el;
+    } };
+    return [el, doc];
+  };
+  let [el, doc] = make(0);
+  assert.equal(await lockMouse(el, doc, wait), '');
+  [el, doc] = make(2, 'The user has exited the lock before this request was completed.');
+  assert.equal(await lockMouse(el, doc, wait), '');
+  assert.equal(el.n, 3);
+  [el, doc] = make(99, "frame is sandboxed and the 'allow-pointer-lock' permission is not set");
+  assert.match(await lockMouse(el, doc, wait), /sandbox/);
+  assert.equal(el.n, 1, '框不給鎖就不用一直試');
+  assert.equal(await lockMouse({}, doc, wait), '瀏覽器不支援');
+  assert.deepEqual(edgeOf(500, 300, 1000, 600), [0, 0]);
+  assert.deepEqual(edgeOf(995, 300, 1000, 600), [1, 0]);
+  assert.deepEqual(edgeOf(3, 598, 1000, 600), [-1, 1]);
+  assert.deepEqual(edgeOf(1003, 300, 1000, 600, true), [1, 0]);
+  assert.deepEqual(edgeOf(-2, 10, 1000, 600, true), [-1, 0]);
+  assert.deepEqual(edgeOf(500, -1, 1000, 600, true), [0, -1]);
 });

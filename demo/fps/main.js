@@ -4,12 +4,13 @@
 //   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?die=crumple&dt=0.4（那個拾荒者倒下去第幾秒，見 fbody.js 的 DEATHS）?foeyaw=90（他轉幾度）?gone=lowerL,shinR（斷了哪裡）
 import { DEATHS, springTo } from './fbody.js';
 import { feedStep } from './fmodel.js';
-import { DT, GUNPLAY, RELOAD, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT, LOADOUT, SCAV } from './fdata.js';
+import { DT, GUNPLAY, LINES, MOUSE, SAY, RELOAD, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT, LOADOUT, SCAV } from './fdata.js';
 import { createWorld, step, emptyCmd, dirOf, doorAhead, spreadOf, placeName, makeScav, shellFed, PITCH_MAX } from './fsim.js';
 import { View, zoomFov } from './fdraw.js';
 import { loadAll } from './fassets.js';
 import { Sfx } from './faudio.js';
-import { MouseFilter } from './fmouse.js';
+import { MouseFilter, edgeOf, lockMouse } from './fmouse.js';
+import { Watch, bearing } from './fwatch.js';
 import { WEAPONS } from '../../src/data/items.js';
 import { SPAWNS } from '../../src/data/raid.js';
 import { PLAYER, DEFAULT_SEED } from '../../src/config.js';
@@ -49,6 +50,8 @@ try {
   throw err;
 }
 const sfx = new Sfx();
+sfx.fetchAll();
+const watch = new Watch($('watch'));
 let w = null;
 let playing = false;
 let yaw = 0;
@@ -68,16 +71,18 @@ let hurtFrom = null;
 let hurtT = 0;
 let noticeT = 0;
 let feed = [];
+let subs = []; // 字幕：誰說了什麼
 let frames = 0;
 let fpsT = 0;
 let slow = 0; // 連續幾秒低於 30 FPS
 const keys = new Set();
 const once = { fire: false, crouch: false, prone: false, use: false, reload: false, slot: -1 };
 let buttons = 0;
-let lockFails = 0;
 let free = false; // 沒辦法鎖滑鼠時的玩法
+let locking = false;
+let lockWhy = ''; // 為什麼鎖不住
 const mouse = new MouseFilter();
-let edge = 0; // 滑鼠在畫面左邊（-1）、右邊（1）的邊緣
+let edge = [0, 0]; // 沒鎖滑鼠：滑鼠在畫面哪一邊的邊緣（或已經滑出去了）
 
 for (const s of spawns) $('spawn').add(new Option(s.name, s.id));
 if (q.has('spawn')) $('spawn').value = q.get('spawn');
@@ -90,6 +95,8 @@ function newGame() {
   view.setWorld(w);
   view.prepare(w.player.x, w.player.y, tune.view, 4000);
   feed = [];
+  subs = [];
+  watch.reset();
   hurtT = 0;
   for (const k in feel) feel[k] = 0;
   climb = [0, 0];
@@ -163,40 +170,46 @@ function menu(on, msg = '') {
   buttons = 0;
   acc = 0;
 }
-function start(fresh) {
+async function start(fresh) {
+  if (locking) return;
+  locking = true;
   sfx.unlock();
-  sfx.preload([...LOADOUT, ...SCAV.guns.map((g) => g[0])]);
+  $('msg').textContent = '準備中…';
+  const lock = lockMouse(cv); // 一定要在按下去的當下就要求，等地圖做好才要求會太晚
   if (fresh || !w) newGame();
-  // 滑鼠鎖定成功才開始（見 pointerlockchange）。剛按 Esc 馬上再鎖，瀏覽器會拒絕：再按一次就好
-  const no = () => {
-    if (document.pointerLockElement === cv) return;
-    if (++lockFails < 2) $('msg').textContent = '瀏覽器還沒讓滑鼠鎖定，等一秒再按一次。';
-    else {
-      free = true; // 有些網頁的框不給鎖：不鎖也能玩，滑鼠移到畫面邊邊會繼續轉
-      menu(false);
-    }
-  };
-  // raw：直接讀滑鼠，不經過 Windows 的加速（甩得越快轉得越多）。不支援的瀏覽器就用一般的
-  const lock = (raw) => {
-    try {
-      const r = raw ? cv.requestPointerLock({ unadjustedMovement: true }) : cv.requestPointerLock();
-      if (r?.catch) r.catch((err) => (raw && err?.name === 'NotSupportedError' ? lock(false) : no()));
-      else if (!r && !('onpointerlockerror' in document)) no();
-    } catch {
-      no();
-    }
-  };
-  lock(true);
+  lockWhy = await lock;
+  locking = false;
+  if (!lockWhy) return; // 鎖住了：見 pointerlockchange
+  // 鎖不住：開全螢幕（滑鼠不會跑到別的視窗），滑鼠移到畫面邊邊、滑出去都會繼續轉
+  free = true;
+  if (/sandbox/i.test(lockWhy)) lockWhy = '這個網頁不給鎖';
+  await document.documentElement.requestFullscreen?.().catch(() => {});
+  menu(false);
+}
+// 沒鎖住的時候，玩到一半點畫面會再試一次
+async function relock() {
+  if (locking || document.pointerLockElement === cv) return;
+  locking = true;
+  try {
+    await cv.requestPointerLock();
+  } catch {
+    // 還是不行就照舊
+  }
+  locking = false;
 }
 $('go').addEventListener('click', () => start(false));
 $('again').addEventListener('click', () => start(true));
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === cv) {
-    lockFails = 0;
     free = false;
+    edge = [0, 0];
     mouse.reset(1); // 剛鎖住的第一筆是游標跳到中間的距離，不算
-    menu(false);
+    if (!playing) menu(false);
   } else if (!AUTO && !w?.player.dead) menu(true, '暫停中。');
+});
+
+document.addEventListener('fullscreenchange', () => {
+  if (free && playing && !document.fullscreenElement) menu(true, '暫停中。'); // 全螢幕的時候按 Esc，瀏覽器只會離開全螢幕
 });
 
 // ---------- 輸入 ----------
@@ -204,7 +217,7 @@ document.addEventListener('pointerlockchange', () => {
 addEventListener('keydown', (e) => {
   if (!playing || e.repeat) return;
   if (free && e.code === 'Escape') return menu(true, '暫停中。');
-  if (/^(Key[A-Z]|Digit\d|Space|Tab|Shift)/.test(e.code) && !e.ctrlKey) e.preventDefault();
+  if (/^(Key[A-Z]|Digit\d|Space|Tab|Shift|Arrow)/.test(e.code) && !e.ctrlKey) e.preventDefault();
   keys.add(e.code);
   if (e.code === 'KeyC') once.crouch = true;
   if (e.code === 'KeyZ') once.prone = true;
@@ -217,21 +230,26 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => {
   keys.clear();
   buttons = 0;
+  edge = [0, 0];
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => {
   if (!playing || (!free && document.pointerLockElement !== cv) || w.player.dead) return;
-  edge = !free ? 0 : e.clientX < innerWidth * 0.04 ? -1 : e.clientX > innerWidth * 0.96 ? 1 : 0;
+  edge = free ? edgeOf(e.clientX, e.clientY, innerWidth, innerHeight) : [0, 0];
   const zoom = Math.tan((nowFov() * Math.PI) / 360) / Math.tan((tune.fov * Math.PI) / 360); // 放大的時候轉慢一點
   const k = 0.0022 * tune.sens * zoom;
   const [mx, my] = mouse.take(e.movementX, e.movementY, e.timeStamp, innerWidth, innerHeight);
   yaw += mx * k;
   pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch - my * k));
 });
-document.documentElement.addEventListener('mouseleave', () => mouse.reset(1)); // 沒鎖滑鼠的玩法：離開畫面再回來，中間那一段不算
+document.documentElement.addEventListener('mouseleave', (e) => {
+  mouse.reset(1); // 離開畫面再回來，中間那一段不算
+  if (free && playing) edge = edgeOf(e.clientX, e.clientY, innerWidth, innerHeight, true); // 滑出去了：往那一邊繼續轉
+});
 addEventListener('mousedown', (e) => {
   if (!playing) return;
   buttons = e.buttons;
+  if (free && lockWhy !== '這個網頁不給鎖') relock();
   if (e.button === 0) once.fire = true;
 });
 addEventListener('mouseup', (e) => (buttons = e.buttons));
@@ -272,7 +290,7 @@ const nowFov = () => zoomFov(tune.fov, w.player.guns[w.player.slot].id, smooth(n
 function onEvent(e) {
   const p = w.player;
   view.onEvent(e);
-  sfx.onEvent(e, p);
+  sfx.onEvent(e, w);
   if (e.type === 'hit' && e.id !== 0) {
     markT = 0.25;
     $('mark').className = e.head ? 'head' : '';
@@ -281,7 +299,14 @@ function onEvent(e) {
     hurtT = 1;
     feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
   } else if (e.type === 'kill') feed.unshift({ t: 6, s: `${e.head ? '爆頭！' : ''}打倒拾荒者　${WEAPONS[e.gun].name}　${Math.round(e.dist)} 公尺` });
-  else if (e.type === 'notice') {
+  else if (e.type === 'spot') watch.spotted(e.id);
+  else if (e.type === 'say') {
+    // 字幕（和原版一樣，26 公尺內的看得到字）：寫在哪一邊
+    if (Math.hypot(e.x - p.x, e.y - p.y) > SAY.text) return;
+    subs = subs.filter((s) => s.id !== e.id);
+    subs.push({ id: e.id, t: 2.4, s: `拾荒者（${bearing(Math.atan2(e.y - p.y, e.x - p.x) - yaw)}）：${LINES[e.line][e.v]}` });
+    subs = subs.slice(-3);
+  } else if (e.type === 'notice') {
     $('hint').textContent = e.text;
     noticeT = 1.6;
   } else if (e.type === 'lose') setTimeout(() => {
@@ -341,6 +366,9 @@ function hud(dt, real) {
   feed.forEach((f) => (f.t -= dt));
   feed = feed.filter((f) => f.t > 0).slice(0, 5);
   $('feed').textContent = feed.map((f) => f.s).join('\n');
+  subs.forEach((s) => (s.t -= dt));
+  subs = subs.filter((s) => s.t > 0);
+  $('subs').textContent = subs.map((s) => s.s).join('\n');
   noticeT -= dt;
   if (noticeT <= 0) {
     const d = doorAhead(w);
@@ -351,7 +379,7 @@ function hud(dt, real) {
   if (fpsT > 0.5) {
     const fps = frames / fpsT;
     slow = fps < 30 && quality !== 'low' ? slow + fpsT : 0;
-    $('fps').textContent = `${slow > 4 ? '畫面有點慢：按 Esc 可以把畫質調低\n' : ''}${fps < 10 ? fps.toFixed(1) : Math.round(fps)} FPS　${Math.round(view.drawn / 1000)}k 面\n${view.gpu}${free ? '\n滑鼠沒有鎖住（這個瀏覽器不給鎖）' : ''}`;
+    $('fps').textContent = `${slow > 4 ? '畫面有點慢：按 Esc 可以把畫質調低\n' : ''}${fps < 10 ? fps.toFixed(1) : Math.round(fps)} FPS　${Math.round(view.drawn / 1000)}k 面\n${view.gpu}${free ? `\n滑鼠沒有鎖住，滑到畫面邊邊會繼續轉\n原因：${lockWhy.slice(-90)}` : ''}`;
     frames = 0;
     fpsT = 0;
   }
@@ -408,7 +436,13 @@ function frame(now) {
   const p = w.player;
   if (playing) {
     acc += dt;
-    if (free && edge && !p.dead) yaw += edge * 2.2 * dt;
+    if (!p.dead) {
+      // 方向鍵也能轉；沒鎖滑鼠的時候看滑鼠在哪一邊
+      const [ex, ey] = free ? edge : [0, 0];
+      const zoom = nowFov() / tune.fov;
+      yaw += (ex + (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0)) * MOUSE.turn[0] * zoom * dt;
+      pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch - (ey + (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0)) * MOUSE.turn[1] * zoom * dt));
+    }
     while (acc >= DT) {
       acc -= DT;
       if (w.time >= autoEnd) break;
@@ -437,6 +471,8 @@ function frame(now) {
     springTo(feel, 'hit', 0, 14, 0.5, dt);
     springTo(feel, 'fall', p.dead ? 0.7 : 0, 5, 0.8, dt);
   }
+  watch.update(w, yaw, playing ? dt : 0);
+  sfx.listen(w, yaw, watch.top, playing ? dt : 0);
   oldYaw = yaw;
   oldPitch = pitch;
   view.prepare(p.x, p.y, tune.view, 4);

@@ -18,9 +18,11 @@
   <div id="place"></div>
   <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="mark"></div>
+  <svg id="watch" viewBox="-200 -200 400 400" aria-hidden="true"></svg>
   <div id="arrow" hidden></div>
   <div id="feed"></div>
   <div id="hint"></div>
+  <div id="subs"></div>
   <div id="life"><b id="hp"></b><span id="pose"></span><div class="bar"><i id="hpbar"></i></div><div class="bar thin"><i id="stbar"></i></div></div>
   <div id="ammo"><span id="gun"></span><strong id="mag"></strong><em id="all"></em><div id="slots"></div></div>
   <div id="fps"></div>
@@ -28,7 +30,7 @@
 <div id="menu">
   <div class="panel">
     <h1>第一人稱原型 <small>霧嵐林場・單人</small></h1>
-    <p id="msg">晚上，只看得到燈照得到的地方（和原版的視野一樣遠）。瞄到頭就是爆頭。只有拾荒者；彈匣用不完，6 秒沒受傷會自己回血。</p>
+    <p id="msg">晚上，只看得到燈照得到的地方（和原版的視野一樣遠）。瞄到頭就是爆頭。準星旁邊的弧線指著正在注意你的人：白色剛看到、黃色過來找、紅色發現了，蹲著、趴著、不動比較慢被發現。只有拾荒者；彈匣用不完，6 秒沒受傷會自己回血。</p>
     <p id="touch">要用電腦的鍵盤和滑鼠玩，手機、平板沒有觸控操作。</p>
     <div class="row"><label for="spawn">從哪裡開始</label><select id="spawn"></select></div>
     <div class="row"><label for="quality">畫質</label><select id="quality"></select></div>
@@ -39,11 +41,11 @@
       <h2>操作</h2>
       <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走　<kbd>Shift</kbd> 跑　<kbd>C</kbd> 蹲　<kbd>Z</kbd> 趴　<kbd>Q</kbd><kbd>E</kbd> 左右探頭<br>
       滑鼠 看　左鍵 開槍　右鍵 瞄準　<kbd>F</kbd> 開關門　<kbd>Esc</kbd> 暫停<br>
-      <kbd>1</kbd>～<kbd>4</kbd>、滾輪 換槍　<kbd>R</kbd> 換彈（霰彈槍塞到一半可以開槍）</p>
+      方向鍵 也能轉視角　<kbd>1</kbd>～<kbd>4</kbd>、滾輪 換槍　<kbd>R</kbd> 換彈（霰彈槍塞到一半可以開槍）</p>
     </section>
     <section class="keys">
       <h2>素材</h2>
-      <p>照片材質、樹木、手槍、狙擊槍、木箱的模型：<a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>（CC0，公眾領域）。槍聲、字型和遊戲本體一樣，見遊戲的操作說明。</p>
+      <p>照片材質、樹木、手槍、狙擊槍、木箱的模型：<a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>（CC0，公眾領域）。字型和遊戲本體一樣，見遊戲的操作說明。槍聲、槍的機件聲：The Free Firearm Sound Library（CC0）。拾荒者的說話聲是電腦產生的（Kokoro 語音模型）。</p>
     </section>
   </div>
 </div>

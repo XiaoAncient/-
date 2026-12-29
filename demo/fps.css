@@ -25,6 +25,16 @@ html, body { height: 100%; overflow: hidden; background: #0c0f10; color: #e9e6da
 #arrow { left: 50%; top: 50%; width: 0; height: 0; }
 #arrow::after { content: ''; position: absolute; left: -26px; top: -130px; border: 26px solid transparent; border-top-width: 0; border-bottom: 14px solid #e0452fcc; }
 #feed { right: 20px; top: 16px; text-align: right; font-size: 15px; white-space: pre-line; }
+#watch { position: absolute; left: 50%; top: 50%; width: 400px; height: 400px; transform: translate(-50%, -50%); overflow: visible; }
+#watch { filter: drop-shadow(0 0 2px #000); }
+#watch path { fill: none; stroke-width: 7; stroke: currentColor; }
+#watch .back { stroke: #ffffff3d; stroke-width: 7; }
+#watch .tip { fill: currentColor; stroke: none; }
+#watch .calm { color: #f3f0e2; }
+#watch .near { color: #ffcf3f; }
+#watch .seen { color: #ff3b24; }
+#watch .near .fill, #watch .seen .fill { filter: drop-shadow(0 0 5px currentColor); }
+#subs { left: 50%; bottom: 13%; transform: translateX(-50%); width: min(90vw, 620px); text-align: center; white-space: pre-line; font-size: 17px; color: #ffe2a8; }
 #hint { left: 50%; top: 60%; transform: translateX(-50%); }
 #life { left: 28px; bottom: 26px; width: 150px; }
 #life b { font-size: 22px; font-weight: normal; line-height: 1; }
