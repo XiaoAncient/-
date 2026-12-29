@@ -8,11 +8,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, STUBS } from '../tools/webdemo.mjs';
 import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, SCAV, RECOIL, RELOAD, LOADOUT } from '../demo/fps/fdata.js';
-import { buildChunk, STRIDE, TEX, TEX_COUNT, CHUNK } from '../demo/fps/fgeo.js';
-import { Batch, cyclePose, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
+import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, SCAV, RECOIL, RELOAD, LOADOUT } from '../demo/fps/fdata.js';
+import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
+import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
+import { buildProps, PROPS } from '../demo/fps/fplants.js';
+import { buildGuns, fist } from '../demo/fps/fguns.js';
+import { buildOutfit, OUTFIT_COUNT } from '../demo/fps/fsoldier.js';
+import { files, readModels } from '../demo/fps/fassets.js';
+import { Parts, cyclePose, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, drawScav } from '../demo/fps/fbody.js';
-import { paintAll, TEX_SIZE } from '../demo/fps/ftex.js';
 import { viewProj } from '../demo/fps/fdraw.js';
 import { B, F, SOLID } from '../src/sim/tiles.js';
 import { WEAPONS } from '../src/data/items.js';
@@ -190,20 +194,115 @@ test('第一人稱：地圖上每一種會擋路的地物都有高度（不然�
   for (const e of w.enemies) assert.ok(!w.map.isSolid(Math.floor(e.x), Math.floor(e.y)));
 });
 
-test('第一人稱：模型的頂點都是正常的數字、貼圖編號對得到、不會跑出那一塊太遠', () => {
+// 一個模型：頂點都是正常的數字、三個一組、法線長度是 1、貼圖編號對得到；回傳最低和最高
+function checkGeo(g, name, layers) {
+  assert.ok(g.n > 0 && g.n % 3 === 0, `${name} ${g.n} 個頂點`);
+  const lo = [9e9, 9e9, 9e9];
+  const hi = [-9e9, -9e9, -9e9];
+  for (let i = 0; i < g.n; i++) {
+    for (let k = 0; k < 6; k++) if (k !== 3 && !Number.isFinite(g.f[i * 8 + k])) assert.fail(`${name} 第 ${i} 個頂點不是數字`);
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], g.f[i * 8 + k]);
+      hi[k] = Math.max(hi[k], g.f[i * 8 + k]);
+    }
+    const b = i * STRIDE;
+    const n = Math.hypot(g.i8[b + 12], g.i8[b + 13], g.i8[b + 14]) / 127;
+    if (n < 0.6 || n > 1.5) assert.fail(`${name} 第 ${i} 個頂點的法線長度 ${n}`);
+    if (g.u8[b + 28] >= layers) assert.fail(`${name} 沒有第 ${g.u8[b + 28]} 張貼圖`);
+  }
+  return { lo, hi };
+}
+const ART = new URL('../assets/fps/', import.meta.url);
+const models = () => {
+  const b = fs.readFileSync(new URL('models.bin', ART));
+  return readModels(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+};
+
+test('第一人稱：地圖的模型頂點都正常、貼圖編號對得到、不會跑出那一塊太遠', () => {
   const w = createWorld(7331);
-  for (let cy = 0; cy < 16; cy += 3) {
-    for (let cx = 0; cx < 16; cx += 3) {
-      const v = buildChunk(w, cx, cy);
-      assert.equal(v.length % (STRIDE * 3), 0);
-      for (let i = 0; i < v.length; i += STRIDE) {
-        for (let k = 0; k < STRIDE; k++) if (!Number.isFinite(v[i + k])) assert.fail(`(${cx},${cy}) 第 ${i / STRIDE} 個頂點`);
-        if (v[i] < cx * CHUNK - 3 || v[i] > (cx + 1) * CHUNK + 3 || v[i + 1] < 0 || v[i + 1] > 14 || v[i + 5] >= TEX_COUNT) assert.fail(`(${cx},${cy}) 頂點不對`);
+  for (let cy = -BORDER; cy < 16 + BORDER; cy += 3) {
+    for (let cx = -BORDER; cx < 16 + BORDER; cx += 3) {
+      const { solid, ground, props } = buildChunk(w, cx, cy);
+      for (const [name, g] of [['地上的東西', solid], ['地面', ground]]) {
+        if (!g.n) continue;
+        const { lo, hi } = checkGeo(g, `(${cx},${cy}) ${name}`, MATS.length);
+        for (const [k, c] of [[0, cx], [2, cy]]) assert.ok(lo[k] > c * CHUNK - 3 && hi[k] < (c + 1) * CHUNK + 3, `(${cx},${cy}) ${name}跑出去`);
+        assert.ok(lo[1] > -3 && hi[1] < 14, `(${cx},${cy}) ${name} 高度 ${lo[1]}～${hi[1]}`);
+      }
+      for (const [id, ...v] of props) {
+        assert.ok(PROPS[id], `(${cx},${cy}) 沒有第 ${id} 種東西`);
+        assert.ok(v.length === 8 && v.every(Number.isFinite), `(${cx},${cy}) ${PROPS[id]}`);
       }
     }
   }
-  assert.equal(Object.keys(TEX).length, TEX_COUNT);
-  assert.equal(paintAll().length, TEX_SIZE * TEX_SIZE * 4 * TEX_COUNT);
+});
+
+test('第一人稱：美術素材都在、都不是空的、出處有寫、伺服器認得', () => {
+  const list = files();
+  assert.equal(new Set(list).size, (MATS.length + LEAVES.length + GUNTEX.length) * 2 + 1);
+  const credits = fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8');
+  const serve = fs.readFileSync(new URL('../tools/serve.mjs', import.meta.url), 'utf8');
+  for (const f of list) {
+    assert.ok(fs.statSync(new URL(f, ART)).size > 500, f);
+    assert.ok(credits.includes(`\`${f.replace(/_[cn]\.(webp|jpg)$/, '')}\``), `${f} 沒有寫在 CREDITS.md`);
+    assert.ok(serve.includes(`'${path.extname(f)}':`), `serve.mjs 不認得 ${f}`);
+  }
+  assert.deepEqual(fs.readdirSync(ART).sort(), [...list].sort(), '沒有用不到的檔案');
+  assert.match(fs.readFileSync(new URL('../demo/fps.html', import.meta.url), 'utf8'), /polyhaven\.com/);
+});
+
+test('第一人稱：樹、草、石頭、士兵、槍的模型都正常，遠處用的比較省', () => {
+  const m = models();
+  const props = buildProps(m);
+  assert.deepEqual(Object.keys(props), PROPS);
+  for (const [k, p] of Object.entries(props)) {
+    for (const part of ['solid', 'leaf', 'crate', 'farSolid', 'farLeaf']) {
+      if (!p[part]?.n) continue;
+      const { lo, hi } = checkGeo(p[part], `${k}.${part}`, { crate: GUNTEX, leaf: LEAVES, farLeaf: LEAVES }[part]?.length ?? MATS.length);
+      assert.ok(lo[1] > -1 && hi[1] < 18, `${k}.${part} 高度 ${lo[1]}～${hi[1]}`);
+    }
+    // 草不能擋住準星（站著眼睛 1.6 公尺、蹲著 1 公尺）
+    if (p.fade) assert.ok(checkGeo(p.leaf, k, LEAVES.length).hi[1] < 0.8, `${k} 太高`);
+  }
+  const total = (o) => Object.values(o).reduce((n, g) => n + g.n, 0);
+  for (let i = 0; i < OUTFIT_COUNT; i++) {
+    const near = buildOutfit(i);
+    Geo.lod = 2;
+    const far = buildOutfit(i);
+    Geo.lod = 1;
+    for (const [k, g] of Object.entries(near)) checkGeo(g, `第 ${i} 套 ${k}`, MATS.length);
+    for (const [k, g] of Object.entries(far)) checkGeo(g, `第 ${i} 套遠的 ${k}`, MATS.length);
+    assert.ok(total(far) < total(near) * 0.5, `第 ${i} 套 ${total(near)} → ${total(far)}`);
+  }
+  const near = buildGuns(m);
+  const far = buildGuns();
+  for (const [k, g] of Object.entries(near)) {
+    assert.deepEqual(Object.keys(far[k]).sort(), Object.keys(g).sort(), `${k} 遠近的零件要一樣`);
+    for (const set of [g, far[k]]) for (const [n, l] of Object.entries(set)) for (const q of l) checkGeo(q.geo, `${k}.${n}`, q.tex === 'mats' ? MATS.length : GUNTEX.length);
+  }
+});
+
+test('第一人稱：室內比外面暗、越裡面越暗，沒有屋頂的地方是全亮', () => {
+  const w = createWorld(7331);
+  const L = lightField(w);
+  assert.equal(houseStyles(w).length, L.length);
+  let inside = 0;
+  let sum = 0;
+  for (let i = 0; i < L.length; i++) {
+    assert.ok(L[i] > 0.1 && L[i] <= 1);
+    if (!w.roof[i]) assert.equal(L[i], 1);
+    else {
+      inside++;
+      sum += L[i];
+    }
+  }
+  assert.ok(inside > 100 && sum / inside < 0.7, `平均 ${sum / inside}`);
+});
+
+test('第一人稱：畫質越低，每一項都不會比較重；看多遠的預設在範圍裡', () => {
+  const [a, b, c] = [QUALITY.high, QUALITY.medium, QUALITY.low];
+  for (const k of ['scale', 'msaa', 'shadow', 'layers', 'rays', 'near', 'grass']) assert.ok(a[k] >= b[k] && b[k] >= c[k] && a[k] > c[k], k);
+  for (const [k, v] of Object.entries(TUNE_INFO)) assert.ok(TUNE[k] >= v[0] && TUNE[k] <= v[1], k);
 });
 
 test('第一人稱：正前方的東西在畫面中間，右邊的在右邊，高的在上面', () => {
@@ -246,7 +345,7 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
     }
     // 網頁裡不能有從最上層開始的路徑（放到網頁上會找不到）
     for (const f of ['index.html', 'demo/fps.css', 'demo/fps/faudio.js']) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /(url\(|src="|href="|fetch\(['"`])\//, f);
-    for (const m of fs.readFileSync(path.join(out, 'index.html'), 'utf8').matchAll(/(?:src|href)="(?!data:)([^"]+)"/g)) assert.ok(fs.existsSync(path.join(out, m[1])), m[1]);
+    for (const m of fs.readFileSync(path.join(out, 'index.html'), 'utf8').matchAll(/(?:src|href)="(?!data:|https:)([^"]+)"/g)) assert.ok(fs.existsSync(path.join(out, m[1])), m[1]);
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
   }
@@ -404,16 +503,31 @@ test('第一人稱：怎麼倒下去看打到哪裡、從哪邊打、什麼槍',
 
 test('第一人稱：每一種死法從站著開始、躺在地上（不會浮在空中，也不會埋進地裡）', () => {
   const { e } = arena(6);
+  const guns = buildGuns(models());
+  const hand = (trigger) => {
+    const g = new Geo();
+    fist(g, 0.02, trigger);
+    return [g];
+  };
+  const made = { 'hand.trigger': hand(true), 'hand.grip': hand(false) };
+  const geoOf = (name) => (made[name] ??= name.startsWith('gun.') ? guns[name.split('.')[1]][name.split('.')[2]].map((v) => v.geo) : [buildOutfit(Number(name.split('.')[1]))[name.split('.')[2]]]);
+  // 只看身體，槍掉在旁邊不算
   const span = () => {
-    const b = new Batch();
-    drawScav(b, e, 1);
+    const out = new Parts();
+    drawScav(out, e, 1);
     let lo = 9;
     let hi = -9;
-    for (let i = 0; i < b.n; i++) {
-      const y = b.a[i * STRIDE + 1];
-      assert.ok(Number.isFinite(y));
-      lo = Math.min(lo, y);
-      hi = Math.max(hi, y);
+    for (const [name, M] of out.list) {
+      assert.ok([...M.o, ...M.r, ...M.u, ...M.f].every(Number.isFinite), name);
+      for (const g of geoOf(name)) {
+        assert.ok(g, name);
+        if (!name.startsWith('man.')) continue;
+        for (let i = 0; i < g.n; i += 3) {
+          const y = M.o[1] + M.r[1] * g.f[i * 8] + M.u[1] * g.f[i * 8 + 1] + M.f[1] * g.f[i * 8 + 2];
+          lo = Math.min(lo, y);
+          hi = Math.max(hi, y);
+        }
+      }
     }
     return [lo, hi];
   };

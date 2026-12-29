@@ -26,7 +26,7 @@ const copy = (rel) => {
   if (!fs.existsSync(from)) return;
   const to = path.join(out, rel);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.cpSync(from, to, { recursive: true });
+  fs.cpSync(from, to, { recursive: true, filter: (f) => path.relative(ROOT, f) !== path.join('assets', 'fps') }); // assets/fps 是第一人稱原型用的，不打包
 };
 FILES.forEach(copy);
 DIRS.forEach(copy);

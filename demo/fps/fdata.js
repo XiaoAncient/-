@@ -48,7 +48,7 @@ export const BODY = {
 export const TUNE = {
   sens: 1, // 滑鼠靈敏度
   fov: 80, // 視角（左右）
-  view: 80, // 看得到幾公尺（霧）
+  view: 130, // 看得到幾公尺（霧）
   headMul: 1, // 爆頭傷害再乘多少（1 = 和原版一樣：多數槍 2 倍，狙擊槍 2.5 倍）
   recoil: 1, // 後座力（畫面往上跳）
   enemyAim: 1, // 敵人的準度誤差倍率（越大越不準）
@@ -57,10 +57,17 @@ export const TUNE = {
 export const TUNE_INFO = {
   sens: [0.2, 3, 0.1, '滑鼠靈敏度'],
   fov: [60, 110, 5, '視角（度）'],
-  view: [40, 140, 10, '看多遠（公尺）'],
+  view: [60, 200, 10, '看多遠（公尺）'],
   headMul: [0.5, 3, 0.25, '爆頭傷害倍率'],
   recoil: [0, 2, 0.1, '後座力'],
   enemyAim: [0.5, 3, 0.1, '敵人的誤差'],
+};
+
+// 畫質。scale：畫面解析度的倍率、msaa：邊緣平滑、shadow：影子貼圖的大小和幾層、rays：光束（0 不做）、near：多近的樹畫細的、grass：草長到幾公尺外
+export const QUALITY = {
+  high: { name: '高（要有獨立顯示卡）', scale: 1, msaa: 4, shadow: 2048, layers: 3, rays: 22, near: 42, grass: 46, bloom: true },
+  medium: { name: '中', scale: 0.85, msaa: 2, shadow: 1536, layers: 2, rays: 12, near: 28, grass: 32, bloom: true },
+  low: { name: '低（內建顯示）', scale: 0.65, msaa: 0, shadow: 1024, layers: 1, rays: 0, near: 16, grass: 18, bloom: false },
 };
 
 export const GUNPLAY = {

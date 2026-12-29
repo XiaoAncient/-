@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { gunRec, SFX_FILES } from '../src/audio.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { LOADOUT, SCAV } from '../demo/fps/fdata.js';
+import { files as artFiles } from '../demo/fps/fassets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 霧嵐林場用不到的模組：匯出的東西換成「叫到就報錯」的空函式
@@ -43,7 +44,7 @@ export function collect() {
   files.set('demo/fps.css', fs.readFileSync(path.join(ROOT, 'demo/fps.css'), 'utf8'));
   // 首頁放在最上層
   files.set('index.html', fs.readFileSync(path.join(ROOT, 'demo/fps.html'), 'utf8').replace('href="fps.css"', 'href="demo/fps.css"').replace('src="fps/main.js"', 'src="demo/fps/main.js"'));
-  return { files, copy: [...Object.values(sfx), 'assets/fonts/Cubic_11.woff2', 'assets/fonts/OFL.txt'] };
+  return { files, copy: [...Object.values(sfx), ...artFiles().map((f) => `assets/fps/${f}`), 'assets/fonts/Cubic_11.woff2', 'assets/fonts/OFL.txt'] };
 }
 
 export function build(out) {

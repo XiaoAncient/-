@@ -1,266 +1,552 @@
 // 地圖 → 3D 模型（純計算，不碰 WebGL）。一塊 16 × 16 格，看得到才做，開關門時重做那一塊
-// 每個頂點 9 個數字：x、高度、y、貼圖 u、v、第幾張貼圖、紅、綠、藍
+// 一塊有三個部分：ground 戶外的地面、solid 房子和家具、props 重複的東西（樹、草、石頭……只記位置）
 import { B, F, isStructure } from '../../src/sim/tiles.js';
 import { hash2 } from '../../src/sim/rng.js';
-import { SOLIDS, WALL_H, DOOR_H, TREE_H } from './fdata.js';
+import { SOLIDS, WALL_H, DOOR_H } from './fdata.js';
 import { ROOF_TOP } from './fray.js';
+import { Geo, WHITE, ring } from './fshape.js';
+import { PROP } from './fplants.js';
 
 export const CHUNK = 16;
-export const STRIDE = 9;
-export const TEX = { white: 0, grass: 1, dirt: 2, gravel: 3, wood: 4, concrete: 5, water: 6, rail: 7, plank: 8, asphalt: 9, wall: 10, woodwall: 11, roof: 12, bark: 13, leaves: 14, rock: 15, crate: 16, metal: 17, sandbag: 18, door: 19, tuft: 20, needles: 21, cloth: 22 };
-export const TEX_COUNT = 23;
-const FLOOR_TEX = [TEX.grass, TEX.dirt, TEX.gravel, TEX.wood, TEX.concrete, TEX.water, TEX.rail, TEX.plank, TEX.asphalt];
+export const BORDER = 6; // 地圖外面再多畫幾塊樹林（走不過去）
+export const PROP_SIZE = 8; // 一個東西 8 個數字：x、高度、y、轉幾弧度、胖瘦、高矮、亮度、看得到多少天空
 
-// 每個面的亮度：上面最亮，四面不一樣亮才看得出形狀
-const LIGHT = { top: 1, bottom: 0.45, e: 0.86, w: 0.7, s: 0.8, n: 0.62 };
-const INDOOR = 0.62;
-const WHITE = [1, 1, 1];
+const TREEISH = (b) => b === B.TREE;
+const oob = (map, x, y) => x < 0 || y < 0 || x >= map.w || y >= map.h;
 
-export class Mesh {
-  constructor() {
-    this.v = [];
-  }
-  vert(p, u, v, tex, c, k) {
-    this.v.push(p[0], p[1], p[2], u, v, tex, c[0] * k, c[1] * k, c[2] * k);
-  }
-  // 四邊形 a b c d（繞一圈），k：四個角的亮度
-  quad(a, b, c, d, uv, tex, col, k) {
-    const K = typeof k === 'number' ? [k, k, k, k] : k;
-    const P = [a, b, c, d];
-    for (const i of [0, 1, 2, 0, 2, 3]) this.vert(P[i], uv[i][0], uv[i][1], tex, col, K[i]);
-  }
-  tri(a, b, c, uv, tex, col, k) {
-    this.vert(a, uv[0][0], uv[0][1], tex, col, k);
-    this.vert(b, uv[1][0], uv[1][1], tex, col, k);
-    this.vert(c, uv[2][0], uv[2][1], tex, col, k);
-  }
-  // 直的面：從 (x0,y0) 到 (x1,y1)，高度 z0～z1。靠近地面暗一點
-  side(x0, y0, x1, y1, z0, z1, tex, col, k) {
-    const l = Math.hypot(x1 - x0, y1 - y0);
-    const u0 = Math.abs(x1 - x0) > Math.abs(y1 - y0) ? x0 : y0;
-    const lo = k * (0.72 + 0.28 * Math.min(1, z0));
-    const hi = k * (0.72 + 0.28 * Math.min(1, z1));
-    this.quad([x0, z0, y0], [x1, z0, y1], [x1, z1, y1], [x0, z1, y0], [[u0, -z0], [u0 + l, -z0], [u0 + l, -z1], [u0, -z1]], tex, col, [lo, lo, hi, hi]);
-  }
-  flat(x0, y0, x1, y1, z, tex, col, k) {
-    this.quad([x0, z, y0], [x1, z, y0], [x1, z, y1], [x0, z, y1], [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], tex, col, k);
-  }
-  // 方塊。skip：不用畫的面（字串裡有 n s w e t b）
-  box(x0, y0, x1, y1, z0, z1, tex, col = WHITE, k = 1, skip = '') {
-    const has = (c) => !skip.includes(c);
-    if (has('n')) this.side(x0, y0, x1, y0, z0, z1, tex, col, LIGHT.n * k);
-    if (has('s')) this.side(x0, y1, x1, y1, z0, z1, tex, col, LIGHT.s * k);
-    if (has('w')) this.side(x0, y0, x0, y1, z0, z1, tex, col, LIGHT.w * k);
-    if (has('e')) this.side(x1, y0, x1, y1, z0, z1, tex, col, LIGHT.e * k);
-    if (has('t')) this.flat(x0, y0, x1, y1, z1, tex, col, LIGHT.top * k);
-    if (has('b') && z0 > 0) this.flat(x0, y0, x1, y1, z0, tex, col, LIGHT.bottom * k);
-  }
-  // 圓柱、圓錐（n 邊形）
-  cone(x, y, r0, r1, z0, z1, n, tex, col, k = 1, turn = 0) {
-    for (let i = 0; i < n; i++) {
-      const a = turn + (i / n) * Math.PI * 2;
-      const b = turn + ((i + 1) / n) * Math.PI * 2;
-      const m = (a + b) / 2;
-      const light = k * (0.76 + 0.12 * Math.cos(m) + 0.12 * Math.sin(m));
-      const p = (t, r, z) => [x + Math.cos(t) * r, z, y + Math.sin(t) * r];
-      const w0 = 2 * Math.PI * r0 / n;
-      const h = z1 - z0;
-      if (r1 < 0.02) this.tri(p(a, r0, z0), p(b, r0, z0), [x, z1, y], [[0, 0], [w0, 0], [w0 / 2, -h]], tex, col, light);
-      else this.quad(p(a, r0, z0), p(b, r0, z0), p(b, r1, z1), p(a, r1, z1), [[i * w0, 0], [(i + 1) * w0, 0], [(i + 1) * w0, -h], [i * w0, -h]], tex, col, light);
+// 地面混合用的表，一格 4 個數字：第幾種地、樹林的濃度、潮濕、沒用到
+const GROUND = { [F.GRASS]: 0, [F.DIRT]: 1, [F.GRAVEL]: 3, [F.WOOD]: 1, [F.CONCRETE]: 3, [F.WATER]: 5, [F.RAIL]: 3, [F.PLANK]: 5, [F.ASPHALT]: 4 };
+export function groundMap(map) {
+  const { w, h } = map;
+  const a = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let trees = 0;
+    let water = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      if (oob(map, x + dx, y + dy)) continue;
+      if (TREEISH(map.getBlock(x + dx, y + dy))) trees += Math.abs(dx) + Math.abs(dy) < 3 ? 1.6 : 0.8;
+      if (map.getFloor(x + dx, y + dy) === F.WATER) water++;
     }
+    const i = (y * w + x) * 4;
+    a[i] = GROUND[map.getFloor(x, y)] ?? 1;
+    a[i + 1] = Math.min(255, trees * 42);
+    a[i + 2] = Math.min(255, water * 30);
+    a[i + 3] = 255;
   }
-  data() {
-    return new Float32Array(this.v);
-  }
+  return a;
 }
 
-// 只有整格、看不穿的方塊才能讓隔壁那一面不用畫
-const FULL = new Set([B.WALL, B.WINDOW, B.LOCKED, B.CAVE, B.BARRIER, B.BARRIER_DMG]);
-function covers(id, z0, z1) {
-  return FULL.has(id) && SOLIDS[id].parts.some((p) => p[0] <= z0 && p[1] >= z1);
-}
-
-const FURNITURE = {
-  [B.CRATE]: [TEX.crate, [1, 1, 1]], [B.CABINET]: [TEX.plank, [0.8, 0.62, 0.45]], [B.MEDBOX]: [TEX.metal, [1.35, 1.4, 1.4]], [B.GUNBOX]: [TEX.crate, [0.6, 0.72, 0.5]],
-  [B.SAFE]: [TEX.metal, [0.6, 0.62, 0.68]], [B.GENERATOR]: [TEX.metal, [1.1, 0.9, 0.4]], [B.STASH]: [TEX.cloth, [0.6, 0.5, 0.35]], [B.RELOADER]: [TEX.plank, [0.8, 0.8, 0.8]],
-};
-
-export function buildChunk(w, cx, cy) {
+// 室內每一格有多亮（看得到多少天空）：從門、窗、缺口往裡面越來越暗
+export function lightField(w) {
   const { map, roof } = w;
-  const m = new Mesh();
-  const block = (x, y) => map.getBlock(x, y);
-  const roofed = (x, y) => map.inBounds(x, y) && roof[y * map.w + x] === 1 && !isStructure(block(x, y));
-  // 地面每個角的亮度：慢慢變化的明暗，樹旁邊暗一點
-  const corner = (x, y) => {
-    let k = 0.86 + 0.14 * hash2(x, y, 5);
-    for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) if (map.inBounds(x + dx, y + dy) && block(x + dx, y + dy) === B.TREE) k *= 0.86;
-    return k;
-  };
-  const x1 = Math.min(map.w, (cx + 1) * CHUNK);
-  const y1 = Math.min(map.h, (cy + 1) * CHUNK);
-  for (let y = cy * CHUNK; y < y1; y++) {
-    for (let x = cx * CHUNK; x < x1; x++) {
-      const id = block(x, y);
-      const f = map.getFloor(x, y);
-      const inside = roofed(x, y);
-      if (id !== B.WALL && id !== B.CAVE) {
-        const tex = FLOOR_TEX[f] ?? TEX.dirt;
-        const col = id === B.DEEP ? [0.55, 0.62, 0.7] : WHITE;
-        m.flat(x, y, x + 1, y + 1, 0, tex, col, inside ? INDOOR : [corner(x, y), corner(x + 1, y), corner(x + 1, y + 1), corner(x, y + 1)]);
-        if (f === F.GRASS && id === B.NONE && hash2(x, y, 77) < 0.3) tuft(m, x, y);
-      }
-      if (roof[y * map.w + x]) roofTile(m, map, roof, x, y);
-      if (id !== B.NONE) blockMesh(m, map, x, y, id, roofed);
+  const L = new Float32Array(map.w * map.h).fill(1);
+  let q = [];
+  const inside = (i) => roof[i] === 1 && !isStructure(map.block[i]);
+  for (let i = 0; i < L.length; i++) if (roof[i]) L[i] = 0.2;
+  const open = { [B.WINDOW]: 0.86, [B.DOOR]: 0.34, [B.DOOR_OPEN]: 0.95 };
+  for (let i = 0; i < L.length; i++) {
+    if (!inside(i)) continue;
+    let v = 0;
+    for (const j of [i - 1, i + 1, i - map.w, i + map.w]) v = Math.max(v, !roof[j] && !isStructure(map.block[j]) ? 0.95 : open[map.block[j]] ?? 0);
+    if (v) {
+      L[i] = v;
+      q.push(i);
     }
   }
-  return m.data();
-}
-
-function tuft(m, x, y) {
-  const px = x + 0.2 + hash2(x, y, 78) * 0.6;
-  const py = y + 0.2 + hash2(x, y, 79) * 0.6;
-  const a = hash2(x, y, 80) * Math.PI;
-  const s = 0.3;
-  const h = 0.12 + hash2(x, y, 81) * 0.16; // 比趴著的眼睛低，才不會擋住準星
-  for (const b of [a, a + Math.PI / 2]) {
-    const dx = Math.cos(b) * s;
-    const dy = Math.sin(b) * s;
-    m.quad([px - dx, 0, py - dy], [px + dx, 0, py + dy], [px + dx, h, py + dy], [px - dx, h, py - dy], [[0, 1], [1, 1], [1, 0], [0, 0]], TEX.tuft, WHITE, [0.7, 0.7, 1, 1]);
+  while (q.length) {
+    const next = [];
+    for (const i of q) for (const j of [i - 1, i + 1, i - map.w, i + map.w]) {
+      const v = L[i] * 0.84;
+      if (!inside(j) || L[j] >= v - 0.01 || v < 0.22) continue;
+      L[j] = v;
+      next.push(j);
+    }
+    q = next;
   }
+  return L;
 }
 
-function roofTile(m, map, roof, x, y) {
-  const on = (a, b) => map.inBounds(a, b) && roof[b * map.w + a] === 1;
-  m.flat(x, y, x + 1, y + 1, ROOF_TOP, TEX.roof, WHITE, 0.95);
-  if (!isStructure(map.getBlock(x, y))) m.flat(x, y, x + 1, y + 1, WALL_H, TEX.plank, [0.8, 0.78, 0.75], INDOOR * 0.8); // 天花板
-  const skip = (on(x, y - 1) ? 'n' : '') + (on(x, y + 1) ? 's' : '') + (on(x - 1, y) ? 'w' : '') + (on(x + 1, y) ? 'e' : '');
-  m.box(x, y, x + 1, y + 1, WALL_H, ROOF_TOP, TEX.roof, WHITE, 0.8, `${skip}tb`);
+// 屋頂每個角離邊邊幾格 → 斜屋頂的高度
+function roofHeight(w, x, y) {
+  const { map, roof } = w;
+  const on = (a, b) => !oob(map, a, b) && roof[b * map.w + a] === 1;
+  for (let d = 0; d < 6; d++) {
+    for (let i = -d - 1; i <= d; i++) if (!on(x + i, y - d - 1) || !on(x + i, y + d) || !on(x - d - 1, y + i) || !on(x + d, y + i)) return d;
+  }
+  return 6;
 }
+const PITCH = 0.42;
+
+// 這棟房子長怎樣（同一棟的每一格都要一樣）：看屋頂那一塊最左上角的格子
+export function houseStyles(w) {
+  const { map, roof } = w;
+  const style = new Uint8Array(map.w * map.h);
+  for (let s = 0; s < roof.length; s++) {
+    if (!roof[s] || style[s]) continue;
+    const q = [s];
+    style[s] = 1;
+    let wood = 0;
+    for (let k = 0; k < q.length; k++) {
+      if (map.floor[q[k]] === F.WOOD) wood++;
+      for (const j of [q[k] - 1, q[k] + 1, q[k] - map.w, q[k] + map.w]) if (roof[j] && !style[j]) {
+        style[j] = 1;
+        q.push(j);
+      }
+    }
+    const r = hash2(s % map.w, (s / map.w) | 0, 91);
+    const v = wood > q.length * 0.3 ? (r < 0.45 ? 2 : r < 0.75 ? 3 : 4) : r < 0.6 ? 5 : 3;
+    for (const j of q) style[j] = v;
+  }
+  return style;
+}
+// 外牆、裡面的牆、牆腳
+const STYLE = {
+  0: ['stone', 'stone', null], 2: ['woodwall', 'woodwall', 'stone'], 3: ['plaster', 'inner', 'stone'], 4: ['stone', 'inner', null], 5: ['concrete', 'inner', null],
+};
 
 // 這扇門（窗）是不是開在東西向的牆上
 export function alongX(map, x, y) {
   return isStructure(map.getBlock(x - 1, y)) || isStructure(map.getBlock(x + 1, y)) ? !(isStructure(map.getBlock(x, y - 1)) && isStructure(map.getBlock(x, y + 1))) : false;
 }
 
-function blockMesh(m, map, x, y, id, roofed) {
-  const at = (dx, dy) => map.getBlock(x + dx, y + dy);
-  const h = (n) => hash2(x, y, n);
-  // 整格的方塊：每一面照隔壁那一格在不在室內決定亮度
-  const cube = (z0, z1, tex, col, top = true) => {
-    for (const [dx, dy, c] of [[0, -1, 'n'], [0, 1, 's'], [-1, 0, 'w'], [1, 0, 'e']]) {
-      if (covers(at(dx, dy), z0, z1)) continue;
-      m.box(x, y, x + 1, y + 1, z0, z1, tex, col, roofed(x + dx, y + dy) ? INDOOR * 1.1 : 1, 'nsewtb'.replace(c, ''));
-    }
-    m.box(x, y, x + 1, y + 1, z0, z1, tex, col, 0.8, top ? 'nsew' : 'nsewt');
-  };
-  const wallTex = () => {
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (map.getFloor(x + dx, y + dy) === F.WOOD) return TEX.woodwall;
-    return TEX.wall;
-  };
-  switch (id) {
-    case B.WALL: return cube(0, WALL_H, wallTex(), WHITE);
-    case B.CAVE: return cube(0, WALL_H, TEX.rock, [0.8, 0.8, 0.8]);
-    case B.LOCKED: return cube(0, WALL_H, TEX.metal, [0.75, 0.55, 0.5]);
-    case B.WINDOW: {
-      const t = wallTex();
-      cube(0, 1, t, WHITE);
-      cube(2, WALL_H, t, WHITE);
-      if (alongX(map, x, y)) {
-        m.box(x + 0.47, y + 0.46, x + 0.53, y + 0.54, 1, 2, TEX.plank, WHITE, 0.8);
-        m.box(x, y + 0.46, x + 1, y + 0.54, 1.47, 1.53, TEX.plank, WHITE, 0.8);
-      } else {
-        m.box(x + 0.46, y + 0.47, x + 0.54, y + 0.53, 1, 2, TEX.plank, WHITE, 0.8);
-        m.box(x + 0.46, y, x + 0.54, y + 1, 1.47, 1.53, TEX.plank, WHITE, 0.8);
+const FULL = new Set([B.WALL, B.WINDOW, B.LOCKED, B.CAVE]);
+const covers = (id, z0, z1) => FULL.has(id) && SOLIDS[id].parts.some((p) => p[0] <= z0 && p[1] >= z1);
+
+export function buildChunk(w, cx, cy) {
+  const { map, roof } = w;
+  w.light ??= lightField(w);
+  w.style ??= houseStyles(w);
+  const g = new Geo(4096);
+  const ground = new Geo(2048);
+  const props = [];
+  const put = (name, x, y, { yaw = 0, s = 1, h = s, tint = 1, sky = 1, z = 0 } = {}) => props.push([PROP[name], x, z, y, yaw, s, h, tint, sky]);
+  const block = (x, y) => (oob(map, x, y) ? B.NONE : map.getBlock(x, y));
+  const roofed = (x, y) => !oob(map, x, y) && roof[y * map.w + x] === 1;
+  const inside = (x, y) => roofed(x, y) && !isStructure(block(x, y));
+  // 角落的亮度：旁邊有牆、有樹就暗一點
+  const corner = (x, y, indoor) => {
+    let n = 0;
+    let t = 0;
+    let dark = 0;
+    for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+      const X = x + a;
+      const Y = y + b;
+      if (isStructure(block(X, Y))) dark++;
+      else if (inside(X, Y) === indoor) {
+        t += oob(map, X, Y) ? 0.8 : w.light[Y * map.w + X];
+        n++;
       }
+      if (!indoor && block(X, Y) !== B.NONE && block(X, Y) !== B.DEEP) dark += 0.5;
+    }
+    return (n ? t / n : 0.4) * (1 - Math.min(2, dark) * (indoor ? 0.1 : 0.13));
+  };
+  const flat = (G, x, y, z, mat, col, indoor, down = false) => {
+    G.set(mat, col);
+    const s = 1 / 1.8;
+    const n = [0, down ? -1 : 1, 0];
+    for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+      G.sky = corner(x + a, y + b, indoor);
+      G.vert([x + a, z, y + b], n, (x + a) * s, (y + b) * s);
+    }
+    G.sky = 1;
+  };
+
+  for (let y = cy * CHUNK; y < (cy + 1) * CHUNK; y++) {
+    for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) {
+      if (oob(map, x, y)) {
+        flat(ground, x, y, 0, 0, WHITE, false);
+        // 地圖外面：越靠近邊界越密的樹林
+        if (hash2(x, y, 61) < 0.17) tree(put, x, y);
+        else if (hash2(x, y, 62) < 0.05) put('bush0', x + 0.5, y + 0.5, { yaw: hash2(x, y, 63) * 6 });
+        continue;
+      }
+      const id = map.getBlock(x, y);
+      const f = map.getFloor(x, y);
+      const indoor = inside(x, y);
+      if (id !== B.WALL && id !== B.CAVE) {
+        if (f === F.WOOD && (indoor || roofed(x, y))) flat(g, x, y, 0, 'wood', WHITE, true);
+        else if (f === F.CONCRETE) flat(g, x, y, 0.004, 'concrete', WHITE, indoor);
+        else if (f === F.WOOD) flat(g, x, y, 0.004, 'wood', [0.8, 0.8, 0.8], false);
+        else flat(ground, x, y, 0, 0, WHITE, false);
+        if (f === F.PLANK) flat(g, x, y, 0.03, 'plank', WHITE, false);
+        if (f === F.RAIL) rail(g, map, x, y);
+        if (id === B.NONE && !roofed(x, y)) weeds(put, map, x, y, f);
+      }
+      if (roofed(x, y)) roofTile(g, w, x, y, inside(x, y) ? () => flat(g, x, y, WALL_H, 'plank', [0.75, 0.7, 0.66], true, true) : null);
+      if (id !== B.NONE) blockMesh(g, put, w, x, y, id, inside);
+    }
+  }
+  return { solid: g, ground, props };
+}
+
+function tree(put, x, y, edge = 0) {
+  const h = (n) => hash2(x, y, n);
+  // 一小片一小片的樹種差不多
+  const zone = hash2(x >> 3, y >> 3, 30) * 0.65 + h(34) * 0.35;
+  const kind = zone < 0.5 ? ['fir0', 'fir1', 'fir2'][Math.floor(h(33) * 2.99)] : zone < 0.64 ? 'pine0' : h(33) < 0.5 ? 'oak0' : 'oak1';
+  const s = 0.85 + h(31) * 0.32;
+  put(kind, x + 0.5, y + 0.5, { yaw: h(35) * 6.28, s, h: s * (0.9 + h(32) * 0.3), tint: 0.82 + h(36) * 0.36, sky: 1 - edge });
+}
+
+function weeds(put, map, x, y, f) {
+  const h = (n) => hash2(x, y, n);
+  if (f !== F.GRASS && !(f === F.DIRT && h(70) < 0.22)) return;
+  let trees = 0;
+  let wall = false;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    if (oob(map, x + dx, y + dy)) continue;
+    const b = map.getBlock(x + dx, y + dy);
+    if (b === B.TREE) trees++;
+    if (isStructure(b) || b === B.FENCE || b === B.ROCK || b === B.WRECK) wall = true;
+  }
+  const n = f === F.GRASS ? 3 + Math.floor(h(71) * 3.6) : 1;
+  const patch = hash2(x >> 2, y >> 2, 72);
+  for (let i = 0; i < n; i++) {
+    const X = x + hash2(x, y, 73 + i * 4);
+    const Y = y + hash2(x, y, 74 + i * 4);
+    const r = hash2(x, y, 75 + i * 4);
+    const tall = wall && r < 0.6;
+    const kind = tall ? 'grass2' : trees && r < 0.16 ? 'fern' : r < 0.25 + patch * 0.5 ? 'grass0' : 'grass1';
+    const s = 0.8 + hash2(x, y, 76 + i * 4) * 0.5;
+    put(kind, X, Y, { yaw: r * 40, s: s * 1.1, h: s * 0.95, tint: 0.62 + patch * 0.3 + (r - 0.5) * 0.2 });
+  }
+}
+
+// 鐵軌：枕木和兩條鋼軌，方向看哪邊接得比較長
+function rail(g, map, x, y) {
+  const run = (dx, dy) => {
+    let n = 0;
+    for (const s of [1, -1]) for (let i = 1; i < 6; i++) {
+      if (oob(map, x + dx * i * s, y + dy * i * s) || map.getFloor(x + dx * i * s, y + dy * i * s) !== F.RAIL) break;
+      n++;
+    }
+    return n;
+  };
+  const ew = run(1, 0) >= run(0, 1);
+  const side = (d) => !oob(map, x + (ew ? 0 : d), y + (ew ? d : 0)) && map.getFloor(x + (ew ? 0 : d), y + (ew ? d : 0)) === F.RAIL;
+  const bar = (a0, a1, b0, b1, z0, z1, e) => (ew ? g.box(x + a0, z0, y + b0, x + a1, z1, y + b1, e) : g.box(x + b0, z0, y + a0, x + b1, z1, y + a1, e));
+  g.set('plank', [0.62, 0.55, 0.5]);
+  for (const o of [0.12, 0.62]) bar(o, o + 0.24, side(-1) ? 0 : 0.1, side(1) ? 1 : 0.9, 0, 0.09, 0.012);
+  g.set('rust', [0.95, 0.9, 0.85]);
+  for (const b of side(-1) === side(1) ? [0.2, 0.8] : side(1) ? [0.3] : [0.7]) {
+    bar(0, 1, b - 0.06, b + 0.06, 0.09, 0.105, 0);
+    bar(0, 1, b - 0.012, b + 0.012, 0.1, 0.2, 0);
+    g.set('gunmetal', [1.3, 1.25, 1.2]);
+    bar(0, 1, b - 0.032, b + 0.032, 0.195, 0.235, 0.008);
+    g.set('rust', [0.95, 0.9, 0.85]);
+  }
+}
+
+function roofTile(g, w, x, y, ceiling) {
+  const { map, roof } = w;
+  const on = (a, b) => !oob(map, a, b) && roof[b * map.w + a] === 1;
+  const H = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => ROOF_TOP + 0.02 + roofHeight(w, x + a, y + b) * PITCH);
+  const P = [[x, H[0], y], [x + 1, H[1], y], [x + 1, H[2], y + 1], [x, H[3], y + 1]];
+  g.set('roof', [0.95, 0.9, 0.86]);
+  const s = 1 / 1.7;
+  const face = (T) => {
+    const [a, b, c] = T.map((i) => P[i]);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const l = Math.hypot(...n) * (n[1] < 0 ? -1 : 1);
+    n = n.map((q) => q / l);
+    // 浪板的紋路往下坡的方向
+    const ew = Math.abs(n[0]) > Math.abs(n[2]);
+    g.tri(a, b, c, [a, b, c].map((p) => (ew ? [p[2] * s, p[0] * s] : [p[0] * s, p[2] * s])), n);
+  };
+  if (Math.abs(H[0] - H[2]) >= Math.abs(H[1] - H[3])) {
+    face([0, 1, 2]);
+    face([0, 2, 3]);
+  } else {
+    face([0, 1, 3]);
+    face([1, 2, 3]);
+  }
+  // 屋簷：往外伸出去一點
+  const O = 0.38;
+  const drop = O * PITCH;
+  for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+    if (on(x + dx, y + dy)) continue;
+    const z = ROOF_TOP + 0.02;
+    // 兩頭是轉角的話也要伸出去
+    const e0 = dx ? !on(x, y - 1) : !on(x - 1, y);
+    const e1 = dx ? !on(x, y + 1) : !on(x + 1, y);
+    const a = dx ? [x + (dx > 0 ? 1 : 0), y] : [x, y + (dy > 0 ? 1 : 0)];
+    const b = dx ? [a[0], y + 1] : [x + 1, a[1]];
+    const o0 = [a[0] + dx * O - (dy && e0 ? O : 0), a[1] + dy * O - (dx && e0 ? O : 0)];
+    const o1 = [b[0] + dx * O + (dy && e1 ? O : 0), b[1] + dy * O + (dx && e1 ? O : 0)];
+    g.set('roof', [0.9, 0.86, 0.82]);
+    const n = [dx * 0.39, 0.92, dy * 0.39];
+    const uv = [a, b, o1, o0].map((p) => (dx ? [p[1] * s, p[0] * s] : [p[0] * s, p[1] * s]));
+    const Q = [[a[0], z, a[1]], [b[0], z, b[1]], [o1[0], z - drop, o1[1]], [o0[0], z - drop, o0[1]]];
+    g.quad(...Q, uv, [n, n, n, n]);
+    // 屋簷下面和邊邊的木板
+    g.set('plank', [0.8, 0.75, 0.7], 0.45);
+    const dn = [0, -1, 0];
+    g.quad(...Q.map((p) => [p[0], p[1] - 0.05, p[2]]), uv, [dn, dn, dn, dn]);
+    g.set('plank', [0.85, 0.8, 0.75], 0.9);
+    const sd = [dx, 0, dy];
+    g.quad(Q[3], Q[2], [Q[2][0], Q[2][1] - 0.15, Q[2][2]], [Q[3][0], Q[3][1] - 0.15, Q[3][2]], undefined, [sd, sd, sd, sd]);
+    g.sky = 1;
+  }
+  ceiling?.();
+}
+
+function blockMesh(g, put, w, x, y, id, inside) {
+  const { map } = w;
+  const at = (dx, dy) => (oob(map, x + dx, y + dy) ? B.NONE : map.getBlock(x + dx, y + dy));
+  const h = (n) => hash2(x, y, n);
+  const st = STYLE[w.roof[y * map.w + x] ? w.style[y * map.w + x] : 0] ?? STYLE[0];
+  const room = inside(x, y);
+  const lit = room ? w.light[y * map.w + x] : 1;
+  const SIDES = [[0, -1, 'z-'], [0, 1, 'z+'], [-1, 0, 'x-'], [1, 0, 'x+']];
+  // 整格的牆：每一面照隔壁那一格在不在室內，換材質和亮度
+  const wall = (z0, z1, mats = st) => {
+    for (const [dx, dy, c] of SIDES) {
+      const n = at(dx, dy);
+      if (covers(n, z0, z1)) continue;
+      const X = x + dx;
+      const Y = y + dy;
+      const inn = inside(X, Y) || isStructure(n);
+      const L = inn ? (inside(X, Y) ? w.light[Y * map.w + X] : 0.6) : 0.92;
+      const all = 'x-x+y-y+z-z+';
+      g.set(mats[inn ? 1 : 0], WHITE);
+      sideFace(g, x, y, dx, dy, z0, z1, L);
+      if (!inn && mats[2] && z0 === 0) {
+        g.set(mats[2], [0.95, 0.95, 0.95], 0.85);
+        const t = 0.05;
+        g.box(x + (dx < 0 ? -t : dx > 0 ? 1 : at(-1, 0) === B.NONE || !isStructure(at(-1, 0)) ? -t : 0), 0, y + (dy < 0 ? -t : dy > 0 ? 1 : isStructure(at(0, -1)) ? 0 : -t), x + (dx > 0 ? 1 + t : dx < 0 ? 0 : isStructure(at(1, 0)) ? 1 : 1 + t), 0.42, y + (dy > 0 ? 1 + t : dy < 0 ? 0 : isStructure(at(0, 1)) ? 1 : 1 + t), 0.015, all.includes(c) ? 'y-' : '');
+      }
+      // 木屋的轉角柱子
+      if (!inn && mats[0] === 'woodwall' && z0 === 0) for (const e of [-1, 1]) {
+        const nx = dx ? 0 : e;
+        const ny = dx ? e : 0;
+        if (isStructure(at(nx, ny))) continue;
+        g.set('plank', [0.9, 0.85, 0.8], 0.9);
+        const px = x + 0.5 + (dx || nx) * 0.5;
+        const py = y + 0.5 + (dy || ny) * 0.5;
+        if (dy) g.box(px - 0.08, 0.4, py - 0.08, px + 0.08, WALL_H, py + 0.08, 0.012, 'y-y+');
+      }
+    }
+    g.sky = 0.8;
+    g.set(mats[0], WHITE);
+    if (z0 > 0) g.box(x, z0, y, x + 1, z0 + 0.001, y + 1, 0, 'x-x+z-z+y+');
+    if (z1 < WALL_H || !w.roof[y * map.w + x]) g.box(x, z1 - 0.001, y, x + 1, z1, y + 1, 0, 'x-x+z-z+y-');
+    g.sky = 1;
+  };
+  // 沿著牆的方塊：a 沿著牆、b 穿過牆
+  const ew = alongX(map, x, y);
+  const bar = (a0, z0, b0, a1, z1, b1, e = 0.01) => (ew ? g.box(x + a0, z0, y + b0, x + a1, z1, y + b1, e) : g.box(x + b0, z0, y + a0, x + b1, z1, y + a1, e));
+  const box = (x0, z0, y0, x1, z1, y1, e = 0.012) => g.box(x + x0, z0, y + y0, x + x1, z1, y + y1, e);
+
+  switch (id) {
+    case B.WALL: return wall(0, WALL_H);
+    case B.CAVE: return wall(0, WALL_H, ['rock', 'rock', null]);
+    case B.LOCKED: return wall(0, WALL_H, ['green', 'green', null]);
+    case B.WINDOW: {
+      wall(0, 1);
+      wall(2, WALL_H, [st[0], st[1], null]);
+      g.set('fence', [1.15, 1.12, 1.05], 0.8);
+      for (const b of [0.1, 0.84]) { // 兩邊的窗框
+        bar(-0.02, 1, b, 0.06, 2, b + 0.06);
+        bar(0.94, 1, b, 1.02, 2, b + 0.06);
+        bar(0, 1.94, b, 1, 2.02, b + 0.06);
+        bar(0, 0.98, b, 1, 1.05, b + 0.06);
+      }
+      bar(0.475, 1.02, 0.86, 0.525, 1.98, 0.89, 0.006);
+      bar(0.03, 1.475, 0.86, 0.97, 1.515, 0.89, 0.006);
+      bar(-0.06, 0.95, -0.09, 1.06, 1.0, 0.1);
+      bar(-0.06, 0.95, 0.9, 1.06, 1.0, 1.09);
       return;
     }
     case B.DOOR:
     case B.DOOR_OPEN: {
-      cube(DOOR_H, WALL_H, wallTex(), WHITE);
+      wall(DOOR_H, WALL_H, [st[0], st[1], null]);
+      g.set('fence', [0.95, 0.88, 0.8], 0.75);
+      for (const b of [-0.03, 0.9]) {
+        bar(-0.03, 0, b, 0.07, DOOR_H, b + 0.13);
+        bar(0.93, 0, b, 1.03, DOOR_H, b + 0.13);
+        bar(-0.03, DOOR_H - 0.07, b, 1.03, DOOR_H + 0.05, b + 0.13);
+      }
+      const shut = id === B.DOOR;
+      g.set('door', WHITE, shut ? 0.8 : 0.7);
       // 關著：門板在中間；開著：轉 90 度靠在門框旁邊
-      if (alongX(map, x, y) === (id === B.DOOR)) m.box(x, id === B.DOOR ? y + 0.42 : y, x + 1, id === B.DOOR ? y + 0.58 : y + 0.1, 0, DOOR_H, TEX.door, WHITE, 0.9);
-      else m.box(id === B.DOOR ? x + 0.42 : x, y, id === B.DOOR ? x + 0.58 : x + 0.1, y + 1, 0, DOOR_H, TEX.door, WHITE, 0.9);
+      const leaf = (a0, z0, b0, a1, z1, b1, e) => (shut ? bar(a0, z0, b0, a1, z1, b1, e) : bar(1 - b1 + 0.43 - 0.02, z0, a0, 1 - b0 + 0.43 - 0.02, z1, a1, e));
+      leaf(0.05, 0.01, 0.47, 0.95, DOOR_H - 0.04, 0.53, 0.006);
+      g.set('door', [0.8, 0.78, 0.75], 0.8);
+      for (const b of [0.455, 0.53]) for (const z of [0.12, 0.95, 1.82]) leaf(0.06, z, b, 0.94, z + 0.14, b + 0.015, 0.004);
+      g.set('gunmetal', [0.9, 0.8, 0.6]);
+      for (const b of [0.41, 0.545]) leaf(0.82, 1.02, b, 0.9, 1.05, b + 0.045, 0.008);
       return;
     }
-    case B.TREE: {
-      const X = x + 0.5;
-      const Y = y + 0.5;
-      const big = 0.85 + h(31) * 0.4;
-      const top = TREE_H * (1.05 + h(32) * 0.35);
-      const turn = h(33) * 6;
-      const g = 0.75 + h(34) * 0.4;
-      m.cone(X, Y, 0.3, 0.2, 0, 4.5, 6, TEX.bark, WHITE, 0.95, turn);
-      const lo = 2.3 + h(35) * 0.7;
-      for (let i = 0; i < 3; i++) {
-        const z = lo + ((top - lo) * i) / 3.4;
-        const r = (1.7 - i * 0.42) * big;
-        m.cone(X, Y, r, 0, z, z + (top - lo) * (i === 2 ? 0.45 : 0.5), 7, TEX.needles, [g, g, g], 0.8 + i * 0.1, turn + i);
-      }
-      return;
-    }
-    case B.BUSH: {
-      const g = 0.8 + h(36) * 0.35;
-      m.box(x + 0.06, y + 0.06, x + 0.94, y + 0.94, 0, 1.15 + h(37) * 0.15, TEX.leaves, [g, g, g], 1);
-      for (const s of [0, 1]) m.quad([x - 0.05, 0, y + (s ? 1.05 : -0.05)], [x + 1.05, 0, y + (s ? -0.05 : 1.05)], [x + 1.05, 1.35, y + (s ? -0.05 : 1.05)], [x - 0.05, 1.35, y + (s ? 1.05 : -0.05)], [[0, 1], [1.4, 1], [1.4, 0], [0, 0]], TEX.leaves, [g, g, g], 0.8);
-      return;
-    }
-    case B.ROCK: {
-      const g = 0.8 + h(38) * 0.3;
-      const turn = h(39) * 6;
-      m.cone(x + 0.5, y + 0.5, 0.46, 0.4, 0, 0.7, 7, TEX.rock, [g, g, g], 1, turn);
-      m.cone(x + 0.5, y + 0.5, 0.4, 0.22, 0.7, 1.15, 7, TEX.rock, [g, g, g], 1.15, turn);
-      m.cone(x + 0.5, y + 0.5, 0.22, 0, 1.15, 1.18, 7, TEX.rock, [g, g, g], 1.3, turn);
-      return;
-    }
-    case B.FENCE: {
-      const post = TEX.plank;
-      const X = x + 0.5;
-      const Y = y + 0.5;
-      const link = (b) => b === B.FENCE || b === B.WALL;
-      m.box(X - 0.07, Y - 0.07, X + 0.07, Y + 0.07, 0, 1.2, post, [0.8, 0.75, 0.7], 1);
-      const L = link(at(-1, 0));
-      const R = link(at(1, 0));
-      const U = link(at(0, -1));
-      const D = link(at(0, 1));
-      const lone = !L && !R && !U && !D;
-      for (const z of [0.4, 0.85]) {
-        if (L || R || lone) m.box(L || lone ? x : X, Y - 0.03, R || lone ? x + 1 : X, Y + 0.03, z, z + 0.13, post, WHITE, 0.95);
-        if (U || D) m.box(X - 0.03, U ? y : Y, X + 0.03, D ? y + 1 : Y, z, z + 0.13, post, WHITE, 0.95);
-      }
-      return;
-    }
+    case B.TREE: return tree(put, x, y);
+    case B.BUSH:
+      return put(h(37) < 0.55 ? 'bush0' : 'bush1', x + 0.5, y + 0.5, { yaw: h(36) * 6.28, s: 0.95 + h(38) * 0.2, h: 0.92 + h(39) * 0.14, tint: 0.8 + h(36) * 0.35 });
+    case B.ROCK: return put(h(39) < 0.5 ? 'rock0' : 'rock1', x + 0.5, y + 0.5, { yaw: h(38) * 6.28, s: 0.95 + h(37) * 0.18, h: 0.85 + h(36) * 0.2, tint: 0.85 + h(38) * 0.3 });
     case B.BARRIER:
-    case B.BARRIER_DMG: return cube(0, SOLIDS[id].parts[0][1], TEX.sandbag, WHITE);
-    case B.WRECK: {
-      const t = [0.75 + h(40) * 0.3, 0.55, 0.45];
-      const same = (dx, dy) => at(dx, dy) === B.WRECK;
-      const skip = (same(0, -1) ? 'n' : '') + (same(0, 1) ? 's' : '') + (same(-1, 0) ? 'w' : '') + (same(1, 0) ? 'e' : '');
-      m.box(x, y, x + 1, y + 1, 0, 0.95, TEX.metal, t, 1, skip);
-      m.box(x + (same(-1, 0) ? 0 : 0.12), y + (same(0, -1) ? 0 : 0.12), x + (same(1, 0) ? 1 : 0.88), y + (same(0, 1) ? 1 : 0.88), 0.95, 1.5, TEX.metal, [t[0] * 0.6, 0.38, 0.36], 1, skip);
+    case B.BARRIER_DMG: {
+      const turn = at(1, 0) === id || at(-1, 0) === id || !(at(0, 1) === id || at(0, -1) === id) ? 0 : Math.PI / 2;
+      return put('bags', x + 0.5, y + 0.5, { yaw: turn + (h(37) < 0.5 ? Math.PI : 0), h: SOLIDS[id].parts[0][1] / 0.95, sky: lit });
+    }
+    case B.CRATE:
+      if (h(41) < 0.24) {
+        for (const [dx, dy, k] of [[0.28, 0.3, 'barrel0'], [0.74, 0.34, 'barrel1'], [0.46, 0.76, 'barrel0']]) put(k, x + dx, y + dy, { yaw: h(42) * 6 + dx * 9, s: 0.84, h: 1.05, tint: 0.85 + dx * 0.3, sky: lit });
+        return;
+      }
+      return put('crates', x + 0.5, y + 0.5, { yaw: (h(43) < 0.5 ? 0 : Math.PI / 2) + (h(44) - 0.5) * 0.12, tint: 0.85 + h(45) * 0.25, sky: lit });
+    case B.FENCE: return fence(g, x, y, at, h);
+    case B.WRECK: return wreck(g, map, x, y);
+    case B.DEEP: return;
+    case B.CABINET:
+      g.set('plank', [1, 0.86, 0.72], lit);
+      box(0.06, 0.06, 0.12, 0.94, 1.84, 0.88);
+      box(0.03, 1.84, 0.08, 0.97, 1.9, 0.92);
+      box(0.1, 0, 0.16, 0.9, 0.07, 0.84);
+      g.set('plank', [1.15, 0.98, 0.82], lit);
+      for (const [y0, y1] of [[0.09, 0.12], [0.88, 0.91]]) for (const a of [0.09, 0.51]) box(a, 0.1, y0, a + 0.4, 1.8, y1, 0.008);
+      g.set('gunmetal', [1, 0.85, 0.5], lit);
+      for (const b of [0.06, 0.91]) for (const a of [0.46, 0.52]) box(a, 0.92, b, a + 0.02, 1.02, b + 0.03, 0.004);
+      return;
+    case B.MEDBOX:
+      g.set('green', [2.4, 2.1, 2.2], lit);
+      box(0.08, 0, 0.14, 0.92, 1.5, 0.86, 0.02);
+      for (const [y0, y1] of [[0.115, 0.14], [0.86, 0.885]]) for (const a of [0.1, 0.51]) box(a, 0.05, y0, a + 0.39, 1.45, y1, 0.01);
+      g.set('cloth', [1.5, 0.12, 0.1], lit);
+      for (const [y0, y1] of [[0.105, 0.12], [0.88, 0.895]]) {
+        box(0.42, 0.95, y0, 0.58, 1.25, y1, 0);
+        box(0.35, 1.02, y0, 0.65, 1.18, y1, 0);
+      }
+      return;
+    case B.GUNBOX:
+      g.set('green', [0.95, 1, 0.8], lit);
+      box(0.03, 0.04, 0.16, 0.97, 0.52, 0.84, 0.015);
+      box(0.02, 0.53, 0.15, 0.98, 0.68, 0.85, 0.02);
+      g.set('gunmetal', [0.7, 0.7, 0.65], lit);
+      for (const a of [0.2, 0.74]) {
+        box(a, 0.0, 0.14, a + 0.06, 0.7, 0.86, 0.006);
+        box(a - 0.01, 0.44, 0.12, a + 0.07, 0.56, 0.15, 0.006);
+      }
+      return;
+    case B.SAFE:
+      g.set('gunmetal', [0.62, 0.68, 0.66], lit);
+      box(0.1, 0.05, 0.12, 0.9, 0.95, 0.88, 0.03);
+      box(0.15, 0.1, 0.08, 0.85, 0.9, 0.13, 0.015);
+      g.set('gunmetal', [1.4, 1.3, 1.1], lit);
+      box(0.24, 0.45, 0.03, 0.4, 0.61, 0.09, 0.03);
+      box(0.62, 0.4, 0.05, 0.66, 0.62, 0.09, 0.01);
+      return;
+    case B.GENERATOR:
+      g.set('green', [1.3, 1.1, 0.5], lit);
+      box(0.05, 0.12, 0.12, 0.95, 1.1, 0.88, 0.03);
+      g.set('gunmetal', [0.5, 0.5, 0.5], lit);
+      box(0, 0, 0.08, 1, 0.12, 0.92, 0.02);
+      for (let i = 0; i < 7; i++) box(0.12, 0.3 + i * 0.09, 0.1, 0.6, 0.34 + i * 0.09, 0.13, 0.004);
+      box(0.72, 1.1, 0.4, 0.8, 1.32, 0.48, 0.01);
+      return;
+    case B.STASH: {
+      g.set('camo', [0.9, 0.9, 0.85], lit);
+      g.loft([[-0.3, 0.4], [-0.27, 0.8], [-0.1, 1], [0.15, 0.98], [0.27, 0.8], [0.3, 0.45]].map(([z, k]) => ring(0, 0, 0, 0.2 * k, 0.14 * k, 3, 12).map(([a, b]) => [x + 0.5 + a, 0.14 + b, y + 0.5 + z])));
       return;
     }
-    case B.DEEP: return;
     default: {
       const s = SOLIDS[id];
       if (!s) return;
-      const [tex, col] = FURNITURE[id] ?? [TEX.crate, WHITE];
-      const g = id === B.STASH ? 0.25 : 0.04;
-      m.box(x + g, y + g, x + 1 - g, y + 1 - g, 0, s.parts[0][1], tex, col, roofed(x, y) ? 0.75 : 1);
+      g.set('plank', WHITE, lit);
+      box(0.04, 0, 0.04, 0.96, s.parts[0][1], 0.96, 0.02);
     }
   }
 }
 
-// 地圖邊界外面：一圈黑黑的樹林，走不過去
-export function buildEdge(map) {
-  const m = new Mesh();
-  const c = [0.45, 0.5, 0.45];
-  const e = 0;
-  const H = 9;
-  for (let i = 0; i < map.w; i += 8) {
-    m.side(i, e, i + 8, e, 0, H, TEX.needles, c, 0.7);
-    m.side(i, map.h - e, i + 8, map.h - e, 0, H, TEX.needles, c, 0.7);
-    m.side(e, i, e, i + 8, 0, H, TEX.needles, c, 0.7);
-    m.side(map.w - e, i, map.w - e, i + 8, 0, H, TEX.needles, c, 0.7);
+// 牆的一面：分兩段，靠地面的地方暗一點
+function sideFace(g, x, y, dx, dy, z0, z1, L) {
+  const s = 1 / ({ stone: 2.2, woodwall: 2, plaster: 2.6, inner: 2.6, concrete: 2.5, rock: 1.5, green: 1.2 }[MATNAME(g.mat)] ?? 2);
+  const a = dx ? [x + (dx > 0 ? 1 : 0), y] : [x, y + (dy > 0 ? 1 : 0)];
+  const b = dx ? [a[0], y + 1] : [x + 1, a[1]];
+  const n = [dx, 0, dy];
+  const cuts = z0 < 0.6 && z1 > 0.6 ? [z0, 0.6, z1] : [z0, z1];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const [lo, hi] = [cuts[i], cuts[i + 1]];
+    const k = (z) => L * (z < 0.01 ? 0.72 : z > WALL_H - 0.01 ? 0.85 : 1);
+    for (const [p, z] of [[a, lo], [b, lo], [b, hi], [a, lo], [b, hi], [a, hi]]) {
+      g.sky = k(z);
+      g.vert([p[0], z, p[1]], n, (dx ? p[1] : p[0]) * s, -z * s);
+    }
   }
-  return m.data();
+  g.sky = 1;
+}
+const NAMES = ['grass', 'dirt', 'forest', 'gravel', 'wood', 'concrete', 'plank', 'asphalt', 'stone', 'plaster', 'inner', 'woodwall', 'roof', 'bark', 'bark2', 'rock', 'green'];
+const MATNAME = (i) => NAMES[i];
+
+function fence(g, x, y, at, h) {
+  const X = x + 0.5;
+  const Y = y + 0.5;
+  const link = (b) => b === B.FENCE || b === B.WALL;
+  const L = link(at(-1, 0));
+  const R = link(at(1, 0));
+  const U = link(at(0, -1));
+  const D = link(at(0, 1));
+  const lone = !L && !R && !U && !D;
+  const q = 0.85 + h(40) * 0.25;
+  g.set('fence', [q * 0.9, q * 0.86, q * 0.8]);
+  const top = 1.16 + h(41) * 0.1;
+  g.box(X - 0.06, 0, Y - 0.06, X + 0.06, top, Y + 0.06, 0.012);
+  g.set('fence', [q, q * 0.97, q * 0.92]);
+  for (const [i, z] of [0.24, 0.6, 0.96].entries()) {
+    const d = (h(42 + i) - 0.5) * 0.05;
+    if (L || R || lone) g.box(L || lone ? x : X, z + d, Y + 0.05, R || lone ? x + 1 : X, z + d + 0.12, Y + 0.075, 0.006);
+    if (U || D) g.box(X + 0.05, z + d, U ? y : Y, X + 0.075, z + d + 0.12, D ? y + 1 : Y, 0.006);
+  }
+}
+
+// 廢車：連在一起的幾格是一台，左上角那一格負責畫
+function wreck(g, map, x, y) {
+  const on = (a, b) => !oob(map, a, b) && map.getBlock(a, b) === B.WRECK;
+  if (on(x - 1, y) || on(x, y - 1)) return;
+  let W = 1;
+  let H = 1;
+  while (on(x + W, y)) W++;
+  while (on(x, y + H)) H++;
+  car(g, x, y, W, H, hash2(x, y, 46));
+}
+function car(g, x, y, W, H, r) {
+  const ew = W >= H;
+  const len = ew ? W : H;
+  const wid = ew ? H : W;
+  const flip = r < 0.5;
+  // 自己的座標：x 左右、z 車頭
+  g.M = ew ? { o: [x + W / 2, 0, y + H / 2], r: [0, 0, 1], u: [0, 1, 0], f: [flip ? -1 : 1, 0, 0] } : { o: [x + W / 2, 0, y + H / 2], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, flip ? -1 : 1] };
+  const z = (t) => (t - 0.5) * (len - 0.06);
+  const w = wid / 2 - 0.06;
+  const paint = r < 0.35 ? ['green', [1.1, 1.05, 0.85]] : r < 0.7 ? ['rust', [1.15, 1, 0.9]] : ['green', [1.5, 1.5, 1.7]];
+  g.set(...paint);
+  if (len < 2.5) {
+    // 小的一堆：翻倒的鐵櫃、廢鐵
+    g.box(-w, 0, z(0), w, 0.9, z(1), 0.03);
+    g.set('rust');
+    g.box(-w * 0.85, 0.9, z(0.12), w * 0.85, 1.46, z(0.85), 0.03);
+    g.M = null;
+    return;
+  }
+  // 車身（側面的輪廓往兩邊擠出）
+  const wheel = Math.min(0.36, len * 0.09 + 0.1);
+  g.extrude([[z(0.02), 0.34], [z(0.98), 0.34], [z(1), 0.5], [z(0.985), 0.82], [z(0.7), 0.94], [z(0.16), 0.94], [z(0), 0.86], [z(0), 0.5]], -w, w, 0.05);
+  g.extrude([[z(0.12), 0.93], [z(0.72), 0.93], [z(0.58), 1.46], [z(0.2), 1.48]], -w * 0.88, w * 0.88, 0.05);
+  // 窗：黑黑的
+  g.set('gunmetal', [0.13, 0.15, 0.17]);
+  for (const [a, b] of [[0.18, 0.38], [0.41, 0.61]]) for (const s of [-1, 1]) g.extrude([[z(a), 1.0], [z(b + (b > 0.5 ? 0.05 : 0)), 1.0], [z(b - (b > 0.5 ? 0.03 : 0)), 1.39], [z(a + 0.03), 1.39]], s > 0 ? w * 0.86 : -w * 0.9, s > 0 ? w * 0.9 : -w * 0.86, 0.008);
+  g.quad([-w * 0.78, 1.0, z(0.712)], [w * 0.78, 1.0, z(0.712)], [w * 0.74, 1.4, z(0.606)], [-w * 0.74, 1.4, z(0.606)]);
+  g.quad([-w * 0.78, 1.0, z(0.118)], [w * 0.78, 1.0, z(0.118)], [w * 0.74, 1.4, z(0.178)], [-w * 0.74, 1.4, z(0.178)]);
+  g.set('gunmetal', [0.5, 0.5, 0.5]);
+  g.box(-w * 1.01, 0.36, z(0.985), w * 1.01, 0.52, z(1.005), 0.02);
+  g.box(-w * 1.01, 0.38, z(-0.005), w * 1.01, 0.54, z(0.015), 0.02);
+  g.set('polymer', [1.7, 1.7, 1.6]);
+  for (const s of [-1, 1]) g.box(s * w * 0.72 - 0.12, 0.6, z(0.985), s * w * 0.72 + 0.12, 0.74, z(0.999), 0.02);
+  g.set('leather', [0.22, 0.22, 0.23]);
+  for (const t of [0.2, 0.82]) for (const s of [-1, 1]) {
+    const c = z(t);
+    g.loft([[-0.12, 0.7], [-0.1, 0.95], [-0.06, 1], [0.06, 1], [0.1, 0.95], [0.12, 0.7]].map(([d, k]) => ring(c, wheel * 0.94, 0, wheel * k, wheel * k, 2, 18).map(([a, b]) => [s * (w - 0.08) + d, Math.max(0, b), a])));
+  }
+  g.set('rust', [0.8, 0.75, 0.7]);
+  for (const t of [0.2, 0.82]) for (const s of [-1, 1]) g.loft([[0.115, 1], [0.13, 0.9]].map(([d, k]) => ring(z(t), wheel * 0.94, 0, wheel * 0.58 * k, wheel * 0.58 * k, 2, 14).map(([a, b]) => [s * (w - 0.08 + d), b, a])));
+  g.M = null;
 }

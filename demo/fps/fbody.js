@@ -1,10 +1,9 @@
 // 敵人的身體：骨架（骨盆、上半身、大腿、小腿、手臂、頭）和倒下去的動作
-import { TEX } from './fgeo.js';
-import { drawGun, facing, joint, key, SKIN } from './fmodel.js';
+import { at, drawGun, facing, gunModel, joint, key, leftHand, rightHand } from './fmodel.js';
+import { OUTFIT_COUNT } from './fsoldier.js';
+import { norm } from './fshape.js';
 
 const RAD = Math.PI / 180;
-const COATS = [[0.42, 0.45, 0.32], [0.46, 0.38, 0.28], [0.34, 0.4, 0.46], [0.5, 0.34, 0.28], [0.38, 0.38, 0.36]];
-const PANTS = [[0.28, 0.28, 0.3], [0.36, 0.32, 0.24], [0.24, 0.28, 0.36]];
 const HIP = 0.82;
 const THIGH = 0.42;
 
@@ -57,65 +56,85 @@ function legDepth(q) {
   return low;
 }
 
-// 畫一個人。M：腳底的位置、面向；q：姿勢；look：{ coat, pants, k, arms }。回傳右手的位置（拿槍用）
-function drawBody(b, M, q, side, { coat, pants, k, arms, reload }) {
-  const cloth = TEX.cloth;
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const move = (a, d, k) => [a[0] + d[0] * k, a[1] + d[1] * k, a[2] + d[2] * k];
+// 從 o 指向 dir 的座標（up：大概往上的方向）
+function toward(o, dir, up) {
+  const f = norm(dir);
+  const r = norm(cross(f, up));
+  return { o, r, u: cross(r, f), f };
+}
+const UPPER = 0.26;
+const LOWER = 0.225;
+// 手臂：肩膀 S、手腕要到 W，手肘往 pole 的方向彎
+function arm(out, man, S, W, pole) {
+  let d = sub(W, S);
+  let l = Math.hypot(...d);
+  d = d.map((v) => v / l);
+  l = Math.min(l, (UPPER + LOWER) * 0.995);
+  const x = (UPPER * UPPER - LOWER * LOWER + l * l) / (2 * l);
+  const h = Math.sqrt(Math.max(0, UPPER * UPPER - x * x));
+  const side = norm(cross(cross(d, pole), d));
+  const E = move(move(S, d, x), side, h);
+  const end = move(S, d, l);
+  out.add(`${man}.upper`, toward(S, sub(E, S), side.map((v) => -v)));
+  out.add(`${man}.lower`, toward(E, sub(end, E), side.map((v) => -v)));
+}
+
+// 畫一個人。M：腳底的位置、面向；q：姿勢；man：哪一套衣服。活著的時候回傳槍的位置
+function drawBody(out, M, q, side, { man, arms, reload, gun }) {
   const R = joint(M, 0, Math.max(q[0], legDepth(q)), q[1], 0, 0, q[12] * RAD * side);
   for (const s of [-1, 1]) {
     const i = s * side < 0 ? 3 : 5; // side：左右對調，看起來才不會每個人都一樣
     const T = joint(R, s * 0.1, 0, 0, q[i] * RAD);
-    b.box(T, -0.08, -THIGH - 0.02, -0.085, 0.08, 0.02, 0.085, cloth, pants, k);
-    const S = joint(T, 0, -THIGH, 0, (q[i + 1] - q[i]) * RAD);
-    b.box(S, -0.07, -0.3, -0.075, 0.07, 0.02, 0.075, cloth, pants, k * 0.95);
-    b.box(S, -0.08, -0.4, -0.09, 0.08, -0.28, 0.15, cloth, [0.2, 0.17, 0.15], k);
+    out.add(`${man}.thigh`, T);
+    out.add(`${man}.shin`, joint(T, 0, -THIGH, 0, (q[i + 1] - q[i]) * RAD));
   }
   const B = joint(R, 0, -0.02, 0, q[2] * RAD);
-  b.box(B, -0.22, 0, -0.13, 0.22, 0.66, 0.13, cloth, coat, k);
-  b.box(B, -0.17, 0.15, -0.27, 0.17, 0.58, -0.13, cloth, [0.33, 0.29, 0.2], k); // 背包
-  b.box(B, -0.23, 0.0, -0.14, 0.23, 0.07, 0.14, cloth, [0.2, 0.17, 0.12], k); // 皮帶
-  // 頭：毛帽、臉、眼睛、鬍子
+  const C = arms ? B : joint(B, 0, 0, 0, 0, 0.42); // 端槍的時候左肩在前面
+  out.add(`${man}.torso`, C);
   const N = joint(B, 0, 0.66, 0, q[11] * RAD);
-  const H = joint(N, 0, 0.16, 0);
-  b.box(H, -0.13, -0.16, -0.13, 0.13, 0.08, 0.13, TEX.white, SKIN, k * 0.92);
-  b.box(H, -0.142, 0.03, -0.142, 0.142, 0.165, 0.142, cloth, [coat[0] * 0.7, coat[1] * 0.6, coat[2] * 0.6], k);
-  b.box(H, -0.085, -0.03, 0.125, -0.035, 0.01, 0.136, TEX.white, [0.12, 0.1, 0.1], k);
-  b.box(H, 0.035, -0.03, 0.125, 0.085, 0.01, 0.136, TEX.white, [0.12, 0.1, 0.1], k);
-  b.box(H, -0.1, -0.14, 0.122, 0.1, -0.07, 0.138, cloth, [0.38, 0.3, 0.24], k);
+  out.add(`${man}.head`, joint(N, 0, 0.16, 0, 0, arms ? 0 : 0.08, arms ? 0 : 0.1));
   if (arms) {
     // 死掉：兩隻手鬆開
     for (const s of [-1, 1]) {
       const i = s * side < 0 ? 7 : 9;
-      const U = joint(B, s * 0.26, 0.58, 0, q[i] * RAD, q[i + 1] * RAD * s);
-      b.box(U, -0.05, -0.06, -0.05, 0.05, 0.05, 0.27, cloth, coat, k);
-      const L = joint(U, 0, 0, 0.26, -12 * RAD);
-      b.box(L, -0.045, -0.05, -0.02, 0.045, 0.045, 0.22, cloth, coat, k * 0.95);
-      b.box(L, -0.04, -0.045, 0.22, 0.04, 0.035, 0.31, TEX.white, SKIN, k * 0.9);
+      const U = joint(B, s * 0.21, 0.585, 0, q[i] * RAD, q[i + 1] * RAD * s);
+      out.add(`${man}.upper`, U);
+      const L = joint(U, 0, 0, UPPER, -12 * RAD);
+      out.add(`${man}.lower`, L);
+      out.add(`${man}.open`, joint(L, 0, 0, LOWER));
     }
     return null;
   }
   // 活著：右手握槍、左手扶槍（換彈的時候左手下去拿彈匣再上來）
-  const A = joint(B, 0.12, 0.54, 0.05, (q[9] + 10) * RAD);
-  b.box(A, 0.02, -0.1, -0.06, 0.12, 0, 0.3, cloth, coat, k);
-  b.box(joint(B, -0.2, 0.52, 0.05, (q[7] + 10) * RAD - reload * 0.9, 0.5 + reload * 0.2), -0.05, -0.1, -0.05, 0.05, 0, 0.42 - reload * 0.1, cloth, coat, k);
-  const G = joint(A, 0, 0.02, 0.34, reload * 0.35, 0, -reload * 0.5);
-  b.box(G, -0.04, -0.1, -0.08, 0.05, 0, 0.0, TEX.white, SKIN, k * 0.9);
+  const A = joint(B, 0.085, 0.585, 0.02, (q[9] + 10) * RAD);
+  const G = joint(A, 0, 0, 0.27, reload * 0.35, 0, -reload * 0.5);
+  const g = gunModel(gun);
+  const fore = [g.fore[0] - reload * 0.05, g.fore[1] - reload * 0.26, Math.min(0.26, g.fore[2]) * (1 - reload * 0.6)];
+  const down = B.u.map((v) => -v);
+  arm(out, man, at(C, 0.2, 0.585, 0), at(G, g.grip[0] + 0.03, g.grip[1] - 0.005, g.grip[2] - 0.05), norm(move(down, B.r, 0.55)));
+  arm(out, man, at(C, -0.2, 0.585, 0), at(G, fore[0] - 0.02, fore[1] - 0.045, fore[2] - 0.05), norm(move(down, B.r, -0.35)));
+  rightHand(out, G, g.grip);
+  leftHand(out, G, fore, g.fore[2] < 0.1 ? 1 - Math.min(1, reload * 4) : 0);
   return G;
 }
 
 // 拾荒者。站著的時候頭的中心、身體的高度要和 fdata.js 的 BODY 對得上（看到哪裡就打得到哪裡）
-export function drawScav(b, e, t, k = 1) {
-  const look = { coat: COATS[e.id % COATS.length], pants: PANTS[e.id % PANTS.length], k };
+export function drawScav(out, e, t) {
+  const look = { man: `man.${e.id % OUTFIT_COUNT}`, gun: e.gun.id };
   const x = e.px + (e.x - e.px) * t;
   const y = e.py + (e.y - e.py) * t;
   if (e.dead) {
     const T = Math.max(0, e.deadT);
     const d = e.death;
     const M = facing(x, 0, y, deathYaw(d, T));
-    drawBody(b, M, key(DEATHS[d.type], T), d.side, { ...look, arms: true });
+    drawBody(out, M, key(DEATHS[d.type], T), d.side, { ...look, arms: true });
     // 槍脫手，掉在旁邊
     const F = facing(x, key([[0, 1.3], [0.2, 1.05], [0.5, 0.05]], T), y, d.from + d.side * 0.6);
     const G = joint(F, 0.15 + 0.4 * Math.min(1, T * 2), 0, 0.35 + 0.25 * Math.min(1, T * 2), key([[0, 0], [0.25, -0.7], [0.5, 0]], T), T < 0.5 ? T * 2 : 1, key([[0, 0], [0.5, Math.PI / 2]], T));
-    drawGun(b, G, e.gun.id, k * 1.3);
+    drawGun(out, G, e.gun.id);
     return;
   }
   const run = Math.min(1, e.speed / 2);
@@ -125,6 +144,6 @@ export function drawScav(b, e, t, k = 1) {
   const bend = (v) => -Math.max(0, v) * 45 * run; // 往前收的那隻腳膝蓋彎起來
   const q = [HIP, 0, (e.flinch > 0 ? 9 : 0) - run * 4, s * 32 * run, s * 32 * run + bend(c), -s * 32 * run, -s * 32 * run + bend(-c), up - 10, 0, up - 10, 0, 0, 0];
   const r = e.reloadT > 0 ? Math.sin(Math.min(1, e.reloadT / 0.35, (e.reloadDur - e.reloadT) / 0.35) * (Math.PI / 2)) * (0.75 + 0.25 * Math.sin(e.reloadT * 9)) : 0;
-  const G = drawBody(b, facing(x, 0, y, e.yaw), q, 1, { ...look, arms: false, reload: r });
-  drawGun(b, G, e.gun.id, k * 1.3);
+  const G = drawBody(out, facing(x, 0, y, e.yaw), q, 1, { ...look, arms: false, reload: r });
+  drawGun(out, G, e.gun.id);
 }

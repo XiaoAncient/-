@@ -1,12 +1,13 @@
 // 第一人稱原型：入口（畫面迴圈、鍵盤滑鼠、HUD、選單）
 // 網址參數（截圖、測試用，加了 auto 就不用點畫面）：?auto=1 ?seed=7331 ?spawn=S3 ?x=150&y=130（格）?yaw=-90&pitch=0（度）
-//   ?slot=1（第幾把槍，從 0 算）?aim=1 ?foe=8（正前方幾公尺放一個不會動的拾荒者）?fire=1 ?crouch=1 ?prone=1 ?lean=-1 或 1 ?t=0.5（跑幾秒之後停住）
+//   ?q=high、medium、low（畫質）?slot=1（第幾把槍，從 0 算）?aim=1 ?foe=8（正前方幾公尺放一個不會動的拾荒者）?fire=1 ?crouch=1 ?prone=1 ?lean=-1 或 1 ?t=0.5（跑幾秒之後停住）
 //   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?die=crumple&dt=0.4（那個拾荒者倒下去第幾秒，見 fbody.js 的 DEATHS）?foeyaw=90（他轉幾度）
 import { DEATHS } from './fbody.js';
 import { feedStep } from './fmodel.js';
-import { DT, RELOAD, TUNE, TUNE_INFO, SPAWN_FIGHT, LOADOUT, SCAV } from './fdata.js';
+import { DT, RELOAD, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT, LOADOUT, SCAV } from './fdata.js';
 import { createWorld, step, emptyCmd, dirOf, doorAhead, spreadOf, placeName, makeScav, shellFed, PITCH_MAX } from './fsim.js';
 import { View, zoomFov } from './fdraw.js';
+import { loadAll } from './fassets.js';
 import { Sfx } from './faudio.js';
 import { WEAPONS } from '../../src/data/items.js';
 import { SPAWNS } from '../../src/data/raid.js';
@@ -16,12 +17,16 @@ const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : d);
 const AUTO = q.has('auto');
-const KEY = 'fpsDemo1'; // 自己的設定，和遊戲的存檔分開
+const KEY = 'fpsDemo2'; // 自己的設定，和遊戲的存檔分開
 const spawns = [SPAWN_FIGHT, ...SPAWNS];
 
 const tune = { ...TUNE };
+let quality = 'high';
 try {
-  const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+  const old = JSON.parse(localStorage.getItem('fpsDemo1') || '{}'); // 美術改版以前的設定：看多遠不沿用（那時候霧很近）
+  delete old.view;
+  const s = { ...old, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+  if (QUALITY[s.quality]) quality = s.quality;
   for (const k of Object.keys(TUNE)) if (Number.isFinite(s[k])) tune[k] = Math.max(TUNE_INFO[k][0], Math.min(TUNE_INFO[k][1], s[k]));
 } catch {
   // 讀不到就用預設
@@ -29,11 +34,17 @@ try {
 
 const cv = $('cv');
 let view;
+$('go').disabled = true;
 try {
-  view = new View(cv);
+  const assets = await loadAll((n, all) => ($('go').textContent = `載入中 ${Math.floor((n / all) * 100)}%`));
+  $('go').textContent = '準備中…';
+  await new Promise((ok) => setTimeout(ok, 30)); // 讓字先出現
+  view = new View(cv, assets, QUALITY[q.get('q')] ? q.get('q') : quality);
+  $('go').textContent = '開始';
+  $('go').disabled = false;
 } catch (err) {
   $('msg').textContent = `開不起來：${err.message}`;
-  $('go').disabled = true;
+  $('go').textContent = '開不起來';
   throw err;
 }
 const sfx = new Sfx();
@@ -76,7 +87,7 @@ function newGame() {
 }
 
 function resize() {
-  const k = Math.min(2, window.devicePixelRatio || 1);
+  const k = Math.min(window.devicePixelRatio || 1, 2560 / Math.max(1, innerWidth)); // 最多 2560 點寬，再細也看不出來
   cv.width = Math.max(1, Math.round(innerWidth * k));
   cv.height = Math.max(1, Math.round(innerHeight * k));
 }
@@ -84,6 +95,21 @@ addEventListener('resize', resize);
 resize();
 
 // ---------- 選單 ----------
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality }));
+  } catch {
+    // 存不了就算了
+  }
+}
+for (const [k, o] of Object.entries(QUALITY)) $('quality').add(new Option(o.name, k));
+$('quality').value = quality;
+$('quality').addEventListener('change', () => {
+  quality = $('quality').value;
+  view.setQuality(quality);
+  save();
+});
 
 for (const [k, [lo, hi, st, name]] of Object.entries(TUNE_INFO)) {
   const row = document.createElement('div');
@@ -98,11 +124,7 @@ for (const [k, [lo, hi, st, name]] of Object.entries(TUNE_INFO)) {
   input.addEventListener('input', () => {
     tune[k] = Number(input.value);
     out.textContent = tune[k];
-    try {
-      localStorage.setItem(KEY, JSON.stringify(tune));
-    } catch {
-      // 存不了就算了
-    }
+    save();
   });
   row.append(label, input, out);
   $('tune').append(row);
@@ -243,6 +265,25 @@ function onEvent(e) {
   }, 1500);
 }
 
+// 上面的方位尺：每 15 度一格，八個方向寫字
+const DIRS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+const ticks = Array.from({ length: 24 }, (_, i) => {
+  const el = document.createElement('i');
+  el.textContent = i % 3 === 0 ? DIRS[i / 3] : i * 15;
+  if (i % 3 === 0) el.className = 'big';
+  $('compass').append(el);
+  return el;
+});
+function ruler(deg) {
+  ticks.forEach((el, i) => {
+    const d = ((i * 15 - deg + 540) % 360) - 180;
+    el.style.transform = `translateX(calc(${(d * 3.6).toFixed(1)}px - 50%))`;
+    el.style.opacity = Math.max(0, 1 - (Math.abs(d) / 62) ** 2);
+  });
+  $('deg').textContent = Math.round(deg) % 360;
+}
+for (const id of LOADOUT) $('slots').append(Object.assign(document.createElement('i'), { textContent: WEAPONS[id].name }));
+
 function hud(dt) {
   const p = w.player;
   const g = p.guns[p.slot];
@@ -251,7 +292,7 @@ function hud(dt) {
   const gap = Math.max(3, (Math.tan((spreadOf(w, p) * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360)) * innerWidth / 2);
   const scoped = def.type === 'sniper' && p.aim > 0.95;
   $('cross').style.setProperty('--gap', `${gap.toFixed(1)}px`);
-  $('cross').hidden = scoped || p.dead;
+  $('cross').hidden = p.aim > 0.6 || p.dead; // 瞄準時看槍上的準星、紅點
   $('scope').hidden = !scoped;
   markT -= dt;
   $('mark').style.opacity = Math.max(0, markT * 4);
@@ -259,14 +300,16 @@ function hud(dt) {
   $('hurt').style.opacity = Math.max(hurtT * 0.7, p.dead ? 0.8 : (1 - p.hp / p.maxHp) * 0.45);
   $('arrow').hidden = hurtT <= 0;
   if (hurtT > 0) $('arrow').style.transform = `rotate(${hurtFrom - yaw}rad)`;
-  $('hp').textContent = `生命 ${Math.ceil(p.hp)}${p.prone ? '　趴' : p.crouching ? '　蹲' : ''}`;
+  $('hp').textContent = Math.ceil(p.hp);
+  $('pose').textContent = p.prone ? '趴' : p.crouching ? '蹲' : '';
   $('hpbar').style.width = `${(p.hp / p.maxHp) * 100}%`;
   $('stbar').style.width = `${(p.stamina / PLAYER.staminaMax) * 100}%`;
   $('gun').textContent = def.name;
-  $('mag').textContent = p.reloadT > 0 && !shellFed(p.guns[p.slot].id) ? '換彈…' : `${g.mag} / ${def.mag}`;
-  $('slots').textContent = p.guns.map((x, i) => (i === p.slot ? `【${i + 1}】` : ` ${i + 1} `)).join('');
+  $('mag').textContent = p.reloadT > 0 && !shellFed(p.guns[p.slot].id) ? '換彈' : g.mag;
+  $('all').textContent = def.mag;
+  [...$('slots').children].forEach((el, i) => el.classList.toggle('on', i === p.slot));
   const deg = (((yaw * 180) / Math.PI + 90) % 360 + 360) % 360;
-  $('compass').textContent = `${['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(deg / 45) % 8]}　${Math.round(deg) % 360}°`;
+  ruler(deg);
   $('place').textContent = placeName(w);
   feed.forEach((f) => (f.t -= dt));
   feed = feed.filter((f) => f.t > 0).slice(0, 5);

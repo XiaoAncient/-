@@ -32,3 +32,49 @@
 | `amb_dungeon.ogg` | 礦場、殭屍模式的地底迴響 | JaggedStone | CC0（https://opengameart.org/content/loopable-dungeon-ambience） |
 | `ui_click.ogg`、`ui_ok.ogg`、`ui_err.ogg` | 介面的聲音 | Kenney（www.kenney.nl）「Interface Sounds」 | CC0（https://kenney.nl/assets/interface-sounds） |
 | `inv_bag_open.ogg`（handleSmallLeather）、`inv_close.ogg`（cloth2）、`inv_corpse.ogg`（cloth3）、`inv_pile.ogg`（cloth4）、`inv_crate.ogg`（creak1）、`inv_cabinet.ogg`（creak3）、`inv_latch.ogg`（metalLatch）、`inv_click.ogg`（metalClick） | 打開背包、各種箱子、屍體，關上（0.51，括號裡是原本的檔名） | Kenney（www.kenney.nl）「RPG Audio」 | CC0（https://kenney.nl/assets/rpg-audio） |
+
+## 第一人稱原型的美術（`assets/fps/`，只有 `demo/fps.html` 用，不打包進遊戲）
+
+全部來自 Poly Haven（https://polyhaven.com），授權都是 CC0（https://polyhaven.com/license）。每張材質有兩個檔案：`名字_c.webp`（顏色）和 `名字_n.jpg`（起伏、粗糙度）。
+改過的地方：縮到 512（槍和木箱 1024）、調過顏色、把起伏和粗糙度合成一張；樹、草是把 3D 模型拍成一張一張的樹枝、葉子。
+
+| 檔案 | 用在哪裡 | 原本的素材 |
+|---|---|---|
+| `grass` | 草地 | https://polyhaven.com/a/leafy_grass |
+| `dirt` | 泥土 | https://polyhaven.com/a/brown_mud_03 |
+| `forest` | 樹林的地面 | https://polyhaven.com/a/mud_forest |
+| `gravel` | 碎石路 | https://polyhaven.com/a/rocky_trail |
+| `wood` | 木地板 | https://polyhaven.com/a/wood_floor_worn |
+| `concrete` | 水泥地 | https://polyhaven.com/a/concrete_floor_worn_001 |
+| `plank` | 木板 | https://polyhaven.com/a/weathered_planks |
+| `asphalt` | 柏油路 | https://polyhaven.com/a/asphalt_02 |
+| `stone` | 石塊牆 | https://polyhaven.com/a/rough_block_wall |
+| `plaster` | 外牆 | https://polyhaven.com/a/damaged_plaster |
+| `inner` | 室內的牆 | https://polyhaven.com/a/painted_plaster_wall |
+| `woodwall` | 木板牆 | https://polyhaven.com/a/weathered_brown_planks |
+| `roof` | 鐵皮屋頂 | https://polyhaven.com/a/worn_corrugated_iron |
+| `bark` | 松樹皮 | https://polyhaven.com/a/pine_bark |
+| `bark2` | 樹皮 | https://polyhaven.com/a/bark_brown_02 |
+| `rock` | 石頭 | https://polyhaven.com/a/mossy_rock |
+| `green` | 綠色鐵皮 | https://polyhaven.com/a/green_metal_rust |
+| `rust` | 生鏽的鐵 | https://polyhaven.com/a/rusty_metal_02 |
+| `sack` | 沙包 | https://polyhaven.com/a/hessian_230 |
+| `door` | 門 | https://polyhaven.com/a/wood_peeling_paint_weathered |
+| `fence` | 圍籬 | https://polyhaven.com/a/wood_planks_grey |
+| `leather` | 皮革 | https://polyhaven.com/a/fabric_leather_01 |
+| `l_fir1`、`l_fir2` | 冷杉的樹枝 | https://polyhaven.com/a/fir_sapling |
+| `l_firtree1`、`l_firtree2` | 遠處的冷杉 | https://polyhaven.com/a/fir_sapling_medium |
+| `l_pine` | 松樹的樹枝 | https://polyhaven.com/a/pine_sapling_small |
+| `l_leaf1`、`l_leaf2`、`l_oak` | 闊葉樹的葉子、遠處的闊葉樹 | https://polyhaven.com/a/island_tree_02 |
+| `l_bush1`、`l_bush2` | 灌木 | https://polyhaven.com/a/searsia_lucida |
+| `l_grass1`、`l_grass3` | 草 | https://polyhaven.com/a/grass_medium_01 |
+| `l_grass2` | 草 | https://polyhaven.com/a/grass_medium_02 |
+| `l_fern` | 蕨類 | https://polyhaven.com/a/fern_02 |
+| `g_pistol` | 手槍的貼圖 | https://polyhaven.com/a/service_pistol |
+| `g_rifle`、`g_scope` | 狙擊槍的貼圖、狙擊槍配件的貼圖 | https://polyhaven.com/a/bolt_action_rifle_7_62 |
+| `g_crate` | 軍用木箱的貼圖 | https://polyhaven.com/a/old_military_crate |
+| `cloth`、`camo`、`camo2` | 衣服（布紋是素材，顏色和迷彩花紋是程式畫的） | https://polyhaven.com/a/rough_linen |
+| `gunmetal`、`polymer`、`skin` | 槍的金屬和塑膠、皮膚 | 程式畫的 |
+| `models.bin` | 手槍、狙擊槍、軍用木箱的 3D 模型（合成一個檔案） | https://polyhaven.com/a/service_pistol、https://polyhaven.com/a/bolt_action_rifle_7_62、https://polyhaven.com/a/old_military_crate |
+
+步槍、霰彈槍、衝鋒槍、士兵、房子、車子都是程式做的模型。

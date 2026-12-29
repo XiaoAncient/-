@@ -1,49 +1,19 @@
-// 會動的模型：方塊、關節、手上的槍和換彈的動作（敵人在 fbody.js）。算出頂點塞進 batch，不碰 WebGL
-import { TEX, STRIDE } from './fgeo.js';
+// 會動的模型：關節、手上的槍和換彈的動作（敵人在 fbody.js）。只算每個零件擺在哪裡，不碰 WebGL
+// 零件的形狀：槍和手 fguns.js、士兵 fsoldier.js
 import { WEAPONS } from '../../src/data/items.js';
 
-export const SKIN = [0.92, 0.72, 0.56];
-const STEEL = [0.3, 0.31, 0.34];
-const DARK = [0.2, 0.2, 0.22];
-const WOOD = [0.95, 0.72, 0.5];
-
-export class Batch {
-  constructor(max = 60000) {
-    this.a = new Float32Array(max * STRIDE);
-    this.max = max;
-    this.n = 0;
+// 要畫的零件清單：[名字, 位置和方向, 顏色倍率]
+export class Parts {
+  constructor() {
+    this.list = [];
   }
   clear() {
-    this.n = 0;
+    this.list.length = 0;
   }
-  vert(x, y, z, u, v, tex, r, g, b) {
-    if (this.n >= this.max) return;
-    const i = this.n++ * STRIDE;
-    const a = this.a;
-    a[i] = x; a[i + 1] = y; a[i + 2] = z; a[i + 3] = u; a[i + 4] = v; a[i + 5] = tex; a[i + 6] = r; a[i + 7] = g; a[i + 8] = b;
-  }
-  // 方塊：座標是 M 裡面的（右、上、前）
-  box(M, x0, y0, z0, x1, y1, z1, tex, col, k = 1) {
-    for (const f of FACES) {
-      const L = f.k * k;
-      for (const i of [0, 1, 2, 0, 2, 3]) {
-        const c = f.c[i];
-        const x = c[0] ? x1 : x0;
-        const y = c[1] ? y1 : y0;
-        const z = c[2] ? z1 : z0;
-        const p = at(M, x, y, z);
-        const u = f.ax === 0 ? z : x;
-        const v = f.ax === 1 ? z : -y;
-        this.vert(p[0], p[1], p[2], u, v, tex, col[0] * L, col[1] * L, col[2] * L);
-      }
-    }
+  add(name, M, tint = 1) {
+    this.list.push([name, M, tint]);
   }
 }
-const FACES = [
-  { ax: 0, k: 0.72, c: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]] }, { ax: 0, k: 0.84, c: [[1, 0, 0], [1, 0, 1], [1, 1, 1], [1, 1, 0]] },
-  { ax: 1, k: 0.5, c: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] }, { ax: 1, k: 1.05, c: [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]] },
-  { ax: 2, k: 0.66, c: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]] }, { ax: 2, k: 0.92, c: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] },
-];
 
 // M：原點 o 和三個方向 r（右）、u（上）、f（前），都是世界座標 [x, 高度, y]
 export function at(M, x, y, z) {
@@ -95,46 +65,53 @@ export function curve(k, t) {
   return a.map((v, j) => (2 * q3 - 3 * q2 + 1) * v + (q3 - 2 * q2 + q) * h * slope(i - 1, j) + (3 * q2 - 2 * q3) * b[j] + (q3 - q2) * h * slope(i, j));
 }
 
-// 槍：原點在握把上面，z 往前。[x0,y0,z0,x1,y1,z1,貼圖,顏色,會動的零件]
-// sight：瞄準線的高度；tip：槍口多前面；fore：左手扶哪裡；mag：彈匣口；rack：左手拉槍機的地方
-const m = TEX.metal;
-const p = TEX.plank;
+// 槍：原點在握把上面，z 往前。sight：瞄準線的高度；ads：瞄準時離眼睛多遠；drop：瞄準線比畫面中心低多少（準星不要擋住目標）；
+// tip：槍口；fore：左手扶哪裡；mag：彈匣底；rack：拉槍機的地方；grip：右手握哪裡；dot：紅點鏡
 const GUNS = {
-  pistol: {
-    sight: 0.075, tip: 0.2, fore: [-0.012, -0.06, -0.01], mag: [0, -0.13, -0.025], rack: [0, 0.045, -0.02],
-    b: [[-0.015, 0, -0.045, 0.015, 0.022, 0.18, m, DARK], [-0.016, 0.022, -0.05, 0.016, 0.052, 0.19, m, STEEL, 'slide'], [-0.014, -0.12, -0.05, 0.014, 0.01, 0.0, m, DARK], [-0.011, -0.13, -0.045, 0.011, -0.02, -0.005, m, STEEL, 'mag'],
-      [-0.004, 0.05, 0.17, 0.004, 0.066, 0.18, m, DARK, 'slide'], [-0.012, 0.05, -0.045, -0.006, 0.066, -0.035, m, DARK, 'slide'], [0.006, 0.05, -0.045, 0.012, 0.066, -0.035, m, DARK, 'slide']],
-  },
-  smg: {
-    sight: 0.1, tip: 0.42, fore: [0, -0.02, 0.2], mag: [0, -0.18, 0.125], rack: [0.03, 0.045, 0.12],
-    b: [[-0.022, -0.01, -0.12, 0.022, 0.06, 0.24, m, STEEL], [-0.01, 0.015, 0.24, 0.01, 0.04, 0.42, m, DARK], [-0.014, -0.13, -0.05, 0.014, 0, 0, m, DARK], [-0.013, -0.2, 0.1, 0.013, 0, 0.15, m, DARK, 'mag'],
-      [-0.012, 0.0, -0.32, 0.012, 0.025, -0.12, m, DARK], [-0.004, 0.06, 0.2, 0.004, 0.09, 0.21, m, DARK], [0.02, 0.035, 0.1, 0.045, 0.05, 0.115, m, STEEL, 'bolt']],
-  },
-  rifle: {
-    sight: 0.115, tip: 0.72, fore: [0, -0.03, 0.34], mag: [0, -0.17, 0.115], rack: [0.035, 0.035, 0.06],
-    b: [[-0.024, -0.02, -0.14, 0.024, 0.06, 0.22, m, STEEL], [-0.022, -0.012, 0.22, 0.022, 0.045, 0.46, p, WOOD], [-0.009, 0.01, 0.46, 0.009, 0.034, 0.72, m, DARK], [-0.014, -0.14, -0.08, 0.014, -0.01, -0.03, p, WOOD], [-0.015, -0.19, 0.08, 0.015, -0.01, 0.15, m, DARK, 'mag'],
-      [-0.018, -0.07, -0.42, 0.018, 0.035, -0.14, p, WOOD], [-0.004, 0.034, 0.66, 0.004, 0.1, 0.67, m, DARK], [-0.012, 0.06, -0.04, -0.005, 0.1, -0.03, m, DARK], [0.005, 0.06, -0.04, 0.012, 0.1, -0.03, m, DARK], [0.022, 0.03, 0.05, 0.052, 0.045, 0.065, m, DARK, 'bolt']],
-  },
-  shotgun: {
-    sight: 0.085, tip: 0.78, fore: [0, -0.035, 0.42], mag: [0, -0.03, 0.09], rack: [0, -0.035, 0.42],
-    b: [[-0.024, -0.02, -0.12, 0.024, 0.055, 0.2, m, STEEL], [-0.013, 0.02, 0.2, 0.013, 0.05, 0.78, m, DARK], [-0.012, -0.01, 0.2, 0.012, 0.018, 0.66, m, DARK], [-0.024, -0.03, 0.32, 0.024, 0.025, 0.52, p, WOOD, 'pump'], [-0.018, -0.09, -0.42, 0.018, 0.02, -0.12, p, WOOD], [-0.004, 0.05, 0.75, 0.004, 0.07, 0.76, m, DARK]],
-  },
-  sniper: {
-    sight: 0.12, tip: 0.95, fore: [0, -0.035, 0.34], mag: [0, -0.08, 0.12], rack: [0.06, 0.03, -0.01],
-    b: [[-0.024, -0.03, -0.14, 0.024, 0.04, 0.46, p, WOOD], [-0.01, 0.02, 0.1, 0.01, 0.045, 0.95, m, DARK], [-0.018, -0.1, -0.44, 0.018, 0.02, -0.14, p, WOOD], [-0.022, 0.085, -0.06, 0.022, 0.13, 0.2, m, DARK], [-0.006, 0.04, 0.0, 0.006, 0.09, 0.02, m, DARK], [-0.006, 0.04, 0.12, 0.006, 0.09, 0.14, m, DARK],
-      [0.02, 0.02, -0.02, 0.07, 0.035, -0.005, m, STEEL, 'bolt'], [-0.014, -0.075, 0.07, 0.014, -0.02, 0.17, m, DARK, 'mag']],
-  },
+  pistol: { sight: 0.048, ads: 0.4, drop: 0.0015, tip: [0, 0.032, 0.165], fore: [-0.006, -0.05, -0.02], mag: [0, -0.085, -0.03], rack: [0, 0.035, -0.02], grip: [0, -0.043, -0.024], parts: ['body', 'slide', 'mag'] },
+  smg: { sight: 0.092, ads: 0.3, drop: 0.001, tip: [0, 0.034, 0.43], fore: [0, 0.018, 0.25], mag: [0, -0.18, 0.14], rack: [0.03, 0.045, 0.105], grip: [0, -0.05, -0.055], parts: ['body', 'mag', 'bolt'] },
+  rifle: { sight: 0.1, ads: 0.25, drop: 0, tip: [0, 0.034, 0.73], fore: [0, 0.022, 0.31], mag: [0, -0.16, 0.13], rack: [0.04, 0.04, 0.055], grip: [0, -0.05, -0.072], dot: [0, 0.1, 0.03], parts: ['body', 'mag', 'bolt'] },
+  shotgun: { sight: 0.083, ads: 0.28, drop: 0.001, tip: [0, 0.036, 0.785], fore: [0, 0, 0.42], mag: [0, -0.03, 0.09], rack: [0, 0, 0.42], grip: [0, -0.055, -0.088], parts: ['body', 'pump'] },
+  sniper: { sight: 0.088, ads: 0.22, drop: 0, tip: [0, 0.022, 0.92], fore: [0, 0.002, 0.34], mag: [0, -0.07, 0.12], rack: [0.045, 0.0, 0.095], grip: [0, -0.03, -0.035], parts: ['body', 'mag', 'bolt'] },
 };
-export const gunModel = (id) => GUNS[WEAPONS[id].type] ?? GUNS.rifle;
+export const gunKind = (id) => (GUNS[WEAPONS[id].type] ? WEAPONS[id].type : 'rifle');
+export const gunModel = (id) => GUNS[gunKind(id)];
 
 // move：會動的零件 → 移多少 [x,y,z]，null 就不畫
-export function drawGun(b, M, id, k = 1, move = {}) {
-  for (const [x0, y0, z0, x1, y1, z1, tex, col, part] of gunModel(id).b) {
-    const o = part && part in move ? move[part] : ZERO;
-    if (o) b.box(M, x0 + o[0], y0 + o[1], z0 + o[2], x1 + o[0], y1 + o[1], z1 + o[2], tex, col, k);
+export function drawGun(out, M, id, tint = 1, move = {}) {
+  const kind = gunKind(id);
+  for (const part of GUNS[kind].parts) {
+    const o = part in move ? move[part] : ZERO;
+    if (o) out.add(`gun.${kind}.${part}`, o === ZERO ? M : { ...M, o: at(M, ...o) }, tint);
   }
 }
 const ZERO = [0, 0, 0];
+
+// 右手握著握把：手掌在右後方，手指繞到左邊
+export function rightHand(out, M, p, tint = 1) {
+  const J = joint(M, p[0] - 0.007, p[1] - 0.01, p[2], 0.24, 0.62);
+  out.add('hand.trigger', { o: J.o, r: J.f, u: J.u, f: J.r.map((v) => -v) }, tint);
+}
+// 兩個方向中間的樣子（k：0～1）
+function blend(A, B, k) {
+  if (k <= 0) return A;
+  if (k >= 1) return B;
+  const nrm = (v) => v.map((q) => q / Math.hypot(...v));
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const f = nrm(mix(A.f, B.f, 1 - k, k));
+  const u0 = mix(A.u, B.u, 1 - k, k);
+  const u = nrm(mix(u0, f, 1, -dot(u0, f)));
+  const c = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]];
+  const s = Math.sign(dot(c, A.r)) || 1; // 左右手的方向要和原本一樣
+  return { o: A.o, r: c.map((v) => v * s), u, f };
+}
+// 左手托著護木（手掌朝上）。side：0～1，握手槍的時候包在右手外面
+export function leftHand(out, M, p, side = 0, k = 1.18, tint = 1) {
+  const A = joint(M, p[0], p[1], p[2], 0, 0, -0.25);
+  const C = joint(M, p[0], p[1], p[2], 0.2, -0.5);
+  const S = blend({ o: A.o, r: A.r, u: A.f, f: A.u }, { o: C.o, r: C.f, u: C.u, f: C.r }, side);
+  out.add('hand.grip', { o: S.o, r: S.r.map((v) => v * k), u: S.u.map((v) => v * k), f: S.f.map((v) => v * k) }, tint);
+}
 
 // ---------- 手上的動作 ----------
 
@@ -201,20 +178,12 @@ export function cyclePose(type, u) {
   };
 }
 
-const GRIP = [0.001, -0.075, -0.03]; // 右手握把
-const SLEEVE = [0.36, 0.4, 0.3];
-function hand(b, M, at3, k, yaw, pitch) {
-  const [x, y, z] = at3;
-  b.box(M, x - 0.032, y - 0.03, z - 0.045, x + 0.032, y + 0.025, z + 0.045, TEX.white, SKIN, k * 0.85);
-  b.box(joint(M, x, y - 0.01, z - 0.02, pitch, yaw), -0.035, -0.04, -0.5, 0.035, 0.03, -0.02, TEX.cloth, SLEEVE, k);
-}
-
 // 手上的槍（鏡頭座標）。v：{ aim 0~1, kick, push, bob, move, lower 0~1（換槍、趴下時放下去）, run, lean,
 //   reload：null 或 { u, empty }，feed：塞霰彈 { k, u, first, lead, on }，cycle：null 或 0~1，slide：滑套往後（剛開完槍）}
-export function drawViewGun(b, id, v, k) {
+export function drawViewGun(out, id, v, tint = 1) {
   const g = gunModel(id);
   const type = WEAPONS[id].type;
-  const pistol = g === GUNS.pistol;
+  const pistol = type === 'pistol';
   let fore = g.fore;
   let right = null; // 右手離開握把的時候在哪裡
   let shell = false;
@@ -250,14 +219,14 @@ export function drawViewGun(b, id, v, k) {
     if (q.grab) {
       move.bolt = [-0.01 * q.lift, 0.03 * q.lift, q.bolt];
       const on = [g.rack[0], g.rack[1] + 0.03 * q.lift, g.rack[2] + q.bolt];
-      right = GRIP.map((n, i) => n + (on[i] - n) * q.grab);
+      right = g.grip.map((n, i) => n + (on[i] - n) * q.grab);
       grab = q.grab;
     }
     tilt = q.tilt * 0.35;
   }
   const a = v.aim * v.aim * (3 - 2 * v.aim);
-  const hip = [0.17, -0.2, 0.36];
-  const ads = [0, -g.sight - 0.012, 0.36]; // 準星柱的頂端剛好在畫面中心下面，不會擋住目標
+  const hip = pistol ? [0.12, -0.15, 0.46] : [0.135, -0.2, 0.4];
+  const ads = [0, -g.sight - g.drop, g.ads];
   const pos = hip.map((q, i) => q + (ads[i] - q) * a);
   const sway = 1 - a * 0.85;
   const M = joint(
@@ -269,13 +238,13 @@ export function drawViewGun(b, id, v, k) {
     -0.05 * (1 - a) - v.run * 0.5 + tilt * 0.12 + v.kickYaw * 0.6,
     tilt * 0.75 + nudge * 0.06 - turn * 1.05 + v.lean * 0.1 * (1 - a), // 換彈匣時槍的底部翻過來，看得到彈匣口；拉槍機時翻到另一邊
   );
-  hand(b, M, right ?? GRIP, k, 0.12 + grab * 0.38, 0.35);
-  hand(b, M, fore, k, 0.55, 0.5);
-  if (shell) {
-    const S = joint(M, fore[0], fore[1] + 0.034, fore[2], -dip * 0.9);
-    b.box(S, -0.012, -0.012, 0.004, 0.012, 0.012, 0.06, TEX.white, [0.7, 0.16, 0.12], k);
-    b.box(S, -0.0125, -0.0125, -0.01, 0.0125, 0.0125, 0.004, TEX.metal, [1.3, 1.05, 0.5], k); // 黃銅底
-  }
-  drawGun(b, M, id, k * 1.5, move);
-  return at(M, 0, g.sight * 0.4, g.tip);
+  rightHand(out, M, right ?? g.grip, tint);
+  const [rx, ry, rz] = right ?? g.grip;
+  out.add('sleeve', joint(M, rx + 0.014, ry - 0.012, rz - 0.038, (pistol ? 0.5 : 0.3) + grab * 0.3, 0.3), tint);
+  const near = pistol ? key([[0, 1], [0.07, 0]], Math.hypot(...fore.map((n, i) => n - g.fore[i]))) : 0; // 手槍：左手包在右手外面，離開之後才轉成托著
+  leftHand(out, M, fore, near, 1.2 + near * 0.1, tint);
+  out.add('sleeve', joint(M, fore[0] - 0.014 - near * 0.026, fore[1] - 0.052 + near * 0.012, fore[2] - 0.05 - near * 0.005, 0.5 + near * 0.12, 0.42), tint);
+  if (shell) out.add('shell', joint(M, fore[0] + 0.004, fore[1] + 0.036, fore[2] + 0.012, -dip * 0.9), tint);
+  drawGun(out, M, id, tint, move);
+  return { tip: at(M, ...g.tip), dot: g.dot ? at(M, ...g.dot) : null, M };
 }
