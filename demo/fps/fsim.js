@@ -40,7 +40,7 @@ export function createWorld(seed, spawn = SPAWN_FIGHT, tune = TUNE) {
   w.player = {
     id: 0, x: s.x, y: s.y, px: s.x, py: s.y, yaw: -Math.PI / 2, pitch: 0, vx: 0, vy: 0, radius: PLAYER.radius,
     hp: PLAYER.hp, maxHp: PLAYER.hp, crouching: false, prone: false, stanceT: 0, lean: 0, leanOff: 0, pleanOff: 0, leanDrop: 0, eye: BODY.stand.eye, peye: BODY.stand.eye, stamina: PLAYER.staminaMax, tired: false, staminaT: 0,
-    guns: LOADOUT.map(newGun), slot: 1, fireCd: 0, reloadT: 0, reloadDur: 1, reloadEmpty: false, cycle: 0, switchT: 0, bloom: 0, aim: 0,
+    guns: LOADOUT.map(newGun), slot: 1, fireCd: 0, reloadT: 0, reloadDur: 1, reloadEmpty: false, shellFirst: false, cycle: 0, switchT: 0, bloom: 0, aim: 0,
     kick: 0, kickV: 0, kickYaw: 0, kickYawV: 0, push: 0, pushV: 0, kickW: 15, climb: [0, 0], turn: [0, 0], // 後座力：會彈回來的（kick）、不會回來的（climb → turn，由畫面加到看的方向）
     hurtT: 99, step: 0, moving: false, sprinting: false, dead: false,
   };
@@ -184,7 +184,7 @@ function updatePlayer(w, p, c) {
       if (c.firePressed && g.mag > 0) p.reloadT = 0; // 塞到一半要開槍：不塞了
       else if (p.reloadT <= 0) {
         g.mag++;
-        if (g.mag < gd.mag) shellIn(w, p, g, 0);
+        if (g.mag < gd.mag) shellIn(w, p, g, p.reloadT); // 多出來的零頭帶到下一發，動作才接得起來
       }
     } else if (p.reloadT <= 0) g.mag = gd.mag;
   } else if (c.reload && g.mag < gd.mag && !run) startReload(w, p, g);
@@ -290,6 +290,7 @@ function shellIn(w, p, g, wait) {
   const def = WEAPONS[g.id];
   p.reloadDur = def.reload / def.mag;
   p.reloadT = p.reloadDur + wait;
+  p.shellFirst = wait > 0;
   w.events.push({ type: 'shell', id: p.id, gun: g.id });
 }
 

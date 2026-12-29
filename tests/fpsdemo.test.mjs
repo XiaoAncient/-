@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, STUBS } from '../tools/webdemo.mjs';
 import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, SCAV, RECOIL, LOADOUT } from '../demo/fps/fdata.js';
+import { SOLIDS, BODY, WALL_H, TUNE, SCAV, RECOIL, RELOAD, LOADOUT } from '../demo/fps/fdata.js';
 import { buildChunk, STRIDE, TEX, TEX_COUNT, CHUNK } from '../demo/fps/fgeo.js';
-import { Batch, gunModel, magPose } from '../demo/fps/fmodel.js';
+import { Batch, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, drawScav } from '../demo/fps/fbody.js';
 import { paintAll, TEX_SIZE } from '../demo/fps/ftex.js';
 import { viewProj } from '../demo/fps/fdraw.js';
@@ -442,4 +443,51 @@ test('第一人稱：換彈的動作從扶槍開始、回到扶槍，中間彈�
       assert.equal(magPose(g, 0.5 * (empty ? 0.72 : 1), empty, false).mag, null);
     }
   }
+});
+
+test('第一人稱：塞霰彈的動作從頭到尾沒有跳一下（開始、每一發之間、塞滿、塞到一半開槍）', () => {
+  const def = WEAPONS.shotgun_pump;
+  const g = gunModel('shotgun_pump');
+  const lead = RELOAD.first / (def.reload / def.mag);
+  const play = (fireAt) => {
+    const { w, p } = arena(0);
+    Object.assign(p, { slot: 2 });
+    p.guns[2].mag = 1;
+    let f = { k: 0, u: 0, first: false, on: false };
+    let old = null;
+    let seen = 0;
+    let end = 0;
+    for (let i = 0; i < 480; i++) {
+      run(w, 1, () => ({ reload: i === 5, firePressed: i === fireAt }));
+      const on = p.reloadT > 0;
+      f = feedStep(f, on, 1 - p.reloadT / p.reloadDur, p.shellFirst, p.fireCd > 0, 1 / 60);
+      const q = shellPose(g, f.u, f.k, f.first, lead);
+      const now = [...(f.k > 0 ? q.hand : g.fore), q.tilt * 0.1, q.push * 0.022, q.reach * 0.016];
+      const max = fireAt > 0 && i >= fireAt ? 0.08 : 0.045;
+      if (old) now.forEach((v, j) => assert.ok(Math.abs(v - old[j]) < max, `第 ${i} 格 第 ${j} 個 ${old[j].toFixed(3)} → ${v.toFixed(3)}`));
+      old = now;
+      if (on && q.shell) seen++;
+      if (on) end = i;
+    }
+    assert.equal(f.k, 0, '最後擺正');
+    return { seen, end, mag: p.guns[2].mag };
+  };
+  const full = play(-1);
+  assert.equal(full.mag, 5);
+  assert.ok(full.seen > 60);
+  assert.ok(Math.abs((full.end - 5) / 60 - (RELOAD.first + (def.reload / def.mag) * 4)) < 0.05, '時間和原本一樣');
+  play(90);
+});
+
+test('第一人稱：塞霰彈的手每繞一圈接回原來的地方，中間不會停', () => {
+  const g = gunModel('shotgun_pump');
+  const at3 = (u) => shellPose(g, u, 1).hand;
+  at3(0).forEach((v, i) => assert.ok(Math.abs(v - at3(1)[i]) < 1e-6));
+  const v = (u) => Math.hypot(...at3(u + 0.005).map((x, i) => (x - at3(u - 0.005)[i]) / 0.01));
+  for (const u of [0.01, 0.2, 0.55, 0.72, 0.99]) assert.ok(v(u) > 0.1, `${u} 停住了 ${v(u)}`);
+});
+
+test('第一人稱：每個程式檔都讀得懂（main.js 要瀏覽器才跑得起來，至少語法要對）', () => {
+  const dir = new URL('../demo/fps/', import.meta.url);
+  for (const f of fs.readdirSync(dir)) execFileSync(process.execPath, ['--check', fileURLToPath(new URL(f, dir))], { stdio: 'pipe' });
 });

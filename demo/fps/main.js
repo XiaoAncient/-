@@ -3,7 +3,8 @@
 //   ?slot=1（第幾把槍，從 0 算）?aim=1 ?foe=8（正前方幾公尺放一個不會動的拾荒者）?fire=1 ?crouch=1 ?prone=1 ?lean=-1 或 1 ?t=0.5（跑幾秒之後停住）
 //   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?die=crumple&dt=0.4（那個拾荒者倒下去第幾秒，見 fbody.js 的 DEATHS）?foeyaw=90（他轉幾度）
 import { DEATHS } from './fbody.js';
-import { DT, TUNE, TUNE_INFO, SPAWN_FIGHT, LOADOUT, SCAV } from './fdata.js';
+import { feedStep } from './fmodel.js';
+import { DT, RELOAD, TUNE, TUNE_INFO, SPAWN_FIGHT, LOADOUT, SCAV } from './fdata.js';
 import { createWorld, step, emptyCmd, dirOf, doorAhead, spreadOf, placeName, makeScav, shellFed, PITCH_MAX } from './fsim.js';
 import { View, zoomFov } from './fdraw.js';
 import { Sfx } from './faudio.js';
@@ -297,16 +298,24 @@ function autoCmd() {
   return c;
 }
 
-// 手上的動作做到哪裡：換彈、拉槍機、滑套
-function handsOf(p, def) {
+// 手上的動作做到哪裡：換彈、塞霰彈、拉槍機、滑套
+// left：這格畫面比邏輯晚幾秒（邏輯一秒 60 步，螢幕更快的時候動作才不會一頓一頓）
+let shells = { k: 0, u: 0, first: false, on: false };
+function handsOf(p, def, dt, left) {
   const g = p.guns[p.slot];
   const shell = shellFed(g.id);
-  let reload = p.reloadT > 0 ? { u: Math.max(0, 1 - p.reloadT / p.reloadDur), empty: p.reloadEmpty, shell } : null;
-  const gone = 60 / def.rpm - p.fireCd; // 上一發之後過了幾秒
-  let cycle = !def.auto && def.rpm < 100 && p.fireCd > 0 ? gone / (60 / def.rpm) : null;
-  if (q.has('reload')) reload = { u: num('reload', 0.5), empty: q.has('empty'), shell };
+  const at = 1 - (p.reloadT + left) / p.reloadDur;
+  const on = shell && p.reloadT > 0;
+  shells = shell ? feedStep(shells, on, at, p.shellFirst, p.fireCd > 0, dt) : { ...shells, k: 0, on: false };
+  let reload = !shell && p.reloadT > 0 ? { u: Math.max(0, at), empty: p.reloadEmpty } : null;
+  const gone = 60 / def.rpm - p.fireCd - left; // 上一發之後過了幾秒
+  let cycle = !def.auto && def.rpm < 100 && p.fireCd > 0 ? Math.max(0, gone / (60 / def.rpm)) : null;
+  if (q.has('reload')) {
+    if (shell) shells = { k: 1, u: num('reload', 0.5), first: false, on: true };
+    else reload = { u: num('reload', 0.5), empty: q.has('empty') };
+  }
   if (q.has('cycle')) cycle = num('cycle', 0.5);
-  return { reload, cycle, slide: p.fireCd > 0 && gone < 0.05 && cycle === null ? 1 : 0 };
+  return { reload, feed: { ...shells, lead: RELOAD.first / (def.reload / def.mag) }, cycle, slide: p.fireCd > 0 && gone < 0.05 && cycle === null ? 1 : 0 };
 }
 
 function frame(now) {
@@ -337,7 +346,7 @@ function frame(now) {
   }
   view.prepare(p.x, p.y, tune.view, 4);
   const def = WEAPONS[p.guns[p.slot].id];
-  view.render({ yaw, pitch, alpha: playing ? Math.min(1, acc / DT) : 1, dt: playing ? dt : 0, fov: nowFov(), far: tune.view, bob, move, run, lower, ...handsOf(p, def), hideGun: p.dead || (def.type === 'sniper' && p.aim > 0.95) });
+  view.render({ yaw, pitch, alpha: playing ? Math.min(1, acc / DT) : 1, dt: playing ? dt : 0, fov: nowFov(), far: tune.view, bob, move, run, lower, ...handsOf(p, def, playing ? dt : 0, playing ? Math.max(0, DT - acc) : 0), hideGun: p.dead || (def.type === 'sniper' && p.aim > 0.95) });
   hud(playing ? dt : 0);
 }
 requestAnimationFrame(frame);

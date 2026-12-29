@@ -172,7 +172,7 @@ export class View {
     if (this.bits.length > 500) this.bits.splice(0, this.bits.length - 500);
   }
 
-  // v：{ yaw, pitch, alpha, dt, fov, far, aim, lower, run, bob, move, reload, cycle, slide }
+  // v：{ yaw, pitch, alpha, dt, fov, far, aim, lower, run, bob, move, reload, feed, cycle, slide }
   render(v) {
     const { gl, w, batch, canvas } = this;
     const p = w.player;
@@ -236,7 +236,7 @@ export class View {
     gl.uniform1f(this.u.far, 1000);
     gl.uniformMatrix4fv(this.u.vp, false, viewProj([0, 0, 0], -Math.PI / 2, 0, fovYOf(75, W / H), W / H, 0.01, 10));
     batch.clear();
-    const tip = drawViewGun(batch, p.guns[p.slot].id, { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push, lean, bob: v.bob, move: v.move, lower: v.lower, run: v.run, reload: v.reload, cycle: v.cycle, slide: v.slide }, this.lightAt(p) * (this.flash > 0 ? 1.3 : 1));
+    const tip = drawViewGun(batch, p.guns[p.slot].id, { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push, lean, bob: v.bob, move: v.move, lower: v.lower, run: v.run, reload: v.reload, feed: v.feed, cycle: v.cycle, slide: v.slide }, this.lightAt(p) * (this.flash > 0 ? 1.3 : 1));
     this.flush();
     if (this.flash > 0) {
       batch.clear();
