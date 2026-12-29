@@ -315,7 +315,9 @@ function handsOf(p, def, dt, left) {
     else reload = { u: num('reload', 0.5), empty: q.has('empty') };
   }
   if (q.has('cycle')) cycle = num('cycle', 0.5);
-  return { reload, feed: { ...shells, lead: RELOAD.first / (def.reload / def.mag) }, cycle, slide: p.fireCd > 0 && gone < 0.05 && cycle === null ? 1 : 0 };
+  // 滑套：開槍的時候往後一下；手槍打光了就停在後面
+  const slide = cycle !== null ? 0 : def.type === 'pistol' && g.mag <= 0 ? 1.28 : p.fireCd > 0 ? Math.max(0, 1 - gone / 0.06) : 0;
+  return { reload, feed: { ...shells, lead: RELOAD.first / (def.reload / def.mag) }, cycle, slide };
 }
 
 function frame(now) {

@@ -139,23 +139,27 @@ const ZERO = [0, 0, 0];
 // ---------- 手上的動作 ----------
 
 // 換彈匣。u：0～1；empty：打光了，最後要多拉一次槍機
+// 手一路不停：扶槍 → 握住彈匣 → 拔下來帶到身上（換一個新的）→ 送上來 → 拍進去 →（拉槍機）→ 扶回去
 export function magPose(g, u, empty, pistol) {
   const e = empty ? 0.72 : 1; // 換彈匣的部分佔多少
   const t = Math.min(1, u / e);
-  const down = [g.mag[0] - 0.1, g.mag[1] - 0.3, g.mag[2] - 0.12]; // 手伸到身上拿新的
-  const hand = key([[0, g.fore], [0.2, g.mag], [0.27, g.mag], [0.45, down], [0.55, down], [0.76, [g.mag[0], g.mag[1] - 0.03, g.mag[2]]], [0.82, g.mag], [0.88, g.mag], [1, empty ? g.rack : g.fore]], t);
-  const off = key([[0.27, 0], [0.45, 1], [0.55, 1], [0.76, 0.1], [0.82, 0]], t);
-  const mag = off > 0.98 ? null : [(down[0] - g.mag[0]) * off, (down[1] - g.mag[1]) * off, (down[2] - g.mag[2]) * off];
+  const [x, y, z] = g.mag;
+  const down = [x - 0.1, y - 0.32, z - 0.12]; // 手伸到身上拿新的（在畫面外）
+  const back = pistol ? -0.045 : -0.08;
+  const rack = [g.rack[0], g.rack[1], g.rack[2] + back];
+  const path = [[0, g.fore], [0.2 * e, [x, y - 0.012, z]], [0.27 * e, [x - 0.006, y - 0.045, z - 0.008]], [0.5 * e, down], [0.74 * e, [x - 0.004, y - 0.05, z - 0.004]], [0.82 * e, [x, y, z]]];
+  if (empty) path.push([0.77, g.rack], [0.86, rack], [0.9, [g.rack[0], g.rack[1] + 0.012, g.rack[2] + 0.02]]);
+  path.push([1, g.fore]);
+  const hand = curve(path, u);
+  // 彈匣跟著手走：握住之後離開槍，拍進去之後留在槍上
+  const held = t > 0.2 && t < 0.82;
+  const mag = !held ? [0, 0, 0] : t > 0.47 && t < 0.53 ? null : [hand[0] - x, Math.min(0, hand[1] - y + key([[0.2, 0.012], [0.27, 0]], t)), hand[2] - z];
   let bolt = 0;
-  let h = hand;
-  if (empty) {
-    const back = pistol ? -0.045 : -0.08;
-    bolt = pistol ? key([[0, back], [0.88, back], [0.9, 0]], u) : key([[0.76, 0], [0.86, back], [0.88, back], [0.9, 0]], u); // 手槍打光了滑套停在後面
-    if (u > e) h = key([[0.72, g.rack], [0.76, g.rack], [0.86, [g.rack[0], g.rack[1], g.rack[2] + back]], [0.9, g.rack], [1, g.fore]], u);
-  }
-  const tilt = key([[0, 0], [0.16, 1], [0.84, 1], [1, 0]], u);
-  const bump = key([[0.78, 0], [0.82, 1], [0.9, 0]], t); // 拍進去的時候槍往上頂一下
-  return { hand: h, mag, bolt, tilt, bump, turn: empty ? key([[0.7, 0], [0.76, 1], [0.92, 1], [1, 0]], u) : 0 };
+  if (empty) bolt = pistol ? key([[0, back], [0.85, back], [0.9, 0]], u) : key([[0.77, 0], [0.86, back], [0.9, 0]], u); // 手槍打光了滑套停在後面
+  const tilt = key([[0, 0], [0.18, 1], [0.8, 1], [1, 0]], u);
+  const bump = key([[0.72, 0], [0.82, 1], [1, 0]], t); // 拍進去的時候槍往上頂一下
+  const reach = key([[0.24, 0], [0.5, 1], [0.76, 0]], t); // 手伸下去的時候槍跟著沉一點
+  return { hand, mag, bolt, tilt, bump, reach, turn: empty ? key([[0.58, 0], [0.78, 1], [0.88, 1], [1, 0]], u) : 0 };
 }
 
 // 塞霰彈：手一直繞圈（往下拿一發 → 送到裝彈口 → 往前推進去 → 再往下），中間不停頓
@@ -188,9 +192,16 @@ export function feedStep(f, on, u, first, fast, dt) {
 // 打完一發之後拉一次（泵動、栓動）。u：離上一發過了多少（0～1）
 export function cyclePose(type, u) {
   if (type === 'shotgun') return { pump: key([[0.28, 0], [0.42, -0.11], [0.48, -0.11], [0.64, 0]], u), tilt: key([[0.2, 0], [0.42, 1], [0.8, 0]], u) };
-  return { bolt: key([[0.36, 0], [0.5, -0.1], [0.56, -0.1], [0.7, 0]], u), lift: key([[0.28, 0], [0.36, 1], [0.7, 1], [0.78, 0]], u), tilt: key([[0.18, 0], [0.36, 1], [0.72, 1], [0.95, 0]], u) };
+  // 栓動：右手離開握把去握槍栓（grab）→ 往上扳 → 往後拉 → 推回去 → 扳下來 → 回到握把
+  return {
+    grab: key([[0.12, 0], [0.28, 1], [0.8, 1], [0.97, 0]], u),
+    lift: key([[0.26, 0], [0.38, 1], [0.68, 1], [0.8, 0]], u),
+    bolt: key([[0.36, 0], [0.52, -0.1], [0.7, 0]], u),
+    tilt: key([[0.1, 0], [0.38, 1], [0.68, 1], [1, 0]], u),
+  };
 }
 
+const GRIP = [0.001, -0.075, -0.03]; // 右手握把
 const SLEEVE = [0.36, 0.4, 0.3];
 function hand(b, M, at3, k, yaw, pitch) {
   const [x, y, z] = at3;
@@ -211,6 +222,7 @@ export function drawViewGun(b, id, v, k) {
   let lift = 0;
   let turn = 0;
   let nudge = 0;
+  let grab = 0;
   let dip = 0;
   const move = { slide: [0, 0, -0.035 * v.slide], bolt: [0, 0, -0.05 * v.slide] };
   if (v.feed?.k > 0) {
@@ -225,9 +237,9 @@ export function drawViewGun(b, id, v, k) {
     const q = magPose(g, v.reload.u, v.reload.empty, pistol);
     fore = q.hand;
     tilt = q.tilt;
-    lift = (q.bump ?? 0) * 0.02;
-    turn = q.turn ?? 0;
-    if ('mag' in q) move.mag = q.mag;
+    lift = q.bump * 0.016 - q.reach * 0.018;
+    turn = q.turn;
+    move.mag = q.mag;
     if (q.bolt) move.slide = move.bolt = [0, 0, q.bolt];
   } else if (v.cycle !== null) {
     const q = cyclePose(type, v.cycle);
@@ -235,9 +247,11 @@ export function drawViewGun(b, id, v, k) {
       move.pump = [0, 0, q.pump];
       fore = [fore[0], fore[1], fore[2] + q.pump];
     }
-    if (q.lift) {
+    if (q.grab) {
       move.bolt = [-0.01 * q.lift, 0.03 * q.lift, q.bolt];
-      right = [g.rack[0], g.rack[1] + 0.03 * q.lift, g.rack[2] + q.bolt];
+      const on = [g.rack[0], g.rack[1] + 0.03 * q.lift, g.rack[2] + q.bolt];
+      right = GRIP.map((n, i) => n + (on[i] - n) * q.grab);
+      grab = q.grab;
     }
     tilt = q.tilt * 0.35;
   }
@@ -255,7 +269,7 @@ export function drawViewGun(b, id, v, k) {
     -0.05 * (1 - a) - v.run * 0.5 + tilt * 0.12 + v.kickYaw * 0.6,
     tilt * 0.75 + nudge * 0.06 - turn * 1.05 + v.lean * 0.1 * (1 - a), // 換彈匣時槍的底部翻過來，看得到彈匣口；拉槍機時翻到另一邊
   );
-  hand(b, M, right ?? [0.001, -0.075, -0.03], k, right ? 0.5 : 0.12, 0.35);
+  hand(b, M, right ?? GRIP, k, 0.12 + grab * 0.38, 0.35);
   hand(b, M, fore, k, 0.55, 0.5);
   if (shell) {
     const S = joint(M, fore[0], fore[1] + 0.034, fore[2], -dip * 0.9);

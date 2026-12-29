@@ -10,7 +10,7 @@ import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, sh
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
 import { SOLIDS, BODY, WALL_H, TUNE, SCAV, RECOIL, RELOAD, LOADOUT } from '../demo/fps/fdata.js';
 import { buildChunk, STRIDE, TEX, TEX_COUNT, CHUNK } from '../demo/fps/fgeo.js';
-import { Batch, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
+import { Batch, cyclePose, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, drawScav } from '../demo/fps/fbody.js';
 import { paintAll, TEX_SIZE } from '../demo/fps/ftex.js';
 import { viewProj } from '../demo/fps/fdraw.js';
@@ -490,4 +490,36 @@ test('第一人稱：塞霰彈的手每繞一圈接回原來的地方，中間�
 test('第一人稱：每個程式檔都讀得懂（main.js 要瀏覽器才跑得起來，至少語法要對）', () => {
   const dir = new URL('../demo/fps/', import.meta.url);
   for (const f of fs.readdirSync(dir)) execFileSync(process.execPath, ['--check', fileURLToPath(new URL(f, dir))], { stdio: 'pipe' });
+});
+
+test('第一人稱：換彈匣、拉槍栓的動作每一格都接得起來，手中途不會停住', () => {
+  const dt = 1 / 144;
+  const speed = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])) / dt;
+  for (const id of LOADOUT.filter((v) => !RELOAD.shell.includes(v))) {
+    const def = WEAPONS[id];
+    const g = gunModel(id);
+    for (const empty of [false, true]) {
+      const T = def.reload * (empty ? RELOAD.empty : 1);
+      let old = null;
+      let still = 0; // 停了幾秒（在最低點折返的那一瞬間不算）
+      for (let t = 0; t <= T; t += dt) {
+        const q = magPose(g, t / T, empty, def.type === 'pistol');
+        const now = { 手: q.hand, 彈匣: q.mag, 槍機: [q.bolt], 翻: [q.tilt * 0.2], 轉: [q.turn * 0.2] };
+        if (old) for (const k in now) if (now[k] && old[k]) assert.ok(speed(now[k], old[k]) < 2, `${id} ${k} 在 ${(t / T).toFixed(2)} 跳了一下`);
+        still = old && t > 0.05 && T - t > 0.05 && speed(now.手, old.手) < 0.02 ? still + dt : 0;
+        assert.ok(still < 0.03, `${id} 手在 ${(t / T).toFixed(2)} 停住`);
+        old = now;
+      }
+    }
+    if (def.auto || def.rpm >= 100) continue;
+    const T = 60 / def.rpm;
+    let old = null;
+    for (let t = 0; t <= T; t += dt) {
+      const q = cyclePose(def.type, t / T);
+      const now = [q.grab * 0.12, q.lift * 0.03, q.bolt];
+      if (old) assert.ok(speed(now, old) < 2, `${id} 拉槍栓在 ${(t / T).toFixed(2)} 跳了一下`);
+      old = now;
+    }
+    assert.equal(cyclePose(def.type, 1).grab, 0);
+  }
 });
