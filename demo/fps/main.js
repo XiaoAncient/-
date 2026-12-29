@@ -65,6 +65,7 @@ let noticeT = 0;
 let feed = [];
 let frames = 0;
 let fpsT = 0;
+let slow = 0; // 連續幾秒低於 30 FPS
 const keys = new Set();
 const once = { fire: false, crouch: false, prone: false, use: false, reload: false, slot: -1 };
 let buttons = 0;
@@ -284,7 +285,7 @@ function ruler(deg) {
 }
 for (const id of LOADOUT) $('slots').append(Object.assign(document.createElement('i'), { textContent: WEAPONS[id].name }));
 
-function hud(dt) {
+function hud(dt, real) {
   const p = w.player;
   const g = p.guns[p.slot];
   const def = WEAPONS[g.id];
@@ -320,9 +321,11 @@ function hud(dt) {
     $('hint').textContent = d && !p.dead ? `[F] ${d}` : '';
   }
   frames++;
-  fpsT += dt;
+  fpsT += real;
   if (fpsT > 0.5) {
-    $('fps').textContent = `${Math.round(frames / fpsT)} FPS　${Math.round(view.drawn / 1000)}k 面\n${view.gpu}`;
+    const fps = frames / fpsT;
+    slow = fps < 30 && quality !== 'low' ? slow + fpsT : 0;
+    $('fps').textContent = `${slow > 4 ? '畫面有點慢：按 Esc 可以把畫質調低\n' : ''}${fps < 10 ? fps.toFixed(1) : Math.round(fps)} FPS　${Math.round(view.drawn / 1000)}k 面\n${view.gpu}`;
     frames = 0;
     fpsT = 0;
   }
@@ -365,7 +368,8 @@ function handsOf(p, def, dt, left) {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const real = (now - last) / 1000; // 真的過了多久（算 FPS 用）
+  const dt = Math.min(0.1, real);
   last = now;
   if (!w) return;
   const p = w.player;
@@ -392,7 +396,7 @@ function frame(now) {
   view.prepare(p.x, p.y, tune.view, 4);
   const def = WEAPONS[p.guns[p.slot].id];
   view.render({ yaw, pitch, alpha: playing ? Math.min(1, acc / DT) : 1, dt: playing ? dt : 0, fov: nowFov(), far: tune.view, bob, move, run, lower, ...handsOf(p, def, playing ? dt : 0, playing ? Math.max(0, DT - acc) : 0), hideGun: p.dead || (def.type === 'sniper' && p.aim > 0.95) });
-  hud(playing ? dt : 0);
+  hud(playing ? dt : 0, playing ? Math.min(5, real) : 0);
 }
 requestAnimationFrame(frame);
 
