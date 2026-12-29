@@ -121,7 +121,7 @@ function tuft(m, x, y) {
   const py = y + 0.2 + hash2(x, y, 79) * 0.6;
   const a = hash2(x, y, 80) * Math.PI;
   const s = 0.3;
-  const h = 0.25 + hash2(x, y, 81) * 0.3;
+  const h = 0.12 + hash2(x, y, 81) * 0.16; // 比趴著的眼睛低，才不會擋住準星
   for (const b of [a, a + Math.PI / 2]) {
     const dx = Math.cos(b) * s;
     const dy = Math.sin(b) * s;

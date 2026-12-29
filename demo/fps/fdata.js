@@ -39,7 +39,10 @@ export const BODY = {
   r: 0.27,
   stand: { eye: 1.62, top: 1.46, head: 1.62 }, // top：身體（肩膀）到多高；head：頭的中心
   crouch: { eye: 1.05, top: 0.92, head: 1.06 },
+  prone: { eye: 0.35, top: 0.32, head: 0.35 },
   headR: 0.16,
+  // 趴著：身體在頭的後面，一節一節的球 [往後幾公尺]
+  lying: [0.35, 0.7, 1.05, 1.4], lyingR: 0.2, lyingZ: 0.18,
 };
 
 export const TUNE = {
@@ -65,19 +68,46 @@ export const GUNPLAY = {
   hip: 0.55, aim: 0.2, pellet: 0.6, bloom: 0.25, move: 0.6,
   speedMul: 4, // 子彈速度（原版一秒 45～120 格，第一人稱看起來太慢）
   rangeMul: 1.8, // 射程（原版的畫面看不到那麼遠）
-  kick: 0.42, // 每一點 recoil 讓畫面往上跳幾度
-  kickBack: 6, // 跳上去之後回來多快
   // 爆頭改成瞄準之後，稀有的槍原本「比較容易爆頭」沒有了：換成後座力比較小
   rarityKick: { common: 1, uncommon: 0.92, rare: 0.84, epic: 0.76, legendary: 0.68 },
   bloomDecay: 9,
   zoom: { pistol: 1.25, smg: 1.3, shotgun: 1.2, rifle: 1.6, sniper: 4 },
   aimTime: 0.16,
+  stanceSpread: [1, 0.75, 0.5], // 站、蹲、趴的散佈
+};
+
+// 後座力：照真的槍算。子彈的衝量 ÷ 槍的重量 ＝ 槍往後的速度，再乘上這種槍「往上翻」的程度
+// 衝量（公斤・公尺／秒）是常見彈頭重量、初速估的概略值；重量（公斤）是同類真槍的大概重量
+export const IMPULSE = { '9mm': 3.3, 45: 4.6, '556': 5.8, '762': 7.8, 308: 11.6, '12g': 15, bolt: 0.6 };
+// flip：每 1 公尺／秒往上幾度　side：左右亂跳（往上的幾成）　drift：固定偏右（往上的幾成）
+// stay：跳上去之後不會自己回來的部分（連發要自己往下拉）　w：彈回來多快（越大越快）　push：槍身往後撞幾公尺
+export const RECOIL = {
+  pistol: { kg: 0.85, flip: 0.6, side: 0.3, drift: 0.05, stay: 0.2, w: 15, push: 0.03 }, // 槍輕、沒有槍托：手腕往上翻，回得快
+  smg: { kg: 3, flip: 0.5, side: 0.55, drift: 0.1, stay: 0.4, w: 22, push: 0.012 }, // 一發很小，但一直抖
+  rifle: { kg: 3.8, flip: 0.52, side: 0.35, drift: 0.22, stay: 0.45, w: 16, push: 0.03 }, // 連發往右上爬
+  lmg: { kg: 7.5, flip: 0.6, side: 0.4, drift: 0.12, stay: 0.4, w: 16, push: 0.025 },
+  shotgun: { kg: 3.3, flip: 0.95, side: 0.2, drift: 0.08, stay: 0.3, w: 9, push: 0.075 }, // 重重一撞，慢慢回來
+  sniper: { kg: 4.3, flip: 1.2, side: 0.15, drift: 0.1, stay: 0.25, w: 8, push: 0.085 },
+  bow: { kg: 3.5, flip: 0.5, side: 0.2, drift: 0, stay: 0.2, w: 14, push: 0.01 },
+  stance: [1, 0.85, 0.5], // 站、蹲、趴：趴著有地面撐住
+  hip: 1.25, // 沒有抵肩
+};
+
+// 換彈：mag 換彈匣（打光了要多拉一次槍機，比較久）、shell 一發一發塞（塞到一半可以開槍）
+export const RELOAD = { shell: ['shotgun_pump'], empty: 1.25, first: 0.35 };
+
+// 探頭（Q／E）、姿勢
+export const MOVES = {
+  lean: 0.42, leanRoll: 13, leanTime: 0.16, leanDrop: 0.07, leanProne: 0.55, // 頭往旁邊幾公尺、歪幾度、多快、低多少、趴著剩幾成
+  proneSpeed: 0.75, proneTime: 0.75, // 爬多快；趴下、爬起來要多久（這段時間不能開槍）
+  proneNoise: 1,
+  hide: [1, 0.85, 0.55], // 站、蹲、趴：還沒發現你的敵人看得到你的距離
 };
 
 export const LOADOUT = ['pistol_service', 'rifle_ar', 'shotgun_pump', 'sniper_bolt'];
 
 export const PLAYER_FP = {
-  reach: 2.3, // 開門
+  reach: 2.3, // 開門（F）
   regenDelay: 6, regen: 14, // 原型還沒有醫療品：6 秒沒受傷就自己回血
 };
 

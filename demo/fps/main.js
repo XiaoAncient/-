@@ -1,8 +1,10 @@
 // 第一人稱原型：入口（畫面迴圈、鍵盤滑鼠、HUD、選單）
 // 網址參數（截圖、測試用，加了 auto 就不用點畫面）：?auto=1 ?seed=7331 ?spawn=S3 ?x=150&y=130（格）?yaw=-90&pitch=0（度）
-//   ?slot=1（第幾把槍，從 0 算）?aim=1 ?foe=8（正前方幾公尺放一個不會動的拾荒者）?fire=1 ?crouch=1 ?t=0.5（跑幾秒之後停住）
+//   ?slot=1（第幾把槍，從 0 算）?aim=1 ?foe=8（正前方幾公尺放一個不會動的拾荒者）?fire=1 ?crouch=1 ?prone=1 ?lean=-1 或 1 ?t=0.5（跑幾秒之後停住）
+//   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?die=crumple&dt=0.4（那個拾荒者倒下去第幾秒，見 fbody.js 的 DEATHS）?foeyaw=90（他轉幾度）
+import { DEATHS } from './fbody.js';
 import { DT, TUNE, TUNE_INFO, SPAWN_FIGHT, LOADOUT, SCAV } from './fdata.js';
-import { createWorld, step, emptyCmd, dirOf, doorAhead, spreadOf, placeName, makeScav, PITCH_MAX } from './fsim.js';
+import { createWorld, step, emptyCmd, dirOf, doorAhead, spreadOf, placeName, makeScav, shellFed, PITCH_MAX } from './fsim.js';
 import { View, zoomFov } from './fdraw.js';
 import { Sfx } from './faudio.js';
 import { WEAPONS } from '../../src/data/items.js';
@@ -52,7 +54,7 @@ let feed = [];
 let frames = 0;
 let fpsT = 0;
 const keys = new Set();
-const once = { fire: false, crouch: false, use: false, reload: false, slot: -1 };
+const once = { fire: false, crouch: false, prone: false, use: false, reload: false, slot: -1 };
 let buttons = 0;
 let lockFails = 0;
 let free = false; // 沒辦法鎖滑鼠時的玩法
@@ -164,7 +166,8 @@ addEventListener('keydown', (e) => {
   if (/^(Key[A-Z]|Digit\d|Space|Tab|Shift)/.test(e.code) && !e.ctrlKey) e.preventDefault();
   keys.add(e.code);
   if (e.code === 'KeyC') once.crouch = true;
-  if (e.code === 'KeyE') once.use = true;
+  if (e.code === 'KeyZ') once.prone = true;
+  if (e.code === 'KeyF') once.use = true;
   if (e.code === 'KeyR') once.reload = true;
   const d = /^Digit([1-9])$/.exec(e.code);
   if (d && Number(d[1]) <= LOADOUT.length) once.slot = Number(d[1]) - 1;
@@ -202,12 +205,14 @@ function command() {
   c.fire = (buttons & 1) !== 0;
   c.firePressed = once.fire;
   c.crouch = once.crouch;
+  c.prone = once.prone;
+  c.lean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
   c.use = once.use;
   c.reload = once.reload;
   c.slot = once.slot;
   c.yaw = yaw;
   c.pitch = pitch;
-  Object.assign(once, { fire: false, crouch: false, use: false, reload: false, slot: -1 });
+  Object.assign(once, { fire: false, crouch: false, prone: false, use: false, reload: false, slot: -1 });
   return c;
 }
 
@@ -253,11 +258,11 @@ function hud(dt) {
   $('hurt').style.opacity = Math.max(hurtT * 0.7, p.dead ? 0.8 : (1 - p.hp / p.maxHp) * 0.45);
   $('arrow').hidden = hurtT <= 0;
   if (hurtT > 0) $('arrow').style.transform = `rotate(${hurtFrom - yaw}rad)`;
-  $('hp').textContent = `生命 ${Math.ceil(p.hp)}${p.crouching ? '　蹲' : ''}`;
+  $('hp').textContent = `生命 ${Math.ceil(p.hp)}${p.prone ? '　趴' : p.crouching ? '　蹲' : ''}`;
   $('hpbar').style.width = `${(p.hp / p.maxHp) * 100}%`;
   $('stbar').style.width = `${(p.stamina / PLAYER.staminaMax) * 100}%`;
   $('gun').textContent = def.name;
-  $('mag').textContent = p.reloadT > 0 ? '換彈…' : `${g.mag} / ${def.mag}`;
+  $('mag').textContent = p.reloadT > 0 && !shellFed(p.guns[p.slot].id) ? '換彈…' : `${g.mag} / ${def.mag}`;
   $('slots').textContent = p.guns.map((x, i) => (i === p.slot ? `【${i + 1}】` : ` ${i + 1} `)).join('');
   const deg = (((yaw * 180) / Math.PI + 90) % 360 + 360) % 360;
   $('compass').textContent = `${['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(deg / 45) % 8]}　${Math.round(deg) % 360}°`;
@@ -268,7 +273,7 @@ function hud(dt) {
   noticeT -= dt;
   if (noticeT <= 0) {
     const d = doorAhead(w);
-    $('hint').textContent = d && !p.dead ? `[E] ${d}` : '';
+    $('hint').textContent = d && !p.dead ? `[F] ${d}` : '';
   }
   frames++;
   fpsT += dt;
@@ -285,9 +290,23 @@ function autoCmd() {
   c.aiming = q.has('aim');
   c.fire = c.firePressed = q.has('fire');
   c.crouch = q.has('crouch') && w.time === 0;
+  c.prone = q.has('prone') && w.time === 0;
+  c.lean = num('lean', 0);
   c.fwd = num('fwd', 0);
   c.slot = q.has('slot') && w.time === 0 ? num('slot', 1) : -1;
   return c;
+}
+
+// 手上的動作做到哪裡：換彈、拉槍機、滑套
+function handsOf(p, def) {
+  const g = p.guns[p.slot];
+  const shell = shellFed(g.id);
+  let reload = p.reloadT > 0 ? { u: Math.max(0, 1 - p.reloadT / p.reloadDur), empty: p.reloadEmpty, shell } : null;
+  const gone = 60 / def.rpm - p.fireCd; // 上一發之後過了幾秒
+  let cycle = !def.auto && def.rpm < 100 && p.fireCd > 0 ? gone / (60 / def.rpm) : null;
+  if (q.has('reload')) reload = { u: num('reload', 0.5), empty: q.has('empty'), shell };
+  if (q.has('cycle')) cycle = num('cycle', 0.5);
+  return { reload, cycle, slide: p.fireCd > 0 && gone < 0.05 && cycle === null ? 1 : 0 };
 }
 
 function frame(now) {
@@ -303,6 +322,10 @@ function frame(now) {
       acc -= DT;
       if (w.time >= autoEnd) break;
       step(w, AUTO ? autoCmd() : command());
+      // 後座力不會自己回來的部分：加到看的方向，要自己往下拉
+      pitch = Math.min(PITCH_MAX, pitch + p.turn[0]);
+      yaw += p.turn[1];
+      p.turn[0] = p.turn[1] = 0;
       for (const e of w.events.splice(0)) onEvent(e);
     }
     const ease = (a, b, k) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -310,11 +333,11 @@ function frame(now) {
     move = ease(move, Math.min(1, sp / 3.5), 10);
     bob += dt * (3 + sp * 1.5) * (sp > 0.2 ? 1 : 0);
     run = ease(run, p.sprinting ? 1 : 0, 10);
-    lower = ease(lower, p.reloadT > 0 ? 1 : p.switchT > 0 ? 0.8 : 0, 12);
+    lower = ease(lower, p.switchT > 0 ? 1 : p.stanceT > 0.1 ? 0.7 : 0, 12);
   }
   view.prepare(p.x, p.y, tune.view, 4);
   const def = WEAPONS[p.guns[p.slot].id];
-  view.render({ yaw, pitch, alpha: playing ? Math.min(1, acc / DT) : 1, dt: playing ? dt : 0, fov: nowFov(), far: tune.view, bob, move, run, lower, hideGun: p.dead || (def.type === 'sniper' && p.aim > 0.95) });
+  view.render({ yaw, pitch, alpha: playing ? Math.min(1, acc / DT) : 1, dt: playing ? dt : 0, fov: nowFov(), far: tune.view, bob, move, run, lower, ...handsOf(p, def), hideGun: p.dead || (def.type === 'sniper' && p.aim > 0.95) });
   hud(playing ? dt : 0);
 }
 requestAnimationFrame(frame);
@@ -330,6 +353,8 @@ if (AUTO) {
     foe.state = 'fight';
     foe.seen = { x: p.x, y: p.y };
     foe.hp = foe.maxHp = num('foehp', 80);
+    foe.yaw += (num('foeyaw', 0) * Math.PI) / 180;
+    if (DEATHS[q.get('die')]) Object.assign(foe, { dead: true, deadT: num('dt', 5) - num('t', 0), death: { type: q.get('die'), yaw: foe.yaw, from: foe.yaw, side: 1 } });
     w.enemies = [foe];
   }
   menu(false);

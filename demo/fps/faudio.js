@@ -92,6 +92,12 @@ export class Sfx {
     if (g) g.gain.setTargetAtTime(0.0001, t, dur / 4);
   }
 
+  // 金屬的「喀」
+  click(at, f, vol, pos) {
+    this.noise(0.035, vol, 6000, pos, at);
+    this.tone(f, f * 0.6, 0.04, vol * 0.5, pos, 'square', at);
+  }
+
   onEvent(e, me) {
     if (!this.ctx) return;
     const here = { vol: 1, pan: 0, lp: 20000 };
@@ -100,9 +106,30 @@ export class Sfx {
       const pos = this.place(e, me, 160);
       this.file(`gun_${r.s}_${(this.flip++ % 2) + 1}`, r.rate ?? 1, { ...pos, vol: pos.vol * (r.vol ?? 1) * (e.id === 0 ? 0.8 : 0.9) });
     } else if (e.type === 'reload') {
-      const t = WEAPONS[e.gun].type;
+      const type = WEAPONS[e.gun].type;
       const pos = this.place(e, me, 25);
-      this.file(t === 'shotgun' ? 'rack_shotgun' : t === 'pistol' ? 'reload_pistol' : 'reload_rifle', 1, { ...pos, vol: pos.vol * 0.7 });
+      if (e.id !== 0) this.file(type === 'shotgun' ? 'rack_shotgun' : type === 'pistol' ? 'reload_pistol' : 'reload_rifle', 1, { ...pos, vol: pos.vol * 0.7 });
+      else {
+        // 自己的：對著手上的動作（拔彈匣、插進去、拉槍機），時間照 fmodel.js 的 magPose
+        const T = me.reloadDur;
+        const k = me.reloadEmpty ? 0.72 : 1;
+        this.click(T * k * 0.27, 1500, 0.22, here);
+        this.click(T * k * 0.76, 900, 0.2, here);
+        this.click(T * k * 0.82, 1900, 0.3, here);
+        if (me.reloadEmpty) {
+          this.click(T * 0.84, 1300, 0.26, here);
+          this.click(T * 0.9, 2200, 0.34, here);
+        }
+      }
+    } else if (e.type === 'shell') {
+      this.click(me.reloadT - me.reloadDur * 0.12, 1100, 0.26, here);
+    } else if (e.type === 'cycle') {
+      if (WEAPONS[e.gun].type === 'shotgun') this.file('rack_shotgun', 1.05, { ...here, vol: 0.6 });
+      else for (const [t, f] of [[0, 1700], [0.16, 1200], [0.36, 1500], [0.46, 2100]]) this.click(t, f, 0.26, here);
+    } else if (e.type === 'body') {
+      this.noise(0.22, 0.3, 500, here, 0.25);
+    } else if (e.type === 'kill') {
+      this.noise(0.18, 0.4, 420, this.place({ ...e, x: e.x ?? me.x, y: e.y ?? me.y, id: -1 }, me, 40), 0.65); // 倒在地上
     } else if (e.type === 'step') this.noise(0.09, 0.16 * e.vol, e.floor === 3 || e.floor === 7 ? 700 : e.floor === 0 ? 1400 : 2600, this.place(e, me, 22));
     else if (e.type === 'impact') this.noise(0.08, 0.18, 3000, this.place(e, me, 40));
     else if (e.type === 'hit' && e.id !== 0) {

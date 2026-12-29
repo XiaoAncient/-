@@ -5,10 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, STUBS } from '../tools/webdemo.mjs';
-import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf } from '../demo/fps/fsim.js';
-import { rayWorld, rayBody, canSee } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, SCAV } from '../demo/fps/fdata.js';
+import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf } from '../demo/fps/fsim.js';
+import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
+import { SOLIDS, BODY, WALL_H, TUNE, SCAV, RECOIL, LOADOUT } from '../demo/fps/fdata.js';
 import { buildChunk, STRIDE, TEX, TEX_COUNT, CHUNK } from '../demo/fps/fgeo.js';
+import { Batch, gunModel, magPose } from '../demo/fps/fmodel.js';
+import { DEATHS, DEATH_TIME, drawScav } from '../demo/fps/fbody.js';
 import { paintAll, TEX_SIZE } from '../demo/fps/ftex.js';
 import { viewProj } from '../demo/fps/fdraw.js';
 import { B, F, SOLID } from '../src/sim/tiles.js';
@@ -125,7 +127,7 @@ test('第一人稱：灌木擋視線；自己站在裡面往外看不擋', () =>
   assert.equal(canSee(w, { ...a, x: 133.5 }, b), true);
 });
 
-test('第一人稱：E 開門、關門；有人站在門口關不起來；門板改了畫面要重畫', () => {
+test('第一人稱：F 開門、關門；有人站在門口關不起來；門板改了畫面要重畫', () => {
   const { w, p } = arena(0);
   w.map.setBlock(132, 130, B.DOOR);
   run(w, 1, () => ({ use: true, yaw: 0 }));
@@ -246,5 +248,198 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
     for (const m of fs.readFileSync(path.join(out, 'index.html'), 'utf8').matchAll(/(?:src|href)="(?!data:)([^"]+)"/g)) assert.ok(fs.existsSync(path.join(out, m[1])), m[1]);
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('第一人稱：Z 趴下，眼睛很低、爬得慢；趴下的過程不能開槍；再按 Z 爬起來', () => {
+  const { w, p } = arena(0);
+  const ev = run(w, 20, (i) => ({ prone: i === 0, fire: true, firePressed: true }));
+  assert.ok(p.prone && !p.crouching);
+  assert.ok(!ev.some((v) => v.type === 'shot'), '趴下去的時候不能開槍');
+  run(w, 60);
+  assert.ok(p.eye < 0.45);
+  const x = p.x;
+  run(w, 60, () => ({ fwd: 1 }));
+  assert.ok(p.x - x > 0.4 && p.x - x < 0.9, `${p.x - x}`);
+  assert.ok(run(w, 5, () => ({ firePressed: true })).some((v) => v.type === 'shot'));
+  run(w, 90, (i) => ({ prone: i === 0 }));
+  assert.ok(!p.prone && p.eye > 1.5);
+  run(w, 90, (i) => ({ crouch: i === 0 }));
+  run(w, 90, (i) => ({ prone: i === 0 }));
+  assert.ok(p.prone && !p.crouching, '蹲著直接趴下');
+});
+
+test('第一人稱：趴著，胸口高度的子彈飛過去；沙包後面完全看不到', () => {
+  const { w, p, e } = arena(10);
+  p.prone = true;
+  const at = (z) => rayBody(p, { x: 140, y: 130.5, z }, { x: -1, y: 0, z: 0 }, 50);
+  assert.equal(at(1), null);
+  assert.equal(at(0.35).head, true);
+  const top = rayBody(p, { x: 129.8, y: 130.5, z: 3 }, { x: 0, y: 0, z: -1 }, 5);
+  assert.equal(top?.head, false, '身體在頭的後面');
+  e.yaw = Math.PI;
+  e.state = 'fight';
+  assert.ok(seesPlayer(w, e) > 0);
+  w.map.setBlock(132, 130, B.BARRIER);
+  assert.equal(seesPlayer(w, e), 0);
+});
+
+test('第一人稱：趴著比較難被發現（還沒發現你的敵人）', () => {
+  const { w, p, e } = arena(25);
+  e.yaw = Math.PI;
+  assert.ok(seesPlayer(w, e) > 0);
+  p.prone = true;
+  assert.equal(seesPlayer(w, e), 0);
+  e.state = 'fight';
+  assert.ok(seesPlayer(w, e) > 0, '已經在打的還是看得到');
+});
+
+test('第一人稱：Q／E 探頭，頭伸出去、身體留在牆後面，敵人只打得到頭', () => {
+  const { w, p, e } = arena(10);
+  // 玩家在牆角後面：正前方是牆，右手邊（南）是空的
+  for (let y = 120; y <= 130; y++) w.map.setBlock(132, y, B.WALL);
+  Object.assign(p, { x: 131.2, y: 130.85 });
+  Object.assign(e, { x: 142.5, y: 131.1, yaw: Math.PI, state: 'fight' });
+  assert.equal(seesPlayer(w, e), 0, '沒探頭看不到');
+  e.state = 'idle';
+  run(w, 30, () => ({ lean: 1, yaw: 0 }));
+  assert.ok(p.leanOff > 0.35);
+  assert.ok(Math.abs(p.y - 130.85) < 0.01, '人沒有走動');
+  assert.ok(eyeOf(p).y > 131.2);
+  Object.assign(e, { x: 142.5, y: 131.1, yaw: Math.PI, state: 'fight' });
+  assert.equal(seesPlayer(w, e), 1, '只看得到頭');
+  const h = headOf(p);
+  assert.equal(rayBody(p, { x: 140, y: h.y, z: h.z }, { x: -1, y: 0, z: 0 }, 50).head, true);
+  run(w, 30);
+  assert.equal(p.leanOff, 0);
+});
+
+test('第一人稱：旁邊是牆，頭不會伸進牆裡；跑步不能探頭', () => {
+  const { w, p } = arena(0);
+  for (let x = 128; x < 134; x++) w.map.setBlock(x, 131, B.WALL);
+  p.y = 130.6;
+  run(w, 30, () => ({ lean: 1, yaw: 0 }));
+  assert.ok(p.y + p.leanOff < 130.95, `${p.y + p.leanOff}`);
+  run(w, 30, () => ({ lean: -1, yaw: 0 }));
+  assert.ok(p.leanOff < -0.4);
+  run(w, 30, () => ({ lean: -1, yaw: 0, fwd: 1, sprint: true }));
+  assert.equal(p.leanOff, 0);
+});
+
+test('第一人稱：後座力照槍的種類不同；趴著比較小；會彈回來，但有一部分要自己拉', () => {
+  const k = Object.fromEntries(['smg_worn', 'rifle_556', 'rifle_ar', 'pistol_service', 'sniper_bolt', 'shotgun_pump'].map((id) => [id, kickDeg(id)]));
+  assert.ok(k.smg_worn < k.rifle_556 && k.rifle_556 < k.rifle_ar && k.rifle_ar < k.pistol_service && k.pistol_service < k.sniper_bolt && k.sniper_bolt < k.shotgun_pump, JSON.stringify(k));
+  const peak = (slot, prone) => {
+    const { w, p } = arena(0);
+    Object.assign(p, { slot, prone, aim: 1 });
+    let top = 0;
+    let turn = 0;
+    run(w, 120, (i) => {
+      top = Math.max(top, p.kick);
+      turn += p.turn[0];
+      p.turn[0] = 0;
+      return { aiming: true, firePressed: i === 1 };
+    });
+    return { top: (top * 180) / Math.PI, turn: (turn * 180) / Math.PI, end: p.kick };
+  };
+  const gun = peak(2, false);
+  const want = k.shotgun_pump;
+  assert.ok(gun.top > want * 0.7 * 0.7 && gun.top < want * 0.7 * 1.2, `${gun.top} / ${want}`);
+  assert.ok(gun.turn > want * 0.3 * 0.8 && gun.turn < want * 0.3 * 1.2);
+  assert.ok(Math.abs(gun.end) < 1e-3, '彈回來了');
+  assert.ok(peak(2, true).top < gun.top * 0.7);
+  for (const t of new Set(LOADOUT.map((id) => WEAPONS[id].type))) assert.ok(RECOIL[t], t);
+});
+
+test('第一人稱：換彈匣，打光了比較久；霰彈一發一發塞，塞到一半可以開槍', () => {
+  const { w, p } = arena(0);
+  const g = p.guns[1];
+  const time = (mag) => {
+    g.mag = mag;
+    let n = 0;
+    run(w, 1, () => ({ reload: true }));
+    while (p.reloadT > 0 && n++ < 1000) run(w, 1);
+    assert.equal(g.mag, WEAPONS.rifle_ar.mag);
+    return n / 60;
+  };
+  const part = time(10);
+  assert.ok(Math.abs(part - WEAPONS.rifle_ar.reload) < 0.05);
+  assert.ok(time(0) > part * 1.2);
+
+  run(w, 40, () => ({ slot: 2 }));
+  const s = p.guns[2];
+  s.mag = 0;
+  const ev = run(w, 90, (i) => ({ reload: i === 0 }));
+  assert.ok(s.mag >= 1 && s.mag < 5 && p.reloadT > 0, `${s.mag}`);
+  assert.ok(ev.filter((v) => v.type === 'shell').length >= 2);
+  const had = s.mag;
+  assert.ok(run(w, 3, (i) => ({ firePressed: i === 0 })).some((v) => v.type === 'shot'));
+  assert.equal(s.mag, had - 1);
+  run(w, 60);
+  const all = run(w, 300, (i) => ({ reload: i === 0 }));
+  assert.equal(s.mag, 5);
+  assert.ok(all.every((v) => v.type !== 'reload'));
+});
+
+test('第一人稱：怎麼倒下去看打到哪裡、從哪邊打、什麼槍', () => {
+  const kind = (o) => {
+    const { w, e } = arena(6);
+    Object.assign(e, { hp: 1, yaw: o.back ? 0 : Math.PI, speed: o.speed ?? 0 });
+    return deathOf(w, e, { d: EAST, gun: o.gun ?? 'rifle_ar', gone: 5 }, Boolean(o.head));
+  };
+  assert.ok(['crumple', 'sitback'].includes(kind({ head: true }).type));
+  assert.equal(kind({ gun: 'shotgun_pump' }).type, 'thrown');
+  assert.equal(kind({ back: true }).type, 'front');
+  assert.equal(kind({ speed: 4 }).type, 'stumble');
+  assert.ok(['back', 'spin', 'slow'].includes(kind({}).type));
+  // 背後有牆：不會倒進牆裡
+  const { w, e } = arena(6);
+  for (let y = 128; y < 134; y++) w.map.setBlock(137, y, B.WALL);
+  e.yaw = Math.PI;
+  assert.equal(deathOf(w, e, { d: EAST, gun: 'shotgun_pump', gone: 5 }, false).type, 'crumple');
+  for (let y = 128; y < 134; y++) w.map.setBlock(135, y, B.WALL);
+  assert.equal(deathOf(w, e, { d: EAST, gun: 'shotgun_pump', gone: 5 }, false).type, 'slump');
+});
+
+test('第一人稱：每一種死法從站著開始、躺在地上（不會浮在空中，也不會埋進地裡）', () => {
+  const { e } = arena(6);
+  const span = () => {
+    const b = new Batch();
+    drawScav(b, e, 1);
+    let lo = 9;
+    let hi = -9;
+    for (let i = 0; i < b.n; i++) {
+      const y = b.a[i * STRIDE + 1];
+      assert.ok(Number.isFinite(y));
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, y);
+    }
+    return [lo, hi];
+  };
+  const [lo, hi] = span();
+  assert.ok(Math.abs(lo) < 0.02 && hi > 1.7 && hi < 1.85, `站著 ${lo}～${hi}`);
+  e.dead = true;
+  for (const type of Object.keys(DEATHS)) {
+    e.death = { type, yaw: 0, from: 0, side: 1 };
+    for (let t = 0; t <= DEATH_TIME(type) + 0.1; t += 0.05) {
+      e.deadT = t;
+      const [a, b] = span();
+      assert.ok(a > -0.13, `${type} ${t.toFixed(2)} 秒埋進地裡 ${a}`);
+      assert.ok(a < 0.12, `${type} ${t.toFixed(2)} 秒浮在空中 ${a}`);
+      if (t === 0) assert.ok(b > 1.6);
+    }
+    e.deadT = 60;
+    assert.ok(span()[1] < (type === 'slump' ? 1.1 : 0.62), `${type} 沒躺平 ${span()[1]}`);
+  }
+});
+
+test('第一人稱：換彈的動作從扶槍開始、回到扶槍，中間彈匣會離開槍', () => {
+  for (const id of LOADOUT) {
+    const g = gunModel(id);
+    for (const empty of [false, true]) {
+      for (const u of [0, 1]) magPose(g, u, empty, false).hand.forEach((v, i) => assert.ok(Math.abs(v - g.fore[i]) < 1e-9, `${id} ${u}`));
+      assert.ok(magPose(g, 1, empty, false).mag.every((v) => Math.abs(v) < 1e-9));
+      assert.equal(magPose(g, 0.5 * (empty ? 0.72 : 1), empty, false).mag, null);
+    }
   }
 });

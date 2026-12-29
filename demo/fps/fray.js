@@ -145,22 +145,40 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
 }
 
 // 射線打到一個人的哪裡：{ t, head } 或 null。頭是球、身體是圓柱，先碰到哪個算哪個
-export function rayBody(e, o, d, max) {
-  const H = e.crouching ? BODY.crouch : BODY.stand;
-  let out = null;
-  const lx = o.x - e.x;
-  const ly = o.y - e.y;
-  const lz = o.z - H.head;
+// 探頭的時候頭和上半身往旁邊歪；趴著的時候身體在頭的後面
+export const poseOf = (e) => (e.prone ? BODY.prone : e.crouching ? BODY.crouch : BODY.stand);
+export function headOf(e) {
+  const k = e.leanOff ?? 0;
+  return { x: e.x - Math.sin(e.yaw) * k, y: e.y + Math.cos(e.yaw) * k, z: poseOf(e).head - (e.leanDrop ?? 0) };
+}
+function sphere(o, d, max, x, y, z, r) {
+  const lx = o.x - x;
+  const ly = o.y - y;
+  const lz = o.z - z;
   const b = lx * d.x + ly * d.y + lz * d.z;
-  const q = b * b - (lx * lx + ly * ly + lz * lz - BODY.headR * BODY.headR);
-  if (q >= 0) {
-    const t = -b - Math.sqrt(q);
-    if (t >= 0 && t <= max) out = { t, head: true };
-  }
-  const c = circle(o.x, o.y, d.x, d.y, e.x, e.y, BODY.r);
-  if (c && c[1] >= 0 && c[0] <= max) {
-    const t = band(o.z, d.z, Math.max(0, c[0]), Math.min(max, c[1]), 0, H.top);
+  const q = b * b - (lx * lx + ly * ly + lz * lz - r * r);
+  if (q < 0) return -1;
+  const t = -b - Math.sqrt(q);
+  return t >= 0 && t <= max ? t : -1;
+}
+export function rayBody(e, o, d, max) {
+  const H = poseOf(e);
+  let out = null;
+  const h = headOf(e);
+  const u = sphere(o, d, max, h.x, h.y, h.z, BODY.headR);
+  if (u >= 0) out = { t: u, head: true };
+  const near = (t) => {
     if (t >= 0 && (!out || t < out.t)) out = { t, head: false };
+  };
+  if (e.prone) {
+    for (const k of BODY.lying) near(sphere(o, d, max, e.x - Math.cos(e.yaw) * k, e.y - Math.sin(e.yaw) * k, BODY.lyingZ, BODY.lyingR));
+    return out;
+  }
+  // 上半身、下半身兩截圓柱：探頭的時候上半身跟著歪一半
+  const mid = H.top * 0.6;
+  for (const [x, y, z0, z1] of [[e.x, e.y, 0, mid], [(e.x + h.x) / 2, (e.y + h.y) / 2, mid, H.top]]) {
+    const c = circle(o.x, o.y, d.x, d.y, x, y, BODY.r);
+    if (c && c[1] >= 0 && c[0] <= max) near(band(o.z, d.z, Math.max(0, c[0]), Math.min(max, c[1]), z0, z1));
   }
   return out;
 }

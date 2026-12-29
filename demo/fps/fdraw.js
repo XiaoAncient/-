@@ -1,9 +1,10 @@
 // WebGL2 畫面：地圖一塊一塊的模型＋每一幀重算的東西（敵人、子彈、火花、手上的槍）
 import { CHUNK, STRIDE, TEX, TEX_COUNT, buildChunk, buildEdge } from './fgeo.js';
 import { TEX_SIZE, paintAll } from './ftex.js';
-import { Batch, CAMERA, drawScav, drawViewGun, facing, joint } from './fmodel.js';
+import { Batch, CAMERA, drawViewGun, facing, joint } from './fmodel.js';
+import { drawScav } from './fbody.js';
 import { WEAPONS } from '../../src/data/items.js';
-import { GUNPLAY } from './fdata.js';
+import { GUNPLAY, MOVES } from './fdata.js';
 
 const FOG = [0.55, 0.61, 0.62];
 const VS = `#version 300 es
@@ -38,15 +39,19 @@ function program(gl, vs, fs) {
   return pr;
 }
 
-// 投影 × 鏡頭（一欄一欄排，給 WebGL 用）。fovY：上下的視角（弧度）
-export function viewProj(eye, yaw, pitch, fovY, aspect, near, far) {
+// 投影 × 鏡頭（一欄一欄排，給 WebGL 用）。fovY：上下的視角、roll：頭往右歪（弧度）
+export function viewProj(eye, yaw, pitch, fovY, aspect, near, far, roll = 0) {
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
   const cp = Math.cos(pitch);
   const sp = Math.sin(pitch);
-  const r = [-s, 0, c];
   const f = [c * cp, sp, s * cp];
-  const u = [-c * sp, cp, -s * sp];
+  const r0 = [-s, 0, c];
+  const u0 = [-c * sp, cp, -s * sp];
+  const cr = Math.cos(roll);
+  const sr = Math.sin(roll);
+  const r = r0.map((v, i) => v * cr - u0[i] * sr);
+  const u = u0.map((v, i) => v * cr + r0[i] * sr);
   const dot = (a) => a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2];
   const g = 1 / Math.tan(fovY / 2);
   const a = (far + near) / (near - far);
@@ -167,15 +172,19 @@ export class View {
     if (this.bits.length > 500) this.bits.splice(0, this.bits.length - 500);
   }
 
-  // v：{ yaw, pitch, alpha, dt, fov, far, aim, lower, run, bob, move }
+  // v：{ yaw, pitch, alpha, dt, fov, far, aim, lower, run, bob, move, reload, cycle, slide }
   render(v) {
     const { gl, w, batch, canvas } = this;
     const p = w.player;
     const W = canvas.width;
     const H = canvas.height;
     const lerp = (a, b) => a + (b - a) * v.alpha;
-    const eye = [lerp(p.px, p.x), lerp(p.peye, p.eye) + Math.sin(v.bob * 2) * 0.018 * v.move, lerp(p.py, p.y)];
+    const yaw = v.yaw + p.kickYaw;
     const pitch = v.pitch + p.kick;
+    const off = lerp(p.pleanOff, p.leanOff);
+    const lean = off / MOVES.lean; // -1～1
+    const eye = [lerp(p.px, p.x) - Math.sin(v.yaw) * off, lerp(p.peye, p.eye) - p.leanDrop + Math.sin(v.bob * 2) * 0.018 * v.move, lerp(p.py, p.y) + Math.cos(v.yaw) * off];
+    const roll = lean * MOVES.leanRoll * (Math.PI / 180) + (p.dead ? 0.7 : 0);
     const fy = fovYOf(v.fov, W / H);
     gl.viewport(0, 0, W, H);
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -188,15 +197,15 @@ export class View {
     gl.enable(gl.DEPTH_TEST);
 
     gl.useProgram(this.prog);
-    gl.uniformMatrix4fv(this.u.vp, false, viewProj(eye, v.yaw, pitch, fy, W / H, 0.05, v.far + 30));
+    gl.uniformMatrix4fv(this.u.vp, false, viewProj(eye, yaw, pitch, fy, W / H, 0.05, v.far + 30, roll));
     gl.uniform3fv(this.u.eye, eye);
     gl.uniform3fv(this.u.fog, FOG);
     gl.uniform1f(this.u.far, v.far);
     gl.uniform1f(this.u.glow, 1);
     // 看得到的地圖塊（太遠的、在背後的不畫）
     const half = Math.atan(Math.hypot(Math.tan((v.fov * Math.PI) / 360), Math.tan(fy / 2)));
-    const fx = Math.cos(v.yaw);
-    const fz = Math.sin(v.yaw);
+    const fx = Math.cos(yaw);
+    const fz = Math.sin(yaw);
     const steep = Math.abs(pitch) > 0.6;
     this.drawn = 0;
     for (const c of this.chunks.values()) {
@@ -227,7 +236,7 @@ export class View {
     gl.uniform1f(this.u.far, 1000);
     gl.uniformMatrix4fv(this.u.vp, false, viewProj([0, 0, 0], -Math.PI / 2, 0, fovYOf(75, W / H), W / H, 0.01, 10));
     batch.clear();
-    const tip = drawViewGun(batch, p.guns[p.slot].id, { aim: p.aim, kick: p.kick, bob: v.bob, move: v.move, lower: v.lower, run: v.run }, this.lightAt(p) * (this.flash > 0 ? 1.3 : 1));
+    const tip = drawViewGun(batch, p.guns[p.slot].id, { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push, lean, bob: v.bob, move: v.move, lower: v.lower, run: v.run, reload: v.reload, cycle: v.cycle, slide: v.slide }, this.lightAt(p) * (this.flash > 0 ? 1.3 : 1));
     this.flush();
     if (this.flash > 0) {
       batch.clear();
