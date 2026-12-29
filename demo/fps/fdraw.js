@@ -4,17 +4,19 @@ import { Geo, GUNTEX, LEAVES, MATS, STRIDE } from './fshape.js';
 import { SHADERS, SUN } from './fshader.js';
 import { PROPS, buildProps } from './fplants.js';
 import { buildGuns, fist, shellGeo, sleeve } from './fguns.js';
-import { buildOutfit } from './fsoldier.js';
+import { buildGore, buildOutfit } from './fsoldier.js';
 import { readModels } from './fassets.js';
-import { Parts, CAMERA, drawViewGun, facing, joint, at } from './fmodel.js';
-import { drawScav } from './fbody.js';
+import { Parts, CAMERA, drawViewGun, gunModel, facing, joint, at } from './fmodel.js';
+import { animate, drawScav, newAnim } from './fbody.js';
+import { floorAt, groundStain, inside, muzzleSmoke, relative, severed, splash, stepGib } from './fgore.js';
 import { WEAPONS } from '../../src/data/items.js';
-import { GUNPLAY, MOVES, QUALITY } from './fdata.js';
+import { GORE, GUNPLAY, MOVES, QUALITY } from './fdata.js';
 
 const NEAR = 0.05;
 const GUN_DEPTH = 0.02; // 手上的槍用掉深度的前 2%，永遠在最前面，不會插進牆裡
 const LIMIT = [10, 34, 105]; // 三層影子各管幾公尺
 const FXN = 10;
+const CUT_AT = { upper: [0, 0, -0.04], lower: [0, 0, -0.02], thigh: [0, 0.04, 0], shin: [0, 0.02, 0] }; // 斷下來的那一節，斷口在哪一頭
 
 function program(gl, [vs, fs]) {
   const pr = gl.createProgram();
@@ -154,6 +156,8 @@ export class View {
     this.parts['hand.grip'] = one((g) => fist(g, 0.02));
     this.parts.sleeve = one((g) => sleeve(g, 'camo', [1, 1, 0.95]));
     this.parts.shell = [this.mesh(shellGeo(), 'mats')];
+    for (const [k, g] of Object.entries(buildGore())) this.parts[`gore.${k}`] = [this.mesh(g, 'mats')];
+    this.boxes = {}; // 身體每一節的大小（彈孔要貼在哪一節）
     // 樹、草、石頭
     const props = buildProps(models);
     this.props = PROPS.map((name) => {
@@ -178,6 +182,10 @@ export class View {
     gl.bindVertexArray(null);
     this.out = new Parts();
     this.bits = []; // 碎屑、血、煙
+    this.stains = []; // 地上、牆上的血
+    this.gibs = []; // 掉在地上的肢體、帽子
+    this.body = new Map(); // 每個敵人：動作的狀態、身上的傷
+    this.fired = false;
     this.flash = 0;
     this.time = 0;
     this.expo = 1;
@@ -353,7 +361,8 @@ export class View {
     w.light = lightField(w);
     this.floor = this.flatTex(groundMap(w.map), w.map.w, w.map.h, false);
     for (const k of [this.gl.TEXTURE_WRAP_S, this.gl.TEXTURE_WRAP_T]) this.gl.texParameteri(this.gl.TEXTURE_2D, k, this.gl.CLAMP_TO_EDGE);
-    this.bits.length = 0;
+    this.bits.length = this.stains.length = this.gibs.length = 0;
+    this.body.clear();
     this.sh.at = null;
   }
   dropChunk(c) {
@@ -414,15 +423,152 @@ export class View {
       const wood = e.b === 5 || e.b === 3 || e.b === 9;
       const col = wood ? [0.2, 0.13, 0.07] : e.b === -1 ? [0.12, 0.085, 0.05] : [0.3, 0.28, 0.25];
       add(10, col, 2.6, 0.018, 0.6);
-      puff(e.b === -1 ? 4 : 3, e.b === -1 ? [0.3, 0.23, 0.16] : [0.42, 0.39, 0.35], 0.16, 0.9, 0.55, 0.9);
+      puff(e.b === -1 ? 4 : 3, e.b === -1 ? [0.3, 0.23, 0.16] : [0.42, 0.39, 0.35], 0.08, 0.5, 0.4, 0.9);
     } else if (e.type === 'hit' && e.id !== 0) {
-      add(e.head ? 16 : 8, [0.16, 0.008, 0.008], e.head ? 2.6 : 1.7, 0.014, 0.55);
-      puff(e.head ? 4 : 2, [0.22, 0.02, 0.018], e.head ? 0.15 : 0.1, 0.4, 0.5, 1);
-    } else if (e.type === 'shot') {
-      if (e.id === 0) this.flash = 0.05;
+      this.bleed(e);
+    } else if (e.type === 'kill') this.fall(e);
+    else if (e.type === 'shot') {
+      if (e.id === 0) {
+        this.flash = 0.05;
+        this.fired = true;
+      }
       else (this.flashes ??= []).push({ id: e.id, t: 0.05 });
     }
     if (this.bits.length > 400) this.bits.splice(0, this.bits.length - 400);
+  }
+
+  // ---------- 血 ----------
+
+  stateOf(e) {
+    let S = this.body.get(e.id);
+    if (!S) this.body.set(e.id, (S = { anim: newAnim(e), wounds: {} }));
+    return S;
+  }
+  stain(s) {
+    if (!s) return;
+    this.stains.push({ t: 0, a0: 0.96, ...s });
+    if (this.stains.length > GORE.stains) this.stains.shift();
+  }
+  fling(o, v, size, life = 1.2) {
+    if (this.bits.length < 420) this.bits.push({ kind: 3, blood: true, a: 1, x: o[0], y: o[2], z: o[1], vx: v[0], vy: v[2], vz: v[1], s: size * (0.5 + Math.random() * 0.8), t: life, life, col: [0.055, 0.003, 0.0025], g: 9.8 });
+  }
+  // 中彈：往前後噴、身上留下彈孔、後面的牆和地上濺到
+  bleed(e) {
+    const { w } = this;
+    const { d } = e;
+    const foe = w.enemies.find((x) => x.id === e.id);
+    const big = e.head || WEAPONS[e.gun].type === 'sniper';
+    const q = () => (Math.random() - 0.5) * 2;
+    const one = WEAPONS[e.gun].pellets > 1 ? 0.35 : 1; // 霰彈一次好幾顆，每一顆少一點
+    const far = [e.x + d.x * 0.4, e.z + d.z * 0.4, e.y + d.y * 0.4];
+    for (let i = 0; i < (big ? 22 : 12) * one; i++) {
+      const k = 1.2 + Math.random() * (big ? 5 : 3.2);
+      this.fling(far, [d.x * k + q() * 1.1, d.z * k + 0.7 + q() * 1.1, d.y * k + q() * 1.1], 0.011);
+    }
+    for (let i = 0; i < 5 * one; i++) this.fling([e.x, e.z, e.y], [-d.x * 1.2 + q() * 0.8, 0.5 + q() * 0.7, -d.y * 1.2 + q() * 0.8], 0.009);
+    for (let i = 0; i < (big ? 3 : 1) * one; i++) this.bits.push({ kind: 2, a: 0.4, x: far[0], y: far[2], z: far[1], vx: d.x * 1.6 + q() * 0.5, vy: d.y * 1.6 + q() * 0.5, vz: 0.2 + q() * 0.4, s: big ? 0.07 : 0.045, t: 0.26, life: 0.26, col: [0.085, 0.006, 0.005], g: 0, grow: 2.2 });
+    if (Math.random() < one) {
+      for (let i = 0; i < (big ? 5 : 2); i++) {
+        const a = { x: d.x + q() * 0.22, y: d.y + q() * 0.22, z: d.z + q() * 0.18 - 0.08 };
+        const l = Math.hypot(a.x, a.y, a.z);
+        this.stain(splash(w, { x: far[0], y: far[2], z: far[1] }, { x: a.x / l, y: a.y / l, z: a.z / l }, 3.2, (big ? 0.13 : 0.08) * (0.5 + Math.random())));
+      }
+    }
+    if (foe) this.mark(foe, [e.x, e.z, e.y], big ? 0.13 : 0.085);
+  }
+  // 身上的傷：找最近的那一節，記在那一節自己的座標上（人怎麼動都跟著）
+  mark(e, p, size) {
+    const S = this.stateOf(e);
+    const out = new Parts();
+    drawScav(out, { ...e, dead: false }, 1, { ...S.anim });
+    let best = null;
+    for (const [name, M, , tag] of out.list) {
+      if (!tag || tag === 'hat') continue;
+      if (!this.boxes[name]) this.wear(name, false);
+      const l = relative(M, { o: p, r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] }).o;
+      const [lo, hi] = this.boxes[name];
+      const c = l.map((v, i) => Math.max(lo[i], Math.min(hi[i], v)));
+      const d = Math.hypot(...l.map((v, i) => v - c[i])) + (/lower|upper/.test(tag) ? 0.03 : 0);
+      if (!best || d < best.d) best = { d, tag, c, mid: lo.map((v, i) => (v + hi[i]) / 2) };
+    }
+    if (!best) return;
+    this.wound(S, best.tag, best.c, size);
+  }
+  // 每一節最多四個，滿了就換掉最舊的。size 小於 0：整片的血，沒有彈孔
+  wound(S, tag, c, size) {
+    const l = (S.wounds[tag] ??= []);
+    if (l.length >= 16) l.splice(0, 4);
+    l.push(...c, size);
+  }
+  // 倒下：斷掉的地方飛出去、帽子掉、身體下面慢慢流出一灘
+  fall(ev) {
+    const { w } = this;
+    const e = w.enemies.find((x) => x.id === ev.id);
+    if (!e) return;
+    const S = this.stateOf(e);
+    const out = new Parts();
+    const whole = { ...e, death: { ...e.death, gone: [] } };
+    const bones = drawScav(out, whole, 1, S.anim);
+    const man = out.list.find(([n]) => n.startsWith('man.'))[0].split('.').slice(0, 2).join('.');
+    const hat = S.anim.hat && ev.head && (ev.gone.includes('head') || Math.random() < GORE.hat);
+    if (hat) S.anim.hat = false;
+    for (const g of severed(bones, ev, man, hat)) {
+      g.wounds = {};
+      for (const [, , cut] of g.parts) if (cut) g.wounds[cut] = [...CUT_AT[cut], -0.13];
+      this.gibs.push(g);
+    }
+    if (this.gibs.length > GORE.gibs) this.gibs.splice(0, this.gibs.length - GORE.gibs);
+    for (const g of ev.gone) {
+      const s = g.at(-1);
+      const next = { upper: 'torso', lower: `upper${s}`, thigh: 'torso', shin: `thigh${s}`, head: 'torso' }[g.replace(/[LR]$/, '')];
+      const at3 = { lower: [0, 0, 0.27], shin: [0, -0.43, 0], head: [0, 0.68, 0], upper: [s === 'L' ? -0.18 : 0.18, 0.6, 0], thigh: [s === 'L' ? -0.1 : 0.1, -0.04, 0] }[g.replace(/[LR]$/, '')];
+      this.wound(S, next, at3, g === 'head' ? -0.2 : -0.15);
+      const o = bones[g]?.o ?? [e.x, 1.4, e.y];
+      for (let i = 0; i < (g === 'head' ? 34 : 18); i++) this.fling(o, [ev.dir.x * 2 + (Math.random() - 0.5) * 4, 1 + Math.random() * 2.6, ev.dir.y * 2 + (Math.random() - 0.5) * 4], 0.014);
+    }
+    S.flow = { t: 0, gone: ev.gone.length > 0, made: false };
+  }
+  // 飛在空中的肢體會滴血；落地的地方留一塊
+  drip(g) {
+    if (!g.bleed) return;
+    if (g.land > (g.seen ?? 0)) {
+      g.seen = g.land;
+      this.stain(groundStain(this.w, g.M.o[0], g.M.o[2], (0.09 + Math.random() * 0.07) * (g.bleed + 0.3)));
+    }
+    if (!g.rest && g.t < 1.5 && Math.random() < 0.6 * g.bleed) this.fling(g.M.o, g.v.map((v) => v * 0.6 + (Math.random() - 0.5) * 0.7), 0.01);
+  }
+  // 屍體：斷口一陣一陣地噴、身體下面的血灘慢慢變大
+  flow(v) {
+    for (const m of this.men) {
+      const { e, bones } = m;
+      const S = this.body.get(e.id);
+      if (!e.dead || !S?.flow) continue;
+      const f = S.flow;
+      f.t += v.dt;
+      if (v.dt > 0 && f.t < GORE.spurt) {
+        const beat = Math.max(0, Math.sin(f.t * 13)) * (1 - f.t / GORE.spurt);
+        for (const [k, J] of Object.entries(bones)) {
+          if (!k.startsWith('cut.')) continue;
+          const l = Math.hypot(...J.f);
+          for (let n = beat * v.dt * 190 + Math.random(); n > 1; n--) this.fling(J.o, J.f.map((q) => (q / l) * (1.2 + beat * 2.2) + (Math.random() - 0.5) * 0.7), 0.011);
+        }
+      }
+      if (!f.made && e.deadT > 0.9) {
+        f.made = true;
+        const [r, T] = GORE.pool;
+        const spots = Object.entries(bones).filter(([k]) => k.startsWith('cut.')).map(([, J]) => [J.o, 0.75]);
+        for (const [o, k] of [[bones.body.o.map((q, i) => q + bones.body.u[i] * 0.3), f.gone ? 0.75 : 1], ...spots]) this.stain({ ...groundStain(this.w, o[0], o[2], r * k * (0.75 + Math.random() * 0.3)), grow: T });
+      }
+    }
+  }
+  drawStains(v, eye) {
+    for (const s of this.stains) {
+      s.t += v.dt;
+      const d = Math.hypot(s.c[0] - eye[0], s.c[2] - eye[2]);
+      if (d > 45) continue;
+      const k = s.grow ? 0.25 + 0.75 * (1 - (1 - Math.min(1, s.t / s.grow)) ** 2) : Math.min(1, 0.6 + s.t * 5);
+      this.quad(s.c, s.a.map((q) => q * k), s.b.map((q) => q * k), 4, [this.lightAt({ x: s.c[0], y: s.c[2] }), Math.min(1, s.t / 90), 0], s.a0 * Math.min(1, (45 - d) / 10));
+    }
   }
 
   // ---------- 畫 ----------
@@ -442,6 +588,7 @@ export class View {
       const [l, t] = u;
       if (t === gl.FLOAT) gl.uniform1f(l, v);
       else if (t === gl.FLOAT_VEC3) gl.uniform3fv(l, v);
+      else if (t === gl.FLOAT_VEC4) gl.uniform4fv(l, v);
       else if (t === gl.FLOAT_VEC2) gl.uniform2fv(l, v);
       else if (t === gl.FLOAT_MAT4) gl.uniformMatrix4fv(l, false, v);
       else if (t === gl.FLOAT_MAT3) gl.uniformMatrix3fv(l, false, v);
@@ -540,24 +687,33 @@ export class View {
     gl.drawArrays(gl.TRIANGLES, 0, m.n);
     this.drawn += m.n / 3;
   }
-  drawParts(list, base = null, tints = true, lo = false) {
-    for (const [name, M, tint] of list) {
+  // wounds：身上的傷（哪一節 → [x, y, z, 多大] 接成一排）
+  drawParts(list, base = null, tints = true, lo = false, wounds = null) {
+    for (const [name, M, tint, tag] of list) {
       const meshes = (lo && this.parts[`${name}~`]) || this.parts[name] || this.wear(name, lo);
-      if (tints) this.set({ model: mat4(base ? base(M) : M), tint: [tint, tint, tint] });
+      if (tints) {
+        const hurt = wounds?.[tag];
+        const man = name.startsWith('man.');
+        this.set({ model: mat4(base ? base(M) : M), tint: [tint, tint, tint], wounds: hurt ? hurt.length / 4 : 0, wet: name.startsWith('gore.') ? 1 : 0, grime: man ? (/shin|open/.test(name) ? 0.9 : /head/.test(name) ? 0.35 : 0.6) : 0 });
+        if (hurt) this.set({ wound: hurt });
+      }
       else this.set({ model: mat4(M) });
       for (const m of meshes) {
         if (tints) this.useTex(m.tex);
         this.drawMesh(m);
       }
     }
-    this.set({ model: EYE4, tint: [1, 1, 1] });
+    this.set({ model: EYE4, tint: [1, 1, 1], ...(tints ? { wounds: 0, wet: 0, grime: 0 } : {}) });
   }
   // 士兵的衣服用到才做
   wear(name, lo) {
     const i = Number(name.split('.')[1]);
     for (const lod of [1, 2]) {
       Geo.lod = lod;
-      for (const [k, g] of Object.entries(buildOutfit(i))) this.parts[`man.${i}.${k}${lod > 1 ? '~' : ''}`] = [this.mesh(g, 'mats')];
+      for (const [k, g] of Object.entries(buildOutfit(i))) {
+        if (lod === 1) this.boxes[`man.${i}.${k}`] = sizeOf(g);
+        this.parts[`man.${i}.${k}${lod > 1 ? '~' : ''}`] = [this.mesh(g, 'mats')];
+      }
     }
     Geo.lod = 1;
     return this.parts[lo ? `${name}~` : name];
@@ -587,6 +743,7 @@ export class View {
       for (const k of this.chunks.values()) if (chunkDist(k.cx, k.cy, mid[0], mid[2]) < R * 1.25 + 8) this.drawMesh(k.solid);
       this.drawProps('solid', c < 2 ? [['sun', 'near'], ['sunFar', 'far']] : [['sun', 'far'], ['sunFar', 'far']], false);
       if (c < 2) for (const m of this.men) if (m.d < R * 1.3) this.drawParts(m.list, null, false, c > 0 || m.lo);
+      if (c === 0) for (const g of this.gibs) this.drawParts(g.list, null, false, true);
       this.use('depthLeaf', { vp: sh.M[c], model: EYE4, fade: 0 });
       this.useTex('leaf');
       gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -608,12 +765,12 @@ export class View {
     this.drawn = 0;
     this.bound = '';
     const lerp = (a, b) => a + (b - a) * v.alpha;
-    const yaw = v.yaw + p.kickYaw;
-    const pitch = v.pitch + p.kick;
+    const yaw = v.yaw + v.kickYaw;
+    const pitch = v.pitch + v.kick;
     const off = lerp(p.pleanOff, p.leanOff);
     const lean = off / MOVES.lean; // -1～1
     const eye = [lerp(p.px, p.x) - Math.sin(v.yaw) * off, lerp(p.peye, p.eye) - p.leanDrop + Math.sin(v.bob * 2) * 0.018 * v.move, lerp(p.py, p.y) + Math.cos(v.yaw) * off];
-    const roll = lean * MOVES.leanRoll * (Math.PI / 180) + (p.dead ? 0.7 : 0);
+    const roll = lean * MOVES.leanRoll * (Math.PI / 180) + (v.roll ?? 0);
     const aspect = canvas.width / canvas.height;
     const fy = fovYOf(v.fov, aspect);
     const B = basis(yaw, pitch, roll);
@@ -633,6 +790,15 @@ export class View {
     };
 
     // 敵人
+    for (const e of w.enemies) {
+      const near = Math.hypot(e.x - eye[0], e.y - eye[2]) < v.far;
+      if (near && !e.dead) animate(this.stateOf(e).anim, e, v.dt);
+    }
+    for (const g of this.gibs) {
+      stepGib(w, g, v.dt);
+      g.list = g.parts.map(([name, P, tag]) => [name, inside(g.M, P), 1, tag ?? '']);
+      this.drip(g);
+    }
     this.men = [];
     for (const e of w.enemies) {
       const dx = e.x - eye[0];
@@ -641,8 +807,9 @@ export class View {
       const see = Math.abs(pitch) > 0.7 || d < 3 || dx * Math.cos(yaw) + dy * Math.sin(yaw) >= Math.cos(half) * d - 2;
       if (d > v.far || (!see && d > 45)) continue;
       const out = new Parts();
-      drawScav(out, e, v.alpha);
-      this.men.push({ list: out.list, d, see, lo: d > 22 * this.zoom, sky: this.lightAt(e) });
+      const S = this.stateOf(e);
+      const bones = drawScav(out, e, v.alpha, S.anim);
+      this.men.push({ list: out.list, e, bones, wounds: S.wounds, d, see, lo: d > 22 * this.zoom, sky: this.lightAt(e) });
     }
     this.gather(eye, v.far, visible);
 
@@ -672,7 +839,7 @@ export class View {
     let view = null;
     if (!v.hideGun) {
       this.out.clear();
-      view = drawViewGun(this.out, p.guns[p.slot].id, { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push, lean, bob: v.bob, move: v.move, lower: v.lower, run: v.run, reload: v.reload, feed: v.feed, cycle: v.cycle, slide: v.slide });
+      view = drawViewGun(this.out, v.gun ?? p.guns[p.slot].id, { ...v, lean });
       const dir = (a) => [0, 1, 2].map((i) => B.r[i] * a[0] + B.u[i] * a[1] - B.f[i] * a[2]);
       const toWorld = (M) => ({ o: dir(M.o).map((n, i) => n + eye[i]), r: dir(M.r), u: dir(M.u), f: dir(M.f) });
       view.vp = viewProj(eye, yaw, pitch, fovYOf(68, aspect), aspect, 0.012, 8, roll);
@@ -692,7 +859,11 @@ export class View {
     for (const m of this.men) {
       if (!m.see) continue;
       this.set({ skyMul: m.sky });
-      this.drawParts(m.list, null, true, m.lo);
+      this.drawParts(m.list, null, true, m.lo, m.wounds);
+    }
+    for (const g of this.gibs) {
+      this.set({ skyMul: this.lightAt({ x: g.M.o[0], y: g.M.o[2] }) });
+      this.drawParts(g.list, null, true, Math.hypot(g.M.o[0] - eye[0], g.M.o[2] - eye[2]) > 22 * this.zoom, g.wounds);
     }
     this.use('leaf');
     this.useTex('leaf');
@@ -825,6 +996,8 @@ export class View {
       const n = Math.hypot(...side) || 1;
       this.quad(c, mul(d, l), mul(side, (0.011 + Math.hypot(...e) * 0.0009) / n), 0, b.by === 0 ? [9, 5.6, 2.2] : [10, 3.8, 1.4]);
     }
+    this.drawStains(v, eye);
+    this.flow(v);
     for (const q of this.bits) {
       q.t -= v.dt;
       q.vz -= q.g * v.dt;
@@ -832,6 +1005,22 @@ export class View {
       q.x += q.vx * v.dt;
       q.y += q.vy * v.dt;
       q.z = Math.max(0.01, q.z + q.vz * v.dt);
+      if (q.blood) {
+        // 血滴：飛的時候拉長，落地變成一小點
+        if (q.z <= floorAt(w, q.x, q.y)) {
+          if (Math.random() < 0.3) this.stain(groundStain(w, q.x, q.y, q.s * (1.6 + Math.random() * 3)));
+          q.t = 0;
+          continue;
+        }
+        const V = [q.vx, q.vz, q.vy];
+        const n = Math.hypot(...V) || 1;
+        const D = V.map((c) => c / n);
+        const E = [q.x - eye[0], q.z - eye[1], q.y - eye[2]];
+        const side = [D[1] * E[2] - D[2] * E[1], D[2] * E[0] - D[0] * E[2], D[0] * E[1] - D[1] * E[0]];
+        const sl = Math.hypot(...side) || 1;
+        this.quad([q.x, q.z, q.y], mul(D, q.s + n * 0.009), mul(side, (q.s * 0.75) / sl), 3, q.col, 1);
+        continue;
+      }
       if (q.z <= 0.01 && q.g) q.vx = q.vy = 0;
       const u = Math.max(0, q.t / q.life);
       const s = q.kind === 2 ? q.s * (1 + (1 - Math.min(1, u)) * q.grow) : q.s;
@@ -842,7 +1031,8 @@ export class View {
       f.t -= v.dt;
       const e = w.enemies.find((x) => x.id === f.id);
       if (!e || e.dead) continue;
-      const c = at(facing(e.x, 1.4, e.y, e.yaw), 0.1, 0, 1.05);
+      const G = this.men.find((m) => m.e === e)?.bones.gun;
+      const c = G ? at(G, ...gunModel(e.gun.id).tip) : at(facing(e.x, 1.4, e.y, e.yaw), 0.1, 0, 1.05);
       const s = 0.22 + Math.random() * 0.12;
       this.quad(c, mul(B.r, s), mul(B.u, s), 1, [14, 8.5, 3.6], Math.random());
     }
@@ -852,15 +1042,16 @@ export class View {
   gunFx(v, view, B, p) {
     const mul = (a, k) => a.map((q) => q * k);
     const pos = (c) => view.world(joint({ ...CAMERA, o: c }, 0, 0, 0)).o;
-    if (view.dot && p.aim > 0.4 && !v.reload) {
-      const k = (p.aim - 0.4) / 0.6;
+    if (view.dot && v.aim > 0.4 && !v.reload) {
+      const k = (v.aim - 0.4) / 0.6;
       this.gl.depthRange(0, GUN_DEPTH);
       this.quad(pos(view.dot), mul(B.r, 0.0011), mul(B.u, 0.0011), 0, [14 * k, 0.5 * k, 0.3 * k]);
       this.quad(pos(view.dot), mul(B.r, 0.0035), mul(B.u, 0.0035), 1, [1.6 * k, 0.05 * k, 0.03 * k]);
       this.flushFx(view.vp);
     }
     if (this.flash > 0) {
-      const s = { pistol: 0.09, shotgun: 0.2, sniper: 0.2 }[WEAPONS[p.guns[p.slot].id].type] ?? 0.13;
+      const { type } = WEAPONS[p.guns[p.slot].id];
+      const s = ({ pistol: 0.09, shotgun: 0.18, sniper: 0.18 }[type] ?? 0.12) * (1 - 0.45 * v.aim); // 瞄準的時候小一點，不要蓋住目標
       const a = Math.random() * 6;
       const c = pos(view.tip);
       this.gl.depthRange(0, GUN_DEPTH);
@@ -868,9 +1059,9 @@ export class View {
       this.quad(c, B.r.map((q, i) => (q * Math.cos(a) + B.u[i] * Math.sin(a)) * s), B.r.map((q, i) => (-q * Math.sin(a) + B.u[i] * Math.cos(a)) * s), 1, [16, 9.5, 4], Math.random());
       this.flushFx(view.vp);
       this.gl.depthFunc(this.gl.LEQUAL);
-      if (v.dt > 0 && this.bits.length < 380) {
-        const f = B.f;
-        for (let i = 0; i < 2; i++) this.bits.push({ kind: 2, a: 0.13, x: c[0] + f[0] * 0.5, y: c[2] + f[2] * 0.5, z: c[1] + f[1] * 0.5, vx: f[0] * 1.6 + (Math.random() - 0.5) * 0.4, vy: f[2] * 1.6 + (Math.random() - 0.5) * 0.4, vz: 0.35, s: 0.07, t: 0.7, life: 0.8, col: [0.5, 0.5, 0.5], g: 0, grow: 5 });
+      if (this.fired) {
+        this.fired = false; // 一發只冒一次煙
+        this.bits.push(...muzzleSmoke(type, v.aim, c, B.r, B.f));
       }
       this.flash -= v.dt;
     }
@@ -879,6 +1070,15 @@ export class View {
 }
 const EXPOSURE = 0.62;
 
+const sizeOf = (g) => {
+  const lo = [9, 9, 9];
+  const hi = [-9, -9, -9];
+  for (let i = 0; i < g.n; i++) for (let k = 0; k < 3; k++) {
+    lo[k] = Math.min(lo[k], g.f[i * 8 + k]);
+    hi[k] = Math.max(hi[k], g.f[i * 8 + k]);
+  }
+  return [lo, hi];
+};
 const key = (cx, cy) => (cy + 100) * 1000 + cx + 100;
 function chunkDist(cx, cy, x, y) {
   const dx = Math.max(cx * CHUNK - x, 0, x - (cx + 1) * CHUNK);

@@ -6,17 +6,18 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, STUBS } from '../tools/webdemo.mjs';
-import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf } from '../demo/fps/fsim.js';
+import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf, partOf, goneOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, SCAV, RECOIL, RELOAD, LOADOUT } from '../demo/fps/fdata.js';
+import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, SCAV, RECOIL, RELOAD, LOADOUT, GORE, SMOKE, GUNPLAY, DT } from '../demo/fps/fdata.js';
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
 import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
 import { buildGuns, fist } from '../demo/fps/fguns.js';
-import { buildOutfit, OUTFIT_COUNT } from '../demo/fps/fsoldier.js';
+import { buildGore, buildOutfit, OUTFIT_COUNT } from '../demo/fps/fsoldier.js';
 import { files, readModels, unpack } from '../demo/fps/fassets.js';
 import { Parts, cyclePose, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
-import { DEATHS, DEATH_TIME, drawScav } from '../demo/fps/fbody.js';
+import { DEATHS, DEATH_TIME, animate, drawScav, glide, livePose, newAnim } from '../demo/fps/fbody.js';
+import { muzzleSmoke, severed, splash, stepGib } from '../demo/fps/fgore.js';
 import { viewProj } from '../demo/fps/fdraw.js';
 import { B, F, SOLID } from '../src/sim/tiles.js';
 import { WEAPONS } from '../src/data/items.js';
@@ -634,4 +635,194 @@ test('第一人稱：換彈匣、拉槍栓的動作每一格都接得起來，�
     }
     assert.equal(cyclePose(def.type, 1).grab, 0);
   }
+});
+
+test('第一人稱：開槍的煙一發只有幾小團、很淡、馬上散掉，瞄準時更淡（不能擋住目標）', () => {
+  for (const id of LOADOUT) {
+    const { type, rpm } = WEAPONS[id];
+    const hip = muzzleSmoke(type, 0, [0, 0, 0], [1, 0, 0], [0, 0, 1]);
+    const ads = muzzleSmoke(type, 1, [0, 0, 0], [1, 0, 0], [0, 0, 1]);
+    assert.equal(hip.length, SMOKE.puffs[type]);
+    for (const q of hip) {
+      assert.ok(q.s * (1 + q.grow) < 0.09, `${type} 最大 ${q.s * (1 + q.grow)} 公尺`);
+      assert.ok(Math.abs(q.vx) > 0.9 && q.vz > 0.4, '往旁邊、往上散開');
+    }
+    assert.ok(ads[0].a < hip[0].a * 0.6);
+    // 一直連發，同時疊在一起的煙加起來也很淡
+    const stack = Math.max(1, (SMOKE.life * rpm) / 60) * hip.length;
+    assert.ok(stack * SMOKE.a < 0.25, `${type} 疊起來 ${stack * SMOKE.a}`);
+  }
+});
+
+test('第一人稱：狙擊槍的彈匣拔掉之後，槍身上沒有另一個彈匣', () => {
+  const g = buildGuns(models()).sniper;
+  const count = (list) => list.reduce((n, { tex, geo }) => {
+    for (let i = 0; tex === 'guns' && i < geo.n; i += 3) {
+      const c = [0, 1, 2].map((a) => (geo.f[i * 8 + a] + geo.f[(i + 1) * 8 + a] + geo.f[(i + 2) * 8 + a]) / 3);
+      if (Math.abs(c[0]) < 0.0096 && c[1] < -0.045 && c[1] > -0.073 && c[2] > 0.08 && c[2] < 0.158) n++;
+    }
+    return n;
+  }, 0);
+  assert.ok(count(g.mag) > 200, '彈匣是切下來的那一塊');
+  assert.equal(count(g.body), 0);
+});
+
+test('第一人稱：打到哪一節看高度和左右；斷肢看槍和距離', () => {
+  const { w, e } = arena(6);
+  e.yaw = Math.PI; // 面向玩家（往西看）：他的右手在北邊
+  const hit = (dy, z) => partOf(e, { x: e.x - 0.2, y: e.y + dy, z });
+  assert.equal(hit(0, 1.2), 'torso');
+  assert.equal(hit(-0.22, 1.3), 'upperR');
+  assert.equal(hit(0.22, 1.3), 'upperL');
+  assert.equal(hit(0.22, 0.95), 'lowerL');
+  assert.equal(hit(0.1, 0.7), 'thighL');
+  assert.equal(hit(-0.1, 0.2), 'shinR');
+  const rate = (gun, part, gone = 5) => {
+    let n = 0;
+    for (let i = 0; i < 400; i++) if (goneOf(w, { gun, gone }, part).length) n++;
+    return n / 400;
+  };
+  assert.ok(rate('shotgun_pump', 'shinL') > 0.85);
+  assert.equal(rate('shotgun_pump', 'shinL', GORE.near + 1), 0, '太遠打不斷');
+  assert.ok(rate('sniper_bolt', 'head') > 0.8);
+  assert.equal(rate('sniper_bolt', 'torso'), 0);
+  assert.ok(rate('rifle_ar', 'lowerR') > 0.2 && rate('rifle_ar', 'lowerR') < 0.5);
+  assert.equal(rate('pistol_service', 'head'), 0);
+  for (const id of LOADOUT) assert.ok(GORE.cut[WEAPONS[id].type], id);
+});
+
+test('第一人稱：斷掉的那一節不畫、畫斷口，飛出去的肢體落地躺平、不會穿牆', () => {
+  const gore = buildGore();
+  for (const [k, g] of Object.entries(gore)) checkGeo(g, `gore.${k}`, MATS.length);
+  for (const gone of ['head', 'upperL', 'upperR', 'lowerL', 'lowerR', 'thighL', 'thighR', 'shinL', 'shinR']) {
+    const { w, e } = arena(6);
+    const A = newAnim(e);
+    drawScav(new Parts(), e, 1, A);
+    Object.assign(e, { dead: true, deadT: 0, death: { type: 'crumple', yaw: 0, from: 0, side: 1, gone: [] } });
+    const all = new Parts();
+    const bones = drawScav(all, e, 1, A);
+    e.death.gone = [gone];
+    const cut = new Parts();
+    drawScav(cut, e, 1, A);
+    const tags = cut.list.map((v) => v[3]);
+    assert.ok(!tags.includes(gone), `${gone} 還在`);
+    assert.ok(tags.includes(`cut.${gone}`), `${gone} 沒有斷口`);
+    for (let y = 126; y < 136; y++) w.map.setBlock(138, y, B.WALL);
+    let s = 1;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const list = severed(bones, { gone: [gone], dir: EAST }, 'man.0', gone === 'head', rnd);
+    assert.ok(list.length >= 1);
+    for (const g of list) {
+      let old = g.M.o;
+      for (let i = 0; i < 144 * 5; i++) {
+        stepGib(w, g, 1 / 144);
+        assert.ok(Math.hypot(...g.M.o.map((v, k) => v - old[k])) < 0.12, `${gone} 跳了一下`);
+        old = g.M.o;
+      }
+      assert.ok(g.M.o[0] < 138, `${gone} 穿過牆`);
+      assert.ok(g.M.o[1] > 0 && g.M.o[1] < 0.12, `${gone} 停在 ${g.M.o[1]}`);
+      if (g.long) assert.ok(Math.abs(g.M[g.long][1]) < 0.05, `${gone} 沒有躺平`);
+      assert.ok(g.rest, `${gone} 五秒了還在動`);
+    }
+  }
+});
+
+test('第一人稱：血濺在牆上、地上，不會浮在半空', () => {
+  const { w } = arena(0);
+  w.map.setBlock(133, 130, B.WALL);
+  const o = { x: 131.5, y: 130.5, z: 1.2 };
+  const a = splash(w, o, EAST, 3, 0.1);
+  assert.ok(a.c[0] < 133 && a.c[0] > 132.95 && a.a[2] === 0.1 && a.b[1] === 0.1);
+  assert.equal(splash(w, o, EAST, 1, 0.1), null, '太遠濺不到');
+  w.map.setBlock(133, 130, B.WRECK);
+  assert.equal(splash(w, o, EAST, 3, 0.1), null);
+  const g = splash(w, o, { x: 0.6, y: 0, z: -0.8 }, 3, 0.1);
+  assert.ok(g.c[1] < 0.05 && g.b[1] === 0);
+});
+
+test('第一人稱：敵人起步、停下、舉槍、中彈，動作都是慢慢變的', () => {
+  const { w, e } = arena(10);
+  const A = newAnim(e);
+  const dt = 1 / 144;
+  let acc = 0;
+  let old = null;
+  let v = null;
+  let top = 0;
+  for (let i = 0; i < 144 * 5; i++) {
+    const t = i * dt;
+    acc += dt;
+    while (acc >= DT) {
+      acc -= DT;
+      e.px = e.x;
+      e.py = e.y;
+      e.pwalk = e.walk;
+      if (t > 0.5 && t < 2) e.y += 3 * DT;
+      if (t > 2.5 && t < 3.5) e.x += 4 * DT;
+      e.walk += Math.hypot(e.x - e.px, e.y - e.py);
+      e.state = t > 1 ? 'fight' : 'idle';
+      if (e.hitN === 0 && t > 4) Object.assign(e, { hitN: 1, hitDir: 0, hitPow: 1 });
+    }
+    animate(A, e, dt);
+    const q = livePose(e, A, acc / DT);
+    if (old) {
+      const now = q.map((n, j) => (n - old[j]) / dt);
+      q.forEach((n, j) => assert.ok(Math.abs(n - old[j]) < 8, `第 ${j} 個 ${t.toFixed(2)} 秒 ${old[j].toFixed(1)} → ${n.toFixed(1)}`));
+      if (v && t > 4) top = Math.max(top, Math.abs(q[2]));
+      v = now;
+    }
+    old = q;
+  }
+  assert.ok(top > 3 && top < 25, `中彈晃 ${top} 度`);
+  assert.ok(Math.abs(A.pit) < 1, '站穩了');
+  assert.ok(w);
+});
+
+test('第一人稱：倒下去從當時的姿勢接過去，速度連續，也不會衝過頭', () => {
+  for (const [type, k] of Object.entries(DEATHS)) {
+    const h = 1e-4;
+    for (const [t] of k.slice(1, -1)) {
+      const [a, b, c] = [glide(k, t - h), glide(k, t), glide(k, t + h)];
+      b.forEach((n, j) => assert.ok(Math.abs((c[j] - n) / h - (n - a[j]) / h) < 5, `${type} ${t} 第 ${j} 個頓了一下`));
+    }
+    for (let t = 0; t < k.at(-1)[0]; t += 0.02) {
+      const i = k.findIndex((q) => q[0] > t);
+      glide(k, t).forEach((n, j) => {
+        const [lo, hi] = [k[i - 1][1][j], k[i][1][j]].sort((p, q) => p - q);
+        assert.ok(n >= lo - 1e-6 && n <= hi + 1e-6, `${type} ${t}`);
+      });
+    }
+    // 活著的最後一格和死掉的第一格：每一節的位置接得起來
+    for (const side of [1, -1]) {
+      const { e } = arena(8);
+      e.state = 'fight';
+      const A = newAnim(e);
+      A.fwd = 2;
+      A.lat = side;
+      e.walk = e.pwalk = 0.4;
+      const live = drawScav(new Parts(), e, 1, A);
+      Object.assign(e, { dead: true, deadT: 0, death: { type, yaw: e.yaw, from: e.yaw, side, gone: [] } });
+      const dead = drawScav(new Parts(), e, 1, A);
+      for (const n of ['torso', 'head', 'thighL', 'thighR', 'shinL', 'shinR', 'upperL', 'upperR', 'lowerL', 'lowerR']) {
+        const d = Math.hypot(...live[n].o.map((q, i) => q - dead[n].o[i]));
+        assert.ok(d < 0.06, `${type} ${n} 跳了 ${d.toFixed(3)} 公尺`);
+      }
+    }
+  }
+});
+
+test('第一人稱：蹲下、站起來、探頭、換槍都是慢慢加速、慢慢停', () => {
+  const { w, p } = arena(0);
+  let old = p.eye;
+  let v = 0;
+  let off = 0;
+  for (let i = 0; i < 240; i++) {
+    run(w, 1, () => ({ crouch: i === 10 || i === 90, prone: i === 150, lean: i > 60 && i < 90 ? 1 : 0 }));
+    const n = (p.eye - old) / DT;
+    assert.ok(Math.abs(n - v) < 2.2, `第 ${i} 步 眼睛的速度 ${v.toFixed(2)} → ${n.toFixed(2)}`);
+    assert.ok(Math.abs(p.leanOff - off) < 0.075);
+    [old, v, off] = [p.eye, n, p.leanOff];
+  }
+  assert.ok(p.eye < 0.4);
+  assert.ok(p.was && 'aim' in p.was && 'kick' in p.was);
+  assert.ok(GUNPLAY.switchTime > 0.3 && GUNPLAY.switchTime < 0.6);
 });

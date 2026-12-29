@@ -199,6 +199,20 @@ function scope(g, y, z0) {
   }
 }
 
+// 整個三角形都在這個框框裡的切出來：[框裡的, 剩下的]
+const SNIPER_MAG = [[-0.0095, -0.042, -0.2425], [0.0095, 0.012, -0.16]];
+export function split(from, [lo, hi]) {
+  const out = [new Geo(from.n), new Geo(from.n)];
+  for (let i = 0; i < from.n; i += 3) {
+    const inside = [0, 1, 2].every((k) => [0, 1, 2].every((a) => from.f[(i + k) * 8 + a] >= lo[a] && from.f[(i + k) * 8 + a] <= hi[a]));
+    const to = out[inside ? 0 : 1];
+    to.mat = from.mat;
+    to.f.set(from.f.subarray(i * 8, (i + 3) * 8), to.n * 8); // 一個頂點 32 位元組，法線、顏色也在裡面
+    to.n += 3;
+  }
+  return out;
+}
+
 const moved = (from, o) => {
   const g = new Geo(from.n);
   g.M = { o, r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] };
@@ -221,13 +235,14 @@ export function buildGuns(models) {
     scope(extra, 0.088, -0.02);
     extra.set('gunmetal', BLACK);
     extra.box(-0.012, 0.03, 0.045, 0.012, 0.047, 0.165, 0.003);
-    const mag = new Geo();
-    mag.set('gunmetal', [0.24, 0.24, 0.25]);
-    mag.box(-0.0135, -0.082, 0.082, 0.0135, -0.03, 0.16, 0.004);
+    // 下載的模型彈匣和槍身連在一起：切下來，換彈才拔得掉
+    const [mag, rest] = split(models.sniper, SNIPER_MAG);
+    extra.set('gunmetal', [0.05, 0.05, 0.05]); // 拔掉之後看到的彈匣口
+    extra.box(-0.008, -0.034, 0.084, 0.008, -0.028, 0.154);
     out.sniper = {
-      body: [{ tex: 'guns', geo: moved(models.sniper, S) }, { tex: 'guns', geo: moved(models['sniper.wrap'], S) }, { tex: 'mats', geo: extra }],
+      body: [{ tex: 'guns', geo: moved(rest, S) }, { tex: 'guns', geo: moved(models['sniper.wrap'], S) }, { tex: 'mats', geo: extra }],
       bolt: [{ tex: 'guns', geo: moved(models['sniper.bolt'], S) }],
-      mag: [{ tex: 'mats', geo: mag }],
+      mag: [{ tex: 'guns', geo: moved(mag, S) }],
     };
   }
   if (!models) {

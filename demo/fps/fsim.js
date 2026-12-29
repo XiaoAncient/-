@@ -7,7 +7,7 @@ import { lineClear } from '../../src/sim/visibility.js';
 import { Rng } from '../../src/sim/rng.js';
 import { WEAPONS, headshotMult } from '../../src/data/items.js';
 import { PLAYER, NOISE, NPC, NPC_SKILL } from '../../src/config.js';
-import { DT, BODY, GUNPLAY, IMPULSE, LOADOUT, MOVES, PLAYER_FP, RECOIL, RELOAD, SCAV, SPAWN_FIGHT, TUNE } from './fdata.js';
+import { DT, BODY, GORE, GUNPLAY, IMPULSE, LOADOUT, MOVES, PLAYER_FP, RECOIL, RELOAD, SCAV, SPAWN_FIGHT, TUNE } from './fdata.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
 
 const RAD = Math.PI / 180;
@@ -42,6 +42,7 @@ export function createWorld(seed, spawn = SPAWN_FIGHT, tune = TUNE) {
     hp: PLAYER.hp, maxHp: PLAYER.hp, crouching: false, prone: false, stanceT: 0, lean: 0, leanOff: 0, pleanOff: 0, leanDrop: 0, eye: BODY.stand.eye, peye: BODY.stand.eye, stamina: PLAYER.staminaMax, tired: false, staminaT: 0,
     guns: LOADOUT.map(newGun), slot: 1, fireCd: 0, reloadT: 0, reloadDur: 1, reloadEmpty: false, shellFirst: false, cycle: 0, switchT: 0, bloom: 0, aim: 0,
     kick: 0, kickV: 0, kickYaw: 0, kickYawV: 0, push: 0, pushV: 0, kickW: 15, climb: [0, 0], turn: [0, 0], // 後座力：會彈回來的（kick）、不會回來的（climb → turn，由畫面加到看的方向）
+    eyeV: 0, was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
     hurtT: 99, step: 0, moving: false, sprinting: false, dead: false,
   };
   let id = 1;
@@ -68,10 +69,10 @@ export function makeScav(w, id, n) {
   let k = w.rng.float() * SCAV.guns.reduce((a, g) => a + g[1], 0);
   const gun = SCAV.guns.find((g) => (k -= g[1]) < 0) ?? SCAV.guns[0];
   return {
-    id, x: n.x, y: n.y, px: n.x, py: n.y, yaw: n.angle ?? 0, radius: NPC.radius, hp: NPC.hp, maxHp: NPC.hp, crouching: false,
+    id, x: n.x, y: n.y, px: n.x, py: n.y, yaw: n.angle ?? 0, pyaw: n.angle ?? 0, radius: NPC.radius, hp: NPC.hp, maxHp: NPC.hp, crouching: false,
     home: { x: n.x, y: n.y }, guard: Boolean(n.guard), gun: newGun(gun[0]), look: n.look ?? n.angle ?? 0,
     state: 'idle', path: null, pathT: 0, waitT: w.rng.range(0, 4), reactT: 0, burst: 0, fireCd: 0, reloadT: 0, reloadDur: 1, seen: null, lostT: 0, thereT: 0,
-    strafe: 1, strafeT: 0, walk: 0, step: 0, speed: 0, flinch: 0, dead: false, deadT: 0, ai: w.rng.int(0, 5),
+    strafe: 1, strafeT: 0, walk: 0, pwalk: 0, step: 0, speed: 0, flinch: 0, hitN: 0, hitDir: 0, hitPow: 0, shotN: 0, dead: false, deadT: 0, ai: w.rng.int(0, 5),
   };
 }
 
@@ -106,6 +107,7 @@ function updatePlayer(w, p, c) {
   p.py = p.y;
   p.peye = p.eye;
   p.pleanOff = p.leanOff;
+  p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
   p.hurtT += DT;
   if (p.dead) {
     p.eye += (0.25 - p.eye) * 0.08;
@@ -153,7 +155,16 @@ function updatePlayer(w, p, c) {
     noise(w, p.x, p.y, r);
     w.events.push({ type: 'step', x: p.x, y: p.y, me: true, floor: w.map.getFloor(Math.floor(p.x), Math.floor(p.y)), vol: p.prone ? 0.12 : p.crouching ? 0.25 : run ? 1 : 0.6 });
   }
-  p.eye += (poseOf(p).eye - p.eye) * (1 - Math.exp(-(p.stanceT > 0 ? 6 : 14) * DT));
+  // 蹲、趴、站起來：慢慢加速、慢慢停（剛好不會晃過頭的彈簧）
+  {
+    const k = p.stanceT > 0 || p.prone ? 8.5 : 17;
+    const to = poseOf(p).eye;
+    const x = p.eye - to;
+    const u = p.eyeV + k * x;
+    const e = Math.exp(-k * DT);
+    p.eye = to + (x + u * DT) * e;
+    p.eyeV = (p.eyeV - u * k * DT) * e;
+  }
   updateLean(w, p, c, run);
 
   // 槍
@@ -166,7 +177,7 @@ function updatePlayer(w, p, c) {
   if (c.slot >= 0 && c.slot < p.guns.length && c.slot !== p.slot) {
     p.slot = c.slot;
     p.reloadT = 0;
-    p.switchT = 0.35;
+    p.switchT = GUNPLAY.switchTime;
     p.fireCd = 0;
     p.bloom = 0;
     w.events.push({ type: 'switch' });
@@ -218,7 +229,8 @@ function updateLean(w, p, c, run) {
   const want = run || p.stanceT > 0 ? 0 : Math.sign(c.lean) || 0;
   const k = DT / MOVES.leanTime;
   p.lean += clamp(want - p.lean, -k, k);
-  let off = Math.abs(p.lean) * MOVES.lean * (p.prone ? MOVES.leanProne : 1);
+  const a = Math.abs(p.lean);
+  let off = a * a * (3 - 2 * a) * MOVES.lean * (p.prone ? MOVES.leanProne : 1);
   const s = Math.sign(p.lean);
   if (off > 0) {
     const hit = rayWorld(w, { x: p.x, y: p.y, z: p.eye }, { x: -Math.sin(p.yaw) * s, y: Math.cos(p.yaw) * s, z: 0 }, off + 0.2, 'sight');
@@ -410,7 +422,7 @@ export function hitBody(w, b, e, head) {
   if (!mine) dmg *= SCAV.dmg;
   e.hp -= dmg;
   if (mine) w.hits++;
-  w.events.push({ type: 'hit', id: e.id, by: b.by, head, dmg, x: b.x, y: b.y, z: b.z, d: b.d, dead: e.hp <= 0 });
+  w.events.push({ type: 'hit', id: e.id, by: b.by, head, dmg, gun: b.gun, x: b.x, y: b.y, z: b.z, d: b.d, dead: e.hp <= 0 });
   if (!mine) {
     e.hurtT = 0;
     const s = w.enemies.find((q) => q.id === b.by);
@@ -423,12 +435,15 @@ export function hitBody(w, b, e, head) {
     return;
   }
   e.flinch = 0.25;
+  e.hitN++;
+  e.hitDir = Math.atan2(b.d.y, b.d.x);
+  e.hitPow = Math.min(1.6, dmg / 40);
   if (e.hp <= 0) {
     e.dead = true;
     e.death = deathOf(w, e, b, head);
     w.kills++;
     if (head) w.heads++;
-    w.events.push({ type: 'kill', id: e.id, x: e.x, y: e.y, death: e.death.type, head, gun: b.gun, dist: Math.hypot(e.x - w.player.x, e.y - w.player.y) });
+    w.events.push({ type: 'kill', id: e.id, x: e.x, y: e.y, death: e.death.type, gone: e.death.gone, dir: { ...b.d }, head, gun: b.gun, dist: Math.hypot(e.x - w.player.x, e.y - w.player.y) });
     noise(w, e.x, e.y, 6);
   } else alert(w, e, { x: w.player.x, y: w.player.y });
 }
@@ -439,11 +454,17 @@ export function deathOf(w, e, b, head) {
   const dir = Math.atan2(b.d.y, b.d.x);
   const front = Math.abs(wrap(dir + Math.PI - e.yaw)) < Math.PI / 2; // 從前面打到的
   const run = e.speed > 2.6;
+  const part = head ? 'head' : partOf(e, b);
+  const gone = goneOf(w, b, part);
+  const leg = gone.some((g) => /shin|thigh/.test(g));
+  const arm = gone.find((g) => /upper|lower/.test(g));
   let type;
   if (WEAPONS[b.gun].pellets > 1 && b.gone < 9) type = front ? 'thrown' : 'front';
   else if (head) type = w.rng.chance(0.6) ? 'crumple' : 'sitback';
   else if (run) type = 'stumble';
+  else if (leg) type = w.rng.pick(['crumple', 'spin']); // 腳沒了：當場垮下去
   else if (!front) type = 'front';
+  else if (arm) type = 'spin'; // 手被打斷：被扯得轉過去
   else type = w.rng.pick(['back', 'spin', 'slow']);
   let yaw = type === 'back' || type === 'thrown' || type === 'spin' ? dir + Math.PI : type === 'front' ? dir : e.yaw;
   // 倒下去的那一邊有牆：換一邊倒，兩邊都有就坐倒在原地
@@ -453,7 +474,33 @@ export function deathOf(w, e, b, head) {
     if (open(back(type) ? yaw : yaw + Math.PI)) type = back(type) ? 'crumple' : 'sitback';
     else type = 'slump';
   }
-  return { type, yaw: wrap(yaw), from: e.yaw, side: w.rng.chance(0.5) ? 1 : -1 };
+  const side = type === 'spin' && arm ? (arm.endsWith('R') === front ? 1 : -1) : w.rng.chance(0.5) ? 1 : -1;
+  return { type, yaw: wrap(yaw), from: e.yaw, side, part, gone };
+}
+
+// 子彈打到身體的哪一節：torso、upperL／lowerL（左手上臂、前臂）、thighL／shinL（左腳大腿、小腿），右邊是 R
+export function partOf(e, b) {
+  const right = (b.x - e.x) * -Math.sin(e.yaw) + (b.y - e.y) * Math.cos(e.yaw);
+  const s = right > 0 ? 'R' : 'L';
+  if (b.z < GORE.hip) return (b.z < GORE.knee ? 'shin' : 'thigh') + s;
+  if (Math.abs(right) > GORE.arm) return (b.z < GORE.elbow ? 'lower' : 'upper') + s;
+  return 'torso';
+}
+
+// 打死的這一發打斷了哪裡（從那一節開始往外都沒了；頭是整個炸開）
+export function goneOf(w, b, part) {
+  const def = WEAPONS[b.gun];
+  const cut = GORE.cut[def.type];
+  if (!cut || (def.pellets > 1 && b.gone > GORE.near)) return [];
+  const [limb, body, head] = cut;
+  const chance = part === 'head' ? head : part === 'torso' ? body : limb;
+  if (!chance || !w.rng.chance(chance)) return [];
+  const out = [part === 'torso' ? w.rng.pick(['upperL', 'upperR', 'lowerL', 'lowerR']) : part];
+  if (def.pellets > 1 && w.rng.chance(GORE.second)) {
+    const other = w.rng.pick(['lowerL', 'lowerR', 'shinL', 'shinR']);
+    if (other.at(-1) !== out[0].at(-1)) out.push(other); // 同一邊的不重複
+  }
+  return out;
 }
 
 // ---------- 敵人 ----------
@@ -560,6 +607,8 @@ function goTo(w, e, x, y, speed) {
 function updateScav(w, e) {
   e.px = e.x;
   e.py = e.y;
+  e.pyaw = e.yaw;
+  e.pwalk = e.walk;
   e.speed = 0;
   if (e.dead) {
     e.deadT += DT;
@@ -673,6 +722,7 @@ function fight(w, e, d) {
   const err = (S.aimError + def.aimSpread) * 0.5 * RAD * SCAV.aimMul * w.tune.enemyAim;
   shoot(w, e, e.gun.id, eye, yaw, pitch, err);
   e.gun.mag--;
+  e.shotN++;
   if (e.burst <= 0) e.burst = w.rng.int(...SCAV.burst);
   e.burst--;
   e.fireCd = e.burst > 0 ? Math.max(60 / def.rpm, def.auto ? 0 : 0.28) : w.rng.range(...SCAV.pause);

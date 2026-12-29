@@ -74,9 +74,9 @@ const VS = `
 layout(location=0) in vec3 pos; layout(location=1) in vec4 nw; layout(location=2) in vec2 uv; layout(location=3) in vec4 col; layout(location=4) in float layer;
 layout(location=5) in vec4 ip; layout(location=6) in vec4 is;
 uniform mat4 vp; uniform mat4 model; uniform float time; uniform vec3 eyeV; uniform float fade;
-out vec3 vP; out vec3 vN; out vec2 vUv; out vec4 vCol; flat out int vL;
+out vec3 vP; out vec3 vN; out vec2 vUv; out vec4 vCol; flat out int vL; out vec3 vO;
 void main(){
-  vec3 p=pos*is.xyx; float c=cos(ip.w),s=sin(ip.w);
+  vO=pos; vec3 p=pos*is.xyx; float c=cos(ip.w),s=sin(ip.w);
   p=vec3(p.x*c-p.z*s,p.y,p.x*s+p.z*c); vec3 n=vec3(nw.x*c-nw.z*s,nw.y,nw.x*s+nw.z*c);
   if(fade>0.0){
     float d=distance(ip.xz,eyeV.xz);
@@ -93,6 +93,7 @@ void main(){
 const FS = `
 in vec3 vP; in vec3 vN; in vec2 vUv; in vec4 vCol; flat in int vL;
 uniform sampler2DArray tex; uniform sampler2DArray nrm; uniform vec3 tint; uniform float skyMul; uniform float noShade;
+in vec3 vO; uniform vec4 wound[4]; uniform int wounds; uniform float wet; uniform float grime;
 layout(location=0) out vec4 o;
 void main(){
   vec3 uvl=vec3(vUv,float(vL)); vec4 t=texture(tex,uvl); vec3 m=texture(nrm,uvl).xyz;
@@ -111,7 +112,13 @@ void main(){
 #else
   float mt=clamp(t.a*2.0-1.0,0.0,1.0); vec3 N=bump(G,m,vP,vUv,1.0);
   float sh=noShade>0.5?shadow(eye,vec3(0.0)):shadow(vP,G);
-  vec3 c=lit(t.rgb*vCol.rgb*tint,N,G,V,m.z,mt,vCol.a*skyMul,sh);
+  vec3 alb=t.rgb*vCol.rgb*tint; float rough=mix(m.z,0.24,wet);
+  if(grime>0.0){ float g=texture(noise,vO.xy*0.9+vO.z*0.6).r; alb=mix(alb,alb*vec3(0.55,0.46,0.36)+vec3(0.012,0.009,0.006),smoothstep(0.42,0.72,g)*grime); }
+  if(wounds>0){ // 衣服上的血：中間是彈孔，往外暈開
+    float n=texture(noise,vO.xy*2.6+vO.z*1.9).r-0.5; float n2=texture(noise,vO.zy*9.0+vO.x*7.0).g-0.5; float b=0.0; float hole=0.0;
+    for(int i=0;i<wounds;i++){ vec3 q=vO-wound[i].xyz; q.y*=q.y<0.0?0.62:1.0; float d=length(q); float e=d/abs(wound[i].w)+n*1.1+n2*0.35; b=max(b,smoothstep(1.0,0.62,e)); if(wound[i].w>0.0) hole=max(hole,smoothstep(0.014,0.008,d+n2*0.012)); }
+    alb=mix(alb,mix(vec3(0.062,0.0035,0.003),alb*vec3(0.25,0.02,0.02),0.35),b*0.94); alb=mix(alb,vec3(0.02,0.002,0.002),hole); rough=mix(rough,0.3,b*0.8); mt*=1.0-b; }
+  vec3 c=lit(alb,N,G,V,rough,mt,vCol.a*skyMul,sh);
   o=vec4(noShade>0.5?c:fog(c,vP),1.0);
 #endif
 }`;
@@ -182,6 +189,11 @@ void main(){ vec2 q=vUv*2.0-1.0; float r=length(q); int k=int(vK+0.5);
   float n=texture(noise,vUv*0.35+vCol.a*0.7+vP.xz*0.05).r;
   if(k==1){ float a=atan(q.y,q.x); float s=pow(abs(sin(a*2.5+vCol.a*9.0)),3.0)*0.55+0.4+n*0.3; float g=smoothstep(s,0.0,r); o=vec4(vCol.rgb*(g*g*1.3+exp(-r*r*9.0)*1.2),0.0); return; } // 槍口火光
   if(k==2){ float a=smoothstep(1.0,0.1,r+(n-0.5)*0.9)*vCol.a; vec3 c=vCol.rgb*(SKYUP*0.8+SUNCOL*0.14*(1.0+2.0*phase(dot(normalize(vP-eye),SUN)))); c=fog(c,vP); o=vec4(c*a,a); return; } // 煙、塵土
+  if(k==4){ // 地上、牆上的血（vCol：看得到多少天空、多乾、濃度）
+    vec2 w=vP.xz+vP.y*vec2(0.7,1.3); float n1=texture(noise,w*0.55).r-0.5; float n2=texture(noise,w*2.3).g-0.5; float e=r+n1*1.0+n2*0.45; float a=smoothstep(0.86,0.74,e)*vCol.a; if(a<0.01) discard;
+    vec3 N=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=normalize(eye-vP); if(dot(N,V)<0.0) N=-N; N=normalize(N+vec3(n2,0.0,n1)*0.10);
+    vec3 alb=mix(vec3(0.045,0.0014,0.0010),vec3(0.085,0.0030,0.0022),smoothstep(0.45,0.85,e)); alb=mix(alb,vec3(0.022,0.005,0.0035),vCol.g);
+    vec3 c=lit(alb,N,N,V,mix(0.27,0.65,vCol.g),0.0,vCol.r,shadow(vP,N)); c=fog(c,vP); a*=0.95; o=vec4(c*a,a); return; }
   float a=smoothstep(1.0,0.75,r)*vCol.a; o=vec4(vCol.rgb*(SKYUP+SUNCOL*0.25)*a,a); }`; // 碎屑、血
 
 const DEPTH_FS = `in vec2 vUv; flat in int vL; uniform sampler2DArray tex; void main(){

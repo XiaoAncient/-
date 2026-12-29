@@ -4,11 +4,11 @@ import { fist } from './fguns.js';
 
 // 衣服、褲子、背心、帽子的樣子。臂章：敵人都是紅的，遠遠就看得出來
 const OUTFITS = [
-  { coat: ['camo', [1.05, 1.05, 1]], pants: ['camo', [0.95, 0.95, 0.9]], vest: [0.5, 0.46, 0.33], head: 'helmet', hat: [0.62, 0.6, 0.42] },
-  { coat: ['camo2', [1.05, 1, 0.95]], pants: ['cloth', [0.5, 0.45, 0.34]], vest: [0.3, 0.31, 0.24], head: 'beanie', hat: [0.24, 0.25, 0.23] },
-  { coat: ['cloth', [0.4, 0.42, 0.3]], pants: ['camo2', [0.9, 0.9, 0.85]], vest: [0.23, 0.23, 0.23], head: 'helmet', hat: [0.36, 0.38, 0.28] },
-  { coat: ['camo', [0.82, 0.86, 0.85]], pants: ['cloth', [0.27, 0.28, 0.27]], vest: [0.52, 0.44, 0.3], head: 'boonie', hat: [0.55, 0.52, 0.38] },
-  { coat: ['cloth', [0.33, 0.31, 0.27]], pants: ['camo', [0.9, 0.9, 0.85]], vest: [0.36, 0.38, 0.26], head: 'beanie', hat: [0.36, 0.22, 0.16] },
+  { coat: ['camo', [1.05, 1.05, 1]], pants: ['camo', [0.95, 0.95, 0.9]], vest: [0.5, 0.46, 0.33], head: 'helmet', hat: [0.62, 0.6, 0.42], hair: [0.13, 0.1, 0.08] },
+  { coat: ['camo2', [1.05, 1, 0.95]], pants: ['cloth', [0.5, 0.45, 0.34]], vest: [0.3, 0.31, 0.24], head: 'beanie', hat: [0.24, 0.25, 0.23], hair: [0.2, 0.13, 0.08] },
+  { coat: ['cloth', [0.4, 0.42, 0.3]], pants: ['camo2', [0.9, 0.9, 0.85]], vest: [0.23, 0.23, 0.23], head: 'helmet', hat: [0.36, 0.38, 0.28], hair: [0.1, 0.09, 0.08] },
+  { coat: ['camo', [0.82, 0.86, 0.85]], pants: ['cloth', [0.27, 0.28, 0.27]], vest: [0.52, 0.44, 0.3], head: 'boonie', hat: [0.55, 0.52, 0.38], hair: [0.24, 0.17, 0.11] },
+  { coat: ['cloth', [0.33, 0.31, 0.27]], pants: ['camo', [0.9, 0.9, 0.85]], vest: [0.36, 0.38, 0.26], head: 'beanie', hat: [0.36, 0.22, 0.16], hair: [0.16, 0.12, 0.09] },
 ];
 export const OUTFIT_COUNT = OUTFITS.length;
 export const BAND = [1.5, 0.1, 0.07];
@@ -86,8 +86,9 @@ function torso(o, back) {
   return g;
 }
 
+// 頭和帽子分開做：爆頭的時候帽子會飛掉。回傳 [頭, 帽子]
 function head(o) {
-  const g = new Geo(6000);
+  let g = new Geo(6000);
   // 臉（下半張有面罩）
   const face = [[-0.13, 0.034, 0.045, 0.03], [-0.112, 0.056, 0.07, 0.026], [-0.075, 0.074, 0.088, 0.016], [-0.03, 0.084, 0.1, 0.008], [0.03, 0.087, 0.104, 0.0], [0.08, 0.082, 0.1, -0.006], [0.12, 0.058, 0.074, -0.01], [0.138, 0.02, 0.028, -0.01]];
   const mask = o.head !== 'boonie';
@@ -95,9 +96,20 @@ function head(o) {
   g.loft(face.map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.25, 18)));
   g.set('skin', [0.98, 0.9, 0.86]);
   g.loft([[0.018, 0.006, 0.096], [-0.01, 0.0085, 0.104], [-0.026, 0.0125, 0.108], [-0.036, 0.008, 0.1]].map(([y, a, z]) => flatRing(0, y, z, a, 0.013, 2, 10))); // 鼻子
+  // 頭髮（帽子掉了才看得到）
+  g.set('cloth', o.hair);
+  g.loft([[0.03, 0.07, 0.07, -0.042], [0.045, 0.0905, 0.092, -0.02], [0.085, 0.087, 0.1, -0.012], [0.122, 0.064, 0.08, -0.014], [0.146, 0.022, 0.03, -0.014]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.2, 18)));
+  g.loft([[-0.08, 0.05, 0.03, -0.062], [-0.03, 0.078, 0.05, -0.052], [0.04, 0.088, 0.062, -0.045]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.4, 16)));
+  // 眼窩、眼白、眼珠
   g.set('skin', [0.5, 0.42, 0.4]);
-  for (const s of [-1, 1]) g.loft([-0.017, 0, 0.017].map((x) => ring(0, 0, 0, 0.0085 - Math.abs(x) * 0.2, 0.004, 2, 8).map(([a, b]) => [s * 0.034 + x, 0.016 + a, 0.0985 - Math.abs(s * 0.034 + x) * 0.2 + b]))); // 眼窩
-  g.set('skin', [0.35, 0.27, 0.22]);
+  for (const s of [-1, 1]) g.loft([-0.017, 0, 0.017].map((x) => ring(0, 0, 0, 0.0085 - Math.abs(x) * 0.2, 0.004, 2, 8).map(([a, b]) => [s * 0.034 + x, 0.016 + a, 0.1032 - Math.abs(s * 0.034 + x) * 0.2 + b]))); // 眼窩
+  for (const s of [-1, 1]) {
+    g.set('polymer', [0.85, 0.78, 0.72]);
+    g.loft([-0.0115, -0.006, 0.006, 0.0115].map((x, i) => ring(0, 0, 0, i % 3 ? 0.0052 : 0.001, 0.003, 2, 8).map(([a, b]) => [s * 0.034 + x, 0.0155 + a, 0.1055 - Math.abs(s * 0.034 + x) * 0.2 + b])));
+    g.set('polymer', [0.12, 0.09, 0.07]);
+    g.box(s * 0.034 - 0.0042, 0.0113, 0.09, s * 0.034 + 0.0042, 0.0197, 0.1032, 0.001);
+  }
+  g.set('cloth', o.hair.map((c) => c * 0.8));
   for (const s of [-1, 1]) g.box(s * 0.034 - 0.019, 0.03, 0.09, s * 0.034 + 0.019, 0.037, 0.1035, 0.003);
   for (const s of [-1, 1]) {
     g.set('skin', [1, 0.9, 0.88]);
@@ -113,6 +125,8 @@ function head(o) {
     g.set('skin', [0.8, 0.52, 0.48]);
     g.box(-0.02, -0.075, 0.1, 0.02, -0.066, 0.114, 0.003);
   }
+  const face0 = g;
+  g = new Geo(4000);
   if (o.head === 'helmet') {
     const dome = (k, y0) => Array.from({ length: 9 }, (_, i) => {
       const t = i / 8;
@@ -154,7 +168,7 @@ function head(o) {
     g.set('leather', [0.3, 0.26, 0.2]);
     g.loft([[0.06, 0.0985, 0.1165], [0.078, 0.0975, 0.1155]].map(([y, a, b]) => flatRing(0, y, -0.006, a, b, 2.2, 20)), { cap: false });
   }
-  return g;
+  return [face0, g];
 }
 
 // 一套衣服的每一節
@@ -200,5 +214,30 @@ export function buildOutfit(i) {
   open.set('cloth', [0.3, 0.28, 0.25]);
   for (let k = 0; k < 4; k++) open.loft([[0.08, 0.0095, 0], [0.12, 0.009, -0.004], [0.15, 0.008, -0.013], [0.158, 0.004, -0.017]].map(([z, r, y]) => ring((k - 1.5) * 0.02 * (1 + (z - 0.08) * 2), y, z - (k === 3 ? 0.018 : 0), r, r, 2, 8)));
   open.loft([[0.02, 0.012, 0.035], [0.06, 0.011, 0.052], [0.085, 0.006, 0.058]].map(([z, r, x]) => ring(x, -0.004, z, r, r, 2, 8)));
-  return { torso: torso(o, i % 2 === 0), head: head(o), thigh, shin, upper, lower, hand, open };
+  const [face, hat] = head(o);
+  return { torso: torso(o, i % 2 === 0), head: face, hat, thigh, shin, upper, lower, hand, open };
+}
+
+// 血肉。斷口：半徑 1 的一圈爛肉，中間有骨頭，往 +z；碎塊、碎骨：大概半徑 1
+export function buildGore() {
+  const cut = new Geo(1500);
+  const rough = (i, k) => 1 + 0.16 * Math.sin(i * 2.4 + k * 1.7) + 0.09 * Math.sin(i * 4.1 + k);
+  const lump = (z, r, n = 16, k = 0) => Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2;
+    const q = r * rough(i, k);
+    return [Math.cos(a) * q, Math.sin(a) * q, z + 0.12 * r * Math.sin(i * 3.3 + k * 2)];
+  });
+  cut.set('skin', [0.3, 0.03, 0.028]);
+  cut.loft([lump(-0.35, 1.0), lump(-0.05, 1.04, 16, 1), lump(0.12, 0.86, 16, 2), lump(0.02, 0.5, 16, 3), lump(0.1, 0.2, 16, 4)]);
+  cut.set('skin', [0.5, 0.085, 0.07]); // 肌肉的斷面、脂肪
+  for (const [x, y, r, l] of [[0.45, 0.3, 0.26, 0.3], [-0.5, 0.15, 0.23, 0.24], [0.05, -0.55, 0.25, 0.34], [-0.2, 0.52, 0.18, 0.2]]) cut.loft([[-0.1, 1], [l * 0.6, 0.95], [l, 0.5]].map(([z, k]) => ring(x, y, z, r * k, r * k * 0.85, 2, 8)));
+  cut.set('plaster', [0.85, 0.66, 0.5]); // 骨頭
+  cut.loft([[-0.2, 0.24], [0.42, 0.22], [0.62, 0.17], [0.5, 0.11], [0.2, 0.1]].map(([z, r], k) => ring(0.02, -0.02, z, r, r * 0.9, 2, 9).map(([x, y, d], i) => [x, y, d + (k === 2 ? 0.16 * Math.sin(i * 2.6) : 0)])));
+  const chunk = new Geo(300);
+  chunk.set('skin', [0.27, 0.028, 0.026]);
+  chunk.loft([lump(-0.9, 0.35, 9, 5), lump(-0.45, 0.85, 9, 6), lump(0.2, 0.95, 9, 7), lump(0.8, 0.4, 9, 8)]);
+  const bone = new Geo(200);
+  bone.set('plaster', [0.75, 0.42, 0.34]);
+  bone.loft([[-1.1, 0.2], [-0.5, 0.75], [0.3, 0.85], [1.1, 0.25]].map(([z, r], k) => lump(z, r, 7, k).map(([x, y, d]) => [x, y * 0.3 + 0.2 * x * x, d])));
+  return { cut, chunk, bone };
 }

@@ -79,7 +79,8 @@ export const GUNPLAY = {
   rarityKick: { common: 1, uncommon: 0.92, rare: 0.84, epic: 0.76, legendary: 0.68 },
   bloomDecay: 9,
   zoom: { pistol: 1.25, smg: 1.3, shotgun: 1.2, rifle: 1.6, sniper: 4 },
-  aimTime: 0.16,
+  aimTime: 0.18,
+  switchTime: 0.42, // 換槍：前四成放下舊的、後六成拿起新的
   stanceSpread: [1, 0.75, 0.5], // 站、蹲、趴的散佈
 };
 
@@ -102,6 +103,27 @@ export const RECOIL = {
 
 // 換彈：mag 換彈匣（打光了要多拉一次槍機，比較久）、shell 一發一發塞（塞到一半可以開槍）
 export const RELOAD = { shell: ['shotgun_pump'], empty: 1.25, first: 0.35 };
+
+// 自己開槍的煙：每一發固定幾團（不看畫面更新率），往兩邊、往上散開，不要擋住準星
+export const SMOKE = {
+  puffs: { pistol: 1, smg: 1, rifle: 1, lmg: 1, shotgun: 3, sniper: 2 },
+  size: 0.02, grow: 2.2, a: 0.06, life: 0.28, // 一開始多大（公尺）、會變大幾倍、多濃、幾秒散掉
+  side: 1.5, up: 0.9, // 往旁邊、往上飄多快
+  aim: 0.45, // 瞄準的時候再淡到幾成
+};
+
+// 血、斷肢。cut：打死的那一發，打到 [手腳, 身體, 頭] 有多少機會斷掉（打到身體時斷的是旁邊的手）
+export const GORE = {
+  cut: { shotgun: [0.95, 0.45, 0.9], sniper: [0.85, 0, 0.9], rifle: [0.35, 0, 0.12], lmg: [0.4, 0, 0.2], smg: [0.08, 0, 0], pistol: [0.05, 0, 0] },
+  near: 9, // 霰彈要在幾公尺以內才打得斷
+  second: 0.3, // 霰彈一次斷兩個地方的機會
+  arm: 0.14, elbow: 1.12, hip: 0.82, knee: 0.5, // 手：離身體中心多遠以外；手肘、骨盆、膝蓋的高度
+  hat: 0.7, // 爆頭時帽子飛掉的機會
+  spurt: 1.8, // 斷口噴血幾秒
+  pool: [0.62, 7], // 血灘最大半徑（公尺）、幾秒擴散完
+  stains: 170, // 地上、牆上最多幾塊血跡
+  gibs: 40, // 最多幾塊掉在地上的東西（舊的先消失）
+};
 
 // 探頭（Q／E）、姿勢
 export const MOVES = {

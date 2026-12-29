@@ -129,7 +129,16 @@ export class Sfx {
     } else if (e.type === 'body') {
       this.noise(0.22, 0.3, 500, here, 0.25);
     } else if (e.type === 'kill') {
-      this.noise(0.18, 0.4, 420, this.place({ ...e, x: e.x ?? me.x, y: e.y ?? me.y, id: -1 }, me, 40), 0.65); // 倒在地上
+      const pos = this.place({ ...e, x: e.x ?? me.x, y: e.y ?? me.y, id: -1 }, me, 40);
+      this.noise(0.18, 0.4, 420, pos, 0.65); // 倒在地上
+      if (e.gone?.length) {
+        // 斷掉：悶悶濕濕的一聲、骨頭的「喀」、掉在地上
+        this.noise(0.16, 0.55, 900, pos);
+        this.noise(0.1, 0.3, 2400, pos, 0.03);
+        this.tone(140, 55, 0.14, 0.35, pos, 'triangle');
+        this.click(0.02, 420, 0.18, pos);
+        this.noise(0.09, 0.22, 500, pos, 0.55);
+      }
     } else if (e.type === 'step') this.noise(0.09, 0.16 * e.vol, e.floor === 3 || e.floor === 7 ? 700 : e.floor === 0 ? 1400 : 2600, this.place(e, me, 22));
     else if (e.type === 'impact') this.noise(0.08, 0.18, 3000, this.place(e, me, 40));
     else if (e.type === 'hit' && e.id !== 0) {
