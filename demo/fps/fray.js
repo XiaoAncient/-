@@ -1,0 +1,176 @@
+// 有高度的射線：子彈、視線、開門都用這一支。純邏輯，不碰畫面
+import { SOLIDS, WALL_H, BODY } from './fdata.js';
+import { B, F, isStructure } from '../../src/sim/tiles.js';
+
+const ROOF_T = 0.2; // 屋頂多厚
+export const ROOF_TOP = WALL_H + ROOF_T;
+
+// 哪些格子有屋頂：被牆、門、窗完全圍起來的木地板／水泥地（圍牆裡的草地、塌掉的廢墟沒有）
+export function findRoofs(map, maxCells = 260) {
+  const { w, h, floor, block } = map;
+  const roof = new Uint8Array(w * h);
+  const seen = new Uint8Array(w * h);
+  const N = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i] || isStructure(block[i])) continue;
+    const q = [i];
+    seen[i] = 1;
+    let edge = false;
+    for (let k = 0; k < q.length; k++) {
+      const x = q[k] % w;
+      const y = (q[k] / w) | 0;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true;
+      for (const [dx, dy] of N) {
+        const X = x + dx;
+        const Y = y + dy;
+        const j = Y * w + X;
+        if (X < 0 || Y < 0 || X >= w || Y >= h || seen[j] || isStructure(block[j])) continue;
+        seen[j] = 1;
+        q.push(j);
+      }
+    }
+    if (edge || q.length > maxCells) continue;
+    for (const c of q) if (floor[c] === F.WOOD || floor[c] === F.CONCRETE) roof[c] = 1;
+  }
+  // 牆上面也要蓋到，從外面看才不會有縫
+  const inner = roof.slice();
+  for (let i = 0; i < w * h; i++) {
+    if (!inner[i]) continue;
+    const x = i % w;
+    const y = (i / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx;
+        const Y = y + dy;
+        if (X >= 0 && Y >= 0 && X < w && Y < h && isStructure(block[Y * w + X])) roof[Y * w + X] = 1;
+      }
+    }
+  }
+  return roof;
+}
+
+// 射線（起點 o、單位向量 d、距離 a～b）和「高度 z0～z1」的重疊，回傳進去的距離；沒碰到回傳 -1
+function band(oz, dz, a, b, z0, z1) {
+  if (Math.abs(dz) < 1e-9) return oz >= z0 && oz <= z1 ? a : -1;
+  let t0 = (z0 - oz) / dz;
+  let t1 = (z1 - oz) / dz;
+  if (t0 > t1) [t0, t1] = [t1, t0];
+  const s = Math.max(a, t0);
+  return s <= Math.min(b, t1) ? s : -1;
+}
+
+// 射線在水平方向穿過圓的那一段 [進, 出]（單位：射線的距離）
+function circle(ox, oy, dx, dy, cx, cy, r) {
+  const a = dx * dx + dy * dy;
+  const lx = ox - cx;
+  const ly = oy - cy;
+  if (a < 1e-12) return lx * lx + ly * ly <= r * r ? [-Infinity, Infinity] : null;
+  const b = lx * dx + ly * dy;
+  const q = b * b - a * (lx * lx + ly * ly - r * r);
+  if (q < 0) return null;
+  const s = Math.sqrt(q);
+  return [(-b - s) / a, (-b + s) / a];
+}
+
+// mode：'bullet' 子彈、'sight' 視線。回傳 { t, tx, ty, b } 或 null（地面、屋頂的 b 是 -1、-2）
+// skipBush：站在灌木裡往外看時，自己那一格不擋
+export function rayWorld(w, o, d, max, mode, skipBush = false) {
+  const { map, roof } = w;
+  const col = mode === 'bullet' ? 2 : 3;
+  let best = max;
+  let hit = null;
+  if (d.z < -1e-9) {
+    const t = -o.z / d.z;
+    if (t < best) {
+      best = t;
+      hit = { t, tx: 0, ty: 0, b: -1 };
+    }
+  }
+  let tx = Math.floor(o.x);
+  let ty = Math.floor(o.y);
+  const sx = tx;
+  const sy = ty;
+  const stepX = d.x > 0 ? 1 : -1;
+  const stepY = d.y > 0 ? 1 : -1;
+  const ix = Math.abs(d.x) > 1e-12 ? Math.abs(1 / d.x) : Infinity;
+  const iy = Math.abs(d.y) > 1e-12 ? Math.abs(1 / d.y) : Infinity;
+  let mx = ix === Infinity ? Infinity : (d.x > 0 ? tx + 1 - o.x : o.x - tx) * ix;
+  let my = iy === Infinity ? Infinity : (d.y > 0 ? ty + 1 - o.y : o.y - ty) * iy;
+  let a = 0;
+  while (a < best) {
+    const b = Math.min(mx, my, best);
+    if (!map.inBounds(tx, ty)) return { t: a, tx, ty, b: B.WALL }; // 地圖外面
+    const i = ty * map.w + tx;
+    const id = map.block[i];
+    const s = SOLIDS[id];
+    let t = -1;
+    let what = id;
+    if (s && !(skipBush && id === B.BUSH && tx === sx && ty === sy)) {
+      let p = a;
+      let q = b;
+      if (s.r) {
+        const c = circle(o.x, o.y, d.x, d.y, tx + 0.5, ty + 0.5, s.r);
+        if (c) {
+          p = Math.max(a, c[0]);
+          q = Math.min(b, c[1]);
+        } else q = -1;
+      }
+      if (p <= q) {
+        for (const e of s.parts) {
+          if (!e[col]) continue;
+          const u = band(o.z, d.z, p, q, e[0], e[1]);
+          if (u >= 0 && (t < 0 || u < t)) t = u;
+        }
+      }
+    }
+    if (roof[i]) {
+      const u = band(o.z, d.z, a, b, WALL_H, ROOF_TOP);
+      if (u >= 0 && (t < 0 || u < t)) {
+        t = u;
+        what = -2;
+      }
+    }
+    if (t >= 0 && t < best) return { t, tx, ty, b: what };
+    if (b >= best) break;
+    a = b;
+    if (mx < my) {
+      mx += ix;
+      tx += stepX;
+    } else {
+      my += iy;
+      ty += stepY;
+    }
+  }
+  return hit;
+}
+
+// 射線打到一個人的哪裡：{ t, head } 或 null。頭是球、身體是圓柱，先碰到哪個算哪個
+export function rayBody(e, o, d, max) {
+  const H = e.crouching ? BODY.crouch : BODY.stand;
+  let out = null;
+  const lx = o.x - e.x;
+  const ly = o.y - e.y;
+  const lz = o.z - H.head;
+  const b = lx * d.x + ly * d.y + lz * d.z;
+  const q = b * b - (lx * lx + ly * ly + lz * lz - BODY.headR * BODY.headR);
+  if (q >= 0) {
+    const t = -b - Math.sqrt(q);
+    if (t >= 0 && t <= max) out = { t, head: true };
+  }
+  const c = circle(o.x, o.y, d.x, d.y, e.x, e.y, BODY.r);
+  if (c && c[1] >= 0 && c[0] <= max) {
+    const t = band(o.z, d.z, Math.max(0, c[0]), Math.min(max, c[1]), 0, H.top);
+    if (t >= 0 && (!out || t < out.t)) out = { t, head: false };
+  }
+  return out;
+}
+
+// 兩點之間看不看得到
+export function canSee(w, a, b, skipBush = true) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  const l = Math.hypot(dx, dy, dz);
+  if (l < 1e-6) return true;
+  return !rayWorld(w, a, { x: dx / l, y: dy / l, z: dz / l }, l, 'sight', skipBush);
+}

@@ -1,0 +1,571 @@
+// 第一人稱原型：遊戲邏輯（固定每秒 60 步，不碰畫面、聲音）。地圖、碰撞、尋路、槍的數值都用遊戲本體的
+import { generateMap } from '../../src/sim/mapgen.js';
+import { B, FLOOR_INFO, BLOCK_INFO, SOUNDPROOF } from '../../src/sim/tiles.js';
+import { moveCircle, circleOverlapsTile } from '../../src/sim/collision.js';
+import { findPath, walkableLine } from '../../src/sim/pathfind.js';
+import { lineClear } from '../../src/sim/visibility.js';
+import { Rng } from '../../src/sim/rng.js';
+import { WEAPONS, headshotMult } from '../../src/data/items.js';
+import { PLAYER, NOISE, NPC, NPC_SKILL } from '../../src/config.js';
+import { DT, BODY, GUNPLAY, LOADOUT, PLAYER_FP, SCAV, SPAWN_FIGHT, TUNE } from './fdata.js';
+import { findRoofs, rayWorld, rayBody, canSee } from './fray.js';
+
+const RAD = Math.PI / 180;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+export const PITCH_MAX = 88 * RAD;
+
+export function gauss(rng) {
+  return Math.sqrt(-2 * Math.log(1 - rng.float())) * Math.cos(2 * Math.PI * rng.float());
+}
+
+// 看的方向（yaw：0 往東、順時針；pitch：往上是正的）
+export function dirOf(yaw, pitch) {
+  const c = Math.cos(pitch);
+  return { x: Math.cos(yaw) * c, y: Math.sin(yaw) * c, z: Math.sin(pitch) };
+}
+
+export const emptyCmd = () => ({ fwd: 0, side: 0, sprint: false, aiming: false, fire: false, firePressed: false, crouch: false, use: false, reload: false, slot: -1, yaw: null, pitch: null });
+const newGun = (id) => ({ id, mag: WEAPONS[id].mag });
+
+export function createWorld(seed, spawn = SPAWN_FIGHT, tune = TUNE) {
+  const gen = generateMap(seed);
+  const w = {
+    seed, tune, map: gen.map, roof: findRoofs(gen.map), rng: new Rng(seed ^ 0x51f0),
+    landmarks: [...gen.landmarks, ...gen.buildings.map((b) => ({ name: b.name, x: b.x + b.w / 2, y: b.y + b.h / 2, raw: true }))],
+    time: 0, pathBudget: 2, bullets: [], events: [], enemies: [], kills: 0, heads: 0, shots: 0, hits: 0,
+    dirty: [], // 改過的格子（開關門），畫面照這個重畫
+  };
+  const s = openSpot(gen.map, spawn.x, spawn.y);
+  w.player = {
+    id: 0, x: s.x, y: s.y, px: s.x, py: s.y, yaw: -Math.PI / 2, pitch: 0, vx: 0, vy: 0, radius: PLAYER.radius,
+    hp: PLAYER.hp, maxHp: PLAYER.hp, crouching: false, eye: BODY.stand.eye, peye: BODY.stand.eye, stamina: PLAYER.staminaMax, tired: false, staminaT: 0,
+    guns: LOADOUT.map(newGun), slot: 1, fireCd: 0, reloadT: 0, switchT: 0, bloom: 0, aim: 0, kick: 0, hurtT: 99, step: 0, moving: false, sprinting: false, dead: false,
+  };
+  let id = 1;
+  for (const n of gen.npcSpawns) {
+    if (n.type) continue; // 原型只有拾荒者（傭兵、Boss、野狗、霧屍之後再做）
+    if (Math.hypot(n.x - s.x, n.y - s.y) < 12) continue;
+    w.enemies.push(makeScav(w, id++, n));
+  }
+  return w;
+}
+
+function openSpot(map, x, y) {
+  for (let r = 0; r < 12; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) === r && !map.isSolid(x + dx, y + dy) && map.getBlock(x + dx, y + dy) === B.NONE) return { x: x + dx + 0.5, y: y + dy + 0.5 };
+      }
+    }
+  }
+  return { x: x + 0.5, y: y + 0.5 };
+}
+
+export function makeScav(w, id, n) {
+  let k = w.rng.float() * SCAV.guns.reduce((a, g) => a + g[1], 0);
+  const gun = SCAV.guns.find((g) => (k -= g[1]) < 0) ?? SCAV.guns[0];
+  return {
+    id, x: n.x, y: n.y, px: n.x, py: n.y, yaw: n.angle ?? 0, radius: NPC.radius, hp: NPC.hp, maxHp: NPC.hp, crouching: false,
+    home: { x: n.x, y: n.y }, guard: Boolean(n.guard), gun: newGun(gun[0]), look: n.look ?? n.angle ?? 0,
+    state: 'idle', path: null, pathT: 0, waitT: w.rng.range(0, 4), reactT: 0, burst: 0, fireCd: 0, reloadT: 0, seen: null, lostT: 0, thereT: 0,
+    strafe: 1, strafeT: 0, walk: 0, step: 0, speed: 0, flinch: 0, dead: false, deadT: 0, ai: w.rng.int(0, 5),
+  };
+}
+
+export function eyeOf(e) {
+  return { x: e.x, y: e.y, z: e.eye ?? BODY.stand.eye };
+}
+
+export function step(w, cmd) {
+  w.time += DT;
+  updatePlayer(w, w.player, cmd);
+  w.pathBudget = 2;
+  for (const e of w.enemies) updateScav(w, e);
+  updateBullets(w);
+}
+
+// ---------- 玩家 ----------
+
+export function spreadOf(w, p) {
+  const def = WEAPONS[p.guns[p.slot].id];
+  const G = GUNPLAY;
+  const base = def.spread * G.hip * (1 - p.aim) + def.aimSpread * G.aim * p.aim;
+  const move = p.moving ? (p.sprinting ? 5 : 2.5) * G.move * (1 - 0.7 * p.aim) : 0;
+  // 霰彈：腰射、瞄準都照彈丸的散佈
+  const deg = def.pellets > 1 ? (def.spread * (1 - p.aim) + def.aimSpread * p.aim) * G.pellet + move : base + move;
+  return deg * (p.crouching ? 0.75 : 1) + p.bloom * G.bloom * (1 - 0.6 * p.aim);
+}
+
+function updatePlayer(w, p, c) {
+  p.px = p.x;
+  p.py = p.y;
+  p.peye = p.eye;
+  p.hurtT += DT;
+  if (p.dead) {
+    p.eye += (0.25 - p.eye) * 0.08;
+    return;
+  }
+  if (Number.isFinite(c.yaw)) p.yaw = c.yaw;
+  if (Number.isFinite(c.pitch)) p.pitch = clamp(c.pitch, -PITCH_MAX, PITCH_MAX);
+  if (c.crouch) p.crouching = !p.crouching;
+  if (p.hurtT > PLAYER_FP.regenDelay) p.hp = Math.min(p.maxHp, p.hp + PLAYER_FP.regen * DT);
+
+  // 移動：前後左右照看的方向
+  let f = Math.sign(c.fwd);
+  let s = Math.sign(c.side);
+  const len = Math.hypot(f, s) || 1;
+  f /= len;
+  s /= len;
+  const want = f !== 0 || s !== 0;
+  const run = c.sprint && f > 0 && !c.aiming && !p.tired && want;
+  if (run) p.crouching = false;
+  p.sprinting = run;
+  if (run) {
+    p.stamina -= DT;
+    p.staminaT = 0;
+    if (p.stamina <= 0) p.tired = true;
+  } else {
+    p.staminaT += DT;
+    if (p.staminaT > PLAYER.staminaRegenDelay) p.stamina = Math.min(PLAYER.staminaMax, p.stamina + PLAYER.staminaRegen * DT);
+    if (p.stamina >= PLAYER.staminaMinToSprint) p.tired = false;
+  }
+  const def = WEAPONS[p.guns[p.slot].id];
+  const tile = ground(w.map, p);
+  const speed = (run ? PLAYER.speedSprint : p.crouching ? PLAYER.speedCrouch : PLAYER.speedWalk) * (c.aiming ? PLAYER.aimSpeedMul : 1) * (def.moveMul ?? 1) * tile.speed;
+  const cy = Math.cos(p.yaw);
+  const sy = Math.sin(p.yaw);
+  const k = 1 - Math.exp(-PLAYER.accel * DT);
+  p.vx += ((cy * f - sy * s) * speed - p.vx) * k;
+  p.vy += ((sy * f + cy * s) * speed - p.vy) * k;
+  moveCircle(w.map, p, p.vx * DT, p.vy * DT, p.radius);
+  const moved = Math.hypot(p.x - p.px, p.y - p.py);
+  p.moving = moved > 0.3 * DT;
+  p.step += moved;
+  if (p.step > NOISE.stride) {
+    p.step = 0;
+    const r = (p.crouching ? NOISE.crouch : run ? NOISE.sprint : NOISE.walk) * tile.noise;
+    noise(w, p.x, p.y, r);
+    w.events.push({ type: 'step', x: p.x, y: p.y, me: true, floor: w.map.getFloor(Math.floor(p.x), Math.floor(p.y)), vol: p.crouching ? 0.25 : run ? 1 : 0.6 });
+  }
+  const eye = p.crouching ? BODY.crouch.eye : BODY.stand.eye;
+  p.eye += (eye - p.eye) * (1 - Math.exp(-14 * DT));
+
+  // 槍
+  p.fireCd = Math.max(0, p.fireCd - DT);
+  p.switchT = Math.max(0, p.switchT - DT);
+  p.bloom = Math.max(0, p.bloom - GUNPLAY.bloomDecay * DT);
+  p.kick *= Math.exp(-GUNPLAY.kickBack * DT);
+  const aimTo = c.aiming && !run && p.reloadT <= 0 && p.switchT <= 0 ? 1 : 0;
+  p.aim = clamp(p.aim + (aimTo ? DT : -DT) / GUNPLAY.aimTime, 0, 1);
+  if (c.slot >= 0 && c.slot < p.guns.length && c.slot !== p.slot) {
+    p.slot = c.slot;
+    p.reloadT = 0;
+    p.switchT = 0.35;
+    p.fireCd = 0;
+    p.bloom = 0;
+    w.events.push({ type: 'switch' });
+  }
+  const g = p.guns[p.slot];
+  const gd = WEAPONS[g.id];
+  if (p.reloadT > 0) {
+    p.reloadT -= DT;
+    if (p.reloadT <= 0) g.mag = gd.mag;
+  } else if (c.reload && g.mag < gd.mag) startReload(w, p, g);
+  if ((gd.auto ? c.fire || c.firePressed : c.firePressed) && p.fireCd <= 0 && p.reloadT <= 0 && p.switchT <= 0 && !run) {
+    if (g.mag <= 0) startReload(w, p, g);
+    else playerFire(w, p, g, gd);
+  }
+  if (c.use) useDoor(w, p);
+}
+
+function ground(map, e) {
+  const x = Math.floor(e.x);
+  const y = Math.floor(e.y);
+  const f = FLOOR_INFO[map.getFloor(x, y)];
+  const b = BLOCK_INFO[map.getBlock(x, y)];
+  return { speed: f.speedMul * (b.speedMul ?? 1), noise: f.noiseMul };
+}
+
+function startReload(w, e, g) {
+  e.reloadT = WEAPONS[g.id].reload;
+  w.events.push({ type: 'reload', id: e.id, gun: g.id, x: e.x, y: e.y });
+}
+
+function playerFire(w, p, g, def) {
+  g.mag--;
+  p.fireCd = 60 / def.rpm;
+  w.shots++;
+  const sp = spreadOf(w, p) * 0.5 * RAD;
+  shoot(w, p, g.id, eyeOf(p), p.yaw, p.pitch + p.kick, sp);
+  p.bloom = Math.min(12, p.bloom + def.recoil);
+  p.kick += def.recoil * GUNPLAY.kick * RAD * GUNPLAY.rarityKick[def.rarity] * w.tune.recoil * (p.crouching ? 0.8 : 1) * (def.pellets > 1 ? 0.7 : 1);
+}
+
+// 一發子彈（霰彈是好幾顆）：從眼睛的位置往看的方向飛，準星指哪裡就打哪裡
+export function shoot(w, e, gunId, from, yaw, pitch, sigma) {
+  const def = WEAPONS[gunId];
+  const shot = (w.shotSeq = (w.shotSeq ?? 0) + 1);
+  for (let i = 0; i < def.pellets; i++) {
+    const a = yaw + (gauss(w.rng) * sigma) / Math.max(0.2, Math.cos(pitch));
+    const d = dirOf(a, pitch + gauss(w.rng) * sigma);
+    w.bullets.push({ ...from, px: from.x, py: from.y, pz: from.z, d, speed: def.speed * GUNPLAY.speedMul, left: def.range * GUNPLAY.rangeMul, gone: 0, by: e.id, gun: gunId, shot, fresh: true });
+  }
+  noise(w, e.x, e.y, def.noise, e);
+  w.events.push({ type: 'shot', id: e.id, gun: gunId, x: e.x, y: e.y, z: from.z, yaw });
+}
+
+function useDoor(w, p) {
+  const d = dirOf(p.yaw, 0);
+  for (let t = 0.2; t <= PLAYER_FP.reach; t += 0.1) {
+    const x = Math.floor(p.x + d.x * t);
+    const y = Math.floor(p.y + d.y * t);
+    const b = w.map.getBlock(x, y);
+    if (b === B.DOOR || b === B.DOOR_OPEN) return setDoor(w, x, y, b === B.DOOR, true);
+    if (b === B.LOCKED) {
+      w.events.push({ type: 'notice', text: '鎖住了（原型還沒有鑰匙）' });
+      return false;
+    }
+    if (w.map.isSolid(x, y)) return false;
+  }
+  return false;
+}
+
+// 準星前面有沒有門（畫面上的提示）
+export function doorAhead(w) {
+  const p = w.player;
+  const d = dirOf(p.yaw, 0);
+  for (let t = 0.2; t <= PLAYER_FP.reach; t += 0.1) {
+    const x = Math.floor(p.x + d.x * t);
+    const y = Math.floor(p.y + d.y * t);
+    const b = w.map.getBlock(x, y);
+    if (b === B.DOOR) return '開門';
+    if (b === B.DOOR_OPEN) return '關門';
+    if (b === B.LOCKED) return '鎖住的門';
+    if (w.map.isSolid(x, y)) return '';
+  }
+  return '';
+}
+
+export function setDoor(w, x, y, open, byPlayer = false) {
+  if (!open) for (const e of [w.player, ...w.enemies]) if (!e.dead && circleOverlapsTile(e.x, e.y, e.radius, x, y)) return false; // 有人站在門口關不起來
+  w.map.setBlock(x, y, open ? B.DOOR_OPEN : B.DOOR);
+  w.dirty.push([x, y]);
+  if (byPlayer) noise(w, x + 0.5, y + 0.5, NOISE.door);
+  w.events.push({ type: 'door', x: x + 0.5, y: y + 0.5, open });
+  return true;
+}
+
+// ---------- 子彈 ----------
+
+function updateBullets(w) {
+  let n = 0;
+  for (const b of w.bullets) if (flyBullet(w, b)) w.bullets[n++] = b;
+  w.bullets.length = n;
+}
+
+function flyBullet(w, b) {
+  b.px = b.x;
+  b.py = b.y;
+  b.pz = b.z;
+  const len = Math.min(b.speed * DT, b.left);
+  const wall = rayWorld(w, b, b.d, len, 'bullet');
+  let best = wall ? wall.t : len;
+  let who = null;
+  for (const e of b.by === 0 ? w.enemies : [w.player]) {
+    if (e.dead || Math.abs(e.x - b.x) > len + 1 || Math.abs(e.y - b.y) > len + 1) continue;
+    const h = rayBody(e, b, b.d, best);
+    if (h) {
+      best = h.t;
+      who = { e, head: h.head };
+    }
+  }
+  b.x += b.d.x * best;
+  b.y += b.d.y * best;
+  b.z += b.d.z * best;
+  b.gone += best;
+  b.left -= best;
+  if (who) {
+    hitBody(w, b, who.e, who.head);
+    return false;
+  }
+  if (wall) {
+    w.events.push({ type: 'impact', x: b.x, y: b.y, z: b.z, d: b.d, b: wall.b });
+    return false;
+  }
+  return b.left > 0.01;
+}
+
+export function hitBody(w, b, e, head) {
+  const def = WEAPONS[b.gun];
+  let dmg = def.damage;
+  const range = def.range * GUNPLAY.rangeMul;
+  if (def.pellets > 1 && b.gone > range * 0.5) dmg *= 1 - 0.5 * ((b.gone - range * 0.5) / (range * 0.5)); // 霰彈遠了變弱（和原版一樣）
+  const mine = b.by === 0;
+  if (!mine) head = w.rng.float() < SCAV.headChance; // 敵人打你：爆頭還是看機率
+  if (head) dmg *= headshotMult(def) * (mine ? w.tune.headMul : 1);
+  if (!mine) dmg *= SCAV.dmg;
+  e.hp -= dmg;
+  if (mine) w.hits++;
+  w.events.push({ type: 'hit', id: e.id, by: b.by, head, dmg, x: b.x, y: b.y, z: b.z, d: b.d, dead: e.hp <= 0 });
+  if (!mine) {
+    e.hurtT = 0;
+    const s = w.enemies.find((q) => q.id === b.by);
+    if (s) w.events.push({ type: 'hurt', from: Math.atan2(s.y - e.y, s.x - e.x) });
+    if (e.hp <= 0) {
+      e.hp = 0;
+      e.dead = true;
+      w.events.push({ type: 'lose' });
+    }
+    return;
+  }
+  e.flinch = 0.25;
+  if (e.hp <= 0) {
+    e.dead = true;
+    e.fall = Math.atan2(b.d.y, b.d.x);
+    w.kills++;
+    if (head) w.heads++;
+    w.events.push({ type: 'kill', id: e.id, head, gun: b.gun, dist: Math.hypot(e.x - w.player.x, e.y - w.player.y) });
+    noise(w, e.x, e.y, 6);
+  } else alert(w, e, { x: w.player.x, y: w.player.y });
+}
+
+// ---------- 敵人 ----------
+
+// 聲音：聽得到的拾荒者過去看看。隔著牆、關著的門剩一半
+function noise(w, x, y, r, from = null) {
+  if (from && from.id !== 0) return; // 敵人自己的槍聲不會互相吵醒（不然全村一次衝過來）
+  for (const e of w.enemies) {
+    if (e.dead || e.state === 'fight') continue;
+    const d = Math.hypot(e.x - x, e.y - y);
+    let hear = Math.min(r * NPC.hearing, NPC.hearingMax);
+    if (d > hear) continue;
+    if (!lineClear(w.map, SOUNDPROOF, x, y, e.x, e.y)) hear *= 0.5;
+    if (d <= hear) investigate(w, e, x + (w.rng.float() - 0.5) * d * 0.3, y + (w.rng.float() - 0.5) * d * 0.3);
+  }
+}
+
+function investigate(w, e, x, y) {
+  e.state = 'search';
+  e.seen = { x, y };
+  e.lostT = 0;
+  e.thereT = 0;
+  e.path = null;
+  e.pathT = 0;
+}
+
+function alert(w, e, at) {
+  if (e.state === 'fight') return;
+  e.state = 'fight';
+  e.seen = { ...at };
+  e.lostT = 0;
+  e.path = null;
+  e.pathT = 0;
+  e.reactT = w.rng.range(...SCAV.react) * NPC_SKILL.normal.react;
+  e.burst = 0;
+}
+
+// 看不看得到玩家：0 看不到、1 只看得到頭、2 看得到身體
+export function seesPlayer(w, e) {
+  const p = w.player;
+  if (p.dead) return 0;
+  const dx = p.x - e.x;
+  const dy = p.y - e.y;
+  const d = Math.hypot(dx, dy);
+  if (d > SCAV.sight) return 0;
+  const cone = e.state === 'fight' ? 200 : SCAV.coneDeg;
+  if (d > SCAV.near && Math.abs(wrap(Math.atan2(dy, dx) - e.yaw)) > (cone * RAD) / 2) return 0;
+  const eye = eyeOf(e);
+  const H = p.crouching ? BODY.crouch : BODY.stand;
+  if (canSee(w, eye, { x: p.x, y: p.y, z: H.top * 0.7 })) return 2;
+  return canSee(w, eye, { x: p.x, y: p.y, z: H.head }) ? 1 : 0;
+}
+
+function turnTo(e, a, rate = NPC.turnRate) {
+  const d = wrap(a - e.yaw);
+  e.yaw = wrap(e.yaw + clamp(d, -rate * DT, rate * DT));
+  return Math.abs(d);
+}
+
+function walk(w, e, dx, dy, speed) {
+  const l = Math.hypot(dx, dy) || 1;
+  const x = e.x;
+  const y = e.y;
+  const g = ground(w.map, e);
+  // 門關著就打開
+  const fx = Math.floor(e.x + (dx / l) * 0.8);
+  const fy = Math.floor(e.y + (dy / l) * 0.8);
+  if (w.map.getBlock(fx, fy) === B.DOOR) setDoor(w, fx, fy, true);
+  const s = speed * g.speed * DT;
+  moveCircle(w.map, e, (dx / l) * s, (dy / l) * s, e.radius);
+  const m = Math.hypot(e.x - x, e.y - y);
+  e.speed = m / DT;
+  e.walk += m;
+  e.step += m;
+  if (e.step > NOISE.stride) {
+    e.step = 0;
+    w.events.push({ type: 'step', x: e.x, y: e.y, floor: w.map.getFloor(Math.floor(e.x), Math.floor(e.y)), vol: 0.6 });
+  }
+  return m;
+}
+
+// 照尋路走過去，到了回傳 true
+function goTo(w, e, x, y, speed) {
+  e.pathT -= DT;
+  if (!e.path || e.pathT <= 0) {
+    if (w.pathBudget <= 0) return false; // 一步最多幾個人重新找路
+    w.pathBudget--;
+    e.path = findPath(w.map, Math.floor(e.x), Math.floor(e.y), Math.floor(x), Math.floor(y), 6000) ?? [];
+    e.pathT = 2 + w.rng.float();
+  }
+  while (e.path.length > 1 && walkableLine(w.map, e.x, e.y, e.path[1][0], e.path[1][1], e.radius)) e.path.shift();
+  if (e.path.length === 0) return true;
+  const [tx, ty] = e.path[0];
+  const dx = tx - e.x;
+  const dy = ty - e.y;
+  if (Math.hypot(dx, dy) < 0.3) {
+    e.path.shift();
+    return e.path.length === 0;
+  }
+  if (e.state !== 'fight') turnTo(e, Math.atan2(dy, dx));
+  if (walk(w, e, dx, dy, speed) < speed * DT * 0.1) e.pathT = Math.min(e.pathT, 0.3); // 卡住就早點重找
+  return false;
+}
+
+function updateScav(w, e) {
+  e.px = e.x;
+  e.py = e.y;
+  e.speed = 0;
+  if (e.dead) {
+    e.deadT += DT;
+    return;
+  }
+  e.flinch = Math.max(0, e.flinch - DT);
+  e.fireCd = Math.max(0, e.fireCd - DT);
+  if (e.reloadT > 0) {
+    e.reloadT -= DT;
+    if (e.reloadT <= 0) e.gun.mag = WEAPONS[e.gun.id].mag;
+  }
+  const p = w.player;
+  const d = Math.hypot(p.x - e.x, p.y - e.y);
+  if (e.state === 'idle' && d > SCAV.sleep) return;
+  e.ai = (e.ai + 1) % 6; // 看人比較花時間：每 0.1 秒看一次
+  if (e.ai === 0) e.sees = seesPlayer(w, e);
+  if (p.dead && e.state === 'fight') {
+    e.state = 'idle';
+    e.sees = 0;
+  }
+  if (e.sees && e.state !== 'fight') {
+    alert(w, e, p);
+    w.events.push({ type: 'spot', id: e.id, x: e.x, y: e.y });
+    // 大喊：附近的同伴一起過來
+    for (const q of w.enemies) if (q !== e && !q.dead && q.state === 'idle' && Math.hypot(q.x - e.x, q.y - e.y) < NOISE.shout) investigate(w, q, p.x, p.y);
+  }
+  if (e.state === 'fight') fight(w, e, d);
+  else if (e.state === 'search') search(w, e);
+  else idle(w, e);
+}
+
+function idle(w, e) {
+  e.waitT -= DT;
+  if (e.guard) {
+    if (Math.hypot(e.x - e.home.x, e.y - e.home.y) > 1) goTo(w, e, e.home.x, e.home.y, NPC.speedWalk);
+    else turnTo(e, e.look + Math.sin(w.time * 0.5 + e.id) * 0.7, 1);
+    return;
+  }
+  if (e.waitT > 0) {
+    turnTo(e, e.look + Math.sin(w.time * 0.7 + e.id) * 0.6, 1.2);
+    return;
+  }
+  if (!e.goal) {
+    const a = w.rng.range(0, Math.PI * 2);
+    const r = w.rng.range(2, NPC.homeRadius);
+    const x = e.home.x + Math.cos(a) * r;
+    const y = e.home.y + Math.sin(a) * r;
+    if (w.map.isSolid(Math.floor(x), Math.floor(y))) return;
+    e.goal = { x, y, t: 8 };
+    e.path = null;
+  }
+  e.goal.t -= DT;
+  if (goTo(w, e, e.goal.x, e.goal.y, NPC.speedWalk) || e.goal.t <= 0) {
+    e.goal = null;
+    e.look = e.yaw;
+    e.waitT = w.rng.range(2, 6);
+  }
+}
+
+function search(w, e) {
+  e.lostT += DT;
+  const there = Math.hypot(e.seen.x - e.x, e.seen.y - e.y) < 1.5 || goTo(w, e, e.seen.x, e.seen.y, NPC.speedJog);
+  if (there) {
+    turnTo(e, e.yaw + 1.2, 1.6); // 到了：轉一圈看看
+    e.thereT += DT;
+  }
+  if (e.thereT < SCAV.forget * 0.6 && e.lostT < 30) return;
+  e.state = 'idle';
+  e.path = null;
+  e.goal = null;
+  e.look = e.yaw;
+  e.waitT = 1;
+  if (!e.guard) e.home = { x: e.x, y: e.y };
+}
+
+function fight(w, e, d) {
+  const p = w.player;
+  const def = WEAPONS[e.gun.id];
+  if (e.sees) {
+    e.seen = { x: p.x, y: p.y };
+    e.lostT = 0;
+  } else {
+    e.lostT += DT;
+    if (e.lostT > 1.2) return investigate(w, e, e.seen.x, e.seen.y);
+  }
+  const off = turnTo(e, Math.atan2(e.seen.y - e.y, e.seen.x - e.x), NPC.turnRate * 1.3);
+  // 走位：左右閃；太遠（霰彈、手槍）就靠近
+  const want = def.pellets > 1 ? 8 : 18;
+  e.strafeT -= DT;
+  if (e.strafeT <= 0) {
+    e.strafe = w.rng.pick([-1, 0, 1]);
+    e.strafeT = w.rng.range(0.5, 1.4);
+  }
+  if (d > want || !e.sees) goTo(w, e, e.seen.x, e.seen.y, NPC.speedWalk);
+  else if (e.strafe && !e.guard) walk(w, e, -Math.sin(e.yaw) * e.strafe, Math.cos(e.yaw) * e.strafe, NPC.speedWalk * 0.8);
+  if (e.reactT > 0) {
+    e.reactT -= DT;
+    return;
+  }
+  if (!e.sees || off > 0.25 || e.reloadT > 0 || e.fireCd > 0 || e.flinch > 0) return;
+  if (e.gun.mag <= 0) return startReload(w, e, e.gun);
+  // 瞄準點慢慢跟上：你橫著跑，子彈會落在你身後
+  const S = NPC_SKILL.normal;
+  const H = p.crouching ? BODY.crouch : BODY.stand;
+  const z = e.sees === 1 ? H.head : H.top * 0.75;
+  const lag = clamp(d / (S.track * 10), 0, 0.4);
+  const ax = p.x - p.vx * lag;
+  const ay = p.y - p.vy * lag;
+  const eye = eyeOf(e);
+  const yaw = Math.atan2(ay - e.y, ax - e.x);
+  const pitch = Math.atan2(z - eye.z, Math.hypot(ax - e.x, ay - e.y));
+  const err = (S.aimError + def.aimSpread) * 0.5 * RAD * SCAV.aimMul * w.tune.enemyAim;
+  shoot(w, e, e.gun.id, eye, yaw, pitch, err);
+  e.gun.mag--;
+  if (e.burst <= 0) e.burst = w.rng.int(...SCAV.burst);
+  e.burst--;
+  e.fireCd = e.burst > 0 ? Math.max(60 / def.rpm, def.auto ? 0 : 0.28) : w.rng.range(...SCAV.pause);
+}
+
+// 附近的地名（畫面上方）
+const NAMES = { house: '民宅', cabin: '小屋', shed: '工具間', ruin: '廢墟', visitor: '遊客中心', station: '林場車站', busstop: '巴士站', freightcar: '貨車廂' };
+export function placeName(w) {
+  let best = 22;
+  let name = '';
+  for (const l of w.landmarks) {
+    const n = l.raw ? NAMES[l.name] : l.name;
+    const d = Math.hypot(l.x - w.player.x, l.y - w.player.y);
+    if (n && d < best) {
+      best = d;
+      name = n;
+    }
+  }
+  return name;
+}

@@ -1,0 +1,97 @@
+// 第一人稱原型：數值都在這裡（地圖、槍、子彈的基本數值用遊戲本體 src/ 的，這裡只放第一人稱才需要的）
+// 1 格 = 1 公尺。高度的單位也是公尺（0 = 地面）
+import { B } from '../../src/sim/tiles.js';
+
+export const DT = 1 / 60;
+export const WALL_H = 2.8; // 牆頂＝天花板
+export const DOOR_H = 2.1;
+export const TREE_H = 7;
+
+// 每一種地物的高度。parts：[從多高, 到多高, 擋子彈, 擋視線]；r：圓的（樹、岩石），沒寫就是整格
+// 畫面（fgeo.js）和子彈、視線都讀這張表，看到的高度和打得到的高度才會一致
+const box = (h, bullet = true, sight = true) => ({ parts: [[0, h, bullet, sight]] });
+export const SOLIDS = {
+  [B.WALL]: box(WALL_H),
+  [B.WINDOW]: { parts: [[0, 1, true, true], [2, WALL_H, true, true]] }, // 中間是玻璃：看得穿、打得穿
+  [B.DOOR]: { parts: [[0, DOOR_H, false, true], [DOOR_H, WALL_H, true, true]] }, // 門板和原版一樣擋不住子彈
+  [B.DOOR_OPEN]: { parts: [[DOOR_H, WALL_H, true, true]] },
+  [B.LOCKED]: box(WALL_H),
+  [B.TREE]: { r: 0.3, parts: [[0, TREE_H, true, true]] },
+  [B.BUSH]: box(1.3, false, true),
+  [B.ROCK]: { r: 0.42, parts: [[0, 1.15, true, true]] },
+  [B.FENCE]: box(1.2, false, false),
+  [B.CRATE]: box(1),
+  [B.CABINET]: box(1.9, false, true),
+  [B.MEDBOX]: box(1.5, false, true),
+  [B.GUNBOX]: box(0.7),
+  [B.SAFE]: box(0.95),
+  [B.GENERATOR]: box(1.3),
+  [B.STASH]: box(0.3, false, false),
+  [B.BARRIER]: box(0.95),
+  [B.BARRIER_DMG]: box(0.95),
+  [B.WRECK]: box(1.5),
+  [B.RELOADER]: box(1),
+  [B.CAVE]: box(WALL_H),
+};
+
+// 身體的判定區：頭是一顆球、身體是一根圓柱
+export const BODY = {
+  r: 0.27,
+  stand: { eye: 1.62, top: 1.46, head: 1.62 }, // top：身體（肩膀）到多高；head：頭的中心
+  crouch: { eye: 1.05, top: 0.92, head: 1.06 },
+  headR: 0.16,
+};
+
+export const TUNE = {
+  sens: 1, // 滑鼠靈敏度
+  fov: 80, // 視角（左右）
+  view: 80, // 看得到幾公尺（霧）
+  headMul: 1, // 爆頭傷害再乘多少（1 = 和原版一樣：多數槍 2 倍，狙擊槍 2.5 倍）
+  recoil: 1, // 後座力（畫面往上跳）
+  enemyAim: 1, // 敵人的準度誤差倍率（越大越不準）
+};
+// [最小, 最大, 一格, 名稱]
+export const TUNE_INFO = {
+  sens: [0.2, 3, 0.1, '滑鼠靈敏度'],
+  fov: [60, 110, 5, '視角（度）'],
+  view: [40, 140, 10, '看多遠（公尺）'],
+  headMul: [0.5, 3, 0.25, '爆頭傷害倍率'],
+  recoil: [0, 2, 0.1, '後座力'],
+  enemyAim: [0.5, 3, 0.1, '敵人的誤差'],
+};
+
+export const GUNPLAY = {
+  // 散佈（原版是給俯視用的，第一人稱要準很多，「瞄到頭就爆頭」才成立）
+  hip: 0.55, aim: 0.2, pellet: 0.6, bloom: 0.25, move: 0.6,
+  speedMul: 4, // 子彈速度（原版一秒 45～120 格，第一人稱看起來太慢）
+  rangeMul: 1.8, // 射程（原版的畫面看不到那麼遠）
+  kick: 0.42, // 每一點 recoil 讓畫面往上跳幾度
+  kickBack: 6, // 跳上去之後回來多快
+  // 爆頭改成瞄準之後，稀有的槍原本「比較容易爆頭」沒有了：換成後座力比較小
+  rarityKick: { common: 1, uncommon: 0.92, rare: 0.84, epic: 0.76, legendary: 0.68 },
+  bloomDecay: 9,
+  zoom: { pistol: 1.25, smg: 1.3, shotgun: 1.2, rifle: 1.6, sniper: 4 },
+  aimTime: 0.16,
+};
+
+export const LOADOUT = ['pistol_service', 'rifle_ar', 'shotgun_pump', 'sniper_bolt'];
+
+export const PLAYER_FP = {
+  reach: 2.3, // 開門
+  regenDelay: 6, regen: 14, // 原型還沒有醫療品：6 秒沒受傷就自己回血
+};
+
+// 敵人：先只有拾荒者
+export const SCAV = {
+  guns: [['pistol_old', 4], ['smg_worn', 2], ['rifle_carbine', 2], ['shotgun_double', 2]],
+  sight: 32, coneDeg: 120, near: 2.5,
+  dmg: 0.6, // 打你的傷害倍率（原型沒有防彈衣可以穿）
+  aimMul: 0.5, // 瞄準誤差（原版的誤差加上高低之後，8 公尺站著不動都打不太到人）
+  headChance: 0.05, // 敵人打你照樣是機率爆頭，不看打到哪裡（不然準的敵人會一直爆你的頭）
+  react: [0.45, 0.9],
+  burst: [2, 4], pause: [0.7, 1.4],
+  sleep: 70, // 比這個遠、又沒事的敵人不用算
+  forget: 9, // 看不到你之後還會找幾秒
+};
+
+export const SPAWN_FIGHT = { id: 'V', name: '村莊外圍（馬上有敵人）', x: 148, y: 130 };

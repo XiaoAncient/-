@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第一人稱原型</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="fps.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="scope" hidden></div>
+<div id="hurt"></div>
+<div id="hud">
+  <div id="compass"></div>
+  <div id="place"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="mark"></div>
+  <div id="arrow" hidden></div>
+  <div id="feed"></div>
+  <div id="hint"></div>
+  <div id="life"><span id="hp"></span><div class="bar"><i id="hpbar"></i></div><div class="bar thin"><i id="stbar"></i></div></div>
+  <div id="ammo"><span id="gun"></span><strong id="mag"></strong><span id="slots"></span></div>
+  <div id="fps"></div>
+</div>
+<div id="menu">
+  <div class="panel">
+    <h1>第一人稱原型 <small>霧嵐林場・單人</small></h1>
+    <p id="msg">瞄到頭就是爆頭。只有拾荒者；彈匣用不完，6 秒沒受傷會自己回血。</p>
+    <div class="row"><label for="spawn">從哪裡開始</label><select id="spawn"></select></div>
+    <button id="go">開始</button>
+    <button id="again" hidden>重新開始</button>
+    <section><h2>調整</h2><div id="tune"></div><button id="copy" class="small">複製數字</button></section>
+    <section class="keys">
+      <h2>操作</h2>
+      <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走　<kbd>Shift</kbd> 跑　<kbd>C</kbd> 蹲　滑鼠 看　左鍵 開槍　右鍵 瞄準<br>
+      <kbd>1</kbd>～<kbd>4</kbd>、滾輪 換槍　<kbd>R</kbd> 換彈　<kbd>E</kbd> 開關門　<kbd>Esc</kbd> 暫停</p>
+    </section>
+  </div>
+</div>
+<script type="module" src="fps/main.js"></script>
+</body>
+</html>
