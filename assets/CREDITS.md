@@ -75,6 +75,6 @@
 | `g_crate` | 軍用木箱的貼圖 | https://polyhaven.com/a/old_military_crate |
 | `cloth`、`camo`、`camo2` | 衣服（布紋是素材，顏色和迷彩花紋是程式畫的） | https://polyhaven.com/a/rough_linen |
 | `gunmetal`、`polymer`、`skin` | 槍的金屬和塑膠、皮膚 | 程式畫的 |
-| `models.bin` | 手槍、狙擊槍、軍用木箱的 3D 模型（合成一個檔案） | https://polyhaven.com/a/service_pistol、https://polyhaven.com/a/bolt_action_rifle_7_62、https://polyhaven.com/a/old_military_crate |
+| `models.json` | 手槍、狙擊槍、軍用木箱的 3D 模型（合成一個檔案） | https://polyhaven.com/a/service_pistol、https://polyhaven.com/a/bolt_action_rifle_7_62、https://polyhaven.com/a/old_military_crate |
 
 步槍、霰彈槍、衝鋒槍、士兵、房子、車子都是程式做的模型。

@@ -1,5 +1,5 @@
 // 槍和手的模型（純計算）。原點在握把上面，x 右、y 上、z 往槍口
-// 手槍、狙擊槍是下載的模型（assets/fps/models.bin），步槍、衝鋒槍、霰彈槍、狙擊鏡、手套自己做
+// 手槍、狙擊槍是下載的模型（assets/fps/models.json），步槍、衝鋒槍、霰彈槍、狙擊鏡、手套自己做
 import { Geo, GUNTEX, ring, flatRing } from './fshape.js';
 import { copy } from './fplants.js';
 

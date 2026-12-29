@@ -131,7 +131,7 @@ export class View {
     this.tex = { mats: this.pack(MATS, assets, 512), leaf: this.pack(LEAVES, assets, 512, true), guns: this.pack(GUNTEX, assets, 1024) };
     this.noise = this.flatTex(noiseImage(), 256, 256, true);
     this.empty = gl.createVertexArray();
-    const models = assets['models.bin'] ? readModels(assets['models.bin']) : null;
+    const models = assets['models.json'] ? readModels(assets['models.json']) : null;
     const one0 = (fn) => {
       const g = new Geo(64);
       fn(g);

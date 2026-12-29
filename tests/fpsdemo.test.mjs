@@ -14,7 +14,7 @@ import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
 import { buildGuns, fist } from '../demo/fps/fguns.js';
 import { buildOutfit, OUTFIT_COUNT } from '../demo/fps/fsoldier.js';
-import { files, readModels } from '../demo/fps/fassets.js';
+import { files, readModels, unpack } from '../demo/fps/fassets.js';
 import { Parts, cyclePose, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, drawScav } from '../demo/fps/fbody.js';
 import { viewProj } from '../demo/fps/fdraw.js';
@@ -213,10 +213,7 @@ function checkGeo(g, name, layers) {
   return { lo, hi };
 }
 const ART = new URL('../assets/fps/', import.meta.url);
-const models = () => {
-  const b = fs.readFileSync(new URL('models.bin', ART));
-  return readModels(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
-};
+const models = () => readModels(unpack(JSON.parse(fs.readFileSync(new URL('models.json', ART), 'utf8'))));
 
 test('第一人稱：地圖的模型頂點都正常、貼圖編號對得到、不會跑出那一塊太遠', () => {
   const w = createWorld(7331);
@@ -244,6 +241,7 @@ test('第一人稱：美術素材都在、都不是空的、出處有寫、伺�
   const serve = fs.readFileSync(new URL('../tools/serve.mjs', import.meta.url), 'utf8');
   for (const f of list) {
     assert.ok(fs.statSync(new URL(f, ART)).size > 500, f);
+    assert.match(f, /\.(webp|jpg|json)$/, `${f}：公開連結的人拿不到這種檔案`);
     assert.ok(credits.includes(`\`${f.replace(/_[cn]\.(webp|jpg)$/, '')}\``), `${f} 沒有寫在 CREDITS.md`);
     assert.ok(serve.includes(`'${path.extname(f)}':`), `serve.mjs 不認得 ${f}`);
   }

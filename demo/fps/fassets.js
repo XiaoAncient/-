@@ -1,15 +1,18 @@
-// 載入美術素材：貼圖（assets/fps/*_c.webp 顏色、*_n.jpg 起伏和粗糙度）、槍和木箱的模型（models.bin）
+// 載入美術素材：貼圖（assets/fps/*_c.webp 顏色、*_n.jpg 起伏和粗糙度）、槍和木箱的模型（models.json）
 import { MATS, LEAVES, GUNTEX, Geo, IDENT } from './fshape.js';
 
 const DIR = '../../assets/fps/';
-export const files = () => [...MATS, ...LEAVES, ...GUNTEX].flatMap((n) => [`${n}_c.webp`, `${n}_n.jpg`]).concat('models.bin');
+export const files = () => [...MATS, ...LEAVES, ...GUNTEX].flatMap((n) => [`${n}_c.webp`, `${n}_n.jpg`]).concat('models.json');
+
+// 模型存成文字（base64）：放到網頁上分享的時候，.bin 這種檔案公開連結的人拿不到
+export const unpack = (j) => Uint8Array.from(atob(j.data), (c) => c.charCodeAt(0)).buffer;
 
 async function get(f, tries = 3) {
   for (let i = 1; ; i++) {
     try {
       const r = await fetch(new URL(DIR + f, import.meta.url));
       if (!r.ok) throw new Error(`${f}：${r.status}`);
-      return f.endsWith('.bin') ? await r.arrayBuffer() : await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      return f.endsWith('.json') ? unpack(await r.json()) : await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     } catch (err) {
       if (i >= tries) throw err;
       await new Promise((ok) => setTimeout(ok, 400 * i));
@@ -28,7 +31,7 @@ export async function loadAll(on = () => {}) {
   return out;
 }
 
-// models.bin → { 名字: Geo }。mat 是 GUNTEX 裡的第幾張
+// models.json → { 名字: Geo }。mat 是 GUNTEX 裡的第幾張
 export function readModels(buf) {
   const size = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, size)));
