@@ -29,7 +29,7 @@ export class Sfx {
   load(name) {
     if (!this.ctx || name in this.buf || !SFX_FILES[name]) return this.buf[name];
     this.buf[name] = null;
-    fetch(`/${SFX_FILES[name]}`).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b)).then((b) => (this.buf[name] = b)).catch(() => {}); // 載不到就沒有聲音，不影響玩
+    fetch(new URL(`../../${SFX_FILES[name]}`, import.meta.url)).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b)).then((b) => (this.buf[name] = b)).catch(() => {}); // 載不到就沒有聲音，不影響玩
     return null;
   }
 

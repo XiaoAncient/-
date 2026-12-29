@@ -54,6 +54,9 @@ let fpsT = 0;
 const keys = new Set();
 const once = { fire: false, crouch: false, use: false, reload: false, slot: -1 };
 let buttons = 0;
+let lockFails = 0;
+let free = false; // 沒辦法鎖滑鼠時的玩法
+let edge = 0; // 滑鼠在畫面左邊（-1）、右邊（1）的邊緣
 
 for (const s of spawns) $('spawn').add(new Option(s.name, s.id));
 if (q.has('spawn')) $('spawn').value = q.get('spawn');
@@ -113,6 +116,7 @@ $('copy').addEventListener('click', async () => {
 function menu(on, msg = '') {
   playing = !on;
   $('menu').hidden = !on;
+  document.body.style.cursor = on ? '' : 'none';
   if (msg) $('msg').textContent = msg;
   $('go').hidden = Boolean(w?.player.dead);
   $('go').textContent = w ? '繼續' : '開始';
@@ -126,10 +130,18 @@ function start(fresh) {
   sfx.preload([...LOADOUT, ...SCAV.guns.map((g) => g[0])]);
   if (fresh || !w) newGame();
   // 滑鼠鎖定成功才開始（見 pointerlockchange）。剛按 Esc 馬上再鎖，瀏覽器會拒絕：再按一次就好
-  const no = () => ($('msg').textContent = '瀏覽器還沒讓滑鼠鎖定，等一秒再按一次。');
+  const no = () => {
+    if (document.pointerLockElement === cv) return;
+    if (++lockFails < 2) $('msg').textContent = '瀏覽器還沒讓滑鼠鎖定，等一秒再按一次。';
+    else {
+      free = true; // 有些網頁的框不給鎖：不鎖也能玩，滑鼠移到畫面邊邊會繼續轉
+      menu(false);
+    }
+  };
   try {
     const r = cv.requestPointerLock();
     if (r?.catch) r.catch(no);
+    else if (!r && !('onpointerlockerror' in document)) no();
   } catch {
     no();
   }
@@ -137,14 +149,18 @@ function start(fresh) {
 $('go').addEventListener('click', () => start(false));
 $('again').addEventListener('click', () => start(true));
 document.addEventListener('pointerlockchange', () => {
-  if (document.pointerLockElement === cv) menu(false);
-  else if (!AUTO && !w?.player.dead) menu(true, '暫停中。');
+  if (document.pointerLockElement === cv) {
+    lockFails = 0;
+    free = false;
+    menu(false);
+  } else if (!AUTO && !w?.player.dead) menu(true, '暫停中。');
 });
 
 // ---------- 輸入 ----------
 
 addEventListener('keydown', (e) => {
   if (!playing || e.repeat) return;
+  if (free && e.code === 'Escape') return menu(true, '暫停中。');
   if (/^(Key[A-Z]|Digit\d|Space|Tab|Shift)/.test(e.code) && !e.ctrlKey) e.preventDefault();
   keys.add(e.code);
   if (e.code === 'KeyC') once.crouch = true;
@@ -160,7 +176,8 @@ addEventListener('blur', () => {
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => {
-  if (!playing || document.pointerLockElement !== cv || w.player.dead) return;
+  if (!playing || (!free && document.pointerLockElement !== cv) || w.player.dead) return;
+  edge = !free ? 0 : e.clientX < innerWidth * 0.04 ? -1 : e.clientX > innerWidth * 0.96 ? 1 : 0;
   const zoom = Math.tan((nowFov() * Math.PI) / 360) / Math.tan((tune.fov * Math.PI) / 360); // 放大的時候轉慢一點
   const k = 0.0022 * tune.sens * zoom;
   yaw += e.movementX * k;
@@ -214,6 +231,7 @@ function onEvent(e) {
     noticeT = 1.6;
   } else if (e.type === 'lose') setTimeout(() => {
     if (!w.player.dead) return;
+    free = false;
     document.exitPointerLock?.();
     menu(true, `你倒下了。撐了 ${Math.floor(w.time / 60)} 分 ${Math.floor(w.time % 60)} 秒，打倒 ${w.kills} 個（爆頭 ${w.heads}），開 ${w.shots} 槍。`);
   }, 1500);
@@ -280,6 +298,7 @@ function frame(now) {
   const p = w.player;
   if (playing) {
     acc += dt;
+    if (free && edge && !p.dead) yaw += edge * 2.2 * dt;
     while (acc >= DT) {
       acc -= DT;
       if (w.time >= autoEnd) break;

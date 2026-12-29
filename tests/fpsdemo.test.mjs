@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build, STUBS } from '../tools/webdemo.mjs';
 import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee } from '../demo/fps/fray.js';
 import { SOLIDS, BODY, WALL_H, TUNE, SCAV } from '../demo/fps/fdata.js';
@@ -217,4 +222,29 @@ test('第一人稱：調整的數字會用到（爆頭倍率）', () => {
   e.hp = 1e9;
   hitBody(w, { by: 0, gun: 'rifle_ar', d: EAST, gone: 5, x: e.x, y: e.y, z: 1.62 }, e, true);
   assert.equal(w.events.find((v) => v.type === 'hit').dmg, WEAPONS.rifle_ar.damage * 2 * 3);
+});
+
+test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和遊戲一模一樣', async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'webfps-'));
+  try {
+    fs.writeFileSync(path.join(out, 'package.json'), '{"type":"module"}');
+    const list = build(out);
+    // 其他模式、同事的資料不能放到網頁上
+    for (const f of list) assert.ok(!/train|heist|zombie|overtime|faces|players|voices|raid_/.test(f) || STUBS.includes(f), f);
+    for (const f of list) if (f.endsWith('.js')) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /wang|同事/i, f);
+    for (const f of STUBS) if (list.includes(f)) assert.ok(fs.statSync(path.join(out, f)).size < 1000, f);
+    const web = await import(pathToFileURL(path.join(out, 'demo/fps/fsim.js')));
+    for (const seed of [7331, 5]) {
+      const a = createWorld(seed);
+      const b = web.createWorld(seed);
+      assert.deepEqual(b.map.block, a.map.block);
+      assert.deepEqual(b.map.floor, a.map.floor);
+      assert.equal(b.enemies.length, a.enemies.length);
+    }
+    // 網頁裡不能有從最上層開始的路徑（放到網頁上會找不到）
+    for (const f of ['index.html', 'demo/fps.css', 'demo/fps/faudio.js']) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /(url\(|src="|href="|fetch\(['"`])\//, f);
+    for (const m of fs.readFileSync(path.join(out, 'index.html'), 'utf8').matchAll(/(?:src|href)="(?!data:)([^"]+)"/g)) assert.ok(fs.existsSync(path.join(out, m[1])), m[1]);
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
 });

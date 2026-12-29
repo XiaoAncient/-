@@ -1,4 +1,4 @@
-@font-face { font-family: Cubic; src: url(/assets/fonts/Cubic_11.woff2) format('woff2'); }
+@font-face { font-family: Cubic; src: url(../assets/fonts/Cubic_11.woff2) format('woff2'); }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; background: #0c0f10; color: #e9e6da; font: 16px/1.5 Cubic, sans-serif; }
@@ -33,7 +33,7 @@ html, body { height: 100%; overflow: hidden; background: #0c0f10; color: #e9e6da
 #hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 160px 40px #8c1408; }
 #scope { position: fixed; inset: 0; pointer-events: none;
   background: linear-gradient(#000, #000) center / 1px 84vh no-repeat, linear-gradient(#000, #000) center / 84vh 1px no-repeat, radial-gradient(circle at center, transparent 41.5vh, #000 42vh); }
-#menu { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto; padding: 16px; background: #0a0d0ecc; }
+#menu { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow: auto; padding: 16px; background: #0a0d0ecc; }
 .panel { width: min(560px, 100%); background: #171c1cf2; border: 1px solid #3a4442; padding: 22px 26px; }
 h1 { font-size: 26px; font-weight: normal; }
 h1 small { font-size: 15px; color: #9fa99c; }
@@ -44,6 +44,7 @@ h2 { font-size: 16px; font-weight: normal; color: #b8c39a; margin: 16px 0 6px; }
 .row input { flex: 1; accent-color: #a9b978; }
 .row output { width: 48px; text-align: right; }
 select, button { font: inherit; color: inherit; background: #2a3230; border: 1px solid #4a5653; padding: 6px 12px; }
+select, .row input { min-width: 0; }
 select { flex: 1; }
 button { cursor: pointer; margin: 10px 8px 0 0; }
 button:hover, button:focus-visible, select:focus-visible { background: #3a4643; outline: 1px solid #a9b978; }
@@ -51,3 +52,5 @@ button:hover, button:focus-visible, select:focus-visible { background: #3a4643; 
 .small { font-size: 13px; }
 kbd { font: inherit; font-size: 13px; background: #2a3230; border: 1px solid #4a5653; padding: 0 6px; margin-right: 2px; }
 .keys p { color: #c3c8ba; line-height: 2; font-size: 14px; }
+#touch { color: #ffc27a; margin-bottom: 10px; }
+@media (hover: hover) and (pointer: fine) { #touch { display: none; } }
