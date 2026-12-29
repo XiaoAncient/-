@@ -1,6 +1,7 @@
 // 第一人稱原型：數值都在這裡（地圖、槍、子彈的基本數值用遊戲本體 src/ 的，這裡只放第一人稱才需要的）
 // 1 格 = 1 公尺。高度的單位也是公尺（0 = 地面）
 import { B } from '../../src/sim/tiles.js';
+import { LIGHT, NPC, VISION } from '../../src/config.js';
 
 export const DT = 1 / 60;
 export const WALL_H = 2.8; // 牆頂＝天花板
@@ -45,6 +46,16 @@ export const BODY = {
   lying: [0.35, 0.7, 1.05, 1.4], lyingR: 0.2, lyingZ: 0.18,
 };
 
+// 夜晚，照原版的視野規則（src/config.js 的 VISION、LIGHT）：自己的燈照多遠、多寬，瞄準的時候比較窄、比較遠
+export const NIGHT = {
+  range: VISION.range, cone: VISION.coneDeg, aimRange: VISION.aimRange, aimCone: VISION.aimConeDeg,
+  scope: 1.3, // 狙擊鏡：再遠一點（和原版的狙擊鏡一樣）
+  keep: [0.92, LIGHT.edgeKeep], // 六成遠、最遠的地方剩多亮
+  fade: 1.45, // 超過之後，到幾倍遠完全照不到
+  soft: 14, edge: 0.12, // 光圈邊緣幾度變暗、外面剩多亮
+  flash: 0.05, // 槍口火光照亮旁邊幾秒
+};
+
 export const TUNE = {
   sens: 1, // 滑鼠靈敏度
   fov: 80, // 視角（左右）
@@ -52,6 +63,7 @@ export const TUNE = {
   headMul: 1, // 爆頭傷害再乘多少（1 = 和原版一樣：多數槍 2 倍，狙擊槍 2.5 倍）
   recoil: 1, // 後座力（畫面往上跳）
   enemyAim: 1, // 敵人的準度誤差倍率（越大越不準）
+  bright: 1, // 畫面多亮（每台螢幕不一樣）
 };
 // [最小, 最大, 一格, 名稱]
 export const TUNE_INFO = {
@@ -61,7 +73,11 @@ export const TUNE_INFO = {
   headMul: [0.5, 3, 0.25, '爆頭傷害倍率'],
   recoil: [0, 2, 0.1, '後座力'],
   enemyAim: [0.5, 3, 0.1, '敵人的誤差'],
+  bright: [0.5, 2.5, 0.1, '亮度'],
 };
+
+// 滑鼠：擋掉瀏覽器偶爾送來的假移動量（fmouse.js）。most：一筆超過視窗的幾成；big：多大才算可疑（點）；moving：每毫秒幾點算在移動；burst：突然快幾倍；memory：看最近幾毫秒
+export const MOUSE = { most: 0.5, big: 70, moving: 0.6, burst: 8, memory: 40 };
 
 // 畫質。scale：畫面解析度的倍率、msaa：邊緣平滑、shadow：影子貼圖的大小和幾層、rays：光束（0 不做）、near：多近的樹畫細的、grass：草長到幾公尺外
 export const QUALITY = {
@@ -143,7 +159,7 @@ export const PLAYER_FP = {
 // 敵人：先只有拾荒者
 export const SCAV = {
   guns: [['pistol_old', 4], ['smg_worn', 2], ['rifle_carbine', 2], ['shotgun_double', 2]],
-  sight: 32, coneDeg: 120, near: 2.5,
+  sight: NPC.visionRange, coneDeg: 120, near: 2.5, // 和原版一樣：敵人在黑暗裡看不到比你更遠
   dmg: 0.6, // 打你的傷害倍率（原型沒有防彈衣可以穿）
   aimMul: 0.5, // 瞄準誤差（原版的誤差加上高低之後，8 公尺站著不動都打不太到人）
   headChance: 0.05, // 敵人打你照樣是機率爆頭，不看打到哪裡（不然準的敵人會一直爆你的頭）

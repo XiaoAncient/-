@@ -6,21 +6,25 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, STUBS } from '../tools/webdemo.mjs';
+import { MouseFilter } from '../demo/fps/fmouse.js';
+import { HOLDS, buildHand, drawHand } from '../demo/fps/fhand.js';
+import { LOOK } from '../demo/fps/fshader.js';
 import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf, partOf, goneOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, SCAV, RECOIL, RELOAD, LOADOUT, GORE, SMOKE, GUNPLAY, DT } from '../demo/fps/fdata.js';
+import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, SCAV, RECOIL, RELOAD, LOADOUT, GORE, SMOKE, GUNPLAY, DT, NIGHT } from '../demo/fps/fdata.js';
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
 import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
 import { buildGuns, fist } from '../demo/fps/fguns.js';
 import { buildGore, buildOutfit, OUTFIT_COUNT } from '../demo/fps/fsoldier.js';
 import { files, readModels, unpack } from '../demo/fps/fassets.js';
-import { Parts, cyclePose, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
+import { Parts, cyclePose, drawViewGun, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, animate, drawScav, glide, livePose, newAnim } from '../demo/fps/fbody.js';
 import { muzzleSmoke, severed, splash, stepGib } from '../demo/fps/fgore.js';
 import { viewProj } from '../demo/fps/fdraw.js';
 import { B, F, SOLID } from '../src/sim/tiles.js';
 import { WEAPONS } from '../src/data/items.js';
+import { NPC, VISION } from '../src/config.js';
 
 // 第一人稱原型（demo/fps.html）：有高度的射線、瞄到頭才爆頭、敵人、地圖的模型
 
@@ -384,7 +388,7 @@ test('第一人稱：趴著，胸口高度的子彈飛過去；沙包後面完�
 });
 
 test('第一人稱：趴著比較難被發現（還沒發現你的敵人）', () => {
-  const { w, p, e } = arena(25);
+  const { w, p, e } = arena(13);
   e.yaw = Math.PI;
   assert.ok(seesPlayer(w, e) > 0);
   p.prone = true;
@@ -825,4 +829,93 @@ test('第一人稱：蹲下、站起來、探頭、換槍都是慢慢加速、�
   assert.ok(p.eye < 0.4);
   assert.ok(p.was && 'aim' in p.was && 'kick' in p.was);
   assert.ok(GUNPLAY.switchTime > 0.3 && GUNPLAY.switchTime < 0.6);
+});
+
+test('第一人稱：瀏覽器送來的假移動量不會讓視角亂跳，真的甩很快還是轉得動', () => {
+  const W = 1920;
+  const H = 1080;
+  // 往右甩，中間插一筆假的
+  const play = (list) => {
+    const m = new MouseFilter();
+    return list.map(([dx, dy, t]) => m.take(dx, dy, t, W, H));
+  };
+  const sweep = (bad) => Array.from({ length: 40 }, (_, i) => (i === 20 ? [...bad, i * 8] : [30 + (i % 3), 2, i * 8]));
+  for (const bad of [[-900, 0], [1100, 3], [-300, 40], [12, -700], [-120, 0]]) {
+    const out = play(sweep(bad));
+    assert.deepEqual(out[20], [0, 0], `${bad}`);
+    out.forEach(([x], i) => i === 20 || assert.ok(x >= 30, `${bad} 之後第 ${i} 筆還是要轉`));
+  }
+  // 真的甩：從停住開始越來越快、再慢下來，然後往回甩，一點都不能少
+  const real = [];
+  for (let i = 0; i < 24; i++) real.push([Math.round(260 * Math.sin((i / 24) * Math.PI)), 5, i * 16]);
+  for (let i = 0; i < 24; i++) real.push([-Math.round(260 * Math.sin((i / 24) * Math.PI)), -5, (24 + i) * 16]);
+  assert.deepEqual(play(real), real.map(([x, y]) => [x, y]));
+  // 畫面很慢（一秒 10 格，一筆就很大）：最多少一筆，不會卡住
+  const slow = play(Array.from({ length: 10 }, (_, i) => [1000, 0, i * 100]));
+  assert.ok(slow.filter(([x]) => x === 0).length <= 1, JSON.stringify(slow));
+  // 剛鎖住滑鼠的第一筆不算
+  const m = new MouseFilter();
+  m.reset(1);
+  assert.deepEqual(m.take(500, 300, 0, W, H), [0, 0]);
+  assert.deepEqual(m.take(5, 3, 8, W, H), [5, 3]);
+});
+
+test('第一人稱：自己的兩隻手臂各從自己那一邊伸過來，手肘在畫面外，手指真的握著東西', () => {
+  const base = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, slide: 0, reload: null, feed: null, cycle: null };
+  const shots = [['', {}], ['瞄準', { aim: 1 }]];
+  for (let u = 0; u <= 1; u += 0.1) shots.push([`換彈 ${u.toFixed(1)}`, { reload: { u, empty: true } }], [`塞 ${u.toFixed(1)}`, { feed: { k: 1, u, first: false, lead: 0.3, on: true } }], [`拉 ${u.toFixed(1)}`, { cycle: u }]);
+  for (const id of LOADOUT) {
+    for (const [name, v] of shots) {
+      const out = new Parts();
+      drawViewGun(out, id, { ...base, ...v });
+      const arms = out.list.filter((q) => q[0] === 'sleeve').map((q) => q[1]);
+      const palms = out.list.filter((q) => q[0] === 'hand.palm').map((q) => q[1]);
+      assert.equal(arms.length, 2, id);
+      const elbow = arms.map((M) => M.o.map((q, i) => q - M.f[i] * 0.47));
+      assert.ok(elbow[0][0] > 0.15 && elbow[1][0] < -0.12, `${id} ${name} 右手肘 ${elbow[0]} 左手肘 ${elbow[1]}`);
+      for (const e of elbow) assert.ok(e[2] > -0.02 || e[1] < e[2] * 0.6, `${id} ${name} 手肘跑進畫面 ${e}`);
+      arms.forEach((M, i) => assert.ok(Math.hypot(...M.o.map((q, k) => q - palms[i].o[k])) < 0.01, `${id} ${name} 手和手臂要接著`));
+      // 手和手臂的角度：手腕彎不到 90 度
+      arms.forEach((M, i) => {
+        const l = Math.hypot(...M.f);
+        const c = M.f.reduce((t, q, k) => t + (q / l) * palms[i].f[k], 0);
+        assert.ok(c > 0.1, `${id} ${name} 第 ${i} 隻手腕折到 ${((Math.acos(c) * 180) / Math.PI).toFixed(0)} 度`);
+      });
+    }
+  }
+  // 每個手勢：最後握起來的手指都貼著東西，不會穿進去也不會懸空
+  for (const [k, h] of Object.entries(HOLDS)) {
+    if (k === 'open') continue;
+    assert.equal(h.v.length, 18);
+    const out = new Parts();
+    const H = { o: [0, 0, 0], r: h.r, u: h.u, f: h.f };
+    drawHand(out, H, h);
+    const R = { grip: 0.0175, wrist: 0.02, bolt: 0.009, fore: 0.026, cup: 0.034, mag: 0.021, hook: 0.01, slide: 0.015, shell: 0.0105 }[k];
+    const tips = out.list.filter((q) => q[0] === 'hand.f2').slice(1); // 食指不一定（扳機）
+    for (const [, M] of tips) {
+      const to = (a) => M.o.reduce((t, q, i) => t + q * a[i], 0);
+      const d = Math.hypot(to(h.r) - h.at[0], to(h.f) - h.at[1]) - R;
+      assert.ok(d > 0 && d < 0.034, `${k} 手指離東西 ${d.toFixed(3)}`);
+    }
+    for (const g of [h.r, h.u, h.f]) assert.ok(Math.abs(Math.hypot(...g) - 1) < 1e-6);
+  }
+  for (const g of Object.values(buildHand())) assert.ok(g.n > 100 && [...g.f.subarray(0, g.n * 8)].every(Number.isFinite));
+});
+
+test('第一人稱：晚上的燈照原版的視野規則；敵人看得到你的距離和原版一樣', () => {
+  assert.equal(NIGHT.range, VISION.range);
+  assert.equal(NIGHT.aimRange, VISION.aimRange);
+  assert.equal(NIGHT.cone, VISION.coneDeg);
+  assert.equal(SCAV.sight, NPC.visionRange);
+  assert.ok(SCAV.sight <= NIGHT.range, '敵人不能從你看不到的黑暗裡先看到你');
+  const lum = (v) => v[0] * 0.21 + v[1] * 0.72 + v[2] * 0.07;
+  // 原版視野外蓋 74% 的黑（螢幕上剩 26%，換成亮度大約 5%）：月光不能比燈亮太多
+  const moon = lum(LOOK.sunCol) * 0.32 + lum(LOOK.skyUp);
+  assert.ok(moon / lum(LOOK.lamp) < 0.1, `${moon / lum(LOOK.lamp)}`);
+  const { w, e } = arena(16);
+  e.yaw = Math.PI;
+  assert.ok(seesPlayer(w, e) > 0);
+  const far = arena(19);
+  far.e.yaw = Math.PI;
+  assert.equal(seesPlayer(far.w, far.e), 0);
 });

@@ -4,13 +4,14 @@ import { Geo, GUNTEX, LEAVES, MATS, STRIDE } from './fshape.js';
 import { SHADERS, SUN } from './fshader.js';
 import { PROPS, buildProps } from './fplants.js';
 import { buildGuns, fist, shellGeo, sleeve } from './fguns.js';
+import { buildHand } from './fhand.js';
 import { buildGore, buildOutfit } from './fsoldier.js';
 import { readModels } from './fassets.js';
 import { Parts, CAMERA, drawViewGun, gunModel, facing, joint, at } from './fmodel.js';
 import { animate, drawScav, newAnim } from './fbody.js';
 import { floorAt, groundStain, inside, muzzleSmoke, relative, severed, splash, stepGib } from './fgore.js';
 import { WEAPONS } from '../../src/data/items.js';
-import { GORE, GUNPLAY, MOVES, QUALITY } from './fdata.js';
+import { GORE, GUNPLAY, MOVES, NIGHT, QUALITY } from './fdata.js';
 
 const NEAR = 0.05;
 const GUN_DEPTH = 0.02; // 手上的槍用掉深度的前 2%，永遠在最前面，不會插進牆裡
@@ -152,8 +153,9 @@ export class View {
       fn(g);
       return [this.mesh(g, 'mats')];
     };
-    this.parts['hand.trigger'] = one((g) => fist(g, 0.02, true));
+    this.parts['hand.trigger'] = one((g) => fist(g, 0.02, true)); // 敵人的手
     this.parts['hand.grip'] = one((g) => fist(g, 0.02));
+    for (const [k, g] of Object.entries(buildHand())) this.parts[`hand.${k}`] = [this.mesh(g, 'mats')];
     this.parts.sleeve = one((g) => sleeve(g, 'camo', [1, 1, 0.95]));
     this.parts.shell = [this.mesh(shellGeo(), 'mats')];
     for (const [k, g] of Object.entries(buildGore())) this.parts[`gore.${k}`] = [this.mesh(g, 'mats')];
@@ -432,7 +434,7 @@ export class View {
         this.flash = 0.05;
         this.fired = true;
       }
-      else (this.flashes ??= []).push({ id: e.id, t: 0.05 });
+      else (this.flashes ??= []).push({ id: e.id, t: NIGHT.flash, at: Number.isFinite(e.x) ? [e.x, 1.4, e.y] : null });
     }
     if (this.bits.length > 400) this.bits.splice(0, this.bits.length - 400);
   }
@@ -828,7 +830,7 @@ export class View {
     this.bind(4, gl.TEXTURE_2D, this.floor);
     const shM = new Float32Array(48);
     this.sh.M.forEach((m, i) => shM.set(m, i * 16));
-    Object.assign(this.common, { shM, vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, mapSize: [w.map.w, w.map.h] });
+    Object.assign(this.common, this.night(v, eye, B), { shM, vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, mapSize: [w.map.w, w.map.h] });
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.ms ?? this.scene.fb);
     gl.viewport(0, 0, W, H);
@@ -893,6 +895,25 @@ export class View {
     this.post(v, farZ, p);
   }
 
+  // 自己的燈、槍口的火光
+  night(v, eye, B) {
+    const type = WEAPONS[v.gun]?.type;
+    const a = v.aim;
+    const cone = NIGHT.cone + (NIGHT.aimCone - NIGHT.cone) * a;
+    const range = NIGHT.range + (NIGHT.aimRange * (type === 'sniper' ? NIGHT.scope : 1) - NIGHT.range) * a;
+    const cos = (deg) => Math.cos((deg * Math.PI) / 180);
+    const pts = new Float32Array(12);
+    const put = (i, c, k) => pts.set([...c, k], i * 4);
+    if (this.flash > 0) put(0, eye.map((q, i) => q + B.f[i] * 1.1 + B.r[i] * 0.15), 1);
+    (this.flashes ?? []).slice(-2).forEach((f, i) => f.at && put(i + 1, f.at, 0.8));
+    return {
+      beam: [range, cos(cone / 2 + NIGHT.soft / 2), cos(Math.max(1, cone / 2 - NIGHT.soft / 2)), 1],
+      beamF: B.f,
+      beamO: eye.map((q, i) => q + B.r[i] * 0.22 + (i === 1 ? 0.2 : 0)), // 燈在右上方一點，東西才有立體感
+      pts,
+    };
+  }
+
   pass(name, target, vals) {
     const { gl, canvas } = this;
     gl.bindFramebuffer(gl.FRAMEBUFFER, target?.fb ?? null);
@@ -934,12 +955,12 @@ export class View {
       gl.disable(gl.BLEND);
     }
     // 眼睛適應：室內慢慢變亮
-    const want = 1 + (1 - this.lightAt(p)) * 1.25;
+    const want = 1 + (1 - this.lightAt(p)) * 0.12;
     this.expo += (want - this.expo) * (1 - Math.exp(-Math.max(v.dt, this.frame < 3 ? 9 : 0) * 1.6));
     this.bind(5, T, scene.color);
     this.bind(6, T, bloom.length ? bloom[0].tex : this.black);
     this.bind(7, T, rays ? rays[0].tex : this.black);
-    this.pass('final', null, { src: 5, bloom: 6, rays: 7, expo: this.expo * EXPOSURE, dead: p.dead ? 1 : 0, px: [1 / scene.W, 1 / scene.H] });
+    this.pass('final', null, { src: 5, bloom: 6, rays: 7, expo: this.expo * EXPOSURE * (v.bright ?? 1), dead: p.dead ? 1 : 0, px: [1 / scene.W, 1 / scene.H] });
   }
 
   // 站的地方看得到多少天空（室內暗）
@@ -1033,8 +1054,9 @@ export class View {
       if (!e || e.dead) continue;
       const G = this.men.find((m) => m.e === e)?.bones.gun;
       const c = G ? at(G, ...gunModel(e.gun.id).tip) : at(facing(e.x, 1.4, e.y, e.yaw), 0.1, 0, 1.05);
+      f.at = c;
       const s = 0.22 + Math.random() * 0.12;
-      this.quad(c, mul(B.r, s), mul(B.u, s), 1, [14, 8.5, 3.6], Math.random());
+      this.quad(c, mul(B.r, s), mul(B.u, s), 1, [7, 4.2, 1.8], Math.random());
     }
     if (this.flashes) this.flashes = this.flashes.filter((f) => f.t > 0);
   }
@@ -1045,18 +1067,18 @@ export class View {
     if (view.dot && v.aim > 0.4 && !v.reload) {
       const k = (v.aim - 0.4) / 0.6;
       this.gl.depthRange(0, GUN_DEPTH);
-      this.quad(pos(view.dot), mul(B.r, 0.0011), mul(B.u, 0.0011), 0, [14 * k, 0.5 * k, 0.3 * k]);
-      this.quad(pos(view.dot), mul(B.r, 0.0035), mul(B.u, 0.0035), 1, [1.6 * k, 0.05 * k, 0.03 * k]);
+      this.quad(pos(view.dot), mul(B.r, 0.0011), mul(B.u, 0.0011), 0, [6 * k, 0.2 * k, 0.12 * k]);
+      this.quad(pos(view.dot), mul(B.r, 0.0035), mul(B.u, 0.0035), 1, [0.35 * k, 0.012 * k, 0.008 * k]);
       this.flushFx(view.vp);
     }
     if (this.flash > 0) {
       const { type } = WEAPONS[p.guns[p.slot].id];
-      const s = ({ pistol: 0.09, shotgun: 0.18, sniper: 0.18 }[type] ?? 0.12) * (1 - 0.45 * v.aim); // 瞄準的時候小一點，不要蓋住目標
+      const s = ({ pistol: 0.055, shotgun: 0.11, sniper: 0.11 }[type] ?? 0.075) * (1 - 0.45 * v.aim); // 瞄準的時候小一點，不要蓋住目標
       const a = Math.random() * 6;
       const c = pos(view.tip);
       this.gl.depthRange(0, GUN_DEPTH);
       this.gl.depthFunc(this.gl.ALWAYS);
-      this.quad(c, B.r.map((q, i) => (q * Math.cos(a) + B.u[i] * Math.sin(a)) * s), B.r.map((q, i) => (-q * Math.sin(a) + B.u[i] * Math.cos(a)) * s), 1, [16, 9.5, 4], Math.random());
+      this.quad(c, B.r.map((q, i) => (q * Math.cos(a) + B.u[i] * Math.sin(a)) * s), B.r.map((q, i) => (-q * Math.sin(a) + B.u[i] * Math.cos(a)) * s), 1, [5, 3, 1.25], Math.random()); // 晚上看起來已經很亮，太大會擋住目標
       this.flushFx(view.vp);
       this.gl.depthFunc(this.gl.LEQUAL);
       if (this.fired) {

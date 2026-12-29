@@ -9,6 +9,7 @@ import { createWorld, step, emptyCmd, dirOf, doorAhead, spreadOf, placeName, mak
 import { View, zoomFov } from './fdraw.js';
 import { loadAll } from './fassets.js';
 import { Sfx } from './faudio.js';
+import { MouseFilter } from './fmouse.js';
 import { WEAPONS } from '../../src/data/items.js';
 import { SPAWNS } from '../../src/data/raid.js';
 import { PLAYER, DEFAULT_SEED } from '../../src/config.js';
@@ -75,6 +76,7 @@ const once = { fire: false, crouch: false, prone: false, use: false, reload: fal
 let buttons = 0;
 let lockFails = 0;
 let free = false; // 沒辦法鎖滑鼠時的玩法
+const mouse = new MouseFilter();
 let edge = 0; // 滑鼠在畫面左邊（-1）、右邊（1）的邊緣
 
 for (const s of spawns) $('spawn').add(new Option(s.name, s.id));
@@ -174,13 +176,17 @@ function start(fresh) {
       menu(false);
     }
   };
-  try {
-    const r = cv.requestPointerLock();
-    if (r?.catch) r.catch(no);
-    else if (!r && !('onpointerlockerror' in document)) no();
-  } catch {
-    no();
-  }
+  // raw：直接讀滑鼠，不經過 Windows 的加速（甩得越快轉得越多）。不支援的瀏覽器就用一般的
+  const lock = (raw) => {
+    try {
+      const r = raw ? cv.requestPointerLock({ unadjustedMovement: true }) : cv.requestPointerLock();
+      if (r?.catch) r.catch((err) => (raw && err?.name === 'NotSupportedError' ? lock(false) : no()));
+      else if (!r && !('onpointerlockerror' in document)) no();
+    } catch {
+      no();
+    }
+  };
+  lock(true);
 }
 $('go').addEventListener('click', () => start(false));
 $('again').addEventListener('click', () => start(true));
@@ -188,6 +194,7 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === cv) {
     lockFails = 0;
     free = false;
+    mouse.reset(1); // 剛鎖住的第一筆是游標跳到中間的距離，不算
     menu(false);
   } else if (!AUTO && !w?.player.dead) menu(true, '暫停中。');
 });
@@ -217,9 +224,11 @@ addEventListener('mousemove', (e) => {
   edge = !free ? 0 : e.clientX < innerWidth * 0.04 ? -1 : e.clientX > innerWidth * 0.96 ? 1 : 0;
   const zoom = Math.tan((nowFov() * Math.PI) / 360) / Math.tan((tune.fov * Math.PI) / 360); // 放大的時候轉慢一點
   const k = 0.0022 * tune.sens * zoom;
-  yaw += e.movementX * k;
-  pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch - e.movementY * k));
+  const [mx, my] = mouse.take(e.movementX, e.movementY, e.timeStamp, innerWidth, innerHeight);
+  yaw += mx * k;
+  pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch - my * k));
 });
+document.documentElement.addEventListener('mouseleave', () => mouse.reset(1)); // 沒鎖滑鼠的玩法：離開畫面再回來，中間那一段不算
 addEventListener('mousedown', (e) => {
   if (!playing) return;
   buttons = e.buttons;
@@ -342,7 +351,7 @@ function hud(dt, real) {
   if (fpsT > 0.5) {
     const fps = frames / fpsT;
     slow = fps < 30 && quality !== 'low' ? slow + fpsT : 0;
-    $('fps').textContent = `${slow > 4 ? '畫面有點慢：按 Esc 可以把畫質調低\n' : ''}${fps < 10 ? fps.toFixed(1) : Math.round(fps)} FPS　${Math.round(view.drawn / 1000)}k 面\n${view.gpu}`;
+    $('fps').textContent = `${slow > 4 ? '畫面有點慢：按 Esc 可以把畫質調低\n' : ''}${fps < 10 ? fps.toFixed(1) : Math.round(fps)} FPS　${Math.round(view.drawn / 1000)}k 面\n${view.gpu}${free ? '\n滑鼠沒有鎖住（這個瀏覽器不給鎖）' : ''}`;
     frames = 0;
     fpsT = 0;
   }
@@ -422,9 +431,9 @@ function frame(now) {
     springTo(feel, 'lower', p.stanceT > 0.12 ? 0.7 : 0, 13, 1, dt);
     springTo(feel, 'strafe', Math.max(-1, Math.min(1, side / 3.5)), 9, 1, dt);
     // 槍跟著視角轉，但是慢半拍
-    const rate = (v) => Math.max(-1, Math.min(1, v / Math.max(dt, 1 / 240) / 6));
-    springTo(feel, 'sx', rate(yaw - oldYaw), 16, 0.8, dt);
-    springTo(feel, 'sy', rate(pitch - oldPitch), 16, 0.8, dt);
+    const rate = (v) => Math.tanh(v / Math.max(dt, 1 / 240) / 9) * 0.6;
+    springTo(feel, 'sx', rate(yaw - oldYaw), 11, 1, dt);
+    springTo(feel, 'sy', rate(pitch - oldPitch), 11, 1, dt);
     springTo(feel, 'hit', 0, 14, 0.5, dt);
     springTo(feel, 'fall', p.dead ? 0.7 : 0, 5, 0.8, dt);
   }
@@ -442,7 +451,7 @@ function frame(now) {
   const hands = handsOf(p, def, playing ? dt : 0, playing ? Math.max(0, DT - acc) : 0);
   if (shown !== p.slot) Object.assign(hands, { feed: null, cycle: null, slide: 0, reload: hands.reload?.slot === shown ? hands.reload : null });
   else if (hands.reload && hands.reload.slot !== undefined && hands.reload.slot !== shown) hands.reload = null;
-  view.render({ yaw, pitch, alpha, gun: p.guns[shown].id, aim: nowAim(), kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6), roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov: nowFov(), far: tune.view, bob, move: feel.move, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), ...hands, hideGun: p.dead || (def.type === 'sniper' && p.aim > 0.95 && shown === p.slot) });
+  view.render({ yaw, pitch, alpha, gun: p.guns[shown].id, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6), roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov: nowFov(), far: tune.view, bob, move: feel.move, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), ...hands, hideGun: p.dead || (def.type === 'sniper' && p.aim > 0.95 && shown === p.slot) });
   hud(playing ? dt : 0, playing ? Math.min(5, real) : 0);
 }
 requestAnimationFrame(frame);
@@ -463,5 +472,5 @@ if (AUTO) {
     w.enemies = [foe];
   }
   menu(false);
-  window.fpsDemo = { w, view }; // 測試用
+  window.fpsDemo = { w, view, q }; // 測試用
 }

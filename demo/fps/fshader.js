@@ -1,15 +1,20 @@
 // 著色器（GLSL）。光的顏色、霧、天空的樣子集中在 LOOK，要改氣氛改這裡
+import { NIGHT } from './fdata.js';
+
 export const LOOK = {
-  // 太陽：從哪裡來（x 東、高度、y 南）。低低的，影子才長
+  // 夜晚，和原版一樣：只有自己的燈照得到的地方亮（lamp），外面只剩一點月光
+  // 月亮：從哪裡來（x 東、高度、y 南）
   sun: [0.66, 0.5, 0.46],
-  sunCol: [8.2, 6.0, 3.8],
-  skyUp: [0.74, 0.86, 1.06], // 天光（往上的面）
-  skyDown: [0.42, 0.35, 0.24], // 地面反射上來的光
-  room: [0.105, 0.092, 0.078], // 室內最暗的地方還剩多少
-  zenith: [0.17, 0.33, 0.66],
-  horizon: [0.74, 0.8, 0.84],
-  haze: [0.6, 0.68, 0.74], // 霧
-  hazeSun: [1.9, 1.25, 0.66], // 往太陽看的霧
+  sunCol: [0.15, 0.2, 0.29],
+  skyUp: [0.03, 0.039, 0.056], // 天光（往上的面）
+  skyDown: [0.012, 0.0135, 0.0155], // 地面反射上來的光
+  room: [0.0045, 0.0045, 0.005], // 室內最暗的地方還剩多少
+  zenith: [0.0035, 0.006, 0.0125],
+  horizon: [0.017, 0.024, 0.034],
+  haze: [0.0105, 0.0145, 0.02], // 霧
+  hazeSun: [0.03, 0.042, 0.06], // 往月亮看的霧
+  lamp: [1.5, 1.4, 1.2], // 自己的燈
+  flash: [7.5, 4.6, 2.1], // 槍口的火光照到旁邊
   exposure: 0.62,
 };
 
@@ -20,15 +25,29 @@ const VEC = (n, v) => `const vec3 ${n}=vec3(${v.map((x) => x.toFixed(4)).join(',
 const sl = Math.hypot(...LOOK.sun);
 export const SUN = LOOK.sun.map((v) => v / sl);
 
+const n2 = (v) => v.toFixed(4);
 const COMMON = `
-${VEC('SUN', SUN)}${VEC('SUNCOL', LOOK.sunCol)}${VEC('SKYUP', LOOK.skyUp)}${VEC('SKYDN', LOOK.skyDown)}${VEC('ROOM', LOOK.room)}${VEC('ZEN', LOOK.zenith)}${VEC('HOR', LOOK.horizon)}${VEC('HAZE', LOOK.haze)}${VEC('HAZESUN', LOOK.hazeSun)}
+#define KEEP6 ${n2(NIGHT.keep[0])}
+#define KEEP1 ${n2(NIGHT.keep[1])}
+#define FADE ${n2(NIGHT.fade)}
+#define DIM ${n2(NIGHT.edge)}
+${VEC('SUN', SUN)}${VEC('SUNCOL', LOOK.sunCol)}${VEC('SKYUP', LOOK.skyUp)}${VEC('SKYDN', LOOK.skyDown)}${VEC('ROOM', LOOK.room)}${VEC('ZEN', LOOK.zenith)}${VEC('HOR', LOOK.horizon)}${VEC('HAZE', LOOK.haze)}${VEC('HAZESUN', LOOK.hazeSun)}${VEC('LAMP', LOOK.lamp)}${VEC('FLASH', LOOK.flash)}
 uniform vec3 eye; uniform float far; uniform float time; uniform sampler2D noise;
 uniform sampler2DArrayShadow shTex; uniform mat4 shM[3]; uniform vec3 shR; uniform int shN; uniform float vol;
+uniform vec4 beam; uniform vec3 beamF; uniform vec3 beamO; uniform vec4 pts[3]; // beam：照多遠、角度裡外的 cos、多亮；beamO：燈在哪裡；pts：槍口火光
+vec3 gP; // 正在算的這一點
+// 自己的燈，和原版的視野一樣：近的全亮、六成遠還有九成、最遠剩一半多，再過去很快就黑
+float lamp(vec3 p){ vec3 v=p-eye; float d=length(v); float k=d/beam.x; float a=k<0.6?mix(1.0,KEEP6,k/0.6):mix(KEEP6,KEEP1,min(1.0,(k-0.6)/0.4));
+  a*=1.0-smoothstep(1.0,FADE,k); a*=mix(DIM,1.0,smoothstep(beam.y,beam.z,dot(v,beamF)/max(d,1e-3))); return a*mix(0.5,1.0,smoothstep(0.4,4.5,d))*beam.w; }
+vec3 lights(vec3 N){ // 燈和火光照在這一點
+  vec3 c=LAMP*lamp(gP)*(0.26+0.74*max(dot(N,normalize(beamO-gP)),0.0));
+  for(int i=0;i<3;i++){ if(pts[i].w<=0.0) continue; vec3 v=pts[i].xyz-gP; float d2=dot(v,v); c+=FLASH*pts[i].w*(0.3+0.7*max(dot(N,v)*inversesqrt(d2+1e-4),0.0))/(1.0+d2*0.3); }
+  return c; }
 float phase(float c){ return 0.10+0.5*pow(max(c,0.0),5.0)+0.9*pow(max(c,0.0),40.0); }
 vec3 skyBase(vec3 d){
   float h=max(d.y,0.0); float c=max(dot(d,SUN),0.0);
   vec3 s=mix(HOR,ZEN,1.0-exp(-h*3.6));
-  s+=vec3(1.0,0.62,0.32)*(pow(c,5.0)*0.32*(1.0-h)+pow(c,48.0)*0.5);
+  s+=vec3(0.03,0.04,0.056)*(pow(c,5.0)*0.4*(1.0-h)+pow(c,48.0)*0.9);
   return s; }
 float haze(float d,float y0,float y1){ // 低的地方霧比較濃
   float t=d/far; float low=exp(-max(0.0,min(y0,y1))*0.12)*0.55+exp(-max(0.0,(y0+y1)*0.5)*0.12)*0.45;
@@ -58,7 +77,8 @@ vec3 lit(vec3 alb,vec3 N,vec3 G,vec3 V,float rough,float metal,float sky,float s
   float nv=max(dot(N,V),0.0); vec3 F=f0+(1.0-f0)*pow(1.0-nv,5.0)*(1.0-rough)*0.7;
   vec3 amb=mix(SKYDN,SKYUP,N.y*0.5+0.5)*sky*sky+ROOM*(0.7+0.3*N.y);
   vec3 dif=alb*(1.0-metal);
-  vec3 c=dif*(amb+SUNCOL*0.32*nl*sh);
+  vec3 c=dif*(amb+SUNCOL*0.32*nl*sh+lights(N));
+  { vec3 L=normalize(beamO-gP); float k=max(dot(N,L),0.0); if(k>0.0) c+=LAMP*lamp(gP)*k*min(ggx(N,V,L,max(rough,0.2)),6.0)*f0*0.55; }
   c+=SUNCOL*nl*sh*min(ggx(N,V,SUN,max(rough,0.12)),12.0)*f0*0.9;
   vec3 R=reflect(-V,N); vec3 env=mix(SKYDN*0.6,mix(skyBase(R),SKYUP*0.8,rough),smoothstep(-0.25,0.3,R.y));
   c+=env*F*(sky*sky+0.05)*mix(1.0,0.35,rough);
@@ -97,6 +117,7 @@ in vec3 vO; uniform vec4 wound[4]; uniform int wounds; uniform float wet; unifor
 layout(location=0) out vec4 o;
 void main(){
   vec3 uvl=vec3(vUv,float(vL)); vec4 t=texture(tex,uvl); vec3 m=texture(nrm,uvl).xyz;
+  gP=noShade>0.5?eye+(vP-eye)*8.0:vP; // 手上的槍離燈太近：當成在幾公尺外來算，才看得清楚手的動作
   vec3 V=normalize(eye-vP); vec3 G=normalize(vN);
 #ifdef LEAF
   float lod=max(0.0,log2(max(length(dFdx(vUv)),length(dFdy(vUv)))*512.0)); float a=t.a*(1.0+lod*0.22);
@@ -107,7 +128,7 @@ void main(){
   vec3 alb=t.rgb*vCol.rgb*vec3(1.10,1.0,0.76); float sky=vCol.a*skyMul;
   float wrap=clamp(dot(N,SUN)*0.6+0.4,0.0,1.0); float back=pow(max(dot(-V,SUN),0.0),3.0);
   vec3 sl=mix(SUNCOL,vec3(dot(SUNCOL,vec3(0.34))),0.4);
-  vec3 c=alb*(mix(SKYDN,SKYUP,N.y*0.5+0.5)*sky*sky+ROOM*0.5+sl*0.30*sh*wrap)+alb*vec3(1.02,1.1,0.7)*sl*sh*(0.07+0.42*back)*sky;
+  vec3 c=alb*(mix(SKYDN,SKYUP,N.y*0.5+0.5)*sky*sky+ROOM*0.5+sl*0.30*sh*wrap+lights(N)*0.42)+alb*vec3(1.02,1.1,0.7)*sl*sh*(0.07+0.42*back)*sky;
   o=vec4(fog(c,vP),clamp(a,0.0,1.0));
 #else
   float mt=clamp(t.a*2.0-1.0,0.0,1.0); vec3 N=bump(G,m,vP,vUv,1.0);
@@ -129,9 +150,9 @@ in vec3 vP; in vec3 vN; in vec2 vUv; in vec4 vCol; flat in int vL;
 uniform sampler2DArray tex; uniform sampler2DArray nrm; uniform sampler2D floorT; uniform vec2 mapSize;
 layout(location=0) out vec4 o;
 float mirror(vec3 R,vec3 p){ // 水面倒影裡的樹林
-  float a=atan(R.z,R.x); float h=0.13+0.13*texture(noise,vec2(a*0.9+p.x*0.002,0.3)).r+0.05*texture(noise,vec2(a*6.0,0.7)).g; return smoothstep(h-0.02,h+0.03,R.y); }
+  float a=atan(R.z,R.x)*0.159155; float h=0.13+0.13*textureLod(noise,vec2(a*6.0+p.x*0.002,0.3),0.0).r+0.05*textureLod(noise,vec2(a*38.0,0.7),0.0).g; return smoothstep(h-0.02,h+0.03,R.y); }
 void main(){
-  vec2 p=vP.xz; vec4 n1=texture(noise,p*0.021),n2=texture(noise,p*0.13),n3=texture(noise,p*0.0047);
+  gP=vP; vec2 p=vP.xz; vec4 n1=texture(noise,p*0.021),n2=texture(noise,p*0.13),n3=texture(noise,p*0.0047);
   vec2 q=clamp(p+(n2.xy-0.5)*1.5+(n1.xy-0.5)*1.0,vec2(0.0),mapSize)-0.5; vec2 f=fract(q); ivec2 i=ivec2(floor(q)); ivec2 mx=ivec2(mapSize)-1; f=smoothstep(0.1,0.9,f);
   float w[6]; for(int k=0;k<6;k++) w[k]=0.0; float woods=0.0,damp=0.0;
   for(int k=0;k<4;k++){ ivec2 d=ivec2(k&1,k>>1); vec4 t=texelFetch(floorT,clamp(i+d,ivec2(0),mx),0); float a=(d.x==1?f.x:1.0-f.x)*(d.y==1?f.y:1.0-f.y);
@@ -156,8 +177,8 @@ void main(){
   if(wa>0.01){ float d1=water; vec2 fl=vec2(0.15,1.0)*time*0.05;
     vec3 r1=texture(noise,p*0.09+fl).rgb-0.5,r2=texture(noise,p.yx*0.21-fl*1.3).rgb-0.5; vec2 rp=(r1.xy*0.16+r2.xy*0.1)*mix(0.12,1.0,d1); vec3 W=normalize(vec3(rp.x,1.0,rp.y));
     float fr=0.03+0.97*pow(1.0-max(dot(W,V),0.0),5.0); vec3 R=reflect(-V,W); R.y=abs(R.y);
-    vec3 ref=mix(vec3(0.045,0.055,0.035),skyBase(R),mirror(R,vP)); ref=mix(ref*0.12,ref,vCol.a*vCol.a);
-    vec3 deep=mix(alb*0.35*(SKYUP*vCol.a+SUNCOL*0.2*sh),vec3(0.030,0.040,0.028)*(SKYUP+SUNCOL*0.25*sh),smoothstep(0.55,1.0,w[5])*d1);
+    vec3 ref=mix(vec3(0.002,0.0026,0.003),skyBase(R),mirror(R,vP)); ref=mix(ref*0.12,ref,vCol.a*vCol.a);
+    vec3 deep=mix(alb*0.35*(SKYUP*vCol.a+SUNCOL*0.2*sh+lights(G)),vec3(0.030,0.040,0.028)*(SKYUP+SUNCOL*0.25*sh+lights(G)*0.8),smoothstep(0.55,1.0,w[5])*d1);
     vec3 wc=mix(deep,ref,clamp(fr+0.04,0.0,1.0))+SUNCOL*sh*min(ggx(W,V,SUN,0.1),40.0)*0.05; c=mix(c,wc,wa); }
   o=vec4(fog(c,vP),1.0); }`;
 
@@ -171,12 +192,13 @@ void main(){ vec2 q=vQ*2.0-1.0; vec3 d=normalize(cam*vec3(q.x*tanF.x,q.y*tanF.y,
     float a=texture(noise,p*0.055+t).r*0.55+texture(noise,p*0.17+t*2.0).g*0.27+texture(noise,p*0.5+t*3.0).b*0.13+texture(noise,p*1.6).r*0.05;
     float up=texture(noise,(p+SUN.xz*0.35)*0.055+t).r*0.55+texture(noise,(p+SUN.xz*0.35)*0.17+t*2.0).g*0.27+0.09;
     float m=smoothstep(0.50,0.66,a)*smoothstep(0.015,0.16,d.y); float li=clamp(0.75+(a-up)*4.0,0.25,1.25);
-    vec3 cl=mix(vec3(0.42,0.47,0.55),vec3(1.65,1.42,1.16),li)+vec3(1.4,0.85,0.4)*pow(cs,8.0)*(1.0-m*0.6);
-    c=mix(c,cl,m*0.88); float ci=texture(noise,vec2(p.x*0.03+p.y*0.012,p.y*0.16)).b; c=mix(c,vec3(1.3,1.2,1.08),smoothstep(0.5,0.85,ci)*0.35*(1.0-m)); }
-  c+=vec3(30.0,20.0,10.0)*smoothstep(0.99955,0.9998,cs)+vec3(2.6,1.6,0.75)*pow(cs,420.0);
-  float az=atan(d.z,d.x); vec3 fc=fogCol(d); // 遠山，一層一層越遠越淡
-  for(int k=0;k<3;k++){ float K=float(k); float h=0.16-K*0.045; h*=0.45+1.1*texture(noise,vec2(az*(0.35+K*0.22)+K*0.31,0.11+K*0.27)).r; h+=0.018*texture(noise,vec2(az*(3.0+K*3.0),0.5+K*0.1)).g;
-    float e=fwidth(d.y)+0.001; float m=1.0-smoothstep(h-e,h+e,d.y); vec3 mc=mix(vec3(0.13,0.17,0.16),fc,0.80-K*0.16); c=mix(c,mix(fc,mc,smoothstep(-0.05,h,d.y)*0.8+0.2),m); }
+    vec3 cl=mix(vec3(0.007,0.0095,0.014),vec3(0.032,0.041,0.056),li)+vec3(0.05,0.066,0.09)*pow(cs,10.0)*(1.0-m*0.6);
+    vec2 q2=d.xz/(d.y+0.4)*170.0; vec2 sf=fract(q2)-0.5; float sr=texelFetch(noise,ivec2(floor(q2))&255,0).a; c+=vec3(0.5,0.58,0.72)*smoothstep(0.991,1.0,sr)*smoothstep(0.42,0.05,length(sf))*smoothstep(0.03,0.35,d.y); // 星星
+    c=mix(c,cl,m*0.88); float ci=texture(noise,vec2(p.x*0.03+p.y*0.012,p.y*0.16)).b; c=mix(c,vec3(0.024,0.031,0.043),smoothstep(0.5,0.85,ci)*0.35*(1.0-m)); }
+  c+=vec3(2.6,2.75,2.9)*smoothstep(0.99972,0.99980,cs)*(0.72+0.4*texture(noise,d.xy*3.0).r)+vec3(0.10,0.125,0.16)*pow(cs,700.0);
+  float az=atan(d.z,d.x)*0.159155; vec3 fc=fogCol(d); // 遠山，一層一層越遠越淡
+  for(int k=0;k<3;k++){ float K=float(k); float h=0.16-K*0.045; h*=0.45+1.1*textureLod(noise,vec2(az*(2.0+K)+K*0.31,0.11+K*0.27),0.0).r; h+=0.018*textureLod(noise,vec2(az*(19.0+K*19.0),0.5+K*0.1),0.0).g;
+    float e=fwidth(d.y)+0.001; float m=1.0-smoothstep(h-e,h+e,d.y); vec3 mc=mix(vec3(0.003,0.0042,0.0055),fc,0.80-K*0.16); c=mix(c,mix(fc,mc,smoothstep(-0.05,h,d.y)*0.8+0.2),m); }
   c=mix(c,fc,(1.0-smoothstep(-0.02,0.10,d.y))*0.75);
   o=vec4(c,1.0); }`;
 
@@ -184,17 +206,17 @@ void main(){ vec2 q=vQ*2.0-1.0; vec3 d=normalize(cam*vec3(q.x*tanF.x,q.y*tanF.y,
 const FXVS = `layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec4 col; layout(location=3) in float kind; uniform mat4 vp; out vec2 vUv; out vec4 vCol; out float vK; out vec3 vP;
 void main(){ vUv=uv; vCol=col; vK=kind; vP=pos; gl_Position=vp*vec4(pos,1.0); }`;
 const FXFS = `in vec2 vUv; in vec4 vCol; in float vK; in vec3 vP; layout(location=0) out vec4 o;
-void main(){ vec2 q=vUv*2.0-1.0; float r=length(q); int k=int(vK+0.5);
+void main(){ gP=vP; vec2 q=vUv*2.0-1.0; float r=length(q); int k=int(vK+0.5);
   if(k==0){ o=vec4(vCol.rgb*(1.0-q.y*q.y),0.0)*smoothstep(1.0,0.2,abs(q.x)); return; } // 子彈的線（加亮）
   float n=texture(noise,vUv*0.35+vCol.a*0.7+vP.xz*0.05).r;
   if(k==1){ float a=atan(q.y,q.x); float s=pow(abs(sin(a*2.5+vCol.a*9.0)),3.0)*0.55+0.4+n*0.3; float g=smoothstep(s,0.0,r); o=vec4(vCol.rgb*(g*g*1.3+exp(-r*r*9.0)*1.2),0.0); return; } // 槍口火光
-  if(k==2){ float a=smoothstep(1.0,0.1,r+(n-0.5)*0.9)*vCol.a; vec3 c=vCol.rgb*(SKYUP*0.8+SUNCOL*0.14*(1.0+2.0*phase(dot(normalize(vP-eye),SUN)))); c=fog(c,vP); o=vec4(c*a,a); return; } // 煙、塵土
+  if(k==2){ float a=smoothstep(1.0,0.1,r+(n-0.5)*0.9)*vCol.a; vec3 c=vCol.rgb*(SKYUP*0.8+SUNCOL*0.14*(1.0+2.0*phase(dot(normalize(vP-eye),SUN)))+LAMP*lamp(vP)*0.4); c=fog(c,vP); o=vec4(c*a,a); return; } // 煙、塵土
   if(k==4){ // 地上、牆上的血（vCol：看得到多少天空、多乾、濃度）
     vec2 w=vP.xz+vP.y*vec2(0.7,1.3); float n1=texture(noise,w*0.55).r-0.5; float n2=texture(noise,w*2.3).g-0.5; float e=r+n1*1.0+n2*0.45; float a=smoothstep(0.86,0.74,e)*vCol.a; if(a<0.01) discard;
     vec3 N=normalize(cross(dFdx(vP),dFdy(vP))); vec3 V=normalize(eye-vP); if(dot(N,V)<0.0) N=-N; N=normalize(N+vec3(n2,0.0,n1)*0.10);
     vec3 alb=mix(vec3(0.045,0.0014,0.0010),vec3(0.085,0.0030,0.0022),smoothstep(0.45,0.85,e)); alb=mix(alb,vec3(0.022,0.005,0.0035),vCol.g);
     vec3 c=lit(alb,N,N,V,mix(0.27,0.65,vCol.g),0.0,vCol.r,shadow(vP,N)); c=fog(c,vP); a*=0.95; o=vec4(c*a,a); return; }
-  float a=smoothstep(1.0,0.75,r)*vCol.a; o=vec4(vCol.rgb*(SKYUP+SUNCOL*0.25)*a,a); }`; // 碎屑、血
+  float a=smoothstep(1.0,0.75,r)*vCol.a; o=vec4(vCol.rgb*(SKYUP+SUNCOL*0.25+LAMP*lamp(vP)*0.7)*a,a); }`; // 碎屑、血
 
 const DEPTH_FS = `in vec2 vUv; flat in int vL; uniform sampler2DArray tex; void main(){
 #ifdef LEAF
