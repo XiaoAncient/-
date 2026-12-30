@@ -9,17 +9,19 @@ import os from 'node:os';
 export const MAX_SAVE_BYTES = 1 << 20; // 存檔最大 1 MB（正常只有幾 KB）
 const KEEP_BACKUPS = 5;
 
-export function saveDir() {
-  return process.env.SAVE_DIR || path.join(os.homedir(), 'Documents', '霧嵐林場', '存檔');
+// fps：第一人稱版的，另外放一個資料夾，和原版互相不會動到
+export function saveDir(fps = false) {
+  const dir = process.env.SAVE_DIR || path.join(os.homedir(), 'Documents', '霧嵐林場', '存檔');
+  return fps ? path.join(dir, '..', '第一人稱存檔') : dir;
 }
 
-const file = () => path.join(saveDir(), 'save.json');
+const file = (fps) => path.join(saveDir(fps), 'save.json');
 
 // 讀存檔：沒有存檔回傳 null；存檔壞掉（不是 JSON）也回傳 null，並把壞掉的檔案留著改名備查
-export async function readSave() {
+export async function readSave(fps = false) {
   let text;
   try {
-    text = await fs.readFile(file(), 'utf8');
+    text = await fs.readFile(file(fps), 'utf8');
   } catch (err) {
     // 沒有存檔（第一次玩）才回傳 null；其他讀不到的情況（檔案被鎖住、沒有權限）要讓遊戲知道，不能當成新存檔蓋掉
     if (err.code === 'ENOENT') return null;
@@ -28,26 +30,26 @@ export async function readSave() {
   try {
     return JSON.parse(text);
   } catch {
-    await fs.rename(file(), path.join(saveDir(), `save-壞掉的-${stamp()}.json`)).catch(() => {});
+    await fs.rename(file(fps), path.join(saveDir(fps), `save-壞掉的-${stamp()}.json`)).catch(() => {});
     return null;
   }
 }
 
-export async function writeSave(obj) {
+export async function writeSave(obj, fps = false) {
   const text = JSON.stringify(obj);
   if (text.length > MAX_SAVE_BYTES) throw new Error('存檔太大');
-  await fs.mkdir(saveDir(), { recursive: true });
-  const tmp = file() + '.tmp';
+  await fs.mkdir(saveDir(fps), { recursive: true });
+  const tmp = file(fps) + '.tmp';
   await fs.writeFile(tmp, text, 'utf8');
-  await fs.rename(tmp, file());
+  await fs.rename(tmp, file(fps));
 }
 
 // 備份目前的存檔（出發前呼叫），只留最近 KEEP_BACKUPS 份
-export async function backupSave() {
-  const dir = path.join(saveDir(), 'backups');
+export async function backupSave(fps = false) {
+  const dir = path.join(saveDir(fps), 'backups');
   await fs.mkdir(dir, { recursive: true });
   try {
-    await fs.copyFile(file(), path.join(dir, `save-${stamp()}.json`));
+    await fs.copyFile(file(fps), path.join(dir, `save-${stamp()}.json`));
   } catch {
     return false; // 還沒有存檔
   }

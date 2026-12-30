@@ -25,7 +25,7 @@ import { cancelUse } from '../../src/sim/medical.js';
 import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NIGHT, RECOIL, RELOAD, SHAPES, TUNE, WHIZ } from './fdata.js';
+import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, RECOIL, RELOAD, SHAPES, TUNE, WHIZ } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { leanRoom, poseFoe } from './fpose.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
@@ -46,6 +46,7 @@ export function dirOf(yaw, pitch) {
 }
 
 // 一步的操作。use：F（開門、搜刮…）　throw：'frag'…　actions：背包介面送來的指令　slot：0 主武器、1 副武器、2 近戰
+// 連線的時候多這幾個（fhost.js）：kick、kickYaw 後座力現在把槍口帶到哪裡、view 他的畫面演到第幾步
 export const emptyCmd = () => ({
   fwd: 0, side: 0, sprint: false, aiming: false, fire: false, firePressed: false, crouch: false, prone: false, lean: 0, jump: false, lamp: false, ping: null, use: false, useHeld: false,
   reload: false, ammo: false, heal: false, throw: null, slot: -1, actions: [], yaw: null, pitch: null,
@@ -69,7 +70,7 @@ export function createSafe(profile, seed, { tune = TUNE } = {}) {
   return dressUp(w, seed, tune, null, roof);
 }
 
-function dressUp(w, seed, tune, at, roof = findRoofs(w.map)) {
+export function dressUp(w, seed, tune, at, roof = findRoofs(w.map)) {
   Object.assign(w, {
     tune, roof, fx: new Rng(seed ^ 0x51f0),
     places: [...w.landmarks, ...w.buildings.map((b) => ({ name: b.name, x: b.x + b.w / 2, y: b.y + b.h / 2, raw: true }))],
@@ -81,21 +82,25 @@ function dressUp(w, seed, tune, at, roof = findRoofs(w.map)) {
     if (w.map.inBounds(x, y) && w.map.getBlock(x, y) !== b) w.dirty.push([x, y]);
     set(x, y, b);
   };
-  const p = w.player;
-  if (at) Object.assign(p, { x: at.x, y: at.y, px: at.x, py: at.y });
+  if (at) Object.assign(w.player, { x: at.x, y: at.y, px: at.x, py: at.y });
+  if (w.player) dressPlayer(w.player);
+  collect(w);
+  return w;
+}
+
+// 玩家才有的欄位
+export function dressPlayer(p) {
   dress(p);
-  Object.assign(p, {
+  return Object.assign(p, {
     pitch: 0, prone: false, stanceT: 0, lean: 0, leanOff: 0, pleanOff: 0, leanDrop: 0, eye: BODY.stand.eye, peye: BODY.stand.eye, eyeV: 0,
     hop: 0, phop: 0, hopV: 0, vault: null, lamp: true, // 離地多高、翻到哪裡；燈開著嗎
     cycle: 0, switchT: 0, fired: null, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
     kick: 0, kickV: 0, kickYaw: 0, kickYawV: 0, push: 0, pushV: 0, kickW: 15, rise: [0, 0], turn: [0, 0], // 後座力：會彈回來的（kick）、不會回來的（rise → turn，由畫面加到看的方向）
   });
-  collect(w);
-  return w;
 }
 
 // 畫面用的欄位。yaw 就是原版的 angle
-function dress(e) {
+export function dress(e) {
   if (Object.hasOwn(e, 'yaw')) return e;
   Object.defineProperties(e, {
     yaw: { get() { return this.angle; }, set(v) { this.angle = v; } },
@@ -104,7 +109,7 @@ function dress(e) {
   });
   return Object.assign(e, { reloadDur: 1, reloadEmpty: false, feedN: 0, reloading: false, walk: 0, pwalk: 0, pace: 0, hitN: 0, hitDir: 0, hitPow: 0, shotN: 0, deadT: 0, death: null, hot: false, heed: 0, lunge: null, prone: false, down: false, poseT: 0, poseCd: 0, peek: null, leanOff: 0, leanDrop: 0 });
 }
-function collect(w) {
+export function collect(w) {
   w.enemies = w.entities.filter((e) => e.kind === 'npc');
   for (const e of w.enemies) dress(e);
   w.count = w.entities.length;
@@ -120,10 +125,21 @@ const heldKey = (p) => `${p.slot}:${(p.slot === 2 ? p.melee : p.weapons[p.slot])
 // 手上的槍實際的數值（詞條、配件都算進去）；近戰、空手是 null
 export const gunOf = (p) => currentWeapon(p);
 
-// 一步。順序和原版的 stepWorldMulti（src/sim/world.js）一樣，只有子彈換成有高度的
+// 單人的一步
 export function step(w, cmd) {
   const p = w.player;
   if (p.result?.extracted) return;
+  const n = w.out.length;
+  stepAll(w, new Map([[p.id, cmd]]));
+  for (const ev of w.out.splice(n)) {
+    const v = personal(ev, p);
+    if (v) w.out.push(tally(w, v));
+  }
+}
+
+// 一步，一個玩家或好幾個都可以。cmds：編號 → 他的操作。順序和原版的 stepWorldMulti（src/sim/world.js）一樣，只有子彈換成有高度的。
+// w.out 裡是還沒分給誰的事件：to 是只給那個人的、id 是誰做的、by 是誰打的。給誰看就用 personal 換成他的
+export function stepAll(w, cmds) {
   w.tick++;
   w.time += DT;
   for (const e of w.entities) {
@@ -134,12 +150,12 @@ export function step(w, cmd) {
   pruneNoises(w);
   flyBullets(w);
   updateThrowables(w, DT);
-  stepPlayer(w, p, cmd);
+  for (const p of w.players) stepPlayer(w, p, cmds.get(p.id) ?? emptyCmd());
   launch(w);
   updateRaid(w, DT);
   w.humans = w.entities.filter((e) => e.kind === 'npc' && !e.beast && !e.dead);
   w.ferals = w.entities.filter((e) => e.feral && !e.dead);
-  for (const e of w.entities) if (e.kind === 'npc' && !e.frozen) stepNpc(w, p, e);
+  for (const e of w.entities) if (e.kind === 'npc' && !e.frozen) stepNpc(w, e);
   w.lasers = sniperLasers(w);
   launch(w);
   for (const o of w.players.slice()) if (o.result?.extracted) removePlayer(w, o.id);
@@ -148,26 +164,67 @@ export function step(w, cmd) {
   translate(w);
 }
 
+// 事件給這個人看的樣子（me：他自己、mine：他打的）；不是給他的回傳 null
+export function personal(ev, p) {
+  if (ev.to !== undefined && ev.to !== p.id) return null;
+  const me = ev.to === p.id || ev.id === p.id;
+  if (ev.type === 'heard' && me) return null; // 自己的聲音不用提示
+  const v = { ...ev, me };
+  if (ev.type === 'hit' || ev.type === 'kill') v.mine = ev.by === p.id && !me;
+  if (ev.type === 'kill') v.dist = Math.hypot(ev.x - p.x, ev.y - p.y);
+  if (ev.type === 'step' && !me) v.how = null;
+  return v;
+}
+// 結算用的：開了幾槍、中幾發、打倒幾個
+export function tally(w, v) {
+  if (v.type === 'shot' && v.me) w.shots++;
+  else if (v.type === 'hit' && v.mine && v.gun) w.hits++;
+  else if (v.type === 'kill' && v.mine) {
+    w.kills++;
+    if (v.head) w.heads++;
+  }
+  return v;
+}
+
+const able = (p) => !p.dead && !p.result && !p.downed;
+// 這個敵人現在盯著的玩家；沒有就是最近的、還站著的
+export function preyOf(w, e) {
+  const { players } = w;
+  if (players.length < 2) return players[0] ?? null;
+  const t = w.byId.get(e.targetId);
+  if (t?.kind === 'player' && able(t)) return t;
+  let best = null;
+  for (const p of players) {
+    const d = Math.hypot(p.x - e.x, p.y - e.y) + (able(p) ? 0 : 1e4);
+    if (!best || d < best.d) best = { p, d };
+  }
+  return best.p;
+}
+
 // 敵人的一步。原版的視線是平面的，這裡補兩件事：探頭的時候看得到伸出去的頭、趴著比蹲著更難被發現
-function stepNpc(w, p, e) {
-  if (e.beast) {
+function stepNpc(w, e) {
+  const prey = preyOf(w, e);
+  if (e.beast || !prey) {
     const { awareness: was, state } = e;
-    updateBeast(w, e, DT);
-    if (!HOT.has(state)) hide(p, e, was, p.x, p.y, ENEMIES[e.type].vision);
+    (e.beast ? updateBeast : updateNpc)(w, e, DT);
+    const p = preyOf(w, e);
+    if (e.beast && p && !HOT.has(state)) hide(p, e, was, p.x, p.y, ENEMIES[e.type].vision);
     return;
   }
-  const { x, y } = p;
-  const out = Math.abs(p.leanOff) > 0.05 && !p.dead && !canSee2D(w, e, p);
-  if (out) {
+  const back = [];
+  for (const p of w.players) {
+    if (!(Math.abs(p.leanOff) > 0.05) || p.dead || canSee2D(w, e, p)) continue;
     const h = headOf(p);
+    back.push([p, p.x, p.y]);
     p.x = h.x;
     p.y = h.y;
   }
   const calm = !HOT.has(e.state);
   const was = e.awareness;
-  poseFoe(w, p, e, () => updateNpc(w, e, DT));
-  p.x = x;
-  p.y = y;
+  poseFoe(w, prey, e, () => updateNpc(w, e, DT));
+  for (const [q, qx, qy] of back) Object.assign(q, { x: qx, y: qy });
+  const p = preyOf(w, e); // 越來越警覺的時候，targetId 就是他看到的那個人
+  const { x, y } = p;
   if (calm) {
     // 狙擊手的狙擊鏡看得比較遠：在鏡子裡就照鏡子的距離算
     const scoped = e.scope && Math.abs(wrap(Math.atan2(y - e.y, x - e.x) - e.angle)) <= e.scope.half;
@@ -211,39 +268,57 @@ function throwAt(p) {
 // 你走路撞到東西：照看到的大小（fsolid.js），牆、窗、門照原版整格。敵人的走法不變。
 // 原版推開角色的時候會問地圖「這一格擋不擋」（src/sim/collision.js），在那裡先照實際的形狀把你推出來，再回答「不擋」
 function walk(w, p, input) {
+  walking(w, p, () => updatePlayer(w, p, input, DT));
+  // 這一步被你用刀打退的敵人：照原版整格推出來，不會卡進柵欄、箱子裡
+  for (const e of w.enemies) if (e.x !== e.px || e.y !== e.py) for (let i = 0; i < 3; i++) resolveCircle(w.map, e, e.radius);
+}
+// 做 f 的時候，p 撞到東西照看到的大小
+export function walking(w, p, f) {
   const { map } = w;
   if (!w.walker) {
-    w.walker = { on: false };
-    map.isSolid = (x, y) => (w.walker.on ? pushOut(w, w.player, x, y, w.player.radius) : GameMap.prototype.isSolid.call(map, x, y));
+    w.walker = { on: null }; // 現在是誰在走
+    map.isSolid = (x, y) => (w.walker.on ? pushOut(w, w.walker.on, x, y, w.walker.on.radius) : GameMap.prototype.isSolid.call(map, x, y));
   }
-  w.walker.on = true;
+  w.walker.on = p;
   try {
-    updatePlayer(w, p, input, DT);
+    f();
   } finally {
-    w.walker.on = false;
+    w.walker.on = null;
   }
-  // 這一步被你用刀打退的敵人：照原版整格推出來，不會卡進柵欄、箱子裡
-  for (const e of w.enemies) if (e.x !== e.px || e.y !== e.py) for (let i = 0; i < 3; i++) resolveCircle(map, e, e.radius);
 }
 
 function stepPlayer(w, p, c) {
+  p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
+  if (Number.isFinite(c.kick)) Object.assign(p, { kick: c.kick, kickYaw: c.kickYaw ?? 0 }); // 連線：後座力在他自己的畫面上算，這裡照他的槍口
+  stepBody(w, p, c, walk);
+  if (!p.dead) stepHands(w, p, c);
+}
+
+export const readyOf = (p) => p.stanceT <= 0 && p.switchT <= 0 && !p.vault;
+
+// 身體：走路、蹲、趴、探頭、跳、翻越。move：怎麼走一步（連線的時候，自己的畫面先走用的是另一個：fmirror.js）
+export function stepBody(w, p, c, move) {
   p.peye = p.eye;
   p.pleanOff = p.leanOff;
   p.phop = p.hop;
-  p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
   if (p.dead) {
     p.eye += (0.25 - p.eye) * 0.08;
     fall(w, p);
     if (p.vault) p.hop = p.phop = 0;
     p.vault = null;
-    updatePlayer(w, p, {}, DT);
+    move(w, p, {});
     return;
+  }
+  if (p.downed) c = lying(p, c);
+  else if (p.laid) {
+    p.laid = false;
+    if (p.prone) c = { ...c, prone: true, crouch: false }; // 被扶起來了：自動站起來
   }
   const yaw = Number.isFinite(c.yaw) ? c.yaw : p.angle;
   if (Number.isFinite(c.pitch)) p.pitch = clamp(c.pitch, -PITCH_MAX, PITCH_MAX);
   if (c.lamp) {
     p.lamp = !p.lamp;
-    w.out.push({ type: 'lamp', on: p.lamp });
+    w.out.push({ type: 'lamp', to: p.id, on: p.lamp });
   }
   if (c.jump) jump(w, p, yaw);
   if (p.vault || p.hop > 0) c = { ...c, crouch: false, prone: false };
@@ -257,12 +332,12 @@ function stepPlayer(w, p, c) {
   const s = (c.side / len) * slow;
   const cy = Math.cos(yaw);
   const sy = Math.sin(yaw);
-  const ready = p.stanceT <= 0 && p.switchT <= 0 && !p.vault;
+  const ready = readyOf(p);
   const cw = gunOf(p);
   if (p.hop > 0) p.stepAcc = 0; // 在空中沒有腳步聲
   let reach = c.throw ? throwAt(p) : 10;
   if (cw?.def.launcher) reach = rayWorld(w, eyeOf(p), dirOf(yaw, p.pitch), cw.def.range, 'bullet')?.t ?? cw.def.range; // 榴彈飛到準星指的地方
-  walk(w, p, {
+  move(w, p, {
     moveX: cy * f - sy * s, moveY: sy * f + cy * s, aimX: p.x + cy * reach, aimY: p.y + sy * reach,
     sprint: run, aiming: c.aiming, fireHeld: c.fire && ready, firePressed: c.firePressed && ready,
     interactPressed: c.use, interactHeld: c.useHeld, ping: c.ping, reloadPressed: c.reload, ammoPressed: c.ammo, healPressed: c.heal, throw: c.throw, slot: c.slot, actions: c.actions,
@@ -271,19 +346,6 @@ function stepPlayer(w, p, c) {
   if (p.vault) vaulting(w, p);
   else fall(w, p);
   if (p.prone && !p.crouching) p.prone = false;
-  // 換武器（按鍵、背包裡換的都算）、換彈開始
-  const held = heldKey(p);
-  if (held !== p.held) {
-    p.held = held;
-    p.switchT = p.fireCd; // 多久才能用照原版（src/sim/combat.js 的 switchWeapon：槍 0.35 秒、刀 0.2 秒）
-    p.fired = null;
-    p.cycle = 0;
-    w.out.push({ type: 'switch' });
-  }
-  if (p.cycle > 0 && p.fireCd < p.cycle) {
-    p.cycle = 0;
-    if (p.gun) w.out.push({ type: 'cycle', gun: p.gun.id });
-  }
   // 蹲、趴、站起來：慢慢加速、慢慢停（剛好不會晃過頭的彈簧）
   {
     const k = p.stanceT > 0 || p.prone ? 8.5 : 17;
@@ -295,8 +357,33 @@ function stepPlayer(w, p, c) {
     p.eyeV = (p.eyeV - u * k * DT) * e;
   }
   updateLean(w, p, c, p.sprinting);
-  updateKick(p);
-  const can = p.aiming && gunOf(p) && !p.sprinting && p.reloadT <= 0 && ready;
+}
+
+// 倒地了（連線才有）：趴在地上慢慢爬，等隊友來扶
+function lying(p, c) {
+  if (!p.prone) Object.assign(p, { prone: true, crouching: true, stanceT: 0, vault: null, hop: 0, phop: 0, hopV: 0 });
+  p.crouching = true;
+  p.laid = true;
+  return { ...emptyCmd(), fwd: c.fwd, side: c.side, yaw: c.yaw, pitch: c.pitch, ping: c.ping };
+}
+
+// 手上：換武器、拉槍機、後座力、舉槍瞄準
+export function stepHands(w, p, c) {
+  // 換武器（按鍵、背包裡換的都算）、換彈開始
+  const held = heldKey(p);
+  if (held !== p.held) {
+    p.held = held;
+    p.switchT = p.fireCd; // 多久才能用照原版（src/sim/combat.js 的 switchWeapon：槍 0.35 秒、刀 0.2 秒）
+    p.fired = null;
+    p.cycle = 0;
+    w.out.push({ type: 'switch', to: p.id });
+  }
+  if (p.cycle > 0 && p.fireCd < p.cycle) {
+    p.cycle = 0;
+    if (p.gun) w.out.push({ type: 'cycle', to: p.id, gun: p.gun.id });
+  }
+  if (!Number.isFinite(c.kick)) updateKick(p);
+  const can = p.aiming && gunOf(p) && !p.sprinting && p.reloadT <= 0 && readyOf(p) && !p.downed;
   p.aim = clamp(p.aim + (can ? DT : -DT) / GUNPLAY.aimTime, 0, 1);
 }
 
@@ -310,15 +397,15 @@ function jump(w, p, yaw) {
     p.crouching = false;
     return;
   }
-  if (p.fracture?.leg && !hasStim(p, 'bone')) return void w.out.push({ type: 'notice', me: true, text: '腳骨折了，跳不起來' });
+  if (p.fracture?.leg && !hasStim(p, 'bone')) return void w.out.push({ type: 'notice', to: p.id, text: '腳骨折了，跳不起來' });
   const cost = p.boost?.free || hasStim(p, 'free') ? 0 : to ? V.cost : JUMP.cost;
-  if (cost && (p.exhausted || p.stamina < cost)) return void w.out.push({ type: 'tired' });
+  if (cost && (p.exhausted || p.stamina < cost)) return void w.out.push({ type: 'tired', to: p.id });
   p.stamina -= cost;
   if (cost) p.staminaDelay = PLAYER.staminaRegenDelay;
   if (!to) {
     p.hopV = Math.sqrt(2 * JUMP.g * JUMP.up);
     p.hop = p.hopV * DT;
-    w.out.push({ type: 'jump' });
+    w.out.push({ type: 'jump', to: p.id });
     return;
   }
   // 要用手撐：換彈、治療會中斷（打針不會，和跑步一樣）
@@ -328,7 +415,7 @@ function jump(w, p, yaw) {
   p.looting = null;
   if (p.using && !isNeedle(p.using.id)) cancelUse(p);
   p.vault = { t: 0, x0: p.x, y0: p.y, x1: to.x, y1: to.y, h: to.h };
-  w.out.push({ type: 'vault', h: to.h });
+  w.out.push({ type: 'vault', to: p.id, h: to.h });
 }
 
 // 翻越：人從這一邊滑到那一邊，中間抬高
@@ -363,7 +450,7 @@ function landed(w, p) {
   p.stepAcc = 0;
   const floor = FLOOR_INFO[w.map.getFloor(Math.floor(p.x), Math.floor(p.y))];
   emitNoise(w, p.x, p.y, (p.sprinting ? NOISE.sprint : NOISE.walk) * floor.noiseMul, 'step', p.id);
-  w.out.push({ type: 'landed' });
+  w.out.push({ type: 'landed', to: p.id });
 }
 
 // C 蹲、Z 趴。趴下和爬起來要一點時間，這段時間不能開槍。趴著在原版的規則裡也算蹲著（腳步很輕、躲得進沙包後面）
@@ -380,7 +467,7 @@ function updateStance(w, p, c) {
   p.crouching = to > 0;
   if (to === 2 || was === 2) {
     p.stanceT = MOVES.proneTime;
-    w.out.push({ type: 'body', x: p.x, y: p.y });
+    w.out.push({ type: 'body', to: p.id, x: p.x, y: p.y });
   }
 }
 
@@ -447,7 +534,7 @@ function launch(w) {
   for (const b of w.bullets) {
     const e = w.byId.get(b.shooter);
     if (!e) continue;
-    const mine = e === w.player;
+    const mine = e.kind === 'player';
     const from = eyeOf(e);
     let yaw;
     let pitch;
@@ -468,8 +555,9 @@ function launch(w) {
     }
     w.flying.push({
       ...b, ...from, px: from.x, py: from.y, pz: from.z, d: dirOf(yaw, pitch), speed: b.speed * GUNPLAY.speedMul, left: b.left * GUNPLAY.rangeMul, range: b.left * GUNPLAY.rangeMul,
-      gone: 0, by: b.shooter, mine, gun: b.weapon, fresh: true, deadeye: mine ? 1 + (weaponStats(e.gun).hsBonus || 0) * GUNPLAY.deadeye : 1,
+      gone: 0, by: b.shooter, mine, gun: b.weapon, fresh: true, deadeye: mine ? 1 + (weaponStats(e.gun).hsBonus || 0) * GUNPLAY.deadeye : 1, lag: mine ? e.lag ?? 0 : 0,
     });
+    if (w.pve) w.out.push({ type: 'fly', by: b.shooter, gun: b.weapon, ...from, d: w.flying.at(-1).d, speed: w.flying.at(-1).speed, left: w.flying.at(-1).left, tier: b.tier, cal: b.cal, quiet: b.quiet }); // 連線：加入的人自己畫這顆子彈
   }
   w.bullets.length = 0;
 }
@@ -499,20 +587,23 @@ function flyBullet(w, b) {
   let best = wall ? wall.t : len;
   let who = null;
   for (const e of w.entities) {
-    if (e.dead || e.hp === undefined || e.id === b.by || Math.abs(e.x - b.x) > len + 2 || Math.abs(e.y - b.y) > len + 2) continue;
-    const h = rayBody(e, b, b.d, best);
+    if (e.dead || e.hp === undefined || e.id === b.by || (b.mine && e.kind === 'player') || Math.abs(e.x - b.x) > len + 2 || Math.abs(e.y - b.y) > len + 2) continue;
+    const g = b.lag > 0 ? ghostOf(w, e, b.lag) : e; // 連線：照開槍的人看到的位置
+    const h = rayBody(g, b, b.d, best);
     if (h) {
       best = h.t;
-      who = { e, head: h.head };
+      who = { e, g, head: h.head };
     }
   }
-  if (!b.mine && who?.e !== w.player && !b.near) passBy(w, b, best);
+  if (!b.mine) for (const p of w.players) if (who?.e !== p) passBy(w, p, b, best);
   b.x += b.d.x * best;
   b.y += b.d.y * best;
   b.z += b.d.z * best;
   b.gone += best;
   b.left -= best;
   if (who) {
+    b.x += who.e.x - who.g.x;
+    b.y += who.e.y - who.g.y;
     hitBody(w, b, who.e, who.head);
     return false;
   }
@@ -526,14 +617,45 @@ function flyBullet(w, b) {
 }
 
 // 敵人的子彈從耳朵旁邊飛過去（只是聲音）
-function passBy(w, b, len) {
-  const h = headOf(w.player);
+function passBy(w, p, b, len) {
+  if (b.near?.has(p.id)) return;
+  const h = headOf(p);
   const t = (h.x - b.x) * b.d.x + (h.y - b.y) * b.d.y + (h.z - b.z) * b.d.z;
-  if (w.player.dead || t < 0 || t > len || b.gone + t < 3) return;
+  if (p.dead || t < 0 || t > len || b.gone + t < 3) return;
   const at = { x: b.x + b.d.x * t, y: b.y + b.d.y * t, z: b.z + b.d.z * t };
   if (Math.hypot(at.x - h.x, at.y - h.y, at.z - h.z) > WHIZ) return;
-  b.near = true;
-  w.out.push({ type: 'whiz', gun: b.gun, ...at });
+  (b.near ??= new Set()).add(p.id);
+  w.out.push({ type: 'whiz', to: p.id, gun: b.gun, ...at });
+}
+
+// ---------- 連線的延遲 ----------
+
+// 記住每個敵人這一步在哪裡、什麼姿勢（只有連線的房主會叫）
+const POSE = ['x', 'y', 'angle', 'prone', 'crouching', 'leanOff', 'leanDrop', 'hop'];
+export function remember(w) {
+  w.past ??= new Map();
+  for (const e of w.enemies) {
+    if (e.dead) {
+      w.past.delete(e.id);
+      continue;
+    }
+    let l = w.past.get(e.id);
+    if (!l) w.past.set(e.id, (l = []));
+    l.push(POSE.map((k) => e[k]));
+    if (l.length > NET.back + 1) l.shift();
+  }
+}
+// lag 步以前的他（只有打不打得中用）
+export function ghostOf(w, e, lag) {
+  const l = w.past?.get(e.id);
+  if (!l?.length) return e;
+  const was = l[Math.max(0, l.length - 1 - Math.floor(lag))];
+  const old = l[Math.max(0, l.length - 1 - Math.ceil(lag))];
+  const g = Object.create(e);
+  POSE.forEach((k, i) => Object.defineProperty(g, k, { value: was[i], writable: true }));
+  g.x += (old[0] - was[0]) * (lag % 1); // 兩步之間
+  g.y += (old[1] - was[1]) * (lag % 1);
+  return g;
 }
 
 // 打中了。你打人：打到頭就是爆頭；敵人打人照原版的機率（不然準的敵人會一直爆你的頭）。護甲、流血、骨折都是原版的 applyDamage
@@ -648,7 +770,7 @@ function reloadStart(w, e) {
     e.reloadDur = e.reloadT;
     e.reloadEmpty = e.gun.mag <= 0;
     e.feedN = clamp(Math.min(def.mag - (e.reloadAmmo === e.gun.ammoId ? e.gun.mag : 0), have), 1, def.mag);
-    w.out.push({ type: 'reload', id: e.id, me: e === w.player, gun: e.gun.id, x: e.x, y: e.y, n: e.feedN });
+    w.out.push({ type: 'reload', id: e.id, gun: e.gun.id, x: e.x, y: e.y, n: e.feedN, dur: e.reloadDur, empty: e.reloadEmpty });
   }
   e.reloading = on;
 }
@@ -657,52 +779,53 @@ function reloadStart(w, e) {
 
 // 原版的事件換成第一人稱的（w.out）：畫面、聲音、HUD 都讀 w.out
 function translate(w) {
-  const p = w.player;
-  reloadStart(w, p);
+  for (const p of w.players) reloadStart(w, p);
   for (const v of w.events.splice(0)) {
     const e = w.byId.get(v.id);
-    const me = v.id === p.id;
-    if (v.type === 'muzzle') fired(w, v, e, me);
-    else if (v.type === 'hit') struck(w, v, e, me);
-    else if (v.type === 'death') died(w, v, e, me);
-    else if (v.type === 'noise') heard(w, v.noise, p);
+    if (v.type === 'muzzle') fired(w, v, e);
+    else if (v.type === 'hit') struck(w, v, e);
+    else if (v.type === 'death') died(w, v, e);
+    else if (v.type === 'noise') heard(w, v.noise);
     else if (v.type === 'say') {
       w.out.push({ ...v, text: lineText(v.kind, v.line, v.v, Boolean(e?.beast)), beast: Boolean(e?.beast) });
     } else if (v.type === 'lunge') {
       if (e) e.lunge = 0;
-      w.out.push({ ...v, me });
-    } else if (v.type === 'extracted') w.out.push({ type: 'win' });
-    else if (v.type !== 'bulletEnd' && v.type !== 'join' && v.type !== 'leave') w.out.push({ ...v, me });
+      w.out.push({ ...v });
+    } else if (v.type === 'extracted') w.out.push({ type: 'win', to: v.id });
+    else if (v.type !== 'bulletEnd' && ((v.type !== 'join' && v.type !== 'leave') || w.pve)) w.out.push({ ...v });
   }
 }
 
-function fired(w, v, e, me) {
+function fired(w, v, e) {
   if (!e) return;
   const from = eyeOf(e);
-  if (me) {
-    const def = weaponStats(e.gun);
-    e.cycle = handCycled(v.weapon) ? e.fireCd * 0.72 : 0;
-    e.fired = e.gun?.uid ?? null; // 上一發是哪一把打的
-    addKick(w, e, def, v.weapon);
-    w.shots++;
-  } else e.shotN++;
-  w.out.push({ type: 'shot', id: v.id, me, gun: v.weapon, x: e.x, y: e.y, z: from.z, yaw: v.angle, sup: v.sup, bow: v.bow, noise: v.noise });
+  if (e.kind === 'player') recoil(w, e, v.weapon);
+  e.shotN++;
+  w.out.push({ type: 'shot', id: v.id, gun: v.weapon, x: e.x, y: e.y, z: from.z, yaw: v.angle, sup: v.sup, bow: v.bow, noise: v.noise });
 }
 
-function struck(w, v, e, me) {
+// 你開了一槍：後座力、要不要拉槍機
+export function recoil(w, p, id) {
+  p.cycle = handCycled(id) ? p.fireCd * 0.72 : 0;
+  p.fired = p.gun?.uid ?? null; // 上一發是哪一把打的
+  addKick(w, p, weaponStats(p.gun), id);
+}
+
+function struck(w, v, e) {
   if (!e) return;
   const b = v.at?.b;
   const d = b?.d ?? toward(v.fromX, v.fromY, v.x, v.y);
   const z = b?.z ?? poseOf(e).top * 0.7;
-  const mine = v.by === w.player.id && !me;
-  if (mine && b) w.hits++;
-  if (!me) {
-    e.hitN++;
-    e.hitDir = Math.atan2(d.y, d.x);
-    e.hitPow = Math.min(1.6, v.damage / 40);
-  }
-  w.out.push({ type: 'hit', id: v.id, by: v.by, me, mine, head: v.headshot, dmg: v.damage, ar: v.ar, bounced: v.bounced, melee: v.melee, crit: v.crit, fire: v.fire, gun: b?.gun ?? null, x: b?.x ?? v.x, y: b?.y ?? v.y, z, d, dead: e.dead, beast: Boolean(e.beast), dummy: e.kind === 'target' });
-  if (me) w.out.push({ type: 'hurt', from: Math.atan2(v.fromY - e.y, v.fromX - e.x), dmg: v.damage, ar: v.ar, fire: v.fire, melee: v.melee });
+  flinch(e, d, v.damage);
+  w.out.push({ type: 'hit', id: v.id, by: v.by, head: v.headshot, dmg: v.damage, ar: v.ar, bounced: v.bounced, melee: v.melee, crit: v.crit, fire: v.fire, gun: b?.gun ?? null, x: b?.x ?? v.x, y: b?.y ?? v.y, z, d, dead: e.dead, beast: Boolean(e.beast), dummy: e.kind === 'target' });
+  if (e.kind === 'player') w.out.push({ type: 'hurt', to: e.id, from: Math.atan2(v.fromY - e.y, v.fromX - e.x), dmg: v.damage, ar: v.ar, fire: v.fire, melee: v.melee });
+}
+
+// 中彈往後縮一下（fbody.js 的 animate）
+export function flinch(e, d, dmg) {
+  e.hitN++;
+  e.hitDir = Math.atan2(d.y, d.x);
+  e.hitPow = Math.min(1.6, dmg / 40);
 }
 
 function toward(x0, y0, x1, y1) {
@@ -710,34 +833,32 @@ function toward(x0, y0, x1, y1) {
   return { x: (x1 - x0) / l, y: (y1 - y0) / l, z: 0 };
 }
 
-function died(w, v, e, me) {
-  if (me) return void w.out.push({ type: 'lose' });
+function died(w, v, e) {
   if (!e) return;
   const shot = v.at?.b;
   const b = shot ?? { x: e.x, y: e.y, z: 1.1, gone: 0, gun: null, d: { x: Math.cos(v.angle), y: Math.sin(v.angle), z: 0 } };
   const head = Boolean(shot && v.at.head);
-  e.death = deathOf(w, e, b, head, v.gibbed);
-  const mine = v.by === w.player.id;
-  if (mine) {
-    w.kills++;
-    if (head) w.heads++;
+  if (e.kind === 'player') {
+    w.out.push({ type: 'lose', to: e.id });
+    if (w.players.length < 2 && !w.pve) return; // 單人：看不到自己倒下
   }
-  w.out.push({ type: 'kill', id: e.id, mine, name: e.name, kind: e.type, beast: Boolean(e.beast), x: e.x, y: e.y, death: e.death.type, gone: e.death.gone, dir: { ...b.d }, head, gun: b.gun, dist: Math.hypot(e.x - w.player.x, e.y - w.player.y) });
+  e.death = deathOf(w, e, b, head, v.gibbed);
+  w.out.push({ type: 'kill', id: e.id, by: v.by, name: e.name, kind: e.type, beast: Boolean(e.beast), x: e.x, y: e.y, death: e.death.type, gone: e.death.gone, dir: { ...b.d }, head, gun: b.gun });
 }
 
 // 聲音：腳步、開門有自己的樣子，其他的直接交給 faudio.js
-function heard(w, n, p) {
-  const me = n.sourceId === p.id;
-  if (!me) w.out.push({ type: 'heard', kind: n.kind, x: n.x, y: n.y, r: n.radius, zone: n.zone }); // 畫面上的提示（fripple.js）
+function heard(w, n) {
+  const id = n.sourceId;
+  const p = w.byId.get(id);
+  w.out.push({ type: 'heard', id, kind: n.kind, x: n.x, y: n.y, r: n.radius, zone: n.zone }); // 畫面上的提示（fripple.js）
   if (n.kind === 'gun') return; // 槍聲看 shot
   if (n.kind === 'step') {
-    const e = w.byId.get(n.sourceId);
     const x = Math.floor(n.x);
     const y = Math.floor(n.y);
-    const how = p.prone ? 'prone' : p.crouching ? 'crouch' : p.sprinting ? 'run' : 'walk';
-    w.out.push({ type: 'step', id: n.sourceId, x: n.x, y: n.y, me, how: me ? how : null, r: n.radius, beast: e?.beast ? e.type : null, floor: w.map.getFloor(x, y), bush: w.map.getBlock(x, y) === B.BUSH });
-  } else if (n.kind === 'door') w.out.push({ type: 'door', x: n.x, y: n.y, me });
-  else w.out.push({ type: 'noise', kind: n.kind, x: n.x, y: n.y, r: n.radius, me, id: n.sourceId });
+    const how = p?.kind !== 'player' ? null : p.prone ? 'prone' : p.crouching ? 'crouch' : p.sprinting ? 'run' : 'walk';
+    w.out.push({ type: 'step', id, x: n.x, y: n.y, how, r: n.radius, beast: p?.beast ? p.type : null, floor: w.map.getFloor(x, y), bush: w.map.getBlock(x, y) === B.BUSH });
+  } else if (n.kind === 'door') w.out.push({ type: 'door', id, x: n.x, y: n.y });
+  else w.out.push({ type: 'noise', kind: n.kind, x: n.x, y: n.y, r: n.radius, id });
 }
 
 // ---------- 燈 ----------

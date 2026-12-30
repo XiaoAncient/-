@@ -1,7 +1,7 @@
 // 安全屋和一局之間的流程（純資料，不碰畫面）：和原版 src/main.js 一樣，什麼時候存檔、死了剩什麼、撤離帶回什麼
 import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, dumpLoadout, dumpItems, loadoutValue } from '../../src/sim/profile.js';
 import { refreshTrader, aidReady, aidAfterRaid, AID_TEXT } from '../../src/sim/trader.js';
-import { departInsurance, settleInsurance, clearIns } from '../../src/sim/insurance.js';
+import { carried, departInsurance, settleInsurance, clearIns } from '../../src/sim/insurance.js';
 import { medbayRepair } from '../../src/sim/upgrades.js';
 import { UPGRADES, upgradeBonus } from '../../src/data/upgrades.js';
 import { previewExtracts } from '../../src/sim/raid.js';
@@ -84,7 +84,8 @@ export function keepSecure(profile, p) {
 }
 
 // 一局結束（撤離、死掉、失蹤、放棄）。回傳回到安全屋要說的話
-export function settle(profile, w) {
+// tokens：保了險的哪些送得回來。'all' 全部；連線的時候是房主說的那些；null 還不知道（之後再用 settleLate）
+export function settle(profile, w, tokens = 'all') {
   if (!profile.inRaid) return '';
   const p = w.player;
   const out = Boolean(p.result?.extracted);
@@ -100,10 +101,22 @@ export function settle(profile, w) {
   } else {
     profile.loadout = emptyLoadout(dumpItems(p.secure ?? []));
     profile.stats.deaths++;
-    settleInsurance(profile, 'all'); // 單人沒有人會撿：一定送得回來
+    if (tokens !== null) settleInsurance(profile, tokens); // 單人沒有人會撿：一定送得回來
   }
   clearIns(profile);
-  aidAfterRaid(profile, { extracted: out, died: p.dead === true && !out, seconds: w.time });
+  aidAfterRaid(profile, { extracted: out, died: p.dead === true && !out, seconds: w.time - (w.since ?? 0) }); // since：連線時幾秒之後才進來的
   tidy(profile);
   return note;
 }
+
+// 連線：這一局根本沒開始就斷了，當作沒出發（東西照舊）
+export function undepart(profile) {
+  if (!profile.inRaid) return;
+  profile.inRaid = false;
+  profile.stats.raids = Math.max(0, profile.stats.raids - 1);
+  profile.insured = [];
+}
+// 連線死掉之後，離開的時候房主才說保險的東西有沒有被撿走
+export const settleLate = (profile, tokens) => settleInsurance(profile, tokens);
+// 身上保了險的東西（放棄、斷線的時候都送得回來，沒有人撿得到）
+export const insuredOn = (p) => carried(p).map((it) => it.ins).filter(Boolean);

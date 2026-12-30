@@ -1,0 +1,199 @@
+// 第一人稱連線的格式：操作、姿勢、事件怎麼送、怎麼檢查。房主（fhost.js）和加入的人（fmirror.js）都用這裡的。
+// 別人送來的東西一律照表檢查：認得的種類、合理的範圍；壞掉的丟掉，不會讓遊戲、畫面、聲音出錯。
+// 原版也有的事件（撿東西、提示、爆炸…）用原版的檢查（src/net/events.js）
+import { cleanEvents } from '../../src/net/events.js';
+import { cleanName, cleanText } from '../../src/net/protocol.js';
+import { WEAPONS } from '../../src/data/items.js';
+import { ENEMIES } from '../../src/data/enemies.js';
+import { PITCH_MAX, emptyCmd } from './fsim.js';
+
+const num = (v, a, b, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+const r = (v, k = 1000) => Math.round(v * k) / k;
+export const r5 = (v) => r(v, 1e5);
+
+// ---------- 操作 ----------
+
+const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload', 'ammo', 'heal']; // 按一下的
+const HOLD = ['sprint', 'aiming', 'fire', 'useHeld']; // 按住的
+const THROWS = ['frag', 'smoke', 'flash', 'molotov'];
+
+// 送出去：和平常一樣的（沒按、是 0）不送
+export function packCmd(c) {
+  const out = { yaw: r5(c.yaw), pitch: r5(c.pitch), kick: r5(c.kick ?? 0), kickYaw: r5(c.kickYaw ?? 0), view: c.view };
+  for (const k of [...PRESS, ...HOLD]) if (c[k]) out[k] = true;
+  for (const k of ['fwd', 'side', 'lean']) if (c[k]) out[k] = c[k];
+  for (const k of ['throw', 'ping']) if (c[k]) out[k] = c[k];
+  if (c.slot >= 0) out.slot = c.slot;
+  if (c.actions?.length) out.actions = c.actions;
+  return out;
+}
+// 收到的：ping、actions 裡面的內容由原版檢查（src/sim/player.js 的 sanitizeInput、applyAction）
+export function cleanCmd(v) {
+  const i = v && typeof v === 'object' ? v : {};
+  const c = emptyCmd();
+  for (const k of [...PRESS, ...HOLD]) c[k] = i[k] === true;
+  for (const k of ['fwd', 'side']) c[k] = num(i[k], -1, 1);
+  c.lean = Math.sign(num(i.lean, -1, 1));
+  c.throw = THROWS.includes(i.throw) ? i.throw : null;
+  c.slot = [0, 1, 2].includes(i.slot) ? i.slot : -1;
+  c.ping = i.ping && typeof i.ping === 'object' ? i.ping : null;
+  c.actions = Array.isArray(i.actions) ? i.actions.slice(0, 16) : [];
+  const yaw = num(i.yaw, -1e4, 1e4, null);
+  c.yaw = yaw === null ? null : Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  c.pitch = num(i.pitch, -PITCH_MAX, PITCH_MAX, null);
+  c.kick = num(i.kick, -0.6, 0.6);
+  c.kickYaw = num(i.kickYaw, -0.6, 0.6);
+  c.view = num(i.view, 0, 1e9, null);
+  if (i.view < 0) c.view = null;
+  return c;
+}
+// 一次來了好幾個：按一下的取聯集，方向取最新的
+export function mergeCmd(a, b) {
+  const out = { ...b };
+  for (const k of PRESS) out[k] = a[k] || b[k];
+  out.slot = b.slot >= 0 ? b.slot : a.slot;
+  out.throw = b.throw ?? a.throw;
+  out.ping = b.ping ?? a.ping;
+  out.actions = [...a.actions, ...b.actions].slice(0, 16);
+  return out;
+}
+// 還沒收到新的：按住的照舊，按一下的不重複
+export function holdCmd(c) {
+  const out = { ...c, slot: -1, throw: null, ping: null, actions: [] };
+  for (const k of PRESS) out[k] = false;
+  return out;
+}
+
+// ---------- 姿勢 ----------
+
+const DEATHS = ['back', 'front', 'spin', 'slow', 'crumple', 'sitback', 'stumble', 'thrown', 'slump', 'lying', 'beast'];
+const PARTS = ['head', 'torso', ...['upper', 'lower', 'thigh', 'shin'].flatMap((k) => [`${k}L`, `${k}R`])];
+const index = (list, v) => Math.max(0, list.indexOf(v));
+
+// 一個角色：[編號, 開關, 探頭, 離地, 換彈剩幾秒, 換彈要幾秒, 多警覺]，死了再加 [倒下多久, 倒法…]
+export function packBody(e) {
+  const on = [e.prone, e.down || (e.kind === 'player' && e.prone), e.hot, e.lamp, e.crouching, e.reloadEmpty];
+  const out = [e.id, on.reduce((n, v, i) => n + (v ? 1 << i : 0), 0), r(e.leanOff ?? 0), r(e.hop ?? 0), r(Math.max(0, e.reloadT ?? 0)), r(e.reloadDur ?? 1), r(e.heed ?? 0)];
+  if (e.dead) {
+    const d = e.death;
+    out.push(r(e.deadT ?? 0), d ? [index(DEATHS, d.type), r(d.yaw), r(d.from), d.side, index(PARTS, d.part), d.gone.map((g) => index(PARTS, g))] : null);
+  }
+  return out;
+}
+export function cleanBody(v) {
+  if (!Array.isArray(v) || !Number.isInteger(v[0]) || !Number.isInteger(v[1])) return null;
+  const on = (i) => (v[1] & (1 << i)) !== 0;
+  const out = {
+    id: v[0], prone: on(0), down: on(1), hot: on(2), lamp: on(3), crouching: on(4), reloadEmpty: on(5),
+    leanOff: num(v[2], -1, 1), hop: num(v[3], 0, 4), reloadT: num(v[4], 0, 30), reloadDur: num(v[5], 0.1, 30, 1), heed: num(v[6], 0, 1),
+  };
+  if (v.length > 7) {
+    const d = Array.isArray(v[8]) ? v[8] : [];
+    out.deadT = num(v[7], 0, 9999);
+    out.death = {
+      type: DEATHS[d[0]] ?? 'back', yaw: num(d[1], -7, 7), from: num(d[2], -7, 7), side: d[3] === -1 ? -1 : 1, part: PARTS[d[4]] ?? 'torso',
+      gone: (Array.isArray(d[5]) ? d[5].slice(0, 4) : []).map((i) => PARTS[i]).filter((g) => g && g !== 'torso'),
+    };
+  }
+  return out;
+}
+
+// 自己：重跑還沒處理的操作要從這裡開始，所以要送完整的
+const MINE = [['stanceT', 0, 5], ['lean', -1, 1], ['hop', 0, 5], ['hopV', -30, 30], ['eye', 0, 3], ['eyeV', -30, 30], ['switchT', 0, 5]];
+const VAULT = ['t', 'x0', 'y0', 'x1', 'y1', 'h'];
+export function packSelf(p) {
+  return [(p.prone ? 1 : 0) | (p.lamp ? 2 : 0), ...MINE.map(([k]) => r5(p[k])), p.vault ? VAULT.map((k) => r5(p.vault[k])) : 0];
+}
+export function cleanSelf(v, w) {
+  if (!Array.isArray(v) || !Number.isInteger(v[0])) return null;
+  const out = { prone: (v[0] & 1) !== 0, lamp: (v[0] & 2) !== 0, vault: null };
+  MINE.forEach(([k, a, b], i) => (out[k] = num(v[i + 1], a, b)));
+  const u = v[MINE.length + 1];
+  if (Array.isArray(u) && u.length === 6 && u.every(Number.isFinite)) {
+    out.vault = Object.fromEntries(VAULT.map((k, i) => [k, num(u[i], 0, k[0] === 'x' ? w.map.w : k[0] === 'y' ? w.map.h : 5)]));
+  }
+  return out;
+}
+
+// ---------- 事件 ----------
+
+const SOUNDS = ['step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 'swing', 'whistle', 'generator', 'meleeHit', 'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud'];
+// id 編號　pos 座標（壞掉就整個不要）　z 高度　ang 角度　b 開關　gun 槍（可以沒有）　gun! 一定要有　foe 敵人種類　dir 方向　其他見 field
+const S = {
+  shot: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', z: 'z', yaw: 'ang', sup: 'b', bow: 'b', noise: 'r' },
+  hit: { id: 'id', by: 'id', head: 'b', dmg: 'n', ar: 'ar', bounced: 'b', melee: 'b', crit: 'b', fire: 'b', gun: 'gun', x: 'pos', y: 'pos', z: 'z', d: 'dir', dead: 'b', beast: 'b' },
+  hurt: { to: 'id', from: 'ang', dmg: 'n', ar: 'ar', fire: 'b', melee: 'b' },
+  kill: { id: 'id', by: 'id', name: 'name', kind: 'foe', beast: 'b', x: 'pos', y: 'pos', death: 'death', gone: 'parts', dir: 'dir', head: 'b', gun: 'gun' },
+  lose: { to: 'id' },
+  win: { to: 'id' },
+  whiz: { to: 'id', gun: 'gun', x: 'pos', y: 'pos', z: 'z' },
+  impact: { x: 'pos', y: 'pos', z: 'z', d: 'dir', b: 'tile' },
+  spot: { id: 'id', kind: 'foe', gun: 'gun', beast: 'b', x: 'pos', y: 'pos' },
+  heard: { id: 'id', kind: 'sound', x: 'pos', y: 'pos', r: 'r', zone: 'zone' },
+  noise: { id: 'id', kind: 'sound', x: 'pos', y: 'pos', r: 'r' },
+  step: { id: 'id', x: 'pos', y: 'pos', how: 'how', r: 'r', beast: 'foe', floor: 'tile', bush: 'b' },
+  door: { id: 'id', x: 'pos', y: 'pos' },
+  reload: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', n: 'shells', dur: 'dur', empty: 'b' },
+  fly: { by: 'id', gun: 'gun!', x: 'pos', y: 'pos', z: 'z', d: 'dir', speed: 'speed', left: 'left', tier: 'tier', cal: 'text', quiet: 'b' },
+};
+export const EVENT_TYPES = Object.keys(S);
+// 自己的畫面會先做的（跳、蹲、換槍…）：不用送
+const LOCAL = new Set(['lamp', 'jump', 'vault', 'landed', 'body', 'switch', 'cycle', 'tired']);
+export const isLocal = (ev) => LOCAL.has(ev.type) || (ev.type === 'notice' && ev.to !== undefined);
+
+function field(kind, v, size) {
+  switch (kind) {
+    case 'id': return Number.isInteger(v) ? v : -1;
+    case 'pos': return typeof v === 'number' && Number.isFinite(v) && v >= -2 && v <= size + 2 ? v : undefined;
+    case 'z': return num(v, -1, 40, 1);
+    case 'ang': return num(v, -100, 100);
+    case 'b': return v === true;
+    case 'gun': return typeof v === 'string' && Object.hasOwn(WEAPONS, v) ? v : null;
+    case 'gun!': return typeof v === 'string' && Object.hasOwn(WEAPONS, v) ? v : undefined;
+    case 'foe': return typeof v === 'string' && Object.hasOwn(ENEMIES, v) ? v : null;
+    case 'dir': {
+      const d = [v?.x, v?.y, v?.z].map((n) => num(n, -1, 1));
+      const l = Math.hypot(...d);
+      return l > 0.01 ? { x: d[0] / l, y: d[1] / l, z: d[2] / l } : { x: 1, y: 0, z: 0 };
+    }
+    case 'r': return num(v, 0, 400);
+    case 'n': return num(v, 0, 9999);
+    case 'ar': return Number.isInteger(v) ? num(v, -1, 9) : -1;
+    case 'tile': return Number.isInteger(v) ? num(v, -1, 255) : 0;
+    case 'zone': return Number.isInteger(v) ? v : undefined;
+    case 'sound': return SOUNDS.includes(v) ? v : undefined;
+    case 'how': return ['walk', 'run', 'crouch', 'prone'].includes(v) ? v : null;
+    case 'name': return cleanName(v);
+    case 'text': return cleanText(v, 16);
+    case 'death': return DEATHS.includes(v) ? v : 'back';
+    case 'parts': return (Array.isArray(v) ? v.slice(0, 4) : []).filter((g) => PARTS.includes(g) && g !== 'torso');
+    case 'shells': return Number.isInteger(v) ? num(v, 1, 200) : 1;
+    case 'dur': return num(v, 0.1, 30, 1);
+    case 'speed': return num(v, 10, 2000, 300);
+    case 'left': return num(v, 0, 400);
+    case 'tier': return Number.isInteger(v) ? num(v, 0, 4) : 0;
+    default: throw new Error(`不認得的欄位種類：${kind}`);
+  }
+}
+const OPTIONAL = { zone: true };
+
+const round = (v) => (typeof v === 'number' ? r(v) : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, q]) => [k, round(q)])) : v);
+// 送出去：表上有的欄位；原版的事件整個送
+export function packEvent(ev) {
+  const T = S[ev.type];
+  if (!T) return round(ev);
+  const out = { type: ev.type };
+  for (const k of Object.keys(T)) if (ev[k] !== undefined && ev[k] !== null && ev[k] !== false) out[k] = round(ev[k]);
+  return out;
+}
+export function cleanEvent(ev, w) {
+  if (!ev || typeof ev !== 'object' || typeof ev.type !== 'string') return null;
+  if (!Object.hasOwn(S, ev.type)) return cleanEvents([ev], w.map.w, w.map.h).find((q) => q.type !== 'noise') ?? null;
+  const out = { type: ev.type };
+  for (const [k, kind] of Object.entries(S[ev.type])) {
+    const v = field(kind, ev[k], k === 'y' ? w.map.h : w.map.w);
+    if (v === undefined && !OPTIONAL[k]) return null;
+    out[k] = v;
+  }
+  return out;
+}

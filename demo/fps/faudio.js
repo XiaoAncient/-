@@ -263,11 +263,13 @@ export class Sfx {
   }
 
   // 每一幀：耳朵在哪裡、朝哪邊；快被發現了沒
-  listen(w, yaw, dread, dt) {
+  // seat：觀戰的時候在哪個隊友那裡聽
+  listen(w, yaw, dread, dt, seat = null) {
     if (!this.ctx) return;
     const { ctx } = this;
     const l = ctx.listener;
-    const p = w.player;
+    const p = seat ?? w.player;
+    this.seat = seat;
     this.me = p;
     this.w = w;
     const now = ctx.currentTime;
@@ -721,7 +723,7 @@ export class Sfx {
   onEvent(e, w) {
     if (!this.ctx) return;
     this.w = w;
-    const me = (this.me = w.player);
+    const me = (this.me = this.seat ?? w.player);
     const at = e.x === undefined ? null : { x: e.x, y: e.y, z: e.z ?? 1 };
     if (e.type === 'shot') {
       if (e.me) this.myShot(e);

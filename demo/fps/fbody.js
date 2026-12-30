@@ -144,6 +144,11 @@ export function animate(A, e, dt) {
   const go = dt / MOVES.proneTime;
   A.lie = Math.max(0, Math.min(1, (A.lie ?? (e.down ? 1 : 0)) + (e.down ? go : -go)));
   A.lean = (A.lean ?? 0) + ((e.leanOff ?? 0) - (A.lean ?? 0)) * (1 - Math.exp(-22 * dt));
+  if (e.kind === 'player') {
+    // 隊友：蹲下、站起來、跳
+    A.duck = (A.duck ?? 0) + ((e.crouching && !e.down ? 1 : 0) - (A.duck ?? 0)) * (1 - Math.exp(-12 * dt));
+    A.hop = (A.hop ?? 0) + ((e.hop ?? 0) - (A.hop ?? 0)) * (1 - Math.exp(-28 * dt));
+  }
   springTo(A, 'up', aimUp(e), 9, 0.85, dt);
   // 中彈：往子彈飛的方向被推一下，再站穩
   if (A.hitN !== e.hitN) {
@@ -193,6 +198,7 @@ export function livePose(e, A, t = 1) {
     q[13] -= a;
     q[14] -= a;
   }
+  if (A.duck) CROUCH.forEach((v, i) => (q[i] += v * A.duck));
   q[0] = legDepth(q);
   if (!A.lie) return q;
   const k = A.lie;
@@ -201,6 +207,8 @@ export function livePose(e, A, t = 1) {
   p[0] = Math.max(p[0], legDepth(p));
   return p;
 }
+// 隊友蹲著：在站著的姿勢上加多少（一腳在前一腳在後，頭的高度對得上 fdata.js 的 BODY.crouch）
+const CROUCH = [0, -0.06, -12, 74, -22, 22, -72, 6, 0, 6, 0, 8];
 const LEAN = 30; // 探頭最多歪幾度
 // 霧屍、霧中人：平常手垂著晃，發現你就往前伸；撲過來的時候先往後收再往前抓
 export const strikeAt = (e, t) => (e.lunge === undefined || e.lunge === null ? null : e.lunge + t / 60);
@@ -349,7 +357,7 @@ export function drawScav(out, e, t, A = newAnim(e)) {
   const q = livePose(e, A, t);
   const T = e.reloadT + (1 - t) / 60;
   const r = e.reloadT > 0 ? key([[0, 0], [0.4, 1]], Math.min(T, e.reloadDur - T)) * (0.78 + 0.22 * Math.sin(T * 9)) : 0;
-  const M = size(facing(x, 0, y, yaw));
+  const M = size(facing(x, A.hop ?? 0, y, yaw));
   if (!e.gun) {
     const bones = drawBody(out, M, q, 1, { ...look, arms: true });
     A.last = { q, gun: null };

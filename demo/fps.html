@@ -52,18 +52,20 @@
     <p class="worth" id="gear"></p>
     <p id="intel"></p>
     <div class="btns"><button class="go" id="leave">出發</button><button class="no" id="stay">先不要</button></div>
+    <section id="netbox" hidden></section>
   </div>
 </div>
 <div id="load" hidden>出發中…</div>
 <div id="menu">
   <div class="panel">
-    <h1>第一人稱原型 <small>霧嵐林場・單人</small></h1>
+    <h1>第一人稱原型 <small>霧嵐林場</small></h1>
     <p id="msg">從安全屋開始：跟商人買賣、整理倉庫，準備好了走到有綠色牌子的門出發。林場一局 25 分鐘，走到開著的撤離點站滿 8 秒，東西就帶得回來。死了、時間到了、玩到一半關掉網頁，身上的東西都會不見。</p>
     <div id="result" hidden></div>
     <p id="touch">要用電腦的鍵盤和滑鼠玩，手機、平板沒有觸控操作。</p>
     <div class="row"><label for="quality">畫質</label><select id="quality"></select></div>
     <button id="go">載入中</button>
     <button id="again" hidden>放棄這一局</button>
+    <button id="spect" hidden>看隊友</button>
     <div id="unsure" hidden><button id="retry">再讀一次</button><button id="temp">先用新的存檔玩</button></div>
     <section>
       <h2>存檔</h2>
@@ -86,7 +88,8 @@
       <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>、滾輪 主武器、副武器、近戰　<kbd>4</kbd>～<kbd>8</kbd> 快捷欄的醫療用品<br>
       <kbd>G</kbd> 手榴彈　<kbd>V</kbd> 閃光彈　<kbd>X</kbd> 汽油彈　<kbd>B</kbd> 煙霧彈（往看的地方丟）<br>
       滑鼠中鍵 標記，按住可以選種類（同一個地方再標一次就收回）　<kbd>O</kbd> 收起新手指引<br>
-      方向鍵 也能轉視角　<kbd>Esc</kbd> 暫停</p>
+      方向鍵 也能轉視角　<kbd>Esc</kbd> 暫停（連線的時候不會停）</p>
+      <p id="netkeys" hidden>連線：在出發的門那裡「和朋友一起玩」。隊友倒地了，走到旁邊站著不動、按住 <kbd>F</kbd> 把他扶起來；30 秒沒有人扶就死了。大家都倒地就沒有人能扶。死了之後可以看隊友，或回安全屋重新整裝再回到隊伍。</p>
       <p>準星旁邊的弧線指著正在注意你的人：白色剛看到、黃色過來找、紅色發現了，蹲著、趴著、不動比較慢被發現。把燈關掉只剩月光，看不遠，但是還沒發現你的人要更靠近才看得到你；開槍、出聲音照樣會被發現。上面方位尺的三角形是撤離點（綠色開著、黃色快開了）。</p>
       <p>聽得到、看不到的聲音會畫成漣漪，不在畫面裡的在邊邊畫小三角：灰白色腳步、橘色槍聲、紅色喊叫、土黃色開門。越遠位置越不準，可以在上面的「聲音提示」關掉。跑步的腳步聲傳得最遠，碎石、水、木板橋上更大聲，蹲著幾乎沒有聲音。</p>
     </section>

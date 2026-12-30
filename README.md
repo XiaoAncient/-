@@ -90,6 +90,19 @@
 - **你這邊的連線斷了（網路斷線）：算失蹤，身上的東西沒了**（和單人時關掉遊戲一樣，不能用拔網路線的方式保住裝備）。還沒真的開始（還沒收到自己的裝備）就斷了的話，當作沒出發
 - 房主 15 秒完全沒收到你的消息，就會請你離開這一局（你的角色不會留在地圖上）。視窗縮小、開著選單都不算沒消息
 
+### 第一人稱版（和原版分開）
+
+雙擊 `第一人稱.bat` 開遊戲（或 `node tools/serve.mjs --open=/demo/fps.html`）。自己玩不用網路，存檔在「文件\霧嵐林場\第一人稱存檔」，和原版的存檔互不影響。
+
+- **連線**：安全屋出發的門 →「和朋友一起玩」。在這裡開伺服器，或輸入朋友的 IP 和房號。IP、房號、虛擬區網的用法和原版一樣；一直開著的伺服器是 `第一人稱伺服器.bat`（連接埠 8789，和原版的伺服器可以同時開；設定檔 `文件\霧嵐林場\第一人稱伺服器設定.json`）
+- **只打電腦敵人**：最多 5 個人，都是隊友，玩家打不到玩家。只有霧嵐林場
+- **直接進去**：每個人出生在不同的地方；**組隊一起進去**：在組隊房間等大家準備好，隊長按開始，出生在一起
+- **倒地**：生命歸零先倒地 30 秒，隊友在旁邊站著不動、按住 F 3 秒扶起來。死了可以看隊友，或重新整裝「回到隊伍」
+- **延遲**：打中照開槍的人看到的算，最多往回算 0.2 秒（`demo/fps/fdata.js` 的 `NET`）
+- **給朋友**：`npm run fpspack` 做出 `dist/霧嵐林場第一人稱-第N版.zip`（只有第一人稱版，附 Node.js，要在 Windows 上跑）。改了連線的格式要把 `NET.ver` 加 1，大家要同一版才連得上
+- 網頁版、單一 HTML 檔不能連線
+- 程式：`demo/fps/fhost.js` 房主、`fmirror.js` 加入的人、`fproto.js` 送什麼和檢查、`fnet.js` 出發面板和伺服器清單、`fpals.js` 隊友的字和觀戰
+
 ## 更新遊戲
 
 1. 執行 `npm run pack` 產生 `dist/霧嵐林場-v版本.zip`，傳給朋友
@@ -758,7 +771,7 @@ f  圍籬    b  灌木    r  岩石    T  樹          =  碎石地    :  泥土
 
 - `npm test`：跑遊戲邏輯測試
 - `npm run items`：重新產生物品清單（docs/items.md 是目錄，每個模式一份：docs/物品清單-搜打撤.md、-搶劫.md、-殭屍.md、-火車.md）
-- 試手感的小網頁（`demo/`，不會打包進遊戲）：`node tools/serve.mjs --open=/demo/melee.html` 近戰；`--open=/demo/fps.html` **第一人稱原型**（單人：安全屋、倉庫、商人、工作檯、霧嵐林場；世界直接用原版的 `src/sim/`，物品、槍、敵人、搜刮、撤離、買賣都和原版一樣，第一人稱才有的規則在 `demo/fps/fsim.js`，數值在 `fdata.js`，每一把槍的樣子在 `fspec.js`，每一把槍拿出來的動作在 `fdata.js` 的 `DRAW.guns`，截圖用的網址參數寫在 `main.js` 最上面；素材在 `assets/fps/`、聲音在 `assets/fps-audio/`，也不打包；畫質在選單選高、中、低，場景是墨線加平塗，光線和霧的顏色在 `fshader.js` 的 `LOOK`，線的粗細、顏色分幾階在 `INK`；安全屋和一局之間的流程在 `fcamp.js`，存檔在 `fsave.js`（和原版的存檔分開，存在瀏覽器的 `fpsSave1`；網頁版另外存一份在自己的 Claude 帳號），房間的家具在 `fhome.js`，敵人趴下、探頭在 `fpose.js`，配樂和背景音在 `fambience.js`，標記和傷害數字在 `fmarks.js`，新手指引在 `fguide.js`，商人、工作檯的面板在 `fshop.js`、`shop.css`）。`node tools/webdemo.mjs [資料夾]` 把第一人稱原型整理成可以直接放上網頁的檔案（別的模式的程式換成空的，不帶同事的資料）；`node tools/onefile.mjs [檔案]` 做成**一個 HTML 檔**（預設 `dist/第一人稱原型.html`，約 30 MB），雙擊就能玩，不用伺服器、不用裝 Node.js，也不連網路
+- 試手感的小網頁（`demo/`，不會打包進遊戲）：`node tools/serve.mjs --open=/demo/melee.html` 近戰；`--open=/demo/fps.html` **第一人稱版**（單人，也能連線，見「區網連線」的「第一人稱版」：安全屋、倉庫、商人、工作檯、霧嵐林場；世界直接用原版的 `src/sim/`，物品、槍、敵人、搜刮、撤離、買賣都和原版一樣，第一人稱才有的規則在 `demo/fps/fsim.js`，數值在 `fdata.js`，每一把槍的樣子在 `fspec.js`，每一把槍拿出來的動作在 `fdata.js` 的 `DRAW.guns`，截圖用的網址參數寫在 `main.js` 最上面；素材在 `assets/fps/`、聲音在 `assets/fps-audio/`，也不打包；畫質在選單選高、中、低，場景是墨線加平塗，光線和霧的顏色在 `fshader.js` 的 `LOOK`，線的粗細、顏色分幾階在 `INK`；安全屋和一局之間的流程在 `fcamp.js`，存檔在 `fsave.js`（和原版的存檔分開，存在瀏覽器的 `fpsSave1`；網頁版另外存一份在自己的 Claude 帳號），房間的家具在 `fhome.js`，敵人趴下、探頭在 `fpose.js`，配樂和背景音在 `fambience.js`，標記和傷害數字在 `fmarks.js`，新手指引在 `fguide.js`，商人、工作檯的面板在 `fshop.js`、`shop.css`）。`node tools/webdemo.mjs [資料夾]` 把第一人稱原型整理成可以直接放上網頁的檔案（別的模式的程式換成空的，不帶同事的資料）；`node tools/onefile.mjs [檔案]` 做成**一個 HTML 檔**（預設 `dist/第一人稱原型.html`，約 30 MB），雙擊就能玩，不用伺服器、不用裝 Node.js，也不連網路
 - 第一人稱原型背包裡的物品圖（要重做才需要；用 Python 的 `bpy`（Blender）、`OpenEXR`、`scipy`、`pillow`，遊戲不用裝）：`node tools/fpsicons/export.mjs <槍的資料夾>` 匯出遊戲裡的槍 → `python tools/fpsicons/render.py <槍的資料夾> <Poly Haven 模型的資料夾> <資料的資料夾> [物品 id…]` 算出每一點的顏色和方向 → `python tools/fpsicons/ink.py <資料的資料夾> <圖的資料夾>` 畫成墨線加平塗（線的粗細、鮮豔度在檔案最上面）→ `python tools/fpsicons/atlas.py <圖的資料夾>` 排成 `assets/fps/items.webp`、`guns.webp`。每一種東西的樣子寫在 `tools/fpsicons/items.py`，Poly Haven 用了哪幾個模型見 `assets/CREDITS.md`。字型：`python tools/fpsicons/font.py <NotoSansTC 的 ttf>`（要 `fonttools`、`brotli`），介面加了新的字才要重做
 - 網址加 `?debug`：一開始就顯示除錯資訊
 - 網址加 `?map=mine`：看第二張地圖（黑石礦場；網址的其他參數照用）；`?map=city`：市區

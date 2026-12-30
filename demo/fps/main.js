@@ -26,8 +26,8 @@ import { Hud, clock } from './fhud.js';
 import { Bag } from './fbag.js';
 import { pic } from './ficons.js';
 import { Shop, forestChart } from './fshop.js';
-import { Save } from './fsave.js';
-import { depart, gearText, greeting, importSave, intelText, keepSecure, load, randomSeed, resume, settle } from './fcamp.js';
+import { Save, fileUse } from './fsave.js';
+import { depart, gearText, greeting, importSave, insuredOn, intelText, keepSecure, load, randomSeed, resume, settle, settleLate, undepart } from './fcamp.js';
 import { findInteractable } from '../../src/sim/containers.js';
 import { makeItem } from '../../src/sim/inventory.js';
 import { throwableOf } from '../../src/sim/throwables.js';
@@ -100,7 +100,19 @@ const bar = () => profile?.quickbar ?? quickbar;
 const shop = new Shop($('shop')); // 商人、工作檯、地圖桌、筆記
 shop.onSay = (bad) => sfx.ui(bad);
 shop.onField = (a) => inv.queue.push(a); // 林場裡的裝彈台：和背包的指令一樣送進去
-const store = new Save({ storage: safeStorage(), use: window.claude?.use ? (n) => window.claude.use(n) : null });
+// 從自己電腦的伺服器開的（第一人稱.bat）：存檔放在「文件」資料夾，也才能連線
+const OWN = location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname) && !window.claude;
+async function ownApi(path, body) {
+  const res = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+// 同樣的網址但不是遊戲的伺服器（只是放檔案的）：沒有這些功能
+const served = OWN && !AUTO && (await fetch('/api/fps/save').then((r) => r.status !== 404 && r.status !== 501, () => true));
+const store = new Save({ storage: safeStorage(), use: served ? fileUse(ownApi) : window.claude?.use ? (n) => window.claude.use(n) : null });
+let online = null; // 連線（fnet.js）
+let pending = false; // 連線死掉了、還沒問房主保險的東西有沒有被撿走
+let spect = false; // 正在看隊友
 let profile = null; // 存檔。用網址參數看畫面的時候沒有
 let kept = ''; // 上次存的內容：有變才存
 let keepT = 0;
@@ -183,6 +195,71 @@ function goRaid() {
   enter(raid);
   keep(true);
 }
+// 連線進去了。world 是照伺服器的狀態跑的那一份（fmirror.js）
+function goOnline(c, { back }) {
+  syncProfile(w, profile);
+  depart(profile);
+  store.backup({ ...profile, inRaid: false });
+  const raid = c.world;
+  raid.intel = upgradeBonus(profile.upgrades, 'intel');
+  enter(raid);
+  keep(true);
+  hud.say(back ? '回到隊伍了：你在隊友旁邊' : '連線中：遊戲不會暫停', 'good', 3);
+}
+// 斷線、房主關掉、這一局的時間到了（規則和原版一樣）
+function offline(c, { reason, insBack, res }) {
+  if (pending) {
+    pending = false;
+    settleLate(profile, insBack);
+    keep(true);
+  }
+  if (spect) return endWatch('這一局結束了。');
+  if (w !== c.world || ended) return;
+  const p = w.player;
+  if (!c.mirror.ready) {
+    undepart(profile);
+    goHome('連線中斷了，這一局沒有開始');
+    return;
+  }
+  if (p.result || p.dead) {
+    over(insBack); // 已經結算過的不會再算一次
+    return finish(0);
+  }
+  const lost = '身上的東西都沒了。';
+  if (reason === 'raid' && res === 'd') p.result = { title: '這一局結束了', reason: `你在最後幾秒死了或失蹤了：${lost}` };
+  else if (reason === 'lost') p.result = { title: '連線中斷了', reason: `和伺服器的連線斷了，這一局算失蹤：${lost}` };
+  else p.result = { extracted: true, extract: '', time: w.time, note: reason === 'raid' ? '這一局結束了，你帶著身上的東西離開' : '伺服器關了，你帶著身上的東西離開' };
+  over(reason === 'lost' ? undefined : insBack);
+  finish(0);
+}
+// 離開連線的這一局：死掉的先問房主，屍體上保了險的東西還在不在
+async function quitOnline() {
+  spect = false;
+  const c = online?.c;
+  if (!c) return;
+  if (pending) {
+    const back = await c.claim();
+    if (pending) {
+      pending = false;
+      settleLate(profile, back);
+    }
+  }
+  if (online.c === c) online.leave();
+}
+// 看隊友
+function endWatch(msg = '') {
+  spect = false;
+  menu(true, msg);
+  document.exitPointerLock?.();
+}
+$('spect').addEventListener('click', async () => {
+  if (!online?.c) return;
+  spect = true;
+  pitch = -0.12;
+  online.c.watch(0);
+  if (await lockMouse(cv)) menu(false);
+});
+const mates = () => (w?.net && online?.c ? w.team.filter((m) => m.id !== w.player.id && m.state < 2) : []);
 // 直接開一局（截圖、測試用，不碰存檔）
 function newGame() {
   if (HOME_SHOT) {
@@ -297,6 +374,7 @@ function menu(on, msg = '') {
   $('go').textContent = ended ? '回安全屋' : w ? '繼續' : '開始';
   $('again').hidden = !w || w.safehouse || ended;
   $('again').textContent = '放棄這一局';
+  $('spect').hidden = !(ended && w?.player.dead && mates().length);
   armed = '';
   $('result').hidden = !ended;
   if (on) saveInfo();
@@ -311,6 +389,7 @@ async function start() {
   sfx.unlock();
   $('msg').textContent = '準備中…';
   const lock = lockMouse(cv); // 一定要在按下去的當下就要求，等地圖做好才要求會太晚
+  if (ended) await quitOnline();
   if (!w || ended) goHome(w ? '' : firstNote);
   lockWhy = await lock;
   locking = false;
@@ -367,6 +446,7 @@ $('again').addEventListener('click', () => {
   if (!p.result) p.result = { killer: '', weapon: '', title: '你放棄了這一局', reason: '身上的東西都沒了。' };
   over();
   finish(0);
+  quitOnline();
 });
 
 // 存檔管理（只有在安全屋、還沒開始的時候可以動）
@@ -439,6 +519,22 @@ $('restore').addEventListener('click', () => {
   const next = importSave(b.data);
   if (next) swap(next, '換回來了。');
 });
+// 連線：網頁版、單一檔案沒有這些檔案，不會載入
+async function openOnline() {
+  try {
+    const net = await import('./fnet.js');
+    chaseCam = net.chaseCam;
+    $('leave').textContent = '自己出發';
+    $('netkeys').hidden = false;
+    online = net.setup($('netbox'), {
+      tune, storage: safeStorage(), gear: () => (syncProfile(w, profile), JSON.parse(JSON.stringify({ loadout: profile.loadout, upgrades: profile.upgrades }))),
+      enter: goOnline, ended: offline,
+    });
+  } catch (err) {
+    console.error('連線的功能載入不了', err);
+  }
+}
+let chaseCam = null;
 // 打開網頁就先讀存檔
 async function openSave() {
   const got = await store.open();
@@ -446,7 +542,7 @@ async function openSave() {
     // 帳號裡可能有存檔只是讀不到：不能當成第一次玩，讓玩家自己選
     $('go').hidden = true;
     $('unsure').hidden = false;
-    $('msg').textContent = '讀不到你 Claude 帳號裡的存檔，可能是網路太慢。';
+    $('msg').textContent = served ? '讀不到「文件」資料夾裡的存檔。請確認黑色視窗還開著，沒有別的程式正在用存檔。' : '讀不到你 Claude 帳號裡的存檔，可能是網路太慢。';
     return;
   }
   useSave(got.data);
@@ -468,7 +564,7 @@ $('retry').addEventListener('click', () => {
 });
 $('temp').addEventListener('click', () => {
   store.playTemp();
-  $('msg').textContent = '先用新的存檔玩，只存在這個瀏覽器。下次讀得到帳號裡的存檔，會用回帳號的。';
+  $('msg').textContent = `先用新的存檔玩，只存在這個瀏覽器。下次讀得到${served ? '「文件」資料夾' : '帳號'}裡的存檔，會用回${served ? '那一份' : '帳號的'}。`;
   useSave(null);
 });
 // 關掉網頁、切到別的分頁：把還沒存的存起來
@@ -492,10 +588,15 @@ function askDeploy() {
   keep(); // 情報桌說的那一局先存起來，重新整理也不會變
   $('chart').replaceChildren(forestChart());
   $('deploy').hidden = false;
+  online?.open();
 }
-$('stay').addEventListener('click', () => ($('deploy').hidden = true));
-$('leave').addEventListener('click', () => {
+function noDeploy() {
   $('deploy').hidden = true;
+  online?.close();
+}
+$('stay').addEventListener('click', noDeploy);
+$('leave').addEventListener('click', () => {
+  noDeploy();
   $('load').hidden = false;
   setTimeout(() => {
     goRaid();
@@ -509,27 +610,35 @@ document.addEventListener('pointerlockchange', () => {
     edge = [0, 0];
     mouse.reset(1); // 剛鎖住的第一筆是游標跳到中間的距離，不算
     if (!playing) menu(false);
-  } else if (!AUTO && playing && !uiOpen && !ended) menu(true, '暫停中。');
+  } else if (spect && playing) endWatch();
+  else if (!AUTO && playing && !uiOpen && !ended) menu(true, pauseText());
 });
 
 document.addEventListener('fullscreenchange', () => {
-  if (free && playing && !document.fullscreenElement) menu(true, '暫停中。'); // 全螢幕的時候按 Esc，瀏覽器只會離開全螢幕
+  if (free && playing && !document.fullscreenElement) menu(true, pauseText()); // 全螢幕的時候按 Esc，瀏覽器只會離開全螢幕
 });
 
 // ---------- 輸入 ----------
 
 addEventListener('keydown', (e) => {
   if (!playing || e.repeat) return;
+  if (spect) {
+    if (e.code === 'Escape') endWatch();
+    else if (e.code === 'KeyA' || e.code === 'ArrowLeft') online.c?.watch(-1);
+    else if (e.code === 'KeyD' || e.code === 'ArrowRight') online.c?.watch(1);
+    return;
+  }
+  if (e.target.matches?.('input') && e.code !== 'Escape') return; // 正在打 IP、房號
   if (e.code === 'Escape' && inv.open) return inv.closeAll();
   if (panel()) {
     // 商人、工作檯、出發的面板開著：只收關掉的鍵
     if (!['Escape', 'Tab', 'KeyF', 'KeyI'].includes(e.code)) return;
     e.preventDefault();
     shop.close();
-    $('deploy').hidden = true;
+    noDeploy();
     return;
   }
-  if (free && e.code === 'Escape') return menu(true, '暫停中。');
+  if (free && e.code === 'Escape') return menu(true, pauseText());
   if (/^(Key[A-Z]|Digit\d|Space|Tab|Shift|Arrow)/.test(e.code) && !e.ctrlKey) e.preventDefault();
   if (inv.open && (e.code === 'ControlLeft' || e.code === 'ShiftLeft')) return; // 背包裡：切一半、放進安全包
   keys.add(e.code);
@@ -573,7 +682,7 @@ addEventListener('blur', () => {
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => {
-  if (!playing || uiOpen || (!free && document.pointerLockElement !== cv) || w.player.dead) return;
+  if (!playing || uiOpen || (!free && document.pointerLockElement !== cv) || (w.player.dead && !spect)) return;
   edge = free ? edgeOf(e.clientX, e.clientY, innerWidth, innerHeight) : [0, 0];
   const zoom = Math.tan((nowFov() * Math.PI) / 360) / Math.tan((tune.fov * Math.PI) / 360); // 放大的時候轉慢一點
   const k = 0.0022 * tune.sens * zoom;
@@ -651,11 +760,14 @@ function command() {
 
 // ---------- 每一幀 ----------
 
+// 選單開著的時候，單人暫停，連線照樣跑
+const running = () => playing || Boolean(w?.net && online?.c);
+const pauseText = () => (w?.net ? `連線中，遊戲不會暫停。${w.hostNote ? `\n${w.hostNote}` : ''}` : '暫停中。');
 const panel = () => shop.open || !$('deploy').hidden;
 const smooth = (v) => v * v * (3 - 2 * v);
 const nowAim = () => {
   const p = w.player;
-  const k = playing ? Math.min(1, acc / DT) : 1;
+  const k = running() ? Math.min(1, acc / DT) : 1;
   return p.was ? p.was.aim + (p.aim - p.was.aim) * k : p.aim;
 };
 const nowFov = () => zoomFov(tune.fov, itemOf(w.player), smooth(nowAim()));
@@ -681,9 +793,11 @@ function onEvent(e) {
   }
 }
 // 一局結束，馬上存：撤離帶回東西，沒撤離身上的就沒了
-function over() {
-  if (!profile || w.safehouse) return;
-  homeNote = settle(profile, w);
+function over(tokens) {
+  if (!profile || !profile.inRaid || w.safehouse) return;
+  if (w.net && tokens === undefined) tokens = w.player.dead && online?.c ? null : insuredOn(w.player); // 死了：離開的時候才知道有沒有被撿走
+  pending = Boolean(w.net) && tokens === null && w.player.result?.extracted !== true;
+  homeNote = settle(profile, w, w.net ? tokens : 'all');
   keep(true);
 }
 
@@ -711,8 +825,8 @@ function finish(ms) {
       const items = [...p.weapons, p.melee, p.armor, p.helmet, p.backpack, ...p.inv, ...(p.secure ?? [])].filter(Boolean);
       const worth = (it) => ITEMS[it.id].value * (it.n || 1);
       const top = [...items].sort((a, b) => worth(b) - worth(a)).slice(0, 12);
-      rows.push(el('h2', '撤離成功'), el('p', `從${o.extract}離開`));
-      put('花的時間', clock(o.time));
+      rows.push(el('h2', '撤離成功'), el('p', o.note ?? `從${o.extract}離開`));
+      put('花的時間', clock(o.time - (w.since ?? 0)));
       put('帶出來的東西', `${items.length} 件`);
       put('總價值（元）', items.reduce((n, it) => n + worth(it), 0).toLocaleString());
       const list = el('div', '', 'loot');
@@ -726,7 +840,7 @@ function finish(ms) {
       rows.push(stat, list);
     } else {
       rows.push(el('h2', o.title ?? '你死了'), el('p', o.reason ?? (o.weapon ? `${o.killer}用${o.weapon}打倒了你，身上的東西都沒了。` : `${o.killer || '敵人'}，身上的東西都沒了。`)), stat);
-      put('撐了多久', clock(w.time));
+      put('撐了多久', clock(w.time - (w.since ?? 0)));
     }
     put('打倒', w.kills);
     put('爆頭', w.heads);
@@ -734,7 +848,8 @@ function finish(ms) {
     put('打中', w.hits);
     $('result').className = o.extracted ? 'good' : 'bad';
     $('result').replaceChildren(...rows);
-    menu(true, '');
+    if (w.net && o.extracted) quitOnline();
+    menu(true, w.net && p.dead && w.rejoinKey && mates().length ? '隊友還在裡面：回安全屋重新整裝，再從出發的門選「回到隊伍」。' : '');
   }, AUTO ? 0 : ms);
 }
 
@@ -774,7 +889,7 @@ function laserAt(p) {
   const d = dirOf(yaw + p.kickYaw, pitch + p.kick);
   let far = Math.max(NIGHT.range, lampOf(p).range); // 燈關著也照得到
   far = Math.min(far, rayWorld(w, from, d, far, 'bullet')?.t ?? far);
-  for (const e of w.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.y - p.y) < far + 1) far = Math.min(far, rayBody(e, from, d, far)?.t ?? far);
+  for (const e of w.pals ? [...w.enemies, ...w.pals] : w.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.y - p.y) < far + 1) far = Math.min(far, rayBody(e, from, d, far)?.t ?? far);
   far -= 0.02;
   return [from.x + d.x * far, from.z + d.z * far, from.y + d.y * far];
 }
@@ -786,10 +901,11 @@ function frame(now) {
   last = now;
   if (!w) return void ambience.update(null, { on: false, dt: 0, volume: tune.volume, ambience: tune.ambience, music: tune.music });
   const p = w.player;
-  if (playing) {
+  const on = running();
+  if (on) {
     acc += dt;
     if (toss && (toss.t += dt) > TOSS_TIME) toss = null;
-    if (!p.dead && !uiOpen) {
+    if (playing && !uiOpen && (!p.dead || spect)) {
       // 方向鍵也能轉；沒鎖滑鼠的時候看滑鼠在哪一邊
       const [ex, ey] = free ? edge : [0, 0];
       const zoom = nowFov() / tune.fov;
@@ -799,7 +915,9 @@ function frame(now) {
     while (acc >= DT) {
       acc -= DT;
       if (w.time >= autoEnd) break;
-      step(w, AUTO ? autoCmd() : command());
+      const c = AUTO ? autoCmd() : command();
+      if (w.net) w.net.step(c);
+      else step(w, c);
       climb[0] += p.turn[0];
       climb[1] += p.turn[1];
       p.turn[0] = p.turn[1] = 0;
@@ -825,25 +943,26 @@ function frame(now) {
     springTo(feel, 'hit', 0, 14, 0.5, dt);
     springTo(feel, 'fall', p.dead ? 0.7 : 0, 5, 0.8, dt);
   }
-  if (mark && playing) {
+  if (mark && on) {
     mark.t += dt;
     if (uiOpen || p.dead) mark = null;
     else if (!mark.open && mark.t > PING_UI.hold) Object.assign(mark, { open: true, dx: 0, dy: 0 });
   }
-  watch.update(w, yaw, playing ? dt : 0);
-  ripples.update(p, { yaw, pitch, fov: nowFov(), w: innerWidth, h: innerHeight }, playing ? dt : 0);
+  watch.update(w, yaw, on ? dt : 0);
+  ripples.update(p, { yaw, pitch, fov: nowFov(), w: innerWidth, h: innerHeight }, on ? dt : 0);
   sfx.steps = tune.steps;
-  sfx.listen(w, yaw, watch.top, playing ? dt : 0);
-  ambience.update(w, { on: !ended, dt: playing ? dt : 0, volume: tune.volume, ambience: tune.ambience, music: tune.music });
+  const seat = spect ? w.byId.get(w.watch?.id) ?? null : null; // 正在看哪個隊友
+  sfx.listen(w, yaw, watch.top, on ? dt : 0, seat);
+  ambience.update(w, { on: !ended || spect, dt: on ? dt : 0, volume: tune.volume, ambience: tune.ambience, music: tune.music });
   oldYaw = yaw;
   oldPitch = pitch;
-  view.prepare(p.x, p.y, far(), 4);
-  const alpha = playing ? Math.min(1, acc / DT) : 1;
+  view.prepare((seat ?? p).x, (seat ?? p).y, far(), 4);
+  const alpha = on ? Math.min(1, acc / DT) : 1;
   const was = p.was ?? p;
   const mid = (k) => was[k] + (p[k] - was[k]) * alpha;
   // 換槍：先把舊的放下去，看不到了才換成新的拿起來
   const item = itemOf(p);
-  const step1 = playing ? dt : 0;
+  const step1 = on ? dt : 0;
   if (AUTO && !q.has('live')) hands.pose(item); // 截圖：不做拿出來的動作
   const { shown, down } = hands.swap(item, step1);
   let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0));
@@ -852,19 +971,22 @@ function frame(now) {
   if (q.has('raise')) raise = { kind: raiseKind(shown), act: raiseAct(shown), a: num('raise', 0.5), b: num('check', 0), w: 1 };
   const same = shown?.it === item?.it;
   const fix = { reload: q.has('reload') ? num('reload', 0.5) : undefined, empty: q.has('empty'), cycle: q.has('cycle') ? num('cycle', 0.5) : undefined };
-  const act = hands.of(p, same ? item : null, step1, playing ? Math.max(0, DT - acc) : 0, fix);
+  const act = hands.of(p, same ? item : null, step1, on ? Math.max(0, DT - acc) : 0, fix);
   const scoped = item?.kind === 'gun' && sightOf(item.id, item.att).scoped && p.aim > 0.95 && same;
-  const sw = p.swing ? { t: p.swing.t - (playing ? DT - acc : 0), windup: p.swing.def.windup, recover: p.swing.def.recover } : null;
+  const sw = p.swing ? { t: p.swing.t - (on ? DT - acc : 0), windup: p.swing.def.windup, recover: p.swing.def.recover } : null;
   const throwing = q.has('toss') ? { u: num('toss', 0.3), kind: q.get('throw') ?? 'frag' } : toss ? { u: 0.25 + (toss.t / TOSS_TIME) * 0.75, kind: toss.kind } : null;
   const fov = nowFov();
+  const cam = seat ? chaseCam(seat, alpha, yaw, pitch, (from, d, far) => rayWorld(w, from, d, far, 'bullet')?.t) : null;
   view.render({
+    cam, seat,
     yaw, pitch, alpha, item: shown, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6),
-    roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), raise, ...act,
-    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || scoped,
+    roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: on ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), raise, ...act,
+    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || Boolean(p.downed) || scoped,
   });
   const eye = view.at; // 畫這一格的眼睛：貼在世界裡的字才對得準
-  marks.show(p, eye, mark, playing ? dt : 0);
-  numbers.show(eye, playing ? dt : 0);
+  marks.show(seat ?? p, eye, mark, on ? dt : 0);
+  numbers.show(eye, on ? dt : 0);
+  online?.pals.show(w.net && online.c && (playing || !ended) ? w : null, { at: eye, alpha, rtt: online.c?.rtt, spect });
   hud.pings = marks.list;
   guided.guide = tune.guide > 0;
   guide.update(playing ? dt : 0, {
@@ -880,12 +1002,12 @@ function frame(now) {
     bagWas = inv.open;
   }
   // 每秒看一次有沒有變：安全屋存全部，局裡只存安全包
-  if (profile && !AUTO && playing && (keepT += dt) > 1) {
+  if (profile && !AUTO && on && (keepT += dt) > 1) {
     keepT = 0;
     if (w.safehouse || keepSecure(profile, p)) keep();
   }
-  hud.update(w, { yaw, fov, item, scoped, target: uiOpen ? null : findInteractable(w, p), quick: bar(), money: profile?.money, dt: playing ? dt : 0 });
-  stats(playing ? Math.min(5, real) : 0);
+  hud.update(w, { yaw, fov, item, scoped, target: uiOpen ? null : findInteractable(w, p), quick: bar(), money: profile?.money, dt: on ? dt : 0 });
+  stats(on ? Math.min(5, real) : 0);
 }
 let bagWas = false; // 剛剛開著的是背包（關的時候有聲音）
 const TOSS_TIME = 0.42; // 丟東西的動作幾秒
@@ -935,5 +1057,8 @@ if (AUTO) {
   if (q.has('shop')) shop.show(...({ trade: ['trade'], bench: ['bench'], maps: ['read', 'maps'], guide: ['read', 'guide'] }[q.get('shop')] ?? ['trade']));
   if (q.has('tab')) shop.tab = q.get('tab');
   if (q.has('deploy')) askDeploy();
-} else openSave();
-if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, view, sfx, ambience, marks, numbers, hud, hands, q, inv, shop, store, get profile() { return profile; } }; // 測試用
+} else {
+  if (served) await openOnline();
+  openSave();
+}
+if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, get online() { return online; }, view, sfx, ambience, marks, numbers, hud, hands, q, inv, shop, store, get profile() { return profile; } }; // 測試用

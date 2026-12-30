@@ -1,6 +1,7 @@
 // 敵人身體每一節的模型（純計算）。關節的位置和長度見 fbody.js；站著時頭的中心、身體的高度要對得上 fdata.js 的 BODY
 import { Geo, ring, flatRing } from './fshape.js';
 import { fist } from './fguns.js';
+import { PLAYER_COLORS, colorOf } from '../../src/data/players.js';
 
 // 衣服、褲子、背心、帽子的樣子。臂章：敵人都是紅的，遠遠就看得出來
 const OUTFITS = [
@@ -20,9 +21,17 @@ const OUTFITS = [
   { coat: ['skin', [0.56, 1.24, 1.9]], pants: ['skin', [0.48, 1.06, 1.62]], skin: [0.56, 1.24, 1.9], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.7, 0.75, 0.72], bare: true, noBand: true }, // 霧中人：灰白色、很高、手很長、有爪子
   { coat: ['cloth', [0.54, 0.42, 0.24]], pants: ['cloth', [0.3, 0.26, 0.2]], vest: [0.36, 0.28, 0.18], apron: [0.36, 0.28, 0.19], skin: [0.82, 1.08, 1.3], head: 'hair', hat: [0.42, 0.33, 0.2], hair: [0.95, 0.9, 0.82], noBand: true }, // 商人：白頭髮、圍裙
 ];
+// 連線的隊友：每個人的顏色照原版（src/data/players.js），臂章也是他的顏色，不會和敵人搞混
+const rgb = (hex, k) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) * k);
+const PALS = OUTFITS.length;
+for (const c of PLAYER_COLORS) OUTFITS.push({ coat: ['cloth', rgb(c.body, 1.25)], pants: ['cloth', rgb(c.bodyDark, 0.95)], vest: [0.3, 0.29, 0.22], head: 'helmet', hat: rgb(c.body, 1.05), hair: [0.12, 0.1, 0.08], band: rgb(c.css, 1.3) });
 const WHO = { scav: [0, 1, 2, 3, 4], merc: [5, 6], boss: [7], sniper: [8], zombie: [9, 10], mistman: [11], merchant: [12] };
 // 這個敵人穿第幾套
-export const outfitOf = (e) => (WHO[e.type] ?? WHO.scav)[e.id % (WHO[e.type] ?? WHO.scav).length];
+export const outfitOf = (e) => {
+  if (e.kind === 'player') return PALS + colorOf(e.color);
+  const list = WHO[e.type] ?? WHO.scav;
+  return list[e.id % list.length];
+};
 // 頭上有沒有會飛掉的帽子
 export const hasHat = (e) => !['dead', 'mask', 'hood', 'hair'].includes(OUTFITS[outfitOf(e)].head);
 export const BAND = [1.5, 0.1, 0.07];
@@ -345,7 +354,7 @@ export function buildOutfit(i) {
   }));
   const upper = new Geo(2000).set(...o.coat);
   along(upper, [[0, -0.055, 0.045], [0.12, -0.035, 0.069], [0.35, 0.05, 0.068], [1, 0.285, 0.052]]);
-  upper.set('cloth', BAND);
+  upper.set('cloth', o.band ?? BAND);
   if (!o.noBand) upper.loft([[0.105, 0.064], [0.11, 0.0685], [0.165, 0.066], [0.17, 0.061]].map(([z, r]) => ring(0, 0, z, r, r * 1.05, 2.2, 16)));
   if (o.ghillie) rags(upper, 40, (a, b) => [[Math.cos(a * 6.28) * 0.065, Math.sin(a * 6.28) * 0.065, b * 0.24], [Math.cos(a * 6.28), 0, 0.2]], 7);
   const lower = new Geo(2000).set(...(o.torn ? ['skin', o.skin] : o.coat));

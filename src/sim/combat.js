@@ -203,7 +203,7 @@ function strike(world, e, def) {
   const hits = [];
   for (const o of world.entities) {
     if (o === e || o.dead || o.hp === undefined) continue;
-    if (world.zm && o.kind === 'player') continue;
+    if ((world.zm || world.pve) && o.kind === 'player') continue; // pve：第一人稱的連線，玩家打不到玩家（原版不會打開）
     const dx = o.x - e.x;
     const dy = o.y - e.y;
     const d = Math.hypot(dx, dy);
@@ -644,7 +644,10 @@ export function armorOutcome(r) {
 // 天生的硬皮（hide，霧中人、巨熊）：和防彈衣一樣算穿甲，但不會磨損；頭部沒有保護（巨熊的頭也有：headHide）
 // share：基本磨損要算幾份（霰彈每顆彈丸 1/彈丸數）；shot：霰彈那一槍的編號（流血用）；quiet：很小聲的槍射的
 // blast：爆炸（骨折比較容易打到腳）
+// 第一人稱的連線只打電腦敵人（world.pve，只有 demo/fps/fhost.js 會打開）：玩家打不到別的玩家，自己的手榴彈照樣炸得到自己
+const pveMate = (world, target, source) => Boolean(world.pve) && target.kind === 'player' && source?.kind === 'player' && source.id !== target.id;
 export function applyDamage(world, target, dmg, pen, headshot, mult, source, def, share = 1, shot = 0, quiet = false, blast = false) {
+  if (pveMate(world, target, source)) return; // 第一人稱的連線：隊友的護甲也不會被磨損
   let d = dmg * mult;
   let bounced = false;
   let ar = 0;
@@ -685,6 +688,7 @@ export function fractureChance(d, blast = false) {
 // info：{ headshot, bounced, melee, bleed（流血機率，沒給就依傷害計算）, shot（霰彈那一槍的編號）, fire（汽油彈的火：不流血、不骨折）, chip（不怕火的也扣：火焰塔打焚化爐屍）, blast（爆炸）,
 //         ar（命中的結果，見 armorOutcome；近戰、火這些沒有算護甲的是 -1） }
 export function dealDamage(world, target, d, source, def, info = {}) {
+  if (pveMate(world, target, source)) return;
   if (target.tpass || target.tally) return; // 0.94 火車模式的乘客：只會被殭屍咬（trainpass.js 自己扣）；1.39.0 幫忙的盟友打不到
   if (world.test?.god && target.kind === 'player') d = 0; // 測試房間的「無敵」：照樣算打中（看得到、聽得到），只是不扣血、不流血、不骨折
   // 搶劫模式（0.64）：倒地的人、隊友打不到；幽靈有機會閃過；護甲條先吃掉（heist.js）

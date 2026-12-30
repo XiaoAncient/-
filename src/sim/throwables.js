@@ -208,6 +208,7 @@ function shellBody(world, g, maxD) {
   let best = null;
   for (const o of world.entities) {
     if (o.id === g.owner || o.dead || o.hp === undefined) continue;
+    if (world.pve && o.kind === 'player' && world.byId.get(g.owner)?.kind !== 'npc') continue; // 第一人稱的連線：榴彈穿過隊友（原版不會打開 pve）
     if (g.turret && (o.kind === 'player' || o.tpass || o.tally)) continue; // 1.44.0 榴彈塔的榴彈穿過自己人（不會在隊友身上爆）
     const r = o.radius ?? 0.3;
     const t = Math.hypot(o.x - g.x, o.y - g.y) < r ? 0 : rayCircle(g.x, g.y, g.dx, g.dy, o.x, o.y, r);
@@ -294,6 +295,7 @@ function updateFires(world, dt) {
     const source = { id: f.owner, kind: owner ? owner.kind : 'player', name: owner ? owner.name : f.ownerName || '玩家', x: f.ox, y: f.oy, hsMods: owner?.hsMods, ...(f.trap ? { turret: true } : {}) }; // 1.48.1 陷阱的火：算砲塔打死的 // hsMods：搶劫模式的技能
     for (const e of world.entities.slice()) {
       if (e.dead || e.downed || e.result || e.hp === undefined || e.kind === 'target') continue;
+      if (world.pve && e.kind === 'player' && source.kind === 'player' && e.id !== f.owner) continue; // 第一人稱的連線：隊友的火燒不到人
       if (f.trap && e.kind === 'player') continue; // 1.48.1 審查：陷阱的火燒不到人（也不會著火）
       if (Math.hypot(e.x - f.x, e.y - f.y) > f.radius + (e.radius ?? 0.3) * 0.5) continue;
       if (!lineClear(world.map, BULLETPROOF, f.x, f.y, e.x, e.y)) continue;

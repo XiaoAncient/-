@@ -315,3 +315,13 @@ export const PING_UI = { far: 60, hold: 0.22, dead: 24, max: 3 };
 export const NUMBERS = { max: 24, join: 0.12, life: 0.9, crit: 1.3, up: 34 };
 // 子彈的光（顏色、長度照原版 src/data/tracers.js）。bright：多亮、long：原版的一格畫幾公尺（子彈快 4 倍，跟著拉長）、bolt：弩箭的箭身
 export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
+
+// 連線（fhost.js、fmirror.js）
+export const NET = {
+  ver: 1, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
+  back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
+  delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順
+  delayMax: 10, // 網路不穩的時候最多慢幾步
+  smooth: 12, // 房主說的位置和自己走的不一樣：多快修過去
+};

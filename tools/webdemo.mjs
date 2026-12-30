@@ -14,7 +14,9 @@ import { files as artFiles, uiFiles } from '../demo/fps/fassets.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 搜打撤（霧嵐林場）用不到的模組：函式換成「叫到就報錯」的空函式（tests/fpsdemo.test.mjs 會玩一局，確定真的沒有叫到），數值照抄
 const UNUSED = /^src\/(sim\/(train\w+|zombies|heist|overtime|copspecial|sentry|mapgen_(mine|city|asylum|train|heist))|data\/(train\w*|heist|overtime|asylum|raid_city|raid_mine|specials)|ui\/(reader|heistprep|traindepot))\.js$/;
-export const isStub = (f) => UNUSED.test(f);
+// 連線的程式會叫這幾個檔案裡「檢查收到的資料」的函式：帶連線的時候要放真的
+const NET_NEEDS = /^src\/data\/(heist|train|trainmeta|trainfaction)\.js$/;
+export const isStub = (f, net = false) => UNUSED.test(f) && !(net && NET_NEEDS.test(f));
 export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman']; // 霧嵐林場的敵人
 const pick = (o) => Object.fromEntries(FOES.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 const IMPORT = /import\s*(?:\{([^}]*)\}\s*from\s*)?['"](\.[^'"]+)['"]/g;
@@ -28,10 +30,14 @@ const drop = (text, ...parts) => parts.reduce((s, re) => {
 const CUT = {
   'src/data/enemies.js': () => `${HEAD}export const ENEMIES = ${JSON.stringify(pick(ENEMIES))};\n`,
   'src/data/voices.js': () => `${HEAD}export const LINES = ${JSON.stringify(LINES)};\nexport const LINE_KEYS = Object.keys(LINES);\nexport const BY_TYPE = ${JSON.stringify(pick(BY_TYPE))};\nexport ${linesOf}\nexport ${lineText}\n`,
+  'src/net/host.js': (raw) => drop(raw, /e\.type !== '\w+' && (?=!e\.dead && !e\.despawn\)\.slice\(0, 8\))/), // 第一人稱自己一包才有：同事角色的代號
   'src/ui/testpanel.js': () => `${HEAD}export class TestPanel {}\n`,
   // 存檔：搶劫、火車的不帶
   'src/sim/profile.js': (raw) => drop(raw, /^import .*data\/(heist|trainmeta)\.js';$/m, /^import .*data\/(heist|trainmeta)\.js';$/m, /^ +heist: cleanHeistSave\(null\).*$/m, /^ +train: cleanTrainSave\(null\).*$/m, /^ +heist: cleanHeistSave\(r\.heist\).*$/m, /^ +train: cleanTrainSave\(r\.train\).*$/m, /^export function cleanTrainSave[\s\S]*?^}$/m),
 };
+// 連線的程式每一步都會問的，不是火車模式就是這個答案（不用帶整個火車模式）
+const ANSWER = { trainDay: 'false', tmDecodeDown: 'null' };
+const EMPTY = new Set(['OT_STAFF', 'TRAIN_EVENTS']); // 名單裡有同事的角色：第一人稱用不到，放空的
 // 註解不放上網頁（程式碼照舊）
 const plain = (text) => text.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm, '').replace(/\n{2,}/g, '\n');
 
@@ -50,7 +56,8 @@ export function packSounds() {
   return packs;
 }
 
-export async function collect() {
+// more：還要帶哪些程式（第一人稱自己一包的時候要帶連線、伺服器的，見 fpspack.mjs）
+export async function collect(more = []) {
   const files = new Map(); // 路徑 → 內容
   const names = new Map(); // 換成空的模組 → 別人要用的名字
   const go = (f) => {
@@ -60,17 +67,18 @@ export async function collect() {
     files.set(f, text);
     for (const m of text.matchAll(IMPORT)) {
       const to = path.posix.join(path.posix.dirname(f), m[2]);
-      if (isStub(to)) {
+      if (isStub(to, more.length > 0)) {
         const set = names.get(to) ?? names.set(to, new Set()).get(to);
         for (const n of (m[1] ?? '').split(',')) if (n.trim()) set.add(n.trim().split(/\s+as\s+/)[0]);
       } else go(to);
     }
   };
-  go('demo/fps/main.js');
+  ['demo/fps/main.js', ...more].forEach(go);
   for (const [f, set] of names) {
     const real = await import(pathToFileURL(path.join(ROOT, f)));
     files.set(f, HEAD + [...set].map((n) => {
-      const v = real[n];
+      const v = EMPTY.has(n) ? [] : real[n];
+      if (Object.hasOwn(ANSWER, n)) return `export const ${n} = () => ${ANSWER[n]};\n`;
       if (typeof v === 'function') return `export function ${n}() {\n  throw new Error('網頁版沒有 ${n}');\n}\n`;
       const own = typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, q]) => typeof q !== 'function' && q !== Infinity)) : v; // 裡面的函式、無限大（JSON 寫不出來，別的模式才用）不帶
       const text = JSON.stringify(Array.isArray(v) ? v : own);
@@ -90,8 +98,8 @@ export async function collect() {
   };
 }
 
-export async function build(out) {
-  const { files, copy } = await collect();
+export async function build(out, more) {
+  const { files, copy } = await collect(more);
   for (const [f, text] of files) {
     fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });
     fs.writeFileSync(path.join(out, f), text);

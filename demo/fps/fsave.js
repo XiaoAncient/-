@@ -1,5 +1,6 @@
 // 存檔放在哪裡。和原版的存檔分開，互相不會動到
 //   這個瀏覽器（localStorage）：每次都存
+//   從自己電腦的伺服器開的（第一人稱.bat）：另外存成檔案，和原版一樣放在「文件」資料夾（fileUse）
 //   網頁版另外存一份在自己的 Claude 帳號（db 的 data/users/<自己>/save，別人看不到）：換一台電腦也接得下去
 // 一份存檔：{ v, at 什麼時候存的, rev 第幾次, temp 讀不到帳號那份時先玩的, data 存檔的 JSON }
 const KEY = 'fpsSave1';
@@ -20,6 +21,20 @@ export function newer(local, cloud) {
   if (!local || !cloud) return local ?? cloud;
   if (local.temp) return cloud;
   return local.at > cloud.at ? local : cloud;
+}
+
+// 自己電腦上的檔案：做成和帳號那份一樣的介面。api(path, body)：叫 tools/serve.mjs
+export function fileUse(api) {
+  const box = { dir: '' };
+  const doc = {
+    async get() {
+      const r = await api('/api/fps/save');
+      box.dir = r.dir ?? '';
+      return { exists: Boolean(r.save), data: () => r.save, metadata: {} };
+    },
+    set: (save) => api('/api/fps/save', { save }),
+  };
+  return Object.assign(async (what) => (what === 'user' ? { id: async () => 'me' } : { collection: () => ({ doc: () => doc }) }), { box, backup: () => api('/api/fps/save/backup', {}).catch(() => {}) });
 }
 
 export class Save {
@@ -140,7 +155,14 @@ export class Save {
 
   tell() {
     const c = this.cloudState;
+    const box = this.use?.box;
     const here = this.localOk ? '這個瀏覽器' : '';
+    if (box) {
+      this.where = c === 'ok' ? `存檔在 ${box.dir}${here && '，'}${here && `${here}也有一份`}。`
+        : `${c === 'refused' ? '存不進「文件」資料夾' : '讀不到「文件」資料夾裡的存檔'}${here ? '，現在只存在這個瀏覽器' : ''}。請確認黑色視窗還開著。`;
+      this.onWhere?.(this.where);
+      return;
+    }
     this.where = c === 'ok' ? `存檔在你的 Claude 帳號${here && '和'}${here}。`
       : c === 'unsure' ? `讀不到你 Claude 帳號裡的存檔${here ? '，現在先存在這個瀏覽器' : ''}。`
         : here ? `存檔在${here}${this.use ? '（這裡不能存到 Claude 帳號）' : ''}。清掉瀏覽資料會不見，可以匯出留一份。`
@@ -151,6 +173,7 @@ export class Save {
   // 出發前、匯入、重新開始之前留一份
   backup(profile) {
     this.keepCopy(JSON.stringify(profile));
+    if (this.cloudState === 'ok') this.use.backup?.();
   }
   keepCopy(data) {
     this.write(BACKUPS, [{ at: this.now(), data }, ...this.backups()].slice(0, KEEP));

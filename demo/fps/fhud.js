@@ -67,6 +67,13 @@ export function toastOf(e, w) {
   if (e.type === 'extractClose') return e.kind === 'train' ? [`${def(e.extract)?.name ?? '火車'}開走了`, '', 2] : e.kind === 'timed' ? ['直升機飛走了', '', 2.5] : null;
   if (e.type === 'hit') return e.mine && e.crit ? ['背刺！', 'warn', 1.2] : e.me && e.head ? ['頭部中彈', 'bad', 1.2] : null;
   if (e.type === 'throw' && !e.me && (e.kind === 'frag' || e.kind === 'molotov') && Math.hypot(e.x - w.player.x, e.y - w.player.y) < 22) return [e.kind === 'frag' ? '小心！有人丟手榴彈' : '小心！有人丟汽油彈', 'warn', 1.8];
+  // 連線的隊友
+  const who = () => w.byId.get(e.id)?.name ?? w.team?.find((m) => m.id === e.id)?.name ?? '隊友';
+  if (e.type === 'downed') return e.me ? ['你倒地了！等隊友來扶', 'bad', 3] : [`${who()}倒地了！快去扶他（按住 F）`, 'bad', 3];
+  if (e.type === 'revived') return [e.me ? '隊友把你扶起來了' : `${who()}站起來了`, 'good', 2];
+  if (e.type === 'join' && !e.me) return [`${e.name || '有人'}加入了`, '', 2.5];
+  if (e.type === 'leave' && !e.me) return [`${who()}離開了`, '', 2.5];
+  if (e.type === 'kill' && !e.me && w.pals?.some((q) => q.id === e.id)) return [`${who()}死了`, 'bad', 3];
   if (!e.me) return null;
   if (e.type === 'alerted') return [`你已被${ENEMIES[e.beast]?.name ?? '牠'}察覺！`, 'bad', 3];
   if (e.type === 'stimEnd') {
@@ -162,6 +169,8 @@ export class Hud {
       this.hurtT = 1;
     } else if (e.type === 'kill' && e.mine) {
       this.feed.unshift({ t: 6, s: `${e.head ? '爆頭！' : ''}打倒${e.name}${e.gun ? `　${WEAPONS[e.gun].name}` : ''}　${Math.round(e.dist)} 公尺` });
+    } else if (e.type === 'kill' && !e.me && w.pals?.some((q) => q.id === e.by)) {
+      this.feed.unshift({ t: 5, s: `${w.byId.get(e.by).name}${e.head ? '爆頭' : ''}打倒${e.name}${e.gun ? `　${WEAPONS[e.gun].name}` : ''}` });
     } else if (e.type === 'say' && e.text && Math.hypot(e.x - p.x, e.y - p.y) <= SAY.text) {
       // 字幕（和原版一樣，26 公尺內的看得到字）：寫在哪一邊
       const who = w.byId.get(e.id)?.name ?? '';
@@ -201,7 +210,7 @@ export class Hud {
 
     // 血量警告：低於一半、低於 1/4 各跳一次（補回來再掉下去會再跳），低於 1/4 邊緣一直閃紅
     const low = lowOf(p);
-    if (low > this.low && !w.safehouse) this.say(low === 2 ? '生命危險！快治療（H）' : '生命低於一半！', 'bad', 2.2);
+    if (low > this.low && !w.safehouse && !p.downed && !p.dead) this.say(low === 2 ? '生命危險！快治療（H）' : '生命低於一半！', 'bad', 2.2);
     this.low = low;
     show('crit', low === 2);
 

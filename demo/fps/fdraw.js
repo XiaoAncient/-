@@ -401,6 +401,11 @@ export class View {
 
   // ---------- 血 ----------
 
+  // 敵人或連線的隊友
+  who(id) {
+    const { w } = this;
+    return w.enemies.find((e) => e.id === id) ?? w.pals?.find((e) => e.id === id);
+  }
   stateOf(e) {
     let S = this.body.get(e.id);
     if (!S) this.body.set(e.id, (S = { anim: newAnim(e), wounds: {} }));
@@ -423,7 +428,7 @@ export class View {
     const { w } = this;
     const { d } = e;
     if (!this.gore) return void (!e.fire && this.dust(e, 3, [0.4, 0.37, 0.33], 0.06, 0.35, 0.4)); // 不要血：只有衣服上的灰
-    const foe = w.enemies.find((x) => x.id === e.id);
+    const foe = this.who(e.id);
     const gun = WEAPONS[e.gun]; // 近戰、被火燒、被咬的沒有槍
     if (e.fire) return;
     const big = e.head || gun?.type === 'sniper' || e.melee;
@@ -472,7 +477,7 @@ export class View {
   // 倒下：斷掉的地方飛出去、帽子掉、身體下面慢慢流出一灘
   fall(ev) {
     const { w } = this;
-    const e = w.enemies.find((x) => x.id === ev.id);
+    const e = this.who(ev.id);
     if (!e) return;
     const S = this.stateOf(e);
     const out = new Parts();
@@ -714,7 +719,13 @@ export class View {
     const off = lerp(p.pleanOff, p.leanOff);
     const lean = off / MOVES.lean; // -1～1
     const eye = [lerp(p.px, p.x) - Math.sin(v.yaw) * off, lerp(p.peye, p.eye) - p.leanDrop + lerp(p.phop, p.hop) + Math.sin(v.bob * 2) * 0.018 * v.move * v.shake, lerp(p.py, p.y) + Math.cos(v.yaw) * off];
-    const roll = lean * MOVES.leanRoll * (Math.PI / 180) + (v.roll ?? 0);
+    if (w.slip) {
+      // 連線：位置被房主修正的時候慢慢滑過去，不會跳一下
+      eye[0] += lerp(w.slip.px, w.slip.x);
+      eye[2] += lerp(w.slip.py, w.slip.y);
+    }
+    if (v.cam) eye.splice(0, 3, ...v.cam); // 觀戰：在隊友後面
+    const roll = v.cam ? 0 : lean * MOVES.leanRoll * (Math.PI / 180) + (v.roll ?? 0);
     this.at = { eye, yaw, pitch, roll, fov: v.fov, w: innerWidth, h: innerHeight }; // 字要貼在世界裡的時候用（fmarks.js 的 project）
     const aspect = canvas.width / canvas.height;
     const fy = fovYOf(v.fov, aspect);
@@ -735,7 +746,7 @@ export class View {
     };
 
     // 敵人
-    const folk = w.merchant ? [w.merchant] : w.enemies;
+    const folk = w.merchant ? [w.merchant] : w.pals ? [...w.enemies, ...w.pals] : w.enemies;
     for (const e of folk) {
       const near = Math.hypot(e.x - eye[0], e.y - eye[2]) < v.far;
       if (near && !e.dead) animate(this.stateOf(e).anim, e, v.dt);
@@ -851,7 +862,7 @@ export class View {
 
   // 自己的燈、槍口的火光
   night(v, eye, B) {
-    const { range, cone, dim } = lampOf(this.w.player);
+    const { range, cone, dim } = lampOf(v.seat ?? this.w.player);
     const cos = (deg) => Math.cos((deg * Math.PI) / 180);
     const pts = new Float32Array(24);
     let n = 0;
@@ -885,7 +896,7 @@ export class View {
     this.bind(4, gl.TEXTURE_2D, scene.depth);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
-    this.use('final', { src: 3, depth: 4, zz: [-s * b, GUN_DEPTH + s - s * a], gunD: GUN_DEPTH, expo: this.expo * LOOK.exposure * (v.bright ?? 1), dead: p.dead ? 1 : 0 });
+    this.use('final', { src: 3, depth: 4, zz: [-s * b, GUN_DEPTH + s - s * a], gunD: GUN_DEPTH, expo: this.expo * LOOK.exposure * (v.bright ?? 1), dead: p.dead && !v.cam ? 1 : 0 });
     gl.bindVertexArray(this.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -982,7 +993,7 @@ export class View {
     this.bits = this.bits.filter((q) => q.t > 0);
     for (const f of this.flashes ?? []) {
       f.t -= v.dt;
-      const e = w.enemies.find((x) => x.id === f.id);
+      const e = this.who(f.id);
       if (!e || e.dead) continue;
       const G = this.men.find((m) => m.e === e)?.bones.gun;
       const c = G && e.gun ? at(G, ...tipOf(e.gun.id, null)) : at(facing(e.x, 1.4, e.y, e.yaw), 0.1, 0, 1.05);
