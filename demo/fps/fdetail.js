@@ -81,7 +81,7 @@ export function longDetail(p, s) {
     g.set('gunmetal', INK);
     for (let i = 0; i < 3; i++) slab(g, -1, w + 0.0012, 0.029 + i * 0.0052, z0 + 0.03, 0.0305 + i * 0.0052, z0 + 0.075, 0.0004, 0);
     for (const q of Q) {
-      worn(g, q * (w - 0.001), y1 - 0.0003, z0 + 0.02, z1 - 0.012, q + 3, true);
+      if (!p.lid) worn(g, q * (w - 0.001), y1 - 0.0003, z0 + 0.02, z1 - 0.012, q + 3, true);
       worn(g, q * (w + 0.0002), y0 + 0.004, z0 + 0.04, z1 - 0.02, q + 6);
     }
   } else worn(g, 0.006, y1, z0 + 0.02, z1 - 0.02, 4, true);

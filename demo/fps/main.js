@@ -969,7 +969,7 @@ function frame(now) {
   const step1 = on ? dt : 0;
   if (AUTO && !q.has('live')) hands.pose(item); // 截圖：不做拿出來的動作
   const { shown, down } = hands.swap(item, step1);
-  let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0));
+  let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0 || toss));
   if (hands.cut) sfx.unraise();
   if (raise?.start) sfx.raise(shown, raise);
   if (q.has('raise')) raise = { kind: raiseKind(shown), act: q.get('look') ?? raiseAct(shown), len: 1.5, a: num('raise', 0.5), b: num('check', 0), w: 1 };

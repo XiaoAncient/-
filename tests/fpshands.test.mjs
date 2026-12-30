@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Hands, byOne, inHurry, pressPlan, raiseAct, raiseKind } from '../demo/fps/fhold.js';
+import { lookAct, lookTime } from '../demo/fps/flook.js';
 import { Parts, drawViewGun, drawViewMelee, gunModel, sightOf } from '../demo/fps/fmodel.js';
 import { attGeo, buildGun, loadGeo } from '../demo/fps/fguns.js';
 import { canPress, pressTimes, createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
@@ -582,5 +583,106 @@ test('第一人稱：拉柄在右邊的用右手拉、左手扶著護木；在�
       assert.ok(go(l0, l1) > 0.03 && go(r0, r1) < 0.002, `${id} 左手去拉，右手不動`);
       assert.ok(l1[0] < 0, `${id} 左手在槍的左邊`);
     }
+  }
+});
+
+// ---------- 按 Y 檢視槍 ----------
+
+test('第一人稱：按 Y 檢視：有彈匣的拔出來看、裝回去、拉槍機；沒彈匣的照構造做；每一把、有沒有子彈都接得起來', () => {
+  const kinds = {};
+  for (const id of RAID_GUNS) for (const loaded of [true, false]) {
+    const act = lookAct(id, loaded);
+    if (loaded) (kinds[act] ??= []).push(id);
+    const T = lookTime(act);
+    assert.ok(T > 1 && T < 4, `${id} ${act} ${T}`);
+    const pistol = WEAPONS[id].type === 'pistol';
+    const steps = Math.round(T * 120);
+    const frame = (b, w = 1, more = {}) => {
+      const out = new Parts();
+      drawViewGun(out, id, { ...BASE, raise: { kind: 'sling', act, a: 1, b, w }, loaded, rounds: loaded ? 2 : 0, slide: pistol && !loaded ? 1.28 : 0, reload: null, feed: null, cycle: null, ...more });
+      const m = {};
+      for (const [n, M] of out.list) {
+        let k = n;
+        for (let j = 2; m[k]; j++) k = `${n}#${j}`;
+        m[k] = M;
+      }
+      return m;
+    };
+    const rest = frame(0);
+    const away = { mag: 0, slide: 0, bolt: 0, pump: 0, drum: 0, barrel: 0, lid: 0, arrow: 0 };
+    let old = rest;
+    for (let i = 1; i <= steps; i++) {
+      const m = frame(i / steps);
+      const B = m[`gun.${id}.body`];
+      for (const k in m) if (old[k] && /palm|gun\.|load/.test(k)) {
+        const v = Math.hypot(...m[k].o.map((n, j) => n - old[k].o[j])) * 120;
+        assert.ok(v < 3.2, `${id} ${act} ${(i / steps).toFixed(2)} ${k} 一秒 ${v.toFixed(1)} 公尺，跳了`);
+      }
+      for (const part in away) {
+        const P = m[`gun.${id}.${part}`];
+        if (P) away[part] = Math.max(away[part], Math.hypot(...P.o.map((n, j) => n - B.o[j])), Math.hypot(...P.f.map((n, j) => n - B.f[j])) * 0.1);
+      }
+      if (loaded && act === 'mag' && i / steps > 0.32 && i / steps < 0.48) assert.ok(Object.keys(m).some((k) => k.startsWith('load.')), `${id} 彈匣上面看得到子彈`);
+      // 手腕
+      const list = Object.entries(m);
+      const [palm, arm] = ['hand.palm', 'sleeve'].map((k) => list.filter(([n]) => n.split('#')[0] === k).map(([, M]) => M.f));
+      palm.forEach((f, h) => {
+        const deg = (Math.acos(Math.min(1, f.reduce((t, n, a) => t + n * arm[h][a], 0) / Math.hypot(...arm[h]))) * 180) / Math.PI;
+        assert.ok(deg < 62, `${id} ${act} ${(i / steps).toFixed(2)} 第 ${h} 隻手折了 ${deg.toFixed(0)} 度`);
+      });
+      old = m;
+    }
+    for (const k in rest) assert.ok(old[k] && Math.hypot(...old[k].o.map((n, j) => n - rest[k].o[j])) < 0.004, `${id} ${act} 做完 ${k} 要回到原位`);
+    if (act === 'mag') {
+      assert.ok(away.mag > 0.15, `${id} 彈匣要拿出來（${away.mag.toFixed(2)}）`);
+      assert.ok(Math.max(away.slide, away.bolt) > 0.03, `${id} 要拉槍機`);
+    } else if (act === 'tube') assert.ok(away.pump > 0.05, `${id} 要推拉護木`);
+    else if (act === 'auto' || act === 'belt') assert.ok(away.bolt > 0.05, `${id} 要拉槍機`);
+    if (act === 'belt') assert.ok(away.lid > 0.07, '上蓋要掀開');
+    if (act === 'drum2') assert.ok(away.drum > 0.03);
+    if (act === 'shell') assert.ok(away.barrel > 0.03);
+    if (act === 'arrow') assert.ok(away.arrow > 0.05, `${id} 箭要拿起來`);
+    // 看到一半急著開槍、換彈：很快收回來，不會跳
+    for (const more of [{}, act === 'mag' ? { reload: { u: 0, empty: false, k: 1 } } : {}]) {
+      old = frame(0.4);
+      for (let i = 1; i <= 16; i++) {
+        const m = i < 15 ? frame(0.4 + i * 0.002, 1 - i / 15, more) : (() => {
+          const out = new Parts();
+          drawViewGun(out, id, { ...BASE, raise: null, loaded, rounds: loaded ? 2 : 0, slide: pistol && !loaded ? 1.28 : 0, reload: null, feed: null, cycle: null });
+          return Object.fromEntries(out.list.slice().reverse().map(([n, M]) => [n, M]));
+        })();
+        for (const k of Object.keys(m).filter((n) => /palm$|\.mag$/.test(n))) if (old[k]) assert.ok(Math.hypot(...m[k].o.map((n, j) => n - old[k].o[j])) < 0.09, `${id} 收回來時 ${k} 跳了`);
+        old = m;
+      }
+    }
+  }
+  assert.deepEqual(kinds.mag.slice().sort(), MAGS.slice().sort(), '有彈匣的 25 把都會拔出來看');
+  assert.deepEqual(Object.keys(kinds).sort(), ['arrow', 'auto', 'belt', 'drum2', 'mag', 'shell', 'tube']);
+});
+
+test('第一人稱：真的按 Y，檢視從頭做到尾；開槍、換彈馬上收掉；時間到就停', () => {
+  const w = createWorld(3);
+  for (const id of ['rifle_ar', 'pistol_revolver', 'crossbow']) {
+    const it = makeItem(w, id);
+    it.mag = WEAPONS[id].mag;
+    const h = new Hands();
+    h.swap({ kind: 'gun', id, it }, 1);
+    h.raise(DT, false);
+    while (h.raise(DT, false));
+    h.look();
+    let n = 0;
+    let first = null;
+    for (; n < 600; n++) {
+      const r = h.raise(DT, false);
+      if (n === 0) first = r;
+      if (!r) break;
+    }
+    assert.ok(first.start && first.look && first.act === lookAct(id), id);
+    assert.ok(Math.abs(n * DT - lookTime(first.act)) < 0.05, `${id} 做了 ${(n * DT).toFixed(2)} 秒`);
+    h.look();
+    for (let i = 0; i < 60; i++) h.raise(DT, false);
+    let k = 0;
+    while (h.raise(DT, true)) k++;
+    assert.ok(k * DT < 0.2, `${id} 開槍後 ${(k * DT).toFixed(2)} 秒才收掉`);
   }
 });

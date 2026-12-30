@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GLOW, HANG, bladeBits, meleeGeo } from '../demo/fps/fblades.js';
 import { TRICKS, trickBeats, trickPose } from '../demo/fps/ftricks.js';
+import { lookAct } from '../demo/fps/flook.js';
 import { Hands, inHurry, raiseKind } from '../demo/fps/fhold.js';
 import { Parts, drawViewMelee } from '../demo/fps/fmodel.js';
 import { createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
@@ -137,7 +138,7 @@ test('第一人稱的刀：真的按鍵拿刀會做花招、按 Y 檢視、揮�
   assert.equal(h.raise(DT, false), null, '急著用槍的時候按 Y 不算');
   h.look();
   const r = h.raise(DT, false);
-  assert.ok(r.start && r.look && r.act === DRAW.guns.smg_compact[1]);
+  assert.ok(r.start && r.look && r.act === lookAct('smg_compact'));
 });
 
 test('第一人稱的刀：花招的聲音對得上動作，說明寫了 Y', () => {

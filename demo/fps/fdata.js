@@ -219,7 +219,8 @@ export const DRAW = {
   act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, twist: 0.8, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72 },
   // 近戰的花招（樣子在 ftricks.js）：[拿出來的, 按 Y 檢視的] 幾秒。越稀有越久、越花。拿出來 0.2 秒後就能揮，一揮花招就收掉
   melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6] },
-  look: 1.6, // 槍按 Y：再檢查一次，比拿出來的時候慢一點看清楚（幾倍時間）
+  // 槍按 Y 檢視幾秒（flook.js）：mag 拔彈匣看一看再拉槍機、drum2 左輪轉彈巢、tube／auto 看裝彈口、shell 抽一發出來看、belt 掀機槍上蓋、arrow 拿起箭看；other：其他沿用上面 act 的動作，慢幾倍
+  look: { mag: 3, drum2: 2.8, tube: 2.4, auto: 2.5, shell: 2.7, break2: 2, belt: 3.4, arrow: 2.6, other: 1.6 },
   mist: { every: 0.09, size: 0.014, a: 0.07, life: 0.7 }, // 祭刀的水氣：多久一團、多大（公尺）、多濃、幾秒散掉
   again: 0.82, // 這一局不是第一次拿這把：檢查的動作快一點
   join: 0.86, // 拿起來做到幾成，左手開始去做檢查

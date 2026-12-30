@@ -1,5 +1,6 @@
 // 第一人稱原型的聲音。槍聲、槍的機件聲、敵人說的話都是錄音（assets/fps-audio/，出處見 assets/CREDITS.md），其他用程式合成
 //   方向：耳機聽得出前後左右（HRTF）　隔著牆：變悶、變小　遠：高音先不見、晚一點才聽到（聲音一秒 343 公尺）　室內外的回音不一樣
+import { SECOND, secondAct } from './flook.js';
 import { ITEMS, WEAPONS } from '../../src/data/items.js';
 import { F, SOUNDPROOF } from '../../src/sim/tiles.js';
 import { lineClear } from '../../src/sim/visibility.js';
@@ -941,7 +942,8 @@ export class Sfx {
     if (!look) cloth(0.2, T * 0.78, 1.25); // 左手扶上去
     const { type } = WEAPONS[item.id];
     const g = MINE[type];
-    const at = (u) => wait + len * u; // 動作做到幾成的時候
+    let [a0, a1] = [0, 1]; // 檢視的後半段（拉槍機）：從幾成做到幾成
+    const at = (u) => wait + len * (a0 + (a1 - a0) * u); // 動作做到幾成的時候
     const pull = (u, vol = 0.32, rate = 1) => (g === 'ak' ? put('m_ak_pull', vol, at(u - 0.12), rate) : put(`m_${g === 'mosin' || g === 'mossberg' ? 'm45' : g}_${g === 'ppq' ? 'pull' : 'rack'}`, vol, at(u - 0.04), rate));
     const shut = (u, vol = 0.34, rate = 1) => put('m_ak_rel', vol, at(u), rate);
     const parts = {
@@ -959,7 +961,26 @@ export class Sfx {
       break: () => (put('m_m12_open', 0.26, at(0.14), 0.86), put('m_m12_close', 0.38, at(0.68), 0.84)),
       string: () => (cloth(0.12, at(0.4), 1.5), put('m_ppq_drop', 0.14, at(0.56), 1.5)),
     };
-    parts[act]?.();
+    // 按 Y 檢視（flook.js）：前半段的聲音，再來是拉槍機
+    const see = {
+      mag: () => (put(`m_${g}_out`, 0.36, at(0.14)), cloth(0.12, at(0.3), 1.4), put(`m_${g}_in`, 0.42, at(0.62))),
+      drum2: () => {
+        put('m_ppq_drop', 0.24, at(0.13), 1.25);
+        for (let i = 0; i < 12; i++) put('m_ppq_drop', 0.11 - i * 0.006, at(0.28 + 0.34 * (1 - (1 - i / 12) ** 0.42)), 2.1); // 彈巢轉過去一格一格的喀喀聲，越來越慢
+        put('m_ak_rel', 0.36, at(0.82), 1.3);
+      },
+      tube: () => put('m_m12_load2', 0.22, at(0.26)),
+      auto: () => put('m_m12_load2', 0.22, at(0.26)),
+      belt: () => (put('m_ak_rel', 0.26, at(0.14), 0.8), put('m_ak_in', 0.46, at(0.54), 0.74)),
+      shell: () => (put('m_m12_open', 0.28, at(0.12), 0.86), cloth(0.08, at(0.4), 1.6), put('m_m12_load', 0.24, at(0.62)), put('m_m12_close', 0.4, at(0.81), 0.84)),
+      break2: () => (put('m_m12_open', 0.28, at(0.12), 0.86), put('m_m12_close', 0.4, at(0.81), 0.84)),
+      arrow: () => (cloth(0.12, at(0.2), 1.5), put('m_ppq_drop', 0.16, at(0.76), 1.5)),
+    };
+    (parts[act] ?? see[act])?.();
+    if (SECOND[act]) {
+      [a0, a1] = [SECOND[act], 1];
+      parts[secondAct(act, item.id, item.it?.mag > 0)]?.();
+    }
   }
   // 拿到一半急著開槍、換彈：檢查的動作不做了，聲音也收掉
   unraise() {

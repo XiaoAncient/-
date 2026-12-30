@@ -1,6 +1,7 @@
 // 手上的動作做到哪裡：換彈、塞子彈、拉槍機、滑套、拿槍出來。只看遊戲的狀態算時間，樣子在 fmodel.js（純計算，不碰畫面）
 import { RELOAD, DRAW } from './fdata.js';
 import { bowHolds, feedStep } from './fmodel.js';
+import { lookAct, lookTime } from './flook.js';
 import { shapeOf } from './fspec.js';
 import { canPress, gunOf, handCycled, pressTimes, shellFed } from './fsim.js';
 import { TRICKS } from './ftricks.js';
@@ -119,12 +120,12 @@ export class Hands {
       return { kind: d.kind, act, a: 0, b: 0, w: 1, start: true, wait: act ? T * DRAW.join : 0, len };
     }
     if (this.want && d?.done) {
-      // 按了 Y：刀是檢視的花招，槍是再檢查一次
+      // 按了 Y：刀是檢視的花招，槍是拔彈匣出來看、拉槍機（flook.js）
       this.want = false;
       const gun = this.shown?.kind === 'gun';
-      const act = gun ? raiseAct(this.shown) : raiseAct(this.shown) && 'look';
+      const act = gun ? lookAct(this.shown.id, this.shown.it?.mag > 0) : raiseAct(this.shown) && 'look';
       if (act && !hurry) {
-        const len = lenOf(this.shown, act) * (gun ? DRAW.look : 1);
+        const len = gun ? lookTime(act) : lenOf(this.shown, act);
         this.draw = { uid, t: d.T, T: d.T, act, len, check: true, w: 1, kind: d.kind, from: 0 }; // 已經拿在手上了，直接開始
         return { kind: d.kind, act, a: 1, b: 0, w: 1, start: true, wait: 0, len, look: true };
       }
