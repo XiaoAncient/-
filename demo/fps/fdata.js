@@ -9,38 +9,42 @@ export const DT = 1 / 60;
 export const WALL_H = 2.8; // 牆頂＝天花板
 export const DOOR_H = 2.1;
 export const TREE_H = 7;
+// 桌子：桌面（連抽屜）從 z0 到 z1，下面是四隻腳
+const TABLE = (z0, z1) => [[z0, z1, true, true, [0, 0.02, 1, 0.98]], ...[[0.02, 0.08], [0.86, 0.08], [0.02, 0.8], [0.86, 0.8]].map(([a, b]) => [0, z0, true, true, [a, b, a + 0.12, b + 0.12]])];
 
-// 每一種地物的高度。parts：[從多高, 到多高, 擋子彈, 擋視線]；r：圓的（樹、岩石），沒寫就是整格
-// 畫面（fgeo.js）和子彈、視線都讀這張表，看到的高度和打得到的高度才會一致
-const box = (h, bullet = true, sight = true) => ({ parts: [[0, h, bullet, sight]] });
+// 每一種地物擋住哪裡。parts：[從多高, 到多高, 擋子彈, 擋視線, 這一格裡的範圍 [x0, y0, x1, y1]（沒寫就是整格）]
+// 畫面（fgeo.js）、子彈、視線、走路都照這張表，看到多大就擋多大。
+// 樹、石頭、木箱、沙包、柵欄、廢車每一格長得不一樣，實際的範圍在 fsolid.js 算，這裡只寫高度和擋什麼
+const box = (h, bullet = true, sight = true, q) => ({ parts: [[0, h, bullet, sight, q]] });
 export const SOLIDS = {
   [B.WALL]: box(WALL_H),
   [B.WINDOW]: { parts: [[0, 1, true, true], [2, WALL_H, true, true]] }, // 中間是玻璃：看得穿、打得穿
   [B.DOOR]: { parts: [[0, DOOR_H, false, true], [DOOR_H, WALL_H, true, true]] }, // 門板和原版一樣擋不住子彈
   [B.DOOR_OPEN]: { parts: [[DOOR_H, WALL_H, true, true]] },
   [B.LOCKED]: box(WALL_H),
-  [B.TREE]: { r: 0.3, parts: [[0, TREE_H, true, true]] },
-  // 原版擋視線的東西（灌木、岩石、廢車）在這裡要比站著的眼睛高，你看不看得到敵人、他看不看得到你才會一致
+  [B.TREE]: box(TREE_H),
+  // 原版擋視線的東西（灌木、岩石、廢車）在這裡要畫得比站著的眼睛高，你看不看得到敵人、他看不看得到你才會一致
   [B.BUSH]: box(1.85, false, true),
-  [B.ROCK]: { r: 0.46, parts: [[0, 1.85, true, true]] },
+  [B.ROCK]: box(1.87),
   [B.FENCE]: box(1.2, false, false),
   [B.CRATE]: box(1),
-  [B.CABINET]: box(1.45, false, false),
-  [B.MEDBOX]: box(1.45, false, false),
-  [B.GUNBOX]: box(0.7),
-  [B.SAFE]: box(0.95),
-  [B.GENERATOR]: box(1.3),
-  [B.STASH]: box(0.3, false, false),
-  [B.BARRIER]: box(0.95),
-  [B.BARRIER_DMG]: box(0.95),
-  [B.WRECK]: box(1.72),
-  [B.RELOADER]: box(1),
+  // 櫃子：原版看得過去、子彈也打得過去，所以比站著的眼睛矮
+  [B.CABINET]: box(1.42, false, false, [0.05, 0.09, 0.95, 0.91]),
+  [B.MEDBOX]: box(1.4, false, false, [0.08, 0.12, 0.92, 0.88]),
+  [B.GUNBOX]: box(0.69, true, true, [0.02, 0.14, 0.98, 0.86]),
+  [B.SAFE]: box(0.95, true, true, [0.1, 0.09, 0.9, 0.88]),
+  [B.GENERATOR]: { parts: [[0, 0.12, true, true, [0, 0.08, 1, 0.92]], [0.12, 1.1, true, true, [0.05, 0.11, 0.95, 0.88]], [1.1, 1.32, true, true, [0.72, 0.4, 0.8, 0.48]]] },
+  [B.STASH]: box(0.28, false, false, [0.28, 0.2, 0.72, 0.8]),
+  [B.BARRIER]: box(0.94),
+  [B.BARRIER_DMG]: box(0.94),
+  [B.WRECK]: box(1.88),
+  [B.RELOADER]: { parts: TABLE(0.6, 0.92) },
   [B.CAVE]: box(WALL_H),
   // 安全屋
-  [B.STASHBOX]: box(0.72),
-  [B.COUNTER]: box(1.05),
-  [B.BENCH]: box(0.92),
-  [B.MAPTABLE]: box(0.86),
+  [B.STASHBOX]: box(0.7, true, true, [0, 0.07, 1, 0.93]),
+  [B.COUNTER]: { parts: [[0, 0.98, true, true, [0, 0.16, 1, 0.87]], [0.98, 1.05, true, true, [0, 0.06, 1, 0.96]]] },
+  [B.BENCH]: { parts: TABLE(0.6, 0.92) },
+  [B.MAPTABLE]: { parts: TABLE(0.8, 0.86) },
   [B.BOARD]: box(WALL_H),
   [B.EXIT]: box(WALL_H),
 };
@@ -87,6 +91,25 @@ export const HOME = {
   view: 45, // 看多遠（裡面最長 24 公尺，外面不用畫）
 };
 
+// 腳步聲。sound：每一種地面用哪一組錄音、播放多快、多大聲（照原版的倍率：草地 0.6、泥土 0.8、碎石 1.2、水 1.3、木板橋 1.6）
+export const STEP = {
+  takes: 6, // 每一組錄了幾步
+  sound: [['grass', 1, 0.75], ['dirt', 1, 0.85], ['gravel', 1, 1.1], ['wood', 1, 1], ['hard', 1, 1], ['water', 1, 1.15], ['gravel', 1.08, 1.1], ['wood', 0.86, 1.3], ['hard', 0.94, 0.95]], // 順序和 src/sim/tiles.js 的 F 一樣
+  mine: { prone: [0.07, 1100], crouch: [0.13, 2400], walk: [0.34, 7000], run: [0.62, 14000] }, // 自己的：[多大聲, 最高頻率]
+  other: 0.95, // 別人的：最大聲的時候多大聲（遠近照原版）
+  creak: { [7]: 0.45, [3]: 0.12 }, // 木板橋、木地板走幾步會嘎吱一聲（機率）
+};
+
+// 聽得到、看不到的聲音在畫面上的提示（顏色、幾秒和原版 src/render/effects.js 一樣）
+export const RIPPLE = {
+  max: 24, fuzz: 0.1, step: 0.7, life: 1.2, height: 0.9, edge: 34,
+  loud: ['gun', 'shout', 'shriek', 'bark', 'explosion', 'roar'],
+  color: {
+    step: '#cfc8b8', gun: '#f0a040', shout: '#e05a4a', door: '#c9a870', impact: '#f0d080', reload: '#aaaaaa', search: '#beaa82', swing: '#c8c8c8', whistle: '#f0f0c8', generator: '#f0c850',
+    meleeHit: '#e06e5a', explosion: '#ff963c', smoke: '#c8c8c8',
+  },
+};
+
 export const TUNE = {
   sens: 1, // 滑鼠靈敏度
   fov: 80, // 視角（左右）
@@ -95,6 +118,8 @@ export const TUNE = {
   recoil: 1, // 後座力（畫面往上跳）
   enemyAim: 1, // 敵人的準度誤差倍率（越大越不準）
   bright: 1, // 畫面多亮（每台螢幕不一樣）
+  steps: 1, // 別人的腳步聲多大聲
+  ripples: 1, // 聽得到、看不到的聲音要不要在畫面上提示
 };
 // [最小, 最大, 一格, 名稱]
 export const TUNE_INFO = {
@@ -105,6 +130,8 @@ export const TUNE_INFO = {
   recoil: [0, 2, 0.1, '後座力'],
   enemyAim: [0.5, 3, 0.1, '敵人的誤差'],
   bright: [0.5, 2.5, 0.1, '亮度'],
+  steps: [0.5, 2, 0.1, '敵人的腳步聲'],
+  ripples: [0, 1, 1, '聲音提示（0 是關）'],
 };
 
 // 滑鼠：擋掉瀏覽器偶爾送來的假移動量（fmouse.js）。most：一筆超過視窗的幾成；big：多大才算可疑（點）；moving：每毫秒幾點算在移動；burst：突然快幾倍；memory：看最近幾毫秒
@@ -165,6 +192,18 @@ export const RECOIL = {
 export const RELOAD = {
   shell: ['shotgun_pump', 'shotgun_auto', 'shotgun_short', 'shotgun_police'], drum: ['pistol_revolver'], hinge: ['shotgun_double', 'sniper_single', 'launcher_40'], string: ['crossbow', 'bow_steel'],
   cycle: ['shotgun_pump', 'shotgun_short', 'shotgun_police', 'sniper_bolt', 'sniper_mist', 'sniper_heavy', 'sniper_amr'], // 打一發要拉一次
+};
+
+// 拿槍出來的動作（幾秒）。只是動作：多久才能開槍還是照 GUNPLAY.switchTime
+export const DRAW = {
+  away: 0.17, // 舊的放下去
+  time: { pistol: 0.45, smg: 0.58, rifle: 0.64, lmg: 0.78, shotgun: 0.64, sniper: 0.72, bow: 0.64, launcher: 0.68, melee: 0.42 }, // 新的拿起來
+  check: 0.62, // 這一局第一次拿這把：再拉一下槍機，看有沒有上膛
+  join: 0.86, // 拿起來做到幾成，左手開始去拉槍機
+  hurry: 4, // 急著開槍、瞄準、換彈：拿起來快幾倍
+  drop: 0.12, // 急著做別的事：拉槍機的動作幾秒內收掉
+  noCheck: ['pistol_revolver', 'shotgun_double', 'shotgun_auto', 'shotgun_drum', 'shotgun_foreman', 'sniper_single', 'launcher_40', 'crossbow', 'bow_steel'], // 沒有槍機可以拉的、拉了會掉子彈的
+  hand: { pistol: [0.42, 0.8], other: [0.3, 0.7] }, // 左手什麼時候從畫面外伸過來、扶好
 };
 
 // 自己開槍的煙：每一發固定幾團（不看畫面更新率），往兩邊、往上散開，不要擋住準星

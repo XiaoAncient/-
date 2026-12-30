@@ -1,6 +1,7 @@
 // 重複出現的東西（樹、灌木、草、石頭、沙包、油桶、木箱）：每一種只做幾個樣子，畫的時候換位置、方向、大小
 // 每一種回傳 { solid, leaf, farSolid, farLeaf }（Geo），原點在地上
 import { Geo, LEAF, WHITE, norm, ring } from './fshape.js';
+import { ROCK } from './fsolid.js';
 import { MATS } from './fshape.js';
 
 // 固定的亂數：每次做出來都一樣
@@ -152,23 +153,38 @@ function grass(seed, layers, w, h, n) {
   return o;
 }
 
-function rock(seed) {
+// 石頭：一面一面的大石塊（粗細照 fsolid.js 的 ROCK，子彈打不打得到才會和看到的一樣）
+const ROCK_UP = [-0.12, 0.55, 1.08, 1.5, 1.78];
+function rock(seed, tilt) {
   const r = rand(seed);
-  const o = { solid: new Geo().set('rock') };
-  const w = Array.from({ length: 8 }, () => [r(-1, 1), r(-1, 1), r(-1, 1), r(1.5, 4), r(0, 6)]);
-  const rings = [];
-  for (let i = 0; i <= 9; i++) {
-    const v = (i / 9) * 1.45 - 0.1; // 從地面到頂
-    const s = Math.max(0.02, Math.cos(Math.max(0, v)));
-    rings.push(ring(0, 0, 0, 1, 1, 2.6, 14).map(([x, z]) => {
-      let k = 1;
-      for (const [a, b, c, f, p] of w) k += 0.045 * Math.sin((a * x + b * v * 1.5 + c * z) * f + p);
-      return [x * s * 0.47 * k, Math.sin(Math.max(-0.1, v)) * 1.14 * k, z * s * 0.45 * k];
-    }));
+  const g = new Geo().set('rock');
+  const N = 7;
+  const edge = Array.from({ length: N }, () => r(0.92, 1.12));
+  const turn = r(0, 6);
+  const rings = ROCK_UP.map((y, j) => {
+    const q = ROCK.r * Math.cos(Math.asin(Math.max(0, y) / ROCK.top)) ** ROCK.sharp;
+    return Array.from({ length: N }, (_, i) => {
+      const t = turn + ((i + r(-0.16, 0.16)) / N) * Math.PI * 2;
+      const k = q * edge[i] * r(0.95, 1.05);
+      const h = y + (j ? r(-0.09, 0.09) : 0);
+      return [Math.cos(t) * k + h * tilt[0], h, Math.sin(t) * k + h * tilt[1]];
+    });
+  });
+  const face = (p, q, s) => {
+    const u = [0, 1, 2].map((i) => q[i] - p[i]);
+    const v = [0, 1, 2].map((i) => s[i] - p[i]);
+    const n = norm([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
+    g.tri(p, q, s, [p, q, s].map((w) => [(w[0] + w[2]) * 0.6, -w[1] * 0.6]), n);
+  };
+  for (let j = 0; j + 1 < rings.length; j++) for (let i = 0; i < N; i++) {
+    const k = (i + 1) % N;
+    face(rings[j][i], rings[j + 1][i], rings[j + 1][k]);
+    face(rings[j][i], rings[j + 1][k], rings[j][k]);
   }
-  o.solid.loft(rings, {});
-  o.nearD = 60;
-  return o;
+  const last = rings.at(-1);
+  const top = [ROCK.top * tilt[0] + 0.03, ROCK.top - 0.01, ROCK.top * tilt[1] - 0.02];
+  for (let i = 0; i < N; i++) face(last[i], top, last[(i + 1) % N]);
+  return { solid: g, nearD: 60 };
 }
 
 // 一個沙包：扁扁的圓角枕頭，中間鼓、四個角尖。n：一圈幾個點
@@ -189,7 +205,7 @@ function sandbags(seed) {
   const make = (n) => {
     const r = rand(seed);
     const g = new Geo(6000);
-    for (let L = 0; L < 6; L++) for (const z of L === 5 ? [0] : [-0.25, 0.25]) for (let i = 0; i < 2; i++) bag(g, -0.27 + i * 0.54 + (L % 2 ? 0.2 : -0.05) + r(-0.03, 0.03), L * 0.156, z + r(-0.03, 0.03), 0.6, 0.19, 0.46, r(-0.12, 0.12), r, n);
+    for (let L = 0; L < 6; L++) for (const z of L === 5 ? [0] : [-0.25, 0.25]) for (let i = 0; i < 2; i++) bag(g, -0.26 + i * 0.52 + (L % 2 ? 0.08 : -0.08) + r(-0.03, 0.03), L * 0.156, z + r(-0.03, 0.03), 0.6, 0.19, 0.46, r(-0.12, 0.12), r, n);
     return g;
   };
   return { solid: make(10), farSolid: make(6), nearD: 16 };
@@ -249,8 +265,8 @@ export function buildProps(models) {
     grass1: grass(10, [LEAF.grass3, LEAF.grass1, LEAF.grass2], 0.38, 0.29, 3),
     grass2: grass(11, [LEAF.grass3, LEAF.grass1], 0.5, 0.58, 5), // 高的：只長在牆邊、樹旁邊，不擋準星
     fern: grass(12, [LEAF.fern], 0.62, 0.3, 3),
-    rock0: rock(13),
-    rock1: rock(14),
+    rock0: rock(13, ROCK.tilt.rock0),
+    rock1: rock(14, ROCK.tilt.rock1),
     bags: sandbags(15),
     barrel0: barrel('green', [1, 1, 1]),
     barrel1: barrel('rust', WHITE),

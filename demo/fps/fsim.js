@@ -5,6 +5,8 @@ import { createWorld as createRaid, removePlayer } from '../../src/sim/world.js'
 import { createSafehouse } from '../../src/sim/safehouse.js';
 import { TEMPLATES } from '../../src/sim/templates.js';
 import { updatePlayer } from '../../src/sim/player.js';
+import { GameMap } from '../../src/sim/map.js';
+import { resolveCircle } from '../../src/sim/collision.js';
 import { updateNpc, canSee as canSee2D } from '../../src/sim/ai.js';
 import { updateBeast } from '../../src/sim/beasts.js';
 import { sniperLasers } from '../../src/sim/sniper.js';
@@ -16,10 +18,12 @@ import { applyDamage, currentSpread, currentWeapon } from '../../src/sim/combat.
 import { weaponStats } from '../../src/sim/stats.js';
 import { lightFx } from '../../src/sim/light.js';
 import { Rng } from '../../src/sim/rng.js';
+import { B } from '../../src/sim/tiles.js';
 import { AMMO, WEAPONS, headshotMult } from '../../src/data/items.js';
 import { lineText } from '../../src/data/voices.js';
 import { NOISE, VISION } from '../../src/config.js';
 import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, MOVES, NIGHT, RECOIL, RELOAD, SHAPES, TUNE, WHIZ } from './fdata.js';
+import { pushOut } from './fsolid.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
 
 const RAD = Math.PI / 180;
@@ -182,6 +186,24 @@ function throwAt(p) {
   return p.pitch < -0.02 ? clamp(p.eye / Math.tan(-p.pitch), 1, THROW_RANGE) : THROW_RANGE;
 }
 
+// 你走路撞到東西：照看到的大小（fsolid.js），牆、窗、門照原版整格。敵人的走法不變。
+// 原版推開角色的時候會問地圖「這一格擋不擋」（src/sim/collision.js），在那裡先照實際的形狀把你推出來，再回答「不擋」
+function walk(w, p, input) {
+  const { map } = w;
+  if (!w.walker) {
+    w.walker = { on: false };
+    map.isSolid = (x, y) => (w.walker.on ? pushOut(w, w.player, x, y, w.player.radius) : GameMap.prototype.isSolid.call(map, x, y));
+  }
+  w.walker.on = true;
+  try {
+    updatePlayer(w, p, input, DT);
+  } finally {
+    w.walker.on = false;
+  }
+  // 這一步被你用刀打退的敵人：照原版整格推出來，不會卡進柵欄、箱子裡
+  for (const e of w.enemies) if (e.x !== e.px || e.y !== e.py) for (let i = 0; i < 3; i++) resolveCircle(map, e, e.radius);
+}
+
 function stepPlayer(w, p, c) {
   p.peye = p.eye;
   p.pleanOff = p.leanOff;
@@ -206,11 +228,11 @@ function stepPlayer(w, p, c) {
   const cw = gunOf(p);
   let reach = c.throw ? throwAt(p) : 10;
   if (cw?.def.launcher) reach = rayWorld(w, eyeOf(p), dirOf(yaw, p.pitch), cw.def.range, 'bullet')?.t ?? cw.def.range; // 榴彈飛到準星指的地方
-  updatePlayer(w, p, {
+  walk(w, p, {
     moveX: cy * f - sy * s, moveY: sy * f + cy * s, aimX: p.x + cy * reach, aimY: p.y + sy * reach,
     sprint: run, aiming: c.aiming, fireHeld: c.fire && ready, firePressed: c.firePressed && ready,
     interactPressed: c.use, interactHeld: c.useHeld, reloadPressed: c.reload, ammoPressed: c.ammo, healPressed: c.heal, throw: c.throw, slot: c.slot, actions: c.actions,
-  }, DT);
+  });
   p.angle = yaw;
   if (p.prone && !p.crouching) p.prone = false;
   // 換武器（按鍵、背包裡換的都算）、換彈開始
@@ -597,11 +619,14 @@ function died(w, v, e, me) {
 // 聲音：腳步、開門有自己的樣子，其他的直接交給 faudio.js
 function heard(w, n, p) {
   const me = n.sourceId === p.id;
+  if (!me) w.out.push({ type: 'heard', kind: n.kind, x: n.x, y: n.y, r: n.radius, zone: n.zone }); // 畫面上的提示（fripple.js）
   if (n.kind === 'gun') return; // 槍聲看 shot
   if (n.kind === 'step') {
     const e = w.byId.get(n.sourceId);
-    const vol = me ? (p.prone ? 0.12 : p.crouching ? 0.25 : p.sprinting ? 1 : 0.6) : clamp(n.radius / 14, 0.15, 1);
-    w.out.push({ type: 'step', x: n.x, y: n.y, me, beast: e?.beast ? e.type : null, floor: w.map.getFloor(Math.floor(n.x), Math.floor(n.y)), vol });
+    const x = Math.floor(n.x);
+    const y = Math.floor(n.y);
+    const how = p.prone ? 'prone' : p.crouching ? 'crouch' : p.sprinting ? 'run' : 'walk';
+    w.out.push({ type: 'step', id: n.sourceId, x: n.x, y: n.y, me, how: me ? how : null, r: n.radius, beast: e?.beast ? e.type : null, floor: w.map.getFloor(x, y), bush: w.map.getBlock(x, y) === B.BUSH });
   } else if (n.kind === 'door') w.out.push({ type: 'door', x: n.x, y: n.y, me });
   else w.out.push({ type: 'noise', kind: n.kind, x: n.x, y: n.y, r: n.radius, me, id: n.sourceId });
 }

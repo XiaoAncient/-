@@ -83,11 +83,14 @@ KIND.long = (s, id) => {
     tip: [0, s.by, s.bz + (s.muzzle === 'bare' || s.muzzle === 'none' ? 0 : s.muzzle === 'bigbrake' ? 0.09 : 0.06)], fore: [0, pump ? y : y - 0.006, z],
     mag: [0, -m.len - 0.02 + 0.03, m.z + m.bend * 0.8], rack: s.bolt === 'turn' ? [0.05, 0.03, 0.02] : [s.rec[4] + 0.02, 0.042, s.rack + 0.005],
     grip: s.grip ? [0, -0.05, s.bolt === 'turn' ? -0.075 : -0.07] : [0, -0.035, -0.06], stock: !s.grip, rail: s.rail, under: [y - h, Math.min(z1 - 0.05, z + 0.12), w],
-    port: s.port, shell: s.shell ?? 'shell', hinge: s.hinge, openBy: s.openBy, parts: s.parts, pump,
+    port: s.port, shell: s.shell ?? 'shell', hinge: s.hinge, openBy: s.openBy, bores: s.hinge && (s.twin ? [-s.twin, s.twin] : [0]).map((x) => [x, s.by, s.hinge[2] + 0.002]), // 折開的：子彈塞進哪個槍管（槍管尾巴）
+    parts: s.parts, pump,
   };
 };
 KIND.pistol = (s) => ({ ...FAMILY.pistol, sight: 0.02 + s.h, tip: [0, 0.012 + s.h * 0.55, s.len - 0.045 + (s.sup ? 0.13 : s.comp ? 0.03 : 0)], mag: [0, -s.gl + 0.018 - (s.ext ?? 0), -0.03], rack: [0, 0.012 + s.h * 0.7, -0.02], rail: 0.013 + s.h, under: [0.006, s.len - 0.1, s.w] });
-KIND.revolver = () => ({ ...FAMILY.pistol, sight: 0.062, tip: [0, 0.042, 0.215], rail: 0.056, under: [0.01, 0.15, 0.012], port: [-0.045, 0.012, 0.01], shell: 'round', drum: [-0.034, -0.02, 0], parts: ['body', 'drum'] });
+// 左輪的彈巢：六個洞（彈巢自己的座標）
+export const DRUM = [0, 1, 2, 3, 4, 5].map((i) => [Math.cos((i / 3) * Math.PI) * 0.0135, 0.028 + Math.sin((i / 3) * Math.PI) * 0.0135, -0.0145]);
+KIND.revolver = () => ({ ...FAMILY.pistol, sight: 0.062, tip: [0, 0.042, 0.215], rail: 0.056, under: [0.01, 0.15, 0.012], port: [-0.045, 0.012, 0.01], shell: 'round', drum: [-0.034, -0.02, 0], bores: DRUM, parts: ['body', 'drum'] });
 KIND.cross = (s) => ({ sight: 0.088, ads: 0.26, drop: 0.001, tip: [0, 0.042, s.len], fore: [0, -0.002, 0.27], mag: [0, 0, 0.2], rack: [0, 0.045, 0.1], grip: [0, -0.05, -0.07], rail: 0.058, under: [-0.012, 0.34, s.w], port: [0, 0.05, 0.22], shell: 'arrow', string: 0.3, parts: ['body', 'string', 'arrow'] });
 
 export const GUNS = Object.fromEntries(Object.entries(SPECS).map(([id, s]) => [id, { id, ...KIND[s.own](s, id), family: s.family ?? s.own }]));

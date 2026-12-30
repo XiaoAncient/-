@@ -151,3 +151,6 @@
 .grid.drop-hover, .slot.drop-hover > .cell, .loot-part.drop-hover { outline: 3px solid #fff6da; }
 .loot-part.drop-ok, .loot-part.drop-hover { outline-offset: -4px; }
 @media (prefers-reduced-motion: reduce) { .cell.fresh, .cell.using::after { animation: none; } }
+/* 這樣點沒有作用：操作提示閃一下 */
+.inv-help.nudge { animation: nudge 0.5s ease-out; }
+@keyframes nudge { 30% { transform: translateY(-3px); color: #ffcf3f; } }

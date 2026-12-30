@@ -1,5 +1,6 @@
 // 有高度的射線：子彈、視線、開門都用這一支。純邏輯，不碰畫面
-import { SOLIDS, WALL_H, BODY, SHAPES } from './fdata.js';
+import { WALL_H, BODY, SHAPES } from './fdata.js';
+import { partsAt } from './fsolid.js';
 import { B, F, isStructure } from '../../src/sim/tiles.js';
 
 const ROOF_T = 0.2; // 屋頂多厚
@@ -72,11 +73,27 @@ function circle(ox, oy, dx, dy, cx, cy, r) {
   return [(-b - s) / a, (-b + s) / a];
 }
 
+// 射線在水平方向穿過方塊的那一段 [進, 出]
+function rect(ox, oy, dx, dy, p) {
+  let a = -Infinity;
+  let b = Infinity;
+  for (const [o, d, lo, hi] of [[ox, dx, p.x0, p.x1], [oy, dy, p.y0, p.y1]]) {
+    if (Math.abs(d) < 1e-12) {
+      if (o < lo || o > hi) return null;
+      continue;
+    }
+    const t0 = (lo - o) / d;
+    const t1 = (hi - o) / d;
+    a = Math.max(a, Math.min(t0, t1));
+    b = Math.min(b, Math.max(t0, t1));
+  }
+  return a <= b ? [a, b] : null;
+}
+
 // mode：'bullet' 子彈、'sight' 視線。回傳 { t, tx, ty, b } 或 null（地面、屋頂的 b 是 -1、-2）
 // skipBush：站在灌木裡往外看時，自己那一格不擋
 export function rayWorld(w, o, d, max, mode, skipBush = false) {
   const { map, roof } = w;
-  const col = mode === 'bullet' ? 2 : 3;
   let best = max;
   let hit = null;
   if (d.z < -1e-9) {
@@ -102,25 +119,19 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
     if (!map.inBounds(tx, ty)) return { t: a, tx, ty, b: B.WALL }; // 地圖外面
     const i = ty * map.w + tx;
     const id = map.block[i];
-    const s = SOLIDS[id];
+    const parts = id === B.NONE ? null : partsAt(w, tx, ty, id);
     let t = -1;
     let what = id;
-    if (s && !(skipBush && id === B.BUSH && tx === sx && ty === sy)) {
-      let p = a;
-      let q = b;
-      if (s.r) {
-        const c = circle(o.x, o.y, d.x, d.y, tx + 0.5, ty + 0.5, s.r);
-        if (c) {
-          p = Math.max(a, c[0]);
-          q = Math.min(b, c[1]);
-        } else q = -1;
-      }
-      if (p <= q) {
-        for (const e of s.parts) {
-          if (!e[col]) continue;
-          const u = band(o.z, d.z, p, q, e[0], e[1]);
-          if (u >= 0 && (t < 0 || u < t)) t = u;
-        }
+    if (parts && !(skipBush && id === B.BUSH && tx === sx && ty === sy)) {
+      for (const e of parts) {
+        if (!e[mode]) continue;
+        const c = e.r ? circle(o.x, o.y, d.x, d.y, e.cx, e.cy, e.r) : e.x0 === undefined ? null : rect(o.x, o.y, d.x, d.y, e);
+        if (!c && (e.r || e.x0 !== undefined)) continue;
+        const p = c ? Math.max(a, c[0]) : a;
+        const q = c ? Math.min(b, c[1]) : b;
+        if (p > q) continue;
+        const u = band(o.z, d.z, p, q, e.z0, e.z1);
+        if (u >= 0 && (t < 0 || u < t)) t = u;
       }
     }
     if (roof[i]) {

@@ -8,15 +8,17 @@
 //   ?debug=1（照平常那樣玩，但是主控台可以看 fpsDemo）
 //   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?swing=0.4（停在揮刀的一半）?toss=0.3（停在丟東西的一半）
 import { DEATHS, springTo } from './fbody.js';
-import { feedStep, sightOf } from './fmodel.js';
-import { DT, GUNPLAY, HOME, MOUSE, RELOAD, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
-import { createWorld, createSafe, step, emptyCmd, dirOf, eyeOf, gunOf, shellFed, handCycled, lampOf, PITCH_MAX } from './fsim.js';
+import { sightOf } from './fmodel.js';
+import { Hands, raiseKind } from './fhold.js';
+import { DT, HOME, MOUSE, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
+import { createWorld, createSafe, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { View, zoomFov } from './fdraw.js';
 import { loadAll } from './fassets.js';
 import { Sfx } from './faudio.js';
 import { MouseFilter, edgeOf, lockMouse } from './fmouse.js';
 import { Watch } from './fwatch.js';
+import { Ripples } from './fripple.js';
 import { Hud, clock } from './fhud.js';
 import { Bag } from './fbag.js';
 import { pic } from './ficons.js';
@@ -28,6 +30,7 @@ import { makeItem } from '../../src/sim/inventory.js';
 import { throwableOf } from '../../src/sim/throwables.js';
 import { cleanQuickbar } from '../../src/sim/profile.js';
 import { ITEMS, WEAPONS } from '../../src/data/items.js';
+import { NOISE } from '../../src/config.js';
 import { SPAWNS } from '../../src/data/raid.js';
 import { MAPS } from '../../src/data/maps.js';
 import { upgradeBonus } from '../../src/data/upgrades.js';
@@ -70,6 +73,7 @@ try {
 const sfx = new Sfx();
 sfx.fetchAll();
 const watch = new Watch($('watch'));
+const ripples = new Ripples($('ripples'));
 const hud = new Hud();
 const inv = new Bag($('inv')); // 背包、搜刮：規則和原版同一套，樣子是自己的
 inv.quick = {
@@ -98,15 +102,15 @@ let pitch = 0;
 let acc = 0;
 let last = performance.now();
 let bob = 0;
+let strides = 0; // 走了幾步
 // 畫面上的動作：都是彈簧，慢慢加速、慢慢停（V 是速度）
 const feel = { lower: 0, lowerV: 0, run: 0, runV: 0, move: 0, moveV: 0, strafe: 0, strafeV: 0, sx: 0, sxV: 0, sy: 0, syV: 0, hit: 0, hitV: 0, fall: 0, fallV: 0 };
 let oldYaw = 0;
 let oldPitch = 0;
 let climb = [0, 0]; // 後座力留下來、還沒加到視角的部分
-let shown = null; // 手上看到的是什麼（換槍的時候先放下舊的）
+const hands = new Hands(); // 手上的動作：換彈、拉槍機、換槍、拿出來（fhold.js）
 let toss = null; // 左手正在丟東西 { t, kind }
 let uiOpen = false; // 背包、商人、出發的面板開著：滑鼠放開來點
-let undo = null; // 換彈取消了：手慢慢回去
 let frames = 0;
 let fpsT = 0;
 let slow = 0; // 連續幾秒低於 30 FPS
@@ -191,15 +195,16 @@ function enter(world) {
   view.prepare(p.x, p.y, far(), 4000);
   hud.reset(w);
   watch.reset();
+  ripples.reset();
   inv.closeAll();
   inv.drain();
   shop.close();
   $('deploy').hidden = true;
   for (const k in feel) feel[k] = 0;
   climb = [0, 0];
-  undo = null;
+  hands.reset();
+  bob = strides = 0;
   toss = null;
-  shown = itemOf(p);
   oldYaw = yaw;
   oldPitch = pitch;
   ended = false;
@@ -611,6 +616,8 @@ function onEvent(e) {
   sfx.onEvent(e, w);
   hud.onEvent(e, w);
   if (e.type === 'hurt') feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
+  else if (e.type === 'heard') tune.ripples && ripples.hear(w, e, yaw, nowFov());
+  else if (e.type === 'step' && e.me) strides++;
   else if (e.type === 'spot') watch.spotted(e.id);
   else if (e.type === 'ui' && w.safehouse) {
     if (e.ui === 'exit') askDeploy();
@@ -703,46 +710,6 @@ function autoCmd() {
   return c;
 }
 
-// 手上的動作做到哪裡：換彈、塞霰彈、拉槍機、滑套
-// left：這格畫面比邏輯晚幾秒（邏輯一秒 60 步，螢幕更快的時候動作才不會一頓一頓）
-let shells = { k: 0, u: 0, first: false, on: false };
-function handsOf(p, item, dt, left) {
-  const cw = gunOf(p);
-  if (!cw || item?.kind !== 'gun') {
-    shells = { ...shells, k: 0, on: false };
-    undo = null;
-    return { reload: null, feed: null, cycle: null, slide: 0 };
-  }
-  const { id } = item;
-  const { type, rpm } = cw.def;
-  const shell = RELOAD_BY_ONE.has(id);
-  const busy = p.reloadT > 0;
-  // 一發一發塞：第一發多花一點時間（手伸下去拿），後面平均分
-  const lead = Math.min(0.35, p.reloadDur * 0.15);
-  const per = (p.reloadDur - lead) / Math.max(1, p.feedN);
-  const gone = p.reloadDur - p.reloadT - left;
-  const n = Math.max(0, Math.min(p.feedN - 1, Math.floor((gone - lead) / per)));
-  shells = shell ? feedStep(shells, busy, (gone - lead) / per - n, n === 0, p.fireCd > 0, dt) : { ...shells, k: 0, on: false };
-  let reload = !shell && busy ? { u: Math.max(0, gone / p.reloadDur), empty: p.reloadEmpty, k: 1, it: item.it } : null;
-  if (reload) undo = reload.u < 0.94 ? reload : null;
-  else if (undo) {
-    // 換到一半去換槍：手慢慢回到槍上，不要一下子跳回去
-    undo = { ...undo, k: undo.k - dt / 0.16 };
-    if (undo.k <= 0) undo = null;
-    else reload = undo;
-  }
-  const since = 60 / rpm - p.fireCd - left; // 上一發之後過了幾秒
-  let cycle = handCycled(id) && p.fireCd > 0 ? Math.max(0, since / (60 / rpm)) : null;
-  if (q.has('reload')) {
-    if (shell) shells = { k: 1, u: num('reload', 0.5), first: false, on: true };
-    else reload = { u: num('reload', 0.5), empty: q.has('empty') };
-  }
-  if (q.has('cycle')) cycle = num('cycle', 0.5);
-  // 滑套：開槍的時候往後一下；手槍打光了就停在後面
-  const slide = cycle !== null || shell ? 0 : type === 'pistol' && cw.inst.mag <= 0 ? 1.28 : p.fireCd > 0 ? Math.max(0, 1 - since / 0.06) : 0;
-  return { reload, feed: { ...shells, lead: lead / per }, cycle, slide, loaded: cw.inst.mag > 0 || shells.k > 0.5 };
-}
-const RELOAD_BY_ONE = new Set(Object.keys(WEAPONS).filter((id) => shellFed(id) || [...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(id)));
 
 // 紅外線指示器照到哪裡
 function laserAt(p) {
@@ -791,7 +758,8 @@ function frame(now) {
     const sp = Math.hypot(p.x - p.px, p.y - p.py) / DT;
     const side = ((p.y - p.py) * Math.cos(yaw) - (p.x - p.px) * Math.sin(yaw)) / DT;
     springTo(feel, 'move', p.dead ? 0 : Math.min(1, sp / 3.5), 11, 1, dt);
-    bob += dt * (3 + sp * 1.5) * Math.min(1, feel.move * 4);
+    // 走路的晃動對著腳步聲：每踩一步，槍沉到最低
+    if (feel.move > 0.02) bob += ((Math.PI * sp) / NOISE.stride) * dt + (Math.PI * (strides + 0.5 + (p.stepAcc ?? 0) / NOISE.stride) - bob) * Math.min(1, dt * 6);
     springTo(feel, 'run', p.sprinting ? 1 : 0, 12, 1, dt);
     springTo(feel, 'lower', p.stanceT > 0.12 ? 0.7 : 0, 13, 1, dt);
     springTo(feel, 'strafe', Math.max(-1, Math.min(1, side / 3.5)), 9, 1, dt);
@@ -803,6 +771,8 @@ function frame(now) {
     springTo(feel, 'fall', p.dead ? 0.7 : 0, 5, 0.8, dt);
   }
   watch.update(w, yaw, playing ? dt : 0);
+  ripples.update(p, { yaw, pitch, fov: nowFov(), w: innerWidth, h: innerHeight }, playing ? dt : 0);
+  sfx.steps = tune.steps;
   sfx.listen(w, yaw, watch.top, playing ? dt : 0);
   oldYaw = yaw;
   oldPitch = pitch;
@@ -812,18 +782,22 @@ function frame(now) {
   const mid = (k) => was[k] + (p[k] - was[k]) * alpha;
   // 換槍：先把舊的放下去，看不到了才換成新的拿起來
   const item = itemOf(p);
-  const swap = Math.max(0, Math.min(1, 1 - (p.switchT + (playing && p.switchT > 0 ? DT - acc : 0)) / GUNPLAY.switchTime));
-  if (p.switchT <= 0 || swap > 0.4) shown = item;
-  const down = p.switchT <= 0 ? 0 : swap < 0.4 ? smooth(swap / 0.4) : 1 - smooth((swap - 0.4) / 0.6);
-  let hands = handsOf(p, item, playing ? dt : 0, playing ? Math.max(0, DT - acc) : 0);
-  if (shown?.it !== item?.it) hands = { feed: null, cycle: null, slide: 0, reload: null };
-  const scoped = item?.kind === 'gun' && sightOf(item.id, item.att).scoped && p.aim > 0.95 && shown?.it === item.it;
+  const step1 = playing ? dt : 0;
+  if (AUTO && !q.has('live')) hands.pose(item); // 截圖：不做拿出來的動作
+  const { shown, down } = hands.swap(item, step1);
+  let raise = hands.raise(step1, p.aiming || p.reloadT > 0 || p.fireCd > 0 || (buttons & 1) !== 0);
+  if (raise?.start) sfx.raise(shown, raise);
+  if (q.has('raise')) raise = { kind: raiseKind(shown), a: num('raise', 0.5), b: num('check', 0), w: 1 };
+  const same = shown?.it === item?.it;
+  const fix = { reload: q.has('reload') ? num('reload', 0.5) : undefined, empty: q.has('empty'), cycle: q.has('cycle') ? num('cycle', 0.5) : undefined };
+  const act = hands.of(p, same ? item : null, step1, playing ? Math.max(0, DT - acc) : 0, fix);
+  const scoped = item?.kind === 'gun' && sightOf(item.id, item.att).scoped && p.aim > 0.95 && same;
   const sw = p.swing ? { t: p.swing.t - (playing ? DT - acc : 0), windup: p.swing.def.windup, recover: p.swing.def.recover } : null;
   const throwing = q.has('toss') ? { u: num('toss', 0.3), kind: q.get('throw') ?? 'frag' } : toss ? { u: 0.25 + (toss.t / TOSS_TIME) * 0.75, kind: toss.kind } : null;
   const fov = nowFov();
   view.render({
     yaw, pitch, alpha, item: shown, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6),
-    roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov, far: far(), bob, move: feel.move, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), ...hands,
+    roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov, far: far(), bob, move: feel.move, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), raise, ...act,
     swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || scoped,
   });
   inv.update(w);

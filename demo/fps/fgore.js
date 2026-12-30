@@ -1,10 +1,11 @@
 // 煙、血、掉在地上的肢體（純計算，不碰 WebGL）
 // 座標是畫面的 [x, 高度, y]
 import { B, F } from '../../src/sim/tiles.js';
-import { FLASH, GORE, SMOKE, SOLIDS, WALL_H } from './fdata.js';
+import { FLASH, GORE, SMOKE, SOLIDS } from './fdata.js';
 import { at } from './fmodel.js';
 import { norm } from './fshape.js';
 import { rayWorld } from './fray.js';
+import { insideSolid } from './fsolid.js';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -71,11 +72,7 @@ function spin(M, w) {
 export function gib(parts, M, { long = null, half = 0, r = 0.05, v, w, bleed = 0 }) {
   return { parts: parts.map(([name, P, cut]) => [name, relative(M, P), cut]), M, long, half, r, v: [...v], w: [...w], bleed, rest: false, t: 0, land: 0 };
 }
-const blocked = (w, x, h, y) => {
-  const id = w.map.getBlock(Math.floor(x), Math.floor(y));
-  if (!w.map.isSolid(Math.floor(x), Math.floor(y))) return false;
-  return h < (SOLIDS[id]?.parts.at(-1)[1] ?? WALL_H);
-};
+const blocked = (w, x, h, y) => insideSolid(w, x, y, h);
 export function stepGib(w, g, time) {
   g.t += time;
   if (g.rest) return;

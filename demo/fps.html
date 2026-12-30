@@ -22,6 +22,7 @@
   <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="dot"></div>
   <div id="mark"></div>
+  <svg id="ripples" aria-hidden="true"></svg>
   <svg id="watch" viewBox="-200 -200 400 400" aria-hidden="true"></svg>
   <div id="arrow" hidden></div>
   <div id="raid"><canvas id="map" width="110" height="110"></canvas><div id="time"></div><div id="exits"></div><div id="cash" hidden></div></div>
@@ -75,14 +76,16 @@
       <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走　<kbd>Shift</kbd> 跑　<kbd>C</kbd> 蹲　<kbd>Z</kbd> 趴　<kbd>Q</kbd><kbd>E</kbd> 左右探頭<br>
       滑鼠 看　左鍵 開槍、揮刀　右鍵 瞄準　<kbd>R</kbd> 換彈　<kbd>T</kbd> 換子彈種類<br>
       <kbd>F</kbd> 開門、搜箱子、跟商人說話、出發　<kbd>Tab</kbd> 背包　<kbd>H</kbd> 治療<br>
+      背包裡：左鍵 只搬東西（箱子和背包之間）　右鍵 使用、裝備　拖到外面 丟掉<br>
       <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>、滾輪 主武器、副武器、近戰　<kbd>4</kbd>～<kbd>8</kbd> 快捷欄的醫療用品<br>
       <kbd>G</kbd> 手榴彈　<kbd>V</kbd> 閃光彈　<kbd>X</kbd> 汽油彈　<kbd>B</kbd> 煙霧彈（往看的地方丟）<br>
       方向鍵 也能轉視角　<kbd>Esc</kbd> 暫停</p>
       <p>準星旁邊的弧線指著正在注意你的人：白色剛看到、黃色過來找、紅色發現了，蹲著、趴著、不動比較慢被發現。上面方位尺的三角形是撤離點（綠色開著、黃色快開了）。</p>
+      <p>聽得到、看不到的聲音會畫成漣漪，不在畫面裡的在邊邊畫小三角：灰白色腳步、橘色槍聲、紅色喊叫、土黃色開門。越遠位置越不準，可以在上面的「聲音提示」關掉。跑步的腳步聲傳得最遠，碎石、水、木板橋上更大聲，蹲著幾乎沒有聲音。</p>
     </section>
     <section class="keys">
       <h2>素材</h2>
-      <p>照片材質、樹木、手槍、狙擊槍、木箱，還有背包裡相機、懷錶、打火機、花瓶等八樣東西的模型：<a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>（CC0，公眾領域），其他物品是自己做模型再畫成圖的。介面的字型：思源黑體繁中 Noto Sans TC（Adobe，SIL Open Font License 1.1）。槍聲、槍的機件聲：The Free Firearm Sound Library（CC0）。中彈、倒下的叫聲是真人錄的（HaelDB、thebardofblasphemy，CC0），說話聲是電腦產生的（Kokoro 語音模型）。</p>
+      <p>照片材質、樹木、手槍、狙擊槍、木箱，還有背包裡相機、懷錶、打火機、花瓶等八樣東西的模型：<a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>（CC0，公眾領域），其他物品是自己做模型再畫成圖的。介面的字型：思源黑體繁中 Noto Sans TC（Adobe，SIL Open Font License 1.1）。槍聲、槍的機件聲：The Free Firearm Sound Library（CC0）。腳步聲：qubodup、Fantozzi、Corsica_S、Mehmet Adil、Peludo 的錄音（OpenGameArt，CC0）。中彈、倒下的叫聲是真人錄的（HaelDB、thebardofblasphemy，CC0），說話聲是電腦產生的（Kokoro 語音模型）。</p>
     </section>
   </div>
 </div>

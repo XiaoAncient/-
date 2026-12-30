@@ -1,4 +1,4 @@
-// 第一人稱的背包、搜刮介面：點擊、拖曳、指令全部用原版的（src/ui/inventory.js），這裡只換版面和樣子（bag.css）
+// 第一人稱的背包、搜刮介面：拖曳、指令用原版的（src/ui/inventory.js），這裡換版面和樣子（bag.css）、點一下做什麼（clickOf）
 import { InventoryUI, describe } from '../../src/ui/inventory.js';
 import { ITEMS, RARITY, CALIBER_NAME, CATEGORY_NAME, headshotMult } from '../../src/data/items.js';
 import { attList } from '../../src/data/attachments.js';
@@ -41,13 +41,47 @@ export function rowsOf(line) {
 }
 // 操作提示：[按鍵, 做什麼]
 export function helpOf(looting, safe = false) {
-  if (safe) return looting
-    ? [['左鍵', '從倉庫拿走'], ['右鍵', '背包的放進倉庫'], ['Shift＋左鍵', '放進安全包'], ['Ctrl＋左鍵', '拿一半、槍退彈'], ['拖曳', '移動'], ['F／Tab／Esc', '關閉']]
-    : [['左鍵', '使用、裝備'], ['右鍵', '放進倉庫'], ['Shift＋左鍵', '放進、拿出安全包'], ['Ctrl＋左鍵', '切一半、槍退彈'], ['拖曳', '移動，拖到外面放進倉庫'], ['F／Tab／Esc', '關閉']];
-  return looting
-    ? [['左鍵', '拿走'], ['Shift＋左鍵', '放進安全包'], ['Ctrl＋左鍵', '拿一半、槍退彈'], ['右鍵', '背包的放進箱子'], ['拖曳', '移動'], ['F／Tab／Esc', '關閉']]
-    : [['左鍵', '使用、裝備'], ['右鍵', '丟在地上'], ['Shift＋左鍵', '放進、拿出安全包'], ['Ctrl＋左鍵', '切一半、槍退彈'], ['拖曳', '移動，拖到外面丟掉'], ['F／Tab／Esc', '關閉']];
+  const close = ['F／Tab／Esc', '關閉'];
+  const use = ['右鍵', '使用、裝備'];
+  const half = ['Ctrl＋左鍵', looting ? '拿一半、槍退彈' : '切一半、槍退彈'];
+  const sec = ['Shift＋左鍵', looting ? '放進安全包' : '放進、拿出安全包'];
+  if (looting) return [['左鍵', safe ? '在背包和倉庫之間搬' : '拿走、放回去'], use, sec, half, ['拖曳', '移動'], close];
+  return safe
+    ? [use, sec, half, ['Shift＋右鍵', '放進倉庫'], ['拖曳', '移動，拖到外面放進倉庫'], close]
+    : [use, sec, half, ['Shift＋右鍵', '丟在地上'], ['拖曳', '移動，拖到外面丟掉'], close];
 }
+
+const EQUIP = new Set(['weapon', 'melee', 'armor', 'helmet', 'backpack', 'repair']);
+// 點一下做什麼。左鍵只管搬東西，右鍵才是使用、裝備（原版的左鍵兩種都管：開著箱子時，想放進去卻變成用掉）
+// src：點了哪一格；it：那一件；c：開著的箱子的 id（沒有是 null）。回傳要做的指令，沒有就是空的
+export function clickOf(src, it, c, { right = false, shift = false, ctrl = false } = {}) {
+  const { kind, uid } = src;
+  if (!it) return [];
+  const { cat } = ITEMS[it.id];
+  if (kind === 'slot') return [ctrl && !right && cat === 'weapon' ? { op: 'unload', uid } : { op: 'unequip', slot: src.slot }];
+  if (kind === 'loot') {
+    if (right || c === null || src.c !== c) return [];
+    if (shift) return [{ op: 'take', c, uid, to: 'secure' }];
+    if (ctrl && cat === 'weapon') return [{ op: 'unload', c, uid }];
+    return [ctrl && it.n > 1 ? { op: 'take', c, uid, n: Math.ceil(it.n / 2) } : { op: 'take', c, uid }];
+  }
+  if (kind === 'sec') {
+    if (right) return shift ? [{ op: 'drop', from: 'secure', uid }] : [];
+    return [ctrl ? { op: 'split', from: 'secure', uid } : { op: 'unsecure', from: 'secure', uid }];
+  }
+  if (kind !== 'inv') return [];
+  if (right) {
+    if (shift) return [{ op: 'drop', uid }];
+    return cat === 'med' ? [{ op: 'use', uid }] : EQUIP.has(cat) ? [{ op: 'equip', uid }] : [];
+  }
+  if (shift) return [{ op: 'secure', uid }];
+  if (ctrl) return [cat === 'weapon' ? { op: 'unload', uid } : { op: 'split', uid }];
+  return c === null ? [] : [{ op: 'store', c, uid }];
+}
+// 原版的提示有寫到點一下的，換成這裡的按鍵
+export const tipText = (t) => t
+  .replace('Shift＋點', 'Shift＋左鍵').replace('Ctrl＋點', 'Ctrl＋左鍵').replace('點一下拿回背包', '左鍵拿回背包')
+  .replace('或點一下使用（用背包裡的），右鍵清掉', '或按右鍵使用（用背包裡的），Shift＋右鍵清掉');
 
 // 物品說明（背包、商人、工作檯共用）：上面大圖，數字一格一格排好。more：最後面再加的
 export function fillTip(tip, it, more = []) {
@@ -86,13 +120,29 @@ export class Bag extends InventoryUI {
     $('.inv-self').append(this.el.quickRow);
     $('.inv-panel').prepend(body);
     this.el.secTitle.querySelector('.sec-note').textContent = '死了也帶得出去';
-    this.el.quickRow.querySelector('.sec-note').textContent = '把醫療用品拖進來，按 4～8 使用';
+    this.el.quickRow.querySelector('.sec-note').textContent = '把醫療用品拖進來，按 4～8 或右鍵使用';
     for (const h of root.querySelectorAll('h3')) h.classList.add('head');
     this.el.help.replaceChildren();
+    this.el.help.addEventListener('animationend', () => this.el.help.classList.remove('nudge'));
     this.bar = make('div', 'cap-bar');
     this.bar.append(make('i'));
     this.el.invGrid.before(this.bar);
     this.found = [null, 0]; // 上次畫的箱子、搜到第幾件：剛搜到的那一格閃一下
+  }
+
+  // 點一下（拖曳照原版）：左鍵搬、右鍵用
+  act(src, { right, shift, ctrl }) {
+    const c = this.looting();
+    if (src.kind === 'quick') {
+      if (right && shift) this.setQuick(src.q, null);
+      else if (right) this.quick?.use(src.q);
+      else this.el.help.classList.add('nudge');
+      return;
+    }
+    const list = clickOf(src, this.itemOf(src), c ? c.id : null, { right, shift, ctrl });
+    if (list.length) this.queue.push(...list);
+    else this.el.help.classList.add('nudge'); // 這樣點沒有作用：下面的操作提示閃一下
+    this.hideTip();
   }
 
   // 格子：圖、名字、數量，稀有度是右上角的色角
@@ -181,7 +231,12 @@ export class Bag extends InventoryUI {
     const tip = this.el.tip;
     const it = tip.hidden ? null : this.itemAt(e.target);
     if (!it) return;
-    fillTip(tip, it, [...tip.querySelectorAll('.t-sub')].slice(1)); // 後面放原版的提示（安全包、退彈、快捷欄）
+    const more = [...tip.querySelectorAll('.t-sub')].slice(1); // 後面放原版的提示（安全包、退彈、快捷欄）
+    for (const q of more) q.textContent = tipText(q.textContent);
+    const kind = e.target.closest('.cell')?.dataset.kind;
+    const { cat } = ITEMS[it.id];
+    if (kind === 'inv' && (cat === 'med' || EQUIP.has(cat))) more.unshift(make('div', 't-sub', cat === 'med' ? '右鍵：使用' : '右鍵：裝備'));
+    fillTip(tip, it, more);
     placeTip(tip, this.root, e);
   }
 }

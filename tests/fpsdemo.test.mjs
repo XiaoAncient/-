@@ -1512,9 +1512,9 @@ test('第一人稱的背包：說明的數字和第一人稱的規則一樣，�
 });
 
 test('第一人稱的背包：重新排版之後，原版點擊、拖曳要認的名字都還在', () => {
-  // fbag.js 只能換樣子：指令的函式不能覆寫，格子一定要經過原版的 cell()
+  // fbag.js 只能換樣子和「點一下做什麼」（act）：拖曳的函式不能覆寫，格子一定要經過原版的 cell()
   const src = fs.readFileSync(new URL('../demo/fps/fbag.js', import.meta.url), 'utf8');
-  for (const f of ['onDown', 'onUp', 'act', 'dropActions', 'dropQuick', 'zoneAt', 'itemAt', 'sourceAt', 'setQuick']) assert.doesNotMatch(src, new RegExp(`^  ${f}\\(`, 'm'), f);
+  for (const f of ['onDown', 'onUp', 'dropActions', 'dropQuick', 'zoneAt', 'itemAt', 'sourceAt', 'setQuick']) assert.doesNotMatch(src, new RegExp(`^  ${f}\\(`, 'm'), f);
   for (const f of ['cell', 'render', 'updateProgress', 'startDrag', 'onHover']) assert.match(src, new RegExp(`super\\.${f}\\(`), f);
 });
 

@@ -2,6 +2,7 @@
 // 零件的形狀：槍 fguns.js、自己的手 fhand.js、士兵 fsoldier.js
 import { WEAPONS } from '../../src/data/items.js';
 import { GUNS, shapeOf } from './fspec.js';
+import { DRAW } from './fdata.js';
 import { between, mixHold, handFrame, drawHand, drawArm } from './fhand.js';
 
 // 要畫的零件清單：[名字, 位置和方向, 顏色倍率, 是身體的哪一節]
@@ -28,6 +29,7 @@ export function facing(x, h, y, yaw) {
 }
 // 鏡頭座標：右、上、前（畫手上的槍用）
 export const CAMERA = { o: [0, 0, 0], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, -1] };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const mix = (a, b, p, q) => a.map((v, i) => v * p + b[i] * q);
 // 在 (x,y,z) 的關節：pitch 往上抬、yaw 往右轉、roll 往右歪
 export function joint(M, x, y, z, pitch = 0, yaw = 0, roll = 0) {
@@ -108,12 +110,9 @@ export function drawGun(out, M, id, tint = 1, move = {}, { att = null, open = 0,
       continue;
     }
     if (part === 'arrow' && !loaded) continue;
-    let J = o === ZERO ? M : { ...M, o: at(M, ...o) };
-    if (part === 'barrel' && open) {
-      const h = joint(M, ...g.hinge, -g.openBy * open);
-      J = { ...h, o: at(h, ...g.hinge.map((v) => -v)) };
-    }
-    if (part === 'drum' && open) J = joint(M, ...g.drum.map((v) => v * open), 0, 0, -0.35 * open);
+    let J = o.o ? o : o === ZERO ? M : { ...M, o: at(M, ...o) };
+    if (part === 'barrel' && open) J = barrelAt(g, M, open);
+    if (part === 'drum' && open) J = drumAt(g, M, open);
     out.add(name, J, tint);
   }
   if (att && !far) drawAtt(out, M, g, att, tint, move);
@@ -142,7 +141,6 @@ function blend(A, B, k) {
   if (k <= 0) return A;
   if (k >= 1) return B;
   const nrm = (v) => v.map((q) => q / Math.hypot(...v));
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const f = nrm(mix(A.f, B.f, 1 - k, k));
   const u0 = mix(A.u, B.u, 1 - k, k);
   const u = nrm(mix(u0, f, 1, -dot(u0, f)));
@@ -202,7 +200,8 @@ export function magPose(g, u, empty, pistol) {
 // k：0～1，槍翻過來多少（開始、結束都慢慢來）
 const FEED = [[0, [0, -0.026, -0.03]], [0.4, [-0.1, -0.296, -0.18]], [0.72, [-0.005, -0.036, -0.1]], [0.9, [0, 0, 0]]];
 const FEED_LOOP = [...FEED.slice(-2).map(([t, v]) => [t - 1, v]), ...FEED, ...FEED.slice(0, 2).map(([t, v]) => [t + 1, v])];
-export function shellPose(g, u, k, first = false, lead = 0) {
+// drop：手上拿著一發的時候不換了：手往下放回身上
+export function shellPose(g, u, k, first = false, lead = 0, drop = false) {
   const port = g.port ?? [0, -0.034, 0.13];
   const path = first ? [[-lead, g.fore.map((v, i) => v - port[i])], ...FEED.slice(1), ...FEED.slice(0, 2).map(([t, v]) => [t + 1, v])] : FEED_LOOP;
   const at3 = curve(path, u).map((v, i) => v + port[i]);
@@ -210,8 +209,8 @@ export function shellPose(g, u, k, first = false, lead = 0) {
   const c = first && u < 0 ? 0 : (((u % 1) + 1) % 1);
   const old = first ? 0 : key([[0, 0.65], [0.3, 0]], c); // 上一發推進去之後，槍慢慢回來
   return {
-    hand: g.fore.map((v, i) => v + (at3[i] - v) * K),
-    shell: c > 0.36 && c < 0.95, // 出現的時候手在畫面外，消失的時候已經在槍裡面
+    hand: g.fore.map((v, i) => v + (at3[i] - v) * K - (drop && i === 1 ? DROP * Math.sin(Math.PI * K) : 0)),
+    shell: drop ? K > 0.5 : c > 0.36 && c < 0.95, // 出現的時候手在畫面外，消失的時候已經在槍裡面
     dip: key([[0.4, 1], [0.74, 0]], c), // 剛拿到的時候子彈頭朝下，送上來才轉正
     reach: (first && u < 0 ? 0 : (1 - Math.cos(c * 2 * Math.PI)) / 2) * K, // 手往下拿的時候槍跟著沉一點
     push: (key([[0.72, 0], [0.9, 1], [1, 0.65]], c) + old) * K, // 推進去的時候槍被頂一下
@@ -221,10 +220,106 @@ export function shellPose(g, u, k, first = false, lead = 0) {
 }
 
 // 塞霰彈的狀態，每一格畫面更新一次：on 是不是正在塞；fast 塞到一半開槍，要快點擺正
-export function feedStep(f, on, u, first, fast, dt) {
+// holding：手上是不是正拿著一發（這時候取消，要先放回身上）
+// 塞第幾發、塞之前有幾發由 fhold.js 記著（n、base）
+export function feedStep(f, on, u, first, fast, dt, holding = inHand) {
   const k = Math.max(0, Math.min(1, f.k + dt / (on ? 0.3 : fast ? -0.14 : -0.28)));
-  return on ? { k, u, first, on } : { ...f, k, on };
+  return on ? { ...f, k, u, first, on, drop: false } : { ...f, k, on, drop: f.on ? holding(f.u) : Boolean(f.drop) };
 }
+const DROP = 0.4;
+const inHand = (u) => u > 0.36 && u < 0.95;
+
+// 弩：左手握住弦往後拉到卡住 → 伸到身上拿一支箭 → 放進箭槽。u：整個動作 0～1；k：同 shellPose
+// 箭一直跟著手，放好了才留在弩上；弦也是手拉到哪裡就到哪裡
+const BOW_REST = 0.02; // 弦鬆開的時候在弓臂後面多遠（drawGun 的 string）
+export const bowHolds = (u) => u > 0.52;
+export function bowPose(g, u, k, drop = false) {
+  const rest = [0, 0.052, g.string - BOW_REST];
+  const back = [0, 0.052, 0.045 - BOW_REST];
+  const seat = [0, 0.05, 0.2]; // 箭放好的時候手捏在哪裡
+  const path = [[0, g.fore], [0.17, rest], [0.36, back], [0.4, [0, 0.062, 0.03]], [0.56, [-0.12, -0.4, -0.06]], [0.74, [-0.01, 0.1, 0.15]], [0.88, seat], [1, seat]]; // 放好之後 k 變小，手才回去
+  const at3 = curve(path, u);
+  const K = k * k * (3 - 2 * k);
+  const hand = g.fore.map((v, i) => v + (at3[i] - v) * K - (drop && i === 1 ? DROP * Math.sin(Math.PI * K) : 0));
+  const pulled = u < 0.17 ? 0 : u < 0.36 ? (at3[2] - rest[2]) / (back[2] - rest[2]) : 1;
+  const holds = [[0, 'fore'], [0.15, 'hook'], [0.4, 'hook'], [0.52, 'shell'], [1, 'shell']];
+  return {
+    hand, seat, pull: Math.max(0, Math.min(1, pulled)) * (k < 1 && u > 0.3 ? K : 1),
+    arrow: (drop ? K > 0.5 : bowHolds(u)) ? 'hand' : null, // 真的裝好了（loaded）才留在弩上
+    dip: key([[0.56, 0.9], [0.86, 0]], u), // 剛拿到的時候箭頭朝下，放進去才轉平
+    tilt: K, reach: key([[0.4, 0], [0.56, 1], [0.76, 0]], u) * K, push: key([[0.17, 0], [0.34, 1], [0.42, 0], [0.82, 0], [0.88, 0.5], [0.96, 0]], u) * K,
+    hold: holdAt(holds, u), K,
+  };
+}
+
+// 拿槍出來。a：0～1 拿起來；b：0～1 拉一下槍機（沒有就是 0）。pos、rot：槍離平常的位置差多少（rot：抬頭、往右轉、往右歪）
+const RAISE = {
+  pistol: [[0, [0.03, -0.4, -0.14, -1.25, 0.15, 0.4]], [0.62, [-0.004, 0.012, 0.012, 0.13, -0.02, -0.06]], [1, [0, 0, 0, 0, 0, 0]]], // 從腿上的槍套抽出來，槍口由下往上
+  long: [[0, [0.2, -0.46, -0.16, 0.95, 0.6, 0.85]], [0.68, [-0.008, 0.008, 0.012, -0.07, -0.05, -0.1]], [1, [0, 0, 0, 0, 0, 0]]], // 背在右邊肩膀，甩到前面，槍口由上往下
+  blade: [[0, [0.06, -0.4, -0.12, 1, 0.6, 1.3]], [0.62, [-0.02, 0.012, 0.02, -0.1, -0.12, -0.2]], [1, [0, 0, 0, 0, 0, 0]]],
+  heavy: [[0, [0.14, -0.62, -0.1, -0.7, 0.4, 0.5]], [0.66, [-0.01, 0.015, 0, 0.12, -0.06, -0.08]], [1, [0, 0, 0, 0, 0, 0]]],
+};
+export function raisePose(kind, a) {
+  const q = curve(RAISE[kind], 0.2 + a * 0.8); // 最前面還在畫面外，跳過
+  return { pos: q.slice(0, 3), rot: q.slice(3) };
+}
+// 左手什麼時候搆到槍（0：還在畫面外、1：扶好了）
+const joins = (pistol, a) => {
+  const [from, to] = pistol ? DRAW.hand.pistol : DRAW.hand.other;
+  return key([[from, 0], [to, 1]], a);
+};
+const AWAY = [-0.16, -0.34, -0.12];
+// 拉一下槍機看有沒有上膛（只拉開一點，子彈不會退出來）。b：0～1
+function checkPose(g, type, b) {
+  const pistol = type === 'pistol';
+  const back = type === 'shotgun' ? -0.055 : pistol ? -0.022 : -0.05;
+  const z = key([[0.4, 0], [0.62, back], [0.68, back], [0.76, 0]], b);
+  const look = key([[0.05, 0], [0.4, 0.7], [0.7, 0.7], [1, 0]], b); // 把槍翻過來一點，看得到拋殼口
+  const out = { fore: g.fore, turn: look * (pistol ? 0.35 : type === 'shotgun' ? 0.5 : 1), tilt: look * 0.5 };
+  if (type === 'shotgun') return { ...out, pump: [0, 0, z], fore: [g.fore[0], g.fore[1], g.fore[2] + z] };
+  if (type === 'sniper') {
+    const up = key([[0.24, 0], [0.38, 1], [0.76, 1], [0.86, 0]], b);
+    const grab = key([[0.08, 0], [0.26, 1], [0.84, 1], [1, 0]], b);
+    const on = [g.rack[0], g.rack[1] + 0.03 * up, g.rack[2] + z];
+    return { ...out, turn: -out.turn * 0.4, bolt: [-0.01 * up, 0.03 * up, z], right: g.grip.map((n, i) => n + (on[i] - n) * grab), grab };
+  }
+  const [x, y, r] = g.rack;
+  return {
+    ...out, slide: [0, 0, z], bolt: [0, 0, z],
+    fore: curve([[0, g.fore], [0.4, g.rack], [0.62, [x, y, r + back]], [0.68, [x, y, r + back]], [0.76, [x, y + 0.012, r + 0.015]], [1, g.fore]], b),
+    hold: pistol ? 'slide' : 'hook', on: key([[0.04, 0], [0.32, 1], [0.74, 1], [0.97, 0]], b),
+  };
+}
+
+// 左輪、折開的：第 i 個洞在哪裡（open：打開多少）。原點是子彈塞到底的位置，往前是塞進去的方向
+function bore(g, M, open, i) {
+  const [x, y, z] = g.bores[Math.max(0, Math.min(g.bores.length - 1, i))];
+  if (g.drum) return joint(drumAt(g, M, open), x, y, z);
+  return joint(barrelAt(g, M, open), x, y, z);
+}
+const drumAt = (g, M, open) => joint(M, ...g.drum.map((v) => v * open), 0, 0, -0.35 * open);
+const barrelAt = (g, M, open) => {
+  const h = joint(M, ...g.hinge, -g.openBy * open);
+  return { ...h, o: at(h, ...g.hinge.map((v) => -v)) };
+};
+const LONG = { round: 0.05, shell: 0.075, grenade: 0.1 }; // 子彈多長：塞之前要在洞後面多遠
+// 子彈從手上對準那個洞、再直直推進去。c：這一發塞到幾成；回傳 { w 對準了幾成, J 子彈的位置 }
+function chamber(g, M, open, f) {
+  const c = f.first && f.u < 0 ? 0 : ((f.u % 1) + 1) % 1;
+  const again = c < 0.4; // 剛塞完上一發，手正要離開
+  const w = again ? (f.first ? 0 : key([[0, 1], [0.3, 0]], c)) : key([[0.5, 0], [0.76, 1]], c);
+  const J = bore(g, M, open, (f.base ?? 0) + (f.n ?? 0) - (again ? 1 : 0));
+  return { w: f.u >= 1 ? 1 : w, J: { ...J, o: at(J, 0, 0, -LONG[g.shell] * (again ? 0 : key([[0.76, 1], [0.92, 0]], c))) } };
+}
+const mixFrame = (A, B, k) => {
+  const f = unit(mix(A.f, B.f, 1 - k, k));
+  const r = unit(mix(A.r, B.r, 1 - k, k));
+  return { o: mix(A.o, B.o, 1 - k, k), r, u: unit(mix(A.u, B.u, 1 - k, k)), f };
+};
+const unit = (v) => {
+  const l = Math.hypot(...v) || 1;
+  return v.map((n) => n / l);
+};
 
 // 打完一發之後拉一次（泵動、栓動）。u：離上一發過了多少（0～1）
 export function cyclePose(type, u) {
@@ -244,7 +339,8 @@ const ELBOW = { right: [0.23, -0.34, 0.14], left: [-0.19, -0.38, -0.02] };
 // 手上的槍（鏡頭座標）。v：{ aim 0~1, kick, push, bob, move, lower 0~1（換槍、趴下時放下去）, run, lean,
 //   sway：[左右, 上下] 槍跟著視角慢一點、strafe：往旁邊走時槍歪一點、breath：呼吸，
 //   reload：null 或 { u, empty, k（中途取消時慢慢回到扶槍，1 → 0）}，feed：一發一發塞 { k, u, first, lead, on }，cycle：null 或 0~1，slide：滑套往後（剛開完槍），
-//   att：槍上的配件，toss：左手丟東西 null 或 { u, kind }，loaded：弩上有沒有箭 }
+//   att：槍上的配件，toss：左手丟東西 null 或 { u, kind }，loaded：彈匣裡有沒有子彈（弩：有沒有箭），rounds：左輪的彈巢裡看得到幾發，
+//   raise：正在拿出來 null 或 { kind, a, b, w }（fhold.js）}
 export function drawViewGun(out, id, v, tint = 1) {
   const g = gunModel(id);
   const S = sightOf(id, v.att);
@@ -264,13 +360,26 @@ export function drawViewGun(out, id, v, tint = 1) {
   const rest = pistol ? 'cup' : 'fore';
   let hold = [rest, rest, 0]; // 左手的手勢
   const move = { slide: [0, 0, -0.035 * v.slide], bolt: [0, 0, (g.hinge ? 0 : -0.05) * v.slide] };
-  if (v.feed?.k > 0) {
-    const q = shellPose(g, v.feed.u, v.feed.k, v.feed.first, v.feed.lead);
+  let pull = v.loaded === false ? 0 : 1;
+  let arrow = v.loaded === false ? null : 'on';
+  let seat = null;
+  if (v.feed?.k > 0 && g.string) {
+    const q = bowPose(g, v.feed.u, v.feed.k, v.feed.drop);
     fore = q.hand;
-    shell = v.feed.on && q.shell;
+    dip = q.dip;
+    hold = q.hold;
+    loosen = 1 - q.K;
+    tilt = q.tilt * 0.25;
+    nudge = -q.push * 0.8;
+    lift = q.push * 0.006 - q.reach * 0.016;
+    if (v.loaded === false) ({ pull, arrow, seat } = q);
+  } else if (v.feed?.k > 0) {
+    const q = shellPose(g, v.feed.u, v.feed.k, v.feed.first, v.feed.lead, v.feed.drop);
+    fore = q.hand;
+    shell = (v.feed.on || v.feed.drop) && q.shell;
     dip = q.dip;
     hold = [rest, q.hold[1], q.hold[2]];
-    tilt = q.tilt * (g.hinge ? 0.45 : g.family === 'cross' ? 0.25 : 1);
+    tilt = q.tilt * (g.hinge ? 0.45 : 1);
     nudge = q.push;
     lift = q.push * 0.012 - q.reach * 0.016;
     open = q.tilt;
@@ -284,7 +393,8 @@ export function drawViewGun(out, id, v, tint = 1) {
     hold = k < 1 && q.hold[0] === q.hold[1] ? [rest, q.hold[1], k] : [q.hold[0], q.hold[1], q.hold[2]];
     loosen = 1 - k;
     move.mag = q.mag && q.mag.map((n) => n * k);
-    if (q.bolt) move.slide = move.bolt = [0, 0, q.bolt];
+    if (!q.mag && k < 1) move.mag = q.hand.map((n, i) => (n - g.mag[i]) * k); // 換到一半取消：彈匣跟著手回來
+    if (q.bolt) move.slide = move.bolt = [0, 0, q.bolt * (pistol ? 1 : k)]; // 手槍打光了滑套本來就停在後面
   } else if (v.cycle !== null) {
     const q = cyclePose(type, v.cycle);
     if (q.pump) {
@@ -299,6 +409,28 @@ export function drawViewGun(out, id, v, tint = 1) {
     }
     tilt = q.tilt * 0.35;
   }
+  // 拿出來：左手晚一點才扶上去；第一次拿的時候再拉一下槍機
+  if (v.raise) {
+    const j = joins(pistol, v.raise.a);
+    fore = fore.map((n, i) => n + AWAY[i] * (1 - j));
+    if (j < 1) hold = ['open', rest, j];
+    if (v.raise.b > 0) {
+      const q = checkPose(g, type, v.raise.b);
+      const { w } = v.raise; // 急著做別的事：動作收掉
+      const add3 = (from, to) => (from ?? [0, 0, 0]).map((n, i) => n + (to[i] - n) * w);
+      if (q.pump) move.pump = add3(move.pump, q.pump);
+      if (q.bolt) move.bolt = add3(move.bolt, q.bolt);
+      if (q.slide) move.slide = add3(move.slide, q.slide);
+      if (q.right) {
+        right = add3(right ?? g.grip, q.right);
+        grab = Math.max(grab, q.grab * w);
+      }
+      fore = add3(fore, q.fore);
+      if (q.hold && hold[0] === rest && !(hold[2] > 0)) hold = [rest, q.hold, q.on * w];
+      turn += q.turn * w;
+      tilt = Math.max(tilt, q.tilt * w);
+    }
+  }
   const a = v.aim * v.aim * (3 - 2 * v.aim);
   const hip = pistol ? [0.12, -0.15, 0.46] : [0.135, -0.2, 0.4];
   const ads = [0, -S.sight - S.drop, S.ads];
@@ -308,6 +440,16 @@ export function drawViewGun(out, id, v, tint = 1) {
   const HR = handFrame(M, right ?? g.grip, R);
   drawHand(out, HR, R, tint);
   drawArm(out, HR.o, ELBOW.right, CAMERA.u, tint);
+  const feeding = v.feed?.k > 0 && g.bores;
+  const hole = feeding && chamber(g, M, open, v.feed);
+  const PINCH = [0.004, 0.036 * (g.shell === 'grenade' ? 0.6 : 1), 0.012]; // 手捏著的地方到子彈尾巴
+  if (hole) {
+    // 手跟著子彈走，不是子彈停在半空中
+    const d = hole.J.o.map((n, i) => n - M.o[i]);
+    const K = v.feed.k * v.feed.k * (3 - 2 * v.feed.k);
+    fore = fore.map((n, i) => n + (dot(d, [M.r, M.u, M.f][i]) - PINCH[i] - n) * hole.w * K);
+  }
+  if (g.drum) for (let i = 0; i < Math.min(6, v.rounds ?? 6); i++) out.add('load.round', bore(g, M, open, i), tint);
   if (v.toss) tossHand(out, v.toss, tint);
   else {
     let L = between(...hold);
@@ -315,9 +457,17 @@ export function drawViewGun(out, id, v, tint = 1) {
     const HL = handFrame(M, fore, L);
     drawHand(out, HL, L, tint);
     drawArm(out, HL.o, ELBOW.left, CAMERA.u, tint);
-    if (shell) out.add(`load.${g.shell ?? 'shell'}`, joint(M, fore[0] + 0.004, fore[1] + 0.036 * (g.shell === 'grenade' ? 0.6 : 1), fore[2] + 0.012, -dip * 0.9), tint);
+    if (shell) {
+      const J = joint(M, ...fore.map((n, i) => n + PINCH[i]), -dip * 0.9);
+      out.add(`load.${g.shell ?? 'shell'}`, hole ? mixFrame(J, hole.J, hole.w * (v.feed.drop ? v.feed.k ** 3 : 1)) : J, tint);
+    }
   }
-  drawGun(out, M, id, tint, move, { att: v.att, open, pull: v.loaded === false ? 0 : 1, loaded: v.loaded !== false });
+  if (arrow === 'hand') {
+    // 手上的箭：就是等一下留在弩上的那一支，捏著中間、照手的位置轉
+    const J = joint(M, ...fore, -dip * 0.9, 0, 0);
+    move.arrow = { ...J, o: at(J, ...seat.map((n) => -n)) };
+  }
+  drawGun(out, M, id, tint, move, { att: v.att, open, pull, loaded: Boolean(arrow) });
   return { tip: at(M, ...tipOf(id, v.att)), dot: S.dot ? at(M, ...S.dot) : null, M };
 }
 
@@ -328,6 +478,12 @@ function sway(v, a, pos, { tilt = 0, lift = 0, nudge = 0, turn = 0 } = {}) {
   const strafe = (v.strafe ?? 0) * (1 - a * 0.8);
   const air = (v.breath ?? 0) * (1 - v.move) * (1 - a * 0.9);
   const runs = v.run * v.run * (3 - 2 * v.run);
+  if (v.raise && v.raise.a < 1) {
+    // 拿出來的路上：先算平常的位置，再從那裡偏過去
+    const { pos: d, rot } = raisePose(v.raise.kind, v.raise.a);
+    const B = sway({ ...v, raise: null }, a, pos.map((n, i) => n + d[i] * (1 - a)), { tilt, lift, nudge, turn });
+    return joint(B, 0, 0, 0, ...rot.map((n) => n * (1 - a)));
+  }
   return joint(
     CAMERA,
     pos[0] + Math.cos(v.bob) * (0.012 + 0.016 * runs) * v.move * k - tilt * 0.06 - sx * 0.05 * k,
@@ -371,8 +527,9 @@ export function drawViewMelee(out, id, v, swing = null, tint = 1) {
   drawArm(out, HR.o, ELBOW.right, CAMERA.u, tint);
   if (v.toss) tossHand(out, v.toss, tint);
   else if (heavy) {
-    const L = between('meleeL', 'meleeL', 0);
-    const HL = handFrame(M, [0, 0, 0.2], L);
+    const j = v.raise ? joins(false, v.raise.a) : 1;
+    const L = between('open', 'meleeL', j);
+    const HL = handFrame(M, [AWAY[0] * (1 - j), AWAY[1] * (1 - j), 0.2 + AWAY[2] * (1 - j)], L);
     drawHand(out, HL, L, tint);
     drawArm(out, HL.o, ELBOW.left, CAMERA.u, tint);
   }

@@ -2,7 +2,7 @@
 // 手槍、狙擊槍是下載的模型（assets/fps/models.json），步槍、衝鋒槍、霰彈槍、狙擊鏡、手套自己做
 import { Geo, GUNTEX, ring, flatRing } from './fshape.js';
 import { copy } from './fplants.js';
-import { GUNS, SPECS } from './fspec.js';
+import { DRUM, GUNS, SPECS } from './fspec.js';
 
 const BLACK = [0.3, 0.3, 0.32];
 const DARK = [0.2, 0.2, 0.22];
@@ -569,7 +569,7 @@ function revolver(s) {
   d.tube([[-0.015, 0.0195], [-0.013, 0.021], [0.05, 0.021], [0.052, 0.0195]], 24, 0, 0.028);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    d.set('gunmetal', [1.9, 1.4, 0.65]).tube([[-0.0165, 0.0055], [-0.0148, 0.0055]], 10, Math.cos(a) * 0.0135, 0.028 + Math.sin(a) * 0.0135);
+    d.set('gunmetal', [0.03, 0.03, 0.03]).tube([[-0.0156, 0.0062], [-0.0148, 0.0062]], 10, DRUM[i][0], DRUM[i][1]); // 空的洞；裝了子彈的由 fmodel.js 另外畫
     d.set('gunmetal', [0.12, 0.12, 0.12]).box(Math.cos(a + 0.52) * 0.0205 - 0.002, 0.026 + Math.sin(a + 0.52) * 0.0205, 0.005, Math.cos(a + 0.52) * 0.0205 + 0.002, 0.03 + Math.sin(a + 0.52) * 0.0205, 0.048, 0.001);
   }
   return p;

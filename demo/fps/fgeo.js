@@ -7,6 +7,7 @@ import { furnish, homeBlock } from './fhome.js';
 import { ROOF_TOP } from './fray.js';
 import { Geo, WHITE, ring } from './fshape.js';
 import { PROP } from './fplants.js';
+import { VAN, bagsTurned, crateLook, fenceLinks, rockLook, treeLook, wreckAt } from './fsolid.js';
 
 export const CHUNK = 16;
 export const BORDER = 6; // 地圖外面再多畫幾塊樹林（走不過去）
@@ -207,12 +208,8 @@ export function buildChunk(w, cx, cy) {
 }
 
 function tree(put, x, y, edge = 0) {
-  const h = (n) => hash2(x, y, n);
-  // 一小片一小片的樹種差不多
-  const zone = hash2(x >> 3, y >> 3, 30) * 0.65 + h(34) * 0.35;
-  const kind = zone < 0.5 ? ['fir0', 'fir1', 'fir2'][Math.floor(h(33) * 2.99)] : zone < 0.64 ? 'pine0' : h(33) < 0.5 ? 'oak0' : 'oak1';
-  const s = 0.85 + h(31) * 0.32;
-  put(kind, x + 0.5, y + 0.5, { yaw: h(35) * 6.28, s, h: s * (0.9 + h(32) * 0.3), tint: 0.82 + h(36) * 0.36, sky: 1 - edge });
+  const { kind, ...k } = treeLook(x, y);
+  put(kind, x + 0.5, y + 0.5, { ...k, tint: 0.82 + hash2(x, y, 36) * 0.36, sky: 1 - edge });
 }
 
 function weeds(put, map, x, y, f) {
@@ -408,40 +405,41 @@ function blockMesh(g, put, w, x, y, id, inside) {
     }
     case B.TREE: return tree(put, x, y);
     case B.BUSH:
-      return put(h(37) < 0.55 ? 'bush0' : 'bush1', x + 0.5, y + 0.5, { yaw: h(36) * 6.28, s: 0.95 + h(38) * 0.2, h: 0.92 + h(39) * 0.14, tint: 0.8 + h(36) * 0.35 });
-    case B.ROCK: return put(h(39) < 0.5 ? 'rock0' : 'rock1', x + 0.5, y + 0.5, { yaw: h(38) * 6.28, s: 0.95 + h(37) * 0.18, h: 0.85 + h(36) * 0.2, tint: 0.85 + h(38) * 0.3 });
-    case B.BARRIER:
-    case B.BARRIER_DMG: {
-      const turn = at(1, 0) === id || at(-1, 0) === id || !(at(0, 1) === id || at(0, -1) === id) ? 0 : Math.PI / 2;
-      return put('bags', x + 0.5, y + 0.5, { yaw: turn + (h(37) < 0.5 ? Math.PI : 0), h: SOLIDS[id].parts[0][1] / 0.95, sky: lit });
+      return put(h(37) < 0.55 ? 'bush0' : 'bush1', x + 0.5, y + 0.5, { yaw: h(36) * 6.28, s: 0.95 + h(38) * 0.2, h: 1.32 + h(39) * 0.14, tint: 0.8 + h(36) * 0.35 });
+    case B.ROCK: {
+      const { kind, ...k } = rockLook(x, y);
+      return put(kind, x + 0.5, y + 0.5, { ...k, tint: 0.85 + h(38) * 0.3 });
     }
-    case B.CRATE:
-      if (h(41) < 0.24) {
-        for (const [dx, dy, k] of [[0.28, 0.3, 'barrel0'], [0.74, 0.34, 'barrel1'], [0.46, 0.76, 'barrel0']]) put(k, x + dx, y + dy, { yaw: h(42) * 6 + dx * 9, s: 0.84, h: 1.05, tint: 0.85 + dx * 0.3, sky: lit });
-        return;
-      }
-      return put('crates', x + 0.5, y + 0.5, { yaw: (h(43) < 0.5 ? 0 : Math.PI / 2) + (h(44) - 0.5) * 0.12, tint: 0.85 + h(45) * 0.25, sky: lit });
-    case B.FENCE: return fence(g, x, y, at, h);
+    case B.BARRIER:
+    case B.BARRIER_DMG:
+      return put('bags', x + 0.5, y + 0.5, { yaw: (bagsTurned(map, x, y) ? Math.PI / 2 : 0) + (h(37) < 0.5 ? Math.PI : 0), sky: lit });
+    case B.CRATE: {
+      const k = crateLook(x, y);
+      if (!k.barrels) return put('crates', x + 0.5, y + 0.5, { yaw: k.yaw, tint: 0.85 + h(45) * 0.25, sky: lit });
+      for (const [dx, dy, name] of k.barrels) put(name, x + dx, y + dy, { yaw: h(42) * 6 + dx * 9, s: k.s, h: k.h, tint: 0.85 + dx * 0.3, sky: lit });
+      return;
+    }
+    case B.FENCE: return fence(g, map, x, y, h);
     case B.WRECK: return wreck(g, map, x, y);
     case B.DEEP: return;
     case B.CABINET:
       g.set('plank', [1, 0.86, 0.72], lit);
-      box(0.06, 0.06, 0.12, 0.94, 1.84, 0.88);
-      box(0.03, 1.84, 0.08, 0.97, 1.9, 0.92);
+      box(0.06, 0.06, 0.12, 0.94, 1.36, 0.88);
+      box(0.03, 1.36, 0.08, 0.97, 1.42, 0.92);
       box(0.1, 0, 0.16, 0.9, 0.07, 0.84);
       g.set('plank', [1.15, 0.98, 0.82], lit);
-      for (const [y0, y1] of [[0.09, 0.12], [0.88, 0.91]]) for (const a of [0.09, 0.51]) box(a, 0.1, y0, a + 0.4, 1.8, y1, 0.008);
+      for (const [y0, y1] of [[0.09, 0.12], [0.88, 0.91]]) for (const a of [0.09, 0.51]) box(a, 0.1, y0, a + 0.4, 1.32, y1, 0.008);
       g.set('gunmetal', [1, 0.85, 0.5], lit);
-      for (const b of [0.06, 0.91]) for (const a of [0.46, 0.52]) box(a, 0.92, b, a + 0.02, 1.02, b + 0.03, 0.004);
+      for (const b of [0.06, 0.91]) for (const a of [0.46, 0.52]) box(a, 0.72, b, a + 0.02, 0.82, b + 0.03, 0.004);
       return;
     case B.MEDBOX:
       g.set('green', [2.4, 2.1, 2.2], lit);
-      box(0.08, 0, 0.14, 0.92, 1.5, 0.86, 0.02);
-      for (const [y0, y1] of [[0.115, 0.14], [0.86, 0.885]]) for (const a of [0.1, 0.51]) box(a, 0.05, y0, a + 0.39, 1.45, y1, 0.01);
+      box(0.08, 0, 0.14, 0.92, 1.4, 0.86, 0.02);
+      for (const [y0, y1] of [[0.115, 0.14], [0.86, 0.885]]) for (const a of [0.1, 0.51]) box(a, 0.05, y0, a + 0.39, 1.35, y1, 0.01);
       g.set('cloth', [1.5, 0.12, 0.1], lit);
       for (const [y0, y1] of [[0.105, 0.12], [0.88, 0.895]]) {
-        box(0.42, 0.95, y0, 0.58, 1.25, y1, 0);
-        box(0.35, 1.02, y0, 0.65, 1.18, y1, 0);
+        box(0.42, 0.85, y0, 0.58, 1.15, y1, 0);
+        box(0.35, 0.92, y0, 0.65, 1.08, y1, 0);
       }
       return;
     case B.GUNBOX:
@@ -505,15 +503,10 @@ function sideFace(g, x, y, dx, dy, z0, z1, L) {
 const NAMES = ['grass', 'dirt', 'forest', 'gravel', 'wood', 'concrete', 'plank', 'asphalt', 'stone', 'plaster', 'inner', 'woodwall', 'roof', 'bark', 'bark2', 'rock', 'green'];
 const MATNAME = (i) => NAMES[i];
 
-function fence(g, x, y, at, h) {
+function fence(g, map, x, y, h) {
   const X = x + 0.5;
   const Y = y + 0.5;
-  const link = (b) => b === B.FENCE || b === B.WALL;
-  const L = link(at(-1, 0));
-  const R = link(at(1, 0));
-  const U = link(at(0, -1));
-  const D = link(at(0, 1));
-  const lone = !L && !R && !U && !D;
+  const { L, R, U, D } = fenceLinks(map, x, y);
   const q = 0.85 + h(40) * 0.25;
   g.set('fence', [q * 0.9, q * 0.86, q * 0.8]);
   const top = 1.16 + h(41) * 0.1;
@@ -521,26 +514,20 @@ function fence(g, x, y, at, h) {
   g.set('fence', [q, q * 0.97, q * 0.92]);
   for (const [i, z] of [0.24, 0.6, 0.96].entries()) {
     const d = (h(42 + i) - 0.5) * 0.05;
-    if (L || R || lone) g.box(L || lone ? x : X, z + d, Y + 0.05, R || lone ? x + 1 : X, z + d + 0.12, Y + 0.075, 0.006);
+    if (L || R) g.box(L ? x : X, z + d, Y + 0.05, R ? x + 1 : X, z + d + 0.12, Y + 0.075, 0.006);
     if (U || D) g.box(X + 0.05, z + d, U ? y : Y, X + 0.075, z + d + 0.12, D ? y + 1 : Y, 0.006);
   }
 }
 
 // 廢車：連在一起的幾格是一台，左上角那一格負責畫
 function wreck(g, map, x, y) {
-  const on = (a, b) => !oob(map, a, b) && map.getBlock(a, b) === B.WRECK;
-  if (on(x - 1, y) || on(x, y - 1)) return;
-  let W = 1;
-  let H = 1;
-  while (on(x + W, y)) W++;
-  while (on(x, y + H)) H++;
-  car(g, x, y, W, H, hash2(x, y, 46));
+  const c = wreckAt(map, x, y);
+  if (c.x === x && c.y === y) car(g, x, y, c.W, c.H, hash2(x, y, 46), c.flip);
 }
-function car(g, x, y, W, H, r) {
+function car(g, x, y, W, H, r, flip) {
   const ew = W >= H;
   const len = ew ? W : H;
   const wid = ew ? H : W;
-  const flip = r < 0.5;
   // 自己的座標：x 左右、z 車頭
   g.M = ew ? { o: [x + W / 2, 0, y + H / 2], r: [0, 0, 1], u: [0, 1, 0], f: [flip ? -1 : 1, 0, 0] } : { o: [x + W / 2, 0, y + H / 2], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, flip ? -1 : 1] };
   const z = (t) => (t - 0.5) * (len - 0.06);
@@ -555,20 +542,32 @@ function car(g, x, y, W, H, r) {
     g.M = null;
     return;
   }
-  // 車身（側面的輪廓往兩邊擠出）
+  // 廂型車：車身是側面的輪廓往兩邊擠出（t：車尾 0～車頭 1），車窗、門縫、車頭燈貼在外面。擋住的範圍在 fsolid.js 的 VAN
   const wheel = Math.min(0.36, len * 0.09 + 0.1);
-  g.extrude([[z(0.02), 0.34], [z(0.98), 0.34], [z(1), 0.5], [z(0.985), 0.82], [z(0.7), 0.94], [z(0.16), 0.94], [z(0), 0.86], [z(0), 0.5]], -w, w, 0.05);
-  g.extrude([[z(0.12), 0.93], [z(0.72), 0.93], [z(0.58), 1.46], [z(0.2), 1.48]], -w * 0.88, w * 0.88, 0.05);
+  const V = VAN;
+  g.extrude([[z(0.01), V.gap], [z(0.99), V.gap], [z(1), 0.5], [z(1), 0.98], [z(0.975), V.belt], [z(0.885), 1.8], [z(0.86), V.top], [z(0.02), V.top], [z(0), 1.8], [z(0), 0.5]], -w, w, 0.05);
   // 窗：黑黑的
   g.set('gunmetal', [0.13, 0.15, 0.17]);
-  for (const [a, b] of [[0.18, 0.38], [0.41, 0.61]]) for (const s of [-1, 1]) g.extrude([[z(a), 1.0], [z(b + (b > 0.5 ? 0.05 : 0)), 1.0], [z(b - (b > 0.5 ? 0.03 : 0)), 1.39], [z(a + 0.03), 1.39]], s > 0 ? w * 0.86 : -w * 0.9, s > 0 ? w * 0.9 : -w * 0.86, 0.008);
-  g.quad([-w * 0.78, 1.0, z(0.712)], [w * 0.78, 1.0, z(0.712)], [w * 0.74, 1.4, z(0.606)], [-w * 0.74, 1.4, z(0.606)]);
-  g.quad([-w * 0.78, 1.0, z(0.118)], [w * 0.78, 1.0, z(0.118)], [w * 0.74, 1.4, z(0.178)], [-w * 0.74, 1.4, z(0.178)]);
+  for (const s of [-1, 1]) {
+    const side = (P) => g.extrude(P, s > 0 ? w - 0.02 : -w - 0.008, s > 0 ? w + 0.008 : -w + 0.02, 0);
+    side([[z(0.7), 1.16], [z(0.935), 1.16], [z(0.868), 1.66], [z(0.7), 1.66]]);
+    side([[z(0.42), 1.2], [z(0.64), 1.2], [z(0.64), 1.62], [z(0.42), 1.62]]);
+  }
+  g.quad([-w * 0.86, 1.2, z(0.969)], [w * 0.86, 1.2, z(0.969)], [w * 0.8, 1.72, z(0.9)], [-w * 0.8, 1.72, z(0.9)]);
+  g.quad([-w * 0.78, 1.2, z(-0.002)], [w * 0.78, 1.2, z(-0.002)], [w * 0.78, 1.64, z(-0.002)], [-w * 0.78, 1.64, z(-0.002)]);
+  // 門縫、側面的凹條、保險桿、水箱罩
+  g.set('gunmetal', [0.3, 0.3, 0.3]);
+  for (const s of [-1, 1]) {
+    for (const t of [0.4, 0.665, 0.9]) g.box(s * w - 0.006, 0.45, z(t) - 0.012, s * w + 0.006, t > 0.8 ? 1.1 : 1.7, z(t) + 0.012, 0);
+    g.box(s * w - 0.006, 0.84, z(0.05), s * w + 0.006, 0.87, z(0.96), 0);
+  }
+  g.box(-0.012, 0.5, z(0) - 0.006, 0.012, 1.7, z(0) + 0.006, 0);
   g.set('gunmetal', [0.5, 0.5, 0.5]);
   g.box(-w * 1.01, 0.36, z(0.985), w * 1.01, 0.52, z(1.005), 0.02);
   g.box(-w * 1.01, 0.38, z(-0.005), w * 1.01, 0.54, z(0.015), 0.02);
+  g.box(-w * 0.45, 0.62, z(0.99), w * 0.45, 0.78, z(1.003), 0.01);
   g.set('polymer', [1.7, 1.7, 1.6]);
-  for (const s of [-1, 1]) g.box(s * w * 0.72 - 0.12, 0.6, z(0.985), s * w * 0.72 + 0.12, 0.74, z(0.999), 0.02);
+  for (const s of [-1, 1]) g.box(s * w * 0.72 - 0.12, 0.6, z(0.985), s * w * 0.72 + 0.12, 0.78, z(1.004), 0.02);
   g.set('leather', [0.22, 0.22, 0.23]);
   for (const t of [0.2, 0.82]) for (const s of [-1, 1]) {
     const c = z(t);
