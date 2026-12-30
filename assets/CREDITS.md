@@ -85,7 +85,9 @@
 |---|---|---|---|
 | `me_*`、`near_*`、`far_*` | 槍聲：自己開的、敵人近的、敵人遠的。Walther PPQ、AK-47、Winchester Model 12、Mosin Nagant、Bersa、Carl Gustav M45、SKS、Mossberg 190；把貼近槍口、射手旁邊、遠處的錄音混在一起，加強尾音、調過高低音，自己開的槍加了一點合成的低音 | The Free Firearm Sound Library（Ben Jaszczak 等人，Still North Media） | CC0（https://opengameart.org/content/the-free-firearm-sound-library ，檔案從 https://github.com/buddingmonkey/freefirearmssfxlibrary 下載） |
 | `m_*` | 換彈匣、拉槍機、拉槍栓、塞霰彈、保險的聲音（同一套錄音裡剪出來的） | 同上 | CC0 |
-| `v1_*`～`v4_*` | 拾荒者說的話，四個人聲。字和原版的對話框一樣 | 不是素材：用語音模型 Kokoro-82M v1.1-zh（https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh）產生，再調高低音、音量 | 模型是 Apache License 2.0，模型本身沒有放進專案 |
+| `v1_hurt_0`、`v1_hurt_3`、`v1_die_2`，`v2`～`v4` 的 `hurt_0`、`hurt_3`、`die_0`、`die_2` | 中彈、倒下的叫聲：四個人的真人錄音（裁切、調音量） | HaelDB「Male Grunt/Yelling sounds」 | CC0（https://opengameart.org/content/male-gruntyelling-sounds ，頁面上可以選 CC0 或 OGA-BY 3.0，這裡用 CC0） |
+| `v1_die_0` | 倒下的叫聲：真人錄音 | thebardofblasphemy「grunts of male death and pain」 | CC0（https://opengameart.org/content/grunts-male-death-and-pain） |
+| 其他的 `v1_*`～`v4_*` | 拾荒者說的話，四種人聲。字和原版的對話框一樣 | 不是素材：用語音模型 Kokoro-82M v1.1-zh（https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh）產生，再調高低音、音量 | 模型是 Apache License 2.0，模型本身沒有放進專案 |
 | `cloth_1`（cloth4）、`cloth_2`（handleSmallLeather） | 衣服、背帶摩擦 | Kenney（www.kenney.nl）「RPG Audio」 | CC0（https://kenney.nl/assets/rpg-audio） |
 
 腳步、子彈飛過、彈殼、打到東西的聲音是程式合成的。
