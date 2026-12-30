@@ -3,7 +3,8 @@ import { BORDER, CHUNK, PROP_SIZE, buildChunk, groundMap, lightField } from './f
 import { basis, Geo, GUNTEX, LEAVES, MATS, STRIDE } from './fshape.js';
 import { LOOK, SHADERS } from './fshader.js';
 import { PROPS, buildProps } from './fplants.js';
-import { attGeo, buildGun, fist, loadGeo, meleeGeo, sleeve, throwGeo } from './fguns.js';
+import { attGeo, buildGun, fist, loadGeo, sleeve, throwGeo } from './fguns.js';
+import { bladeBits, meleeGeo } from './fblades.js';
 import { buildDog } from './fbeast.js';
 import { buildHand } from './fhand.js';
 import { buildGore, buildOutfit, outfitOf } from './fsoldier.js';
@@ -16,7 +17,7 @@ import { lampOf } from './fsim.js';
 import { extractDefs, extractStatus } from '../../src/sim/raid.js';
 import { smokeRadius } from '../../src/sim/throwables.js';
 import { WEAPONS } from '../../src/data/items.js';
-import { FLASH, GORE, GUNPLAY, HOME, MOVES, NIGHT, QUALITY } from './fdata.js';
+import { DRAW, FLASH, GORE, GUNPLAY, HOME, MOVES, NIGHT, QUALITY } from './fdata.js';
 import { dummyGeo } from './fhome.js';
 
 const NEAR = 0.05;
@@ -679,7 +680,7 @@ export class View {
       gun: (far) => [`gun.${id}`, buildGun(id, far ? null : this.models)],
       dog: () => ['dog', plain(buildDog())],
       att: () => ['att', plain(attGeo())],
-      melee: () => ['melee', plain(meleeGeo())],
+      melee: () => ['melee', plain({ ...meleeGeo(), ...bladeBits() })],
       throw: () => ['throw', plain(throwGeo())],
       load: () => ['load', plain(loadGeo())],
       thing: () => ['thing', plain(Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((cls) => {
@@ -1136,6 +1137,16 @@ export class View {
       this.gl.depthRange(0, GUN_DEPTH);
       this.quad(pos(view.dot), mul(B.r, 0.001), mul(B.u, 0.001), 7, [6 * k, 0.16 * k, 0.1 * k]);
       this.flushFx(view.vp);
+    }
+    if (view.mist && (this.mistT = (this.mistT ?? 0) - v.dt) <= 0 && v.dt > 0) {
+      // 祭刀的水氣：沿著刀身慢慢飄
+      const m = DRAW.mist;
+      this.mistT = m.every;
+      const [a, b] = view.mist.map(pos);
+      const k = Math.random();
+      const [x, z, y] = a.map((q, i) => q + (b[i] - q) * k);
+      const q = () => Math.random() - 0.5;
+      this.bits.push({ kind: 2, a: m.a, x, y, z, vx: q() * 0.06, vy: q() * 0.06, vz: -0.03 - Math.random() * 0.05, s: m.size * (0.7 + Math.random() * 0.7), t: m.life, life: m.life, col: [0.3, 0.5, 0.55], g: 0, grow: 2 });
     }
     if (this.flash > 0) {
       const type = WEAPONS[v.item?.id]?.type;

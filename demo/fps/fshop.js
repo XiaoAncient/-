@@ -11,6 +11,7 @@ import { GUNPLAY } from './fdata.js';
 import { BLANK, fillTip, placeTip } from './fbag.js';
 import { drawForest } from './fmap.js';
 import { pic } from './ficons.js';
+import { Talk } from './ftalk.js';
 
 const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 const TABS = [['map', MAPS.forest.name], ['guide', '基礎知識']];
@@ -33,6 +34,16 @@ export const reword = (s) =>
     .replace('醫院、療養院最多', '療養院最多')
     .replace('醫院、精神病院、療養院比較多', '療養院比較多');
 
+// 商人的大頭：白頭髮、白鬍子、皮圍裙，和安全屋裡站著的那個一樣。說話的時候嘴巴會動（shop.css）
+const FACE = `<svg viewBox="0 0 96 96" aria-hidden="true"><g stroke="#14130f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+<path d="M6 97c2-19 14-26 42-27 28 1 40 8 42 27z" fill="#8a6b3c"/><path d="M30 72l4 26h28l4-26c-6 5-30 5-36 0z" fill="#5c4830"/>
+<path d="M24 40c-3-20 8-31 25-31 17 0 27 11 24 31-1 20-9 33-24 34-16-1-24-14-25-34z" fill="#c99b74"/>
+<path d="M23 42c-6-22 4-37 24-38 19-1 33 13 27 38-3-8-5-13-9-17-10 4-24 4-33 0-4 4-7 9-9 17z" fill="#e9e4d4"/>
+<path d="M27 50c1 21 9 32 22 32 12 0 20-11 21-32-4 5-9 6-13 5-3-3-13-3-16 0-5 1-10 0-14-5z" fill="#e9e4d4"/>
+<path d="M44 44l-2 9c2 3 11 3 13 0l-3-9" fill="#b98a64"/><path d="M30 35c4-3 8-3 11-1M55 34c4-2 8-2 12 1" fill="none"/>
+<g class="eyes"><path d="M36 41v2M61 41v2" stroke-width="5"/></g><path class="mouth" d="M42 62c4 2 10 2 14 0-3 4-11 4-14 0z" fill="#5a2a20"/></g></svg>`;
+const SPEED = 30; // 一秒說幾個字
+
 // 整張地圖：地圖桌、出發的面板共用一張，第一次看的時候才畫
 let chart = null;
 export function forestChart() {
@@ -47,9 +58,70 @@ export class Shop extends ShopUI {
   constructor(root) {
     super(root, BLANK);
     this.el.help.classList.add('inv-help');
+    // 商人說話的那一條：在買賣的面板上面。自己收滑鼠，不要變成買東西
+    this.talk = new Talk();
+    const box = make('section', 'talk');
+    const face = make('div', 'talk-face');
+    face.innerHTML = FACE;
+    const bubble = make('div', 'talk-say');
+    this.line = make('p');
+    this.asks = make('div', 'talk-ask');
+    bubble.append(this.line, this.asks);
+    box.append(face, bubble);
+    box.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      const b = e.target.closest('button');
+      if (b) this.answer(Number(b.dataset.i));
+      else this.told = this.words?.length ?? 0; // 點一下：整句直接出來
+    });
+    this.el.talk = box;
+    this.el.body.before(box);
+  }
+
+  // 商人說一句。asks：你可以回的話 [[字, 按了做什麼], ...]
+  speak(words, asks = null) {
+    this.words = words;
+    this.told = 0;
+    this.toldAt = performance.now();
+    this.replies = asks ?? [['有什麼訣竅？', () => this.teach()], ['聊兩句', () => this.gossip()]];
+    this.asks.replaceChildren(...this.replies.map(([text], i) => {
+      const b = make('button', '', text);
+      b.dataset.i = i;
+      return b;
+    }));
+    this.line.textContent = '';
+  }
+  answer(i) {
+    this.replies?.[i]?.[1]();
+    this.onSay?.(false);
+  }
+  teach() {
+    const { topic, say } = this.talk.tip();
+    this.speak(`【${topic}】${say}`, [['再教一個', () => this.teach()], ['聊兩句', () => this.gossip()]]);
+  }
+  gossip() {
+    const { say, me, back } = this.talk.chat();
+    this.speak(say, me.map((text, i) => [`「${text}」`, () => this.speak(back[i])]));
+  }
+  update(world, profile) {
+    super.update(world, profile);
+    const on = this.open && this.mode === 'trade' && Boolean(profile);
+    this.el.talk.hidden = !on;
+    if (!on) return;
+    if (this.greet) {
+      this.greet = false;
+      this.speak(this.talk.hello(profile));
+    }
+    const now = performance.now();
+    this.told = Math.min(this.words.length, this.told + ((now - this.toldAt) / 1000) * SPEED);
+    this.toldAt = now;
+    const text = this.words.slice(0, Math.floor(this.told));
+    if (this.line.textContent !== text) this.line.textContent = text;
+    this.el.talk.classList.toggle('on', this.told < this.words.length);
   }
 
   show(mode, sub) {
+    this.greet = mode === 'trade';
     if (mode !== 'read') return super.show(mode, sub);
     this.mode = 'read';
     this.readTab = sub === 'guide' ? 'guide' : 'map';
@@ -59,6 +131,8 @@ export class Shop extends ShopUI {
   }
   say(text, bad = false) {
     super.say(reword(text), bad);
+    const deal = this.mode === 'trade' && this.open && this.words ? this.talk.deal(text, bad) : null;
+    if (deal) this.speak(deal);
   }
 
   cell(it, attrs, extra) {

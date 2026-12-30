@@ -2,14 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Hands, byOne, inHurry, raiseAct, raiseKind } from '../demo/fps/fhold.js';
-import { Parts, drawViewGun, drawViewMelee } from '../demo/fps/fmodel.js';
+import { Hands, byOne, canPress, inHurry, raiseAct, raiseKind } from '../demo/fps/fhold.js';
+import { Parts, drawViewGun, drawViewMelee, gunModel, sightOf } from '../demo/fps/fmodel.js';
 import { attGeo, buildGun, loadGeo } from '../demo/fps/fguns.js';
 import { createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
 import { DRAW, DT, STEP, RIPPLE } from '../demo/fps/fdata.js';
 import { footfall, soundFiles } from '../demo/fps/faudio.js';
 import { inSight, placeOf, rippleOf } from '../demo/fps/fripple.js';
-import { clickOf, helpOf, tipText } from '../demo/fps/fbag.js';
+import { clickOf, helpOf, loadNo, tipText } from '../demo/fps/fbag.js';
+import { readModels, unpack } from '../demo/fps/fassets.js';
 import { ammoLine } from '../demo/fps/fhud.js';
 import { ITEMS, WEAPONS } from '../src/data/items.js';
 import { F } from '../src/sim/tiles.js';
@@ -21,6 +22,7 @@ const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^(zw|train)_/.test(id));
 // ---------- 換彈 ----------
 
 const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, swing: null, toss: null, sway: [0, 0], strafe: 0, breath: 0, raise: null };
+const MODELS = readModels(unpack(JSON.parse(fs.readFileSync(new URL('../assets/fps/models.json', import.meta.url), 'utf8'))));
 const ATT = attGeo();
 const LOAD = loadGeo();
 const memo = new Map();
@@ -160,7 +162,7 @@ test('第一人稱：每一把槍、每一把近戰武器都拿得出來，拿�
     if (melee) drawViewMelee(out, id, v);
     else drawViewGun(out, id, v);
     for (const [n, M] of out.list) assert.ok([...M.o, ...M.r, ...M.u, ...M.f].every(Number.isFinite), `${id} ${n}`);
-    return out.list.find(([n]) => !/hand|arm|finger/.test(n))[1].o;
+    return out.list.find(([n]) => /^(gun|melee)\./.test(n))[1].o;
   };
   const melee = Object.values(ITEMS).filter((d) => d.cat === 'melee' && /^melee_/.test(d.id)).map((d) => d.id);
   assert.ok(melee.length > 3);
@@ -390,4 +392,156 @@ test('第一人稱的背包：右鍵裝備真的會穿上', () => {
   step(w, { ...emptyCmd(), yaw: 0, pitch: 0, actions: clickOf({ kind: 'inv', uid: plate.uid }, plate, null, { right: true }) });
   assert.equal(p.armor?.id, plate.id, '右鍵穿上');
   assert.equal(p.inv.length, 1);
+});
+
+// ---------- 壓子彈（背包裡把子彈拖到槍上） ----------
+
+const MAGS = RAID_GUNS.filter(canPress);
+function dragLoad(id, mag, n = 60, { slot = 0, held = 0, ammo = null } = {}) {
+  const w = room;
+  const p = w.player;
+  const it = Object.assign(makeItem(w, id), { mag });
+  const other = makeItem(w, 'smg_compact');
+  p.weapons = slot ? [other, it] : [it, other];
+  Object.assign(p, { slot: held, reloadT: 0, fireCd: 0, load: null });
+  const shot = makeItem(w, ammo ?? it.ammoId, n);
+  p.inv = [shot];
+  const c = { ...emptyCmd(), yaw: 0, pitch: 0 };
+  for (let i = 0; i < 60; i++) step(w, { ...c });
+  w.out.length = 0;
+  const seen = [];
+  let wait = 0;
+  let took = 0;
+  for (let i = 0; i < 60 * 8; i++) {
+    step(w, { ...c, actions: i ? [] : [{ op: 'load', uid: shot.uid, slot: `w${slot}` }] });
+    seen.push(...w.out.splice(0));
+    if (p.reloadT > 0) took += DT;
+    else if (!took) wait += DT;
+    else break;
+  }
+  return { w, p, it, took, wait, ev: seen.find((e) => e.type === 'reload'), seen };
+}
+
+test('第一人稱：子彈拖到槍上就壓子彈，時間、裝幾發和按 R 換彈一樣', () => {
+  for (const id of RAID_GUNS) {
+    const def = WEAPONS[id];
+    const { it, took, ev, p } = dragLoad(id, 0);
+    assert.ok(ev, `${id} 沒有開始裝`);
+    assert.equal(ev.press, true);
+    assert.ok(it.mag > 0, id);
+    if (!canPress(id)) continue;
+    assert.equal(it.mag, def.mag, id);
+    assert.ok(Math.abs(took - def.reload) < 0.06, `${id} ${took} ${def.reload}`);
+    assert.equal(p.inv.reduce((t, s) => t + s.n, 0), 60 - def.mag, `${id} 子彈從背包拿`);
+  }
+  // 平常按 R 不是壓子彈
+  const { w, p } = dragLoad('rifle_ar', 0);
+  p.gun.mag = 1;
+  p.inv = [makeItem(w, p.gun.ammoId, 60)];
+  w.out.length = 0;
+  step(w, { ...emptyCmd(), reload: true });
+  assert.equal(w.out.find((e) => e.type === 'reload').press, false);
+});
+
+test('第一人稱：拖到沒拿在手上的那把會先換過去；口徑不對、滿的不會裝', () => {
+  const { p, it, wait } = dragLoad('rifle_ar', 3, 60, { slot: 1, held: 0 });
+  assert.equal(p.slot, 1);
+  assert.ok(wait > 0.3, '等換好槍才裝');
+  assert.equal(it.mag, WEAPONS.rifle_ar.mag);
+  const bad = dragLoad('rifle_ar', 3, 20, { ammo: makeItem(room, 'pistol_45').ammoId });
+  assert.ok(!bad.ev && bad.it.mag === 3);
+  assert.ok(/口徑/.test(loadNo({ id: makeItem(room, 'pistol_45').ammoId }, bad.it)));
+  assert.equal(loadNo({ id: bad.it.ammoId }, bad.it), null);
+  bad.it.mag = WEAPONS.rifle_ar.mag;
+  assert.ok(/滿/.test(loadNo({ id: bad.it.ammoId }, bad.it)));
+  for (const a of [{ op: 'load' }, { op: 'load', uid: 'x', slot: 'w0' }, { op: 'load', uid: 1, slot: '__proto__' }, { op: 'load', uid: null, slot: 5 }]) assert.doesNotThrow(() => step(room, { ...emptyCmd(), actions: [a] }));
+});
+
+test('第一人稱：有彈匣的槍才有壓子彈的動作，用的是那把槍自己的彈匣，每一格接得起來', () => {
+  assert.deepEqual(RAID_GUNS.filter((id) => !canPress(id)).sort(), ['bow_steel', 'crossbow', 'launcher_40', 'lmg_556', 'pistol_revolver', 'shotgun_auto', 'shotgun_double', 'shotgun_police', 'shotgun_pump', 'shotgun_short', 'sniper_single']);
+  for (const id of MAGS) {
+    const { caliber, reload } = WEAPONS[id];
+    let old = null;
+    let rounds = 0;
+    let shown = 0;
+    const steps = Math.round(reload * 120);
+    for (let i = 0; i <= steps; i++) {
+      const out = new Parts();
+      drawViewGun(out, id, { ...BASE, loaded: false, slide: 0, feed: null, cycle: null, reload: { u: i / steps, empty: true, k: 1, press: 4, cal: caliber } });
+      const mag = out.list.filter(([n]) => /^gun\..*\.mag$/.test(n));
+      assert.equal(mag.length, 1, `${id} 彈匣不見了`);
+      const now = Object.fromEntries(out.list.filter(([n]) => /palm|\.mag$|\.body$/.test(n)).map(([n, M], k) => [`${n}${k}`, M.o]));
+      if (old) for (const k in now) if (old[k]) {
+        const d = Math.hypot(...now[k].map((v, a) => v - old[k][a])) * 120;
+        assert.ok(d < 5, `${id} ${k} 在 ${(i / steps).toFixed(2)} 跳了 ${d.toFixed(1)}`);
+      }
+      old = now;
+      const load = out.list.filter(([n]) => n.startsWith('load.'));
+      rounds = Math.max(rounds, load.length);
+      if (load.length) {
+        shown++;
+        for (const [n] of load) assert.ok(LOAD[n.slice(5)], `沒有這種子彈 ${n}`);
+      }
+    }
+    assert.ok(rounds === 2 && shown > steps * 0.3, `${id} 看不到子彈壓進去`);
+  }
+});
+
+// ---------- 瞄準 ----------
+
+test('第一人稱：每一把槍瞄準時，準星尖端就在畫面正中央（子彈往那裡飛），後座力大、轉頭的時候也不會偏開', () => {
+  const eye = (M, v) => [0, 1, 2].map((i) => M.o[i] + M.r[i] * v[0] + M.u[i] * v[1] + M.f[i] * v[2]);
+  for (const id of RAID_GUNS) {
+    const S = sightOf(id, null);
+    if (S.scoped) continue;
+    const shape = buildGun(id, MODELS);
+    const out = new Parts();
+    drawViewGun(out, id, { ...BASE, aim: 1, loaded: true, rounds: 2, slide: 0, reload: null, feed: null, cycle: null });
+    // 正中央那條直線上，照門前面最高的東西
+    let top = -9;
+    for (const [n, M] of out.list) {
+      const part = n.startsWith('gun.') ? n.split('.')[2] : null;
+      for (const { geo: g } of part ? shape[part] ?? [] : []) {
+        for (let i = 0; i < g.n; i += 3) {
+          const t = [0, 1, 2].map((j) => eye(M, [g.f[(i + j) * 8], g.f[(i + j) * 8 + 1], g.f[(i + j) * 8 + 2]]));
+          if (t.some((q) => -q[2] < S.ads + 0.03)) continue;
+          for (let a = 0; a < 3; a++) {
+            const [p, q] = [t[a], t[(a + 1) % 3]].map((v) => [v[0] / -v[2], v[1] / -v[2]]);
+            if (p[0] > 0 === q[0] > 0) continue;
+            top = Math.max(top, p[1] + ((q[1] - p[1]) * p[0]) / (p[0] - q[0]));
+          }
+        }
+      }
+    }
+    const deg = (top * 180) / Math.PI;
+    assert.ok(deg > -0.09 && deg < 0.02, `${id} 準星離正中央 ${deg.toFixed(3)} 度`);
+    const tip = (v) => drawViewGun(new Parts(), id, { ...BASE, aim: 1, loaded: true, rounds: 2, slide: 0, reload: null, feed: null, cycle: null, ...v });
+    const off = tip({ move: 1, bob: 0.4, sway: [0.5, 0.4], strafe: 1, breath: 1 }).M.o.map((v, i) => v - out.list.find(([n]) => n.startsWith('gun.'))[1].o[i]);
+    assert.ok(Math.hypot(off[0], off[1]) < 0.0035, `${id} 走動、轉頭時偏了 ${off}`);
+  }
+});
+
+test('第一人稱：拉柄在右邊的用右手拉、左手扶著護木；在左邊的用左手，手不會穿過槍身', () => {
+  for (const id of RAID_GUNS) {
+    const act = DRAW.guns[id][1];
+    if (!/^(bolt|slap|turn)/.test(act)) continue;
+    const x = gunModel(id).rack[0];
+    const at = (b) => {
+      const out = new Parts();
+      drawViewGun(out, id, { ...BASE, raise: { kind: DRAW.guns[id][0], act, a: 1, b, w: 1 }, loaded: true, rounds: 2, slide: 0, reload: null, feed: null, cycle: null });
+      const M = out.list.find(([n]) => n.startsWith('gun.'))[1];
+      return out.list.filter(([n]) => n === 'hand.palm').map(([, H]) => [M.r, M.u, M.f].map((q) => q.reduce((t, v, i) => t + v * (H.o[i] - M.o[i]), 0)));
+    };
+    const [r0, l0] = at(0);
+    const [r1, l1] = at(0.4);
+    const go = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+    if (act === 'slap') assert.ok(x < 0, `${id} 拉住再拍下去：拉柄要在左邊`);
+    if (x > 0) {
+      assert.ok(go(r0, r1) > 0.05 && go(l0, l1) < 0.002, `${id} 右手去拉，左手不動`);
+      assert.ok(r1[0] > 0, `${id} 右手在槍的右邊`);
+    } else {
+      assert.ok(go(l0, l1) > 0.03 && go(r0, r1) < 0.002, `${id} 左手去拉，右手不動`);
+      assert.ok(l1[0] < 0, `${id} 左手在槍的左邊`);
+    }
+  }
 });

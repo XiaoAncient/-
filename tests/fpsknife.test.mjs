@@ -1,0 +1,153 @@
+// 第一人稱的近戰武器：拿出來的花招、按 Y 檢視、越稀有越花
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { GLOW, HANG, bladeBits, meleeGeo } from '../demo/fps/fblades.js';
+import { TRICKS, trickBeats, trickPose } from '../demo/fps/ftricks.js';
+import { Hands, inHurry, raiseKind } from '../demo/fps/fhold.js';
+import { Parts, drawViewMelee } from '../demo/fps/fmodel.js';
+import { createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
+import { DRAW, DT } from '../demo/fps/fdata.js';
+import { ITEMS, MELEE, RARITY } from '../src/data/items.js';
+import { makeItem } from '../src/sim/inventory.js';
+
+const KNIVES = Object.keys(MELEE).filter((id) => /^melee_/.test(id) && !MELEE[id].trainOnly && !MELEE[id].zombieOnly);
+const ORDER = Object.keys(RARITY);
+KNIVES.sort((a, b) => ORDER.indexOf(MELEE[a].rarity) - ORDER.indexOf(MELEE[b].rarity));
+const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, sway: [0, 0], strafe: 0, breath: 0, raise: null };
+const show = (id, act, b, w = 1, swing = null) => {
+  const out = new Parts();
+  const { M } = drawViewMelee(out, id, { ...BASE, raise: act ? { kind: raiseKind({ kind: 'melee', id }), act, a: 1, b, w, len: 1.5 } : null }, swing);
+  return { M, list: out.list, K: out.list.find(([n]) => n === `melee.${id}`)[1], palms: out.list.filter(([n]) => n === 'hand.palm').map(([, H]) => H) };
+};
+const gap = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+
+test('第一人稱的刀：五把都有拿出來和檢視的花招，越稀有轉越多圈、做越久、模型越細', () => {
+  assert.deepEqual(KNIVES, ['melee_knife', 'melee_machete', 'melee_axe', 'melee_wrench', 'melee_ritual']);
+  const geo = meleeGeo();
+  const turns = (id, act) => TRICKS[id][act].spin.reduce((t, s) => t + Math.abs(s[3]), 0) + (TRICKS[id][act].fly?.length ?? 0) * 2;
+  for (const [k, act] of ['draw', 'look'].entries()) {
+    const n = KNIVES.map((id) => turns(id, act));
+    const t = KNIVES.map((id) => DRAW.melee[id][k]);
+    for (let i = 1; i < KNIVES.length; i++) assert.ok(n[i] >= n[i - 1] && t[i] >= t[i - 1], `${act} ${KNIVES[i]} ${n} ${t}`);
+    assert.ok(n[4] > n[0] * 3 && t[4] > t[0] * 2);
+  }
+  for (let i = 1; i < KNIVES.length; i++) assert.ok(geo[KNIVES[i]].n >= geo[KNIVES[i - 1]].n, KNIVES[i]);
+  const bits = bladeBits();
+  for (const id of KNIVES) {
+    if (GLOW[id]) assert.ok(bits[GLOW[id]].n > 100);
+    for (const [name, len] of HANG[id]?.parts ?? []) assert.ok(bits[name].n > 0 && len > 0.005, name);
+  }
+  assert.ok(GLOW.melee_ritual);
+});
+
+test('第一人稱的刀：花招每一格接得起來；離手的時候手是張開的，頭尾都握在手裡', () => {
+  for (const id of KNIVES) for (const [k, act] of [[0, 'draw'], [1, 'look']]) {
+    const rest = show(id, null, 0);
+    const steps = Math.round(DRAW.melee[id][k] * 60);
+    let old = rest;
+    for (let i = 0; i <= steps; i++) {
+      const b = i / steps;
+      const q = show(id, act, b);
+      for (const [n, M] of q.list) assert.ok([...M.o, ...M.r, ...M.u, ...M.f].every(Number.isFinite), `${id} ${act} ${n}`);
+      const T = trickPose(id, act, b);
+      const pivot = q.K.o.map((v, a) => v + q.K.f[a] * 0.028);
+      const was = old.K.o.map((v, a) => v + old.K.f[a] * 0.028);
+      assert.ok(gap(pivot, was) < 0.09, `${id} ${act} ${b.toFixed(2)} 刀跳了 ${gap(pivot, was).toFixed(3)}`);
+      const dot = Math.min(1, q.K.f.reduce((t, v, a) => t + v * old.K.f[a], 0));
+      assert.ok(Math.acos(dot) < 1.15, `${id} ${act} ${b.toFixed(2)} 一格轉了 ${Math.acos(dot).toFixed(2)}`);
+      q.palms.forEach((H, n) => old.palms[n] && assert.ok(gap(H.o, old.palms[n].o) < 0.1, `${id} ${act} ${b.toFixed(2)} 第 ${n} 隻手跳了 ${gap(H.o, old.palms[n].o).toFixed(3)}`));
+      if (T.fly > 0.01 || Math.abs(T.spin[0]) + Math.abs(T.spin[1]) > 0.35) assert.ok(T.open > 0.4, `${id} ${act} ${b.toFixed(2)} 手還握著刀就在轉`);
+      if (q.palms[1] && (T.fly > 0.02 || Math.abs(T.spin[1]) > 0.2)) assert.ok(T.left < 0.2, `${id} ${act} 左手要放開`);
+      old = q;
+    }
+    assert.ok(gap(old.K.o, rest.K.o) < 1e-6 && gap(old.K.f, rest.K.f) < 1e-6, `${id} ${act} 做完回到平常的樣子`);
+  }
+});
+
+test('第一人稱的刀：花招做到一半揮刀，很快回到手上，中間不會倒轉好幾圈', () => {
+  for (const id of KNIVES) for (const b of [0.2, 0.45, 0.6, 0.72, 0.8]) {
+    const rest = show(id, null, 0);
+    let old = show(id, 'look', b, 1);
+    let turned = 0;
+    for (let w = 1; w >= 0; w -= 1 / 8) {
+      const q = show(id, 'look', b, w);
+      turned += Math.acos(Math.min(1, q.K.f.reduce((t, v, a) => t + v * old.K.f[a], 0)));
+      old = q;
+    }
+    assert.ok(turned < Math.PI + 1.6, `${id} ${b} 收回來轉了 ${turned.toFixed(1)}`);
+    assert.ok(gap(old.K.o, rest.K.o) < 1e-6);
+  }
+});
+
+test('第一人稱的刀：真的按鍵拿刀會做花招、按 Y 檢視、揮刀就停；0.2 秒後就能揮，和原版一樣', () => {
+  const w = createWorld(7331);
+  w.enemies = [];
+  w.entities = [w.player];
+  const p = w.player;
+  for (const id of KNIVES) {
+    p.weapons = [makeItem(w, 'smg_compact'), null];
+    p.melee = makeItem(w, id);
+    Object.assign(p, { slot: 0, swing: null, fireCd: 0 });
+    const h = new Hands();
+    const item = () => (p.slot === 2 ? { kind: 'melee', id: p.melee.id, it: p.melee } : { kind: 'gun', id: p.gun.id, it: p.gun });
+    for (let i = 0; i < 60; i++) step(w, emptyCmd());
+    h.pose(item());
+    const run = (n, cmd = () => ({}), each = () => {}) => {
+      for (let i = 0; i < n; i++) {
+        step(w, { ...emptyCmd(), ...cmd(i) });
+        h.swap(item(), DT);
+        each(h.raise(DT, inHurry(p, false)), i);
+      }
+    };
+    let most = 0;
+    let last = 0;
+    run(200, (i) => (i ? {} : { slot: 2 }), (r, i) => {
+      if (r?.act === 'draw') most = Math.max(most, r.b);
+      if (r) last = i;
+    });
+    assert.ok(most > 0.95, `${id} 花招只做到 ${most}`);
+    assert.ok(last * DT > DRAW.melee[id][0], `${id} ${last * DT}`);
+    // 按 Y
+    h.look();
+    let starts = 0;
+    most = last = 0;
+    run(Math.round(DRAW.melee[id][1] * 60) + 20, undefined, (r, i) => {
+      if (r?.start) starts += r.look ? 1 : 9;
+      if (r?.act === 'look') most = Math.max(most, r.b);
+      if (r) last = i;
+    });
+    assert.ok(starts === 1 && most > 0.95 && Math.abs(last * DT - DRAW.melee[id][1]) < 0.1, `${id} ${starts} ${most} ${last * DT}`);
+    // 檢視到一半揮刀
+    h.look();
+    run(50);
+    run(20, (i) => ({ fire: i < 2, firePressed: i === 0 }), (r, i) => {
+      if (i === 1) assert.ok(p.swing, `${id} 馬上就揮`);
+      if (i > 12) assert.equal(r, null, `${id} 揮刀的時候花招要停`);
+    });
+    run(120, undefined, (r) => assert.equal(r, null, '揮完不會接著轉'));
+  }
+  // 槍按 Y：再檢查一次；換彈、瞄準的時候不行
+  p.slot = 0;
+  const h = new Hands();
+  const gun = { kind: 'gun', id: p.gun.id, it: p.gun };
+  h.pose(gun);
+  h.look();
+  assert.equal(h.raise(DT, true), null);
+  assert.equal(h.raise(DT, false), null, '急著用槍的時候按 Y 不算');
+  h.look();
+  const r = h.raise(DT, false);
+  assert.ok(r.start && r.look && r.act === DRAW.guns.smg_compact[1]);
+});
+
+test('第一人稱的刀：花招的聲音對得上動作，說明寫了 Y', () => {
+  for (const id of KNIVES) for (const act of ['draw', 'look']) {
+    const beats = trickBeats(id, act);
+    assert.ok(beats.length >= 2 && beats.every(([t]) => t > 0 && t < 1), id);
+    for (const [t, what] of beats) if (what === 'catch') assert.ok(trickPose(id, act, Math.min(1, t + 0.02)).fly < 0.03, `${id} ${act} 接住的時候刀要在手上`);
+    if (id === 'melee_ritual') assert.ok(beats.some(([, k]) => k === 'flick'));
+  }
+  const html = fs.readFileSync(new URL('../demo/fps.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('<kbd>Y</kbd> 檢視'));
+  assert.ok(KNIVES.every((id) => ITEMS[id].cat === 'melee'));
+});

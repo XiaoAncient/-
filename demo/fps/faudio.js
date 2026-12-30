@@ -7,7 +7,10 @@ import { playerHearMul } from '../../src/sim/noise.js';
 import { isNeedle } from '../../src/sim/stims.js';
 import { linesOf, lineText } from '../../src/data/voices.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { DRAW, RELOAD, SAY, STEP } from './fdata.js';
+import { DRAW, PRESS, RELOAD, SAY, STEP } from './fdata.js';
+import { canPress, pressN } from './fhold.js';
+import { pressTime } from './fmodel.js';
+import { trickBeats } from './ftricks.js';
 import { GUNS } from './fspec.js';
 import { PACK } from './fpack.js';
 
@@ -397,6 +400,7 @@ export class Sfx {
     s.connect(f).connect(e).connect(to.node);
     s.start(t, Math.random());
     s.stop(t + dur * 1.6);
+    return { g: to.g, src: s, when: t };
   }
 
   tone(f0, f1, dur, vol, o = {}) {
@@ -496,8 +500,8 @@ export class Sfx {
     const p = this.me;
     const T = p.reloadDur;
     this.hush();
-    const put = (name, when, v = 0.42) => {
-      const s = this.file(name, { vol: v, wet: 0.05, when, hit: true });
+    const put = (name, when, v = 0.42, rate = 1) => {
+      const s = this.file(name, { vol: v, wet: 0.05, when, rate, hit: true });
       if (s) this.busy.push(s);
     };
     if (one) {
@@ -524,10 +528,18 @@ export class Sfx {
     }
     const g = MINE[type];
     const k = p.reloadEmpty ? 0.72 : 1; // 時間照 fmodel.js 的 magPose
-    put(`m_${g}_out`, T * k * 0.24);
-    put(`m_${g}_in`, T * k * 0.8);
-    if (p.reloadEmpty) for (const [m, t] of { ppq: [['drop', 0.88]], ak: [['pull', 0.81], ['rel', 0.89]], mosin: [['fwd', 0.85], ['down', 0.9]] }[g] ?? [['rack', 0.86]]) put(`m_${g}_${m}`, T * t);
-    this.file(`cloth_${this.take('cloth', 2)}`, { vol: 0.16, wet: 0.03, when: T * k * 0.36 }); // 伸手到身上拿
+    // 壓子彈：中間多了一段，頭尾的時間照 fmodel.js 的 pressPose 換算
+    const n = p.press && canPress(e.gun) ? pressN(WEAPONS[e.gun].mag, p.feedN) : 0;
+    const on = (t) => T * (n ? pressTime(t, k) : t);
+    put(`m_${g}_out`, on(k * 0.24));
+    put(`m_${g}_in`, on(k * 0.8));
+    const per = (PRESS.to - PRESS.from) / Math.max(1, n);
+    for (let i = 0; i < n; i++) {
+      put('m_m12_load', T * (PRESS.from + per * (i + 0.5)), 0.24, 1.5 + (i % 2) * 0.12); // 一發一發壓進去
+      put('m_ppq_drop', T * (PRESS.from + per * (i + 0.64)), 0.12, 1.9);
+    }
+    if (p.reloadEmpty) for (const [m, t] of { ppq: [['drop', 0.88]], ak: [['pull', 0.81], ['rel', 0.89]], mosin: [['fwd', 0.85], ['down', 0.9]] }[g] ?? [['rack', 0.86]]) put(`m_${g}_${m}`, on(t));
+    this.file(`cloth_${this.take('cloth', 2)}`, { vol: 0.16, wet: 0.03, when: T * (n ? 0.14 : k * 0.36) }); // 伸手到身上拿
   }
 
   // 換彈換到一半不換了：還沒響的不要響
@@ -886,7 +898,7 @@ export class Sfx {
   }
 
   // 把槍拿出來（對著手上的動作，fhold.js 的 raise、fmodel.js 的 checkPose）：衣服、槍套或背帶的聲音，再來是檢查槍的聲音
-  raise(item, { kind, act, wait, len }) {
+  raise(item, { kind, act, wait, len, look = false }) {
     if (!this.ctx) return;
     this.hush();
     this.drawn = [];
@@ -897,12 +909,29 @@ export class Sfx {
     };
     const cloth = (vol, when, rate) => put(`cloth_${this.take('cloth', 2)}`, vol, when, rate);
     const slow = ['back', 'port', 'haul'].includes(kind);
-    cloth(slow ? 0.36 : 0.26, T * 0.15, kind === 'haul' ? 0.76 : slow ? 0.88 : 1.1);
+    if (!look) cloth(slow ? 0.36 : 0.26, T * 0.15, kind === 'haul' ? 0.76 : slow ? 0.88 : 1.1);
     if (item.kind !== 'gun') {
-      if (kind === 'blade') this.noise(0.14, 0.05, 5200, { type: 'bandpass', q: 3, rise: 0.04, when: T * 0.25 }); // 刀出鞘
+      const keep = (s) => s && this.drawn.push(s);
+      if (kind === 'blade' && !look) keep(this.noise(0.14, 0.05, 5200, { type: 'bandpass', q: 3, rise: 0.04, when: T * 0.25 })); // 刀出鞘
+      const big = kind === 'heavy';
+      const fine = item.id === 'melee_ritual';
+      for (const [t, what] of trickBeats(item.id, act)) {
+        const when = wait + len * t;
+        if (what === 'whirl') keep(this.noise(big ? 0.26 : 0.16, big ? 0.2 : 0.14, big ? 900 : fine ? 3000 : 2100, { type: 'bandpass', q: 1.1, rise: big ? 0.09 : 0.05, when: Math.max(0, when - 0.05) }));
+        else if (what === 'catch') {
+          put('m_ppq_drop', big ? 0.3 : 0.2, when, big ? 0.6 : 1.15);
+          cloth(0.2, when, big ? 0.8 : 1.3);
+        } else if (what === 'tap') {
+          cloth(0.5, when, 0.62);
+          put('m_ak_in', 0.2, when, 0.5);
+        } else if (what === 'flick') {
+          keep(this.noise(0.2, 0.24, 3600, { type: 'bandpass', q: 1.4, rise: 0.03, when: when - 0.03 }));
+          for (const [f, v] of [[2090, 0.03], [3340, 0.02], [5170, 0.012]]) keep(this.tone(f, f * 0.995, 1.1, v, { when })); // 刀身的餘音
+        }
+      }
       return;
     }
-    cloth(0.2, T * 0.78, 1.25); // 左手扶上去
+    if (!look) cloth(0.2, T * 0.78, 1.25); // 左手扶上去
     const { type } = WEAPONS[item.id];
     const g = MINE[type];
     const at = (u) => wait + len * u; // 動作做到幾成的時候

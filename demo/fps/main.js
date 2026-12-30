@@ -86,6 +86,7 @@ const numbers = new Numbers($('numbers')); // 傷害數字
 const guide = new FpsGuide($('guide'), guided, () => save());
 const hud = new Hud();
 const inv = new Bag($('inv')); // 背包、搜刮：規則和原版同一套，樣子是自己的
+inv.say = (text) => hud.say(text, '', 1.6);
 inv.quick = {
   get: () => bar(),
   set: (list) => {
@@ -132,6 +133,7 @@ let oldPitch = 0;
 let climb = [0, 0]; // 後座力留下來、還沒加到視角的部分
 const hands = new Hands(); // 手上的動作：換彈、拉槍機、換槍、拿出來（fhold.js）
 let toss = null; // 左手正在丟東西 { t, kind }
+let callT = 2.5; // 商人下一次喊話還有幾秒
 let uiOpen = false; // 背包、商人、出發的面板開著：滑鼠放開來點
 let frames = 0;
 let fpsT = 0;
@@ -653,6 +655,7 @@ addEventListener('keydown', (e) => {
   }
   if (c === 'Space') once.jump = true;
   if (c === 'KeyL') once.lamp = true;
+  if (c === 'KeyY' && !inv.open) hands.look();
   if (c === 'KeyO') guide.toggle();
   if (c === 'KeyC') once.crouch = true;
   if (c === 'KeyZ') once.prone = true;
@@ -795,6 +798,7 @@ function onEvent(e) {
 // 一局結束，馬上存：撤離帶回東西，沒撤離身上的就沒了
 function over(tokens) {
   if (!profile || !profile.inRaid || w.safehouse) return;
+  shop.talk.raid(Boolean(w.player.result?.extracted), w.kills);
   if (w.net && tokens === undefined) tokens = w.player.dead && online?.c ? null : insuredOn(w.player); // 死了：離開的時候才知道有沒有被撿走
   pending = Boolean(w.net) && tokens === null && w.player.result?.extracted !== true;
   homeNote = settle(profile, w, w.net ? tokens : 'all');
@@ -968,9 +972,9 @@ function frame(now) {
   let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0));
   if (hands.cut) sfx.unraise();
   if (raise?.start) sfx.raise(shown, raise);
-  if (q.has('raise')) raise = { kind: raiseKind(shown), act: raiseAct(shown), a: num('raise', 0.5), b: num('check', 0), w: 1 };
+  if (q.has('raise')) raise = { kind: raiseKind(shown), act: q.get('look') ?? raiseAct(shown), len: 1.5, a: num('raise', 0.5), b: num('check', 0), w: 1 };
   const same = shown?.it === item?.it;
-  const fix = { reload: q.has('reload') ? num('reload', 0.5) : undefined, empty: q.has('empty'), cycle: q.has('cycle') ? num('cycle', 0.5) : undefined };
+  const fix = { reload: q.has('reload') ? num('reload', 0.5) : undefined, empty: q.has('empty'), press: q.has('press'), cycle: q.has('cycle') ? num('cycle', 0.5) : undefined };
   const act = hands.of(p, same ? item : null, step1, on ? Math.max(0, DT - acc) : 0, fix);
   const scoped = item?.kind === 'gun' && sightOf(item.id, item.att).scoped && p.aim > 0.95 && same;
   const sw = p.swing ? { t: p.swing.t - (on ? DT - acc : 0), windup: p.swing.def.windup, recover: p.swing.def.recover } : null;
@@ -996,6 +1000,11 @@ function frame(now) {
   });
   inv.update(w);
   if (shop.open) shop.update(w, profile);
+  // 走過去、還沒跟他說話：商人隨口喊一句
+  if (w.merchant && playing && !uiOpen && (callT -= on ? dt : 0) <= 0 && Math.hypot(w.merchant.x - p.x, w.merchant.y - p.y) < 6) {
+    callT = 16 + Math.random() * 14;
+    hud.caption(w.merchant.id, `商人：${shop.talk.call()}`, 3.4);
+  }
   if ((inv.open || panel()) !== uiOpen) {
     mouseFor(!uiOpen);
     if (playing && (inv.open || bagWas)) sfx.bag(inv.open, inv.open && w.player.looting !== null ? w.containerById.get(w.player.looting)?.kind : 'bag');

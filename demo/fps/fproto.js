@@ -133,7 +133,7 @@ const S = {
   noise: { id: 'id', kind: 'sound', x: 'pos', y: 'pos', r: 'r' },
   step: { id: 'id', x: 'pos', y: 'pos', how: 'how', r: 'r', beast: 'foe', floor: 'tile', bush: 'b' },
   door: { id: 'id', x: 'pos', y: 'pos' },
-  reload: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', n: 'shells', dur: 'dur', empty: 'b' },
+  reload: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', n: 'shells', dur: 'dur', empty: 'b', press: 'b' },
   fly: { by: 'id', gun: 'gun!', x: 'pos', y: 'pos', z: 'z', d: 'dir', speed: 'speed', left: 'left', tier: 'tier', cal: 'text', quiet: 'b' },
 };
 export const EVENT_TYPES = Object.keys(S);

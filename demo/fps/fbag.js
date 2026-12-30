@@ -1,6 +1,6 @@
 // 第一人稱的背包、搜刮介面：拖曳、指令用原版的（src/ui/inventory.js），這裡換版面和樣子（bag.css）、點一下做什麼（clickOf）
 import { InventoryUI, describe } from '../../src/ui/inventory.js';
-import { ITEMS, RARITY, CALIBER_NAME, CATEGORY_NAME, headshotMult } from '../../src/data/items.js';
+import { AMMO, ITEMS, RARITY, CALIBER_NAME, CATEGORY_NAME, headshotMult } from '../../src/data/items.js';
 import { attList } from '../../src/data/attachments.js';
 import { weaponStats } from '../../src/sim/stats.js';
 import { capacity, secureSlots } from '../../src/sim/inventory.js';
@@ -45,10 +45,10 @@ export function helpOf(looting, safe = false) {
   const use = ['右鍵', '使用、裝備'];
   const half = ['Ctrl＋左鍵', looting ? '拿一半、槍退彈' : '切一半、槍退彈'];
   const sec = ['Shift＋左鍵', looting ? '放進安全包' : '放進、拿出安全包'];
-  if (looting) return [['左鍵', safe ? '在背包和倉庫之間搬' : '拿走、放回去'], use, sec, half, ['拖曳', '移動'], close];
+  if (looting) return [['左鍵', safe ? '在背包和倉庫之間搬' : '拿走、放回去'], use, sec, half, ['拖曳', '移動，子彈拖到槍上就壓子彈'], close];
   return safe
-    ? [use, sec, half, ['Shift＋右鍵', '放進倉庫'], ['拖曳', '移動，拖到外面放進倉庫'], close]
-    : [use, sec, half, ['Shift＋右鍵', '丟在地上'], ['拖曳', '移動，拖到外面丟掉'], close];
+    ? [use, sec, half, ['Shift＋右鍵', '放進倉庫'], ['拖曳', '移動，子彈拖到槍上就壓子彈，拖到外面放進倉庫'], close]
+    : [use, sec, half, ['Shift＋右鍵', '丟在地上'], ['拖曳', '移動，子彈拖到槍上就壓子彈，拖到外面丟掉'], close];
 }
 
 const EQUIP = new Set(['weapon', 'melee', 'armor', 'helmet', 'backpack', 'repair']);
@@ -77,6 +77,13 @@ export function clickOf(src, it, c, { right = false, shift = false, ctrl = false
   if (shift) return [{ op: 'secure', uid }];
   if (ctrl) return [cat === 'weapon' ? { op: 'unload', uid } : { op: 'split', uid }];
   return c === null ? [] : [{ op: 'store', c, uid }];
+}
+// 把背包的子彈拖到身上的槍：可以裝嗎。回傳 null（可以）或為什麼不行
+export function loadNo(it, gun) {
+  const def = gun && ITEMS[gun.id];
+  if (def?.cat !== 'weapon' || !AMMO[it?.id]) return '這裡沒有槍';
+  if (AMMO[it.id].caliber !== def.caliber) return `口徑不對：${def.name}要用 ${CALIBER_NAME[def.caliber]}`;
+  return gun.mag >= weaponStats(gun).mag && gun.ammoId === it.id ? '已經裝滿了' : null;
 }
 // 原版的提示有寫到點一下的，換成這裡的按鍵
 export const tipText = (t) => t
@@ -143,6 +150,24 @@ export class Bag extends InventoryUI {
     if (list.length) this.queue.push(...list);
     else this.el.help.classList.add('nudge'); // 這樣點沒有作用：下面的操作提示閃一下
     this.hideTip();
+  }
+
+  // 子彈拖到槍上：裝進那把槍（原版沒有這個，規則在 fsim.js 的 loadOrder）。放開之後關掉背包，才看得到手上的動作
+  gunAt(dst) {
+    return dst.zone === 'slot' && /^w[01]$/.test(dst.slot) ? this.world.player.weapons[Number(dst.slot[1])] : null;
+  }
+  dropActions(src, dst, it) {
+    const gun = src.kind === 'inv' && AMMO[it.id] ? this.gunAt(dst) : null;
+    if (gun) return loadNo(it, gun) ? [] : [{ op: 'load', uid: src.uid, slot: dst.slot }];
+    return super.dropActions(src, dst, it);
+  }
+  onUp(e) {
+    const d = e.button === 0 ? this.drag : null;
+    const gun = d?.src.kind === 'inv' && AMMO[d.it.id] ? this.gunAt(this.zoneAt(e.clientX, e.clientY)) : null;
+    const no = gun ? loadNo(d.it, gun) : null;
+    super.onUp(e);
+    if (no) this.say?.(no);
+    else if (gun) this.closeAll();
   }
 
   // 格子：圖、名字、數量，稀有度是右上角的色角
@@ -236,6 +261,7 @@ export class Bag extends InventoryUI {
     const kind = e.target.closest('.cell')?.dataset.kind;
     const { cat } = ITEMS[it.id];
     if (kind === 'inv' && (cat === 'med' || EQUIP.has(cat))) more.unshift(make('div', 't-sub', cat === 'med' ? '右鍵：使用' : '右鍵：裝備'));
+    if (kind === 'inv' && AMMO[it.id]) more.unshift(make('div', 't-sub', '拖到身上的槍：壓子彈'));
     fillTip(tip, it, more);
     placeTip(tip, this.root, e);
   }

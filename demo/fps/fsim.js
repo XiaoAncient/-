@@ -14,7 +14,7 @@ import { updateThrowables, THROW_RANGE } from '../../src/sim/throwables.js';
 import { updateRaid } from '../../src/sim/raid.js';
 import { emitNoise, pruneNoises } from '../../src/sim/noise.js';
 import { damageBarrier, isBarrier } from '../../src/sim/cover.js';
-import { applyDamage, currentSpread, currentWeapon } from '../../src/sim/combat.js';
+import { applyDamage, currentSpread, currentWeapon, startReload, switchWeapon } from '../../src/sim/combat.js';
 import { weaponStats } from '../../src/sim/stats.js';
 import { lightFx } from '../../src/sim/light.js';
 import { Rng } from '../../src/sim/rng.js';
@@ -94,7 +94,7 @@ export function dressPlayer(p) {
   return Object.assign(p, {
     pitch: 0, prone: false, stanceT: 0, lean: 0, leanOff: 0, pleanOff: 0, leanDrop: 0, eye: BODY.stand.eye, peye: BODY.stand.eye, eyeV: 0,
     hop: 0, phop: 0, hopV: 0, vault: null, lamp: true, // 離地多高、翻到哪裡；燈開著嗎
-    cycle: 0, switchT: 0, fired: null, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
+    cycle: 0, switchT: 0, load: null, pressing: false, fired: null, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
     kick: 0, kickV: 0, kickYaw: 0, kickYawV: 0, push: 0, pushV: 0, kickW: 15, rise: [0, 0], turn: [0, 0], // 後座力：會彈回來的（kick）、不會回來的（rise → turn，由畫面加到看的方向）
   });
 }
@@ -107,7 +107,7 @@ export function dress(e) {
     pyaw: { get() { return this.pangle; }, set(v) { this.pangle = v; } },
     gun: { get() { return this.weapons?.[this.slot] ?? null; } },
   });
-  return Object.assign(e, { reloadDur: 1, reloadEmpty: false, feedN: 0, reloading: false, walk: 0, pwalk: 0, pace: 0, hitN: 0, hitDir: 0, hitPow: 0, shotN: 0, deadT: 0, death: null, hot: false, heed: 0, lunge: null, prone: false, down: false, poseT: 0, poseCd: 0, peek: null, leanOff: 0, leanDrop: 0 });
+  return Object.assign(e, { reloadDur: 1, reloadEmpty: false, press: false, feedN: 0, reloading: false, walk: 0, pwalk: 0, pace: 0, hitN: 0, hitDir: 0, hitPow: 0, shotN: 0, deadT: 0, death: null, hot: false, heed: 0, lunge: null, prone: false, down: false, poseT: 0, poseCd: 0, peek: null, leanOff: 0, leanDrop: 0 });
 }
 export function collect(w) {
   w.enemies = w.entities.filter((e) => e.kind === 'npc');
@@ -290,8 +290,36 @@ export function walking(w, p, f) {
 function stepPlayer(w, p, c) {
   p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
   if (Number.isFinite(c.kick)) Object.assign(p, { kick: c.kick, kickYaw: c.kickYaw ?? 0 }); // 連線：後座力在他自己的畫面上算，這裡照他的槍口
+  loadOrder(w, p, c);
   stepBody(w, p, c, walk);
   if (!p.dead) stepHands(w, p, c);
+}
+
+// 背包裡把子彈拖到槍上：換彈，用拖的那一種子彈。時間、裝幾發、規則都是原版的換彈（src/sim/combat.js 的 startReload），只是手上的動作換成壓子彈
+// a：{ op: 'load', uid 哪一疊子彈, slot 'w0' 或 'w1' }。拖到沒拿在手上的那把：先換過去，拿好了再裝
+const LOAD_WAIT = 3; // 等幾秒還裝不了就算了
+function loadOrder(w, p, c) {
+  const a = c.actions.find((v) => v?.op === 'load');
+  if (a) {
+    const i = a.slot === 'w0' ? 0 : a.slot === 'w1' ? 1 : -1;
+    const gun = p.weapons[i];
+    const it = Number.isInteger(a.uid) ? p.inv.find((s) => s.uid === a.uid) : null;
+    if (gun && AMMO[it?.id] && !p.dead && !p.downed) {
+      if (AMMO[it.id].caliber !== WEAPONS[gun.id].caliber) w.events.push({ type: 'notice', id: p.id, text: '口徑不對，裝不進去' });
+      else {
+        if (p.slot !== i) switchWeapon(p, i);
+        p.load = { gun: gun.uid, type: it.id, t: LOAD_WAIT };
+      }
+    }
+  }
+  const l = p.load;
+  if (!l) return;
+  if (p.reloadT <= 0) l.t -= DT; // 正在換彈：等換完
+  if (p.dead || p.downed || p.gun?.uid !== l.gun || l.t <= 0) p.load = null;
+  else if (readyOf(p) && p.held === heldKey(p) && p.fireCd <= 0 && p.reloadT <= 0) {
+    p.load = null;
+    p.pressing = startReload(w, p, l.type);
+  }
 }
 
 export const readyOf = (p) => p.stanceT <= 0 && p.switchT <= 0 && !p.vault;
@@ -770,7 +798,9 @@ function reloadStart(w, e) {
     e.reloadDur = e.reloadT;
     e.reloadEmpty = e.gun.mag <= 0;
     e.feedN = clamp(Math.min(def.mag - (e.reloadAmmo === e.gun.ammoId ? e.gun.mag : 0), have), 1, def.mag);
-    w.out.push({ type: 'reload', id: e.id, gun: e.gun.id, x: e.x, y: e.y, n: e.feedN, dur: e.reloadDur, empty: e.reloadEmpty });
+    e.press = e.pressing === true; // 自己把子彈拖到槍上的：壓子彈
+    e.pressing = false;
+    w.out.push({ type: 'reload', id: e.id, gun: e.gun.id, x: e.x, y: e.y, n: e.feedN, dur: e.reloadDur, empty: e.reloadEmpty, press: e.press });
   }
   e.reloading = on;
 }

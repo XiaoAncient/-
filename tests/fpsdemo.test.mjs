@@ -18,7 +18,8 @@ import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, FLASH, 
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
 import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
-import { GUN_IDS, attGeo, buildGun, fist, loadGeo, meleeGeo, throwGeo } from '../demo/fps/fguns.js';
+import { GUN_IDS, attGeo, buildGun, fist, loadGeo, throwGeo } from '../demo/fps/fguns.js';
+import { bladeBits, meleeGeo } from '../demo/fps/fblades.js';
 import { buildGore, buildOutfit, outfitOf } from '../demo/fps/fsoldier.js';
 import { buildDog } from '../demo/fps/fbeast.js';
 import { files, readModels, uiFiles, unpack } from '../demo/fps/fassets.js';
@@ -959,9 +960,9 @@ test('第一人稱：換彈匣、拉槍栓的動作每一格都接得起來，�
       let still = 0; // 停了幾秒（在最低點折返的那一瞬間不算）
       for (let t = 0; t <= T; t += dt) {
         const q = magPose(g, t / T, empty, def.type === 'pistol');
-        const now = { 手: q.hand, 彈匣: q.mag, 槍機: [q.bolt], 翻: [q.tilt * 0.2], 轉: [q.turn * 0.2] };
+        const now = { 手: q.hand, 右手: q.right ?? g.grip, 彈匣: q.mag, 槍機: [q.bolt], 翻: [q.tilt * 0.2], 轉: [q.turn * 0.2] };
         if (old) for (const k in now) if (now[k] && old[k]) assert.ok(speed(now[k], old[k]) < 2.6, `${id} ${k} 在 ${(t / T).toFixed(2)} 跳了一下`);
-        still = old && t > 0.05 && T - t > 0.05 && speed(now.手, old.手) < 0.02 ? still + dt : 0;
+        still = old && t > 0.05 && T - t > 0.05 && speed(now.手, old.手) < 0.02 && speed(now.右手, old.右手) < 0.02 ? still + dt : 0;
         assert.ok(still < Math.max(0.03, T * 0.015), `${id} 手在 ${(t / T).toFixed(2)} 停住`);
         old = now;
       }
@@ -1250,7 +1251,7 @@ test('第一人稱：自己的兩隻手臂各從自己那一邊伸過來，手�
     const out = new Parts();
     const H = { o: [0, 0, 0], r: h.r, u: h.u, f: h.f };
     drawHand(out, H, h);
-    const R = { grip: 0.0175, wrist: 0.02, bolt: 0.009, fore: 0.026, cup: 0.034, mag: 0.021, hook: 0.01, slide: 0.015, shell: 0.0105, melee: 0.015, meleeL: 0.016 }[k];
+    const R = { grip: 0.0175, wrist: 0.02, bolt: 0.009, fore: 0.026, cup: 0.034, mag: 0.021, hook: 0.01, lever: 0.009, slide: 0.0145, press: 0.0055, shell: 0.0105, loose: 0.034, melee: 0.015, meleeL: 0.016 }[k];
     const tips = out.list.filter((q) => q[0] === 'hand.f2').slice(1); // 食指不一定（扳機）
     for (const [, M] of tips) {
       const to = (a) => M.o.reduce((t, q, i) => t + q * a[i], 0);
@@ -1518,10 +1519,10 @@ test('第一人稱的背包：說明的數字和第一人稱的規則一樣，�
 });
 
 test('第一人稱的背包：重新排版之後，原版點擊、拖曳要認的名字都還在', () => {
-  // fbag.js 只能換樣子和「點一下做什麼」（act）：拖曳的函式不能覆寫，格子一定要經過原版的 cell()
+  // fbag.js 只能換樣子、「點一下做什麼」（act）、子彈拖到槍上（dropActions、onUp 其他的都交給原版）：其他拖曳的函式不能覆寫，格子一定要經過原版的 cell()
   const src = fs.readFileSync(new URL('../demo/fps/fbag.js', import.meta.url), 'utf8');
-  for (const f of ['onDown', 'onUp', 'dropActions', 'dropQuick', 'zoneAt', 'itemAt', 'sourceAt', 'setQuick']) assert.doesNotMatch(src, new RegExp(`^  ${f}\\(`, 'm'), f);
-  for (const f of ['cell', 'render', 'updateProgress', 'startDrag', 'onHover']) assert.match(src, new RegExp(`super\\.${f}\\(`), f);
+  for (const f of ['onDown', 'dropQuick', 'zoneAt', 'itemAt', 'sourceAt', 'setQuick']) assert.doesNotMatch(src, new RegExp(`^  ${f}\\(`, 'm'), f);
+  for (const f of ['cell', 'render', 'updateProgress', 'startDrag', 'onHover', 'onUp', 'dropActions']) assert.match(src, new RegExp(`super\\.${f}\\(`), f);
 });
 
 test('第一人稱的小地圖：只換配色，牆是墨線、能走的地方不會是黑的', () => {

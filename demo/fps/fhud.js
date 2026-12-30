@@ -30,7 +30,7 @@ export function promptText(t) {
   if (t.kind === 'generator') return t.started ? '發電機運轉中' : 'F　啟動發電機（很吵）';
   if (t.kind === 'container') return t.c.kind === 'stashbox' ? 'F　打開倉庫' : `F　搜索 ${containerName(t.c)}`;
   if (t.kind === 'reloader') return 'F　裝彈台（用身上的火藥做子彈）';
-  if (t.kind === 'trader') return 'F　和商人交易';
+  if (t.kind === 'trader') return 'F　和商人說話、交易';
   if (t.kind === 'bench') return 'F　工作檯（修理・改造・配件・做子彈・分解・升級）';
   if (t.kind === 'exit') return 'F　出發';
   if (t.kind === 'read') return t.what === 'maps' ? 'F　看地圖' : 'F　看牆上的筆記（基礎知識）';
@@ -174,10 +174,13 @@ export class Hud {
     } else if (e.type === 'say' && e.text && Math.hypot(e.x - p.x, e.y - p.y) <= SAY.text) {
       // 字幕（和原版一樣，26 公尺內的看得到字）：寫在哪一邊
       const who = w.byId.get(e.id)?.name ?? '';
-      this.subs = this.subs.filter((q) => q.id !== e.id);
-      this.subs.push({ id: e.id, t: 2.4, s: `${who}（${bearing(Math.atan2(e.y - p.y, e.x - p.x) - this.yaw)}）：${e.text}` });
-      this.subs = this.subs.slice(-3);
+      this.caption(e.id, `${who}（${bearing(Math.atan2(e.y - p.y, e.x - p.x) - this.yaw)}）：${e.text}`);
     }
+  }
+
+  // 字幕：同一個人只留最新的一句，最多三句
+  caption(id, s, t = 2.4) {
+    this.subs = [...this.subs.filter((q) => q.id !== id), { id, t, s }].slice(-3);
   }
 
   // 靶場：剛剛打中的假人，傷害多少（一槍好幾顆的加起來）

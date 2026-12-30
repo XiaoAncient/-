@@ -207,28 +207,35 @@ export const RELOAD = {
   cycle: ['shotgun_pump', 'shotgun_short', 'shotgun_police', 'sniper_bolt', 'sniper_mist', 'sniper_heavy', 'sniper_amr'], // 打一發要拉一次
 };
 
+// 壓子彈（背包裡把子彈拖到槍上）。整個動作的時間是原版的換彈時間。max：最多看到壓幾次；from、to：壓子彈佔整個動作的哪一段
+export const PRESS = { max: 5, from: 0.24, to: 0.66 };
+
 // 拿槍出來的動作（幾秒）。只是動作：多久才能開槍照原版（換槍 0.35 秒、換刀 0.2 秒），急著開槍動作會快點做完
 export const DRAW = {
   away: 0.17, // 舊的放下去
   time: { pistol: 0.45, smg: 0.58, rifle: 0.64, lmg: 0.78, shotgun: 0.64, sniper: 0.72, bow: 0.64, launcher: 0.68, melee: 0.42 }, // 新的拿起來
   // 拿起來之後檢查一下槍：每一種動作多久
   act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, twist: 0.8, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72 },
+  // 近戰的花招（樣子在 ftricks.js）：[拿出來的, 按 Y 檢視的] 幾秒。越稀有越久、越花。拿出來 0.2 秒後就能揮，一揮花招就收掉
+  melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6] },
+  look: 1.6, // 槍按 Y：再檢查一次，比拿出來的時候慢一點看清楚（幾倍時間）
+  mist: { every: 0.09, size: 0.014, a: 0.07, life: 0.7 }, // 祭刀的水氣：多久一團、多大（公尺）、多濃、幾秒散掉
   again: 0.82, // 這一局不是第一次拿這把：檢查的動作快一點
   join: 0.86, // 拿起來做到幾成，左手開始去做檢查
   hurry: 4, // 急著開槍、瞄準、換彈：拿起來快幾倍
   drop: 0.12, // 急著做別的事：檢查的動作幾秒內收掉
-  hand: { pistol: [0.42, 0.8], other: [0.3, 0.7] }, // 左手什麼時候從畫面外伸過來、扶好
+  hand: { pistol: [0.3, 0.72], other: [-1, 0] }, // 左手什麼時候從畫面外伸過來、扶好：手槍先單手抽出來，長槍從頭到尾兩隻手都在槍上
   // 每一把：[從哪裡拿, 拿起來之後做什麼]，每一把都不一樣
   // 從哪裡（樣子在 fmodel.js 的 RAISE）：hip 腿上的槍套、chest 胸前、under 腋下、sling 掛在身前、back 背後、port 槍口朝上抱在胸前、haul 很重，慢慢抬起來
   // 做什麼（fmodel.js 的 checkPose）：press 拉開滑套看一眼（press2：舊了會卡，拉兩次）、bolt 拉槍機（bolt2 拉兩次）、slap 拉住再拍下去、pump 推拉護木、turn 開栓看一眼、
   //   tap 拍一下彈匣底、twist 轉緊滅音器、cover 壓一下機槍的上蓋、drum 甩出彈巢看一眼、break 折開看一眼、string 按一下弦上的箭
   guns: {
     pistol_service: ['hip', 'press'], pistol_old: ['hip', 'press2'], pistol_45: ['chest', 'press'], pistol_auto: ['hip', 'tap'], pistol_silenced: ['chest', 'twist'], pistol_revolver: ['hip', 'drum'],
-    smg_compact: ['under', 'slap'], smg_worn: ['under', 'bolt2'], smg_45: ['sling', 'tap'], smg_silenced: ['under', 'twist'], smg_rapid: ['sling', 'slap'], smg_sup556: ['sling', 'twist'],
-    rifle_ar: ['back', 'bolt'], rifle_556: ['sling', 'bolt'], rifle_mil: ['port', 'tap'], rifle_battle: ['back', 'slap'], rifle_silenced: ['back', 'twist'], rifle_carbine: ['port', 'slap'], rifle_marksman: ['port', 'bolt'], rifle_dmr: ['back', 'tap'],
+    smg_compact: ['under', 'slap'], smg_worn: ['under', 'bolt2'], smg_45: ['sling', 'tap'], smg_silenced: ['sling', 'slap'], smg_rapid: ['port', 'slap'], smg_sup556: ['sling', 'twist'],
+    rifle_ar: ['back', 'bolt'], rifle_556: ['sling', 'bolt'], rifle_mil: ['port', 'tap'], rifle_battle: ['back', 'slap'], rifle_silenced: ['back', 'twist'], rifle_carbine: ['port', 'bolt2'], rifle_marksman: ['port', 'bolt'], rifle_dmr: ['back', 'tap'],
     lmg_556: ['haul', 'cover'],
     shotgun_pump: ['back', 'pump'], shotgun_police: ['port', 'pump'], shotgun_short: ['under', 'pump'], shotgun_auto: ['under', 'bolt'], shotgun_foreman: ['haul', 'tap'], shotgun_drum: ['haul', 'bolt'], shotgun_double: ['sling', 'break'],
-    sniper_bolt: ['back', 'turn'], sniper_mist: ['port', 'turn'], sniper_single: ['back', 'break'], sniper_heavy: ['haul', 'turn'], sniper_amr: ['haul', 'slap'],
+    sniper_bolt: ['back', 'turn'], sniper_mist: ['port', 'turn'], sniper_single: ['back', 'break'], sniper_heavy: ['haul', 'turn'], sniper_amr: ['haul', 'bolt2'],
     crossbow: ['under', 'string'], bow_steel: ['back', 'string'], launcher_40: ['haul', 'break'],
   },
 };
@@ -318,7 +325,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 1, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 2, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

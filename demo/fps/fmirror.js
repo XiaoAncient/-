@@ -236,7 +236,7 @@ export class Mirror {
       if (ev.type === 'shot' && e !== p) e.shotN++;
       else if (ev.type === 'hit') flinch(e, ev.d, ev.dmg);
       else if (ev.type === 'lunge') e.lunge = 0;
-      else if (ev.type === 'reload') Object.assign(e, { reloadDur: ev.dur, reloadEmpty: ev.empty, feedN: ev.n });
+      else if (ev.type === 'reload') Object.assign(e, { reloadDur: ev.dur, reloadEmpty: ev.empty, feedN: ev.n, press: ev.press });
     }
     const v = personal(ev, p);
     if (v) w.out.push(tally(w, v));

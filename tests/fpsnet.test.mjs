@@ -312,6 +312,16 @@ test('第一人稱連線：搜箱子、換彈、換槍、開關門都是房主�
   run(host, [a], 200, (f, i) => ({ reload: i === 5 }));
   assert.equal(a.out.filter((v) => v.type === 'reload' && v.me).length, 1);
   assert.ok(a.m.w.player.weapons[a.m.w.player.slot].mag > 1);
+  // 子彈拖到槍上：壓子彈，兩邊看到的一樣
+  const gun = a.p.weapons[a.p.slot];
+  gun.mag = 1;
+  run(host, [a], 20);
+  const shot = a.m.w.player.inv.find((s) => s.id === gun.ammoId);
+  a.out.length = 0;
+  run(host, [a], 240, (f, i) => ({ actions: i === 5 ? [{ op: 'load', uid: shot.uid, slot: `w${a.p.slot}` }] : [] }));
+  const load = a.out.filter((v) => v.type === 'reload' && v.me);
+  assert.ok(load.length === 1 && load[0].press === true && a.m.w.player.press === true);
+  assert.ok(gun.mag > 1);
 });
 
 test('第一人稱連線：跳起來、翻越和單人一樣，隊友也看得到你離地', () => {

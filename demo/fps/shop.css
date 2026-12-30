@@ -62,6 +62,24 @@
 .att-slots .cell { --c: 46px; }
 .att-label { display: block; font-size: 0.78em; text-align: center; color: #d8cba4; }
 
+/* 商人說話 */
+.talk { display: flex; align-items: stretch; gap: 0.9em; margin-bottom: 0.8em; }
+.talk[hidden] { display: none; }
+.talk-face { flex: none; width: 5.6em; height: 5.6em; background: #3a4a44; border: 3px solid var(--ink); border-radius: 3px; overflow: hidden; }
+.talk-face svg { display: block; width: 100%; height: 100%; }
+.talk-face .mouth { transform-box: fill-box; transform-origin: 50% 0; }
+.talk.on .mouth { animation: chat 0.18s infinite alternate; }
+.talk.on .talk-face svg { animation: nod 0.5s infinite alternate ease-in-out; }
+.talk-face .eyes { transform-box: fill-box; transform-origin: 50% 60%; animation: blink 4.2s infinite; }
+@keyframes chat { from { transform: scaleY(0.5); } to { transform: scaleY(1.9); } }
+@keyframes nod { from { transform: translateY(0); } to { transform: translateY(1.5px); } }
+@keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
+.talk-say { position: relative; flex: 1; display: flex; align-items: center; gap: 1.2em; min-width: 0; padding: 0.5em 1em; color: var(--ink); background: #f3ead0; border: 3px solid var(--ink); border-radius: 3px; }
+.talk-say::before { content: ''; position: absolute; left: -10px; top: 50%; width: 14px; height: 14px; background: inherit; border: solid var(--ink); border-width: 0 0 3px 3px; transform: translateY(-50%) rotate(45deg); }
+.talk-say p { flex: 1; margin: 0; font-size: 1.08em; font-weight: 700; line-height: 1.5; }
+.talk-ask { flex: none; display: grid; gap: 5px; }
+#shop .talk-ask button { font-size: 0.95em; text-align: left; }
+
 /* 地圖、筆記 */
 .read-map { display: flex; gap: 1.4em; min-height: 0; }
 .read-img { flex: none; width: min(66vh, 46vw); height: min(66vh, 46vw); background: #3a4a2e; border: 4px solid var(--ink); }

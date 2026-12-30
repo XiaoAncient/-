@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readModels, unpack } from '../../demo/fps/fassets.js';
-import { attGeo, buildGun, meleeGeo, throwGeo } from '../../demo/fps/fguns.js';
+import { attGeo, buildGun, throwGeo } from '../../demo/fps/fguns.js';
+import { GLOW, HANG, bladeBits, meleeGeo } from '../../demo/fps/fblades.js';
 import { Parts, drawGun } from '../../demo/fps/fmodel.js';
 import { SPECS } from '../../demo/fps/fspec.js';
 import { GUNTEX, IDENT, MATS } from '../../demo/fps/fshape.js';
@@ -40,6 +41,21 @@ for (const id of Object.keys(SPECS)) {
 }
 const one = (id, geo) => save(id, [{ tex: 'mats', geo, M: IDENT }]);
 for (const [id, g] of Object.entries(attGeo())) one(id, g);
-for (const [id, g] of Object.entries(meleeGeo())) one(id, g);
+// 近戰：連掛在刀尾的流蘇、鏈條和符文一起（往刀尾的方向拉直、垂一點）
+const bits = bladeBits();
+for (const [id, g] of Object.entries(meleeGeo())) {
+  const list = [{ tex: 'mats', geo: g, M: IDENT }];
+  if (GLOW[id]) list.push({ tex: 'mats', geo: bits[GLOW[id]], M: IDENT });
+  let p = HANG[id]?.from;
+  (HANG[id]?.parts ?? []).forEach(([name, len], i) => {
+    const a = 0.35 + i * 0.16;
+    const f = [0, -Math.sin(a), -Math.cos(a)];
+    const u = [0, Math.cos(a), -Math.sin(a)];
+    const turn = name === 'link' && i % 2;
+    list.push({ tex: 'mats', geo: bits[name], M: { o: p, r: turn ? u : [1, 0, 0], u: turn ? [-1, 0, 0] : u, f: f.map((n) => n * len) } });
+    p = p.map((n, k) => n + f[k] * len);
+  });
+  save(id, list);
+}
 for (const [id, g] of Object.entries(throwGeo())) one(id === 'grenade' ? 'ammo_40mm' : `throw_${id}`, g);
 console.log(`${fs.readdirSync(out).length / 2} 個模型`);
