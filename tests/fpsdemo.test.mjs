@@ -607,6 +607,8 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
       const all = fs.readFileSync(path.join(out, `assets/fps-audio/${q.file}.mp3`));
       for (const [n, from, size] of q.items) assert.ok(all.subarray(from, from + size).equals(fs.readFileSync(new URL(`../assets/fps-audio/${n}.mp3`, import.meta.url))), n);
     }
+    // 四首配樂都有帶
+    for (const n of ['title', 'safehouse', 'forest', 'combat']) assert.ok(list.includes(`assets/music/${n}.ogg`), n);
     // 其他模式的程式、同事的資料不能放到網頁上
     for (const f of list) {
       const { size } = fs.statSync(path.join(out, f));
@@ -852,7 +854,7 @@ test('第一人稱：怎麼倒下去看打到哪裡、從哪邊打、什麼槍',
   assert.equal(deathOf(w, e, shotAt(w, e, 1.1, 'shotgun_pump'), false).type, 'slump');
 });
 
-test('第一人稱：每一種死法從站著開始、躺在地上（不會浮在空中，也不會埋進地裡）', () => {
+test('第一人稱：每一種死法從站著（趴著的從趴著）開始、躺在地上（不會浮在空中，也不會埋進地裡）', () => {
   const { e } = arena(6);
   const hand = (trigger) => {
     const g = new Geo();
@@ -891,7 +893,7 @@ test('第一人稱：每一種死法從站著開始、躺在地上（不會浮�
       const [a, b] = span();
       assert.ok(a > -0.2, `${type} ${t.toFixed(2)} 秒埋進地裡 ${a}`);
       assert.ok(a < 0.12, `${type} ${t.toFixed(2)} 秒浮在空中 ${a}`);
-      if (t === 0) assert.ok(b > 1.6);
+      if (t === 0) assert.ok(type === 'lying' ? b < 0.75 : b > 1.6, `${type} 一開始多高 ${b}`); // 趴著被打死的從趴著開始
     }
     e.deadT = 60;
     assert.ok(span()[1] < (type === 'slump' ? 1.1 : 0.62), `${type} 沒躺平 ${span()[1]}`);
@@ -1151,8 +1153,10 @@ test('第一人稱：倒下去從當時的姿勢接過去，速度連續，也�
     for (const side of [1, -1]) {
       const { e } = arena(8);
       e.hot = true;
+      if (type === 'lying') e.down = e.prone = true; // 趴著被打死的
       const A = newAnim(e);
-      A.fwd = 2;
+      A.fwd = type === 'lying' ? 0 : 2;
+      A.lie = Number(type === 'lying');
       A.lat = side;
       e.walk = e.pwalk = 0.4;
       const live = drawScav(new Parts(), e, 1, A);

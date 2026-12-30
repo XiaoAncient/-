@@ -119,7 +119,14 @@ export const TUNE = {
   enemyAim: 1, // 敵人的準度誤差倍率（越大越不準）
   bright: 1, // 畫面多亮（每台螢幕不一樣）
   steps: 1, // 別人的腳步聲多大聲
-  ripples: 1, // 聽得到、看不到的聲音要不要在畫面上提示
+  volume: 70, // 音量、背景音（風、蟲、烏鴉）、配樂：預設和原版一樣
+  ambience: 60,
+  music: 30,
+  ripples: 1, // 聽得到、看不到的聲音要不要在畫面上提示（下面這幾個都是 1 開、0 關）
+  numbers: 1, // 打中敵人跳出傷害多少
+  shake: 1, // 走路、被打到的鏡頭晃動
+  gore: 1, // 血、斷肢
+  guide: 1, // 新手指引
 };
 // [最小, 最大, 一格, 名稱]
 export const TUNE_INFO = {
@@ -131,7 +138,14 @@ export const TUNE_INFO = {
   enemyAim: [0.5, 3, 0.1, '敵人的誤差'],
   bright: [0.5, 2.5, 0.1, '亮度'],
   steps: [0.5, 2, 0.1, '敵人的腳步聲'],
-  ripples: [0, 1, 1, '聲音提示（0 是關）'],
+  volume: [0, 100, 5, '音量'],
+  ambience: [0, 100, 5, '背景音'],
+  music: [0, 100, 5, '配樂'],
+  ripples: [0, 1, 1, '聲音提示'],
+  numbers: [0, 1, 1, '傷害數字'],
+  shake: [0, 1, 1, '鏡頭晃動'],
+  gore: [0, 1, 1, '血和斷肢'],
+  guide: [0, 1, 1, '新手指引'],
 };
 
 // 滑鼠：擋掉瀏覽器偶爾送來的假移動量（fmouse.js）。most：一筆超過視窗的幾成；big：多大才算可疑（點）；moving：每毫秒幾點算在移動；burst：突然快幾倍；memory：看最近幾毫秒
@@ -238,6 +252,23 @@ export const MOVES = {
   proneSeen: 0.55, proneNotice: 0.65, // 趴著：超過原版看得到的距離幾成就不會越來越警覺、近的地方警覺得比蹲著慢
 };
 
+// 跳（空白鍵）。up：原地跳多高（公尺）、g：掉下來多快、cost：花多少體力（滿的是 6）、spread：在空中散佈多幾度
+// 面前有矮的東西（沙包、柵欄、木箱）就翻過去：reach 幾公尺內、最高 high、最遠落在 far 公尺外、要 time 秒（不能開槍）
+export const JUMP = { up: 0.5, g: 12, cost: 0.6, spread: 5, vault: { reach: 0.7, high: 1.25, far: 2.7, time: 0.7, cost: 1, lift: 0.62 } };
+
+// 把燈關掉（L）：只剩月光，看得清楚幾公尺、剩多亮；還沒發現你的敵人，看得到你的距離剩幾成
+export const LAMP_OFF = { range: 6, light: 0.24, seen: 0.6 };
+
+// 敵人趴下、探頭（原版沒有）。槍法照原版，只有趴著、探頭的時候停在原地
+// lie：遠距離（far 以外）交戰時每秒趴下的機會，你靠近到 near 以內、或看不到你 lost 秒就爬起來
+// peek：剛好看不到你的時候，從樹、牆旁邊探頭的機會；露出來 out 秒、縮回去 hide 秒，探 times 次，過 cd 秒才會再來
+// snipe：狙擊手在狙擊點趴著；前面沒有箱子擋著（看得到 clear 公尺外）才趴
+export const FOE_POSE = {
+  lie: { merc: 0.4, boss: 0.25 }, far: 13.5, near: 12, lost: 1.2, cd: [5, 9],
+  peek: { scav: 0.2, merc: 0.7, boss: 0.7 }, out: [1.2, 2.2], hide: [0.5, 0.9], times: [1, 2], close: 4, speed: 1.6,
+  snipe: { clear: 14, open: 0.65, up: 0.95 }, // open：掃視的方向有幾成看得到才趴、up：要離開狙擊點之前幾秒先爬起來
+};
+
 // 警覺到多少會走過來看（原版 src/sim/ai.js：0.35），畫面上的提示從白色變黃色
 export const AWARE = { look: 0.35 };
 
@@ -248,3 +279,26 @@ export const SAY = { voices: 4, cd: 3.5, hurtCd: 2, gap: 0.7, shout: 55, talk: 2
 export const WHIZ = 1.8;
 
 export const SPAWN_FIGHT = { id: 'V', name: '村莊外圍（馬上有敵人）', x: 148, y: 130 };
+
+// 背景音、配樂（數字照原版 src/audio.js）：main 是音量 100 的時候整體多大聲、base 是背景音 100 的時候
+// scene：在哪裡聽得到多少（crickets 蟲、wind 風、leaves 樹葉、room 房間的底噪）；every：烏鴉、遠處的吱嘎幾秒一次、第一次多久
+export const AMBIENT = {
+  main: 1.21, base: 0.417, music: 0.67, fade: 2.5, combat: 14, near: 30,
+  skip: { combat: 8 }, // 交戰那一首前面 8 秒幾乎沒聲音，從第 8 秒開始放
+  scene: {
+    woods: { crickets: 0.28, wind: 0.35, leaves: 0.04, room: 0 },
+    indoor: { crickets: 0.12, wind: 0.105, leaves: 0, room: 0 },
+    home: { crickets: 0.05, wind: 0, leaves: 0, room: 0.12 },
+  },
+  crow: { first: [8, 20], every: [20, 45] },
+  creak: { first: [10, 25], every: [25, 50], home: [20, 40] },
+};
+// 生命剩幾成會聽到心跳、低於幾成跳出警告
+export const LOW = { beat: 0.3, half: 0.5, quarter: 0.25 };
+
+// 標記（滑鼠中鍵）：最遠標到哪裡、按住幾秒跳出選單、滑鼠移多少才算選
+export const PING_UI = { far: 60, hold: 0.22, dead: 24, max: 3 };
+// 傷害數字：最多幾個、在畫面上往上飄多少點
+export const NUMBERS = { max: 24, join: 0.12, life: 0.9, crit: 1.3, up: 34 };
+// 子彈的光（顏色、長度照原版 src/data/tracers.js）。bright：多亮、long：原版的一格畫幾公尺（子彈快 4 倍，跟著拉長）、bolt：弩箭的箭身
+export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };

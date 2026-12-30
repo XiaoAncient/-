@@ -56,8 +56,10 @@ export function voiceFile(id, kind, line, v) {
   return `v${who}_${common >= 0 ? `${line}_${common}` : `${kind}_${line}_${own}`}`;
 }
 
+// 標記的提示音：[聲音的樣子, 每個音的高低]（和原版一樣）
+const PINGS = { spot: ['triangle', 880, 1175], ask: ['triangle', 660, 990], help: ['triangle', 784, 988, 1175], warn: ['square', 1400, 1400], loot: ['sine', 1319, 1760] };
 // 野獸的叫聲（合成的，數字和原版 src/audio.js 的 VOICES 一樣）：f0、f1 音高（起、終）　dur 長度　v、v2 母音　rat 喉嚨抖動　br 氣音　lp 最高頻率　fm 共振峰高低
-const VOWEL = { a: [730, 1090, 2440], o: [570, 840, 2410], u: [300, 870, 2240], e: [530, 1840, 2480], i: [270, 2290, 3010] };
+const VOWEL = { a: [730, 1090, 2440], o: [570, 840, 2410], u: [300, 870, 2240], e: [530, 1840, 2480], i: [270, 2290, 3010], er: [490, 1350, 1690] };
 export const BEASTS = {
   zombie: {
     idle: { f0: [70, 100], f1: 0.78, dur: [1.1, 1.6], v: 'o', v2: 'a', rat: 28, ratD: 0.6, vib: 5, br: 0.25, lp: 1600, vol: 0.36 },
@@ -212,7 +214,7 @@ export class Sfx {
     Object.assign(limit.attack, { value: 0.002 });
     Object.assign(limit.release, { value: 0.14 });
     const main = ctx.createGain();
-    main.gain.value = 0.85;
+    main.gain.value = 0.85; // 選單的音量：見 fambience.js
     main.connect(limit).connect(ctx.destination);
     this.main = main;
     this.world = ctx.createGain(); // 別人的聲音：自己開槍的時候會被蓋過去
@@ -281,16 +283,6 @@ export class Sfx {
       l.setPosition(p.x, p.eye, p.y);
       l.setOrientation(...f, 0, 1, 0);
     }
-    if (dt > 0 && !this.amb && this.buf.amb_crickets) {
-      // 林場晚上的蟲鳴，一直循環
-      const src = ctx.createBufferSource();
-      src.buffer = this.buf.amb_crickets.b;
-      src.loop = true;
-      this.amb = ctx.createGain();
-      src.connect(this.amb).connect(this.main);
-      src.start();
-    }
-    this.amb?.gain.setTargetAtTime(dt > 0 ? (w.safehouse ? 0.012 : this.roofed(p.x, p.y) ? 0.03 : 0.07) : 0, now, 0.4);
     // 旁邊有火在燒：劈啪聲
     if (dt > 0 && now > this.fireAt) {
       this.fireAt = now + rnd(0.04, 0.12);
@@ -385,7 +377,7 @@ export class Sfx {
 
   // 一段雜訊（腳步、打到東西、彈殼掉在草地）
   noise(dur, vol, freq, o = {}) {
-    const to = this.out(o.at, o.far ?? 40, vol, o.wet);
+    const to = this.out(o.at, o.far ?? 40, vol, o.wet, 1, o);
     if (!to) return;
     const { ctx } = this;
     const t = ctx.currentTime + to.delay + (o.when ?? 0);
@@ -406,7 +398,7 @@ export class Sfx {
   }
 
   tone(f0, f1, dur, vol, o = {}) {
-    const to = this.out(o.at, o.far ?? 40, vol, o.wet);
+    const to = this.out(o.at, o.far ?? 40, vol, o.wet, 1, o);
     if (!to) return;
     const { ctx } = this;
     const t = ctx.currentTime + to.delay + (o.when ?? 0);
@@ -569,8 +561,11 @@ export class Sfx {
     const to = this.out(at, far, Math.min(1, o.vol * 2.2 * vol));
     if (!to) return;
     this.vocals.push(now);
+    this.cry(o, to.node, now + to.delay + when);
+  }
+  // 叫一聲。o：聲音的樣子（見 BEASTS）、to：接到哪裡、t：什麼時候
+  cry(o, to, t) {
     const { ctx } = this;
-    const t = now + to.delay + when;
     const f0 = rnd(...o.f0);
     const dur = rnd(...o.dur);
     const end = t + dur + 0.1;
@@ -634,7 +629,7 @@ export class Sfx {
     e.gain.exponentialRampToValueAtTime(1, t + Math.min(0.12, dur * 0.25));
     e.gain.exponentialRampToValueAtTime(0.7, t + dur * 0.6);
     e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    lp.connect(e).connect(to.node);
+    lp.connect(e).connect(to);
   }
 
   // 背包、箱子打開和關上（和原版一樣，照容器的種類）
@@ -673,8 +668,39 @@ export class Sfx {
       this.duck(1 - 0.8 * k, 0.6 + 1.2 * k, 0.5);
     } else if (type === 'swing') this.noise(0.16, 0.22, 1800, { type: 'bandpass', q: 0.8, rise: 0.03, when: 0.05 });
     else if (type === 'throw') this.noise(0.18, 0.18, 900, { type: 'bandpass', q: 0.7, rise: 0.05 });
-    else return false;
+    else if (type === 'lamp') {
+      // 燈的開關：喀一聲，關掉的低一點
+      this.noise(0.012, 0.3, e.on ? 5200 : 3800, { type: 'bandpass', q: 1.4, wet: 0.02, rise: 0.0006 });
+      this.tone(e.on ? 1900 : 1350, e.on ? 1700 : 1150, 0.02, 0.05, { type: 'triangle', wet: 0.02 });
+    } else if (type === 'jump') this.cloth(0.26, 1.1);
+    else if (type === 'vault') {
+      // 手撐上去、整個人翻過去
+      this.noise(0.07, 0.42, 480, { wet: 0.06, when: 0.1 });
+      this.cloth(0.36, 0.95);
+      this.cloth(0.3, 1.2, 0.3);
+    } else if (type === 'landed') {
+      // 腳步聲另外有（step），這裡是身體的重量和身上的東西
+      this.noise(0.1, 0.34, 320, { wet: 0.04 });
+      this.cloth(0.2, 1.15);
+    } else if (type === 'tired') this.breath();
+    else if (type === 'ping') {
+      // 標記：每一種一個短短的提示音（和原版一樣）
+      const [wave, ...notes] = PINGS[e.k] ?? PINGS.spot;
+      notes.forEach((f, i) => this.tone(f, f, 0.09, wave === 'square' ? 0.03 : 0.06, { type: wave, wet: 0.05, when: i * 0.09 }));
+    } else return false;
     return true;
+  }
+
+  cloth(vol, rate = 1, when = 0) {
+    this.file(`cloth_${this.take('cloth', 2)}`, { vol, rate, when, wet: 0.03 });
+  }
+  // 沒力氣了：喘兩口
+  breath() {
+    const now = this.ctx.currentTime;
+    if (now - (this.panted ?? -9) < 1.2) return;
+    this.panted = now;
+    this.noise(0.5, 0.1, 1500, { type: 'bandpass', q: 1.1, rise: 0.2, to: 900, wet: 0.02 });
+    this.noise(0.55, 0.08, 800, { type: 'bandpass', q: 0.9, rise: 0.12, to: 500, when: 0.5, wet: 0.02 });
   }
 
   // 打在護甲上：聽得出穿過去了沒（0 沒護甲、1 打穿、2 擋住一部分、3 擋住、4 擦過、5 彈開；和原版一樣）
@@ -770,6 +796,17 @@ export class Sfx {
       this.noise(0.35, 0.5, 1800, { ...(e.me ? {} : { at, far: 30 }), type: 'bandpass', q: 1.5 });
       this.tone(e.head ? 900 : 700, 120, 0.3, 0.15, { ...(e.me ? {} : { at, far: 30 }), type: 'square' });
     } else if (e.type === 'explode') this.boom({ ...at, z: 0.4 });
+    else if (e.type === 'barrierBreak') {
+      // 沙包爛掉：布裂開、沙子流出來
+      const o = { at: { ...at, z: 0.4 }, far: 40 };
+      this.noise(0.09, 0.8, 900, { ...o, type: 'bandpass', q: 0.8 });
+      this.noise(0.9, 0.5, 2600, { ...o, type: 'bandpass', q: 0.6, to: 1500, rise: 0.05, when: 0.05 });
+      this.tone(110, 50, 0.2, 0.5, o);
+    } else if (e.type === 'alerted') {
+      // 霧中人盯上你：很低的一聲
+      this.tone(58, 30, 1.4, 0.5, { wet: 0.5, rise: 0.02 });
+      this.tone(61, 32, 1.4, 0.35, { wet: 0.5, rise: 0.02 });
+    }
     else if (e.type === 'flash') {
       const o = { at: { ...at, z: 0.5 }, far: 90 };
       this.noise(0.3, 1, 8000, { ...o, rise: 0.0006 });

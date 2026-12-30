@@ -2,7 +2,7 @@
 import { at, drawGun, facing, gunModel, joint, key, leftHand, rightHand } from './fmodel.js';
 import { hasHat, outfitOf } from './fsoldier.js';
 import { animateDog, drawDog, newDog } from './fbeast.js';
-import { SHAPES } from './fdata.js';
+import { MOVES, SHAPES } from './fdata.js';
 import { norm } from './fshape.js';
 import { blendM, inside, relative } from './fgore.js';
 
@@ -16,6 +16,11 @@ const THIGH = 0.42;
 const STAND = [HIP, 0, 0, 0, 0, 0, 0, -10, 20, -10, 0, 0, 0];
 const KNEEL = [0.45, 0.05, -12, 6, -84, -4, -88, -75, 10, -70, 10, -30, 0]; // 兩個膝蓋著地
 const FACE_DOWN = [0.14, 0.3, -88, -92, -90, -86, -90, 86, 35, -92, 20, -8, 0];
+// 趴著拿槍：手肘撐地、胸口微微抬起來、腳張開。頭在人站的那個點上，身體往後（和 fdata.js 的 BODY.lying 對得上）
+export const PRONE = [0.15, -0.72, -84, -91, -90, -90, -90, 74, 0, 74, 0, 62, 0, -12, 12];
+// 趴下去的中間：先單膝跪下、身體往前倒
+const DROP = [0.46, -0.16, -34, 28, -62, -14, -84, 24, 0, 24, 0, 24, 0, 2, -4];
+const LIMP = [0.14, -0.72, -88, -92, -90, -89, -90, 74, 34, 62, 26, -10, 0];
 const ON_BACK = [0.15, -0.55, 80, 91, 89, 122, 48, 5, 80, -40, 75, 6, 0];
 
 // 每一種死法：[秒, 姿勢]。最後一格就是躺著不動的樣子
@@ -36,6 +41,8 @@ export const DEATHS = {
   stumble: [[0, STAND], [0.14, [0.72, 0.35, -28, 38, -30, -30, -75, 25, 20, 10, 20, 15, 0]], [0.42, [0.32, 0.95, -66, -35, -80, -60, -95, 60, 20, 45, 20, 20, 5]], [0.6, [0.15, 1.35, -87, -88, -84, -96, -92, 88, 20, 80, 30, 8, 0]], [0.95, [0.14, 1.65, -88, -91, -90, -87, -90, 88, 22, 84, 34, -8, 0]]],
   // 肚子中彈：抱著肚子慢慢跪下，撐一下才倒
   slow: [[0, STAND], [0.2, [0.76, -0.05, -24, 18, -24, 12, -28, -55, -25, -60, -20, -12, 0]], [0.65, [0.47, 0.02, -26, 8, -82, 0, -86, -58, -30, -60, -25, -20, 0]], [1.15, [0.45, 0.04, -34, 6, -84, -2, -88, -60, -30, -62, -25, -32, 3]], [1.6, FACE_DOWN], [1.68, [0.16, 0.3, -86, -91, -88, -86, -90, 84, 35, -92, 20, -4, 0]], [1.78, FACE_DOWN]],
+  // 本來就趴著：抖一下，臉貼到地上
+  lying: [[0, PRONE.slice(0, 13)], [0.07, [0.17, -0.74, -73, -90, -84, -92, -88, 66, 6, 66, 6, 40, 3]], [0.34, LIMP], [0.42, [0.15, -0.72, -86, -91, -88, -89, -90, 73, 33, 62, 25, -4, 0]], [0.55, LIMP]],
   // 前後都是牆：靠著坐倒在原地
   slump: [[0, STAND], [0.3, [0.5, 0, -6, 60, -48, 52, -54, -70, 15, -75, 12, -20, 3]], [0.6, [0.15, 0, -4, 88, 84, 96, 78, -70, 25, -72, 22, -30, 4]], [0.9, [0.14, 0, -14, 91, 89, 96, 80, -68, 25, -70, 22, -48, 6]]],
 };
@@ -133,6 +140,10 @@ export function animate(A, e, dt) {
   A.lat += (-vx * s + vy * c - A.lat) * k;
   A.ready += ((e.hot ? 1 : 0) - A.ready) * k;
   A.breath += dt * 1.8;
+  // 趴下、爬起來（和判定一樣久）；探頭跟著頭伸出去多少
+  const go = dt / MOVES.proneTime;
+  A.lie = Math.max(0, Math.min(1, (A.lie ?? (e.down ? 1 : 0)) + (e.down ? go : -go)));
+  A.lean = (A.lean ?? 0) + ((e.leanOff ?? 0) - (A.lean ?? 0)) * (1 - Math.exp(-22 * dt));
   springTo(A, 'up', aimUp(e), 9, 0.85, dt);
   // 中彈：往子彈飛的方向被推一下，再站穩
   if (A.hitN !== e.hitN) {
@@ -175,9 +186,22 @@ export function livePose(e, A, t = 1) {
     q[8] = q[10] = -9;
     q[11] = 2;
   }
+  if (A.lean) {
+    // 探頭：腳站在原地，上半身往旁邊歪
+    const a = (A.lean / MOVES.lean) * LEAN;
+    q[12] += a;
+    q[13] -= a;
+    q[14] -= a;
+  }
   q[0] = legDepth(q);
-  return q;
+  if (!A.lie) return q;
+  const k = A.lie;
+  const low = PRONE.map((v, i) => v + ((i === 2 ? A.pit * 0.3 + breath * 0.4 : i === 7 || i === 9 ? A.kick * 0.35 - breath * 0.4 : 0)));
+  const p = glide([[0, q], [0.45, DROP], [1, low]], k);
+  p[0] = Math.max(p[0], legDepth(p));
+  return p;
 }
+const LEAN = 30; // 探頭最多歪幾度
 // 霧屍、霧中人：平常手垂著晃，發現你就往前伸；撲過來的時候先往後收再往前抓
 export const strikeAt = (e, t) => (e.lunge === undefined || e.lunge === null ? null : e.lunge + t / 60);
 function claw(e, A, t, q) {
@@ -196,7 +220,7 @@ function claw(e, A, t, q) {
 }
 
 // 畫一個人。M：腳底的位置、面向；q：姿勢；look：衣服、帽子、斷掉的地方。回傳每一節在哪裡
-function drawBody(out, M, q, side, { man, arms, reload, gun, back = 0, hat = true, gone = [], last = null, k = 1 }) {
+function drawBody(out, M, q, side, { man, arms, reload, gun, back = 0, lie = 0, hat = true, gone = [], last = null, k = 1 }) {
   const bones = {};
   const off = (n) => gone.includes(n);
   const put = (tag, name, J) => {
@@ -264,7 +288,7 @@ function drawBody(out, M, q, side, { man, arms, reload, gun, back = 0, hat = tru
   const G = joint(A, 0, 0, 0.27 - back, reload * 0.35, 0, -reload * 0.5);
   const g = gunModel(gun);
   const fore = [g.fore[0] - reload * 0.05, g.fore[1] - reload * 0.26, Math.min(0.26, g.fore[2]) * (1 - reload * 0.6)];
-  const down = neg(B.u);
+  const down = lie ? norm(neg(B.u).map((v, i) => v * (1 - lie) + (i === 1 ? -1.4 : 0) * lie)) : neg(B.u); // 趴著：手肘撐在地上
   const limb = (n, S, W, pole) => {
     const [U, L] = arm(S, W, pole);
     put(`upper${n}`, 'upper', U);
@@ -306,15 +330,16 @@ export function drawScav(out, e, t, A = newAnim(e)) {
       const was = d.side > 0 ? from : [...from.slice(0, 3), from[5], from[6], from[3], from[4], ...from.slice(7)];
       const k = 1 - ease(0.3);
       for (let i = 0; i < 7; i++) q[i] += (was[i] - DEATHS[d.type][0][1][i]) * k;
-      q[11] += was[11] * k;
-      q[12] += was[12] * k * d.side;
+      const start = DEATHS[d.type][0][1];
+      q[11] += (was[11] - start[11]) * k;
+      q[12] += (was[12] * d.side - start[12]) * k;
       q[13] = from[13] * k;
       q[14] = from[14] * k;
     }
     const bones = drawBody(out, M, q, d.side, { ...look, arms: true, gone: d.gone, last, k: ease(0.26) });
     if (!e.gun) return bones;
     // 槍脫手，掉在旁邊
-    const F = facing(x, key([[0, 1.3], [0.2, 1.05], [0.5, 0.05]], T), y, d.from + d.side * 0.6);
+    const F = facing(x, key(d.type === 'lying' ? [[0, 0.3], [0.3, 0.05]] : [[0, 1.3], [0.2, 1.05], [0.5, 0.05]], T), y, d.from + d.side * 0.6);
     let G = joint(F, 0.15 + 0.4 * ease(0.5), 0, 0.35 + 0.25 * ease(0.5), key([[0, 0], [0.25, -0.7], [0.5, 0]], T), ease(0.5), key([[0, 0], [0.5, Math.PI / 2]], T));
     if (last?.gun) G = blendM(inside(facing(x, 0, y, d.from), last.gun), G, ease(0.34));
     drawGun(out, G, e.gun.id);
@@ -331,7 +356,7 @@ export function drawScav(out, e, t, A = newAnim(e)) {
     for (const n of ['upperL', 'upperR', 'lowerL', 'lowerR']) A.last[n] = relative(bones.body, bones[n]);
     return bones;
   }
-  const bones = drawBody(out, M, q, 1, { ...look, arms: false, reload: r, back: A.kick * 0.006 });
+  const bones = drawBody(out, M, q, 1, { ...look, arms: false, reload: r, back: A.kick * 0.006, lie: A.lie ?? 0 });
   A.last = { q, gun: relative(M, bones.gun) };
   for (const n of ['upperL', 'upperR', 'lowerL', 'lowerR']) A.last[n] = relative(bones.body, bones[n]);
   drawGun(out, bones.gun, e.gun.id);

@@ -18,12 +18,16 @@ import { applyDamage, currentSpread, currentWeapon } from '../../src/sim/combat.
 import { weaponStats } from '../../src/sim/stats.js';
 import { lightFx } from '../../src/sim/light.js';
 import { Rng } from '../../src/sim/rng.js';
-import { B } from '../../src/sim/tiles.js';
+import { B, FLOOR_INFO } from '../../src/sim/tiles.js';
 import { AMMO, WEAPONS, headshotMult } from '../../src/data/items.js';
 import { lineText } from '../../src/data/voices.js';
-import { NOISE, VISION } from '../../src/config.js';
-import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, MOVES, NIGHT, RECOIL, RELOAD, SHAPES, TUNE, WHIZ } from './fdata.js';
-import { pushOut } from './fsolid.js';
+import { cancelUse } from '../../src/sim/medical.js';
+import { hasStim, isNeedle } from '../../src/sim/stims.js';
+import { NOISE, PLAYER, VISION } from '../../src/config.js';
+import { ENEMIES } from '../../src/data/enemies.js';
+import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NIGHT, RECOIL, RELOAD, SHAPES, TUNE, WHIZ } from './fdata.js';
+import { pushOut, vaultSpot } from './fsolid.js';
+import { leanRoom, poseFoe } from './fpose.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
 
 const RAD = Math.PI / 180;
@@ -43,7 +47,7 @@ export function dirOf(yaw, pitch) {
 
 // 一步的操作。use：F（開門、搜刮…）　throw：'frag'…　actions：背包介面送來的指令　slot：0 主武器、1 副武器、2 近戰
 export const emptyCmd = () => ({
-  fwd: 0, side: 0, sprint: false, aiming: false, fire: false, firePressed: false, crouch: false, prone: false, lean: 0, use: false, useHeld: false,
+  fwd: 0, side: 0, sprint: false, aiming: false, fire: false, firePressed: false, crouch: false, prone: false, lean: 0, jump: false, lamp: false, ping: null, use: false, useHeld: false,
   reload: false, ammo: false, heal: false, throw: null, slot: -1, actions: [], yaw: null, pitch: null,
 });
 
@@ -82,6 +86,7 @@ function dressUp(w, seed, tune, at, roof = findRoofs(w.map)) {
   dress(p);
   Object.assign(p, {
     pitch: 0, prone: false, stanceT: 0, lean: 0, leanOff: 0, pleanOff: 0, leanDrop: 0, eye: BODY.stand.eye, peye: BODY.stand.eye, eyeV: 0,
+    hop: 0, phop: 0, hopV: 0, vault: null, lamp: true, // 離地多高、翻到哪裡；燈開著嗎
     cycle: 0, switchT: 0, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
     kick: 0, kickV: 0, kickYaw: 0, kickYawV: 0, push: 0, pushV: 0, kickW: 15, rise: [0, 0], turn: [0, 0], // 後座力：會彈回來的（kick）、不會回來的（rise → turn，由畫面加到看的方向）
   });
@@ -97,7 +102,7 @@ function dress(e) {
     pyaw: { get() { return this.pangle; }, set(v) { this.pangle = v; } },
     gun: { get() { return this.weapons?.[this.slot] ?? null; } },
   });
-  return Object.assign(e, { reloadDur: 1, reloadEmpty: false, feedN: 0, reloading: false, walk: 0, pwalk: 0, pace: 0, hitN: 0, hitDir: 0, hitPow: 0, shotN: 0, deadT: 0, death: null, hot: false, heed: 0, lunge: null });
+  return Object.assign(e, { reloadDur: 1, reloadEmpty: false, feedN: 0, reloading: false, walk: 0, pwalk: 0, pace: 0, hitN: 0, hitDir: 0, hitPow: 0, shotN: 0, deadT: 0, death: null, hot: false, heed: 0, lunge: null, prone: false, down: false, poseT: 0, poseCd: 0, peek: null, leanOff: 0, leanDrop: 0 });
 }
 function collect(w) {
   w.enemies = w.entities.filter((e) => e.kind === 'npc');
@@ -107,7 +112,7 @@ function collect(w) {
 
 export function eyeOf(e) {
   const h = headOf(e);
-  return { x: h.x, y: h.y, z: (e.eye ?? h.z) - (e.leanDrop ?? 0) };
+  return { x: h.x, y: h.y, z: e.eye === undefined ? h.z : e.eye - (e.leanDrop ?? 0) + (e.hop ?? 0) };
 }
 const stanceOf = (p) => (p.prone ? 2 : p.crouching ? 1 : 0);
 const heldKey = (p) => `${p.slot}:${(p.slot === 2 ? p.melee : p.weapons[p.slot])?.uid ?? ''}`;
@@ -145,7 +150,12 @@ export function step(w, cmd) {
 
 // 敵人的一步。原版的視線是平面的，這裡補兩件事：探頭的時候看得到伸出去的頭、趴著比蹲著更難被發現
 function stepNpc(w, p, e) {
-  if (e.beast) return updateBeast(w, e, DT);
+  if (e.beast) {
+    const { awareness: was, state } = e;
+    updateBeast(w, e, DT);
+    if (!HOT.has(state)) hide(p, e, was, p.x, p.y, ENEMIES[e.type].vision);
+    return;
+  }
   const { x, y } = p;
   const out = Math.abs(p.leanOff) > 0.05 && !p.dead && !canSee2D(w, e, p);
   if (out) {
@@ -155,13 +165,24 @@ function stepNpc(w, p, e) {
   }
   const calm = !HOT.has(e.state);
   const was = e.awareness;
-  updateNpc(w, e, DT);
+  poseFoe(w, p, e, () => updateNpc(w, e, DT));
   p.x = x;
   p.y = y;
+  if (calm) {
+    // 狙擊手的狙擊鏡看得比較遠：在鏡子裡就照鏡子的距離算
+    const scoped = e.scope && Math.abs(wrap(Math.atan2(y - e.y, x - e.x) - e.angle)) <= e.scope.half;
+    hide(p, e, was, x, y, scoped ? e.scope.range : VISION.range);
+  }
   if (p.prone && calm && e.awareness > was && e.awareness < 1) {
     const far = Math.hypot(e.x - x, e.y - y) > VISION.range * MOVES.proneSeen;
     e.awareness = was + (e.awareness - was) * (far ? 0 : MOVES.proneNotice);
   }
+}
+
+// 燈關著：太遠的（原本看得到的距離的六成以外）看不到你，不會越來越警覺。聽到聲音、已經發現你的照舊
+function hide(p, e, was, x, y, range) {
+  if (p.lamp || p.lamp === undefined || e.awareness <= was || e.awareness >= 1) return;
+  if (Math.hypot(e.x - x, e.y - y) > range * LAMP_OFF.seen) e.awareness = was;
 }
 
 // ---------- 玩家 ----------
@@ -178,7 +199,8 @@ export function spreadOf(w, p) {
   const aim = def.aimSpread * p.aim;
   const deg = (ammo?.pellets ?? def.pellets) > 1 ? (base + aim) * G.pellet : base * G.hip + aim * G.aim; // 霰彈：腰射、瞄準都照彈丸的散佈
   const mul = currentSpread({ ...p, bloom: 0, aimError: 0 }, { spread: 1, aimSpread: 1, type: def.type }, true, false); // 蹲下、手骨折、針劑
-  return (deg * mul * (p.prone ? G.proneSpread : 1) + move) * (ammo?.spreadMul ?? 1) + p.bloom * G.bloom * (1 - 0.6 * p.aim);
+  const air = p.hop > 0 ? JUMP.spread * (1 - 0.5 * p.aim) : 0; // 跳起來打不準
+  return (deg * mul * (p.prone ? G.proneSpread : 1) + move + air) * (ammo?.spreadMul ?? 1) + p.bloom * G.bloom * (1 - 0.6 * p.aim);
 }
 
 // 投擲物往看的地方丟：平視、往上看是最遠，往下看就是看的那一塊地
@@ -207,14 +229,25 @@ function walk(w, p, input) {
 function stepPlayer(w, p, c) {
   p.peye = p.eye;
   p.pleanOff = p.leanOff;
+  p.phop = p.hop;
   p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
   if (p.dead) {
     p.eye += (0.25 - p.eye) * 0.08;
+    fall(w, p);
+    if (p.vault) p.hop = p.phop = 0;
+    p.vault = null;
     updatePlayer(w, p, {}, DT);
     return;
   }
   const yaw = Number.isFinite(c.yaw) ? c.yaw : p.angle;
   if (Number.isFinite(c.pitch)) p.pitch = clamp(c.pitch, -PITCH_MAX, PITCH_MAX);
+  if (c.lamp) {
+    p.lamp = !p.lamp;
+    w.out.push({ type: 'lamp', on: p.lamp });
+  }
+  if (c.jump) jump(w, p, yaw);
+  if (p.vault || p.hop > 0) c = { ...c, crouch: false, prone: false };
+  if (p.vault) c = { ...c, fwd: 0, side: 0, sprint: false, lean: 0, aiming: false, use: false, useHeld: false, reload: false, ammo: false, heal: false, throw: null, slot: -1 };
   updateStance(w, p, c);
   p.switchT = Math.max(0, p.switchT - DT);
   const run = c.sprint && c.fwd > 0 && !p.prone && p.stanceT <= 0;
@@ -224,16 +257,19 @@ function stepPlayer(w, p, c) {
   const s = (c.side / len) * slow;
   const cy = Math.cos(yaw);
   const sy = Math.sin(yaw);
-  const ready = p.stanceT <= 0 && p.switchT <= 0;
+  const ready = p.stanceT <= 0 && p.switchT <= 0 && !p.vault;
   const cw = gunOf(p);
+  if (p.hop > 0) p.stepAcc = 0; // 在空中沒有腳步聲
   let reach = c.throw ? throwAt(p) : 10;
   if (cw?.def.launcher) reach = rayWorld(w, eyeOf(p), dirOf(yaw, p.pitch), cw.def.range, 'bullet')?.t ?? cw.def.range; // 榴彈飛到準星指的地方
   walk(w, p, {
     moveX: cy * f - sy * s, moveY: sy * f + cy * s, aimX: p.x + cy * reach, aimY: p.y + sy * reach,
     sprint: run, aiming: c.aiming, fireHeld: c.fire && ready, firePressed: c.firePressed && ready,
-    interactPressed: c.use, interactHeld: c.useHeld, reloadPressed: c.reload, ammoPressed: c.ammo, healPressed: c.heal, throw: c.throw, slot: c.slot, actions: c.actions,
+    interactPressed: c.use, interactHeld: c.useHeld, ping: c.ping, reloadPressed: c.reload, ammoPressed: c.ammo, healPressed: c.heal, throw: c.throw, slot: c.slot, actions: c.actions,
   });
   p.angle = yaw;
+  if (p.vault) vaulting(w, p);
+  else fall(w, p);
   if (p.prone && !p.crouching) p.prone = false;
   // 換武器（按鍵、背包裡換的都算）、換彈開始
   const held = heldKey(p);
@@ -263,6 +299,72 @@ function stepPlayer(w, p, c) {
   p.aim = clamp(p.aim + (can ? DT : -DT) / GUNPLAY.aimTime, 0, 1);
 }
 
+// 空白鍵：面前有矮的東西就翻過去，沒有就原地跳。趴著、蹲著先站起來。跑不動的時候（沒體力、腳骨折）也跳不動
+function jump(w, p, yaw) {
+  if (p.stanceT > 0 || p.vault || p.hop > 0) return;
+  if (p.prone) return updateStance(w, p, { prone: true });
+  const V = JUMP.vault;
+  const to = w.safehouse ? null : vaultSpot(w, p.x, p.y, yaw, p.radius, V);
+  if (!to && p.crouching) {
+    p.crouching = false;
+    return;
+  }
+  if (p.fracture?.leg && !hasStim(p, 'bone')) return void w.out.push({ type: 'notice', me: true, text: '腳骨折了，跳不起來' });
+  const cost = p.boost?.free || hasStim(p, 'free') ? 0 : to ? V.cost : JUMP.cost;
+  if (cost && (p.exhausted || p.stamina < cost)) return void w.out.push({ type: 'tired' });
+  p.stamina -= cost;
+  if (cost) p.staminaDelay = PLAYER.staminaRegenDelay;
+  if (!to) {
+    p.hopV = Math.sqrt(2 * JUMP.g * JUMP.up);
+    p.hop = p.hopV * DT;
+    w.out.push({ type: 'jump' });
+    return;
+  }
+  // 要用手撐：換彈、治療會中斷（打針不會，和跑步一樣）
+  p.crouching = false;
+  p.reloadT = 0;
+  p.swing = null;
+  p.looting = null;
+  if (p.using && !isNeedle(p.using.id)) cancelUse(p);
+  p.vault = { t: 0, x0: p.x, y0: p.y, x1: to.x, y1: to.y, h: to.h };
+  w.out.push({ type: 'vault', h: to.h });
+}
+
+// 翻越：人從這一邊滑到那一邊，中間抬高
+function vaulting(w, p) {
+  const v = p.vault;
+  const V = JUMP.vault;
+  v.t = Math.min(V.time, v.t + DT);
+  const u = v.t / V.time;
+  const s = u * u * (3 - 2 * u);
+  p.x = v.x0 + (v.x1 - v.x0) * s;
+  p.y = v.y0 + (v.y1 - v.y0) * s;
+  p.hop = Math.max(0.12, v.h - V.lift) * Math.sin(Math.PI * u) ** 2;
+  p.vx = p.vy = 0;
+  p.sprinting = false;
+  if (u < 1) return;
+  p.vault = null;
+  p.hop = 0;
+  landed(w, p);
+}
+
+function fall(w, p) {
+  if (p.hop <= 0) return;
+  p.hopV -= JUMP.g * DT;
+  p.hop += p.hopV * DT;
+  if (p.hop > 0) return;
+  p.hop = 0;
+  if (!p.dead) landed(w, p);
+}
+
+// 落地：和走一步一樣大聲（跑著跳就和跑步一樣）
+function landed(w, p) {
+  p.stepAcc = 0;
+  const floor = FLOOR_INFO[w.map.getFloor(Math.floor(p.x), Math.floor(p.y))];
+  emitNoise(w, p.x, p.y, (p.sprinting ? NOISE.sprint : NOISE.walk) * floor.noiseMul, 'step', p.id);
+  w.out.push({ type: 'landed' });
+}
+
 // C 蹲、Z 趴。趴下和爬起來要一點時間，這段時間不能開槍。趴著在原版的規則裡也算蹲著（腳步很輕、躲得進沙包後面）
 function updateStance(w, p, c) {
   p.stanceT = Math.max(0, p.stanceT - DT);
@@ -289,10 +391,7 @@ function updateLean(w, p, c, run) {
   const a = Math.abs(p.lean);
   let off = a * a * (3 - 2 * a) * MOVES.lean * (p.prone ? MOVES.leanProne : 1);
   const s = Math.sign(p.lean);
-  if (off > 0) {
-    const hit = rayWorld(w, { x: p.x, y: p.y, z: p.eye }, { x: -Math.sin(p.yaw) * s, y: Math.cos(p.yaw) * s, z: 0 }, off + 0.2, 'sight');
-    if (hit) off = Math.max(0, hit.t - 0.2);
-  }
+  if (off > 0) off = leanRoom(w, p, s, off, p.eye + p.hop);
   p.leanOff = off * s;
   p.leanDrop = (off / MOVES.lean) * MOVES.leanDrop * (p.prone ? 0.3 : 1);
 }
@@ -378,7 +477,7 @@ function launch(w) {
 function aimPoint(w, e, from) {
   const t = w.byId.get(e.targetId);
   if (!t || t.dead) return { x: from.x + Math.cos(e.angle) * 10, y: from.y + Math.sin(e.angle) * 10, z: 1.1 };
-  const body = { x: t.x, y: t.y, z: poseOf(t).top * 0.75 };
+  const body = { x: t.x, y: t.y, z: poseOf(t).top * 0.75 + (t.hop ?? 0) };
   if (canSee(w, from, body)) return body;
   const head = headOf(t);
   return canSee(w, from, head) ? head : body;
@@ -459,10 +558,12 @@ export function deathOf(w, e, b, head, blown = false) {
   const run = e.pace > 2.6;
   if (e.beast && SHAPES[e.type]?.four) return { type: 'beast', yaw: e.yaw, from: e.yaw, side: w.fx.chance(0.5) ? 1 : -1, part: 'torso', gone: [] };
   const part = head ? 'head' : partOf(e, b);
+  const cut = w.tune.gore !== 0; // 選單把「血和斷肢」關掉：不會斷
   // 被炸死、炸得很慘的（原版的 gibbed）：斷兩三個地方
-  const gone = b.gun ? goneOf(w, b, part) : blown ? ['upperL', 'thighR', 'lowerR', 'shinL'].filter(() => w.fx.chance(0.6)) : [];
+  const gone = !cut ? [] : b.gun ? goneOf(w, b, part) : blown ? ['upperL', 'thighR', 'lowerR', 'shinL'].filter(() => w.fx.chance(0.6)) : [];
   const leg = gone.some((g) => /shin|thigh/.test(g));
   const arm = gone.find((g) => /upper|lower/.test(g));
+  if (e.prone) return { type: 'lying', yaw: e.yaw, from: e.yaw, side: w.fx.chance(0.5) ? 1 : -1, part, gone };
   let type;
   if (blown || (b.gun && WEAPONS[b.gun].pellets > 1 && b.gone < 9)) type = front ? 'thrown' : 'front';
   else if (head) type = w.fx.chance(0.6) ? 'crumple' : 'sitback';
@@ -487,6 +588,12 @@ export function deathOf(w, e, b, head, blown = false) {
 export function partOf(e, b) {
   const right = (b.x - e.x) * -Math.sin(e.yaw) + (b.y - e.y) * Math.cos(e.yaw);
   const s = right > 0 ? 'R' : 'L';
+  if (e.prone) {
+    // 趴著：看打在頭後面多遠
+    const back = -((b.x - e.x) * Math.cos(e.yaw) + (b.y - e.y) * Math.sin(e.yaw));
+    if (back > 0.88) return (back > 1.28 ? 'shin' : 'thigh') + s;
+    return Math.abs(right) > GORE.arm && back < 0.5 ? (back < 0.2 ? 'lower' : 'upper') + s : 'torso';
+  }
   if (b.z < GORE.hip) return (b.z < GORE.knee ? 'shin' : 'thigh') + s;
   if (Math.abs(right) > GORE.arm) return (b.z < GORE.elbow ? 'lower' : 'upper') + s;
   return 'torso';
@@ -592,7 +699,7 @@ function struck(w, v, e, me) {
     e.hitDir = Math.atan2(d.y, d.x);
     e.hitPow = Math.min(1.6, v.damage / 40);
   }
-  w.out.push({ type: 'hit', id: v.id, me, mine, head: v.headshot, dmg: v.damage, ar: v.ar, bounced: v.bounced, melee: v.melee, crit: v.crit, fire: v.fire, gun: b?.gun ?? null, x: b?.x ?? v.x, y: b?.y ?? v.y, z, d, dead: e.dead, beast: Boolean(e.beast), dummy: e.kind === 'target' });
+  w.out.push({ type: 'hit', id: v.id, by: v.by, me, mine, head: v.headshot, dmg: v.damage, ar: v.ar, bounced: v.bounced, melee: v.melee, crit: v.crit, fire: v.fire, gun: b?.gun ?? null, x: b?.x ?? v.x, y: b?.y ?? v.y, z, d, dead: e.dead, beast: Boolean(e.beast), dummy: e.kind === 'target' });
   if (me) w.out.push({ type: 'hurt', from: Math.atan2(v.fromY - e.y, v.fromX - e.x), dmg: v.damage, ar: v.ar, fire: v.fire, melee: v.melee });
 }
 
@@ -635,12 +742,13 @@ function heard(w, n, p) {
 
 // 你的燈照多遠、多寬：原版的視野規則（瞄準比較遠、比較窄；狙擊鏡、戰術燈、頭燈照配件的倍率）
 export function lampOf(p) {
+  if (p.lamp === false) return { range: LAMP_OFF.range, cone: 360, dim: LAMP_OFF.light }; // 燈關著：只有月光
   const fx = lightFx(p);
   const cw = gunOf(p);
   const a = p.aim * p.aim * (3 - 2 * p.aim);
   const far = NIGHT.aimRange * (cw?.def.aimRangeMul ?? 1);
   const cone = NIGHT.cone * fx.cone;
-  return { range: (NIGHT.range + (far - NIGHT.range) * a) * (1 + (fx.view - 1) * (1 - a)), cone: Math.min(170, cone + (NIGHT.aimCone - cone) * a) };
+  return { range: (NIGHT.range + (far - NIGHT.range) * a) * (1 + (fx.view - 1) * (1 - a)), cone: Math.min(170, cone + (NIGHT.aimCone - cone) * a), dim: 1 };
 }
 
 // 附近的地名（畫面上方）

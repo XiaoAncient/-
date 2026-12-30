@@ -6,11 +6,13 @@ import { carries } from '../../src/sim/inventory.js';
 import { throwableOf } from '../../src/sim/throwables.js';
 import { OVERDOSE } from '../../src/sim/stims.js';
 import { ITEMS, MEDS, RARITY, WEAPONS } from '../../src/data/items.js';
+import { ENEMIES } from '../../src/data/enemies.js';
 import { PLAYER } from '../../src/config.js';
 import { InkMap } from './fmap.js';
 import { bearing } from './fwatch.js';
 import { gunOf, placeName, spreadOf } from './fsim.js';
-import { SAY } from './fdata.js';
+import { LOW, SAY } from './fdata.js';
+import { PING_STYLE } from '../../src/render/pings.js';
 import { pic } from './ficons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -66,12 +68,20 @@ export function toastOf(e, w) {
   if (e.type === 'hit') return e.mine && e.crit ? ['背刺！', 'warn', 1.2] : e.me && e.head ? ['頭部中彈', 'bad', 1.2] : null;
   if (e.type === 'throw' && !e.me && (e.kind === 'frag' || e.kind === 'molotov') && Math.hypot(e.x - w.player.x, e.y - w.player.y) < 22) return [e.kind === 'frag' ? '小心！有人丟手榴彈' : '小心！有人丟汽油彈', 'warn', 1.8];
   if (!e.me) return null;
+  if (e.type === 'alerted') return [`你已被${ENEMIES[e.beast]?.name ?? '牠'}察覺！`, 'bad', 3];
+  if (e.type === 'stimEnd') {
+    const side = MEDS[e.item]?.side;
+    return side ? [`${ITEMS[e.item].name}的藥效過了：${side.name} ${side.time} 秒`, 'warn', 2.5] : null;
+  }
   return {
     bleedStart: ['開始流血（按 H 治療）', 'bad', 1.8], fracture: [e.limb === 'arm' ? '手骨折了！開槍會不準（用夾板治）' : '腳骨折了！不能跑（用夾板治）', 'warn', 2.2],
     boneFixed: ['骨折固定好了', 'good', 1.6], burnStart: ['身上著火了！', 'warn', 1.6], extinguish: ['火熄了', 'good', 1.4],
     armorBreak: [e.head ? '頭盔被打壞了！' : '防彈衣被打壞了！', 'warn', 2],
   }[e.type] ?? null;
 }
+
+// 生命掉到哪裡了：0 還好、1 低於一半、2 低於 1/4（和原版一樣）
+export const lowOf = (p) => (p.dead ? 0 : p.hp / p.maxHp < LOW.quarter ? 2 : p.hp / p.maxHp < LOW.half ? 1 : 0);
 
 export class Hud {
   constructor() {
@@ -82,6 +92,13 @@ export class Hud {
       $('compass').append(el);
       return el;
     });
+    this.pingEls = Array.from({ length: 3 }, () => {
+      const el = make('i', 'ping', '◆');
+      $('compass').append(el);
+      return el;
+    });
+    this.pings = []; // 標記（fmarks.js）
+    this.low = 0;
     this.reset(null);
   }
 
@@ -91,6 +108,7 @@ export class Hud {
     this.feed = [];
     this.subs = [];
     this.toast = null;
+    this.low = 0;
     this.markT = 0;
     this.hurtT = 0;
     this.hurtFrom = 0;
@@ -124,6 +142,10 @@ export class Hud {
     const p = w.player;
     const s = toastOf(e, w);
     if (s) this.say(...s);
+    if (e.type === 'alerted' && e.me) {
+      this.hurtT = 1; // 邊緣閃一下紅色，不是被打到，不畫方向
+      this.hurtFrom = null;
+    }
     if (e.type === 'hit' && e.mine) {
       this.markT = 0.25;
       $('mark').className = e.head ? 'head' : '';
@@ -164,14 +186,20 @@ export class Hud {
     $('mark').style.opacity = Math.max(0, this.markT * 4);
     this.hurtT = Math.max(0, this.hurtT - dt);
     $('hurt').style.opacity = Math.max(this.hurtT * 0.7, p.dead ? 0.8 : (1 - p.hp / p.maxHp) * 0.45);
-    show('arrow', this.hurtT > 0);
+    show('arrow', this.hurtT > 0 && this.hurtFrom !== null);
     if (this.hurtT > 0) $('arrow').style.transform = `rotate(${this.hurtFrom - v.yaw}rad)`;
     const blind = p.blind?.t > 0 ? Math.min(1, p.blind.t / Math.min(1.5, p.blind.max)) : 0;
     this.set('blind', blind.toFixed(2), (q) => ($('blind').style.opacity = q));
 
+    // 血量警告：低於一半、低於 1/4 各跳一次（補回來再掉下去會再跳），低於 1/4 邊緣一直閃紅
+    const low = lowOf(p);
+    if (low > this.low && !w.safehouse) this.say(low === 2 ? '生命危險！快治療（H）' : '生命低於一半！', 'bad', 2.2);
+    this.low = low;
+    show('crit', low === 2);
+
     // 身體
     this.text('hp', String(Math.ceil(p.hp)));
-    this.text('pose', p.prone ? '趴' : p.crouching ? '蹲' : '');
+    this.text('pose', [p.prone ? '趴' : p.crouching ? '蹲' : '', p.lamp === false && !w.safehouse ? '燈關著' : ''].filter(Boolean).join('　'));
     $('hpbar').style.width = `${(p.hp / p.maxHp) * 100}%`;
     $('stbar').style.width = `${Math.min(100, (p.stamina / (p.staminaMax ?? PLAYER.staminaMax)) * 100)}%`;
     const worn = [p.helmet, p.armor].filter(Boolean).map((it) => `${ITEMS[it.id].name} ${Math.ceil(it.dur)}/${Math.round(it.max)}`);
@@ -257,7 +285,7 @@ export class Hud {
         x.row.replaceChildren(make('b', '', q.name), make('span', '', q.text));
       });
     }
-    this.map.draw(w, []);
+    this.map.draw(w, this.pings);
   }
 
   // 上面的方位尺：每 15 度一格，八個方向寫字；綠色、黃色的三角形是撤離點
@@ -273,6 +301,11 @@ export class Hud {
       put(x.mark, (Math.atan2(x.e.y - p.y, x.e.x - p.x) * 180) / Math.PI + 90 + 360, on ? 1 : 0);
       x.mark.classList.toggle('soon', x.state === 'soon');
     }
+    this.pingEls.forEach((el, i) => {
+      const q = this.pings[i];
+      this.set(`ping${i}`, q?.k ?? '', (k) => (el.style.color = PING_STYLE[k]?.color ?? ''));
+      put(el, q ? (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI + 90 + 360 : 0, q ? 1 : 0);
+    });
     this.text('deg', String(Math.round(deg) % 360));
   }
 }

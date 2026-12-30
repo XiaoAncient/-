@@ -166,7 +166,7 @@ export function headOf(e) {
     return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z };
   }
   const k = e.leanOff ?? 0;
-  return { x: e.x - Math.sin(e.yaw) * k, y: e.y + Math.cos(e.yaw) * k, z: poseOf(e).head - (e.leanDrop ?? 0) };
+  return { x: e.x - Math.sin(e.yaw) * k, y: e.y + Math.cos(e.yaw) * k, z: poseOf(e).head - (e.leanDrop ?? 0) + (e.hop ?? 0) };
 }
 function sphere(o, d, max, x, y, z, r) {
   const lx = o.x - x;
@@ -198,9 +198,10 @@ export function rayBody(e, o, d, max) {
     for (const k of BODY.lying) near(sphere(o, d, max, e.x - Math.cos(e.yaw) * k, e.y - Math.sin(e.yaw) * k, BODY.lyingZ, BODY.lyingR));
     return out;
   }
-  // 上半身、下半身兩截圓柱：探頭的時候上半身跟著歪一半
-  const mid = H.top * 0.6;
-  for (const [x, y, z0, z1] of [[e.x, e.y, 0, mid], [(e.x + h.x) / 2, (e.y + h.y) / 2, mid, H.top]]) {
+  // 上半身、下半身兩截圓柱：探頭的時候上半身跟著歪一半；hop：跳起來離地多高
+  const z = e.hop ?? 0;
+  const mid = z + H.top * 0.6;
+  for (const [x, y, z0, z1] of [[e.x, e.y, z, mid], [(e.x + h.x) / 2, (e.y + h.y) / 2, mid, z + H.top]]) {
     const c = circle(o.x, o.y, d.x, d.y, x, y, BODY.r * big);
     if (c && c[1] >= 0 && c[0] <= max) near(band(o.z, d.z, Math.max(0, c[0]), Math.min(max, c[1]), z0, z1));
   }

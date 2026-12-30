@@ -1,7 +1,9 @@
 // 煙、血、掉在地上的肢體（純計算，不碰 WebGL）
 // 座標是畫面的 [x, 高度, y]
 import { B, F } from '../../src/sim/tiles.js';
-import { FLASH, GORE, SMOKE, SOLIDS } from './fdata.js';
+import { BOLT_HEAD, QUIET_ALPHA, TRACER_COLOR, tracerTail } from '../../src/data/tracers.js';
+import { FLASH, GORE, SMOKE, SOLIDS, TRACER } from './fdata.js';
+import { LOOK } from './fshader.js';
 import { at } from './fmodel.js';
 import { norm } from './fshape.js';
 import { rayWorld } from './fray.js';
@@ -22,6 +24,19 @@ export function muzzleSmoke(type, aim, c, right, front, rnd = Math.random) {
     const v = [0, 1, 2].map((k) => right[k] * side + front[k] * 0.7);
     return { kind: 2, a: S.a * (1 - (1 - S.aim) * aim), x: c[0], y: c[2], z: c[1], vx: v[0], vy: v[2], vz: v[1] + S.up * (0.6 + rnd() * 0.5), s: S.size * (0.8 + rnd() * 0.4), t: S.life, life: S.life, col: [0.5, 0.5, 0.5], g: 0, grow: S.grow };
   });
+}
+
+// 飛在空中的子彈長什麼樣子：{ col 顏色, long 幾公尺, halo 外面有一圈光（金色的特種彈）, bolt, tip 箭頭的顏色 }
+const glow = (rgb, k) => rgb.split(',').map((c) => {
+  // 反過來算：經過 fshader.js 的 aces 和亮度之後，剛好是這個顏色
+  const y = Math.min(0.96, (Number(c) / 255) ** 2.2);
+  const [a, b, d] = [2.51 - 2.43 * y, 0.03 - 0.59 * y, -0.14 * y];
+  return ((-b + Math.sqrt(b * b - 4 * a * d)) / (2 * a) / LOOK.exposure) * k;
+});
+export function tracerOf(b) {
+  const tier = Object.hasOwn(TRACER_COLOR, b.tier) ? b.tier : 0;
+  if (b.cal === 'bolt') return { col: TRACER.bolt, long: 0.7, halo: false, bolt: true, tip: glow(BOLT_HEAD[tier], 1) };
+  return { col: glow(TRACER_COLOR[tier], TRACER.bright * (b.quiet ? QUIET_ALPHA : 1)), long: tracerTail(b.cal, tier) * TRACER.long, halo: tier >= 4 && !b.quiet, bolt: false, tip: null };
 }
 
 // ---------- 座標 ----------

@@ -10,15 +10,18 @@
 import { DEATHS, springTo } from './fbody.js';
 import { sightOf } from './fmodel.js';
 import { Hands, raiseKind } from './fhold.js';
-import { DT, HOME, MOUSE, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
+import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
 import { createWorld, createSafe, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { View, zoomFov } from './fdraw.js';
 import { loadAll } from './fassets.js';
 import { Sfx } from './faudio.js';
+import { Ambience } from './fambience.js';
 import { MouseFilter, edgeOf, lockMouse } from './fmouse.js';
 import { Watch } from './fwatch.js';
 import { Ripples } from './fripple.js';
+import { Marks, Numbers, choiceOf, pointAt } from './fmarks.js';
+import { FpsGuide } from './fguide.js';
 import { Hud, clock } from './fhud.js';
 import { Bag } from './fbag.js';
 import { pic } from './ficons.js';
@@ -45,12 +48,15 @@ const HOME_SHOT = AUTO && q.has('home');
 
 const tune = { ...TUNE };
 let quality = 'high';
+const guided = { guide: true, guideSafe: false, guideRaid: false, guideSafeSteps: '', guideRaidSteps: '' }; // 新手指引做到哪裡（要不要顯示看 tune.guide）
 let quickbar = cleanQuickbar(null); // 快捷欄 4～8
 try {
   const old = JSON.parse(localStorage.getItem('fpsDemo1') || '{}'); // 美術改版以前的設定：看多遠不沿用（那時候霧很近）
   delete old.view;
   const s = { ...old, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   if (QUALITY[s.quality]) quality = s.quality;
+  for (const k of ['guideSafe', 'guideRaid']) if (typeof s[k] === 'boolean') guided[k] = s[k];
+  for (const k of ['guideSafeSteps', 'guideRaidSteps']) if (/^[01]{0,12}$/.test(s[k] ?? '')) guided[k] = s[k] ?? '';
   for (const k of Object.keys(TUNE)) if (Number.isFinite(s[k])) tune[k] = Math.max(TUNE_INFO[k][0], Math.min(TUNE_INFO[k][1], s[k]));
 } catch {
   // 讀不到就用預設
@@ -72,8 +78,12 @@ try {
 }
 const sfx = new Sfx();
 sfx.fetchAll();
+const ambience = new Ambience(sfx); // 背景音、配樂、心跳
 const watch = new Watch($('watch'));
 const ripples = new Ripples($('ripples'));
+const marks = new Marks($('pings'), $('wheel')); // 滑鼠中鍵的標記
+const numbers = new Numbers($('numbers')); // 傷害數字
+const guide = new FpsGuide($('guide'), guided, () => save());
 const hud = new Hud();
 const inv = new Bag($('inv')); // 背包、搜刮：規則和原版同一套，樣子是自己的
 inv.quick = {
@@ -115,9 +125,11 @@ let frames = 0;
 let fpsT = 0;
 let slow = 0; // 連續幾秒低於 30 FPS
 const keys = new Set();
-const NONE = { fire: false, crouch: false, prone: false, use: false, reload: false, ammo: false, heal: false, throw: null, slot: -1 };
+const NONE = { jump: false, lamp: false, ping: null, fire: false, crouch: false, prone: false, use: false, reload: false, ammo: false, heal: false, throw: null, slot: -1 };
 const once = { ...NONE };
 let buttons = 0;
+let mark = null; // 按著中鍵：{ at 按下去時準星指的地方, t 按了幾秒, dx, dy 滑鼠移了多少, open 選單開了 }
+let tried = false; // 在靶場開過槍了（新手指引）
 let free = false; // 沒辦法鎖滑鼠時的玩法
 let locking = false;
 let ended = false; // 這一局結束了（撤離、死掉、失蹤）
@@ -196,6 +208,9 @@ function enter(world) {
   hud.reset(w);
   watch.reset();
   ripples.reset();
+  marks.reset();
+  numbers.reset();
+  mark = null;
   inv.closeAll();
   inv.drain();
   shop.close();
@@ -224,7 +239,8 @@ resize();
 
 function save() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality }));
+    const { guide: _, ...steps } = guided;
+    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, ...steps }));
   } catch {
     // 存不了就算了
   }
@@ -244,18 +260,26 @@ for (const [k, [lo, hi, st, name]] of Object.entries(TUNE_INFO)) {
   const label = document.createElement('label');
   const input = document.createElement('input');
   const out = document.createElement('output');
-  Object.assign(input, { type: 'range', id: `t_${k}`, min: lo, max: hi, step: st, value: tune[k] });
+  const toggle = lo === 0 && hi === 1 && st === 1; // 只有開、關的
+  Object.assign(input, toggle ? { type: 'checkbox', id: `t_${k}`, checked: tune[k] > 0 } : { type: 'range', id: `t_${k}`, min: lo, max: hi, step: st, value: tune[k] });
   label.htmlFor = input.id;
   label.textContent = name;
-  out.textContent = tune[k];
+  out.textContent = toggle ? '' : tune[k];
   input.addEventListener('input', () => {
-    tune[k] = Number(input.value);
-    out.textContent = tune[k];
+    tune[k] = toggle ? Number(input.checked) : Number(input.value);
+    if (!toggle) out.textContent = tune[k];
     save();
   });
   row.append(label, input, out);
   $('tune').append(row);
 }
+$('reguide').addEventListener('click', () => {
+  guide.reset();
+  tune.guide = 1;
+  $('t_guide').checked = true;
+  save();
+  $('reguide').textContent = '好了，回到遊戲就會出現';
+});
 $('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(JSON.stringify(tune));
@@ -278,6 +302,7 @@ function menu(on, msg = '') {
   if (on) saveInfo();
   keys.clear();
   buttons = 0;
+  mark = null;
   acc = 0;
 }
 async function start() {
@@ -322,6 +347,8 @@ function mouseFor(ui) {
   relock();
 }
 $('go').addEventListener('click', start);
+// 瀏覽器規定點過才能出聲：第一次點就開始（開始畫面的配樂）
+addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 // 要按兩次的按鈕（放棄、重新開始）：第一次先說會怎樣
 let armed = '';
 let firstNote = ''; // 打開遊戲、第一次走進安全屋要說的話
@@ -450,6 +477,8 @@ addEventListener('pagehide', () => {
   store.flush();
 });
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sfx.ctx?.suspend(); // 切到別的分頁：安靜
+  else sfx.ctx?.resume();
   if (!document.hidden) return;
   keep();
   store.flush();
@@ -513,6 +542,9 @@ addEventListener('keydown', (e) => {
     if (t?.kind === 'reloader') return shop.show('reload', t);
     once.use = true;
   }
+  if (c === 'Space') once.jump = true;
+  if (c === 'KeyL') once.lamp = true;
+  if (c === 'KeyO') guide.toggle();
   if (c === 'KeyC') once.crouch = true;
   if (c === 'KeyZ') once.prone = true;
   if (c === 'KeyR') once.reload = true;
@@ -546,6 +578,11 @@ addEventListener('mousemove', (e) => {
   const zoom = Math.tan((nowFov() * Math.PI) / 360) / Math.tan((tune.fov * Math.PI) / 360); // 放大的時候轉慢一點
   const k = 0.0022 * tune.sens * zoom;
   const [mx, my] = mouse.take(e.movementX, e.movementY, e.timeStamp, innerWidth, innerHeight);
+  if (mark) {
+    mark.dx += mx;
+    mark.dy += my;
+    if (mark.open) return void (edge = [0, 0]); // 選單開著：滑鼠用來選，不轉頭
+  }
   yaw += mx * k;
   pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch - my * k));
 });
@@ -558,8 +595,17 @@ addEventListener('mousedown', (e) => {
   buttons = e.buttons;
   if (free && lockWhy !== '這個網頁不給鎖') relock();
   if (e.button === 0) once.fire = true;
+  if (e.button === 1) {
+    e.preventDefault(); // 不要出現瀏覽器的自動捲動
+    if (!w.player.dead) mark = { at: pointAt(w, dirOf(yaw + w.player.kickYaw, pitch + w.player.kick)), t: 0, dx: 0, dy: 0, open: false };
+  }
 });
-addEventListener('mouseup', (e) => (buttons = uiOpen ? 0 : e.buttons));
+addEventListener('mouseup', (e) => {
+  buttons = uiOpen ? 0 : e.buttons;
+  if (e.button !== 1 || !mark) return;
+  if (!uiOpen) once.ping = { k: mark.open ? choiceOf(mark.dx, mark.dy) : 'spot', ...mark.at };
+  mark = null;
+});
 addEventListener('wheel', (e) => {
   if (!playing || uiOpen || !e.deltaY) return;
   const p = w.player;
@@ -581,6 +627,9 @@ function command() {
   c.aiming = (buttons & 2) !== 0;
   c.fire = (buttons & 1) !== 0;
   c.firePressed = once.fire;
+  c.jump = once.jump;
+  c.lamp = once.lamp;
+  c.ping = once.ping;
   c.crouch = once.crouch;
   c.prone = once.prone;
   c.lean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
@@ -593,7 +642,7 @@ function command() {
   c.slot = once.slot;
   c.actions = inv.drain();
   if (c.throw && ready(w.player, c.throw)) toss = { t: 0, kind: c.throw };
-  if (panel() && shop.mode !== 'reload') Object.assign(c, { fwd: 0, side: 0, lean: 0, sprint: false, fire: false, firePressed: false, use: false, useHeld: false });
+  if (panel() && shop.mode !== 'reload') Object.assign(c, { fwd: 0, side: 0, lean: 0, sprint: false, fire: false, firePressed: false, use: false, useHeld: false, jump: false });
   c.yaw = yaw;
   c.pitch = pitch;
   Object.assign(once, NONE);
@@ -614,8 +663,12 @@ const nowFov = () => zoomFov(tune.fov, itemOf(w.player), smooth(nowAim()));
 function onEvent(e) {
   view.onEvent(e);
   sfx.onEvent(e, w);
+  ambience.onEvent(e, w);
+  if (tune.numbers) numbers.add(e);
+  if (e.type === 'ping') marks.handle([e], w);
+  if (e.type === 'shot' && e.me && w.safehouse) tried = true;
   hud.onEvent(e, w);
-  if (e.type === 'hurt') feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
+  if (e.type === 'hurt' && tune.shake) feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
   else if (e.type === 'heard') tune.ripples && ripples.hear(w, e, yaw, nowFov());
   else if (e.type === 'step' && e.me) strides++;
   else if (e.type === 'spot') watch.spotted(e.id);
@@ -704,6 +757,8 @@ function autoCmd() {
   c.fire = c.firePressed = q.has('fire');
   c.crouch = q.has('crouch') && w.time === 0;
   c.prone = q.has('prone') && w.time === 0;
+  c.lamp = q.has('dark') && w.time === 0;
+  c.jump = q.has('jump') && w.time === 0;
   c.lean = num('lean', 0);
   c.fwd = num('fwd', 0);
   c.slot = q.has('slot') && w.time === 0 ? num('slot', 0) : -1;
@@ -717,7 +772,7 @@ function laserAt(p) {
   if (!cw?.def.laser || p.dead || p.sprinting) return null;
   const from = eyeOf(p);
   const d = dirOf(yaw + p.kickYaw, pitch + p.kick);
-  let far = lampOf(p).range;
+  let far = Math.max(NIGHT.range, lampOf(p).range); // 燈關著也照得到
   far = Math.min(far, rayWorld(w, from, d, far, 'bullet')?.t ?? far);
   for (const e of w.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.y - p.y) < far + 1) far = Math.min(far, rayBody(e, from, d, far)?.t ?? far);
   far -= 0.02;
@@ -729,7 +784,7 @@ function frame(now) {
   const real = Math.max(0, (now - last) / 1000); // 真的過了多久（算 FPS 用）；第一格的時間可能比 last 早
   const dt = Math.min(0.1, real);
   last = now;
-  if (!w) return;
+  if (!w) return void ambience.update(null, { on: false, dt: 0, volume: tune.volume, ambience: tune.ambience, music: tune.music });
   const p = w.player;
   if (playing) {
     acc += dt;
@@ -761,7 +816,7 @@ function frame(now) {
     // 走路的晃動對著腳步聲：每踩一步，槍沉到最低
     if (feel.move > 0.02) bob += ((Math.PI * sp) / NOISE.stride) * dt + (Math.PI * (strides + 0.5 + (p.stepAcc ?? 0) / NOISE.stride) - bob) * Math.min(1, dt * 6);
     springTo(feel, 'run', p.sprinting ? 1 : 0, 12, 1, dt);
-    springTo(feel, 'lower', p.stanceT > 0.12 ? 0.7 : 0, 13, 1, dt);
+    springTo(feel, 'lower', p.vault ? 1 : p.stanceT > 0.12 ? 0.7 : 0, 13, 1, dt);
     springTo(feel, 'strafe', Math.max(-1, Math.min(1, side / 3.5)), 9, 1, dt);
     // 槍跟著視角轉，但是慢半拍
     const rate = (v) => Math.tanh(v / Math.max(dt, 1 / 240) / 9) * 0.6;
@@ -770,10 +825,16 @@ function frame(now) {
     springTo(feel, 'hit', 0, 14, 0.5, dt);
     springTo(feel, 'fall', p.dead ? 0.7 : 0, 5, 0.8, dt);
   }
+  if (mark && playing) {
+    mark.t += dt;
+    if (uiOpen || p.dead) mark = null;
+    else if (!mark.open && mark.t > PING_UI.hold) Object.assign(mark, { open: true, dx: 0, dy: 0 });
+  }
   watch.update(w, yaw, playing ? dt : 0);
   ripples.update(p, { yaw, pitch, fov: nowFov(), w: innerWidth, h: innerHeight }, playing ? dt : 0);
   sfx.steps = tune.steps;
   sfx.listen(w, yaw, watch.top, playing ? dt : 0);
+  ambience.update(w, { on: !ended, dt: playing ? dt : 0, volume: tune.volume, ambience: tune.ambience, music: tune.music });
   oldYaw = yaw;
   oldPitch = pitch;
   view.prepare(p.x, p.y, far(), 4);
@@ -797,8 +858,18 @@ function frame(now) {
   const fov = nowFov();
   view.render({
     yaw, pitch, alpha, item: shown, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6),
-    roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov, far: far(), bob, move: feel.move, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), raise, ...act,
+    roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), raise, ...act,
     swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || scoped,
+  });
+  const eye = view.at; // 畫這一格的眼睛：貼在世界裡的字才對得準
+  marks.show(p, eye, mark, playing ? dt : 0);
+  numbers.show(eye, playing ? dt : 0);
+  hud.pings = marks.list;
+  guided.guide = tune.guide > 0;
+  guide.update(playing ? dt : 0, {
+    context: ended ? null : w.safehouse ? 'safe' : 'raid', visible: playing && !uiOpen && !p.dead && !AUTO,
+    lootingStash: Boolean(w.safehouse && w.stash && p.looting === w.stash.id), lootingAny: !w.safehouse && p.looting !== null, invOpen: inv.open && p.looting === null,
+    shop: shop.open ? shop.mode : null, deploy: !$('deploy').hidden, rangeShot: tried, extracting: p.extractT > 0 || Boolean(p.result?.extracted),
   });
   inv.update(w);
   if (shop.open) shop.update(w, profile);
@@ -849,6 +920,8 @@ function stage() {
   const d = dirOf(a, 0);
   Object.assign(e, { x: p.x + d.x * num('foe', 8), y: p.y + d.y * num('foe', 8), angle: a + Math.PI + (num('foeyaw', 0) * Math.PI) / 180, state: q.get('state') ?? 'combat', frozen: !q.has('live') });
   Object.assign(e, { px: e.x, py: e.y, pangle: e.angle });
+  if (q.has('foelie')) e.down = e.prone = true;
+  if (q.has('foelean')) Object.assign(e, { leanOff: num('foelean', 0.42), leanDrop: MOVES.leanDrop });
   if (WEAPONS[q.get('foegun')]) e.weapons = [makeItem(w, q.get('foegun')), null];
   if (q.has('foehp')) e.hp = e.maxHp = num('foehp', 80);
   if (DEATHS[q.get('die')]) Object.assign(e, { dead: true, frozen: false, deadT: num('dt', 5) - num('t', 0), death: { type: q.get('die'), yaw: e.yaw, from: e.yaw, side: 1, gone: (q.get('gone') ?? '').split(',').filter(Boolean) } });
@@ -862,4 +935,4 @@ if (AUTO) {
   if (q.has('tab')) shop.tab = q.get('tab');
   if (q.has('deploy')) askDeploy();
 } else openSave();
-if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, view, sfx, q, inv, shop, store, get profile() { return profile; } }; // 測試用
+if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, view, sfx, ambience, marks, numbers, hud, q, inv, shop, store, get profile() { return profile; } }; // 測試用

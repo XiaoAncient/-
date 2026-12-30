@@ -203,3 +203,43 @@ export function pushOut(w, e, tx, ty, r) {
   if (id !== B.TREE && id !== B.ROCK) out2(e, tx, ty, tx + 1, ty + 1, 0.001);
   return false;
 }
+
+// 站在這裡會不會碰到東西。0：站得下；數字：碰到的東西最高多高；Infinity：牆、門、樹這種翻不過去的
+export function blockedBy(w, x, y, r) {
+  let top = 0;
+  for (let ty = Math.floor(y - r); ty <= Math.floor(y + r); ty++) {
+    for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
+      if (!w.map.inBounds(tx, ty)) return Infinity;
+      const id = w.map.getBlock(tx, ty);
+      if (!SOLID[id]) continue;
+      const near = Math.hypot(x - Math.max(tx, Math.min(tx + 1, x)), y - Math.max(ty, Math.min(ty + 1, y))) < r;
+      if (WHOLE(id)) {
+        if (near) return Infinity;
+        continue;
+      }
+      const e = { x, y };
+      pushOut(w, e, tx, ty, r);
+      if (Math.hypot(e.x - x, e.y - y) < 1e-6) continue;
+      if (id === B.TREE || id === B.ROCK) return Infinity;
+      for (const p of partsAt(w, tx, ty, id)) top = Math.max(top, p.z1);
+    }
+  }
+  return top;
+}
+
+// 往 yaw 那邊有沒有翻得過去的東西：{ x, y 落在哪裡, h 多高 }，沒有就是 null。V：fdata.js 的 JUMP.vault
+export function vaultSpot(w, x, y, yaw, r, V) {
+  const dx = Math.cos(yaw);
+  const dy = Math.sin(yaw);
+  let h = 0;
+  for (let t = 0.05; t <= V.far; t += 0.05) {
+    const X = x + dx * t;
+    const Y = y + dy * t;
+    const top = blockedBy(w, X, Y, 0.15);
+    if (top > V.high) return null;
+    if (top) h = Math.max(h, top);
+    else if (!h && t > V.reach) return null;
+    else if (h && !blockedBy(w, X, Y, r + 0.01)) return { x: X, y: Y, h };
+  }
+  return null;
+}

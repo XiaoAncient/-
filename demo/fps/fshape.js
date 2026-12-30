@@ -21,6 +21,19 @@ export const norm = (a) => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 
+// 鏡頭的右、上、前
+export function basis(yaw, pitch, roll = 0) {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  const r0 = [-s, 0, c];
+  const u0 = [-c * sp, cp, -s * sp];
+  const cr = Math.cos(roll);
+  const sr = Math.sin(roll);
+  return { f: [c * cp, sp, s * cp], r: r0.map((v, i) => v * cr - u0[i] * sr), u: u0.map((v, i) => v * cr + r0[i] * sr) };
+}
+
 export class Geo {
   static lod = 1; // 2：做遠處用的簡單版（圈數、邊數減半，方塊不切角）
   constructor(max = 256) {

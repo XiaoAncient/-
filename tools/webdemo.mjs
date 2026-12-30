@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENEMIES } from '../src/data/enemies.js';
 import { BY_TYPE, LINES, lineText, linesOf } from '../src/data/voices.js';
 import { sharedFiles, soundFiles } from '../demo/fps/faudio.js';
+import { musicFiles } from '../demo/fps/fambience.js';
 import { files as artFiles, uiFiles } from '../demo/fps/fassets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -85,7 +86,7 @@ export async function collect() {
   files.set('index.html', fs.readFileSync(path.join(ROOT, 'demo/fps.html'), 'utf8').replace(/(href|src)="fps(\.css|\/)/g, '$1="demo/fps$2'));
   return {
     files,
-    copy: [...sharedFiles().map((f) => `assets/sfx/${f}`), ...[...artFiles(), ...uiFiles].map((f) => `assets/fps/${f}`)],
+    copy: [...musicFiles().map((f) => `assets/music/${f}`), ...sharedFiles().map((f) => `assets/sfx/${f}`), ...[...artFiles(), ...uiFiles].map((f) => `assets/fps/${f}`)],
   };
 }
 

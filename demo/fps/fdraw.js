@@ -1,6 +1,6 @@
 // WebGL2 畫面。一幀的順序：手上的槍 → 場景 → 煙、火光、血 → 描墨線、調亮度
 import { BORDER, CHUNK, PROP_SIZE, buildChunk, groundMap, lightField } from './fgeo.js';
-import { Geo, GUNTEX, LEAVES, MATS, STRIDE } from './fshape.js';
+import { basis, Geo, GUNTEX, LEAVES, MATS, STRIDE } from './fshape.js';
 import { LOOK, SHADERS } from './fshader.js';
 import { PROPS, buildProps } from './fplants.js';
 import { attGeo, buildGun, fist, loadGeo, meleeGeo, sleeve, throwGeo } from './fguns.js';
@@ -11,7 +11,7 @@ import { readModels } from './fassets.js';
 import { Parts, CAMERA, drawViewGun, drawViewMelee, drawToss, sightOf, tipOf, facing, joint, at } from './fmodel.js';
 import { animate, drawScav, newAnim } from './fbody.js';
 import { shapeOf } from './fspec.js';
-import { flashSeen, flashSize, floorAt, groundStain, inside, muzzleSmoke, relative, severed, splash, stepGib } from './fgore.js';
+import { flashSeen, flashSize, floorAt, groundStain, inside, muzzleSmoke, relative, severed, splash, stepGib, tracerOf } from './fgore.js';
 import { lampOf } from './fsim.js';
 import { extractDefs, extractStatus } from '../../src/sim/raid.js';
 import { smokeRadius } from '../../src/sim/throwables.js';
@@ -57,18 +57,7 @@ export function viewProj(eye, yaw, pitch, fovY, aspect, near, far, roll = 0) {
     -dot(r) * X, -dot(u) * g, dot(f) * a + b, -dot(f),
   ]);
 }
-// 鏡頭的右、上、前
-export function basis(yaw, pitch, roll = 0) {
-  const c = Math.cos(yaw);
-  const s = Math.sin(yaw);
-  const cp = Math.cos(pitch);
-  const sp = Math.sin(pitch);
-  const r0 = [-s, 0, c];
-  const u0 = [-c * sp, cp, -s * sp];
-  const cr = Math.cos(roll);
-  const sr = Math.sin(roll);
-  return { f: [c * cp, sp, s * cp], r: r0.map((v, i) => v * cr - u0[i] * sr), u: u0.map((v, i) => v * cr + r0[i] * sr) };
-}
+// 左右的視角換成上下的
 export const fovYOf = (fovX, aspect) => 2 * Math.atan(Math.tan((fovX * Math.PI) / 360) / aspect);
 
 const EYE4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -364,9 +353,7 @@ export class View {
     const add = (n, col, speed, size, life, up = 1) => {
       for (let i = 0; i < n; i++) this.bits.push({ kind: 3, a: 1, x: e.x, y: e.y, z: e.z, vx: (q() * 0.7 - d.x * 0.5) * speed, vy: (q() * 0.7 - d.y * 0.5) * speed, vz: (q() * 0.6 + up * 0.5) * speed, s: size * (0.4 + Math.random()), t: life * (0.6 + Math.random() * 0.6), life, col, g: 9.8 });
     };
-    const puff = (n, col, size, life, a, sp = 0.5) => {
-      for (let i = 0; i < n; i++) this.bits.push({ kind: 2, a, x: e.x - d.x * 0.08, y: e.y - d.y * 0.08, z: e.z - d.z * 0.08, vx: (q() * 0.5 - d.x) * sp, vy: (q() * 0.5 - d.y) * sp, vz: (0.35 + Math.random() * 0.5) * sp, s: size * (0.7 + Math.random() * 0.6), t: life * (0.7 + Math.random() * 0.5), life, col, g: 0, grow: 2.4 });
-    };
+    const puff = (...a) => this.dust(e, ...a);
     if (e.type === 'impact') {
       const wood = e.b === 5 || e.b === 3 || e.b === 9;
       const col = wood ? [0.2, 0.13, 0.07] : e.b === -1 ? [0.12, 0.085, 0.05] : [0.3, 0.28, 0.25];
@@ -388,6 +375,12 @@ export class View {
       }
       else (this.flashes ??= []).push({ id: e.id, t: NIGHT.flash, at: Number.isFinite(e.x) ? [e.x, 1.4, e.y] : null });
     }
+    if (e.type === 'barrierBreak') {
+      // 沙包爛掉：沙子噴出來、往下掉，揚起一團灰
+      e = { ...e, z: 0.55 };
+      add(34, [0.34, 0.28, 0.17], 3, 0.03, 0.8, 1.2);
+      puff(5, [0.36, 0.31, 0.22], 0.15, 0.6, 0.4, 0.6);
+    }
     if (e.type === 'explode') {
       // 爆炸：火光、土、黑煙
       e = { ...e, z: 0.3 };
@@ -399,6 +392,13 @@ export class View {
     if (this.bits.length > 400) this.bits.splice(0, this.bits.length - 400);
   }
 
+  // 一團灰。e：{ x, y, z, d 打過來的方向 }
+  dust(e, n, col, size, life, a, sp = 0.5) {
+    const d = e.d ?? { x: 0, y: 0, z: 0 };
+    const q = () => (Math.random() - 0.5) * 2;
+    for (let i = 0; i < n; i++) this.bits.push({ kind: 2, a, x: e.x - d.x * 0.08, y: e.y - d.y * 0.08, z: e.z - d.z * 0.08, vx: (q() * 0.5 - d.x) * sp, vy: (q() * 0.5 - d.y) * sp, vz: (0.35 + Math.random() * 0.5) * sp, s: size * (0.7 + Math.random() * 0.6), t: life * (0.7 + Math.random() * 0.5), life, col, g: 0, grow: 2.4 });
+  }
+
   // ---------- 血 ----------
 
   stateOf(e) {
@@ -406,8 +406,12 @@ export class View {
     if (!S) this.body.set(e.id, (S = { anim: newAnim(e), wounds: {} }));
     return S;
   }
+  // 血和斷肢（選單可以關）
+  get gore() {
+    return this.w.tune.gore !== 0;
+  }
   stain(s) {
-    if (!s) return;
+    if (!s || !this.gore) return;
     this.stains.push({ t: 0, a0: 0.96, ...s });
     if (this.stains.length > GORE.stains) this.stains.shift();
   }
@@ -418,6 +422,7 @@ export class View {
   bleed(e) {
     const { w } = this;
     const { d } = e;
+    if (!this.gore) return void (!e.fire && this.dust(e, 3, [0.4, 0.37, 0.33], 0.06, 0.35, 0.4)); // 不要血：只有衣服上的灰
     const foe = w.enemies.find((x) => x.id === e.id);
     const gun = WEAPONS[e.gun]; // 近戰、被火燒、被咬的沒有槍
     if (e.fire) return;
@@ -491,7 +496,7 @@ export class View {
       const o = bones[g]?.o ?? [e.x, 1.4, e.y];
       for (let i = 0; i < (g === 'head' ? 34 : 18); i++) this.fling(o, [ev.dir.x * 2 + (Math.random() - 0.5) * 4, 1 + Math.random() * 2.6, ev.dir.y * 2 + (Math.random() - 0.5) * 4], 0.014);
     }
-    S.flow = { t: 0, gone: ev.gone.length > 0, made: false };
+    S.flow = { t: this.gore ? 0 : GORE.spurt, gone: ev.gone.length > 0, made: !this.gore };
   }
   // 飛在空中的肢體會滴血；落地的地方留一塊
   drip(g) {
@@ -527,6 +532,7 @@ export class View {
     }
   }
   drawStains(v, eye) {
+    if (!this.gore) return;
     for (const s of this.stains) {
       s.t += v.dt;
       const d = Math.hypot(s.c[0] - eye[0], s.c[2] - eye[2]);
@@ -707,8 +713,9 @@ export class View {
     const pitch = v.pitch + v.kick;
     const off = lerp(p.pleanOff, p.leanOff);
     const lean = off / MOVES.lean; // -1～1
-    const eye = [lerp(p.px, p.x) - Math.sin(v.yaw) * off, lerp(p.peye, p.eye) - p.leanDrop + Math.sin(v.bob * 2) * 0.018 * v.move, lerp(p.py, p.y) + Math.cos(v.yaw) * off];
+    const eye = [lerp(p.px, p.x) - Math.sin(v.yaw) * off, lerp(p.peye, p.eye) - p.leanDrop + lerp(p.phop, p.hop) + Math.sin(v.bob * 2) * 0.018 * v.move * v.shake, lerp(p.py, p.y) + Math.cos(v.yaw) * off];
     const roll = lean * MOVES.leanRoll * (Math.PI / 180) + (v.roll ?? 0);
+    this.at = { eye, yaw, pitch, roll, fov: v.fov, w: innerWidth, h: innerHeight }; // 字要貼在世界裡的時候用（fmarks.js 的 project）
     const aspect = canvas.width / canvas.height;
     const fy = fovYOf(v.fov, aspect);
     const B = basis(yaw, pitch, roll);
@@ -804,7 +811,7 @@ export class View {
     for (const m of this.men) {
       if (!m.see) continue;
       this.set({ skyMul: m.sky });
-      this.drawParts(m.list, null, m.lo, m.wounds);
+      this.drawParts(m.list, null, m.lo, this.gore ? m.wounds : null);
     }
     for (const g of this.gibs) {
       this.set({ skyMul: this.lightAt({ x: g.M.o[0], y: g.M.o[2] }) });
@@ -844,7 +851,7 @@ export class View {
 
   // 自己的燈、槍口的火光
   night(v, eye, B) {
-    const { range, cone } = lampOf(this.w.player);
+    const { range, cone, dim } = lampOf(this.w.player);
     const cos = (deg) => Math.cos((deg * Math.PI) / 180);
     const pts = new Float32Array(24);
     let n = 0;
@@ -855,7 +862,7 @@ export class View {
     const near = (this.w.fires ?? []).map((f) => [Math.hypot(f.x - eye[0], f.y - eye[2]), f]).filter(([d]) => d < 45).sort((a, b) => a[0] - b[0]);
     for (const [, f] of near.slice(0, 2)) put([f.x, 0.7, f.y], (0.9 + 0.25 * Math.sin(this.time * 13 + f.x)) * Math.min(1, (f.dur - f.t) / 1.5));
     return {
-      beam: [range, cos(cone / 2 + NIGHT.soft / 2), cos(Math.max(1, cone / 2 - NIGHT.soft / 2)), this.w.home ? HOME.torch : 1],
+      beam: [range, cos(cone / 2 + NIGHT.soft / 2), cos(Math.max(1, cone / 2 - NIGHT.soft / 2)), (this.w.home ? HOME.torch : 1) * dim],
       beamF: B.f,
       beamO: eye.map((q, i) => q + B.r[i] * 0.22 + (i === 1 ? 0.2 : 0)), // 燈在右上方一點，東西才有立體感
       pts,
@@ -926,16 +933,20 @@ export class View {
   effects(v, eye, B) {
     const { w } = this;
     const mul = (a, k) => a.map((q) => q * k);
-    // 子彈：一條亮亮的線（從上一步的位置到現在）
+    // 子彈：一條亮亮的線（從上一步的位置到現在）。顏色看階級、長短看口徑，消音的淡很多，弩箭是箭身和箭頭
     for (const b of w.flying) {
       if (b.gone < 1.5) continue;
-      const l = Math.min(b.gone - 1, Math.max(1.6, (b.speed / 60) * 0.8)) / 2;
+      const T = tracerOf(b);
+      const l = Math.min(b.gone - 1, T.long) / 2;
       const d = [b.d.x, b.d.z, b.d.y];
       const c = [b.x - d[0] * l, b.z - d[1] * l, b.y - d[2] * l];
       const e = c.map((q, i) => q - eye[i]);
       const side = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
       const n = Math.hypot(...side) || 1;
-      this.quad(c, mul(d, l), mul(side, (0.011 + Math.hypot(...e) * 0.0009) / n), 0, b.mine ? [9, 5.6, 2.2] : [10, 3.8, 1.4]);
+      const wide = (0.011 + Math.hypot(...e) * 0.0009) / n;
+      if (T.halo) this.quad(c, mul(d, l * 1.05), mul(side, wide * 4), 0, mul(T.col, 0.12));
+      this.quad(c, mul(d, l), mul(side, wide * (T.halo ? 1.6 : 1)), 0, T.col, T.bolt ? 1 : 0);
+      if (T.tip) this.quad(c.map((q, i) => q + d[i] * l), mul(d, 0.09), mul(side, wide * 1.8), 0, T.tip, 1);
     }
     this.drawStains(v, eye);
     this.areas(v, eye, B);
