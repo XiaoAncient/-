@@ -36,11 +36,11 @@ const MINE = { pistol: 'ppq', smg: 'm45', rifle: 'ak', lmg: 'ak', sniper: 'mosin
 const FOES = { pistol: 'bersa', smg: 'm45', shotgun: 'mossberg' }; // 敵人的，沒寫的是 sks
 const foeMech = (gun) => FOES[WEAPONS[gun]?.type] ?? 'sks';
 // 原版的聲音（assets/sfx/）：開箱子、背包、蟲鳴
-const SHARED = { inv_bag_open: 'ogg', inv_cabinet: 'ogg', inv_click: 'ogg', inv_close: 'ogg', inv_corpse: 'ogg', inv_crate: 'ogg', inv_latch: 'ogg', inv_pile: 'ogg', amb_crickets: 'mp3' };
+const SHARED = { inv_bag_open: 'ogg', inv_cabinet: 'ogg', inv_click: 'ogg', inv_close: 'ogg', inv_corpse: 'ogg', inv_crate: 'ogg', inv_latch: 'ogg', inv_pile: 'ogg', ui_ok: 'ogg', ui_err: 'ogg', amb_crickets: 'mp3' };
 export const sharedFiles = () => Object.entries(SHARED).map(([n, e]) => `${n}.${e}`);
 const INV_OPEN = {
   bag: ['inv_bag_open', 0.55, 1], crate: ['inv_crate', 0.4, 1.05], cabinet: ['inv_cabinet', 0.4, 1.1], medbox: ['inv_latch', 0.35, 1.1], gunbox: ['inv_latch', 0.4, 0.92],
-  safe: ['inv_click', 0.4, 0.8], stash: ['inv_corpse', 0.45, 0.95], corpse: ['inv_corpse', 0.5, 1], pile: ['inv_pile', 0.45, 1],
+  stashbox: ['inv_crate', 0.35, 0.9], safe: ['inv_click', 0.4, 0.8], stash: ['inv_corpse', 0.45, 0.95], corpse: ['inv_corpse', 0.5, 1], pile: ['inv_pile', 0.45, 1],
 };
 
 // 敵人說的話：每一句一個檔。同一句字、不同的人說，用同一個檔（傭兵喊「發現目標！」和拾荒者一樣）
@@ -275,7 +275,7 @@ export class Sfx {
       src.connect(this.amb).connect(this.main);
       src.start();
     }
-    this.amb?.gain.setTargetAtTime(dt > 0 ? (this.roofed(p.x, p.y) ? 0.03 : 0.07) : 0, now, 0.4);
+    this.amb?.gain.setTargetAtTime(dt > 0 ? (w.safehouse ? 0.012 : this.roofed(p.x, p.y) ? 0.03 : 0.07) : 0, now, 0.4);
     // 旁邊有火在燒：劈啪聲
     if (dt > 0 && now > this.fireAt) {
       this.fireAt = now + rnd(0.04, 0.12);
@@ -600,6 +600,10 @@ export class Sfx {
   }
 
   // 背包、箱子打開和關上（和原版一樣，照容器的種類）
+  // 商人、工作檯：做好了、不行
+  ui(bad) {
+    if (this.ctx) this.file(bad ? 'ui_err' : 'ui_ok', { vol: 0.35 });
+  }
   bag(open, kind = 'bag') {
     if (!this.ctx) return;
     if (!open) return void this.file('inv_close', { vol: 0.35, rate: 1.1 });
@@ -721,6 +725,7 @@ export class Sfx {
         this.noise(0.08, 0.3, 700);
       }
       if (e.me || e.bounced) return;
+      if (e.dummy) return void this.noise(0.09, 0.5, 520, { ...o, type: 'bandpass', q: 1.6 }); // 假人：悶悶的一聲
       if (e.mine && (e.head || e.crit)) this.tone(1900, 900, 0.16, 0.22, { type: 'triangle' }); // 爆頭：清脆的「叮」
       this.noise(0.07, 0.5, e.head ? 5000 : 1200, o);
     } else if (e.type === 'hurt') this.tone(150, 60, 0.18, e.fire ? 0.15 : 0.5);

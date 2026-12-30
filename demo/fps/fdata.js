@@ -36,6 +36,13 @@ export const SOLIDS = {
   [B.WRECK]: box(1.72),
   [B.RELOADER]: box(1),
   [B.CAVE]: box(WALL_H),
+  // 安全屋
+  [B.STASHBOX]: box(0.72),
+  [B.COUNTER]: box(1.05),
+  [B.BENCH]: box(0.92),
+  [B.MAPTABLE]: box(0.86),
+  [B.BOARD]: box(WALL_H),
+  [B.EXIT]: box(WALL_H),
 };
 
 // 身體的判定區：頭是一顆球、身體是一根圓柱
@@ -71,6 +78,13 @@ export const NIGHT = {
   fade: 1.45, // 超過之後，到幾倍遠完全照不到
   soft: 14, edge: 0.12, // 光圈邊緣幾度變暗、外面剩多亮
   flash: 0.05, // 槍口火光照亮旁邊幾秒
+};
+
+// 安全屋的燈：掛在天花板的哪裡（模板裡的座標，src/sim/templates.js 的 safehouse）、一格暗多少、最暗剩多少；torch：自己的燈在裡面剩多亮
+export const HOME = {
+  lamps: [[3.5, 3.5], [10.5, 4.2], [14.5, 4.2], [21.5, 3.5], [4.5, 8], [11.5, 8], [18.5, 8], [23.5, 8], [4.5, 13], [10, 13], [15.5, 13], [21, 13]],
+  fade: 0.055, dark: 0.5, torch: 0.22, lampH: 2.35,
+  view: 45, // 看多遠（裡面最長 24 公尺，外面不用畫）
 };
 
 export const TUNE = {

@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>第一人稱原型</title>
-<meta name="claude:search" content="第一人稱搜打撤遊戲原型，漫畫墨線畫風的夜間林場，單人。搜箱子、撿裝備、和敵人交戰，瞄到頭就是爆頭，在時間內走到撤離點離開。用鍵盤滑鼠玩，選單可以調靈敏度、視角、後座力。First-person extraction shooter, FPS game prototype.">
+<meta name="claude:search" content="第一人稱搜打撤遊戲原型，漫畫墨線畫風的夜間林場，單人。從安全屋出發，搜箱子、和敵人交戰，走到撤離點把東西帶回倉庫，再跟商人買賣、升級、改槍，會自動存檔。用鍵盤滑鼠玩，可以調靈敏度、視角。First-person extraction shooter, FPS game prototype.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="fps.css">
 <link rel="stylesheet" href="fps/bag.css">
+<link rel="stylesheet" href="fps/shop.css">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -23,7 +24,8 @@
   <div id="mark"></div>
   <svg id="watch" viewBox="-200 -200 400 400" aria-hidden="true"></svg>
   <div id="arrow" hidden></div>
-  <div id="raid"><canvas id="map" width="110" height="110"></canvas><div id="time"></div><div id="exits"></div></div>
+  <div id="raid"><canvas id="map" width="110" height="110"></canvas><div id="time"></div><div id="exits"></div><div id="cash" hidden></div></div>
+  <div id="range"></div>
   <div id="feed"></div>
   <div id="toast"></div>
   <div id="hint"></div>
@@ -35,22 +37,44 @@
   <div id="fps"></div>
 </div>
 <div id="inv" hidden></div>
+<div id="shop" hidden></div>
+<div id="deploy" hidden>
+  <div class="deploy-panel">
+    <div id="chart"></div>
+    <h3>霧嵐林場</h3>
+    <p>一局 25 分鐘，走到開著的撤離點站滿 8 秒就能離開。從哪裡開始每次不一樣。</p>
+    <p class="worth" id="gear"></p>
+    <p id="intel"></p>
+    <div class="btns"><button class="go" id="leave">出發</button><button class="no" id="stay">先不要</button></div>
+  </div>
+</div>
+<div id="load" hidden>出發中…</div>
 <div id="menu">
   <div class="panel">
     <h1>第一人稱原型 <small>霧嵐林場・單人</small></h1>
-    <p id="msg">一局 25 分鐘：搜箱子和屍體、撿裝備，走到開著的撤離點站滿 8 秒就帶得出去；死了、時間到了就全部沒了。身上一開始只有免費補給。晚上只看得到燈照得到的地方，瞄到頭就是爆頭。物品、槍、敵人都和原版一樣。</p>
+    <p id="msg">從安全屋開始：跟商人買賣、整理倉庫，準備好了走到有綠色牌子的門出發。林場一局 25 分鐘，走到開著的撤離點站滿 8 秒，東西就帶得回來。死了、時間到了、玩到一半關掉網頁，身上的東西都會不見。</p>
     <div id="result" hidden></div>
     <p id="touch">要用電腦的鍵盤和滑鼠玩，手機、平板沒有觸控操作。</p>
-    <div class="row"><label for="spawn">從哪裡開始</label><select id="spawn"></select></div>
     <div class="row"><label for="quality">畫質</label><select id="quality"></select></div>
     <button id="go">載入中</button>
-    <button id="again" hidden>重新開始</button>
+    <button id="again" hidden>放棄這一局</button>
+    <div id="unsure" hidden><button id="retry">再讀一次</button><button id="temp">先用新的存檔玩</button></div>
+    <section>
+      <h2>存檔</h2>
+      <p id="stats"></p>
+      <p id="where"></p>
+      <button id="export" class="small">匯出</button><button id="import" class="small">匯入</button><button id="fresh" class="small">重新開始</button>
+      <div class="row" id="backrow" hidden><label for="backup">備份</label><select id="backup"></select><button id="restore" class="small">換回這一份</button></div>
+      <p id="savemsg" role="status"></p>
+      <textarea id="dump" hidden readonly rows="4" aria-label="存檔的內容"></textarea>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </section>
     <section><h2>調整</h2><div id="tune"></div><button id="copy" class="small">複製數字</button></section>
     <section class="keys">
       <h2>操作</h2>
       <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走　<kbd>Shift</kbd> 跑　<kbd>C</kbd> 蹲　<kbd>Z</kbd> 趴　<kbd>Q</kbd><kbd>E</kbd> 左右探頭<br>
       滑鼠 看　左鍵 開槍、揮刀　右鍵 瞄準　<kbd>R</kbd> 換彈　<kbd>T</kbd> 換子彈種類<br>
-      <kbd>F</kbd> 開門、搜箱子、啟動發電機　<kbd>Tab</kbd> 背包　<kbd>H</kbd> 治療<br>
+      <kbd>F</kbd> 開門、搜箱子、跟商人說話、出發　<kbd>Tab</kbd> 背包　<kbd>H</kbd> 治療<br>
       <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>、滾輪 主武器、副武器、近戰　<kbd>4</kbd>～<kbd>8</kbd> 快捷欄的醫療用品<br>
       <kbd>G</kbd> 手榴彈　<kbd>V</kbd> 閃光彈　<kbd>X</kbd> 汽油彈　<kbd>B</kbd> 煙霧彈（往看的地方丟）<br>
       方向鍵 也能轉視角　<kbd>Esc</kbd> 暫停</p>

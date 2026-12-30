@@ -1,0 +1,321 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { KEEP, Save, newer } from '../demo/fps/fsave.js';
+import { depart, gearText, greeting, importSave, intelText, keepSecure, load, resume, seedOf, settle } from '../demo/fps/fcamp.js';
+import { createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
+import { reword } from '../demo/fps/fshop.js';
+import { helpOf } from '../demo/fps/fbag.js';
+import { promptText } from '../demo/fps/fhud.js';
+import { outfitOf } from '../demo/fps/fsoldier.js';
+import { lightField } from '../demo/fps/fgeo.js';
+import { DT, SOLIDS, TUNE } from '../demo/fps/fdata.js';
+import { B } from '../src/sim/tiles.js';
+import { findInteractable } from '../src/sim/containers.js';
+import { makeItem } from '../src/sim/inventory.js';
+import { insure } from '../src/sim/insurance.js';
+import { newProfile } from '../src/sim/profile.js';
+import { syncProfile } from '../src/sim/safehouse.js';
+import { STARTER_LOADOUT } from '../src/sim/loadout.js';
+import { extractDefs, extractStatus } from '../src/sim/raid.js';
+import { buy } from '../src/sim/trader.js';
+
+// 第一人稱的安全屋、存檔（demo/fps/fcamp.js、fsave.js、fhome.js、fshop.js）
+const copy = (v) => JSON.parse(JSON.stringify(v));
+const again = (profile) => load(copy(profile)); // 存起來、重新打開網頁
+function raidOf(profile, seed = depart(profile)) {
+  const w = createWorld(seed, { loadout: copy(profile.loadout), upgrades: profile.upgrades });
+  for (const e of w.enemies) e.frozen = true;
+  return w;
+}
+function leave(w) {
+  step(w, emptyCmd()); // 撤離點第一步才打開
+  const i = extractDefs(w).findIndex((_, k) => extractStatus(w, k).state === 'open');
+  const e = extractDefs(w)[i];
+  Object.assign(w.player, { x: e.x, y: e.y, px: e.x, py: e.y });
+  for (let k = 0; k < 60 * 12 && !w.player.result; k++) step(w, emptyCmd());
+  assert.ok(w.player.result?.extracted);
+}
+const ids = (list) => list.map((i) => i.id);
+
+test('第一人稱的存檔：第一次玩和原版一樣（錢、裝備），不帶搶劫和火車的', () => {
+  const p = load(null);
+  const real = newProfile();
+  assert.equal(p.money, real.money);
+  assert.deepEqual(p.loadout, copy(STARTER_LOADOUT));
+  assert.ok(!('heist' in p) && !('train' in p));
+  assert.ok(p.trader.stock.length > 5);
+  assert.match(greeting(p), /免費補給/);
+  assert.match(gearText(p), /價值 [\d,]+ 元/);
+  // 亂的存檔不會壞掉
+  assert.equal(load({ money: 'x', stash: 7 }).money >= 0, true);
+});
+
+test('第一人稱：撤離之後，身上的東西留到下一次打開', () => {
+  const p = load(null);
+  const seed = seedOf(p);
+  assert.equal(seedOf(p), seed); // 出發前重開也是同一局
+  assert.equal(depart(p), seed);
+  assert.notEqual(p.nextSeed, seed);
+  const w = raidOf(p, seed);
+  assert.deepEqual([w.player.weapons[0].id, w.player.weapons[1].id], ids(p.loadout.weapons));
+  w.player.inv.push(makeItem(w, 'loot_goldbar', 1));
+  leave(w);
+  settle(p, w);
+  const q = again(p);
+  assert.ok(ids(q.loadout.inv).includes('loot_goldbar'));
+  assert.deepEqual([q.stats.raids, q.stats.extracts, q.stats.deaths, q.inRaid], [1, 1, 0, false]);
+  assert.equal(resume(q), '');
+  // 回到安全屋：身上看得到，放進倉庫也存得起來
+  const home = createSafe(q, 3);
+  const i = home.player.inv.findIndex((s) => s.id === 'loot_goldbar');
+  home.player.looting = home.stash.id;
+  Object.assign(home.player, { x: home.stash.x + 1, y: home.stash.y });
+  step(home, { ...emptyCmd(), actions: [{ op: 'store', uid: home.player.inv[i].uid, c: home.stash.id }] });
+  syncProfile(home, q);
+  assert.ok(ids(q.stash).includes('loot_goldbar'));
+  assert.ok(ids(createSafe(again(q), 4).stash.items).includes('loot_goldbar'));
+});
+
+test('第一人稱：死掉、放棄、局中關掉網頁，只剩安全包和小刀；保險送回商人那裡', () => {
+  for (const how of ['死掉', '關掉']) {
+    const p = load(null);
+    const home = createSafe(p, 5);
+    assert.equal(insure(home, p, home.player.weapons[0].uid), null);
+    syncProfile(home, p);
+    const w = raidOf(p);
+    assert.equal(p.inRaid, true);
+    w.player.secure.push(makeItem(w, 'loot_battery', 1));
+    assert.equal(keepSecure(p, w.player), true);
+    assert.equal(keepSecure(p, w.player), false); // 沒變就不用再存
+    let q = p;
+    if (how === '死掉') {
+      w.player.dead = true;
+      w.player.result = { killer: '拾荒者' };
+      settle(p, w);
+      settle(p, w); // 叫兩次也只算一次
+      q = again(p);
+      assert.equal(resume(q), '');
+    } else {
+      q = again(p);
+      assert.match(resume(q), /安全包/);
+    }
+    assert.deepEqual(q.loadout.weapons.filter(Boolean), [], how);
+    assert.deepEqual(q.loadout.inv, []);
+    assert.equal(q.loadout.melee.id, 'melee_knife');
+    assert.deepEqual(ids(q.loadout.secure), ['loot_battery']);
+    assert.deepEqual(ids(q.insReturn), ['smg_worn']);
+    assert.equal(q.stats.deaths, 1);
+    assert.ok(ids(q.stash).length >= 3, '倉庫不受影響');
+  }
+});
+
+test('第一人稱：在商人那裡買東西，錢和背包都存得起來', () => {
+  const p = load(null);
+  const w = createSafe(p, 5);
+  const i = p.trader.stock.findIndex((s) => s.id === 'med_bandage');
+  const [money, n] = [p.money, w.player.inv.find((s) => s.id === 'med_bandage').n];
+  const { price } = p.trader.stock[i];
+  assert.equal(buy(w, w.player, w.stash, p, i), null);
+  syncProfile(w, p);
+  const q = again(p);
+  assert.equal(q.money, money - price);
+  assert.ok(q.loadout.inv.filter((s) => s.id === 'med_bandage').reduce((a, s) => a + s.n, 0) > n);
+});
+
+test('第一人稱：匯入只收存檔，匯入的不會停在局裡', () => {
+  const p = load(null);
+  depart(p);
+  assert.equal(importSave(JSON.stringify(p)).inRaid, false);
+  for (const s of ['', 'x', '{}', '[]', 'null', '{"version":3}']) assert.equal(importSave(s), null, s);
+});
+
+test('第一人稱：情報桌說的撤離點和真的那一局一樣', () => {
+  const p = load(null);
+  assert.match(intelText(p), /蓋了/);
+  p.upgrades.intel = 1;
+  for (let k = 0; k < 4; k++) {
+    const says = intelText(p);
+    const w = raidOf(p);
+    extractDefs(w).forEach((d, i) => {
+      if (d.type !== 'random') return;
+      assert.ok(says.includes(`${d.name}${w.raid.extracts[i].enabled ? '會開' : '不開'}`), `${says} ${d.name}`);
+    });
+  }
+});
+
+test('第一人稱的安全屋：商人、倉庫、工作檯、地圖、筆記、出發都走得到、按 F 有反應', () => {
+  const w = createSafe(load(null), 7);
+  const { player: p, map } = w;
+  assert.equal(p.x > 0 && !map.isSolid(Math.floor(p.x), Math.floor(p.y)), true);
+  // 從出生的地方走得到的格子
+  const seen = new Set();
+  const todo = [[Math.floor(p.x), Math.floor(p.y)]];
+  while (todo.length) {
+    const [x, y] = todo.pop();
+    const k = y * map.w + x;
+    if (seen.has(k) || !map.inBounds(x, y) || (map.isSolid(x, y) && ![B.DOOR, B.DOOR_OPEN].includes(map.getBlock(x, y)))) continue;
+    seen.add(k);
+    todo.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+  }
+  const found = new Map();
+  for (const k of seen) {
+    Object.assign(p, { x: (k % map.w) + 0.5, y: Math.floor(k / map.w) + 0.5 });
+    const t = findInteractable(w, p);
+    if (!t) continue;
+    const s = promptText(t);
+    assert.match(s, /^F　/, t.kind);
+    assert.doesNotMatch(s, /undefined|E　/);
+    found.set(t.kind + (t.what ?? ''), t);
+  }
+  for (const k of ['trader', 'bench', 'exit', 'container', 'readmaps']) assert.ok(found.has(k), `${k}：${[...found.keys()]}`);
+  assert.ok([...found.keys()].some((k) => k.startsWith('read') && k !== 'readmaps'), '牆上的筆記');
+  // 按下去會送出開面板的事件
+  const t = [...seen].map((k) => [(k % map.w) + 0.5, Math.floor(k / map.w) + 0.5]).find(([x, y]) => findInteractable(w, Object.assign(p, { x, y }))?.kind === 'trader');
+  Object.assign(p, { x: t[0], y: t[1], px: t[0], py: t[1] });
+  step(w, { ...emptyCmd(), use: true });
+  assert.ok(w.out.some((e) => e.type === 'ui' && e.ui === 'trader'));
+  assert.equal(outfitOf(w.merchant), 12);
+});
+
+test('第一人稱的安全屋：每一樣家具都有高度，燈照得到每一個角落', () => {
+  const w = createSafe(load(null), 7);
+  for (const b of new Set(w.map.block)) if (b !== B.NONE) assert.ok(b in SOLIDS || b === B.DOOR_OPEN, `地物 ${b}`);
+  const light = lightField(w);
+  for (let i = 0; i < light.length; i++) if (w.roof[i] && !w.map.isSolid(i % w.map.w, Math.floor(i / w.map.w))) assert.ok(light[i] >= 0.45 && light[i] <= 1, String(light[i]));
+});
+
+test('第一人稱的靶場：打得到假人、看得到傷害，不花子彈；在房間裡不能開槍', () => {
+  const w = createSafe(load(null), 7, { tune: { ...TUNE, recoil: 0 } });
+  const { player: p } = w;
+  const e = w.targets[0];
+  const mag = p.weapons[0].mag;
+  const shoot = (n) => {
+    for (let i = 0; i < n; i++) step(w, { ...emptyCmd(), yaw: -Math.PI / 2, pitch: -0.05, aiming: true, fire: i > 40, firePressed: i === 41 });
+  };
+  shoot(60);
+  assert.equal(w.shots, 0, '走廊不能開槍');
+  Object.assign(p, { x: e.x, y: e.y + 3, px: e.x, py: e.y + 3 });
+  w.out.length = 0;
+  shoot(120);
+  assert.ok(w.shots > 3);
+  assert.equal(p.weapons[0].mag, mag);
+  const hit = w.out.filter((q) => q.type === 'hit');
+  assert.ok(hit.length > 1 && hit.every((q) => q.dummy && q.mine));
+  assert.ok(e.recentDmg > 0 && !e.dead);
+  assert.ok(w.time > DT * 100);
+});
+
+// ---------- 存在哪裡 ----------
+function box(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { m, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
+}
+function cloud({ rec = null, fail = false, cached = false, refuse = false, hang = false, none = false } = {}) {
+  const c = { rec, sets: 0, path: '' };
+  c.use = async (n) => {
+    if (hang) return new Promise(() => {});
+    if (none) return null;
+    if (n === 'user') return { id: async () => 'me' };
+    return { collection: (a) => ({ doc: (b) => ((c.path = `${a}/${b}`), {
+      get: async () => {
+        if (fail) throw new Error('壞了');
+        return { exists: Boolean(c.rec), data: () => Object.freeze({ ...c.rec }), metadata: { fromCache: cached } };
+      },
+      set: async (v) => {
+        c.sets++;
+        if (refuse) throw new Error('不能寫');
+        c.rec = v;
+      },
+    }) }) };
+  };
+  return c;
+}
+const rec = (money, at, rev = 1, more = {}) => ({ v: 1, at, rev, data: JSON.stringify({ money }), ...more });
+
+test('第一人稱的存檔：存在瀏覽器，用自己的名字，不碰原版的；備份留最近幾份', async () => {
+  const s = box();
+  const a = new Save({ storage: s });
+  assert.deepEqual(await a.open(), { data: null, unsure: false });
+  a.put({ money: 5 });
+  assert.deepEqual((await new Save({ storage: s }).open()).data, { money: 5 });
+  for (let i = 0; i < KEEP + 3; i++) a.backup({ money: i });
+  assert.equal(a.backups().length, KEEP);
+  assert.equal(JSON.parse(a.backups()[0].data).money, KEEP + 2);
+  assert.ok([...s.m.keys()].every((k) => k.startsWith('fps')));
+  assert.match(a.where, /這個瀏覽器/);
+  // 瀏覽器不給存：說清楚，不會當掉
+  const b = new Save({ storage: null });
+  assert.equal((await b.open()).data, null);
+  b.put({ money: 1 });
+  assert.match(b.where, /不給存檔/);
+  assert.deepEqual(b.backups(), []);
+  // 存檔的程式沒有用到原版存檔的位置
+  for (const f of ['main', 'fsave', 'fcamp', 'fshop']) assert.doesNotMatch(fs.readFileSync(new URL(`../demo/fps/${f}.js`, import.meta.url), 'utf8'), /api\/save/, f);
+});
+
+test('第一人稱的存檔：網頁版存到自己的帳號，換一台電腦接得下去；兩邊挑新的', async () => {
+  const c = cloud();
+  const a = new Save({ storage: box(), use: c.use });
+  await a.open();
+  assert.equal(c.path, 'data/users/me/save');
+  a.put({ money: 7 }, true);
+  await a.flush();
+  assert.deepEqual((await new Save({ storage: box(), use: c.use }).open()).data, { money: 7 });
+  assert.match(a.where, /Claude 帳號/);
+  assert.equal(newer(rec(1, 10), rec(2, 20)).at, 20);
+  assert.equal(newer(rec(1, 30), rec(2, 20)).at, 30);
+  // 兩台各玩各的：沒用到的那一份留在備份
+  const s = box({ fpsSave1: JSON.stringify(rec(1, 10, 9)) });
+  const b = new Save({ storage: s, use: cloud({ rec: rec(2, 20, 4) }).use });
+  assert.deepEqual((await b.open()).data, { money: 2 });
+  assert.equal(JSON.parse(b.backups()[0].data).money, 1);
+});
+
+test('第一人稱的存檔：帳號那份讀不到，不會當成第一次玩、也不會把它蓋掉', async () => {
+  for (const o of [{ fail: true }, { hang: true }, { cached: true }]) {
+    const c = cloud({ rec: rec(999, 5), ...o });
+    const s = box();
+    const a = new Save({ storage: s, use: c.use, wait: 20 });
+    assert.deepEqual(await a.open(), { data: null, unsure: true }, JSON.stringify(o));
+    a.playTemp();
+    a.put({ money: 1 }, true);
+    await a.flush();
+    assert.equal(c.sets, 0);
+    // 下次讀得到了：用帳號的，先玩的那份留在備份
+    const b = new Save({ storage: s, use: cloud({ rec: rec(999, 5) }).use });
+    assert.deepEqual((await b.open()).data, { money: 999 });
+    assert.equal(JSON.parse(b.backups()[0].data).money, 1);
+  }
+});
+
+test('第一人稱的存檔：不能寫進帳號（別人分享的、沒登入）就只存在瀏覽器', async () => {
+  const s = box();
+  const c = cloud({ refuse: true });
+  const a = new Save({ storage: s, use: c.use, lazy: 1 });
+  await a.open();
+  for (let i = 0; i < 4; i++) {
+    a.put({ money: i }, true);
+    await new Promise((ok) => setTimeout(ok, 10));
+  }
+  assert.equal(a.cloudState, 'refused');
+  assert.equal(c.sets, 3);
+  assert.deepEqual((await new Save({ storage: s }).open()).data, { money: 3 });
+  const n = new Save({ storage: s, use: cloud({ none: true }).use });
+  assert.deepEqual((await n.open()).data, { money: 3 });
+  assert.match(n.where, /不能存到 Claude 帳號/);
+});
+
+test('第一人稱的面板：按鍵、神射、別的地圖的字都換掉了', () => {
+  // 原版 shop.js 裡這幾句都還在（原版改了字，這裡會提醒）
+  const src = fs.readFileSync(new URL('../src/ui/shop.js', import.meta.url), 'utf8');
+  const lines = [...src.matchAll(/'([^'\n]*)'|`([^`\n]*)`/g)].map((m) => m[1] ?? m[2]).filter((t) => /按 E|E 或|E 關閉|ESC|火藥庫|下水道|醫院|工頭|被別人撿走/.test(t));
+  assert.ok(lines.length >= 4, String(lines.length));
+  for (const t of lines) if (!/搶劫|火車|機務段|測試/.test(t)) assert.doesNotMatch(reword(t), /按 E|E 或|E 關閉|火藥庫|下水道|醫院|工頭|被別人撿走/, t);
+  assert.equal(reword('✦ 神射 II：爆頭率 +4%'), '✦ 神射 II：爆頭傷害 +20%');
+  for (const safe of [true, false]) for (const loot of [true, false]) assert.ok(helpOf(loot, safe).length > 4);
+  assert.ok(helpOf(false, true).every(([, t]) => !t.includes('丟在地上')));
+  // fshop.js 只能換樣子：買賣、修理這些不能自己寫
+  const mine = fs.readFileSync(new URL('../demo/fps/fshop.js', import.meta.url), 'utf8');
+  for (const f of ['act', 'onDown', 'renderTrade', 'renderBench', 'itemAt']) assert.doesNotMatch(mine, new RegExp(`^  ${f}\\(`, 'm'), f);
+});

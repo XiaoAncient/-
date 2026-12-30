@@ -2,6 +2,8 @@
 // 世界就是原版的世界（src/sim/world.js）：物品、槍、敵人、搜刮、護甲、醫療、撤離都是原版的程式和數字，這裡只加第一人稱才有的：
 //   子彈有高度、瞄到頭就爆頭、趴下、探頭、後座力，還有把原版的事件換成畫面、聲音看得懂的（w.out）
 import { createWorld as createRaid, removePlayer } from '../../src/sim/world.js';
+import { createSafehouse } from '../../src/sim/safehouse.js';
+import { TEMPLATES } from '../../src/sim/templates.js';
 import { updatePlayer } from '../../src/sim/player.js';
 import { updateNpc, canSee as canSee2D } from '../../src/sim/ai.js';
 import { updateBeast } from '../../src/sim/beasts.js';
@@ -41,10 +43,27 @@ export const emptyCmd = () => ({
   reload: false, ammo: false, heal: false, throw: null, slot: -1, actions: [], yaw: null, pitch: null,
 });
 
-export function createWorld(seed, { tune = TUNE, loadout = FREE_KIT, at = null, map } = {}) {
-  const w = createRaid(seed, null, { loadout, map });
+// 一局。loadout：身上帶的（沒寫就是免費補給）、upgrades：安全屋的升級（生命、體力、背包格數……和原版一樣）
+export function createWorld(seed, { tune = TUNE, loadout = FREE_KIT, upgrades, at = null, map } = {}) {
+  return dressUp(createRaid(seed, null, { loadout, upgrades, map }), seed, tune, at);
+}
+
+// 安全屋：原版的（src/sim/safehouse.js），一樣可以走動、用靶場
+export function createSafe(profile, seed, { tune = TUNE } = {}) {
+  const w = createSafehouse(profile, seed);
+  const { rows } = TEMPLATES.safehouse;
+  const roof = new Uint8Array(w.map.w * w.map.h);
+  w.home = { x: w.range.x0 - TEMPLATES.safehouse.range.x, y: w.range.y0 - TEMPLATES.safehouse.range.y }; // 模板的左上角
+  rows.forEach((r, y) => [...r].forEach((_, x) => (roof[(y + w.home.y) * w.map.w + x + w.home.x] = 1))); // 整棟都在室內
+  w.merchant.type = 'merchant'; // 畫的時候挑衣服用
+  for (const e of [w.merchant, ...w.targets]) dress(e);
+  for (const t of w.targets) t.angle = t.pangle = Math.PI / 2; // 靶子對著南邊（人站的那一邊）
+  return dressUp(w, seed, tune, null, roof);
+}
+
+function dressUp(w, seed, tune, at, roof = findRoofs(w.map)) {
   Object.assign(w, {
-    tune, roof: findRoofs(w.map), fx: new Rng(seed ^ 0x51f0),
+    tune, roof, fx: new Rng(seed ^ 0x51f0),
     places: [...w.landmarks, ...w.buildings.map((b) => ({ name: b.name, x: b.x + b.w / 2, y: b.y + b.h / 2, raw: true }))],
     flying: [], out: [], enemies: [], kills: 0, heads: 0, shots: 0, hits: 0,
     dirty: [], // 改過的格子（開關門、打爛沙包），畫面照這個重畫
@@ -551,7 +570,7 @@ function struck(w, v, e, me) {
     e.hitDir = Math.atan2(d.y, d.x);
     e.hitPow = Math.min(1.6, v.damage / 40);
   }
-  w.out.push({ type: 'hit', id: v.id, me, mine, head: v.headshot, dmg: v.damage, ar: v.ar, bounced: v.bounced, melee: v.melee, crit: v.crit, fire: v.fire, gun: b?.gun ?? null, x: b?.x ?? v.x, y: b?.y ?? v.y, z, d, dead: e.dead, beast: Boolean(e.beast) });
+  w.out.push({ type: 'hit', id: v.id, me, mine, head: v.headshot, dmg: v.damage, ar: v.ar, bounced: v.bounced, melee: v.melee, crit: v.crit, fire: v.fire, gun: b?.gun ?? null, x: b?.x ?? v.x, y: b?.y ?? v.y, z, d, dead: e.dead, beast: Boolean(e.beast), dummy: e.kind === 'target' });
   if (me) w.out.push({ type: 'hurt', from: Math.atan2(v.fromY - e.y, v.fromX - e.x), dmg: v.damage, ar: v.ar, fire: v.fire, melee: v.melee });
 }
 
@@ -602,6 +621,7 @@ export function lampOf(p) {
 // 附近的地名（畫面上方）
 const NAMES = { house: '民宅', cabin: '小屋', shed: '工具間', ruin: '廢墟', visitor: '遊客中心', station: '林場車站', busstop: '巴士站', freightcar: '貨車廂' };
 export function placeName(w) {
+  if (w.safehouse) return '安全屋';
   let best = 22;
   let name = '';
   for (const l of w.places) {

@@ -1,0 +1,109 @@
+// 安全屋和一局之間的流程（純資料，不碰畫面）：和原版 src/main.js 一樣，什麼時候存檔、死了剩什麼、撤離帶回什麼
+import { newProfile, sanitizeProfile, ensureBasics, emptyLoadout, dumpLoadout, dumpItems, loadoutValue } from '../../src/sim/profile.js';
+import { refreshTrader, aidReady, aidAfterRaid, AID_TEXT } from '../../src/sim/trader.js';
+import { departInsurance, settleInsurance, clearIns } from '../../src/sim/insurance.js';
+import { medbayRepair } from '../../src/sim/upgrades.js';
+import { UPGRADES, upgradeBonus } from '../../src/data/upgrades.js';
+import { previewExtracts } from '../../src/sim/raid.js';
+
+const MAP = 'forest';
+export const randomSeed = () => (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1;
+
+// 存檔只留搜打撤的：搶劫、火車的不帶
+function lean(profile) {
+  delete profile.heist;
+  delete profile.train;
+  return profile;
+}
+const tidy = (profile) => {
+  ensureBasics(profile);
+  refreshTrader(profile);
+  return lean(profile);
+};
+// raw：存檔檔案的內容，null 是第一次玩
+export const load = (raw) => tidy(raw ? sanitizeProfile(raw) : newProfile());
+// 匯入的檔案：不是存檔就回傳 null
+export function importSave(text) {
+  try {
+    const raw = JSON.parse(text);
+    if (!raw || typeof raw !== 'object' || !Number.isInteger(raw.version) || typeof raw.loadout !== 'object' || !Array.isArray(raw.stash)) return null;
+    return tidy({ ...sanitizeProfile(raw), inRaid: false });
+  } catch {
+    return null;
+  }
+}
+
+// 打開遊戲：上一局沒有正常結束（關掉網頁）算失蹤，不然關掉就能保住裝備。回傳要說的話
+export function resume(profile) {
+  if (!profile.inRaid) return '';
+  profile.inRaid = false;
+  profile.loadout = emptyLoadout(profile.loadout.secure);
+  profile.stats.deaths++;
+  settleInsurance(profile, 'all');
+  clearIns(profile);
+  tidy(profile);
+  return profile.loadout.secure.length ? '上一局沒有正常結束，身上的東西遺失了（安全包裡的還在）' : '上一局沒有正常結束，身上的東西遺失了';
+}
+
+// 走進安全屋要說什麼
+export function greeting(profile, note = '') {
+  if (aidReady(profile)) return `商人那邊可以領免費補給：${AID_TEXT}`;
+  if (profile.insReturn?.length) return '保險送回來的東西在商人那裡，記得去領';
+  return note;
+}
+
+// 下一局的種子：先擲好存起來，情報桌才說得出哪些撤離點會開
+export function seedOf(profile) {
+  profile.nextSeed ||= randomSeed();
+  return profile.nextSeed;
+}
+export function intelText(profile) {
+  const u = UPGRADES.intel;
+  if (upgradeBonus(profile.upgrades, 'intel') <= 0) return `蓋了${u.name}（工作檯的「升級安全屋」），出發前就知道隨機的撤離點這一局開不開`;
+  return `${u.name}：${previewExtracts(seedOf(profile), MAP).map((e) => `${e.id} ${e.name}${e.open ? '會開' : '不開'}`).join('、')}`;
+}
+export const gearText = (profile) => `身上的東西（價值 ${loadoutValue(profile.loadout).toLocaleString()} 元）會一起帶進去：撤離就帶回來，死了就沒了。倉庫裡的東西很安全。`;
+
+// 出發：標記「在一局裡」，記下保了險的東西。回傳這一局的種子
+export function depart(profile) {
+  const seed = seedOf(profile);
+  profile.nextSeed = randomSeed();
+  departInsurance(profile);
+  profile.inRaid = true;
+  profile.stats.raids++;
+  return seed;
+}
+
+// 局裡安全包有變：馬上記下來（關掉網頁也還在）。回傳有沒有變
+export function keepSecure(profile, p) {
+  if (!profile.inRaid || p.result?.extracted) return false;
+  const now = dumpItems(p.secure ?? []);
+  if (JSON.stringify(now) === JSON.stringify(profile.loadout.secure ?? [])) return false;
+  profile.loadout.secure = now;
+  return true;
+}
+
+// 一局結束（撤離、死掉、失蹤、放棄）。回傳回到安全屋要說的話
+export function settle(profile, w) {
+  if (!profile.inRaid) return '';
+  const p = w.player;
+  const out = Boolean(p.result?.extracted);
+  let note = '';
+  profile.inRaid = false;
+  profile.stats.kills += w.kills;
+  if (out) {
+    profile.loadout = dumpLoadout(p);
+    const fixed = medbayRepair(profile);
+    if (fixed) note = `醫療站把護甲修好了 ${fixed} 點`;
+    profile.stats.extracts++;
+    profile.insured = [];
+  } else {
+    profile.loadout = emptyLoadout(dumpItems(p.secure ?? []));
+    profile.stats.deaths++;
+    settleInsurance(profile, 'all'); // 單人沒有人會撿：一定送得回來
+  }
+  clearIns(profile);
+  aidAfterRaid(profile, { extracted: out, died: p.dead === true && !out, seconds: w.time });
+  tidy(profile);
+  return note;
+}

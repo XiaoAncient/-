@@ -169,6 +169,12 @@ export function livePose(e, A, t = 1) {
   const q = [0, 0, pit, s * 32 * f + stand, s * 32 * f - stand + bend(c), -s * 32 * f + stand, -s * 32 * f - stand + bend(-c),
     A.up - 10 + A.kick * 0.5 - lean + breath * 0.7, 0, A.up - 10 + A.kick * 0.5 - lean + breath * 0.7, 0, -pit * 0.7, A.rol - l * 3 * amp, s * 15 * l + 3 * A.ready, -s * 15 * l - 3 * A.ready];
   if (e.beast) claw(e, A, t, q);
+  if (e.kind === 'merchant') {
+    // 站在櫃台後面：兩隻手放在前面
+    q[7] = q[9] = -52 + breath;
+    q[8] = q[10] = -9;
+    q[11] = 2;
+  }
   q[0] = legDepth(q);
   return q;
 }

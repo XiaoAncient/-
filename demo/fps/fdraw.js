@@ -16,7 +16,8 @@ import { lampOf } from './fsim.js';
 import { extractDefs, extractStatus } from '../../src/sim/raid.js';
 import { smokeRadius } from '../../src/sim/throwables.js';
 import { WEAPONS } from '../../src/data/items.js';
-import { GORE, GUNPLAY, MOVES, NIGHT, QUALITY } from './fdata.js';
+import { GORE, GUNPLAY, HOME, MOVES, NIGHT, QUALITY } from './fdata.js';
+import { dummyGeo } from './fhome.js';
 
 const NEAR = 0.05;
 const GUN_DEPTH = 0.02; // 手上的槍用掉深度的前 2%，永遠在最前面，不會插進牆裡
@@ -371,6 +372,10 @@ export class View {
       const col = wood ? [0.2, 0.13, 0.07] : e.b === -1 ? [0.12, 0.085, 0.05] : [0.3, 0.28, 0.25];
       add(10, col, 2.6, 0.018, 0.6);
       puff(e.b === -1 ? 4 : 3, e.b === -1 ? [0.3, 0.23, 0.16] : [0.42, 0.39, 0.35], 0.08, 0.5, 0.4, 0.9);
+    } else if (e.type === 'hit' && e.dummy) {
+      // 靶場的假人：草屑，不流血
+      add(8, [0.3, 0.22, 0.1], 2.2, 0.016, 0.6);
+      puff(2, [0.4, 0.33, 0.22], 0.07, 0.4, 0.4, 0.8);
     } else if (e.type === 'hit' && !e.me) {
       this.bleed(e);
     } else if (e.type === 'kill') this.fall(e);
@@ -666,6 +671,11 @@ export class View {
       melee: () => ['melee', plain(meleeGeo())],
       throw: () => ['throw', plain(throwGeo())],
       load: () => ['load', plain(loadGeo())],
+      thing: () => ['thing', plain(Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((cls) => {
+        const g = new Geo(4000);
+        dummyGeo(g, cls);
+        return [`dummy${cls}`, g];
+      })))],
     }[kind];
     if (!make) throw new Error(`沒有這個零件：${name}`);
     const body = kind === 'man' || kind === 'dog';
@@ -718,7 +728,8 @@ export class View {
     };
 
     // 敵人
-    for (const e of w.enemies) {
+    const folk = w.merchant ? [w.merchant] : w.enemies;
+    for (const e of folk) {
       const near = Math.hypot(e.x - eye[0], e.y - eye[2]) < v.far;
       if (near && !e.dead) animate(this.stateOf(e).anim, e, v.dt);
     }
@@ -728,7 +739,7 @@ export class View {
       this.drip(g);
     }
     this.men = [];
-    for (const e of w.enemies) {
+    for (const e of folk) {
       const dx = e.x - eye[0];
       const dy = e.y - eye[2];
       const d = Math.hypot(dx, dy);
@@ -753,7 +764,7 @@ export class View {
     this.common = { eye, eyeV: eye, far: v.far, time: this.time, noise: 1, tex: 0, floorT: 2 };
     this.bind(1, gl.TEXTURE_2D, this.noise);
     this.bind(2, gl.TEXTURE_2D, this.floor);
-    Object.assign(this.common, this.night(v, eye, B), { vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, mapSize: [w.map.w, w.map.h] });
+    Object.assign(this.common, this.night(v, eye, B), { vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, home: w.home ? 1 : 0, mapSize: [w.map.w, w.map.h] });
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.ms ?? this.scene.fb);
     gl.viewport(0, 0, W, H);
@@ -833,13 +844,13 @@ export class View {
     const pts = new Float32Array(24);
     let n = 0;
     const put = (c, k) => n < 6 && pts.set([...c, k], n++ * 4);
-    if (this.flash > 0) put(eye.map((q, i) => q + B.f[i] * 1.1 + B.r[i] * 0.15), this.sup ? 0.12 : 1);
+    if (this.flash > 0) put(eye.map((q, i) => q + B.f[i] * 1.1 + B.r[i] * 0.15), this.sup ? 0.12 : this.w.home ? 0.35 : 1); // 安全屋燈開著，火光沒那麼明顯
     (this.flashes ?? []).slice(-2).forEach((f) => f.at && put(f.at, 0.8));
     for (const b of this.booms) if (b.t < 0.35) put([b.x, 1.1, b.y], (b.white ? 16 : 9) * (1 - b.t / 0.35) ** 2);
     const near = (this.w.fires ?? []).map((f) => [Math.hypot(f.x - eye[0], f.y - eye[2]), f]).filter(([d]) => d < 45).sort((a, b) => a[0] - b[0]);
     for (const [, f] of near.slice(0, 2)) put([f.x, 0.7, f.y], (0.9 + 0.25 * Math.sin(this.time * 13 + f.x)) * Math.min(1, (f.dur - f.t) / 1.5));
     return {
-      beam: [range, cos(cone / 2 + NIGHT.soft / 2), cos(Math.max(1, cone / 2 - NIGHT.soft / 2)), 1],
+      beam: [range, cos(cone / 2 + NIGHT.soft / 2), cos(Math.max(1, cone / 2 - NIGHT.soft / 2)), this.w.home ? HOME.torch : 1],
       beamF: B.f,
       beamO: eye.map((q, i) => q + B.r[i] * 0.22 + (i === 1 ? 0.2 : 0)), // 燈在右上方一點，東西才有立體感
       pts,
@@ -984,6 +995,12 @@ export class View {
     for (const c of w.containers) {
       if (c.kind !== 'pile' || !c.items.length || !near(c.x, c.y)) continue;
       out.push({ list: [['thing.bag', facing(c.x, 0, c.y, (c.id * 2.4) % 6.28), 1, '']], sky: this.lightAt(c) });
+    }
+    // 靶場的假人：打到會晃一下
+    for (const e of w.targets ?? []) {
+      const t = w.time - (e.lastHitTime ?? -99);
+      const M = joint(facing(e.x, 0, e.y, e.angle), 0, 0, 0, t < 1.5 ? -0.13 * Math.exp(-4 * t) * Math.cos(17 * t) : 0);
+      out.push({ list: [[`thing.dummy${e.armor?.cls ?? 0}`, M, 1, '']], sky: this.lightAt(e) });
     }
     return out;
   }

@@ -26,7 +26,12 @@ export function promptText(t) {
   if (t.kind === 'door') return t.open ? 'F　關門' : 'F　開門';
   if (t.kind === 'locked') return t.key ? `F　開鎖（${ITEMS[t.key].name}）` : `鎖住了：要「${lockKeyName(t.lock)}」`;
   if (t.kind === 'generator') return t.started ? '發電機運轉中' : 'F　啟動發電機（很吵）';
-  if (t.kind === 'container') return `F　搜索 ${containerName(t.c)}`;
+  if (t.kind === 'container') return t.c.kind === 'stashbox' ? 'F　打開倉庫' : `F　搜索 ${containerName(t.c)}`;
+  if (t.kind === 'reloader') return 'F　裝彈台（用身上的火藥做子彈）';
+  if (t.kind === 'trader') return 'F　和商人交易';
+  if (t.kind === 'bench') return 'F　工作檯（修理・改造・配件・做子彈・分解・升級）';
+  if (t.kind === 'exit') return 'F　出發';
+  if (t.kind === 'read') return t.what === 'maps' ? 'F　看地圖' : 'F　看牆上的筆記（基礎知識）';
   return '';
 }
 
@@ -82,6 +87,7 @@ export class Hud {
 
   reset(w) {
     this.last = {};
+    $('range').textContent = '';
     this.feed = [];
     this.subs = [];
     this.toast = null;
@@ -89,8 +95,10 @@ export class Hud {
     this.hurtT = 0;
     this.hurtFrom = 0;
     if (!w) return;
-    this.map.setWorld(w);
-    this.exits = extractDefs(w).map((e) => {
+    for (const id of ['map', 'time', 'exits']) $(id).hidden = Boolean(w.safehouse); // 安全屋沒有時間、撤離點
+    $('cash').hidden = !w.safehouse;
+    if (!w.safehouse) this.map.setWorld(w);
+    this.exits = (w.safehouse ? [] : extractDefs(w)).map((e) => {
       const mark = make('i', 'exit', '▼');
       $('compass').append(mark);
       return { e, mark, row: make('div') };
@@ -133,7 +141,14 @@ export class Hud {
     }
   }
 
-  // v：{ yaw, fov, item 手上的, scoped 正在看狙擊鏡, target 面前的東西, quick 快捷欄 5 格, dt }
+  // 靶場：剛剛打中的假人，傷害多少（一槍好幾顆的加起來）
+  range(w) {
+    const e = (w.targets ?? []).reduce((a, b) => (!a || b.lastHitTime > a.lastHitTime ? b : a), null);
+    if (!e || w.time - e.lastHitTime > 1.6) return '';
+    return `${e.armor ? `${e.armor.cls} 級防彈衣` : '沒有防彈衣'}　傷害 ${Math.round(e.recentDmg * 10) / 10}`;
+  }
+
+  // v：{ yaw, money 有多少錢（安全屋）, fov, item 手上的, scoped 正在看狙擊鏡, target 面前的東西, quick 快捷欄 5 格, dt }
   update(w, v) {
     const p = w.player;
     this.yaw = v.yaw;
@@ -204,22 +219,10 @@ export class Hud {
       this.set('jobkind', job[2], (q) => ($('job').className = q));
     }
 
-    // 時間、撤離點、小地圖、方位
-    const left = Math.ceil(timeLeft(w));
-    this.text('time', `剩餘 ${clock(left)}`);
-    this.set('low', left <= 180, (q) => $('time').classList.toggle('low', q));
-    this.set('warn5', left <= 300, (q) => q && left > 0 && this.say('剩下 5 分鐘', 'warn', 2.5));
-    this.set('warn1', left <= 60, (q) => q && left > 0 && this.say('剩下 1 分鐘！', 'bad', 2.5));
-    if (w.tick % 15 === 0 || this.last.exits === undefined) {
-      this.last.exits = w.tick;
-      this.exits.forEach((x, i) => {
-        const q = extractInfo(w, i);
-        x.state = q.state;
-        x.row.className = q.state;
-        x.row.replaceChildren(make('b', '', q.name), make('span', '', q.text));
-      });
-    }
-    this.map.draw(w, []);
+    if (w.safehouse) {
+      this.text('cash', `${(v.money ?? 0).toLocaleString()} 元`);
+      this.text('range', this.range(w));
+    } else this.raid(w);
     this.ruler((((v.yaw * 180) / Math.PI + 90) % 360 + 360) % 360, p);
     this.text('place', placeName(w));
 
@@ -236,6 +239,25 @@ export class Hud {
     this.text('toast', this.toast?.text ?? '');
     this.set('toastkind', this.toast?.kind ?? '', (q) => ($('toast').className = q));
     this.text('hint', p.dead ? '' : promptText(v.target));
+  }
+
+  // 時間、撤離點、小地圖
+  raid(w) {
+    const left = Math.ceil(timeLeft(w));
+    this.text('time', `剩餘 ${clock(left)}`);
+    this.set('low', left <= 180, (q) => $('time').classList.toggle('low', q));
+    this.set('warn5', left <= 300, (q) => q && left > 0 && this.say('剩下 5 分鐘', 'warn', 2.5));
+    this.set('warn1', left <= 60, (q) => q && left > 0 && this.say('剩下 1 分鐘！', 'bad', 2.5));
+    if (w.tick % 15 === 0 || this.last.exits === undefined) {
+      this.last.exits = w.tick;
+      this.exits.forEach((x, i) => {
+        const q = extractInfo(w, i);
+        x.state = q.state;
+        x.row.className = q.state;
+        x.row.replaceChildren(make('b', '', q.name), make('span', '', q.text));
+      });
+    }
+    this.map.draw(w, []);
   }
 
   // 上面的方位尺：每 15 度一格，八個方向寫字；綠色、黃色的三角形是撤離點

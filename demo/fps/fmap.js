@@ -1,4 +1,5 @@
 import { F, B } from '../../src/sim/tiles.js';
+import { ENEMIES } from '../../src/data/enemies.js';
 import { Minimap } from '../../src/render/minimap.js';
 
 // 小地圖：畫法、箭頭、標記都是原版的，只換配色。顏色只留幾種，牆是黑色墨線，像手畫的地圖
@@ -43,5 +44,58 @@ export class InkMap extends Minimap {
       this.baseCtx.fillRect(i % map.w, Math.floor(i / map.w), 1, 1);
     }
     map.miniChanges.length = 0;
+  }
+}
+
+// 安全屋地圖桌的整張地圖：地名、撤離點（和原版一樣，箱子、敵人不標，只寫 Boss 在哪）
+const NAMES = {
+  house: '民宅', cabin: '小屋', hunter: '獵人小屋', warehouse: '倉庫', visitor: '遊客中心', busstop: '公車亭', station: '林場車站', freightcar: '貨車車廂', sawmill: '製材所', school: '廢棄分校',
+  shrine: '霧神祠', sanatorium: '療養院', radar: '氣象雷達站', cablecar: '流籠站', checkpoint: '檢查哨', marshhut: '沼澤破屋', marshruin: '觀測站廢墟', camp: '露營地', quarry: '採石場',
+  lumbercamp: '伐木營地', tower: '通訊塔', mine: '廢棄礦坑', bunker: '炸藥庫', graveyard: '墓園', lookout: '瞭望台', loggerhut: '伐木工寮',
+};
+export function drawForest(canvas, world) {
+  const { map } = world;
+  const S = 4;
+  canvas.width = map.w * S;
+  canvas.height = map.h * S;
+  const g = canvas.getContext('2d');
+  const base = Object.assign(document.createElement('canvas'), { width: map.w, height: map.h });
+  const b = base.getContext('2d');
+  const img = b.createImageData(map.w, map.h);
+  for (let i = 0; i < map.w * map.h; i++) img.data.set([...tileColor(map, i), 255], i * 4);
+  b.putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(base, 0, 0, canvas.width, canvas.height);
+  const used = []; // 寫過字的地方：擠在一起的往下移，還是擠就不寫
+  const text = (s, x, y, color, size, must = false) => {
+    g.font = `900 ${size}px Ink, 'Microsoft JhengHei', sans-serif`;
+    const w = g.measureText(s).width;
+    const X = Math.max(w / 2 + 6, Math.min(canvas.width - w / 2 - 6, x * S));
+    let Y = Math.max(size, Math.min(canvas.height - size, y * S));
+    const hit = () => used.some((q) => Math.abs(q[0] - X) < (q[2] + w) / 2 + 4 && Math.abs(q[1] - Y) < (q[3] + size) / 2 + 3);
+    for (let k = 0; k < 3 && hit(); k++) Y += size + 4;
+    if (hit() && !must) return;
+    used.push([X, Y, w, size]);
+    Object.assign(g, { textAlign: 'center', textBaseline: 'middle', lineJoin: 'round', lineWidth: size * 0.34, strokeStyle: '#15140f', fillStyle: color });
+    g.strokeText(s, X, Y);
+    g.fillText(s, X, Y);
+  };
+  for (const e of world.mapDef.extracts) {
+    g.beginPath();
+    g.arc(e.x * S, e.y * S, Math.max(e.radius * S, 13), 0, Math.PI * 2);
+    Object.assign(g, { fillStyle: '#7af098', strokeStyle: '#15140f', lineWidth: 5 });
+    g.fill();
+    g.stroke();
+    text(`${e.id} ${e.name}`, e.x, e.y + (e.y > map.h - 14 ? -7.5 : 7.5), '#a8f5ba', 24, true);
+  }
+  const boss = world.entities.find((e) => e.kind === 'npc' && ENEMIES[e.type]?.boss);
+  if (boss) text(`Boss ${ENEMIES[boss.type].name}`, boss.x, boss.y - 6, '#ff8a6a', 22, true);
+  for (const m of world.landmarks) text(m.name, m.x, m.y, '#bfe0ec', 20);
+  const once = new Set();
+  for (const h of [...world.buildings].sort((p, q) => q.w * q.h - p.w * p.h)) {
+    const n = NAMES[h.name];
+    if (!n || once.has(n)) continue;
+    once.add(n);
+    text(n, h.x + h.w / 2, h.y + h.h / 2, '#fff6da', 20);
   }
 }

@@ -12,16 +12,24 @@ import { files as artFiles, uiFiles } from '../demo/fps/fassets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 搜打撤（霧嵐林場）用不到的模組：函式換成「叫到就報錯」的空函式（tests/fpsdemo.test.mjs 會玩一局，確定真的沒有叫到），數值照抄
-const UNUSED = /^src\/(sim\/(train\w+|zombies|heist|overtime|copspecial|sentry|mapgen_(mine|city|asylum|train|heist))|data\/(train\w*|heist|overtime|asylum|raid_city|raid_mine|specials))\.js$/;
+const UNUSED = /^src\/(sim\/(train\w+|zombies|heist|overtime|copspecial|sentry|mapgen_(mine|city|asylum|train|heist))|data\/(train\w*|heist|overtime|asylum|raid_city|raid_mine|specials)|ui\/(reader|heistprep|traindepot))\.js$/;
 export const isStub = (f) => UNUSED.test(f);
 export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman']; // 霧嵐林場的敵人
 const pick = (o) => Object.fromEntries(FOES.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 const IMPORT = /import\s*(?:\{([^}]*)\}\s*from\s*)?['"](\.[^'"]+)['"]/g;
 const HEAD = '// 網頁版用的（tools/webdemo.mjs 做的）\n';
+// 拿掉一段程式。找不到就停下來（原版改過了，要回來看這裡）
+const drop = (text, ...parts) => parts.reduce((s, re) => {
+  if (!re.test(s)) throw new Error(`網頁版要拿掉的這一段找不到：${re}`);
+  return s.replace(re, '');
+}, text);
 // 只留一部分的檔案
 const CUT = {
   'src/data/enemies.js': () => `${HEAD}export const ENEMIES = ${JSON.stringify(pick(ENEMIES))};\n`,
   'src/data/voices.js': () => `${HEAD}export const LINES = ${JSON.stringify(LINES)};\nexport const LINE_KEYS = Object.keys(LINES);\nexport const BY_TYPE = ${JSON.stringify(pick(BY_TYPE))};\nexport ${linesOf}\nexport ${lineText}\n`,
+  'src/ui/testpanel.js': () => `${HEAD}export class TestPanel {}\n`,
+  // 存檔：搶劫、火車的不帶
+  'src/sim/profile.js': (raw) => drop(raw, /^import .*data\/(heist|trainmeta)\.js';$/m, /^import .*data\/(heist|trainmeta)\.js';$/m, /^ +heist: cleanHeistSave\(null\).*$/m, /^ +train: cleanTrainSave\(null\).*$/m, /^ +heist: cleanHeistSave\(r\.heist\).*$/m, /^ +train: cleanTrainSave\(r\.train\).*$/m, /^export function cleanTrainSave[\s\S]*?^}$/m),
 };
 // 註解不放上網頁（程式碼照舊）
 const plain = (text) => text.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm, '').replace(/\n{2,}/g, '\n');
@@ -69,7 +77,7 @@ export async function collect() {
       return `export const ${n} = ${text};\n`;
     }).join(''));
   }
-  for (const f of ['demo/fps.css', 'demo/fps/bag.css']) files.set(f, fs.readFileSync(path.join(ROOT, f), 'utf8'));
+  for (const f of ['demo/fps.css', 'demo/fps/bag.css', 'demo/fps/shop.css']) files.set(f, fs.readFileSync(path.join(ROOT, f), 'utf8'));
   const packs = packSounds();
   files.set('demo/fps/fpack.js', `${HEAD}export const PACK = ${JSON.stringify(packs.map(({ file, items }) => ({ file, items })))};\n`);
   for (const p of packs) files.set(`assets/fps-audio/${p.file}.mp3`, Buffer.concat(p.parts));

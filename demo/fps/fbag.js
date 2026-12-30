@@ -4,20 +4,21 @@ import { ITEMS, RARITY, CALIBER_NAME, CATEGORY_NAME, headshotMult } from '../../
 import { attList } from '../../src/data/attachments.js';
 import { weaponStats } from '../../src/sim/stats.js';
 import { capacity, secureSlots } from '../../src/sim/inventory.js';
+import { usedSlots } from '../../src/sim/stash.js';
 import { containerName } from '../../src/sim/containers.js';
 import { GUNPLAY } from './fdata.js';
 import { hasPic, pic } from './ficons.js';
 
 const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 // 圖用 ficons.js 的，原版的像素圖用不到：先給一張空白的
-const BLANK = new Proxy({}, { get: () => 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==' });
+export const BLANK = new Proxy({}, { get: () => 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==' });
 // 空的裝備格：淡淡的影子，看得出來是放什麼的
 const GHOST = { w0: 'rifle_ar', w1: 'pistol_service', melee: 'melee_knife', armor: 'armor_military', helmet: 'helmet_military', backpack: 'bag_military' };
 // 箱子裡面是什麼做的（bag.css 的底圖）
-const INSIDE = { crate: 'wood', cabinet: 'wood', stash: 'wood', corpse: 'cloth', pile: 'dirt', medbox: 'metal', gunbox: 'green', safe: 'metal' };
+const INSIDE = { stashbox: 'wood', crate: 'wood', cabinet: 'wood', stash: 'wood', corpse: 'cloth', pile: 'dirt', medbox: 'metal', gunbox: 'green', safe: 'metal' };
 export const insideOf = (kind) => INSIDE[kind] ?? 'cloth';
 
-// 原版的說明有幾句在第一人稱不對：爆頭率（這裡瞄到頭就算）、子彈速度和散佈（fdata.js 的 GUNPLAY 改過）、按鍵、還沒做的安全屋
+// 原版的說明有幾句在第一人稱不對：爆頭率（這裡瞄到頭就算）、子彈速度和散佈（fdata.js 的 GUNPLAY 改過）、按鍵
 export function notes(it) {
   const d = ITEMS[it.id];
   const w = d.cat === 'weapon' ? weaponStats(it) : null;
@@ -29,8 +30,7 @@ export function notes(it) {
       .replace(/子彈速度 [\d.]+/, () => `子彈速度 ${Math.round(d.speed * GUNPLAY.speedMul)} 公尺/秒`)
       .replace(/^散佈 .*?）/, () => `散佈 ${(w.spread * (k ?? GUNPLAY.hip)).toFixed(1)}°（瞄準 ${(w.aimSpread * (k ?? GUNPLAY.aim)).toFixed(1)}°）`)
       .replace(/^F 丟出去/, 'B 丟出去')
-      .replace('面向門按 E', '面向門按 F')
-      .replace('到安全屋工作檯的「配件」分頁裝上（要先蓋配件台）', '要在安全屋的工作檯裝上（安全屋還沒做好）'),
+      .replace('面向門按 E', '面向門按 F'),
   );
 }
 // 一行說明拆成一格一格：「傷害 28　射速 600 發/分」→ [['傷害', '28'], ['射速', '600 發/分']]，拆不開的整句留著 [null, 句子]
@@ -40,10 +40,38 @@ export function rowsOf(line) {
   return out.some(([k]) => k) ? out : [[null, line]];
 }
 // 操作提示：[按鍵, 做什麼]
-export function helpOf(looting) {
+export function helpOf(looting, safe = false) {
+  if (safe) return looting
+    ? [['左鍵', '從倉庫拿走'], ['右鍵', '背包的放進倉庫'], ['Shift＋左鍵', '放進安全包'], ['Ctrl＋左鍵', '拿一半、槍退彈'], ['拖曳', '移動'], ['F／Tab／Esc', '關閉']]
+    : [['左鍵', '使用、裝備'], ['右鍵', '放進倉庫'], ['Shift＋左鍵', '放進、拿出安全包'], ['Ctrl＋左鍵', '切一半、槍退彈'], ['拖曳', '移動，拖到外面放進倉庫'], ['F／Tab／Esc', '關閉']];
   return looting
     ? [['左鍵', '拿走'], ['Shift＋左鍵', '放進安全包'], ['Ctrl＋左鍵', '拿一半、槍退彈'], ['右鍵', '背包的放進箱子'], ['拖曳', '移動'], ['F／Tab／Esc', '關閉']]
     : [['左鍵', '使用、裝備'], ['右鍵', '丟在地上'], ['Shift＋左鍵', '放進、拿出安全包'], ['Ctrl＋左鍵', '切一半、槍退彈'], ['拖曳', '移動，拖到外面丟掉'], ['F／Tab／Esc', '關閉']];
+}
+
+// 物品說明（背包、商人、工作檯共用）：上面大圖，數字一格一格排好。more：最後面再加的
+export function fillTip(tip, it, more = []) {
+  const d = ITEMS[it.id];
+  const head = make('div', 't-head');
+  const photo = pic(it.id, '', d.cat === 'weapon' && hasPic(it.id, 'guns') ? 'guns' : 'items');
+  const name = make('div', 't-name', d.name);
+  head.append(...(photo ? [photo] : []), name, make('div', 't-sub', `${RARITY[d.rarity].name}・${CATEGORY_NAME[d.cat]}`));
+  const stats = make('div', 't-stats');
+  for (const [k, v] of notes(it).flatMap(rowsOf)) {
+    if (k) stats.append(make('span', '', k), make('b', '', v));
+    else stats.append(make('p', /^[✦◆]/.test(v) ? 'mark' : '', v));
+  }
+  tip.className = `tooltip r-${d.rarity}`;
+  tip.replaceChildren(head, stats, make('div', 't-desc', d.desc), ...more);
+  tip.hidden = false;
+}
+// 放在滑鼠旁邊，不超出畫面
+export function placeTip(tip, root, e) {
+  const r = root.getBoundingClientRect();
+  const x = e.clientX - r.left + 18;
+  const y = e.clientY - r.top + 14;
+  tip.style.left = `${x + tip.offsetWidth + 6 > r.width ? Math.max(4, x - tip.offsetWidth - 36) : x}px`;
+  tip.style.top = `${Math.max(4, Math.min(y, r.height - tip.offsetHeight - 6))}px`;
 }
 
 export class Bag extends InventoryUI {
@@ -78,6 +106,7 @@ export class Bag extends InventoryUI {
   }
 
   render(p, c) {
+    this.safe = Boolean(this.world?.safehouse);
     super.render(p, c);
     const E = this.el;
     for (const box of E.equip.children) this.dress(box, p);
@@ -89,13 +118,13 @@ export class Bag extends InventoryUI {
     E.side.hidden = !c;
     if (c) {
       const busy = c.revealed < c.items.length;
-      E.otherTitle.replaceChildren(containerName(c), ' ', make('span', 'cap', busy ? `搜索中 ${c.revealed} / ${c.items.length}` : c.items.length ? `${c.items.length} 件` : '空的'));
+      E.otherTitle.replaceChildren(containerName(c), ' ', make('span', 'cap', busy ? `搜索中 ${c.revealed} / ${c.items.length}` : c.kind === 'stashbox' ? `${usedSlots(c.items)} / ${c.capacity} 格　子彈、貴重品、醫療品不佔格` : c.items.length ? `${c.items.length} 件` : '空的'));
       E.other.dataset.inside = insideOf(c.kind);
       const [id, n] = this.found;
       if (id === c.id && c.revealed > n) E.lootGrid.children[c.revealed - 1]?.classList.add('fresh');
       this.found = [c.id, c.revealed];
     } else this.found = [null, 0];
-    E.help.replaceChildren(...helpOf(Boolean(c)).map(([k, s]) => {
+    E.help.replaceChildren(...helpOf(Boolean(c), this.safe).map(([k, s]) => {
       const q = make('span');
       q.append(make('kbd', '', k), s);
       return q;
@@ -147,29 +176,12 @@ export class Bag extends InventoryUI {
     g.querySelector('img').replaceWith(pic(id, '', gun ? 'guns' : 'items') ?? '');
   }
 
-  // 說明：上面大圖，數字一格一格排好
   onHover(e) {
     super.onHover(e);
     const tip = this.el.tip;
     const it = tip.hidden ? null : this.itemAt(e.target);
     if (!it) return;
-    const d = ITEMS[it.id];
-    const subs = [...tip.querySelectorAll('.t-sub')].slice(1); // 原版的提示（安全包、退彈、快捷欄）
-    const head = make('div', 't-head');
-    const photo = pic(it.id, '', d.cat === 'weapon' && hasPic(it.id, 'guns') ? 'guns' : 'items');
-    const name = make('div', 't-name', d.name);
-    head.append(...(photo ? [photo] : []), name, make('div', 't-sub', `${RARITY[d.rarity].name}・${CATEGORY_NAME[d.cat]}`));
-    const stats = make('div', 't-stats');
-    for (const [k, v] of notes(it).flatMap(rowsOf)) {
-      if (k) stats.append(make('span', '', k), make('b', '', v));
-      else stats.append(make('p', /^[✦◆]/.test(v) ? 'mark' : '', v));
-    }
-    tip.className = `tooltip r-${d.rarity}`;
-    tip.replaceChildren(head, stats, make('div', 't-desc', d.desc), ...subs);
-    const r = this.root.getBoundingClientRect();
-    const x = e.clientX - r.left + 18;
-    const y = e.clientY - r.top + 14;
-    tip.style.left = `${x + tip.offsetWidth + 6 > r.width ? Math.max(4, x - tip.offsetWidth - 36) : x}px`;
-    tip.style.top = `${Math.max(4, Math.min(y, r.height - tip.offsetHeight - 6))}px`;
+    fillTip(tip, it, [...tip.querySelectorAll('.t-sub')].slice(1)); // 後面放原版的提示（安全包、退彈、快捷欄）
+    placeTip(tip, this.root, e);
   }
 }

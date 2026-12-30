@@ -9,6 +9,7 @@ export const LOOK = {
   skyUp: [0.03, 0.039, 0.056], // 天光（往上的面）
   skyDown: [0.0135, 0.0155, 0.0185], // 其他面
   room: [0.005, 0.005, 0.0055], // 室內最暗的地方還剩多少
+  home: [0.8, 0.68, 0.48], // 安全屋的燈（最亮的地方）
   zenith: [0.007, 0.011, 0.02], // 天空三層：最上面
   horizon: [0.0135, 0.0185, 0.0275], // 最下面
   cloud: [0.0045, 0.0062, 0.0098],
@@ -37,8 +38,8 @@ const sl = Math.hypot(...LOOK.sun);
 export const SUN = LOOK.sun.map((v) => v / sl);
 
 const COMMON = `
-${VEC('SUN', SUN)}${VEC('MOON', LOOK.moon)}${VEC('SKYUP', LOOK.skyUp)}${VEC('SKYDN', LOOK.skyDown)}${VEC('ROOM', LOOK.room)}${VEC('ZEN', LOOK.zenith)}${VEC('HOR', LOOK.horizon)}${VEC('CLOUD', LOOK.cloud)}${VEC('HAZE', LOOK.haze)}${VEC('LAMP', LOOK.lamp)}${VEC('FLASH', LOOK.flash)}
-uniform vec3 eye; uniform float far; uniform float time; uniform sampler2D noise;
+${VEC('SUN', SUN)}${VEC('MOON', LOOK.moon)}${VEC('SKYUP', LOOK.skyUp)}${VEC('SKYDN', LOOK.skyDown)}${VEC('ROOM', LOOK.room)}${VEC('HOMEC', LOOK.home)}${VEC('ZEN', LOOK.zenith)}${VEC('HOR', LOOK.horizon)}${VEC('CLOUD', LOOK.cloud)}${VEC('HAZE', LOOK.haze)}${VEC('LAMP', LOOK.lamp)}${VEC('FLASH', LOOK.flash)}
+uniform vec3 eye; uniform float home; uniform float far; uniform float time; uniform sampler2D noise;
 uniform vec4 beam; uniform vec3 beamF; uniform vec3 beamO; uniform vec4 pts[6]; // beam：照多遠、角度裡外的 cos、多亮；beamO：燈在哪裡；pts：槍口火光、火、爆炸
 vec3 gP; // 正在算的這一點
 // 自己的燈，和原版的視野一樣：近的全亮、六成遠還有九成、最遠剩一半多，再過去很快就黑
@@ -49,7 +50,7 @@ vec3 glow(vec3 N,float flat1){ // 火光、爆炸：也只分兩階。flat1：�
   for(int i=0;i<6;i++){ if(pts[i].w<=0.0) continue; vec3 v=pts[i].xyz-gP; float d2=dot(v,v); c+=FLASH*pts[i].w*max(flat1,mix(0.3,1.0,smoothstep(0.1,0.16,dot(N,v)*inversesqrt(d2+1e-4))))/(1.0+d2*0.3); }
   return c; }
 vec3 lights(vec3 N){ float k=smoothstep(0.30,0.34,dot(N,normalize(beamO-gP))); return LAMP*lamp(gP)*mix(${n2(INK.shade)},1.0,k)+glow(N,0.0); }
-vec3 ambient(vec3 N,float sky){ return (mix(SKYDN,SKYUP,step(0.3,N.y))+MOON*step(0.25,dot(N,SUN)))*sky*sky+ROOM; }
+vec3 ambient(vec3 N,float sky){ return (mix(SKYDN,SKYUP,step(0.3,N.y))+MOON*step(0.25,dot(N,SUN)))*sky*sky+ROOM+HOMEC*home*sky*sky*(N.y>0.4?1.0:N.y<-0.4?0.5:dot(N,SUN)>0.15?0.8:0.6); }
 vec3 fog(vec3 col,vec3 p){ float t=distance(p,eye)/far; float low=exp(-max(0.0,(eye.y+p.y)*0.5)*0.12); return mix(col,HAZE,1.0-exp(-pow(t*1.55,1.7)*mix(0.7,1.0,low))); }
 float lum(vec3 c){ return dot(c,vec3(0.3,0.59,0.11)); }
 // 材質變成平塗：拿整張的平均色，照片裡特別暗、特別亮的地方各算一階

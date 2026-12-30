@@ -2,7 +2,8 @@
 // 一塊有三個部分：ground 戶外的地面、solid 房子和家具、props 重複的東西（樹、草、石頭……只記位置）
 import { B, F, isStructure } from '../../src/sim/tiles.js';
 import { hash2 } from '../../src/sim/rng.js';
-import { SOLIDS, WALL_H, DOOR_H } from './fdata.js';
+import { SOLIDS, WALL_H, DOOR_H, HOME } from './fdata.js';
+import { furnish, homeBlock } from './fhome.js';
 import { ROOF_TOP } from './fray.js';
 import { Geo, WHITE, ring } from './fshape.js';
 import { PROP } from './fplants.js';
@@ -39,6 +40,7 @@ export function groundMap(map) {
 // 室內每一格有多亮（看得到多少天空）：從門、窗、缺口往裡面越來越暗
 export function lightField(w) {
   const { map, roof } = w;
+  if (w.home) return homeLight(w);
   const L = new Float32Array(map.w * map.h).fill(1);
   let q = [];
   const inside = (i) => roof[i] === 1 && !isStructure(map.block[i]);
@@ -66,6 +68,26 @@ export function lightField(w) {
   return L;
 }
 
+// 安全屋：天花板的燈照的，離燈越遠越暗；關著的門、牆擋住
+function homeLight(w) {
+  const { map, home } = w;
+  const L = new Float32Array(map.w * map.h).fill(HOME.dark);
+  let q = HOME.lamps.map(([x, y]) => Math.floor(y + home.y) * map.w + Math.floor(x + home.x));
+  for (const i of q) L[i] = 1;
+  while (q.length) {
+    const next = [];
+    for (const i of q) for (const j of [i - 1, i + 1, i - map.w, i + map.w]) {
+      const v = L[i] - HOME.fade;
+      const b = map.block[j];
+      if (!w.roof[j] || (isStructure(b) && b !== B.DOOR_OPEN) || L[j] >= v) continue;
+      L[j] = v;
+      next.push(j);
+    }
+    q = next;
+  }
+  return L;
+}
+
 // 屋頂每個角離邊邊幾格 → 斜屋頂的高度
 function roofHeight(w, x, y) {
   const { map, roof } = w;
@@ -81,6 +103,7 @@ const PITCH = 0.42;
 export function houseStyles(w) {
   const { map, roof } = w;
   const style = new Uint8Array(map.w * map.h);
+  if (w.home) return style.fill(2);
   for (let s = 0; s < roof.length; s++) {
     if (!roof[s] || style[s]) continue;
     const q = [s];
@@ -109,7 +132,7 @@ export function alongX(map, x, y) {
   return isStructure(map.getBlock(x - 1, y)) || isStructure(map.getBlock(x + 1, y)) ? !(isStructure(map.getBlock(x, y - 1)) && isStructure(map.getBlock(x, y + 1))) : false;
 }
 
-const FULL = new Set([B.WALL, B.WINDOW, B.LOCKED, B.CAVE]);
+const FULL = new Set([B.WALL, B.WINDOW, B.LOCKED, B.CAVE, B.BOARD, B.EXIT]);
 const covers = (id, z0, z1) => FULL.has(id) && SOLIDS[id].parts.some((p) => p[0] <= z0 && p[1] >= z1);
 
 export function buildChunk(w, cx, cy) {
@@ -153,6 +176,7 @@ export function buildChunk(w, cx, cy) {
 
   for (let y = cy * CHUNK; y < (cy + 1) * CHUNK; y++) {
     for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) {
+      if (w.home && !(roofed(x, y))) continue; // 安全屋沒有窗戶，外面不用畫
       if (oob(map, x, y)) {
         flat(ground, x, y, 0, 0, WHITE, false);
         // 地圖外面：越靠近邊界越密的樹林
@@ -172,10 +196,13 @@ export function buildChunk(w, cx, cy) {
         if (f === F.RAIL) rail(g, map, x, y);
         if (id === B.NONE && !roofed(x, y)) weeds(put, map, x, y, f);
       }
-      if (roofed(x, y)) roofTile(g, w, x, y, inside(x, y) ? () => flat(g, x, y, WALL_H, 'plank', [0.75, 0.7, 0.66], true, true) : null);
+      if (w.home) {
+        if (indoor) flat(g, x, y, WALL_H, 'plank', [0.75, 0.7, 0.66], true, true);
+      } else if (roofed(x, y)) roofTile(g, w, x, y, inside(x, y) ? () => flat(g, x, y, WALL_H, 'plank', [0.75, 0.7, 0.66], true, true) : null);
       if (id !== B.NONE) blockMesh(g, put, w, x, y, id, inside);
     }
   }
+  if (w.home) furnish(g, w, (x, y) => Math.floor(x / CHUNK) === cx && Math.floor(y / CHUNK) === cy);
   return { solid: g, ground, props };
 }
 
@@ -449,6 +476,7 @@ function blockMesh(g, put, w, x, y, id, inside) {
       return;
     }
     default: {
+      if (homeBlock(g, id, x, y, lit, box, wall)) return;
       const s = SOLIDS[id];
       if (!s) return;
       g.set('plank', WHITE, lit);

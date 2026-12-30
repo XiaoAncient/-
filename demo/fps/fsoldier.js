@@ -18,12 +18,13 @@ const OUTFITS = [
   { coat: ['cloth', [0.36, 0.39, 0.32]], pants: ['cloth', [0.25, 0.26, 0.23]], skin: [0.54, 1.3, 1.4], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.12, 0.12, 0.09], torn: true, noBand: true }, // 霧屍：灰綠色的皮膚、破爛的衣服
   { coat: ['cloth', [0.42, 0.36, 0.28]], pants: ['cloth', [0.22, 0.25, 0.28]], skin: [0.6, 1.24, 1.3], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.2, 0.18, 0.14], torn: true, noBand: true },
   { coat: ['skin', [0.56, 1.24, 1.9]], pants: ['skin', [0.48, 1.06, 1.62]], skin: [0.56, 1.24, 1.9], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.7, 0.75, 0.72], bare: true, noBand: true }, // 霧中人：灰白色、很高、手很長、有爪子
+  { coat: ['cloth', [0.54, 0.42, 0.24]], pants: ['cloth', [0.3, 0.26, 0.2]], vest: [0.36, 0.28, 0.18], apron: [0.36, 0.28, 0.19], head: 'hair', hat: [0.42, 0.33, 0.2], hair: [0.95, 0.9, 0.82], noBand: true }, // 商人：白頭髮、圍裙
 ];
-const WHO = { scav: [0, 1, 2, 3, 4], merc: [5, 6], boss: [7], sniper: [8], zombie: [9, 10], mistman: [11] };
+const WHO = { scav: [0, 1, 2, 3, 4], merc: [5, 6], boss: [7], sniper: [8], zombie: [9, 10], mistman: [11], merchant: [12] };
 // 這個敵人穿第幾套
 export const outfitOf = (e) => (WHO[e.type] ?? WHO.scav)[e.id % (WHO[e.type] ?? WHO.scav).length];
 // 頭上有沒有會飛掉的帽子
-export const hasHat = (e) => !['dead', 'mask', 'hood'].includes(OUTFITS[outfitOf(e)].head);
+export const hasHat = (e) => !['dead', 'mask', 'hood', 'hair'].includes(OUTFITS[outfitOf(e)].head);
 export const BAND = [1.5, 0.1, 0.07];
 
 const wave = (t, a, b) => 1 + 0.03 * Math.sin(t * a) + 0.022 * Math.sin(t * b + 1);
@@ -117,6 +118,16 @@ function torso(o, back) {
   // 腰帶、包包
   g.set('leather', [0.2, 0.19, 0.17]);
   g.loft([[0.0, 0.171], [0.004, 0.176], [0.044, 0.176], [0.048, 0.171]].map(([y, r]) => flatRing(0, y, 0, r, r * 0.735, 2.5, 20)));
+  if (o.apron) {
+    // 圍裙：前面一片、口袋、繞過脖子和腰的帶子
+    g.set('cloth', o.apron);
+    g.loft([[-0.12, 0.13], [0.05, 0.15], [0.3, 0.135], [0.45, 0.1]].map(([y, a]) => [[-a, y, 0.1], [-a * 0.6, y, 0.142], [a * 0.6, y, 0.142], [a, y, 0.1], [a * 0.6, y, 0.128], [-a * 0.6, y, 0.128]]));
+    pouch(g, -0.075, 0.05, 0.138, 0.075, 0.17, 0.158, o.apron.map((c) => c * 0.9));
+    g.set('leather', [0.24, 0.2, 0.15]);
+    g.loft([[0.09, 0.169], [0.1, 0.174], [0.12, 0.174], [0.13, 0.169]].map(([y, r]) => flatRing(0, y, 0, r, r * 0.8, 2.5, 20)));
+    for (const s of [-1, 1]) g.box(s * 0.085 - 0.01, 0.44, 0.1, s * 0.085 + 0.01, 0.585, 0.132, 0.003);
+    return g;
+  }
   // 防彈背心：前後兩片、肩帶、側腰帶
   const v = o.vest;
   g.set('cloth', v);
@@ -196,7 +207,7 @@ function head(o) {
   const face = [[-0.13, 0.034, 0.045, 0.03], [-0.112, 0.056, 0.07, 0.026], [-0.075, 0.074, 0.088, 0.016], [-0.03, 0.084, 0.1, 0.008], [0.03, 0.087, 0.104, 0.0], [0.08, 0.082, 0.1, -0.006], [0.12, 0.058, 0.074, -0.01], [0.138, 0.02, 0.028, -0.01]];
   if (o.head === 'mask' || o.head === 'hood') return hooded(o);
   const dead = o.head === 'dead';
-  const mask = !dead && o.head !== 'boonie';
+  const mask = !dead && o.head !== 'boonie' && o.head !== 'hair';
   const skin = o.skin ?? [1.05, 1, 0.98];
   g.set('skin', skin);
   g.loft(face.map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.25, 18)));
@@ -241,11 +252,12 @@ function head(o) {
     g.loft([[-0.17, 0.062, 0.062, -0.012], [-0.135, 0.058, 0.066, 0.006], [-0.115, 0.064, 0.08, 0.02], [-0.075, 0.08, 0.097, 0.016], [-0.04, 0.0875, 0.107, 0.011], [-0.022, 0.0885, 0.111, 0.007], [-0.018, 0.086, 0.104, 0.007]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.2, 18)), { cap: false });
   } else {
     // 鬍子
-    g.set('cloth', [0.2, 0.14, 0.1]);
+    g.set('cloth', o.head === 'hair' ? o.hair : [0.2, 0.14, 0.1]);
     g.loft([[-0.135, 0.035, 0.05, 0.03], [-0.115, 0.061, 0.077, 0.027], [-0.078, 0.078, 0.094, 0.0165], [-0.056, 0.083, 0.1, 0.012]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.2, 16)));
     g.set('skin', [0.8, 0.52, 0.48]);
     g.box(-0.02, -0.075, 0.1, 0.02, -0.066, 0.114, 0.003);
   }
+  if (o.head === 'hair') return [g, new Geo(1)];
   const face0 = g;
   g = new Geo(4000);
   if (o.head === 'helmet') {

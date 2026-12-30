@@ -649,8 +649,20 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
       assert.deepEqual(y, x);
       for (const t of ['shot', 'reload', 'hit', 'say', 'step']) assert.ok(x.log.includes(t), t);
     }
+    // 安全屋、存檔也用同一份程式玩一輪
+    const camp = await import(pathToFileURL(path.join(out, 'demo/fps/fcamp.js')));
+    const p = camp.load(null);
+    const home = web.createSafe(p, 3);
+    assert.ok(home.safehouse && home.targets.length === 7);
+    for (let i = 0; i < 120; i++) web.step(home, { ...emptyCmd(), fwd: 1, yaw: i / 20, use: i % 20 === 0 });
+    const w = web.createWorld(camp.depart(p), { loadout: p.loadout, upgrades: p.upgrades });
+    web.step(w, emptyCmd());
+    w.player.result = { extracted: true };
+    camp.settle(p, w);
+    assert.equal(camp.load(JSON.parse(JSON.stringify(p))).stats.extracts, 1);
+    assert.ok(!('train' in p) && !('heist' in p));
     // 網頁裡不能有從最上層開始的路徑（放到網頁上會找不到）
-    for (const f of ['index.html', 'demo/fps.css', 'demo/fps/faudio.js']) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /(url\(|src="|href="|fetch\(['"`])\//, f);
+    for (const f of ['index.html', 'demo/fps.css', 'demo/fps/shop.css', 'demo/fps/faudio.js']) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /(url\(|src="|href="|fetch\(['"`])\//, f);
     for (const m of fs.readFileSync(path.join(out, 'index.html'), 'utf8').matchAll(/(?:src|href)="(?!data:|https:)([^"]+)"/g)) assert.ok(fs.existsSync(path.join(out, m[1])), m[1]);
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
@@ -1471,7 +1483,7 @@ test('第一人稱的背包：說明的數字和第一人稱的規則一樣，�
   assert.ok(notes(p.weapons[0]).join('\n').includes(`散佈 ${deg(0)}°（瞄準 ${deg(1)}°）`));
   for (const id of SHEET.items.ids) {
     const lines = notes(makeItem(w, id));
-    assert.doesNotMatch(lines.join('\n'), /爆頭率|按 E|F 丟|配件台|undefined|NaN/, id);
+    assert.doesNotMatch(lines.join('\n'), /爆頭率|按 E|F 丟|還沒做|undefined|NaN/, id);
     for (const s of lines) assert.equal(rowsOf(s).map(([k, v]) => (k ? `${k} ${v}` : v)).join('　'), s, '拆開來一個字都不少');
   }
   assert.deepEqual(rowsOf('傷害 28　射速 450 發/分（全自動）'), [['傷害', '28'], ['射速', '450 發/分（全自動）']]);
