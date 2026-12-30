@@ -1,0 +1,342 @@
+/* 背包介面（src/ui/inventory.js）的樣子：從遊戲本體的 style.css 拿過來的，只留背包用得到的 */
+.r-common { border-color: #5d5d5d; }
+.r-uncommon { border-color: #5fae4f; }
+.r-rare { border-color: #4a8fd6; }
+.r-epic { border-color: #a45bd6; }
+.r-legendary { border-color: #e0a53a; box-shadow: inset 0 0 0.5em rgba(224, 165, 58, 0.45); }
+
+
+#inv {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: max(11px, calc(var(--s) * 5px));
+  text-shadow: 0 1px 0 #000;
+}
+
+.inv-panel {
+  display: flex;
+  gap: 1.4em;
+  padding: 0.9em 1.1em;
+  background: rgba(10, 10, 9, 0.93);
+  border: 1px solid #3a352c;
+  pointer-events: auto;
+}
+
+.inv-panel h3 {
+  margin: 0 0 0.45em;
+  font-size: 0.9em;
+  font-weight: normal;
+  letter-spacing: 0.1em;
+  color: #cfc6b0;
+}
+
+.inv-panel .cap {
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+
+.equip {
+  display: flex;
+  gap: 0.4em;
+  margin-bottom: 0.9em;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2em;
+}
+
+.slot-label {
+  font-size: 0.7em;
+  opacity: 0.7;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(6, 2.6em);
+  gap: 0.3em;
+}
+
+.cell {
+  position: relative;
+  box-sizing: border-box;
+  width: 2.6em;
+  height: 2.6em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(40, 38, 32, 0.85);
+  border: 1px solid #2a2720;
+  cursor: pointer;
+}
+
+.cell:hover {
+  background: rgba(70, 62, 44, 0.9);
+}
+
+.cell img {
+  width: 2em;
+  height: 2em;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.cell .n {
+  position: absolute;
+  right: 0.2em;
+  bottom: 0;
+  font-size: 0.72em;
+}
+
+.cell .aff {
+  position: absolute;
+  left: 0.15em;
+  top: 0;
+  font-size: 0.6em;
+  color: #e0b040;
+  line-height: 1;
+}
+
+.cell.empty,
+.cell.hidden-item {
+  cursor: default;
+}
+
+.cell.empty {
+  opacity: 0.45;
+}
+
+.cell.free-slot {
+  border-style: dashed;
+}
+
+.cell.empty:hover {
+  background: rgba(40, 38, 32, 0.85);
+}
+
+.cell .q {
+  opacity: 0.5;
+}
+
+.cell .prog {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 0;
+  height: 0.2em;
+  background: #e8c84a;
+}
+
+.cell .dur {
+  position: absolute;
+  left: 0.25em;
+  right: 0.25em;
+  top: 0.2em;
+  height: 0.15em;
+  background: #1a1a18;
+}
+
+.cell .dur > i {
+  display: block;
+  height: 100%;
+  background: #b9a46a;
+}
+
+.cell.using {
+  outline: 1px solid #e8c84a;
+}
+
+.take-all {
+  margin-top: 0.7em;
+  padding: 0.35em 1em;
+  font: inherit;
+  color: #d6cfbf;
+  background: rgba(20, 20, 18, 0.8);
+  border: 1px solid #4a4436;
+  cursor: pointer;
+}
+
+.take-all:hover {
+  border-color: #a08e60;
+}
+
+.take-all:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.inv-help {
+  margin-top: 0.5em;
+  font-size: 0.75em;
+  opacity: 0.6;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 5;
+  max-width: 19em;
+  padding: 0.5em 0.7em;
+  font-size: 0.8em;
+  line-height: 1.55;
+  background: rgba(8, 8, 7, 0.96);
+  border: 1px solid #4a4436;
+  pointer-events: none;
+}
+
+.tooltip .t-name {
+  font-size: 1.1em;
+}
+
+.tooltip .t-sub {
+  opacity: 0.6;
+}
+
+.tooltip .t-desc {
+  margin-top: 0.3em;
+  opacity: 0.7;
+}
+
+.sec-grid .cell {
+  border-color: #6a5a2a;
+  background: rgba(80, 66, 20, 0.35);
+}
+
+.sec-note {
+  font-size: 0.75em;
+  color: #c8b46a;
+  letter-spacing: 0;
+}
+
+.cell.drag-ghost {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  opacity: 0.85;
+  box-shadow: 0 0.2em 0.6em rgba(0, 0, 0, 0.6);
+}
+
+#inv.dragging,
+#inv.dragging .cell {
+  cursor: grabbing;
+}
+
+#inv.dragging .cell:hover {
+  background: rgba(40, 38, 32, 0.85);
+}
+
+.cell.drag-src {
+  opacity: 0.35;
+}
+
+.grid.drop-ok,
+.slot.drop-ok > .cell,
+.loot-part.drop-ok {
+  outline: 1px dashed rgba(200, 180, 106, 0.55);
+  outline-offset: 2px;
+}
+
+.grid.drop-hover,
+.slot.drop-hover > .cell,
+.loot-part.drop-hover {
+  outline: 2px solid #c8b46a;
+  outline-offset: 2px;
+  background-color: rgba(200, 180, 106, 0.08);
+}
+
+.inv-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9em;
+}
+
+.quick-row {
+  margin-top: auto;
+}
+
+.quick-grid .cell {
+  border-color: #3f5a3a;
+}
+
+.cell .q-key {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  font-size: 0.65em;
+  color: #9fd08f;
+}
+
+.cell.q-sel {
+  outline: 2px solid #e8c84a;
+  outline-offset: -2px;
+}
+
+.cell.q-cur {
+  outline: 2px solid #8ad4a0;
+  outline-offset: -2px;
+}
+
+.quick-pick {
+  margin-top: 0.5em;
+}
+
+.quick-pick .qp-note {
+  display: block;
+  margin-bottom: 0.3em;
+}
+
+.quick-pick .qp-grid {
+  margin-bottom: 0.4em;
+}
+
+.cell.q-none img {
+  opacity: 0.3;
+}
+
+.sort-btn {
+  margin-left: 0.4em;
+  padding: 0.05em 0.6em;
+  font: inherit;
+  font-size: 0.8em;
+  color: #d6cfbf;
+  background: rgba(20, 20, 18, 0.8);
+  border: 1px solid #4a4436;
+  cursor: pointer;
+}
+
+.sort-btn:hover {
+  border-color: #a08e60;
+}
+
+.cell.insured::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 5px;
+  height: 5px;
+  background: #5ab4ff;
+}
+
+.cell .att {
+  position: absolute;
+  right: 0.15em;
+  top: 0;
+  font-size: 0.55em;
+  color: #8ad0c8;
+  line-height: 1;
+}
+
+.loot-grid {
+  max-height: min(60vh, 34em);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-right: 0.2em;
+}

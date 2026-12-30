@@ -1,34 +1,48 @@
-// 第一人稱原型：入口（畫面迴圈、鍵盤滑鼠、HUD、選單）
+// 第一人稱原型：入口（畫面迴圈、鍵盤滑鼠、背包、選單）
 // 網址參數（截圖、測試用，加了 auto 就不用點畫面）：?auto=1 ?seed=7331 ?spawn=S3 ?x=150&y=130（格）?yaw=-90&pitch=0（度）
-//   ?q=high、medium、low（畫質）?slot=1（第幾把槍，從 0 算）?aim=1 ?foe=8（正前方幾公尺放一個不會動的拾荒者）?fire=1 ?crouch=1 ?prone=1 ?lean=-1 或 1 ?t=0.5（跑幾秒之後停住）
-//   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?die=crumple&dt=0.4（那個拾荒者倒下去第幾秒，見 fbody.js 的 DEATHS）?foeyaw=90（他轉幾度）?gone=lowerL,shinR（斷了哪裡）
+//   ?q=high、medium、low（畫質）?gun=rifle_ar&att=sight:att_reddot,muzzle:att_brake（主武器換成這把）?slot=1（0 主武器、1 副武器、2 近戰）?give=armor_heavy,med_bandage:3（身上多帶的東西）
+//   ?aim=1 ?fire=1 ?crouch=1 ?prone=1 ?lean=-1 或 1 ?fwd=1 ?bag=1（打開背包）?t=0.5（跑幾秒之後停住）
+//   ?foe=8（正前方幾公尺放一個不會動的敵人，其他的都拿掉）?kind=scav（哪一種，見 src/data/enemies.js）?foegun=rifle_ar ?foeyaw=90（他轉幾度）?foehp=80
+//   ?die=crumple&dt=0.4（他倒下去第幾秒，見 fbody.js 的 DEATHS）?gone=lowerL,shinR（斷了哪裡）
+//   ?debug=1（照平常那樣玩，但是主控台可以看 fpsDemo）
+//   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?swing=0.4（停在揮刀的一半）?toss=0.3（停在丟東西的一半）
 import { DEATHS, springTo } from './fbody.js';
-import { feedStep } from './fmodel.js';
-import { DT, GUNPLAY, LINES, MOUSE, SAY, RELOAD, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT, LOADOUT, SCAV } from './fdata.js';
-import { createWorld, step, emptyCmd, dirOf, doorAhead, spreadOf, placeName, makeScav, shellFed, PITCH_MAX } from './fsim.js';
+import { feedStep, sightOf } from './fmodel.js';
+import { DT, GUNPLAY, MOUSE, RELOAD, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
+import { createWorld, step, emptyCmd, dirOf, eyeOf, gunOf, shellFed, handCycled, lampOf, PITCH_MAX } from './fsim.js';
+import { rayBody, rayWorld } from './fray.js';
 import { View, zoomFov } from './fdraw.js';
 import { loadAll } from './fassets.js';
 import { Sfx } from './faudio.js';
 import { MouseFilter, edgeOf, lockMouse } from './fmouse.js';
-import { Watch, bearing } from './fwatch.js';
-import { WEAPONS } from '../../src/data/items.js';
+import { Watch } from './fwatch.js';
+import { Hud, clock } from './fhud.js';
+import { InventoryUI } from '../../src/ui/inventory.js';
+import { buildIcons } from '../../src/render/icons.js';
+import { findInteractable } from '../../src/sim/containers.js';
+import { makeItem } from '../../src/sim/inventory.js';
+import { throwableOf } from '../../src/sim/throwables.js';
+import { cleanQuickbar } from '../../src/sim/profile.js';
+import { ITEMS, RARITY, WEAPONS } from '../../src/data/items.js';
 import { SPAWNS } from '../../src/data/raid.js';
-import { PLAYER, DEFAULT_SEED } from '../../src/config.js';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : d);
 const AUTO = q.has('auto');
 const KEY = 'fpsDemo2'; // 自己的設定，和遊戲的存檔分開
-const spawns = [SPAWN_FIGHT, ...SPAWNS];
+const RANDOM = { id: '', name: '隨機（和原版一樣）' };
+const spawns = [RANDOM, ...SPAWNS, SPAWN_FIGHT];
 
 const tune = { ...TUNE };
 let quality = 'high';
+let quickbar = cleanQuickbar(null); // 快捷欄 4～8
 try {
   const old = JSON.parse(localStorage.getItem('fpsDemo1') || '{}'); // 美術改版以前的設定：看多遠不沿用（那時候霧很近）
   delete old.view;
   const s = { ...old, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   if (QUALITY[s.quality]) quality = s.quality;
+  quickbar = cleanQuickbar(s.quickbar);
   for (const k of Object.keys(TUNE)) if (Number.isFinite(s[k])) tune[k] = Math.max(TUNE_INFO[k][0], Math.min(TUNE_INFO[k][1], s[k]));
 } catch {
   // 讀不到就用預設
@@ -52,6 +66,17 @@ try {
 const sfx = new Sfx();
 sfx.fetchAll();
 const watch = new Watch($('watch'));
+const hud = new Hud();
+const icons = buildIcons();
+const inv = new InventoryUI($('inv'), icons); // 背包、搜刮：和原版同一個介面
+inv.quick = {
+  get: () => quickbar,
+  set: (bar) => {
+    quickbar = cleanQuickbar(bar);
+    save();
+  },
+  use: (k) => quickUse(k),
+};
 let w = null;
 let playing = false;
 let yaw = 0;
@@ -64,22 +89,20 @@ const feel = { lower: 0, lowerV: 0, run: 0, runV: 0, move: 0, moveV: 0, strafe: 
 let oldYaw = 0;
 let oldPitch = 0;
 let climb = [0, 0]; // 後座力留下來、還沒加到視角的部分
-let shown = 1; // 手上看到的是第幾把（換槍的時候先放下舊的）
+let shown = null; // 手上看到的是什麼（換槍的時候先放下舊的）
+let toss = null; // 左手正在丟東西 { t, kind }
+let uiOpen = false; // 背包開著：滑鼠放開來點
 let undo = null; // 換彈取消了：手慢慢回去
-let markT = 0;
-let hurtFrom = null;
-let hurtT = 0;
-let noticeT = 0;
-let feed = [];
-let subs = []; // 字幕：誰說了什麼
 let frames = 0;
 let fpsT = 0;
 let slow = 0; // 連續幾秒低於 30 FPS
 const keys = new Set();
-const once = { fire: false, crouch: false, prone: false, use: false, reload: false, slot: -1 };
+const NONE = { fire: false, crouch: false, prone: false, use: false, reload: false, ammo: false, heal: false, throw: null, slot: -1 };
+const once = { ...NONE };
 let buttons = 0;
 let free = false; // 沒辦法鎖滑鼠時的玩法
 let locking = false;
+let ended = false; // 這一局結束了（撤離、死掉、失蹤）
 let lockWhy = ''; // 為什麼鎖不住
 const mouse = new MouseFilter();
 let edge = [0, 0]; // 沒鎖滑鼠：滑鼠在畫面哪一邊的邊緣（或已經滑出去了）
@@ -87,23 +110,35 @@ let edge = [0, 0]; // 沒鎖滑鼠：滑鼠在畫面哪一邊的邊緣（或已�
 for (const s of spawns) $('spawn').add(new Option(s.name, s.id));
 if (q.has('spawn')) $('spawn').value = q.get('spawn');
 
+// 手上的東西：槍、近戰、空手（null）
+const itemOf = (p) => {
+  if (p.slot === 2) return p.melee ? { kind: 'melee', id: p.melee.id, it: p.melee } : null;
+  const it = p.weapons[p.slot];
+  return it ? { kind: 'gun', id: it.id, att: it.att ?? null, it } : null;
+};
+
 function newGame() {
-  const s = spawns.find((x) => x.id === $('spawn').value) ?? SPAWN_FIGHT;
-  w = createWorld(num('seed', DEFAULT_SEED), q.has('x') ? { x: num('x', 0), y: num('y', 0) } : s, tune);
-  yaw = (num('yaw', -90) * Math.PI) / 180;
+  const s = spawns.find((x) => x.id === $('spawn').value) ?? RANDOM;
+  const seed = num('seed', Math.floor(Math.random() * 1e9)); // 每一局的箱子、敵人、撤離點都不一樣
+  w = createWorld(seed, { tune, at: q.has('x') ? { x: num('x', 0), y: num('y', 0) } : s.id ? s : null });
+  if (AUTO) stage();
+  const p = w.player;
+  yaw = q.has('yaw') ? (num('yaw', -90) * Math.PI) / 180 : p.angle;
   pitch = (num('pitch', 0) * Math.PI) / 180;
   view.setWorld(w);
-  view.prepare(w.player.x, w.player.y, tune.view, 4000);
-  feed = [];
-  subs = [];
+  view.prepare(p.x, p.y, tune.view, 4000);
+  hud.reset(w);
   watch.reset();
-  hurtT = 0;
+  inv.closeAll();
+  inv.drain();
   for (const k in feel) feel[k] = 0;
   climb = [0, 0];
   undo = null;
-  shown = w.player.slot;
+  toss = null;
+  shown = itemOf(p);
   oldYaw = yaw;
   oldPitch = pitch;
+  ended = false;
 }
 
 function resize() {
@@ -118,7 +153,7 @@ resize();
 
 function save() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality }));
+    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, quickbar }));
   } catch {
     // 存不了就算了
   }
@@ -162,10 +197,12 @@ function menu(on, msg = '') {
   playing = !on;
   $('menu').hidden = !on;
   document.body.style.cursor = on ? '' : 'none';
-  if (msg) $('msg').textContent = msg;
-  $('go').hidden = Boolean(w?.player.dead);
+  if (on) $('msg').textContent = msg;
+  $('go').hidden = ended;
   $('go').textContent = w ? '繼續' : '開始';
   $('again').hidden = !w;
+  $('again').textContent = ended ? '再來一局' : '放棄這一局，重新開始';
+  $('result').hidden = !ended;
   keys.clear();
   buttons = 0;
   acc = 0;
@@ -176,7 +213,7 @@ async function start(fresh) {
   sfx.unlock();
   $('msg').textContent = '準備中…';
   const lock = lockMouse(cv); // 一定要在按下去的當下就要求，等地圖做好才要求會太晚
-  if (fresh || !w) newGame();
+  if (fresh || !w || ended) newGame();
   lockWhy = await lock;
   locking = false;
   if (!lockWhy) return; // 鎖住了：見 pointerlockchange
@@ -197,6 +234,20 @@ async function relock() {
   }
   locking = false;
 }
+// 背包打開：放開滑鼠；關掉：再鎖回來（瀏覽器不肯的話先不鎖，點一下畫面會再試）
+function mouseFor(ui) {
+  uiOpen = ui;
+  document.body.style.cursor = ui || !playing ? '' : 'none';
+  buttons = 0;
+  edge = [0, 0];
+  if (ui) return void document.exitPointerLock?.();
+  if (AUTO || !playing || document.pointerLockElement === cv) return;
+  if (!free) {
+    free = true;
+    lockWhy = '剛關掉背包，點一下畫面就會鎖住';
+  }
+  relock();
+}
 $('go').addEventListener('click', () => start(false));
 $('again').addEventListener('click', () => start(true));
 document.addEventListener('pointerlockchange', () => {
@@ -205,7 +256,7 @@ document.addEventListener('pointerlockchange', () => {
     edge = [0, 0];
     mouse.reset(1); // 剛鎖住的第一筆是游標跳到中間的距離，不算
     if (!playing) menu(false);
-  } else if (!AUTO && !w?.player.dead) menu(true, '暫停中。');
+  } else if (!AUTO && playing && !uiOpen && !ended) menu(true, '暫停中。');
 });
 
 document.addEventListener('fullscreenchange', () => {
@@ -216,16 +267,37 @@ document.addEventListener('fullscreenchange', () => {
 
 addEventListener('keydown', (e) => {
   if (!playing || e.repeat) return;
+  if (e.code === 'Escape' && inv.open) return inv.closeAll();
   if (free && e.code === 'Escape') return menu(true, '暫停中。');
   if (/^(Key[A-Z]|Digit\d|Space|Tab|Shift|Arrow)/.test(e.code) && !e.ctrlKey) e.preventDefault();
+  if (inv.open && (e.code === 'ControlLeft' || e.code === 'ShiftLeft')) return; // 背包裡：切一半、放進安全包
   keys.add(e.code);
-  if (e.code === 'KeyC') once.crouch = true;
-  if (e.code === 'KeyZ') once.prone = true;
-  if (e.code === 'KeyF') once.use = true;
-  if (e.code === 'KeyR') once.reload = true;
-  const d = /^Digit([1-9])$/.exec(e.code);
-  if (d && Number(d[1]) <= LOADOUT.length) once.slot = Number(d[1]) - 1;
+  const c = e.code;
+  if (c === 'Tab' || c === 'KeyI') return inv.toggle();
+  if (c === 'KeyF') {
+    if (inv.open && w.player.looting === null) return inv.closeAll();
+    once.use = true;
+  }
+  if (c === 'KeyC') once.crouch = true;
+  if (c === 'KeyZ') once.prone = true;
+  if (c === 'KeyR') once.reload = true;
+  if (c === 'KeyT') once.ammo = true;
+  if (c === 'KeyH') once.heal = true;
+  const bomb = { KeyG: 'frag', KeyV: 'flash', KeyX: 'molotov', KeyB: 'smoke' }[c];
+  if (bomb && !inv.open) once.throw = bomb;
+  const d = /^Digit([1-8])$/.exec(c);
+  if (d && Number(d[1]) <= 3) once.slot = Number(d[1]) - 1;
+  else if (d) quickUse(Number(d[1]) - 4);
 });
+// 快捷欄：用背包裡的那一種醫療用品（和原版一樣）
+function quickUse(k) {
+  const id = quickbar[k];
+  const p = w.player;
+  if (!id || p.dead) return;
+  const it = p.inv.find((s) => s.id === id);
+  if (!it) return hud.say(`背包裡沒有${ITEMS[id].name}`, '', 1.4);
+  inv.queue.push({ op: 'use', uid: it.uid });
+}
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => {
   keys.clear();
@@ -234,7 +306,7 @@ addEventListener('blur', () => {
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => {
-  if (!playing || (!free && document.pointerLockElement !== cv) || w.player.dead) return;
+  if (!playing || uiOpen || (!free && document.pointerLockElement !== cv) || w.player.dead) return;
   edge = free ? edgeOf(e.clientX, e.clientY, innerWidth, innerHeight) : [0, 0];
   const zoom = Math.tan((nowFov() * Math.PI) / 360) / Math.tan((tune.fov * Math.PI) / 360); // 放大的時候轉慢一點
   const k = 0.0022 * tune.sens * zoom;
@@ -244,18 +316,27 @@ addEventListener('mousemove', (e) => {
 });
 document.documentElement.addEventListener('mouseleave', (e) => {
   mouse.reset(1); // 離開畫面再回來，中間那一段不算
-  if (free && playing) edge = edgeOf(e.clientX, e.clientY, innerWidth, innerHeight, true); // 滑出去了：往那一邊繼續轉
+  if (free && playing && !uiOpen) edge = edgeOf(e.clientX, e.clientY, innerWidth, innerHeight, true); // 滑出去了：往那一邊繼續轉
 });
 addEventListener('mousedown', (e) => {
-  if (!playing) return;
+  if (!playing || uiOpen) return;
   buttons = e.buttons;
   if (free && lockWhy !== '這個網頁不給鎖') relock();
   if (e.button === 0) once.fire = true;
 });
-addEventListener('mouseup', (e) => (buttons = e.buttons));
+addEventListener('mouseup', (e) => (buttons = uiOpen ? 0 : e.buttons));
 addEventListener('wheel', (e) => {
-  if (playing && e.deltaY) once.slot = (w.player.slot + Math.sign(e.deltaY) + LOADOUT.length) % LOADOUT.length;
+  if (!playing || uiOpen || !e.deltaY) return;
+  const p = w.player;
+  const has = [p.weapons[0], p.weapons[1], p.melee];
+  for (let i = 1, k = p.slot; i < 3; i++) {
+    k = (k + Math.sign(e.deltaY) + 3) % 3;
+    if (has[k]) return void (once.slot = k);
+  }
 }, { passive: true });
+
+// 真的丟得出去才做動作
+const ready = (p, kind) => !(p.throwCd > 0) && !p.swing && !p.dead && throwableOf(p, kind);
 
 function command() {
   const c = emptyCmd();
@@ -269,11 +350,17 @@ function command() {
   c.prone = once.prone;
   c.lean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
   c.use = once.use;
+  c.useHeld = keys.has('KeyF');
   c.reload = once.reload;
+  c.ammo = once.ammo;
+  c.heal = once.heal;
+  c.throw = once.throw;
   c.slot = once.slot;
+  c.actions = inv.drain();
+  if (c.throw && ready(w.player, c.throw)) toss = { t: 0, kind: c.throw };
   c.yaw = yaw;
   c.pitch = pitch;
-  Object.assign(once, { fire: false, crouch: false, prone: false, use: false, reload: false, slot: -1 });
+  Object.assign(once, NONE);
   return c;
 }
 
@@ -285,104 +372,60 @@ const nowAim = () => {
   const k = playing ? Math.min(1, acc / DT) : 1;
   return p.was ? p.was.aim + (p.aim - p.was.aim) * k : p.aim;
 };
-const nowFov = () => zoomFov(tune.fov, w.player.guns[w.player.slot].id, smooth(nowAim()));
+const nowFov = () => zoomFov(tune.fov, itemOf(w.player), smooth(nowAim()));
 
 function onEvent(e) {
-  const p = w.player;
   view.onEvent(e);
   sfx.onEvent(e, w);
-  if (e.type === 'hit' && e.id !== 0) {
-    markT = 0.25;
-    $('mark').className = e.head ? 'head' : '';
-  } else if (e.type === 'hurt') {
-    hurtFrom = e.from;
-    hurtT = 1;
-    feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
-  } else if (e.type === 'kill') feed.unshift({ t: 6, s: `${e.head ? '爆頭！' : ''}打倒拾荒者　${WEAPONS[e.gun].name}　${Math.round(e.dist)} 公尺` });
+  hud.onEvent(e, w);
+  if (e.type === 'hurt') feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
   else if (e.type === 'spot') watch.spotted(e.id);
-  else if (e.type === 'say') {
-    // 字幕（和原版一樣，26 公尺內的看得到字）：寫在哪一邊
-    if (Math.hypot(e.x - p.x, e.y - p.y) > SAY.text) return;
-    subs = subs.filter((s) => s.id !== e.id);
-    subs.push({ id: e.id, t: 2.4, s: `拾荒者（${bearing(Math.atan2(e.y - p.y, e.x - p.x) - yaw)}）：${LINES[e.line][e.v]}` });
-    subs = subs.slice(-3);
-  } else if (e.type === 'notice') {
-    $('hint').textContent = e.text;
-    noticeT = 1.6;
-  } else if (e.type === 'lose') setTimeout(() => {
-    if (!w.player.dead) return;
+  else if (e.type === 'win') finish(1200);
+  else if (e.type === 'lose') finish(2200);
+}
+
+// 這一局結束：撤離成功寫帶出來什麼，死了寫誰打的（和原版的結算一樣）
+function finish(ms) {
+  const world = w;
+  setTimeout(() => {
+    if (w !== world || ended) return;
+    ended = true;
     free = false;
+    inv.closeAll();
     document.exitPointerLock?.();
-    menu(true, `你倒下了。撐了 ${Math.floor(w.time / 60)} 分 ${Math.floor(w.time % 60)} 秒，打倒 ${w.kills} 個（爆頭 ${w.heads}），開 ${w.shots} 槍。`);
-  }, 1500);
+    const p = w.player;
+    const o = p.result ?? {};
+    const el = (tag, text, cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+    const rows = [];
+    if (o.extracted) {
+      const items = [...p.weapons, p.melee, p.armor, p.helmet, p.backpack, ...p.inv, ...(p.secure ?? [])].filter(Boolean);
+      const worth = (it) => ITEMS[it.id].value * (it.n || 1);
+      const top = [...items].sort((a, b) => worth(b) - worth(a)).slice(0, 6);
+      rows.push(el('h2', '撤離成功', 'good'), el('p', `從${o.extract}離開　花了 ${clock(o.time)}　帶出 ${items.length} 件，值 ${items.reduce((n, it) => n + worth(it), 0).toLocaleString()} 元`));
+      const list = el('ul', '');
+      for (const it of top) {
+        const li = el('li', `${ITEMS[it.id].name}${it.n > 1 ? ` × ${it.n}` : ''}`);
+        li.style.color = RARITY[ITEMS[it.id].rarity].color;
+        list.append(li);
+      }
+      rows.push(list);
+    } else rows.push(el('h2', o.title ?? '你死了', 'bad'), el('p', o.reason ?? (o.weapon ? `${o.killer}用${o.weapon}打倒了你，身上的東西都沒了。` : `${o.killer || '敵人'}，身上的東西都沒了。`)));
+    rows.push(el('p', `撐了 ${clock(w.time)}　打倒 ${w.kills} 個（爆頭 ${w.heads}）　開 ${w.shots} 槍，打中 ${w.hits} 發`));
+    $('result').replaceChildren(...rows);
+    menu(true, '');
+  }, AUTO ? 0 : ms);
 }
 
-// 上面的方位尺：每 15 度一格，八個方向寫字
-const DIRS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
-const ticks = Array.from({ length: 24 }, (_, i) => {
-  const el = document.createElement('i');
-  el.textContent = i % 3 === 0 ? DIRS[i / 3] : i * 15;
-  if (i % 3 === 0) el.className = 'big';
-  $('compass').append(el);
-  return el;
-});
-function ruler(deg) {
-  ticks.forEach((el, i) => {
-    const d = ((i * 15 - deg + 540) % 360) - 180;
-    el.style.transform = `translateX(calc(${(d * 3.6).toFixed(1)}px - 50%))`;
-    el.style.opacity = Math.max(0, 1 - (Math.abs(d) / 62) ** 2);
-  });
-  $('deg').textContent = Math.round(deg) % 360;
-}
-for (const id of LOADOUT) $('slots').append(Object.assign(document.createElement('i'), { textContent: WEAPONS[id].name }));
-
-function hud(dt, real) {
-  const p = w.player;
-  const g = p.guns[p.slot];
-  const def = WEAPONS[g.id];
-  const fov = nowFov();
-  const gap = Math.max(3, (Math.tan((spreadOf(w, p) * Math.PI) / 360) / Math.tan((fov * Math.PI) / 360)) * innerWidth / 2);
-  const scoped = def.type === 'sniper' && p.aim > 0.95;
-  $('cross').style.setProperty('--gap', `${gap.toFixed(1)}px`);
-  $('cross').hidden = p.aim > 0.6 || p.dead; // 瞄準時看槍上的準星、紅點
-  $('scope').hidden = !scoped;
-  markT -= dt;
-  $('mark').style.opacity = Math.max(0, markT * 4);
-  hurtT = Math.max(0, hurtT - dt);
-  $('hurt').style.opacity = Math.max(hurtT * 0.7, p.dead ? 0.8 : (1 - p.hp / p.maxHp) * 0.45);
-  $('arrow').hidden = hurtT <= 0;
-  if (hurtT > 0) $('arrow').style.transform = `rotate(${hurtFrom - yaw}rad)`;
-  $('hp').textContent = Math.ceil(p.hp);
-  $('pose').textContent = p.prone ? '趴' : p.crouching ? '蹲' : '';
-  $('hpbar').style.width = `${(p.hp / p.maxHp) * 100}%`;
-  $('stbar').style.width = `${(p.stamina / PLAYER.staminaMax) * 100}%`;
-  $('gun').textContent = def.name;
-  $('mag').textContent = p.reloadT > 0 && !shellFed(p.guns[p.slot].id) ? '換彈' : g.mag;
-  $('all').textContent = def.mag;
-  [...$('slots').children].forEach((el, i) => el.classList.toggle('on', i === p.slot));
-  const deg = (((yaw * 180) / Math.PI + 90) % 360 + 360) % 360;
-  ruler(deg);
-  $('place').textContent = placeName(w);
-  feed.forEach((f) => (f.t -= dt));
-  feed = feed.filter((f) => f.t > 0).slice(0, 5);
-  $('feed').textContent = feed.map((f) => f.s).join('\n');
-  subs.forEach((s) => (s.t -= dt));
-  subs = subs.filter((s) => s.t > 0);
-  $('subs').textContent = subs.map((s) => s.s).join('\n');
-  noticeT -= dt;
-  if (noticeT <= 0) {
-    const d = doorAhead(w);
-    $('hint').textContent = d && !p.dead ? `[F] ${d}` : '';
-  }
+// 左上角：FPS、滑鼠
+function stats(real) {
   frames++;
   fpsT += real;
-  if (fpsT > 0.5) {
-    const fps = frames / fpsT;
-    slow = fps < 30 && quality !== 'low' ? slow + fpsT : 0;
-    $('fps').textContent = `${slow > 4 ? '畫面有點慢：按 Esc 可以把畫質調低\n' : ''}${fps < 10 ? fps.toFixed(1) : Math.round(fps)} FPS　${Math.round(view.drawn / 1000)}k 面\n${view.gpu}${free ? `\n滑鼠沒有鎖住，滑到畫面邊邊會繼續轉\n原因：${lockWhy.slice(-90)}` : ''}`;
-    frames = 0;
-    fpsT = 0;
-  }
+  if (fpsT <= 0.5) return;
+  const fps = frames / fpsT;
+  slow = fps < 30 && quality !== 'low' ? slow + fpsT : 0;
+  $('fps').textContent = `${slow > 4 ? '畫面有點慢：按 Esc 可以把畫質調低\n' : ''}${fps < 10 ? fps.toFixed(1) : Math.round(fps)} FPS　${Math.round(view.drawn / 1000)}k 面\n${view.gpu}${free && !uiOpen ? `\n滑鼠沒有鎖住，滑到畫面邊邊會繼續轉\n原因：${lockWhy.slice(-90)}` : ''}`;
+  frames = 0;
+  fpsT = 0;
 }
 
 const autoEnd = num('t', Infinity);
@@ -394,20 +437,31 @@ function autoCmd() {
   c.prone = q.has('prone') && w.time === 0;
   c.lean = num('lean', 0);
   c.fwd = num('fwd', 0);
-  c.slot = q.has('slot') && w.time === 0 ? num('slot', 1) : -1;
+  c.slot = q.has('slot') && w.time === 0 ? num('slot', 0) : -1;
   return c;
 }
 
 // 手上的動作做到哪裡：換彈、塞霰彈、拉槍機、滑套
 // left：這格畫面比邏輯晚幾秒（邏輯一秒 60 步，螢幕更快的時候動作才不會一頓一頓）
 let shells = { k: 0, u: 0, first: false, on: false };
-function handsOf(p, def, dt, left) {
-  const g = p.guns[p.slot];
-  const shell = shellFed(g.id);
-  const at = 1 - (p.reloadT + left) / p.reloadDur;
-  const on = shell && p.reloadT > 0;
-  shells = shell ? feedStep(shells, on, at, p.shellFirst, p.fireCd > 0, dt) : { ...shells, k: 0, on: false };
-  let reload = !shell && p.reloadT > 0 ? { u: Math.max(0, at), empty: p.reloadEmpty, k: 1, slot: p.slot } : null;
+function handsOf(p, item, dt, left) {
+  const cw = gunOf(p);
+  if (!cw || item?.kind !== 'gun') {
+    shells = { ...shells, k: 0, on: false };
+    undo = null;
+    return { reload: null, feed: null, cycle: null, slide: 0 };
+  }
+  const { id } = item;
+  const { type, rpm } = cw.def;
+  const shell = RELOAD_BY_ONE.has(id);
+  const busy = p.reloadT > 0;
+  // 一發一發塞：第一發多花一點時間（手伸下去拿），後面平均分
+  const lead = Math.min(0.35, p.reloadDur * 0.15);
+  const per = (p.reloadDur - lead) / Math.max(1, p.feedN);
+  const gone = p.reloadDur - p.reloadT - left;
+  const n = Math.max(0, Math.min(p.feedN - 1, Math.floor((gone - lead) / per)));
+  shells = shell ? feedStep(shells, busy, (gone - lead) / per - n, n === 0, p.fireCd > 0, dt) : { ...shells, k: 0, on: false };
+  let reload = !shell && busy ? { u: Math.max(0, gone / p.reloadDur), empty: p.reloadEmpty, k: 1, it: item.it } : null;
   if (reload) undo = reload.u < 0.94 ? reload : null;
   else if (undo) {
     // 換到一半去換槍：手慢慢回到槍上，不要一下子跳回去
@@ -415,28 +469,43 @@ function handsOf(p, def, dt, left) {
     if (undo.k <= 0) undo = null;
     else reload = undo;
   }
-  const gone = 60 / def.rpm - p.fireCd - left; // 上一發之後過了幾秒
-  let cycle = !def.auto && def.rpm < 100 && p.fireCd > 0 ? Math.max(0, gone / (60 / def.rpm)) : null;
+  const since = 60 / rpm - p.fireCd - left; // 上一發之後過了幾秒
+  let cycle = handCycled(id) && p.fireCd > 0 ? Math.max(0, since / (60 / rpm)) : null;
   if (q.has('reload')) {
     if (shell) shells = { k: 1, u: num('reload', 0.5), first: false, on: true };
     else reload = { u: num('reload', 0.5), empty: q.has('empty') };
   }
   if (q.has('cycle')) cycle = num('cycle', 0.5);
   // 滑套：開槍的時候往後一下；手槍打光了就停在後面
-  const slide = cycle !== null ? 0 : def.type === 'pistol' && g.mag <= 0 ? 1.28 : p.fireCd > 0 ? Math.max(0, 1 - gone / 0.06) : 0;
-  return { reload, feed: { ...shells, lead: RELOAD.first / (def.reload / def.mag) }, cycle, slide };
+  const slide = cycle !== null || shell ? 0 : type === 'pistol' && cw.inst.mag <= 0 ? 1.28 : p.fireCd > 0 ? Math.max(0, 1 - since / 0.06) : 0;
+  return { reload, feed: { ...shells, lead: lead / per }, cycle, slide, loaded: cw.inst.mag > 0 || shells.k > 0.5 };
+}
+const RELOAD_BY_ONE = new Set(Object.keys(WEAPONS).filter((id) => shellFed(id) || [...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(id)));
+
+// 紅外線指示器照到哪裡
+function laserAt(p) {
+  const cw = gunOf(p);
+  if (!cw?.def.laser || p.dead || p.sprinting) return null;
+  const from = eyeOf(p);
+  const d = dirOf(yaw + p.kickYaw, pitch + p.kick);
+  let far = lampOf(p).range;
+  far = Math.min(far, rayWorld(w, from, d, far, 'bullet')?.t ?? far);
+  for (const e of w.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.y - p.y) < far + 1) far = Math.min(far, rayBody(e, from, d, far)?.t ?? far);
+  far -= 0.02;
+  return [from.x + d.x * far, from.z + d.z * far, from.y + d.y * far];
 }
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const real = (now - last) / 1000; // 真的過了多久（算 FPS 用）
+  const real = Math.max(0, (now - last) / 1000); // 真的過了多久（算 FPS 用）；第一格的時間可能比 last 早
   const dt = Math.min(0.1, real);
   last = now;
   if (!w) return;
   const p = w.player;
   if (playing) {
     acc += dt;
-    if (!p.dead) {
+    if (toss && (toss.t += dt) > TOSS_TIME) toss = null;
+    if (!p.dead && !uiOpen) {
       // 方向鍵也能轉；沒鎖滑鼠的時候看滑鼠在哪一邊
       const [ex, ey] = free ? edge : [0, 0];
       const zoom = nowFov() / tune.fov;
@@ -450,7 +519,7 @@ function frame(now) {
       climb[0] += p.turn[0];
       climb[1] += p.turn[1];
       p.turn[0] = p.turn[1] = 0;
-      for (const e of w.events.splice(0)) onEvent(e);
+      for (const e of w.out.splice(0)) onEvent(e);
     }
     // 後座力不會自己回來的部分：加到看的方向，要自己往下拉
     const k = 1 - Math.exp(-45 * dt);
@@ -476,37 +545,74 @@ function frame(now) {
   oldYaw = yaw;
   oldPitch = pitch;
   view.prepare(p.x, p.y, tune.view, 4);
-  const def = WEAPONS[p.guns[p.slot].id];
   const alpha = playing ? Math.min(1, acc / DT) : 1;
   const was = p.was ?? p;
   const mid = (k) => was[k] + (p[k] - was[k]) * alpha;
   // 換槍：先把舊的放下去，看不到了才換成新的拿起來
+  const item = itemOf(p);
   const swap = Math.max(0, Math.min(1, 1 - (p.switchT + (playing && p.switchT > 0 ? DT - acc : 0)) / GUNPLAY.switchTime));
-  if (p.switchT <= 0 || swap > 0.4) shown = p.slot;
+  if (p.switchT <= 0 || swap > 0.4) shown = item;
   const down = p.switchT <= 0 ? 0 : swap < 0.4 ? smooth(swap / 0.4) : 1 - smooth((swap - 0.4) / 0.6);
-  const hands = handsOf(p, def, playing ? dt : 0, playing ? Math.max(0, DT - acc) : 0);
-  if (shown !== p.slot) Object.assign(hands, { feed: null, cycle: null, slide: 0, reload: hands.reload?.slot === shown ? hands.reload : null });
-  else if (hands.reload && hands.reload.slot !== undefined && hands.reload.slot !== shown) hands.reload = null;
-  view.render({ yaw, pitch, alpha, gun: p.guns[shown].id, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6), roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov: nowFov(), far: tune.view, bob, move: feel.move, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), ...hands, hideGun: p.dead || (def.type === 'sniper' && p.aim > 0.95 && shown === p.slot) });
-  hud(playing ? dt : 0, playing ? Math.min(5, real) : 0);
+  let hands = handsOf(p, item, playing ? dt : 0, playing ? Math.max(0, DT - acc) : 0);
+  if (shown?.it !== item?.it) hands = { feed: null, cycle: null, slide: 0, reload: null };
+  const scoped = item?.kind === 'gun' && sightOf(item.id, item.att).scoped && p.aim > 0.95 && shown?.it === item.it;
+  const sw = p.swing ? { t: p.swing.t - (playing ? DT - acc : 0), windup: p.swing.def.windup, recover: p.swing.def.recover } : null;
+  const throwing = q.has('toss') ? { u: num('toss', 0.3), kind: q.get('throw') ?? 'frag' } : toss ? { u: 0.25 + (toss.t / TOSS_TIME) * 0.75, kind: toss.kind } : null;
+  const fov = nowFov();
+  view.render({
+    yaw, pitch, alpha, item: shown, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6),
+    roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: playing ? dt : 0, fov, far: tune.view, bob, move: feel.move, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), ...hands,
+    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || scoped,
+  });
+  inv.update(w);
+  if (inv.open !== uiOpen) {
+    mouseFor(inv.open);
+    if (playing) sfx.bag(inv.open, inv.open && w.player.looting !== null ? w.containerById.get(w.player.looting)?.kind : 'bag');
+  }
+  if (inv.open) for (const el of $('inv').querySelectorAll('.inv-help')) if (el.textContent.includes('E、Tab')) el.textContent = el.textContent.replace('E、Tab', 'F、Tab');
+  hud.update(w, { yaw, fov, item, scoped, target: inv.open ? null : findInteractable(w, p), quick: quickbar, icons, dt: playing ? dt : 0 });
+  stats(playing ? Math.min(5, real) : 0);
 }
+const TOSS_TIME = 0.42; // 丟東西的動作幾秒
 requestAnimationFrame(frame);
 
+// 截圖、測試用：照網址參數擺好（槍、配件、身上的東西、前面放一個敵人）
+function stage() {
+  const p = w.player;
+  const att = Object.fromEntries((q.get('att') ?? '').split(',').filter(Boolean).map((s) => s.split(':')));
+  if (WEAPONS[q.get('gun')]) {
+    const it = makeItem(w, q.get('gun'));
+    if (Object.keys(att).length) it.att = att;
+    p.weapons[0] = it;
+    p.inv.push(makeItem(w, it.ammoId, 60));
+  }
+  for (const s of (q.get('give') ?? '').split(',').filter(Boolean)) {
+    const [id, n] = s.split(':');
+    if (!ITEMS[id]) continue;
+    const it = makeItem(w, id, Number(n) || 1);
+    const { cat } = ITEMS[id];
+    if (cat === 'armor' || cat === 'helmet' || cat === 'backpack' || cat === 'melee') p[cat] = it;
+    else p.inv.push(it);
+  }
+  if (q.has('slot')) p.slot = num('slot', 0);
+  p.held = `${p.slot}:${(p.slot === 2 ? p.melee : p.weapons[p.slot])?.uid ?? ''}`;
+  if (!q.has('foe')) return;
+  const a = q.has('yaw') ? (num('yaw', -90) * Math.PI) / 180 : p.angle;
+  const e = w.enemies.find((x) => x.type === (q.get('kind') ?? 'scav'));
+  for (const x of w.enemies) if (x !== e) w.byId.delete(x.id);
+  w.entities = [p, e];
+  w.count = -1;
+  w.enemies = [e];
+  const d = dirOf(a, 0);
+  Object.assign(e, { x: p.x + d.x * num('foe', 8), y: p.y + d.y * num('foe', 8), angle: a + Math.PI + (num('foeyaw', 0) * Math.PI) / 180, state: q.get('state') ?? 'combat', frozen: !q.has('live') });
+  Object.assign(e, { px: e.x, py: e.y, pangle: e.angle });
+  if (WEAPONS[q.get('foegun')]) e.weapons = [makeItem(w, q.get('foegun')), null];
+  if (q.has('foehp')) e.hp = e.maxHp = num('foehp', 80);
+  if (DEATHS[q.get('die')]) Object.assign(e, { dead: true, frozen: false, deadT: num('dt', 5) - num('t', 0), death: { type: q.get('die'), yaw: e.yaw, from: e.yaw, side: 1, gone: (q.get('gone') ?? '').split(',').filter(Boolean) } });
+}
 if (AUTO) {
   newGame();
-  if (q.has('foe')) {
-    const p = w.player;
-    const d = dirOf(yaw, 0);
-    const foe = makeScav(w, 9999, { x: p.x + d.x * num('foe', 8), y: p.y + d.y * num('foe', 8), angle: yaw + Math.PI, guard: true });
-    foe.look = yaw + Math.PI;
-    foe.reactT = 1e9;
-    foe.state = 'fight';
-    foe.seen = { x: p.x, y: p.y };
-    foe.hp = foe.maxHp = num('foehp', 80);
-    foe.yaw += (num('foeyaw', 0) * Math.PI) / 180;
-    if (DEATHS[q.get('die')]) Object.assign(foe, { dead: true, deadT: num('dt', 5) - num('t', 0), death: { type: q.get('die'), yaw: foe.yaw, from: foe.yaw, side: 1, gone: (q.get('gone') ?? '').split(',').filter(Boolean) } });
-    w.enemies = [foe];
-  }
   menu(false);
-  window.fpsDemo = { w, view, q }; // 測試用
+  if (q.has('bag')) inv.toggle();
 }
+if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, view, sfx, q, inv }; // 測試用

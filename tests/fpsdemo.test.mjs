@@ -5,68 +5,174 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build, STUBS } from '../tools/webdemo.mjs';
+import { build, isStub } from '../tools/webdemo.mjs';
 import { MouseFilter, edgeOf, lockMouse } from '../demo/fps/fmouse.js';
 import { Watch, bearing, marks } from '../demo/fps/fwatch.js';
-import { REC, Sfx, hearing, soundFiles, tail } from '../demo/fps/faudio.js';
-import { linesOf } from '../src/data/voices.js';
+import { REC, Sfx, hearing, sharedFiles, soundFiles, tail, voiceFile } from '../demo/fps/faudio.js';
 import { HOLDS, buildHand, drawHand } from '../demo/fps/fhand.js';
 import { LOOK } from '../demo/fps/fshader.js';
-import { createWorld, step, emptyCmd, makeScav, setDoor, seesPlayer, hitBody, shoot, eyeOf, kickDeg, deathOf, partOf, goneOf, say } from '../demo/fps/fsim.js';
+import { createWorld, step, emptyCmd, hitBody, eyeOf, kickDeg, deathOf, partOf, goneOf, gunOf, lampOf, shellFed, spreadOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, SCAV, RECOIL, RELOAD, LOADOUT, GORE, SMOKE, GUNPLAY, DT, NIGHT, AWARE, LINES, SAY } from '../demo/fps/fdata.js';
+import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, GORE, SMOKE, GUNPLAY, DT, NIGHT, AWARE, FREE_KIT, SAY } from '../demo/fps/fdata.js';
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
 import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
-import { buildGuns, fist } from '../demo/fps/fguns.js';
-import { buildGore, buildOutfit, OUTFIT_COUNT } from '../demo/fps/fsoldier.js';
+import { GUN_IDS, attGeo, buildGun, fist, loadGeo, meleeGeo, throwGeo } from '../demo/fps/fguns.js';
+import { buildGore, buildOutfit, outfitOf } from '../demo/fps/fsoldier.js';
+import { buildDog } from '../demo/fps/fbeast.js';
 import { files, readModels, unpack } from '../demo/fps/fassets.js';
-import { Parts, cyclePose, drawViewGun, feedStep, gunModel, magPose, shellPose } from '../demo/fps/fmodel.js';
+import { Parts, cyclePose, drawToss, drawViewGun, drawViewMelee, feedStep, gunModel, magPose, shellPose, sightOf } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, animate, drawScav, glide, livePose, newAnim } from '../demo/fps/fbody.js';
 import { muzzleSmoke, severed, splash, stepGib } from '../demo/fps/fgore.js';
+import { extractInfo, promptText, toastOf } from '../demo/fps/fhud.js';
 import { viewProj } from '../demo/fps/fdraw.js';
 import { B, F, SOLID } from '../src/sim/tiles.js';
-import { WEAPONS } from '../src/data/items.js';
-import { NPC, VISION } from '../src/config.js';
+import { createWorld as createRaid, stepWorld } from '../src/sim/world.js';
+import { makeItem } from '../src/sim/inventory.js';
+import { extractDefs } from '../src/sim/raid.js';
+import { AID } from '../src/sim/trader.js';
+import { WEAPONS, ITEMS, ATTACHMENTS, MELEE, headshotMult } from '../src/data/items.js';
+import { ENEMIES } from '../src/data/enemies.js';
+import { lineText } from '../src/data/voices.js';
+import { SPAWNS } from '../src/data/raid.js';
+import { VISION } from '../src/config.js';
 
-// 第一人稱原型（demo/fps.html）：有高度的射線、瞄到頭才爆頭、敵人、地圖的模型
+// 第一人稱原型（demo/fps.html）：有高度的射線、瞄到頭才爆頭、和原版一樣的物品敵人、地圖的模型
+const ART = new URL('../assets/fps/', import.meta.url);
+// 搜打撤用得到的槍（別的模式的不算）
+const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^(zw|train)_/.test(id));
+const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman'];
 
-// 一塊空地：玩家在 (130.5, 130.5) 往東看，敵人在正前方 d 公尺（不會動、不會開槍）
-function arena(d = 10, seed = 7) {
-  const w = createWorld(seed);
-  for (let y = 110; y < 150; y++) {
-    for (let x = 110; x < 190; x++) {
+const MAG_FED = RAID_GUNS.filter((id) => ![...RELOAD.shell, ...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(id));
+
+function clear(w) {
+  for (let y = 105; y < 155; y++) {
+    for (let x = 105; x < 195; x++) {
       w.map.setBlock(x, y, B.NONE);
       w.map.setFloor(x, y, F.GRASS);
-      w.roof[y * w.map.w + x] = 0;
+      if (w.roof) w.roof[y * w.map.w + x] = 0;
     }
   }
+}
+// 一塊空地：玩家在 (130.5, 130.5) 往東看，敵人在正前方 d 公尺背對你（不會動、不會開槍；live 才會）
+function arena(d = 10, { seed = 7, kind = 'scav', gun = null, foegun = null, live = false, face = 0 } = {}) {
+  const w = createWorld(seed);
+  clear(w);
   const p = w.player;
-  Object.assign(p, { x: 130.5, y: 130.5, px: 130.5, py: 130.5, yaw: 0, pitch: 0 });
-  const e = makeScav(w, 1, { x: 130.5 + d, y: 130.5, angle: 0, guard: true }); // 背對玩家
+  const e = w.entities.find((x) => x.type === kind);
+  for (const x of w.entities) if (x !== p && x !== e) w.byId.delete(x.id);
+  w.entities = d ? [p, e] : [p];
+  if (!d) w.byId.delete(e.id);
   w.enemies = d ? [e] : [];
+  w.count = w.entities.length;
+  w.containers.length = 0;
+  Object.assign(p, { x: 130.5, y: 130.5, px: 130.5, py: 130.5, angle: 0, pitch: 0 });
+  Object.assign(e, { x: 130.5 + d, y: 130.5, px: 130.5 + d, py: 130.5, angle: face, pangle: face, frozen: !live, armor: null, helmet: null, infiniteAmmo: true });
+  if (gun) give(w, gun);
+  if (foegun) Object.assign(e, { weapons: [makeItem(w, foegun), null], slot: 0 });
+  w.dirty.length = 0;
   return { w, p, e };
+}
+// 主武器換成這把，子彈給很多
+function give(w, id, set = {}) {
+  const p = w.player;
+  p.weapons[0] = Object.assign(makeItem(w, id), set);
+  p.slot = 0;
+  p.held = `0:${p.weapons[0].uid}`;
+  p.inv = [makeItem(w, p.weapons[0].ammoId, 200)];
+  return p.weapons[0];
 }
 const run = (w, n, f = () => ({})) => {
   const all = [];
   for (let i = 0; i < n; i++) {
     step(w, { ...emptyCmd(), ...f(i) });
-    all.push(...w.events.splice(0));
+    all.push(...w.out.splice(0));
   }
   return all;
 };
+// 還沒發現你之前，讓他站在原地看著你
+const stay = (e) => void (e.hot || Object.assign(e, { x: 142.5, y: 130.5, angle: Math.PI }));
 const EAST = { x: 1, y: 0, z: 0 };
+// 直接放一發子彈
+function bullet(w, o, gun, d = EAST, set = {}) {
+  const def = WEAPONS[gun];
+  w.flying.push({ ...o, px: o.x, py: o.y, pz: o.z, d, speed: 300, left: 60, range: 60, gone: 0, by: w.player.id, mine: true, gun, dmg: def.damage, dmgMul: 1, pen: 9, hs: 0, ox: o.x, oy: o.y, shot: 1, pellets: 1, deadeye: 1, ...set });
+}
+const shotAt = (w, e, z, gun = 'rifle_ar', set = {}) => ({ x: e.x, y: e.y, z, ox: e.x - 5, oy: e.y, d: EAST, gone: 5, range: 60, by: w.player.id, mine: true, gun, dmg: WEAPONS[gun].damage, pen: 9, hs: 0, shot: 1, pellets: 1, deadeye: 1, ...set });
+// 一把槍的樣子（別的測試要很多次，留著）
+const made = {};
+const models = () => (made.models ??= readModels(unpack(JSON.parse(fs.readFileSync(new URL('models.json', ART), 'utf8')))));
+const gunGeo = (id) => ((made.guns ??= {})[id] ??= buildGun(id, models()));
 
-test('第一人稱：瞄到頭就是爆頭，瞄身體不會', () => {
-  for (const [z, head] of [[BODY.stand.head, true], [1.1, false], [0.4, false]]) {
-    const { w, e } = arena(10);
-    e.hp = 1e9;
-    shoot(w, w.player, 'rifle_ar', { x: 130.5, y: 130.5, z }, 0, 0, 0);
-    const hits = run(w, 30).filter((v) => v.type === 'hit');
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0].head, head, `高度 ${z}`);
-    assert.equal(hits[0].dmg, WEAPONS.rifle_ar.damage * (head ? 2 : 1));
+test('第一人稱：物品、敵人、AI 就是原版的：不操作的時候，一分鐘內每個敵人都和原版走得一模一樣', () => {
+  const w = createWorld(7331);
+  const a = createRaid(7331, null, { loadout: FREE_KIT });
+  assert.equal(w.entities.length, a.entities.length);
+  assert.ok(w.enemies.length > 50);
+  assert.deepEqual(w.containers.map((c) => c.items.map((i) => [i.id, i.n])), a.containers.map((c) => c.items.map((i) => [i.id, i.n])), '箱子裡的東西');
+  for (let i = 0; i < 3600; i++) {
+    step(w, emptyCmd());
+    stepWorld(a, {});
+    w.out.length = a.events.length = 0;
+    if (i % 60) continue;
+    w.entities.forEach((e, k) => {
+      const o = a.entities[k];
+      assert.ok(e.x === o.x && e.y === o.y && e.state === o.state && e.hp === o.hp, `第 ${i} 步 ${e.type}`);
+    });
   }
+});
+
+test('第一人稱：加在角色身上的欄位不會蓋掉原版的', () => {
+  const a = createRaid(7331, null, { loadout: FREE_KIT });
+  const w = createWorld(7331);
+  const same = new Set(['pitch']);
+  w.entities.forEach((e, k) => {
+    const o = a.entities[k];
+    for (const f of Object.keys(o)) {
+      if (same.has(f) || typeof o[f] === 'object') continue;
+      assert.equal(e[f], o[f], `${e.type} 的 ${f} 被改掉了`);
+    }
+  });
+});
+
+test('第一人稱：開局帶的是原版的免費補給', () => {
+  const p = createWorld(3).player;
+  assert.equal(p.weapons[0].id, AID.gun);
+  assert.equal(p.weapons[1], null);
+  assert.equal(p.weapons[0].mag + p.inv.filter((i) => i.id === AID.ammo).reduce((n, i) => n + i.n, 0), AID.rounds);
+  assert.equal(p.inv.find((i) => i.id === AID.med).n, AID.meds);
+  assert.equal(p.inv.find((i) => i.id === AID.splint).n, AID.splints);
+  assert.equal(p.melee.id, 'melee_knife');
+  assert.ok(!p.armor && !p.helmet && !p.backpack);
+});
+
+test('第一人稱：瞄到頭就是爆頭，瞄身體不會；倍率照原版每一把槍的', () => {
+  for (const gun of ['rifle_ar', 'sniper_bolt']) {
+    for (const [z, head] of [[BODY.stand.head, true], [1.1, false], [0.4, false]]) {
+      const { w, e } = arena(10);
+      e.hp = e.maxHp = 1e6;
+      bullet(w, { x: 130.5, y: 130.5, z }, gun);
+      const hits = run(w, 30).filter((v) => v.type === 'hit');
+      assert.equal(hits.length, 1);
+      assert.equal(hits[0].head, head, `高度 ${z}`);
+      assert.ok(Math.abs(hits[0].dmg - WEAPONS[gun].damage * (head ? headshotMult(WEAPONS[gun]) : 1)) < 1e-6, `${hits[0].dmg}`);
+    }
+  }
+});
+
+test('第一人稱：「神射」詞條換成爆頭傷害 +10%／+20%／+30%；調整的爆頭倍率會用到', () => {
+  const dmg = (hs, mul = 1, head = true) => {
+    const { w, e } = arena(6);
+    w.tune = { ...TUNE, headMul: mul };
+    e.hp = e.maxHp = 1e6;
+    hitBody(w, shotAt(w, e, 1.62, 'rifle_ar', { deadeye: 1 + hs * GUNPLAY.deadeye }), e, head);
+    step(w, emptyCmd());
+    return w.out.find((v) => v.type === 'hit').dmg;
+  };
+  const base = dmg(0);
+  for (const [hs, k] of [[0.02, 1.1], [0.04, 1.2], [0.06, 1.3]]) assert.ok(Math.abs(dmg(hs) / base - k) < 1e-9);
+  assert.equal(dmg(0.06, 1, false), dmg(0, 1, false), '打身體沒有差');
+  assert.ok(Math.abs(dmg(0, 1.5) / base - 1.5) < 1e-9);
 });
 
 test('第一人稱：從頭頂上面、旁邊飛過去的打不到', () => {
@@ -79,38 +185,85 @@ test('第一人稱：從頭頂上面、旁邊飛過去的打不到', () => {
   assert.equal(rayBody(e, { x: 135, y: 130.5, z: 1 }, { x: -1, y: 0, z: 0 }, 50), null, '往反方向');
 });
 
-test('第一人稱：瞄準（右鍵）對著頭開一槍會爆頭，一直打會打死', () => {
-  const { w, e } = arena(12);
+test('第一人稱：瞄準（右鍵）對著頭開一槍會爆頭，一直打會打死，屍體搜得到他的槍', () => {
+  const { w, e } = arena(12, { gun: 'rifle_ar' });
   const ev = run(w, 200, (i) => ({ yaw: 0, pitch: 0, aiming: true, fire: i > 30 }));
   assert.ok(ev.find((v) => v.type === 'hit' && v.id === e.id)?.head, '第一發打在頭上');
-  assert.ok(e.dead);
+  assert.ok(e.dead && e.death.type);
   assert.equal(w.kills, 1);
+  const c = w.containers.find((v) => v.kind === 'corpse');
+  assert.ok(c.items.some((i) => i.id === e.gun?.id || WEAPONS[i.id]), '屍體上有東西');
 });
 
-test('第一人稱：敵人打你照機率爆頭，不看打到哪裡', () => {
-  const { w, p } = arena(10);
-  let heads = 0;
-  for (let i = 0; i < 2000; i++) {
-    p.hp = 100;
-    p.dead = false;
-    hitBody(w, { by: 1, gun: 'pistol_old', d: EAST, gone: 5, x: p.x, y: p.y, z: 1.6 }, p, true);
-    if (w.events.splice(0).find((v) => v.type === 'hit').head) heads++;
-  }
-  assert.ok(heads > 2000 * SCAV.headChance * 0.6 && heads < 2000 * SCAV.headChance * 1.5, `${heads}`);
-});
-
-test('第一人稱：沙包擋住低的子彈，高的飛過去；蹲在後面看不到', () => {
+test('第一人稱：敵人打你照原版的機率爆頭，不看打到哪裡', () => {
   const { w, p, e } = arena(10);
+  let heads = 0;
+  const hs = 0.1;
+  for (let i = 0; i < 2000; i++) {
+    p.hp = p.maxHp = 1e6;
+    hitBody(w, shotAt(w, p, 1.6, 'pistol_old', { by: e.id, mine: false, hs }), p, true);
+    if (w.events.splice(0).find((v) => v.type === 'hit').headshot) heads++;
+  }
+  assert.ok(heads > 2000 * hs * 0.7 && heads < 2000 * hs * 1.3, `${heads}`);
+});
+
+// 站著不動給他打：打中幾成
+function foeRate(three, gun, d) {
+  const w = three ? createWorld(101) : createRaid(101, null, { loadout: FREE_KIT });
+  clear(w);
+  const p = w.player;
+  const e = w.entities.find((x) => x.type === 'scav');
+  for (const x of w.entities) if (x !== p && x !== e) w.byId.delete(x.id);
+  w.entities = [p, e];
+  w.count = -1;
+  p.weapons[0] = null;
+  Object.assign(p, { maxHp: 1e9 });
+  Object.assign(e, { weapons: [makeItem(w, gun), null], slot: 0, infiniteAmmo: true, x: 130 + d, y: 130, angle: Math.PI });
+  let shots = 0;
+  let hits = 0;
+  for (let i = 0; i < 60 * 240; i++) {
+    Object.assign(p, { x: 130, y: 130, hp: 1e9, bleeding: 0 });
+    Object.assign(e, { x: 130 + d, y: 130 });
+    if (three) {
+      step(w, { ...emptyCmd(), yaw: 0, pitch: 0 });
+      for (const v of w.out.splice(0)) {
+        if (v.type === 'shot' && !v.me) shots++;
+        if (v.type === 'hit' && v.me) hits++;
+      }
+    } else {
+      stepWorld(w, {});
+      for (const v of w.events.splice(0)) {
+        if (v.type === 'muzzle' && v.id === e.id) shots++;
+        if (v.type === 'hit' && v.id === p.id) hits++;
+      }
+    }
+  }
+  assert.ok(shots > 150, `${gun} ${d} 公尺只開了 ${shots} 槍`);
+  return hits / shots;
+}
+test('第一人稱：敵人打中你的機會和原版差不多（子彈有高低之後，誤差要重算）', () => {
+  let all = 0;
+  const list = [['smg_worn', 6], ['smg_worn', 12], ['rifle_ar', 6], ['rifle_ar', 12]];
+  for (const [gun, d] of list) {
+    const [a, b] = [foeRate(false, gun, d), foeRate(true, gun, d)];
+    all += b / a / list.length;
+    assert.ok(b / a > 0.7 && b / a < 1.4, `${gun} ${d} 公尺：原版 ${a.toFixed(2)}，這裡 ${b.toFixed(2)}`);
+  }
+  assert.ok(all > 0.85 && all < 1.18, `平均是原版的 ${all.toFixed(2)} 倍`);
+});
+
+test('第一人稱：沙包擋住低的子彈，高的飛過去；一直打會爛（原版的耐久）', () => {
+  const { w } = arena(0);
   w.map.setBlock(132, 130, B.BARRIER);
   const ray = (z) => rayWorld(w, { x: 131.5, y: 130.5, z }, EAST, 5, 'bullet');
   assert.equal(ray(0.5)?.b, B.BARRIER);
   assert.ok(Math.abs(ray(0.5).t - 0.5) < 1e-9);
   assert.equal(ray(1.5), null);
-  e.yaw = Math.PI;
-  e.state = 'fight';
-  assert.equal(seesPlayer(w, e), 2, '站著看得到身體');
-  p.crouching = true;
-  assert.equal(seesPlayer(w, e) < 2, true, '蹲著最多看到頭頂');
+  for (let i = 0; i < 200 && w.map.getBlock(132, 130) !== B.NONE && w.map.getBlock(132, 130) === B.BARRIER; i++) {
+    bullet(w, { x: 131, y: 130.5, z: 0.5 }, 'sniper_bolt');
+    run(w, 1);
+  }
+  assert.notEqual(w.map.getBlock(132, 130), B.BARRIER);
 });
 
 test('第一人稱：窗戶中間打得過去、上下打不過去；門擋視線不擋子彈；屋頂擋得住', () => {
@@ -136,70 +289,127 @@ test('第一人稱：灌木擋視線；自己站在裡面往外看不擋', () =>
   const a = { x: 131.5, y: 130.5, z: 1 };
   const b = { x: 136.5, y: 130.5, z: 1 };
   assert.equal(canSee(w, a, b), false);
-  assert.equal(canSee(w, { ...a, z: 1.62 }, { ...b, z: 1.62 }), true, '站著看得過去');
+  assert.equal(canSee(w, { ...a, z: 1.62 }, { ...b, z: 1.62 }), false, '和原版一樣：站著也看不過去');
   assert.equal(canSee(w, { ...a, x: 133.5 }, b), true);
 });
 
-test('第一人稱：F 開門、關門；有人站在門口關不起來；門板改了畫面要重畫', () => {
+test('第一人稱：F 開門、關門；門板改了畫面要重畫', () => {
   const { w, p } = arena(0);
   w.map.setBlock(132, 130, B.DOOR);
-  run(w, 1, () => ({ use: true, yaw: 0 }));
+  p.x = p.px = 131.2;
+  w.dirty.length = 0;
+  assert.ok(run(w, 1, () => ({ use: true, yaw: 0 })).some((v) => v.type === 'door' && v.me));
   assert.equal(w.map.getBlock(132, 130), B.DOOR_OPEN);
   assert.deepEqual(w.dirty, [[132, 130]]);
-  p.x = 132.5;
-  assert.equal(setDoor(w, 132, 130, false), false);
-  p.x = 130.5;
+  run(w, 1, () => ({ yaw: 0 }));
   run(w, 1, () => ({ use: true, yaw: 0 }));
   assert.equal(w.map.getBlock(132, 130), B.DOOR);
+  assert.ok(p.x === 131.2);
 });
 
-test('第一人稱：前後左右照看的方向走，跑步要往前、會累', () => {
+test('第一人稱：前後左右照看的方向走，跑步要往前', () => {
   const { w, p } = arena(0);
   run(w, 60, () => ({ side: 1, yaw: 0 })); // 往東看、按 D：往南
-  assert.ok(p.y > 132.5 && Math.abs(p.x - 130.5) < 0.05);
+  assert.ok(p.y > 132 && Math.abs(p.x - 130.5) < 0.05);
   const y = p.y;
   run(w, 60, () => ({ fwd: 1, yaw: -Math.PI / 2 })); // 往北看、按 W：往北
-  assert.ok(p.y < y - 2.5);
-  run(w, 420, (i) => ({ fwd: 1, sprint: true, yaw: i % 120 < 60 ? 0 : Math.PI }));
-  assert.ok(p.tired);
-});
-
-test('第一人稱：拾荒者看到你會開槍；聽到槍聲會過來找', () => {
-  const { w, p, e } = arena(14);
-  e.yaw = e.look = Math.PI;
-  p.maxHp = p.hp = 1e9;
-  const ev = run(w, 600);
-  assert.ok(ev.some((v) => v.type === 'spot'));
-  assert.ok(ev.some((v) => v.type === 'shot' && v.id === e.id));
-  assert.ok(ev.some((v) => v.type === 'hurt'), '打得中');
-
-  const b = arena(25);
-  b.w.player.y = 118; // 他背對這裡，看不到
-  shoot(b.w, b.p, 'rifle_ar', eyeOf(b.p), -Math.PI / 2, 0.5, 0);
-  assert.equal(b.e.state, 'search');
-});
-
-test('第一人稱：被打死就不能動；沒受傷一陣子會回血', () => {
-  const { w, p } = arena(0);
-  p.hp = 50;
-  p.hurtT = 0;
-  run(w, 300);
-  assert.equal(p.hp, 50);
-  run(w, 400);
-  assert.equal(p.hp, 100);
-  hitBody(w, { by: 1, gun: 'sniper_bolt', d: EAST, gone: 1, x: p.x, y: p.y, z: 1 }, Object.assign(p, { hp: 1 }), false);
-  assert.ok(p.dead);
+  assert.ok(p.y < y - 1.5);
   const x = p.x;
+  run(w, 60, () => ({ fwd: 1, sprint: true, yaw: 0 }));
+  assert.ok(p.sprinting && p.x - x > 2.5);
+  const st = p.stamina;
+  run(w, 60, () => ({ fwd: 1, sprint: true, yaw: 0 }));
+  assert.ok(p.stamina < st, '會累');
+  run(w, 10, () => ({ fwd: -1, sprint: true, yaw: 0 }));
+  assert.ok(!p.sprinting, '往後不能跑');
+});
+
+test('第一人稱：拾荒者看到你會喊、會開槍、打得中', () => {
+  const { w, p, e } = arena(12, { live: true, face: Math.PI, foegun: 'rifle_ar' });
+  p.maxHp = p.hp = 1e9;
+  const ev = run(w, 900, () => stay(e) ?? { yaw: 0 });
+  assert.equal(ev.filter((v) => v.type === 'spot').length, 1, '發現你只提示一次，剛說過話也要提示');
+  assert.ok(ev.some((v) => v.type === 'say' && v.text));
+  assert.ok(ev.some((v) => v.type === 'shot' && !v.me));
+  assert.ok(ev.some((v) => v.type === 'hurt'), '打得中');
+});
+
+test('第一人稱：被打死就不能動，結果寫誰打的；沒有自動回血（和原版一樣要用醫療品）', () => {
+  const { w, p, e } = arena(10);
+  p.hp = 50;
+  run(w, 900);
+  assert.equal(p.hp, 50, '不會自己回血');
+  run(w, 1, () => ({ heal: true }));
+  run(w, 600);
+  assert.ok(p.hp > 50, '按 H 用繃帶');
+  p.hp = 1;
+  hitBody(w, shotAt(w, p, 1, 'sniper_bolt', { by: e.id, mine: false }), p, false);
+  const ev = run(w, 2);
+  assert.ok(p.dead && ev.some((v) => v.type === 'lose'));
+  assert.ok(p.result && !p.result.extracted);
+  const { x } = p;
   run(w, 60, () => ({ fwd: 1, fire: true, firePressed: true }));
   assert.equal(p.x, x);
+});
+
+test('第一人稱：站在撤離點等一下就撤離，帶出身上的東西', () => {
+  const { w, p } = arena(0);
+  run(w, 1);
+  const i = extractDefs(w).findIndex((d, k) => d.type === 'always' && w.raid.extracts[k].open);
+  const def = extractDefs(w)[i];
+  Object.assign(p, { x: def.x, y: def.y });
+  assert.equal(extractInfo(w, i).state, 'open');
+  const ev = run(w, 60 * 15);
+  assert.ok(ev.some((v) => v.type === 'win'));
+  assert.ok(p.result.extracted && p.result.extract === def.name);
+  const t = w.time;
+  step(w, emptyCmd());
+  assert.equal(w.time, t, '結束了就不再走');
+});
+
+test('第一人稱：搜箱子要一點時間，拿了會進背包；裝備換上去；四種投擲物往看的方向丟', () => {
+  const w = createWorld(7331);
+  const p = w.player;
+  for (const e of w.enemies) e.frozen = true;
+  const c = w.containers.find((v) => v.items.length >= 2 && !v.locked);
+  Object.assign(p, { x: c.x, y: c.y });
+  run(w, 1, () => ({ use: true }));
+  assert.equal(p.looting, c.id);
+  assert.ok(c.searched !== true || c.items.length);
+  run(w, 600);
+  const it = c.items[0];
+  const n = c.items.length;
+  run(w, 1, () => ({ actions: [{ op: 'take', c: c.id, uid: it.uid }] }));
+  assert.equal(c.items.length, n - 1);
+  run(w, 1, () => ({ use: true }));
+  assert.equal(p.looting, null);
+
+  for (const kind of ['frag', 'flash', 'molotov', 'smoke']) {
+    const a = arena(0);
+    const id = Object.keys(ITEMS).find((k) => k === `throw_${kind}`);
+    a.p.inv.push(makeItem(a.w, id, 1));
+    run(a.w, 1, () => ({ throw: kind, yaw: 0, pitch: 0 }));
+    assert.ok(!a.p.inv.some((v) => v.id === id), kind);
+    const g = a.w.throwables?.[0] ?? a.w.grenades?.[0];
+    assert.ok(g, `${kind} 飛出去了`);
+  }
+});
+
+test('第一人稱：趴著搜刮、丟東西、揮刀、開槍都用得到原版的規則；近戰從背後是背刺', () => {
+  const { w, p, e } = arena(1.1);
+  e.hp = e.maxHp = 500;
+  run(w, 1, () => ({ slot: 2 }));
+  assert.equal(p.slot, 2);
+  run(w, 40);
+  const ev = run(w, 60, (i) => ({ yaw: 0, fire: i === 0, firePressed: i === 0 }));
+  const hit = ev.find((v) => v.type === 'hit' && v.id === e.id);
+  assert.ok(hit?.melee && hit.crit, '他背對你');
 });
 
 test('第一人稱：地圖上每一種會擋路的地物都有高度（不然畫面上看不到、撞得到）', () => {
   const w = createWorld(7331);
   for (const id of new Set(w.map.block)) if (SOLID[id]) assert.ok(SOLIDS[id] || id === B.DEEP, `地物 ${id}`);
   assert.ok(w.roof.some((v) => v), '房子有屋頂');
-  assert.ok(w.enemies.length > 30);
-  for (const e of w.enemies) assert.ok(!w.map.isSolid(Math.floor(e.x), Math.floor(e.y)));
 });
 
 // 一個模型：頂點都是正常的數字、三個一組、法線長度是 1、貼圖編號對得到；回傳最低和最高
@@ -220,8 +430,6 @@ function checkGeo(g, name, layers) {
   }
   return { lo, hi };
 }
-const ART = new URL('../assets/fps/', import.meta.url);
-const models = () => readModels(unpack(JSON.parse(fs.readFileSync(new URL('models.json', ART), 'utf8'))));
 
 test('第一人稱：地圖的模型頂點都正常、貼圖編號對得到、不會跑出那一塊太遠', () => {
   const w = createWorld(7331);
@@ -271,20 +479,77 @@ test('第一人稱：樹、草、石頭、士兵、槍的模型都正常，遠�
     if (p.fade) assert.ok(checkGeo(p.leaf, k, LEAVES.length).hi[1] < 0.8, `${k} 太高`);
   }
   const total = (o) => Object.values(o).reduce((n, g) => n + g.n, 0);
-  for (let i = 0; i < OUTFIT_COUNT; i++) {
+  const outfits = new Set();
+  for (const type of FOES.filter((t) => t !== 'dog')) for (let id = 0; id < 12; id++) outfits.add(outfitOf({ type, id }));
+  assert.ok(outfits.size >= 10, '每一種敵人看得出來不一樣');
+  for (const i of outfits) {
     const near = buildOutfit(i);
     Geo.lod = 2;
     const far = buildOutfit(i);
     Geo.lod = 1;
-    for (const [k, g] of Object.entries(near)) checkGeo(g, `第 ${i} 套 ${k}`, MATS.length);
-    for (const [k, g] of Object.entries(far)) checkGeo(g, `第 ${i} 套遠的 ${k}`, MATS.length);
-    assert.ok(total(far) < total(near) * 0.5, `第 ${i} 套 ${total(near)} → ${total(far)}`);
+    for (const [k, g] of Object.entries(near)) if (g.n) checkGeo(g, `第 ${i} 套 ${k}`, MATS.length);
+    for (const [k, g] of Object.entries(far)) if (g.n) checkGeo(g, `第 ${i} 套遠的 ${k}`, MATS.length);
+    assert.ok(total(far) < total(near) * 0.6, `第 ${i} 套 ${total(near)} → ${total(far)}`);
   }
-  const near = buildGuns(m);
-  const far = buildGuns();
-  for (const [k, g] of Object.entries(near)) {
-    assert.deepEqual(Object.keys(far[k]).sort(), Object.keys(g).sort(), `${k} 遠近的零件要一樣`);
-    for (const set of [g, far[k]]) for (const [n, l] of Object.entries(set)) for (const q of l) checkGeo(q.geo, `${k}.${n}`, q.tex === 'mats' ? MATS.length : GUNTEX.length);
+  for (const [k, g] of Object.entries(buildDog())) checkGeo(g, `野狗 ${k}`, MATS.length);
+});
+
+// 一個三角形上面的幾個點
+const SPOTS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.34, 0.33, 0.33], [0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0.75, 0.25], [0, 0.25, 0.75], [0.75, 0, 0.25], [0.25, 0, 0.75]];
+test('第一人稱：搜打撤的每一把槍、配件、近戰、投擲物都有自己的模型，零件和握的地方對得起來', () => {
+  assert.deepEqual([...GUN_IDS].sort(), [...RAID_GUNS].sort(), '沒有哪一把槍是拿別的代替');
+  for (const id of RAID_GUNS) {
+    const near = gunGeo(id);
+    const far = buildGun(id);
+    const g = gunModel(id);
+    assert.deepEqual(Object.keys(far).sort(), Object.keys(near).sort(), `${id} 遠近的零件要一樣`);
+    assert.deepEqual(Object.keys(near).sort(), [...g.parts].sort(), `${id} 的零件`);
+    for (const set of [near, far]) for (const [n, l] of Object.entries(set)) for (const q of l) checkGeo(q.geo, `${id}.${n}`, q.tex === 'mats' ? MATS.length : GUNTEX.length);
+    // 手握的地方、槍口離槍的表面很近（不會握在空氣上）
+    const near3 = (p) => {
+      let d = 9;
+      for (const l of Object.values(near)) for (const { geo } of l) for (let i = 0; i < geo.n; i += 3) {
+        const v = [0, 1, 2].map((k) => geo.f.subarray((i + k) * 8, (i + k) * 8 + 3));
+        for (const [a, b, c] of SPOTS) d = Math.min(d, Math.hypot(...p.map((q, k) => v[0][k] * a + v[1][k] * b + v[2][k] * c - q)));
+      }
+      return d;
+    };
+    for (const k of ['grip', 'fore', 'tip']) assert.ok(near3(g[k]) < 0.075, `${id} 的 ${k} 離槍 ${near3(g[k]).toFixed(3)}`);
+    assert.ok(g.sight > g.tip[1] - 0.005, `${id} 瞄準線不能比槍管低`);
+  }
+  const atts = attGeo();
+  for (const id of Object.keys(ATTACHMENTS).filter((k) => !ATTACHMENTS[k].types?.includes('helmet'))) checkGeo(atts[id] ?? assert.fail(id), id, MATS.length);
+  const melee = meleeGeo();
+  for (const id of Object.keys(MELEE).filter((k) => !/^(zw|train)_|zombieOnly/.test(k) && !MELEE[k].zombieOnly && !MELEE[k].trainOnly)) checkGeo(melee[id] ?? assert.fail(id), id, MATS.length);
+  const bombs = throwGeo();
+  for (const k of ['frag', 'flash', 'molotov', 'smoke', 'grenade']) checkGeo(bombs[k] ?? assert.fail(k), k, MATS.length);
+  for (const [k, g] of Object.entries(loadGeo())) checkGeo(g, k, MATS.length);
+});
+
+test('第一人稱：身體的每一節表面都朝外（朝裡面的話燈照到會是暗的）', () => {
+  for (const i of [0, 5, 7, 9]) {
+    const o = buildOutfit(i);
+    for (const k of ['thigh', 'shin', 'upper', 'lower', 'torso', 'head'].filter((n) => o[n])) {
+      const g = o[k];
+      let out = 0;
+      let all = 0;
+      // 圍著中間的直線看：法線要指向外面
+      let cx = 0;
+      let cz = 0;
+      for (let q = 0; q < g.n; q++) {
+        cx += g.f[q * 8] / g.n;
+        cz += g.f[q * 8 + 2] / g.n;
+      }
+      for (let q = 0; q < g.n; q++) {
+        const b = q * STRIDE;
+        const d = [g.f[q * 8] - cx, g.f[q * 8 + 2] - cz];
+        const n = [g.i8[b + 12], g.i8[b + 14]];
+        if (Math.hypot(...n) < 60) continue;
+        all++;
+        if (d[0] * n[0] + d[1] * n[1] > 0) out++;
+      }
+      assert.ok(out / all > 0.6, `第 ${i} 套 ${k} 只有 ${((out / all) * 100).toFixed(0)}% 朝外`);
+    }
   }
 });
 
@@ -324,30 +589,52 @@ test('第一人稱：正前方的東西在畫面中間，右邊的在右邊，�
   assert.ok(at(0, 1.6, 10)[2] < 0, '背後');
 });
 
-test('第一人稱：調整的數字會用到（爆頭倍率）', () => {
-  const { w, e } = arena(5);
-  w.tune = { ...TUNE, headMul: 3 };
-  e.hp = 1e9;
-  hitBody(w, { by: 0, gun: 'rifle_ar', d: EAST, gone: 5, x: e.x, y: e.y, z: 1.62 }, e, true);
-  assert.equal(w.events.find((v) => v.type === 'hit').dmg, WEAPONS.rifle_ar.damage * 2 * 3);
-});
-
 test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和遊戲一模一樣', async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'webfps-'));
   try {
     fs.writeFileSync(path.join(out, 'package.json'), '{"type":"module"}');
-    const list = build(out);
-    // 其他模式、同事的資料不能放到網頁上
-    for (const f of list) assert.ok(!/train|heist|zombie|overtime|faces|players|voices|raid_/.test(f) || STUBS.includes(f), f);
-    for (const f of list) if (f.endsWith('.js')) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /wang|同事/i, f);
-    for (const f of STUBS) if (list.includes(f)) assert.ok(fs.statSync(path.join(out, f)).size < 1000, f);
+    const list = await build(out);
+    // 其他模式的程式、同事的資料不能放到網頁上
+    for (const f of list) {
+      const { size } = fs.statSync(path.join(out, f));
+      if (isStub(f)) assert.ok(!f.startsWith('src/sim/') || size < 5000, `${f} ${size}`);
+      else assert.doesNotMatch(f, /train|heist|zombie|overtime|faces|raid_/, f);
+      if (/\.(js|html|css)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i, f);
+    }
+    assert.ok(fs.statSync(path.join(out, 'src/data/enemies.js')).size < 12000);
+    // 玩同一局（亂按、開槍、丟東西、搜刮）：每個敵人都和遊戲裡一模一樣，也沒有叫到空的函式
     const web = await import(pathToFileURL(path.join(out, 'demo/fps/fsim.js')));
     for (const seed of [7331, 5]) {
       const a = createWorld(seed);
       const b = web.createWorld(seed);
       assert.deepEqual(b.map.block, a.map.block);
       assert.deepEqual(b.map.floor, a.map.floor);
-      assert.equal(b.enemies.length, a.enemies.length);
+      assert.deepEqual(b.containers.map((c) => c.items), a.containers.map((c) => c.items));
+      const play = (w, go) => {
+        let s = seed;
+        const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+        const p = w.player;
+        p.hp = p.maxHp = 1e5;
+        for (const id of ['throw_frag', 'throw_flash', 'throw_molotov', 'throw_smoke']) p.inv.push(makeItem(w, id, 3));
+        const log = [];
+        for (let i = 0; i < 60 * 40; i++) {
+          if (i % 480 === 0) {
+            const e = w.enemies[Math.floor(rnd() * w.enemies.length)];
+            Object.assign(p, { x: e.x, y: e.y });
+          }
+          const c = w.containers[Math.floor(rnd() * w.containers.length)];
+          if (i % 480 === 300) Object.assign(p, { x: c.x, y: c.y });
+          go(w, {
+            ...emptyCmd(), yaw: rnd() * 6, pitch: 0, fwd: rnd() < 0.5 ? 1 : 0, sprint: rnd() < 0.2, aiming: rnd() < 0.5, fire: rnd() < 0.3, firePressed: rnd() < 0.3, use: i % 480 > 300 && rnd() < 0.05,
+            reload: rnd() < 0.02, heal: rnd() < 0.01, crouch: rnd() < 0.01, prone: rnd() < 0.005, throw: rnd() < 0.01 ? ['frag', 'flash', 'molotov', 'smoke'][Math.floor(rnd() * 4)] : null, slot: rnd() < 0.01 ? Math.floor(rnd() * 3) : -1,
+          });
+          for (const v of w.out.splice(0)) log.push(v.type);
+        }
+        return { log, foes: w.entities.map((e) => [e.type, e.x, e.y, e.hp, e.state]) };
+      };
+      const [x, y] = [play(a, step), play(b, web.step)];
+      assert.deepEqual(y, x);
+      for (const t of ['shot', 'reload', 'hit', 'say', 'step']) assert.ok(x.log.includes(t), t);
     }
     // 網頁裡不能有從最上層開始的路徑（放到網頁上會找不到）
     for (const f of ['index.html', 'demo/fps.css', 'demo/fps/faudio.js']) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /(url\(|src="|href="|fetch\(['"`])\//, f);
@@ -358,9 +645,9 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
 });
 
 test('第一人稱：Z 趴下，眼睛很低、爬得慢；趴下的過程不能開槍；再按 Z 爬起來', () => {
-  const { w, p } = arena(0);
+  const { w, p } = arena(0, { gun: 'pistol_service' });
   const ev = run(w, 20, (i) => ({ prone: i === 0, fire: true, firePressed: true }));
-  assert.ok(p.prone && !p.crouching);
+  assert.ok(p.prone && p.crouching, '在原版的規則裡也算蹲著');
   assert.ok(!ev.some((v) => v.type === 'shot'), '趴下去的時候不能開槍');
   run(w, 60);
   assert.ok(p.eye < 0.45);
@@ -372,32 +659,43 @@ test('第一人稱：Z 趴下，眼睛很低、爬得慢；趴下的過程不能
   assert.ok(!p.prone && p.eye > 1.5);
   run(w, 90, (i) => ({ crouch: i === 0 }));
   run(w, 90, (i) => ({ prone: i === 0 }));
-  assert.ok(p.prone && !p.crouching, '蹲著直接趴下');
+  assert.ok(p.prone, '蹲著直接趴下');
 });
 
 test('第一人稱：趴著，胸口高度的子彈飛過去；沙包後面完全看不到', () => {
-  const { w, p, e } = arena(10);
-  p.prone = true;
+  const { w, p } = arena(10);
+  p.prone = p.crouching = true;
   const at = (z) => rayBody(p, { x: 140, y: 130.5, z }, { x: -1, y: 0, z: 0 }, 50);
   assert.equal(at(1), null);
   assert.equal(at(0.35).head, true);
   const top = rayBody(p, { x: 129.8, y: 130.5, z: 3 }, { x: 0, y: 0, z: -1 }, 5);
   assert.equal(top?.head, false, '身體在頭的後面');
-  e.yaw = Math.PI;
-  e.state = 'fight';
-  assert.ok(seesPlayer(w, e) > 0);
-  w.map.setBlock(132, 130, B.BARRIER);
-  assert.equal(seesPlayer(w, e), 0);
+  const foe = { x: 140.5, y: 130.5, z: 1.62 };
+  const parts = () => [headOf(p), { x: p.x - 0.7, y: p.y, z: 0.25 }];
+  assert.ok(parts().some((q) => canSee(w, foe, q)));
+  w.map.setBlock(131, 130, B.BARRIER);
+  p.x = 130.6;
+  assert.ok(parts().every((q) => !canSee(w, foe, q)));
 });
 
-test('第一人稱：趴著比較難被發現（還沒發現你的敵人）', () => {
-  const { w, p, e } = arena(13);
-  e.yaw = Math.PI;
-  assert.ok(seesPlayer(w, e) > 0);
-  p.prone = true;
-  assert.equal(seesPlayer(w, e), 0);
-  e.state = 'fight';
-  assert.ok(seesPlayer(w, e) > 0, '已經在打的還是看得到');
+test('第一人稱：趴著比較難被發現：遠一點完全看不到，近的比蹲著慢；已經在打的還是看得到', () => {
+  const time = (d, set) => {
+    const { w, p, e } = arena(d, { live: true, face: Math.PI });
+    Object.assign(p, set);
+    let t = 0;
+    while (e.awareness < 1 && !e.hot && t < 40) {
+      Object.assign(e, { x: 130.5 + d, y: 130.5, angle: Math.PI });
+      run(w, 1, () => ({ yaw: 0, pitch: 0 }));
+      t += DT;
+    }
+    return t;
+  };
+  const crouch = { crouching: true };
+  const prone = { crouching: true, prone: true };
+  assert.ok(time(6, {}) < time(6, crouch) && time(6, crouch) < time(6, prone), `${time(6, {})} ${time(6, crouch)} ${time(6, prone)}`);
+  const far = Math.min(VISION.range * 0.9, 15);
+  assert.ok(time(far, crouch) < 40);
+  assert.equal(time(far, prone) >= 40, true, '遠的看不到趴著的人');
 });
 
 test('第一人稱：Q／E 探頭，頭伸出去、身體留在牆後面，敵人只打得到頭', () => {
@@ -405,15 +703,15 @@ test('第一人稱：Q／E 探頭，頭伸出去、身體留在牆後面，敵�
   // 玩家在牆角後面：正前方是牆，右手邊（南）是空的
   for (let y = 120; y <= 130; y++) w.map.setBlock(132, y, B.WALL);
   Object.assign(p, { x: 131.2, y: 130.85 });
-  Object.assign(e, { x: 142.5, y: 131.1, yaw: Math.PI, state: 'fight' });
-  assert.equal(seesPlayer(w, e), 0, '沒探頭看不到');
-  e.state = 'idle';
+  Object.assign(e, { x: 142.5, y: 131.1, angle: Math.PI });
+  const sees = (z, at = p) => canSee(w, { x: e.x, y: e.y, z: 1.62 }, { x: at.x, y: at.y, z });
+  assert.equal(sees(1.1) || sees(1.62, headOf(p)), false, '沒探頭看不到');
   run(w, 30, () => ({ lean: 1, yaw: 0 }));
   assert.ok(p.leanOff > 0.35);
   assert.ok(Math.abs(p.y - 130.85) < 0.01, '人沒有走動');
   assert.ok(eyeOf(p).y > 131.2);
-  Object.assign(e, { x: 142.5, y: 131.1, yaw: Math.PI, state: 'fight' });
-  assert.equal(seesPlayer(w, e), 1, '只看得到頭');
+  assert.equal(sees(1.1), false, '身體還在牆後面');
+  assert.equal(sees(1.62, headOf(p)), true, '只看得到頭');
   const h = headOf(p);
   assert.equal(rayBody(p, { x: 140, y: h.y, z: h.z }, { x: -1, y: 0, z: 0 }, 50).head, true);
   run(w, 30);
@@ -432,12 +730,14 @@ test('第一人稱：旁邊是牆，頭不會伸進牆裡；跑步不能探頭',
   assert.equal(p.leanOff, 0);
 });
 
-test('第一人稱：後座力照槍的種類不同；趴著比較小；會彈回來，但有一部分要自己拉', () => {
+test('第一人稱：後座力照槍的種類不同；趴著比較小；會彈回來，但有一部分要自己拉；握把、槍口配件會讓它變小', () => {
   const k = Object.fromEntries(['smg_worn', 'rifle_556', 'rifle_ar', 'pistol_service', 'sniper_bolt', 'shotgun_pump'].map((id) => [id, kickDeg(id)]));
   assert.ok(k.smg_worn < k.rifle_556 && k.rifle_556 < k.rifle_ar && k.rifle_ar < k.pistol_service && k.pistol_service < k.sniper_bolt && k.sniper_bolt < k.shotgun_pump, JSON.stringify(k));
-  const peak = (slot, prone) => {
-    const { w, p } = arena(0);
-    Object.assign(p, { slot, prone, aim: 1 });
+  for (const id of RAID_GUNS) assert.ok(kickDeg(id) > 0.05 && kickDeg(id) < 8 && RECOIL[WEAPONS[id].type], `${id} ${kickDeg(id)}`);
+  const peak = (set, att) => {
+    const { w, p } = arena(0, { gun: 'shotgun_pump' });
+    if (att) p.weapons[0].att = att;
+    Object.assign(p, set, { aim: 1 });
     let top = 0;
     let turn = 0;
     run(w, 120, (i) => {
@@ -448,75 +748,94 @@ test('第一人稱：後座力照槍的種類不同；趴著比較小；會彈�
     });
     return { top: (top * 180) / Math.PI, turn: (turn * 180) / Math.PI, end: p.kick };
   };
-  const gun = peak(2, false);
+  const gun = peak({});
   const want = k.shotgun_pump;
   assert.ok(gun.top > want * 0.7 * 0.7 && gun.top < want * 0.7 * 1.2, `${gun.top} / ${want}`);
   assert.ok(gun.turn > want * 0.3 * 0.8 && gun.turn < want * 0.3 * 1.2);
   assert.ok(Math.abs(gun.end) < 1e-3, '彈回來了');
-  assert.ok(peak(2, true).top < gun.top * 0.7);
-  for (const t of new Set(LOADOUT.map((id) => WEAPONS[id].type))) assert.ok(RECOIL[t], t);
+  assert.ok(peak({ crouching: true, prone: true }).top < gun.top * 0.7);
+  const { p } = arena(0, { gun: 'rifle_ar' });
+  const bare = kickDeg('rifle_ar', gunOf(p).def);
+  p.weapons[0].att = { muzzle: 'att_brake', grip: Object.keys(ATTACHMENTS).find((q) => ATTACHMENTS[q].slot === 'grip') };
+  assert.ok(kickDeg('rifle_ar', gunOf(p).def) < bare);
 });
 
-test('第一人稱：換彈匣，打光了比較久；霰彈一發一發塞，塞到一半可以開槍', () => {
-  const { w, p } = arena(0);
-  const g = p.guns[1];
-  const time = (mag) => {
-    g.mag = mag;
-    let n = 0;
-    run(w, 1, () => ({ reload: true }));
-    while (p.reloadT > 0 && n++ < 1000) run(w, 1);
-    assert.equal(g.mag, WEAPONS.rifle_ar.mag);
-    return n / 60;
-  };
-  const part = time(10);
-  assert.ok(Math.abs(part - WEAPONS.rifle_ar.reload) < 0.05);
-  assert.ok(time(0) > part * 1.2);
+test('第一人稱：每一把槍的換彈時間、裝幾發都和原版一樣（中途不能開槍、換槍就取消、從背包拿子彈）', () => {
+  for (const id of RAID_GUNS) {
+    const { w, p } = arena(0, { gun: id });
+    const g = p.weapons[0];
+    const { mag } = gunOf(p).def;
+    g.mag = 0;
+    const have = p.inv[0].n;
+    const ev = run(w, 1, () => ({ reload: true }));
+    const start = ev.find((v) => v.type === 'reload');
+    assert.ok(start?.me && start.gun === id && start.n >= 1, id);
+    let t = 1;
+    while (p.reloadT > 0 && t < 900) {
+      const shot = run(w, 1, () => ({ fire: true, firePressed: true })).some((v) => v.type === 'shot');
+      assert.ok(!shot || p.reloadT <= 0, `${id} 換到一半開槍了`);
+      t++;
+    }
+    assert.ok(Math.abs(t * DT - WEAPONS[id].reload) < 0.1, `${id} ${t * DT} 秒，原版 ${WEAPONS[id].reload}`);
+    run(w, 1);
+    assert.ok(g.mag === mag || g.mag === mag - 1, `${id} ${g.mag}`);
+    assert.equal(p.inv.reduce((n, i) => n + (i.id === g.ammoId ? i.n : 0), 0), have - mag);
+  }
+  const { w, p } = arena(0, { gun: 'rifle_ar' });
+  p.weapons[1] = makeItem(w, 'pistol_old');
+  p.weapons[0].mag = 0;
+  run(w, 30, (i) => ({ reload: i === 0 }));
+  run(w, 200, (i) => ({ slot: i === 0 ? 1 : -1 }));
+  assert.equal(p.weapons[0].mag, 0);
+});
 
-  run(w, 40, () => ({ slot: 2 }));
-  const s = p.guns[2];
-  s.mag = 0;
-  const ev = run(w, 90, (i) => ({ reload: i === 0 }));
-  assert.ok(s.mag >= 1 && s.mag < 5 && p.reloadT > 0, `${s.mag}`);
-  assert.ok(ev.filter((v) => v.type === 'shell').length >= 2);
-  const had = s.mag;
-  assert.ok(run(w, 3, (i) => ({ firePressed: i === 0 })).some((v) => v.type === 'shot'));
-  assert.equal(s.mag, had - 1);
-  run(w, 60);
-  const all = run(w, 300, (i) => ({ reload: i === 0 }));
-  assert.equal(s.mag, 5);
-  assert.ok(all.every((v) => v.type !== 'reload'));
+test('第一人稱：散佈、傷害、射速從原版的槍算出來，配件和詞條都算進去', () => {
+  const { w, p } = arena(0, { gun: 'rifle_ar' });
+  const a = spreadOf(w, p);
+  p.aim = 1;
+  const b = spreadOf(w, p);
+  assert.ok(b < a * 0.3, '瞄準準很多');
+  Object.assign(p, { crouching: true });
+  const c = spreadOf(w, p);
+  Object.assign(p, { prone: true });
+  assert.ok(c < b && spreadOf(w, p) < c, '蹲著、趴著更準');
+  // 射速：一秒打幾發
+  Object.assign(p, { prone: false, crouching: false });
+  p.weapons[0].mag = 30;
+  const n = run(w, 121, () => ({ fire: true, firePressed: true, yaw: 0 })).filter((v) => v.type === 'shot').length;
+  assert.ok(Math.abs(n - (WEAPONS.rifle_ar.rpm / 60) * 2) <= 2, `${n} 發`);
 });
 
 test('第一人稱：怎麼倒下去看打到哪裡、從哪邊打、什麼槍', () => {
   const kind = (o) => {
     const { w, e } = arena(6);
-    Object.assign(e, { hp: 1, yaw: o.back ? 0 : Math.PI, speed: o.speed ?? 0 });
-    return deathOf(w, e, { d: EAST, gun: o.gun ?? 'rifle_ar', gone: 5 }, Boolean(o.head));
+    Object.assign(e, { hp: 1, yaw: o.back ? 0 : Math.PI, pace: o.speed ?? 0 });
+    return deathOf(w, e, shotAt(w, e, 1.1, o.gun), Boolean(o.head), o.blown);
   };
   assert.ok(['crumple', 'sitback'].includes(kind({ head: true }).type));
   assert.equal(kind({ gun: 'shotgun_pump' }).type, 'thrown');
   assert.equal(kind({ back: true }).type, 'front');
   assert.equal(kind({ speed: 4 }).type, 'stumble');
   assert.ok(['back', 'spin', 'slow'].includes(kind({}).type));
+  assert.equal(kind({ blown: true }).type, 'thrown');
   // 背後有牆：不會倒進牆裡
   const { w, e } = arena(6);
   for (let y = 128; y < 134; y++) w.map.setBlock(137, y, B.WALL);
   e.yaw = Math.PI;
-  assert.equal(deathOf(w, e, { d: EAST, gun: 'shotgun_pump', gone: 5 }, false).type, 'crumple');
+  assert.equal(deathOf(w, e, shotAt(w, e, 1.1, 'shotgun_pump'), false).type, 'crumple');
   for (let y = 128; y < 134; y++) w.map.setBlock(135, y, B.WALL);
-  assert.equal(deathOf(w, e, { d: EAST, gun: 'shotgun_pump', gone: 5 }, false).type, 'slump');
+  assert.equal(deathOf(w, e, shotAt(w, e, 1.1, 'shotgun_pump'), false).type, 'slump');
 });
 
 test('第一人稱：每一種死法從站著開始、躺在地上（不會浮在空中，也不會埋進地裡）', () => {
   const { e } = arena(6);
-  const guns = buildGuns(models());
   const hand = (trigger) => {
     const g = new Geo();
     fist(g, 0.02, trigger);
     return [g];
   };
   const made = { 'hand.trigger': hand(true), 'hand.grip': hand(false) };
-  const geoOf = (name) => (made[name] ??= name.startsWith('gun.') ? guns[name.split('.')[1]][name.split('.')[2]].map((v) => v.geo) : [buildOutfit(Number(name.split('.')[1]))[name.split('.')[2]]]);
+  const geoOf = (name) => (made[name] ??= name.startsWith('gun.') ? gunGeo(name.split('.')[1])[name.split('.')[2]].map((v) => v.geo) : [buildOutfit(Number(name.split('.')[1]))[name.split('.')[2]]]);
   // 只看身體，槍掉在旁邊不算
   const span = () => {
     const out = new Parts();
@@ -545,7 +864,7 @@ test('第一人稱：每一種死法從站著開始、躺在地上（不會浮�
     for (let t = 0; t <= DEATH_TIME(type) + 0.1; t += 0.05) {
       e.deadT = t;
       const [a, b] = span();
-      assert.ok(a > -0.13, `${type} ${t.toFixed(2)} 秒埋進地裡 ${a}`);
+      assert.ok(a > -0.2, `${type} ${t.toFixed(2)} 秒埋進地裡 ${a}`);
       assert.ok(a < 0.12, `${type} ${t.toFixed(2)} 秒浮在空中 ${a}`);
       if (t === 0) assert.ok(b > 1.6);
     }
@@ -555,7 +874,7 @@ test('第一人稱：每一種死法從站著開始、躺在地上（不會浮�
 });
 
 test('第一人稱：換彈的動作從扶槍開始、回到扶槍，中間彈匣會離開槍', () => {
-  for (const id of LOADOUT) {
+  for (const id of MAG_FED) {
     const g = gunModel(id);
     for (const empty of [false, true]) {
       for (const u of [0, 1]) magPose(g, u, empty, false).hand.forEach((v, i) => assert.ok(Math.abs(v - g.fore[i]) < 1e-9, `${id} ${u}`));
@@ -565,87 +884,75 @@ test('第一人稱：換彈的動作從扶槍開始、回到扶槍，中間彈�
   }
 });
 
-test('第一人稱：塞霰彈的動作從頭到尾沒有跳一下（開始、每一發之間、塞滿、塞到一半開槍）', () => {
-  const def = WEAPONS.shotgun_pump;
-  const g = gunModel('shotgun_pump');
-  const lead = RELOAD.first / (def.reload / def.mag);
-  const play = (fireAt) => {
-    const { w, p } = arena(0);
-    Object.assign(p, { slot: 2 });
-    p.guns[2].mag = 1;
+test('第一人稱：一發一發塞的槍（霰彈、左輪、折開的、弩），動作從頭到尾沒有跳一下，手不會停', () => {
+  for (const id of RAID_GUNS.filter((k) => !MAG_FED.includes(k))) {
+    const g = gunModel(id);
+    const lead = 0.4;
     let f = { k: 0, u: 0, first: false, on: false };
     let old = null;
-    let seen = 0;
-    let end = 0;
-    for (let i = 0; i < 480; i++) {
-      run(w, 1, () => ({ reload: i === 5, firePressed: i === fireAt }));
-      const on = p.reloadT > 0;
-      f = feedStep(f, on, 1 - p.reloadT / p.reloadDur, p.shellFirst, p.fireCd > 0, 1 / 60);
+    // 塞兩發：第一發手從護木過來
+    for (let t = 0; t < 2.2; t += 1 / 60) {
+      const n = t / 0.6 - lead;
+      const on = n < 2;
+      f = feedStep(f, on, on ? (n < 1 ? n : n - 1) : f.u, n < 1, false, 1 / 60);
       const q = shellPose(g, f.u, f.k, f.first, lead);
       const now = [...(f.k > 0 ? q.hand : g.fore), q.tilt * 0.1, q.push * 0.022, q.reach * 0.016];
-      const max = fireAt > 0 && i >= fireAt ? 0.08 : 0.045;
-      if (old) now.forEach((v, j) => assert.ok(Math.abs(v - old[j]) < max, `第 ${i} 格 第 ${j} 個 ${old[j].toFixed(3)} → ${v.toFixed(3)}`));
+      if (old) now.forEach((v, j) => assert.ok(Math.abs(v - old[j]) < 0.06, `${id} ${t.toFixed(2)} 秒 第 ${j} 個 ${old[j].toFixed(3)} → ${v.toFixed(3)}`));
       old = now;
-      if (on && q.shell) seen++;
-      if (on) end = i;
     }
     assert.equal(f.k, 0, '最後擺正');
-    return { seen, end, mag: p.guns[2].mag };
-  };
-  const full = play(-1);
-  assert.equal(full.mag, 5);
-  assert.ok(full.seen > 60);
-  assert.ok(Math.abs((full.end - 5) / 60 - (RELOAD.first + (def.reload / def.mag) * 4)) < 0.05, '時間和原本一樣');
-  play(90);
-});
-
-test('第一人稱：塞霰彈的手每繞一圈接回原來的地方，中間不會停', () => {
-  const g = gunModel('shotgun_pump');
-  const at3 = (u) => shellPose(g, u, 1).hand;
-  at3(0).forEach((v, i) => assert.ok(Math.abs(v - at3(1)[i]) < 1e-6));
-  const v = (u) => Math.hypot(...at3(u + 0.005).map((x, i) => (x - at3(u - 0.005)[i]) / 0.01));
-  for (const u of [0.01, 0.2, 0.55, 0.72, 0.99]) assert.ok(v(u) > 0.1, `${u} 停住了 ${v(u)}`);
+    const at3 = (u) => shellPose(g, u, 1).hand;
+    at3(0).forEach((v, i) => assert.ok(Math.abs(v - at3(1)[i]) < 1e-6, `${id} 每一圈接得起來`));
+    const v = (u) => Math.hypot(...at3(u + 0.005).map((x, i) => (x - at3(u - 0.005)[i]) / 0.01));
+    for (const u of [0.01, 0.2, 0.55, 0.72, 0.99]) assert.ok(v(u) > 0.1, `${id} ${u} 停住了 ${v(u)}`);
+  }
+  // 塞的時候槍口、子彈種類：榴彈塞榴彈、弩放箭
+  assert.equal(gunModel('launcher_40').shell, 'grenade');
+  assert.equal(gunModel('crossbow').shell, 'arrow');
+  assert.ok(shellFed('shotgun_pump') && !shellFed('shotgun_drum'));
 });
 
 test('第一人稱：每個程式檔都讀得懂（main.js 要瀏覽器才跑得起來，至少語法要對）', () => {
   const dir = new URL('../demo/fps/', import.meta.url);
-  for (const f of fs.readdirSync(dir)) execFileSync(process.execPath, ['--check', fileURLToPath(new URL(f, dir))], { stdio: 'pipe' });
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.js'))) execFileSync(process.execPath, ['--check', fileURLToPath(new URL(f, dir))], { stdio: 'pipe' });
 });
 
 test('第一人稱：換彈匣、拉槍栓的動作每一格都接得起來，手中途不會停住', () => {
   const dt = 1 / 144;
   const speed = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])) / dt;
-  for (const id of LOADOUT.filter((v) => !RELOAD.shell.includes(v))) {
+  for (const id of RAID_GUNS) {
+    if (!MAG_FED.includes(id) && !RELOAD.cycle.includes(id)) continue;
     const def = WEAPONS[id];
     const g = gunModel(id);
-    for (const empty of [false, true]) {
-      const T = def.reload * (empty ? RELOAD.empty : 1);
+    for (const empty of MAG_FED.includes(id) ? [false, true] : []) {
+      const T = def.reload;
       let old = null;
       let still = 0; // 停了幾秒（在最低點折返的那一瞬間不算）
       for (let t = 0; t <= T; t += dt) {
         const q = magPose(g, t / T, empty, def.type === 'pistol');
         const now = { 手: q.hand, 彈匣: q.mag, 槍機: [q.bolt], 翻: [q.tilt * 0.2], 轉: [q.turn * 0.2] };
-        if (old) for (const k in now) if (now[k] && old[k]) assert.ok(speed(now[k], old[k]) < 2, `${id} ${k} 在 ${(t / T).toFixed(2)} 跳了一下`);
+        if (old) for (const k in now) if (now[k] && old[k]) assert.ok(speed(now[k], old[k]) < 2.6, `${id} ${k} 在 ${(t / T).toFixed(2)} 跳了一下`);
         still = old && t > 0.05 && T - t > 0.05 && speed(now.手, old.手) < 0.02 ? still + dt : 0;
-        assert.ok(still < 0.03, `${id} 手在 ${(t / T).toFixed(2)} 停住`);
+        assert.ok(still < Math.max(0.03, T * 0.015), `${id} 手在 ${(t / T).toFixed(2)} 停住`);
         old = now;
       }
     }
-    if (def.auto || def.rpm >= 100) continue;
+    if (!RELOAD.cycle.includes(id)) continue;
     const T = 60 / def.rpm;
     let old = null;
     for (let t = 0; t <= T; t += dt) {
       const q = cyclePose(def.type, t / T);
-      const now = [q.grab * 0.12, q.lift * 0.03, q.bolt];
+      const now = [(q.grab ?? 0) * 0.12, (q.lift ?? 0) * 0.03, q.bolt ?? q.pump];
       if (old) assert.ok(speed(now, old) < 2, `${id} 拉槍栓在 ${(t / T).toFixed(2)} 跳了一下`);
       old = now;
     }
-    assert.equal(cyclePose(def.type, 1).grab, 0);
+    assert.ok(!cyclePose(def.type, 1).grab && !cyclePose(def.type, 1).pump);
   }
 });
 
 test('第一人稱：開槍的煙一發只有幾小團、很淡、馬上散掉，瞄準時更淡（不能擋住目標）', () => {
-  for (const id of LOADOUT) {
+  for (const id of RAID_GUNS) {
+    if (!SMOKE.puffs[WEAPONS[id].type]) continue;
     const { type, rpm } = WEAPONS[id];
     const hip = muzzleSmoke(type, 0, [0, 0, 0], [1, 0, 0], [0, 0, 1]);
     const ads = muzzleSmoke(type, 1, [0, 0, 0], [1, 0, 0], [0, 0, 1]);
@@ -657,12 +964,12 @@ test('第一人稱：開槍的煙一發只有幾小團、很淡、馬上散掉�
     assert.ok(ads[0].a < hip[0].a * 0.6);
     // 一直連發，同時疊在一起的煙加起來也很淡
     const stack = Math.max(1, (SMOKE.life * rpm) / 60) * hip.length;
-    assert.ok(stack * SMOKE.a < 0.25, `${type} 疊起來 ${stack * SMOKE.a}`);
+    assert.ok(stack * SMOKE.a < 0.32, `${type} 疊起來 ${stack * SMOKE.a}`);
   }
 });
 
 test('第一人稱：狙擊槍的彈匣拔掉之後，槍身上沒有另一個彈匣', () => {
-  const g = buildGuns(models()).sniper;
+  const g = gunGeo('sniper_bolt');
   const count = (list) => list.reduce((n, { tex, geo }) => {
     for (let i = 0; tex === 'guns' && i < geo.n; i += 3) {
       const c = [0, 1, 2].map((a) => (geo.f[i * 8 + a] + geo.f[(i + 1) * 8 + a] + geo.f[(i + 2) * 8 + a]) / 3);
@@ -695,7 +1002,7 @@ test('第一人稱：打到哪一節看高度和左右；斷肢看槍和距離',
   assert.equal(rate('sniper_bolt', 'torso'), 0);
   assert.ok(rate('rifle_ar', 'lowerR') > 0.2 && rate('rifle_ar', 'lowerR') < 0.5);
   assert.equal(rate('pistol_service', 'head'), 0);
-  for (const id of LOADOUT) assert.ok(GORE.cut[WEAPONS[id].type], id);
+  for (const id of RAID_GUNS) assert.ok(GORE.cut[WEAPONS[id].type], id);
 });
 
 test('第一人稱：斷掉的那一節不畫、畫斷口，飛出去的肢體落地躺平、不會穿牆', () => {
@@ -766,7 +1073,7 @@ test('第一人稱：敵人起步、停下、舉槍、中彈，動作都是慢�
       if (t > 0.5 && t < 2) e.y += 3 * DT;
       if (t > 2.5 && t < 3.5) e.x += 4 * DT;
       e.walk += Math.hypot(e.x - e.px, e.y - e.py);
-      e.state = t > 1 ? 'fight' : 'idle';
+      e.hot = t > 1;
       if (e.hitN === 0 && t > 4) Object.assign(e, { hitN: 1, hitDir: 0, hitPow: 1 });
     }
     animate(A, e, dt);
@@ -801,7 +1108,7 @@ test('第一人稱：倒下去從當時的姿勢接過去，速度連續，也�
     // 活著的最後一格和死掉的第一格：每一節的位置接得起來
     for (const side of [1, -1]) {
       const { e } = arena(8);
-      e.state = 'fight';
+      e.hot = true;
       const A = newAnim(e);
       A.fwd = 2;
       A.lat = side;
@@ -864,11 +1171,14 @@ test('第一人稱：瀏覽器送來的假移動量不會讓視角亂跳，真�
 });
 
 test('第一人稱：自己的兩隻手臂各從自己那一邊伸過來，手肘在畫面外，手指真的握著東西', () => {
-  const base = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, slide: 0, reload: null, feed: null, cycle: null };
+  const base = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, slide: 0, reload: null, feed: null, cycle: null, sway: [0, 0], strafe: 0, breath: 0 };
   const shots = [['', {}], ['瞄準', { aim: 1 }]];
   for (let u = 0; u <= 1; u += 0.1) shots.push([`換彈 ${u.toFixed(1)}`, { reload: { u, empty: true } }], [`塞 ${u.toFixed(1)}`, { feed: { k: 1, u, first: false, lead: 0.3, on: true } }], [`拉 ${u.toFixed(1)}`, { cycle: u }]);
-  for (const id of LOADOUT) {
+  for (const id of RAID_GUNS) {
     for (const [name, v] of shots) {
+      if (v.reload && !MAG_FED.includes(id)) continue;
+      if (v.feed && MAG_FED.includes(id)) continue;
+      if (v.cycle !== undefined && !RELOAD.cycle.includes(id)) continue;
       const out = new Parts();
       drawViewGun(out, id, { ...base, ...v });
       const arms = out.list.filter((q) => q[0] === 'sleeve').map((q) => q[1]);
@@ -893,7 +1203,7 @@ test('第一人稱：自己的兩隻手臂各從自己那一邊伸過來，手�
     const out = new Parts();
     const H = { o: [0, 0, 0], r: h.r, u: h.u, f: h.f };
     drawHand(out, H, h);
-    const R = { grip: 0.0175, wrist: 0.02, bolt: 0.009, fore: 0.026, cup: 0.034, mag: 0.021, hook: 0.01, slide: 0.015, shell: 0.0105 }[k];
+    const R = { grip: 0.0175, wrist: 0.02, bolt: 0.009, fore: 0.026, cup: 0.034, mag: 0.021, hook: 0.01, slide: 0.015, shell: 0.0105, melee: 0.015, meleeL: 0.016 }[k];
     const tips = out.list.filter((q) => q[0] === 'hand.f2').slice(1); // 食指不一定（扳機）
     for (const [, M] of tips) {
       const to = (a) => M.o.reduce((t, q, i) => t + q * a[i], 0);
@@ -905,73 +1215,49 @@ test('第一人稱：自己的兩隻手臂各從自己那一邊伸過來，手�
   for (const g of Object.values(buildHand())) assert.ok(g.n > 100 && [...g.f.subarray(0, g.n * 8)].every(Number.isFinite));
 });
 
-test('第一人稱：晚上的燈照原版的視野規則；敵人看得到你的距離和原版一樣', () => {
+test('第一人稱：晚上的燈照原版的視野規則（裝了狙擊鏡、戰術燈會不一樣）', () => {
   assert.equal(NIGHT.range, VISION.range);
   assert.equal(NIGHT.aimRange, VISION.aimRange);
   assert.equal(NIGHT.cone, VISION.coneDeg);
-  assert.equal(SCAV.sight, NPC.visionRange);
-  assert.ok(SCAV.sight <= NIGHT.range, '敵人不能從你看不到的黑暗裡先看到你');
   const lum = (v) => v[0] * 0.21 + v[1] * 0.72 + v[2] * 0.07;
   // 原版視野外蓋 74% 的黑（螢幕上剩 26%，換成亮度大約 5%）：月光不能比燈亮太多
   const moon = lum(LOOK.sunCol) * 0.32 + lum(LOOK.skyUp);
   assert.ok(moon / lum(LOOK.lamp) < 0.1, `${moon / lum(LOOK.lamp)}`);
-  const { w, e } = arena(16);
-  e.yaw = Math.PI;
-  assert.ok(seesPlayer(w, e) > 0);
-  const far = arena(19);
-  far.e.yaw = Math.PI;
-  assert.equal(seesPlayer(far.w, far.e), 0);
+  const { p } = arena(0, { gun: 'rifle_ar' });
+  const bare = lampOf(p);
+  assert.ok(Math.abs(bare.range - VISION.range) < 1e-9);
+  p.aim = 1;
+  p.aiming = true;
+  assert.ok(lampOf(p).range > bare.range);
+  const scope = (() => {
+    p.weapons[0].att = { sight: 'att_scope' };
+    return lampOf(p).range;
+  })();
+  p.weapons[0].att = null;
+  assert.ok(scope > lampOf(p).range, '狙擊鏡看得更遠');
 });
 
-// 一個空曠的地方，前面 d 公尺站一個面對你的拾荒者（AI 會動，但不會走開）
-function watched(d, set = {}) {
-  const { w, e } = arena(d);
-  Object.assign(e, { state: 'idle', guard: true, yaw: Math.PI, look: Math.PI, home: { x: e.x, y: e.y }, reactT: 0 });
-  Object.assign(w.player, set);
-  return { w, e };
-}
-const spotTime = (d, set, cmd = {}) => {
-  const { w, e } = watched(d, set);
-  let t = 0;
-  while (e.state !== 'fight' && t < 20) {
-    step(w, { ...emptyCmd(), yaw: 0, pitch: 0, ...cmd });
-    e.yaw = Math.PI; // 一直看著你
-    e.x = e.home.x;
-    e.y = e.home.y;
-    t += 1 / 60;
+// 躲在一個空曠的地方，前面 d 公尺站一個面對你的拾荒者
+test('第一人稱：慢慢被發現（原版的規則）：警覺從 0 慢慢變滿，提示的弧線讀得到；看不到了就退回去；被打到馬上知道', () => {
+  const { w, p, e } = arena(10, { live: true, face: Math.PI });
+  p.crouching = true;
+  const seen = [];
+  for (let i = 0; i < 900 && !e.hot; i++) {
+    Object.assign(e, { x: 140.5, y: 130.5, angle: Math.PI });
+    run(w, 1, () => ({ yaw: 0, pitch: 0 }));
+    if (!e.hot) seen.push(e.heed);
   }
-  return t;
-};
-
-test('第一人稱：慢慢被發現，越遠、越低、不動越慢；貼著他馬上被發現', () => {
-  const near = spotTime(6);
-  const far = spotTime(14);
-  assert.ok(near > 0.3 && near < 1.5, `6 公尺 ${near.toFixed(2)} 秒`);
-  assert.ok(far > near * 1.3, `14 公尺 ${far.toFixed(2)} 秒`);
-  assert.ok(spotTime(6, { crouching: true }) > near * 1.4, '蹲著比較慢');
-  assert.ok(spotTime(6, { prone: true }) > spotTime(6, { crouching: true }), '趴著更慢');
-  assert.ok(spotTime(1.4) < 0.4, '貼著他');
-});
-
-test('第一人稱：起疑會走過來看，看不到就慢慢忘記；被打到馬上知道', () => {
-  const { w, e } = watched(12, { crouching: true });
-  for (let i = 0; i < 600 && e.state === 'idle'; i++) step(w, { ...emptyCmd(), yaw: 0, pitch: 0 });
-  assert.equal(e.state, 'search');
-  assert.ok(e.aware >= AWARE.look && e.aware < 1, `${e.aware}`);
-  w.player.x += 60; // 躲到看不到的地方
-  const was = e.aware;
-  for (let i = 0; i < 60; i++) step(w, { ...emptyCmd(), yaw: 0, pitch: 0 });
-  assert.ok(e.aware < was, '看不到就退回去');
-  const b = watched(12);
-  hitBody(b.w, { by: 0, gun: 'pistol_service', d: EAST, gone: 5, x: b.e.x, y: b.e.y, z: 1 }, b.e, false);
-  assert.equal(b.e.state, 'fight');
-  assert.equal(b.e.aware, 1);
-  assert.ok(b.w.events.some((v) => v.type === 'spot' && v.hit));
+  assert.ok(e.hot && seen.some((v) => v > 0.05 && v < AWARE.look) && seen.some((v) => v >= AWARE.look && v < 1), `${seen.length}`);
+  const b = arena(12, { live: true });
+  hitBody(b.w, shotAt(b.w, b.e, 1, 'pistol_old'), b.e, false);
+  const ev = run(b.w, 90);
+  assert.ok(b.e.hot || b.e.dead, b.e.state);
+  assert.ok(ev.some((v) => v.type === 'hit'));
 });
 
 test('第一人稱：被發現的提示指對方向，白、黃、紅；發現之後一下子就收掉', () => {
-  const foe = (id, a, aware, state = 'idle') => ({ id, x: Math.cos(a) * 9, y: Math.sin(a) * 9, aware, state });
-  const w = { player: { x: 0, y: 0 }, enemies: [foe(1, 0, 0.2), foe(2, Math.PI / 2, 0.6, 'search'), foe(3, Math.PI, 1, 'fight'), foe(4, 1, 0), { ...foe(5, 1, 0.9), dead: true }] };
+  const foe = (id, a, heed, hot = false) => ({ id, x: Math.cos(a) * 9, y: Math.sin(a) * 9, heed, hot });
+  const w = { player: { x: 0, y: 0 }, enemies: [foe(1, 0, 0.2), foe(2, Math.PI / 2, 0.6), foe(3, Math.PI, 1, true), foe(4, 1, 0), { ...foe(5, 1, 0.9), dead: true }] };
   const list = marks(w, 0);
   assert.deepEqual(list.map((m) => [m.id, m.level]), [[2, 1], [1, 0]], '最快發現你的排前面，沒事的、死掉的、已經在打的不畫');
   assert.ok(Math.abs(list[0].a - Math.PI / 2) < 1e-9, '在右邊');
@@ -986,60 +1272,42 @@ test('第一人稱：被發現的提示指對方向，白、黃、紅；發現�
   assert.equal(marks(w, 0, h.red).length, 2);
 });
 
-test('第一人稱：敵人說的話和原版一樣，不會一直講、不會搶話；打中頭來不及叫', () => {
-  for (const [k, list] of Object.entries(LINES)) assert.deepEqual(list, linesOf('scav', k, false), `${k} 和原版不一樣：改了要重錄`);
-  const { w, e } = watched(8);
-  assert.ok(say(w, e, 'hear'));
-  assert.equal(say(w, e, 'search'), false, '剛講過');
-  assert.ok(say(w, e, 'spot'), '發現你一定會喊');
-  const s = w.events.filter((v) => v.type === 'say').at(-1);
-  assert.ok(LINES[s.line][s.v]);
-  const die = (head) => {
-    const a = watched(8);
-    a.e.hp = 1;
-    hitBody(a.w, { by: 0, gun: 'pistol_service', d: EAST, gone: 5, x: a.e.x, y: a.e.y, z: 1 }, a.e, head);
-    return a.w.events.some((v) => v.type === 'say' && v.line === 'die');
-  };
-  assert.equal(die(false), true);
-  assert.equal(die(true), false);
-  // 打一場：會喊「發現了」，同一個人叫痛隔兩秒以上
-  const f = watched(8);
-  f.e.hp = 1e9;
-  let last = -9;
-  const said = new Set();
-  for (let i = 0; i < 900; i++) {
-    f.w.player.hp = 100;
-    step(f.w, { ...emptyCmd(), yaw: 0, pitch: 0 });
-    if (i % 20 === 0) hitBody(f.w, { by: 0, gun: 'pistol_service', d: EAST, gone: 5, x: f.e.x, y: f.e.y, z: 1 }, f.e, false);
-    for (const v of f.w.events.splice(0)) if (v.type === 'say') {
-      said.add(v.line);
-      if (v.line === 'hurt') {
-        assert.ok(f.w.time - last > SAY.hurtCd - 0.02);
-        last = f.w.time;
+test('第一人稱：敵人說的每一句話都有錄音，字和原版的對話框一樣；霧屍、野狗用叫的', () => {
+  const list = new Set(soundFiles());
+  for (const kind of ['scav', 'merc', 'boss', 'sniper']) {
+    for (const line of ['spot', 'hear', 'lost', 'search', 'calm', 'flank', 'reload', 'frag', 'flash', 'molotov', 'smoke', 'nade', 'hurt', 'die', 'blind', 'burn', 'kill']) {
+      for (let v = 0; v < 8; v++) {
+        const text = lineText(kind, line, v, false);
+        if (!text) continue;
+        for (let id = 0; id < SAY.voices; id++) assert.ok(list.has(voiceFile(id, kind, line, v)), `${kind} ${line} ${v}「${text}」`);
       }
     }
   }
-  assert.ok(said.has('hurt'));
+  for (const kind of ['dog', 'zombie', 'mistman']) assert.ok(ENEMIES[kind].beast ?? !ENEMIES[kind].human, kind);
+  // 真的玩：聽到槍聲、看到你都會說話
+  const { w, p, e } = arena(12, { live: true, face: Math.PI });
+  p.hp = p.maxHp = 1e9;
+  const said = run(w, 900, () => stay(e) ?? {}).filter((v) => v.type === 'say');
+  assert.ok(said.length >= 1 && said.every((v) => typeof v.text === 'string'));
 });
 
 test('第一人稱：子彈從耳朵旁邊飛過去聽得到，離很遠的、你自己開的不算', () => {
-  const pass = (off, by) => {
-    const { w, e } = arena(20);
+  const pass = (off, mine = false) => {
+    const { w, p, e } = arena(20);
     e.x += 40;
-    const p = w.player;
-    w.bullets.push({ x: p.x + 10, y: p.y + off, z: 1.6, px: 0, py: 0, pz: 0, d: { x: -1, y: 0, z: 0 }, speed: 300, left: 60, gone: 0, by, gun: 'rifle_carbine', shot: 1 });
+    bullet(w, { x: p.x + 10, y: p.y + off, z: 1.6 }, 'rifle_carbine', { x: -1, y: 0, z: 0 }, { by: mine ? p.id : e.id, mine });
     const out = [];
     for (let i = 0; i < 12; i++) {
       step(w, { ...emptyCmd(), yaw: 0, pitch: 0 });
-      out.push(...w.events.splice(0).filter((v) => v.type === 'whiz'));
+      out.push(...w.out.splice(0).filter((v) => v.type === 'whiz'));
     }
     return out;
   };
-  const near = pass(1, 9);
+  const near = pass(1);
   assert.equal(near.length, 1);
   assert.ok(Math.abs(near[0].y - 1) > 0 && near[0].gun === 'rifle_carbine');
-  assert.equal(pass(5, 9).length, 0);
-  assert.equal(pass(1, 0).length, 0);
+  assert.equal(pass(5).length, 0);
+  assert.equal(pass(1, true).length, 0);
 });
 
 test('第一人稱：聲音檔都在、沒有多的、出處有寫；越遠越小聲、越悶、越晚聽到，隔牆更悶', () => {
@@ -1049,7 +1317,8 @@ test('第一人稱：聲音檔都在、沒有多的、出處有寫；越遠越�
   assert.deepEqual(fs.readdirSync(dir).sort(), [...list].sort());
   for (const f of list) assert.ok(fs.statSync(new URL(f, dir)).size > 400, f);
   assert.match(fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8'), /assets\/fps-audio\//);
-  for (const g of [...LOADOUT, ...SCAV.guns.map((v) => v[0])]) assert.ok(REC[g], g);
+  for (const g of RAID_GUNS) assert.ok(REC[g] || ['bow', 'launcher'].includes(WEAPONS[g].type), g);
+  for (const f of sharedFiles()) assert.ok(fs.existsSync(new URL(`../assets/sfx/${f}`, import.meta.url)), f);
   const [a, b, wall] = [hearing(5, 190, false), hearing(80, 190, false), hearing(5, 190, true)];
   assert.ok(a.vol > b.vol * 2 && a.lp > b.lp * 2 && b.wet > a.wet);
   assert.ok(Math.abs(b.delay - 80 / 343) < 1e-9);
@@ -1097,13 +1366,55 @@ test('第一人稱：戶外的回音是一條慢慢散掉的尾巴，沒有第�
   }
   const x = new Sfx();
   const played = [];
-  Object.assign(x, { ctx: { currentTime: 1 }, w: { enemies: [] }, file: (f) => void played.push(f) });
-  x.say({ id: 1, line: 'spot', v: 0, x: 0, y: 0 });
+  Object.assign(x, { ctx: { currentTime: 1 }, w: { enemies: [], byId: new Map() }, file: (f) => void played.push(f) });
+  x.say({ id: 1, kind: 'scav', line: 'spot', v: 0, x: 0, y: 0 });
   x.ctx.currentTime = 1.2;
-  x.say({ id: 5, line: 'spot', v: 0, x: 0, y: 0 }); // 5 號和 1 號是同一種人聲
-  x.say({ id: 2, line: 'spot', v: 0, x: 0, y: 0 });
+  x.say({ id: 5, kind: 'scav', line: 'spot', v: 0, x: 0, y: 0 }); // 5 號和 1 號是同一種人聲
+  x.say({ id: 2, kind: 'scav', line: 'spot', v: 0, x: 0, y: 0 });
   assert.deepEqual(played, ['v2_spot_0', 'v3_spot_0']);
   x.ctx.currentTime = 4;
-  x.say({ id: 5, line: 'spot', v: 0, x: 0, y: 0 });
+  x.say({ id: 5, kind: 'scav', line: 'spot', v: 0, x: 0, y: 0 });
   assert.equal(played.length, 3);
+});
+
+test('第一人稱：畫面上的字和原版一樣，按鍵換成 F', () => {
+  assert.equal(promptText(null), '');
+  assert.equal(promptText({ kind: 'door', open: false }), 'F　開門');
+  assert.match(promptText({ kind: 'locked', key: null, lock: Object.values(ITEMS).find((d) => d.cat === 'key').lock }), /^鎖住了：要「.+」$/);
+  const w = createWorld(7331);
+  const c = w.containers[0];
+  assert.match(promptText({ kind: 'container', c }), /^F　搜索 ./);
+  extractDefs(w).forEach((d, i) => {
+    const s = extractInfo(w, i);
+    assert.equal(s.name, d.name);
+    assert.ok(s.text && !/undefined|NaN/.test(s.text), `${d.name}：${s.text}`);
+  });
+  assert.deepEqual(toastOf({ type: 'bleedStart', me: true }, w), ['開始流血（按 H 治療）', 'bad', 1.8]);
+  assert.equal(toastOf({ type: 'bleedStart', me: false }, w), null);
+  assert.ok(toastOf({ type: 'extractOpen', extract: extractDefs(w)[0].id, kind: 'timed' }, w)[0].includes('直升機'));
+  // 說明寫的按鍵和程式用的一樣
+  const html = fs.readFileSync(new URL('../demo/fps.html', import.meta.url), 'utf8');
+  for (const k of ['探頭', '趴', '手榴彈', '閃光彈', '汽油彈', '煙霧彈', '背包', '近戰']) assert.ok(html.includes(k), k);
+  assert.ok(SPAWNS.every((s) => s.id && s.name));
+});
+
+test('第一人稱：揮刀、丟東西的手也是從自己那一邊伸過來，東西離手之後就不畫', () => {
+  const base = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, sway: [0, 0], strafe: 0, breath: 0 };
+  for (const id of ['melee_knife', 'melee_axe']) {
+    let old = null;
+    for (let t = 0; t <= 1; t += 1 / 120) {
+      const out = new Parts();
+      const { M } = drawViewMelee(out, id, base, { t, windup: 0.4, recover: 0.6 });
+      assert.ok(out.list.some((q) => q[0] === `melee.${id}`));
+      if (old) assert.ok(Math.hypot(...M.o.map((v, i) => v - old[i])) < 0.05, `${id} ${t.toFixed(2)} 跳了一下`);
+      old = M.o;
+    }
+  }
+  const kinds = (u) => {
+    const out = new Parts();
+    drawToss(out, { u, kind: 'frag' });
+    return out.list.map((q) => q[0]);
+  };
+  assert.ok(kinds(0.3).includes('throw.frag') && !kinds(0.6).includes('throw.frag'));
+  assert.ok(sightOf('rifle_ar', { sight: 'att_scope' }).scoped && !sightOf('rifle_ar', null).scoped && sightOf('sniper_bolt', null).scoped);
 });

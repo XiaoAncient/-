@@ -9,8 +9,21 @@ const OUTFITS = [
   { coat: ['cloth', [0.4, 0.42, 0.3]], pants: ['camo2', [0.9, 0.9, 0.85]], vest: [0.23, 0.23, 0.23], head: 'helmet', hat: [0.36, 0.38, 0.28], hair: [0.1, 0.09, 0.08] },
   { coat: ['camo', [0.82, 0.86, 0.85]], pants: ['cloth', [0.27, 0.28, 0.27]], vest: [0.52, 0.44, 0.3], head: 'boonie', hat: [0.55, 0.52, 0.38], hair: [0.24, 0.17, 0.11] },
   { coat: ['cloth', [0.33, 0.31, 0.27]], pants: ['camo', [0.9, 0.9, 0.85]], vest: [0.36, 0.38, 0.26], head: 'beanie', hat: [0.36, 0.22, 0.16], hair: [0.16, 0.12, 0.09] },
+  // 下面照原版的配色（src/render/sprites.js 的 PAL）
+  { coat: ['cloth', [0.3, 0.34, 0.27]], pants: ['cloth', [0.21, 0.24, 0.19]], vest: [0.13, 0.14, 0.12], head: 'helmet', hat: [0.17, 0.18, 0.15], hair: [0.1, 0.1, 0.1] }, // 傭兵：深色戰術服、頭套
+  { coat: ['cloth', [0.27, 0.3, 0.25]], pants: ['cloth', [0.19, 0.2, 0.17]], vest: [0.16, 0.16, 0.14], head: 'beanie', hat: [0.1, 0.1, 0.1], hair: [0.1, 0.1, 0.1] },
+  { coat: ['cloth', [0.52, 0.1, 0.11]], pants: ['cloth', [0.4, 0.075, 0.085]], vest: [0.2, 0.1, 0.075], head: 'mask', hat: [0.38, 0.07, 0.08], hair: [0.1, 0.1, 0.1], robe: true, noBand: true }, // 祠主：暗紅色的袍子、白色面具
+  { coat: ['cloth', [0.42, 0.5, 0.27]], pants: ['cloth', [0.32, 0.38, 0.2]], vest: [0.22, 0.26, 0.15], head: 'hood', hat: [0.44, 0.52, 0.28], hair: [0.1, 0.1, 0.1], ghillie: true, noBand: true }, // 狙擊手：偽裝服、草綠色的兜帽
+  // 皮膚的貼圖偏橘：乘上這幾個數字才是原版的灰綠色 #7f8f6c、灰白色 #a9aea8
+  { coat: ['cloth', [0.36, 0.39, 0.32]], pants: ['cloth', [0.25, 0.26, 0.23]], skin: [0.54, 1.3, 1.4], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.12, 0.12, 0.09], torn: true, noBand: true }, // 霧屍：灰綠色的皮膚、破爛的衣服
+  { coat: ['cloth', [0.42, 0.36, 0.28]], pants: ['cloth', [0.22, 0.25, 0.28]], skin: [0.6, 1.24, 1.3], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.2, 0.18, 0.14], torn: true, noBand: true },
+  { coat: ['skin', [0.56, 1.24, 1.9]], pants: ['skin', [0.48, 1.06, 1.62]], skin: [0.56, 1.24, 1.9], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.7, 0.75, 0.72], bare: true, noBand: true }, // 霧中人：灰白色、很高、手很長、有爪子
 ];
-export const OUTFIT_COUNT = OUTFITS.length;
+const WHO = { scav: [0, 1, 2, 3, 4], merc: [5, 6], boss: [7], sniper: [8], zombie: [9, 10], mistman: [11] };
+// 這個敵人穿第幾套
+export const outfitOf = (e) => (WHO[e.type] ?? WHO.scav)[e.id % (WHO[e.type] ?? WHO.scav).length];
+// 頭上有沒有會飛掉的帽子
+export const hasHat = (e) => !['dead', 'mask', 'hood'].includes(OUTFITS[outfitOf(e)].head);
 export const BAND = [1.5, 0.1, 0.07];
 
 const wave = (t, a, b) => 1 + 0.03 * Math.sin(t * a) + 0.022 * Math.sin(t * b + 1);
@@ -40,7 +53,47 @@ function pouch(g, x0, y0, z0, x1, y1, z1, col) {
   g.box(x0 - 0.003, y1 - 0.045, Math.min(z0, z1) + (z1 > 0 ? 0.004 : -0.006), x1 + 0.003, y1 + 0.004, Math.max(z0, z1) + (z1 > 0 ? 0.006 : -0.004), 0.008);
 }
 
+// 沒有背心的身體：霧屍（衣服破洞、傷口）、霧中人（皮包骨）
+function bareTorso(o) {
+  const g = new Geo(5000);
+  g.M = { o: [0, 0, 0], r: [1.02, 0, 0], u: [0, 1.085, 0], f: [0, 0, 1] };
+  g.set(...o.coat);
+  const k = o.bare ? 0.84 : 1;
+  limb(g, -0.05, 0.6, [[0, 0.142 * k, 0.108 * k, 0], [0.2, 0.135 * k, 0.095 * k, -0.01], [0.45, 0.15 * k, 0.112, 0], [0.8, 0.19 * k, 0.118, -0.012], [0.93, 0.165 * k, 0.095, -0.016], [1, 0.08, 0.07, -0.01]], { n: 20, p: 2.4, folds: o.bare ? 0 : 31 });
+  g.set('skin', o.skin);
+  g.loft([[0.54, 0.09], [0.58, 0.07], [0.7, 0.05]].map(([y, r]) => flatRing(0, y, 0.0, r, r * 0.95, 2.1, 14)));
+  if (o.bare) {
+    g.set('skin', o.skin.map((c) => c * 0.72)); // 肋骨之間的凹陷
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) g.loft([0.03, 0.06, 0.1, 0.13].map((x, j) => ring(0, 0, 0, 0.006, 0.004, 2, 6).map(([a, b]) => [s * x, 0.3 + i * 0.042 + a - j * 0.008, 0.118 - x * x * 3.4 + b])));
+  } else {
+    for (const [x, y, z, a, b] of [[-0.09, 0.42, 0.112, 0.05, 0.06], [0.1, 0.2, 0.09, 0.04, 0.05], [0.05, 0.4, -0.12, 0.06, 0.05]]) {
+      g.set('skin', o.skin);
+      g.loft([-1, 0, 1].map((q) => ring(0, 0, 0, a * (1 - q * q * 0.6), 0.012, 2.4, 10).map(([u, v]) => [x + u, y + q * b, z + v])));
+      g.set('skin', [0.3, 0.05, 0.045]);
+      g.loft([-1, 0, 1].map((q) => ring(0, 0, 0, a * 0.5 * (1 - q * q * 0.7), 0.012, 2.4, 8).map(([u, v]) => [x + u, y + q * b * 0.5, z + v + Math.sign(z) * 0.004])));
+    }
+  }
+  return g;
+}
+
+// 一條一條的偽裝布
+function rags(g, n, area, seed = 3) {
+  let s = seed;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < n; i++) {
+    const [p, out] = area(rnd(), rnd());
+    const k = 0.6 + rnd() * 0.8;
+    g.set('cloth', [0.42 * k, 0.5 * k, 0.24 * k]);
+    const w = 0.008 + rnd() * 0.01;
+    const l = 0.05 + rnd() * 0.07;
+    const side = [-out[2], 0, out[0]];
+    const at3 = (a, b, c) => [p[0] + side[0] * a + out[0] * c, p[1] - b, p[2] + side[2] * a + out[2] * c];
+    g.quad(at3(-w, 0, 0), at3(w, 0, 0), at3(w * 0.6, l, 0.03), at3(-w * 0.6, l, 0.03));
+  }
+}
+
 function torso(o, back) {
+  if (o.torn || o.bare) return bareTorso(o);
   const g = new Geo(6000);
   g.M = { o: [0, 0, 0], r: [1.02, 0, 0], u: [0, 1.085, 0], f: [0, 0, 1] };
   g.set(...o.coat);
@@ -68,6 +121,10 @@ function torso(o, back) {
   pouch(g, -0.14, 0.36, 0.135, 0.02, 0.45, 0.158, v.map((c) => c * 1.12)); // 雜物袋
   pouch(g, -0.235, 0.0, -0.04, -0.17, 0.13, 0.07, v.map((c) => c * 0.85));
   pouch(g, 0.17, 0.0, -0.05, 0.235, 0.12, 0.05, v.map((c) => c * 0.95));
+  if (o.ghillie) rags(g, 170, (a, b) => {
+    const t = a * Math.PI * 2;
+    return [[Math.cos(t) * 0.2, 0.05 + b * 0.56, Math.sin(t) * 0.155], [Math.cos(t), 0, Math.sin(t)]];
+  });
   if (back) {
     // 背包
     const c = v.map((q) => q * 0.92 + 0.05);
@@ -86,34 +143,85 @@ function torso(o, back) {
   return g;
 }
 
+// 兜帽：祠主（白色面具）、狙擊手（草綠色的偽裝布）
+function hooded(o) {
+  const g = new Geo(6000);
+  const white = o.head === 'mask';
+  const C = white ? ['plaster', [1.45, 1.38, 1.22]] : ['cloth', o.hat.map((c) => c * 0.55)];
+  g.set(...C);
+  g.loft([[-0.135, 0.03, 0.04, 0.03], [-0.115, 0.055, 0.075, 0.028], [-0.075, 0.075, 0.098, 0.018], [-0.02, 0.085, 0.11, 0.01], [0.04, 0.087, 0.11, 0.004], [0.09, 0.08, 0.1, -0.004], [0.13, 0.05, 0.065, -0.01]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.25, 18)));
+  g.set('polymer', [0.03, 0.03, 0.035]);
+  for (const s of [-1, 1]) g.loft([-0.02, -0.01, 0.01, 0.02].map((x, i) => ring(0, 0, 0, i % 3 ? (white ? 0.011 : 0.008) : 0.002, 0.004, 2, 8).map(([a, b]) => [s * 0.035 + x, 0.016 + a + s * x * 0.25, 0.114 - Math.abs(s * 0.035 + x) * 0.22 + b]))); // 眼洞
+  if (white) {
+    g.box(-0.022, -0.078, 0.108, 0.022, -0.073, 0.1165, 0);
+    g.set('cloth', [1.1, 0.1, 0.08]); // 額頭和臉頰的紅色花紋
+    g.box(-0.004, 0.055, 0.108, 0.004, 0.09, 0.1155, 0);
+    for (const s of [-1, 1]) g.box(s * 0.045 - 0.003, -0.05, 0.095, s * 0.045 + 0.003, -0.01, 0.108, 0);
+  }
+  g.set('cloth', o.hat);
+  // 兜帽：前面開口，從臉旁邊包到後面
+  const n = 9;
+  g.loft(Array.from({ length: n }, (_, i) => {
+    const t = i / (n - 1);
+    const z = 0.1 - t * 0.27;
+    const k = t < 0.15 ? 0.94 + t * 0.4 : Math.cos(Math.max(0, t - 0.35) * 1.75) ** 0.6;
+    return ring(0, 0.004 + 0.012 * t, z, 0.112 * k, 0.158 * k, 2.2, 22);
+  }), { cap: false });
+  g.loft([[-0.09, 0.105, 0.115], [-0.14, 0.13, 0.12], [-0.185, 0.17, 0.125], [-0.2, 0.165, 0.12]].map(([y, a, b]) => flatRing(0, y, -0.035, a, b, 2.4, 20)), { cap: false });
+  if (o.ghillie) rags(g, 90, (a, b) => {
+    const t = a * Math.PI * 1.3 - Math.PI * 0.15 + Math.PI;
+    const z = 0.08 - b * 0.22;
+    return [[Math.cos(t) * 0.113, -Math.sin(t) * 0.15, z], [Math.cos(t), 0, -0.3]];
+  }, 11);
+  return [g, new Geo(1)];
+}
+
 // 頭和帽子分開做：爆頭的時候帽子會飛掉。回傳 [頭, 帽子]
 function head(o) {
   let g = new Geo(6000);
   // 臉（下半張有面罩）
   const face = [[-0.13, 0.034, 0.045, 0.03], [-0.112, 0.056, 0.07, 0.026], [-0.075, 0.074, 0.088, 0.016], [-0.03, 0.084, 0.1, 0.008], [0.03, 0.087, 0.104, 0.0], [0.08, 0.082, 0.1, -0.006], [0.12, 0.058, 0.074, -0.01], [0.138, 0.02, 0.028, -0.01]];
-  const mask = o.head !== 'boonie';
-  g.set('skin', [1.05, 1, 0.98]);
+  if (o.head === 'mask' || o.head === 'hood') return hooded(o);
+  const dead = o.head === 'dead';
+  const mask = !dead && o.head !== 'boonie';
+  const skin = o.skin ?? [1.05, 1, 0.98];
+  g.set('skin', skin);
   g.loft(face.map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.25, 18)));
-  g.set('skin', [0.98, 0.9, 0.86]);
+  g.set('skin', skin.map((c, i) => c * [0.93, 0.9, 0.88][i]));
   g.loft([[0.018, 0.006, 0.096], [-0.01, 0.0085, 0.104], [-0.026, 0.0125, 0.108], [-0.036, 0.008, 0.1]].map(([y, a, z]) => flatRing(0, y, z, a, 0.013, 2, 10))); // 鼻子
   // 頭髮（帽子掉了才看得到）
+  if (!o.bare) {
   g.set('cloth', o.hair);
   g.loft([[0.03, 0.07, 0.07, -0.042], [0.045, 0.0905, 0.092, -0.02], [0.085, 0.087, 0.1, -0.012], [0.122, 0.064, 0.08, -0.014], [0.146, 0.022, 0.03, -0.014]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.2, 18)));
   g.loft([[-0.08, 0.05, 0.03, -0.062], [-0.03, 0.078, 0.05, -0.052], [0.04, 0.088, 0.062, -0.045]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.4, 16)));
+  }
   // 眼窩、眼白、眼珠
-  g.set('skin', [0.5, 0.42, 0.4]);
+  g.set('skin', dead ? [0.07, 0.06, 0.06] : [0.5, 0.42, 0.4]);
   for (const s of [-1, 1]) g.loft([-0.017, 0, 0.017].map((x) => ring(0, 0, 0, 0.0085 - Math.abs(x) * 0.2, 0.004, 2, 8).map(([a, b]) => [s * 0.034 + x, 0.016 + a, 0.1032 - Math.abs(s * 0.034 + x) * 0.2 + b]))); // 眼窩
   for (const s of [-1, 1]) {
-    g.set('polymer', [0.85, 0.78, 0.72]);
+    g.set('polymer', o.bare ? [0.05, 0.05, 0.06] : dead ? [1.5, 1.5, 1.2] : [0.85, 0.78, 0.72]);
     g.loft([-0.0115, -0.006, 0.006, 0.0115].map((x, i) => ring(0, 0, 0, i % 3 ? 0.0052 : 0.001, 0.003, 2, 8).map(([a, b]) => [s * 0.034 + x, 0.0155 + a, 0.1055 - Math.abs(s * 0.034 + x) * 0.2 + b])));
+    if (dead) continue;
     g.set('polymer', [0.12, 0.09, 0.07]);
     g.box(s * 0.034 - 0.0042, 0.0113, 0.09, s * 0.034 + 0.0042, 0.0197, 0.1032, 0.001);
   }
-  g.set('cloth', o.hair.map((c) => c * 0.8));
-  for (const s of [-1, 1]) g.box(s * 0.034 - 0.019, 0.03, 0.09, s * 0.034 + 0.019, 0.037, 0.1035, 0.003);
+  if (!dead) g.set('cloth', o.hair.map((c) => c * 0.8));
+  if (!dead) for (const s of [-1, 1]) g.box(s * 0.034 - 0.019, 0.03, 0.09, s * 0.034 + 0.019, 0.037, 0.1035, 0.003);
   for (const s of [-1, 1]) {
-    g.set('skin', [1, 0.9, 0.88]);
+    g.set('skin', skin.map((c) => c * 0.92));
     g.loft([0, 1].map((k) => ring(0, 0, 0, 0.018, 0.028, 2, 10).map(([a, b]) => [s * (0.084 + k * 0.012), -0.01 + b, -0.005 + a])));
+  }
+  if (dead) {
+    // 張開的嘴、牙齒、嘴邊的血
+    g.set('skin', [0.12, 0.02, 0.02]);
+    g.box(-0.028, -0.1, 0.088, 0.028, -0.062, 0.106, 0.008);
+    g.set('plaster', [0.9, 0.82, 0.6]);
+    for (let i = 0; i < 6; i++) for (const y of [-0.068, -0.1]) g.box(-0.024 + i * 0.0082, y, 0.1, -0.018 + i * 0.0082, y + 0.008, 0.109, 0.001);
+    if (!o.bare) {
+      g.set('skin', [0.34, 0.04, 0.035]);
+      g.loft([[-0.132, 0.03, 0.05, 0.034], [-0.112, 0.05, 0.068, 0.031], [-0.104, 0.045, 0.06, 0.032]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.2, 14)));
+    }
+    return [g, new Geo(1)];
   }
   if (mask) {
     g.set('cloth', o.hat.map((c) => c * 0.75));
@@ -176,13 +284,24 @@ export function buildOutfit(i) {
   const o = OUTFITS[i % OUTFITS.length];
   const thigh = new Geo(1500).set(...o.pants);
   limb(thigh, 0.05, -0.45, [[0, 0.088, 0.108, 0], [0.2, 0.093, 0.107, 0], [0.75, 0.071, 0.081, 0.004], [1, 0.066, 0.074, 0.004]], { folds: 22 });
-  thigh.set('cloth', o.vest);
-  thigh.box(0.062, -0.27, -0.05, 0.1, -0.09, 0.05, 0.014); // 大腿側袋
+  if (o.vest) thigh.set('cloth', o.vest);
+  if (o.vest && !o.robe) thigh.box(0.062, -0.27, -0.05, 0.1, -0.09, 0.05, 0.014); // 大腿側袋
+  if (o.robe) {
+    // 袍子的下襬
+    thigh.set(...o.coat);
+    limb(thigh, 0.09, -0.46, [[0, 0.115, 0.15, 0], [0.5, 0.118, 0.155, -0.01], [1, 0.125, 0.17, -0.015]], { folds: 18, n: 18 });
+  }
+  if (o.ghillie) rags(thigh, 50, (a, b) => [[Math.cos(a * 6.28) * 0.09, 0.02 - b * 0.4, Math.sin(a * 6.28) * 0.1], [Math.cos(a * 6.28), 0, Math.sin(a * 6.28)]], 5);
   const shin = new Geo(3000).set(...o.pants);
+  if (o.robe) {
+    shin.set(...o.coat);
+    limb(shin, 0.05, -0.2, [[0, 0.12, 0.165, -0.01], [1, 0.135, 0.18, -0.02]], { folds: 20, n: 18 });
+    shin.set(...o.pants);
+  }
   limb(shin, 0.03, -0.31, [[0, 0.066, 0.074, 0.002], [0.3, 0.069, 0.081, -0.008], [0.8, 0.057, 0.064, -0.006], [1, 0.06, 0.066, -0.004]], { folds: 25 });
   shin.set('polymer', [0.2, 0.2, 0.19]); // 護膝
-  shin.loft([[0.05, 0.028, 0.012], [0.035, 0.05, 0.03], [-0.03, 0.054, 0.036], [-0.075, 0.042, 0.026], [-0.09, 0.02, 0.01]].map(([y, a, b]) => flatRing(0, y, 0.056, a, b, 2.6, 14)));
-  shin.set('leather', [0.34, 0.27, 0.2]); // 靴子
+  if (o.vest && !o.robe) shin.loft([[0.05, 0.028, 0.012], [0.035, 0.05, 0.03], [-0.03, 0.054, 0.036], [-0.075, 0.042, 0.026], [-0.09, 0.02, 0.01]].map(([y, a, b]) => flatRing(0, y, 0.056, a, b, 2.6, 14)));
+  shin.set(o.bare ? 'skin' : 'leather', o.bare ? o.skin.map((c) => c * 0.9) : [0.34, 0.27, 0.2]); // 靴子（霧中人光腳）
   limb(shin, -0.255, -0.36, [[0, 0.054, 0.062, -0.002], [0.4, 0.05, 0.056, -0.004], [1, 0.049, 0.062, 0]], { n: 14 });
   shin.loft([[-0.088, 0.028, 0.03], [-0.078, 0.041, 0.045], [-0.02, 0.043, 0.052], [0.045, 0.045, 0.042], [0.1, 0.048, 0.033], [0.135, 0.04, 0.027], [0.15, 0.022, 0.016]].map(([z, a, b]) => ring(0, -0.382 + b, z, a, b, 2.6, 14)));
   shin.set('leather', [0.12, 0.11, 0.1]);
@@ -200,20 +319,26 @@ export function buildOutfit(i) {
   const upper = new Geo(2000).set(...o.coat);
   along(upper, [[0, -0.055, 0.045], [0.12, -0.035, 0.069], [0.35, 0.05, 0.068], [1, 0.285, 0.052]]);
   upper.set('cloth', BAND);
-  upper.loft([[0.105, 0.064], [0.11, 0.0685], [0.165, 0.066], [0.17, 0.061]].map(([z, r]) => ring(0, 0, z, r, r * 1.05, 2.2, 16)));
-  const lower = new Geo(2000).set(...o.coat);
+  if (!o.noBand) upper.loft([[0.105, 0.064], [0.11, 0.0685], [0.165, 0.066], [0.17, 0.061]].map(([z, r]) => ring(0, 0, z, r, r * 1.05, 2.2, 16)));
+  if (o.ghillie) rags(upper, 40, (a, b) => [[Math.cos(a * 6.28) * 0.065, Math.sin(a * 6.28) * 0.065, b * 0.24], [Math.cos(a * 6.28), 0, 0.2]], 7);
+  const lower = new Geo(2000).set(...(o.torn ? ['skin', o.skin] : o.coat));
   along(lower, [[0, -0.03, 0.05], [0.3, 0.05, 0.053], [1, 0.225, 0.037]], 30);
   lower.set('cloth', [0.22, 0.21, 0.2]);
-  lower.loft([[0.2, 0.034], [0.215, 0.04], [0.245, 0.036]].map(([z, r]) => ring(0, 0, z, r, r, 2.3, 12)));
+  if (o.vest) lower.loft([[0.2, 0.034], [0.215, 0.04], [0.245, 0.036]].map(([z, r]) => ring(0, 0, z, r, r, 2.3, 12)));
   // 握槍的手（手腕在原點，手往 +z）、放鬆的手
   const hand = new Geo(6000);
   hand.M = { o: [0, 0, 0.055], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] };
   fist(hand, 0.018, false, [0.3, 0.28, 0.25], [0.2, 0.19, 0.18]);
-  const open = new Geo(3000).set('leather', [0.24, 0.23, 0.21]);
+  const bare = o.skin && !o.vest ? ['skin', o.skin] : null;
+  const open = new Geo(3000).set(...(bare ?? ['leather', [0.24, 0.23, 0.21]]));
   open.loft([[0, 0.03, 0.02], [0.03, 0.041, 0.018], [0.07, 0.043, 0.015], [0.09, 0.038, 0.012]].map(([z, a, b]) => ring(0, 0, z, a, b, 2.5, 12)));
-  open.set('cloth', [0.3, 0.28, 0.25]);
+  open.set(...(bare ?? ['cloth', [0.3, 0.28, 0.25]]));
   for (let k = 0; k < 4; k++) open.loft([[0.08, 0.0095, 0], [0.12, 0.009, -0.004], [0.15, 0.008, -0.013], [0.158, 0.004, -0.017]].map(([z, r, y]) => ring((k - 1.5) * 0.02 * (1 + (z - 0.08) * 2), y, z - (k === 3 ? 0.018 : 0), r, r, 2, 8)));
   open.loft([[0.02, 0.012, 0.035], [0.06, 0.011, 0.052], [0.085, 0.006, 0.058]].map(([z, r, x]) => ring(x, -0.004, z, r, r, 2, 8)));
+  if (o.bare) {
+    open.set('plaster', [1.5, 1.5, 1.4]); // 爪子
+    for (let k = 0; k < 4; k++) open.loft([[0.15, 0.009, -0.012], [0.21, 0.006, -0.02], [0.27, 0.001, -0.045]].map(([z, r, y]) => ring((k - 1.5) * 0.025 * (1 + (z - 0.08)), y, z, r * 0.6, r, 2, 6)));
+  }
   const [face, hat] = head(o);
   return { torso: torso(o, i % 2 === 0), head: face, hat, thigh, shin, upper, lower, hand, open };
 }

@@ -4,33 +4,42 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>第一人稱原型</title>
-<meta name="claude:search" content="第一人稱射擊遊戲原型，寫實畫風的霧中林場，單人。用鍵盤滑鼠走動、瞄準、開門，和拾荒者交戰，瞄到頭就是爆頭。有手槍、突擊步槍、霰彈槍、狙擊槍，選單可以調靈敏度、視角、後座力。First-person shooter, FPS game prototype.">
+<meta name="claude:search" content="第一人稱搜打撤遊戲原型，寫實畫風的夜間林場，單人。搜箱子、撿裝備、和敵人交戰，瞄到頭就是爆頭，在時間內走到撤離點離開。用鍵盤滑鼠玩，選單可以調靈敏度、視角、後座力。First-person extraction shooter, FPS game prototype.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="fps.css">
+<link rel="stylesheet" href="fps/bag.css">
 </head>
 <body>
 <canvas id="cv"></canvas>
 <div id="scope" hidden></div>
 <div id="hurt"></div>
+<div id="blind"></div>
 <div id="hud">
   <div id="compass"></div>
   <div id="deg"></div>
   <div id="place"></div>
   <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="dot"></div>
   <div id="mark"></div>
   <svg id="watch" viewBox="-200 -200 400 400" aria-hidden="true"></svg>
   <div id="arrow" hidden></div>
+  <div id="raid"><canvas id="map" width="110" height="110"></canvas><div id="time"></div><div id="exits"></div></div>
   <div id="feed"></div>
+  <div id="toast"></div>
   <div id="hint"></div>
+  <div id="job" hidden><span id="jobname"></span><div class="bar"><i id="jobbar"></i></div></div>
   <div id="subs"></div>
-  <div id="life"><b id="hp"></b><span id="pose"></span><div class="bar"><i id="hpbar"></i></div><div class="bar thin"><i id="stbar"></i></div></div>
-  <div id="ammo"><span id="gun"></span><strong id="mag"></strong><em id="all"></em><div id="slots"></div></div>
+  <div id="life"><div id="stimgood"></div><div id="stimbad"></div><div id="ill"></div><div id="worn"></div><b id="hp"></b><span id="pose"></span><div class="bar"><i id="hpbar"></i></div><div class="bar thin"><i id="stbar"></i></div></div>
+  <div id="quick"></div>
+  <div id="ammo"><span id="gun"></span><strong id="mag"></strong><em id="all"></em><span id="ammoid"></span><div id="slots"></div><div id="bombs"></div></div>
   <div id="fps"></div>
 </div>
+<div id="inv" hidden></div>
 <div id="menu">
   <div class="panel">
     <h1>第一人稱原型 <small>霧嵐林場・單人</small></h1>
-    <p id="msg">晚上，只看得到燈照得到的地方（和原版的視野一樣遠）。瞄到頭就是爆頭。準星旁邊的弧線指著正在注意你的人：白色剛看到、黃色過來找、紅色發現了，蹲著、趴著、不動比較慢被發現。只有拾荒者；彈匣用不完，6 秒沒受傷會自己回血。</p>
+    <p id="msg">一局 25 分鐘：搜箱子和屍體、撿裝備，走到開著的撤離點站滿 8 秒就帶得出去；死了、時間到了就全部沒了。身上一開始只有免費補給。晚上只看得到燈照得到的地方，瞄到頭就是爆頭。物品、槍、敵人都和原版一樣。</p>
+    <div id="result" hidden></div>
     <p id="touch">要用電腦的鍵盤和滑鼠玩，手機、平板沒有觸控操作。</p>
     <div class="row"><label for="spawn">從哪裡開始</label><select id="spawn"></select></div>
     <div class="row"><label for="quality">畫質</label><select id="quality"></select></div>
@@ -40,8 +49,12 @@
     <section class="keys">
       <h2>操作</h2>
       <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 走　<kbd>Shift</kbd> 跑　<kbd>C</kbd> 蹲　<kbd>Z</kbd> 趴　<kbd>Q</kbd><kbd>E</kbd> 左右探頭<br>
-      滑鼠 看　左鍵 開槍　右鍵 瞄準　<kbd>F</kbd> 開關門　<kbd>Esc</kbd> 暫停<br>
-      方向鍵 也能轉視角　<kbd>1</kbd>～<kbd>4</kbd>、滾輪 換槍　<kbd>R</kbd> 換彈（霰彈槍塞到一半可以開槍）</p>
+      滑鼠 看　左鍵 開槍、揮刀　右鍵 瞄準　<kbd>R</kbd> 換彈　<kbd>T</kbd> 換子彈種類<br>
+      <kbd>F</kbd> 開門、搜箱子、啟動發電機　<kbd>Tab</kbd> 背包　<kbd>H</kbd> 治療<br>
+      <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>、滾輪 主武器、副武器、近戰　<kbd>4</kbd>～<kbd>8</kbd> 快捷欄的醫療用品<br>
+      <kbd>G</kbd> 手榴彈　<kbd>V</kbd> 閃光彈　<kbd>X</kbd> 汽油彈　<kbd>B</kbd> 煙霧彈（往看的地方丟）<br>
+      方向鍵 也能轉視角　<kbd>Esc</kbd> 暫停</p>
+      <p>準星旁邊的弧線指著正在注意你的人：白色剛看到、黃色過來找、紅色發現了，蹲著、趴著、不動比較慢被發現。上面方位尺的三角形是撤離點（綠色開著、黃色快開了）。</p>
     </section>
     <section class="keys">
       <h2>素材</h2>

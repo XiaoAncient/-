@@ -1,6 +1,8 @@
 // 敵人的身體：骨架（骨盆、上半身、大腿、小腿、手臂、頭）和倒下去的動作
 import { at, drawGun, facing, gunModel, joint, key, leftHand, rightHand } from './fmodel.js';
-import { OUTFIT_COUNT } from './fsoldier.js';
+import { hasHat, outfitOf } from './fsoldier.js';
+import { animateDog, drawDog, newDog } from './fbeast.js';
+import { SHAPES } from './fdata.js';
 import { norm } from './fshape.js';
 import { blendM, inside, relative } from './fgore.js';
 
@@ -107,8 +109,9 @@ function arm(S, W, pole) {
 // ---------- 活著的動作 ----------
 
 // 每個敵人畫面上的狀態：遊戲邏輯是「走／不走」「舉槍／放下」這種開關，這裡把它變成慢慢加速、慢慢停
-export const newAnim = (e) => ({ fwd: 0, lat: 0, up: aimUp(e), upV: 0, ready: e.state === 'fight' ? 1 : 0, pit: 0, pitV: 0, rol: 0, rolV: 0, kick: 0, kickV: 0, hitN: e.hitN ?? 0, shotN: e.shotN ?? 0, breath: (e.id ?? 0) * 1.7, hat: true, last: null });
-const aimUp = (e) => (e.state === 'fight' ? 0 : -43); // 發現你就舉起來，平常槍口朝下
+const isDog = (e) => Boolean(e.beast && SHAPES[e.type]?.four);
+export const newAnim = (e) => (isDog(e) ? newDog() : { fwd: 0, lat: 0, up: aimUp(e), upV: 0, ready: e.hot ? 1 : 0, pit: 0, pitV: 0, rol: 0, rolV: 0, kick: 0, kickV: 0, hitN: e.hitN ?? 0, shotN: e.shotN ?? 0, breath: (e.id ?? 0) * 1.7, hat: hasHat(e), last: null });
+const aimUp = (e) => (e.hot ? 0 : -43); // 發現你就舉起來，平常槍口朝下
 // 彈簧往 to 靠過去，damp 1 剛好不晃、小於 1 會晃一下
 export function springTo(A, k, to, w, damp, dt) {
   const v = `${k}V`;
@@ -120,6 +123,7 @@ export function springTo(A, k, to, w, damp, dt) {
 }
 export function animate(A, e, dt) {
   if (e.dead || dt <= 0) return A;
+  if (isDog(e)) return animateDog(A, e, dt, springTo);
   const vx = (e.x - e.px) * 60;
   const vy = (e.y - e.py) * 60;
   const c = Math.cos(e.yaw);
@@ -127,7 +131,7 @@ export function animate(A, e, dt) {
   const k = 1 - Math.exp(-9 * dt);
   A.fwd += (vx * c + vy * s - A.fwd) * k;
   A.lat += (-vx * s + vy * c - A.lat) * k;
-  A.ready += ((e.state === 'fight' ? 1 : 0) - A.ready) * k;
+  A.ready += ((e.hot ? 1 : 0) - A.ready) * k;
   A.breath += dt * 1.8;
   springTo(A, 'up', aimUp(e), 9, 0.85, dt);
   // 中彈：往子彈飛的方向被推一下，再站穩
@@ -164,8 +168,25 @@ export function livePose(e, A, t = 1) {
   const pit = lean + A.pit + breath * 0.5;
   const q = [0, 0, pit, s * 32 * f + stand, s * 32 * f - stand + bend(c), -s * 32 * f + stand, -s * 32 * f - stand + bend(-c),
     A.up - 10 + A.kick * 0.5 - lean + breath * 0.7, 0, A.up - 10 + A.kick * 0.5 - lean + breath * 0.7, 0, -pit * 0.7, A.rol - l * 3 * amp, s * 15 * l + 3 * A.ready, -s * 15 * l - 3 * A.ready];
+  if (e.beast) claw(e, A, t, q);
   q[0] = legDepth(q);
   return q;
+}
+// 霧屍、霧中人：平常手垂著晃，發現你就往前伸；撲過來的時候先往後收再往前抓
+export const strikeAt = (e, t) => (e.lunge === undefined || e.lunge === null ? null : e.lunge + t / 60);
+function claw(e, A, t, q) {
+  const s = strikeAt(e, t);
+  const hit = s === null ? 0 : key([[0, 0], [0.2, -1], [0.36, 1], [0.8, 0]], s);
+  const sway = Math.sin(A.breath * 0.9);
+  const r = A.ready;
+  const tall = e.type === 'mistman';
+  q[2] += (tall ? -17 : -11) - 6 * r + sway * 2 - Math.max(0, hit) * 22 + Math.max(0, -hit) * 10;
+  q[7] = -78 + r * (tall ? 48 : 70) + sway * 5 + hit * -26 + Math.max(0, -hit) * 40;
+  q[9] = -76 + r * (tall ? 42 : 62) - sway * 6 + hit * -30 + Math.max(0, -hit) * 34;
+  q[8] = 12 + 8 * r;
+  q[10] = 10 + 12 * r;
+  q[11] = -q[2] * 0.75 + 4 + sway * 3; // 駝著背、頭往前伸
+  q[12] += sway * 3;
 }
 
 // 畫一個人。M：腳底的位置、面向；q：姿勢；look：衣服、帽子、斷掉的地方。回傳每一節在哪裡
@@ -255,13 +276,18 @@ function drawBody(out, M, q, side, { man, arms, reload, gun, back = 0, hat = tru
 // 拾荒者。站著的時候頭的中心、身體的高度要和 fdata.js 的 BODY 對得上（看到哪裡就打得到哪裡）
 // t：這格畫面在兩步邏輯中間的哪裡；A：newAnim 的狀態
 export function drawScav(out, e, t, A = newAnim(e)) {
-  const look = { man: `man.${e.id % OUTFIT_COUNT}`, gun: e.gun.id, hat: A.hat };
+  if (isDog(e)) return drawDog(out, e, t, A, strikeAt(e, t));
+  const look = { man: `man.${outfitOf(e)}`, gun: e.gun?.id, hat: A.hat };
+  const size = (M) => {
+    const k = (e.beast && SHAPES[e.type]?.scale) || 1;
+    return k === 1 ? M : { o: M.o, r: M.r.map((v) => v * k), u: M.u.map((v) => v * k), f: M.f.map((v) => v * k) };
+  };
   const x = e.px + (e.x - e.px) * t;
   const y = e.py + (e.y - e.py) * t;
   if (e.dead) {
     const T = Math.max(0, e.deadT + (t - 1) / 60);
     const d = e.death;
-    const M = facing(x, 0, y, deathYaw(d, T));
+    const M = size(facing(x, 0, y, deathYaw(d, T)));
     const q = glide(DEATHS[d.type], T);
     // 從死掉那一刻的姿勢接過去
     const ease = (n) => {
@@ -280,10 +306,11 @@ export function drawScav(out, e, t, A = newAnim(e)) {
       q[14] = from[14] * k;
     }
     const bones = drawBody(out, M, q, d.side, { ...look, arms: true, gone: d.gone, last, k: ease(0.26) });
+    if (!e.gun) return bones;
     // 槍脫手，掉在旁邊
     const F = facing(x, key([[0, 1.3], [0.2, 1.05], [0.5, 0.05]], T), y, d.from + d.side * 0.6);
     let G = joint(F, 0.15 + 0.4 * ease(0.5), 0, 0.35 + 0.25 * ease(0.5), key([[0, 0], [0.25, -0.7], [0.5, 0]], T), ease(0.5), key([[0, 0], [0.5, Math.PI / 2]], T));
-    if (last) G = blendM(inside(facing(x, 0, y, d.from), last.gun), G, ease(0.34));
+    if (last?.gun) G = blendM(inside(facing(x, 0, y, d.from), last.gun), G, ease(0.34));
     drawGun(out, G, e.gun.id);
     return bones;
   }
@@ -291,7 +318,13 @@ export function drawScav(out, e, t, A = newAnim(e)) {
   const q = livePose(e, A, t);
   const T = e.reloadT + (1 - t) / 60;
   const r = e.reloadT > 0 ? key([[0, 0], [0.4, 1]], Math.min(T, e.reloadDur - T)) * (0.78 + 0.22 * Math.sin(T * 9)) : 0;
-  const M = facing(x, 0, y, yaw);
+  const M = size(facing(x, 0, y, yaw));
+  if (!e.gun) {
+    const bones = drawBody(out, M, q, 1, { ...look, arms: true });
+    A.last = { q, gun: null };
+    for (const n of ['upperL', 'upperR', 'lowerL', 'lowerR']) A.last[n] = relative(bones.body, bones[n]);
+    return bones;
+  }
   const bones = drawBody(out, M, q, 1, { ...look, arms: false, reload: r, back: A.kick * 0.006 });
   A.last = { q, gun: relative(M, bones.gun) };
   for (const n of ['upperL', 'upperR', 'lowerL', 'lowerR']) A.last[n] = relative(bones.body, bones[n]);

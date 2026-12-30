@@ -2,6 +2,7 @@
 // 手槍、狙擊槍是下載的模型（assets/fps/models.json），步槍、衝鋒槍、霰彈槍、狙擊鏡、手套自己做
 import { Geo, GUNTEX, ring, flatRing } from './fshape.js';
 import { copy } from './fplants.js';
+import { GUNS, SPECS } from './fspec.js';
 
 const BLACK = [0.3, 0.3, 0.32];
 const DARK = [0.2, 0.2, 0.22];
@@ -14,6 +15,20 @@ function rail(g, y, z0, z1, x = 0) {
   for (let z = z0; z < z1 - 0.004; z += 0.01) g.box(x - 0.0105, y + 0.003, z, x + 0.0105, y + 0.0088, z + 0.0055, 0.0012);
 }
 const screw = (g, x, y, z, r = 0.003) => g.loft([[0, 1], [0.0012, 0.9]].map(([d, k]) => ring(0, 0, 0, r * k, r * k, 2, 8).map(([a, b]) => [x + Math.sign(x) * d, y + a, z + b])));
+
+// 照門、準星：高度是 rail + 0.028～0.03（fspec.js 的 sight）
+function irons(g, y, z0, z1, ghost = false) {
+  g.set('gunmetal', DARK);
+  g.box(-0.012, y - 0.004, z0 - 0.012, 0.012, y + 0.01, z0 + 0.014, 0.002);
+  if (ghost) g.loft([[z0 - 0.003, 0.0062], [z0 - 0.003, 0.0095], [z0 + 0.003, 0.0095], [z0 + 0.003, 0.0062]].map(([z, r]) => ring(0, y + 0.0205 + 0.0085, z, r, r, 2, 18)), { cap: false });
+  else {
+    g.box(-0.012, y + 0.008, z0 - 0.003, 0.012, y + 0.02, z0 + 0.003, 0.0008);
+    for (const s of [-1, 1]) g.box(s * 0.0078 - 0.0042, y + 0.02, z0 - 0.003, s * 0.0078 + 0.0042, y + 0.03, z0 + 0.003, 0.0008);
+  }
+  g.box(-0.008, y - 0.006, z1 - 0.008, 0.008, y + 0.008, z1 + 0.008, 0.002);
+  g.box(-0.0014, y + 0.006, z1 - 0.003, 0.0014, y + 0.0275, z1 + 0.003, 0.0004);
+  for (const s of [-1, 1]) g.extrude([[z1 - 0.004, y + 0.006], [z1 + 0.004, y + 0.006], [z1 + 0.003, y + 0.032], [z1 - 0.003, y + 0.032]], s * 0.0125 - 0.0012, s * 0.0125 + 0.0012, 0.0004);
+}
 
 function rifle() {
   const p = { body: new Geo(9000), mag: new Geo(), bolt: new Geo() };
@@ -59,17 +74,7 @@ function rifle() {
   g.set('polymer', DARK);
   g.loft([[0.0, 0.013], [-0.02, 0.0125], [-0.055, 0.0135], [-0.07, 0.012]].map(([y, r]) => flatRing(0, y + 0.002, 0.405 + y * 0.12, r, r * 1.1, 2.4, 14)));
   g.box(-0.05, 0.02, 0.36, -0.0255, 0.046, 0.43, 0.004);
-  // 紅點鏡：中間是空的，瞄準時從裡面看出去
-  g.set('gunmetal', [0.24, 0.24, 0.25]);
-  const Y = 0.1;
-  const tube = (list, flip) => g.loft(list.map(([z, r]) => ring(0, Y, z, r, r, 2, 24)), { cap: false, flip });
-  tube([[-0.005, 0.0192], [-0.005, 0.0212], [-0.003, 0.0222], [0.008, 0.0222], [0.01, 0.0208], [0.05, 0.0208], [0.052, 0.0225], [0.066, 0.0225], [0.068, 0.021], [0.068, 0.0192]]);
-  g.set('gunmetal', [0.1, 0.1, 0.1]);
-  tube([[-0.005, 0.0192], [0.068, 0.0192]], true);
-  g.set('gunmetal', [0.24, 0.24, 0.25]);
-  g.box(-0.013, 0.064, 0.005, 0.013, Y - 0.018, 0.058, 0.003);
-  g.box(0.0185, Y - 0.009, 0.018, 0.03, Y + 0.009, 0.036, 0.004);
-  g.box(-0.007, Y + 0.018, 0.02, 0.007, Y + 0.029, 0.036, 0.004);
+  irons(g, 0.064, -0.1, 0.43);
   // 槍背帶扣
   g.set('cloth', [0.5, 0.45, 0.33]);
   g.box(-0.021, -0.01, -0.35, -0.018, 0.02, -0.33, 0.001);
@@ -219,48 +224,543 @@ const moved = (from, o) => {
   copy(g, from);
   return g;
 };
-// 每把槍：零件 → [{ tex: 'mats' 或 'guns', geo }]
-export function buildGuns(models) {
+// ---------- 照 fspec.js 的表做的槍 ----------
+
+const STEEL = [0.5, 0.5, 0.51];
+const bar = (g, x, y, z0, z1, r, n = 14) => g.tube([[z0, r * 0.9], [z0 + 0.003, r], [z1 - 0.003, r], [z1, r * 0.9]], n, x, y);
+
+function muzzle(g, s) {
+  const z = s.bz;
+  const y = s.by;
+  const r = s.br;
+  g.set('gunmetal', DARK);
+  if (s.muzzle === 'flash') {
+    g.tube([[z - 0.004, r * 1.25], [z, r * 1.35], [z + 0.058, r * 1.35], [z + 0.06, r * 1.2], [z + 0.06, r * 0.6], [z + 0.035, r * 0.6]], 14, 0, y);
+    g.set('gunmetal', [0.05, 0.05, 0.05]);
+    for (let i = 0; i < 3; i++) for (const q of [-1, 1]) g.box(q * r * 1.35 - 0.0006, y - 0.003, z + 0.012 + i * 0.015, q * r * 1.35 + 0.0006, y + 0.004, z + 0.021 + i * 0.015, 0);
+  } else if (s.muzzle === 'brake' || s.muzzle === 'bigbrake') {
+    const big = s.muzzle === 'bigbrake';
+    const l = big ? 0.09 : 0.06;
+    const w = r * (big ? 2 : 1.7);
+    const h = r * (big ? 1.5 : 1.45);
+    g.box(-w, y - h, z, w, y + h, z + l, 0.003);
+    g.set('gunmetal', [0.04, 0.04, 0.04]);
+    for (let i = 0; i < 3; i++) for (const q of [-1, 1]) g.box(q * w - 0.0007, y - h * 0.62, z + l * (0.14 + i * 0.29), q * w + 0.0007, y + h * 0.62, z + l * (0.3 + i * 0.29), 0);
+    g.box(-r * 0.6, y - r * 0.6, z + l - 0.0005, r * 0.6, y + r * 0.6, z + l + 0.0006, 0);
+  }
+}
+
+function stock(g, s) {
+  const back = s.rec[0];
+  const col = s.stockCol ?? s.col;
+  const wood = () => (s.wood ? g.set('plank', s.wood) : g.set('polymer', col));
+  const pad = (y0, y1, z) => {
+    g.set('leather', [0.18, 0.18, 0.18]);
+    g.extrude([[z, y0], [z, y1], [z - 0.016, y1 - 0.004], [z - 0.018, y0 + 0.004]], -0.0185, 0.0185, 0.005);
+  };
+  if (s.stock === 'fixed') {
+    wood();
+    g.extrude([[back + 0.01, 0.045], [back + 0.01, 0.004], [back - 0.05, -0.008], [back - 0.2, -0.05], [back - 0.245, -0.075], [back - 0.245, 0.046], [back - 0.21, 0.05], [back - 0.06, 0.047]], -0.0165, 0.0165, 0.007);
+    if (s.cheek) g.extrude([[back - 0.06, 0.045], [back - 0.07, 0.066], [back - 0.19, 0.066], [back - 0.2, 0.045]], -0.013, 0.013, 0.005);
+    pad(-0.077, 0.048, back - 0.244);
+  } else if (s.stock === 'tube') {
+    g.set('gunmetal', DARK);
+    bar(g, 0, 0.03, back - 0.2, back + 0.01, 0.0145);
+    g.set('polymer', col);
+    g.extrude([[back - 0.075, 0.05], [back - 0.075, 0.012], [back - 0.12, 0.0], [back - 0.2, -0.055], [back - 0.24, -0.075], [back - 0.24, 0.052], [back - 0.2, 0.055]], -0.0175, 0.0175, 0.006);
+    pad(-0.077, 0.05, back - 0.239);
+  } else if (s.stock === 'skel') {
+    // 中間是空的
+    wood();
+    const a = back + 0.01;
+    g.extrude([[a, 0.046], [a, 0.026], [back - 0.22, 0.03], [back - 0.25, 0.034], [back - 0.25, 0.052], [back - 0.05, 0.05]], -0.015, 0.015, 0.006);
+    g.extrude([[a, 0.02], [a - 0.02, -0.006], [back - 0.21, -0.075], [back - 0.25, -0.082], [back - 0.25, -0.06], [back - 0.2, -0.05], [back - 0.05, 0.012]], -0.015, 0.015, 0.006);
+    g.extrude([[back - 0.22, 0.05], [back - 0.22, -0.075], [back - 0.25, -0.08], [back - 0.25, 0.05]], -0.0155, 0.0155, 0.005);
+    pad(-0.082, 0.052, back - 0.249);
+  } else if (s.stock === 'wire' || s.stock === 'fold') {
+    g.set('gunmetal', DARK);
+    const w = s.rec[4] - 0.003;
+    for (const q of [-1, 1]) g.box(q * w - 0.003, 0.03, back - 0.2, q * w + 0.003, 0.038, back + 0.02, 0.002);
+    if (s.stock === 'wire') g.extrude([[back - 0.192, 0.045], [back - 0.19, -0.07], [back - 0.198, -0.072], [back - 0.202, 0.047]], -w - 0.003, w + 0.003, 0.002);
+    else {
+      g.set('polymer', col);
+      g.extrude([[back - 0.185, 0.05], [back - 0.185, -0.062], [back - 0.21, -0.07], [back - 0.212, 0.056]], -0.0205, 0.0205, 0.006);
+    }
+  } else if (s.stock === 'sport') {
+    // 獵槍：握把和槍托是一整塊木頭
+    wood();
+    const f = s.rec[1];
+    g.extrude([[f, -0.006], [f - 0.01, -0.024], [-0.02, -0.024], [-0.06, -0.05], [-0.1, -0.055], [-0.16, -0.05], [-0.36, -0.1], [-0.366, 0.012], [-0.17, 0.014], [-0.1, 0.004], [back - 0.01, 0.034], [back + 0.02, 0.03], [back + 0.03, 0.008]], -0.0175, 0.0175, 0.008);
+    pad(-0.101, 0.012, -0.365);
+    g.set('gunmetal', DARK);
+  }
+}
+
+function handguard(g, s, only) {
+  const [kind, z0, z1, w, h, y] = s.hg;
+  const wood = s.woodHg || kind === 'wood';
+  if (wood) g.set('plank', s.wood ?? [0.95, 0.6, 0.4]);
+  else g.set(kind === 'rail' ? 'gunmetal' : 'polymer', s.col);
+  const loft = (n, p = 2.6, k = (z) => 1) => g.loft(Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n;
+    const e = i === 0 || i === n ? 0.9 : 1;
+    return ring(0, y, z0 + (z1 - z0) * t, w * e * k(t), h * e * k(t), p, 18);
+  }));
+  if (kind === 'pump' || kind === 'ribs') {
+    const list = [];
+    for (let i = 0, n = Math.round((z1 - z0) / 0.014); i <= n; i++) {
+      const z = z0 + ((z1 - z0) * i) / n;
+      const k = i === 0 || i === n ? 0.87 : 1;
+      list.push([z, k], [z + 0.009, k], [z + 0.0105, k * 0.94], [z + 0.0125, k * 0.94]);
+    }
+    g.loft(list.map(([z, k]) => ring(0, y, z, w * k, h * k, 2.6, 18)));
+    if (kind === 'pump') {
+      g.set('gunmetal', DARK);
+      for (const q of [-1, 1]) g.box(q * 0.016 - 0.0015, 0.004, 0.18, q * 0.016 + 0.0015, 0.012, z0 + 0.01, 0.0006);
+    }
+    return;
+  }
+  if (kind === 'jacket') {
+    g.set('gunmetal', s.col);
+    loft(2, 2);
+    g.set('gunmetal', [0.05, 0.05, 0.05]);
+    for (let i = 0; i < 5; i++) for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + (i % 2) * 0.5;
+      const [px, py] = [Math.cos(a) * w * 1.005, y + Math.sin(a) * h * 1.005];
+      g.box(px - 0.004, py - 0.004, z0 + 0.018 + i * 0.029, px + 0.004, py + 0.004, z0 + 0.03 + i * 0.029, 0.002);
+    }
+    return;
+  }
+  if (kind === 'box') g.extrude([[z0, y - h], [z0, y + h], [z1 - 0.01, y + h], [z1, y + h * 0.7], [z1, y - h * 0.6], [z1 - 0.02, y - h]], -w, w, 0.005);
+  else if (kind === 'rail') {
+    g.loft([z0, z0 + 0.004, z1 - 0.004, z1].map((z, i) => ring(0, y, z, i % 3 ? w : w * 0.95, i % 3 ? h : h * 0.95, 5, 16, Math.PI / 16)));
+    g.set('gunmetal', [0.07, 0.07, 0.08]);
+    for (let z = z0 + 0.02; z < z1 - 0.04; z += 0.044) for (const q of [-1, 1]) g.box(q * w - 0.0007, y - 0.006, z, q * w + 0.0007, y + 0.005, z + 0.031, 0);
+  } else loft(6, kind === 'wood' ? 2.8 : 2.3, (t) => (kind === 'wood' ? 1 - t * 0.1 : 1 - 0.05 * Math.cos(t * Math.PI * 6)));
+}
+
+function longGun(s, id) {
+  const p = Object.fromEntries(s.parts.map((n) => [n, new Geo(n === 'body' ? 9000 : 3000)]));
+  const g = p.body;
+  const [z0, z1, y0, y1, w, shape] = s.rec;
+  const steel = () => g.set('gunmetal', s.recCol ?? (s.own && s.wood && !s.woodHg ? [0.34, 0.34, 0.35] : s.col));
+  steel();
+  if (shape === 'round') {
+    const [cy, h] = [(y0 + y1) / 2, (y1 - y0) / 2];
+    g.loft([[z0, 0.85], [z0 + 0.005, 1], [z1 - 0.005, 1], [z1, 0.92]].map(([z, k]) => ring(0, cy, z, w * k, h * k, 2.4, 18)));
+    g.extrude([[z0 + 0.02, 0.014], [z0 + 0.02, -0.012], [z1 - 0.08, -0.014], [z1 - 0.07, -0.04], [z1 - 0.015, -0.04], [z1 - 0.01, 0.014]], -0.0145, 0.0145, 0.003);
+  } else {
+    g.extrude([[z0, y0 + 0.012], [z0, y1 - 0.008], [z0 + 0.012, y1], [z1 - 0.012, y1], [z1, y1 - 0.006], [z1, y0 + 0.006], [z1 - 0.01, y0], [z0 + 0.03, y0]], -w, w, 0.004);
+    if (s.mag.kind === 'curve' || s.mag.kind === 'box') { // 彈匣井
+      const [a, b] = [s.mag.z - s.mag.d - 0.006, s.mag.z + s.mag.d + 0.006];
+      g.extrude([[a, y0 + 0.004], [a + 0.002, y0 - 0.03], [b - 0.002, y0 - 0.027], [b, y0 + 0.004]], -s.mag.w - 0.0045, s.mag.w + 0.0045, 0.0025);
+    }
+  }
+  // 拋殼口、螺絲、保險
+  if (!s.hinge) {
+    g.set('gunmetal', [0.09, 0.09, 0.1]);
+    g.box(w - 0.0008, 0.024, 0.025, w + 0.0009, 0.045, 0.1, 0.0005);
+  }
+  g.set('gunmetal', DARK);
+  for (const [a, b] of [[z0 + 0.03, 0.006], [0.02, 0.0], [z1 - 0.03, 0.012]]) for (const q of [-1, 1]) screw(g, q * w, b, a, 0.0032);
+  g.box(-w - 0.003, 0.002, -0.05, -w, 0.008, -0.025, 0.001);
+  if (s.worn) { // 磨掉漆、生鏽的地方
+    g.set('rust', [0.9, 0.8, 0.75]);
+    for (const [a, b, c, d] of [[z0 + 0.05, 0.02, 0.05, 0.008], [0.11, 0.03, 0.03, 0.01]]) for (const q of [-1, 1]) g.box(q * w - 0.0006, b, a, q * w + 0.0006, b + d, a + c, 0);
+  }
+  // 槍管（折開的槍：槍管是會動的零件）
+  const B = p.barrel ?? g;
+  B.set('gunmetal', s.recCol && !s.recCol.every((c, i) => c === s.col[i]) ? DARK : [0.24, 0.24, 0.25]);
+  const from = s.hinge ? 0.07 : z1 - 0.02;
+  for (const x of s.twin ? [-s.twin, s.twin] : [0]) {
+    B.set('gunmetal', [0.24, 0.24, 0.25]);
+    B.tube([[from, s.br * 1.25], [from + 0.1, s.br * 1.15], [s.bz - 0.004, s.br], [s.bz, s.br * 0.95], [s.bz, s.bore ?? s.br * 0.72], [s.bz - 0.05, s.bore ?? s.br * 0.72]], 18, x, s.by);
+    B.set('gunmetal', [0.03, 0.03, 0.03]); // 槍膛
+    if (s.hinge) B.box(x - s.br * 0.7, s.by - s.br * 0.7, from - 0.0008, x + s.br * 0.7, s.by + s.br * 0.7, from, 0);
+  }
+  if (s.twin) {
+    B.set('gunmetal', [0.24, 0.24, 0.25]);
+    B.box(-0.004, s.by - 0.003, 0.1, 0.004, s.by + s.br, s.bz, 0.001);
+  }
+  if (s.flute) {
+    g.set('gunmetal', [0.1, 0.1, 0.1]);
+    for (let k = 0; k < 6; k++) g.box(Math.cos(k) * s.br - 0.001, s.by + Math.sin(k) * s.br - 0.001, 0.55, Math.cos(k) * s.br + 0.001, s.by + Math.sin(k) * s.br + 0.001, s.bz - 0.05, 0);
+  }
+  if (s.fat) { // 整支槍管包著滅音器
+    g.set('gunmetal', [0.18, 0.18, 0.19]);
+    bar(g, 0, s.by, s.fat[0], s.fat[1], s.fat[2], 22);
+    g.set('gunmetal', [0.03, 0.03, 0.03]);
+    g.tube([[s.fat[1] - 0.001, 0.0055], [s.fat[1] + 0.0006, 0.0055]], 12, 0, s.by);
+  }
+  if (s.gas) {
+    g.set('gunmetal', [0.24, 0.24, 0.25]);
+    bar(g, 0, s.by + (s.carry ? -0.018 : 0.018), z1 - 0.01, s.hg[2] + 0.05, 0.0075);
+    g.box(-0.008, s.by - 0.02, s.hg[2] + 0.04, 0.008, s.by + 0.026, s.hg[2] + 0.06, 0.002);
+  }
+  muzzle(g, s);
+  handguard(p.pump ?? p.barrel ?? g, s);
+  if (s.mag.kind === 'tube') {
+    g.set('gunmetal', [0.22, 0.22, 0.23]);
+    g.tube([[z1 - 0.01, 0.0132], [s.mag.len - 0.02, 0.0132], [s.mag.len - 0.018, 0.0148], [s.mag.len - 0.002, 0.0148], [s.mag.len, 0.011]], 16, 0, 0.004);
+    g.box(-0.015, -0.01, s.mag.len - 0.04, 0.015, s.by + s.br + 0.003, s.mag.len - 0.028, 0.003);
+    g.set('gunmetal', [0.1, 0.1, 0.1]);
+    g.box(-0.012, y0 - 0.0008, 0.055, 0.012, y0 + 0.001, 0.15, 0); // 裝彈口
+  }
+  stock(g, s);
+  // 握把、扳機、護弓
+  if (s.grip) {
+    if (s.stock === 'none' && s.wood) g.set('plank', s.wood);
+    else g.set('polymer', s.recCol ? DARK : s.col.map((c) => c * 0.9));
+    g.extrude([[-0.022, y0 + 0.006], [-0.078, y0 + 0.006], [-0.088, -0.03], [-0.082, -0.05], [-0.108, -0.118], [-0.066, -0.13], [-0.045, -0.075], [-0.03, -0.04]], -0.0135, 0.0135, 0.006);
+  }
+  g.set('gunmetal', DARK);
+  const ty = Math.min(-0.012, y0);
+  g.extrude([[-0.025, ty], [-0.02, ty - 0.028], [0.0, ty - 0.035], [0.05, ty - 0.035], [0.062, ty - 0.028], [0.064, ty], [0.069, ty], [0.066, ty - 0.032], [0.052, ty - 0.0395], [-0.002, ty - 0.0395], [-0.025, ty - 0.032], [-0.031, ty]], -0.0045, 0.0045, 0.001);
+  g.extrude([[0.018, ty + 0.002], [0.016, ty - 0.014], [0.024, ty - 0.027], [0.02, ty - 0.028], [0.01, ty - 0.015], [0.01, ty + 0.002]], -0.0035, 0.0035, 0.001);
+  // 彈匣
+  const m = p.mag;
+  if (m) {
+    const { kind, z, len, d, bend } = s.mag;
+    m.set(kind === 'box' && s.wood ? 'gunmetal' : 'polymer', s.magCol ?? DARK);
+    if (kind === 'curve' || kind === 'box') {
+      const at = (t, k = 1, e = 0) => flatRing(0, -0.015 - t * len - e, z + t * t * bend, s.mag.w * k, d * k, 6, 20);
+      m.loft([0, 0.2, 0.4, 0.6, 0.8, 0.94, 0.95, 1].map((t, i) => at(t, i >= 6 ? 1.08 : 1)));
+      for (let i = 1; i < 6; i++) m.loft([at(i / 7, 1.05), at(i / 7, 1.05, 0.006)]);
+    } else if (kind === 'drum') {
+      m.loft([[-0.0, 1], [-0.03, 1]].map(([y]) => flatRing(0, y, z, 0.017, 0.033, 5, 16)));
+      const cy = -0.03 - d * 0.75;
+      const disc = (list) => m.loft(list.map(([x, r]) => ring(0, 0, 0, r, r, 2, 28).map(([a, b]) => [x, cy + a, z + b])));
+      disc([[-s.mag.w, d * 0.9], [-s.mag.w + 0.004, d], [s.mag.w - 0.004, d], [s.mag.w, d * 0.9]]);
+      m.set('polymer', [0.28, 0.28, 0.29]);
+      for (const q of [-1, 1]) disc([[q * s.mag.w, d * 0.55], [q * (s.mag.w + 0.002), d * 0.5]].sort((a, b) => a[0] - b[0]));
+    } else if (kind === 'belt') { // 彈箱
+      m.set('cloth', [0.4, 0.42, 0.28]);
+      m.box(-s.mag.w - 0.012, -0.02 - len, z - d, s.mag.w - 0.012, -0.02, z + d, 0.008);
+      m.set('gunmetal', [1.9, 1.4, 0.65]); // 露出來的彈鏈
+      for (let i = 0; i < 6; i++) m.loft([[-0.02, 0.0035], [0.018, 0.0035], [0.028, 0.0015]].map(([e, r]) => ring(-0.022 - i * 0.004, 0.02 - i * 0.0075, z + e, r, r, 2, 8)));
+    }
+  }
+  if (p.bolt) {
+    const b = p.bolt.set('gunmetal', STEEL);
+    if (s.bolt === 'turn') {
+      b.tube([[-0.1, 0.0085], [0.1, 0.0085]], 14, 0, 0.034);
+      b.loft([[0.004, 0.0055], [0.03, 0.005], [0.036, 0.0095], [0.05, 0.0105], [0.056, 0.006]].map(([x, r]) => ring(0, 0, 0, r, r, 2, 12).map(([a, c]) => [w * 0.4 + x, 0.034 - x * 0.35 + a, 0.02 + c])));
+    } else {
+      b.box(w - 0.001, 0.036, s.rack - 0.005, w + 0.02, 0.045, s.rack + 0.006, 0.003);
+      b.tube([[s.rack - 0.008, 0.004], [s.rack - 0.006, 0.0055], [s.rack + 0.007, 0.0055], [s.rack + 0.009, 0.004]], 10, w + 0.02, 0.0405);
+    }
+  }
+  // 瞄準
+  const top = p.barrel ?? g;
+  if (s.scope) {
+    scope(g, s.scope[0], s.scope[1]);
+    g.set('gunmetal', BLACK);
+    g.box(-0.012, y1 - 0.004, s.scope[1] + 0.06, 0.012, s.scope[0] - 0.035, s.scope[1] + 0.185, 0.003);
+  } else {
+    if (!s.hinge && s.rec[5] === 'box') rail(g, s.rail - 0.006, z0 + 0.02, s.hg[0] === 'rail' ? s.hg[2] - 0.01 : z1 - 0.01);
+    const [a, b] = s.iron;
+    const long = b > s.hg[2]; // 準星在槍管上：下面要有座
+    if (long) {
+      top.set('gunmetal', DARK);
+      top.box(-0.006, s.by, b - 0.009, 0.006, s.rail + 0.004, b + 0.009, 0.002);
+    }
+    if (top === g) irons(g, s.rail, a, b, s.ghost);
+    else {
+      irons(top, s.rail, a + 0.06, b);
+    }
+  }
+  if (s.handle) { // 提把
+    g.set('gunmetal', s.col);
+    for (const z of [-0.105, 0.045]) g.box(-0.006, 0.055, z, 0.006, 0.075, z + 0.022, 0.002);
+    for (const q of [-1, 1]) g.box(q * 0.0105 - 0.003, 0.064, -0.105, q * 0.0105 + 0.003, 0.074, 0.067, 0.002);
+  }
+  if (s.carry) {
+    g.set('polymer', DARK);
+    g.extrude([[0.2, 0.066], [0.21, 0.075], [0.22, 0.066]], -0.004, 0.03, 0.001);
+    g.box(0.028, 0.03, 0.12, 0.045, 0.045, 0.24, 0.005);
+  }
+  if (s.foreGrip) grip(g, s.hg[5] - s.hg[4], Math.min(s.hg[2] - 0.05, 0.4));
+  if (s.shield) for (let i = 0; i < 5; i++) shellAt(g, -0.0325, 0.004, 0.014 + i * 0.0275, true);
+  if (s.stripes) { // 工頭的黃黑斜紋
+    g.set('polymer', [0.08, 0.08, 0.08]);
+    for (const q of [-1, 1]) for (let i = 0; i < 5; i++) g.box(q * s.hg[3] - 0.0008, s.hg[5] - 0.02, 0.22 + i * 0.045, q * s.hg[3] + 0.0008, s.hg[5] + 0.022, 0.24 + i * 0.045, 0);
+  }
+  if (s.bipod) {
+    g.set('gunmetal', DARK);
+    const y = s.hg[5] - s.hg[4];
+    g.box(-0.016, y - 0.012, s.bipod - 0.012, 0.016, y + 0.002, s.bipod + 0.012, 0.003);
+    for (const q of [-1, 1]) bar(g, q * 0.018, y - 0.012, s.bipod, s.bipod + 0.2, 0.005, 8); // 收起來往前
+  }
+  return p;
+}
+// 前握把
+function grip(g, y, z) {
+  g.set('polymer', DARK);
+  g.loft([[0.0, 0.013], [-0.02, 0.0125], [-0.055, 0.0135], [-0.07, 0.012]].map(([d, r]) => flatRing(0, y + d, z + d * 0.12, r, r * 1.1, 2.4, 14)));
+}
+
+function pistolGun(s) {
+  const p = { body: new Geo(4000), slide: new Geo(3000), mag: new Geo(1500) };
+  const g = p.body;
+  const f = s.len - 0.045; // 滑套前端
+  const b = -0.045;
+  const y0 = 0.012;
+  const y1 = y0 + s.h;
+  g.set(s.worn ? 'gunmetal' : 'polymer', s.col);
+  g.extrude([[b + 0.004, y0], [f - 0.006, y0], [f - 0.008, -0.004], [0.052, -0.007], [0.0, -0.008], [-0.018, -0.02], [b - 0.008, 0.0]], -s.w * 0.92, s.w * 0.92, 0.003);
+  g.extrude([[0.0, -0.006], [0.006, -0.03], [0.02, -0.036], [0.044, -0.034], [0.053, -0.02], [0.054, -0.005], [0.059, -0.005], [0.057, -0.026], [0.045, -0.0385], [0.018, -0.0405], [0.001, -0.033], [-0.006, -0.008]], -0.0045, 0.0045, 0.001);
+  g.set('gunmetal', DARK);
+  g.extrude([[0.03, -0.006], [0.027, -0.018], [0.033, -0.029], [0.029, -0.03], [0.022, -0.018], [0.023, -0.006]], -0.003, 0.003, 0.001);
+  // 握把
+  g.set(s.worn ? 'plank' : 'polymer', s.gripCol);
+  g.extrude([[0.0, -0.004], [-0.046, -0.004], [-0.054, -0.02], [-0.06 - s.gl * 0.13, -s.gl], [-0.014 - s.gl * 0.13, -s.gl - 0.002], [-0.004, -0.03]], -s.w * 1.05, s.w * 1.05, 0.006);
+  for (const q of [-1, 1]) screw(g, q * s.w * 1.05, -0.05, -0.036, 0.0035);
+  const t = p.slide.set('gunmetal', s.col.map((c) => c * 1.15));
+  if (s.round) t.loft([[b, 0.9], [b + 0.004, 1], [f - 0.02, 1], [f, 0.86]].map(([z, k]) => ring(0, (y0 + y1) / 2, z, s.w * k, (s.h / 2) * k, 3.2, 18)));
+  else t.extrude([[b, y0], [b, y1 - 0.004], [b + 0.004, y1], [f - 0.004, y1], [f, y1 - 0.005], [f, y0]], -s.w, s.w, 0.0035);
+  t.set('gunmetal', [0.08, 0.08, 0.08]);
+  for (let i = 0; i < 6; i++) for (const q of [-1, 1]) t.box(q * s.w - 0.0006, y0 + 0.005, b + 0.007 + i * 0.0055, q * s.w + 0.0006, y1 - 0.005, b + 0.0095 + i * 0.0055, 0);
+  t.box(s.w - 0.006, y1 - 0.013, 0.028, s.w + 0.0006, y1 + 0.0004, 0.058, 0.0005); // 拋殼口
+  if (s.worn) t.set('rust', [0.8, 0.7, 0.66]).box(-s.w - 0.0005, y0 + 0.006, 0.06, s.w + 0.0005, y0 + 0.013, 0.09, 0);
+  // 照門、準星（瞄準線是 rail + 0.007）
+  t.set('gunmetal', DARK);
+  for (const q of [-1, 1]) t.box(q * 0.0058 - 0.0032, y1 - 0.001, b + 0.004, q * 0.0058 + 0.0032, y1 + 0.008, b + 0.012, 0.0006);
+  t.box(-0.0017, y1 - 0.001, f - 0.014, 0.0017, y1 + 0.0072, f - 0.006, 0.0004);
+  t.set('plaster', [2, 2, 1.9]);
+  t.box(-0.0011, y1 + 0.004, f - 0.0143, 0.0011, y1 + 0.0062, f - 0.0139, 0);
+  g.set('gunmetal', [0.2, 0.2, 0.2]);
+  const by = y0 + s.h * 0.55;
+  g.tube([[f - 0.02, 0.0068], [f + 0.0015, 0.0068], [f + 0.0015, 0.0045], [f - 0.01, 0.0045]], 12, 0, by);
+  if (s.sup) {
+    g.set('gunmetal', [0.17, 0.17, 0.18]);
+    bar(g, 0, by, f + 0.002, f + 0.13, 0.0155, 20);
+    g.set('gunmetal', [0.03, 0.03, 0.03]).tube([[f + 0.129, 0.005], [f + 0.1306, 0.005]], 10, 0, by);
+  }
+  if (s.comp) {
+    g.set('gunmetal', DARK).box(-s.w * 0.9, y0 + 0.002, f + 0.001, s.w * 0.9, y1 - 0.002, f + 0.03, 0.003);
+    g.set('gunmetal', [0.04, 0.04, 0.04]).box(-0.006, y1 - 0.0025, f + 0.008, 0.006, y1 - 0.0012, f + 0.022, 0);
+  }
+  const m = p.mag.set('gunmetal', DARK);
+  const ext = s.ext ?? 0;
+  m.extrude([[-0.01 - s.gl * 0.1, -s.gl * 0.75], [-0.05 - s.gl * 0.1, -s.gl * 0.75], [-0.057 - (s.gl + ext) * 0.13, -s.gl - 0.007 - ext], [-0.011 - (s.gl + ext) * 0.13, -s.gl - 0.009 - ext]], -s.w * 0.8, s.w * 0.8, 0.002);
+  return p;
+}
+
+function revolver(s) {
+  const p = { body: new Geo(5000), drum: new Geo(2000) };
+  const g = p.body.set('gunmetal', s.col);
+  // 框架：中間是空的，放彈巢
+  g.extrude([[-0.04, 0.052], [0.068, 0.052], [0.068, 0.06], [-0.032, 0.06]], -0.0095, 0.0095, 0.002);
+  g.extrude([[-0.045, 0.05], [-0.022, 0.055], [-0.018, -0.006], [-0.05, 0.002]], -0.011, 0.011, 0.003);
+  g.extrude([[-0.03, 0.0], [0.075, 0.0], [0.072, -0.012], [0.0, -0.014], [-0.03, -0.014]], -0.0095, 0.0095, 0.002);
+  g.extrude([[0.055, 0.058], [0.075, 0.058], [0.078, -0.01], [0.055, -0.006]], -0.0105, 0.0105, 0.002);
+  g.tube([[0.07, 0.0115], [0.21, 0.0105], [0.215, 0.0095], [0.215, 0.006], [0.18, 0.006]], 18, 0, 0.042);
+  g.extrude([[0.075, 0.034], [0.21, 0.034], [0.205, 0.02], [0.08, 0.016]], -0.008, 0.008, 0.003);
+  g.box(-0.005, 0.051, 0.07, 0.005, 0.0565, 0.212, 0.001);
+  g.set('gunmetal', DARK);
+  for (const q of [-1, 1]) g.box(q * 0.0055 - 0.003, 0.058, -0.034, q * 0.0055 + 0.003, 0.0655, -0.024, 0.0006);
+  g.extrude([[0.195, 0.056], [0.21, 0.056], [0.209, 0.0625], [0.204, 0.0625]], -0.0016, 0.0016, 0.0004);
+  g.extrude([[-0.044, 0.045], [-0.055, 0.062], [-0.066, 0.064], [-0.06, 0.057], [-0.052, 0.036]], -0.004, 0.004, 0.0015); // 擊錘
+  g.extrude([[0.0, -0.013], [0.006, -0.034], [0.02, -0.04], [0.042, -0.037], [0.052, -0.022], [0.053, -0.01], [0.058, -0.01], [0.056, -0.027], [0.044, -0.042], [0.018, -0.0445], [0.001, -0.036], [-0.006, -0.013]], -0.0045, 0.0045, 0.001);
+  g.extrude([[0.03, -0.012], [0.026, -0.022], [0.031, -0.033], [0.027, -0.033], [0.02, -0.022], [0.021, -0.012]], -0.003, 0.003, 0.001);
+  g.set('plank', s.gripCol);
+  g.extrude([[-0.012, -0.012], [-0.045, 0.0], [-0.058, -0.02], [-0.072, -0.085], [-0.066, -0.108], [-0.028, -0.104], [-0.026, -0.07], [-0.014, -0.035]], -0.0135, 0.0135, 0.007);
+  const d = p.drum.set('gunmetal', s.col.map((c) => c * 0.92));
+  d.tube([[-0.015, 0.0195], [-0.013, 0.021], [0.05, 0.021], [0.052, 0.0195]], 24, 0, 0.028);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    d.set('gunmetal', [1.9, 1.4, 0.65]).tube([[-0.0165, 0.0055], [-0.0148, 0.0055]], 10, Math.cos(a) * 0.0135, 0.028 + Math.sin(a) * 0.0135);
+    d.set('gunmetal', [0.12, 0.12, 0.12]).box(Math.cos(a + 0.52) * 0.0205 - 0.002, 0.026 + Math.sin(a + 0.52) * 0.0205, 0.005, Math.cos(a + 0.52) * 0.0205 + 0.002, 0.03 + Math.sin(a + 0.52) * 0.0205, 0.048, 0.001);
+  }
+  return p;
+}
+
+function crossbow(s) {
+  const p = { body: new Geo(6000), string: new Geo(400), arrow: new Geo(800) };
+  const g = p.body;
+  const wood = () => (s.steel ? g.set('gunmetal', s.wood) : g.set('plank', s.wood));
+  wood();
+  g.extrude([[-0.12, 0.034], [s.len - 0.09, 0.034], [s.len - 0.07, 0.02], [s.len - 0.12, -0.004], [0.1, -0.014], [-0.03, -0.018], [-0.12, -0.012], [-0.3, -0.07], [-0.36, -0.078], [-0.36, 0.034], [-0.2, 0.032]], -s.w * 0.85, s.w * 0.85, 0.007);
+  g.extrude([[-0.022, -0.01], [-0.078, -0.01], [-0.088, -0.03], [-0.108, -0.118], [-0.066, -0.13], [-0.045, -0.075]], -0.0135, 0.0135, 0.006);
+  g.set('leather', [0.18, 0.18, 0.18]).extrude([[-0.358, -0.08], [-0.358, 0.036], [-0.374, 0.032], [-0.376, -0.076]], -0.0185, 0.0185, 0.005);
+  g.set('gunmetal', s.col);
+  for (const q of [-1, 1]) g.box(q * 0.008 - 0.004, 0.034, -0.06, q * 0.008 + 0.004, 0.042, s.len - 0.09, 0.0015); // 箭槽
+  g.box(-0.018, 0.03, -0.1, 0.018, 0.052, -0.02, 0.004);
+  g.extrude([[-0.02, -0.014], [-0.01, -0.048], [0.05, -0.048], [0.062, -0.014], [0.067, -0.014], [0.053, -0.053], [-0.012, -0.053], [-0.026, -0.014]], -0.0045, 0.0045, 0.001);
+  g.extrude([[0.018, -0.014], [0.015, -0.028], [0.022, -0.04], [0.018, -0.041], [0.009, -0.028], [0.009, -0.014]], -0.003, 0.003, 0.001);
+  // 弓臂：左右各一片，往後彎
+  const z = s.len - 0.1;
+  g.box(-0.03, 0.006, z - 0.02, 0.03, 0.036, z + 0.02, 0.005);
+  g.set(s.steel ? 'gunmetal' : 'polymer', s.steel ? STEEL : [0.16, 0.16, 0.17]);
+  for (const q of [-1, 1]) g.loft([[0.02, 0], [s.wing * 0.4, 0.016], [s.wing * 0.8, -0.012], [s.wing, -0.05]].map(([x, d], i) => ring(0, 0, 0, 0.015 - i * 0.0022, 0.006 - i * 0.0007, 3, 10).map(([a, b]) => [q * x, 0.022 + a, z + d + b])));
+  if (s.steel) for (const q of [-1, 1]) g.loft([-0.005, 0.005].map((e) => ring(0, 0, 0, 0.024, 0.024, 2, 18).map(([a, b]) => [q * s.wing + a, 0.022 + e, z - 0.055 + b])));
+  g.tube([[z + 0.03, 0.004], [z + 0.07, 0.004]], 8, -0.018, 0.0);
+  g.tube([[z + 0.03, 0.004], [z + 0.07, 0.004]], 8, 0.018, 0.0);
+  rail(g, 0.052, -0.095, -0.025);
+  irons(g, 0.058, -0.07, z - 0.03);
+  // 弦（單位長度，fmodel.js 照拉多開去擺）：從弓尖到中間
+  p.string.set('cloth', [0.7, 0.68, 0.6]).tube([[0, 0.0016], [1, 0.0016]], 6, 0, 0);
+  arrow(p.arrow, 0.042, 0.06, z + 0.09, s.steel);
+  return p;
+}
+function arrow(g, y, z0, z1, steel) {
+  g.set(steel ? 'gunmetal' : 'plank', steel ? [0.3, 0.3, 0.32] : [1, 0.75, 0.5]).tube([[z0, 0.0038], [z1 - 0.03, 0.0038]], 8, 0, y);
+  g.set('gunmetal', STEEL).tube([[z1 - 0.032, 0.0055], [z1 - 0.02, 0.0065], [z1, 0.0006]], 8, 0, y);
+  g.set('polymer', [1.2, 0.2, 0.15]);
+  for (const [a, b] of [[0, 1], [0.87, -0.5], [-0.87, -0.5]]) g.box(Math.min(0, a * 0.012) - 0.0006, y + Math.min(0, b * 0.012) - 0.0006, z0 + 0.008, Math.max(0, a * 0.012) + 0.0006, y + Math.max(0, b * 0.012) + 0.0006, z0 + 0.05, 0);
+}
+
+// 手上拿著要塞進去的東西（和 shellGeo 一樣，尾巴在原點附近、往 +z）
+export function loadGeo() {
+  const out = { shell: shellGeo(), round: new Geo(300), grenade: new Geo(500), arrow: new Geo(500) };
+  out.round.set('gunmetal', [2, 1.5, 0.7]).tube([[-0.002, 0.0062], [0.0, 0.0066], [0.003, 0.0058], [0.028, 0.0056]], 10, 0, 0);
+  out.round.set('gunmetal', [1.4, 0.75, 0.45]).tube([[0.028, 0.0054], [0.038, 0.0045], [0.043, 0.0015]], 10, 0, 0);
+  out.grenade.set('gunmetal', [1.6, 1.3, 0.7]).tube([[-0.01, 0.0195], [-0.006, 0.0205], [0.03, 0.0195]], 16, 0, 0);
+  out.grenade.set('polymer', [0.45, 0.5, 0.3]).tube([[0.03, 0.019], [0.06, 0.019], [0.082, 0.013], [0.09, 0.004]], 16, 0, 0);
+  arrow(out.arrow, 0, -0.06, 0.3, false);
+  return out;
+}
+
+// 槍身的配件（原版 src/data/attachments.js）。原點是裝的位置：瞄準器在導軌上面、槍口的往前長、其他的在護木下面或旁邊
+export const DOT_Y = 0.036; // 紅點鏡、狙擊鏡中心離導軌多高
+export const SCOPE_Y = 0.04;
+export function attGeo() {
+  const o = Object.fromEntries(['att_reddot', 'att_scope', 'att_laser', 'att_suppressor', 'att_brake', 'att_grip', 'att_magext', 'att_light'].map((k) => [k, new Geo(3000)]));
+  {
+    const g = o.att_reddot.set('gunmetal', [0.24, 0.24, 0.25]);
+    const Y = DOT_Y;
+    const tube = (list, flip) => g.loft(list.map(([z, r]) => ring(0, Y, z - 0.03, r, r, 2, 24)), { cap: false, flip });
+    tube([[-0.005, 0.0192], [-0.005, 0.0212], [-0.003, 0.0222], [0.008, 0.0222], [0.01, 0.0208], [0.05, 0.0208], [0.052, 0.0225], [0.066, 0.0225], [0.068, 0.021], [0.068, 0.0192]]);
+    g.set('gunmetal', [0.1, 0.1, 0.1]);
+    tube([[-0.005, 0.0192], [0.068, 0.0192]], true);
+    g.set('gunmetal', [0.24, 0.24, 0.25]);
+    g.box(-0.013, 0, -0.025, 0.013, Y - 0.018, 0.028, 0.003);
+    g.box(0.0185, Y - 0.009, -0.012, 0.03, Y + 0.009, 0.006, 0.004);
+    g.box(-0.007, Y + 0.018, -0.01, 0.007, Y + 0.029, 0.006, 0.004);
+  }
+  scope(o.att_scope, SCOPE_Y, -0.13);
+  o.att_scope.set('gunmetal', BLACK).box(-0.012, 0, -0.07, 0.012, 0.012, 0.05, 0.002);
+  o.att_laser.set('polymer', DARK).box(-0.011, -0.022, -0.03, 0.011, 0, 0.03, 0.004);
+  o.att_laser.set('polymer', [2.4, 0.15, 0.1]).tube([[0.03, 0.004], [0.032, 0.004]], 10, 0, -0.011);
+  bar(o.att_suppressor.set('gunmetal', [0.17, 0.17, 0.18]), 0, 0, -0.01, 0.16, 0.0185, 22);
+  o.att_suppressor.set('gunmetal', [0.03, 0.03, 0.03]).tube([[0.159, 0.006], [0.1606, 0.006]], 12, 0, 0);
+  muzzle(o.att_brake, { bz: -0.005, by: 0, br: 0.0105, muzzle: 'brake' });
+  grip(o.att_grip, 0, 0);
+  o.att_magext.set('polymer', [0.26, 0.26, 0.28]).loft([[0, 1], [-0.035, 1], [-0.037, 1.08], [-0.044, 1.08]].map(([y, k]) => flatRing(0, y, 0, 0.0135 * k, 0.032 * k, 5, 18)));
+  o.att_light.set('gunmetal', [0.2, 0.2, 0.2]).tube([[-0.05, 0.0105], [0.015, 0.0105], [0.025, 0.0145], [0.045, 0.0145]], 16, 0, 0);
+  o.att_light.set('plaster', [2.4, 2.4, 2.1]).tube([[0.044, 0.012], [0.0455, 0.012]], 14, 0, 0);
+  return o;
+}
+
+// 近戰武器：原點在握的地方，刀尖往 +z
+export function meleeGeo() {
+  const o = Object.fromEntries(['melee_knife', 'melee_machete', 'melee_axe', 'melee_wrench', 'melee_ritual'].map((k) => [k, new Geo(2000)]));
+  const blade = (g, col, pts, t = 0.0016, mat = 'gunmetal') => g.set(mat, col).extrude(pts, -t, t, t * 0.8);
+  const handle = (g, col, z0, z1, r, mat = 'plank') => g.set(mat, col).loft([[z0, 0.85], [z0 + 0.01, 1.08], [(z0 + z1) / 2, 0.95], [z1, 1]].map(([z, k]) => ring(0, 0, z, r * 0.72 * k, r * k, 2.4, 14)));
+  let g = o.melee_knife;
+  handle(g, [0.5, 0.33, 0.22], -0.06, 0.055, 0.0145);
+  g.set('gunmetal', DARK).box(-0.006, -0.02, 0.053, 0.006, 0.02, 0.06, 0.002);
+  blade(g, [0.85, 0.82, 0.78], [[0.06, -0.014], [0.12, -0.016], [0.128, -0.0125], [0.135, -0.0165], [0.17, -0.014], [0.205, 0.008], [0.19, 0.013], [0.06, 0.013]]);
+  blade(g, [0.9, 0.7, 0.55], [[0.075, -0.004], [0.12, -0.006], [0.15, 0.006], [0.08, 0.009]], 0.0019, 'rust');
+  g = o.melee_machete;
+  handle(g, [0.42, 0.28, 0.2], -0.07, 0.065, 0.017);
+  blade(g, [0.72, 0.73, 0.74], [[0.062, -0.017], [0.3, -0.032], [0.41, -0.034], [0.45, -0.012], [0.44, 0.015], [0.062, 0.016]], 0.0018);
+  blade(g, [1.3, 1.3, 1.3], [[0.08, -0.0185], [0.3, -0.0335], [0.41, -0.0355], [0.41, -0.031], [0.3, -0.028], [0.08, -0.014]], 0.0009);
+  g = o.melee_axe;
+  handle(g, [1.05, 0.72, 0.45], -0.18, 0.56, 0.0175);
+  g.set('gunmetal', [0.9, 0.12, 0.1]).extrude([[0.5, 0.03], [0.51, -0.05], [0.47, -0.115], [0.6, -0.115], [0.565, -0.05], [0.575, 0.03]], -0.012, 0.012, 0.004);
+  blade(g, [1.3, 1.3, 1.3], [[0.47, -0.112], [0.465, -0.13], [0.605, -0.13], [0.6, -0.112]], 0.003);
+  g.set('gunmetal', [0.9, 0.12, 0.1]).extrude([[0.515, 0.028], [0.53, 0.095], [0.54, 0.095], [0.56, 0.028]], -0.006, 0.006, 0.002);
+  g = o.melee_wrench;
+  handle(g, [0.85, 0.12, 0.1], -0.16, 0.42, 0.02, 'gunmetal');
+  g.set('gunmetal', STEEL).extrude([[0.4, 0.025], [0.42, 0.055], [0.6, 0.05], [0.6, 0.02], [0.52, 0.012], [0.5, -0.02], [0.4, -0.022]], -0.018, 0.018, 0.005);
+  g.extrude([[0.46, -0.02], [0.45, -0.075], [0.58, -0.075], [0.6, -0.045], [0.53, -0.04], [0.52, -0.02]], -0.015, 0.015, 0.004);
+  g.set('gunmetal', [1.6, 1.2, 0.6]).loft([[0.43, 0.024], [0.455, 0.024]].map(([z, r]) => ring(0, -0.012, z, r, r, 2, 16)));
+  g = o.melee_ritual;
+  handle(g, [0.5, 0.08, 0.09], -0.09, 0.07, 0.0155, 'cloth');
+  g.set('gunmetal', [1.9, 1.45, 0.6]).loft([[0.068, 0.9], [0.072, 1], [0.08, 1], [0.084, 0.9]].map(([z, k]) => ring(0, 0, z, 0.024 * k, 0.032 * k, 2, 20)));
+  blade(g, [1.15, 1.25, 1.3], [[0.08, -0.013], [0.3, -0.02], [0.42, -0.012], [0.47, 0.012], [0.4, 0.008], [0.25, 0.005], [0.08, 0.013]], 0.0022);
+  return o;
+}
+
+// 投擲物（手上、飛在空中、掉在地上的都用這個）
+export function throwGeo() {
+  const o = Object.fromEntries(['frag', 'smoke', 'flash', 'molotov', 'grenade'].map((k) => [k, new Geo(1200)]));
+  const pin = (g, y) => {
+    g.set('gunmetal', STEEL).box(-0.008, y, -0.008, 0.008, y + 0.016, 0.008, 0.002);
+    g.extrude([[0.006, y + 0.016], [0.02, y + 0.012], [0.03, y - 0.05], [0.026, y - 0.05], [0.015, y + 0.006], [0.006, y + 0.008]], -0.006, 0.006, 0.001);
+  };
+  o.frag.set('polymer', [0.42, 0.48, 0.28]).loft([[-0.045, 0.3], [-0.035, 0.75], [-0.01, 1], [0.015, 0.95], [0.035, 0.6], [0.042, 0.35]].map(([y, k]) => flatRing(0, y, 0, 0.032 * k, 0.032 * k, 2, 16)));
+  pin(o.frag, 0.04);
+  const tin = (g, col, r, h, band) => {
+    g.set('gunmetal', col).loft([[-h, 0.93], [-h + 0.003, 1], [h - 0.003, 1], [h, 0.93]].map(([y, k]) => flatRing(0, y, 0, r * k, r * k, 2, 18)));
+    if (band) g.set('polymer', band).loft([[-0.008, 1.02], [0.012, 1.02]].map(([y, k]) => flatRing(0, y, 0, r * k, r * k, 2, 18)), { cap: false });
+  };
+  tin(o.smoke, [0.42, 0.45, 0.4], 0.029, 0.062, [1.6, 1.6, 1.6]);
+  pin(o.smoke, 0.06);
+  tin(o.flash, [0.24, 0.25, 0.26], 0.024, 0.06, [0.5, 1, 1.8]);
+  pin(o.flash, 0.058);
+  o.molotov.set('gunmetal', [0.35, 0.55, 0.3]).loft([[-0.09, 0.95], [-0.085, 1], [0.02, 1], [0.05, 0.6], [0.07, 0.36], [0.12, 0.34]].map(([y, k]) => flatRing(0, y, 0, 0.034 * k, 0.034 * k, 2, 16)));
+  o.molotov.set('cloth', [1.4, 1.3, 1.1]).loft([[0.11, 0.013], [0.14, 0.016], [0.17, 0.006]].map(([y, r]) => flatRing(0.004, y, 0, r, r * 0.7, 2, 8)));
+  o.grenade = loadGeo().grenade;
+  return o;
+}
+const MAKE = { long: longGun, pistol: pistolGun, revolver, cross: crossbow };
+// 一把槍：零件 → [{ tex: 'mats' 或 'guns', geo }]。models：下載的模型（沒有就全部自己做，遠處用的簡單版也是）
+export function buildGun(id, models) {
+  const s = SPECS[id];
   const own = (p) => Object.fromEntries(Object.entries(p).map(([k, g]) => [k, [{ tex: 'mats', geo: g }]]));
-  const out = { rifle: own(rifle()), smg: own(smg()), shotgun: own(shotgun()) };
-  const P = [0, -0.03, -0.015];
-  if (models) {
-    out.pistol = {
+  if (s.own !== 'model') return own(MAKE[s.own](s, id));
+  if (s.family === 'rifle') return own(rifle());
+  if (s.family === 'smg') return own(smg());
+  if (s.family === 'shotgun') return own(shotgun());
+  if (s.family === 'pistol') {
+    if (!models) {
+      const p = { body: new Geo(), slide: new Geo(), mag: new Geo() };
+      p.body.set('polymer', DARK).extrude([[-0.02, 0.012], [0.1, 0.012], [0.1, 0.0], [0.02, -0.02], [0.0, -0.08], [-0.05, -0.08], [-0.035, 0.0]], -0.014, 0.014);
+      p.slide.set('gunmetal', [0.4, 0.4, 0.42]).box(-0.013, 0.012, -0.05, 0.013, 0.042, 0.16);
+      p.mag.set('gunmetal', DARK).box(-0.01, -0.085, -0.045, 0.01, -0.075, -0.01);
+      return own(p);
+    }
+    const P = [0, -0.03, -0.015];
+    return {
       body: [{ tex: 'guns', geo: moved(models.pistol, P) }],
       slide: [{ tex: 'guns', geo: moved(models['pistol.slide'], P) }],
       mag: [{ tex: 'guns', geo: moved(models['pistol.mag'], [0, -0.03, 0.083]) }],
     };
-    const S = [0, -0.03, 0.32]; // 原點移到握的地方
-    const extra = new Geo(4000);
-    scope(extra, 0.088, -0.02);
-    extra.set('gunmetal', BLACK);
-    extra.box(-0.012, 0.03, 0.045, 0.012, 0.047, 0.165, 0.003);
-    // 下載的模型彈匣和槍身連在一起：切下來，換彈才拔得掉
-    const [mag, rest] = split(models.sniper, SNIPER_MAG);
-    extra.set('gunmetal', [0.05, 0.05, 0.05]); // 拔掉之後看到的彈匣口
-    extra.box(-0.008, -0.034, 0.084, 0.008, -0.028, 0.154);
-    out.sniper = {
-      body: [{ tex: 'guns', geo: moved(rest, S) }, { tex: 'guns', geo: moved(models['sniper.wrap'], S) }, { tex: 'mats', geo: extra }],
-      bolt: [{ tex: 'guns', geo: moved(models['sniper.bolt'], S) }],
-      mag: [{ tex: 'guns', geo: moved(mag, S) }],
-    };
+  }
+  // 狙擊槍
+  const extra = new Geo(4000);
+  if (s.sup) {
+    bar(extra.set('gunmetal', [0.5, 0.52, 0.55]), 0, 0.022, 0.8, 1.0, 0.021, 22);
+    extra.set('gunmetal', [0.03, 0.03, 0.03]).tube([[0.999, 0.006], [1.0006, 0.006]], 12, 0, 0.022);
   }
   if (!models) {
-    const p = { body: new Geo(), slide: new Geo(), mag: new Geo() };
-    p.body.set('polymer', DARK).extrude([[-0.02, 0.012], [0.1, 0.012], [0.1, 0.0], [0.02, -0.02], [0.0, -0.08], [-0.05, -0.08], [-0.035, 0.0]], -0.014, 0.014);
-    p.slide.set('gunmetal', [0.4, 0.4, 0.42]).box(-0.013, 0.012, -0.05, 0.013, 0.042, 0.16);
-    p.mag.set('gunmetal', DARK).box(-0.01, -0.085, -0.045, 0.01, -0.075, -0.01);
-    out.pistol = own(p);
-    const s = { body: new Geo(), bolt: new Geo(), mag: new Geo() };
-    s.body.set('plank', [0.9, 0.6, 0.42]).extrude([[-0.31, 0.0], [-0.31, -0.14], [-0.08, -0.05], [0.4, -0.02], [0.8, 0.0], [0.8, 0.03], [0.0, 0.03]], -0.02, 0.02);
-    s.body.set('gunmetal', DARK).tube([[0.4, 0.012], [0.92, 0.01]], 8, 0, 0.022);
-    scope(s.body, 0.088, -0.02);
-    s.bolt.set('gunmetal', [0.6, 0.6, 0.6]).box(0.01, 0.0, 0.085, 0.045, 0.02, 0.1);
-    s.mag.set('gunmetal', DARK).box(-0.0135, -0.082, 0.082, 0.0135, -0.03, 0.16);
-    out.sniper = own(s);
+    const p = { body: new Geo(), bolt: new Geo(), mag: new Geo() };
+    p.body.set('plank', [0.9, 0.6, 0.42]).extrude([[-0.31, 0.0], [-0.31, -0.14], [-0.08, -0.05], [0.4, -0.02], [0.8, 0.0], [0.8, 0.03], [0.0, 0.03]], -0.02, 0.02);
+    p.body.set('gunmetal', DARK).tube([[0.4, 0.012], [0.92, 0.01]], 8, 0, 0.022);
+    scope(p.body, 0.088, -0.02);
+    p.bolt.set('gunmetal', [0.6, 0.6, 0.6]).box(0.01, 0.0, 0.085, 0.045, 0.02, 0.1);
+    p.mag.set('gunmetal', DARK).box(-0.0135, -0.082, 0.082, 0.0135, -0.03, 0.16);
+    const out = own(p);
+    if (s.sup) out.body.push({ tex: 'mats', geo: extra });
+    return out;
   }
-  return out;
+  const S = [0, -0.03, 0.32]; // 原點移到握的地方
+  scope(extra, 0.088, -0.02);
+  extra.set('gunmetal', BLACK);
+  extra.box(-0.012, 0.03, 0.045, 0.012, 0.047, 0.165, 0.003);
+  // 下載的模型彈匣和槍身連在一起：切下來，換彈才拔得掉
+  const [mag, rest] = split(models.sniper, SNIPER_MAG);
+  extra.set('gunmetal', [0.05, 0.05, 0.05]); // 拔掉之後看到的彈匣口
+  extra.box(-0.008, -0.034, 0.084, 0.008, -0.028, 0.154);
+  return {
+    body: [{ tex: 'guns', geo: moved(rest, S) }, { tex: 'guns', geo: moved(models['sniper.wrap'], S) }, { tex: 'mats', geo: extra }],
+    bolt: [{ tex: 'guns', geo: moved(models['sniper.bolt'], S) }],
+    mag: [{ tex: 'guns', geo: moved(mag, S) }],
+  };
 }
+export const GUN_IDS = Object.keys(GUNS);
 
 // 手套：握著一根柱子的拳頭。柱子沿著 y，手掌在 -z 那邊，手指從 +x 繞到 +z
 // r：握的東西多粗；trigger：食指伸直

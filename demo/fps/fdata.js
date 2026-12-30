@@ -1,7 +1,9 @@
 // 第一人稱原型：數值都在這裡（地圖、槍、子彈的基本數值用遊戲本體 src/ 的，這裡只放第一人稱才需要的）
 // 1 格 = 1 公尺。高度的單位也是公尺（0 = 地面）
 import { B } from '../../src/sim/tiles.js';
-import { LIGHT, NPC, VISION } from '../../src/config.js';
+import { LIGHT, VISION } from '../../src/config.js';
+import { AID } from '../../src/sim/trader.js';
+import { WEAPONS } from '../../src/data/items.js';
 
 export const DT = 1 / 60;
 export const WALL_H = 2.8; // 牆頂＝天花板
@@ -18,19 +20,20 @@ export const SOLIDS = {
   [B.DOOR_OPEN]: { parts: [[DOOR_H, WALL_H, true, true]] },
   [B.LOCKED]: box(WALL_H),
   [B.TREE]: { r: 0.3, parts: [[0, TREE_H, true, true]] },
-  [B.BUSH]: box(1.3, false, true),
-  [B.ROCK]: { r: 0.42, parts: [[0, 1.15, true, true]] },
+  // 原版擋視線的東西（灌木、岩石、廢車）在這裡要比站著的眼睛高，你看不看得到敵人、他看不看得到你才會一致
+  [B.BUSH]: box(1.85, false, true),
+  [B.ROCK]: { r: 0.46, parts: [[0, 1.85, true, true]] },
   [B.FENCE]: box(1.2, false, false),
   [B.CRATE]: box(1),
-  [B.CABINET]: box(1.9, false, true),
-  [B.MEDBOX]: box(1.5, false, true),
+  [B.CABINET]: box(1.45, false, false),
+  [B.MEDBOX]: box(1.45, false, false),
   [B.GUNBOX]: box(0.7),
   [B.SAFE]: box(0.95),
   [B.GENERATOR]: box(1.3),
   [B.STASH]: box(0.3, false, false),
   [B.BARRIER]: box(0.95),
   [B.BARRIER_DMG]: box(0.95),
-  [B.WRECK]: box(1.5),
+  [B.WRECK]: box(1.72),
   [B.RELOADER]: box(1),
   [B.CAVE]: box(WALL_H),
 };
@@ -46,10 +49,24 @@ export const BODY = {
   lying: [0.35, 0.7, 1.05, 1.4], lyingR: 0.2, lyingZ: 0.18,
 };
 
+// 不是人的敵人：身體的樣子。four：四隻腳（頭在前面）；scale：比人大多少
+// 野狗：頭的中心 [往前, 高度]、半徑，身體 [前後各多長, 半徑, 高度]
+export const SHAPES = {
+  dog: { four: true, head: [0.52, 0.62], headR: 0.15, half: 0.36, r: 0.19, z: 0.46, eye: 0.62 },
+  zombie: { scale: 1 },
+  mistman: { scale: 1.32 },
+};
+
+// 開局身上帶的：原版商人那裡的「免費補給」（src/sim/trader.js 的 AID）＋每個人都有的小刀
+export const FREE_KIT = {
+  weapons: [{ id: AID.gun, mag: Math.min(WEAPONS[AID.gun].mag, AID.rounds), ammoId: AID.ammo }, null],
+  melee: { id: 'melee_knife' }, armor: null, helmet: null, backpack: null, secure: [],
+  inv: [{ id: AID.ammo, n: AID.rounds - WEAPONS[AID.gun].mag }, { id: AID.med, n: AID.meds }, { id: AID.splint, n: AID.splints }],
+};
+
 // 夜晚，照原版的視野規則（src/config.js 的 VISION、LIGHT）：自己的燈照多遠、多寬，瞄準的時候比較窄、比較遠
 export const NIGHT = {
   range: VISION.range, cone: VISION.coneDeg, aimRange: VISION.aimRange, aimCone: VISION.aimConeDeg,
-  scope: 1.3, // 狙擊鏡：再遠一點（和原版的狙擊鏡一樣）
   keep: [0.92, LIGHT.edgeKeep], // 六成遠、最遠的地方剩多亮
   fade: 1.45, // 超過之後，到幾倍遠完全照不到
   soft: 14, edge: 0.12, // 光圈邊緣幾度變暗、外面剩多亮
@@ -94,16 +111,26 @@ export const GUNPLAY = {
   rangeMul: 1.8, // 射程（原版的畫面看不到那麼遠）
   // 爆頭改成瞄準之後，稀有的槍原本「比較容易爆頭」沒有了：換成後座力比較小
   rarityKick: { common: 1, uncommon: 0.92, rare: 0.84, epic: 0.76, legendary: 0.68 },
-  bloomDecay: 9,
-  zoom: { pistol: 1.25, smg: 1.3, shotgun: 1.2, rifle: 1.6, sniper: 4 },
+  proneSpread: 0.67, // 趴著再乘（蹲著的倍率用原版的）
+  deadeye: 5, // 「神射」詞條：原版爆頭率 +2%／+4%／+6%，這裡瞄到頭就爆頭，換成爆頭傷害 +10%／+20%／+30%
+  // 敵人的準度：原版的判定圈半徑 0.34 公尺、沒有高低；這裡身體比較窄、還要瞄高低，誤差縮小到打中的機會和原版差不多（tests/fpsdemo.test.mjs 有比）
+  foeSide: 0.77, foeUp: 0.2,
+  zoom: { pistol: 1.25, smg: 1.3, shotgun: 1.2, rifle: 1.5, lmg: 1.4, sniper: 4, bow: 1.6, launcher: 1.2, scope: 4, dot: 1.6 }, // scope、dot：裝了狙擊鏡、紅點瞄準器
   aimTime: 0.18,
   switchTime: 0.42, // 換槍：前四成放下舊的、後六成拿起新的
-  stanceSpread: [1, 0.75, 0.5], // 站、蹲、趴的散佈
 };
 
 // 後座力：照真的槍算。子彈的衝量 ÷ 槍的重量 ＝ 槍往後的速度，再乘上這種槍「往上翻」的程度
 // 衝量（公斤・公尺／秒）是常見彈頭重量、初速估的概略值；重量（公斤）是同類真槍的大概重量
-export const IMPULSE = { '9mm': 3.3, 45: 4.6, '556': 5.8, '762': 7.8, 308: 11.6, '12g': 15, bolt: 0.6 };
+export const IMPULSE = { '9mm': 3.3, 45: 4.6, '556': 5.8, '762': 7.8, 308: 11.6, '12g': 15, bolt: 0.6, '40mm': 17 };
+// 每一把槍多重（同類真槍的大概重量），沒寫的照 RECOIL 裡同一類的
+export const GUN_KG = {
+  pistol_old: 0.75, pistol_service: 0.85, pistol_revolver: 1, pistol_auto: 0.9, pistol_silenced: 1.15, pistol_45: 1,
+  smg_worn: 3.4, smg_compact: 2.4, smg_45: 3.6, smg_silenced: 3.4, smg_rapid: 2.7, smg_sup556: 3.2,
+  rifle_ar: 3.8, rifle_556: 3.4, rifle_mil: 3.6, rifle_battle: 4.5, rifle_carbine: 3.9, rifle_silenced: 4.2, rifle_dmr: 5.2, rifle_marksman: 4.6,
+  shotgun_pump: 3.3, shotgun_auto: 3.8, shotgun_double: 3.1, shotgun_short: 2.6, shotgun_foreman: 4.2, shotgun_police: 3.4, shotgun_drum: 5.2,
+  sniper_bolt: 4.3, sniper_single: 3.2, sniper_mist: 4.6, sniper_heavy: 6.5, sniper_amr: 12.5,
+};
 // flip：每 1 公尺／秒往上幾度　side：左右亂跳（往上的幾成）　drift：固定偏右（往上的幾成）
 // stay：跳上去之後不會自己回來的部分（連發要自己往下拉）　w：彈回來多快（越大越快）　push：槍身往後撞幾公尺
 export const RECOIL = {
@@ -114,16 +141,21 @@ export const RECOIL = {
   shotgun: { kg: 3.3, flip: 0.95, side: 0.2, drift: 0.08, stay: 0.3, w: 9, push: 0.075 }, // 重重一撞，慢慢回來
   sniper: { kg: 4.3, flip: 1.2, side: 0.15, drift: 0.1, stay: 0.25, w: 8, push: 0.085 },
   bow: { kg: 3.5, flip: 0.5, side: 0.2, drift: 0, stay: 0.2, w: 14, push: 0.01 },
+  launcher: { kg: 2.7, flip: 0.75, side: 0.15, drift: 0.05, stay: 0.25, w: 9, push: 0.07 },
   stance: [1, 0.85, 0.5], // 站、蹲、趴：趴著有地面撐住
   hip: 1.25, // 沒有抵肩
 };
 
-// 換彈：mag 換彈匣（打光了要多拉一次槍機，比較久）、shell 一發一發塞（塞到一半可以開槍）
-export const RELOAD = { shell: ['shotgun_pump'], empty: 1.25, first: 0.35 };
+// 換彈的動作（時間、裝幾發都照原版）。沒寫的是換彈匣
+// shell：一發一發塞　drum：左輪，彈巢甩出來一顆一顆塞　hinge：折開槍管塞　string：拉弦上箭
+export const RELOAD = {
+  shell: ['shotgun_pump', 'shotgun_auto', 'shotgun_short', 'shotgun_police'], drum: ['pistol_revolver'], hinge: ['shotgun_double', 'sniper_single', 'launcher_40'], string: ['crossbow', 'bow_steel'],
+  cycle: ['shotgun_pump', 'shotgun_short', 'shotgun_police', 'sniper_bolt', 'sniper_mist', 'sniper_heavy', 'sniper_amr'], // 打一發要拉一次
+};
 
 // 自己開槍的煙：每一發固定幾團（不看畫面更新率），往兩邊、往上散開，不要擋住準星
 export const SMOKE = {
-  puffs: { pistol: 1, smg: 1, rifle: 1, lmg: 1, shotgun: 3, sniper: 2 },
+  puffs: { pistol: 1, smg: 1, rifle: 1, lmg: 1, shotgun: 3, sniper: 2, bow: 0, launcher: 2 },
   size: 0.02, grow: 2.2, a: 0.06, life: 0.28, // 一開始多大（公尺）、會變大幾倍、多濃、幾秒散掉
   side: 1.5, up: 0.9, // 往旁邊、往上飄多快
   aim: 0.45, // 瞄準的時候再淡到幾成
@@ -131,7 +163,7 @@ export const SMOKE = {
 
 // 血、斷肢。cut：打死的那一發，打到 [手腳, 身體, 頭] 有多少機會斷掉（打到身體時斷的是旁邊的手）
 export const GORE = {
-  cut: { shotgun: [0.95, 0.45, 0.9], sniper: [0.85, 0, 0.9], rifle: [0.35, 0, 0.12], lmg: [0.4, 0, 0.2], smg: [0.08, 0, 0], pistol: [0.05, 0, 0] },
+  cut: { shotgun: [0.95, 0.45, 0.9], sniper: [0.85, 0, 0.9], rifle: [0.35, 0, 0.12], lmg: [0.4, 0, 0.2], smg: [0.08, 0, 0], pistol: [0.05, 0, 0], bow: [0.1, 0, 0], launcher: [0.6, 0.3, 0.3] },
   near: 9, // 霰彈要在幾公尺以內才打得斷
   second: 0.3, // 霰彈一次斷兩個地方的機會
   arm: 0.14, elbow: 1.12, hip: 0.82, knee: 0.5, // 手：離身體中心多遠以外；手肘、骨盆、膝蓋的高度
@@ -146,53 +178,13 @@ export const GORE = {
 export const MOVES = {
   lean: 0.42, leanRoll: 13, leanTime: 0.16, leanDrop: 0.07, leanProne: 0.55, // 頭往旁邊幾公尺、歪幾度、多快、低多少、趴著剩幾成
   proneSpeed: 0.75, proneTime: 0.75, // 爬多快；趴下、爬起來要多久（這段時間不能開槍）
-  proneNoise: 1,
-  hide: [1, 0.85, 0.55], // 站、蹲、趴：還沒發現你的敵人看得到你的距離
+  proneSeen: 0.55, proneNotice: 0.65, // 趴著：超過原版看得到的距離幾成就不會越來越警覺、近的地方警覺得比蹲著慢
 };
 
-export const LOADOUT = ['pistol_service', 'rifle_ar', 'shotgun_pump', 'sniper_bolt'];
+// 警覺到多少會走過來看（原版 src/sim/ai.js：0.35），畫面上的提示從白色變黃色
+export const AWARE = { look: 0.35 };
 
-export const PLAYER_FP = {
-  reach: 2.3, // 開門（F）
-  regenDelay: 6, regen: 14, // 原型還沒有醫療品：6 秒沒受傷就自己回血
-};
-
-// 敵人：先只有拾荒者
-export const SCAV = {
-  guns: [['pistol_old', 4], ['smg_worn', 2], ['rifle_carbine', 2], ['shotgun_double', 2]],
-  sight: NPC.visionRange, coneDeg: 120, near: 2.5, // 和原版一樣：敵人在黑暗裡看不到比你更遠
-  dmg: 0.6, // 打你的傷害倍率（原型沒有防彈衣可以穿）
-  aimMul: 0.5, // 瞄準誤差（原版的誤差加上高低之後，8 公尺站著不動都打不太到人）
-  headChance: 0.05, // 敵人打你照樣是機率爆頭，不看打到哪裡（不然準的敵人會一直爆你的頭）
-  react: [0.45, 0.9],
-  burst: [2, 4], pause: [0.7, 1.4],
-  sleep: 70, // 比這個遠、又沒事的敵人不用算
-  forget: 9, // 看不到你之後還會找幾秒
-};
-
-// 慢慢被發現（0～1，數字照原版 src/sim/ai.js 的 notice）：越近、你動得越多，漲得越快；到 look 會走過來看，到 1 就是發現了
-export const AWARE = {
-  near: NPC.nearRadius, nearRate: 8, // 貼著他：馬上發現
-  rate: 2.4, far: 0.65, // 一秒漲多少、最遠的地方少掉幾成
-  stance: [1, 0.55, 0.35], run: 1.3, still: 0.75, head: 0.6, // 站蹲趴、跑步、不動、只露出頭
-  search: 1.5, // 他正在找你
-  decay: 0.3, look: 0.35, lost: 0.6, // 看不到之後一秒退多少、多少會過來看、追丟的時候剩多少
-  quiet: 0.25, loud: 0.45, max: 0.9, // 聽到腳步和開門、槍聲加多少，光聽聲音最多到多少
-};
-
-// 敵人說的話：和原版一樣（src/data/voices.js），每一句都有錄音（assets/fps-audio/v誰_哪一種_第幾句.mp3），改了字要重錄
-export const LINES = {
-  spot: ['在那裡！', '發現目標！', '有人！', '找到你了！'],
-  hear: ['嗯？', '什麼聲音？', '誰在那裡？', '有動靜…'],
-  lost: ['躲哪去了？', '別跑！', '追！'],
-  search: ['人呢？', '出來啊！', '我知道你在附近…'],
-  calm: ['大概是聽錯了。', '算了，回去守著。', '沒事了。'],
-  reload: ['換彈！', '掩護我，換彈！', '彈匣空了！'],
-  hurt: ['啊！', '可惡！', '我中彈了！', '呃！'],
-  die: ['呃啊…', '不…', '啊——'],
-  kill: ['解決了。', '倒了！', '搞定。'],
-};
-// 說話：幾個人的聲音、同一個人隔幾秒、叫痛隔幾秒、兩個人之間隔幾秒、多遠聽得到（公尺，喊的、平常講的）、字幕多遠還看得到
+// 敵人說話（字和原版一樣，見 src/data/voices.js；錄音在 assets/fps-audio/v誰_哪一種_第幾句.mp3，改了字要重錄）：幾種人聲、多久說一次、多遠聽得到
 export const SAY = { voices: 4, cd: 3.5, hurtCd: 2, gap: 0.7, shout: 55, talk: 22, text: 26, calm: ['hear', 'search', 'calm', 'kill'] };
 
 // 子彈從旁邊幾公尺內飛過去，聽得到

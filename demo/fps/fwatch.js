@@ -19,9 +19,9 @@ export function marks(w, yaw, red = new Map()) {
   const out = [];
   for (const e of w.enemies) {
     const t = red.get(e.id) ?? 0;
-    const fight = e.state === 'fight';
+    const fight = e.hot;
     if (e.dead || p.dead || (fight && t <= 0)) continue;
-    const k = fight || t > 0 ? 1 : e.aware;
+    const k = fight || t > 0 ? 1 : e.heed;
     if (k < 0.03) continue;
     const a = Math.atan2(e.y - p.y, e.x - p.x) - yaw;
     out.push({ id: e.id, k, a: Math.atan2(Math.sin(a), Math.cos(a)), level: k >= 1 ? 2 : k >= AWARE.look ? 1 : 0, t });

@@ -29,7 +29,8 @@ export const inside = (A, B) => {
 };
 // 反過來：世界的 B 在 A 裡面是什麼
 export const relative = (A, B) => {
-  const back = (v) => [dot(v, A.r), dot(v, A.u), dot(v, A.f)];
+  const k = 1 / dot(A.r, A.r); // 放大的人（霧中人）方向的長度不是 1
+  const back = (v) => [dot(v, A.r) * k, dot(v, A.u) * k, dot(v, A.f) * k];
   return { o: back([0, 1, 2].map((i) => B.o[i] - A.o[i])), r: back(B.r), u: back(B.u), f: back(B.f) };
 };
 // 方向從 A 慢慢變成 B（位置也是）
@@ -117,8 +118,9 @@ export function severed(bones, ev, man, hat, rnd = Math.random) {
   const q = () => (rnd() - 0.5) * 2;
   const push = (k, up) => [d[0] * k + q() * 0.9, up + rnd() * 1.2, d[2] * k + q() * 0.9];
   const tumble = (k) => [q() * k, q() * k, q() * k];
-  const mid = (M, x, y, z) => ({ ...M, o: at(M, x, y, z) });
+  const mid = (M, x, y, z) => ({ o: at(M, x, y, z), r: norm(M.r), u: norm(M.u), f: norm(M.f) });
   const cap = (M, a, r, y, z) => ({ o: at(M, 0, y, z), r: M.r.map((v) => v * r), u: (a === 'f' ? M.u : M.f).map((v) => v * r), f: M[a].map((v) => -v * r * (a === 'f' ? 1 : -1)) });
+  if (!man) return out; // 狗不會斷
   for (const g of ev.gone) {
     const s = g.at(-1);
     const b = (k) => bones[k + s];

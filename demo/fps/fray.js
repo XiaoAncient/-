@@ -1,5 +1,5 @@
 // 有高度的射線：子彈、視線、開門都用這一支。純邏輯，不碰畫面
-import { SOLIDS, WALL_H, BODY } from './fdata.js';
+import { SOLIDS, WALL_H, BODY, SHAPES } from './fdata.js';
 import { B, F, isStructure } from '../../src/sim/tiles.js';
 
 const ROOF_T = 0.2; // 屋頂多厚
@@ -146,8 +146,14 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
 
 // 射線打到一個人的哪裡：{ t, head } 或 null。頭是球、身體是圓柱，先碰到哪個算哪個
 // 探頭的時候頭和上半身往旁邊歪；趴著的時候身體在頭的後面
-export const poseOf = (e) => (e.prone ? BODY.prone : e.crouching ? BODY.crouch : BODY.stand);
+const BIG = {};
+for (const [k, S] of Object.entries(SHAPES)) BIG[k] = S.four ? { eye: S.eye, top: S.z + S.r, head: S.head[1] } : Object.fromEntries(Object.entries(BODY.stand).map(([n, v]) => [n, v * S.scale]));
+export const poseOf = (e) => (e.beast && BIG[e.type]) || (e.prone ? BODY.prone : e.crouching ? BODY.crouch : BODY.stand);
 export function headOf(e) {
+  if (e.beast && SHAPES[e.type]?.four) {
+    const [f, z] = SHAPES[e.type].head;
+    return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z };
+  }
   const k = e.leanOff ?? 0;
   return { x: e.x - Math.sin(e.yaw) * k, y: e.y + Math.cos(e.yaw) * k, z: poseOf(e).head - (e.leanDrop ?? 0) };
 }
@@ -165,11 +171,18 @@ export function rayBody(e, o, d, max) {
   const H = poseOf(e);
   let out = null;
   const h = headOf(e);
-  const u = sphere(o, d, max, h.x, h.y, h.z, BODY.headR);
+  const S = e.beast ? SHAPES[e.type] : null;
+  const big = S?.scale ?? 1;
+  const u = sphere(o, d, max, h.x, h.y, h.z, S?.headR ?? BODY.headR * big);
   if (u >= 0) out = { t: u, head: true };
   const near = (t) => {
     if (t >= 0 && (!out || t < out.t)) out = { t, head: false };
   };
+  if (S?.four) {
+    // 狗：身體是橫的，前後三顆球
+    for (const k of [-S.half, 0, S.half]) near(sphere(o, d, max, e.x + Math.cos(e.yaw) * k, e.y + Math.sin(e.yaw) * k, S.z, S.r));
+    return out;
+  }
   if (e.prone) {
     for (const k of BODY.lying) near(sphere(o, d, max, e.x - Math.cos(e.yaw) * k, e.y - Math.sin(e.yaw) * k, BODY.lyingZ, BODY.lyingR));
     return out;
@@ -177,7 +190,7 @@ export function rayBody(e, o, d, max) {
   // 上半身、下半身兩截圓柱：探頭的時候上半身跟著歪一半
   const mid = H.top * 0.6;
   for (const [x, y, z0, z1] of [[e.x, e.y, 0, mid], [(e.x + h.x) / 2, (e.y + h.y) / 2, mid, H.top]]) {
-    const c = circle(o.x, o.y, d.x, d.y, x, y, BODY.r);
+    const c = circle(o.x, o.y, d.x, d.y, x, y, BODY.r * big);
     if (c && c[1] >= 0 && c[0] <= max) near(band(o.z, d.z, Math.max(0, c[0]), Math.min(max, c[1]), z0, z1));
   }
   return out;

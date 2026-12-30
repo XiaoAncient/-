@@ -57,7 +57,7 @@ export class Geo {
       const q = p;
       const w = n;
       p = [0, 1, 2].map((a) => M.o[a] + M.r[a] * q[0] + M.u[a] * q[1] + M.f[a] * q[2]);
-      n = [0, 1, 2].map((a) => M.r[a] * w[0] + M.u[a] * w[1] + M.f[a] * w[2]);
+      n = norm([0, 1, 2].map((a) => M.r[a] * w[0] + M.u[a] * w[1] + M.f[a] * w[2])); // 關節有放大縮小的話長度會變，要變回 1，不然存成 8 位元會溢位
     }
     this.f[F] = p[0];
     this.f[F + 1] = p[1];
@@ -147,10 +147,17 @@ export class Geo {
     const R = rings.length;
     const N = rings[0].length;
     const at = (i, j) => rings[Math.max(0, Math.min(R - 1, i))][closed ? (j + N) % N : Math.max(0, Math.min(N - 1, j))];
-    const nn = (i, j) => {
-      const n = norm(cross(sub(at(i, j + 1), at(i, j - 1)), sub(at(i + 1, j), at(i - 1, j))));
-      return flip ? n.map((v) => -v) : n;
-    };
+    const face = (i, j) => norm(cross(sub(at(i, j + 1), at(i, j - 1)), sub(at(i + 1, j), at(i - 1, j))));
+    // 圈的順序是由下往上還是由上往下，算出來的方向會相反：繞成一圈的一律朝外（flip：朝裡面，像鏡筒的內側）
+    let out = 0;
+    if (closed) for (let i = 0; i < R; i++) {
+      const c = [0, 1, 2].map((a) => rings[i].reduce((t, p) => t + p[a], 0) / N);
+      for (let j = 0; j < N; j++) {
+        const [n, d] = [face(i, j), sub(at(i, j), c)];
+        out += n[0] * d[0] + n[1] * d[1] + n[2] * d[2] || 0;
+      }
+    }
+    const nn = (i, j) => (flip !== out < 0 ? face(i, j).map((v) => -v) : face(i, j));
     const V = [0];
     for (let i = 1; i < R; i++) V.push(V[i - 1] + Math.hypot(...sub(at(i, 0), at(i - 1, 0))) * s);
     const last = closed ? N : N - 1;

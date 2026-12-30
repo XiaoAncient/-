@@ -34,14 +34,14 @@ const COMMON = `
 ${VEC('SUN', SUN)}${VEC('SUNCOL', LOOK.sunCol)}${VEC('SKYUP', LOOK.skyUp)}${VEC('SKYDN', LOOK.skyDown)}${VEC('ROOM', LOOK.room)}${VEC('ZEN', LOOK.zenith)}${VEC('HOR', LOOK.horizon)}${VEC('HAZE', LOOK.haze)}${VEC('HAZESUN', LOOK.hazeSun)}${VEC('LAMP', LOOK.lamp)}${VEC('FLASH', LOOK.flash)}
 uniform vec3 eye; uniform float far; uniform float time; uniform sampler2D noise;
 uniform sampler2DArrayShadow shTex; uniform mat4 shM[3]; uniform vec3 shR; uniform int shN; uniform float vol;
-uniform vec4 beam; uniform vec3 beamF; uniform vec3 beamO; uniform vec4 pts[3]; // beam：照多遠、角度裡外的 cos、多亮；beamO：燈在哪裡；pts：槍口火光
+uniform vec4 beam; uniform vec3 beamF; uniform vec3 beamO; uniform vec4 pts[6]; // beam：照多遠、角度裡外的 cos、多亮；beamO：燈在哪裡；pts：槍口火光、火、爆炸
 vec3 gP; // 正在算的這一點
 // 自己的燈，和原版的視野一樣：近的全亮、六成遠還有九成、最遠剩一半多，再過去很快就黑
 float lamp(vec3 p){ vec3 v=p-eye; float d=length(v); float k=d/beam.x; float a=k<0.6?mix(1.0,KEEP6,k/0.6):mix(KEEP6,KEEP1,min(1.0,(k-0.6)/0.4));
   a*=1.0-smoothstep(1.0,FADE,k); a*=mix(DIM,1.0,smoothstep(beam.y,beam.z,dot(v,beamF)/max(d,1e-3))); return a*mix(0.5,1.0,smoothstep(0.4,4.5,d))*beam.w; }
 vec3 lights(vec3 N){ // 燈和火光照在這一點
   vec3 c=LAMP*lamp(gP)*(0.26+0.74*max(dot(N,normalize(beamO-gP)),0.0));
-  for(int i=0;i<3;i++){ if(pts[i].w<=0.0) continue; vec3 v=pts[i].xyz-gP; float d2=dot(v,v); c+=FLASH*pts[i].w*(0.3+0.7*max(dot(N,v)*inversesqrt(d2+1e-4),0.0))/(1.0+d2*0.3); }
+  for(int i=0;i<6;i++){ if(pts[i].w<=0.0) continue; vec3 v=pts[i].xyz-gP; float d2=dot(v,v); c+=FLASH*pts[i].w*(0.3+0.7*max(dot(N,v)*inversesqrt(d2+1e-4),0.0))/(1.0+d2*0.3); }
   return c; }
 float phase(float c){ return 0.10+0.5*pow(max(c,0.0),5.0)+0.9*pow(max(c,0.0),40.0); }
 vec3 skyBase(vec3 d){
