@@ -47,6 +47,26 @@ export function hearing(d, far, blocked) {
   };
 }
 
+// 回音的樣子。戶外：樹林把聲音打散，只剩一條慢慢散掉的尾巴，不能有一聲一聲的（聽起來會像開了兩槍、講了兩次）；室內：又短又密
+export function tail(sr, sec, indoor, rand = Math.random) {
+  const d = new Float32Array(Math.floor(sr * sec));
+  const hits = indoor ? [[0.007, 0.8], [0.013, 0.65], [0.021, 0.5], [0.034, 0.4]] : [];
+  let lp = 0;
+  let e = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr;
+    const k = 1 - i / d.length;
+    lp += (rand() * 2 - 1 - lp) * (indoor ? 0.55 : 0.32 * k + 0.05); // 越後面越悶
+    let v = lp * (indoor ? k ** 3 * 0.5 : Math.min(1, t / 0.015) * Math.exp(-t / 0.28) * k);
+    for (const [at, a] of hits) if (t >= at && t < at + 0.09) v += lp * a * Math.exp(-(t - at) / 0.004);
+    d[i] = v;
+    e += v * v;
+  }
+  const g = 1 / Math.sqrt(e); // 左右一樣大聲（雜訊是隨機的，不調的話會偏一邊）
+  for (let i = 0; i < d.length; i++) d[i] *= g;
+  return d;
+}
+
 export class Sfx {
   constructor() {
     this.ctx = null;
@@ -56,6 +76,7 @@ export class Sfx {
     this.mine = []; // 自己最近幾發槍聲
     this.busy = []; // 換彈排好還沒響的
     this.talk = new Map(); // 誰正在說話
+    this.said = {}; // 每一句話上次什麼時候放的
     this.me = null;
   }
 
@@ -146,32 +167,10 @@ export class Sfx {
     for (const k of Object.keys(this.raw)) this.decode(k);
   }
 
-  // 回音。戶外：樹林、山坡彈回來的幾聲（越晚越悶）＋散開的尾巴；室內：又短又密
   room(sec, indoor) {
     const { ctx } = this;
-    const sr = ctx.sampleRate;
-    const ir = ctx.createBuffer(2, Math.floor(sr * sec), sr);
-    for (let c = 0; c < 2; c++) {
-      const d = ir.getChannelData(c);
-      const hits = indoor ? [[0.007, 0.8], [0.013, 0.65], [0.021, 0.5], [0.034, 0.4]] : [[0.11, 0.5], [0.19, 0.42], [0.31, 0.36], [0.47, 0.26], [0.72, 0.18], [1.05, 0.11]];
-      let lp = 0;
-      for (let i = 0; i < d.length; i++) {
-        const t = i / sr;
-        const k = 1 - i / d.length;
-        lp += (Math.random() * 2 - 1 - lp) * (indoor ? 0.55 : 0.32 * k + 0.05);
-        let v = lp * (indoor ? k ** 3 * 0.5 : Math.min(1, t / 0.08) * k ** 4 * 0.22);
-        for (const [at, a] of hits) {
-          const q = t - at * (1 + c * 0.07);
-          if (q >= 0 && q < 0.09) v += lp * a * Math.exp(-q / (indoor ? 0.004 : 0.022));
-        }
-        d[i] = v;
-      }
-      // 左右一樣大聲（雜訊是隨機的，不調的話回音會偏一邊）
-      let e = 0;
-      for (let i = 0; i < d.length; i++) e += d[i] * d[i];
-      const k = 1 / Math.sqrt(e);
-      for (let i = 0; i < d.length; i++) d[i] *= k;
-    }
+    const ir = ctx.createBuffer(2, Math.floor(ctx.sampleRate * sec), ctx.sampleRate);
+    for (let c = 0; c < 2; c++) ir.getChannelData(c).set(tail(ctx.sampleRate, sec, indoor));
     const input = ctx.createGain();
     const conv = ctx.createConvolver();
     conv.buffer = ir;
@@ -214,7 +213,7 @@ export class Sfx {
   }
 
   // 聲音的出口。at：{ x, y, z } 在世界的哪裡（沒寫就是自己身上的）；far：多遠就聽不到
-  out(at, far, vol, wet) {
+  out(at, far, vol, wet, echo = 1) {
     const { ctx } = this;
     const g = ctx.createGain();
     const send = ctx.createGain();
@@ -230,7 +229,7 @@ export class Sfx {
     const h = hearing(d, far, d > 1 && !lineClear(this.w.map, SOUNDPROOF, at.x, at.y, this.me.x, this.me.y));
     if (h.vol * vol < 0.004) return null;
     g.gain.value = h.vol * vol;
-    send.gain.value = wet === undefined ? h.wet : wet + h.wet;
+    send.gain.value = ((wet ?? 0) + h.wet) * echo;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = h.lp;
@@ -247,11 +246,11 @@ export class Sfx {
     return { node: lp, g, delay: h.delay };
   }
 
-  // 放一段錄音。o：{ at 世界的位置, far, vol, rate, wet, when 幾秒後, hit 最大聲的地方對準那個時間 }
+  // 放一段錄音。o：{ at 世界的位置, far, vol, rate, wet, echo 回音幾成（說話要少，不然聽不清楚）, when 幾秒後, hit 最大聲的地方對準那個時間 }
   file(name, o = {}) {
     const f = this.buf[name];
     if (!f || !this.ctx) return null;
-    const to = this.out(o.at, o.far ?? 40, o.vol ?? 1, o.wet);
+    const to = this.out(o.at, o.far ?? 40, o.vol ?? 1, o.wet, o.echo);
     if (!to) return null;
     const src = this.ctx.createBufferSource();
     src.buffer = f.b;
@@ -387,10 +386,15 @@ export class Sfx {
   }
 
   say(e) {
+    // 兩個人剛好同一種人聲、同一句話，前後腳喊出來會像回音：後面那個不出聲
+    const name = voiceFile(e.id, e.line, e.v);
+    const now = this.ctx.currentTime;
+    if (now - (this.said[name] ?? -9) < 1.5) return;
+    this.said[name] = now;
     this.talk.get(e.id) && this.fade(this.talk.get(e.id), 0.015); // 同一個人：講到一半換一句
     const calm = SAY.calm.includes(e.line);
     const foe = this.w.enemies.find((q) => q.id === e.id);
-    const s = this.file(voiceFile(e.id, e.line, e.v), { at: { x: e.x, y: e.y, z: foe?.dead ? 0.6 : 1.6 }, far: calm ? SAY.talk : SAY.shout, vol: calm ? 0.5 : 0.75, rate: 0.96 + ((e.id * 7) % 10) / 100, wet: calm ? 0 : 0.12 });
+    const s = this.file(name, { at: { x: e.x, y: e.y, z: foe?.dead ? 0.6 : 1.6 }, far: calm ? SAY.talk : SAY.shout, vol: calm ? 0.5 : 0.75, rate: 0.96 + ((e.id * 7) % 10) / 100, echo: 0.35 });
     if (s) {
       this.talk.set(e.id, s);
       s.src.onended = () => this.talk.get(e.id) === s && this.talk.delete(e.id);

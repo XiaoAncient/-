@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, STUBS } from '../tools/webdemo.mjs';
 import { MouseFilter, edgeOf, lockMouse } from '../demo/fps/fmouse.js';
 import { Watch, bearing, marks } from '../demo/fps/fwatch.js';
-import { REC, hearing, soundFiles } from '../demo/fps/faudio.js';
+import { REC, Sfx, hearing, soundFiles, tail } from '../demo/fps/faudio.js';
 import { linesOf } from '../src/data/voices.js';
 import { HOLDS, buildHand, drawHand } from '../demo/fps/fhand.js';
 import { LOOK } from '../demo/fps/fshader.js';
@@ -1082,4 +1082,28 @@ test('第一人稱：鎖滑鼠被拒絕會自己再試；真的不給鎖就講�
   assert.deepEqual(edgeOf(1003, 300, 1000, 600, true), [1, 0]);
   assert.deepEqual(edgeOf(-2, 10, 1000, 600, true), [-1, 0]);
   assert.deepEqual(edgeOf(500, -1, 1000, 600, true), [0, -1]);
+});
+
+test('第一人稱：戶外的回音是一條慢慢散掉的尾巴，沒有第二聲；同一句話不會前後腳放兩次', () => {
+  const sr = 12000;
+  let s = 7;
+  const d = tail(sr, 2.4, false, () => (s = (s * 16807) % 2147483647) / 2147483647);
+  const n = sr / 25; // 40 毫秒一段
+  const e = Array.from({ length: 40 }, (_, k) => 10 * Math.log10(d.subarray(k * n, (k + 1) * n).reduce((a, v) => a + v * v, 0)));
+  let low = e[1];
+  for (let k = 2; k < 25; k++) {
+    assert.ok(e[k] - low < 4, `${k * 40} 毫秒又大聲起來 ${(e[k] - low).toFixed(1)} dB`);
+    low = Math.min(low, e[k]);
+  }
+  const x = new Sfx();
+  const played = [];
+  Object.assign(x, { ctx: { currentTime: 1 }, w: { enemies: [] }, file: (f) => void played.push(f) });
+  x.say({ id: 1, line: 'spot', v: 0, x: 0, y: 0 });
+  x.ctx.currentTime = 1.2;
+  x.say({ id: 5, line: 'spot', v: 0, x: 0, y: 0 }); // 5 號和 1 號是同一種人聲
+  x.say({ id: 2, line: 'spot', v: 0, x: 0, y: 0 });
+  assert.deepEqual(played, ['v2_spot_0', 'v3_spot_0']);
+  x.ctx.currentTime = 4;
+  x.say({ id: 5, line: 'spot', v: 0, x: 0, y: 0 });
+  assert.equal(played.length, 3);
 });
