@@ -20,7 +20,7 @@ import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
 import { GUN_IDS, attGeo, buildGun, fist, loadGeo, throwGeo } from '../demo/fps/fguns.js';
 import { bladeBits, meleeGeo } from '../demo/fps/fblades.js';
-import { buildGore, buildOutfit, outfitOf } from '../demo/fps/fsoldier.js';
+import { OUTFITS, buildGore, buildOutfit, outfitOf } from '../demo/fps/fsoldier.js';
 import { buildDog } from '../demo/fps/fbeast.js';
 import { files, readModels, uiFiles, unpack } from '../demo/fps/fassets.js';
 import { helpOf, insideOf, notes, rowsOf } from '../demo/fps/fbag.js';
@@ -533,8 +533,36 @@ test('第一人稱：搜打撤的每一把槍、配件、近戰、投擲物都�
   for (const [k, g] of Object.entries(loadGeo())) checkGeo(g, k, MATS.length);
 });
 
+test('第一人稱：拾荒者和傭兵一眼分得出來，照原版：拾荒者是棕色的破衣服、沒有軍用裝備，傭兵是深色的戰術裝備', () => {
+  const kinds = (type) => [...new Set(Array.from({ length: 40 }, (_, id) => outfitOf({ type, id })))];
+  const [scav, merc] = [kinds('scav'), kinds('merc')];
+  assert.ok(scav.length >= 5 && merc.length >= 2 && !scav.some((i) => merc.includes(i)));
+  // 身上的平均顏色（照面積）
+  const tone = (i) => {
+    const g = buildOutfit(i).torso;
+    const c = [0, 0, 0, 0];
+    for (let q = 0; q < g.n; q += 3) {
+      const [e, f] = [1, 2].map((m) => [0, 1, 2].map((a) => g.f[(q + m) * 8 + a] - g.f[q * 8 + a]));
+      const area = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]);
+      for (let a = 0; a < 3; a++) c[a] += g.u8[q * STRIDE + 24 + a] * area;
+      c[3] += area;
+    }
+    return c.slice(0, 3).map((v) => v / c[3]);
+  };
+  for (const i of scav) {
+    const [r, , b] = tone(i);
+    assert.ok(OUTFITS[i].poor && !OUTFITS[i].vest && !['helmet', 'mask'].includes(OUTFITS[i].head), `第 ${i} 套拾荒者不該有軍用裝備`);
+    assert.ok(r > b * 1.25, `第 ${i} 套拾荒者要偏棕色 ${r.toFixed(0)} ${b.toFixed(0)}`);
+    for (const j of merc) {
+      const m = tone(j);
+      assert.ok(OUTFITS[j].elite && OUTFITS[j].vest);
+      assert.ok(m[0] < m[2] * 1.25 && r > m[0] * 1.3, `第 ${i} 套拾荒者和第 ${j} 套傭兵太像 ${r.toFixed(0)} ${m.map((v) => v.toFixed(0))}`);
+    }
+  }
+});
+
 test('第一人稱：身體的每一節表面都朝外（朝裡面的話燈照到會是暗的）', () => {
-  for (const i of [0, 5, 7, 9]) {
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 9]) {
     const o = buildOutfit(i);
     for (const k of ['thigh', 'shin', 'upper', 'lower', 'torso', 'head'].filter((n) => o[n])) {
       const g = o[k];
@@ -552,8 +580,12 @@ test('第一人稱：身體的每一節表面都朝外（朝裡面的話燈照�
         const d = [g.f[q * 8] - cx, g.f[q * 8 + 2] - cz];
         const n = [g.i8[b + 12], g.i8[b + 14]];
         if (Math.hypot(...n) < 60) continue;
-        all++;
-        if (d[0] * n[0] + d[1] * n[1] > 0) out++;
+        // 照面積算：繩子、縫線這種很細的東西，背面本來就朝裡
+        const t = q - (q % 3);
+        const [e, f] = [1, 2].map((m) => [0, 1, 2].map((a) => g.f[(t + m) * 8 + a] - g.f[t * 8 + a]));
+        const area = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]);
+        all += area;
+        if (d[0] * n[0] + d[1] * n[1] > 0) out += area;
       }
       assert.ok(out / all > 0.6, `第 ${i} 套 ${k} 只有 ${((out / all) * 100).toFixed(0)}% 朝外`);
     }

@@ -2,17 +2,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Hands, byOne, canPress, inHurry, raiseAct, raiseKind } from '../demo/fps/fhold.js';
+import { Hands, byOne, inHurry, pressPlan, raiseAct, raiseKind } from '../demo/fps/fhold.js';
 import { Parts, drawViewGun, drawViewMelee, gunModel, sightOf } from '../demo/fps/fmodel.js';
 import { attGeo, buildGun, loadGeo } from '../demo/fps/fguns.js';
-import { createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
+import { canPress, pressTimes, createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
 import { DRAW, DT, STEP, RIPPLE } from '../demo/fps/fdata.js';
 import { footfall, soundFiles } from '../demo/fps/faudio.js';
 import { inSight, placeOf, rippleOf } from '../demo/fps/fripple.js';
 import { clickOf, helpOf, loadNo, tipText } from '../demo/fps/fbag.js';
 import { readModels, unpack } from '../demo/fps/fassets.js';
 import { ammoLine } from '../demo/fps/fhud.js';
-import { ITEMS, WEAPONS } from '../src/data/items.js';
+import { AMMO, ITEMS, WEAPONS } from '../src/data/items.js';
 import { F } from '../src/sim/tiles.js';
 import { newProfile } from '../src/sim/profile.js';
 import { makeItem } from '../src/sim/inventory.js';
@@ -397,7 +397,7 @@ test('第一人稱的背包：右鍵裝備真的會穿上', () => {
 // ---------- 壓子彈（背包裡把子彈拖到槍上） ----------
 
 const MAGS = RAID_GUNS.filter(canPress);
-function dragLoad(id, mag, n = 60, { slot = 0, held = 0, ammo = null } = {}) {
+function dragLoad(id, mag, n = 60, { slot = 0, held = 0, ammo = null, more = () => ({}) } = {}) {
   const w = room;
   const p = w.player;
   const it = Object.assign(makeItem(w, id), { mag });
@@ -406,33 +406,43 @@ function dragLoad(id, mag, n = 60, { slot = 0, held = 0, ammo = null } = {}) {
   Object.assign(p, { slot: held, reloadT: 0, fireCd: 0, load: null });
   const shot = makeItem(w, ammo ?? it.ammoId, n);
   p.inv = [shot];
+  while (p.inv.reduce((t, s) => t + s.n, 0) < n) p.inv.push(makeItem(w, shot.id, n - p.inv.reduce((t, s) => t + s.n, 0)));
+  const had = p.inv.reduce((t, s) => t + s.n, 0);
   const c = { ...emptyCmd(), yaw: 0, pitch: 0 };
   for (let i = 0; i < 60; i++) step(w, { ...c });
   w.out.length = 0;
   const seen = [];
   let wait = 0;
   let took = 0;
-  for (let i = 0; i < 60 * 8; i++) {
-    step(w, { ...c, actions: i ? [] : [{ op: 'load', uid: shot.uid, slot: `w${slot}` }] });
+  for (let i = 0; i < 60 * 90; i++) {
+    step(w, { ...c, ...more(i, it), actions: i ? [] : [{ op: 'load', uid: shot.uid, slot: `w${slot}` }] });
     seen.push(...w.out.splice(0));
     if (p.reloadT > 0) took += DT;
     else if (!took) wait += DT;
     else break;
   }
-  return { w, p, it, took, wait, ev: seen.find((e) => e.type === 'reload'), seen };
+  return { w, p, it, had, took, wait, ev: seen.find((e) => e.type === 'reload'), seen };
 }
 
-test('第一人稱：子彈拖到槍上就壓子彈，時間、裝幾發和按 R 換彈一樣', () => {
+test('第一人稱：子彈拖到槍上：差幾發就一發一發壓幾次，壓一發槍裡才多一發', () => {
   for (const id of RAID_GUNS) {
     const def = WEAPONS[id];
-    const { it, took, ev, p } = dragLoad(id, 0);
+    const { it, took, ev, p, seen, had } = dragLoad(id, 2, 90);
+    if (def.mag <= 2) continue;
     assert.ok(ev, `${id} 沒有開始裝`);
-    assert.equal(ev.press, true);
-    assert.ok(it.mag > 0, id);
-    if (!canPress(id)) continue;
+    assert.equal(ev.press, canPress(id), id);
+    assert.ok(it.mag > 2, id);
+    const rounds = seen.filter((e) => e.type === 'round' && !e.back).length;
+    if (!canPress(id)) {
+      assert.equal(rounds, 0);
+      continue;
+    }
+    const n = def.mag - 2;
     assert.equal(it.mag, def.mag, id);
-    assert.ok(Math.abs(took - def.reload) < 0.06, `${id} ${took} ${def.reload}`);
-    assert.equal(p.inv.reduce((t, s) => t + s.n, 0), 60 - def.mag, `${id} 子彈從背包拿`);
+    assert.equal(rounds, n, `${id} 要壓 ${n} 次，壓了 ${rounds} 次`);
+    assert.ok(took / n >= 0.55, `${id} 壓太快：一發 ${(took / n).toFixed(2)} 秒`);
+    assert.ok(Math.abs(took - ev.dur) < 0.06 && Math.abs(ev.dur / pressTimes(id, n).all - 1) < 0.15, `${id} ${took}`);
+    assert.equal(p.inv.reduce((t, s) => t + s.n, 0), had - n, `${id} 子彈從背包拿`);
   }
   // 平常按 R 不是壓子彈
   const { w, p } = dragLoad('rifle_ar', 0);
@@ -441,6 +451,34 @@ test('第一人稱：子彈拖到槍上就壓子彈，時間、裝幾發和按 R
   w.out.length = 0;
   step(w, { ...emptyCmd(), reload: true });
   assert.equal(w.out.find((e) => e.type === 'reload').press, false);
+});
+
+test('第一人稱：壓子彈壓到一半：開槍、按 R 就裝回去，換武器馬上停，壓了幾發算幾發；子彈不會變多變少', () => {
+  const all = (q) => q.p.inv.reduce((t, s) => t + s.n, 0) + q.it.mag;
+  for (const key of ['firePressed', 'reload']) {
+    let at = -1;
+    const q = dragLoad('rifle_ar', 3, 60, { more: (i, it) => (at < 0 && it.mag === 8 ? ((at = i), { [key]: true }) : {}) });
+    assert.equal(q.it.mag, 8, `${key} 之後不再壓`);
+    assert.ok(q.took < pressTimes('rifle_ar', 27).all / 2);
+    assert.equal(all(q), 63);
+    assert.equal(q.seen.filter((e) => e.type === 'round' && e.back).length, 1);
+    assert.equal(q.p.reloadT, 0);
+  }
+  const s = dragLoad('rifle_ar', 3, 60, { more: (i, it) => (it.mag === 6 ? { slot: 1 } : {}) });
+  assert.equal(s.it.mag, 6);
+  assert.equal(all(s), 63);
+  // 背包裡的不夠：有幾發壓幾發
+  const few = dragLoad('rifle_ar', 0, 4);
+  assert.equal(few.it.mag, 4);
+  assert.equal(few.ev.n, 4);
+  // 換另一種子彈：舊的倒出來放回背包
+  const kinds = Object.keys(AMMO).filter((k) => AMMO[k].caliber === WEAPONS.rifle_ar.caliber);
+  const it0 = makeItem(room, 'rifle_ar').ammoId;
+  const swap = dragLoad('rifle_ar', 7, 60, { ammo: kinds.find((k) => k !== it0) });
+  assert.equal(swap.it.mag, WEAPONS.rifle_ar.mag);
+  assert.notEqual(swap.it.ammoId, it0);
+  assert.equal(swap.p.inv.filter((q) => q.id === it0).reduce((t, q) => t + q.n, 0), 7);
+  assert.equal(all(swap), 67);
 });
 
 test('第一人稱：拖到沒拿在手上的那把會先換過去；口徑不對、滿的不會裝', () => {
@@ -460,14 +498,15 @@ test('第一人稱：拖到沒拿在手上的那把會先換過去；口徑不�
 test('第一人稱：有彈匣的槍才有壓子彈的動作，用的是那把槍自己的彈匣，每一格接得起來', () => {
   assert.deepEqual(RAID_GUNS.filter((id) => !canPress(id)).sort(), ['bow_steel', 'crossbow', 'launcher_40', 'lmg_556', 'pistol_revolver', 'shotgun_auto', 'shotgun_double', 'shotgun_police', 'shotgun_pump', 'shotgun_short', 'sniper_single']);
   for (const id of MAGS) {
-    const { caliber, reload } = WEAPONS[id];
+    const { caliber } = WEAPONS[id];
+    const T = pressTimes(id, 4);
     let old = null;
     let rounds = 0;
     let shown = 0;
-    const steps = Math.round(reload * 120);
+    const steps = Math.round(T.all * 120);
     for (let i = 0; i <= steps; i++) {
       const out = new Parts();
-      drawViewGun(out, id, { ...BASE, loaded: false, slide: 0, feed: null, cycle: null, reload: { u: i / steps, empty: true, k: 1, press: 4, cal: caliber } });
+      drawViewGun(out, id, { ...BASE, loaded: false, slide: 0, feed: null, cycle: null, reload: { u: i / steps, empty: true, k: 1, press: pressPlan(id, 4), cal: caliber } });
       const mag = out.list.filter(([n]) => /^gun\..*\.mag$/.test(n));
       assert.equal(mag.length, 1, `${id} 彈匣不見了`);
       const now = Object.fromEntries(out.list.filter(([n]) => /palm|\.mag$|\.body$/.test(n)).map(([n, M], k) => [`${n}${k}`, M.o]));

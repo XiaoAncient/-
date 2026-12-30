@@ -151,3 +151,21 @@ test('第一人稱的刀：花招的聲音對得上動作，說明寫了 Y', () 
   assert.ok(html.includes('<kbd>Y</kbd> 檢視'));
   assert.ok(KNIVES.every((id) => ITEMS[id].cat === 'melee'));
 });
+
+test('第一人稱：手腕不會折過頭。五把刀拿著、拿出來、檢視、揮，手掌和前臂都接得順', () => {
+  const bend = (list) => {
+    const [palm, arm] = ['hand.palm', 'sleeve'].map((k) => list.filter(([n]) => n === k).map(([, M]) => M.f));
+    return palm.map((f, i) => (Math.acos(Math.min(1, f.reduce((t, v, a) => t + v * arm[i][a], 0) / Math.hypot(...arm[i]))) * 180) / Math.PI);
+  };
+  const ok = (list, max, what) => bend(list).forEach((d, i) => assert.ok(d < max, `${what} 第 ${i} 隻手折了 ${d.toFixed(0)} 度`));
+  for (const id of KNIVES) {
+    ok(show(id, null, 0).list, 40, `${id} 平常`);
+    for (let i = 0; i <= 80; i++) {
+      for (const act of ['draw', 'look']) ok(show(id, act, i / 80).list, 50, `${id} ${act} ${i / 80}`);
+      ok(show(id, null, 0, 1, { t: (i / 80) * 0.5, windup: 0.15, recover: 0.35 }).list, 50, `${id} 揮 ${i / 80}`);
+      const out = new Parts();
+      drawViewMelee(out, id, { ...BASE, raise: { kind: raiseKind({ kind: 'melee', id }), act: 'draw', a: i / 80, b: 0, w: 1, len: 1 } });
+      ok(out.list, 50, `${id} 拿起來 ${i / 80}`);
+    }
+  }
+});

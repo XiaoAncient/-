@@ -39,9 +39,10 @@ function wrap(R, r, f, [, base, k], loose = 0) {
 }
 
 // 手勢：fingers 四根手指各三個角度、thumb 三節各 [往掌心轉, 往上抬]（度）；at：握的東西的中心在哪裡 [r, f]
-function pose(R, f, { index = null, thumb, depth = PALM + R, loose = 0 } = {}) {
+// slant：握的東西在手裡斜多少（往大拇指那邊 1 公尺、往指尖幾公尺）
+function pose(R, f, { index = null, thumb, depth = PALM + R, loose = 0, slant = 0 } = {}) {
   const at = [-depth, f];
-  const fingers = FINGERS.map((q, i) => (i === 0 && index ? index : wrap(R, ...at, q, loose)));
+  const fingers = FINGERS.map((q, i) => (i === 0 && index ? index : wrap(R, -depth, f + q[0] * slant, q, loose)));
   return { v: [...fingers.flat(), ...thumb.flat()], at };
 }
 // 方向 [手背朝哪裡, 指根朝哪裡]，槍的座標（x 右、y 上、z 前）
@@ -53,6 +54,7 @@ const dirs = (side, r, f) => {
 const hold = (side, r, f, p) => ({ ...dirs(side, r, f), ...p });
 
 const wrapThumb = [[62, 18], [20, 8], [-12, 0]];
+const KNIFE = [0.1, -0.86, 0.5];
 export const HOLDS = {
   // 右手：握把，食指放在扳機上
   grip: hold(1, [0.97, 0, 0.22], [-0.2, -0.22, 0.95], pose(0.0175, 0.058, { index: [28, 34, 22], thumb: wrapThumb })),
@@ -60,11 +62,12 @@ export const HOLDS = {
   wrist: hold(1, [0.94, 0.12, 0.26], [-0.24, -0.5, 0.83], pose(0.02, 0.058, { index: [24, 34, 22], thumb: wrapThumb })),
   // 右手：槍栓。手心朝下，手指勾住拉柄
   bolt: hold(1, [0.62, 0.78, 0.05], [-0.5, 0.1, 0.86], pose(0.009, 0.098, { depth: 0.026, thumb: [[48, 8], [30, 0], [14, 0]] })),
-  // 近戰：柄沿著 z，手指從旁邊包過去
-  melee: hold(1, [0.92, 0.1, 0], [0.1, -0.95, 0.12], pose(0.0165, 0.06, { thumb: wrapThumb })),
+  // 近戰：柄沿著 z，斜斜躺在手掌裡（真的握刀柄不會和手掌垂直，手腕才不用折過去）
+  melee: hold(1, [0.92, 0.1, 0], KNIFE, pose(0.0165, 0.06, { thumb: wrapThumb, slant: 0.55 })),
   // 花招的時候：手指張開微彎，刀在食指上轉
-  loose: hold(1, [0.92, 0.1, 0], [0.1, -0.95, 0.12], pose(0.034, 0.066, { index: [16, 34, 30], depth: 0.032, thumb: [[20, 34], [10, 14], [4, 4]] })),
-  meleeL: hold(-1, [-0.92, 0.1, 0], [-0.1, -0.95, 0.12], pose(0.0165, 0.06, { thumb: wrapThumb })),
+  loose: hold(1, [0.92, 0.1, 0], KNIFE, pose(0.034, 0.066, { index: [16, 34, 30], depth: 0.032, thumb: [[20, 34], [10, 14], [4, 4]] })),
+  // 左手：從左下方托著柄，手指往右繞上去
+  meleeL: hold(-1, [-0.62, -0.78, 0], [0.68, -0.5, 0.54], pose(0.0165, 0.06, { thumb: wrapThumb, slant: 0.55 })),
   // 左手：從左下方托著護木
   fore: hold(-1, [-0.42, -0.88, 0.2], [0.72, 0, 0.66], pose(0.026, 0.06, { thumb: [[40, 30], [22, 20], [8, 8]] })),
   // 左手：包在右手外面（手槍）

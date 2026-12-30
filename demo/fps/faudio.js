@@ -7,8 +7,8 @@ import { playerHearMul } from '../../src/sim/noise.js';
 import { isNeedle } from '../../src/sim/stims.js';
 import { linesOf, lineText } from '../../src/data/voices.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { DRAW, PRESS, RELOAD, SAY, STEP } from './fdata.js';
-import { canPress, pressN } from './fhold.js';
+import { DRAW, RELOAD, SAY, STEP } from './fdata.js';
+import { pressPlan } from './fhold.js';
 import { pressTime } from './fmodel.js';
 import { trickBeats } from './ftricks.js';
 import { GUNS } from './fspec.js';
@@ -494,7 +494,7 @@ export class Sfx {
     const one = [...RELOAD.shell, ...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(e.gun);
     if (!e.me) {
       const g = foeMech(e.gun);
-      for (const [m, t] of [['out', 0.2], ['in', 0.68], ['rack', 0.88]]) this.file(`m_${g}_${m}`, { at: e, far: 26, vol: 0.6, when: T0 * t, hit: true });
+      for (const [m, t] of e.press ? [['out', 0.25 / T0]] : [['out', 0.2], ['in', 0.68], ['rack', 0.88]]) this.file(`m_${g}_${m}`, { at: e, far: 26, vol: 0.6, when: T0 * t, hit: true });
       return;
     }
     const p = this.me;
@@ -528,18 +528,24 @@ export class Sfx {
     }
     const g = MINE[type];
     const k = p.reloadEmpty ? 0.72 : 1; // 時間照 fmodel.js 的 magPose
-    // 壓子彈：中間多了一段，頭尾的時間照 fmodel.js 的 pressPose 換算
-    const n = p.press && canPress(e.gun) ? pressN(WEAPONS[e.gun].mag, p.feedN) : 0;
-    const on = (t) => T * (n ? pressTime(t, k) : t);
-    put(`m_${g}_out`, on(k * 0.24));
+    // 壓子彈：現在只放拔彈匣的聲音，每一發、裝回去的聲音等真的壓到了再放（round）
+    const plan = p.press ? pressPlan(e.gun, p.feedN) : null;
+    const on = (t) => T * (plan ? pressTime(t, k, plan) - (e.back ? plan.to : 0) : t);
+    if (!e.back) put(`m_${g}_out`, on(k * 0.24));
+    if (!e.back) this.file(`cloth_${this.take('cloth', 2)}`, { vol: 0.16, wet: 0.03, when: plan ? T * plan.from * 0.7 : T * k * 0.36 }); // 伸手到身上拿
+    if (plan && !e.back) return;
     put(`m_${g}_in`, on(k * 0.8));
-    const per = (PRESS.to - PRESS.from) / Math.max(1, n);
-    for (let i = 0; i < n; i++) {
-      put('m_m12_load', T * (PRESS.from + per * (i + 0.5)), 0.24, 1.5 + (i % 2) * 0.12); // 一發一發壓進去
-      put('m_ppq_drop', T * (PRESS.from + per * (i + 0.64)), 0.12, 1.9);
-    }
     if (p.reloadEmpty) for (const [m, t] of { ppq: [['drop', 0.88]], ak: [['pull', 0.81], ['rel', 0.89]], mosin: [['fwd', 0.85], ['down', 0.9]] }[g] ?? [['rack', 0.86]]) put(`m_${g}_${m}`, on(t));
-    this.file(`cloth_${this.take('cloth', 2)}`, { vol: 0.16, wet: 0.03, when: T * (n ? 0.14 : k * 0.36) }); // 伸手到身上拿
+  }
+
+  // 壓子彈：壓進去一發「喀」一聲；back：彈匣裝回槍上
+  round(e) {
+    if (e.back && e.me) return this.reload(e);
+    if (e.back) return this.file(`m_${foeMech(e.gun)}_in`, { at: e, far: 26, vol: 0.6, when: 0.4, hit: true });
+    const at = e.me ? {} : { at: { x: e.x, y: e.y, z: 1 }, far: 14 };
+    const r = 1 + (Math.random() - 0.5) * 0.12;
+    this.file('m_m12_load', { ...at, vol: 0.24, wet: 0.04, rate: 1.55 * r, hit: true });
+    this.file('m_ppq_drop', { ...at, vol: 0.12, wet: 0.04, rate: 1.9 * r, when: 0.05, hit: true });
   }
 
   // 換彈換到一半不換了：還沒響的不要響
@@ -741,6 +747,7 @@ export class Sfx {
       if (e.me) this.myShot(e);
       else this.foeShot(e);
     } else if (e.type === 'reload') this.reload(e);
+    else if (e.type === 'round') this.round(e);
     else if (e.type === 'say') this.say(e);
     else if (e.me && this.mineEvent(e)) return;
     else if (e.type === 'spot') {

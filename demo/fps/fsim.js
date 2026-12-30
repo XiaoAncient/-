@@ -22,10 +22,12 @@ import { B, FLOOR_INFO } from '../../src/sim/tiles.js';
 import { AMMO, WEAPONS, headshotMult } from '../../src/data/items.js';
 import { lineText } from '../../src/data/voices.js';
 import { cancelUse } from '../../src/sim/medical.js';
+import { addItem, makeItem, takeAmmo } from '../../src/sim/inventory.js';
+import { dropToGround, putInStash } from '../../src/sim/containers.js';
 import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, RECOIL, RELOAD, SHAPES, TUNE, WHIZ } from './fdata.js';
+import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RECOIL, RELOAD, SHAPES, TUNE, WHIZ } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { leanRoom, poseFoe } from './fpose.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
@@ -94,7 +96,7 @@ export function dressPlayer(p) {
   return Object.assign(p, {
     pitch: 0, prone: false, stanceT: 0, lean: 0, leanOff: 0, pleanOff: 0, leanDrop: 0, eye: BODY.stand.eye, peye: BODY.stand.eye, eyeV: 0,
     hop: 0, phop: 0, hopV: 0, vault: null, lamp: true, // 離地多高、翻到哪裡；燈開著嗎
-    cycle: 0, switchT: 0, load: null, pressing: false, fired: null, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
+    cycle: 0, switchT: 0, load: null, pressing: false, fed: 0, halt: false, backed: false, fired: null, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
     kick: 0, kickV: 0, kickYaw: 0, kickYawV: 0, push: 0, pushV: 0, kickW: 15, rise: [0, 0], turn: [0, 0], // 後座力：會彈回來的（kick）、不會回來的（rise → turn，由畫面加到看的方向）
   });
 }
@@ -290,12 +292,62 @@ export function walking(w, p, f) {
 function stepPlayer(w, p, c) {
   p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
   if (Number.isFinite(c.kick)) Object.assign(p, { kick: c.kick, kickYaw: c.kickYaw ?? 0 }); // 連線：後座力在他自己的畫面上算，這裡照他的槍口
+  if (p.reloadT <= 0) p.press = false; // 上一次壓完了、被打斷了
   loadOrder(w, p, c);
+  if (p.press && p.reloadT > 0) pressing(w, p, c);
   stepBody(w, p, c, walk);
   if (!p.dead) stepHands(w, p, c);
 }
 
-// 背包裡把子彈拖到槍上：換彈，用拖的那一種子彈。時間、裝幾發、規則都是原版的換彈（src/sim/combat.js 的 startReload），只是手上的動作換成壓子彈
+// 有彈匣可以拔出來壓子彈的（一發一發塞的、機槍的彈鏈箱不行）
+export const canPress = (id) => !shellFed(id) && ![...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string, ...RELOAD.belt].includes(id);
+// 壓 n 發：拔出來、每一發、裝回去各幾秒。dur：整個動作幾秒（專注針會變快，照比例縮）
+export function pressTimes(id, n, dur) {
+  const { reload, caliber } = WEAPONS[id];
+  const all = reload * (PRESS.out + PRESS.back) + n * PRESS.each[caliber];
+  const k = (dur ?? all) / all;
+  return { all: all * k, out: reload * PRESS.out * k, each: PRESS.each[caliber] * k, back: reload * PRESS.back * k };
+}
+// 壓到第幾發了（這一步之後）
+export function pressed(p, left = 0) {
+  const T = pressTimes(p.gun.id, p.feedN, p.reloadDur);
+  return clamp(Math.floor((p.reloadDur - p.reloadT - left - T.out) / T.each + 1 - PRESS.seat), 0, p.feedN);
+}
+
+// 正在壓子彈：壓進去一發，槍裡才多一發。開槍、按 R：手上這一發壓完就裝回槍上，已經壓的留著。換武器、治療會中斷，壓了幾發算幾發
+function pressing(w, p, c) {
+  const gun = p.weapons[p.reloadSlot];
+  const T = pressTimes(gun.id, p.feedN, p.reloadDur);
+  const type = p.reloadAmmo;
+  for (const n = p.reloadT > T.back ? pressed(p) : p.fed; p.fed < n; p.fed++) {
+    if (!takeAmmo(p, type, 1)) {
+      p.halt = true;
+      break;
+    }
+    if (type === gun.ammoId) gun.mag++;
+    else {
+      // 不同種的子彈：先把舊的倒出來（和原版換子彈一樣：放回背包，放不下放倉庫、掉在地上）
+      const old = gun.mag > 0 ? Object.assign(makeItem(w, gun.ammoId, gun.mag), { n: gun.mag }) : null;
+      Object.assign(gun, { ammoId: type, mag: 1 });
+      if (old && addItem(w, p, old) > 0 && !(w.safehouse && w.stash && putInStash(w.stash, old))) dropToGround(w, p.x, p.y, old);
+    }
+    w.out.push({ type: 'round', id: p.id, gun: gun.id, x: p.x, y: p.y, back: false });
+  }
+  if (c.firePressed || c.reload) p.halt = true;
+  const u = (p.reloadDur - p.reloadT - T.out) / T.each;
+  if (p.halt && p.fed > 0 && p.reloadT > T.back && Math.floor(u + 1e-6) >= p.fed) p.reloadT = T.back;
+  if (!p.backed && p.reloadT <= T.back) {
+    p.backed = true;
+    w.out.push({ type: 'round', id: p.id, gun: gun.id, x: p.x, y: p.y, back: true });
+  }
+  if (p.reloadT <= DT) {
+    // 裝好了。不讓原版的換彈接手：它會把沒壓的也補滿
+    p.reloadT = 0;
+    w.events.push({ type: 'reloaded', id: p.id });
+  }
+}
+
+// 背包裡把子彈拖到槍上：用拖的那一種子彈，能不能裝照原版的換彈（src/sim/combat.js 的 startReload）。有彈匣的一發一發壓（上面的 pressing），其他的和按 R 一樣
 // a：{ op: 'load', uid 哪一疊子彈, slot 'w0' 或 'w1' }。拖到沒拿在手上的那把：先換過去，拿好了再裝
 const LOAD_WAIT = 3; // 等幾秒還裝不了就算了
 function loadOrder(w, p, c) {
@@ -798,7 +850,12 @@ function reloadStart(w, e) {
     e.reloadDur = e.reloadT;
     e.reloadEmpty = e.gun.mag <= 0;
     e.feedN = clamp(Math.min(def.mag - (e.reloadAmmo === e.gun.ammoId ? e.gun.mag : 0), have), 1, def.mag);
-    e.press = e.pressing === true; // 自己把子彈拖到槍上的：壓子彈
+    e.press = e.pressing === true && canPress(e.gun.id); // 自己把子彈拖到槍上的：壓子彈
+    if (e.press) {
+      const { all } = pressTimes(e.gun.id, e.feedN);
+      e.reloadDur = e.reloadT = (all * e.reloadT) / WEAPONS[e.gun.id].reload; // 專注針、詞條讓換彈變快，壓子彈也一起變快
+      Object.assign(e, { fed: 0, halt: false, backed: false });
+    }
     e.pressing = false;
     w.out.push({ type: 'reload', id: e.id, gun: e.gun.id, x: e.x, y: e.y, n: e.feedN, dur: e.reloadDur, empty: e.reloadEmpty, press: e.press });
   }

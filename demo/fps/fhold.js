@@ -1,17 +1,18 @@
 // 手上的動作做到哪裡：換彈、塞子彈、拉槍機、滑套、拿槍出來。只看遊戲的狀態算時間，樣子在 fmodel.js（純計算，不碰畫面）
-import { RELOAD, DRAW, PRESS } from './fdata.js';
-import { bowHolds, feedStep, gunModel } from './fmodel.js';
+import { RELOAD, DRAW } from './fdata.js';
+import { bowHolds, feedStep } from './fmodel.js';
 import { shapeOf } from './fspec.js';
-import { gunOf, handCycled, shellFed } from './fsim.js';
+import { canPress, gunOf, handCycled, pressTimes, shellFed } from './fsim.js';
 import { TRICKS } from './ftricks.js';
 import { WEAPONS } from '../../src/data/items.js';
 
 // 一發一發塞的
 export const byOne = (id) => shellFed(id) || [...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(id);
-// 有彈匣可以拔出來壓子彈的（機槍是彈鏈箱，不行）
-export const canPress = (id) => !byOne(id) && Boolean(gunModel(id).lips);
-// 壓幾次：要補的比較多就多壓幾下（一次代表好幾發，時間照原版的換彈）
-export const pressN = (mag, n) => Math.max(1, Math.min(PRESS.max, Math.round((n / mag) * PRESS.max)));
+// 壓子彈的動作：{ n 壓幾發, from 從幾成開始壓, to 到幾成壓完 }
+export function pressPlan(id, n) {
+  const T = pressTimes(id, n);
+  return { n, from: T.out / T.all, to: 1 - T.back / T.all };
+}
 const NOTHING = { reload: null, feed: null, cycle: null, slide: 0 };
 
 // 從哪裡拿出來、拿起來之後做什麼：每一把槍不一樣（fdata.js 的 DRAW.guns）；重的近戰從背後往上舉
@@ -63,7 +64,7 @@ export class Hands {
     // 左輪：塞好的留在洞裡。塞到一半不塞了，彈巢闔上之前還看得到
     const s = this.shells;
     const rounds = cw.inst.mag + (s.k > 0 && s.of === cw.inst && s.base === cw.inst.mag ? s.n + (s.u > 0.94 ? 1 : 0) : 0);
-    let reload = !one && busy ? { u: Math.max(0, gone / p.reloadDur), empty: p.reloadEmpty, k: 1, it: item.it, press: p.press && canPress(id) ? pressN(cw.def.mag, p.feedN) : 0, cal: cw.def.caliber } : null;
+    let reload = !one && busy ? { u: Math.max(0, gone / p.reloadDur), empty: p.reloadEmpty, k: 1, it: item.it, press: p.press ? pressPlan(id, p.feedN) : null, cal: cw.def.caliber } : null;
     if (reload) this.undo = reload.u < 0.94 ? reload : null;
     else if (this.undo) {
       // 換到一半去做別的：手慢慢回到槍上，不要一下子跳回去
@@ -76,7 +77,7 @@ export class Hands {
     let cycle = handCycled(id) && shot ? Math.max(0, since / (60 / rpm)) : null;
     if (fix.reload !== undefined) {
       if (one) Object.assign(this.shells, { k: 1, u: fix.reload, first: false, on: true, n: 0, base: cw.inst.mag, of: cw.inst });
-      else reload = { u: fix.reload, empty: fix.empty, press: fix.press && canPress(id) ? pressN(cw.def.mag, cw.def.mag) : 0, cal: cw.def.caliber };
+      else reload = { u: fix.reload, empty: fix.empty, press: fix.press && canPress(id) ? pressPlan(id, cw.def.mag) : null, cal: cw.def.caliber };
     }
     if (fix.cycle !== undefined) cycle = fix.cycle;
     // 滑套：開槍的時候往後一下；手槍打光了就停在後面

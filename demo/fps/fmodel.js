@@ -206,20 +206,25 @@ export function magPose(g, u, empty, pistol) {
   };
 }
 
-const ENDS = [0.1, 0.8]; // 拔彈匣到幾成、從幾成開始裝回去
+// 拔彈匣拔到幾成、從幾成開始裝回去（前面、後面剩下的時間是彈匣舉到面前、拿回槍邊）
+const ends = ({ from, to }) => [from * 0.42, 1 - (1 - to) * 0.59];
 // 平常換彈做到 v 的時候，壓子彈的動作做到幾成（聲音用）。e：換彈匣的部分佔多少
-export const pressTime = (v, e) => (v <= 0.26 * e ? (v / (0.26 * e)) * ENDS[0] : ENDS[1] + (Math.max(0, v - 0.73 * e) / (1 - 0.73 * e)) * (1 - ENDS[1]));
+export function pressTime(v, e, plan) {
+  const [t0, t1] = ends(plan);
+  return v <= 0.26 * e ? (v / (0.26 * e)) * t0 : t1 + (Math.max(0, v - 0.73 * e) / (1 - 0.73 * e)) * (1 - t1);
+}
 // 壓子彈：拔出彈匣舉到面前，右手一發一發壓進去，再裝回槍上。頭尾和換彈匣一樣（magPose），中間 K 是彈匣舉到面前多少
-// n：壓幾次。回傳 magPose 的東西，加上 K、c（這一發壓到幾成）、i（第幾發）
-export function pressPose(g, u, empty, pistol, n) {
+// plan：fhold.js 的 pressPlan。回傳 magPose 的東西，加上 K、c（這一發壓到幾成）、i（第幾發）
+export function pressPose(g, u, empty, pistol, plan) {
   const e = empty ? 0.72 : 1;
-  const [t0, t1] = ENDS;
-  const v = u < t0 ? (u / t0) * 0.26 * e : u < t1 ? (u < 0.45 ? 0.26 : 0.73) * e : 0.73 * e + ((u - t1) / (1 - t1)) * (1 - 0.73 * e);
+  const { n, from, to } = plan;
+  const [t0, t1] = ends(plan);
+  const v = u < t0 ? (u / t0) * 0.26 * e : u < t1 ? (u < (from + to) / 2 ? 0.26 : 0.73) * e : 0.73 * e + ((u - t1) / (1 - t1)) * (1 - 0.73 * e);
   const q = magPose(g, v, empty, pistol);
-  const K = key([[t0, 0], [PRESS.from, 1], [PRESS.to, 1], [t1, 0]], u);
-  const s = Math.max(0, Math.min(1, (u - PRESS.from) / (PRESS.to - PRESS.from))) * n;
+  const K = key([[t0, 0], [from, 1], [to, 1], [t1, 0]], u);
+  const s = Math.max(0, Math.min(1, (u - from) / (to - from))) * n;
   const i = Math.min(n - 1, Math.floor(s));
-  return { ...q, K, i, c: s - i };
+  return { ...q, K, i, c: s - i, done: u > to };
 }
 // 彈匣舉到面前的時候在哪裡（鏡頭座標）：開口朝自己、彈頭朝左前方
 const SHOW = joint(CAMERA, -0.03, -0.085, 0.3, 0.62, -0.8, 0.12);
@@ -425,6 +430,8 @@ export function cyclePose(type, u) {
 
 // 手肘在哪裡（鏡頭座標，在畫面外面）
 const ELBOW = { right: [0.23, -0.34, 0.14], left: [-0.19, -0.38, -0.02] };
+const AIM_ELBOW = [0.15, -0.16, 0.25]; // 瞄準：手肘往後收，手腕才不會折過去
+const KNIFE_ELBOW = { right: [0.26, -0.37, 0], left: [-0.16, -0.42, 0] }; // 拿刀：前臂比較平
 
 // 手上的槍（鏡頭座標）。v：{ aim 0~1, kick, push, bob, move, lower 0~1（換槍、趴下時放下去）, run, lean,
 //   sway：[左右, 上下] 槍跟著視角慢一點、strafe：往旁邊走時槍歪一點、breath：呼吸，
@@ -563,19 +570,20 @@ export function drawViewGun(out, id, v, tint = 1) {
   let R = between(g.stock ? 'wrist' : 'grip', 'bolt', grab);
   let HR = handFrame(M, right ?? g.grip, R);
   if (press) {
-    const tip = g.lips.map((n, i) => n + curve(PUSH, press.c)[i]);
+    const off = 0.18 * Math.sin(press.i * 2.4) * Math.sin(Math.PI * press.c); // 每一發的路線差一點點，不會像機器
+    const tip = g.lips.map((n, i) => n + curve(PUSH, press.c)[i] * (1 + off));
     const len = ROUND_LEN[v.reload.cal] ?? 0.03;
     const J = joint(box, tip[0], tip[1] + 0.004, tip[2] - len / 2, key([[0.2, 0.3], [0.52, 0.12], [0.66, 0]], press.c));
     const reach = key([[0.45, 0], [0.95, 1]], press.K); // 彈匣舉起來了，右手才放開握把
     if (press.K > 0.6 && press.c > 0.02 && press.c < 0.72) out.add(ROUND_OF(v.reload.cal), J, tint);
-    if (v.loaded || press.i > 0 || press.c > 0.66 || v.reload.u > PRESS.to) out.add(ROUND_OF(v.reload.cal), joint(box, g.lips[0], g.lips[1] + 0.0015, g.lips[2] - len / 2), tint);
+    if (v.loaded || press.i > 0 || press.c > PRESS.seat || press.done) out.add(ROUND_OF(v.reload.cal), joint(box, g.lips[0], g.lips[1] + 0.0015, g.lips[2] - len / 2), tint);
     const P = between('press', 'press', 0);
     const near = handFrame(box, [tip[0], tip[1] + 0.006, tip[2] - len * 0.2], P);
     HR = mixFrame(HR, near, reach);
     R = mixHold(R, P, reach);
   }
   drawHand(out, HR, R, tint);
-  drawArm(out, HR.o, ELBOW.right, CAMERA.u, tint);
+  drawArm(out, HR.o, mix(ELBOW.right, AIM_ELBOW, 1 - a * (1 - (press?.K ?? 0)), a * (1 - (press?.K ?? 0))), CAMERA.u, tint);
   const feeding = v.feed?.k > 0 && g.bores;
   const hole = feeding && chamber(g, M, open, v.feed);
   const PINCH = [0.004, 0.036 * (g.shell === 'grenade' ? 0.6 : 1), 0.012]; // 手捏著的地方到子彈尾巴
@@ -647,6 +655,25 @@ function tossHand(out, { u, kind }, tint) {
 
 // 刀在手裡轉（繞著食指那個位置）、拋起來
 const PIVOT = 0.028;
+// 手腕折不過頭：手掌和前臂的夾角超過 WRIST.free 度就開始轉回來，最多 WRIST.max 度（整隻手連刀繞著手腕轉）
+const WRIST = { free: 22, max: 42 };
+function easeWrist(M, h, elbow) {
+  const H = handFrame(M, ZERO, h);
+  const n = unit(H.o.map((v, i) => v - elbow[i]));
+  const a = Math.acos(Math.max(-1, Math.min(1, dot(H.f, n)))) * (180 / Math.PI);
+  if (a <= WRIST.free) return M;
+  const room = WRIST.max - WRIST.free;
+  const t = (a - WRIST.free - room * (1 - Math.exp(-(a - WRIST.free) / room))) * (Math.PI / 180);
+  const x = unit(cross(H.f, n));
+  const c = Math.cos(t);
+  const s = Math.sin(t);
+  const turn = (v) => {
+    const w = cross(x, v);
+    const k = dot(x, v) * (1 - c);
+    return v.map((q, i) => q * c + w[i] * s + x[i] * k);
+  };
+  return { o: turn(M.o.map((v, i) => v - H.o[i])).map((v, i) => v + H.o[i]), r: turn(M.r), u: turn(M.u), f: turn(M.f) };
+}
 function spun(M, { spin, fly }) {
   if (!fly && !spin.some(Boolean)) return M;
   const c = at(M, 0, 0, PIVOT);
@@ -659,16 +686,19 @@ export function drawViewMelee(out, id, v, swing = null, tint = 1) {
   const heavy = id === 'melee_axe' || id === 'melee_wrench';
   const W = swing ? (swing.t < swing.windup ? (swing.t / swing.windup) * 0.4 : 0.4 + Math.min(1, (swing.t - swing.windup) / swing.recover) * 0.6) : 0;
   const path = heavy
-    ? [[0, [0.17, -0.21, 0.42]], [0.28, [0.2, 0.1, 0.32]], [0.42, [0.03, -0.1, 0.56]], [0.55, [-0.05, -0.3, 0.46]], [1, [0.17, -0.21, 0.42]]]
-    : [[0, [0.17, -0.17, 0.42]], [0.25, [0.27, -0.03, 0.36]], [0.42, [0.0, -0.09, 0.56]], [0.55, [-0.16, -0.2, 0.44]], [1, [0.17, -0.17, 0.42]]];
+    ? [[0, [0.17, -0.21, 0.42]], [0.28, [0.2, 0.02, 0.42]], [0.42, [0.05, -0.08, 0.56]], [0.55, [-0.02, -0.26, 0.5]], [1, [0.17, -0.21, 0.42]]]
+    : [[0, [0.17, -0.17, 0.42]], [0.25, [0.25, -0.05, 0.38]], [0.42, [0.02, -0.08, 0.56]], [0.55, [-0.14, -0.16, 0.46]], [1, [0.17, -0.17, 0.42]]];
   const turn = heavy
-    ? [[0, [0.75, -0.35, 0.1]], [0.28, [1.9, -0.2, 0.2]], [0.42, [0.25, -0.15, 0.1]], [0.55, [-0.75, -0.3, 0]], [1, [0.75, -0.35, 0.1]]]
-    : [[0, [0.55, -0.55, 0.15]], [0.25, [0.75, 0.75, 0.5]], [0.42, [0.1, -0.45, 0.9]], [0.55, [-0.15, -1.35, 1.1]], [1, [0.55, -0.55, 0.15]]];
+    ? [[0, [0.75, -0.35, 0.1]], [0.28, [1.7, -0.2, 0.2]], [0.42, [0.2, -0.15, 0.1]], [0.55, [-0.45, -0.3, 0]], [1, [0.75, -0.35, 0.1]]]
+    : [[0, [0.85, -0.55, 0.15]], [0.25, [1.2, 0.1, -0.5]], [0.42, [0.25, -0.8, -1.35]], [0.55, [0.02, -1.35, -1.45]], [1, [0.85, -0.55, 0.15]]]; // 手背轉到上面，刀刃橫著劃過去
+  // 揮的時候手肘抬起來，前臂才會跟著刀往前送
+  const E = curve([[0, KNIFE_ELBOW.right], [0.28, [0.36, -0.24, 0]], [0.42, [0.26, -0.2, 0.02]], [0.55, [0.24, -0.26, 0]], [1, KNIFE_ELBOW.right]], W);
+  const EL = curve([[0, KNIFE_ELBOW.left], [0.28, [0.02, -0.46, 0.12]], [0.42, [-0.14, -0.36, 0.02]], [1, KNIFE_ELBOW.left]], W);
   const act = v.raise?.act;
   const T = trickPose(id, act, v.raise?.b ?? 0, v.raise?.w ?? 0);
   const place = (q) => {
     const B = sway(v, 0, curve(path, W).map((n, i) => n + q.hand[i]));
-    const M = joint(B, 0, 0, 0, ...curve(turn, W).map((n, i) => n + q.hand[3 + i]));
+    const M = easeWrist(joint(B, 0, 0, 0, ...curve(turn, W).map((n, i) => n + q.hand[3 + i])), between('melee', 'loose', q.open), E);
     return { M, K: spun(M, q) };
   };
   const { M, K } = place(T);
@@ -676,7 +706,7 @@ export function drawViewMelee(out, id, v, swing = null, tint = 1) {
   const R = between('melee', 'loose', T.open);
   const HR = handFrame(M, [0, 0, 0], R);
   drawHand(out, HR, R, tint);
-  drawArm(out, HR.o, ELBOW.right, CAMERA.u, tint);
+  drawArm(out, HR.o, E, CAMERA.u, tint);
   if (v.toss) tossHand(out, v.toss, tint);
   else if (heavy) {
     const j = (v.raise ? joins(false, v.raise.a) : 1) * T.left;
@@ -692,7 +722,7 @@ export function drawViewMelee(out, id, v, swing = null, tint = 1) {
       L = mixHold(L, P, q);
     }
     drawHand(out, HL, L, tint);
-    drawArm(out, HL.o, ELBOW.left, CAMERA.u, tint);
+    drawArm(out, HL.o, EL, CAMERA.u, tint);
   }
   out.add(`melee.${id}`, K, tint);
   if (GLOW[id]) out.add(`melee.${GLOW[id]}`, K, tint * (0.4 + T.glow * 1.6));

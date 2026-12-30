@@ -244,7 +244,7 @@ export class Hud {
     this.text('mag', mag);
     this.set('dry', mag === '0', (q) => $('mag').classList.toggle('dry', q));
     this.text('all', spare);
-    this.text('loading', cw && p.reloadT > 0 ? '換彈中' : '');
+    this.text('loading', cw && p.reloadT > 0 ? (p.press ? '壓子彈中　R 停' : '換彈中') : '');
     this.set('ammoid', `${name}|${rarity}`, () => {
       $('ammoid').textContent = name;
       $('ammoid').style.color = rarity ? RARITY[rarity].color : '';

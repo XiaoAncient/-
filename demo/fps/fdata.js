@@ -203,12 +203,13 @@ export const RECOIL = {
 // 換彈的動作（時間、裝幾發都照原版）。沒寫的是換彈匣
 // shell：一發一發塞　drum：左輪，彈巢甩出來一顆一顆塞　hinge：折開槍管塞　string：拉弦上箭
 export const RELOAD = {
-  shell: ['shotgun_pump', 'shotgun_auto', 'shotgun_short', 'shotgun_police'], drum: ['pistol_revolver'], hinge: ['shotgun_double', 'sniper_single', 'launcher_40'], string: ['crossbow', 'bow_steel'],
+  shell: ['shotgun_pump', 'shotgun_auto', 'shotgun_short', 'shotgun_police'], drum: ['pistol_revolver'], hinge: ['shotgun_double', 'sniper_single', 'launcher_40'], string: ['crossbow', 'bow_steel'], belt: ['lmg_556'],
   cycle: ['shotgun_pump', 'shotgun_short', 'shotgun_police', 'sniper_bolt', 'sniper_mist', 'sniper_heavy', 'sniper_amr'], // 打一發要拉一次
 };
 
-// 壓子彈（背包裡把子彈拖到槍上）。整個動作的時間是原版的換彈時間。max：最多看到壓幾次；from、to：壓子彈佔整個動作的哪一段
-export const PRESS = { max: 5, from: 0.24, to: 0.66 };
+// 壓子彈（背包裡把子彈拖到槍上）：差幾發就一發一發壓幾次，壓一發槍裡才多一發。按 R 換彈還是原版的時間
+// each：每一種子彈壓一發幾秒（越大顆、彈簧越硬越久）；out、back：拔出彈匣舉到面前、裝回槍上，是原版換彈時間的幾倍；seat：這一發壓到幾成才算進去
+export const PRESS = { each: { '9mm': 0.6, 45: 0.62, 556: 0.68, 762: 0.72, 308: 0.78, '12g': 0.8 }, out: 0.4, back: 0.5, seat: 0.66 };
 
 // 拿槍出來的動作（幾秒）。只是動作：多久才能開槍照原版（換槍 0.35 秒、換刀 0.2 秒），急著開槍動作會快點做完
 export const DRAW = {
@@ -325,7 +326,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 2, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 3, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

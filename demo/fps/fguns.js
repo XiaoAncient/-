@@ -2,6 +2,7 @@
 // 手槍、狙擊槍是下載的模型（assets/fps/models.json），步槍、衝鋒槍、霰彈槍、狙擊鏡、手套自己做
 import { Geo, GUNTEX, ring, flatRing } from './fshape.js';
 import { copy } from './fplants.js';
+import { baseDetail, crossDetail, longDetail, pistolDetail, revolverDetail } from './fdetail.js';
 import { DRUM, GUNS, SPECS } from './fspec.js';
 
 const BLACK = [0.3, 0.3, 0.32];
@@ -97,6 +98,7 @@ function rifle() {
   p.bolt.set('gunmetal', [0.42, 0.42, 0.42]);
   p.bolt.box(0.018, 0.036, 0.05, 0.044, 0.045, 0.06, 0.003);
   p.bolt.tube([[0.047, 0.004], [0.049, 0.0055], [0.061, 0.0055], [0.063, 0.004]], 10, 0.046, 0.0405);
+  baseDetail(p, 'rifle');
   return p;
 }
 
@@ -122,6 +124,7 @@ function smg() {
   lips(p.mag, -0.0298, 0.125, 0.0105, 0.02);
   p.bolt.set('gunmetal', [0.5, 0.5, 0.5]);
   p.bolt.box(-0.042, 0.038, 0.165, -0.016, 0.047, 0.175, 0.003);
+  baseDetail(p, 'smg');
   return p;
 }
 
@@ -176,6 +179,7 @@ function shotgun() {
   p.pump.loft(list.map(([z, k]) => ring(0, 0.0, z, 0.0245 * k, 0.0245 * k, 2.8, 18)));
   p.pump.set('gunmetal', DARK);
   for (const s of [-1, 1]) p.pump.box(s * 0.016 - 0.0015, 0.004, 0.18, s * 0.016 + 0.0015, 0.012, 0.33, 0.0006);
+  baseDetail(p, 'shotgun');
   return p;
 }
 // 一發霰彈（z 往前；up：直立插在彈套裡）
@@ -504,6 +508,7 @@ function longGun(s, id) {
     g.box(-0.016, y - 0.012, s.bipod - 0.012, 0.016, y + 0.002, s.bipod + 0.012, 0.003);
     for (const q of [-1, 1]) bar(g, q * 0.018, y - 0.012, s.bipod, s.bipod + 0.2, 0.005, 8); // 收起來往前
   }
+  longDetail(p, s);
   return p;
 }
 // 彈匣上緣：開口、兩邊的爪子（平常藏在槍裡，拔出來壓子彈才看得到）
@@ -569,6 +574,7 @@ function pistolGun(s) {
   m.set('gunmetal', DARK);
   m.extrude([[-0.011 - L * 0.13, -L + 0.002], [-0.055 - L * 0.13, -L + 0.004], [-0.057 - L * 0.13, -L - 0.007], [-0.011 - L * 0.13, -L - 0.009]], -s.w * 0.85, s.w * 0.85, 0.002);
   lips(m, 0.0042, -0.029, s.w * 0.72, 0.0125);
+  pistolDetail(p, s);
   return p;
 }
 
@@ -598,6 +604,7 @@ function revolver(s) {
     d.set('gunmetal', [0.03, 0.03, 0.03]).tube([[-0.0156, 0.0062], [-0.0148, 0.0062]], 10, DRUM[i][0], DRUM[i][1]); // 空的洞；裝了子彈的由 fmodel.js 另外畫
     d.set('gunmetal', [0.12, 0.12, 0.12]).box(Math.cos(a + 0.52) * 0.0205 - 0.002, 0.026 + Math.sin(a + 0.52) * 0.0205, 0.005, Math.cos(a + 0.52) * 0.0205 + 0.002, 0.03 + Math.sin(a + 0.52) * 0.0205, 0.048, 0.001);
   }
+  revolverDetail(p, s);
   return p;
 }
 
@@ -627,6 +634,7 @@ function crossbow(s) {
   // 弦（單位長度，fmodel.js 照拉多開去擺）：從弓尖到中間
   p.string.set('cloth', [0.7, 0.68, 0.6]).tube([[0, 0.0016], [1, 0.0016]], 6, 0, 0);
   arrow(p.arrow, 0.042, 0.06, z + 0.09, s.steel);
+  crossDetail(p, s);
   return p;
 }
 function arrow(g, y, z0, z1, steel) {

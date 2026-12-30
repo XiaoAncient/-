@@ -1,18 +1,21 @@
 // 敵人身體每一節的模型（純計算）。關節的位置和長度見 fbody.js；站著時頭的中心、身體的高度要對得上 fdata.js 的 BODY
+import { headDetail, limbDetail, torsoDetail } from './fdetail.js';
+import { mercKit, scavHat, scavLimbs, scavTorso } from './fscav.js';
 import { Geo, ring, flatRing } from './fshape.js';
 import { fist } from './fguns.js';
 import { PLAYER_COLORS, colorOf } from '../../src/data/players.js';
 
 // 衣服、褲子、背心、帽子的樣子。臂章：敵人都是紅的，遠遠就看得出來
-const OUTFITS = [
-  { coat: ['camo', [1.05, 1.05, 1]], pants: ['camo', [0.95, 0.95, 0.9]], vest: [0.5, 0.46, 0.33], head: 'helmet', hat: [0.62, 0.6, 0.42], hair: [0.13, 0.1, 0.08] },
-  { coat: ['camo2', [1.05, 1, 0.95]], pants: ['cloth', [0.5, 0.45, 0.34]], vest: [0.3, 0.31, 0.24], head: 'beanie', hat: [0.24, 0.25, 0.23], hair: [0.2, 0.13, 0.08] },
-  { coat: ['cloth', [0.4, 0.42, 0.3]], pants: ['camo2', [0.9, 0.9, 0.85]], vest: [0.23, 0.23, 0.23], head: 'helmet', hat: [0.36, 0.38, 0.28], hair: [0.1, 0.09, 0.08] },
-  { coat: ['camo', [0.82, 0.86, 0.85]], pants: ['cloth', [0.27, 0.28, 0.27]], vest: [0.52, 0.44, 0.3], head: 'boonie', hat: [0.55, 0.52, 0.38], hair: [0.24, 0.17, 0.11] },
-  { coat: ['cloth', [0.33, 0.31, 0.27]], pants: ['camo', [0.9, 0.9, 0.85]], vest: [0.36, 0.38, 0.26], head: 'beanie', hat: [0.36, 0.22, 0.16], hair: [0.16, 0.12, 0.09] },
+export const OUTFITS = [
+  // 拾荒者：原版是棕色的舊便服（src/render/sprites.js 的 PAL.npc），不是軍人
+  { poor: true, band: [1.05, 0.12, 0.09], seed: 11, coat: ['cloth', [0.5, 0.35, 0.25]], pants: ['cloth', [0.4, 0.38, 0.35]], shirt: [0.72, 0.66, 0.54], scarf: [0.44, 0.3, 0.22], bag: [0.9, 0.8, 0.62], wrap: [0.6, 0.54, 0.42], patch: [[0.38, 0.42, 0.46], [0.7, 0.58, 0.36], [0.34, 0.26, 0.2]], beard: 0.03, head: 'holey', hat: [0.4, 0.36, 0.33], hair: [0.3, 0.26, 0.23] },
+  { poor: true, band: [1.05, 0.12, 0.09], seed: 23, coat: ['cloth', [0.4, 0.34, 0.27]], pants: ['cloth', [0.44, 0.33, 0.24]], shirt: [0.6, 0.56, 0.48], scarf: [0.5, 0.42, 0.28], bag: [0.74, 0.68, 0.56], wrap: [0.52, 0.46, 0.38], patch: [[0.62, 0.4, 0.26], [0.36, 0.4, 0.34], [0.6, 0.54, 0.42]], beard: 0.1, head: 'messy', hat: [0.4, 0.36, 0.33], hair: [0.42, 0.39, 0.36] },
+  { poor: true, band: [1.05, 0.12, 0.09], seed: 37, coat: ['cloth', [0.36, 0.25, 0.19]], pants: ['cloth', [0.36, 0.36, 0.38]], shirt: [0.56, 0.5, 0.42], scarf: [0.36, 0.34, 0.3], bag: [0.84, 0.72, 0.54], wrap: [0.56, 0.5, 0.4], patch: [[0.58, 0.48, 0.32], [0.44, 0.3, 0.24], [0.4, 0.42, 0.44]], beard: 0.045, plate: true, head: 'hoodie', hat: [0.4, 0.36, 0.33], hair: [0.2, 0.16, 0.13] },
+  { poor: true, band: [1.05, 0.12, 0.09], seed: 53, coat: ['cloth', [0.53, 0.36, 0.22]], pants: ['cloth', [0.37, 0.31, 0.26]], shirt: [0.64, 0.6, 0.52], scarf: [0.4, 0.4, 0.36], bag: [0.78, 0.7, 0.56], wrap: [0.48, 0.42, 0.34], patch: [[0.42, 0.34, 0.28], [0.52, 0.5, 0.42], [0.72, 0.56, 0.34]], beard: 0.06, head: 'flaps', hat: [0.34, 0.25, 0.18], fur: [0.95, 0.82, 0.62], hair: [0.36, 0.25, 0.17] },
+  { poor: true, band: [1.05, 0.12, 0.09], seed: 71, coat: ['cloth', [0.44, 0.3, 0.22]], pants: ['cloth', [0.42, 0.4, 0.33]], shirt: [0.68, 0.62, 0.5], scarf: [0.62, 0.53, 0.38], bag: [0.7, 0.64, 0.5], wrap: [0.6, 0.52, 0.4], patch: [[0.36, 0.38, 0.42], [0.6, 0.44, 0.28], [0.56, 0.52, 0.44]], beard: 0, plate: true, head: 'wrap', hat: [0.54, 0.44, 0.32], hair: [0.2, 0.15, 0.12] },
   // 下面照原版的配色（src/render/sprites.js 的 PAL）
-  { coat: ['cloth', [0.3, 0.34, 0.27]], pants: ['cloth', [0.21, 0.24, 0.19]], vest: [0.13, 0.14, 0.12], head: 'helmet', hat: [0.17, 0.18, 0.15], hair: [0.1, 0.1, 0.1] }, // 傭兵：深色戰術服、頭套
-  { coat: ['cloth', [0.27, 0.3, 0.25]], pants: ['cloth', [0.19, 0.2, 0.17]], vest: [0.16, 0.16, 0.14], head: 'beanie', hat: [0.1, 0.1, 0.1], hair: [0.1, 0.1, 0.1] },
+  { coat: ['cloth', [0.3, 0.34, 0.27]], pants: ['cloth', [0.21, 0.24, 0.19]], vest: [0.13, 0.14, 0.12], head: 'helmet', hat: [0.17, 0.18, 0.15], hair: [0.1, 0.1, 0.1], elite: true }, // 傭兵：深色戰術服、頭套
+  { coat: ['cloth', [0.27, 0.3, 0.25]], pants: ['cloth', [0.19, 0.2, 0.17]], vest: [0.16, 0.16, 0.14], head: 'beanie', hat: [0.1, 0.1, 0.1], hair: [0.1, 0.1, 0.1], elite: true },
   { coat: ['cloth', [0.52, 0.1, 0.11]], pants: ['cloth', [0.4, 0.075, 0.085]], vest: [0.2, 0.1, 0.075], head: 'mask', hat: [0.38, 0.07, 0.08], hair: [0.1, 0.1, 0.1], robe: true, noBand: true }, // 祠主：暗紅色的袍子、白色面具
   { coat: ['cloth', [0.42, 0.5, 0.27]], pants: ['cloth', [0.32, 0.38, 0.2]], vest: [0.22, 0.26, 0.15], head: 'hood', hat: [0.44, 0.52, 0.28], hair: [0.1, 0.1, 0.1], ghillie: true, noBand: true }, // 狙擊手：偽裝服、草綠色的兜帽
   // 皮膚的貼圖偏橘：乘上這幾個數字才是原版的灰綠色 #7f8f6c、灰白色 #a9aea8
@@ -33,7 +36,7 @@ export const outfitOf = (e) => {
   return list[e.id % list.length];
 };
 // 頭上有沒有會飛掉的帽子
-export const hasHat = (e) => !['dead', 'mask', 'hood', 'hair'].includes(OUTFITS[outfitOf(e)].head);
+export const hasHat = (e) => !['dead', 'mask', 'hood', 'hair', 'messy', 'hoodie'].includes(OUTFITS[outfitOf(e)].head);
 export const BAND = [1.5, 0.1, 0.07];
 
 const wave = (t, a, b) => 1 + 0.03 * Math.sin(t * a) + 0.022 * Math.sin(t * b + 1);
@@ -116,6 +119,7 @@ function rags(g, n, area, seed = 3) {
 }
 
 function torso(o, back) {
+  if (o.poor) return scavTorso(o, back);
   if (o.torn || o.bare) return bareTorso(o);
   const g = new Geo(6000);
   g.M = { o: [0, 0, 0], r: [1.02, 0, 0], u: [0, 1.085, 0], f: [0, 0, 1] };
@@ -216,7 +220,7 @@ function head(o) {
   const face = [[-0.13, 0.034, 0.045, 0.03], [-0.112, 0.056, 0.07, 0.026], [-0.075, 0.074, 0.088, 0.016], [-0.03, 0.084, 0.1, 0.008], [0.03, 0.087, 0.104, 0.0], [0.08, 0.082, 0.1, -0.006], [0.12, 0.058, 0.074, -0.01], [0.138, 0.02, 0.028, -0.01]];
   if (o.head === 'mask' || o.head === 'hood') return hooded(o);
   const dead = o.head === 'dead';
-  const mask = !dead && o.head !== 'boonie' && o.head !== 'hair';
+  const mask = !dead && !o.poor && o.head !== 'boonie' && o.head !== 'hair';
   const skin = o.skin ?? [1.05, 1, 0.98];
   g.set('skin', skin);
   g.loft(face.map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.25, 18)));
@@ -261,12 +265,13 @@ function head(o) {
     g.loft([[-0.17, 0.062, 0.062, -0.012], [-0.135, 0.058, 0.066, 0.006], [-0.115, 0.064, 0.08, 0.02], [-0.075, 0.08, 0.097, 0.016], [-0.04, 0.0875, 0.107, 0.011], [-0.022, 0.0885, 0.111, 0.007], [-0.018, 0.086, 0.104, 0.007]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.2, 18)), { cap: false });
   } else {
     // 鬍子
-    g.set('cloth', o.head === 'hair' ? o.hair : [0.2, 0.14, 0.1]);
+    g.set('cloth', o.head === 'hair' || o.poor ? o.hair : [0.2, 0.14, 0.1]);
     g.loft([[-0.135, 0.035, 0.05, 0.03], [-0.115, 0.061, 0.077, 0.027], [-0.078, 0.078, 0.094, 0.0165], [-0.056, 0.083, 0.1, 0.012]].map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.2, 16)));
     g.set('skin', [0.8, 0.52, 0.48]);
     g.box(-0.02, -0.075, 0.1, 0.02, -0.066, 0.114, 0.003);
   }
   if (o.head === 'hair') return [g, new Geo(1)];
+  if (o.poor) return scavHat(g, o);
   const face0 = g;
   g = new Geo(4000);
   if (o.head === 'helmet') {
@@ -337,7 +342,7 @@ export function buildOutfit(i) {
   limb(shin, 0.03, -0.31, [[0, 0.066, 0.074, 0.002], [0.3, 0.069, 0.081, -0.008], [0.8, 0.057, 0.064, -0.006], [1, 0.06, 0.066, -0.004]], { folds: 25 });
   shin.set('polymer', [0.2, 0.2, 0.19]); // 護膝
   if (o.vest && !o.robe) shin.loft([[0.05, 0.028, 0.012], [0.035, 0.05, 0.03], [-0.03, 0.054, 0.036], [-0.075, 0.042, 0.026], [-0.09, 0.02, 0.01]].map(([y, a, b]) => flatRing(0, y, 0.056, a, b, 2.6, 14)));
-  shin.set(o.bare ? 'skin' : 'leather', o.bare ? o.skin.map((c) => c * 0.9) : [0.34, 0.27, 0.2]); // 靴子（霧中人光腳）
+  shin.set(o.bare ? 'skin' : 'leather', o.bare ? o.skin.map((c) => c * 0.9) : o.poor ? [0.42, 0.31, 0.22] : [0.34, 0.27, 0.2]); // 靴子（霧中人光腳）
   limb(shin, -0.255, -0.36, [[0, 0.054, 0.062, -0.002], [0.4, 0.05, 0.056, -0.004], [1, 0.049, 0.062, 0]], { n: 14 });
   shin.loft([[-0.088, 0.028, 0.03], [-0.078, 0.041, 0.045], [-0.02, 0.043, 0.052], [0.045, 0.045, 0.042], [0.1, 0.048, 0.033], [0.135, 0.04, 0.027], [0.15, 0.022, 0.016]].map(([z, a, b]) => ring(0, -0.382 + b, z, a, b, 2.6, 14)));
   shin.set('leather', [0.12, 0.11, 0.1]);
@@ -364,8 +369,8 @@ export function buildOutfit(i) {
   // 握槍的手（手腕在原點，手往 +z）、放鬆的手
   const hand = new Geo(6000);
   hand.M = { o: [0, 0, 0.055], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] };
-  fist(hand, 0.018, false, [0.3, 0.28, 0.25], [0.2, 0.19, 0.18]);
-  const bare = o.skin && !o.vest ? ['skin', o.skin] : null;
+  fist(hand, 0.018, false, ...(o.poor ? [[0.5, 0.36, 0.28], [0.4, 0.33, 0.25]] : [[0.3, 0.28, 0.25], [0.2, 0.19, 0.18]])); // 拾荒者沒有手套
+  const bare = o.poor ? ['skin', [0.85, 0.76, 0.72]] : o.skin && !o.vest ? ['skin', o.skin] : null;
   const open = new Geo(3000).set(...(bare ?? ['leather', [0.24, 0.23, 0.21]]));
   open.loft([[0, 0.03, 0.02], [0.03, 0.041, 0.018], [0.07, 0.043, 0.015], [0.09, 0.038, 0.012]].map(([z, a, b]) => ring(0, 0, z, a, b, 2.5, 12)));
   open.set(...(bare ?? ['cloth', [0.3, 0.28, 0.25]]));
@@ -376,7 +381,13 @@ export function buildOutfit(i) {
     for (let k = 0; k < 4; k++) open.loft([[0.15, 0.009, -0.012], [0.21, 0.006, -0.02], [0.27, 0.001, -0.045]].map(([z, r, y]) => ring((k - 1.5) * 0.025 * (1 + (z - 0.08)), y, z, r * 0.6, r, 2, 6)));
   }
   const [face, hat] = head(o);
-  return { torso: torso(o, i % 2 === 0), head: face, hat, thigh, shin, upper, lower, hand, open };
+  const body = torso(o, i % 2 === 0);
+  if (!o.poor) torsoDetail(body, o, i % 2 === 0);
+  headDetail(face, hat, o);
+  limbDetail({ thigh, shin, upper, lower }, o);
+  if (o.poor) scavLimbs({ thigh, shin, upper, lower }, o);
+  if (o.elite) mercKit({ upper, lower }, face, o);
+  return { torso: body, head: face, hat, thigh, shin, upper, lower, hand, open };
 }
 
 // 血肉。斷口：半徑 1 的一圈爛肉，中間有骨頭，往 +z；碎塊、碎骨：大概半徑 1

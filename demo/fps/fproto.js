@@ -85,7 +85,7 @@ export function cleanBody(v) {
   const on = (i) => (v[1] & (1 << i)) !== 0;
   const out = {
     id: v[0], prone: on(0), down: on(1), hot: on(2), lamp: on(3), crouching: on(4), reloadEmpty: on(5),
-    leanOff: num(v[2], -1, 1), hop: num(v[3], 0, 4), reloadT: num(v[4], 0, 30), reloadDur: num(v[5], 0.1, 30, 1), heed: num(v[6], 0, 1),
+    leanOff: num(v[2], -1, 1), hop: num(v[3], 0, 4), reloadT: num(v[4], 0, 200), reloadDur: num(v[5], 0.1, 200, 1), heed: num(v[6], 0, 1),
   };
   if (v.length > 7) {
     const d = Array.isArray(v[8]) ? v[8] : [];
@@ -134,6 +134,7 @@ const S = {
   step: { id: 'id', x: 'pos', y: 'pos', how: 'how', r: 'r', beast: 'foe', floor: 'tile', bush: 'b' },
   door: { id: 'id', x: 'pos', y: 'pos' },
   reload: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', n: 'shells', dur: 'dur', empty: 'b', press: 'b' },
+  round: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', back: 'b' },
   fly: { by: 'id', gun: 'gun!', x: 'pos', y: 'pos', z: 'z', d: 'dir', speed: 'speed', left: 'left', tier: 'tier', cal: 'text', quiet: 'b' },
 };
 export const EVENT_TYPES = Object.keys(S);
@@ -168,7 +169,7 @@ function field(kind, v, size) {
     case 'death': return DEATHS.includes(v) ? v : 'back';
     case 'parts': return (Array.isArray(v) ? v.slice(0, 4) : []).filter((g) => PARTS.includes(g) && g !== 'torso');
     case 'shells': return Number.isInteger(v) ? num(v, 1, 200) : 1;
-    case 'dur': return num(v, 0.1, 30, 1);
+    case 'dur': return num(v, 0.1, 200, 1);
     case 'speed': return num(v, 10, 2000, 300);
     case 'left': return num(v, 0, 400);
     case 'tier': return Number.isInteger(v) ? num(v, 0, 4) : 0;

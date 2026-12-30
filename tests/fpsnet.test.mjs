@@ -10,6 +10,7 @@ import { JUMP, NET, TUNE } from '../demo/fps/fdata.js';
 import { applyMapChanges, createMirror } from '../src/net/client.js';
 import { GAME_VERSION } from '../src/config.js';
 import { DOWNED } from '../src/sim/combat.js';
+import { WEAPONS } from '../src/data/items.js';
 import { addItem, makeItem } from '../src/sim/inventory.js';
 
 const CODE = '123456';
@@ -322,6 +323,14 @@ test('第一人稱連線：搜箱子、換彈、換槍、開關門都是房主�
   const load = a.out.filter((v) => v.type === 'reload' && v.me);
   assert.ok(load.length === 1 && load[0].press === true && a.m.w.player.press === true);
   assert.ok(gun.mag > 1);
+  const rounds = a.out.filter((v) => v.type === 'round' && !v.back);
+  assert.ok(rounds.length >= 2 && rounds.every((v) => v.me && v.gun === gun.id), `聽到壓 ${rounds.length} 發`);
+  assert.ok(Math.abs(rounds.length + 1 - a.m.w.player.weapons[a.p.slot].mag) <= 1, '壓幾發，自己畫面上的槍就多幾發');
+  // 壓到一半按 R：兩邊都停
+  run(host, [a], 200, (f, i) => ({ reload: i === 5 }));
+  assert.ok(gun.mag < WEAPONS[gun.id].mag && a.p.reloadT <= 0 && a.m.w.player.reloadT <= 0);
+  assert.equal(a.m.w.player.weapons[a.p.slot].mag, gun.mag);
+  assert.equal(a.out.filter((v) => v.type === 'round' && v.back).length, 1);
 });
 
 test('第一人稱連線：跳起來、翻越和單人一樣，隊友也看得到你離地', () => {
