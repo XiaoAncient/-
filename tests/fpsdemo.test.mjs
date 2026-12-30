@@ -594,6 +594,14 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
   try {
     fs.writeFileSync(path.join(out, 'package.json'), '{"type":"module"}');
     const list = await build(out);
+    // 網頁一版最多 512 個檔案（一次傳 256 個）：聲音合成幾個大檔，切開之後每一個都和原本的一樣，一個都不少
+    assert.ok(list.length <= 256, `${list.length} 個檔案`);
+    const { PACK } = await import(pathToFileURL(path.join(out, 'demo/fps/fpack.js')));
+    assert.deepEqual(PACK.flatMap((q) => q.items.map((i) => i[0])).sort(), [...soundFiles()].sort());
+    for (const q of PACK) {
+      const all = fs.readFileSync(path.join(out, `assets/fps-audio/${q.file}.mp3`));
+      for (const [n, from, size] of q.items) assert.ok(all.subarray(from, from + size).equals(fs.readFileSync(new URL(`../assets/fps-audio/${n}.mp3`, import.meta.url))), n);
+    }
     // 其他模式的程式、同事的資料不能放到網頁上
     for (const f of list) {
       const { size } = fs.statSync(path.join(out, f));

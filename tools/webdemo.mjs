@@ -28,6 +28,21 @@ const CUT = {
 // 註解不放上網頁（程式碼照舊）
 const plain = (text) => text.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm, '').replace(/\n{2,}/g, '\n');
 
+// 網頁一版最多放 512 個檔案，聲音就有四百多個：照順序（常用的在前面）合成一個個 1 MB 左右的檔，faudio.js 照 fpack.js 的位置切開
+const PACK_SIZE = 1e6;
+export function packSounds() {
+  const packs = [];
+  for (const n of soundFiles()) {
+    const data = fs.readFileSync(path.join(ROOT, `assets/fps-audio/${n}.mp3`));
+    let p = packs.at(-1);
+    if (!p || p.size + data.length > PACK_SIZE) packs.push((p = { file: `pack_${packs.length}`, size: 0, items: [], parts: [] }));
+    p.items.push([n, p.size, data.length]);
+    p.parts.push(data);
+    p.size += data.length;
+  }
+  return packs;
+}
+
 export async function collect() {
   const files = new Map(); // 路徑 → 內容
   const names = new Map(); // 換成空的模組 → 別人要用的名字
@@ -57,11 +72,14 @@ export async function collect() {
     }).join(''));
   }
   for (const f of ['demo/fps.css', 'demo/fps/bag.css']) files.set(f, fs.readFileSync(path.join(ROOT, f), 'utf8'));
+  const packs = packSounds();
+  files.set('demo/fps/fpack.js', `${HEAD}export const PACK = ${JSON.stringify(packs.map(({ file, items }) => ({ file, items })))};\n`);
+  for (const p of packs) files.set(`assets/fps-audio/${p.file}.mp3`, Buffer.concat(p.parts));
   // 首頁放在最上層
   files.set('index.html', fs.readFileSync(path.join(ROOT, 'demo/fps.html'), 'utf8').replace(/(href|src)="fps(\.css|\/)/g, '$1="demo/fps$2'));
   return {
     files,
-    copy: [...soundFiles().map((f) => `assets/fps-audio/${f}.mp3`), ...sharedFiles().map((f) => `assets/sfx/${f}`), ...artFiles().map((f) => `assets/fps/${f}`), 'assets/fonts/Cubic_11.woff2', 'assets/fonts/OFL.txt'],
+    copy: [...sharedFiles().map((f) => `assets/sfx/${f}`), ...artFiles().map((f) => `assets/fps/${f}`), 'assets/fonts/Cubic_11.woff2', 'assets/fonts/OFL.txt'],
   };
 }
 

@@ -8,6 +8,7 @@ import { linesOf, lineText } from '../../src/data/voices.js';
 import { ENEMIES } from '../../src/data/enemies.js';
 import { RELOAD, SAY } from './fdata.js';
 import { GUNS } from './fspec.js';
+import { PACK } from './fpack.js';
 
 const DIR = '../../assets/fps-audio/';
 export const SPEED = 343; // 聲音一秒幾公尺
@@ -143,14 +144,17 @@ export class Sfx {
   // 一打開網頁就先下載（還不用解碼），按開始的時候就有聲音
   async fetchAll() {
     // 先下載常用的：身上的槍、敵人的槍和說話，其他的後面慢慢載
-    const list = [...soundFiles(), ...Object.keys(SHARED)];
+    const list = PACK ? [...PACK, ...Object.keys(SHARED)] : [...soundFiles(), ...Object.keys(SHARED)];
     const next = async () => {
       for (let n; (n = list.shift()); ) {
         try {
-          const r = await fetch(new URL(SHARED[n] ? `../../assets/sfx/${n}.${SHARED[n]}` : `${DIR}${n}.mp3`, import.meta.url));
+          const r = await fetch(new URL(SHARED[n] ? `../../assets/sfx/${n}.${SHARED[n]}` : `${DIR}${n.file ?? n}.mp3`, import.meta.url));
           if (!r.ok) continue; // 少一個聲音不影響玩
-          this.raw[n] = await r.arrayBuffer();
-          if (this.ctx) this.decode(n);
+          const data = await r.arrayBuffer();
+          for (const [name, from, size] of n.items ?? [[n, 0, data.byteLength]]) {
+            this.raw[name] = data.slice(from, from + size);
+            if (this.ctx) this.decode(name);
+          }
         } catch {
           // 載不到就沒有這個聲音
         }
