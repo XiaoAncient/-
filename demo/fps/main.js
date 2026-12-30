@@ -9,7 +9,7 @@
 //   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?swing=0.4（停在揮刀的一半）?toss=0.3（停在丟東西的一半）
 import { DEATHS, springTo } from './fbody.js';
 import { sightOf } from './fmodel.js';
-import { Hands, raiseKind } from './fhold.js';
+import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
 import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
 import { createWorld, createSafe, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
@@ -846,9 +846,10 @@ function frame(now) {
   const step1 = playing ? dt : 0;
   if (AUTO && !q.has('live')) hands.pose(item); // 截圖：不做拿出來的動作
   const { shown, down } = hands.swap(item, step1);
-  let raise = hands.raise(step1, p.aiming || p.reloadT > 0 || p.fireCd > 0 || (buttons & 1) !== 0);
+  let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0));
+  if (hands.cut) sfx.unraise();
   if (raise?.start) sfx.raise(shown, raise);
-  if (q.has('raise')) raise = { kind: raiseKind(shown), a: num('raise', 0.5), b: num('check', 0), w: 1 };
+  if (q.has('raise')) raise = { kind: raiseKind(shown), act: raiseAct(shown), a: num('raise', 0.5), b: num('check', 0), w: 1 };
   const same = shown?.it === item?.it;
   const fix = { reload: q.has('reload') ? num('reload', 0.5) : undefined, empty: q.has('empty'), cycle: q.has('cycle') ? num('cycle', 0.5) : undefined };
   const act = hands.of(p, same ? item : null, step1, playing ? Math.max(0, DT - acc) : 0, fix);
@@ -935,4 +936,4 @@ if (AUTO) {
   if (q.has('tab')) shop.tab = q.get('tab');
   if (q.has('deploy')) askDeploy();
 } else openSave();
-if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, view, sfx, ambience, marks, numbers, hud, q, inv, shop, store, get profile() { return profile; } }; // 測試用
+if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, view, sfx, ambience, marks, numbers, hud, hands, q, inv, shop, store, get profile() { return profile; } }; // 測試用

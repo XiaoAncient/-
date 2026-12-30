@@ -86,7 +86,7 @@ export async function collect() {
   files.set('index.html', fs.readFileSync(path.join(ROOT, 'demo/fps.html'), 'utf8').replace(/(href|src)="fps(\.css|\/)/g, '$1="demo/fps$2'));
   return {
     files,
-    copy: [...musicFiles().map((f) => `assets/music/${f}`), ...sharedFiles().map((f) => `assets/sfx/${f}`), ...[...artFiles(), ...uiFiles].map((f) => `assets/fps/${f}`)],
+    copy: [...[...musicFiles(), ...sharedFiles()].map((f) => `assets/fps-audio/shared/${f}`), ...[...artFiles(), ...uiFiles].map((f) => `assets/fps/${f}`)],
   };
 }
 

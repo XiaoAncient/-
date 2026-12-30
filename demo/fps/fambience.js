@@ -2,9 +2,9 @@
 import { AMBIENT, LOW } from './fdata.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
-// 配樂和原版同一首（assets/music/，都是 CC0）
+// 配樂和原版同一首（assets/music/，都是 CC0），轉成 mp3 放在 assets/fps-audio/shared/：網頁版別的格式外面的人會打不開
 const TRACKS = { title: 'title', safe: 'safehouse', forest: 'forest', combat: 'combat' };
-export const musicFiles = () => Object.values(TRACKS).map((n) => `${n}.ogg`);
+export const musicFiles = () => Object.values(TRACKS).map((n) => `${n}.mp3`);
 
 // 現在該放哪一首。on：正在玩（不是在開始、結算的畫面）
 export const trackOf = ({ on, home, combat }) => (!on ? 'title' : home ? 'safe' : combat ? 'combat' : 'forest');
@@ -180,7 +180,7 @@ export class Ambience {
     // 用低一點的取樣率解，記憶體少三分之一（和原版一樣）
     return (this.tunes[name] ??= (async () => {
       try {
-        const r = await fetch(new URL(`../../assets/music/${TRACKS[name]}.ogg`, import.meta.url));
+        const r = await fetch(new URL(`../../assets/fps-audio/shared/${TRACKS[name]}.mp3`, import.meta.url));
         if (!r.ok) return null;
         return await new OfflineAudioContext(1, 1, Math.min(32000, this.sfx.ctx.sampleRate)).decodeAudioData(await r.arrayBuffer());
       } catch {

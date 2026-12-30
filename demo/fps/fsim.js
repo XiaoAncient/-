@@ -87,7 +87,7 @@ function dressUp(w, seed, tune, at, roof = findRoofs(w.map)) {
   Object.assign(p, {
     pitch: 0, prone: false, stanceT: 0, lean: 0, leanOff: 0, pleanOff: 0, leanDrop: 0, eye: BODY.stand.eye, peye: BODY.stand.eye, eyeV: 0,
     hop: 0, phop: 0, hopV: 0, vault: null, lamp: true, // 離地多高、翻到哪裡；燈開著嗎
-    cycle: 0, switchT: 0, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
+    cycle: 0, switchT: 0, fired: null, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
     kick: 0, kickV: 0, kickYaw: 0, kickYawV: 0, push: 0, pushV: 0, kickW: 15, rise: [0, 0], turn: [0, 0], // 後座力：會彈回來的（kick）、不會回來的（rise → turn，由畫面加到看的方向）
   });
   collect(w);
@@ -275,7 +275,8 @@ function stepPlayer(w, p, c) {
   const held = heldKey(p);
   if (held !== p.held) {
     p.held = held;
-    p.switchT = GUNPLAY.switchTime;
+    p.switchT = p.fireCd; // 多久才能用照原版（src/sim/combat.js 的 switchWeapon：槍 0.35 秒、刀 0.2 秒）
+    p.fired = null;
     p.cycle = 0;
     w.out.push({ type: 'switch' });
   }
@@ -681,6 +682,7 @@ function fired(w, v, e, me) {
   if (me) {
     const def = weaponStats(e.gun);
     e.cycle = handCycled(v.weapon) ? e.fireCd * 0.72 : 0;
+    e.fired = e.gun?.uid ?? null; // 上一發是哪一把打的
     addKick(w, e, def, v.weapon);
     w.shots++;
   } else e.shotN++;

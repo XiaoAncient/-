@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, isStub } from '../tools/webdemo.mjs';
 import { MouseFilter, edgeOf, lockMouse } from '../demo/fps/fmouse.js';
 import { Watch, bearing, marks } from '../demo/fps/fwatch.js';
+import { musicFiles } from '../demo/fps/fambience.js';
 import { REC, Sfx, hearing, sharedFiles, soundFiles, tail, voiceFile } from '../demo/fps/faudio.js';
 import { HOLDS, buildHand, drawHand } from '../demo/fps/fhand.js';
 import { INK, LOOK, SHADERS } from '../demo/fps/fshader.js';
@@ -608,7 +609,8 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
       for (const [n, from, size] of q.items) assert.ok(all.subarray(from, from + size).equals(fs.readFileSync(new URL(`../assets/fps-audio/${n}.mp3`, import.meta.url))), n);
     }
     // 四首配樂都有帶
-    for (const n of ['title', 'safehouse', 'forest', 'combat']) assert.ok(list.includes(`assets/music/${n}.ogg`), n);
+    for (const n of ['title', 'safehouse', 'forest', 'combat']) assert.ok(list.includes(`assets/fps-audio/shared/${n}.mp3`), n);
+    assert.deepEqual(list.filter((f) => /\.(ogg|m4a|flac|avif)$/.test(f)), [], '這些格式分享給外面的人會打不開');
     // 其他模式的程式、同事的資料不能放到網頁上
     for (const f of list) {
       const { size } = fs.statSync(path.join(out, f));
@@ -1184,7 +1186,6 @@ test('第一人稱：蹲下、站起來、探頭、換槍都是慢慢加速、�
   }
   assert.ok(p.eye < 0.4);
   assert.ok(p.was && 'aim' in p.was && 'kick' in p.was);
-  assert.ok(GUNPLAY.switchTime > 0.3 && GUNPLAY.switchTime < 0.6);
 });
 
 test('第一人稱：瀏覽器送來的假移動量不會讓視角亂跳，真的甩很快還是轉得動', () => {
@@ -1360,11 +1361,12 @@ test('第一人稱：聲音檔都在、沒有多的、出處有寫；越遠越�
   const dir = new URL('../assets/fps-audio/', import.meta.url);
   const list = soundFiles().map((f) => `${f}.mp3`);
   assert.equal(new Set(list).size, list.length);
-  assert.deepEqual(fs.readdirSync(dir).sort(), [...list].sort());
+  assert.deepEqual(fs.readdirSync(dir).sort(), [...list, 'shared'].sort());
+  assert.deepEqual(fs.readdirSync(new URL('shared/', dir)).sort(), [...sharedFiles(), ...musicFiles()].sort());
   for (const f of list) assert.ok(fs.statSync(new URL(f, dir)).size > 400, f);
   assert.match(fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8'), /assets\/fps-audio\//);
   for (const g of RAID_GUNS) assert.ok(REC[g] || ['bow', 'launcher'].includes(WEAPONS[g].type), g);
-  for (const f of sharedFiles()) assert.ok(fs.existsSync(new URL(`../assets/sfx/${f}`, import.meta.url)), f);
+  for (const f of sharedFiles()) assert.ok(fs.existsSync(new URL(`../assets/fps-audio/shared/${f}`, import.meta.url)), f);
   const [a, b, wall] = [hearing(5, 190, false), hearing(80, 190, false), hearing(5, 190, true)];
   assert.ok(a.vol > b.vol * 2 && a.lp > b.lp * 2 && b.wet > a.wet);
   assert.ok(Math.abs(b.delay - 80 / 343) < 1e-9);

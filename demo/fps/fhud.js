@@ -83,6 +83,14 @@ export function toastOf(e, w) {
 // 生命掉到哪裡了：0 還好、1 低於一半、2 低於 1/4（和原版一樣）
 export const lowOf = (p) => (p.dead ? 0 : p.hp / p.maxHp < LOW.quarter ? 2 : p.hp / p.maxHp < LOW.half ? 1 : 0);
 
+// 右下角的子彈：槍裡幾發、身上還有幾發同一種的
+export function ammoLine(p, cw) {
+  if (!cw) return { mag: '', spare: '', name: '', rarity: '' };
+  const { ammoId, mag } = cw.inst;
+  const n = p.infiniteAmmo ? '∞' : p.inv.reduce((k, it) => k + (it.id === ammoId ? it.n : 0), 0);
+  return { mag: String(mag), spare: `/ ${n}`, name: ITEMS[ammoId]?.name ?? '', rarity: ITEMS[ammoId]?.rarity ?? '' };
+}
+
 export class Hud {
   constructor() {
     this.last = {};
@@ -219,10 +227,16 @@ export class Hud {
       $('gun').textContent = id ? ITEMS[id].name : '空手';
       $('gun').style.color = id ? RARITY[ITEMS[id].rarity].color : '';
     });
-    this.text('mag', cw ? (p.reloadT > 0 ? '換彈' : String(cw.inst.mag)) : '');
-    this.text('all', cw ? `/ ${cw.def.mag}` : '');
-    const spare = cw ? p.inv.reduce((n, it) => n + (it.id === cw.inst.ammoId ? it.n : 0), 0) : 0;
-    this.text('ammoid', cw ? `${ITEMS[cw.inst.ammoId]?.name ?? ''}　背包裡 ${spare}` : '');
+    // 槍裡幾發 / 身上還有幾發「現在裝的這一種」（和原版一樣）
+    const { mag, spare, name, rarity } = ammoLine(p, cw);
+    this.text('mag', mag);
+    this.set('dry', mag === '0', (q) => $('mag').classList.toggle('dry', q));
+    this.text('all', spare);
+    this.text('loading', cw && p.reloadT > 0 ? '換彈中' : '');
+    this.set('ammoid', `${name}|${rarity}`, () => {
+      $('ammoid').textContent = name;
+      $('ammoid').style.color = rarity ? RARITY[rarity].color : '';
+    });
     this.set('slots', [p.weapons[0]?.id, p.weapons[1]?.id, p.melee?.id, p.slot].join(), () => {
       $('slots').replaceChildren(...[p.weapons[0], p.weapons[1], p.melee].map((it, i) => make('i', `${i === p.slot ? 'on' : ''}${it ? '' : ' none'}`, `${i + 1} ${it ? ITEMS[it.id].name : ['主武器', '副武器', '近戰'][i]}`)));
     });

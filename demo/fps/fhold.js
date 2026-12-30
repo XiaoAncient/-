@@ -1,6 +1,7 @@
 // 手上的動作做到哪裡：換彈、塞子彈、拉槍機、滑套、拿槍出來。只看遊戲的狀態算時間，樣子在 fmodel.js（純計算，不碰畫面）
 import { RELOAD, DRAW } from './fdata.js';
 import { bowHolds, feedStep } from './fmodel.js';
+import { shapeOf } from './fspec.js';
 import { gunOf, handCycled, shellFed } from './fsim.js';
 import { WEAPONS } from '../../src/data/items.js';
 
@@ -8,8 +9,17 @@ import { WEAPONS } from '../../src/data/items.js';
 export const byOne = (id) => shellFed(id) || [...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(id);
 const NOTHING = { reload: null, feed: null, cycle: null, slide: 0 };
 
-// 從哪裡拿出來：手槍從腿上的槍套、長槍從背後、重的近戰從背後往上舉
-export const raiseKind = (item) => (item?.kind !== 'gun' ? (item?.id === 'melee_axe' || item?.id === 'melee_wrench' ? 'heavy' : 'blade') : WEAPONS[item.id].type === 'pistol' ? 'pistol' : 'long');
+// 從哪裡拿出來、拿起來之後做什麼：每一把槍不一樣（fdata.js 的 DRAW.guns）；重的近戰從背後往上舉
+const drawOf = (id) => DRAW.guns[shapeOf(id)];
+export const raiseKind = (item) => (item?.kind !== 'gun' ? (item?.id === 'melee_axe' || item?.id === 'melee_wrench' ? 'heavy' : 'blade') : drawOf(item.id)[0]);
+// 沒子彈的手槍滑套本來就停在後面，拉不動：改成拍一下彈匣
+export const raiseAct = (item) => {
+  if (item?.kind !== 'gun') return null;
+  const act = drawOf(item.id)[1];
+  return act.startsWith('press') && !(item.it?.mag > 0) ? 'tap' : act;
+};
+// 急著要用這把槍了嗎：拿出來的動作快點做完。換槍本來就有一段不能開槍的時間（fireCd），那不算急
+export const inHurry = (p, fire) => Boolean(p.aiming || p.reloadT > 0 || p.swing || fire);
 
 export class Hands {
   constructor() {
@@ -54,14 +64,15 @@ export class Hands {
       else reload = this.undo;
     }
     const since = 60 / rpm - p.fireCd - left; // 上一發之後過了幾秒
-    let cycle = handCycled(id) && p.fireCd > 0 ? Math.max(0, since / (60 / rpm)) : null;
+    const shot = p.fired === cw.inst.uid && p.fireCd > 0; // 換槍之後的等待不是開槍，不要拉槍機
+    let cycle = handCycled(id) && shot ? Math.max(0, since / (60 / rpm)) : null;
     if (fix.reload !== undefined) {
       if (one) Object.assign(this.shells, { k: 1, u: fix.reload, first: false, on: true, n: 0, base: cw.inst.mag, of: cw.inst });
       else reload = { u: fix.reload, empty: fix.empty };
     }
     if (fix.cycle !== undefined) cycle = fix.cycle;
     // 滑套：開槍的時候往後一下；手槍打光了就停在後面
-    const slide = cycle !== null || one ? 0 : type === 'pistol' && cw.inst.mag <= 0 ? 1.28 : p.fireCd > 0 ? Math.max(0, 1 - since / 0.06) : 0;
+    const slide = cycle !== null || one ? 0 : type === 'pistol' && cw.inst.mag <= 0 ? 1.28 : shot ? Math.max(0, 1 - since / 0.06) : 0;
     return { reload, feed: { ...this.shells, lead: lead / per }, cycle, slide, loaded: cw.inst.mag > 0, rounds };
   }
 
@@ -82,21 +93,23 @@ export class Hands {
   }
 
   // 拿東西出來的動作做到哪裡。hurry：要開槍、瞄準、換彈了，快點拿好
-  // 回傳 null（拿好了）或 { kind, a 拿起來 0～1, b 拉一下槍機 0～1, w 拉槍機的動作剩幾成（急著做別的事就收掉）, start 剛開始, wait 幾秒後拉槍機 }
+  // 回傳 null（拿好了）或 { kind 從哪裡拿, act 檢查什麼, a 拿起來 0～1, b 檢查做到哪裡 0～1, w 檢查的動作剩幾成（急著做別的事就收掉）, start 剛開始, wait 幾秒後開始檢查, len 檢查幾秒 }
   raise(dt, hurry) {
     const uid = this.shown?.it?.uid ?? null;
     let d = this.draw;
+    this.cut = false; // 這一格剛開始急著做別的事：還沒放的聲音不要放
     if (uid !== (d?.uid ?? null)) {
       if (uid === null) return (this.draw = null);
-      const { id, it, kind } = this.shown;
-      const gun = kind === 'gun';
-      const check = gun && !this.seen.has(uid) && it.mag > 0 && !DRAW.noCheck.includes(id); // 這一局第一次拿：拉一下槍機，看有沒有上膛
+      const { id, kind } = this.shown;
+      const act = raiseAct(this.shown);
+      const len = act ? DRAW.act[act] * (this.seen.has(uid) ? DRAW.again : 1) : 0;
       this.seen.add(uid);
-      const T = DRAW.time[gun ? WEAPONS[id].type : 'melee'];
-      d = this.draw = { uid, t: 0, T, check, w: 1, kind: raiseKind(this.shown) };
-      return { kind: d.kind, a: 0, b: 0, w: 1, start: true, wait: check ? T * DRAW.join + DRAW.check * 0.5 : 0 };
+      const T = DRAW.time[kind === 'gun' ? WEAPONS[id].type : 'melee'];
+      d = this.draw = { uid, t: 0, T, act, len, check: Boolean(act), w: 1, kind: raiseKind(this.shown) };
+      return { kind: d.kind, act, a: 0, b: 0, w: 1, start: true, wait: act ? T * DRAW.join : 0, len };
     }
     if (!d || d.done) return null;
+    if (hurry && !d.hurry) d.hurry = this.cut = true;
     if (d.t < d.T) {
       if (hurry) d.check = d.t > d.T * DRAW.join && d.check;
       d.t = Math.min(hurry ? d.T : Infinity, d.t + dt * (hurry ? DRAW.hurry : 1));
@@ -104,12 +117,12 @@ export class Hands {
       d.t += dt;
       if (hurry) d.w -= dt / DRAW.drop;
     }
-    const b = d.check ? Math.max(0, (d.t - d.T * DRAW.join) / DRAW.check) : 0;
+    const b = d.check ? Math.max(0, (d.t - d.T * DRAW.join) / d.len) : 0;
     if (d.t >= d.T && (!d.check || b >= 1 || d.w <= 0)) {
       d.done = true;
       return null;
     }
-    return { kind: d.kind, a: Math.min(1, d.t / d.T), b: Math.min(1, b), w: Math.max(0, d.w), start: false };
+    return { kind: d.kind, act: d.act, a: Math.min(1, d.t / d.T), b: Math.min(1, b), w: Math.max(0, d.w), start: false };
   }
 
   // 直接拿好，不做動作（截圖用）

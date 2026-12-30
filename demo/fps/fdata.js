@@ -172,7 +172,6 @@ export const GUNPLAY = {
   foeSide: 0.77, foeUp: 0.2,
   zoom: { pistol: 1.25, smg: 1.3, shotgun: 1.2, rifle: 1.5, lmg: 1.4, sniper: 4, bow: 1.6, launcher: 1.2, scope: 4, dot: 1.6 }, // scope、dot：裝了狙擊鏡、紅點瞄準器
   aimTime: 0.18,
-  switchTime: 0.42, // 換槍：前四成放下舊的、後六成拿起新的
 };
 
 // 後座力：照真的槍算。子彈的衝量 ÷ 槍的重量 ＝ 槍往後的速度，再乘上這種槍「往上翻」的程度
@@ -208,16 +207,30 @@ export const RELOAD = {
   cycle: ['shotgun_pump', 'shotgun_short', 'shotgun_police', 'sniper_bolt', 'sniper_mist', 'sniper_heavy', 'sniper_amr'], // 打一發要拉一次
 };
 
-// 拿槍出來的動作（幾秒）。只是動作：多久才能開槍還是照 GUNPLAY.switchTime
+// 拿槍出來的動作（幾秒）。只是動作：多久才能開槍照原版（換槍 0.35 秒、換刀 0.2 秒），急著開槍動作會快點做完
 export const DRAW = {
   away: 0.17, // 舊的放下去
   time: { pistol: 0.45, smg: 0.58, rifle: 0.64, lmg: 0.78, shotgun: 0.64, sniper: 0.72, bow: 0.64, launcher: 0.68, melee: 0.42 }, // 新的拿起來
-  check: 0.62, // 這一局第一次拿這把：再拉一下槍機，看有沒有上膛
-  join: 0.86, // 拿起來做到幾成，左手開始去拉槍機
+  // 拿起來之後檢查一下槍：每一種動作多久
+  act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, twist: 0.8, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72 },
+  again: 0.82, // 這一局不是第一次拿這把：檢查的動作快一點
+  join: 0.86, // 拿起來做到幾成，左手開始去做檢查
   hurry: 4, // 急著開槍、瞄準、換彈：拿起來快幾倍
-  drop: 0.12, // 急著做別的事：拉槍機的動作幾秒內收掉
-  noCheck: ['pistol_revolver', 'shotgun_double', 'shotgun_auto', 'shotgun_drum', 'shotgun_foreman', 'sniper_single', 'launcher_40', 'crossbow', 'bow_steel'], // 沒有槍機可以拉的、拉了會掉子彈的
+  drop: 0.12, // 急著做別的事：檢查的動作幾秒內收掉
   hand: { pistol: [0.42, 0.8], other: [0.3, 0.7] }, // 左手什麼時候從畫面外伸過來、扶好
+  // 每一把：[從哪裡拿, 拿起來之後做什麼]，每一把都不一樣
+  // 從哪裡（樣子在 fmodel.js 的 RAISE）：hip 腿上的槍套、chest 胸前、under 腋下、sling 掛在身前、back 背後、port 槍口朝上抱在胸前、haul 很重，慢慢抬起來
+  // 做什麼（fmodel.js 的 checkPose）：press 拉開滑套看一眼（press2：舊了會卡，拉兩次）、bolt 拉槍機（bolt2 拉兩次）、slap 拉住再拍下去、pump 推拉護木、turn 開栓看一眼、
+  //   tap 拍一下彈匣底、twist 轉緊滅音器、cover 壓一下機槍的上蓋、drum 甩出彈巢看一眼、break 折開看一眼、string 按一下弦上的箭
+  guns: {
+    pistol_service: ['hip', 'press'], pistol_old: ['hip', 'press2'], pistol_45: ['chest', 'press'], pistol_auto: ['hip', 'tap'], pistol_silenced: ['chest', 'twist'], pistol_revolver: ['hip', 'drum'],
+    smg_compact: ['under', 'slap'], smg_worn: ['under', 'bolt2'], smg_45: ['sling', 'tap'], smg_silenced: ['under', 'twist'], smg_rapid: ['sling', 'slap'], smg_sup556: ['sling', 'twist'],
+    rifle_ar: ['back', 'bolt'], rifle_556: ['sling', 'bolt'], rifle_mil: ['port', 'tap'], rifle_battle: ['back', 'slap'], rifle_silenced: ['back', 'twist'], rifle_carbine: ['port', 'slap'], rifle_marksman: ['port', 'bolt'], rifle_dmr: ['back', 'tap'],
+    lmg_556: ['haul', 'cover'],
+    shotgun_pump: ['back', 'pump'], shotgun_police: ['port', 'pump'], shotgun_short: ['under', 'pump'], shotgun_auto: ['under', 'bolt'], shotgun_foreman: ['haul', 'tap'], shotgun_drum: ['haul', 'bolt'], shotgun_double: ['sling', 'break'],
+    sniper_bolt: ['back', 'turn'], sniper_mist: ['port', 'turn'], sniper_single: ['back', 'break'], sniper_heavy: ['haul', 'turn'], sniper_amr: ['haul', 'slap'],
+    crossbow: ['under', 'string'], bow_steel: ['back', 'string'], launcher_40: ['haul', 'break'],
+  },
 };
 
 // 自己開槍的煙：每一發固定幾團（不看畫面更新率），往兩邊、往上散開，不要擋住準星

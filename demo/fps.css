@@ -84,8 +84,11 @@ html, body { height: 100%; overflow: hidden; background: #0c0f10; color: #f0e8d0
 #ammo { right: 28px; bottom: 24px; text-align: right; }
 #ammo span { display: block; font-size: 12px; color: #ffffffb0; letter-spacing: 1px; }
 #ammo strong { font: 900 38px/1.05 var(--num); }
-#ammo em { font: 500 20px/1 var(--num); color: #ffffff90; margin-left: 6px; }
-#ammo #ammoid { color: #ffffff80; }
+#ammo em { font: 700 24px/1 var(--num); color: #ffffffc8; margin-left: 8px; }
+#rounds { display: flex; justify-content: flex-end; align-items: baseline; }
+#mag.dry { color: #ff6a4f; }
+#ammo #loading { margin-right: 10px; color: #ffd45f; }
+#ammo #loading:empty { display: none; }
 #bombs { font-size: 12px; color: #ffffffb0; margin-top: 4px; }
 #slots { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
 #slots i { font-style: normal; font-size: 11px; color: #ffffff80; border-bottom: 3px solid #0006; padding: 0 3px 1px; }

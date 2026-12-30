@@ -36,9 +36,9 @@ const MECH = {
 const MINE = { pistol: 'ppq', smg: 'm45', rifle: 'ak', lmg: 'ak', sniper: 'mosin', shotgun: 'mossberg', launcher: 'mossberg', bow: 'sks' };
 const FOES = { pistol: 'bersa', smg: 'm45', shotgun: 'mossberg' }; // 敵人的，沒寫的是 sks
 const foeMech = (gun) => FOES[WEAPONS[gun]?.type] ?? 'sks';
-// 原版的聲音（assets/sfx/）：開箱子、背包、蟲鳴
-const SHARED = { inv_bag_open: 'ogg', inv_cabinet: 'ogg', inv_click: 'ogg', inv_close: 'ogg', inv_corpse: 'ogg', inv_crate: 'ogg', inv_latch: 'ogg', inv_pile: 'ogg', ui_ok: 'ogg', ui_err: 'ogg', amb_crickets: 'mp3' };
-export const sharedFiles = () => Object.entries(SHARED).map(([n, e]) => `${n}.${e}`);
+// 原版的聲音（assets/sfx/，轉成 mp3 放在 assets/fps-audio/shared/：網頁版只認得 mp3，別的格式外面的人會打不開）：開箱子、背包、蟲鳴
+const SHARED = ['inv_bag_open', 'inv_cabinet', 'inv_click', 'inv_close', 'inv_corpse', 'inv_crate', 'inv_latch', 'inv_pile', 'ui_ok', 'ui_err', 'amb_crickets'];
+export const sharedFiles = () => SHARED.map((n) => `${n}.mp3`);
 const INV_OPEN = {
   bag: ['inv_bag_open', 0.55, 1], crate: ['inv_crate', 0.4, 1.05], cabinet: ['inv_cabinet', 0.4, 1.1], medbox: ['inv_latch', 0.35, 1.1], gunbox: ['inv_latch', 0.4, 0.92],
   stashbox: ['inv_crate', 0.35, 0.9], safe: ['inv_click', 0.4, 0.8], stash: ['inv_corpse', 0.45, 0.95], corpse: ['inv_corpse', 0.5, 1], pile: ['inv_pile', 0.45, 1],
@@ -161,11 +161,11 @@ export class Sfx {
   // 一打開網頁就先下載（還不用解碼），按開始的時候就有聲音
   async fetchAll() {
     // 先下載常用的：身上的槍、敵人的槍和說話，其他的後面慢慢載
-    const list = PACK ? [...PACK, ...Object.keys(SHARED)] : [...soundFiles(), ...Object.keys(SHARED)];
+    const list = [...(PACK ?? soundFiles()), ...SHARED];
     const next = async () => {
       for (let n; (n = list.shift()); ) {
         try {
-          const r = await fetch(new URL(SHARED[n] ? `../../assets/sfx/${n}.${SHARED[n]}` : `${DIR}${n.file ?? n}.mp3`, import.meta.url));
+          const r = await fetch(new URL(`${DIR}${SHARED.includes(n) ? 'shared/' : ''}${n.file ?? n}.mp3`, import.meta.url));
           if (!r.ok) continue; // 少一個聲音不影響玩
           const data = await r.arrayBuffer();
           for (const [name, from, size] of n.items ?? [[n, 0, data.byteLength]]) {
@@ -530,6 +530,7 @@ export class Sfx {
 
   // 換彈換到一半不換了：還沒響的不要響
   hush() {
+    this.unraise();
     for (const s of this.busy.splice(0)) if (s.when > this.ctx.currentTime) this.fade(s, 0.005);
   }
 
@@ -882,32 +883,49 @@ export class Sfx {
     this.tone(f, f * rnd(1.15, 1.4), rnd(0.12, 0.2), vol, { ...o, type: 'sawtooth', rise: 0.04, when: 0.05 });
   }
 
-  // 把槍拿出來（對著手上的動作，fhold.js 的 raise）：衣服、槍套或背帶的聲音，第一次拿再拉一下槍機
-  raise(item, { kind, wait }) {
+  // 把槍拿出來（對著手上的動作，fhold.js 的 raise、fmodel.js 的 checkPose）：衣服、槍套或背帶的聲音，再來是檢查槍的聲音
+  raise(item, { kind, act, wait, len }) {
     if (!this.ctx) return;
     this.hush();
+    this.drawn = [];
     const T = item.kind === 'gun' ? DRAW.time[WEAPONS[item.id].type] : DRAW.time.melee;
     const put = (name, vol, when, rate = 1) => {
       const s = this.file(name, { vol, wet: 0.04, when, rate, hit: true });
-      if (s) this.busy.push(s);
+      if (s) this.drawn.push(s);
     };
-    put(`cloth_${this.take('cloth', 2)}`, kind === 'long' ? 0.36 : 0.26, T * 0.15, kind === 'long' ? 0.88 : 1.1);
+    const cloth = (vol, when, rate) => put(`cloth_${this.take('cloth', 2)}`, vol, when, rate);
+    const slow = ['back', 'port', 'haul'].includes(kind);
+    cloth(slow ? 0.36 : 0.26, T * 0.15, kind === 'haul' ? 0.76 : slow ? 0.88 : 1.1);
     if (item.kind !== 'gun') {
       if (kind === 'blade') this.noise(0.14, 0.05, 5200, { type: 'bandpass', q: 3, rise: 0.04, when: T * 0.25 }); // 刀出鞘
       return;
     }
-    put(`cloth_${this.take('cloth', 2)}`, 0.2, T * 0.78, 1.25); // 左手扶上去
-    if (!wait) return;
-    const g = MINE[WEAPONS[item.id].type];
-    const U = DRAW.check; // wait：拉槍機的動作做到一半的時候
-    if (WEAPONS[item.id].type === 'shotgun') {
-      put('m_m12_open', 0.26, wait + U * 0.08);
-      put('m_m12_close', 0.3, wait + U * 0.24);
-    } else if (g === 'mosin') for (const [m, t] of [['up', -0.14], ['back', 0.04], ['fwd', 0.22], ['down', 0.32]]) put(`m_mosin_${m}`, 0.3, wait + U * t);
-    else if (g === 'ak') {
-      put('m_ak_pull', 0.3, wait + U * 0.06);
-      put('m_ak_rel', 0.32, wait + U * 0.22);
-    } else put(`m_${g}_${g === 'ppq' ? 'pull' : 'rack'}`, 0.32, wait + U * 0.2);
+    cloth(0.2, T * 0.78, 1.25); // 左手扶上去
+    const { type } = WEAPONS[item.id];
+    const g = MINE[type];
+    const at = (u) => wait + len * u; // 動作做到幾成的時候
+    const pull = (u, vol = 0.32, rate = 1) => (g === 'ak' ? put('m_ak_pull', vol, at(u - 0.12), rate) : put(`m_${g === 'mosin' || g === 'mossberg' ? 'm45' : g}_${g === 'ppq' ? 'pull' : 'rack'}`, vol, at(u - 0.04), rate));
+    const shut = (u, vol = 0.34, rate = 1) => put('m_ak_rel', vol, at(u), rate);
+    const parts = {
+      press: () => pull(0.52),
+      press2: () => (pull(0.36, 0.28, 0.92), pull(0.62, 0.34)),
+      bolt: () => (pull(0.56), g === 'ak' && shut(0.72)),
+      bolt2: () => (pull(0.32, 0.28, 0.94), pull(0.62, 0.34)),
+      slap: () => (pull(0.36, 0.32, 0.95), shut(0.68, 0.42)),
+      pump: () => (put('m_m12_open', 0.26, at(0.3)), put('m_m12_close', 0.3, at(0.5))),
+      turn: () => [['up', 0.26], ['back', 0.42], ['fwd', 0.64], ['down', 0.76]].forEach(([m, u]) => put(`m_mosin_${m}`, 0.3, at(u))),
+      tap: () => (put(`m_${g}_in`, 0.34, at(0.4), g === 'ak' ? 0.94 : 1.06), cloth(0.14, at(0.44), 1.4)),
+      twist: () => [0.32, 0.4, 0.56, 0.64].forEach((u, i) => this.noise(0.06, 0.09, 2600 + i * 260, { type: 'bandpass', q: 5, rise: 0.012, when: at(u) })),
+      cover: () => put('m_ak_in', 0.4, at(0.42), 0.78),
+      drum: () => (put('m_ppq_drop', 0.24, at(0.2), 1.25), put('m_ak_rel', 0.34, at(0.71), 1.3)),
+      break: () => (put('m_m12_open', 0.26, at(0.14), 0.86), put('m_m12_close', 0.38, at(0.68), 0.84)),
+      string: () => (cloth(0.12, at(0.4), 1.5), put('m_ppq_drop', 0.14, at(0.56), 1.5)),
+    };
+    parts[act]?.();
+  }
+  // 拿到一半急著開槍、換彈：檢查的動作不做了，聲音也收掉
+  unraise() {
+    for (const s of (this.drawn ?? []).splice(0)) if (s.when > this.ctx.currentTime) this.fade(s, 0.005);
   }
 
   // 狗吠、霧屍低吼、霧中人尖叫、發電機

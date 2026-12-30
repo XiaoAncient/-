@@ -20,7 +20,7 @@ test('第一人稱配樂：標題、安全屋、林場、交戰各一首，檔�
   assert.equal(trackOf({ on: true, home: true, combat: true }), 'safe');
   assert.equal(trackOf({ on: true, home: false, combat: false }), 'forest');
   assert.equal(trackOf({ on: true, home: false, combat: true }), 'combat');
-  for (const f of musicFiles()) assert.ok(fs.existsSync(new URL(`../assets/music/${f}`, import.meta.url)), f);
+  for (const f of musicFiles()) assert.ok(fs.existsSync(new URL(`../assets/fps-audio/shared/${f}`, import.meta.url)), f);
   assert.equal(musicFiles().length, 4);
 });
 

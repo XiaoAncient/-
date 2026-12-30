@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Hands, byOne, raiseKind } from '../demo/fps/fhold.js';
+import { Hands, byOne, inHurry, raiseAct, raiseKind } from '../demo/fps/fhold.js';
 import { Parts, drawViewGun, drawViewMelee } from '../demo/fps/fmodel.js';
 import { attGeo, buildGun, loadGeo } from '../demo/fps/fguns.js';
 import { createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
@@ -10,6 +10,7 @@ import { DRAW, DT, STEP, RIPPLE } from '../demo/fps/fdata.js';
 import { footfall, soundFiles } from '../demo/fps/faudio.js';
 import { inSight, placeOf, rippleOf } from '../demo/fps/fripple.js';
 import { clickOf, helpOf, tipText } from '../demo/fps/fbag.js';
+import { ammoLine } from '../demo/fps/fhud.js';
 import { ITEMS, WEAPONS } from '../src/data/items.js';
 import { F } from '../src/sim/tiles.js';
 import { newProfile } from '../src/sim/profile.js';
@@ -112,7 +113,7 @@ test('第一人稱：獵弩、穿甲鋼弩裝箭時，箭從手拿到之後才�
 
 // ---------- 拿槍出來 ----------
 
-test('第一人稱：換武器先放下去再拿新的，第一次拿會拉一下槍機，第二次不會，全程沒有跳一下', () => {
+test('第一人稱：換武器先放下去再拿新的，每次都會檢查一下槍，第二次快一點，全程沒有跳一下', () => {
   const w = room;
   const h = new Hands();
   const gun = (id) => ({ kind: 'gun', id, it: { ...makeItem(w, id), mag: 5 } });
@@ -143,11 +144,11 @@ test('第一人稱：換武器先放下去再拿新的，第一次拿會拉一�
   const two = go(b);
   assert.deepEqual(two.starts.map(([id]) => id), ['pistol_old'], '放下去的那把不會再拿一次');
   const again = go(a);
-  assert.equal(again.starts[0][1], 0, '第二次拿就不拉了');
-  assert.ok(again.t < one.t);
+  assert.ok(again.starts[0][1] > 0, '第二次拿一樣會做');
+  assert.ok(again.t - DRAW.away < one.t); // again 多了放下舊的那一段
   h.reset();
   assert.ok(go(a, true).t < one.t * 0.6, '急著開槍：快點拿好');
-  assert.equal(raiseKind(b), 'pistol');
+  assert.equal(raiseKind(b), 'hip');
   assert.equal(raiseKind({ kind: 'melee', id: 'melee_axe' }), 'heavy');
   for (const id of RAID_GUNS) assert.ok(DRAW.time[WEAPONS[id].type] > 0.2, id);
 });
@@ -155,7 +156,7 @@ test('第一人稱：換武器先放下去再拿新的，第一次拿會拉一�
 test('第一人稱：每一把槍、每一把近戰武器都拿得出來，拿好之後和平常的位置一樣', () => {
   const at = (id, melee, raise) => {
     const out = new Parts();
-    const v = { ...BASE, raise, loaded: true, slide: 0, reload: null, feed: null, cycle: null };
+    const v = { ...BASE, raise, loaded: true, rounds: 2, slide: 0, reload: null, feed: null, cycle: null };
     if (melee) drawViewMelee(out, id, v);
     else drawViewGun(out, id, v);
     for (const [n, M] of out.list) assert.ok([...M.o, ...M.r, ...M.u, ...M.f].every(Number.isFinite), `${id} ${n}`);
@@ -165,14 +166,102 @@ test('第一人稱：每一把槍、每一把近戰武器都拿得出來，拿�
   assert.ok(melee.length > 3);
   for (const [id, m] of [...RAID_GUNS.map((k) => [k, false]), ...melee.map((k) => [k, true])]) {
     const kind = raiseKind({ kind: m ? 'melee' : 'gun', id });
-    const far = at(id, m, { kind, a: 0, b: 0, w: 1 });
+    const act = m ? null : raiseAct({ kind: 'gun', id, it: { mag: 5 } });
+    const far = at(id, m, { kind, act, a: 0, b: 0, w: 1 });
     const rest = at(id, m, null);
-    at(id, m, { kind, a: 0.5, b: 0, w: 1 });
-    at(id, m, { kind, a: 1, b: 0.5, w: 1 });
-    const end = at(id, m, { kind, a: 1, b: 1, w: 1 });
+    at(id, m, { kind, act, a: 0.5, b: 0, w: 1 });
+    at(id, m, { kind, act, a: 1, b: 0.5, w: 1 });
+    const end = at(id, m, { kind, act, a: 1, b: 1, w: 1 });
     assert.ok(Math.hypot(...far.map((v, i) => v - rest[i])) > 0.1, `${id} 從別的地方拿出來`);
     assert.ok(Math.hypot(...end.map((v, i) => v - rest[i])) < 0.004, `${id} 拿好了要在原位`);
   }
+});
+
+test('第一人稱：每一把槍都有自己的拿出來動作，沒有兩把一樣，手和槍都有動', () => {
+  const all = RAID_GUNS.map((id) => DRAW.guns[id]?.join());
+  assert.ok(all.every(Boolean), RAID_GUNS.filter((id) => !DRAW.guns[id]).join());
+  assert.equal(new Set(all).size, RAID_GUNS.length, all.filter((k, i) => all.indexOf(k) !== i).join('；'));
+  for (const id of RAID_GUNS) {
+    const [kind, act] = DRAW.guns[id];
+    assert.ok(DRAW.act[act] > 0.4, `${id} ${act}`);
+    const frame = (b) => {
+      const out = new Parts();
+      drawViewGun(out, id, { ...BASE, raise: { kind, act, a: 1, b, w: 1 }, loaded: true, rounds: 2, slide: 0, reload: null, feed: null, cycle: null });
+      const m = {};
+      out.list.forEach(([n, M]) => (m[`${n}#${Object.keys(m).filter((k) => k.startsWith(`${n}#`)).length}`] = M));
+      return m;
+    };
+    const rest = frame(0);
+    const far = (m) => Math.max(...Object.keys(rest).filter((k) => /palm|gun\./.test(k)).map((k) => (m[k] ? Math.hypot(...m[k].o.map((v, i) => v - rest[k].o[i])) : 0)));
+    let old = rest;
+    let most = 0;
+    const steps = Math.round(DRAW.act[act] * 60);
+    for (let i = 1; i <= steps; i++) {
+      const m = frame(i / steps);
+      most = Math.max(most, far(m));
+      for (const k in m) if (old[k] && /palm|gun\.|arrow/.test(k)) {
+        const d = Math.hypot(...m[k].o.map((v, j) => v - old[k].o[j]));
+        assert.ok(d < 0.085, `${id} ${act} 第 ${i} 格 ${k} 跳了 ${d.toFixed(3)}`);
+      }
+      old = m;
+    }
+    assert.ok(most > 0.05, `${id} ${act} 幾乎沒有動（${most.toFixed(3)}）`);
+    assert.ok(far(old) < 0.004, `${id} ${act} 做完要回到原位`);
+  }
+});
+
+test('第一人稱：真的按鍵換槍，動作會從頭做到完；換槍的等待時間和原版一樣，急著開槍才會快轉', () => {
+  const w = createWorld(7331);
+  w.enemies = [];
+  w.entities = [w.player];
+  const p = w.player;
+  const rate = (id) => {
+    p.weapons = [makeItem(w, 'smg_compact'), Object.assign(makeItem(w, id), { mag: 2 })];
+    p.slot = 0;
+    const h = new Hands();
+    for (let i = 0; i < 60; i++) step(w, emptyCmd());
+    const item = () => ({ kind: 'gun', id: p.gun.id, it: p.gun });
+    h.pose(item());
+    step(w, { ...emptyCmd(), slot: 1 });
+    assert.equal(p.gun.id, id);
+    assert.ok(Math.abs(p.switchT - 0.35) < 0.02, `${p.switchT}`);
+    let t = 0;
+    let most = 0;
+    for (; t < 4; t += DT) {
+      step(w, emptyCmd());
+      h.swap(item(), DT);
+      const q = h.raise(DT, inHurry(p, false));
+      most = Math.max(most, q?.b ?? 0);
+      const o = h.of(p, item(), DT, 0);
+      assert.ok(o.cycle === null && (o.slide === 0 || p.gun.mag <= 0), `${id} 沒開槍，不會自己拉槍機`);
+      if (!q && h.draw?.done && h.shown.id === id) break;
+    }
+    return { t, most };
+  };
+  for (const id of RAID_GUNS.filter((k) => k !== 'smg_compact')) {
+    const { t, most } = rate(id);
+    const need = DRAW.time[WEAPONS[id].type] * DRAW.join + DRAW.act[DRAW.guns[id][1]];
+    assert.ok(t >= need, `${id} 只做了 ${t.toFixed(2)} 秒，應該要 ${need.toFixed(2)} 秒`);
+    assert.ok(most > 0.9, `${id} 檢查槍的動作只做到 ${most.toFixed(2)}`);
+  }
+  step(w, { ...emptyCmd(), slot: 2 });
+  if (p.slot === 2) assert.ok(p.switchT < 0.22);
+  assert.ok(inHurry({ aiming: true }) && inHurry({}, true) && !inHurry({ fireCd: 0.35 }, false));
+});
+
+test('第一人稱：右下角的子彈是「槍裡幾發 / 身上還有幾發同一種」，和原版一樣，換彈的時候數字還在', () => {
+  const w = createWorld(7331);
+  const p = w.player;
+  const it = Object.assign(makeItem(w, 'pistol_old'), { mag: 6 });
+  p.weapons = [it, null];
+  p.slot = 0;
+  p.inv = [makeItem(w, 'ammo_9mm', 40), makeItem(w, 'ammo_9mm', 13), makeItem(w, 'ammo_556', 30)];
+  p.reloadT = 1;
+  it.ammoId = 'ammo_9mm';
+  const line = ammoLine(p, { inst: it, def: WEAPONS.pistol_old });
+  assert.deepEqual([line.mag, line.spare, line.name], ['6', '/ 53', ITEMS.ammo_9mm.name]);
+  assert.equal(ammoLine({ ...p, infiniteAmmo: true }, { inst: it }).spare, '/ ∞');
+  assert.equal(ammoLine(p, null).mag, '');
 });
 
 // ---------- 腳步聲 ----------
