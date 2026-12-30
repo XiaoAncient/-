@@ -4,6 +4,7 @@ import { SOLIDS } from './fdata.js';
 import { B, SOLID, isStructure } from '../../src/sim/tiles.js';
 import { hash2 } from '../../src/sim/rng.js';
 import { isBarrier } from '../../src/sim/cover.js';
+import { BELT, TABLETOP, beltEnds, isBelt, machineParts, wreckKind } from './fmine.js';
 
 const TURN = Math.PI / 2;
 const oob = (map, x, y) => x < 0 || y < 0 || x >= map.w || y >= map.h;
@@ -50,7 +51,7 @@ export function wreckAt(map, x, y) {
   let H = 1;
   while (on(x + W, y)) W++;
   while (on(x, y + H)) H++;
-  return { x, y, W, H, ew: W >= H, flip: hash2(x, y, 46) < 0.5 };
+  return { x, y, W, H, ew: W >= H, flip: hash2(x, y, 46) < 0.5, kind: wreckKind(map, x, y, W, H) };
 }
 // 廂型車的側面（t：車尾 0～車頭 1）：車身、車頂到哪裡、離地多高
 export const VAN = { gap: 0.32, belt: 1.12, top: 1.88, nose: 0.9, edge: 0.06, end: 0.03 };
@@ -103,6 +104,16 @@ function build(map, x, y, id) {
     const q = (b) => (bagsTurned(map, x, y) ? [0.5 - b, 0, 0.5 + b, 1] : [0, 0.5 - b, 1, 0.5 + b]);
     return [rect(x, y, 0, 0.78, q(0.47)), rect(x, y, 0.78, 0.94, q(0.22))];
   }
+  if (id === B.FENCE && isBelt(map, x, y)) {
+    // 輸送帶：和柵欄一樣，子彈、視線都過得去，只擋走路
+    const [L, R] = beltEnds(map, x, y);
+    return [rect(x, y, 0, BELT.top, [L ? 0 : 0.06, BELT.edge, R ? 1 : 0.94, 1 - BELT.edge], false, false)];
+  }
+  if (id === B.COUNTER && !map.home) {
+    // 食堂的桌子（安全屋的是商人的櫃台）
+    const [z0, z1] = TABLETOP;
+    return [rect(x, y, z0, z1, [0, 0.06, 1, 0.94]), rect(x, y, 0, z0, [0.08, 0.1, 0.92, 0.9], false, false)];
+  }
   if (id === B.FENCE) {
     // 木條和柱子。照原版：子彈、視線都過得去，只擋走路
     const { L, R, U, D } = fenceLinks(map, x, y);
@@ -113,6 +124,7 @@ function build(map, x, y, id) {
   }
   if (id === B.WRECK) {
     const c = wreckAt(map, x, y);
+    if (c.kind !== 'van') return machineParts(c).map((p) => ({ bullet: true, sight: true, ...p }));
     const len = c.ew ? c.W : c.H;
     const wid = c.ew ? c.H : c.W;
     const V = VAN;

@@ -62,11 +62,18 @@ export const BODY = {
 
 // 不是人的敵人：身體的樣子。four：四隻腳（頭在前面）；scale：比人大多少
 // 野狗：頭的中心 [往前, 高度]、半徑，身體 [前後各多長, 半徑, 高度]
+// tuck：離人多近開始往後退、最多退幾公尺、頭抬高多少（畫的和打得到的一起退，見 fsim.js 的 tuck）
 export const SHAPES = {
   dog: { four: true, head: [0.52, 0.62], headR: 0.15, half: 0.36, r: 0.19, z: 0.46, eye: 0.62 },
+  bear: { four: true, head: [0.98, 1.02], headR: 0.25, half: 0.5, r: 0.47, z: 0.76, eye: 1.05, tuck: [1.85, 0.9, 0.24] },
   zombie: { scale: 1 },
   mistman: { scale: 1.32 },
 };
+
+// 做好的地圖（src/data/maps.js 的 id），照這個順序給人選
+export const PLACES = ['forest', 'mine'];
+
+export const SHOVE = 9; // 被撞飛的時候畫面滑過去多快
 
 // 開局身上帶的：原版商人那裡的「免費補給」（src/sim/trader.js 的 AID）＋每個人都有的小刀
 export const FREE_KIT = {
@@ -286,8 +293,8 @@ export const LAMP_OFF = { range: 6, light: 0.24, seen: 0.6 };
 // peek：剛好看不到你的時候，從樹、牆旁邊探頭的機會；露出來 out 秒、縮回去 hide 秒，探 times 次，過 cd 秒才會再來
 // snipe：狙擊手在狙擊點趴著；前面沒有箱子擋著（看得到 clear 公尺外）才趴
 export const FOE_POSE = {
-  lie: { merc: 0.4, boss: 0.25 }, far: 13.5, near: 12, lost: 1.2, cd: [5, 9],
-  peek: { scav: 0.2, merc: 0.7, boss: 0.7 }, out: [1.2, 2.2], hide: [0.5, 0.9], times: [1, 2], close: 4, speed: 1.6,
+  lie: { merc: 0.4, boss: 0.25, foreman: 0.25 }, far: 13.5, near: 12, lost: 1.2, cd: [5, 9],
+  peek: { scav: 0.2, merc: 0.7, boss: 0.7, foreman: 0.7 }, out: [1.2, 2.2], hide: [0.5, 0.9], times: [1, 2], close: 4, speed: 1.6,
   snipe: { clear: 14, open: 0.65, up: 0.95 }, // open：掃視的方向有幾成看得到才趴、up：要離開狙擊點之前幾秒先爬起來
 };
 
@@ -303,7 +310,7 @@ export const WHIZ = 1.8;
 export const SPAWN_FIGHT = { id: 'V', name: '村莊外圍（馬上有敵人）', x: 148, y: 130 };
 
 // 背景音、配樂（數字照原版 src/audio.js）：main 是音量 100 的時候整體多大聲、base 是背景音 100 的時候
-// scene：在哪裡聽得到多少（crickets 蟲、wind 風、leaves 樹葉、room 房間的底噪）；every：烏鴉、遠處的吱嘎幾秒一次、第一次多久
+// scene：在哪裡聽得到多少（crickets 蟲、wind 風、leaves 樹葉、room 房間的底噪；礦場：drips 滴水、deep 地底的迴響、rumble 坑道深處的隆隆聲、gust 比較低的風）；every：烏鴉、遠處的吱嘎幾秒一次、第一次多久
 export const AMBIENT = {
   main: 1.21, base: 0.417, music: 0.67, fade: 2.5, combat: 14, near: 30,
   skip: { combat: 8 }, // 交戰那一首前面 8 秒幾乎沒聲音，從第 8 秒開始放
@@ -312,6 +319,13 @@ export const AMBIENT = {
     indoor: { crickets: 0.12, wind: 0.105, leaves: 0, room: 0 },
     home: { crickets: 0.05, wind: 0, leaves: 0, room: 0.12 },
   },
+  mine: { // 黑石礦場：外面、室內、坑道裡
+    out: { drips: 0.45, deep: 0.25, rumble: 0.3, gust: 0.18 },
+    indoor: { drips: 0.45, deep: 0.25, rumble: 0.3, gust: 0.054 },
+    cave: { drips: 0.6, deep: 0.35, rumble: 0.4, gust: 0 },
+  },
+  drip: { first: [2, 2], every: [1.5, 5] },
+  settle: { first: [10, 30], every: [25, 55] },
   crow: { first: [8, 20], every: [20, 45] },
   creak: { first: [10, 25], every: [25, 50], home: [20, 40] },
 };
@@ -327,7 +341,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 3, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 4, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

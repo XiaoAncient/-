@@ -10,7 +10,7 @@
 import { DEATHS, springTo } from './fbody.js';
 import { sightOf } from './fmodel.js';
 import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
-import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
+import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
 import { createWorld, createSafe, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { View, zoomFov } from './fdraw.js';
@@ -25,7 +25,7 @@ import { FpsGuide } from './fguide.js';
 import { Hud, clock } from './fhud.js';
 import { Bag } from './fbag.js';
 import { pic } from './ficons.js';
-import { Shop, forestChart } from './fshop.js';
+import { Shop, chartOf } from './fshop.js';
 import { Save, fileUse } from './fsave.js';
 import { depart, gearText, greeting, importSave, insuredOn, intelText, keepSecure, load, randomSeed, resume, settle, settleLate, undepart } from './fcamp.js';
 import { findInteractable } from '../../src/sim/containers.js';
@@ -34,7 +34,6 @@ import { throwableOf } from '../../src/sim/throwables.js';
 import { cleanQuickbar } from '../../src/sim/profile.js';
 import { ITEMS, WEAPONS } from '../../src/data/items.js';
 import { NOISE } from '../../src/config.js';
-import { SPAWNS } from '../../src/data/raid.js';
 import { MAPS } from '../../src/data/maps.js';
 import { upgradeBonus } from '../../src/data/upgrades.js';
 import { syncProfile } from '../../src/sim/safehouse.js';
@@ -49,12 +48,14 @@ const HOME_SHOT = AUTO && q.has('home');
 const tune = { ...TUNE };
 let quality = 'high';
 const guided = { guide: true, guideSafe: false, guideRaid: false, guideSafeSteps: '', guideRaidSteps: '' }; // 新手指引做到哪裡（要不要顯示看 tune.guide）
+let place = PLACES[0]; // 要去哪一張地圖
 let quickbar = cleanQuickbar(null); // 快捷欄 4～8
 try {
   const old = JSON.parse(localStorage.getItem('fpsDemo1') || '{}'); // 美術改版以前的設定：看多遠不沿用（那時候霧很近）
   delete old.view;
   const s = { ...old, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   if (QUALITY[s.quality]) quality = s.quality;
+  if (PLACES.includes(s.place)) place = s.place;
   for (const k of ['guideSafe', 'guideRaid']) if (typeof s[k] === 'boolean') guided[k] = s[k];
   for (const k of ['guideSafeSteps', 'guideRaidSteps']) if (/^[01]{0,12}$/.test(s[k] ?? '')) guided[k] = s[k] ?? '';
   for (const k of Object.keys(TUNE)) if (Number.isFinite(s[k])) tune[k] = Math.max(TUNE_INFO[k][0], Math.min(TUNE_INFO[k][1], s[k]));
@@ -190,9 +191,9 @@ function goRaid() {
   syncProfile(w, profile);
   const seed = depart(profile);
   store.backup({ ...profile, inRaid: false });
-  const at = SPAWNS.find((s) => s.id === q.get('spawn')) ?? null;
+  const at = MAPS[place].spawns.find((s) => s.id === q.get('spawn')) ?? null;
   const { loadout, upgrades } = JSON.parse(JSON.stringify(profile));
-  const raid = createWorld(num('seed', seed), { tune, loadout, upgrades, at });
+  const raid = createWorld(num('seed', seed), { tune, map: place, loadout, upgrades, at });
   raid.intel = upgradeBonus(profile.upgrades, 'intel'); // 情報桌：小地圖標出值錢的箱子
   enter(raid);
   keep(true);
@@ -271,8 +272,9 @@ function newGame() {
     w = createSafe(profile, num('seed', 7), { tune });
     if (q.has('x')) Object.assign(w.player, { x: num('x', 0), y: num('y', 0), px: num('x', 0), py: num('y', 0) });
   } else {
-    const s = [...SPAWNS, SPAWN_FIGHT].find((x) => x.id === q.get('spawn'));
-    w = createWorld(num('seed', Math.floor(Math.random() * 1e9)), { tune, at: q.has('x') ? { x: num('x', 0), y: num('y', 0) } : s ?? null });
+    const map = PLACES.includes(q.get('map')) ? q.get('map') : PLACES[0];
+    const s = [...MAPS[map].spawns, ...(map === PLACES[0] ? [SPAWN_FIGHT] : [])].find((x) => x.id === q.get('spawn'));
+    w = createWorld(num('seed', Math.floor(Math.random() * 1e9)), { tune, map, at: q.has('x') ? { x: num('x', 0), y: num('y', 0) } : s ?? null });
   }
   stage();
   enter(w);
@@ -319,7 +321,7 @@ resize();
 function save() {
   try {
     const { guide: _, ...steps } = guided;
-    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, ...steps }));
+    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, place, ...steps }));
   } catch {
     // 存不了就算了
   }
@@ -529,7 +531,7 @@ async function openOnline() {
     $('leave').textContent = '自己出發';
     $('netkeys').hidden = false;
     online = net.setup($('netbox'), {
-      tune, storage: safeStorage(), gear: () => (syncProfile(w, profile), JSON.parse(JSON.stringify({ loadout: profile.loadout, upgrades: profile.upgrades }))),
+      tune, place: () => place, storage: safeStorage(), gear: () => (syncProfile(w, profile), JSON.parse(JSON.stringify({ loadout: profile.loadout, upgrades: profile.upgrades }))),
       enter: goOnline, ended: offline,
     });
   } catch (err) {
@@ -582,13 +584,32 @@ document.addEventListener('visibilitychange', () => {
   store.flush();
 });
 
+// 選地圖：地圖、說明、情報桌的消息、連線的房間都跟著換
+function showPlace() {
+  const d = MAPS[place];
+  for (const b of $('places').children) b.classList.toggle('on', b.dataset.map === place);
+  $('about').textContent = `${d.desc}\n一局 ${Math.round(d.raidTime / 60)} 分鐘，走到開著的撤離點站滿 8 秒就能離開。從哪裡開始每次不一樣。`;
+  $('intel').textContent = intelText(profile, place);
+  $('chart').replaceChildren(chartOf(place));
+}
+for (const id of PLACES) {
+  const b = Object.assign(document.createElement('button'), { type: 'button', textContent: MAPS[id].name });
+  b.dataset.map = id;
+  b.addEventListener('click', () => {
+    if (online?.c) return; // 連線中、在組隊房間裡：要先離開房間
+    place = id;
+    save();
+    showPlace();
+    online?.refresh();
+  });
+  $('places').append(b);
+}
 // 出發的面板
 function askDeploy() {
   syncProfile(w, profile);
   $('gear').textContent = gearText(profile);
-  $('intel').textContent = intelText(profile);
+  showPlace();
   keep(); // 情報桌說的那一局先存起來，重新整理也不會變
-  $('chart').replaceChildren(forestChart());
   $('deploy').hidden = false;
   online?.open();
 }
@@ -1054,6 +1075,8 @@ function stage() {
   Object.assign(e, { px: e.x, py: e.y, pangle: e.angle });
   if (q.has('foelie')) e.down = e.prone = true;
   if (q.has('foelean')) Object.assign(e, { leanOff: num('foelean', 0.42), leanDrop: MOVES.leanDrop });
+  if (q.has('foecharge')) e.charge = { phase: q.get('foecharge'), t: 0, dx: 1, dy: 0 };
+  if (q.has('foelunge')) e.lunge = num('foelunge', 0.3);
   if (WEAPONS[q.get('foegun')]) e.weapons = [makeItem(w, q.get('foegun')), null];
   if (q.has('foehp')) e.hp = e.maxHp = num('foehp', 80);
   if (DEATHS[q.get('die')]) Object.assign(e, { dead: true, frozen: false, deadT: num('dt', 5) - num('t', 0), death: { type: q.get('die'), yaw: e.yaw, from: e.yaw, side: 1, gone: (q.get('gone') ?? '').split(',').filter(Boolean) } });

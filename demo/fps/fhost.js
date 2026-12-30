@@ -1,4 +1,4 @@
-// 第一人稱連線的房主：一間霧嵐林場。連線、房號、組隊房間、保險、觀戰、重置時間都是原版的（src/net/host.js），
+// 第一人稱連線的房主：每張地圖一間。連線、房號、組隊房間、保險、觀戰、重置時間都是原版的（src/net/host.js），
 // 這裡換掉的是「怎麼跑一步」和「送什麼」：遊戲邏輯用第一人稱的（fsim.js），多送姿勢、有高度的子彈和聲音。
 // 只打電腦敵人：大家都是隊友，玩家打不到玩家（world.pve）
 import { GameHost } from '../../src/net/host.js';
@@ -6,7 +6,8 @@ import { HELLO_TIMEOUT, INPUT_IDLE, MAX_INFLIGHT, MAX_MSGS_PER_SEC, MSG_BURST, E
 import { GAME_VERSION, SIM_HZ } from '../../src/config.js';
 import { raidEndAt, updateRaid } from '../../src/sim/raid.js';
 import { playerHearMul } from '../../src/sim/noise.js';
-import { DT, NET, TUNE } from './fdata.js';
+import { MAPS } from '../../src/data/maps.js';
+import { DT, NET, PLACES, TUNE } from './fdata.js';
 import { dressPlayer, dressUp, emptyCmd, remember, stepAll } from './fsim.js';
 import { cleanCmd, holdCmd, isLocal, mergeCmd, packBody, packEvent, packSelf } from './fproto.js';
 
@@ -28,7 +29,7 @@ export function wants(ev, p, at) {
 
 export class FpsHost extends GameHost {
   constructor(opt) {
-    super({ ...opt, map: 'forest', mode: 'coop', squads: true, snapEvery: opt.snapEvery ?? SNAP_EVERY });
+    super({ map: PLACES[0], ...opt, mode: 'coop', squads: true, snapEvery: opt.snapEvery ?? SNAP_EVERY });
   }
 
   newRaid(seed) {
@@ -176,7 +177,7 @@ export class FpsHost extends GameHost {
   }
 }
 
-// 伺服器：一間一直開著的霧嵐林場（介面和原版的 src/net/server.js 一樣，網路的部分在 tools/lanhost.mjs）
+// 伺服器：做好的地圖一張一間，一直開著（介面和原版的 src/net/server.js 一樣，網路的部分在 tools/lanhost.mjs）
 export class FpsServer {
   constructor({ seed = 1, code, name = '霧嵐林場第一人稱', hostKey = null }) {
     this.code = code;
@@ -185,17 +186,17 @@ export class FpsServer {
     this.seed = seed;
     this.restarts = 0;
     this.links = new Set(); // 還沒決定要做什麼的連線
-    this.open();
+    this.rooms = new Map();
+    for (const id of PLACES) this.open(id);
   }
 
-  open() {
+  open(map) {
     const { code, name, hostKey } = this;
-    this.host = new FpsHost({ seed: (this.seed + this.restarts++ * 104729) >>> 0, code, name, hostKey });
-    this.rooms = new Map([['forest', this.host]]);
+    this.rooms.set(map, new FpsHost({ map, seed: (this.seed + this.restarts++ * 104729) >>> 0, code, name, hostKey }));
   }
 
   get sessions() {
-    return [...this.host.sessions];
+    return [...this.rooms.values()].flatMap((h) => [...h.sessions]);
   }
 
   connect(send, close) {
@@ -233,14 +234,15 @@ export class FpsServer {
         link.bad = true;
         return this.done(link, { t: 'x', text: '房號不對' });
       }
-      if (msg.t === 'info') return this.done(link, { t: 'i', v: GAME_VERSION, name: this.name, rooms: [this.host.roomInfo()] });
-      const err = this.host.resetRaid();
-      return this.done(link, { t: 'rs', ok: !err, text: err ?? '霧嵐林場重新開始了' });
+      if (msg.t === 'info') return this.done(link, { t: 'i', v: GAME_VERSION, name: this.name, rooms: [...this.rooms.values()].map((h) => h.roomInfo()) });
+      const h = PLACES.includes(msg.room) ? this.rooms.get(msg.room) : null;
+      const err = h ? h.resetRaid() : '沒有這張地圖';
+      return this.done(link, { t: 'rs', ok: !err, text: err ?? `${MAPS[msg.room].name}重新開始了` });
     }
     if (msg.t !== 'hello') return this.done(link);
     this.links.delete(link);
-    link.host = this.host;
-    link.sess = this.host.connect(link.send, link.close);
+    link.host = this.rooms.get(PLACES.includes(msg.room) ? msg.room : PLACES[0]);
+    link.sess = link.host.connect(link.send, link.close);
     link.host.message(link.sess, text);
   }
 
@@ -260,21 +262,23 @@ export class FpsServer {
 
   tick() {
     for (const link of [...this.links]) if (++link.wait > HELLO_TIMEOUT * SIM_HZ) this.done(link);
-    try {
-      this.host.tick();
-    } catch (err) {
-      console.error('遊戲邏輯出錯，已經重開這一局', err);
+    for (const [id, host] of this.rooms) {
       try {
-        this.host.end('host'); // 裡面的人算撤離成功
-      } catch {
-        // 關的時候又出錯：直接換掉
+        host.tick();
+      } catch (err) {
+        console.error(`${MAPS[id].name}的遊戲邏輯出錯，已經重開這一局`, err);
+        try {
+          host.end('host'); // 裡面的人算撤離成功
+        } catch {
+          // 關的時候又出錯：直接換掉
+        }
+        this.open(id);
       }
-      this.open();
     }
   }
 
   end(reason = 'host') {
     for (const link of [...this.links]) this.done(link);
-    this.host.end(reason);
+    for (const h of this.rooms.values()) h.end(reason);
   }
 }

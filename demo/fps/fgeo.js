@@ -7,6 +7,7 @@ import { furnish, homeBlock } from './fhome.js';
 import { ROOF_TOP } from './fray.js';
 import { Geo, WHITE, ring } from './fshape.js';
 import { PROP } from './fplants.js';
+import { LOOKS, belt, isBelt, machine, rockTop, table } from './fmine.js';
 import { VAN, bagsTurned, crateLook, fenceLinks, rockLook, treeLook, wreckAt } from './fsolid.js';
 
 export const CHUNK = 16;
@@ -121,12 +122,19 @@ export function houseStyles(w) {
     const v = wood > q.length * 0.3 ? (r < 0.45 ? 2 : r < 0.75 ? 3 : 4) : r < 0.6 ? 5 : 3;
     for (const j of q) style[j] = v;
   }
+  // 有自己樣子的：岩洞、廠房、貨車車廂
+  for (const b of w.buildings) {
+    if (!LOOKS[b.name]) continue;
+    for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (roof[y * map.w + x]) style[y * map.w + x] = LOOKS[b.name];
+  }
   return style;
 }
 // 外牆、裡面的牆、牆腳
 const STYLE = {
   0: ['stone', 'stone', null], 2: ['woodwall', 'woodwall', 'stone'], 3: ['plaster', 'inner', 'stone'], 4: ['stone', 'inner', null], 5: ['concrete', 'inner', null],
+  6: ['rock', 'rock', null], 7: ['roof', 'plank', null, [[1.15, 0.62, 0.42], WHITE]], 8: ['roof', 'concrete', 'concrete', [[0.8, 0.95, 0.95], [0.85, 0.85, 0.82]]], 9: ['concrete', 'concrete', null], // 岩洞、貨車車廂、鐵皮廠房、水壩
 };
+const [ROCK_STYLE, CAR_STYLE] = [6, 7];
 
 // 這扇門（窗）是不是開在東西向的牆上
 export function alongX(map, x, y) {
@@ -199,7 +207,8 @@ export function buildChunk(w, cx, cy) {
       }
       if (w.home) {
         if (indoor) flat(g, x, y, WALL_H, 'plank', [0.75, 0.7, 0.66], true, true);
-      } else if (roofed(x, y)) roofTile(g, w, x, y, inside(x, y) ? () => flat(g, x, y, WALL_H, 'plank', [0.75, 0.7, 0.66], true, true) : null);
+      } else if (roofed(x, y) && w.style[y * map.w + x] === ROCK_STYLE) rockTop(g, w, x, y, ROOF_TOP, indoor ? w.light[y * map.w + x] : 0.8);
+      else if (roofed(x, y)) roofTile(g, w, x, y, inside(x, y) ? () => flat(g, x, y, WALL_H, 'plank', [0.75, 0.7, 0.66], true, true) : null);
       if (id !== B.NONE) blockMesh(g, put, w, x, y, id, inside);
     }
   }
@@ -264,7 +273,8 @@ function rail(g, map, x, y) {
 function roofTile(g, w, x, y, ceiling) {
   const { map, roof } = w;
   const on = (a, b) => !oob(map, a, b) && roof[b * map.w + a] === 1;
-  const H = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => ROOF_TOP + 0.02 + roofHeight(w, x + a, y + b) * PITCH);
+  const pitch = w.style[y * map.w + x] === CAR_STYLE ? 0.12 : PITCH; // 車廂的頂幾乎是平的
+  const H = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => ROOF_TOP + 0.02 + roofHeight(w, x + a, y + b) * pitch);
   const P = [[x, H[0], y], [x + 1, H[1], y], [x + 1, H[2], y + 1], [x, H[3], y + 1]];
   g.set('roof', [0.95, 0.9, 0.86]);
   const s = 1 / 1.7;
@@ -287,8 +297,8 @@ function roofTile(g, w, x, y, ceiling) {
     face([1, 2, 3]);
   }
   // 屋簷：往外伸出去一點
-  const O = 0.38;
-  const drop = O * PITCH;
+  const O = pitch === PITCH ? 0.38 : 0.08;
+  const drop = O * pitch;
   for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
     if (on(x + dx, y + dy)) continue;
     const z = ROOF_TOP + 0.02;
@@ -320,7 +330,7 @@ function blockMesh(g, put, w, x, y, id, inside) {
   const { map } = w;
   const at = (dx, dy) => (oob(map, x + dx, y + dy) ? B.NONE : map.getBlock(x + dx, y + dy));
   const h = (n) => hash2(x, y, n);
-  const st = STYLE[w.roof[y * map.w + x] ? w.style[y * map.w + x] : 0] ?? STYLE[0];
+  const st = STYLE[w.roof[y * map.w + x] ? w.style[y * map.w + x] : map.sites?.mine ? 9 : 0] ?? STYLE[0];
   const room = inside(x, y);
   const lit = room ? w.light[y * map.w + x] : 1;
   const SIDES = [[0, -1, 'z-'], [0, 1, 'z+'], [-1, 0, 'x-'], [1, 0, 'x+']];
@@ -334,13 +344,14 @@ function blockMesh(g, put, w, x, y, id, inside) {
       const inn = inside(X, Y) || isStructure(n);
       const L = inn ? (inside(X, Y) ? w.light[Y * map.w + X] : 0.6) : 0.92;
       const all = 'x-x+y-y+z-z+';
-      g.set(mats[inn ? 1 : 0], WHITE);
+      g.set(mats[inn ? 1 : 0], st[3] && mats[inn ? 1 : 0] === st[inn ? 1 : 0] ? st[3][inn ? 1 : 0] : WHITE);
       sideFace(g, x, y, dx, dy, z0, z1, L);
       if (!inn && mats[2] && z0 === 0) {
         g.set(mats[2], [0.95, 0.95, 0.95], 0.85);
         const t = 0.05;
         g.box(x + (dx < 0 ? -t : dx > 0 ? 1 : at(-1, 0) === B.NONE || !isStructure(at(-1, 0)) ? -t : 0), 0, y + (dy < 0 ? -t : dy > 0 ? 1 : isStructure(at(0, -1)) ? 0 : -t), x + (dx > 0 ? 1 + t : dx < 0 ? 0 : isStructure(at(1, 0)) ? 1 : 1 + t), 0.42, y + (dy > 0 ? 1 + t : dy < 0 ? 0 : isStructure(at(0, 1)) ? 1 : 1 + t), 0.015, all.includes(c) ? 'y-' : '');
       }
+      if (!inn && st[3]) ribs(g, x, y, dx, dy, z0, z1, st === STYLE[CAR_STYLE]);
       // 木屋的轉角柱子
       if (!inn && mats[0] === 'woodwall' && z0 === 0) for (const e of [-1, 1]) {
         const nx = dx ? 0 : e;
@@ -353,7 +364,7 @@ function blockMesh(g, put, w, x, y, id, inside) {
       }
     }
     g.sky = 0.8;
-    g.set(mats[0], WHITE);
+    g.set(mats[0], st[3]?.[0] ?? WHITE);
     if (z0 > 0) g.box(x, z0, y, x + 1, z0 + 0.001, y + 1, 0, 'x-x+z-z+y+');
     if (z1 < WALL_H || !w.roof[y * map.w + x]) g.box(x, z1 - 0.001, y, x + 1, z1, y + 1, 0, 'x-x+z-z+y-');
     g.sky = 1;
@@ -419,8 +430,11 @@ function blockMesh(g, put, w, x, y, id, inside) {
       for (const [dx, dy, name] of k.barrels) put(name, x + dx, y + dy, { yaw: h(42) * 6 + dx * 9, s: k.s, h: k.h, tint: 0.85 + dx * 0.3, sky: lit });
       return;
     }
-    case B.FENCE: return fence(g, map, x, y, h);
-    case B.WRECK: return wreck(g, map, x, y);
+    case B.FENCE: return isBelt(map, x, y) ? belt(g, map, x, y, lit) : fence(g, map, x, y, h);
+    case B.COUNTER:
+      if (w.home) break;
+      return table(g, map, x, y, lit);
+    case B.WRECK: return wreck(g, map, x, y, lit);
     case B.DEEP: return;
     case B.CABINET:
       g.set('plank', [1, 0.86, 0.72], lit);
@@ -473,14 +487,33 @@ function blockMesh(g, put, w, x, y, id, inside) {
       g.loft([[-0.3, 0.4], [-0.27, 0.8], [-0.1, 1], [0.15, 0.98], [0.27, 0.8], [0.3, 0.45]].map(([z, k]) => ring(0, 0, 0, 0.2 * k, 0.14 * k, 3, 12).map(([a, b]) => [x + 0.5 + a, 0.14 + b, y + 0.5 + z])));
       return;
     }
-    default: {
-      if (homeBlock(g, id, x, y, lit, box, wall)) return;
-      const s = SOLIDS[id];
-      if (!s) return;
-      g.set('plank', WHITE, lit);
-      box(0.04, 0, 0.04, 0.96, s.parts[0][1], 0.96, 0.02);
-    }
   }
+  if (homeBlock(g, id, x, y, lit, box, wall)) return;
+  const s = SOLIDS[id];
+  if (!s) return;
+  g.set('plank', WHITE, lit);
+  box(0.04, 0, 0.04, 0.96, s.parts[0][1], 0.96, 0.02);
+}
+
+// 鐵皮：一條一條直的凸起來；車廂再加上下的橫樑、底下露出來的輪子
+function ribs(g, x, y, dx, dy, z0, z1, car) {
+  const t = 0.035;
+  const bar = (a0, h0, a1, h1, d) => {
+    const at = (a) => (dx ? y : x) + a;
+    const lo = dx > 0 ? x + 1 : dx < 0 ? x - d : dy > 0 ? y + 1 : y - d;
+    if (dx) g.box(lo, h0, at(a0), lo + d, h1, at(a1), 0);
+    else g.box(at(a0), h0, lo, at(a1), h1, lo + d, 0);
+  };
+  for (let a = car ? 0.21 : 0.085; a < 1; a += car ? 0.5 : 0.25) bar(a, z0, a + 0.08, z1, t);
+  if (!car) return;
+  g.set('rust', [0.75, 0.7, 0.66]);
+  if (z0 === 0) bar(0, 0.42, 1, 0.56, 0.06);
+  if (z1 === WALL_H) bar(0, WALL_H - 0.16, 1, WALL_H, 0.05);
+  // 輪子：車廂兩頭附近
+  if (z0 > 0 || !dy || x % 3 === 1) return;
+  g.set('gunmetal', [0.42, 0.42, 0.42]);
+  const c = dy > 0 ? y + 1 : y;
+  g.loft([[0, 0.3], [0.07, 0.3], [0.09, 0.24]].map(([d, r]) => ring(x + 0.5, 0.3, 0, r, r, 2, 16).map(([a, b]) => [a, b, c + dy * d])));
 }
 
 // 牆的一面：分兩段，靠地面的地方暗一點
@@ -503,7 +536,24 @@ function sideFace(g, x, y, dx, dy, z0, z1, L) {
 const NAMES = ['grass', 'dirt', 'forest', 'gravel', 'wood', 'concrete', 'plank', 'asphalt', 'stone', 'plaster', 'inner', 'woodwall', 'roof', 'bark', 'bark2', 'rock', 'green'];
 const MATNAME = (i) => NAMES[i];
 
+// 礦場的圍籬：生鏽的鐵柱、三條鐵管、鐵絲
+function railing(g, x, y, { L, R, U, D }, h) {
+  const X = x + 0.5;
+  const Y = y + 0.5;
+  g.set('rust', [0.9, 0.82, 0.76]);
+  g.box(X - 0.045, 0, Y - 0.045, X + 0.045, 1.2, Y + 0.045, 0.01);
+  for (const [z, t] of [[0.18, 0.025], [0.64, 0.02], [1.1, 0.03], [0.41, 0.006], [0.87, 0.006]]) {
+    if (L || R) g.box(L ? x : X, z - t, Y - t, R ? x + 1 : X, z + t, Y + t, 0);
+    if (U || D) g.box(X - t, z - t, U ? y : Y, X + t, z + t, D ? y + 1 : Y, 0);
+  }
+  if (h(44) > 0.05) return;
+  g.set('plaster', [1.5, 1.2, 0.4]); // 警告牌
+  if (L && R) g.box(X - 0.24, 0.62, Y + 0.03, X + 0.24, 0.98, Y + 0.05, 0.004);
+  g.set('cloth', [0.12, 0.1, 0.08]);
+  if (L && R) for (const z of [0.72, 0.84]) g.box(X - 0.17, z, Y + 0.05, X + 0.17, z + 0.035, Y + 0.054, 0);
+}
 function fence(g, map, x, y, h) {
+  if (map.sites?.mine) return railing(g, x, y, fenceLinks(map, x, y), h);
   const X = x + 0.5;
   const Y = y + 0.5;
   const { L, R, U, D } = fenceLinks(map, x, y);
@@ -520,9 +570,11 @@ function fence(g, map, x, y, h) {
 }
 
 // 廢車：連在一起的幾格是一台，左上角那一格負責畫
-function wreck(g, map, x, y) {
+function wreck(g, map, x, y, lit) {
   const c = wreckAt(map, x, y);
-  if (c.x === x && c.y === y) car(g, x, y, c.W, c.H, hash2(x, y, 46), c.flip);
+  if (c.x !== x || c.y !== y) return;
+  if (c.kind !== 'van') machine(g, c, lit);
+  else car(g, x, y, c.W, c.H, hash2(x, y, 46), c.flip);
 }
 function car(g, x, y, W, H, r, flip) {
   const ew = W >= H;

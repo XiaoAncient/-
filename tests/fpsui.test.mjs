@@ -15,13 +15,14 @@ import { B } from '../src/sim/tiles.js';
 
 // 第一人稱原型（demo/fps.html）：配樂、心跳、警告、標記、傷害數字、子彈顏色、新手指引、設定
 
-test('第一人稱配樂：標題、安全屋、林場、交戰各一首，檔案都在', () => {
+test('第一人稱配樂：標題、安全屋、林場、礦場、交戰各一首，檔案都在', () => {
   assert.equal(trackOf({ on: false, home: false, combat: true }), 'title');
   assert.equal(trackOf({ on: true, home: true, combat: true }), 'safe');
   assert.equal(trackOf({ on: true, home: false, combat: false }), 'forest');
+  assert.equal(trackOf({ on: true, home: false, combat: false, map: 'mine' }), 'mine');
   assert.equal(trackOf({ on: true, home: false, combat: true }), 'combat');
   for (const f of musicFiles()) assert.ok(fs.existsSync(new URL(`../assets/fps-audio/shared/${f}`, import.meta.url)), f);
-  assert.equal(musicFiles().length, 4);
+  assert.equal(musicFiles().length, 5);
 });
 
 test('第一人稱配樂：附近有人開槍、你打到人或中彈才算交戰，靶場和自己流血不算', () => {

@@ -49,8 +49,9 @@ test('第一人稱伺服器：真的用網路連進去，組隊、一起走、�
   t.after(() => host.stop());
   const info = await queryServer('127.0.0.1', host.port, '246810');
   assert.equal(info.name, '測試的');
-  assert.deepEqual(info.rooms.map((r) => r.id), ['forest']);
-  assert.ok(statusOf(info).open);
+  assert.deepEqual(info.rooms.map((r) => r.id), ['forest', 'mine']);
+  assert.ok(statusOf(info).open && statusOf(info, Date.now(), 'mine').open);
+  assert.match(statusOf({ rooms: [info.rooms[0]] }, Date.now(), 'mine').text, /沒有第一人稱的黑石礦場/);
   assert.ok((await queryServer('127.0.0.1', host.port, '111111')).error, '房號不對');
 
   const { loadout, upgrades } = newProfile();

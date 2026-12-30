@@ -533,7 +533,7 @@ export function headDetail(face, hat, o) {
     return;
   }
   if (dead || o.poor) return;
-  if (o.head !== 'boonie') {
+  if (o.head !== 'boonie' && o.head !== 'hard') {
     // 面罩：布的皺摺、鼻樑的縫線
     face.set('cloth', mul(o.hat, 0.55));
     for (const [y, a, z] of [[-0.05, 0.05, 0.116], [-0.075, 0.056, 0.112], [-0.1, 0.044, 0.1]]) face.loft([-1, -0.4, 0.4, 1].map((t) => ring(0, 0, 0, 0.0016, 0.003, 2, 6).map(([u, w]) => [t * a, y + u - t * t * 0.008, z - t * t * a * 0.55 + w])));

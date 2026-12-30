@@ -41,7 +41,7 @@ const MINE = { pistol: 'ppq', smg: 'm45', rifle: 'ak', lmg: 'ak', sniper: 'mosin
 const FOES = { pistol: 'bersa', smg: 'm45', shotgun: 'mossberg' }; // 敵人的，沒寫的是 sks
 const foeMech = (gun) => FOES[WEAPONS[gun]?.type] ?? 'sks';
 // 原版的聲音（assets/sfx/，轉成 mp3 放在 assets/fps-audio/shared/：網頁版只認得 mp3，別的格式外面的人會打不開）：開箱子、背包、蟲鳴
-const SHARED = ['inv_bag_open', 'inv_cabinet', 'inv_click', 'inv_close', 'inv_corpse', 'inv_crate', 'inv_latch', 'inv_pile', 'ui_ok', 'ui_err', 'amb_crickets'];
+const SHARED = ['inv_bag_open', 'inv_cabinet', 'inv_click', 'inv_close', 'inv_corpse', 'inv_crate', 'inv_latch', 'inv_pile', 'ui_ok', 'ui_err', 'amb_crickets', 'amb_drips', 'amb_dungeon'];
 export const sharedFiles = () => SHARED.map((n) => `${n}.mp3`);
 const INV_OPEN = {
   bag: ['inv_bag_open', 0.55, 1], crate: ['inv_crate', 0.4, 1.05], cabinet: ['inv_cabinet', 0.4, 1.1], medbox: ['inv_latch', 0.35, 1.1], gunbox: ['inv_latch', 0.4, 0.92],
@@ -49,14 +49,15 @@ const INV_OPEN = {
 };
 
 // 敵人說的話：每一句一個檔。同一句字、不同的人說，用同一個檔（傭兵喊「發現目標！」和拾荒者一樣）
-const TALKERS = ['scav', 'merc', 'boss', 'sniper'];
+const TALKERS = ['scav', 'merc', 'boss', 'sniper', 'foreman'];
+const ONE = { boss: 4, foreman: 2 }; // Boss 只有一個人，聲音固定
 const LINES = ['spot', 'hear', 'lost', 'search', 'calm', 'flank', 'reload', 'frag', 'flash', 'molotov', 'smoke', 'nade', 'hurt', 'die', 'blind', 'burn', 'kill'];
 export function voiceFile(id, kind, line, v) {
   const text = lineText(kind, line, v, false);
   const common = (linesOf('scav', line, false) ?? []).indexOf(text);
   const own = (linesOf(kind, line, false) ?? []).indexOf(text);
   if (common < 0 && own < 0) return null;
-  const who = kind === 'boss' ? 4 : (id % SAY.voices) + 1; // 祠主只有一個人
+  const who = ONE[kind] ?? (id % SAY.voices) + 1;
   return `v${who}_${common >= 0 ? `${line}_${common}` : `${kind}_${line}_${own}`}`;
 }
 
@@ -75,6 +76,11 @@ export const BEASTS = {
     alert: { f0: [80, 90], f1: 1.1, dur: [0.55, 0.65], v: 'u', v2: 'o', rat: 32, ratD: 0.95, vib: 4, br: 0.4, lp: 1200, vol: 0.45, fm: 1.4 },
     death: { f0: [600, 700], f1: 0.6, dur: [0.3, 0.4], v: 'i', v2: 'u', rat: 0, vib: 9, vibD: 0.05, br: 0.3, lp: 4500, vol: 0.4, fm: 1.4 },
     bark: { f0: [380, 460], f1: 0.8, dur: [0.12, 0.13], v: 'a', v2: 'o', rat: 0, vib: 0, br: 0.5, lp: 3500, vol: 0.4, fm: 1.4 },
+  },
+  bear: {
+    idle: { f0: [60, 70], f1: 0.85, dur: [1, 1.3], v: 'o', v2: 'u', rat: 22, ratD: 0.8, vib: 3, br: 0.4, lp: 900, vol: 0.4, fm: 0.8 },
+    alert: { f0: [95, 110], f1: 0.6, dur: [0.9, 1.1], v: 'a', v2: 'o', rat: 26, ratD: 0.9, vib: 4, br: 0.5, lp: 1500, vol: 0.6, fm: 0.8 },
+    death: { f0: [80, 90], f1: 0.5, dur: [1.1, 1.3], v: 'a', v2: 'u', rat: 18, ratD: 0.9, vib: 3, br: 0.5, lp: 1100, vol: 0.5, fm: 0.8 },
   },
   mistman: {
     idle: { f0: [180, 220], f1: 0.8, dur: [1, 1.3], v: 'u', v2: 'o', rat: 12, ratD: 0.3, vib: 5, vibD: 0.08, br: 0.7, lp: 2500, vol: 0.25, fm: 1.2 },
@@ -751,7 +757,11 @@ export class Sfx {
     else if (e.type === 'round') this.round(e);
     else if (e.type === 'say') this.say(e);
     else if (e.me && this.mineEvent(e)) return;
-    else if (e.type === 'spot') {
+    else if (e.type === 'stun') {
+      // 巨熊撞上牆：悶悶的一聲
+      this.tone(90, 35, 0.4, 1, { at, far: 30, lp: 500 });
+      this.noise(0.25, 0.7, 1200, { at, far: 30, rise: 0.003 });
+    } else if (e.type === 'spot') {
       // 他發現你了：舉槍時衣服和背帶的聲音、打開保險，加上很低的一下（在你自己耳朵裡）
       if (e.beast) this.beast(e.kind, e.kind === 'dog' ? 'bark' : 'alert', { ...at, z: 0.7 }, 60);
       else {
@@ -886,6 +896,14 @@ export class Sfx {
     }
     const at = { x: e.x, y: e.y, z: 0.05 };
     const o = { at, far: e.r, law: footfall, vol: STEP.other * loud ** 0.4 * this.steps }; // 地面的大小聲已經算在 r 裡
+    if (e.beast === 'bear') {
+      // 很重：悶悶的一下，加上腳掌、爪子
+      this.tone(58, 34, 0.16, o.vol * 0.9, { at, far: e.r * 1.4 });
+      file(g, { ...o, rate: rate * rnd(0.6, 0.68) });
+      file(g, { ...o, vol: o.vol * 0.7, rate: rate * rnd(0.68, 0.76), when: rnd(0.09, 0.13) });
+      if (e.bush) file('grass', { ...o, rate: 0.9 });
+      return;
+    }
     if (e.beast === 'dog') {
       // 四隻腳：前後兩下，很輕很快
       file(g, { ...o, vol: o.vol * 0.55, rate: rate * rnd(1.35, 1.5) });
@@ -993,7 +1011,11 @@ export class Sfx {
     const kind = w.byId.get(e.id)?.type;
     if (e.kind === 'bark') for (const when of [0, rnd(0.15, 0.22)]) this.beast('dog', 'bark', at, 60, 1, when);
     else if (e.kind === 'groan') this.beast(ENEMIES[kind]?.beast ? kind : 'zombie', 'idle', at, 32);
-    else if (e.kind === 'shriek') this.beast('mistman', 'alert', at, 90);
+    else if (e.kind === 'roar') {
+      // 巨熊要衝過來了：很低、很長
+      this.beast('bear', 'alert', at, e.r ?? 34, 1.2);
+      this.noise(0.7, 0.5, 900, { at, far: e.r ?? 34, rise: 0.05 });
+    } else if (e.kind === 'shriek') this.beast('mistman', 'alert', at, 90);
     else if (e.kind === 'generator') this.tone(58, 56, 1.9, 0.3, { at, far: 60, type: 'sawtooth' });
     else if (e.kind === 'search' && e.me) this.noise(0.15, 0.07, 1800, { rise: 0.02 });
   }

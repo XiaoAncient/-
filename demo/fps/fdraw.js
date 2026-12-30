@@ -5,7 +5,7 @@ import { LOOK, SHADERS } from './fshader.js';
 import { PROPS, buildProps } from './fplants.js';
 import { attGeo, buildGun, fist, loadGeo, sleeve, throwGeo } from './fguns.js';
 import { bladeBits, meleeGeo } from './fblades.js';
-import { buildDog } from './fbeast.js';
+import { BEASTS } from './fbeast.js';
 import { buildHand } from './fhand.js';
 import { buildGore, buildOutfit, outfitOf } from './fsoldier.js';
 import { readModels } from './fassets.js';
@@ -297,7 +297,8 @@ export class View {
     this.booms = [];
     // 林場裡的人手上的槍、身上的衣服先做好，走過去才不會頓一下
     for (const id of new Set(w.enemies.map((e) => e.gun?.id).filter(Boolean))) this.gunParts(id);
-    for (const i of new Set(w.enemies.filter((e) => e.type !== 'dog').map(outfitOf))) if (!this.parts[`man.${i}.torso`]) this.wear(`man.${i}.torso`, false);
+    for (const i of new Set(w.enemies.filter((e) => !BEASTS[e.type]).map(outfitOf))) if (!this.parts[`man.${i}.torso`]) this.wear(`man.${i}.torso`, false);
+    for (const k of new Set(w.enemies.map((e) => e.type))) if (BEASTS[k] && !this.parts[`${k}.body`]) this.wear(`${k}.body`, false);
     for (const it of w.player.weapons) if (it) this.gunParts(it.id);
   }
   gunParts(id) {
@@ -376,6 +377,7 @@ export class View {
       }
       else (this.flashes ??= []).push({ id: e.id, t: NIGHT.flash, at: Number.isFinite(e.x) ? [e.x, 1.4, e.y] : null });
     }
+    if (e.type === 'stun') puff(9, [0.42, 0.38, 0.32], 0.2, 0.8, 0.5, 0.9); // 巨熊撞上去：灰塵
     if (e.type === 'barrierBreak') {
       // 沙包爛掉：沙子噴出來、往下掉，揚起一團灰
       e = { ...e, z: 0.55 };
@@ -678,7 +680,7 @@ export class View {
     const make = {
       man: () => [`man.${id}`, plain(buildOutfit(Number(id)))],
       gun: (far) => [`gun.${id}`, buildGun(id, far ? null : this.models)],
-      dog: () => ['dog', plain(buildDog())],
+      ...Object.fromEntries(Object.entries(BEASTS).map(([k, b]) => [k, () => [k, plain(b[3]())]])),
       att: () => ['att', plain(attGeo())],
       melee: () => ['melee', plain({ ...meleeGeo(), ...bladeBits() })],
       throw: () => ['throw', plain(throwGeo())],
@@ -690,7 +692,7 @@ export class View {
       })))],
     }[kind];
     if (!make) throw new Error(`沒有這個零件：${name}`);
-    const body = kind === 'man' || kind === 'dog';
+    const body = kind === 'man' || kind in BEASTS;
     for (const lod of body || kind === 'gun' ? [1, 2] : [1]) {
       Geo.lod = lod;
       const [head, list] = make(lod > 1);

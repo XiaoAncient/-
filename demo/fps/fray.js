@@ -1,13 +1,15 @@
 // 有高度的射線：子彈、視線、開門都用這一支。純邏輯，不碰畫面
 import { WALL_H, BODY, SHAPES } from './fdata.js';
 import { partsAt } from './fsolid.js';
+import { isHall, rockCells } from './fmine.js';
 import { B, F, isStructure } from '../../src/sim/tiles.js';
 
 const ROOF_T = 0.2; // 屋頂多厚
 export const ROOF_TOP = WALL_H + ROOF_T;
 
 // 哪些格子有屋頂：被牆、門、窗完全圍起來的木地板／水泥地（圍牆裡的草地、塌掉的廢墟沒有）
-export function findRoofs(map, maxCells = 260) {
+// 廠房太大（選礦廠）、岩洞通到外面（坑道、熊窟、林場的廢棄礦坑），看 buildings 記的是哪一棟
+export function findRoofs(map, buildings = [], maxCells = 260) {
   const { w, h, floor, block } = map;
   const roof = new Uint8Array(w * h);
   const seen = new Uint8Array(w * h);
@@ -30,9 +32,13 @@ export function findRoofs(map, maxCells = 260) {
         q.push(j);
       }
     }
-    if (edge || q.length > maxCells) continue;
-    for (const c of q) if (floor[c] === F.WOOD || floor[c] === F.CONCRETE) roof[c] = 1;
+    const x0 = q[0] % w;
+    const y0 = (q[0] / w) | 0;
+    const hall = buildings.some((b) => isHall(b) && x0 >= b.x && y0 >= b.y && x0 < b.x + b.w && y0 < b.y + b.h);
+    if (edge || (q.length > maxCells && !hall)) continue;
+    for (const c of q) if (hall || floor[c] === F.WOOD || floor[c] === F.CONCRETE) roof[c] = 1;
   }
+  for (const c of rockCells(map, buildings)) roof[c] = 1;
   // 牆上面也要蓋到，從外面看才不會有縫
   const inner = roof.slice();
   for (let i = 0; i < w * h; i++) {
@@ -162,8 +168,10 @@ for (const [k, S] of Object.entries(SHAPES)) BIG[k] = S.four ? { eye: S.eye, top
 export const poseOf = (e) => (e.beast && BIG[e.type]) || (e.prone ? BODY.prone : e.crouching ? BODY.crouch : BODY.stand);
 export function headOf(e) {
   if (e.beast && SHAPES[e.type]?.four) {
-    const [f, z] = SHAPES[e.type].head;
-    return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z };
+    const [f0, z] = SHAPES[e.type].head;
+    const f = f0 - (e.back ?? 0);
+    const T = SHAPES[e.type].tuck;
+    return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z: T ? z + ((e.back ?? 0) / T[1]) * T[2] : z };
   }
   const k = e.leanOff ?? 0;
   return { x: e.x - Math.sin(e.yaw) * k, y: e.y + Math.cos(e.yaw) * k, z: poseOf(e).head - (e.leanDrop ?? 0) + (e.hop ?? 0) };
@@ -191,7 +199,10 @@ export function rayBody(e, o, d, max) {
   };
   if (S?.four) {
     // 狗：身體是橫的，前後三顆球
-    for (const k of [-S.half, 0, S.half]) near(sphere(o, d, max, e.x + Math.cos(e.yaw) * k, e.y + Math.sin(e.yaw) * k, S.z, S.r));
+    for (const q of [-S.half, 0, S.half]) {
+      const k = q - (e.back ?? 0);
+      near(sphere(o, d, max, e.x + Math.cos(e.yaw) * k, e.y + Math.sin(e.yaw) * k, S.z, S.r));
+    }
     return out;
   }
   if (e.prone) {

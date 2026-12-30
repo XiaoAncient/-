@@ -1,5 +1,5 @@
 // 安全屋的面板：商人、工作檯、裝彈台用原版的（src/ui/shop.js，規則、價錢、按鈕都一樣），這裡換樣子（shop.css）、按鍵、第一人稱不一樣的說明
-// 地圖桌、牆上的筆記是自己寫的：只有霧嵐林場、只有搜打撤
+// 地圖桌、牆上的筆記是自己寫的：只有做好的地圖、只有搜打撤
 import { ShopUI } from '../../src/ui/shop.js';
 import { ITEMS, AMMO, GEAR, MEDS, CALIBERS } from '../../src/data/items.js';
 import { MAPS } from '../../src/data/maps.js';
@@ -7,14 +7,14 @@ import { EXTRACT_HOLD, RAID_TIME } from '../../src/data/raid.js';
 import { armorResult, BLEED, BACKSTAB, FRACTURE } from '../../src/sim/combat.js';
 import { DEFAULT_SEED } from '../../src/config.js';
 import { createWorld } from '../../src/sim/world.js';
-import { GUNPLAY } from './fdata.js';
+import { GUNPLAY, PLACES } from './fdata.js';
 import { BLANK, fillTip, placeTip } from './fbag.js';
-import { drawForest } from './fmap.js';
+import { drawMap } from './fmap.js';
 import { pic } from './ficons.js';
 import { Talk } from './ftalk.js';
 
 const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
-const TABS = [['map', MAPS.forest.name], ['guide', '基礎知識']];
+const TABS = [...PLACES.map((id) => [id, MAPS[id].name]), ['guide', '基礎知識']];
 const QUIET = ['repair', 'tab', 'upgrade', 'reroll', 'refine', 'craft', 'craftatt', 'craftmed', 'aid', 'dismantle', 'ins', 'unins', 'insback', 'rtab', 'fieldcraft']; // 按鈕：沒有說明
 const TITLE = { trade: '商人', bench: '工作檯', reload: '裝彈台', read: '地圖和筆記' };
 
@@ -27,10 +27,8 @@ export const reword = (s) =>
     .replace('（被別人撿走就沒有）', '')
     .replace('（單人）', '')
     .replace('按 E', '按 F')
-    .replace('；炸藥庫、火藥庫裡最多', '；炸藥庫裡最多')
-    .replace('祠主、工頭、王牌狙擊手一定有', '祠主一定有')
-    .replace('炸藥庫、火藥庫內室', '炸藥庫內室')
-    .replace('（炸藥庫、火藥庫、獵人小屋、槍械店、下水道的倉庫）', '（炸藥庫、獵人小屋）')
+    .replace('祠主、工頭、王牌狙擊手一定有', '祠主、工頭一定有')
+    .replace('（炸藥庫、火藥庫、獵人小屋、槍械店、下水道的倉庫）', '（炸藥庫、火藥庫、獵人小屋）')
     .replace('醫院、療養院最多', '療養院最多')
     .replace('醫院、精神病院、療養院比較多', '療養院比較多');
 
@@ -45,14 +43,17 @@ const FACE = `<svg viewBox="0 0 96 96" aria-hidden="true"><g stroke="#14130f" st
 const SPEED = 30; // 一秒說幾個字
 
 // 整張地圖：地圖桌、出發的面板共用一張，第一次看的時候才畫
-let chart = null;
-export function forestChart() {
-  if (!chart) {
-    chart = make('canvas', 'read-img');
-    setTimeout(() => drawForest(chart, createWorld(DEFAULT_SEED, null, { map: 'forest' })), 30);
+const charts = {};
+export function chartOf(map) {
+  if (!charts[map]) {
+    const c = (charts[map] = make('canvas', 'read-img'));
+    setTimeout(() => drawMap(c, createWorld(DEFAULT_SEED, null, { map })), 30);
   }
-  return chart;
+  return charts[map];
 }
+// 這張地圖要注意的：原版的說明，加上每張地圖的裝彈台在哪裡
+const BENCHES = { forest: '炸藥庫、獵人小屋裡有裝彈台', mine: '火藥庫、獵寮裡有裝彈台' };
+export const notesOf = (map) => [...(MAPS[map].notes ?? []), '樹、箱子、敵人的位置每一局不一樣', `${BENCHES[map]}，可以用身上的火藥做子彈`];
 
 export class Shop extends ShopUI {
   constructor(root) {
@@ -124,7 +125,7 @@ export class Shop extends ShopUI {
     this.greet = mode === 'trade';
     if (mode !== 'read') return super.show(mode, sub);
     this.mode = 'read';
-    this.readTab = sub === 'guide' ? 'guide' : 'map';
+    this.readTab = sub === 'guide' ? 'guide' : PLACES[0];
     this.root.hidden = false;
     this.sig = '';
     super.say('');
@@ -167,19 +168,19 @@ export class Shop extends ShopUI {
       bar.append(b);
     }
     const wrap = make('div', 'read-wrap');
-    wrap.append(bar, this.readTab === 'guide' ? guidePage() : this.mapPage());
+    wrap.append(bar, this.readTab === 'guide' ? guidePage() : this.mapPage(this.readTab));
     E.body.replaceChildren(wrap);
     E.help.textContent = 'F、Tab 或 Esc 關閉';
   }
-  mapPage() {
+  mapPage(id) {
     const box = make('div', 'read-map');
-    const d = MAPS.forest;
+    const d = MAPS[id];
     const side = make('div', 'read-side');
     side.append(make('p', 'read-p', d.desc), make('h4', 'read-h', '撤離點'));
     for (const e of d.extracts) side.append(make('p', 'read-p', `${e.id} ${e.name}：${reword(e.desc ?? '')}`));
     side.append(make('h4', 'read-h', '要注意的'));
-    for (const n of [...(d.notes ?? []), '樹、箱子、敵人的位置每一局不一樣', '炸藥庫、獵人小屋裡有裝彈台，可以用身上的火藥做子彈']) side.append(make('p', 'read-p', n));
-    box.append(forestChart(), side);
+    for (const n of notesOf(id)) side.append(make('p', 'read-p', n));
+    box.append(chartOf(id), side);
     return box;
   }
 
@@ -187,7 +188,7 @@ export class Shop extends ShopUI {
     const t = e.target.closest?.('[data-kind="rtab"]');
     if (!t) return super.onClick(e);
     e.preventDefault();
-    this.readTab = t.dataset.tab === 'guide' ? 'guide' : 'map';
+    this.readTab = TABS.some(([k]) => k === t.dataset.tab) ? t.dataset.tab : PLACES[0];
     this.sig = '';
     this.update(this.world, this.profile);
   }

@@ -1,4 +1,4 @@
-// 第一人稱版的伺服器：一間一直開著的霧嵐林場，朋友隨時可以從自己的安全屋加入，一起打電腦敵人。
+// 第一人稱版的伺服器：霧嵐林場、黑石礦場各一間，一直開著，朋友隨時可以從自己的安全屋加入，一起打電腦敵人。
 // 時間到了自動開新的一局。做法和原版的伺服器（tools/server.mjs）一樣，兩個可以同時開
 // 用法：雙擊「第一人稱伺服器.bat」（或 node tools/fpsserver.mjs）。關掉視窗就停止（大家算撤離成功）。
 //
@@ -16,6 +16,7 @@ import { ipLabel } from '../src/net/protocol.js';
 import { GAME_VERSION } from '../src/config.js';
 import { FpsServer } from '../demo/fps/fhost.js';
 import { NET } from '../demo/fps/fdata.js';
+import { MAPS } from '../src/data/maps.js';
 
 export function startFpsHost(opt = {}) {
   return startLanHost({ port: NET.port, ...opt, rooms: true, make: (o) => new FpsServer(o) });
@@ -66,9 +67,12 @@ async function main() {
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, shutdown);
   // 每 30 秒顯示一次：這一局剩多久、幾個人
   setInterval(() => {
-    const i = host.game.host.roomInfo();
-    const s = Math.max(0, Math.floor(i.left ?? 0));
-    console.log(`霧嵐林場 剩 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}　${i.players} 人${host.locked ? '　（有人一直猜房號，已經不讓新的人加入：請重開伺服器）' : ''}`);
+    const say = [...host.game.rooms.values()].map((h) => {
+      const i = h.roomInfo();
+      const s = Math.max(0, Math.floor(i.left ?? 0));
+      return `${MAPS[i.id].name} 剩 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}　${i.players} 人`;
+    });
+    console.log(`${say.join('　｜　')}${host.locked ? '　（有人一直猜房號，已經不讓新的人加入：請重開伺服器）' : ''}`);
   }, 30000).unref();
 }
 

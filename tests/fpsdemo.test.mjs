@@ -21,7 +21,7 @@ import { buildProps, PROPS } from '../demo/fps/fplants.js';
 import { GUN_IDS, attGeo, buildGun, fist, loadGeo, throwGeo } from '../demo/fps/fguns.js';
 import { bladeBits, meleeGeo } from '../demo/fps/fblades.js';
 import { OUTFITS, buildGore, buildOutfit, outfitOf } from '../demo/fps/fsoldier.js';
-import { buildDog } from '../demo/fps/fbeast.js';
+import { BEASTS } from '../demo/fps/fbeast.js';
 import { files, readModels, uiFiles, unpack } from '../demo/fps/fassets.js';
 import { helpOf, insideOf, notes, rowsOf } from '../demo/fps/fbag.js';
 import { hasPic, picStyle } from '../demo/fps/ficons.js';
@@ -47,7 +47,7 @@ import { VISION } from '../src/config.js';
 const ART = new URL('../assets/fps/', import.meta.url);
 // 搜打撤用得到的槍（別的模式的不算）
 const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^(zw|train)_/.test(id));
-const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman'];
+const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear'];
 
 const MAG_FED = RAID_GUNS.filter((id) => ![...RELOAD.shell, ...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(id));
 
@@ -487,7 +487,7 @@ test('第一人稱：樹、草、石頭、士兵、槍的模型都正常，遠�
   }
   const total = (o) => Object.values(o).reduce((n, g) => n + g.n, 0);
   const outfits = new Set();
-  for (const type of FOES.filter((t) => t !== 'dog')) for (let id = 0; id < 12; id++) outfits.add(outfitOf({ type, id }));
+  for (const type of FOES.filter((t) => !BEASTS[t])) for (let id = 0; id < 12; id++) outfits.add(outfitOf({ type, id }));
   assert.ok(outfits.size >= 10, '每一種敵人看得出來不一樣');
   for (const i of outfits) {
     const near = buildOutfit(i);
@@ -498,7 +498,7 @@ test('第一人稱：樹、草、石頭、士兵、槍的模型都正常，遠�
     for (const [k, g] of Object.entries(far)) if (g.n) checkGeo(g, `第 ${i} 套遠的 ${k}`, MATS.length);
     assert.ok(total(far) < total(near) * 0.6, `第 ${i} 套 ${total(near)} → ${total(far)}`);
   }
-  for (const [k, g] of Object.entries(buildDog())) checkGeo(g, `野狗 ${k}`, MATS.length);
+  for (const [id, b] of Object.entries(BEASTS)) for (const [k, g] of Object.entries(b[3]())) checkGeo(g, `${id} ${k}`, MATS.length);
 });
 
 // 一個三角形上面的幾個點
@@ -641,22 +641,22 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
       const all = fs.readFileSync(path.join(out, `assets/fps-audio/${q.file}.mp3`));
       for (const [n, from, size] of q.items) assert.ok(all.subarray(from, from + size).equals(fs.readFileSync(new URL(`../assets/fps-audio/${n}.mp3`, import.meta.url))), n);
     }
-    // 四首配樂都有帶
-    for (const n of ['title', 'safehouse', 'forest', 'combat']) assert.ok(list.includes(`assets/fps-audio/shared/${n}.mp3`), n);
+    // 五首配樂都有帶
+    for (const n of ['title', 'safehouse', 'forest', 'mine', 'combat']) assert.ok(list.includes(`assets/fps-audio/shared/${n}.mp3`), n);
     assert.deepEqual(list.filter((f) => /\.(ogg|m4a|flac|avif)$/.test(f)), [], '這些格式分享給外面的人會打不開');
     // 其他模式的程式、同事的資料不能放到網頁上
     for (const f of list) {
       const { size } = fs.statSync(path.join(out, f));
       if (isStub(f)) assert.ok(!f.startsWith('src/sim/') || size < 5000, `${f} ${size}`);
-      else assert.doesNotMatch(f, /train|heist|zombie|overtime|faces|raid_/, f);
+      else assert.doesNotMatch(f, /train|heist|zombie|overtime|faces|raid_(?!mine)/, f);
       if (/\.(js|html|css)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i, f);
     }
     assert.ok(fs.statSync(path.join(out, 'src/data/enemies.js')).size < 12000);
     // 玩同一局（亂按、開槍、丟東西、搜刮）：每個敵人都和遊戲裡一模一樣，也沒有叫到空的函式
     const web = await import(pathToFileURL(path.join(out, 'demo/fps/fsim.js')));
-    for (const seed of [7331, 5]) {
-      const a = createWorld(seed);
-      const b = web.createWorld(seed);
+    for (const [seed, map] of [[7331, 'forest'], [5, 'mine']]) {
+      const a = createWorld(seed, { map });
+      const b = web.createWorld(seed, { map });
       assert.deepEqual(b.map.block, a.map.block);
       assert.deepEqual(b.map.floor, a.map.floor);
       assert.deepEqual(b.containers.map((c) => c.items), a.containers.map((c) => c.items));

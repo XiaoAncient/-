@@ -6,7 +6,6 @@ import { medbayRepair } from '../../src/sim/upgrades.js';
 import { UPGRADES, upgradeBonus } from '../../src/data/upgrades.js';
 import { previewExtracts } from '../../src/sim/raid.js';
 
-const MAP = 'forest';
 export const randomSeed = () => (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1;
 
 // 存檔只留搜打撤的：搶劫、火車的不帶
@@ -57,10 +56,11 @@ export function seedOf(profile) {
   profile.nextSeed ||= randomSeed();
   return profile.nextSeed;
 }
-export function intelText(profile) {
+// map：哪一張地圖（src/data/maps.js 的 id）
+export function intelText(profile, map = 'forest') {
   const u = UPGRADES.intel;
   if (upgradeBonus(profile.upgrades, 'intel') <= 0) return `蓋了${u.name}（工作檯的「升級安全屋」），出發前就知道隨機的撤離點這一局開不開`;
-  return `${u.name}：${previewExtracts(seedOf(profile), MAP).map((e) => `${e.id} ${e.name}${e.open ? '會開' : '不開'}`).join('、')}`;
+  return `${u.name}：${previewExtracts(seedOf(profile), map).map((e) => `${e.id} ${e.name}${e.open ? '會開' : '不開'}`).join('、')}`;
 }
 export const gearText = (profile) => `身上的東西（價值 ${loadoutValue(profile.loadout).toLocaleString()} 元）會一起帶進去：撤離就帶回來，死了就沒了。倉庫裡的東西很安全。`;
 

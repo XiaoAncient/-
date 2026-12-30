@@ -109,7 +109,7 @@
 | `m_*` | 換彈匣、拉槍機、拉槍栓、塞霰彈、保險的聲音（同一套錄音裡剪出來的） | 同上 | CC0 |
 | `v1_hurt_0`、`v1_hurt_3`、`v1_die_2`，`v2`～`v4` 的 `hurt_0`、`hurt_3`、`die_0`、`die_2` | 中彈、倒下的叫聲：四個人的真人錄音（裁切、調音量） | HaelDB「Male Grunt/Yelling sounds」 | CC0（https://opengameart.org/content/male-gruntyelling-sounds ，頁面上可以選 CC0 或 OGA-BY 3.0，這裡用 CC0） |
 | `v1_die_0` | 倒下的叫聲：真人錄音 | thebardofblasphemy「grunts of male death and pain」 | CC0（https://opengameart.org/content/grunts-male-death-and-pain） |
-| 其他的 `v1_*`～`v4_*` | 拾荒者、傭兵、狙擊手、祠主說的話，四種人聲（`merc_`、`sniper_`、`boss_` 是他們自己的台詞）。字和原版的對話框一樣 | 不是素材：用語音模型 Kokoro-82M v1.1-zh（https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh）產生，再調高低音、音量 | 模型是 Apache License 2.0，模型本身沒有放進專案 |
+| 其他的 `v1_*`～`v4_*` | 拾荒者、傭兵、狙擊手、祠主、工頭說的話，四種人聲（`merc_`、`sniper_`、`boss_`、`foreman_` 是他們自己的台詞）。字和原版的對話框一樣 | 不是素材：用語音模型 Kokoro-82M v1.1-zh（https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh）產生，再調高低音、音量 | 模型是 Apache License 2.0，模型本身沒有放進專案 |
 | `cloth_1`（cloth4）、`cloth_2`（handleSmallLeather） | 衣服、背帶摩擦 | Kenney（www.kenney.nl）「RPG Audio」 | CC0（https://kenney.nl/assets/rpg-audio） |
 | `st_grass_*`、`st_dirt_*`、`st_gravel_*`、`st_hard_*`、`st_wood_*`、`st_water_*` | 腳步聲：草地、泥土、碎石（鐵軌）、水泥和柏油、木地板（木板橋）、淺水。下面幾套錄音一步一步剪開、混在一起、調過音量和高低音 | qubodup「Different steps on wood, stone, leaves, gravel and mud」；Fantozzi「Fantozzi's Footsteps (Grass/Sand & Stone)」；Corsica_S「42 Snow and Gravel Footsteps」；Mehmet Adil「Steps in wood floor」；Peludo「Water Splash and sand footsteps」（只用水聲） | 都是 CC0：https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud 、https://opengameart.org/content/fantozzis-footsteps-grasssand-stone 、https://opengameart.org/content/42-snow-and-gravel-footsteps 、https://opengameart.org/content/steps-in-wood-floor 、https://opengameart.org/content/water-splash-and-sand-footsteps |
 

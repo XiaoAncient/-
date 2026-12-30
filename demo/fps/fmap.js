@@ -53,7 +53,8 @@ const NAMES = {
   shrine: '霧神祠', sanatorium: '療養院', radar: '氣象雷達站', cablecar: '流籠站', checkpoint: '檢查哨', marshhut: '沼澤破屋', marshruin: '觀測站廢墟', camp: '露營地', quarry: '採石場',
   lumbercamp: '伐木營地', tower: '通訊塔', mine: '廢棄礦坑', bunker: '炸藥庫', graveyard: '墓園', lookout: '瞭望台', loggerhut: '伐木工寮',
 };
-export function drawForest(canvas, world) {
+const MINOR = new Set(['roadblock', 'house', 'cabin', 'shed']); // 礦場：小的、到處都有的不寫
+export function drawMap(canvas, world) {
   const { map } = world;
   const S = 4;
   canvas.width = map.w * S;
@@ -88,12 +89,11 @@ export function drawForest(canvas, world) {
     g.stroke();
     text(`${e.id} ${e.name}`, e.x, e.y + (e.y > map.h - 14 ? -7.5 : 7.5), '#a8f5ba', 24, true);
   }
-  const boss = world.entities.find((e) => e.kind === 'npc' && ENEMIES[e.type]?.boss);
-  if (boss) text(`Boss ${ENEMIES[boss.type].name}`, boss.x, boss.y - 6, '#ff8a6a', 22, true);
+  for (const boss of world.entities.filter((e) => e.kind === 'npc' && ENEMIES[e.type]?.boss)) text(`Boss ${ENEMIES[boss.type].name}`, boss.x, boss.y - 6, '#ff8a6a', 22, true);
   for (const m of world.landmarks) text(m.name, m.x, m.y, '#bfe0ec', 20);
-  const once = new Set();
+  const once = new Set(world.landmarks.map((m) => m.name)); // 地標和建築同名的寫一次就好
   for (const h of [...world.buildings].sort((p, q) => q.w * q.h - p.w * p.h)) {
-    const n = NAMES[h.name];
+    const n = world.mapDef.id === 'forest' ? NAMES[h.name] : MINOR.has(h.name) ? '' : h.label;
     if (!n || once.has(n)) continue;
     once.add(n);
     text(n, h.x + h.w / 2, h.y + h.h / 2, '#fff6da', 20);

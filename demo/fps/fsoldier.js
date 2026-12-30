@@ -28,7 +28,10 @@ export const OUTFITS = [
 const rgb = (hex, k) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) * k);
 const PALS = OUTFITS.length;
 for (const c of PLAYER_COLORS) OUTFITS.push({ coat: ['cloth', rgb(c.body, 1.25)], pants: ['cloth', rgb(c.bodyDark, 0.95)], vest: [0.3, 0.29, 0.22], head: 'helmet', hat: rgb(c.body, 1.05), hair: [0.12, 0.1, 0.08], band: rgb(c.css, 1.3) });
-const WHO = { scav: [0, 1, 2, 3, 4], merc: [5, 6], boss: [7], sniper: [8], zombie: [9, 10], mistman: [11], merchant: [12] };
+// 工頭：橘黃色的工作服、黃色安全帽加防彈面罩、重型防彈衣（顏色照原版的 PAL.foreman）
+const FOREMAN = OUTFITS.length;
+OUTFITS.push({ coat: ['cloth', [0.86, 0.6, 0.2]], pants: ['cloth', [0.6, 0.42, 0.16]], vest: [0.2, 0.17, 0.13], head: 'hard', hat: [1.25, 0.98, 0.26], hair: [0.16, 0.12, 0.09], beard: true, noBand: true, boss: true });
+const WHO = { scav: [0, 1, 2, 3, 4], merc: [5, 6], boss: [7], sniper: [8], zombie: [9, 10], mistman: [11], merchant: [12], foreman: [FOREMAN] };
 // 這個敵人穿第幾套
 export const outfitOf = (e) => {
   if (e.kind === 'player') return PALS + colorOf(e.color);
@@ -213,6 +216,67 @@ function hooded(o) {
   return [g, new Geo(1)];
 }
 
+// 工程安全帽：圓頂、三條凸起來的脊、一圈帽簷、頭燈，前面掛著防彈面罩
+function hardHat(g, o) {
+  const dome = (k = 0) => Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 8) * (Math.PI / 2);
+    return flatRing(0, 0.052 + Math.sin(a) * (0.128 + k), -0.01, Math.max(0.004, (0.108 + k) * Math.cos(a) ** 0.7), Math.max(0.004, (0.132 + k) * Math.cos(a) ** 0.7), 2.2, 24);
+  });
+  g.set('polymer', o.hat);
+  g.loft(dome(), { cap: false });
+  g.loft([[0.05, 0.107, 0.13], [0.042, 0.134, 0.162], [0.05, 0.138, 0.168], [0.058, 0.11, 0.134]].map(([y, a, b]) => flatRing(0, y, 0, a, b, 2.1, 24)), { cap: false });
+  g.set('polymer', o.hat.map((c) => c * 0.8));
+  for (const x of [-0.034, 0, 0.034]) g.loft(Array.from({ length: 9 }, (_, i) => {
+    const a = 0.25 + (i / 8) * (Math.PI - 0.5);
+    return ring(0, 0, 0, 0.009, 0.008, 2.4, 6).map(([u, v]) => [x + u, 0.055 + Math.sin(a) * (0.128 + v + 0.003 - Math.abs(x) * 0.35), -0.01 - Math.cos(a) * (0.13 + v)]);
+  }));
+  // 頭燈
+  g.set('polymer', [0.16, 0.16, 0.16]);
+  g.box(-0.028, 0.078, 0.108, 0.028, 0.122, 0.15, 0.008);
+  g.set('plaster', [1.5, 1.45, 1.2]);
+  g.loft([[0.149, 0.018], [0.155, 0.017]].map(([z, r]) => ring(0, 0.1, z, r, r, 2, 12)));
+  // 面罩：額頭的鐵框、深色的透明片（下巴露出來）
+  g.set('gunmetal', [0.5, 0.52, 0.5]);
+  const arc = (y, z, k, w) => Array.from({ length: 11 }, (_, i) => {
+    const a = ((i / 10) * 2 - 1) * 1.2;
+    return [Math.sin(a) * 0.118 * k, y, Math.cos(a) * 0.14 * k + z, w];
+  });
+  const band = (y0, y1, z0, z1, k) => {
+    const [A, B] = [arc(y0, z0, k), arc(y1, z1, k)];
+    for (let i = 0; i < 10; i++) {
+      const [a, b, c, d] = [A[i], A[i + 1], B[i + 1], B[i]].map((p) => p.slice(0, 3));
+      g.quad(a, b, c, d);
+      g.quad(d, c, b, a);
+    }
+  };
+  band(0.03, 0.052, 0.016, 0.012, 1.05);
+  band(-0.062, -0.054, 0.024, 0.024, 1.05);
+  g.set('gunmetal', [0.16, 0.2, 0.22]);
+  band(-0.056, 0.032, 0.023, 0.016, 1.045);
+  g.set('gunmetal', [0.4, 0.42, 0.42]);
+  for (const s of [-1, 1]) g.box(s * 0.118 - 0.008, 0.02, -0.02, s * 0.118 + 0.008, 0.062, 0.05, 0.004);
+}
+
+// 工頭身上的：反光條、重型防彈衣的肩甲和前擋、腰帶上的鑰匙串（他一定帶著辦公室的鑰匙）
+function foremanKit(body, { upper, shin }) {
+  const shine = [1.5, 1.5, 1.25];
+  body.set('cloth', [0.16, 0.14, 0.11]);
+  body.loft([[-0.1, 0.075, 0.13], [-0.09, 0.09, 0.145], [0.03, 0.115, 0.15], [0.05, 0.1, 0.142]].map(([y, a, z]) => ring(0, 0, 0, a, 0.016, 3.4, 16).map(([u, v]) => [u, y, z + v - Math.abs(u) * 0.25])));
+  for (const s of [-1, 1]) body.loft([[0.42, 0.05, 0.075], [0.47, 0.062, 0.095], [0.54, 0.058, 0.09], [0.575, 0.03, 0.06]].map(([y, a, b]) => flatRing(s * 0.2, y, 0, a, b, 2.8, 14)));
+  body.set('cloth', shine);
+  body.loft([[0.335, 1.005], [0.34, 1.035], [0.372, 1.035], [0.377, 1.005]].map(([y, k]) => flatRing(0, y, 0, 0.2 * k, 0.153 * k, 3.4, 22)));
+  body.set('gunmetal', [1.3, 1.05, 0.5]);
+  body.loft(Array.from({ length: 13 }, (_, i) => {
+    const a = (i / 12) * Math.PI * 2;
+    return ring(0, 0, 0, 0.003, 0.003, 2, 5).map(([u, v]) => [0.135 + Math.cos(a) * (0.022 + u), -0.02 + Math.sin(a) * (0.022 + u), 0.145 + v]);
+  }));
+  for (let i = 0; i < 4; i++) body.box(0.112 + i * 0.013, -0.095 + (i % 2) * 0.012, 0.142 + i * 0.002, 0.12 + i * 0.013, -0.04, 0.145 + i * 0.002, 0.001);
+  upper.set('cloth', shine);
+  upper.loft([[0.13, 0.066], [0.134, 0.0705], [0.168, 0.069], [0.172, 0.064]].map(([z, r]) => ring(0, 0, z, r, r * 1.05, 2.2, 16)));
+  shin.set('cloth', shine);
+  shin.loft([[-0.13, 0.064, 0.072], [-0.134, 0.069, 0.077], [-0.164, 0.067, 0.075], [-0.168, 0.062, 0.07]].map(([y, a, b]) => flatRing(0, y, -0.006, a, b, 2.3, 16)));
+}
+
 // 頭和帽子分開做：爆頭的時候帽子會飛掉。回傳 [頭, 帽子]
 function head(o) {
   let g = new Geo(6000);
@@ -220,7 +284,7 @@ function head(o) {
   const face = [[-0.13, 0.034, 0.045, 0.03], [-0.112, 0.056, 0.07, 0.026], [-0.075, 0.074, 0.088, 0.016], [-0.03, 0.084, 0.1, 0.008], [0.03, 0.087, 0.104, 0.0], [0.08, 0.082, 0.1, -0.006], [0.12, 0.058, 0.074, -0.01], [0.138, 0.02, 0.028, -0.01]];
   if (o.head === 'mask' || o.head === 'hood') return hooded(o);
   const dead = o.head === 'dead';
-  const mask = !dead && !o.poor && o.head !== 'boonie' && o.head !== 'hair';
+  const mask = !dead && !o.poor && !['boonie', 'hair', 'hard'].includes(o.head);
   const skin = o.skin ?? [1.05, 1, 0.98];
   g.set('skin', skin);
   g.loft(face.map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.25, 18)));
@@ -274,7 +338,8 @@ function head(o) {
   if (o.poor) return scavHat(g, o);
   const face0 = g;
   g = new Geo(4000);
-  if (o.head === 'helmet') {
+  if (o.head === 'hard') hardHat(g, o);
+  else if (o.head === 'helmet') {
     const dome = (k, y0) => Array.from({ length: 9 }, (_, i) => {
       const t = i / 8;
       const a = (t * Math.PI) / 2;
@@ -386,6 +451,7 @@ export function buildOutfit(i) {
   headDetail(face, hat, o);
   limbDetail({ thigh, shin, upper, lower }, o);
   if (o.poor) scavLimbs({ thigh, shin, upper, lower }, o);
+  if (o.boss) foremanKit(body, { upper, shin });
   if (o.elite) mercKit({ upper, lower }, face, o);
   return { torso: body, head: face, hat, thigh, shin, upper, lower, hand, open };
 }

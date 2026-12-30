@@ -1,4 +1,4 @@
-// 野狗：模型（純計算）和動作。大小要和 fdata.js 的 SHAPES.dog 對得上（看到哪裡就打得到哪裡）。霧屍、霧中人是人的樣子，在 fsoldier.js、fbody.js
+// 野狗、巨熊：模型（純計算）和動作。大小要和 fdata.js 的 SHAPES 對得上（看到哪裡就打得到哪裡）。霧屍、霧中人是人的樣子，在 fsoldier.js、fbody.js
 import { Geo, ring } from './fshape.js';
 import { SHAPES } from './fdata.js';
 import { facing, joint, key } from './fmodel.js';
@@ -101,3 +101,169 @@ export function drawDog(out, e, t, A, strike) {
   }
   return bones;
 }
+
+// ---------- 巨熊 ----------
+// 顏色照原版（src/render/sprites.js 的 bear）：深棕色的毛、背上和嘴比較亮
+const BEAR = { fur: [0.3, 0.19, 0.125], dark: [0.17, 0.115, 0.085], light: [0.44, 0.3, 0.2], up: 0.34, low: 0.38 };
+
+export function buildBear() {
+  const z = (list, x = 0, p = 2.2, n = 20) => list.map(([d, y, a, b]) => ring(x, y, d, a, b, p, n));
+  const body = new Geo(8000).set('cloth', BEAR.fur);
+  // 屁股 → 肚子 → 肩膀隆起來的一塊 → 粗脖子
+  body.loft(z([[-0.86, 0.06, 0.06, 0.08], [-0.82, 0.05, 0.2, 0.22], [-0.66, 0.03, 0.33, 0.35], [-0.42, 0, 0.38, 0.4], [-0.1, -0.01, 0.4, 0.42], [0.2, 0.02, 0.38, 0.43], [0.42, 0.09, 0.33, 0.41], [0.62, 0.17, 0.25, 0.31], [0.8, 0.22, 0.2, 0.23], [0.88, 0.23, 0.13, 0.15]]));
+  body.set('cloth', BEAR.light);
+  body.loft(z([[-0.5, 0.36, 0.08, 0.05], [-0.25, 0.375, 0.2, 0.06], [0.1, 0.4, 0.21, 0.065], [0.36, 0.46, 0.15, 0.065], [0.52, 0.42, 0.05, 0.04]]));
+  body.set('cloth', BEAR.dark);
+  body.loft(z([[-0.6, -0.27, 0.12, 0.05], [-0.1, -0.38, 0.24, 0.07], [0.3, -0.33, 0.2, 0.07], [0.5, -0.2, 0.08, 0.05]]));
+  // 一撮一撮的毛：順著身體往後、往下
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 150; i++) {
+    const d = -0.72 + rnd() * 1.32;
+    const a = -0.5 + rnd() * (Math.PI + 1);
+    const k = 1 - Math.max(0, Math.abs(d + 0.1) - 0.35) * 0.55;
+    const [cx, cy] = [Math.cos(a), Math.sin(a)];
+    const [X, Y] = [cx * 0.385 * k, cy * 0.42 * k + (d > 0.2 ? (d - 0.2) * 0.38 : 0)];
+    const w = 0.022 + rnd() * 0.02;
+    const l = 0.09 + rnd() * 0.08;
+    const c = rnd() < 0.5 ? BEAR.dark : BEAR.fur.map((v) => v * (1.1 + rnd() * 0.35));
+    body.set('cloth', c);
+    const n = [cx, cy, 0];
+    body.tri([X - cy * w, Y + cx * w, d], [X + cy * w, Y - cx * w, d], [X * 1.06, Y * 1.05 - 0.04, d - l], [[0, 0], [0.1, 0], [0.05, 0.2]], n);
+  }
+  const head = new Geo(6000).set('cloth', BEAR.fur);
+  head.loft(z([[-0.16, 0.02, 0.13, 0.14], [-0.08, 0.03, 0.2, 0.2], [0.03, 0.035, 0.205, 0.195], [0.12, 0.015, 0.165, 0.155], [0.17, -0.01, 0.115, 0.115]]));
+  head.set('cloth', BEAR.light);
+  head.loft(z([[0.14, -0.025, 0.1, 0.095], [0.24, -0.04, 0.083, 0.07], [0.33, -0.045, 0.07, 0.056], [0.365, -0.045, 0.045, 0.04]]));
+  head.set('leather', [0.09, 0.07, 0.07]);
+  head.loft(z([[0.335, -0.012, 0.03, 0.02], [0.355, -0.014, 0.046, 0.032], [0.38, -0.018, 0.04, 0.028], [0.388, -0.02, 0.02, 0.014]], 0, 2.6, 14));
+  head.set('skin', [0.2, 0.04, 0.04]);
+  head.box(-0.062, -0.1, 0.16, 0.062, -0.088, 0.34, 0.004); // 上顎
+  head.set('plaster', [1.3, 1.2, 0.95]);
+  const tooth = (g, x, y, d, len, r) => g.loft([[0, r], [0.6, r * 0.7], [1, r * 0.1]].map(([t, q]) => ring(0, 0, 0, q, q, 2, 6).map(([a, b]) => [x + a, y + len * t, d + b])));
+  for (const s of [-1, 1]) {
+    tooth(head, s * 0.05, -0.095, 0.325, -0.062, 0.012);
+    for (const d of [0.2, 0.235, 0.27]) tooth(head, s * 0.057, -0.095, d, -0.025, 0.009);
+    tooth(head, s * 0.018, -0.095, 0.342, -0.02, 0.008);
+  }
+  // 眼睛、眉骨、耳朵、臉頰的毛
+  for (const s of [-1, 1]) {
+    head.set('polymer', [2.2, 1.2, 0.35]);
+    head.loft([-0.012, -0.007, 0.007, 0.012].map((x, i) => ring(0, 0, 0, i % 3 ? 0.013 : 0.004, 0.012, 2, 8).map(([a, b]) => [s * 0.1 + x, 0.072 + a, 0.158 + b])));
+    head.set('cloth', BEAR.dark);
+    head.loft([[0.045, 0.082, 0.17], [0.075, 0.09, 0.182], [0.13, 0.115, 0.165], [0.16, 0.125, 0.12]].map(([x, y, d]) => ring(0, 0, 0, 0.016, 0.02, 2.2, 8).map(([p, q]) => [s * x + p * 0.4, y + p, d + q]))); // 皺起來的眉頭
+    head.loft([[0, 0.055, 0.022], [0.05, 0.066, 0.025], [0.1, 0.052, 0.018], [0.118, 0.02, 0.008]].map(([y, a, b]) => ring(0, 0, 0, a, b, 2, 12).map(([p, q]) => [s * 0.145 + p, 0.16 + y, -0.05 + q])));
+    head.set('cloth', BEAR.fur.map((c) => c * 0.8));
+    for (let i = 0; i < 6; i++) {
+      const y = 0.06 - i * 0.035;
+      head.tri([s * 0.2, y + 0.03, -0.03], [s * 0.2, y - 0.03, -0.03], [s * 0.245, y - 0.05, -0.14], [[0, 0], [0.1, 0], [0.05, 0.2]], [s, 0, 0.2]);
+    }
+  }
+  const jaw = new Geo(1500).set('cloth', BEAR.light.map((c) => c * 0.85));
+  jaw.loft(z([[-0.03, -0.01, 0.075, 0.04], [0.1, -0.01, 0.068, 0.032], [0.19, -0.008, 0.052, 0.026], [0.215, -0.004, 0.026, 0.016]], 0, 2.4, 14));
+  jaw.set('skin', [0.5, 0.12, 0.11]);
+  jaw.loft(z([[0, 0.02, 0.035, 0.01], [0.12, 0.022, 0.034, 0.011], [0.18, 0.024, 0.02, 0.008]], 0, 2.4, 10)); // 舌頭
+  jaw.set('plaster', [1.3, 1.2, 0.95]);
+  for (const s of [-1, 1]) {
+    tooth(jaw, s * 0.043, 0.012, 0.182, 0.052, 0.011);
+    for (const d of [0.07, 0.105, 0.14]) tooth(jaw, s * 0.056, 0.012, d, 0.022, 0.008);
+  }
+  const leg = (prof, len, col) => {
+    const g = new Geo(2500).set('cloth', col);
+    g.loft(prof.map(([t, a, b, o = 0]) => ring(0, 0, 0, a, b, 2.3, 14).map(([p, q]) => [p, -len * t, q + o])));
+    return g;
+  };
+  const thigh = leg([[-0.35, 0.05, 0.09], [-0.2, 0.12, 0.17], [0.1, 0.145, 0.19], [0.6, 0.12, 0.145], [1.05, 0.1, 0.115]], BEAR.up, BEAR.fur);
+  const shin = leg([[-0.1, 0.095, 0.11], [0.3, 0.1, 0.112], [0.7, 0.085, 0.09], [0.92, 0.09, 0.095]], BEAR.low, BEAR.dark);
+  // 腿上的毛：往下垂的一撮一撮
+  for (const [g, len, a, b, n] of [[thigh, BEAR.up, 0.135, 0.18, 26], [shin, BEAR.low * 0.75, 0.095, 0.108, 18]]) for (let i = 0; i < n; i++) {
+    const q = (i / n) * Math.PI * 2 + rnd() * 0.3;
+    const [cx, cz] = [Math.cos(q), Math.sin(q)];
+    const y = -len * (0.05 + rnd() * 0.75);
+    const w = 0.02 + rnd() * 0.014;
+    g.set('cloth', rnd() < 0.5 ? BEAR.dark : BEAR.fur.map((v) => v * 1.25));
+    g.tri([cx * a - cz * w, y, cz * b + cx * w], [cx * a + cz * w, y, cz * b - cx * w], [cx * a * 1.12, y - 0.1, cz * b * 1.12], [[0, 0], [0.1, 0], [0.05, 0.2]], [cx, 0, cz]);
+  }
+  // 腳掌、爪子
+  shin.loft([[-0.09, 0.07, 0.035], [-0.05, 0.1, 0.05], [0.08, 0.115, 0.055], [0.16, 0.1, 0.045], [0.19, 0.06, 0.028]].map(([d, a, b]) => ring(0, -BEAR.low + b, d, a, b, 2.6, 14)));
+  shin.set('plaster', [0.42, 0.38, 0.32]);
+  for (let i = -2; i <= 2; i++) shin.loft([[0.16, 0.013, 0.05], [0.21, 0.011, 0.045], [0.255, 0.006, 0.022], [0.27, 0.001, 0.008]].map(([d, r, y]) => ring(i * 0.04, -BEAR.low + y, d - Math.abs(i) * 0.012, r, r, 2, 6)));
+  const tail = new Geo(300).set('cloth', BEAR.dark);
+  tail.loft(z([[0, 0, 0.06, 0.05], [0.07, 0, 0.055, 0.05], [0.12, 0, 0.02, 0.02]], 0, 2, 10));
+  return { body, head, jaw, thigh, shin, tail };
+}
+
+const PHASE = ['', 'windup', 'run', 'stun', 'recover'];
+export const newBear = () => ({ ...newDog(), phase: '', phaseT: 0, low: 0, dizzy: 0 });
+export function animateBear(A, e, dt, spring) {
+  animateDog(A, e, dt, spring);
+  const phase = PHASE.includes(e.charge?.phase) ? e.charge.phase : '';
+  A.phaseT = phase === A.phase ? A.phaseT + dt : 0;
+  A.phase = phase;
+  const to = (k, v, r) => (A[k] += (v - A[k]) * (1 - Math.exp(-r * dt)));
+  to('low', phase === 'windup' || phase === 'run' ? 1 : 0, phase === 'windup' ? 7 : 9); // 低下頭
+  to('dizzy', phase === 'stun' ? 1 : 0, phase === 'stun' ? 14 : 5);
+}
+
+// strike：揮熊掌做到哪裡（秒，沒在揮是 null）
+export function drawBear(out, e, t, A, strike) {
+  const S = SHAPES.bear;
+  const back = (e.pback ?? 0) + ((e.back ?? 0) - (e.pback ?? 0)) * t; // 貼著人的時候往後退一點，頭才看得到
+  const x = e.px + (e.x - e.px) * t - Math.cos(e.yaw) * back;
+  const y = e.py + (e.y - e.py) * t - Math.sin(e.yaw) * back;
+  const T = e.dead ? Math.max(0, e.deadT + (t - 1) / 60) : 0;
+  const fall = e.dead ? key([[0, 0], [0.25, 0.12], [0.85, 1.05], [0.98, 0.98], [1.1, 1]], T) : 0;
+  const kneel = e.dead ? key([[0, 0], [0.35, 1], [0.9, 0]], T) : 0; // 前腳先跪下去，再倒到旁邊
+  const live = 1 - Math.min(1, fall * 2);
+  const side = e.death?.side ?? 1;
+  const yaw = e.dead ? e.yaw : e.pyaw + Math.atan2(Math.sin(e.yaw - e.pyaw), Math.cos(e.yaw - e.pyaw)) * t;
+  const run = Math.min(1, A.go / 5);
+  const amp = Math.min(1, A.go / 1) * live;
+  const ph = (e.pwalk + (e.walk - e.pwalk) * t) * (2.7 - run * 1.1);
+  // 熊掌：前半身抬起來、舉起一隻手，再往下拍（打到的時候是 0.45 秒，照原版）
+  const hit = strike === null || e.dead ? 0 : 1;
+  const rear = hit ? key([[0, 0], [0.3, 1], [0.42, 0.9], [0.52, 0.1], [0.9, 0]], strike) : 0;
+  const swipe = hit ? key([[0, 0], [0.32, 1], [0.41, 1], [0.5, -0.45], [0.75, -0.2], [1.1, 0]], strike) : 0;
+  const paw = e.id % 2;
+  const low = A.low * live;
+  const shake = A.phase === 'windup' ? Math.sin(A.phaseT * 60) * 0.012 : 0;
+  const sway = A.dizzy * live * Math.sin(A.phaseT * 4.2);
+  const bounce = Math.sin(ph * (run > 0.6 ? 1 : 2)) * (0.02 + 0.05 * run) * amp;
+  const M = facing(x, 0, y, yaw);
+  const H = S.z + bounce - low * 0.1 - kneel * 0.16 - A.dizzy * live * 0.05 + (0.34 - S.z) * Math.min(1, Math.max(0, fall));
+  const pitch = rear * 24 + Math.sin(ph + 0.8) * 7 * run * amp + A.pit * 0.12 - low * 5 - kneel * 14;
+  const B = joint(M, side * 0.12 * fall + sway * 0.05 + shake, H + rear * 0.16, 0, pitch * RAD, sway * 0.04, (fall * 84 * side + sway * 5 + Math.sin(ph) * 2.5 * amp * (1 - run)) * RAD);
+  const bones = { body: B };
+  const put = (tag, name, J) => {
+    bones[tag] = J;
+    out.add(`bear.${name}`, J, 1, tag);
+  };
+  put('torso', 'body', B);
+  const alert = e.hot ? 1 : 0;
+  const N = joint(B, 0, S.head[1] - S.z + (back / S.tuck[1]) * S.tuck[2], S.head[0] - 0.12, ((alert ? 0 : -10) - low * 20 - rear * 16 + (back / S.tuck[1]) * 14 + Math.sin(ph * 2 + 0.6) * 3 * amp) * RAD * live + Math.sin(A.breath * 0.6) * 0.02 + kneel * 0.2 - A.dizzy * live * 0.35, e.dead ? 0 : Math.sin(A.breath * 0.17) * 0.3 * (1 - amp) * (1 - alert) + Math.sin(A.phaseT * 9) * 0.3 * A.dizzy, sway * 0.25);
+  put('head', 'head', N);
+  const roar = A.phase === 'windup' ? 0.55 : A.phase === 'run' ? 0.35 : 0;
+  put('jaw', 'jaw', joint(N, 0, -0.115, 0.13, -(0.06 + alert * 0.12 + roar + rear * 0.45 + 0.04 * Math.sin(A.breath) + fall * 0.18)));
+  put('tail', 'tail', joint(B, 0, 0.12, -0.8, Math.PI + 0.35));
+  for (const [i, [sx, d, off]] of [[-1, 0.42, 0], [1, 0.42, run > 0.6 ? 0.7 : Math.PI], [-1, -0.5, run > 0.6 ? 2.7 : Math.PI], [1, -0.5, run > 0.6 ? 3.3 : 0]].entries()) {
+    const hind = d < 0;
+    const s = Math.sin(ph + off);
+    const c = Math.cos(ph + off);
+    // 蓄力的時候一隻前腳在地上刨
+    const dig = A.phase === 'windup' && i === paw ? Math.sin(A.phaseT * 13) * 0.5 + 0.5 : 0;
+    const lift = i === paw ? swipe : 0;
+    let a = s * (22 + 20 * run) * amp + (hind ? 10 : 4) + fall * (hind ? -16 : 20) + dig * 28 - pitch * live;
+    let bend = -(hind ? 14 : 8) - Math.max(0, c) * (34 + 16 * run) * amp - low * 12 - dig * 30 - kneel * (hind ? 10 : 70);
+    if (!hind && rear) {
+      a += rear * 26 + (lift > 0 ? lift * 72 : lift * 10);
+      bend -= rear * 24 - (lift < 0 ? 16 : 0);
+    }
+    const L = joint(B, sx * 0.21, -0.08, d, a * RAD, 0, (i === paw ? -sx * swipe * 16 : 0) * RAD);
+    put(`leg${i}`, 'thigh', L);
+    put(`paw${i}`, 'shin', joint(L, 0, -BEAR.up, 0, bend * RAD));
+  }
+  return bones;
+}
+
+// 四隻腳的都在這裡
+export const BEASTS = { dog: [newDog, animateDog, drawDog, buildDog], bear: [newBear, animateBear, drawBear, buildBear] };

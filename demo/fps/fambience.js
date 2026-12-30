@@ -1,13 +1,20 @@
 // 背景音（風、樹葉、蟲、烏鴉、遠處的吱嘎）、配樂、自己的心跳。數字照原版 src/audio.js，大小聲調成第一人稱的
 import { AMBIENT, LOW } from './fdata.js';
+import { inCave } from './fmine.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 // 配樂和原版同一首（assets/music/，都是 CC0），轉成 mp3 放在 assets/fps-audio/shared/：網頁版別的格式外面的人會打不開
-const TRACKS = { title: 'title', safe: 'safehouse', forest: 'forest', combat: 'combat' };
+const TRACKS = { title: 'title', safe: 'safehouse', forest: 'forest', mine: 'mine', combat: 'combat' };
 export const musicFiles = () => Object.values(TRACKS).map((n) => `${n}.mp3`);
 
 // 現在該放哪一首。on：正在玩（不是在開始、結算的畫面）
-export const trackOf = ({ on, home, combat }) => (!on ? 'title' : home ? 'safe' : combat ? 'combat' : 'forest');
+export const trackOf = ({ on, home, combat, map = 'forest' }) => (!on ? 'title' : home ? 'safe' : combat ? 'combat' : map);
+// 現在這個地方，每一種背景音多大聲
+export function sceneOf(w, inside) {
+  if (w.safehouse) return AMBIENT.scene.home;
+  if (w.mapDef?.id !== 'mine') return AMBIENT.scene[inside ? 'indoor' : 'woods'];
+  return AMBIENT.mine[!inside ? 'out' : inCave(w, w.player.x, w.player.y) ? 'cave' : 'indoor'];
+}
 // 這件事算不算在交戰（和原版一樣）：附近有人開槍，或你打到人、被人打到
 export function isFight(e, w) {
   const p = w.player;
@@ -49,6 +56,8 @@ export class Ambience {
     this.beatT = 0;
     this.crowT = rnd(...AMBIENT.crow.first);
     this.creakT = rnd(...AMBIENT.creak.first);
+    this.dripT = rnd(...AMBIENT.drip.first);
+    this.settleT = rnd(...AMBIENT.settle.first);
     this.tunes = {}; // 解好的配樂
     this.want = '';
     this.now = null; // 正在放的 { name, src, g }
@@ -88,7 +97,10 @@ export class Ambience {
     lfo(wind.wave.gain, 0.11, 0.5);
     const leaves = loop(white, 'highpass', 3500);
     lfo(leaves.wave.gain, 0.11, 0.75);
-    this.layers = { wind, leaves, room: loop(hiss(ctx, 4, true), 'lowpass', 160) };
+    this.layers = { wind, leaves, room: loop(hiss(ctx, 4, true), 'lowpass', 160), rumble: loop(hiss(ctx, 4, true), 'lowpass', 120) };
+    const gust = (this.layers.gust = loop(hiss(ctx, 4, false), 'bandpass', 350, 0.6));
+    lfo(gust.f.frequency, 0.07, 140);
+    lfo(gust.wave.gain, 0.11, 0.5);
     this.loop = loop;
   }
 
@@ -102,18 +114,27 @@ export class Ambience {
     this.bus.gain.setTargetAtTime((AMBIENT.base * ambience) / 100, now, 0.05);
     this.tuneBus.gain.setTargetAtTime((AMBIENT.music * music) / 100, now, 0.05);
     this.fightT = on ? Math.max(0, this.fightT - dt) : 0;
-    this.play(trackOf({ on, home: Boolean(w?.safehouse), combat: this.fightT > 0 }), music > 0);
-    if (!this.layers.crickets && buf.amb_crickets) this.layers.crickets = this.loop(buf.amb_crickets.b, 'lowpass', 7000);
+    this.play(trackOf({ on, home: Boolean(w?.safehouse), combat: this.fightT > 0, map: w?.mapDef?.id }), music > 0);
+    for (const [k, name, lp] of [['crickets', 'amb_crickets', 7000], ['drips', 'amb_drips', 20000], ['deep', 'amb_dungeon', 2500]]) if (!this.layers[k] && buf[name]) this.layers[k] = this.loop(buf[name].b, 'lowpass', lp);
     const p = w?.player;
     const inside = Boolean(w && this.sfx.roofed(p.x, p.y));
-    const mix = !on || !(dt > 0) ? {} : AMBIENT.scene[w.safehouse ? 'home' : inside ? 'indoor' : 'woods'];
+    const mix = !on || !(dt > 0) ? {} : sceneOf(w, inside);
     for (const [k, l] of Object.entries(this.layers)) l.g.gain.setTargetAtTime(mix[k] ?? 0, now, 0.4);
     if (!on || !(dt > 0)) return;
-    if ((this.creakT -= dt) <= 0) {
+    if (w.mapDef?.id === 'mine' && !w.safehouse) {
+      if ((this.dripT -= dt) <= 0) {
+        this.dripT = rnd(...AMBIENT.drip.every);
+        this.drip();
+      }
+      if ((this.settleT -= dt) <= 0) {
+        this.settleT = rnd(...AMBIENT.settle.every);
+        this.settle();
+      }
+    } else if ((this.creakT -= dt) <= 0) {
       this.creakT = rnd(...(w.safehouse ? AMBIENT.creak.home : AMBIENT.creak.every));
       this.creak();
     }
-    if (!w.safehouse && (this.crowT -= dt) <= 0) {
+    if (!w.safehouse && w.mapDef?.id !== 'mine' && (this.crowT -= dt) <= 0) {
       this.crowT = rnd(...AMBIENT.crow.every);
       if (!inside) this.crow();
     }
@@ -143,6 +164,50 @@ export class Ambience {
   crow() {
     const pan = rnd(-0.9, 0.9);
     for (let i = 0, n = Math.random() < 0.5 ? 2 : 3; i < n; i++) this.far({ f0: [480, 560], f1: 0.8, dur: [0.22, 0.22], v: 'a', v2: 'er', rat: 60, ratD: 0.6, br: 0.6, lp: 3500, vol: 0.12, fm: 1.3 }, i * 0.38, pan);
+  }
+  // 滴水、石頭掉下來的聲音（和原版一樣，不知道在哪裡）
+  side() {
+    const { ctx } = this.sfx;
+    const p = ctx.createStereoPanner();
+    p.pan.value = rnd(-0.9, 0.9);
+    p.connect(this.bus);
+    return p;
+  }
+  drip() {
+    const { ctx } = this.sfx;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    const f = rnd(900, 1600);
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * 0.5, t + 0.06);
+    g.gain.setValueAtTime(0.1, t);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.06);
+    o.connect(g).connect(this.side());
+    o.start(t);
+    o.stop(t + 0.08);
+  }
+  settle() {
+    const { ctx, white } = this.sfx;
+    const to = this.side();
+    const bit = (buf, type, freq, q, vol, dur, rise, when) => {
+      const t = ctx.currentTime + when;
+      const s = ctx.createBufferSource();
+      const f = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      s.buffer = buf;
+      Object.assign(f, { type });
+      f.frequency.value = freq;
+      f.Q.value = q;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + rise);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+      s.connect(f).connect(g).connect(to);
+      s.start(t, Math.random());
+      s.stop(t + dur + 0.05);
+    };
+    bit((this.brown ??= hiss(ctx, 3, true)), 'lowpass', 300, 0.7, 0.35, 1.2, 0.05, 0);
+    for (let i = 0; i < 4; i++) bit(white, 'bandpass', rnd(1500, 3500), 2, 0.12, 0.04, 0.002, rnd(0.2, 1.2));
   }
   creak() {
     this.far({ f0: [120, 180], f1: 0.7, dur: [0.6, 1], v: 'er', v2: 'u', rat: 40, ratD: 0.9, br: 0, lp: 1500, vol: 0.06, fm: 2 });

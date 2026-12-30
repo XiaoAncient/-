@@ -27,8 +27,9 @@ import { dropToGround, putInStash } from '../../src/sim/containers.js';
 import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RECOIL, RELOAD, SHAPES, TUNE, WHIZ } from './fdata.js';
+import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RECOIL, RELOAD, SHAPES, SHOVE, TUNE, WHIZ } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
+import { sitesOf } from './fmine.js';
 import { leanRoom, poseFoe } from './fpose.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
 
@@ -65,6 +66,7 @@ export function createSafe(profile, seed, { tune = TUNE } = {}) {
   const { rows } = TEMPLATES.safehouse;
   const roof = new Uint8Array(w.map.w * w.map.h);
   w.home = { x: w.range.x0 - TEMPLATES.safehouse.range.x, y: w.range.y0 - TEMPLATES.safehouse.range.y }; // 模板的左上角
+  w.map.home = true; // 櫃台是商人的，不是餐桌
   rows.forEach((r, y) => [...r].forEach((_, x) => (roof[(y + w.home.y) * w.map.w + x + w.home.x] = 1))); // 整棟都在室內
   w.merchant.type = 'merchant'; // 畫的時候挑衣服用
   for (const e of [w.merchant, ...w.targets]) dress(e);
@@ -72,7 +74,8 @@ export function createSafe(profile, seed, { tune = TUNE } = {}) {
   return dressUp(w, seed, tune, null, roof);
 }
 
-export function dressUp(w, seed, tune, at, roof = findRoofs(w.map)) {
+export function dressUp(w, seed, tune, at, roof = findRoofs(w.map, w.buildings)) {
+  sitesOf(w.map, w.mapDef?.id, w.buildings);
   Object.assign(w, {
     tune, roof, fx: new Rng(seed ^ 0x51f0),
     places: [...w.landmarks, ...w.buildings.map((b) => ({ name: b.name, x: b.x + b.w / 2, y: b.y + b.h / 2, raw: true }))],
@@ -157,13 +160,53 @@ export function stepAll(w, cmds) {
   updateRaid(w, DT);
   w.humans = w.entities.filter((e) => e.kind === 'npc' && !e.beast && !e.dead);
   w.ferals = w.entities.filter((e) => e.feral && !e.dead);
+  if (w.slip) ease(w.slip, SHOVE);
   for (const e of w.entities) if (e.kind === 'npc' && !e.frozen) stepNpc(w, e);
+  if (!w.pve) flung(w);
   w.lasers = sniperLasers(w);
   launch(w);
   for (const o of w.players.slice()) if (o.result?.extracted) removePlayer(w, o.id);
   if (w.entities.length !== w.count) collect(w);
   for (const e of w.enemies) follow(w, e);
+  tuck(w, w.players);
   translate(w);
+}
+
+// 巨熊很長：原版會貼到人的身上（俯視看沒關係），第一人稱牠的頭會跑到鏡頭後面。
+// 所以貼近的時候，畫出來的、打得到的位置一起往後退；走法、咬不咬得到照原版
+export function tuck(w, folk) {
+  for (const e of w.enemies) {
+    const T = e.beast && SHAPES[e.type]?.tuck;
+    if (!T) continue;
+    let want = 0;
+    if (!e.dead) for (const p of folk) {
+      if (p.dead) continue;
+      const [dx, dy] = [p.x - e.x, p.y - e.y];
+      const d = Math.hypot(dx, dy);
+      const face = d > 1e-3 ? (Math.cos(e.yaw) * dx + Math.sin(e.yaw) * dy) / d : 1;
+      want = Math.max(want, Math.min(T[1], Math.max(0, T[0] - d)) * Math.max(0, Math.min(1, face * 2)));
+    }
+    e.pback = e.back ?? 0;
+    e.back = e.dead ? e.pback : e.pback + (want - e.pback) * (1 - Math.exp(-24 * DT));
+  }
+}
+
+// 自己的畫面還差真正的位置多遠：慢慢滑過去，不會跳一下（連線修正、被巨熊撞飛）
+export function ease(slip, rate) {
+  slip.px = slip.x;
+  slip.py = slip.y;
+  const k = Math.exp(-rate * DT);
+  slip.x *= k;
+  slip.y *= k;
+}
+// 單人：原版的巨熊撞到人，一步就把人推開 1.6 公尺
+function flung(w) {
+  const p = w.player;
+  const [dx, dy] = [p.px - p.x, p.py - p.y];
+  const d = Math.hypot(dx, dy);
+  if (d < 0.6 || d > 3) return;
+  Object.assign(p, { px: p.x, py: p.y });
+  w.slip = { x: dx, y: dy, px: dx, py: dy };
 }
 
 // 事件給這個人看的樣子（me：他自己、mine：他打的）；不是給他的回傳 null
@@ -962,13 +1005,14 @@ export function lampOf(p) {
 }
 
 // 附近的地名（畫面上方）
+const MINE_NAMES = { house: '民宅', dorm: '礦工宿舍', canteen: '食堂', plant: '選礦廠', silo: '裝卸塔', railoffice: '站房', damhouse: '水壩控制室', magazine: '火藥庫', bearden: '熊窟', checkpoint: '警衛室', camp: '工人營地', hunter: '獵寮', lookout: '瞭望台', tower: '通訊塔', freightcar: '貨車車廂', shed: '工具間', cabin: '小屋' };
 const NAMES = { house: '民宅', cabin: '小屋', shed: '工具間', ruin: '廢墟', visitor: '遊客中心', station: '林場車站', busstop: '巴士站', freightcar: '貨車廂' };
 export function placeName(w) {
   if (w.safehouse) return '安全屋';
   let best = 22;
   let name = '';
   for (const l of w.places) {
-    const n = l.raw ? NAMES[l.name] : l.name;
+    const n = l.raw ? (w.mapDef?.id === 'mine' ? MINE_NAMES : NAMES)[l.name] : l.name;
     const d = Math.hypot(l.x - w.player.x, l.y - w.player.y);
     if (n && d < best) {
       best = d;

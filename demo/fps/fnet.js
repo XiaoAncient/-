@@ -4,21 +4,22 @@
 import { NetClient, applyMapChanges, createMirror, queryServer, resetRoom } from '../../src/net/client.js';
 import { JOIN_MIN_LEFT, cleanCode, cleanName, ipLabel } from '../../src/net/protocol.js';
 import { GAME_VERSION } from '../../src/config.js';
-import { NET } from './fdata.js';
+import { MAPS } from '../../src/data/maps.js';
+import { NET, PLACES } from './fdata.js';
 import { Mirror } from './fmirror.js';
 import { Pals } from './fpals.js';
 
 export { chaseCam } from './fpals.js';
 
 const KEY = 'fpsNet1'; // 名字、伺服器清單
-const ROOM = 'forest';
 const HOST = /^[A-Za-z0-9.-]{1,253}$/;
 const MAX_SERVERS = 20;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export class FpsClient extends NetClient {
-  constructor({ tune, port = NET.port, ...opt }) {
-    super({ ...opt, port, room: ROOM });
+  // room：哪一張地圖
+  constructor({ tune, port = NET.port, room = PLACES[0], ...opt }) {
+    super({ ...opt, port, room });
     this.tune = tune;
     this.mirror = null;
   }
@@ -28,7 +29,7 @@ export class FpsClient extends NetClient {
     const { ws } = this;
     if (!ws) return;
     ws.onopen = () => ws.send(JSON.stringify({
-      t: 'hello', v: GAME_VERSION, fv: NET.ver, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, room: ROOM,
+      t: 'hello', v: GAME_VERSION, fv: NET.ver, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, room: this.room,
       ...(this.squad ? { squad: true } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}),
     }));
   }
@@ -36,7 +37,7 @@ export class FpsClient extends NetClient {
   handle(msg) {
     if (msg.t === 'w') {
       if (this.world || !Number.isInteger(msg.id) || !Number.isInteger(msg.seed)) return;
-      const w = createMirror(msg.seed, msg.id, ROOM);
+      const w = createMirror(msg.seed, msg.id, this.room);
       w.time = Number.isFinite(msg.time) ? msg.time : 0;
       w.tick = Number.isInteger(msg.tick) ? msg.tick : 0;
       w.coop = true;
@@ -68,11 +69,11 @@ export function cleanNet(v) {
 }
 
 // 伺服器那一行寫什麼、能不能進去
-export function statusOf(st, now = Date.now()) {
+export function statusOf(st, now = Date.now(), room = PLACES[0]) {
   if (!st) return { text: '查詢中…', open: false };
   if (st.error) return { text: st.error, open: false };
-  const r = st.rooms?.find((q) => q.id === ROOM);
-  if (!r) return { text: '這台沒有第一人稱的霧嵐林場', open: false };
+  const r = st.rooms?.find((q) => q.id === room);
+  if (!r) return { text: `這台沒有第一人稱的${MAPS[room].name}`, open: false };
   const left = Math.max(0, r.left - (now - (st.at ?? now)) / 1000);
   const full = r.players + r.lobby >= r.max;
   const who = `${r.players}／${r.max} 人${r.lobby ? `　組隊房間 ${r.lobby} 人` : ''}`;
@@ -99,7 +100,7 @@ const button = (text, fn, cls = '') => {
 // ---------- 出發面板的連線 ----------
 
 export class Online {
-  // game：主程式給的 { tune, storage, gear() 存檔裡帶進去的東西, enter(client) 進去了, ended(client, info) 斷線、結束了 }
+  // game：主程式給的 { tune, place() 選了哪一張地圖, storage, gear() 存檔裡帶進去的東西, enter(client) 進去了, ended(client, info) 斷線、結束了 }
   constructor(box, game) {
     this.box = box;
     this.game = game;
@@ -113,7 +114,7 @@ export class Online {
     this.c = null; // 現在的連線（連線中、組隊房間、在一局裡）
     this.hosting = null;
     this.status = new Map();
-    this.ticket = null; // 回隊證 { host, raid, key }
+    this.ticket = null; // 回隊證 { host, room, raid, key }
     this.lobby = null;
     this.asked = 0;
     this.pals = new Pals(document.getElementById('hud'));
@@ -223,7 +224,8 @@ export class Online {
 
   render() {
     const busy = Boolean(this.c);
-    const say = [this.lobby ? JSON.stringify(this.lobby) : '', busy, JSON.stringify(this.hosting), this.ticket?.key, ...this.servers().map((s) => `${s.host}|${s.code}|${JSON.stringify(statusOf(this.status.get(`${s.host}|${s.code}`)))}`)].join('\n');
+    const place = this.game.place();
+    const say = [place, this.lobby ? JSON.stringify(this.lobby) : '', busy, JSON.stringify(this.hosting), this.ticket?.key, ...this.servers().map((s) => `${s.host}|${s.code}|${JSON.stringify(statusOf(this.status.get(`${s.host}|${s.code}`)))}`)].join('\n');
     if (say === this.shown) return;
     this.shown = say;
     this.rest.hidden = Boolean(this.lobby);
@@ -232,18 +234,18 @@ export class Online {
     const on = (b, ok) => Object.assign(b, { disabled: !ok || busy });
     this.list.replaceChildren(...this.servers().map((s) => {
       const st = this.status.get(`${s.host}|${s.code}`);
-      const now = statusOf(st);
-      const raid = st?.rooms?.find((r) => r.id === ROOM)?.raid;
+      const now = statusOf(st, Date.now(), place);
+      const raid = st?.rooms?.find((r) => r.id === place)?.raid;
       const row = el('div', 'server');
       const head = el('div', 'head', s.own ? '這台電腦的伺服器' : `${st?.name ? `${st.name}　` : ''}${ipLabel(s.host)}　房號 ${s.code}`);
       const btns = el('div', 'btns');
-      if (this.ticket && this.ticket.host === s.host && this.ticket.raid === raid && now.left >= JOIN_MIN_LEFT) btns.append(on(button('回到隊伍', () => this.join(s, { back: true }), 'go'), true));
+      if (this.ticket && this.ticket.host === s.host && this.ticket.room === place && this.ticket.raid === raid && now.left >= JOIN_MIN_LEFT) btns.append(on(button('回到隊伍', () => this.join(s, { back: true }), 'go'), true));
       btns.append(
         on(button('直接進去', () => this.join(s), 'go'), now.open),
         on(button('組隊一起進去', () => this.join(s, { squad: true })), now.squad),
         on(button('重置時間', async () => {
           this.say('重置中…');
-          const r = await resetRoom(s.host, NET.port, s.code, ROOM);
+          const r = await resetRoom(s.host, NET.port, s.code, place);
           this.say(r.text || (r.ok ? '重新開始了' : '沒有成功'), !r.ok);
           this.refresh();
         }, 'small'), now.squad),
@@ -260,7 +262,7 @@ export class Online {
     this.mine.replaceChildren(...(h ? [
       el('p', '', `伺服器開著。叫朋友輸入　房號 ${h.code}　IP ${h.ips.map(ipLabel).join(' 或 ') || '（找不到這台電腦的區網 IP）'}${h.locked ? '\n有人一直猜房號，已經不讓新的人加入：請停止再重開' : ''}`),
       button('複製給朋友', async (e) => {
-        const text = `第一人稱霧嵐林場　IP ${h.ips.join(' 或 ')}　房號 ${h.code}`;
+        const text = `霧嵐林場第一人稱　IP ${h.ips.join(' 或 ')}　房號 ${h.code}`;
         await navigator.clipboard.writeText(text).then(() => (e.target.textContent = '複製好了'), () => this.say(text));
       }, 'small'),
       on(button('停止伺服器', () => this.host(false), 'small'), true),
@@ -287,7 +289,8 @@ export class Online {
     const key = back && this.ticket?.host === s.host ? this.ticket.key : null;
     if (back && !key) return this.say('回不了隊伍：這一局的隊伍已經不在了', true);
     const { loadout, upgrades } = this.game.gear();
-    const c = new FpsClient({ tune: this.game.tune, host: s.host, code: s.code, name: this.set.name || '玩家', loadout, upgrades, hostKey: s.own ? this.hosting?.hostKey : undefined, squad, rejoin: key });
+    const room = this.game.place();
+    const c = new FpsClient({ tune: this.game.tune, room, host: s.host, code: s.code, name: this.set.name || '玩家', loadout, upgrades, hostKey: s.own ? this.hosting?.hostKey : undefined, squad, rejoin: key });
     this.c = c;
     this.say('連線中…');
     this.render();
@@ -305,7 +308,7 @@ export class Online {
       this.lobby = null;
       this.say('');
       clearInterval(this.timer);
-      if (w.rejoinKey) this.ticket = { host: s.host, raid: w.raidNo, key: w.rejoinKey };
+      if (w.rejoinKey) this.ticket = { host: s.host, room, raid: w.raidNo, key: w.rejoinKey };
       w.hostNote = s.own && this.hosting ? `房號 ${this.hosting.code}　IP ${this.hosting.ips.join(' 或 ')}` : '';
       this.game.enter(c, { back: Boolean(key) });
     };
@@ -343,7 +346,7 @@ export class Online {
       this.refresh();
     }));
     const wait = l.countdown ? `${l.countdown} 秒後開始` : l.late ? '這一局快結束了，等下一局才能進去' : l.isHost ? (l.canStart ? '大家都準備好了' : '等大家按「準備好了」') : '等隊長按開始';
-    this.room.replaceChildren(el('h4', '', `組隊房間　這一局還剩 ${clock(l.left)}`), list, el('p', '', `${wait}。關掉這個畫面就會離開房間。`), btns);
+    this.room.replaceChildren(el('h4', '', `組隊房間　${MAPS[this.c?.room]?.name ?? ''}　這一局還剩 ${clock(l.left)}`), list, el('p', '', `${wait}。關掉這個畫面就會離開房間。`), btns);
   }
 }
 

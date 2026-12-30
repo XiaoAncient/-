@@ -311,7 +311,7 @@ test('第一人稱的面板：按鍵、神射、別的地圖的字都換掉了',
   const src = fs.readFileSync(new URL('../src/ui/shop.js', import.meta.url), 'utf8');
   const lines = [...src.matchAll(/'([^'\n]*)'|`([^`\n]*)`/g)].map((m) => m[1] ?? m[2]).filter((t) => /按 E|E 或|E 關閉|ESC|火藥庫|下水道|醫院|工頭|被別人撿走/.test(t));
   assert.ok(lines.length >= 4, String(lines.length));
-  for (const t of lines) if (!/搶劫|火車|機務段|測試/.test(t)) assert.doesNotMatch(reword(t), /按 E|E 或|E 關閉|火藥庫|下水道|醫院|工頭|被別人撿走/, t);
+  for (const t of lines) if (!/搶劫|火車|機務段|測試/.test(t)) assert.doesNotMatch(reword(t), /按 E|E 或|E 關閉|下水道|醫院|王牌狙擊手|槍械店|被別人撿走/, t);
   assert.equal(reword('✦ 神射 II：爆頭率 +4%'), '✦ 神射 II：爆頭傷害 +20%');
   for (const safe of [true, false]) for (const loot of [true, false]) assert.ok(helpOf(loot, safe).length > 4);
   assert.ok(helpOf(false, true).every(([, t]) => !t.includes('丟在地上')));

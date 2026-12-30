@@ -1,7 +1,7 @@
 // 敵人的身體：骨架（骨盆、上半身、大腿、小腿、手臂、頭）和倒下去的動作
 import { at, drawGun, facing, gunModel, joint, key, leftHand, rightHand } from './fmodel.js';
 import { hasHat, outfitOf } from './fsoldier.js';
-import { animateDog, drawDog, newDog } from './fbeast.js';
+import { BEASTS } from './fbeast.js';
 import { MOVES, SHAPES } from './fdata.js';
 import { norm } from './fshape.js';
 import { blendM, inside, relative } from './fgore.js';
@@ -116,8 +116,8 @@ function arm(S, W, pole) {
 // ---------- 活著的動作 ----------
 
 // 每個敵人畫面上的狀態：遊戲邏輯是「走／不走」「舉槍／放下」這種開關，這裡把它變成慢慢加速、慢慢停
-const isDog = (e) => Boolean(e.beast && SHAPES[e.type]?.four);
-export const newAnim = (e) => (isDog(e) ? newDog() : { fwd: 0, lat: 0, up: aimUp(e), upV: 0, ready: e.hot ? 1 : 0, pit: 0, pitV: 0, rol: 0, rolV: 0, kick: 0, kickV: 0, hitN: e.hitN ?? 0, shotN: e.shotN ?? 0, breath: (e.id ?? 0) * 1.7, hat: hasHat(e), last: null });
+const four = (e) => (e.beast && SHAPES[e.type]?.four ? BEASTS[e.type] : null); // 四隻腳的：自己的模型和動作
+export const newAnim = (e) => (four(e) ? four(e)[0]() : { fwd: 0, lat: 0, up: aimUp(e), upV: 0, ready: e.hot ? 1 : 0, pit: 0, pitV: 0, rol: 0, rolV: 0, kick: 0, kickV: 0, hitN: e.hitN ?? 0, shotN: e.shotN ?? 0, breath: (e.id ?? 0) * 1.7, hat: hasHat(e), last: null });
 const aimUp = (e) => (e.hot ? 0 : -43); // 發現你就舉起來，平常槍口朝下
 // 彈簧往 to 靠過去，damp 1 剛好不晃、小於 1 會晃一下
 export function springTo(A, k, to, w, damp, dt) {
@@ -130,7 +130,7 @@ export function springTo(A, k, to, w, damp, dt) {
 }
 export function animate(A, e, dt) {
   if (e.dead || dt <= 0) return A;
-  if (isDog(e)) return animateDog(A, e, dt, springTo);
+  if (four(e)) return four(e)[1](A, e, dt, springTo);
   const vx = (e.x - e.px) * 60;
   const vy = (e.y - e.py) * 60;
   const c = Math.cos(e.yaw);
@@ -314,7 +314,7 @@ function drawBody(out, M, q, side, { man, arms, reload, gun, back = 0, lie = 0, 
 // 拾荒者。站著的時候頭的中心、身體的高度要和 fdata.js 的 BODY 對得上（看到哪裡就打得到哪裡）
 // t：這格畫面在兩步邏輯中間的哪裡；A：newAnim 的狀態
 export function drawScav(out, e, t, A = newAnim(e)) {
-  if (isDog(e)) return drawDog(out, e, t, A, strikeAt(e, t));
+  if (four(e)) return four(e)[2](out, e, t, A, strikeAt(e, t));
   const look = { man: `man.${outfitOf(e)}`, gun: e.gun?.id, hat: A.hat };
   const size = (M) => {
     const k = (e.beast && SHAPES[e.type]?.scale) || 1;
