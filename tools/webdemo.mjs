@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENEMIES } from '../src/data/enemies.js';
 import { BY_TYPE, LINES, lineText, linesOf } from '../src/data/voices.js';
 import { sharedFiles, soundFiles } from '../demo/fps/faudio.js';
-import { files as artFiles } from '../demo/fps/fassets.js';
+import { files as artFiles, uiFiles } from '../demo/fps/fassets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 搜打撤（霧嵐林場）用不到的模組：函式換成「叫到就報錯」的空函式（tests/fpsdemo.test.mjs 會玩一局，確定真的沒有叫到），數值照抄
@@ -22,8 +22,6 @@ const HEAD = '// 網頁版用的（tools/webdemo.mjs 做的）\n';
 const CUT = {
   'src/data/enemies.js': () => `${HEAD}export const ENEMIES = ${JSON.stringify(pick(ENEMIES))};\n`,
   'src/data/voices.js': () => `${HEAD}export const LINES = ${JSON.stringify(LINES)};\nexport const LINE_KEYS = Object.keys(LINES);\nexport const BY_TYPE = ${JSON.stringify(pick(BY_TYPE))};\nexport ${linesOf}\nexport ${lineText}\n`,
-  // 背包的圖示只用到槍的圖，人物的圖不用
-  'src/render/sprites.js': (text) => text.slice(0, text.indexOf('export const PASS_LOOKS')).replace(/^import .*trainpass.*$/m, ''),
 };
 // 註解不放上網頁（程式碼照舊）
 const plain = (text) => text.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm, '').replace(/\n{2,}/g, '\n');
@@ -79,7 +77,7 @@ export async function collect() {
   files.set('index.html', fs.readFileSync(path.join(ROOT, 'demo/fps.html'), 'utf8').replace(/(href|src)="fps(\.css|\/)/g, '$1="demo/fps$2'));
   return {
     files,
-    copy: [...sharedFiles().map((f) => `assets/sfx/${f}`), ...artFiles().map((f) => `assets/fps/${f}`), 'assets/fonts/Cubic_11.woff2', 'assets/fonts/OFL.txt'],
+    copy: [...sharedFiles().map((f) => `assets/sfx/${f}`), ...[...artFiles(), ...uiFiles].map((f) => `assets/fps/${f}`)],
   };
 }
 

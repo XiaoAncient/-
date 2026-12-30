@@ -3,6 +3,9 @@ import { MATS, LEAVES, GUNTEX, Geo, IDENT } from './fshape.js';
 
 const DIR = '../../assets/fps/';
 export const files = () => [...MATS, ...LEAVES, ...GUNTEX].flatMap((n) => [`${n}_c.webp`, `${n}_n.jpg`]).concat('models.json');
+// 介面用的，CSS 自己載入（物品的照片：tools/fpsicons/；字型：Barlow Condensed）
+export const uiFiles = ['items.webp', 'guns.webp', 'barlow500.woff2', 'barlow600.woff2', 'barlow-OFL.txt'];
+
 
 // 模型存成文字（base64）：放到網頁上分享的時候，.bin 這種檔案公開連結的人拿不到
 export const unpack = (j) => Uint8Array.from(atob(j.data), (c) => c.charCodeAt(0)).buffer;

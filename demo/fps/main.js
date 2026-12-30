@@ -17,8 +17,8 @@ import { Sfx } from './faudio.js';
 import { MouseFilter, edgeOf, lockMouse } from './fmouse.js';
 import { Watch } from './fwatch.js';
 import { Hud, clock } from './fhud.js';
-import { InventoryUI } from '../../src/ui/inventory.js';
-import { buildIcons } from '../../src/render/icons.js';
+import { Bag } from './fbag.js';
+import { pic } from './ficons.js';
 import { findInteractable } from '../../src/sim/containers.js';
 import { makeItem } from '../../src/sim/inventory.js';
 import { throwableOf } from '../../src/sim/throwables.js';
@@ -67,8 +67,7 @@ const sfx = new Sfx();
 sfx.fetchAll();
 const watch = new Watch($('watch'));
 const hud = new Hud();
-const icons = buildIcons();
-const inv = new InventoryUI($('inv'), icons); // 背包、搜刮：和原版同一個介面
+const inv = new Bag($('inv')); // 背包、搜刮：規則和原版同一套，樣子是自己的
 inv.quick = {
   get: () => quickbar,
   set: (bar) => {
@@ -397,20 +396,38 @@ function finish(ms) {
     const o = p.result ?? {};
     const el = (tag, text, cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
     const rows = [];
+    const stat = el('div', '', 'stat');
+    const put = (name, value) => {
+      const box = el('span', name);
+      box.prepend(el('b', String(value)));
+      stat.append(box);
+    };
     if (o.extracted) {
       const items = [...p.weapons, p.melee, p.armor, p.helmet, p.backpack, ...p.inv, ...(p.secure ?? [])].filter(Boolean);
       const worth = (it) => ITEMS[it.id].value * (it.n || 1);
-      const top = [...items].sort((a, b) => worth(b) - worth(a)).slice(0, 6);
-      rows.push(el('h2', '撤離成功', 'good'), el('p', `從${o.extract}離開　花了 ${clock(o.time)}　帶出 ${items.length} 件，值 ${items.reduce((n, it) => n + worth(it), 0).toLocaleString()} 元`));
-      const list = el('ul', '');
+      const top = [...items].sort((a, b) => worth(b) - worth(a)).slice(0, 12);
+      rows.push(el('h2', '撤離成功'), el('p', `從${o.extract}離開`));
+      put('花的時間', clock(o.time));
+      put('帶出來的東西', `${items.length} 件`);
+      put('總價值（元）', items.reduce((n, it) => n + worth(it), 0).toLocaleString());
+      const list = el('div', '', 'loot');
       for (const it of top) {
-        const li = el('li', `${ITEMS[it.id].name}${it.n > 1 ? ` × ${it.n}` : ''}`);
-        li.style.color = RARITY[ITEMS[it.id].rarity].color;
-        list.append(li);
+        const box = el('div', '', `cell r-${ITEMS[it.id].rarity}`);
+        box.title = ITEMS[it.id].name;
+        box.append(pic(it.id, ITEMS[it.id].name) ?? '', el('span', ITEMS[it.id].name, 'nm'));
+        if (it.n > 1) box.append(el('span', String(it.n), 'n'));
+        list.append(box);
       }
-      rows.push(list);
-    } else rows.push(el('h2', o.title ?? '你死了', 'bad'), el('p', o.reason ?? (o.weapon ? `${o.killer}用${o.weapon}打倒了你，身上的東西都沒了。` : `${o.killer || '敵人'}，身上的東西都沒了。`)));
-    rows.push(el('p', `撐了 ${clock(w.time)}　打倒 ${w.kills} 個（爆頭 ${w.heads}）　開 ${w.shots} 槍，打中 ${w.hits} 發`));
+      rows.push(stat, list);
+    } else {
+      rows.push(el('h2', o.title ?? '你死了'), el('p', o.reason ?? (o.weapon ? `${o.killer}用${o.weapon}打倒了你，身上的東西都沒了。` : `${o.killer || '敵人'}，身上的東西都沒了。`)), stat);
+      put('撐了多久', clock(w.time));
+    }
+    put('打倒', w.kills);
+    put('爆頭', w.heads);
+    put('開槍', w.shots);
+    put('打中', w.hits);
+    $('result').className = o.extracted ? 'good' : 'bad';
     $('result').replaceChildren(...rows);
     menu(true, '');
   }, AUTO ? 0 : ms);
@@ -569,8 +586,7 @@ function frame(now) {
     mouseFor(inv.open);
     if (playing) sfx.bag(inv.open, inv.open && w.player.looting !== null ? w.containerById.get(w.player.looting)?.kind : 'bag');
   }
-  if (inv.open) for (const el of $('inv').querySelectorAll('.inv-help')) if (el.textContent.includes('E、Tab')) el.textContent = el.textContent.replace('E、Tab', 'F、Tab');
-  hud.update(w, { yaw, fov, item, scoped, target: inv.open ? null : findInteractable(w, p), quick: quickbar, icons, dt: playing ? dt : 0 });
+  hud.update(w, { yaw, fov, item, scoped, target: inv.open ? null : findInteractable(w, p), quick: quickbar, dt: playing ? dt : 0 });
   stats(playing ? Math.min(5, real) : 0);
 }
 const TOSS_TIME = 0.42; // 丟東西的動作幾秒

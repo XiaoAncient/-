@@ -759,6 +759,7 @@ f  圍籬    b  灌木    r  岩石    T  樹          =  碎石地    :  泥土
 - `npm test`：跑遊戲邏輯測試
 - `npm run items`：重新產生物品清單（docs/items.md 是目錄，每個模式一份：docs/物品清單-搜打撤.md、-搶劫.md、-殭屍.md、-火車.md）
 - 試手感的小網頁（`demo/`，不會打包進遊戲）：`node tools/serve.mjs --open=/demo/melee.html` 近戰；`--open=/demo/fps.html` **第一人稱原型**（霧嵐林場單人；世界直接用原版的 `src/sim/`，物品、槍、敵人、搜刮、撤離都和原版一樣，第一人稱才有的規則在 `demo/fps/fsim.js`，數值在 `fdata.js`，每一把槍的樣子在 `fspec.js`，截圖用的網址參數寫在 `main.js` 最上面；素材在 `assets/fps/`、聲音在 `assets/fps-audio/`，也不打包；畫質在選單選高、中、低，光線和霧的顏色在 `fshader.js` 的 `LOOK`）。`node tools/webdemo.mjs [資料夾]` 把第一人稱原型整理成可以直接放上網頁的檔案（別的模式的程式換成空的，不帶同事的資料）
+- 第一人稱原型背包裡的物品照片（要重做才需要；用 Python 的 `bpy`（Blender）和 `pillow`，遊戲不用裝）：`node tools/fpsicons/export.mjs <資料夾>` 匯出遊戲裡的槍 → `python tools/fpsicons/render.py <那個資料夾> <Poly Haven 模型的資料夾> <照片資料夾> [物品 id…]` 一種拍一張 → `python tools/fpsicons/atlas.py <照片資料夾>` 排成 `assets/fps/items.webp`、`guns.webp`。每一種東西的樣子寫在 `tools/fpsicons/items.py`，Poly Haven 用了哪幾個模型見 `assets/CREDITS.md`
 - 網址加 `?debug`：一開始就顯示除錯資訊
 - 網址加 `?map=mine`：看第二張地圖（黑石礦場；網址的其他參數照用）；`?map=city`：市區
 - 網址加 `?seed=123`：換一個地圖種子（樹林分布和出生點會不同，道路和建築不變）

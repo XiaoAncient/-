@@ -20,7 +20,10 @@ import { buildProps, PROPS } from '../demo/fps/fplants.js';
 import { GUN_IDS, attGeo, buildGun, fist, loadGeo, meleeGeo, throwGeo } from '../demo/fps/fguns.js';
 import { buildGore, buildOutfit, outfitOf } from '../demo/fps/fsoldier.js';
 import { buildDog } from '../demo/fps/fbeast.js';
-import { files, readModels, unpack } from '../demo/fps/fassets.js';
+import { files, readModels, uiFiles, unpack } from '../demo/fps/fassets.js';
+import { helpOf, insideOf, notes, rowsOf } from '../demo/fps/fbag.js';
+import { hasPic, picStyle } from '../demo/fps/ficons.js';
+import { SHEET } from '../demo/fps/ficonlist.js';
 import { Parts, cyclePose, drawToss, drawViewGun, drawViewMelee, feedStep, gunModel, magPose, shellPose, sightOf } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, animate, drawScav, glide, livePose, newAnim } from '../demo/fps/fbody.js';
 import { muzzleSmoke, severed, splash, stepGib } from '../demo/fps/fgore.js';
@@ -461,7 +464,8 @@ test('第一人稱：美術素材都在、都不是空的、出處有寫、伺�
     assert.ok(credits.includes(`\`${f.replace(/_[cn]\.(webp|jpg)$/, '')}\``), `${f} 沒有寫在 CREDITS.md`);
     assert.ok(serve.includes(`'${path.extname(f)}':`), `serve.mjs 不認得 ${f}`);
   }
-  assert.deepEqual(fs.readdirSync(ART).sort(), [...list].sort(), '沒有用不到的檔案');
+  for (const f of uiFiles) assert.ok(credits.includes(`\`${f}\``) && fs.statSync(new URL(f, ART)).size > 500, f);
+  assert.deepEqual(fs.readdirSync(ART).sort(), [...list, ...uiFiles].sort(), '沒有用不到的檔案');
   assert.match(fs.readFileSync(new URL('../demo/fps.html', import.meta.url), 'utf8'), /polyhaven\.com/);
 });
 
@@ -1425,4 +1429,61 @@ test('第一人稱：揮刀、丟東西的手也是從自己那一邊伸過來�
   };
   assert.ok(kinds(0.3).includes('throw.frag') && !kinds(0.6).includes('throw.frag'));
   assert.ok(sightOf('rifle_ar', { sight: 'att_scope' }).scoped && !sightOf('rifle_ar', null).scoped && sightOf('sniper_bolt', null).scoped);
+});
+
+test('第一人稱的背包：林場找得到的每一種東西都有照片，槍另外有側面的大照片', () => {
+  const seen = new Set();
+  const add = (list) => list.forEach((it) => it && [it.id, it.ammoId, ...Object.values(it.att ?? {}).map((a) => a.id ?? a)].forEach((id) => id && seen.add(id)));
+  for (let seed = 1; seed <= 40; seed++) {
+    const w = createWorld(seed * 97);
+    for (const c of w.containers) add(c.items);
+    for (const e of w.entities) add([...(e.weapons ?? []), e.melee, e.armor, e.helmet, e.backpack, ...(e.inv ?? []), ...(e.secure ?? [])]);
+  }
+  assert.ok(seen.size > 90, `${seen.size} 種`);
+  // 箱子會隨機掉的每一種、所有的醫療品（快捷欄可以先選）
+  for (const d of Object.values(ITEMS)) if ((!d.special && !d.noPool) || (d.cat === 'med' && !d.zombieOnly)) seen.add(d.id);
+  assert.deepEqual([...seen].filter((id) => !hasPic(id)), []);
+  assert.deepEqual([...seen].filter((id) => ITEMS[id].cat === 'weapon' && !hasPic(id, 'guns')), []);
+  for (const [kind, { ids }] of Object.entries(SHEET)) {
+    assert.equal(new Set(ids).size, ids.length);
+    for (const id of ids) assert.ok(ITEMS[id], `${kind} ${id} 不是遊戲裡的物品`);
+    // 位置都不一樣，沒有超出大圖
+    const at = ids.map((id) => picStyle(id, kind).position);
+    assert.equal(new Set(at).size, ids.length);
+    for (const s of at) assert.ok(s.match(/[\d.]+/g).every((v) => v >= 0 && v <= 100), s);
+  }
+});
+
+test('第一人稱的背包：說明的數字和第一人稱的規則一樣，沒有原版的爆頭率、按鍵', () => {
+  const w = createWorld(3);
+  const p = w.player;
+  p.weapons[0] = { ...makeItem(w, 'rifle_ar'), aff: [{ k: 'deadeye', t: 3 }] };
+  p.slot = 0;
+  p.held = `0:${p.weapons[0].uid}`;
+  const text = notes(p.weapons[0]).join('\n');
+  assert.match(text, /✦ 神射 III：爆頭傷害 \+30%/);
+  assert.match(text, /爆頭 ×2（瞄到頭就算）/);
+  const deg = (aim) => (Object.assign(p, { aim, moving: false, crouching: false, prone: false, bloom: 0 }), spreadOf(w, p).toFixed(1));
+  assert.ok(text.includes(`散佈 ${deg(0)}°（瞄準 ${deg(1)}°）`), `${text}\n${deg(0)} ${deg(1)}`);
+  p.weapons[0] = makeItem(w, 'shotgun_pump');
+  p.held = `0:${p.weapons[0].uid}`;
+  assert.ok(notes(p.weapons[0]).join('\n').includes(`散佈 ${deg(0)}°（瞄準 ${deg(1)}°）`));
+  for (const id of SHEET.items.ids) {
+    const lines = notes(makeItem(w, id));
+    assert.doesNotMatch(lines.join('\n'), /爆頭率|按 E|F 丟|配件台|undefined|NaN/, id);
+    for (const s of lines) assert.equal(rowsOf(s).map(([k, v]) => (k ? `${k} ${v}` : v)).join('　'), s, '拆開來一個字都不少');
+  }
+  assert.deepEqual(rowsOf('傷害 28　射速 450 發/分（全自動）'), [['傷害', '28'], ['射速', '450 發/分（全自動）']]);
+  assert.deepEqual(rowsOf('可以止血'), [[null, '可以止血']]);
+  for (const loot of [true, false]) assert.ok(helpOf(loot).every(([k, s]) => k && s && !/E、/.test(k)));
+  // 箱子的底圖都有樣式
+  const css = fs.readFileSync(new URL('../demo/fps/bag.css', import.meta.url), 'utf8');
+  for (const k of ['crate', 'medbox', 'gunbox', 'pile']) assert.ok(css.includes(`[data-inside='${insideOf(k)}']`), k);
+});
+
+test('第一人稱的背包：重新排版之後，原版點擊、拖曳要認的名字都還在', () => {
+  // fbag.js 只能換樣子：指令的函式不能覆寫，格子一定要經過原版的 cell()
+  const src = fs.readFileSync(new URL('../demo/fps/fbag.js', import.meta.url), 'utf8');
+  for (const f of ['onDown', 'onUp', 'act', 'dropActions', 'dropQuick', 'zoneAt', 'itemAt', 'sourceAt', 'setQuick']) assert.doesNotMatch(src, new RegExp(`^  ${f}\\(`, 'm'), f);
+  for (const f of ['cell', 'render', 'updateProgress', 'startDrag', 'onHover']) assert.match(src, new RegExp(`super\\.${f}\\(`), f);
 });

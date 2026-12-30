@@ -11,6 +11,7 @@ import { Minimap } from '../../src/render/minimap.js';
 import { bearing } from './fwatch.js';
 import { gunOf, placeName, spreadOf } from './fsim.js';
 import { SAY } from './fdata.js';
+import { pic } from './ficons.js';
 
 const $ = (id) => document.getElementById(id);
 const lockKeyName = (lock) => Object.values(ITEMS).find((d) => d.cat === 'key' && d.lock === lock)?.name ?? '鑰匙';
@@ -132,7 +133,7 @@ export class Hud {
     }
   }
 
-  // v：{ yaw, fov, item 手上的, scoped 正在看狙擊鏡, target 面前的東西, quick 快捷欄 5 格, icons, dt }
+  // v：{ yaw, fov, item 手上的, scoped 正在看狙擊鏡, target 面前的東西, quick 快捷欄 5 格, dt }
   update(w, v) {
     const p = w.player;
     this.yaw = v.yaw;
@@ -188,7 +189,7 @@ export class Hud {
     this.set('quick', quick.join('|'), () => {
       $('quick').replaceChildren(...quick.map(([id, i, n]) => {
         const box = make('span', `r-${ITEMS[id].rarity}`);
-        box.append(make('b', '', String(i + 4)), Object.assign(make('img'), { src: v.icons[id], alt: ITEMS[id].name }), make('em', '', String(n)));
+        box.append(make('b', '', String(i + 4)), pic(id, ITEMS[id].name) ?? '', make('em', '', String(n)));
         return box;
       }));
     });
