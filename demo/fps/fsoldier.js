@@ -18,7 +18,7 @@ const OUTFITS = [
   { coat: ['cloth', [0.36, 0.39, 0.32]], pants: ['cloth', [0.25, 0.26, 0.23]], skin: [0.54, 1.3, 1.4], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.12, 0.12, 0.09], torn: true, noBand: true }, // 霧屍：灰綠色的皮膚、破爛的衣服
   { coat: ['cloth', [0.42, 0.36, 0.28]], pants: ['cloth', [0.22, 0.25, 0.28]], skin: [0.6, 1.24, 1.3], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.2, 0.18, 0.14], torn: true, noBand: true },
   { coat: ['skin', [0.56, 1.24, 1.9]], pants: ['skin', [0.48, 1.06, 1.62]], skin: [0.56, 1.24, 1.9], head: 'dead', hat: [0.2, 0.2, 0.16], hair: [0.7, 0.75, 0.72], bare: true, noBand: true }, // 霧中人：灰白色、很高、手很長、有爪子
-  { coat: ['cloth', [0.54, 0.42, 0.24]], pants: ['cloth', [0.3, 0.26, 0.2]], vest: [0.36, 0.28, 0.18], apron: [0.36, 0.28, 0.19], head: 'hair', hat: [0.42, 0.33, 0.2], hair: [0.95, 0.9, 0.82], noBand: true }, // 商人：白頭髮、圍裙
+  { coat: ['cloth', [0.54, 0.42, 0.24]], pants: ['cloth', [0.3, 0.26, 0.2]], vest: [0.36, 0.28, 0.18], apron: [0.36, 0.28, 0.19], skin: [0.82, 1.08, 1.3], head: 'hair', hat: [0.42, 0.33, 0.2], hair: [0.95, 0.9, 0.82], noBand: true }, // 商人：白頭髮、圍裙
 ];
 const WHO = { scav: [0, 1, 2, 3, 4], merc: [5, 6], boss: [7], sniper: [8], zombie: [9, 10], mistman: [11], merchant: [12] };
 // 這個敵人穿第幾套
