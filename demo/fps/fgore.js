@@ -1,7 +1,7 @@
 // 煙、血、掉在地上的肢體（純計算，不碰 WebGL）
 // 座標是畫面的 [x, 高度, y]
 import { B, F } from '../../src/sim/tiles.js';
-import { GORE, SMOKE, SOLIDS, WALL_H } from './fdata.js';
+import { FLASH, GORE, SMOKE, SOLIDS, WALL_H } from './fdata.js';
 import { at } from './fmodel.js';
 import { norm } from './fshape.js';
 import { rayWorld } from './fray.js';
@@ -9,6 +9,9 @@ import { rayWorld } from './fray.js';
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
+// 自己槍口的火光看得到幾成（1 腰射、0 開鏡），畫多大
+export const flashSeen = (aim) => Math.max(0, 1 - aim / FLASH.aim);
+export const flashSize = (type, aim, sup) => (FLASH.size[type] ?? FLASH.other) * flashSeen(aim) * (sup ? FLASH.sup : 1);
 // 自己開一槍的煙：槍口 c（[x, 高度, y]）、鏡頭的右、前。一發固定幾團，往兩邊和上面散
 export function muzzleSmoke(type, aim, c, right, front, rnd = Math.random) {
   const S = SMOKE;

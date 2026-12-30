@@ -175,6 +175,10 @@ export const SMOKE = {
   aim: 0.45, // 瞄準的時候再淡到幾成
 };
 
+// 自己槍口的火光。size：腰射的時候多大（公尺，沒寫的是 other）、sup：消音的剩幾成
+// aim：瞄準到幾成就完全看不到。開鏡的時候槍口在準星、槍身的正後面，會被擋住；火光在槍口前面，也照不到槍朝自己的這一面
+export const FLASH = { size: { pistol: 0.055, shotgun: 0.11, sniper: 0.11 }, other: 0.075, sup: 0.3, aim: 0.9, glow: 0.7 };
+
 // 血、斷肢。cut：打死的那一發，打到 [手腳, 身體, 頭] 有多少機會斷掉（打到身體時斷的是旁邊的手）
 export const GORE = {
   cut: { shotgun: [0.95, 0.45, 0.9], sniper: [0.85, 0, 0.9], rifle: [0.35, 0, 0.12], lmg: [0.4, 0, 0.2], smg: [0.08, 0, 0], pistol: [0.05, 0, 0], bow: [0.1, 0, 0], launcher: [0.6, 0.3, 0.3] },

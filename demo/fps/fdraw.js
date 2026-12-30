@@ -11,12 +11,12 @@ import { readModels } from './fassets.js';
 import { Parts, CAMERA, drawViewGun, drawViewMelee, drawToss, sightOf, tipOf, facing, joint, at } from './fmodel.js';
 import { animate, drawScav, newAnim } from './fbody.js';
 import { shapeOf } from './fspec.js';
-import { floorAt, groundStain, inside, muzzleSmoke, relative, severed, splash, stepGib } from './fgore.js';
+import { flashSeen, flashSize, floorAt, groundStain, inside, muzzleSmoke, relative, severed, splash, stepGib } from './fgore.js';
 import { lampOf } from './fsim.js';
 import { extractDefs, extractStatus } from '../../src/sim/raid.js';
 import { smokeRadius } from '../../src/sim/throwables.js';
 import { WEAPONS } from '../../src/data/items.js';
-import { GORE, GUNPLAY, HOME, MOVES, NIGHT, QUALITY } from './fdata.js';
+import { FLASH, GORE, GUNPLAY, HOME, MOVES, NIGHT, QUALITY } from './fdata.js';
 import { dummyGeo } from './fhome.js';
 
 const NEAR = 0.05;
@@ -787,8 +787,11 @@ export class View {
       view.vp = viewProj(eye, yaw, pitch, fovYOf(68, aspect), aspect, 0.012, 8, roll);
       view.world = toWorld;
       gl.depthRange(0, GUN_DEPTH * 0.98);
-      const k = this.flash > 0 ? 1.7 : 1;
-      this.use('solid', { vp: view.vp, noShade: 1, skyMul: this.lightAt(p) });
+      const seen = this.flash > 0 ? flashSeen(v.aim) : 0;
+      const k = 1 + FLASH.glow * seen;
+      const pts = this.common.pts.slice();
+      if (this.flash > 0) pts[3] *= seen; // 第一個就是自己的火光（night）
+      this.use('solid', { vp: view.vp, noShade: 1, skyMul: this.lightAt(p), pts });
       this.drawParts(this.out.list.map(([n, M]) => [n, M, k]), toWorld);
       gl.depthRange(GUN_DEPTH, 1);
     }
@@ -826,6 +829,8 @@ export class View {
     this.effects(v, eye, B);
     this.flushFx(vp);
     if (view) this.gunFx(v, view, B, p);
+    else this.fired = false; // 狙擊鏡裡看不到槍
+    if (this.flash > 0) this.flash -= v.dt;
 
     if (this.scene.ms) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.scene.ms);
@@ -1090,7 +1095,7 @@ export class View {
         this.quad(c, mul(D, 0.62 / n), mul(side, (0.004 + Math.hypot(...e) * 0.0009) / s), 0, [1.5 * flick, 0.05, 0.04]);
       }
       const z = (on ? 0.05 : 0.03) + Math.hypot(...b.map((q, k) => q - eye[k])) * 0.002;
-      this.quad(b, mul(B.r, z), mul(B.u, z), 1, [on ? 5 * flick : 2.5, 0.14, 0.1]);
+      this.quad(b, mul(B.r, z), mul(B.u, z), 7, [on ? 5 * flick : 2.5, 0.14, 0.1]);
     }
   }
   // 槍口火光、紅點
@@ -1101,31 +1106,28 @@ export class View {
     if (v.laser) {
       const c = v.laser;
       const z = 0.012 + Math.hypot(...c.map((q, k) => q - this.common.eye[k])) * 0.0016;
-      this.quad(c, mul(B.r, z), mul(B.u, z), 1, [6, 0.16, 0.1]);
+      this.quad(c, mul(B.r, z), mul(B.u, z), 7, [6, 0.16, 0.1]);
       this.flushFx(this.common.vp);
     }
     if (view.dot && v.aim > 0.4 && !v.reload) {
       const k = (v.aim - 0.4) / 0.6;
       this.gl.depthRange(0, GUN_DEPTH);
-      this.quad(pos(view.dot), mul(B.r, 0.0011), mul(B.u, 0.0011), 0, [6 * k, 0.2 * k, 0.12 * k]);
-      this.quad(pos(view.dot), mul(B.r, 0.0035), mul(B.u, 0.0035), 1, [0.35 * k, 0.012 * k, 0.008 * k]);
+      this.quad(pos(view.dot), mul(B.r, 0.001), mul(B.u, 0.001), 7, [6 * k, 0.16 * k, 0.1 * k]);
       this.flushFx(view.vp);
     }
     if (this.flash > 0) {
       const type = WEAPONS[v.item?.id]?.type;
-      const s = ({ pistol: 0.055, shotgun: 0.11, sniper: 0.11 }[type] ?? 0.075) * (1 - 0.45 * v.aim) * (this.sup ? 0.3 : 1); // 瞄準的時候小一點，不要蓋住目標；消音的很小
+      const s = flashSize(type, v.aim, this.sup);
       const a = Math.random() * 6;
       const c = pos(view.tip);
       this.gl.depthRange(0, GUN_DEPTH);
-      this.gl.depthFunc(this.gl.ALWAYS);
-      this.quad(c, B.r.map((q, i) => (q * Math.cos(a) + B.u[i] * Math.sin(a)) * s), B.r.map((q, i) => (-q * Math.sin(a) + B.u[i] * Math.cos(a)) * s), 1, [5, 3, 1.25], Math.random()); // 晚上看起來已經很亮，太大會擋住目標
+      // 照深度畫：被槍身、準星擋住的地方看不到
+      if (s > 0.004) this.quad(c.map((q, i) => q + B.f[i] * 0.02), B.r.map((q, i) => (q * Math.cos(a) + B.u[i] * Math.sin(a)) * s), B.r.map((q, i) => (-q * Math.sin(a) + B.u[i] * Math.cos(a)) * s), 1, [5, 3, 1.25], Math.random()); // 晚上看起來已經很亮，太大會擋住目標
       this.flushFx(view.vp);
-      this.gl.depthFunc(this.gl.LEQUAL);
       if (this.fired) {
         this.fired = false; // 一發只冒一次煙
         this.bits.push(...muzzleSmoke(type, v.aim, c, B.r, B.f));
       }
-      this.flash -= v.dt;
     }
     this.gl.depthRange(GUN_DEPTH, 1);
   }

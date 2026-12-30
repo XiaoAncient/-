@@ -13,7 +13,7 @@ import { HOLDS, buildHand, drawHand } from '../demo/fps/fhand.js';
 import { INK, LOOK, SHADERS } from '../demo/fps/fshader.js';
 import { createWorld, step, emptyCmd, hitBody, eyeOf, kickDeg, deathOf, partOf, goneOf, gunOf, lampOf, shellFed, spreadOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, GORE, SMOKE, GUNPLAY, DT, NIGHT, AWARE, FREE_KIT, SAY } from '../demo/fps/fdata.js';
+import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, FLASH, GORE, SMOKE, GUNPLAY, DT, NIGHT, AWARE, FREE_KIT, SAY } from '../demo/fps/fdata.js';
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
 import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
@@ -26,7 +26,7 @@ import { hasPic, picStyle } from '../demo/fps/ficons.js';
 import { SHEET } from '../demo/fps/ficonlist.js';
 import { Parts, cyclePose, drawToss, drawViewGun, drawViewMelee, feedStep, gunModel, magPose, shellPose, sightOf } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, animate, drawScav, glide, livePose, newAnim } from '../demo/fps/fbody.js';
-import { muzzleSmoke, severed, splash, stepGib } from '../demo/fps/fgore.js';
+import { flashSeen, flashSize, muzzleSmoke, severed, splash, stepGib } from '../demo/fps/fgore.js';
 import { extractInfo, promptText, toastOf } from '../demo/fps/fhud.js';
 import { tileColor } from '../demo/fps/fmap.js';
 import { viewProj } from '../demo/fps/fdraw.js';
@@ -991,6 +991,23 @@ test('第一人稱：開槍的煙一發只有幾小團、很淡、馬上散掉�
     const stack = Math.max(1, (SMOKE.life * rpm) / 60) * hip.length;
     assert.ok(stack * SMOKE.a < 0.32, `${type} 疊起來 ${stack * SMOKE.a}`);
   }
+});
+
+test('第一人稱：開鏡射擊看不到自己槍口的火光（每一把槍），也不會照亮槍朝自己的這一面；腰射看得到', () => {
+  for (const id of RAID_GUNS) {
+    const { type } = WEAPONS[id];
+    assert.ok(flashSize(type, 0, false) >= 0.05, id);
+    for (const aim of [FLASH.aim, 0.97, 1]) assert.equal(flashSize(type, aim, false), 0, `${id} 瞄準 ${aim}`);
+    assert.ok(flashSize(type, 0, true) < flashSize(type, 0, false) * 0.5, '消音的很小');
+  }
+  assert.deepEqual([flashSeen(0), flashSeen(1)], [1, 0]);
+  const src = fs.readFileSync(new URL('../demo/fps/fdraw.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /depthFunc\(this\.gl\.ALWAYS\)/, '火光不能穿過槍身');
+  // 星芒的形狀（1）只給火光用：紅點、雷射的光點是圓的（7），不然看起來像在開火
+  assert.deepEqual([...src.matchAll(/this\.quad\(.*?, 1, \[([\d.]+)[,)]/g)].map((m) => m[1]).sort(), ['5', '7'], '自己的、敵人的火光');
+  // 狙擊鏡裡不畫槍，火光照亮旁邊的時間也要照樣倒數（不然會一直亮著）
+  const fx = src.slice(src.indexOf('  gunFx(v, view'));
+  assert.ok(!/flash -= v\.dt/.test(fx) && /this\.flash -= v\.dt/.test(src));
 });
 
 test('第一人稱：狙擊槍的彈匣拔掉之後，槍身上沒有另一個彈匣', () => {

@@ -150,10 +150,11 @@ float cut(float v,float at){ float w=max(fwidth(v),1e-4); return smoothstep(at+w
 void main(){ gP=vP; vec2 q=vUv*2.0-1.0; float r=length(q); int k=int(vK+0.5);
   if(k==0){ o=vec4(vCol.rgb*smoothstep(1.0,0.3,abs(q.x))*(abs(q.y)<0.5?1.0:0.35),0.0); return; } // 子彈的線、雷射（加亮）
   float n=texture(noise,vUv*0.35+vCol.a*0.7+vP.xz*0.05).r;
-  if(k==1||k==5||k==6){ // 1 槍口火光、光點：尖尖的星形；5 火：一朵一朵往上收；6 爆炸：一團鋸齒。中間亮、外面是原本的顏色
+  if(k==1||k==5||k==6){ // 1 槍口火光：尖尖的星形；5 火：一朵一朵往上收；6 爆炸：一團鋸齒。中間亮、外面是原本的顏色
     float m=max(vCol.r,max(vCol.g,vCol.b)); float s,e;
     if(k==1){ float a=atan(q.y,q.x); float j=0.6+0.4*sin(a*2.0+vCol.a*31.0); s=0.24+0.76*j*pow(abs(cos(a*3.5+vCol.a*9.0)),6.0); e=r/s; } else if(k==6){ float a=atan(q.y,q.x); float z=abs(fract(a*2.228+vCol.a*0.37)*2.0-1.0),y=abs(fract(a*0.955+vCol.a*0.71)*2.0-1.0); e=r/(0.42+0.26*z+0.24*y+(n-0.5)*0.5); } else { q.y+=0.12; q.x/=mix(0.95,0.22,clamp(q.y*0.5+0.5,0.0,1.0)); e=length(q)+(n-0.5)*0.5; }
     float a=cut(e,0.92)*min(1.0,m*1.2); vec3 c=vCol.rgb/m*min(m,1.7); c=mix(c,k==5?vec3(3.0,1.9,0.55):vec3(3.6,3.1,2.1),cut(e,0.5)); o=vec4(c*a,a); return; }
+  if(k==7){ float m=max(vCol.r,max(vCol.g,vCol.b)); float a=cut(r,0.88)*min(1.0,m*1.2); o=vec4(mix(vCol.rgb/m*min(m,1.7),vec3(3.2,0.9,0.7),cut(r,0.42))*a,a); return; } // 紅點、雷射打到的地方：圓的
   if(k==2){ // 煙、塵土：一朵一朵的，下面暗一階
     float a=cut(r+(n-0.5)*0.9,0.78)*vCol.a; vec3 c=vCol.rgb*(SKYUP*0.8+MOON*0.6+LAMP*lamp(vP)*0.62+glow(vec3(0,1,0),0.5)*0.4)*(q.y+(n-0.5)*1.6>-0.2?1.0:0.72); o=vec4(fog(c,vP)*a,a); return; }
   if(k==4){ // 地上、牆上的血（vCol：看得到多少天空、多乾、濃度）
