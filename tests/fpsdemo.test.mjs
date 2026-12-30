@@ -28,6 +28,7 @@ import { Parts, cyclePose, drawToss, drawViewGun, drawViewMelee, feedStep, gunMo
 import { DEATHS, DEATH_TIME, animate, drawScav, glide, livePose, newAnim } from '../demo/fps/fbody.js';
 import { muzzleSmoke, severed, splash, stepGib } from '../demo/fps/fgore.js';
 import { extractInfo, promptText, toastOf } from '../demo/fps/fhud.js';
+import { tileColor } from '../demo/fps/fmap.js';
 import { viewProj } from '../demo/fps/fdraw.js';
 import { B, F, SOLID } from '../src/sim/tiles.js';
 import { createWorld as createRaid, stepWorld } from '../src/sim/world.js';
@@ -1431,7 +1432,7 @@ test('第一人稱：揮刀、丟東西的手也是從自己那一邊伸過來�
   assert.ok(sightOf('rifle_ar', { sight: 'att_scope' }).scoped && !sightOf('rifle_ar', null).scoped && sightOf('sniper_bolt', null).scoped);
 });
 
-test('第一人稱的背包：林場找得到的每一種東西都有照片，槍另外有側面的大照片', () => {
+test('第一人稱的背包：林場找得到的每一種東西都有圖，槍另外有側面的大圖', () => {
   const seen = new Set();
   const add = (list) => list.forEach((it) => it && [it.id, it.ammoId, ...Object.values(it.att ?? {}).map((a) => a.id ?? a)].forEach((id) => id && seen.add(id)));
   for (let seed = 1; seed <= 40; seed++) {
@@ -1486,4 +1487,16 @@ test('第一人稱的背包：重新排版之後，原版點擊、拖曳要認�
   const src = fs.readFileSync(new URL('../demo/fps/fbag.js', import.meta.url), 'utf8');
   for (const f of ['onDown', 'onUp', 'act', 'dropActions', 'dropQuick', 'zoneAt', 'itemAt', 'sourceAt', 'setQuick']) assert.doesNotMatch(src, new RegExp(`^  ${f}\\(`, 'm'), f);
   for (const f of ['cell', 'render', 'updateProgress', 'startDrag', 'onHover']) assert.match(src, new RegExp(`super\\.${f}\\(`), f);
+});
+
+test('第一人稱的小地圖：只換配色，牆是墨線、能走的地方不會是黑的', () => {
+  const w = createWorld(5);
+  const { map } = w;
+  const sum = (c) => c[0] + c[1] + c[2];
+  let walls = 0;
+  for (let i = 0; i < map.w * map.h; i++) {
+    const c = tileColor(map, i);
+    if (map.block[i] === B.WALL) { walls++; assert.ok(sum(c) < 80); } else if (!map.isSolid(i % map.w, Math.floor(i / map.w))) assert.ok(sum(c) > 150, `${map.block[i]}/${map.floor[i]}`);
+  }
+  assert.ok(walls > 100);
 });

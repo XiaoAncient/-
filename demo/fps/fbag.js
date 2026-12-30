@@ -9,7 +9,7 @@ import { GUNPLAY } from './fdata.js';
 import { hasPic, pic } from './ficons.js';
 
 const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
-// 照片用 ficons.js 的，原版的像素圖用不到：先給一張空白的
+// 圖用 ficons.js 的，原版的像素圖用不到：先給一張空白的
 const BLANK = new Proxy({}, { get: () => 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==' });
 // 空的裝備格：淡淡的影子，看得出來是放什麼的
 const GHOST = { w0: 'rifle_ar', w1: 'pistol_service', melee: 'melee_knife', armor: 'armor_military', helmet: 'helmet_military', backpack: 'bag_military' };
@@ -67,7 +67,7 @@ export class Bag extends InventoryUI {
     this.found = [null, 0]; // 上次畫的箱子、搜到第幾件：剛搜到的那一格閃一下
   }
 
-  // 格子：照片、名字、數量，稀有度是下面那一條
+  // 格子：圖、名字、數量，稀有度是右上角的色角
   cell(it, attrs) {
     const d = super.cell(it, attrs);
     const def = ITEMS[it.id];
@@ -103,7 +103,7 @@ export class Bag extends InventoryUI {
     if (this.drag) this.markZones();
   }
 
-  // 裝備格：槍放側面的大照片，旁邊寫口徑、子彈、配件
+  // 裝備格：槍放側面的大圖，旁邊寫口徑、子彈、配件
   dress(box, p) {
     const k = box.dataset.slot;
     const gun = k === 'w0' || k === 'w1';
@@ -147,7 +147,7 @@ export class Bag extends InventoryUI {
     g.querySelector('img').replaceWith(pic(id, '', gun ? 'guns' : 'items') ?? '');
   }
 
-  // 說明：上面大照片，數字一格一格排好
+  // 說明：上面大圖，數字一格一格排好
   onHover(e) {
     super.onHover(e);
     const tip = this.el.tip;

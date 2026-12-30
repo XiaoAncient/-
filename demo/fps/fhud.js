@@ -7,7 +7,7 @@ import { throwableOf } from '../../src/sim/throwables.js';
 import { OVERDOSE } from '../../src/sim/stims.js';
 import { ITEMS, MEDS, RARITY, WEAPONS } from '../../src/data/items.js';
 import { PLAYER } from '../../src/config.js';
-import { Minimap } from '../../src/render/minimap.js';
+import { InkMap } from './fmap.js';
 import { bearing } from './fwatch.js';
 import { gunOf, placeName, spreadOf } from './fsim.js';
 import { SAY } from './fdata.js';
@@ -71,7 +71,7 @@ export function toastOf(e, w) {
 export class Hud {
   constructor() {
     this.last = {};
-    this.map = new Minimap($('map'));
+    this.map = new InkMap($('map'));
     this.ticks = Array.from({ length: 24 }, (_, i) => {
       const el = make('i', i % 3 === 0 ? 'big' : '', i % 3 === 0 ? DIRS[i / 3] : String(i * 15));
       $('compass').append(el);

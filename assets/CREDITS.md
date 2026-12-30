@@ -79,10 +79,10 @@
 
 手槍 `pistol_service`、狙擊槍 `sniper_bolt` 以外的槍、配件、近戰武器、投擲物、士兵、野狗、霧屍、房子、車子都是程式做的模型。
 
-### 背包介面的物品照片、字型
+### 背包介面的物品圖、字型
 
-`items.webp`（每一種物品一格）、`guns.webp`（槍的側面）是用 Blender 把 3D 模型拍成照片再排在一起的（`tools/fpsicons/`）。槍、近戰、投擲物、配件就是遊戲裡的模型，其他大部分是自己做的；標籤上的字和圖都是自己畫的，沒有用真的牌子。
-下面這幾樣用 Poly Haven 的模型（CC0），打光用 https://polyhaven.com/a/studio_small_09 （CC0）：
+`items.webp`（每一種物品一格）、`guns.webp`（槍的側面）是用 Blender 把 3D 模型算出形狀和顏色，再用程式畫成墨線加平塗的圖（`tools/fpsicons/`）。槍、近戰、投擲物、配件就是遊戲裡的模型，其他大部分是自己做的；標籤上的字和圖都是自己畫的，沒有用真的牌子。
+下面這幾樣用 Poly Haven 的模型（CC0）：
 
 | 物品 | 原本的素材 |
 |---|---|
@@ -95,9 +95,9 @@
 | 筆記型電腦 | https://polyhaven.com/a/classic_laptop |
 | 電子零件 | https://polyhaven.com/a/circuit_board |
 
-- **Barlow Condensed**：`barlow500.woff2`、`barlow600.woff2`，介面的數字、英文
-  - 作者：The Barlow Project Authors　來源：https://github.com/jpt/barlow （npm 的 `@fontsource/barlow-condensed`）
-  - 授權：SIL Open Font License 1.1（`barlow-OFL.txt`）
+- **思源黑體繁中（Noto Sans TC）**：`notosanstc500.woff2`、`notosanstc900.woff2`，介面的字（只留用得到的字）
+  - 作者：Adobe　來源：https://github.com/google/fonts/tree/main/ofl/notosanstc
+  - 授權：SIL Open Font License 1.1（`notosanstc-OFL.txt`）
 
 ## 第一人稱原型的聲音（`assets/fps-audio/`，只有 `demo/fps.html` 用，不打包進遊戲）
 
