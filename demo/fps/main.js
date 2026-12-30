@@ -23,7 +23,7 @@ import { findInteractable } from '../../src/sim/containers.js';
 import { makeItem } from '../../src/sim/inventory.js';
 import { throwableOf } from '../../src/sim/throwables.js';
 import { cleanQuickbar } from '../../src/sim/profile.js';
-import { ITEMS, RARITY, WEAPONS } from '../../src/data/items.js';
+import { ITEMS, WEAPONS } from '../../src/data/items.js';
 import { SPAWNS } from '../../src/data/raid.js';
 
 const $ = (id) => document.getElementById(id);
