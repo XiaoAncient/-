@@ -234,7 +234,7 @@ export function copy(to, from) {
   }
 }
 
-// near：多近才畫細的；shadow：要不要影子；fade：草，遠一點就慢慢變矮不見
+// near：多近才畫細的；fade：草，遠一點就慢慢變矮不見
 export function buildProps(models) {
   const p = {
     fir0: conifer(1, { h: 11.5, low: 2.4, len: 2.5, layers: [LEAF.fir1, LEAF.fir2], step: 0.62, droop: 0.34, bark: 'bark', far: [LEAF.firtree1, LEAF.firtree2], farY: 1.5 }),
@@ -258,7 +258,6 @@ export function buildProps(models) {
   };
   for (const [k, v] of Object.entries(p)) {
     v.fade = /^(grass|fern)/.test(k);
-    v.shadow = !v.fade;
   }
   return p;
 }

@@ -2,7 +2,7 @@
 // 一個頂點 32 位元組：位置 3 個 float｜法線 3 個 int8＋被風吹動多少｜貼圖 u v｜顏色 3 個 uint8（128 = 1 倍）＋看得到多少天空｜第幾張貼圖
 export const STRIDE = 32;
 
-// 貼圖的順序（assets/fps/名字_c.webp、_n.jpg）
+// 貼圖的順序（assets/fps/名字_c.webp）
 export const MATS = ['grass', 'dirt', 'forest', 'gravel', 'wood', 'concrete', 'plank', 'asphalt', 'stone', 'plaster', 'inner', 'woodwall', 'roof', 'bark', 'bark2', 'rock', 'green', 'rust', 'sack', 'door', 'fence', 'cloth', 'camo', 'camo2', 'gunmetal', 'polymer', 'leather', 'skin'];
 export const LEAVES = ['l_fir1', 'l_fir2', 'l_pine', 'l_firtree1', 'l_firtree2', 'l_leaf1', 'l_leaf2', 'l_oak', 'l_bush1', 'l_bush2', 'l_grass1', 'l_grass2', 'l_grass3', 'l_fern'];
 export const GUNTEX = ['g_pistol', 'g_rifle', 'g_scope', 'g_crate'];

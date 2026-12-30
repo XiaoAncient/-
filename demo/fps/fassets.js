@@ -1,8 +1,8 @@
-// 載入美術素材：貼圖（assets/fps/*_c.webp 顏色、*_n.jpg 起伏和粗糙度）、槍和木箱的模型（models.json）
+// 載入美術素材：貼圖（assets/fps/*_c.webp）、槍和木箱的模型（models.json）
 import { MATS, LEAVES, GUNTEX, Geo, IDENT } from './fshape.js';
 
 const DIR = '../../assets/fps/';
-export const files = () => [...MATS, ...LEAVES, ...GUNTEX].flatMap((n) => [`${n}_c.webp`, `${n}_n.jpg`]).concat('models.json');
+export const files = () => [...MATS, ...LEAVES, ...GUNTEX].map((n) => `${n}_c.webp`).concat('models.json');
 // 介面用的，CSS 自己載入（物品的圖、字型都是 tools/fpsicons/ 做的）
 export const uiFiles = ['items.webp', 'guns.webp', 'notosanstc500.woff2', 'notosanstc900.woff2', 'notosanstc-OFL.txt'];
 

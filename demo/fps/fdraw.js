@@ -1,7 +1,7 @@
-// WebGL2 畫面。一幀的順序：影子（太陽看出去的深度）→ 場景（HDR）→ 手上的槍 → 光束和暗角 → 光暈 → 色調
+// WebGL2 畫面。一幀的順序：手上的槍 → 場景 → 煙、火光、血 → 描墨線、調亮度
 import { BORDER, CHUNK, PROP_SIZE, buildChunk, groundMap, lightField } from './fgeo.js';
 import { Geo, GUNTEX, LEAVES, MATS, STRIDE } from './fshape.js';
-import { SHADERS, SUN } from './fshader.js';
+import { LOOK, SHADERS } from './fshader.js';
 import { PROPS, buildProps } from './fplants.js';
 import { attGeo, buildGun, fist, loadGeo, meleeGeo, sleeve, throwGeo } from './fguns.js';
 import { buildDog } from './fbeast.js';
@@ -20,7 +20,6 @@ import { GORE, GUNPLAY, MOVES, NIGHT, QUALITY } from './fdata.js';
 
 const NEAR = 0.05;
 const GUN_DEPTH = 0.02; // 手上的槍用掉深度的前 2%，永遠在最前面，不會插進牆裡
-const LIMIT = [10, 34, 105]; // 三層影子各管幾公尺
 const FXN = 10;
 const CUT_AT = { upper: [0, 0, -0.04], lower: [0, 0, -0.02], thigh: [0, 0.04, 0], shin: [0, 0.02, 0] }; // 斷下來的那一節，斷口在哪一頭
 
@@ -71,21 +70,6 @@ export function basis(yaw, pitch, roll = 0) {
 }
 export const fovYOf = (fovX, aspect) => 2 * Math.atan(Math.tan((fovX * Math.PI) / 360) / aspect);
 
-// 從太陽看出去的正交投影，中心對齊到一格影子貼圖（走動時影子的邊緣才不會閃）
-export function sunMatrix(center, R, size) {
-  const f = SUN.map((v) => -v);
-  const l = Math.hypot(f[0], f[2]);
-  const r = [-f[2] / l, 0, f[0] / l];
-  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]].map((v) => -v);
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const t = (2 * R) / size;
-  const cx = Math.round(dot(r, center) / t) * t;
-  const cy = Math.round(dot(u, center) / t) * t;
-  const D = R + 45;
-  const cz = dot(f, center);
-  return new Float32Array([r[0] / R, u[0] / R, f[0] / D, 0, r[1] / R, u[1] / R, f[1] / D, 0, r[2] / R, u[2] / R, f[2] / D, 0, -cx / R, -cy / R, -cz / D, 1]);
-}
-
 const EYE4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const mat4 = (M) => new Float32Array([M.r[0], M.r[1], M.r[2], 0, M.u[0], M.u[1], M.u[2], 0, M.f[0], M.f[1], M.f[2], 0, M.o[0], M.o[1], M.o[2], 1]);
 
@@ -134,7 +118,6 @@ export class View {
     if (!gl) throw new Error('這個瀏覽器不能用 WebGL2');
     this.gl = gl;
     this.hdr = Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-    this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.p = Object.fromEntries(Object.entries(SHADERS).map(([k, v]) => [k, program(gl, v)]));
     this.tex = { mats: this.pack(MATS, assets, 512), leaf: this.pack(LEAVES, assets, 512, true), guns: this.pack(GUNTEX, assets, 1024) };
     this.noise = this.flatTex(noiseImage(), 256, 256, true);
@@ -168,7 +151,7 @@ export class View {
       if (q.farSolid?.n) far.push(this.mesh(q.farSolid, 'mats', true));
       if (q.farLeaf?.n) far.push(this.mesh(q.farLeaf, 'leaf', true));
       const pool = () => ({ a: new Float32Array(PROP_SIZE * 64), n: 0, buf: gl.createBuffer() });
-      return { name, near, far: far.length ? far : near, fade: q.fade, nearD: q.nearD, shadow: q.shadow, pools: { near: pool(), far: pool(), sun: pool(), sunFar: pool() } };
+      return { name, near, far: far.length ? far : near, fade: q.fade, nearD: q.nearD, pools: { near: pool(), far: pool() } };
     });
     this.fx = { a: new Float32Array(FXN * 6 * 2600), n: 0, buf: gl.createBuffer(), vao: gl.createVertexArray() };
     gl.bindVertexArray(this.fx.vao);
@@ -209,25 +192,21 @@ export class View {
     return t;
   }
 
-  // 一疊同樣大小的圖：顏色一疊、起伏一疊
+  // 一疊同樣大小的圖
   pack(names, assets, size, clamp = false) {
     const { gl } = this;
-    const make = (fmt, ext) => {
-      const t = gl.createTexture();
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(size) + 1, fmt, size, size, names.length);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-      names.forEach((n, i) => assets[n + ext] && gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, assets[n + ext]));
-      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      if (clamp) for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.CLAMP_TO_EDGE);
-      if (this.aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
-      return t;
-    };
-    return { col: make(gl.SRGB8_ALPHA8, '_c.webp'), nrm: make(gl.RGBA8, '_n.jpg') };
+    const t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(size) + 1, gl.SRGB8_ALPHA8, size, size, names.length);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    names.forEach((n, i) => assets[`${n}_c.webp`] && gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, assets[`${n}_c.webp`]));
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    if (clamp) for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.CLAMP_TO_EDGE);
+    return t;
   }
 
   mesh(geo, tex, inst = false) {
@@ -255,40 +234,16 @@ export class View {
   }
 
   setQuality(name) {
-    const { gl } = this;
     this.quality = QUALITY[name] ? name : 'high';
     this.q = QUALITY[this.quality];
-    const { shadow, layers } = this.q;
-    if (this.sh) {
-      gl.deleteTexture(this.sh.tex);
-      this.sh.fb.forEach((f) => gl.deleteFramebuffer(f));
-    }
-    const tex = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, shadow, shadow, layers);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.LINEAR);
-    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, gl.CLAMP_TO_EDGE);
-    const fb = Array.from({ length: layers }, (_, i) => {
-      const f = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, tex, 0, i);
-      gl.drawBuffers([gl.NONE]);
-      gl.readBuffer(gl.NONE);
-      return f;
-    });
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.sh = { tex, fb, M: LIMIT.map(() => new Float32Array(16)), at: null };
     this.size = '';
   }
 
   // 畫到哪裡：解析度變了就重做
   targets() {
     const { gl, canvas, q } = this;
-    const W = Math.max(2, Math.round(canvas.width * q.scale));
-    const H = Math.max(2, Math.round(canvas.height * q.scale));
+    const W = canvas.width;
+    const H = canvas.height;
     const id = `${W}x${H}`;
     if (this.size === id) return;
     this.size = id;
@@ -299,27 +254,24 @@ export class View {
     }
     this.rt = [];
     const fmt = this.hdr ? gl.RGBA16F : gl.RGBA8;
-    const texture = (w, h, f, linear = true) => {
+    const texture = (f) => {
       const tex = gl.createTexture();
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h);
-      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, linear ? gl.LINEAR : gl.NEAREST);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, f, W, H);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       this.rt.push({ tex });
       return tex;
     };
-    const frame = (col, depth) => {
-      const fb = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      if (col) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, col, 0);
-      if (depth) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
-      this.rt.push({ fb });
-      return fb;
-    };
-    const color = texture(W, H, fmt);
-    const depth = texture(W, H, gl.DEPTH_COMPONENT24, false);
-    this.scene = { W, H, color, depth, fb: frame(color, depth), ms: null };
+    const color = texture(fmt);
+    const depth = texture(gl.DEPTH_COMPONENT24);
+    const one = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, one);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+    this.rt.push({ fb: one });
+    this.scene = { W, H, color, depth, fb: one, ms: null };
     if (q.msaa) {
       const n = Math.min(q.msaa, gl.getInternalformatParameter(gl.RENDERBUFFER, fmt, gl.SAMPLES)?.[0] ?? 0);
       if (n > 1) {
@@ -336,16 +288,6 @@ export class View {
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) this.scene.ms = fb;
       }
     }
-    const half = (w, h) => {
-      const tex = texture(w, h, fmt);
-      return { tex, fb: frame(tex), w, h };
-    };
-    const w2 = Math.max(1, W >> 1);
-    const h2 = Math.max(1, H >> 1);
-    this.rays = q.rays ? [half(w2, h2), half(w2, h2)] : null;
-    this.bloom = [];
-    if (q.bloom) for (let i = 1; i <= 6; i++) this.bloom.push(half(Math.max(1, W >> i), Math.max(1, H >> i)));
-    if (!this.black) this.black = this.flatTex(new Uint8Array([0, 0, 0, 255]), 1, 1, false);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -361,7 +303,6 @@ export class View {
     for (const k of [this.gl.TEXTURE_WRAP_S, this.gl.TEXTURE_WRAP_T]) this.gl.texParameteri(this.gl.TEXTURE_2D, k, this.gl.CLAMP_TO_EDGE);
     this.bits.length = this.stains.length = this.gibs.length = 0;
     this.body.clear();
-    this.sh.at = null;
     this.booms = [];
     // 林場裡的人手上的槍、身上的衣服先做好，走過去才不會頓一下
     for (const id of new Set(w.enemies.map((e) => e.gun?.id).filter(Boolean))) this.gunParts(id);
@@ -391,7 +332,6 @@ export class View {
         this.dropChunk(c);
         this.make(k, c.cx, c.cy);
       }
-      this.sh.at = null;
     }
     const t0 = performance.now();
     const todo = [];
@@ -620,15 +560,14 @@ export class View {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(target, tex);
   }
-  // 0 顏色、1 起伏、2 影子、3 雜訊、4 地面的表、5～7 後製
+  // 0 材質、1 雜訊、2 地面的表、3 畫好的場景、4 深度
   useTex(name) {
     if (this.bound === name) return;
     this.bound = name;
-    this.bind(0, this.gl.TEXTURE_2D_ARRAY, this.tex[name].col);
-    this.bind(1, this.gl.TEXTURE_2D_ARRAY, this.tex[name].nrm);
+    this.bind(0, this.gl.TEXTURE_2D_ARRAY, this.tex[name]);
   }
 
-  // 看得到（或影子範圍裡）的東西挑出來，近的放細的、遠的放簡單的
+  // 看得到的東西挑出來，近的放細的、遠的放簡單的
   gather(eye, far, visible) {
     const { q } = this;
     for (const p of this.props) for (const l of Object.values(p.pools)) l.n = 0;
@@ -643,22 +582,17 @@ export class View {
       l.n++;
     };
     const { zoom } = this; // 狙擊鏡放大的時候，遠的東西也要畫細的
-    const sun2 = ((q.layers > 1 ? LIMIT[1] : LIMIT[0]) * 1.5 + 6) ** 2;
     const grass2 = q.grass ** 2;
-    const farShadow = q.layers > 2 ? (LIMIT[2] * 1.3) ** 2 : 0;
     for (const c of this.chunks.values()) {
       const cd = chunkDist(c.cx, c.cy, eye[0], eye[2]);
       if (cd > far) continue;
-      const vis = visible(c);
-      const shad = cd * cd < Math.max(sun2, farShadow);
-      if (!vis && !shad) continue;
+      if (!visible(c)) continue;
       for (let k = 0; k < c.props.length; k++) {
         const a = c.props[k];
         if (!a) continue;
         const P = this.props[k];
         const near2 = ((P.nearD ? Math.min(P.nearD, q.near) : q.near) * zoom) ** 2;
-        const sunNear = Math.min(near2, 20 ** 2);
-        if (P.fade && (!vis || cd > q.grass)) continue;
+        if (P.fade && cd > q.grass) continue;
         for (let i = 0; i < a.length; i += PROP_SIZE) {
           const dx = a[i] - eye[0];
           const dy = a[i + 2] - eye[2];
@@ -667,9 +601,7 @@ export class View {
             if (d2 < grass2) push(P.pools.near, a, i);
             continue;
           }
-          if (vis) push(d2 < near2 ? P.pools.near : P.pools.far, a, i);
-          if (d2 < sun2) push(d2 < sunNear ? P.pools.sun : P.pools.sunFar, a, i);
-          else if (d2 < farShadow) push(P.pools.sunFar, a, i);
+          push(d2 < near2 ? P.pools.near : P.pools.far, a, i);
         }
       }
     }
@@ -708,22 +640,19 @@ export class View {
     this.drawn += m.n / 3;
   }
   // wounds：身上的傷（哪一節 → [x, y, z, 多大] 接成一排）
-  drawParts(list, base = null, tints = true, lo = false, wounds = null) {
+  drawParts(list, base = null, lo = false, wounds = null) {
     for (const [name, M, tint, tag] of list) {
       const meshes = (lo && this.parts[`${name}~`]) || this.parts[name] || this.wear(name, lo);
-      if (tints) {
-        const hurt = wounds?.[tag];
-        const man = name.startsWith('man.') || name.startsWith('dog.');
-        this.set({ model: mat4(base ? base(M) : M), tint: [tint, tint, tint], wounds: hurt ? hurt.length / 4 : 0, wet: name.startsWith('gore.') ? 1 : 0, grime: man ? (/shin|open/.test(name) ? 0.9 : /head/.test(name) ? 0.35 : 0.6) : 0 });
-        if (hurt) this.set({ wound: hurt });
-      }
-      else this.set({ model: mat4(M) });
+      const hurt = wounds?.[tag];
+      const grime = !name.startsWith('man.') ? 0 : /shin|open/.test(name) ? 0.55 : /head/.test(name) ? 0.2 : 0.4; // 小腿最髒
+      this.set({ model: mat4(base ? base(M) : M), tint: [tint, tint, tint], wounds: hurt ? hurt.length / 4 : 0, grime, wet: name.startsWith('gore.') ? 1 : 0 });
+      if (hurt) this.set({ wound: hurt });
       for (const m of meshes) {
-        if (tints) this.useTex(m.tex);
+        this.useTex(m.tex);
         this.drawMesh(m);
       }
     }
-    this.set({ model: EYE4, tint: [1, 1, 1], ...(tints ? { wounds: 0, wet: 0, grime: 0 } : {}) });
+    this.set({ model: EYE4, tint: [1, 1, 1], wounds: 0, grime: 0, wet: 0 });
   }
   // 零件用到才做：同一組的一次做完（一套衣服、一把槍、全部的配件……），細的、簡單的各一份
   wear(name, lo) {
@@ -751,41 +680,6 @@ export class View {
     Geo.lod = 1;
     if (!this.parts[name]) throw new Error(`沒有這個零件：${name}`);
     return (lo && this.parts[`${name}~`]) || this.parts[name];
-  }
-
-  shadows(eye, f) {
-    const { gl, q, sh } = this;
-    gl.viewport(0, 0, q.shadow, q.shadow);
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1.6, 2.5);
-    gl.colorMask(false, false, false, false);
-    for (let c = 0; c < q.layers; c++) {
-      const R = LIMIT[c];
-      // 最遠的那一層不用每幀重畫
-      if (c === 2) {
-        const moved = sh.at ? Math.hypot(sh.at[0] - eye[0], sh.at[2] - eye[2]) + Math.abs(sh.at[3] - f[0]) * 40 + Math.abs(sh.at[4] - f[2]) * 40 : 99;
-        if (moved < 6 && sh.age++ < 30) continue;
-        sh.at = [...eye, f[0], f[2]];
-        sh.age = 0;
-      }
-      const l = Math.hypot(f[0], f[2]) || 1;
-      const mid = [eye[0] + (f[0] / l) * R * 0.5, 1, eye[2] + (f[2] / l) * R * 0.5];
-      sh.M[c] = sunMatrix(mid, R, q.shadow);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, sh.fb[c]);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      this.use('depth', { vp: sh.M[c], model: EYE4, fade: 0 });
-      for (const k of this.chunks.values()) if (chunkDist(k.cx, k.cy, mid[0], mid[2]) < R * 1.25 + 8) this.drawMesh(k.solid);
-      this.drawProps('solid', c < 2 ? [['sun', 'near'], ['sunFar', 'far']] : [['sun', 'far'], ['sunFar', 'far']], false);
-      if (c < 2) for (const m of this.men) if (m.d < R * 1.3) this.drawParts(m.list, null, false, c > 0 || m.lo);
-      if (c === 0) for (const g of [...this.gibs, ...this.things]) this.drawParts(g.list, null, false, true);
-      this.use('depthLeaf', { vp: sh.M[c], model: EYE4, fade: 0 });
-      this.useTex('leaf');
-      gl.disable(gl.POLYGON_OFFSET_FILL);
-      this.drawProps('leaf', c < 2 ? [['sun', 'near'], ['sunFar', 'far']] : [['sun', 'far'], ['sunFar', 'far']], false);
-      gl.enable(gl.POLYGON_OFFSET_FILL);
-    }
-    gl.colorMask(true, true, true, true);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
   }
 
   // v：{ yaw, pitch, alpha, dt, fov, far, aim, lower, run, bob, move, reload, feed, cycle, slide, item（手上的：{ kind: 'gun'、'melee', id, att }，空手是 null）, swing, toss }
@@ -856,14 +750,10 @@ export class View {
     gl.depthRange(0, 1);
     gl.vertexAttrib4f(5, 0, 0, 0, 0);
     gl.vertexAttrib4f(6, 1, 1, 1, 1);
-    this.common = { eye, eyeV: eye, far: v.far, time: this.time, noise: 3, tex: 0, nrm: 1, shTex: 2, floorT: 4, vol: q.rays ? 1 : 0, shN: q.layers, shR: LIMIT.map((r) => r * 1.2) };
-    this.shadows(eye, B.f);
-    this.bind(2, gl.TEXTURE_2D_ARRAY, this.sh.tex);
-    this.bind(3, gl.TEXTURE_2D, this.noise);
-    this.bind(4, gl.TEXTURE_2D, this.floor);
-    const shM = new Float32Array(48);
-    this.sh.M.forEach((m, i) => shM.set(m, i * 16));
-    Object.assign(this.common, this.night(v, eye, B), { shM, vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, mapSize: [w.map.w, w.map.h] });
+    this.common = { eye, eyeV: eye, far: v.far, time: this.time, noise: 1, tex: 0, floorT: 2 };
+    this.bind(1, gl.TEXTURE_2D, this.noise);
+    this.bind(2, gl.TEXTURE_2D, this.floor);
+    Object.assign(this.common, this.night(v, eye, B), { vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, mapSize: [w.map.w, w.map.h] });
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.ms ?? this.scene.fb);
     gl.viewport(0, 0, W, H);
@@ -900,23 +790,21 @@ export class View {
     for (const m of this.men) {
       if (!m.see) continue;
       this.set({ skyMul: m.sky });
-      this.drawParts(m.list, null, true, m.lo, m.wounds);
+      this.drawParts(m.list, null, m.lo, m.wounds);
     }
     for (const g of this.gibs) {
       this.set({ skyMul: this.lightAt({ x: g.M.o[0], y: g.M.o[2] }) });
-      this.drawParts(g.list, null, true, Math.hypot(g.M.o[0] - eye[0], g.M.o[2] - eye[2]) > 22 * this.zoom, g.wounds);
+      this.drawParts(g.list, null, Math.hypot(g.M.o[0] - eye[0], g.M.o[2] - eye[2]) > 22 * this.zoom, g.wounds);
     }
     for (const t of this.things) {
       this.set({ skyMul: t.sky });
-      this.drawParts(t.list, null, true, false);
+      this.drawParts(t.list);
     }
     this.use('leaf');
     this.useTex('leaf');
-    if (this.scene.ms) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     this.drawProps('leaf', [['near', 'near'], ['far', 'far']], false);
     this.set({ fade: q.grass });
     this.drawProps('leaf', [['near', 'near']], true);
-    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     this.use('ground');
     this.useTex('mats');
     for (const c of vis) this.drawMesh(c.ground);
@@ -958,53 +846,25 @@ export class View {
     };
   }
 
-  pass(name, target, vals) {
-    const { gl, canvas } = this;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target?.fb ?? null);
-    gl.viewport(0, 0, target?.w ?? canvas.width, target?.h ?? canvas.height);
-    this.use(name, vals);
-    gl.bindVertexArray(this.empty);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
+  // 描線、調亮度，畫到畫面上
   post(v, farZ, p) {
-    const { gl, scene, rays, bloom, q } = this;
+    const { gl, canvas, scene } = this;
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.depthRange(0, 1);
-    const T = gl.TEXTURE_2D;
-    if (rays) {
-      const a = (farZ + NEAR) / (NEAR - farZ);
-      const b = (2 * farZ * NEAR) / (NEAR - farZ);
-      const s = (1 - GUN_DEPTH) / 2;
-      this.bind(5, T, scene.depth);
-      this.pass('rays', rays[0], { depth: 5, zz: [-s * b, GUN_DEPTH + s - s * a], steps: q.rays });
-      this.bind(5, T, rays[0].tex);
-      this.pass('blur', rays[1], { src: 5, dir: [1 / rays[0].w, 0] });
-      this.bind(5, T, rays[1].tex);
-      this.pass('blur', rays[0], { src: 5, dir: [0, 1 / rays[0].h] });
-    }
-    if (bloom.length) {
-      let from = scene.color;
-      for (const [i, b] of bloom.entries()) {
-        this.bind(5, T, from);
-        this.pass('down', b, { src: 5, first: i === 0 ? 1 : 0 });
-        from = b.tex;
-      }
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
-      for (let i = bloom.length - 1; i > 0; i--) {
-        this.bind(5, T, bloom[i].tex);
-        this.pass('up', bloom[i - 1], { src: 5 });
-      }
-      gl.disable(gl.BLEND);
-    }
     // 眼睛適應：室內慢慢變亮
     const want = 1 + (1 - this.lightAt(p)) * 0.12;
     this.expo += (want - this.expo) * (1 - Math.exp(-Math.max(v.dt, this.frame < 3 ? 9 : 0) * 1.6));
-    this.bind(5, T, scene.color);
-    this.bind(6, T, bloom.length ? bloom[0].tex : this.black);
-    this.bind(7, T, rays ? rays[0].tex : this.black);
-    this.pass('final', null, { src: 5, bloom: 6, rays: 7, expo: this.expo * EXPOSURE * (v.bright ?? 1), dead: p.dead ? 1 : 0, px: [1 / scene.W, 1 / scene.H] });
+    const a = (farZ + NEAR) / (NEAR - farZ);
+    const b = (2 * farZ * NEAR) / (NEAR - farZ);
+    const s = (1 - GUN_DEPTH) / 2;
+    this.bind(3, gl.TEXTURE_2D, scene.color);
+    this.bind(4, gl.TEXTURE_2D, scene.depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    this.use('final', { src: 3, depth: 4, zz: [-s * b, GUN_DEPTH + s - s * a], gunD: GUN_DEPTH, expo: this.expo * LOOK.exposure * (v.bright ?? 1), dead: p.dead ? 1 : 0 });
+    gl.bindVertexArray(this.empty);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   // 站的地方看得到多少天空（室內暗）
@@ -1036,7 +896,7 @@ export class View {
     const { gl, fx } = this;
     if (!fx.n) return;
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); // 煙越濃，後面的墨線越淡
     gl.depthMask(false);
     this.use('fx', { vp });
     gl.bindVertexArray(fx.vao);
@@ -1158,7 +1018,7 @@ export class View {
         const l = Math.sqrt(hash(i, f.y + 1)) * f.radius * 0.9;
         const z = (0.34 + hash(i, 8) * 0.25) * (1 - u * 0.6) * fade;
         const k = (1 - u) * fade;
-        this.quad([f.x + Math.cos(a) * l, 0.1 + u * (0.8 + hash(i, 6) * 0.7), f.y + Math.sin(a) * l], mul(B.r, z * 0.7), mul([0, 1, 0], z), 1, [2.6 * k, 1.0 * k, 0.24 * k], hash(i, 2) + this.time * 0.3);
+        this.quad([f.x + Math.cos(a) * l, 0.1 + u * (0.8 + hash(i, 6) * 0.7), f.y + Math.sin(a) * l], mul(B.r, z * 0.7), mul([0, 1, 0], z), 5, [2.6 * k, 1.0 * k, 0.24 * k], hash(i, 2) + this.time * 0.3);
       }
       if (v.dt > 0 && Math.random() < v.dt * 9) this.bits.push({ kind: 2, a: 0.35, x: f.x + (Math.random() - 0.5) * f.radius, y: f.y + (Math.random() - 0.5) * f.radius, z: 1.1, vx: 0.2, vy: 0.1, vz: 1.3, s: 0.3, t: 1.6, life: 1.6, col: [0.07, 0.065, 0.06], g: 0, grow: 2.8 });
     }
@@ -1168,7 +1028,7 @@ export class View {
       for (let i = 0; i < 9; i++) {
         const u = (this.time * 1.4 + hash(i, 4)) % 1;
         const z = 0.24 * (1 - u * 0.5);
-        this.quad([m.e.x + (hash(i, 1) - 0.5) * 0.4, 0.3 + hash(i, 2) * 1.1 + u * 0.5, m.e.y + (hash(i, 3) - 0.5) * 0.4], mul(B.r, z * 0.7), mul([0, 1, 0], z), 1, [2.4 * (1 - u), 0.9 * (1 - u), 0.2 * (1 - u)], hash(i, 6) + this.time * 0.4);
+        this.quad([m.e.x + (hash(i, 1) - 0.5) * 0.4, 0.3 + hash(i, 2) * 1.1 + u * 0.5, m.e.y + (hash(i, 3) - 0.5) * 0.4], mul(B.r, z * 0.7), mul([0, 1, 0], z), 5, [2.4 * (1 - u), 0.9 * (1 - u), 0.2 * (1 - u)], hash(i, 6) + this.time * 0.4);
       }
     }
     for (const b of this.booms) {
@@ -1176,7 +1036,7 @@ export class View {
       if (b.t > 0.35) continue;
       const k = 1 - b.t / 0.35;
       const z = b.white ? 1.4 + b.t * 6 : b.r * (0.35 + b.t * 2.2);
-      this.quad([b.x, 0.8, b.y], mul(B.r, z), mul(B.u, z), 1, b.white ? [22 * k, 22 * k, 24 * k] : [12 * k, 5.6 * k, 1.7 * k], b.x);
+      this.quad([b.x, 0.8, b.y], mul(B.r, z), mul(B.u, z), 6, b.white ? [22 * k, 22 * k, 24 * k] : [12 * k, 5.6 * k, 1.7 * k], b.x);
     }
     this.booms = this.booms.filter((b) => b.t <= 0.35);
     // 撤離點：地上的圈（和原版一樣：開著的綠色、快開的黃色）
@@ -1253,8 +1113,6 @@ export class View {
     this.gl.depthRange(GUN_DEPTH, 1);
   }
 }
-const EXPOSURE = 0.62;
-
 const sizeOf = (g) => {
   const lo = [9, 9, 9];
   const hi = [-9, -9, -9];

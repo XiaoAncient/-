@@ -74,10 +74,16 @@ function bareTorso(o) {
     for (const s of [-1, 1]) for (let i = 0; i < 5; i++) g.loft([0.03, 0.06, 0.1, 0.13].map((x, j) => ring(0, 0, 0, 0.006, 0.004, 2, 6).map(([a, b]) => [s * x, 0.3 + i * 0.042 + a - j * 0.008, 0.118 - x * x * 3.4 + b])));
   } else {
     for (const [x, y, z, a, b] of [[-0.09, 0.42, 0.112, 0.05, 0.06], [0.1, 0.2, 0.09, 0.04, 0.05], [0.05, 0.4, -0.12, 0.06, 0.05]]) {
+      // 破洞和傷口：邊緣歪歪扭扭，不是整齊的菱形
+      const hole = (k, dz) => g.loft(Array.from({ length: 11 }, (_, i) => {
+        const q = i / 5 - 1;
+        const n = Math.sin(i * 2.7 + x * 60) * 0.16;
+        return ring(0, 0, 0, a * k * (Math.sqrt(1 - q * q) * (0.85 + n) + 0.02), 0.012, 2.4, 10).map(([u, v]) => [x + u + a * k * n * 0.8, y + q * b * k, z + v + dz]);
+      }));
       g.set('skin', o.skin);
-      g.loft([-1, 0, 1].map((q) => ring(0, 0, 0, a * (1 - q * q * 0.6), 0.012, 2.4, 10).map(([u, v]) => [x + u, y + q * b, z + v])));
+      hole(1, 0);
       g.set('skin', [0.3, 0.05, 0.045]);
-      g.loft([-1, 0, 1].map((q) => ring(0, 0, 0, a * 0.5 * (1 - q * q * 0.7), 0.012, 2.4, 8).map(([u, v]) => [x + u, y + q * b * 0.5, z + v + Math.sign(z) * 0.004])));
+      hole(0.55, Math.sign(z) * 0.004);
     }
   }
   return g;

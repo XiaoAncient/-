@@ -97,11 +97,11 @@ export const TUNE_INFO = {
 // 沒辦法鎖滑鼠的時候：edge：畫面邊邊幾成算在邊邊；turn：一秒往左右、上下轉幾弧度
 export const MOUSE = { most: 0.5, big: 70, moving: 0.6, burst: 8, memory: 40, edge: 0.04, turn: [2.4, 1.1] };
 
-// 畫質。scale：畫面解析度的倍率、msaa：邊緣平滑、shadow：影子貼圖的大小和幾層、rays：光束（0 不做）、near：多近的樹畫細的、grass：草長到幾公尺外
+// 畫質。scale：畫面解析度的倍率、msaa：邊緣平滑、near：多近的樹畫細的、grass：草長到幾公尺外
 export const QUALITY = {
-  high: { name: '高（要有獨立顯示卡）', scale: 1, msaa: 4, shadow: 2048, layers: 3, rays: 22, near: 42, grass: 46, bloom: true },
-  medium: { name: '中', scale: 0.85, msaa: 2, shadow: 1536, layers: 2, rays: 12, near: 28, grass: 32, bloom: true },
-  low: { name: '低（內建顯示）', scale: 0.65, msaa: 0, shadow: 1024, layers: 1, rays: 0, near: 16, grass: 18, bloom: false },
+  high: { name: '高', scale: 1, msaa: 4, near: 42, grass: 46 },
+  medium: { name: '中', scale: 0.85, msaa: 2, near: 28, grass: 32 },
+  low: { name: '低（內建顯示）', scale: 0.7, msaa: 0, near: 16, grass: 18 },
 };
 
 export const GUNPLAY = {

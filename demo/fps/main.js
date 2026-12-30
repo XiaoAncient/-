@@ -141,7 +141,7 @@ function newGame() {
 }
 
 function resize() {
-  const k = Math.min(window.devicePixelRatio || 1, 2560 / Math.max(1, innerWidth)); // 最多 2560 點寬，再細也看不出來
+  const k = Math.min(window.devicePixelRatio || 1, 2560 / Math.max(1, innerWidth)) * QUALITY[view?.quality ?? quality].scale; // 最多 2560 點寬，再細也看不出來
   cv.width = Math.max(1, Math.round(innerWidth * k));
   cv.height = Math.max(1, Math.round(innerHeight * k));
 }
@@ -162,6 +162,7 @@ $('quality').value = quality;
 $('quality').addEventListener('change', () => {
   quality = $('quality').value;
   view.setQuality(quality);
+  resize();
   save();
 });
 

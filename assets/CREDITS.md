@@ -35,8 +35,8 @@
 
 ## 第一人稱原型的美術（`assets/fps/`，只有 `demo/fps.html` 用，不打包進遊戲）
 
-全部來自 Poly Haven（https://polyhaven.com），授權都是 CC0（https://polyhaven.com/license）。每張材質有兩個檔案：`名字_c.webp`（顏色）和 `名字_n.jpg`（起伏、粗糙度）。
-改過的地方：縮到 512（槍和木箱 1024）、調過顏色、把起伏和粗糙度合成一張；樹、草是把 3D 模型拍成一張一張的樹枝、葉子。
+全部來自 Poly Haven（https://polyhaven.com），授權都是 CC0（https://polyhaven.com/license）。每張材質一個檔案：`名字_c.webp`。遊戲裡只拿它的平均顏色和很暗的縫，畫成平塗加墨線。
+改過的地方：縮到 512（槍和木箱 1024）、調過顏色；樹、草是把 3D 模型拍成一張一張的樹枝、葉子。
 
 | 檔案 | 用在哪裡 | 原本的素材 |
 |---|---|---|

@@ -10,7 +10,7 @@ import { MouseFilter, edgeOf, lockMouse } from '../demo/fps/fmouse.js';
 import { Watch, bearing, marks } from '../demo/fps/fwatch.js';
 import { REC, Sfx, hearing, sharedFiles, soundFiles, tail, voiceFile } from '../demo/fps/faudio.js';
 import { HOLDS, buildHand, drawHand } from '../demo/fps/fhand.js';
-import { LOOK } from '../demo/fps/fshader.js';
+import { INK, LOOK, SHADERS } from '../demo/fps/fshader.js';
 import { createWorld, step, emptyCmd, hitBody, eyeOf, kickDeg, deathOf, partOf, goneOf, gunOf, lampOf, shellFed, spreadOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
 import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, GORE, SMOKE, GUNPLAY, DT, NIGHT, AWARE, FREE_KIT, SAY } from '../demo/fps/fdata.js';
@@ -456,13 +456,13 @@ test('第一人稱：地圖的模型頂點都正常、貼圖編號對得到、�
 
 test('第一人稱：美術素材都在、都不是空的、出處有寫、伺服器認得', () => {
   const list = files();
-  assert.equal(new Set(list).size, (MATS.length + LEAVES.length + GUNTEX.length) * 2 + 1);
+  assert.equal(new Set(list).size, MATS.length + LEAVES.length + GUNTEX.length + 1);
   const credits = fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8');
   const serve = fs.readFileSync(new URL('../tools/serve.mjs', import.meta.url), 'utf8');
   for (const f of list) {
     assert.ok(fs.statSync(new URL(f, ART)).size > 500, f);
-    assert.match(f, /\.(webp|jpg|json)$/, `${f}：公開連結的人拿不到這種檔案`);
-    assert.ok(credits.includes(`\`${f.replace(/_[cn]\.(webp|jpg)$/, '')}\``), `${f} 沒有寫在 CREDITS.md`);
+    assert.match(f, /\.(webp|json)$/, `${f}：公開連結的人拿不到這種檔案`);
+    assert.ok(credits.includes(`\`${f.replace(/_c\.webp$/, '')}\``), `${f} 沒有寫在 CREDITS.md`);
     assert.ok(serve.includes(`'${path.extname(f)}':`), `serve.mjs 不認得 ${f}`);
   }
   for (const f of uiFiles) assert.ok(credits.includes(`\`${f}\``) && fs.statSync(new URL(f, ART)).size > 500, f);
@@ -577,7 +577,7 @@ test('第一人稱：室內比外面暗、越裡面越暗，沒有屋頂的地�
 
 test('第一人稱：畫質越低，每一項都不會比較重；看多遠的預設在範圍裡', () => {
   const [a, b, c] = [QUALITY.high, QUALITY.medium, QUALITY.low];
-  for (const k of ['scale', 'msaa', 'shadow', 'layers', 'rays', 'near', 'grass']) assert.ok(a[k] >= b[k] && b[k] >= c[k] && a[k] > c[k], k);
+  for (const k of ['scale', 'msaa', 'near', 'grass']) assert.ok(a[k] >= b[k] && b[k] >= c[k] && a[k] > c[k], k);
   for (const [k, v] of Object.entries(TUNE_INFO)) assert.ok(TUNE[k] >= v[0] && TUNE[k] <= v[1], k);
 });
 
@@ -1234,7 +1234,7 @@ test('第一人稱：晚上的燈照原版的視野規則（裝了狙擊鏡、�
   assert.equal(NIGHT.cone, VISION.coneDeg);
   const lum = (v) => v[0] * 0.21 + v[1] * 0.72 + v[2] * 0.07;
   // 原版視野外蓋 74% 的黑（螢幕上剩 26%，換成亮度大約 5%）：月光不能比燈亮太多
-  const moon = lum(LOOK.sunCol) * 0.32 + lum(LOOK.skyUp);
+  const moon = lum(LOOK.moon) + lum(LOOK.skyUp);
   assert.ok(moon / lum(LOOK.lamp) < 0.1, `${moon / lum(LOOK.lamp)}`);
   const { p } = arena(0, { gun: 'rifle_ar' });
   const bare = lampOf(p);
@@ -1499,4 +1499,28 @@ test('第一人稱的小地圖：只換配色，牆是墨線、能走的地方�
     if (map.block[i] === B.WALL) { walls++; assert.ok(sum(c) < 80); } else if (!map.isSolid(i % map.w, Math.floor(i / map.w))) assert.ok(sum(c) > 150, `${map.block[i]}/${map.floor[i]}`);
   }
   assert.ok(walls > 100);
+});
+
+test('第一人稱：場景是墨線平塗：沒有影子、光束、光暈，每一支著色器要的數字都有給', () => {
+  assert.deepEqual(Object.keys(SHADERS).sort(), ['final', 'fx', 'ground', 'leaf', 'sky', 'solid']);
+  const draw = fs.readFileSync(new URL('../demo/fps/fdraw.js', import.meta.url), 'utf8');
+  for (const [k, l] of Object.entries(SHADERS)) {
+    for (const src of l) {
+      assert.ok(src.startsWith('#version 300 es') && !/undefined|NaN/.test(src), k);
+      for (const [, names] of src.matchAll(/uniform \w+ ([^;]+);/g)) {
+        for (const n of names.split(',')) assert.match(draw, new RegExp(`\\b${n.trim().replace(/\[\d+\]/, '')}\\b`), `${k}：${n} 沒有人給`);
+      }
+    }
+  }
+  // 顏色只分幾階：暗的比平均暗、亮的比平均亮，沒有對著燈的面要暗很多
+  assert.ok(INK.dark[1] < 1 && INK.light[1] > 1 && INK.shade < 0.5);
+  // 樹葉的線要少，不然整片都是黑的；煙很濃的地方不能畫線（混色的時候 alpha 要一直變小）
+  assert.ok(INK.leaf[0] > INK.edge[1] * 10);
+  assert.match(draw, /blendFuncSeparate\(gl\.ONE, gl\.ONE_MINUS_SRC_ALPHA, gl\.ZERO, gl\.ONE_MINUS_SRC_ALPHA\)/);
+});
+
+test('第一人稱：換畫質的時候畫面的點數也跟著換', () => {
+  const src = fs.readFileSync(new URL('../demo/fps/main.js', import.meta.url), 'utf8');
+  assert.match(src, /view\.setQuality\(quality\);\s*resize\(\);/);
+  assert.match(src, /QUALITY\[[^\]]*quality\]\.scale/);
 });

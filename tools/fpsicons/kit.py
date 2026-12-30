@@ -469,9 +469,6 @@ def game(folder, id_):
         im = N.new('ShaderNodeTexImage')
         im.image = bpy.data.images.load(os.path.join(TEX, name + '_c.webp'), check_existing=True)
         im.image.alpha_mode = 'CHANNEL_PACKED'
-        nm = N.new('ShaderNodeTexImage')
-        nm.image = bpy.data.images.load(os.path.join(TEX, name + '_n.jpg'), check_existing=True)
-        nm.image.colorspace_settings.name = 'Non-Color'
         vc = N.new('ShaderNodeVertexColor')
         vc.layer_name = 'col'
         mul = N.new('ShaderNodeMix')
@@ -486,17 +483,7 @@ def game(folder, id_):
         met.inputs[1].default_value = 0.5
         L.new(im.outputs[1], met.inputs[0])
         L.new(met.outputs[0], b.inputs['Metallic'])
-        sp = N.new('ShaderNodeSeparateColor')
-        L.new(nm.outputs[0], sp.inputs[0])
-        L.new(sp.outputs[2], b.inputs['Roughness'])
-        cb = N.new('ShaderNodeCombineColor')
-        L.new(sp.outputs[0], cb.inputs[0])
-        L.new(sp.outputs[1], cb.inputs[1])
-        cb.inputs[2].default_value = 1
-        nn_ = N.new('ShaderNodeNormalMap')
-        nn_.inputs['Strength'].default_value = 0.7
-        L.new(cb.outputs[0], nn_.inputs['Color'])
-        L.new(nn_.outputs[0], b.inputs['Normal'])
+        b.inputs['Roughness'].default_value = 0.6
         o = bpy.data.objects.new(name, me)
         me.materials.append(m)
         bpy.context.scene.collection.objects.link(o)
