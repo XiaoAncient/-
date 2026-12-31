@@ -5,6 +5,7 @@ import path from 'node:path';
 import { readModels, unpack } from '../../demo/fps/fassets.js';
 import { attGeo, buildGun, throwGeo } from '../../demo/fps/fguns.js';
 import { GLOW, HANG, bladeBits, meleeGeo } from '../../demo/fps/fblades.js';
+import { BITS, caseBits, caseGeo } from '../../demo/fps/fknives.js';
 import { Parts, drawGun } from '../../demo/fps/fmodel.js';
 import { SPECS } from '../../demo/fps/fspec.js';
 import { GUNTEX, IDENT, MAT, MATS } from '../../demo/fps/fshape.js';
@@ -57,6 +58,23 @@ for (const [id, g] of Object.entries(meleeGeo())) {
     list.push({ tex: 'mats', geo: bits[name], M: { o: p, r: turn ? u : [1, 0, 0], u: turn ? [-1, 0, 0] : u, f: f.map((n) => n * len) } });
     p = p.map((n, k) => n + f[k] * len);
   });
+  save(id, list);
+}
+// 開箱的刀：會動的零件擺成打開的樣子；暗影雙匕畫兩把
+const knives = caseBits();
+for (const [id, g] of Object.entries(caseGeo())) {
+  const list = [{ tex: 'mats', geo: g, M: IDENT }];
+  const from = [];
+  for (const { name, at: [y, z], on } of BITS[id] ?? []) {
+    const o = on === undefined ? [0, y, z] : [0, from[on][1] + y, from[on][2] + z];
+    from.push(o);
+    list.push({ tex: 'mats', geo: knives[name], M: { ...IDENT, o } });
+  }
+  if (id === 'melee_shadow') {
+    const tilt = (a, o) => ({ o, r: [1, 0, 0], u: [0, Math.cos(a), Math.sin(a)], f: [0, -Math.sin(a), Math.cos(a)] });
+    list[0].M = tilt(0.42, [0.01, 0, 0.052]);
+    list.push({ tex: 'mats', geo: g, M: tilt(-0.42, [-0.01, 0, -0.052]) });
+  }
   save(id, list);
 }
 for (const [id, g] of Object.entries(throwGeo())) one(id === 'grenade' ? 'ammo_40mm' : `throw_${id}`, g);

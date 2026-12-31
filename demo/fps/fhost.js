@@ -8,6 +8,7 @@ import { raidEndAt, updateRaid } from '../../src/sim/raid.js';
 import { playerHearMul } from '../../src/sim/noise.js';
 import { MAPS } from '../../src/data/maps.js';
 import { DT, NET, PLACES, TUNE } from './fdata.js';
+import { hideCases } from './fcase.js';
 import { dressPlayer, dressUp, emptyCmd, remember, stepAll } from './fsim.js';
 import { cleanCmd, holdCmd, isLocal, mergeCmd, packBody, packEvent, packSelf } from './fproto.js';
 
@@ -34,6 +35,7 @@ export class FpsHost extends GameHost {
 
   newRaid(seed) {
     super.newRaid(seed);
+    hideCases(this.world, this.seed);
     dressUp(this.world, this.seed, { ...TUNE }, null);
     this.world.pve = true;
   }

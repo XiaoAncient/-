@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { CASE } from '../demo/fps/fitems.js';
+import { caseBits, caseGeo } from '../demo/fps/fknives.js';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, isStub } from '../tools/webdemo.mjs';
@@ -115,7 +117,8 @@ test('第一人稱：物品、敵人、AI 就是原版的：不操作的時候�
   const a = createRaid(7331, null, { loadout: FREE_KIT });
   assert.equal(w.entities.length, a.entities.length);
   assert.ok(w.enemies.length > 50);
-  assert.deepEqual(w.containers.map((c) => c.items.map((i) => [i.id, i.n])), a.containers.map((c) => c.items.map((i) => [i.id, i.n])), '箱子裡的東西');
+  // 保險箱裡的私密箱箱是第一人稱加的（fpscase.test.mjs），其他的一樣
+  assert.deepEqual(w.containers.map((c) => c.items.filter((i) => i.id !== CASE.id).map((i) => [i.id, i.n])), a.containers.map((c) => c.items.map((i) => [i.id, i.n])), '箱子裡的東西');
   for (let i = 0; i < 3600; i++) {
     step(w, emptyCmd());
     stepWorld(a, {});
@@ -526,7 +529,8 @@ test('第一人稱：搜打撤的每一把槍、配件、近戰、投擲物都�
   }
   const atts = attGeo();
   for (const id of Object.keys(ATTACHMENTS).filter((k) => !ATTACHMENTS[k].types?.includes('helmet'))) checkGeo(atts[id] ?? assert.fail(id), id, MATS.length);
-  const melee = meleeGeo();
+  const melee = { ...meleeGeo(), ...caseGeo() };
+  for (const [k, g] of Object.entries(caseBits())) checkGeo(g, k, MATS.length);
   for (const id of Object.keys(MELEE).filter((k) => !/^(zw|train)_|zombieOnly/.test(k) && !MELEE[k].zombieOnly && !MELEE[k].trainOnly)) checkGeo(melee[id] ?? assert.fail(id), id, MATS.length);
   const bombs = throwGeo();
   for (const k of ['frag', 'flash', 'molotov', 'smoke', 'grenade']) checkGeo(bombs[k] ?? assert.fail(k), k, MATS.length);

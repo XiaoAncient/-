@@ -30,6 +30,7 @@ import { ENEMIES } from '../../src/data/enemies.js';
 import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RECOIL, RELOAD, SHAPES, SHOVE, TUNE, WHIZ } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
+import { hideCases } from './fcase.js';
 import { leanRoom, poseFoe } from './fpose.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
 
@@ -57,7 +58,9 @@ export const emptyCmd = () => ({
 
 // 一局。loadout：身上帶的（沒寫就是免費補給）、upgrades：安全屋的升級（生命、體力、背包格數……和原版一樣）
 export function createWorld(seed, { tune = TUNE, loadout = FREE_KIT, upgrades, at = null, map } = {}) {
-  return dressUp(createRaid(seed, null, { loadout, upgrades, map }), seed, tune, at);
+  const w = createRaid(seed, null, { loadout, upgrades, map });
+  hideCases(w, seed);
+  return dressUp(w, seed, tune, at);
 }
 
 // 安全屋：原版的（src/sim/safehouse.js），一樣可以走動、用靶場

@@ -37,7 +37,7 @@ test('第一人稱礦場：地圖、箱子、敵人和原版同一局一模一�
   assert.deepEqual(PLACES, ['forest', 'mine']);
   const [a, b] = [mine(), createRaid(7331, null, { map: 'mine', loadout: FREE_KIT })];
   assert.deepEqual(a.map.block, b.map.block);
-  assert.deepEqual(a.containers.map((c) => c.items), b.containers.map((c) => c.items));
+  assert.deepEqual(a.containers.map((c) => c.items.filter((i) => i.id !== 'loot_gabenbox')), b.containers.map((c) => c.items));
   const foes = (w) => w.entities.filter((e) => e.kind === 'npc').map((e) => [e.type, e.x, e.y, e.hp]);
   assert.deepEqual(foes(a), foes(b));
   for (const t of ['foreman', 'bear', 'zombie', 'merc', 'sniper']) assert.ok(a.enemies.some((e) => e.type === t), t);

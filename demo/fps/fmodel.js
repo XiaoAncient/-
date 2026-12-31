@@ -6,6 +6,8 @@ import { DRAW, PRESS } from './fdata.js';
 import { between, mixHold, handFrame, drawHand, drawArm } from './fhand.js';
 import { GLOW, HANG } from './fblades.js';
 import { trickPose } from './ftricks.js';
+import { BITS } from './fknives.js';
+import { STANCE } from './fflips.js';
 import { charmAt, showParts, showPose } from './fshow.js';
 import { LID, lookPose, magLook, SECOND, secondAct } from './flook.js';
 
@@ -792,23 +794,28 @@ function easeWrist(M, h, elbow) {
   };
   return { o: turn(M.o.map((v, i) => v - H.o[i])).map((v, i) => v + H.o[i]), r: turn(M.r), u: turn(M.u), f: turn(M.f) };
 }
-function spun(M, { spin, fly }) {
-  if (!fly && !spin.some(Boolean)) return M;
-  const c = at(M, 0, 0, PIVOT);
+function spun(M, { spin, fly, open }, { pivot: [y, z] = [0, PIVOT], hook } = {}) {
+  if (!fly && !spin.some(Boolean) && !(hook && open)) return M;
+  const h = hook ? open * open * (3 - 2 * open) : 0;
+  const c = at(M, 0, h ? y + (hook[0] - y) * h : y, h ? z + (hook[1] - z) * h : z);
   const K = joint(M, 0, 0, 0, ...spin);
-  return { ...K, o: [0, 1, 2].map((i) => c[i] - K.f[i] * PIVOT + (i === 1 ? fly : 0)) };
+  return { ...K, o: [0, 1, 2].map((i) => c[i] - K.u[i] * y - K.f[i] * z + (i === 1 ? fly : 0)) };
 }
+// 左右相反的（左手的那一把）：x 變成相反，三個方向還是右手系
+const flipX = (v) => [-v[0], v[1], v[2]];
+const mirror = (M) => ({ o: flipX(M.o), r: flipX(M.r).map((n) => -n), u: flipX(M.u), f: flipX(M.f) });
 // 近戰：右手拿著，左手在旁邊。swing：null 或 { t 揮了幾秒, windup, recover }
 // 輕的（小刀、柴刀、祭刀）從右上往左下劃；重的（斧頭、管鉗）舉過頭往下砸，兩手握
 export function drawViewMelee(out, id, v, swing = null, tint = 1) {
   const heavy = id === 'melee_axe' || id === 'melee_wrench';
   const W = swing ? (swing.t < swing.windup ? (swing.t / swing.windup) * 0.4 : 0.4 + Math.min(1, (swing.t - swing.windup) / swing.recover) * 0.6) : 0;
-  const path = heavy
+  const own = STANCE[id];
+  const path = own?.path ?? (heavy
     ? [[0, [0.17, -0.21, 0.42]], [0.28, [0.2, 0.02, 0.42]], [0.42, [0.05, -0.08, 0.56]], [0.55, [-0.02, -0.26, 0.5]], [1, [0.17, -0.21, 0.42]]]
-    : [[0, [0.17, -0.17, 0.42]], [0.25, [0.25, -0.05, 0.38]], [0.42, [0.02, -0.08, 0.56]], [0.55, [-0.14, -0.16, 0.46]], [1, [0.17, -0.17, 0.42]]];
-  const turn = heavy
+    : [[0, [0.17, -0.17, 0.42]], [0.25, [0.25, -0.05, 0.38]], [0.42, [0.02, -0.08, 0.56]], [0.55, [-0.14, -0.16, 0.46]], [1, [0.17, -0.17, 0.42]]]);
+  const turn = own?.turn ?? (heavy
     ? [[0, [0.75, -0.35, 0.1]], [0.28, [1.7, -0.2, 0.2]], [0.42, [0.2, -0.15, 0.1]], [0.55, [-0.45, -0.3, 0]], [1, [0.75, -0.35, 0.1]]]
-    : [[0, [0.85, -0.55, 0.15]], [0.25, [1.2, 0.1, -0.5]], [0.42, [0.25, -0.8, -1.35]], [0.55, [0.02, -1.35, -1.45]], [1, [0.85, -0.55, 0.15]]]; // 手背轉到上面，刀刃橫著劃過去
+    : [[0, [0.85, -0.55, 0.15]], [0.25, [1.2, 0.1, -0.5]], [0.42, [0.25, -0.8, -1.35]], [0.55, [0.02, -1.35, -1.45]], [1, [0.85, -0.55, 0.15]]]); // 手背轉到上面，刀刃橫著劃過去
   // 揮的時候手肘抬起來，前臂才會跟著刀往前送
   const E = curve([[0, KNIFE_ELBOW.right], [0.28, [0.36, -0.24, 0]], [0.42, [0.26, -0.2, 0.02]], [0.55, [0.24, -0.26, 0]], [1, KNIFE_ELBOW.right]], W);
   const EL = curve([[0, KNIFE_ELBOW.left], [0.28, [0.02, -0.46, 0.12]], [0.42, [-0.14, -0.36, 0.02]], [1, KNIFE_ELBOW.left]], W);
@@ -817,7 +824,7 @@ export function drawViewMelee(out, id, v, swing = null, tint = 1) {
   const place = (q) => {
     const B = sway(v, 0, curve(path, W).map((n, i) => n + q.hand[i]));
     const M = easeWrist(joint(B, 0, 0, 0, ...curve(turn, W).map((n, i) => n + q.hand[3 + i])), between('melee', 'loose', q.open), E);
-    return { M, K: spun(M, q) };
+    return { M, K: spun(M, q, own) };
   };
   const { M, K } = place(T);
   // 右手：花招的時候張開，刀繞著食指轉；拋起來就離手
@@ -826,7 +833,15 @@ export function drawViewMelee(out, id, v, swing = null, tint = 1) {
   drawHand(out, HR, R, tint);
   drawArm(out, HR.o, E, CAMERA.u, tint);
   if (v.toss) tossHand(out, v.toss, tint);
-  else if (heavy) {
+  else if (own?.two) {
+    // 左手也有一把：右手的鏡子，走路的晃動一起
+    const ML = mirror(M);
+    const RL = { ...R, r: flipX(R.r), u: flipX(R.u), f: flipX(R.f) };
+    const HL = handFrame(ML, [0, 0, 0], RL);
+    drawHand(out, HL, RL, tint);
+    drawArm(out, HL.o, flipX(E), CAMERA.u, tint);
+    out.add(`melee.${id}`, mirror(K), tint);
+  } else if (heavy) {
     const j = (v.raise ? joins(false, v.raise.a) : 1) * T.left;
     let L = between('open', 'meleeL', j);
     // 放開的時候手收到畫面左下角外面（照畫面的位置，不跟著斧頭轉）
@@ -843,6 +858,14 @@ export function drawViewMelee(out, id, v, swing = null, tint = 1) {
     drawArm(out, HL.o, EL, CAMERA.u, tint);
   }
   out.add(`melee.${id}`, K, tint);
+  // 會動的零件：蝴蝶刀、折疊刀繞著轉軸，美工刀的刀片往後縮。方向都照刀柄算
+  const joints = [];
+  for (const { name, at: [y, z], on, slide } of BITS[id] ?? []) {
+    const from = at(on === undefined ? K : joints[on], 0, y, z - (slide ? T.bits[name] ?? 0 : 0));
+    const J = { ...joint(K, 0, 0, 0, slide ? 0 : (T.bits[name] ?? 0) * Math.PI * 2), o: from };
+    joints.push(J);
+    out.add(`melee.${name}`, J, tint);
+  }
   if (GLOW[id]) out.add(`melee.${GLOW[id]}`, K, tint * (0.4 + T.glow * 1.6));
   if (HANG[id]) {
     // 流蘇、繩尾、鏈條：每一節跟著前一刻的位置跑，刀甩得快就拖在後面

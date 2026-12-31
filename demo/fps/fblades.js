@@ -12,11 +12,11 @@ const YELLOW = [1.6, 1.12, 0.14];
 const RUST = [0.95, 0.62, 0.42];
 
 // 一片刀身：輪廓往左右擠出薄薄一片
-const slab = (g, mat, col, pts, t = 0.0016, e = t * 0.7) => g.set(mat, col).extrude(pts, -t, t, e);
+export const slab = (g, mat, col, pts, t = 0.0016, e = t * 0.7) => g.set(mat, col).extrude(pts, -t, t, e);
 // 橢圓的柄：[[z, 粗細幾倍], ...]
-const grip = (g, mat, col, r, list, w = 0.72) => g.set(mat, col).loft(list.map(([z, k]) => ring(0, 0, z, r * w * k, r * k, 2.4, 14)));
+export const grip = (g, mat, col, r, list, w = 0.72) => g.set(mat, col).loft(list.map(([z, k]) => ring(0, 0, z, r * w * k, r * k, 2.4, 14)));
 // 斜斜繞在柄上的繩子：從 z0 繞到 z1，一圈一圈
-function wrap(g, mat, col, r, z0, z1, n, { slant = 0.35, thick = 0.0032, w = 0.72 } = {}) {
+export function wrap(g, mat, col, r, z0, z1, n, { slant = 0.35, thick = 0.0032, w = 0.72 } = {}) {
   g.set(mat, col);
   const dz = (z1 - z0) / n;
   for (let i = 0; i < n; i++) {
@@ -25,9 +25,9 @@ function wrap(g, mat, col, r, z0, z1, n, { slant = 0.35, thick = 0.0032, w = 0.7
     g.loft(rings, { cap: false });
   }
 }
-const band = (g, col, r, z0, z1, w = 0.72, mat = 'gunmetal') => g.set(mat, col).loft([[z0, 0.9], [z0 + 0.0015, 1], [z1 - 0.0015, 1], [z1, 0.9]].map(([z, k]) => ring(0, 0, z, r * w * k, r * k, 2.3, 16)));
+export const band = (g, col, r, z0, z1, w = 0.72, mat = 'gunmetal') => g.set(mat, col).loft([[z0, 0.9], [z0 + 0.0015, 1], [z1 - 0.0015, 1], [z1, 0.9]].map(([z, k]) => ring(0, 0, z, r * w * k, r * k, 2.3, 16)));
 // 兩面都有的圓頭鉚釘（x 是離中間多遠）
-const rivet = (g, col, x, y, z, r) => {
+export const rivet = (g, col, x, y, z, r) => {
   g.set('gunmetal', col);
   for (const s of [-1, 1]) g.loft([[0, 1], [0.0014, 0.75]].map(([d, k]) => ring(0, 0, 0, r * k, r * k, 2, 10).map(([a, b]) => [s * (x + d), y + a, z + b])));
 };

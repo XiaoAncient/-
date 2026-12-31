@@ -5,6 +5,7 @@ import { LOOK, SHADERS } from './fshader.js';
 import { PROPS, buildProps } from './fplants.js';
 import { attGeo, buildGun, fist, loadGeo, sleeve, throwGeo } from './fguns.js';
 import { bladeBits, meleeGeo } from './fblades.js';
+import { caseBits, caseGeo } from './fknives.js';
 import { BEASTS } from './fbeast.js';
 import { buildHand } from './fhand.js';
 import { buildGore, buildOutfit, outfitOf } from './fsoldier.js';
@@ -683,7 +684,7 @@ export class View {
       gun: (far) => [`gun.${id}`, buildGun(id, far ? null : this.models)],
       ...Object.fromEntries(Object.entries(BEASTS).map(([k, b]) => [k, () => [k, plain(b[3]())]])),
       att: () => ['att', plain(attGeo())],
-      melee: () => ['melee', plain({ ...meleeGeo(), ...bladeBits() })],
+      melee: () => ['melee', plain({ ...meleeGeo(), ...bladeBits(), ...caseGeo(), ...caseBits() })],
       throw: () => ['throw', plain(throwGeo())],
       load: () => ['load', plain(loadGeo())],
       thing: () => ['thing', plain(Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((cls) => {

@@ -144,6 +144,8 @@ ITEMS['ammo_bolt_lg'] = (bolts(lambda: steel(0.62, 0.18), lambda: GOLD(0.25), la
 # ---------- 遊戲裡的模型 ----------
 for id_, cam in {
     'melee_knife': dict(az=88, el=6, roll=42), 'melee_machete': dict(az=88, el=6, roll=42), 'melee_axe': dict(az=88, el=8, roll=42), 'melee_wrench': dict(az=88, el=8, roll=42), 'melee_ritual': dict(az=88, el=6, roll=42),
+    'melee_butterfly': dict(az=88, el=6, roll=42), 'melee_karambit': dict(az=88, el=6, roll=20), 'melee_m9': dict(az=88, el=6, roll=42), 'melee_skeleton': dict(az=88, el=6, roll=42), 'melee_flip': dict(az=88, el=6, roll=42),
+    'melee_kukri': dict(az=88, el=6, roll=42), 'melee_bowie': dict(az=88, el=6, roll=42), 'melee_shadow': dict(az=88, el=6), 'melee_butter': dict(az=88, el=6, roll=42), 'melee_cutter': dict(az=88, el=6, roll=42), 'melee_fruit': dict(az=88, el=6, roll=42),
     'throw_frag': dict(az=60, el=12), 'throw_smoke': dict(az=60, el=14), 'throw_flash': dict(az=60, el=14), 'throw_molotov': dict(az=40, el=10),
     'ammo_40mm': dict(az=70, el=20, roll=35), 'att_reddot': dict(az=140, el=18), 'att_scope': dict(az=118, el=16, roll=8), 'att_laser': dict(az=130, el=24), 'att_suppressor': dict(az=118, el=18, roll=22),
     'att_brake': dict(az=118, el=18, roll=22), 'att_grip': dict(az=120, el=10), 'att_light': dict(az=128, el=18, roll=15),
@@ -646,6 +648,32 @@ def _():
 
 
 # ---------- 貴重品 ----------
+@item('loot_gabenbox', az=24, el=24)
+def _():
+    # G胖的私密箱箱：紫紅色的小鐵箱，金色包邊、一顆愛心鎖
+    body = mat((0.26, 0.04, 0.13), 0.45, 0.2, dirt=0.4, ds=1.5)
+    lid = mat((0.4, 0.07, 0.2), 0.45, 0.2, dirt=0.3, ds=1.5)
+    g = mat((0.78, 0.5, 0.12), 0.3, 1, dirt=0.3, ds=2)
+    box(15, 10, 7, body, 0.35, (0, 0, 3.5))
+    box(15.4, 10.4, 3, lid, 0.7, (0, 0, 8.7))
+    for x in (-5.6, 5.6):
+        box(1.3, 10.7, 7.2, g, 0.12, (x, 0, 3.6))
+        box(1.3, 10.9, 3.3, g, 0.2, (x, 0, 8.8))
+        for z in (1.2, 5.6, 8.8):
+            ball(0.34, dark(0.08), (x, -5.45, z))
+    box(15.6, 10.6, 0.5, g, 0.12, (0, 0, 7.05))
+    # 愛心鎖
+    pts = []
+    for i in range(40):
+        t = i / 40 * math.tau
+        pts.append((16 * math.sin(t) ** 3 * 0.125, (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)) * 0.125))
+    poly2(pts, 0.9, mat((0.75, 0.06, 0.1), 0.3, 0.3, dirt=0.15), 0.15, (0, -5.9, 6.5), (90, 0, 0))
+    ball(0.42, dark(0.03), (0, -6.45, 6.7))
+    box(0.36, 0.3, 1.1, dark(0.03), 0.05, (0, -6.4, 6.0))
+    text('G', 3.6, g, (0, -1, 10.25), (0, 0, 0), 0.25)
+    wire([(-3.5, 0, 10.1), (-3.3, 0, 11.6), (3.3, 0, 11.6), (3.5, 0, 10.1)], 0.3, g)
+
+
 @item('loot_coins', az=20, el=34)
 def _():
     r = random.Random(4)

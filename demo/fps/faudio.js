@@ -666,6 +666,18 @@ export class Sfx {
   ui(bad) {
     if (this.ctx) this.file(bad ? 'ui_err' : 'ui_ok', { vol: 0.35 });
   }
+  // 開箱：key 鑰匙轉開、tick 轉盤過一格、rare 開到稀有刀、junk 開到爛刀
+  crate(what) {
+    if (!this.ctx) return;
+    if (what === 'key') {
+      this.file('m_ak_in', { vol: 0.3, rate: 1.3 });
+      this.file('m_ak_rel', { vol: 0.32, rate: 0.8, when: 0.22 });
+    } else if (what === 'tick') this.tone(1500, 1150, 0.045, 0.07, { type: 'triangle' });
+    else if (what === 'rare') {
+      [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, f, i === 4 ? 1.6 : 0.5, 0.09, { type: 'triangle', when: i * 0.11, rise: 0.01 }));
+      [2093, 3136].forEach((f, i) => this.tone(f, f * 0.998, 1.8, 0.025, { when: 0.5 + i * 0.08, rise: 0.02 }));
+    } else if (what === 'junk') [392, 370, 349, 294].forEach((f, i) => this.tone(f, i === 3 ? f * 0.9 : f, i === 3 ? 0.7 : 0.24, 0.07, { type: 'triangle', when: i * 0.24, rise: 0.02 }));
+  }
   bag(open, kind = 'bag') {
     if (!this.ctx) return;
     if (!open) return void this.file('inv_close', { vol: 0.35, rate: 1.1 });
@@ -951,6 +963,10 @@ export class Sfx {
         } else if (what === 'tap') {
           cloth(0.5, when, 0.62);
           put('m_ak_in', 0.2, when, 0.5);
+        } else if (what === 'click') {
+          // 蝴蝶刀、折疊刀扣上，美工刀推一格：短短的金屬聲
+          put('m_ppq_drop', 0.17, when, 1.55);
+          keep(this.tone(3900, 3500, 0.07, 0.035, { when, type: 'triangle' }));
         } else if (what === 'flick') {
           keep(this.noise(0.2, 0.24, 3600, { type: 'bandpass', q: 1.4, rise: 0.03, when: when - 0.03 }));
           for (const [f, v] of [[2090, 0.03], [3340, 0.02], [5170, 0.012]]) keep(this.tone(f, f * 0.995, 1.1, v, { when })); // 刀身的餘音

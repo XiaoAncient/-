@@ -101,6 +101,11 @@ inv.quick = {
 const bar = () => profile?.quickbar ?? quickbar;
 const shop = new Shop($('shop')); // 商人、工作檯、地圖桌、筆記
 shop.onSay = (bad) => sfx.ui(bad);
+shop.onCase = (what) => (what === 'save' ? keep(true) : sfx.crate(what)); // 開箱：開了馬上存檔
+inv.onCase = () => {
+  inv.closeAll();
+  shop.show('case');
+};
 shop.onField = (a) => inv.queue.push(a); // 林場裡的裝彈台：和背包的指令一樣送進去
 // 從自己電腦的伺服器開的（第一人稱.bat）：存檔放在「文件」資料夾，也才能連線
 const OWN = location.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(location.hostname) && !window.claude;

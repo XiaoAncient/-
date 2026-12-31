@@ -12,11 +12,14 @@ import { BLANK, fillTip, placeTip } from './fbag.js';
 import { drawMap } from './fmap.js';
 import { pic } from './ficons.js';
 import { Talk } from './ftalk.js';
+import { CaseView } from './fcaseui.js';
+import { casesOf } from './fcase.js';
+import { CASE } from './fitems.js';
 
 const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 const TABS = [...PLACES.map((id) => [id, MAPS[id].name]), ['guide', '基礎知識']];
 const QUIET = ['repair', 'tab', 'upgrade', 'reroll', 'refine', 'craft', 'craftatt', 'craftmed', 'aid', 'dismantle', 'ins', 'unins', 'insback', 'rtab', 'fieldcraft']; // 按鈕：沒有說明
-const TITLE = { trade: '商人', bench: '工作檯', reload: '裝彈台', read: '地圖和筆記' };
+const TITLE = { trade: '商人', bench: '工作檯', reload: '裝彈台', case: ITEMS[CASE.id].name, read: '地圖和筆記' };
 
 // 原版的句子裡，第一人稱不一樣的：按鍵、神射詞條、沒有的地圖、連線才有的
 export const reword = (s) =>
@@ -77,6 +80,15 @@ export class Shop extends ShopUI {
     });
     this.el.talk = box;
     this.el.body.before(box);
+    // 買賣面板上面的「開箱」
+    this.el.box = make('button', 'case-btn');
+    this.el.box.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      this.show('case');
+    });
+    this.el.money.before(this.el.box);
+    this.cases = new CaseView({ cell: (it, data) => this.cell({ uid: '', ...it }, data), say: (t, bad) => super.say(t, bad), sound: (k) => this.onCase?.(k), done: () => this.onCase?.('save') });
+    this.cases.back = () => this.show('trade');
   }
 
   // 商人說一句。asks：你可以回的話 [[字, 按了做什麼], ...]
@@ -105,10 +117,21 @@ export class Shop extends ShopUI {
     this.speak(say, me.map((text, i) => [`「${text}」`, () => this.speak(back[i])]));
   }
   update(world, profile) {
+    if (this.open && this.mode === 'case') {
+      this.el.talk.hidden = this.el.box.hidden = true;
+      if (!profile || !world.safehouse) return this.close();
+      Object.assign(this, { world, profile });
+      const money = `持有：${profile.money.toLocaleString()} 元`;
+      if (this.el.money.textContent !== money) this.el.money.textContent = money;
+      return this.cases.update(world, profile);
+    }
     super.update(world, profile);
     const on = this.open && this.mode === 'trade' && Boolean(profile);
-    this.el.talk.hidden = !on;
+    this.el.talk.hidden = this.el.box.hidden = !on;
     if (!on) return;
+    const n = casesOf(world).length;
+    const label = `開箱：${ITEMS[CASE.id].name}${n ? `（有 ${n} 箱）` : ''}`;
+    if (this.el.box.textContent !== label) this.el.box.textContent = label;
     if (this.greet) {
       this.greet = false;
       this.speak(this.talk.hello(profile));
@@ -123,6 +146,19 @@ export class Shop extends ShopUI {
 
   show(mode, sub) {
     this.greet = mode === 'trade';
+    if (mode === 'case') {
+      this.mode = mode;
+      this.root.hidden = false;
+      this.root.dataset.mode = mode;
+      this.sig = '';
+      this.hideTip();
+      super.say('');
+      this.cases.reset();
+      this.el.title.textContent = TITLE.case;
+      this.el.help.textContent = 'F、Tab 或 Esc 關閉';
+      this.el.body.replaceChildren(this.cases.el);
+      return;
+    }
     if (mode !== 'read') return super.show(mode, sub);
     this.mode = 'read';
     this.readTab = sub === 'guide' ? 'guide' : PLACES[0];
@@ -185,6 +221,7 @@ export class Shop extends ShopUI {
   }
 
   onClick(e) {
+    if (this.mode === 'case') return; // 開箱的按鈕自己收（fcaseui.js）
     const t = e.target.closest?.('[data-kind="rtab"]');
     if (!t) return super.onClick(e);
     e.preventDefault();
@@ -196,6 +233,10 @@ export class Shop extends ShopUI {
   onHover(e) {
     if (!this.world || !this.open) return;
     const t = e.target.closest('[data-kind]');
+    if (t?.dataset.kind === 'case') {
+      fillTip(this.el.tip, { id: t.dataset.id, n: 1 });
+      return placeTip(this.el.tip, this.root, e);
+    }
     const found = t && !QUIET.includes(t.dataset.kind) ? this.itemAt(t) : null;
     if (!found) return this.hideTip();
     fillTip(this.el.tip, { ...found.it, n: found.it.n ?? 1 }, found.price ? [make('div', 't-price', found.price)] : []);
@@ -212,6 +253,9 @@ export function guidePage() {
   h('撤離');
   p(`一局 ${RAID_TIME / 60} 分鐘。走到開著的撤離點站滿 ${EXTRACT_HOLD} 秒，身上的東西就全部帶回來。死了、時間到了，身上的東西都沒了。`);
   p('安全包裡的東西死了也帶得出去。沒帶進去的東西留在倉庫，很安全。出發前可以在商人那裡幫裝備買保險，死了會送回來。');
+
+  h('G胖的私密箱箱');
+  p(`地圖上的保險箱偶爾會放著一箱。帶回安全屋，對箱子按右鍵，或在商人這裡按「開箱」，花 ${CASE.key.toLocaleString()} 元買一把鑰匙打開。裡面有什麼，開了才知道。`);
 
   h('子彈和護甲');
   p('看子彈的「穿甲等級」和護甲的「等級」差多少。打身體看防彈衣，打頭看頭盔。護甲會越打越破，耐久歸零就沒有用了。近戰武器不管護甲。');

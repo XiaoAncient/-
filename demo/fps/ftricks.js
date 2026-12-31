@@ -5,6 +5,7 @@
 // fly：拋起來 [從, 到, 多高]。離手的時候手一定是張開的
 // open：手張開多少　left：左手在柄上多少（重的才有）　palm：左手從下面托著前面多少　glow：符文多亮
 import { curve, key } from './fmodel.js';
+import { FLIPS } from './fflips.js';
 
 export const TRICKS = {
   // 小刀：在食指上轉一圈　檢視：看一面、翻過來看另一面，再轉一圈
@@ -50,6 +51,7 @@ export const TRICKS = {
       spin: [[0, 0.37, 0.53, 2], [0, 0.53, 0.66, -1], [0, 0.67, 0.87, 3]], fly: [[0.67, 0.87, 0.26]], open: [[0.34, 0], [0.4, 1], [0.6, 1], [0.655, 0.55], [0.69, 1], [0.85, 1], [0.895, 0]], glow: [[0, 0.35], [0.1, 0.1], [0.32, 1.6], [0.45, 1], [0.76, 1.2], [0.92, 1.8], [1, 0.35]],
     },
   },
+  ...FLIPS, // 開箱的刀
 };
 
 // 花招的聲音什麼時候響：[幾成, 哪一種]。whirl 轉過去的風聲、catch 接住、tap 敲手心、flick 最後甩一下
@@ -73,7 +75,9 @@ export function trickBeats(id, act) {
   if (!T) return [];
   const out = spinBeats(T.spin ?? []);
   for (const t of TAPS[id]?.[act] ?? []) out.push([t, 'tap']);
-  if (FLICK[id]) out.push([FLICK[id][act], 'flick']);
+  for (const t of T.tap ?? []) out.push([t, 'click']);
+  const flick = (FLICK[id] ?? TRICKS[id].flick)?.[act];
+  if (flick) out.push([flick, 'flick']);
   return out.sort((a, b) => a[0] - b[0]);
 }
 
@@ -82,15 +86,21 @@ const REST = [0, 0, 0, 0, 0, 0];
 // w：急著揮刀的時候剩幾成（刀轉到哪裡就走近的那一邊回到手上）
 export function trickPose(id, act, b, w = 1) {
   const T = TRICKS[id]?.[act];
-  if (!T || w <= 0) return { hand: REST, spin: [0, 0, 0], fly: 0, open: 0, left: 1, palm: 0, glow: 0.35 };
+  if (!T || w <= 0) return { hand: REST, spin: [0, 0, 0], fly: 0, open: 0, left: 1, palm: 0, glow: 0.35, bits: {} };
   const spin = [0, 0, 0];
   for (const [axis, from, to, n] of T.spin ?? []) spin[axis] += n * ease(Math.max(0, Math.min(1, (b - from) / (to - from))));
   let fly = 0;
   for (const [from, to, h] of T.fly ?? []) if (b > from && b < to) fly += h * 4 * ((b - from) / (to - from)) * ((to - b) / (to - from));
   const s = w * w * (3 - 2 * w);
+  // 會動的零件：轉的走近的那一邊回到打開的樣子；美工刀的刀片是推出來多少（很小，不會超過半圈）
+  const bits = {};
+  for (const [name, k] of Object.entries(T.bits ?? {})) {
+    const v = key(k, b);
+    bits[name] = (v - Math.round(v)) * s;
+  }
   return {
     hand: curve(T.hand, b).map((v) => v * s),
     spin: spin.map((v) => (v - Math.round(v)) * s * Math.PI * 2),
-    fly: fly * s, open: key(T.open ?? [[0, 0]], b) * s, left: 1 + (key(T.left ?? [[0, 1]], b) - 1) * s, palm: key(T.palm ?? [[0, 0]], b) * s, glow: 0.35 + (key(T.glow ?? [[0, 0.35]], b) - 0.35) * s,
+    fly: fly * s, open: key(T.open ?? [[0, 0]], b) * s, left: 1 + (key(T.left ?? [[0, 1]], b) - 1) * s, palm: key(T.palm ?? [[0, 0]], b) * s, glow: 0.35 + (key(T.glow ?? [[0, 0.35]], b) - 0.35) * s, bits,
   };
 }

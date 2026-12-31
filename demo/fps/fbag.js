@@ -1,4 +1,5 @@
 // 第一人稱的背包、搜刮介面：拖曳、指令用原版的（src/ui/inventory.js），這裡換版面和樣子（bag.css）、點一下做什麼（clickOf）
+import { CASE } from './fitems.js';
 import { InventoryUI, describe } from '../../src/ui/inventory.js';
 import { AMMO, ITEMS, RARITY, CALIBER_NAME, CATEGORY_NAME, headshotMult } from '../../src/data/items.js';
 import { attList } from '../../src/data/attachments.js';
@@ -144,6 +145,11 @@ export class Bag extends InventoryUI {
       if (right && shift) this.setQuick(src.q, null);
       else if (right) this.quick?.use(src.q);
       else this.el.help.classList.add('nudge');
+      return;
+    }
+    if (right && !shift && this.itemOf(src)?.id === CASE.id) {
+      if (this.safe) this.onCase?.(); // 安全屋裡對箱子按右鍵：打開開箱的畫面
+      else this.say?.('帶回安全屋才能打開');
       return;
     }
     const list = clickOf(src, this.itemOf(src), c ? c.id : null, { right, shift, ctrl });

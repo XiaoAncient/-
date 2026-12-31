@@ -3,6 +3,7 @@
 import { B } from '../../src/sim/tiles.js';
 import { LIGHT, VISION } from '../../src/config.js';
 import { AID } from '../../src/sim/trader.js';
+import './fitems.js';
 import { WEAPONS } from '../../src/data/items.js';
 
 export const DT = 1 / 60;
@@ -225,7 +226,10 @@ export const DRAW = {
   // 拿起來之後檢查一下槍：每一種動作多久
   act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, twist: 0.8, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72 },
   // 近戰的花招（樣子在 ftricks.js）：[拿出來的, 按 Y 檢視的] 幾秒。越稀有越久、越花。拿出來 0.2 秒後就能揮，一揮花招就收掉
-  melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6] },
+  melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6],
+    // 開箱的刀（fitems.js、fflips.js）
+    melee_butterfly: [1.8, 6.4], melee_karambit: [1.5, 5.4], melee_m9: [1.6, 5.4], melee_skeleton: [1.5, 5.6], melee_flip: [1.5, 5.4], melee_kukri: [1.6, 5.6], melee_bowie: [1.6, 5.6], melee_shadow: [1.5, 5.2],
+    melee_butter: [0.8, 2.8], melee_cutter: [0.9, 3], melee_fruit: [0.75, 2.6] },
   // 槍按 Y 檢視幾秒（flook.js）：mag 拔彈匣看一看再拉槍機、drum2 左輪轉彈巢、tube／auto 看裝彈口、shell 抽一發出來看、belt 掀機槍上蓋、arrow 拿起箭看；other：其他沿用上面 act 的動作，慢幾倍
   look: { mag: 3, drum2: 2.8, tube: 2.4, auto: 2.5, shell: 2.7, break2: 2, belt: 3.4, arrow: 2.6, other: 1.6 },
   // 金色的槍按 Y 先演的那一段（fshow.js）幾秒；join：最後幾秒和後面拔彈匣的動作接在一起
@@ -343,7 +347,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 4, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 5, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順
