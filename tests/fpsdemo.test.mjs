@@ -637,23 +637,23 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
   try {
     fs.writeFileSync(path.join(out, 'package.json'), '{"type":"module"}');
     const list = await build(out);
-    // 網頁一版最多 512 個檔案（一次傳 256 個）：聲音合成幾個大檔，切開之後每一個都和原本的一樣，一個都不少
-    assert.ok(list.length <= 256, `${list.length} 個檔案`);
+    // 網頁一版最多 512 個檔案（一次傳 256 個，更新只傳有變的）：聲音合成幾個大檔，切開之後每一個都和原本的一樣，一個都不少
+    assert.ok(list.length <= 400, `${list.length} 個檔案`);
     const { PACK } = await import(pathToFileURL(path.join(out, 'demo/fps/fpack.js')));
     assert.deepEqual(PACK.flatMap((q) => q.items.map((i) => i[0])).sort(), [...soundFiles()].sort());
     for (const q of PACK) {
       const all = fs.readFileSync(path.join(out, `assets/fps-audio/${q.file}.mp3`));
       for (const [n, from, size] of q.items) assert.ok(all.subarray(from, from + size).equals(fs.readFileSync(new URL(`../assets/fps-audio/${n}.mp3`, import.meta.url))), n);
     }
-    // 六首配樂都有帶
-    for (const n of ['title', 'safehouse', 'forest', 'mine', 'city', 'combat']) assert.ok(list.includes(`assets/fps-audio/shared/${n}.mp3`), n);
+    // 七首配樂都有帶
+    for (const n of ['title', 'safehouse', 'forest', 'mine', 'city', 'combat', 'zombie']) assert.ok(list.includes(`assets/fps-audio/shared/${n}.mp3`), n);
     assert.deepEqual(list.filter((f) => /\.(ogg|m4a|flac|avif)$/.test(f)), [], '這些格式分享給外面的人會打不開');
-    // 其他模式的程式、同事的資料不能放到網頁上
+    // 其他模式（火車、搶劫）的程式、同事的資料不能放到網頁上（殭屍模式的規則裡有寫到加班回合 Boss 的代號，只有代號）
     for (const f of list) {
       const { size } = fs.statSync(path.join(out, f));
       if (isStub(f)) assert.ok(!f.startsWith('src/sim/') || size < 5000, `${f} ${size}`);
-      else assert.doesNotMatch(f, /train|heist|zombie|overtime|faces|raid_(?!mine|city)/, f);
-      if (/\.(js|html|css)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i, f);
+      else assert.doesNotMatch(f, /train|heist|overtime|faces|raid_(?!mine|city)/, f);
+      if (/\.(js|html|css)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8').replaceAll("'aiwang'", ''), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i, f);
     }
     assert.ok(fs.statSync(path.join(out, 'src/data/enemies.js')).size < 24000);
     // 玩同一局（亂按、開槍、丟東西、搜刮）：每個敵人都和遊戲裡一模一樣，也沒有叫到空的函式

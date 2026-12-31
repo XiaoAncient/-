@@ -252,7 +252,7 @@ test('帶連線的網頁版：檔案都有、沒有同事的資料；Claude 上�
   assert.ok(fs.existsSync(path.join(dir, 'on/demo/fps/net.css')));
   assert.match(fs.readFileSync(path.join(dir, 'on/index.html'), 'utf8'), /<html [^>]*data-online="1"/);
   for (const f of list) {
-    if (/\.(js|html|css|json)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(dir, 'on', f), 'utf8').replace(/[\w+/=]{200,}/g, ''), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/, f);
+    if (/\.(js|html|css|json)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(dir, 'on', f), 'utf8').replace(/[\w+/=]{200,}|'aiwang'/g, ''), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/, f);
   }
   const plain = await build(path.join(dir, 'off'));
   assert.ok(!plain.some((f) => /fnet|frtc|froom|fworker|fhost/.test(f)));

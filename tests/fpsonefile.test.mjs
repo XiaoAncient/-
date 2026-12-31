@@ -16,12 +16,12 @@ test('第一人稱的單一檔案：程式、圖、聲音、字型都在裡面�
   assert.doesNotMatch(bare, /<link rel="stylesheet"|<script[^>]* src=|url\(\.|<img[^>]* src=/);
   const has = new Set([...page.matchAll(/data-file="([^"]+)"/g)].map((m) => m[1]));
   for (const f of data) if (!/\.(txt|woff2)$|\/(items|guns)\.webp$/.test(f)) assert.ok(has.has(f), f); // 字型、背包的圖寫在樣式裡
-  for (const f of ['title', 'safehouse', 'forest', 'combat']) assert.ok(has.has(`assets/fps-audio/shared/${f}.mp3`), f);
+  for (const f of ['title', 'safehouse', 'forest', 'combat', 'zombie']) assert.ok(has.has(`assets/fps-audio/shared/${f}.mp3`), f);
   for (const p of packSounds()) assert.ok(page.includes(`data-file="assets/fps-audio/${p.file}.mp3">${Buffer.concat(p.parts).toString('base64').slice(0, 200)}`), p.file);
   assert.equal(page.match(/data:font\/woff2/g).length, 2);
   assert.match(page, /SIL OPEN FONT LICENSE/i);
   // 同事的資料不能放進去（圖和字型的亂碼不看）
-  const words = Object.values(code).join('\n') + bare.replace(/<script>[\s\S]*<\/script>/, '').replace(/base64,[\w+/=]+/g, '');
+  const words = Object.values(code).join('\n').replaceAll("'aiwang'", '') + bare.replace(/<script>[\s\S]*<\/script>/, '').replace(/base64,[\w+/=]+/g, '');
   assert.doesNotMatch(words, /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i);
   // 程式裡有 </script> 會把網頁切斷
   assert.equal(page.match(/<script/g).length, page.match(/<\/script>/g).length);

@@ -16,6 +16,8 @@ import { PLAYER } from '../../src/config.js';
 import { InkMap } from './fmap.js';
 import { bearing } from './fwatch.js';
 import { gunOf, placeName, spreadOf } from './fsim.js';
+import { roundText, zombiePrompt, zombieToast } from './fzhud.js';
+import { ZM } from '../../src/sim/zombies.js';
 import { LOW, SAY, SCHOOL } from './fdata.js';
 import { PING_STYLE } from '../../src/render/pings.js';
 import { pic } from './ficons.js';
@@ -30,6 +32,7 @@ const DIRS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'
 // 面前可以互動的東西（和原版 src/ui/hud.js 的 promptText 一樣，按鍵換成 F）
 export function promptText(t) {
   if (!t) return '';
+  if (t.kind[0] === 'z') return zombiePrompt(t);
   if (t.kind === 'door') return t.open ? 'F　關門（按住：慢慢關，沒有聲音）' : 'F　開門（按住：慢慢開，沒有聲音）';
   if (t.kind === 'locked' && t.lock === SCHOOL.lock) return '先把這一段做完，門就會開';
   if (t.kind === 'locked') return t.key ? `F　開鎖（${ITEMS[t.key].name}；按住：慢慢開，沒有聲音）` : `鎖住了：要「${lockKeyName(t.lock)}」`;
@@ -88,6 +91,7 @@ export function extractInfo(w, i) {
 
 // 遊戲裡發生的事要跳什麼字：[字, 顏色, 幾秒]（和原版 hud.js 的 handleEvents 一樣）
 export function toastOf(e, w) {
+  if (w.horde && e.type[0] === 'z') return zombieToast(e);
   const def = (id) => extractDefs(w).find((q) => q.id === id);
   if (e.type === 'notice') return e.me ? [e.text, '', 1.8] : null;
   if (e.type === 'extractOpen') {
@@ -298,7 +302,7 @@ export class Hud {
 
     // 正在用東西、撤離中
     const inside = p.extractT > 0 && !p.dead ? extractDefs(w).find((e) => e.id === p.extractId) : null;
-    const job = inside ? [`撤離中　${inside.name}`, p.extractT / EXTRACT_HOLD, 'out'] : p.using ? [`使用 ${ITEMS[p.using.id].name}`, p.using.t / p.using.total, ''] : w.raid?.pullId === p.id && w.raid.pull > 0 ? ['拉電閘', w.raid.pull / BREAKER.time, ''] : v.ease ? [v.ease.text, v.ease.k, ''] : null;
+    const job = inside ? [`撤離中　${inside.name}`, p.extractT / EXTRACT_HOLD, 'out'] : p.using ? [`使用 ${ITEMS[p.using.id].name}`, p.using.t / p.using.total, ''] : p.zrepairT > 0 ? ['釘木板', p.zrepairT / ZM.repairTime, ''] : w.raid?.pullId === p.id && w.raid.pull > 0 ? ['拉電閘', w.raid.pull / BREAKER.time, ''] : v.ease ? [v.ease.text, v.ease.k, ''] : null;
     show('job', job);
     if (job) {
       this.text('jobname', job[0]);
@@ -332,6 +336,10 @@ export class Hud {
 
   // 時間、撤離點、小地圖
   raid(w) {
+    if (w.horde) {
+      this.text('time', roundText(w));
+      return this.map.draw(w, this.pings);
+    }
     if (w.test) {
       const on = [w.test.god && '無敵', w.test.ammo && '子彈無限', w.test.see && '全亮'].filter(Boolean).join('、');
       this.text('time', `測試房間　P 打開面板${on ? `\n${on}` : ''}`);

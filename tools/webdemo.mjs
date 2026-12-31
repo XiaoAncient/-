@@ -1,25 +1,26 @@
 // 把第一人稱原型（demo/fps.html）整理成一個可以直接放上網頁的資料夾：不用伺服器的 API，路徑全部是相對的
 // 用法：node tools/webdemo.mjs [資料夾] [--online]（預設 dist/web-fps）
 // --online：帶連線（其中一個人的瀏覽器當房主），放在自己的網址用的（GitHub Pages）。Claude 上的網頁不能連到外面，不帶
-// 只帶搜打撤用得到的：其他地圖、其他模式（殭屍、火車、搶劫）的程式換成空的；同事的角色、台詞、圖不會放到網頁上
+// 只帶搜打撤和殭屍模式用得到的：其他模式（火車、搶劫）的程式換成空的；同事的角色、台詞、圖不會放到網頁上
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENEMIES } from '../src/data/enemies.js';
 import { BY_TYPE, LINES, lineText, linesOf } from '../src/data/voices.js';
-import { FOES } from '../demo/fps/fdata.js';
+import { FOES, HORDE } from '../demo/fps/fdata.js';
 import { sharedFiles, soundFiles } from '../demo/fps/faudio.js';
 import { musicFiles } from '../demo/fps/fambience.js';
 import { files as artFiles, uiFiles } from '../demo/fps/fassets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// 搜打撤（第一人稱）用不到的模組：函式換成「叫到就報錯」的空函式（tests/fpsdemo.test.mjs 會玩一局，確定真的沒有叫到），數值照抄
-const UNUSED = /^src\/(sim\/(train\w+|zombies|heist|overtime|copspecial|sentry|mapgen_(asylum|train|heist))|data\/(train\w*|heist|overtime|asylum|specials)|ui\/(reader|heistprep|traindepot))\.js$/;
+// 第一人稱用不到的模組：函式換成「叫到就報錯」的空函式（tests/fpsdemo.test.mjs 會玩一局，確定真的沒有叫到），數值照抄
+const UNUSED = /^src\/(sim\/(train\w+|heist|overtime|copspecial|sentry|mapgen_(train|heist))|data\/(train\w*|heist|overtime)|ui\/(reader|heistprep|traindepot))\.js$/;
 // 連線的程式會叫這幾個檔案裡「檢查收到的資料」的函式：帶連線的時候要放真的
 const NET_NEEDS = /^src\/data\/(heist|train|trainmeta|trainfaction)\.js$/;
 export const isStub = (f, net = false) => UNUSED.test(f) && !(net && NET_NEEDS.test(f));
-const pick = (o) => Object.fromEntries(FOES.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
+// screamer：還沒開放，但是 zombies.js 一載入就要看他的數值
+const pick = (o) => Object.fromEntries([...FOES, ...HORDE, 'screamer'].filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 const IMPORT = /import\s*(?:\{([^}]*)\}\s*from\s*)?['"](\.[^'"]+)['"]/g;
 const HEAD = '// 網頁版用的（tools/webdemo.mjs 做的）\n';
 // 拿掉一段程式。找不到就停下來（原版改過了，要回來看這裡）
@@ -41,7 +42,8 @@ const CUT = {
   'src/sim/profile.js': (raw) => drop(raw, /^import .*data\/(heist|trainmeta)\.js';$/m, /^import .*data\/(heist|trainmeta)\.js';$/m, /^ +heist: cleanHeistSave\(null\).*$/m, /^ +train: cleanTrainSave\(null\).*$/m, /^ +heist: cleanHeistSave\(r\.heist\).*$/m, /^ +train: cleanTrainSave\(r\.train\).*$/m, /^export function cleanTrainSave[\s\S]*?^}$/m),
 };
 // 連線的程式每一步都會問的，不是火車模式就是這個答案（不用帶整個火車模式）
-const ANSWER = { trainDay: 'false', tmDecodeDown: 'null' };
+// 殭屍模式每一步也會問加班回合（還沒搬到第一人稱）：沒有，分數照原本的
+const ANSWER = { trainDay: '() => false', tmDecodeDown: '() => null', updateOvertime: '() => {}', otPoints: '(_type, n) => n' };
 const EMPTY = new Set(['OT_STAFF', 'TRAIN_EVENTS']); // 名單裡有同事的角色：第一人稱用不到，放空的
 // 註解不放上網頁（程式碼照舊）
 const plain = (text) => text.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm, '').replace(/\n{2,}/g, '\n');
@@ -83,7 +85,7 @@ export async function collect(more = []) {
     const real = await import(pathToFileURL(path.join(ROOT, f)));
     files.set(f, HEAD + [...set].map((n) => {
       const v = EMPTY.has(n) ? [] : real[n];
-      if (Object.hasOwn(ANSWER, n)) return `export const ${n} = () => ${ANSWER[n]};\n`;
+      if (Object.hasOwn(ANSWER, n)) return `export const ${n} = ${ANSWER[n]};\n`;
       if (typeof v === 'function') return `export function ${n}() {\n  throw new Error('網頁版沒有 ${n}');\n}\n`;
       const own = typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, q]) => typeof q !== 'function' && q !== Infinity)) : v; // 裡面的函式、無限大（JSON 寫不出來，別的模式才用）不帶
       const text = JSON.stringify(Array.isArray(v) ? v : own);

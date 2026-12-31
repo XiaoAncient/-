@@ -1,4 +1,5 @@
 // WebGL2 畫面。一幀的順序：手上的槍 → 場景 → 煙、火光、血 → 描墨線、調亮度
+import { BOX_SPOTS } from '../../src/data/asylum.js';
 import { buildWell } from './fwell.js';
 import { floorOf, hop, liftAt, nearWell } from './fstack.js';
 import { BORDER, CHUNK, PROP_SIZE, STYLE, buildChunk, groundMap, lightField } from './fgeo.js';
@@ -27,6 +28,7 @@ import { smokeRadius } from '../../src/sim/throwables.js';
 import { WEAPONS } from '../../src/data/items.js';
 import { CLIMB, DRAW, FLASH, GORE, GUNPLAY, HOME, MOVES, NIGHT, QUALITY, SCHOOL, TEST } from './fdata.js';
 import { dummyGeo } from './fhome.js';
+import { isBoards, zombGeo, zombThings } from './fasylum.js';
 import { MAIN_W, ROOMS, boatGeo, heliGeo, rotorGeo, ropeGeo, towerTop, visitors } from './fcity.js';
 import { zoneOf } from '../../src/sim/zones.js';
 
@@ -354,7 +356,7 @@ export class View {
   // 附近還沒做的地圖塊：近的先做，一幀最多花 ms 毫秒（剛進去的時候一次做完）
   prepare(x, y, far, ms) {
     const { w } = this;
-    const dirty = w.dirty.splice(0);
+    const dirty = w.dirty.splice(0).filter(([, , was, b]) => !(isBoards(was) && isBoards(b))); // 木板另外畫，不用重做
     if (dirty.length) {
       for (const [tx, ty, was, b] of dirty) this.swings.change(tx, ty, was, b);
       w.light = lightField(w); // 門開了，室內會變亮
@@ -783,6 +785,7 @@ export class View {
       throw: () => ['throw', plain(throwGeo())],
       med: () => ['med', plain(medGeo())],
       load: () => ['load', plain(loadGeo())],
+      zomb: () => ['zomb', plain(zombGeo())],
       thing: () => ['thing', plain(Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((cls) => {
         const g = new Geo(4000);
         dummyGeo(g, cls);
@@ -891,7 +894,7 @@ export class View {
     this.common = { eye, eyeV: eye, far: v.far, time: this.time, noise: 1, tex: 0, floorT: 2, shine: SHINE };
     this.bind(1, gl.TEXTURE_2D, this.noise);
     this.bind(2, gl.TEXTURE_2D, this.floor);
-    Object.assign(this.common, this.night(v, eye, B), { vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, home: w.home ? 1 : 0, day: w.test?.see ? TEST.day : w.school ? SCHOOL.day : 0, mapSize: [w.map.w, w.map.h], clip: NOCLIP, shift: [0, 0] });
+    Object.assign(this.common, this.night(v, eye, B), { vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, home: w.home ? 1 : 0, day: w.test?.see || w.see ? TEST.day : w.school ? SCHOOL.day : 0, mapSize: [w.map.w, w.map.h], clip: NOCLIP, shift: [0, 0] });
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.ms ?? this.scene.fb);
     gl.viewport(0, 0, W, H);
@@ -1199,6 +1202,7 @@ export class View {
       if (c.kind !== 'pile' || !c.items.length || !near(c.x, c.y)) continue;
       out.push({ list: [['thing.bag', facing(c.x, w.wells ? liftAt(w, c.x, c.y) : 0, c.y, (c.id * 2.4) % 6.28), 1, '']], sky: this.lightAt(c) });
     }
+    if (w.horde) out.push(...zombThings(w, this.time, near, Parts, (e) => this.lightAt(e)));
     // 靶場的假人：打到會晃一下
     for (const e of w.targets ?? []) {
       const t = w.time - (e.lastHitTime ?? -99);
@@ -1258,6 +1262,19 @@ export class View {
       if (o) this.quad([o[0], o[1] + 0.8, o[2]], mul(B.r, z), mul(B.u, z), 6, b.white ? [22 * k, 22 * k, 24 * k] : [12 * k, 5.6 * k, 1.7 * k], b.x);
     }
     this.booms = this.booms.filter((b) => b.t <= 0.35);
+    if (w.horde) {
+      // 神秘箱：一道淡藍色的光，遠遠就知道在哪裡（和原版一樣）；掉在地上的道具：綠色的光暈，快不見的時候閃
+      const box = !w.zm.box.away && BOX_SPOTS[w.zm.box.spot];
+      if (box && Math.hypot(box.x + 0.5 - eye[0], box.y + 0.5 - eye[2]) < v.far && this.place(box.x + 0.5, box.y + 0.5)) {
+        const wave = 0.85 + Math.sin(this.time * 2.1) * 0.15;
+        for (const [r, k] of [[0.42, 0.16], [0.24, 0.3]]) this.quad([box.x + 0.5, 1.75, box.y + 0.5], mul([B.r[0], 0, B.r[2]], r / (Math.hypot(B.r[0], B.r[2]) || 1)), [0, 1.0, 0], 0, [0.4 * k * wave, 0.72 * k * wave, 1.0 * k * wave]);
+      }
+      for (const d of w.zm.drops) {
+        if (Math.hypot(d.x - eye[0], d.y - eye[2]) > v.far || (d.t < 6 && Math.floor(this.time * 5) % 2)) continue;
+        this.quad([d.x, 0.8, d.y], mul(B.r, 0.62), mul(B.u, 0.62), 8, [0.015, 0.11, 0.04]);
+        this.quad([d.x, 0.03, d.y], [0.6, 0, 0], [0, 0, 0.6], 8, [0.03, 0.3, 0.1]);
+      }
+    }
     // 撤離點：地上的圈（和原版一樣：開著的綠色、快開的黃色）
     if (w.raid) extractDefs(w).forEach((e, i) => {
       const { state } = extractStatus(w, i);

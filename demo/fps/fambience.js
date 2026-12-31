@@ -5,7 +5,7 @@ import { zoneOf } from '../../src/sim/zones.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 // 配樂和原版同一首（assets/music/，都是 CC0），轉成 mp3 放在 assets/fps-audio/shared/：網頁版別的格式外面的人會打不開
-const TRACKS = { title: 'title', safe: 'safehouse', forest: 'forest', mine: 'mine', city: 'city', combat: 'combat' };
+const TRACKS = { title: 'title', safe: 'safehouse', forest: 'forest', mine: 'mine', city: 'city', combat: 'combat', asylum: 'zombie' };
 export const musicFiles = () => Object.values(TRACKS).map((n) => `${n}.mp3`);
 
 // 現在該放哪一首。on：正在玩（不是在開始、結算的畫面）
@@ -13,6 +13,7 @@ export const trackOf = ({ on, home, combat, map = 'forest' }) => (!on ? 'title' 
 // 現在這個地方，每一種背景音多大聲
 export function sceneOf(w, inside) {
   if (w.safehouse) return AMBIENT.scene.home;
+  if (w.horde) return AMBIENT.scene.asylum;
   if (w.mapDef?.id === 'city') return AMBIENT.city[underground(w) ?? (inside ? 'indoor' : 'out')];
   if (w.mapDef?.id !== 'mine') return AMBIENT.scene[inside ? 'indoor' : 'woods'];
   return AMBIENT.mine[!inside ? 'out' : inCave(w, w.player.x, w.player.y) ? 'cave' : 'indoor'];
@@ -124,7 +125,7 @@ export class Ambience {
     this.bus.gain.setTargetAtTime((AMBIENT.base * ambience) / 100, now, 0.05);
     this.tuneBus.gain.setTargetAtTime((AMBIENT.music * music) / 100, now, 0.05);
     this.fightT = on ? Math.max(0, this.fightT - dt) : 0;
-    this.play(trackOf({ on, home: Boolean(w?.safehouse), combat: this.fightT > 0, map: w?.mapDef?.id }), music > 0);
+    this.play(trackOf({ on, home: Boolean(w?.safehouse), combat: this.fightT > 0 && !w?.horde, map: w?.mapDef?.id }), music > 0);
     for (const [k, name, lp] of [['crickets', 'amb_crickets', 7000], ['drips', 'amb_drips', 20000], ['deep', 'amb_dungeon', 2500]]) if (!this.layers[k] && buf[name]) this.layers[k] = this.loop(buf[name].b, 'lowpass', lp);
     const p = w?.player;
     const inside = Boolean(w && this.sfx.roofed(p.x, p.y));

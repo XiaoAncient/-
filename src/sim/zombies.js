@@ -765,6 +765,7 @@ function notice(world, p, text) {
 export function zombieUse(world, p, t) {
   const zm = world.zm;
   if (!zm || zm.over || p.dead || p.downed) return;
+  if (zm.only?.off(t)) return notice(world, p, '這個還沒開放');
   if (t.kind === 'tlever') return void trainLever(world, p); // 0.78 火車模式：換檔
   if (t.kind === 'tbench') return void benchUse(world, p); // 0.79 火車模式：工作台（0.89：打開製作畫面）
   if (t.kind === 'tturret') return void trainTurretUse(world, p, t.slot ?? 0); // 0.80 火車模式：平車的砲塔（0.99 slot 1：裝甲車廂的）
@@ -984,7 +985,7 @@ function useBox(world, p) {
   addPoints(world, p, -BOX_PRICE);
   box.uses++;
   const teddy = box.uses > box.moveAfter; // 抽了幾次之後：抽到熊（退錢，箱子搬家）
-  box.roll = { t: 0, owner: p.id, teddy, weapon: teddy ? null : rollBoxWeapon(zm.rng, p), dur: ZM.boxRoll * (zm.ot ? OT.boxMul : 1) }; // 加班回合：要簽核（轉比較久）
+  box.roll = { t: 0, owner: p.id, teddy, weapon: teddy ? null : rollBoxWeapon(zm.rng, p, zm.only?.skip), dur: ZM.boxRoll * (zm.ot ? OT.boxMul : 1) }; // 加班回合：要簽核（轉比較久）
   const s = BOX_SPOTS[box.spot];
   world.events.push({ type: 'zbox', x: s.x + 0.5, y: s.y + 0.5, open: true });
 }
@@ -1000,8 +1001,9 @@ function wallPrice(wb, held) {
   return Math.ceil(wb.price / 2) * (papOf(held)?.wall ?? 1);
 }
 
-export function rollBoxWeapon(rng, p) {
-  const pool = Object.entries(BOX_POOL).filter(([id]) => !p.weapons.some((w) => w && w.id === id) && !(id === 'throw_decoy' && p.inv.some((it) => it.id === id)));
+// skip：先不要抽到的
+export function rollBoxWeapon(rng, p, skip = null) {
+  const pool = Object.entries(BOX_POOL).filter(([id]) => !skip?.includes(id) && !p.weapons.some((w) => w && w.id === id) && !(id === 'throw_decoy' && p.inv.some((it) => it.id === id)));
   let x = rng.float() * pool.reduce((s, [, w]) => s + w, 0);
   for (const [id, w] of pool) if ((x -= w) < 0) return id;
   return pool[pool.length - 1][0];
@@ -1203,8 +1205,9 @@ function startRound(world, r) {
   zm.blastMul = blastMul(r);
   const forced = !zm.otForce && SPECIALS[zm.spForce] && bossRound(r) !== 'final' ? zm.spForce : null; // 測試開關：下一回合一定是這種特殊回合（這一回合沒有 Boss；最終 Boss 不換）
   zm.spForce = null;
-  const boss = forced ? null : bossRound(r);
-  const ot = forced ? false : otRoll(world, r, boss); // 加班回合（彩蛋）：AI wang 和他叫的同事，一般殭屍也照常出（場上最多 20 隻）
+  const only = zm.only; // 第一人稱的殭屍模式還沒做好的先不出現（demo/fps/fzombie.js）；原版不會設，什麼都不變
+  const boss = forced || only?.boss === false ? null : bossRound(r);
+  const ot = forced || only?.ot === false ? false : otRoll(world, r, boss); // 加班回合（彩蛋）：AI wang 和他叫的同事，一般殭屍也照常出（場上最多 20 隻）
   if ((boss || ot) && zm.dogRound === r) zm.dogRound = r + 1; // 特殊回合不和 Boss 回合、加班回合撞在一起
   const sp = ot ? null : forced ?? (r === zm.dogRound ? pickSpecial(world, r) : null);
   zm.sp = sp;
@@ -1233,7 +1236,7 @@ function startRound(world, r) {
 function pickSpecial(world, r) {
   const zm = world.zm;
   if (zm.spCount === 0) return 'dogs';
-  const pool = SPECIAL_KINDS.filter((k) => r >= SPECIALS[k].from && k !== zm.spLast && (!SPECIALS[k].power || zm.power));
+  const pool = SPECIAL_KINDS.filter((k) => (!zm.only || zm.only.specials.includes(k)) && r >= SPECIALS[k].from && k !== zm.spLast && (!SPECIALS[k].power || zm.power));
   return pool.length ? pool[zm.rng.int(0, pool.length - 1)] : 'dogs';
 }
 
@@ -1525,7 +1528,8 @@ function spawnOne(world) {
     w = open[i];
     break;
   }
-  const type = S?.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 特殊回合：全部是同一種
+  let type = S?.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 特殊回合：全部是同一種
+  if (zm.only && !zm.only.types.includes(type)) type = 'zombie';
   const side = zm.rng.range(-1.2, 1.2);
   let sx = w.sx + (w.dy ? side : 0);
   let sy = w.sy + (w.dx ? side : 0);

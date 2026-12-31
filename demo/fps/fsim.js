@@ -34,9 +34,13 @@ import { createTestRoom, respawnTester } from '../../src/sim/testroom.js';
 import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
+import { ZOMBIE_MAP } from '../../src/data/maps.js';
 import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TEST, TUNE, WHIZ } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
+import { NO_LEGS } from './fhorde.js';
+import { ONLY, asylumRoof, climbing, areaAt } from './fzombie.js';
+import { updateZombie, updateZombieMode } from '../../src/sim/zombies.js';
 import { buildSchool, schoolAgain, schoolRoof, teach } from './fschool.js';
 import { cityRoofs, citySites } from './fcity.js';
 import { climb, cross, crossing, floorOf, settle, stackCity, tail } from './fstack.js';
@@ -119,6 +123,13 @@ export function createSchool(seed, { tune = TUNE } = {}) {
   const w = buildSchool(seed);
   for (const t of w.targets) dress(t);
   return dressUp(w, seed, tune, null, schoolRoof());
+}
+// 殭屍模式（fzombie.js）：單人，用原版那裡給的裝備，帶來的東西不會動到
+export function createZombies(seed, { tune = TUNE } = {}) {
+  const w = createRaid(seed, null, { map: ZOMBIE_MAP });
+  w.zm.only = ONLY;
+  w.horde = true;
+  return dressUp(w, seed, tune, null, asylumRoof(w.map));
 }
 export function schoolRetry(w) {
   const p = dressPlayer(schoolAgain(w));
@@ -213,6 +224,7 @@ export function step(w, cmd) {
 // 一步，一個玩家或好幾個都可以。cmds：編號 → 他的操作。順序和原版的 stepWorldMulti（src/sim/world.js）一樣，只有子彈換成有高度的。
 // w.out 裡是還沒分給誰的事件：to 是只給那個人的、id 是誰做的、by 是誰打的。給誰看就用 personal 換成他的
 export function stepAll(w, cmds) {
+  const ev0 = w.events.length;
   w.tick++;
   w.time += DT;
   for (const e of w.entities) {
@@ -234,8 +246,12 @@ export function stepAll(w, cmds) {
   if (!w.pve) flung(w);
   w.lasers = sniperLasers(w);
   launch(w);
+  if (w.horde) {
+    updateZombieMode(w, DT, ev0); // 算分數要看這一步的事件，所以在 translate 前面
+    for (const e of w.enemies) climbing(w, e);
+  }
   for (const o of w.players.slice()) if (o.result?.extracted) removePlayer(w, o.id);
-  if (w.entities.length !== w.count) collect(w);
+  if (w.horde || w.entities.length !== w.count) collect(w); // 殭屍：同一步有的出來、有的被清掉，數量可能一樣
   for (const e of w.enemies) follow(w, e);
   if (w.pals) for (const e of w.entities) if (e.kind === 'player' && e.dead) e.deadT += DT;
   for (const p of w.players) shove(w, p);
@@ -366,6 +382,7 @@ function stepNpc(w, e) {
   cross(w, e, before);
 }
 function think(w, e) {
+  if (e.horde) return updateZombie(w, e, DT);
   const prey = preyOf(w, e);
   if (e.beast || !prey) {
     const { awareness: was, state } = e;
@@ -1163,7 +1180,9 @@ function died(w, v, e) {
     if (w.players.length < 2 && !w.pve && !w.pals) return; // 單人：看不到自己倒下（測試房間會重來，看得到）
   }
   e.death = deathOf(w, e, b, head, v.gibbed);
-  w.out.push({ type: 'kill', id: e.id, by: v.by, name: e.name, kind: e.type, beast: Boolean(e.beast), x: e.x, y: e.y, death: e.death.type, gone: e.death.gone, dir: { ...b.d }, head, gun: b.gun });
+  const { gone } = e.death;
+  if (e.type === 'crawler') e.death.gone = [...new Set([...gone.filter((g) => !/shin|thigh/.test(g)), ...NO_LEGS])]; // 腳本來就沒了，不會再飛出去
+  w.out.push({ type: 'kill', id: e.id, by: v.by, name: e.name, kind: e.type, beast: Boolean(e.beast), x: e.x, y: e.y, death: e.death.type, gone: e.type === 'crawler' ? gone.filter((g) => !/shin|thigh/.test(g)) : gone, dir: { ...b.d }, head, gun: b.gun });
 }
 
 // 聲音：腳步、開門有自己的樣子，其他的直接交給 faudio.js
@@ -1206,6 +1225,7 @@ const MINE_NAMES = { house: '民宅', dorm: '礦工宿舍', canteen: '食堂', p
 const NAMES = { house: '民宅', cabin: '小屋', shed: '工具間', ruin: '廢墟', visitor: '遊客中心', station: '林場車站', busstop: '巴士站', freightcar: '貨車廂' };
 export function placeName(w) {
   if (w.safehouse) return '安全屋';
+  if (w.horde) return areaAt(w.player.x, w.player.y)?.name ?? '';
   const room = floorOf(w, w.player.x, w.player.y); // 大樓：1 樓也在街上
   if (room) return room.stack.at[room.f].label;
   const zone = zoneOf(w, w.player.x, w.player.y);

@@ -130,14 +130,14 @@ async function serve(t, root, dir, port) {
   return { url, api };
 }
 
-test('第一人稱自己一包：解開就能玩、能開伺服器，沒有同事的資料、沒有別的模式', async (t) => {
+test('第一人稱自己一包：解開就能玩、能開伺服器，沒有同事的資料、沒有火車和搶劫', async (t) => {
   const dir = temp(t);
   const out = path.join(dir, 'pack');
   const list = await pack(out);
   for (const f of [...BATS, '先看我.txt', 'demo/fps.html', 'demo/fps/main.js', 'demo/fps/fnet.js', 'demo/fps/net.css', 'tools/serve.mjs', 'tools/fpsserver.mjs', 'package.json']) assert.ok(list.includes(f) && fs.existsSync(path.join(out, f)), f);
   for (const f of list) {
     assert.doesNotMatch(f, /Boss photo|overtime\/|\bdist\b/);
-    if (/\.(m?js|html|css|txt|bat|json)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8').replace(/[\w+/=]{200,}/g, ''), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i, f);
+    if (/\.(m?js|html|css|txt|bat|json)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8').replace(/[\w+/=]{200,}|'aiwang'/g, ''), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i, f);
   }
   // 用包裡的程式跑一次連線的測試：換成空的那些真的沒有用到
   fs.mkdirSync(path.join(out, 'tests'));

@@ -1,11 +1,12 @@
 // 敵人的身體：骨架（骨盆、上半身、大腿、小腿、手臂、頭）和倒下去的動作
+import { NO_LEGS, crawlPose, hordePose, hordeStep } from './fhorde.js';
 import { MELEE } from '../../src/data/items.js';
 import { DOWNED } from '../../src/sim/combat.js';
 import { Medic, drawMed } from './fmed.js';
 import { Parts, at, drawGun, drawMelee, drawViewMelee, facing, gunModel, joint, key, leftHand, rightHand } from './fmodel.js';
 import { hasHat, outfitOf } from './fsoldier.js';
 import { BEASTS } from './fbeast.js';
-import { DOWN, MATE, MOVES, SHAPES } from './fdata.js';
+import { DOWN, MATE, MOVES, SHAPES, ZOMB } from './fdata.js';
 import { CALM, carry, foreOf, loadWork, MateLoad, stowOf } from './fmate.js';
 import { between, drawHand } from './fhand.js';
 import { norm } from './fshape.js';
@@ -176,12 +177,13 @@ export function animate(A, e, dt, t = 1) {
   const c = Math.cos(e.yaw);
   const s = Math.sin(e.yaw);
   const k = 1 - Math.exp(-9 * dt);
+  if (e.horde) hordeStep(e, A, dt);
   A.fwd += (vx * c + vy * s - A.fwd) * k;
   A.lat += (-vx * s + vy * c - A.lat) * k;
   A.ready += ((e.hot ? 1 : 0) - A.ready) * k;
   A.breath += dt * 1.8;
   // 趴下、爬起來（和判定一樣久）；探頭跟著頭伸出去多少
-  const go = dt / MOVES.proneTime;
+  const go = dt / (e.type === 'crawler' ? ZOMB.drop : MOVES.proneTime);
   A.lie = Math.max(0, Math.min(1, (A.lie ?? (e.down ? 1 : 0)) + (e.down ? go : -go)));
   A.lean = (A.lean ?? 0) + ((e.leanOff ?? 0) - (A.lean ?? 0)) * (1 - Math.exp(-22 * dt));
   if (e.kind === 'player') {
@@ -248,6 +250,7 @@ export function livePose(e, A, t = 1) {
   const q = [0, 0, pit, s * 32 * f + stand, s * 32 * f - stand + bend(c), -s * 32 * f + stand, -s * 32 * f - stand + bend(-c),
     A.up - 10 + A.kick * 0.5 - lean + breath * 0.7, 0, A.up - 10 + A.kick * 0.5 - lean + breath * 0.7, 0, -pit * 0.7, A.rol - l * 3 * amp, s * 15 * l + 3 * A.ready, -s * 15 * l - 3 * A.ready];
   if (e.beast) claw(e, A, t, q);
+  if (e.horde) hordePose(e, A, q, ph);
   if (e.kind === 'merchant') {
     // 站在櫃台後面：兩隻手放在前面
     q[7] = q[9] = -52 + breath;
@@ -287,6 +290,12 @@ export function livePose(e, A, t = 1) {
   }
   const p = glide([[0, q], [0.45, DROP], [1, low]], k);
   p[0] = Math.max(p[0], legDepth(p));
+  if (e.type === 'crawler') { // 爬屍：趴下去之後用爬的
+    const flat = [...p];
+    const s = strikeAt(e, t);
+    crawlPose(e, A, flat, ph, s === null ? 0 : key([[0, 0], [0.2, -0.3], [0.36, 1], [0.8, 0]], s));
+    for (let i = 0; i < 13; i++) p[i] += (flat[i] - p[i]) * k * k;
+  }
   return p;
 }
 // 隊友蹲著：在站著的姿勢上加多少（一腳在前一腳在後，頭的高度對得上 fdata.js 的 BODY.crouch）
@@ -358,7 +367,7 @@ function drawBody(out, M, q, side, { man, tool, arms, gun, work, free, turn, bac
     out.add('gore.cut', J, 1, `cut.${tag}`);
   };
   const neg = (v) => v.map((n) => -n);
-  const R = joint(M, 0, Math.max(q[0], legDepth(q)), q[1], 0, 0, q[12] * RAD * side);
+  const R = joint(M, 0, off('thighL') && off('thighR') ? q[0] : Math.max(q[0], legDepth(q)), q[1], 0, 0, q[12] * RAD * side);
   for (const s of [-1, 1]) {
     const n = s < 0 ? 'L' : 'R';
     const i = s * side < 0 ? 3 : 5; // side：左右對調，看起來才不會每個人都一樣
@@ -705,7 +714,7 @@ function workOf(e, A, t) {
 // t：這格畫面在兩步邏輯中間的哪裡；A：newAnim 的狀態
 export function drawScav(out, e, t, A = newAnim(e)) {
   if (four(e)) return four(e)[2](out, e, t, A, strikeAt(e, t));
-  const look = { man: `man.${outfitOf(e)}`, tool: e.type === 'director', gun: e.gun?.id, hat: A.hat };
+  const look = { gone: e.type === 'crawler' ? NO_LEGS : [], man: `man.${outfitOf(e)}`, tool: e.type === 'director', gun: e.gun?.id, hat: A.hat };
   const size = (M) => {
     const k = (e.beast && SHAPES[e.type]?.scale) || 1;
     return k === 1 ? M : { o: M.o, r: M.r.map((v) => v * k), u: M.u.map((v) => v * k), f: M.f.map((v) => v * k) };

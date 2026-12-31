@@ -17,6 +17,7 @@ export function bearing(a) {
 export function marks(w, yaw, red = new Map()) {
   const p = w.player;
   const out = [];
+  if (w.horde) return out; // 殭屍一出來就知道你在哪裡：改用背後的提示（fzhud.js）
   for (const e of w.enemies) {
     const t = red.get(e.id) ?? 0;
     const fight = e.hot;

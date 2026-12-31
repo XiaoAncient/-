@@ -1,5 +1,5 @@
 // 有高度的射線：子彈、視線、開門都用這一支。純邏輯，不碰畫面
-import { WALL_H, BODY, SHAPES } from './fdata.js';
+import { WALL_H, BODY, SHAPES, ZOMB } from './fdata.js';
 import { partsAt } from './fsolid.js';
 import { isHall, rockCells } from './fmine.js';
 import { ceilAt } from './fcity.js';
@@ -267,7 +267,7 @@ export function rayBody(e, o, d, max) {
     return out;
   }
   if (e.prone) {
-    for (const k of BODY.lying) near(sphere(o, d, max, e.x - Math.cos(e.yaw) * k, e.y - Math.sin(e.yaw) * k, BODY.lyingZ + (e.lift ?? 0), BODY.lyingR));
+    for (const k of BODY.lying) if (e.type !== 'crawler' || k < ZOMB.short) near(sphere(o, d, max, e.x - Math.cos(e.yaw) * k, e.y - Math.sin(e.yaw) * k, BODY.lyingZ + (e.lift ?? 0), BODY.lyingR));
     return out;
   }
   // 上半身、下半身兩截圓柱：探頭的時候上半身跟著歪一半；hop：跳起來離地多高
