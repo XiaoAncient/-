@@ -5,6 +5,7 @@ import { createSchool, emptyCmd, schoolRetry, step } from '../demo/fps/fsim.js';
 import { AREAS, LESSONS, generateSchool, graduate, lessonOf, mood, needSchool, skipSchool } from '../demo/fps/fschool.js';
 import { load } from '../demo/fps/fcamp.js';
 import { promptText } from '../demo/fps/fhud.js';
+import { Watch, marks } from '../demo/fps/fwatch.js';
 import { AWARE, SCHOOL } from '../demo/fps/fdata.js';
 import { ITEMS } from '../src/data/items.js';
 import { B } from '../src/sim/tiles.js';
@@ -99,6 +100,7 @@ test('教學：被發現的白、黃、紅一個一個慢慢介紹，介紹完�
   const e = foe(w);
   const seen = []; // [標題, 幾秒, 弧線最少, 最多]
   let shots = 0;
+  const arcs = new Watch(null);
   const all = SCHOOL.brief.reduce((n, q) => n + q[1], 0);
   run(w, Math.round(all * 60) - 2, () => {
     const [title, text] = lessonOf(w).say(w);
@@ -109,6 +111,8 @@ test('教學：被發現的白、黃、紅一個一個慢慢介紹，介紹完�
     q[3] = Math.max(q[3], e.heed);
     assert.ok(text.length < 60, '一句話看得完');
     shots += w.out.splice(0).filter((v) => v.type === 'shot').length;
+    arcs.update(w, 0, 1 / 60);
+    if (title.includes('紅色') && q[1] > 0.1) assert.equal(marks(w, 0, arcs.red)[0]?.level, 2, '紅色的弧線整段都看得到');
     return { fire: true, firePressed: true, yaw: face(w, e), aiming: true };
   });
   assert.equal(shots, 0, '介紹的時候誰都不開槍');
