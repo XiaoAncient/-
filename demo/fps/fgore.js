@@ -7,6 +7,7 @@ import { LOOK } from './fshader.js';
 import { at } from './fmodel.js';
 import { norm } from './fshape.js';
 import { rayWorld } from './fray.js';
+import { liftAt } from './fstack.js';
 import { insideSolid } from './fsolid.js';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -105,7 +106,7 @@ export function stepGib(w, g, time) {
     let M = spin({ ...g.M, o }, g.w.map((v) => v * dt));
     // 碰到地：彈一下、滾一下，長的東西慢慢躺平
     const tall = g.long ? Math.abs(M[g.long][1]) : 0;
-    const low = g.r + g.half * tall;
+    const low = g.r + g.half * tall + (w.wells ? liftAt(w, o[0], o[2]) : 0);
     if (M.o[1] <= low) {
       M.o[1] = low;
       if (g.v[1] < -1) g.land++;
@@ -173,7 +174,7 @@ export function severed(bones, ev, man, hat, rnd = Math.random) {
 // ---------- 地上、牆上的血 ----------
 
 // 地面在這裡多高（木板路比較高）
-export const floorAt = (w, x, y) => (w.map.inBounds(Math.floor(x), Math.floor(y)) && w.map.getFloor(Math.floor(x), Math.floor(y)) === F.PLANK ? 0.038 : 0.012);
+export const floorAt = (w, x, y) => (w.map.inBounds(Math.floor(x), Math.floor(y)) && w.map.getFloor(Math.floor(x), Math.floor(y)) === F.PLANK ? 0.038 : 0.012) + (w.wells ? liftAt(w, x, y) : 0);
 export function groundStain(w, x, y, r, extra = {}) {
   return { c: [x, floorAt(w, x, y), y], a: [r, 0, 0], b: [0, 0, r], ...extra };
 }

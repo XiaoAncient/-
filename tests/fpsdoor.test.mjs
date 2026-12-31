@@ -107,15 +107,19 @@ test('有鑰匙的鎖、市區大樓的大門也可以慢慢開；沒有鑰匙�
   assert.equal(w.noises.length, 0);
 
   const c = createWorld(3, { map: 'city' });
-  const d = c.portals.find((q) => q.kind === 'door' && q.zone === 0);
+  const s = c.stacks.find((q) => q.name === 'tower');
+  let x = s.x;
+  while (c.map.getBlock(x, s.y + s.h - 1) !== B.DOOR) x++;
   for (const e of c.enemies) e.frozen = true;
-  Object.assign(c.player, { x: d.ax, y: d.ay, px: d.ax, py: d.ay });
-  const yaw = Math.atan2(d.y + 0.5 - d.ay, d.x + 0.5 - d.ax);
+  Object.assign(c.player, { x: x + 0.5, y: s.y + s.h + 0.7, px: x + 0.5, py: s.y + s.h + 0.7 });
+  const yaw = -Math.PI / 2;
   assert.ok(easy(facingThing(c, Object.assign(c.player, { angle: yaw }))));
   c.noises.length = 0;
-  const out = run(c, HOLD + 2, { ease: true, yaw });
-  assert.ok(Math.hypot(c.player.x - c.portals[d.link].ax, c.player.y - c.portals[d.link].ay) < 0.5, '走進去了');
-  assert.ok(!c.noises.some((n) => n.kind === 'door') && out.some((v) => v.type === 'portal'));
+  run(c, HOLD + 2, { ease: true, yaw });
+  assert.equal(c.map.getBlock(x, s.y + s.h - 1), B.DOOR_OPEN);
+  assert.ok(!c.noises.some((n) => n.kind === 'door'));
+  run(c, 60, { fwd: 1, yaw });
+  assert.ok(c.player.y < s.y + s.h - 1.5, '走進去了');
 });
 
 test('提示寫清楚兩種開法；連線的格式認得慢慢開', () => {
@@ -181,7 +185,7 @@ for (const map of ['forest', 'mine', 'city']) test(`${map}：每一種門關著�
       const id = `${c},${layer}`;
       if (!near.has(id)) {
         const q = buildChunk(w, ...c.split(',').map(Number), layer);
-        near.set(id, [tris(q.solid), q.doors]);
+        near.set(id, [[...tris(q.solid), ...(q.inner ? tris(q.inner) : [])], q.doors]); // 大樓的 1 樓：裡面的牆另外放
       }
       const [solid, doors] = near.get(id);
       const part = solid.filter((t) => t.every((p) => Math.abs(p[0] - x - 0.5) < 2.6 && Math.abs(p[2] - y - 0.5) < 2.6));

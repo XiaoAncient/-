@@ -39,6 +39,7 @@ import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
 import { buildSchool, schoolAgain, schoolRoof, teach } from './fschool.js';
 import { cityRoofs, citySites } from './fcity.js';
+import { climb, cross, crossing, floorOf, settle, stackCity, tail } from './fstack.js';
 import { hideCases } from './fcase.js';
 import { leanRoom, poseFoe } from './fpose.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
@@ -136,7 +137,9 @@ export function facingThing(w, p) {
   return t || !inRange(w, p) ? t : { kind: 'dummy', cls: w.targets[0].armor?.cls ?? 0, max: RANGE_ARMORS.length - 1 };
 }
 
-export function dressUp(w, seed, tune, at, roof = findRoofs(w.map, w.buildings)) {
+export function dressUp(w, seed, tune, at, roof = null) {
+  stackCity(w); // 市區：大樓的 1 樓搬到街上
+  roof ??= findRoofs(w.map, w.buildings);
   sitesOf(w.map, w.mapDef?.id, w.buildings);
   citySites(w);
   cityRoofs(w, roof);
@@ -186,7 +189,7 @@ export function collect(w) {
 
 export function eyeOf(e) {
   const h = headOf(e);
-  return { x: h.x, y: h.y, z: e.eye === undefined ? h.z : e.eye - (e.leanDrop ?? 0) + (e.hop ?? 0) };
+  return { x: h.x, y: h.y, z: e.eye === undefined ? h.z : e.eye - (e.leanDrop ?? 0) + (e.hop ?? 0) + (e.lift ?? 0) };
 }
 const stanceOf = (p) => (p.prone ? 2 : p.crouching ? 1 : 0);
 const heldKey = (p) => `${p.slot}:${(p.slot === 2 ? p.melee : p.weapons[p.slot])?.uid ?? ''}`;
@@ -216,6 +219,7 @@ export function stepAll(w, cmds) {
     e.px = e.x;
     e.py = e.y;
     e.pangle = e.angle;
+    e.plift = e.lift ?? 0;
   }
   pruneNoises(w);
   flyBullets(w);
@@ -235,6 +239,7 @@ export function stepAll(w, cmds) {
   for (const e of w.enemies) follow(w, e);
   if (w.pals) for (const e of w.entities) if (e.kind === 'player' && e.dead) e.deadT += DT;
   for (const p of w.players) shove(w, p);
+  settle(w);
   tuck(w, w.players);
   translate(w);
 }
@@ -354,6 +359,13 @@ export function preyOf(w, e) {
 
 // 敵人的一步。原版的視線是平面的，這裡補兩件事：探頭的時候看得到伸出去的頭、趴著比蹲著更難被發現
 function stepNpc(w, e) {
+  if (!w.wells) return think(w, e);
+  if (crossing(w, e, DT)) return; // 正在走過樓梯的平台
+  const before = { x: e.x, y: e.y, px: e.px, py: e.py, angle: e.angle, lift: e.lift ?? 0 };
+  think(w, e);
+  cross(w, e, before);
+}
+function think(w, e) {
   const prey = preyOf(w, e);
   if (e.beast || !prey) {
     const { awareness: was, state } = e;
@@ -375,6 +387,7 @@ function stepNpc(w, e) {
   const was = e.awareness;
   poseFoe(w, prey, e, () => updateNpc(w, e, DT));
   for (const [q, qx, qy] of back) Object.assign(q, { x: qx, y: qy });
+  tail(w, e, before, preyOf(w, e));
   const p = preyOf(w, e); // 越來越警覺的時候，targetId 就是他看到的那個人
   const { x, y } = p;
   if (calm) {
@@ -624,6 +637,7 @@ export function stepBody(w, p, c, move) {
     sprint: run, aiming: c.aiming, fireHeld: c.fire && ready, firePressed: c.firePressed && ready,
     interactPressed: c.use, interactHeld: c.useHeld, ping: c.ping, reloadPressed: c.reload, ammoPressed: c.ammo, healPressed: c.heal, throw: c.throw, slot: c.slot, actions: c.actions,
   });
+  if (w.wells) climb(w, p);
   p.angle = yaw;
   if (p.vault) vaulting(w, p);
   else fall(w, p);
@@ -761,7 +775,7 @@ function updateLean(w, p, c, run) {
   const a = Math.abs(p.lean);
   let off = a * a * (3 - 2 * a) * MOVES.lean * (p.prone ? MOVES.leanProne : 1);
   const s = Math.sign(p.lean);
-  if (off > 0) off = leanRoom(w, p, s, off, p.eye + p.hop);
+  if (off > 0) off = leanRoom(w, p, s, off, p.eye + p.hop + (p.lift ?? 0));
   p.leanOff = off * s;
   p.leanDrop = (off / MOVES.lean) * MOVES.leanDrop * (p.prone ? 0.3 : 1);
 }
@@ -848,7 +862,7 @@ function launch(w) {
 function aimPoint(w, e, from) {
   const t = w.byId.get(e.targetId);
   if (!t || t.dead) return { x: from.x + Math.cos(e.angle) * 10, y: from.y + Math.sin(e.angle) * 10, z: 1.1 };
-  const body = { x: t.x, y: t.y, z: poseOf(t).top * 0.75 + (t.hop ?? 0) };
+  const body = { x: t.x, y: t.y, z: poseOf(t).top * 0.75 + (t.hop ?? 0) + (t.lift ?? 0) };
   if (canSee(w, from, body)) return body;
   const head = headOf(t);
   return canSee(w, from, head) ? head : body;
@@ -889,6 +903,10 @@ function flyBullet(w, b) {
     hitBody(w, b, who.e, who.head);
     return false;
   }
+  if (wall?.gate) {
+    throughStairs(b, wall.gate);
+    return b.left > 0.01;
+  }
   if (wall) {
     if (wall.b > 0 && isBarrier(wall.b)) damageBarrier(w, wall.tx, wall.ty, (b.dmg ?? 10) * (b.dmgMul ?? 1)); // 沙包打久了會爛（原版的耐久）
     emitNoise(w, b.x, b.y, NOISE.impact, 'impact', b.by);
@@ -896,6 +914,19 @@ function flyBullet(w, b) {
     return false;
   }
   return b.left > 0.01;
+}
+
+// 子彈從樓梯井飛到另一層：換成那一層的座標（連線的畫面 fmirror.js 也用）
+export function throughStairs(b, g) {
+  for (const [x, y, z] of [['x', 'y', 'z'], ['px', 'py', 'pz'], ['ox', 'oy', null]]) {
+    if (b[x] === undefined) continue;
+    b[x] += g.x;
+    b[y] += g.y;
+    if (z) b[z] -= g.z;
+  }
+  b.x += b.d.x * 1e-4;
+  b.y += b.d.y * 1e-4;
+  b.z += b.d.z * 1e-4;
 }
 
 // 敵人的子彈從耳朵旁邊飛過去（只是聲音）
@@ -913,7 +944,7 @@ function passBy(w, p, b, len) {
 // ---------- 連線的延遲 ----------
 
 // 記住每個敵人這一步在哪裡、什麼姿勢（只有連線的房主會叫）
-const POSE = ['x', 'y', 'angle', 'prone', 'crouching', 'leanOff', 'leanDrop', 'hop'];
+const POSE = ['x', 'y', 'angle', 'prone', 'crouching', 'leanOff', 'leanDrop', 'hop', 'lift'];
 export function remember(w) {
   w.past ??= new Map();
   for (const e of w.enemies) {
@@ -1139,15 +1170,15 @@ function died(w, v, e) {
 function heard(w, n) {
   const id = n.sourceId;
   const p = w.byId.get(id);
-  w.out.push({ type: 'heard', id, kind: n.kind, x: n.x, y: n.y, r: n.radius, zone: n.zone, echo: Boolean(n.echo) }); // 畫面上的提示（fripple.js）
+  w.out.push({ type: 'heard', id, kind: n.kind, x: n.x, y: n.y, r: n.radius, zone: n.zone, echo: Boolean(n.echo), dz: n.dz ?? 0 }); // 畫面上的提示（fripple.js）
   if (n.kind === 'gun') return; // 槍聲看 shot
   if (n.kind === 'step') {
     const x = Math.floor(n.x);
     const y = Math.floor(n.y);
     const how = p?.kind !== 'player' ? null : p.prone ? 'prone' : p.crouching ? 'crouch' : p.sprinting ? 'run' : 'walk';
-    w.out.push({ type: 'step', id, x: n.x, y: n.y, how, r: n.radius, beast: p?.beast ? p.type : null, floor: w.map.getFloor(x, y), bush: w.map.getBlock(x, y) === B.BUSH, echo: Boolean(n.echo) });
-  } else if (n.kind === 'door') w.out.push({ type: 'door', id, x: n.x, y: n.y, echo: Boolean(n.echo) });
-  else w.out.push({ type: 'noise', kind: n.kind, x: n.x, y: n.y, r: n.radius, id, echo: Boolean(n.echo) });
+    w.out.push({ type: 'step', id, x: n.x, y: n.y, how, r: n.radius, beast: p?.beast ? p.type : null, floor: w.map.getFloor(x, y), bush: w.map.getBlock(x, y) === B.BUSH, echo: Boolean(n.echo), dz: n.dz ?? 0 });
+  } else if (n.kind === 'door') w.out.push({ type: 'door', id, x: n.x, y: n.y, echo: Boolean(n.echo), dz: n.dz ?? 0 });
+  else w.out.push({ type: 'noise', kind: n.kind, x: n.x, y: n.y, r: n.radius, id, echo: Boolean(n.echo), dz: n.dz ?? 0 });
 }
 
 // ---------- 燈 ----------
@@ -1175,6 +1206,8 @@ const MINE_NAMES = { house: '民宅', dorm: '礦工宿舍', canteen: '食堂', p
 const NAMES = { house: '民宅', cabin: '小屋', shed: '工具間', ruin: '廢墟', visitor: '遊客中心', station: '林場車站', busstop: '巴士站', freightcar: '貨車廂' };
 export function placeName(w) {
   if (w.safehouse) return '安全屋';
+  const room = floorOf(w, w.player.x, w.player.y); // 大樓：1 樓也在街上
+  if (room) return room.stack.at[room.f].label;
   const zone = zoneOf(w, w.player.x, w.player.y);
   if (zone) return w.zones[zone - 1].label;
   let best = 22;

@@ -1,7 +1,7 @@
 import { F, B } from '../../src/sim/tiles.js';
 import { ENEMIES } from '../../src/data/enemies.js';
 import { Minimap } from '../../src/render/minimap.js';
-import { outsidePos } from '../../src/sim/zones.js';
+import { streetPos } from './fstack.js';
 import { MAIN_W } from './fcity.js';
 
 // 小地圖：畫法、箭頭、標記都是原版的，只換配色。顏色只留幾種，牆是黑色墨線，像手畫的地圖
@@ -60,7 +60,7 @@ const NAMES = {
 const MINOR = new Set(['roadblock', 'house', 'cabin', 'shed']); // 礦場：小的、到處都有的不寫
 export function drawMap(canvas, world) {
   const map = world.zoneGrid ? { ...world.map, w: MAIN_W, block: null } : world.map; // 市區只畫街上：右邊那一塊是大樓裡面
-  const out = (e) => (world.zoneGrid ? outsidePos(world, e.x, e.y) : e);
+  const out = (e) => (world.zoneGrid ? streetPos(world, e.x, e.y) : e);
   const S = 4;
   canvas.width = map.w * S;
   canvas.height = map.h * S;

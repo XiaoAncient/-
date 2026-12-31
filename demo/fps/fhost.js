@@ -23,7 +23,7 @@ export function wants(ev, p, at, w = null) {
   if (ALL.has(ev.type)) return true;
   if (ev.id === p.id || ev.by === p.id) return true;
   if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return false; // 別人的提示、撿到什麼：不用知道
-  if (w?.zoneGrid && zoneOf(w, ev.x, ev.y) !== zoneOf(w, at.x, at.y)) return false;
+  if (w?.zoneGrid && zoneOf(w, ev.x, ev.y) !== zoneOf(w, at.x, at.y)) return !['heard', 'noise', 'step', 'door', 'shot'].includes(ev.type) && Boolean(w.linked?.(at, ev.x, ev.y, VIEW_RANGE)); // 聲音已經另外傳過來了
   const d = Math.hypot(ev.x - at.x, ev.y - at.y);
   if (ev.type === 'shot') return d <= Math.max(VIEW_RANGE, ev.noise * playerHearMul('gun') + 1);
   if (['heard', 'noise', 'step', 'door'].includes(ev.type)) return d <= Math.max(ev.r ?? 0, 8) * playerHearMul(ev.type === 'step' ? 'step' : ev.kind ?? 'door') + 1;
@@ -40,6 +40,7 @@ export class FpsHost extends GameHost {
     hideCases(this.world, this.seed);
     dressUp(this.world, this.seed, { ...TUNE }, null);
     this.world.pve = true;
+    this.pristine = Uint8Array.from(this.world.map.block); // 大樓搬好之後才算「改過哪些格子」（另一邊也會自己搬）
   }
 
   connect(send, close) {

@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createWorld, step, emptyCmd, lampOf, placeName } from '../demo/fps/fsim.js';
-import { DT, FREE_KIT, SEWER_H, SHAPES, TUNE } from '../demo/fps/fdata.js';
+import { DT, FREE_KIT, SEWER_H, SHAPES, STACKS, TUNE } from '../demo/fps/fdata.js';
 import { CITY_OUTFITS } from '../demo/fps/fcityfoe.js';
 import { visitors } from '../demo/fps/fcity.js';
 import { insideSolid } from '../demo/fps/fsolid.js';
+import { floorOf, stackCity, streetPos } from '../demo/fps/fstack.js';
 import { headOf, rayBody, rayWorld } from '../demo/fps/fray.js';
 import { sceneOf, underground } from '../demo/fps/fambience.js';
 import { BEASTS, Sfx, soundFiles, voiceFile } from '../demo/fps/faudio.js';
@@ -22,7 +23,6 @@ import { MAPS } from '../src/data/maps.js';
 import { extractDefs, extractStatus } from '../src/sim/raid.js';
 import { createWorld as createRaid } from '../src/sim/world.js';
 import { inSewer, zoneOf } from '../src/sim/zones.js';
-import { nextPortal } from '../src/sim/portals.js';
 import { sewerPowered } from '../src/sim/power.js';
 import { emitNoise } from '../src/sim/noise.js';
 import { makeItem } from '../src/sim/inventory.js';
@@ -51,27 +51,49 @@ const enter = (w, p) => {
   w.player.portalT = -9;
   return run(w, DT, { yaw: Math.atan2(p.y + 0.5 - p.ay, p.x + 0.5 - p.ax), use: true });
 };
+// 從樓梯口走上一層樓
+const upstairs = (w, W, on = run) => {
+  const away = W.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+  on(w, (W.run + 1.2) / 2.2, { yaw: away, fwd: 1 });
+  on(w, 1.7, { yaw: 0, fwd: 1 });
+  on(w, (W.run + 1.6) / 2.2, { yaw: -away, fwd: 1 });
+};
 const zone = (w) => zoneOf(w, w.player.x, w.player.y);
-const label = (w) => w.zones[zone(w) - 1];
 
-test('第一人稱市區：地圖、箱子、敵人、撤離點和原版同一局一模一樣，十種新敵人都有', () => {
+test('第一人稱市區：除了大樓，地圖和原版同一局一模一樣；箱子裡的東西、敵人、撤離點全部一樣，十種新敵人都有', () => {
   const [a, b] = [city(), createRaid(7331, null, { map: 'city', loadout: FREE_KIT })];
-  assert.deepEqual(a.map.block, b.map.block);
+  // 大樓（街上的外殼、右邊那一塊的每一層）改過，其他一格都不能差
+  const tower = (x, y) => [...b.zones, ...b.buildings.filter((q) => !q.inside)].some((z) => (STACKS[z.building ?? z.name]) && x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h);
+  let off = 0;
+  for (let y = 0; y < b.map.h; y++) for (let x = 0; x < b.map.w; x++) if (a.map.getBlock(x, y) !== b.map.getBlock(x, y) && !tower(x, y)) off++;
+  assert.equal(off, 0);
   assert.deepEqual(a.containers.map((c) => c.items.filter((i) => i.id !== 'loot_gabenbox')), b.containers.map((c) => c.items));
-  const foes = (w) => w.entities.filter((e) => e.kind === 'npc').map((e) => [e.type, e.x, e.y, e.hp]);
+  const foes = (w) => w.entities.filter((e) => e.kind === 'npc').map((e) => [e.type, e.hp]);
   assert.deepEqual(foes(a), foes(b));
+  const [p, q] = [a, b].map((w) => w.entities.filter((e) => e.kind === 'npc'));
+  p.forEach((e, i) => {
+    const here = floorOf(a, e.x, e.y);
+    const d = here && !here.f ? { x: here.stack.x, y: here.stack.y } : null;
+    const was = b.zones[zoneOf(b, q[i].x, q[i].y) - 1];
+    if (d) assert.deepEqual([e.x - d.x, e.y - d.y], [q[i].x - was.x, q[i].y - was.y], '1 樓的人跟著搬到街上');
+    else assert.deepEqual([e.x, e.y], [q[i].x, q[i].y]);
+  });
   for (const t of ['elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss']) assert.ok(a.enemies.some((e) => e.type === t), t);
   assert.deepEqual(a.raid.extracts.map((x) => x.id), MAPS.city.extracts.map((x) => x.id));
   assert.ok(notesOf('city').some((t) => /人孔/.test(t)) && notesOf('city').every((t) => !t.includes('按 E')));
 });
 
-test('第一人稱市區：每一個大門、樓梯按 F 都走得過去，站的地方不會卡在東西裡面', () => {
+test('第一人稱市區：捷運的樓梯、下水道的鐵梯按 F 都走得過去，站的地方不會卡在東西裡面；大樓不用按 F', () => {
   const w = city();
   alone(w);
   const { player: p } = w;
   p.hp = p.maxHp = 1e6;
   let n = 0;
   for (const q of w.portals) {
+    if (q.stack) {
+      assert.ok(!w.portalAt.has(q.y * w.map.w + q.x), '大樓的門、樓梯用走的');
+      continue;
+    }
     if (q.kind === 'manhole' && q.zone === 0) continue;
     const got = enter(w, q);
     const to = w.portals[q.link];
@@ -84,25 +106,30 @@ test('第一人稱市區：每一個大門、樓梯按 F 都走得過去，站�
     assert.ok(Math.hypot(p.x - x, p.y - y) > 0.4, `${q.label} 出來走不動 ${x},${y}`);
     n++;
   }
-  assert.ok(n >= 30, String(n));
+  assert.ok(n >= 5, String(n));
 });
 
-test('第一人稱市區：從大街一路走樓梯到公司大樓屋頂；撤離點的箭頭會指樓梯', () => {
+test('第一人稱市區：從大街一路走樓梯到公司大樓屋頂，不用按 F；撤離點的箭頭會指樓梯', () => {
   const w = city();
   alone(w);
+  const { player: p } = w;
   const heli = extractDefs(w).find((e) => e.type === 'timed');
-  const roof = zoneOf(w, heli.x, heli.y);
-  const door = w.portals.find((q) => q.zone === 0 && w.zones[w.portals[q.link].zone - 1]?.building === 'tower');
-  enter(w, door);
-  let hops = 0;
-  while (zone(w) !== roof && hops++ < 6) {
-    const p = nextPortal(w, zone(w), roof);
-    const way = wayTo(w, w.player, heli);
-    assert.ok(Math.hypot(w.player.x + way.x - p.ax, w.player.y + way.y - p.ay) < 0.01, '指向樓梯');
-    enter(w, p);
+  const s = w.stacks.find((q) => q.name === 'tower');
+  go(w, s.x + 14.5, s.y + s.h + 0.7);
+  run(w, DT, { yaw: -Math.PI / 2, use: true }); // 打開大門
+  run(w, 0.6);
+  run(w, 0.8, { yaw: -Math.PI / 2, fwd: 1 });
+  assert.match(placeName(w), /公司大樓 1 樓/);
+  assert.equal(zone(w), 0, '一樓就在街上');
+  for (let f = 0; f < 3; f++) {
+    const W = s.wells[f];
+    go(w, W.x + 0.5, W.edge - W.dir * 0.6);
+    const way = wayTo(w, p, heli);
+    assert.ok(Math.abs(p.x + way.x - W.x - 0.5) < 0.6 && Math.abs(p.y + way.y - W.edge) < W.run + 1, '指向樓梯');
+    upstairs(w, W);
+    assert.equal(floorOf(w, p.x, p.y).f, f + 1);
   }
-  assert.equal(zone(w), roof);
-  assert.equal(hops, 3, '一樓、二樓、三樓、屋頂');
+  assert.equal(zone(w), zoneOf(w, heli.x, heli.y));
   assert.match(placeName(w), /屋頂|公司大樓/);
 });
 
@@ -238,18 +265,19 @@ test('第一人稱市區：每一種新敵人都有聲音；會說話的錄音�
   for (const k of ['patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss']) for (const m of ['idle', 'alert', 'death']) assert.ok(BEASTS[k][m], `${k} ${m}`);
 });
 
-test('第一人稱市區：別的樓層的聲音聽不到，只有從門口、樓梯傳過來悶悶的；自己的回音不再聽一次', () => {
+test('第一人稱市區：別的樓層的聲音從正上方、正下方傳過來，悶悶的；自己的回音不再聽一次', () => {
   const w = city();
   alone(w);
-  const up = w.zones.find((z) => z.building === 'tower' && z.floor === 2);
+  const up = w.zones.find((z) => z.building === 'tower' && z.floor === 1);
   const foe = { id: 777, kind: 'npc', type: 'elite', gun: { id: 'rifle_556' } };
   w.byId.set(777, foe);
-  const inside = w.portals.find((q) => q.zone === w.zones.findIndex((z) => z.building === 'tower') + 1);
-  go(w, inside.ax, inside.ay);
+  const st = w.stacks.find((q) => q.name === 'tower');
+  go(w, st.x + 10, st.y + 12);
   emitNoise(w, up.x + 5, up.y + 5, 60, 'gun', 777);
   const heard = run(w, DT).filter((e) => e.type === 'heard' && e.kind === 'gun');
   const here = heard.filter((e) => zoneOf(w, e.x, e.y) === zone(w));
   assert.ok(here.length === 1 && here[0].echo && here[0].r === 30, JSON.stringify(heard));
+  assert.ok(Math.hypot(here[0].x - st.x - 5, here[0].y - st.y - 5) < 1e-9 && here[0].dz === st.floor, '正上方');
   assert.ok(heard.some((e) => !e.echo));
   assert.ok(rippleOf(w, here[0], 0, 80), '畫面上有提示');
   // 真正那一聲在別層：出不了聲音；傳過來的有
@@ -266,8 +294,8 @@ test('第一人稱市區：別的樓層的聲音聽不到，只有從門口、�
 test('第一人稱市區：街上、大樓裡、捷運隧道、下水道的背景音不一樣', () => {
   const w = city();
   const at = (b) => {
-    const q = w.portals.find((o) => w.zones[zoneOf(w, o.ax, o.ay) - 1]?.building === b);
-    go(w, q.ax, q.ay);
+    const q = w.zones.find((z) => z.building === b);
+    go(w, q.x + q.w / 2, q.y + q.h / 2);
     return [underground(w), sceneOf(w, true)];
   };
   go(w, 120, 60);
@@ -278,7 +306,7 @@ test('第一人稱市區：街上、大樓裡、捷運隧道、下水道的背�
   for (const m of [street, ...all.map((q) => q[1])]) assert.ok(!m.crickets, '沒有林場的蟲鳴');
 });
 
-test('第一人稱市區連線：不同樓層的事不會送；電閘、人孔、走樓梯兩邊對得上', () => {
+test('第一人稱市區連線：不同樓層的事不會送；電閘、走樓梯兩邊對得上', () => {
   const code = '123456';
   const host = new FpsHost({ seed: 5, code, map: 'city' });
   const f = { down: [], q: 0, sn: 0, out: [] };
@@ -289,7 +317,7 @@ test('第一人稱市區連線：不同樓層的事不會送；電閘、人孔�
       host.tick();
       for (const msg of f.down.splice(0)) {
         if (msg.t === 'w') {
-          const m = createMirror(msg.seed, msg.id, msg.mapId);
+          const m = stackCity(createMirror(msg.seed, msg.id, msg.mapId));
           applyMapChanges(m, msg.map, 1 << 16);
           f.m = new Mirror(m, msg.seed, { ...TUNE }, (c) => (host.message(f.sess, JSON.stringify({ t: 'in', i: c, q: f.q, a: f.sn })), f.q++));
         } else if (msg.t === 's') {
@@ -308,23 +336,35 @@ test('第一人稱市區連線：不同樓層的事不會送；電閘、人孔�
   const mine = f.m.w;
   assert.equal(mine.mapDef.id, 'city');
   assert.equal(mine.portals.length, w.portals.length);
-  // 走進公司大樓：自己這邊也在裡面，收到走門的事件
-  const door = w.portals.find((q) => q.zone === 0 && w.zones[w.portals[q.link].zone - 1]?.building === 'tower');
-  Object.assign(p, { x: door.ax, y: door.ay, px: door.ax, py: door.ay });
-  const face = (q) => Math.atan2(q.y + 0.5 - q.ay, q.x + 0.5 - q.ax);
-  tick(20, { yaw: face(door) });
-  tick(1, { yaw: face(door), use: true });
-  tick(20, { yaw: face(door) });
-  assert.ok(zoneOf(w, p.x, p.y) > 0);
+  // 地圖改得一模一樣，沒有多送一堆格子
+  assert.equal(mine.map.block.reduce((n, b, i) => n + (b !== w.map.block[i]), 0), 0);
+  // 走上公司大樓的 2 樓：不用按 F，自己這邊也在樓上，而且從頭到尾沒有跳一下
+  const s = w.stacks.find((q) => q.name === 'tower');
+  const W = s.wells[0];
+  Object.assign(p, { x: W.x + 0.5, y: W.edge + 0.8, px: W.x + 0.5, py: W.edge + 0.8 });
+  tick(30);
+  let last = null;
+  let jump = 0;
+  upstairs(w, W, (_, sec, cmd) => {
+    for (let i = 0; i < sec * 60; i++) {
+      tick(1, cmd);
+      const q = streetPos(mine, mine.player.x, mine.player.y);
+      const at = [q.x, q.y, floorOf(mine, mine.player.x, mine.player.y).f * s.floor + mine.player.lift];
+      if (last) jump = Math.max(jump, Math.hypot(...at.map((v, k) => v - last[k])));
+      last = at;
+    }
+  });
+  tick(20);
+  assert.equal(floorOf(w, p.x, p.y).f, 1);
   assert.ok(Math.hypot(mine.player.x - p.x, mine.player.y - p.y) < 0.05);
-  assert.ok(f.out.some((e) => e.type === 'portal' && e.me));
+  assert.ok(jump < 0.15, `最多動 ${jump}`);
   // 樓上的槍聲：不送那一聲，送傳過來的
   const up = w.zones.find((z) => z.building === 'tower' && z.floor === 2);
   const shot = { type: 'shot', id: 9, x: up.x + 4, y: up.y + 4, noise: 60 };
-  assert.ok(!wants(shot, p, p, w) && wants({ ...shot, x: p.x + 4, y: p.y }, p, p, w));
+  assert.ok(!wants(shot, p, p, w) && wants({ ...shot, x: p.x - 4, y: p.y }, p, p, w));
   assert.ok(!wants({ type: 'step', id: p.id, x: p.x, y: p.y, r: 9, echo: true }, p, p, w), '自己的回音');
-  const ev = cleanEvent(JSON.parse(JSON.stringify(packEvent({ type: 'noise', id: 3, kind: 'breaker', x: 40, y: 50, r: 26, echo: true }))), mine);
-  assert.deepEqual(ev, { type: 'noise', id: 3, kind: 'breaker', x: 40, y: 50, r: 26, echo: true });
+  const ev = cleanEvent(JSON.parse(JSON.stringify(packEvent({ type: 'noise', id: 3, kind: 'breaker', x: 40, y: 50, r: 26, echo: true, dz: 4.2 }))), mine);
+  assert.deepEqual(ev, { type: 'noise', id: 3, kind: 'breaker', x: 40, y: 50, r: 26, echo: true, dz: 4.2 });
   // 拉電閘：拉了多久、來電了都看得到
   const { breaker: b } = w;
   const at = [[0, 1.2], [0, -1.2], [1.2, 0], [-1.2, 0]].map(([x, y]) => [b.x + 0.5 + x, b.y + 0.5 + y]).find(([x, y]) => !insideSolid(w, x, y, 0.5));

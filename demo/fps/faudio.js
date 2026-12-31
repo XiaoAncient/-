@@ -5,7 +5,8 @@ import { ITEMS, WEAPONS } from '../../src/data/items.js';
 import { F, SOUNDPROOF } from '../../src/sim/tiles.js';
 import { lineClear } from '../../src/sim/visibility.js';
 import { playerHearMul } from '../../src/sim/noise.js';
-import { outsidePos, zoneOf } from '../../src/sim/zones.js';
+import { zoneOf } from '../../src/sim/zones.js';
+import { streetPos } from './fstack.js';
 import { isNeedle } from '../../src/sim/stims.js';
 import { linesOf, lineText } from '../../src/data/voices.js';
 import { ENEMIES } from '../../src/data/enemies.js';
@@ -803,7 +804,7 @@ export class Sfx {
     if (!this.ctx || (e.echo && e.me)) return; // 自己的聲音傳到別的樓層：不用再聽一次
     this.w = w;
     const me = (this.me = this.seat ?? w.player);
-    const at = e.x === undefined ? null : { x: e.x, y: e.y, z: e.z ?? 1 };
+    const at = e.x === undefined ? null : { x: e.x, y: e.y, z: (e.z ?? 1) + (e.dz ?? 0) }; // dz：從樓上、樓下傳過來的
     if (e.type === 'shot') {
       if (e.me) this.myShot(e);
       else this.foeShot(e);
@@ -964,7 +965,7 @@ export class Sfx {
       if (creak && e.how !== 'crouch') this.creak({ wet: 0.08 }, 0.05);
       return;
     }
-    const at = { x: e.x, y: e.y, z: 0.05 };
+    const at = { x: e.x, y: e.y, z: 0.05 + (e.dz ?? 0) };
     const o = { at, far: e.r, law: footfall, vol: STEP.other * loud ** 0.4 * this.steps }; // 地面的大小聲已經算在 r 裡
     if (HEAVY.has(e.beast)) {
       // 很重：悶悶的一下，加上腳掌、爪子
@@ -1137,7 +1138,7 @@ export class Sfx {
   // 從門口、樓梯、人孔傳過來的槍聲、爆炸：只剩悶悶的
   through(e, w) {
     if (!e.echo) return;
-    const at = { x: e.x, y: e.y, z: 1.4 };
+    const at = { x: e.x, y: e.y, z: 1.4 + (e.dz ?? 0) };
     const o = { at, far: Math.max(20, e.r * 1.6) };
     if (e.kind === 'explosion') {
       this.tone(64, 28, 1, 0.9, o);
@@ -1176,12 +1177,12 @@ export class Sfx {
     this.motorAt = now + 0.1;
     const seen = w.mapDef?.id === 'city' && !w.safehouse ? visitors(w, w.time) : [];
     const zone = zoneOf(w, this.me.x, this.me.y);
-    const me = outsidePos(w, this.me.x, this.me.y);
+    const me = streetPos(w, this.me.x, this.me.y);
     for (const [name, rate, freq] of [['heli', 11, 420], ['boat', 7, 170]]) {
       const v = seen.find((q) => Boolean(q.heli) === (name === 'heli'));
       if (!v && !this.motor?.[name]) continue;
       const m = ((this.motor ??= {})[name] ??= this.engine(rate, freq));
-      const from = v && v.zone !== zone ? outsidePos(w, v.x, v.y) : v;
+      const from = v && v.zone !== zone ? streetPos(w, v.x, v.y) : v;
       const d = !v ? 999 : v.zone === zone ? Math.hypot(v.x - me.x, v.y - me.y, v.z ?? 0) : Math.hypot(from.x - me.x, from.y - me.y) + 25;
       const loud = MOTOR[name] * Math.max(0, 1 - d / MOTOR.far) ** 1.6 * (v && v.zone !== zone && zone ? 0.35 : 1);
       m.g.gain.setTargetAtTime(this.paused ? 0 : loud, now, 0.15);

@@ -3,6 +3,7 @@ import { WALL_H, BODY, SHAPES } from './fdata.js';
 import { partsAt } from './fsolid.js';
 import { isHall, rockCells } from './fmine.js';
 import { ceilAt } from './fcity.js';
+import { HALF, STEP_T, between, hop, wellTop } from './fstack.js';
 import { B, F, isStructure } from '../../src/sim/tiles.js';
 
 const ROOF_T = 0.2; // 屋頂多厚
@@ -103,7 +104,9 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
   const { map, roof } = w;
   let best = max;
   let hit = null;
-  if (d.z < -1e-9) {
+  const deep = w.wells; // 市區：樓梯井裡的地面不在 0，一格一格算
+  let was = deep ? wellIn(w, Math.floor(o.x), Math.floor(o.y)) : null; // 上一格是哪個樓梯井
+  if (d.z < -1e-9 && !deep) {
     const t = -o.z / d.z;
     if (t < best) {
       best = t;
@@ -129,6 +132,12 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
     const parts = id === B.NONE ? null : partsAt(w, tx, ty, id);
     let t = -1;
     let what = id;
+    if (deep) {
+      const W = wellIn(w, tx, ty);
+      const stop = shaft(w, W, was, o, d, a, b, id, tx);
+      if (stop) return stop.gate ? pass(w, o, d, max, mode, stop) : { ...stop, tx, ty };
+      was = id === B.WALL ? null : W;
+    }
     if (parts && !(skipBush && id === B.BUSH && tx === sx && ty === sy)) {
       for (const e of parts) {
         if (!e[mode]) continue;
@@ -141,7 +150,7 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
         if (u >= 0 && (t < 0 || u < t)) t = u;
       }
     }
-    if (roof[i]) {
+    if (roof[i] && !was) {
       const top = ceilAt(map, tx, ty);
       const u = band(o.z, d.z, a, b, top, top + ROOF_T);
       if (u >= 0 && (t < 0 || u < t)) {
@@ -163,6 +172,52 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
   return hit;
 }
 
+// ---------- 樓梯井（市區的大樓，fstack.js） ----------
+
+const wellIn = (w, tx, ty) => w.wells[w.wellGrid[ty * w.map.w + tx] - 1] ?? null;
+// 這一格的地面、樓梯井的牆擋不擋得住。W 這一格的樓梯井、was 上一格的；a～b 是射線在這一格的那一段
+function shaft(w, W, was, o, d, a, b, id, tx) {
+  const za = o.z + d.z * a;
+  if (!W || id === B.WALL) {
+    // 從樓梯井出來：旁邊的牆一路到頂、門口上面也是牆
+    if (was && (id === B.WALL || za > wellTop(was) || za < -0.02)) return { t: a, b: B.WALL };
+    if (d.z >= -1e-9) return null;
+    const t = -o.z / d.z;
+    return t <= b ? { t: Math.max(a, t), b: -1 } : null;
+  }
+  // 平台走到中間就是另一層了
+  const mid = W.x + HALF;
+  const cut = id === B.STAIRS && Math.abs(d.x) > 1e-12 ? (mid - o.x) / d.x : Infinity;
+  const end = cut > a + 1e-9 && cut < b ? cut : b;
+  const m = (a + end) / 2;
+  const side = o.x + d.x * m < mid ? 1 : -1; // A 道往上、B 道往下
+  const s = (t) => Math.max(0, Math.min(W.run, (o.y + d.y * t - W.edge) * W.dir));
+  const floor = (t) => ((side * W.floor) / 2) * (s(t) / W.run);
+  // 天花板：上一層的樓梯底；上面沒有樓梯了就是頂樓的天花板
+  const open = side > 0 ? W.f + 2 < W.stack.at.length : W.up;
+  const roof = (t) => (open ? floor(t) + W.floor - STEP_T : (side > 0 ? W.floor : 0) + wellTop(W));
+  let best = null;
+  for (const f of [floor, roof]) {
+    const p = o.z + d.z * a - f(a);
+    const q = o.z + d.z * end - f(end);
+    const up = f === floor ? 1 : -1;
+    if (q * up >= 0) continue;
+    const t = p * up <= 0 ? a : a + ((end - a) * p) / (p - q);
+    if (!best || t < best.t) best = { t, b: f === floor ? -1 : B.WALL };
+  }
+  if (best || end === b) return best;
+  const T = W.stack.wells[W.f + side];
+  return T ? { t: end, gate: hop(W, T) } : { t: end, b: B.WALL };
+}
+// 換到另一層。子彈停在這裡，下一步從另一層接著飛（flyBullet）；視線直接算到底
+function pass(w, o, d, max, mode, { t, gate }) {
+  if (mode === 'bullet') return { t, tx: 0, ty: 0, b: 0, gate };
+  const u = t + 1e-4;
+  const next = { x: o.x + d.x * u + gate.x, y: o.y + d.y * u + gate.y, z: o.z + d.z * u - gate.z };
+  const h = max > u ? rayWorld(w, next, d, max - u, mode) : null;
+  return h && { ...h, t: h.t + u };
+}
+
 // 射線打到一個人的哪裡：{ t, head } 或 null。頭是球、身體是圓柱，先碰到哪個算哪個
 // 探頭的時候頭和上半身往旁邊歪；趴著的時候身體在頭的後面
 const BIG = {};
@@ -173,14 +228,14 @@ export function headOf(e) {
     const [f0, z] = SHAPES[e.type].head;
     const f = f0 - (e.back ?? 0);
     const T = SHAPES[e.type].tuck;
-    return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z: T ? z + ((e.back ?? 0) / T[1]) * T[2] : z };
+    return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z: (T ? z + ((e.back ?? 0) / T[1]) * T[2] : z) + (e.lift ?? 0) };
   }
   if (e.hunch) {
     const f = e.hunch[0] - (e.back ?? 0); // 駝著背：見 fsim.js 的 tuck
-    return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z: e.hunch[1] };
+    return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z: e.hunch[1] + (e.lift ?? 0) };
   }
   const k = e.leanOff ?? 0;
-  return { x: e.x - Math.sin(e.yaw) * k, y: e.y + Math.cos(e.yaw) * k, z: poseOf(e).head - (e.leanDrop ?? 0) + (e.hop ?? 0) };
+  return { x: e.x - Math.sin(e.yaw) * k, y: e.y + Math.cos(e.yaw) * k, z: poseOf(e).head - (e.leanDrop ?? 0) + (e.hop ?? 0) + (e.lift ?? 0) };
 }
 function sphere(o, d, max, x, y, z, r) {
   const lx = o.x - x;
@@ -207,16 +262,16 @@ export function rayBody(e, o, d, max) {
     // 狗：身體是橫的，前後三顆球
     for (const q of [-S.half, 0, S.half]) {
       const k = q - (e.back ?? 0);
-      near(sphere(o, d, max, e.x + Math.cos(e.yaw) * k, e.y + Math.sin(e.yaw) * k, S.z, S.r));
+      near(sphere(o, d, max, e.x + Math.cos(e.yaw) * k, e.y + Math.sin(e.yaw) * k, S.z + (e.lift ?? 0), S.r));
     }
     return out;
   }
   if (e.prone) {
-    for (const k of BODY.lying) near(sphere(o, d, max, e.x - Math.cos(e.yaw) * k, e.y - Math.sin(e.yaw) * k, BODY.lyingZ, BODY.lyingR));
+    for (const k of BODY.lying) near(sphere(o, d, max, e.x - Math.cos(e.yaw) * k, e.y - Math.sin(e.yaw) * k, BODY.lyingZ + (e.lift ?? 0), BODY.lyingR));
     return out;
   }
   // 上半身、下半身兩截圓柱：探頭的時候上半身跟著歪一半；hop：跳起來離地多高
-  const z = e.hop ?? 0;
+  const z = (e.hop ?? 0) + (e.lift ?? 0);
   const top = e.hunch ? h.z - (H.head - H.top) : H.top;
   const mid = z + top * 0.6;
   const [cx, cy] = e.back ? [e.x - Math.cos(e.yaw) * e.back, e.y - Math.sin(e.yaw) * e.back] : [e.x, e.y];
@@ -229,9 +284,10 @@ export function rayBody(e, o, d, max) {
 
 // 兩點之間看不看得到
 export function canSee(w, a, b, skipBush = true) {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const dz = b.z - a.z;
+  const k = between(w, a, b); // 同一棟的不同層：換算成同一個空間
+  const dx = b.x - a.x - (k?.x ?? 0);
+  const dy = b.y - a.y - (k?.y ?? 0);
+  const dz = b.z - a.z + (k?.z ?? 0);
   const l = Math.hypot(dx, dy, dz);
   if (l < 1e-6) return true;
   return !rayWorld(w, a, { x: dx / l, y: dy / l, z: dz / l }, l, 'sight', skipBush);

@@ -855,7 +855,8 @@ export class GameHost {
     const cy = view ? view.y : 0;
     // 大樓（市區）：只送同一個 zone（同一層、同樣在外面）的東西
     const vz = view ? zoneOf(world, cx, cy) : 0;
-    const near = (x, y, r) => Math.hypot(x - cx, y - cy) <= r && (!world.zoneGrid || zoneOf(world, x, y) === vz);
+    // linked：第一人稱的大樓，站在樓梯附近看得到隔壁那一層（demo/fps/fstack.js）
+    const near = (x, y, r) => (Math.hypot(x - cx, y - cy) <= r && (!world.zoneGrid || zoneOf(world, x, y) === vz)) || Boolean(view && world.linked?.(view, x, y, r));
     this.day = trainDay(world); // 1.31.3 火車模式的白天（shownTo 用）
     const ents = [];
     const shown = new Set(); // 這一步送給他的角色（看得到的）

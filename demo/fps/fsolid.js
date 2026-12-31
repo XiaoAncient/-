@@ -149,6 +149,7 @@ function build(map, x, y, id) {
 // 這一格擋住的每一塊：{ z0, z1 從多高到多高, bullet 擋子彈, sight 擋視線 }，
 // 圓的有 cx cy r，方的有 x0 y0 x1 y1（地圖的座標），都沒有就是整格
 export function partsAt(w, x, y, id) {
+  if (id === B.STAIRS && w.wellGrid?.[y * w.map.w + x]) return null; // 樓梯井的平台：走得過去
   if (!SOLIDS[id]) return null;
   const cells = (w.cells ??= new Map());
   const i = y * w.map.w + x;
@@ -159,11 +160,13 @@ export function partsAt(w, x, y, id) {
   return parts;
 }
 
+const isLanding = (w, x, y) => Boolean(w.wellGrid?.[y * w.map.w + x]) && w.map.getBlock(x, y) === B.STAIRS;
+
 // 這個位置（高度 z）是不是在東西裡面
 export function insideSolid(w, x, y, z) {
   const tx = Math.floor(x);
   const ty = Math.floor(y);
-  if (!w.map.isSolid(tx, ty)) return false;
+  if (!w.map.isSolid(tx, ty) || isLanding(w, tx, ty)) return false;
   const parts = w.map.inBounds(tx, ty) ? partsAt(w, tx, ty, w.map.getBlock(tx, ty)) : null;
   if (!parts) return true;
   return parts.some((p) => z >= p.z0 && z < p.z1 && (p.r ? Math.hypot(x - p.cx, y - p.cy) < p.r : p.x0 === undefined || (x > p.x0 && x < p.x1 && y > p.y0 && y < p.y1)));
@@ -198,7 +201,7 @@ const WHOLE = (id) => !SOLIDS[id] || isStructure(id) || id === B.CAVE || id === 
 export function pushOut(w, e, tx, ty, r) {
   if (!w.map.inBounds(tx, ty)) return true;
   const id = w.map.getBlock(tx, ty);
-  if (!SOLID[id]) return false;
+  if (!SOLID[id] || isLanding(w, tx, ty)) return false;
   if (WHOLE(id)) return true;
   for (const p of partsAt(w, tx, ty, id)) {
     if (p.z0 >= BUMP) continue;
@@ -228,7 +231,7 @@ export function blockedBy(w, x, y, r) {
     for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
       if (!w.map.inBounds(tx, ty)) return Infinity;
       const id = w.map.getBlock(tx, ty);
-      if (!SOLID[id]) continue;
+      if (!SOLID[id] || isLanding(w, tx, ty)) continue;
       const near = Math.hypot(x - Math.max(tx, Math.min(tx + 1, x)), y - Math.max(ty, Math.min(ty + 1, y))) < r;
       if (WHOLE(id)) {
         if (near) return Infinity;
