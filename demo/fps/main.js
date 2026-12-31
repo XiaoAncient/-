@@ -29,6 +29,8 @@ import { Shop, chartOf } from './fshop.js';
 import { Save, fileUse } from './fsave.js';
 import { depart, gearText, greeting, importSave, insuredOn, intelText, keepSecure, load, randomSeed, resume, settle, settleLate, undepart } from './fcamp.js';
 import { findInteractable } from '../../src/sim/containers.js';
+import { inSewer } from '../../src/sim/zones.js';
+import { lightOf } from '../../src/sim/light.js';
 import { makeItem } from '../../src/sim/inventory.js';
 import { throwableOf } from '../../src/sim/throwables.js';
 import { cleanQuickbar } from '../../src/sim/profile.js';
@@ -801,6 +803,7 @@ const nowAim = () => {
 };
 const nowFov = () => zoomFov(tune.fov, itemOf(w.player), smooth(nowAim()));
 
+let shutT = 9; // 傳送之後過了幾秒
 function onEvent(e) {
   view.onEvent(e);
   sfx.onEvent(e, w);
@@ -810,8 +813,16 @@ function onEvent(e) {
   if (e.type === 'shot' && e.me && w.safehouse) tried = true;
   hud.onEvent(e, w);
   if (e.type === 'hurt' && tune.shake) feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
-  else if (e.type === 'heard') tune.ripples && ripples.hear(w, e, yaw, nowFov());
-  else if (e.type === 'step' && e.me) strides++;
+  if (e.type === 'portal' && e.me) {
+    // 走大門、樓梯、人孔：背對著門站好，畫面黑一下
+    const at = w.portals.find((o) => Math.hypot(o.ax - w.player.x, o.ay - w.player.y) < 0.6); // 連線的時候角度還是按下去那時候的
+    yaw = oldYaw = at ? Math.atan2(at.ay - at.y - 0.5, at.ax - at.x - 0.5) : w.player.angle;
+    pitch = oldPitch = 0;
+    climb = [0, 0];
+    shutT = 0;
+  }
+  if (e.type === 'heard') tune.ripples && ripples.hear(w, e, yaw, nowFov());
+  else if (e.type === 'step' && e.me && !e.echo) strides++;
   else if (e.type === 'spot') watch.spotted(e.id);
   else if (e.type === 'ui' && w.safehouse) {
     if (e.ui === 'exit') askDeploy();
@@ -917,7 +928,7 @@ function laserAt(p) {
   if (!cw?.def.laser || p.dead || p.sprinting) return null;
   const from = eyeOf(p);
   const d = dirOf(yaw + p.kickYaw, pitch + p.kick);
-  let far = Math.max(NIGHT.range, lampOf(p).range); // 燈關著也照得到
+  let far = Math.max(NIGHT.range, lampOf(p, w).range); // 燈關著也照得到
   far = Math.min(far, rayWorld(w, from, d, far, 'bullet')?.t ?? far);
   for (const e of w.pals ? [...w.enemies, ...w.pals] : w.enemies) if (!e.dead && Math.hypot(e.x - p.x, e.y - p.y) < far + 1) far = Math.min(far, rayBody(e, from, d, far)?.t ?? far);
   far -= 0.02;
@@ -978,6 +989,7 @@ function frame(now) {
     if (uiOpen || p.dead) mark = null;
     else if (!mark.open && mark.t > PING_UI.hold) Object.assign(mark, { open: true, dx: 0, dy: 0 });
   }
+  shutT += on ? dt : 0;
   watch.update(w, yaw, on ? dt : 0);
   ripples.update(p, { yaw, pitch, fov: nowFov(), w: innerWidth, h: innerHeight }, on ? dt : 0);
   sfx.steps = tune.steps;
@@ -1010,6 +1022,7 @@ function frame(now) {
   view.render({
     cam, seat,
     yaw, pitch, alpha, item: shown, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6),
+    shut: Math.min(1, 0.02 + (shutT / 0.35) ** 2), nvg: !seat && !p.dead && inSewer(w, p.x, p.y) && lightOf(p) === 'nvg',
     roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: on ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower), raise, ...act,
     swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || Boolean(p.downed) || scoped,
   });

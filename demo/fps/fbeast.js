@@ -1,5 +1,6 @@
 // 野狗、巨熊：模型（純計算）和動作。大小要和 fdata.js 的 SHAPES 對得上（看到哪裡就打得到哪裡）。霧屍、霧中人是人的樣子，在 fsoldier.js、fbody.js
 import { Geo, ring } from './fshape.js';
+import { buildBig } from './fcityfoe.js';
 import { SHAPES } from './fdata.js';
 import { facing, joint, key } from './fmodel.js';
 
@@ -207,7 +208,9 @@ export function animateBear(A, e, dt, spring) {
 
 // strike：揮熊掌做到哪裡（秒，沒在揮是 null）
 export function drawBear(out, e, t, A, strike) {
-  const S = SHAPES.bear;
+  const S = SHAPES.bear; // 隧道變異體、汙水巨獸也是這一副骨架，整隻放大（SHAPES 的 size）
+  const size = SHAPES[e.type].size ?? 1;
+  const tuck = SHAPES[e.type].tuck[1];
   const back = (e.pback ?? 0) + ((e.back ?? 0) - (e.pback ?? 0)) * t; // 貼著人的時候往後退一點，頭才看得到
   const x = e.px + (e.x - e.px) * t - Math.cos(e.yaw) * back;
   const y = e.py + (e.y - e.py) * t - Math.sin(e.yaw) * back;
@@ -230,17 +233,18 @@ export function drawBear(out, e, t, A, strike) {
   const sway = A.dizzy * live * Math.sin(A.phaseT * 4.2);
   const bounce = Math.sin(ph * (run > 0.6 ? 1 : 2)) * (0.02 + 0.05 * run) * amp;
   const M = facing(x, 0, y, yaw);
+  for (const k of ['r', 'u', 'f']) M[k] = M[k].map((v) => v * size);
   const H = S.z + bounce - low * 0.1 - kneel * 0.16 - A.dizzy * live * 0.05 + (0.34 - S.z) * Math.min(1, Math.max(0, fall));
   const pitch = rear * 24 + Math.sin(ph + 0.8) * 7 * run * amp + A.pit * 0.12 - low * 5 - kneel * 14;
   const B = joint(M, side * 0.12 * fall + sway * 0.05 + shake, H + rear * 0.16, 0, pitch * RAD, sway * 0.04, (fall * 84 * side + sway * 5 + Math.sin(ph) * 2.5 * amp * (1 - run)) * RAD);
   const bones = { body: B };
   const put = (tag, name, J) => {
     bones[tag] = J;
-    out.add(`bear.${name}`, J, 1, tag);
+    out.add(`${e.type}.${name}`, J, 1, tag);
   };
   put('torso', 'body', B);
   const alert = e.hot ? 1 : 0;
-  const N = joint(B, 0, S.head[1] - S.z + (back / S.tuck[1]) * S.tuck[2], S.head[0] - 0.12, ((alert ? 0 : -10) - low * 20 - rear * 16 + (back / S.tuck[1]) * 14 + Math.sin(ph * 2 + 0.6) * 3 * amp) * RAD * live + Math.sin(A.breath * 0.6) * 0.02 + kneel * 0.2 - A.dizzy * live * 0.35, e.dead ? 0 : Math.sin(A.breath * 0.17) * 0.3 * (1 - amp) * (1 - alert) + Math.sin(A.phaseT * 9) * 0.3 * A.dizzy, sway * 0.25);
+  const N = joint(B, 0, S.head[1] - S.z + (back / tuck) * S.tuck[2], S.head[0] - 0.12, ((alert ? 0 : -10) - low * 20 - rear * 16 + (back / tuck) * 14 + Math.sin(ph * 2 + 0.6) * 3 * amp) * RAD * live + Math.sin(A.breath * 0.6) * 0.02 + kneel * 0.2 - A.dizzy * live * 0.35, e.dead ? 0 : Math.sin(A.breath * 0.17) * 0.3 * (1 - amp) * (1 - alert) + Math.sin(A.phaseT * 9) * 0.3 * A.dizzy, sway * 0.25);
   put('head', 'head', N);
   const roar = A.phase === 'windup' ? 0.55 : A.phase === 'run' ? 0.35 : 0;
   put('jaw', 'jaw', joint(N, 0, -0.115, 0.13, -(0.06 + alert * 0.12 + roar + rear * 0.45 + 0.04 * Math.sin(A.breath) + fall * 0.18)));
@@ -267,3 +271,4 @@ export function drawBear(out, e, t, A, strike) {
 
 // 四隻腳的都在這裡
 export const BEASTS = { dog: [newDog, animateDog, drawDog, buildDog], bear: [newBear, animateBear, drawBear, buildBear] };
+for (const k of ['mutant', 'sewerboss']) BEASTS[k] = [newBear, animateBear, drawBear, () => buildBig(k, BEAR)];

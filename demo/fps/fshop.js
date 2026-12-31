@@ -21,7 +21,7 @@ const TABS = [...PLACES.map((id) => [id, MAPS[id].name]), ['guide', '基礎知�
 const QUIET = ['repair', 'tab', 'upgrade', 'reroll', 'refine', 'craft', 'craftatt', 'craftmed', 'aid', 'dismantle', 'ins', 'unins', 'insback', 'rtab', 'fieldcraft']; // 按鈕：沒有說明
 const TITLE = { trade: '商人', bench: '工作檯', reload: '裝彈台', case: ITEMS[CASE.id].name, read: '地圖和筆記' };
 
-// 原版的句子裡，第一人稱不一樣的：按鍵、神射詞條、沒有的地圖、連線才有的
+// 原版的句子裡，第一人稱不一樣的：按鍵、神射詞條、連線才有的
 export const reword = (s) =>
   s
     .replace(/ESC、E 或 Tab 關閉|ESC 或 E 關閉/, 'F、Tab 或 Esc 關閉')
@@ -29,11 +29,7 @@ export const reword = (s) =>
     .replace('，但被別人撿走就回不來', '')
     .replace('（被別人撿走就沒有）', '')
     .replace('（單人）', '')
-    .replace('按 E', '按 F')
-    .replace('祠主、工頭、王牌狙擊手一定有', '祠主、工頭一定有')
-    .replace('（炸藥庫、火藥庫、獵人小屋、槍械店、下水道的倉庫）', '（炸藥庫、火藥庫、獵人小屋）')
-    .replace('醫院、療養院最多', '療養院最多')
-    .replace('醫院、精神病院、療養院比較多', '療養院比較多');
+    .replace('按 E', '按 F');
 
 // 商人的大頭：白頭髮、白鬍子、皮圍裙，和安全屋裡站著的那個一樣。說話的時候嘴巴會動（shop.css）
 const FACE = `<svg viewBox="0 0 96 96" aria-hidden="true"><g stroke="#14130f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
@@ -55,8 +51,8 @@ export function chartOf(map) {
   return charts[map];
 }
 // 這張地圖要注意的：原版的說明，加上每張地圖的裝彈台在哪裡
-const BENCHES = { forest: '炸藥庫、獵人小屋裡有裝彈台', mine: '火藥庫、獵寮裡有裝彈台' };
-export const notesOf = (map) => [...(MAPS[map].notes ?? []), '樹、箱子、敵人的位置每一局不一樣', `${BENCHES[map]}，可以用身上的火藥做子彈`];
+const BENCHES = { forest: '炸藥庫、獵人小屋裡有裝彈台', mine: '火藥庫、獵寮裡有裝彈台', city: '槍械店、下水道的倉庫裡有裝彈台' };
+export const notesOf = (map) => [...(MAPS[map].notes ?? []).map((t) => t.replaceAll('按 E', '按 F')), '樹、箱子、敵人的位置每一局不一樣', `${BENCHES[map]}，可以用身上的火藥做子彈`];
 
 export class Shop extends ShopUI {
   constructor(root) {

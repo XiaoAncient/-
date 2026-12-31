@@ -1,5 +1,6 @@
 // 敵人身體每一節的模型（純計算）。關節的位置和長度見 fbody.js；站著時頭的中心、身體的高度要對得上 fdata.js 的 BODY
 import { headDetail, limbDetail, torsoDetail } from './fdetail.js';
+import { CITY_OUTFITS, ownHead } from './fcityfoe.js';
 import { mercKit, scavHat, scavLimbs, scavTorso } from './fscav.js';
 import { Geo, ring, flatRing } from './fshape.js';
 import { fist } from './fguns.js';
@@ -32,6 +33,7 @@ for (const c of PLAYER_COLORS) OUTFITS.push({ coat: ['cloth', rgb(c.body, 1.25)]
 const FOREMAN = OUTFITS.length;
 OUTFITS.push({ coat: ['cloth', [0.86, 0.6, 0.2]], pants: ['cloth', [0.6, 0.42, 0.16]], vest: [0.2, 0.17, 0.13], head: 'hard', hat: [1.25, 0.98, 0.26], hair: [0.16, 0.12, 0.09], beard: true, noBand: true, boss: true });
 const WHO = { scav: [0, 1, 2, 3, 4], merc: [5, 6], boss: [7], sniper: [8], zombie: [9, 10], mistman: [11], merchant: [12], foreman: [FOREMAN] };
+for (const [k, list] of Object.entries(CITY_OUTFITS)) WHO[k] = list.map((o) => OUTFITS.push(o) - 1); // 市區的（fcityfoe.js）
 // 這個敵人穿第幾套
 export const outfitOf = (e) => {
   if (e.kind === 'player') return PALS + colorOf(e.color);
@@ -39,7 +41,7 @@ export const outfitOf = (e) => {
   return list[e.id % list.length];
 };
 // 頭上有沒有會飛掉的帽子
-export const hasHat = (e) => !['dead', 'mask', 'hood', 'hair', 'messy', 'hoodie'].includes(OUTFITS[outfitOf(e)].head);
+export const hasHat = (e) => !['dead', 'mask', 'hood', 'hair', 'messy', 'hoodie', 'mad', 'own'].includes(OUTFITS[outfitOf(e)].head);
 export const BAND = [1.5, 0.1, 0.07];
 
 const wave = (t, a, b) => 1 + 0.03 * Math.sin(t * a) + 0.022 * Math.sin(t * b + 1);
@@ -106,13 +108,13 @@ function bareTorso(o) {
 }
 
 // 一條一條的偽裝布
-function rags(g, n, area, seed = 3) {
+function rags(g, n, area, seed = 3, col = [0.42, 0.5, 0.24]) {
   let s = seed;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < n; i++) {
     const [p, out] = area(rnd(), rnd());
     const k = 0.6 + rnd() * 0.8;
-    g.set('cloth', [0.42 * k, 0.5 * k, 0.24 * k]);
+    g.set('cloth', col.map((c) => c * k));
     const w = 0.008 + rnd() * 0.01;
     const l = 0.05 + rnd() * 0.07;
     const side = [-out[2], 0, out[0]];
@@ -122,6 +124,7 @@ function rags(g, n, area, seed = 3) {
 }
 
 function torso(o, back) {
+  if (o.body) return o.body(o);
   if (o.poor) return scavTorso(o, back);
   if (o.torn || o.bare) return bareTorso(o);
   const g = new Geo(6000);
@@ -161,10 +164,10 @@ function torso(o, back) {
   pouch(g, -0.14, 0.36, 0.135, 0.02, 0.45, 0.158, v.map((c) => c * 1.12)); // 雜物袋
   pouch(g, -0.235, 0.0, -0.04, -0.17, 0.13, 0.07, v.map((c) => c * 0.85));
   pouch(g, 0.17, 0.0, -0.05, 0.235, 0.12, 0.05, v.map((c) => c * 0.95));
-  if (o.ghillie) rags(g, 170, (a, b) => {
-    const t = a * Math.PI * 2;
+  if (o.ghillie || o.cape) rags(g, o.cape ? 110 : 170, (a, b) => {
+    const t = o.cape ? Math.PI * (0.95 + a * 1.1) : a * Math.PI * 2; // cape：只披在背後、肩膀
     return [[Math.cos(t) * 0.2, 0.05 + b * 0.56, Math.sin(t) * 0.155], [Math.cos(t), 0, Math.sin(t)]];
-  });
+  }, 3, o.cape && o.hat);
   if (back) {
     // 背包
     const c = v.map((q) => q * 0.92 + 0.05);
@@ -208,11 +211,11 @@ function hooded(o) {
     return ring(0, 0.004 + 0.012 * t, z, 0.112 * k, 0.158 * k, 2.2, 22);
   }), { cap: false });
   g.loft([[-0.09, 0.105, 0.115], [-0.14, 0.13, 0.12], [-0.185, 0.17, 0.125], [-0.2, 0.165, 0.12]].map(([y, a, b]) => flatRing(0, y, -0.035, a, b, 2.4, 20)), { cap: false });
-  if (o.ghillie) rags(g, 90, (a, b) => {
+  if (o.ghillie || o.cape) rags(g, 90, (a, b) => {
     const t = a * Math.PI * 1.3 - Math.PI * 0.15 + Math.PI;
     const z = 0.08 - b * 0.22;
     return [[Math.cos(t) * 0.113, -Math.sin(t) * 0.15, z], [Math.cos(t), 0, -0.3]];
-  }, 11);
+  }, 11, o.cape && o.hat);
   return [g, new Geo(1)];
 }
 
@@ -282,9 +285,10 @@ function head(o) {
   let g = new Geo(6000);
   // 臉（下半張有面罩）
   const face = [[-0.13, 0.034, 0.045, 0.03], [-0.112, 0.056, 0.07, 0.026], [-0.075, 0.074, 0.088, 0.016], [-0.03, 0.084, 0.1, 0.008], [0.03, 0.087, 0.104, 0.0], [0.08, 0.082, 0.1, -0.006], [0.12, 0.058, 0.074, -0.01], [0.138, 0.02, 0.028, -0.01]];
+  if (o.head === 'own') return ownHead(o);
   if (o.head === 'mask' || o.head === 'hood') return hooded(o);
   const dead = o.head === 'dead';
-  const mask = !dead && !o.poor && !['boonie', 'hair', 'hard'].includes(o.head);
+  const mask = !dead && !o.poor && !['boonie', 'hair', 'hard', 'beret', 'mad'].includes(o.head);
   const skin = o.skin ?? [1.05, 1, 0.98];
   g.set('skin', skin);
   g.loft(face.map(([y, a, b, z]) => flatRing(0, y, z, a, b, 2.25, 18)));
@@ -334,11 +338,12 @@ function head(o) {
     g.set('skin', [0.8, 0.52, 0.48]);
     g.box(-0.02, -0.075, 0.1, 0.02, -0.066, 0.114, 0.003);
   }
-  if (o.head === 'hair') return [g, new Geo(1)];
+  if (o.head === 'hair' || o.head === 'mad') return [g, new Geo(1)];
   if (o.poor) return scavHat(g, o);
   const face0 = g;
   g = new Geo(4000);
-  if (o.head === 'hard') hardHat(g, o);
+  if (o.makeHat) o.makeHat(g, o);
+  else if (o.head === 'hard') hardHat(g, o);
   else if (o.head === 'helmet') {
     const dome = (k, y0) => Array.from({ length: 9 }, (_, i) => {
       const t = i / 8;
@@ -407,10 +412,10 @@ export function buildOutfit(i) {
   limb(shin, 0.03, -0.31, [[0, 0.066, 0.074, 0.002], [0.3, 0.069, 0.081, -0.008], [0.8, 0.057, 0.064, -0.006], [1, 0.06, 0.066, -0.004]], { folds: 25 });
   shin.set('polymer', [0.2, 0.2, 0.19]); // 護膝
   if (o.vest && !o.robe) shin.loft([[0.05, 0.028, 0.012], [0.035, 0.05, 0.03], [-0.03, 0.054, 0.036], [-0.075, 0.042, 0.026], [-0.09, 0.02, 0.01]].map(([y, a, b]) => flatRing(0, y, 0.056, a, b, 2.6, 14)));
-  shin.set(o.bare ? 'skin' : 'leather', o.bare ? o.skin.map((c) => c * 0.9) : o.poor ? [0.42, 0.31, 0.22] : [0.34, 0.27, 0.2]); // 靴子（霧中人光腳）
+  shin.set(o.bare || o.barefoot ? 'skin' : 'leather', o.bare || o.barefoot ? o.skin.map((c) => c * 0.9) : o.poor ? [0.42, 0.31, 0.22] : [0.34, 0.27, 0.2]); // 靴子（霧中人光腳）
   limb(shin, -0.255, -0.36, [[0, 0.054, 0.062, -0.002], [0.4, 0.05, 0.056, -0.004], [1, 0.049, 0.062, 0]], { n: 14 });
   shin.loft([[-0.088, 0.028, 0.03], [-0.078, 0.041, 0.045], [-0.02, 0.043, 0.052], [0.045, 0.045, 0.042], [0.1, 0.048, 0.033], [0.135, 0.04, 0.027], [0.15, 0.022, 0.016]].map(([z, a, b]) => ring(0, -0.382 + b, z, a, b, 2.6, 14)));
-  shin.set('leather', [0.12, 0.11, 0.1]);
+  shin.set(...(o.barefoot ? ['skin', o.skin.map((c) => c * 0.8)] : ['leather', [0.12, 0.11, 0.1]]));
   shin.loft([[-0.089, 0.03], [-0.08, 0.044], [0.0, 0.043], [0.1, 0.051], [0.137, 0.042], [0.15, 0.024]].map(([z, a]) => ring(0, -0.389, z, a, 0.011, 4, 14)));
   // 上臂、前臂：沿著 +z
   const along = (g, list, k = 26) => g.loft(Array.from({ length: 13 }, (_, j) => {
@@ -441,19 +446,20 @@ export function buildOutfit(i) {
   open.set(...(bare ?? ['cloth', [0.3, 0.28, 0.25]]));
   for (let k = 0; k < 4; k++) open.loft([[0.08, 0.0095, 0], [0.12, 0.009, -0.004], [0.15, 0.008, -0.013], [0.158, 0.004, -0.017]].map(([z, r, y]) => ring((k - 1.5) * 0.02 * (1 + (z - 0.08) * 2), y, z - (k === 3 ? 0.018 : 0), r, r, 2, 8)));
   open.loft([[0.02, 0.012, 0.035], [0.06, 0.011, 0.052], [0.085, 0.006, 0.058]].map(([z, r, x]) => ring(x, -0.004, z, r, r, 2, 8)));
-  if (o.bare) {
+  if (o.bare && !o.kit) {
     open.set('plaster', [1.5, 1.5, 1.4]); // 爪子
     for (let k = 0; k < 4; k++) open.loft([[0.15, 0.009, -0.012], [0.21, 0.006, -0.02], [0.27, 0.001, -0.045]].map(([z, r, y]) => ring((k - 1.5) * 0.025 * (1 + (z - 0.08)), y, z, r * 0.6, r, 2, 6)));
   }
   const [face, hat] = head(o);
   const body = torso(o, i % 2 === 0);
-  if (!o.poor) torsoDetail(body, o, i % 2 === 0);
-  headDetail(face, hat, o);
+  if (!o.poor && !o.body) torsoDetail(body, o, i % 2 === 0);
+  if (o.head !== 'own' && o.head !== 'mad') headDetail(face, hat, o);
   limbDetail({ thigh, shin, upper, lower }, o);
   if (o.poor) scavLimbs({ thigh, shin, upper, lower }, o);
   if (o.boss) foremanKit(body, { upper, shin });
   if (o.elite) mercKit({ upper, lower }, face, o);
-  return { torso: body, head: face, hat, thigh, shin, upper, lower, hand, open };
+  o.kit?.({ torso: body, head: face, hat, thigh, shin, upper, lower, open }, o);
+  return { torso: body, head: face, hat, thigh, shin, upper, lower, hand, open, ...(o.tool ? { tool: o.tool() } : {}) };
 }
 
 // 血肉。斷口：半徑 1 的一圈爛肉，中間有骨頭，往 +z；碎塊、碎骨：大概半徑 1

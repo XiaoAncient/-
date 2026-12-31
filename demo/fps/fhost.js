@@ -6,6 +6,7 @@ import { HELLO_TIMEOUT, INPUT_IDLE, MAX_INFLIGHT, MAX_MSGS_PER_SEC, MSG_BURST, E
 import { GAME_VERSION, SIM_HZ } from '../../src/config.js';
 import { raidEndAt, updateRaid } from '../../src/sim/raid.js';
 import { playerHearMul } from '../../src/sim/noise.js';
+import { zoneOf } from '../../src/sim/zones.js';
 import { MAPS } from '../../src/data/maps.js';
 import { DT, NET, PLACES, TUNE } from './fdata.js';
 import { hideCases } from './fcase.js';
@@ -15,13 +16,14 @@ import { cleanCmd, holdCmd, isLocal, mergeCmd, packBody, packEvent, packSelf } f
 const FAR = { explode: 110, flash: 70, hit: EVENT_RANGE, kill: EVENT_RANGE };
 const ALL = new Set(['extractOpen', 'extractClose', 'generatorStart', 'powerOn', 'join', 'leave', 'ping', 'downed', 'revived']); // 不管多遠都知道
 
-// 這個事件要不要給他。p：他的角色，at：他在看的人（觀戰的時候是隊友）
-export function wants(ev, p, at) {
-  if (isLocal(ev)) return false;
+// 這個事件要不要給他。p：他的角色，at：他在看的人（觀戰的時候是隊友）、w：世界（市區：大樓裡外、不同樓層的聲音聽不到，只有從門口傳過來的）
+export function wants(ev, p, at, w = null) {
+  if (isLocal(ev) || (ev.echo && ev.id === p.id)) return false;
   if (ev.to !== undefined) return ev.to === p.id;
   if (ALL.has(ev.type)) return true;
   if (ev.id === p.id || ev.by === p.id) return true;
   if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return false; // 別人的提示、撿到什麼：不用知道
+  if (w?.zoneGrid && zoneOf(w, ev.x, ev.y) !== zoneOf(w, at.x, at.y)) return false;
   const d = Math.hypot(ev.x - at.x, ev.y - at.y);
   if (ev.type === 'shot') return d <= Math.max(VIEW_RANGE, ev.noise * playerHearMul('gun') + 1);
   if (['heard', 'noise', 'step', 'door'].includes(ev.type)) return d <= Math.max(ev.r ?? 0, 8) * playerHearMul(ev.type === 'step' ? 'step' : ev.kind ?? 'door') + 1;
@@ -138,7 +140,7 @@ export class FpsHost extends GameHost {
       if (sess.stage !== 'play') continue;
       const p = w.byId.get(sess.id) ?? sess.player;
       const at = this.watched(sess, p) ?? p;
-      sess.evq.push(...events.filter((e) => wants(e, p, at)));
+      sess.evq.push(...events.filter((e) => wants(e, p, at, w)));
       // 網路跟不上：這次先不送，事件、地圖改動留著（太多的時候留和他有關的）
       if (sess.evq.length > EVQ_MAX) sess.evq = [...sess.evq.filter((e) => e.to === p.id || e.id === p.id || e.by === p.id).slice(-EVQ_MAX / 2), ...sess.evq.filter((e) => !(e.to === p.id || e.id === p.id || e.by === p.id)).slice(-EVQ_MAX / 2)];
       for (const i of mapIdx) sess.mpq.add(i);

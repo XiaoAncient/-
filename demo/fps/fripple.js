@@ -12,7 +12,7 @@ export function inSight(w, x, y, yaw, fov) {
   const d = Math.hypot(x - p.x, y - p.y);
   if (d < 1) return true;
   const a = Math.atan2(y - p.y, x - p.x) - yaw;
-  if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > (fov * Math.PI) / 360 || d > lampOf(p).range) return false;
+  if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > (fov * Math.PI) / 360 || d > lampOf(p, w).range) return false;
   const from = eyeOf(p);
   const to = { x: x - from.x, y: y - from.y, z: 1.2 - from.z };
   const l = Math.hypot(to.x, to.y, to.z);

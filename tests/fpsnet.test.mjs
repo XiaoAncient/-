@@ -398,7 +398,7 @@ test('第一人稱連線：伺服器可以查詢、重置時間；裡面有人�
     s.message(s.connect((t) => got.push(JSON.parse(t)), () => {}), JSON.stringify({ v: GAME_VERSION, code: CODE, ...o }));
     return got[0];
   };
-  assert.deepEqual(ask({ t: 'info' }).rooms.map((r) => r.id), ['forest', 'mine']);
+  assert.deepEqual(ask({ t: 'info' }).rooms.map((r) => r.id), ['forest', 'mine', 'city']);
   const link = s.connect(() => {}, () => {});
   s.message(link, hello());
   s.tick();
@@ -408,7 +408,7 @@ test('第一人稱連線：伺服器可以查詢、重置時間；裡面有人�
   assert.equal(ask({ t: 'reset', room: 'mine' }).ok, true, '礦場沒有人：可以重置');
   s.disconnect(link);
   assert.equal(ask({ t: 'reset', room: 'forest' }).ok, true);
-  for (const room of [undefined, 'city', '__proto__', 5]) assert.equal(ask({ t: 'reset', room }).ok, false, String(room));
+  for (const room of [undefined, 'asylum', '__proto__', 5]) assert.equal(ask({ t: 'reset', room }).ok, false, String(room));
   assert.equal(ask({ t: 'info', code: '999999' }).t, 'x');
 });
 

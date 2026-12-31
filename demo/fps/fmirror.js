@@ -17,7 +17,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const heldUid = (p) => `${p.slot}:${(p.slot === 2 ? p.melee : p.weapons[p.slot])?.uid ?? ''}`;
 // 演到後面才放的：和角色的動作要對得上。其他和自己有關的一到就放
 const LATE = new Set(['hit', 'kill']);
-const NOW = new Set(['extractOpen', 'extractClose', 'generatorStart', 'join', 'leave', 'ping', 'downed', 'revived']);
+const NOW = new Set(['extractOpen', 'extractClose', 'generatorStart', 'powerOn', 'join', 'leave', 'ping', 'downed', 'revived']);
 
 // 自己先走的一步：和房主的 updatePlayer 走路的部分一樣
 function walkSelf(w, p, input) {
@@ -75,8 +75,8 @@ export class Mirror {
     // 自己、時間、撤離點、開關門：馬上用
     const keep = { throwables: w.throwables, smokes: w.smokes, lasers: w.lasers, fires: w.fires };
     const was = { x: p.x, y: p.y, px: p.px, py: p.py, eye: p.eye, peye: p.peye, hop: p.hop, phop: p.phop, leanOff: p.leanOff, pleanOff: p.pleanOff, fireCd: p.fireCd, bloom: p.bloom, held: heldUid(p), dead: p.dead, swing: p.swing };
-    const { t, k, tm, me, rd, ga, rc, mp, team, mates, wv } = msg;
-    applySnapshot(w, { t, k, tm, me, rd, ga, rc, mp, team, mates, wv });
+    const { t, k, tm, me, rd, ga, pa, pu, pp, rc, mp, team, mates, wv } = msg;
+    applySnapshot(w, { t, k, tm, me, rd, ga, pa, pu, pp, rc, mp, team, mates, wv });
     Object.assign(w, keep);
     this.align(msg, was);
     const late = [];
@@ -290,8 +290,10 @@ export class Mirror {
   show(s) {
     const { w } = this;
     const { player: p, tick, time, watch, team, mates } = w;
+    const { pullId, pull } = w.raid; // 誰在拉電閘：收到就用了，這裡不要清掉
     applySnapshot(w, { t: 's', k: tick, tm: time, e: s.e, c: s.c, th: s.th, sm: s.sm, fi: s.fi, lz: s.lz });
     Object.assign(w, { watch, team, mates });
+    Object.assign(w.raid, { pullId, pull });
     this.now = s;
     collect(w);
     w.pals = w.entities.filter((e) => e.kind === 'player' && e !== p);

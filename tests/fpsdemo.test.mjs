@@ -49,7 +49,7 @@ import { VISION } from '../src/config.js';
 const ART = new URL('../assets/fps/', import.meta.url);
 // 搜打撤用得到的槍（別的模式的不算）
 const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^(zw|train)_/.test(id));
-const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear'];
+const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear', 'elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss'];
 
 const MAG_FED = RAID_GUNS.filter((id) => ![...RELOAD.shell, ...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(id));
 
@@ -645,20 +645,20 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
       const all = fs.readFileSync(path.join(out, `assets/fps-audio/${q.file}.mp3`));
       for (const [n, from, size] of q.items) assert.ok(all.subarray(from, from + size).equals(fs.readFileSync(new URL(`../assets/fps-audio/${n}.mp3`, import.meta.url))), n);
     }
-    // 五首配樂都有帶
-    for (const n of ['title', 'safehouse', 'forest', 'mine', 'combat']) assert.ok(list.includes(`assets/fps-audio/shared/${n}.mp3`), n);
+    // 六首配樂都有帶
+    for (const n of ['title', 'safehouse', 'forest', 'mine', 'city', 'combat']) assert.ok(list.includes(`assets/fps-audio/shared/${n}.mp3`), n);
     assert.deepEqual(list.filter((f) => /\.(ogg|m4a|flac|avif)$/.test(f)), [], '這些格式分享給外面的人會打不開');
     // 其他模式的程式、同事的資料不能放到網頁上
     for (const f of list) {
       const { size } = fs.statSync(path.join(out, f));
       if (isStub(f)) assert.ok(!f.startsWith('src/sim/') || size < 5000, `${f} ${size}`);
-      else assert.doesNotMatch(f, /train|heist|zombie|overtime|faces|raid_(?!mine)/, f);
+      else assert.doesNotMatch(f, /train|heist|zombie|overtime|faces|raid_(?!mine|city)/, f);
       if (/\.(js|html|css)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i, f);
     }
-    assert.ok(fs.statSync(path.join(out, 'src/data/enemies.js')).size < 12000);
+    assert.ok(fs.statSync(path.join(out, 'src/data/enemies.js')).size < 24000);
     // 玩同一局（亂按、開槍、丟東西、搜刮）：每個敵人都和遊戲裡一模一樣，也沒有叫到空的函式
     const web = await import(pathToFileURL(path.join(out, 'demo/fps/fsim.js')));
-    for (const [seed, map] of [[7331, 'forest'], [5, 'mine']]) {
+    for (const [seed, map] of [[7331, 'forest'], [5, 'mine'], [9, 'city']]) {
       const a = createWorld(seed, { map });
       const b = web.createWorld(seed, { map });
       assert.deepEqual(b.map.block, a.map.block);
@@ -671,7 +671,7 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
         p.hp = p.maxHp = 1e5;
         for (const id of ['throw_frag', 'throw_flash', 'throw_molotov', 'throw_smoke']) p.inv.push(makeItem(w, id, 3));
         const log = [];
-        for (let i = 0; i < 60 * 40; i++) {
+        for (let i = 0; i < 60 * (map === 'city' ? 24 : 40); i++) {
           if (i % 480 === 0) {
             const e = w.enemies[Math.floor(rnd() * w.enemies.length)];
             Object.assign(p, { x: e.x, y: e.y });

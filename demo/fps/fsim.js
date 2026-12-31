@@ -16,7 +16,9 @@ import { emitNoise, pruneNoises } from '../../src/sim/noise.js';
 import { damageBarrier, isBarrier } from '../../src/sim/cover.js';
 import { applyDamage, currentSpread, currentWeapon, startReload, switchWeapon } from '../../src/sim/combat.js';
 import { weaponStats } from '../../src/sim/stats.js';
-import { lightFx } from '../../src/sim/light.js';
+import { lightFx, lightOf } from '../../src/sim/light.js';
+import { inSewer, zoneOf } from '../../src/sim/zones.js';
+import { sewerView } from '../../src/sim/power.js';
 import { Rng } from '../../src/sim/rng.js';
 import { B, FLOOR_INFO } from '../../src/sim/tiles.js';
 import { AMMO, WEAPONS, headshotMult } from '../../src/data/items.js';
@@ -30,6 +32,7 @@ import { ENEMIES } from '../../src/data/enemies.js';
 import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RECOIL, RELOAD, SHAPES, SHOVE, TUNE, WHIZ } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
+import { cityRoofs, citySites } from './fcity.js';
 import { hideCases } from './fcase.js';
 import { leanRoom, poseFoe } from './fpose.js';
 import { findRoofs, rayWorld, rayBody, canSee, headOf, poseOf } from './fray.js';
@@ -79,9 +82,11 @@ export function createSafe(profile, seed, { tune = TUNE } = {}) {
 
 export function dressUp(w, seed, tune, at, roof = findRoofs(w.map, w.buildings)) {
   sitesOf(w.map, w.mapDef?.id, w.buildings);
+  citySites(w);
+  cityRoofs(w, roof);
   Object.assign(w, {
     tune, roof, fx: new Rng(seed ^ 0x51f0),
-    places: [...w.landmarks, ...w.buildings.map((b) => ({ name: b.name, x: b.x + b.w / 2, y: b.y + b.h / 2, raw: true }))],
+    places: [...w.landmarks, ...w.buildings.filter((b) => !b.inside).map((b) => ({ name: w.zoneGrid ? b.label : b.name, x: b.x + b.w / 2, y: b.y + b.h / 2, raw: !w.zoneGrid }))],
     flying: [], out: [], enemies: [], kills: 0, heads: 0, shots: 0, hits: 0,
     dirty: [], // 改過的格子（開關門、打爛沙包），畫面照這個重畫
   });
@@ -179,7 +184,18 @@ export function stepAll(w, cmds) {
 // 所以貼近的時候，畫出來的、打得到的位置一起往後退；走法、咬不咬得到照原版
 export function tuck(w, folk) {
   for (const e of w.enemies) {
-    const T = e.beast && SHAPES[e.type]?.tuck;
+    if (!e.beast) continue;
+    const { tuck: T, hunch: H, coil } = SHAPES[e.type] ?? {};
+    if (H) {
+      // 駝著背的：看到的頭在哪裡，打得到的頭就在哪裡
+      const go = Math.min(1, Math.hypot(e.x - e.px, e.y - e.py) * 30);
+      const rush = e.charge?.phase === 'windup' && coil;
+      e.hunch ??= [...H[0]];
+      for (const k of [0, 1]) {
+        const to = rush ? rush[k] : H[e.hot ? 1 : 0][k] + (H[2][k] - H[1][k]) * go;
+        e.hunch[k] += (to - e.hunch[k]) * (1 - Math.exp(-(rush ? 15 : 9) * DT));
+      }
+    }
     if (!T) continue;
     let want = 0;
     if (!e.dead) for (const p of folk) {
@@ -205,6 +221,7 @@ export function ease(slip, rate) {
 // 單人：原版的巨熊撞到人，一步就把人推開 1.6 公尺
 function flung(w) {
   const p = w.player;
+  if (p.portalTick === w.tick) return; // 走大門、樓梯：是真的換地方
   const [dx, dy] = [p.px - p.x, p.py - p.y];
   const d = Math.hypot(dx, dy);
   if (d < 0.6 || d > 3) return;
@@ -983,21 +1000,28 @@ function died(w, v, e) {
 function heard(w, n) {
   const id = n.sourceId;
   const p = w.byId.get(id);
-  w.out.push({ type: 'heard', id, kind: n.kind, x: n.x, y: n.y, r: n.radius, zone: n.zone }); // 畫面上的提示（fripple.js）
+  w.out.push({ type: 'heard', id, kind: n.kind, x: n.x, y: n.y, r: n.radius, zone: n.zone, echo: Boolean(n.echo) }); // 畫面上的提示（fripple.js）
   if (n.kind === 'gun') return; // 槍聲看 shot
   if (n.kind === 'step') {
     const x = Math.floor(n.x);
     const y = Math.floor(n.y);
     const how = p?.kind !== 'player' ? null : p.prone ? 'prone' : p.crouching ? 'crouch' : p.sprinting ? 'run' : 'walk';
-    w.out.push({ type: 'step', id, x: n.x, y: n.y, how, r: n.radius, beast: p?.beast ? p.type : null, floor: w.map.getFloor(x, y), bush: w.map.getBlock(x, y) === B.BUSH });
-  } else if (n.kind === 'door') w.out.push({ type: 'door', id, x: n.x, y: n.y });
-  else w.out.push({ type: 'noise', kind: n.kind, x: n.x, y: n.y, r: n.radius, id });
+    w.out.push({ type: 'step', id, x: n.x, y: n.y, how, r: n.radius, beast: p?.beast ? p.type : null, floor: w.map.getFloor(x, y), bush: w.map.getBlock(x, y) === B.BUSH, echo: Boolean(n.echo) });
+  } else if (n.kind === 'door') w.out.push({ type: 'door', id, x: n.x, y: n.y, echo: Boolean(n.echo) });
+  else w.out.push({ type: 'noise', kind: n.kind, x: n.x, y: n.y, r: n.radius, id, echo: Boolean(n.echo) });
 }
 
 // ---------- 燈 ----------
 
 // 你的燈照多遠、多寬：原版的視野規則（瞄準比較遠、比較窄；狙擊鏡、戰術燈、頭燈照配件的倍率）
-export function lampOf(p) {
+export function lampOf(p, w = null) {
+  // 下水道（原版 src/sim/power.js）：很暗，照得到多遠看有沒有燈、電閘拉了沒；夜視儀和地面上一樣遠，不用開燈
+  const pipe = w?.zones && inSewer(w, p.x, p.y) ? lightOf(p) : null;
+  if (pipe === 'nvg' && p.lamp === false) return { range: NIGHT.range, cone: NIGHT.cone, dim: 1 };
+  if (pipe) {
+    const l = lampOf(p);
+    return { ...l, range: l.range * Math.min(1, p.lamp === false ? sewerView(w, 'dark') * (NIGHT.range / LAMP_OFF.range) : sewerView(w, pipe)) };
+  }
   if (p.lamp === false) return { range: LAMP_OFF.range, cone: 360, dim: LAMP_OFF.light }; // 燈關著：只有月光
   const fx = lightFx(p);
   const cw = gunOf(p);
@@ -1012,6 +1036,8 @@ const MINE_NAMES = { house: '民宅', dorm: '礦工宿舍', canteen: '食堂', p
 const NAMES = { house: '民宅', cabin: '小屋', shed: '工具間', ruin: '廢墟', visitor: '遊客中心', station: '林場車站', busstop: '巴士站', freightcar: '貨車廂' };
 export function placeName(w) {
   if (w.safehouse) return '安全屋';
+  const zone = zoneOf(w, w.player.x, w.player.y);
+  if (zone) return w.zones[zone - 1].label;
   let best = 22;
   let name = '';
   for (const l of w.places) {

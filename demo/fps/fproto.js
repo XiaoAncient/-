@@ -117,7 +117,7 @@ export function cleanSelf(v, w) {
 
 // ---------- 事件 ----------
 
-const SOUNDS = ['step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 'swing', 'whistle', 'generator', 'meleeHit', 'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud'];
+const SOUNDS = ['step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 'swing', 'whistle', 'generator', 'meleeHit', 'bark', 'groan', 'shriek', 'roar', 'explosion', 'smoke', 'thud', 'breaker'];
 // id 編號　pos 座標（壞掉就整個不要）　z 高度　ang 角度　b 開關　gun 槍（可以沒有）　gun! 一定要有　foe 敵人種類　dir 方向　其他見 field
 const S = {
   shot: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', z: 'z', yaw: 'ang', sup: 'b', bow: 'b', noise: 'r' },
@@ -129,10 +129,11 @@ const S = {
   whiz: { to: 'id', gun: 'gun', x: 'pos', y: 'pos', z: 'z' },
   impact: { x: 'pos', y: 'pos', z: 'z', d: 'dir', b: 'tile' },
   spot: { id: 'id', kind: 'foe', gun: 'gun', beast: 'b', x: 'pos', y: 'pos' },
-  heard: { id: 'id', kind: 'sound', x: 'pos', y: 'pos', r: 'r', zone: 'zone' },
-  noise: { id: 'id', kind: 'sound', x: 'pos', y: 'pos', r: 'r' },
-  step: { id: 'id', x: 'pos', y: 'pos', how: 'how', r: 'r', beast: 'foe', floor: 'tile', bush: 'b' },
-  door: { id: 'id', x: 'pos', y: 'pos' },
+  heard: { id: 'id', kind: 'sound', x: 'pos', y: 'pos', r: 'r', zone: 'zone', echo: 'b' },
+  noise: { id: 'id', kind: 'sound', x: 'pos', y: 'pos', r: 'r', echo: 'b' },
+  step: { id: 'id', x: 'pos', y: 'pos', how: 'how', r: 'r', beast: 'foe', floor: 'tile', bush: 'b', echo: 'b' },
+  portal: { id: 'id', kind: 'way' },
+  door: { id: 'id', x: 'pos', y: 'pos', echo: 'b' },
   reload: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', n: 'shells', dur: 'dur', empty: 'b', press: 'b' },
   round: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', back: 'b' },
   fly: { by: 'id', gun: 'gun!', x: 'pos', y: 'pos', z: 'z', d: 'dir', speed: 'speed', left: 'left', tier: 'tier', cal: 'text', quiet: 'b' },
@@ -163,6 +164,7 @@ function field(kind, v, size) {
     case 'tile': return Number.isInteger(v) ? num(v, -1, 255) : 0;
     case 'zone': return Number.isInteger(v) ? v : undefined;
     case 'sound': return SOUNDS.includes(v) ? v : undefined;
+    case 'way': return ['door', 'stairs', 'manhole'].includes(v) ? v : 'door';
     case 'how': return ['walk', 'run', 'crouch', 'prone'].includes(v) ? v : null;
     case 'name': return cleanName(v);
     case 'text': return cleanText(v, 16);

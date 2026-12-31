@@ -18,15 +18,15 @@ test('第一人稱的商人：話夠多、沒有重複，沒有留下程式的�
     assert.doesNotMatch(s, /undefined|NaN|null|\[object|\$\{/, s);
   }
   for (const c of CHAT) assert.equal(c.me.length, c.back.length);
-  for (const t of ['保命', '槍', '賺錢', '撤離', '敵人']) assert.ok(TIPS.some(([k]) => k === t), t);
+  for (const t of ['保命', '槍', '賺錢', '撤離', '市區', '敵人']) assert.ok(TIPS.some(([k]) => k === t), t);
 });
 
-test('第一人稱的商人：技巧的數字和遊戲一樣，按鍵和操作說明一樣，不提沒有的地圖、連線打人、同事的東西', () => {
+test('第一人稱的商人：技巧的數字和遊戲一樣，按鍵和操作說明一樣，不提別的模式、連線打人、同事的東西', () => {
   const text = TIPS.map(([, s]) => s).join('\n');
   for (const n of [`走路傳 ${NOISE.walk} 公尺`, `跑步 ${NOISE.sprint} 公尺`, `${NPC.visionRange} 公尺剩 ${Math.round(NPC.visionRange * LAMP_OFF.seen)} 公尺`, `只剩 ${Math.round(MOVES.proneSeen * 100)}%`, `只收 ${Math.round(SELL_RATE.default * 100)}%`, '一局 25 分鐘']) assert.ok(text.includes(n), n);
   const html = fs.readFileSync(new URL('../demo/fps.html', import.meta.url), 'utf8');
   for (const [k, say] of [['L', '按 L 把燈關掉'], ['Z', '趴下按 Z'], ['H', '按 H'], ['Y', '按 Y']]) assert.ok(html.includes(`<kbd>${k}</kbd>`) && ALL.some((s) => s.includes(say)), k);
-  for (const s of ALL) assert.doesNotMatch(s, /礦場|市區|下水道|火車|殭屍|搶劫|同事|加班|老闆娘/, s);
+  for (const s of ALL) assert.doesNotMatch(s, /火車|殭屍|搶劫|同事|加班|老闆娘/, s);
 });
 
 test('第一人稱的商人：打招呼看上一局怎麼了；技巧、閒聊講完一輪才重複', () => {

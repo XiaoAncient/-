@@ -12,12 +12,13 @@ import { musicFiles } from '../demo/fps/fambience.js';
 import { files as artFiles, uiFiles } from '../demo/fps/fassets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// 搜打撤（霧嵐林場）用不到的模組：函式換成「叫到就報錯」的空函式（tests/fpsdemo.test.mjs 會玩一局，確定真的沒有叫到），數值照抄
-const UNUSED = /^src\/(sim\/(train\w+|zombies|heist|overtime|copspecial|sentry|mapgen_(city|asylum|train|heist))|data\/(train\w*|heist|overtime|asylum|raid_city|specials)|ui\/(reader|heistprep|traindepot))\.js$/;
+// 搜打撤（第一人稱）用不到的模組：函式換成「叫到就報錯」的空函式（tests/fpsdemo.test.mjs 會玩一局，確定真的沒有叫到），數值照抄
+const UNUSED = /^src\/(sim\/(train\w+|zombies|heist|overtime|copspecial|sentry|mapgen_(asylum|train|heist))|data\/(train\w*|heist|overtime|asylum|specials)|ui\/(reader|heistprep|traindepot))\.js$/;
 // 連線的程式會叫這幾個檔案裡「檢查收到的資料」的函式：帶連線的時候要放真的
 const NET_NEEDS = /^src\/data\/(heist|train|trainmeta|trainfaction)\.js$/;
 export const isStub = (f, net = false) => UNUSED.test(f) && !(net && NET_NEEDS.test(f));
-export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear']; // 霧嵐林場、黑石礦場的敵人
+export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear',
+  'elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss']; // 霧嵐林場、黑石礦場、市區的敵人
 const pick = (o) => Object.fromEntries(FOES.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 const IMPORT = /import\s*(?:\{([^}]*)\}\s*from\s*)?['"](\.[^'"]+)['"]/g;
 const HEAD = '// 網頁版用的（tools/webdemo.mjs 做的）\n';

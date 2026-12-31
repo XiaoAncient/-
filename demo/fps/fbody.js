@@ -218,6 +218,7 @@ function claw(e, A, t, q) {
   const sway = Math.sin(A.breath * 0.9);
   const r = A.ready;
   const tall = e.type === 'mistman';
+  const style = CLAW[e.type];
   q[2] += (tall ? -17 : -11) - 6 * r + sway * 2 - Math.max(0, hit) * 22 + Math.max(0, -hit) * 10;
   q[7] = -78 + r * (tall ? 48 : 70) + sway * 5 + hit * -26 + Math.max(0, -hit) * 40;
   q[9] = -76 + r * (tall ? 42 : 62) - sway * 6 + hit * -30 + Math.max(0, -hit) * 34;
@@ -225,10 +226,40 @@ function claw(e, A, t, q) {
   q[10] = 10 + 12 * r;
   q[11] = -q[2] * 0.75 + 4 + sway * 3; // 駝著背、頭往前伸
   q[12] += sway * 3;
+  if (!style) return;
+  // 市區的：盲獵者壓低身體左右聞、撲擊者四肢著地一樣地走、潛伏者挺著肚子慢慢拖
+  const go = Math.min(1, Math.hypot(A.fwd, A.lat) / 2);
+  for (const [i, v] of Object.entries(style.calm)) q[i] += v;
+  for (const [i, v] of Object.entries(style.hot)) q[i] += v * r;
+  if (style.sniff) {
+    q[11] += Math.sin(A.breath * 2.3) * style.sniff * (1 - go);
+    q[12] += Math.sin(A.breath * 1.3) * style.sniff * 0.6 * (1 - go);
+  }
+  if (e.type === 'director' && hit) q[7] += 40 * Math.abs(hit); // 只有拿骨鋸的右手砍下去
+  // 飛撲：先縮起來、跳出去的時候整個人拉直，撞到牆暈倒
+  const phase = e.charge?.phase;
+  const to = (k, v, w) => (A[k] = (A[k] ?? 0) + (v - (A[k] ?? 0)) * w);
+  to('coil', phase === 'windup' ? 1 : 0, phase === 'windup' ? 0.25 : 0.4);
+  to('leap', phase === 'run' ? 1 : 0, 0.4);
+  to('daze', phase === 'stun' ? 1 : 0, 0.15);
+  if (A.coil > 0.01) COIL.forEach((v, i) => (q[i] += v * A.coil));
+  if (A.leap > 0.01) LEAP.forEach((v, i) => (q[i] += (v - q[i]) * A.leap));
+  if (A.daze > 0.01) DAZE.forEach((v, i) => (q[i] += (v + (i === 12 || i === 11 ? Math.sin(A.breath * 6) * 9 : 0)) * A.daze));
 }
+// 每一種平常、發現你之後的姿勢要再加多少（第幾個數字見最上面的說明）
+const CLAW = {
+  director: { calm: { 7: -4, 9: 8, 10: 8 }, hot: { 2: -4, 7: -36, 8: 14, 9: 26 }, sniff: 0 },
+  patient: { calm: { 2: -5, 12: 4 }, hot: { 7: 6, 9: 10, 8: 8, 10: 6 }, sniff: 5 },
+  sewerhunter: { calm: { 2: -14, 3: 16, 4: -14, 5: 16, 6: -14, 7: 22, 9: 26, 11: 8 }, hot: { 2: -10, 3: 8, 5: 8, 4: -8, 6: -8, 7: -18, 9: -22, 8: 14, 10: 14 }, sniff: 11 },
+  sewerpouncer: { calm: { 2: -21, 3: 32, 4: -34, 5: 32, 6: -34, 7: 30, 9: 30, 11: 14 }, hot: { 2: -8, 7: -20, 9: -20, 8: 10, 10: 10 }, sniff: 8 },
+  sewerlurker: { calm: { 2: 6, 8: 10, 10: 10, 11: -6 }, hot: { 2: -8, 8: 8, 10: 8, 7: -8, 9: -8 }, sniff: 6 },
+};
+const COIL = [0, -0.05, -20, 34, -40, 34, -40, -34, 14, -34, 14, 26, 0];
+const LEAP = [0, 0.1, -52, -22, -40, -34, -56, 62, 12, 62, 12, 44, 0];
+const DAZE = [0, 0, -16, 14, -22, 6, -16, -40, 6, -40, 6, -16, 0];
 
 // 畫一個人。M：腳底的位置、面向；q：姿勢；look：衣服、帽子、斷掉的地方。回傳每一節在哪裡
-function drawBody(out, M, q, side, { man, arms, reload, gun, back = 0, lie = 0, hat = true, gone = [], last = null, k = 1 }) {
+function drawBody(out, M, q, side, { man, tool, arms, reload, gun, back = 0, lie = 0, hat = true, gone = [], last = null, k = 1 }) {
   const bones = {};
   const off = (n) => gone.includes(n);
   const put = (tag, name, J) => {
@@ -287,7 +318,10 @@ function drawBody(out, M, q, side, { man, arms, reload, gun, back = 0, lie = 0, 
         continue;
       }
       put(`lower${n}`, 'lower', L);
-      put(`hand${n}`, 'open', joint(L, 0, 0, LOWER));
+      if (tool && s > 0) {
+        put(`hand${n}`, 'hand', joint(L, 0, 0, LOWER));
+        out.add(`${man}.tool`, joint(L, 0, 0, LOWER, -55 * RAD), 1, `hand${n}`); // 院長的骨鋸
+      } else put(`hand${n}`, 'open', joint(L, 0, 0, LOWER));
     }
     return bones;
   }
@@ -315,13 +349,14 @@ function drawBody(out, M, q, side, { man, arms, reload, gun, back = 0, lie = 0, 
 // t：這格畫面在兩步邏輯中間的哪裡；A：newAnim 的狀態
 export function drawScav(out, e, t, A = newAnim(e)) {
   if (four(e)) return four(e)[2](out, e, t, A, strikeAt(e, t));
-  const look = { man: `man.${outfitOf(e)}`, gun: e.gun?.id, hat: A.hat };
+  const look = { man: `man.${outfitOf(e)}`, tool: e.type === 'director', gun: e.gun?.id, hat: A.hat };
   const size = (M) => {
     const k = (e.beast && SHAPES[e.type]?.scale) || 1;
     return k === 1 ? M : { o: M.o, r: M.r.map((v) => v * k), u: M.u.map((v) => v * k), f: M.f.map((v) => v * k) };
   };
-  const x = e.px + (e.x - e.px) * t;
-  const y = e.py + (e.y - e.py) * t;
+  const back = e.back ? (e.pback ?? 0) + (e.back - (e.pback ?? 0)) * t : 0; // 貼著人的時候往後退一點
+  const x = e.px + (e.x - e.px) * t - Math.cos(e.yaw) * back;
+  const y = e.py + (e.y - e.py) * t - Math.sin(e.yaw) * back;
   if (e.dead) {
     const T = Math.max(0, e.deadT + (t - 1) / 60);
     const d = e.death;

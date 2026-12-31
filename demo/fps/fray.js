@@ -173,6 +173,10 @@ export function headOf(e) {
     const T = SHAPES[e.type].tuck;
     return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z: T ? z + ((e.back ?? 0) / T[1]) * T[2] : z };
   }
+  if (e.hunch) {
+    const f = e.hunch[0] - (e.back ?? 0); // 駝著背：見 fsim.js 的 tuck
+    return { x: e.x + Math.cos(e.yaw) * f, y: e.y + Math.sin(e.yaw) * f, z: e.hunch[1] };
+  }
   const k = e.leanOff ?? 0;
   return { x: e.x - Math.sin(e.yaw) * k, y: e.y + Math.cos(e.yaw) * k, z: poseOf(e).head - (e.leanDrop ?? 0) + (e.hop ?? 0) };
 }
@@ -211,8 +215,10 @@ export function rayBody(e, o, d, max) {
   }
   // 上半身、下半身兩截圓柱：探頭的時候上半身跟著歪一半；hop：跳起來離地多高
   const z = e.hop ?? 0;
-  const mid = z + H.top * 0.6;
-  for (const [x, y, z0, z1] of [[e.x, e.y, z, mid], [(e.x + h.x) / 2, (e.y + h.y) / 2, mid, z + H.top]]) {
+  const top = e.hunch ? h.z - (H.head - H.top) : H.top;
+  const mid = z + top * 0.6;
+  const [cx, cy] = e.back ? [e.x - Math.cos(e.yaw) * e.back, e.y - Math.sin(e.yaw) * e.back] : [e.x, e.y];
+  for (const [x, y, z0, z1] of [[cx, cy, z, mid], [(cx + h.x) / 2, (cy + h.y) / 2, mid, z + top]]) {
     const c = circle(o.x, o.y, d.x, d.y, x, y, BODY.r * big);
     if (c && c[1] >= 0 && c[0] <= max) near(band(o.z, d.z, Math.max(0, c[0]), Math.min(max, c[1]), z0, z1));
   }

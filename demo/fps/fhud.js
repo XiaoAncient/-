@@ -1,5 +1,9 @@
 // 畫面上的字和數字（HUD）：生命、體力、護甲、子彈、投擲物、傷勢、撤離點、小地圖、方位尺、提示。只讀遊戲的狀態，不改它
-import { extractDefs, extractStatus, timeLeft } from '../../src/sim/raid.js';
+import { clockReset, extractDefs, extractStatus, timeLeft } from '../../src/sim/raid.js';
+import { BREAKER, breakerHint, sewerPowered } from '../../src/sim/power.js';
+import { inSewer, outsidePos, zoneOf } from '../../src/sim/zones.js';
+import { nextPortal } from '../../src/sim/portals.js';
+import { lightOf } from '../../src/sim/light.js';
 import { EXTRACT_HOLD } from '../../src/data/raid.js';
 import { containerName } from '../../src/sim/containers.js';
 import { carries } from '../../src/sim/inventory.js';
@@ -29,6 +33,9 @@ export function promptText(t) {
   if (t.kind === 'locked') return t.key ? `F　開鎖（${ITEMS[t.key].name}）` : `鎖住了：要「${lockKeyName(t.lock)}」`;
   if (t.kind === 'generator') return t.started ? '發電機運轉中' : 'F　啟動發電機（很吵）';
   if (t.kind === 'container') return t.c.kind === 'stashbox' ? 'F　打開倉庫' : `F　搜索 ${containerName(t.c)}`;
+  if (t.kind === 'breaker') return t.on ? '電閘拉下來了（下水道有電）' : '按住 F　拉電閘（3 秒，很大聲）';
+  if (t.kind === 'portal' && t.locked) return t.key ? `F　打開人孔蓋下去（${ITEMS[t.key].name}，用掉）` : `人孔蓋鎖住了：要「${lockKeyName(t.portal.lock)}」`;
+  if (t.kind === 'portal') return `F　${t.portal.zone === 0 ? '進入' : ''}${t.portal.label}`;
   if (t.kind === 'reloader') return 'F　裝彈台（用身上的火藥做子彈）';
   if (t.kind === 'trader') return 'F　和商人說話、交易';
   if (t.kind === 'bench') return 'F　工作檯（修理・改造・配件・做子彈・分解・升級）';
@@ -38,11 +45,31 @@ export function promptText(t) {
 }
 
 // 撤離點現在怎麼樣（和原版右上角的清單一樣）
+// 市區的撤離點有的在大樓、下水道裡：照大樓的大門外面算距離和方向，同一棟的其他樓層就指向樓梯（和原版 hud.js 的 navDist 一樣）
+export function wayTo(w, p, e) {
+  const from = zoneOf(w, p.x, p.y);
+  const to = zoneOf(w, e.x, e.y);
+  if (from === to) return { x: e.x - p.x, y: e.y - p.y };
+  if (from && to && w.zones[from - 1].building === w.zones[to - 1].building) {
+    const hop = nextPortal(w, from, to);
+    if (hop) return { x: hop.ax - p.x, y: hop.ay - p.y };
+  }
+  const a = outsidePos(w, p.x, p.y);
+  const b = outsidePos(w, e.x, e.y);
+  return { x: b.x - a.x, y: b.y - a.y };
+}
+// 最近的下水道人孔多遠
+function manholeDist(w, p) {
+  const a = outsidePos(w, p.x, p.y);
+  return Math.min(...w.portals.filter((q) => q.kind === 'manhole' && q.zone === 0).map((q) => Math.hypot(q.ax - a.x, q.ay - a.y)));
+}
+
 export function extractInfo(w, i) {
   const p = w.player;
   const e = extractDefs(w)[i];
   const s = extractStatus(w, i);
-  const d = `${Math.round(Math.hypot(e.x - p.x, e.y - p.y))} m`;
+  const go = wayTo(w, p, e);
+  const d = e.via === 'sewer' && !inSewer(w, p.x, p.y) ? `在下水道裡（人孔 ${Math.round(manholeDist(w, p))} m）` : `${Math.round(Math.hypot(go.x, go.y))} m`;
   const key = `要「${ITEMS[e.key]?.name ?? '鑰匙'}」`;
   let text = '';
   if (s.state === 'open') text = s.left !== null ? `${d}　剩 ${Math.ceil(s.left)} 秒` : e.type === 'key' ? `${d}（有鑰匙）` : d;
@@ -50,6 +77,7 @@ export function extractInfo(w, i) {
   else if (e.type === 'train') text = `${clock(s.at - w.time)} 後${e.arrive ?? '進站'}`;
   else if (e.type === 'timed') text = `${clock(s.at - w.time)} 後直升機來`;
   else if (e.type === 'generator') text = s.state === 'soon' ? `暖機中 ${Math.ceil(s.left)} 秒` : '要先啟動發電機';
+  else if (e.type === 'power') text = '要先到抽水站拉電閘';
   else if (e.type === 'key') text = carries(p, e.key) ? `${d}（有鑰匙）` : key;
   return { name: e.name, state: s.state, text };
 }
@@ -64,6 +92,7 @@ export function toastOf(e, w) {
     if (e.kind === 'generator') return ['流籠可以用了', 'good', 2.5];
     if (e.kind === 'timed') return [`直升機來了！${q?.name ?? ''}可以撤離`, 'good', 3];
   }
+  if (e.type === 'powerOn') return [e.me ? '電閘拉下來了！下水道有電了，排水口開了' : '下水道來電了！排水口（E7）開了', 'good', 3.5];
   if (e.type === 'extractClose') return e.kind === 'train' ? [`${def(e.extract)?.name ?? '火車'}開走了`, '', 2] : e.kind === 'timed' ? ['直升機飛走了', '', 2.5] : null;
   if (e.type === 'hit') return e.mine && e.crit ? ['背刺！', 'warn', 1.2] : e.me && e.head ? ['頭部中彈', 'bad', 1.2] : null;
   if (e.type === 'throw' && !e.me && (e.kind === 'frag' || e.kind === 'molotov') && Math.hypot(e.x - w.player.x, e.y - w.player.y) < 22) return [e.kind === 'frag' ? '小心！有人丟手榴彈' : '小心！有人丟汽油彈', 'warn', 1.8];
@@ -265,7 +294,7 @@ export class Hud {
 
     // 正在用東西、撤離中
     const inside = p.extractT > 0 && !p.dead ? extractDefs(w).find((e) => e.id === p.extractId) : null;
-    const job = inside ? [`撤離中　${inside.name}`, p.extractT / EXTRACT_HOLD, 'out'] : p.using ? [`使用 ${ITEMS[p.using.id].name}`, p.using.t / p.using.total, ''] : null;
+    const job = inside ? [`撤離中　${inside.name}`, p.extractT / EXTRACT_HOLD, 'out'] : p.using ? [`使用 ${ITEMS[p.using.id].name}`, p.using.t / p.using.total, ''] : w.raid?.pullId === p.id && w.raid.pull > 0 ? ['拉電閘', w.raid.pull / BREAKER.time, ''] : null;
     show('job', job);
     if (job) {
       this.text('jobname', job[0]);
@@ -277,7 +306,7 @@ export class Hud {
       this.text('cash', `${(v.money ?? 0).toLocaleString()} 元`);
       this.text('range', this.range(w));
     } else this.raid(w);
-    this.ruler((((v.yaw * 180) / Math.PI + 90) % 360 + 360) % 360, p);
+    this.ruler((((v.yaw * 180) / Math.PI + 90) % 360 + 360) % 360, p, w);
     this.text('place', placeName(w));
 
     // 字
@@ -298,6 +327,7 @@ export class Hud {
   // 時間、撤離點、小地圖
   raid(w) {
     const left = Math.ceil(timeLeft(w));
+    if (w.zones) this.sewer(w, left);
     this.text('time', `剩餘 ${clock(left)}`);
     this.set('low', left <= 180, (q) => $('time').classList.toggle('low', q));
     this.set('warn5', left <= 300, (q) => q && left > 0 && this.say('剩下 5 分鐘', 'warn', 2.5));
@@ -314,8 +344,23 @@ export class Hud {
     this.map.draw(w, this.pings);
   }
 
+  // 下水道的提示：太暗、排水口沒電、整局的時間重新計算。剛下去的時候合成一個（和原版 hud.js 一樣）
+  sewer(w, left) {
+    const p = w.player;
+    const alive = !p.dead && !p.result;
+    const unlit = alive && inSewer(w, p.x, p.y) && !sewerPowered(w);
+    const dark = unlit && lightOf(p) === 'dark';
+    const fresh = unlit && this.last.unlit !== true;
+    const reset = clockReset(w);
+    const note = reset && this.last.sewerClock !== true && w.time - w.raid.clockAt < 3 && alive
+      ? `${inSewer(w, p.x, p.y) ? '進了下水道' : '有人進了下水道'}：這一局的時間重新計算，還有 ${clock(left)}（一局只算一次）` : '';
+    this.set('sewerClock', reset, (q) => q && note && !fresh && this.say(note, 'good', 4));
+    this.set('sewerDark', dark, (q) => q && !fresh && this.say('下水道太暗了：拿裝了戰術燈的槍、頭盔裝頭燈，或戴夜視儀才看得清楚', 'warn', 4));
+    this.set('unlit', unlit, (q) => q && this.say(`${note ? `${note}\n` : ''}${dark ? '下水道太暗了，要有燈或夜視儀。' : ''}排水口沒有電：要先到抽水站拉電閘（在下水道的${breakerHint(w)}）`, 'warn', 5.5));
+  }
+
   // 上面的方位尺：每 15 度一格，八個方向寫字；綠色、黃色的三角形是撤離點
-  ruler(deg, p) {
+  ruler(deg, p, w) {
     const put = (el, a, k = 1) => {
       const d = ((a - deg + 540) % 360) - 180;
       el.style.transform = `translateX(calc(${(d * 3.6).toFixed(1)}px - 50%))`;
@@ -324,7 +369,8 @@ export class Hud {
     this.ticks.forEach((el, i) => put(el, i * 15));
     for (const x of this.exits) {
       const on = x.state === 'open' || x.state === 'soon';
-      put(x.mark, (Math.atan2(x.e.y - p.y, x.e.x - p.x) * 180) / Math.PI + 90 + 360, on ? 1 : 0);
+      const go = wayTo(w, p, x.e);
+      put(x.mark, (Math.atan2(go.y, go.x) * 180) / Math.PI + 90 + 360, on ? 1 : 0);
       x.mark.classList.toggle('soon', x.state === 'soon');
     }
     this.pingEls.forEach((el, i) => {

@@ -21,8 +21,11 @@ import { smokeRadius } from '../../src/sim/throwables.js';
 import { WEAPONS } from '../../src/data/items.js';
 import { DRAW, FLASH, GORE, GUNPLAY, HOME, MOVES, NIGHT, QUALITY } from './fdata.js';
 import { dummyGeo } from './fhome.js';
+import { MAIN_W, boatGeo, heliGeo, rotorGeo, ropeGeo, towerTop, visitors } from './fcity.js';
+import { zoneOf } from '../../src/sim/zones.js';
 
 const NEAR = 0.05;
+const NOCLIP = new Float32Array([-1e5, -1e5, 1e5, 1e5]);
 const GUN_DEPTH = 0.02; // 手上的槍用掉深度的前 2%，永遠在最前面，不會插進牆裡
 const FXN = 10;
 const CUT_AT = { upper: [0, 0, -0.04], lower: [0, 0, -0.02], thigh: [0, 0.04, 0], shin: [0, 0.02, 0] }; // 斷下來的那一節，斷口在哪一頭
@@ -130,6 +133,10 @@ export class View {
     for (const [k, g] of Object.entries(buildHand())) this.parts[`hand.${k}`] = [this.mesh(g, 'mats')];
     this.parts.sleeve = one((g) => sleeve(g, 'camo', [1, 1, 0.95]));
     this.parts['thing.bag'] = one(bag);
+    this.parts['city.boat'] = one(boatGeo);
+    this.parts['city.heli'] = one(heliGeo);
+    this.parts['city.rotor'] = one(rotorGeo, 200);
+    this.parts['city.rope'] = one(ropeGeo, 600);
     for (const [k, g] of Object.entries(buildGore())) this.parts[`gore.${k}`] = [this.mesh(g, 'mats')];
     this.boxes = {}; // 身體每一節的大小（彈孔要貼在哪一節）
     // 樹、草、石頭
@@ -319,35 +326,59 @@ export class View {
     if (dirty.length) {
       w.light = lightField(w); // 門開了，室內會變亮
       const redo = new Set();
-      for (const [tx, ty] of dirty) for (let dy = -8; dy <= 8; dy += 8) for (let dx = -8; dx <= 8; dx += 8) redo.add(key(Math.floor((tx + dx) / CHUNK), Math.floor((ty + dy) / CHUNK)));
+      for (const [tx, ty] of dirty) for (let dy = -8; dy <= 8; dy += 8) for (let dx = -8; dx <= 8; dx += 8) for (const l of w.zoneGrid ? [0, 1] : [0]) redo.add(key(Math.floor((tx + dx) / CHUNK), Math.floor((ty + dy) / CHUNK), l));
       for (const k of redo) {
         const c = this.chunks.get(k);
         if (!c) continue;
         this.dropChunk(c);
-        this.make(k, c.cx, c.cy);
+        this.make(k, c.cx, c.cy, c.layer);
       }
     }
     const t0 = performance.now();
     const todo = [];
     const nx = Math.ceil(w.map.w / CHUNK) + BORDER;
     const ny = Math.ceil(w.map.h / CHUNK) + BORDER;
-    for (let cy = -BORDER; cy < ny; cy++) for (let cx = -BORDER; cx < nx; cx++) {
-      const d = chunkDist(cx, cy, x, y);
-      if (d < far && !this.chunks.has(key(cx, cy))) todo.push([d, cx, cy]);
+    const zone = zoneOf(w, x, y);
+    if (zone !== this.zone) ms = Math.max(ms, 300); // 剛走進大樓、上下樓：先把那一層做好
+    this.zone = zone;
+    const z = zone ? w.zones[zone - 1] : null;
+    const add = (px, py, layer, near) => {
+      for (let cy = -BORDER; cy < ny; cy++) for (let cx = -BORDER; cx < nx; cx++) {
+        const d = chunkDist(cx, cy, px, py);
+        if (d < far && !this.chunks.has(key(cx, cy, layer)) && near(cx * CHUNK, cy * CHUNK)) todo.push([d, cx, cy, layer]);
+      }
+    };
+    if (!z) add(x, y, 0, () => true);
+    else {
+      add(x, y, 1, (a, b) => a < z.x + z.w && a + CHUNK > z.x && b < z.y + z.h && b + CHUNK > z.y);
+      const below = this.below(z);
+      if (below) add(x - below[0], y - below[2], 0, () => true); // 屋頂：看得到下面的街道
     }
-    todo.sort((a, b) => a[0] - b[0]);
-    for (const [, cx, cy] of todo) {
-      this.make(key(cx, cy), cx, cy);
+    todo.sort((a, b) => b[3] - a[3] || a[0] - b[0]);
+    for (const [, cx, cy, layer] of todo) {
+      this.make(key(cx, cy, layer), cx, cy, layer);
       if (performance.now() - t0 > ms) break;
     }
   }
 
-  make(k, cx, cy) {
-    const c = buildChunk(this.w, cx, cy);
+  // 站在大樓屋頂的時候，街道要搬到哪裡（x、高度、y）；其他地方是 null
+  below(z) {
+    const { map } = this.w;
+    if (!z || map.sites?.city?.roof?.zone !== z) return null;
+    const s = map.sites.city.shells.find((b) => b.name === z.building);
+    return [z.x - s.x, -towerTop(s.name), z.y - s.y];
+  }
+  // 和鏡頭在同一層嗎（大樓的每一層是分開的）
+  here(e) {
+    return !this.w.zoneGrid || zoneOf(this.w, e.x, e.y) === this.zone;
+  }
+
+  make(k, cx, cy, layer = 0) {
+    const c = buildChunk(this.w, cx, cy, layer);
     // 同一種的排在一起
     const groups = [];
     for (const p of c.props) (groups[p[0]] ??= []).push(...p.slice(1));
-    this.chunks.set(k, { cx, cy, solid: this.mesh(c.solid, 'mats'), ground: this.mesh(c.ground, 'mats'), props: groups.map((g) => g && new Float32Array(g)) });
+    this.chunks.set(k, { cx, cy, layer, solid: this.mesh(c.solid, 'mats'), ground: this.mesh(c.ground, 'mats'), props: groups.map((g) => g && new Float32Array(g)) });
   }
 
   // 遊戲裡發生的事 → 碎屑、血、煙
@@ -589,7 +620,7 @@ export class View {
   }
 
   // 看得到的東西挑出來，近的放細的、遠的放簡單的
-  gather(eye, far, visible) {
+  gather(eye, far, visible, layer) {
     const { q } = this;
     for (const p of this.props) for (const l of Object.values(p.pools)) l.n = 0;
     const push = (l, a, i) => {
@@ -605,6 +636,7 @@ export class View {
     const { zoom } = this; // 狙擊鏡放大的時候，遠的東西也要畫細的
     const grass2 = q.grass ** 2;
     for (const c of this.chunks.values()) {
+      if (c.layer !== layer) continue;
       const cd = chunkDist(c.cx, c.cy, eye[0], eye[2]);
       if (cd > far) continue;
       if (!visible(c)) continue;
@@ -767,14 +799,17 @@ export class View {
       const dy = e.y - eye[2];
       const d = Math.hypot(dx, dy);
       const see = Math.abs(pitch) > 0.7 || d < 3 || dx * Math.cos(yaw) + dy * Math.sin(yaw) >= Math.cos(half) * d - 2;
-      if (d > v.far || (!see && d > 45)) continue;
+      if (d > v.far || (!see && d > 45) || !this.here(e)) continue;
       const out = new Parts();
       const S = this.stateOf(e);
       const bones = drawScav(out, e, v.alpha, S.anim);
       this.men.push({ list: out.list, e, bones, wounds: S.wounds, d, see, lo: d > 22 * this.zoom, sky: this.lightAt(e) });
     }
     this.things = this.lying(v, eye);
-    this.gather(eye, v.far, visible);
+    const zone = this.zone ? w.zones[this.zone - 1] : null;
+    const layer = zone ? 1 : 0;
+    const clip = zone ? new Float32Array([zone.x - 0.4, zone.y - 0.4, zone.x + zone.w + 0.4, zone.y + zone.h + 0.4]) : NOCLIP;
+    this.gather(eye, v.far, visible, layer);
 
     gl.disable(gl.BLEND);
     gl.disable(gl.CULL_FACE);
@@ -787,7 +822,7 @@ export class View {
     this.common = { eye, eyeV: eye, far: v.far, time: this.time, noise: 1, tex: 0, floorT: 2, shine: SHINE };
     this.bind(1, gl.TEXTURE_2D, this.noise);
     this.bind(2, gl.TEXTURE_2D, this.floor);
-    Object.assign(this.common, this.night(v, eye, B), { vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, home: w.home ? 1 : 0, mapSize: [w.map.w, w.map.h] });
+    Object.assign(this.common, this.night(v, eye, B), { vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, home: w.home ? 1 : 0, mapSize: [w.map.w, w.map.h], clip: NOCLIP, shift: [0, 0] });
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.ms ?? this.scene.fb);
     gl.viewport(0, 0, W, H);
@@ -819,11 +854,12 @@ export class View {
       gl.depthRange(GUN_DEPTH, 1);
     }
 
-    const vis = [...this.chunks.values()].filter((c) => chunkDist(c.cx, c.cy, eye[0], eye[2]) < v.far && visible(c)).sort((a, b) => chunkDist(a.cx, a.cy, eye[0], eye[2]) - chunkDist(b.cx, b.cy, eye[0], eye[2]));
-    this.use('solid');
+    const vis = [...this.chunks.values()].filter((c) => c.layer === layer && chunkDist(c.cx, c.cy, eye[0], eye[2]) < v.far && visible(c)).sort((a, b) => chunkDist(a.cx, a.cy, eye[0], eye[2]) - chunkDist(b.cx, b.cy, eye[0], eye[2]));
+    this.use('solid', { clip });
     this.useTex('mats');
     for (const c of vis) this.drawMesh(c.solid);
     this.drawProps('solid', [['near', 'near'], ['far', 'far']]);
+    this.set({ clip: NOCLIP });
     for (const m of this.men) {
       if (!m.see) continue;
       this.set({ skyMul: m.sky });
@@ -837,14 +873,31 @@ export class View {
       this.set({ skyMul: t.sky });
       this.drawParts(t.list);
     }
-    this.use('leaf');
+    this.use('leaf', { clip });
     this.useTex('leaf');
     this.drawProps('leaf', [['near', 'near'], ['far', 'far']], false);
     this.set({ fade: q.grass });
     this.drawProps('leaf', [['near', 'near']], true);
-    this.use('ground');
+    this.use('ground', { clip });
     this.useTex('mats');
     for (const c of vis) this.drawMesh(c.ground);
+    const below = this.below(zone);
+    if (below) {
+      // 屋頂：下面是整個市區。街道的地圖塊搬到大樓底下再畫一次
+      const E = [eye[0] - below[0], 0, eye[2] - below[2]];
+      const model = EYE4.slice();
+      model.set(below, 12);
+      const town = [...this.chunks.values()].filter((c) => c.layer === 0 && chunkDist(c.cx, c.cy, E[0], E[2]) < v.far && visible({ cx: c.cx + below[0] / CHUNK, cy: c.cy + below[2] / CHUNK }));
+      this.gather(E, v.far, (c) => town.includes(c), 0);
+      this.set({ model, clip: NOCLIP, shift: [below[0], below[2]] });
+      for (const c of town) this.drawMesh(c.ground);
+      this.use('solid', { model });
+      for (const c of town) this.drawMesh(c.solid);
+      this.drawProps('solid', [['far', 'near'], ['far', 'far']]);
+      this.use('leaf', { model });
+      this.useTex('leaf');
+      this.drawProps('leaf', [['far', 'near'], ['far', 'far']], false);
+    }
     this.use('sky');
     gl.bindVertexArray(this.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -867,7 +920,7 @@ export class View {
 
   // 自己的燈、槍口的火光
   night(v, eye, B) {
-    const { range, cone, dim } = lampOf(v.seat ?? this.w.player);
+    const { range, cone, dim } = lampOf(v.seat ?? this.w.player, this.w);
     const cos = (deg) => Math.cos((deg * Math.PI) / 180);
     const pts = new Float32Array(24);
     let n = 0;
@@ -875,7 +928,7 @@ export class View {
     if (this.flash > 0) put(eye.map((q, i) => q + B.f[i] * 1.1 + B.r[i] * 0.15), this.sup ? 0.12 : this.w.home ? 0.35 : 1); // 安全屋燈開著，火光沒那麼明顯
     (this.flashes ?? []).slice(-2).forEach((f) => f.at && put(f.at, 0.8));
     for (const b of this.booms) if (b.t < 0.35) put([b.x, 1.1, b.y], (b.white ? 16 : 9) * (1 - b.t / 0.35) ** 2);
-    const near = (this.w.fires ?? []).map((f) => [Math.hypot(f.x - eye[0], f.y - eye[2]), f]).filter(([d]) => d < 45).sort((a, b) => a[0] - b[0]);
+    const near = (this.w.fires ?? []).filter((f) => this.here(f)).map((f) => [Math.hypot(f.x - eye[0], f.y - eye[2]), f]).filter(([d]) => d < 45).sort((a, b) => a[0] - b[0]);
     for (const [, f] of near.slice(0, 2)) put([f.x, 0.7, f.y], (0.9 + 0.25 * Math.sin(this.time * 13 + f.x)) * Math.min(1, (f.dur - f.t) / 1.5));
     return {
       beam: [range, cos(cone / 2 + NIGHT.soft / 2), cos(Math.max(1, cone / 2 - NIGHT.soft / 2)), (this.w.home ? HOME.torch : 1) * dim],
@@ -901,7 +954,7 @@ export class View {
     this.bind(4, gl.TEXTURE_2D, scene.depth);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
-    this.use('final', { src: 3, depth: 4, zz: [-s * b, GUN_DEPTH + s - s * a], gunD: GUN_DEPTH, expo: this.expo * LOOK.exposure * (v.bright ?? 1), dead: p.dead && !v.cam ? 1 : 0 });
+    this.use('final', { src: 3, depth: 4, zz: [-s * b, GUN_DEPTH + s - s * a], gunD: GUN_DEPTH, expo: this.expo * LOOK.exposure * (v.bright ?? 1) * (v.shut ?? 1), nv: v.nvg ? 1 + this.time % 97 : 0, dead: p.dead && !v.cam ? 1 : 0 });
     gl.bindVertexArray(this.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -1012,7 +1065,8 @@ export class View {
   lying(v, eye) {
     const { w } = this;
     const out = [];
-    const near = (x, y) => Math.hypot(x - eye[0], y - eye[2]) < Math.min(v.far, 60);
+    const near = (x, y) => Math.hypot(x - eye[0], y - eye[2]) < Math.min(v.far, 60) && this.here({ x, y });
+    for (const o of visitors(w, this.time)) if (o.zone === this.zone && Math.hypot(o.x - eye[0], o.y - eye[2]) < v.far + 20) out.push({ list: o.list, sky: 1 });
     for (const g of w.throwables) {
       if (!near(g.x, g.y) || (!g.landed && g.t < 0.08)) continue; // 剛離手的時候還在畫面上的手裡
       const x = (g.px ?? g.x) + (g.x - (g.px ?? g.x)) * v.alpha;
@@ -1089,7 +1143,7 @@ export class View {
       const { state } = extractStatus(w, i);
       const col = state === 'open' ? [0.12, 0.62, 0.2] : state === 'soon' ? [0.6, 0.45, 0.08] : null;
       const d = Math.hypot(e.x - eye[0], e.y - eye[2]);
-      if (!col || d > v.far) return;
+      if (!col || d > v.far || !this.here(e)) return;
       const n = Math.max(24, Math.round(e.radius * 9));
       for (let k = 0; k < n; k++) {
         if (k % 3 === 2) continue; // 虛線
@@ -1192,7 +1246,7 @@ const sizeOf = (g) => {
   }
   return [lo, hi];
 };
-const key = (cx, cy) => (cy + 100) * 1000 + cx + 100;
+const key = (cx, cy, layer = 0) => (cy + 100) * 1000 + cx + 100 + layer * 1e6;
 function chunkDist(cx, cy, x, y) {
   const dx = Math.max(cx * CHUNK - x, 0, x - (cx + 1) * CHUNK);
   const dy = Math.max(cy * CHUNK - y, 0, y - (cy + 1) * CHUNK);

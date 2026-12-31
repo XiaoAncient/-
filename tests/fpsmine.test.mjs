@@ -34,7 +34,7 @@ const alone = (w, keep = () => false) => {
 };
 
 test('第一人稱礦場：地圖、箱子、敵人和原版同一局一模一樣，出生點和撤離點也是', () => {
-  assert.deepEqual(PLACES, ['forest', 'mine']);
+  assert.deepEqual(PLACES, ['forest', 'mine', 'city']);
   const [a, b] = [mine(), createRaid(7331, null, { map: 'mine', loadout: FREE_KIT })];
   assert.deepEqual(a.map.block, b.map.block);
   assert.deepEqual(a.containers.map((c) => c.items.filter((i) => i.id !== 'loot_gabenbox')), b.containers.map((c) => c.items));

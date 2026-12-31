@@ -1,6 +1,8 @@
 import { F, B } from '../../src/sim/tiles.js';
 import { ENEMIES } from '../../src/data/enemies.js';
 import { Minimap } from '../../src/render/minimap.js';
+import { outsidePos } from '../../src/sim/zones.js';
+import { MAIN_W } from './fcity.js';
 
 // 小地圖：畫法、箭頭、標記都是原版的，只換配色。顏色只留幾種，牆是黑色墨線，像手畫的地圖
 const TREES = [58, 74, 46];
@@ -25,6 +27,8 @@ const BLOCK = {
   [B.DEEP]: [52, 88, 108],
   [B.BARRIER]: [204, 176, 104], [B.BARRIER_DMG]: [204, 176, 104],
   [B.WRECK]: [160, 92, 62],
+  [B.ENTRANCE]: [224, 182, 76], [B.STAIRS]: [224, 182, 76], [B.MANHOLE]: [230, 226, 200], [B.MANHOLE_LOCKED]: [184, 84, 58],
+  [B.BREAKER]: [214, 74, 54], [B.BREAKER_ON]: [96, 200, 110],
 };
 // 有東西擋著、但清單沒寫的（箱子、家具）照地板畫
 export const tileColor = (map, i) => BLOCK[map.block[i]] ?? FLOOR[map.floor[i]] ?? INK;
@@ -55,7 +59,8 @@ const NAMES = {
 };
 const MINOR = new Set(['roadblock', 'house', 'cabin', 'shed']); // 礦場：小的、到處都有的不寫
 export function drawMap(canvas, world) {
-  const { map } = world;
+  const map = world.zoneGrid ? { ...world.map, w: MAIN_W, block: null } : world.map; // 市區只畫街上：右邊那一塊是大樓裡面
+  const out = (e) => (world.zoneGrid ? outsidePos(world, e.x, e.y) : e);
   const S = 4;
   canvas.width = map.w * S;
   canvas.height = map.h * S;
@@ -63,7 +68,7 @@ export function drawMap(canvas, world) {
   const base = Object.assign(document.createElement('canvas'), { width: map.w, height: map.h });
   const b = base.getContext('2d');
   const img = b.createImageData(map.w, map.h);
-  for (let i = 0; i < map.w * map.h; i++) img.data.set([...tileColor(map, i), 255], i * 4);
+  for (let i = 0; i < map.w * map.h; i++) img.data.set([...tileColor(world.map, (i % map.w) + Math.floor(i / map.w) * world.map.w), 255], i * 4);
   b.putImageData(img, 0, 0);
   g.imageSmoothingEnabled = false;
   g.drawImage(base, 0, 0, canvas.width, canvas.height);
@@ -81,7 +86,8 @@ export function drawMap(canvas, world) {
     g.strokeText(s, X, Y);
     g.fillText(s, X, Y);
   };
-  for (const e of world.mapDef.extracts) {
+  for (const q of world.mapDef.extracts) {
+    const e = { ...q, ...out(q) };
     g.beginPath();
     g.arc(e.x * S, e.y * S, Math.max(e.radius * S, 13), 0, Math.PI * 2);
     Object.assign(g, { fillStyle: '#7af098', strokeStyle: '#15140f', lineWidth: 5 });
@@ -89,10 +95,10 @@ export function drawMap(canvas, world) {
     g.stroke();
     text(`${e.id} ${e.name}`, e.x, e.y + (e.y > map.h - 14 ? -7.5 : 7.5), '#a8f5ba', 24, true);
   }
-  for (const boss of world.entities.filter((e) => e.kind === 'npc' && ENEMIES[e.type]?.boss)) text(`Boss ${ENEMIES[boss.type].name}`, boss.x, boss.y - 6, '#ff8a6a', 22, true);
+  for (const boss of world.entities.filter((e) => e.kind === 'npc' && ENEMIES[e.type]?.boss)) text(`Boss ${ENEMIES[boss.type].name}`, out(boss).x, out(boss).y - 6, '#ff8a6a', 22, true);
   for (const m of world.landmarks) text(m.name, m.x, m.y, '#bfe0ec', 20);
   const once = new Set(world.landmarks.map((m) => m.name)); // 地標和建築同名的寫一次就好
-  for (const h of [...world.buildings].sort((p, q) => q.w * q.h - p.w * p.h)) {
+  for (const h of world.buildings.filter((b) => !b.inside).sort((p, q) => q.w * q.h - p.w * p.h)) {
     const n = world.mapDef.id === 'forest' ? NAMES[h.name] : MINOR.has(h.name) ? '' : h.label;
     if (!n || once.has(n)) continue;
     once.add(n);

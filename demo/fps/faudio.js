@@ -5,10 +5,12 @@ import { ITEMS, WEAPONS } from '../../src/data/items.js';
 import { F, SOUNDPROOF } from '../../src/sim/tiles.js';
 import { lineClear } from '../../src/sim/visibility.js';
 import { playerHearMul } from '../../src/sim/noise.js';
+import { outsidePos, zoneOf } from '../../src/sim/zones.js';
 import { isNeedle } from '../../src/sim/stims.js';
 import { linesOf, lineText } from '../../src/data/voices.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { DRAW, RELOAD, SAY, STEP } from './fdata.js';
+import { DRAW, MOTOR, RELOAD, SAY, STEP } from './fdata.js';
+import { visitors } from './fcity.js';
 import { pressPlan } from './fhold.js';
 import { pressTime } from './fmodel.js';
 import { showBeats, showParts } from './fshow.js';
@@ -50,8 +52,8 @@ const INV_OPEN = {
 };
 
 // 敵人說的話：每一句一個檔。同一句字、不同的人說，用同一個檔（傭兵喊「發現目標！」和拾荒者一樣）
-const TALKERS = ['scav', 'merc', 'boss', 'sniper', 'foreman'];
-const ONE = { boss: 4, foreman: 2 }; // Boss 只有一個人，聲音固定
+const TALKERS = ['scav', 'merc', 'boss', 'sniper', 'foreman', 'elite', 'commander', 'sniperboss', 'director'];
+const ONE = { boss: 4, foreman: 2, commander: 1, sniperboss: 3, director: 4 }; // Boss 只有一個人，聲音固定
 const LINES = ['spot', 'hear', 'lost', 'search', 'calm', 'flank', 'reload', 'frag', 'flash', 'molotov', 'smoke', 'nade', 'hurt', 'die', 'blind', 'burn', 'kill'];
 export function voiceFile(id, kind, line, v) {
   const text = lineText(kind, line, v, false);
@@ -88,7 +90,27 @@ export const BEASTS = {
     alert: { f0: [500, 560], f1: 1.9, dur: [0.55, 0.65], v: 'a', v2: 'i', rat: 0, vib: 11, vibD: 0.07, br: 0.5, lp: 6500, vol: 0.35, fm: 1.2, harsh: 1.5 },
     death: { f0: [420, 480], f1: 0.3, dur: [0.9, 1.1], v: 'i', v2: 'u', rat: 10, ratD: 0.4, vib: 6, br: 0.6, lp: 6000, vol: 0.5, fm: 1.2 },
   },
+  // 市區：又尖又急（病患、盲獵者）、更尖（撲擊者）、濕濕的咕嚕咕嚕（潛伏者）
+  runner: {
+    idle: { f0: [150, 190], f1: 1.2, dur: [0.45, 0.6], v: 'a', v2: 'e', rat: 40, ratD: 0.7, vib: 8, br: 0.45, lp: 3200, vol: 0.34 },
+    alert: { f0: [260, 300], f1: 1.6, dur: [0.35, 0.45], v: 'e', v2: 'i', rat: 46, ratD: 0.5, vib: 9, br: 0.5, lp: 4000, vol: 0.36 },
+    death: { f0: [180, 210], f1: 0.5, dur: [0.5, 0.6], v: 'a', v2: 'u', rat: 30, ratD: 0.7, vib: 6, br: 0.4, lp: 2400, vol: 0.4 },
+  },
+  jumper: {
+    idle: { f0: [170, 210], f1: 1.15, dur: [0.35, 0.5], v: 'e', v2: 'i', rat: 44, ratD: 0.6, vib: 9, br: 0.55, lp: 3800, vol: 0.3, fm: 1.1 },
+    alert: { f0: [320, 380], f1: 1.5, dur: [0.4, 0.5], v: 'a', v2: 'i', rat: 0, vib: 10, vibD: 0.05, br: 0.45, lp: 5200, vol: 0.34, fm: 1.1, harsh: 1.3 },
+    death: { f0: [220, 250], f1: 0.45, dur: [0.45, 0.55], v: 'e', v2: 'u', rat: 30, ratD: 0.6, vib: 7, br: 0.5, lp: 3000, vol: 0.4, fm: 1.1 },
+  },
+  grabber: {
+    idle: { f0: [75, 95], f1: 0.95, dur: [1, 1.3], v: 'er', v2: 'u', rat: 34, ratD: 0.75, vib: 4, br: 0.6, lp: 1500, vol: 0.34, bubbles: 5 },
+    alert: { f0: [120, 140], f1: 1.35, dur: [0.5, 0.6], v: 'o', v2: 'a', rat: 36, ratD: 0.7, vib: 5, br: 0.6, lp: 2200, vol: 0.45, bubbles: 3 },
+    death: { f0: [90, 100], f1: 0.55, dur: [0.7, 0.9], v: 'er', v2: 'u', rat: 24, ratD: 0.8, vib: 4, br: 0.6, lp: 1300, vol: 0.4, bubbles: 6 },
+  },
 };
+// 市區的怪物用哪一組叫聲（和原版 src/audio.js 的 VOICE_OF 一樣）；院長會說話，不用叫的
+for (const [kind, set] of Object.entries({ patient: 'runner', mutant: 'bear', sewerhunter: 'runner', sewerpouncer: 'jumper', sewerlurker: 'grabber', sewerboss: 'bear', director: 'zombie' })) BEASTS[kind] = BEASTS[set];
+const SPEAKS = new Set(['director']); // 算在野獸裡，但是會說話
+const HEAVY = new Set(['bear', 'mutant', 'sewerboss']); // 腳步很重
 const HARD = new Set([F.WOOD, F.CONCRETE, F.PLANK, F.ASPHALT, F.GRAVEL, F.RAIL]); // 彈殼掉在上面會響
 
 export function soundFiles() {
@@ -296,6 +318,8 @@ export class Sfx {
       l.setPosition(p.x, p.eye, p.y);
       l.setOrientation(...f, 0, 1, 0);
     }
+    this.paused = !(dt > 0);
+    if (w.zoneGrid || this.motor) this.motors(w, now);
     // 旁邊有火在燒：劈啪聲
     if (dt > 0 && now > this.fireAt) {
       this.fireAt = now + rnd(0.04, 0.12);
@@ -337,6 +361,7 @@ export class Sfx {
       f.connect(g);
       return { node: f, g, delay: 0 };
     }
+    if (this.w.zoneGrid && zoneOf(this.w, at.x, at.y) !== zoneOf(this.w, this.me.x, this.me.y)) return null; // 大樓裡外、不同樓層：只聽得到從門口傳過來的
     const d = Math.hypot(at.x - this.me.x, at.y - this.me.y);
     const h = law(d, far, d > 1 && !lineClear(this.w.map, SOUNDPROOF, at.x, at.y, this.me.x, this.me.y));
     if (h.vol * vol < 0.004) return null;
@@ -563,7 +588,7 @@ export class Sfx {
   }
 
   say(e) {
-    if (e.beast) return e.line === 'hurt' ? this.beast(e.kind, 'idle', { x: e.x, y: e.y, z: 0.6 }, 22, 0.7) : undefined; // 野獸發現你、死掉的叫聲在別的事件
+    if (e.beast && !SPEAKS.has(e.kind)) return e.line === 'hurt' ? this.beast(e.kind, 'idle', { x: e.x, y: e.y, z: 0.6 }, 22, 0.7) : undefined; // 野獸發現你、死掉的叫聲在別的事件
     // 兩個人剛好同一種人聲、同一句話，前後腳喊出來會像回音：後面那個不出聲
     const name = voiceFile(e.id, e.kind, e.line, e.v);
     if (!name) return;
@@ -641,6 +666,20 @@ export class Sfx {
       g.gain.value = amp;
       throat.connect(bp).connect(g).connect(lp);
     });
+    // 喉嚨裡有水：一串小小的「啵」
+    for (let i = 0; i < (o.bubbles ?? 0); i++) {
+      const q = ctx.createOscillator();
+      const g = ctx.createGain();
+      const at = t + rnd(0.05, dur);
+      const f = rnd(180, 520);
+      q.frequency.setValueAtTime(f, at);
+      q.frequency.exponentialRampToValueAtTime(f * 1.6, at + 0.04);
+      g.gain.setValueAtTime(0.5, at);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
+      q.connect(g).connect(to);
+      q.start(at);
+      q.stop(at + 0.06);
+    }
     const air = ctx.createBufferSource();
     const bp = ctx.createBiquadFilter();
     const ag = ctx.createGain();
@@ -689,6 +728,7 @@ export class Sfx {
   mineEvent(e) {
     const { type } = e;
     if (type === 'dryfire') this.noise(0.03, 0.25, 3500);
+    else if (type === 'portal') this.pass(e.kind);
     else if (type === 'pickup' || type === 'equip' || type === 'moved') {
       this.noise(0.03, 0.12, 3200);
       this.file(`cloth_${this.take('cloth', 2)}`, { vol: 0.14, wet: 0.02 });
@@ -759,7 +799,7 @@ export class Sfx {
   }
 
   onEvent(e, w) {
-    if (!this.ctx) return;
+    if (!this.ctx || (e.echo && e.me)) return; // 自己的聲音傳到別的樓層：不用再聽一次
     this.w = w;
     const me = (this.me = this.seat ?? w.player);
     const at = e.x === undefined ? null : { x: e.x, y: e.y, z: e.z ?? 1 };
@@ -776,7 +816,7 @@ export class Sfx {
       this.noise(0.25, 0.7, 1200, { at, far: 30, rise: 0.003 });
     } else if (e.type === 'spot') {
       // 他發現你了：舉槍時衣服和背帶的聲音、打開保險，加上很低的一下（在你自己耳朵裡）
-      if (e.beast) this.beast(e.kind, e.kind === 'dog' ? 'bark' : 'alert', { ...at, z: 0.7 }, 60);
+      if (e.beast) SPEAKS.has(e.kind) || this.beast(e.kind, e.kind === 'dog' ? 'bark' : 'alert', { ...at, z: 0.7 }, 60);
       else {
         this.file(`cloth_${this.take('cloth', 2)}`, { at, far: 30, vol: 0.8 });
         if (WEAPONS[e.gun]) this.file(`m_${foeMech(e.gun)}_safe`, { at, far: 30, vol: 0.7, when: 0.12 });
@@ -811,7 +851,7 @@ export class Sfx {
     else if (e.type === 'kill') {
       this.talk.get(e.id) && this.fade(this.talk.get(e.id), 0.02);
       const o = { at: { ...at, z: 0.2 }, far: 40 };
-      if (e.beast) this.beast(e.kind, 'death', o.at, 45);
+      if (e.beast && !SPEAKS.has(e.kind)) this.beast(e.kind, 'death', o.at, 45);
       this.noise(0.18, 0.5, 420, { ...o, when: 0.65 }); // 倒在地上
       this.file(`cloth_${this.take('cloth', 2)}`, { ...o, vol: 0.7, when: 0.55 });
       if (e.gone?.length) {
@@ -874,7 +914,17 @@ export class Sfx {
       if (e.hit) this.noise(0.12, 0.6, 1800, { ...o, type: 'bandpass', q: 3, when: 0.03 });
     } else if (e.type === 'inject') this.noise(0.05, 0.4, 5000, { at, far: 16 });
     else if (e.type === 'noise') this.animal(e, w);
-    else if (e.type === 'extractOpen' && e.kind === 'train') for (const f of [620, 780]) this.tone(f, f * 0.97, 1.6, 0.12, { rise: 0.08, type: 'triangle', wet: 0.6 }); // 汽笛
+    else if (e.type === 'extractOpen' && e.kind === 'train') this.horn(w); // 汽笛
+    else if (e.type === 'powerOn') {
+      // 下水道來電：嗡嗡聲慢慢上來
+      if (!zoneOf(w, me.x, me.y) && !e.me) return;
+      this.tone(40, 120, 2.4, 0.16, { type: 'sawtooth', rise: 0.4, wet: 0.3, lp: 600 });
+      this.noise(2.4, 0.2, 500, { rise: 0.5, wet: 0.3 });
+    } else if (e.type === 'unlock') {
+      // 鑰匙轉開、拉開人孔蓋
+      this.file('m_ak_rel', { at, far: 20, vol: 0.4, rate: 0.7 });
+      this.scrape({ at: { ...at, z: 0.1 }, far: 30 }, 0.25);
+    } else if (e.type === 'heard') this.through(e, w);
     else if (e.type === 'win') this.tone(440, 880, 0.6, 0.12);
     else if (e.type === 'door') {
       this.noise(0.2, 0.25, 600, { at, far: 30 });
@@ -909,7 +959,7 @@ export class Sfx {
     }
     const at = { x: e.x, y: e.y, z: 0.05 };
     const o = { at, far: e.r, law: footfall, vol: STEP.other * loud ** 0.4 * this.steps }; // 地面的大小聲已經算在 r 裡
-    if (e.beast === 'bear') {
+    if (HEAVY.has(e.beast)) {
       // 很重：悶悶的一下，加上腳掌、爪子
       this.tone(58, 34, 0.16, o.vol * 0.9, { at, far: e.r * 1.4 });
       file(g, { ...o, rate: rate * rnd(0.6, 0.68) });
@@ -921,6 +971,12 @@ export class Sfx {
       // 四隻腳：前後兩下，很輕很快
       file(g, { ...o, vol: o.vol * 0.55, rate: rate * rnd(1.35, 1.5) });
       file(g, { ...o, vol: o.vol * 0.4, rate: rate * rnd(1.5, 1.7), when: rnd(0.1, 0.13) });
+      return;
+    }
+    if (e.beast?.startsWith('sewer')) {
+      // 下水道的怪物：光腳、爪子刮在水泥上
+      file(g, { ...o, vol: o.vol * 0.8, rate: rate * rnd(1.05, 1.15) });
+      this.noise(0.035, o.vol * 0.22, 4200, { at, far: e.r * 1.6, type: 'bandpass', q: 2.5, when: rnd(0.02, 0.05) });
       return;
     }
     const heavy = e.beast ? 0.86 : 0.94 + ((e.id * 5) % 9) / 100; // 每個人的腳步聲高低不太一樣
@@ -1057,11 +1113,101 @@ export class Sfx {
     else if (e.kind === 'groan') this.beast(ENEMIES[kind]?.beast ? kind : 'zombie', 'idle', at, 32);
     else if (e.kind === 'roar') {
       // 巨熊要衝過來了：很低、很長
-      this.beast('bear', 'alert', at, e.r ?? 34, 1.2);
+      this.beast(BEASTS[kind] ? kind : 'bear', 'alert', at, e.r ?? 34, 1.2);
       this.noise(0.7, 0.5, 900, { at, far: e.r ?? 34, rise: 0.05 });
-    } else if (e.kind === 'shriek') this.beast('mistman', 'alert', at, 90);
+    } else if (e.kind === 'shriek') this.beast(BEASTS[kind] ? kind : 'mistman', 'alert', at, 90);
+    else if (e.kind === 'breaker') {
+      // 電閘：拉的時候喀喀響，拉下來很重的一聲、接著電流的嗡嗡聲
+      const big = (e.r ?? 0) >= 40;
+      const o = { at: { ...at, z: 1.3 }, far: Math.max(20, e.r ?? 26) };
+      this.tone(big ? 130 : 280, big ? 55 : 210, big ? 0.3 : 0.07, big ? 0.7 : 0.35, { ...o, type: 'square' });
+      this.noise(big ? 0.35 : 0.08, big ? 0.9 : 0.45, 2400, o);
+      if (big) this.tone(48, 62, 2.6, 0.25, { ...o, type: 'sawtooth', when: 0.2, rise: 0.1 });
+    }
     else if (e.kind === 'generator') this.tone(58, 56, 1.9, 0.3, { at, far: 60, type: 'sawtooth' });
     else if (e.kind === 'search' && e.me) this.noise(0.15, 0.07, 1800, { rise: 0.02 });
+  }
+
+  // 從門口、樓梯、人孔傳過來的槍聲、爆炸：只剩悶悶的
+  through(e, w) {
+    if (!e.echo) return;
+    const at = { x: e.x, y: e.y, z: 1.4 };
+    const o = { at, far: Math.max(20, e.r * 1.6) };
+    if (e.kind === 'explosion') {
+      this.tone(64, 28, 1, 0.9, o);
+      this.noise(1.1, 0.8, 240, o);
+    } else if (e.kind === 'gun') {
+      if (e.r < 8) return;
+      const [g, rate] = REC[w.byId.get(e.id)?.gun?.id] ?? REC.rifle_ar; // 連線的時候不知道是誰開的
+      this.file(`far_${g}_${this.take(`foe${g}`, 2)}`, { ...o, vol: vol(g) * 0.7, rate: rate * 0.94 });
+    }
+  }
+  // 石頭、鐵蓋刮地板
+  scrape(o, when = 0, k = 1) {
+    this.noise(0.5, 0.5 * k, 1300, { ...o, type: 'bandpass', q: 1.8, to: 700, rise: 0.08, when });
+    this.tone(190, 150, 0.45, 0.12 * k, { ...o, type: 'sawtooth', rise: 0.08, when });
+    this.tone(120, 60, 0.18, 0.5 * k, { ...o, when: when + 0.5 });
+    this.noise(0.09, 0.45 * k, 2600, { ...o, when: when + 0.5 });
+  }
+  // 走大門、樓梯、人孔（畫面黑一下的時候）
+  pass(kind) {
+    if (kind === 'manhole') {
+      this.scrape({ wet: 0.2 }, 0, 0.5);
+      for (let i = 0; i < 3; i++) this.tone(420 - i * 40, 380 - i * 40, 0.09, 0.07, { type: 'triangle', when: 0.35 + i * 0.17, wet: 0.3 }); // 爬梯子
+      return;
+    }
+    if (kind !== 'door') for (let i = 0; i < 3; i++) this.file(`st_hard_${this.take('sthard', STEP.takes)}`, { vol: 0.24, wet: 0.2, when: i * 0.17, rate: rnd(0.93, 1.03) });
+  }
+  // 火車汽笛；市區是船的（低很多）。整張地圖都聽得到，在室內比較悶
+  horn(w) {
+    const boat = w.mapDef?.id === 'city';
+    const deep = zoneOf(w, this.me.x, this.me.y) > 0;
+    for (const f of boat ? [147, 185] : [620, 780]) this.tone(f, f * 0.97, boat ? 2.6 : 1.6, (boat ? 0.2 : 0.12) * (deep ? 0.5 : 1), { rise: 0.08, type: boat ? 'sawtooth' : 'triangle', wet: 0.6, lp: deep ? 260 : boat ? 700 : undefined });
+  }
+  // 直升機、船的引擎：一直響，開過來越來越大聲
+  motors(w, now) {
+    if (now < (this.motorAt ?? 0)) return;
+    this.motorAt = now + 0.1;
+    const seen = w.mapDef?.id === 'city' && !w.safehouse ? visitors(w, w.time) : [];
+    const zone = zoneOf(w, this.me.x, this.me.y);
+    const me = outsidePos(w, this.me.x, this.me.y);
+    for (const [name, rate, freq] of [['heli', 11, 420], ['boat', 7, 170]]) {
+      const v = seen.find((q) => Boolean(q.heli) === (name === 'heli'));
+      if (!v && !this.motor?.[name]) continue;
+      const m = ((this.motor ??= {})[name] ??= this.engine(rate, freq));
+      const from = v && v.zone !== zone ? outsidePos(w, v.x, v.y) : v;
+      const d = !v ? 999 : v.zone === zone ? Math.hypot(v.x - me.x, v.y - me.y, v.z ?? 0) : Math.hypot(from.x - me.x, from.y - me.y) + 25;
+      const loud = MOTOR[name] * Math.max(0, 1 - d / MOTOR.far) ** 1.6 * (v && v.zone !== zone && zone ? 0.35 : 1);
+      m.g.gain.setTargetAtTime(this.paused ? 0 : loud, now, 0.15);
+      m.f.frequency.setTargetAtTime(v && v.zone === zone ? freq * 3 : freq, now, 0.2);
+      if (v) for (const [k, q] of [['positionX', from.x], ['positionY', v.zone === zone ? (v.z ?? 1) : 12], ['positionZ', from.y]]) m.pan[k].setTargetAtTime(q, now, 0.05);
+    }
+  }
+  engine(rate, freq) {
+    const { ctx } = this;
+    const src = ctx.createBufferSource();
+    const f = ctx.createBiquadFilter();
+    const chop = ctx.createGain();
+    const lfo = ctx.createOscillator();
+    const deep = ctx.createGain();
+    const g = ctx.createGain();
+    const pan = ctx.createPanner();
+    src.buffer = this.white;
+    src.loop = true;
+    f.type = 'lowpass';
+    f.frequency.value = freq;
+    chop.gain.value = 0.55;
+    lfo.type = 'sawtooth';
+    lfo.frequency.value = rate;
+    deep.gain.value = 0.45;
+    g.gain.value = 0;
+    pan.panningModel = 'HRTF';
+    pan.rolloffFactor = 0;
+    lfo.connect(deep).connect(chop.gain);
+    src.connect(f).connect(chop).connect(g).connect(pan).connect(this.world);
+    src.start();
+    lfo.start();
+    return { g, f, pan };
   }
 
   // 爆炸：很尖的一下、低低的「轟」、碎片落地，遠的只剩悶悶的

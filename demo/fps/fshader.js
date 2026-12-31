@@ -63,7 +63,7 @@ float seam(sampler2DArray t,vec3 u){ float w=max(length(dFdx(u.xy)),length(dFdy(
 const VS = `
 layout(location=0) in vec3 pos; layout(location=1) in vec4 nw; layout(location=2) in vec2 uv; layout(location=3) in vec4 col; layout(location=4) in float layer;
 layout(location=5) in vec4 ip; layout(location=6) in vec4 is;
-uniform mat4 vp; uniform mat4 model; uniform float time; uniform vec3 eyeV; uniform float fade;
+uniform mat4 vp; uniform mat4 model; uniform float time; uniform vec3 eyeV; uniform float fade; uniform vec4 clip;
 out vec3 vP; out vec3 vN; out vec2 vUv; out vec4 vCol; flat out int vL; flat out int vGem; out vec3 vO;
 void main(){
   vO=pos; vec3 p=pos*is.xyx; float c=cos(ip.w),s=sin(ip.w);
@@ -78,7 +78,7 @@ void main(){
   if(nw.w>0.0){ float g=0.6+0.4*sin(time*0.7+p.x*0.05+p.z*0.04);
     p.xz+=nw.w*g*vec2(sin(time*1.7+p.x*0.6+p.y*0.4),cos(time*1.3+p.z*0.7+p.y*0.3))*0.09+nw.w*vec2(sin(time*4.1+p.x*5.0),cos(time*3.7+p.z*5.0))*0.018; }
   vec4 w=model*vec4(p,1.0); vP=w.xyz; vN=mat3(model)*n; vUv=uv; vCol=vec4(col.rgb*(255.0/128.0)*is.z,col.a*is.w); vL=int(layer+0.5); vGem=vL>>6; vL&=63;
-  gl_Position=vp*w; }`;
+  gl_Position=vp*w; if(w.x<clip.x||w.z<clip.y||w.x>clip.z||w.z>clip.w) gl_Position=vec4(2.0,2.0,2.0,1.0); }`; // clip：市區的大樓室內一層一層排在一起，只畫自己那一層
 
 // 畫到場景的 alpha 是給墨線看的：1 一般的東西、0.5 樹葉、越接近 0 前面的煙越濃（線要被煙蓋掉）
 const FS = `
@@ -114,10 +114,10 @@ void main(){
 // 地面：草地、泥土、落葉、碎石、柏油照「哪一格是什麼」，一塊一塊的顏色，邊界用雜訊打散；泥地有水窪，河是水
 const GROUND = `
 in vec3 vP; in vec4 vCol;
-uniform sampler2DArray tex; uniform sampler2D floorT; uniform vec2 mapSize;
+uniform sampler2DArray tex; uniform sampler2D floorT; uniform vec2 mapSize; uniform vec2 shift; // shift：從屋頂看下去的街道，搬到哪裡去了
 layout(location=0) out vec4 o;
 void main(){
-  gP=vP; vec2 p=vP.xz; vec4 n1=texture(noise,p*0.021),n2=texture(noise,p*0.13);
+  gP=vP; vec2 p=vP.xz-shift; vec4 n1=texture(noise,p*0.021),n2=texture(noise,p*0.13);
   vec2 q=clamp(p+(n2.xy-0.5)*1.5+(n1.xy-0.5),vec2(0.0),mapSize)-0.5; vec2 f=fract(q); ivec2 i=ivec2(floor(q)); ivec2 mx=ivec2(mapSize)-1;
   float w[6]; for(int k=0;k<6;k++) w[k]=0.0; float woods=0.0,damp=0.0;
   for(int k=0;k<4;k++){ ivec2 d=ivec2(k&1,k>>1); vec4 t=texelFetch(floorT,clamp(i+d,ivec2(0),mx),0); float a=(d.x==1?f.x:1.0-f.x)*(d.y==1?f.y:1.0-f.y); w[int(t.r*255.0+0.5)]+=a; woods+=t.g*a; damp+=t.b*a; }
@@ -167,7 +167,7 @@ void main(){ gP=vP; vec2 q=vUv*2.0-1.0; float r=length(q); int k=int(vK+0.5);
   float a=cut(r,0.85)*vCol.a; o=vec4(vCol.rgb*(SKYUP+MOON+LAMP*lamp(vP)*1.1+glow(vec3(0,1,0),0.7))*a,a); }`; // 碎屑、血滴
 
 // 最後一步：描線、調亮度。平的面「1/距離」在畫面上是直線，彎折、前後才會有差，那裡就是線
-const FINAL = `in vec2 vQ; uniform sampler2D src; uniform sampler2D depth; uniform vec2 tanF; uniform vec2 zz; uniform float expo; uniform float dead; uniform float gunD; layout(location=0) out vec4 o;
+const FINAL = `in vec2 vQ; uniform sampler2D src; uniform sampler2D depth; uniform vec2 tanF; uniform vec2 zz; uniform float expo; uniform float dead; uniform float nv; uniform float gunD; layout(location=0) out vec4 o;
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 float at(ivec2 p,ivec2 S){ float d=texelFetch(depth,clamp(p,ivec2(0),S-1),0).r; return d<gunD?(1.0-d/gunD*(1.0-0.012/8.0))/0.012:(zz.y-d)/zz.x; }
 void main(){ ivec2 S=textureSize(depth,0); ivec2 p=ivec2(gl_FragCoord.xy); vec4 s=texelFetch(src,p,0); bool gun=texelFetch(depth,p,0).r<gunD; float m=at(p,S); float z=1.0/max(m,1e-5);
@@ -176,6 +176,10 @@ void main(){ ivec2 S=textureSize(depth,0); ivec2 p=ivec2(gl_FragCoord.xy); vec4 
   float solid=smoothstep(0.5,1.0,s.a); vec2 lim=mix(vec2(${INK.leaf.map(n2).join(',')}),vec2(${INK.edge.map(n2).join(',')}),solid);
   float ink=smoothstep(lim.x,lim.y,k)*(gun?1.0:1.0-smoothstep(${n2(INK.far[0])},${n2(INK.far[1])},z)*${n2(INK.far[2])})*min(1.0,s.a*2.0);
   vec3 c=aces(s.rgb*expo)*(1.0-ink*0.93); c=pow(c,vec3(1.0/2.2)); c+=(texelFetch(noise,p&255,0).a-0.5)*0.006; // 一點點雜訊，暗的地方才不會一圈一圈
+  if(nv>0.5){ // 夜視儀：綠色的，一條一條的掃描線、一點雪花，邊邊暗
+    float g=pow(dot(c,vec3(0.34,0.52,0.14)),0.82)*1.12+0.035+(texelFetch(noise,(p/n+ivec2(int(nv*7.0),int(nv*13.0)))&255,0).a-0.5)*0.07;
+    float r=length((vQ-0.5)*vec2(float(S.x)/float(S.y),1.0)); g*=(p.y/n)%3==0?0.86:1.0; g*=1.0-smoothstep(0.55,0.95,r)*0.75;
+    c=vec3(0.30,1.0,0.36)*g; }
   o=vec4(mix(c,vec3(dot(c,vec3(0.33)))*0.6,dead*0.7),1.0); }`;
 
 export const SHADERS = {

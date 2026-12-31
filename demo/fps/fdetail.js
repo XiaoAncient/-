@@ -533,11 +533,12 @@ export function headDetail(face, hat, o) {
     return;
   }
   if (dead || o.poor) return;
-  if (o.head !== 'boonie' && o.head !== 'hard') {
+  if (!['boonie', 'hard', 'beret'].includes(o.head)) {
     // 面罩：布的皺摺、鼻樑的縫線
     face.set('cloth', mul(o.hat, 0.55));
     for (const [y, a, z] of [[-0.05, 0.05, 0.116], [-0.075, 0.056, 0.112], [-0.1, 0.044, 0.1]]) face.loft([-1, -0.4, 0.4, 1].map((t) => ring(0, 0, 0, 0.0016, 0.003, 2, 6).map(([u, w]) => [t * a, y + u - t * t * 0.008, z - t * t * a * 0.55 + w])));
   }
+  if (o.makeHat) return;
   if (o.head === 'helmet') {
     // 下巴帶、螺絲、魔鬼氈、綁在帽子上的帶子、夜視鏡座
     hat.set('cloth', [0.16, 0.15, 0.13]);
@@ -583,7 +584,7 @@ export function headDetail(face, hat, o) {
 
 export function limbDetail(b, o) {
   const { thigh, shin, upper, lower } = b;
-  if (o.robe) return;
+  if (o.robe || o.hem) return;
   const pants = o.pants;
   if (!o.bare && !o.torn) {
     // 褲子：側邊的車線、大口袋和蓋子、綁腿的帶子
@@ -598,7 +599,7 @@ export function limbDetail(b, o) {
       thigh.box(0.02, -0.135, 0.088, 0.046, -0.108, 0.106, 0.003);
     }
   }
-  if (!o.bare) {
+  if (!o.bare && !o.barefoot) {
     // 護膝的帶子、靴子的鞋帶、靴筒的邊、鞋底的紋
     if (o.vest) {
       shin.set('cloth', [0.13, 0.13, 0.12]);

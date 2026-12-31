@@ -1,10 +1,11 @@
 // 背景音（風、樹葉、蟲、烏鴉、遠處的吱嘎）、配樂、自己的心跳。數字照原版 src/audio.js，大小聲調成第一人稱的
 import { AMBIENT, LOW } from './fdata.js';
 import { inCave } from './fmine.js';
+import { zoneOf } from '../../src/sim/zones.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 // 配樂和原版同一首（assets/music/，都是 CC0），轉成 mp3 放在 assets/fps-audio/shared/：網頁版別的格式外面的人會打不開
-const TRACKS = { title: 'title', safe: 'safehouse', forest: 'forest', mine: 'mine', combat: 'combat' };
+const TRACKS = { title: 'title', safe: 'safehouse', forest: 'forest', mine: 'mine', city: 'city', combat: 'combat' };
 export const musicFiles = () => Object.values(TRACKS).map((n) => `${n}.mp3`);
 
 // 現在該放哪一首。on：正在玩（不是在開始、結算的畫面）
@@ -12,8 +13,14 @@ export const trackOf = ({ on, home, combat, map = 'forest' }) => (!on ? 'title' 
 // 現在這個地方，每一種背景音多大聲
 export function sceneOf(w, inside) {
   if (w.safehouse) return AMBIENT.scene.home;
+  if (w.mapDef?.id === 'city') return AMBIENT.city[underground(w) ?? (inside ? 'indoor' : 'out')];
   if (w.mapDef?.id !== 'mine') return AMBIENT.scene[inside ? 'indoor' : 'woods'];
   return AMBIENT.mine[!inside ? 'out' : inCave(w, w.player.x, w.player.y) ? 'cave' : 'indoor'];
+}
+// 在市區的地下：'sewer'、'subway'，不在是 null
+export function underground(w) {
+  const b = w.zones?.[zoneOf(w, w.player.x, w.player.y) - 1]?.building;
+  return b === 'sewer' || b === 'subway' ? b : null;
 }
 // 這件事算不算在交戰（和原版一樣）：附近有人開槍，或你打到人、被人打到
 export function isFight(e, w) {
@@ -58,6 +65,9 @@ export class Ambience {
     this.creakT = rnd(...AMBIENT.creak.first);
     this.dripT = rnd(...AMBIENT.drip.first);
     this.settleT = rnd(...AMBIENT.settle.first);
+    this.sirenT = rnd(...AMBIENT.siren.first);
+    this.howlT = rnd(...AMBIENT.howl.first);
+    this.clankT = rnd(...AMBIENT.clank.first);
     this.tunes = {}; // 解好的配樂
     this.want = '';
     this.now = null; // 正在放的 { name, src, g }
@@ -121,7 +131,15 @@ export class Ambience {
     const mix = !on || !(dt > 0) ? {} : sceneOf(w, inside);
     for (const [k, l] of Object.entries(this.layers)) l.g.gain.setTargetAtTime(mix[k] ?? 0, now, 0.4);
     if (!on || !(dt > 0)) return;
-    if (w.mapDef?.id === 'mine' && !w.safehouse) {
+    const map = w.safehouse ? 'home' : w.mapDef?.id ?? 'forest';
+    const deep = map === 'city' ? underground(w) : null;
+    if (map === 'city' && !deep) {
+      // 遠處的警笛、狗叫、鐵撞到鐵（和原版一樣），在室內小聲一點
+      for (const [k, f] of [['siren', 'siren'], ['howl', 'farBark'], ['clank', 'farClank']]) if ((this[`${k}T`] -= dt) <= 0) {
+        this[`${k}T`] = rnd(...AMBIENT[k].every);
+        this[f](inside ? 0.4 : 1);
+      }
+    } else if (map === 'mine' || deep) {
       if ((this.dripT -= dt) <= 0) {
         this.dripT = rnd(...AMBIENT.drip.every);
         this.drip();
@@ -134,7 +152,7 @@ export class Ambience {
       this.creakT = rnd(...(w.safehouse ? AMBIENT.creak.home : AMBIENT.creak.every));
       this.creak();
     }
-    if (!w.safehouse && w.mapDef?.id !== 'mine' && (this.crowT -= dt) <= 0) {
+    if (map === 'forest' && (this.crowT -= dt) <= 0) {
       this.crowT = rnd(...AMBIENT.crow.every);
       if (!inside) this.crow();
     }
@@ -164,6 +182,39 @@ export class Ambience {
   crow() {
     const pan = rnd(-0.9, 0.9);
     for (let i = 0, n = Math.random() < 0.5 ? 2 : 3; i < n; i++) this.far({ f0: [480, 560], f1: 0.8, dur: [0.22, 0.22], v: 'a', v2: 'er', rat: 60, ratD: 0.6, br: 0.6, lp: 3500, vol: 0.12, fm: 1.3 }, i * 0.38, pan);
+  }
+  // 一直同一個方向的幾個音。list：[樣子, 起音, 終音, 幾秒後, 多久, 多大聲]
+  notes(list, top) {
+    const { ctx } = this.sfx;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = top;
+    f.connect(this.side());
+    for (const [type, f0, f1, when, dur, vol] of list) {
+      const t = ctx.currentTime + when;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.linearRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + Math.min(0.15, dur * 0.1));
+      g.gain.setValueAtTime(vol, t + dur * 0.4);
+      g.gain.exponentialRampToValueAtTime(0.0003, t + dur);
+      o.connect(g).connect(f);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    }
+  }
+  siren(k) {
+    this.notes([0, 1].flatMap((i) => [['sine', 620, 920, i * 3.6, 1.9, 0.07 * k], ['sine', 920, 620, i * 3.6 + 1.8, 1.9, 0.07 * k]]), 1500);
+  }
+  farClank(k) {
+    this.notes([[220, 0], [330, 0.02], [470, 0.04]].map(([f, at]) => ['triangle', f, f * 0.98, at, 1.2, 0.06 * k]), 2000);
+  }
+  farBark(k) {
+    const pan = rnd(-0.9, 0.9);
+    for (const at of [0, 0.25, 0.9]) this.far({ f0: [380, 440], f1: 0.8, dur: [0.12, 0.12], v: 'a', v2: 'o', rat: 0, vib: 0, br: 0.4, lp: 1800, vol: 0.12 * k, fm: 1.4 }, at, pan);
   }
   // 滴水、石頭掉下來的聲音（和原版一樣，不知道在哪裡）
   side() {

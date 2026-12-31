@@ -41,6 +41,10 @@ export const SOLIDS = {
   [B.WRECK]: box(1.88),
   [B.RELOADER]: { parts: TABLE(0.6, 0.92) },
   [B.CAVE]: box(WALL_H),
+  // 市區：大樓的外殼、樓層之間的空白、大門（外面看是整棟那麼高）；樓梯照原版不擋子彈、視線
+  [B.ROOF]: box(20), [B.VOID]: box(20), [B.ENTRANCE]: box(20),
+  [B.STAIRS]: box(2, false, false),
+  [B.BREAKER]: box(1.8, true, true, [0.08, 0.08, 0.92, 0.92]), [B.BREAKER_ON]: box(1.8, true, true, [0.08, 0.08, 0.92, 0.92]),
   // 安全屋
   [B.STASHBOX]: box(0.7, true, true, [0, 0.07, 1, 0.93]),
   [B.COUNTER]: { parts: [[0, 0.98, true, true, [0, 0.16, 1, 0.87]], [0.98, 1.05, true, true, [0, 0.06, 1, 0.96]]] },
@@ -67,12 +71,25 @@ export const BODY = {
 export const SHAPES = {
   dog: { four: true, head: [0.52, 0.62], headR: 0.15, half: 0.36, r: 0.19, z: 0.46, eye: 0.62 },
   bear: { four: true, head: [0.98, 1.02], headR: 0.25, half: 0.5, r: 0.47, z: 0.76, eye: 1.05, tuck: [1.85, 0.9, 0.24] },
-  zombie: { scale: 1 },
-  mistman: { scale: 1.32 },
+  // hunch：駝著背，頭的中心在前面幾公尺、多高 [平常, 發現你, 跑起來]（照 fbody.js 的 claw 畫出來的位置量的）
+  zombie: { scale: 1, hunch: [[0.16, 1.6], [0.26, 1.58], [0.31, 1.49]] },
+  mistman: { scale: 1.32, hunch: [[0.3, 2.09], [0.43, 2.05], [0.5, 1.92]] },
+  // 市區：院長、病患、下水道的怪物是人的樣子；隧道變異體、汙水巨獸和巨熊同一副骨架（size：放大幾倍）
+  director: { scale: 1.04, hunch: [[0.17, 1.66], [0.32, 1.63], [0.38, 1.52]] },
+  patient: { scale: 0.97, hunch: [[0.23, 1.54], [0.32, 1.51], [0.36, 1.42]] },
+  sewerhunter: { scale: 0.96, hunch: [[0.33, 1.49], [0.52, 1.3], [0.55, 1.21]], tuck: [1.15, 0.3, 0] },
+  sewerpouncer: { scale: 1, hunch: [[0.42, 1.43], [0.55, 1.22], [0.6, 1.12]], coil: [0.6, 0.6], tuck: [1.2, 0.36, 0] },
+  sewerlurker: { scale: 1.12, hunch: [[0.11, 1.81], [0.35, 1.76], [0.4, 1.65]] },
+  mutant: null,
+  sewerboss: null,
 };
 
+const bigger = (S, k) => ({ four: true, size: k, head: S.head.map((v) => v * k), headR: S.headR * k, half: S.half * k, r: S.r * k, z: S.z * k, eye: S.eye * k, tuck: S.tuck.map((v) => v * k) });
+SHAPES.mutant = bigger(SHAPES.bear, 1);
+SHAPES.sewerboss = bigger(SHAPES.bear, 1.12);
+
 // 做好的地圖（src/data/maps.js 的 id），照這個順序給人選
-export const PLACES = ['forest', 'mine'];
+export const PLACES = ['forest', 'mine', 'city'];
 
 export const SHOVE = 9; // 被撞飛的時候畫面滑過去多快
 
@@ -299,8 +316,8 @@ export const LAMP_OFF = { range: 6, light: 0.24, seen: 0.6 };
 // peek：剛好看不到你的時候，從樹、牆旁邊探頭的機會；露出來 out 秒、縮回去 hide 秒，探 times 次，過 cd 秒才會再來
 // snipe：狙擊手在狙擊點趴著；前面沒有箱子擋著（看得到 clear 公尺外）才趴
 export const FOE_POSE = {
-  lie: { merc: 0.4, boss: 0.25, foreman: 0.25 }, far: 13.5, near: 12, lost: 1.2, cd: [5, 9],
-  peek: { scav: 0.2, merc: 0.7, boss: 0.7, foreman: 0.7 }, out: [1.2, 2.2], hide: [0.5, 0.9], times: [1, 2], close: 4, speed: 1.6,
+  lie: { merc: 0.4, elite: 0.4, boss: 0.25, foreman: 0.25, commander: 0.25 }, far: 13.5, near: 12, lost: 1.2, cd: [5, 9],
+  peek: { scav: 0.2, merc: 0.7, elite: 0.7, boss: 0.7, foreman: 0.7, commander: 0.7 }, out: [1.2, 2.2], hide: [0.5, 0.9], times: [1, 2], close: 4, speed: 1.6,
   snipe: { clear: 14, open: 0.65, up: 0.95 }, // open：掃視的方向有幾成看得到才趴、up：要離開狙擊點之前幾秒先爬起來
 };
 
@@ -330,6 +347,15 @@ export const AMBIENT = {
     indoor: { drips: 0.45, deep: 0.25, rumble: 0.3, gust: 0.054 },
     cave: { drips: 0.6, deep: 0.35, rumble: 0.4, gust: 0 },
   },
+  city: { // 市區：街上、室內、捷運隧道、城市下水道
+    out: { wind: 0.4, rumble: 0.2 },
+    indoor: { wind: 0.1, rumble: 0.12, room: 0.08 },
+    subway: { rumble: 0.4, deep: 0.22, drips: 0.12 },
+    sewer: { drips: 0.6, deep: 0.35, rumble: 0.3 },
+  },
+  siren: { first: [10, 30], every: [40, 80] },
+  howl: { first: [15, 30], every: [25, 50] },
+  clank: { first: [10, 40], every: [30, 60] },
   drip: { first: [2, 2], every: [1.5, 5] },
   settle: { first: [10, 30], every: [25, 55] },
   crow: { first: [8, 20], every: [20, 45] },
@@ -337,6 +363,10 @@ export const AMBIENT = {
 };
 // 生命剩幾成會聽到心跳、低於幾成跳出警告
 export const LOW = { beat: 0.3, half: 0.5, quarter: 0.25 };
+
+// 市區的船、直升機：提早幾秒開過來
+export const VISIT = { boat: 26, heli: 14 };
+export const MOTOR = { heli: 0.9, boat: 0.5, far: 95 }; // 引擎多大聲、幾公尺外聽不到
 
 // 標記（滑鼠中鍵）：最遠標到哪裡、按住幾秒跳出選單、滑鼠移多少才算選
 export const PING_UI = { far: 60, hold: 0.22, dead: 24, max: 3 };
@@ -347,7 +377,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 5, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 6, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

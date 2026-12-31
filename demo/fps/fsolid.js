@@ -5,6 +5,7 @@ import { B, SOLID, isStructure } from '../../src/sim/tiles.js';
 import { hash2 } from '../../src/sim/rng.js';
 import { isBarrier } from '../../src/sim/cover.js';
 import { BELT, TABLETOP, beltEnds, isBelt, machineParts, wreckKind } from './fmine.js';
+import { PARAPET, containerParts, furniture, furnitureParts, inPipe, isContainer, onRoof } from './fcity.js';
 
 const TURN = Math.PI / 2;
 const oob = (map, x, y) => x < 0 || y < 0 || x >= map.w || y >= map.h;
@@ -51,7 +52,7 @@ export function wreckAt(map, x, y) {
   let H = 1;
   while (on(x + W, y)) W++;
   while (on(x, y + H)) H++;
-  return { x, y, W, H, ew: W >= H, flip: hash2(x, y, 46) < 0.5, kind: wreckKind(map, x, y, W, H) };
+  return { x, y, W, H, ew: W >= H, flip: hash2(x, y, 46) < 0.5, kind: isContainer(map, W, H) ? 'container' : wreckKind(map, x, y, W, H) };
 }
 // 廂型車的側面（t：車尾 0～車頭 1）：車身、車頂到哪裡、離地多高
 export const VAN = { gap: 0.32, belt: 1.12, top: 1.88, nose: 0.9, edge: 0.06, end: 0.03 };
@@ -109,11 +110,14 @@ function build(map, x, y, id) {
     const [L, R] = beltEnds(map, x, y);
     return [rect(x, y, 0, BELT.top, [L ? 0 : 0.06, BELT.edge, R ? 1 : 0.94, 1 - BELT.edge], false, false)];
   }
+  if (id === B.WALL && onRoof(map, x, y)) return [{ z0: 0, z1: PARAPET, bullet: true, sight: true }]; // 大樓屋頂的矮牆
+  if (id === B.COUNTER && map.sites?.city) return furnitureParts(furniture(map, x, y)).map((p) => rect(x, y, p.z0, p.z1, p.q, p.bullet, p.sight));
   if (id === B.COUNTER && !map.home) {
     // 食堂的桌子（安全屋的是商人的櫃台）
     const [z0, z1] = TABLETOP;
     return [rect(x, y, z0, z1, [0, 0.06, 1, 0.94]), rect(x, y, 0, z0, [0.08, 0.1, 0.92, 0.9], false, false)];
   }
+  if (id === B.FENCE && inPipe(map, x, y)) return [rect(x, y, 0, 2.8, [0.4, 0.4, 0.6, 0.6], false, false), rect(x, y, 0, 2.8, fenceLinks(map, x, y).U || fenceLinks(map, x, y).D ? [0.45, 0, 0.55, 1] : [0, 0.45, 1, 0.55], false, false)];
   if (id === B.FENCE) {
     // 木條和柱子。照原版：子彈、視線都過得去，只擋走路
     const { L, R, U, D } = fenceLinks(map, x, y);
@@ -124,6 +128,7 @@ function build(map, x, y, id) {
   }
   if (id === B.WRECK) {
     const c = wreckAt(map, x, y);
+    if (c.kind === 'container') return containerParts(c).map((p) => ({ bullet: true, sight: true, ...p }));
     if (c.kind !== 'van') return machineParts(c).map((p) => ({ bullet: true, sight: true, ...p }));
     const len = c.ew ? c.W : c.H;
     const wid = c.ew ? c.H : c.W;
@@ -187,7 +192,7 @@ const out2 = (e, x0, y0, x1, y1, r) => {
   else e.y = y1 + r;
 };
 // 牆、窗、門、深水：整格都擋（和原版一樣）
-const WHOLE = (id) => !SOLIDS[id] || isStructure(id) || id === B.CAVE || id === B.BOARD || id === B.EXIT;
+const WHOLE = (id) => !SOLIDS[id] || isStructure(id) || id === B.CAVE || id === B.BOARD || id === B.EXIT || id === B.ROOF || id === B.VOID;
 
 // 把 e 從這一格的東西裡推出來。整格都擋的回傳 true（交給原版的算法）
 export function pushOut(w, e, tx, ty, r) {
