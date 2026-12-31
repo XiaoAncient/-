@@ -25,7 +25,9 @@ import { Watch } from './fwatch.js';
 import { Ripples } from './fripple.js';
 import { Marks, Numbers, choiceOf, pointAt } from './fmarks.js';
 import { FpsGuide } from './fguide.js';
+import { aidReady } from '../../src/sim/trader.js';
 import { Spot } from './fspot.js';
+import { Tips } from './ftips.js';
 import { Hud, clock } from './fhud.js';
 import { Bag } from './fbag.js';
 import { pic } from './ficons.js';
@@ -53,7 +55,7 @@ const HOME_SHOT = AUTO && q.has('home');
 
 const tune = { ...TUNE };
 let quality = 'high';
-const guided = { guide: true, guideSafe: false, guideRaid: false, guideSafeSteps: '', guideRaidSteps: '' }; // 新手指引做到哪裡（要不要顯示看 tune.guide）
+const guided = { guide: true, guideSafe: false, guideRaid: false, guideSafeSteps: '', guideRaidSteps: '', guideTips: '' }; // 新手指引做到哪裡（要不要顯示看 tune.guide）
 let dummy = 0; // 靶場的假人穿幾級防彈衣
 let place = PLACES[0]; // 要去哪一張地圖
 let quickbar = cleanQuickbar(null); // 快捷欄 4～8
@@ -65,7 +67,7 @@ try {
   if (PLACES.includes(s.place)) place = s.place;
   if (Number.isInteger(s.dummy) && s.dummy >= 0 && s.dummy <= 6) dummy = s.dummy;
   for (const k of ['guideSafe', 'guideRaid']) if (typeof s[k] === 'boolean') guided[k] = s[k];
-  for (const k of ['guideSafeSteps', 'guideRaidSteps']) if (/^[01]{0,12}$/.test(s[k] ?? '')) guided[k] = s[k] ?? '';
+  for (const k of ['guideSafeSteps', 'guideRaidSteps', 'guideTips']) if (/^[01]{0,12}$/.test(s[k] ?? '')) guided[k] = s[k] ?? '';
   for (const k of Object.keys(TUNE)) if (Number.isFinite(s[k])) tune[k] = Math.max(TUNE_INFO[k][0], Math.min(TUNE_INFO[k][1], s[k]));
 } catch {
   // 讀不到就用預設
@@ -94,6 +96,7 @@ const marks = new Marks($('pings'), $('wheel')); // 滑鼠中鍵的標記
 const numbers = new Numbers($('numbers')); // 傷害數字
 const guide = new FpsGuide($('guide'), guided, () => save());
 const spot = new Spot($('spot')); // 把這一步要看的地方圈起來
+const tips = new Tips($('tip'), guided, () => save()); // 在地圖裡第一次遇到狀況：教該按什麼
 const hud = new Hud();
 const inv = new Bag($('inv')); // 背包、搜刮：規則和原版同一套，樣子是自己的
 inv.say = (text) => hud.say(text, '', 1.6);
@@ -672,6 +675,7 @@ for (const id of PLACES) {
 function askDeploy() {
   syncProfile(w, profile);
   $('gear').textContent = gearText(profile);
+  $('noaid').hidden = !aidReady(profile) || w.player.weapons.some(Boolean); // 沒有槍又還沒領補給
   showPlace();
   keep(); // 情報桌說的那一局先存起來，重新整理也不會變
   $('deploy').hidden = false;
@@ -1142,9 +1146,11 @@ function frame(now) {
   guide.update(playing ? dt : 0, {
     context: ended || w.test ? null : w.safehouse ? 'safe' : 'raid', visible: playing && !uiOpen && !p.dead && !AUTO,
     lootingStash: Boolean(w.safehouse && w.stash && p.looting === w.stash.id), lootingAny: !w.safehouse && p.looting !== null, invOpen: inv.open && p.looting === null,
-    shop: shop.open ? shop.mode : null, deploy: !$('deploy').hidden, rangeShot: tried, extracting: p.extractT > 0 || Boolean(p.result?.extracted),
+    shop: shop.open ? shop.mode : null, deploy: !$('deploy').hidden, aid: profile ? !aidReady(profile) : shop.open, rangeShot: tried, extracting: p.extractT > 0 || Boolean(p.result?.extracted),
   });
-  spot.update(playing ? dt : 0, { w, guide, view: eye, busy: (buttons & 3) !== 0 || spect, on: tune.spot > 0 });
+  tips.update(playing ? dt : 0, { w, p, yaw, fov, top: watch.top, red: watch.red.size }, guided.guide && !guide.hiddenByUser && !w.safehouse && !w.test && playing && !ended && !uiOpen && !p.dead && !p.downed && !spect && !AUTO);
+  spot.update(playing ? dt : 0, { w, guide, view: eye, busy: (buttons & 3) !== 0 || spect || Boolean(tips.now), on: tune.spot > 0 }); // 有提示的時候先收掉，畫面不能暗
+  $('shop').classList.toggle('want-aid', guided.guide && guide.wantAid);
   inv.update(w);
   if (shop.open) shop.update(w, profile);
   // 走過去、還沒跟他說話：商人隨口喊一句

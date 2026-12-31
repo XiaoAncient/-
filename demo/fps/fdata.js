@@ -201,6 +201,8 @@ export const TUNE_INFO = {
   spot: [0, 1, 1, '新手的聚光燈'],
 };
 
+// 第一次遇到狀況才跳的提示（ftips.js）：show 顯示幾秒、read 看了幾秒才算教過、rest 兩句中間隔幾秒、scan 幾秒看一次、look 多遠以內的敵人、hot 被發現之後幾秒內還算
+export const TIP = { show: 7, read: 2.5, rest: 1.5, scan: 0.25, look: 35, hot: 4 };
 // 新手指引的聚光燈（fspot.js）。dim 旁邊多暗、hold 暗幾秒、fade 幾秒變回來、zoom 圈圈幾秒縮進來；look 指多遠以內的箱子、reach 多近就不寫字
 // min、most 圈圈最小幾點、最大佔畫面高度幾成；edge 畫面外的貼在離邊邊幾點；scan 幾秒找一次；calm 打起來之後收掉幾秒（near 公尺內有人發現你、起疑到 heed）；brief 撤離點指幾秒、back 走到多近再出來
 export const SPOT = { dim: 0.62, hold: 3.2, fade: 0.7, zoom: 0.45, look: 14, reach: 2.4, min: 64, most: 0.7, edge: 64, pad: 9, scan: 0.25, calm: 4, near: 40, heed: 0.2, brief: 15, back: 40 };

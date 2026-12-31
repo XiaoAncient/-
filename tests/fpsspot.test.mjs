@@ -28,13 +28,14 @@ test('聚光燈：步驟和左邊的清單一樣多，每一步都有字和要�
 
 test('聚光燈：安全屋的倉庫箱、商人、工作檯、靶場、出發的門都指對地方', () => {
   const w = createSafe(load(null), 7);
-  const at = Object.fromEntries(STEPS.safe.filter((s) => s.at).map((s) => [s.say, s.at(w)]));
+  const at = Object.fromEntries(STEPS.safe.filter((s) => s.at && typeof s.say === 'string').map((s) => [s.say, s.at(w)]));
+  const range = STEPS.safe[4].at(w);
   const block = (q) => w.map.getBlock(Math.floor(q.x), Math.floor(q.y));
   assert.equal(block(at.倉庫箱), B.STASHBOX);
   assert.equal(block(at.工作檯), B.BENCH);
   assert.equal(block(at.出發的門), B.EXIT);
-  assert.deepEqual([at.商人.x, at.商人.y], [w.merchant.x, w.merchant.y]);
-  assert.deepEqual([at['靶場：開一槍'].x, at['靶場：開一槍'].y], [w.targets[0].x, w.targets[0].y]);
+  assert.deepEqual([at['商人：領免費補給'].x, at['商人：領免費補給'].y], [w.merchant.x, w.merchant.y]);
+  assert.deepEqual([range.x, range.y], [w.targets[0].x, w.targets[0].y]);
   assert.equal(fighting(w, 999), false, '安全屋沒有危險');
 });
 
