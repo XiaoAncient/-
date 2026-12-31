@@ -5,7 +5,7 @@ import { createSchool, emptyCmd, schoolRetry, step } from '../demo/fps/fsim.js';
 import { AREAS, LESSONS, generateSchool, graduate, lessonOf, mood, needSchool, skipSchool } from '../demo/fps/fschool.js';
 import { load } from '../demo/fps/fcamp.js';
 import { promptText } from '../demo/fps/fhud.js';
-import { SCHOOL } from '../demo/fps/fdata.js';
+import { AWARE, SCHOOL } from '../demo/fps/fdata.js';
 import { ITEMS } from '../src/data/items.js';
 import { B } from '../src/sim/tiles.js';
 
@@ -89,9 +89,50 @@ test('教學：打靶、換彈、潛行、打倒敵人、搜刮、包紮、撤�
   assert.equal(w.school.n, LESSONS.length);
 });
 
-test('教學：每一步都有話說，被發現了會照他的樣子換', () => {
+test('教學：被發現的白、黃、紅一個一個慢慢介紹，介紹完才開打', () => {
   const w = createSchool(7);
   until(w, 'fight');
+  assert.equal(w.school.brief, null, '還沒進門不會開始');
+  at(w, 51.5, 23); // 沒有東西擋的地方
+  run(w, 1);
+  w.out.length = 0;
+  const e = foe(w);
+  const seen = []; // [標題, 幾秒, 弧線最少, 最多]
+  let shots = 0;
+  const all = SCHOOL.brief.reduce((n, q) => n + q[1], 0);
+  run(w, Math.round(all * 60) - 2, () => {
+    const [title, text] = lessonOf(w).say(w);
+    if (seen.at(-1)?.[0] !== title) seen.push([title, 0, 1, 0]);
+    const q = seen.at(-1);
+    q[1] += 1 / 60;
+    q[2] = Math.min(q[2], e.heed);
+    q[3] = Math.max(q[3], e.heed);
+    assert.ok(text.length < 60, '一句話看得完');
+    shots += w.out.splice(0).filter((v) => v.type === 'shot').length;
+    return { fire: true, firePressed: true, yaw: face(w, e), aiming: true };
+  });
+  assert.equal(shots, 0, '介紹的時候誰都不開槍');
+  assert.equal(w.player.hp, 100);
+  const names = seen.filter(([t]) => /白色|黃色|紅色/.test(t));
+  assert.deepEqual(names.map(([t]) => t.match(/白色|黃色|紅色/)[0]), ['白色', '黃色', '紅色']);
+  for (const [t, sec] of names) assert.ok(sec >= 5.5, `${t}只停了 ${sec.toFixed(1)} 秒`);
+  const [white, yellow] = names;
+  assert.ok(white[3] < AWARE.look && white[3] > 0.2, '白色的弧線慢慢變滿');
+  assert.ok(yellow[2] < AWARE.look + 0.1 && yellow[3] > 0.8 && yellow[3] < 1);
+  assert.ok(e.hot && e.frozen, '紅色：已經發現你，還站在原地');
+  // 介紹完：他會開槍
+  run(w, 60 * 8, () => {
+    shots += w.out.splice(0).filter((v) => v.type === 'shot' && v.id === e.id).length;
+    return {};
+  });
+  assert.ok(!e.frozen && shots > 0);
+  assert.equal(w.school.briefed, true);
+});
+
+test('教學：打起來的時候也照他的樣子換', () => {
+  const w = createSchool(7);
+  until(w, 'fight');
+  w.school.briefed = true;
   run(w, 60 * 5, () => { at(w, ...AREAS.yard.at.slice(0, 2)); return {}; });
   assert.equal(mood(foe(w)), 'calm', '剛進門（和重來的地方）有石頭擋著，不會馬上被看到');
   at(w, 51.5, 23);
@@ -129,6 +170,8 @@ test('教學裡死了：從這一段的開頭重來，槍和子彈都還在，�
   assert.ok(p.weapons.some(Boolean) && p.inv.length && p.hp === 100);
   assert.ok(!w.containers.some((c) => c.kind === 'corpse' && w.pals.some((q) => q.id === c.entityId)), '不會叫你搜自己的屍體');
   assert.equal(id(w), 'fight');
+  run(w, 60, () => ({}));
+  assert.equal(w.school.brief, null, '介紹看過了，重來不用再看一次');
   assert.notEqual(foe(w), e);
   assert.equal(w.enemies.filter((q) => !q.dead).length, 1);
   // 在倉庫裡重來：箱子也重新裝滿，不會卡住

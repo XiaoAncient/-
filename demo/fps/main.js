@@ -13,8 +13,8 @@ import { sightOf, tossAt } from './fmodel.js';
 import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
 import { Fallen } from './fdown.js';
 import { Medic } from './fmed.js';
-import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SCHOOL, SPAWN_FIGHT, TEST, TOSS } from './fdata.js';
-import { createWorld, createSafe, createSchool, createTest, facingThing, respawn, schoolRetry, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
+import { DOORS, DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SCHOOL, SPAWN_FIGHT, TEST, TOSS } from './fdata.js';
+import { createWorld, createSafe, createSchool, createTest, easy, facingThing, respawn, schoolRetry, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { View, zoomFov } from './fdraw.js';
 import { loadAll } from './fassets.js';
@@ -170,6 +170,8 @@ let slow = 0; // 連續幾秒低於 30 FPS
 const keys = new Set();
 const NONE = { jump: false, lamp: false, ping: null, fire: false, crouch: false, prone: false, use: false, reload: false, ammo: false, heal: false, throw: null, slot: -1 };
 const once = { ...NONE };
+let knob = null; // 對著門按住 F：{ t 按了幾秒, at 哪一扇、開著還關著, open, kind, done }
+const knobKey = (t) => `${t.kind}${t.x},${t.y}${Boolean(t.open)}`;
 let buttons = 0;
 let mark = null; // 按著中鍵：{ at 按下去時準星指的地方, t 按了幾秒, dx, dy 滑鼠移了多少, open 選單開了 }
 let tried = false; // 在靶場開過槍了（新手指引）
@@ -863,7 +865,9 @@ addEventListener('keydown', (e) => {
     // 林場裡的裝彈台：直接開面板（和原版一樣，做的時候才送指令）
     const t = inv.open ? null : facingThing(w, w.player);
     if (t?.kind === 'reloader') return shop.show('reload', t);
-    once.use = true;
+    // 門：放開得快是直接打開，按住是慢慢開。衝刺的時候按了就開
+    if (easy(t) && !keys.has('ShiftLeft') && !keys.has('ShiftRight')) knob = { t: 0, at: knobKey(t), open: t.open, kind: t.kind, done: false };
+    else once.use = true;
   }
   if (c === 'KeyP' && w.test && !w.player.dead) {
     inv.closeAll();
@@ -893,11 +897,17 @@ function quickUse(k) {
   if (!it) return hud.say(`背包裡沒有${ITEMS[id].name}`, '', 1.4);
   inv.queue.push({ op: 'use', uid: it.uid });
 }
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (e.code !== 'KeyF' || !knob) return;
+  if (knob.t < DOORS.tap && !knob.done) once.use = true;
+  knob = null;
+});
 addEventListener('blur', () => {
   keys.clear();
   buttons = 0;
   edge = [0, 0];
+  knob = null;
 });
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousemove', (e) => {
@@ -963,6 +973,7 @@ function command() {
   c.lean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
   c.use = once.use;
   c.useHeld = keys.has('KeyF');
+  c.ease = Boolean(knob && !knob.done && knob.t >= DOORS.tap);
   c.reload = once.reload;
   c.ammo = once.ammo;
   c.heal = once.heal;
@@ -1269,7 +1280,13 @@ function frame(now) {
     keepT = 0;
     if (w.safehouse || keepSecure(profile, p)) keep();
   }
-  hud.update(w, { yaw, fov, item, scoped, target: uiOpen ? null : facingThing(w, p), quick: bar(), money: profile?.money, dt: on ? dt : 0 });
+  const target = uiOpen ? null : facingThing(w, p);
+  if (knob) {
+    if (on) knob.t += dt;
+    if (!easy(target) || knobKey(target) !== knob.at) knob.done = true; // 開好了，或是轉頭了
+  }
+  const ease = knob && !knob.done && knob.t >= DOORS.tap ? { k: Math.min(1, knob.t / DOORS.hold), text: knob.open ? '慢慢關門' : '慢慢開門' } : null;
+  hud.update(w, { yaw, fov, item, scoped, target, quick: bar(), money: profile?.money, dt: on ? dt : 0, ease });
   stats(on ? Math.min(5, real) : 0);
 }
 let bagWas = false; // 剛剛開著的是背包（關的時候有聲音）

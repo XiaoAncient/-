@@ -309,7 +309,7 @@ test('第一人稱：F 開門、關門；門板改了畫面要重畫', () => {
   w.dirty.length = 0;
   assert.ok(run(w, 1, () => ({ use: true, yaw: 0 })).some((v) => v.type === 'door' && v.me));
   assert.equal(w.map.getBlock(132, 130), B.DOOR_OPEN);
-  assert.deepEqual(w.dirty, [[132, 130]]);
+  assert.deepEqual(w.dirty, [[132, 130, B.DOOR, B.DOOR_OPEN]]);
   run(w, 1, () => ({ yaw: 0 }));
   run(w, 1, () => ({ use: true, yaw: 0 }));
   assert.equal(w.map.getBlock(132, 130), B.DOOR);
@@ -1464,7 +1464,7 @@ test('第一人稱：戶外的回音是一條慢慢散掉的尾巴，沒有第�
 
 test('第一人稱：畫面上的字和原版一樣，按鍵換成 F', () => {
   assert.equal(promptText(null), '');
-  assert.equal(promptText({ kind: 'door', open: false }), 'F　開門');
+  assert.match(promptText({ kind: 'door', open: false }), /^F　開門（按住：.+）$/);
   assert.match(promptText({ kind: 'locked', key: null, lock: Object.values(ITEMS).find((d) => d.cat === 'key').lock }), /^鎖住了：要「.+」$/);
   const w = createWorld(7331);
   const c = w.containers[0];

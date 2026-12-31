@@ -14,6 +14,8 @@ import { sniperLasers } from '../../src/sim/sniper.js';
 import { updateThrowables, THROW_RANGE } from '../../src/sim/throwables.js';
 import { updateRaid } from '../../src/sim/raid.js';
 import { emitNoise, pruneNoises } from '../../src/sim/noise.js';
+import { closeDoor, openDoor, unlockDoor } from '../../src/sim/doors.js';
+import { usePortal } from '../../src/sim/portals.js';
 import { damageBarrier, isBarrier } from '../../src/sim/cover.js';
 import { applyDamage, currentSpread, currentWeapon, startReload, switchWeapon } from '../../src/sim/combat.js';
 import { weaponStats } from '../../src/sim/stats.js';
@@ -32,7 +34,7 @@ import { createTestRoom, respawnTester } from '../../src/sim/testroom.js';
 import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TEST, TUNE, WHIZ } from './fdata.js';
+import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TEST, TUNE, WHIZ } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
 import { buildSchool, schoolAgain, schoolRoof, teach } from './fschool.js';
@@ -56,10 +58,10 @@ export function dirOf(yaw, pitch) {
   return { x: Math.cos(yaw) * c, y: Math.sin(yaw) * c, z: Math.sin(pitch) };
 }
 
-// 一步的操作。use：F（開門、搜刮…）　throw：'frag'…　actions：背包介面送來的指令　slot：0 主武器、1 副武器、2 近戰
+// 一步的操作。use：F（開門、搜刮…）　ease：按住 F 慢慢開門　throw：'frag'…　actions：背包介面送來的指令　slot：0 主武器、1 副武器、2 近戰
 // 連線的時候多這幾個（fhost.js）：kick、kickYaw 後座力現在把槍口帶到哪裡、view 他的畫面演到第幾步
 export const emptyCmd = () => ({
-  fwd: 0, side: 0, sprint: false, aiming: false, fire: false, firePressed: false, crouch: false, prone: false, lean: 0, jump: false, lamp: false, ping: null, use: false, useHeld: false,
+  fwd: 0, side: 0, sprint: false, aiming: false, fire: false, firePressed: false, crouch: false, prone: false, lean: 0, jump: false, lamp: false, ping: null, use: false, ease: false, useHeld: false,
   reload: false, ammo: false, heal: false, throw: null, slot: -1, actions: [], yaw: null, pitch: null, show: null,
 });
 
@@ -146,7 +148,7 @@ export function dressUp(w, seed, tune, at, roof = findRoofs(w.map, w.buildings))
   });
   const set = w.map.setBlock.bind(w.map);
   w.map.setBlock = (x, y, b) => {
-    if (w.map.inBounds(x, y) && w.map.getBlock(x, y) !== b) w.dirty.push([x, y]);
+    if (w.map.inBounds(x, y) && w.map.getBlock(x, y) !== b) w.dirty.push([x, y, w.map.getBlock(x, y), b]);
     set(x, y, b);
   };
   if (at) Object.assign(w.player, { x: at.x, y: at.y, px: at.x, py: at.y });
@@ -442,11 +444,53 @@ function stepPlayer(w, p, c) {
   p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
   if (Number.isFinite(c.kick)) Object.assign(p, { kick: c.kick, kickYaw: c.kickYaw ?? 0 }); // 連線：後座力在他自己的畫面上算，這裡照他的槍口
   p.show = c.show ?? null;
+  if (Number.isFinite(w.school?.brief)) {
+    // 教學正在介紹：先看，不能動手
+    if (c.firePressed || c.throw) w.out.push({ type: 'notice', to: p.id, text: '先看完介紹，等一下就開打' });
+    c = { ...c, fire: false, firePressed: false, throw: null };
+  }
   if (p.reloadT <= 0) p.press = false; // 上一次壓完了、被打斷了
   loadOrder(w, p, c);
   if (p.press && p.reloadT > 0) pressing(w, p, c);
   stepBody(w, p, c, walk);
   if (!p.dead) stepHands(w, p, c);
+  easeDoor(w, p, c);
+}
+
+// 可以慢慢開的：門、有鑰匙的鎖、市區大樓的大門
+export const easy = (t) => t?.kind === 'door' || (t?.kind === 'locked' && Boolean(t.key)) || (t?.kind === 'portal' && t.portal.kind === 'door');
+// 按住 F 慢慢開門、關門（DOORS.hold 秒）：和直接開一樣的結果，只是沒有聲音，敵人聽不到。放開、開槍、衝刺、走開就轉回去
+function easeDoor(w, p, c) {
+  if (!c.ease) p.eased = false; // 開好了要放開再按，不會馬上又關起來
+  const able = c.ease && !p.eased && !p.dead && !p.result && !p.downed && !p.reviving && !p.using && !p.vault && p.looting === null && !c.fire && !p.sprinting;
+  const found = able ? findInteractable(w, p) : null;
+  const t = easy(found) ? found : null;
+  const k = t && `${t.kind}${t.x},${t.y}`;
+  const stop = (q) => w.out.push({ type: 'ease', id: p.id, x: q.x, y: q.y, on: false });
+  if (p.easing && p.easing.k !== k) {
+    stop(p.easing);
+    p.easing = null;
+  }
+  if (!t) return;
+  if (!p.easing) {
+    p.easing = { k, x: t.x, y: t.y, t: DOORS.tap }; // 按下去到現在已經過了這麼久
+    w.out.push({ type: 'ease', id: p.id, x: t.x, y: t.y, on: true });
+  }
+  const q = p.easing;
+  q.t += DT;
+  if (q.t < DOORS.hold) return;
+  p.easing = null;
+  p.eased = true;
+  const ok = hush(w, () => (t.kind === 'portal' ? usePortal(w, p, t.portal) : t.kind === 'locked' ? unlockDoor(w, t.x, t.y, p) : t.open ? closeDoor(w, t.x, t.y, p) : openDoor(w, t.x, t.y, p)));
+  if (!ok) stop(q);
+}
+// 做 f，裡面發出來的聲音通通不算（敵人聽不到、別人也沒有提示）
+function hush(w, f) {
+  const from = w.noiseSeq;
+  const ok = f();
+  w.noises.splice(0, Infinity, ...w.noises.filter((n) => n.id <= from));
+  w.events.splice(0, Infinity, ...w.events.filter((v) => v.type !== 'noise' || v.noise.id <= from));
+  return ok;
 }
 
 // 有彈匣可以拔出來壓子彈的（一發一發塞的、機槍的彈鏈箱不行）

@@ -103,7 +103,7 @@ export function tagAt(ring, tag, W, H, avoid = [], order = ['up', 'down', 'right
 // 正在打：被打到，或附近有人發現你、起疑了。hp：上一格的血
 export function fighting(w, hp) {
   const p = w.player;
-  if (w.safehouse) return false;
+  if (w.safehouse || Number.isFinite(w.school?.brief)) return false;
   return p.hp < hp - 0.01 || w.enemies.some((e) => !e.dead && (e.hot || e.heed > SPOT.heed) && Math.hypot(e.x - p.x, e.y - p.y) < SPOT.near);
 }
 // 旁邊多暗：這一步出現了 t 秒

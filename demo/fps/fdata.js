@@ -10,6 +10,12 @@ export const DT = 1 / 60;
 export const WALL_H = 2.8; // 牆頂＝天花板
 export const SEWER_H = 4.2; // 下水道比較高：汙水巨獸站起來揮掌有 3.7 公尺
 export const DOOR_H = 2.1;
+// 門（fdoor.js）。jamb 門框多厚、pin 門軸離格子的邊、deep 門板離外面的牆面多深、thick 門板多厚、stop 擋條多寬、single／pair 單扇和一對的各多寬、near 多近才畫細的
+// open 開到幾度、stiff／damp 轉的力道；tap 按多久以內算「直接打開」、hold 慢慢開要按住幾秒（從按下去算到門開）、latch 先轉把手幾秒、ajar 按住的時候開到幾成、slow／back 慢慢開完、放開轉回去（一秒幾成）
+export const DOORS = {
+  jamb: 0.06, pin: 0.085, deep: 0.1, thick: 0.05, stop: 0.035, single: 0.853, pair: 0.914, near: 16,
+  open: (88 * Math.PI) / 180, stiff: 13, damp: 0.85, tap: 0.22, hold: 1.1, latch: 0.3, ajar: 0.3, slow: 0.85, back: 1.2,
+};
 export const TREE_H = 7;
 // 桌子：桌面（連抽屜）從 z0 到 z1，下面是四隻腳
 const TABLE = (z0, z1) => [[z0, z1, true, true, [0, 0.02, 1, 0.98]], ...[[0.02, 0.08], [0.86, 0.08], [0.02, 0.8], [0.86, 0.8]].map(([a, b]) => [0, z0, true, true, [a, b, a + 0.12, b + 0.12]])];
@@ -139,6 +145,8 @@ export const TEST = { pass: 0x72a6b987, hall: { x: 3, y: 3, w: 24, h: 16 }, rang
 // loot：三個箱子裡的東西（撤離後真的帶得回去，都是便宜的）；day：比平常的晚上亮多少；again：死了幾秒後重來
 export const SCHOOL = {
   lock: 'school', targets: [[13.5, 4.5], [17.5, 9.5], [21, 6.5]], hits: 3, ammo: 48, low: 12, cut: 70, floor: 20, day: 0.3, again: 1.5,
+  // 被發現的三個狀態一個一個介紹：[樣子, 停幾秒, 弧線從幾成到幾成]。這時候他不會動手、你也不能開槍，介紹完才開打。keep：平常那句話最少留幾秒
+  brief: [['calm', 5, 0, 0], ['white', 7, 0.06, 0.32], ['yellow', 7, 0.4, 0.92], ['red', 6, 1, 1]], keep: 2.2,
   foe: { gun: 'pistol_old', hp: 60 },
   loot: { crate: [['loot_can', 1], ['loot_lighter', 1], ['ammo_9mm', 20]], cabinet: [['loot_spoon', 1], ['loot_cigs', 2]], medbox: [['med_bandage', 3]] },
 };
@@ -430,7 +438,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 11, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 12, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

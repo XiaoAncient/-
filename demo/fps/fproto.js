@@ -15,7 +15,7 @@ export const r5 = (v) => r(v, 1e5);
 // ---------- 操作 ----------
 
 const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload', 'ammo', 'heal']; // 按一下的
-const HOLD = ['sprint', 'aiming', 'fire', 'useHeld']; // 按住的
+const HOLD = ['sprint', 'aiming', 'fire', 'useHeld', 'ease']; // 按住的
 const THROWS = ['frag', 'smoke', 'flash', 'molotov'];
 
 // 手上的動作（拿出來、按 Y 檢視）：在自己的畫面上算，送給隊友看的 { act, t 檢查做了幾秒, len 全部幾秒, quick 急著收掉, empty 槍是空的 }。只是樣子，不影響勝負
@@ -159,6 +159,7 @@ const S = {
   step: { id: 'id', x: 'pos', y: 'pos', how: 'how', r: 'r', beast: 'foe', floor: 'tile', bush: 'b', echo: 'b' },
   portal: { id: 'id', kind: 'way' },
   door: { id: 'id', x: 'pos', y: 'pos', echo: 'b' },
+  ease: { id: 'id', x: 'pos', y: 'pos', on: 'b' },
   reload: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', n: 'shells', dur: 'dur', empty: 'b', press: 'b' },
   round: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', back: 'b' },
   fly: { by: 'id', gun: 'gun!', x: 'pos', y: 'pos', z: 'z', d: 'dir', speed: 'speed', left: 'left', tier: 'tier', cal: 'text', quiet: 'b' },
