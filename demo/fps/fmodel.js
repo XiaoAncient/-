@@ -85,21 +85,26 @@ const opticAt = (g) => g.optic ?? Math.max(0, g.rack[2] - 0.05); // 瞄準器裝
 export function sightOf(id, att) {
   const g = gunModel(id);
   if (att?.sight === 'att_scope') return { sight: g.rail + SCOPE_Y, ads: 0.2, drop: 0, scoped: true, dot: null };
-  if (att?.sight === 'att_reddot') return { sight: g.rail + DOT_Y, ads: 0.25, drop: 0, scoped: false, dot: [0, g.rail + DOT_Y, 0.03 + opticAt(g)] };
+  if (att?.sight === 'att_reddot') return { sight: g.rail + DOT_Y, ads: g.optic < 0 ? 0.3 : 0.25, drop: 0, scoped: false, dot: [0, g.rail + DOT_Y, 0.03 + opticAt(g)] };
   return { sight: g.sight, ads: g.ads, drop: g.drop, scoped: Boolean(g.scoped), dot: null };
 }
 // 槍口在哪裡（裝了滅音器會變長）
 export const tipOf = (id, att) => {
-  const { tip } = gunModel(id);
-  return [tip[0], tip[1], tip[2] + (att?.muzzle === 'att_suppressor' ? 0.16 : att?.muzzle ? 0.06 : 0)];
+  const { tip, mounts } = gunModel(id);
+  return att?.muzzle ? [tip[0], tip[1], (mounts.bare ?? tip[2]) + (att.muzzle === 'att_suppressor' ? 0.16 : 0.055)] : tip;
 };
 
+const ZERO = [0, 0, 0];
 // move：會動的零件 → 移多少 [x,y,z]，null 就不畫；open：折開多少、彈巢甩出來多少（0～1）；pull：弓弦拉開多少；loaded：箭在不在上面
 export function drawGun(out, M, id, tint = 1, move = {}, { att = null, open = 0, turns = 0, lid = 0, pull = 1, loaded = true, far = false } = {}) {
   const shape = shapeOf(id);
   const g = GUNS[shape];
+  if (far) att = null;
+  // 裝了配件就換掉的零件（fspec.js 的 swaps）
+  const off = { iron: att?.sight, glass: att?.sight, fold: !att?.sight, muz: att?.muzzle, stub: att?.grip, ext: !att?.magazine };
   for (const part of g.parts) {
-    const o = part in move ? move[part] : ZERO;
+    if (off[part]) continue;
+    const o = part === 'ext' ? (g.parts.includes('mag') && 'mag' in move ? move.mag : ZERO) : part in move ? move[part] : ZERO;
     if (!o) continue;
     const name = `gun.${shape}.${part}`;
     if (part === 'string') {
@@ -123,12 +128,12 @@ export function drawGun(out, M, id, tint = 1, move = {}, { att = null, open = 0,
       continue;
     }
     let J = o.o ? o : o === ZERO ? M : { ...M, o: at(M, ...o) };
-    if (part === 'barrel' && open) J = barrelAt(g, M, open);
+    if (open && g.hinge && FRONT.has(part)) J = barrelAt(g, M, open);
     if (part === 'drum' && open) J = drumAt(g, M, open, turns);
     if (part === 'lid') J = lidAt(M, lid);
     out.add(name, J, tint);
   }
-  if (att && !far) drawAtt(out, M, g, att, tint, move, lid);
+  if (att) drawAtt(out, M, g, att, tint, move, lid, open);
 }
 const lidAt = (M, k) => {
   if (!k) return M;
@@ -136,18 +141,20 @@ const lidAt = (M, k) => {
   const J = joint(M, 0, y, z, -LID.open * k);
   return { ...J, o: at(J, 0, -y, -z) };
 };
-function drawAtt(out, M, g, att, tint, move, lid = 0) {
-  const [uy, uz, uw] = g.under;
-  const put = (id, x, y, z) => id && out.add(`att.${id}`, joint(M, x, y, z), tint);
+const FRONT = new Set(['barrel', 'iron', 'fold', 'muz']); // 折開的槍：跟著槍管轉的
+const wide = (J, x, y = x, z = 1) => ({ o: J.o, r: J.r.map((v) => v * x), u: J.u.map((v) => v * y), f: J.f.map((v) => v * z) });
+function drawAtt(out, M, g, att, tint, move, lid = 0, open = 0) {
+  const { can, bare, laser, light, grip, on, fixed } = g.mounts;
+  const B = g.hinge && open ? barrelAt(g, M, open) : M; // 折開的槍：裝在槍管那邊
+  const P = on && move[on] ? { ...M, o: at(M, ...move[on]) } : B; // 裝在會動的護木上
+  const put = (id, J, [x, y, z, k]) => id && out.add(`att.${id}`, wide(joint(J, x, y, z), k, k, k), tint);
   if (att.sight) out.add(`att.${att.sight}`, joint(lidAt(M, lid), 0, g.rail, opticAt(g) + (att.sight === 'att_scope' ? 0.02 : 0.03)), tint); // 機槍的瞄準器裝在上蓋上，跟著掀起來
-  put(att.muzzle, ...g.tip);
-  put(att.grip, 0, uy, uz - 0.03);
-  put(att.laser, 0, uy, uz + 0.03);
-  put(att.light, uw + 0.012, uy + 0.022, uz + 0.02);
-  if (att.magazine && move.mag?.o) out.add(`att.${att.magazine}`, joint(move.mag, g.mag[0], g.mag[1] - 0.02, g.mag[2]), tint);
-  else if (att.magazine && move.mag !== null) put(att.magazine, g.mag[0] + (move.mag?.[0] ?? 0), g.mag[1] - 0.02 + (move.mag?.[1] ?? 0), g.mag[2] + (move.mag?.[2] ?? 0));
+  if (att.muzzle) out.add(`att.${att.muzzle}`, wide(joint(B, g.tip[0], g.tip[1], bare ?? g.tip[2]), can), tint);
+  if (grip) put(att.grip, P, grip);
+  if (laser?.side) put(att.laser, { o: at(M, ...laser.side), r: M.u.map((v) => -v), u: M.r, f: M.f }, [0, 0, 0, laser.side[3]]);
+  else if (laser) put(att.laser, fixed ? M : B, laser);
+  if (light) put(att.light, fixed ? M : B, light);
 }
-const ZERO = [0, 0, 0];
 
 // ---------- 敵人的手（遠遠看，握拳就好；自己的手在 fhand.js） ----------
 
@@ -331,7 +338,7 @@ const AWAY = [-0.16, -0.34, -0.12];
 // 回傳 fore、hold、on：左手在哪裡、什麼手勢、多像那個手勢；right、grab：右手離開握把去哪裡；spin：左手繞著槍管轉、free：手指鬆開；pull：槍收回來多少；slide／bolt／pump：零件移多少；open：折開、甩開多少；turn、tilt：槍翻多少；bump：頂一下；roll：左右轉
 const LOOK_RACK = 1.5; // 按 Y 檢視最後拉槍機，比拿出來的時候拉開一點
 // far：拉槍機拉多開（幾倍）
-function checkPose(g, act, b, far = 1) {
+function checkPose(g, act, b, far = 1, optic = false) {
   const [x, y, r] = g.rack;
   const back = (act.startsWith('press') ? -0.022 : -0.05) * far;
   const look = key([[0.05, 0], [0.4, 0.7], [0.7, 0.7], [1, 0]], b); // 把槍翻過來一點，看得到拋殼口
@@ -367,7 +374,8 @@ function checkPose(g, act, b, far = 1) {
   if (act === 'cover') {
     // 從上面壓一下上蓋
     const top = g.rail + 0.012;
-    return { ...go([[0.3, [-0.02, top + 0.045, 0.09]], [0.44, [0.004, top - 0.002, 0.07]], [0.54, [0.004, top + 0.008, 0.07]], [0.7, [-0.045, top, 0.13]]], 'slide', 0.3, 0.6), turn: -look * 0.2, tilt: look * 0.4, bump: -key([[0.4, 0], [0.46, 1], [0.7, 0]], b) };
+    const z = optic ? 0.155 : 0.07; // 裝了瞄準器：壓在瞄準器前面
+    return { ...go([[0.3, [-0.02, top + 0.045, z + 0.02]], [0.44, [0.004, top - 0.002, z]], [0.54, [0.004, top + 0.008, z]], [0.7, [-0.045, top, z + 0.06]]], 'slide', 0.3, 0.6), turn: -look * 0.2, tilt: look * 0.4, bump: -key([[0.4, 0], [0.46, 1], [0.7, 0]], b) };
   }
   if (act === 'drum') {
     // 左輪：把彈巢推出來看一眼，手腕一甩關回去
@@ -572,7 +580,7 @@ export function drawViewGun(out, id, v, tint = 1) {
     const at2 = SECOND[act]; // 後半段：拉槍機
     const next = at2 && b > at2 ? secondAct(act, id, v.loaded !== false) : null;
     if (b > 0 && act !== 'mag' && act in DRAW.look) look = lookPose(g, act, b);
-    for (const [q, plus] of [[look ?? (b > 0 && act !== 'mag' ? checkPose(g, act, b) : null), false], [next && checkPose(g, next, (b - at2) / (1 - at2), LOOK_RACK), true]]) {
+    for (const [q, plus] of [[look ?? (b > 0 && act !== 'mag' ? checkPose(g, act, b, 1, v.att?.sight) : null), false], [next && checkPose(g, next, (b - at2) / (1 - at2), LOOK_RACK), true]]) {
       if (!q) continue;
       const { w } = v.raise; // 急著做別的事：動作收掉
       const add3 = (from, to) => (from ?? [0, 0, 0]).map((n, i) => n + (to[i] - n) * w);

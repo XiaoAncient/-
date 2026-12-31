@@ -1,6 +1,7 @@
 // 每一把槍長什麼樣子（公尺，原點在握把上面，x 右、y 上、z 往槍口）。模型 fguns.js、握的位置 fmodel.js 都讀這張表，手才會剛好握在槍上
 // 槍的種類、名字照原版的 src/data/items.js；外形照原版的說明（木頭的、消音的、彈鼓……）去做
 import { WEAPONS } from '../../src/data/items.js';
+import { weaponSlots } from '../../src/data/attachments.js';
 
 const BLACK = [0.3, 0.3, 0.32];
 const DARK = [0.2, 0.2, 0.22];
@@ -27,7 +28,7 @@ export const SPECS = {
   // ---------- 衝鋒槍 ----------
   smg_compact: { own: 'model', family: 'smg' },
   smg_worn: L({ rec: [-0.14, 0.17, 0.008, 0.058, 0.021, 'round'], bz: 0.36, hg: ['jacket', 0.17, 0.33, 0.021, 0.021, 0.034], stock: 'wire', mag: mag('box', 0.115, 0.21, 0.011, 0.018, 0), iron: [-0.09, 0.32], col: [0.4, 0.38, 0.36], worn: true, rail: 0.06 }),
-  smg_45: L({ rec: [-0.15, 0.2, -0.012, 0.06, 0.021, 'box'], bz: 0.36, hg: ['box', 0.2, 0.3, 0.02, 0.024, 0.026], stock: 'fold', mag: mag('box', 0.14, 0.2, 0.014, 0.02, 0), iron: [-0.09, 0.28], rail: 0.06 }),
+  smg_45: L({ rec: [-0.15, 0.2, -0.012, 0.06, 0.021, 'box'], bz: 0.36, hg: ['box', 0.2, 0.3, 0.02, 0.024, 0.026], stock: 'fold', mag: mag('box', 0.14, 0.2, 0.014, 0.02, 0), iron: [-0.09, 0.28], rail: 0.06, hold: 0.238 }),
   smg_silenced: L({ rec: [-0.14, 0.18, 0.004, 0.062, 0.02, 'round'], bz: 0.5, br: 0.022, hg: ['round', 0.17, 0.3, 0.025, 0.027, 0.032], muzzle: 'none', fat: [0.3, 0.5, 0.022], stock: 'fixed', mag: mag('curve', 0.13, 0.17, 0.011, 0.019, 0.03), iron: [-0.09, 0.27], cock: [0.215, 0.058], rail: 0.062 }),
   smg_rapid: L({ rec: [-0.16, 0.16, -0.016, 0.062, 0.022, 'box'], bz: 0.27, br: 0.007, hg: ['box', 0.16, 0.225, 0.02, 0.026, 0.024], muzzle: 'flash', stock: 'fold', mag: mag('curve', 0.105, 0.2, 0.0115, 0.019, 0.026), iron: [-0.1, 0.2], cock: [0.13, 0.05], rail: 0.062, foreGrip: true, col: [0.34, 0.35, 0.36] }),
   smg_sup556: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.0185, 'box'], bz: 0.52, br: 0.0215, hg: ['rail', 0.175, 0.32, 0.024, 0.026, 0.031], muzzle: 'none', fat: [0.32, 0.52, 0.0215], stock: 'tube', mag: mag('curve', 0.108, 0.17, 0.0118, 0.031, 0.022), iron: [-0.1, 0.3], col: [0.27, 0.27, 0.29] }),
@@ -36,7 +37,7 @@ export const SPECS = {
   rifle_556: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.0185, 'box'], bz: 0.67, hg: ['round', 0.175, 0.44, 0.025, 0.029, 0.032], muzzle: 'flash', stock: 'fixed', mag: mag('curve', 0.108, 0.155, 0.0112, 0.031, 0.016), iron: [-0.1, 0.46], handle: true, col: [0.27, 0.27, 0.28], rail: 0.058 }),
   rifle_mil: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.019, 'box'], bz: 0.66, hg: ['rail', 0.175, 0.5, 0.0235, 0.0265, 0.031], muzzle: 'brake', stock: 'tube', mag: mag('curve', 0.108, 0.17, 0.012, 0.0315, 0.022), iron: [-0.1, 0.47], col: [0.78, 0.66, 0.48], magCol: [0.7, 0.58, 0.42], foreGrip: true }),
   rifle_battle: L({ rec: [-0.16, 0.19, -0.014, 0.062, 0.0195, 'box'], bz: 0.78, br: 0.0095, hg: ['round', 0.19, 0.46, 0.025, 0.028, 0.03], muzzle: 'flash', stock: 'fixed', mag: mag('box', 0.125, 0.145, 0.014, 0.036, 0), iron: [-0.12, 0.49], cock: [0.25, 0.062], rail: 0.062, woodHg: true, wood: [0.72, 0.42, 0.28], top: true }),
-  rifle_silenced: L({ rec: [-0.15, 0.17, -0.01, 0.06, 0.0195, 'box'], bz: 0.62, br: 0.0235, hg: ['round', 0.17, 0.27, 0.0255, 0.029, 0.03], muzzle: 'none', fat: [0.27, 0.62, 0.0235], stock: 'skel', wood: [0.62, 0.1, 0.08], recCol: [0.17, 0.17, 0.19], col: [0.2, 0.2, 0.22], magCol: [0.17, 0.17, 0.19], mag: mag('curve', 0.11, 0.115, 0.013, 0.032, 0.012), iron: [-0.1, 0.5], rail: 0.06, parts: ['body', 'mag', 'bolt', 'charm'] }),
+  rifle_silenced: L({ rec: [-0.15, 0.17, -0.01, 0.06, 0.0195, 'box'], bz: 0.62, br: 0.0235, hg: ['round', 0.17, 0.27, 0.0255, 0.029, 0.03], muzzle: 'none', fat: [0.27, 0.62, 0.0235], stock: 'skel', wood: [0.62, 0.1, 0.08], recCol: [0.17, 0.17, 0.19], col: [0.2, 0.2, 0.22], magCol: [0.17, 0.17, 0.19], mag: mag('curve', 0.11, 0.115, 0.013, 0.032, 0.012), iron: [-0.1, 0.5], rail: 0.06, hold: 0.21, parts: ['body', 'mag', 'bolt', 'charm'] }),
   rifle_carbine: L({ rec: [-0.12, 0.19, 0.012, 0.062, 0.0185, 'box'], bz: 0.68, by: 0.036, br: 0.0082, hg: ['wood', 0.17, 0.45, 0.024, 0.0275, 0.026], muzzle: 'bare', stock: 'sport', grip: false, wood: WOOD, mag: mag('box', 0.14, 0.075, 0.013, 0.036, 0.008), iron: [0.12, 0.655], rail: 0.062, gas: true }),
   rifle_marksman: L({ rec: [-0.15, 0.19, -0.013, 0.06, 0.0195, 'box'], bz: 0.82, br: 0.0095, hg: ['rail', 0.19, 0.52, 0.024, 0.027, 0.031], muzzle: 'brake', stock: 'skel', mag: mag('box', 0.12, 0.12, 0.014, 0.036, 0), iron: [-0.11, 0.49], rail: 0.06, col: [0.36, 0.38, 0.33], wood: [0.36, 0.38, 0.33] }),
   rifle_dmr: L({ rec: [-0.15, 0.2, -0.013, 0.062, 0.02, 'box'], bz: 0.88, br: 0.0105, hg: ['round', 0.2, 0.52, 0.0255, 0.0285, 0.031], muzzle: 'flash', stock: 'fixed', cheek: true, mag: mag('box', 0.13, 0.095, 0.0145, 0.037, 0), iron: [-0.11, 0.49], rail: 0.062, bipod: 0.47, col: [0.76, 0.66, 0.5] }),
@@ -77,8 +78,8 @@ KIND.long = (s, id) => {
   const [, z0, z1, w, h, y] = s.hg;
   const m = s.mag;
   const type = WEAPONS[id].type;
-  const pump = s.parts.includes('pump');
-  const z = Math.min(pump ? (z0 + z1) / 2 : z0 + (z1 - z0) * 0.55, 0.42);
+  const pump = s.parts.includes('pump'); // hold：護木太短的，左手往後一點，前握把才裝得下
+  const z = s.hold ?? Math.min(pump ? (z0 + z1) / 2 : z0 + (z1 - z0) * 0.55, 0.42);
   return {
     sight: s.scope ? s.scope[0] : s.rail + 0.03, ads: s.scope ? 0.22 : type === 'smg' ? 0.3 : 0.26, drop: s.scope ? 0 : 0.0004, scoped: Boolean(s.scope),
     tip: [0, s.by, s.bz + (s.muzzle === 'bare' || s.muzzle === 'none' ? 0 : s.muzzle === 'bigbrake' || s.muzzle === 'dragon' ? 0.09 : 0.06)], fore: [0, pump ? y : y - 0.006, z],
@@ -92,9 +93,54 @@ KIND.pistol = (s) => ({ ...FAMILY.pistol, sight: 0.02 + s.h, tip: [0, 0.012 + s.
 // 左輪的彈巢：六個洞（彈巢自己的座標）
 export const DRUM = [0, 1, 2, 3, 4, 5].map((i) => [Math.cos((i / 3) * Math.PI) * 0.0135, 0.028 + Math.sin((i / 3) * Math.PI) * 0.0135, -0.0145]);
 KIND.revolver = () => ({ ...FAMILY.pistol, sight: 0.0625, lips: null, tip: [0, 0.042, 0.215], rail: 0.056, under: [0.01, 0.15, 0.012], port: [-0.045, 0.012, 0.01], shell: 'round', drum: [-0.034, -0.02, 0], bores: DRUM, parts: ['body', 'drum'] });
-KIND.cross = (s) => ({ sight: 0.088, ads: 0.26, drop: 0.0004, tip: [0, 0.042, s.len], fore: [0, -0.002, 0.27], mag: [0, 0, 0.2], rack: [0, 0.045, 0.1], grip: [0, -0.05, -0.07], rail: 0.058, under: [-0.012, 0.34, s.w], port: [0, 0.05, 0.22], shell: 'arrow', string: 0.3, parts: ['body', 'string', 'arrow'] });
+// optic：瞄準器裝在後面那一小段導軌上，不要蓋住箭
+KIND.cross = (s) => ({ optic: -0.09, sight: 0.088, ads: 0.26, drop: 0.0004, tip: [0, 0.042, s.len], fore: [0, -0.002, 0.27], mag: [0, 0, 0.2], rack: [0, 0.045, 0.1], grip: [0, -0.05, -0.07], rail: 0.058, under: [-0.012, 0.34, s.w], port: [0, 0.05, 0.22], shell: 'arrow', string: 0.3, parts: ['body', 'string', 'arrow'] });
 
-export const GUNS = Object.fromEntries(Object.entries(SPECS).map(([id, s]) => [id, { id, ...KIND[s.own](s, id), family: s.family ?? s.own }]));
+// 配件裝在哪裡（原版的六個格子）。只有搜打撤裝得上的才算
+// 回傳 { can：槍口的配件要多粗, bare：拆掉原廠消焰器的槍口, laser、grip、light：[x, y, z, 多大], on：裝在哪個會動的零件上 }
+const PISTOL = 0.7; // 手槍的雷射、燈比較小
+function mounts(id, s, g) {
+  const type = WEAPONS[id].type;
+  const tip = g.tip[1];
+  if (type === 'pistol') {
+    const [y, z, x, ly] = id === 'pistol_service' ? [0.0105, 0.089, 0.0125, 0.02] : id === 'pistol_revolver' ? [0.0178, 0.13, 0.009, 0.027] : [-0.004, 0.082, s.w * 0.92, 0.003];
+    const can = Math.min(1, (g.sight - 0.0025 - tip) / 0.0185); // 滅音器不能高過照門
+    return { can, laser: [0, y, z, PISTOL], light: [x + 0.0074, ly, z + 0.004, PISTOL] };
+  }
+  if (s.own === 'cross') return { can: 1, laser: [0, -0.0065, 0.33, 1] };
+  if (id === 'sniper_bolt' || id === 'sniper_mist') return { can: 1, laser: [0, -0.0045, 0.46, 1] };
+  const [uy, , uw] = g.under;
+  const can = Math.max(1, (s.br ?? 0.0085) / 0.01);
+  const muz = { flash: 0.06, brake: 0.06, bigbrake: 0.09 }[s.muzzle];
+  const bare = id === 'rifle_ar' ? 0.656 : id === 'smg_compact' ? 0.4 : muz ? s.bz : g.tip[2];
+  const out = { can, bare };
+  if (id === 'shotgun_short') return { ...out, on: 'pump', grip: [0, -0.0235, 0.362, 0.9], laser: [0, -0.0195, 0.18, 1], light: [0.0305, 0.012, 0.2, 1], fixed: true }; // 前面沒有地方：握把裝在護木上，雷射、燈裝在機匣
+  if (type === 'shotgun' && (g.pump || id === 'shotgun_pump')) return { ...out, grip: [0, -0.0092, 0.585, 1], laser: [0, -0.0092, 0.64, 1], light: [0.0225, 0.004, 0.64, 1] }; // 護木會前後動：裝在前面的彈管上
+  if (type === 'sniper') return { ...out, laser: [0, uy + 0.0005, { sniper_heavy: 0.4, sniper_amr: 0.46 }[id] ?? 0.29, 1] };
+  const end = s.hg?.[2] ?? (id === 'rifle_ar' ? 0.46 : 0.31);
+  const own = id === 'rifle_ar' ? 0.405 : s.foreGrip ? Math.min(end - 0.05, 0.4) : 0; // 本來就有前握把：換掉
+  const at = own || Math.min(end - 0.013, g.fore[2] + 0.052);
+  const room = end - at; // 前面還有多長的護木
+  // 雷射：握把前面放得下就放下面，不然轉到機匣左邊
+  const laser = room > 0.045 ? [0, uy + 0.0008, at + (room > 0.06 ? 0.05 : 0.04), room > 0.06 ? 1 : 0.75] : { side: [-(s.rec?.[4] ?? 0.0185), 0.021, (s.rec?.[1] ?? 0.2) - 0.035, 0.85] };
+  return { ...out, grip: [0, uy + 0.0005, at, 1], laser, light: [uw + 0.0095, uy + 0.022, Math.min(at + 0.036, bare - 0.05), 1] }; // 不要頂到槍口的配件
+}
+// 會被配件換掉的零件。iron：照門、準星（裝了瞄準器就換成 fold，摺下去）；glass：原廠的狙擊鏡；muz：原廠的消焰器；
+// stub：原廠的前握把；ext：加長彈匣，照每一把的彈匣做
+function swaps(id, s, g) {
+  const has = weaponSlots(id);
+  const out = [];
+  const base = s.family === 'rifle' || s.family === 'smg';
+  if (has.includes('sight') && WEAPONS[id].type !== 'pistol') out.push(...(g.scoped ? ['glass'] : ['iron', 'fold']));
+  if (has.includes('muzzle') && (base || ['flash', 'brake', 'bigbrake'].includes(s.muzzle))) out.push('muz');
+  if (has.includes('grip') && (s.foreGrip || s.family === 'rifle')) out.push('stub');
+  if (has.includes('magazine')) out.push('ext');
+  return out;
+}
+export const GUNS = Object.fromEntries(Object.entries(SPECS).map(([id, s]) => {
+  const g = { id, ...KIND[s.own](s, id), family: s.family ?? s.own };
+  return [id, { ...g, parts: [...g.parts, ...swaps(id, s, g)], mounts: mounts(id, s, g) }];
+}));
 export const specOf = (id) => SPECS[id];
 // 沒有做模型的（別的模式的槍）：拿同一類的代替
 const STAND_IN = { pistol: 'pistol_service', smg: 'smg_compact', rifle: 'rifle_ar', lmg: 'lmg_556', shotgun: 'shotgun_pump', sniper: 'sniper_bolt', bow: 'crossbow', launcher: 'launcher_40' };
