@@ -5,6 +5,8 @@ import { carried, departInsurance, settleInsurance, clearIns } from '../../src/s
 import { medbayRepair } from '../../src/sim/upgrades.js';
 import { UPGRADES, upgradeBonus } from '../../src/data/upgrades.js';
 import { previewExtracts } from '../../src/sim/raid.js';
+import { CASE } from './fitems.js';
+import { ITEMS } from '../../src/data/items.js';
 
 export const randomSeed = () => (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1;
 
@@ -19,14 +21,21 @@ const tidy = (profile) => {
   refreshTrader(profile);
   return lean(profile);
 };
+// 見面禮：每個存檔送一次 G胖的私密箱箱，放在倉庫，第一把鑰匙免費。之前就在玩的存檔也有
+// gift：還有幾把免費的鑰匙（沒有這一欄就是還沒送過）
+function welcome(profile, gift) {
+  profile.gift = Number.isInteger(gift) && gift >= 0 && gift <= CASE.gift ? gift : CASE.gift;
+  if (gift === undefined) profile.stash.push({ id: CASE.id, n: 1 });
+  return profile;
+}
 // raw：存檔檔案的內容，null 是第一次玩
-export const load = (raw) => tidy(raw ? sanitizeProfile(raw) : newProfile());
+export const load = (raw) => tidy(welcome(raw ? sanitizeProfile(raw) : newProfile(), raw?.gift));
 // 匯入的檔案：不是存檔就回傳 null
 export function importSave(text) {
   try {
     const raw = JSON.parse(text);
     if (!raw || typeof raw !== 'object' || !Number.isInteger(raw.version) || typeof raw.loadout !== 'object' || !Array.isArray(raw.stash)) return null;
-    return tidy({ ...sanitizeProfile(raw), inRaid: false });
+    return tidy(welcome({ ...sanitizeProfile(raw), inRaid: false }, raw.gift));
   } catch {
     return null;
   }
@@ -46,6 +55,7 @@ export function resume(profile) {
 
 // 走進安全屋要說什麼
 export function greeting(profile, note = '') {
+  if (profile.gift > 0 && profile.stash.some((it) => it.id === CASE.id)) return `見面禮：倉庫裡有一箱「${ITEMS[CASE.id].name}」，鑰匙免費，找商人按「開箱」${aidReady(profile) ? '。免費補給也可以領' : ''}`;
   if (aidReady(profile)) return `商人那邊可以領免費補給：${AID_TEXT}`;
   if (profile.insReturn?.length) return '保險送回來的東西在商人那裡，記得去領';
   return note;

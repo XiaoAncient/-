@@ -2,7 +2,7 @@
 // 裡面有什麼刀、機率多少都不寫（保留驚喜），轉盤上的稀有刀也只畫一個問號
 import { ITEMS } from '../../src/data/items.js';
 import { CASE } from './fitems.js';
-import { REEL, casesOf, openCase, openNo, reelAt, reelOf } from './fcase.js';
+import { REEL, casesOf, keyPrice, openCase, openNo, reelAt, reelOf } from './fcase.js';
 import { pic } from './ficons.js';
 
 const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -17,9 +17,12 @@ export const INTRO = [
   '本產品不能退、不能換、不能哭。哭了也不能退。',
   '底部有一行小字：「第三代鑰匙尚未推出，請先使用第二代。」',
 ];
+// 見面禮那一箱的介紹
+export const GIFT = 'G胖說見面就是有緣，這一箱他請客，鑰匙也免費。他很少請客，上一次是夏天特賣。下一把就要五千了。';
 // 商人在旁邊看
 export const REMARK = {
   rare: ['……你先不要動。我開店十幾年，第一次看到有人開出來。', '這個箱子是真的有刀！我以為G胖在騙人！', '拿好。出門之前去我這邊保個險，拜託你。'],
+  free: ['免費的，不要嫌。', '第一箱都是這樣的，讓你知道不要期待。', '不用錢還這個表情？你下一箱要五千。'],
   junk: ['五千塊。我這邊奶油刀一把五塊。', '再一箱就中了。每個人都這樣說。', '沒關係，你買到的是期待的感覺。', '我是賣鑰匙的，我覺得這個箱子非常好。', '恭喜，你離稀有刀又近了……沒有，機率不會累積。', '你有沒有想過，那五千塊可以買防彈衣？'],
 };
 
@@ -61,7 +64,7 @@ export class CaseView {
   update(world, profile) {
     this.world = world;
     this.profile = profile;
-    const sig = JSON.stringify([casesOf(world).length, profile.money, Boolean(this.spin), this.got?.id]);
+    const sig = JSON.stringify([casesOf(world).length, profile.money, profile.gift, Boolean(this.spin), this.got?.id]);
     if (sig !== this.sig) {
       this.sig = sig;
       this.draw();
@@ -98,13 +101,13 @@ export class CaseView {
     } else if (got) {
       const d = ITEMS[got.id];
       stage.classList.add('won', `r-${d.rarity}`);
-      stage.append(pic(got.id, d.name) ?? '', make('b', 'case-name', d.name), make('p', 'case-desc', d.desc), make('p', 'case-says', `商人：「${(got.line ??= any(got.rare ? REMARK.rare : REMARK.junk))}」`));
+      stage.append(pic(got.id, d.name) ?? '', make('b', 'case-name', d.name), make('p', 'case-desc', d.desc), make('p', 'case-says', `商人：「${(got.line ??= any(got.rare ? REMARK.rare : got.free ? REMARK.free : REMARK.junk))}」`));
     } else {
       const d = ITEMS[CASE.id];
-      stage.append(pic(CASE.id, d.name) ?? '', make('b', 'case-name', d.name), make('p', 'case-desc', this.intro));
+      stage.append(pic(CASE.id, d.name) ?? '', make('b', 'case-name', d.name), make('p', 'case-desc', profile.gift > 0 && n ? GIFT : this.intro));
     }
     const btns = make('div', 'case-btns');
-    const go = make('button', 'go', `買鑰匙開箱（${CASE.key.toLocaleString()} 元）`);
+    const go = make('button', 'go', keyPrice(profile) ? `買鑰匙開箱（${CASE.key.toLocaleString()} 元）` : '免費開箱（G胖請客）');
     go.dataset.do = 'open';
     go.disabled = Boolean(spin || no);
     const back = make('button', 'back', '回去買賣');

@@ -8,6 +8,7 @@ export const CASE = {
   id: 'loot_gabenbox',
   safe: 0.2,
   key: 5000,
+  gift: 1, // 見面禮：送幾把免費的鑰匙（箱子送一個，見 fcamp.js）
   rare: 0.03,
   rares: { melee_butterfly: 8, melee_karambit: 8, melee_m9: 12, melee_skeleton: 12, melee_flip: 15, melee_shadow: 15, melee_bowie: 15, melee_kukri: 15 },
   junk: { melee_butter: 40, melee_cutter: 35, melee_fruit: 25 },

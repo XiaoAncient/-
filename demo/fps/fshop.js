@@ -126,7 +126,7 @@ export class Shop extends ShopUI {
     this.el.talk.hidden = this.el.box.hidden = !on;
     if (!on) return;
     const n = casesOf(world).length;
-    const label = `開箱：${ITEMS[CASE.id].name}${n ? `（有 ${n} 箱）` : ''}`;
+    const label = `開箱：${ITEMS[CASE.id].name}${n ? `（有 ${n} 箱${profile.gift > 0 ? '，這次免費' : ''}）` : ''}`;
     if (this.el.box.textContent !== label) this.el.box.textContent = label;
     if (this.greet) {
       this.greet = false;
@@ -251,7 +251,7 @@ export function guidePage() {
   p('安全包裡的東西死了也帶得出去。沒帶進去的東西留在倉庫，很安全。出發前可以在商人那裡幫裝備買保險，死了會送回來。');
 
   h('G胖的私密箱箱');
-  p(`地圖上的保險箱偶爾會放著一箱。帶回安全屋，對箱子按右鍵，或在商人這裡按「開箱」，花 ${CASE.key.toLocaleString()} 元買一把鑰匙打開。裡面有什麼，開了才知道。`);
+  p(`地圖上的保險箱偶爾會放著一箱。帶回安全屋，對箱子按右鍵，或在商人這裡按「開箱」，花 ${CASE.key.toLocaleString()} 元買一把鑰匙打開。第一次來的人送一箱，鑰匙免費。裡面有什麼，開了才知道。`);
 
   h('子彈和護甲');
   p('看子彈的「穿甲等級」和護甲的「等級」差多少。打身體看防彈衣，打頭看頭盔。護甲會越打越破，耐久歸零就沒有用了。近戰武器不管護甲。');

@@ -26,12 +26,14 @@ export const oddsOf = (id) => (id in CASE.rares ? CASE.rare * CASE.rares[id] : (
 // 身上和倉庫裡的箱子。回傳 [{ it, list }]
 export const casesOf = (w) => [w.player.inv, w.stash?.items ?? []].flatMap((list) => list.filter((it) => it?.id === CASE.id).map((it) => ({ it, list })));
 
+// 下一把鑰匙多少錢：見面禮送的那一把免費
+export const keyPrice = (profile) => (profile.gift > 0 ? 0 : CASE.key);
 // 現在能不能開。可以是 null，不行是為什麼
 export function openNo(w, profile) {
   const [one] = casesOf(w);
   if (!w.safehouse || !w.stash) return '要在安全屋才能開';
   if (!one) return '沒有箱子。地圖上的保險箱裡偶爾會有';
-  if (profile.money < CASE.key) return `錢不夠，鑰匙一把 ${CASE.key.toLocaleString()} 元`;
+  if (keyPrice(profile) > profile.money) return `錢不夠，鑰匙一把 ${CASE.key.toLocaleString()} 元`;
   // 從背包拿出來的箱子空出一格，刀就放那裡；倉庫裡的箱子不佔格，刀會佔一格
   if (one.list !== w.player.inv && slotsLeft(w.stash, 'melee_knife') <= 0) return '倉庫滿了，刀沒有地方放';
   return null;
@@ -41,12 +43,14 @@ export function openCase(w, profile, rnd) {
   const no = openNo(w, profile);
   if (no) return { no };
   const [{ it, list }] = casesOf(w);
-  profile.money -= CASE.key;
+  const free = profile.gift > 0;
+  profile.money -= keyPrice(profile);
+  if (free) profile.gift--;
   const { id, rare } = rollCase(rnd);
   const knife = makeItem(w, id);
   list.splice(list.indexOf(it), 1, knife);
   w.stash.revealed = w.stash.items.length;
-  return { id, rare, knife, inBag: list === w.player.inv };
+  return { id, rare, free, knife, inBag: list === w.player.inv };
 }
 
 // 轉盤上的一排：第 stop 個是真的開到的，其他照一樣的機率抽

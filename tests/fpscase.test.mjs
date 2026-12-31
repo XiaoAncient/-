@@ -4,17 +4,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { CASE, JUNK, KNIVES, RARES } from '../demo/fps/fitems.js';
-import { REEL, casesOf, hideCases, oddsOf, openCase, openNo, reelAt, reelOf, rollCase } from '../demo/fps/fcase.js';
+import { REEL, casesOf, hideCases, keyPrice, oddsOf, openCase, openNo, reelAt, reelOf, rollCase } from '../demo/fps/fcase.js';
 import { createSafe, createWorld, emptyCmd } from '../demo/fps/fsim.js';
 import { FpsHost } from '../demo/fps/fhost.js';
-import { load } from '../demo/fps/fcamp.js';
+import { greeting, importSave, load } from '../demo/fps/fcamp.js';
 import { BITS, caseBits, caseGeo } from '../demo/fps/fknives.js';
 import { FLIPS, STANCE } from '../demo/fps/fflips.js';
 import { trickPose } from '../demo/fps/ftricks.js';
 import { meleeGeo } from '../demo/fps/fblades.js';
 import { Parts, drawViewMelee } from '../demo/fps/fmodel.js';
 import { hasPic } from '../demo/fps/ficons.js';
-import { INTRO, REMARK } from '../demo/fps/fcaseui.js';
+import { GIFT, INTRO, REMARK } from '../demo/fps/fcaseui.js';
 import { NET, TUNE } from '../demo/fps/fdata.js';
 import { Mirror } from '../demo/fps/fmirror.js';
 import { cleanEvent } from '../demo/fps/fproto.js';
@@ -105,6 +105,39 @@ test('開箱：扣 5,000 元、箱子不見、刀放在箱子原來的地方；�
   assert.equal(casesOf(w).length, 1);
   assert.match(openNo(home(0).w, profile), /沒有箱子/);
   assert.match(openNo(createWorld(3), profile), /安全屋/);
+});
+
+test('開箱：見面禮送一箱、第一把鑰匙免費；每個存檔只送一次，之前就在玩的也有', () => {
+  const again = (p) => load(JSON.parse(JSON.stringify(p)));
+  const count = (p) => p.stash.filter((i) => i.id === CASE.id).length;
+  const old = { ...newProfile(), money: 300 }; // 還沒有見面禮的時候存的
+  assert.equal(old.gift, undefined);
+  for (const first of [load(null), again(old), importSave(JSON.stringify(old))]) {
+    assert.equal(count(first), 1);
+    assert.equal(first.gift, 1);
+    assert.match(greeting(first), /G胖.*免費/);
+    let p = again(again(first)); // 沒開就關掉網頁：還在，不會多送
+    assert.equal(count(p), 1);
+    p.money = 0;
+    const w = createSafe(p, 5);
+    w.stash.items.push(makeItem(w, CASE.id));
+    assert.equal(keyPrice(p), 0);
+    const r = openCase(w, p, seq(0.5, 0));
+    assert.ok(r.free && r.id === 'melee_butter' && p.money === 0, '沒有錢也能開');
+    assert.equal(keyPrice(p), CASE.key);
+    assert.match(openCase(w, p).no, /錢不夠/, '第二箱要錢');
+    p.money = CASE.key;
+    assert.equal(openCase(w, p, seq(0.5, 0)).free, false);
+    assert.equal(p.money, 0);
+    syncProfile(w, p);
+    p = again(p);
+    assert.equal(count(p), 0, '開過了不再送');
+    assert.equal(p.gift, 0);
+    assert.ok(!/G胖/.test(greeting(p)));
+    assert.equal(count(importSave(JSON.stringify(p))), 0);
+  }
+  for (const bad of [-1, 99, 'x', null]) assert.equal(load({ ...newProfile(), gift: bad }).gift, 1);
+  assert.ok(REMARK.free.length >= 2);
 });
 
 test('開箱：箱子和刀存檔再讀回來都還在，拿得到手上；打起來和生鏽小刀一樣，死了照原版會掉', () => {
@@ -220,7 +253,7 @@ test('開箱：商人的面板有「開箱」，說明寫了在哪裡找、怎�
   assert.ok(src('fshop.js').includes("this.show('case')"));
   assert.ok(src('main.js').includes('shop.onCase') && src('main.js').includes('inv.onCase'));
   // 保留驚喜：箱子的說明、介紹、面板、筆記都不寫機率，也不寫裡面有什麼刀；轉盤上的稀有刀是問號
-  const texts = [ITEMS[CASE.id].desc, ...INTRO, src('fcaseui.js'), src('fshop.js').match(/h\('G胖的私密箱箱'\);[^]*?h\(/)[0]];
+  const texts = [ITEMS[CASE.id].desc, GIFT, ...INTRO, src('fcaseui.js'), src('fshop.js').match(/h\('G胖的私密箱箱'\);[^]*?h\(/)[0]];
   for (const t of texts) for (const word of ['%', 'oddsOf', '稀有刀的機率', ...RARES.map((id) => ITEMS[id].name)]) assert.ok(!t.includes(word), word);
   assert.ok(src('fcaseui.js').includes("'cell case-secret'"));
   assert.ok(new Set(INTRO).size >= 5);
