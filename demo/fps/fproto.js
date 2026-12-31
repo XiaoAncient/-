@@ -81,7 +81,7 @@ const index = (list, v) => Math.max(0, list.indexOf(v));
 
 // 一個角色：[編號, 開關, 探頭, 離地, 換彈剩幾秒, 換彈要幾秒, 多警覺]，死了再加 [倒下多久, 倒法…]
 export function packBody(e) {
-  const on = [e.prone, e.down || (e.kind === 'player' && e.prone), e.hot, e.lamp, e.crouching, e.reloadEmpty];
+  const on = [e.prone, e.down || (e.kind === 'player' && e.prone), e.hot, e.lamp, e.crouching, e.reloadEmpty, Boolean(e.reviving)];
   const out = [e.id, on.reduce((n, v, i) => n + (v ? 1 << i : 0), 0), r(e.leanOff ?? 0), r(e.hop ?? 0), r(Math.max(0, e.reloadT ?? 0)), r(e.reloadDur ?? 1), r(e.heed ?? 0), e.using && USES.includes(e.using.id) ? [index(USES, e.using.id), r(e.using.t), r(e.using.total)] : 0, e.show ? packShow(e.show) : 0];
   if (e.dead) {
     const d = e.death;
@@ -93,7 +93,7 @@ export function cleanBody(v) {
   if (!Array.isArray(v) || !Number.isInteger(v[0]) || !Number.isInteger(v[1])) return null;
   const on = (i) => (v[1] & (1 << i)) !== 0;
   const out = {
-    id: v[0], prone: on(0), down: on(1), hot: on(2), lamp: on(3), crouching: on(4), reloadEmpty: on(5),
+    id: v[0], prone: on(0), down: on(1), hot: on(2), lamp: on(3), crouching: on(4), reloadEmpty: on(5), helping: on(6), // helping：正在扶隊友
     leanOff: num(v[2], -1, 1), hop: num(v[3], 0, 4), reloadT: num(v[4], 0, 200), reloadDur: num(v[5], 0.1, 200, 1), heed: num(v[6], 0, 1),
   };
   const u = v[7];

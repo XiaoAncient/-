@@ -10,6 +10,7 @@
 import { DEATHS, springTo } from './fbody.js';
 import { sightOf } from './fmodel.js';
 import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
+import { Fallen } from './fdown.js';
 import { Medic } from './fmed.js';
 import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
 import { createWorld, createSafe, facingThing, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
@@ -145,6 +146,7 @@ let oldYaw = 0;
 let oldPitch = 0;
 let climb = [0, 0]; // 後座力留下來、還沒加到視角的部分
 const medic = new Medic(); // 用醫療用品的動作（fmed.js）
+const fallen = new Fallen(); // 倒地、扶隊友的動作
 const hands = new Hands(); // 手上的動作：換彈、拉槍機、換槍、拿出來（fhold.js）
 let toss = null; // 左手正在丟東西 { t, kind }
 let callT = 2.5; // 商人下一次喊話還有幾秒
@@ -1032,8 +1034,10 @@ function frame(now) {
   // 用醫療用品、修護甲：手上的先放下去，做完再拿起來
   const cure = medic.step(p.dead || p.downed ? null : p.using, step1);
   if (AUTO && q.has('med')) Object.assign(cure, { stow: 1, heal: { id: q.get('med'), b: num('b', 0.5), k: num('k', 1) } });
+  // 倒地、扶隊友：槍放下去，換成兩隻手。扶到一半要開槍、換彈就先把槍拿起來
+  const fell = fallen.step(p, on ? (Math.hypot(p.x - p.px, p.y - p.py) / DT) * dt : 0, step1, (buttons & 3) !== 0 || p.reloadT > 0 || p.fireCd > 0);
   // 刀、槍的花招做到哪裡：下一步送給房主，隊友才看得到
-  showing = raise && raise.b > 0 && raise.w >= 1 && !cure.heal ? { act: hands.draw?.from === 0 ? 'look' : 'draw', t: raise.b * raise.len, len: raise.len } : null;
+  showing = raise && raise.b > 0 && raise.w >= 1 && !cure.heal && !fell.stow ? { act: hands.draw?.from === 0 ? 'look' : 'draw', t: raise.b * raise.len, len: raise.len } : null;
   const fix = { reload: q.has('reload') ? num('reload', 0.5) : undefined, empty: q.has('empty'), press: q.has('press'), cycle: q.has('cycle') ? num('cycle', 0.5) : undefined };
   const act = hands.of(p, same ? item : null, step1, on ? Math.max(0, DT - acc) : 0, fix);
   const scoped = item?.kind === 'gun' && sightOf(item.id, item.att).scoped && p.aim > 0.95 && same;
@@ -1045,8 +1049,9 @@ function frame(now) {
     cam, seat,
     yaw, pitch, alpha, item: shown, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6),
     shut: Math.min(1, 0.02 + (shutT / 0.35) ** 2), nvg: !seat && !p.dead && inSewer(w, p.x, p.y) && lightOf(p) === 'nvg',
-    roll: feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: on ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower, cure.stow * cure.stow * (3 - 2 * cure.stow)), raise, heal: cure.heal, ...act,
-    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || Boolean(p.downed) || scoped,
+    roll: fell.roll * tune.shake + feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: on ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower, fell.stow, cure.stow * cure.stow * (3 - 2 * cure.stow)), raise, heal: cure.heal, ...act,
+    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || (scoped && !fell.pose),
+    down: fell.pose, dip: fell.dip, side: p.helper ? Math.atan2(p.helper.y - p.y, p.helper.x - p.x) - yaw : 0,
   });
   const eye = view.at; // 畫這一格的眼睛：貼在世界裡的字才對得準
   marks.show(seat ?? p, eye, mark, on ? dt : 0);

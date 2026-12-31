@@ -110,6 +110,11 @@ export const MATE = { blade: [0.56, 0.05], med: [0.52, -0.1], arm: 1.75, idle: [
 // 用醫療用品、修護甲的動作（fmed.js）。slow／fast（針劑）：[槍放下去, 手舉起來, 手放下去] 各幾秒；drop：手從多低的地方上來；turns：繃帶繞幾圈
 export const MED = { slow: [0.16, 0.2, 0.16], fast: [0.07, 0.07, 0.14], drop: 0.36, turns: 5 };
 
+// 倒地、被扶、扶人的動作（fdown.js、fbody.js）。只是樣子，規則照原版的 DOWNED
+// stow：槍放下去幾秒；hands：手撐到地上幾秒；up：手收起來幾秒；kneel：蹲下去扶人幾秒；dip：扶人的時候眼睛低多少；jolt／roll：倒下去頭晃多大、躺著歪多少（弧度）
+// stride：爬多遠兩隻手各伸一次；look：什麼時候舉手看到血 [開始, 舉好, 放下, 放好]；press：扶到幾成的時候改成拉他的手；pair：多近算是在扶他；shot：扶到一半開槍，槍舉著幾秒
+export const DOWN = { stow: 0.14, hands: 0.5, up: 0.28, kneel: 0.34, dip: 0.55, jolt: 2.6, roll: 0.13, stride: 0.95, look: [0.7, 1.15, 2.1, 2.6], press: [0.62, 0.74], pair: 2, shot: 0.7 };
+
 // 夜晚，照原版的視野規則（src/config.js 的 VISION、LIGHT）：自己的燈照多遠、多寬，瞄準的時候比較窄、比較遠
 export const NIGHT = {
   range: VISION.range, cone: VISION.coneDeg, aimRange: VISION.aimRange, aimCone: VISION.aimConeDeg,
@@ -390,7 +395,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 8, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 9, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

@@ -11,7 +11,9 @@ import { drawMed, kindOf, medGeo, Medic, MED_KIND } from '../demo/fps/fmed.js';
 import { TRICKS } from '../demo/fps/ftricks.js';
 import { DRAW, NET, TUNE } from '../demo/fps/fdata.js';
 import { applyMapChanges, createMirror } from '../src/net/client.js';
-import { GAME_VERSION } from '../src/config.js';
+import { GAME_VERSION, PLAYER } from '../src/config.js';
+import { DOWNED } from '../src/sim/combat.js';
+import { pairUp } from '../demo/fps/fdown.js';
 import { MEDS, MELEE, REPAIR } from '../src/data/items.js';
 import { addItem, makeItem } from '../src/sim/inventory.js';
 
@@ -200,6 +202,41 @@ test('連線：轉刀、檢視和用醫療用品，隊友都看得到；做完�
   assert.ok(seen().using.t > 0.3);
   run(host, [a, b], 200);
   assert.equal(seen().using, null);
+});
+
+test('連線：誰在扶誰，另外兩個人都看得到；倒地爬的速度照原版', () => {
+  const host = room();
+  const [a, b, c] = ['甲', '乙', '丙'].map((name) => new Friend(host, { name, lag: 2 }));
+  calm(host.world);
+  run(host, [a, b, c], 20);
+  const seen = (f, who) => f.m.w.pals.find((e) => e.id === who.sess.id);
+  Object.assign(b.p, { downed: { t: DOWNED.time, src: null, def: null, revive: 0 }, hp: 0 });
+  Object.assign(a.p, { x: b.p.x + 0.9, y: b.p.y, px: b.p.x + 0.9, py: b.p.y });
+  run(host, [a, b, c], 30);
+  assert.ok(!seen(b, a).helping && seen(c, b).downed);
+  run(host, [a, b, c], 60, (f) => (f === a ? { useHeld: true } : {}));
+  for (const f of [b, c]) {
+    assert.ok(seen(f, a).helping, `${f === b ? '乙' : '丙'}看到甲在扶人`);
+    pairUp(f.m.w);
+  }
+  assert.equal(b.m.w.player.helper, seen(b, a));
+  assert.equal(seen(c, a).aid, seen(c, b));
+  pairUp(a.m.w);
+  assert.equal(a.m.w.player.aid, seen(a, b), '甲自己也知道在扶誰');
+  run(host, [a, b, c], 20);
+  assert.ok(!seen(c, a).helping, '放開就沒有了');
+  // 爬
+  b.p.downed.t = DOWNED.time;
+  const best = Math.max(...[0, 1.57, 3.14, 4.71].map((yaw) => {
+    b.yaw = yaw;
+    const { x, y } = b.p;
+    run(host, [a, b, c], 60, (f) => (f === b ? { fwd: 1 } : {}));
+    return Math.hypot(b.p.x - x, b.p.y - y);
+  }));
+  const speed = PLAYER.speedWalk * DOWNED.crawl;
+  assert.ok(best > speed * 0.85 && best < speed * 1.05, `一秒爬 ${best.toFixed(2)}，原版 ${speed.toFixed(2)}`);
+  assert.equal(cleanBody([1, 1 << 6, 0, 0, 0, 1, 0, null, null]).helping, true);
+  assert.equal(cleanBody([1, 0, 0, 0, 0, 1, 0, null, null]).helping, false);
 });
 
 test('連線：亂送的動作不會壞掉', () => {

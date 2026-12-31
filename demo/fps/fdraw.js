@@ -6,6 +6,7 @@ import { PROPS, buildProps } from './fplants.js';
 import { attGeo, buildGun, fist, loadGeo, sleeve, throwGeo } from './fguns.js';
 import { bladeBits, meleeGeo } from './fblades.js';
 import { caseBits, caseGeo } from './fknives.js';
+import { drawDown, pairUp } from './fdown.js';
 import { drawMed, medGeo } from './fmed.js';
 import { BEASTS } from './fbeast.js';
 import { buildHand } from './fhand.js';
@@ -757,7 +758,7 @@ export class View {
     const pitch = v.pitch + v.kick;
     const off = lerp(p.pleanOff, p.leanOff);
     const lean = off / MOVES.lean; // -1～1
-    const eye = [lerp(p.px, p.x) - Math.sin(v.yaw) * off, lerp(p.peye, p.eye) - p.leanDrop + lerp(p.phop, p.hop) + Math.sin(v.bob * 2) * 0.018 * v.move * v.shake, lerp(p.py, p.y) + Math.cos(v.yaw) * off];
+    const eye = [lerp(p.px, p.x) - Math.sin(v.yaw) * off, lerp(p.peye, p.eye) - p.leanDrop - (v.dip ?? 0) + lerp(p.phop, p.hop) + Math.sin(v.bob * 2) * 0.018 * v.move * v.shake, lerp(p.py, p.y) + Math.cos(v.yaw) * off];
     if (w.slip) {
       // 連線：位置被房主修正的時候慢慢滑過去，不會跳一下
       eye[0] += lerp(w.slip.px, w.slip.x);
@@ -786,6 +787,7 @@ export class View {
 
     // 敵人
     const folk = w.merchant ? [w.merchant] : w.pals ? [...w.enemies, ...w.pals] : w.enemies;
+    if (w.pals) pairUp(w);
     for (const e of folk) {
       const near = Math.hypot(e.x - eye[0], e.y - eye[2]) < v.far;
       if (near && !e.dead) animate(this.stateOf(e).anim, e, v.dt);
@@ -836,7 +838,10 @@ export class View {
     if (!v.hideGun) {
       this.out.clear();
       const it = v.item;
-      if (v.heal) {
+      if (v.down) {
+        drawDown(this.out, v.down, { pitch, side: v.side, breath: v.breath });
+        view = { tip: [0, 0, -0.5], dot: null };
+      } else if (v.heal) {
         drawMed(this.out, v.heal);
         view = { tip: [0, 0, -0.5], dot: null };
       } else if (it?.kind === 'gun') view = drawViewGun(this.out, it.id, { ...v, att: it.att, lean });
