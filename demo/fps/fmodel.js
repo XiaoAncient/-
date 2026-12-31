@@ -342,7 +342,7 @@ const joins = (pistol, a) => {
 };
 const AWAY = [-0.16, -0.34, -0.12];
 // 拿起來之後檢查一下槍（每一把做什麼在 fdata.js 的 DRAW.guns）。b：0～1，頭尾都回到平常的樣子
-// 回傳 fore、hold、on：左手在哪裡、什麼手勢、多像那個手勢；right、grab：右手離開握把去哪裡；spin：左手繞著槍管轉、free：手指鬆開；pull：槍收回來多少；slide／bolt／pump：零件移多少；open：折開、甩開多少；turn、tilt：槍翻多少；bump：頂一下；roll：左右轉
+// 回傳 fore、hold、on：左手在哪裡、什麼手勢、多像那個手勢；right、grab：右手離開握把去哪裡；pull：槍收回來多少；slide／bolt／pump：零件移多少；open：折開、甩開多少；turn、tilt：槍翻多少；bump：頂一下；roll：左右轉
 const LOOK_RACK = 1.5; // 按 Y 檢視最後拉槍機，比拿出來的時候拉開一點
 // far：拉槍機拉多開（幾倍）
 function checkPose(g, act, b, far = 1, optic = false) {
@@ -369,14 +369,6 @@ function checkPose(g, act, b, far = 1, optic = false) {
       ...go([[0.3, [mx - 0.02, my - 0.12, mz - 0.02]], [0.46, [mx, my, mz]], [0.56, [mx, my - 0.02, mz]], [0.74, [mx - 0.01, my - 0.03, mz + 0.01]]], 'mag', 0.32, 0.66),
       turn: look * 0.25, tilt: look, bump: key([[0.4, 0], [0.47, 1], [0.7, 0]], b),
     };
-  }
-  if (act === 'twist') {
-    // 握住滅音器往裡面轉緊兩下：手繞著滅音器轉，轉回來的時候手指鬆開一點
-    const z = Math.min(g.tip[2] - 0.055, 0.4);
-    const spin = key([[0.28, 0.35], [0.44, -0.75], [0.54, 0.35], [0.7, -0.75], [0.84, 0]], b);
-    const free = Math.max(key([[0.44, 0], [0.49, 1], [0.54, 0]], b), 0);
-    const near = key([[0.04, 0], [0.26, 1], [0.76, 1], [0.98, 0]], b);
-    return { fore: g.fore.map((n, i) => n + ([-0.004, g.tip[1] - 0.004, z][i] - n) * near), hold: 'fore', on: near, spin: spin * near, free, pull: near * (g.stock ? 0.1 : 0.17), yaw: -look * (g.stock ? 0.3 : 0.62), turn: look * 0.2 - spin * 0.08, tilt: look * 0.6, bump: 0.3 * Math.max(0, -spin) * near };
   }
   if (act === 'cover') {
     // 從上面壓一下上蓋
@@ -504,7 +496,6 @@ export function drawViewGun(out, id, v, tint = 1) {
   let arrow = v.loaded === false ? null : 'on';
   let seat = null;
   let peek = 0; // 拿出來的時候折開看一眼多少
-  let spin = 0; // 左手繞著槍管轉（轉滅音器）
   let tuck = 0; // 槍收近一點
   let yaw = 0; // 槍口往左邊帶（拉滑套的時候看得到整把槍）
   let press = null; // 正在壓子彈
@@ -602,11 +593,9 @@ export function drawViewGun(out, id, v, tint = 1) {
       if (plus && q.hold) second = [q.hold, q.on * w];
       turns = q.turns ?? turns;
       if (q.lid) lid = q.lid * w;
-      spin = (q.spin ?? 0) * w;
       tuck += (q.pull ?? 0) * w;
       yaw += (q.yaw ?? 0) * w;
       if (!plus && q.hold && hold[0] === rest && !(hold[2] > 0)) hold = [rest, q.hold, q.on * w];
-      if (q.free) hold = [q.hold, 'open', q.free * 0.45 * w];
       turn += q.turn * w;
       tilt = plus ? tilt + q.tilt * w * (1 - Math.min(1, tilt)) : Math.max(tilt, q.tilt * w);
       if (q.open) open = peek = Math.max(open, q.open * w);
@@ -720,7 +709,7 @@ export function drawViewGun(out, id, v, tint = 1) {
     let L = between(...hold);
     if (loosen > 0) L = mixHold(L, between(rest, rest, 0), loosen);
     if (second) L = mixHold(L, between(second[0], second[0], 0), second[1]);
-    let HL = box ? handFrame(box, fore, L) : spin ? handFrame(joint(M, ...fore, 0, 0, spin), [0, 0, 0], L) : handFrame(M, fore, L);
+    let HL = box ? handFrame(box, fore, L) : handFrame(M, fore, L);
     if (home) HL = mixFrame(handFrame(M, home, L), HL, v.raise.w);
     if (act?.off) {
       // 左手放開，收到畫面左下角外面

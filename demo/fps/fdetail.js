@@ -145,7 +145,7 @@ export function longDetail(p, s) {
     for (const z of [h0 + 0.004, h1 - 0.012]) g.loft([z, z + 0.001, z + 0.008, z + 0.009].map((v, i) => ring(0, hy, v, hw * (i % 3 ? 1.06 : 1), hh * (i % 3 ? 1.06 : 1), 2, 18)));
   }
   // 槍管：前背帶環、槍管上的箍
-  if (!s.fat && s.bz - h1 > 0.12) {
+  if (!s.fat && !s.jacket && s.bz - h1 > 0.12) {
     const z = h1 + (s.bz - h1) * 0.32;
     const B = p.barrel ?? g;
     B.set('gunmetal', [0.32, 0.32, 0.33]);

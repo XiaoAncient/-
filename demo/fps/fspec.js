@@ -12,7 +12,7 @@ const TAN = [0.98, 0.84, 0.62];
 const OLIVE = [0.5, 0.52, 0.36];
 
 // 長槍。rec：機匣 [後, 前, 下, 上, 半寬, 'box' 或 'round']　by／bz／br：槍管的高度、到哪裡、多粗
-// hg：護木 [樣子, 從, 到, 半寬, 半高, 高度]　stock：槍托　mag：[樣子, 位置, 多長, 半寬, 半深, 往前彎多少]　iron：照門、準星的位置　rail：上面裝瞄準器的高度
+// hg：護木 [樣子, 從, 到, 半寬, 半高, 高度]，左手整隻都要握在這裡面（前後各約 7 公分），再往前就是燙的槍管　jacket：護木前面的散熱罩　stock：槍托　mag：[樣子, 位置, 多長, 半寬, 半深, 往前彎多少]　iron：照門、準星的位置　rail：上面裝瞄準器的高度
 // cock：拉柄在左邊的槍 [前後位置, 高度]，用左手拉；沒寫的在右邊，用右手拉
 const L = (o) => ({ own: 'long', col: BLACK, wood: null, rail: 0.058, by: 0.034, br: 0.0085, muzzle: 'bare', grip: true, stock: 'fixed', rack: 0.055, parts: ['body', 'mag', 'bolt'], ...o });
 const mag = (kind, z, len, w = 0.0115, d = 0.031, bend = 0.03) => ({ kind, z, len, w, d, bend });
@@ -27,17 +27,17 @@ export const SPECS = {
   pistol_revolver: { own: 'revolver', col: [0.62, 0.62, 0.63], gripCol: [0.75, 0.42, 0.26] },
   // ---------- 衝鋒槍 ----------
   smg_compact: { own: 'model', family: 'smg' },
-  smg_worn: L({ rec: [-0.14, 0.17, 0.008, 0.058, 0.021, 'round'], bz: 0.36, hg: ['jacket', 0.17, 0.33, 0.021, 0.021, 0.034], stock: 'wire', mag: mag('box', 0.115, 0.21, 0.011, 0.018, 0), iron: [-0.09, 0.32], col: [0.4, 0.38, 0.36], worn: true, rail: 0.06 }),
-  smg_45: L({ rec: [-0.15, 0.2, -0.012, 0.06, 0.021, 'box'], bz: 0.36, hg: ['box', 0.2, 0.3, 0.02, 0.024, 0.026], stock: 'fold', mag: mag('box', 0.14, 0.2, 0.014, 0.02, 0), iron: [-0.09, 0.28], rail: 0.06, hold: 0.238 }),
-  smg_silenced: L({ rec: [-0.14, 0.18, 0.004, 0.062, 0.02, 'round'], bz: 0.5, br: 0.022, hg: ['round', 0.17, 0.3, 0.025, 0.027, 0.032], muzzle: 'none', fat: [0.3, 0.5, 0.022], stock: 'fixed', mag: mag('curve', 0.13, 0.17, 0.011, 0.019, 0.03), iron: [-0.09, 0.27], cock: [0.215, 0.058], rail: 0.062 }),
-  smg_rapid: L({ rec: [-0.16, 0.16, -0.016, 0.062, 0.022, 'box'], bz: 0.27, br: 0.007, hg: ['box', 0.16, 0.225, 0.02, 0.026, 0.024], muzzle: 'flash', stock: 'fold', mag: mag('curve', 0.105, 0.2, 0.0115, 0.019, 0.026), iron: [-0.1, 0.2], cock: [0.13, 0.05], rail: 0.062, foreGrip: true, col: [0.34, 0.35, 0.36] }),
-  smg_sup556: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.0185, 'box'], bz: 0.52, br: 0.0215, hg: ['rail', 0.175, 0.32, 0.024, 0.026, 0.031], muzzle: 'none', fat: [0.32, 0.52, 0.0215], stock: 'tube', mag: mag('curve', 0.108, 0.17, 0.0118, 0.031, 0.022), iron: [-0.1, 0.3], col: [0.27, 0.27, 0.29] }),
+  smg_worn: L({ rec: [-0.14, 0.17, 0.008, 0.058, 0.021, 'round'], bz: 0.425, hg: ['wood', 0.165, 0.29, 0.0225, 0.0235, 0.027], hold: 0.212, woodHg: true, wood: [0.62, 0.38, 0.26], jacket: [0.288, 0.395, 0.0185, 0.0185, 0.034], stock: 'wire', mag: mag('box', 0.115, 0.21, 0.011, 0.018, 0), iron: [-0.09, 0.375], col: [0.4, 0.38, 0.36], worn: true, rail: 0.06 }),
+  smg_45: L({ rec: [-0.15, 0.2, -0.012, 0.06, 0.021, 'box'], bz: 0.39, hg: ['box', 0.2, 0.325, 0.02, 0.024, 0.026], stock: 'fold', mag: mag('box', 0.14, 0.2, 0.014, 0.02, 0), iron: [-0.09, 0.3], rail: 0.06, hold: 0.24 }),
+  smg_silenced: L({ rec: [-0.14, 0.18, 0.004, 0.062, 0.02, 'round'], bz: 0.5, br: 0.022, hg: ['round', 0.17, 0.3, 0.025, 0.027, 0.032], muzzle: 'none', fat: [0.3, 0.5, 0.022], stock: 'fixed', mag: mag('curve', 0.13, 0.17, 0.011, 0.019, 0.03), iron: [-0.09, 0.27], cock: [0.215, 0.058], rail: 0.062, hold: 0.226 }),
+  smg_rapid: L({ rec: [-0.16, 0.16, -0.016, 0.062, 0.022, 'box'], bz: 0.355, br: 0.007, hg: ['box', 0.16, 0.302, 0.02, 0.026, 0.024], muzzle: 'flash', stock: 'fold', mag: mag('curve', 0.105, 0.2, 0.0115, 0.019, 0.026), iron: [-0.1, 0.275], cock: [0.13, 0.05], rail: 0.062, foreGrip: true, hold: 0.2, col: [0.34, 0.35, 0.36] }),
+  smg_sup556: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.0185, 'box'], bz: 0.52, br: 0.0215, hg: ['rail', 0.175, 0.32, 0.024, 0.026, 0.031], muzzle: 'none', fat: [0.32, 0.52, 0.0215], stock: 'tube', mag: mag('curve', 0.108, 0.17, 0.0118, 0.031, 0.022), iron: [-0.1, 0.3], hold: 0.244, col: [0.27, 0.27, 0.29] }),
   // ---------- 步槍、機槍 ----------
   rifle_ar: { own: 'model', family: 'rifle' },
   rifle_556: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.0185, 'box'], bz: 0.67, hg: ['round', 0.175, 0.44, 0.025, 0.029, 0.032], muzzle: 'flash', stock: 'fixed', mag: mag('curve', 0.108, 0.155, 0.0112, 0.031, 0.016), iron: [-0.1, 0.46], handle: true, col: [0.27, 0.27, 0.28], rail: 0.058 }),
   rifle_mil: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.019, 'box'], bz: 0.66, hg: ['rail', 0.175, 0.5, 0.0235, 0.0265, 0.031], muzzle: 'brake', stock: 'tube', mag: mag('curve', 0.108, 0.17, 0.012, 0.0315, 0.022), iron: [-0.1, 0.47], col: [0.78, 0.66, 0.48], magCol: [0.7, 0.58, 0.42], foreGrip: true }),
   rifle_battle: L({ rec: [-0.16, 0.19, -0.014, 0.062, 0.0195, 'box'], bz: 0.78, br: 0.0095, hg: ['round', 0.19, 0.46, 0.025, 0.028, 0.03], muzzle: 'flash', stock: 'fixed', mag: mag('box', 0.125, 0.145, 0.014, 0.036, 0), iron: [-0.12, 0.49], cock: [0.25, 0.062], rail: 0.062, woodHg: true, wood: [0.72, 0.42, 0.28], top: true }),
-  rifle_silenced: L({ rec: [-0.15, 0.17, -0.01, 0.06, 0.0195, 'box'], bz: 0.62, br: 0.0235, hg: ['round', 0.17, 0.27, 0.0255, 0.029, 0.03], muzzle: 'none', fat: [0.27, 0.62, 0.0235], stock: 'skel', wood: [0.62, 0.1, 0.08], recCol: [0.17, 0.17, 0.19], col: [0.2, 0.2, 0.22], magCol: [0.17, 0.17, 0.19], mag: mag('curve', 0.11, 0.115, 0.013, 0.032, 0.012), iron: [-0.1, 0.5], rail: 0.06, hold: 0.21, parts: ['body', 'mag', 'bolt', 'charm'] }),
+  rifle_silenced: L({ rec: [-0.15, 0.17, -0.01, 0.06, 0.0195, 'box'], bz: 0.62, br: 0.0235, hg: ['round', 0.17, 0.295, 0.0255, 0.029, 0.03], muzzle: 'none', fat: [0.295, 0.62, 0.0235], stock: 'skel', wood: [0.62, 0.1, 0.08], recCol: [0.17, 0.17, 0.19], col: [0.2, 0.2, 0.22], magCol: [0.17, 0.17, 0.19], mag: mag('curve', 0.11, 0.115, 0.013, 0.032, 0.012), iron: [-0.1, 0.5], rail: 0.06, hold: 0.222, parts: ['body', 'mag', 'bolt', 'charm'] }),
   rifle_carbine: L({ rec: [-0.12, 0.19, 0.012, 0.062, 0.0185, 'box'], bz: 0.68, by: 0.036, br: 0.0082, hg: ['wood', 0.17, 0.45, 0.024, 0.0275, 0.026], muzzle: 'bare', stock: 'sport', grip: false, wood: WOOD, mag: mag('box', 0.14, 0.075, 0.013, 0.036, 0.008), iron: [0.12, 0.655], rail: 0.062, gas: true }),
   rifle_marksman: L({ rec: [-0.15, 0.19, -0.013, 0.06, 0.0195, 'box'], bz: 0.82, br: 0.0095, hg: ['rail', 0.19, 0.52, 0.024, 0.027, 0.031], muzzle: 'brake', stock: 'skel', mag: mag('box', 0.12, 0.12, 0.014, 0.036, 0), iron: [-0.11, 0.49], rail: 0.06, col: [0.36, 0.38, 0.33], wood: [0.36, 0.38, 0.33] }),
   rifle_dmr: L({ rec: [-0.15, 0.2, -0.013, 0.062, 0.02, 'box'], bz: 0.88, br: 0.0105, hg: ['round', 0.2, 0.52, 0.0255, 0.0285, 0.031], muzzle: 'flash', stock: 'fixed', cheek: true, mag: mag('box', 0.13, 0.095, 0.0145, 0.037, 0), iron: [-0.11, 0.49], rail: 0.062, bipod: 0.47, col: [0.76, 0.66, 0.5] }),
@@ -45,7 +45,7 @@ export const SPECS = {
   // ---------- 霰彈槍 ----------
   shotgun_pump: { own: 'model', family: 'shotgun' },
   shotgun_police: L({ rec: [-0.12, 0.2, -0.02, 0.056, 0.0205, 'box'], bz: 0.86, br: 0.0115, by: 0.036, hg: ['pump', 0.33, 0.53, 0.0245, 0.0245, 0], stock: 'fixed', mag: mag('tube', 0, 0.78), iron: [-0.06, 0.83], rail: 0.058, parts: ['body', 'pump'], port: [0, -0.034, 0.13], shield: true }),
-  shotgun_short: L({ rec: [-0.12, 0.2, -0.02, 0.056, 0.0205, 'box'], bz: 0.42, br: 0.0118, by: 0.036, hg: ['pump', 0.25, 0.38, 0.025, 0.025, 0], stock: 'none', wood: WOOD, mag: mag('tube', 0, 0.38), iron: [-0.06, 0.4], rail: 0.058, parts: ['body', 'pump'], port: [0, -0.034, 0.13], woodHg: true, worn: true }),
+  shotgun_short: L({ rec: [-0.12, 0.2, -0.02, 0.056, 0.0205, 'box'], bz: 0.475, br: 0.0118, by: 0.036, hg: ['pump', 0.25, 0.4, 0.025, 0.025, 0], stock: 'none', wood: WOOD, mag: mag('tube', 0, 0.435), iron: [-0.06, 0.455], rail: 0.058, parts: ['body', 'pump'], port: [0, -0.034, 0.13], woodHg: true, worn: true }),
   shotgun_auto: L({ rec: [-0.13, 0.21, -0.02, 0.058, 0.021, 'box'], bz: 0.82, br: 0.0118, by: 0.037, hg: ['round', 0.21, 0.5, 0.0265, 0.031, 0.014], stock: 'fixed', mag: mag('tube', 0, 0.7), iron: [-0.08, 0.79], rail: 0.06, parts: ['body', 'bolt'], port: [0, -0.034, 0.13], col: [0.25, 0.26, 0.25], ghost: true }),
   shotgun_foreman: L({ rec: [-0.16, 0.2, -0.016, 0.064, 0.0225, 'box'], bz: 0.68, br: 0.0135, by: 0.037, hg: ['box', 0.2, 0.44, 0.0265, 0.029, 0.03], muzzle: 'brake', stock: 'fixed', mag: mag('curve', 0.12, 0.17, 0.017, 0.036, 0.026), iron: [-0.11, 0.42], rail: 0.064, col: [1.15, 0.8, 0.22], recCol: [0.26, 0.26, 0.27], stripes: true, parts: ['body', 'mag', 'bolt', 'charm'] }),
   shotgun_drum: L({ rec: [-0.16, 0.2, -0.016, 0.064, 0.0235, 'box'], bz: 0.6, br: 0.0135, by: 0.037, hg: ['box', 0.2, 0.42, 0.028, 0.03, 0.028], muzzle: 'flash', stock: 'fold', mag: mag('drum', 0.125, 0.14, 0.03, 0.07, 0), iron: [-0.11, 0.4], rail: 0.064 }),
@@ -68,7 +68,7 @@ export const SPECS = {
 // tip：槍口；fore：左手扶哪裡；mag：彈匣底；lips：彈匣上緣，子彈從這裡壓進去；rack：拉槍機的地方；grip：右手握哪裡；port：子彈從哪裡塞進去；under：前握把、雷射、燈裝在哪裡（護木下面 [y, z]，半寬）
 const FAMILY = {
   pistol: { sight: 0.048, ads: 0.4, drop: 0.0004, tip: [0, 0.032, 0.165], fore: [-0.006, -0.05, -0.02], mag: [0, -0.085, -0.03], lips: [0, 0.018, -0.024], rack: [0, 0.035, -0.02], grip: [0, -0.043, -0.024], rail: 0.044, under: [0.008, 0.1, 0.013], parts: ['body', 'slide', 'mag'] },
-  smg: { sight: 0.092, ads: 0.3, drop: 0.0004, tip: [0, 0.034, 0.43], fore: [0, 0.018, 0.25], mag: [0, -0.18, 0.14], lips: [0, -0.028, 0.125], rack: [-0.03, 0.045, 0.17], optic: 0.055, grip: [0, -0.05, -0.055], rail: 0.059, under: [-0.005, 0.27, 0.022], parts: ['body', 'mag', 'bolt'] },
+  smg: { sight: 0.092, ads: 0.3, drop: 0.0004, tip: [0, 0.034, 0.43], fore: [0, 0.018, 0.236], mag: [0, -0.18, 0.14], lips: [0, -0.028, 0.125], rack: [-0.03, 0.045, 0.17], optic: 0.055, grip: [0, -0.05, -0.055], rail: 0.059, under: [-0.005, 0.27, 0.022], parts: ['body', 'mag', 'bolt'] },
   rifle: { sight: 0.094, ads: 0.25, drop: 0.0004, tip: [0, 0.034, 0.73], fore: [0, 0.022, 0.31], mag: [0, -0.16, 0.13], lips: [0, -0.018, 0.108], rack: [0.04, 0.04, 0.055], grip: [0, -0.05, -0.072], rail: 0.064, under: [0.003, 0.4, 0.0235], parts: ['body', 'mag', 'bolt'] },
   shotgun: { sight: 0.083, ads: 0.28, drop: 0.0004, tip: [0, 0.036, 0.785], fore: [0, 0, 0.42], mag: [0, -0.03, 0.09], rack: [0, 0, 0.42], grip: [0, -0.055, -0.088], stock: true, rail: 0.064, under: [-0.012, 0.61, 0.017], port: [0, -0.034, 0.13], shell: 'shell', parts: ['body', 'pump'] },
   sniper: { sight: 0.088, ads: 0.22, drop: 0, tip: [0, 0.022, 0.92], fore: [0, 0.002, 0.34], mag: [0, -0.07, 0.12], lips: [0, -0.02, 0.118], rack: [0.045, 0.0, 0.095], grip: [0, -0.03, -0.035], stock: true, rail: 0.047, under: [-0.02, 0.45, 0.022], scoped: true, parts: ['body', 'mag', 'bolt'] },
@@ -114,7 +114,7 @@ function mounts(id, s, g) {
   const muz = { flash: 0.06, brake: 0.06, bigbrake: 0.09 }[s.muzzle];
   const bare = id === 'rifle_ar' ? 0.656 : id === 'smg_compact' ? 0.4 : muz ? s.bz : g.tip[2];
   const out = { can, bare };
-  if (id === 'shotgun_short') return { ...out, on: 'pump', grip: [0, -0.0235, 0.362, 0.9], laser: [0, -0.0195, 0.18, 1], light: [0.0305, 0.012, 0.2, 1], fixed: true }; // 前面沒有地方：握把裝在護木上，雷射、燈裝在機匣
+  if (id === 'shotgun_short') return { ...out, on: 'pump', grip: [0, -0.0235, 0.378, 0.9], laser: [0, -0.0195, 0.18, 1], light: [0.0305, 0.012, 0.2, 1], fixed: true }; // 前面沒有地方：握把裝在護木上，雷射、燈裝在機匣
   if (type === 'shotgun' && (g.pump || id === 'shotgun_pump')) return { ...out, grip: [0, -0.0092, 0.585, 1], laser: [0, -0.0092, 0.64, 1], light: [0.0225, 0.004, 0.64, 1] }; // 護木會前後動：裝在前面的彈管上
   if (type === 'sniper') return { ...out, laser: [0, uy + 0.0005, { sniper_heavy: 0.4, sniper_amr: 0.46 }[id] ?? 0.29, 1] };
   const end = s.hg?.[2] ?? (id === 'rifle_ar' ? 0.46 : 0.31);

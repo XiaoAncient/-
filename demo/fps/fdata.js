@@ -276,7 +276,7 @@ export const DRAW = {
   away: 0.17, // 舊的放下去
   time: { pistol: 0.45, smg: 0.58, rifle: 0.64, lmg: 0.78, shotgun: 0.64, sniper: 0.72, bow: 0.64, launcher: 0.68, melee: 0.42 }, // 新的拿起來
   // 拿起來之後檢查一下槍：每一種動作多久
-  act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, twist: 0.8, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72 },
+  act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72 },
   // 近戰的花招（樣子在 ftricks.js）：[拿出來的, 按 Y 檢視的] 幾秒。越稀有越久、越花。拿出來 0.2 秒後就能揮，一揮花招就收掉
   melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6],
     // 開箱的刀（fitems.js、fflips.js）
@@ -295,11 +295,12 @@ export const DRAW = {
   // 每一把：[從哪裡拿, 拿起來之後做什麼]，每一把都不一樣
   // 從哪裡（樣子在 fmodel.js 的 RAISE）：hip 腿上的槍套、chest 胸前、under 腋下、sling 掛在身前、back 背後、port 槍口朝上抱在胸前、haul 很重，慢慢抬起來
   // 做什麼（fmodel.js 的 checkPose）：press 拉開滑套看一眼（press2：舊了會卡，拉兩次）、bolt 拉槍機（bolt2 拉兩次）、slap 拉住再拍下去、pump 推拉護木、turn 開栓看一眼、
-  //   tap 拍一下彈匣底、twist 轉緊滅音器、cover 壓一下機槍的上蓋、drum 甩出彈巢看一眼、break 折開看一眼、string 按一下弦上的箭
+  //   左手不碰槍口、滅音器（開過槍會燙）
+  //   tap 拍一下彈匣底、cover 壓一下機槍的上蓋、drum 甩出彈巢看一眼、break 折開看一眼、string 按一下弦上的箭
   guns: {
-    pistol_service: ['hip', 'press'], pistol_old: ['hip', 'press2'], pistol_45: ['chest', 'press'], pistol_auto: ['hip', 'tap'], pistol_silenced: ['chest', 'twist'], pistol_revolver: ['hip', 'drum'],
-    smg_compact: ['under', 'slap'], smg_worn: ['under', 'bolt2'], smg_45: ['sling', 'tap'], smg_silenced: ['sling', 'slap'], smg_rapid: ['port', 'slap'], smg_sup556: ['sling', 'twist'],
-    rifle_ar: ['back', 'bolt'], rifle_556: ['sling', 'bolt'], rifle_mil: ['port', 'tap'], rifle_battle: ['back', 'slap'], rifle_silenced: ['back', 'twist'], rifle_carbine: ['port', 'bolt2'], rifle_marksman: ['port', 'bolt'], rifle_dmr: ['back', 'tap'],
+    pistol_service: ['hip', 'press'], pistol_old: ['hip', 'press2'], pistol_45: ['chest', 'press'], pistol_auto: ['hip', 'tap'], pistol_silenced: ['chest', 'tap'], pistol_revolver: ['hip', 'drum'],
+    smg_compact: ['under', 'slap'], smg_worn: ['under', 'bolt2'], smg_45: ['sling', 'tap'], smg_silenced: ['sling', 'slap'], smg_rapid: ['port', 'slap'], smg_sup556: ['under', 'tap'],
+    rifle_ar: ['back', 'bolt'], rifle_556: ['sling', 'bolt'], rifle_mil: ['port', 'tap'], rifle_battle: ['back', 'slap'], rifle_silenced: ['back', 'bolt2'], rifle_carbine: ['port', 'bolt2'], rifle_marksman: ['port', 'bolt'], rifle_dmr: ['back', 'tap'],
     lmg_556: ['haul', 'cover'],
     shotgun_pump: ['back', 'pump'], shotgun_police: ['port', 'pump'], shotgun_short: ['under', 'pump'], shotgun_auto: ['under', 'bolt'], shotgun_foreman: ['haul', 'tap'], shotgun_drum: ['haul', 'bolt'], shotgun_double: ['sling', 'break'],
     sniper_bolt: ['back', 'turn'], sniper_mist: ['port', 'turn'], sniper_single: ['back', 'break'], sniper_heavy: ['haul', 'turn'], sniper_amr: ['haul', 'bolt2'],

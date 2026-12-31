@@ -6,6 +6,8 @@ import { Hands, byOne, inHurry, pressPlan, raiseAct, raiseKind } from '../demo/f
 import { lookAct, lookTime } from '../demo/fps/flook.js';
 import { Parts, drawViewGun, drawViewMelee, gunModel, sightOf } from '../demo/fps/fmodel.js';
 import { attGeo, buildGun, loadGeo } from '../demo/fps/fguns.js';
+import { buildHand } from '../demo/fps/fhand.js';
+import { specOf } from '../demo/fps/fspec.js';
 import { canPress, pressTimes, createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
 import { DRAW, DT, STEP, RIPPLE } from '../demo/fps/fdata.js';
 import { footfall, soundFiles } from '../demo/fps/faudio.js';
@@ -684,5 +686,76 @@ test('第一人稱：真的按 Y，檢視從頭做到尾；開槍、換彈馬上
     let k = 0;
     while (h.raise(DT, true)) k++;
     assert.ok(k * DT < 0.2, `${id} 開槍後 ${(k * DT).toFixed(2)} 秒才收掉`);
+  }
+});
+
+// ---------- 左手不握燙的地方、機械瞄具的粗細 ----------
+
+test('第一人稱：左手整隻握在護木上，不會摸到前面露出來的槍管、滅音器（開過槍會燙）；拿出來檢查的動作也不會', () => {
+  const HAND = buildHand();
+  // 護木到哪裡（下載的模型沒有寫在表上）
+  const END = { smg_compact: 0.31, rifle_ar: 0.46, shotgun_pump: 0.53, sniper_bolt: 0.47, sniper_mist: 0.47 };
+  // 左手有沒有超出護木：超出多少公尺
+  const over = (id, v) => {
+    const g = gunModel(id);
+    const end = END[id] ?? specOf(id).hg?.[2] ?? specOf(id).len;
+    const out = new Parts();
+    drawViewGun(out, id, { ...BASE, loaded: true, rounds: 2, slide: 0, reload: null, feed: null, cycle: null, ...v });
+    const G = out.list.find(([n]) => n === `gun.${id}.body`)[1];
+    let hands = 0;
+    let far = 0;
+    for (const [n, M] of out.list) {
+      if (n === 'hand.palm') hands++;
+      if (hands < 2 || !n.startsWith('hand.')) continue;
+      const q = HAND[n.slice(5)];
+      for (let i = 0; i < q.n; i += 2) {
+        const w = [0, 1, 2].map((k) => M.o[k] + M.r[k] * q.f[i * 8] + M.u[k] * q.f[i * 8 + 1] + M.f[k] * q.f[i * 8 + 2] - G.o[k]);
+        const [x, y, z] = [G.r, G.u, G.f].map((A) => w[0] * A[0] + w[1] * A[1] + w[2] * A[2]);
+        if (z < g.tip[2] && Math.hypot(x, y - g.tip[1]) < 0.034) far = Math.max(far, z - end);
+      }
+    }
+    return far;
+  };
+  for (const id of RAID_GUNS) {
+    if (WEAPONS[id].type === 'pistol') continue;
+    for (const aim of [0, 1]) assert.ok(over(id, { aim }) < 0.003, `${id} 左手超出護木 ${(over(id, { aim }) * 1000).toFixed(0)} 公釐`);
+    const [kind, act] = DRAW.guns[id];
+    for (let b = 0.05; b < 1; b += 0.1) assert.ok(over(id, { raise: { kind, act, a: 1, b, w: 1, len: 1 } }) < 0.003, `${id} ${act} ${b.toFixed(2)}`);
+  }
+});
+
+test('第一人稱：機械瞄具照真槍的粗細，缺口裡只看得到一根準星', () => {
+  for (const id of RAID_GUNS) {
+    const S = sightOf(id, null);
+    if (S.scoped || id === 'pistol_service') continue; // 這把手槍是下載的模型
+    const pistol = WEAPONS[id].type === 'pistol';
+    const shape = buildGun(id, MODELS);
+    // 瞄準線下面 2 公釐的地方切一刀：照門、準星各佔了左右哪些地方
+    const y = S.sight - 0.002;
+    const cut = [];
+    for (const [part, list] of Object.entries(shape)) {
+      if (['fold', 'ext', 'charm'].includes(part)) continue;
+      for (const { geo: g } of list) for (let i = 0; i < g.n; i += 3) {
+        const t = [0, 1, 2].map((j) => [g.f[(i + j) * 8], g.f[(i + j) * 8 + 1], g.f[(i + j) * 8 + 2]]);
+        const hit = [];
+        for (let a = 0; a < 3; a++) {
+          const [p, q] = [t[a], t[(a + 1) % 3]];
+          if (p[1] > y !== q[1] > y) hit.push([0, 2].map((k) => p[k] + ((q[k] - p[k]) * (y - p[1])) / (q[1] - p[1])));
+        }
+        if (hit.length === 2) cut.push(hit);
+      }
+    }
+    // 離眼睛最遠的那一群是準星、最近的是照門
+    const zs = cut.flat().map(([, z]) => z);
+    const [near, far] = [Math.min(...zs), Math.max(...zs)];
+    const span = (list) => list.map(([x]) => Math.abs(x));
+    const post = span(cut.flat().filter(([x, z]) => z > far - 0.02 && Math.abs(x) < 0.005));
+    const rear = span(cut.flat().filter(([, z]) => z < near + 0.02));
+    assert.ok(far - near > 0.08, `${id} 找不到照門、準星`);
+    assert.ok(Math.max(...post) * 2 <= (pistol ? 0.0026 : 0.002), `${id} 準星 ${(Math.max(...post) * 2000).toFixed(1)} 公釐寬`);
+    assert.ok(Math.max(...rear) * 2 < (pistol ? 0.017 : 0.0135), `${id} 照門 ${(Math.max(...rear) * 2000).toFixed(1)} 公釐寬`);
+    // 準星兩邊的護翼要被照門擋住：從眼睛看，不能在缺口裡
+    const gap = Math.min(...rear) / (S.ads + near);
+    for (const [x, z] of cut.flat()) if (z > far - 0.02 && Math.abs(x) > 0.005) assert.ok(Math.abs(x) / (S.ads + z) > gap, `${id} 缺口裡看得到護翼`);
   }
 });
