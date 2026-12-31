@@ -135,6 +135,13 @@ export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman
   'elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss'];
 // 測試房間（地圖是原版的 src/sim/testroom.js）。pass：密碼的雜湊，換密碼看 README 的「開發者工具」；hall：大廳（有屋頂）；range：靶場；dummy：假人站的地方（沙包擋不到）；day：全亮的時候多亮；again：死了幾秒後重來
 export const TEST = { pass: 0x72a6b987, hall: { x: 3, y: 3, w: 24, h: 16 }, range: { x0: 27, y0: 1, x1: 54, y1: 17 }, dummy: [50.5, 7], day: 0.8, again: 1.5 };
+// 新手教學（fschool.js）。hits：打中靶子幾次；ammo、low：一盒子彈幾發、剩幾發的時候再給；cut：治療那一步先扣到幾點血；floor：流血不會低於
+// loot：三個箱子裡的東西（撤離後真的帶得回去，都是便宜的）；day：比平常的晚上亮多少；again：死了幾秒後重來
+export const SCHOOL = {
+  lock: 'school', targets: [[13.5, 4.5], [17.5, 9.5], [21, 6.5]], hits: 3, ammo: 48, low: 12, cut: 70, floor: 20, day: 0.3, again: 1.5,
+  foe: { gun: 'pistol_old', hp: 60 },
+  loot: { crate: [['loot_can', 1], ['loot_lighter', 1], ['ammo_9mm', 20]], cabinet: [['loot_spoon', 1], ['loot_cigs', 2]], medbox: [['med_bandage', 3]] },
+};
 export const RANGE = { at: [23.5, 12.5], marks: [5, 10, 15, 20] };
 export const HOME = {
   lamps: [[3.5, 3.5], [10.5, 4.2], [14.5, 4.2], [21.5, 3.5], [4.5, 8], [11.5, 8], [18.5, 8], [23.5, 8], [4.5, 13], [10, 13], [15.5, 13], [22.2, 12.5]],
@@ -280,7 +287,7 @@ export const DRAW = {
   // 近戰的花招（樣子在 ftricks.js）：[拿出來的, 按 Y 檢視的] 幾秒。越稀有越久、越花。拿出來 0.2 秒後就能揮，一揮花招就收掉
   melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6],
     // 開箱的刀（fitems.js、fflips.js）
-    melee_butterfly: [1.8, 6.4], melee_karambit: [1.5, 5.4], melee_m9: [1.6, 5.4], melee_skeleton: [1.5, 5.6], melee_flip: [1.5, 5.4], melee_kukri: [1.6, 5.6], melee_bowie: [1.6, 5.6], melee_shadow: [1.5, 5.2],
+    melee_butterfly: [2, 6.4], melee_karambit: [1.7, 5.4], melee_m9: [1.8, 5.4], melee_skeleton: [1.7, 5.6], melee_flip: [1.7, 5.4], melee_kukri: [1.8, 5.6], melee_bowie: [1.8, 5.6], melee_shadow: [1.7, 5.2],
     melee_butter: [0.8, 2.8], melee_cutter: [0.9, 3], melee_fruit: [0.75, 2.6] },
   // 槍按 Y 檢視幾秒（flook.js）：mag 拔彈匣看一看再拉槍機、drum2 左輪轉彈巢、tube／auto 看裝彈口、shell 抽一發出來看、belt 掀機槍上蓋、arrow 拿起箭看；other：其他沿用上面 act 的動作，慢幾倍
   look: { mag: 3, drum2: 2.8, tube: 2.4, auto: 2.5, shell: 2.7, break2: 2, belt: 3.4, arrow: 2.6, other: 1.6 },
@@ -289,6 +296,7 @@ export const DRAW = {
   mist: { every: 0.09, size: 0.014, a: 0.07, life: 0.7 }, // 祭刀的水氣：多久一團、多大（公尺）、多濃、幾秒散掉
   again: 0.82, // 這一局不是第一次拿這把：檢查的動作快一點
   join: 0.86, // 拿起來做到幾成，左手開始去做檢查
+  whip: ['melee_ritual', 'melee_butterfly', 'melee_karambit', 'melee_m9', 'melee_skeleton', 'melee_flip', 'melee_kukri', 'melee_bowie', 'melee_shadow'], // 稀有的刀：不等拿好，從畫面外面就甩著拿出來
   hurry: 4, // 急著開槍、瞄準、換彈：拿起來快幾倍
   drop: 0.12, // 急著做別的事：檢查的動作幾秒內收掉
   hand: { pistol: [0.3, 0.72], other: [-1, 0] }, // 左手什麼時候從畫面外伸過來、扶好：手槍先單手抽出來，長槍從頭到尾兩隻手都在槍上
@@ -355,6 +363,15 @@ export const FOE_POSE = {
   lie: { merc: 0.4, elite: 0.4, boss: 0.25, foreman: 0.25, commander: 0.25 }, far: 13.5, near: 12, lost: 1.2, cd: [5, 9],
   peek: { scav: 0.2, merc: 0.7, elite: 0.7, boss: 0.7, foreman: 0.7, commander: 0.7 }, out: [1.2, 2.2], hide: [0.5, 0.9], times: [1, 2], close: 4, speed: 1.6,
   snipe: { clear: 14, open: 0.65, up: 0.95 }, // open：掃視的方向有幾成看得到才趴、up：要離開狙擊點之前幾秒先爬起來
+};
+
+// 用槍的敵人跟丟你之後找多久、怎麼找（fseek.js；原版只看 4～8 秒，狙擊手看 12～15 秒）。野獸照原版
+// time：找幾秒（other：傭兵、頭目、狙擊手）；miss：只知道大概的位置，差幾公尺；reach：你跑多遠以內他猜得到
+// range：在那附近幾公尺找；apart：找過的地方幾公尺內不再找；stay：一個地方看幾秒；heed：找的時候的警覺（黃色）
+// 狙擊手：sweep 幾秒換一邊看、glass 看幾秒沒有就換位置、hike 最遠換到幾公尺外　nodes：找路最多看幾格
+export const SEEK = {
+  time: { scav: [18, 22] }, other: [30, 45], miss: [2.5, 6], reach: 18, range: 11, apart: 3.5, stay: [1.6, 3], heed: 0.4,
+  sweep: [1.4, 2.6], glass: [9, 14], hike: 60, nodes: 700,
 };
 
 // 警覺到多少會走過來看（原版 src/sim/ai.js：0.35），畫面上的提示從白色變黃色

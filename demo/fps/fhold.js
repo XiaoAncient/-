@@ -28,6 +28,8 @@ export const raiseAct = (item) => {
 // 急著要用這把槍了嗎：拿出來的動作快點做完。換槍本來就有一段不能開槍的時間（fireCd），那不算急
 export const inHurry = (p, fire) => Boolean(p.aiming || p.reloadT > 0 || p.swing || p.using || fire);
 
+// 拿起來做到幾成開始做檢查、花招。稀有的刀一開始就在甩
+export const joinOf = (item) => (DRAW.whip.includes(item?.id) ? 0 : DRAW.join);
 // 檢查、花招做幾秒
 const lenOf = (item, act) => (!act ? 0 : item.kind === 'gun' ? DRAW.act[act] : DRAW.melee[item.id][act === 'look' ? 1 : 0]);
 
@@ -142,7 +144,7 @@ export class Hands {
       this.seen.add(uid);
       const T = DRAW.time[kind === 'gun' ? WEAPONS[id].type : 'melee'];
       d = this.draw = { uid, t: 0, T, act, len, check: Boolean(act), w: 1, kind: raiseKind(this.shown) };
-      return { kind: d.kind, act, a: 0, b: 0, w: 1, start: true, wait: act ? T * DRAW.join : 0, len };
+      return { kind: d.kind, act, a: 0, b: 0, w: 1, start: true, wait: act ? T * joinOf(this.shown) : 0, len };
     }
     if (this.want && d?.done) {
       // 按了 Y：刀是檢視的花招，槍是拔彈匣出來看、拉槍機（flook.js），金色的槍先演一段自己的（fshow.js）
@@ -159,13 +161,19 @@ export class Hands {
     if (d.hurry && this.shown.kind !== 'gun' && d.t >= d.T) hurry = true; // 花招收到一半就收完，不要又接著轉
     if (hurry && !d.hurry) d.hurry = this.cut = true;
     if (d.t < d.T) {
-      if (hurry) d.check = d.t > d.T * DRAW.join && d.check;
+      if (hurry) d.check = d.t > d.T * joinOf(this.shown) && d.check;
+      const was = d.t;
       d.t = Math.min(hurry ? d.T : Infinity, d.t + dt * (hurry ? DRAW.hurry : 1));
+      if (hurry && d.check && joinOf(this.shown) === 0) {
+        // 甩著拿出來的刀：急著用的時候花招停在那裡，邊拿起來邊回到手上（不然會跟著一起快轉）
+        d.skip = (d.skip ?? 0) + d.t - was;
+        d.w -= dt / DRAW.drop;
+      }
     } else {
       if (!hurry || this.shown.kind === 'gun') d.t += dt; // 花招停在那裡，直接回到手上
       if (hurry) d.w -= dt / DRAW.drop;
     }
-    const b = d.check ? Math.max(0, (d.t - d.T * (d.from === 0 ? 1 : DRAW.join)) / d.len) : 0;
+    const b = d.check ? Math.max(0, (d.t - (d.skip ?? 0) - d.T * (d.from === 0 ? 1 : joinOf(this.shown))) / d.len) : 0;
     if (d.t >= d.T && (!d.check || b >= 1 || d.w <= 0)) {
       d.done = true;
       return null;

@@ -163,6 +163,15 @@ test('第一人稱自己一包：解開就能玩、能開伺服器，沒有同�
   assert.equal(mine.save.money, 2);
   assert.equal(path.basename(mine.dir), '第一人稱存檔');
   assert.ok((await api('/api/fps/save/backup', {})).ok);
+  // 另外兩格：各自的檔案、各自的備份
+  assert.equal((await api('/api/fps/save/2')).save, null);
+  await api('/api/fps/save/2', { save: { money: 22 } });
+  await api('/api/fps/save/3', { save: { money: 33, big: 'x'.repeat(5000) } });
+  assert.ok((await api('/api/fps/save/2/backup', {})).ok);
+  assert.deepEqual(await Promise.all(['', '/2', '/3'].map(async (n) => (await api(`/api/fps/save${n}`)).save.money)), [2, 22, 33]);
+  assert.equal((await api('/api/save')).save.money, 1);
+  for (const n of ['1', '4', '22', 'x']) assert.equal(await get(`/api/fps/save/${n}`), 404, n);
+  assert.deepEqual(fs.readdirSync(path.join(mine.dir, 'backups')).map((f) => f.split('-')[0]).sort(), ['save', 'save2']);
 
   // 在遊戲裡開伺服器、停止
   assert.deepEqual(await api('/api/fps/host'), { running: false });

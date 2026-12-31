@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { KEEP, Save, newer } from '../demo/fps/fsave.js';
+import { KEEP, NAME, SLOTS, Save, Slots, newer } from '../demo/fps/fsave.js';
+import { FACE, linesOf } from '../demo/fps/fslots.js';
 import { depart, gearText, greeting, importSave, intelText, keepSecure, load, resume, seedOf, settle } from '../demo/fps/fcamp.js';
 import { createSafe, createWorld, emptyCmd, facingThing, step } from '../demo/fps/fsim.js';
 import { reword } from '../demo/fps/fshop.js';
@@ -356,4 +357,92 @@ test('第一人稱的面板：按鍵、神射、連線才有的字都換掉了',
   // fshop.js 只能換樣子：買賣、修理這些不能自己寫
   const mine = fs.readFileSync(new URL('../demo/fps/fshop.js', import.meta.url), 'utf8');
   for (const f of ['act', 'onDown', 'renderTrade', 'renderBench', 'itemAt']) assert.doesNotMatch(mine, new RegExp(`^  ${f}\\(`, 'm'), f);
+});
+
+test('三格存檔：第一格是原本的那一個；換格、取名字、複製、刪除都只動那一格', async () => {
+  const s = box({ fpsSave1: JSON.stringify(rec(500, 10, 3)) });
+  const open = async (opts = {}) => {
+    const q = new Slots({ storage: s, now: () => (clock += 10), ...opts });
+    for (const x of q.list) await x.open();
+    return q;
+  };
+  let clock = 1000;
+  const q = await open();
+  assert.equal(q.list.length, SLOTS);
+  assert.equal(q.n, 1);
+  assert.deepEqual(q.list.map((x) => x.info().state), ['full', 'empty', 'empty']);
+  assert.equal(q.store.info().money, 500);
+  assert.equal(q.store.info().at, 10);
+  // 開第二格
+  q.use(2).put({ money: 7, stash: [1, 2], stats: { raids: 3, extracts: 2 } }, true);
+  const i = q.at(2).info();
+  assert.deepEqual([i.name, i.money, i.stash, i.raids, i.extracts], ['存檔 2', 7, 2, 3, 2]);
+  assert.equal(q.at(1).info().money, 500, '別格不會動到');
+  // 名字：太長、空白、空的
+  assert.ok(q.rename(2, '  我的   第二輪存檔超級無敵長的名字 '));
+  assert.equal([...q.at(2).info().name].length, NAME);
+  assert.equal(q.at(2).info().at, i.at, '改名字不算玩過');
+  assert.equal(q.rename(3, '空的'), false);
+  q.rename(2, '朋友用');
+  // 重新打開：記得用第二格、名字還在
+  const r = await open();
+  assert.equal(r.n, 2);
+  assert.equal(r.store.info().name, '朋友用');
+  assert.equal(r.store.info().money, 7);
+  // 複製到空的那一格；沒有空的就不做，不會蓋掉
+  assert.equal(r.copy(2), 3);
+  assert.equal(r.at(3).info().name, '朋友用 複本');
+  assert.equal(r.at(3).info().money, 7);
+  assert.equal(r.copy(1), 0);
+  // 刪除：現在用的不能刪；刪掉的留在那一格的備份
+  assert.equal(r.erase(2), false);
+  assert.ok(r.erase(3));
+  assert.equal(r.at(3).info().state, 'empty');
+  assert.equal(r.at(3).info().name, '存檔 3');
+  assert.equal(JSON.parse(r.at(3).backups()[0].data).money, 7);
+  assert.equal(r.at(1).backups().length + r.at(2).backups().length, 0, '備份各自算');
+  assert.equal((await open()).at(3).info().state, 'empty');
+  assert.deepEqual((await new Save({ storage: s, slot: 3 }).open()).data, null);
+  // 壞掉的「現在用第幾格」
+  for (const bad of ['9', '"x"', '{', '0']) {
+    s.setItem('fpsSlot', bad);
+    assert.equal(new Slots({ storage: s }).n, 1);
+  }
+  assert.ok([...s.m.keys()].every((k) => k.startsWith('fps')));
+  assert.equal(new Slots({ storage: null }).store.info().state, 'empty');
+});
+
+test('三格存檔：各自存到帳號裡；在別台電腦刪掉的，這台舊的不會又跑回來', async () => {
+  const docs = {};
+  const use = async (what) => (what === 'user' ? { id: async () => 'me' } : { collection: (c) => ({ doc: (d) => ({
+    get: async () => ({ exists: `${c}/${d}` in docs, data: () => docs[`${c}/${d}`], metadata: {} }),
+    set: async (v) => { docs[`${c}/${d}`] = JSON.parse(JSON.stringify(v)); },
+  }) }) });
+  let clock = 100;
+  const pc = async (storage) => {
+    const q = new Slots({ storage, use, now: () => ++clock });
+    for (const x of q.list) await x.open();
+    return q;
+  };
+  const [one, two] = [box(), box()];
+  const a = await pc(one);
+  a.at(1).put({ money: 1 }, true);
+  a.at(2).put({ money: 2 }, true);
+  a.rename(2, '第二輪');
+  await a.flush();
+  assert.deepEqual(Object.keys(docs).sort(), ['data/users/me/save', 'data/users/me/save2']);
+  const b = await pc(two);
+  assert.equal(b.at(2).info().name, '第二輪');
+  b.erase(2);
+  await b.flush();
+  const again = await pc(one);
+  assert.equal(again.at(2).info().state, 'empty');
+  assert.equal(again.at(1).info().money, 1);
+  // 讀不到的那一格：不能當成空的
+  const bad = new Slots({ storage: box(), use: async () => { throw new Error('沒網路'); } });
+  await bad.at(3).open();
+  assert.equal(bad.at(3).info().state, 'unsure');
+  assert.equal(bad.copy(1), 0);
+  assert.equal(linesOf(bad.at(3).info())[0], FACE.unsure);
+  assert.match(linesOf(again.at(1).info()).join(), /1 元.*出發 0 次.*最後玩/);
 });

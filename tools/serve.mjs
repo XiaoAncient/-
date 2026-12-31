@@ -126,8 +126,10 @@ async function api(req, res, urlPath, body) {
   if (urlPath === '/api/fps/host/stop' && post) fps?.stop();
   if (urlPath === '/api/fps/host' || (urlPath === '/api/fps/host/stop' && post)) return json(res, 200, fps ? { running: true, code: fps.code, port: fps.port, ips: fps.ips, locked: fps.locked, hostKey: fps.game.hostKey } : { running: false });
   // 存檔：讀、寫、備份（存在「文件霧嵐林場存檔」）
-  const forFps = urlPath.startsWith('/api/fps/'); // 第一人稱版的放在另一個資料夾
-  if (forFps) urlPath = `/api/${urlPath.slice(9)}`;
+  // 第一人稱版的放在另一個資料夾，有三格：/api/fps/save、/api/fps/save/2、/api/fps/save/3
+  const slot = /^\/api\/fps\/save\/([23])(?=\/|$)/.exec(urlPath)?.[1];
+  const forFps = urlPath.startsWith('/api/fps/') && Number(slot ?? 1);
+  if (forFps) urlPath = `/api/${urlPath.slice(9).replace(/^save\/[23]/, 'save')}`;
   if (urlPath === '/api/save' && !post) {
     try {
       return json(res, 200, { save: await readSave(forFps), dir: saveDir(forFps) });
@@ -183,7 +185,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (urlPath.startsWith('/api/')) {
     // 請求內容：存檔最多 1 MB，其他最多 1 KB，超過就斷線
-    const limit = urlPath === '/api/save' || urlPath === '/api/fps/save' ? MAX_SAVE_BYTES + 1024 : 1024;
+    const limit = urlPath === '/api/save' || /^\/api\/fps\/save(\/[23])?$/.test(urlPath) ? MAX_SAVE_BYTES + 1024 : 1024;
     const chunks = [];
     let size = 0;
     let tooBig = false;

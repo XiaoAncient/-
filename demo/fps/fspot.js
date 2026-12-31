@@ -6,6 +6,7 @@ import { extractDefs } from '../../src/sim/raid.js';
 import { edgeOf, project } from './fmarks.js';
 import { inSight } from './fripple.js';
 import { wayTo } from './fhud.js';
+import { LESSONS } from './fschool.js';
 import { SOLIDS, SPOT } from './fdata.js';
 
 const make = (tag, cls, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -61,6 +62,8 @@ export const STEPS = {
     { say: '有人看到你，這一圈會亮', ui: ['watch'], inset: 0.05 },
     { say: '撤離點', at: (w) => exitOf(w), hold: true, brief: true },
   ],
+  // 新手教學：要做什麼寫在上面，這裡只指地方
+  school: LESSONS.map((q) => (q.at ? { say: '', at: q.at, hold: true } : null)),
 };
 
 // 地圖上的東西在螢幕上的圈圈：{ x, y 中心, w, h, off 在畫面外的話箭頭指哪邊（弧度）}
@@ -194,7 +197,7 @@ export class Spot {
     if (ring.off !== null) way.style.transform = `translate(${ring.x.toFixed(1)}px, ${ring.y.toFixed(1)}px) rotate(${ring.off.toFixed(2)}rad)`;
     const d = step.at ? Math.hypot(this.target.x - p.x, this.target.y - p.y) : 0;
     tag.hidden = Boolean(step.at) && d < SPOT.reach && ring.off === null; // 走到旁邊了：畫面中間已經有「F ……」
-    const say = `${typeof step.say === 'string' ? step.say : step.say(w)}${step.at ? `　${Math.round(d)} m` : ''}`;
+    const say = [typeof step.say === 'string' ? step.say : step.say(w), step.at && `${Math.round(d)} m`].filter(Boolean).join('　');
     if (say !== this.say) {
       this.say = say;
       tag.replaceChildren(...(step.keys ?? []).map((q) => make('kbd', '', q)), say);

@@ -2,10 +2,12 @@
 //   這個瀏覽器（localStorage）：每次都存
 //   從自己電腦的伺服器開的（第一人稱.bat）：另外存成檔案，和原版一樣放在「文件」資料夾（fileUse）
 //   網頁版另外存一份在自己的 Claude 帳號（db 的 data/users/<自己>/save，別人看不到）：換一台電腦也接得下去
-// 一份存檔：{ v, at 什麼時候存的, rev 第幾次, temp 讀不到帳號那份時先玩的, data 存檔的 JSON }
-const KEY = 'fpsSave1';
-const BACKUPS = 'fpsSave1_backups';
-export const KEEP = 5; // 備份幾份
+// 一份存檔：{ v, at 什麼時候存的, play 什麼時候玩的, rev 第幾次, name 自己取的名字, temp 讀不到帳號那份時先玩的, gone 刪掉了, data 存檔的 JSON }
+// 有 SLOTS 格，各玩各的（Slots）。第 1 格就是以前唯一的那一個存檔，放的地方沒有變
+export const SLOTS = 3;
+export const NAME = 12; // 名字最多幾個字
+const NOW = 'fpsSlot'; // 這個瀏覽器現在用第幾格
+export const KEEP = 5; // 備份幾份（每一格各自算）
 const WAIT = 10000; // 等帳號那份最多幾毫秒
 const LAZY = 2000; // 帳號那份：東西一直在動的時候，隔多久才存一次
 
@@ -26,20 +28,22 @@ export function newer(local, cloud) {
 // 自己電腦上的檔案：做成和帳號那份一樣的介面。api(path, body)：叫 tools/serve.mjs
 export function fileUse(api) {
   const box = { dir: '' };
-  const doc = {
+  const at = (id) => `/api/fps/save${id === 'save' ? '' : `/${id.slice(4)}`}`; // save、save2、save3
+  const doc = (id) => ({
     async get() {
-      const r = await api('/api/fps/save');
+      const r = await api(at(id));
       box.dir = r.dir ?? '';
       return { exists: Boolean(r.save), data: () => r.save, metadata: {} };
     },
-    set: (save) => api('/api/fps/save', { save }),
-  };
-  return Object.assign(async (what) => (what === 'user' ? { id: async () => 'me' } : { collection: () => ({ doc: () => doc }) }), { box, backup: () => api('/api/fps/save/backup', {}).catch(() => {}) });
+    set: (save) => api(at(id), { save }),
+  });
+  return Object.assign(async (what) => (what === 'user' ? { id: async () => 'me' } : { collection: () => ({ doc }) }), { box, backup: (id = 'save') => api(`${at(id)}/backup`, {}).catch(() => {}) });
 }
 
 export class Save {
-  // storage：localStorage（可能不能用）；use：claude.use（只有網頁版有）
-  constructor({ storage = null, use = null, wait = WAIT, lazy = LAZY, now = () => Date.now() } = {}) {
+  // storage：localStorage（可能不能用）；use：claude.use（只有網頁版有）；slot：第幾格
+  constructor({ storage = null, use = null, wait = WAIT, lazy = LAZY, now = () => Date.now(), slot = 1 } = {}) {
+    Object.assign(this, { slot, key: `fpsSave${slot}`, id: slot === 1 ? 'save' : `save${slot}`, name: '', rec: null });
     Object.assign(this, { storage, use, wait, lazy, now, rev: 0, at: 0, doc: null, temp: false, dirty: null, busy: false, timer: null });
     this.where = ''; // 存在哪裡（選單上寫的）
     this.onWhere = null;
@@ -65,7 +69,7 @@ export class Save {
 
   // 讀存檔。回傳 { data 存檔的內容或 null（第一次玩）, unsure 帳號那份讀不到、這裡也沒有 }
   async open() {
-    const local = good(this.read(KEY));
+    const local = good(this.read(this.key));
     const cloud = this.use ? await this.readCloud() : null;
     if (this.cloudState === 'unsure' && !local) {
       this.tell();
@@ -74,8 +78,11 @@ export class Save {
     const r = newer(local, cloud);
     // 兩邊各玩各的（沒用到的那份次數沒有比較少）：留在備份裡
     const other = r === local ? cloud : local;
-    if (other && other.data !== r.data && (other.temp || other.rev >= r.rev)) this.keepCopy(other.data);
+    if (other && !other.gone && other.data !== r.data && (other.temp || other.rev >= r.rev)) this.keepCopy(other.data);
+    this.rec = r;
     this.rev = r?.rev ?? 0;
+    this.at = Math.max(this.at, r?.at ?? 0);
+    this.name = typeof r?.name === 'string' ? r.name.slice(0, NAME) : '';
     this.temp = this.cloudState === 'unsure' && Boolean(local?.temp);
     this.tell();
     if (!r) return { data: null, unsure: false };
@@ -90,7 +97,7 @@ export class Save {
     const work = (async () => {
       const [db, user] = await Promise.all([this.use('db'), this.use('user')]);
       if (!db || !user) return null;
-      const doc = db.collection(`data/users/${await user.id()}`).doc('save');
+      const doc = db.collection(`data/users/${await user.id()}`).doc(this.id);
       return { doc, snap: await doc.get() };
     })();
     try {
@@ -118,10 +125,12 @@ export class Save {
   }
 
   // 存。now：馬上寫到帳號（出發、一局結束）；沒有就等一下再一起寫
-  put(profile, now = false) {
+  // more：{ play 什麼時候玩的（改名字、複製不算玩）, gone 刪掉 }
+  put(profile, now = false, more = {}) {
     this.at = Math.max(this.at + 1, this.now());
-    const rec = { v: 1, at: this.at, rev: ++this.rev, data: JSON.stringify(profile), ...(this.temp ? { temp: true } : {}) };
-    this.localOk = this.write(KEY, rec);
+    const rec = { v: 1, at: this.at, rev: ++this.rev, data: JSON.stringify(profile), ...(this.name ? { name: this.name } : {}), ...(this.temp ? { temp: true } : {}), ...more };
+    this.rec = rec;
+    this.localOk = this.write(this.key, rec);
     if (this.cloudState === 'ok') {
       this.dirty = rec;
       if (now) this.flush();
@@ -173,14 +182,77 @@ export class Save {
   // 出發前、匯入、重新開始之前留一份
   backup(profile) {
     this.keepCopy(JSON.stringify(profile));
-    if (this.cloudState === 'ok') this.use.backup?.();
+    if (this.cloudState === 'ok') this.use.backup?.(this.id);
   }
   keepCopy(data) {
-    this.write(BACKUPS, [{ at: this.now(), data }, ...this.backups()].slice(0, KEEP));
+    this.write(`${this.key}_backups`, [{ at: this.now(), data }, ...this.backups().filter((b) => b.data !== data)].slice(0, KEEP));
   }
   // 備份清單：[{ at, data }]，新的在前面
   backups() {
-    const list = this.read(BACKUPS);
+    const list = this.read(`${this.key}_backups`);
     return Array.isArray(list) ? list.filter(good) : [];
+  }
+
+  // 這一格看得出什麼（選單上的卡片）。state：wait 還在讀、unsure 讀不到、empty 空的、full 有存檔
+  info() {
+    const base = { slot: this.slot, name: this.name || `存檔 ${this.slot}`, saved: this.backups().length };
+    let p = null;
+    try {
+      p = this.rec && !this.rec.gone ? JSON.parse(this.rec.data) : null;
+    } catch {
+      // 壞掉的：當成空的
+    }
+    if (!p) return { ...base, state: this.cloudState === 'wait' ? 'wait' : this.cloudState === 'unsure' ? 'unsure' : 'empty' };
+    const n = (v) => (Number.isFinite(v) ? v : 0);
+    return { ...base, state: 'full', at: this.rec.play ?? this.rec.at, money: n(p.money), stash: Array.isArray(p.stash) ? p.stash.length : 0, raids: n(p.stats?.raids), extracts: n(p.stats?.extracts) };
+  }
+}
+
+// 三格存檔。store 是現在用的那一格
+export class Slots {
+  constructor(opts = {}) {
+    this.list = Array.from({ length: SLOTS }, (_, i) => new Save({ ...opts, slot: i + 1 }));
+    const n = this.list[0].read(NOW);
+    this.n = Number.isInteger(n) && n >= 1 && n <= SLOTS ? n : 1;
+  }
+  get store() {
+    return this.list[this.n - 1];
+  }
+  at(n) {
+    return this.list[n - 1];
+  }
+  use(n) {
+    this.n = n;
+    this.store.write(NOW, n);
+    return this.store;
+  }
+  // 名字：前後的空白、太長的去掉；空的就用「存檔 1」
+  rename(n, text) {
+    const s = this.at(n);
+    if (s.info().state !== 'full') return false;
+    s.name = [...String(text).replace(/\s+/g, ' ').trim()].slice(0, NAME).join('');
+    s.put(JSON.parse(s.rec.data), true, { play: s.rec.play ?? s.rec.at });
+    return true;
+  }
+  // 複製到第一個空的格子。沒有空的回傳 0：不會蓋掉別的存檔
+  copy(n) {
+    const from = this.at(n);
+    const to = this.list.find((s) => s.info().state === 'empty');
+    if (!to || from.info().state !== 'full') return 0;
+    to.name = [...`${from.info().name} 複本`].slice(-NAME).join('');
+    to.put(JSON.parse(from.rec.data), true, { play: from.rec.play ?? from.rec.at });
+    return to.slot;
+  }
+  // 刪掉（現在用的不能刪）：留一份在那一格的備份。記下「刪掉了」，別台電腦上舊的才不會又跑回來
+  erase(n) {
+    const s = this.at(n);
+    if (n === this.n || s.info().state !== 'full') return false;
+    s.backup(JSON.parse(s.rec.data));
+    s.name = '';
+    s.put(null, true, { gone: true });
+    return true;
+  }
+  flush() {
+    return Promise.all(this.list.map((s) => s.flush()));
   }
 }

@@ -47,8 +47,9 @@ test('第一人稱的刀：原版的五把都有拿出來和檢視的花招，�
 test('第一人稱的刀：花招每一格接得起來；離手的時候手是張開的，頭尾都握在手裡', () => {
   for (const id of KNIVES) for (const [k, act] of [[0, 'draw'], [1, 'look']]) {
     const rest = show(id, null, 0);
+    const whip = act === 'draw' && DRAW.whip.includes(id); // 甩著拿出來的：開頭就在轉
     const steps = Math.round(DRAW.melee[id][k] * 60);
-    let old = rest;
+    let old = whip ? show(id, act, 0) : rest;
     for (let i = 0; i <= steps; i++) {
       const b = i / steps;
       const q = show(id, act, b);
@@ -170,5 +171,54 @@ test('第一人稱：手腕不會折過頭。每一把刀拿著、拿出來、�
       drawViewMelee(out, id, { ...BASE, raise: { kind: raiseKind({ kind: 'melee', id }), act: 'draw', a: i / 80, b: 0, w: 1, len: 1 } });
       ok(out.list, 50, `${id} 拿起來 ${i / 80}`);
     }
+  }
+});
+
+test('稀有的刀是甩著拿出來的：從畫面外面就開始轉，進畫面的時候還在轉；急著揮的時候不會快轉、馬上回到手上', () => {
+  const RARE = KNIVES.filter((id) => id === 'melee_ritual' || ITEMS[id].rarity === 'legendary');
+  assert.deepEqual([...DRAW.whip].sort(), RARE.sort());
+  const item = (id) => ({ kind: 'melee', id, it: { uid: 7, id } });
+  const pose = (id, r) => {
+    const out = new Parts();
+    drawViewMelee(out, id, { ...BASE, raise: r });
+    const of = (n) => out.list.find(([k]) => k === n)?.[1];
+    return { K: of(`melee.${id}`), blade: of('melee.fly_blade') ?? of(`melee.${id}`), list: out.list };
+  };
+  // 轉了多少：往前翻看刀尖，繞著柄轉（暗影雙匕）看刀背
+  const turn = (a, b) => Math.max(...['f', 'u'].map((x) => Math.acos(Math.max(-1, Math.min(1, a[x].reduce((t, v, k) => t + v * b[x][k], 0) / (Math.hypot(...a[x]) * Math.hypot(...b[x])))))));
+  for (const id of KNIVES) {
+    const h = new Hands();
+    h.swap(item(id), DT);
+    let r = h.raise(DT, false);
+    let old = pose(id, r);
+    let spun = 0;
+    let frames = 0;
+    while (r.a < 1) {
+      r = h.raise(DT, false);
+      const q = pose(id, r);
+      spun += turn(q.blade, old.blade);
+      assert.ok(turn(q.K, old.K) < 1.25, `${id} 一格轉太多 ${turn(q.K, old.K).toFixed(2)}`);
+      if (r.b > 0) frames++;
+      old = q;
+    }
+    if (RARE.includes(id)) assert.ok(frames >= 24 && spun > Math.PI * 1.5, `${id} 拿起來的時候只轉了 ${spun.toFixed(1)}`);
+    else assert.ok(frames < 6, id);
+  }
+  // 甩到一半揮刀
+  for (const id of RARE) for (const n of [4, 9, 16, 22]) {
+    const h = new Hands();
+    h.swap(item(id), DT);
+    for (let i = 0; i < n; i++) h.raise(DT, false);
+    let r = h.raise(DT, true);
+    let old = pose(id, r);
+    let i = 0;
+    for (; i < 60; i++) {
+      r = h.raise(DT, true);
+      const q = pose(id, r);
+      assert.ok(turn(q.K, old.K) < 1.25, `${id} ${n} 收回來一格轉了 ${turn(q.K, old.K).toFixed(2)}`);
+      old = q;
+      if (!r) break;
+    }
+    assert.ok(i < 16, `${id} ${n} 收了 ${i} 格`);
   }
 });

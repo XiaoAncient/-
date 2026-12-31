@@ -2,7 +2,7 @@
 // 這裡只記動作做到哪裡；樣子是 fmodel.js 的 drawViewGun、drawViewMelee，槍和手臂在 fbody.js 對到他身上
 import { DRAW, DT, MATE } from './fdata.js';
 import { handCycled } from './fsim.js';
-import { Hands, raiseAct, raiseKind } from './fhold.js';
+import { Hands, joinOf, raiseAct, raiseKind } from './fhold.js';
 import { drawViewGun, gunModel, joint, Parts } from './fmodel.js';
 import { yAct, yTime } from './fshow.js';
 import { blendM } from './fgore.js';
@@ -100,9 +100,14 @@ export class MateLoad {
     this.shot = e.shotN;
     const up = m.t >= m.total;
     const blade = item.kind !== 'gun';
+    const was = m.t;
     if (!up) m.t = Math.min(m.hurry ? m.total : Infinity, m.t + dt * (m.hurry ? MATE.swap.hurry : 1));
     else if (!m.hurry || !blade) m.t += dt; // 花招收掉的時候刀停在那裡，直接回到手上
     if (up && m.hurry) m.w -= dt / MATE.swap.drop;
+    else if (m.hurry && m.act && !m.look && joinOf(item) === 0) {
+      m.wait += m.t - was; // 甩著拿出來的刀急著用：花招停住，邊拿起來邊回到手上
+      m.w -= dt / MATE.swap.drop;
+    }
     // 檢查、檢視：開始的時候才知道槍裡有沒有子彈
     if (m.act === null && m.t > m.wait) {
       const it = withAmmo(item, fullOf(e));
@@ -127,7 +132,7 @@ export class MateLoad {
     let t = 0;
     if (m?.old && m.t < m.put) [old, t] = [m.old, (m.t / m.put) * put];
     else if (m && m.t < m.total) t = put * (1 - (m.t - m.put) / (m.total - m.put));
-    this.move = { old, item, t, w: 1, len: 0, act: null, wait: lead + T * DRAW.join, total, put };
+    this.move = { old, item, t, w: 1, len: 0, act: null, wait: joinOf(item) ? lead + T * DRAW.join : put + (total - put) * MATE.swap.grab, total, put }; // 稀有的刀：手一拔出來就在甩
   }
 }
 

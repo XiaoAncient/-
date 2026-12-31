@@ -32,19 +32,21 @@ const tidy = (profile) => {
 };
 // 見面禮：每個存檔送一次 G胖的私密箱箱，放在倉庫，第一把鑰匙免費。之前就在玩的存檔也有
 // gift：還有幾把免費的鑰匙（沒有這一欄就是還沒送過）
-function welcome(profile, gift) {
+// school：新手教學玩過了沒（沒有這一欄就是還沒，之前就在玩的存檔也要玩一次）：done 撤離過、skip 按了跳過
+function welcome(profile, { gift, school } = {}) {
+  if (['done', 'skip'].includes(school)) profile.school = school;
   profile.gift = Number.isInteger(gift) && gift >= 0 && gift <= CASE.gift ? gift : CASE.gift;
   if (gift === undefined) profile.stash.push({ id: CASE.id, n: 1 });
   return profile;
 }
 // raw：存檔檔案的內容，null 是第一次玩
-export const load = (raw) => tidy(welcome(raw ? sanitizeProfile(raw) : newProfile(), raw?.gift));
+export const load = (raw) => tidy(welcome(raw ? sanitizeProfile(raw) : newProfile(), raw ?? {}));
 // 匯入的檔案：不是存檔就回傳 null
 export function importSave(text) {
   try {
     const raw = JSON.parse(text);
     if (!raw || typeof raw !== 'object' || !Number.isInteger(raw.version) || typeof raw.loadout !== 'object' || !Array.isArray(raw.stash)) return null;
-    return tidy(welcome({ ...sanitizeProfile(raw), inRaid: false }, raw.gift));
+    return tidy(welcome({ ...sanitizeProfile(raw), inRaid: false }, raw));
   } catch {
     return null;
   }

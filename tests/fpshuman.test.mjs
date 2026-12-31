@@ -77,6 +77,7 @@ test('刀：每一把的揮、拿出來、花招、檢視、丟東西，手腕�
     go('揮', () => ({}), (b) => ({ t: b * (windup + recover), windup, recover }));
     go('拿出來', (b) => ({ raise: { kind, act: 'draw', a: b, b: 0, w: 1, len: 1 } }));
     go('花招', (b) => ({ raise: { kind, act: 'draw', a: 1, b, w: 1, len: 1 } }));
+    if (DRAW.whip.includes(id)) go('甩著拿出來', (b) => ({ raise: { kind, act: 'draw', a: b, b: (b * DRAW.time.melee) / DRAW.melee[id][0], w: 1, len: 1 } }));
     go('檢視', (b) => ({ raise: { kind, act: 'look', a: 1, b, w: 1, len: 1 } }));
     go('丟東西', (b) => ({ toss: tossAt({ t: b * (TOSS.time + TOSS.back) * 0.999, kind: 'frag' }) }));
   }
