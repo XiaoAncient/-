@@ -111,6 +111,9 @@ export const MATE = { blade: [0.56, 0.05], med: [0.52, -0.1], arm: 1.75, idle: [
 // 用醫療用品、修護甲的動作（fmed.js）。slow／fast（針劑）：[槍放下去, 手舉起來, 手放下去] 各幾秒；drop：手從多低的地方上來；turns：繃帶繞幾圈
 export const MED = { slow: [0.16, 0.2, 0.16], fast: [0.07, 0.07, 0.14], drop: 0.36, turns: 5 };
 
+// 左手丟東西：time 甩出去幾秒、grab 手離開槍幾秒、back 丟完手回到槍上幾秒
+export const TOSS = { time: 0.42, grab: 0.08, back: 0.18 };
+
 // 倒地、被扶、扶人的動作（fdown.js、fbody.js）。只是樣子，規則照原版的 DOWNED
 // stow：槍放下去幾秒；hands：手撐到地上幾秒；up：手收起來幾秒；kneel：蹲下去扶人幾秒；dip：扶人的時候眼睛低多少；jolt／roll：倒下去頭晃多大、躺著歪多少（弧度）
 // stride：爬多遠兩隻手各伸一次；look：什麼時候舉手看到血 [開始, 舉好, 放下, 放好]；press：扶到幾成的時候改成拉他的手；pair：多近算是在扶他；shot：扶到一半開槍，槍舉著幾秒

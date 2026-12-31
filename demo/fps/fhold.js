@@ -26,7 +26,7 @@ export const raiseAct = (item) => {
   return act.startsWith('press') && !(item.it?.mag > 0) ? 'tap' : act;
 };
 // 急著要用這把槍了嗎：拿出來的動作快點做完。換槍本來就有一段不能開槍的時間（fireCd），那不算急
-export const inHurry = (p, fire) => Boolean(p.aiming || p.reloadT > 0 || p.swing || fire);
+export const inHurry = (p, fire) => Boolean(p.aiming || p.reloadT > 0 || p.swing || p.using || fire);
 
 // 檢查、花招做幾秒
 const lenOf = (item, act) => (!act ? 0 : item.kind === 'gun' ? DRAW.act[act] : DRAW.melee[item.id][act === 'look' ? 1 : 0]);
@@ -39,6 +39,7 @@ export class Hands {
     this.away = 0; // 舊的放下去多少
     this.draw = null; // 正在拿出來的
     this.seen = new Set();
+    this.cutSwing = null; // 揮到一半換成別的：刀放下去的時候手還是接著揮完
   }
 
   // 換彈、拉槍機、滑套做到哪裡。item：手上的東西；dt：這格畫面多久；left：這格畫面比邏輯晚幾秒（邏輯一秒 60 步，螢幕更快的時候動作才不會一頓一頓）
@@ -46,9 +47,16 @@ export class Hands {
   of(p, item, dt, left, fix = {}) {
     const cw = gunOf(p);
     if (!cw || item?.kind !== 'gun') {
-      this.shells = { ...this.shells, k: 0, on: false };
-      this.undo = null;
-      return NOTHING;
+      if (this.shown?.kind !== 'gun' || !(this.undo || this.shells.k > 0)) {
+        this.shells = { ...this.shells, k: 0, on: false };
+        this.undo = null;
+        return NOTHING;
+      }
+      // 換彈到一半換武器：舊的槍放下去的時候，手也慢慢回到槍上
+      this.shells = feedStep(this.shells, false, this.shells.u, this.shells.first, false, dt);
+      const reload = this.back(dt);
+      const { mag } = this.shown.it;
+      return { ...NOTHING, reload, feed: { ...this.shells }, loaded: mag > 0, rounds: mag, slide: WEAPONS[this.shown.id].type === 'pistol' && mag <= 0 ? 1.28 : 0 };
     }
     const { id } = item;
     const { type, rpm } = cw.def;
@@ -62,17 +70,13 @@ export class Hands {
     const u = RELOAD.string.includes(id) ? Math.max(0, gone / p.reloadDur) : (gone - lead) / per - n; // 弩：先拉弦再放箭，整個算一次
     this.shells = one ? feedStep(this.shells, busy, u, n === 0, p.fireCd > 0, dt, RELOAD.string.includes(id) ? (v) => cw.inst.mag <= 0 && bowHolds(v) : undefined) : { ...this.shells, k: 0, on: false };
     if (one && busy) Object.assign(this.shells, { n, base: cw.inst.mag, of: cw.inst }); // 塞第幾發、開始塞之前有幾發（一發一發加的，兩個加起來不變）
+    this.shells.lead = lead / per;
     // 左輪：塞好的留在洞裡。塞到一半不塞了，彈巢闔上之前還看得到
     const s = this.shells;
     const rounds = cw.inst.mag + (s.k > 0 && s.of === cw.inst && s.base === cw.inst.mag ? s.n + (s.u > 0.94 ? 1 : 0) : 0);
     let reload = !one && busy ? { u: Math.max(0, gone / p.reloadDur), empty: p.reloadEmpty, k: 1, it: item.it, press: p.press ? pressPlan(id, p.feedN) : null, cal: cw.def.caliber } : null;
     if (reload) this.undo = reload.u < 0.94 ? reload : null;
-    else if (this.undo) {
-      // 換到一半去做別的：手慢慢回到槍上，不要一下子跳回去
-      this.undo = { ...this.undo, k: this.undo.k - dt / 0.22 };
-      if (this.undo.k <= 0) this.undo = null;
-      else reload = this.undo;
-    }
+    else reload = this.back(dt);
     const since = 60 / rpm - p.fireCd - left; // 上一發之後過了幾秒
     const shot = p.fired === cw.inst.uid && p.fireCd > 0; // 換槍之後的等待不是開槍，不要拉槍機
     let cycle = handCycled(id) && shot ? Math.max(0, since / (60 / rpm)) : null;
@@ -83,7 +87,26 @@ export class Hands {
     if (fix.cycle !== undefined) cycle = fix.cycle;
     // 滑套：開槍的時候往後一下；手槍打光了就停在後面
     const slide = cycle !== null || one ? 0 : type === 'pistol' && cw.inst.mag <= 0 ? 1.28 : shot ? Math.max(0, 1 - since / 0.06) : 0;
-    return { reload, feed: { ...this.shells, lead: lead / per }, cycle, slide, loaded: cw.inst.mag > 0, rounds };
+    return { reload, feed: { ...this.shells }, cycle, slide, loaded: cw.inst.mag > 0, rounds };
+  }
+
+  // 換彈換到一半去做別的：手慢慢回到槍上，不要一下子跳回去
+  back(dt) {
+    if (!this.undo) return null;
+    this.undo = { ...this.undo, k: this.undo.k - dt / 0.22 };
+    if (this.undo.k <= 0) this.undo = null;
+    return this.undo;
+  }
+
+  // 揮刀做到哪裡：{ t, windup, recover } 或 null。left：這格畫面比邏輯晚幾秒
+  swing(p, dt, left) {
+    if (this.shown?.kind !== 'melee') return (this.cutSwing = null);
+    if (p.swing?.def) {
+      const { windup, recover } = p.swing.def;
+      return (this.cutSwing = { t: Math.max(0, p.swing.t - left), windup, recover });
+    }
+    const c = this.cutSwing;
+    return (this.cutSwing = c && c.t + dt < c.windup + c.recover ? { ...c, t: c.t + dt } : null);
   }
 
   // 換武器：先把舊的放下去，看不到了才換成新的。回傳 { shown 畫面上手裡的東西, down 放下去多少 0～1 }
@@ -97,6 +120,8 @@ export class Hands {
       if (this.away >= 1) {
         this.shown = item;
         this.away = 0;
+        this.undo = null; // 舊的已經看不到了
+        this.shells = { ...this.shells, k: 0, on: false, drop: false };
       }
     }
     return { shown: this.shown, down: this.away * this.away * (3 - 2 * this.away) };
@@ -163,7 +188,7 @@ export class Hands {
   // 新的一局：從拿出來開始
   reset() {
     this.seen.clear();
-    this.draw = this.shown = this.undo = null;
+    this.draw = this.shown = this.undo = this.cutSwing = null;
     this.want = false;
     this.away = 0;
   }

@@ -9,11 +9,11 @@
 //   ?debug=1（照平常那樣玩，但是主控台可以看 fpsDemo）
 //   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?swing=0.4（停在揮刀的一半）?toss=0.3（停在丟東西的一半）
 import { DEATHS, springTo } from './fbody.js';
-import { sightOf } from './fmodel.js';
+import { sightOf, tossAt } from './fmodel.js';
 import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
 import { Fallen } from './fdown.js';
 import { Medic } from './fmed.js';
-import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT, TEST } from './fdata.js';
+import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT, TEST, TOSS } from './fdata.js';
 import { createWorld, createSafe, createTest, facingThing, respawn, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { View, zoomFov } from './fdraw.js';
@@ -1042,7 +1042,7 @@ function frame(now) {
   const on = running();
   if (on) {
     acc += dt;
-    if (toss && (toss.t += dt) > TOSS_TIME) toss = null;
+    if (toss && (toss.t += dt) >= TOSS.time + TOSS.back) toss = null;
     if (playing && !uiOpen && (!p.dead || spect)) {
       // 方向鍵也能轉；沒鎖滑鼠的時候看滑鼠在哪一邊
       const [ex, ey] = free ? edge : [0, 0];
@@ -1104,7 +1104,7 @@ function frame(now) {
   const step1 = on ? dt : 0;
   if (AUTO && !q.has('live')) hands.pose(item); // 截圖：不做拿出來的動作
   const { shown, down } = hands.swap(item, step1);
-  let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0 || toss));
+  let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0 || toss?.t < TOSS.time));
   if (hands.cut) sfx.unraise();
   if (raise?.start) sfx.raise(shown, raise);
   if (q.has('raise')) raise = { kind: raiseKind(shown), act: q.get('look') ?? raiseAct(shown), len: 1.5, a: num('raise', 0.5), b: num('check', 0), w: 1 };
@@ -1119,8 +1119,8 @@ function frame(now) {
   const fix = { reload: q.has('reload') ? num('reload', 0.5) : undefined, empty: q.has('empty'), press: q.has('press'), cycle: q.has('cycle') ? num('cycle', 0.5) : undefined };
   const act = hands.of(p, same ? item : null, step1, on ? Math.max(0, DT - acc) : 0, fix);
   const scoped = item?.kind === 'gun' && sightOf(item.id, item.att).scoped && p.aim > 0.95 && same;
-  const sw = p.swing?.def ? { t: Math.max(0, p.swing.t - (on ? DT - acc : 0)), windup: p.swing.def.windup, recover: p.swing.def.recover } : null;
-  const throwing = q.has('toss') ? { u: num('toss', 0.3), kind: q.get('throw') ?? 'frag' } : toss ? { u: 0.25 + (toss.t / TOSS_TIME) * 0.75, kind: toss.kind } : null;
+  const sw = hands.swing(p, step1, on ? DT - acc : 0);
+  const throwing = q.has('toss') ? { u: num('toss', 0.3), kind: q.get('throw') ?? 'frag' } : toss && tossAt(toss);
   const fov = nowFov();
   const cam = seat ? chaseCam(seat, alpha, yaw, pitch, (from, d, far) => rayWorld(w, from, d, far, 'bullet')?.t) : null;
   view.render({
@@ -1163,7 +1163,6 @@ function frame(now) {
   stats(on ? Math.min(5, real) : 0);
 }
 let bagWas = false; // 剛剛開著的是背包（關的時候有聲音）
-const TOSS_TIME = 0.42; // 丟東西的動作幾秒
 requestAnimationFrame(frame);
 
 // 截圖、測試用：照網址參數擺好（槍、配件、身上的東西、前面放一個敵人）
