@@ -635,6 +635,7 @@ export function drawViewGun(out, id, v, tint = 1) {
   }
   if (move.charm || g.parts.includes('charm')) move.charm = { turn: act?.charm.turn ?? 0, swing: (act?.charm.swing ?? 0) - (v.sway?.[0] ?? 0) * 0.5 + Math.cos(v.bob) * 0.1 * v.move };
   let box = null; // 彈匣舉到面前的位置
+  let home = null; // 看彈匣看到一半不看了：左手回到哪裡
   if (press) {
     // 槍夾在右邊腋下，沉下去一點；彈匣從槍上移到面前
     const { K } = press;
@@ -659,6 +660,7 @@ export function drawViewGun(out, id, v, tint = 1) {
     box.o = box.o.map((n, i) => n - M.u[i] * 0.05 * Math.sin(Math.PI * K));
     M = joint(M, 0.05 * K, -0.05 * K, -0.02 * K, -0.12 * K, 0.08 * K, 0.2 * K);
     move.mag = box;
+    if (v.raise.w < 1) home = fore;
     fore = [mx, my, mz];
     if (v.loaded !== false) {
       const { caliber } = WEAPONS[id];
@@ -718,6 +720,7 @@ export function drawViewGun(out, id, v, tint = 1) {
     if (loosen > 0) L = mixHold(L, between(rest, rest, 0), loosen);
     if (second) L = mixHold(L, between(second[0], second[0], 0), second[1]);
     let HL = box ? handFrame(box, fore, L) : spin ? handFrame(joint(M, ...fore, 0, 0, spin), [0, 0, 0], L) : handFrame(M, fore, L);
+    if (home) HL = mixFrame(handFrame(M, home, L), HL, v.raise.w);
     if (act?.off) {
       // 左手放開，收到畫面左下角外面
       const P = between('open', 'open', 0);

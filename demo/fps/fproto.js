@@ -18,10 +18,10 @@ const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload'
 const HOLD = ['sprint', 'aiming', 'fire', 'useHeld']; // 按住的
 const THROWS = ['frag', 'smoke', 'flash', 'molotov'];
 
-// 手上的花招（拿出來、按 Y 檢視）：在自己的畫面上算，送給隊友看的 { act, t 做了幾秒, len 全部幾秒 }。只是樣子，不影響勝負
+// 手上的動作（拿出來、按 Y 檢視）：在自己的畫面上算，送給隊友看的 { act, t 檢查做了幾秒, len 全部幾秒, quick 急著收掉, empty 槍是空的 }。只是樣子，不影響勝負
 const SHOWS = ['draw', 'look'];
-const packShow = (s) => [index(SHOWS, s.act), r(s.t), r(s.len)];
-const cleanShow = (v) => (Array.isArray(v) && SHOWS[v[0]] && Number.isFinite(v[1]) && v[1] >= 0 && v[2] > 0 && v[2] < 20 ? { act: SHOWS[v[0]], t: Math.min(v[1], v[2]), len: v[2] } : null);
+const packShow = (s) => [index(SHOWS, s.act), r(s.t), r(s.len), (s.quick ? 1 : 0) + (s.empty ? 2 : 0)];
+const cleanShow = (v) => (Array.isArray(v) && SHOWS[v[0]] && Number.isFinite(v[1]) && v[1] >= 0 && v[2] > 0 && v[2] < 20 ? { act: SHOWS[v[0]], t: Math.min(v[1], v[2]), len: v[2], quick: (v[3] & 1) === 1, empty: (v[3] & 2) === 2 } : null);
 // 正在用的醫療用品、修補包
 const USES = [...Object.keys(MEDS), ...Object.keys(REPAIR)];
 

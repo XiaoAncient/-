@@ -80,7 +80,7 @@ test('隊友倒地：手上沒有拿著槍（背在背後），站起來又拿�
   lay(e, true);
   let l;
   for (let i = 0; i < 90; i++) l = names();
-  assert.ok(!l.includes('hand.trigger') && !l.includes('hand.grip') && l.filter((n) => n.endsWith('.open')).length === 2);
+  assert.ok(!l.includes('hand.trigger') && !l.includes('hand.grip') && l.filter((n) => n === 'hand.palm').length === 2);
   assert.ok(l.some((n) => n.startsWith('gun.')), '槍在背後');
   const alive = frame([e], [A])[0].bones;
   Object.assign(e, { downed: null, dead: true, deadT: DT, death: { type: 'lying', yaw: 0, from: 0, side: 1, part: 'torso', gone: [] } });

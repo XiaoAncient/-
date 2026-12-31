@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { FpsHost } from '../demo/fps/fhost.js';
 import { Mirror } from '../demo/fps/fmirror.js';
 import { cleanBody, cleanCmd, cleanSelf, packBody, packCmd, packSelf } from '../demo/fps/fproto.js';
-import { canPress, dressPlayer, emptyCmd, pressTimes } from '../demo/fps/fsim.js';
-import { byOne } from '../demo/fps/fhold.js';
+import { canPress, dressPlayer, emptyCmd, handCycled, pressTimes } from '../demo/fps/fsim.js';
+import { byOne, raiseAct } from '../demo/fps/fhold.js';
+import { lookAct } from '../demo/fps/flook.js';
+import { yAct, yTime } from '../demo/fps/fshow.js';
 import { animate, drawScav, newAnim } from '../demo/fps/fbody.js';
 import { at, drawGun, drawViewGun, Parts } from '../demo/fps/fmodel.js';
 import { drawMed, kindOf, medGeo, Medic, MED_KIND } from '../demo/fps/fmed.js';
@@ -13,9 +15,9 @@ import { TRICKS } from '../demo/fps/ftricks.js';
 import { DRAW, NET, TUNE } from '../demo/fps/fdata.js';
 import { applyMapChanges, createMirror } from '../src/net/client.js';
 import { GAME_VERSION, PLAYER } from '../src/config.js';
-import { DOWNED } from '../src/sim/combat.js';
+import { DOWNED, startReload } from '../src/sim/combat.js';
 import { pairUp } from '../demo/fps/fdown.js';
-import { ATTACHMENTS, MEDS, MELEE, REPAIR, WEAPONS } from '../src/data/items.js';
+import { AMMO, ATTACHMENTS, MEDS, MELEE, REPAIR, WEAPONS } from '../src/data/items.js';
 import { attFits } from '../src/data/attachments.js';
 import { addItem, makeItem } from '../src/sim/inventory.js';
 
@@ -244,10 +246,10 @@ test('連線：誰在扶誰，另外兩個人都看得到；倒地爬的速度�
 test('連線：亂送的動作不會壞掉', () => {
   const show = (v) => cleanCmd({ show: v }).show;
   for (const v of [undefined, 1, 'x', {}, [], [9, 1, 2], [0, -1, 2], [0, NaN, 2], [0, 1, 0], [0, 1, 999], [0, '1', 2], ['draw', 1, 2]]) assert.equal(show(v), null, JSON.stringify(v));
-  assert.deepEqual(cleanCmd(JSON.parse(JSON.stringify(packCmd({ ...emptyCmd(), show: { act: 'draw', t: 0.5, len: 1.5 } })))).show, { act: 'draw', t: 0.5, len: 1.5 });
-  const body = packBody(mate({ using: { uid: 1, id: 'med_bandage', t: 1, total: 2 }, show: { act: 'look', t: 1, len: 2 } }));
+  assert.deepEqual(cleanCmd(JSON.parse(JSON.stringify(packCmd({ ...emptyCmd(), show: { act: 'draw', t: 0.5, len: 1.5, empty: true } })))).show, { act: 'draw', t: 0.5, len: 1.5, quick: false, empty: true });
+  const body = packBody(mate({ using: { uid: 1, id: 'med_bandage', t: 1, total: 2 }, show: { act: 'look', t: 1, len: 2, quick: true } }));
   const back = cleanBody(JSON.parse(JSON.stringify(body)));
-  assert.deepEqual([back.using, back.show], [{ id: 'med_bandage', t: 1, total: 2 }, { act: 'look', t: 1, len: 2 }]);
+  assert.deepEqual([back.using, back.show], [{ id: 'med_bandage', t: 1, total: 2 }, { act: 'look', t: 1, len: 2, quick: true, empty: false }]);
   for (const v of [1, 'x', [], [999, 1, 2], [0, 1, 0], [0, 1, 'x']]) assert.equal(cleanBody([...body.slice(0, 7), v, v]).using, null, JSON.stringify(v));
   const w = { map: { w: 100, h: 100 } };
   const me = packSelf(mate({ stanceT: 0, lean: 0, hop: 0, hopV: 0, eye: 1.6, eyeV: 0, switchT: 0, swing: { t: 0.2 } }));
@@ -362,6 +364,190 @@ test('隊友換彈：36 把都看得到拔出來、拿新的、裝回去，手�
     else assert.ok(far > 0.15, `${what} 彈匣只離開 ${far.toFixed(2)}`);
     assert.ok(last.some(([n]) => n.startsWith('hand.trigger') || n.startsWith('hand.grip')), `${what} 做完回到平常拿槍的樣子`);
   }
+});
+
+// 換武器、檢視：和隊友自己的畫面一樣，一步一步送 show。each(out, bones, 第幾秒, 手上在做什麼)
+const putIn = (e, id) => Object.assign(e, WEAPONS[id] ? { weapons: [{ id }, null], slot: 0 } : { melee: { id }, slot: 2 });
+function swaps(id, { old = null, quick = 0, empty = false, ...pose }, each) {
+  const gun = Boolean(WEAPONS[id]);
+  const e = mate({ weapons: [null, null], melee: null, slot: 0, reloadT: 0, ...pose });
+  putIn(e, old ?? id);
+  const A = newAnim(e);
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) {
+    animate(A, e, dt);
+    drawScav(new Parts(), e, 1, A);
+  }
+  const item = { kind: gun ? 'gun' : 'melee', id, it: { mag: empty ? 0 : 1 } };
+  const T = DRAW.time[gun ? WEAPONS[id].type : 'melee'];
+  const wait = old ? DRAW.away + T * DRAW.join : 0;
+  const len = old ? (gun ? DRAW.act[raiseAct(item)] : DRAW.melee[id][0]) : gun ? yTime(id, !empty) : DRAW.melee[id][1];
+  if (old) putIn(e, id);
+  for (let t = 0; t < wait + len + 0.6; t += dt) {
+    const hurry = quick > 0 && t > quick;
+    e.show = t < wait + len && !(hurry && t > quick + 0.2) ? { act: old ? 'draw' : 'look', t: Math.max(0, t - wait), len, quick: hurry, empty } : null;
+    animate(A, e, dt);
+    const out = new Parts();
+    each(out, drawScav(out, e, 1, A), t, A.loader.act);
+  }
+}
+const POSES3 = [{}, { crouching: true }, { prone: true, down: true }];
+
+test('隊友換武器：每一把都看得到舊的收起來、新的從身上拿出來再檢查，手接在手臂上、不會跳', () => {
+  for (const [k, id] of [...REAL, ...Object.keys(DRAW.melee)].entries()) for (const [i, pose] of POSES3.entries()) for (const quick of [0, 0.3]) {
+    const old = [['pistol_old', 'pistol_45'], ['rifle_ar', 'smg_45'], ['melee_axe', 'melee_knife'], ['melee_shadow', 'melee_flip']][(k + i) % 4].find((q) => q !== id);
+    const what = `${old} → ${id} ${['站', '蹲', '趴'][i]}${quick ? ' 急著開槍' : ''}`;
+    const body = (q) => (WEAPONS[q] ? `gun.${q}.body` : `melee.${q}`);
+    let [was, first, checked, last, end] = [0, null, 0, null, null];
+    swaps(id, { ...pose, old, quick }, ({ list }, bones, t, act) => {
+      const names = list.map(([n]) => n);
+      assert.ok(list.every(([, M]) => [...M.o, ...M.r, ...M.u, ...M.f].every(Number.isFinite)), what);
+      assert.ok(loose(bones, { list }) < 0.02, `${what} ${t.toFixed(2)} 手離手臂 ${loose(bones, { list }).toFixed(3)}`);
+      assert.ok(Math.min(...list.filter(([n]) => n.startsWith('hand')).map(([, M]) => M.o[1])) > -0.02, `${what} ${t.toFixed(2)} 手伸到地底下`);
+      if (names.includes(body(old))) {
+        was++;
+        assert.ok(first === null && !names.includes(body(id)), `${what} 一次只有一把`);
+      } else first ??= t;
+      if (act?.raise?.act && act.raise.b > 0) checked++;
+      const now = [at(bones.lowerL, 0, 0, 0.225), at(bones.lowerR, 0, 0, 0.225)];
+      if (last) now.forEach((v, n) => assert.ok(Math.hypot(...v.map((x, j) => x - last[n][j])) < 0.2, `${what} ${t.toFixed(3)} ${['左手', '右手'][n]}跳了一下`));
+      last = now;
+      end = act;
+    });
+    assert.ok(was > 5, `${what} 舊的只看到 ${was} 格`);
+    assert.ok(checked > 3 || quick, `${what} 拿起來之後檢查 ${checked} 格`);
+    assert.equal(end, null, `${what} 做完了`);
+  }
+});
+
+test('隊友按 Y：36 把和每一把刀都演完整的一段，急著開槍就收掉', () => {
+  for (const id of [...REAL, ...Object.keys(DRAW.melee)]) for (const [i, pose] of POSES3.entries()) for (const quick of [0, 0.9]) {
+    const what = `${id} ${['站', '蹲', '趴'][i]}${quick ? ' 收掉' : ''}`;
+    let [far, load, top, n, last, end] = [0, false, 0, 0, null, null];
+    swaps(id, { ...pose, quick }, ({ list }, bones, t, act) => {
+      assert.ok(loose(bones, { list }) < 0.02, `${what} ${t.toFixed(2)} 手離手臂 ${loose(bones, { list }).toFixed(3)}`);
+      assert.ok(Math.min(...list.filter(([q]) => q.startsWith('hand')).map(([, M]) => M.o[1])) > -0.02, `${what} ${t.toFixed(2)} 手伸到地底下`);
+      const m = list.find(([q]) => q === `gun.${id}.mag`)?.[1];
+      if (m) far = Math.max(far, Math.hypot(...m.o.map((v, k) => v - bones.gun.o[k])));
+      load ||= list.some(([q]) => q.startsWith('load.'));
+      if (act?.raise) [n, top] = [n + 1, Math.max(top, act.raise.b)];
+      const now = [at(bones.lowerL, 0, 0, 0.225), at(bones.lowerR, 0, 0, 0.225)];
+      if (last) now.forEach((v, k) => assert.ok(Math.hypot(...v.map((x, j) => x - last[k][j])) < 0.2, `${what} ${t.toFixed(3)} ${['左手', '右手'][k]}跳了一下`));
+      last = now;
+      end = act;
+    });
+    assert.equal(end, null, `${what} 做完了`);
+    if (quick) assert.ok(top < 0.95 && n > 30, `${what} 做到 ${top.toFixed(2)}`);
+    else assert.ok(top > 0.95, `${what} 只做到 ${top.toFixed(2)}`);
+    if (!quick && WEAPONS[id] && lookAct(id) === 'mag') assert.ok(far > 0.1 && load, `${what} 彈匣拔出來看得到子彈（${far.toFixed(2)}）`);
+  }
+});
+
+test('隊友的金色槍按 Y：會亮、會冒水氣、會噴火，位置在他的槍上', () => {
+  const seen = {};
+  for (const id of ['sniper_amr', 'sniper_mist', 'rifle_silenced']) swaps(id, {}, (out, bones) => {
+    const { fx, gun } = bones;
+    if (!fx) return;
+    const s = (seen[id] ??= { shine: 0, mist: 0, fire: 0 });
+    if (fx.shine) s.shine++;
+    if (fx.mist) s.mist++;
+    if (fx.fire) s.fire++;
+    for (const p of [...(fx.mist ?? []), ...(fx.fire ? [fx.fire.from] : [])]) assert.ok(Math.hypot(...p.map((v, i) => v - gun.o[i])) < 1.4, id);
+  });
+  assert.ok(Object.values(seen).every((s) => s.shine > 30), JSON.stringify(seen));
+  assert.ok(seen.sniper_amr.fire > 5 && seen.sniper_mist.mist > 5, JSON.stringify(seen));
+});
+
+test('敵人換彈：和玩家同一套動作，舉槍、放下、趴著都一樣；打一發拉一次槍機也看得到', () => {
+  for (const id of REAL) for (const pose of [{}, { hot: false }, { down: true }]) {
+    const what = `敵人 ${id} ${JSON.stringify(pose)}`;
+    let [far, load] = [0, false];
+    let old = null;
+    reloads(id, { kind: 'npc', type: 'merc', ...pose }, ({ list }, bones, u) => {
+      assert.ok(loose(bones, { list }) < 0.02, `${what} ${u.toFixed(2)} 手離手臂`);
+      assert.equal(list.filter(([n]) => n === `gun.${id}.body`).length, 1, what);
+      const m = list.find(([n]) => n === `gun.${id}.mag`)?.[1];
+      if (m) far = Math.max(far, Math.hypot(...m.o.map((v, k) => v - bones.gun.o[k])));
+      load ||= list.some(([n]) => n.startsWith('load.') || n === `gun.${id}.arrow`);
+      if (old) assert.ok(Math.hypot(...bones.gun.o.map((v, k) => v - old[k])) < 0.1, `${what} ${u.toFixed(2)} 槍跳了一下`);
+      old = bones.gun.o;
+    });
+    assert.ok(byOne(id) ? load : far > 0.15, `${what} 看得到裝子彈`);
+  }
+  for (const id of REAL.filter(handCycled)) {
+    const e = mate({ kind: 'npc', type: 'sniper', weapons: [{ id }, null], slot: 0 });
+    const A = newAnim(e);
+    animate(A, e, 1 / 60);
+    e.shotN++;
+    let n = 0;
+    for (let i = 0; i < 200; i++) {
+      animate(A, e, 1 / 60);
+      if (A.loader.act?.cycle > 0) n++;
+    }
+    assert.ok(Math.abs(n / 60 - 60 / WEAPONS[id].rpm) < 0.1, `${id} 拉槍機 ${n} 格`);
+    assert.equal(A.loader.act, null, id);
+  }
+});
+
+test('真的敵人換彈：房主和加入的人都看得到同一段，換完就停', () => {
+  for (const id of ['rifle_ar', 'shotgun_pump', 'pistol_revolver']) {
+    const host = room();
+    const f = new Friend(host);
+    run(host, [f], 3);
+    const [e] = calm(host.world, 1);
+    const p = f.p;
+    Object.assign(e, { x: p.x + 3, y: p.y, px: p.x + 3, py: p.y, slot: 0, weapons: [{ id, mag: 0, ammoId: Object.keys(AMMO).find((a) => AMMO[a].caliber === WEAPONS[id].caliber) }, null], reloadT: 0 });
+    run(host, [f], 20);
+    e.frozen = false;
+    const seen = () => f.m.w.byId.get(e.id);
+    const A = [newAnim(e), newAnim(seen())];
+    const ups = [[], []];
+    assert.equal(startReload(host.world, e) !== false && e.reloadT > 0, true, id);
+    const dur = e.reloadT;
+    for (let i = 0; i < (dur + 1.5) * 60; i++) {
+      run(host, [f], 1);
+      [e, seen()].forEach((q, k) => {
+        animate(A[k], q, 1 / 60);
+        const { act } = A[k].loader;
+        if (act?.reload || act?.feed.k > 0) ups[k].push(act);
+      });
+    }
+    for (const [k, u] of ups.entries()) {
+      assert.ok(Math.abs(u.length / 60 - dur) < 0.4, `${id} ${['房主', '加入的人'][k]} 看到 ${(u.length / 60).toFixed(2)} 秒，應該是 ${dur}`);
+      assert.equal(A[k].loader.act, null, `${id} 換完了`);
+    }
+    assert.equal(e.weapons[0].mag > 0, true);
+  }
+});
+
+test('連線：隊友換槍、按 Y，對方送來的動作看得到，換到一半又換也不會卡住', () => {
+  const host = room();
+  const [a, b] = ['甲', '乙'].map((name) => new Friend(host, { name, lag: 3 }));
+  calm(host.world);
+  run(host, [a, b], 40);
+  const seen = () => b.m.w.pals.find((e) => e.id === a.sess.id);
+  const A = newAnim(seen());
+  const watch = (n, cmd = () => ({})) => {
+    const log = [];
+    for (let i = 0; i < n; i++) {
+      run(host, [a, b], 1, (f) => (f === a ? cmd(i) : {}));
+      animate(A, seen(), 1 / 60);
+      drawScav(new Parts(), seen(), 1, A);
+      log.push(A.loader.act);
+    }
+    return log;
+  };
+  watch(20);
+  const { id } = a.p.weapons[a.p.slot];
+  const knife = watch(120, (i) => ({ slot: i === 0 ? 2 : -1, show: i > 10 && i < 60 ? { act: 'draw', t: Math.max(0, i - 32) / 60, len: DRAW.melee[a.p.melee.id][0] } : null }));
+  assert.ok(knife.some((q) => q?.stow === 1 && q.item.id === id), '槍先收起來');
+  assert.ok(knife.some((q) => q?.stow === 2 && q.item.id === a.p.melee.id), '再把刀拿出來');
+  assert.equal(knife.at(-1), null, '拿好了');
+  watch(30, (i) => ({ slot: i === 0 ? a.p.weapons.findIndex(Boolean) : i === 12 ? 2 : i === 20 ? a.p.weapons.findIndex(Boolean) : -1 }));
+  assert.equal(watch(120).at(-1), null, '一直換也會停下來');
+  const look = watch(160, (i) => (i < 120 ? { show: { act: 'look', t: i / 60, len: yTime(id) } } : {}));
+  assert.ok(look.filter((q) => q?.raise?.act === yAct(id)).length > 100, '看得到檢視');
+  assert.equal(look.at(-1), null, '不做了就收掉');
 });
 
 test('連線：隊友換彈看得到動作，換完、換到一半不換了都會停', () => {
