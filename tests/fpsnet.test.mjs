@@ -6,11 +6,12 @@ import { Mirror } from '../demo/fps/fmirror.js';
 import { cleanBody, cleanCmd, cleanEvent, cleanSelf, EVENT_TYPES, holdCmd, mergeCmd, packBody, packCmd, packEvent } from '../demo/fps/fproto.js';
 import { emptyCmd, eyeOf, ghostOf, stepAll, dirOf } from '../demo/fps/fsim.js';
 import { headOf } from '../demo/fps/fray.js';
-import { JUMP, NET, TUNE } from '../demo/fps/fdata.js';
+import { DOORS, JUMP, NET, TUNE } from '../demo/fps/fdata.js';
 import { applyMapChanges, createMirror } from '../src/net/client.js';
 import { GAME_VERSION } from '../src/config.js';
 import { DOWNED } from '../src/sim/combat.js';
 import { WEAPONS } from '../src/data/items.js';
+import { B } from '../src/sim/tiles.js';
 import { addItem, makeItem } from '../src/sim/inventory.js';
 
 const CODE = '123456';
@@ -486,4 +487,39 @@ test('第一人稱連線：一局的時間到了，換新的一局', () => {
   assert.notEqual(host.seed, seed);
   assert.ok(a.closed && host.world.pve && host.world.flying);
   assert.ok(stepAll && dirOf);
+});
+
+test('第一人稱連線：加入的人按住 F 慢慢開門，隊友看得到門在轉，敵人聽不到；點一下就聽得到', () => {
+  const host = room();
+  const w = host.world;
+  const [a, b] = [new Friend(host, { lag: 3 }), new Friend(host, { lag: 3, name: '乙' })];
+  run(host, [a, b], 30);
+  calm(w);
+  const [X, Y] = [132, 130];
+  for (const q of [w, a.m.w, b.m.w]) {
+    for (let y = 124; y < 138; y++) for (let x = 124; x < 140; x++) q.map.setBlock(x, y, x === X ? B.WALL : B.NONE);
+    q.map.setBlock(X, Y, B.DOOR);
+    q.dirty.length = 0;
+  }
+  put(a.p, X - 0.8, Y + 0.5);
+  put(b.p, X - 4, Y + 2.5);
+  run(host, [a, b], 60);
+  const noisy = [];
+  const door = () => noisy.push(...w.noises.filter((n) => n.kind === 'door'));
+  const hold = Math.ceil((DOORS.hold - DOORS.tap) * 60) + 12;
+  for (const f of [a, b]) f.out.length = f.m.w.dirty.length = 0;
+  run(host, [a, b], hold, (f) => (door(), { ease: f === a }));
+  run(host, [a, b], 10);
+  assert.equal(w.map.getBlock(X, Y), B.DOOR_OPEN);
+  assert.equal(noisy.length, 0);
+  for (const f of [a, b]) {
+    assert.equal(f.m.w.map.getBlock(X, Y), B.DOOR_OPEN);
+    assert.deepEqual(f.m.w.dirty.filter(([x, y]) => x === X && y === Y), [[X, Y, B.DOOR, B.DOOR_OPEN]], '畫面靠這個知道門要轉');
+    assert.deepEqual(f.out.filter((v) => v.type === 'ease').map((v) => [v.on, v.x, v.y]), [[true, X, Y]], '開始推的時候只說一次');
+    assert.ok(!f.out.some((v) => v.type === 'door'), '沒有開門的聲音');
+  }
+  run(host, [a, b], 12, (f, i) => (door(), { use: f === a && i === 0 }));
+  assert.equal(w.map.getBlock(X, Y), B.DOOR);
+  assert.ok(noisy.length > 0);
+  assert.ok(b.out.some((v) => v.type === 'door'), '隊友也聽得到');
 });
