@@ -166,7 +166,7 @@ test('開箱：原版的遊戲沒有這些東西', () => {
   assert.equal(out.trim(), '0');
 });
 
-test('開箱：轉盤停在真的開到的那一格，越轉越慢，不會倒轉；每次都看得到三個金色問號跑過去', () => {
+test('開箱：轉盤停在真的開到的那一格，越轉越慢，不會倒轉；其他格照一樣的機率', () => {
   const list = reelOf('melee_flip');
   assert.equal(list.length, REEL.n);
   assert.equal(list[REEL.stop], 'melee_flip');
@@ -182,12 +182,10 @@ test('開箱：轉盤停在真的開到的那一格，越轉越慢，不會倒�
     }
   }
   assert.ok(REEL.stop + 5 < REEL.n, '停下來的時候右邊還有東西');
-  // 每一條都有三個稀有刀經過，全部在停下來之前就過去了；不會緊貼在停下來那一格旁邊（不演成差一點就中）
-  for (let i = 0; i < 1500; i++) {
-    const at = reelOf('melee_butter').flatMap((id, k) => (id in CASE.rares ? [k] : []));
-    assert.equal(at.length, 3);
-    assert.ok(at.every((k) => k > reelAt(0) + 2 && k < REEL.stop - 3), String(at));
-  }
+  // 轉盤上的稀有刀不會故意放比較多
+  let rare = 0;
+  for (let i = 0; i < 1500; i++) rare += reelOf('melee_butter').filter((id) => id in CASE.rares).length;
+  assert.ok(Math.abs(rare / (1500 * (REEL.n - 1)) - 0.03) < 0.006);
   assert.ok(REMARK.rare.length >= 2 && REMARK.junk.length >= 4);
 });
 

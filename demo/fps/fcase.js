@@ -53,15 +53,9 @@ export function openCase(w, profile, rnd) {
   return { id, rare, free, knife, inBag: list === w.player.inv };
 }
 
-// 轉盤上的一排：第 stop 個是真的開到的。其他是演給你看的：照真的機率排，四次會有一次整條都沒有金色問號，
-// 所以爛刀中間固定插幾個，每一段 pass 裡面一個，一定看得到它跑過去。開到什麼、機率都不受影響
-// 不放在停下來那一格的旁邊：不要故意演成「差一點就中」
-export const REEL = { n: 46, stop: 40, time: 6.2, pass: [[6, 14], [17, 25], [28, 35]] };
-export function reelOf(id, rnd = Math.random) {
-  const list = Array.from({ length: REEL.n }, (_, i) => (i === REEL.stop ? id : pick(CASE.junk, rnd())));
-  for (const [from, to] of REEL.pass) list[from + Math.floor(rnd() * (to - from + 1))] = pick(CASE.rares, rnd());
-  return list;
-}
+// 轉盤上的一排：第 stop 個是真的開到的，其他照一樣的機率抽
+export const REEL = { n: 46, stop: 40, time: 6.2 };
+export const reelOf = (id, rnd = Math.random) => Array.from({ length: REEL.n }, (_, i) => (i === REEL.stop ? id : rollCase(rnd).id));
 // 轉到第幾格（可以是小數）：一開始很快，最後慢慢停。off：停在那一格的哪裡（−0.4～0.4）
 export function reelAt(t, off = 0) {
   const u = Math.min(1, Math.max(0, t / REEL.time));
