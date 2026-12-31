@@ -127,6 +127,11 @@ export const NIGHT = {
 
 // 安全屋的燈：掛在天花板的哪裡（模板裡的座標，src/sim/templates.js 的 safehouse）、一格暗多少、最暗剩多少；torch：自己的燈在裡面剩多亮
 // 靶場：一個假人放在最東邊，往東打。at：站在哪裡（模板裡的座標）、marks：地上的線離假人幾公尺
+// 搜打撤的敵人：霧嵐林場、黑石礦場、市區（tools/webdemo.mjs 也照這個名單）
+export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear',
+  'elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss'];
+// 測試房間（地圖是原版的 src/sim/testroom.js）。pass：密碼的雜湊，換密碼看 README 的「開發者工具」；hall：大廳（有屋頂）；range：靶場；dummy：假人站的地方（沙包擋不到）；day：全亮的時候多亮；again：死了幾秒後重來
+export const TEST = { pass: 0x72a6b987, hall: { x: 3, y: 3, w: 24, h: 16 }, range: { x0: 27, y0: 1, x1: 54, y1: 17 }, dummy: [50.5, 7], day: 0.8, again: 1.5 };
 export const RANGE = { at: [23.5, 12.5], marks: [5, 10, 15, 20] };
 export const HOME = {
   lamps: [[3.5, 3.5], [10.5, 4.2], [14.5, 4.2], [21.5, 3.5], [4.5, 8], [11.5, 8], [18.5, 8], [23.5, 8], [4.5, 13], [10, 13], [15.5, 13], [22.2, 12.5]],

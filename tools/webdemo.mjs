@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENEMIES } from '../src/data/enemies.js';
 import { BY_TYPE, LINES, lineText, linesOf } from '../src/data/voices.js';
+import { FOES } from '../demo/fps/fdata.js';
 import { sharedFiles, soundFiles } from '../demo/fps/faudio.js';
 import { musicFiles } from '../demo/fps/fambience.js';
 import { files as artFiles, uiFiles } from '../demo/fps/fassets.js';
@@ -18,8 +19,6 @@ const UNUSED = /^src\/(sim\/(train\w+|zombies|heist|overtime|copspecial|sentry|m
 // 連線的程式會叫這幾個檔案裡「檢查收到的資料」的函式：帶連線的時候要放真的
 const NET_NEEDS = /^src\/data\/(heist|train|trainmeta|trainfaction)\.js$/;
 export const isStub = (f, net = false) => UNUSED.test(f) && !(net && NET_NEEDS.test(f));
-export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear',
-  'elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss']; // 霧嵐林場、黑石礦場、市區的敵人
 const pick = (o) => Object.fromEntries(FOES.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 const IMPORT = /import\s*(?:\{([^}]*)\}\s*from\s*)?['"](\.[^'"]+)['"]/g;
 const HEAD = '// 網頁版用的（tools/webdemo.mjs 做的）\n';
@@ -34,6 +33,10 @@ const CUT = {
   'src/data/voices.js': () => `${HEAD}export const LINES = ${JSON.stringify(LINES)};\nexport const LINE_KEYS = Object.keys(LINES);\nexport const BY_TYPE = ${JSON.stringify(pick(BY_TYPE))};\nexport ${linesOf}\nexport ${lineText}\n`,
   'src/net/host.js': (raw) => drop(raw, /e\.type !== '\w+' && (?=!e\.dead && !e\.despawn\)\.slice\(0, 8\))/), // 第一人稱自己一包才有：同事角色的代號
   'src/ui/testpanel.js': () => `${HEAD}export class TestPanel {}\n`,
+  // 測試房間：殭屍模式的、原版的密碼不帶
+  'src/sim/testroom.js': (raw) => drop(raw, /^import .*data\/asylum\.js';$/m, /^import .*data\/specials\.js';$/m, /^import .*ZOMBIE_MAP.*$/m, /^import .*zombies\.js';$/m,
+    /^const PW_SALT[\s\S]*?^}$/m, /^export function createTestZombies[\s\S]*?^}$/m, /^export const TEST_ENEMIES .*$/m, /^export const TEST_ZOMBIES .*$/m, /^export const TEST_BOSSES .*$/m, /^export const TEST_ZGUNS .*$/m,
+    /world\.zm \? testZombie\(.*?\) : /, /^\/\/ -+ 殭屍模式 -+$[\s\S]*/m),
   // 存檔：搶劫、火車的不帶
   'src/sim/profile.js': (raw) => drop(raw, /^import .*data\/(heist|trainmeta)\.js';$/m, /^import .*data\/(heist|trainmeta)\.js';$/m, /^ +heist: cleanHeistSave\(null\).*$/m, /^ +train: cleanTrainSave\(null\).*$/m, /^ +heist: cleanHeistSave\(r\.heist\).*$/m, /^ +train: cleanTrainSave\(r\.train\).*$/m, /^export function cleanTrainSave[\s\S]*?^}$/m),
 };

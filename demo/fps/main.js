@@ -5,6 +5,7 @@
 //   ?foe=8（正前方幾公尺放一個不會動的敵人，其他的都拿掉）?kind=scav（哪一種，見 src/data/enemies.js）?foegun=rifle_ar ?foeyaw=90（他轉幾度）?foehp=80
 //   ?die=crumple&dt=0.4（他倒下去第幾秒，見 fbody.js 的 DEATHS）?gone=lowerL,shinR（斷了哪裡）
 //   ?home=1（在安全屋，不讀也不寫存檔）?shop=trade、bench、maps、guide ?tab=ammo（工作檯的分頁）?deploy=1（出發的面板）
+//   ?testroom=1（測試房間，不用密碼）?testpanel=items、enemies、self（打開面板的那一頁）?cat=key（物品的哪一類）?call=boss,bear（叫出來，站著不動）?see=1（全亮）
 //   ?debug=1（照平常那樣玩，但是主控台可以看 fpsDemo）
 //   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?swing=0.4（停在揮刀的一半）?toss=0.3（停在丟東西的一半）
 import { DEATHS, springTo } from './fbody.js';
@@ -12,8 +13,8 @@ import { sightOf } from './fmodel.js';
 import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
 import { Fallen } from './fdown.js';
 import { Medic } from './fmed.js';
-import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
-import { createWorld, createSafe, facingThing, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
+import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT, TEST } from './fdata.js';
+import { createWorld, createSafe, createTest, facingThing, respawn, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { View, zoomFov } from './fdraw.js';
 import { loadAll } from './fassets.js';
@@ -29,7 +30,8 @@ import { Bag } from './fbag.js';
 import { pic } from './ficons.js';
 import { Shop, chartOf } from './fshop.js';
 import { Save, fileUse } from './fsave.js';
-import { depart, gearText, greeting, importSave, insuredOn, intelText, keepSecure, load, randomSeed, resume, settle, settleLate, undepart } from './fcamp.js';
+import { depart, gearText, greeting, importSave, insuredOn, intelText, keepSecure, load, passOk, randomSeed, resume, settle, settleLate, undepart } from './fcamp.js';
+import { CATS, call } from './ftest.js';
 import { inSewer } from '../../src/sim/zones.js';
 import { lightOf } from '../../src/sim/light.js';
 import { makeItem } from '../../src/sim/inventory.js';
@@ -96,14 +98,16 @@ inv.say = (text) => hud.say(text, '', 1.6);
 inv.quick = {
   get: () => bar(),
   set: (list) => {
-    if (profile) {
+    if (w?.test) testQuick = cleanQuickbar(list); // 測試房間裡改的不存
+    else if (profile) {
       profile.quickbar = cleanQuickbar(list);
       keep();
     } else quickbar = cleanQuickbar(list);
   },
   use: (k) => quickUse(k),
 };
-const bar = () => profile?.quickbar ?? quickbar;
+let testQuick = null; // 測試房間裡的快捷欄
+const bar = () => (w?.test && testQuick) || (profile?.quickbar ?? quickbar);
 const shop = new Shop($('shop')); // 商人、工作檯、地圖桌、筆記
 shop.onSay = (bad) => sfx.ui(bad);
 shop.onCase = (what) => (what === 'save' ? keep(true) : sfx.crate(what)); // 開箱：開了馬上存檔
@@ -215,6 +219,23 @@ function goRaid() {
   enter(raid);
   keep(true);
 }
+// 測試房間（規則和原版一樣）：帶著身上的裝備進去，不標記「在一局裡」，裡面拿到、用掉、死掉的都不會存回去
+const testGear = () => (profile ? { ...JSON.parse(JSON.stringify({ loadout: profile.loadout, upgrades: profile.upgrades })) } : {});
+function goTest() {
+  if (w?.safehouse && profile) {
+    syncProfile(w, profile); // 安全屋裡的東西先存起來
+    keep(true);
+  }
+  if (!w?.test) testQuick = [...bar()];
+  enter(createTest(num('seed', randomSeed()), { tune, cls: dummy, ...testGear() }));
+  hud.say('測試房間：按 P 打開面板。東西帶不出去，存檔不會變', '', 5);
+}
+// 測試房間裡死了：在出生點重來，帶進來的裝備還在
+function testAgain() {
+  respawn(w, testGear());
+  settleIn();
+  hud.say('重來了。屍體在原地，東西可以去撿回來', '', 3);
+}
 // 連線進去了。world 是照伺服器的狀態跑的那一份（fmirror.js）
 function goOnline(c, { back }) {
   syncProfile(w, profile);
@@ -282,7 +303,13 @@ $('spect').addEventListener('click', async () => {
 const mates = () => (w?.net && online?.c ? w.team.filter((m) => m.id !== w.player.id && m.state < 2) : []);
 // 直接開一局（截圖、測試用，不碰存檔）
 function newGame() {
-  if (HOME_SHOT) {
+  if (q.has('testroom')) {
+    w = createTest(num('seed', 7), { tune, cls: num('cls', dummy) });
+    if (q.has('x')) Object.assign(w.player, { x: num('x', 0), y: num('y', 0), px: num('x', 0), py: num('y', 0) });
+    w.test.frozen = true;
+    w.test.see = q.has('see');
+    for (const type of (q.get('call') ?? '').split(',')) call(w, type);
+  } else if (HOME_SHOT) {
     profile = load(null);
     profile.money = num('money', profile.money);
     for (const s of (q.get('up') ?? '').split(',').filter(Boolean)) profile.upgrades[s.split(':')[0]] = Number(s.split(':')[1]);
@@ -299,8 +326,6 @@ function newGame() {
 function enter(world) {
   w = world;
   const p = w.player;
-  yaw = q.has('yaw') ? (num('yaw', -90) * Math.PI) / 180 : p.angle;
-  pitch = (num('pitch', 0) * Math.PI) / 180;
   view.setWorld(w);
   view.prepare(p.x, p.y, far(), 4000);
   hud.reset(w);
@@ -308,6 +333,13 @@ function enter(world) {
   ripples.reset();
   marks.reset();
   numbers.reset();
+  settleIn();
+  ended = false;
+}
+// 剛站到一個地方（進來、重來）：視角、手上的動作從頭開始
+function settleIn() {
+  yaw = q.has('yaw') ? (num('yaw', -90) * Math.PI) / 180 : w.player.angle;
+  pitch = (num('pitch', 0) * Math.PI) / 180;
   mark = null;
   inv.closeAll();
   inv.drain();
@@ -317,11 +349,11 @@ function enter(world) {
   climb = [0, 0];
   hands.reset();
   medic.reset();
+  fallen.reset();
   bob = strides = 0;
   toss = null;
   oldYaw = yaw;
   oldPitch = pitch;
-  ended = false;
 }
 
 const far = () => (w.safehouse ? HOME.view : tune.view); // 看多遠
@@ -395,7 +427,8 @@ function menu(on, msg = '') {
   if (on) $('msg').textContent = msg;
   $('go').textContent = ended ? '回安全屋' : w ? '繼續' : '開始';
   $('again').hidden = !w || w.safehouse || ended;
-  $('again').textContent = '放棄這一局';
+  $('again').textContent = w?.test ? '離開測試房間' : '放棄這一局';
+  $('retest').hidden = !w?.test;
   $('spect').hidden = !(ended && w?.player.dead && mates().length);
   armed = '';
   $('result').hidden = !ended;
@@ -463,12 +496,21 @@ function twice(id, ask) {
   return false;
 }
 $('again').addEventListener('click', () => {
+  if (w.test) {
+    goHome('離開了測試房間');
+    return start();
+  }
   if (!twice('again', '身上的東西會全部不見，再按一次放棄')) return;
   const p = w.player;
   if (!p.result) p.result = { killer: '', weapon: '', title: '你放棄了這一局', reason: '身上的東西都沒了。' };
   over();
   finish(0);
   quitOnline();
+});
+
+$('retest').addEventListener('click', () => {
+  goTest();
+  start();
 });
 
 // 存檔管理（只有在安全屋、還沒開始的時候可以動）
@@ -633,8 +675,39 @@ function askDeploy() {
   $('deploy').hidden = false;
   online?.open();
 }
+// 測試房間要密碼：這次打開遊戲輸入過一次就好，重新整理要再輸入（和原版一樣）
+let unlocked = false;
+function openTest() {
+  if (online?.c) return void ($('passmsg').textContent = '先離開組隊的房間');
+  $('passmsg').textContent = '';
+  if (unlocked) return enterTest();
+  $('pass').hidden = !$('pass').hidden;
+  if (!$('pass').hidden) $('passbox').focus();
+}
+function enterTest() {
+  $('passbox').value = '';
+  noDeploy();
+  $('load').hidden = false;
+  setTimeout(() => {
+    goTest();
+    $('load').hidden = true;
+    last = performance.now();
+  }, 60);
+}
+$('testgo').addEventListener('click', openTest);
+$('pass').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (online?.c) return void ($('passmsg').textContent = '先離開組隊的房間');
+  unlocked = passOk($('passbox').value);
+  sfx.ui(!unlocked);
+  if (unlocked) return enterTest();
+  $('passmsg').textContent = '密碼不對';
+  $('passbox').select();
+});
 function noDeploy() {
   $('deploy').hidden = true;
+  $('pass').hidden = true;
+  $('passmsg').textContent = '';
   online?.close();
 }
 $('stay').addEventListener('click', noDeploy);
@@ -675,7 +748,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && inv.open) return inv.closeAll();
   if (panel()) {
     // 商人、工作檯、出發的面板開著：只收關掉的鍵
-    if (!['Escape', 'Tab', 'KeyF', 'KeyI'].includes(e.code)) return;
+    if (!['Escape', 'Tab', 'KeyF', 'KeyI'].includes(e.code) && !(e.code === 'KeyP' && shop.mode === 'test')) return;
     e.preventDefault();
     shop.close();
     noDeploy();
@@ -693,6 +766,10 @@ addEventListener('keydown', (e) => {
     const t = inv.open ? null : facingThing(w, w.player);
     if (t?.kind === 'reloader') return shop.show('reload', t);
     once.use = true;
+  }
+  if (c === 'KeyP' && w.test && !w.player.dead) {
+    inv.closeAll();
+    return shop.show('test');
   }
   if (c === 'Space') once.jump = true;
   if (c === 'KeyL') once.lamp = true;
@@ -846,7 +923,7 @@ function onEvent(e) {
   else if (e.type === 'ui' && w.safehouse) {
     if (e.ui === 'exit') askDeploy();
     else shop.show(e.ui === 'trader' ? 'trade' : e.ui, e.what);
-  } else if (e.type === 'win' || e.type === 'lose') {
+  } else if ((e.type === 'win' || e.type === 'lose') && !w.test) {
     over();
     finish(e.type === 'win' ? 1200 : 2200);
   }
@@ -960,6 +1037,7 @@ function frame(now) {
   const dt = Math.min(0.1, real);
   last = now;
   if (!w) return void ambience.update(null, { on: false, dt: 0, volume: tune.volume, ambience: tune.ambience, music: tune.music });
+  if (w.test && w.player.dead && w.time - w.player.deathTime > TEST.again) testAgain();
   const p = w.player;
   const on = running();
   if (on) {
@@ -1060,7 +1138,7 @@ function frame(now) {
   hud.pings = marks.list;
   guided.guide = tune.guide > 0;
   guide.update(playing ? dt : 0, {
-    context: ended ? null : w.safehouse ? 'safe' : 'raid', visible: playing && !uiOpen && !p.dead && !AUTO,
+    context: ended || w.test ? null : w.safehouse ? 'safe' : 'raid', visible: playing && !uiOpen && !p.dead && !AUTO,
     lootingStash: Boolean(w.safehouse && w.stash && p.looting === w.stash.id), lootingAny: !w.safehouse && p.looting !== null, invOpen: inv.open && p.looting === null,
     shop: shop.open ? shop.mode : null, deploy: !$('deploy').hidden, rangeShot: tried, extracting: p.extractT > 0 || Boolean(p.result?.extracted),
   });
@@ -1131,6 +1209,11 @@ if (AUTO) {
   menu(false);
   if (q.has('bag')) inv.toggle();
   if (q.has('stash')) w.player.looting = w.stash.id;
+  if (q.has('testpanel')) {
+    shop.show('test');
+    if (['items', 'enemies', 'self'].includes(q.get('testpanel'))) shop.tests.tab = q.get('testpanel');
+    if (CATS.some(([id]) => id === q.get('cat'))) shop.tests.cat = q.get('cat');
+  }
   if (q.has('shop')) shop.show(...({ trade: ['trade'], bench: ['bench'], maps: ['read', 'maps'], guide: ['read', 'guide'] }[q.get('shop')] ?? ['trade']));
   if (q.has('tab')) shop.tab = q.get('tab');
   if (q.has('deploy')) askDeploy();
