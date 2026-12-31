@@ -8,7 +8,7 @@ import { CROUCH, DOWNED } from '../../src/sim/combat.js';
 import { PLAYER } from '../../src/config.js';
 import { lineText } from '../../src/data/voices.js';
 import { DT, NET } from './fdata.js';
-import { collect, dress, dressPlayer, dressUp, ease, tuck, eyeOf, flinch, gunOf, personal, readyOf, recoil, stepBody, stepHands, tally, walking } from './fsim.js';
+import { collect, dress, dressPlayer, dressUp, ease, tuck, eyeOf, flinch, gunOf, personal, readyOf, recoil, shove, stepBody, stepHands, tally, walking } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { cleanBody, cleanEvent, cleanSelf, packCmd } from './fproto.js';
 
@@ -158,6 +158,7 @@ export class Mirror {
     else if (this.ready) this.act(cmd);
     this.play();
     this.fly();
+    shove(w, p);
     tuck(w, [p, ...w.pals]);
     for (const v of w.out) if (v.me === undefined) Object.assign(v, personal(v, p)); // 自己先做的（跳、換槍…）
   }

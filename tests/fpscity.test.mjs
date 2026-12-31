@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createWorld, step, emptyCmd, lampOf, placeName } from '../demo/fps/fsim.js';
-import { DT, FREE_KIT, SHAPES, TUNE } from '../demo/fps/fdata.js';
+import { DT, FREE_KIT, SEWER_H, SHAPES, TUNE } from '../demo/fps/fdata.js';
 import { CITY_OUTFITS } from '../demo/fps/fcityfoe.js';
 import { visitors } from '../demo/fps/fcity.js';
 import { insideSolid } from '../demo/fps/fsolid.js';
-import { headOf, rayBody } from '../demo/fps/fray.js';
+import { headOf, rayBody, rayWorld } from '../demo/fps/fray.js';
 import { sceneOf, underground } from '../demo/fps/fambience.js';
 import { BEASTS, Sfx, soundFiles, voiceFile } from '../demo/fps/faudio.js';
 import { extractInfo, promptText, wayTo } from '../demo/fps/fhud.js';
@@ -26,6 +26,8 @@ import { nextPortal } from '../src/sim/portals.js';
 import { sewerPowered } from '../src/sim/power.js';
 import { emitNoise } from '../src/sim/noise.js';
 import { makeItem } from '../src/sim/inventory.js';
+import { B } from '../src/sim/tiles.js';
+import { BEASTS as MOVES4 } from '../demo/fps/fbeast.js';
 
 // 第一人稱的市區（demo/fps/fcity.js、fcityfoe.js）：地圖、敵人和原版一樣；大樓、樓梯、下水道、電閘、直升機、船；十種新敵人
 
@@ -183,6 +185,44 @@ test('第一人稱市區：新敵人看到的頭在哪裡就打得到哪裡，�
     assert.ok(hit?.head, `${t} 正面瞄頭`);
     if (SHAPES[t]?.scale) assert.ok(h.z > 0.5, t);
   }
+});
+
+test('第一人稱市區：汙水巨獸有人的 1.5 倍高，打得到的範圍一樣大；下水道夠高，人走不進牠的身體', () => {
+  const w = city();
+  const e = w.enemies.find((q) => q.type === 'sewerboss');
+  const geo = Object.fromEntries(Object.entries(MOVES4.sewerboss[3]()).map(([k, g]) => [`sewerboss.${k}`, g]));
+  const top = (strike) => {
+    let m = 0;
+    MOVES4.sewerboss[2]({ add: (n, J) => {
+      for (let i = 0, g = geo[n]; i < g.n; i++) m = Math.max(m, J.o[1] + J.r[1] * g.f[i * 8] + J.u[1] * g.f[i * 8 + 1] + J.f[1] * g.f[i * 8 + 2]);
+    } }, e, 1, MOVES4.sewerboss[0](e), strike);
+    return m;
+  };
+  run(w, DT);
+  Object.assign(e, { walk: 0, pwalk: 0, back: 0, pback: 0 });
+  assert.ok(Math.abs(top(null) - 1.8 * 1.5) < 0.08, `${top(null)}`);
+  let high = 0;
+  for (let t = 0; t < 1.2; t += 0.02) high = Math.max(high, top(t));
+  assert.ok(high < SEWER_H - 0.2, `站起來 ${high}`);
+  // 天花板、牆真的有那麼高，打得到的範圍跟著大
+  const up = rayWorld(w, { x: e.x, y: e.y, z: 1 }, { x: 0, y: 0, z: 1 }, 20, 'bullet');
+  assert.ok(Math.abs(up.t + 1 - SEWER_H) < 1e-9);
+  assert.equal(rayWorld(w, { x: e.x, y: e.y, z: 3.6 }, { x: 1, y: 0, z: 0 }, 60, 'bullet').b, B.WALL);
+  const side = (z) => rayBody(e, { x: e.x - Math.sin(e.yaw) * 6, y: e.y + Math.cos(e.yaw) * 6, z }, { x: Math.sin(e.yaw), y: -Math.cos(e.yaw), z: 0 }, 9);
+  assert.ok(side(2.4) && !side(2.9));
+  // 從旁邊走過去會被擋在身體外面
+  e.frozen = true;
+  const p = w.player;
+  const yaw = e.yaw - Math.PI / 2;
+  Object.assign(p, { x: e.x - Math.sin(e.yaw) * 3, y: e.y + Math.cos(e.yaw) * 3 });
+  Object.assign(p, { px: p.x, py: p.y });
+  p.hp = p.maxHp = 1e6;
+  let near = 9;
+  for (let i = 0; i < 120; i++) {
+    step(w, { ...emptyCmd(), fwd: 1, yaw });
+    near = Math.min(near, Math.hypot(p.x - e.x, p.y - e.y));
+  }
+  assert.ok(near > SHAPES.sewerboss.r + 0.1, `${near}`);
 });
 
 test('第一人稱市區：每一種新敵人都有聲音；會說話的錄音都在，Boss 固定一個人', () => {

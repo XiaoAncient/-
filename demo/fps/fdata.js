@@ -8,6 +8,7 @@ import { WEAPONS } from '../../src/data/items.js';
 
 export const DT = 1 / 60;
 export const WALL_H = 2.8; // 牆頂＝天花板
+export const SEWER_H = 4.2; // 下水道比較高：汙水巨獸站起來揮掌有 3.7 公尺
 export const DOOR_H = 2.1;
 export const TREE_H = 7;
 // 桌子：桌面（連抽屜）從 z0 到 z1，下面是四隻腳
@@ -86,7 +87,9 @@ export const SHAPES = {
 
 const bigger = (S, k) => ({ four: true, size: k, head: S.head.map((v) => v * k), headR: S.headR * k, half: S.half * k, r: S.r * k, z: S.z * k, eye: S.eye * k, tuck: S.tuck.map((v) => v * k) });
 SHAPES.mutant = bigger(SHAPES.bear, 1);
-SHAPES.sewerboss = bigger(SHAPES.bear, 1.12);
+// 汙水巨獸：背有 2.7 公尺高，是人（1.8 公尺）的 1.5 倍。貼近的時候頭往下壓，不然只看得到肚子
+// wide：身體比原版的 radius 寬很多，人不能走進牠的身體裡（fsim.js 的 shove）
+SHAPES.sewerboss = { ...bigger(SHAPES.bear, 2.1), tuck: [3.9, 1.9, -0.3], wide: 0.3 };
 
 // 做好的地圖（src/data/maps.js 的 id），照這個順序給人選
 export const PLACES = ['forest', 'mine', 'city'];
@@ -110,8 +113,10 @@ export const NIGHT = {
 };
 
 // 安全屋的燈：掛在天花板的哪裡（模板裡的座標，src/sim/templates.js 的 safehouse）、一格暗多少、最暗剩多少；torch：自己的燈在裡面剩多亮
+// 靶場：一個假人放在最東邊，往東打。at：站在哪裡（模板裡的座標）、marks：地上的線離假人幾公尺
+export const RANGE = { at: [23.5, 12.5], marks: [5, 10, 15, 20] };
 export const HOME = {
-  lamps: [[3.5, 3.5], [10.5, 4.2], [14.5, 4.2], [21.5, 3.5], [4.5, 8], [11.5, 8], [18.5, 8], [23.5, 8], [4.5, 13], [10, 13], [15.5, 13], [21, 13]],
+  lamps: [[3.5, 3.5], [10.5, 4.2], [14.5, 4.2], [21.5, 3.5], [4.5, 8], [11.5, 8], [18.5, 8], [23.5, 8], [4.5, 13], [10, 13], [15.5, 13], [22.2, 12.5]],
   fade: 0.055, dark: 0.5, torch: 0.22, lampH: 2.35,
   view: 45, // 看多遠（裡面最長 24 公尺，外面不用畫）
 };
@@ -377,7 +382,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 6, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 7, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

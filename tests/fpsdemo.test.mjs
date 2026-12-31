@@ -694,7 +694,7 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
     const camp = await import(pathToFileURL(path.join(out, 'demo/fps/fcamp.js')));
     const p = camp.load(null);
     const home = web.createSafe(p, 3);
-    assert.ok(home.safehouse && home.targets.length === 7);
+    assert.ok(home.safehouse && home.targets.length === 1);
     for (let i = 0; i < 120; i++) web.step(home, { ...emptyCmd(), fwd: 1, yaw: i / 20, use: i % 20 === 0 });
     const w = web.createWorld(camp.depart(p), { loadout: p.loadout, upgrades: p.upgrades });
     web.step(w, emptyCmd());

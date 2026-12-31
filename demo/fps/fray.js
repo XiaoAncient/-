@@ -2,6 +2,7 @@
 import { WALL_H, BODY, SHAPES } from './fdata.js';
 import { partsAt } from './fsolid.js';
 import { isHall, rockCells } from './fmine.js';
+import { ceilAt } from './fcity.js';
 import { B, F, isStructure } from '../../src/sim/tiles.js';
 
 const ROOF_T = 0.2; // 屋頂多厚
@@ -141,7 +142,8 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
       }
     }
     if (roof[i]) {
-      const u = band(o.z, d.z, a, b, WALL_H, ROOF_TOP);
+      const top = ceilAt(map, tx, ty);
+      const u = band(o.z, d.z, a, b, top, top + ROOF_T);
       if (u >= 0 && (t < 0 || u < t)) {
         t = u;
         what = -2;

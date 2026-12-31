@@ -1,11 +1,11 @@
 // 地圖上的東西實際佔多大：畫面（fgeo.js）、子彈和視線（fray.js）、你走路會不會撞到（fsim.js）都讀這裡，看到多大就擋多大
 // 只有第一人稱的玩家用。敵人走路、尋路照原版（一格就是一格，樹和石頭是圓的）
-import { SOLIDS } from './fdata.js';
+import { SOLIDS, WALL_H } from './fdata.js';
 import { B, SOLID, isStructure } from '../../src/sim/tiles.js';
 import { hash2 } from '../../src/sim/rng.js';
 import { isBarrier } from '../../src/sim/cover.js';
 import { BELT, TABLETOP, beltEnds, isBelt, machineParts, wreckKind } from './fmine.js';
-import { PARAPET, containerParts, furniture, furnitureParts, inPipe, isContainer, onRoof } from './fcity.js';
+import { PARAPET, ceilAt, containerParts, furniture, furnitureParts, inPipe, isContainer, onRoof } from './fcity.js';
 
 const TURN = Math.PI / 2;
 const oob = (map, x, y) => x < 0 || y < 0 || x >= map.w || y >= map.h;
@@ -143,7 +143,7 @@ function build(map, x, y, id) {
     const wheel = (t) => rect(c.x, c.y, 0, V.gap, q(t - 0.09, t + 0.09));
     return [wheel(0.2), wheel(0.82), rect(c.x, c.y, V.gap, V.belt, q(0, 1)), rect(c.x, c.y, V.belt, V.top, q(0, V.nose))];
   }
-  return SOLIDS[id].parts.map(([z0, z1, bullet, sight, q]) => (q ? rect(x, y, z0, z1, q, bullet, sight) : { z0, z1, bullet, sight }));
+  return SOLIDS[id].parts.map(([z0, h, bullet, sight, q]) => [z0, h === WALL_H ? ceilAt(map, x, y) : h, bullet, sight, q]).map(([z0, z1, bullet, sight, q]) => (q ? rect(x, y, z0, z1, q, bullet, sight) : { z0, z1, bullet, sight }));
 }
 
 // 這一格擋住的每一塊：{ z0, z1 從多高到多高, bullet 擋子彈, sight 擋視線 }，

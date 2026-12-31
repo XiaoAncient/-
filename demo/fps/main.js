@@ -11,7 +11,7 @@ import { DEATHS, springTo } from './fbody.js';
 import { sightOf } from './fmodel.js';
 import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
 import { DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SPAWN_FIGHT } from './fdata.js';
-import { createWorld, createSafe, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
+import { createWorld, createSafe, facingThing, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { View, zoomFov } from './fdraw.js';
 import { loadAll } from './fassets.js';
@@ -28,7 +28,6 @@ import { pic } from './ficons.js';
 import { Shop, chartOf } from './fshop.js';
 import { Save, fileUse } from './fsave.js';
 import { depart, gearText, greeting, importSave, insuredOn, intelText, keepSecure, load, randomSeed, resume, settle, settleLate, undepart } from './fcamp.js';
-import { findInteractable } from '../../src/sim/containers.js';
 import { inSewer } from '../../src/sim/zones.js';
 import { lightOf } from '../../src/sim/light.js';
 import { makeItem } from '../../src/sim/inventory.js';
@@ -50,6 +49,7 @@ const HOME_SHOT = AUTO && q.has('home');
 const tune = { ...TUNE };
 let quality = 'high';
 const guided = { guide: true, guideSafe: false, guideRaid: false, guideSafeSteps: '', guideRaidSteps: '' }; // 新手指引做到哪裡（要不要顯示看 tune.guide）
+let dummy = 0; // 靶場的假人穿幾級防彈衣
 let place = PLACES[0]; // 要去哪一張地圖
 let quickbar = cleanQuickbar(null); // 快捷欄 4～8
 try {
@@ -58,6 +58,7 @@ try {
   const s = { ...old, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   if (QUALITY[s.quality]) quality = s.quality;
   if (PLACES.includes(s.place)) place = s.place;
+  if (Number.isInteger(s.dummy) && s.dummy >= 0 && s.dummy <= 6) dummy = s.dummy;
   for (const k of ['guideSafe', 'guideRaid']) if (typeof s[k] === 'boolean') guided[k] = s[k];
   for (const k of ['guideSafeSteps', 'guideRaidSteps']) if (/^[01]{0,12}$/.test(s[k] ?? '')) guided[k] = s[k] ?? '';
   for (const k of Object.keys(TUNE)) if (Number.isFinite(s[k])) tune[k] = Math.max(TUNE_INFO[k][0], Math.min(TUNE_INFO[k][1], s[k]));
@@ -187,7 +188,7 @@ function keep(now = false) {
 }
 // 走進安全屋（剛打開遊戲、一局結束）
 function goHome(note = '') {
-  enter(createSafe(profile, randomSeed(), { tune })); // 每次種子不一樣：改造詞條的結果才不會每次進來都一樣
+  enter(createSafe(profile, randomSeed(), { tune, cls: dummy })); // 每次種子不一樣：改造詞條的結果才不會每次進來都一樣
   const s = note || greeting(profile, homeNote);
   homeNote = '';
   if (s) hud.say(s, '', 5);
@@ -276,7 +277,7 @@ function newGame() {
     profile = load(null);
     profile.money = num('money', profile.money);
     for (const s of (q.get('up') ?? '').split(',').filter(Boolean)) profile.upgrades[s.split(':')[0]] = Number(s.split(':')[1]);
-    w = createSafe(profile, num('seed', 7), { tune });
+    w = createSafe(profile, num('seed', 7), { tune, cls: num('cls', dummy) });
     if (q.has('x')) Object.assign(w.player, { x: num('x', 0), y: num('y', 0), px: num('x', 0), py: num('y', 0) });
   } else {
     const map = PLACES.includes(q.get('map')) ? q.get('map') : PLACES[0];
@@ -328,7 +329,7 @@ resize();
 function save() {
   try {
     const { guide: _, ...steps } = guided;
-    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, place, ...steps }));
+    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, place, dummy, ...steps }));
   } catch {
     // 存不了就算了
   }
@@ -677,7 +678,7 @@ addEventListener('keydown', (e) => {
   if (c === 'KeyF') {
     if (inv.open && w.player.looting === null) return inv.closeAll();
     // 林場裡的裝彈台：直接開面板（和原版一樣，做的時候才送指令）
-    const t = inv.open ? null : findInteractable(w, w.player);
+    const t = inv.open ? null : facingThing(w, w.player);
     if (t?.kind === 'reloader') return shop.show('reload', t);
     once.use = true;
   }
@@ -811,6 +812,10 @@ function onEvent(e) {
   if (tune.numbers) numbers.add(e);
   if (e.type === 'ping') marks.handle([e], w);
   if (e.type === 'shot' && e.me && w.safehouse) tried = true;
+  if (e.type === 'dummy') {
+    dummy = e.cls; // 記起來，下次進安全屋還是這一級
+    save();
+  }
   hud.onEvent(e, w);
   if (e.type === 'hurt' && tune.shake) feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
   if (e.type === 'portal' && e.me) {
@@ -1054,7 +1059,7 @@ function frame(now) {
     keepT = 0;
     if (w.safehouse || keepSecure(profile, p)) keep();
   }
-  hud.update(w, { yaw, fov, item, scoped, target: uiOpen ? null : findInteractable(w, p), quick: bar(), money: profile?.money, dt: on ? dt : 0 });
+  hud.update(w, { yaw, fov, item, scoped, target: uiOpen ? null : facingThing(w, p), quick: bar(), money: profile?.money, dt: on ? dt : 0 });
   stats(on ? Math.min(5, real) : 0);
 }
 let bagWas = false; // 剛剛開著的是背包（關的時候有聲音）

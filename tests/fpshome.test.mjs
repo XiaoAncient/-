@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { KEEP, Save, newer } from '../demo/fps/fsave.js';
 import { depart, gearText, greeting, importSave, intelText, keepSecure, load, resume, seedOf, settle } from '../demo/fps/fcamp.js';
-import { createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
+import { createSafe, createWorld, emptyCmd, facingThing, step } from '../demo/fps/fsim.js';
 import { reword } from '../demo/fps/fshop.js';
 import { helpOf } from '../demo/fps/fbag.js';
 import { promptText } from '../demo/fps/fhud.js';
@@ -19,6 +19,8 @@ import { syncProfile } from '../src/sim/safehouse.js';
 import { STARTER_LOADOUT } from '../src/sim/loadout.js';
 import { extractDefs, extractStatus } from '../src/sim/raid.js';
 import { buy } from '../src/sim/trader.js';
+import { applyDamage } from '../src/sim/combat.js';
+import { WEAPONS } from '../src/data/items.js';
 
 // 第一人稱的安全屋、存檔（demo/fps/fcamp.js、fsave.js、fhome.js、fshop.js）
 const copy = (v) => JSON.parse(JSON.stringify(v));
@@ -190,20 +192,56 @@ test('第一人稱的靶場：打得到假人、看得到傷害，不花子彈�
   const { player: p } = w;
   const e = w.targets[0];
   const mag = p.weapons[0].mag;
-  const shoot = (n) => {
-    for (let i = 0; i < n; i++) step(w, { ...emptyCmd(), yaw: -Math.PI / 2, pitch: -0.05, aiming: true, fire: i > 40, firePressed: i === 41 });
+  const shoot = (n, yaw = -Math.PI / 2, pitch = -0.05) => {
+    for (let i = 0; i < n; i++) step(w, { ...emptyCmd(), yaw, pitch, aiming: true, fire: i > 40, firePressed: i === 41 });
   };
   shoot(60);
   assert.equal(w.shots, 0, '走廊不能開槍');
-  Object.assign(p, { x: e.x, y: e.y + 3, px: e.x, py: e.y + 3 });
+  Object.assign(p, { x: e.x - 20, y: e.y, px: e.x - 20, py: e.y }); // 20 公尺外
   w.out.length = 0;
-  shoot(120);
+  shoot(120, 0, -0.02);
   assert.ok(w.shots > 3);
   assert.equal(p.weapons[0].mag, mag);
   const hit = w.out.filter((q) => q.type === 'hit');
   assert.ok(hit.length > 1 && hit.every((q) => q.dummy && q.mine));
   assert.ok(e.recentDmg > 0 && !e.dead);
   assert.ok(w.time > DT * 100);
+});
+
+test('第一人稱的靶場：只有一個假人，在裡面按 F 換沒穿、1～6 級的防彈衣，傷害跟著變', () => {
+  const w = createSafe(load(null), 7);
+  const { player: p } = w;
+  const [e] = w.targets;
+  assert.equal(w.targets.length, 1);
+  assert.deepEqual(w.entities.filter((q) => q.kind === 'target'), [e]);
+  assert.equal(w.byId.get(e.id), e);
+  step(w, { ...emptyCmd(), use: true });
+  assert.equal(e.armor, null, '不在靶場裡，按 F 不會換');
+  Object.assign(p, { x: e.x - 5, y: e.y, px: e.x - 5, py: e.y });
+  assert.match(promptText(facingThing(w, p)), /^F　換假人的防彈衣：現在 沒穿/);
+  const seen = [];
+  const press = (sprint = false) => {
+    w.out.length = 0;
+    step(w, { ...emptyCmd(), use: true, sprint });
+    assert.equal(w.out.find((q) => q.type === 'dummy').cls, e.armor?.cls ?? 0);
+    return e.armor?.cls ?? 0;
+  };
+  const dmg = () => {
+    applyDamage(w, e, 40, 2, false, 1, p, WEAPONS.rifle_ar, 1, 0, false);
+    const d = e.recentDmg;
+    assert.equal(e.hp, e.maxHp);
+    return d;
+  };
+  const bare = dmg();
+  for (let i = 0; i < 7; i++) seen.push([press(), dmg()]);
+  assert.deepEqual(seen.map((q) => q[0]), [1, 2, 3, 4, 5, 6, 0]);
+  assert.ok(seen[5][1] < seen[2][1] && seen[2][1] < bare && seen[6][1] === bare, JSON.stringify(seen));
+  assert.deepEqual([press(true), press(true)], [6, 5], 'Shift＋F 往回');
+  assert.equal(createSafe(load(null), 8, { cls: 5 }).targets[0].armor.cls, 5, '記得上次選的');
+  // 門旁邊按 F 還是開門
+  const door = [...w.map.block].findIndex((b, i) => b === B.DOOR && Math.floor(i / w.map.w) === w.home.y + 9);
+  Object.assign(p, { x: (door % w.map.w) + 0.5, y: w.home.y + 10.5 });
+  assert.equal(facingThing(w, p).kind, 'door');
 });
 
 // ---------- 存在哪裡 ----------

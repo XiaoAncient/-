@@ -2,7 +2,7 @@
 import { B } from '../../src/sim/tiles.js';
 import { hash2 } from '../../src/sim/rng.js';
 import { TEMPLATES } from '../../src/sim/templates.js';
-import { DOOR_H, HOME, WALL_H } from './fdata.js';
+import { DOOR_H, HOME, RANGE, WALL_H } from './fdata.js';
 import { flatRing, ring } from './fshape.js';
 
 const WOOD = [1, 0.86, 0.7];
@@ -154,7 +154,7 @@ export function homeBlock(g, id, x, y, lit, box, wall) {
   return false;
 }
 
-// 不佔格子的東西：燈、商人後面的貨架、地毯、靶場的射擊線。own(x, y)：這個位置是不是這一塊地圖的
+// 不佔格子的東西：燈、商人後面的貨架、地毯、靶場的地線。own(x, y)：這個位置是不是這一塊地圖的
 export function furnish(g, w, own) {
   const { x: X, y: Y } = w.home;
   const put = (x0, h0, y0, x1, h1, y1, e = 0.006) => g.box(X + x0, h0, Y + y0, X + x1, h1, Y + y1, e);
@@ -204,22 +204,26 @@ export function furnish(g, w, own) {
     g.set('plank', [0.8, 0.66, 0.5], 0.7);
     put(a - 0.09, WALL_H - 0.18, 1, a + 0.09, WALL_H, 9);
   }
-  // 靶場：靶子後面的擋彈板、分隔線、站著開槍的黃線
-  const { range, targets } = TEMPLATES.safehouse;
-  for (let i = 0; i < targets.length; i++) {
-    const t = targets[i];
-    if (!mine(t.x, t.y)) continue;
-    const L = lit(t.x, t.y);
+  // 靶場：假人後面的擋彈板，地上每 5 公尺一條線、寫離假人幾公尺（站在西邊看的方向）
+  const { range } = TEMPLATES.safehouse;
+  const [tx, ty] = RANGE.at;
+  const back = range.x + range.w;
+  if (mine(tx, ty)) {
+    const L = lit(tx, ty);
     g.set('plank', [0.6, 0.5, 0.4], L);
-    put(t.x - 1.2, 0.1, range.y, t.x + 1.2, 2.3, range.y + 0.08, 0.01);
+    put(back - 0.1, 0.1, ty - 1.5, back - 0.02, 2.5, ty + 1.5, 0.01);
     g.set('plank', [0.8, 0.66, 0.52], L);
-    for (const a of [-1.24, 1.16]) put(t.x + a, 0, range.y, t.x + a + 0.08, 2.4, range.y + 0.12);
-    g.set('plaster', [1.5, 1.45, 1.2], L);
-    if (i) put(t.x - 1.52, 0, range.y + 0.1, t.x - 1.48, 0.012, range.y + 3.7, 0);
+    for (const b of [-1.56, 1.46]) put(back - 0.16, 0, ty + b, back, 2.6, ty + b + 0.1);
   }
-  for (let a = range.x; a < range.x + range.w; a++) if (mine(a, range.y + 3.7)) {
-    g.set('cloth', [1.5, 1.1, 0.2], lit(a, range.y + 3.7));
-    put(a, 0, range.y + 3.66, a + 1, 0.013, range.y + 3.76, 0);
+  for (const m of RANGE.marks) {
+    const a = tx - m;
+    if (!mine(a, ty)) continue;
+    const L = lit(a, ty);
+    g.set('cloth', [1.5, 1.1, 0.2], L);
+    put(a - 0.05, 0, range.y, a + 0.05, 0.013, range.y + range.h, 0);
+    g.set('plaster', [1.5, 1.45, 1.2], L);
+    const n = [...String(m)].map(Number);
+    n.forEach((d, k) => digit((x0, y0, x1, y1) => put(a - 0.75 + y0, 0, ty + x0, a - 0.75 + y1, 0.013, ty + x1, 0), d, -n.length * 0.2 + k * 0.4, 0, 0.6));
   }
 }
 const hitsPost = (a, wide, a0, a1) => [0, 1, 2, 3, 4].some((i) => Math.abs(a0 + ((a1 - a0) / 4) * i - a - wide / 2) < wide / 2 + 0.05);

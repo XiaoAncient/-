@@ -210,7 +210,7 @@ export function animateBear(A, e, dt, spring) {
 export function drawBear(out, e, t, A, strike) {
   const S = SHAPES.bear; // 隧道變異體、汙水巨獸也是這一副骨架，整隻放大（SHAPES 的 size）
   const size = SHAPES[e.type].size ?? 1;
-  const tuck = SHAPES[e.type].tuck[1];
+  const [, tuck, nod] = SHAPES[e.type].tuck; // nod：貼近的時候頭抬高（大隻的是往下壓）
   const back = (e.pback ?? 0) + ((e.back ?? 0) - (e.pback ?? 0)) * t; // 貼著人的時候往後退一點，頭才看得到
   const x = e.px + (e.x - e.px) * t - Math.cos(e.yaw) * back;
   const y = e.py + (e.y - e.py) * t - Math.sin(e.yaw) * back;
@@ -244,7 +244,7 @@ export function drawBear(out, e, t, A, strike) {
   };
   put('torso', 'body', B);
   const alert = e.hot ? 1 : 0;
-  const N = joint(B, 0, S.head[1] - S.z + (back / tuck) * S.tuck[2], S.head[0] - 0.12, ((alert ? 0 : -10) - low * 20 - rear * 16 + (back / tuck) * 14 + Math.sin(ph * 2 + 0.6) * 3 * amp) * RAD * live + Math.sin(A.breath * 0.6) * 0.02 + kneel * 0.2 - A.dizzy * live * 0.35, e.dead ? 0 : Math.sin(A.breath * 0.17) * 0.3 * (1 - amp) * (1 - alert) + Math.sin(A.phaseT * 9) * 0.3 * A.dizzy, sway * 0.25);
+  const N = joint(B, 0, S.head[1] - S.z + (back / tuck) * (nod / size), S.head[0] - 0.12, ((alert ? 0 : -10) - low * 20 - rear * 16 + (back / tuck) * 14 * Math.sign(nod) + Math.sin(ph * 2 + 0.6) * 3 * amp) * RAD * live + Math.sin(A.breath * 0.6) * 0.02 + kneel * 0.2 - A.dizzy * live * 0.35, e.dead ? 0 : Math.sin(A.breath * 0.17) * 0.3 * (1 - amp) * (1 - alert) + Math.sin(A.phaseT * 9) * 0.3 * A.dizzy, sway * 0.25);
   put('head', 'head', N);
   const roar = A.phase === 'windup' ? 0.55 : A.phase === 'run' ? 0.35 : 0;
   put('jaw', 'jaw', joint(N, 0, -0.115, 0.13, -(0.06 + alert * 0.12 + roar + rear * 0.45 + 0.04 * Math.sin(A.breath) + fall * 0.18)));

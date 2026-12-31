@@ -39,6 +39,7 @@ export function promptText(t) {
   if (t.kind === 'reloader') return 'F　裝彈台（用身上的火藥做子彈）';
   if (t.kind === 'trader') return 'F　和商人說話、交易';
   if (t.kind === 'bench') return 'F　工作檯（修理・改造・配件・做子彈・分解・升級）';
+  if (t.kind === 'dummy') return `F　換假人的防彈衣：現在 ${t.cls ? `${t.cls} 級` : '沒穿'}（Shift＋F 往回）`;
   if (t.kind === 'exit') return 'F　出發';
   if (t.kind === 'read') return t.what === 'maps' ? 'F　看地圖' : 'F　看牆上的筆記（基礎知識）';
   return '';
@@ -212,11 +213,11 @@ export class Hud {
     this.subs = [...this.subs.filter((q) => q.id !== id), { id, t, s }].slice(-3);
   }
 
-  // 靶場：剛剛打中的假人，傷害多少（一槍好幾顆的加起來）
+  // 靶場：剛剛打中假人，傷害多少（一槍好幾顆的加起來）、離多遠
   range(w) {
-    const e = (w.targets ?? []).reduce((a, b) => (!a || b.lastHitTime > a.lastHitTime ? b : a), null);
+    const e = w.targets?.[0];
     if (!e || w.time - e.lastHitTime > 1.6) return '';
-    return `${e.armor ? `${e.armor.cls} 級防彈衣` : '沒有防彈衣'}　傷害 ${Math.round(e.recentDmg * 10) / 10}`;
+    return `${e.armor ? `${e.armor.cls} 級防彈衣` : '沒有防彈衣'}　傷害 ${Math.round(e.recentDmg * 10) / 10}　距離 ${Math.round(Math.hypot(e.x - w.player.x, e.y - w.player.y))} 公尺`;
   }
 
   // v：{ yaw, money 有多少錢（安全屋）, fov, item 手上的, scoped 正在看狙擊鏡, target 面前的東西, quick 快捷欄 5 格, dt }
@@ -322,6 +323,7 @@ export class Hud {
     this.text('toast', this.toast?.text ?? '');
     this.set('toastkind', this.toast?.kind ?? '', (q) => ($('toast').className = q));
     this.text('hint', p.dead ? '' : promptText(v.target));
+    this.set('hintlow', v.target?.kind === 'dummy', (q) => $('hint').classList.toggle('low', q)); // 靶場：放低一點，不要擋住假人
   }
 
   // 時間、撤離點、小地圖

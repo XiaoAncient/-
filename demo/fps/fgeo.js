@@ -8,7 +8,7 @@ import { ROOF_TOP } from './fray.js';
 import { Geo, WHITE, ring } from './fshape.js';
 import { PROP } from './fplants.js';
 import { LOOKS, belt, isBelt, machine, rockTop, table } from './fmine.js';
-import { MAIN_W, PARAPET, ROOMS, SHOPS, breaker, ceiling, container, curbs, entrance, floorTint, furnish1, grate, inPipe, lanes, manhole, onRoof, pipes, shellBlock, skyline, stairs, topTint, tracks, zoneDark } from './fcity.js';
+import { MAIN_W, PARAPET, ROOMS, SHOPS, breaker, ceilAt, ceiling, container, curbs, entrance, floorTint, furnish1, grate, inPipe, lanes, manhole, onRoof, pipes, shellBlock, skyline, stairs, topTint, tracks, zoneDark } from './fcity.js';
 import { VAN, bagsTurned, crateLook, fenceLinks, rockLook, treeLook, wreckAt } from './fsolid.js';
 
 export const CHUNK = 16;
@@ -257,7 +257,7 @@ function roomCell(g, ground, w, x, y, id, f, indoor, flat, put, inside) {
     else if (style === ROOMS.sewer && f !== F.WATER) curbs(g, map, x, y, lit);
   }
   if (!open && id !== B.WALL) {
-    flat(g, x, y, WALL_H, ...topTint(style), true, true);
+    flat(g, x, y, ceilAt(map, x, y), ...topTint(style), true, true);
     ceiling(g, w, x, y, style, lit);
   }
   if (id !== B.NONE) blockMesh(g, put, w, x, y, id, inside);
@@ -407,10 +407,11 @@ function blockMesh(g, put, w, x, y, id, inside) {
   const SIDES = [[0, -1, 'z-'], [0, 1, 'z+'], [-1, 0, 'x-'], [1, 0, 'x+']];
   // 整格的牆：每一面照隔壁那一格在不在室內，換材質和亮度
   const layer = x >= MAIN_W && w.zoneGrid;
+  const top = ceilAt(map, x, y);
   const wall = (z0, z1, mats = st) => {
     for (const [dx, dy, c] of SIDES) {
       const n = at(dx, dy);
-      if (covers(n, z0, z1)) continue;
+      if (covers(n, z0, Math.min(z1, WALL_H))) continue;
       const X = x + dx;
       const Y = y + dy;
       const inn = inside(X, Y) || isStructure(n);
@@ -422,7 +423,7 @@ function blockMesh(g, put, w, x, y, id, inside) {
         sideFace(g, x, y, dx, dy, 1.1, z1, L);
         g.set(mats[1], st[5]);
         sideFace(g, x, y, dx, dy, z0, 1.1, L);
-        if (st === STYLE[ROOMS.sewer] && z1 === WALL_H) pipes(g, x, y, [dx, dy], L);
+        if (st === STYLE[ROOMS.sewer] && z1 === top) pipes(g, x, y, [dx, dy], L);
       } else sideFace(g, x, y, dx, dy, z0, z1, L);
       if (!inn && mats[2] && z0 === 0) {
         g.set(mats[2], [0.95, 0.95, 0.95], 0.85);
@@ -444,7 +445,7 @@ function blockMesh(g, put, w, x, y, id, inside) {
     g.sky = 0.8;
     g.set(mats[0], st[3]?.[0] ?? WHITE);
     if (z0 > 0) g.box(x, z0, y, x + 1, z0 + 0.001, y + 1, 0, 'x-x+z-z+y+');
-    if (z1 < WALL_H || !w.roof[y * map.w + x]) g.box(x, z1 - 0.001, y, x + 1, z1, y + 1, 0, 'x-x+z-z+y-');
+    if (z1 < top || !w.roof[y * map.w + x]) g.box(x, z1 - 0.001, y, x + 1, z1, y + 1, 0, 'x-x+z-z+y-');
     g.sky = 1;
   };
   // 沿著牆的方塊：a 沿著牆、b 穿過牆
@@ -461,9 +462,9 @@ function blockMesh(g, put, w, x, y, id, inside) {
         g.box(x - 0.05, PARAPET - 0.1, y - 0.05, x + 1.05, PARAPET, y + 1.05, 0);
         return;
       }
-      return wall(0, WALL_H);
+      return wall(0, top);
     case B.ENTRANCE:
-      if (layer) wall(0, WALL_H);
+      if (layer) wall(0, top);
       else shellBlock(g, map, x, y);
       return entrance(g, map, x, y, Boolean(layer), layer ? lit : 0.9);
     case B.STAIRS: return stairs(g, w, x, y, lit);
@@ -472,10 +473,10 @@ function blockMesh(g, put, w, x, y, id, inside) {
     case B.BREAKER:
     case B.BREAKER_ON: return breaker(g, map, x, y, id, lit);
     case B.CAVE: return wall(0, WALL_H, ['rock', 'rock', null]);
-    case B.LOCKED: return wall(0, WALL_H, ['green', 'green', null]);
+    case B.LOCKED: return wall(0, top, ['green', 'green', null]);
     case B.WINDOW: {
       wall(0, 1);
-      wall(2, WALL_H, [st[0], st[1], null]);
+      wall(2, top, [st[0], st[1], null]);
       g.set('fence', [1.15, 1.12, 1.05], 0.8);
       for (const b of [0.1, 0.84]) { // 兩邊的窗框
         bar(-0.02, 1, b, 0.06, 2, b + 0.06);
@@ -491,7 +492,7 @@ function blockMesh(g, put, w, x, y, id, inside) {
     }
     case B.DOOR:
     case B.DOOR_OPEN: {
-      wall(DOOR_H, WALL_H, [st[0], st[1], null]);
+      wall(DOOR_H, top, [st[0], st[1], null]);
       g.set('fence', [0.95, 0.88, 0.8], 0.75);
       for (const b of [-0.03, 0.9]) {
         bar(-0.03, 0, b, 0.07, DOOR_H, b + 0.13);

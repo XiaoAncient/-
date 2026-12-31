@@ -4,9 +4,9 @@
 import { createWorld as createRaid, removePlayer } from '../../src/sim/world.js';
 import { createSafehouse } from '../../src/sim/safehouse.js';
 import { TEMPLATES } from '../../src/sim/templates.js';
-import { updatePlayer } from '../../src/sim/player.js';
+import { inRange, updatePlayer } from '../../src/sim/player.js';
 import { GameMap } from '../../src/sim/map.js';
-import { resolveCircle } from '../../src/sim/collision.js';
+import { moveCircle, resolveCircle } from '../../src/sim/collision.js';
 import { updateNpc, canSee as canSee2D } from '../../src/sim/ai.js';
 import { updateBeast } from '../../src/sim/beasts.js';
 import { sniperLasers } from '../../src/sim/sniper.js';
@@ -25,11 +25,12 @@ import { AMMO, WEAPONS, headshotMult } from '../../src/data/items.js';
 import { lineText } from '../../src/data/voices.js';
 import { cancelUse } from '../../src/sim/medical.js';
 import { addItem, makeItem, takeAmmo } from '../../src/sim/inventory.js';
-import { dropToGround, putInStash } from '../../src/sim/containers.js';
+import { dropToGround, findInteractable, putInStash } from '../../src/sim/containers.js';
+import { RANGE_ARMORS } from '../../src/sim/profile.js';
 import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RECOIL, RELOAD, SHAPES, SHOVE, TUNE, WHIZ } from './fdata.js';
+import { BODY, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TUNE, WHIZ } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
 import { cityRoofs, citySites } from './fcity.js';
@@ -67,7 +68,8 @@ export function createWorld(seed, { tune = TUNE, loadout = FREE_KIT, upgrades, a
 }
 
 // 安全屋：原版的（src/sim/safehouse.js），一樣可以走動、用靶場
-export function createSafe(profile, seed, { tune = TUNE } = {}) {
+// cls：靶場的假人穿幾級防彈衣
+export function createSafe(profile, seed, { tune = TUNE, cls = 0 } = {}) {
   const w = createSafehouse(profile, seed);
   const { rows } = TEMPLATES.safehouse;
   const roof = new Uint8Array(w.map.w * w.map.h);
@@ -75,9 +77,28 @@ export function createSafe(profile, seed, { tune = TUNE } = {}) {
   w.map.home = true; // 櫃台是商人的，不是餐桌
   rows.forEach((r, y) => [...r].forEach((_, x) => (roof[(y + w.home.y) * w.map.w + x + w.home.x] = 1))); // 整棟都在室內
   w.merchant.type = 'merchant'; // 畫的時候挑衣服用
-  for (const e of [w.merchant, ...w.targets]) dress(e);
-  for (const t of w.targets) t.angle = t.pangle = Math.PI / 2; // 靶子對著南邊（人站的那一邊）
+  // 靶場：原版是每一級各一個、排一排；這裡只留一個，放在最東邊，護甲自己換（dummyArmor）
+  for (const t of w.targets.splice(1)) {
+    w.entities.splice(w.entities.indexOf(t), 1);
+    w.byId.delete(t.id);
+  }
+  const [t] = w.targets;
+  for (const e of [w.merchant, t]) dress(e);
+  const [x, y] = [w.home.x + RANGE.at[0], w.home.y + RANGE.at[1]];
+  Object.assign(t, { x, y, px: x, py: y, angle: Math.PI, pangle: Math.PI }); // 對著西邊（人站的那一邊）
+  dummyArmor(w, cls);
   return dressUp(w, seed, tune, null, roof);
+}
+// 換假人的防彈衣：0 沒有、1～6 級（哪一級是哪一件照原版的 RANGE_ARMORS）
+export function dummyArmor(w, cls) {
+  const [t] = w.targets;
+  const id = RANGE_ARMORS[cls] ?? null;
+  Object.assign(t, { armor: id ? makeItem(w, id) : null, name: id ? `靶（${cls} 級防彈衣）` : '靶（沒有護甲）', recentDmg: 0, lastHitTime: -99 });
+}
+// 面前可以按 F 的東西：原版的，加上靶場裡換假人的護甲
+export function facingThing(w, p) {
+  const t = findInteractable(w, p);
+  return t || !w.safehouse || !inRange(w, p) ? t : { kind: 'dummy', cls: w.targets[0].armor?.cls ?? 0, max: RANGE_ARMORS.length - 1 };
 }
 
 export function dressUp(w, seed, tune, at, roof = findRoofs(w.map, w.buildings)) {
@@ -176,6 +197,7 @@ export function stepAll(w, cmds) {
   for (const o of w.players.slice()) if (o.result?.extracted) removePlayer(w, o.id);
   if (w.entities.length !== w.count) collect(w);
   for (const e of w.enemies) follow(w, e);
+  for (const p of w.players) shove(w, p);
   tuck(w, w.players);
   translate(w);
 }
@@ -205,8 +227,35 @@ export function tuck(w, folk) {
       const face = d > 1e-3 ? (Math.cos(e.yaw) * dx + Math.sin(e.yaw) * dy) / d : 1;
       want = Math.max(want, Math.min(T[1], Math.max(0, T[0] - d)) * Math.max(0, Math.min(1, face * 2)));
     }
+    if (SHAPES[e.type].wide && !e.dead) {
+      // 很大隻的：面前是牆就退一點，頭才不會穿過去
+      const S = SHAPES[e.type];
+      const front = S.head[0] + S.headR;
+      const wall = rayWorld(w, { x: e.x, y: e.y, z: S.z }, dirOf(e.yaw, 0), front, 'bullet');
+      if (wall) want = Math.max(want, Math.min(T[1], front - wall.t));
+    }
     e.pback = e.back ?? 0;
     e.back = e.dead ? e.pback : e.pback + (want - e.pback) * (1 - Math.exp(-24 * DT));
+  }
+}
+
+// 很大隻的敵人（SHAPES 的 wide）：身體比原版的圓寬，人碰到牠旁邊會被擋在外面。不會影響咬不咬得到（那是看前面）
+export function shove(w, p) {
+  if (p.dead || p.result) return;
+  for (const e of w.enemies) {
+    const S = SHAPES[e.type];
+    if (!S?.wide || e.dead) continue;
+    const [c, s] = [Math.cos(e.yaw), Math.sin(e.yaw)];
+    const [dx, dy] = [p.x - e.x, p.y - e.y];
+    const a = dx * c + dy * s + (e.back ?? 0);
+    const b = dy * c - dx * s;
+    const k = clamp(a, -S.half, S.half);
+    const d = Math.hypot(a - k, b);
+    const push = S.r + S.wide - d;
+    if (push <= 0) continue;
+    const [u, v] = d > 1e-3 ? [(a - k) / d, b / d] : [0, 1];
+    const go = Math.min(push, 0.12); // 慢慢推，不會一下子跳開
+    moveCircle(w.map, p, (u * c - v * s) * go, (u * s + v * c) * go, p.radius);
   }
 }
 
@@ -456,6 +505,14 @@ export function stepBody(w, p, c, move) {
   else if (p.laid) {
     p.laid = false;
     if (p.prone) c = { ...c, prone: true, crouch: false }; // 被扶起來了：自動站起來
+  }
+  if (c.use && w.safehouse) {
+    const f = facingThing(w, p);
+    if (f?.kind === 'dummy') {
+      const cls = (f.cls + (c.sprint ? f.max : 1)) % (f.max + 1); // 按著 Shift 是往回
+      dummyArmor(w, cls);
+      w.out.push({ type: 'dummy', to: p.id, cls });
+    }
   }
   const yaw = Number.isFinite(c.yaw) ? c.yaw : p.angle;
   if (Number.isFinite(c.pitch)) p.pitch = clamp(c.pitch, -PITCH_MAX, PITCH_MAX);

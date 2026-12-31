@@ -5,7 +5,7 @@ import { hash2 } from '../../src/sim/rng.js';
 import { MAIN_W } from '../../src/sim/mapgen_city.js';
 import { zoneOf } from '../../src/sim/zones.js';
 import { extractDefs, extractStatus, raidElapsed } from '../../src/sim/raid.js';
-import { VISIT, WALL_H } from './fdata.js';
+import { SEWER_H, VISIT, WALL_H } from './fdata.js';
 import { flatRing } from './fshape.js';
 import { facing as facingOf, joint } from './fmodel.js';
 
@@ -49,12 +49,14 @@ export function citySites(w) {
     const kind = roof ? 'hvac' : z.building === 'psych' && z.floor === 1 ? 'desk' : z.building === 'hospital' && z.floor === 1 ? 'bed' : FURNITURE[z.building];
     rooms.push({ x: z.x, y: z.y, w: z.w, h: z.h, kind, roof, zone: z });
   }
-  map.sites.city = { rooms, shells: w.buildings.filter((b) => TOWERS[b.name] && !b.inside), roof: rooms.find((r) => r.roof) ?? null };
+  map.sites.city = { rooms, shells: w.buildings.filter((b) => TOWERS[b.name] && !b.inside), roof: rooms.find((r) => r.roof) ?? null, pipe: rooms.find((r) => r.zone?.building === 'sewer') ?? null };
 }
 const roomAt = (map, x, y) => map.sites?.city?.rooms.find((r) => inside(r, x, y));
 export const furniture = (map, x, y) => roomAt(map, x, y)?.kind ?? 'table';
 export const onRoof = (map, x, y) => Boolean(map.sites?.city?.roof && inside(map.sites.city.roof, x, y));
 export const inPipe = (map, x, y) => roomAt(map, x, y)?.zone?.building === 'sewer';
+// 這一格的天花板（牆頂）多高
+export const ceilAt = (map, x, y) => (map.sites?.city?.pipe && inside(map.sites.city.pipe, x, y) ? SEWER_H : WALL_H);
 const shellAt = (map, x, y) => map.sites?.city?.shells.find((b) => inside(b, x, y));
 
 // 哪些格子有天花板：大樓、捷運、下水道整塊都是室內，屋頂那一層露天
@@ -254,12 +256,12 @@ export function manhole(g, w, x, y, id, lit) {
     const p = w.portalAt?.get(y * w.map.w + x);
     const D = p ? [Math.sign(Math.round(x + 0.5 - p.ax)), Math.sign(Math.round(y + 0.5 - p.ay))] : [0, -1];
     const F0 = facing(D, x, y);
-    for (const a of [0.24, 0.72]) F0.box(g, a, 0, -0.1, a + 0.045, WALL_H, -0.055, 0.006);
-    for (let i = 0; i < 9; i++) F0.box(g, 0.26, 0.2 + i * 0.3, -0.09, 0.74, 0.235 + i * 0.3, -0.06);
+    for (const a of [0.24, 0.72]) F0.box(g, a, 0, -0.1, a + 0.045, SEWER_H, -0.055, 0.006);
+    for (let i = 0; i < 13; i++) F0.box(g, 0.26, 0.2 + i * 0.3, -0.09, 0.74, 0.235 + i * 0.3, -0.06);
     g.set('concrete', [0.9, 0.9, 0.86], lit);
-    g.loft([[WALL_H - 0.12, 0.5], [WALL_H - 0.02, 0.5], [WALL_H - 0.02, 0.36], [WALL_H - 0.12, 0.36], [WALL_H - 0.12, 0.5]].map(([z, r]) => disc(z, r)), { cap: false });
+    g.loft([[SEWER_H - 0.12, 0.5], [SEWER_H - 0.02, 0.5], [SEWER_H - 0.02, 0.36], [SEWER_H - 0.12, 0.36], [SEWER_H - 0.12, 0.5]].map(([z, r]) => disc(z, r)), { cap: false });
     g.set('glow', [0.1, 0.13, 0.19]); // 上面透下來的月光
-    g.loft([disc(WALL_H - 0.03, 0.36), disc(WALL_H - 0.025, 0.3)]);
+    g.loft([disc(SEWER_H - 0.03, 0.36), disc(SEWER_H - 0.025, 0.3)]);
     return;
   }
   g.set('gunmetal', [0.5, 0.5, 0.5], 0.9);
@@ -286,8 +288,8 @@ export function breaker(g, map, x, y, id, lit) {
   g.set('gunmetal', [0.4, 0.4, 0.4], lit);
   F0.box(g, 0.04, 0, -0.74, 0.96, 0.1, -0.08, 0.01);
   F0.box(g, 0.2, 0.7, -0.12, 0.8, 1.36, -0.09, 0.01);
-  F0.box(g, 0.3, 1.8, -0.5, 0.42, WALL_H, -0.38);
-  F0.box(g, 0.58, 1.8, -0.5, 0.7, WALL_H, -0.38);
+  F0.box(g, 0.3, 1.8, -0.5, 0.42, ceilAt(map, x, y), -0.38);
+  F0.box(g, 0.58, 1.8, -0.5, 0.7, ceilAt(map, x, y), -0.38);
   g.set('cloth', [1.5, 0.2, 0.14], lit);
   const z = on ? 0.78 : 1.2;
   F0.box(g, 0.44, z, -0.09, 0.56, z + 0.1, 0.12, 0.01);
@@ -513,7 +515,7 @@ export function ceiling(g, w, x, y, style, lit) {
 export function pipes(g, x, y, D, lit) {
   if (hash2(D[0] ? x : y, D[0] ? y >> 4 : x >> 4, 97) < 0.35) return;
   const F0 = facing(D, x, y);
-  for (const [z, r, c] of [[2.28, 0.09, [0.7, 0.62, 0.52]], [2.03, 0.055, [0.5, 0.66, 0.56]]]) {
+  for (const [z, r, c] of [[3.3, 0.17, [0.6, 0.6, 0.56]], [2.28, 0.09, [0.7, 0.62, 0.52]], [2.03, 0.055, [0.5, 0.66, 0.56]]]) {
     g.set('rust', c, lit);
     const rings = [0, 1].map((a) => [...Array(8)].map((_, i) => {
       const t = (i / 8) * Math.PI * 2;

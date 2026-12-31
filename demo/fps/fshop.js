@@ -277,7 +277,7 @@ export function guidePage() {
   const gear = (cat) => Object.entries(GEAR).filter(([id]) => ITEMS[id].cat === cat && !ITEMS[id].zombieOnly).sort((a, b) => a[1].cls - b[1].cls).map(([id, g]) => `${g.cls} 級 ${ITEMS[id].name}`).join('、');
   p(`防彈衣：${gear('armor')}。`);
   p(`頭盔：${gear('helmet')}。`);
-  p(`口徑：${Object.values(CALIBERS).join('、')}。槍只能用自己口徑的子彈，按 T 換子彈種類。靶場的假人穿著 1～6 級的防彈衣，可以試。`);
+  p(`口徑：${Object.values(CALIBERS).join('、')}。槍只能用自己口徑的子彈，按 T 換子彈種類。靶場的假人可以按 F 換 1～6 級的防彈衣，拿來試。`);
 
   h('流血和治療');
   p(`中彈可能會流血：護甲擋完還有 ${BLEED.min} 點以上的傷害才會，傷害越高越容易。流血的時候每 3 秒掉 1 點生命。`);

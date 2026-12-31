@@ -754,6 +754,7 @@ export class Sfx {
       this.noise(0.012, 0.3, e.on ? 5200 : 3800, { type: 'bandpass', q: 1.4, wet: 0.02, rise: 0.0006 });
       this.tone(e.on ? 1900 : 1350, e.on ? 1700 : 1150, 0.02, 0.05, { type: 'triangle', wet: 0.02 });
     } else if (type === 'jump') this.cloth(0.26, 1.1);
+    else if (type === 'dummy') this.cloth(0.4, 0.9); // 換假人的防彈衣
     else if (type === 'vault') {
       // 手撐上去、整個人翻過去
       this.noise(0.07, 0.42, 480, { wet: 0.06, when: 0.1 });
