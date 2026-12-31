@@ -80,9 +80,9 @@ const DEATHS = ['back', 'front', 'spin', 'slow', 'crumple', 'sitback', 'stumble'
 const PARTS = ['head', 'torso', ...['upper', 'lower', 'thigh', 'shin'].flatMap((k) => [`${k}L`, `${k}R`])];
 const index = (list, v) => Math.max(0, list.indexOf(v));
 
-// 手上的槍裝了哪些配件：[第幾種, …]（隊友身上才看得到）
+// 手上的槍裝了哪些配件：[第幾種, …]（隊友和敵人身上看得到）
 const ATTS = Object.keys(ATTACHMENTS).filter((k) => !ATTACHMENTS[k].types?.includes('helmet'));
-const packAtt = (e) => (e.kind === 'player' && e.gun?.att ? Object.values(e.gun.att).map((id) => ATTS.indexOf(id)).filter((i) => i >= 0) : null) || null;
+const packAtt = (e) => (e.gun?.att ? Object.values(e.gun.att).map((id) => ATTS.indexOf(id)).filter((i) => i >= 0) : null) || null;
 function cleanAtt(v) {
   if (!Array.isArray(v)) return null;
   const out = {};

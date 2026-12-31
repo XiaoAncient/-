@@ -123,12 +123,12 @@ test('第一人稱的配件：子彈和火光從裝好的槍口出來；換彈�
   }
 });
 
-test('連線：隊友槍上的配件看得到，亂送的不會壞掉', () => {
+test('連線：隊友和敵人槍上的配件看得到，亂送的不會壞掉', () => {
   const e = { id: 3, kind: 'player', gun: { id: 'rifle_ar', att: { sight: 'att_reddot', muzzle: 'att_suppressor' } } };
   const v = JSON.parse(JSON.stringify(packBody(e)));
   assert.deepEqual(cleanBody(v).att, e.gun.att);
   assert.equal(cleanBody(JSON.parse(JSON.stringify(packBody({ ...e, gun: { id: 'rifle_ar' } })))).att, null);
-  assert.equal(cleanBody(JSON.parse(JSON.stringify(packBody({ ...e, kind: 'npc' })))).att, null);
+  assert.deepEqual(cleanBody(JSON.parse(JSON.stringify(packBody({ ...e, kind: 'npc' })))).att, e.gun.att, '敵人的也要');
   for (const bad of [1, 'x', {}, [], [99], ['a', null, -1, 0.5]]) assert.equal(cleanBody([...v.slice(0, 9), bad]).att, null, JSON.stringify(bad));
   const dead = cleanBody(JSON.parse(JSON.stringify(packBody({ ...e, dead: true, deadT: 2, death: { type: 'spin', yaw: 1, from: 2, side: 1, part: 'head', gone: [] } }))));
   assert.ok(dead.deadT === 2 && dead.death.type === 'spin' && dead.att.sight === 'att_reddot');

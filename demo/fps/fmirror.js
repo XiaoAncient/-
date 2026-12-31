@@ -337,7 +337,7 @@ export class Mirror {
       const b = s.pose.get(e.id);
       if (!b) continue;
       const first = !e.death;
-      if (e.kind === 'player' && e.gun) e.gun.att = cleanAttachments(b.att, e.gun.id) ?? null; // 隊友槍上的配件
+      if (e.gun) e.gun.att = cleanAttachments(b.att, e.gun.id) ?? null; // 隊友和敵人槍上的配件
       Object.assign(e, { prone: b.prone, down: b.down, hot: e.kind === 'player' ? !b.down || b.hot : b.hot, lamp: b.lamp, crouching: b.crouching, leanOff: b.leanOff, hop: b.hop, reloadT: b.reloadT, reloadDur: b.reloadDur, reloadEmpty: b.reloadEmpty, heed: b.heed, using: b.using, show: b.show, helping: b.helping && e.kind === 'player' && !e.dead && !e.downed });
       if (e.dead && first) {
         e.death = { ...(b.death ?? { type: 'back', yaw: e.angle, from: e.angle, side: 1, part: 'torso', gone: [] }) };

@@ -6,7 +6,7 @@ import { Mirror } from '../demo/fps/fmirror.js';
 import { cleanBody, cleanCmd, cleanSelf, packBody, packCmd, packSelf } from '../demo/fps/fproto.js';
 import { dressPlayer, emptyCmd } from '../demo/fps/fsim.js';
 import { drawScav, newAnim } from '../demo/fps/fbody.js';
-import { at, drawViewGun, Parts } from '../demo/fps/fmodel.js';
+import { at, drawGun, drawViewGun, Parts } from '../demo/fps/fmodel.js';
 import { drawMed, kindOf, medGeo, Medic, MED_KIND } from '../demo/fps/fmed.js';
 import { TRICKS } from '../demo/fps/ftricks.js';
 import { DRAW, NET, TUNE } from '../demo/fps/fdata.js';
@@ -14,7 +14,8 @@ import { applyMapChanges, createMirror } from '../src/net/client.js';
 import { GAME_VERSION, PLAYER } from '../src/config.js';
 import { DOWNED } from '../src/sim/combat.js';
 import { pairUp } from '../demo/fps/fdown.js';
-import { MEDS, MELEE, REPAIR } from '../src/data/items.js';
+import { ATTACHMENTS, MEDS, MELEE, REPAIR, WEAPONS } from '../src/data/items.js';
+import { attFits } from '../src/data/attachments.js';
 import { addItem, makeItem } from '../src/sim/inventory.js';
 
 const CODE = '123456';
@@ -265,4 +266,51 @@ test('瞄準射擊：每一把槍開槍時，槍身在畫面上最多動一點�
     assert.ok(back > 0.001 && back < 0.01, `${id} 往眼睛撞 ${(back * 100).toFixed(1)} 公分`);
     assert.ok(Math.abs(hit[1] - still[1]) < 0.003, `${id} 上下 ${hit[1] - still[1]}`);
   }
+});
+
+test('隊友的配件：每一把槍裝滿，站、蹲、趴、換彈、倒地、扶人、死掉，配件都跟著槍', () => {
+  const DEAD = { type: 'back', yaw: 0, from: 0, side: 1, part: 'torso', gone: [] };
+  const CASES = {
+    站著: [{}, {}], 槍口朝下: [{ hot: false }, {}], 蹲著: [{ crouching: true }, { duck: 1 }], 趴著: [{ prone: true, down: true }, { lie: 1 }],
+    換彈: [{ reloadT: 1, reloadDur: 2 }, {}], 檢視: [{ show: { act: 'look', t: 1, len: 2 } }, {}],
+    倒地: [{ prone: true, down: true, downed: { t: 20, revive: 0 } }, { lie: 1, hurt: 1 }], 扶人: [{ aid: 1 }, { aid: 1, aidT: 1 }],
+    剛死: [{ dead: true, deadT: 0.2, death: DEAD }, {}], 死了: [{ dead: true, deadT: 4, death: DEAD }, {}],
+  };
+  for (const id of Object.keys(WEAPONS).filter((k) => !/^(zw|train)_/.test(k))) {
+    const att = {};
+    for (const a of Object.keys(ATTACHMENTS)) if (attFits(id, a)) att[ATTACHMENTS[a].slot] ??= a;
+    const plain = new Parts();
+    drawGun(plain, { o: [0, 0, 0], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] }, id, 1, {}, { att });
+    const names = (l) => l.filter(([n]) => n.startsWith('att.') || n.startsWith('gun.')).map(([n]) => n);
+    for (const [what, [o, anim]] of Object.entries(CASES)) {
+      const e = mate({ weapons: [{ id, att }, null], slot: 0, ...o });
+      const out = new Parts();
+      const G = drawScav(out, e, 1, Object.assign(newAnim(e), anim)).gun;
+      const list = out.list.filter(([n]) => n.startsWith('att.') || n.startsWith('gun.'));
+      assert.deepEqual(names(list), names(plain.list), `${id} ${what}：零件不一樣`);
+      if (!G || o.dead) continue;
+      // 每個配件離槍的位置，和單獨畫這把槍的時候一樣
+      const alone = plain.list.filter(([n]) => names([[n]]).length);
+      list.forEach(([n, M], i) => {
+        if (!n.startsWith('att.')) return;
+        const want = at(G, ...alone[i][1].o);
+        assert.ok(Math.hypot(...M.o.map((v, k) => v - want[k])) < 0.002, `${id} ${what}：${n} 沒有跟著槍`);
+      });
+    }
+  }
+});
+
+test('連線：敵人槍上的配件也看得到，和房主那邊一樣', () => {
+  const host = room();
+  const f = new Friend(host);
+  run(host, [f], 3);
+  const [e] = calm(host.world, 1);
+  const p = f.p;
+  Object.assign(e, { x: p.x + 3, y: p.y, px: p.x + 3, py: p.y, slot: 0, weapons: [{ id: 'rifle_ar', mag: 5, att: { sight: 'att_reddot', muzzle: 'att_suppressor' } }, null] });
+  run(host, [f], 20);
+  const seen = () => f.m.w.byId.get(e.id);
+  assert.deepEqual(seen()?.gun?.att, e.weapons[0].att);
+  e.weapons[0].att = null;
+  run(host, [f], 20);
+  assert.equal(seen().gun.att ?? null, null, '沒裝的就沒有');
 });
