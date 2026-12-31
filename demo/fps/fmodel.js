@@ -193,13 +193,20 @@ function holdAt(k, t) {
   return [k[i - 1][1], k[i][1], q * q * (3 - 2 * q)];
 }
 
+// 手伸到身上拿東西（隊友身上看得到，自己畫面上在畫面外）：趴著（low）往旁邊拿，不會伸到地底下；左輪拿得近，手不要伸到肩膀後面
+const pouch = (g, x, y, z) => {
+  if (!g.fromVest) return [x, y, z];
+  const k = Math.max(0, Math.min(1, -y / 0.28)); // 手伸下去多少：在槍上的時候不變
+  return [x - 0.1 * g.low * k, y * (1 - 0.62 * g.low * k), z + (g.drum ? 0.17 * k : 0)];
+};
+
 // 換彈匣。u：0～1；empty：打光了，最後要多拉一次槍機
 // 手一路不停：扶槍 → 握住彈匣 → 拔下來帶到身上（換一個新的）→ 送上來 → 拍進去 →（拉槍機）→ 扶回去
 export function magPose(g, u, empty, pistol) {
   const e = empty ? 0.72 : 1; // 換彈匣的部分佔多少
   const t = Math.min(1, u / e);
   const [x, y, z] = g.mag;
-  const down = [x - 0.1, y - 0.32, z - 0.12]; // 手伸到身上拿新的（在畫面外）
+  const down = pouch(g, x - 0.1, y - 0.32, g.fromVest ? Math.min(z - 0.12, -0.1) : z - 0.12); // 手伸到身上拿新的（在畫面外）
   const back = pistol ? -0.045 : -0.08;
   const rack = [g.rack[0], g.rack[1], g.rack[2] + back];
   const own = pistol || g.rack[0] < 0; // 左手拉（手槍、拉柄在左邊的）；不然左手扶好護木，右手去拉
@@ -263,12 +270,12 @@ const FEED_LOOP = [...FEED.slice(-2).map(([t, v]) => [t - 1, v]), ...FEED, ...FE
 export function shellPose(g, u, k, first = false, lead = 0, drop = false) {
   const port = g.port ?? [0, -0.034, 0.13];
   const path = first ? [[-lead, g.fore.map((v, i) => v - port[i])], ...FEED.slice(1), ...FEED.slice(0, 2).map(([t, v]) => [t + 1, v])] : FEED_LOOP;
-  const at3 = curve(path, u).map((v, i) => v + port[i]);
+  const at3 = pouch(g, ...curve(path, u)).map((v, i) => v + port[i]);
   const K = k * k * (3 - 2 * k);
   const c = first && u < 0 ? 0 : (((u % 1) + 1) % 1);
   const old = first ? 0 : key([[0, 0.65], [0.3, 0]], c); // 上一發推進去之後，槍慢慢回來
   return {
-    hand: g.fore.map((v, i) => v + (at3[i] - v) * K - (drop && i === 1 ? DROP * Math.sin(Math.PI * K) : 0)),
+    hand: g.fore.map((v, i) => v + (at3[i] - v) * K - (drop && i === 1 ? DROP * (1 - 0.9 * (g.low ?? 0)) * Math.sin(Math.PI * K) : 0)),
     shell: drop ? K > 0.5 : c > 0.36 && c < 0.95, // 出現的時候手在畫面外，消失的時候已經在槍裡面
     dip: key([[0.4, 1], [0.74, 0]], c), // 剛拿到的時候子彈頭朝下，送上來才轉正
     reach: (first && u < 0 ? 0 : (1 - Math.cos(c * 2 * Math.PI)) / 2) * K, // 手往下拿的時候槍跟著沉一點
@@ -296,10 +303,10 @@ export function bowPose(g, u, k, drop = false) {
   const rest = [0, 0.052, g.string - BOW_REST];
   const back = [0, 0.052, 0.045 - BOW_REST];
   const seat = [0, 0.05, 0.2]; // 箭放好的時候手捏在哪裡
-  const path = [[0, g.fore], [0.17, rest], [0.36, back], [0.4, [0, 0.062, 0.03]], [0.56, [-0.12, -0.4, -0.06]], [0.74, [-0.01, 0.1, 0.15]], [0.88, seat], [1, seat]]; // 放好之後 k 變小，手才回去
+  const path = [[0, g.fore], [0.17, rest], [0.36, back], [0.4, [0, 0.062, 0.03]], [0.56, pouch(g, -0.12, -0.4, -0.06)], [0.74, [-0.01, 0.1, 0.15]], [0.88, seat], [1, seat]]; // 放好之後 k 變小，手才回去
   const at3 = curve(path, u);
   const K = k * k * (3 - 2 * k);
-  const hand = g.fore.map((v, i) => v + (at3[i] - v) * K - (drop && i === 1 ? DROP * Math.sin(Math.PI * K) : 0));
+  const hand = g.fore.map((v, i) => v + (at3[i] - v) * K - (drop && i === 1 ? DROP * (1 - 0.9 * (g.low ?? 0)) * Math.sin(Math.PI * K) : 0));
   const pulled = u < 0.17 ? 0 : u < 0.36 ? (at3[2] - rest[2]) / (back[2] - rest[2]) : 1;
   const holds = [[0, 'fore'], [0.15, 'hook'], [0.4, 'hook'], [0.52, 'shell'], [1, 'shell']];
   return {
@@ -469,7 +476,7 @@ const KNIFE_ELBOW = { right: [0.26, -0.37, 0], left: [-0.16, -0.42, 0] }; // 拿
 //   att：槍上的配件，toss：左手丟東西 null 或 { u, kind }，loaded：彈匣裡有沒有子彈（弩：有沒有箭），rounds：左輪的彈巢裡看得到幾發，
 //   raise：正在拿出來 null 或 { kind, act, a, b, w }（fhold.js）}
 export function drawViewGun(out, id, v, tint = 1) {
-  const g = gunModel(id);
+  const g = v.body ? { ...gunModel(id), ...v.body } : gunModel(id); // body：隊友身上（fmate.js）左手扶的位置不一樣
   let act = null; // 金色的槍按 Y：自己的動作做到哪裡
   if (v.raise?.act === 'show' && v.raise.b > 0) {
     const q = showParts(id, v.loaded !== false, v.raise.b);
@@ -637,7 +644,7 @@ export function drawViewGun(out, id, v, tint = 1) {
     S0.o = S0.o.map((n, i) => n + (v.breath ?? 0) * (i === 1 ? 0.002 : 0) + (i === 1 ? (Math.cos(v.bob * 2) - 1) * 0.005 * v.move : 0));
     box = mixFrame(from, S0, K);
     box.o = box.o.map((n, i) => n - M.u[i] * 0.05 * Math.sin(Math.PI * K)); // 先往下拔出來，不會穿過槍身
-    M = joint(M, 0.07 * K, -0.13 * K, -0.04 * K, -0.25 * K, 0.1 * K, 0.35 * K);
+    M = joint(M, 0.07 * K, -0.13 * K, (g.fromVest ? (pistol ? -0.34 : -0.12) : -0.04) * K, -0.25 * K, 0.1 * K, 0.35 * K); // 隊友身上要夾緊一點，不然槍浮在胸口前面
     move.mag = box;
     fore = [mx, my, mz];
   }

@@ -105,6 +105,7 @@
 - 單一 HTML 檔、Claude 上的網頁版不能連線
 - 程式：`demo/fps/fhost.js` 房主、`fmirror.js` 加入的人、`fproto.js` 送什麼和檢查、`fnet.js` 出發面板和伺服器清單、`fpals.js` 隊友的字和觀戰、`froom.js` 開房間的人（配對、收發）、`fworker.js` 在背景跑伺服器、`frtc.js` 用房號加入的人
 - 用醫療用品的動作在 `demo/fps/fmed.js`；隊友拿刀、揮刀、花招、用醫療用品是把他自己畫面上的那一套搬到身上（`fbody.js` 的 `workOf`）
+- 隊友換彈、壓子彈也是他自己畫面上的那一套（36 把都一樣），把槍對到他身上的位置：`demo/fps/fmate.js`，手臂在 `fbody.js` 的 `drawBody` 接過去
 - 倒地、爬、被扶起來、扶隊友的動作：自己的畫面在 `demo/fps/fdown.js`，隊友身上在 `fbody.js` 的 `handsOf`，秒數在 `fdata.js` 的 `DOWN`
 
 ## 更新遊戲

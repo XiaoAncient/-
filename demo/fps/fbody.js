@@ -6,6 +6,7 @@ import { Parts, at, drawGun, drawMelee, drawViewMelee, facing, gunModel, joint, 
 import { hasHat, outfitOf } from './fsoldier.js';
 import { BEASTS } from './fbeast.js';
 import { DOWN, MATE, MOVES, SHAPES } from './fdata.js';
+import { CALM, foreOf, loadWork, MateLoad } from './fmate.js';
 import { norm } from './fshape.js';
 import { blendM, inside, relative } from './fgore.js';
 
@@ -136,7 +137,8 @@ export function springTo(A, k, to, w, damp, dt) {
     A[k] += A[v] * h;
   }
 }
-export function animate(A, e, dt) {
+// t：這格畫面在兩步邏輯中間的哪裡
+export function animate(A, e, dt, t = 1) {
   if (e.dead || dt <= 0) return A;
   if (four(e)) return four(e)[1](A, e, dt, springTo);
   const vx = (e.x - e.px) * 60;
@@ -161,6 +163,9 @@ export function animate(A, e, dt) {
     // 用醫療用品、修護甲：和他自己畫面上的動作一樣（fmed.js）
     A.medic ??= new Medic();
     A.cure = A.medic.step(e.downed ? null : e.using, dt);
+    // 換彈：和他自己畫面上的動作一樣（fmate.js）
+    A.loader ??= new MateLoad();
+    A.loader.step(e, dt, t);
     // 倒地、被扶、扶人（誰扶誰見 fdown.js 的 pairUp）
     if (A.seen !== e.shotN) [A.seen, A.gunT] = [e.shotN, A.seen === undefined ? 0 : DOWN.shot];
     A.gunT = Math.max(0, A.gunT - dt);
@@ -370,6 +375,63 @@ function drawBody(out, M, q, side, { man, tool, arms, reload, gun, work, free, b
     }
     return bones;
   }
+  // 平常拿槍的時候槍在哪裡
+  const A = joint(B, 0.085, 0.585, 0.02, (q[9] + 10) * RAD);
+  let G = joint(A, 0, 0, 0.27 - back, reload * 0.35, 0, -reload * 0.5);
+  const slip = free ? free.k : 0; // 倒地、扶人：手放開手上的東西，槍甩到背後
+  const down = lie ? norm(neg(B.u).map((v, i) => v * (1 - lie) + (i === 1 ? -1.4 : 0) * lie)) : neg(B.u); // 趴著：手肘撐在地上
+  const slung = (J) => (slip ? blendM(J, joint(B, 0.12, 0.62, -0.2, -Math.PI / 2 + 0.1, 0, 0.35), Math.min(1, slip * 1.4)) : J);
+  const socket = (n) => at(C, n === 'L' ? -0.2 : 0.2, 0.585, 0);
+  // 手臂伸不到：槍拿近一點，手才不會離開手臂。回傳要移動多少
+  const closer = (spots) => {
+    let by = [0, 0, 0];
+    for (let i = 0; i < 4; i++) for (const n of ['L', 'R']) {
+      const d = sub(socket(n), move(spots[n], by, 1));
+      const l = Math.hypot(...d);
+      const over = (l - (UPPER + LOWER) * 0.99) * (1 - slip);
+      if (over > 0) by = move(by, d, over / l);
+    }
+    return by;
+  };
+  const limb = (n, W) => {
+    const s = n === 'L' ? -1 : 1;
+    let pole = norm(move(down, B.r, s > 0 ? 0.55 : -0.35));
+    if (work) {
+      // 手收到肩膀正下方的時候，手肘往後彎，不然會左右亂甩
+      const d = norm(sub(W, socket(n)));
+      const k = Math.max(0, d[0] * pole[0] + d[1] * pole[1] + d[2] * pole[2]);
+      pole = norm(move(pole, B.f, -1.6 * k * k));
+    }
+    if (slip) {
+      const to = free[n](B);
+      W = W.map((v, i) => v + (to[i] - v) * slip);
+      const p = freePole(B, s);
+      pole = norm(pole.map((v, i) => v + (p[i] - v) * slip));
+    }
+    const [U, L] = arm(socket(n), W, pole);
+    put(`upper${n}`, 'upper', U);
+    put(`lower${n}`, 'lower', L);
+    if (slip > 0.25) put(`hand${n}`, 'open', joint(L, 0, 0, LOWER));
+    else bones[`hand${n}`] = joint(L, 0, 0, LOWER);
+  };
+  if (work?.at === 'gun') {
+    // 換彈：他自己畫面上的那一套，把平常拿著的槍對到身上的槍，其他的跟著過去
+    const { rest } = work;
+    const H = slung(G);
+    const [vr, vu, vf] = [0, 1, 2].map((k) => [0, 1, 2].map((i) => H.r[i] * rest.r[k] + H.u[i] * rest.u[k] + H.f[i] * rest.f[k]));
+    const turn = (d) => [0, 1, 2].map((i) => vr[i] * d[0] + vu[i] * d[1] + vf[i] * d[2]);
+    let o = sub(H.o, turn(rest.o));
+    const parts = new Parts();
+    const { wrist, hold } = work(parts);
+    const spot = (p) => turn(p).map((v, i) => v + o[i]);
+    o = move(o, closer({ L: spot(wrist.L), R: spot(wrist.R) }), 1);
+    const place = (P) => ({ o: spot(P.o), r: turn(P.r), u: turn(P.u), f: turn(P.f) });
+    limb('R', spot(wrist.R));
+    limb('L', spot(wrist.L));
+    for (const [name, P, tint] of parts.list) if (name !== 'sleeve' && !(slip > 0.25 && name.startsWith('hand.'))) out.add(name, place(P), tint);
+    bones.gun = place(hold);
+    return bones;
+  }
   if (work) {
     // 拿刀、用醫療用品：手和東西的位置直接用他自己畫面上的那一套，眼睛換成胸口前面的一點，手臂再接過去
     const V = joint(B, 0, ...MATE[work.at], (q[9] + 10) * RAD);
@@ -400,7 +462,6 @@ function drawBody(out, M, q, side, { man, tool, arms, reload, gun, work, free, b
     }
     const parts = new Parts();
     const { wrist, hold } = work(parts, elbow);
-    const slip = free ? free.k : 0; // 倒地、扶人：手放開手上的東西
     for (const [n, s] of [['L', -1], ['R', 1]]) {
       const [x, y, z] = MATE.idle;
       const W = wrist[n] ? spot(wrist[n]) : at(B, s * x, y, z);
@@ -429,33 +490,19 @@ function drawBody(out, M, q, side, { man, tool, arms, reload, gun, work, free, b
     return bones;
   }
   // 活著：右手握槍、左手扶槍（換彈的時候左手下去拿彈匣再上來）
-  const A = joint(B, 0.085, 0.585, 0.02, (q[9] + 10) * RAD);
-  let G = joint(A, 0, 0, 0.27 - back, reload * 0.35, 0, -reload * 0.5);
   const g = gunModel(gun);
-  const fore = [g.fore[0] - reload * 0.05, g.fore[1] - reload * 0.26, Math.min(0.26, g.fore[2]) * (1 - reload * 0.6)];
-  const down = lie ? norm(neg(B.u).map((v, i) => v * (1 - lie) + (i === 1 ? -1.4 : 0) * lie)) : neg(B.u); // 趴著：手肘撐在地上
-  const slip = free ? free.k : 0; // 倒地、扶人：槍甩到背後，手放開
-  const limb = (n, S, W, pole) => {
-    if (slip) {
-      const s = n === 'L' ? -1 : 1;
-      const to = free[n](B);
-      W = W.map((v, i) => v + (to[i] - v) * slip);
-      const p = freePole(B, s);
-      pole = norm(pole.map((v, i) => v + (p[i] - v) * slip));
-    }
-    const [U, L] = arm(S, W, pole);
-    put(`upper${n}`, 'upper', U);
-    put(`lower${n}`, 'lower', L);
-    if (slip > 0.25) put(`hand${n}`, 'open', joint(L, 0, 0, LOWER));
-    else bones[`hand${n}`] = joint(L, 0, 0, LOWER);
-  };
-  limb('R', at(C, 0.2, 0.585, 0), at(G, g.grip[0] + 0.03, g.grip[1] - 0.005, g.grip[2] - 0.05), norm(move(down, B.r, 0.55)));
-  limb('L', at(C, -0.2, 0.585, 0), at(G, fore[0] - 0.02, fore[1] - 0.045, fore[2] - 0.05), norm(move(down, B.r, -0.35)));
+  const near = foreOf(gun);
+  const fore = [near[0] - reload * 0.05, near[1] - reload * 0.26, near[2] * (1 - reload * 0.6)];
+  const wristR = [g.grip[0] + 0.03, g.grip[1] - 0.005, g.grip[2] - 0.05];
+  const wristL = [fore[0] - 0.02, fore[1] - 0.045, fore[2] - 0.05];
+  if (lie) G = { ...G, o: move(G.o, closer({ L: at(G, ...wristL), R: at(G, ...wristR) }), 1) }; // 趴著：護木比較遠
+  limb('R', at(G, ...wristR));
+  limb('L', at(G, ...wristL));
   if (slip <= 0.25) {
     rightHand(out, G, g.grip);
     leftHand(out, G, fore, g.fore[2] < 0.1 ? 1 - Math.min(1, reload * 4) : 0);
   }
-  if (slip) G = blendM(G, joint(B, 0.12, 0.62, -0.2, -Math.PI / 2 + 0.1, 0, 0.35), Math.min(1, slip * 1.4));
+  G = slung(G);
   bones.gun = G;
   return bones;
 }
@@ -506,11 +553,11 @@ function handsOf(e, A, M, t) {
   return { k: smooth(A.aid), L: () => at(M, x - 0.06, 0.27 - push, z), R: () => mix(at(M, x + 0.05, 0.3 - push, z), hold, pull) };
 }
 
-// 隊友手上在做的事：用醫療用品、拿刀（揮、轉、檢視）。拿槍是 null
-const CALM = { kick: 0, kickYaw: 0, push: 0, strafe: 0, breath: 0, bob: 0, move: 0, run: 0, lower: 0, lean: 0 };
+// 隊友手上在做的事：用醫療用品、拿刀（揮、轉、檢視）、換彈。只是拿著槍是 null
 function workOf(e, A, t, show) {
   const heal = A.cure?.heal;
   if (heal) return Object.assign((out, elbow) => drawMed(out, heal, elbow), { at: 'med' });
+  if (e.gun && A.loader?.act) return loadWork(e, A.loader.act, A.lie ?? 0);
   const id = !e.gun && e.melee?.id;
   if (!id || !MELEE[id]) return null;
   const { windup, recover } = MELEE[id];
@@ -573,12 +620,12 @@ export function drawScav(out, e, t, A = newAnim(e)) {
   const q = livePose(e, A, t);
   const T = e.reloadT + (1 - t) / 60;
   const show = e.show ? Math.max(0, Math.min(1, (e.show.t + (t - 1) / 60) / e.show.len)) : 0;
-  const r = e.reloadT > 0 ? key([[0, 0], [0.4, 1]], Math.min(T, e.reloadDur - T)) * (0.78 + 0.22 * Math.sin(T * 9)) : e.show ? Math.sin(Math.PI * show) * 0.8 : 0;
+  const r = e.reloadT > 0 && !A.loader ? key([[0, 0], [0.4, 1]], Math.min(T, e.reloadDur - T)) * (0.78 + 0.22 * Math.sin(T * 9)) : e.show ? Math.sin(Math.PI * show) * 0.8 : 0;
   const M = size(facing(x, A.hop ?? 0, y, yaw));
   const free = e.kind === 'player' ? handsOf(e, A, M, t) : null;
   const work = e.kind === 'player' && !(free?.k >= 1) ? workOf(e, A, t, show) : null;
   if (work) {
-    const bones = drawBody(out, M, q, 1, { ...look, work, free });
+    const bones = drawBody(out, M, q, 1, { ...look, work, free, back: A.kick * 0.006, lie: A.lie ?? 0 });
     A.last = { q, gun: bones.gun ? relative(M, bones.gun) : null };
     for (const n of ['upperL', 'upperR', 'lowerL', 'lowerR']) A.last[n] = relative(bones.body, bones[n]);
     return bones;

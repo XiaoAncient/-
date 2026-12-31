@@ -1,11 +1,12 @@
-// 隊友看得到的動作（拿刀、揮刀、花招、用醫療用品）和瞄準時槍不亂跳：demo/fps/fmed.js、fbody.js、fmirror.js、fproto.js
+// 隊友看得到的動作（拿刀、揮刀、花招、用醫療用品、換彈）和瞄準時槍不亂跳：demo/fps/fmed.js、fbody.js、fmate.js、fmirror.js、fproto.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FpsHost } from '../demo/fps/fhost.js';
 import { Mirror } from '../demo/fps/fmirror.js';
 import { cleanBody, cleanCmd, cleanSelf, packBody, packCmd, packSelf } from '../demo/fps/fproto.js';
-import { dressPlayer, emptyCmd } from '../demo/fps/fsim.js';
-import { drawScav, newAnim } from '../demo/fps/fbody.js';
+import { canPress, dressPlayer, emptyCmd, pressTimes } from '../demo/fps/fsim.js';
+import { byOne } from '../demo/fps/fhold.js';
+import { animate, drawScav, newAnim } from '../demo/fps/fbody.js';
 import { at, drawGun, drawViewGun, Parts } from '../demo/fps/fmodel.js';
 import { drawMed, kindOf, medGeo, Medic, MED_KIND } from '../demo/fps/fmed.js';
 import { TRICKS } from '../demo/fps/ftricks.js';
@@ -313,4 +314,96 @@ test('連線：敵人槍上的配件也看得到，和房主那邊一樣', () =>
   e.weapons[0].att = null;
   run(host, [f], 20);
   assert.equal(seen().gun.att ?? null, null, '沒裝的就沒有');
+});
+
+// 隊友換一次彈，一格一格畫。each(out, bones, 做到幾成)
+const REAL = Object.keys(WEAPONS).filter((k) => !/^(zw|train)_/.test(k));
+function reloads(id, { stop = 1, press = false, n = press ? 3 : WEAPONS[id].mag, anim = {}, ...pose }, each) {
+  const e = mate({ weapons: [{ id }, null], slot: 0, reloadT: 0, ...pose });
+  const A = Object.assign(newAnim(e), anim);
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) animate(A, e, dt);
+  const dur = press ? pressTimes(id, n).all : WEAPONS[id].reload;
+  for (let t = -0.05; t < dur * stop + 0.5; t += dt) {
+    Object.assign(e, { reloadT: t >= 0 && t < dur * stop ? dur - t : 0, reloadDur: dur, reloadEmpty: !press, feedN: n, press });
+    animate(A, e, dt);
+    const out = new Parts();
+    each(out, drawScav(out, e, 1, A), t / dur);
+  }
+}
+
+test('隊友換彈：36 把都看得到拔出來、拿新的、裝回去，手接在手臂上，槍和手不會跳', () => {
+  assert.equal(REAL.length, 36);
+  const POSES = [{}, { crouching: true }, { prone: true, down: true }];
+  for (const id of REAL) for (const [i, pose] of POSES.entries()) for (const o of [{}, { stop: 0.4 }, ...(canPress(id) ? [{ press: true }] : [])]) {
+    const what = `${id} ${['站', '蹲', '趴'][i]} ${JSON.stringify(o)}`;
+    const mag = `gun.${id}.mag`;
+    let far = 0; // 彈匣離槍最遠多少
+    let load = false;
+    let old = null;
+    let last = null;
+    reloads(id, { ...pose, ...o }, (out, bones, u) => {
+      const { list } = out;
+      assert.ok(list.every(([, M]) => [...M.o, ...M.r, ...M.u, ...M.f].every(Number.isFinite)), what);
+      assert.ok(loose(bones, out) < 0.02, `${what} ${u.toFixed(2)} 手離手臂 ${loose(bones, out).toFixed(3)}`);
+      assert.ok(!list.some(([n]) => n === 'sleeve'), '自己畫面上的袖子不要畫出來');
+      assert.equal(list.filter(([n]) => n === `gun.${id}.body`).length, 1, `${what} 槍只有一把`);
+      const low = Math.min(...list.filter(([n]) => /^(hand|gun|load)/.test(n)).map(([, M]) => M.o[1]));
+      assert.ok(low > 0.005, `${what} ${u.toFixed(2)} 伸到地底下 ${low.toFixed(2)}`);
+      const m = list.find(([n]) => n === mag)?.[1];
+      far = Math.max(far, !m ? 0 : Math.hypot(...m.o.map((v, k) => v - bones.gun.o[k])));
+      load ||= list.some(([n]) => n.startsWith('load.') || n === `gun.${id}.arrow`);
+      const now = [bones.gun.o, at(bones.gun, 0, 0, 0.4), at(bones.lowerL, 0, 0, 0.225), at(bones.lowerR, 0, 0, 0.225)];
+      if (old) now.forEach((v, k) => assert.ok(Math.hypot(...v.map((x, j) => x - old[k][j])) < 0.1, `${what} ${u.toFixed(3)} ${['槍', '槍口', '左手', '右手'][k]}跳了一下`));
+      old = now;
+      last = list;
+    });
+    if (byOne(id)) assert.ok(load || o.stop, `${what} 手上有子彈`);
+    else assert.ok(far > 0.15, `${what} 彈匣只離開 ${far.toFixed(2)}`);
+    assert.ok(last.some(([n]) => n.startsWith('hand.trigger') || n.startsWith('hand.grip')), `${what} 做完回到平常拿槍的樣子`);
+  }
+});
+
+test('連線：隊友換彈看得到動作，換完、換到一半不換了都會停', () => {
+  const host = room();
+  const [a, b] = ['甲', '乙'].map((name) => new Friend(host, { name, lag: 3 }));
+  calm(host.world);
+  run(host, [a, b], 40);
+  const seen = () => b.m.w.pals.find((e) => e.id === a.sess.id);
+  const it = a.p.weapons[a.p.slot];
+  const start = () => {
+    it.mag = 1;
+    a.p.reloadT = 0;
+    run(host, [a, b], 30);
+    run(host, [a, b], 12, (f, i) => (f === a && i === 0 ? { reload: true } : {}));
+  };
+  start();
+  assert.ok(a.p.reloadT > 0, '房主那邊在換彈');
+  const A = newAnim(seen());
+  let on = 0;
+  let u = 0;
+  const watch = (n) => {
+    for (let i = 0; i < n; i++) {
+      run(host, [a, b], 1);
+      animate(A, seen(), 1 / 60);
+      if (!A.loader.act) continue;
+      on++;
+      const now = A.loader.act.reload?.u ?? 0;
+      assert.ok(now >= u - 0.05, `不會倒著播 ${u} → ${now}`);
+      u = now;
+    }
+  };
+  watch(Math.ceil(WEAPONS[it.id].reload * 60) + 60);
+  assert.ok(on > WEAPONS[it.id].reload * 60 * 0.8, `看到 ${on} 格`);
+  assert.equal(A.loader.act, null, '換完就停');
+  addItem(host.world, a.p, makeItem(host.world, it.ammoId, 30));
+  start();
+  assert.ok(a.p.reloadT > 0, '又開始換');
+  u = 0;
+  watch(20);
+  assert.ok(A.loader.act, '隊友也看到又開始換');
+  a.p.reloadT = 0;
+  u = 0;
+  watch(60);
+  assert.equal(A.loader.act, null, '不換了就停');
 });
