@@ -132,7 +132,7 @@ export class Geo {
         this.quad(...P, P.map((p) => uvOf(ax, p)), [n, n, n, n]);
       }
     }
-    if (!e) return;
+    if (!e) return this;
     // 12 條邊的斜面（角落的小三角形看不出來，不做）
     for (let ax = 0; ax < 3; ax++) {
       const [i, j] = [(ax + 1) % 3, (ax + 2) % 3];
@@ -152,6 +152,7 @@ export class Geo {
         this.quad(...P, P.map((p) => uvOf(i, p)), [ni, ni, nj, nj]);
       }
     }
+    return this;
   }
   // 放樣：一圈一圈的點（每圈一樣多點）連成圓滑的表面。cap：頭尾要不要封起來
   loft(rings, { cap = true, u = 0, closed = true, flip = false } = {}) {

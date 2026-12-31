@@ -4,7 +4,7 @@
 import { applySnapshot } from '../../src/net/client.js';
 import { movePlayer } from '../../src/sim/player.js';
 import { moveCircle } from '../../src/sim/collision.js';
-import { CROUCH, DOWNED } from '../../src/sim/combat.js';
+import { CROUCH, DOWNED, currentMelee } from '../../src/sim/combat.js';
 import { PLAYER } from '../../src/config.js';
 import { lineText } from '../../src/data/voices.js';
 import { DT, NET } from './fdata.js';
@@ -52,6 +52,7 @@ export class Mirror {
     this.mags = new Map(); // 房主說的：每把槍裡面剩幾發
     this.guess = 0; // 先開了幾槍，房主的槍聲還沒到
     this.quiet = 0;
+    this.whoosh = 0; // 先揮了幾刀，房主的揮刀聲還沒到
     this.busy = -1; // 換彈、換槍…按了之後，等房主處理完才能先開槍
     this.view = null; // 演到第幾步
     this.clock = 0;
@@ -117,12 +118,16 @@ export class Mirror {
       return;
     }
     const f = cleanSelf(msg.fm, w);
-    if (f) Object.assign(p, f);
+    const { swingT = -1, ...body } = f ?? {};
+    if (f) Object.assign(p, body);
     const same = heldUid(p) === was.held;
+    // 揮刀：自己先揮的照自己的畫面做完；自己沒揮到、房主說有在揮，就從那裡接著做
+    p.swing = same ? was.swing : null;
+    const cm = currentMelee(p);
+    if (!p.swing && cm && swingT >= 0 && this.whoosh <= 0) p.swing = { weapon: cm.inst.id, t: swingT + this.sent.length * DT, struck: true, def: cm.def };
     p.fireCd = same && this.shots.length ? was.fireCd : Math.max(0, p.fireCd - this.sent.length * DT);
     if (same && this.shots.length) p.bloom = was.bloom;
     p.reloadT = Math.max(0, p.reloadT - this.sent.length * DT);
-    if (p.swing && was.swing && p.swing.weapon === was.swing.weapon) p.swing.t = Math.max(p.swing.t, Math.min(was.swing.t, p.swing.t + 0.2)); // 揮到一半的動作不往回跳
     const { out } = w;
     w.out = [];
     for (const s of this.sent) stepBody(w, p, s.c, walkSelf);
@@ -170,9 +175,10 @@ export class Mirror {
     stepBody(w, p, c, walkSelf);
     if (p.fireCd > 0) p.fireCd -= DT;
     if (p.reloadT > 0) p.reloadT = Math.max(0, p.reloadT - DT);
-    if (p.swing) p.swing.t += DT;
+    if (p.swing && (p.swing.t += DT) >= p.swing.def.windup + p.swing.def.recover) p.swing = null;
     p.bloom = Math.max(0, p.bloom - DT * 14);
     const shoot = this.canShoot(c);
+    if (this.canSlash(c)) this.localSlash();
     stepHands(w, p, c);
     const q = this.send(packCmd({ ...c, yaw: p.angle, pitch: p.pitch, kick: p.kick, kickYaw: p.kickYaw, view: Math.max(0, r2(this.view ?? 0)) }));
     if (q === null) return;
@@ -193,6 +199,26 @@ export class Mirror {
     return p.fireBuffer > 0 || (c.fire && cw.def.auto);
   }
 
+  // 揮刀也一樣：按了自己先揮（打不打得中還是房主算）
+  canSlash(c) {
+    const p = this.w.player;
+    if (!currentMelee(p) || !readyOf(p) || p.downed || p.swing || p.fireCd > 0 || this.busy > this.ack) return false;
+    return p.fireBuffer > 0 || c.fire;
+  }
+
+  localSlash() {
+    const { w } = this;
+    const p = w.player;
+    const { inst, def } = currentMelee(p);
+    p.fireBuffer = 0;
+    p.fireCd = def.windup + def.recover;
+    p.swing = { weapon: inst.id, t: 0, struck: true, def };
+    p.using = null;
+    this.whoosh++;
+    this.quiet = 0;
+    w.out.push(tally(w, personal({ type: 'swing', id: p.id, weapon: inst.id, x: p.x, y: p.y, angle: p.angle }, p)));
+  }
+
   localShot(q) {
     const { w } = this;
     const p = w.player;
@@ -201,6 +227,7 @@ export class Mirror {
     p.fireCd = (60 / def.rpm) * (p.fireMul ?? 1);
     p.bloom = Math.min(12, p.bloom + def.recoil * (p.crouching ? CROUCH.recoil : 1));
     inst.mag--;
+    p.using = null; // 開槍會中斷治療，手上的動作也要馬上停
     this.shots.push({ q, uid: inst.uid });
     this.guess++;
     this.quiet = 0;
@@ -224,6 +251,7 @@ export class Mirror {
       if (this.guess > 0) return void this.guess--; // 自己先放過了
       if (p.gun) recoil(w, p, ev.gun);
     }
+    if (ev.type === 'swing' && ev.id === p.id && this.whoosh > 0) return void this.whoosh--; // 自己先揮過了
     if (ev.type === 'kill') {
       if (ev.id === p.id) return;
       if (w.tune.gore === 0) ev.gone = [];
@@ -271,6 +299,7 @@ export class Mirror {
       this.follow(e, jump);
     }
     if (this.guess > 0 && !this.shots.length && ++this.quiet > 45) this.guess = 0; // 房主沒有開這一槍
+    if (this.whoosh > 0 && !this.w.player.swing && ++this.quiet > 45) this.whoosh = 0;
   }
 
   // 走了多遠、倒下多久（單人的在 fsim.js 的 follow）
@@ -286,6 +315,10 @@ export class Mirror {
     e.walk += m;
     if (e.lunge !== null && (e.lunge += DT) > 1) e.lunge = null;
     if (e.reloadT > 0) e.reloadT = Math.max(0, e.reloadT - DT);
+    // 揮刀、用東西、花招：兩次收到之間自己往前做
+    if (e.swing) e.swing.t += DT;
+    if (e.using) e.using.t = Math.min(e.using.total, e.using.t + DT);
+    if (e.show) e.show.t = Math.min(e.show.len, e.show.t + DT);
   }
 
   show(s) {
@@ -303,7 +336,7 @@ export class Mirror {
       const b = s.pose.get(e.id);
       if (!b) continue;
       const first = !e.death;
-      Object.assign(e, { prone: b.prone, down: b.down, hot: e.kind === 'player' ? !b.down || b.hot : b.hot, lamp: b.lamp, crouching: b.crouching, leanOff: b.leanOff, hop: b.hop, reloadT: b.reloadT, reloadDur: b.reloadDur, reloadEmpty: b.reloadEmpty, heed: b.heed });
+      Object.assign(e, { prone: b.prone, down: b.down, hot: e.kind === 'player' ? !b.down || b.hot : b.hot, lamp: b.lamp, crouching: b.crouching, leanOff: b.leanOff, hop: b.hop, reloadT: b.reloadT, reloadDur: b.reloadDur, reloadEmpty: b.reloadEmpty, heed: b.heed, using: b.using, show: b.show });
       if (e.dead && first) {
         e.death = { ...(b.death ?? { type: 'back', yaw: e.angle, from: e.angle, side: 1, part: 'torso', gone: [] }) };
         if (w.tune.gore === 0) e.death.gone = [];

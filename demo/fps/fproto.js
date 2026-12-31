@@ -3,7 +3,7 @@
 // 原版也有的事件（撿東西、提示、爆炸…）用原版的檢查（src/net/events.js）
 import { cleanEvents } from '../../src/net/events.js';
 import { cleanName, cleanText } from '../../src/net/protocol.js';
-import { WEAPONS } from '../../src/data/items.js';
+import { MEDS, REPAIR, WEAPONS } from '../../src/data/items.js';
 import { ENEMIES } from '../../src/data/enemies.js';
 import { PITCH_MAX, emptyCmd } from './fsim.js';
 
@@ -17,6 +17,13 @@ const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload'
 const HOLD = ['sprint', 'aiming', 'fire', 'useHeld']; // 按住的
 const THROWS = ['frag', 'smoke', 'flash', 'molotov'];
 
+// 手上的花招（拿出來、按 Y 檢視）：在自己的畫面上算，送給隊友看的 { act, t 做了幾秒, len 全部幾秒 }。只是樣子，不影響勝負
+const SHOWS = ['draw', 'look'];
+const packShow = (s) => [index(SHOWS, s.act), r(s.t), r(s.len)];
+const cleanShow = (v) => (Array.isArray(v) && SHOWS[v[0]] && Number.isFinite(v[1]) && v[1] >= 0 && v[2] > 0 && v[2] < 20 ? { act: SHOWS[v[0]], t: Math.min(v[1], v[2]), len: v[2] } : null);
+// 正在用的醫療用品、修補包
+const USES = [...Object.keys(MEDS), ...Object.keys(REPAIR)];
+
 // 送出去：和平常一樣的（沒按、是 0）不送
 export function packCmd(c) {
   const out = { yaw: r5(c.yaw), pitch: r5(c.pitch), kick: r5(c.kick ?? 0), kickYaw: r5(c.kickYaw ?? 0), view: c.view };
@@ -25,6 +32,7 @@ export function packCmd(c) {
   for (const k of ['throw', 'ping']) if (c[k]) out[k] = c[k];
   if (c.slot >= 0) out.slot = c.slot;
   if (c.actions?.length) out.actions = c.actions;
+  if (c.show) out.show = packShow(c.show);
   return out;
 }
 // 收到的：ping、actions 裡面的內容由原版檢查（src/sim/player.js 的 sanitizeInput、applyAction）
@@ -45,6 +53,7 @@ export function cleanCmd(v) {
   c.kickYaw = num(i.kickYaw, -0.6, 0.6);
   c.view = num(i.view, 0, 1e9, null);
   if (i.view < 0) c.view = null;
+  c.show = cleanShow(i.show);
   return c;
 }
 // 一次來了好幾個：按一下的取聯集，方向取最新的
@@ -73,7 +82,7 @@ const index = (list, v) => Math.max(0, list.indexOf(v));
 // 一個角色：[編號, 開關, 探頭, 離地, 換彈剩幾秒, 換彈要幾秒, 多警覺]，死了再加 [倒下多久, 倒法…]
 export function packBody(e) {
   const on = [e.prone, e.down || (e.kind === 'player' && e.prone), e.hot, e.lamp, e.crouching, e.reloadEmpty];
-  const out = [e.id, on.reduce((n, v, i) => n + (v ? 1 << i : 0), 0), r(e.leanOff ?? 0), r(e.hop ?? 0), r(Math.max(0, e.reloadT ?? 0)), r(e.reloadDur ?? 1), r(e.heed ?? 0)];
+  const out = [e.id, on.reduce((n, v, i) => n + (v ? 1 << i : 0), 0), r(e.leanOff ?? 0), r(e.hop ?? 0), r(Math.max(0, e.reloadT ?? 0)), r(e.reloadDur ?? 1), r(e.heed ?? 0), e.using && USES.includes(e.using.id) ? [index(USES, e.using.id), r(e.using.t), r(e.using.total)] : 0, e.show ? packShow(e.show) : 0];
   if (e.dead) {
     const d = e.death;
     out.push(r(e.deadT ?? 0), d ? [index(DEATHS, d.type), r(d.yaw), r(d.from), d.side, index(PARTS, d.part), d.gone.map((g) => index(PARTS, g))] : null);
@@ -87,9 +96,12 @@ export function cleanBody(v) {
     id: v[0], prone: on(0), down: on(1), hot: on(2), lamp: on(3), crouching: on(4), reloadEmpty: on(5),
     leanOff: num(v[2], -1, 1), hop: num(v[3], 0, 4), reloadT: num(v[4], 0, 200), reloadDur: num(v[5], 0.1, 200, 1), heed: num(v[6], 0, 1),
   };
-  if (v.length > 7) {
-    const d = Array.isArray(v[8]) ? v[8] : [];
-    out.deadT = num(v[7], 0, 9999);
+  const u = v[7];
+  out.using = Array.isArray(u) && USES[u[0]] && u[2] > 0 ? { id: USES[u[0]], t: num(u[1], 0, 60), total: num(u[2], 0.1, 60, 1) } : null;
+  out.show = cleanShow(v[8]);
+  if (v.length > 9) {
+    const d = Array.isArray(v[10]) ? v[10] : [];
+    out.deadT = num(v[9], 0, 9999);
     out.death = {
       type: DEATHS[d[0]] ?? 'back', yaw: num(d[1], -7, 7), from: num(d[2], -7, 7), side: d[3] === -1 ? -1 : 1, part: PARTS[d[4]] ?? 'torso',
       gone: (Array.isArray(d[5]) ? d[5].slice(0, 4) : []).map((i) => PARTS[i]).filter((g) => g && g !== 'torso'),
@@ -102,12 +114,13 @@ export function cleanBody(v) {
 const MINE = [['stanceT', 0, 5], ['lean', -1, 1], ['hop', 0, 5], ['hopV', -30, 30], ['eye', 0, 3], ['eyeV', -30, 30], ['switchT', 0, 5]];
 const VAULT = ['t', 'x0', 'y0', 'x1', 'y1', 'h'];
 export function packSelf(p) {
-  return [(p.prone ? 1 : 0) | (p.lamp ? 2 : 0), ...MINE.map(([k]) => r5(p[k])), p.vault ? VAULT.map((k) => r5(p.vault[k])) : 0];
+  return [(p.prone ? 1 : 0) | (p.lamp ? 2 : 0), ...MINE.map(([k]) => r5(p[k])), p.vault ? VAULT.map((k) => r5(p.vault[k])) : 0, p.swing ? r5(p.swing.t) : -1];
 }
 export function cleanSelf(v, w) {
   if (!Array.isArray(v) || !Number.isInteger(v[0])) return null;
   const out = { prone: (v[0] & 1) !== 0, lamp: (v[0] & 2) !== 0, vault: null };
   MINE.forEach(([k, a, b], i) => (out[k] = num(v[i + 1], a, b)));
+  out.swingT = num(v[MINE.length + 2], -1, 10, -1); // 揮刀揮了幾秒（-1 沒有在揮）
   const u = v[MINE.length + 1];
   if (Array.isArray(u) && u.length === 6 && u.every(Number.isFinite)) {
     out.vault = Object.fromEntries(VAULT.map((k, i) => [k, num(u[i], 0, k[0] === 'x' ? w.map.w : k[0] === 'y' ? w.map.h : 5)]));

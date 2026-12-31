@@ -57,7 +57,7 @@ export function dirOf(yaw, pitch) {
 // 連線的時候多這幾個（fhost.js）：kick、kickYaw 後座力現在把槍口帶到哪裡、view 他的畫面演到第幾步
 export const emptyCmd = () => ({
   fwd: 0, side: 0, sprint: false, aiming: false, fire: false, firePressed: false, crouch: false, prone: false, lean: 0, jump: false, lamp: false, ping: null, use: false, useHeld: false,
-  reload: false, ammo: false, heal: false, throw: null, slot: -1, actions: [], yaw: null, pitch: null,
+  reload: false, ammo: false, heal: false, throw: null, slot: -1, actions: [], yaw: null, pitch: null, show: null,
 });
 
 // 一局。loadout：身上帶的（沒寫就是免費補給）、upgrades：安全屋的升級（生命、體力、背包格數……和原版一樣）
@@ -404,6 +404,7 @@ export function walking(w, p, f) {
 function stepPlayer(w, p, c) {
   p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
   if (Number.isFinite(c.kick)) Object.assign(p, { kick: c.kick, kickYaw: c.kickYaw ?? 0 }); // 連線：後座力在他自己的畫面上算，這裡照他的槍口
+  p.show = c.show ?? null;
   if (p.reloadT <= 0) p.press = false; // 上一次壓完了、被打斷了
   loadOrder(w, p, c);
   if (p.press && p.reloadT > 0) pressing(w, p, c);

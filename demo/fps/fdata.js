@@ -103,6 +103,13 @@ export const FREE_KIT = {
   inv: [{ id: AID.ammo, n: AID.rounds - WEAPONS[AID.gun].mag }, { id: AID.med, n: AID.meds }, { id: AID.splint, n: AID.splints }],
 };
 
+// 隊友拿刀、用醫療用品：照他自己畫面上的位置擺，那個「眼睛」放在身體的哪裡 [多高, 多前面]（從骨盆算）
+// arm：隊友的前臂比自己畫面上的粗幾倍（繃帶要纏在外面）；idle：沒事做的那隻手舉在胸前哪裡；mouth：喝東西的時候舉高、往前多少
+export const MATE = { blade: [0.56, 0.05], med: [0.52, -0.1], arm: 1.75, idle: [0.13, 0.4, 0.27], mouth: [0.27, 0.02] };
+
+// 用醫療用品、修護甲的動作（fmed.js）。slow／fast（針劑）：[槍放下去, 手舉起來, 手放下去] 各幾秒；drop：手從多低的地方上來；turns：繃帶繞幾圈
+export const MED = { slow: [0.16, 0.2, 0.16], fast: [0.07, 0.07, 0.14], drop: 0.36, turns: 5 };
+
 // 夜晚，照原版的視野規則（src/config.js 的 VISION、LIGHT）：自己的燈照多遠、多寬，瞄準的時候比較窄、比較遠
 export const NIGHT = {
   range: VISION.range, cone: VISION.coneDeg, aimRange: VISION.aimRange, aimCone: VISION.aimConeDeg,
@@ -190,6 +197,7 @@ export const QUALITY = {
 };
 
 export const GUNPLAY = {
+  aimPush: 0.9, // 瞄準的時候槍往後頂少掉幾成：頂到眼前會忽大忽小，連發看起來就是槍上下抖
   // 散佈（原版是給俯視用的，第一人稱要準很多，「瞄到頭就爆頭」才成立）
   hip: 0.55, aim: 0.2, pellet: 0.6, bloom: 0.25, move: 0.6,
   speedMul: 4, // 子彈速度（原版一秒 45～120 格，第一人稱看起來太慢）
@@ -382,10 +390,33 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 7, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 8, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順
   delayMax: 10, // 網路不穩的時候最多慢幾步
   smooth: 12, // 房主說的位置和自己走的不一樣：多快修過去
+};
+
+// 瀏覽器當房主（frtc.js、froom.js、fworker.js）：用房號在 PeerJS 的免費配對服務找到對方，找到之後兩邊的瀏覽器直接連
+export const ROOM = {
+  broker: 'wss://0.peerjs.com/peerjs', // 配對服務
+  key: 'peerjs', // 公開的，大家都用這個
+  prefix: 'mistforestfps-', // 配對服務是大家共用的：房號前面加這個，不會和別的遊戲撞
+  ice: [
+    { urls: 'stun:stun.l.google.com:19302' }, // 問自己對外的 IP 是多少
+    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }, // 直接連不上的時候幫忙轉送（公開的，內容是加密的）
+  ],
+  letters: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', // 房號用的字：沒有容易看錯的 I、L、O、0、1
+  size: 6,
+  beat: 2, // 幾秒打一次招呼
+  dead: 14, // 幾秒完全沒消息就當作斷了（原版房主也是等 15 秒）
+  dial: 20, // 幾秒連不上就放棄
+  probe: 10, // 斷線的時候花幾秒確認是不是房主關掉了
+  peers: 12, // 最多幾台電腦連著（一局最多 5 人，其他的是在看房間）
+  links: 3, // 一台電腦最多同時幾條（查詢、重置、在玩）
+  chunk: 12000, // 一次最多送幾個字，長的分開送
+  maxIn: 16384, // 房主收的一則訊息最長幾個字（和伺服器一樣）
+  maxOut: 4 << 20, // 加入的人收的
+  backlog: 1 << 20, // 塞住還沒送出去的超過這麼多就斷線
 };

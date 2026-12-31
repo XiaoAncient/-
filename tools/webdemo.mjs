@@ -1,5 +1,6 @@
 // 把第一人稱原型（demo/fps.html）整理成一個可以直接放上網頁的資料夾：不用伺服器的 API，路徑全部是相對的
-// 用法：node tools/webdemo.mjs [資料夾]（預設 dist/web-fps）
+// 用法：node tools/webdemo.mjs [資料夾] [--online]（預設 dist/web-fps）
+// --online：帶連線（其中一個人的瀏覽器當房主），放在自己的網址用的（GitHub Pages）。Claude 上的網頁不能連到外面，不帶
 // 只帶搜打撤用得到的：其他地圖、其他模式（殭屍、火車、搶劫）的程式換成空的；同事的角色、台詞、圖不會放到網頁上
 import fs from 'node:fs';
 import path from 'node:path';
@@ -112,9 +113,21 @@ export async function build(out, more) {
   return [...files.keys(), ...copy];
 }
 
+// 帶連線的網頁版
+export async function buildOnline(out) {
+  const list = await build(out, ['demo/fps/fnet.js', 'demo/fps/fworker.js']);
+  const page = path.join(out, 'index.html');
+  const html = fs.readFileSync(page, 'utf8');
+  if (!html.includes('<html lang="zh-Hant">')) throw new Error('首頁的 <html> 改過了，要回來看這裡');
+  fs.writeFileSync(page, html.replace('<html lang="zh-Hant">', '<html lang="zh-Hant" data-online="1">'));
+  fs.copyFileSync(path.join(ROOT, 'demo/fps/net.css'), path.join(out, 'demo/fps/net.css'));
+  return [...list, 'demo/fps/net.css'];
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const out = path.resolve(process.argv[2] ?? path.join(ROOT, 'dist/web-fps'));
-  const list = await build(out);
+  const [dir] = process.argv.slice(2).filter((a) => a !== '--online');
+  const out = path.resolve(dir ?? path.join(ROOT, 'dist/web-fps'));
+  const list = process.argv.includes('--online') ? await buildOnline(out) : await build(out);
   const size = list.reduce((n, f) => n + fs.statSync(path.join(out, f)).size, 0);
   console.log(`${out}：${list.length} 個檔案，${(size / 1e6).toFixed(1)} MB`);
 }

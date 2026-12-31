@@ -1,0 +1,231 @@
+// 隊友看得到的動作（拿刀、揮刀、花招、用醫療用品）和瞄準時槍不亂跳：demo/fps/fmed.js、fbody.js、fmirror.js、fproto.js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FpsHost } from '../demo/fps/fhost.js';
+import { Mirror } from '../demo/fps/fmirror.js';
+import { cleanBody, cleanCmd, cleanSelf, packBody, packCmd, packSelf } from '../demo/fps/fproto.js';
+import { dressPlayer, emptyCmd } from '../demo/fps/fsim.js';
+import { drawScav, newAnim } from '../demo/fps/fbody.js';
+import { at, drawViewGun, Parts } from '../demo/fps/fmodel.js';
+import { drawMed, kindOf, medGeo, Medic, MED_KIND } from '../demo/fps/fmed.js';
+import { TRICKS } from '../demo/fps/ftricks.js';
+import { DRAW, NET, TUNE } from '../demo/fps/fdata.js';
+import { applyMapChanges, createMirror } from '../src/net/client.js';
+import { GAME_VERSION } from '../src/config.js';
+import { MEDS, MELEE, REPAIR } from '../src/data/items.js';
+import { addItem, makeItem } from '../src/sim/inventory.js';
+
+const CODE = '123456';
+const hello = (o = {}) => JSON.stringify({ t: 'hello', v: GAME_VERSION, fv: NET.ver, code: CODE, name: '甲', ...o });
+// 兩邊之間的網路：單程慢 lag 步
+class Friend {
+  constructor(host, { lag = 0, name = '甲', ...o } = {}) {
+    Object.assign(this, { host, lag, down: [], up: [], out: [], q: 0, sn: 0, log: [] });
+    this.sess = host.connect((t) => this.down.push([host.ticks + lag, t]), () => (this.closed = true));
+    host.message(this.sess, hello({ name, ...o }));
+  }
+  get p() {
+    return this.host.world.byId.get(this.sess.id);
+  }
+  // 收信、走一步、送出去
+  step(cmd = {}) {
+    const { host } = this;
+    while (this.down.length && this.down[0][0] <= host.ticks) {
+      const msg = JSON.parse(this.down.shift()[1]);
+      this.log.push(msg);
+      if (msg.t === 'w') {
+        const w = createMirror(msg.seed, msg.id, msg.mapId);
+        w.coop = msg.coop === true;
+        applyMapChanges(w, msg.map, 1 << 16);
+        this.m = new Mirror(w, msg.seed, { ...TUNE }, (c) => {
+          this.up.push([host.ticks + this.lag, JSON.stringify({ t: 'in', i: c, q: this.q, a: this.sn })]);
+          return this.q++;
+        });
+      } else if (msg.t === 's') {
+        this.sn = msg.sn;
+        this.m.receive(msg);
+      }
+    }
+    if (this.m) {
+      this.m.step({ ...emptyCmd(), yaw: this.yaw ?? 0, pitch: this.pitch ?? 0, ...cmd });
+      this.out.push(...this.m.w.out.splice(0));
+    }
+    while (this.up.length && this.up[0][0] <= host.ticks) host.message(this.sess, this.up.shift()[1]);
+  }
+}
+const room = (seed = 5) => new FpsHost({ seed, code: CODE });
+function run(host, friends, n, cmd = () => ({})) {
+  for (let i = 0; i < n; i++) {
+    host.tick();
+    for (const f of friends) f.step(cmd(f, i) ?? {});
+  }
+}
+// 把敵人都請走，只留一個站著不動的
+function calm(w, keep = 0) {
+  const npc = w.entities.filter((e) => e.kind === 'npc');
+  for (const e of npc.slice(keep)) {
+    w.entities.splice(w.entities.indexOf(e), 1);
+    w.byId.delete(e.id);
+  }
+  w.enemies = npc.slice(0, keep);
+  w.count = -1;
+  for (const e of w.enemies) Object.assign(e, { frozen: true, armor: null, helmet: null });
+  return w.enemies;
+}
+
+const USES = [...Object.keys(MEDS), ...Object.keys(REPAIR)].filter((id) => kindOf(id));
+const BLADES = Object.keys(TRICKS).filter((id) => MELEE[id]);
+const mate = (o) => {
+  const e = { id: 7, kind: 'player', name: '乙', weapons: [null, null], melee: { id: 'melee_knife' }, slot: 2, inv: [], radius: 0.3, hp: 100, maxHp: 100, color: 1, x: 5, y: 5, px: 5, py: 5, angle: 0.4, pangle: 0.4, dead: false, armor: null, helmet: null, reloadT: 0 };
+  dressPlayer(e);
+  return Object.assign(e, { hot: true }, o);
+};
+// 每一隻手都要接在前臂的末端上：回傳離最遠的一隻手差多少
+const loose = (bones, parts) => {
+  const ends = [bones.lowerL, bones.lowerR].map((L) => at(L, 0, 0, 0.225));
+  const palms = parts.list.filter(([n]) => n === 'hand.palm').map(([, M]) => M.o);
+  return Math.max(0, ...palms.map((p) => Math.min(...ends.map((e) => Math.hypot(...e.map((v, i) => v - p[i]))))));
+};
+
+test('隊友拿刀：每一種近戰手上都有刀，拿著、揮、拿出來、檢視，手都接在手臂上', () => {
+  assert.ok(BLADES.length >= 16, `${BLADES.length} 種`);
+  for (const id of BLADES) {
+    const { windup, recover } = MELEE[id];
+    const cases = [{}, ...[0.1, 0.4, 0.7, 0.95].map((k) => ({ swing: { weapon: id, t: k * (windup + recover) } })), ...['draw', 'look'].flatMap((act) => [0.05, 0.25, 0.5, 0.75, 0.95].map((k) => ({ show: { act, t: k * 2, len: 2 } })))];
+    for (const c of cases) {
+      const e = mate({ melee: { id }, ...c });
+      const out = new Parts();
+      const bones = drawScav(out, e, 1);
+      const what = `${id} ${JSON.stringify(c)}`;
+      assert.ok(out.list.some(([n]) => n.startsWith(`melee.${id}`)), `${what} 手上有刀`);
+      assert.ok(out.list.every(([, M]) => [...M.o, ...M.r, ...M.u, ...M.f].every(Number.isFinite)), what);
+      assert.ok(!out.list.some(([n]) => n === 'sleeve'), '自己畫面上的袖子不要畫到隊友身上');
+      assert.ok(loose(bones, out) < 0.03, `${what} 手離手臂 ${loose(bones, out).toFixed(3)}`);
+    }
+  }
+});
+
+test('隊友拿刀：揮的時候刀真的有動，倒下的時候刀掉在旁邊', () => {
+  for (const id of BLADES) {
+    const { windup, recover } = MELEE[id];
+    const spots = [0, 0.3, 0.6, 1].map((k) => {
+      const out = new Parts();
+      drawScav(out, mate({ melee: { id }, swing: { weapon: id, t: k * (windup + recover) * 0.99 } }), 1);
+      return out.list.find(([n]) => n.startsWith(`melee.${id}`))[1].o;
+    });
+    assert.ok(Math.max(...spots.map((p) => Math.hypot(...p.map((v, i) => v - spots[0][i])))) > 0.08, id);
+  }
+  const out = new Parts();
+  drawScav(out, mate({ dead: true, deadT: 3, death: { type: 'back', yaw: 0, from: 0, side: 1, part: 'torso', gone: [] } }), 1);
+  assert.ok(out.list.find(([n]) => n === 'melee.melee_knife')[1].o[1] < 0.15, '刀在地上');
+});
+
+test('醫療用品：每一種都有動作和零件，自己和隊友身上都畫得出來，做完再把槍拿起來', () => {
+  const geo = medGeo();
+  assert.equal(Object.keys({ ...MEDS, ...REPAIR }).filter((id) => !kindOf(id)).join(), '', '沒有漏掉的');
+  assert.ok(Object.keys(MED_KIND).every((id) => MEDS[id] || REPAIR[id]), '沒有多的');
+  for (const id of USES) {
+    for (let b = 0; b <= 1; b += 0.05) {
+      const out = new Parts();
+      const { wrist } = drawMed(out, { id, b, k: 1 });
+      assert.ok(wrist.L || wrist.R, `${id} ${b}`);
+      for (const [n, M] of out.list) {
+        assert.ok([...M.o, ...M.r].every(Number.isFinite), `${id} ${n}`);
+        if (n.startsWith('med.')) assert.ok(geo[n.slice(4)], `${id} 沒有零件 ${n}`);
+      }
+      const e = mate({ using: { id, t: b * 2, total: 2 } });
+      const A = newAnim(e);
+      A.cure = { stow: 1, heal: { id, b, k: 1 } };
+      const body = new Parts();
+      const bones = drawScav(body, e, 1, A);
+      assert.ok(body.list.some(([n]) => n.startsWith('med.')) || b < 0.2 || b > 0.8, `${id} ${b.toFixed(2)} 隊友手上有東西`);
+      assert.ok(loose(bones, body) < 0.03, `${id} ${b.toFixed(2)} 手離手臂 ${loose(bones, body).toFixed(3)}`);
+    }
+  }
+  const m = new Medic();
+  const using = { uid: 3, id: 'med_bandage', t: 0, total: 2 };
+  let first = -1;
+  for (let i = 0; i < 120; i++) {
+    const { stow, heal } = m.step({ ...using, t: i / 60 }, 1 / 60);
+    if (heal && first < 0) first = (assert.equal(stow, 1, '槍先放下去'), i);
+  }
+  assert.ok(first > 0 && first < 30, `${first}`);
+  let left = 0;
+  for (; left < 120 && m.stow > 0; left++) m.step(null, 1 / 60);
+  assert.ok(left > 5 && left < 40, `做完 ${left} 步後槍拿起來`);
+});
+
+test('連線：自己揮刀馬上看得到，隊友也看得到，聲音只有一次', () => {
+  const host = new FpsHost({ seed: 5, code: CODE });
+  const a = new Friend(host, { name: '甲', lag: 5 });
+  const b = new Friend(host, { name: '乙', lag: 4 });
+  calm(host.world);
+  run(host, [a, b], 40);
+  run(host, [a, b], 60, (f, i) => (f === a && i === 0 ? { slot: 2 } : {}));
+  assert.ok(a.p.slot === 2 && a.p.melee, '拿著刀');
+  a.out.length = b.out.length = 0;
+  const { windup, recover } = MELEE[a.p.melee.id];
+  let mine = 0;
+  let his = 0;
+  run(host, [a, b], 90, (f, i) => {
+    if (f === a && i > 0 && a.m.w.player.swing?.def) mine++;
+    if (f === b && b.m.w.pals.find((e) => e.id === a.sess.id)?.swing) his++;
+    return f === a && i === 0 ? { fire: true, firePressed: true } : {};
+  });
+  const n = (windup + recover) * 60;
+  assert.ok(Math.abs(mine - n) <= 3, `自己看到 ${mine} 步，應該 ${n.toFixed(0)}`);
+  assert.ok(his > n * 0.6, `隊友看到 ${his} 步`);
+  for (const f of [a, b]) assert.equal(f.out.filter((e) => e.type === 'swing').length, 1);
+});
+
+test('連線：轉刀、檢視和用醫療用品，隊友都看得到；做完就沒有了', () => {
+  const host = new FpsHost({ seed: 5, code: CODE });
+  const a = new Friend(host, { name: '甲', lag: 3 });
+  const b = new Friend(host, { name: '乙', lag: 3 });
+  calm(host.world);
+  run(host, [a, b], 40);
+  const seen = () => b.m.w.pals.find((e) => e.id === a.sess.id);
+  run(host, [a, b], 40, (f, i) => (f === a ? { show: { act: 'look', t: i / 60, len: 2 } } : {}));
+  assert.equal(seen().show.act, 'look');
+  assert.ok(seen().show.t > 0.2 && seen().show.len === 2);
+  run(host, [a, b], 30);
+  assert.equal(seen().show, null);
+  const it = makeItem(host.world, 'med_bandage', 2);
+  addItem(host.world, a.p, it);
+  a.p.hp = 40;
+  run(host, [a, b], 20);
+  run(host, [a, b], 60, (f, i) => (f === a && i === 0 ? { heal: true } : {}));
+  assert.ok(a.p.using, '房主那邊在用');
+  assert.equal(seen().using.id, a.p.using.id);
+  assert.ok(seen().using.t > 0.3);
+  run(host, [a, b], 200);
+  assert.equal(seen().using, null);
+});
+
+test('連線：亂送的動作不會壞掉', () => {
+  const show = (v) => cleanCmd({ show: v }).show;
+  for (const v of [undefined, 1, 'x', {}, [], [9, 1, 2], [0, -1, 2], [0, NaN, 2], [0, 1, 0], [0, 1, 999], [0, '1', 2], ['draw', 1, 2]]) assert.equal(show(v), null, JSON.stringify(v));
+  assert.deepEqual(cleanCmd(JSON.parse(JSON.stringify(packCmd({ ...emptyCmd(), show: { act: 'draw', t: 0.5, len: 1.5 } })))).show, { act: 'draw', t: 0.5, len: 1.5 });
+  const body = packBody(mate({ using: { uid: 1, id: 'med_bandage', t: 1, total: 2 }, show: { act: 'look', t: 1, len: 2 } }));
+  const back = cleanBody(JSON.parse(JSON.stringify(body)));
+  assert.deepEqual([back.using, back.show], [{ id: 'med_bandage', t: 1, total: 2 }, { act: 'look', t: 1, len: 2 }]);
+  for (const v of [1, 'x', [], [999, 1, 2], [0, 1, 0], [0, 1, 'x']]) assert.equal(cleanBody([...body.slice(0, 7), v, v]).using, null, JSON.stringify(v));
+  const w = { map: { w: 100, h: 100 } };
+  const me = packSelf(mate({ stanceT: 0, lean: 0, hop: 0, hopV: 0, eye: 1.6, eyeV: 0, switchT: 0, swing: { t: 0.2 } }));
+  assert.equal(cleanSelf(me, w).swingT, 0.2);
+  assert.equal(cleanSelf([...me.slice(0, -1), 'x'], w).swingT, -1);
+});
+
+test('瞄準射擊：每一把槍開槍時，槍身在畫面上最多動一點點', () => {
+  const calmView = { kick: 0, kickYaw: 0, strafe: 0, breath: 0, bob: 0, move: 0, run: 0, lower: 0, lean: 0, raise: null, sway: [0, 0], att: {}, slide: 0, loaded: true, reload: null, feed: null, cycle: null };
+  for (const id of Object.keys(DRAW.guns)) {
+    const [still, hit] = [0, 0.06].map((push) => {
+      const out = new Parts();
+      drawViewGun(out, id, { ...calmView, aim: 1, push });
+      return out.list[0][1].o;
+    });
+    const back = Math.abs(hit[2] - still[2]);
+    assert.ok(back > 0.001 && back < 0.01, `${id} 往眼睛撞 ${(back * 100).toFixed(1)} 公分`);
+    assert.ok(Math.abs(hit[1] - still[1]) < 0.003, `${id} 上下 ${hit[1] - still[1]}`);
+  }
+});

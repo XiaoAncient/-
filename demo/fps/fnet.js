@@ -1,13 +1,16 @@
 // 第一人稱版的連線：出發面板裡的「和朋友一起玩」、連到伺服器、組隊房間、回到隊伍。
-// 只有從自己電腦的伺服器（第一人稱.bat、tools/serve.mjs）開的時候才會載入；網頁版、單一檔案沒有連線。
+// 兩種：從自己電腦的伺服器（第一人稱.bat、tools/serve.mjs）開的，用 IP 連到伺服器（Online）；
+// 放在網路上的網頁版（webdemo.mjs --online）用房號，其中一個人的瀏覽器當房主（RoomOnline、froom.js）。Claude 上的網頁、單一檔案沒有連線。
 // 連線的規則、伺服器清單、房號、重置時間和原版一樣（src/net/client.js、src/main.js），加入之後的世界見 fmirror.js
-import { NetClient, applyMapChanges, createMirror, queryServer, resetRoom } from '../../src/net/client.js';
+import { NetClient, applyMapChanges, cleanRooms, createMirror, queryServer, resetRoom } from '../../src/net/client.js';
 import { JOIN_MIN_LEFT, cleanCode, cleanName, ipLabel } from '../../src/net/protocol.js';
 import { GAME_VERSION } from '../../src/config.js';
 import { MAPS } from '../../src/data/maps.js';
 import { NET, PLACES } from './fdata.js';
 import { Mirror } from './fmirror.js';
 import { Pals } from './fpals.js';
+import { Caller, cleanRoomCode } from './frtc.js';
+import { INNER, Room, makeInvite } from './froom.js';
 
 export { chaseCam } from './fpals.js';
 
@@ -18,20 +21,48 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 
 export class FpsClient extends NetClient {
   // room：哪一張地圖
-  constructor({ tune, port = NET.port, room = PLACES[0], ...opt }) {
+  // link：不用 WebSocket，自己給一條用起來一樣的連線（瀏覽器當房主的時候）；probe：斷了的時候問房主還在不在
+  constructor({ tune, port = NET.port, room = PLACES[0], link = null, probe = null, ...opt }) {
     super({ ...opt, port, room });
+    this.link = link;
+    this.probe = probe;
     this.tune = tune;
     this.mirror = null;
   }
 
   connect() {
-    super.connect();
+    if (this.link) this.wire(this.link());
+    else super.connect();
     const { ws } = this;
     if (!ws) return;
     ws.onopen = () => ws.send(JSON.stringify({
       t: 'hello', v: GAME_VERSION, fv: NET.ver, code: this.code, name: this.name, loadout: this.loadout, upgrades: this.upgrades, room: this.room,
       ...(this.squad ? { squad: true } : {}), ...(this.hostKey ? { hostKey: this.hostKey } : {}), ...(this.rejoin ? { rejoin: this.rejoin } : {}),
     }));
+  }
+
+  // 和 NetClient.connect 一樣，只是連線是別人給的
+  wire(ws) {
+    this.ws = ws;
+    this.ping = setInterval(() => {
+      if (ws.readyState === 1 && (this.world || this.lobby)) ws.send(JSON.stringify({ t: 'p', a: this.sn }));
+    }, 1000);
+    ws.onmessage = (m) => {
+      let msg = null;
+      try {
+        msg = JSON.parse(m.data);
+        if (msg && typeof msg === 'object') this.handle(msg);
+      } catch (err) {
+        console.error('連線資料有問題，已忽略', err);
+      }
+    };
+    ws.onclose = async () => {
+      if (!this.world || this.ended) return this.finish('failed');
+      // 玩到一半斷了：房主不見了算撤離，自己的網路斷了算失蹤（和原版一樣，不能拔網路線保住裝備）
+      this.onDrop?.();
+      const why = await this.probe?.();
+      this.finish(why === 'gone' ? 'host' : 'lost');
+    };
   }
 
   handle(msg) {
@@ -144,12 +175,8 @@ export class Online {
     });
     this.name = name;
     this.list = el('div', 'servers');
-    const [ipRow, ip] = field('netip', '朋友的 IP', { maxLength: 253, placeholder: '192.168.1.23' });
-    const [codeRow, code] = field('netcode', '房號', { maxLength: 10, placeholder: '6 位數字', inputMode: 'numeric' });
-    this.ip = ip;
-    this.code = code;
     const addRow = el('form', 'add');
-    addRow.append(ipRow, codeRow, Object.assign(button('加入清單', () => {}, 'small'), { type: 'submit' }));
+    addRow.append(...this.form(field));
     addRow.addEventListener('submit', (e) => {
       e.preventDefault();
       this.add();
@@ -163,10 +190,53 @@ export class Online {
     this.rest.append(nameRow, this.list, addRow, this.mine);
     this.box.append(
       el('h3', '', '和朋友一起玩'),
-      el('p', '', '最多 5 個人，大家都是隊友，只打電腦敵人，打不到自己人。連線中遊戲不會暫停。'),
+      el('p', '', this.intro()),
       this.rest, this.room, this.msg,
     );
     this.box.hidden = false;
+    // 清單每秒會重畫：滑鼠按著的時候先不畫，不然按到一半按鈕換掉了，這一下就沒有用
+    this.box.addEventListener('pointerdown', () => (this.held = true));
+    for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => this.held && setTimeout(() => {
+      this.held = false;
+      this.render();
+    }));
+  }
+
+  // ---------- 用 IP 連、用房號連不一樣的地方（RoomOnline 會換掉） ----------
+  intro() {
+    return '最多 5 個人，大家都是隊友，只打電腦敵人，打不到自己人。連線中遊戲不會暫停。';
+  }
+  form(field) {
+    const [ipRow, ip] = field('netip', '朋友的 IP', { maxLength: 253, placeholder: '192.168.1.23' });
+    const [codeRow, code] = field('netcode', '房號', { maxLength: 10, placeholder: '6 位數字', inputMode: 'numeric' });
+    this.ip = ip;
+    this.code = code;
+    return [ipRow, codeRow, Object.assign(button('加入清單', () => {}, 'small'), { type: 'submit' })];
+  }
+  title(s, st) {
+    return s.own ? '這台電腦的伺服器' : `${st?.name ? `${st.name}　` : ''}${ipLabel(s.host)}　房號 ${s.code}`;
+  }
+  forget(s) {
+    this.set.servers = this.set.servers.filter((q) => q.host !== s.host || q.code !== s.code);
+    this.save();
+  }
+  query(s) {
+    return queryServer(s.host, NET.port, s.code);
+  }
+  reset(s, room) {
+    return resetRoom(s.host, NET.port, s.code, room);
+  }
+  wiring(s) {
+    return { host: s.host, code: s.code, hostKey: s.own ? this.hosting?.hostKey : undefined };
+  }
+  failText() {
+    return '連不上：請確認 IP、房號、對方有沒有開伺服器，以及防火牆';
+  }
+  hostNote(s) {
+    return s.own && this.hosting ? `房號 ${this.hosting.code}　IP ${this.hosting.ips.join(' 或 ')}` : '';
+  }
+  mineKey() {
+    return this.hosting;
   }
 
   say(text, bad = false) {
@@ -196,13 +266,17 @@ export class Online {
     this.render();
     clearInterval(this.timer);
     this.timer = setInterval(() => (this.asked = (this.asked + 1) % 10) ? this.render() : this.refresh(), 1000);
+    await this.check();
+    this.refresh();
+  }
+  // 這台電腦的伺服器開著嗎
+  async check() {
     try {
       const info = await api('/api/fps/host');
       this.hosting = info.running ? info : null;
     } catch {
       this.hosting = null;
     }
-    this.refresh();
   }
   // 面板關掉：還沒進去的取消
   close() {
@@ -215,7 +289,7 @@ export class Online {
     this.render();
     for (const s of this.servers()) {
       const k = `${s.host}|${s.code}`;
-      queryServer(s.host, NET.port, s.code).then((r) => {
+      this.query(s).then((r) => {
         this.status.set(k, { ...r, at: Date.now() });
         this.render();
       });
@@ -223,9 +297,10 @@ export class Online {
   }
 
   render() {
+    if (this.held) return;
     const busy = Boolean(this.c);
     const place = this.game.place();
-    const say = [place, this.lobby ? JSON.stringify(this.lobby) : '', busy, JSON.stringify(this.hosting), this.ticket?.key, ...this.servers().map((s) => `${s.host}|${s.code}|${JSON.stringify(statusOf(this.status.get(`${s.host}|${s.code}`)))}`)].join('\n');
+    const say = [place, this.lobby ? JSON.stringify(this.lobby) : '', busy, JSON.stringify(this.mineKey()), this.ticket?.key, ...this.servers().map((s) => `${s.host}|${s.code}|${JSON.stringify(statusOf(this.status.get(`${s.host}|${s.code}`)))}`)].join('\n');
     if (say === this.shown) return;
     this.shown = say;
     this.rest.hidden = Boolean(this.lobby);
@@ -237,36 +312,38 @@ export class Online {
       const now = statusOf(st, Date.now(), place);
       const raid = st?.rooms?.find((r) => r.id === place)?.raid;
       const row = el('div', 'server');
-      const head = el('div', 'head', s.own ? '這台電腦的伺服器' : `${st?.name ? `${st.name}　` : ''}${ipLabel(s.host)}　房號 ${s.code}`);
+      const head = el('div', 'head', this.title(s, st));
       const btns = el('div', 'btns');
-      if (this.ticket && this.ticket.host === s.host && this.ticket.room === place && this.ticket.raid === raid && now.left >= JOIN_MIN_LEFT) btns.append(on(button('回到隊伍', () => this.join(s, { back: true }), 'go'), true));
+      if (this.ticket && this.ticket.host === s.host && this.ticket.code === s.code && this.ticket.room === place && this.ticket.raid === raid && now.left >= JOIN_MIN_LEFT) btns.append(on(button('回到隊伍', () => this.join(s, { back: true }), 'go'), true));
       btns.append(
         on(button('直接進去', () => this.join(s), 'go'), now.open),
         on(button('組隊一起進去', () => this.join(s, { squad: true })), now.squad),
         on(button('重置時間', async () => {
           this.say('重置中…');
-          const r = await resetRoom(s.host, NET.port, s.code, place);
+          const r = await this.reset(s, place);
           this.say(r.text || (r.ok ? '重新開始了' : '沒有成功'), !r.ok);
           this.refresh();
         }, 'small'), now.squad),
       );
       if (!s.own) btns.append(on(button('刪除', () => {
-        this.set.servers = this.set.servers.filter((q) => q.host !== s.host || q.code !== s.code);
-        this.save();
+        this.forget(s);
         this.render();
       }, 'small'), true));
       row.append(head, el('div', 'state', now.text), btns);
       return row;
     }));
+    this.mine.replaceChildren(...this.mineParts(on));
+  }
+  mineParts(on) {
     const h = this.hosting;
-    this.mine.replaceChildren(...(h ? [
+    return h ? [
       el('p', '', `伺服器開著。叫朋友輸入　房號 ${h.code}　IP ${h.ips.map(ipLabel).join(' 或 ') || '（找不到這台電腦的區網 IP）'}${h.locked ? '\n有人一直猜房號，已經不讓新的人加入：請停止再重開' : ''}`),
       button('複製給朋友', async (e) => {
         const text = `霧嵐林場第一人稱　IP ${h.ips.join(' 或 ')}　房號 ${h.code}`;
         await navigator.clipboard.writeText(text).then(() => (e.target.textContent = '複製好了'), () => this.say(text));
       }, 'small'),
       on(button('停止伺服器', () => this.host(false), 'small'), true),
-    ] : [on(button('在這台電腦開伺服器', () => this.host(true), 'small'), true)]));
+    ] : [on(button('在這台電腦開伺服器', () => this.host(true), 'small'), true)];
   }
 
   async host(on) {
@@ -286,17 +363,18 @@ export class Online {
   // squad：先進組隊房間，大家一起出生在同一個地方；back：死掉之後帶著回隊證回到隊友旁邊
   join(s, { squad = false, back = false } = {}) {
     if (this.c) return;
-    const key = back && this.ticket?.host === s.host ? this.ticket.key : null;
+    const key = back && this.ticket?.host === s.host && this.ticket.code === s.code ? this.ticket.key : null;
     if (back && !key) return this.say('回不了隊伍：這一局的隊伍已經不在了', true);
     const { loadout, upgrades } = this.game.gear();
     const room = this.game.place();
-    const c = new FpsClient({ tune: this.game.tune, room, host: s.host, code: s.code, name: this.set.name || '玩家', loadout, upgrades, hostKey: s.own ? this.hosting?.hostKey : undefined, squad, rejoin: key });
+    const c = new FpsClient({ tune: this.game.tune, room, name: this.set.name || '玩家', loadout, upgrades, ...this.wiring(s), squad, rejoin: key });
     this.c = c;
     this.say('連線中…');
     this.render();
     c.onReject = (text) => {
       if (key && text.startsWith('回不了隊伍')) this.ticket = null;
     };
+    c.onDrop = () => this.game.dropped?.();
     c.onLobby = (l) => {
       if (this.c !== c) return;
       if (!this.lobby) this.say('');
@@ -308,8 +386,8 @@ export class Online {
       this.lobby = null;
       this.say('');
       clearInterval(this.timer);
-      if (w.rejoinKey) this.ticket = { host: s.host, room, raid: w.raidNo, key: w.rejoinKey };
-      w.hostNote = s.own && this.hosting ? `房號 ${this.hosting.code}　IP ${this.hosting.ips.join(' 或 ')}` : '';
+      if (w.rejoinKey) this.ticket = { host: s.host, code: s.code, room, raid: w.raidNo, key: w.rejoinKey };
+      w.hostNote = this.hostNote(s);
       this.game.enter(c, { back: Boolean(key) });
     };
     c.onEnd = ({ reason, rejected, insBack }) => {
@@ -317,7 +395,7 @@ export class Online {
       this.c = null;
       this.lobby = null;
       if (c.world) return this.game.ended(c, { reason, insBack, res: c.endRes ?? null });
-      this.say(rejected || (reason === 'failed' ? '連不上：請確認 IP、房號、對方有沒有開伺服器，以及防火牆' : '連線中斷'), true);
+      this.say(rejected || (reason === 'failed' ? this.failText(s) : '連線中斷'), true);
       this.refresh();
     };
     c.connect();
@@ -350,8 +428,166 @@ export class Online {
   }
 }
 
+// ---------- 瀏覽器當房主 ----------
+
+// 問一句就關掉（查詢、重置時間）
+function ask(link, msg, timeout = 25000) {
+  return new Promise((resolve) => {
+    const finish = (v) => {
+      clearTimeout(timer);
+      resolve(v);
+      link.close();
+    };
+    const timer = setTimeout(() => finish(null), timeout);
+    link.onopen = () => link.send(JSON.stringify({ v: GAME_VERSION, code: INNER, ...msg }));
+    link.onclose = () => finish(null);
+    link.onmessage = (m) => {
+      try {
+        finish(JSON.parse(m.data));
+      } catch {
+        finish(null);
+      }
+    };
+  });
+}
+const WHY = {
+  none: '找不到這個房間：請確認房號，還有房主的網頁有沒有開著',
+  far: '找到房主了，但是兩邊的網路連不起來。換一個網路（例如手機分享的）再試試',
+  down: '連不到配對服務：請確認網路，或過一下再試',
+};
+
+export class RoomOnline extends Online {
+  constructor(box, game, opt = {}) {
+    super(box, game);
+    this.opt = opt;
+    this.callers = new Map(); // 房號 → Caller
+    // 朋友傳的邀請連結
+    this.invite = cleanRoomCode(new URLSearchParams(location.hash.slice(1)).get('room') ?? '');
+    if (this.invite) this.addRoom(this.invite);
+    addEventListener('hashchange', () => {
+      const code = cleanRoomCode(new URLSearchParams(location.hash.slice(1)).get('room') ?? '');
+      if (code) this.addRoom(code);
+      this.refresh();
+    });
+    addEventListener('pagehide', () => this.own?.stop(true));
+    addEventListener('beforeunload', (e) => this.own?.friends && e.preventDefault()); // 還有朋友在：先問一聲
+  }
+
+  build() {
+    this.rooms = [];
+    super.build();
+    this.list.before(this.mine); // 房號、邀請連結放上面，才看得到
+  }
+  intro() {
+    return '最多 5 個人，大家都是隊友，只打電腦敵人，打不到自己人。連線中遊戲不會暫停。\n一個人開房間，把房號或邀請連結傳給朋友。';
+  }
+  form(field) {
+    const [codeRow, code] = field('netcode', '朋友的房號', { maxLength: 12, placeholder: '6 個字，例如 K7M2QP' });
+    this.code = code;
+    return [codeRow, Object.assign(button('加入清單', () => {}, 'small'), { type: 'submit' })];
+  }
+  add() {
+    const code = cleanRoomCode(this.code.value);
+    if (!code) return this.say('房號是 6 個英文字母和數字', true);
+    this.code.value = '';
+    this.say('');
+    this.addRoom(code);
+    this.refresh();
+  }
+  addRoom(code) {
+    if (code !== this.own?.code && !this.rooms.includes(code)) this.rooms = [...this.rooms, code].slice(-MAX_SERVERS);
+  }
+
+  get own() {
+    return this.hosting;
+  }
+  servers() {
+    const { own } = this;
+    return [...(own ? [{ host: 'room', code: own.code, own: true }] : []), ...this.rooms.filter((c) => c !== own?.code).map((code) => ({ host: 'room', code }))];
+  }
+  title(s, st) {
+    return s.own ? '你開的房間' : `${st?.name ? `${st.name}　` : ''}房號 ${s.code}`;
+  }
+  forget(s) {
+    this.rooms = this.rooms.filter((c) => c !== s.code);
+    this.callers.get(s.code)?.stop();
+    this.callers.delete(s.code);
+  }
+  caller(code) {
+    return this.callers.get(code) ?? this.callers.set(code, new Caller(code, this.opt)).get(code);
+  }
+  link(s) {
+    return s.own ? this.own.open() : this.caller(s.code).open();
+  }
+  async query(s) {
+    const r = await ask(this.link(s), { t: 'info' });
+    if (r?.t === 'i' && Array.isArray(r.rooms)) return { name: cleanName(r.name), rooms: cleanRooms(r.rooms) };
+    if (r?.t === 'x') return { error: String(r.text).slice(0, 60) };
+    return { error: WHY[this.callers.get(s.code)?.why] ?? '房間沒有回應' };
+  }
+  async reset(s, room) {
+    const r = await ask(this.link(s), { t: 'reset', room });
+    return { ok: r?.ok === true, text: typeof r?.text === 'string' ? r.text.slice(0, 60) : '房間沒有回應' };
+  }
+  wiring(s) {
+    return { host: 'room', code: INNER, link: () => this.link(s), probe: s.own ? async () => 'gone' : () => this.caller(s.code).probe() };
+  }
+  failText(s) {
+    return WHY[this.callers.get(s.code)?.why] ?? '連線中斷';
+  }
+  async check() {} // 沒有自己電腦的伺服器可以問
+
+  hostNote() {
+    return this.own ? `你是房主，房號 ${this.own.code}。關掉這個網頁，大家的這一局就結束了。` : '';
+  }
+  mineParts(on) {
+    const { own } = this;
+    if (!own) return [on(button(this.opening ? '開房間中…' : '開房間', () => this.host(true)), !this.opening)];
+    return [
+      el('p', '', `房間開著，房號 ${own.code}${own.friends ? `　有 ${own.friends} 個朋友連著` : ''}\n這個網頁要一直開著：關掉或重新整理，房間就沒了，大家算撤離成功。${own.online ? '' : '\n和配對服務斷線了，正在重連：已經進來的沒關係，新的朋友要等一下。'}`),
+      button('複製邀請連結', async (e) => {
+        const text = makeInvite(own.code);
+        await navigator.clipboard.writeText(text).then(() => (e.target.textContent = '複製好了'), () => this.say(text));
+      }),
+      button('關掉房間', () => this.host(false), 'small'),
+    ];
+  }
+  mineKey() {
+    const { own } = this;
+    return own ? [own.code, own.friends, own.online] : Boolean(this.opening);
+  }
+
+  async host(on) {
+    if (!on) {
+      this.own?.stop();
+      this.hosting = null;
+      this.say('房間關掉了');
+      return this.refresh();
+    }
+    if (this.own || this.opening) return;
+    this.opening = true;
+    this.say('');
+    this.render();
+    const room = new Room({ name: `${this.set.name || '朋友'}的房間`.slice(0, 12), ...this.opt });
+    try {
+      await room.start();
+      this.hosting = room;
+      room.onChange = () => this.box.offsetParent && this.render();
+      room.onStop = () => {
+        this.hosting = null;
+        this.say('房間出了問題，已經關掉。請再開一次', true);
+        this.refresh();
+      };
+    } catch (why) {
+      this.say(why === 'down' ? WHY.down : '房間開不起來：請用最新版的 Chrome 或 Edge', true);
+    }
+    this.opening = false;
+    this.refresh();
+  }
+}
+
 // 主程式載入這個檔案之後叫這個
 export function setup(box, game) {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('./net.css', import.meta.url).href }));
-  return new Online(box, game);
+  return game.rooms ? new RoomOnline(box, game, game.rooms) : new Online(box, game);
 }
