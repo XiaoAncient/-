@@ -36,7 +36,7 @@ export const SPECS = {
   rifle_556: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.0185, 'box'], bz: 0.67, hg: ['round', 0.175, 0.44, 0.025, 0.029, 0.032], muzzle: 'flash', stock: 'fixed', mag: mag('curve', 0.108, 0.155, 0.0112, 0.031, 0.016), iron: [-0.1, 0.46], handle: true, col: [0.27, 0.27, 0.28], rail: 0.058 }),
   rifle_mil: L({ rec: [-0.138, 0.175, -0.012, 0.058, 0.019, 'box'], bz: 0.66, hg: ['rail', 0.175, 0.5, 0.0235, 0.0265, 0.031], muzzle: 'brake', stock: 'tube', mag: mag('curve', 0.108, 0.17, 0.012, 0.0315, 0.022), iron: [-0.1, 0.47], col: [0.78, 0.66, 0.48], magCol: [0.7, 0.58, 0.42], foreGrip: true }),
   rifle_battle: L({ rec: [-0.16, 0.19, -0.014, 0.062, 0.0195, 'box'], bz: 0.78, br: 0.0095, hg: ['round', 0.19, 0.46, 0.025, 0.028, 0.03], muzzle: 'flash', stock: 'fixed', mag: mag('box', 0.125, 0.145, 0.014, 0.036, 0), iron: [-0.12, 0.49], cock: [0.25, 0.062], rail: 0.062, woodHg: true, wood: [0.72, 0.42, 0.28], top: true }),
-  rifle_silenced: L({ rec: [-0.15, 0.17, -0.01, 0.06, 0.0195, 'box'], bz: 0.62, br: 0.0235, hg: ['round', 0.17, 0.27, 0.0255, 0.029, 0.03], muzzle: 'none', fat: [0.27, 0.62, 0.0235], stock: 'skel', wood: RED, mag: mag('curve', 0.11, 0.115, 0.013, 0.032, 0.012), iron: [-0.1, 0.5], rail: 0.06 }),
+  rifle_silenced: L({ rec: [-0.15, 0.17, -0.01, 0.06, 0.0195, 'box'], bz: 0.62, br: 0.0235, hg: ['round', 0.17, 0.27, 0.0255, 0.029, 0.03], muzzle: 'none', fat: [0.27, 0.62, 0.0235], stock: 'skel', wood: [0.62, 0.1, 0.08], recCol: [0.17, 0.17, 0.19], col: [0.2, 0.2, 0.22], magCol: [0.17, 0.17, 0.19], mag: mag('curve', 0.11, 0.115, 0.013, 0.032, 0.012), iron: [-0.1, 0.5], rail: 0.06, parts: ['body', 'mag', 'bolt', 'charm'] }),
   rifle_carbine: L({ rec: [-0.12, 0.19, 0.012, 0.062, 0.0185, 'box'], bz: 0.68, by: 0.036, br: 0.0082, hg: ['wood', 0.17, 0.45, 0.024, 0.0275, 0.026], muzzle: 'bare', stock: 'sport', grip: false, wood: WOOD, mag: mag('box', 0.14, 0.075, 0.013, 0.036, 0.008), iron: [0.12, 0.655], rail: 0.062, gas: true }),
   rifle_marksman: L({ rec: [-0.15, 0.19, -0.013, 0.06, 0.0195, 'box'], bz: 0.82, br: 0.0095, hg: ['rail', 0.19, 0.52, 0.024, 0.027, 0.031], muzzle: 'brake', stock: 'skel', mag: mag('box', 0.12, 0.12, 0.014, 0.036, 0), iron: [-0.11, 0.49], rail: 0.06, col: [0.36, 0.38, 0.33], wood: [0.36, 0.38, 0.33] }),
   rifle_dmr: L({ rec: [-0.15, 0.2, -0.013, 0.062, 0.02, 'box'], bz: 0.88, br: 0.0105, hg: ['round', 0.2, 0.52, 0.0255, 0.0285, 0.031], muzzle: 'flash', stock: 'fixed', cheek: true, mag: mag('box', 0.13, 0.095, 0.0145, 0.037, 0), iron: [-0.11, 0.49], rail: 0.062, bipod: 0.47, col: [0.76, 0.66, 0.5] }),
@@ -46,15 +46,15 @@ export const SPECS = {
   shotgun_police: L({ rec: [-0.12, 0.2, -0.02, 0.056, 0.0205, 'box'], bz: 0.86, br: 0.0115, by: 0.036, hg: ['pump', 0.33, 0.53, 0.0245, 0.0245, 0], stock: 'fixed', mag: mag('tube', 0, 0.78), iron: [-0.06, 0.83], rail: 0.058, parts: ['body', 'pump'], port: [0, -0.034, 0.13], shield: true }),
   shotgun_short: L({ rec: [-0.12, 0.2, -0.02, 0.056, 0.0205, 'box'], bz: 0.42, br: 0.0118, by: 0.036, hg: ['pump', 0.25, 0.38, 0.025, 0.025, 0], stock: 'none', wood: WOOD, mag: mag('tube', 0, 0.38), iron: [-0.06, 0.4], rail: 0.058, parts: ['body', 'pump'], port: [0, -0.034, 0.13], woodHg: true, worn: true }),
   shotgun_auto: L({ rec: [-0.13, 0.21, -0.02, 0.058, 0.021, 'box'], bz: 0.82, br: 0.0118, by: 0.037, hg: ['round', 0.21, 0.5, 0.0265, 0.031, 0.014], stock: 'fixed', mag: mag('tube', 0, 0.7), iron: [-0.08, 0.79], rail: 0.06, parts: ['body', 'bolt'], port: [0, -0.034, 0.13], col: [0.25, 0.26, 0.25], ghost: true }),
-  shotgun_foreman: L({ rec: [-0.16, 0.2, -0.016, 0.064, 0.0225, 'box'], bz: 0.68, br: 0.0135, by: 0.037, hg: ['box', 0.2, 0.44, 0.0265, 0.029, 0.03], muzzle: 'brake', stock: 'fixed', mag: mag('curve', 0.12, 0.17, 0.017, 0.036, 0.026), iron: [-0.11, 0.42], rail: 0.064, col: [1.15, 0.8, 0.22], recCol: [0.26, 0.26, 0.27], stripes: true }),
+  shotgun_foreman: L({ rec: [-0.16, 0.2, -0.016, 0.064, 0.0225, 'box'], bz: 0.68, br: 0.0135, by: 0.037, hg: ['box', 0.2, 0.44, 0.0265, 0.029, 0.03], muzzle: 'brake', stock: 'fixed', mag: mag('curve', 0.12, 0.17, 0.017, 0.036, 0.026), iron: [-0.11, 0.42], rail: 0.064, col: [1.15, 0.8, 0.22], recCol: [0.26, 0.26, 0.27], stripes: true, parts: ['body', 'mag', 'bolt', 'charm'] }),
   shotgun_drum: L({ rec: [-0.16, 0.2, -0.016, 0.064, 0.0235, 'box'], bz: 0.6, br: 0.0135, by: 0.037, hg: ['box', 0.2, 0.42, 0.028, 0.03, 0.028], muzzle: 'flash', stock: 'fold', mag: mag('drum', 0.125, 0.14, 0.03, 0.07, 0), iron: [-0.11, 0.4], rail: 0.064 }),
   shotgun_double: L({ rec: [-0.09, 0.07, -0.012, 0.052, 0.021, 'box'], bz: 0.74, br: 0.0115, by: 0.034, twin: 0.0125, hg: ['wood', 0.09, 0.34, 0.026, 0.0165, 0.004], stock: 'sport', grip: false, wood: WOOD, mag: mag('none', 0, 0), iron: [0.02, 0.73], rail: 0.05, parts: ['body', 'barrel'], hinge: [0, 0.0, 0.07], port: [0.012, 0.03, 0.06], openBy: 0.62, col: [0.46, 0.44, 0.42] }),
   // ---------- 狙擊槍 ----------
   sniper_bolt: { own: 'model', family: 'sniper' }, // 下載的模型
-  sniper_mist: { own: 'model', family: 'sniper', sup: true, col: [0.82, 0.88, 0.95] },
+  sniper_mist: { own: 'model', family: 'sniper', sup: true, parts: ['body', 'mag', 'bolt', 'charm'], col: [0.82, 0.88, 0.95] },
   sniper_single: L({ rec: [-0.09, 0.07, -0.012, 0.052, 0.019, 'box'], bz: 0.8, br: 0.0115, by: 0.034, hg: ['wood', 0.09, 0.33, 0.022, 0.0175, 0.006], stock: 'sport', grip: false, wood: [0.8, 0.48, 0.3], mag: mag('none', 0, 0), rail: 0.052, scope: [0.09, -0.02], parts: ['body', 'barrel'], hinge: [0, 0.0, 0.07], port: [0, 0.034, 0.06], openBy: 0.62, shell: 'round', col: [0.42, 0.42, 0.43] }),
   sniper_heavy: L({ rec: [-0.17, 0.22, -0.018, 0.056, 0.0205, 'box'], bz: 1.08, br: 0.0125, by: 0.03, hg: ['box', 0.22, 0.5, 0.0245, 0.026, 0.016], muzzle: 'bigbrake', stock: 'skel', wood: OLIVE, mag: mag('box', 0.13, 0.085, 0.0155, 0.044, 0), rail: 0.058, scope: [0.1, -0.04], bolt: 'turn', bipod: 0.46, col: OLIVE, recCol: BLACK, flute: true }),
-  sniper_amr: L({ rec: [-0.2, 0.28, -0.024, 0.066, 0.027, 'box'], bz: 1.3, br: 0.017, by: 0.034, hg: ['rail', 0.28, 0.56, 0.029, 0.031, 0.03], muzzle: 'bigbrake', stock: 'fixed', mag: mag('box', 0.16, 0.12, 0.02, 0.058, 0), rail: 0.068, scope: [0.115, -0.03], bolt: 'turn', bipod: 0.52, col: [0.8, 0.7, 0.52], recCol: [0.7, 0.6, 0.44], cheek: true }),
+  sniper_amr: L({ rec: [-0.2, 0.28, -0.024, 0.066, 0.027, 'box'], bz: 1.3, br: 0.017, by: 0.034, hg: ['rail', 0.28, 0.56, 0.029, 0.031, 0.03], muzzle: 'dragon', stock: 'fixed', mag: mag('box', 0.16, 0.12, 0.02, 0.058, 0), rail: 0.068, scope: [0.115, -0.03], bolt: 'turn', bipod: 0.52, col: [0.32, 0.17, 0.13], recCol: [0.24, 0.2, 0.2], magCol: [0.26, 0.15, 0.12], cheek: true }),
   // ---------- 弩、榴彈發射器 ----------
   crossbow: { own: 'cross', col: DARK, wood: WOOD, len: 0.5, wing: 0.3, w: 0.022 },
   bow_steel: { own: 'cross', col: GREY, wood: [0.24, 0.24, 0.25], len: 0.56, wing: 0.27, w: 0.026, steel: true },
@@ -72,7 +72,7 @@ const FAMILY = {
   shotgun: { sight: 0.083, ads: 0.28, drop: 0.0004, tip: [0, 0.036, 0.785], fore: [0, 0, 0.42], mag: [0, -0.03, 0.09], rack: [0, 0, 0.42], grip: [0, -0.055, -0.088], stock: true, rail: 0.064, under: [-0.012, 0.61, 0.017], port: [0, -0.034, 0.13], shell: 'shell', parts: ['body', 'pump'] },
   sniper: { sight: 0.088, ads: 0.22, drop: 0, tip: [0, 0.022, 0.92], fore: [0, 0.002, 0.34], mag: [0, -0.07, 0.12], lips: [0, -0.02, 0.118], rack: [0.045, 0.0, 0.095], grip: [0, -0.03, -0.035], stock: true, rail: 0.047, under: [-0.02, 0.45, 0.022], scoped: true, parts: ['body', 'mag', 'bolt'] },
 };
-const KIND = { model: (s) => FAMILY[s.family] };
+const KIND = { model: (s) => ({ ...FAMILY[s.family], ...(s.parts && { parts: s.parts }) }) };
 KIND.long = (s, id) => {
   const [, z0, z1, w, h, y] = s.hg;
   const m = s.mag;
@@ -81,7 +81,7 @@ KIND.long = (s, id) => {
   const z = Math.min(pump ? (z0 + z1) / 2 : z0 + (z1 - z0) * 0.55, 0.42);
   return {
     sight: s.scope ? s.scope[0] : s.rail + 0.03, ads: s.scope ? 0.22 : type === 'smg' ? 0.3 : 0.26, drop: s.scope ? 0 : 0.0004, scoped: Boolean(s.scope),
-    tip: [0, s.by, s.bz + (s.muzzle === 'bare' || s.muzzle === 'none' ? 0 : s.muzzle === 'bigbrake' ? 0.09 : 0.06)], fore: [0, pump ? y : y - 0.006, z],
+    tip: [0, s.by, s.bz + (s.muzzle === 'bare' || s.muzzle === 'none' ? 0 : s.muzzle === 'bigbrake' || s.muzzle === 'dragon' ? 0.09 : 0.06)], fore: [0, pump ? y : y - 0.006, z],
     mag: [0, -m.len - 0.02 + 0.03, m.z + m.bend * 0.8], lips: ['box', 'curve', 'drum'].includes(m.kind) ? [0, m.kind === 'drum' ? 0.001 : -0.013, m.z] : null, rack: s.bolt === 'turn' ? [0.05, 0.03, 0.02] : s.cock ? [-s.rec[4] - 0.02, s.cock[1], s.cock[0]] : [s.rec[4] + 0.02, 0.042, s.rack + 0.005], optic: Math.max(0, (s.bolt === 'turn' ? 0.02 : s.rack + 0.005) - 0.05),
     grip: s.grip ? [0, -0.05, s.bolt === 'turn' ? -0.075 : -0.07] : [0, -0.035, -0.06], stock: !s.grip, rail: s.rail, under: [y - h, Math.min(z1 - 0.05, z + 0.12), w],
     port: s.port, shell: s.shell ?? 'shell', hinge: s.hinge, openBy: s.openBy, bores: s.hinge && (s.twin ? [-s.twin, s.twin] : [0]).map((x) => [x, s.by, s.hinge[2] + 0.002]), // 折開的：子彈塞進哪個槍管（槍管尾巴）

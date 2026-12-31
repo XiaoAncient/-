@@ -64,7 +64,7 @@ const VS = `
 layout(location=0) in vec3 pos; layout(location=1) in vec4 nw; layout(location=2) in vec2 uv; layout(location=3) in vec4 col; layout(location=4) in float layer;
 layout(location=5) in vec4 ip; layout(location=6) in vec4 is;
 uniform mat4 vp; uniform mat4 model; uniform float time; uniform vec3 eyeV; uniform float fade;
-out vec3 vP; out vec3 vN; out vec2 vUv; out vec4 vCol; flat out int vL; out vec3 vO;
+out vec3 vP; out vec3 vN; out vec2 vUv; out vec4 vCol; flat out int vL; flat out int vGem; out vec3 vO;
 void main(){
   vO=pos; vec3 p=pos*is.xyx; float c=cos(ip.w),s=sin(ip.w);
   p=vec3(p.x*c-p.z*s,p.y,p.x*s+p.z*c); vec3 n=vec3(nw.x*c-nw.z*s,nw.y,nw.x*s+nw.z*c);
@@ -77,13 +77,13 @@ void main(){
   p+=ip.xyz;
   if(nw.w>0.0){ float g=0.6+0.4*sin(time*0.7+p.x*0.05+p.z*0.04);
     p.xz+=nw.w*g*vec2(sin(time*1.7+p.x*0.6+p.y*0.4),cos(time*1.3+p.z*0.7+p.y*0.3))*0.09+nw.w*vec2(sin(time*4.1+p.x*5.0),cos(time*3.7+p.z*5.0))*0.018; }
-  vec4 w=model*vec4(p,1.0); vP=w.xyz; vN=mat3(model)*n; vUv=uv; vCol=vec4(col.rgb*(255.0/128.0)*is.z,col.a*is.w); vL=int(layer+0.5);
+  vec4 w=model*vec4(p,1.0); vP=w.xyz; vN=mat3(model)*n; vUv=uv; vCol=vec4(col.rgb*(255.0/128.0)*is.z,col.a*is.w); vL=int(layer+0.5); vGem=vL>>6; vL&=63;
   gl_Position=vp*w; }`;
 
 // 畫到場景的 alpha 是給墨線看的：1 一般的東西、0.5 樹葉、越接近 0 前面的煙越濃（線要被煙蓋掉）
 const FS = `
-in vec3 vP; in vec3 vN; in vec2 vUv; in vec4 vCol; flat in int vL; in vec3 vO;
-uniform sampler2DArray tex; uniform vec3 tint; uniform float skyMul; uniform float noShade; uniform vec4 wound[4]; uniform int wounds; uniform float grime; uniform float wet;
+in vec3 vP; in vec3 vN; in vec2 vUv; in vec4 vCol; flat in int vL; flat in int vGem; in vec3 vO;
+uniform sampler2DArray tex; uniform vec3 tint; uniform float skyMul; uniform float noShade; uniform vec4 wound[4]; uniform int wounds; uniform float grime; uniform float wet; uniform vec4 shine;
 layout(location=0) out vec4 o;
 void main(){
   vec3 u=vec3(vUv,float(vL)); vec3 N=normalize(vN); vec3 V=normalize(eye-vP); if(dot(N,V)<0.0) N=-N;
@@ -103,6 +103,10 @@ void main(){
   vec3 c=alb*(ambient(N,vCol.a*skyMul)+lights(N));
   if(metal>0.4) c+=LAMP*lamp(gP)*0.045*step(0.93,dot(N,normalize(normalize(beamO-gP)+V))); // 金屬：一塊亮的
   c+=wet*LAMP*lamp(gP)*0.10*step(0.90,dot(N,normalize(normalize(beamO-gP)+V))); // 血肉：濕濕的亮點
+  // 按 Y 的時候（fshow.js）：shine.x 多亮、y 亮到槍的哪裡、z 最前面那一道多亮、w 還沒亮到的地方剩多少
+  float gz=vO.z-shine.y, crest=shine.z*exp(-gz*gz*900.0);
+  if(vGem==1) c+=vCol.rgb*crest*0.10+alb*0.035+LAMP*vCol.rgb*0.05*step(0.94,sin(vO.z*7.0+vO.y*5.0-time*1.5))*(0.35+0.65*lamp(gP)); // 金：暗處也有一點底色，一道光慢慢流過去
+  if(vGem==2) c=vCol.rgb*tint*(0.42+0.10*sin(time*2.2+vO.z*9.0))*(shine.x*mix(shine.w,1.0,smoothstep(0.015,-0.02,gz))+crest); // 自己發光
   o=vec4(noShade>0.5?c:fog(c,vP),1.0);
 #endif
 }`;

@@ -7,10 +7,16 @@ export const MATS = ['grass', 'dirt', 'forest', 'gravel', 'wood', 'concrete', 'p
 export const LEAVES = ['l_fir1', 'l_fir2', 'l_pine', 'l_firtree1', 'l_firtree2', 'l_leaf1', 'l_leaf2', 'l_oak', 'l_bush1', 'l_bush2', 'l_grass1', 'l_grass2', 'l_grass3', 'l_fern'];
 export const GUNTEX = ['g_pistol', 'g_rifle', 'g_scope', 'g_crate'];
 export const MAT = Object.fromEntries(MATS.map((n, i) => [n, i]));
+// 金色的槍用的：貼圖和 gunmetal 一樣，畫的時候 gilt 有一道流光、glow 自己會發光（fshader.js 看加了多少）
+export const GILT = 64;
+export const GLOW = 128;
+MAT.gilt = MAT.gunmetal + GILT;
+MAT.glow = MAT.gunmetal + GLOW;
 export const LEAF = Object.fromEntries(LEAVES.map((n, i) => [n.slice(2), i]));
 // 一張貼圖蓋幾公尺
 const SIZE = { grass: 2.2, dirt: 2.4, forest: 2.2, gravel: 1.6, wood: 1.8, concrete: 2.5, plank: 1.7, asphalt: 3, stone: 2.2, plaster: 2.6, inner: 2.6, woodwall: 2, roof: 1.7, bark: 1.2, bark2: 1.6, rock: 1.5, green: 1.2, rust: 1.4, sack: 0.35, door: 1.1, fence: 1.3, cloth: 0.3, camo: 0.55, camo2: 0.55, gunmetal: 0.25, polymer: 0.2, leather: 0.3, skin: 0.4 };
 export const SCALE = MATS.map((n) => 1 / SIZE[n]);
+for (const k of ['gilt', 'glow']) SCALE[MAT[k]] = 1 / SIZE.gunmetal;
 export const WHITE = [1, 1, 1];
 export const IDENT = { o: [0, 0, 0], r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] };
 

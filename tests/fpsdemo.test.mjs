@@ -16,7 +16,7 @@ import { createWorld, step, emptyCmd, hitBody, eyeOf, kickDeg, deathOf, partOf, 
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
 import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, FLASH, GORE, SMOKE, GUNPLAY, DT, NIGHT, AWARE, FREE_KIT, SAY } from '../demo/fps/fdata.js';
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
-import { Geo, STRIDE, MATS, LEAVES, GUNTEX } from '../demo/fps/fshape.js';
+import { Geo, STRIDE, MATS, LEAVES, GUNTEX, GILT } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
 import { GUN_IDS, attGeo, buildGun, fist, loadGeo, throwGeo } from '../demo/fps/fguns.js';
 import { bladeBits, meleeGeo } from '../demo/fps/fblades.js';
@@ -432,7 +432,7 @@ function checkGeo(g, name, layers) {
     const b = i * STRIDE;
     const n = Math.hypot(g.i8[b + 12], g.i8[b + 13], g.i8[b + 14]) / 127;
     if (n < 0.6 || n > 1.5) assert.fail(`${name} 第 ${i} 個頂點的法線長度 ${n}`);
-    if (g.u8[b + 28] >= layers) assert.fail(`${name} 沒有第 ${g.u8[b + 28]} 張貼圖`);
+    if (g.u8[b + 28] % GILT >= layers) assert.fail(`${name} 沒有第 ${g.u8[b + 28]} 張貼圖`);
   }
   return { lo, hi };
 }

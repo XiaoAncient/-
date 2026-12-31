@@ -10,6 +10,7 @@ import { buildHand } from './fhand.js';
 import { buildGore, buildOutfit, outfitOf } from './fsoldier.js';
 import { readModels } from './fassets.js';
 import { Parts, CAMERA, drawViewGun, drawViewMelee, drawToss, sightOf, tipOf, facing, joint, at } from './fmodel.js';
+import { SHINE } from './fshow.js';
 import { animate, drawScav, newAnim } from './fbody.js';
 import { shapeOf } from './fspec.js';
 import { flashSeen, flashSize, floorAt, groundStain, inside, muzzleSmoke, relative, severed, splash, stepGib, tracerOf } from './fgore.js';
@@ -782,7 +783,7 @@ export class View {
     gl.depthRange(0, 1);
     gl.vertexAttrib4f(5, 0, 0, 0, 0);
     gl.vertexAttrib4f(6, 1, 1, 1, 1);
-    this.common = { eye, eyeV: eye, far: v.far, time: this.time, noise: 1, tex: 0, floorT: 2 };
+    this.common = { eye, eyeV: eye, far: v.far, time: this.time, noise: 1, tex: 0, floorT: 2, shine: SHINE };
     this.bind(1, gl.TEXTURE_2D, this.noise);
     this.bind(2, gl.TEXTURE_2D, this.floor);
     Object.assign(this.common, this.night(v, eye, B), { vp, model: EYE4, fade: 0, skyMul: 1, tint: [1, 1, 1], noShade: 0, cam, tanF, home: w.home ? 1 : 0, mapSize: [w.map.w, w.map.h] });
@@ -812,7 +813,7 @@ export class View {
       const k = 1 + FLASH.glow * seen;
       const pts = this.common.pts.slice();
       if (this.flash > 0) pts[3] *= seen; // 第一個就是自己的火光（night）
-      this.use('solid', { vp: view.vp, noShade: 1, skyMul: this.lightAt(p), pts });
+      this.use('solid', { vp: view.vp, noShade: 1, skyMul: this.lightAt(p), pts, shine: view.shine ?? SHINE });
       this.drawParts(this.out.list.map(([n, M]) => [n, M, k]), toWorld);
       gl.depthRange(GUN_DEPTH, 1);
     }
@@ -1038,10 +1039,6 @@ export class View {
   areas(v, eye, B) {
     const { w } = this;
     const mul = (a, k) => a.map((q) => q * k);
-    const hash = (i, k) => {
-      const n = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
-      return n - Math.floor(n);
-    };
     for (const s of w.smokes) {
       const r = smokeRadius(s);
       const fade = Math.max(0, Math.min(1, (s.dur - s.t) / 4, s.t / 0.6));
@@ -1150,6 +1147,19 @@ export class View {
       const q = () => Math.random() - 0.5;
       this.bits.push({ kind: 2, a: m.a, x, y, z, vx: q() * 0.06, vy: q() * 0.06, vz: -0.03 - Math.random() * 0.05, s: m.size * (0.7 + Math.random() * 0.7), t: m.life, life: m.life, col: [0.3, 0.5, 0.55], g: 0, grow: 2 });
     }
+    if (view.fire) {
+      // 反器材步槍按 Y：龍嘴噴出來的火
+      const [a, b] = [view.fire.from, view.fire.to].map(pos);
+      this.gl.depthRange(0, GUN_DEPTH);
+      for (let i = 0; i < 22; i++) {
+        const u = (this.time * (2.2 + hash(i, 3)) + hash(i, 5)) % 1;
+        const z = (0.012 + 0.05 * u) * (0.8 + 0.5 * hash(i, 8)) * view.fire.k;
+        const k = (1 - u) * view.fire.k;
+        const c = a.map((q, j) => q + (b[j] - q) * u * view.fire.k + (hash(i, j + 11) - 0.5) * 0.09 * u + (j === 1 ? 0.05 * u * u : 0));
+        this.quad(c, mul(B.r, z * 0.8), mul(B.u, z), 5, [2.6 * k, 1.0 * k, 0.24 * k], hash(i, 2) + this.time * 0.3);
+      }
+      this.flushFx(view.vp);
+    }
     if (this.flash > 0) {
       const type = WEAPONS[v.item?.id]?.type;
       const s = flashSize(type, v.aim, this.sup);
@@ -1167,6 +1177,11 @@ export class View {
     this.gl.depthRange(GUN_DEPTH, 1);
   }
 }
+// 固定的亂數：煙、火每一朵的位置
+const hash = (i, k) => {
+  const n = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+};
 const sizeOf = (g) => {
   const lo = [9, 9, 9];
   const hi = [-9, -9, -9];

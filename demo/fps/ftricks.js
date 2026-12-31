@@ -55,11 +55,10 @@ export const TRICKS = {
 // 花招的聲音什麼時候響：[幾成, 哪一種]。whirl 轉過去的風聲、catch 接住、tap 敲手心、flick 最後甩一下
 const TAPS = { melee_wrench: { draw: [0.69], look: [0.12, 0.23] } };
 const FLICK = { melee_ritual: { draw: 0.84, look: 0.905 } };
-export function trickBeats(id, act) {
-  const T = TRICKS[id]?.[act];
-  if (!T) return [];
+// 轉圈的聲音：每轉一圈一聲，轉完接住
+export function spinBeats(spin) {
   const out = [];
-  for (const [, from, to, n] of T.spin ?? []) {
+  for (const [, from, to, n] of spin) {
     for (let i = 0; i < Math.abs(n); i++) {
       let q = 0;
       while (ease(q) * Math.abs(n) < i + 0.5) q += 0.01;
@@ -67,12 +66,18 @@ export function trickBeats(id, act) {
     }
     out.push([to - (to - from) * 0.06, 'catch']);
   }
+  return out;
+}
+export function trickBeats(id, act) {
+  const T = TRICKS[id]?.[act];
+  if (!T) return [];
+  const out = spinBeats(T.spin ?? []);
   for (const t of TAPS[id]?.[act] ?? []) out.push([t, 'tap']);
   if (FLICK[id]) out.push([FLICK[id][act], 'flick']);
   return out.sort((a, b) => a[0] - b[0]);
 }
 
-const ease = (q) => q * q * q * (q * (q * 6 - 15) + 10);
+export const ease = (q) => q * q * q * (q * (q * 6 - 15) + 10);
 const REST = [0, 0, 0, 0, 0, 0];
 // w：急著揮刀的時候剩幾成（刀轉到哪裡就走近的那一邊回到手上）
 export function trickPose(id, act, b, w = 1) {

@@ -466,6 +466,17 @@ def game(folder, id_):
         T = m.node_tree
         N, L = T.nodes, T.links
         b = N['Principled BSDF']
+        if name in ('gilt', 'glow'):  # 鑲金、發光（fgold.js）：沒有貼圖，直接用頂點的顏色
+            q = d[:, 8:11] / d[:, 8:11].max(1, keepdims=True) * (0.9 if name == 'gilt' else 1)
+            c.data.foreach_set('color', np.concatenate([q ** 2.2, np.ones((n, 1))], 1).ravel())
+            vc = N.new('ShaderNodeVertexColor')
+            vc.layer_name = 'col'
+            L.new(vc.outputs[0], b.inputs['Base Color'])
+            me.materials.append(m)
+            o = bpy.data.objects.new(name, me)
+            bpy.context.scene.collection.objects.link(o)
+            out.append(o)
+            continue
         im = N.new('ShaderNodeTexImage')
         im.image = bpy.data.images.load(os.path.join(TEX, name + '_c.webp'), check_existing=True)
         im.image.alpha_mode = 'CHANNEL_PACKED'

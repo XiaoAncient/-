@@ -60,6 +60,9 @@ def wobble(a, amp=1.6, sc=22):  # 線條輕輕歪一點，像手畫的
     return nd.map_coordinates(a, [y + dy * k / dy.std(), x + dx * k / dx.std()], order=1, mode='constant')
 
 
+GILT, GLOW = 201, 202  # 鑲金、會發光的零件（render.py 編的號碼）
+
+
 def lines(m, N, Z, obj, mtl):  # 哪裡要描線：轉折、前後、不同零件的交界
     Zf = fill(Z, m)
     Nf = np.stack([fill(N[..., k], m) for k in range(3)], -1)
@@ -68,7 +71,7 @@ def lines(m, N, Z, obj, mtl):  # 哪裡要描線：轉折、前後、不同零�
     for ax in (0, 1):
         turn = np.maximum(turn, 1 - (Nf * np.roll(Nf, 2, ax)).sum(-1))
         step = np.maximum(step, np.abs(np.roll(Zf, 2, ax) + np.roll(Zf, -2, ax) - 2 * Zf))
-        part |= np.roll(mtl, 1, ax) != mtl
+        part |= (np.roll(mtl, 1, ax) != mtl) & (mtl != GLOW) & (np.roll(mtl, 1, ax) != GLOW)
     k = (nd.median_filter(turn, 3) > 0.255) | (nd.median_filter(step, 3) > 0.009) | nd.binary_opening(part, np.ones((1, 2))) | nd.binary_opening(part, np.ones((2, 1)))
     k &= nd.binary_erosion(m, iterations=2) & ~nd.binary_dilation((obj == 0) & m, iterations=3)  # 印的字不描線
     lab, n = nd.label(k, np.ones((3, 3)))
@@ -83,11 +86,17 @@ def draw(m, N, alb, ao, Z, obj, mtl):
     top = c.max(-1, keepdims=True)
     c = c / np.maximum(top, 0.02) * (0.17 + 0.75 * top ** 0.9)  # 太黑的提亮一點，深色格子上才看得到
     grey = c.mean(-1, keepdims=True)
-    c = grey + (c - grey) * SAT
+    c = grey + (c - grey) * np.where(fill(mtl, m) == GILT, 1.1, SAT)[..., None]  # 金色要看得出是金的
     c = np.where((d < 0.18)[..., None], c * SHADE, np.where((d > 0.78)[..., None], 1 - (1 - c) * 0.72, c))
     k = lines(m, N, Z, obj, mtl)
     busy = nd.uniform_filter(k.astype(float), 21)  # 線太擠的地方畫細、畫淡，不然會糊成一片黑
     ink = np.where(busy > 0.3, soft(k, 0.9) * 0.45, soft(nd.binary_dilation(k), 1))
+    glow = nd.binary_dilation((mtl == GLOW) & m)  # 會發光的：最亮的顏色，上面不畫線
+    if glow.any():
+        hot = np.where((mtl == GLOW) & m, 1, 0).astype(bool)
+        near = fill(alb, hot)
+        ink = ink * (1 - soft(glow, 0.8))
+        c = np.where(glow[..., None], near * 0.85 + 0.15, c)
     ink = np.maximum(ink, 1 - soft(nd.binary_erosion(m), 1))
     rgb = c * (1 - ink[..., None]) + INK * ink[..., None]
     body = soft(nd.binary_dilation(m, iterations=5), 1.2)  # 外框粗一點

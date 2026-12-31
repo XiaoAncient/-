@@ -7,7 +7,7 @@ import { attGeo, buildGun, throwGeo } from '../../demo/fps/fguns.js';
 import { GLOW, HANG, bladeBits, meleeGeo } from '../../demo/fps/fblades.js';
 import { Parts, drawGun } from '../../demo/fps/fmodel.js';
 import { SPECS } from '../../demo/fps/fspec.js';
-import { GUNTEX, IDENT, MATS } from '../../demo/fps/fshape.js';
+import { GUNTEX, IDENT, MAT, MATS } from '../../demo/fps/fshape.js';
 
 const out = path.resolve(process.argv[2]);
 fs.mkdirSync(out, { recursive: true });
@@ -25,7 +25,9 @@ function save(id, list) {
       const n = [0, 1, 2].map((k) => geo.i8[B + 12 + k] / 127);
       const at = [0, 1, 2].map((a) => M.o[a] + M.r[a] * p[0] + M.u[a] * p[1] + M.f[a] * p[2]);
       const nn = [0, 1, 2].map((a) => M.r[a] * n[0] + M.u[a] * n[1] + M.f[a] * n[2]);
-      (groups[names[geo.u8[B + 28]]] ??= []).push(...at, ...nn, geo.f[F + 4], geo.f[F + 5], ...[0, 1, 2].map((k) => geo.u8[B + 24 + k] / 128));
+      const mat = geo.u8[B + 28];
+      const name = mat === MAT.gilt ? 'gilt' : mat === MAT.glow ? 'glow' : names[mat]; // 金色的槍：鑲金、會發光的零件另外畫
+      (groups[name] ??= []).push(...at, ...nn, geo.f[F + 4], geo.f[F + 5], ...[0, 1, 2].map((k) => geo.u8[B + 24 + k] / 128));
     }
   }
   const head = Object.entries(groups).map(([name, v]) => [name, v.length / 11]);

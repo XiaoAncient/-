@@ -1,8 +1,9 @@
 // 槍和手的模型（純計算）。原點在握把上面，x 右、y 上、z 往槍口
 // 手槍、狙擊槍是下載的模型（assets/fps/models.json），步槍、衝鋒槍、霰彈槍、狙擊鏡、手套自己做
-import { Geo, GUNTEX, ring, flatRing } from './fshape.js';
+import { Geo, GUNTEX, MAT, ring, flatRing } from './fshape.js';
 import { copy } from './fplants.js';
 import { baseDetail, crossDetail, longDetail, pistolDetail, revolverDetail } from './fdetail.js';
+import { goldParts, mistGun, scopeTrim } from './fgold.js';
 import { DRUM, GUNS, SPECS } from './fspec.js';
 
 const BLACK = [0.3, 0.3, 0.32];
@@ -225,10 +226,15 @@ export function split(from, [lo, hi]) {
   return out;
 }
 
-const moved = (from, o) => {
+const moved = (from, o, col = [1, 1, 1]) => {
   const g = new Geo(from.n);
+  g.col = col;
   g.M = { o, r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] };
   copy(g, from);
+  return g;
+};
+const repaint = (g, mat) => {
+  for (let i = 0; i < g.n; i++) g.u8[i * 32 + 28] = MAT[mat];
   return g;
 };
 // ---------- 照 fspec.js 的表做的槍 ----------
@@ -241,12 +247,13 @@ function muzzle(g, s) {
   const y = s.by;
   const r = s.br;
   g.set('gunmetal', DARK);
+  if (s.muzzle === 'dragon' && Geo.lod <= 1) return; // 龍頭在 fgold.js
   if (s.muzzle === 'flash') {
     g.tube([[z - 0.004, r * 1.25], [z, r * 1.35], [z + 0.058, r * 1.35], [z + 0.06, r * 1.2], [z + 0.06, r * 0.6], [z + 0.035, r * 0.6]], 14, 0, y);
     g.set('gunmetal', [0.05, 0.05, 0.05]);
     for (let i = 0; i < 3; i++) for (const q of [-1, 1]) g.box(q * r * 1.35 - 0.0006, y - 0.003, z + 0.012 + i * 0.015, q * r * 1.35 + 0.0006, y + 0.004, z + 0.021 + i * 0.015, 0);
-  } else if (s.muzzle === 'brake' || s.muzzle === 'bigbrake') {
-    const big = s.muzzle === 'bigbrake';
+  } else if (['brake', 'bigbrake', 'dragon'].includes(s.muzzle)) {
+    const big = s.muzzle !== 'brake';
     const l = big ? 0.09 : 0.06;
     const w = r * (big ? 2 : 1.7);
     const h = r * (big ? 1.5 : 1.45);
@@ -514,6 +521,7 @@ function longGun(s, id) {
     for (const q of [-1, 1]) bar(g, q * 0.018, y - 0.012, s.bipod, s.bipod + 0.2, 0.005, 8); // 收起來往前
   }
   longDetail(p, s);
+  goldParts(p, s, id);
   return p;
 }
 // 彈匣上緣：開口、兩邊的爪子（平常藏在槍裡，拔出來壓子彈才看得到）
@@ -635,7 +643,7 @@ function revolver(s) {
   return p;
 }
 
-function crossbow(s) {
+function crossbow(s, id) {
   const p = { body: new Geo(6000), string: new Geo(400), arrow: new Geo(800) };
   const g = p.body;
   const wood = () => (s.steel ? g.set('gunmetal', s.wood) : g.set('plank', s.wood));
@@ -662,6 +670,7 @@ function crossbow(s) {
   p.string.set('cloth', [0.7, 0.68, 0.6]).tube([[0, 0.0016], [1, 0.0016]], 6, 0, 0);
   arrow(p.arrow, 0.042, 0.06, z + 0.09, s.steel);
   crossDetail(p, s);
+  goldParts(p, s, id);
   return p;
 }
 function arrow(g, y, z0, z1, steel) {
@@ -769,7 +778,10 @@ export function buildGun(id, models) {
   }
   // 狙擊槍
   const extra = new Geo(4000);
-  if (s.sup) {
+  const gold = s.sup && Geo.lod <= 1; // 霧中獵槍
+  const hang = new Geo(2000); // 紙垂
+  if (gold) mistGun(extra, hang);
+  else if (s.sup) {
     bar(extra.set('gunmetal', [0.5, 0.52, 0.55]), 0, 0.022, 0.8, 1.0, 0.021, 22);
     extra.set('gunmetal', [0.03, 0.03, 0.03]).tube([[0.999, 0.006], [1.0006, 0.006]], 12, 0, 0.022);
   }
@@ -781,15 +793,30 @@ export function buildGun(id, models) {
     p.bolt.set('gunmetal', [0.6, 0.6, 0.6]).box(0.01, 0.0, 0.085, 0.045, 0.02, 0.1);
     p.mag.set('gunmetal', DARK).box(-0.0135, -0.082, 0.082, 0.0135, -0.03, 0.16);
     const out = own(p);
-    if (s.sup) out.body.push({ tex: 'mats', geo: extra });
+    if (s.sup) {
+      out.body.push({ tex: 'mats', geo: extra });
+      out.charm = [{ tex: 'mats', geo: hang }];
+    }
     return out;
   }
   const S = [0, -0.03, 0.32]; // 原點移到握的地方
   scope(extra, 0.088, -0.02);
+  if (gold) scopeTrim(extra, 0.088, -0.02);
   extra.set('gunmetal', BLACK);
   extra.box(-0.012, 0.03, 0.045, 0.012, 0.047, 0.165, 0.003);
   // 下載的模型彈匣和槍身連在一起：切下來，換彈才拔得掉
   const [mag, rest] = split(models.sniper, SNIPER_MAG);
+  if (gold) {
+    // 整支漆成白的，纏的布是紅的，槍栓和彈匣是金的
+    const paint = (from, mat, col) => ({ tex: 'mats', geo: repaint(moved(from, S, col), mat) });
+    extra.set('gunmetal', [0.05, 0.05, 0.05]).box(-0.008, -0.034, 0.084, 0.008, -0.028, 0.154);
+    return {
+      body: [paint(rest, 'plaster', [1.62, 1.62, 1.58]), paint(models['sniper.wrap'], 'cloth', [0.95, 0.07, 0.09]), { tex: 'mats', geo: extra }],
+      bolt: [paint(models['sniper.bolt'], 'gilt', [1.75, 1.22, 0.36])],
+      mag: [paint(mag, 'gilt', [1.15, 0.72, 0.2])],
+      charm: [{ tex: 'mats', geo: hang }],
+    };
+  }
   extra.set('gunmetal', [0.05, 0.05, 0.05]); // 拔掉之後看到的彈匣口
   extra.box(-0.008, -0.034, 0.084, 0.008, -0.028, 0.154);
   return {

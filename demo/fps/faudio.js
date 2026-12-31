@@ -11,6 +11,7 @@ import { ENEMIES } from '../../src/data/enemies.js';
 import { DRAW, RELOAD, SAY, STEP } from './fdata.js';
 import { pressPlan } from './fhold.js';
 import { pressTime } from './fmodel.js';
+import { showBeats, showParts } from './fshow.js';
 import { trickBeats } from './ftricks.js';
 import { GUNS } from './fspec.js';
 import { PACK } from './fpack.js';
@@ -924,10 +925,10 @@ export class Sfx {
   }
 
   // 把槍拿出來（對著手上的動作，fhold.js 的 raise、fmodel.js 的 checkPose）：衣服、槍套或背帶的聲音，再來是檢查槍的聲音
-  raise(item, { kind, act, wait, len, look = false }) {
+  raise(item, { kind, act, wait, len, look = false, more = false }) {
     if (!this.ctx) return;
-    this.hush();
-    this.drawn = [];
+    if (!more) this.hush();
+    if (!more) this.drawn = [];
     const T = item.kind === 'gun' ? DRAW.time[WEAPONS[item.id].type] : DRAW.time.melee;
     const put = (name, vol, when, rate = 1) => {
       const s = this.file(name, { vol, wet: 0.04, when, rate, hit: true });
@@ -958,6 +959,13 @@ export class Sfx {
       return;
     }
     if (!look) cloth(0.2, T * 0.78, 1.25); // 左手扶上去
+    if (act === 'show') {
+      // 金色的槍：先是自己那一段，再來是平常的檢視
+      const one = DRAW.show[item.id];
+      const { act: next } = showParts(item.id, item.it?.mag > 0, 1);
+      this.show(item.id, wait, one, put, cloth);
+      return this.raise(item, { kind, act: next, wait: wait + one - DRAW.show.join, len: len - one + DRAW.show.join, look: true, more: true });
+    }
     const { type } = WEAPONS[item.id];
     const g = MINE[type];
     let [a0, a1] = [0, 1]; // 檢視的後半段（拉槍機）：從幾成做到幾成
@@ -999,6 +1007,26 @@ export class Sfx {
       [a0, a1] = [SECOND[act], 1];
       parts[secondAct(act, item.id, item.it?.mag > 0)]?.();
     }
+  }
+  // 金色的槍按 Y 演的那一段（fshow.js）：轉圈的風聲、接住，加上每一把自己的聲音
+  show(id, wait, len, put, cloth) {
+    const keep = (s) => s && this.drawn.push(s);
+    const big = id === 'shotgun_foreman' || id === 'sniper_amr';
+    const NOTE = [880, 1174.7, 1318.5, 1760];
+    const make = {
+      whirl: (t) => keep(this.noise(0.24, 0.16, big ? 900 : 1500, { type: 'bandpass', q: 1.1, rise: 0.08, when: Math.max(0, t - 0.06) })),
+      catch: (t) => (put('m_ppq_drop', 0.28, t, big ? 0.6 : 0.85), cloth(0.3, t, 0.9)),
+      hiss: (t) => keep(this.noise(0.7, 0.09, 6200, { type: 'bandpass', q: 0.9, rise: 0.16, when: t })), // 蛇吐信
+      clank: (t) => (put('m_ak_in', 0.34, t, 0.55), put('m_ppq_drop', 0.24, t + 0.03, 1.5), put('m_ppq_drop', 0.16, t + 0.11, 1.8)), // 槍掂一下，鐵鍊甩到槍身
+      heat: (t) => keep(this.noise(0.9, 0.08, 700, { to: 240, rise: 0.1, when: t })),
+      bell: (t, n) => [[1, 0.06], [2.76, 0.02], [5.4, 0.008]].forEach(([m, v]) => keep(this.tone(NOTE[n] * m, NOTE[n] * m * 0.998, 1.6, v, { when: t, wet: 0.3 }))), // 神社的鈴
+      snap: (t) => (cloth(0.5, t, 0.8), put('m_ak_rel', 0.24, t + 0.01, 0.9)),
+      beep: (t, n) => keep(this.tone(NOTE[n], NOTE[n], 0.09, 0.045, { type: 'square', when: t })),
+      drip: (t) => (keep(this.tone(150, 420, 0.13, 0.12, { when: t, rise: 0.01 })), keep(this.tone(62, 44, 0.16, 0.2, { when: t }))), // 毒液、心跳
+      growl: (t) => keep(this.tone(52, 74, 0.9, 0.1, { type: 'sawtooth', rise: 0.3, when: t })),
+      roar: (t) => (keep(this.tone(96, 48, 0.8, 0.2, { type: 'sawtooth', rise: 0.05, when: t })), keep(this.noise(0.9, 0.26, 1500, { to: 320, rise: 0.05, when: t }))),
+    };
+    for (const [u, what, n] of showBeats(id)) make[what](wait + len * u, n);
   }
   // 拿到一半急著開槍、換彈：檢查的動作不做了，聲音也收掉
   unraise() {

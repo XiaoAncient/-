@@ -228,6 +228,8 @@ export const DRAW = {
   melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6] },
   // 槍按 Y 檢視幾秒（flook.js）：mag 拔彈匣看一看再拉槍機、drum2 左輪轉彈巢、tube／auto 看裝彈口、shell 抽一發出來看、belt 掀機槍上蓋、arrow 拿起箭看；other：其他沿用上面 act 的動作，慢幾倍
   look: { mag: 3, drum2: 2.8, tube: 2.4, auto: 2.5, shell: 2.7, break2: 2, belt: 3.4, arrow: 2.6, other: 1.6 },
+  // 金色的槍按 Y 先演的那一段（fshow.js）幾秒；join：最後幾秒和後面拔彈匣的動作接在一起
+  show: { rifle_silenced: 3.3, shotgun_foreman: 3.4, sniper_mist: 4.4, rifle_mil: 3.7, smg_sup556: 3.2, bow_steel: 3.7, sniper_amr: 3.8, join: 0.2 },
   mist: { every: 0.09, size: 0.014, a: 0.07, life: 0.7 }, // 祭刀的水氣：多久一團、多大（公尺）、多濃、幾秒散掉
   again: 0.82, // 這一局不是第一次拿這把：檢查的動作快一點
   join: 0.86, // 拿起來做到幾成，左手開始去做檢查

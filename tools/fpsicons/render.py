@@ -28,7 +28,7 @@ def take(name, w, h, build, cam):
     v.use_pass_normal = v.use_pass_diffuse_color = v.use_pass_glossy_color = v.use_pass_z = True
     v.use_pass_object_index = v.use_pass_material_index = v.use_pass_ambient_occlusion = True
     for i, m in enumerate(bpy.data.materials):
-        m.pass_index = i + 1
+        m.pass_index = {'gilt': 201, 'glow': 202}.get(m.name.split('.')[0], i + 1)  # ink.py 要認得
         for n in m.node_tree.nodes if m.node_tree else ():  # 表面的小凹凸不要，線才乾淨
             if n.type == 'BSDF_PRINCIPLED':
                 for l in list(n.inputs['Normal'].links):
