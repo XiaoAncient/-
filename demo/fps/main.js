@@ -25,6 +25,7 @@ import { Watch } from './fwatch.js';
 import { Ripples } from './fripple.js';
 import { Marks, Numbers, choiceOf, pointAt } from './fmarks.js';
 import { FpsGuide } from './fguide.js';
+import { Spot } from './fspot.js';
 import { Hud, clock } from './fhud.js';
 import { Bag } from './fbag.js';
 import { pic } from './ficons.js';
@@ -92,6 +93,7 @@ const ripples = new Ripples($('ripples'));
 const marks = new Marks($('pings'), $('wheel')); // 滑鼠中鍵的標記
 const numbers = new Numbers($('numbers')); // 傷害數字
 const guide = new FpsGuide($('guide'), guided, () => save());
+const spot = new Spot($('spot')); // 把這一步要看的地方圈起來
 const hud = new Hud();
 const inv = new Bag($('inv')); // 背包、搜刮：規則和原版同一套，樣子是自己的
 inv.say = (text) => hud.say(text, '', 1.6);
@@ -1142,6 +1144,7 @@ function frame(now) {
     lootingStash: Boolean(w.safehouse && w.stash && p.looting === w.stash.id), lootingAny: !w.safehouse && p.looting !== null, invOpen: inv.open && p.looting === null,
     shop: shop.open ? shop.mode : null, deploy: !$('deploy').hidden, rangeShot: tried, extracting: p.extractT > 0 || Boolean(p.result?.extracted),
   });
+  spot.update(playing ? dt : 0, { w, guide, view: eye, busy: (buttons & 3) !== 0 || spect, on: tune.spot > 0 });
   inv.update(w);
   if (shop.open) shop.update(w, profile);
   // 走過去、還沒跟他說話：商人隨口喊一句
@@ -1220,4 +1223,4 @@ if (AUTO) {
   if (served || ROOMS) await openOnline();
   openSave();
 }
-if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, get online() { return online; }, view, sfx, ambience, marks, numbers, hud, hands, q, inv, shop, store, get profile() { return profile; } }; // 測試用
+if (AUTO || q.has('debug')) window.fpsDemo = { get w() { return w; }, get online() { return online; }, view, sfx, ambience, marks, numbers, guide, spot, hud, hands, q, inv, shop, store, get profile() { return profile; } }; // 測試用

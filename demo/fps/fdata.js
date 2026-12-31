@@ -178,6 +178,7 @@ export const TUNE = {
   shake: 1, // 走路、被打到的鏡頭晃動
   gore: 1, // 血、斷肢
   guide: 1, // 新手指引
+  spot: 1, // 新手指引的聚光燈
 };
 // [最小, 最大, 一格, 名稱]
 export const TUNE_INFO = {
@@ -197,7 +198,12 @@ export const TUNE_INFO = {
   shake: [0, 1, 1, '鏡頭晃動'],
   gore: [0, 1, 1, '血和斷肢'],
   guide: [0, 1, 1, '新手指引'],
+  spot: [0, 1, 1, '新手的聚光燈'],
 };
+
+// 新手指引的聚光燈（fspot.js）。dim 旁邊多暗、hold 暗幾秒、fade 幾秒變回來、zoom 圈圈幾秒縮進來；look 指多遠以內的箱子、reach 多近就不寫字
+// min、most 圈圈最小幾點、最大佔畫面高度幾成；edge 畫面外的貼在離邊邊幾點；scan 幾秒找一次；calm 打起來之後收掉幾秒（near 公尺內有人發現你、起疑到 heed）；brief 撤離點指幾秒、back 走到多近再出來
+export const SPOT = { dim: 0.62, hold: 3.2, fade: 0.7, zoom: 0.45, look: 14, reach: 2.4, min: 64, most: 0.7, edge: 64, pad: 9, scan: 0.25, calm: 4, near: 40, heed: 0.2, brief: 15, back: 40 };
 
 // 滑鼠：擋掉瀏覽器偶爾送來的假移動量（fmouse.js）。most：一筆超過視窗的幾成；big：多大才算可疑（點）；moving：每毫秒幾點算在移動；burst：突然快幾倍；memory：看最近幾毫秒
 // 沒辦法鎖滑鼠的時候：edge：畫面邊邊幾成算在邊邊；turn：一秒往左右、上下轉幾弧度

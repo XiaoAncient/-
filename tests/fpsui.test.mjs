@@ -133,9 +133,9 @@ test('第一人稱新手指引：步驟和原版一樣多，按鍵是第一人�
 });
 
 test('第一人稱設定：每一項都有預設值，在範圍裡；開關只有 0 和 1', () => {
-  for (const k of ['volume', 'ambience', 'music', 'ripples', 'numbers', 'shake', 'gore', 'guide']) {
+  for (const k of ['volume', 'ambience', 'music', 'ripples', 'numbers', 'shake', 'gore', 'guide', 'spot']) {
     const [lo, hi, , name] = TUNE_INFO[k];
     assert.ok(name && TUNE[k] >= lo && TUNE[k] <= hi, k);
   }
-  for (const k of ['ripples', 'numbers', 'shake', 'gore', 'guide']) assert.deepEqual([TUNE[k], ...TUNE_INFO[k].slice(0, 2)], [1, 0, 1], k);
+  for (const k of ['ripples', 'numbers', 'shake', 'gore', 'guide', 'spot']) assert.deepEqual([TUNE[k], ...TUNE_INFO[k].slice(0, 2)], [1, 0, 1], k);
 });
