@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Sfx, soundFiles } from '../demo/fps/faudio.js';
-import { BOOM_FAR, CALLS, FX } from '../demo/fps/fdata.js';
+import { BOOM_FAR, CALLS, FX, PELLETS } from '../demo/fps/fdata.js';
 import { cleanEvent, packEvent } from '../demo/fps/fproto.js';
 import { createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
 import { B } from '../src/sim/tiles.js';
@@ -50,7 +50,8 @@ test('試聽選的錄音：什麼事情放哪一種', () => {
   assert.deepEqual(play({ ...hit, head: true }), ['head']);
   assert.equal(heard.made, 0, '爆頭：只放選的那一種，沒有「叮」');
   assert.deepEqual(play({ ...hit, ar: 3, bounced: true }), ['plate']);
-  assert.deepEqual(play({ ...hit, ar: 5, bounced: true }), []);
+  assert.deepEqual(play({ type: 'noise', kind: 'bark', id: 7, ...near }), ['bark']);
+  assert.equal(heard.files.length, 1, '錄音裡已經是完整的一聲，不用叫兩次');
   assert.deepEqual(play({ type: 'door', ...near }), ['open']);
   assert.deepEqual(play({ type: 'door', ...near, shut: true }), ['shut']);
   assert.deepEqual(play({ type: 'swing', id: 7, ...near }), ['swing']);
@@ -109,4 +110,55 @@ test('開門和關門是兩種聲音：事件分得出來，連線也送得到',
   assert.ok(shut?.shut, '關門');
   assert.equal(cleanEvent(packEvent(shut), w).shut, true);
   assert.ok(!cleanEvent(packEvent(open), w).shut);
+});
+
+test('打到身體：沒穿、打穿、大部分擋住、擋下來是四種聲音，不再疊合成的；頭盔還是金屬聲', () => {
+  const hit = { type: 'hit', mine: true, id: 3, ...near };
+  for (const me of [false, true]) {
+    for (const [ar, name] of [[0, 'bare'], [1, 'vest'], [2, 'vest'], [3, 'plate'], [4, 'stop'], [5, 'stop']]) {
+      const { play, heard } = ear();
+      assert.deepEqual(play({ ...hit, ar, bounced: ar === 5, me, mine: !me }), [name], `${ar}`);
+      assert.equal(heard.made, 0, `${ar}`);
+    }
+  }
+  const helmet = ear();
+  assert.deepEqual(helmet.play({ ...hit, head: true, ar: 5, bounced: true }), []);
+  assert.ok(helmet.heard.made > 0, '頭盔擋下來：金屬聲');
+  // 野獸沒有衣服：打穿硬皮是打到肉
+  assert.deepEqual(ear().play({ ...hit, id: 8, ar: 1 }), ['bare']);
+  // 靶場的假人：沒穿的時候悶悶一聲，穿了和人一樣
+  assert.deepEqual(ear().play({ ...hit, dummy: true, ar: 0 }), []);
+  assert.deepEqual(ear().play({ ...hit, dummy: true, ar: 1 }), ['vest']);
+});
+
+test('霰彈一次好幾顆：同一個人只放一聲，打到牆最多幾聲', () => {
+  const { play, heard, s } = ear();
+  const shot = (e) => {
+    let n = 0;
+    for (let i = 0; i < 9; i++) {
+      play({ ...near, ...e });
+      n += heard.files.length;
+    }
+    return n;
+  };
+  assert.equal(shot({ type: 'hit', mine: true, id: 3, ar: 0 }), 1);
+  assert.equal(shot({ type: 'hit', mine: true, id: 4, ar: 0 }), 1, '別的人另外算');
+  assert.equal(shot({ type: 'impact' }), PELLETS.wall);
+  s.ctx.currentTime += PELLETS.gap * 1.5;
+  assert.equal(shot({ type: 'hit', mine: true, id: 3, ar: 0 }), 1, '下一槍又有');
+});
+
+test('刀砍中是切開的聲音；被野獸咬、被殭屍抓不是', () => {
+  const hit = { type: 'hit', melee: true, ar: -1, ...near };
+  assert.deepEqual(ear().play({ ...hit, id: 3, by: 1, mine: true }), ['stab']);
+  assert.deepEqual(ear().play({ ...hit, id: 1, by: 5, me: true }), ['stab']);
+  for (const by of [7, 8]) {
+    const a = ear();
+    assert.deepEqual(a.play({ ...hit, id: 1, by, me: true }), []);
+    assert.ok(a.heard.made > 0);
+  }
+  const b = ear();
+  b.w.player.melee = { id: 'melee_wrench' };
+  assert.deepEqual(b.play({ ...hit, id: 3, by: 1, mine: true }), [], '管鉗是砸的');
+  assert.ok(b.heard.made > 0);
 });

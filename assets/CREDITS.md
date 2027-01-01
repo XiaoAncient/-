@@ -115,6 +115,11 @@
 | `fx_boomfar_*` | 遠的爆炸：幾段錄音疊在一起 | The Free Firearm Sound Library（槍聲，來源同上面的 `near_*`）；rubberduck「25 CC0 bang / firework SFX」「75 CC0 breaking / falling / hit sfx」；NenadSimic「Muffled Distant Explosion」 | 都是 CC0：https://opengameart.org/content/25-cc0-bang-firework-sfx 、https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx 、https://opengameart.org/content/muffled-distant-explosion |
 | `fx_boom_*` | 近的爆炸：幾段錄音疊在一起 | The Free Firearm Sound Library（槍聲，來源同上面的 `near_*`）；Spring Spring「Various Sound Effects」的 dull_explosion；rubberduck「100 CC0 SFX #2」 | 都是 CC0：https://opengameart.org/content/various-sound-effects-0 、https://opengameart.org/content/100-cc0-sfx-2 |
 | `fx_wall_*` | 子彈打到牆和地上 | themightyglider「Breaking Rock」 | CC0（https://opengameart.org/content/breaking-rock） |
+| `fx_bare_*` | 子彈打到沒穿防彈衣的身體 | Independent.nu「8 wet squish/slurp impacts」；MentalSanityOff「Jump Landing Sound」 | 都是 CC0：https://opengameart.org/content/8-wet-squish-slurp-impacts 、https://opengameart.org/content/jump-landing-sound |
+| `fx_vest_*` | 子彈打穿防彈衣 | 同上兩個；Kenney「50 RPG sound effects」 | 都是 CC0：https://opengameart.org/content/8-wet-squish-slurp-impacts 、https://opengameart.org/content/jump-landing-sound 、https://opengameart.org/content/50-rpg-sound-effects |
+| `fx_stop_*` | 防彈衣擋下來 | Kenney「50 RPG sound effects」 | CC0（https://opengameart.org/content/50-rpg-sound-effects） |
+| `fx_stab_*` | 刀砍中 | Luckius「Various paper sound effects」；Eldritch Grim「Ripping Into Meat」；qubodup「Punch」 | 都是 CC0：https://opengameart.org/content/various-paper-sound-effects 、https://opengameart.org/content/ripping-into-meat 、https://opengameart.org/content/punch |
+| `fx_bark_*` | 野狗吠叫 | pauliuw「Dog sounds」；qubodup「Dog Snarl Grunt Grumble」 | 都是 CC0：https://opengameart.org/content/dog-sounds 、https://opengameart.org/content/dog-snarl-grunt-grumble |
 | `fx_zfound_*` | 霧屍發現你 | Darsycho「Monster Snarls」 | CC0（https://opengameart.org/content/monster-snarls） |
 | `fx_zdead_*` | 霧屍倒下 | ArcadeParty「Zombie / Skeleton / Monster Voice Effects」 | CC0（https://opengameart.org/content/zombie-skeleton-monster-voice-effects） |
 | `fx_head_*` | 爆頭 | qubodup「Impact」；rubberduck「100 CC0 metal and wood SFX」 | 都是 CC0：https://opengameart.org/content/impact 、https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
@@ -126,4 +131,4 @@
 | `fx_growl_*` | 野狗撲過來的低吼 | qubodup「Dog Snarl Grunt Grumble」 | CC0（https://opengameart.org/content/dog-snarl-grunt-grumble） |
 | `fx_whine_*` | 野狗倒下的哀叫 | pauliuw「Dog sounds」 | CC0（https://opengameart.org/content/dog-sounds） |
 
-子彈飛過、彈殼、打到身體、其他護甲、其他野獸和殭屍的叫聲是程式合成的。開箱子、背包、蟲鳴用遊戲本體的 `assets/sfx/`（出處在上面）。
+子彈飛過、彈殼、頭盔擋下子彈、其他野獸和殭屍的叫聲是程式合成的。開箱子、背包、蟲鳴用遊戲本體的 `assets/sfx/`（出處在上面）。
