@@ -9,7 +9,7 @@ import { attGeo, buildGun, loadGeo } from '../demo/fps/fguns.js';
 import { buildHand } from '../demo/fps/fhand.js';
 import { specOf } from '../demo/fps/fspec.js';
 import { canPress, pressTimes, createSafe, createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
-import { DRAW, DT, STEP, RIPPLE } from '../demo/fps/fdata.js';
+import { DRAW, DT, STEP, RELOAD, RIPPLE } from '../demo/fps/fdata.js';
 import { footfall, soundFiles } from '../demo/fps/faudio.js';
 import { inSight, placeOf, rippleOf } from '../demo/fps/fripple.js';
 import { clickOf, helpOf, loadNo, tipText } from '../demo/fps/fbag.js';
@@ -20,7 +20,7 @@ import { F } from '../src/sim/tiles.js';
 import { newProfile } from '../src/sim/profile.js';
 import { makeItem } from '../src/sim/inventory.js';
 
-const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^(zw|train)_/.test(id));
+const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^train_/.test(id));
 
 // ---------- 換彈 ----------
 
@@ -52,7 +52,7 @@ const onScreen = (name, M) => dots(name.split('#')[0]).some(([x, y, z]) => {
   const d = -q[2];
   return d > 0.012 && Math.abs(q[1]) < (TH / 1.6) * d && Math.abs(q[0]) < TH * d;
 });
-const room = createWorld(7331);
+let room = createWorld(7331);
 room.enemies = [];
 room.entities = [room.player];
 function reloadFrames(id, { mag = 0, stop = null } = {}) {
@@ -401,6 +401,7 @@ test('第一人稱的背包：右鍵裝備真的會穿上', () => {
 
 const MAGS = RAID_GUNS.filter(canPress);
 function dragLoad(id, mag, n = 60, { slot = 0, held = 0, ammo = null, more = () => ({}) } = {}) {
+  if (room.time > 300) room = createWorld(5); // 一局的時間快用完了
   const w = room;
   const p = w.player;
   const it = Object.assign(makeItem(w, id), { mag });
@@ -499,7 +500,7 @@ test('第一人稱：拖到沒拿在手上的那把會先換過去；口徑不�
 });
 
 test('第一人稱：有彈匣的槍才有壓子彈的動作，用的是那把槍自己的彈匣，每一格接得起來', () => {
-  assert.deepEqual(RAID_GUNS.filter((id) => !canPress(id)).sort(), ['bow_steel', 'crossbow', 'launcher_40', 'lmg_556', 'pistol_revolver', 'shotgun_auto', 'shotgun_double', 'shotgun_police', 'shotgun_pump', 'shotgun_short', 'sniper_single']);
+  assert.deepEqual(RAID_GUNS.filter((id) => !canPress(id)).sort(), ['bow_steel', 'crossbow', 'launcher_40', 'lmg_556', 'pistol_revolver', 'shotgun_auto', 'shotgun_double', 'shotgun_police', 'shotgun_pump', 'shotgun_short', 'sniper_single', ...RELOAD.cell, ...RELOAD.pair, 'zw_belt', 'zw_lever'].sort());
   for (const id of MAGS) {
     const { caliber } = WEAPONS[id];
     const T = pressTimes(id, 4);
@@ -535,7 +536,7 @@ test('第一人稱：每一把槍瞄準時，準星尖端就在畫面正中央�
   const eye = (M, v) => [0, 1, 2].map((i) => M.o[i] + M.r[i] * v[0] + M.u[i] * v[1] + M.f[i] * v[2]);
   for (const id of RAID_GUNS) {
     const S = sightOf(id, null);
-    if (S.scoped) continue;
+    if (S.scoped || RELOAD.pair.includes(id)) continue; // 雙槍瞄準也是看準星，不是看照門
     const shape = buildGun(id, MODELS);
     const out = new Parts();
     drawViewGun(out, id, { ...BASE, aim: 1, loaded: true, rounds: 2, slide: 0, reload: null, feed: null, cycle: null });
@@ -611,7 +612,7 @@ test('第一人稱：按 Y 檢視：有彈匣的拔出來看、裝回去、拉�
       return m;
     };
     const rest = frame(0);
-    const away = { mag: 0, slide: 0, bolt: 0, pump: 0, drum: 0, barrel: 0, lid: 0, arrow: 0 };
+    const away = { mag: 0, slide: 0, bolt: 0, pump: 0, drum: 0, barrel: 0, lid: 0, arrow: 0, lever: 0 };
     let old = rest;
     for (let i = 1; i <= steps; i++) {
       const m = frame(i / steps);
@@ -624,7 +625,7 @@ test('第一人稱：按 Y 檢視：有彈匣的拔出來看、裝回去、拉�
         const P = m[`gun.${id}.${part}`];
         if (P) away[part] = Math.max(away[part], Math.hypot(...P.o.map((n, j) => n - B.o[j])), Math.hypot(...P.f.map((n, j) => n - B.f[j])) * 0.1);
       }
-      if (loaded && act === 'mag' && i / steps > 0.32 && i / steps < 0.48) assert.ok(Object.keys(m).some((k) => k.startsWith('load.')), `${id} 彈匣上面看得到子彈`);
+      if (loaded && act === 'mag' && !RELOAD.cell.includes(id) && i / steps > 0.32 && i / steps < 0.48) assert.ok(Object.keys(m).some((k) => k.startsWith('load.')), `${id} 彈匣上面看得到子彈`);
       // 手腕
       const list = Object.entries(m);
       const [palm, arm] = ['hand.palm', 'sleeve'].map((k) => list.filter(([n]) => n.split('#')[0] === k).map(([, M]) => M.f));
@@ -639,7 +640,7 @@ test('第一人稱：按 Y 檢視：有彈匣的拔出來看、裝回去、拉�
       assert.ok(away.mag > 0.15, `${id} 彈匣要拿出來（${away.mag.toFixed(2)}）`);
       assert.ok(Math.max(away.slide, away.bolt) > 0.03, `${id} 要拉槍機`);
     } else if (act === 'tube') assert.ok(away.pump > 0.05, `${id} 要推拉護木`);
-    else if (act === 'auto' || act === 'belt') assert.ok(away.bolt > 0.05, `${id} 要拉槍機`);
+    else if (act === 'auto' || act === 'belt') assert.ok(Math.max(away.bolt, away.lever) > 0.05, `${id} 要拉槍機`);
     if (act === 'belt') assert.ok(away.lid > 0.07, '上蓋要掀開');
     if (act === 'drum2') assert.ok(away.drum > 0.03);
     if (act === 'shell') assert.ok(away.barrel > 0.03);
@@ -658,8 +659,8 @@ test('第一人稱：按 Y 檢視：有彈匣的拔出來看、裝回去、拉�
       }
     }
   }
-  assert.deepEqual(kinds.mag.slice().sort(), MAGS.slice().sort(), '有彈匣的 25 把都會拔出來看');
-  assert.deepEqual(Object.keys(kinds).sort(), ['arrow', 'auto', 'belt', 'drum2', 'mag', 'shell', 'tube']);
+  assert.deepEqual(kinds.mag.slice().sort(), [...MAGS, ...RELOAD.cell].sort(), '有彈匣的都會拔出來看');
+  assert.deepEqual(Object.keys(kinds).sort(), ['arrow', 'auto', 'belt', 'drum2', 'mag', 'shell', 'tube', 'twin']);
 });
 
 test('第一人稱：真的按 Y，檢視從頭做到尾；開槍、換彈馬上收掉；時間到就停', () => {
@@ -727,7 +728,7 @@ test('第一人稱：左手整隻握在護木上，不會摸到前面露出來�
 test('第一人稱：機械瞄具照真槍的粗細，缺口裡只看得到一根準星', () => {
   for (const id of RAID_GUNS) {
     const S = sightOf(id, null);
-    if (S.scoped || id === 'pistol_service') continue; // 這把手槍是下載的模型
+    if (S.scoped || id === 'pistol_service' || RELOAD.pair.includes(id)) continue; // 這把手槍是下載的模型
     const pistol = WEAPONS[id].type === 'pistol';
     const shape = buildGun(id, MODELS);
     // 瞄準線下面 2 公釐的地方切一刀：照門、準星各佔了左右哪些地方

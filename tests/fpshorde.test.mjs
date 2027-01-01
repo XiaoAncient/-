@@ -344,11 +344,10 @@ test('殭屍第二批：多帶一把槍：按 4 和背上那把交換', () => {
 test('殭屍第二批：原版規則會發的事件都有聲音（或寫明不用）', () => {
   const src = fs.readFileSync(new URL('../src/sim/zombies.js', import.meta.url), 'utf8');
   const own = fs.readFileSync(new URL('../demo/fps/faudio.js', import.meta.url), 'utf8');
-  const A = { n: 0, tone: () => A.n++, noise: () => A.n++, beast: () => A.n++ };
+  const A = { n: 0, kindOf: () => 'giant', tone: () => A.n++, noise: () => A.n++, beast: () => A.n++, cry: () => A.n++ };
   const quiet = new Set(['zpts', 'zover', 'zrespawn', 'zgun', 'zacidw']); // 分數、結束（另外有音樂）、第四批的重來、另外有拿槍的聲音；zacidw 是火車模式的
-  const later = new Set(['zboss', 'zbossDown', 'zsplit', 'zslam', 'zslamW', 'zvanish', 'zsummon']); // 第三批
   for (const k of new Set([...src.matchAll(/type: '(z\w+)'/g)].map((m) => m[1]))) {
-    if (quiet.has(k) || later.has(k)) continue;
+    if (quiet.has(k)) continue;
     A.n = 0;
     const done = hordeSound(A, { type: k, x: 1, y: 1, on: true, me: true, level: 2 });
     assert.ok((done && A.n > 0) || own.includes(`'${k}'`), k);

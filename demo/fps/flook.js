@@ -7,6 +7,7 @@ import { WEAPONS } from '../../src/data/items.js';
 
 // 每一把做什麼：
 // mag 拔彈匣看、裝回去、拉槍機　drum 左輪：甩出彈巢、撥一下轉兩圈、甩回去　tube 泵動：翻過來看裝彈口、推拉護木　auto 半自動霰彈槍：看裝彈口、拉槍機
+// twin 雙槍：兩把翻過來看側面、一起轉兩圈
 // shell 折開的：抽出一發看、推回去、甩起來　belt 機槍：掀開上蓋看彈鏈、壓下去、拉槍機　bolt 弩：拿起箭看箭頭、放回去（沒有箭：順一下弦）
 export function lookAct(id, loaded = true) {
   const s = shapeOf(id);
@@ -14,6 +15,8 @@ export function lookAct(id, loaded = true) {
   if (RELOAD.hinge.includes(s)) return loaded ? 'shell' : 'break2';
   if (RELOAD.string.includes(s)) return loaded ? 'arrow' : 'string';
   if (RELOAD.belt.includes(s)) return 'belt';
+  if (RELOAD.pair.includes(s)) return 'twin';
+  if (RELOAD.cell.includes(s)) return 'mag';
   if (!canPress(s)) return GUNS[s].parts.includes('pump') ? 'tube' : 'auto';
   return 'mag';
 }
@@ -21,11 +24,11 @@ export function lookAct(id, loaded = true) {
 export function rackAct(id, loaded = true) {
   const s = shapeOf(id);
   if (WEAPONS[s].type === 'pistol') return loaded ? 'press' : null;
-  return handCycled(s) ? 'turn' : GUNS[s].rack[0] < 0 ? 'slap' : 'bolt';
+  return RELOAD.shell.includes(s) && handCycled(s) ? 'lever' : handCycled(s) ? 'turn' : GUNS[s].rack[0] < 0 ? 'slap' : 'bolt';
 }
 // 後半段（拉槍機、推拉護木）從幾成開始
 export const SECOND = { mag: 0.66, tube: 0.5, auto: 0.5, belt: 0.64 };
-export const secondAct = (act, id, loaded) => (act === 'mag' ? rackAct(id, loaded) : act === 'tube' ? 'pump' : act === 'auto' || act === 'belt' ? 'bolt' : null);
+export const secondAct = (act, id, loaded) => (act === 'mag' ? rackAct(id, loaded) : act === 'tube' ? 'pump' : act === 'auto' ? (handCycled(shapeOf(id)) ? rackAct(id, loaded) : 'bolt') : act === 'belt' ? 'bolt' : null);
 export const lookTime = (act) => DRAW.look[act] ?? DRAW.act[act] * DRAW.look.other;
 
 // 彈匣做到哪裡：v 是換彈匣的動作（fmodel.js 的 magPose）做到幾成，K 舉到面前多少，rot 在面前怎麼轉，pos 在哪裡（鏡頭座標，彈匣的中間）

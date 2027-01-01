@@ -62,6 +62,7 @@ const TABLE = (z0, z1) => [[z0, z1, true, true, [0, 0.02, 1, 0.98]], ...[[0.02, 
 export const ZOMB = { sill: 0.92, head: 2.12, climb: { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3 }, perch: [0.5, 1.0], short: 0.75, hang: 0.3, drop: 0.35,
   near: 9, marks: 6, // 背後的提示：幾公尺內、最多幾個
   bear: 2.2, // 小熊飛走幾秒
+  vanish: 0.14, // 瘋院長、霧之母消失在霧裡：看得到幾成（原版）
   ghost: [[6, 0.1], [2.5, 0.36]], // 隱形屍：離幾公尺、看得到幾成（中間慢慢變）
   mist: 0.62, // 濃霧回合：照得到的距離 × 多少的地方已經快看不到了
   mistCol: [0.05, 0.056, 0.062], gloom: 0.3, // 停電：天光、室內的底光剩多少
@@ -151,6 +152,23 @@ export const SHAPES = {
   shade: { scale: 1.02, hunch: [[0.09, 1.64], [0.28, 1.61], [0.34, 1.55]] },
   snagger: { scale: 1.07, hunch: [[0.13, 1.72], [0.24, 1.71], [0.3, 1.64]], acts: { aim: [0.08, 1.73], throw: [0.51, 1.59], pull: [0.03, 1.73] } },
   fireman: { scale: 1.05, hunch: [[0.09, 1.69], [0.17, 1.69], [0.24, 1.63]] },
+  // Boss（fboss.js）：大小照原版的比例，最大的頭頂剛好不會碰到天花板
+  butcher: { scale: 1.3, girth: 1.25, hunch: [[0.05, 2.09], [0.18, 2.09], [0.26, 2.02]] },
+  plague: { scale: 1.16, girth: 1.1, hunch: [[0.1, 1.86], [0.22, 1.85], [0.29, 1.78]], acts: { spit: [-0.26, 1.79] } },
+  summoner: { scale: 1.14, girth: 1.1, hunch: [[-0.01, 1.83], [0.04, 1.85], [0.11, 1.79]], acts: { cast: [-0.16, 1.81] } },
+  giant: { scale: 1.5, girth: 1.3, hunch: [[0.14, 2.41], [0.39, 2.36], [0.48, 2.26]], acts: { stomp: [0.07, 2.4] } },
+  stitch: { scale: 1.38, girth: 1.3, hunch: [[0.19, 2.21], [0.4, 2.17], [0.48, 2.08]] },
+  stitchling: { scale: 1.02, girth: 1.1, hunch: [[0.25, 1.61], [0.42, 1.56], [0.47, 1.48]] },
+  burner: { scale: 1.34, girth: 1.2, hunch: [[0.09, 2.15], [0.23, 2.15], [0.31, 2.07]], acts: { spit: [-0.32, 2.07] } },
+  warden: { scale: 1.12, hunch: [[0.05, 1.8], [0.2, 1.79], [0.26, 1.73]], acts: { cast: [-0.01, 1.79] } },
+  mistmother: { scale: 1.48, girth: 1.1, hunch: [[0.02, 2.38], [0.14, 2.4], [0.23, 2.32]], acts: { howl: [-0.44, 2.24], cast: [-0.13, 2.36] } },
+  aiwang: { scale: 1.34, girth: 1.15, hunch: [[0, 2.15], [-0.05, 2.16], [0.04, 2.1]], acts: { present: [-0.26, 2.11] } },
+  ot_ccw: { scale: 1, hunch: [[0.06, 1.61], [0.11, 1.61], [0.17, 1.56]], acts: { coil: [0.25, 1.4], leap: [0.68, 1.33], land: [0.35, 1.56] } },
+  ot_cto: { scale: 1.02, hunch: [[0.06, 1.64], [0.11, 1.64], [0.17, 1.59]], acts: { coil: [0.26, 1.42], leap: [0.7, 1.36], land: [0.36, 1.59] } },
+  ot_maran: { scale: 1, hunch: [[0.06, 1.6], [0.11, 1.61], [0.17, 1.56]], acts: { coil: [0.25, 1.39], leap: [0.68, 1.33], land: [0.35, 1.55] } },
+  ot_sch: { scale: 0.98, hunch: [[0.06, 1.57], [0.1, 1.58], [0.16, 1.53]], acts: { coil: [0.25, 1.37], leap: [0.67, 1.31], land: [0.35, 1.52] } },
+  ot_zhu: { scale: 1, hunch: [[0.06, 1.61], [0.11, 1.61], [0.17, 1.56]], acts: { coil: [0.25, 1.4], leap: [0.68, 1.33], land: [0.35, 1.56] } },
+  ot_boss: { scale: 1.06, girth: 1.1, hunch: [[0.07, 1.7], [0.11, 1.71], [0.17, 1.65]], acts: { coil: [0.26, 1.48], leap: [0.72, 1.42], land: [0.37, 1.65] } },
   patient: { scale: 0.97, hunch: [[0.23, 1.54], [0.32, 1.51], [0.36, 1.42]] },
   sewerhunter: { scale: 0.96, hunch: [[0.33, 1.49], [0.52, 1.3], [0.55, 1.21]], tuck: [1.15, 0.3, 0] },
   sewerpouncer: { scale: 1, hunch: [[0.42, 1.43], [0.55, 1.22], [0.6, 1.12]], coil: [0.6, 0.6], tuck: [1.2, 0.36, 0] },
@@ -209,6 +227,10 @@ export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman
   'elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss'];
 // 只有殭屍模式才有的（霧屍、野狗搜打撤也有）
 export const HORDE = ['runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'tank', 'jumper', 'grabber', 'shade', 'snagger', 'fireman'];
+// 加班回合（彩蛋）的人講話多高（和原版一樣）
+export const OT_PITCH = { aiwang: 92, ot_ccw: 130, ot_cto: 108, ot_maran: 104, ot_sch: 126, ot_zhu: 114, ot_boss: 98 };
+export const OFFICE = ['aiwang', 'ot_ccw', 'ot_cto', 'ot_maran', 'ot_sch', 'ot_zhu', 'ot_boss'];
+export const BOSSES = ['butcher', 'plague', 'summoner', 'giant', 'stitch', 'stitchling', 'burner', 'warden', 'mistmother'];
 // 測試房間（地圖是原版的 src/sim/testroom.js）。pass：密碼的雜湊，換密碼看 README 的「開發者工具」；hall：大廳（有屋頂）；range：靶場；dummy：假人站的地方（沙包擋不到）；day：全亮的時候多亮；again：死了幾秒後重來
 export const TEST = { pass: 0x72a6b987, hall: { x: 3, y: 3, w: 24, h: 16 }, range: { x0: 27, y0: 1, x1: 54, y1: 17 }, dummy: [50.5, 7], day: 0.8, again: 1.5 };
 // 新手教學（fschool.js）。hits：打中靶子幾次；ammo、low：一盒子彈幾發、剩幾發的時候再給；cut：治療那一步先扣到幾點血；floor：流血不會低於
@@ -321,7 +343,7 @@ export const GUNPLAY = {
 
 // 後座力：照真的槍算。子彈的衝量 ÷ 槍的重量 ＝ 槍往後的速度，再乘上這種槍「往上翻」的程度
 // 衝量（公斤・公尺／秒）是常見彈頭重量、初速估的概略值；重量（公斤）是同類真槍的大概重量
-export const IMPULSE = { '9mm': 3.3, 45: 4.6, '556': 5.8, '762': 7.8, 308: 11.6, '12g': 15, bolt: 0.6, '40mm': 17 };
+export const IMPULSE = { cell: 1.6, gas: 24, tesla: 9, nail: 1.3, '9mm': 3.3, 45: 4.6, '556': 5.8, '762': 7.8, 308: 11.6, '12g': 15, bolt: 0.6, '40mm': 17 };
 // 每一把槍多重（同類真槍的大概重量），沒寫的照 RECOIL 裡同一類的
 export const GUN_KG = {
   pistol_old: 0.75, pistol_service: 0.85, pistol_revolver: 1, pistol_auto: 0.9, pistol_silenced: 1.15, pistol_45: 1,
@@ -329,6 +351,7 @@ export const GUN_KG = {
   rifle_ar: 3.8, rifle_556: 3.4, rifle_mil: 3.6, rifle_battle: 4.5, rifle_carbine: 3.9, rifle_silenced: 4.2, rifle_dmr: 5.2, rifle_marksman: 4.6,
   shotgun_pump: 3.3, shotgun_auto: 3.8, shotgun_double: 3.1, shotgun_short: 2.6, shotgun_foreman: 4.2, shotgun_police: 3.4, shotgun_drum: 5.2,
   sniper_bolt: 4.3, sniper_single: 3.2, sniper_mist: 4.6, sniper_heavy: 6.5, sniper_amr: 12.5,
+  zw_raygun: 1.2, zw_thunder: 6.5, zw_tesla: 4.6, zw_nail: 2.6, zw_lever: 3.3, zw_drum: 5.4, zw_belt: 9.5, zw_dual: 1.1, zw_amr: 12,
 };
 // flip：每 1 公尺／秒往上幾度　side：左右亂跳（往上的幾成）　drift：固定偏右（往上的幾成）
 // stay：跳上去之後不會自己回來的部分（連發要自己往下拉）　w：彈回來多快（越大越快）　push：槍身往後撞幾公尺
@@ -348,8 +371,10 @@ export const RECOIL = {
 // 換彈的動作（時間、裝幾發都照原版）。沒寫的是換彈匣
 // shell：一發一發塞　drum：左輪，彈巢甩出來一顆一顆塞　hinge：折開槍管塞　string：拉弦上箭
 export const RELOAD = {
-  shell: ['shotgun_pump', 'shotgun_auto', 'shotgun_short', 'shotgun_police'], drum: ['pistol_revolver'], hinge: ['shotgun_double', 'sniper_single', 'launcher_40'], string: ['crossbow', 'bow_steel'], belt: ['lmg_556'],
-  cycle: ['shotgun_pump', 'shotgun_short', 'shotgun_police', 'sniper_bolt', 'sniper_mist', 'sniper_heavy', 'sniper_amr'], // 打一發要拉一次
+  shell: ['shotgun_pump', 'shotgun_auto', 'shotgun_short', 'shotgun_police', 'zw_lever'], drum: ['pistol_revolver'], hinge: ['shotgun_double', 'sniper_single', 'launcher_40'], string: ['crossbow', 'bow_steel'], belt: ['lmg_556', 'zw_belt'],
+  pair: ['zw_dual'], // 兩把一起：彈匣掉出來，兩把往腰上的新彈匣壓下去
+  cell: ['zw_raygun', 'zw_thunder', 'zw_tesla', 'zw_nail'], // 電池、氣罐、釘條：整個換，不能一發一發壓
+  cycle: ['shotgun_pump', 'shotgun_short', 'shotgun_police', 'sniper_bolt', 'sniper_mist', 'sniper_heavy', 'sniper_amr', 'zw_amr', 'zw_lever'], // 打一發要拉一次
 };
 
 // 壓子彈（背包裡把子彈拖到槍上）：差幾發就一發一發壓幾次，壓一發槍裡才多一發。按 R 換彈還是原版的時間
@@ -361,14 +386,14 @@ export const DRAW = {
   away: 0.17, // 舊的放下去
   time: { pistol: 0.45, smg: 0.58, rifle: 0.64, lmg: 0.78, shotgun: 0.64, sniper: 0.72, bow: 0.64, launcher: 0.68, melee: 0.42 }, // 新的拿起來
   // 拿起來之後檢查一下槍：每一種動作多久
-  act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72 },
+  act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72, lever: 0.7, twirl: 0.66 },
   // 近戰的花招（樣子在 ftricks.js）：[拿出來的, 按 Y 檢視的] 幾秒。越稀有越久、越花。拿出來 0.2 秒後就能揮，一揮花招就收掉
   melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6],
     // 開箱的刀（fitems.js、fflips.js）
     melee_butterfly: [2, 6.4], melee_karambit: [1.7, 5.4], melee_m9: [1.8, 5.4], melee_skeleton: [1.7, 5.6], melee_flip: [1.7, 5.4], melee_kukri: [1.8, 5.6], melee_bowie: [1.8, 5.6], melee_shadow: [1.7, 5.2],
     melee_butter: [0.8, 2.8], melee_cutter: [0.9, 3], melee_fruit: [0.75, 2.6] },
   // 槍按 Y 檢視幾秒（flook.js）：mag 拔彈匣看一看再拉槍機、drum2 左輪轉彈巢、tube／auto 看裝彈口、shell 抽一發出來看、belt 掀機槍上蓋、arrow 拿起箭看；other：其他沿用上面 act 的動作，慢幾倍
-  look: { mag: 3, drum2: 2.8, tube: 2.4, auto: 2.5, shell: 2.7, break2: 2, belt: 3.4, arrow: 2.6, other: 1.6 },
+  look: { mag: 3, drum2: 2.8, tube: 2.4, auto: 2.5, shell: 2.7, break2: 2, belt: 3.4, arrow: 2.6, twin: 3, other: 1.6 },
   // 金色的槍按 Y 先演的那一段（fshow.js）幾秒；join：最後幾秒和後面拔彈匣的動作接在一起
   show: { rifle_silenced: 3.3, shotgun_foreman: 3.4, sniper_mist: 4.4, rifle_mil: 3.7, smg_sup556: 3.2, bow_steel: 3.7, sniper_amr: 3.8, join: 0.2 },
   mist: { every: 0.09, size: 0.014, a: 0.07, life: 0.7 }, // 祭刀的水氣：多久一團、多大（公尺）、多濃、幾秒散掉
@@ -391,6 +416,8 @@ export const DRAW = {
     shotgun_pump: ['back', 'pump'], shotgun_police: ['port', 'pump'], shotgun_short: ['under', 'pump'], shotgun_auto: ['under', 'bolt'], shotgun_foreman: ['haul', 'tap'], shotgun_drum: ['haul', 'bolt'], shotgun_double: ['sling', 'break'],
     sniper_bolt: ['back', 'turn'], sniper_mist: ['port', 'turn'], sniper_single: ['back', 'break'], sniper_heavy: ['haul', 'turn'], sniper_amr: ['haul', 'bolt2'],
     crossbow: ['under', 'string'], bow_steel: ['back', 'string'], launcher_40: ['haul', 'break'],
+    // 殭屍模式專用。lever 扳一下槓桿、twirl 兩把一起用手指轉一圈
+    zw_raygun: ['chest', 'press2'], zw_thunder: ['back', 'cover'], zw_tesla: ['sling', 'bolt2'], zw_nail: ['hip', 'bolt2'], zw_lever: ['port', 'lever'], zw_drum: ['haul', 'slap'], zw_belt: ['sling', 'cover'], zw_dual: ['hip', 'twirl'], zw_amr: ['sling', 'turn'],
   },
 };
 
@@ -508,8 +535,10 @@ export const NUMBERS = { max: 24, join: 0.12, life: 0.9, crit: 1.3, up: 34 };
 export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
+// 原版的說明裡，第一人稱按鍵不一樣的（Z 是趴下，誘餌娃娃改成 V）
+export const ownKeys = (s) => s.replace(/按 Z/g, '按 V');
 export const NET = {
-  ver: 14, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 15, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

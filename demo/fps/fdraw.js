@@ -29,7 +29,9 @@ import { WEAPONS } from '../../src/data/items.js';
 import { CLIMB, DRAW, FLASH, GORE, GUNPLAY, HOME, MOVES, NIGHT, QUALITY, SCHOOL, TEST, TOWER } from './fdata.js';
 import { dummyGeo } from './fhome.js';
 import { isBoards, zombGeo, zombThings } from './fasylum.js';
-import { ghostOfShade, hordeFx, hordeLights, thingsOf, towerGeo, weather } from './fhordefx.js';
+import { isOffice, officeEvent, officeFx, officeGeo } from './fotfx.js';
+import { bossEvent, bossFx, bossLights, flameOf, ghostOfBoss } from './fbossfx.js';
+import { FLARE, ghostOfShade, hordeFx, hordeLights, thingsOf, towerGeo, weather, zapEvent } from './fhordefx.js';
 import { MAIN_W, ROOMS, boatGeo, heliGeo, rotorGeo, ropeGeo, towerTop, visitors } from './fcity.js';
 import { zoneOf } from '../../src/sim/zones.js';
 
@@ -494,6 +496,10 @@ export class View {
       e = { ...e, z: 1.25 };
       add(20, [0.09, 0.1, 0.13], 4, 0.032, 0.9, 1);
       add(8, [0.6, 0.55, 0.4], 5, 0.012, 0.4, 1);
+    } else if (e.type === 'zap' || e.type === 'zblast' || e.type === 'zchain') {
+      zapEvent(this, e);
+    } else if (this.w.horde && (bossEvent(this, e) || officeEvent(this, e))) {
+      // Boss 的都在 fbossfx.js、加班回合的在 fotfx.js
     } else if (e.type === 'zacid') {
       e = { ...e, z: 0.1 };
       add(22, [0.2, 0.36, 0.04], 3.4, 0.024, 0.7, 2);
@@ -549,7 +555,7 @@ export class View {
   bleed(e) {
     const { w } = this;
     const { d } = e;
-    if (!this.gore) return void (!e.fire && this.dust(e, 3, [0.4, 0.37, 0.33], 0.06, 0.35, 0.4)); // 不要血：只有衣服上的灰
+    if (!this.gore || isOffice(this.who(e.id))) return void (!e.fire && this.dust(e, 3, [0.4, 0.37, 0.33], 0.06, 0.35, 0.4)); // 不要血：只有衣服上的灰
     const foe = this.who(e.id);
     const gun = WEAPONS[e.gun]; // 近戰、被火燒、被咬的沒有槍
     if (e.fire) return;
@@ -623,7 +629,7 @@ export class View {
       const o = bones[g]?.o ?? [e.x, 1.4, e.y];
       for (let i = 0; i < (g === 'head' ? 34 : 18); i++) this.fling(o, [ev.dir.x * 2 + (Math.random() - 0.5) * 4, 1 + Math.random() * 2.6, ev.dir.y * 2 + (Math.random() - 0.5) * 4], 0.014);
     }
-    S.flow = { t: this.gore ? 0 : GORE.spurt, gone: ev.gone.length > 0, made: !this.gore };
+    S.flow = { t: this.gore ? 0 : GORE.spurt, gone: ev.gone.length > 0, made: !this.gore || isOffice(e) };
   }
   // 飛在空中的肢體會滴血；落地的地方留一塊
   drip(g) {
@@ -816,6 +822,7 @@ export class View {
       load: () => ['load', plain(loadGeo())],
       zomb: () => ['zomb', plain(zombGeo())],
       tower: () => ['tower', plain(towerGeo())],
+      office: () => ['office', plain(officeGeo())],
       thing: () => ['thing', plain(Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((cls) => {
         const g = new Geo(4000);
         dummyGeo(g, cls);
@@ -904,7 +911,7 @@ export class View {
       const out = new Parts();
       const S = this.stateOf(e);
       const bones = drawScav(out, e, v.alpha, S.anim);
-      const show = w.horde ? ghostOfShade(e, d) : 1; // 隱形屍：慢慢變透明、慢慢現形
+      const show = w.horde ? ghostOfShade(e, d) * ghostOfBoss(e) : 1; // 隱形屍：慢慢變透明、慢慢現形
       S.show = S.show === undefined || e.dead ? show : S.show + (show - S.show) * (1 - Math.exp(-7 * v.dt));
       this.men.push({ show: S.show, list: out.list, off, e, bones, wounds: S.wounds, d, see, lo: d > 22 * this.zoom, sky: this.lightAt(e) });
     }
@@ -1236,6 +1243,11 @@ export class View {
       const c = (G && e.gun ? at(G, ...tipOf(e.gun.id, e.gun.att)) : at(facing(e.x, 1.4 + (e.lift ?? 0), e.y, e.yaw), 0.1, 0, 1.05)).map((q, i) => q + m.off[i]);
       f.at = c;
       const s = (0.22 + Math.random() * 0.12) * (f.sup ? 0.3 : 1); // 消音的火光很小
+      const glow = FLARE[e.gun?.id];
+      if (glow) {
+        this.quad(c, mul(B.r, s), mul(B.u, s), 8, glow);
+        continue;
+      }
       this.quad(c, mul(B.r, s), mul(B.u, s), 1, [7, 4.2, 1.8], Math.random());
     }
     if (this.flashes) this.flashes = this.flashes.filter((f) => f.t > 0);
@@ -1247,13 +1259,17 @@ export class View {
     const near = (x, y) => Math.hypot(x - eye[0], y - eye[2]) < Math.min(v.far, 60) && this.place(x, y) === STAY;
     for (const o of visitors(w, this.time)) if (o.zone === this.zone && Math.hypot(o.x - eye[0], o.y - eye[2]) < v.far + 20) out.push({ list: o.list, sky: 1 });
     for (const g of w.throwables) {
-      if (!near(g.x, g.y) || (!g.landed && g.t < 0.08)) continue; // 剛離手的時候還在畫面上的手裡
+      if (g.energy || !near(g.x, g.y) || (!g.landed && g.t < 0.08)) continue; // 剛離手的時候還在畫面上的手裡
       const x = (g.px ?? g.x) + (g.x - (g.px ?? g.x)) * v.alpha;
       const y = (g.py ?? g.y) + (g.y - (g.py ?? g.y)) * v.alpha;
       const h = heightOf(g)[0] + (w.wells ? liftAt(w, x, y) : 0);
       const kind = g.shell ? 'grenade' : g.kind;
       const a = Math.atan2(g.dy, g.dx);
-      const M = joint(facing(x, h, y, a), 0, 0, 0, g.landed ? 0 : g.shell ? 0 : g.t * 9, 0, g.landed && !g.shell ? 1.45 : 0);
+      const M = joint(facing(x, h, y, a), 0, 0, 0, g.landed ? 0 : g.shell ? 0 : g.t * 9, 0, g.landed && !g.shell && kind !== 'decoy' ? 1.45 : 0);
+      if (g.landed && kind === 'decoy') { // 誘餌娃娃：坐在地上，跟著音樂左右搖
+        const s = w.time * 9.8;
+        Object.assign(M, joint(facing(x, 0.085 + Math.abs(Math.sin(s)) * 0.025, y, a + Math.PI + Math.sin(s * 0.5) * 0.5), 0, 0, 0, 0, 0, Math.sin(s) * 0.22));
+      }
       if (!this.parts[`throw.${kind}`]) this.wear(`throw.${kind}`, false);
       out.push({ list: [[`throw.${kind}`, M, 1, '']], sky: this.lightAt({ x, y }) });
     }
@@ -1304,12 +1320,13 @@ export class View {
     }
     // 身上著火的人
     for (const m of this.men) {
-      if (!(m.e.burn) || m.d > 60) continue;
+      const F = flameOf(m.e);
+      if (!F || m.d > 60) continue;
       const foot = [m.e.x + m.off[0], (m.e.lift ?? 0) + m.off[1], m.e.y + m.off[2]];
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < F[2]; i++) {
         const u = (this.time * 1.4 + hash(i, 4)) % 1;
         const z = 0.24 * (1 - u * 0.5);
-        this.quad([foot[0] + (hash(i, 1) - 0.5) * 0.4, foot[1] + 0.3 + hash(i, 2) * 1.1 + u * 0.5, foot[2] + (hash(i, 3) - 0.5) * 0.4], mul(B.r, z * 0.7), mul([0, 1, 0], z), 5, [2.4 * (1 - u), 0.9 * (1 - u), 0.2 * (1 - u)], hash(i, 6) + this.time * 0.4);
+        this.quad([foot[0] + (hash(i, 1) - 0.5) * F[1], foot[1] + 0.3 + hash(i, 2) * F[0] + u * 0.5, foot[2] + (hash(i, 3) - 0.5) * F[1]], mul(B.r, z * 0.7), mul([0, 1, 0], z), 5, [2.4 * (1 - u), 0.9 * (1 - u), 0.2 * (1 - u)], hash(i, 6) + this.time * 0.4);
       }
     }
     for (const b of this.booms) {
@@ -1334,6 +1351,8 @@ export class View {
         this.quad([d.x, 0.03, d.y], [0.6, 0, 0], [0, 0, 0.6], 8, [0.03, 0.3, 0.1]);
       }
       hordeFx(this, v, eye, B);
+      bossFx(this, v, eye, B);
+      officeFx(this, v, eye, B);
     }
     // 撤離點：地上的圈（和原版一樣：開著的綠色、快開的黃色）
     if (w.raid) extractDefs(w).forEach((e, i) => {
@@ -1417,18 +1436,21 @@ export class View {
       breath(view.fire, pos(view.fire.from), pos(view.fire.to));
       this.flushFx(view.vp);
     }
+    this.muzzle = view.tip && pos(view.tip);
     if (this.flash > 0) {
       const type = WEAPONS[v.item?.id]?.type;
       const s = flashSize(type, v.aim, this.sup);
       const a = Math.random() * 6;
       const c = pos(view.tip);
+      const glow = FLARE[v.item?.id];
       this.gl.depthRange(0, GUN_DEPTH);
+      if (glow) for (const k of [1.6, 0.7]) this.quad(c, mul(B.r, s * k), mul(B.u, s * k), 8, mul(glow, 1.1 - k * 0.4));
       // 照深度畫：被槍身、準星擋住的地方看不到
-      if (s > 0.004) this.quad(c.map((q, i) => q + B.f[i] * 0.02), B.r.map((q, i) => (q * Math.cos(a) + B.u[i] * Math.sin(a)) * s), B.r.map((q, i) => (-q * Math.sin(a) + B.u[i] * Math.cos(a)) * s), 1, [5, 3, 1.25], Math.random()); // 晚上看起來已經很亮，太大會擋住目標
+      if (s > 0.004 && !glow) this.quad(c.map((q, i) => q + B.f[i] * 0.02), B.r.map((q, i) => (q * Math.cos(a) + B.u[i] * Math.sin(a)) * s), B.r.map((q, i) => (-q * Math.sin(a) + B.u[i] * Math.cos(a)) * s), 1, [5, 3, 1.25], Math.random()); // 晚上看起來已經很亮，太大會擋住目標
       this.flushFx(view.vp);
       if (this.fired) {
         this.fired = false; // 一發只冒一次煙
-        this.bits.push(...muzzleSmoke(type, v.aim, c, B.r, B.f));
+        if (!glow) this.bits.push(...muzzleSmoke(type, v.aim, c, B.r, B.f));
       }
     }
     this.gl.depthRange(GUN_DEPTH, 1);

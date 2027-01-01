@@ -7,7 +7,7 @@ import { weaponStats } from '../../src/sim/stats.js';
 import { capacity, secureSlots } from '../../src/sim/inventory.js';
 import { usedSlots } from '../../src/sim/stash.js';
 import { containerName } from '../../src/sim/containers.js';
-import { GUNPLAY } from './fdata.js';
+import { GUNPLAY, ownKeys } from './fdata.js';
 import { hasPic, pic } from './ficons.js';
 
 const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -104,7 +104,7 @@ export function fillTip(tip, it, more = []) {
     else stats.append(make('p', /^[✦◆]/.test(v) ? 'mark' : '', v));
   }
   tip.className = `tooltip r-${d.rarity}`;
-  tip.replaceChildren(head, stats, make('div', 't-desc', d.desc), ...more);
+  tip.replaceChildren(head, stats, make('div', 't-desc', ownKeys(d.desc)), ...more);
   tip.hidden = false;
 }
 // 放在滑鼠旁邊，不超出畫面

@@ -40,6 +40,7 @@ export const outfitOf = (e) => {
   if (e.kind === 'player') return PALS + colorOf(e.color);
   const list = WHO[e.type] ?? WHO.scav;
   if (e.type === 'armored') return list[e.vestOff || e.vest === 0 ? 1 : 0]; // 防彈衣打壞了
+  if (OUTFITS[list[0]].ot) return list[e.dead ? 1 : 0]; // 加班回合：倒下的時候臉是灰的
   return list[e.id % list.length];
 };
 // 頭上有沒有會飛掉的帽子
@@ -287,6 +288,7 @@ function head(o) {
   let g = new Geo(6000);
   // 臉（下半張有面罩）
   const face = [[-0.13, 0.034, 0.045, 0.03], [-0.112, 0.056, 0.07, 0.026], [-0.075, 0.074, 0.088, 0.016], [-0.03, 0.084, 0.1, 0.008], [0.03, 0.087, 0.104, 0.0], [0.08, 0.082, 0.1, -0.006], [0.12, 0.058, 0.074, -0.01], [0.138, 0.02, 0.028, -0.01]];
+  if (o.face) return [o.face(o), new Geo(1)]; // 加班回合的同事（fot.js）
   if (o.head === 'own') return ownHead(o);
   if (o.head === 'mask' || o.head === 'hood') return hooded(o);
   const dead = o.head === 'dead';

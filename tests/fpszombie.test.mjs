@@ -7,12 +7,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createSafe, createZombies, emptyCmd, facingThing, placeName, step } from '../demo/fps/fsim.js';
 import { newProfile } from '../src/sim/profile.js';
-import { ONLY, areaAt, zGun } from '../demo/fps/fzombie.js';
+import { ONLY, areaAt } from '../demo/fps/fzombie.js';
 import { behind, powerText, roundText, zombiePrompt, zombieToast } from '../demo/fps/fzhud.js';
-import { DT, FOES, HORDE, SHAPES, SOLIDS, WALL_H, ZOMB } from '../demo/fps/fdata.js';
+import { BOSSES, DT, FOES, HORDE, SHAPES, SOLIDS, WALL_H, ZOMB } from '../demo/fps/fdata.js';
 import { headOf, rayBody, rayWorld } from '../demo/fps/fray.js';
 import { animate, drawScav, newAnim } from '../demo/fps/fbody.js';
-import { Parts } from '../demo/fps/fmodel.js';
+import { Parts, gunModel } from '../demo/fps/fmodel.js';
 import { asylumBlock, isBoards, outward, zombGeo, zombThings } from '../demo/fps/fasylum.js';
 import { sceneOf, trackOf } from '../demo/fps/fambience.js';
 import { promptText, toastOf } from '../demo/fps/fhud.js';
@@ -24,7 +24,7 @@ import { build } from '../tools/webdemo.mjs';
 import { ZM, addDrop, skipToRound, testZombie } from '../src/sim/zombies.js';
 import { AMMO_SPOTS, AREAS, BOX_SPOTS, BUY_DOORS, DROP_KINDS, WALL_BUYS } from '../src/data/asylum.js';
 import { ENEMIES } from '../src/data/enemies.js';
-import { ITEMS } from '../src/data/items.js';
+import { ITEMS, WEAPONS } from '../src/data/items.js';
 import { applyDamage } from '../src/sim/combat.js';
 import { B, F, boardsAt } from '../src/sim/tiles.js';
 
@@ -91,7 +91,7 @@ test('殭屍模式：每一種都有模型；單人不出纏人屍；第 1 回�
       }
     }
   }
-  for (const k of seen) assert.ok(k === 'dog' || k === 'zombie' || HORDE.includes(k), k);
+  for (const k of seen) assert.ok(k === 'dog' || k === 'zombie' || HORDE.includes(k) || BOSSES.includes(k), k);
   assert.ok(seen.size >= 9, [...seen].join());
   assert.ok(!seen.has('grabber')); // 抓住了要隊友來救，單人不出
   assert.deepEqual([...byRound[1]], ['zombie']);
@@ -216,24 +216,16 @@ test('殭屍模式：修窗戶、買槍、補子彈、開門、彈藥箱，字�
     assert.ok(ev.some((v) => v.type === 'zdoor' && toastOf({ ...v }, w)[0].startsWith('門打開了')));
     assert.equal(w.map.getBlock(...cell), B.NONE);
   }
-  let sold = 0;
   for (const b of WALL_BUYS) {
     const t = face(w, b.x, b.y);
     const had = p.pts;
-    if (zGun(b.weapon)) {
-      assert.equal(promptText(t), `${ITEMS[b.weapon].name}：還沒開放`);
-      press(w);
-      assert.equal(p.pts, had);
-      continue;
-    }
-    sold++;
     assert.equal(promptText(t), `F　買 ${ITEMS[b.weapon].name}（${t.price} 分）`);
     press(w);
     assert.equal(had - p.pts, t.price);
     assert.ok(p.weapons.some((g) => g?.id === b.weapon));
     assert.equal(promptText(facingThing(w, p)), `F　補子彈：${ITEMS[b.weapon].name}（${Math.ceil(t.price / 2)} 分）`);
   }
-  assert.ok(sold >= 8);
+  assert.ok(WALL_BUYS.length >= 8);
   p.weapons[p.slot].mag = 0;
   assert.match(promptText(face(w, AMMO_SPOTS[0].x, AMMO_SPOTS[0].y)), /^F　彈藥箱：補滿 .+每回合一次/);
   press(w);
@@ -241,7 +233,7 @@ test('殭屍模式：修窗戶、買槍、補子彈、開門、彈藥箱，字�
   assert.equal(promptText(facingThing(w, p)), '彈藥箱：這一回合用過了');
 });
 
-test('殭屍模式：神秘箱轉得出槍，不會抽到還沒有模型的專用武器；四個位置都朝著空的地方', () => {
+test('殭屍模式：神秘箱轉得出槍，抽到的都有模型；四個位置都朝著空的地方', () => {
   const w = calm();
   const p = w.player;
   p.pts = 1e9;
@@ -261,7 +253,7 @@ test('殭屍模式：神秘箱轉得出槍，不會抽到還沒有模型的專�
     run(w, 0.05);
     const id = w.zm.box.roll?.weapon;
     if (!id) continue; // 熊
-    assert.ok(!zGun(id), id);
+    assert.ok(!WEAPONS[id] || gunModel(id).grip, id);
     assert.equal(promptText(facingThing(w, p)), `F　拿 ${ITEMS[id].name}`);
     press(w);
     got.add(id);
@@ -425,8 +417,6 @@ test('殭屍模式：打包成網頁也能玩：買東西、抽箱子、打到�
       }
     }
     assert.ok(w.kills > 20 && Number.isFinite(p.pts));
-    // 同事的角色、台詞還沒搬過來
-    for (const f of files.filter((q) => q.endsWith('.js'))) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|嘟嘟/, f);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -244,16 +244,14 @@ test('房號不對：說沒有這個房間；一台電腦不能一直開新的�
   await until(() => links.filter((l) => l.readyState === 1).length === ROOM.links && links.filter((l) => l.readyState === 3).length === 2, '多的被擋下來');
 });
 
-test('帶連線的網頁版：檔案都有、沒有同事的資料；Claude 上的網頁不帶', async (t) => {
+test('帶連線的網頁版：檔案都有、沒有同事的原始照片；Claude 上的網頁不帶', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fpsroom-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const list = await buildOnline(path.join(dir, 'on'));
   for (const f of ['fnet', 'frtc', 'froom', 'fworker', 'fhost', 'fproto']) assert.ok(list.includes(`demo/fps/${f}.js`), f);
   assert.ok(fs.existsSync(path.join(dir, 'on/demo/fps/net.css')));
   assert.match(fs.readFileSync(path.join(dir, 'on/index.html'), 'utf8'), /<html [^>]*data-online="1"/);
-  for (const f of list) {
-    if (/\.(js|html|css|json)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(dir, 'on', f), 'utf8').replace(/[\w+/=]{200,}|'aiwang'/g, ''), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/, f);
-  }
+  for (const f of list) assert.doesNotMatch(f, /Boss photo/, f);
   const plain = await build(path.join(dir, 'off'));
   assert.ok(!plain.some((f) => /fnet|frtc|froom|fworker|fhost/.test(f)));
   assert.doesNotMatch(fs.readFileSync(path.join(dir, 'off/index.html'), 'utf8'), /data-online/);

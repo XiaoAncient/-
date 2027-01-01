@@ -48,7 +48,7 @@ import { VISION } from '../src/config.js';
 // 第一人稱原型（demo/fps.html）：有高度的射線、瞄到頭才爆頭、和原版一樣的物品敵人、地圖的模型
 const ART = new URL('../assets/fps/', import.meta.url);
 // 搜打撤用得到的槍（別的模式的不算）
-const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^(zw|train)_/.test(id));
+const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^train_/.test(id));
 const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear', 'elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss'];
 
 const MAG_FED = RAID_GUNS.filter((id) => ![...RELOAD.shell, ...RELOAD.drum, ...RELOAD.hinge, ...RELOAD.string].includes(id));
@@ -648,14 +648,13 @@ test('第一人稱的網頁版：只帶用得到的檔案，產生的地圖和�
     // 七首配樂都有帶
     for (const n of ['title', 'safehouse', 'forest', 'mine', 'city', 'combat', 'zombie']) assert.ok(list.includes(`assets/fps-audio/shared/${n}.mp3`), n);
     assert.deepEqual(list.filter((f) => /\.(ogg|m4a|flac|avif)$/.test(f)), [], '這些格式分享給外面的人會打不開');
-    // 其他模式（火車、搶劫）的程式、同事的資料不能放到網頁上（殭屍模式的規則裡有寫到加班回合 Boss 的代號，只有代號）
+    // 其他模式（火車、搶劫）的程式不能放到網頁上。加班回合的同事都同意了，只有原版縮小過的頭像，沒有原始照片
     for (const f of list) {
       const { size } = fs.statSync(path.join(out, f));
       if (isStub(f)) assert.ok(!f.startsWith('src/sim/') || size < 5000, `${f} ${size}`);
-      else assert.doesNotMatch(f, /train|heist|overtime|faces|raid_(?!mine|city)/, f);
-      if (/\.(js|html|css)$/.test(f)) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8').replaceAll("'aiwang'", ''), /wang|同事|加班|ot_(ccw|cto|maran|sch|zhu|boss)|朱老師|液晶|嘟嘟/i, f);
+      else assert.doesNotMatch(f, /train|heist|raid_(?!mine|city)|Boss photo/, f);
     }
-    assert.ok(fs.statSync(path.join(out, 'src/data/enemies.js')).size < 24000);
+    assert.ok(fs.statSync(path.join(out, 'src/data/enemies.js')).size < 40000);
     // 玩同一局（亂按、開槍、丟東西、搜刮）：每個敵人都和遊戲裡一模一樣，也沒有叫到空的函式
     const web = await import(pathToFileURL(path.join(out, 'demo/fps/fsim.js')));
     for (const [seed, map] of [[7331, 'forest'], [5, 'mine'], [9, 'city']]) {
@@ -832,6 +831,7 @@ test('第一人稱：每一把槍的換彈時間、裝幾發都和原版一樣�
     const g = p.weapons[0];
     const { mag } = gunOf(p).def;
     g.mag = 0;
+    p.inv[0].n = Math.max(p.inv[0].n, mag + 20);
     const have = p.inv[0].n;
     const ev = run(w, 1, () => ({ reload: true }));
     const start = ev.find((v) => v.type === 'reload');
@@ -1402,7 +1402,7 @@ test('第一人稱：聲音檔都在、沒有多的、出處有寫；越遠越�
   assert.deepEqual(fs.readdirSync(new URL('shared/', dir)).sort(), [...sharedFiles(), ...musicFiles()].sort());
   for (const f of list) assert.ok(fs.statSync(new URL(f, dir)).size > 400, f);
   assert.match(fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8'), /assets\/fps-audio\//);
-  for (const g of RAID_GUNS) assert.ok(REC[g] || ['bow', 'launcher'].includes(WEAPONS[g].type), g);
+  for (const g of RAID_GUNS) assert.ok(REC[g] || ['bow', 'launcher'].includes(WEAPONS[g].type) || /^zw_(raygun|tesla|nail)$/.test(g), g); // 能量槍、釘槍是合成的（fhordesound.js 的 zShot）
   for (const f of sharedFiles()) assert.ok(fs.existsSync(new URL(`../assets/fps-audio/shared/${f}`, import.meta.url)), f);
   const [a, b, wall] = [hearing(5, 190, false), hearing(80, 190, false), hearing(5, 190, true)];
   assert.ok(a.vol > b.vol * 2 && a.lp > b.lp * 2 && b.wet > a.wet);

@@ -24,6 +24,8 @@ import { Ambience } from './fambience.js';
 import { MouseFilter, edgeOf, lockMouse } from './fmouse.js';
 import { Watch } from './fwatch.js';
 import { ZombieHud, ZombieShow } from './fzhud.js';
+import { quakeOf } from './fbossfx.js';
+import { quakeOfOffice } from './fotfx.js';
 import { Ripples } from './fripple.js';
 import { Marks, Numbers, choiceOf, pointAt } from './fmarks.js';
 import { TEXT, FpsGuide } from './fguide.js';
@@ -914,7 +916,7 @@ addEventListener('keydown', (e) => {
   if (c === 'KeyT') once.ammo = true;
   if (c === 'KeyH') once.heal = true;
   if (c === 'KeyB' && w.horde) once.place = true; // 殭屍模式：放塔、收塔（沒有煙霧彈）
-  const bomb = { KeyG: 'frag', KeyV: 'flash', KeyX: 'molotov', KeyB: 'smoke' }[c];
+  const bomb = { KeyG: 'frag', KeyV: w.horde ? 'decoy' : 'flash', KeyX: 'molotov', KeyB: 'smoke' }[c];
   if (bomb && !inv.open && !(w.horde && bomb === 'smoke')) once.throw = bomb;
   const d = /^Digit([1-8])$/.exec(c);
   if (d && Number(d[1]) <= 3) once.slot = Number(d[1]) - 1;
@@ -1052,8 +1054,13 @@ function onEvent(e) {
     save();
   }
   hud.onEvent(e, w);
-  zhud.onEvent(e);
+  zhud.onEvent(e, w);
   zshow.onEvent(e, w);
+  const quake = tune.shake ? quakeOf(e, w.player) || quakeOfOffice(e, w.player) : 0;
+  if (quake) { // 巨屍跺地：整個畫面震一下
+    feel.hitV += (Math.random() < 0.5 ? 1 : -1) * 1.5 * quake;
+    feel.fallV += 0.9 * quake;
+  }
   if (e.type === 'hurt' && tune.shake) feel.hitV += (Math.sin(e.from - yaw) >= 0 ? 1 : -1) * 0.55; // 被打到：頭晃一下
   if (e.type === 'portal' && e.me) {
     // 走大門、樓梯、人孔：背對著門站好，畫面黑一下

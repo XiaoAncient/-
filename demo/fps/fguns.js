@@ -3,6 +3,7 @@
 import { Geo, GUNTEX, MAT, ring, flatRing } from './fshape.js';
 import { copy } from './fplants.js';
 import { baseDetail, crossDetail, longDetail, pistolDetail, revolverDetail } from './fdetail.js';
+import { decoyDoll, rayGun, zDetail } from './fzguns.js';
 import { goldParts, mistGun, scopeTrim } from './fgold.js';
 import { DRUM, GUNS, SPECS } from './fspec.js';
 import { WEAPONS } from '../../src/data/items.js';
@@ -520,7 +521,7 @@ function longGun(s, id) {
     if (p.lid) {
       topCover(p.lid, g, s);
       rail(g, s.rail - 0.006, z0 + 0.02, LID_AT[0] - 0.004);
-    } else if (!s.hinge && s.rec[5] === 'box') rail(g, s.rail - 0.006, z0 + 0.02, s.hg[0] === 'rail' ? s.hg[2] - 0.01 : z1 - 0.01);
+    } else if (!s.hinge && !p.lever && s.rec[5] === 'box') rail(g, s.rail - 0.006, z0 + 0.02, s.hg[0] === 'rail' ? s.hg[2] - 0.01 : z1 - 0.01);
     const [a, b] = s.iron;
     const long = b > s.hg[2]; // 準星在槍管上：下面要有座
     if (long) {
@@ -553,6 +554,7 @@ function longGun(s, id) {
   }
   longDetail(p, s);
   goldParts(p, s, id);
+  if (Geo.lod <= 2) zDetail(p, s, id);
   return p;
 }
 // 彈匣上緣：開口、兩邊的爪子（平常藏在槍裡，拔出來壓子彈才看得到）
@@ -765,7 +767,7 @@ export function attGeo() {
 
 // 投擲物（手上、飛在空中、掉在地上的都用這個）
 export function throwGeo() {
-  const o = Object.fromEntries(['frag', 'smoke', 'flash', 'molotov', 'grenade'].map((k) => [k, new Geo(1200)]));
+  const o = Object.fromEntries(['frag', 'smoke', 'flash', 'molotov', 'grenade', 'decoy'].map((k) => [k, new Geo(1200)]));
   const pin = (g, y) => {
     g.set('gunmetal', STEEL).box(-0.008, y, -0.008, 0.008, y + 0.016, 0.008, 0.002);
     g.extrude([[0.006, y + 0.016], [0.02, y + 0.012], [0.03, y - 0.05], [0.026, y - 0.05], [0.015, y + 0.006], [0.006, y + 0.008]], -0.006, 0.006, 0.001);
@@ -783,9 +785,10 @@ export function throwGeo() {
   o.molotov.set('gunmetal', [0.35, 0.55, 0.3]).loft([[-0.09, 0.95], [-0.085, 1], [0.02, 1], [0.05, 0.6], [0.07, 0.36], [0.12, 0.34]].map(([y, k]) => flatRing(0, y, 0, 0.034 * k, 0.034 * k, 2, 16)));
   o.molotov.set('cloth', [1.4, 1.3, 1.1]).loft([[0.11, 0.013], [0.14, 0.016], [0.17, 0.006]].map(([y, r]) => flatRing(0.004, y, 0, r, r * 0.7, 2, 8)));
   o.grenade = loadGeo().grenade;
+  decoyDoll(o.decoy);
   return o;
 }
-const MAKE = { long: longGun, pistol: pistolGun, revolver, cross: crossbow };
+const MAKE = { long: longGun, pistol: pistolGun, dual: pistolGun, ray: rayGun, revolver, cross: crossbow };
 // 一把槍：零件 → [{ tex: 'mats' 或 'guns', geo }]。models：下載的模型（沒有就全部自己做，遠處用的簡單版也是）
 export function buildGun(id, models) {
   const out = bareGun(id, models);

@@ -15,7 +15,7 @@ import { createWorld } from '../demo/fps/fsim.js';
 import { WEAPONS } from '../src/data/items.js';
 import { makeItem } from '../src/sim/inventory.js';
 
-const GOLD = Object.keys(SPECS).filter((id) => WEAPONS[id].rarity === 'legendary').sort();
+const GOLD = Object.keys(SPECS).filter((id) => !WEAPONS[id].zombieOnly && WEAPONS[id].rarity === 'legendary').sort();
 const MODELS = readModels(unpack(JSON.parse(fs.readFileSync(new URL('../assets/fps/models.json', import.meta.url), 'utf8'))));
 const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 1.57, move: 0, lower: 0, run: 0, lean: 0, slide: 0, reload: null, feed: null, cycle: null, sway: [0, 0], strafe: 0, breath: 0, loaded: true, rounds: 2 };
 const show = (id, b, { w = 1, loaded = true, ...more } = {}) => {
@@ -51,7 +51,7 @@ test('第一人稱的金色槍：七把都鑲金、有會發光的零件，其�
   assert.ok(MAT.gilt === MAT.gunmetal + GILT && MAT.glow === MAT.gunmetal + GLOW);
   for (const id of Object.keys(SPECS)) {
     const s = areas(geosOf(id));
-    if (!GOLD.includes(id)) assert.ok(s.gilt === 0 && s.glow === 0, `${id} 不是金色的，不要鑲金`);
+    if (!GOLD.includes(id)) assert.ok(s.gilt === 0 && (s.glow === 0 || WEAPONS[id].zombieOnly), `${id} 不是金色的，不要鑲金`);
     else assert.ok(s.gilt / s.all > 0.06 && s.glow > 0.0003, `${id} 金 ${(s.gilt / s.all).toFixed(3)}、發光 ${s.glow.toFixed(5)}`);
   }
   const near = Object.fromEntries(GOLD.map((id) => [id, geosOf(id).reduce((t, g) => t + g.n, 0)]));

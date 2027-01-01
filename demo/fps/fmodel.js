@@ -104,6 +104,10 @@ export function drawGun(out, M, id, tint = 1, move = {}, { att = null, open = 0,
   const off = { iron: att?.sight, glass: att?.sight, fold: !att?.sight, muz: att?.muzzle, stub: att?.grip, ext: !att?.magazine };
   for (const part of g.parts) {
     if (off[part]) continue;
+    if (part === 'lever') {
+      out.add(`gun.${shape}.lever`, leverAt(M, move.lever ?? 0), tint);
+      continue;
+    }
     const o = part === 'ext' ? (g.parts.includes('mag') && 'mag' in move ? move.mag : ZERO) : part in move ? move[part] : ZERO;
     if (!o) continue;
     const name = `gun.${shape}.${part}`;
@@ -134,7 +138,17 @@ export function drawGun(out, M, id, tint = 1, move = {}, { att = null, open = 0,
     out.add(name, J, tint);
   }
   if (att) drawAtt(out, M, g, att, tint, move, lid, open);
+  if (g.pair && !move.one) drawGun(out, joint(M, -0.15, 0, -0.03, 0, 0.3, 0), id, tint, { ...move, one: true }); // 放在地上、箱子裡：兩把並排
 }
+// 槓桿步槍的槓桿：往下、往前扳，右手跟著走
+const LEVER = { at: [-0.016, 0.048], open: 0.78 };
+function leverAt(M, k) {
+  if (!k) return M;
+  const [y, z] = LEVER.at;
+  const J = joint(M, 0, y, z, LEVER.open * k);
+  return { ...J, o: at(J, 0, -y, -z) };
+}
+const leverGrip = (g, k) => at(leverAt(CAMERA, k), ...g.grip).map((n, i) => (i === 2 ? -n : n));
 const lidAt = (M, k) => {
   if (!k) return M;
   const [y, z] = LID.hinge;
@@ -355,6 +369,10 @@ function checkPose(g, act, b, far = 1, optic = false) {
     const z = key([[0.24, 0], [0.42, -0.055], [0.5, -0.055], [0.62, 0]], b);
     return { fore: [g.fore[0], g.fore[1], g.fore[2] + z], pump: [0, 0, z], turn: look * 0.5, tilt: look * 0.5, bump: key([[0.56, 0], [0.63, 1], [0.8, 0]], b) };
   }
+  if (act === 'lever') {
+    const k = key([[0.3, 0], [0.48, 1], [0.58, 1], [0.74, 0]], b);
+    return { fore: g.fore, lever: k, right: leverGrip(g, k), grab: 0, turn: look * 0.25, tilt: look * 0.45, bump: key([[0.68, 0], [0.75, 1], [0.92, 0]], b) };
+  }
   if (act === 'turn') {
     const z = key([[0.4, 0], [0.55, -0.05], [0.64, -0.05], [0.76, 0]], b);
     const up = key([[0.24, 0], [0.38, 1], [0.76, 1], [0.86, 0]], b);
@@ -447,6 +465,7 @@ const unit = (v) => {
 
 // 打完一發之後拉一次（泵動、栓動）。u：離上一發過了多少（0～1）
 export function cyclePose(type, u) {
+  if (type === 'lever') return { lever: key([[0.16, 0], [0.42, 1], [0.52, 1], [0.78, 0]], u), tilt: key([[0.06, 0], [0.34, 1.8], [0.56, 1.8], [0.94, 0]], u) };
   if (type === 'shotgun') return { pump: key([[0.28, 0], [0.42, -0.11], [0.48, -0.11], [0.64, 0]], u), tilt: key([[0.2, 0], [0.42, 1], [0.8, 0]], u) };
   // 栓動：右手離開握把去握槍栓（grab）→ 往上扳 → 往後拉 → 推回去 → 扳下來 → 回到握把
   return {
@@ -468,6 +487,7 @@ const KNIFE_ELBOW = { right: [0.26, -0.37, 0], left: [-0.16, -0.42, 0] }; // 拿
 //   att：槍上的配件，toss：左手丟東西 null 或 { u, kind }，loaded：彈匣裡有沒有子彈（弩：有沒有箭），rounds：左輪的彈巢裡看得到幾發，
 //   raise：正在拿出來 null 或 { kind, act, a, b, w }（fhold.js）}
 export function drawViewGun(out, id, v, tint = 1) {
+  if (gunModel(id).pair) return drawViewDual(out, id, v, tint);
   const g = v.body ? { ...gunModel(id), ...v.body } : gunModel(id); // body：隊友身上（fmate.js）左手扶的位置不一樣
   let act = null; // 金色的槍按 Y：自己的動作做到哪裡
   if (v.raise?.act === 'show' && v.raise.b > 0) {
@@ -556,7 +576,11 @@ export function drawViewGun(out, id, v, tint = 1) {
     }
     if (q.bolt) move.slide = move.bolt = [0, 0, q.bolt * (pistol ? 1 : k)]; // 手槍打光了滑套本來就停在後面
   } else if (v.cycle !== null) {
-    const q = cyclePose(type, v.cycle);
+    const q = cyclePose(g.parts.includes('lever') ? 'lever' : type, v.cycle);
+    if (q.lever) {
+      move.lever = q.lever;
+      right = leverGrip(g, q.lever);
+    }
     if (q.pump) {
       move.pump = [0, 0, q.pump];
       fore = [fore[0], fore[1], fore[2] + q.pump];
@@ -583,6 +607,7 @@ export function drawViewGun(out, id, v, tint = 1) {
       const { w } = v.raise; // 急著做別的事：動作收掉
       const add3 = (from, to) => (from ?? [0, 0, 0]).map((n, i) => n + (to[i] - n) * w);
       if (q.pump) move.pump = add3(move.pump, q.pump);
+      if (q.lever) move.lever = q.lever * w;
       if (q.bolt) move.bolt = add3(move.bolt, q.bolt);
       if (q.slide) move.slide = add3(move.slide, q.slide);
       if (q.right) {
@@ -652,7 +677,7 @@ export function drawViewGun(out, id, v, tint = 1) {
     move.mag = box;
     if (v.raise.w < 1) home = fore;
     fore = [mx, my, mz];
-    if (v.loaded !== false) {
+    if (v.loaded !== false && g.lips && ROUND_LEN[WEAPONS[id].caliber]) {
       const { caliber } = WEAPONS[id];
       out.add(ROUND_OF(caliber), joint(box, g.lips[0], g.lips[1] + 0.0015, g.lips[2] - (ROUND_LEN[caliber] ?? 0.03) / 2), tint);
     }
@@ -772,6 +797,83 @@ function sway(v, a, pos, { tilt = 0, lift = 0, nudge = 0, turn = 0, yaw = 0 } = 
     yaw - 0.05 * (1 - a) - runs * 0.5 + tilt * 0.12 + v.kickYaw * (0.6 - a * 0.5) - sx * 0.35 * k + Math.cos(v.bob) * 0.05 * runs * v.move,
     tilt * 0.55 + nudge * 0.06 - turn * 0.75 + v.lean * 0.1 * (1 - a) + strafe * 0.06 - sx * 0.25 * k, // 換彈匣時槍的底部翻過來，看得到彈匣口；拉槍機時翻到另一邊
   );
+}
+
+// 雙槍：兩手各一把，左手是右手的鏡子（走路、轉頭的晃動照自己的方向）。兩把輪流開火
+// 換彈：槍口抬起來，兩個彈匣一起掉出去；兩把放到腰上，往插在腰帶上的新彈匣壓下去；舉起來，滑套往前彈
+const DUAL = { hip: [0.15, -0.165, 0.45], aim: [0.088, -0.085, 0.43], pivot: [0, -0.018, 0.028], seat: 0.5 };
+function dualLoad(u, empty) {
+  return {
+    hand: curve([[0, [0, 0, 0, 0, 0, 0]], [0.1, [0.01, 0.035, -0.02, 0.5, 0.1, 0.35]], [0.17, [0.01, 0.03, -0.02, 0.42, 0.1, 0.3]], [0.42, [0.03, -0.27, -0.12, 0.12, 0, 0.05]], [0.5, [0.03, -0.32, -0.12, 0.05, 0, 0.03]], [0.58, [0.03, -0.27, -0.12, 0.12, 0, 0.05]], [0.84, [0, 0.008, 0, 0.1, -0.02, -0.05]], [0.9, [0, -0.008, 0, -0.03, 0, 0]], [1, [0, 0, 0, 0, 0, 0]]], u),
+    drop: u < DUAL.seat ? Math.max(0, u - 0.09) : null, // 舊彈匣掉多久了
+    slide: empty ? key([[0.82, 1.28], [0.87, 0]], u) : 0,
+  };
+}
+// 拿出來轉一圈；按 Y：翻過來看兩邊、一起轉兩圈、往前一送
+function dualTrick(act, b) {
+  const O = [0, 0, 0, 0, 0, 0];
+  if (act === 'twirl') return { hand: curve([[0, O], [0.2, [0.005, 0.07, -0.02, 0.15, 0, 0]], [0.72, [0.005, 0.075, -0.02, 0.1, 0, 0]], [0.88, [0, -0.01, 0.01, -0.06, 0, 0]], [1, O]], b), spin: key([[0.14, 0], [0.78, 1]], b), open: key([[0.06, 0], [0.16, 1], [0.74, 1], [0.84, 0]], b) };
+  return {
+    hand: curve([[0, O], [0.14, [-0.015, 0.06, 0.02, 0.25, -0.75, -0.25]], [0.27, [-0.01, 0.065, 0.02, 0.3, -0.85, -0.35]], [0.41, [-0.01, 0.06, 0.03, 0.2, 0.5, 0.85]], [0.5, [0, 0.03, 0, 0.12, 0.05, 0.1]], [0.8, [0, 0.03, 0, 0.1, 0, 0]], [0.88, [0, -0.012, 0.03, -0.08, 0, 0]], [1, O]], b),
+    spin: key([[0.5, 0], [0.82, 2]], b), open: key([[0.44, 0], [0.52, 1], [0.79, 1], [0.87, 0]], b),
+  };
+}
+function drawViewDual(out, id, v, tint) {
+  const g = gunModel(id);
+  const ready = v.raise && v.raise.a < 1 ? v.raise.a * v.raise.a * (3 - 2 * v.raise.a) : 1;
+  const a = v.aim * v.aim * (3 - 2 * v.aim) * ready;
+  const L = v.reload ? dualLoad(v.reload.u, v.reload.empty) : null;
+  const k = v.reload?.k ?? 1;
+  const T = v.raise?.b > 0 && ['twirl', 'twin'].includes(v.raise.act) ? dualTrick(v.raise.act, v.raise.b) : null;
+  const w = v.raise?.w ?? 1;
+  const turn = Math.round(T?.spin ?? 0);
+  const spin = T ? turn + (T.spin - turn) * w : 0; // 急著開槍：轉到最近的一圈停住
+  const open = (T?.open ?? 0) * w;
+  const first = (v.rounds ?? 0) % 2 === 1 ? 1 : -1; // 剛開火的是哪一把：看剩幾發
+  const G = between('grip', 'bolt', 0);
+  const R = open > 0 ? { ...mixHold(G, between('loose', 'loose', 0), open), r: G.r, u: G.u, f: G.f } : G;
+  const own = {};
+  for (const s of [1, -1]) {
+    const hot = v.slide > 0 && v.slide < 1.1 ? s === first : true;
+    const q = s > 0 ? v : { ...v, sway: [-(v.sway?.[0] ?? 0), v.sway?.[1] ?? 0], lean: -v.lean, strafe: -(v.strafe ?? 0), kickYaw: -v.kickYaw, bob: v.bob + Math.PI };
+    const d = [0, 1, 2, 3, 4, 5].map((i) => (L?.hand[i] ?? 0) * k + (T?.hand[i] ?? 0) * w);
+    const pos = DUAL.hip.map((n, i) => n + (DUAL.aim[i] - n) * a + d[i] - (s < 0 && i === 1 ? 0.45 * tossing(v) : 0));
+    const B = sway({ ...q, push: q.push * (hot ? 1.3 : 0.35), kick: q.kick * (hot ? 1.2 : 0.45) }, a, pos);
+    const H = joint(B, 0, 0, 0, d[3], d[4] - 0.03, d[5] - 0.06 * (1 - a));
+    let M = H;
+    if (spin) { // 繞著扣扳機的手指轉
+      const K = joint(H, 0, 0, 0, -spin * Math.PI * 2);
+      const c = at(H, ...DUAL.pivot);
+      const e = at({ ...K, o: ZERO }, ...DUAL.pivot);
+      M = { ...K, o: c.map((n, i) => n - e[i]) };
+    }
+    const flip = (F) => (s > 0 ? F : mirror(F));
+    let P = s > 0 ? R : { ...R, r: flipX(R.r), u: flipX(R.u), f: flipX(R.f) };
+    let HR = s > 0 ? handFrame(H, g.grip, P) : handFrame(mirror(H), g.grip, P);
+    const elbow = s > 0 ? mix(ELBOW.right, AIM_ELBOW, 1 - a, a) : flipX(mix(ELBOW.right, AIM_ELBOW, 1 - a, a));
+    const gun = flip(M);
+    if (s < 0 && tossing(v) >= 1) tossHand(out, v.toss, tint);
+    else {
+      if (s < 0 && v.toss) {
+        const t = tossPose(out, v.toss, tint);
+        HR = mixFrame(HR, t.H, v.toss.k);
+        P = mixHold(P, t.L, v.toss.k);
+      }
+      drawHand(out, HR, P, tint);
+      drawArm(out, HR.o, easeElbow(HR, elbow), CAMERA.u, tint);
+    }
+    let mag = ZERO;
+    if (L?.drop > 0 && L.drop < 0.3) { // 掉出去的彈匣：往下掉、翻一點
+      const t = L.drop * 2.2;
+      const F = joint(gun, 0, 0, 0, -t * 1.6 * k, 0, 0);
+      mag = { ...F, o: gun.o.map((n, i) => n + (i === 1 ? -(0.25 * t + 2.6 * t * t) : 0) * k) };
+    } else if (L?.drop !== null && L?.drop !== undefined && L.drop >= 0.3 && k === 1) mag = null;
+    const back = L && k === 1 ? L.slide : hot ? v.slide : 0;
+    drawGun(out, gun, id, tint, { one: true, slide: [0, 0, -0.035 * back], mag });
+    own[s] = gun;
+  }
+  const hit = own[first];
+  return { tip: at(hit, ...tipOf(id, null)), dot: null, M: own[1], mist: null, fire: null };
 }
 
 // 左手丟東西：從下面舉起來 → 往後 → 往前甩出去。u：0～1，0.45 的時候離手

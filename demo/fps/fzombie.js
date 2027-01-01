@@ -7,12 +7,10 @@ import { B, boardsAt } from '../../src/sim/tiles.js';
 import { DT, SHAPES, ZOMB } from './fdata.js';
 import { perched } from './fhorde.js';
 
-// 殭屍模式專用的武器還沒有第一人稱的模型，先買不到、抽不到
+// 殭屍模式專用的武器
 export const zGun = (id) => Boolean(ITEMS[id]?.zombieOnly);
-const SKIP = Object.keys(ITEMS).filter(zGun);
-export const soon = (t) => t?.kind === 'zbuy' && zGun(t.weapon); // 還沒開放的
-// 交給原版的（src/sim/zombies.js 看 zm.only）：Boss 回合當成一般的回合、沒有加班回合
-export const ONLY = { boss: false, ot: false, skip: SKIP, off: soon };
+// 交給原版的（src/sim/zombies.js 看 zm.only）：全部都開放了
+export const ONLY = {};
 
 // 室內：整棟都是，只有車庫院子（碎石地）是露天的
 export function asylumRoof(map) {

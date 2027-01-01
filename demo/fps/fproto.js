@@ -16,7 +16,7 @@ export const r5 = (v) => r(v, 1e5);
 
 const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload', 'ammo', 'heal', 'place']; // 按一下的
 const HOLD = ['sprint', 'aiming', 'fire', 'useHeld', 'ease']; // 按住的
-const THROWS = ['frag', 'smoke', 'flash', 'molotov'];
+const THROWS = ['frag', 'smoke', 'flash', 'molotov', 'decoy'];
 
 // 手上的動作（拿出來、按 Y 檢視）：在自己的畫面上算，送給隊友看的 { act, t 檢查做了幾秒, len 全部幾秒, quick 急著收掉, empty 槍是空的 }。只是樣子，不影響勝負
 const SHOWS = ['draw', 'look'];
