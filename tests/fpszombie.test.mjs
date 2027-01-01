@@ -19,9 +19,10 @@ import { promptText, toastOf } from '../demo/fps/fhud.js';
 import { marks } from '../demo/fps/fwatch.js';
 import { tileColor } from '../demo/fps/fmap.js';
 import { buildOutfit, outfitOf } from '../demo/fps/fsoldier.js';
+import { SPECIAL_OUTFITS } from '../demo/fps/fspecial.js';
 import { build } from '../tools/webdemo.mjs';
 import { ZM, addDrop, skipToRound, testZombie } from '../src/sim/zombies.js';
-import { AMMO_SPOTS, AREAS, BOX_SPOTS, BUY_DOORS, DROP_KINDS, GENERATOR, PAP_SPOT, PERK_SPOTS, TURRET_SPOT, WALL_BUYS } from '../src/data/asylum.js';
+import { AMMO_SPOTS, AREAS, BOX_SPOTS, BUY_DOORS, DROP_KINDS, WALL_BUYS } from '../src/data/asylum.js';
 import { ENEMIES } from '../src/data/enemies.js';
 import { ITEMS } from '../src/data/items.js';
 import { applyDamage } from '../src/sim/combat.js';
@@ -72,7 +73,7 @@ test('殭屍模式：從大廳開始，500 分、老舊手槍；沒有撤離點�
   assert.match(roundText(w), /^第 1 回合　剩 \d+ 隻$/);
 });
 
-test('殭屍模式：只出霧屍、跑屍、爬屍，特殊回合只有野狗，沒有 Boss；第 3 回合有爬屍、第 4 回合有跑屍', () => {
+test('殭屍模式：每一種都有模型；單人不出纏人屍；第 1 回合只有霧屍', () => {
   const seen = new Set();
   const byRound = {};
   for (let seed = 1; seed <= 4; seed++) {
@@ -90,7 +91,9 @@ test('殭屍模式：只出霧屍、跑屍、爬屍，特殊回合只有野狗�
       }
     }
   }
-  assert.deepEqual([...seen].sort(), ['crawler', 'dog', 'runner', 'zombie']);
+  for (const k of seen) assert.ok(k === 'dog' || k === 'zombie' || HORDE.includes(k), k);
+  assert.ok(seen.size >= 9, [...seen].join());
+  assert.ok(!seen.has('grabber')); // 抓住了要隊友來救，單人不出
   assert.deepEqual([...byRound[1]], ['zombie']);
   assert.ok(!byRound[2].has('crawler') && !byRound[3].has('runner'));
 });
@@ -238,20 +241,6 @@ test('殭屍模式：修窗戶、買槍、補子彈、開門、彈藥箱，字�
   assert.equal(promptText(facingThing(w, p)), '彈藥箱：這一回合用過了');
 });
 
-test('殭屍模式：發電機、飲料機、強化台、塔箱還沒開放：寫清楚，按了不會扣分數', () => {
-  const w = calm();
-  w.player.pts = 1e5;
-  for (const d of BUY_DOORS) face(w, d.cells[0].x, d.cells[0].y) && press(w);
-  const had = w.player.pts;
-  for (const s of [GENERATOR, PAP_SPOT, TURRET_SPOT, ...PERK_SPOTS]) {
-    assert.match(promptText(face(w, s.x, s.y)), /：還沒開放$/);
-    press(w);
-    assert.equal(w.player.pts, had);
-    assert.equal(w.zm.power ?? false, false);
-    assert.deepEqual(w.player.perks, []);
-  }
-});
-
 test('殭屍模式：神秘箱轉得出槍，不會抽到還沒有模型的專用武器；四個位置都朝著空的地方', () => {
   const w = calm();
   const p = w.player;
@@ -367,7 +356,7 @@ test('殭屍模式：地圖上的東西都有模型，擋人的大小有寫；�
     assert.ok(ENEMIES[type].horde && !FOES.includes(type));
     assert.ok(SHAPES[type] || type === 'crawler');
     const looks = new Set(Array.from({ length: 8 }, (_, id) => outfitOf({ type, id })));
-    assert.ok(looks.size > 1, type);
+    assert.ok(looks.size > 1 || SPECIAL_OUTFITS[type], type); // 特殊殭屍各有自己的樣子
     for (const i of looks) assert.ok(buildOutfit(i).torso);
   }
   const roof = (x, y) => w.roof[y * w.map.w + x];
@@ -382,7 +371,7 @@ test('殭屍模式：原版沒有設 only，照舊什麼都會出', async () => 
   const { createWorld } = await import('../src/sim/world.js');
   const w = createWorld(5, null, { map: 'asylum' });
   assert.equal(w.zm.only, undefined);
-  assert.ok(ONLY.types.length === 3);
+  assert.equal(ONLY.types, undefined); // 第一人稱也是什麼殭屍都會出
 });
 
 test('殭屍模式：不碰存檔。安全屋的東西不會帶進去', () => {

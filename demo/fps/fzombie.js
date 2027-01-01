@@ -10,10 +10,9 @@ import { perched } from './fhorde.js';
 // 殭屍模式專用的武器還沒有第一人稱的模型，先買不到、抽不到
 export const zGun = (id) => Boolean(ITEMS[id]?.zombieOnly);
 const SKIP = Object.keys(ITEMS).filter(zGun);
-const SOON = new Set(['zpower', 'zperk', 'zpap', 'zturret', 'ztrap']); // 還沒開放的機器
-export const soon = (t) => SOON.has(t?.kind) || (t?.kind === 'zbuy' && zGun(t.weapon));
-// 交給原版的（src/sim/zombies.js 看 zm.only）：只出這幾種殭屍，特殊回合只有野狗，Boss 回合當成一般的回合
-export const ONLY = { types: ['zombie', 'runner', 'crawler'], specials: ['dogs'], boss: false, ot: false, skip: SKIP, off: soon };
+export const soon = (t) => t?.kind === 'zbuy' && zGun(t.weapon); // 還沒開放的
+// 交給原版的（src/sim/zombies.js 看 zm.only）：Boss 回合當成一般的回合、沒有加班回合
+export const ONLY = { boss: false, ot: false, skip: SKIP, off: soon };
 
 // 室內：整棟都是，只有車庫院子（碎石地）是露天的
 export function asylumRoof(map) {

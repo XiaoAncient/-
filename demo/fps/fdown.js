@@ -37,17 +37,18 @@ export class Fallen {
   }
   // p：自己；moved：這格爬了幾公尺；dt：幾秒；busy：正在開槍、瞄準、換彈（扶人的手先收起來）
   // 回傳 { stow 槍放下去多少, dip 眼睛低下來幾公尺, roll 頭歪幾弧度, pose: null 或 drawDown 要的 }
-  step(p, moved, dt, busy = false) {
+  // armed：殭屍模式倒地了還拿著手槍打，手不放開
+  step(p, moved, dt, busy = false, armed = false) {
     const down = Boolean(p.downed) && !p.dead;
     const helping = !down && !p.dead && p.reviveFrac > 0;
-    const hands = down || (helping && !busy);
+    const hands = (down && !armed) || (helping && !busy);
     if (down && this.t === 0) this.rollV = DOWN.jolt; // 倒下去的那一下
     this.t = down ? this.t + dt : 0;
     // 先把槍放下去，手才伸出來；手收起來了，槍才拿上來
     if (hands) this.stow = clamp(this.stow + dt / DOWN.stow);
     else if (this.lay <= 0 && this.help <= 0) this.stow = p.dead ? 0 : clamp(this.stow - dt / DOWN.stow);
     const ready = this.stow >= 1;
-    this.lay = clamp(this.lay + (down ? (ready ? dt / DOWN.hands : 0) : -dt / DOWN.up));
+    this.lay = clamp(this.lay + (down && !armed ? (ready ? dt / DOWN.hands : 0) : -dt / DOWN.up));
     this.help = clamp(this.help + (helping && !busy ? (ready ? dt / DOWN.kneel : 0) : -dt / DOWN.up));
     const near = (k, to, w) => (this[k] += (to - this[k]) * (1 - Math.exp(-w * dt)));
     near('crawl', down && dt > 0 && moved / dt > 0.15 ? 1 : 0, 10);

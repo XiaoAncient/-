@@ -1,6 +1,7 @@
 // 殭屍模式的殭屍：跑屍、爬屍的樣子，拆木板、爬窗戶、趴在地上爬的動作。配色照原版（src/render/sprites.js 的 PAL）
 // 規則是原版的（src/sim/zombies.js），這裡只管看起來怎樣。姿勢的 15 個數字見 fbody.js 最上面
 import { flatRing, ring } from './fshape.js';
+import { SPECIAL_OUTFITS, actStep } from './fspecial.js';
 
 const BLOOD = [0.42, 0.045, 0.035];
 const mul = (c, k) => c.map((v) => v * k);
@@ -73,6 +74,7 @@ export const HORDE_OUTFITS = {
     { ...dead, coat: cloth([0.34, 0.37, 0.31]), pants: cloth([0.24, 0.25, 0.22]), skin: [0.54, 1.26, 1.34], hair: [0.15, 0.15, 0.11], kit: crawlerKit },
     { ...dead, coat: cloth([0.42, 0.38, 0.32]), pants: cloth([0.24, 0.25, 0.22]), skin: [0.6, 1.2, 1.26], hair: [0.22, 0.2, 0.17], kit: crawlerKit },
   ],
+  ...SPECIAL_OUTFITS,
 };
 export const NO_LEGS = ['thighL', 'thighR'];
 
@@ -95,6 +97,7 @@ export function hordeStep(e, A, dt) {
   to('tear', e.zstate === 'tear' && !e.bite ? 1 : 0, 9);
   A.tearT = (A.tearT ?? (e.id * 1.7) % 6) + dt * (e.type === 'runner' ? 7.5 : 5);
   A.climb = e.climbK ?? null;
+  actStep(e, A, dt);
 }
 
 // 跑屍壓低身體、兩手往後甩著衝；q 已經是 fbody.js 的 claw 算好的
@@ -109,6 +112,7 @@ export function hordePose(e, A, q, ph) {
     q[8] += 12 * go;
     q[10] += 10 * go;
   }
+  if (A.over) for (let i = 0; i < 15; i++) q[i] += A.over[i];
   if (A.tear > 0.01) {
     // 拆木板：兩隻手輪流抓、往後扯，身體跟著晃
     const k = A.tear;

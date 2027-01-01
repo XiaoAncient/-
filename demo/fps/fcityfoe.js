@@ -4,10 +4,10 @@ import { Geo, ring, flatRing } from './fshape.js';
 
 const Q = [-1, 1];
 const mul = (c, k) => c.map((v) => v * k);
-const random = (seed) => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+export const random = (seed) => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 const BLOOD = [0.42, 0.045, 0.035];
 // 尖的東西：牙、爪子、骨刺。從 a 往 b，根部半徑 r
-function spike(g, a, b, r, n = 6, bend = null) {
+export function spike(g, a, b, r, n = 6, bend = null) {
   const d = b.map((v, i) => v - a[i]);
   const l = Math.hypot(...d);
   const f = d.map((v) => v / l);
@@ -23,9 +23,9 @@ function spike(g, a, b, r, n = 6, bend = null) {
   })));
 }
 // 圓圓的一團：肌肉、瘤、菇
-const blob = (g, x, y, z, a, b, c, n = 10) => g.loft([-1, -0.75, -0.3, 0.3, 0.75, 1].map((t) => flatRing(x, y + t * b, z, Math.sqrt(1.02 - t * t) * a, Math.sqrt(1.02 - t * t) * c, 2, n)));
+export const blob = (g, x, y, z, a, b, c, n = 10) => g.loft([-1, -0.75, -0.3, 0.3, 0.75, 1].map((t) => flatRing(x, y + t * b, z, Math.sqrt(1.02 - t * t) * a, Math.sqrt(1.02 - t * t) * c, 2, n)));
 // 會發光的菇：菌柄、菌傘（顏色照素材「發光菌絲」）
-function shroom(g, x, y, z, r, lean = [0, 1, 0]) {
+export function shroom(g, x, y, z, r, lean = [0, 1, 0]) {
   const at = (h, k) => ring(0, 0, 0, r * k, r * k, 2, 8).map(([a, b]) => [x + lean[0] * h + a, y + lean[1] * h, z + lean[2] * h + b]);
   g.set('plaster', [0.7, 0.85, 0.7]);
   g.loft([at(-r * 0.4, 0.32), at(r * 0.9, 0.24)]);
@@ -33,11 +33,11 @@ function shroom(g, x, y, z, r, lean = [0, 1, 0]) {
   g.loft([at(r * 0.8, 0.95), at(r * 1.05, 1), at(r * 1.45, 0.72), at(r * 1.7, 0.2)]);
 }
 // 四肢加粗或變細：axis 是骨頭的方向（0 x、1 y、2 z），那個方向不變
-function fatten(g, k, axis) {
+export function fatten(g, k, axis) {
   for (let i = 0; i < g.n; i++) for (let a = 0; a < 3; a++) if (a !== axis) g.f[i * 8 + a] *= k;
 }
 // 一灘一灘的血：貼在前面（z 朝前），往下流
-function stains(g, spots, zAt) {
+export function stains(g, spots, zAt) {
   g.set('skin', BLOOD);
   for (const [x, y, r, l] of spots) {
     const pts = Array.from({ length: 9 }, (_, i) => { const a = (i / 9) * Math.PI * 2; const k = r * (0.7 + 0.35 * Math.abs(Math.sin(i * 2.3 + x * 40))); return [x + Math.cos(a) * k, y + Math.sin(a) * k]; });
@@ -292,11 +292,11 @@ function blindHead(o) {
   return g;
 }
 // 背上、手肘的骨刺，黏黏的條紋
-function spines(g, list, col = [1, 0.95, 0.78]) {
+export function spines(g, list, col = [1, 0.95, 0.78]) {
   g.set('plaster', col);
   for (const [x, y, z, dx, dy, dz, r] of list) spike(g, [x, y, z], [x + dx, y + dy, z + dz], r, 6);
 }
-function claws(g, len, hook = 0) { // 接在手指尖端（fsoldier.js 的 open）
+export function claws(g, len, hook = 0) { // 接在手指尖端（fsoldier.js 的 open）
   g.set('plaster', [0.62, 0.56, 0.42]);
   for (let k = 0; k < 4; k++) spike(g, [(k - 1.5) * 0.026, -0.012, 0.145], [(k - 1.5) * 0.034, -0.02 - hook, 0.15 + len], 0.0085, 6, [0, -hook * 0.4, 0]);
   spike(g, [0.056, -0.004, 0.08], [0.074, -0.012 - hook * 0.5, 0.08 + len * 0.6], 0.008, 6);

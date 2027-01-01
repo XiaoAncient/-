@@ -59,11 +59,16 @@ const TABLE = (z0, z1) => [[z0, z1, true, true, [0, 0.02, 1, 0.98]], ...[[0.02, 
 // 樹、石頭、木箱、沙包、柵欄、廢車每一格長得不一樣，實際的範圍在 fsolid.js 算，這裡只寫高度和擋什麼
 // 殭屍模式：窗台多高、窗戶上緣多高、爬窗戶要幾秒（和 src/sim/zombies.js 的 CLIMB 一樣）
 // perch：蹲在窗台上的時候頭在前面多遠、離腳底多高；short：爬屍的身體從頭往後多長（下半身沒了，打後面打不到）；hang：爬屍撐在窗邊比站著矮多少；drop：爬屍掉到地上趴好要幾秒
-export const ZOMB = { sill: 0.92, head: 2.12, climb: { zombie: 1.2, runner: 0.7, crawler: 1.6 }, perch: [0.5, 1.0], short: 0.75, hang: 0.3, drop: 0.35,
+export const ZOMB = { sill: 0.92, head: 2.12, climb: { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3 }, perch: [0.5, 1.0], short: 0.75, hang: 0.3, drop: 0.35,
   near: 9, marks: 6, // 背後的提示：幾公尺內、最多幾個
   bear: 2.2, // 小熊飛走幾秒
+  ghost: [[6, 0.1], [2.5, 0.36]], // 隱形屍：離幾公尺、看得到幾成（中間慢慢變）
+  mist: 0.62, // 濃霧回合：照得到的距離 × 多少的地方已經快看不到了
+  mistCol: [0.05, 0.056, 0.062], gloom: 0.3, // 停電：天光、室內的底光剩多少
 };
 const box = (h, bullet = true, sight = true, q) => ({ parts: [[0, h, bullet, sight, q]] });
+// 機槍塔、火焰塔：槍口離地多高、火噴多高
+export const TOWER = { muzzle: 0.93, flame: 0.85, slump: 0.6 };
 export const SOLIDS = {
   [B.WALL]: box(WALL_H),
   [B.WINDOW]: { parts: [[0, 1, true, true], [2, WALL_H, true, true]] }, // 中間是玻璃：看得穿、打得穿
@@ -135,6 +140,17 @@ export const SHAPES = {
   director: { scale: 1.04, hunch: [[0.17, 1.66], [0.32, 1.63], [0.38, 1.52]] },
   // 殭屍模式：跑屍是人的樣子、壓低身體衝
   runner: { scale: 0.96, hunch: [[0.3, 1.5], [0.42, 1.46], [0.5, 1.34]] },
+  // 特殊殭屍（fspecial.js）。girth：身體比一般人寬幾倍；acts：出招的時候頭在哪裡
+  bloater: { scale: 1.06, girth: 1.5, hunch: [[-0.04, 1.7], [0.1, 1.72], [0.17, 1.66]] },
+  spitter: { scale: 1, hunch: [[0.21, 1.59], [0.29, 1.57], [0.35, 1.51]], acts: { spit: [-0.12, 1.56] } },
+  armored: { scale: 1.05, hunch: [[0.09, 1.69], [0.16, 1.69], [0.22, 1.63]] },
+  screamer: { scale: 1.03, hunch: [[0.05, 1.65], [0.09, 1.66], [0.16, 1.61]], acts: { scream: [-0.25, 1.58] } },
+  tank: { scale: 1.3, girth: 1.2, hunch: [[0.13, 2.08], [0.35, 2.05], [0.42, 1.96]] },
+  jumper: { scale: 1, hunch: [[0.35, 1.52], [0.52, 1.36], [0.57, 1.27]], acts: { coil: [0.59, 0.84], leap: [0.69, 1.33], land: [0.71, 1.12] } },
+  grabber: { scale: 1.06, hunch: [[0.24, 1.68], [0.32, 1.67], [0.38, 1.6]], acts: { reach: [0.19, 1.7], hug: [0.48, 1.59] } },
+  shade: { scale: 1.02, hunch: [[0.09, 1.64], [0.28, 1.61], [0.34, 1.55]] },
+  snagger: { scale: 1.07, hunch: [[0.13, 1.72], [0.24, 1.71], [0.3, 1.64]], acts: { aim: [0.08, 1.73], throw: [0.51, 1.59], pull: [0.03, 1.73] } },
+  fireman: { scale: 1.05, hunch: [[0.09, 1.69], [0.17, 1.69], [0.24, 1.63]] },
   patient: { scale: 0.97, hunch: [[0.23, 1.54], [0.32, 1.51], [0.36, 1.42]] },
   sewerhunter: { scale: 0.96, hunch: [[0.33, 1.49], [0.52, 1.3], [0.55, 1.21]], tuck: [1.15, 0.3, 0] },
   sewerpouncer: { scale: 1, hunch: [[0.42, 1.43], [0.55, 1.22], [0.6, 1.12]], coil: [0.6, 0.6], tuck: [1.2, 0.36, 0] },
@@ -192,7 +208,7 @@ export const NIGHT = {
 export const FOES = ['scav', 'merc', 'boss', 'sniper', 'dog', 'zombie', 'mistman', 'foreman', 'bear',
   'elite', 'commander', 'sniperboss', 'director', 'patient', 'mutant', 'sewerhunter', 'sewerpouncer', 'sewerlurker', 'sewerboss'];
 // 只有殭屍模式才有的（霧屍、野狗搜打撤也有）
-export const HORDE = ['runner', 'crawler'];
+export const HORDE = ['runner', 'crawler', 'bloater', 'spitter', 'armored', 'screamer', 'tank', 'jumper', 'grabber', 'shade', 'snagger', 'fireman'];
 // 測試房間（地圖是原版的 src/sim/testroom.js）。pass：密碼的雜湊，換密碼看 README 的「開發者工具」；hall：大廳（有屋頂）；range：靶場；dummy：假人站的地方（沙包擋不到）；day：全亮的時候多亮；again：死了幾秒後重來
 export const TEST = { pass: 0x72a6b987, hall: { x: 3, y: 3, w: 24, h: 16 }, range: { x0: 27, y0: 1, x1: 54, y1: 17 }, dummy: [50.5, 7], day: 0.8, again: 1.5 };
 // 新手教學（fschool.js）。hits：打中靶子幾次；ammo、low：一盒子彈幾發、剩幾發的時候再給；cut：治療那一步先扣到幾點血；floor：流血不會低於
@@ -493,7 +509,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 
 // 連線（fhost.js、fmirror.js）
 export const NET = {
-  ver: 13, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 14, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

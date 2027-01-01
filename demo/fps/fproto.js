@@ -14,7 +14,7 @@ export const r5 = (v) => r(v, 1e5);
 
 // ---------- 操作 ----------
 
-const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload', 'ammo', 'heal']; // 按一下的
+const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload', 'ammo', 'heal', 'place']; // 按一下的
 const HOLD = ['sprint', 'aiming', 'fire', 'useHeld', 'ease']; // 按住的
 const THROWS = ['frag', 'smoke', 'flash', 'molotov'];
 
@@ -44,7 +44,7 @@ export function cleanCmd(v) {
   for (const k of ['fwd', 'side']) c[k] = num(i[k], -1, 1);
   c.lean = Math.sign(num(i.lean, -1, 1));
   c.throw = THROWS.includes(i.throw) ? i.throw : null;
-  c.slot = [0, 1, 2].includes(i.slot) ? i.slot : -1;
+  c.slot = [0, 1, 2, 3].includes(i.slot) ? i.slot : -1;
   c.ping = i.ping && typeof i.ping === 'object' ? i.ping : null;
   c.actions = Array.isArray(i.actions) ? i.actions.slice(0, 16) : [];
   const yaw = num(i.yaw, -1e4, 1e4, null);
@@ -146,9 +146,10 @@ const SOUNDS = ['step', 'gun', 'shout', 'door', 'impact', 'reload', 'search', 's
 // id 編號　pos 座標（壞掉就整個不要）　z 高度　ang 角度　b 開關　gun 槍（可以沒有）　gun! 一定要有　foe 敵人種類　dir 方向　其他見 field
 const S = {
   shot: { id: 'id', gun: 'gun!', x: 'pos', y: 'pos', z: 'z', yaw: 'ang', sup: 'b', bow: 'b', noise: 'r' },
-  hit: { id: 'id', by: 'id', head: 'b', dmg: 'n', ar: 'ar', bounced: 'b', melee: 'b', crit: 'b', fire: 'b', gun: 'gun', x: 'pos', y: 'pos', z: 'z', d: 'dir', dead: 'b', beast: 'b' },
+  tshot: { gun: 'gun!', x: 'pos', y: 'pos', z: 'z', yaw: 'ang' },
+  hit: { id: 'id', by: 'id', head: 'b', dmg: 'n', ar: 'ar', bounced: 'b', melee: 'b', crit: 'b', fire: 'b', gun: 'gun', x: 'pos', y: 'pos', z: 'z', d: 'dir', dead: 'b', beast: 'b', tur: 'b' },
   hurt: { to: 'id', from: 'ang', dmg: 'n', ar: 'ar', fire: 'b', melee: 'b' },
-  kill: { id: 'id', by: 'id', name: 'name', kind: 'foe', beast: 'b', x: 'pos', y: 'pos', death: 'death', gone: 'parts', dir: 'dir', head: 'b', gun: 'gun' },
+  kill: { id: 'id', by: 'id', name: 'name', kind: 'foe', beast: 'b', x: 'pos', y: 'pos', death: 'death', gone: 'parts', dir: 'dir', head: 'b', gun: 'gun', tur: 'b' },
   lose: { to: 'id' },
   win: { to: 'id' },
   whiz: { to: 'id', gun: 'gun', x: 'pos', y: 'pos', z: 'z' },

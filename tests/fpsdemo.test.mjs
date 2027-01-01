@@ -1045,7 +1045,7 @@ test('第一人稱：開鏡射擊看不到自己槍口的火光（每一把槍�
   const src = fs.readFileSync(new URL('../demo/fps/fdraw.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /depthFunc\(this\.gl\.ALWAYS\)/, '火光不能穿過槍身');
   // 星芒的形狀（1）只給火光用：紅點、雷射的光點是圓的（7），不然看起來像在開火
-  assert.deepEqual([...src.matchAll(/this\.quad\(.*?, 1, \[([\d.]+)[,)]/g)].map((m) => m[1]).sort(), ['5', '7'], '自己的、敵人的火光');
+  assert.deepEqual([...src.matchAll(/this\.quad\(.*?, 1, \[([\d.]+)[,)]/g)].map((m) => m[1]).sort(), ['5', '7', '7'], '自己的、敵人的、機槍塔的火光');
   // 狙擊鏡裡不畫槍，火光照亮旁邊的時間也要照樣倒數（不然會一直亮著）
   const fx = src.slice(src.indexOf('  gunFx(v, view'));
   assert.ok(!/flash -= v\.dt/.test(fx) && /this\.flash -= v\.dt/.test(src));
@@ -1575,7 +1575,7 @@ test('第一人稱的小地圖：只換配色，牆是墨線、能走的地方�
 
 test('第一人稱：場景是墨線平塗：沒有影子、光束、光暈，每一支著色器要的數字都有給', () => {
   assert.deepEqual(Object.keys(SHADERS).sort(), ['final', 'fx', 'ground', 'leaf', 'sky', 'solid']);
-  const draw = fs.readFileSync(new URL('../demo/fps/fdraw.js', import.meta.url), 'utf8');
+  const draw = ['fdraw', 'fhordefx'].map((f) => fs.readFileSync(new URL(`../demo/fps/${f}.js`, import.meta.url), 'utf8')).join('\n'); // 濃霧、停電的數字在 fhordefx.js 算
   for (const [k, l] of Object.entries(SHADERS)) {
     for (const src of l) {
       assert.ok(src.startsWith('#version 300 es') && !/undefined|NaN/.test(src), k);

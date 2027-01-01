@@ -20,7 +20,7 @@ const UNUSED = /^src\/(sim\/(train\w+|heist|overtime|copspecial|sentry|mapgen_(t
 const NET_NEEDS = /^src\/data\/(heist|train|trainmeta|trainfaction)\.js$/;
 export const isStub = (f, net = false) => UNUSED.test(f) && !(net && NET_NEEDS.test(f));
 // screamer：還沒開放，但是 zombies.js 一載入就要看他的數值
-const pick = (o) => Object.fromEntries([...FOES, ...HORDE, 'screamer'].filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
+const pick = (o) => Object.fromEntries([...FOES, ...HORDE].filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 const IMPORT = /import\s*(?:\{([^}]*)\}\s*from\s*)?['"](\.[^'"]+)['"]/g;
 const HEAD = '// 網頁版用的（tools/webdemo.mjs 做的）\n';
 // 拿掉一段程式。找不到就停下來（原版改過了，要回來看這裡）
@@ -43,7 +43,7 @@ const CUT = {
 };
 // 連線的程式每一步都會問的，不是火車模式就是這個答案（不用帶整個火車模式）
 // 殭屍模式每一步也會問加班回合（還沒搬到第一人稱）：沒有，分數照原本的
-const ANSWER = { trainDay: '() => false', tmDecodeDown: '() => null', updateOvertime: '() => {}', otPoints: '(_type, n) => n' };
+const ANSWER = { trainDay: '() => false', tmDecodeDown: '() => null', unaware: '() => false', tspecOf: '() => null', armMul: '() => 1', updateOvertime: '() => {}', otPoints: '(_type, n) => n' };
 const EMPTY = new Set(['OT_STAFF', 'TRAIN_EVENTS']); // 名單裡有同事的角色：第一人稱用不到，放空的
 // 註解不放上網頁（程式碼照舊）
 const plain = (text) => text.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm, '').replace(/\n{2,}/g, '\n');
