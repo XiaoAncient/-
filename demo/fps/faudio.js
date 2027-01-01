@@ -10,7 +10,7 @@ import { streetPos } from './fstack.js';
 import { isNeedle } from '../../src/sim/stims.js';
 import { linesOf, lineText } from '../../src/data/voices.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { DOORS, DRAW, MOTOR, OT_PITCH, RELOAD, SAY, STEP } from './fdata.js';
+import { BOOM_FAR, CALLS, DOORS, DRAW, FX, MOTOR, OT_PITCH, RELOAD, SAY, STEP } from './fdata.js';
 import { visitors } from './fcity.js';
 import { pressPlan } from './fhold.js';
 import { pressTime } from './fmodel.js';
@@ -157,6 +157,7 @@ export function soundFiles() {
     ...recs.flatMap((g) => Array.from({ length: takes(g) }, (_, i) => `me_${g}_${i + 1}`)),
     ...recs.flatMap((g) => ['near', 'far'].flatMap((k) => [1, 2].map((i) => `${k}_${g}_${i}`))),
     ...Object.entries(MECH).flatMap(([g, list]) => list.map((m) => `m_${g}_${m}`)),
+    ...Object.entries(FX).flatMap(([n, [k]]) => Array.from({ length: k }, (_, i) => `fx_${n}_${i + 1}`)),
     ...talk,
     'cloth_1', 'cloth_2',
     ...new Set(STEP.sound.flatMap(([g]) => Array.from({ length: STEP.takes }, (_, i) => `st_${g}_${i + 1}`))),
@@ -433,6 +434,15 @@ export class Sfx {
     return { src, g: to.g, when };
   }
 
+  // 試聽選的錄音（FX）。還沒載好就回 false，讓本來合成的那一聲頂著
+  fx(name, o = {}) {
+    const [n, vol] = FX[name];
+    const f = `fx_${name}_${this.take(`fx${name}`, n)}`;
+    if (!this.buf[f]) return false;
+    this.file(f, { rate: rnd(0.96, 1.04), ...o, vol: vol * (o.vol ?? 1) });
+    return true;
+  }
+
   fade(s, sec, to = 0.0001) {
     const now = this.ctx.currentTime;
     s.g.gain.cancelScheduledValues(now);
@@ -681,6 +691,8 @@ export class Sfx {
     const now = this.ctx.currentTime;
     this.vocals = (this.vocals ?? []).filter((t) => now - t < 1);
     if (this.vocals.length >= 6 && mood !== 'death') return; // 一群的時候不要太吵
+    const rec = (BEASTS[kind] ? CALLS[kind] : CALLS.zombie)?.[mood];
+    if (rec && this.fx(rec, { at, far, vol, when })) return void this.vocals.push(now);
     const to = this.out(at, far, Math.min(1, o.vol * 2.2 * vol));
     if (!to) return;
     this.vocals.push(now);
@@ -816,7 +828,7 @@ export class Sfx {
       const k = clamp(Number(e.k) || 0, 0.05, 1);
       this.tone(3800, 3700, 1 + 2 * k, 0.06 * k, { rise: 0.02 });
       this.duck(1 - 0.8 * k, 0.6 + 1.2 * k, 0.5);
-    } else if (type === 'swing') this.noise(0.16, 0.22, 1800, { type: 'bandpass', q: 0.8, rise: 0.03, when: 0.05 });
+    } else if (type === 'swing') this.fx('swing', { vol: 0.44, when: 0.05 }) || this.noise(0.16, 0.22, 1800, { type: 'bandpass', q: 0.8, rise: 0.03, when: 0.05 });
     else if (type === 'throw') this.noise(0.18, 0.18, 900, { type: 'bandpass', q: 0.7, rise: 0.05 });
     else if (type === 'lamp') {
       // 燈的開關：喀一聲，關掉的低一點
@@ -860,7 +872,7 @@ export class Sfx {
     if (e.ar === 2) {
       this.noise(0.07, 0.45, 1400 * k, { ...o, type: 'bandpass', q: 2 });
       this.tone(420 * k, 170 * k, 0.08, 0.16, { ...o, type: 'square' });
-    } else if (e.ar === 3) this.tone(240 * k, 170 * k, 0.17, 0.42, { ...o, type: 'triangle' });
+    } else if (e.ar === 3) this.fx('plate', o) || this.tone(240 * k, 170 * k, 0.17, 0.42, { ...o, type: 'triangle' });
     else if (e.ar === 4) this.tone(950 * k, 760 * k, 0.07, 0.18, { ...o, type: 'square' });
     else if (e.ar >= 5) {
       this.tone(2700 * k, 1500 * k, 0.3, 0.26, { ...o, type: 'triangle' });
@@ -950,6 +962,7 @@ export class Sfx {
       }
       if (e.me || e.bounced) return;
       if (e.dummy) return void this.noise(0.09, 0.5, 520, { ...o, type: 'bandpass', q: 1.6 }); // 假人：悶悶的一聲
+      if (e.head && this.fx('head', o)) return;
       if (e.mine && (e.head || e.crit)) this.tone(1900, 900, 0.16, 0.22, { type: 'triangle' }); // 爆頭：清脆的「叮」
       this.noise(0.07, 0.5, e.head ? 5000 : 1200, o);
     } else if (e.type === 'hurt') this.tone(150, 60, 0.18, e.fire ? 0.15 : 0.5);
@@ -982,7 +995,7 @@ export class Sfx {
       else if (e.kind === 'molotov') for (let i = 0; i < 5; i++) this.tone(rnd(2500, 5000), 2000, rnd(0.03, 0.07), 0.2, { ...o, far: 30, type: 'triangle', when: Math.random() * 0.06 });
       else for (const [f, v, when] of [[1800, 0.25, 0], [1600, 0.15, 0.09]]) this.tone(f, f * 0.85, 0.06, v, { ...o, type: 'triangle', when });
     } else if (e.type === 'throw') this.noise(0.18, 0.4, 900, { at, far: 14, type: 'bandpass', q: 0.7, rise: 0.05 });
-    else if (e.type === 'swing') this.noise(0.16, 0.5, 1800, { at, far: 14, type: 'bandpass', q: 0.8, rise: 0.03 });
+    else if (e.type === 'swing') this.fx('swing', { at, far: 14 }) || this.noise(0.16, 0.5, 1800, { at, far: 14, type: 'bandpass', q: 0.8, rise: 0.03 });
     else if (e.type === 'lunge') this.beast(w.byId.get(e.id)?.type, 'alert', { ...at, z: 0.7 }, 28);
     else if (e.type === 'bite') {
       const o = { at: { ...at, z: 0.8 }, far: 18 };
@@ -1003,6 +1016,7 @@ export class Sfx {
     } else if (e.type === 'heard') this.through(e, w);
     else if (e.type === 'win') this.tone(440, 880, 0.6, 0.12);
     else if (e.type === 'door') {
+      if (this.fx(e.shut ? 'shut' : 'open', { at, far: 30 })) return;
       // 轉把手、門甩開、撞到底
       this.file('m_ak_rel', { at, far: 30, vol: 0.35, rate: 0.6 });
       this.noise(0.2, 0.25, 600, { at, far: 30 });
@@ -1359,6 +1373,7 @@ export class Sfx {
   // 爆炸：很尖的一下、低低的「轟」、碎片落地，遠的只剩悶悶的
   boom(at) {
     const o = { at, far: 160 };
+    if (Math.hypot(at.x - this.me.x, at.y - this.me.y) >= BOOM_FAR && this.fx('boomfar', o)) return;
     this.noise(0.05, 1, 2500, { ...o, type: 'highpass', rise: 0.0008 });
     this.noise(1, 1, 2500, { ...o, to: 200 });
     this.noise(1.8, 0.7, 260, { ...o, rise: 0.04 });

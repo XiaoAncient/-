@@ -157,6 +157,15 @@ test('大樓：街上的聲音傳到樓上每層剩一半，在同一個位置�
     assert.ok(Math.abs(x - s.at[f].x - 5) < 1e-9 && Math.abs(y - s.at[f].y - 10) < 1e-9, '正上方');
   }
   assert.deepEqual(inside.map((n) => n[0]).sort(), [0, 1, 2, 3]);
+  // 開門、關門：樓上聽到的也分得出是哪一種
+  for (const b of [B.DOOR, B.DOOR_OPEN]) {
+    w.noises.length = 0;
+    w.map.setBlock(s.x + 5, s.y + 10, b);
+    emitNoise(w, s.x + 5.5, s.y + 10.5, 40, 'door', 1);
+    const up = w.noises.filter((n) => n.dz);
+    assert.ok(up.length && up.every((n) => n.shut === (b === B.DOOR)));
+  }
+  w.map.setBlock(s.x + 5, s.y + 10, B.NONE);
   const out = hear(s.x + 14.5, s.y + s.h + 5, 40);
   const second = out.find((n) => n[0] === 1);
   assert.ok(second[1] > 14 && second[1] < 20, `二樓聽得到街上 ${second[1]}`);

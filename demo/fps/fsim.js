@@ -1254,7 +1254,7 @@ function heard(w, n) {
     const y = Math.floor(n.y);
     const how = p?.kind !== 'player' ? null : p.prone ? 'prone' : p.crouching ? 'crouch' : p.sprinting ? 'run' : 'walk';
     w.out.push({ type: 'step', id, x: n.x, y: n.y, how, r: n.radius, beast: p?.beast ? p.type : null, floor: w.map.getFloor(x, y), bush: w.map.getBlock(x, y) === B.BUSH, echo: Boolean(n.echo), dz: n.dz ?? 0 });
-  } else if (n.kind === 'door') w.out.push({ type: 'door', id, x: n.x, y: n.y, echo: Boolean(n.echo), dz: n.dz ?? 0 });
+  } else if (n.kind === 'door') w.out.push({ type: 'door', id, x: n.x, y: n.y, shut: n.shut ?? w.map.getBlock(Math.floor(n.x), Math.floor(n.y)) === B.DOOR, echo: Boolean(n.echo), dz: n.dz ?? 0 });
   else w.out.push({ type: 'noise', kind: n.kind, x: n.x, y: n.y, r: n.radius, id, echo: Boolean(n.echo), dz: n.dz ?? 0 });
 }
 

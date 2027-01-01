@@ -112,5 +112,14 @@
 | 其他的 `v1_*`～`v4_*` | 拾荒者、傭兵、狙擊手、祠主、工頭、精英傭兵、傭兵指揮官、王牌狙擊手、院長說的話，四種人聲（`merc_`、`sniper_`、`boss_`、`foreman_`、`elite_`、`commander_`、`sniperboss_`、`director_` 是他們自己的台詞）。字和原版的對話框一樣 | 不是素材：用語音模型 Kokoro-82M v1.1-zh（https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh）產生，再調高低音、音量 | 模型是 Apache License 2.0，模型本身沒有放進專案 |
 | `cloth_1`（cloth4）、`cloth_2`（handleSmallLeather） | 衣服、背帶摩擦 | Kenney（www.kenney.nl）「RPG Audio」 | CC0（https://kenney.nl/assets/rpg-audio） |
 | `st_grass_*`、`st_dirt_*`、`st_gravel_*`、`st_hard_*`、`st_wood_*`、`st_water_*` | 腳步聲：草地、泥土、碎石（鐵軌）、水泥和柏油、木地板（木板橋）、淺水。下面幾套錄音一步一步剪開、混在一起、調過音量和高低音 | qubodup「Different steps on wood, stone, leaves, gravel and mud」；Fantozzi「Fantozzi's Footsteps (Grass/Sand & Stone)」；Corsica_S「42 Snow and Gravel Footsteps」；Mehmet Adil「Steps in wood floor」；Peludo「Water Splash and sand footsteps」（只用水聲） | 都是 CC0：https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud 、https://opengameart.org/content/fantozzis-footsteps-grasssand-stone 、https://opengameart.org/content/42-snow-and-gravel-footsteps 、https://opengameart.org/content/steps-in-wood-floor 、https://opengameart.org/content/water-splash-and-sand-footsteps |
+| `fx_boomfar_*` | 遠的爆炸：幾段錄音疊在一起 | The Free Firearm Sound Library（槍聲，來源同上面的 `near_*`）；rubberduck「25 CC0 bang / firework SFX」「75 CC0 breaking / falling / hit sfx」；NenadSimic「Muffled Distant Explosion」 | 都是 CC0：https://opengameart.org/content/25-cc0-bang-firework-sfx 、https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx 、https://opengameart.org/content/muffled-distant-explosion |
+| `fx_head_*` | 爆頭 | qubodup「Impact」；rubberduck「100 CC0 metal and wood SFX」 | 都是 CC0：https://opengameart.org/content/impact 、https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
+| `fx_plate_*` | 打到 3 級防彈衣 | rubberduck「75 CC0 breaking / falling / hit sfx」；Independent.nu「37 hits/punches」 | 都是 CC0：https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx 、https://opengameart.org/content/37-hitspunches |
+| `fx_open_*` | 開門 | qubodup「Door Open, Door Close Set」；w.forster「Creaky Door Hinge Spooky」 | 都是 CC0：https://opengameart.org/content/door-open-door-close-set 、https://opengameart.org/content/creaky-door-hinge-spooky |
+| `fx_shut_*` | 關門 | rubberduck「100 CC0 metal and wood SFX」；w.forster「Creaky Door Hinge Spooky」 | 都是 CC0：https://opengameart.org/content/100-cc0-metal-and-wood-sfx 、https://opengameart.org/content/creaky-door-hinge-spooky |
+| `fx_swing_*` | 揮刀 | artisticdude「Swishes Sound Pack」 | CC0（https://opengameart.org/content/swishes-sound-pack） |
+| `fx_moan_*` | 霧屍平常的低吼 | artisticdude「Zombies Sound Pack」 | CC0（https://opengameart.org/content/zombies-sound-pack） |
+| `fx_growl_*` | 野狗撲過來的低吼 | qubodup「Dog Snarl Grunt Grumble」 | CC0（https://opengameart.org/content/dog-snarl-grunt-grumble） |
+| `fx_whine_*` | 野狗倒下的哀叫 | pauliuw「Dog sounds」 | CC0（https://opengameart.org/content/dog-sounds） |
 
-子彈飛過、彈殼、打到東西、爆炸、護甲、野狗和霧屍的叫聲是程式合成的。開箱子、背包、蟲鳴用遊戲本體的 `assets/sfx/`（出處在上面）。
+子彈飛過、彈殼、打到東西、近的爆炸、其他護甲、其他野獸和殭屍的叫聲是程式合成的。開箱子、背包、蟲鳴用遊戲本體的 `assets/sfx/`（出處在上面）。

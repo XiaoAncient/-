@@ -1,0 +1,107 @@
+// 第一人稱：試聽頁選出來的錄音（FX）：檔案、什麼時候放哪一種、還沒載好的時候用本來合成的頂著
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { Sfx, soundFiles } from '../demo/fps/faudio.js';
+import { BOOM_FAR, CALLS, FX } from '../demo/fps/fdata.js';
+import { cleanEvent, packEvent } from '../demo/fps/fproto.js';
+import { createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
+import { B } from '../src/sim/tiles.js';
+
+// 沒有喇叭的 Sfx：記下放了哪個檔、合成了幾聲
+const ear = (loaded = true) => {
+  const s = new Sfx();
+  const heard = { files: [], made: 0 };
+  s.ctx = { currentTime: 1 };
+  if (loaded) for (const n of soundFiles()) s.buf[n] = {};
+  s.file = (n, o) => void heard.files.push([n, o]);
+  s.noise = s.tone = () => void heard.made++;
+  s.cry = () => void heard.made++;
+  s.out = () => ({ node: null, delay: 0 });
+  s.duck = () => {};
+  const p = { id: 1, x: 10, y: 10 };
+  const w = { player: p, byId: new Map([[1, p], [7, { id: 7, type: 'dog' }], [8, { id: 8, type: 'zombie' }]]) };
+  const play = (e) => {
+    heard.files.length = heard.made = 0;
+    s.onEvent(e, w);
+    return [...new Set(heard.files.map(([n]) => n.replace(/^fx_(.+)_\d+$/, '$1')))];
+  };
+  return { s, w, heard, play };
+};
+const near = { x: 14, y: 10, z: 1 };
+
+test('試聽選的錄音：每一種、每一段都有檔案，都會先載，出處有寫', () => {
+  const list = new Set(soundFiles());
+  const credits = fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8');
+  for (const [name, [n, vol]] of Object.entries(FX)) {
+    assert.ok(n >= 2 && vol > 0 && vol < 4, name);
+    for (let i = 1; i <= n; i++) {
+      assert.ok(list.has(`fx_${name}_${i}`), name);
+      assert.ok(fs.existsSync(new URL(`../assets/fps-audio/fx_${name}_${i}.mp3`, import.meta.url)), `${name} ${i}`);
+    }
+    assert.ok(credits.includes(`\`fx_${name}_*\``), `CREDITS 沒寫 fx_${name}`);
+  }
+  for (const c of Object.values(CALLS)) for (const n of Object.values(c)) assert.ok(FX[n], n);
+});
+
+test('試聽選的錄音：什麼事情放哪一種', () => {
+  const { play, heard } = ear();
+  const hit = { type: 'hit', mine: true, ...near };
+  assert.deepEqual(play({ ...hit, head: true }), ['head']);
+  assert.equal(heard.made, 0, '爆頭：只放選的那一種，沒有「叮」');
+  assert.deepEqual(play({ ...hit, ar: 3, bounced: true }), ['plate']);
+  assert.deepEqual(play({ ...hit, ar: 5, bounced: true }), []);
+  assert.deepEqual(play({ type: 'door', ...near }), ['open']);
+  assert.deepEqual(play({ type: 'door', ...near, shut: true }), ['shut']);
+  assert.deepEqual(play({ type: 'swing', id: 7, ...near }), ['swing']);
+  assert.deepEqual(play({ type: 'swing', id: 1, me: true, ...near }), ['swing']);
+  assert.deepEqual(play({ type: 'noise', kind: 'groan', id: 8, ...near }), ['moan']);
+  assert.deepEqual(play({ type: 'lunge', id: 7, ...near }), ['growl']);
+  assert.ok(play({ type: 'kill', id: 7, kind: 'dog', beast: true, ...near }).includes('whine'));
+  // 爆炸：遠的才換，近的還沒選好，先照本來的
+  assert.deepEqual(play({ type: 'explode', x: 10 + BOOM_FAR + 1, y: 10 }), ['boomfar']);
+  assert.deepEqual(play({ type: 'explode', x: 10 + BOOM_FAR - 1, y: 10 }), []);
+  assert.ok(heard.made > 3);
+});
+
+test('試聽選的錄音：輪流放，不會連續兩次同一段；還沒載好就用本來合成的', () => {
+  const a = ear();
+  let last = '';
+  for (let i = 0; i < 30; i++) {
+    a.play({ type: 'door', ...near });
+    const now = a.heard.files[0][0];
+    assert.notEqual(now, last);
+    last = now;
+  }
+  const b = ear(false);
+  for (const e of [{ type: 'hit', mine: true, head: true }, { type: 'swing', id: 7 }, { type: 'lunge', id: 7 }, { type: 'explode', x: 60, y: 10 }]) {
+    assert.ok(!b.play({ ...near, ...e }).some((n) => FX[n]), e.type);
+    assert.ok(b.heard.made > 0, `${e.type} 沒有聲音`);
+  }
+});
+
+test('開門和關門是兩種聲音：事件分得出來，連線也送得到', () => {
+  const w = createWorld(7331);
+  const p = w.player;
+  w.entities = [p];
+  w.enemies = [];
+  w.count = 1;
+  w.containers.length = 0;
+  for (let y = 120; y < 141; y++) for (let x = 120; x < 141; x++) w.map.setBlock(x, y, x === 132 ? B.WALL : B.NONE);
+  w.map.setBlock(132, 130, B.DOOR);
+  Object.assign(p, { x: 131.2, y: 130.5, px: 131.2, py: 130.5, angle: 0, pitch: 0 });
+  w.noises.length = 0;
+  const use = () => {
+    const out = [];
+    for (let k = 0; k < 40; k++) {
+      step(w, { ...emptyCmd(), yaw: 0, use: k === 0 });
+      out.push(...w.out.splice(0));
+    }
+    return out.find((e) => e.type === 'door');
+  };
+  const [open, shut] = [use(), use()];
+  assert.ok(open && !open.shut, '開門');
+  assert.ok(shut?.shut, '關門');
+  assert.equal(cleanEvent(packEvent(shut), w).shut, true);
+  assert.ok(!cleanEvent(packEvent(open), w).shut);
+});

@@ -263,6 +263,14 @@ export const STEP = {
   creak: { [7]: 0.45, [3]: 0.12 }, // 木板橋、木地板走幾步會嘎吱一聲（機率）
 };
 
+// 使用者在試聽頁選的錄音（assets/fps-audio/fx_名字_第幾段.mp3）：[幾段, 多大聲]。大小聲對著本來合成的那一聲量的
+export const FX = {
+  boomfar: [2, 3.4], head: [3, 0.88], plate: [2, 0.66], open: [2, 0.4], shut: [2, 0.29], swing: [3, 0.6],
+  moan: [3, 0.95], growl: [3, 0.87], whine: [2, 1.5],
+};
+export const BOOM_FAR = 30; // 爆炸離幾公尺以上，放遠的那一種
+export const CALLS = { zombie: { idle: 'moan' }, dog: { alert: 'growl', death: 'whine' } }; // 哪一種野獸的哪一種叫聲是錄音
+
 // 聽得到、看不到的聲音在畫面上的提示（顏色、幾秒和原版 src/render/effects.js 一樣）
 export const RIPPLE = {
   max: 24, fuzz: 0.1, step: 0.7, life: 1.2, height: 0.9, edge: 34,
