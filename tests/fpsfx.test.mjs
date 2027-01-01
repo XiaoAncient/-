@@ -58,9 +58,14 @@ test('試聽選的錄音：什麼事情放哪一種', () => {
   assert.deepEqual(play({ type: 'noise', kind: 'groan', id: 8, ...near }), ['moan']);
   assert.deepEqual(play({ type: 'lunge', id: 7, ...near }), ['growl']);
   assert.ok(play({ type: 'kill', id: 7, kind: 'dog', beast: true, ...near }).includes('whine'));
-  // 爆炸：遠的才換，近的還沒選好，先照本來的
+  assert.deepEqual(play({ type: 'impact', ...near }), ['wall']);
+  assert.ok(play({ type: 'kill', id: 8, kind: 'zombie', beast: true, ...near }).includes('zdead'));
+  const a = ear();
+  a.s.beast('zombie', 'alert', near, 60);
+  assert.match(a.heard.files[0][0], /^fx_zfound_/);
+  // 爆炸：遠近是兩種錄音，近的還有掉下來的碎石
   assert.deepEqual(play({ type: 'explode', x: 10 + BOOM_FAR + 1, y: 10 }), ['boomfar']);
-  assert.deepEqual(play({ type: 'explode', x: 10 + BOOM_FAR - 1, y: 10 }), []);
+  assert.deepEqual(play({ type: 'explode', x: 10 + BOOM_FAR - 1, y: 10 }), ['boom']);
   assert.ok(heard.made > 3);
 });
 

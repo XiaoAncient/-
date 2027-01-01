@@ -267,9 +267,10 @@ export const STEP = {
 export const FX = {
   boomfar: [2, 3.4], head: [3, 0.88], plate: [2, 0.66], open: [2, 0.4], shut: [2, 0.29], swing: [3, 0.6],
   moan: [3, 0.95], growl: [3, 0.87], whine: [2, 1.5],
+  boom: [2, 2.5], wall: [3, 0.33], zfound: [3, 0.78], zdead: [3, 1.55],
 };
 export const BOOM_FAR = 30; // 爆炸離幾公尺以上，放遠的那一種
-export const CALLS = { zombie: { idle: 'moan' }, dog: { alert: 'growl', death: 'whine' } }; // 哪一種野獸的哪一種叫聲是錄音
+export const CALLS = { zombie: { idle: 'moan', alert: 'zfound', death: 'zdead' }, dog: { alert: 'growl', death: 'whine' } }; // 哪一種野獸的哪一種叫聲是錄音
 
 // 聽得到、看不到的聲音在畫面上的提示（顏色、幾秒和原版 src/render/effects.js 一樣）
 export const RIPPLE = {
