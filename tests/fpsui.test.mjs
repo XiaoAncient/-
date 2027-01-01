@@ -140,3 +140,12 @@ test('第一人稱設定：每一項都有預設值，在範圍裡；開關只�
   }
   for (const k of ['ripples', 'numbers', 'shake', 'gore', 'guide', 'spot']) assert.deepEqual([TUNE[k], ...TUNE_INFO[k].slice(0, 2)], [1, 0, 1], k);
 });
+
+test('出發的面板：視窗裝不下就要能捲，「和朋友一起玩」在寬的螢幕自己一欄', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../demo/fps/shop.css', import.meta.url), 'utf8');
+  const rule = css.match(/^\.deploy-panel \{([^}]*)\}/m)[1];
+  assert.match(rule, /max-height: \d+vh/);
+  assert.match(rule, /overflow-y: auto/, '不能捲的話，下面的按鈕會被截掉');
+  assert.match(css, /@media \(min-width: 1200px\) \{[\s\S]*?#netbox \{ grid-column: 3;/);
+});
