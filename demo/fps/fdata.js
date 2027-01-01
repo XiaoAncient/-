@@ -60,6 +60,7 @@ const TABLE = (z0, z1) => [[z0, z1, true, true, [0, 0.02, 1, 0.98]], ...[[0.02, 
 // 殭屍模式：窗台多高、窗戶上緣多高、爬窗戶要幾秒（和 src/sim/zombies.js 的 CLIMB 一樣）
 // perch：蹲在窗台上的時候頭在前面多遠、離腳底多高；short：爬屍的身體從頭往後多長（下半身沒了，打後面打不到）；hang：爬屍撐在窗邊比站著矮多少；drop：爬屍掉到地上趴好要幾秒
 export const ZOMB = { sill: 0.92, head: 2.12, climb: { zombie: 1.2, runner: 0.7, crawler: 1.6, bloater: 1.5, spitter: 1.2, armored: 1.4, screamer: 0.9, tank: 1.8, jumper: 0.6, grabber: 1, shade: 0.8, snagger: 1.1, fireman: 1.3 }, perch: [0.5, 1.0], short: 0.75, hang: 0.3, drop: 0.35,
+  watch: 2.5, // 合作死掉幾秒後自動看隊友
   near: 9, marks: 6, // 背後的提示：幾公尺內、最多幾個
   bear: 2.2, // 小熊飛走幾秒
   vanish: 0.14, // 瘋院長、霧之母消失在霧裡：看得到幾成（原版）
@@ -538,12 +539,13 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 // 原版的說明裡，第一人稱按鍵不一樣的（Z 是趴下，誘餌娃娃改成 V）
 export const ownKeys = (s) => s.replace(/按 Z/g, '按 V');
 export const NET = {
-  ver: 15, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 16, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順
   delayMax: 10, // 網路不穩的時候最多慢幾步
   smooth: 12, // 房主說的位置和自己走的不一樣：多快修過去
+  hordeEvery: 3, // 殭屍模式一次要送很多隻：每 3 步送一次（每秒 20 次），其他地圖是 2 步
 };
 
 // 瀏覽器當房主（frtc.js、froom.js、fworker.js）：用房號在 PeerJS 的免費配對服務找到對方，找到之後兩邊的瀏覽器直接連

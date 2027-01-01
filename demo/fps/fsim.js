@@ -129,7 +129,10 @@ export function createSchool(seed, { tune = TUNE } = {}) {
 }
 // 殭屍模式（fzombie.js）：單人，用原版那裡給的裝備，帶來的東西不會動到
 export function createZombies(seed, { tune = TUNE } = {}) {
-  const w = createRaid(seed, null, { map: ZOMBIE_MAP });
+  return dressHorde(createRaid(seed, null, { map: ZOMBIE_MAP }), seed, tune);
+}
+// 原版的殭屍世界 → 第一人稱的（連線的房主、加入的人也用這個）
+export function dressHorde(w, seed, tune) {
   w.zm.only = ONLY;
   w.horde = true;
   return dressUp(w, seed, tune, null, asylumRoof(w.map));
@@ -183,6 +186,11 @@ export function dressPlayer(p) {
     cycle: 0, switchT: 0, load: null, pressing: false, fed: 0, halt: false, backed: false, fired: null, aim: 0, held: heldKey(p), was: null, // was：上一步的樣子（畫面在兩步之間補動作用）
     kick: 0, kickV: 0, kickYaw: 0, kickYawV: 0, push: 0, pushV: 0, kickW: 15, rise: [0, 0], turn: [0, 0], // 後座力：會彈回來的（kick）、不會回來的（rise → turn，由畫面加到看的方向）
   });
+}
+
+// 死掉的人下一回合重來（殭屍模式的合作）：身體、手上的動作從頭開始
+export function standUp(p) {
+  return Object.assign(dressPlayer(p), { deadT: 0, death: null, laid: false, swing: null, show: null, lunge: null, helping: false });
 }
 
 // 畫面用的欄位。yaw 就是原版的 angle
@@ -630,6 +638,7 @@ export function stepBody(w, p, c, move) {
       w.out.push({ type: 'dummy', to: p.id, cls });
     }
   }
+  if (p.pinned || p.hooked) c = { ...c, jump: false }; // 被纏人屍抓住、被勾人屍勾住：跳不開
   const yaw = Number.isFinite(c.yaw) ? c.yaw : p.angle;
   if (Number.isFinite(c.pitch)) p.pitch = clamp(c.pitch, -PITCH_MAX, PITCH_MAX);
   if (c.lamp) {
@@ -1163,6 +1172,7 @@ function translate(w) {
     const e = w.byId.get(v.id);
     if (v.type === 'zsummon' && e) e.castAt = w.time; // 召喚的動作
     if (v.type === 'zscream' && e) e.screamAt = w.time; // 尖叫的動作（fspecial.js 的 actOf）
+    if (v.type === 'zrespawn' && e) standUp(e);
     if (v.type === 'muzzle') fired(w, v, e);
     else if (v.type === 'hit') struck(w, v, e);
     else if (v.type === 'death') died(w, v, e);

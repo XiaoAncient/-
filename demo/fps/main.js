@@ -13,7 +13,7 @@ import { sightOf, tossAt } from './fmodel.js';
 import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
 import { Fallen } from './fdown.js';
 import { Medic } from './fmed.js';
-import { DOORS, DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SCHOOL, SPAWN_FIGHT, TEST, TOSS } from './fdata.js';
+import { DOORS, DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SCHOOL, SPAWN_FIGHT, TEST, TOSS, ZOMB } from './fdata.js';
 import { createWorld, createSafe, createZombies, createSchool, createTest, easy, facingThing, respawn, schoolRetry, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { seenFrom } from './fstack.js';
@@ -288,6 +288,14 @@ function schoolDone() {
 }
 // 連線進去了。world 是照伺服器的狀態跑的那一份（fmirror.js）
 function goOnline(c, { back }) {
+  if (c.world.horde) { // 殭屍模式：存檔不會動
+    syncProfile(w, profile);
+    keep(true);
+    testQuick = [...bar()];
+    enter(c.world);
+    hud.say('一起撐下去：站在窗邊按住 F 釘木板，打殭屍拿分數。連線中遊戲不會暫停', '', 6);
+    return;
+  }
   syncProfile(w, profile);
   depart(profile);
   store.backup({ ...profile, inRaid: false });
@@ -303,6 +311,13 @@ function offline(c, { reason, insBack, res }) {
     pending = false;
     settleLate(profile, insBack);
     keep(true);
+  }
+  if (c.world.horde) {
+    spect = false;
+    if (w !== c.world || ended) return;
+    if (!c.mirror.ready) return goHome('連線中斷了，這一場沒有開始');
+    w.player.result ??= { title: reason === 'lost' ? '連線中斷了' : ROOMS ? '房主關掉房間了' : '伺服器關了', reason: '這一場到這裡結束。你的存檔沒有變。' };
+    return finish(0);
   }
   if (spect) return endWatch('這一局結束了。');
   if (w !== c.world || ended) return;
@@ -336,6 +351,19 @@ async function quitOnline() {
     }
   }
   if (online.c === c) online.leave();
+}
+// 殭屍模式死了：過一下自動看隊友，下一回合回來就看回自己
+function hordeWatch() {
+  const p = w.player;
+  const wait = w.horde && w.net && p.dead && !p.result && !ended && w.zm.state !== 'over';
+  if (wait && !spect && playing && w.time - p.deathTime > ZOMB.watch && mates().length) {
+    spect = true;
+    pitch = -0.12;
+    online.c.watch(0);
+  } else if (spect && w.horde && !p.dead) {
+    spect = false;
+    settleIn();
+  }
 }
 // 看隊友
 function endWatch(msg = '') {
@@ -488,8 +516,8 @@ function menu(on, msg = '') {
   $('go').textContent = ended ? '回安全屋' : w ? '繼續' : '開始';
   $('again').hidden = !w || w.safehouse || ended;
   $('again').textContent = w?.test ? '離開測試房間' : w?.horde ? '離開殭屍模式' : w?.school ? '離開教學' : '放棄這一局';
-  $('retest').hidden = !(w?.test || w?.school || w?.horde) || (ended && !w?.horde);
-  $('retest').textContent = w?.horde ? (ended ? '再玩一次' : '殭屍模式重新開始') : w?.school ? '教學重新開始' : '測試房間重新開始';
+  $('retest').hidden = !(w?.test || w?.school || w?.horde) || (ended ? !w.horde : Boolean(w?.net));
+  $('retest').textContent = w?.horde ? (ended ? w.net ? '回房間再玩一次' : '再玩一次' : '殭屍模式重新開始') : w?.school ? '教學重新開始' : '測試房間重新開始';
   $('spect').hidden = !(ended && w?.player.dead && mates().length);
   armed = '';
   $('result').hidden = !ended;
@@ -562,7 +590,9 @@ $('again').addEventListener('click', () => {
     return start();
   }
   if (w.horde) {
+    const { net } = w;
     goHome('離開療養院了');
+    if (net) quitOnline();
     return start();
   }
   if (w.school) {
@@ -577,7 +607,15 @@ $('again').addEventListener('click', () => {
   quitOnline();
 });
 
-$('retest').addEventListener('click', () => {
+$('retest').addEventListener('click', async () => {
+  if (w.horde && w.net) { // 回到同一台的房間，等大家準備好再開始
+    const { at } = online;
+    await quitOnline();
+    goHome();
+    await start();
+    askDeploy();
+    return online.join(at.s, { room: at.room });
+  }
   if (w.horde) goZombies();
   else if (w.school) goSchool();
   else goTest();
@@ -694,6 +732,8 @@ async function openOnline() {
     const net = await import('./fnet.js');
     chaseCam = net.chaseCam;
     $('leave').textContent = '自己出發';
+    $('zombiego').textContent = '自己玩殭屍模式';
+    $('zombienote').textContent += '要和朋友一起玩（最多 4 個人），在下面的房間按「殭屍模式」。';
     $('netkeys').hidden = false;
     $('roominfo').hidden = !ROOMS;
     online = net.setup($('netbox'), {
@@ -1098,6 +1138,7 @@ function finish(ms) {
   setTimeout(() => {
     if (w !== world || ended) return;
     ended = true;
+    spect = false;
     free = false;
     inv.closeAll();
     shop.close();
@@ -1142,6 +1183,11 @@ function finish(ms) {
     if (w.horde) {
       put('回合', w.zm.over?.round ?? w.zm.round);
       put('總分', (p.zearned ?? 0).toLocaleString());
+    }
+    if (w.horde && w.net && w.zm.players?.length > 1) {
+      const team = el('div', '', 'zteam');
+      for (const m of [...w.zm.players].sort((a, b) => b.kills - a.kills)) team.append(el('b', m.name), el('span', `打倒 ${m.kills} 隻`), el('span', `剩 ${m.pts.toLocaleString()} 分`));
+      rows.push(team);
     }
     put('打倒', w.kills);
     put('爆頭', w.heads);
@@ -1203,6 +1249,7 @@ function frame(now) {
   if (!w) return void ambience.update(null, { on: false, dt: 0, volume: tune.volume, ambience: tune.ambience, music: tune.music });
   if (w.test && w.player.dead && w.time - w.player.deathTime > TEST.again) testAgain();
   if (w.school && w.player.dead && w.time - w.player.deathTime > SCHOOL.again) schoolBack();
+  hordeWatch();
   const p = w.player;
   const on = running();
   if (on) {

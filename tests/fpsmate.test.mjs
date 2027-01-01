@@ -254,7 +254,8 @@ test('連線：亂送的動作不會壞掉', () => {
   const w = { map: { w: 100, h: 100 } };
   const me = packSelf(mate({ stanceT: 0, lean: 0, hop: 0, hopV: 0, eye: 1.6, eyeV: 0, switchT: 0, swing: { t: 0.2 } }));
   assert.equal(cleanSelf(me, w).swingT, 0.2);
-  assert.equal(cleanSelf([...me.slice(0, -1), 'x'], w).swingT, -1);
+  assert.equal(cleanSelf([...me.slice(0, -2), 'x', me.at(-1)], w).swingT, -1);
+  assert.equal(cleanSelf([...me.slice(0, -1), 'x'], w).zearned ?? 0, 0);
 });
 
 test('瞄準射擊：每一把槍開槍時，槍身在畫面上最多動一點點', () => {

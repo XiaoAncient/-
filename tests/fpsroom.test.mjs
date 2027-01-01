@@ -192,7 +192,7 @@ test('開房、用房號加入、一起在同一局；房主關掉的時候大�
   await until(() => info.length, '房間資料');
   assert.equal(info[0].t, 'i');
   assert.equal(info[0].name, '阿明的房間');
-  assert.deepEqual(info[0].rooms.map((r) => r.map ?? r.id).length, 3);
+  assert.deepEqual(info[0].rooms.map((r) => r.map ?? r.id).length, 4);
 
   const mine = room.open();
   const a = talk(mine);

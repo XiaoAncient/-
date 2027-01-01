@@ -64,7 +64,8 @@ float seam(sampler2DArray t,vec3 u){ float w=max(length(dFdx(u.xy)),length(dFdy(
 // 頂點：一般的網格、會動的零件（model）、同一個模型畫很多次（ip、is）都用這一支
 const VS = `
 layout(location=0) in vec3 pos; layout(location=1) in vec4 nw; layout(location=2) in vec2 uv; layout(location=3) in vec4 col; layout(location=4) in float layer;
-layout(location=5) in vec4 ip; layout(location=6) in vec4 is;
+layout(location=5) in vec4 ip; layout(location=6) in vec4 is; layout(location=7) in float bi; // bi：第幾個零件（fcrowd.js）
+uniform mat4 bones[24]; uniform float skin;
 uniform mat4 vp; uniform mat4 model; uniform float time; uniform vec3 eyeV; uniform float fade; uniform vec4 clip;
 out vec3 vP; out vec3 vN; out vec2 vUv; out vec4 vCol; flat out int vL; flat out int vGem; out vec3 vO;
 void main(){
@@ -79,7 +80,8 @@ void main(){
   p+=ip.xyz;
   if(nw.w>0.0){ float g=0.6+0.4*sin(time*0.7+p.x*0.05+p.z*0.04);
     p.xz+=nw.w*g*vec2(sin(time*1.7+p.x*0.6+p.y*0.4),cos(time*1.3+p.z*0.7+p.y*0.3))*0.09+nw.w*vec2(sin(time*4.1+p.x*5.0),cos(time*3.7+p.z*5.0))*0.018; }
-  vec4 w=model*vec4(p,1.0); vP=w.xyz; vN=mat3(model)*n; vUv=uv; vCol=vec4(col.rgb*(255.0/128.0)*is.z,col.a*is.w); vL=int(layer+0.5); vGem=vL>>6; vL&=63;
+  mat4 m=model; float k=1.0; if(skin>0.0){ m=bones[int(bi+0.5)]; k=m[3][3]; m[3][3]=1.0; }
+  vec4 w=m*vec4(p,1.0); vP=w.xyz; vN=mat3(m)*n; vUv=uv; vCol=vec4(col.rgb*(255.0/128.0)*is.z*k,col.a*is.w); vL=int(layer+0.5); vGem=vL>>6; vL&=63;
   gl_Position=vp*w; if(w.x<clip.x||w.z<clip.y||w.x>clip.z||w.z>clip.w) gl_Position=vec4(2.0,2.0,2.0,1.0); }`; // clip：市區的大樓室內一層一層排在一起，只畫自己那一層
 
 // 畫到場景的 alpha 是給墨線看的：1 一般的東西、0.5 樹葉、越接近 0 前面的煙越濃（線要被煙蓋掉）

@@ -6,13 +6,15 @@ import { movePlayer } from '../../src/sim/player.js';
 import { moveCircle } from '../../src/sim/collision.js';
 import { CROUCH, DOWNED, currentMelee } from '../../src/sim/combat.js';
 import { PLAYER } from '../../src/config.js';
+import { ENEMIES } from '../../src/data/enemies.js';
 import { lineText } from '../../src/data/voices.js';
 import { DT, NET } from './fdata.js';
 import { between, liftAt } from './fstack.js';
-import { collect, dress, dressPlayer, dressUp, ease, tuck, eyeOf, flinch, gunOf, personal, readyOf, recoil, shove, stepBody, stepHands, tally, walking, throughStairs } from './fsim.js';
+import { collect, dress, dressHorde, dressPlayer, dressUp, ease, tuck, eyeOf, flinch, gunOf, personal, readyOf, recoil, shove, standUp, stepBody, stepHands, tally, walking, throughStairs } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { cleanAttachments } from '../../src/data/attachments.js';
-import { cleanBody, cleanEvent, cleanSelf, packCmd } from './fproto.js';
+import { cleanBody, cleanEvent, cleanSelf, packCmd, readFoe } from './fproto.js';
+import { climbHunch } from './fzombie.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -24,6 +26,7 @@ const NOW = new Set(['extractOpen', 'extractClose', 'generatorStart', 'powerOn',
 // 自己先走的一步：和房主的 updatePlayer 走路的部分一樣
 function walkSelf(w, p, input) {
   if (p.dead || p.result) return;
+  if (p.pinned && !p.downed) return void Object.assign(p, { vx: 0, vy: 0, moving: false, sprinting: false, aiming: false }); // 被纏人屍抓住
   walking(w, p, () => {
     const { x, y } = p;
     if (p.downed) {
@@ -33,7 +36,7 @@ function walkSelf(w, p, input) {
       moveCircle(w.map, p, p.vx * DT, p.vy * DT, p.radius);
     } else {
       p.aiming = input.aiming && !p.using;
-      movePlayer(w, p, input, DT);
+      movePlayer(w, p, input, DT, Boolean(p.hooked));
     }
     p.moving = Math.hypot(p.x - x, p.y - y) / DT > 0.5;
   });
@@ -42,9 +45,9 @@ function walkSelf(w, p, input) {
 export class Mirror {
   // w：原版的 createMirror 做好的世界。send：把操作送出去，回傳它是第幾個（送不出去是 null）
   constructor(w, seed, tune, send) {
-    this.w = dressUp(w, seed, tune, null);
-    this.send = send;
     w.pve = true;
+    this.w = w.zm ? dressHorde(w, seed, tune) : dressUp(w, seed, tune, null);
+    this.send = send;
     w.net = this;
     w.pals = []; // 隊友（畫面用）
     w.slip = { x: 0, y: 0, px: 0, py: 0 }; // 自己的位置被房主修正了多少，慢慢修過去
@@ -78,9 +81,18 @@ export class Mirror {
     // 自己、時間、撤離點、開關門：馬上用
     const keep = { throwables: w.throwables, smokes: w.smokes, lasers: w.lasers, fires: w.fires };
     const was = { x: p.x, y: p.y, px: p.px, py: p.py, lift: p.lift ?? 0, plift: p.plift ?? 0, eye: p.eye, peye: p.peye, hop: p.hop, phop: p.phop, leanOff: p.leanOff, pleanOff: p.pleanOff, fireCd: p.fireCd, bloom: p.bloom, held: heldUid(p), dead: p.dead, swing: p.swing };
-    const { t, k, tm, me, rd, ga, pa, pu, pp, rc, mp, team, mates, wv } = msg;
-    applySnapshot(w, { t, k, tm, me, rd, ga, pa, pu, pp, rc, mp, team, mates, wv });
+    const { t, k, tm, me, rd, ga, pa, pu, pp, rc, mp, team, mates, wv, zm } = msg;
+    const spits = w.zm?.spits ?? [];
+    const gap = Math.max(DT, (tm ?? 0) - w.time);
+    applySnapshot(w, { t, k, tm, me, rd, ga, pa, pu, pp, rc, mp, team, mates, wv, zm });
     Object.assign(w, keep);
+    if (w.zm) w.zm.over = w.zm.state === 'over' ? { won: w.zm.overWon === 1, round: w.zm.round } : null;
+    // 飛在空中的酸液、火彈：兩次收到之間照剛剛的速度往前飛
+    for (const s of w.zm?.spits ?? []) {
+      const old = spits.find((q) => Math.hypot(q.x - s.x, q.y - s.y) < 2);
+      if (old) Object.assign(s, { vx: (s.x - old.x0) / gap, vy: (s.y - old.y0) / gap });
+      Object.assign(s, { x0: s.x, y0: s.y });
+    }
     this.align(msg, was);
     const late = [];
     for (const raw of Array.isArray(msg.fv) ? msg.fv.slice(0, 512) : []) {
@@ -90,13 +102,20 @@ export class Mirror {
       else late.push(ev);
     }
     const pose = new Map();
+    const es = Array.isArray(msg.e) ? msg.e.slice(0, 512) : [];
+    for (const v of Array.isArray(msg.fz) ? msg.fz.slice(0, 512) : []) { // 一般的殭屍：短的格式
+      const q = readFoe(v);
+      if (!q) continue;
+      es.push(q.o);
+      pose.set(q.b.id, q.b);
+    }
     for (const v of Array.isArray(msg.fe) ? msg.fe.slice(0, 512) : []) {
       const b = cleanBody(v);
       if (b) pose.set(b.id, b);
     }
     const at = new Map();
-    for (const o of Array.isArray(msg.e) ? msg.e.slice(0, 512) : []) if (o && [o.x, o.y, o.a].every(Number.isFinite)) at.set(o.i, o);
-    this.wait.push({ k: msg.k, late, pose, at, e: msg.e, c: msg.c, th: msg.th, sm: msg.sm, fi: msg.fi, lz: msg.lz });
+    for (const o of es) if (o && [o.x, o.y, o.a].every(Number.isFinite)) at.set(o.i, o);
+    this.wait.push({ k: msg.k, late, pose, at, e: es, c: msg.c, th: msg.th, sm: msg.sm, fi: msg.fi, lz: msg.lz });
     if (this.wait.length > 90) this.wait.splice(0, this.wait.length - 90); // 分頁在背景：不要越積越多
   }
 
@@ -112,6 +131,14 @@ export class Mirror {
     if (msg.me?.inv) {
       this.mags = new Map(p.weapons.filter(Boolean).map((it) => [it.uid, it.mag]));
       this.ready = true;
+    }
+    if (w.zm) p.fireMul = p.perks?.includes('tap') ? 0.75 : 1; // 能力飲料：射速快
+    if (was.dead && !p.dead) {
+      // 下一回合回來了（殭屍模式）
+      standUp(p);
+      this.fresh = true;
+      this.sent.length = 0;
+      was = { ...was, x: p.x, y: p.y, px: p.x, py: p.y, peye: p.eye, phop: 0, pleanOff: 0, swing: null };
     }
     for (const it of p.weapons) if (it && this.mags.has(it.uid)) it.mag = Math.max(0, this.mags.get(it.uid) - this.shots.filter((s) => s.uid === it.uid).length);
     if (p.dead) {
@@ -169,6 +196,7 @@ export class Mirror {
     if (p.dead || p.result) stepBody(w, p, cmd, walkSelf);
     else if (this.ready) this.act(cmd);
     this.play();
+    this.flow();
     this.fly();
     shove(w, p);
     tuck(w, [p, ...w.pals]);
@@ -198,7 +226,7 @@ export class Mirror {
   canShoot(c) {
     const { w } = this;
     const p = w.player;
-    const ready = readyOf(p) && !p.downed;
+    const ready = readyOf(p) && !p.pinned && (!p.downed || Boolean(w.zm)); // 殭屍模式：倒地了還能用手槍打
     if (c.firePressed && ready) p.fireBuffer = 0.15;
     else if (p.fireBuffer > 0) p.fireBuffer -= DT;
     const cw = gunOf(p);
@@ -209,7 +237,7 @@ export class Mirror {
   // 揮刀也一樣：按了自己先揮（打不打得中還是房主算）
   canSlash(c) {
     const p = this.w.player;
-    if (!currentMelee(p) || !readyOf(p) || p.downed || p.swing || p.fireCd > 0 || this.busy > this.ack) return false;
+    if (!currentMelee(p) || !readyOf(p) || p.downed || p.pinned || p.swing || p.fireCd > 0 || this.busy > this.ack) return false;
     return p.fireBuffer > 0 || c.fire;
   }
 
@@ -263,6 +291,9 @@ export class Mirror {
       if (ev.id === p.id) return;
       if (w.tune.gore === 0) ev.gone = [];
     }
+    if (ev.type === 'zsummon' && e) e.castAt = w.time;
+    if (ev.type === 'zscream' && e) e.screamAt = w.time;
+    if (ev.type === 'notice' && w.zm) ev.text = ev.text.replaceAll('按 E', '按 F');
     if (ev.type === 'say') Object.assign(ev, { text: lineText(ev.kind, ev.line, ev.v, Boolean(e?.beast)), beast: Boolean(e?.beast) });
     if (e?.hitN !== undefined) {
       if (ev.type === 'shot' && e !== p) e.shotN++;
@@ -337,6 +368,27 @@ export class Mirror {
     if (e.swing) e.swing.t += DT;
     if (e.using) e.using.t = Math.min(e.using.total, e.using.t + DT);
     if (e.show) e.show.t = Math.min(e.show.len, e.show.t + DT);
+    if (!e.horde) return;
+    // 殭屍：爬窗、出招
+    const { climbK, lift = 0 } = e.hz ?? {};
+    e.lift = (e.lift ?? 0) + (lift - (e.lift ?? 0)) * (1 - Math.exp(-20 * DT));
+    if (climbK !== null && climbK !== undefined) {
+      e.climbK += (climbK - e.climbK) * (1 - Math.exp(-20 * DT));
+      if (e.type !== 'crawler') e.hunch = climbHunch(e.type, e.climbK);
+    }
+    if (e.act) e.act[1] += DT;
+  }
+
+  // 殭屍模式：飛著的酸液、正在轉的神秘箱、加班回合的預警，兩次收到之間自己往前
+  flow() {
+    const { zm } = this.w;
+    if (!zm) return;
+    for (const s of zm.spits) {
+      s.x += (s.vx ?? 0) * DT;
+      s.y += (s.vy ?? 0) * DT;
+    }
+    for (const m of zm.ot?.marks ?? []) m.t = Math.min(m.dur, m.t + DT);
+    if (zm.box?.roll) zm.box.roll.t += DT;
   }
 
   show(s) {
@@ -356,6 +408,12 @@ export class Mirror {
       const first = !e.death;
       if (e.gun) e.gun.att = cleanAttachments(b.att, e.gun.id) ?? null; // 隊友和敵人槍上的配件
       Object.assign(e, { prone: b.prone, down: b.down, hot: e.kind === 'player' ? !b.down || b.hot : b.hot, lamp: b.lamp, crouching: b.crouching, leanOff: b.leanOff, hop: b.hop, reloadT: b.reloadT, reloadDur: b.reloadDur, reloadEmpty: b.reloadEmpty, heed: b.heed, using: b.using, show: b.show, helping: b.helping && e.kind === 'player' && !e.dead && !e.downed });
+      if (e.horde) {
+        const { zstate, win, climbK, act } = b.horde;
+        if (climbK === null || !(e.climbK >= 0)) e.climbK = climbK;
+        Object.assign(e, { hz: b.horde, zstate, win, act, aflame: Boolean(ENEMIES[e.type].fireImmune) });
+      }
+      if (!e.dead && e.death) standUp(e); // 隊友下一回合回來了
       if (e.dead && first) {
         e.death = { ...(b.death ?? { type: 'back', yaw: e.angle, from: e.angle, side: 1, part: 'torso', gone: [] }) };
         if (w.tune.gore === 0) e.death.gone = [];

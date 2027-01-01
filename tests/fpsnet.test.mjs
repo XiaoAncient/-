@@ -399,7 +399,7 @@ test('第一人稱連線：伺服器可以查詢、重置時間；裡面有人�
     s.message(s.connect((t) => got.push(JSON.parse(t)), () => {}), JSON.stringify({ v: GAME_VERSION, code: CODE, ...o }));
     return got[0];
   };
-  assert.deepEqual(ask({ t: 'info' }).rooms.map((r) => r.id), ['forest', 'mine', 'city']);
+  assert.deepEqual(ask({ t: 'info' }).rooms.map((r) => r.id), ['forest', 'mine', 'city', 'asylum']);
   const link = s.connect(() => {}, () => {});
   s.message(link, hello());
   s.tick();

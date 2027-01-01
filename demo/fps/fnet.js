@@ -5,7 +5,7 @@
 import { NetClient, applyMapChanges, cleanRooms, createMirror, queryServer, resetRoom } from '../../src/net/client.js';
 import { JOIN_MIN_LEFT, cleanCode, cleanName, ipLabel } from '../../src/net/protocol.js';
 import { GAME_VERSION } from '../../src/config.js';
-import { MAPS } from '../../src/data/maps.js';
+import { MAPS, ZOMBIE_MAP } from '../../src/data/maps.js';
 import { NET, PLACES } from './fdata.js';
 import { Mirror } from './fmirror.js';
 import { Pals } from './fpals.js';
@@ -114,6 +114,16 @@ export function statusOf(st, now = Date.now(), room = PLACES[0]) {
   return { text: `這一局還剩 ${clock(left)}　${who}`, open: true, squad: true, left };
 }
 
+// 殭屍模式的那一間：沒有時間，先在房間等，隊長開始；玩到一半也可以進去
+export function hordeStatus(st) {
+  const r = st?.rooms?.find((q) => q.id === ZOMBIE_MAP);
+  if (!r) return { text: '', open: false };
+  const who = `${r.players}／${r.max} 人`;
+  if (r.players >= r.max) return { text: `殭屍模式：滿了　${who}`, open: false };
+  if (r.phase === 'lobby') return { text: r.players ? `殭屍模式：房間裡有 ${who}，還沒開始` : `殭屍模式：沒有人在玩（最多 ${r.max} 人）`, open: true };
+  return { text: `殭屍模式：正在玩${r.zr > 0 ? `第 ${r.zr} 回合` : ''}　${who}（可以直接加入）`, open: true };
+}
+
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const o = await res.json();
@@ -205,7 +215,7 @@ export class Online {
 
   // ---------- 用 IP 連、用房號連不一樣的地方（RoomOnline 會換掉） ----------
   intro() {
-    return '最多 5 個人，大家都是隊友，只打電腦敵人，打不到自己人。連線中遊戲不會暫停。';
+    return '最多 5 個人，大家都是隊友，只打電腦敵人，打不到自己人。連線中遊戲不會暫停。\n殭屍模式最多 4 個人：死了下一回合會回來，全部倒下才結束。';
   }
   form(field) {
     const [ipRow, ip] = field('netip', '朋友的 IP', { maxLength: 253, placeholder: '192.168.1.23' });
@@ -282,6 +292,7 @@ export class Online {
   // 面板關掉：還沒進去的取消
   close() {
     clearInterval(this.timer);
+    clearTimeout(this.again);
     if (this.c && !this.c.world) this.leave();
   }
 
@@ -301,7 +312,7 @@ export class Online {
     if (this.held) return;
     const busy = Boolean(this.c);
     const place = this.game.place();
-    const say = [place, this.lobby ? JSON.stringify(this.lobby) : '', busy, JSON.stringify(this.mineKey()), this.ticket?.key, ...this.servers().map((s) => `${s.host}|${s.code}|${JSON.stringify(statusOf(this.status.get(`${s.host}|${s.code}`)))}`)].join('\n');
+    const say = [place, this.lobby ? JSON.stringify(this.lobby) : '', busy, JSON.stringify(this.mineKey()), this.ticket?.key, ...this.servers().map((s) => `${s.host}|${s.code}|${JSON.stringify([statusOf(this.status.get(`${s.host}|${s.code}`)), hordeStatus(this.status.get(`${s.host}|${s.code}`))])}`)].join('\n');
     if (say === this.shown) return;
     this.shown = say;
     this.rest.hidden = Boolean(this.lobby);
@@ -313,6 +324,7 @@ export class Online {
       const now = statusOf(st, Date.now(), place);
       const raid = st?.rooms?.find((r) => r.id === place)?.raid;
       const row = el('div', 'server');
+      const horde = hordeStatus(st);
       const head = el('div', 'head', this.title(s, st));
       const btns = el('div', 'btns');
       if (this.ticket && this.ticket.host === s.host && this.ticket.code === s.code && this.ticket.room === place && this.ticket.raid === raid && now.left >= JOIN_MIN_LEFT) btns.append(on(button('回到隊伍', () => this.join(s, { back: true }), 'go'), true));
@@ -325,12 +337,13 @@ export class Online {
           this.say(r.text || (r.ok ? '重新開始了' : '沒有成功'), !r.ok);
           this.refresh();
         }, 'small'), now.squad),
+        on(button('殭屍模式', () => this.join(s, { room: ZOMBIE_MAP })), horde.open),
       );
       if (!s.own) btns.append(on(button('刪除', () => {
         this.forget(s);
         this.render();
       }, 'small'), true));
-      row.append(head, el('div', 'state', now.text), btns);
+      row.append(head, el('div', 'state', [now.text, horde.text].filter(Boolean).join('\n')), btns);
       return row;
     }));
     this.mine.replaceChildren(...this.mineParts(on));
@@ -362,12 +375,14 @@ export class Online {
   // ---------- 加入 ----------
 
   // squad：先進組隊房間，大家一起出生在同一個地方；back：死掉之後帶著回隊證回到隊友旁邊
-  join(s, { squad = false, back = false } = {}) {
+  // room：要進哪一間（沒寫是現在選的地圖）
+  join(s, { squad = false, back = false, room = this.game.place() } = {}) {
     if (this.c) return;
     const key = back && this.ticket?.host === s.host && this.ticket.code === s.code ? this.ticket.key : null;
     if (back && !key) return this.say('回不了隊伍：這一局的隊伍已經不在了', true);
-    const { loadout, upgrades } = this.game.gear();
-    const room = this.game.place();
+    const horde = room === ZOMBIE_MAP;
+    const { loadout, upgrades } = horde ? {} : this.game.gear(); // 殭屍模式不帶裝備
+    this.at = { s, room };
     const c = new FpsClient({ tune: this.game.tune, room, name: this.set.name || '玩家', loadout, upgrades, ...this.wiring(s), squad, rejoin: key });
     this.c = c;
     this.say('連線中…');
@@ -387,7 +402,7 @@ export class Online {
       this.lobby = null;
       this.say('');
       clearInterval(this.timer);
-      if (w.rejoinKey) this.ticket = { host: s.host, code: s.code, room, raid: w.raidNo, key: w.rejoinKey };
+      if (w.rejoinKey && !horde) this.ticket = { host: s.host, code: s.code, room, raid: w.raidNo, key: w.rejoinKey };
       w.hostNote = this.hostNote(s);
       this.game.enter(c, { back: Boolean(key) });
     };
@@ -395,6 +410,12 @@ export class Online {
       if (this.c !== c) return;
       this.c = null;
       this.lobby = null;
+      if (!c.world && horde && /這一場結束了/.test(rejected ?? '')) {
+        // 上一場剛結束，房主還在收：等一下再進去
+        this.say('上一場剛結束，等一下就好…');
+        this.again = setTimeout(() => this.join(s, { room }), 1500);
+        return this.render();
+      }
       if (c.world) return this.game.ended(c, { reason, insBack, res: c.endRes ?? null });
       this.say(rejected || (reason === 'failed' ? this.failText(s) : '連線中斷'), true);
       this.refresh();
@@ -425,7 +446,8 @@ export class Online {
       this.refresh();
     }));
     const wait = l.countdown ? `${l.countdown} 秒後開始` : l.late ? '這一局快結束了，等下一局才能進去' : l.isHost ? (l.canStart ? '大家都準備好了' : '等大家按「準備好了」') : '等隊長按開始';
-    this.room.replaceChildren(el('h4', '', `組隊房間　${MAPS[this.c?.room]?.name ?? ''}　這一局還剩 ${clock(l.left)}`), list, el('p', '', `${wait}。關掉這個畫面就會離開房間。`), btns);
+    const title = this.c?.room === ZOMBIE_MAP ? '殭屍模式的房間　死了下一回合會回來，全部倒下就結束' : `組隊房間　${MAPS[this.c?.room]?.name ?? ''}　這一局還剩 ${clock(l.left)}`;
+    this.room.replaceChildren(el('h4', '', title), list, el('p', '', `${wait}。關掉這個畫面就會離開房間。`), btns);
   }
 }
 
@@ -480,7 +502,7 @@ export class RoomOnline extends Online {
     this.list.before(this.mine); // 房號、邀請連結放上面，才看得到
   }
   intro() {
-    return '最多 5 個人，大家都是隊友，只打電腦敵人，打不到自己人。連線中遊戲不會暫停。\n一個人開房間，把房號或邀請連結傳給朋友。';
+    return '最多 5 個人，大家都是隊友，只打電腦敵人，打不到自己人。連線中遊戲不會暫停。\n一個人開房間，把房號或邀請連結傳給朋友。\n殭屍模式最多 4 個人：死了下一回合會回來，全部倒下才結束。';
   }
   form(field) {
     const [codeRow, code] = field('netcode', '朋友的房號', { maxLength: 12, placeholder: '6 個字，例如 K7M2QP' });
