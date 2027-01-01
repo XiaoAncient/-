@@ -36,7 +36,7 @@ import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
 import { ZOMBIE_MAP } from '../../src/data/maps.js';
-import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TEST, TOWER, TUNE, WHIZ, OFFICE } from './fdata.js';
+import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, HOME, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TEST, TOWER, TUNE, WHIZ, OFFICE } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
 import { NO_LEGS } from './fhorde.js';
@@ -81,13 +81,16 @@ export function createWorld(seed, { tune = TUNE, loadout = FREE_KIT, upgrades, a
 }
 
 // 安全屋：原版的（src/sim/safehouse.js），一樣可以走動、用靶場
-// cls：靶場的假人穿幾級防彈衣
-export function createSafe(profile, seed, { tune = TUNE, cls = 0 } = {}) {
+// cls：靶場的假人穿幾級防彈衣　from：'bed' 在床邊醒來、'door' 從出發的門走回來（HOME.start）
+export function createSafe(profile, seed, { tune = TUNE, cls = 0, from = 'bed' } = {}) {
   const w = createSafehouse(profile, seed);
   const { rows } = TEMPLATES.safehouse;
   const roof = new Uint8Array(w.map.w * w.map.h);
   w.home = { x: w.range.x0 - TEMPLATES.safehouse.range.x, y: w.range.y0 - TEMPLATES.safehouse.range.y }; // 模板的左上角
   w.map.home = true; // 櫃台是商人的，不是餐桌
+  for (const k of [0, 1]) w.map.setBlock(w.home.x + HOME.bed[0], w.home.y + HOME.bed[1] + k, B.BED);
+  const [x, y, a] = HOME.start[from];
+  Object.assign(w.player, { x: w.home.x + x, px: w.home.x + x, y: w.home.y + y, py: w.home.y + y, angle: a, pangle: a });
   rows.forEach((r, y) => [...r].forEach((_, x) => (roof[(y + w.home.y) * w.map.w + x + w.home.x] = 1))); // 整棟都在室內
   w.merchant.type = 'merchant'; // 畫的時候挑衣服用
   dress(w.merchant);

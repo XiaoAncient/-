@@ -240,7 +240,7 @@ test('第一人稱的靶場：只有一個假人，在裡面按 F 換沒穿、1�
   assert.deepEqual([press(true), press(true)], [6, 5], 'Shift＋F 往回');
   assert.equal(createSafe(load(null), 8, { cls: 5 }).targets[0].armor.cls, 5, '記得上次選的');
   // 門旁邊按 F 還是開門
-  const door = [...w.map.block].findIndex((b, i) => b === B.DOOR && Math.floor(i / w.map.w) === w.home.y + 9);
+  const door = [...w.map.block].findIndex((b, i) => (b === B.DOOR || b === B.DOOR_OPEN) && Math.floor(i / w.map.w) === w.home.y + 9);
   Object.assign(p, { x: (door % w.map.w) + 0.5, y: w.home.y + 10.5 });
   assert.equal(facingThing(w, p).kind, 'door');
 });
@@ -445,4 +445,54 @@ test('三格存檔：各自存到帳號裡；在別台電腦刪掉的，這台�
   assert.equal(bad.copy(1), 0);
   assert.equal(linesOf(bad.at(3).info())[0], FACE.unsure);
   assert.match(linesOf(again.at(1).info()).join(), /1 元.*出發 0 次.*最後玩/);
+});
+
+test('第一人稱的安全屋：家具、出發的門都不會伸進旁邊的牆裡', async () => {
+  const { homeBlock, furnish } = await import('../demo/fps/fhome.js');
+  const w = createSafe(load(null), 7);
+  w.light ??= new Float32Array(w.map.w * w.map.h).fill(1);
+  const bad = [];
+  let what = '';
+  // 一塊方塊和牆那一格疊在一起多深（三公分以內是貼著牆的）
+  const check = (x0, h0, y0, x1, h1, y1) => {
+    for (let y = Math.floor(y0); y < y1; y++) {
+      for (let x = Math.floor(x0); x < x1; x++) {
+        if (w.map.getBlock(x, y) !== B.WALL) continue;
+        const deep = Math.min(Math.min(x1, x + 1) - Math.max(x0, x), Math.min(y1, y + 1) - Math.max(y0, y));
+        if (deep > 0.03) bad.push(`${what} (${x},${y}) ${deep.toFixed(2)}`);
+      }
+    }
+  };
+  const g = { set: () => g, loft: () => g, box: (...q) => (check(...q), g) };
+  const seen = new Set();
+  w.map.block.forEach((id, i) => {
+    const [x, y] = [i % w.map.w, Math.floor(i / w.map.w)];
+    what = `方塊 ${id}`;
+    if (homeBlock(g, id, x, y, 1, (x0, h0, y0, x1, h1, y1) => check(x + x0, h0, y + y0, x + x1, h1, y + y1), () => {})) seen.add(id);
+  });
+  assert.ok(seen.has(B.EXIT) && seen.has(B.BED) && seen.has(B.BENCH));
+  what = '擺設';
+  furnish(g, w, () => true);
+  assert.deepEqual(bad, []);
+});
+
+test('第一人稱的安全屋：在床邊醒來、從出發的門走回來，都站得住、看得到房間', () => {
+  for (const from of ['bed', 'door']) {
+    const w = createSafe(load(null), 7, { from });
+    const p = w.player;
+    const at = [p.x, p.y];
+    for (let i = 0; i < 30; i++) step(w, { ...emptyCmd(), yaw: p.angle, pitch: 0 });
+    assert.ok(Math.hypot(p.x - at[0], p.y - at[1]) < 0.01, `${from} 卡在東西裡被擠開了`);
+    const near = (id, far) => [...w.map.block].some((b, i) => b === id && Math.hypot((i % w.map.w) + 0.5 - p.x, Math.floor(i / w.map.w) + 0.5 - p.y) < far);
+    if (from === 'bed') assert.ok(near(B.BED, 2) && near(B.STASHBOX, 3), '床邊，倉庫箱也近');
+    else assert.ok(near(B.EXIT, 4) && !findInteractable(w, p), '門裡面，還不會跳出「出發」');
+    // 走得到房間中間：床邊要繞過地圖桌出房門，門口直直往前
+    const go = (x, y) => {
+      for (let i = 0; i < 700 && Math.hypot(w.home.x + x - p.x, w.home.y + y - p.y) > 0.3; i++) step(w, { ...emptyCmd(), fwd: 1, yaw: Math.atan2(w.home.y + y - p.y, w.home.x + x - p.x), pitch: 0 });
+      assert.ok(Math.hypot(w.home.x + x - p.x, w.home.y + y - p.y) <= 0.3, `${from} 走不到 ${x},${y}`);
+    };
+    if (from === 'bed') go(5, 4.5);
+    go(8, from === 'bed' ? 4.5 : 8);
+  }
+  assert.equal(createSafe(load(null), 7).player.x, createSafe(load(null), 7, { from: 'bed' }).player.x, '沒寫就是床邊');
 });
