@@ -8,6 +8,7 @@ import { POSED, poseFoe } from '../demo/fps/fpose.js';
 import { Parts } from '../demo/fps/fmodel.js';
 import { drawScav, newAnim } from '../demo/fps/fbody.js';
 import { load } from '../demo/fps/fcamp.js';
+import { View } from '../demo/fps/fdraw.js';
 import { B, F } from '../src/sim/tiles.js';
 import { makeItem } from '../src/sim/inventory.js';
 import { ENEMIES } from '../src/data/enemies.js';
@@ -293,4 +294,31 @@ test('第一人稱設定：「血和斷肢」關掉就不會打斷手腳、頭',
   assert.ok(cut() > 30);
   w.tune = { ...w.tune, gore: 0 };
   assert.equal(cut(), 0);
+});
+
+test('第一人稱燈：手電筒的光圈比原版看得到的範圍窄，外面還有一點光；瞄準的時候更窄', () => {
+  const { core, spill, edge, cone, aimCone } = NIGHT;
+  assert.ok(core.cone[0] + core.soft < cone && core.cone[1] + core.soft < aimCone && core.cone[1] < core.cone[0]);
+  assert.ok(core.bright > 1 && spill > edge && spill < 1, '光圈裡比較亮，光圈外、範圍裡還看得到');
+});
+
+test('第一人稱燈：隊友的燈往他看的方向照，碰到牆就停；關燈、死掉、太遠、安全屋裡都沒有', () => {
+  const { w, p } = arena(0);
+  const mate = { ...p, id: 999, x: p.x + 3, yaw: 0, angle: 0, pitch: 0, lamp: true, dead: false };
+  w.players = [p, mate];
+  const view = { w, place: () => [0, 0, 0], muzzleOf: (e) => [e.x, 1.4, e.y] };
+  const lamps = (me = p) => View.prototype.mateLamps.call(view, me);
+  const open = lamps();
+  assert.ok(open.mates[3] > 0 && open.mateF[0] > 0.99, '往東照');
+  assert.ok(Math.abs(open.mateF[3] - NIGHT.range) < 1, `${open.mateF[3]}`);
+  for (let y = -2; y <= 2; y++) w.map.setBlock(Math.floor(mate.x) + 5, Math.floor(mate.y) + y, B.WALL);
+  assert.ok(lamps().mateF[3] < 7, '照不到牆的另一邊');
+  assert.equal(lamps(mate).mates[3], 0, '看著他的畫面時，他的燈就是自己的燈');
+  for (const set of [{ lamp: false }, { dead: true }, { x: p.x + NIGHT.mates.far + 5 }]) {
+    w.players = [p, { ...mate, ...set }];
+    assert.equal(lamps().mates[3], 0, JSON.stringify(set));
+  }
+  w.players = [p, mate];
+  w.home = true;
+  assert.equal(lamps().mates[3], 0);
 });
