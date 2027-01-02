@@ -24,7 +24,7 @@ const RAID_GUNS = Object.keys(WEAPONS).filter((id) => !/^train_/.test(id));
 
 // ---------- 換彈 ----------
 
-const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, swing: null, toss: null, sway: [0, 0], strafe: 0, breath: 0, raise: null };
+const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, swing: null, sway: [0, 0], strafe: 0, breath: 0, raise: null };
 const MODELS = readModels(unpack(JSON.parse(fs.readFileSync(new URL('../assets/fps/models.json', import.meta.url), 'utf8'))));
 const ATT = attGeo();
 const LOAD = loadGeo();

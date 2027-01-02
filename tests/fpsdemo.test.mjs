@@ -16,7 +16,7 @@ import { HOLDS, buildHand, drawHand } from '../demo/fps/fhand.js';
 import { INK, LOOK, SHADERS } from '../demo/fps/fshader.js';
 import { createWorld, step, emptyCmd, hitBody, eyeOf, kickDeg, deathOf, partOf, goneOf, gunOf, lampOf, shellFed, spreadOf } from '../demo/fps/fsim.js';
 import { rayWorld, rayBody, canSee, headOf } from '../demo/fps/fray.js';
-import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, FLASH, GORE, SMOKE, GUNPLAY, DT, NIGHT, AWARE, FREE_KIT, SAY } from '../demo/fps/fdata.js';
+import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, FLASH, GORE, SMOKE, GUNPLAY, HURL, DT, NIGHT, AWARE, FREE_KIT, SAY } from '../demo/fps/fdata.js';
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
 import { Geo, STRIDE, MATS, LEAVES, GUNTEX, GILT } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
@@ -28,7 +28,7 @@ import { files, readModels, uiFiles, unpack } from '../demo/fps/fassets.js';
 import { helpOf, insideOf, notes, rowsOf } from '../demo/fps/fbag.js';
 import { hasPic, picStyle } from '../demo/fps/ficons.js';
 import { SHEET } from '../demo/fps/ficonlist.js';
-import { Parts, cyclePose, drawToss, drawViewGun, drawViewMelee, feedStep, gunModel, magPose, shellPose, sightOf } from '../demo/fps/fmodel.js';
+import { Parts, cyclePose, drawViewGun, drawViewMelee, feedStep, gunModel, magPose, shellPose, sightOf } from '../demo/fps/fmodel.js';
 import { DEATHS, DEATH_TIME, animate, drawScav, glide, livePose, newAnim } from '../demo/fps/fbody.js';
 import { flashSeen, flashSize, muzzleSmoke, severed, splash, stepGib } from '../demo/fps/fgore.js';
 import { extractInfo, promptText, toastOf } from '../demo/fps/fhud.js';
@@ -398,6 +398,7 @@ test('第一人稱：搜箱子要一點時間，拿了會進背包；裝備換�
     const id = Object.keys(ITEMS).find((k) => k === `throw_${kind}`);
     a.p.inv.push(makeItem(a.w, id, 1));
     run(a.w, 1, () => ({ throw: kind, yaw: 0, pitch: 0 }));
+    run(a.w, Math.ceil((HURL.ready + HURL.leave) * 60) + 1, () => ({ yaw: 0, pitch: 0 })); // 點一下：做完準備才離手
     assert.ok(!a.p.inv.some((v) => v.id === id), kind);
     const g = a.w.throwables?.[0] ?? a.w.grenades?.[0];
     assert.ok(g, `${kind} 飛出去了`);
@@ -1287,7 +1288,7 @@ test('第一人稱：自己的兩隻手臂各從自己那一邊伸過來，手�
     const out = new Parts();
     const H = { o: [0, 0, 0], r: h.r, u: h.u, f: h.f };
     drawHand(out, H, h);
-    const R = { grip: 0.0175, wrist: 0.02, bolt: 0.009, fore: 0.026, cup: 0.034, mag: 0.021, hook: 0.01, lever: 0.009, slide: 0.0145, press: 0.0055, shell: 0.0105, loose: 0.034, melee: 0.015, meleeL: 0.016 }[k];
+    const R = { grip: 0.0175, ball: 0.0315, can: 0.0255, wrist: 0.02, bolt: 0.009, fore: 0.026, cup: 0.034, mag: 0.021, hook: 0.01, lever: 0.009, slide: 0.0145, press: 0.0055, shell: 0.0105, loose: 0.034, melee: 0.015, meleeL: 0.016 }[k];
     const tips = out.list.filter((q) => q[0] === 'hand.f2').slice(1); // 食指不一定（扳機）
     for (const [, M] of tips) {
       const to = (a) => M.o.reduce((t, q, i) => t + q * a[i], 0);
@@ -1495,12 +1496,6 @@ test('第一人稱：揮刀、丟東西的手也是從自己那一邊伸過來�
       old = M.o;
     }
   }
-  const kinds = (u) => {
-    const out = new Parts();
-    drawToss(out, { u, kind: 'frag' });
-    return out.list.map((q) => q[0]);
-  };
-  assert.ok(kinds(0.3).includes('throw.frag') && !kinds(0.6).includes('throw.frag'));
   assert.ok(sightOf('rifle_ar', { sight: 'att_scope' }).scoped && !sightOf('rifle_ar', null).scoped && sightOf('sniper_bolt', null).scoped);
 });
 

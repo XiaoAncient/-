@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Sfx, soundFiles } from '../demo/fps/faudio.js';
-import { BLADES, BOOM_FAR, CALLS, FX, PELLETS } from '../demo/fps/fdata.js';
+import { BLADES, BOOM_FAR, CALLS, FX, MOTOR, PELLETS } from '../demo/fps/fdata.js';
 import { cleanEvent, packEvent } from '../demo/fps/fproto.js';
 import { createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
 import { B } from '../src/sim/tiles.js';
@@ -35,14 +35,45 @@ test('試聽選的錄音：每一種、每一段都有檔案，都會先載，�
   const list = new Set(soundFiles());
   const credits = fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8');
   for (const [name, [n, vol]] of Object.entries(FX)) {
-    assert.ok(n >= 2 && vol > 0 && vol < 4, name);
+    assert.ok(n >= 1 && vol > 0 && vol < 4, name);
     for (let i = 1; i <= n; i++) {
       assert.ok(list.has(`fx_${name}_${i}`), name);
       assert.ok(fs.existsSync(new URL(`../assets/fps-audio/fx_${name}_${i}.mp3`, import.meta.url)), `${name} ${i}`);
     }
     assert.ok(credits.includes(`\`fx_${name}_*\``), `CREDITS 沒寫 fx_${name}`);
   }
-  for (const c of Object.values(CALLS)) for (const n of Object.values(c)) assert.ok(FX[n], n);
+  for (const c of Object.values(CALLS)) for (const [mood, n] of Object.entries(c)) if (mood !== 'lp') assert.ok(FX[n], n);
+});
+
+test('怪物的叫聲：每一種怪物都用自己那一組的錄音，盔甲屍悶在頭盔裡', () => {
+  const { s, heard } = ear();
+  const want = { bear: 'bear', mutant: 'bear', sewerboss: 'bear', mistman: 'mist', mistmother: 'mist', runner: 'runner', patient: 'runner', sewerhunter: 'runner', jumper: 'jump', sewerpouncer: 'jump', shade: 'jump', grabber: 'grab', sewerlurker: 'grab', snagger: 'grab', crawler: 'crawl', stitchling: 'crawl', bloater: 'bloat', plague: 'bloat', stitch: 'bloat', spitter: 'spit', screamer: 'scream', summoner: 'scream' };
+  for (const [kind, g] of Object.entries(want)) for (const mood of ['idle', 'alert', 'death']) {
+    heard.files.length = heard.made = 0;
+    s.vocals = [];
+    s.beast(kind, mood, near, 60);
+    assert.match(heard.files[0]?.[0] ?? '', new RegExp(`^fx_${g}${mood}_\\d$`), `${kind} ${mood}`);
+    assert.equal(heard.made, 0, `${kind} 不會再加合成的`);
+  }
+  for (const [mood, n] of [['idle', 'moan'], ['alert', 'zfound'], ['death', 'zdead']]) {
+    heard.files.length = 0;
+    s.vocals = [];
+    s.beast('armored', mood, near, 60);
+    assert.ok(heard.files[0][0].startsWith(`fx_${n}_`) && heard.files[0][1].lp < 1500, mood);
+  }
+});
+
+test('汽笛、引擎：火車用錄音，船笛還是原本的；引擎的錄音重複放，接縫的前後都留了一段', () => {
+  const { s, w, heard } = ear();
+  s.me = w.player;
+  s.horn(w);
+  assert.match(heard.files[0][0], /^fx_horn_1$/);
+  heard.files.length = 0;
+  s.tone = () => void heard.made++;
+  s.horn({ ...w, mapDef: { id: 'city' } });
+  assert.ok(!heard.files.length && heard.made > 0);
+  assert.ok(MOTOR.loop[0] >= 0.1 && MOTOR.loop[1] > 2 && MOTOR.rec.heli > MOTOR.rec.boat);
+  for (const n of ['heli', 'boat']) assert.ok(soundFiles().includes(`fx_${n}_1`));
 });
 
 test('試聽選的錄音：什麼事情放哪一種', () => {

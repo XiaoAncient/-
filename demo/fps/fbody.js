@@ -6,10 +6,11 @@ import { OT_CLAW } from './fot.js';
 import { MELEE } from '../../src/data/items.js';
 import { DOWNED } from '../../src/sim/combat.js';
 import { Medic, drawMed } from './fmed.js';
-import { Parts, at, drawGun, drawMelee, drawViewMelee, facing, gunModel, joint, key, leftHand, rightHand } from './fmodel.js';
+import { Hurler, drawHurl } from './fhurl.js';
+import { Parts, at, curve, drawGun, drawMelee, drawViewMelee, facing, gunModel, joint, key, leftHand, rightHand } from './fmodel.js';
 import { hasHat, outfitOf } from './fsoldier.js';
 import { BEASTS } from './fbeast.js';
-import { DOWN, MATE, MOVES, SHAPES, ZOMB } from './fdata.js';
+import { DOWN, HURL, MATE, MOVES, SHAPES, ZOMB } from './fdata.js';
 import { CALM, carry, foreOf, loadWork, MateLoad, stowOf } from './fmate.js';
 import { between, drawHand } from './fhand.js';
 import { norm } from './fshape.js';
@@ -202,6 +203,9 @@ export function animate(A, e, dt, t = 1) {
     // 用醫療用品、修護甲：和他自己畫面上的動作一樣（fmed.js）
     A.medic ??= new Medic();
     A.cure = A.medic.step(e.downed ? null : e.using, dt);
+    // 丟東西（fhurl.js）
+    A.hurler ??= new Hurler();
+    A.hurl = A.hurler.step(e.downed ? null : e.windup, dt);
     // 倒地、被扶、扶人（誰扶誰見 fdown.js 的 pairUp）
     if (A.seen !== e.shotN) [A.seen, A.gunT] = [e.shotN, A.seen === undefined ? 0 : DOWN.shot];
     A.gunT = Math.max(0, A.gunT - dt);
@@ -213,6 +217,10 @@ export function animate(A, e, dt, t = 1) {
     A.held = (A.held ?? 0) + ((e.downed && A.riseT / DOWNED.revive > DOWN.press[0] ? 1 : 0) - (A.held ?? 0)) * (1 - Math.exp(-9 * dt));
     A.crawl = (A.crawl ?? 0) + ((e.downed && Math.hypot(vx, vy) > 0.15 ? 1 : 0) - (A.crawl ?? 0)) * (1 - Math.exp(-5 * dt));
   }
+  // 敵人丟東西：照原版一丟就飛出去，所以從離手的地方開始甩
+  if (!('threw' in A)) Object.assign(A, { threw: e.threwAt, tossT: null }); // 第一次看到他：之前丟的不算
+  if (e.kind !== 'player' && A.threw !== e.threwAt) Object.assign(A, { threw: e.threwAt, tossT: 0 });
+  if (A.tossT !== null && (A.tossT += dt) > HURL.foe[0] + HURL.foe[1]) A.tossT = null;
   springTo(A, 'up', aimUp(e), 9, 0.85, dt);
   // 中彈：往子彈飛的方向被推一下，再站穩
   if (A.hitN !== e.hitN) {
@@ -603,7 +611,8 @@ function drawBody(out, M, q, side, { man, tool, arms, gun, work, free, turn, bac
       if (w) elbow[n] = see(solve(n === 'L' ? -1 : 1, spot(w))[1].o);
     }
     const parts = new Parts();
-    const { wrist, hold } = work(parts, elbow);
+    const { wrist, hold, flame } = work(parts, elbow);
+    if (flame) bones.fx = { flame: { at: spot(flame.at), k: flame.k } }; // 汽油彈點著的布條
     const by = {};
     for (const [n, s] of [['L', -1], ['R', 1]]) {
       const idle = floor(idleAt(s));
@@ -703,6 +712,8 @@ function handsOf(e, A, M, t) {
 function workOf(e, A, t) {
   const heal = A.cure?.heal;
   if (heal) return Object.assign((out, elbow) => drawMed(out, heal, elbow), { at: 'med' });
+  const arm = A.hurl?.arm;
+  if (arm) return Object.assign((out, elbow) => drawHurl(out, arm, elbow), { at: 'med' });
   const act = A.loader?.act;
   if (act?.item?.kind === 'gun') return Object.assign(loadWork(act, A.lie ?? 0), { from: A.from });
   if (e.kind !== 'player') return null;
@@ -722,6 +733,17 @@ function workOf(e, A, t) {
     return { wrist: { R, L }, hold: M };
   };
   return Object.assign(pose, { at: 'blade', stow, two, from: A.from });
+}
+
+// 敵人甩出去的那隻手：槍暫時背到後面，右手從頭上往前往下帶，再回去拿槍
+function foeToss(t) {
+  const [swing, back] = HURL.foe;
+  const k = Math.min(1, 0.35 + t / 0.07) * (1 - ease((t - swing) / back));
+  return {
+    k,
+    R: (B) => at(B, ...curve([[0, [0.24, 0.86, 0.2]], [0.07, [0.16, 0.8, 0.44]], [0.16, [0.02, 0.5, 0.5]], [swing, [-0.08, 0.24, 0.36]]], t)),
+    L: (B) => at(B, -0.16, 0.42, 0.4),
+  };
 }
 
 // 拾荒者。站著的時候頭的中心、身體的高度要和 fdata.js 的 BODY 對得上（看到哪裡就打得到哪裡）
@@ -772,7 +794,7 @@ export function drawScav(out, e, t, A = newAnim(e)) {
   const yaw = e.pyaw + Math.atan2(Math.sin(e.yaw - e.pyaw), Math.cos(e.yaw - e.pyaw)) * t;
   const q = livePose(e, A, t);
   const M = size(facing(x, (A.hop ?? 0) + (e.plift ?? 0) + ((e.lift ?? 0) - (e.plift ?? 0)) * t, y, yaw));
-  const free = e.kind === 'player' ? handsOf(e, A, M, t) : null;
+  const free = e.kind === 'player' ? handsOf(e, A, M, t) : (A.tossT ?? null) !== null && !e.beast ? foeToss(A.tossT) : null;
   const work = free?.k >= 1 ? null : workOf(e, A, t);
   const turn = { old: A.elbow, max: A.elbowT ?? 0, now: {} };
   // 右手剛剛在哪裡：換武器的時候從那裡伸過去拿新的

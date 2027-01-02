@@ -9,7 +9,7 @@ const TRACKS = { title: 'title', safe: 'safehouse', forest: 'forest', mine: 'min
 export const musicFiles = () => Object.values(TRACKS).map((n) => `${n}.mp3`);
 
 // 現在該放哪一首。on：正在玩（不是在開始、結算的畫面）
-export const trackOf = ({ on, home, combat, map = 'forest' }) => (!on ? 'title' : home ? 'safe' : combat ? 'combat' : map);
+export const trackOf = ({ on, home, combat, map = 'forest' }) => (!on ? 'title' : home ? 'safe' : combat ? 'combat' : TRACKS[map] ? map : 'forest'); // 新手教學沒有自己的曲子，和林場同一首
 // 現在這個地方，每一種背景音多大聲
 export function sceneOf(w, inside) {
   if (w.safehouse) return AMBIENT.scene.home;

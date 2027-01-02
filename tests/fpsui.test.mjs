@@ -24,6 +24,7 @@ test('第一人稱配樂：標題、安全屋、林場、礦場、市區、交�
   assert.equal(trackOf({ on: true, home: false, combat: true }), 'combat');
   for (const f of musicFiles()) assert.ok(fs.existsSync(new URL(`../assets/fps-audio/shared/${f}`, import.meta.url)), f);
   assert.equal(trackOf({ on: true, home: false, combat: false, map: 'asylum' }), 'asylum');
+  assert.equal(trackOf({ on: true, home: false, combat: false, map: 'school' }), 'forest', '新手教學沒有自己的曲子，不會去讀不存在的檔');
   assert.equal(musicFiles().length, 7);
 });
 

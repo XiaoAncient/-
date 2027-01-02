@@ -12,6 +12,7 @@ import { updateBeast } from '../../src/sim/beasts.js';
 import { seekOn } from './fseek.js';
 import { sniperLasers } from '../../src/sim/sniper.js';
 import { updateThrowables, THROW_RANGE } from '../../src/sim/throwables.js';
+import { windUp } from './fthrow.js';
 import { updateRaid } from '../../src/sim/raid.js';
 import { emitNoise, pruneNoises } from '../../src/sim/noise.js';
 import { closeDoor, openDoor, unlockDoor } from '../../src/sim/doors.js';
@@ -66,11 +67,11 @@ export function dirOf(yaw, pitch) {
 }
 
 // 一步的操作。place：放塔、收塔（殭屍模式的 B）　slot 3：背上的第三把槍（能力飲料「多帶一把槍」）
-// use：F（開門、搜刮…）　ease：按住 F 慢慢開門　throw：'frag'…　actions：背包介面送來的指令　slot：0 主武器、1 副武器、2 近戰
+// use：F（開門、搜刮…）　ease：按住 F 慢慢開門　throw：正按著哪一種投擲物（'frag'…，按住準備、放開丟，fthrow.js）、stow：收回來　actions：背包介面送來的指令　slot：0 主武器、1 副武器、2 近戰
 // 連線的時候多這幾個（fhost.js）：kick、kickYaw 後座力現在把槍口帶到哪裡、view 他的畫面演到第幾步
 export const emptyCmd = () => ({
   fwd: 0, side: 0, sprint: false, aiming: false, fire: false, firePressed: false, crouch: false, prone: false, lean: 0, jump: false, lamp: false, ping: null, use: false, ease: false, useHeld: false,
-  reload: false, ammo: false, heal: false, throw: null, place: false, slot: -1, actions: [], yaw: null, pitch: null, show: null,
+  reload: false, ammo: false, heal: false, throw: null, stow: false, place: false, slot: -1, actions: [], yaw: null, pitch: null, show: null,
 });
 
 // 一局。loadout：身上帶的（沒寫就是免費補給）、upgrades：安全屋的升級（生命、體力、背包格數……和原版一樣）
@@ -491,8 +492,9 @@ function stepPlayer(w, p, c) {
   if (Number.isFinite(w.school?.brief)) {
     // 教學正在介紹：先看，不能動手
     if (c.firePressed || c.throw) w.out.push({ type: 'notice', to: p.id, text: '先看完介紹，等一下就開打' });
-    c = { ...c, fire: false, firePressed: false, throw: null };
+    c = { ...c, fire: false, firePressed: false, throw: null, stow: true };
   }
+  c = windUp(w, p, c);
   if (p.reloadT <= 0) p.press = false; // 上一次壓完了、被打斷了
   loadOrder(w, p, c);
   if (p.press && p.reloadT > 0) pressing(w, p, c);
@@ -1174,6 +1176,7 @@ function translate(w) {
   for (const v of w.events.splice(0)) {
     const e = w.byId.get(v.id);
     if (v.type === 'zsummon' && e) e.castAt = w.time; // 召喚的動作
+    if (v.type === 'throw' && e) Object.assign(e, { threwAt: w.time, threw: v.kind }); // 敵人丟東西：手甩出去的動作
     if (v.type === 'zscream' && e) e.screamAt = w.time; // 尖叫的動作（fspecial.js 的 actOf）
     if (v.type === 'zrespawn' && e) standUp(e);
     if (v.type === 'muzzle') fired(w, v, e);

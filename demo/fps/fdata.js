@@ -204,8 +204,10 @@ export const MATE = { blade: [0.56, 0.05], med: [0.52, -0.1], arm: 1.75, idle: [
 // 用醫療用品、修護甲的動作（fmed.js）。slow／fast（針劑）：[槍放下去, 手舉起來, 手放下去] 各幾秒；drop：手從多低的地方上來；turns：繃帶繞幾圈
 export const MED = { slow: [0.16, 0.2, 0.16], fast: [0.07, 0.07, 0.14], drop: 0.36, turns: 5 };
 
-// 左手丟東西：time 甩出去幾秒、grab 手離開槍幾秒、back 丟完手回到槍上幾秒
-export const TOSS = { time: 0.42, grab: 0.08, back: 0.18 };
+// 丟東西（規則 fthrow.js、動作 fhurl.js）。ready：拔插銷、舉起來幾秒（做完才丟得出去）；leave：放開之後幾秒離手；end：幾秒之後才能開槍
+// hand：[槍放下去, 手舉上來, 手放下去] 各幾秒。fly：飛在空中、掉在地上的畫多大；trail：後面拖著的那一道多長（公尺）；hop：落地彈兩下 [第幾秒, 多高]
+// foe：敵人（照原版，馬上就丟出去）的手：甩出去幾秒、收回槍上幾秒
+export const HURL = { ready: 0.46, leave: 0.11, end: 0.34, cue: { pin: 0.19, light: 0.01 }, hand: [0.09, 0.11, 0.14], fly: [1.9, 1.5], trail: 3.2, hop: [[0.3, 0.2], [0.48, 0.06]], foe: [0.3, 0.3] };
 
 // 倒地、被扶、扶人的動作（fdown.js、fbody.js）。只是樣子，規則照原版的 DOWNED
 // stow：槍放下去幾秒；hands：手撐到地上幾秒；up：手收起來幾秒；kneel：蹲下去扶人幾秒；dip：扶人的時候眼睛低多少；jolt／roll：倒下去頭晃多大、躺著歪多少（弧度）
@@ -271,6 +273,14 @@ export const FX = {
   bare: [3, 0.42], vest: [3, 0.4], stop: [3, 0.62], stab: [3, 0.32], bark: [3, 0.52],
   bigsw: [3, 0.6], bighit: [3, 0.58], axesw: [3, 0.46], axehit: [3, 0.58], wrenchsw: [3, 0.55], wrenchhit: [3, 1.15],
   ritualsw: [3, 0.6], ritualhit: [3, 0.32], fastsw: [3, 0.67], fasthit: [3, 0.46], plasticsw: [3, 0.5], plastichit: [3, 0.85],
+  // 怪物的叫聲（平常 idle、發現你 alert、倒下 death），大小聲照原版的比例
+  bearidle: [2, 0.93], bearalert: [2, 0.84], beardeath: [1, 1.7], mistidle: [2, 0.37], mistalert: [2, 0.59], mistdeath: [1, 0.96],
+  runneridle: [2, 1], runneralert: [2, 0.68], runnerdeath: [1, 1.2], jumpidle: [2, 0.88], jumpalert: [2, 0.89], jumpdeath: [1, 0.93],
+  grabidle: [2, 0.95], grabalert: [2, 1.6], grabdeath: [1, 1.4], crawlidle: [2, 1.2], crawlalert: [2, 1.4], crawldeath: [1, 0.95],
+  bloatidle: [2, 0.46], bloatalert: [2, 0.73], bloatdeath: [1, 0.66], spitidle: [2, 0.49], spitalert: [2, 0.93], spitdeath: [1, 0.62],
+  screamidle: [2, 0.51], screamalert: [2, 0.55], screamdeath: [1, 0.85],
+  pin: [3, 0.3], light: [1, 0.3], // 準備丟東西：拔插銷、點打火機
+  horn: [1, 0.38], heli: [1, 1], boat: [1, 1], // 火車的汽笛；直升機、船的引擎（一直重複放，大小聲在 MOTOR）
 };
 // 近戰武器用哪一組揮空（名字＋sw）、砍中（名字＋hit）；沒寫的都用小刀的 swing、stab
 export const BLADES = {
@@ -279,7 +289,13 @@ export const BLADES = {
 };
 export const PELLETS = { gap: 0.04, wall: 3 }; // 幾秒內的同一種算同一槍、打到牆最多幾聲
 export const BOOM_FAR = 30; // 爆炸離幾公尺以上，放遠的那一種
-export const CALLS = { zombie: { idle: 'moan', alert: 'zfound', death: 'zdead' }, dog: { bark: 'bark', alert: 'growl', death: 'whine' } }; // 哪一種野獸的哪一種叫聲是錄音
+// 哪一組野獸的哪一種叫聲是錄音（組和原版一樣，見 faudio.js 的 KIN）。盔甲屍：同樣是霧屍的聲音，悶在頭盔裡（lp）
+const call = (g) => ({ idle: `${g}idle`, alert: `${g}alert`, death: `${g}death` });
+const MOAN = { idle: 'moan', alert: 'zfound', death: 'zdead' };
+export const CALLS = {
+  zombie: MOAN, armored: { ...MOAN, lp: 900 }, dog: { bark: 'bark', alert: 'growl', death: 'whine' },
+  bear: call('bear'), mistman: call('mist'), runner: call('runner'), jumper: call('jump'), grabber: call('grab'), crawler: call('crawl'), bloater: call('bloat'), spitter: call('spit'), screamer: call('scream'),
+};
 
 // 聽得到、看不到的聲音在畫面上的提示（顏色、幾秒和原版 src/render/effects.js 一樣）
 export const RIPPLE = {
@@ -548,7 +564,7 @@ export const LOW = { beat: 0.3, half: 0.5, quarter: 0.25 };
 
 // 市區的船、直升機：提早幾秒開過來
 export const VISIT = { boat: 26, heli: 14 };
-export const MOTOR = { heli: 0.9, boat: 0.5, far: 95 }; // 引擎多大聲、幾公尺外聽不到
+export const MOTOR = { heli: 0.9, boat: 0.5, far: 95, loop: [0.15, 3.45], rec: { heli: 0.45, boat: 0.28 } }; // 引擎多大聲、幾公尺外聽不到；loop：錄音從第幾秒開始、重複多長；rec：放錄音的時候多大聲
 
 // 標記（滑鼠中鍵）：最遠標到哪裡、按住幾秒跳出選單、滑鼠移多少才算選
 export const PING_UI = { far: 60, hold: 0.22, dead: 24, max: 3 };
@@ -561,7 +577,7 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 // 原版的說明裡，第一人稱按鍵不一樣的（Z 是趴下，誘餌娃娃改成 V）
 export const ownKeys = (s) => s.replace(/按 Z/g, '按 V');
 export const NET = {
-  ver: 16, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 17, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順

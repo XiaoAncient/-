@@ -134,6 +134,20 @@
 | `fx_plastichit_*` | 塑膠奶油刀砍中 | Kenney「50 RPG sound effects」 | CC0（https://opengameart.org/content/50-rpg-sound-effects） |
 | `fx_zfound_*` | 霧屍發現你 | Darsycho「Monster Snarls」 | CC0（https://opengameart.org/content/monster-snarls） |
 | `fx_zdead_*` | 霧屍倒下 | ArcadeParty「Zombie / Skeleton / Monster Voice Effects」 | CC0（https://opengameart.org/content/zombie-skeleton-monster-voice-effects） |
+| `fx_bearidle_*`、`fx_bearalert_*`、`fx_beardeath_*` | 巨熊、隧道變異體、汙水巨獸的叫聲 | AntumDeluge「Gorilla Sounds」 | CC0（https://opengameart.org/content/gorilla-sounds） |
+| `fx_mistidle_*`、`fx_mistalert_*`、`fx_mistdeath_*` | 霧中人的叫聲 | Fupi「Scary High-pitched Ghost」；Vinrax「Horror scream1」；AntumDeluge「Bat Screeches」 | 都是 CC0：https://opengameart.org/content/scary-high-pitched-ghost 、https://opengameart.org/content/horror-scream1 、https://opengameart.org/content/bat-screeches |
+| `fx_runneridle_*`、`fx_runneralert_*`、`fx_runnerdeath_*` | 跑得快的（跑屍、病患…）的叫聲 | Darsycho「Monster Snarls」 | CC0（https://opengameart.org/content/monster-snarls） |
+| `fx_jumpidle_*`、`fx_jumpalert_*`、`fx_jumpdeath_*` | 會撲人的叫聲 | AntumDeluge「Bat Screeches」；StarNinjas「16 Monster Growls」 | 都是 CC0：https://opengameart.org/content/bat-screeches 、https://opengameart.org/content/16-monster-growls |
+| `fx_grabidle_*`、`fx_grabalert_*`、`fx_grabdeath_*` | 會抓人的叫聲 | Darsycho「Monster Snarls」；rubberduck「40 CC0 water / splash / slime SFX」 | 都是 CC0：https://opengameart.org/content/monster-snarls 、https://opengameart.org/content/40-cc0-water-splash-slime-sfx |
+| `fx_crawlidle_*`、`fx_crawlalert_*`、`fx_crawldeath_*` | 爬屍的叫聲 | rubberduck「80 CC0 creture SFX #2」 | CC0（https://opengameart.org/content/80-cc0-creture-sfx-2） |
+| `fx_bloatidle_*`、`fx_bloatalert_*`、`fx_bloatdeath_*` | 胖的（爆屍…）的叫聲 | Darsycho「Big scary troll sounds」；rubberduck「40 CC0 water / splash / slime SFX」 | 都是 CC0：https://opengameart.org/content/big-scary-troll-sounds 、https://opengameart.org/content/40-cc0-water-splash-slime-sfx |
+| `fx_spitidle_*`、`fx_spitalert_*`、`fx_spitdeath_*` | 吐酸屍的叫聲 | Darsycho「Monster Snarls」；rubberduck「40 CC0 water / splash / slime SFX」 | 都是 CC0：https://opengameart.org/content/monster-snarls 、https://opengameart.org/content/40-cc0-water-splash-slime-sfx |
+| `fx_screamidle_*`、`fx_screamalert_*`、`fx_screamdeath_*` | 尖叫者的叫聲 | Vinrax「Horror scream1」 | CC0（https://opengameart.org/content/horror-scream1） |
+| `fx_pin_*` | 拔手榴彈的插銷 | Kenney「50 RPG sound effects」的 metalClick；BMacZero「Metal Impact Sounds」 | 都是 CC0：https://opengameart.org/content/50-rpg-sound-effects 、https://opengameart.org/content/metal-impact-sounds |
+| `fx_light_*` | 用打火機點汽油彈 | dawith「Zippo Click Sound」；點火和火苗的聲音是自己用程式做的 | CC0（https://opengameart.org/content/zippo-click-sound） |
+| `fx_horn_*` | 火車的汽笛 | bart「Steam whistle」 | CC0（https://opengameart.org/content/steam-whistle） |
+| `fx_heli_*` | 直升機 | aquinn「Helicopter Sounds」 | CC0（https://opengameart.org/content/helicopter-sounds） |
+| `fx_boat_*` | 船的引擎 | yd「War on Water: SNDFX」 | CC0（https://opengameart.org/content/war-on-water-sndfx） |
 | `fx_head_*` | 爆頭 | qubodup「Impact」；rubberduck「100 CC0 metal and wood SFX」 | 都是 CC0：https://opengameart.org/content/impact 、https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
 | `fx_plate_*` | 子彈大部分被護甲擋住 | rubberduck「75 CC0 breaking / falling / hit sfx」；Independent.nu「37 hits/punches」 | 都是 CC0：https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx 、https://opengameart.org/content/37-hitspunches |
 | `fx_open_*` | 開門 | qubodup「Door Open, Door Close Set」；w.forster「Creaky Door Hinge Spooky」 | 都是 CC0：https://opengameart.org/content/door-open-door-close-set 、https://opengameart.org/content/creaky-door-hinge-spooky |

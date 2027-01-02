@@ -106,7 +106,7 @@ test('第一人稱的配件：裝了瞄準器或滅音器，瞄準的正中央�
 });
 
 test('第一人稱的配件：子彈和火光從裝好的槍口出來；換彈時加長彈匣跟著彈匣走', () => {
-  const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, swing: null, toss: null, sway: [0, 0], strafe: 0, breath: 0, raise: null, slide: 0, feed: null, cycle: null, loaded: true, rounds: 2 };
+  const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, swing: null, sway: [0, 0], strafe: 0, breath: 0, raise: null, slide: 0, feed: null, cycle: null, loaded: true, rounds: 2 };
   for (const id of RAID_GUNS) {
     for (const a of ['att_suppressor', 'att_brake']) if (attFits(id, a)) {
       let end = -9;

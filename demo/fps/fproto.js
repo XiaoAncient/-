@@ -14,7 +14,7 @@ export const r5 = (v) => r(v, 1e5);
 
 // ---------- 操作 ----------
 
-const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload', 'ammo', 'heal', 'place']; // 按一下的
+const PRESS = ['firePressed', 'crouch', 'prone', 'jump', 'lamp', 'use', 'reload', 'ammo', 'heal', 'stow', 'place']; // 按一下的
 const HOLD = ['sprint', 'aiming', 'fire', 'useHeld', 'ease']; // 按住的
 const THROWS = ['frag', 'smoke', 'flash', 'molotov', 'decoy'];
 
@@ -69,7 +69,7 @@ export function mergeCmd(a, b) {
 }
 // 還沒收到新的：按住的照舊，按一下的不重複
 export function holdCmd(c) {
-  const out = { ...c, slot: -1, throw: null, ping: null, actions: [] };
+  const out = { ...c, slot: -1, ping: null, actions: [] }; // 正按著的投擲物（throw）照舊：沒收到不代表放開了
   for (const k of PRESS) out[k] = false;
   return out;
 }
@@ -138,15 +138,15 @@ export function readFoe(v) {
   if (v[7] >= 0) o.oh = v[7];
   const b = {
     id: v[0], prone: on(8), down: on(9), hot: on(10), lamp: false, crouching: false, reloadEmpty: false, helping: false, leanOff: 0, hop: 0, reloadT: 0, reloadDur: 1, heed: on(10) ? 1 : 0,
-    using: null, show: null, att: null, horde: cleanHorde(v.length > 8 ? [v[8], v[9], v[10] / 100, v[11] / 100, v[12], v[13] / 100] : 0),
+    using: null, show: null, att: null, windup: null, horde: cleanHorde(v.length > 8 ? [v[8], v[9], v[10] / 100, v[11] / 100, v[12], v[13] / 100] : 0),
   };
   return { o, b };
 }
 
-// 一個角色：[編號, 開關, 探頭, 離地, 換彈剩幾秒, 換彈要幾秒, 多警覺, 在用什麼, 什麼動作, 槍的配件, 殭屍的動作]，死了再加 [倒下多久, 倒法…]
+// 一個角色：[編號, 開關, 探頭, 離地, 換彈剩幾秒, 換彈要幾秒, 多警覺, 在用什麼, 什麼動作, 槍的配件, 殭屍的動作, 正在丟什麼]，死了再加 [倒下多久, 倒法…]
 export function packBody(e) {
   const on = [e.prone, e.down || (e.kind === 'player' && e.prone), e.hot, e.lamp, e.crouching, e.reloadEmpty, Boolean(e.reviving)];
-  const out = [e.id, on.reduce((n, v, i) => n + (v ? 1 << i : 0), 0), r(e.leanOff ?? 0), r(e.hop ?? 0), r(Math.max(0, e.reloadT ?? 0)), r(e.reloadDur ?? 1), r(e.heed ?? 0), e.using && USES.includes(e.using.id) ? [index(USES, e.using.id), r(e.using.t), r(e.using.total)] : 0, e.show ? packShow(e.show) : 0, packAtt(e), packHorde(e)];
+  const out = [e.id, on.reduce((n, v, i) => n + (v ? 1 << i : 0), 0), r(e.leanOff ?? 0), r(e.hop ?? 0), r(Math.max(0, e.reloadT ?? 0)), r(e.reloadDur ?? 1), r(e.heed ?? 0), e.using && USES.includes(e.using.id) ? [index(USES, e.using.id), r(e.using.t), r(e.using.total)] : 0, e.show ? packShow(e.show) : 0, packAtt(e), packHorde(e), e.windup ? [index(THROWS, e.windup.kind), r(e.windup.t), r(e.windup.out)] : 0];
   if (e.dead) {
     const d = e.death;
     out.push(r(e.deadT ?? 0), d ? [index(DEATHS, d.type), r(d.yaw), r(d.from), d.side, index(PARTS, d.part), d.gone.map((g) => index(PARTS, g))] : null);
@@ -165,9 +165,11 @@ export function cleanBody(v) {
   out.show = cleanShow(v[8]);
   out.att = cleanAtt(v[9]);
   out.horde = cleanHorde(v[10]);
-  if (v.length > 11) {
-    const d = Array.isArray(v[12]) ? v[12] : [];
-    out.deadT = num(v[11], 0, 9999);
+  const t = v[11];
+  out.windup = Array.isArray(t) && THROWS[t[0]] ? { kind: THROWS[t[0]], t: num(t[1], 0, 3600), out: num(t[2], -1, 5, -1) } : null;
+  if (v.length > 12) {
+    const d = Array.isArray(v[13]) ? v[13] : [];
+    out.deadT = num(v[12], 0, 9999);
     out.death = {
       type: DEATHS[d[0]] ?? 'back', yaw: num(d[1], -7, 7), from: num(d[2], -7, 7), side: d[3] === -1 ? -1 : 1, part: PARTS[d[4]] ?? 'torso',
       gone: (Array.isArray(d[5]) ? d[5].slice(0, 4) : []).map((i) => PARTS[i]).filter((g) => g && g !== 'torso'),

@@ -4,17 +4,18 @@ import assert from 'node:assert/strict';
 import { Hands, byOne, inHurry, pressPlan, raiseKind } from '../demo/fps/fhold.js';
 import { yAct } from '../demo/fps/fshow.js';
 import { canPress, createWorld, emptyCmd, handCycled, step } from '../demo/fps/fsim.js';
-import { Parts, drawViewGun, drawViewMelee, tossAt } from '../demo/fps/fmodel.js';
+import { Parts, drawViewGun, drawViewMelee } from '../demo/fps/fmodel.js';
 import { bendOf } from '../demo/fps/fhand.js';
 import { drawMed, kindOf, Medic } from '../demo/fps/fmed.js';
-import { DRAW, DT, TOSS } from '../demo/fps/fdata.js';
+import { HURLS, Hurler, drawHurl } from '../demo/fps/fhurl.js';
+import { DRAW, DT, HURL } from '../demo/fps/fdata.js';
 import { ITEMS, MEDS, MELEE, REPAIR, WEAPONS } from '../src/data/items.js';
 import { makeItem } from '../src/sim/inventory.js';
 
 const GUNS = Object.keys(WEAPONS).filter((id) => !/^(zw|train)_/.test(id));
 const BLADES = Object.keys(DRAW.melee);
 const USES = [...Object.keys(MEDS), ...Object.keys(REPAIR)].filter((id) => kindOf(id));
-const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, swing: null, toss: null, sway: [0, 0], strafe: 0, breath: 0, raise: null, slide: 0, cycle: null, feed: null, reload: null };
+const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, swing: null, sway: [0, 0], strafe: 0, breath: 0, raise: null, slide: 0, cycle: null, feed: null, reload: null };
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -49,7 +50,7 @@ function check(what, draw, { flex = 62, side = [-27, 40], n = 24 } = {}) {
   }
 }
 
-test('槍：36 把的拿著、瞄準、換彈、壓子彈、上膛、丟東西、拿出來、按 Y，手腕和手肘都在人做得到的範圍', () => {
+test('槍：36 把的拿著、瞄準、換彈、壓子彈、上膛、拿出來、按 Y，手腕和手肘都在人做得到的範圍', () => {
   assert.equal(GUNS.length, 36);
   for (const id of GUNS) {
     const go = (name, f, o) => check(`${id} ${name}`, (out, b) => drawViewGun(out, id, { ...BASE, ...f(b) }), o);
@@ -57,7 +58,6 @@ test('槍：36 把的拿著、瞄準、換彈、壓子彈、上膛、丟東西�
     go('舉槍', (b) => ({ aim: b }), { n: 6 });
     go('拿出來', (b) => ({ raise: { kind, act, a: b, b: 0, w: 1 } }));
     go('檢查', (b) => ({ raise: { kind, act, a: 1, b, w: 1 } }));
-    go('丟東西', (b) => ({ toss: tossAt({ t: b * (TOSS.time + TOSS.back) * 0.999, kind: 'frag' }) }));
     for (const loaded of [true, false]) {
       go(`按 Y ${loaded}`, (b) => ({ loaded, raise: { kind: 'sling', act: yAct(id, loaded), a: 1, b, w: 1, len: 1 } }), { n: 40 });
       if (!byOne(id)) go(`換彈 ${loaded}`, (b) => ({ loaded, reload: { u: b, empty: !loaded, k: 1 } }), { n: 30 });
@@ -68,7 +68,7 @@ test('槍：36 把的拿著、瞄準、換彈、壓子彈、上膛、丟東西�
   }
 });
 
-test('刀：每一把的揮、拿出來、花招、檢視、丟東西，手腕和手肘都在人做得到的範圍', () => {
+test('刀：每一把的揮、拿出來、花招、檢視，手腕和手肘都在人做得到的範圍', () => {
   assert.ok(BLADES.length >= 16);
   for (const id of BLADES) {
     const { windup, recover } = MELEE[id];
@@ -79,7 +79,25 @@ test('刀：每一把的揮、拿出來、花招、檢視、丟東西，手腕�
     go('花招', (b) => ({ raise: { kind, act: 'draw', a: 1, b, w: 1, len: 1 } }));
     if (DRAW.whip.includes(id)) go('甩著拿出來', (b) => ({ raise: { kind, act: 'draw', a: b, b: (b * DRAW.time.melee) / DRAW.melee[id][0], w: 1, len: 1 } }));
     go('檢視', (b) => ({ raise: { kind, act: 'look', a: 1, b, w: 1, len: 1 } }));
-    go('丟東西', (b) => ({ toss: tossAt({ t: b * (TOSS.time + TOSS.back) * 0.999, kind: 'frag' }) }));
+  }
+});
+
+test('丟東西：5 種的拔插銷、點火、上發條、舉著、甩出去，手腕和手肘都在人做得到的範圍，手不會瞬移', () => {
+  assert.equal(HURLS.length, 5);
+  for (const kind of HURLS) {
+    check(`${kind} 準備`, (out, b) => drawHurl(out, { kind, u: b, out: -1, k: 1 }), { n: 50 });
+    check(`${kind} 甩出去`, (out, b) => drawHurl(out, { kind, u: 1, out: b * HURL.end, k: 1 }), { n: 40 });
+    let old = null;
+    for (let t = 0; t < HURL.ready + HURL.end; t += DT) {
+      const out = new Parts();
+      const going = t >= HURL.ready;
+      drawHurl(out, { kind, u: Math.min(1, t / HURL.ready), out: going ? t - HURL.ready : -1, k: 1 });
+      const now = handsIn(out);
+      if (old) jumps(old, now, going ? 0.16 : 0.12, `${kind} ${t.toFixed(2)}`);
+      old = now;
+      const has = out.list.some(([n]) => n === `throw.${kind}`);
+      assert.equal(has, t < HURL.ready + HURL.leave - 1e-6, `${kind} ${t.toFixed(2)} 離手之前看得到東西`);
+    }
   }
 });
 
@@ -118,7 +136,7 @@ function play(seed, w, acts) {
   const p = w.player;
   const hands = new Hands();
   const medic = new Medic();
-  let toss = null;
+  const hurler = new Hurler();
   let old = null;
   let hold = {};
   const until = acts.at(-1)[0] + 60;
@@ -126,26 +144,27 @@ function play(seed, w, acts) {
     const cmd = { ...emptyCmd(), ...hold };
     for (const [t, a, x] of acts) {
       if (t !== i) continue;
-      if (a === 'toss') toss = { t: 0, kind: 'frag' };
-      else if (a === 'look') hands.look();
+      if (a === 'look') hands.look();
       else if (a === 'aim') cmd.aiming = (hold = { aiming: x }).aiming;
       else if (a === 'slot') cmd.slot = x;
+      else if (a === 'throw') cmd.throw = (hold = { ...hold, throw: x }).throw;
       else if (a === 'fire') cmd.fire = cmd.firePressed = true;
       else cmd[a] = true;
     }
     step(w, cmd);
     w.out.length = 0;
-    if (toss && (toss.t += DT) >= TOSS.time + TOSS.back) toss = null;
     const it = p.slot === 2 ? p.melee : p.weapons[p.slot];
     const item = { kind: p.slot === 2 ? 'melee' : 'gun', id: it.id, it };
     const { shown, down } = hands.swap(item, DT);
-    const raise = hands.raise(DT, inHurry(p, cmd.fire || toss?.t < TOSS.time));
+    const raise = hands.raise(DT, inHurry(p, cmd.fire || Boolean(p.windup)));
     const cure = medic.step(p.using, DT);
+    const hurl = hurler.step(p.windup, DT);
     const act = hands.of(p, shown?.it === it ? item : null, DT, 0);
     const swing = hands.swing(p, DT, 0);
-    const v = { ...BASE, aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push, lower: Math.max(down, cure.stow), raise, toss: toss && tossAt(toss), ...act };
+    const v = { ...BASE, aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push, lower: Math.max(down, cure.stow, hurl.stow), raise, ...act };
     const out = new Parts();
     if (cure.heal) drawMed(out, cure.heal);
+    else if (hurl.arm) drawHurl(out, hurl.arm);
     else if (shown?.kind === 'gun') drawViewGun(out, shown.id, v);
     else if (shown) drawViewMelee(out, shown.id, v, swing);
     const now = handsIn(out);
@@ -164,7 +183,9 @@ function armed(guns, blade = 'melee_knife') {
   p.weapons = guns.map((id) => makeItem(w, id));
   p.weapons.forEach((q) => (q.mag = 1));
   p.melee = makeItem(w, blade);
-  p.inv = [...p.weapons.map((q) => makeItem(w, q.ammoId, ITEMS[q.ammoId].stack))];
+  p.inv = [...p.weapons.map((q) => makeItem(w, q.ammoId, ITEMS[q.ammoId].stack)), makeItem(w, 'throw_frag', 3)];
+  Object.assign(p, { windup: null, throwCd: 0 });
+  w.throwables.length = 0;
   return w;
 }
 
@@ -172,14 +193,14 @@ test('接著做別的事：36 把槍丟東西、換到一半換武器、按著�
   for (const [i, id] of GUNS.entries()) {
     const other = GUNS[(i + 7) % GUNS.length];
     // 丟完東西手回到槍上
-    play('丟', armed([id, other]), [[150, 'toss'], [230, 'aim', true], [260, 'toss']]);
+    play('丟', armed([id, other]), [[150, 'throw', 'frag'], [151, 'throw', null], [250, 'aim', true], [300, 'throw', 'frag'], [360, 'throw', null]]);
     // 換彈一半換成刀、換回來、按著瞄準換另一把
     for (const cut of [14, 40, 75]) play(`換彈 ${cut}`, armed([id, other]), [[150, 'reload'], [150 + cut, 'slot', 2], [260, 'slot', 0], [330, 'aim', true], [360, 'slot', 1]]);
   }
 });
 
 test('接著做別的事：每一把刀揮到一半換武器、丟東西，手都不會瞬移', () => {
-  for (const id of BLADES) for (const cut of [4, 10, 18]) play(`揮 ${cut}`, armed(['rifle_ar', 'shotgun_pump'], id), [[60, 'slot', 2], [260, 'fire'], [260 + cut, 'slot', 0], [380, 'slot', 2], [560, 'toss']]);
+  for (const id of BLADES) for (const cut of [4, 10, 18]) play(`揮 ${cut}`, armed(['rifle_ar', 'shotgun_pump'], id), [[60, 'slot', 2], [260, 'fire'], [260 + cut, 'slot', 0], [380, 'slot', 2], [560, 'throw', 'frag'], [561, 'throw', null]]);
 });
 
 test('連續用兩種針：上一種的手先收下去再拿下一種', () => {

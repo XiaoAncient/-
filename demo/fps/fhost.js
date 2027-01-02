@@ -104,7 +104,8 @@ export class FpsHost extends GameHost {
       }
       if (sess.stage === 'lobby') continue;
       let c;
-      if (!sess.queue.length) c = ++sess.idle > INPUT_IDLE * SIM_HZ ? { ...emptyCmd(), yaw: sess.last.yaw, pitch: sess.last.pitch } : holdCmd(sess.last);
+      // 太久沒收到就當成按鍵都放開；只有舉著的手榴彈照舊：放開就是丟出去，網路卡一下不能自己飛出去
+      if (!sess.queue.length) c = ++sess.idle > INPUT_IDLE * SIM_HZ ? { ...emptyCmd(), yaw: sess.last.yaw, pitch: sess.last.pitch, throw: sess.last.throw } : holdCmd(sess.last);
       else {
         sess.idle = 0;
         c = sess.queue.shift();

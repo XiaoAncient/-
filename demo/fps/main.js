@@ -7,13 +7,14 @@
 //   ?home=1（在安全屋，不讀也不寫存檔）?shop=trade、bench、maps、guide ?tab=ammo（工作檯的分頁）?deploy=1（出發的面板）
 //   ?testroom=1（測試房間，不用密碼）?testpanel=items、enemies、self（打開面板的那一頁）?cat=key（物品的哪一類）?call=boss,bear（叫出來，站著不動）?see=1（全亮）
 //   ?debug=1（照平常那樣玩，但是主控台可以看 fpsDemo）
-//   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?swing=0.4（停在揮刀的一半）?toss=0.3（停在丟東西的一半）
+//   ?reload=0.5&empty=1（停在換彈的一半）?cycle=0.5（停在拉槍機的一半）?swing=0.4（停在揮刀的一半）?hurl=0.5&throw=frag（停在準備丟的一半，1 以上是甩出去幾秒）
 import { DEATHS, springTo } from './fbody.js';
-import { sightOf, tossAt } from './fmodel.js';
+import { sightOf } from './fmodel.js';
 import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
 import { Fallen } from './fdown.js';
 import { Medic } from './fmed.js';
-import { DOORS, DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SCHOOL, SPAWN_FIGHT, TEST, TOSS, ZOMB } from './fdata.js';
+import { Hurler } from './fhurl.js';
+import { DOORS, DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SCHOOL, SPAWN_FIGHT, TEST, ZOMB } from './fdata.js';
 import { createWorld, createSafe, createZombies, createSchool, createTest, easy, facingThing, respawn, schoolRetry, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { seenFrom } from './fstack.js';
@@ -44,7 +45,6 @@ import { CATS, call } from './ftest.js';
 import { inSewer } from '../../src/sim/zones.js';
 import { lightOf } from '../../src/sim/light.js';
 import { makeItem } from '../../src/sim/inventory.js';
-import { throwableOf } from '../../src/sim/throwables.js';
 import { cleanQuickbar } from '../../src/sim/profile.js';
 import { ITEMS, WEAPONS } from '../../src/data/items.js';
 import { NOISE } from '../../src/config.js';
@@ -168,14 +168,15 @@ let climb = [0, 0]; // 後座力留下來、還沒加到視角的部分
 const medic = new Medic(); // 用醫療用品的動作（fmed.js）
 const fallen = new Fallen(); // 倒地、扶隊友的動作
 const hands = new Hands(); // 手上的動作：換彈、拉槍機、換槍、拿出來（fhold.js）
-let toss = null; // 左手正在丟東西 { t, kind }
+const hurler = new Hurler(); // 丟東西的動作（fhurl.js）
+let bomb = null; // 正按著的投擲鍵 { code, kind }
 let callT = 2.5; // 商人下一次喊話還有幾秒
 let uiOpen = false; // 背包、商人、出發的面板開著：滑鼠放開來點
 let frames = 0;
 let fpsT = 0;
 let slow = 0; // 連續幾秒低於 30 FPS
 const keys = new Set();
-const NONE = { jump: false, lamp: false, ping: null, fire: false, crouch: false, prone: false, use: false, reload: false, ammo: false, heal: false, throw: null, place: false, slot: -1 };
+const NONE = { jump: false, lamp: false, ping: null, fire: false, crouch: false, prone: false, use: false, reload: false, ammo: false, heal: false, throw: null, stow: false, place: false, slot: -1 };
 const once = { ...NONE };
 let knob = null; // 對著門按住 F：{ t 按了幾秒, at 哪一扇、開著還關著, open, kind, done }
 const knobKey = (t) => `${t.kind}${t.x},${t.y}${Boolean(t.open)}`;
@@ -442,7 +443,8 @@ function settleIn() {
   medic.reset();
   fallen.reset();
   bob = strides = 0;
-  toss = null;
+  hurler.reset();
+  bomb = null;
   oldYaw = yaw;
   oldPitch = pitch;
 }
@@ -526,6 +528,7 @@ function menu(on, msg = '') {
   $('result').hidden = !ended;
   if (on) saveInfo();
   keys.clear();
+  dropBomb();
   buttons = 0;
   mark = null;
   acc = 0;
@@ -959,8 +962,11 @@ addEventListener('keydown', (e) => {
   if (c === 'KeyT') once.ammo = true;
   if (c === 'KeyH') once.heal = true;
   if (c === 'KeyB' && w.horde) once.place = true; // 殭屍模式：放塔、收塔（沒有煙霧彈）
-  const bomb = { KeyG: 'frag', KeyV: w.horde ? 'decoy' : 'flash', KeyX: 'molotov', KeyB: 'smoke' }[c];
-  if (bomb && !inv.open && !(w.horde && bomb === 'smoke')) once.throw = bomb;
+  const boom = { KeyG: 'frag', KeyV: w.horde ? 'decoy' : 'flash', KeyX: 'molotov', KeyB: 'smoke' }[c];
+  if (boom && !inv.open && !(w.horde && boom === 'smoke')) {
+    once.throw = boom;
+    bomb = { code: c, kind: boom };
+  }
   const d = /^Digit([1-8])$/.exec(c);
   if (d && Number(d[1]) <= 3) once.slot = Number(d[1]) - 1;
   else if (d && d[1] === '4' && w.horde && w.player.weapons[2]) once.slot = 3; // 背上的第三把槍
@@ -977,12 +983,14 @@ function quickUse(k) {
 }
 addEventListener('keyup', (e) => {
   keys.delete(e.code);
+  if (e.code === bomb?.code) bomb = null;
   if (e.code !== 'KeyF' || !knob) return;
   if (knob.t < DOORS.tap && !knob.done) once.use = true;
   knob = null;
 });
 addEventListener('blur', () => {
   keys.clear();
+  dropBomb();
   buttons = 0;
   edge = [0, 0];
   knob = null;
@@ -1032,8 +1040,11 @@ addEventListener('wheel', (e) => {
   }
 }, { passive: true });
 
-// 真的丟得出去才做動作
-const ready = (p, kind) => !(p.throwCd > 0) && !p.swing && !p.dead && throwableOf(p, kind);
+// 暫停、切到別的視窗：不是放開，是收回來
+function dropBomb() {
+  bomb = null;
+  if (w?.player.windup) once.stow = true;
+}
 
 function command() {
   const c = emptyCmd();
@@ -1055,11 +1066,12 @@ function command() {
   c.reload = once.reload;
   c.ammo = once.ammo;
   c.heal = once.heal;
-  c.throw = once.throw;
+  c.throw = once.throw ?? bomb?.kind ?? null; // 按住準備，放開丟
+  c.stow = once.stow;
+  if (w.player.windup && (inv.open || uiOpen)) Object.assign(c, { throw: null, stow: true }); // 打開背包、商店：收回來
   c.slot = once.slot;
   c.place = once.place;
   c.actions = inv.drain();
-  if (c.throw && ready(w.player, c.throw)) toss = { t: 0, kind: c.throw };
   if (panel() && shop.mode !== 'reload') Object.assign(c, { fwd: 0, side: 0, lean: 0, sprint: false, fire: false, firePressed: false, use: false, useHeld: false, jump: false });
   c.yaw = yaw;
   c.pitch = pitch;
@@ -1257,7 +1269,6 @@ function frame(now) {
   const on = running();
   if (on) {
     acc += dt;
-    if (toss && (toss.t += dt) >= TOSS.time + TOSS.back) toss = null;
     if (playing && !uiOpen && (!p.dead || spect)) {
       // 方向鍵也能轉；沒鎖滑鼠的時候看滑鼠在哪一邊
       const [ex, ey] = free ? edge : [0, 0];
@@ -1321,7 +1332,7 @@ function frame(now) {
   const step1 = on ? dt : 0;
   if (AUTO && !q.has('live')) hands.pose(item); // 截圖：不做拿出來的動作
   const { shown, down } = hands.swap(item, step1);
-  let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0 || toss?.t < TOSS.time));
+  let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0 || Boolean(p.windup)));
   if (hands.cut) sfx.unraise();
   if (raise?.start) sfx.raise(shown, raise);
   if (q.has('raise')) raise = { kind: raiseKind(shown), act: q.get('look') ?? raiseAct(shown), len: 1.5, a: num('raise', 0.5), b: num('check', 0), w: 1 };
@@ -1337,15 +1348,17 @@ function frame(now) {
   const act = hands.of(p, same ? item : null, step1, on ? Math.max(0, DT - acc) : 0, fix);
   const scoped = item?.kind === 'gun' && sightOf(item.id, item.att).scoped && p.aim > 0.95 && same;
   const sw = hands.swing(p, step1, on ? DT - acc : 0);
-  const throwing = q.has('toss') ? { u: num('toss', 0.3), kind: q.get('throw') ?? 'frag' } : toss && tossAt(toss);
+  const hurl = hurler.step(p.dead || p.downed ? null : p.windup, step1, on ? acc : 0);
+  if (hurl.cue) sfx.fx(hurl.cue, { wet: 0.02 });
+  if (q.has('hurl')) Object.assign(hurl, { stow: 1, arm: { kind: q.get('throw') ?? 'frag', u: Math.min(1, num('hurl', 0.5)), out: num('hurl', 0.5) > 1 ? num('hurl', 0.5) - 1 : -1, k: 1 } });
   const fov = nowFov();
   const cam = seat ? chaseCam(seat, alpha, yaw, pitch, (from, d, far) => rayWorld(w, from, d, far, 'bullet')?.t) : null;
   view.render({
     cam, seat,
     yaw, pitch, alpha, item: shown, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6),
     shut: Math.min(1, 0.02 + (shutT / 0.35) ** 2), nvg: !seat && !p.dead && inSewer(w, p.x, p.y) && lightOf(p) === 'nvg',
-    roll: fell.roll * tune.shake + feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: on ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower, fell.stow, cure.stow * cure.stow * (3 - 2 * cure.stow)), raise, heal: cure.heal, ...act,
-    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, toss: throwing, laser: laserAt(p), hideGun: p.dead || (scoped && !fell.pose),
+    roll: fell.roll * tune.shake + feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: on ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower, fell.stow, cure.stow * cure.stow * (3 - 2 * cure.stow), hurl.stow), raise, heal: cure.heal, hurl: hurl.arm, ...act,
+    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, laser: laserAt(p), hideGun: p.dead || (scoped && !fell.pose),
     down: fell.pose, dip: fell.dip, side: p.helper ? Math.atan2(p.helper.y - p.y, p.helper.x - p.x) - yaw : 0,
   });
   const eye = view.at; // 畫這一格的眼睛：貼在世界裡的字才對得準
