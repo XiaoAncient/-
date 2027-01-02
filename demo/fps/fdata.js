@@ -269,6 +269,13 @@ export const FX = {
   moan: [3, 0.95], growl: [3, 0.87], whine: [2, 1.5],
   boom: [2, 2.5], wall: [3, 0.33], zfound: [3, 0.78], zdead: [3, 1.55],
   bare: [3, 0.42], vest: [3, 0.4], stop: [3, 0.62], stab: [3, 0.32], bark: [3, 0.52],
+  bigsw: [3, 0.6], bighit: [3, 0.58], axesw: [3, 0.46], axehit: [3, 0.58], wrenchsw: [3, 0.55], wrenchhit: [3, 1.15],
+  ritualsw: [3, 0.6], ritualhit: [3, 0.32], fastsw: [3, 0.67], fasthit: [3, 0.46], plasticsw: [3, 0.5], plastichit: [3, 0.85],
+};
+// 近戰武器用哪一組揮空（名字＋sw）、砍中（名字＋hit）；沒寫的都用小刀的 swing、stab
+export const BLADES = {
+  melee_machete: 'big', melee_kukri: 'big', melee_bowie: 'big', melee_axe: 'axe', melee_wrench: 'wrench', melee_ritual: 'ritual',
+  melee_butterfly: 'fast', melee_karambit: 'fast', melee_shadow: 'fast', melee_butter: 'plastic',
 };
 export const PELLETS = { gap: 0.04, wall: 3 }; // 幾秒內的同一種算同一槍、打到牆最多幾聲
 export const BOOM_FAR = 30; // 爆炸離幾公尺以上，放遠的那一種

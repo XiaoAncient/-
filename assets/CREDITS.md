@@ -120,6 +120,18 @@
 | `fx_stop_*` | 防彈衣擋下來 | Kenney「50 RPG sound effects」 | CC0（https://opengameart.org/content/50-rpg-sound-effects） |
 | `fx_stab_*` | 刀砍中 | Luckius「Various paper sound effects」；Eldritch Grim「Ripping Into Meat」；qubodup「Punch」 | 都是 CC0：https://opengameart.org/content/various-paper-sound-effects 、https://opengameart.org/content/ripping-into-meat 、https://opengameart.org/content/punch |
 | `fx_bark_*` | 野狗吠叫 | pauliuw「Dog sounds」；qubodup「Dog Snarl Grunt Grumble」 | 都是 CC0：https://opengameart.org/content/dog-sounds 、https://opengameart.org/content/dog-snarl-grunt-grumble |
+| `fx_bigsw_*` | 柴刀、廓爾喀刀、鮑伊獵刀揮空 | artisticdude「Swishes Sound Pack」 | CC0（https://opengameart.org/content/swishes-sound-pack） |
+| `fx_bighit_*` | 柴刀、廓爾喀刀、鮑伊獵刀砍中 | Kenney「50 RPG sound effects」；qubodup「Punch」；Eldritch Grim「Ripping Into Meat」 | 都是 CC0：https://opengameart.org/content/50-rpg-sound-effects 、https://opengameart.org/content/punch 、https://opengameart.org/content/ripping-into-meat |
+| `fx_axesw_*` | 消防斧揮空 | artisticdude「Swishes Sound Pack」 | CC0（https://opengameart.org/content/swishes-sound-pack） |
+| `fx_axehit_*` | 消防斧砍中 | Kenney「50 RPG sound effects」；qubodup「Punch」；Eldritch Grim「Ripping Into Meat」 | 都是 CC0：https://opengameart.org/content/50-rpg-sound-effects 、https://opengameart.org/content/punch 、https://opengameart.org/content/ripping-into-meat |
+| `fx_wrenchsw_*` | 巨型管鉗揮空 | artisticdude「Swishes Sound Pack」 | CC0（https://opengameart.org/content/swishes-sound-pack） |
+| `fx_wrenchhit_*` | 巨型管鉗砸中 | AntumDeluge「Thwack Sounds」；bart「33 metal clang sounds from cast iron pans」；qubodup「Punch」 | 都是 CC0：https://opengameart.org/content/thwack-sounds 、https://opengameart.org/content/33-metal-clang-sounds-cast-iron-pans 、https://opengameart.org/content/punch |
+| `fx_ritualsw_*` | 祭刀揮空 | artisticdude「Swishes Sound Pack」；StarNinjas「20 Sword Sound Effects」 | 都是 CC0：https://opengameart.org/content/swishes-sound-pack 、https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes |
+| `fx_ritualhit_*` | 祭刀砍中 | Luckius「Various paper sound effects」；Eldritch Grim「Ripping Into Meat」；StarNinjas「20 Sword Sound Effects」 | 都是 CC0：https://opengameart.org/content/various-paper-sound-effects 、https://opengameart.org/content/ripping-into-meat 、https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes |
+| `fx_fastsw_*` | 蝴蝶刀、爪刀、暗影雙匕揮空 | artisticdude「Swishes Sound Pack」 | CC0（https://opengameart.org/content/swishes-sound-pack） |
+| `fx_fasthit_*` | 蝴蝶刀、爪刀、暗影雙匕砍中 | Kenney「50 RPG sound effects」；Independent.nu「8 wet squish/slurp impacts」 | 都是 CC0：https://opengameart.org/content/50-rpg-sound-effects 、https://opengameart.org/content/8-wet-squish-slurp-impacts |
+| `fx_plasticsw_*` | 塑膠奶油刀揮空 | artisticdude「Swishes Sound Pack」 | CC0（https://opengameart.org/content/swishes-sound-pack） |
+| `fx_plastichit_*` | 塑膠奶油刀砍中 | Kenney「50 RPG sound effects」 | CC0（https://opengameart.org/content/50-rpg-sound-effects） |
 | `fx_zfound_*` | 霧屍發現你 | Darsycho「Monster Snarls」 | CC0（https://opengameart.org/content/monster-snarls） |
 | `fx_zdead_*` | 霧屍倒下 | ArcadeParty「Zombie / Skeleton / Monster Voice Effects」 | CC0（https://opengameart.org/content/zombie-skeleton-monster-voice-effects） |
 | `fx_head_*` | 爆頭 | qubodup「Impact」；rubberduck「100 CC0 metal and wood SFX」 | 都是 CC0：https://opengameart.org/content/impact 、https://opengameart.org/content/100-cc0-metal-and-wood-sfx |

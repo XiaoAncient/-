@@ -3,10 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Sfx, soundFiles } from '../demo/fps/faudio.js';
-import { BOOM_FAR, CALLS, FX, PELLETS } from '../demo/fps/fdata.js';
+import { BLADES, BOOM_FAR, CALLS, FX, PELLETS } from '../demo/fps/fdata.js';
 import { cleanEvent, packEvent } from '../demo/fps/fproto.js';
 import { createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
 import { B } from '../src/sim/tiles.js';
+import { MELEE } from '../src/data/items.js';
 
 // 沒有喇叭的 Sfx：記下放了哪個檔、合成了幾聲
 const ear = (loaded = true) => {
@@ -157,8 +158,23 @@ test('刀砍中是切開的聲音；被野獸咬、被殭屍抓不是', () => {
     assert.deepEqual(a.play({ ...hit, id: 1, by, me: true }), []);
     assert.ok(a.heard.made > 0);
   }
-  const b = ear();
-  b.w.player.melee = { id: 'melee_wrench' };
-  assert.deepEqual(b.play({ ...hit, id: 3, by: 1, mine: true }), [], '管鉗是砸的');
-  assert.ok(b.heard.made > 0);
+});
+
+test('近戰武器：重量、形狀差很多的有自己的揮空和砍中，其他用小刀的；隊友的也一樣', () => {
+  for (const id of Object.keys(BLADES)) assert.ok(MELEE[id], id);
+  const real = createWorld(7331);
+  for (const id of Object.keys(MELEE).filter((k) => !MELEE[k].train)) {
+    const b = BLADES[id];
+    const [sw, hit] = b ? [`${b}sw`, `${b}hit`] : ['swing', 'stab'];
+    const a = ear();
+    a.w.player.melee = { id };
+    a.w.byId.get(8).type = null;
+    a.w.byId.get(8).melee = { id };
+    assert.deepEqual(a.play({ type: 'swing', id: 1, me: true, weapon: id, ...near }), [sw], id);
+    assert.deepEqual(a.play({ type: 'swing', id: 8, weapon: id, ...near }), [sw], id);
+    for (const by of [1, 8]) assert.deepEqual(a.play({ type: 'hit', melee: true, ar: -1, id: 3, by, mine: by === 1, ...near }), [hit], id);
+    assert.equal(cleanEvent(packEvent({ type: 'swing', id: 8, weapon: id, x: 14, y: 10, angle: 0 }), real)?.weapon, id, '連線送得到是哪一把');
+  }
+  assert.equal(BLADES.melee_axe, 'axe');
+  assert.equal(BLADES.melee_knife, undefined);
 });
