@@ -26,11 +26,14 @@ test('測試網址：沒有標成測試版的不放上去（會用到正式版�
   assert.ok(!isTest('<html lang="zh-Hant" data-online="1">', 'pr3-abc1234'));
 });
 
-test('測試網址：等的那個工作真的叫「測試」，能改網頁的工作不會跑分支上的程式', () => {
+test('測試網址：等的工作名字對得上，能改網頁的工作不會跑分支上的程式', () => {
   const y = (f) => fs.readFileSync(new URL(`../.github/workflows/${f}`, import.meta.url), 'utf8');
   const site = y('test-site.yml');
   assert.match(y('test.yml'), /^name: 測試$/m);
-  assert.match(site, /workflows: \[測試\]/);
+  assert.match(y('pr-ping.yml'), /^name: 叫醒測試網址$/m);
+  assert.match(site, /workflows: \[測試, 叫醒測試網址\]/);
+  // 公開的專案用 pull_request_target 會被 GitHub 擋下來（startup_failure）
+  for (const f of fs.readdirSync(new URL('../.github/workflows/', import.meta.url))) assert.doesNotMatch(y(f).replace(/#.*$/gm, ''), /pull_request_target/, f);
   const [build, deploy] = site.split('\n  deploy:\n');
   assert.doesNotMatch(build, /: write/);
   assert.doesNotMatch(deploy, /checkout|run:/);

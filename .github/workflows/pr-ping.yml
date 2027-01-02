@@ -1,0 +1,14 @@
+# Pull Request 有新東西、關掉的時候，叫醒 test-site.yml 重做測試網址。自己什麼都不做，也沒有任何權限
+# 公開的專案預設不准用 pull_request_target（2026 年 12 月起），所以分成兩個工作
+name: 叫醒測試網址
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+permissions: {}
+jobs:
+  ping:
+    name: 叫醒測試網址
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 好了

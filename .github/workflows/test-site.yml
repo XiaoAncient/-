@@ -4,24 +4,20 @@
 name: 測試網址
 on:
   workflow_run:
-    workflows: [測試]
+    # 「測試」：main 測試全過的時候；「叫醒測試網址」：Pull Request 有新東西或關掉的時候（pr-ping.yml）
+    # Pages 只讓 main 的工作放東西上去，所以在這裡做。做網頁的那個工作只能讀，而且只做這個專案自己的分支，不做別人 fork 的
+    workflows: [測試, 叫醒測試網址]
     types: [completed]
-  # 用 _target：Pages 只讓 main 的工作放東西上去。做網頁的那個工作只能讀，而且只做這個專案自己的分支，不做別人 fork 的
-  pull_request_target:
-    types: [opened, reopened, synchronize, closed]
   workflow_dispatch:
 permissions: {}
 # 同時只放一次，新的取代舊的。Pull Request 的測試跑完也會叫醒這裡（什麼都不做），不能讓它把正在放的取消掉
 concurrency:
-  group: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')) && 'pages' || github.run_id }}
+  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && ((github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') || (github.event.workflow_run.name == '叫醒測試網址' && github.event.workflow_run.head_repository.full_name == github.repository)))) && 'pages' || github.run_id }}
   cancel-in-progress: true
 jobs:
   build:
     name: 做網頁
-    if: >-
-      github.event_name == 'workflow_dispatch'
-      || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')
-      || (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && ((github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') || (github.event.workflow_run.name == '叫醒測試網址' && github.event.workflow_run.head_repository.full_name == github.repository)))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
