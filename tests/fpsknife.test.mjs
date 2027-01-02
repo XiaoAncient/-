@@ -14,7 +14,7 @@ import { makeItem } from '../src/sim/inventory.js';
 
 const KNIVES = Object.keys(MELEE).filter((id) => /^melee_/.test(id) && !MELEE[id].trainOnly && !MELEE[id].zombieOnly);
 const ORDER = Object.keys(RARITY);
-const OLD = KNIVES.filter((id) => !MELEE[id].cased); // 原版的五把
+const OLD = KNIVES.filter((id) => !MELEE[id].cased); // 原版的七把（1.49.1 多了獵刀、武士刀）
 OLD.sort((a, b) => Object.keys(RARITY).indexOf(MELEE[a].rarity) - Object.keys(RARITY).indexOf(MELEE[b].rarity));
 KNIVES.sort((a, b) => ORDER.indexOf(MELEE[a].rarity) - ORDER.indexOf(MELEE[b].rarity));
 const BASE = { aim: 0, kick: 0, kickYaw: 0, push: 0, bob: 0, move: 0, lower: 0, run: 0, lean: 0, sway: [0, 0], strafe: 0, breath: 0, raise: null };
@@ -25,15 +25,15 @@ const show = (id, act, b, w = 1, swing = null) => {
 };
 const gap = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
 
-test('第一人稱的刀：原版的五把都有拿出來和檢視的花招，越稀有轉越多圈、做越久、模型越細', () => {
-  assert.deepEqual(OLD, ['melee_knife', 'melee_machete', 'melee_axe', 'melee_wrench', 'melee_ritual']);
+test('第一人稱的刀：原版的七把都有拿出來和檢視的花招，越稀有轉越多圈、做越久、模型越細', () => {
+  assert.deepEqual(OLD, ['melee_knife', 'melee_machete', 'melee_hunting', 'melee_axe', 'melee_wrench', 'melee_katana', 'melee_ritual']);
   const geo = meleeGeo();
   const turns = (id, act) => TRICKS[id][act].spin.reduce((t, s) => t + Math.abs(s[3]), 0) + (TRICKS[id][act].fly?.length ?? 0) * 2;
   for (const [k, act] of ['draw', 'look'].entries()) {
     const n = OLD.map((id) => turns(id, act));
     const t = OLD.map((id) => DRAW.melee[id][k]);
     for (let i = 1; i < OLD.length; i++) assert.ok(n[i] >= n[i - 1] && t[i] >= t[i - 1], `${act} ${OLD[i]} ${n} ${t}`);
-    assert.ok(n[4] > n[0] * 3 && t[4] > t[0] * 2);
+    assert.ok(n.at(-1) > n[0] * 3 && t.at(-1) > t[0] * 2);
   }
   for (let i = 1; i < OLD.length; i++) assert.ok(geo[OLD[i]].n >= geo[OLD[i - 1]].n, OLD[i]);
   const bits = bladeBits();

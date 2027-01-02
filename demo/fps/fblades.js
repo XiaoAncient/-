@@ -64,6 +64,26 @@ function machete() {
   return g;
 }
 
+// 獵刀：一圈一圈的皮柄、黃銅護手，短而寬的刀身，刀背前面有個放血的鉤子
+function hunting() {
+  const g = new Geo(6000);
+  for (let i = 0; i < 9; i++) band(g, i % 3 === 1 ? [0.5, 0.27, 0.15] : [0.95, 0.56, 0.3], 0.0158 + 0.0012 * Math.sin((i / 8) * Math.PI), -0.058 + i * 0.0118, -0.0464 + i * 0.0118, 0.74, 'leather');
+  g.set('gunmetal', GOLD).loft([[-0.076, 0.6], [-0.073, 1.02], [-0.064, 1.14], [-0.057, 1.08]].map(([z, k]) => ring(0, 0, z, 0.0122 * k, 0.0165 * k, 2.4, 18)));
+  rivet(g, [0.3, 0.3, 0.32], 0.0118, 0, -0.066, 0.003);
+  slab(g, 'gunmetal', GOLD, [[0.048, 0.017], [0.046, 0.026], [0.052, 0.029], [0.058, 0.024], [0.059, -0.018], [0.064, -0.03], [0.058, -0.035], [0.049, -0.029], [0.047, -0.016]], 0.0076, 0.0018);
+  // 刀身：刀背往下收成尖，前面挖一個鉤
+  const belly = Array.from({ length: 13 }, (_, i) => {
+    const u = i / 12;
+    return [0.06 + u * 0.19, -0.0205 - 0.0045 * Math.sin(Math.min(1, u * 1.35) * Math.PI) + 0.0265 * Math.max(0, (u - 0.62) / 0.38) ** 2];
+  });
+  slab(g, 'gunmetal', [0.56, 0.58, 0.61], [...belly, [0.2375, 0.0115], [0.2225, 0.0155], [0.2165, 0.0085], [0.2105, 0.007], [0.2065, 0.0105], [0.2075, 0.0175], [0.18, 0.0185], [0.1, 0.0175], [0.06, 0.0155]], 0.0024, 0.001);
+  slab(g, 'gunmetal', EDGE, [...belly.map(([z, y]) => [z, y - 0.0003]), [0.243, 0.006], ...belly.slice(1, 12).reverse().map(([z, y]) => [z - 0.001, y + 0.0078]), [0.066, -0.0135]], 0.0028, 0.0006);
+  slab(g, 'gunmetal', EDGE, [[0.2225, 0.0153], [0.2165, 0.0083], [0.2105, 0.0068], [0.2065, 0.0103], [0.205, 0.0085], [0.2105, 0.0045], [0.2178, 0.006], [0.2245, 0.0132]], 0.0027, 0.0004); // 鉤子的刃
+  slab(g, 'gunmetal', [0.24, 0.25, 0.27], [[0.076, 0.0108], [0.178, 0.0115], [0.184, 0.0088], [0.178, 0.0062], [0.076, 0.0055]], 0.0028, 0.0004); // 血槽
+  for (let i = 0; i < 5; i++) slab(g, 'gunmetal', DARK, [[0.067 + i * 0.006, 0.0152], [0.0698 + i * 0.006, 0.0152], [0.0698 + i * 0.006, 0.0182], [0.067 + i * 0.006, 0.0182]], 0.0025, 0.0003); // 刀背拇指頂著的防滑紋
+  return g;
+}
+
 // 消防斧：大紅斧頭、磨亮的弧形刃、另一邊的尖頭，柄上有鋼片、黃色反光帶、防滑膠
 function axe() {
   const g = new Geo(6000);
@@ -163,8 +183,48 @@ function ritual() {
   }), { cap: false });
   return g;
 }
+// 武士刀：細長微彎的刀身、波浪刃紋、黑鐵圓護手，深紅底的黑色纏柄（比祭刀樸素：沒有金線、符文、流蘇）
+function katana() {
+  const g = new Geo(12000);
+  const N = 22;
+  const at = (i) => 0.078 + (i / N) * 0.53;
+  const bend = (z) => 0.13 * Math.max(0, z - 0.07) ** 2;
+  const low = (z) => bend(z) - 0.0128;
+  const high = (z) => bend(z) + 0.0108;
+  const tip = [0.642, bend(0.642) + 0.0105];
+  const under = Array.from({ length: N + 1 }, (_, i) => [at(i), low(at(i))]);
+  const over = Array.from({ length: N + 1 }, (_, i) => [at(N - i), high(at(N - i))]);
+  slab(g, 'gunmetal', [0.62, 0.65, 0.7], [...under, [0.63, bend(0.63) + 0.0005], tip, ...over], 0.0029, 0.0013);
+  const wave = Array.from({ length: N * 2 + 1 }, (_, i) => {
+    const z = at(N - i / 2);
+    return [z, low(z) + 0.0068 + 0.0017 * Math.sin(i * 1.15) + 0.0007 * Math.sin(i * 2.7)];
+  });
+  slab(g, 'gunmetal', [1.55, 1.58, 1.62], [...under.map(([z, y]) => [z, y - 0.0003]), [0.6305, bend(0.63) + 0.0002], [tip[0] + 0.0006, tip[1]], ...wave], 0.0032, 0.0006);
+  slab(g, 'gunmetal', [0.3, 0.32, 0.36], [...Array.from({ length: 13 }, (_, i) => [0.09 + i * 0.033, high(0.09 + i * 0.033) - 0.0042]), ...Array.from({ length: 13 }, (_, i) => [0.486 - i * 0.033, high(0.486 - i * 0.033) - 0.0016])], 0.0031, 0.0004); // 刀背旁邊的血槽
+  // 黑鐵的圓護手，外圈包一條黃銅，兩面各一圈花瓣
+  const disc = (r, n = 24) => Array.from({ length: n }, (_, i) => [Math.cos((i / n) * Math.PI * 2) * r * 0.86, Math.sin((i / n) * Math.PI * 2) * r]);
+  g.set('gunmetal', [0.17, 0.17, 0.19]).loft([[0.063, 0.94], [0.0645, 1], [0.0695, 1], [0.071, 0.94]].map(([z, k]) => disc(0.0345 * k).map(([x, y]) => [x, y, z])));
+  g.set('gunmetal', [1.25, 0.88, 0.34]).loft([[0.0652, 1], [0.0656, 1.035], [0.0684, 1.035], [0.0688, 1]].map(([z, k]) => disc(0.0345 * k).map(([x, y]) => [x, y, z])));
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * Math.PI * 2;
+    for (const [z0, z1] of [[0.0618, 0.0632], [0.0708, 0.0722]]) g.set('gunmetal', [0.95, 0.68, 0.28]).loft([[z0, 0.8], [z1, 1]].map(([z, k]) => ring(Math.cos(a) * 0.021, Math.sin(a) * 0.0245, z, 0.0034 * k, 0.0034 * k, 2, 7)));
+  }
+  band(g, [1.25, 0.88, 0.34], 0.0185, 0.071, 0.089, 0.42);
+  band(g, [0.17, 0.17, 0.19], 0.0192, 0.052, 0.063, 0.74);
+  // 柄：深紅底、黑繩交叉纏，中間露出菱形
+  grip(g, 'cloth', [0.72, 0.1, 0.09], 0.0146, [[-0.118, 1], [-0.05, 0.97], [0.02, 0.97], [0.054, 1.03]]);
+  g.set('cloth', [0.17, 0.17, 0.2]);
+  for (let i = 0; i < 8; i++) for (const s of [-1, 1]) {
+    const z = -0.107 + i * 0.0208;
+    const strip = (o, k) => ring(0, 0, 0, 0.0151 * 0.72 * k, 0.0151 * k, 2.3, 14).map(([x, y]) => [x, y, z + o + s * Math.sin(Math.atan2(y, x / 0.72) * 2) * 0.0082]);
+    g.loft([strip(-0.0042, 1), strip(-0.0029, 1.15), strip(0.0029, 1.15), strip(0.0042, 1)], { cap: false });
+  }
+  rivet(g, [1.25, 0.88, 0.34], 0.0122, 0, 0.0015, 0.0036);
+  g.set('gunmetal', [0.17, 0.17, 0.19]).loft([[-0.131, 0.62], [-0.128, 1.02], [-0.119, 1.16], [-0.113, 1.1]].map(([z, k]) => ring(0, 0, z, 0.0116 * k, 0.0162 * k, 2.4, 18)));
+  return g;
+}
 export function meleeGeo() {
-  return { melee_knife: knife(), melee_machete: machete(), melee_axe: axe(), melee_wrench: wrench(), melee_ritual: ritual() };
+  return { melee_knife: knife(), melee_machete: machete(), melee_hunting: hunting(), melee_axe: axe(), melee_wrench: wrench(), melee_katana: katana(), melee_ritual: ritual() };
 }
 
 // 會自己動、會發光的零件。流蘇、繩尾、鏈條一節一節接起來（一節沿著 +z，從 0 到 1 倍長度）

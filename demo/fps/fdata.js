@@ -299,7 +299,7 @@ export const FX = {
 };
 // 近戰武器用哪一組揮空（名字＋sw）、砍中（名字＋hit）；沒寫的都用小刀的 swing、stab
 export const BLADES = {
-  melee_machete: 'big', melee_kukri: 'big', melee_bowie: 'big', melee_axe: 'axe', melee_wrench: 'wrench', melee_ritual: 'ritual',
+  melee_machete: 'big', melee_katana: 'big', melee_kukri: 'big', melee_bowie: 'big', melee_axe: 'axe', melee_wrench: 'wrench', melee_ritual: 'ritual',
   melee_butterfly: 'fast', melee_karambit: 'fast', melee_shadow: 'fast', melee_butter: 'plastic',
 };
 export const PELLETS = { gap: 0.04, wall: 3 }; // 幾秒內的同一種算同一槍、打到牆最多幾聲
@@ -454,7 +454,7 @@ export const DRAW = {
   // 拿起來之後檢查一下槍：每一種動作多久
   act: { press: 0.62, press2: 0.8, bolt: 0.62, bolt2: 0.86, slap: 0.72, pump: 0.6, turn: 0.72, tap: 0.56, cover: 0.68, drum: 0.84, break: 0.84, string: 0.72, lever: 0.7, twirl: 0.66 },
   // 近戰的花招（樣子在 ftricks.js）：[拿出來的, 按 Y 檢視的] 幾秒。越稀有越久、越花。拿出來 0.2 秒後就能揮，一揮花招就收掉
-  melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_ritual: [1.75, 5.6],
+  melee: { melee_knife: [0.62, 2.3], melee_machete: [0.95, 3.2], melee_hunting: [0.95, 3.4], melee_axe: [0.95, 3.8], melee_wrench: [1.3, 4.4], melee_katana: [1.5, 5], melee_ritual: [1.75, 5.6],
     // 開箱的刀（fitems.js、fflips.js）
     melee_butterfly: [2, 6.4], melee_karambit: [1.7, 5.4], melee_m9: [1.8, 5.4], melee_skeleton: [1.7, 5.6], melee_flip: [1.7, 5.4], melee_kukri: [1.8, 5.6], melee_bowie: [1.8, 5.6], melee_shadow: [1.7, 5.2],
     melee_butter: [0.8, 2.8], melee_cutter: [0.9, 3], melee_fruit: [0.75, 2.6] },

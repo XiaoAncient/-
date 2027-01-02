@@ -357,6 +357,11 @@ export const MELEE = {
     name: '柴刀', type: 'machete', rarity: 'uncommon', value: 650, desc: '山上的人拿來開路用的。',
     damage: 40, windup: 0.16, recover: 0.42, reach: 0.9, arc: 95, bleed: 0.55, noise: 4,
   },
+  // 1.49.1 獵刀、武士刀：noPool（另外擲，見 data/loot.js 的 FIND_LOOT、FIND_SITE），原本箱子裡的東西不變
+  melee_hunting: {
+    name: '獵刀', type: 'hunting', rarity: 'rare', value: 1600, noPool: true, desc: '獵人剝皮用的，磨得很利，背面有個放血的鉤子。比柴刀短，但揮得快，砍到的人很容易流血。',
+    damage: 42, windup: 0.12, recover: 0.33, reach: 0.8, arc: 85, bleed: 0.65, noise: 3,
+  },
   melee_axe: {
     name: '消防斧', type: 'axe', rarity: 'rare', value: 1900, desc: '很重，揮得慢，但兩下就夠了。',
     damage: 50, windup: 0.3, recover: 0.6, reach: 1.1, arc: 100, bleed: 0.35, noise: 6,
@@ -364,6 +369,10 @@ export const MELEE = {
   melee_wrench: {
     name: '巨型管鉗', type: 'wrench', rarity: 'epic', value: 4800, special: true, desc: '下水道工人留下的大管鉗（0.59，只有下水道有）。比消防斧還重，一下 70，揮得慢；砸下去很少流血。',
     damage: 70, windup: 0.38, recover: 0.7, reach: 1.1, arc: 110, bleed: 0.25, noise: 5,
+  },
+  melee_katana: {
+    name: '武士刀', type: 'katana', rarity: 'epic', value: 5200, noPool: true, desc: '有人掛在牆上當擺飾的，結果是真的開過鋒。砍得最遠、範圍也大，兩下就夠了；揮完要一點時間收回來。',
+    damage: 55, windup: 0.2, recover: 0.5, reach: 1.3, arc: 130, bleed: 0.5, noise: 4,
   },
   melee_ritual: {
     name: '霧神祠的祭刀', type: 'ritual', rarity: 'legendary', value: 9500, special: true, desc: '刀身上有擦不掉的水氣。又快又利。',
@@ -385,6 +394,7 @@ export const MELEE = {
   melee_spikehammer: { name: '道釘大錘', type: 'spikehammer', rarity: 'epic', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：鐵管頭上焊一團道釘。很慢，一下打 3 隻、把殭屍打飛，打中的殭屍停住 1 秒。', damage: 80, windup: 0.38, recover: 0.82, reach: 1.2, arc: 120, bleed: 0.1, noise: 7, cleave: 3, knock: 1.5, stun: 1 },
   melee_baton: { name: '電擊棍', type: 'baton', rarity: 'rare', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：鐵管接上電池。不太痛，但打中的殭屍會麻 2 秒（不能拆窗、不能咬）。', damage: 28, windup: 0.13, recover: 0.37, reach: 0.9, arc: 90, bleed: 0, noise: 4, stun: 2 },
   melee_torch: { name: '火把', type: 'torch', rarity: 'uncommon', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：木棍綁上浸了油的布。打中的殭屍會著火（燒 3 秒）；晚上拿在手上照亮身邊。', damage: 30, windup: 0.14, recover: 0.36, reach: 0.9, arc: 95, bleed: 0, noise: 3, burn: 1, light: true },
+  melee_sawknife: { name: '鋸片刀', type: 'sawknife', rarity: 'uncommon', crafted: true, train: true, noPool: true, zombieOnly: true, value: 1, desc: '自己做的：半片鋸片用膠帶綁在木柄上。便宜、揮得很快，詞條有 2 格。', damage: 38, windup: 0.12, recover: 0.34, reach: 0.85, arc: 95, bleed: 0.5, noise: 3 }, // 1.49.1
 };
 
 // 護甲、頭盔、背包。cls：護甲等級　dur：耐久　slots：背包增加的格數

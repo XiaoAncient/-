@@ -71,6 +71,7 @@ export const RECIPES = [
   { id: 'train_cheval', need: { wood: 3, mats: { spike: 2 } } },
   { id: 'train_mine', need: { parts: 6, mats: { battery: 1, nail: 2, oil: 1 } } },
   { id: 'train_barrel', need: { mats: { oil: 2, pipe: 1 } } },
+  { id: 'melee_sawknife', need: { wood: 1, mats: { blade: 1, tape: 1 } } }, // 1.49.1 鋸片刀
 ];
 // 1.32.1 工具的數字（sim/traintools.js）
 //   trap 釘板陷阱：扎一下 dmg（Boss 乘 boss）、變慢 slow 秒（速度 ×slowMul）、踩 uses 次就壞、全隊最多放 max 個、離中心 reach 格內算踩到、同一隻 gap 秒扎一次
@@ -150,6 +151,7 @@ export const TM_SOUNDS = ['blade', 'stab', 'chop', 'wood', 'blunt', 'metal', 'za
 export const TM_FEEL = {
   melee_knife: { cls: 'light', windup: 0.1, recover: 0.28, light: 'sweep', weight: 1, cost: 0.3, charge: 0.35, flinch: 0.2, push: 0.05, sound: 'blade', color: [235, 240, 245], heavy: { kind: 'thrust', mul: 2.4, arc: 30, reach: 0.35, cleave: 1, lunge: 0.45, stagger: 0.6, knock: 0.25 } },
   melee_machete: { cls: 'light', windup: 0.12, recover: 0.32, light: 'sweep', weight: 1.1, cost: 0.35, charge: 0.4, flinch: 0.22, push: 0.08, sound: 'blade', color: [228, 234, 240], heavy: { kind: 'sweep', mul: 2.0, arc: 120, reach: 0.1, cleave: 2, lunge: 0.3, stagger: 0.55, knock: 0.3 } },
+  melee_sawknife: { cls: 'light', windup: 0.1, recover: 0.27, light: 'sweep', weight: 1.1, cost: 0.32, charge: 0.4, flinch: 0.22, push: 0.07, sound: 'blade', color: [222, 226, 232], heavy: { kind: 'sweep', mul: 2.1, arc: 120, reach: 0.1, cleave: 2, lunge: 0.35, stagger: 0.6, knock: 0.3 } },
   melee_ritual: { cls: 'light', windup: 0.11, recover: 0.3, light: 'sweep', weight: 1.1, cost: 0.35, charge: 0.4, flinch: 0.22, push: 0.08, sound: 'blade', color: [210, 230, 240], heavy: { kind: 'sweep', mul: 2.1, arc: 130, reach: 0.1, cleave: 2, lunge: 0.3, stagger: 0.55, knock: 0.3 } },
   melee_baton: { cls: 'light', windup: 0.11, recover: 0.3, light: 'sweep', weight: 1.1, cost: 0.35, charge: 0.45, flinch: 0.2, push: 0.05, sound: 'zap', color: [150, 215, 255], heavy: { kind: 'burst', mul: 1.3, radius: 1.8, arc: 220, cleave: 8, stun: 2.5, lunge: 0.15, knock: 0.2 } },
   melee_torch: { cls: 'light', windup: 0.11, recover: 0.3, light: 'sweep', weight: 1.1, cost: 0.35, charge: 0.45, flinch: 0.2, push: 0.06, sound: 'fire', color: [255, 170, 70], heavy: { kind: 'sweep', mul: 1.4, arc: 170, reach: 0.2, cleave: 4, knock: 0.5, stagger: 0.45, fire: true, lunge: 0.25 } },
@@ -176,6 +178,7 @@ export const tmClassOf = (id) => TM_CLASSES[feelOf(id).cls] ?? TM_CLASSES.medium
 export const TM_HEAVY_TEXT = {
   melee_knife: '往前刺一下（很痛，只刺一隻）',
   melee_machete: '大力斜劈兩隻',
+  melee_sawknife: '大力斜劈兩隻',
   melee_ritual: '大力斜劈兩隻',
   melee_baton: '前面一大片放電，全部麻 2.5 秒',
   melee_torch: '一大片火，全部點著',
