@@ -20,6 +20,9 @@ import { SOLIDS, BODY, WALL_H, TUNE, TUNE_INFO, QUALITY, RECOIL, RELOAD, FLASH, 
 import { buildChunk, houseStyles, lightField, CHUNK, BORDER } from '../demo/fps/fgeo.js';
 import { Geo, STRIDE, MATS, LEAVES, GUNTEX, GILT } from '../demo/fps/fshape.js';
 import { buildProps, PROPS } from '../demo/fps/fplants.js';
+import { accuracy, best } from '../demo/fps/facc.js';
+import { weaponStats } from '../src/sim/stats.js';
+import { attFits, weaponSlots } from '../src/data/attachments.js';
 import { GUN_IDS, attGeo, buildGun, fist, loadGeo, throwGeo } from '../demo/fps/fguns.js';
 import { bladeBits, meleeGeo } from '../demo/fps/fblades.js';
 import { OUTFITS, buildGore, buildOutfit, outfitOf } from '../demo/fps/fsoldier.js';
@@ -899,16 +902,61 @@ test('第一人稱：狙擊槍至少打得到 130 公尺，其他的槍射程照
   assert.ok(Math.abs(reach('rifle_ar') - WEAPONS.rifle_ar.range * GUNPLAY.rangeMul) < 1e-6);
 });
 
-test('第一人稱：槍越稀有散佈越小，配件照原版再乘上去', () => {
+test('第一人稱：除了狙擊槍，每一把槍沒裝配件都比較不準，配件裝齊就和最準的一樣；說明上的數字一樣', () => {
+  const kit = { laser: 'att_laser', muzzle: 'att_brake', grip: 'att_grip' };
+  for (const [id, d] of Object.entries(WEAPONS)) {
+    if (/^(zw_|train_)/.test(id)) continue;
+    const slots = weaponSlots(id);
+    const att = Object.fromEntries(slots.filter((k) => kit[k]).map((k) => [k, kit[k]]));
+    if (slots.includes('sight')) att.sight = attFits(id, 'att_scope') ? 'att_scope' : 'att_reddot';
+    const bare = { id };
+    const full = { id, att };
+    const [a, b] = [bare, full].map((it) => accuracy(it, weaponStats(it)));
+    if (d.type === 'sniper') {
+      const rare = GUNPLAY.raritySpread[d.rarity];
+      assert.ok(Math.abs(a.aim - d.aimSpread * GUNPLAY.aim * rare) < 1e-9 && Math.abs(a.hip - d.spread * GUNPLAY.hip * rare) < 1e-9, id);
+      assert.equal(best(bare, d), null);
+      continue;
+    }
+    const top = best(bare, weaponStats(bare));
+    assert.ok(a.aim > b.aim * 1.4, `${id} 瞄準`);
+    if (d.type !== 'launcher') assert.ok(a.hip > b.hip * 1.4, `${id} 腰射`);
+    assert.ok(Math.abs(b.aim - top.aim) < 1e-9 && Math.abs(b.hip - top.hip) < 1e-9, id);
+  }
+  const text = notes({ uid: 1, n: 1, id: 'rifle_ar', mag: 0, ammoId: 'ammo_762' }).join('　');
+  assert.match(text, /散佈 4\.0°（瞄準 0\.6°）　配件裝齊 2\.4°/);
+  assert.doesNotMatch(notes({ uid: 1, n: 1, id: 'sniper_bolt', mag: 0, ammoId: 'ammo_308' }).join('　'), /裝齊/);
+  assert.match(notes({ uid: 1, n: 1, id: 'att_grip' })[0], /比較準/);
+});
+
+test('第一人稱：槍越稀有散佈越小，狙擊槍以外的配件要裝齊才最準', () => {
   const M = GUNPLAY.raritySpread;
   const order = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
   for (let i = 1; i < order.length; i++) assert.ok(M[order[i]] < M[order[i - 1]]);
   const { w, p } = arena(0, { gun: 'rifle_ar' });
   p.aim = 1;
+  const top = WEAPONS.rifle_ar.aimSpread * GUNPLAY.aim * M[WEAPONS.rifle_ar.rarity];
   const bare = spreadOf(w, p);
-  assert.ok(Math.abs(bare - WEAPONS.rifle_ar.aimSpread * GUNPLAY.aim * M[WEAPONS.rifle_ar.rarity]) < 1e-9);
-  p.weapons[0].att = { sight: 'att_scope' };
-  assert.ok(Math.abs(spreadOf(w, p) / bare - 0.6) < 1e-6, '狙擊鏡少 40%');
+  assert.ok(Math.abs(bare - top * GUNPLAY.loose.aim) < 1e-9, '沒裝配件比較不準');
+  const gun = p.weapons[0];
+  const list = [{ sight: 'att_reddot' }, { sight: 'att_scope' }, { sight: 'att_scope', grip: 'att_grip' }, { sight: 'att_scope', grip: 'att_grip', muzzle: 'att_suppressor' }];
+  let last = bare;
+  for (const att of list) {
+    gun.att = att;
+    const now = spreadOf(w, p);
+    assert.ok(now < last, JSON.stringify(att));
+    last = now;
+  }
+  assert.ok(Math.abs(last - top) < 1e-9, '裝齊了就是最準的樣子');
+  p.aim = 0;
+  const hip = spreadOf(w, p);
+  gun.att = { ...gun.att, laser: 'att_laser' };
+  assert.ok(Math.abs(spreadOf(w, p) - WEAPONS.rifle_ar.spread * GUNPLAY.hip * M.rare) < 1e-9 && spreadOf(w, p) < hip, '腰射看雷射');
+  // 殭屍模式的槍裝不了配件：維持原本的準度
+  gun.att = undefined;
+  w.horde = true;
+  assert.ok(Math.abs(spreadOf(w, p) - WEAPONS.rifle_ar.spread * GUNPLAY.hip * M.rare) < 1e-9);
+  w.horde = undefined;
 });
 
 test('第一人稱：散佈、傷害、射速從原版的槍算出來，配件和詞條都算進去', () => {

@@ -12,7 +12,7 @@ import { markOf } from '../demo/fps/fhud.js';
 import { pingClass } from '../demo/fps/fpals.js';
 import { claimText, load, settleLate } from '../demo/fps/fcamp.js';
 import { cleanFlyer, cleanLaser, cleanPings, packFlyer, packLaser } from '../demo/fps/fproto.js';
-import { createWorld, dressPlayer, emptyCmd, flinch, step, throwAt } from '../demo/fps/fsim.js';
+import { createWorld, dressPlayer, emptyCmd, flinch, step } from '../demo/fps/fsim.js';
 import { DT, HIT, NET, TUNE } from '../demo/fps/fdata.js';
 import { applyMapChanges, createMirror } from '../src/net/client.js';
 import { GAME_VERSION } from '../src/config.js';
@@ -134,7 +134,7 @@ test('連線的投擲物：自己丟的馬上飛出去，只有一顆；隊友�
     const seen = [];
     let gone = null; // 自己手上丟出去的那一步
     let first = null;
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < 205; i++) {
       run(host, [a, b], 1, (f) => (f === a && i < 40 ? { throw: 'frag' } : {}));
       const mine = a.m.w.throwables.filter((g) => g.kind === 'frag');
       most = Math.max(most, mine.length);
@@ -146,7 +146,7 @@ test('連線的投擲物：自己丟的馬上飛出去，只有一顆；隊友�
     assert.ok(first <= gone + 1, `自己丟的要馬上看得到：丟 ${gone}、看到 ${first}`);
     assert.equal(most, 1, '只有一顆');
     assert.ok(seen.length > 10, '隊友看得到');
-    const moved = Math.hypot(seen.at(-1).x - seen[0].x, seen.at(-1).y - seen[0].y);
+    const moved = Math.max(...seen.map((g) => Math.hypot(g.x - seen[0].x, g.y - seen[0].y))); // 可能撞到東西彈回來
     assert.ok(moved > 2, `隊友看到它飛了 ${moved.toFixed(1)} 公尺`);
     assert.ok(seen.some((g) => !g.landed) && seen.some((g) => g.landed), '飛行中和落地都看得到');
   }
@@ -305,7 +305,7 @@ test('保險：少了哪一件、放到哪裡都說得出來', () => {
   assert.match(claimText(was, was, [], new Set()), /都放不下/);
 });
 
-test('連線：丟滿 25 公尺、射榴彈，自己和隊友都看得到它飛到底；高延遲也一樣', () => {
+test('連線：丟得很遠、射榴彈，自己和隊友都看得到它飛到底；高延遲也一樣', () => {
   for (const lag of [0, 6, 15]) for (const what of ['frag', 'shell']) {
     const host = room();
     const a = new Friend(host, { lag });
@@ -327,10 +327,10 @@ test('連線：丟滿 25 公尺、射榴彈，自己和隊友都看得到它飛�
     run(host, [a, b], 90 + lag * 2);
     const seen = new Map([[a, []], [b, []]]);
     let far = 0;
-    for (let i = 0; i < 150 + lag * 2; i++) {
-      run(host, [a, b], 1, (f) => (f !== a ? {} : what === 'shell' ? { fire: i < 3, firePressed: i === 0, pitch: 0.03 } : { throw: i < 40 ? 'frag' : null }));
+    for (let i = 0; i < 200 + lag * 2; i++) {
+      run(host, [a, b], 1, (f) => (f !== a ? {} : what === 'shell' ? { fire: i < 3, firePressed: i === 0, pitch: 0.03 } : { throw: i < 40 ? 'frag' : null, pitch: 0.18 }));
       for (const g of w.throwables) far = Math.max(far, Math.hypot(g.x - g.ox, g.y - g.oy));
-      for (const [f, list] of seen) for (const g of f.m.w.throwables) list.push({ d: Math.hypot(g.x - g.ox, g.y - g.oy), landed: Boolean(g.landed), shell: g.shell, hz: g.hz });
+      for (const [f, list] of seen) for (const g of f.m.w.throwables) list.push({ d: Math.hypot(g.x - g.ox, g.y - g.oy), landed: Boolean(g.landed), shell: g.shell, hz: g.hz, ball: g.ball, z: g.z });
     }
     const name = `${what}、延遲 ${lag} 步`;
     assert.ok(far > 24.5, `${name}：飛了 ${far.toFixed(1)}`);
@@ -340,7 +340,7 @@ test('連線：丟滿 25 公尺、射榴彈，自己和隊友都看得到它飛�
       assert.ok(list.length > 25, `${name}：${who}看到 ${list.length} 步`);
       assert.ok(top > far - 2.5, `${name}：${who}看到它飛到 ${top.toFixed(1)}`);
       if (what === 'shell') assert.ok(list.every((g) => g.shell && g.hz), `${name}：${who}知道它多高`);
-      else assert.ok(list.some((g) => g.landed), `${name}：${who}看到它落地`);
+      else assert.ok(list.some((g) => g.landed) && list.every((g) => g.ball && g.z > -0.05) && Math.max(...list.map((g) => g.z)) > 2, `${name}：${who}看到它拱起來、落地`);
     }
   }
 });

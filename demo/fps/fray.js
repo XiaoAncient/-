@@ -9,6 +9,10 @@ import { B, F, isStructure } from '../../src/sim/tiles.js';
 const ROOF_T = 0.2; // 屋頂多厚
 export const ROOF_TOP = WALL_H + ROOF_T;
 
+// 屋頂多厚。市區的大樓外面看是整棟那麼高：東西丟不到 1 樓的天花板上面去
+export const roofThick = (w, tx, ty) => (w.stacks?.some((s) => tx >= s.x && ty >= s.y && tx < s.x + s.w && ty < s.y + s.h) ? 20 : ROOF_T);
+const GLASS = [{ z0: 0, z1: 20 }]; // 照原版：窗戶丟不過去
+
 // 哪些格子有屋頂：被牆、門、窗完全圍起來的木地板／水泥地（圍牆裡的草地、塌掉的廢墟沒有）
 // 廠房太大（選礦廠）、岩洞通到外面（坑道、熊窟、林場的廢棄礦坑），看 buildings 記的是哪一棟
 export function findRoofs(map, buildings = [], maxCells = 260) {
@@ -98,7 +102,7 @@ function rect(ox, oy, dx, dy, p) {
   return a <= b ? [a, b] : null;
 }
 
-// mode：'bullet' 子彈、'sight' 視線。回傳 { t, tx, ty, b } 或 null（地面、屋頂的 b 是 -1、-2）
+// mode：'bullet' 子彈、'sight' 視線、'throw' 投擲物（看得到的形狀都會碰到，灌木、窗戶照原版：穿得過、過不去）。回傳 { t, tx, ty, b } 或 null（地面、屋頂的 b 是 -1、-2）
 // skipBush：站在灌木裡往外看時，自己那一格不擋
 export function rayWorld(w, o, d, max, mode, skipBush = false) {
   const { map, roof } = w;
@@ -129,7 +133,8 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
     if (!map.inBounds(tx, ty)) return { t: a, tx, ty, b: B.WALL }; // 地圖外面
     const i = ty * map.w + tx;
     const id = map.block[i];
-    const parts = id === B.NONE ? null : partsAt(w, tx, ty, id);
+    const thrown = mode === 'throw';
+    const parts = id === B.NONE || (thrown && id === B.BUSH) ? null : thrown && id === B.WINDOW ? GLASS : partsAt(w, tx, ty, id);
     let t = -1;
     let what = id;
     if (deep) {
@@ -140,7 +145,7 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
     }
     if (parts && !(skipBush && id === B.BUSH && tx === sx && ty === sy)) {
       for (const e of parts) {
-        if (!e[mode]) continue;
+        if (!thrown && !e[mode]) continue;
         const c = e.r ? circle(o.x, o.y, d.x, d.y, e.cx, e.cy, e.r) : e.x0 === undefined ? null : rect(o.x, o.y, d.x, d.y, e);
         if (!c && (e.r || e.x0 !== undefined)) continue;
         const p = c ? Math.max(a, c[0]) : a;
@@ -152,7 +157,7 @@ export function rayWorld(w, o, d, max, mode, skipBush = false) {
     }
     if (roof[i] && !was) {
       const top = ceilAt(map, tx, ty);
-      const u = band(o.z, d.z, a, b, top, top + ROOF_T);
+      const u = band(o.z, d.z, a, b, top, top + (thrown ? roofThick(w, tx, ty) : ROOF_T));
       if (u >= 0 && (t < 0 || u < t)) {
         t = u;
         what = -2;
@@ -211,7 +216,7 @@ function shaft(w, W, was, o, d, a, b, id, tx) {
 }
 // 換到另一層。子彈停在這裡，下一步從另一層接著飛（flyBullet）；視線直接算到底
 function pass(w, o, d, max, mode, { t, gate }) {
-  if (mode === 'bullet') return { t, tx: 0, ty: 0, b: 0, gate };
+  if (mode !== 'sight') return { t, tx: 0, ty: 0, b: 0, gate };
   const u = t + 1e-4;
   const next = { x: o.x + d.x * u + gate.x, y: o.y + d.y * u + gate.y, z: o.z + d.z * u - gate.z };
   const h = max > u ? rayWorld(w, next, d, max - u, mode) : null;

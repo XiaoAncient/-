@@ -7,7 +7,7 @@ import { cleanBody, cleanCmd, cleanFlyer, packBody, packCmd, packFlyer } from '.
 import { createWorld, dressPlayer, emptyCmd, step } from '../demo/fps/fsim.js';
 import { animate, drawScav, newAnim } from '../demo/fps/fbody.js';
 import { Parts } from '../demo/fps/fmodel.js';
-import { View } from '../demo/fps/fdraw.js';
+import { View, alongPath } from '../demo/fps/fdraw.js';
 import { Hurler, HURLS } from '../demo/fps/fhurl.js';
 import { DT, HURL, NET, TUNE } from '../demo/fps/fdata.js';
 import { applyMapChanges, createMirror } from '../src/net/client.js';
@@ -16,7 +16,7 @@ import { ITEMS } from '../src/data/items.js';
 import { makeItem } from '../src/sim/inventory.js';
 import { THROW_COOLDOWN, THROW_RANGE } from '../src/sim/throwables.js';
 import { B, F } from '../src/sim/tiles.js';
-import { hurlSpeed, landing } from '../demo/fps/fthrow.js';
+import { flyBall, toss } from '../demo/fps/fball.js';
 
 const CODE = '123456';
 const hello = (o = {}) => JSON.stringify({ t: 'hello', v: GAME_VERSION, fv: NET.ver, code: CODE, name: '甲', ...o });
@@ -280,7 +280,7 @@ test('丟東西的樣子：隊友手上看得到那一顆，離手就沒有了�
   }
 });
 
-test('丟東西的樣子：落地彈兩下就停，不會飄在空中', () => {
+test('敵人丟東西的樣子：落地彈兩下就停，不會飄在空中', () => {
   const view = Object.assign(Object.create(View.prototype), { time: 10 });
   const g = { id: 5, kind: 'frag', landed: true, t: 1, left: 0, x: 0, y: 0, ox: -5, oy: 0 };
   const rest = (view.flight(g), (view.time = 20), view.flight(g)[0]);
@@ -326,44 +326,135 @@ function field() {
   return a;
 }
 
-test('丟得比原版遠：平視最遠 25 公尺，往下看就丟到看的地方；閃光彈飛到了才亮；碰到牆一樣停', () => {
-  const far = (kind, pitch, wall) => {
-    const { w, p } = field();
-    p.inv = [makeItem(w, `throw_${kind}`, 1)];
-    if (wall) for (let y = 105; y < 117; y++) w.map.setBlock(wall, y, B.WALL);
-    const x = p.x;
-    go(w, 2, { throw: kind, yaw: 0, pitch });
-    let last = null;
-    for (let i = 0; i < 200; i++) {
-      go(w, 1, { yaw: 0, pitch });
-      const g = w.throwables[0];
-      if (g) last = { d: g.x - x, landed: g.landed, t: g.t };
-      if (g?.landed) break;
-    }
-    return last;
-  };
-  assert.ok(HURL.far > THROW_RANGE);
-  for (const kind of HURLS) {
-    const q = far(kind, 0);
-    assert.ok(Math.abs(q.d - HURL.far) < 0.5 || kind === 'molotov' && q.d > HURL.far - 1, `${kind} 丟了 ${q.d.toFixed(1)} 公尺`);
-    if (kind !== 'molotov') assert.ok(q.landed, `${kind} 落地了才爆`);
-    assert.ok(q.t <= HURL.air + 0.05);
+// 往右邊丟一顆，記下每一步在哪裡。make：先在地圖上放東西
+function hurl(kind, deg, make, yaw = 0) {
+  const { w, p } = field();
+  make?.(w);
+  p.inv = [makeItem(w, `throw_${kind}`, 1)];
+  const c = { yaw, pitch: (deg * Math.PI) / 180 };
+  const path = [];
+  const evs = [];
+  for (let i = 0; i < 420; i++) {
+    evs.push(...go(w, 1, { ...c, throw: i < 2 ? kind : null }).map((e) => ({ ...e, t: w.throwables[0]?.t })));
+    const g = w.throwables[0];
+    if (g) path.push({ x: g.x - 60.5, y: g.y - 110.5, z: g.z, t: g.t, landed: g.landed });
+    else if (path.length) break;
   }
-  const near = far('smoke', -Math.atan2(1.6, 8));
-  assert.ok(near.landed && Math.abs(near.d - 8) < 0.7, `看 8 公尺的地上，丟了 ${near.d.toFixed(1)}`);
-  const hit = far('frag', 0, 80);
-  assert.ok(hit.landed && hit.d < 19.6 && hit.d > 18.5, `牆在 19.5 公尺，停在 ${hit.d.toFixed(1)}`);
+  return { path, evs, end: path.at(-1), far: Math.max(...path.map((q) => q.x)), w };
+}
+const row = (x, b) => (w) => {
+  for (let y = 97; y < 125; y++) w.map.setBlock(x, y, b);
+};
+// 一間有屋頂的屋子
+const house = (x0, x1) => (w) => {
+  for (let y = 104; y < 118; y++) for (let x = x0; x < x1; x++) {
+    w.roof[y * w.map.w + x] = 1;
+    if (x === x0 || x === x1 - 1 || y === 104 || y === 117) w.map.setBlock(x, y, B.WALL);
+  }
+};
+
+test('投擲物：用一樣的力氣丟，抬高才丟得遠；落地會彈會滾，不是看哪裡就落在哪裡', () => {
+  const at = (deg) => hurl('frag', deg);
+  const [down, flat, up, high] = [-30, 0, 35, 70].map(at);
+  assert.ok(down.end.x < flat.end.x && flat.end.x < up.far && high.end.x < up.far, '太低、太高都比較近');
+  assert.ok(up.far > 25, `最遠 ${up.far.toFixed(1)} 公尺`);
+  const first = flat.path.findIndex((q, i) => i > 3 && flat.path[i + 1]?.z > q.z && flat.path[i - 1].z > q.z);
+  assert.ok(first > 0 && flat.end.x > flat.path[first].x + 3, '第一次落地之後還會往前彈、往前滾');
+  assert.ok(down.end.x > 1.5 / Math.tan(Math.PI / 6) + 3, '往下看的那一塊地不是停的地方');
+  for (const q of [down, flat, up, high]) assert.ok(q.path.every((g) => g.z > -0.01), '不會掉到地底下');
+  const bonks = flat.evs.filter((e) => e.type === 'bonk');
+  assert.ok(bonks.length >= 2 && bonks.every((e, i) => !i || e.v < bonks[i - 1].v), '每彈一次越來越輕');
+  assert.deepEqual(at(0).end, flat.end, '同樣的丟法，每次都一樣');
 });
 
-test('自己先算的落點和房主的一樣：空地、遠的牆、近的牆', () => {
-  for (const wall of [0, 66, 74, 76, 80]) for (const d of [3, 13.9, 14, 14.6, 20, 25]) {
+test('投擲物：牆、窗戶、關著的門、柵欄、箱子會彈開，開著的門、灌木丟得過去', () => {
+  for (const [name, b] of Object.entries({ 牆: B.WALL, 窗: B.WINDOW, 門: B.DOOR })) {
+    const q = hurl('frag', 0, row(66, b));
+    assert.ok(q.far < 5.5 && q.end.x < 4, `${name}：彈回來停在 ${q.end.x.toFixed(1)}`);
+  }
+  assert.ok(hurl('frag', 0, (w) => (row(66, B.WALL)(w), w.map.setBlock(66, 110, B.DOOR_OPEN))).end.x > 12, '開著的門');
+  assert.ok(hurl('frag', 0, row(66, B.BUSH)).end.x > 12, '灌木');
+  assert.ok(hurl('frag', -20, row(64, B.FENCE)).far < 4.2, '往下丟會撞到柵欄');
+  assert.ok(hurl('frag', 0, row(64, B.FENCE)).end.x > 12, '平的丟得過柵欄');
+  assert.ok(hurl('frag', -15, row(64, B.CRATE)).far < 4.2, '箱子');
+  // 斜著撞牆：往旁邊彈，可以反彈到轉角後面
+  const q = hurl('frag', 0, row(66, B.WALL), Math.PI / 4);
+  assert.ok(q.end.y > 8 && q.end.x < 4, `彈到 ${q.end.x.toFixed(1)}, ${q.end.y.toFixed(1)}`);
+  // 貼著牆丟不會穿過去
+  assert.ok(hurl('frag', 0, row(61, B.WALL)).far < 0.5);
+});
+
+test('投擲物：手榴彈照原版的時間爆，閃光彈飛太久會在空中亮，煙霧彈落地才冒煙，汽油彈碰到就燒', () => {
+  const when = (q, type) => q.evs.some((e) => e.type === type);
+  for (const deg of [-30, 0, 40]) {
+    const q = hurl('frag', deg);
+    assert.ok(when(q, 'explode') && Math.abs(q.end.t - 3) < 0.06, `${deg} 度：${q.end.t}`);
+  }
+  assert.ok(Math.abs(hurl('flash', 40).end.t - 1.6) < 0.06);
+  const smoke = hurl('smoke', 60);
+  assert.ok(when(smoke, 'smoke') && smoke.end.z < 0.2, '煙霧彈在地上才冒煙');
+  const fire = hurl('molotov', 0, row(69, B.WALL));
+  assert.ok(when(fire, 'ignite') && fire.end.x > 8 && fire.end.t < 0.6, '汽油彈碰到牆就破');
+  assert.ok(!hurl('molotov', 0).evs.some((e) => e.type === 'bonk'));
+  const doll = hurl('decoy', 0);
+  assert.ok(doll.evs.filter((e) => e.type === 'land').length === 1 && doll.path.some((g) => g.landed), '娃娃坐好才開始唱歌');
+});
+
+test('投擲物：丟到屋頂上會滾下來；手榴彈在屋頂上爆，屋子裡的人沒事', () => {
+  const q = hurl('smoke', 35, house(74, 84));
+  assert.ok(q.path.some((g) => g.z > 2.9 && g.x > 14 && g.x < 23), '有上屋頂');
+  assert.ok(q.end.x > 23 && q.end.z < 0.2, '滾下來才冒煙');
+  const b = hurl('frag', 35, (w) => {
+    house(74, 94)(w);
+    w.entities.push({ id: 9999, kind: 'npc', type: 'scav', x: 86.5, y: 110.5, px: 86.5, py: 110.5, hp: 100, maxHp: 100, frozen: true, radius: 0.3, angle: 0, weapons: [], inv: [] });
+  });
+  assert.ok(b.end.z > 2.9 && b.evs.some((e) => e.type === 'explode'));
+  assert.equal(b.w.entities.at(-1).hp, 100);
+});
+
+test('投擲物的畫面：後面那道光照著真的飛過的路，彈開的時候會轉彎；停下來就躺平', () => {
+  const view = Object.assign(Object.create(View.prototype), { time: 0 });
+  const { w, p } = field();
+  row(66, B.WALL)(w);
+  p.inv = [makeItem(w, 'throw_frag', 1)];
+  let bent = false;
+  let q = null;
+  for (let i = 0; i < 200; i++) {
+    go(w, 1, { yaw: 0, pitch: 0, throw: i < 2 ? 'frag' : null });
+    view.time += DT;
+    const g = w.throwables[0];
+    if (!g) continue;
+    q = view.way(g, { alpha: 1 });
+    const back = alongPath(q.past, Math.min(HURL.trail, q.past[0].d - q.past.at(-1).d));
+    assert.ok(back.every(Number.isFinite) && back[0] < 66.01, '不會畫到牆後面');
+    if (g.x < 65 && g.v.x < 0 && q.past.some((a) => a.at[0] > g.x + 0.3)) bent = true;
+  }
+  assert.ok(bent, '彈回來之後，光還在牆那一邊');
+  assert.ok(q.lay > 0.95 && Math.abs(view.flight(w.throwables[0] ?? { ball: true, z: 0.05, landed: true })[0] - 0.04) < 0.05);
+});
+
+test('投擲物的連線：自己先算的和房主的一樣，撞牆反彈也一樣；高度送得到', () => {
+  for (const wall of [0, 64, 70]) {
     const { w, p } = field();
-    if (wall) for (let y = 105; y < 117; y++) w.map.setBlock(wall, y, B.WALL);
-    const at = landing(w, p.x, p.y, 1, 0, d);
-    const g = { id: 900, item: 'throw_smoke', kind: 'smoke', owner: p.id, x: p.x, y: p.y, px: p.x, py: p.y, dx: 1, dy: 0, left: d, speed: hurlSpeed(d), t: 0, fuse: 9, landed: false, ox: p.x, oy: p.y };
-    w.throwables = [g];
-    go(w, 100);
-    assert.ok(Math.abs(g.x - at.x) < 0.35, `牆 ${wall}、丟 ${d}：房主 ${(g.x - p.x).toFixed(2)}、自己 ${(at.x - p.x).toFixed(2)}`);
+    if (wall) row(wall, B.WALL)(w);
+    const mine = toss(w, { kind: 'frag', t: 0, ox: p.x, oy: p.y }, { x: p.x, y: p.y, z: 1.6 }, 0.2, 0.1);
+    const host = toss(w, { id: 900, item: 'throw_frag', kind: 'frag', owner: p.id, t: 0, fuse: 9, ox: p.x, oy: p.y }, { x: p.x, y: p.y, z: 1.6 }, 0.2, 0.1);
+    w.throwables = [host];
+    for (let i = 0; i < 150; i++) {
+      go(w, 1);
+      if (!mine.landed) flyBall(w, mine);
+    }
+    assert.ok(Math.hypot(mine.x - host.x, mine.y - host.y) < 1e-6 && host.landed);
+  }
+  const { w } = field();
+  const g = { id: 3, kind: 'frag', ball: true, x: 60, y: 110, z: 2.34, dx: 1, dy: 0, ox: 58, oy: 110, t: 0.4, owner: 1, landed: false };
+  const b = cleanFlyer(JSON.parse(JSON.stringify(packFlyer(g))), w);
+  assert.ok(b.ball && Math.abs(b.z - 2.34) < 0.02 && b.pz === b.z && b.hz === null);
+  for (const z of ['x', null, 1e9, undefined]) {
+    const v = packFlyer(g);
+    v[11] = z;
+    const c = cleanFlyer(v, w);
+    assert.ok(c.z >= -20 && c.z <= 40);
   }
 });
 

@@ -10,8 +10,9 @@ import { moveCircle, resolveCircle } from '../../src/sim/collision.js';
 import { updateNpc, canSee as canSee2D } from '../../src/sim/ai.js';
 import { updateBeast } from '../../src/sim/beasts.js';
 import { seekOn } from './fseek.js';
-import { updateThrowables } from '../../src/sim/throwables.js';
-import { hurlSpeed, windUp } from './fthrow.js';
+import { accuracy } from './facc.js';
+import { toss, updateBalls } from './fball.js';
+import { windUp } from './fthrow.js';
 import { updateRaid } from '../../src/sim/raid.js';
 import { emitNoise, pruneNoises } from '../../src/sim/noise.js';
 import { closeDoor, openDoor, unlockDoor } from '../../src/sim/doors.js';
@@ -252,7 +253,7 @@ export function stepAll(w, cmds) {
   }
   pruneNoises(w);
   flyBullets(w);
-  updateThrowables(w, DT);
+  updateBalls(w);
   for (const p of w.players) stepPlayer(w, p, cmds.get(p.id) ?? emptyCmd());
   launch(w);
   updateRaid(w, DT);
@@ -452,17 +453,11 @@ export function spreadOf(w, p) {
   const G = GUNPLAY;
   const ammo = AMMO[inst.ammoId];
   const move = p.moving ? (p.sprinting ? 5 : 2.5) * G.move * (1 - 0.7 * p.aim) * (p.crouching ? 0.5 : 1) : 0;
-  const base = def.spread * (1 - p.aim);
-  const aim = def.aimSpread * p.aim;
-  const deg = (ammo?.pellets ?? def.pellets) > 1 ? (base + aim) * G.pellet : base * G.hip + aim * G.aim; // 霰彈：腰射、瞄準都照彈丸的散佈
+  const q = accuracy(inst, def, { plain: Boolean(w.horde), pellets: ammo?.pellets ?? def.pellets }); // 稀有度、配件裝齊了沒（facc.js）
+  const deg = q.hip * (1 - p.aim) + q.aim * p.aim;
   const mul = currentSpread({ ...p, bloom: 0, aimError: 0 }, { spread: 1, aimSpread: 1, type: def.type }, true, false); // 蹲下、手骨折、針劑
   const air = p.hop > 0 ? JUMP.spread * (1 - 0.5 * p.aim) : 0; // 跳起來打不準
-  return (deg * (G.raritySpread[def.rarity] ?? 1) * mul * (p.prone ? G.proneSpread : 1) + move + air) * (ammo?.spreadMul ?? 1) + p.bloom * G.bloom * (1 - 0.6 * p.aim);
-}
-
-// 投擲物往看的地方丟：平視、往上看是最遠，往下看就是看的那一塊地
-export function throwAt(p) {
-  return p.pitch < -0.02 ? clamp(p.eye / Math.tan(-p.pitch), 1, HURL.far) : HURL.far;
+  return (deg * mul * (p.prone ? G.proneSpread : 1) + move + air) * (ammo?.spreadMul ?? 1) + p.bloom * G.bloom * (1 - 0.6 * p.aim);
 }
 
 // 你走路撞到東西：照看到的大小（fsolid.js），牆、窗、門照原版整格。敵人的走法不變。
@@ -668,7 +663,7 @@ export function stepBody(w, p, c, move) {
   const ready = readyOf(p);
   const cw = gunOf(p);
   if (p.hop > 0) p.stepAcc = 0; // 在空中沒有腳步聲
-  let reach = c.throw ? throwAt(p) : 10;
+  let reach = 10;
   let spot = null; // 榴彈：準星指的地方
   if (cw?.def.launcher && !c.throw) {
     spot = rayWorld(w, eyeOf(p), dirOf(yaw, p.pitch), cw.def.range, 'bullet');
@@ -680,7 +675,7 @@ export function stepBody(w, p, c, move) {
     sprint: run, aiming: c.aiming, fireHeld: c.fire && ready, firePressed: c.firePressed && ready,
     interactPressed: c.use, interactHeld: c.useHeld, ping: c.ping, reloadPressed: c.reload, ammoPressed: c.ammo, healPressed: c.heal, throw: c.throw, slot: c.slot, actions: c.actions,
   });
-  if (w.nextThrowId !== id0) for (const g of w.throwables) if (g.id >= id0 && g.owner === p.id) farther(p, g, spot, reach);
+  if (w.nextThrowId !== id0) for (const g of w.throwables) if (g.id >= id0 && g.owner === p.id) farther(w, p, g, spot, yaw);
   if (w.wells) climb(w, p);
   p.angle = yaw;
   if (p.vault) vaulting(w, p);
@@ -700,9 +695,9 @@ export function stepBody(w, p, c, move) {
 }
 
 // 原版剛放出來的：自己丟的東西改成丟得比較遠；榴彈記下從多高飛到多高（原版是平面的，只有畫面用得到，hz：[槍口, 落點, 中間多拱]）
-function farther(p, g, spot, reach) {
+function farther(w, p, g, spot, yaw) {
   if (g.energy) return;
-  if (!g.shell) return void Object.assign(g, { left: reach, speed: hurlSpeed(reach) });
+  if (!g.shell) return void toss(w, g, eyeOf(p), yaw, p.pitch);
   const from = p.eye - SHELL.low;
   const to = spot ? clamp(p.eye + Math.sin(p.pitch) * spot.t, 0.05, SHELL.top) : 0.05;
   const all = Math.max(1, g.left);

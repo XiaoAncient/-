@@ -182,6 +182,7 @@ test('第一人稱連線：照開槍的人看到的算，瞄著會動的頭打�
       e.y = y0 + Math.sin(w.tick * 0.045) * move; // 一直左右跑，每秒最快 5 公尺多
       const it = a.p.weapons[a.p.slot];
       it.mag = 8;
+      it.att = { sight: 'att_reddot', muzzle: 'att_brake', grip: 'att_grip' }; // 配件裝齊：只看有沒有往回算，不看散佈
       const seen = a.m?.w.byId.get(e.id);
       const fire = i > 60 && i % 30 === 0;
       if (seen && a.m.now) aim(a, headOf(seen));
@@ -439,7 +440,7 @@ test('第一人稱連線：事件、姿勢照表檢查；送過去再檢查，�
   };
   const { WEAPON } = { WEAPON: w.entities.find((e) => e.weapons?.[0])?.weapons[0].id };
   for (const type of EVENT_TYPES) {
-    const kind = type === 'heard' || type === 'noise' ? 'gun' : 'scav';
+    const kind = type === 'heard' || type === 'noise' ? 'gun' : type === 'bonk' ? 'frag' : 'scav';
     const ev = cleanEvent(JSON.parse(JSON.stringify(packEvent({ ...base, type, gun: WEAPON, kind, beast: type === 'step' ? 'dog' : true, zone: 0 }))), w);
     assert.ok(ev && ev.type === type, type);
     for (const bad of [NaN, 'x', {}, null, [], 1e99]) for (const k of Object.keys(ev)) {

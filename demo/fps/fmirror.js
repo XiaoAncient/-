@@ -10,14 +10,14 @@ import { ENEMIES } from '../../src/data/enemies.js';
 import { lineText } from '../../src/data/voices.js';
 import { DT, NET } from './fdata.js';
 import { between, liftAt } from './fstack.js';
-import { collect, dress, dressHorde, dressPlayer, dressUp, ease, tuck, eyeOf, flinch, gunOf, personal, readyOf, recoil, shove, standUp, stepBody, stepHands, tally, throwAt, walking, throughStairs } from './fsim.js';
+import { collect, dress, dressHorde, dressPlayer, dressUp, ease, tuck, eyeOf, flinch, gunOf, personal, readyOf, recoil, shove, standUp, stepBody, stepHands, tally, walking, throughStairs } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { cleanAttachments } from '../../src/data/attachments.js';
 import { cleanBody, cleanEvent, cleanFlyer, cleanLaser, cleanPings, cleanSelf, packCmd, readFoe } from './fproto.js';
 import { climbHunch } from './fzombie.js';
 import { windUp } from './fthrow.js';
 import { THROW_COOLDOWN, throwableOf } from '../../src/sim/throwables.js';
-import { hurlSpeed, landing } from './fthrow.js';
+import { flyBall, toss } from './fball.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -225,11 +225,9 @@ export class Mirror {
     const raw = c; // 送給房主的是按了什麼；準備丟東西的時候不能做的事，兩邊各自算
     if (p.throwCd > 0) p.throwCd -= DT;
     c = windUp(w, p, c);
-    if (c.throw) {
-      p.throwCd = THROW_COOLDOWN;
-      this.toss(c.throw);
-    }
+    if (c.throw) p.throwCd = THROW_COOLDOWN;
     stepBody(w, p, c, walkSelf);
+    if (c.throw) this.toss(c.throw);
     if (p.fireCd > 0) p.fireCd -= DT;
     if (this.gate > 0) this.gate -= DT;
     if (p.reloadT > 0) p.reloadT = Math.max(0, p.reloadT - DT);
@@ -298,16 +296,13 @@ export class Mirror {
 
   // ---------- 投擲物 ----------
 
-  // 自己丟的：離手馬上飛出去，落點的算法和房主一樣（fsim.js 的 farther）
+  // 自己丟的：離手馬上飛出去，飛法和房主一樣（fball.js）
   toss(kind) {
     const { w } = this;
     const p = w.player;
     if (w.safehouse || !throwableOf(p, kind)) return;
-    const d = throwAt(p);
-    const [dx, dy] = [Math.cos(p.angle), Math.sin(p.angle)];
-    const to = landing(w, p.x, p.y, dx, dy, d);
-    const at = { x: p.x, y: p.y, px: p.x, py: p.y, ox: p.x, oy: p.y };
-    this.tossed.push({ id: -1 - w.tick * 10 - this.tossed.length, kind, owner: p.id, ...at, dx, dy, left: d, speed: hurlSpeed(d), go: Math.hypot(to.x - p.x, to.y - p.y), t: 0, landed: false, hid: null });
+    const g = { id: -1 - w.tick * 10 - this.tossed.length, kind, owner: p.id, ox: p.x, oy: p.y, t: 0, landed: false, hid: null };
+    this.tossed.push(toss(w, g, eyeOf(p), p.angle, p.pitch));
     w.throwables = [...w.throwables, this.tossed.at(-1)];
     this.flung++;
     w.out.push(personal({ type: 'throw', id: p.id, x: p.x, y: p.y, kind }, p));
@@ -329,12 +324,12 @@ export class Mirror {
     this.tossed = this.tossed.filter((q) => (q.hid === null ? q.t < 2 : fly.has(q.hid)));
     for (const q of this.tossed) {
       const g = fly.get(q.hid);
-      if (g?.landed && q.landed) Object.assign(q, { x: g.x, y: g.y });
+      if (g?.landed && q.landed) Object.assign(q, { x: g.x, y: g.y, z: g.z });
     }
     for (const g of fly.values()) {
       if (this.tossed.some((q) => q.hid === g.id)) continue;
       const old = prev.get(g.id);
-      out.push(old ? Object.assign(old, g, { x: old.x, y: old.y, px: old.px, py: old.py }) : { ...g });
+      out.push(old ? Object.assign(old, g, { x: old.x, y: old.y, z: old.z, px: old.px, py: old.py, pz: old.pz }) : { ...g });
     }
     return [...out, ...this.tossed];
   }
@@ -344,14 +339,13 @@ export class Mirror {
     const { w } = this;
     for (const g of w.throwables) {
       if (this.tossed.includes(g)) {
-        g.px = g.x;
-        g.py = g.y;
-        g.t += DT;
-        if (g.landed) continue;
-        const step = Math.min(g.speed * DT, g.go);
-        Object.assign(g, { x: g.x + g.dx * step, y: g.y + g.dy * step, left: g.left - step, go: g.go - step });
-        if (g.go > 1e-6) continue;
-        g.landed = true;
+        if (g.landed) {
+          g.t += DT;
+          Object.assign(g, { px: g.x, py: g.y, pz: g.z });
+          continue;
+        }
+        flyBall(w, g, (v) => w.out.push({ type: 'bonk', by: w.player.id, kind: g.kind, x: g.x, y: g.y, z: g.z, v }));
+        if (!g.landed || (g.kind !== 'molotov' && g.kind !== 'decoy')) continue;
         this.thuds.push({ x: g.x, y: g.y });
         if (this.thuds.length > 8) this.thuds.shift();
         w.out.push({ type: 'land', x: g.x, y: g.y, kind: g.kind });
@@ -361,6 +355,7 @@ export class Mirror {
       if (!a) continue;
       const b = next?.fly.get(g.id) ?? a;
       Object.assign(g, { px: g.x, py: g.y, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, left: a.left + (b.left - a.left) * f, t: a.t + (b.t - a.t) * f });
+      if (a.ball) Object.assign(g, { pz: g.z, z: a.z + (b.z - a.z) * f });
     }
   }
 
@@ -379,6 +374,7 @@ export class Mirror {
       if (p.gun) recoil(w, p, ev.gun);
     }
     if (ev.type === 'throw' && ev.id === p.id && this.flung > 0) return void this.flung--; // 自己先丟過了
+    if (ev.type === 'bonk' && ev.by === p.id) return; // 自己丟的，自己先聽到了
     if (ev.type === 'land') {
       const i = this.thuds.findIndex((q) => Math.hypot(q.x - ev.x, q.y - ev.y) < 1.5);
       if (i >= 0) return void this.thuds.splice(i, 1); // 自己先聽到了
