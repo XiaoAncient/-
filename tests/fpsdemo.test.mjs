@@ -856,6 +856,61 @@ test('第一人稱：每一把槍的換彈時間、裝幾發都和原版一樣�
   assert.equal(p.weapons[0].mag, 0);
 });
 
+// 開鏡站著打 d 公尺外的敵人 n 發，打中幾發、爆頭幾發
+function snipe(id, d, n, set = {}) {
+  const { w, p, e } = arena(d, { gun: id });
+  Object.assign(e, { hp: 1e6, maxHp: 1e6 });
+  for (let x = 100; x < 290 && x < w.map.w; x++) for (let y = 126; y < 136; y++) w.map.setBlock(x, y, B.NONE);
+  Object.assign(p.weapons[0], set);
+  const out = { shots: 0, hit: 0, head: 0 };
+  for (let i = 0; i < n; i++) {
+    p.weapons[0].mag = 5;
+    for (let k = 0; k < 130; k++) {
+      const a = eyeOf(p);
+      const h = headOf(e);
+      for (const v of run(w, 1, () => ({ yaw: Math.atan2(h.y - a.y, h.x - a.x), pitch: Math.atan2(h.z - a.z, Math.hypot(h.x - a.x, h.y - a.y)), aiming: k < 60, fire: k === 26, firePressed: k === 26 }))) {
+        if (v.type === 'shot') out.shots++;
+        if (v.type === 'hit') out.hit++;
+        if (v.type === 'hit' && v.head) out.head++;
+      }
+    }
+  }
+  return out;
+}
+
+test('第一人稱：這一發的後座力不會把這一發自己弄歪，狙擊槍開鏡瞄到頭就打得到', () => {
+  for (const id of Object.keys(WEAPONS).filter((k) => WEAPONS[k].type === 'sniper')) {
+    const r = snipe(id, 60, 8);
+    assert.equal(r.shots, 8, id);
+    assert.ok(r.head >= 7, `${id} 60 公尺 ${JSON.stringify(r)}`);
+  }
+});
+
+test('第一人稱：狙擊槍至少打得到 130 公尺，其他的槍射程照舊', () => {
+  assert.ok(GUNPLAY.sniperReach >= TUNE.view, '看得到就打得到');
+  const reach = (id) => {
+    const { w } = arena(0, { gun: id });
+    run(w, 30, () => ({ aiming: true }));
+    step(w, { ...emptyCmd(), aiming: true, fire: true, firePressed: true });
+    return w.flying[0].range;
+  };
+  for (const id of ['sniper_bolt', 'sniper_single']) assert.equal(reach(id), 130, id);
+  assert.ok(Math.abs(reach('sniper_amr') - WEAPONS.sniper_amr.range * GUNPLAY.rangeMul) < 1e-6);
+  assert.ok(Math.abs(reach('rifle_ar') - WEAPONS.rifle_ar.range * GUNPLAY.rangeMul) < 1e-6);
+});
+
+test('第一人稱：槍越稀有散佈越小，配件照原版再乘上去', () => {
+  const M = GUNPLAY.raritySpread;
+  const order = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+  for (let i = 1; i < order.length; i++) assert.ok(M[order[i]] < M[order[i - 1]]);
+  const { w, p } = arena(0, { gun: 'rifle_ar' });
+  p.aim = 1;
+  const bare = spreadOf(w, p);
+  assert.ok(Math.abs(bare - WEAPONS.rifle_ar.aimSpread * GUNPLAY.aim * M[WEAPONS.rifle_ar.rarity]) < 1e-9);
+  p.weapons[0].att = { sight: 'att_scope' };
+  assert.ok(Math.abs(spreadOf(w, p) / bare - 0.6) < 1e-6, '狙擊鏡少 40%');
+});
+
 test('第一人稱：散佈、傷害、射速從原版的槍算出來，配件和詞條都算進去', () => {
   const { w, p } = arena(0, { gun: 'rifle_ar' });
   const a = spreadOf(w, p);
@@ -1561,7 +1616,11 @@ test('第一人稱的背包：說明的數字和第一人稱的規則一樣，�
   const text = notes(p.weapons[0]).join('\n');
   assert.match(text, /✦ 神射 III：爆頭傷害 \+30%/);
   assert.match(text, /爆頭 ×2（瞄到頭就算）/);
-  const deg = (aim) => (Object.assign(p, { aim, moving: false, crouching: false, prone: false, bloom: 0 }), spreadOf(w, p).toFixed(1));
+  const deg = (aim) => {
+    Object.assign(p, { aim, moving: false, crouching: false, prone: false, bloom: 0 });
+    const v = spreadOf(w, p);
+    return v.toFixed(aim && v < 0.3 ? 2 : 1);
+  };
   assert.ok(text.includes(`散佈 ${deg(0)}°（瞄準 ${deg(1)}°）`), `${text}\n${deg(0)} ${deg(1)}`);
   p.weapons[0] = makeItem(w, 'shotgun_pump');
   p.held = `0:${p.weapons[0].uid}`;

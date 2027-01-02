@@ -52,6 +52,8 @@ import { skipToRound } from '../../src/sim/zombies.js';
 import { MAPS } from '../../src/data/maps.js';
 import { upgradeBonus } from '../../src/data/upgrades.js';
 import { syncProfile } from '../../src/sim/safehouse.js';
+import { K, actionOf, changed, codeOf, same, setBinds } from './fkeys.js';
+import { KeyMenu, relabel } from './fkeyui.js';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
@@ -71,6 +73,7 @@ try {
   delete old.view;
   const s = { ...old, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   if (QUALITY[s.quality]) quality = s.quality;
+  setBinds(s.binds);
   if (PLACES.includes(s.place)) place = s.place;
   if (Number.isInteger(s.dummy) && s.dummy >= 0 && s.dummy <= 6) dummy = s.dummy;
   for (const k of ['guideSafe', 'guideRaid']) if (typeof s[k] === 'boolean') guided[k] = s[k];
@@ -169,7 +172,7 @@ const medic = new Medic(); // 用醫療用品的動作（fmed.js）
 const fallen = new Fallen(); // 倒地、扶隊友的動作
 const hands = new Hands(); // 手上的動作：換彈、拉槍機、換槍、拿出來（fhold.js）
 const hurler = new Hurler(); // 丟東西的動作（fhurl.js）
-let bomb = null; // 正按著的投擲鍵 { code, kind }
+let bomb = null; // 正按著的投擲鍵 { act 哪個動作, kind }
 let callT = 2.5; // 商人下一次喊話還有幾秒
 let uiOpen = false; // 背包、商人、出發的面板開著：滑鼠放開來點
 let frames = 0;
@@ -180,8 +183,8 @@ const NONE = { jump: false, lamp: false, ping: null, fire: false, crouch: false,
 const once = { ...NONE };
 let knob = null; // 對著門按住 F：{ t 按了幾秒, at 哪一扇、開著還關著, open, kind, done }
 const knobKey = (t) => `${t.kind}${t.x},${t.y}${Boolean(t.open)}`;
-let buttons = 0;
-let mark = null; // 按著中鍵：{ at 按下去時準星指的地方, t 按了幾秒, dx, dy 滑鼠移了多少, open 選單開了 }
+const held = (id) => keys.has(codeOf(id)); // 這個動作的鍵（或滑鼠鍵）正按著
+let mark = null; // 按著標記鍵：{ at 按下去時準星指的地方, t 按了幾秒, dx, dy 滑鼠移了多少, open 選單開了 }
 let tried = false; // 在靶場開過槍了（新手指引）
 let free = false; // 沒辦法鎖滑鼠時的玩法
 let locking = false;
@@ -223,7 +226,7 @@ function goHome(note = '') {
   const p = w?.player;
   const from = w && (w.test || w.horde || w.school || p?.result?.extracted || (p && !p.dead && !p.result)) ? 'door' : 'bed';
   enter(createSafe(profile, randomSeed(), { tune, cls: dummy, from })); // 每次種子不一樣：改造詞條的結果才不會每次進來都一樣
-  const s = note || (online?.invite && !invited ? `朋友在等你：走到有綠色牌子的門按 F，選「組隊一起進去」（房號 ${online.invite}）` : greeting(profile, homeNote));
+  const s = note || (online?.invite && !invited ? K`朋友在等你：走到有綠色牌子的門按 F，選「組隊一起進去」（房號 ${online.invite}）` : greeting(profile, homeNote));
   invited = true;
   homeNote = '';
   if (s) hud.say(s, '', 5);
@@ -250,7 +253,7 @@ function goTest() {
   }
   if (!w?.test) testQuick = [...bar()];
   enter(createTest(num('seed', randomSeed()), { tune, cls: dummy, ...testGear() }));
-  hud.say('測試房間：按 P 打開面板。東西帶不出去，存檔不會變', '', 5);
+  hud.say(K('測試房間：按 P 打開面板。東西帶不出去，存檔不會變'), '', 5);
 }
 // 測試房間裡死了：在出生點重來，帶進來的裝備還在
 function testAgain() {
@@ -275,7 +278,7 @@ function goZombies() {
   }
   if (!w?.horde) testQuick = [...bar()];
   enter(createZombies(num('seed', randomSeed()), { tune }));
-  hud.say('殭屍從窗戶爬進來：站在窗邊按住 F 釘木板，打殭屍拿分數', '', 6);
+  hud.say(K('殭屍從窗戶爬進來：站在窗邊按住 F 釘木板，打殭屍拿分數'), '', 6);
 }
 function schoolBack() {
   schoolRetry(w);
@@ -297,7 +300,7 @@ function goOnline(c, { back }) {
     keep(true);
     testQuick = [...bar()];
     enter(c.world);
-    hud.say('一起撐下去：站在窗邊按住 F 釘木板，打殭屍拿分數。連線中遊戲不會暫停', '', 6);
+    hud.say(K('一起撐下去：站在窗邊按住 F 釘木板，打殭屍拿分數。連線中遊戲不會暫停'), '', 6);
     return;
   }
   syncProfile(w, profile);
@@ -466,7 +469,7 @@ resize();
 function save() {
   try {
     const { guide: _, ...steps } = guided;
-    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, place, dummy, ...steps }));
+    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, place, dummy, ...steps, binds: changed() }));
   } catch {
     // 存不了就算了
   }
@@ -499,6 +502,12 @@ for (const [k, [lo, hi, st, name]] of Object.entries(TUNE_INFO)) {
   row.append(label, input, out);
   $('tune').append(row);
 }
+const words = () => ['manual', 'noaid'].forEach((id) => relabel($(id))); // 網頁裡寫死的操作說明
+words();
+new KeyMenu($('binds'), () => {
+  save();
+  words();
+});
 $('reguide').addEventListener('click', () => {
   guide.reset();
   tune.guide = 1;
@@ -531,7 +540,6 @@ function menu(on, msg = '') {
   if (on) saveInfo();
   keys.clear();
   dropBomb();
-  buttons = 0;
   mark = null;
   acc = 0;
 }
@@ -566,8 +574,8 @@ async function relock() {
 // 背包打開：放開滑鼠；關掉：再鎖回來（瀏覽器不肯的話先不鎖，點一下畫面會再試）
 function mouseFor(ui) {
   uiOpen = ui;
+  mouseHeld(0);
   document.body.style.cursor = ui || !playing ? '' : 'none';
-  buttons = 0;
   edge = [0, 0];
   if (ui) return void document.exitPointerLock?.();
   if (AUTO || !playing || document.pointerLockElement === cv) return;
@@ -748,7 +756,7 @@ async function openOnline() {
       tune, place: () => place, storage: safeStorage(), gear: () => (syncProfile(w, profile), JSON.parse(JSON.stringify({ loadout: profile.loadout, upgrades: profile.upgrades }))),
       enter: goOnline, ended: offline, rooms: ROOMS, dropped: () => hud.say('連線斷了，確認房主還在不在…', 'bad', 12),
     });
-    if (online.invite) $('msg').textContent = `朋友邀請你一起玩（房號 ${online.invite}）。按「開始」，走到有綠色牌子的門按 F。`;
+    if (online.invite) $('msg').textContent = K`朋友邀請你一起玩（房號 ${online.invite}）。按「開始」，走到有綠色牌子的門按 F。`;
   } catch (err) {
     console.error('連線的功能載入不了', err);
   }
@@ -935,61 +943,81 @@ document.addEventListener('fullscreenchange', () => {
 
 addEventListener('keydown', (e) => {
   if (!playing || e.repeat) return;
+  const act = actionOf(e.code); // 這個鍵現在是哪個動作（fkeys.js，選單可以改）
   if (spect) {
     if (e.code === 'Escape') endWatch();
-    else if (e.code === 'KeyA' || e.code === 'ArrowLeft') online.c?.watch(-1);
-    else if (e.code === 'KeyD' || e.code === 'ArrowRight') online.c?.watch(1);
+    else if (act === 'left' || e.code === 'ArrowLeft') online.c?.watch(-1);
+    else if (act === 'right' || e.code === 'ArrowRight') online.c?.watch(1);
     return;
   }
   if (e.target.matches?.('input') && e.code !== 'Escape') return; // 正在打 IP、房號
   if (e.code === 'Escape' && inv.open) return inv.closeAll();
   if (panel()) {
     // 商人、工作檯、出發的面板開著：只收關掉的鍵
-    if (!['Escape', 'Tab', 'KeyF', 'KeyI'].includes(e.code) && !(e.code === 'KeyP' && shop.mode === 'test')) return;
+    if (!shuts(e.code, act)) return;
     e.preventDefault();
-    shop.close();
-    noDeploy();
-    return;
+    return closePanel();
   }
   if (free && e.code === 'Escape') return menu(true, pauseText());
-  if (/^(Key[A-Z]|Digit\d|Space|Tab|Shift|Arrow)/.test(e.code) && !e.ctrlKey) e.preventDefault();
+  if ((act || /^(Key[A-Z]|Digit\d|Space|Tab|Shift|Arrow)/.test(e.code)) && !e.ctrlKey) e.preventDefault();
   if (inv.open && (e.code === 'ControlLeft' || e.code === 'ShiftLeft')) return; // 背包裡：切一半、放進安全包
-  keys.add(e.code);
-  const c = e.code;
-  if (c === 'Tab' || c === 'KeyI') return inv.toggle();
-  if (c === 'KeyF') {
+  keys.add(same(e.code));
+  press(act ?? (e.code === 'KeyI' ? 'bag' : null)); // I 沒有別的用途的時候也是背包
+});
+const shuts = (code, act) => code === 'Escape' || act === 'bag' || act === 'use' || (code === 'KeyI' && !act) || (act === 'panel' && shop.mode === 'test');
+function closePanel() {
+  shop.close();
+  noDeploy();
+}
+const SLOT = { slot1: 0, slot2: 1, slot3: 2 };
+// 按下一個動作的鍵。一直按著才有用的（走路、跑、探頭、瞄準）在 command() 看
+function press(act) {
+  if (act === 'bag') return inv.toggle();
+  if (act === 'use') {
     if (inv.open && w.player.looting === null) return inv.closeAll();
     // 林場裡的裝彈台：直接開面板（和原版一樣，做的時候才送指令）
     const t = inv.open ? null : facingThing(w, w.player);
     if (t?.kind === 'reloader') return shop.show('reload', t);
     // 門：放開得快是直接打開，按住是慢慢開。衝刺的時候按了就開
-    if (easy(t) && !keys.has('ShiftLeft') && !keys.has('ShiftRight')) knob = { t: 0, at: knobKey(t), open: t.open, kind: t.kind, done: false };
+    if (easy(t) && !held('sprint')) knob = { t: 0, at: knobKey(t), open: t.open, kind: t.kind, done: false };
     else once.use = true;
   }
-  if (c === 'KeyP' && w.test && !w.player.dead) {
+  if (act === 'panel' && w.test && !w.player.dead) {
     inv.closeAll();
     return shop.show('test');
   }
-  if (c === 'Space') once.jump = true;
-  if (c === 'KeyL') once.lamp = true;
-  if (c === 'KeyY' && !inv.open) hands.look();
-  if (c === 'KeyO') (w.school ? lessons : guide).toggle();
-  if (c === 'KeyC') once.crouch = true;
-  if (c === 'KeyZ') once.prone = true;
-  if (c === 'KeyR') once.reload = true;
-  if (c === 'KeyT') once.ammo = true;
-  if (c === 'KeyH') once.heal = true;
-  if (c === 'KeyB' && w.horde) once.place = true; // 殭屍模式：放塔、收塔（沒有煙霧彈）
-  const boom = { KeyG: 'frag', KeyV: w.horde ? 'decoy' : 'flash', KeyX: 'molotov', KeyB: 'smoke' }[c];
+  if (act === 'fire' && !inv.open) once.fire = true;
+  if (act === 'ping' && !inv.open && !w.player.dead) mark = { at: pointAt(w, dirOf(yaw + w.player.kickYaw, pitch + w.player.kick)), t: 0, dx: 0, dy: 0, open: false };
+  if (act === 'jump') once.jump = true;
+  if (act === 'lamp') once.lamp = true;
+  if (act === 'look' && !inv.open) hands.look();
+  if (act === 'guide') (w.school ? lessons : guide).toggle();
+  if (act === 'crouch') once.crouch = true;
+  if (act === 'prone') once.prone = true;
+  if (act === 'reload') once.reload = true;
+  if (act === 'ammo') once.ammo = true;
+  if (act === 'heal') once.heal = true;
+  if (act === 'smoke' && w.horde) once.place = true; // 殭屍模式：放塔、收塔（沒有煙霧彈）
+  const boom = { frag: 'frag', flash: w.horde ? 'decoy' : 'flash', molotov: 'molotov', smoke: 'smoke' }[act];
   if (boom && !inv.open && !(w.horde && boom === 'smoke')) {
     once.throw = boom;
-    bomb = { code: c, kind: boom };
+    bomb = { act, kind: boom };
   }
-  const d = /^Digit([1-8])$/.exec(c);
-  if (d && Number(d[1]) <= 3) once.slot = Number(d[1]) - 1;
-  else if (d && d[1] === '4' && w.horde && w.player.weapons[2]) once.slot = 3; // 背上的第三把槍
-  else if (d) quickUse(Number(d[1]) - 4);
-});
+  if (act in SLOT) once.slot = SLOT[act];
+  else if (act === 'quick4' && w.horde && w.player.weapons[2]) once.slot = 3; // 背上的第三把槍
+  else if (/^quick/.test(act)) quickUse(Number(act.slice(5)) - 4);
+}
+// 放開
+function release(act) {
+  if (act === bomb?.act) bomb = null;
+  if (act === 'ping' && mark) {
+    if (!uiOpen) once.ping = { k: mark.open ? choiceOf(mark.dx, mark.dy) : 'spot', ...mark.at };
+    mark = null;
+  }
+  if (act !== 'use' || !knob) return;
+  if (knob.t < DOORS.tap && !knob.done) once.use = true;
+  knob = null;
+}
 // 快捷欄：用背包裡的那一種醫療用品（和原版一樣）
 function quickUse(k) {
   const id = bar()[k];
@@ -1000,16 +1028,12 @@ function quickUse(k) {
   inv.queue.push({ op: 'use', uid: it.uid });
 }
 addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-  if (e.code === bomb?.code) bomb = null;
-  if (e.code !== 'KeyF' || !knob) return;
-  if (knob.t < DOORS.tap && !knob.done) once.use = true;
-  knob = null;
+  keys.delete(same(e.code));
+  release(actionOf(e.code));
 });
 addEventListener('blur', () => {
   keys.clear();
   dropBomb();
-  buttons = 0;
   edge = [0, 0];
   knob = null;
 });
@@ -1037,21 +1061,30 @@ document.documentElement.addEventListener('mouseleave', (e) => {
   mouse.reset(1); // 離開畫面再回來，中間那一段不算
   if (free && playing && !uiOpen) edge = edgeOf(e.clientX, e.clientY, innerWidth, innerHeight, true); // 滑出去了：往那一邊繼續轉
 });
+// 滑鼠現在按著哪幾個鍵：瀏覽器每次都會講，漏掉一次放開也會自己對回來
+const BITS = [[1, 'Mouse0'], [2, 'Mouse2'], [4, 'Mouse1'], [8, 'Mouse3'], [16, 'Mouse4']];
+function mouseHeld(bits) {
+  for (const [bit, code] of BITS) bits & bit ? keys.add(code) : keys.delete(code);
+}
 addEventListener('mousedown', (e) => {
-  if (!playing || uiOpen) return;
-  buttons = e.buttons;
-  if (free && lockWhy !== '這個網頁不給鎖') relock();
-  if (e.button === 0) once.fire = true;
-  if (e.button === 1) {
-    e.preventDefault(); // 不要出現瀏覽器的自動捲動
-    if (!w.player.dead) mark = { at: pointAt(w, dirOf(yaw + w.player.kickYaw, pitch + w.player.kick)), t: 0, dx: 0, dy: 0, open: false };
+  if (!playing) return;
+  if (e.button > 0) e.preventDefault(); // 中鍵不要自動捲動，側鍵不要回到上一頁
+  const act = actionOf(`Mouse${e.button}`);
+  if (uiOpen) {
+    // 背包、面板開著：左右鍵是點東西的，其他的鍵可以拿來關掉
+    if (e.button === 0 || e.button === 2 || spect) return;
+    if (panel()) shuts('', act) && closePanel();
+    else if (inv.open && (act === 'bag' || act === 'use')) press(act);
+    return;
   }
+  mouseHeld(e.buttons);
+  if (free && lockWhy !== '這個網頁不給鎖') relock();
+  if (!spect) press(act);
 });
 addEventListener('mouseup', (e) => {
-  buttons = uiOpen ? 0 : e.buttons;
-  if (e.button !== 1 || !mark) return;
-  if (!uiOpen) once.ping = { k: mark.open ? choiceOf(mark.dx, mark.dy) : 'spot', ...mark.at };
-  mark = null;
+  if (playing && e.button > 2) e.preventDefault(); // 側鍵是在放開的時候回到上一頁
+  mouseHeld(uiOpen ? 0 : e.buttons);
+  release(actionOf(`Mouse${e.button}`));
 });
 addEventListener('wheel', (e) => {
   if (!playing || uiOpen || !e.deltaY) return;
@@ -1069,22 +1102,25 @@ function dropBomb() {
   if (w?.player.windup) once.stow = true;
 }
 
+// 方向鍵轉視角：拿去做別的動作的就不轉
+const turning = (code) => (keys.has(code) && !actionOf(code) ? 1 : 0);
+
 function command() {
   const c = emptyCmd();
-  c.fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-  c.side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-  c.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  c.aiming = (buttons & 2) !== 0;
-  c.fire = (buttons & 1) !== 0;
+  c.fwd = (held('fwd') ? 1 : 0) - (held('back') ? 1 : 0);
+  c.side = (held('right') ? 1 : 0) - (held('left') ? 1 : 0);
+  c.sprint = held('sprint');
+  c.aiming = held('aim') && !uiOpen;
+  c.fire = held('fire') && !uiOpen;
   c.firePressed = once.fire;
   c.jump = once.jump;
   c.lamp = once.lamp;
   c.ping = once.ping;
   c.crouch = once.crouch;
   c.prone = once.prone;
-  c.lean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+  c.lean = (held('leanR') ? 1 : 0) - (held('leanL') ? 1 : 0);
   c.use = once.use;
-  c.useHeld = keys.has('KeyF');
+  c.useHeld = held('use');
   c.ease = Boolean(knob && !knob.done && knob.t >= DOORS.tap);
   c.reload = once.reload;
   c.ammo = once.ammo;
@@ -1296,8 +1332,8 @@ function frame(now) {
       // 方向鍵也能轉；沒鎖滑鼠的時候看滑鼠在哪一邊
       const [ex, ey] = free ? edge : [0, 0];
       const zoom = nowFov() / tune.fov;
-      yaw += (ex + (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0)) * MOUSE.turn[0] * zoom * dt;
-      pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch - (ey + (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0)) * MOUSE.turn[1] * zoom * dt));
+      yaw += (ex + turning('ArrowRight') - turning('ArrowLeft')) * MOUSE.turn[0] * zoom * dt;
+      pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch - (ey + turning('ArrowDown') - turning('ArrowUp')) * MOUSE.turn[1] * zoom * dt));
     }
     while (acc >= DT) {
       acc -= DT;
@@ -1355,7 +1391,7 @@ function frame(now) {
   const step1 = on ? dt : 0;
   if (AUTO && !q.has('live')) hands.pose(item); // 截圖：不做拿出來的動作
   const { shown, down } = hands.swap(item, step1);
-  let raise = hands.raise(step1, inHurry(p, (buttons & 1) !== 0 || Boolean(p.windup)));
+  let raise = hands.raise(step1, inHurry(p, held('fire') || Boolean(p.windup)));
   if (hands.cut) sfx.unraise();
   if (raise?.start) sfx.raise(shown, raise);
   if (q.has('raise')) raise = { kind: raiseKind(shown), act: q.get('look') ?? raiseAct(shown), len: 1.5, a: num('raise', 0.5), b: num('check', 0), w: 1 };
@@ -1364,7 +1400,7 @@ function frame(now) {
   const cure = medic.step(p.dead || p.downed ? null : p.using, step1);
   if (AUTO && q.has('med')) Object.assign(cure, { stow: 1, heal: { id: q.get('med'), b: num('b', 0.5), k: num('k', 1) } });
   // 倒地、扶隊友：槍放下去，換成兩隻手。扶到一半要開槍、換彈就先把槍拿起來
-  const fell = fallen.step(p, on ? (Math.hypot(p.x - p.px, p.y - p.py) / DT) * dt : 0, step1, (buttons & 3) !== 0 || p.reloadT > 0 || p.fireCd > 0, Boolean(w.horde));
+  const fell = fallen.step(p, on ? (Math.hypot(p.x - p.px, p.y - p.py) / DT) * dt : 0, step1, (held('fire') || held('aim')) || p.reloadT > 0 || p.fireCd > 0, Boolean(w.horde));
   // 拿出來、檢視做到哪裡：下一步送給房主，隊友才看得到
   showing = raise && !cure.heal && !fell.stow ? { act: hands.draw?.from === 0 ? 'look' : 'draw', t: raise.b * raise.len, len: Math.max(0.1, raise.len), quick: Boolean(hands.draw?.hurry), empty: shown?.kind === 'gun' && !(shown.it.mag > 0) } : null;
   const fix = { reload: q.has('reload') ? num('reload', 0.5) : undefined, empty: q.has('empty'), press: q.has('press'), cycle: q.has('cycle') ? num('cycle', 0.5) : undefined };
@@ -1399,7 +1435,7 @@ function frame(now) {
   if (guide.context) lessons.off();
   else lessons.update(w, playing && !uiOpen && !p.dead && !p.result && !ended);
   tips.update(playing ? dt : 0, { w, p, yaw, fov, top: watch.top, red: watch.red.size }, guided.guide && !guide.hiddenByUser && !w.safehouse && !w.test && !w.school && !w.horde && playing && !ended && !uiOpen && !p.dead && !p.downed && !spect && !AUTO);
-  spot.update(playing ? dt : 0, { w, guide: w.school ? lessons : guide, view: eye, busy: (buttons & 3) !== 0 || spect || Boolean(tips.now), on: tune.spot > 0 }); // 有提示的時候先收掉，畫面不能暗
+  spot.update(playing ? dt : 0, { w, guide: w.school ? lessons : guide, view: eye, busy: (held('fire') || held('aim')) || spect || Boolean(tips.now), on: tune.spot > 0 }); // 有提示的時候先收掉，畫面不能暗
   $('shop').classList.toggle('want-aid', guided.guide && guide.wantAid);
   inv.update(w);
   if (shop.open) shop.update(w, profile);

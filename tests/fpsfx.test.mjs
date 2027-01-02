@@ -63,15 +63,14 @@ test('怪物的叫聲：每一種怪物都用自己那一組的錄音，盔甲�
   }
 });
 
-test('汽笛、引擎：火車用錄音，船笛還是原本的；引擎的錄音重複放，接縫的前後都留了一段', () => {
+test('汽笛、引擎：火車和船是兩種錄音；引擎的錄音重複放，接縫的前後都留了一段', () => {
   const { s, w, heard } = ear();
   s.me = w.player;
   s.horn(w);
   assert.match(heard.files[0][0], /^fx_horn_1$/);
   heard.files.length = 0;
-  s.tone = () => void heard.made++;
   s.horn({ ...w, mapDef: { id: 'city' } });
-  assert.ok(!heard.files.length && heard.made > 0);
+  assert.match(heard.files[0][0], /^fx_shiphorn_1$/);
   assert.ok(MOTOR.loop[0] >= 0.1 && MOTOR.loop[1] > 2 && MOTOR.rec.heli > MOTOR.rec.boat);
   for (const n of ['heli', 'boat']) assert.ok(soundFiles().includes(`fx_${n}_1`));
 });
@@ -96,6 +95,11 @@ test('試聽選的錄音：什麼事情放哪一種', () => {
   const a = ear();
   a.s.beast('zombie', 'alert', near, 60);
   assert.match(a.heard.files[0][0], /^fx_zfound_/);
+  // 丟東西：自己甩出去、別人甩出去、手榴彈落地（誘餌娃娃和汽油彈是別的聲音）
+  assert.deepEqual(play({ type: 'throw', me: true, kind: 'frag' }), ['toss']);
+  assert.deepEqual(play({ type: 'throw', id: 8, kind: 'frag', ...near }), ['toss']);
+  for (const kind of ['frag', 'flash', 'smoke']) assert.deepEqual(play({ type: 'land', kind, ...near }), ['bounce']);
+  assert.ok(!play({ type: 'land', kind: 'molotov', ...near }).includes('bounce'));
   // 爆炸：遠近是兩種錄音，近的還有掉下來的碎石
   assert.deepEqual(play({ type: 'explode', x: 10 + BOOM_FAR + 1, y: 10 }), ['boomfar']);
   assert.deepEqual(play({ type: 'explode', x: 10 + BOOM_FAR - 1, y: 10 }), ['boom']);

@@ -283,8 +283,9 @@ export const FX = {
   grabidle: [2, 0.95], grabalert: [2, 1.6], grabdeath: [1, 1.4], crawlidle: [2, 1.2], crawlalert: [2, 1.4], crawldeath: [1, 0.95],
   bloatidle: [2, 0.46], bloatalert: [2, 0.73], bloatdeath: [1, 0.66], spitidle: [2, 0.49], spitalert: [2, 0.93], spitdeath: [1, 0.62],
   screamidle: [2, 0.51], screamalert: [2, 0.55], screamdeath: [1, 0.85],
-  pin: [3, 0.3], light: [1, 0.3], // 準備丟東西：拔插銷、點打火機
-  horn: [1, 0.38], heli: [1, 1], boat: [1, 1], // 火車的汽笛；直升機、船的引擎（一直重複放，大小聲在 MOTOR）
+  tankidle: [2, 1.3], tankalert: [2, 1.4], tankdeath: [1, 1.6],
+  pin: [3, 0.25], light: [1, 0.3], toss: [3, 0.38], bounce: [3, 0.4], // 丟東西：拔插銷、點打火機、甩出去、落地
+  horn: [1, 0.38], shiphorn: [1, 0.55], heli: [1, 1], boat: [1, 1], // 火車、船的汽笛；直升機、船的引擎（一直重複放，大小聲在 MOTOR）
 };
 // 近戰武器用哪一組揮空（名字＋sw）、砍中（名字＋hit）；沒寫的都用小刀的 swing、stab
 export const BLADES = {
@@ -298,7 +299,7 @@ const call = (g) => ({ idle: `${g}idle`, alert: `${g}alert`, death: `${g}death` 
 const MOAN = { idle: 'moan', alert: 'zfound', death: 'zdead' };
 export const CALLS = {
   zombie: MOAN, armored: { ...MOAN, lp: 900 }, dog: { bark: 'bark', alert: 'growl', death: 'whine' },
-  bear: call('bear'), mistman: call('mist'), runner: call('runner'), jumper: call('jump'), grabber: call('grab'), crawler: call('crawl'), bloater: call('bloat'), spitter: call('spit'), screamer: call('scream'),
+  bear: call('bear'), mistman: call('mist'), runner: call('runner'), jumper: call('jump'), grabber: call('grab'), crawler: call('crawl'), bloater: call('bloat'), spitter: call('spit'), screamer: call('scream'), tank: call('tank'),
 };
 
 // 聽得到、看不到的聲音在畫面上的提示（顏色、幾秒和原版 src/render/effects.js 一樣）
@@ -380,6 +381,9 @@ export const GUNPLAY = {
   hip: 0.55, aim: 0.2, pellet: 0.6, bloom: 0.25, move: 0.6,
   speedMul: 4, // 子彈速度（原版一秒 45～120 格，第一人稱看起來太慢）
   rangeMul: 1.8, // 射程（原版的畫面看不到那麼遠）
+  sniperReach: 130, // 狙擊槍至少打得到這麼遠：和預設看得到的距離（TUNE.view）一樣，不然瞄到了子彈會半路不見
+  // 越稀有越準：腰射、瞄準的散佈再乘（原版沒有，使用者決定的）。敵人的準度不變
+  raritySpread: { common: 1, uncommon: 0.93, rare: 0.86, epic: 0.79, legendary: 0.72 },
   // 爆頭改成瞄準之後，稀有的槍原本「比較容易爆頭」沒有了：換成後座力比較小
   rarityKick: { common: 1, uncommon: 0.92, rare: 0.84, epic: 0.76, legendary: 0.68 },
   proneSpread: 0.67, // 趴著再乘（蹲著的倍率用原版的）

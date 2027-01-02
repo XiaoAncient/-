@@ -457,7 +457,7 @@ export function spreadOf(w, p) {
   const deg = (ammo?.pellets ?? def.pellets) > 1 ? (base + aim) * G.pellet : base * G.hip + aim * G.aim; // 霰彈：腰射、瞄準都照彈丸的散佈
   const mul = currentSpread({ ...p, bloom: 0, aimError: 0 }, { spread: 1, aimSpread: 1, type: def.type }, true, false); // 蹲下、手骨折、針劑
   const air = p.hop > 0 ? JUMP.spread * (1 - 0.5 * p.aim) : 0; // 跳起來打不準
-  return (deg * mul * (p.prone ? G.proneSpread : 1) + move + air) * (ammo?.spreadMul ?? 1) + p.bloom * G.bloom * (1 - 0.6 * p.aim);
+  return (deg * (G.raritySpread[def.rarity] ?? 1) * mul * (p.prone ? G.proneSpread : 1) + move + air) * (ammo?.spreadMul ?? 1) + p.bloom * G.bloom * (1 - 0.6 * p.aim);
 }
 
 // 投擲物往看的地方丟：平視、往上看是最遠，往下看就是看的那一塊地
@@ -488,6 +488,7 @@ export function walking(w, p, f) {
 }
 
 function stepPlayer(w, p, c) {
+  p.bloom0 = p.bloom; // 這一步開槍之前的
   p.was = { aim: p.aim, kick: p.kick, kickYaw: p.kickYaw, push: p.push };
   if (Number.isFinite(c.kick)) Object.assign(p, { kick: c.kick, kickYaw: c.kickYaw ?? 0 }); // 連線：後座力在他自己的畫面上算，這裡照他的槍口
   p.show = c.show ?? null;
@@ -877,7 +878,8 @@ function launch(w) {
     let yaw;
     let pitch;
     if (mine) {
-      const sigma = spreadOf(w, e) * 0.5 * RAD;
+      // 和原版一樣，這一發的後座力只影響下一發（原版開完槍已經把 bloom 加上去了，用開槍前的）
+      const sigma = spreadOf(w, { ...e, bloom: Math.min(e.bloom, e.bloom0 ?? 0) }) * 0.5 * RAD;
       pitch = e.pitch + e.kick;
       yaw = e.yaw + e.kickYaw + (gauss(w.fx) * sigma) / Math.max(0.2, Math.cos(pitch));
       pitch += gauss(w.fx) * sigma;
@@ -891,8 +893,9 @@ function launch(w) {
       yaw = e.angle + off * GUNPLAY.foeSide * w.tune.enemyAim;
       pitch = Math.atan2(at.z - from.z, flat) + gauss(w.fx) * sigma * w.tune.enemyAim;
     }
+    const reach = Math.max(b.left * GUNPLAY.rangeMul, mine && WEAPONS[b.weapon]?.type === 'sniper' ? GUNPLAY.sniperReach : 0);
     w.flying.push({
-      ...b, ...from, px: from.x, py: from.y, pz: from.z, d: dirOf(yaw, pitch), speed: b.speed * GUNPLAY.speedMul, left: b.left * GUNPLAY.rangeMul, range: b.left * GUNPLAY.rangeMul,
+      ...b, ...from, px: from.x, py: from.y, pz: from.z, d: dirOf(yaw, pitch), speed: b.speed * GUNPLAY.speedMul, left: reach, range: reach,
       gone: 0, by: b.shooter, mine, gun: b.weapon, fresh: true, deadeye: mine ? 1 + (weaponStats(e.gun).hsBonus || 0) * GUNPLAY.deadeye : 1, lag: mine ? e.lag ?? 0 : 0,
     });
     if (w.pve) w.out.push({ type: 'fly', by: b.shooter, gun: b.weapon, ...from, d: w.flying.at(-1).d, speed: w.flying.at(-1).speed, left: w.flying.at(-1).left, tier: b.tier, cal: b.cal, quiet: b.quiet }); // 連線：加入的人自己畫這顆子彈

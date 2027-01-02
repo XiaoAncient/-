@@ -143,9 +143,13 @@
 | `fx_bloatidle_*`、`fx_bloatalert_*`、`fx_bloatdeath_*` | 胖的（爆屍…）的叫聲 | Darsycho「Big scary troll sounds」；rubberduck「40 CC0 water / splash / slime SFX」 | 都是 CC0：https://opengameart.org/content/big-scary-troll-sounds 、https://opengameart.org/content/40-cc0-water-splash-slime-sfx |
 | `fx_spitidle_*`、`fx_spitalert_*`、`fx_spitdeath_*` | 吐酸屍的叫聲 | Darsycho「Monster Snarls」；rubberduck「40 CC0 water / splash / slime SFX」 | 都是 CC0：https://opengameart.org/content/monster-snarls 、https://opengameart.org/content/40-cc0-water-splash-slime-sfx |
 | `fx_screamidle_*`、`fx_screamalert_*`、`fx_screamdeath_*` | 尖叫者的叫聲 | Vinrax「Horror scream1」 | CC0（https://opengameart.org/content/horror-scream1） |
-| `fx_pin_*` | 拔手榴彈的插銷 | Kenney「50 RPG sound effects」的 metalClick；BMacZero「Metal Impact Sounds」 | 都是 CC0：https://opengameart.org/content/50-rpg-sound-effects 、https://opengameart.org/content/metal-impact-sounds |
+| `fx_tankidle_*`、`fx_tankalert_*`、`fx_tankdeath_*` | 重的（重屍、屠夫、巨屍）的叫聲 | Darsycho「Monster Snarls」「Big scary troll sounds」；A New Room「Evil creature」 | 都是 CC0：https://opengameart.org/content/monster-snarls 、https://opengameart.org/content/big-scary-troll-sounds 、https://opengameart.org/content/evil-creature |
+| `fx_pin_*` | 拔手榴彈的插銷 | The Free Firearm Sound Library（槍的機件聲，來源同上面的 `near_*`）；BMacZero「Metal Impact Sounds」 | 都是 CC0：https://opengameart.org/content/metal-impact-sounds |
+| `fx_toss_*` | 把東西甩出去 | yd「War on Water: SNDFX」；Kenney「50 RPG sound effects」的 cloth | 都是 CC0：https://opengameart.org/content/war-on-water-sndfx 、https://opengameart.org/content/50-rpg-sound-effects |
+| `fx_bounce_*` | 手榴彈、閃光彈、煙霧彈落地 | Kenney「50 RPG sound effects」的 footstep；BMacZero「Metal Impact Sounds」 | 都是 CC0：https://opengameart.org/content/50-rpg-sound-effects 、https://opengameart.org/content/metal-impact-sounds |
 | `fx_light_*` | 用打火機點汽油彈 | dawith「Zippo Click Sound」；點火和火苗的聲音是自己用程式做的 | CC0（https://opengameart.org/content/zippo-click-sound） |
 | `fx_horn_*` | 火車的汽笛 | bart「Steam whistle」 | CC0（https://opengameart.org/content/steam-whistle） |
+| `fx_shiphorn_*` | 船的汽笛 | tonejs-instruments 的長號、低音號取樣（降低音高、疊在一起、加上回音） | CC-BY 3.0（https://github.com/nbrosowsky/tonejs-instruments ，授權 https://creativecommons.org/licenses/by/3.0/ ） |
 | `fx_heli_*` | 直升機 | aquinn「Helicopter Sounds」 | CC0（https://opengameart.org/content/helicopter-sounds） |
 | `fx_boat_*` | 船的引擎 | yd「War on Water: SNDFX」 | CC0（https://opengameart.org/content/war-on-water-sndfx） |
 | `fx_head_*` | 爆頭 | qubodup「Impact」；rubberduck「100 CC0 metal and wood SFX」 | 都是 CC0：https://opengameart.org/content/impact 、https://opengameart.org/content/100-cc0-metal-and-wood-sfx |

@@ -91,7 +91,7 @@ test('遇到狀況的提示：沒子彈的時候照身上有的教，沒有槍�
     }
     return '';
   };
-  assert.match(near(), /左鍵/);
+  assert.match(near(), /\{fire\}/);
   const [slot] = [p.slot];
   p.slot = 2;
   assert.match(near(), new RegExp(`\\[${slot + 1}\\] 把槍拿出來`));
