@@ -1,56 +1,58 @@
-# 跑測試，再把 main 的第一人稱版放上測試網址 https://xiaoancient.github.io/-/
-# 開 Pull Request 只跑測試；進了 main 而且測試全過才會更新網址。給大家玩的正式網址是另一個專案（gay-party），這裡不會動到
-name: 測試和測試網址
+# 測試網址：main（測試全過的最新一版）在 https://xiaoancient.github.io/-/ ，每個開著的 Pull Request 在 …/-/pr編號/
+# 每次都整個重做（tools/testsite.mjs）：Pull Request 關掉或合併之後，它的網址就會不見
+# 給大家玩的正式網址是另一個專案（gay-party），這裡不會動到
+name: 測試網址
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_run:
+    workflows: [測試]
+    types: [completed]
+  # 用 _target：Pages 只讓 main 的工作放東西上去。做網頁的那個工作只能讀，而且只做這個專案自己的分支，不做別人 fork 的
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed]
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
+# 同時只放一次，新的取代舊的。Pull Request 的測試跑完也會叫醒這裡（什麼都不做），不能讓它把正在放的取消掉
+concurrency:
+  group: ${{ (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')) && 'pages' || github.run_id }}
+  cancel-in-progress: true
 jobs:
-  test:
-    name: 測試
+  build:
+    name: 做網頁
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')
+      || (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      SLOW: 'fps(coop|net|server)\.test'
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # 會量一步花多久的三個檔最後一個一個跑：和別的測試擠在一起會量不準
-      - name: 一般的測試
-        run: node --test $(ls tests/*.test.mjs | grep -vE "$SLOW")
-      - name: 計時的測試
-        run: node --test --test-concurrency=1 $(ls tests/*.test.mjs | grep -E "$SLOW")
-  site:
+      - run: node tools/testsite.mjs site
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+  deploy:
     name: 更新測試網址
-    needs: test
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
       pages: write
       id-token: write
-    concurrency:
-      group: pages
-      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - run: node tools/webdemo.mjs site --online --test=${GITHUB_SHA::7}
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
       - id: deployment
         uses: actions/deploy-pages@v5

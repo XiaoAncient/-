@@ -65,13 +65,15 @@
 
 - **協作者一律開自己的分支**，從最新的 `main` 開始，做完開 Pull Request 給主人看，不要直接推 `main`，也不要推別人的分支。Pull Request 由主人合併。
 - 開工前先看有沒有開著的 Pull Request 在改同一個地方，有的話先問使用者。
-- 推之前：`npm test` 全過（電腦很忙的時候，計時的 `fpscoop`、`fpsnet`、`fpsserver` 可能說「一步幾毫秒」太慢，單獨重跑會過就沒關係），而且自己玩過改到的地方。在電腦上雙擊 `第一人稱.bat`；在雲端用 `node tools/onefile.mjs` 做成單一檔案傳給使用者試。
+- 推之前：`npm test` 全過（電腦很忙的時候，計時的 `fpscoop`、`fpsnet`、`fpsserver` 可能說「一步幾毫秒」太慢，單獨重跑會過就沒關係），而且自己玩過改到的地方。在電腦上雙擊 `第一人稱.bat`；在雲端用 `node tools/webdemo.mjs <資料夾>` 打包，更新成同一個 Claude 網頁給使用者試（不能做網頁才用 `node tools/onefile.mjs` 做成單一檔案）；要試連線就先開草稿的 Pull Request，用它的測試網址。
 - Pull Request 寫清楚：改了什麼、怎麼試、哪裡還沒確認。
-- 網址有兩個：
+- 開了 Pull Request 就把它的測試網址（下表）給使用者，請使用者在合併之前玩過。
+- 網址：
 
 | 網址 | 內容 | 怎麼更新 |
 | --- | --- | --- |
 | `https://xiaoancient.github.io/-/` | 測試用，存檔、房號和正式的分開 | 進了 `main`、測試全過就自動更新（`.github/workflows/test-site.yml`） |
+| `https://xiaoancient.github.io/-/pr編號/` | 還沒合併的 Pull Request，一個一個分開，可以連線 | 推到 Pull Request 的分支，等幾分鐘就好；合併或關掉之後會不見 |
 | `https://xiaoancient.github.io/gay-party/` | 給大家玩的正式版 | 只由主人這邊更新：用最新的 `main` 做，`node tools/webdemo.mjs <資料夾> --online`，放進 `gay-party` 專案的 `site/` |
 
 ## git
