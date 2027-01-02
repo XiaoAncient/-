@@ -153,8 +153,8 @@ const one = (id, chance) => ({ id, chance, n: [1, 1] });
 export const FIND_LOOT = {
   crate: [one('loot_phone', 0.015)],
   stash: [one('loot_phone', 0.04)],
-  cabinet: [one('pistol_45', 0.01), one('loot_phone', 0.06), one('loot_laptop', 0.025), one('loot_jewelry', 0.01), one('loot_luxwatch', 0.005)],
-  gunbox: [one('pistol_45', 0.05), one('shotgun_police', 0.04), one('smg_rapid', 0.025), one('rifle_marksman', 0.03), one('launcher_40', 0.015), { id: 'ammo_40mm', chance: 0.08, n: [1, 3] }],
+  cabinet: [one('pistol_45', 0.01), one('loot_phone', 0.06), one('loot_laptop', 0.025), one('loot_jewelry', 0.01), one('loot_luxwatch', 0.005), one('melee_hunting', 0.012)],
+  gunbox: [one('pistol_45', 0.05), one('shotgun_police', 0.04), one('smg_rapid', 0.025), one('rifle_marksman', 0.03), one('launcher_40', 0.015), { id: 'ammo_40mm', chance: 0.08, n: [1, 3] }, one('melee_hunting', 0.06)],
   safe: [
     one('shotgun_police', 0.02), one('smg_rapid', 0.02), one('rifle_marksman', 0.03), one('rifle_mil', 0.015), one('launcher_40', 0.02), { id: 'ammo_40mm', chance: 0.05, n: [1, 3] },
     one('loot_laptop', 0.1), one('loot_jewelry', 0.1), one('loot_luxwatch', 0.1), one('loot_art', 0.03),
@@ -166,18 +166,18 @@ export const FIND_SITE = {
   magazine: LAUNCHER_SITE, // 火藥庫（礦場）
   radar: { cabinet: [one('loot_laptop', 0.35)] },
   sanatorium: { cabinet: [one('loot_laptop', 0.2)], safe: [one('loot_art', 0.25)] }, // 療養院（院長室的保險箱）
-  shrine: { safe: [one('loot_jewelry', 0.2), one('loot_art', 0.15)] }, // 霧神祠
+  shrine: { safe: [one('loot_jewelry', 0.2), one('loot_art', 0.15), one('melee_katana', 0.15)] }, // 霧神祠（武士刀：每張地圖只有一種地方有）
   visitor: { cabinet: [one('loot_phone', 0.2), one('loot_laptop', 0.15)] },
   school: { cabinet: [one('loot_laptop', 0.2)] },
   house: { cabinet: [one('loot_jewelry', 0.08)] },
   cabin: { cabinet: [one('loot_jewelry', 0.08)] },
-  plant: { cabinet: [one('loot_laptop', 0.3)], safe: [one('loot_art', 0.25)] }, // 選礦廠（工頭的辦公室）
+  plant: { cabinet: [one('loot_laptop', 0.3)], safe: [one('loot_art', 0.25), one('melee_katana', 0.15)] }, // 選礦廠（工頭的辦公室）
   dorm: { cabinet: [one('loot_phone', 0.1)] },
   railoffice: { cabinet: [one('loot_laptop', 0.3)] },
   damhouse: { cabinet: [one('loot_laptop', 0.3)] },
   // 市區
   gunshop: { gunbox: [one('pistol_45', 0.12), one('shotgun_police', 0.06), one('rifle_marksman', 0.04), one('smg_rapid', 0.03), { id: 'ammo_40mm', chance: 0.06, n: [1, 3] }] }, // 槍械店
-  jewelry: { safe: [one('loot_jewelry', 0.25), one('loot_luxwatch', 0.15), one('loot_art', 0.02)], cabinet: [one('loot_luxwatch', 0.05), one('loot_jewelry', 0.05)] }, // 銀樓
+  jewelry: { safe: [one('loot_jewelry', 0.25), one('loot_luxwatch', 0.15), one('loot_art', 0.02), one('melee_katana', 0.15)], cabinet: [one('loot_luxwatch', 0.05), one('loot_jewelry', 0.05)] }, // 銀樓
   bank: { safe: [one('loot_luxwatch', 0.1), one('loot_jewelry', 0.1), one('loot_art', 0.02)], cabinet: [one('loot_laptop', 0.1)] }, // 銀行（金庫）
   office: { cabinet: [one('loot_laptop', 0.15), one('loot_phone', 0.1)], safe: [one('loot_laptop', 0.15)] }, // 辦公室
   store: { cabinet: [one('loot_phone', 0.08)] }, // 便利商店

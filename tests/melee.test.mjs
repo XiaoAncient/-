@@ -55,9 +55,9 @@ test('開局就帶著最爛的近戰武器（生鏽小刀）', () => {
   assert.equal(ITEMS.melee_knife.rarity, 'common');
 });
 
-test('五種近戰武器（0.59 加了下水道的巨型管鉗）：最爛的 3 下砍死一個人，沒有一把要超過 3 下', () => {
+test('七種近戰武器（0.59 加了下水道的巨型管鉗，1.49.1 加了獵刀、武士刀）：最爛的 3 下砍死一個人，沒有一把要超過 3 下', () => {
   const raid = Object.entries(MELEE).filter(([, d]) => !d.train); // 0.89 火車模式才有的近戰武器另外算（打殭屍，tests/train089）
-  assert.equal(raid.length, 5);
+  assert.equal(raid.length, 7);
   assert.equal(Math.ceil(100 / MELEE.melee_knife.damage), 3);
   for (const [id, d] of raid) assert.ok(Math.ceil(100 / d.damage) <= 3, `${id} 要 ${Math.ceil(100 / d.damage)} 下`);
 });

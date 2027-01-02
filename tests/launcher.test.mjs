@@ -214,7 +214,7 @@ test('連線：榴彈送得到（代碼 4）、牆後面飛的不送；啞彈的
 });
 
 test('0.25 的新東西：另外擲（同一個種子一樣），原本箱子、敵人身上的東西完全不變；保險箱只有稀有以上', () => {
-  const NEW = new Set(['pistol_45', 'shotgun_police', 'smg_rapid', 'rifle_marksman', 'rifle_mil', 'launcher_40', 'ammo_40mm', 'loot_phone', 'loot_laptop', 'loot_luxwatch', 'loot_jewelry', 'loot_art']);
+  const NEW = new Set(['pistol_45', 'shotgun_police', 'smg_rapid', 'rifle_marksman', 'rifle_mil', 'launcher_40', 'ammo_40mm', 'loot_phone', 'loot_laptop', 'loot_luxwatch', 'loot_jewelry', 'loot_art', 'melee_hunting', 'melee_katana']); // 1.49.1 獵刀、武士刀用同一組亂數擲
   for (const id of NEW) assert.ok(ITEMS[id].noPool, `${id} 要是 noPool`);
   // 0.39 做醫療品的素材、0.48 的針劑是之後才擲的（編號接在後面，會跟著前面的變）：不比
   const LATER = new Set(['loot_cloth', 'loot_alcohol', 'loot_herb', 'loot_chem', 'med_regen', 'med_morphine', 'med_adrenaline', 'med_guard', 'med_focus', 'med_undying', 'ammo_9mm_lg', 'ammo_45_lg', 'ammo_12g_lg', 'ammo_556_lg', 'ammo_762_lg', 'ammo_bolt_lg', 'ammo_308_hap', 'bag_gold', 'att_headlamp', 'att_nvg']); // 0.60 金色的東西也是之後才擲

@@ -143,7 +143,7 @@ ITEMS['ammo_bolt_lg'] = (bolts(lambda: steel(0.62, 0.18), lambda: GOLD(0.25), la
 
 # ---------- 遊戲裡的模型 ----------
 for id_, cam in {
-    'melee_knife': dict(az=88, el=6, roll=42), 'melee_machete': dict(az=88, el=6, roll=42), 'melee_axe': dict(az=88, el=8, roll=42), 'melee_wrench': dict(az=88, el=8, roll=42), 'melee_ritual': dict(az=88, el=6, roll=42),
+    'melee_knife': dict(az=88, el=6, roll=42), 'melee_machete': dict(az=88, el=6, roll=42), 'melee_hunting': dict(az=88, el=6, roll=42), 'melee_katana': dict(az=88, el=6, roll=42), 'melee_axe': dict(az=88, el=8, roll=42), 'melee_wrench': dict(az=88, el=8, roll=42), 'melee_ritual': dict(az=88, el=6, roll=42),
     'melee_butterfly': dict(az=88, el=6, roll=42), 'melee_karambit': dict(az=88, el=6, roll=20), 'melee_m9': dict(az=88, el=6, roll=42), 'melee_skeleton': dict(az=88, el=6, roll=42), 'melee_flip': dict(az=88, el=6, roll=42),
     'melee_kukri': dict(az=88, el=6, roll=42), 'melee_bowie': dict(az=88, el=6, roll=42), 'melee_shadow': dict(az=88, el=6), 'melee_butter': dict(az=88, el=6, roll=42), 'melee_cutter': dict(az=88, el=6, roll=42), 'melee_fruit': dict(az=88, el=6, roll=42),
     'throw_frag': dict(az=60, el=12), 'throw_smoke': dict(az=60, el=14), 'throw_flash': dict(az=60, el=14), 'throw_molotov': dict(az=40, el=10),
