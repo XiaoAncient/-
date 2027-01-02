@@ -1203,8 +1203,9 @@ function startRound(world, r) {
   zm.blastMul = blastMul(r);
   const forced = !zm.otForce && SPECIALS[zm.spForce] && bossRound(r) !== 'final' ? zm.spForce : null; // 測試開關：下一回合一定是這種特殊回合（這一回合沒有 Boss；最終 Boss 不換）
   zm.spForce = null;
-  const boss = forced ? null : bossRound(r);
-  const ot = forced ? false : otRoll(world, r, boss); // 加班回合（彩蛋）：AI wang 和他叫的同事，一般殭屍也照常出（場上最多 20 隻）
+  const only = zm.only; // 第一人稱的殭屍模式還沒做好的先不出現（demo/fps/fzombie.js）；原版不會設，什麼都不變
+  const boss = forced || only?.boss === false ? null : bossRound(r);
+  const ot = forced || only?.ot === false ? false : otRoll(world, r, boss); // 加班回合（彩蛋）：AI wang 和他叫的同事，一般殭屍也照常出（場上最多 20 隻）
   if ((boss || ot) && zm.dogRound === r) zm.dogRound = r + 1; // 特殊回合不和 Boss 回合、加班回合撞在一起
   const sp = ot ? null : forced ?? (r === zm.dogRound ? pickSpecial(world, r) : null);
   zm.sp = sp;
@@ -1233,7 +1234,7 @@ function startRound(world, r) {
 function pickSpecial(world, r) {
   const zm = world.zm;
   if (zm.spCount === 0) return 'dogs';
-  const pool = SPECIAL_KINDS.filter((k) => r >= SPECIALS[k].from && k !== zm.spLast && (!SPECIALS[k].power || zm.power));
+  const pool = SPECIAL_KINDS.filter((k) => (!zm.only?.specials || zm.only.specials.includes(k)) && r >= SPECIALS[k].from && k !== zm.spLast && (!SPECIALS[k].power || zm.power));
   return pool.length ? pool[zm.rng.int(0, pool.length - 1)] : 'dogs';
 }
 
@@ -1525,7 +1526,8 @@ function spawnOne(world) {
     w = open[i];
     break;
   }
-  const type = S?.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 特殊回合：全部是同一種
+  let type = S?.type ?? pickType(zm.rng, zm.round, world.players.filter((p) => !p.result).length >= 2); // 特殊回合：全部是同一種
+  if (zm.only?.types && !zm.only.types.includes(type)) type = 'zombie';
   const side = zm.rng.range(-1.2, 1.2);
   let sx = w.sx + (w.dy ? side : 0);
   let sy = w.sy + (w.dx ? side : 0);

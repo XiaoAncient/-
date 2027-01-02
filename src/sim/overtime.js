@@ -391,7 +391,7 @@ function cast(world, e, k, t) {
     }
   } else if (k === 'harmony') {
     // 公司和諧是不好的：合作時隊友的子彈互相打得到；單人：同事們一起撲過來
-    if (world.coop && live.length >= 2) {
+    if (world.coop && !world.pve && live.length >= 2) { // pve：第一人稱版，隊友打不到彼此（demo/fps/fhost.js）
       ot.ff = OT.harmony.dur;
       ff = true;
     } else {

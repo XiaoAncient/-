@@ -10,6 +10,8 @@
     "items": "node tools/itemlist.mjs && node tools/changelog.mjs",
     "server": "node tools/server.mjs",
     "pack": "node tools/pack.mjs",
+    "fpspack": "node tools/fpspack.mjs",
+    "fpsserver": "node tools/fpsserver.mjs",
     "faces": "node tools/faces.mjs"
   }
 }

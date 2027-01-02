@@ -39,12 +39,13 @@ export function lanAddresses() {
 
 // rooms：伺服器（0.52）：一次開三張地圖和殭屍模式（src/net/server.js）。開房、伺服器.bat 都是這個
 // 沒有 rooms（測試用）：只開一張地圖。map：哪一張（'forest'、'mine'、'city'，或 'rotate' 每一局換一張）；lobby：有大廳
-export function startLanHost({ port = NET_PORT, bind = '0.0.0.0', seed, code, name, map, mode, hostKey, lobby = true, rooms = false } = {}) {
+// make：自己給遊戲的部分（第一人稱的伺服器用，tools/fpsserver.mjs），連線的安全規則一樣
+export function startLanHost({ port = NET_PORT, bind = '0.0.0.0', seed, code, name, map, mode, hostKey, lobby = true, rooms = false, make = null } = {}) {
   const roomCode = code ?? String(crypto.randomInt(100000, 1000000));
   const s = seed ?? crypto.randomInt(1, 2 ** 31);
   const maxConns = rooms ? SERVER_CONNECTIONS : MAX_CONNECTIONS;
   const maxSockets = rooms ? SERVER_SOCKETS : MAX_SOCKETS;
-  const game = rooms ? new GameServer({ seed: s, code: roomCode, name, hostKey }) : new GameHost({ seed: s, code: roomCode, name, map, mode, lobby, hostKey });
+  const game = make ? make({ seed: s, code: roomCode, name, hostKey }) : rooms ? new GameServer({ seed: s, code: roomCode, name, hostKey }) : new GameHost({ seed: s, code: roomCode, name, map, mode, lobby, hostKey });
   const sockets = new Set();
   let conns = 0;
   const perIp = new Map(); // IP → 目前幾條遊戲連線

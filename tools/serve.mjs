@@ -12,6 +12,8 @@ import { readSave, writeSave, backupSave, saveDir, MAX_SAVE_BYTES } from './save
 import { NET_PORT } from '../src/net/protocol.js';
 import { GAME_VERSION } from '../src/config.js';
 
+const FPS_PORT = 8789; // 第一人稱版的連線（demo/fps/fdata.js 的 NET.port，tests/fpsserver.test.mjs 會檢查一樣）
+
 const ROOT = await fs.realpath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT) || 8787;
@@ -28,6 +30,8 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
@@ -44,7 +48,7 @@ const CSP = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "font-src 'self'",
-  `connect-src 'self' ws://*:${NET_PORT}`, // 區網連線：只能連到別人電腦上的遊戲連接埠
+  `connect-src 'self' ws://*:${NET_PORT} ws://*:${FPS_PORT}`, // 區網連線：只能連到別人電腦上的遊戲連接埠（FPS_PORT：第一人稱版的）
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -61,8 +65,9 @@ function send(res, status, body = '') {
 const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
 
-// 開房：同一時間只有一個房間
+// 開房：同一時間只有一個房間（第一人稱版的另外算）
 let lan = null;
+let fps = null;
 
 function json(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -103,12 +108,33 @@ async function api(req, res, urlPath, body) {
     }
     return json(res, 200, info());
   }
+  // 第一人稱版（demo/fps.html）：開伺服器、結束
+  if (urlPath === '/api/fps/host' && post && !fps) {
+    try {
+      const { startFpsHost } = await import('./fpsserver.mjs');
+      fps = await startFpsHost({ bind: process.env.LAN_BIND || '0.0.0.0', port: FPS_PORT, name: '我的伺服器', hostKey: crypto.randomBytes(16).toString('hex') }).ready;
+      const mine = fps;
+      fps.onStop = () => {
+        if (fps === mine) fps = null;
+      };
+      console.log(`第一人稱版已開伺服器：房號 ${fps.code}，區網 IP ${fps.ips.join('、') || '（找不到）'}，連接埠 ${fps.port}`);
+    } catch (err) {
+      fps = null;
+      return json(res, 500, { error: err.code === 'EADDRINUSE' ? `連接埠 ${FPS_PORT} 被佔用了` : '開不起來' });
+    }
+  }
+  if (urlPath === '/api/fps/host/stop' && post) fps?.stop();
+  if (urlPath === '/api/fps/host' || (urlPath === '/api/fps/host/stop' && post)) return json(res, 200, fps ? { running: true, code: fps.code, port: fps.port, ips: fps.ips, locked: fps.locked, hostKey: fps.game.hostKey } : { running: false });
   // 存檔：讀、寫、備份（存在「文件霧嵐林場存檔」）
+  // 第一人稱版的放在另一個資料夾，有三格：/api/fps/save、/api/fps/save/2、/api/fps/save/3
+  const slot = /^\/api\/fps\/save\/([23])(?=\/|$)/.exec(urlPath)?.[1];
+  const forFps = urlPath.startsWith('/api/fps/') && Number(slot ?? 1);
+  if (forFps) urlPath = `/api/${urlPath.slice(9).replace(/^save\/[23]/, 'save')}`;
   if (urlPath === '/api/save' && !post) {
     try {
-      return json(res, 200, { save: await readSave(), dir: saveDir() });
+      return json(res, 200, { save: await readSave(forFps), dir: saveDir(forFps) });
     } catch {
-      return json(res, 500, { error: '讀不到存檔', dir: saveDir() });
+      return json(res, 500, { error: '讀不到存檔', dir: saveDir(forFps) });
     }
   }
   if (urlPath === '/api/save' && post) {
@@ -120,13 +146,13 @@ async function api(req, res, urlPath, body) {
     }
     if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !obj.save || typeof obj.save !== 'object') return json(res, 400, { error: 'format' });
     try {
-      await writeSave(obj.save);
+      await writeSave(obj.save, forFps);
     } catch {
       return json(res, 500, { error: '存檔失敗' });
     }
     return json(res, 200, { ok: true });
   }
-  if (urlPath === '/api/save/backup' && post) return json(res, 200, { ok: await backupSave().catch(() => false) });
+  if (urlPath === '/api/save/backup' && post) return json(res, 200, { ok: await backupSave(forFps).catch(() => false) });
   if (urlPath === '/api/host/stop' && post) {
     if (lan) {
       lan.stop();
@@ -144,6 +170,7 @@ function shutdown() {
   if (closing) return;
   closing = true;
   if (lan) lan.stop();
+  if (fps) fps.stop();
   setTimeout(() => process.exit(0), 400);
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, shutdown);
@@ -158,7 +185,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (urlPath.startsWith('/api/')) {
     // 請求內容：存檔最多 1 MB，其他最多 1 KB，超過就斷線
-    const limit = urlPath === '/api/save' ? MAX_SAVE_BYTES + 1024 : 1024;
+    const limit = urlPath === '/api/save' || /^\/api\/fps\/save(\/[23])?$/.test(urlPath) ? MAX_SAVE_BYTES + 1024 : 1024;
     const chunks = [];
     let size = 0;
     let tooBig = false;

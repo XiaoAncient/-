@@ -16,6 +16,7 @@ const zip = path.join(ROOT, 'dist', `${name}.zip`);
 // 要放進去的東西（測試、開發工具不用）
 const FILES = ['index.html', 'style.css', 'README.md', 'package.json', 'start.bat', '伺服器.bat', 'docs/items.md', 'docs/map-overview.png', 'docs/map-overview-mine.png'];
 const DIRS = ['src', 'assets'];
+const PROTO = [path.join('assets', 'fps'), path.join('assets', 'fps-audio')];
 const TOOLS = ['serve.mjs', 'lanhost.mjs', 'ws.mjs', 'saves.mjs', 'server.mjs'];
 
 fs.rmSync(out, { recursive: true, force: true });
@@ -26,7 +27,7 @@ const copy = (rel) => {
   if (!fs.existsSync(from)) return;
   const to = path.join(out, rel);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.cpSync(from, to, { recursive: true });
+  fs.cpSync(from, to, { recursive: true, filter: (f) => !PROTO.includes(path.relative(ROOT, f)) }); // assets/fps、assets/fps-audio 是第一人稱原型用的，不打包
 };
 FILES.forEach(copy);
 DIRS.forEach(copy);
