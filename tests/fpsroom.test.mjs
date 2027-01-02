@@ -252,6 +252,13 @@ test('帶連線的網頁版：檔案都有、沒有同事的原始照片；Claud
   assert.ok(fs.existsSync(path.join(dir, 'on/demo/fps/net.css')));
   assert.match(fs.readFileSync(path.join(dir, 'on/index.html'), 'utf8'), /<html [^>]*data-online="1"/);
   for (const f of list) assert.doesNotMatch(f, /Boss photo/, f);
+  // 測試網址：寫著哪一版，房號和正式的不一樣
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'on/index.html'), 'utf8'), /data-test/);
+  await buildOnline(path.join(dir, 'test'), 'abc1234');
+  assert.match(fs.readFileSync(path.join(dir, 'test/index.html'), 'utf8'), /<html [^>]*data-online="1" data-test="abc1234">/);
+  const prefix = (d) => /prefix: '([^']+)'/.exec(fs.readFileSync(path.join(dir, d, 'demo/fps/fdata.js'), 'utf8'))[1];
+  assert.notEqual(prefix('test'), prefix('on'));
+  await assert.rejects(buildOnline(path.join(dir, 'bad'), '"><script>'));
   const plain = await build(path.join(dir, 'off'));
   assert.ok(!plain.some((f) => /fnet|frtc|froom|fworker|fhost/.test(f)));
   assert.doesNotMatch(fs.readFileSync(path.join(dir, 'off/index.html'), 'utf8'), /data-online/);

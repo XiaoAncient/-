@@ -40,6 +40,7 @@ import { Shop, chartOf } from './fshop.js';
 import { Slots, fileUse } from './fsave.js';
 import { SlotCards } from './fslots.js';
 import { ours, takeKeys } from './fctrl.js';
+import { openStore, testOf } from './fstore.js';
 import { MaidChat } from './fmaidui.js';
 import { LESSONS, SchoolGuide, graduate, needSchool, skipSchool } from './fschool.js';
 import { depart, gearText, greeting, importSave, insuredOn, intelText, keepSecure, load, passOk, randomSeed, resume, settle, settleLate, undepart } from './fcamp.js';
@@ -62,6 +63,8 @@ const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : d);
 const AUTO = q.has('auto');
 const KEY = 'fpsDemo2'; // 自己的設定，和遊戲的存檔分開
+const disk = openStore(); // 瀏覽器不給用的時候是 null
+if (testOf()) $('testver').textContent = `測試版 ${testOf()}，存檔和正式版分開`;
 const HOME_SHOT = AUTO && q.has('home');
 
 const tune = { ...TUNE };
@@ -71,9 +74,9 @@ let dummy = 0; // 靶場的假人穿幾級防彈衣
 let place = PLACES[0]; // 要去哪一張地圖
 let quickbar = cleanQuickbar(null); // 快捷欄 4～8
 try {
-  const old = JSON.parse(localStorage.getItem('fpsDemo1') || '{}'); // 美術改版以前的設定：看多遠不沿用（那時候霧很近）
+  const old = JSON.parse(disk.getItem('fpsDemo1') || '{}'); // 美術改版以前的設定：看多遠不沿用（那時候霧很近）
   delete old.view;
-  const s = { ...old, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+  const s = { ...old, ...JSON.parse(disk.getItem(KEY) || '{}') };
   if (QUALITY[s.quality]) quality = s.quality;
   setBinds(s.binds);
   if (PLACES.includes(s.place)) place = s.place;
@@ -147,7 +150,7 @@ async function ownApi(path, body) {
 }
 // 同樣的網址但不是遊戲的伺服器（只是放檔案的）：沒有這些功能
 const served = OWN && !AUTO && (await fetch('/api/fps/save').then((r) => r.status !== 404 && r.status !== 501, () => true));
-const slots = new Slots({ storage: safeStorage(), use: served ? fileUse(ownApi) : window.claude?.use ? (n) => window.claude.use(n) : null });
+const slots = new Slots({ storage: disk, use: served ? fileUse(ownApi) : window.claude?.use ? (n) => window.claude.use(n) : null });
 let store = slots.store; // 現在用的那一格
 // 放在網路上的網頁版（webdemo.mjs --online）：沒有伺服器，其中一個人的瀏覽器當房主（froom.js）。broker：自己電腦上測試用
 const ROOMS = !served && !AUTO && !window.claude && document.documentElement.dataset.online === '1'
@@ -196,14 +199,6 @@ let ended = false; // 這一局結束了（撤離、死掉、失蹤）
 let lockWhy = ''; // 為什麼鎖不住
 const mouse = new MouseFilter();
 let edge = [0, 0]; // 沒鎖滑鼠：滑鼠在畫面哪一邊的邊緣（或已經滑出去了）
-
-function safeStorage() {
-  try {
-    return window.localStorage;
-  } catch {
-    return null; // 瀏覽器不給用
-  }
-}
 
 // 手上的東西：槍、近戰、空手（null）
 const itemOf = (p) => {
@@ -475,7 +470,7 @@ resize();
 function save() {
   try {
     const { guide: _, ...steps } = guided;
-    localStorage.setItem(KEY, JSON.stringify({ ...tune, quality, place, dummy, ...steps, binds: changed() }));
+    disk.setItem(KEY, JSON.stringify({ ...tune, quality, place, dummy, ...steps, binds: changed() }));
   } catch {
     // 存不了就算了
   }
@@ -762,7 +757,7 @@ async function openOnline() {
     $('netkeys').hidden = false;
     $('roominfo').hidden = !ROOMS;
     online = net.setup($('netbox'), {
-      tune, place: () => place, storage: safeStorage(), gear: () => (syncProfile(w, profile), JSON.parse(JSON.stringify({ loadout: profile.loadout, upgrades: profile.upgrades }))),
+      tune, place: () => place, storage: disk, gear: () => (syncProfile(w, profile), JSON.parse(JSON.stringify({ loadout: profile.loadout, upgrades: profile.upgrades }))),
       enter: goOnline, ended: offline, rooms: ROOMS, dropped: () => hud.say('連線斷了，確認房主還在不在…', 'bad', 12),
     });
     if (online.invite) $('msg').textContent = K`朋友邀請你一起玩（房號 ${online.invite}）。按「開始」，走到有綠色牌子的門按 F。`;
