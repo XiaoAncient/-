@@ -1,6 +1,7 @@
 // 把第一人稱原型（demo/fps.html）整理成一個可以直接放上網頁的資料夾：不用伺服器的 API，路徑全部是相對的
 // 用法：node tools/webdemo.mjs [資料夾] [--online]（預設 dist/web-fps）
 // --online：帶連線（其中一個人的瀏覽器當房主），放在自己的網址用的（GitHub Pages）。Claude 上的網頁不能連到外面，不帶
+// --online --test=版本：測試網址用的，存檔、房號和正式的分開（.github/workflows/test-site.yml）
 // 只帶搜打撤和殭屍模式用得到的：其他模式（火車、搶劫）的程式換成空的。加班回合（彩蛋）的同事都同意放上網；原始照片（Boss photo）不會帶
 import fs from 'node:fs';
 import path from 'node:path';
@@ -116,21 +117,28 @@ export async function build(out, more) {
   return [...files.keys(), ...copy];
 }
 
-// 帶連線的網頁版
-export async function buildOnline(out) {
+// 帶連線的網頁版。test：測試網址用的，寫上是哪一版；存檔（fstore.js）和房號都和正式的分開
+export async function buildOnline(out, test = '') {
   const list = await build(out, ['demo/fps/fnet.js', 'demo/fps/fworker.js']);
   const page = path.join(out, 'index.html');
   const html = fs.readFileSync(page, 'utf8');
   if (!html.includes('<html lang="zh-Hant">')) throw new Error('首頁的 <html> 改過了，要回來看這裡');
-  fs.writeFileSync(page, html.replace('<html lang="zh-Hant">', '<html lang="zh-Hant" data-online="1">'));
+  if (!/^[\w.-]*$/.test(test)) throw new Error('--test= 後面只能是英文、數字');
+  fs.writeFileSync(page, html.replace('<html lang="zh-Hant">', `<html lang="zh-Hant" data-online="1"${test && ` data-test="${test}"`}>`));
+  if (test) {
+    const data = path.join(out, 'demo/fps/fdata.js');
+    const text = fs.readFileSync(data, 'utf8');
+    if (!text.includes("prefix: 'mistforestfps-'")) throw new Error('fdata.js 的房號前綴改過了，要回來看這裡');
+    fs.writeFileSync(data, text.replace("prefix: 'mistforestfps-'", "prefix: 'mistforestfps-test-'"));
+  }
   fs.copyFileSync(path.join(ROOT, 'demo/fps/net.css'), path.join(out, 'demo/fps/net.css'));
   return [...list, 'demo/fps/net.css'];
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [dir] = process.argv.slice(2).filter((a) => a !== '--online');
+  const [dir] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const out = path.resolve(dir ?? path.join(ROOT, 'dist/web-fps'));
-  const list = process.argv.includes('--online') ? await buildOnline(out) : await build(out);
+  const list = process.argv.includes('--online') ? await buildOnline(out, process.argv.find((a) => a.startsWith('--test='))?.slice(7)) : await build(out);
   const size = list.reduce((n, f) => n + fs.statSync(path.join(out, f)).size, 0);
   console.log(`${out}：${list.length} 個檔案，${(size / 1e6).toFixed(1)} MB`);
 }
