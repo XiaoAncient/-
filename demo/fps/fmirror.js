@@ -10,13 +10,13 @@ import { ENEMIES } from '../../src/data/enemies.js';
 import { lineText } from '../../src/data/voices.js';
 import { DT, NET } from './fdata.js';
 import { between, liftAt } from './fstack.js';
-import { collect, dress, dressHorde, dressPlayer, dressUp, ease, tuck, eyeOf, flinch, gunOf, personal, readyOf, recoil, shove, standUp, stepBody, stepHands, tally, walking, throughStairs } from './fsim.js';
+import { collect, dress, dressHorde, dressPlayer, dressUp, ease, tuck, eyeOf, flinch, gunOf, personal, readyOf, recoil, shove, standUp, stepBody, stepHands, tally, throwAt, walking, throughStairs } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { cleanAttachments } from '../../src/data/attachments.js';
-import { cleanBody, cleanEvent, cleanSelf, packCmd, readFoe } from './fproto.js';
+import { cleanBody, cleanEvent, cleanFlyer, cleanLaser, cleanPings, cleanSelf, packCmd, readFoe } from './fproto.js';
 import { climbHunch } from './fzombie.js';
 import { windUp } from './fthrow.js';
-import { THROW_COOLDOWN } from '../../src/sim/throwables.js';
+import { THROW_COOLDOWN, THROW_RANGE, THROW_SPEED, throwLanding, throwableOf } from '../../src/sim/throwables.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -60,7 +60,11 @@ export class Mirror {
     this.guess = 0; // 先開了幾槍，房主的槍聲還沒到
     this.quiet = 0;
     this.whoosh = 0; // 先揮了幾刀，房主的揮刀聲還沒到
+    this.gate = 0; // 自己剛開過槍，這麼久之內不會再開一次（房主晚一步才開的時候，不要自己多開一槍）
     this.busy = -1; // 換彈、換槍…按了之後，等房主處理完才能先開槍
+    this.tossed = []; // 自己丟出去的：離手就先飛（房主說的要等一來一回才到），hid 是房主那邊的編號
+    this.flung = 0; // 先丟了幾次，房主的聲音還沒到
+    this.thuds = []; // 先落地的，房主的落地聲還沒到
     this.view = null; // 演到第幾步
     this.clock = 0;
     this.delay = NET.delay;
@@ -95,12 +99,14 @@ export class Mirror {
       if (old) Object.assign(s, { vx: (s.x - old.x0) / gap, vy: (s.y - old.y0) / gap });
       Object.assign(s, { x0: s.x, y0: s.y });
     }
+    if (Array.isArray(msg.pg)) w.pings = cleanPings(msg.pg);
     this.align(msg, was);
     const late = [];
     for (const raw of Array.isArray(msg.fv) ? msg.fv.slice(0, 512) : []) {
       const ev = cleanEvent(raw, w);
       if (!ev) continue;
-      if (NOW.has(ev.type) || (!LATE.has(ev.type) && (ev.to === p.id || ev.id === p.id || ev.by === p.id))) this.deliver(ev);
+      // 自己打中的馬上演：房主算的就是開槍那時候畫面上的位置，再等只會慢半拍
+      if (NOW.has(ev.type) || (ev.type === 'hit' && ev.by === p.id) || (!LATE.has(ev.type) && (ev.to === p.id || ev.id === p.id || ev.by === p.id))) this.deliver(ev);
       else late.push(ev);
     }
     const pose = new Map();
@@ -115,9 +121,14 @@ export class Mirror {
       const b = cleanBody(v);
       if (b) pose.set(b.id, b);
     }
+    const fly = new Map();
+    for (const v of Array.isArray(msg.ft) ? msg.ft.slice(0, 64) : []) {
+      const g = cleanFlyer(v, w);
+      if (g) fly.set(g.id, g);
+    }
     const at = new Map();
     for (const o of es) if (o && [o.x, o.y, o.a].every(Number.isFinite)) at.set(o.i, o);
-    this.wait.push({ k: msg.k, late, pose, at, e: es, c: msg.c, th: msg.th, sm: msg.sm, fi: msg.fi, lz: msg.lz });
+    this.wait.push({ k: msg.k, late, pose, at, e: es, c: msg.c, sm: msg.sm, fi: msg.fi, fly, fl: msg.fl });
     if (this.wait.length > 90) this.wait.splice(0, this.wait.length - 90); // 分頁在背景：不要越積越多
   }
 
@@ -157,6 +168,7 @@ export class Mirror {
     const cm = currentMelee(p);
     if (!p.swing && cm && swingT >= 0 && this.whoosh <= 0) p.swing = { weapon: cm.inst.id, t: swingT + this.sent.length * DT, struck: true, def: cm.def };
     p.fireCd = same && this.shots.length ? was.fireCd : Math.max(0, p.fireCd - this.sent.length * DT);
+    if (same) p.fireCd = Math.max(p.fireCd, this.gate);
     if (same && this.shots.length) p.bloom = was.bloom;
     p.reloadT = Math.max(0, p.reloadT - this.sent.length * DT);
     const { out } = w;
@@ -212,9 +224,13 @@ export class Mirror {
     const raw = c; // 送給房主的是按了什麼；準備丟東西的時候不能做的事，兩邊各自算
     if (p.throwCd > 0) p.throwCd -= DT;
     c = windUp(w, p, c);
-    if (c.throw) p.throwCd = THROW_COOLDOWN;
+    if (c.throw) {
+      p.throwCd = THROW_COOLDOWN;
+      this.toss(c.throw);
+    }
     stepBody(w, p, c, walkSelf);
     if (p.fireCd > 0) p.fireCd -= DT;
+    if (this.gate > 0) this.gate -= DT;
     if (p.reloadT > 0) p.reloadT = Math.max(0, p.reloadT - DT);
     if (p.swing && (p.swing.t += DT) >= p.swing.def.windup + p.swing.def.recover) p.swing = null;
     p.bloom = Math.max(0, p.bloom - DT * 14);
@@ -266,6 +282,7 @@ export class Mirror {
     const { inst, def } = gunOf(p);
     p.fireBuffer = 0;
     p.fireCd = (60 / def.rpm) * (p.fireMul ?? 1);
+    this.gate = p.fireCd - 1.5 * DT; // 留一步半：兩邊的步數對不齊，照房主的
     p.bloom = Math.min(12, p.bloom + def.recoil * (p.crouching ? CROUCH.recoil : 1));
     inst.mag--;
     p.using = null; // 開槍會中斷治療，手上的動作也要馬上停
@@ -276,6 +293,74 @@ export class Mirror {
     p.shotN++;
     const at = eyeOf(p);
     w.out.push(tally(w, personal({ type: 'shot', id: p.id, gun: inst.id, x: p.x, y: p.y, z: at.z, yaw: p.angle, sup: Boolean(def.sup), bow: def.type === 'bow', noise: def.noise }, p)));
+  }
+
+  // ---------- 投擲物 ----------
+
+  // 自己丟的：離手馬上飛出去，落點的算法和房主一樣（src/sim/throwables.js 的 throwItem）
+  toss(kind) {
+    const { w } = this;
+    const p = w.player;
+    if (w.safehouse || !throwableOf(p, kind)) return;
+    const d = Math.min(THROW_RANGE, Math.max(1, throwAt(p)));
+    const [dx, dy] = [Math.cos(p.angle), Math.sin(p.angle)];
+    const to = throwLanding(w, p.x, p.y, p.x + dx * d, p.y + dy * d);
+    const at = { x: p.x, y: p.y, px: p.x, py: p.y, ox: p.x, oy: p.y };
+    this.tossed.push({ id: -1 - w.tick * 10 - this.tossed.length, kind, owner: p.id, ...at, dx, dy, left: d, go: Math.hypot(to.x - p.x, to.y - p.y), t: 0, landed: false, hid: null });
+    w.throwables = [...w.throwables, this.tossed.at(-1)];
+    this.flung++;
+    w.out.push(personal({ type: 'throw', id: p.id, x: p.x, y: p.y, kind }, p));
+  }
+
+  // 演到這一次收到的：有哪些東西在飛、在地上
+  airborne(fly, prev) {
+    const { player: p } = this.w;
+    const out = [];
+    const mine = [...fly.values()].filter((g) => g.owner === p.id && !g.shell);
+    for (const g of mine) {
+      if (this.tossed.some((q) => q.hid === g.id)) continue;
+      const q = this.tossed.find((o) => o.hid === null && o.kind === g.kind);
+      if (q) q.hid = g.id;
+    }
+    // 房主那邊爆了、燒起來了，或一直沒有出現（沒丟成）：拿掉
+    const lost = this.tossed.filter((q) => q.hid === null && q.t >= 2);
+    this.flung = Math.max(0, this.flung - lost.length);
+    this.tossed = this.tossed.filter((q) => (q.hid === null ? q.t < 2 : fly.has(q.hid)));
+    for (const q of this.tossed) {
+      const g = fly.get(q.hid);
+      if (g?.landed && q.landed) Object.assign(q, { x: g.x, y: g.y });
+    }
+    for (const g of fly.values()) {
+      if (this.tossed.some((q) => q.hid === g.id)) continue;
+      const old = prev.get(g.id);
+      out.push(old ? Object.assign(old, g, { x: old.x, y: old.y, px: old.px, py: old.py }) : { ...g });
+    }
+    return [...out, ...this.tossed];
+  }
+
+  // 兩次收到之間往前飛
+  drift(next, f) {
+    const { w } = this;
+    for (const g of w.throwables) {
+      if (this.tossed.includes(g)) {
+        g.px = g.x;
+        g.py = g.y;
+        g.t += DT;
+        if (g.landed) continue;
+        const step = Math.min(THROW_SPEED * DT, g.go);
+        Object.assign(g, { x: g.x + g.dx * step, y: g.y + g.dy * step, left: g.left - step, go: g.go - step });
+        if (g.go > 1e-6) continue;
+        g.landed = true;
+        this.thuds.push({ x: g.x, y: g.y });
+        if (this.thuds.length > 8) this.thuds.shift();
+        w.out.push({ type: 'land', x: g.x, y: g.y, kind: g.kind });
+        continue;
+      }
+      const a = this.now?.fly.get(g.id);
+      if (!a) continue;
+      const b = next?.fly.get(g.id) ?? a;
+      Object.assign(g, { px: g.x, py: g.y, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, left: a.left + (b.left - a.left) * f, t: a.t + (b.t - a.t) * f });
+    }
   }
 
   // 一個事件輪到了
@@ -292,6 +377,11 @@ export class Mirror {
       if (this.guess > 0) return void this.guess--; // 自己先放過了
       if (p.gun) recoil(w, p, ev.gun);
     }
+    if (ev.type === 'throw' && ev.id === p.id && this.flung > 0) return void this.flung--; // 自己先丟過了
+    if (ev.type === 'land') {
+      const i = this.thuds.findIndex((q) => Math.hypot(q.x - ev.x, q.y - ev.y) < 1.5);
+      if (i >= 0) return void this.thuds.splice(i, 1); // 自己先聽到了
+    }
     if (ev.type === 'swing' && ev.id === p.id && this.whoosh > 0) return void this.whoosh--; // 自己先揮過了
     if (ev.type === 'kill') {
       if (ev.id === p.id) return;
@@ -304,7 +394,7 @@ export class Mirror {
     if (ev.type === 'say') Object.assign(ev, { text: lineText(ev.kind, ev.line, ev.v, Boolean(e?.beast)), beast: Boolean(e?.beast) });
     if (e?.hitN !== undefined) {
       if (ev.type === 'shot' && e !== p) e.shotN++;
-      else if (ev.type === 'hit') flinch(e, ev.d, ev.dmg);
+      else if (ev.type === 'hit') flinch(e, ev.d, { damage: ev.dmg, headshot: ev.head, bounced: ev.bounced });
       else if (ev.type === 'lunge') e.lunge = 0;
       else if (ev.type === 'reload') Object.assign(e, { reloadDur: ev.dur, reloadEmpty: ev.empty, feedN: ev.n, press: ev.press });
     }
@@ -328,6 +418,7 @@ export class Mirror {
     if (!next && this.now) this.delay = Math.min(NET.delayMax, this.delay + 0.1);
     else this.delay = Math.max(NET.delay, this.delay - 0.002);
     const f = next && this.now ? Math.max(0, Math.min(1, (this.view - this.now.k) / Math.max(1, next.k - this.now.k))) : 0;
+    this.drift(next, f);
     for (const e of [...w.enemies, ...w.pals]) {
       const a = this.now?.at.get(e.id);
       if (a) {
@@ -402,8 +493,11 @@ export class Mirror {
   show(s) {
     const { w } = this;
     const { player: p, tick, time, watch, team, mates } = w;
+    const prev = new Map(w.throwables.map((g) => [g.id, g]));
     const { pullId, pull } = w.raid; // 誰在拉電閘：收到就用了，這裡不要清掉
-    applySnapshot(w, { t: 's', k: tick, tm: time, e: s.e, c: s.c, th: s.th, sm: s.sm, fi: s.fi, lz: s.lz });
+    applySnapshot(w, { t: 's', k: tick, tm: time, e: s.e, c: s.c, sm: s.sm, fi: s.fi });
+    w.lasers = (Array.isArray(s.fl) ? s.fl.slice(0, 16) : []).map((v) => cleanLaser(v, w)).filter(Boolean);
+    w.throwables = this.airborne(s.fly, prev);
     Object.assign(w, { watch, team, mates });
     Object.assign(w.raid, { pullId, pull });
     this.now = s;

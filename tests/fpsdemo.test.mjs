@@ -8,7 +8,7 @@ import { caseBits, caseGeo } from '../demo/fps/fknives.js';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, isStub } from '../tools/webdemo.mjs';
-import { MouseFilter, edgeOf, lockMouse } from '../demo/fps/fmouse.js';
+import { MouseFilter, edgeOf, lockMouse, rawMouse, splitMoves } from '../demo/fps/fmouse.js';
 import { Watch, bearing, marks } from '../demo/fps/fwatch.js';
 import { musicFiles } from '../demo/fps/fambience.js';
 import { REC, Sfx, hearing, sharedFiles, soundFiles, tail, voiceFile } from '../demo/fps/faudio.js';
@@ -1240,14 +1240,28 @@ test('第一人稱：瀏覽器送來的假移動量不會讓視角亂跳，真�
     assert.deepEqual(out[20], [0, 0], `${bad}`);
     out.forEach(([x], i) => i === 20 || assert.ok(x >= 30, `${bad} 之後第 ${i} 筆還是要轉`));
   }
-  // 真的甩：從停住開始越來越快、再慢下來，然後往回甩，一點都不能少
+  // 連續兩筆假的（拉過去又拉回來）也擋得掉
+  for (const pair of [[[900, 0], [-880, 0]]]) {
+    const list = sweep([0, 0]).map(([x, y, t], i) => [x, y, i * 8]);
+    list.splice(20, 1, [...pair[0], 160], [...pair[1], 160.5]);
+    const turned = play(list).reduce((t, [x]) => t + x, 0);
+    const want = list.reduce((t, [x], i) => t + (i === 20 || i === 21 ? 0 : x), 0);
+    assert.ok(Math.abs(turned - want) < 100, `多轉了 ${turned - want}`);
+  }
+  // 真的甩：從停住開始越來越快、再慢下來，然後往回甩，一點都不能少（可疑的那一筆會晚一筆才算）
   const real = [];
   for (let i = 0; i < 24; i++) real.push([Math.round(260 * Math.sin((i / 24) * Math.PI)), 5, i * 16]);
   for (let i = 0; i < 24; i++) real.push([-Math.round(260 * Math.sin((i / 24) * Math.PI)), -5, (24 + i) * 16]);
-  assert.deepEqual(play(real), real.map(([x, y]) => [x, y]));
-  // 畫面很慢（一秒 10 格，一筆就很大）：最多少一筆，不會卡住
-  const slow = play(Array.from({ length: 10 }, (_, i) => [1000, 0, i * 100]));
-  assert.ok(slow.filter(([x]) => x === 0).length <= 1, JSON.stringify(slow));
+  const total = (list) => list.reduce(([x, y], [dx, dy]) => [x + dx, y + dy], [0, 0]);
+  for (const part of [real, real.slice(0, 24), real.slice(0, 30)]) assert.deepEqual(total(play(part)), total(part));
+  // 畫面很慢（一秒 10 格，一筆就很大）：不會卡住，也不會少
+  const slow = Array.from({ length: 10 }, (_, i) => [1000, 0, i * 100]);
+  assert.deepEqual(total(play(slow)), [10000, 0]);
+  // 瀏覽器忙的時候合成一筆的：拆開來看；加起來對不上就不拆
+  const q = (movementX, movementY) => ({ movementX, movementY });
+  assert.equal(splitMoves({ ...q(40, 2), getCoalescedEvents: () => [q(20, 1), q(20, 1)] }).length, 2);
+  assert.deepEqual(splitMoves({ ...q(40, 2), getCoalescedEvents: () => [q(0, 0), q(0, 0)] }).map((e) => e.movementX), [40]);
+  assert.equal(splitMoves(q(5, 5)).length, 1);
   // 剛鎖住滑鼠的第一筆不算
   const m = new MouseFilter();
   m.reset(1);
@@ -1410,6 +1424,22 @@ test('第一人稱：聲音檔都在、沒有多的、出處有寫；越遠越�
   assert.ok(Math.abs(b.delay - 80 / 343) < 1e-9);
   assert.ok(wall.vol < a.vol && wall.lp < a.lp / 5);
   assert.equal(hearing(200, 190, false).vol, 0);
+});
+
+test('第一人稱：鎖好滑鼠才試著換成原始訊號；不支援就照舊，不會弄丟原本的鎖', async () => {
+  const doc = { pointerLockElement: null };
+  const asked = [];
+  const el = { requestPointerLock: async (o) => void asked.push(o) };
+  assert.equal(await rawMouse(el, doc), false, '還沒鎖住不能試');
+  assert.equal(asked.length, 0);
+  doc.pointerLockElement = el;
+  assert.equal(await rawMouse(el, doc), true);
+  assert.deepEqual(asked, [{ unadjustedMovement: true }]);
+  el.requestPointerLock = async () => { throw new Error('NotSupportedError'); };
+  assert.equal(await rawMouse(el, doc), false);
+  assert.equal(doc.pointerLockElement, el);
+  el.requestPointerLock = async () => { doc.pointerLockElement = null; };
+  assert.equal(await rawMouse(el, doc), false, '換的時候鎖不見了：要知道，才會重新鎖');
 });
 
 test('第一人稱：鎖滑鼠被拒絕會自己再試；真的不給鎖就講原因；滑出畫面往那一邊繼續轉', async () => {

@@ -10,7 +10,7 @@ import { streetPos } from './fstack.js';
 import { isNeedle } from '../../src/sim/stims.js';
 import { linesOf, lineText } from '../../src/data/voices.js';
 import { ENEMIES } from '../../src/data/enemies.js';
-import { BLADES, BOOM_FAR, CALLS, DOORS, DRAW, FX, MOTOR, OT_PITCH, PELLETS, RELOAD, SAY, STEP } from './fdata.js';
+import { BLADES, BOOM_FAR, CALLS, DOORS, DRAW, FX, HIT, MOTOR, OT_PITCH, PELLETS, RELOAD, SAY, STEP } from './fdata.js';
 import { visitors } from './fcity.js';
 import { pressPlan } from './fhold.js';
 import { pressTime } from './fmodel.js';
@@ -208,6 +208,12 @@ export function tail(sr, sec, indoor, rand = Math.random) {
   const g = 1 / Math.sqrt(e); // 左右一樣大聲（雜訊是隨機的，不調的話會偏一邊）
   for (let i = 0; i < d.length; i++) d[i] *= g;
   return d;
+}
+
+// 自己打中的聲音：離再遠也聽得到一點，才知道有沒有打中
+export function earshot(d, far, blocked) {
+  const h = hearing(d, far, blocked);
+  return h.vol >= HIT.ear ? h : { ...h, vol: HIT.ear, lp: Math.max(h.lp, 5000) };
 }
 
 export class Sfx {
@@ -971,7 +977,7 @@ export class Sfx {
       this.step(e);
     } else if (e.type === 'impact') this.crowded('wall', PELLETS.wall) || this.fx('wall', { at, far: 45 }) || this.noise(0.08, 0.22, 3000, { at, far: 45 });
     else if (e.type === 'hit') {
-      const o = e.me ? {} : { at, far: 60 };
+      const o = e.me ? {} : { at, far: 60, ...(e.mine && { law: earshot }) };
       if (e.fire) return;
       if (e.melee) {
         // 砍中：照手上拿的那一把；野獸和殭屍是咬、是抓，不是刀

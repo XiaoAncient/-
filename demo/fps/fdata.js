@@ -323,6 +323,7 @@ export const TUNE = {
   numbers: 1, // 打中敵人跳出傷害多少
   shake: 1, // 走路、被打到的鏡頭晃動
   gore: 1, // 血、斷肢
+  raw: 1, // 直接讀滑鼠的原始訊號（不經過 Windows 的加速）：甩很快的時候畫面才不會亂跳。下次鎖滑鼠的時候換
   guide: 1, // 新手指引
   spot: 1, // 新手指引的聚光燈
 };
@@ -343,6 +344,7 @@ export const TUNE_INFO = {
   numbers: [0, 1, 1, '傷害數字'],
   shake: [0, 1, 1, '鏡頭晃動'],
   gore: [0, 1, 1, '血和斷肢'],
+  raw: [0, 1, 1, '滑鼠原始訊號'],
   guide: [0, 1, 1, '新手指引'],
   spot: [0, 1, 1, '新手的聚光燈'],
 };
@@ -353,9 +355,13 @@ export const TIP = { show: 7, read: 2.5, rest: 1.5, scan: 0.25, look: 35, hot: 4
 // min、most 圈圈最小幾點、最大佔畫面高度幾成；edge 畫面外的貼在離邊邊幾點；scan 幾秒找一次；calm 打起來之後收掉幾秒（near 公尺內有人發現你、起疑到 heed）；brief 撤離點指幾秒、back 走到多近再出來
 export const SPOT = { dim: 0.62, hold: 3.2, fade: 0.7, zoom: 0.45, look: 14, reach: 2.4, min: 64, most: 0.7, edge: 64, pad: 9, scan: 0.25, calm: 4, near: 40, heed: 0.2, brief: 15, back: 40 };
 
-// 滑鼠：擋掉瀏覽器偶爾送來的假移動量（fmouse.js）。most：一筆超過視窗的幾成；big：多大才算可疑（點）；moving：每毫秒幾點算在移動；burst：突然快幾倍；memory：看最近幾毫秒
+// 打到敵人的回饋。mark：標記留幾秒（擋下來、打中、爆頭、打倒）；pop：剛出來大幾成；ear：自己打中的聲音離再遠也聽得到幾成
+// flinch：中彈被推的力道 [最少, 每一點傷害加多少, 最多, 沒打穿剩幾成]；lean：往後仰、往旁邊歪多用力；snap：打到頭，頭往後甩多用力；cap 連續中彈最多推到多快
+export const HIT = { mark: { block: 0.22, hit: 0.28, head: 0.4, kill: 0.6 }, pop: 0.7, ear: 0.42, flinch: [0.55, 1 / 45, 1.7, 0.45], lean: [290, 230], snap: 620, cap: 520 };
+
+// 滑鼠：擋掉瀏覽器偶爾送來的假移動量（fmouse.js）。most：一筆超過視窗的幾成；big：多大才算可疑（點）；moving：每毫秒幾點算在移動；burst：突然快幾倍；agree、wait：下一筆至少要有幾成快、隔多久以內，才算真的在甩；memory：看最近幾毫秒
 // 沒辦法鎖滑鼠的時候：edge：畫面邊邊幾成算在邊邊；turn：一秒往左右、上下轉幾弧度
-export const MOUSE = { most: 0.5, big: 70, moving: 0.6, burst: 8, memory: 40, edge: 0.04, turn: [2.4, 1.1] };
+export const MOUSE = { most: 0.5, big: 60, moving: 0.6, burst: 3, agree: 0.3, wait: 250, memory: 40, edge: 0.04, turn: [2.4, 1.1] };
 
 // 畫質。scale：畫面解析度的倍率、msaa：邊緣平滑、near：多近的樹畫細的、grass：草長到幾公尺外
 export const QUALITY = {
@@ -577,12 +583,15 @@ export const TRACER = { bright: 1.15, long: 4.2, bolt: [0.4, 0.27, 0.13] };
 // 原版的說明裡，第一人稱按鍵不一樣的（Z 是趴下，誘餌娃娃改成 V）
 export const ownKeys = (s) => s.replace(/按 Z/g, '按 V');
 export const NET = {
-  ver: 17, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
+  ver: 18, // 第一人稱連線的版本：改了會影響連線的東西就加一，兩邊一樣才連得上
   port: 8789, // 伺服器的埠（原版是 8788，兩個可以同時開）
   back: 12, // 打不打得中照開槍的人看到的：最多往回算幾步（12 步 = 0.2 秒）
   delay: 4, // 別人、敵人的畫面慢幾步，中間才補得順
   delayMax: 10, // 網路不穩的時候最多慢幾步
   smooth: 12, // 房主說的位置和自己走的不一樣：多快修過去
+  fly: 70, // 多近的投擲物、紅外線會送（公尺）
+  pings: 64, // 量延遲：記得最近幾則畫面是什麼時候送的
+  pingEvery: 15, // 每幾則畫面告訴大家一次每個人的延遲
   hordeEvery: 3, // 殭屍模式一次要送很多隻：每 3 步送一次（每秒 20 次），其他地圖是 2 步
 };
 

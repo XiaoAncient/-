@@ -71,11 +71,11 @@ export class Hands {
     const n = Math.max(0, Math.min(p.feedN - 1, Math.floor((gone - lead) / per)));
     const u = RELOAD.string.includes(id) ? Math.max(0, gone / p.reloadDur) : (gone - lead) / per - n; // 弩：先拉弦再放箭，整個算一次
     this.shells = one ? feedStep(this.shells, busy, u, n === 0, p.fireCd > 0, dt, RELOAD.string.includes(id) ? (v) => cw.inst.mag <= 0 && bowHolds(v) : undefined) : { ...this.shells, k: 0, on: false };
-    if (one && busy) Object.assign(this.shells, { n, base: cw.inst.mag, of: cw.inst }); // 塞第幾發、開始塞之前有幾發（一發一發加的，兩個加起來不變）
+    if (one && busy) Object.assign(this.shells, { n, base: cw.inst.mag, of: cw.inst.uid }); // 塞第幾發、開始塞之前有幾發（一發一發加的，兩個加起來不變）
     this.shells.lead = lead / per;
     // 左輪：塞好的留在洞裡。塞到一半不塞了，彈巢闔上之前還看得到
     const s = this.shells;
-    const rounds = cw.inst.mag + (s.k > 0 && s.of === cw.inst && s.base === cw.inst.mag ? s.n + (s.u > 0.94 ? 1 : 0) : 0);
+    const rounds = cw.inst.mag + (s.k > 0 && s.of === cw.inst.uid && s.base === cw.inst.mag ? s.n + (s.u > 0.94 ? 1 : 0) : 0);
     let reload = !one && busy ? { u: Math.max(0, gone / p.reloadDur), empty: p.reloadEmpty, k: 1, it: item.it, press: p.press ? pressPlan(id, p.feedN) : null, cal: cw.def.caliber } : null;
     if (reload) this.undo = reload.u < 0.94 ? reload : null;
     else reload = this.back(dt);
@@ -83,7 +83,7 @@ export class Hands {
     const shot = p.fired === cw.inst.uid && p.fireCd > 0; // 換槍之後的等待不是開槍，不要拉槍機
     let cycle = handCycled(id) && shot ? Math.max(0, since / (60 / rpm)) : null;
     if (fix.reload !== undefined) {
-      if (one) Object.assign(this.shells, { k: 1, u: fix.reload, first: false, on: true, n: 0, base: cw.inst.mag, of: cw.inst });
+      if (one) Object.assign(this.shells, { k: 1, u: fix.reload, first: false, on: true, n: 0, base: cw.inst.mag, of: cw.inst.uid });
       else reload = { u: fix.reload, empty: fix.empty, press: fix.press && canPress(id) ? pressPlan(id, cw.def.mag) : null, cal: cw.def.caliber };
     }
     if (fix.cycle !== undefined) cycle = fix.cycle;
@@ -113,7 +113,7 @@ export class Hands {
 
   // 換武器：先把舊的放下去，看不到了才換成新的。回傳 { shown 畫面上手裡的東西, down 放下去多少 0～1 }
   swap(item, dt) {
-    const same = this.shown?.it === item?.it;
+    const same = (this.shown?.it.uid ?? null) === (item?.it.uid ?? null); // 看編號：連線的時候每開一槍背包就重送一次，東西是新的一份，但還是同一把
     if (same) {
       this.shown = item;
       this.away = Math.max(0, this.away - dt / DRAW.away);

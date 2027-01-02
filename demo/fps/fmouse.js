@@ -4,6 +4,7 @@ import { MOUSE } from './fdata.js';
 
 export class MouseFilter {
   constructor() {
+    this.blocked = 0; // 擋掉幾次（左上角會寫，才知道是不是滑鼠的問題）
     this.reset();
   }
   // 剛鎖住滑鼠、滑鼠離開又回來：下一筆的移動量不可信
@@ -12,9 +13,10 @@ export class MouseFilter {
     this.vx = 0; // 最近的速度（每毫秒幾點）
     this.vy = 0;
     this.t = null;
-    this.held = null; // 上一筆被擋掉的
+    this.held = null; // 可疑的一筆 [x, y, 速度, 時間]：先留著，看下一筆才知道是真的還是假的
   }
   // 一筆移動量 → 真的要轉多少 [x, y]。t：毫秒；w、h：視窗大小
+  // 突然變很快或突然往回的先留著：下一筆也往那邊、也這麼快，就是真的在甩，兩筆一起算（一點都不會少）；不是的話就丟掉
   take(dx, dy, t, w, h) {
     if (this.skip > 0) {
       this.skip--;
@@ -24,23 +26,49 @@ export class MouseFilter {
     const gap = this.t === null ? 16 : Math.max(1, Math.min(100, t - this.t));
     this.t = t;
     const d = Math.hypot(dx, dy);
-    const v = Math.hypot(this.vx, this.vy);
     const speed = d / Math.max(gap, 4);
+    let out = [dx, dy];
+    if (this.held) {
+      const [hx, hy, hs, ht] = this.held;
+      const same = dx * hx + dy * hy > 0.5 * d * Math.hypot(hx, hy) && (speed > hs * MOUSE.agree || d > Math.hypot(hx, hy) * MOUSE.agree) && t - ht < MOUSE.wait;
+      this.held = null;
+      if (same) {
+        this.learn(dx / gap, dy / gap, 1);
+        return [dx + hx, dy + hy];
+      }
+      this.blocked++;
+    }
+    const v = Math.hypot(this.vx, this.vy);
     const back = v > MOUSE.moving && dx * this.vx + dy * this.vy < 0; // 正在往一邊甩，突然有一大筆往反方向
     const huge = Math.abs(dx) > w * MOUSE.most || Math.abs(dy) > h * MOUSE.most; // 一筆就超過半個畫面
-    const odd = (huge && (back || speed > 3 * v)) // 剛剛就這麼快的話是真的（畫面很慢的時候一筆會很大）
-      || (d > MOUSE.big && back)
-      || (d > MOUSE.big * 2 && speed > MOUSE.burst * Math.max(v, MOUSE.moving)); // 比剛剛快太多
-    // 真的甩很快的話下一筆還是往同一個方向：只擋第一筆，不會卡住
-    if (odd && !(this.held && dx * this.held[0] + dy * this.held[1] > 0)) {
-      this.held = [dx, dy];
-      return [0, 0];
-    }
-    this.held = null;
-    const k = 1 - Math.exp(-gap / MOUSE.memory);
-    this.vx += (dx / gap - this.vx) * k;
-    this.vy += (dy / gap - this.vy) * k;
-    return [dx, dy];
+    if (d > MOUSE.big && (back || speed > MOUSE.burst * Math.max(v, MOUSE.moving) || (huge && speed > 1.5 * v))) {
+      this.held = [dx, dy, speed, t];
+      out = [0, 0];
+    } else this.learn(dx / gap, dy / gap, 1 - Math.exp(-gap / MOUSE.memory));
+    return out;
+  }
+  learn(vx, vy, k) {
+    this.vx += (vx - this.vx) * k;
+    this.vy += (vy - this.vy) * k;
+  }
+}
+
+// 瀏覽器忙的時候會把好幾筆合成一筆送來，假的混在裡面就擋不掉：拆開來一筆一筆看。加起來對不上的就不拆
+export function splitMoves(e) {
+  const list = e.getCoalescedEvents?.() ?? [];
+  const sum = list.reduce((a, q) => [a[0] + q.movementX, a[1] + q.movementY], [0, 0]);
+  return list.length > 1 && Math.abs(sum[0] - e.movementX) <= 1 && Math.abs(sum[1] - e.movementY) <= 1 ? list : [e];
+}
+
+// 鎖好之後再試著改成直接讀滑鼠的原始訊號：Windows 不用一直把游標拉回中間，亂跳的假移動就是那時候來的。
+// 先用一般的鎖住才試，所以不支援的瀏覽器照樣鎖得住。回傳有沒有改成
+export async function rawMouse(el, doc = document) {
+  if (doc.pointerLockElement !== el) return false;
+  try {
+    await el.requestPointerLock({ unadjustedMovement: true });
+    return doc.pointerLockElement === el;
+  } catch {
+    return false;
   }
 }
 

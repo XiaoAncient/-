@@ -10,7 +10,6 @@ import { moveCircle, resolveCircle } from '../../src/sim/collision.js';
 import { updateNpc, canSee as canSee2D } from '../../src/sim/ai.js';
 import { updateBeast } from '../../src/sim/beasts.js';
 import { seekOn } from './fseek.js';
-import { sniperLasers } from '../../src/sim/sniper.js';
 import { updateThrowables, THROW_RANGE } from '../../src/sim/throwables.js';
 import { windUp } from './fthrow.js';
 import { updateRaid } from '../../src/sim/raid.js';
@@ -37,7 +36,7 @@ import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
 import { ZOMBIE_MAP } from '../../src/data/maps.js';
-import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, HOME, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TEST, TOWER, TUNE, WHIZ, OFFICE } from './fdata.js';
+import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, HIT, HOME, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TEST, TOWER, TUNE, WHIZ, OFFICE } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
 import { NO_LEGS } from './fhorde.js';
@@ -236,6 +235,9 @@ export function step(w, cmd) {
   }
 }
 
+// 狙擊手的紅外線：和原版的 sniperLasers 一樣，多記是誰的（第一人稱要從他的槍口射出來）
+const lasersOf = (w) => w.entities.filter((e) => e.laser && !e.dead && !e.frozen).map((e) => ({ id: e.id, x0: e.x, y0: e.y, x1: e.laser.x, y1: e.laser.y, on: e.laser.on }));
+
 // 一步，一個玩家或好幾個都可以。cmds：編號 → 他的操作。順序和原版的 stepWorldMulti（src/sim/world.js）一樣，只有子彈換成有高度的。
 // w.out 裡是還沒分給誰的事件：to 是只給那個人的、id 是誰做的、by 是誰打的。給誰看就用 personal 換成他的
 export function stepAll(w, cmds) {
@@ -259,7 +261,7 @@ export function stepAll(w, cmds) {
   if (w.slip) ease(w.slip, SHOVE);
   for (const e of w.entities) if (e.kind === 'npc' && !e.frozen) stepNpc(w, e);
   if (!w.pve) flung(w);
-  w.lasers = sniperLasers(w);
+  w.lasers = lasersOf(w);
   launch(w);
   if (w.horde) {
     updateZombieMode(w, DT, ev0); // 算分數要看這一步的事件，所以在 translate 前面
@@ -459,7 +461,7 @@ export function spreadOf(w, p) {
 }
 
 // 投擲物往看的地方丟：平視、往上看是最遠，往下看就是看的那一塊地
-function throwAt(p) {
+export function throwAt(p) {
   return p.pitch < -0.02 ? clamp(p.eye / Math.tan(-p.pitch), 1, THROW_RANGE) : THROW_RANGE;
 }
 
@@ -1214,16 +1216,19 @@ function struck(w, v, e) {
   const b = v.at?.b;
   const d = b?.d ?? toward(v.fromX, v.fromY, v.x, v.y);
   const z = b?.z ?? poseOf(e).top * 0.7;
-  flinch(e, d, v.damage);
+  flinch(e, d, v);
   w.out.push({ type: 'hit', id: v.id, by: v.by, head: v.headshot, dmg: v.damage, ar: v.ar, bounced: v.bounced, melee: v.melee, crit: v.crit, fire: v.fire, gun: b?.gun ?? null, tur: v.tur, x: b?.x ?? v.x, y: b?.y ?? v.y, z, d, dead: e.dead, beast: Boolean(e.beast), dummy: e.kind === 'target' });
   if (e.kind === 'player') w.out.push({ type: 'hurt', to: e.id, from: Math.atan2(v.fromY - e.y, v.fromX - e.x), dmg: v.damage, ar: v.ar, fire: v.fire, melee: v.melee });
 }
 
 // 中彈往後縮一下（fbody.js 的 animate）
-export function flinch(e, d, dmg) {
+// v：{ damage, headshot, bounced }。只有畫面，走路、瞄準照原版不受影響
+export function flinch(e, d, { damage, headshot = false, bounced = false }) {
+  const [least, per, most, weak] = HIT.flinch;
   e.hitN++;
+  e.hitHead = Boolean(headshot && !bounced);
   e.hitDir = Math.atan2(d.y, d.x);
-  e.hitPow = Math.min(1.6, dmg / 40);
+  e.hitPow = Math.min(most, least + (damage ?? 0) * per) * (bounced ? weak : 1);
 }
 
 function toward(x0, y0, x1, y1) {

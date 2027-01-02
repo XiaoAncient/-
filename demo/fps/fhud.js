@@ -19,7 +19,7 @@ import { gunOf, placeName, spreadOf } from './fsim.js';
 import { roundText, stuckText, zombiePrompt, zombieToast } from './fzhud.js';
 import { PAP } from '../../src/sim/stats.js';
 import { ZM } from '../../src/sim/zombies.js';
-import { LOW, RELOAD, SAY, SCHOOL } from './fdata.js';
+import { HIT, LOW, RELOAD, SAY, SCHOOL } from './fdata.js';
 import { PING_STYLE } from '../../src/render/pings.js';
 import { pic } from './ficons.js';
 
@@ -138,6 +138,15 @@ export function ammoLine(p, cw) {
   return { mag: String(mag), spare: `/ ${n}`, name: ITEMS[ammoId]?.name ?? '', rarity: ITEMS[ammoId]?.rarity ?? '' };
 }
 
+// 打中的標記是哪一種（不是自己打中的是 null）。越後面越重要
+const MARKS = ['block', 'hit', 'head', 'kill'];
+export function markOf(e) {
+  if (!e.mine) return null;
+  if (e.type === 'kill') return 'kill';
+  if (e.type !== 'hit' || e.fire) return null;
+  return e.bounced ? 'block' : e.head ? 'head' : 'hit';
+}
+
 export class Hud {
   constructor() {
     this.last = {};
@@ -165,6 +174,8 @@ export class Hud {
     this.toast = null;
     this.low = 0;
     this.markT = 0;
+    this.markAge = 9;
+    this.markOn = 'hit';
     this.hurtT = 0;
     this.hurtFrom = 0;
     if (!w) return;
@@ -201,10 +212,14 @@ export class Hud {
       this.hurtT = 1; // 邊緣閃一下紅色，不是被打到，不畫方向
       this.hurtFrom = null;
     }
-    if (e.type === 'hit' && e.mine) {
-      this.markT = 0.25;
-      $('mark').className = e.head ? 'head' : '';
-    } else if (e.type === 'hurt') {
+    const mark = markOf(e);
+    if (mark && (this.markT <= 0 || MARKS.indexOf(mark) >= MARKS.indexOf(this.markOn))) { // 正在顯示打倒的，不要被後面的蓋掉
+      this.markOn = mark;
+      this.markAge = 0;
+      this.markT = this.markLen = HIT.mark[mark];
+      $('mark').className = mark;
+    }
+    if (e.type === 'hurt') {
       this.hurtFrom = e.from;
       this.hurtT = 1;
     } else if (e.type === 'kill' && e.mine) {
@@ -243,7 +258,9 @@ export class Hud {
     show('dot', !p.dead && v.item?.kind !== 'gun');
     show('scope', v.scoped);
     this.markT -= dt;
-    $('mark').style.opacity = Math.max(0, this.markT * 4);
+    this.markAge += dt;
+    $('mark').style.opacity = this.markT <= 0 ? 0 : Math.min(1, (this.markT / this.markLen) * 2);
+    if (this.markT > 0) $('mark').style.transform = `scale(${(1 + HIT.pop * Math.exp(-this.markAge * 26)).toFixed(3)})`; // 一出來比較大，馬上縮回來
     this.hurtT = Math.max(0, this.hurtT - dt);
     $('hurt').style.opacity = Math.max(this.hurtT * 0.7, p.dead ? 0.8 : (1 - p.hp / p.maxHp) * 0.45);
     show('arrow', this.hurtT > 0 && this.hurtFrom !== null);

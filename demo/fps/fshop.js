@@ -11,6 +11,7 @@ import { GUNPLAY, PLACES } from './fdata.js';
 import { BLANK, fillTip, placeTip } from './fbag.js';
 import { drawMap } from './fmap.js';
 import { pic } from './ficons.js';
+import { claimText } from './fcamp.js';
 import { Talk } from './ftalk.js';
 import { CaseView } from './fcaseui.js';
 import { casesOf } from './fcase.js';
@@ -243,7 +244,12 @@ export class Shop extends ShopUI {
   onClick(e) {
     if (this.mode === 'case' || this.mode === 'test') return; // 開箱的按鈕自己收（fcaseui.js）
     const t = e.target.closest?.('[data-kind="rtab"]');
-    if (!t) return super.onClick(e);
+    if (!t) {
+      const ins = e.target.closest?.('[data-kind="insback"]') && { was: [...(this.profile.insReturn ?? [])], had: new Set(this.world.player.inv.map((it) => it.uid)) };
+      super.onClick(e);
+      if (ins) this.say(claimText(ins.was, this.profile.insReturn, this.world.player.inv, ins.had), this.profile.insReturn.length > 0);
+      return;
+    }
     e.preventDefault();
     this.readTab = TABS.some(([k]) => k === t.dataset.tab) ? t.dataset.tab : PLACES[0];
     this.sig = '';
