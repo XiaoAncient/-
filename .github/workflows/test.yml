@@ -1,0 +1,27 @@
+# 開 Pull Request、進了 main 都跑全部的測試。放上測試網址的是 test-site.yml
+name: 測試
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: 測試
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SLOW: 'fps(coop|net|server)\.test'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # 會量一步花多久的三個檔最後一個一個跑：和別的測試擠在一起會量不準
+      - name: 一般的測試
+        run: node --test $(ls tests/*.test.mjs | grep -vE "$SLOW")
+      - name: 計時的測試
+        run: node --test --test-concurrency=1 $(ls tests/*.test.mjs | grep -E "$SLOW")
