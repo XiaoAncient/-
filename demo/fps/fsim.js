@@ -10,8 +10,8 @@ import { moveCircle, resolveCircle } from '../../src/sim/collision.js';
 import { updateNpc, canSee as canSee2D } from '../../src/sim/ai.js';
 import { updateBeast } from '../../src/sim/beasts.js';
 import { seekOn } from './fseek.js';
-import { updateThrowables, THROW_RANGE } from '../../src/sim/throwables.js';
-import { windUp } from './fthrow.js';
+import { updateThrowables } from '../../src/sim/throwables.js';
+import { hurlSpeed, windUp } from './fthrow.js';
 import { updateRaid } from '../../src/sim/raid.js';
 import { emitNoise, pruneNoises } from '../../src/sim/noise.js';
 import { closeDoor, openDoor, unlockDoor } from '../../src/sim/doors.js';
@@ -36,7 +36,7 @@ import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
 import { ZOMBIE_MAP } from '../../src/data/maps.js';
-import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, HIT, HOME, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHOVE, TEST, TOWER, TUNE, WHIZ, OFFICE } from './fdata.js';
+import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, HIT, HOME, HURL, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHELL, SHOVE, TEST, TOWER, TUNE, WHIZ, OFFICE } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
 import { NO_LEGS } from './fhorde.js';
@@ -462,7 +462,7 @@ export function spreadOf(w, p) {
 
 // 投擲物往看的地方丟：平視、往上看是最遠，往下看就是看的那一塊地
 export function throwAt(p) {
-  return p.pitch < -0.02 ? clamp(p.eye / Math.tan(-p.pitch), 1, THROW_RANGE) : THROW_RANGE;
+  return p.pitch < -0.02 ? clamp(p.eye / Math.tan(-p.pitch), 1, HURL.far) : HURL.far;
 }
 
 // 你走路撞到東西：照看到的大小（fsolid.js），牆、窗、門照原版整格。敵人的走法不變。
@@ -669,12 +669,18 @@ export function stepBody(w, p, c, move) {
   const cw = gunOf(p);
   if (p.hop > 0) p.stepAcc = 0; // 在空中沒有腳步聲
   let reach = c.throw ? throwAt(p) : 10;
-  if (cw?.def.launcher) reach = rayWorld(w, eyeOf(p), dirOf(yaw, p.pitch), cw.def.range, 'bullet')?.t ?? cw.def.range; // 榴彈飛到準星指的地方
+  let spot = null; // 榴彈：準星指的地方
+  if (cw?.def.launcher && !c.throw) {
+    spot = rayWorld(w, eyeOf(p), dirOf(yaw, p.pitch), cw.def.range, 'bullet');
+    reach = (spot?.t ?? cw.def.range) * (spot ? Math.cos(p.pitch) : 1);
+  }
+  const id0 = w.nextThrowId;
   move(w, p, {
     moveX: cy * f - sy * s, moveY: sy * f + cy * s, aimX: p.x + cy * reach, aimY: p.y + sy * reach,
     sprint: run, aiming: c.aiming, fireHeld: c.fire && ready, firePressed: c.firePressed && ready,
     interactPressed: c.use, interactHeld: c.useHeld, ping: c.ping, reloadPressed: c.reload, ammoPressed: c.ammo, healPressed: c.heal, throw: c.throw, slot: c.slot, actions: c.actions,
   });
+  if (w.nextThrowId !== id0) for (const g of w.throwables) if (g.id >= id0 && g.owner === p.id) farther(p, g, spot, reach);
   if (w.wells) climb(w, p);
   p.angle = yaw;
   if (p.vault) vaulting(w, p);
@@ -691,6 +697,17 @@ export function stepBody(w, p, c, move) {
     p.eyeV = (p.eyeV - u * k * DT) * e;
   }
   updateLean(w, p, c, p.sprinting);
+}
+
+// 原版剛放出來的：自己丟的東西改成丟得比較遠；榴彈記下從多高飛到多高（原版是平面的，只有畫面用得到，hz：[槍口, 落點, 中間多拱]）
+function farther(p, g, spot, reach) {
+  if (g.energy) return;
+  if (!g.shell) return void Object.assign(g, { left: reach, speed: hurlSpeed(reach) });
+  const from = p.eye - SHELL.low;
+  const to = spot ? clamp(p.eye + Math.sin(p.pitch) * spot.t, 0.05, SHELL.top) : 0.05;
+  const all = Math.max(1, g.left);
+  // 沒有瞄到東西：照看的方向出去，再慢慢掉下來
+  g.hz = [from, to, clamp(spot ? all * SHELL.lob : (Math.tan(p.pitch) * all - to + from) / 4, ...SHELL.arc)];
 }
 
 // 倒地了（連線才有）：趴在地上慢慢爬，等隊友來扶

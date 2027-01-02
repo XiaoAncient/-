@@ -6,7 +6,7 @@ import { Sfx, soundFiles } from '../demo/fps/faudio.js';
 import { BLADES, BOOM_FAR, CALLS, FX, MOTOR, PELLETS } from '../demo/fps/fdata.js';
 import { cleanEvent, packEvent } from '../demo/fps/fproto.js';
 import { createWorld, emptyCmd, step } from '../demo/fps/fsim.js';
-import { B } from '../src/sim/tiles.js';
+import { B, F } from '../src/sim/tiles.js';
 import { MELEE } from '../src/data/items.js';
 
 // 沒有喇叭的 Sfx：記下放了哪個檔、合成了幾聲
@@ -212,4 +212,32 @@ test('近戰武器：重量、形狀差很多的有自己的揮空和砍中，�
   }
   assert.equal(BLADES.melee_axe, 'axe');
   assert.equal(BLADES.melee_knife, undefined);
+});
+
+test('彈殼落地、子彈飛過：用選的錄音；連發不會每一顆都響；草地上沒有叮的一聲', () => {
+  const { s, w, heard, play } = ear();
+  const floor = { id: F.CONCRETE };
+  w.map = { getFloor: () => floor.id };
+  s.me = { x: 10, y: 10, yaw: 0 };
+  s.w = w;
+  for (const [type, want] of [['rifle', 'brass'], ['pistol', 'brass'], ['sniper', 'brass'], ['shotgun', 'hull']]) {
+    heard.files.length = heard.made = 0;
+    s.shellAt = -9;
+    s.casing(type, 0.5);
+    assert.match(heard.files[0][0], new RegExp(`^fx_${want}_\\d$`), type);
+    assert.ok(heard.files[0][1].at && heard.files[0][1].when === 0.5, '掉在旁邊，晚一點才響');
+    assert.equal(heard.made, 0);
+  }
+  heard.files.length = 0;
+  s.shellAt = -9;
+  for (let i = 0; i < 20; i++) s.casing('smg', 0.5 + i * 0.055);
+  assert.ok(heard.files.length >= 8 && heard.files.length <= 11, `20 發響 ${heard.files.length} 聲`);
+  floor.id = F.GRASS;
+  heard.files.length = 0;
+  s.casing('rifle', 9);
+  assert.equal(heard.files.length, 0);
+  for (const [gun, want] of [['rifle_ar', 'crackby'], ['sniper_bolt', 'crackby'], ['lmg_556', 'crackby'], ['pistol_old', 'flyby'], ['smg_worn', 'flyby'], ['shotgun_pump', 'flyby'], ['crossbow', 'flyby']]) {
+    assert.deepEqual(play({ type: 'whiz', gun, ...near }), [want], gun);
+    assert.equal(heard.made, 0, `${gun} 不會再加合成的`);
+  }
 });

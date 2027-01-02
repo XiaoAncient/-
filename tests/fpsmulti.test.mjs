@@ -304,3 +304,43 @@ test('保險：少了哪一件、放到哪裡都說得出來', () => {
   assert.match(t, new RegExp(`放進倉庫（背包滿了）：${ITEMS[NAMES.b].name}、${ITEMS[NAMES.c].name}`));
   assert.match(claimText(was, was, [], new Set()), /都放不下/);
 });
+
+test('連線：丟滿 25 公尺、射榴彈，自己和隊友都看得到它飛到底；高延遲也一樣', () => {
+  for (const lag of [0, 6, 15]) for (const what of ['frag', 'shell']) {
+    const host = room();
+    const a = new Friend(host, { lag });
+    const b = new Friend(host, { lag, name: '乙' });
+    run(host, [a, b], 30 + lag * 2);
+    const w = host.world;
+    calm(w);
+    for (let y = 96; y < 126; y++) for (let x = 50; x < 110; x++) {
+      for (const k of [w, a.m.w, b.m.w]) k.map.setBlock(x, y, 0);
+    }
+    put(a.p, 60.5, 110.5);
+    put(b.p, 58.5, 112.5);
+    a.p.inv = [makeItem(w, 'throw_frag', 1)];
+    if (what === 'shell') {
+      a.p.weapons[0] = makeItem(w, 'launcher_40');
+      a.p.weapons[0].mag = 1;
+      a.p.slot = 0;
+    }
+    run(host, [a, b], 90 + lag * 2);
+    const seen = new Map([[a, []], [b, []]]);
+    let far = 0;
+    for (let i = 0; i < 150 + lag * 2; i++) {
+      run(host, [a, b], 1, (f) => (f !== a ? {} : what === 'shell' ? { fire: i < 3, firePressed: i === 0, pitch: 0.03 } : { throw: i < 40 ? 'frag' : null }));
+      for (const g of w.throwables) far = Math.max(far, Math.hypot(g.x - g.ox, g.y - g.oy));
+      for (const [f, list] of seen) for (const g of f.m.w.throwables) list.push({ d: Math.hypot(g.x - g.ox, g.y - g.oy), landed: Boolean(g.landed), shell: g.shell, hz: g.hz });
+    }
+    const name = `${what}、延遲 ${lag} 步`;
+    assert.ok(far > 24.5, `${name}：飛了 ${far.toFixed(1)}`);
+    for (const [f, list] of seen) {
+      const who = f === a ? '自己' : '隊友';
+      const top = Math.max(...list.map((g) => g.d));
+      assert.ok(list.length > 25, `${name}：${who}看到 ${list.length} 步`);
+      assert.ok(top > far - 2.5, `${name}：${who}看到它飛到 ${top.toFixed(1)}`);
+      if (what === 'shell') assert.ok(list.every((g) => g.shell && g.hz), `${name}：${who}知道它多高`);
+      else assert.ok(list.some((g) => g.landed), `${name}：${who}看到它落地`);
+    }
+  }
+});

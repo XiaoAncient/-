@@ -149,6 +149,10 @@
 | `fx_bounce_*` | 手榴彈、閃光彈、煙霧彈落地 | Kenney「50 RPG sound effects」的 footstep；BMacZero「Metal Impact Sounds」 | 都是 CC0：https://opengameart.org/content/50-rpg-sound-effects 、https://opengameart.org/content/metal-impact-sounds |
 | `fx_light_*` | 用打火機點汽油彈 | dawith「Zippo Click Sound」；點火和火苗的聲音是自己用程式做的 | CC0（https://opengameart.org/content/zippo-click-sound） |
 | `fx_horn_*` | 火車的汽笛 | bart「Steam whistle」 | CC0（https://opengameart.org/content/steam-whistle） |
+| `fx_brass_*` | 彈殼落地 | GrayJoy「Brass bullet shell casing drop onto concrete, multiple takes」 | CC0：https://freesound.org/people/GrayJoy/sounds/210102/ |
+| `fx_hull_*` | 霰彈殼落地 | JohnDelayniKIng「Shotgun shell ejection」 | CC0：https://freesound.org/people/JohnDelayniKIng/sounds/147261/ |
+| `fx_crackby_*` | 步槍、狙擊槍的子彈飛過去（鞭子的聲音：一樣是超音速的「啪」） | G.Lamont「Whip Cracks」 | CC0：https://freesound.org/people/G.Lamont/sounds/118068/ |
+| `fx_flyby_*` | 手槍、衝鋒槍、霰彈的子彈飛過去 | GO_s0unds123「Bullet Fly By」 | CC0：https://freesound.org/people/GO_s0unds123/sounds/730351/ |
 | `fx_shiphorn_*` | 船的汽笛 | tonejs-instruments 的長號、低音號取樣（降低音高、疊在一起、加上回音） | CC-BY 3.0（https://github.com/nbrosowsky/tonejs-instruments ，授權 https://creativecommons.org/licenses/by/3.0/ ） |
 | `fx_heli_*` | 直升機 | aquinn「Helicopter Sounds」 | CC0（https://opengameart.org/content/helicopter-sounds） |
 | `fx_boat_*` | 船的引擎 | yd「War on Water: SNDFX」 | CC0（https://opengameart.org/content/war-on-water-sndfx） |

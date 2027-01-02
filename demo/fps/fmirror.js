@@ -16,7 +16,8 @@ import { cleanAttachments } from '../../src/data/attachments.js';
 import { cleanBody, cleanEvent, cleanFlyer, cleanLaser, cleanPings, cleanSelf, packCmd, readFoe } from './fproto.js';
 import { climbHunch } from './fzombie.js';
 import { windUp } from './fthrow.js';
-import { THROW_COOLDOWN, THROW_RANGE, THROW_SPEED, throwLanding, throwableOf } from '../../src/sim/throwables.js';
+import { THROW_COOLDOWN, throwableOf } from '../../src/sim/throwables.js';
+import { hurlSpeed, landing } from './fthrow.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -297,16 +298,16 @@ export class Mirror {
 
   // ---------- 投擲物 ----------
 
-  // 自己丟的：離手馬上飛出去，落點的算法和房主一樣（src/sim/throwables.js 的 throwItem）
+  // 自己丟的：離手馬上飛出去，落點的算法和房主一樣（fsim.js 的 farther）
   toss(kind) {
     const { w } = this;
     const p = w.player;
     if (w.safehouse || !throwableOf(p, kind)) return;
-    const d = Math.min(THROW_RANGE, Math.max(1, throwAt(p)));
+    const d = throwAt(p);
     const [dx, dy] = [Math.cos(p.angle), Math.sin(p.angle)];
-    const to = throwLanding(w, p.x, p.y, p.x + dx * d, p.y + dy * d);
+    const to = landing(w, p.x, p.y, dx, dy, d);
     const at = { x: p.x, y: p.y, px: p.x, py: p.y, ox: p.x, oy: p.y };
-    this.tossed.push({ id: -1 - w.tick * 10 - this.tossed.length, kind, owner: p.id, ...at, dx, dy, left: d, go: Math.hypot(to.x - p.x, to.y - p.y), t: 0, landed: false, hid: null });
+    this.tossed.push({ id: -1 - w.tick * 10 - this.tossed.length, kind, owner: p.id, ...at, dx, dy, left: d, speed: hurlSpeed(d), go: Math.hypot(to.x - p.x, to.y - p.y), t: 0, landed: false, hid: null });
     w.throwables = [...w.throwables, this.tossed.at(-1)];
     this.flung++;
     w.out.push(personal({ type: 'throw', id: p.id, x: p.x, y: p.y, kind }, p));
@@ -347,7 +348,7 @@ export class Mirror {
         g.py = g.y;
         g.t += DT;
         if (g.landed) continue;
-        const step = Math.min(THROW_SPEED * DT, g.go);
+        const step = Math.min(g.speed * DT, g.go);
         Object.assign(g, { x: g.x + g.dx * step, y: g.y + g.dy * step, left: g.left - step, go: g.go - step });
         if (g.go > 1e-6) continue;
         g.landed = true;

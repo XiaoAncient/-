@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FpsHost } from '../demo/fps/fhost.js';
 import { Mirror } from '../demo/fps/fmirror.js';
-import { cleanBody, cleanCmd, packBody, packCmd } from '../demo/fps/fproto.js';
+import { cleanBody, cleanCmd, cleanFlyer, packBody, packCmd, packFlyer } from '../demo/fps/fproto.js';
 import { createWorld, dressPlayer, emptyCmd, step } from '../demo/fps/fsim.js';
 import { animate, drawScav, newAnim } from '../demo/fps/fbody.js';
 import { Parts } from '../demo/fps/fmodel.js';
@@ -14,7 +14,9 @@ import { applyMapChanges, createMirror } from '../src/net/client.js';
 import { GAME_VERSION } from '../src/config.js';
 import { ITEMS } from '../src/data/items.js';
 import { makeItem } from '../src/sim/inventory.js';
-import { THROW_COOLDOWN } from '../src/sim/throwables.js';
+import { THROW_COOLDOWN, THROW_RANGE } from '../src/sim/throwables.js';
+import { B, F } from '../src/sim/tiles.js';
+import { hurlSpeed, landing } from '../demo/fps/fthrow.js';
 
 const CODE = '123456';
 const hello = (o = {}) => JSON.stringify({ t: 'hello', v: GAME_VERSION, fv: NET.ver, code: CODE, name: '甲', ...o });
@@ -307,5 +309,105 @@ test('準備丟東西的聲音：拔插銷、點打火機各響一次，娃娃�
     const want = cue ? [cue] : [];
     assert.deepEqual(run(), want, kind);
     assert.deepEqual(run(), want, `${kind} 第二次`);
+  }
+});
+
+// 空曠的地方：丟、射出去不會碰到東西
+function field() {
+  const a = alone('frag');
+  const { w, p } = a;
+  for (let y = 96; y < 126; y++) for (let x = 50; x < 110; x++) {
+    w.map.setBlock(x, y, B.NONE);
+    w.map.setFloor(x, y, F.GRASS);
+    if (w.roof) w.roof[y * w.map.w + x] = 0;
+  }
+  Object.assign(p, { x: 60.5, y: 110.5, px: 60.5, py: 110.5, lift: 0, plift: 0 });
+  w.entities = [p];
+  return a;
+}
+
+test('丟得比原版遠：平視最遠 25 公尺，往下看就丟到看的地方；閃光彈飛到了才亮；碰到牆一樣停', () => {
+  const far = (kind, pitch, wall) => {
+    const { w, p } = field();
+    p.inv = [makeItem(w, `throw_${kind}`, 1)];
+    if (wall) for (let y = 105; y < 117; y++) w.map.setBlock(wall, y, B.WALL);
+    const x = p.x;
+    go(w, 2, { throw: kind, yaw: 0, pitch });
+    let last = null;
+    for (let i = 0; i < 200; i++) {
+      go(w, 1, { yaw: 0, pitch });
+      const g = w.throwables[0];
+      if (g) last = { d: g.x - x, landed: g.landed, t: g.t };
+      if (g?.landed) break;
+    }
+    return last;
+  };
+  assert.ok(HURL.far > THROW_RANGE);
+  for (const kind of HURLS) {
+    const q = far(kind, 0);
+    assert.ok(Math.abs(q.d - HURL.far) < 0.5 || kind === 'molotov' && q.d > HURL.far - 1, `${kind} 丟了 ${q.d.toFixed(1)} 公尺`);
+    if (kind !== 'molotov') assert.ok(q.landed, `${kind} 落地了才爆`);
+    assert.ok(q.t <= HURL.air + 0.05);
+  }
+  const near = far('smoke', -Math.atan2(1.6, 8));
+  assert.ok(near.landed && Math.abs(near.d - 8) < 0.7, `看 8 公尺的地上，丟了 ${near.d.toFixed(1)}`);
+  const hit = far('frag', 0, 80);
+  assert.ok(hit.landed && hit.d < 19.6 && hit.d > 18.5, `牆在 19.5 公尺，停在 ${hit.d.toFixed(1)}`);
+});
+
+test('自己先算的落點和房主的一樣：空地、遠的牆、近的牆', () => {
+  for (const wall of [0, 66, 74, 76, 80]) for (const d of [3, 13.9, 14, 14.6, 20, 25]) {
+    const { w, p } = field();
+    if (wall) for (let y = 105; y < 117; y++) w.map.setBlock(wall, y, B.WALL);
+    const at = landing(w, p.x, p.y, 1, 0, d);
+    const g = { id: 900, item: 'throw_smoke', kind: 'smoke', owner: p.id, x: p.x, y: p.y, px: p.x, py: p.y, dx: 1, dy: 0, left: d, speed: hurlSpeed(d), t: 0, fuse: 9, landed: false, ox: p.x, oy: p.y };
+    w.throwables = [g];
+    go(w, 100);
+    assert.ok(Math.abs(g.x - at.x) < 0.35, `牆 ${wall}、丟 ${d}：房主 ${(g.x - p.x).toFixed(2)}、自己 ${(at.x - p.x).toFixed(2)}`);
+  }
+});
+
+test('榴彈：從槍口飛到準星指的地方，看得到榴彈和後面的煙；煙留在空中、爆了就不再冒', () => {
+  const { w, p } = field();
+  for (let y = 105; y < 117; y++) w.map.setBlock(80, y, B.WALL);
+  p.weapons = [makeItem(w, 'launcher_40'), null];
+  const pitch = 0.02;
+  go(w, 40, { yaw: 0, pitch });
+  p.weapons[0].mag = 1;
+  const view = Object.assign(Object.create(View.prototype), { w, time: 0, bits: [], zone: 0, parts: { 'throw.grenade': {} }, lightAt: () => 1, quads: [] });
+  view.quad = (...a) => view.quads.push(a);
+  const eye = [p.x, p.eye, p.y];
+  const Bs = { r: [0, 0, 1], u: [0, 1, 0], f: [1, 0, 0] };
+  const v = { dt: DT, alpha: 1, far: 130 };
+  let seen = 0;
+  const highs = [];
+  for (let i = 0; i < 80; i++) {
+    go(w, 1, { yaw: 0, pitch, fire: i === 0, firePressed: i === 0 });
+    const g = w.throwables.find((q) => q.shell);
+    const lit = view.shells(v, eye, Bs);
+    if (!g) continue;
+    if (Math.hypot(g.x - g.ox, g.y - g.oy) > 2) assert.ok(lit.length > 3, '亮尾巴和亮點');
+    assert.ok(g.hz, '記了高度');
+    const back = cleanFlyer(JSON.parse(JSON.stringify(packFlyer(g))), w);
+    assert.ok(back.shell && back.hz.every((h, j) => Math.abs(h - g.hz[j]) < 0.02), '連線的人也知道多高');
+    const list = view.lying(v, eye).flatMap((o) => o.list).filter((q) => q[0] === 'throw.grenade');
+    if (!list.length) continue;
+    seen++;
+    highs.push(list[0][1].o[1]);
+    assert.ok(Math.hypot(...list[0][1].r) > 1.5, '畫大一點');
+  }
+  assert.ok(seen > 20, `看得到 ${seen} 步`);
+  assert.ok(Math.abs(highs[0] - p.eye) < 0.4 && Math.abs(highs.at(-1) - (p.eye + 19.5 * Math.tan(pitch))) < 0.3, `高度 ${highs[0].toFixed(2)} → ${highs.at(-1).toFixed(2)}`);
+  const smoke = view.bits.length;
+  assert.ok(smoke > 60 && smoke < 120, `煙 ${smoke} 團`);
+  assert.ok(Math.min(...view.bits.map((b) => b.x)) - p.x > 0.7, '不會在眼前冒煙');
+  assert.ok(Math.max(...view.bits.map((b) => b.x)) - p.x > 17, '一路到牆邊');
+  view.shells(v, eye, Bs);
+  assert.ok(view.bits.length === smoke && view.puffed.size === 0);
+  const thin = (a, b) => view.bits.filter((q) => q.x - p.x > a && q.x - p.x < b).reduce((m, q) => Math.max(m, q.a * q.s), 0);
+  assert.ok(thin(0, 2) < thin(12, 20) * 0.25, '眼前的煙又小又淡，不會擋住');
+  for (const bad of [['a', 1, 1], [1e99, 1, 1], [1]]) {
+    const q = cleanFlyer([5, 5, 60, 110, 60, 110, 0, 5, 0, 1, 1, ...bad], w);
+    assert.ok(q.hz === null || q.hz.every((h) => h >= 0 && h <= 40));
   }
 });

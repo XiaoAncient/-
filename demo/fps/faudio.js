@@ -512,6 +512,13 @@ export class Sfx {
     const at = { x: p.x - Math.sin(p.yaw) * 0.9, y: p.y + Math.cos(p.yaw) * 0.9, z: 0 };
     const hard = HARD.has(this.w.map.getFloor(Math.floor(p.x), Math.floor(p.y)));
     if (!hard) return this.noise(0.05, 0.05, 1500, { at, when });
+    // 連發的時候不要每一顆都響，會糊成一片
+    const lands = this.ctx.currentTime + when;
+    if (lands - (this.shellAt ?? -9) < 0.1) return;
+    this.shellAt = lands;
+    // 手槍的彈殼小、聲音高一點，狙擊槍的低一點
+    const rate = { pistol: 1.06, smg: 1.06, sniper: 0.9, lmg: 0.96 }[type] ?? 1;
+    if (this.fx(type === 'shotgun' ? 'hull' : 'brass', { at, when, rate: rate * rnd(0.96, 1.04) })) return;
     let t = when;
     for (let i = 0, v = 0.09; i < 4; i++, v *= 0.55) {
       if (type === 'shotgun') {
@@ -934,11 +941,13 @@ export class Sfx {
         this.noise(0.25, 0.1, 260, { wet: 0.3 });
       }
     } else if (e.type === 'whiz') {
-      // 子彈從旁邊飛過去：步槍是很尖的「啪」，都有一點「咻」
+      // 子彈從旁邊飛過去：步槍、狙擊槍比聲音快，是很尖的「啪」；手槍、衝鋒槍、霰彈、弩是「咻」
       const o = { at, far: 60, wet: 0.05 };
       const fast = !['pistol', 'smg', 'shotgun'].includes(WEAPONS[e.gun]?.type ?? 'bow') && !WEAPONS[e.gun]?.bow && WEAPONS[e.gun]?.type !== 'bow';
-      if (fast) this.noise(0.022, 0.75, 1800, { ...o, type: 'highpass', rise: 0.0005 });
-      this.noise(0.17, fast ? 0.28 : 0.42, 4200, { ...o, type: 'bandpass', q: 1.6, to: 850, rise: 0.012 });
+      if (!this.fx(fast ? 'crackby' : 'flyby', o)) {
+        if (fast) this.noise(0.022, 0.75, 1800, { ...o, type: 'highpass', rise: 0.0005 });
+        this.noise(0.17, fast ? 0.28 : 0.42, 4200, { ...o, type: 'bandpass', q: 1.6, to: 850, rise: 0.012 });
+      }
     } else if (e.type === 'cycle') {
       const { type, rpm } = WEAPONS[e.gun];
       const T = 60 / rpm; // 對著手上的動作（fmodel.js 的 cyclePose）
