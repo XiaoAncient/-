@@ -198,7 +198,26 @@ void main(){ ivec2 S=textureSize(depth,0); ivec2 p=ivec2(gl_FragCoord.xy); vec4 
     c=vec3(0.30,1.0,0.36)*g; }
   o=vec4(mix(c,vec3(dot(c,vec3(0.33)))*0.6,dead*0.7),1.0); }`;
 
+// 女僕（fmaid.js）：一張皮、每點跟著四根骨頭。貼圖是畫好的，所以直接拿貼圖的顏色，不經過 tone
+const MAIDVS = `
+layout(location=0) in vec3 pos; layout(location=1) in vec3 nrm; layout(location=2) in vec2 uv; layout(location=3) in uvec4 bi; layout(location=4) in vec4 bw;
+uniform vec4 bones[180]; uniform vec3 lo; uniform vec3 hi; uniform vec4 spot; uniform mat4 vp;
+out vec3 vP; out vec3 vN; out vec2 vUv; out float vX;
+vec3 on(vec4 p){ vec3 o=vec3(0.0); for(int i=0;i<4;i++){ int b=int(bi[i])*3; o+=bw[i]*vec3(dot(bones[b],p),dot(bones[b+1],p),dot(bones[b+2],p)); } return o; }
+void main(){
+  vec3 q=mix(lo,hi,pos); vX=abs(q.x); vec3 p=on(vec4(q,1.0)), n=on(vec4(nrm,0.0)); float c=cos(spot.w),s=sin(spot.w);
+  vP=spot.xyz+vec3(c*p.z-s*p.x,p.y,s*p.z+c*p.x); vN=vec3(c*n.z-s*n.x,n.y,s*n.z+c*n.x); vUv=uv; gl_Position=vp*vec4(vP,1.0); }`;
+const MAIDFS = `
+in vec3 vP; in vec3 vN; in vec2 vUv; uniform sampler2D skin; uniform float skyMul; uniform vec3 look; uniform float lips; in float vX; layout(location=0) out vec4 o;
+void main(){
+  if(vX>lips&&vUv.x>0.415&&vUv.x<0.45&&vUv.y>0.515&&vUv.y<0.6) discard; // 嘴巴裡面比嘴巴寬：旁邊的不畫，不然嘴角外面會漏出一條線
+  vec3 N=normalize(vN), V=normalize(eye-vP); if(dot(N,V)<-0.15) N=-N; gP=vP;
+  // 臉（貼圖的左下角）：整張當成朝同一邊，影子才不會一塊一塊的；鼻子、嘴巴裡面的深淺不畫墨線，線條貼圖上已經有了
+  float face=vUv.x<0.5&&vUv.y>0.5?1.0:0.0; N=normalize(mix(N,look,face*0.9));
+  o=vec4(fog(texture(skin,vUv).rgb*(ambient(N,skyMul)+lights(N)),vP),mix(0.66,0.0,face)); }`; // 衣服的蕾絲很細：墨線少一點
+
 export const SHADERS = {
+  maid: [HEAD + MAIDVS, HEAD + COMMON + MAIDFS],
   solid: [HEAD + VS, HEAD + COMMON + FS],
   leaf: [HEAD + VS, `${HEAD}#define LEAF\n${COMMON}${FS}`],
   ground: [HEAD + VS, HEAD + COMMON + GROUND],

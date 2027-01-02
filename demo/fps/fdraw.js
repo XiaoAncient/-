@@ -23,7 +23,7 @@ import { SHINE } from './fshow.js';
 import { animate, drawScav, newAnim } from './fbody.js';
 import { shapeOf } from './fspec.js';
 import { flashSeen, flashSize, floorAt, groundStain, inside, muzzleSmoke, relative, severed, splash, stepGib, tracerOf } from './fgore.js';
-import { headOf, rayWorld } from './fray.js';
+import { canSee, headOf, rayWorld } from './fray.js';
 import { dirOf, lampOf } from './fsim.js';
 import { extractDefs, extractStatus } from '../../src/sim/raid.js';
 import { B } from '../../src/sim/tiles.js';
@@ -32,6 +32,7 @@ import { smokeRadius } from '../../src/sim/throwables.js';
 import { WEAPONS } from '../../src/data/items.js';
 import { CLIMB, DRAW, FLASH, GORE, GUNPLAY, HOME, HURL, MOVES, NIGHT, QUALITY, SCHOOL, SHELL, TEST, TOWER } from './fdata.js';
 import { dummyGeo } from './fhome.js';
+import { MaidMesh } from './fmaidgl.js';
 import { isBoards, zombGeo, zombThings } from './fasylum.js';
 import { isOffice, officeEvent, officeFx, officeGeo } from './fotfx.js';
 import { bossEvent, bossFx, bossLights, flameOf, ghostOfBoss } from './fbossfx.js';
@@ -137,6 +138,7 @@ export class View {
     this.empty = gl.createVertexArray();
     const models = assets['models.json'] ? readModels(assets['models.json']) : null;
     this.models = models;
+    this.maid = assets['maid.json'] ? new MaidMesh(gl, assets['maid.json'], assets['maid_c.webp']) : null;
     Object.assign(this, { rough: {}, small: {}, herd: new Map(), boneBuf: new Float32Array(CROWD.bones * 16) });
     // 會動的零件。槍、衣服、配件用到才做（wear）；名字後面有 ~ 的是遠處用的簡單版
     this.parts = {};
@@ -1036,6 +1038,20 @@ export class View {
       this.set({ skyMul: m.sky, shine: m.bones.fx?.shine ?? SHINE }); // 隊友的金色槍按 Y：一樣會慢慢亮起來
       const list = m.herd ? this.drawHerd(m) : m.list;
       if (list.length) this.drawParts(list, shifted(m.off), m.lo, this.gore ? m.wounds : null);
+    }
+    if (w.maid && this.maid) {
+      if (this.maid.home !== w) { // 剛走進安全屋
+        this.maid.home = w;
+        this.maid.maid.reset(w.maid.angle);
+      }
+      const [dx, dy] = [eye[0] - w.maid.x, eye[2] - w.maid.y];
+      if (this.maid.maid.update(v.dt, { dx, dy, high: eye[1], see: !p.dead && canSee(w, { x: w.maid.x, y: w.maid.y, z: 1.4 }, { x: eye[0], y: eye[2], z: eye[1] }), ...v.maid })) this.bowed = true;
+      // 一張貼圖的綁定和別的不一樣（不是陣列），畫完要換回來
+      this.use('maid', { skyMul: this.lightAt(w.maid) });
+      this.drawn += this.maid.draw(this, w.maid);
+      this.bound = '';
+      this.use('solid', { clip: NOCLIP });
+      this.useTex('mats');
     }
     this.set({ shine: SHINE });
     for (const g of this.gibs) {

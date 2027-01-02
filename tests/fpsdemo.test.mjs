@@ -465,7 +465,7 @@ test('第一人稱：地圖的模型頂點都正常、貼圖編號對得到、�
 
 test('第一人稱：美術素材都在、都不是空的、出處有寫、伺服器認得', () => {
   const list = files();
-  assert.equal(new Set(list).size, MATS.length + LEAVES.length + GUNTEX.length + 1);
+  assert.equal(new Set(list).size, MATS.length + LEAVES.length + GUNTEX.length + 3); // models.json、吳小刻的兩個檔
   const credits = fs.readFileSync(new URL('../assets/CREDITS.md', import.meta.url), 'utf8');
   const serve = fs.readFileSync(new URL('../tools/serve.mjs', import.meta.url), 'utf8');
   for (const f of list) {
@@ -1706,8 +1706,8 @@ test('第一人稱的小地圖：只換配色，牆是墨線、能走的地方�
 });
 
 test('第一人稱：場景是墨線平塗：沒有影子、光束、光暈，每一支著色器要的數字都有給', () => {
-  assert.deepEqual(Object.keys(SHADERS).sort(), ['final', 'fx', 'ground', 'leaf', 'sky', 'solid']);
-  const draw = ['fdraw', 'fhordefx'].map((f) => fs.readFileSync(new URL(`../demo/fps/${f}.js`, import.meta.url), 'utf8')).join('\n'); // 濃霧、停電的數字在 fhordefx.js 算
+  assert.deepEqual(Object.keys(SHADERS).sort(), ['final', 'fx', 'ground', 'leaf', 'maid', 'sky', 'solid']);
+  const draw = ['fdraw', 'fhordefx', 'fmaidgl'].map((f) => fs.readFileSync(new URL(`../demo/fps/${f}.js`, import.meta.url), 'utf8')).join('\n'); // 濃霧、停電的數字在 fhordefx.js 算
   for (const [k, l] of Object.entries(SHADERS)) {
     for (const src of l) {
       assert.ok(src.startsWith('#version 300 es') && !/undefined|NaN/.test(src), k);

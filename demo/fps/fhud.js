@@ -19,7 +19,7 @@ import { gunOf, placeName, spreadOf } from './fsim.js';
 import { roundText, stuckText, zombiePrompt, zombieToast } from './fzhud.js';
 import { PAP } from '../../src/sim/stats.js';
 import { ZM } from '../../src/sim/zombies.js';
-import { HIT, LOW, RELOAD, SAY, SCHOOL } from './fdata.js';
+import { HIT, LOW, MAID, RELOAD, SAY, SCHOOL } from './fdata.js';
 import { PING_STYLE } from '../../src/render/pings.js';
 import { pic } from './ficons.js';
 import { K, keyOf, keysVer, pressed } from './fkeys.js';
@@ -46,6 +46,7 @@ export function promptText(t, w) {
   if (t.kind === 'portal') return K`F　${t.portal.zone === 0 ? '進入' : ''}${t.portal.label}${t.portal.kind === 'door' ? '（按住：慢慢開，沒有聲音）' : ''}`;
   if (t.kind === 'reloader') return K('F　裝彈台（用身上的火藥做子彈）');
   if (t.kind === 'trader') return K('F　和商人說話、交易');
+  if (t.kind === 'maid') return K`F　和${MAID.name}說話`;
   if (t.kind === 'bench') return K('F　工作檯（修理・改造・配件・做子彈・分解・升級）');
   if (t.kind === 'dummy') return K`F　換假人的防彈衣：現在 ${t.cls ? `${t.cls} 級` : '沒穿'}（Shift＋F 往回）`;
   if (t.kind === 'exit') return K('F　出發');

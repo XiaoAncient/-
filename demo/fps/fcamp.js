@@ -7,6 +7,7 @@ import { UPGRADES, upgradeBonus } from '../../src/data/upgrades.js';
 import { previewExtracts } from '../../src/sim/raid.js';
 import { CASE } from './fitems.js';
 import { TEST } from './fdata.js';
+import { cleanMaid } from './fmaidtalk.js';
 import { ITEMS } from '../../src/data/items.js';
 
 export const randomSeed = () => (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1;
@@ -33,7 +34,9 @@ const tidy = (profile) => {
 // 見面禮：每個存檔送一次 G胖的私密箱箱，放在倉庫，第一把鑰匙免費。之前就在玩的存檔也有
 // gift：還有幾把免費的鑰匙（沒有這一欄就是還沒送過）
 // school：新手教學玩過了沒（沒有這一欄就是還沒，之前就在玩的存檔也要玩一次）：done 撤離過、skip 按了跳過
-function welcome(profile, { gift, school } = {}) {
+// maid：和吳小刻的關係（fmaidtalk.js）
+function welcome(profile, { gift, school, maid } = {}) {
+  profile.maid = cleanMaid(maid);
   if (['done', 'skip'].includes(school)) profile.school = school;
   profile.gift = Number.isInteger(gift) && gift >= 0 && gift <= CASE.gift ? gift : CASE.gift;
   if (gift === undefined) profile.stash.push({ id: CASE.id, n: 1 });

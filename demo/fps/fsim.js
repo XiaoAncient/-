@@ -37,7 +37,7 @@ import { hasStim, isNeedle } from '../../src/sim/stims.js';
 import { NOISE, PLAYER, VISION } from '../../src/config.js';
 import { ENEMIES } from '../../src/data/enemies.js';
 import { ZOMBIE_MAP } from '../../src/data/maps.js';
-import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, HIT, HOME, HURL, IMPULSE, JUMP, LAMP_OFF, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHELL, SHOVE, TEST, TOWER, TUNE, WHIZ, OFFICE } from './fdata.js';
+import { BODY, DOORS, DT, FREE_KIT, GORE, GUNPLAY, GUN_KG, HIT, HOME, HURL, IMPULSE, JUMP, LAMP_OFF, MAID, MOVES, NET, NIGHT, PRESS, RANGE, RECOIL, RELOAD, SHAPES, SHELL, SHOVE, TEST, TOWER, TUNE, WHIZ, OFFICE } from './fdata.js';
 import { pushOut, vaultSpot } from './fsolid.js';
 import { sitesOf } from './fmine.js';
 import { NO_LEGS } from './fhorde.js';
@@ -95,6 +95,7 @@ export function createSafe(profile, seed, { tune = TUNE, cls = 0, from = 'bed' }
   rows.forEach((r, y) => [...r].forEach((_, x) => (roof[(y + w.home.y) * w.map.w + x + w.home.x] = 1))); // 整棟都在室內
   w.merchant.type = 'merchant'; // 畫的時候挑衣服用
   dress(w.merchant);
+  w.maid = { id: 'maid', x: w.home.x + MAID.at[0], y: w.home.y + MAID.at[1], angle: MAID.at[2] }; // 只有安全屋有，原版的規則不知道她
   oneDummy(w, w.home.x + RANGE.at[0], w.home.y + RANGE.at[1], cls);
   return dressUp(w, seed, tune, null, roof);
 }
@@ -152,9 +153,15 @@ export function dummyArmor(w, cls) {
   const id = RANGE_ARMORS[cls] ?? null;
   Object.assign(t, { armor: id ? makeItem(w, id) : null, name: id ? `靶（${cls} 級防彈衣）` : '靶（沒有護甲）', recentDmg: 0, lastHitTime: -99 });
 }
+const nearMaid = (m, p) => {
+  const [dx, dy] = [m.x - p.x, m.y - p.y];
+  const d = Math.hypot(dx, dy);
+  return d < MAID.talk && (dx * Math.cos(p.angle) + dy * Math.sin(p.angle)) / d > Math.cos(MAID.facing);
+};
 // 面前可以按 F 的東西：原版的，加上靶場裡換假人的護甲
 export function facingThing(w, p) {
   const t = findInteractable(w, p);
+  if (!t && w.maid && nearMaid(w.maid, p)) return { kind: 'maid' };
   return t || !inRange(w, p) ? t : { kind: 'dummy', cls: w.targets[0].armor?.cls ?? 0, max: RANGE_ARMORS.length - 1 };
 }
 
@@ -273,6 +280,7 @@ export function stepAll(w, cmds) {
   for (const e of w.enemies) follow(w, e);
   if (w.pals) for (const e of w.entities) if (e.kind === 'player' && e.dead) e.deadT += DT;
   for (const p of w.players) shove(w, p);
+  if (w.maid) for (const p of w.players) aside(w, p);
   settle(w);
   tuck(w, w.players);
   translate(w);
@@ -313,6 +321,16 @@ export function tuck(w, folk) {
     e.pback = e.back ?? 0;
     e.back = e.dead ? e.pback : e.pback + (want - e.pback) * (1 - Math.exp(-24 * DT));
   }
+}
+
+// 走到女僕身上：往旁邊讓開
+function aside(w, p) {
+  const [dx, dy] = [p.x - w.maid.x, p.y - w.maid.y];
+  const d = Math.hypot(dx, dy);
+  const R = MAID.r + PLAYER.radius;
+  if (d >= R) return;
+  const [u, v] = d > 1e-3 ? [dx / d, dy / d] : [0, 1];
+  moveCircle(w.map, p, u * (R - d), v * (R - d), PLAYER.radius);
 }
 
 // 很大隻的敵人（SHAPES 的 wide）：身體比原版的圓寬，人碰到牠旁邊會被擋在外面。不會影響咬不咬得到（那是看前面）
@@ -635,6 +653,7 @@ export function stepBody(w, p, c, move) {
   }
   if (c.use && w.range) {
     const f = facingThing(w, p);
+    if (f?.kind === 'maid') w.out.push({ type: 'ui', ui: 'maid', to: p.id });
     if (f?.kind === 'dummy') {
       const cls = (f.cls + (c.sprint ? f.max : 1)) % (f.max + 1); // 按著 Shift 是往回
       dummyArmor(w, cls);

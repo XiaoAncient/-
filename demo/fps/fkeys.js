@@ -27,19 +27,23 @@ let binds = { ...DEFAULTS };
 let ver = 0;
 export const keysVer = () => ver; // 改過幾次：畫面上記著舊字的，看這個知道要重畫
 
-// 左右兩個 Shift 當成同一個
-export const same = (code) => (code === 'ShiftRight' ? 'ShiftLeft' : code);
+// 左右兩個 Shift、Ctrl 當成同一個
+export const same = (code) => ({ ShiftRight: 'ShiftLeft', ControlRight: 'ControlLeft' })[code] ?? code;
+// Ctrl 要在全螢幕才不會關掉分頁（fctrl.js）：只有 Chrome、Edge 這一類的瀏覽器、而且這個網頁可以全螢幕的時候才行
+export const canCtrl = (nav = globalThis.navigator, doc = globalThis.document) => Boolean(nav?.keyboard?.lock && doc?.fullscreenEnabled);
+export const usesCtrl = () => Object.values(binds).includes('ControlLeft');
 const KEY = /^(Key[A-Z]|Digit\d|Numpad\w{1,10}|Arrow(Up|Down|Left|Right)|ShiftLeft|Space|Tab|Enter|Backspace|CapsLock|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Insert|Delete|Home|End|PageUp|PageDown|IntlBackslash|Mouse[0-4])$/;
 // 這個鍵可以用嗎。回傳 null（可以）或為什麼不行
-export function noGood(code) {
+export function noGood(code, ctrl = canCtrl()) {
   if (KEY.test(same(code))) return null;
-  if (/^(Control|Alt|Meta|OS)/.test(code)) return 'Ctrl、Alt、Windows 鍵不能用：和別的鍵一起按會關掉網頁（例如 Ctrl＋W）';
+  if (same(code) === 'ControlLeft') return ctrl ? null : '這裡不能用 Ctrl：Ctrl＋W 會關掉網頁，要能開全螢幕才擋得住。用電腦版的 Chrome 或 Edge 開網址版就可以';
+  if (/^(Alt|Meta|OS)/.test(code)) return 'Alt、Windows 鍵不能用：會跳到別的視窗';
   if (/^F\d+$/.test(code)) return 'F1～F12 不能用：瀏覽器自己要用（例如 F5 重新整理）';
   return '這個鍵不能用，換一個';
 }
 
 const NAMES = {
-  Space: '空白鍵', ShiftLeft: 'Shift', CapsLock: 'Caps', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '左中括號', BracketRight: '右中括號', Backslash: '\\', IntlBackslash: '\\', Semicolon: ';', Quote: "'",
+  Space: '空白鍵', ShiftLeft: 'Shift', ControlLeft: 'Ctrl', CapsLock: 'Caps', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '左中括號', BracketRight: '右中括號', Backslash: '\\', IntlBackslash: '\\', Semicolon: ';', Quote: "'",
   Comma: ',', Period: '.', Slash: '/', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', PageUp: 'PgUp', PageDown: 'PgDn',
   Mouse0: '左鍵', Mouse1: '中鍵', Mouse2: '右鍵', Mouse3: '側鍵 1', Mouse4: '側鍵 2',
   NumpadAdd: '數字鍵 +', NumpadSubtract: '數字鍵 -', NumpadMultiply: '數字鍵 *', NumpadDivide: '數字鍵 /', NumpadDecimal: '數字鍵 .', NumpadEnter: '數字鍵 Enter',

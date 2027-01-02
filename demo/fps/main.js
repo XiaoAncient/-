@@ -14,7 +14,7 @@ import { Hands, inHurry, raiseAct, raiseKind } from './fhold.js';
 import { Fallen } from './fdown.js';
 import { Medic } from './fmed.js';
 import { Hurler } from './fhurl.js';
-import { DOORS, DT, HOME, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SCHOOL, SPAWN_FIGHT, TEST, ZOMB } from './fdata.js';
+import { DOORS, DT, HOME, MAID, MOUSE, MOVES, NIGHT, PING_UI, PLACES, TUNE, TUNE_INFO, QUALITY, SCHOOL, SPAWN_FIGHT, TEST, ZOMB } from './fdata.js';
 import { createWorld, createSafe, createZombies, createSchool, createTest, easy, facingThing, respawn, schoolRetry, step, emptyCmd, dirOf, eyeOf, gunOf, lampOf, PITCH_MAX } from './fsim.js';
 import { rayBody, rayWorld } from './fray.js';
 import { seenFrom } from './fstack.js';
@@ -39,6 +39,8 @@ import { pic } from './ficons.js';
 import { Shop, chartOf } from './fshop.js';
 import { Slots, fileUse } from './fsave.js';
 import { SlotCards } from './fslots.js';
+import { ours, takeKeys } from './fctrl.js';
+import { MaidChat } from './fmaidui.js';
 import { LESSONS, SchoolGuide, graduate, needSchool, skipSchool } from './fschool.js';
 import { depart, gearText, greeting, importSave, insuredOn, intelText, keepSecure, load, passOk, randomSeed, resume, settle, settleLate, undepart } from './fcamp.js';
 import { CATS, call } from './ftest.js';
@@ -52,7 +54,7 @@ import { skipToRound } from '../../src/sim/zombies.js';
 import { MAPS } from '../../src/data/maps.js';
 import { upgradeBonus } from '../../src/data/upgrades.js';
 import { syncProfile } from '../../src/sim/safehouse.js';
-import { K, actionOf, changed, codeOf, same, setBinds } from './fkeys.js';
+import { K, actionOf, changed, codeOf, same, setBinds, usesCtrl } from './fkeys.js';
 import { KeyMenu, relabel } from './fkeyui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -128,6 +130,8 @@ let testQuick = null; // 測試房間裡的快捷欄
 const bar = () => ((w?.test || w?.school || w?.horde) && testQuick) || (profile?.quickbar ?? quickbar);
 const shop = new Shop($('shop')); // 商人、工作檯、地圖桌、筆記
 shop.onSay = (bad) => sfx.ui(bad);
+const chat = new MaidChat($('maidtalk')); // 和吳小刻說話
+chat.onSay = (bad) => sfx.ui(bad);
 shop.onCase = (what) => (what === 'save' ? keep(true) : sfx.crate(what)); // 開箱：開了馬上存檔
 inv.onCase = () => {
   inv.closeAll();
@@ -441,6 +445,8 @@ function settleIn() {
   inv.closeAll();
   inv.drain();
   shop.close();
+  chat.close();
+  close.k = 0;
   $('deploy').hidden = true;
   for (const k in feel) feel[k] = 0;
   climb = [0, 0];
@@ -549,9 +555,12 @@ async function start() {
   sfx.unlock();
   $('msg').textContent = '準備中…';
   const lock = lockMouse(cv); // 一定要在按下去的當下就要求，等地圖做好才要求會太晚
+  const full = takeKeys(); // 按鍵有用到 Ctrl：進全螢幕
   if (ended) await quitOnline();
   if (!w || ended) goHome(w ? '' : firstNote);
   lockWhy = await lock;
+  const bad = await full;
+  if (bad) hud.say(bad, 'bad', 6);
   locking = false;
   if (!lockWhy) return; // 鎖住了：見 pointerlockchange
   // 鎖不住：開全螢幕（滑鼠不會跑到別的視窗），滑鼠移到畫面邊邊、滑出去都會繼續轉
@@ -936,12 +945,15 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 document.addEventListener('fullscreenchange', () => {
-  if (free && playing && !document.fullscreenElement) menu(true, pauseText()); // 全螢幕的時候按 Esc，瀏覽器只會離開全螢幕
+  if ((free || usesCtrl()) && playing && !document.fullscreenElement) menu(true, pauseText()); // 全螢幕的時候按 Esc，瀏覽器只會離開全螢幕
 });
 
 // ---------- 輸入 ----------
 
+// 用 Ctrl 玩的時候不小心關掉分頁：先問一聲
+addEventListener('beforeunload', (e) => usesCtrl() && playing && e.preventDefault());
 addEventListener('keydown', (e) => {
+  if (playing && ours(e)) e.preventDefault(); // 一直按著的也要擋，所以在最前面
   if (!playing || e.repeat) return;
   const act = actionOf(e.code); // 這個鍵現在是哪個動作（fkeys.js，選單可以改）
   if (spect) {
@@ -953,6 +965,8 @@ addEventListener('keydown', (e) => {
   if (e.target.matches?.('input') && e.code !== 'Escape') return; // 正在打 IP、房號
   if (e.code === 'Escape' && inv.open) return inv.closeAll();
   if (panel()) {
+    const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
+    if (chat.open && n) return chat.answer(n - 1);
     // 商人、工作檯、出發的面板開著：只收關掉的鍵
     if (!shuts(e.code, act)) return;
     e.preventDefault();
@@ -960,13 +974,14 @@ addEventListener('keydown', (e) => {
   }
   if (free && e.code === 'Escape') return menu(true, pauseText());
   if ((act || /^(Key[A-Z]|Digit\d|Space|Tab|Shift|Arrow)/.test(e.code)) && !e.ctrlKey) e.preventDefault();
-  if (inv.open && (e.code === 'ControlLeft' || e.code === 'ShiftLeft')) return; // 背包裡：切一半、放進安全包
+  if (inv.open && (same(e.code) === 'ControlLeft' || e.code === 'ShiftLeft')) return; // 背包裡：切一半、放進安全包
   keys.add(same(e.code));
   press(act ?? (e.code === 'KeyI' ? 'bag' : null)); // I 沒有別的用途的時候也是背包
 });
 const shuts = (code, act) => code === 'Escape' || act === 'bag' || act === 'use' || (code === 'KeyI' && !act) || (act === 'panel' && shop.mode === 'test');
 function closePanel() {
   shop.close();
+  chat.close();
   noDeploy();
 }
 const SLOT = { slot1: 0, slot2: 1, slot3: 2 };
@@ -1087,6 +1102,7 @@ addEventListener('mouseup', (e) => {
   release(actionOf(`Mouse${e.button}`));
 });
 addEventListener('wheel', (e) => {
+  if (playing && ours(e)) e.preventDefault(); // Ctrl＋滾輪是放大縮小網頁
   if (!playing || uiOpen || !e.deltaY) return;
   const p = w.player;
   const has = [p.weapons[0], p.weapons[1], p.melee];
@@ -1094,7 +1110,7 @@ addEventListener('wheel', (e) => {
     k = (k + Math.sign(e.deltaY) + 3) % 3;
     if (has[k]) return void (once.slot = k);
   }
-}, { passive: true });
+}, { passive: false });
 
 // 暫停、切到別的視窗：不是放開，是收回來
 function dropBomb() {
@@ -1145,14 +1161,36 @@ function command() {
 const running = () => playing || Boolean(w?.net && online?.c);
 const pauseText = () => (w?.net ? `連線中，遊戲不會暫停。${w.hostNote ? `\n${w.hostNote}` : ''}` : '暫停中。');
 let showing = null; // 手上的花招做到哪裡
-const panel = () => shop.open || !$('deploy').hidden;
+const panel = () => shop.open || chat.open || !$('deploy').hidden;
 const smooth = (v) => v * v * (3 - 2 * v);
 const nowAim = () => {
   const p = w.player;
   const k = running() ? Math.min(1, acc / DT) : 1;
   return p.was ? p.was.aim + (p.aim - p.was.aim) * k : p.aim;
 };
-const nowFov = () => zoomFov(tune.fov, itemOf(w.player), smooth(nowAim()));
+const nowFov = () => {
+  const fov = zoomFov(tune.fov, itemOf(w.player), smooth(nowAim()));
+  return close.k ? fov + (Math.min(fov, close.fov) - fov) * smooth(close.k) : fov;
+};
+// 和吳小刻說話：鏡頭轉過去對著她、拉近。close.k：0 平常、1 拉好了
+const close = { k: 0, fov: 60 };
+function meet() {
+  syncProfile(w, profile);
+  close.to = null;
+  chat.show(profile);
+}
+function closeUp(dt) {
+  if (w.maid && chat.open) {
+    const [dx, dy] = [w.maid.x - w.player.x, w.maid.y - w.player.y];
+    const d = Math.max(0.6, Math.hypot(dx, dy));
+    close.fov = (Math.atan(MAID.frame / d) * 360) / Math.PI;
+    const k = 1 - Math.exp(-7 * dt);
+    const turn = Math.atan2(dy, dx) - yaw;
+    yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+    pitch += (Math.atan2(MAID.aim - view.at.eye[1], d) - pitch) * k;
+  }
+  close.k = Math.max(0, Math.min(1, close.k + (w.maid && chat.open ? dt : -dt) / MAID.zoom));
+}
 
 let shutT = 9; // 傳送之後過了幾秒
 function onEvent(e) {
@@ -1189,6 +1227,7 @@ function onEvent(e) {
   else if (e.type === 'spot') watch.spotted(e.id);
   else if (e.type === 'ui' && w.safehouse) {
     if (e.ui === 'exit') askDeploy();
+    else if (e.ui === 'maid') meet();
     else shop.show(e.ui === 'trader' ? 'trade' : e.ui, e.what);
   } else if (e.type === 'zover') finish(2600);
   else if ((e.type === 'win' || e.type === 'lose') && !w.test && !w.horde && !(w.school && e.type === 'lose')) {
@@ -1199,7 +1238,7 @@ function onEvent(e) {
 // 一局結束，馬上存：撤離帶回東西，沒撤離身上的就沒了
 function over(tokens) {
   if (!profile || !profile.inRaid || w.safehouse) return;
-  shop.talk.raid(Boolean(w.player.result?.extracted), w.kills);
+  for (const t of [shop.talk, chat.talk]) t.raid(Boolean(w.player.result?.extracted), w.kills);
   if (w.net && tokens === undefined) tokens = w.player.dead && online?.c ? null : insuredOn(w.player); // 死了：離開的時候才知道有沒有被撿走
   pending = Boolean(w.net) && tokens === null && w.player.result?.extracted !== true;
   homeNote = settle(profile, w, w.net ? tokens : 'all');
@@ -1410,14 +1449,15 @@ function frame(now) {
   const hurl = hurler.step(p.dead || p.downed ? null : p.windup, step1, on ? acc : 0);
   if (hurl.cue) sfx.fx(hurl.cue, { wet: 0.02 });
   if (q.has('hurl')) Object.assign(hurl, { stow: 1, arm: { kind: q.get('throw') ?? 'frag', u: Math.min(1, num('hurl', 0.5)), out: num('hurl', 0.5) > 1 ? num('hurl', 0.5) - 1 : -1, k: 1 } });
+  if (w.maid || close.k) closeUp(on ? dt : 0);
   const fov = nowFov();
   const cam = seat ? chaseCam(seat, alpha, yaw, pitch, (from, d, far) => rayWorld(w, from, d, far, 'bullet')?.t) : null;
   view.render({
     cam, seat,
     yaw, pitch, alpha, item: shown, aim: nowAim(), bright: tune.bright, kick: mid('kick'), kickYaw: mid('kickYaw'), push: mid('push'), sway: [feel.sx, feel.sy], strafe: feel.strafe, breath: Math.sin(w.time * 1.6),
     shut: Math.min(1, 0.02 + (shutT / 0.35) ** 2), nvg: !seat && !p.dead && inSewer(w, p.x, p.y) && lightOf(p) === 'nvg',
-    roll: fell.roll * tune.shake + feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: on ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, feel.lower, fell.stow, cure.stow * cure.stow * (3 - 2 * cure.stow), hurl.stow), raise, heal: cure.heal, hurl: hurl.arm, ...act,
-    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, laser: laserAt(p), hideGun: p.dead || (scoped && !fell.pose),
+    roll: fell.roll * tune.shake + feel.fall + feel.hit * 0.12 + feel.strafe * 0.008, dt: on ? dt : 0, fov, far: far(), bob, move: feel.move, shake: tune.shake, run: Math.max(0, Math.min(1, feel.run)), lower: Math.max(down, close.k, feel.lower, fell.stow, cure.stow * cure.stow * (3 - 2 * cure.stow), hurl.stow), raise, heal: cure.heal, hurl: hurl.arm, ...act,
+    swing: q.has('swing') ? { t: num('swing', 0.4), windup: 0.4, recover: 0.6 } : sw, laser: laserAt(p), hideGun: p.dead || (scoped && !fell.pose) || close.k > 0.6, maid: w.maid ? chat.acting : null,
     down: fell.pose, dip: fell.dip, side: p.helper ? Math.atan2(p.helper.y - p.y, p.helper.x - p.x) - yaw : 0,
   });
   const eye = view.at; // 畫這一格的眼睛：貼在世界裡的字才對得準
@@ -1439,6 +1479,12 @@ function frame(now) {
   $('shop').classList.toggle('want-aid', guided.guide && guide.wantAid);
   inv.update(w);
   if (shop.open) shop.update(w, profile);
+  chat.update(on ? dt : 0);
+  if (view.bowed) { // 她看到你，鞠躬
+    view.bowed = false;
+    if (playing && !uiOpen && profile) hud.caption('maid', `${MAID.name}：${chat.talk.bow(profile)}`, 3.6);
+    callT = Math.max(callT, 8); // 商人等一下再喊
+  }
   // 走過去、還沒跟他說話：商人隨口喊一句
   if (w.merchant && playing && !uiOpen && (callT -= on ? dt : 0) <= 0 && Math.hypot(w.merchant.x - p.x, w.merchant.y - p.y) < 6) {
     callT = 16 + Math.random() * 14;

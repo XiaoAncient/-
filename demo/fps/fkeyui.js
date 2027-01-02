@@ -1,5 +1,5 @@
 // 選單裡的「按鍵」：按一下動作旁邊的鍵，再按想用的鍵。還有把網頁裡寫死的操作說明換成現在的鍵
-import { DEFAULTS, GROUPS, K, changed, keyOf, labelOf, nameOfCode, rebind, setBinds } from './fkeys.js';
+import { DEFAULTS, GROUPS, K, changed, keyOf, labelOf, nameOfCode, rebind, same, setBinds } from './fkeys.js';
 
 const make = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 
@@ -94,7 +94,8 @@ export class KeyMenu {
     const id = this.wait;
     const { bad, swap } = rebind(id, code);
     if (bad) return this.draw(bad); // 繼續等
-    this.done(swap ? `「${labelOf(id)}」改成 ${keyOf(id)}。那個鍵本來是「${labelOf(swap)}」，兩個對調了，現在是 ${keyOf(swap)}` : `「${labelOf(id)}」現在是 ${keyOf(id)}`);
+    const full = same(code) === 'ControlLeft' ? '。用 Ctrl 的時候，開始玩會自動進全螢幕；離開全螢幕就會暫停' : '';
+    this.done((swap ? `「${labelOf(id)}」改成 ${keyOf(id)}。那個鍵本來是「${labelOf(swap)}」，兩個對調了，現在是 ${keyOf(swap)}` : `「${labelOf(id)}」現在是 ${keyOf(id)}`) + full);
   }
   done(text) {
     this.stop(text);

@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { DEFAULTS, GROUPS, K, actionOf, capped, changed, codeOf, keyOf, keysVer, noGood, pressed, quickKeys, rebind, setBinds } from '../demo/fps/fkeys.js';
+import { DEFAULTS, GROUPS, K, actionOf, capped, changed, codeOf, keyOf, keysVer, canCtrl, noGood, pressed, quickKeys, rebind, setBinds, usesCtrl } from '../demo/fps/fkeys.js';
+import { ours, takeKeys } from '../demo/fps/fctrl.js';
 import { ITEMS } from '../src/data/items.js';
 import { helpOf, notes, tipText } from '../demo/fps/fbag.js';
 import { promptText } from '../demo/fps/fhud.js';
@@ -106,6 +107,64 @@ test('畫面上的字：跟著改的鍵走，兩個鍵對調也不會換兩次',
   assert.match(tipText('快捷欄：按 5 或點一下使用（用背包裡的），右鍵清掉'), /^快捷欄：按 M 或按右鍵使用/);
   assert.ok(notes({ id: 'throw_smoke', n: 1 }).some((s) => s.startsWith('B 丟出去')));
   reset();
+});
+
+// 假的瀏覽器：能不能全螢幕、能不能把鍵交給網頁
+const browser = ({ full = true, lock = true, refuse = false } = {}) => {
+  const log = [];
+  const doc = { fullscreenEnabled: full, fullscreenElement: null, documentElement: { async requestFullscreen() {
+    if (refuse) throw new TypeError('不給');
+    log.push('全螢幕');
+    doc.fullscreenElement = doc.documentElement;
+  } } };
+  return { log, doc, nav: lock ? { keyboard: { async lock(codes) { log.push(codes); } } } : {} };
+};
+
+test('自訂按鍵 Ctrl：能開全螢幕又能把鍵交給網頁的瀏覽器才給選，左右兩個當成同一個', () => {
+  reset();
+  for (const [o, ok] of [[{}, true], [{ full: false }, false], [{ lock: false }, false]]) {
+    const { nav, doc } = browser(o);
+    assert.equal(canCtrl(nav, doc), ok);
+    for (const code of ['ControlLeft', 'ControlRight']) assert.equal(noGood(code, canCtrl(nav, doc)) === null, ok);
+  }
+  assert.match(noGood('ControlLeft', false), /全螢幕/);
+  for (const code of ['AltLeft', 'MetaLeft']) assert.ok(noGood(code, true)); // 這兩個還是不行
+  assert.equal(usesCtrl(), false);
+});
+
+test('自訂按鍵 Ctrl：有用到才進全螢幕、把鍵拿過來，存起來再讀還在；開不了全螢幕會說', async () => {
+  reset();
+  const plain = browser();
+  assert.equal(await takeKeys(plain.doc, plain.nav), '');
+  assert.deepEqual(plain.log, []); // 沒有用 Ctrl：不會進全螢幕
+  assert.equal(ours({ ctrlKey: true, code: 'KeyW' }), false);
+  const was = ['navigator', 'document'].map((k) => Object.getOwnPropertyDescriptor(globalThis, k));
+  const b = browser();
+  Object.defineProperty(globalThis, 'navigator', { value: b.nav, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: b.doc, configurable: true });
+  try {
+    assert.deepEqual(rebind('crouch', 'ControlRight'), { swap: undefined });
+    assert.equal(keyOf('crouch'), 'Ctrl');
+    assert.equal(actionOf('ControlLeft'), 'crouch');
+    assert.equal(actionOf('ControlRight'), 'crouch');
+    const saved = JSON.parse(JSON.stringify(changed()));
+    setBinds(saved);
+    assert.equal(codeOf('crouch'), 'ControlLeft');
+    assert.equal(usesCtrl(), true);
+    assert.equal(await takeKeys(), '');
+    assert.equal(b.log[0], '全螢幕');
+    for (const k of ['KeyW', 'KeyT', 'KeyN', 'Digit1', 'ControlLeft']) assert.ok(b.log[1].includes(k), k);
+    assert.ok(!b.log[1].includes('Escape'), 'Esc 要留著離開全螢幕');
+    assert.equal(ours({ ctrlKey: true, code: 'KeyW' }), true);
+    assert.equal(ours({ ctrlKey: true }), true); // Ctrl＋滾輪
+    assert.equal(ours({ ctrlKey: false, code: 'KeyW' }), false);
+    assert.equal(ours({ ctrlKey: true, code: 'F5' }), false);
+    const no = browser({ refuse: true });
+    assert.match(await takeKeys(no.doc, no.nav), /全螢幕/);
+  } finally {
+    was.forEach((d, i) => { const k = ['navigator', 'document'][i]; if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
+    reset();
+  }
 });
 
 test('遊戲裡的句子：提到按鍵的都會跟著換，沒有漏掉沒包起來的', () => {

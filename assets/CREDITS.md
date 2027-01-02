@@ -165,4 +165,14 @@
 | `fx_growl_*` | 野狗撲過來的低吼 | qubodup「Dog Snarl Grunt Grumble」 | CC0（https://opengameart.org/content/dog-snarl-grunt-grumble） |
 | `fx_whine_*` | 野狗倒下的哀叫 | pauliuw「Dog sounds」 | CC0（https://opengameart.org/content/dog-sounds） |
 
+### 安全屋的女僕吳小刻（授權和其他素材不同，**不能商用**）
+
+| 檔案 | 用在哪裡 | 作者 | 授權 |
+|---|---|---|---|
+| `maid.json`、`maid` | 吳小刻的模型、貼圖 | 模型：SheepyLord（合作者：Yunrang、Hacker403，以及 AI 工具） | CC BY-NC 4.0（https://creativecommons.org/licenses/by-nc/4.0/ ） |
+| 同上 | 角色設計「Anthropic - Claude」 | ZipZipPipe（2026） | CC BY-NC-SA 4.0（https://creativecommons.org/licenses/by-nc-sa/4.0/ ） |
+
+改過的地方：10.3 萬個三角形減到 3.1 萬、849 根骨頭減到 60 根、裙子和頭髮換成自己的骨頭、8 張貼圖縮小合成一張、手指彎一點、表情只留 10 個。站姿、鞠躬、眨眼、說話的動作是自己寫的，名字和台詞也是遊戲自己的，和原作者沒有關係。改過的 `maid.json`、`maid_c.webp` 一樣用 CC BY-NC-SA 4.0 分享。
+原始檔和作者的說明在 `demo/fps/maid/source/`，不會打包進遊戲。這是使用者同意的例外，其他素材還是只用 CC0、OFL、CC-BY。
+
 子彈飛過、彈殼、頭盔擋下子彈、其他野獸和殭屍的叫聲是程式合成的。開箱子、背包、蟲鳴用遊戲本體的 `assets/sfx/`（出處在上面）。
